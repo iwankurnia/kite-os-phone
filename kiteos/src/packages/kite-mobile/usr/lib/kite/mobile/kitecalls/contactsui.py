@@ -724,7 +724,8 @@ class Lines(Gtk.Box):
         add_class(kind, "kc-kind-button")
         kind.set_valign(Gtk.Align.START)
         field.name_label.show()
-        kind.set_margin_top(field.name_label.get_preferred_height()[1] + SMALL)    # beside the field, under its name
+        large = km.text_scale() > 1.31                  # then a whole number needs the whole line
+        kind.set_margin_top(0 if large else field.name_label.get_preferred_height()[1] + SMALL)     # beside the field, under its name
         km.set_name(kind, "%s: %s. Change" % (self.name, label))
         line = [words, field]
 
@@ -732,7 +733,7 @@ class Lines(Gtk.Box):
             words.set_text(new)
             km.set_name(kind, "%s: %s. Change" % (self.name, new))
         kind.connect("clicked", lambda *_: km.choose(self.page.of, self.name, [(n, n) for n in self.labels], words.get_text(), chosen))
-        box = Gtk.Box(spacing=SMALL)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL if large else Gtk.Orientation.HORIZONTAL, spacing=SMALL)
         box.pack_start(field, True, True, 0)
         box.pack_end(kind, False, False, 0)
         self.pack_start(box, False, False, 0)
