@@ -38,7 +38,9 @@ again. Nothing below writes to EFS, and step 6 makes a copy.
    `A530FXXULCUK6`. They count 1 to 9, then A, B, C and on. Samsung's loader refuses anything older than what the phone
    has *(one source; how the number is read: not verified)*. **A phone with generation M can only be given M or later:
    the `...ULCUK6` files that most regions and websites offer will not go on it.** Write the letter down.
-3. Take out the memory card.
+3. Dial `*#0*#` and tap **Sensor** *(Samsung's own test page; not verified for this model)*: do all values change when the
+   phone is moved, covered or held to the light? Write down what does not. Later we know then whose fault it is.
+4. Take out the memory card.
 
 ## 2. Sign out of your accounts
 
@@ -190,8 +192,8 @@ first of them needs no charger. If it is too hot to hold: cable out, then switch
 hold Volume down + Power for 8 seconds, then at once Volume up + Power for TWRP, and there Reboot > Power Off: Volume down +
 Power alone only restarts it.
 
-What does not work yet and is known: the sensors (turning the picture with the phone), sleep, the video codec, and calls
-until [MODEM.md](MODEM.md) has been done. **Everything on the phone can be read by whoever has it in the hand**: it is not
+What does not work yet and is known: sleep, the video codec, and calls until [MODEM.md](MODEM.md) has been done. The driver
+for the sensors (turning the picture with the phone) is new and has never met the real ones. **Everything on the phone can be read by whoever has it in the hand**: it is not
 encrypted, also with a PIN. Do not sign in to anything that matters before that has changed.
 
 ## Going back
@@ -219,7 +221,7 @@ Android may refuse to start while TWRP is in RECOVERY; then do the next part)*.
    samloader download -m SM-A530F -r NEE -d ~/a8-samsung     # it must say ...UMCZC1 or a later M
    ```
 
-   *(not tried; the program's own help says so)*. Then `samloader verify-md5` with the four files: each must be right.
+   *(tried on 25 December 2026: five files, 4.2 GB, all checksums right)*. Then `samloader verify-md5` with the four files: each must be right.
    Files from other websites are at your own risk.
 3. In Download mode, cable in:
 
