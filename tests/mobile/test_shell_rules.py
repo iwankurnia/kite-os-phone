@@ -369,3 +369,13 @@ def test_a_month_on():
     assert words.month_on(datetime.datetime(2026, 1, 31, 9, 5), 1) == datetime.datetime(2026, 2, 28, 9, 5)
     assert words.month_on(datetime.datetime(2026, 1, 15), -1) == datetime.datetime(2025, 12, 15)
     assert words.month_on(datetime.datetime(2026, 12, 1), 1) == datetime.datetime(2027, 1, 1)
+
+
+def test_the_frosted_wallpaper_has_no_dark_foot():
+    from kiteshell import mica
+    picture = os.path.join(os.path.dirname(os.path.dirname(ICONS)), "backgrounds", "kite", "bloom.jpg")
+    for width, height in ((360, 740), (740, 360), (360, 640), (412, 915)):
+        surface = mica.make(picture, "fill", width, height)
+        data, stride, high = surface.get_data(), surface.get_stride(), surface.get_height()
+        light = [sum(data[y * stride + 40:y * stride + 43]) for y in (high - 9, high - 1)]
+        assert light[1] > light[0] * .9, (width, height, light)

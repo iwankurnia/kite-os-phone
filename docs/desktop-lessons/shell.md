@@ -34,3 +34,12 @@ kite-os read at v2026.12.16. Best first. The code named here is in `kiteos/src/p
 - **In kite-os today:** `kiteos-portals.conf` leaves Access to GTK's back end.
 - **Change:** kite-shell, small. Risk: a question while the shell restarts is answered with "no".
 - **How to check:** a Flatpak that asks for the camera.
+
+## 5. The frosted wallpaper has a dark foot
+- **What:** Mica and every frosted surface darken towards the lower edge of the screen, by a quarter in the last rows. A fault, seen where
+  nothing covers the foot: full-screen Task view, the login page, a maximised window with the taskbar hidden.
+- **Evidence:** measured in `mica.make()`: rounding leaves part of the last row of the small picture free, the backdrop colour stands there and
+  the blur spreads it. With the default wallpaper at 360 x 740: 75, 143, 253 eight rows up, 57, 106, 184 at the edge; after the change even.
+- **In kite-os today:** `kiteshell/mica.py`, `make()`: the same code.
+- **Change:** kite-shell, two lines (EXTEND_PAD where the picture fills the screen) and a new `VERSION`, so that kept pictures are made again. No risk seen.
+- **How to check:** `tests/mobile/test_shell_rules.py`, `test_the_frosted_wallpaper_has_no_dark_foot`; whether a given laptop's size is affected depends on its rounding.

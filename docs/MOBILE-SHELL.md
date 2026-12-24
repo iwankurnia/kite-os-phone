@@ -108,7 +108,22 @@ outside the lock screen, which has its own.
 ## Tests
 ```bash
 tests/mobile/shell/demo.py home|start|notes|quick|lock-pin|setup-sim.puk|...   # the real shell with made-up data
-tests/mobile/screens/shell-*.screen          # a picture of each, light, dark, 160 %; small and landscape
-tests/mobile/together/together.py            # with the plug-in: a finger opens and closes everything
+tests/mobile/screens/shell-*.screen          # a picture of each, light, dark, 160 %; small and on its side
+tests/mobile/test_shell_rules.py             # arrangement, notification rules, counts, icons, PIN guard
+tests/mobile/together/together.py            # with the plug-in: a finger opens and closes everything; memory; wake-ups; all services
+tests/mobile/together/locks.py               # the real kite-lock with PAM, the real sign-in, the first start to its end
 tests/mobile/pin/real.sh                     # a real account and real PAM
 ```
+Workflows: **Shell screens** (artifacts `shell-home`, `shell-lock`, `shell-setup`), **Shell and motion** (`together`).
+
+## Proven, and not
+In CI, in a compositor without a screen: everything under Tests. Memory with everything ready 111 MB (Pss), idle 3 to 6 wake-ups in 20 s, Home after about
+0.1 s and all parts after 0.7 s on the CI's fast machine. **Nothing has run on the phone.** Only there: whether Home stands within a second, whether
+its pages and the shades move at 60 pictures a second, the power key, the torch, haptics, the modem's words, a real greetd start.
+
+## Not there
+- An on-screen keyboard outside the lock screen, sign-in and first start (the kit's track; the panels already make room for it).
+- Double tap to wake: the touch controller's firmware would have to offer it.
+- App Centre has no way in for one app: the menu's Uninstall opens its list of installed apps.
+- The weather and the next event need an app that writes them (table above).
+- The desktop layout on an external screen: nothing here stands in its way (surfaces are made for the first screen, sizes come from it).

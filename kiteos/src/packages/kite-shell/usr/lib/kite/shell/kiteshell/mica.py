@@ -52,7 +52,7 @@ import os
 WORK_HEIGHT = 120           # rows the blur is worked out at
 SIGMA = 0.03                # the blur's sigma, of the screen height
 SATURATION = 1.2            # a touch more colour, as acrylic and the compositor's blur
-VERSION = 1                 # part of the cache key
+VERSION = 2                 # part of the cache key
 PREFIX = "mica-"
 BACKDROP = (0.11, 0.16, 0.23)   # round a picture that does not fill the screen
 DRAG_WATCH = "kite-place/drag-watch"     # where a dragged window is drawn (KiteOS plug-ins 0.5.25)
@@ -167,6 +167,10 @@ def make(path, mode, width, height):
     except Exception:            # GLib.Error, or a file that is no picture
         return None
     Gdk.cairo_set_source_pixbuf(cr, pixbuf, x * k, y * k)
+    if mode in ("fill", "tile", "stretch"):
+        # rounding may leave a part of the last row or column free: a dark
+        # line that the blur would spread over the foot of the screen
+        cr.get_source().set_extend(cairo.EXTEND_PAD)
     cr.paint()
     canvas.flush()
     stride = canvas.get_stride()

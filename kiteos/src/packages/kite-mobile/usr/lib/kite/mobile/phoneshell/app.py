@@ -576,7 +576,8 @@ class Shell(Gtk.Application):
         app = self.apps.all[app_id]
         from .device import run
         self.close_panels_later()
-        if not run(["kite-apps", "--uninstall", app_id]):
+        # App Centre has no way to one app yet: its list of installed ones, where Remove is
+        if not run(["kite-app-centre", "--page", "installed"]):
             self.home.kite_phone.snack("App Centre did not open to uninstall %s" % app.name)
 
     def open_uri(self, uri):
