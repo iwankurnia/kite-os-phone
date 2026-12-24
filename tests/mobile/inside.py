@@ -25,12 +25,19 @@ sys.path.insert(0, HERE)
 import checks  # noqa: E402
 
 WIDTH, HEIGHT, SCALE = 1080, 2220, 3
-VARIANTS = {                    # name -> (theme, text size, keyboard)
-    "light": ("light", 1.0, False),
-    "dark": ("dark", 1.0, False),
-    "text160": ("light", 1.6, False),
-    "keyboard": ("dark", 1.0, True),
+WALLPAPERS = "/usr/share/backgrounds/kite/"
+SILK = "bloom.jpg"              # KiteOS's default
+VARIANTS = {                    # name -> (theme, text size, keyboard, wallpaper)
+    "light": ("light", 1.0, False, SILK),
+    "dark": ("dark", 1.0, False, SILK),
+    "text160": ("light", 1.6, False, SILK),
+    "keyboard": ("dark", 1.0, True, SILK),
+    # the hard ones: light mode on a dark picture, dark mode on a bright one, a busy one
+    "on-dark": ("light", 1.0, False, "nightfall.jpg"),
+    "on-bright": ("dark", 1.0, False, "dunes.jpg"),
+    "on-busy": ("light", 1.0, False, "kites.jpg"),
 }
+LOOKS = "/tmp/kite-looks"       # a home for each theme and wallpaper, with kite-accent's theme in it
 JOBS = int(os.environ.get("JOBS", "4"))
 
 
@@ -39,7 +46,8 @@ def read_screens(names):
     for file in sorted(os.listdir(os.path.join(HERE, "screens"))):
         if not file.endswith(".screen"):
             continue
-        screen = {"name": file[:-7], "steps": [], "allow": [], "variants": ["light", "dark", "text160"], "size": None}
+        screen = {"name": file[:-7], "steps": [], "allow": [], "variants": ["light", "dark", "text160"], "size": None,
+                  "draft": ""}
         with open(os.path.join(HERE, "screens", file), encoding="utf-8") as f:
             for number, line in enumerate(f, 1):
                 line = line.strip()
@@ -52,7 +60,7 @@ def read_screens(names):
                     screen["allow"].append(value)
                 elif key == "variants":
                     screen["variants"] = value.split()
-                elif key in ("run", "settle", "size", "setup", "window"):
+                elif key in ("run", "settle", "size", "setup", "draft", "window"):
                     screen[key] = value
                 else:
                     sys.exit("%s:%d: unknown word %r" % (file, number, key))
@@ -61,6 +69,36 @@ def read_screens(names):
         if not names or any(n in screen["name"] for n in names):
             screens.append(screen)
     return screens
+
+
+def write_home(home, theme, wallpaper):
+    """What kite-shell-init writes at the first login, as far as looks go."""
+    for part in (".config/kite", ".config/gtk-3.0", ".config/glib-2.0/settings", ".local/share"):
+        os.makedirs(os.path.join(home, part), exist_ok=True)
+    files = {
+        ".config/kite/shell.ini": "[kite-shell]\ntheme_mode = %s\n" % theme,
+        ".config/kite/desktop.json": json.dumps({"wallpaper": WALLPAPERS + wallpaper}),
+        ".config/gtk-3.0/gtk.css": '@import url("/usr/share/kite/shell/gtk-apps.css");\n',
+        ".config/glib-2.0/settings/keyfile":
+            "[org/gnome/desktop/interface]\ngtk-theme='Fluent-Light'\nicon-theme='KiteOS'\nfont-name='Inter 10'\n"
+            "monospace-font-name='JetBrains Mono 10'\ncursor-theme='DMZ-White'\n"}
+    for name, text in files.items():
+        with open(os.path.join(home, name), "w", encoding="utf-8") as f:
+            f.write(text)
+
+
+def make_look(look):
+    """A home with the accent of its wallpaper (kite-accent) and the frosted
+    picture (kiteshell/mica.py) in it, once for all screens."""
+    theme, wallpaper = look
+    home = os.path.join(LOOKS, "%s-%s" % look)
+    write_home(home, theme, wallpaper)
+    env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=home + "/.config", XDG_DATA_HOME=home + "/.local/share",
+               XDG_CACHE_HOME=home + "/.cache", GSETTINGS_BACKEND="keyfile", KITE_SESSION="wayland",
+               KITE_ACCENT_PRUNE_AFTER="0")
+    found = subprocess.run(["/usr/lib/kite/desktop/kite-accent"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True).stdout
+    print("%s, %s: %s" % (theme, wallpaper, found.strip()[-160:]))
 
 
 class Session:
@@ -162,17 +200,21 @@ class Session:
     def picture(self, path):
         subprocess.run(["grim", "-l", "1", path], env=self.env, check=True, stdout=subprocess.DEVNULL)
 
-    def settings(self, theme, text):
-        os.makedirs(self.home + "/.config/kite", exist_ok=True)
-        with open(self.home + "/.config/kite/shell.ini", "w", encoding="utf-8") as f:
-            f.write("[kite-shell]\ntheme_mode = %s\n" % theme)
-        os.makedirs(self.home + "/.config/gtk-3.0", exist_ok=True)
-        with open(self.home + "/.config/gtk-3.0/gtk.css", "w", encoding="utf-8") as f:       # as kite-shell-init does
-            f.write('@import url("/usr/share/kite/shell/gtk-apps.css");\n')
-        os.makedirs(self.home + "/.config/glib-2.0/settings", exist_ok=True)
-        with open(self.home + "/.config/glib-2.0/settings/keyfile", "w", encoding="utf-8") as f:
-            f.write("[org/gnome/desktop/interface]\ngtk-theme='Fluent-Light'\nicon-theme='KiteOS'\nfont-name='Inter 10'\n"
-                    "monospace-font-name='JetBrains Mono 10'\ncursor-theme='DMZ-White'\ntext-scaling-factor=%.2f\n" % text)
+    def settings(self, theme, text, wallpaper=SILK):
+        """The home as a phone's with this theme and wallpaper has it."""
+        for part in (".config", ".local", ".themes"):
+            shutil.rmtree(os.path.join(self.home, part), ignore_errors=True)
+        look = os.path.join(LOOKS, "%s-%s" % (theme, wallpaper))
+        if os.path.isdir(look):
+            shutil.copytree(look, self.home, symlinks=True, dirs_exist_ok=True)
+        else:
+            write_home(self.home, theme, wallpaper)
+        with open(self.home + "/.config/glib-2.0/settings/keyfile", "r+", encoding="utf-8") as f:
+            kept = re.sub(r"(?m)^text-scaling-factor=.*\n", "", f.read())
+            f.seek(0)
+            f.truncate()
+            f.write(kept.replace("[org/gnome/desktop/interface]\n",
+                                 "[org/gnome/desktop/interface]\ntext-scaling-factor=%.2f\n" % text))
 
     def app(self, command):
         """Start COMMAND (a Python program is given the probe) -> App."""
@@ -200,6 +242,18 @@ class Session:
             return f.read()
 
 
+def python_of(program):
+    """The Python program behind a KiteOS launcher (a line of shell)."""
+    with open(program, encoding="utf-8", errors="replace") as f:
+        text = f.read()
+    if "python" in text.split("\n", 1)[0]:
+        return program
+    found = re.findall(r'(/usr/lib/kite/\S+) "\$@"\s*$', text)
+    if not found:
+        raise RuntimeError("%s is not a Python program" % program)
+    return found[-1]
+
+
 class App:
     count = 0
     front = None                # the only window whose controls a step means (.screen: window = TITLE)
@@ -212,6 +266,7 @@ class App:
         program = shutil.which(words[0])
         if program is None:
             raise RuntimeError("no program %s" % words[0])
+        program = python_of(program)
         self.child = session.start(["python3", os.path.join(HERE, "probe.py"), program, *words[1:]], KITE_PROBE=self.path)
         self.socket = socket.socket(socket.AF_UNIX)
 
@@ -265,7 +320,9 @@ class App:
                         if best is None or (exact and not best[1]) or window["active"]:
                             best = (spot, exact)
         if best is None:
-            raise RuntimeError("nothing on the screen is called %r" % words)
+            raise RuntimeError("nothing on the screen is called %r; there is: %s" % (words, ", ".join(
+                sorted({w.get("name") or w.get("text") or "" for v in self.tree()["windows"] for w in v["widgets"]
+                        if w.get("target")}))))
         return best[0]
 
     def end(self):
@@ -300,22 +357,22 @@ def step(session, app, line):
 def shoot(screen, out):
     """-> {"name", "seconds", "variants": {variant: {"findings", "notes", "error"}}}"""
     began = time.monotonic()
-    result = {"name": screen["name"], "run": screen["run"], "variants": {}}
+    result = {"name": screen["name"], "run": screen["run"], "draft": screen["draft"], "variants": {}}
     size = [int(v) * SCALE for v in screen["size"].split("x")] if screen["size"] else [WIDTH, HEIGHT]
     session = None
     try:
         session = Session(*size)
-        if screen.get("setup"):
-            subprocess.run(screen["setup"], shell=True, check=True, env=session.env, cwd=session.home,
-                           stdout=session.log, stderr=session.log)
         keys = None
         for variant in screen["variants"]:
-            theme, text, keyboard = VARIANTS[variant]
+            theme, text, keyboard, wallpaper = VARIANTS[variant]
             entry = result["variants"][variant] = {"findings": [], "notes": []}
             path = os.path.join(out, "%s-%s.png" % (screen["name"], variant))
-            session.settings(theme, text)
+            session.settings(theme, text, wallpaper)
             app = None
             try:
+                if screen.get("setup"):
+                    subprocess.run(screen["setup"], shell=True, check=True, env=session.env, cwd=session.home,
+                                   stdout=session.log, stderr=session.log)
                 app = session.app(screen["run"])
                 app.front = screen.get("window")
                 app.quiet(int(screen.get("settle", 0)))
@@ -393,8 +450,8 @@ def report(results, out):
             lines.append("   FAIL %s" % r["error"])
         for variant, entry in r["variants"].items():
             for text in ([entry["error"]] if "error" in entry else []) + entry["findings"]:
-                bad += 1
-                lines.append("   FAIL %-9s %s" % (variant, text))
+                bad += not r["draft"]
+                lines.append("   %s %-9s %s" % ("todo" if r["draft"] else "FAIL", variant, text))
                 page.append("<li class=bad>%s: %s" % (variant, html.escape(text)))
             for text in entry["notes"]:
                 lines.append("   note %-9s %s" % (variant, text))
@@ -414,7 +471,9 @@ def main():
     out = os.path.abspath(sys.argv[1])
     os.makedirs(os.path.join(out, "tree"), exist_ok=True)
     screens = read_screens(sys.argv[2:])
+    looks = {(VARIANTS[v][0], VARIANTS[v][3]) for screen in screens for v in screen["variants"]}
     with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
+        list(pool.map(make_look, sorted(looks)))
         results = list(pool.map(lambda s: shoot(s, out), screens))
     return 1 if report(results, out) else 0
 

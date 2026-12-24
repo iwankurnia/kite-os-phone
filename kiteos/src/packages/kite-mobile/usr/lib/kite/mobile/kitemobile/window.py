@@ -16,15 +16,17 @@ gi.require_version("Gtk", "3.0")
 import kiteui  # noqa: E402
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from . import look, metrics  # noqa: E402
+from . import glass, look, metrics  # noqa: E402
 from .motion import Motion  # noqa: E402
 from .scroll import Scroller  # noqa: E402
 from .widgets import BigButton, Fab, IconButton, Label, Snackbar, TabPill, icon_image, set_name  # noqa: E402
 
 add_class = kiteui.add_class
 BAR = 64                        # a page's title row, under the status bar
-PILL = 56                       # the tab pill
+PILL = 58                       # the tab pill with its line
 PILL_GAP = 10                   # between the pill and the gesture bar
+FADE = 16                       # over so many px what scrolls goes out under the title row
+GLOW = 72                       # ... and over so many the Mica under the page
 
 
 class StateView(Gtk.Box):
@@ -79,6 +81,9 @@ class StateView(Gtk.Box):
         return False
 
 
+_UNDER = glass.Mica(GLOW)
+
+
 class Page(Gtk.Overlay):
     """One screen of an app.
 
@@ -115,8 +120,10 @@ class Page(Gtk.Overlay):
 
         # the title row lies over the page, so that a smaller title moves nothing
         self.head = Gtk.EventBox()
+        self.head.set_visible_window(False)
         self.head.set_valign(Gtk.Align.START)
         add_class(self.head, "km-head")
+        glass.behind(self.head, glass.Mica(FADE))
         rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         bar = self.bar = Gtk.Box()
         bar.set_size_request(-1, BAR)
@@ -144,6 +151,7 @@ class Page(Gtk.Overlay):
             add_class(holder, "km-top")
             holder.pack_start(top, True, True, 0)
             rows.pack_start(holder, False, False, 0)
+        rows.set_margin_bottom(FADE)
         self.head.add(rows)
         self.add_overlay(self.head)
         self.head.connect("size-allocate", self._head_sized)
@@ -164,8 +172,15 @@ class Page(Gtk.Overlay):
             holder.connect("size-allocate", lambda *_: self._room())
         self._insets = (metrics.STATUS_BAR, metrics.GESTURE_BAR)
         self._under = 0
+        self.connect("draw", self._draw_mica)
         self.set_big_title(True)
         self._layout()
+
+    def _draw_mica(self, _page, cr):
+        """KiteOS's Mica from the screen's edge to under the title row; it
+        stays where it is while the page scrolls over it."""
+        glass.paint(self, cr, _UNDER, height=(self.head_height or BAR) + GLOW)
+        return False
 
     # -- content
     def add(self, *widgets):
@@ -257,12 +272,12 @@ class Page(Gtk.Overlay):
         if self.foot is not None:
             self.foot_holder.set_margin_bottom(0)
             self.foot.set_margin_bottom(bottom + (self._under or 0) + 8)
-        self.fade.set_size_request(-1, bottom + self._under + 28 if self._under else bottom + 8)
+        self.fade.set_size_request(-1, bottom + self._under + 28 if self._under else bottom + 14)
         self._room()
 
     def _head_sized(self, _head, allocation):
-        if allocation.height != self.head_height:
-            self.head_height = allocation.height
+        if allocation.height - FADE != self.head_height:
+            self.head_height = allocation.height - FADE
             GLib.idle_add(self._room)
 
     def _room(self, *_):
@@ -270,8 +285,8 @@ class Page(Gtk.Overlay):
         if self.column is None:
             return False
         height = self.head_height or self._insets[0] + BAR
-        if self.column.get_margin_top() != height + 4:
-            self.column.set_margin_top(height + 4)
+        if self.column.get_margin_top() != height + FADE - 2:
+            self.column.set_margin_top(height + FADE - 2)
         if self.state is not None:
             self.state.set_margin_top(height)
         foot = self.foot_holder.get_preferred_height()[1] if self.foot is not None else \
@@ -496,7 +511,7 @@ class Frame:
             self.tabs.set_margin_bottom(bottom + PILL_GAP)
         if self.fab is not None:
             self.fab.set_visible(not self._deeper() and not self.keyboard_up)
-            self.fab.set_margin_bottom(bottom + (PILL_GAP + PILL + 12 if self.tabs is not None else 16))
+            self.fab.set_margin_bottom(bottom + (PILL_GAP + PILL + 8 if self.tabs is not None else 12))
         if self.snackbar is not None:
             self.snackbar.set_margin_bottom(self._snack_height())
         if self.stack is not None:
@@ -591,7 +606,7 @@ class Frame:
             self.fab = Fab(icon, name, on_click)
             self.fab.set_halign(Gtk.Align.END)
             self.fab.set_valign(Gtk.Align.END)
-            self.fab.set_margin_end(16)
+            self.fab.set_margin_end(12)         # it takes touches 4 wider than it is drawn: 16 to the eye
             self.layers.add_overlay(self.fab)
             self.fab.show_all()
             self.fit()
@@ -637,6 +652,14 @@ class PhoneWindow(Gtk.ApplicationWindow):
         super().__init__(**kwargs)
         self.set_title(title)
         self.stack = Frame(self).with_pages()
+
+    def do_show(self):
+        # GTK gives a new window's first field the focus, and the keyboard would
+        # come up by itself: only where somebody asked for it
+        asked = self.get_focus()
+        Gtk.ApplicationWindow.do_show(self)
+        if asked is None:
+            self.set_focus(None)
 
     def push(self, page):
         """PAGE over what is there: a Page, or any widget."""

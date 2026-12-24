@@ -16,6 +16,6 @@ gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
 python3 -m compileall -q /usr/lib/kite/ui /usr/lib/kite/mobile /usr/lib/kite/apps /usr/lib/kite/shell || true
 chmod 755 /home/kite
 program=inside.py
-if [ "${1:-}" = --perf ]; then program=perf.py; shift; fi
+case ${1:-} in --perf) program=perf.py; shift ;; --touch) program=behave.py; shift ;; esac
 exec setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 \
     python3 /repo/tests/mobile/$program /out "$@"
