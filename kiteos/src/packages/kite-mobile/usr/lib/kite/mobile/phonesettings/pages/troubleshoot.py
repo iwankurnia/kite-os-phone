@@ -1,16 +1,19 @@
 """Settings > Troubleshoot on a phone: the laptop's repairs and its report; the
 system log takes the page's place and Back leaves it. No keys to press here: two
 buttons restart a phone that does not answer."""
+import os
+
 import kitemobile as km
 
 from .. import desktop
 
 desk = desktop.module("pages.troubleshoot")
 desktop.module("problems")
+BEFORE = "/var/cache/kite-update/previous"      # what kite-update can go back to; a phone has no such packages yet
 
 
 class Page(desk.Page):
-    rows = tuple(r for r in desk.Page.rows if r[0] != "keys") + (
+    rows = tuple(r for r in desk.Page.rows if r[0] != "keys" and (r[0] != "previous" or os.path.isdir(BEFORE))) + (
         ("force", "When nothing answers", "frozen hang force restart power volume"),)
 
     def build(self):
@@ -18,6 +21,9 @@ class Page(desk.Page):
         self.anchors["desktop"].title.set_text("Restart Home and the shades")
         self.anchors["desktop"].set_subtitle("Starts Home, Start and the notifications again, when they are stuck. Open apps "
                                              "stay open.")
+        if not os.path.isdir(BEFORE):
+            row = self.parts["previous"]["row"]
+            row.get_parent().remove(row)
         main = stack.get_child_by_name("main")
         main.remove(main.get_children()[-1])        # keys of a laptop
         force = km.Row("When nothing answers", "Hold Volume down and the power button together for about ten seconds: the phone "

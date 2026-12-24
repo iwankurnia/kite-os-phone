@@ -56,7 +56,7 @@ def source(app):
         ref = entry.get_string("X-Flatpak") or app
         return Source("flatpak", "From Flathub", "It lives in a box of its own. What is off here it cannot reach, whatever it "
                       "tries; the camera, the microphone and your location it must ask for each time.", ref, None, True,
-                      "Removes the app. Its data stays unless you remove it too", True)
+                      "In App Centre. Its data stays unless you remove it too", True)
     if entry is None:
         return Source("gone", "Not installed any more", "", None, None, False, "", False)
     kite = app.startswith(("kite-", "org.kiteos."))
@@ -64,7 +64,7 @@ def source(app):
                   "A part of KiteOS." if kite else
                   "Apps from Debian run with your own rights: KiteOS can pause them, silence them and keep them off mobile "
                   "data, but not hide your files, the camera or the microphone from them. Apps from Flathub can be limited.",
-                  None, app, not kite, "Opens App Centre, where it can be removed", True)
+                  None, app, not kite, "In App Centre. Your files and its settings stay", True)
 
 
 # ---------------------------------------------------------- notifications --

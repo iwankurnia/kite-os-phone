@@ -10,6 +10,7 @@ _WORDS = (
     (re.compile(r"\bTaskbar\b"), "Status bar"),
     (re.compile(r"\bClick\b"), "Tap"), (re.compile(r"\bclick\b"), "tap"),
     (re.compile(r"\bclicks\b"), "taps"),
+    (re.compile(r"\bon your desktop\b"), "in your folder Desktop"),
     (re.compile(r"\bsign in to KiteOS\b"), "unlock the phone"),
     (re.compile(r"\bstarts with the desktop except the desktop itself\b"), "starts with the phone except KiteOS itself"),
     (re.compile(r" \((?:Super|Ctrl|Alt|Shift)\+[^)]*\)"), ""),          # keys nobody has here
