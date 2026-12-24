@@ -474,6 +474,10 @@ class SideLayout(Gtk.Stack):
         if isinstance(self.header, Header):
             self.header.bar.put(self.button, False, first=True)
         self.as_tabs, self.tab_items = False, None
+        for field in _all(side, Gtk.Entry):         # 12 in a laptop's side bar; here it stands over the list's cards
+            if field.get_margin_start() == field.get_margin_end() == metrics.GAP:
+                field.set_margin_start(metrics.MARGIN)
+                field.set_margin_end(metrics.MARGIN)
         self.lists = _all(side, Gtk.ListBox)
         self.looking = 0
         for box in self.lists:
