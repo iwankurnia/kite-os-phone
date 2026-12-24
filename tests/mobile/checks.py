@@ -163,6 +163,8 @@ def grid(window, image, scale, size, variant, findings, notes):
                     off(w, "has its words' middle at", vy + vh / 2, y + high / 2)
                     if len([c for c in children(widgets, i) if c["type"].endswith(("Label", "Image"))]) == 1:
                         off(w, "has its words' middle across at", vx + vw / 2, x + wide / 2)
+        if has(w, "km-bar"):
+            even_inside(w, i, widgets, findings, marks)
         if w.get("grid"):
             equal_gaps(w, i, widgets, findings, marks)
     if image is not None:
@@ -225,6 +227,25 @@ def rows(widgets, findings, marks, off):
             symbols = [w for w in children(widgets, c) if w["type"] in ("Image", "Avatar") and w["rect"][0] - cx < 24 and w["rect"][2] > 8]
             if not symbols:
                 off(starts[0][1], "starts, from the card's edge,", first - cx, MARGIN)
+
+
+def even_inside(w, i, widgets, findings, marks):
+    """A bar of glass that holds things (class km-bar: a dock, a tool bar): the same
+    room on all four sides, 12 at least, and no less between things than at the ends."""
+    held = [v for v in children(widgets, i) if v["type"] in ("Image", "AppIcon", "Avatar") and v["rect"][2] > 1]
+    if not held:
+        return
+    x, y, wide, high = w["rect"]
+    boxes = sorted(v["rect"] for v in held)
+    room = (boxes[0][0] - x, x + wide - max(b[0] + b[2] for b in boxes), min(b[1] for b in boxes) - y,
+            y + high - max(b[1] + b[3] for b in boxes))
+    between = [b[0] - a[0] - a[2] for a, b in zip(boxes, boxes[1:]) if b[1] < a[1] + a[3] and a[1] < b[1] + b[3]]
+    if max(room) - min(room) > 1.5 or min(room) < 12:
+        findings.append("grid: %s has inside, left, right, above, below: %d %d %d %d; equal and 12 at least" % (say(w), *room))
+        marks.append(w["rect"])
+    if between and min(between) < min(room) - 1:
+        findings.append("grid: %s has %d between its things and %d at the ends" % (say(w), min(between), min(room)))
+        marks.append(w["rect"])
 
 
 def equal_gaps(w, i, widgets, findings, marks):

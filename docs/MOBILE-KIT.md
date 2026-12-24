@@ -67,6 +67,19 @@ Import it as `import kitemobile as km` or `from kitemobile import Page`, never f
 `km.active()` says whether this is a phone: `CHASSIS=handset` in `/etc/machine-info`, or the word `handset` in
 `/usr/share/kite/device/chassis`, which the device package ships. `KITE_MOBILE=1` or `0` overrides it.
 
+## Text fields and the keyboard
+The phone's keyboard comes when a finger taps a field, in every app, and goes by itself; an app does nothing for it but say what a
+field is for:
+- `km.Field(name, purpose="email")`: `name`, `number`, `digits`, `phone`, `email`, `url`, `password`, `pin`. In your own `Gtk.Entry`:
+  `set_input_purpose`, and `set_input_hints(Gtk.InputHints.UPPERCASE_SENTENCES)` for sentences.
+- What Enter says: `Field(on_done=...)` "Done", else "Next" and it goes on; `enter="Send"` for another word.
+- A page whose one purpose is typing sets `page.typing = True`: the keyboard comes with it. No other page may bring it up.
+- The window gets shorter; the page scrolls its field into sight and `Page(foot=...)` stays above the keys.
+- Where there is no input method (lock screen, first start): `board = km.EntryKeyboard(entry)`, an overlay child with the calls of
+  `kitelock.keyboard.Panel` (`set_reveal_child`, `keys_height`), and `board.type_into(other_entry)`.
+
+`tests/mobile/typing_test.py` taps and types in GTK 3, GTK 4, Qt 6, X11, Terminal and the kit's own fields.
+
 ## One grid, few sizes
 [PHONE-UX.md](PHONE-UX.md) ("Spacing", "Balance") has the reasons; `kitemobile/metrics.py` has the values, and a screen uses the
 names, **never a number of its own**:
@@ -82,6 +95,9 @@ names, **never a number of its own**:
 - `page.add(...)` and `km.Column` put the right room between things by themselves (8 under a section's name, 24 over one, 12
   between cards) and 16 at both sides. Rows, tiles (`km.Tiles`) and panels (`km.Panel`) do the same inside.
 - An icon button at the side of a page or card gets `side="start"` or `"end"`: what is drawn of the symbol then ends on the margin.
+- App icons in a row, a dock or a grid: `km.AppIcon(name, size)`. It scales each to the same area for the eye and puts its weight
+  in the middle (`km.visual(name, size)` gives the numbers). A bar that holds things gets the CSS class `km-bar`; the harness then
+  measures the same room, 12 at least, on all four sides, and no less between things than at the ends.
 - Debian's Inter has fixed weights, so the 650 of the table is 600 (SemiBold), the nearest.
 - One filled button in the accent on a page. Without tabs the main action is a wide button (`Page(foot=...)`), not a round one.
 

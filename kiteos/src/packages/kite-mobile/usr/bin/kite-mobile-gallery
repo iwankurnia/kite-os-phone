@@ -74,8 +74,20 @@ class Gallery(km.PhoneWindow):
                     km.Row("Sort by", value="Name", on_activate=self.show_choose)),
             km.BigButton("Main action", self.show_confirm),
             km.BigButton("Plain, with an icon", nothing, icon="document-send-symbolic", kind="plain"),
-            km.BigButton("Stop", nothing, kind="danger"), off, km.Panel(self.meter()))
+            km.BigButton("Stop", nothing, kind="danger"), self.dock(), off, km.Panel(self.meter()))
         return page
+
+    def dock(self):
+        """Icons of the same size to the eye, with even room all round."""
+        bar = Gtk.Box(spacing=km.WIDE, halign=Gtk.Align.CENTER)
+        for name in ("kite-files", "kite-clock", "kite-calc", "kite-music"):
+            bar.pack_start(km.set_name(km.AppIcon(name), name), False, False, 0)
+        shell = Gtk.Box(halign=Gtk.Align.CENTER)
+        bar.set_property("margin", km.MARGIN - 1)
+        shell.get_style_context().add_class("kite-card")
+        shell.get_style_context().add_class("km-bar")
+        shell.pack_start(bar, False, False, 0)
+        return shell
 
     def meter(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=km.SMALL)

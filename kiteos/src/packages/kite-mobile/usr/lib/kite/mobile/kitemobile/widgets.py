@@ -98,6 +98,73 @@ def ink(name, size=metrics.ICON):
     return _ink[key]
 
 
+_weights = {}
+FULL = 0.62                     # the part of its square a KiteOS icon covers on the whole (Petal, seen over the set)
+
+
+def visual(name, size=metrics.TILE):
+    """How the coloured icon NAME has to be drawn to look as large as its
+    neighbours and to stand in the middle: (scale, dx, dy). Icons differ in
+    outline (a round clock, a flat folder, a narrow phone): of one size they
+    look large and small. The scale brings each to the same area, within
+    12 %; DX and DY (px at SIZE) bring its weight to the middle, within 4 %.
+    Worked out once for a name."""
+    if name not in _weights:
+        _weights[name] = (1.0, 0.0, 0.0)
+        info = Gtk.IconTheme.get_default().lookup_icon(name, metrics.TILE, Gtk.IconLookupFlags.FORCE_SIZE)
+        try:
+            pixbuf = info.load_icon() if info is not None else None
+        except GLib.Error:
+            pixbuf = None
+        if pixbuf is not None and pixbuf.get_has_alpha():
+            w, h, stride, data = pixbuf.get_width(), pixbuf.get_height(), pixbuf.get_rowstride(), pixbuf.get_pixels()
+            alpha = b"".join(data[y * stride + 3:y * stride + w * 4:4] for y in range(h))
+            total = sum(alpha)
+            if total:
+                rows = [sum(alpha[y * w:(y + 1) * w]) for y in range(h)]
+                columns = [sum(alpha[x::w]) for x in range(w)]
+                cx = sum((x + 0.5) * v for x, v in enumerate(columns)) / total / w
+                cy = sum((y + 0.5) * v for y, v in enumerate(rows)) / total / h
+                scale = (FULL * 255.0 * w * h / total) ** 0.5
+
+                def near(v):
+                    return max(-0.04, min(0.04, v))
+                _weights[name] = (max(0.88, min(1.12, scale)), near(0.5 - cx), near(0.5 - cy))
+    scale, dx, dy = _weights[name]
+    return scale, dx * size, dy * size
+
+
+class AppIcon(Gtk.DrawingArea):
+    """The coloured icon NAME in a square of SIZE, as large to the eye as the
+    others beside it (visual()). For a dock, Home, Start, Task view, sharing."""
+
+    def __init__(self, name, size=metrics.TILE):
+        super().__init__()
+        self.icon, self.size, self.surface = name, size, None
+        self.set_size_request(size, size)
+        self.set_valign(Gtk.Align.CENTER)
+        self.set_halign(Gtk.Align.CENTER)
+        self.connect("draw", self._draw)
+
+    def _draw(self, _widget, cr):
+        scale, dx, dy = visual(self.icon, self.size)
+        side, factor = max(1, int(round(self.size * scale))), self.get_scale_factor()
+        if self.surface is None:
+            info = Gtk.IconTheme.get_default().lookup_icon_for_scale(self.icon, side, factor, Gtk.IconLookupFlags.FORCE_SIZE)
+            if info is None:
+                return False
+            try:
+                self.surface = info.load_surface(self.get_window())
+            except GLib.Error:
+                return False
+        step = 1.0 / factor                     # on whole pixels, or the icon is soft
+        x = round(((self.size - side) / 2.0 + dx) / step) * step
+        y = round(((self.size - side) / 2.0 + dy) / step) * step
+        cr.set_source_surface(self.surface, x, y)
+        cr.paint()
+        return False
+
+
 class Column(Gtk.Box):
     """Widgets one under the other with the grid's distances: 8 under a
     section's name, 24 above one, 12 between cards; 16 to both edges (MARGIN),
@@ -921,13 +988,18 @@ class TabPill(Gtk.Box, _Choice):
     """An app's places, up to five, in a pill floating over the page's foot,
     centred on the screen: TabPill([("alarms", "Alarms"), ...], on_change).
     Names that do not fit shorten; the chosen one last. The screen reader
-    has them whole. A window puts it in place: window.set_tabs(...)."""
+    has them whole. The chosen tab fills the pill on purpose, 4 from its edge
+    all round and with a parallel corner, as KiteOS's segmented controls do on
+    the laptop: one shape in another. Its words, and those at the ends, have
+    16 of room; 12 round the fill itself would make the pill 72 high and
+    louder than what it leads to. A window puts it in place: window.set_tabs(...)."""
 
     def __init__(self, items, on_change=None, active=None, on_again=None):
         super().__init__()
         self._setup(items, active, on_change)
         self.on_again = on_again
-        add_class(self, "km-tabs", "km-tight" if len(self.items) > 3 or any(len(i) > 2 and i[2] for i in self.items) else None)
+        self.tight = len(self.items) > 3 or any(len(i) > 2 and i[2] for i in self.items)
+        add_class(self, "km-tabs", "km-tight" if self.tight else None)
         self.set_halign(Gtk.Align.CENTER)
         self.set_valign(Gtk.Align.END)
         for item in self.items:
@@ -958,8 +1030,10 @@ class TabPill(Gtk.Box, _Choice):
     def do_get_preferred_width(self):
         left, right, _t, _b = self._pad()
         kids = self.get_children()
-        return (len(kids) * metrics.TARGET + left + right,
-                sum(max(metrics.TARGET, k.get_preferred_width()[1]) for k in kids) + left + right)
+        wish = sum(max(metrics.TARGET, k.get_preferred_width()[1]) for k in kids)
+        if self.tight:                          # as much room beside the words as the screen lets them have
+            wish += len(kids) * 2 * (metrics.GAP - metrics.HAIR)
+        return len(kids) * metrics.TARGET + left + right, wish + left + right
 
     def do_size_allocate(self, allocation):
         Gtk.Box.do_size_allocate(self, allocation)          # the pill itself
@@ -968,6 +1042,9 @@ class TabPill(Gtk.Box, _Choice):
         first = next((i for i, k in enumerate(kids) if k.kite_item == self.active), None)
         widths = curves.share_widths([max(metrics.TARGET, k.get_preferred_width()[1]) for k in kids],
                                      allocation.width - left - right, first, metrics.TARGET)
+        spare = allocation.width - left - right - sum(widths)
+        if spare > 0:                           # shared out evenly
+            widths = [w + spare // len(widths) + (1 if i < spare % len(widths) else 0) for i, w in enumerate(widths)]
         x = allocation.x + left
         for kid, width in zip(kids, widths):
             rect = Gdk.Rectangle()
