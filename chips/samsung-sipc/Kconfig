@@ -1,0 +1,24 @@
+config SAMSUNG_SIPC
+	tristate "Samsung SIPC5 link to a Shannon modem in shared memory"
+	depends on NET && TTY && !CPU_BIG_ENDIAN
+	help
+	  The part of Samsung's modem interface that does not depend on the
+	  chip: the SIPC5 channels in shared memory (ring buffers of "shared
+	  buffer descriptors"), the start-up handshake, /dev/umts_* for the
+	  modem daemon, rmnet network devices and the AT port ModemManager
+	  talks to. The driver of the chip (EXYNOS7885_CP) powers the modem.
+
+config SAMSUNG_SIPC_KUNIT_TEST
+	bool "Test the SIPC5 link with a simulated modem" if !KUNIT_ALL_TESTS
+	depends on SAMSUNG_SIPC && KUNIT && (KUNIT=y || SAMSUNG_SIPC=m)
+	default KUNIT_ALL_TESTS
+	help
+	  A small modem in software that starts, answers, misbehaves and
+	  crashes on the other side of the shared memory.
+
+config SAMSUNG_SIPC_SIM
+	bool "A modem in software (tests in user-mode Linux only)"
+	depends on SAMSUNG_SIPC=y && UML && INET
+	help
+	  Registers a made-up modem, for a test of the driver, the daemon and
+	  ModemManager together: modem/test.
