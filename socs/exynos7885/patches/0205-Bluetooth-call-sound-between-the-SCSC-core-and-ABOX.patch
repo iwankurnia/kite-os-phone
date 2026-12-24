@@ -1,0 +1,222 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] misc: scsc_bt, ASoC: abox: Bluetooth call sound
+
+The Bluetooth firmware has no path for call sound (SCO) to Linux: it exchanges
+it with the ABOX DSP through memory that both reach. The port had kept the
+code that sets this memory up, but not the registration that starts it.
+Restored from Samsung's 4.4 scsc_bt_module.c and abox.c, with a mapping that
+works for reserved memory, without the leak of that mapping at every stop, and
+without depending on whether the DSP runs when Bluetooth starts.
+---
+--- a/drivers/misc/samsung/scsc_bt/scsc_bt_module.c
++++ b/drivers/misc/samsung/scsc_bt/scsc_bt_module.c
+@@ -9,6 +9,7 @@
+ #include <linux/version.h>
+ #include <linux/init.h>
+ #include <linux/kernel.h>
++#include <linux/io.h>
+ #include <linux/module.h>
+ #include <linux/types.h>
+ #include <linux/fs.h>
+@@ -270,7 +271,6 @@
+ 				audio_driver->remove(&bt_audio);
+ 
+ 			bt_audio.dev           = NULL;
+-			bt_audio.abox_virtual  = NULL;
+ 			bt_audio.abox_physical = NULL;
+ 			audio_driver_probed    = false;
+ 		}
+@@ -343,7 +343,8 @@
+ 	/* unmap ABOX shared memory if it's mapped */
+ 	SCSC_TAG_INFO(BT_COMMON, "unmap bt_audio.abox_virtual\n");
+ 	if (bt_audio.abox_virtual)
+-		vunmap(bt_audio.abox_virtual);
++		iounmap((void __iomem *)bt_audio.abox_virtual);
++	bt_audio.abox_virtual = NULL;
+ 
+ 	/* Release write wake lock if held */
+ 	if (wake_lock_active(&bt_service.write_wake_lock)) {
+@@ -485,30 +486,10 @@
+ 	return 0;
+ }
+ 
++/* reserved with no-map, so it has no pages to vmap() */
+ static void __iomem *bt_module_map_region(unsigned long phys_addr, size_t size)
+ {
+-	int         i;
+-	struct page **pages;
+-	void        *vmem;
+-
+-	SCSC_TAG_INFO(BT_COMMON, "phys_addr %p size %zd\n", (void *)phys_addr, size);
+-
+-	size = PAGE_ALIGN(size);
+-
+-	pages = kmalloc((size >> PAGE_SHIFT) * sizeof(*pages), GFP_KERNEL);
+-	if (!pages)
+-		return NULL;
+-
+-	/* Map NORMAL_NC pages with kernel virtual space */
+-	for (i = 0; i < (size >> PAGE_SHIFT); i++) {
+-		pages[i] = phys_to_page(phys_addr);
+-		phys_addr += PAGE_SIZE;
+-	}
+-
+-	vmem = vmap(pages, size >> PAGE_SHIFT, VM_MAP, pgprot_writecombine(PAGE_KERNEL));
+-
+-	kfree(pages);
+-	return (void __iomem *)vmem;
++	return ioremap_wc(phys_addr, PAGE_ALIGN(size));
+ }
+ 
+ /* Start the BT service */
+@@ -604,13 +585,14 @@
+ 	/* The A-Box driver must have registered before reaching this point
+ 	 * otherwise there is no audio routing
+ 	 */
+-	if (audio_driver != NULL) {
++	/* get the physical address & size of the region allocated in DTB */
++	if (audio_driver != NULL)
++		scsc_mx_service_get_abox_shared_mem(bt_service.service, (void **)&btaboxdata);
++	/* no such memory on this board: everything but call audio works */
++	if (btaboxdata && btaboxdata->btaboxmem_size) {
+ 
+ 		bt_service.abox_ref = (scsc_mifram_ref)SCSC_BAAW1_OFFSET;
+ 
+-		/* get the physical address & size of the region allocated in DTB */
+-		scsc_mx_service_get_abox_shared_mem(bt_service.service, (void **)&btaboxdata);
+-
+ 		if (btaboxdata) {
+ 			bt_audio.abox_virtual = bt_module_map_region(btaboxdata->btaboxmem_start,
+ 								     btaboxdata->btaboxmem_size);
+@@ -717,7 +699,7 @@
+ 			slsi_kic_system_events_bt_on, 0);
+ 
+ 		mutex_lock(&bt_audio_mutex);
+-		if (audio_driver && !audio_driver_probed) {
++		if (audio_driver && !audio_driver_probed && bt_audio.dev) {
+ 			audio_driver->probe(audio_driver, &bt_audio);
+ 
+ 			audio_driver_probed = true;
+@@ -1342,11 +1324,23 @@
+ MODULE_PARM_DESC(force_crash,
+ 		 "Forces a crash of the Bluetooth driver");
+ 
+-/*
+- * BT audio through the ABOX DSP is not ported: the ABOX driver keeps its own
+- * scsc_bt_audio_register() stub, so audio_driver stays NULL here and SCO
+- * audio goes over HCI.
+- */
++/* one driver, the ABOX; it stays */
++int scsc_bt_audio_register(struct scsc_bt_audio_driver *driver)
++{
++	if (!driver || !driver->name || !driver->probe || !driver->remove)
++		return -EINVAL;
++
++	mutex_lock(&bt_audio_mutex);
++	audio_driver = driver;
++	if (bt_service.h4_users && bt_audio.dev) {
++		audio_driver->probe(audio_driver, &bt_audio);
++		audio_driver_probed = true;
++	}
++	mutex_unlock(&bt_audio_mutex);
++
++	return 0;
++}
++EXPORT_SYMBOL(scsc_bt_audio_register);
+ 
+ /******* Module entry/exit point ********/
+ static int __init scsc_bt_module_init(void)
+--- a/sound/soc/samsung/abox/abox.c
++++ b/sound/soc/samsung/abox/abox.c
+@@ -6330,35 +6330,35 @@
+ 
+ module_platform_driver(samsung_abox_driver);
+ 
++/*
++ * The Bluetooth service has started. Samsung maps its memory only if the DSP
++ * runs at that moment; the mapping belongs to the IOMMU domain, not to the
++ * DSP, and there is no second chance.
++ */
+ static void samsung_abox_bt_probe(struct scsc_bt_audio_driver *driver, struct scsc_bt_audio *bt_audio)
+ {
+-	struct abox_data *data;
+-	uint64_t physical_addr;
+-
+-	data = p_abox_data;
+-	dev_info(&data->pdev->dev, "%s\n", __func__);
+-
+-	if (data->calliope_state == CALLIOPE_ENABLED) {
+-		physical_addr = (uint64_t)(bt_audio->abox_physical);
+-
+-		if (!data->physical_addr_pre) {
+-			/* register the bt virtual addresss to use later */
+-			data->bt_virtual = bt_audio->abox_virtual;
+-			dev_info(&data->pdev->dev, "%s trying to map size 0x%lx, Physical: 0x%x\n",
+-				__func__, ALIGN(sizeof(struct scsc_bt_audio_abox), 0x1000), (u32)physical_addr);
+-			iommu_map(data->iommu_domain, BT_SHARED_MEMORY, physical_addr,
+-					ALIGN(sizeof(struct scsc_bt_audio_abox), 0x1000), 0);
+-		} else {
+-			if (data->physical_addr_pre == physical_addr)
+-				dev_info(&data->pdev->dev, "%s: BT shared memory is already mapped\n", __func__);
+-			else
+-				dev_info(&data->pdev->dev, "%s: BT physical memory is not matched, cur: 0x%x, pre: 0x%x\n",
+-				__func__, (u32)physical_addr, (u32)data->physical_addr_pre);
++	struct abox_data *data = p_abox_data;
++	phys_addr_t phys = (phys_addr_t)(uintptr_t)bt_audio->abox_physical;
++	int ret;
++
++	if (!data || !data->iommu_domain)
++		return;
++
++	/* new with every start of the service */
++	data->bt_virtual = bt_audio->abox_virtual;
++	if (!data->physical_addr_pre) {
++		ret = iommu_map(data->iommu_domain, BT_SHARED_MEMORY, phys,
++				ALIGN(sizeof(struct scsc_bt_audio_abox), SZ_4K), 0);
++		if (ret) {
++			dev_err(&data->pdev->dev, "no Bluetooth call sound: %d\n", ret);
++			return;
+ 		}
+-		data->bt_probed = true;
+-		data->physical_addr_pre = physical_addr;
+-	} else
+-		dev_info(&data->pdev->dev, "%s: Calliope is not available\n", __func__);
++		data->physical_addr_pre = phys;
++	} else if (data->physical_addr_pre != phys) {
++		dev_err(&data->pdev->dev, "Bluetooth call memory has moved\n");
++		return;
++	}
++	data->bt_probed = true;
+ }
+ 
+ static void samsung_abox_bt_remove(struct scsc_bt_audio *bt_audio)
+@@ -6366,9 +6366,11 @@
+ 	struct abox_data *data;
+ 
+ 	data = p_abox_data;
+-	dev_info(&data->pdev->dev, "%s: Not unmapped\n", __func__);
++	if (!data)
++		return;
+ 
+ 	data->bt_probed = false;
++	data->bt_virtual = NULL;
+ }
+ 
+ static int __init samsung_abox_late_initcall(void)
+--- a/sound/soc/samsung/abox/abox_compat.c
++++ b/sound/soc/samsung/abox/abox_compat.c
+@@ -52,10 +52,12 @@
+ 	}
+ }
+ 
+-/* Bluetooth audio over the SCSC WLBT core is not ported: no BT SCO stream */
++#if !IS_BUILTIN(CONFIG_SCSC_BT)
++/* no Bluetooth service that could carry call sound */
+ #include <scsc/api/bt_audio.h>
+ 
+ int scsc_bt_audio_register(struct scsc_bt_audio_driver *driver)
+ {
+ 	return 0;
+ }
++#endif

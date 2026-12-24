@@ -9,7 +9,7 @@
  * (eur_open_03/04, type 2) put a ZH915 on i2c_6 @0x7f with a boost-enable on
  * gpf3-4 instead, for which mainline has no driver.
  *
- * Samsung drives the actuator from the external TOP PWM (~205 Hz, 50 %), not
+ * Samsung drives the actuator from the external TOP PWM (208 Hz, 50 %), not
  * the chip's internal generator, so the PWM has to be wired here.
  */
 #include <dt-bindings/clock/exynos7885.h>
@@ -41,9 +41,10 @@
 	haptic@3a {
 		compatible = "samsung,s2mu004-haptic";
 		reg = <0x3a>;
-		/* LRA: the vendor's ~205 Hz / 50 % drive */
-		samsung,period-ns = <4878048>;
-		samsung,duty-ns = <2439024>;
-		pwms = <&sec_pwm 0 4878048 0>;
+		/* exynos7885-jackpotlte_motor.dtsi: 208 Hz, 50 %, alert_duty */
+		samsung,period-ns = <4807692>;
+		samsung,duty-ns = <2403846>;
+		samsung,max-amplitude = <0x5c>;
+		pwms = <&sec_pwm 0 4807692 0>;
 	};
 };

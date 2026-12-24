@@ -65,7 +65,6 @@
 
 /* front camera receiver */
 &csis0 {
-	samsung,csis-hs-settle = <19>;
 	status = "okay";
 
 	port {
@@ -78,7 +77,6 @@
 
 /* rear camera receiver */
 &csis1 {
-	samsung,csis-hs-settle = <19>;
 	status = "okay";
 
 	port {

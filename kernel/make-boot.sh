@@ -26,6 +26,13 @@ cp "$OUT/device.dtb" "$U/blob/dtb"
 cp "$INITRAMFS" "$U/blob/ramdisk"
 make -C "$U" -s ARCH=aarch64 CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}" "$UNILOADER_DEFCONFIG"
 make -C "$U" -s ARCH=aarch64 CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}" -j"$(nproc)"
+# Ubuntu 24.04 packages mkbootimg without its "gki" module, which it imports
+# but only uses to sign Android's generic kernels
+if ! python3 -c 'import gki.generate_gki_certificate' 2>/dev/null; then
+	mkdir -p "$WORK/mkbootimg-gki/gki"
+	echo 'generate_gki_certificate = None' > "$WORK/mkbootimg-gki/gki/generate_gki_certificate.py"
+	export PYTHONPATH="$WORK/mkbootimg-gki${PYTHONPATH:+:$PYTHONPATH}"
+fi
 # shellcheck disable=SC2086
 mkbootimg --kernel "$U/uniLoader" $MKBOOTIMG_ARGS -o "$IMG"
 size=$(stat -c %s "$IMG")
