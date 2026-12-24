@@ -160,7 +160,7 @@ class Engine:
             if id(tab) in go:
                 tab.let_go()
         for tab in self.tabs:
-            # Tabs of one site can share a process: it stands still when none of them is wanted.
+            # A page and the one it opened share a process: it stands still when neither is wanted.
             if id(tab) in pause and all(id(t) in pause or t.paused for t in tab.together()):
                 tab.pause()
         # One more look when the tab just left has been out of sight long enough; then nothing runs.
@@ -303,18 +303,6 @@ class Tab:
             for tab in self.together():
                 tab.paused = True
 
-    def _neighbour(self):
-        """A loaded tab of the same site to share a process with. Measured: five tabs of one site take 465 MB
-        in place of 616. Never tabs of different sites: the process is the wall between them."""
-        if not self.url.startswith("https:") or not self.site:
-            return None
-        for tab in self.engine.tabs:
-            if tab is not self and tab.view is not None and tab.private == self.private and not tab.trouble and not tab.loading \
-                    and tab.url.startswith("https:") and tab.site == self.site and len(tab.together()) < 5:
-                tab.wake()
-                return tab.view
-        return None
-
     def _make(self, related=None):
         engine = self.engine
         self.content = WebKit2.UserContentManager()
@@ -325,7 +313,9 @@ class Tab:
         self.content.register_script_message_handler_in_world("kite", WORLD)
         self._apply_filters(self.url)
         how = {"user_content_manager": self.content, "settings": engine.settings()}
-        related = related or self._neighbour()
+        # RELATED is only ever the page that opened this one, as the web expects. Putting tabs of one site into one
+        # process would save a quarter (465 MB for 616, five tabs), but WebKit then keeps such a tab there when it
+        # goes to another site, and the process is the wall between sites.
         if related is not None:
             how["related_view"] = related
         else:
@@ -797,8 +787,11 @@ class Tab:
         return bool(self.on("options", menu))
 
     def _context_menu(self, _view, _menu, _event, hit):
-        if hit.context_is_editable() or hit.context_is_selection():
-            return False                        # WebKit's own: cut, copy, paste
+        if hit.context_is_editable():
+            self.on("field-held")
+            return True
+        if hit.context_is_selection():
+            return True                         # (page.js has told what lies under the finger)
         facts = {"word": None, "block": None, "link": hit.get_link_uri() if hit.context_is_link() else None,
                  "words": hit.get_link_label() if hit.context_is_link() else None,
                  "image": hit.get_image_uri() if hit.context_is_image() else None,

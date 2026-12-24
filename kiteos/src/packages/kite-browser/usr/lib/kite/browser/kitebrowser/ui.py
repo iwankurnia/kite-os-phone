@@ -7,15 +7,15 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
 import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
-from kitemobile import glass, metrics  # noqa: E402
+from kitemobile import glass  # noqa: E402
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, WebKit2  # noqa: E402
 
 from . import address, engine, reader, sheets  # noqa: E402
 
 add_class = kiteui.add_class
-BAR = 56
-MARGIN = metrics.MARGIN
-STRIP = 24
+from kitemobile.metrics import GAP, HAIR, ICON, MARGIN, MINOR, SMALL, TILE, WIDE  # noqa: E402
+
+STRIP = WIDE
 
 
 def label(text="", *classes, lines=1, **how):
@@ -29,7 +29,7 @@ class TabsButton(km.IconButton):
         super().__init__("view-app-grid-symbolic", "Tabs", on_click)
         self.remove(self.image)
         add_class(self, "kb-end")
-        self.number = add_class(Gtk.Label(label="1"), "kb-count")
+        self.number = add_class(Gtk.Label(label="1"), "kb-count", "km-t-hint")
         self.number.set_halign(Gtk.Align.START)
         self.number.set_valign(Gtk.Align.CENTER)
         self.add(self.number)
@@ -54,23 +54,23 @@ class AddressBar(Gtk.Box):
         self.pack_start(self.tabs, False, False, 0)
         self.pill = Gtk.Box()
         add_class(self.pill, "kb-pill")
-        self.shield = km.IconButton("security-high-symbolic", "Shields", browse.shields_sheet, size=18)
+        self.shield = km.IconButton("security-high-symbolic", "Shields", browse.shields_sheet, size=MINOR)
         self.pill.pack_start(self.shield, False, False, 0)
         self.where = Gtk.Button()
         add_class(self.where, "kb-where")
-        line = Gtk.Box(spacing=4, halign=Gtk.Align.CENTER)
+        line = Gtk.Box(spacing=HAIR, halign=Gtk.Align.CENTER)
         self.lock = Gtk.Image.new_from_icon_name("channel-insecure-symbolic", Gtk.IconSize.MENU)
         self.lock.set_no_show_all(True)
         line.pack_start(self.lock, False, False, 0)
-        self.words = Gtk.Label(xalign=0.5, ellipsize=Pango.EllipsizeMode.START)
+        self.words = add_class(Gtk.Label(xalign=0.5, ellipsize=Pango.EllipsizeMode.START), "km-t-tab")
         line.pack_start(self.words, True, True, 0)
         self.where.add(line)
         self.where.connect("clicked", lambda *_: browse.type_address())
         self.pill.pack_start(self.where, True, True, 0)
-        self.again = km.IconButton("view-refresh-symbolic", "Reload", browse.reload_or_stop, size=18)
+        self.again = km.IconButton("view-refresh-symbolic", "Reload", browse.reload_or_stop, size=MINOR)
         self.pill.pack_start(self.again, False, False, 0)
         self.pack_start(self.pill, True, True, 0)
-        self.menu = add_class(km.IconButton("view-more-horizontal-symbolic", "Menu", browse.menu, size=24), "kb-end")
+        self.menu = add_class(km.IconButton("view-more-horizontal-symbolic", "Menu", browse.menu, size=ICON), "kb-end")
         self.menu.image.set_halign(Gtk.Align.END)
         self.pack_start(self.menu, False, False, 0)
 
@@ -107,11 +107,11 @@ class FindBar(Gtk.Box):
         self.entry.connect("activate", lambda *_: self.step(True))
         self.entry.set_margin_start(MARGIN)
         self.pack_start(self.entry, True, True, 0)
-        self.count = label("", "kb-found")
-        self.pack_start(self.count, False, False, 4)
+        self.count = label("", "km-t-second")
+        self.pack_start(self.count, False, False, SMALL)
         for icon, name, forward in (("go-up-symbolic", "Previous", False), ("go-down-symbolic", "Next", True)):
             self.pack_start(km.IconButton(icon, name, lambda f=forward: self.step(f)), False, False, 0)
-        self.pack_start(km.IconButton("window-close-symbolic", "Close", browse.end_find, size=18), False, False, 0)
+        self.pack_start(km.IconButton("window-close-symbolic", "Close", browse.end_find, size=MINOR), False, False, 0)
         self.finder = None
 
     def attach(self, view):
@@ -147,7 +147,7 @@ class NewTab(Gtk.Box):
     or link to it."""
 
     def __init__(self, browse, private):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL)
         add_class(self, "kb-start")
         self.set_valign(Gtk.Align.END)
         store = browse.app.store
@@ -158,7 +158,7 @@ class NewTab(Gtk.Box):
             return
         often = store.often(8)
         if often:
-            grid = Gtk.Grid(column_homogeneous=True, row_homogeneous=True, column_spacing=MARGIN, row_spacing=8)
+            grid = Gtk.Grid(column_homogeneous=True, row_homogeneous=True, column_spacing=MARGIN, row_spacing=GAP)
             for n in range(4):                  # four columns, also with fewer sites
                 grid.attach(Gtk.Box(), n, 0, 1, 1)
             for n, (url, title) in enumerate(often):
@@ -171,10 +171,10 @@ class NewTab(Gtk.Box):
                             False, False, 60)
         blocked = store.blocked(30)
         if blocked:
-            line = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
-            line.set_margin_top(16)
+            line = Gtk.Box(spacing=SMALL, halign=Gtk.Align.CENTER)
+            line.set_margin_top(MARGIN)
             line.pack_start(add_class(Gtk.Image.new_from_icon_name("security-high-symbolic", Gtk.IconSize.MENU), "kb-shield-up"), False, False, 0)
-            line.pack_start(label("%s ads and trackers blocked in 30 days" % f"{blocked:,}", "km-row-second"), False, False, 0)
+            line.pack_start(label("%s ads and trackers blocked in 30 days" % f"{blocked:,}", "km-t-second"), False, False, 0)
             self.pack_start(line, False, False, 0)
 
     @staticmethod
@@ -182,12 +182,12 @@ class NewTab(Gtk.Box):
         host = address.host_of(url)
         name = address.shown_host(engine.site_of(host)).removeprefix("www.")
         button = add_class(Gtk.Button(), "kb-site")
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL)
         holder = Gtk.Overlay(halign=Gtk.Align.CENTER)
         holder.add(_round(Gtk.Image.new_from_icon_name("globe-symbolic", Gtk.IconSize.LARGE_TOOLBAR)))
         browse.app.icon(url, 32, lambda pixbuf: _put_icon(holder, pixbuf))
         box.pack_start(holder, False, False, 0)
-        words = label(name.split(".")[0].capitalize(), "kb-site-name", xalign=0.5)
+        words = label(name.split(".")[0].capitalize(), "km-t-hint", xalign=0.5)
         box.pack_start(words, False, False, 0)
         button.add(box)
         km.set_name(button, "%s, %s" % (title or name, name))
@@ -207,7 +207,7 @@ def _put_icon(holder, pixbuf):
 def _round(image):
     """A site's icon on a white round, as every site draws its icon for."""
     back = add_class(Gtk.Box(), "kb-site-icon")
-    back.set_size_request(48, 48)
+    back.set_size_request(TILE, TILE)
     image.set_hexpand(True)
     back.pack_start(image, True, True, 0)
     return back
@@ -247,7 +247,7 @@ class Browse(Gtk.Overlay):
         self.foot.pack_start(self.bar, False, False, 0)
         # What stays when the bar gives way: where one is. A page can draw a bar of its own, never this line.
         self.strip = add_class(Gtk.Button(), "kb-strip")
-        self.strip_words = label("", "kb-strip-words", xalign=0.5)
+        self.strip_words = label("", "km-t-hint", xalign=0.5)
         self.strip.add(self.strip_words)
         self.strip.set_no_show_all(True)
         self.strip_words.show()
@@ -493,6 +493,10 @@ class Browse(Gtk.Overlay):
         if front:
             sheets.held(self, tab, facts)
 
+    def _on_field_held(self, tab, front):
+        if front:
+            sheets.field_held(self, tab)
+
     def _on_notification(self, tab, _front, notification):
         self.app.notify(tab, notification)
         return True
@@ -555,7 +559,8 @@ class Browse(Gtk.Overlay):
             return km.StateView("failed", "%s cannot be reached" % host,
                                 "Check the address. If it is right, the site may be down for a while.", icon="globe-symbolic",
                                 button=("Try again", tab.reload))
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL)
+        box.set_margin_bottom(SMALL)
         if kind == "insecure":
             state = km.StateView("failed", "%s has no secure connection" % host,
                                  "Others on this network could read or change what you see and type there.",

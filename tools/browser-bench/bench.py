@@ -367,10 +367,10 @@ def main():
         if count == 10:
             time.sleep(5)
             first = measure(b.process.pid)
-            time.sleep(60 if QUICK else 300)
+            time.sleep(300)
             last = measure(b.process.pid)
-            result['background'] = {'after': last, 'cpu_ms_per_min': (last['cpu'] - first['cpu']) / (1 if QUICK else 5),
-                                    'switches_per_s': round((last['switches'] - first['switches']) / (60 if QUICK else 300), 1)}
+            result['background'] = {'after': last, 'cpu_ms_per_min': (last['cpu'] - first['cpu']) / 5,
+                                    'switches_per_s': round((last['switches'] - first['switches']) / 300, 1)}
             print(ENGINE, 'background', json.dumps(result['background']), flush=True)
         b.stop()
 

@@ -451,35 +451,20 @@ def inside():
     until(lambda: news.url == "https://news.test/" and not news.trouble)
     check("and loads again", loaded(news) and not news.trouble, news.trouble)
 
-    # --- tabs of one site
+    # --- each tab a process of its own, also when it moves on
     one = new("https://shop.test/one")
     loaded(one)
     two = new("https://shop.test/two")
     loaded(two)
     spend(1)
     e.facts()
-    check("two tabs of one site share a process", one.pid and one.pid == two.pid and len(one.together()) >= 2, one.pid, two.pid, one.process, two.process)
-    check("tabs of two sites do not", news.pid != one.pid, news.pid)
-    one.seen -= 100
-    e.think()
-    check("it goes on while one of them is seen", state(one.pid) != "T")
-    show(news)
-    for tab in e.tabs:
-        tab.seen -= 100
-    e.think()
-    until(lambda: two.view is None or state(two.pid) == "T", 3)
-    check("and rests when none is", two.pid and state(two.pid) == "T" and one.paused and two.paused, two.pid)
-    show(one)
-    check("both go on together", js(two, "document.title") == "shop.test" and not two.paused)
-    show(two)
+    check("every tab has a process of its own", one.pid and two.pid and len({one.pid, two.pid, news.pid}) == 3, one.pid, two.pid, news.pid)
+    before = two.pid
     two.go("https://other.test/moved")
     until(lambda: two.url == "https://other.test/moved" and not two.loading)
     spend(1)
     e.facts()
-    check("one that goes to another site gets a process of its own", two.pid != one.pid, one.pid, two.pid)
-    os.kill(one.pid, signal.SIGKILL)
-    spend(1)
-    check("and is not touched when the other crashes", js(two, "document.title") == "other.test" and two.trouble is None)
+    check("another site gets another process", two.pid and two.pid != before, before, two.pid)
     show(news)
     one.close()
     two.close()

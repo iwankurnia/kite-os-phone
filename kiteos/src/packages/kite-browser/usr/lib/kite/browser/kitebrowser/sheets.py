@@ -11,6 +11,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
 import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
+from kitemobile import metrics  # noqa: E402
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2  # noqa: E402
 
 from . import address, engine, filters  # noqa: E402
@@ -34,7 +35,7 @@ def _ask(window, title, text, yes, no, answer, extra=None, danger=False):
     sheet = km.Sheet(window, title, text=text, close_button=False, on_closed=lambda _why: end(False))
     if extra is not None:
         sheet.add(extra)
-    row = Gtk.Box(spacing=12, homogeneous=True)
+    row = Gtk.Box(spacing=metrics.GAP, homogeneous=True)
 
     def press(value):
         # A page can ask at the very moment one is about to tap: a yes needs time to have been read.
@@ -58,9 +59,9 @@ def menu(browse):
 
     def button(icon, words, act, on=True):
         b = add_class(Gtk.Button(), "kb-quick")
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=metrics.HAIR)
         box.pack_start(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR), False, False, 0)
-        box.pack_start(km.Label(words, "kb-quick-words", xalign=0.5), False, False, 0)
+        box.pack_start(km.Label(words, "km-t-hint", xalign=0.5), False, False, 0)
         b.add(box)
         b.set_sensitive(on)
         km.set_name(b, words)
@@ -114,9 +115,9 @@ def zoom_sheet(browse):
     tab = browse.tab
     sheet = km.Sheet(browse.window_, "Zoom on %s" % _host(tab))
     now = round(100 * (tab.kept("zoom", 1.0) or 1))
-    row = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
-    words = km.Label("%d %%" % now, "km-state-title", xalign=0.5)
-    words.set_size_request(96, -1)
+    row = Gtk.Box(spacing=metrics.GAP, halign=Gtk.Align.CENTER)
+    words = km.Label("%d %%" % now, "km-t-head", xalign=0.5)
+    words.set_size_request(2 * metrics.VAST, -1)
     state = [now]
     steps = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300]
 
@@ -126,9 +127,9 @@ def zoom_sheet(browse):
             state[0] = near[0] if direction > 0 else near[-1]
             words.set_text("%d %%" % state[0])
             tab.set_zoom(state[0] / 100)
-    row.pack_start(km.IconButton("zoom-out-symbolic", "Smaller", lambda: change(-1), size=24), False, False, 0)
+    row.pack_start(km.IconButton("zoom-out-symbolic", "Smaller", lambda: change(-1), size=metrics.ICON), False, False, 0)
     row.pack_start(words, False, False, 0)
-    row.pack_start(km.IconButton("zoom-in-symbolic", "Larger", lambda: change(1), size=24), False, False, 0)
+    row.pack_start(km.IconButton("zoom-in-symbolic", "Larger", lambda: change(1), size=metrics.ICON), False, False, 0)
     sheet.add(row)
     sheet.open()
 
@@ -234,7 +235,7 @@ def password(window, tab, request):
         window.snack("%s asks for a certificate, which this browser has none of" % whole)
         return
     name, secret = km.Field("Name"), km.Field("Password", purpose="password")
-    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=metrics.GAP)
     box.pack_start(name, False, False, 0)
     box.pack_start(secret, False, False, 0)
     if address.host_of(tab.url) != (request.get_host() or "").lower():
@@ -289,7 +290,7 @@ COLOURS = ("#000000", "#5c6880", "#ffffff", "#c42b1c", "#dc5733", "#ee9127", "#f
 
 def colour(window, request):
     sheet = km.Sheet(window, "Choose a colour", on_closed=lambda _why: request.finish())
-    grid = Gtk.Grid(column_spacing=12, row_spacing=12, halign=Gtk.Align.CENTER)
+    grid = Gtk.Grid(column_spacing=metrics.GAP, row_spacing=metrics.GAP, halign=Gtk.Align.CENTER)
     for n, name in enumerate(COLOURS):
         button = add_class(Gtk.Button(), "kb-colour")
         css = Gtk.CssProvider()
@@ -355,6 +356,17 @@ def other_app(window, tab, scheme, uri):
         return
     _ask(window, "Open %s?" % app.get_name(), "%s wants to open: %s" % (_host(tab), address.safe_text(uri)[:200]), "Open", "Cancel",
          lambda yes: yes and app.launch_uris([uri], None))
+
+
+def field_held(browse, tab):
+    """A finger that stays on a text field: WebKit's own small menu, at a size one can hit."""
+    def edit(command):
+        return lambda: tab.view is not None and tab.view.execute_editing_command(command)
+    can_paste = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).wait_is_text_available()
+    km.ActionSheet(browse.window_, "Text", [
+        ("edit-paste-symbolic", "Paste", edit("Paste"), None if can_paste else "off"),
+        ("edit-select-all-symbolic", "Select all", edit("SelectAll")),
+        ("edit-copy-symbolic", "Copy", edit("Copy")), ("edit-cut-symbolic", "Cut", edit("Cut"))]).open()
 
 
 # --- a link or picture held -------------------------------------------------------------------------

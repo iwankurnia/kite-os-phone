@@ -20,7 +20,7 @@ class Address(km.Page):
 
     def __init__(self, browse, text):
         self.browse, self.app = browse, browse.app
-        foot = Gtk.Box(spacing=4)
+        foot = Gtk.Box()
         self.entry = add_class(Gtk.Entry(text=text or ""), "km-search", "kb-entry")
         self.entry.set_placeholder_text("Search or type an address")
         self.entry.set_input_purpose(Gtk.InputPurpose.URL)
@@ -34,7 +34,7 @@ class Address(km.Page):
         super().__init__("Search or address", foot=foot)
         self.first = text or ""
         self.column.set_valign(Gtk.Align.END)
-        self.holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=metrics.GAP)
         self.add(self.holder)
         self.on_shown = self._shown
         self.suggest()
@@ -101,10 +101,10 @@ class TabCard(Gtk.EventBox):
         name = tab.title or site or "New tab"
         box = add_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "kb-card", "kb-front" if front else None, "kb-private" if tab.private else None)
         head = Gtk.Box()
-        words = km.Label(name, "kb-card-name", lines=1)
-        words.set_margin_start(12)
+        words = km.Label(name, "km-t-second", "kb-card-name", lines=1)
+        words.set_margin_start(metrics.GAP)
         head.pack_start(words, True, True, 0)
-        close = km.IconButton("window-close-symbolic", "Close %s" % name, lambda: page.close(tab), size=14)
+        close = km.IconButton("window-close-symbolic", "Close %s" % name, lambda: page.close(tab), size=metrics.MINOR)
         head.pack_end(close, False, False, 0)
         box.pack_start(head, False, False, 0)
         open_ = add_class(Gtk.Button(), "kb-card-open")
@@ -156,7 +156,7 @@ class Tabs(km.Page):
     def __init__(self, browse):
         self.browse, self.app = browse, browse.app
         self.private = browse.tab.private
-        foot = Gtk.Box(spacing=12)
+        foot = Gtk.Box()
         foot.pack_start(km.BigButton("New tab", self.new, icon="tab-new-symbolic"), True, True, 0)
         more = km.IconButton("view-more-symbolic", "More", self.more, edge=True)
         self.kinds = km.Segmented([("open", "Tabs"), ("private", "Private")], self._kind, "private" if self.private else "open")
@@ -471,7 +471,7 @@ class Settings(km.Page):
             km.Row("Clear browsing data", icon="edit-clear-all-symbolic", on_activate=lambda: clear_sheet(browse)),
             km.Row("Web apps", value=str(len(webapps.installed())), icon="kite-apps-symbolic", on_activate=lambda: window.push(WebApps(browse)))))
         self.add(km.Label("Pages by WebKit %s, kept up to date by Debian. This browser reports nothing to anybody." % engine.VERSION,
-                          "km-row-second", lines=4))
+                          "km-t-second", lines=4))
 
     def _search(self):
         now = self.app.store.get("search", address.DEFAULT_SEARCH)
