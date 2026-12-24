@@ -23,8 +23,9 @@ the test machine of `.github/workflows/life.yml` (Debian 13, systemd 257, Wayfir
 ## 3. Pausing apps on battery (put aside on 21 December, lessons 3 and 4 of the old plan)
 - **What the work showed.** It can be done without harm: the freezer is exact and quick, and the
   cases where somebody waits for a paused app are a finite list, each with an answer (table in `BACKGROUND.md`). The 21 December
-  worry, that something hangs, is real only when it is built naively: without the ear on the bus, the clipboard and the
-  compositor's part, five of eleven cases hang or kill the app.
+  worry, that something hangs, is right for the naive way: with the freezer alone, a call over D-Bus, a paste, a second start of
+  Brave and closing the window would all wait for an app that cannot answer, and an app paused for days would be thrown
+  out by the compositor (a socket takes 278 unread messages, tried).
 - **Still not for every app on a laptop.** A laptop's windows are smaller and side by side; what is covered often still
   works for somebody: a build in an editor, a call, a page that reloads, a chat that should ring at once. On a phone the answer is
   a setting per app and a list in the shade. On a laptop people would have to learn that.

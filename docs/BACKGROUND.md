@@ -112,7 +112,7 @@ Under one lock screen the phone sleeps many times: kite-lock is started only for
   and 0.15 s for swap); neither can end the app that was used longest ago; and their `SIGTERM` does nothing to a
   paused app. Here the kernel reports when work stood still for 100 ms in 2 s (`/proc/pressure/memory`); nothing runs
   between two such reports. While memory stays short, the next app ends as soon as the last one has gone.
-- Under 10 % available (or 20 % with the swap full): the first paused app is asked to end and has 2 s; under 5 %: at
+- Looked at when the kernel reports, and whenever another app comes to the front. Under 10 % available (or 20 % with the swap full): the first paused app is asked to end and has 2 s; under 5 %: at
   once. Order: left longest ago first; then apps that check for messages; last those with unsaved work. Never the open
   one, nor one that runs in the background.
 - Every paused app has an out-of-memory score in the same order (950 down to 600; background 400, open 200). So the
@@ -187,9 +187,10 @@ Measured in the test machine (x86-64, Debian 13; the phone's small cores are sev
 | | |
 |---|---|
 | Idle, one app open, one paused | **0 wake-ups in a minute** |
-| Memory | 34 MB resident, 22 MB its own share, for kite-powerd and kitelife together (kite-powerd alone on a laptop: 17 MB + 5 MB for its guard, which the phone does not need) |
-| To pause, to let go | one write each: 73 µs, 21 µs |
-| From "this window gets the focus" to the app running | 1 to 10 ms, the call to the compositor included |
+| Memory | 34 MB resident, 21 MB its own share, for kite-powerd and kitelife together (kite-powerd alone on a laptop: 17 MB + 5 MB for its guard, which the phone does not need) |
+| To pause, to let go | one write each: about 75 µs, 20 to 80 µs |
+| An app brought back | the compositor lets it go before it gives it the keyboard: never late in ten changes |
+| A D-Bus call to a paused app | answered after 2 ms |
 | Processes started | one `pw-dump` when an app is about to be paused and before a sleep; `pactl subscribe` while an app plays unseen |
 | Writes to the flash | the accounts, about 20 kB, every 30 min of use and at sign-out; once a minute at most to memory |
 
@@ -198,7 +199,16 @@ Measured in the test machine (x86-64, Debian 13; the phone's small cores are sev
 PipeWire 1.4, D-Bus and logind, two gigabytes of memory, zram, and a clock chip that wakes it from sleep to memory
 (`kiteos/src/tests/life/vm`). A container would not do: no sleep, no clock chip, someone else's memory.
 
-**Seen there:** RESULTS
+**Seen there:** pausing after 10 s and back with the focus; every line of the table "Who could wait" but the adb server; signals to all wake nobody (3000 of
+them); each reason to go on, and its end; check-ins; apps ended in the right order, by us and by the kernel; one page of an
+app ended and the app alive; the daemon killed and every app running again after 0.4 s; signing out and shutting down with paused
+apps without a wait; sleep refused when masked, on the charger, when held; asleep and woken by the clock chip for a reminder, a check-in and Clock's alarm; an event during
+the questions stops the sleep.
+
+(Run 51664801870. QEMU sleeps properly once a start, so each way to wake up has a machine of its own.)
+
+**Not seen together yet:** kitelife with kite-mobile-motion (its events and answers are stand-ins in `tests/life/test_service.py`), with NetworkManager,
+ModemManager and a hotspot, with a real browser, with X11 apps.
 
 **Only the phone can tell:**
 - sleep itself (masked in the image until step 4 of `POWER.md`): here it was S3 of a PC, there `s2idle`; how long falling
