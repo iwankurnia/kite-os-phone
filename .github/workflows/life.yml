@@ -61,7 +61,7 @@ jobs:
         with: {name: plugins, path: out/*.deb, retention-days: 1}
 
   machine:
-    needs: [parts, plugins]
+    needs: plugins
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

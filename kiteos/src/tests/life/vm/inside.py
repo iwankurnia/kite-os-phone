@@ -3,7 +3,6 @@
 freezer, Wayfire, PipeWire, D-Bus, logind, a clock chip that wakes the machine.
 Prints one line for each check; @done N at the end."""
 import glob
-import json
 import os
 import re
 import signal
