@@ -1,0 +1,119 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Iwan Kurnia <6760806+iwankurnia@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 23:10:34 +0700
+Subject: [PATCH] Tablet mode on phones and ARM tablets
+
+Without SMBIOS the kind of computer comes from /etc/machine-info or the
+device tree's chassis-type; a handset or tablet without a keyboard gets the
+tablet layout, rotation and the on-screen keyboard by itself.
+---
+ .../usr/lib/kite/setup/kitesetup/rules.py     |  2 +-
+ .../usr/lib/kite/setup/kitesetup/world.py     | 24 +++++++++++++++++--
+ .../usr/lib/kite/shell/kiteshell/tablet.py    | 22 ++++++++++++++---
+ 3 files changed, 42 insertions(+), 6 deletions(-)
+
+diff --git a/packages/kite-shell/usr/lib/kite/setup/kitesetup/rules.py b/packages/kite-shell/usr/lib/kite/setup/kitesetup/rules.py
+index b71e4545..877f572c 100644
+--- a/packages/kite-shell/usr/lib/kite/setup/kitesetup/rules.py
++++ b/packages/kite-shell/usr/lib/kite/setup/kitesetup/rules.py
+@@ -21,7 +21,7 @@ RESERVED = {"root", "daemon", "bin", "sys", "sync", "games", "man", "lp", "mail"
+ SETUP_USER = "_kitesetup"
+ MAX_FULL_NAME = 100
+ MAX_PASSWORD = 512
+-CHASSIS_WORDS = {"laptop": "laptop", "tablet": "tablet", "desktop": "pc"}
++CHASSIS_WORDS = {"laptop": "laptop", "tablet": "tablet", "phone": "phone", "desktop": "pc"}
+ 
+ 
+ def ascii_fold(text):
+diff --git a/packages/kite-shell/usr/lib/kite/setup/kitesetup/world.py b/packages/kite-shell/usr/lib/kite/setup/kitesetup/world.py
+index f151edfa..b933eeda 100644
+--- a/packages/kite-shell/usr/lib/kite/setup/kitesetup/world.py
++++ b/packages/kite-shell/usr/lib/kite/setup/kitesetup/world.py
+@@ -385,13 +385,33 @@ def suggested_layouts(country, current, names):
+     return out[:5]
+ 
+ 
++def chassis_by_name(root="/"):
++    """The same for a computer without SMBIOS (phones, ARM boards): what
++    /etc/machine-info or the device tree calls it."""
++    word = ""
++    try:
++        with open(os.path.join(root, "etc/machine-info")) as f:
++            for line in f:
++                if line.startswith("CHASSIS="):
++                    word = line.split("=", 1)[1].strip().strip("\"'")
++    except OSError:
++        pass
++    if not word:
++        try:
++            with open(os.path.join(root, "sys/firmware/devicetree/base/chassis-type")) as f:
++                word = f.read().strip("\0 \n")
++        except (OSError, ValueError):
++            pass
++    return {"handset": "phone", "tablet": "tablet", "desktop": "desktop", "server": "desktop"}.get(word, "laptop")
++
++
+ def chassis(root="/"):
+-    """"laptop", "tablet" or "desktop" from the firmware's chassis type."""
++    """"laptop", "tablet", "phone" or "desktop" from the firmware's chassis type."""
+     try:
+         with open(os.path.join(root, "sys/class/dmi/id/chassis_type")) as f:
+             kind = int(f.read().strip() or 0)
+     except (OSError, ValueError):
+-        return "laptop"
++        return chassis_by_name(root)
+     if kind in (8, 9, 10, 14, 31, 32):
+         return "laptop"
+     if kind == 30:
+diff --git a/packages/kite-shell/usr/lib/kite/shell/kiteshell/tablet.py b/packages/kite-shell/usr/lib/kite/shell/kiteshell/tablet.py
+index bcc62e54..76eac313 100644
+--- a/packages/kite-shell/usr/lib/kite/shell/kiteshell/tablet.py
++++ b/packages/kite-shell/usr/lib/kite/shell/kiteshell/tablet.py
+@@ -10,7 +10,8 @@ Tablet mode
+       switches), asks once for the state, then sleeps in the main loop until
+       the kernel sends the next toggle. Nothing polls.
+     * Without that switch, and only where /sys/class/dmi/id/chassis_type is 30
+-      (tablet), 31 (convertible) or 32 (detachable), the computer is in tablet
++      (tablet), 31 (convertible) or 32 (detachable), or the device tree or
++      /etc/machine-info calls it a handset or a tablet, the computer is in tablet
+       mode while it has no keyboard (a device with keys, LEDs and key repeat).
+       /dev/input is watched with inotify; a keyboard that goes or comes
+       is looked for 600 ms later (the pogo-pin keyboard is removed and added
+@@ -75,6 +76,7 @@ import struct
+ import sys
+ 
+ CHASSIS_TABLET = ("30", "31", "32")      # tablet, convertible, detachable (SMBIOS)
++CHASSIS_NAMES = ("handset", "tablet", "convertible", "detachable")      # the same without SMBIOS (chassis_name)
+ EV_SW, SW_TABLET_MODE = 5, 1
+ EVENT_FORMAT = "llHHi"                   # struct input_event
+ EVENT_SIZE = struct.calcsize(EVENT_FORMAT)
+@@ -113,10 +115,24 @@ def read_text(path):
+ 
+ 
+ # ------------------------------------------------------------ pure logic --
++def chassis_name(root=None):
++    """The kind of computer in words where there is no SMBIOS: CHASSIS= in
++    /etc/machine-info, else chassis-type in the device tree (phones, ARM
++    tablets); "" when neither says it."""
++    root = root or sys_root()
++    for line in read_text(os.environ.get("KITE_MACHINE_INFO", "/etc/machine-info")).splitlines():
++        key, _, value = line.partition("=")
++        if key.strip() == "CHASSIS" and value.strip().strip("\"'"):
++            return value.strip().strip("\"'").lower()
++    return read_text(os.path.join(root, "firmware", "devicetree", "base", "chassis-type")).strip("\0 \n").lower()
++
++
+ def chassis_is_tabletlike(root=None):
+-    """Chassis type 30, 31 or 32 (tablet, convertible, detachable)."""
++    """Chassis type 30, 31 or 32 (tablet, convertible, detachable), or a phone
++    or tablet by its device tree."""
+     root = root or sys_root()
+-    return read_text(os.path.join(root, "class", "dmi", "id", "chassis_type")).strip() in CHASSIS_TABLET
++    return (read_text(os.path.join(root, "class", "dmi", "id", "chassis_type")).strip() in CHASSIS_TABLET
++            or chassis_name(root) in CHASSIS_NAMES)
+ 
+ 
+ def decode_events(data):
+-- 
+2.47.3
+

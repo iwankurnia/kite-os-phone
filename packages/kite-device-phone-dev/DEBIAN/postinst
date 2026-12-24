@@ -1,0 +1,14 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    # ssh on the cable only: the socket's own address (ssh.socket.d), never the
+    # service, which listens everywhere.
+    systemctl disable ssh.service >/dev/null 2>&1 || true
+    systemctl enable ssh.socket kite-ssh-hostkeys.service kite-usb-network.service >/dev/null 2>&1 || true
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload || true
+        systemctl stop ssh.service >/dev/null 2>&1 || true
+        systemctl restart ssh.socket >/dev/null 2>&1 || true
+    fi
+fi
+exit 0

@@ -1,0 +1,28 @@
+#!/bin/sh
+# usb-network up|down: the phone as a USB network adapter (CDC NCM, which
+# Linux, macOS and Windows 11 know). NetworkManager gives it its address
+# (kite-usb.nmconnection).
+set -eu
+G=/sys/kernel/config/usb_gadget/kite
+case ${1:-} in
+up)
+    udc=$(find /sys/class/udc -mindepth 1 -maxdepth 1 | sort | head -n 1)
+    [ -n "$udc" ] || { echo "usb-network: this phone's USB port cannot be a device" >&2; exit 1; }
+    if [ ! -d "$G" ]; then
+        mkdir "$G"
+        echo 0x1d6b > "$G/idVendor"
+        echo 0x0104 > "$G/idProduct"
+        mkdir -p "$G/strings/0x409" "$G/configs/c.1/strings/0x409"
+        echo KiteOS > "$G/strings/0x409/manufacturer"
+        echo "KiteOS phone" > "$G/strings/0x409/product"
+        echo network > "$G/configs/c.1/strings/0x409/configuration"
+        mkdir "$G/functions/ncm.usb0"
+        ln -s "$G/functions/ncm.usb0" "$G/configs/c.1/"
+    fi
+    [ -n "$(cat "$G/UDC")" ] || echo "${udc##*/}" > "$G/UDC"
+    ;;
+down)
+    [ ! -d "$G" ] || echo "" > "$G/UDC" || true
+    ;;
+*)  echo "usage: usb-network up|down" >&2; exit 2 ;;
+esac

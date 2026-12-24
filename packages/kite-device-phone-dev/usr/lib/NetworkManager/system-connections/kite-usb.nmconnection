@@ -1,0 +1,15 @@
+[connection]
+id=USB cable
+uuid=5d1f0f0c-6d0b-4b5c-9f0e-2a6a0f6b7a10
+type=ethernet
+interface-name=usb0
+autoconnect=true
+
+[ethernet]
+
+[ipv4]
+method=shared
+address1=172.16.42.1/24
+
+[ipv6]
+method=disabled
