@@ -66,6 +66,7 @@ class Modem:
     def __init__(self, bus, listener):
         self.bus, self.listener = bus, listener
         self.path = None
+        self.looked = False                 # it has said what there is
         self.run = ""                       # the bus name of this run of ModemManager; paths mean nothing in another
         self.props, self.sim = {}, {}
         self.calls = {}
@@ -99,11 +100,15 @@ class Modem:
 
     def _appeared(self, _bus, _name, owner):
         self.run = owner
-        self.call(ROOT, MANAGER, "GetManagedObjects", None, "(a{oa{sa{sv}}})",
-                  lambda answer, _e: [self._object(p, i) for p, i in (answer[0] if answer else {}).items()])
+
+        def there(answer, _error):
+            for path, interfaces in (answer[0] if answer else {}).items():
+                self._object(path, interfaces)
+            self.looked = True
+        self.call(ROOT, MANAGER, "GetManagedObjects", None, "(a{oa{sa{sv}}})", there)
 
     def _vanished(self, *_):
-        self.run = ""
+        self.run, self.looked = "", False
         self._lose()
 
     def _objects_changed(self, _bus, _sender, _path, _interface, signal, parameters):
@@ -293,7 +298,9 @@ class Modem:
 
     def read_text(self, path):
         def read(properties):
-            if properties is not None and properties.get("State") in (SMS_RECEIVING, SMS_RECEIVED):
+            if properties is None:                      # it did not answer: the list is read again
+                self.listener.wait_for_room()
+            elif properties.get("State") in (SMS_RECEIVING, SMS_RECEIVED):
                 self.listener.text_came(Sms(path, properties))
         self._get_all(path, SMS, read)
 

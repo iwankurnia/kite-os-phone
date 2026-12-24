@@ -30,6 +30,7 @@ FAILED_SHOWN = 30
 PART_WAIT = 600                 # s, then a text with parts missing is shown as such
 RETRIES = (5, 20, 60)           # s, between tries to send a text
 NUMBER_WAIT = 700               # ms
+RADIO_WAIT = 40                 # s an emergency call waits for the radio after aeroplane mode
 HOST_WAIT = 3                   # s, until the notification helps out for a missing screen
 AGAIN_WITHIN = 180              # s: a second call of the same person within this passes Do not disturb
 
@@ -226,8 +227,7 @@ class Phone:
         self.talks = []
         self.hosts, self.viewing = {}, {}           # bus names -> what they show
         self.host_tries, self.host_timer, self.falls = 0, 0, 0
-        self.alarm, self.alarms = {}, 0
-        self.alarm_sender = None
+        self.alarms, self.alarm_count = [], 0
         self.flight = False
         self.can_hold = True
         self.told = {}
@@ -238,6 +238,7 @@ class Phone:
         self.code_done = None
         self.reminder_timer, self.wake = 0, None
         self.follow_names = {}
+        self.looks, self.urgent = 0, None
         self.children = []
         self.worker = sound.Worker()
         self.ringer = sound.Ringer(session, self.worker)
@@ -306,7 +307,7 @@ class Phone:
             retries = self.modem.get(mm.MODEM, "UnlockRetries", {})
             return GLib.Variant("a{sv}", table({
                 "why": why, "words": words, "calls": not why, "texts": why in ("", "texts-only"),
-                "emergency": mm.VOICE in self.modem.props and not self.flight,
+                "emergency": mm.VOICE in self.modem.props or self.flight,
                 "operator": self.modem.get(mm.GPP, "OperatorName") or self.modem.sim.get("OperatorName") or "",
                 "technology": self.modem.technology(), "signal": (self.modem.get(mm.MODEM, "SignalQuality") or (0,))[0],
                 "roaming": self.modem.get(mm.GPP, "RegistrationState", 0) in (mm.ROAMING, 7, 10),
@@ -389,6 +390,10 @@ class Phone:
             conf.save(self.settings)
             self.region_changed()
         self.send_next()
+        if self.urgent is not None and not self.flight and mm.VOICE in self.modem.props and (self.modem.state or 0) >= mm.ENABLED:
+            (t, go), self.urgent = self.urgent, None
+            if not t.hung_up:
+                go()
 
     def files_changed(self, *_):
         if not self.settings_timer:
@@ -407,6 +412,9 @@ class Phone:
     def settled(self):
         """Shortly after the start: whatever a crash left behind is put right,
         unless a call goes on."""
+        self.looks += 1
+        if self.modem.run and not self.modem.looked and self.looks < 12:
+            return True                             # ModemManager has not said yet which calls there are
         live = [t.id for t in self.talks]
         for row in self.store.close_calls(but=live):
             self.missed(self.store.call(row))
@@ -425,8 +433,17 @@ class Phone:
             raise Refused("Gone", "This call has ended.")
         return t
 
+    def who(self, number):
+        """The person of NUMBER, or None. A damaged file of contacts must not keep the
+        phone from ringing."""
+        try:
+            return self.people.who(number)
+        except sqlite3.Error as e:
+            log("contacts: %s" % type(e).__name__)
+            return None
+
     def name_it(self, t):
-        person = self.people.who(t.number)
+        person = self.who(t.number)
         t.known = person is not None
         t.name, t.uid, t.label, t.photo = (person["name"], person["uid"], person["label"], bool(person["photo"])) if person else ("", "", "", False)
         t.emergency = emergency.is_one(t.number, conf.region(self.settings), self.modem.emergency_numbers())
@@ -535,10 +552,10 @@ class Phone:
             if not self.ringer.sounding:
                 if self.passes(ringing):
                     self.ringer.ring(self.settings, soft=bool(talking))
+                    if not talking:
+                        self.screen.on()
                 else:
                     ringing.silenced = True
-                if not talking:
-                    self.screen.on()
         elif self.ringer.sounding:
             self.ringer.stop()
         if talking and not self.audio.on:
@@ -578,7 +595,7 @@ class Phone:
         a second time within three minutes."""
         if not do_not_disturb():
             return True
-        person = self.people.who(t.number)
+        person = self.who(t.number)
         if person is not None and person["favourite"]:
             return True
         since = store.now_ms() - AGAIN_WITHIN * 1000
@@ -667,7 +684,9 @@ class Phone:
         if urgent and not options.get("confirmed"):
             raise Refused("Confirm", "This calls the emergency services.")
         why, words = mm.problem(self.modem, self.flight)
-        if urgent:
+        if urgent and self.flight:
+            pass                                    # the radio is switched on for it
+        elif urgent:
             if mm.VOICE not in self.modem.props:
                 raise Refused("Emergency", "This phone cannot make an emergency call right now. " + (words or "") +
                               " Use another phone.")
@@ -690,9 +709,28 @@ class Phone:
                     self.modem.calls.pop(t.path)
                 self.ended(t, "error")
                 self.refresh()
-        self.modem.dial(number, dialled)
+        if urgent and self.flight:
+            self.radio_for(t, lambda: self.modem.dial(number, dialled))
+        else:
+            self.modem.dial(number, dialled)
         self.refresh()
         return GLib.Variant("(u)", (t.id,))
+
+    def radio_for(self, t, go):
+        """An emergency call in aeroplane mode: the radio comes on, then it is dialled."""
+        self.system.call(*NM, "org.freedesktop.DBus.Properties", "Set", GLib.Variant(
+            "(ssv)", (NM[0], "WwanEnabled", GLib.Variant("b", True))), None, Gio.DBusCallFlags.NONE, 5000, None, None)
+
+        def over():
+            if self.urgent is not None and self.urgent[0] is t:
+                self.urgent = None
+                if t.state != "ended":
+                    t.words = "The phone's radio does not come on. Use another phone."
+                    self.ended(t, "error")
+                    self.refresh()
+            return False
+        self.urgent = (t, go)
+        GLib.timeout_add_seconds(RADIO_WAIT, over)
 
     def do_Answer(self, _sender, _call, call, how):
         t = self.talk(call)
@@ -759,6 +797,9 @@ class Phone:
             return
         t.hung_up = True
         if t.path is None:                      # the modem has not even heard of it; call_changed ends it when it does
+            if self.urgent is not None and self.urgent[0] is t:
+                self.urgent = None
+                self.ended(t, "")
             self.refresh()
             return
 
@@ -804,7 +845,7 @@ class Phone:
     def missed(self, row):
         """The notification of a missed call; several of one person are one."""
         mine = [r for r in self.store.missed() if r["key"] == row["key"]]
-        person = self.people.who(row["number"])
+        person = self.who(row["number"])
         name = person["name"] if person else numbers.pretty(row["number"], self.store.region) or "Hidden number"
         when = time.strftime("%H:%M", time.localtime(row["start"] / 1000))
         self.notes.show("missed:" + row["key"], name, "Missed call, %s" % when if len(mine) < 2 else "%d missed calls, the last at %s"
@@ -835,7 +876,7 @@ class Phone:
         now = time.time()
         for row in self.store.reminders():
             if row["due"] <= now + 1:
-                person = self.people.who(row["number"])
+                person = self.who(row["number"])
                 name = person["name"] if person else numbers.pretty(row["number"], self.store.region)
                 self.notes.show("remind:" + self.store.key(row["number"]), "Call %s back" % name, "You asked to be reminded.",
                                 "alarm-symbolic", (("call", "Call"), ("message", "Message")), category="x-kite.reminder")
@@ -999,6 +1040,8 @@ class Phone:
                     self.store.forgotten(row)
             except sqlite3.Error:                               # only a note for later; the text is safe
                 pass
+            if error is not None:                               # or the modem's few places fill up
+                self.wait_for_room()
         self.modem.forget_text(sms.path, forgotten)
         if new:
             self.text_told(thread, quiet=blocked)
@@ -1012,8 +1055,8 @@ class Phone:
         if self.store.temporary and not self.store.recover() or not self.store.save_calls():
             self.wait_for_room()
             return False
-        if self.full and self.modem.path:
-            self.full = False
+        self.full = False
+        if self.modem.path and mm.MESSAGING in self.modem.props:
             self.modem.read_texts()
         self.emit("LogChanged")
         self.send_next()
@@ -1042,7 +1085,7 @@ class Phone:
         new = [t for t in self.store.texts(thread, 5) if not t["read"]][-3:]
         if not new:
             return
-        person = self.people.who(row["number"])
+        person = self.who(row["number"])
         number = numbers.pretty(row["number"], self.store.region)
         title = person["name"] if person else number
         code = texts.code(new[-1]["text"])
@@ -1165,6 +1208,8 @@ class Phone:
             elif error.matches(Gio.io_error_quark(), Gio.IOErrorEnum.TIMED_OUT) or "Timeout" in error.message:
                 # it may have gone: sending it again is for the person to decide
                 self.not_sent(row["id"], thread, "unsure")
+            elif mm.problem(self.modem, self.flight)[0] not in ("", "texts-only"):
+                self.store.set_state(row["id"], "waiting")          # the network went: it waits for the next one
             elif tried < len(RETRIES):
                 self.tries[row["id"]] = tried + 1
                 self.store.set_state(row["id"], "waiting")
@@ -1187,7 +1232,7 @@ class Phone:
         self.tries.pop(text, None)
         if thread not in self.viewing.values():
             row = self.store.text(text)
-            person = self.people.who(row["number"])
+            person = self.who(row["number"])
             self.notes.show("text:%d" % thread, "Text not sent", "To %s" % (person["name"] if person else numbers.pretty(
                 row["number"], self.store.region)), "kite-messages", (("retry", "Try again"),), desktop="kite-messages",
                 category="im.error")
@@ -1274,35 +1319,41 @@ class Phone:
 
     # ------------------------------------------------------------ alarms --
     def do_AlarmBegin(self, sender, _call, alarm):
-        """Clock rings (kite-clock --ring makes the sound): the screen for it."""
-        self.alarms += 1
-        self.alarm = {k: v for k, v in alarm.items() if isinstance(v, (str, bool, int))}
-        self.alarm["id"] = self.alarms
-        self.alarm_sender = sender
+        """Clock rings (kite-clock --ring makes the sound): the screen for it. Several
+        may ring; the newest is shown, the others after it."""
+        self.alarm_count += 1
+        about = {k: v for k, v in alarm.items() if isinstance(v, (str, bool, int))}
+        about["id"] = self.alarm_count
+        self.alarms.append((sender, about))
         self.follow(sender, self.alarm_gone)
         self.screen.on()
-        self.settle_holds()
+        self.alarm_changed()
         self.host_tries = 0
         self.need_screen()
+        return GLib.Variant("(u)", (self.alarm_count,))
+
+    @property
+    def alarm(self):
+        return self.alarms[-1][1] if self.alarms else {}
+
+    def alarm_changed(self):
+        self.settle_holds()
         self.tell("Alarm", "Sounding")
-        return GLib.Variant("(u)", (self.alarms,))
 
     def alarm_gone(self, sender):
-        if sender == self.alarm_sender:
-            self.do_AlarmEnd(None, None, self.alarm.get("id", 0))
+        for number in [a["id"] for s, a in self.alarms if s == sender]:
+            self.do_AlarmEnd(None, None, number)
 
     def do_AlarmEnd(self, _sender, _call, number):
-        if self.alarm.get("id") == number:
-            self.alarm = {}
-            self.alarm_sender = None
-            self.settle_holds()
-            self.tell("Alarm", "Sounding")
-            if not self.talks:
-                self.screen.off_again()
+        self.alarms = [a for a in self.alarms if a[1]["id"] != number]
+        self.alarm_changed()
+        if not self.alarms and not self.talks:
+            self.screen.off_again()
 
     def do_AlarmAnswer(self, _sender, _call, number, answer):
-        if self.alarm.get("id") == number and self.alarm_sender:
-            self.emit("AlarmAnswered", GLib.Variant("(us)", (number, answer)), to=self.alarm_sender)
+        sender = next((s for s, a in self.alarms if a["id"] == number), None)
+        if sender:
+            self.emit("AlarmAnswered", GLib.Variant("(us)", (number, answer)), to=sender)
 
     # ------------------------------------------------------------ people --
     def do_Search(self, _sender, _call, query, limit):
@@ -1311,7 +1362,7 @@ class Phone:
                                                 "number": r["number"] or "", "photo": bool(r["photo"])}) for r in rows],))
 
     def do_Who(self, _sender, _call, number):
-        row = self.people.who(number)
+        row = self.who(number)
         return GLib.Variant("(a{sv})", (table({"uid": row["uid"], "name": row["name"], "label": row["label"],
                                               "photo": bool(row["photo"])}) if row else {},))
 

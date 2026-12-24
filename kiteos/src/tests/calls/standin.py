@@ -81,7 +81,7 @@ MM_XML = """<node>
  <property name="HasProximity" type="b" access="read"/><property name="ProximityNear" type="b" access="read"/>
  <property name="AccelerometerTilt" type="s" access="read"/>
 </interface>
-<interface name="org.freedesktop.NetworkManager"><property name="WwanEnabled" type="b" access="read"/></interface>
+<interface name="org.freedesktop.NetworkManager"><property name="WwanEnabled" type="b" access="readwrite"/></interface>
 <interface name="org.freedesktop.login1.Manager"><method name="Inhibit"><arg type="s" direction="in"/><arg type="s" direction="in"/>
  <arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="h" direction="out"/></method></interface>
 <interface name="org.freedesktop.Notifications">
@@ -114,7 +114,7 @@ class Thing:
 
     def __init__(self, world, path, interfaces, properties):
         self.world, self.path, self.interfaces, self.properties = world, path, interfaces, properties
-        self.ids = [world.bus.register_object(path, NODE.lookup_interface(i), world.called, world.asked, None) for i in interfaces]
+        self.ids = [world.bus.register_object(path, NODE.lookup_interface(i), world.called, world.asked, world.told) for i in interfaces]
         world.things[path] = self
 
     def value(self, interface, name):
@@ -146,6 +146,11 @@ class World:
 
     def asked(self, _bus, _sender, path, interface, name):
         return self.things[path].value(interface, name)
+
+    def told(self, _bus, _sender, path, interface, name, value):
+        self.note("set", name=name)
+        getattr(self, "set_" + name)(value.unpack())
+        return True
 
     def called(self, _bus, sender, path, interface, method, parameters, invocation):
         try:
@@ -226,6 +231,14 @@ class System(World):
 
     def do_wwan(self, on):
         self.nm.set("org.freedesktop.NetworkManager", WwanEnabled=on)
+
+    def set_WwanEnabled(self, on):
+        """NetworkManager switches the radio; the modem needs a moment."""
+        def later():
+            self.do_wwan(on)
+            self.do_modem()
+            return False
+        GLib.timeout_add(300, later)
 
     def do_near(self, near):
         self.sensors.set("net.hadess.SensorProxy", ProximityNear=near)

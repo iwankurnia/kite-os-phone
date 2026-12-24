@@ -544,6 +544,55 @@ def test_the_modem_goes_in_a_call(rig):
     rig.wait(lambda: rig.notes(), "texts still come")
 
 
+def test_help_in_aeroplane_mode(rig):
+    """An emergency call switches the radio on, then goes out."""
+    rig.world("modem", state=3, voice=False)
+    rig.world("wwan", on=False)
+    rig.wait(lambda: rig.get("Line")["why"] == "flight", "aeroplane mode")
+    assert rig.get("Line")["emergency"]
+    call, = rig.calls("Dial", "(sa{sv})", "000999", {"confirmed": GLib.Variant("b", True)})
+    assert rig.talk(id=call)["state"] == "dialling" and not rig.seen("dial")
+    rig.wait(lambda: rig.seen("dial"), "it goes out")
+    assert rig.seen("dial")[0]["number"] == "000999" and not rig.seen("real emergency number")
+    rig.wait(lambda: rig.talk(id=call, state="ringing out"), "ringing there")
+
+
+def test_contacts_that_cannot_be_read(rig):
+    folder = os.path.join(rig.env["XDG_DATA_HOME"], "kite", "phone")
+    import sqlite3
+    db = sqlite3.connect(folder + "/contacts.db")
+    db.execute("DROP TABLE numbers")
+    db.commit()
+    db.close()
+    ringing(rig)
+    rig.wait(lambda: rig.get("Sounding"), "it rings, nameless")
+
+
+def test_the_screen_dies(rig):
+    """Whoever showed the call is gone: somebody else must."""
+    marker = rig.tmp / "started"
+    script = rig.tmp / "screen"
+    script.write_text("#!/bin/sh\necho x >> %s\n" % marker)
+    script.chmod(0o755)
+    rig.service.terminate()
+    rig.service.wait()
+    rig.env["KITE_CALL_SCREEN"] = str(script)
+    rig.start_service()
+    host = "import sys; from gi.repository import Gio, GLib; b = Gio.bus_get_sync(Gio.BusType.SESSION, None); " \
+           "b.call_sync('org.kiteos.Phone1', '/org/kiteos/Phone1', 'org.kiteos.Phone1', 'Host', GLib.Variant('(s)', ('app',)), None, 0, 5000, None); " \
+           "print('hosting', flush=True); GLib.MainLoop().run()"
+    child = rig.start(["python3", "-c", host])
+    rig.wait(lambda: "hosting" in rig.log_text(), "a host")
+    rig.wait(lambda: rig.get("Line")["calls"], "the network")
+    ringing(rig)
+    rig.spin(0.3)
+    assert not marker.exists()
+    child.kill()
+    child.wait()
+    rig.wait(marker.exists, "another screen")
+    assert rig.get("Sounding")
+
+
 def test_a_screen_for_the_call(rig):
     marker = rig.tmp / "started"
     script = rig.tmp / "screen"
@@ -777,6 +826,16 @@ def test_alarm(rig):
     assert rig.calls("Key", "(s)", "volume-up") == (True,)
     rig.wait(lambda: answers == [(number, "snooze")], "snoozed by the key")
     rig.calls("AlarmEnd", "(u)", number)
+    assert rig.get("Alarm") == {}
+
+
+def test_two_alarms_at_once(rig):
+    a, = rig.calls("AlarmBegin", "(a{sv})", {"title": GLib.Variant("s", "First")})
+    b, = rig.calls("AlarmBegin", "(a{sv})", {"title": GLib.Variant("s", "Second")})
+    assert rig.get("Alarm")["title"] == "Second"
+    rig.calls("AlarmEnd", "(u)", b)
+    assert rig.get("Alarm")["title"] == "First"
+    rig.calls("AlarmEnd", "(u)", a)
     assert rig.get("Alarm") == {}
 
 
