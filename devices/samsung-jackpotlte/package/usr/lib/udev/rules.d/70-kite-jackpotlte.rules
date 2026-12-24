@@ -1,0 +1,4 @@
+# The touch screen's controller stops telling the processor about touches once
+# it was put to rest while the screen is in use, and nothing wakes it (the
+# port's notes): keep it awake. Costs its idle current while the screen is on.
+ACTION!="remove", SUBSYSTEM=="i2c", ATTR{name}=="s6sy761", ATTR{power/control}="on"

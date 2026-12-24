@@ -1,0 +1,164 @@
+name: Image
+# KiteOS for the phone: its packages for arm64, the start-up image, the root
+# file system, and a test of both in QEMU. The images themselves are only kept
+# when asked for (upload), as they are large; the boot image needs a finished
+# build of the Kernel workflow. Everything here can be seen by anyone: no key
+# goes into a development image here (kite-dev-key adds one on the phone).
+on:
+  push:
+    paths: ['kiteos/**', 'kite-os-patches/**', 'packages/**', 'image/**', 'devices/*/package/**', 'devices/*/ucm/**', 'devices/*/pipewire/**', 'modem/**', 'tests/**',
+            'tools/**', '.github/workflows/image.yml']
+  workflow_dispatch:
+    inputs:
+      device: {description: Device folder, default: samsung-jackpotlte}
+      dev: {description: 'Development image (ssh over the USB cable)', type: boolean, default: false}
+      upload: {description: Keep the images for a day, type: boolean, default: false}
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read}
+env:
+  DEVICE: ${{ inputs.device || 'samsung-jackpotlte' }}
+jobs:
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scripts
+        run: |
+          grep -rlE '^#!/bin/(ba|busybox )?sh' --exclude-dir=.git --exclude='*.patch' --exclude='*.yml' . \
+            | grep -v '^./kernel/\|^./kiteos/src/' | sort | tee /tmp/scripts
+          # 2015: "a && ok || bad" in the tests, where ok cannot fail; 2016: dpkg's own ${...}
+          rc=0
+          # init's first line names busybox, which shellcheck does not know
+          grep -v initramfs/init /tmp/scripts | xargs shellcheck -x -P SCRIPTDIR -P . -e SC2015,SC2016 || rc=1
+          shellcheck -s dash -e SC2012,SC2013,SC2086 image/initramfs/init || rc=1
+          exit $rc
+      - name: Tests
+        run: |
+          python3 tests/test-firmware.py
+          python3 tests/test-memory.py
+          tests/test-flash.sh
+
+  packages:
+    needs: scripts
+    runs-on: ubuntu-24.04-arm
+    container: {image: 'debian:trixie'}
+    timeout-minutes: 60
+    steps:
+      # zstd: the cache of a job with it cannot be read by one without
+      - name: Tools
+        run: apt-get update -q && apt-get install -y -q --no-install-recommends git ca-certificates curl python3 dpkg-dev zstd
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: out/kiteos
+          key: kiteos-arm64-${{ hashFiles('kiteos/**', 'kite-os-patches/*.patch') }}
+      - name: KiteOS's packages for arm64
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: bash kiteos/build.sh
+
+  modem:
+    needs: scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: modem/out/*.deb
+          key: modem-deb-${{ hashFiles('modem/**', 'docs/MODEM.md') }}
+      - name: The modem's daemon
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: rustup target add aarch64-unknown-linux-musl && modem/build-deb.sh
+
+  image:
+    needs: [packages, modem]
+    runs-on: ubuntu-24.04-arm
+    container: {image: 'debian:trixie', options: --privileged}
+    timeout-minutes: 90
+    steps:
+      - name: Tools
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates curl \
+            mmdebstrap apt-utils gpg gpg-agent dpkg-dev e2fsprogs busybox-static cpio zstd xz-utils openssh-client kmod fdisk mount \
+            python3 procps qemu-system-arm qemu-system-gui- \
+            python3-pil gcc make bc libc6-dev mkbootimg device-tree-compiler patch
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 50}
+      - uses: actions/cache/restore@v4
+        with:
+          path: out/kiteos
+          key: kiteos-arm64-${{ hashFiles('kiteos/**', 'kite-os-patches/*.patch') }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: modem/out/*.deb
+          key: modem-deb-${{ hashFiles('modem/**', 'docs/MODEM.md') }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: out/${{ env.DEVICE }}
+          key: kernel-out-${{ env.DEVICE }}-newest
+          restore-keys: kernel-out-${{ env.DEVICE }}-
+      - name: Is there a kernel?
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          [ -f "out/$DEVICE/Image" ] || echo "::warning::No finished kernel build in the cache: no boot image and no kernel package"
+      - name: The phone's packages
+        run: image/build-packages.sh "$DEVICE"
+      - name: Root file system
+        env:
+          KITE_DEV: ${{ inputs.dev && '1' || '' }}
+        run: |
+          kiteos/source.sh work/kite-os
+          image/build-rootfs.sh "$DEVICE"
+          cat out/image/*/report.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Boot image
+        env: {KITE_DEV: "${{ inputs.dev && '1' || '' }}"}
+        run: |
+          image/build-initramfs.sh out/image/initramfs
+          if [ -f "out/$DEVICE/Image" ]; then
+            kernel/make-boot.sh "$DEVICE" out/image/initramfs "$(echo out/image/"$DEVICE"*)/boot.img" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Test in QEMU
+        id: vm
+        run: |
+          df -h /var/tmp .
+          tests/vm/prepare.sh out/image/"$DEVICE"*/rootfs.img work/vm
+          python3 tests/vm/phonevm.py work/vm out/vm
+      - name: Report
+        if: always()
+        run: cat out/vm/report.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: image-report
+          path: |
+            out/vm/
+            out/image/*/report.txt
+            out/image/*/packages.txt
+          retention-days: 3
+        continue-on-error: true   # the storage quota may be used up
+      # So that they can be seen without artifacts: tests/vm/pictures-from-log.py
+      # takes them out of the job's log
+      - name: Pictures
+        if: always()
+        run: python3 tests/vm/pictures-to-log.py out/vm
+      # Packed each time, so that it is known to work; kept only when asked for
+      - name: Pack the images
+        run: |
+          [ -f "$(echo out/image/"$DEVICE"*)/boot.img" ] || exit 0
+          image/pack.sh "$DEVICE" ${{ inputs.dev && 'dev' || '' }}
+          cat out/release/kite-image.conf | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: inputs.upload
+        with:
+          name: image-${{ env.DEVICE }}${{ inputs.dev && '-dev' || '' }}
+          path: out/release/
+          retention-days: 1
+          compression-level: 0

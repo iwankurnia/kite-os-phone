@@ -10,20 +10,21 @@ and nobody has touched it yet.** Build scripts and CI work (about a minute with 
 | Video decoding, GNSS transport | `wip/video` | merged, off until tried; `VIDEO.md`, `GPS.md` |
 | Modem | `wip/modem` | merged, not enabled until tried; `MODEM.md`. Calls need 2G: there is no free VoLTE for it |
 | Power, sleep, screen, small configuration | `wip/power` | merged, deep states off; `POWER.md`. Image 16.7 MB instead of 30.2 |
-| Independent review: damage, Wi-Fi and modem security | `wip/review` | first round merged, `SECURITY-REVIEW.md`: read "Before the first start". Second round on what was not read |
-| Image, flashing tools, `PREPARE-PHONE.md` | `wip/image` | packages and root file system build; QEMU test open |
+| Independent review: damage, Wi-Fi and modem security | `wip/review` | two rounds merged, `SECURITY-REVIEW.md`: read "Before the first start" |
+| Sensors (rotation, light, proximity): a new driver for the hub; open points of the review | `wip/sensors` | running |
+| Image, flashing tools, `PREPARE-PHONE.md` | `wip/image` | merged, 30 of 30 checks in QEMU; `IMAGE.md`. The image for the hardware test, in KiteOS's tablet layout |
 
 **The phone's own shell and apps** (owner, 25 December: not KiteOS's as they are, good UX and animation, with research):
 rules and sources in `PHONE-UX.md`, drawings in `design/`, our copy of KiteOS in `kiteos/src`.
 
 | Track | Branch | State |
 |---|---|---|
-| UI kit, test pictures of every screen | `wip/mobile-kit` | running, first: the others build on it |
+| UI kit, test pictures of every screen | `wip/mobile-kit` | first version merged; next: existing apps' phone form, keyboard |
 | Gestures and animation in the compositor | `wip/mobile-motion` | running |
 | Pausing apps, check-ins, sleep, memory | `wip/mobile-background` | running |
 | Browser: little memory, Brave's features (owner, 25 December) | `wip/mobile-browser` | running: measures engines first |
-| Shell: home, Start, shades, lock, Task view, volume, power menu, share, first start | - | after the kit |
-| Phone, Messages, Contacts, Clock, calls | - | after the kit |
+| Shell: home, Start, shades, lock, Task view, volume, power menu, share, first start | `wip/mobile-shell` | running |
+| Phone, Messages, Contacts, Clock, calls | `wip/mobile-calls` | running |
 | Settings, App Centre, Task Manager, Firewall, Drivers | - | after the kit |
 | Files, Camera, Music, Video, Preview, Notes, Text, Terminal, Calculator, Screenshot, Recorder, Paint, Fonts | - | after the kit |
 

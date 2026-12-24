@@ -1,0 +1,5 @@
+#!/bin/sh
+# After signing in: what kite-phone-firmware.service could not do, if anything
+file=/run/kite/device-problem
+[ -s "$file" ] || exit 0
+exec notify-send -a KiteOS -i dialog-warning "Some parts of the phone do not work" "$(head -n 5 "$file")"

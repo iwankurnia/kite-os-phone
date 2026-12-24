@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Iwan Kurnia <6760806+iwankurnia@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 23:10:34 +0700
+Subject: [PATCH] GTK 4 draws with cairo on the Exynos 7885 (Mali-G71)
+
+---
+ packages/kite-shell/usr/share/kite/hardware/gpu-quirks | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/packages/kite-shell/usr/share/kite/hardware/gpu-quirks b/packages/kite-shell/usr/share/kite/hardware/gpu-quirks
+index 7e45b9af..c50d38c7 100644
+--- a/packages/kite-shell/usr/share/kite/hardware/gpu-quirks
++++ b/packages/kite-shell/usr/share/kite/hardware/gpu-quirks
+@@ -24,8 +24,6 @@
+ #   has 25.0. With 3D off it is software rendering, but the driver cannot
+ #   tell (it always has a render node). The same for virtio_gpu without
+ #   virgl.
+-# - Panfrost and Lima (Arm Mali): GL drew wrongly on the phone port's
+-#   Mali-T830; KiteOS's image is amd64 only, so no such chip is met here.
+ # - Chromium and Brave: they keep their own list of chips and drivers.
+ simple-framebuffer	*	GSK_RENDERER=cairo	No 3D graphics (the kernel driver has no render node), so OpenGL and Vulkan are Mesa software renderers (llvmpipe, lavapipe), which GTK 4 avoids at first and then falls back to: each GTK 4 app loads LLVM and draws on the processor at several times the cost of cairo (KiteOS measured 14 times for video, docs/DESKTOP2.md).	https://gitlab.gnome.org/GNOME/gtk/-/blob/4.18.6/gsk/gskrenderer.c
+ bochs-drm	*	GSK_RENDERER=cairo	No 3D graphics (the kernel driver has no render node), so OpenGL and Vulkan are Mesa software renderers (llvmpipe, lavapipe), which GTK 4 avoids at first and then falls back to: each GTK 4 app loads LLVM and draws on the processor at several times the cost of cairo (KiteOS measured 14 times for video, docs/DESKTOP2.md).	https://gitlab.gnome.org/GNOME/gtk/-/blob/4.18.6/gsk/gskrenderer.c
+@@ -35,3 +33,4 @@ hyperv_drm	*	GSK_RENDERER=cairo	No 3D graphics (the kernel driver has no render
+ vboxvideo	*	GSK_RENDERER=cairo	No 3D graphics (the kernel driver has no render node), so OpenGL and Vulkan are Mesa software renderers (llvmpipe, lavapipe), which GTK 4 avoids at first and then falls back to: each GTK 4 app loads LLVM and draws on the processor at several times the cost of cairo (KiteOS measured 14 times for video, docs/DESKTOP2.md).	https://gitlab.gnome.org/GNOME/gtk/-/blob/4.18.6/gsk/gskrenderer.c
+ ast	*	GSK_RENDERER=cairo	No 3D graphics (the kernel driver has no render node), so OpenGL and Vulkan are Mesa software renderers (llvmpipe, lavapipe), which GTK 4 avoids at first and then falls back to: each GTK 4 app loads LLVM and draws on the processor at several times the cost of cairo (KiteOS measured 14 times for video, docs/DESKTOP2.md).	https://gitlab.gnome.org/GNOME/gtk/-/blob/4.18.6/gsk/gskrenderer.c
+ mgag200	*	GSK_RENDERER=cairo	No 3D graphics (the kernel driver has no render node), so OpenGL and Vulkan are Mesa software renderers (llvmpipe, lavapipe), which GTK 4 avoids at first and then falls back to: each GTK 4 app loads LLVM and draws on the processor at several times the cost of cairo (KiteOS measured 14 times for video, docs/DESKTOP2.md).	https://gitlab.gnome.org/GNOME/gtk/-/blob/4.18.6/gsk/gskrenderer.c
++exynos7885-decon	*	GSK_RENDERER=cairo	Mali-G71 (Panfrost) computes shader derivatives as zero, so GTK 4's OpenGL renderer draws corners, shadows and text wrongly; the chip's screen is driven by exynos7885-decon.	https://github.com/NotAndrej/linux-samsung-jackpotlte
+-- 
+2.47.3
+

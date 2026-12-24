@@ -1,0 +1,14 @@
+[Unit]
+Description=KiteOS: network over the USB cable (development)
+After=kite-phone-firmware.service sys-kernel-config.mount
+Wants=sys-kernel-config.mount
+ConditionPathIsDirectory=/sys/class/udc
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/kite/phone/usb-network up
+ExecStop=/usr/lib/kite/phone/usb-network down
+
+[Install]
+WantedBy=multi-user.target

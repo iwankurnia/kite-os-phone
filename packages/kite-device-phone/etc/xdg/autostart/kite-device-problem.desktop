@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Phone hardware notice
+Comment=Says after signing in which part of the phone did not get its firmware
+Exec=/usr/lib/kite/phone/device-problem
+OnlyShowIn=KiteOS;
+NoDisplay=true
