@@ -78,15 +78,15 @@ def lists(session):
     after = s.place("Song number 1")[1]
     check("pulled down, the page waits a little lower while it refreshes, then comes back", held > first + 30 and
           after == first, (first, held, after))
-    x, y = s.app.find("Song number 3")
-    session.touch(x, y)
+    spot = s.place("Song number 3")
+    session.touch(spot[0] + 20, spot[1] + 8)
     time.sleep(0.7)
     session.lift()
     s.rest(0.3)
     check("a long press opens the row's menu", "Rename" in s.words())
     session.tap(180, 100)
     s.rest(0.3)
-    check("a tap outside closes it", "Rename" not in s.words())
+    check("a tap outside closes it", "Rename" not in s.words(), s.words()[-8:])
     s.app.end()
 
 

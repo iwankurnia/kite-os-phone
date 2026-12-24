@@ -4,7 +4,7 @@
                     and snackbars over them; Back; room for the system's bars
                     and the keyboard
     PageStack       pages one over the other: push, pop
-    Page            a title (30, 20 once the page has scrolled), up to two
+    Page            a title (28, 18 once the page has scrolled), up to two
                     buttons beside it, a column that scrolls under both bars
     StateView       what a page says while it has nothing to show
 
@@ -19,12 +19,12 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 from . import glass, look, metrics  # noqa: E402
 from .motion import Motion  # noqa: E402
 from .scroll import Scroller  # noqa: E402
-from .widgets import BigButton, Fab, IconButton, Label, Snackbar, TabPill, icon_image, set_name  # noqa: E402
+from .widgets import BigButton, Column, Fab, IconButton, Label, Snackbar, TabPill, icon_image, set_name  # noqa: E402
 
 add_class = kiteui.add_class
-BAR = 64                        # a page's title row, under the status bar
-PILL = 58                       # the tab pill with its line
-PILL_GAP = 10                   # between the pill and the gesture bar
+BAR = metrics.EDGE                        # a page's title row, under the status bar
+PILL = metrics.OFTEN            # the tab pill, as high as a main button
+PILL_GAP = metrics.SMALL        # between the pill and the gesture bar
 FADE = 16                       # over so many px what scrolls goes out under the title row
 GLOW = 72                       # ... and over so many the Mica under the page
 
@@ -41,26 +41,27 @@ class StateView(Gtk.Box):
     }
 
     def __init__(self, kind, title=None, text=None, icon=None, button=None):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=metrics.SMALL)
         ready = self.READY[kind]
         icon, title = icon or ready[0], title or ready[1]
         text = text if text is not None else ready[2]
         self.kind = kind
         add_class(self, "km-state")
-        self.set_valign(Gtk.Align.CENTER)
+        self.set_valign(Gtk.Align.CENTER)        # a third from the top, where the eye rests
         self.set_halign(Gtk.Align.CENTER)
+        self.set_margin_bottom(3 * metrics.VAST)
         self._timer = 0
         if kind == "loading":
             self.spinner = Gtk.Spinner()
-            self.spinner.set_size_request(36, 36)
+            self.spinner.set_size_request(metrics.FAR, metrics.FAR)
             self.pack_start(self.spinner, False, False, 0)
             # what is there within a third of a second never shows a spinner
             self.set_opacity(0.0)
             self._timer = GLib.timeout_add(300, self._slow)
             self.connect("destroy", lambda *_: self._timer and GLib.source_remove(self._timer))
         else:
-            self.pack_start(add_class(icon_image(icon, 48), "km-state-icon"), False, False, 0)
-        self.pack_start(Label(title, "km-state-title", lines=3, xalign=0.5), False, False, 0)
+            self.pack_start(add_class(icon_image(icon, metrics.TILE), "km-state-icon"), False, False, 0)
+        self.pack_start(Label(title, "km-state-title", lines=3, xalign=0.5, use="head"), False, False, 0)
         if text:
             self.pack_start(Label(text, "km-state-text", lines=8, xalign=0.5), False, False, 0)
         for label in self.get_children():
@@ -69,7 +70,7 @@ class StateView(Gtk.Box):
         if button:
             step = BigButton(button[0], button[1])
             step.set_halign(Gtk.Align.CENTER)
-            step.set_margin_top(16)
+            step.set_margin_top(metrics.MARGIN)
             self.pack_start(step, False, False, 0)
         set_name(self, title)
         self.show_all()
@@ -81,7 +82,7 @@ class StateView(Gtk.Box):
         return False
 
 
-_UNDER = glass.Mica(GLOW)
+_UNDER, _HEAD = glass.Mica(GLOW), glass.Mica(FADE)
 
 
 class Page(Gtk.Overlay):
@@ -98,18 +99,16 @@ class Page(Gtk.Overlay):
     on_shown() once the page is in place (load what is heavy here), on_left()
     when it goes for good, on_back() -> True when Back was used up."""
 
-    def __init__(self, title="", actions=(), top=None, foot=None, on_refresh=None, scroll=True, subtitle=None,
-                 margin=metrics.MARGIN):
+    def __init__(self, title="", actions=(), top=None, foot=None, on_refresh=None, scroll=True, subtitle=None):
         super().__init__()
         self.on_shown = self.on_left = self.on_back = None
         self.window = None
         self.quiet_back = False
+        self.under_head = False
         self.state = None
         add_class(self, "km-page")
-        self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=metrics.MARGIN)
+        self.column = Column(margin=metrics.MARGIN if scroll else 0)
         add_class(self.column, "km-column")
-        for side in ("start", "end"):
-            getattr(self.column, "set_margin_" + side)(margin)
         self.scroller = None
         if scroll:
             self.scroller = Scroller(self.column, on_refresh)
@@ -123,20 +122,21 @@ class Page(Gtk.Overlay):
         self.head.set_visible_window(False)
         self.head.set_valign(Gtk.Align.START)
         add_class(self.head, "km-head")
-        glass.behind(self.head, glass.Mica(FADE))
+        self.head.set_app_paintable(True)
+        self.head.connect("draw", lambda w, cr: self.under_head and glass.paint(w, cr, _HEAD))
         rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         bar = self.bar = Gtk.Box()
         bar.set_size_request(-1, BAR)
-        self.back_button = IconButton("go-previous-symbolic", "Back", self._back_pressed, edge=True)
+        self.back_button = IconButton("go-previous-symbolic", "Back", self._back_pressed, side="start")
         self.back_button.set_no_show_all(True)
         self.back_button.foreach(lambda w: w.show())
         bar.pack_start(self.back_button, False, False, 0)
         words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         words.set_valign(Gtk.Align.CENTER)
-        self.over_label = Label(subtitle or "", "km-over-title")
+        self.over_label = Label(subtitle or "", "km-over-title", use="second")
         self.over_label.set_no_show_all(not subtitle)
         words.pack_start(self.over_label, False, False, 0)
-        self.title_label = Label(title, "km-title")
+        self.title_label = Label(title, "km-title", use="title")
         words.pack_start(self.title_label, False, False, 0)
         bar.pack_start(words, True, True, 0)
         self.words = words
@@ -148,7 +148,10 @@ class Page(Gtk.Overlay):
         self.top = top
         if top is not None:
             holder = Gtk.Box()
-            add_class(holder, "km-top")
+            holder.set_margin_bottom(metrics.SMALL)
+            if not getattr(top, "kite_bleeds", False):
+                holder.set_margin_start(metrics.MARGIN)
+                holder.set_margin_end(metrics.MARGIN)
             holder.pack_start(top, True, True, 0)
             rows.pack_start(holder, False, False, 0)
         rows.set_margin_bottom(FADE)
@@ -184,20 +187,19 @@ class Page(Gtk.Overlay):
 
     # -- content
     def add(self, *widgets):
+        self.column.put(*widgets)
         for widget in widgets:
-            self.column.pack_start(widget, False, False, 0)
             widget.show_all()
         return self
 
     def fill(self, widget):
         """WIDGET takes all the room there is (a page with SCROLL False)."""
-        self.column.pack_start(widget, True, True, 0)
+        self.column.put(widget, expand=True)
         widget.show_all()
         return self
 
     def clear(self):
-        for child in self.column.get_children():
-            child.destroy()
+        self.column.clear()
 
     def set_title(self, text):
         self.title_label.set_text(text)
@@ -211,8 +213,8 @@ class Page(Gtk.Overlay):
         button.show_all()
         kids = self.actions.get_children()
         for kid in kids:                        # the last one is in the corner
-            ctx = kid.get_style_context()
-            (ctx.add_class if kid is kids[-1] else ctx.remove_class)("km-edge")
+            if hasattr(kid, "at_side"):
+                kid.at_side("end" if kid is kids[-1] else None)
 
     def set_state(self, kind, title=None, text=None, icon=None, button=None):
         """Show a StateView in place of the content; "ready" shows the content."""
@@ -238,7 +240,7 @@ class Page(Gtk.Overlay):
 
     # -- the title
     def set_big_title(self, big):
-        """30 on an app's first pages, 20 beside a Back button."""
+        """28 on an app's first pages, 18 beside a Back button."""
         self.big = big
         self._scrolled()
 
@@ -247,6 +249,9 @@ class Page(Gtk.Overlay):
         ctx, small = self.title_label.get_style_context(), not self.big or value > 12
         if small != ctx.has_class("km-small"):
             (ctx.add_class if small else ctx.remove_class)("km-small")
+        if (value > 0) != self.under_head:      # nothing goes out under the title of a page at rest
+            self.under_head = value > 0
+            self.head.queue_draw()
 
     def show_back(self, shown):
         self.back_button.set_visible(shown)
@@ -271,8 +276,8 @@ class Page(Gtk.Overlay):
         self.bar.set_margin_top(top)
         if self.foot is not None:
             self.foot_holder.set_margin_bottom(0)
-            self.foot.set_margin_bottom(bottom + (self._under or 0) + 8)
-        self.fade.set_size_request(-1, bottom + self._under + 28 if self._under else bottom + 14)
+            self.foot.set_margin_bottom(bottom + (self._under or 0) + metrics.SMALL)
+        self.fade.set_size_request(-1, bottom + self._under + metrics.WIDE if self._under else bottom + metrics.MARGIN)
         self._room()
 
     def _head_sized(self, _head, allocation):
@@ -285,14 +290,14 @@ class Page(Gtk.Overlay):
         if self.column is None:
             return False
         height = self.head_height or self._insets[0] + BAR
-        if self.column.get_margin_top() != height + FADE - 2:
-            self.column.set_margin_top(height + FADE - 2)
+        if self.column.get_margin_top() != height + metrics.SMALL:      # 16 under the row's buttons
+            self.column.set_margin_top(height + metrics.SMALL)
         if self.state is not None:
             self.state.set_margin_top(height)
         foot = self.foot_holder.get_preferred_height()[1] if self.foot is not None else \
             self._insets[1] + self._under
         if self.scroller is not None:
-            foot += 16
+            foot += metrics.WIDE
         elif self.foot is None:
             foot = self._insets[1] + self._under
         if self.column.get_margin_bottom() != foot:
@@ -511,7 +516,7 @@ class Frame:
             self.tabs.set_margin_bottom(bottom + PILL_GAP)
         if self.fab is not None:
             self.fab.set_visible(not self._deeper() and not self.keyboard_up)
-            self.fab.set_margin_bottom(bottom + (PILL_GAP + PILL + 8 if self.tabs is not None else 12))
+            self.fab.set_margin_bottom(bottom + (PILL_GAP + PILL + metrics.SMALL if self.tabs is not None else metrics.GAP))
         if self.snackbar is not None:
             self.snackbar.set_margin_bottom(self._snack_height())
         if self.stack is not None:
@@ -574,7 +579,7 @@ class Frame:
         self.tabs = TabPill(items, self.show_tab, active, on_again=self._tab_again)
         self.layers.add_overlay(self.tabs)
         for side in ("start", "end"):
-            getattr(self.tabs, "set_margin_" + side)(16)
+            getattr(self.tabs, "set_margin_" + side)(metrics.MARGIN)
         if self.tab_makers:
             self.show_tab(self.tabs.get_active_id())
         self.fit()
@@ -606,7 +611,7 @@ class Frame:
             self.fab = Fab(icon, name, on_click)
             self.fab.set_halign(Gtk.Align.END)
             self.fab.set_valign(Gtk.Align.END)
-            self.fab.set_margin_end(12)         # it takes touches 4 wider than it is drawn: 16 to the eye
+            self.fab.set_margin_end(metrics.GAP)         # it takes touches 4 wider than it is drawn: 16 to the eye
             self.layers.add_overlay(self.fab)
             self.fab.show_all()
             self.fit()
@@ -614,7 +619,7 @@ class Frame:
 
     # -- short words
     def _snack_height(self):
-        return self.get_insets()[2] + self.under() + 12
+        return self.get_insets()[2] + self.under() + metrics.GAP
 
     def snack(self, text, undo=None, action=None, on_action=None, on_final=None):
         if self.snackbar is not None:
@@ -628,8 +633,9 @@ class Frame:
             if finished and on_final:
                 on_final()
         bar = self.snackbar = Snackbar(text, action, on_action, gone)
-        bar.set_margin_start(12)
-        bar.set_margin_end(12 if self.fab is None or not self.fab.get_visible() else 84)
+        bar.set_margin_start(metrics.MARGIN)
+        beside = self.fab is not None and self.fab.get_visible()
+        bar.set_margin_end(metrics.MARGIN + (metrics.OFTEN + metrics.GAP if beside else 0))
         bar.set_margin_bottom(self._snack_height())
         self.layers.add_overlay(bar)
         bar.show()
@@ -707,7 +713,7 @@ class PhoneWindow(Gtk.ApplicationWindow):
         return self.kite_phone.get_insets()
 
 
-def reveal(widget, air=16):
+def reveal(widget, air=metrics.MARGIN):
     """Scroll the page so that WIDGET is in sight, clear of what lies over the
     page's head and foot."""
     child, parent = widget, widget.get_parent()

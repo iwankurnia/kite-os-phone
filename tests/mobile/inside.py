@@ -388,7 +388,9 @@ def shoot(screen, out):
                 with open(os.path.join(out, "tree", "%s-%s.json" % (screen["name"], variant)), "w", encoding="utf-8") as f:
                     json.dump(tree, f)
                 entry["findings"], entry["notes"] = checks.look(tree, path, SCALE, [v // SCALE for v in size], variant,
-                                                                screen["allow"])
+                                                                screen["allow"], os.path.join(
+                                                                    out, "grid-%s.webp" % screen["name"])
+                                                                if variant == screen["variants"][0] else None)
             except Exception as e:                  # the next variant may still tell something
                 entry["error"] = "%s: %s" % (type(e).__name__, e)
                 try:
