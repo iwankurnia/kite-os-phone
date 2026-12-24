@@ -40,11 +40,13 @@ class VM:
                 "-accel", "kvm" if KVM else "tcg,thread=multi", "-cpu", "host" if KVM else "cortex-a72",
                 "-smp", "4", "-m", "3072", "-display", "none", "-no-user-config", "-nodefaults",
                 "-kernel", os.path.join(folder, "kernel"), "-initrd", os.path.join(folder, "initramfs"),
-                "-append", "console=ttyAMA0 console=tty0 loglevel=6 vt.global_cursor_default=0 " + extra,
+                "-append", "console=ttyAMA0 console=tty0 loglevel=7 vt.global_cursor_default=0 " + extra,
                 "-drive", "if=none,id=disk,format=raw,cache=unsafe,discard=unmap,file=" + os.path.join(folder, "disk.img"),
                 "-device", "virtio-blk-pci,drive=disk",
+                "-drive", "if=none,id=card,format=raw,cache=unsafe,file=" + os.path.join(folder, "card.img"),
+                "-device", "qemu-xhci,id=usb", "-device", "usb-storage,bus=usb.0,drive=card,removable=on",
                 "-device", "virtio-gpu-pci,xres=%d,yres=%d" % (WIDTH, HEIGHT),
-                "-device", "virtio-multitouch-pci", "-device", "qemu-xhci,id=usb",
+                "-device", "virtio-multitouch-pci",
                 "-netdev", "user,id=net", "-device", "virtio-net-pci,netdev=net,romfile=",
                 "-device", "virtio-rng-pci",
                 "-serial", "file:" + self.log,
@@ -267,6 +269,16 @@ def first_start(folder, out, r):
             text.split() == ["02:4B:49:54:45:01", "02:4b:49:54:45:02", "600", "0"], " ".join(text.split()))
     code, text = vm.run("cat /sys/class/block/vda1/ro /sys/class/block/vda2/ro /sys/class/block/vda3/ro /sys/class/block/vda4/ro; grep -c android /proc/mounts")
     r.check("the kernel refuses writes to the Android partitions", text.split() == ["1", "1", "1", "0", "0"], " ".join(text.split()))
+    with open(vm.log, encoding="utf-8", errors="replace") as f:
+        log = f.read()
+    at = log.find("kite-init: locked against writing: vda1 vda2 vda3")
+    r.check("the start-up image locks them before anything is mounted", 0 < at < log.find("EXT4-fs"), log[at:at + 60].split("\n")[0] if at > 0 else "")
+    code, text = vm.run("for p in vda1 vda2 vda3; do dd if=/dev/zero of=/dev/$p bs=4096 count=1 conv=fsync 2>&1 | grep -c 'not permitted'; done")
+    r.check("root cannot write to them", text.split() == ["1", "1", "1"], " ".join(text.split()))
+    code, text = vm.run("udevadm settle; blockdev --setrw /dev/vda2; : <> /dev/vda2; udevadm trigger --settle -c change /dev/vda2; cat /sys/class/block/vda2/ro")
+    r.check("one that was unlocked is locked again", text == "1", text)
+    code, text = vm.run("modprobe usb-storage; sleep 5; udevadm settle; cat /sys/class/block/sda1/ro")
+    r.check("a memory card with a partition called EFS stays writable", text == "0", text)
     ok = vm.wait("pgrep -f /usr/lib/kite/setup/kite-setup$", "the first-start setup", 180)
     r.check("the first-start setup runs", ok, "%d s after the start" % (time.time() - began))
     time.sleep(5 * SLOW)

@@ -6,7 +6,7 @@ name: Image
 # goes into a development image here (kite-dev-key adds one on the phone).
 on:
   push:
-    paths: ['kiteos/**', 'kite-os-patches/**', 'packages/**', 'image/**', 'devices/*/package/**', 'devices/*/ucm/**', 'devices/*/pipewire/**', 'tests/**',
+    paths: ['kiteos/**', 'kite-os-patches/**', 'packages/**', 'image/**', 'devices/*/package/**', 'devices/*/ucm/**', 'devices/*/pipewire/**', 'modem/**', 'tests/**',
             'tools/**', '.github/workflows/image.yml']
   workflow_dispatch:
     inputs:
@@ -60,8 +60,23 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         run: bash kiteos/build.sh
 
+  modem:
+    needs: scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: modem/out/*.deb
+          key: modem-deb-${{ hashFiles('modem/**', 'docs/MODEM.md') }}
+      - name: The modem's daemon
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: rustup target add aarch64-unknown-linux-musl && modem/build-deb.sh
+
   image:
-    needs: packages
+    needs: [packages, modem]
     runs-on: ubuntu-24.04-arm
     container: {image: 'debian:trixie', options: --privileged}
     timeout-minutes: 90
@@ -79,6 +94,11 @@ jobs:
         with:
           path: out/kiteos
           key: kiteos-arm64-${{ hashFiles('kiteos/**', 'kite-os-patches/*.patch') }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: modem/out/*.deb
+          key: modem-deb-${{ hashFiles('modem/**', 'docs/MODEM.md') }}
           fail-on-cache-miss: true
       - uses: actions/cache/restore@v4
         with:

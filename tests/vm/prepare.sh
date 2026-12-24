@@ -108,6 +108,10 @@ put "$W/efs.img" 1
 put "$W/recovery.img" 17
 put "$W/system.img" 57
 put "$W/root.img" 121
+# A memory card with one partition: that must stay writable
+rm -f "$D/card.img"
+truncate -s 64M "$D/card.img"
+echo 'start=1MiB, name="EFS"' | sfdisk -q -X gpt "$D/card.img"
 # The partitions KiteOS must never change
 dd if="$disk" bs=1M skip=1 count=120 status=none | sha256sum | cut -d' ' -f1 > "$D/android.sha256"
 echo "$D: $(du -sh "$disk" | cut -f1) on the disk"

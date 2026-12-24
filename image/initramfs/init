@@ -3,7 +3,7 @@
 # checks its file system, gives it the whole partition on the first start, and
 # starts it. When something is wrong it says so on the screen and offers a
 # rescue shell over the USB cable. It writes to one partition only, the one
-# KiteOS is on.
+# KiteOS is on, and has the kernel lock all the others before it does anything.
 #
 # Kernel command line:
 #   kite.root=NAME   the partition KiteOS is on (USERDATA)
@@ -157,6 +157,22 @@ find_root() { # the partition by its name, never one on a memory card
 	return 1
 }
 
+lock_others() { # the kernel refuses writes to every other partition of that disk
+	disk=$(dirname "$(readlink -f "/sys/class/block/${ROOT_DEV##*/}")")
+	locked=
+	for p in "$disk"/*/partition; do
+		p=$(dirname "$p")
+		[ "${p##*/}" != "${ROOT_DEV##*/}" ] || continue
+		blockdev --setro "/dev/${p##*/}"
+		if [ "$(cat "$p/ro")" = 1 ]; then
+			locked="$locked ${p##*/}"
+		else
+			log "${p##*/} could NOT be locked"
+		fi
+	done
+	log "locked against writing:$locked"
+}
+
 number() { # little-endian number of $3 bytes at byte $2 of file $1
 	bytes=$(dd if="$1" bs=1 skip="$2" count="$3" 2>/dev/null | xxd -p)
 	out=
@@ -190,6 +206,7 @@ until ROOT_DEV=$(find_root); do
 	sleep 0.1
 done
 log "KiteOS is on $ROOT_DEV"
+lock_others
 [ -z "$RESCUE" ] || rescue
 
 [ "$(number "$ROOT_DEV" 1080 2)" = $((0xef53)) ] || stop "KiteOS was not found" \

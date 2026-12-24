@@ -31,6 +31,8 @@ mesa-vulkan-drivers
 # Network, Bluetooth, sound
 network-manager
 wpasupplicant
+# calls, texts and mobile data, with kite-modem (docs/MODEM.md)
+modemmanager
 wireless-regdb
 bluez
 bluez-obexd

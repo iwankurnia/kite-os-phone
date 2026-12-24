@@ -47,6 +47,11 @@ for p in "$T"/packages/*/ "$T/devices/$DEVICE/package/"; do
 	rm -rf "$W/tree"
 done
 
+# The modem's daemon (modem/build-deb.sh needs Rust; it is built elsewhere)
+for deb in "$T"/modem/out/*.deb; do
+	[ ! -e "$deb" ] || { cp "$deb" "$OUT/"; echo "$OUT/${deb##*/}"; }
+done
+
 [ -f "$K/Image" ] || { echo "build-packages: no kernel in out/$DEVICE, so no kernel package"; exit 0; }
 release=$(ls "$K/modules/lib/modules")
 [ -n "$release" ] && [ "$(wc -w <<< "$release")" = 1 ] || { echo "build-packages: not one kernel release: $release" >&2; exit 1; }

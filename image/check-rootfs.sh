@@ -55,6 +55,11 @@ done < <(find "$D/ucm" -type f 2>/dev/null)
 for f in "$D"/pipewire/*.conf; do
 	[ ! -e "$f" ] || cmp -s "$f" "$R/usr/share/pipewire/pipewire.conf.d/${f##*/}" || fault "not in the image: pipewire/${f##*/}"
 done
+# The modem's first start is done by hand (docs/MODEM.md)
+if [ -d "$(dirname "$0")/../modem" ]; then
+	has kite-modem && has modemmanager || fault "kite-modem or ModemManager is not installed"
+	[ -z "$(find "$R/etc/systemd/system" -name kite-modem.service)" ] || fault "kite-modem.service is enabled"
+fi
 switched=$(grep -rl 'kite-dt-switch\|kite_dt_switch' "$R/etc" "$R/usr/lib/modules-load.d" "$R/usr/lib/modprobe.d" "$R/usr/lib/systemd" "$R/usr/lib/udev" 2>/dev/null)
 [ -z "$switched" ] || fault "switches on parts that have not been tried: $switched"
 [ "$(readlink "$R/etc/systemd/system/kite-hibernate-firstboot.service")" = /dev/null ] || fault "hibernation is not masked"

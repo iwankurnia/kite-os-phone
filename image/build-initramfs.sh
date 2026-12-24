@@ -12,7 +12,7 @@ trap 'rm -rf "$R"' EXIT
 mkdir -p "$R"/{bin,sbin,usr/bin,usr/sbin,lib,etc,dev,proc,sys,run,tmp,sysroot,lib/modules}
 cp "$(command -v busybox)" "$R/bin/busybox"
 if ldd "$R/bin/busybox" >/dev/null 2>&1; then echo "build-initramfs: busybox-static is needed" >&2; exit 1; fi
-for applet in switch_root telnetd udhcpd timeout xxd insmod; do
+for applet in blockdev switch_root telnetd udhcpd timeout xxd insmod; do
 	"$R/bin/busybox" --list | grep -qx "$applet" || { echo "build-initramfs: busybox has no $applet" >&2; exit 1; }
 done
 # In /usr/sbin, before busybox's own names on the PATH
