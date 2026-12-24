@@ -145,18 +145,30 @@ import json, sys
 with open(%r, "a") as f:
     f.write(json.dumps([sys.argv[1:], sys.stdin.read().strip()]) + "\\n")
 """
+# nmcli: one network, joined once the helper was asked to
+NMCLI = """#!/bin/sh
+grep -q '"wifi"' %r 2>/dev/null && in=x || in=
+case "$*" in
+    *SSID*) echo "${in:+*}:80:WPA2:Home Wi-Fi" ;;
+    *) echo "wlan0:wifi:${in:+connected}:${in:+Home Wi-Fi}" ;;
+esac
+"""
 
 
 def first_start(out, check):
-    """The first start from "Start" to a session, without a network and a SIM
-    card; what root would do is written down instead."""
+    """The first start from "Start" to a session: a network with a password, no
+    SIM card; what root would do is written down instead."""
     s = start()
     path, record, helper = (os.path.join(s.dir, n) for n in ("greetd.sock", "record", "helper"))
     with open(helper, "w", encoding="utf-8") as f:
         f.write(RECORD % record)
+    nmcli = os.path.join(s.dir, "nmcli")
+    with open(nmcli, "w", encoding="utf-8") as f:
+        f.write(NMCLI % record)
+    os.chmod(nmcli, 0o755)
     greetd = Greetd(path)
     greetd.start()
-    s.env.update(GREETD_SOCK=path, KITE_SETUP_STATE=s.home + "/state.json", KITE_SETUP_HELPER="python3 " + helper)
+    s.env.update(KITE_SETUP_NMCLI=nmcli, GREETD_SOCK=path, KITE_SETUP_STATE=s.home + "/state.json", KITE_SETUP_HELPER="python3 " + helper)
     app = inside.App(s, "/usr/lib/kite/setup/kite-setup")
     number = [0]
 
@@ -170,17 +182,28 @@ def first_start(out, check):
         time.sleep(wait)
         number[0] += 1
         s.picture(os.path.join(out, "first-%02d.png" % number[0]))
+
+    def clear_of_keyboard(what):
+        seen = [w["shown"] for v in app.tree()["windows"] for w in v["widgets"] if w["type"] == "Entry" and w["shown"][3] > 0]
+        check("%s stands clear of the keyboard" % what, bool(seen) and any(y > 40 and h >= 48 and y + h < 540 for _x, y, _w, h in seen),
+              str(seen))
     try:
         time.sleep(2)
         go("tap Start", 1.5)
-        go("tap Set up without Wi-Fi", 1)
+        go("tap Home Wi-Fi", 1)
+        clear_of_keyboard("the Wi-Fi password's field")
+        go("type kite-kite", .5)
+        go("tap Connect", 2)
+        go("tap Next", 1)
         go("tap Name", .8)
         go("type sam", .5)
+        clear_of_keyboard("the name's field")
         go("tap Next", 1)
         go("pin 123456", .8)                    # too easy: refused
         go("pin " + PIN, .8)
         go("pin " + PIN, 1.5)
         go("tap Next", .8)                      # battery
+        go("tap Next", .8)                      # some apps
         go("tap Next", .8)                      # stay safe
         s.tap(*app.find("Start using KiteOS"))
         time.sleep(1.2)
@@ -192,6 +215,7 @@ def first_start(out, check):
             asked = [json.loads(line) for line in f]
         words = [a[0] for a in asked]
         check("the first start makes the account", ["user", "sam", "sam"] in words, str(words))
+        check("joins the network", ["wifi", "Home Wi-Fi", "wpa-psk"] in words, str(words[:2]))
         check("with the PIN on its input alone", [a[1] for a in asked if a[0][0] == "user"] == [PIN] and
               not any(PIN in " ".join(w) for w in words))
         check("and ends", any(w[:1] == ["finish"] for w in words) and any(w[:1] == ["choices"] for w in words), str(words))

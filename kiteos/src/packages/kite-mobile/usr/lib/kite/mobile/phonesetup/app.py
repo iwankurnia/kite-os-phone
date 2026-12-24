@@ -35,6 +35,7 @@ class Setup:
         self.secret = ""                        # the PIN or password: in memory only
         self.facts = {"online": False, "clock_ok": words.clock_ok(datetime.date.today().year), "sim": None}
         self.frame = kitwindow.Frame(window)
+        self.frame.inline_sheets = True         # one window in cage: a second would lie over the keyboard
         window.get_style_context().add_class("ms-setup")
         self.stage = Gtk.Overlay()
         self.frame.base.pack_start(self.stage, True, True, 0)
@@ -170,7 +171,10 @@ class Setup:
 
     @staticmethod
     def _time_is_set():
-        r = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], capture_output=True, text=True, timeout=5)
+        try:
+            r = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            return False
         return r.stdout.strip() == "yes"
 
     def modem_changed(self):
@@ -271,15 +275,18 @@ class Setup:
             self.keyboard.destroy()
             self.keyboard = None
         if entry is None or self.demo:
-            self._fit()
+            self.frame.insets = None
+            self.frame.fit()
             return
         from kitelock import keyboard
         board = self.keyboard = keyboard.Panel(entry, False)
-        self.stage.add_overlay(board)
+        self.frame.layers.add_overlay(board)        # over a sheet as well: the Wi-Fi password is typed in one
         board.show()
         board.fit(self.window.get_allocated_width(), self.window.get_allocated_height())
         board.set_reveal_child(True)
-        self.foot.set_margin_bottom(board.keys_height() + 8)
+        self.frame._set_insets(36, 0, board.keys_height(), 0)       # page and sheet stand on it
+        # once there is less room: the field in sight, with its name over it
+        GLib.timeout_add(120, lambda: entry.get_mapped() and kitwindow.reveal(entry, 40) and False)
 
     # -- helpers the steps share
     def emergency(self):
