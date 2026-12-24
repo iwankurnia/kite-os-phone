@@ -18,6 +18,7 @@ from kitemobile import window  # noqa: E402
 
 from . import look, share, space  # noqa: E402
 from .kept import Kept  # noqa: E402
+from .parts import LowPage  # noqa: E402
 
 HISTORY = 50
 SIZES = (42, 21, 13.5, 9)       # pt (56, 28, 18, 12 px): a long sum gets smaller type before it scrolls
@@ -36,7 +37,7 @@ class Calculator(km.PhoneWindow):
         self.busy = False
         self.across = None
         self.last = None
-        page = self.page = km.Page("Calculator", scroll=False, actions=[
+        page = self.page = LowPage("Calculator", scroll=False, actions=[
             km.IconButton("document-open-recent-symbolic", "History", self.show_history),
             km.IconButton("edit-copy-symbolic", "Copy the answer", self.copy)])
         column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.CARD_GAP)

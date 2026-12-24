@@ -141,6 +141,7 @@ button.kk-filter.chosen { background-color: @kite_accent_soft; color: @km_accent
 .kk-pill button.kk-round:active, .kk-options button.kk-round:active { background-color: @km_press; }
 .kk-pill button.kk-round:checked, .kk-options button.kk-round:checked { background-color: @kite_accent_soft; color: @km_accent_words; }
 .kk-options { padding: 4px 8px; }
+.kk-options row { min-height: 56px; }
 .kk-line { min-height: 48px; padding: 0 8px; }
 .kk-inside { margin: 4px 0; }
 .kk-hint { padding: 12px 8px; }
@@ -173,6 +174,6 @@ scrolledwindow.kk-editor { padding-left: 8px; background-color: @kite_surface; }
 .km-window button.kk-record:active { background-color: shade(@kite_danger, 0.86); }
 .km-window button.kk-record:disabled { opacity: 0.5; }
 button.kk-record > box { min-width: 24px; min-height: 24px; border-radius: 12px; background-color: #ffffff; }
-button.kk-record.recording > box { border-radius: 4px; }
+button.kk-record.recording > box { border-radius: 8px; }
 .kk-player { padding: 16px; }
 .km-window button.kk-speed { min-width: 48px; padding: 0; }

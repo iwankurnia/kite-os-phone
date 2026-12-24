@@ -179,7 +179,7 @@ class MusicWindow(km.PhoneWindow):
             play = km.IconButton("media-playback-start-symbolic", "Play", self.app.play_pause)
             note = Note(Art(self, metrics.PICTURE, metrics.ROUND_INNER), "", on_tap=self.open_player, buttons=[
                 play, km.IconButton("media-skip-forward-symbolic", "Next", self.app.next)])
-            note.play = play
+            note.play, note.says = play, "Open the player: "
             page.foot_bar("player", note)
         t = self.track
         note.set_words(t.get("title") or "", artist_of(t))

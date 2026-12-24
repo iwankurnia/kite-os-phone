@@ -10,6 +10,5 @@ step = key KEY_BACK
 step = tap Downloads
 group = files
 # a button inside the bar that carries files
-allow = BigButton 'Copy here'
-allow = BigButton 'Here'
+allow = BigButton 'Put them here'
 allow = 'Do not'

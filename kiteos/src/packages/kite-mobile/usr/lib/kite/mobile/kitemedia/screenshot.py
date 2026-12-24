@@ -105,9 +105,9 @@ def window(Base, shots, screenrec):         # noqa: N803 - a class
             self.about = km.Label("", "km-second", lines=5, use="second")
             page.add(km.Segmented([("picture", "Picture", "camera-photo-symbolic"), ("video", "Video", "camera-video-symbolic")],
                                   self.set_kind, self.kind, name="Picture or video"),
-                     km.Section("Wait before it begins"),
-                     km.Segmented([(0, "Not at all"), (3, "3 seconds"), (10, "10 seconds")],
-                                  lambda v: setattr(self, "delay", int(v)), 0, name="Wait"),
+                     km.Section("When"),
+                     km.Segmented([(0, "Now"), (3, "In 3 s"), (10, "In 10 s")],
+                                  lambda v: setattr(self, "delay", int(v)), 0, name="When"),
                      self.sound_card, self.about)
             self.sound_card.show_all()
             self.sound_card.set_no_show_all(True)

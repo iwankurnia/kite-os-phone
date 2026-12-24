@@ -190,7 +190,7 @@ def window(Base, Wave, rd):                 # noqa: N803 - classes
             page = km.Page("Recording", scroll=False, foot=ToolBar([
                 ("send-to-symbolic", "Share", self.share), ("edit-rename-symbolic", "Rename", self.rename),
                 ("folder-open-symbolic", "In Files", self.show_in_folder), ("edit-delete-symbolic", "Delete", self.delete)]))
-            page.fill(box)
+            page.fill(km.Scroller(box))         # in the middle, or scrolled where it is higher than the screen
             page.on_left = self._player_left
             return page
 
@@ -255,7 +255,7 @@ def window(Base, Wave, rd):                 # noqa: N803 - classes
             for button in (self.pause_button, self.stop_red, self.throw_button):
                 foot.pack_start(button, False, False, 0)
             page = km.Page("New recording", scroll=False, foot=foot)
-            page.fill(box)
+            page.fill(km.Scroller(box))
             page.quiet_back = True
             page.on_back = lambda: self.phone.snack("It goes on recording until you stop it") or True
             return page

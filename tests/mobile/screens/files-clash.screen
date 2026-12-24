@@ -9,10 +9,11 @@ step = tap Move
 step = key KEY_BACK
 step = tap Downloads
 step = wait 300
-step = tap Move here
+step = tap Put them here
 step = wait 300
 group = files
 # a button inside the bar that carries files
-allow = BigButton 'Copy here'
-allow = BigButton 'Here'
+allow = BigButton 'Put them here'
 allow = 'Do not'
+# the ring of the focus, there because a key was pressed before
+allow = IconButton 'Close'

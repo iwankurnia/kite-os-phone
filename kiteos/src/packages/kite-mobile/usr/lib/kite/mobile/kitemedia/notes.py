@@ -461,6 +461,7 @@ class NotebookPage(km.Page):
         self.win = win
         for button in (self.undo, self.redo, self.more, self.done):
             self.add_action(button)
+        self.more.at_side("end")                # it and Done take turns in the corner
         for button in (self.undo, self.redo, self.done):
             button.set_no_show_all(True)
         over = Gtk.Overlay()

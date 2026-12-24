@@ -188,6 +188,7 @@ def window(Base, videodata):                    # noqa: N803 - a class
             self.loudness = None
             self.shown = False                  # the player is the page on top
             self.unseen = False
+            self.goes_on = False
             self.leaving = 0                    # the timer of a window that is being left
             self.turned = False
             self.waiting = None
@@ -565,6 +566,7 @@ def window(Base, videodata):                    # noqa: N803 - a class
                 self.remember(save=True)
                 self._stop_tick()
                 self._light_back()
+                self.goes_on = self.want_play   # a film that was only stopped because one left it
                 if self.want_play and not self.store.get("background", True):
                     self.pause()
                 elif self.want_play and self.has_sound():
@@ -574,6 +576,9 @@ def window(Base, videodata):                    # noqa: N803 - a class
                     self.pause()
             else:
                 self._picture_runs(True)
+                if self.goes_on and not self.want_play:
+                    self.play()
+                self.goes_on = False
                 if self.want_play:
                     self.awake.hold(self.get_window())
                 self._poke()

@@ -9,3 +9,5 @@ step = tap Back
 step = tap Back
 step = wait 400
 group = media
+# the tools scroll sideways under the end of their row
+allow = 'Text' and Button 'Colour and line' are too close

@@ -211,6 +211,7 @@ class FilesWindow(km.PhoneWindow):
         put = km.BigButton("Here" if large else "Move here" if op == "move" else "Copy here", self.put_down)
         put.set_valign(Gtk.Align.CENTER)
         put.set_sensitive(can)
+        km.set_name(put, "Put them here")
         return Note(None, jobs.items(paths),        # the button says what: the room is for the name
                     "" if can else "Nothing can be put in this folder",
                     buttons=[put, km.IconButton("window-close-symbolic", "Do not", self.drop)])

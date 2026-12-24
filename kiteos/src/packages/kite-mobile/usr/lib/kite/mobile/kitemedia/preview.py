@@ -1093,7 +1093,11 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                         km.message(self, "Could not move it to the trash", e.strerror or str(e))
                     elif km.confirm(self, "There is no trash on this drive", "It would be deleted for good.", ok="Delete",
                                     danger=True):
-                        os.unlink(path)
+                        try:
+                            os.unlink(path)
+                        except OSError as problem:
+                            km.message(self, "Could not delete it", problem.strerror or str(problem))
+                            return
                     else:
                         return
             files, index = list(self.files), self.index

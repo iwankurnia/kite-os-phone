@@ -106,6 +106,17 @@ class FootPage(km.Page):
         self._layout()
 
 
+class LowPage(km.Page):
+    """A page without a scroller whose content gives way: turned, a phone's screen
+    is 360 high, and a window is never made larger than the screen for it."""
+
+    def do_get_preferred_height(self):
+        return 1, max(1, km.Page.do_get_preferred_height(self)[1])
+
+    def do_get_preferred_height_for_width(self, width):
+        return 1, max(1, km.Page.do_get_preferred_height_for_width(self, width)[1])
+
+
 class OverTop(Gtk.Box):
     """The upper bar over a picture: its shade begins at the screen's edge, what
     is in `row` under the status bar (set_inset)."""
@@ -152,6 +163,7 @@ class Note(Gtk.Box):
     def __init__(self, icon, title, second="", buttons=(), on_tap=None, icon_size=24):
         super().__init__(spacing=0)
         self.part, self.shown_part = None, False
+        self.says, self.said = "", None         # what a tap does, for the screen reader
         add_class(self, "kk-note")
         glass.behind(self, glass.Glass(metrics.ROUND))
         self.connect_after("draw", self._draw_part)
@@ -187,7 +199,10 @@ class Note(Gtk.Box):
         self.second.set_text(second or "")
         self.second.set_visible(bool(second))
         if isinstance(self.words, Gtk.Button):
-            km.set_name(self.words, ", ".join(t for t in (title, second) if t))
+            name = self.says + ", ".join(t for t in (title, second) if t)
+            if name != self.said:               # the small player asks every second
+                self.said = name
+                km.set_name(self.words, name)
 
     def set_part(self, part):
         """0 to 1; None: under way, nobody knows how far."""
