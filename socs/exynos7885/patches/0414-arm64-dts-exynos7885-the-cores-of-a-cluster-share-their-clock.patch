@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] arm64: dts: exynos7885: the cores of a cluster share their
+ clock
+
+0109 dropped "opp-shared" from both CPU tables along with the lines it changed.
+Without it cpufreq-dt makes a policy of its own for each of the eight cores,
+though all six A53s hang on one clock and both A73s on another:
+
+- the core that asked last sets the clock for the others: a busy core falls to
+  449 MHz because an idle neighbour asked for that,
+- exynos7885-bus and exynos7885-cpu-volt tell the clusters apart by whether
+  CPU 0 is in the policy. CPUs 1 to 5 counted as A73s: the memory was slowed
+  down under an A73 at full speed, and the A53s got the voltages of the A73
+  in the energy model,
+- the guard that keeps a cluster from being switched off while its clock
+  changes only looked at one core of it.
+
+Read, not measured: scaling_related_cpus should say "0 1 2 3 4 5" and "6 7".
+
+---
+diff --git a/arch/arm64/boot/dts/exynos/exynos7885.dtsi b/arch/arm64/boot/dts/exynos/exynos7885.dtsi
+index 5188e36..91295b4 100644
+--- a/arch/arm64/boot/dts/exynos/exynos7885.dtsi
++++ b/arch/arm64/boot/dts/exynos/exynos7885.dtsi
+@@ -274,6 +274,8 @@
+ 	cpucl0_opp_table: opp-table-cpucl0 {
+ 		/* Cortex-A73; levels and minimum from the Samsung cpufreq DT */
+ 		compatible = "operating-points-v2";
++		opp-shared;
++
+ 		opp-936000000 {
+ 			opp-hz = /bits/ 64 <936000000>;
+ 			opp-microvolt = <700000>;
+@@ -329,6 +331,8 @@
+ 	cpucl1_opp_table: opp-table-cpucl1 {
+ 		/* Cortex-A53; levels and minimum from the Samsung cpufreq DT */
+ 		compatible = "operating-points-v2";
++		opp-shared;
++
+ 		opp-449000000 {
+ 			opp-hz = /bits/ 64 <449000000>;
+ 			opp-microvolt = <600000>;
