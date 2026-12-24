@@ -114,6 +114,7 @@ button.kc-send:active { background-color: shade(@kite_accent, 0.88); }
 .kc-over button:disabled .kc-glass { background-color: alpha(#ffffff, 0.06); }
 .kc-over button:disabled image, .kc-over button:disabled label { color: alpha(#ffffff, 0.50); }
 .kc-over button.kc-pill { min-height: 46px; padding: 0 16px; border-radius: 24px; }
+.kc-over .kc-other button.kc-pill { background-color: alpha(#000000, 0.28); }
 .kc-over .kc-other { padding: 12px 16px; border-radius: 16px; }
 .kc-over button.kc-choice { min-height: 54px; padding: 0 16px; border-radius: 16px; }
 .kc-over button.kc-back { background-color: transparent; border: none; min-height: 56px; }

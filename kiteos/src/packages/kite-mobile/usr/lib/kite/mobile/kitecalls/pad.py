@@ -156,8 +156,8 @@ class PadPage(km.Page):
                 more = km.TextButton("%d more" % (len(found) - 1), lambda: self.of.search(self.number), kind="main")
                 self.match.pack_start(more, False, False, 0)
         elif len(number) >= 3 and ui.numbers.canonical(number, phone.region).startswith("+"):
-            country = ui.numbers.country(ui.numbers.canonical(number, phone.region))
-            if country and not number.startswith("0"):
+            country = ui.abroad(number)
+            if country:
                 self.match.pack_start(km.Label(country, use="second"), False, False, 0)
         self.match.show_all()
 

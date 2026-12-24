@@ -372,6 +372,11 @@ class CallAudio:
             self.worker.run(self._begin, self._found)
             self._follow()
 
+    def look(self):
+        """It rings: is a headset there? Changes nothing."""
+        if not self.on:
+            self.worker.run(self._look, self._found)
+
     def end(self):
         if self.on:
             self.on = False
@@ -497,12 +502,11 @@ class CallAudio:
             except (OSError, AttributeError):
                 self.link = None
 
-    def _choose(self):
-        """See what there is, and send the sound to it."""
-        if not self.on:
-            return
+    def _look(self):
+        """(the call's card, a Bluetooth headset's, the routes there are)"""
         cards = listed("cards")
-        mine = next((c for c in cards if c.get("name") == self.card), None)
+        mine = next((c for c in cards if c.get("name") == self.card or not self.card and any(
+            n.startswith(VERB) for n in c.get("profiles") or {})), None)
         ports = [dict(p, name=n) for n, p in ((mine or {}).get("ports") or {}).items() if isinstance(p, dict)]
         blue = next((c for c in cards if str(c.get("name", "")).startswith("bluez_card.") and any(
             "headset" in n or "handsfree" in n for n in c.get("profiles") or {})), None)
@@ -517,6 +521,16 @@ class CallAudio:
                 found = not ports or any(_is(p, route) for p in ports)
             if found:
                 there.append(route)
+        if not self.on:
+            self.routes = there or ["earpiece"]
+            self.route = self.routes[0]
+        return mine, blue, there
+
+    def _choose(self):
+        """See what there is, and send the sound to it."""
+        if not self.on:
+            return
+        mine, blue, there = self._look()
         new = [r for r in there if r not in self.routes and r in ("bluetooth", "headset")]
         if new or self.chosen not in there:
             self.chosen = None                              # what was just connected is what is wanted

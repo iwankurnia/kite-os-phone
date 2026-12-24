@@ -106,9 +106,8 @@ def call_row(window, row, count, times=True):
     else:
         words.append({"missed": "Missed", "blocked": "Blocked", "declined": "Declined", "failed": "Not connected",
                       "noanswer": "No answer"}.get(row["result"], ""))
-    if not person and row["number"] and ui.numbers.country(row["key"]) and not row["key"].startswith(
-            "+" + ui.numbers.COUNTRIES.get(phone.region, ("62",))[0]):
-        words.insert(0, ui.numbers.country(row["key"]))
+    if not person and ui.abroad(row["number"]):
+        words.insert(0, ui.abroad(row["number"]))
     mark = MARKS.get(row["result"]) or ("call-incoming-symbolic" if row["incoming"] else "call-outgoing-symbolic")
     ids = row["ids"] if "ids" in row.keys() else [row["id"]]
 

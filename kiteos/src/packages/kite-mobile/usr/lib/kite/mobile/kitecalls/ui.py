@@ -58,6 +58,14 @@ def brief(ms):
     return "%d %s" % (when.day, when.strftime("%b")) if when.year == today.year else when.strftime("%d.%m.%y")
 
 
+def abroad(number):
+    """The country a number is from, when it is not ours."""
+    phone = client.get()
+    full = numbers.canonical(number, phone.region)
+    code = "+" + (numbers.COUNTRIES.get(phone.region) or numbers.COUNTRIES[numbers.DEFAULT])[0]
+    return numbers.country(full) if not full.startswith(code) else ""
+
+
 def spell(seconds):
     """How long a call was: 45 s, 6 min, 1 h 12 min."""
     seconds = int(seconds)

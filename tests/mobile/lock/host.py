@@ -10,9 +10,12 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("GtkSessionLock", "0.1")
+from gi.repository import Gdk, GLib, Gtk, GtkSessionLock  # noqa: E402  (before anything has a window)
+
+if not GtkSessionLock.is_supported():
+    sys.exit("this compositor has no lock protocol")
 sys.path.insert(0, "/usr/lib/kite/mobile")
 from kitecalls.callscreens import CallOverlay  # noqa: E402
-from gi.repository import Gdk, GLib, Gtk, GtkSessionLock  # noqa: E402
 
 lock = GtkSessionLock.prepare_lock()
 lock.lock_lock()

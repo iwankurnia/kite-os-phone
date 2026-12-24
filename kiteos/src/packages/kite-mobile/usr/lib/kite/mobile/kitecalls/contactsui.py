@@ -424,8 +424,7 @@ class PersonPage(km.Page):
         title = km.Label(name, lines=3, xalign=0.5, use="title")
         title.set_justify(Gtk.Justification.CENTER)
         head.pack_start(title, False, False, 0)
-        under = ", ".join(w for w in (person.title, person.org) if w and w != name) if person else ui.numbers.country(
-            ui.numbers.canonical(self.number, self.phone.region))
+        under = ", ".join(w for w in (person.title, person.org) if w and w != name) if person else ui.abroad(self.number)
         if under:
             second = km.Label(under, use="second", lines=2, xalign=0.5)
             second.set_justify(Gtk.Justification.CENTER)
@@ -443,7 +442,7 @@ class PersonPage(km.Page):
         if person is None:
             self.add(km.Card(km.Row("Add to contacts", icon="contact-new-symbolic", on_activate=lambda: self.of.push(
                                  EditPage(self.of, vcard.Person("", [["Mobile", self.number]])))),
-                             km.Row("Add to somebody who is here already", icon="system-users-symbolic", lines=3,
+                             km.Row("Add to a contact", icon="system-users-symbolic", lines=3,
                                     on_activate=lambda: add_to(self.of, self.number))))
         else:
             card = km.Card()
@@ -547,7 +546,7 @@ def add_number(window, number):
         return
     km.ActionSheet(window, window.phone.pretty(number), [
         ("contact-new-symbolic", "New contact", lambda: window.push(EditPage(window, vcard.Person("", [["Mobile", number]])))),
-        ("system-users-symbolic", "Add to somebody who is here", lambda: add_to(window, number))]).open()
+        ("system-users-symbolic", "Add to a contact", lambda: add_to(window, number))]).open()
 
 
 def add_to(window, number):

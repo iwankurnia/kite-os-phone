@@ -238,6 +238,7 @@ class Phone:
         self.code_done = None
         self.reminder_timer, self.wake = 0, None
         self.follow_names = {}
+        self.looked_at = False
         self.looks, self.urgent, self.wipe_timer = 0, None, 0
         self.children = []
         self.worker = sound.Worker()
@@ -560,6 +561,9 @@ class Phone:
                     ringing.silenced = True
         elif self.ringer.sounding:
             self.ringer.stop()
+        if ringing is not None and not self.looked_at:
+            self.audio.look()
+        self.looked_at = ringing is not None
         if talking and not self.audio.on:
             self.audio.begin(self.settings["call_volume"])
         elif not talking and self.audio.on:

@@ -207,8 +207,7 @@ class CallView(Gtk.Box):
         else:
             top = {"ringing": "Incoming call", "waiting": "Another call"}.get(call["state"]) if ringing else \
                 "Emergency call" if call["emergency"] else "Call"
-            under = call["label"] if call["name"] else ui.numbers.country(ui.numbers.canonical(call["number"], self.phone.region)) \
-                if call["number"] else ""
+            under = call["label"] if call["name"] else ui.abroad(call["number"])
             if not ringing and call["name"]:
                 top = " · ".join(w for w in (call["label"], ui.numbers.hidden(call["number"], self.phone.region)) if w)
                 under = ""
@@ -372,7 +371,7 @@ class CallView(Gtk.Box):
             self.phone.do("Tone", "(s)", key)
         box.pack_start(shown, False, False, 0)
         box.pack_start(pad.Pad(press, low=True), False, False, 0)
-        back = Round("go-down-symbolic", "Hide", lambda: self.turn("main"), "kc-glass", 64, "Hide the keypad")
+        back = Round("go-down-symbolic", "Hide", lambda: self.turn("main"), "kc-glass", 72, "Hide the keypad")
         box.pack_start(even(back, self.end_button(call), Gtk.Box()), False, False, 0)
         return box
 
