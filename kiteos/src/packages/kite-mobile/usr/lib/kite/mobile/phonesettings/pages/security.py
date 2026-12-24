@@ -2,9 +2,8 @@
 lock, and what protects the phone and what does not yet."""
 import kitemobile as km
 import kiteui
-from gi.repository import GLib
 
-from .. import bus, desktop, forms, host
+from .. import desktop, forms, host
 
 desk = desktop.module("pages.signin")
 signin = desktop.module("signin")
@@ -72,8 +71,8 @@ class Page(desk.Page):
 
 
 def change_secret(window):
-    """The new PIN or password. `passwd` changes it, and the keyring with it; a short PIN,
-    which that refuses, goes through AccountsService, which asks for the one now."""
+    """The new PIN or password. `passwd` changes it, and the keyring's with it (kite-mobile lets it take
+    six digits on a phone)."""
     form = forms.Form(window, "Change PIN or password", "Six digits or more are a PIN. A password has at least eight "
                       "characters.", ok="Change")
     form.entry("old", "The one now", password=True)
@@ -90,33 +89,18 @@ def change_secret(window):
             return "A password has at least eight characters."
         if new == values["old"]:
             return "The new one is the same as the old one."
-        return "" if not values["again"] or new == values["again"] else "The two new ones are not the same."
-    form.check = lambda v: check(v) or ("" if v["again"] else "Type the new one again.")
+        if not values["again"]:
+            return "Type the new one again."
+        return "" if new == values["again"] else "The two new ones are not the same."
+    form.check = check
     values = form.ask()
     if not values:
         return
-    old, new = values["old"], values["new"]
 
     def done(result):
         fine, why = result
         if fine:
             window.snack("Changed. Use the new one from now on")
-        elif new.isdigit() and ("simple" in why or "short" in why):
-            by_accounts(window, new)
         else:
             km.message(window, "Not changed", why)
-    kiteui.run_async(lambda: password.change(old, new), done, lambda e: done((False, str(e))))
-
-
-def by_accounts(window, new):
-    import os
-    hashed = desktop.module("accounts").hash_password(new)
-    service = bus.Service("org.freedesktop.Accounts", "/org/freedesktop/Accounts", start=True)
-
-    def told(_answer, error):
-        if error is not None:
-            km.message(window, "Not changed", "The PIN could not be changed: %s." % bus.reason(error))
-        else:
-            window.snack("Changed. Use the new one from now on")
-    service.call("SetPassword", GLib.Variant("(ss)", (hashed, "")), told,
-                 "/org/freedesktop/Accounts/User%d" % os.getuid(), "org.freedesktop.Accounts.User", ask=True)
+    kiteui.run_async(lambda: password.change(values["old"], values["new"]), done, lambda e: done((False, str(e))))
