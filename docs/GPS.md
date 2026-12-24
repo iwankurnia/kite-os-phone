@@ -65,7 +65,7 @@ a server roughly where you are) and is the owner's choice.
 **Meanwhile**, GeoClue can already locate from Wi-Fi and mobile networks, with a server's help.
 
 ## Proven and not
-- **Proven:** it compiles (build in the hand-off).
+- **Proven:** it compiles without a warning (build [51630453546](https://github.com/iwankurnia/kite-os-phone/actions/runs/51630453546), 24 December 2026).
 - **Only the phone can tell:** whether the receiver starts and answers; whether it reports being down after a reset
   (register 0x02c4; if never, the log says `not seen to go down` and 4 MiB stay taken until a restart).
 

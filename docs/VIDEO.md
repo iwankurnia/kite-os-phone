@@ -73,7 +73,8 @@ partition (`/vendor/firmware/mfc_fw.bin` in Android). The driver asks for the sa
 readable when a program first opens the decoder, not at boot. It must report version 0x1120, or the driver refuses it.
 
 ## Proven and not
-- **Proven:** see the build noted in the hand-off: it compiles, the patches apply without fuzz.
+- **Proven:** it compiles without a warning in these files, every option asked for is in the configuration, and the
+  patches apply without fuzz (build [51630453546](https://github.com/iwankurnia/kite-os-phone/actions/runs/51630453546), 24 December 2026).
 - **Only the phone can tell:** everything else. In particular:
   - whether the domain goes down and up with these sequences, and what the clock controller holds after that;
   - whether the firmware accepts all buffers being announced at once ("static"), as mainline does for versions 10 and
