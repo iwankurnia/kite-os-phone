@@ -23,6 +23,9 @@ env:
   IMAGE: kite-mobile-ci
 jobs:
   screens:
+    strategy:                       # all of them are too many for one machine: every fourth screen each
+      fail-fast: false
+      matrix: {part: "${{ fromJSON(inputs.only && '[\"1/1\"]' || '[\"1/4\", \"2/4\", \"3/4\", \"4/4\"]') }}"}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
@@ -44,20 +47,33 @@ jobs:
         run: docker run --rm -v "$PWD:/repo:ro" $IMAGE python3 -B -m pytest -q -p no:cacheprovider /repo/tests/mobile
       - name: Pictures
         id: pictures
-        run: tests/mobile/run.sh out ${{ inputs.only }}
+        run: PART=${{ matrix.part }} tests/mobile/run.sh out ${{ inputs.only }}
       - name: Touch
-        if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' }}
+        if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' && startsWith(matrix.part, '1/') }}
         run: tests/mobile/run.sh touch --touch
       - name: Measurements
-        if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' }}
+        if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' && startsWith(matrix.part, '1/') }}
         run: tests/mobile/run.sh perf --perf
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screens
+          name: part-${{ strategy.job-index }}
           path: |
             out
             touch
             perf
           retention-days: 7
           if-no-files-found: ignore
+  together:                         # one artifact and one report, whatever the number of machines
+    needs: screens
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {pattern: part-*, path: all, merge-multiple: true}
+      - run: |
+          cat all/out/report-*.txt > all/out/report.txt
+          grep -E '^==|FAIL|screens, ' all/out/report.txt | grep -B1 -E 'FAIL|screens, ' || true
+      - uses: actions/upload-artifact@v4
+        with: {name: screens, path: all, retention-days: 7}

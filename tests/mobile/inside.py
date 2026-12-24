@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """In the container, as an ordinary user: opens every screen of
 tests/mobile/screens in a headless Wayfire of its own, photographs it in each
-variant, looks for what is wrong and writes OUT/index.html, OUT/report.txt and
+variant, looks for what is wrong and writes OUT/index-1.html, OUT/report-1.txt and
 one strip of pictures for each screen. run.sh starts it.
 
     inside.py OUT [NAME ...]        only the screens whose names contain one of NAME
@@ -39,6 +39,7 @@ VARIANTS = {                    # name -> (theme, text size, keyboard, wallpaper
 }
 LOOKS = "/tmp/kite-looks"       # a home for each theme and wallpaper, with kite-accent's theme in it
 JOBS = int(os.environ.get("JOBS", "4"))
+PART, PARTS = (int(n) for n in (os.environ.get("PART") or "1/1").split("/"))    # "2/4": every fourth screen from the second
 
 
 def read_screens(names):
@@ -462,9 +463,9 @@ def report(results, out):
         for line in r.get("log", []):
             lines.append("   log  %s" % line[:220])
     lines.append("%d screens, %d findings" % (len(results), bad))
-    with open(os.path.join(out, "report.txt"), "w", encoding="utf-8") as f:
+    with open(os.path.join(out, "report-%d.txt" % PART), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
-    with open(os.path.join(out, "index.html"), "w", encoding="utf-8") as f:
+    with open(os.path.join(out, "index-%d.html" % PART), "w", encoding="utf-8") as f:
         f.write("\n".join(page))
     print("\n".join(lines))
     return bad
@@ -473,7 +474,7 @@ def report(results, out):
 def main():
     out = os.path.abspath(sys.argv[1])
     os.makedirs(os.path.join(out, "tree"), exist_ok=True)
-    screens = read_screens(sys.argv[2:])
+    screens = read_screens(sys.argv[2:])[PART - 1::PARTS]
     looks = {(VARIANTS[v][0], VARIANTS[v][3]) for screen in screens for v in screen["variants"]}
     with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
         list(pool.map(make_look, sorted(looks)))
