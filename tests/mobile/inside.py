@@ -206,7 +206,8 @@ class Session:
         print("     windows: %s" % [(v.get("title"), v.get("type"), v.get("activated"), v["geometry"]) for v in
                                     self.call("window-rules/list-views") if v.get("mapped")])
         if app is not None and app.child.poll() is None:
-            print("     touches: %s" % app.ask("touches")["touches"], flush=True)
+            heard = app.ask("touches")
+            print("     touches: %s\n     the app was busy (until, ms): %s" % (heard["touches"], heard["busy"]), flush=True)
 
     def still(self, most=3.0):
         """Wait until the compositor moves nothing any more."""
@@ -218,7 +219,11 @@ class Session:
 
     # -- a finger, in the screen's logical units
     def touch(self, x, y, finger=0):
+        began = time.monotonic()
         self.call("stipc/touch", finger=finger, x=float(x), y=float(y))
+        took = (time.monotonic() - began) * 1000
+        if took > 120:
+            print("     the compositor was busy for %d ms when a finger moved" % took, flush=True)
 
     def lift(self, finger=0):
         self.call("stipc/touch_release", finger=finger)

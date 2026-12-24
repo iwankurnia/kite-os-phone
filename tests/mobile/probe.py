@@ -229,6 +229,16 @@ counter = [None]
 
 
 events = []
+busy = []                       # [when, ms]: this program's main loop did not come round
+
+
+def pulse(last=[None]):
+    now = time.monotonic()
+    if last[0] is not None and now - last[0] > 0.17:
+        busy.append([round(now % 1000, 3), round((now - last[0]) * 1000 - 50)])
+        del busy[:-12]
+    last[0] = now
+    return True
 
 
 def trace(event, *_data):
@@ -282,7 +292,7 @@ def bring(words, exact=True):
 def answer(request):
     do = request["do"]
     if do == "touches":
-        return {"touches": events}
+        return {"touches": events, "busy": busy}
     if do == "tree":
         return tree()
     if do == "bring":
@@ -378,6 +388,7 @@ def main():
         kind.__init__ = init_kind
     if os.environ.get("KITE_PROBE_TOUCH"):
         Gdk.event_handler_set(trace)
+        GLib.timeout_add(50, pulse, priority=GLib.PRIORITY_HIGH)
     service = Gio.SocketService()
     service.add_address(Gio.UnixSocketAddress.new(os.environ["KITE_PROBE"]), Gio.SocketType.STREAM,
                         Gio.SocketProtocol.DEFAULT, None)

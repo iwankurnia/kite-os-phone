@@ -343,9 +343,12 @@ def families(window, variant, findings, notes):
         for w in widgets:                                   # a sheet over a page is a page of its own
             if visible(w) and w.get("text") and w.get("opacity", 1) > 0.05:
                 layer.setdefault(w["layer"].split("/")[0] if "km-" else "", set()).add(round(w["px"]))
-        if len(sizes) > 5:
+        # the pill's words floating over the page have a size of their own when four names have to fit
+        page = {round(w["px"]) for i, w in enumerate(widgets) if visible(w) and w.get("text") and w.get("opacity", 1) > 0.05 and
+                w["type"] != "Avatar" and not any(has(v, "km-tabs") and descends(widgets, i, j) for j, v in enumerate(widgets[:i]))}
+        if len(page) > 5:
             findings.append("balance: %d sizes of words on one screen (%s), four are enough" % (
-                len(sizes), " ".join(map(str, sorted(sizes)))))
+                len(page), " ".join(map(str, sorted(page)))))
 
 
 def overlay(picture, out, marks, at, scale, size):
