@@ -67,6 +67,27 @@ before = len(tabs())
 other = session.app("kite-mobile-gallery rows")
 other.quiet(500)
 check("left for another app, it lets pages go", wait(lambda: len(tabs()) <= 2 < before, 25), before, tabs())
+
+
+def work():
+    """ms of processor time each process of the browser has had."""
+    out = {}
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open("/proc/%s/stat" % pid, encoding="utf-8", errors="replace") as f:
+                name, _, rest = f.read().partition("(")[2].rpartition(")")
+        except OSError:
+            continue
+        if name.startswith(("tab-", "WebKit", "python3", "kite-browser")):
+            out[pid + " " + name] = (int(rest.split()[11]) + int(rest.split()[12])) * 10
+    return out
+
+
+time.sleep(5)
+first = work()
+time.sleep(30)
+spent = {k: v - first[k] for k, v in work().items() if k in first and v > first[k]}
+check("left, it does next to nothing in 30 s", sum(v for k, v in spent.items() if "python3" not in k) <= 60, spent)
 os.killpg(app.child.pid, signal.SIGTERM)
 check("asked to end, it ends", wait(lambda: app.child.poll() is not None, 5), app.child.poll())
 again = session.app("kite-browser")
