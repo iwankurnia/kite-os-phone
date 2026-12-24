@@ -172,7 +172,7 @@ class VolumePanel(Surface):
         _key, name, icon, _profile = next(m for m in MODES if m[0] == mode)
         top = Gtk.Box(spacing=8)
         ring = Gtk.Button()
-        for style in ("ms-chip", "main"):
+        for style in ("ms-chip", "main", "corner"):
             ring.get_style_context().add_class(style)
         box = Gtk.Box(spacing=8)
         image = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON)
@@ -182,13 +182,12 @@ class VolumePanel(Surface):
             box.pack_start(km.Label(name), False, False, 0)
         box.set_halign(Gtk.Align.CENTER)
         ring.add(box)
-        ring.set_size_request(64, 64)
         ring.get_accessible().set_name("%s. Tap for %s" % (name, self._next(mode)[1]))
         ring.connect("clicked", lambda *_a: self._turn())
         top.pack_start(ring, not self.wide, True, 0)
         if self.wide:
             out = NoteBody.chip("Output", lambda: (self.put_away(), self.shell.choose_output(None)))
-            out.set_size_request(64, 64)
+            out.get_style_context().add_class("corner")
             top.pack_end(out, False, False, 0)
         inner.pack_start(top, False, False, 0)
         row = Gtk.Box(spacing=12, homogeneous=True)
@@ -201,7 +200,9 @@ class VolumePanel(Surface):
                              "Only media" if self.wide else "All levels", self._widen, size=24)
         if self.wide:
             settings = km.TextButton("Sound settings", lambda: (self.put_away(), self.shell.settings("sound")), "main")
+            settings.get_style_context().add_class("ms-flush")
             foot.pack_start(settings, False, False, 0)
+            more.get_style_context().add_class("ms-to-edge")
             foot.pack_end(more, False, False, 0)
         else:
             foot.pack_start(more, True, False, 0)

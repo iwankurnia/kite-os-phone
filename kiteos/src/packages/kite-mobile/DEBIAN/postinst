@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    # waiting after wrong PINs, and PINs of six digits: only on phones (this package is only there)
+    if command -v pam-auth-update >/dev/null; then pam-auth-update --package; fi
+fi
+exit 0

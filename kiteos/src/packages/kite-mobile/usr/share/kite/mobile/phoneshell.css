@@ -21,6 +21,9 @@ button.ms-dock-button, button.ms-dock-button:hover {
 }
 button.ms-dock-button:active { background-color: alpha(@theme_fg_color, 0.08); }
 
+.ms-dock { padding: 8px; }
+button.km-big.ms-on-wallpaper { background-color: alpha(@kite_surface, 0.78); }
+
 /* ---- bars ---- */
 .ms-bar label { font-size: 10.5pt; font-weight: 600; }
 .ms-bar.ink label, .ms-bar.ink image { color: #1b1b1b; }
@@ -76,6 +79,7 @@ button.ms-chip {
 button.ms-chip:active { background-color: alpha(@theme_fg_color, 0.16); }
 button.ms-chip.main { background-color: @kite_accent_soft; }
 .ms-surface button.ms-chip.main label, .ms-surface button.ms-chip.main image { color: @km_accent_words; }
+button.ms-chip.corner { min-width: 32px; border-top-width: 14px; border-bottom-width: 14px; border-radius: 18px / 32px; }
 button.ms-chip.on-ground { background-color: alpha(@kite_surface, 0.72); }
 button.km-text.ms-flush { padding: 0; }
 button.km-icon.ms-to-edge { margin-right: -12px; margin-top: 4px; }
@@ -89,7 +93,8 @@ button.km-icon.ms-to-edge { margin-right: -12px; margin-top: 4px; }
 .ms-surface .ms-event .ms-title { font-size: 10.5pt; }
 .ms-event .ms-stripe { min-width: 4px; border-radius: 2px; background-color: @kite_accent; }
 .ms-notes, .ms-notes row { background: none; border: none; padding: 0; }
-.ms-notes row { border-radius: 24px; }
+.ms-notes row { border-radius: 24px; min-height: 56px; }
+.ms-notes row.km-two { min-height: 64px; }
 .ms-notes row:active { background-color: alpha(@theme_fg_color, 0.05); }
 .ms-surface .ms-notes .km-swipe-front { background: none; }
 .ms-surface .ms-notes .km-swipe-back { background-color: alpha(@theme_fg_color, 0.12); color: @theme_fg_color; border-radius: 24px; }

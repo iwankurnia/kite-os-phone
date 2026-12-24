@@ -1,7 +1,7 @@
 """The digits for a PIN or an emergency number, and the rules of a PIN: how
 long to wait after wrong tries. The rules have no GTK in them."""
 FREE_TRIES = 5
-WAITS = (30, 60, 300, 900)      # seconds after the 5th, 6th, 7th, 8th wrong try; then the last again
+WAITS = (30, 60, 300, 900, 1800, 3600)      # seconds after the 5th, 6th ... wrong try; then the last again (as kite-pin-guard)
 
 
 def wait_after(wrong):
@@ -14,7 +14,7 @@ def wait_after(wrong):
 def wrong_words(wrong, left=0):
     """What is said under "Enter your PIN"."""
     if left > 0:
-        return "Try again in %s" % (("%d min" % ((left + 59) // 60)) if left > 90 else "%d s" % left)
+        return "%d wrong tries. Try again in %s" % (wrong, ("%d min" % ((left + 59) // 60)) if left > 90 else "%d s" % left)
     if wrong <= 0:
         return ""
     tries = "%d wrong %s" % (wrong, "try" if wrong == 1 else "tries")

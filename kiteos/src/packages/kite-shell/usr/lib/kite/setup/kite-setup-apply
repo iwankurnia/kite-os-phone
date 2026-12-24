@@ -604,7 +604,7 @@ def keep_pin(name, password):
     phone shows the number pad. Only on a phone, never the digits."""
     chassis = (read("usr/share/kite/device/chassis") or "") + (read("etc/machine-info") or "")
     lines = [line for line in (read(PINS) or "").splitlines() if line.split()[:1] != [name]]
-    if "handset" in chassis and re.fullmatch(r"[0-9]{4,12}", password):
+    if "handset" in chassis and re.fullmatch(r"[0-9]{6,12}", password):
         lines.append("%s %d" % (name, len(password)))
     elif not lines and read(PINS) is None:
         return

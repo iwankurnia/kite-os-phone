@@ -15,12 +15,14 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 import phoneshell  # noqa: E402, F401  (paths)
+import kiteui  # noqa: E402, F401  (before the kit's own files)
 import kitemobile as km  # noqa: E402
 from kitelock import clock  # noqa: E402
 from kitemobile import curves, metrics  # noqa: E402
 from phoneshell import emergency, look, notes, pinpad  # noqa: E402
 from phoneshell.media import MediaCard  # noqa: E402
 from phoneshell.noteshade import app_image  # noqa: E402
+from phoneshell.statusbar import BarRow  # noqa: E402
 
 from . import tries  # noqa: E402
 
@@ -267,6 +269,7 @@ class Card(Gtk.Box):
         self.entry.set_visibility(not secret)
         self.entry.set_placeholder_text(hint)
         name = self.screen.person_name
+        self.tries = tries.Tries(name=name)
         home = None if self.screen.login else os.path.expanduser("~")
         self.known = tries.pin_length(name, home=home) if secret and hint.lower().startswith("password") and name else 0
         self.use(self.known)
@@ -331,7 +334,8 @@ class Screen(Gtk.Overlay):
             self.add_overlay(part)
             for child in part.get_children():
                 child.show_all()
-        self.bar = self._status()
+        self.bar = BarRow()
+        self.small = self.bar.time
         self.add_overlay(self.bar)
         self.backdrop = _Backdrop()
         self.left, self.right = Gtk.Box(), Gtk.Box()        # the laptop's corners: not shown here
@@ -360,11 +364,9 @@ class Screen(Gtk.Overlay):
         bright = look.backdrop().light(0, 0, *look.output()[1:]) > .30
         if bright != self.bright:
             self.bright = bright
-            for widget in (self, self.bar):
-                (widget.get_style_context().add_class if bright else widget.get_style_context().remove_class)("bright")
-            context = self.bar.get_style_context()
-            context.remove_class("paper" if bright else "ink")
-            context.add_class("ink" if bright else "paper")
+            context = self.get_style_context()
+            (context.add_class if bright else context.remove_class)("bright")
+            self.bar.set_ink(bright)
             self.card.dots.dark_ink = bright
             self.media.kind = "lock-bright" if bright else "lock"
             self.queue_draw()
@@ -383,26 +385,6 @@ class Screen(Gtk.Overlay):
         return False
 
     # -- the parts
-    def _status(self):
-        row = Gtk.Box(spacing=6)
-        add_class(row, "ms-bar", "paper")
-        row.set_valign(Gtk.Align.START)
-        row.set_size_request(-1, 36)
-        self.small = Gtk.Label()
-        self.small.set_margin_start(18)
-        row.pack_start(self.small, False, False, 0)
-        self.percent = Gtk.Label()
-        self.percent.set_margin_end(18)
-        row.pack_end(self.percent, False, False, 0)
-        self.battery_image = Gtk.Image()
-        self.battery_image.set_no_show_all(True)
-        row.pack_end(self.battery_image, False, False, 0)
-        self.network_image = Gtk.Image()
-        self.network_image.set_no_show_all(True)
-        row.pack_end(self.network_image, False, False, 0)
-        row.show_all()
-        return row
-
     def _build_front(self):
         front = self.front
         front.set_margin_top(52)
@@ -659,28 +641,21 @@ class Screen(Gtk.Overlay):
 
     # -- states
     def set_battery(self, state):
-        percent, charging, icon = state if state else (None, False, None)
-        self.battery_image.set_visible(state is not None)
-        self.percent.set_text("%d%%" % percent if state else "")
+        self.bar.set_battery(state)
+        percent, charging, _icon = state if state else (None, False, None)
         low = state is not None and not charging and percent <= 15
         text = ""
-        if state:
-            self.battery_image.set_from_icon_name(icon, Gtk.IconSize.MENU)
-            self.battery_image.set_pixel_size(18)
-            self.battery_image.get_accessible().set_name("Battery %d %%%s" % (percent, ", charging" if charging else ""))
-            text = "Charging · %d %%" % percent if charging and percent < 100 else ("Charged" if charging else
-                                                                                   "Battery low · %d %%" % percent if low else "")
+        if state and charging:
+            text = "Charging · %d %%" % percent if percent < 100 else "Charged"
+        elif low:
+            text = "Battery low · %d %%" % percent
         self.power_line.set_text(text)
         self.power_line.set_visible(bool(text))
         context = self.power_line.get_style_context()
         (context.add_class if low else context.remove_class)("ms-low")
 
     def set_network(self, state):
-        self.network_image.set_visible(state is not None)
-        if state:
-            self.network_image.set_from_icon_name(state[0], Gtk.IconSize.MENU)
-            self.network_image.set_pixel_size(16)
-            self.network_image.get_accessible().set_name(state[1])
+        self.bar.set_network(state)
 
     def set_media(self, player, on_command=None):
         if on_command is not None:

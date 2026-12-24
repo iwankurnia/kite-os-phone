@@ -118,6 +118,56 @@ class StatusBar(Inked):
         self.notes.show_all()
 
 
+class BarRow(Gtk.Box):
+    """The same line inside a full-screen window of its own: the lock screen,
+    the sign-in, the first start (the shell's bar is not there). It is told by
+    kitelock.system's Battery and Network."""
+
+    def __init__(self):
+        super().__init__(spacing=8)
+        self.get_style_context().add_class("ms-bar")
+        self.set_valign(Gtk.Align.START)
+        self.set_size_request(-1, TOP)
+        self.time, self.percent = Gtk.Label(), Gtk.Label()
+        self.battery, self.network = Gtk.Image(), Gtk.Image()
+        self.percent.get_style_context().add_class("ms-percent")
+        for label in (self.time, self.percent):
+            km.pill_text(label, 14)
+        self.time.set_margin_start(16)
+        self.percent.set_margin_end(16)
+        self.pack_start(self.time, False, False, 0)
+        for widget in (self.percent, self.battery, self.network):
+            self.pack_end(widget, False, False, 0)
+        self.show_all()
+        for widget in (self.percent, self.battery, self.network):
+            widget.set_no_show_all(True)
+            widget.hide()
+
+    def set_ink(self, dark):
+        context = self.get_style_context()
+        context.remove_class("paper" if dark else "ink")
+        context.add_class("ink" if dark else "paper")
+
+    def set_battery(self, state):
+        """STATE: (percent, charging, symbol) or None."""
+        for widget in (self.battery, self.percent):
+            widget.set_visible(state is not None)
+        if state:
+            percent, charging, icon = state
+            self.percent.set_text("%d%%" % percent)
+            self.battery.set_from_icon_name(icon, Gtk.IconSize.MENU)
+            self.battery.set_pixel_size(20)
+            self.battery.get_accessible().set_name("Battery %d %%%s" % (percent, ", charging" if charging else ""))
+
+    def set_network(self, state):
+        """STATE: (symbol, words) or None."""
+        self.network.set_visible(state is not None)
+        if state:
+            self.network.set_from_icon_name(state[0], Gtk.IconSize.MENU)
+            self.network.set_pixel_size(16)
+            self.network.get_accessible().set_name(state[1])
+
+
 class GestureBar(Inked):
     """The line at the foot, and a keyboard button for an app that cannot
     ask for the keyboard itself."""

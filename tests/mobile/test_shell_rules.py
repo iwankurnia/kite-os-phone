@@ -1,6 +1,8 @@
 """The phone shell's rules, without a screen: Home's arrangement, which
 notifications come up, what the lock screen may say, PIN waits, tiles."""
 import json
+import os
+import time
 
 import phoneshell  # noqa: F401  (paths)
 from phoneshell import arrange, glance, notes, pinpad, radios, tiles, words
@@ -144,9 +146,10 @@ def test_actions():
 
 
 def test_pin_waits():
-    assert [pinpad.wait_after(n) for n in (0, 4, 5, 6, 7, 8, 50)] == [0, 0, 30, 60, 300, 900, 900]
+    assert [pinpad.wait_after(n) for n in (0, 4, 5, 6, 7, 8, 9, 10, 50)] == [0, 0, 30, 60, 300, 900, 1800, 3600, 3600]
     assert pinpad.wrong_words(2) == "2 wrong tries · after 5, a short wait"
-    assert pinpad.wrong_words(5, 30) == "Try again in 30 s" and pinpad.wrong_words(8, 899) == "Try again in 15 min"
+    assert pinpad.wrong_words(5, 30) == "5 wrong tries. Try again in 30 s"
+    assert pinpad.wrong_words(8, 899) == "8 wrong tries. Try again in 15 min"
     assert pinpad.wrong_words(0) == ""
 
 
@@ -247,7 +250,49 @@ def test_a_pin_changed_in_settings_counts_first(tmp_path):
     assert tries.pin_length("sam", str(system), str(tmp_path)) == 6
     own.write_text("0\n")
     assert tries.pin_length("sam", str(system), str(tmp_path)) == 0
+    own.write_text("8\n")
+    assert tries.pin_length("sam", str(system), str(tmp_path)) == 8
     own.write_text("4\n")
-    assert tries.pin_length("sam", str(system), str(tmp_path)) == 4
+    assert tries.pin_length("sam", str(system), str(tmp_path)) == 0
     own.write_text("rubbish")
     assert tries.pin_length("sam", str(system), str(tmp_path)) == 6
+
+
+def test_the_guard_counts_and_the_screen_only_reads(tmp_path):
+    from phonelock import tries
+    now = [1000.0]
+    (tmp_path / "sam").write_text("6 1060\n")
+    one = tries.Tries(str(tmp_path / "own"), lambda: now[0], "sam", str(tmp_path))
+    assert one.wrong == 6 and one.left() == 60
+    one.failed()
+    assert one.wrong == 6 and not (tmp_path / "own").exists()
+    (tmp_path / "sam").write_text("")
+    one.failed()
+    assert one.wrong == 0
+
+
+def test_kite_pin_guard(tmp_path):
+    import subprocess
+    guard = os.path.join(os.path.dirname(phoneshell.HERE), "kite-pin-guard")
+    env = dict(os.environ, KITE_TRIES=str(tmp_path), PAM_USER="sam")
+
+    def ask(what, **more):
+        return subprocess.run(["sh", guard, what], env=dict(env, **more)).returncode
+    own = tmp_path / ("sam.root" if os.getuid() == 0 else "sam")
+    assert ask("check") == 0
+    for _i in range(4):
+        ask("failed")
+    assert ask("check") == 0 and own.read_text().startswith("4 ")
+    ask("failed")
+    assert ask("check") == 1
+    wrong, until = own.read_text().split()
+    assert wrong == "5" and 25 <= int(until) - time.time() <= 31
+    own.write_text("7 99999999999\n")            # the clock was put back
+    assert ask("check") == 1 and int(own.read_text().split()[1]) - time.time() <= 301
+    own.write_text("7 1\n")
+    assert ask("check") == 0
+    ask("failed")
+    assert int(own.read_text().split()[1]) - time.time() > 800
+    ask("right")
+    assert ask("check") == 0
+    assert ask("check", PAM_USER="../../etc") == 0 and ask("failed", PAM_USER="") == 0

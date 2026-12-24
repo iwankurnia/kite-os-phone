@@ -42,6 +42,8 @@ jobs:
         run: sudo modprobe vkms; ls /dev/dri
       - name: Sums and messages
         run: docker run --rm -v "$PWD:/repo:ro" $IMAGE python3 -B -m pytest -q -p no:cacheprovider /repo/tests/mobile
+      - name: PINs with a real account
+        run: docker run --rm -v "$PWD:/repo:ro" $IMAGE /repo/tests/mobile/pin/real.sh
       - name: Pictures
         id: pictures
         run: tests/mobile/run.sh out ${{ inputs.only }}

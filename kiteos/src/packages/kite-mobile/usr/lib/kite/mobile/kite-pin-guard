@@ -1,0 +1,57 @@
+#!/bin/sh
+# kite-pin-guard check|failed|right: how often a PIN may be guessed. Run by PAM
+# (pam_exec, /usr/share/pam-configs/kite-phone-*) around the password check of
+# everything that asks for one: the sign-in after a restart, the lock screen,
+# sudo, the system's questions. A PIN has a million possibilities; with this,
+# trying them takes over a century.
+#
+#   five wrong ones are free; then 30 s, 1 min, 5 min, 15 min, 30 min, 1 hour
+#   for each further one. The clock runs on while the phone is off.
+#
+# Kept in /var/lib/kite/tries: NAME (belongs to the person: the lock screen
+# checks as them) and NAME.root (what root's programs saw: nobody can reset it).
+# One line: "WRONG UNTIL" (Unix time). check fails while either says wait.
+set -u
+user=${PAM_USER:-}
+case $user in ""|*[!a-zA-Z0-9._-]*|.*) exit 0 ;; esac
+dir=${KITE_TRIES:-/var/lib/kite/tries}
+now=$(date +%s)
+[ "$(id -u)" -eq 0 ] && own=$dir/$user.root || own=$dir/$user
+
+waits() {   # after $1 wrong ones
+    case $1 in 0|1|2|3|4) echo 0 ;; 5) echo 30 ;; 6) echo 60 ;; 7) echo 300 ;; 8) echo 900 ;; 9) echo 1800 ;; *) echo 3600 ;; esac
+}
+load() {    # sets wrong and until from file $1
+    wrong=0 until=0
+    [ -r "$1" ] && read -r wrong until <"$1"
+    case ${wrong:-x}${until:-x} in *[!0-9]*) wrong=0 until=0 ;; esac
+}
+keep() {    # writes $1 $2 to file $3
+    umask 077
+    printf '%s %s\n' "$1" "$2" >"$3" 2>/dev/null
+}
+if [ "$(id -u)" -eq 0 ]; then
+    mkdir -p "$dir" && chmod 711 "$dir"
+    [ -e "$dir/$user" ] || { : >"$dir/$user" && chown "$user" "$dir/$user" && chmod 600 "$dir/$user"; }
+fi
+case ${1:-} in
+    check)
+        for file in "$dir/$user" "$dir/$user.root"; do
+            load "$file"
+            most=$(waits "$wrong")
+            left=$((until - now))
+            # a clock that was put back does not lock anybody out for longer than the wait itself
+            [ "$left" -gt "$most" ] && left=$most && keep "$wrong" $((now + most)) "$file"
+            [ "$left" -gt 0 ] && exit 1
+        done
+        exit 0 ;;
+    failed)
+        load "$own"
+        wrong=$((wrong + 1))
+        keep "$wrong" $((now + $(waits "$wrong"))) "$own" ;;
+    right)
+        [ "$(id -u)" -eq 0 ] && keep 0 0 "$dir/$user.root"
+        [ -w "$dir/$user" ] && printf '0 0\n' >"$dir/$user" ;;
+    *) sed -n '2,15s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac
+exit 0

@@ -1,10 +1,13 @@
-"""Wrong PINs in a row, kept while the phone is on: a lock screen that was
-started again (or crashed on purpose) counts on. No GTK."""
+"""Wrong PINs in a row. PAM counts them (kite-pin-guard, in the login stack
+itself) and refuses while there is a wait; the screen only reads the count, so
+that it can say how long. Where the guard is not there the screen counts. No GTK."""
 import json
 import os
 import time
 
 from phoneshell.pinpad import wait_after
+
+GUARD = "/var/lib/kite/tries"
 
 
 def path():
@@ -13,9 +16,12 @@ def path():
 
 
 class Tries:
-    def __init__(self, file=None, clock=time.monotonic):
+    def __init__(self, file=None, clock=time.time, name="", guard=GUARD):
         self.file, self.clock = file or path(), clock
+        self.guard = os.path.join(guard, name) if name else None
         self.wrong, self.until = 0, 0.0
+        if self._guarded():
+            return
         try:
             with open(self.file, encoding="ascii") as f:
                 data = json.load(f)
@@ -23,17 +29,33 @@ class Tries:
         except (OSError, ValueError, KeyError, TypeError):
             pass
 
+    def _guarded(self):
+        """The guard's own count, when it can be read."""
+        if self.guard is None:
+            return False
+        try:
+            with open(self.guard, encoding="ascii") as f:
+                parts = f.read().split()
+            self.wrong, self.until = (int(parts[0]), float(parts[1])) if len(parts) == 2 else (0, 0.0)
+            return True
+        except (OSError, ValueError):
+            return False
+
     def left(self):
         """Seconds still to wait (0: type)."""
         most = wait_after(self.wrong)
         return int(max(0, min(most, self.until - self.clock())) + .999)
 
     def failed(self):
+        if self._guarded():
+            return
         self.wrong += 1
         self.until = self.clock() + wait_after(self.wrong)
         self._keep()
 
     def right(self):
+        if self._guarded():
+            return
         self.wrong, self.until = 0, 0.0
         self._keep()
 
@@ -60,7 +82,7 @@ def pin_length(name, file=PINS, home=None):
         try:
             with open(os.path.join(home, OWN), encoding="ascii") as f:
                 own = int(f.read().strip() or 0)
-            return own if 4 <= own <= 12 else 0
+            return own if 6 <= own <= 12 else 0
         except (OSError, ValueError):
             pass
     try:
@@ -68,7 +90,7 @@ def pin_length(name, file=PINS, home=None):
             for line in f:
                 parts = line.split()
                 if len(parts) == 2 and parts[0] == name and parts[1].isdigit():
-                    return int(parts[1]) if 4 <= int(parts[1]) <= 12 else 0
+                    return int(parts[1]) if 6 <= int(parts[1]) <= 12 else 0
     except OSError:
         pass
     return 0

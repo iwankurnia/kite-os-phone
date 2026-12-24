@@ -9,8 +9,8 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
-import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
+import kitemobile as km  # noqa: E402
 from kitesetup import helper, net, rules  # noqa: E402
 from phoneshell import look, pinpad  # noqa: E402
 
@@ -82,9 +82,6 @@ class Hello(Step):
         self.title, self.text, self.primary, self.a11y, self.call, self.more = words.hello(self.language)
 
     def build(self, body):
-        body.set_margin_top(0)
-        logo = Gtk.Image.new_from_icon_name("kiteos", Gtk.IconSize.DIALOG)
-        logo.set_pixel_size(96)
         self.card = km.Card()
         self.rows = {}
         for code, name in words.LANGUAGES:
@@ -160,6 +157,7 @@ class Wifi(Step):
         self.note = label("", "ms-small")
         self.again = km.TextButton("Look again", self.look, "main")
         self.again.set_halign(Gtk.Align.START)
+        self.again.get_style_context().add_class("ms-flush")
         self.again.set_no_show_all(True)
         self.again.get_child().show()
         body.pack_start(column(self.card, self.note, self.again), True, True, 0)
@@ -492,6 +490,31 @@ class Sim(Digits):
         self.setup.forward()
 
 
+class Round(Gtk.DrawingArea):
+    """A picture cut round, as people's pictures are everywhere."""
+
+    def __init__(self, path, size):
+        super().__init__()
+        self.path, self.size, self.shown = path, size, None
+        self.set_size_request(size, size)
+        self.set_valign(Gtk.Align.CENTER)
+
+    def do_draw(self, cr):
+        from gi.repository import Gdk, GdkPixbuf
+        if self.shown is None:
+            side = self.size * self.get_scale_factor()
+            try:
+                self.shown = GdkPixbuf.Pixbuf.new_from_file_at_scale(self.path, side, side, True)
+            except GLib.Error:
+                return False
+        look.rounded(cr, 0, 0, self.size, self.size, self.size / 2)
+        cr.clip()
+        cr.scale(self.size / self.shown.get_width(), self.size / self.shown.get_height())
+        Gdk.cairo_set_source_pixbuf(cr, self.shown, 0, 0)
+        cr.paint()
+        return False
+
+
 class Name(Step):
     title, text = "What should we call you?", "Just your first name is fine."
 
@@ -522,15 +545,7 @@ class Name(Step):
     def picture(self, name, size):
         if not name:
             return km.Avatar(self.field.get_text() or "?", size)
-        image = Gtk.Image()
-        try:
-            from gi.repository import Gdk, GdkPixbuf
-            scale = self.setup.window.get_scale_factor()
-            image.set_from_surface(Gdk.cairo_surface_create_from_pixbuf(
-                GdkPixbuf.Pixbuf.new_from_file_at_scale(os.path.join(AVATARS, name), size * scale, size * scale, True), scale, None))
-        except GLib.Error:
-            return km.Avatar("?", size)
-        return image
+        return Round(os.path.join(AVATARS, name), size)
 
     def draw(self):
         for child in self.face.get_children():

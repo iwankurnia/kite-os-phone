@@ -39,6 +39,18 @@ def make_apps(many=0):
                     f.write("\n[Desktop Action %s]\nName=%s\nExec=true\n" % (key, words))
 
 
+def together():
+    """An app that really opens, first on Home."""
+    import json
+    with open(os.path.join(DATA, "kite-mobile-gallery.desktop"), "w", encoding="utf-8") as f:
+        f.write("[Desktop Entry]\nType=Application\nName=Gallery\nIcon=kite-photos\nExec=kite-mobile-gallery page\n")
+    os.makedirs(os.path.expanduser("~/.config/kite"), exist_ok=True)
+    with open(os.path.expanduser("~/.config/kite/home.json"), "w", encoding="utf-8") as f:
+        json.dump({"version": 1, "pages": [["kite-mobile-gallery.desktop", "kite-music.desktop", "kite-files.desktop",
+                                            "kite-calendar.desktop"], ["kite-settings.desktop"]],
+                   "dock": ["kite-calls.desktop", "kite-messages.desktop", "kite-browser.desktop", "kite-camera.desktop"]}, f)
+
+
 def glance():
     import json
     folder = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "kite", "glance")
@@ -140,7 +152,10 @@ def setup(what):
     from phoneshell import radios
     step, _, case = what.partition("-")[2].partition(".")
     window = Gtk.Window(title="Set up KiteOS")
+    app.Setup._survey = staticmethod(lambda: survey())
     made = app.open_window(window, demo=True)
+    made.bar.set_battery((82, False, "battery-level-80-symbolic"))
+    made.bar.set_network(("network-wireless-signal-good-symbolic", "Connected to Wi-Fi"))
     made.state = {"language": "en_GB.UTF-8", "full_name": "Sam", "zone": "Europe/London"}
     nets = [{"ssid": "Home Wi-Fi", "signal": 84, "security": "wpa-psk", "in_use": True},
             {"ssid": "Cafe Guest", "signal": 60, "security": "none", "in_use": False},
@@ -151,7 +166,6 @@ def setup(what):
         return ({"face": True, "fingerprint": False}, ({"wifi": True, "wifi_connected": "Home Wi-Fi"}, nets) if case != "none"
                 else ({"wifi": True, "wifi_connected": ""}, []))
     made._surveyed(survey())
-    made._surveyed = lambda _found: None
     made.modem.state = radios.read_modem({"/m": {radios.MODEM: {
         "State": -1 if case == "missing" else 2, "StateFailedReason": 2, "Sim": "/s", "SignalQuality": (0, True),
         "UnlockRequired": {"pin": 2, "puk": 4}.get(case, 1), "UnlockRetries": {2: 3, 4: 10}}}})
@@ -180,7 +194,7 @@ def lock(what):
     from phoneshell import apps, notes
     from phoneshell.surface import Layer, Surface
     tries.path = lambda: os.path.join(os.environ["HOME"], "tries")
-    tries.pin_length = lambda name, file=None: 0 if what in ("lock-password", "login") else 6
+    tries.pin_length = lambda name, home=None: 0 if what in ("lock-password", "login") else 6
     if os.path.exists(tries.path()):
         os.unlink(tries.path())
     screen.load_css()
@@ -237,6 +251,8 @@ def main():
     make_apps(150 if what == "many" else 0)
     if what != "bare":
         glance()
+    if what == "together":
+        together()
     if what.startswith("setup-"):
         return setup(what)
     if what.startswith("lock") or what == "login":
@@ -253,12 +269,13 @@ def main():
         pretend(shell, what)
         shell.apps.recent = [a for a in ("kite-browser.desktop", "kite-files.desktop", "org.kiteos.Notes.desktop",
                                          "kite-music.desktop") if a in shell.apps.all]
-        if what in ("home", "notes", "start", "heads", "power", "volume", "levels", "edit", "folder", "menu", "many"):
+        if what in ("home", "notes", "start", "heads", "power", "volume", "levels", "edit", "folder", "menu", "many", "together"):
             send(shell)
             shell.heads.put_away()
         if what in ("notes", "many"):
             shell.take_running([("kite-music", "playing", "Playing Paper Sky"), ("telegram", "always", "Set to always run")])
         open_at(shell, what)
+        print("demo: ready", flush=True)
         return False
     GLib.timeout_add(30, ready)
     return shell.run([])
@@ -282,7 +299,7 @@ def open_at(shell, what):
     elif what == "tasks":
         shell.closed_apps = ["kite-browser.desktop"]
         shell.chips = {"kite-music": "Playing", "kite-files": "Paused", "org.kiteos.Notes": "Paused"}
-        shell.mover._look = lambda: False
+        shell.mover._look = shell.mover._soon = lambda: False
         shell.mover._take({"base": "tasks", "tasks": [
             {"task": i, "app_id": a, "title": t, "view": i} for i, (a, t) in enumerate(
                 (("org.kiteos.Notes", "Weekend plans"), ("kite-music", "Music"), ("kite-files", "Documents")))]})
@@ -303,7 +320,7 @@ def open_at(shell, what):
     elif what == "folder":
         shell.home.open_folder("folder:1")
     elif what == "menu":
-        shell.home.menu("kite-browser.desktop" if False else shell.home.layout["pages"][0][0])
+        shell.home.menu(shell.home.layout["pages"][0][0])
     elif what == "ask":
         from phoneshell import ask
         shell.life = type("Life", (), {"do": lambda self, *a: None})()

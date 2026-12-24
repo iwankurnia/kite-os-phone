@@ -9,14 +9,15 @@ import subprocess
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, Gtk  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 import phoneshell  # noqa: E402, F401  (paths)
-import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
+import kitemobile as km  # noqa: E402
 from kitemobile import window as kitwindow  # noqa: E402
 from kitesetup import hardware, helper, login, net, rules, state, world  # noqa: E402
 from phoneshell import emergency, look, radios  # noqa: E402
+from phoneshell.statusbar import BarRow  # noqa: E402
 
 from . import steps, words  # noqa: E402
 
@@ -47,11 +48,21 @@ class Setup:
         self.dashes.connect("draw", self._draw_dashes)
         for side in ("start", "end"):
             getattr(self.dashes, "set_margin_" + side)(16)
-        self.dashes.set_margin_top(48)
+        self.dashes.set_margin_top(12)
+        self.bar = BarRow()
+        self.bar.set_ink(not look.dark())
+        self.top.pack_start(self.bar, False, False, 0)
         self.top.pack_start(self.dashes, False, False, 0)
         self.back_button = km.IconButton("go-previous-symbolic", "Back", self.back, edge=True, size=24)
         self.back_button.set_halign(Gtk.Align.START)
-        self.top.pack_start(self.back_button, False, False, 0)
+        line = Gtk.Overlay()
+        line.add(self.back_button)
+        self.logo = Gtk.Image.new_from_icon_name("kiteos", Gtk.IconSize.DIALOG)
+        self.logo.set_pixel_size(56)
+        self.logo.set_halign(Gtk.Align.CENTER)
+        self.logo.set_no_show_all(True)
+        line.add_overlay(self.logo)
+        self.top.pack_start(line, False, False, 4)
         self.holder.pack_start(self.top, False, False, 0)
         self.title = label("", "ms-setup-title", lines=3)
         self.text = label("", "ms-setup-text")
@@ -85,6 +96,20 @@ class Setup:
         self.modem = radios.Modem(self.modem_changed)
         kiteui.run_async(self._survey, self._surveyed)
         self.frame.base.show_all()
+        self._watch()
+
+    def _watch(self):
+        """The time, the battery and the network for the line at the top."""
+        from kitelock import clock, system
+
+        def tick():
+            self.bar.time.set_text(clock.time_text(None, False))
+            GLib.timeout_add_seconds(clock.seconds_to_next_minute(), lambda: tick() and False)
+        tick()
+        self.battery = system.Battery(self.bar.set_battery)
+        self.battery.start()
+        self.network = system.Network(self.bar.set_network)
+        self.network.start()
 
     # -- looks
     def _ground(self, box, cr):
@@ -179,6 +204,7 @@ class Setup:
         self.frame.motion.page("pop" if back else "push")
         made.build(self.body)
         self.refresh()
+        self.logo.set_visible(name == "hello")
         self.back_button.set_opacity(0.0 if name == "hello" else 1.0)
         self.back_button.set_sensitive(name != "hello" and made.can_back)
         self.holder.queue_draw()

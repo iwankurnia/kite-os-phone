@@ -235,7 +235,8 @@ class QuickShade(Surface):
         if battery:
             self.battery_icon.set_from_icon_name(battery["icon"], Gtk.IconSize.BUTTON)
             self.battery_icon.set_pixel_size(20)
-        self.battery_words.set_text(battery["text"] if battery else "")
+        said = battery["text"].split(" · ") if battery else [""]
+        self.battery_words.set_text(said[-1])                   # how much is in the bar above: here how long
         stop = self.device.power_stop()
         self.power_box.set_visible(stop is not None)
         if stop is not None and self.modes.get_active_id() != str(stop):

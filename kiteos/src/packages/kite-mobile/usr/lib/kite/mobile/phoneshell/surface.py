@@ -18,6 +18,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("GtkLayerShell", "0.1")
 from gi.repository import Gdk, GLib, Gtk, GtkLayerShell  # noqa: E402
 
+import kiteui  # noqa: E402, F401  (before the kit's own files)
 from kitemobile import motion  # noqa: E402
 from kitemobile import window as kitwindow  # noqa: E402
 
