@@ -126,6 +126,22 @@ class Pad(Gtk.Box):
                                "112 works in most countries.")
 
 
+def view(done, own=False):
+    """What asks for the number: Phone's own page, which knows this country's
+    numbers and the service that calls; the plain pad above where there is no
+    such service (OWN: the login screen, before anybody's session)."""
+    if not own:
+        try:
+            from kitecalls.emergencyui import EmergencyView
+            return EmergencyView(done)
+        except Exception as e:
+            log("emergency call without Phone: %s" % e)
+    pad = Pad(done)
+    pad.set_margin_top(40)
+    pad.set_margin_bottom(40)
+    return pad
+
+
 _open = []
 
 
@@ -139,11 +155,12 @@ def open_dialler(shell):
         def __init__(self):
             super().__init__(shell, "kite-emergency", "card", layer=Layer.OVERLAY, keys=True, frame=False)
             self.get_style_context().add_class("ms-night")
-            pad = Pad(self.put_away)
-            pad.set_margin_top(40)
-            pad.set_margin_bottom(40)
+            pad = self.pad = view(self.put_away)
             self.add(pad)
             pad.show_all()
+
+        def back(self):
+            return bool(getattr(self.pad, "back", None) and self.pad.back())
 
         def ground(self, cr):
             look.backdrop().paint(cr, 0, 0)

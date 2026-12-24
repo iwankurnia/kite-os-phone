@@ -88,14 +88,14 @@ def for_lock(records, content="hide", private=(), since=0.0):
     """What the lock screen shows: [{"app", "entry", "icon", "title", "text",
     "time", "count"}], one for each app with unread ones, newest first.
     CONTENT "hide": how many, not what. "none": nothing at all. PRIVATE: apps
-    (key_of) that never show their words. Calls and other urgent ones say who
+    (key_of) that never show their words; so do notes sent with x-kite-private. Calls and other urgent ones say who
     they are from: a phone that hides a missed call is no use."""
     if content == "none":
         return []
     out = []
     for group in groups([r for r in records if not r.get("read") and r.get("time", 0) >= since]):
         newest = group["notes"][0]
-        hidden = (content != "show" or group["key"] in private) and newest.get("urgency") != CRITICAL
+        hidden = (content != "show" or group["key"] in private or bool(newest.get("private"))) and newest.get("urgency") != CRITICAL
         count = len(group["notes"])
         if hidden:
             title, text = count_words(count), "Unlock to read" if count == 1 else "Unlock to read them"

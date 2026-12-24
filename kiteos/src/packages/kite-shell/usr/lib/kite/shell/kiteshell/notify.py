@@ -153,7 +153,7 @@ LIST_FILE = os.path.join(_STATE_HOME, "notification-list.json")
 PICTURE_DIR = os.path.join(_STATE_HOME, "notification-pictures")
 SAVE_MS = 1000           # the list is written this long after it last changed
 SAVED = ("id", "app_name", "app_icon", "summary", "body", "markup", "time", "actions", "image",
-         "desktop_entry", "urgency", "file", "picture", "read", "opened", "resident")
+         "desktop_entry", "urgency", "file", "picture", "read", "opened", "resident", "private")
 
 
 # ------------------------------------------------------------ pure logic --
@@ -388,10 +388,12 @@ class Note:
     def timeout(self):
         return timeout_ms(self.expire, self.urgency)
 
+    private = False                           # x-kite-private: its words are not for a locked screen
+
     def record(self):
         """What the history keeps (see history() in the module's text)."""
         has_default, others = parse_actions(self.actions)
-        return {"id": self.id, "app_name": self.app, "app_icon": self.icon,
+        return {**({"private": True} if self.private else {}), "id": self.id, "app_name": self.app, "app_icon": self.icon,
                 "summary": self.summary, "body": plain_text(self.body),
                 "markup": clean_markup(self.body), "time": self.time,
                 "actions": ([("default", "")] if has_default else []) + others,
@@ -675,6 +677,8 @@ def from_saved(item):
            "file": text("file"), "picture": text("picture"),
            "read": item.get("read") is True, "opened": item.get("opened") is True,
            "resident": item.get("resident") is True}
+    if item.get("private") is True:
+        rec["private"] = True
     rec["app"], rec["icon"] = rec["app_name"], rec["image"] or rec["app_icon"]
     return rec
 
@@ -1397,6 +1401,7 @@ def _make_server(app):
                         tag=hint_text(hints, "x-canonical-private-synchronous", "x-dunst-stack-tag"),
                         value=hint_number(hints, "value"), file=hint_text(hints, FILE_HINT),
                         quiet=hint_bool(hints, QUIET_HINT), when=hint_time(hints))
+            note.private = hint_bool(hints, "x-kite-private")
             key = notifyprefs.app_key(note.app, note.desktop_entry)
             if key:
                 self.remember_app(key, note.icon or note.desktop_entry)

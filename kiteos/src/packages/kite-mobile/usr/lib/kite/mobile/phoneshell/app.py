@@ -193,9 +193,9 @@ class Shell(Gtk.Application):
         add("home", self.go_home)
         add("task-view", self.task_view)
         add("back", lambda: self.mover.back())
-        add("volume-up", lambda: self.volume.key(1))
-        add("volume-down", lambda: self.volume.key(-1))
-        add("volume-mute", lambda: self.volume.key(0))
+        add("volume-up", lambda: self.volume_key("volume-up", 1))
+        add("volume-down", lambda: self.volume_key("volume-down", -1))
+        add("volume-mute", lambda: self.volume_key("volume-mute", 0))
         add("mic-mute", lambda: self.device.volume().toggle_mic_mute())
         add("brightness-up", lambda: self.device.light().step(5))
         add("brightness-down", lambda: self.device.light().step(-5))
@@ -204,6 +204,20 @@ class Shell(Gtk.Application):
         add("restart", self.on_restart)
         add("power-menu", self.power_menu)      # kite-shell's power service puts its own in this place
         add("torch", lambda: self.device.press("torch"))
+
+    def volume_key(self, name, by):
+        """While it rings or somebody talks the key is Phone's (silence, snooze,
+        the call's volume); it says whether it used it."""
+        def answered(bus, result):
+            try:
+                if bus.call_finish(result).unpack()[0]:
+                    return
+            except GLib.Error:
+                pass                                    # no such service
+            self.volume.key(by)
+        self.get_dbus_connection().call(
+            "org.kiteos.Phone1", "/org/kiteos/Phone1", "org.kiteos.Phone1", "Key", GLib.Variant("(s)", (name,)),
+            GLib.VariantType("(b)"), Gio.DBusCallFlags.NO_AUTO_START, 400, None, answered)
 
     def do_activate(self):
         pass
@@ -273,6 +287,8 @@ class Shell(Gtk.Application):
             if app and app.key in keys:
                 self.closed_apps.remove(app_id)
         self.inks()
+        if state["base"] == "tasks" and hasattr(self, "heads") and self.heads.get_visible():
+            self.heads.put_away()
         if hasattr(self, "zoom"):
             self.zoom.follow(state)
         if hasattr(self, "tasks") and self.tasks.is_open():
@@ -295,6 +311,8 @@ class Shell(Gtk.Application):
         if not hasattr(self, "line"):
             return
         self.inks()
+        if surface is getattr(self, "shade", None):    # it has the time and the notes itself, larger
+            self.bar.hush(state in ("arriving", "shown"))
         if surface in (getattr(self, "start", None), getattr(self, "shade", None), getattr(self, "quick", None)):
             if state == "arriving":                     # a small card does not stay over the panel
                 for card in (self.heads, self.volume) if hasattr(self, "volume") else ():

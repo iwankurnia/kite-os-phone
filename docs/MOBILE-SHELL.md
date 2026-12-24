@@ -39,7 +39,7 @@ Without the plug-in everything still opens and closes, without movement.
 
 ## The numbers of Home, Start and Quick settings
     Home, Start, folders   360 = 16 + 4 x 64 + 3 x 24 + 16     icons 48; a cell is 88 wide, its name centred under it
-    dock                   328 = 8 + 5 x 60 + 12 + 8           72 high, 8 all round, radius 24 (16 inside)
+    dock                   328 = 16 + 5 x 40 + 4 x 24 + 16     72 high, 16 all round, radius 24; labels, 16, dots, 16, dock, 12, gesture bar
     Quick settings         328 = 16 + 3 x 88 + 2 x 16 + 16     and 16 + 140 + 16 + 140 + 16 for the two with halves
     power menu             328 = 158 + 12 + 158
     PIN pad                264 = 3 x 72 + 2 x 24, centred
@@ -60,8 +60,11 @@ A wider screen gets wider gaps, never other margins.
 | `~/.config/kite/home.json` | Home's arrangement |
 | `kitecontacts.search(words, count)` | people in Start's search, if that module is there |
 
-**`org.kiteos.Phone1`** (session bus, `/org/kiteos/Phone1`) is all the lock screen gets to know: `Notes()`, `Glance()`,
+**`org.kiteos.PhoneShell1`** (session bus, `/org/kiteos/PhoneShell1`) is all the lock screen gets to know: `Notes()`, `Glance()`,
 `Unlocked(note)`, signal `NotesChanged`. The shell leaves hidden words out before it answers.
+
+**Calls and alarms** are kitecalls' (MOBILE-CALLS.md): the lock screen lays its `CallOverlay` over itself, volume keys ask it first,
+and Emergency call opens its page. Where it is not installed, and on the sign-in screen, the shell's own plain pad is used.
 
 **From `org.kiteos.Life1`**: `Running` (the shade's list with Stop), `ListApps` (chips on the cards), `AskBackground` (a question once for
 each app), `Ended` (Closed to save memory). Without it the shell shows less and works.

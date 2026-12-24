@@ -51,6 +51,8 @@ class HeadsUp(Surface):
         holder.get_accessible().set_name(", ".join(t for t in (record.get("app_name"), record.get("summary"),
                                                                record.get("body")) if t))
         self.glass.pack_start(holder, True, True, 0)
+        # as wide as it will stand, or its height is reckoned for narrower lines
+        self.glass.set_size_request(look.output()[1] - 32, -1)
         self.glass.show_all()
         self.resize(1, 1)
         self.held = False

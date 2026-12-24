@@ -82,6 +82,23 @@ class StatusBar(Inked):
         now = datetime.datetime.now()
         self.time.set_text(("%d:%02d" % (now.hour % 12 or 12, now.minute)) if self.twelve else now.strftime("%H:%M"))
 
+    def hush(self, on):
+        """The left half goes while the notifications are there: they pass
+        under it on their way, and say the same in full."""
+        from kitemobile import metrics
+        if on == self.hushed:
+            return
+        self.hushed = on
+        if self._fading:
+            self._fading()
+
+        def step(t):
+            for part in (self.time, self.notes):
+                part.set_opacity(1 - t if on else t)
+        self._fading = metrics.animate(self, 120, step)
+
+    hushed, _fading = False, None
+
     def set_signs(self, names, percent, words):
         """NAMES are symbols, left to right; WORDS what a screen reader says."""
         self.percent.set_text("%d%%" % percent if percent is not None else "")

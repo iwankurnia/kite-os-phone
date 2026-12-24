@@ -163,12 +163,12 @@ class Group(look.Glass):
         rows.connect("row-activated", lambda _l, row: shade.open_note(row.record))
         self.pack_start(rows, False, False, 0)
         if len(found) > 1:
+            body.get_style_context().add_class("ms-tight")      # the line below has room of its own
             text = "Show less" if opened else "%d more from %s" % (len(found) - 1, group["app"])
             more = km.TextButton(text, lambda: shade.fold(group["key"]), "main")
             more.set_halign(Gtk.Align.START)
             more.get_style_context().add_class("ms-flush")
             more.set_margin_start(56)           # under the words: 16, icon 24, 16
-            more.set_margin_bottom(4)
             self.pack_start(more, False, False, 0)
 
 

@@ -65,6 +65,7 @@ button.ms-person label { font-size: 12pt; font-weight: 500; }
 .ms-surface.ink .ms-on-ground, .ms-surface.ink .ms-on-ground label, .ms-surface.ink .ms-on-ground image { color: #1b1b1b; }
 .ms-surface.paper .ms-on-ground, .ms-surface.paper .ms-on-ground label, .ms-surface.paper .ms-on-ground image { color: #ffffff; }
 .ms-note { padding: 16px; }
+.ms-note.ms-tight { padding-bottom: 0; }
 .ms-surface .ms-note .ms-from, .ms-surface .ms-note .ms-when { font-size: 9.75pt; color: @kite_muted; }
 .ms-surface .ms-note .ms-body { font-size: 10.5pt; }
 .ms-surface .ms-note.read .ms-title { font-weight: 500; }

@@ -2,7 +2,7 @@
 shell, and the shell decides: with private content hidden the words of a
 notification never leave this process.
 
-    org.kiteos.Phone1 at /org/kiteos/Phone1, on the session bus:
+    org.kiteos.PhoneShell1 at /org/kiteos/PhoneShell1, on the session bus:
         Notes() -> s        JSON, phoneshell.notes.for_lock()
         Glance() -> s       JSON, [["weather", {...}], ...]
         Unlocked(u note)    the lock screen was opened by tapping that notification (0: none)
@@ -15,9 +15,9 @@ from kiteshell import shellconf
 
 from . import glance, notes
 
-PATH = "/org/kiteos/Phone1"
-NAME = "org.kiteos.Phone1"
-XML = """<node><interface name="org.kiteos.Phone1">
+PATH = "/org/kiteos/PhoneShell1"
+NAME = "org.kiteos.PhoneShell1"
+XML = """<node><interface name="org.kiteos.PhoneShell1">
 <method name="Notes"><arg type="s" direction="out"/></method>
 <method name="Glance"><arg type="s" direction="out"/></method>
 <method name="Unlocked"><arg type="u" direction="in"/></method>
@@ -54,4 +54,4 @@ class Feed:
                     self.shell.notes.invoke(note_id)
                     self.shell.show_app_of(record)
         except Exception as e:
-            invocation.return_dbus_error("org.kiteos.Phone1.Failed", str(e))
+            invocation.return_dbus_error("org.kiteos.PhoneShell1.Failed", str(e))

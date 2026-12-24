@@ -356,6 +356,7 @@ class Screen(Gtk.Overlay):
         look.backdrop().listeners.append(self.ink)
         self.ink()
         self.watch_shell()
+        self._calls()
         self.tick()
         self.show_stage(self.stage, animate=False)
 
@@ -569,7 +570,7 @@ class Screen(Gtk.Overlay):
             self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         except GLib.Error:
             return
-        self.bus.signal_subscribe("org.kiteos.Shell", "org.kiteos.Phone1", "NotesChanged", "/org/kiteos/Phone1", None,
+        self.bus.signal_subscribe("org.kiteos.Shell", "org.kiteos.PhoneShell1", "NotesChanged", "/org/kiteos/PhoneShell1", None,
                                   Gio.DBusSignalFlags.NONE, lambda *_a: self._ask("Notes", self.show_notes))
         self._ask("Notes", self.show_notes)
         self._ask("Glance", self.show_glance)
@@ -580,7 +581,7 @@ class Screen(Gtk.Overlay):
                 take(json.loads(bus.call_finish(result).unpack()[0]))
             except (GLib.Error, ValueError, KeyError, TypeError):
                 pass                                    # the shell is being started again: it tells later
-        self.bus.call("org.kiteos.Shell", "/org/kiteos/Phone1", "org.kiteos.Phone1", method, None, None,
+        self.bus.call("org.kiteos.Shell", "/org/kiteos/PhoneShell1", "org.kiteos.PhoneShell1", method, None, None,
                       Gio.DBusCallFlags.NO_AUTO_START, 2000, None, came)
 
     def show_glance(self, lines):
@@ -629,7 +630,7 @@ class Screen(Gtk.Overlay):
         except OSError:
             pass
         if isinstance(self.after, int) and self.bus is not None:
-            self.bus.call("org.kiteos.Shell", "/org/kiteos/Phone1", "org.kiteos.Phone1", "Unlocked",
+            self.bus.call("org.kiteos.Shell", "/org/kiteos/PhoneShell1", "org.kiteos.PhoneShell1", "Unlocked",
                           GLib.Variant("(u)", (self.after,)), None, Gio.DBusCallFlags.NO_AUTO_START, 2000, None, None)
         elif self.after:
             try:
@@ -695,6 +696,28 @@ class Screen(Gtk.Overlay):
         (self.torch.get_style_context().add_class if on else self.torch.get_style_context().remove_class)("on")
         self.torch.get_accessible().set_name("Torch, %s" % ("on" if on else "off"))
 
+    # -- a call that comes in, an alarm that rings (kitecalls; it rings without us too)
+    def _calls(self):
+        self.calls = None
+        if self.login:                          # nobody's session: nobody's calls
+            return
+        try:
+            from kitecalls.callscreens import CallOverlay
+            self.calls = CallOverlay(shown=self._call_shown, locked=True)
+        except Exception as e:                  # not installed, or its service is away
+            phoneshell.log("no calls on the lock screen: %s" % e)
+            return
+        self.add_overlay(self.calls)
+        self._call_shown(bool(self.calls.is_shown))
+
+    def _call_shown(self, yes):
+        """Over everything while there is one; then the lock is as it was."""
+        if self.calls is None:                  # told while it is being made
+            return
+        self.calls.set_visible(yes)
+        if self.keyboard is not None:
+            self.show_keyboard(not yes and self.stage == "card" and not self.card.length)
+
     # -- emergency call, power
     def _cover(self, widget):
         self.other = widget
@@ -708,10 +731,7 @@ class Screen(Gtk.Overlay):
         self.ground.queue_draw()
 
     def show_emergency(self):
-        pad = emergency.Pad(lambda: self.show_stage("card", animate=False))
-        pad.set_margin_top(40)
-        pad.set_margin_bottom(40)
-        self._cover(pad)
+        self._cover(emergency.view(lambda: self.show_stage("card", animate=False), own=self.login))
 
     def show_power(self):
         from phoneshell.cards import PowerMenu
