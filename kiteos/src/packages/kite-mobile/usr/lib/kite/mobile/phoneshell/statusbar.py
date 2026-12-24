@@ -159,6 +159,7 @@ class BarRow(Gtk.Box):
         for widget in (self.percent, self.battery, self.network, self.cell):
             self.pack_end(widget, False, False, 0)
         self.show_all()
+        self.time.set_no_show_all(True)
         for widget in (self.percent, self.battery, self.network, self.cell, self.operator):
             widget.set_no_show_all(True)
             widget.hide()

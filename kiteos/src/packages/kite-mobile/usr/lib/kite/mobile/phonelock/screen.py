@@ -676,7 +676,7 @@ class Screen(Gtk.Overlay):
         for i, card in enumerate(cards):
             card.show()
             used += card.get_preferred_height_for_width(width)[1] + (12 if i else 0)
-            if used + (30 if i < len(cards) - 1 else 0) > room and i:
+            if used + (34 if i < len(cards) - 1 else 0) > room and i:
                 break
             fits = i + 1
         for card in cards[fits:]:

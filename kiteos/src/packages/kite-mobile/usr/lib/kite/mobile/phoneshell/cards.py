@@ -380,7 +380,7 @@ class PowerMenu(Surface):
         grid = self.grid = Gtk.Grid(column_homogeneous=True, row_spacing=12, column_spacing=12)
         tiles = (("system-shutdown-symbolic", "Shut down", None, lambda: self.end("poweroff")),
                  ("system-reboot-symbolic", "Restart", None, lambda: self.end("reboot")),
-                 ("system-lock-screen-symbolic", "Lock down", "Only your PIN opens it", self.lock_down),
+                 ("system-lock-screen-symbolic", "Lock down", "Only your PIN", self.lock_down),
                  ("applets-screenshooter-symbolic", "Screenshot", "Of what is behind", self.screenshot))
         self.tiles, self.across = [self.tile(*tile) for tile in tiles], 0
         column.pack_start(grid, False, False, 0)
@@ -584,8 +584,8 @@ class PhoneDialog(Surface):
         over.add(catcher)
         self.holder = look.Glass("panel", 24)
         self.holder.set_valign(Gtk.Align.END)
-        self.holder.set_halign(Gtk.Align.CENTER)
-        self.holder.set_size_request(card_width(), -1)
+        for side in ("start", "end"):           # margins, not a width: a laptop's card may ask for more
+            getattr(self.holder, "set_margin_" + side)((look.output()[1] - card_width()) // 2)
         self.holder.set_margin_bottom(24 + 12)     # where the dock ends
         self.card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.card.set_border_width(24)
