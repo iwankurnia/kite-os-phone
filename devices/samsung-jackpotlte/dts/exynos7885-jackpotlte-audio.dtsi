@@ -256,6 +256,8 @@
 		samsung,mic-bias1-voltage = <3>;
 		samsung,mic-bias2-voltage = <1>;
 		samsung,mic-bias-ldo-voltage = <3>;
+		/* 0xf5: "OVP Tuning Value" in the phone's mixer_paths.xml */
+		samsung,ovp-tuning = <245>;
 
 		/* headset jack: line and pin are the PMIC's; ADC for plug and buttons */
 		interrupts-extended = <&gpa2 0 IRQ_TYPE_LEVEL_LOW>;
