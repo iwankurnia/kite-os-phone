@@ -1,0 +1,7 @@
+run = kite-notes
+setup = python3 /repo/tests/mobile/data/media.py folders notes
+settle = 900
+variants = light dark
+step = long Garden plans
+step = wait 300
+group = tools

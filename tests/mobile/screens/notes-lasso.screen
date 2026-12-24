@@ -1,0 +1,8 @@
+run = kite-notes
+setup = python3 /repo/tests/mobile/data/media.py folders notes notes_open
+settle = 900
+variants = light dark
+step = tap Lasso
+step = drag 40 180 330 185
+step = wait 300
+group = tools

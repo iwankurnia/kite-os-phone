@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Made-up files for the pictures of the media and tool apps, in $HOME:
 media.py PART ... (folders, photos, recent, trash, shares, many, music, video,
-notes, text, recordings, interrupted). All names and pictures are invented here."""
+notes, notes_open, text, recordings, interrupted). All names and pictures are invented here."""
 import json
 import math
 import os
@@ -244,6 +244,59 @@ def video():
                         "location=" + path], check=False)
         with open(path[:-4] + ".srt", "w", encoding="utf-8") as f:
             f.write("1\n00:00:00,000 --> 00:00:22,000\nHold the line, the wind is turning!\n")
+
+
+def notes():
+    """Three notebooks, the first with drawings, words and eight pages."""
+    sys.path.insert(0, "/usr/lib/kite/notes")
+    from kitenotes import model
+    folder = os.path.join(HOME, "Documents", "Notes")
+    os.makedirs(folder, exist_ok=True)
+
+    def stroke(points, colour="#1d3a8a", width=45, tool="pen", **more):
+        flat = [int(v) for x, y in points for v in (x * 100, y * 100, 128)]
+        item = {"id": model.new_id(), "type": "stroke", "tool": tool, "colour": colour, "width": width, "points": flat,
+                "t": model.now_ms()}
+        if tool == "pen":
+            item["pen"] = "ballpoint"
+        return dict(item, **more)
+
+    def words(text, x, y, size=140, bold=False):
+        return {"id": model.new_id(), "type": "text", "x": int(x * 100), "y": int(y * 100), "w": 11000, "text": text, "size": size,
+                "bold": bold, "colour": "#1b1b1f", "t": model.now_ms()}
+
+    def curve(x, y, wide, high, turns=2.0):
+        return [(x + wide * n / 80.0, y - high * math.sin(n / 80.0 * turns * 2 * math.pi)) for n in range(81)]
+    for title, cover, pages, days in (("Shopping lists", 2, 2, 9), ("Garden plans", 3, 5, 3), ("Physics revision", 0, 8, 0)):
+        nb = model.create(folder, title, paper={"size": "A5", "pattern": "grid" if cover == 3 else "lined"},
+                          cover=model.COVERS[cover])
+        while len(nb.page_ids) < pages:
+            nb.add_page()
+        for number, pid in enumerate(nb.page_ids):
+            items = [words(title if not number else "Waves, part %d" % number, 22, 14, 200, True)]
+            items += [stroke([(24, 60), (24, 110), (120, 110)], "#1b1b1f", 40), stroke(curve(24, 86, 90, 14 - number)),
+                      stroke(curve(24, 86, 90, 9, 1.0), "#c62828"),
+                      stroke([(60, 70), (84, 71)], "#ffd600", 500, "highlighter"),
+                      words("The higher the wave, the more energy it carries.", 24, 118),
+                      stroke([(60, 140), (78, 158), (60, 190), (42, 158), (60, 140)], "#2e7d32", 60),
+                      stroke([(60, 140), (60, 190)], "#2e7d32", 40), stroke([(42, 158), (78, 158)], "#2e7d32", 40)]
+            nb.page(pid)["items"] = items
+            nb.save_page(pid)
+        nb.data["last_page"] = nb.page_ids[min(2, pages - 1)]
+        nb.save_notebook()
+        time.sleep(0.01)
+    with open(os.path.join(CONFIG, "kite", "notes.json"), "w", encoding="utf-8") as f:
+        json.dump({"last": None}, f)
+
+
+def notes_open():
+    """The physics notebook is the one that was open last."""
+    folder = os.path.join(HOME, "Documents", "Notes")
+    for name in os.listdir(folder):
+        with open(os.path.join(folder, name, "notebook.json"), encoding="utf-8") as f:
+            if "Physics" in f.read():
+                with open(os.path.join(CONFIG, "kite", "notes.json"), "w", encoding="utf-8") as g:
+                    json.dump({"last": name}, g)
 
 
 def text():
