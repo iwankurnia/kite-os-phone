@@ -69,7 +69,7 @@ def main():
                 app.end()
             print(name, found[name], flush=True)
         subprocess.run("python3 /repo/tests/mobile/data/media.py many", shell=True, check=True, env=session.env, cwd=session.home)
-        app = session.app('kite-files "$HOME/Many"')
+        app = session.app('kite-files "$HOME/Documents/Many"')
         app.quiet(1500)
         many = found["Files, 10,000 files"] = facts(app, 5)
         many["fling"] = moved(session, app, 180, 600, 180, 240, ms=120)
