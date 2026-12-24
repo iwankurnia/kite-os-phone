@@ -2,6 +2,21 @@
 # (no Recommends). Shorter than the laptop's list: kite-os,
 # live/config/package-lists.
 
+# What Debian's installer brings without being asked and this build does not.
+# login: greetd's sign-in reads its PAM file and does not depend on it.
+login
+passwd
+udev
+kmod
+procps
+iproute2
+iputils-ping
+netbase
+nftables
+logrotate
+readline-common
+sensible-utils
+
 # System
 systemd-sysv
 systemd-timesyncd

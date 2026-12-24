@@ -64,6 +64,11 @@ switched=$(grep -rl 'kite-dt-switch\|kite_dt_switch' "$R/etc" "$R/usr/lib/module
 [ -z "$switched" ] || fault "switches on parts that have not been tried: $switched"
 [ "$(readlink "$R/etc/systemd/system/kite-hibernate-firstboot.service")" = /dev/null ] || fault "hibernation is not masked"
 [ -L "$R/etc/systemd/system/sysinit.target.wants/kite-phone-firmware.service" ] || fault "kite-phone-firmware.service is not enabled"
+for f in "$R"/etc/pam.d/*; do
+	while read -r word file; do
+		if [ "$word" = @include ] && [ ! -f "$R/etc/pam.d/$file" ]; then fault "${f#"$R"} includes $file, which is not there"; fi
+	done < "$f"
+done
 [ -f "$R/usr/share/themes/Fluent-Light/gtk-3.0/gtk.css" ] || fault "no Fluent theme"
 
 if [ "$faults" = 0 ]; then echo "check-rootfs: good"; exit 0; fi

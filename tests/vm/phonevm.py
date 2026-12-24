@@ -279,7 +279,7 @@ def first_start(folder, out, r):
     code, text = vm.run("udevadm settle; blockdev --setrw /dev/vda2; : <> /dev/vda2; udevadm trigger --settle -c change /dev/vda2; cat /sys/class/block/vda2/ro")
     r.check("one that was unlocked is locked again", text == "1", text)
     code, text = vm.run("modprobe usb-storage; sleep 5; udevadm settle; cat /sys/class/block/sda1/ro")
-    r.check("a memory card with a partition called EFS stays writable", text == "0", text)
+    r.check("a memory card stays writable", text == "0", text)
     ok = vm.wait("pgrep -f /usr/lib/kite/setup/kite-setup$", "the first-start setup", 180)
     r.check("the first-start setup runs", ok, "%d s after the start" % (time.time() - began))
     time.sleep(5 * SLOW)
