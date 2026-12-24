@@ -30,12 +30,13 @@ from gi.repository import Gdk, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 
 from kitemobile import metrics  # noqa: E402
 
+from . import space  # noqa: E402
+
 add_class = kiteui.add_class
 ROWS, PHOTOS, TILES = "rows", "photos", "tiles"
 RADIUS = 12                     # a card's corners
-GAP = 12                        # between two cards
 PICTURE = 40                    # a row's picture
-PHOTO_GAP = 3
+SYMBOL = 4                      # the width of the three dots themselves
 
 
 class Look:
@@ -84,17 +85,19 @@ class LongList(Gtk.Container):
     """See the module. SCROLLER is the page's Gtk.ScrolledWindow, around this
     list. ON_LONG(item): a long press; ON_MORE(item): the "..." at a row's end
     (rows only). KIND "rows", "photos" (square, COLUMNS side by side) or
-    "tiles" (a picture over its name)."""
+    "tiles" (a picture over its name). PICTURES False: rows of words only."""
     __gtype_name__ = "KiteMediaLongList"
     OVER = 220                  # px made ready past each end of the screen
     cells = heads = spare = spare_more = None
 
     def __init__(self, scroller, describe, on_tap, on_long=None, on_more=None, kind=ROWS, columns=3,
-                 more_name="More for %s"):
+                 more_name="More for %s", pictures=True):
         super().__init__()
         self.set_has_window(False)
         self.describe, self.on_tap, self.on_long, self.on_more = describe, on_tap, on_long, on_more
         self.kind, self.columns, self.more_name = kind, columns, more_name
+        self.pictures = pictures                    # rows have a picture before their words
+        self.left = 0
         self.cells, self.heads = {}, {}             # (section, index) -> cell, section -> label
         self.more = {}                              # cell -> its button
         self.spare = []
@@ -125,7 +128,7 @@ class LongList(Gtk.Container):
         line = 16 * 1.24 * scale
         self.second_h = 13 * 1.24 * scale
         self.row_h = int(max(64, 18 + line * self.lines + 1 + self.second_h))
-        self.head_h = int(13 * 1.3 * scale + 14)
+        self.head_h = int(math.ceil(13 * 1.3 * scale)) + space.HEAD_GAP
         self.words_h = int(8 + 13 * 1.24 * scale * 2)
 
     def _restyle(self):
@@ -140,23 +143,25 @@ class LongList(Gtk.Container):
     def _cell_size(self, width):
         """(columns, cell width, cell height, step across, step down)"""
         if self.kind == ROWS:
+            self.left = 0
             return 1, width, self.row_h, width, self.row_h
-        gap = PHOTO_GAP if self.kind == PHOTOS else 8
-        side = (width - gap * (self.columns - 1)) / float(self.columns)
-        high = side if self.kind == PHOTOS else side * 0.72 + self.words_h
+        gap = space.PHOTO_GAP if self.kind == PHOTOS else space.TILE_GAP
+        self.left, side = space.even(width, self.columns, gap)
+        high = side if self.kind == PHOTOS else int(side * 0.72) + self.words_h
         return self.columns, side, high, side + gap, high + gap
 
     def _lay_out(self, width):
         self.width = width
-        columns, _w, _h, _across, down = self._cell_size(max(1, width))
-        self.tops, y = [], 0.0
+        columns, _w, high, _across, down = self._cell_size(max(1, width))
+        self.tops, y = [], 0
         for n, (title, items) in enumerate(self.sections):
             if n:
-                y += GAP
+                y += space.SECTION_GAP if title else space.CARD_GAP
             head = self.head_h if title else 0
             rows = -(-len(items) // columns)
-            self.tops.append((y, y + head, y + head + rows * down))
-            y += head + rows * down
+            end = y + head + rows * down - (down - high)        # no gap under the last row
+            self.tops.append((y, y + head, end))
+            y = end
         self.total = int(math.ceil(y))
 
     def do_get_request_mode(self):
@@ -303,12 +308,11 @@ class LongList(Gtk.Container):
         columns, w, h, across, down = self._cell_size(self.width)
         n, i = key
         body = self.tops[n][1]
-        x, y = (i % columns) * across, body + (i // columns) * down
+        x, y = self.left + (i % columns) * across, body + (i // columns) * down
         rect = Gdk.Rectangle()
         area = self.get_allocation()
-        rect.x, rect.y = area.x + int(round(x)), area.y + int(round(y))
-        rect.width = int(round(x + w)) - int(round(x))
-        rect.height = int(round(y + h)) - int(round(y))
+        rect.x, rect.y = area.x + int(x), area.y + int(y)
+        rect.width, rect.height = int(w), int(h)
         return rect
 
     def _place(self, key, cell):
@@ -323,11 +327,13 @@ class LongList(Gtk.Container):
             if show:
                 end = Gdk.Rectangle()
                 end.width, end.height = 48, 48
-                end.x, end.y = rect.x + rect.width - 48, rect.y + (rect.height - 48) // 2
+                # the three dots, not the button, end where the card's inside does
+                end.x = rect.x + rect.width - space.INSIDE - (48 + SYMBOL) // 2
+                end.y = rect.y + (rect.height - 48) // 2
                 more.get_preferred_size()
                 more.size_allocate(end)
                 more.queue_draw()
-                cell.size_allocate(self._narrower(rect, 48))
+                cell.size_allocate(self._narrower(rect, rect.x + rect.width - end.x))
             else:
                 cell.size_allocate(rect)
         else:
@@ -496,14 +502,16 @@ class LongList(Gtk.Container):
             cr.restore()
         if i < count - 1:
             cr.set_source_rgba(*self._colour("km_line"))
-            cr.rectangle(1, height - 1, full - 2, 1)
+            start = space.INSIDE + (PICTURE + space.ICON_GAP if self.pictures else 0)
+            cr.rectangle(start, height - 1, full - start - 1, 1)
             cr.fill()
         look = cell.look
-        x = 14
+        x = space.INSIDE
         if look.picture is not None:
-            self._picture(cr, look, x, (height - PICTURE) / 2.0, PICTURE, PICTURE, 6)
-            x += PICTURE + 14
-        room = width - x - (56 if self.selecting else 4 if self.on_more else 16)
+            self._picture(cr, look, x, (height - PICTURE) / 2.0, PICTURE, PICTURE, 8)
+        if self.pictures:                       # the words of all rows start on one line
+            x += PICTURE + space.ICON_GAP
+        room = width - x - (space.INSIDE + 22 + space.CARD_GAP if self.selecting else 0 if self.on_more else space.INSIDE)
         title, second = self._layouts(cell)
         for layout in (title, second):
             layout.set_width(int(max(24, room) * Pango.SCALE))
@@ -519,7 +527,7 @@ class LongList(Gtk.Container):
             cr.move_to(x, y + th + 1)
             PangoCairo.show_layout(cr, second)
         if self.selecting:
-            self._tick(cr, width - 16 - 12, height / 2.0, chosen)
+            self._tick(cr, width - space.INSIDE - 11, height / 2.0, chosen)
         self._ring(cell, cr, full if self.selecting else width, height, state)
 
     def _paint_tile(self, cell, cr, width, height, state, chosen):
@@ -535,14 +543,14 @@ class LongList(Gtk.Container):
                 cr.set_source_rgba(*self._colour("kite_accent_soft" if chosen else "km_press"))
                 cr.fill()
             if look.picture is not None:
-                side = min(64, high - 12)
-                self._picture(cr, look, (width - side) / 2.0, (high - side) / 2.0 + 4, side, side, 0)
+                side = min(56, high - 2 * space.SMALL)
+                self._picture(cr, look, (width - side) / 2.0, (high - side) / 2.0, side, side, 0)
         if not photo:
             title, _second = self._layouts(cell)
-            title.set_width(int((width - 8) * Pango.SCALE))
+            title.set_width(int((width - 2 * space.SMALL) * Pango.SCALE))
             r, g, b, a = self._colour("theme_fg_color")
             cr.set_source_rgba(r, g, b, a * (0.55 if look.faint else 1))
-            cr.move_to(4, high + 4)
+            cr.move_to(space.SMALL, high + space.SMALL)
             PangoCairo.show_layout(cr, title)
         if look.badge:
             self._badge(cell, cr, look.badge, width, high)
@@ -551,7 +559,7 @@ class LongList(Gtk.Container):
             cr.rectangle(0, 0, width, height)
             cr.fill()
         if self.selecting:
-            self._tick(cr, width - 18, 18, chosen, over=photo or look.full)
+            self._tick(cr, width - 8 - 11, 8 + 11, chosen, over=photo or look.full)
         self._ring(cell, cr, width, height, state)
 
     def _picture(self, cr, look, x, y, width, height, radius):

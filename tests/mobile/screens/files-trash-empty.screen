@@ -1,0 +1,3 @@
+run = kite-files trash:
+setup = python3 /repo/tests/mobile/data/media.py folders; rm -rf "$HOME/.local/share/Trash"
+settle = 400

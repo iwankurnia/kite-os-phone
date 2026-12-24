@@ -5,6 +5,8 @@ from gi.repository import Gdk, Gio, Gtk
 
 from kitemobile import glass
 
+from . import space
+
 add_class = kiteui.add_class
 _icons = {}
 
@@ -79,8 +81,8 @@ class ToolBar(Gtk.Box):
         self.buttons = {}
         for item in items:
             button = self.buttons[item[1]] = Gtk.Button()
-            column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER)
-            column.pack_start(kiteui.icon_image(item[0], 22), False, False, 0)
+            column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, valign=Gtk.Align.CENTER)
+            column.pack_start(kiteui.icon_image(item[0], 24), False, False, 0)
             column.pack_start(km.Label(item[1], "kk-tool-words", xalign=0.5), False, False, 0)
             button.add(column)
             add_class(button, "kk-tool")
@@ -95,13 +97,13 @@ class Note(Gtk.Box):
     on the words does ON_TAP. set_part(0..1 or None) draws how far it is along
     its lower edge."""
 
-    def __init__(self, icon, title, second="", buttons=(), on_tap=None, icon_size=22):
+    def __init__(self, icon, title, second="", buttons=(), on_tap=None, icon_size=24):
         super().__init__(spacing=0)
         self.part, self.shown_part = None, False
         add_class(self, "kk-note")
         glass.behind(self, glass.Glass(16))
         self.connect_after("draw", self._draw_part)
-        words = Gtk.Box(spacing=12)
+        words = Gtk.Box(spacing=space.ICON_GAP)
         self.image = kiteui.icon_image(icon, icon_size) if isinstance(icon, str) else icon
         if self.image is not None:
             words.pack_start(self.image, False, False, 0)
@@ -160,7 +162,7 @@ class Tile(Gtk.Button):
 
     def __init__(self, icon, name, on_click, size=40, second=None):
         super().__init__()
-        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.CENTER)
+        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, valign=Gtk.Align.CENTER)
         image = icon if isinstance(icon, Gtk.Widget) else Gtk.Image.new_from_gicon(
             icon if isinstance(icon, Gio.Icon) else Gio.ThemedIcon.new(icon), Gtk.IconSize.DIALOG)
         if isinstance(image, Gtk.Image):
@@ -175,7 +177,7 @@ class Tile(Gtk.Button):
         self.connect("clicked", lambda *_: on_click())
 
 
-def grid(widgets, columns=3, gap=8):
+def grid(widgets, columns=3, gap=space.TILE_GAP):
     """WIDGETS in COLUMNS of one width."""
     out = Gtk.Grid(row_spacing=gap, column_spacing=gap, column_homogeneous=True)
     for n, widget in enumerate(widgets):

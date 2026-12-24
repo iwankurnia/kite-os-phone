@@ -1,0 +1,6 @@
+run = kite-files
+setup = python3 /repo/tests/mobile/data/media.py folders photos
+settle = 400
+step = tap Browse
+step = tap Photos
+step = wait 1500

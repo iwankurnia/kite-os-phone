@@ -1,0 +1,13 @@
+run = kite-files
+setup = python3 /repo/tests/mobile/data/media.py folders; cp "$HOME/Documents/Weekend plans.md" "$HOME/Downloads/"; echo more >> "$HOME/Downloads/Weekend plans.md"
+settle = 400
+step = tap Browse
+step = tap Documents
+step = wait 300
+step = tap More for Weekend plans.md
+step = tap Move
+step = key KEY_BACK
+step = tap Downloads
+step = wait 300
+step = tap Move here
+step = wait 300

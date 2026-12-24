@@ -1,0 +1,9 @@
+run = kite-calc 84÷3
+settle = 300
+step = tap Equals
+step = tap Clear
+step = tap 7
+step = tap Multiply
+step = tap 8
+step = tap Equals
+step = tap History

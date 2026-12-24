@@ -1,0 +1,3 @@
+run = kite-calc 12÷0
+settle = 300
+step = tap Equals

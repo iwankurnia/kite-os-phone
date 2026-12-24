@@ -11,6 +11,7 @@ import html
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -261,7 +262,7 @@ class App:
         App.count += 1
         self.session = session
         self.path = os.path.join(session.dir, "probe-%d" % App.count)
-        words = command.split()
+        words = shlex.split(command.replace("$HOME", session.home))
         program = shutil.which(words[0])
         if program is None:
             raise RuntimeError("no program %s" % words[0])

@@ -1,0 +1,6 @@
+run = kite-files
+size = 740x360
+setup = python3 /repo/tests/mobile/data/media.py folders photos
+settle = 500
+variants = light dark
+step = tap Browse
