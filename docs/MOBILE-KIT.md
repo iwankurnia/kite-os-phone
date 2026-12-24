@@ -101,6 +101,22 @@ names, **never a number of its own**:
 - Debian's Inter has fixed weights, so the 650 of the table is 600 (SemiBold), the nearest.
 - One filled button in the accent on a page. Without tabs the main action is a wide button (`Page(foot=...)`), not a round one.
 
+## What it costs
+Measured by `tests/mobile/perf.py` in every run (artifact, `perf/perf.json`) on GitHub's arm64 machine, one core drawing in software. The
+phone's cores are three to five times slower: good for comparing, no promise for the phone.
+
+| 25 December 2026, run 51655779532 | |
+|---|---|
+| `import` until the widgets are there | 142 ms; GTK alone 111, kiteui on a laptop 123, `kitemobile.active()` 0 |
+| Gallery: start to first frame, memory | 147 ms; 78 MB counted fairly (PSS), 39 MB of it its own |
+| A page with 200 rows | 470 ms, 84 MB: build long lists in pieces (`chooser.py` shows how) |
+| A frame while a list glides, 360 x 740 at scale 3 | 3.3 ms in the middle, 7.1 at 95 %, 11 the worst; 48 row drawings in 103 frames (rows are not drawn again) |
+| A page change | one frame, 11 ms; then the compositor's |
+| Mica behind a title | drawn once, then copied: no difference within the noise |
+
+- Do not draw a large area for each frame; `Glass` and `Mica` are pictures that are kept, one for each size and place.
+- Heavy imports (`gi.repository` modules beside GTK, `json` of large files) belong into `on_shown`.
+
 ## Prove it: a picture in CI
 ```bash
 tests/mobile/add-screen clock-alarms kite-clock      # one command; then push
