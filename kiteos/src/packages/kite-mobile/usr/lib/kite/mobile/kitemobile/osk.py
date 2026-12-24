@@ -228,6 +228,8 @@ def make_client(oskwl, board):
 
         def _surrounding(self, _data, _ctx, text, cursor, _anchor):
             before = (text or b"")[:cursor].decode("utf-8", "ignore")
+            if text and not before:             # GTK 3 tells it before the tap has moved the cursor: no telling where it is
+                before = None
             GLib.idle_add(lambda: board.keys.set_before(before) and False)
 
         def _state(self, data, ctx, serial):

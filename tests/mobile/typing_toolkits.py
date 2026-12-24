@@ -175,6 +175,9 @@ def kit(out):
             check("kit: %s brings it" % name, phone.up())
             app.quiet()
             phone.type(words, K.first_page(purpose), purpose)
+            if name == "Name":
+                words = [w.get("text") for w in app.tree()["windows"][0]["widgets"] if w["type"] == "Entry"]
+                check("kit: no capital in the middle of a name", any((w or "").endswith("Morganayu") for w in words), words)
             focus = [w["focus"] for w in app.tree()["windows"] if w["focus"]]
             top = session.keyboard_top()
             check("kit: the field %s stays in sight" % name, focus and focus[0][1] > 60 and focus[0][1] + focus[0][3] <= top - 12, (focus, top))

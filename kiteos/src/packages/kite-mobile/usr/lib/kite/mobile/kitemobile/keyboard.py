@@ -128,17 +128,21 @@ class Keys(Gtk.DrawingArea):
             self.symbols[key] = picture
         return self.symbols[key]
 
-    def _words(self, cr, text, box, px, colour, weight=Pango.Weight.NORMAL, at=(0.5, 0.5)):
+    def _words(self, cr, text, box, px, colour, weight=Pango.Weight.NORMAL, at=(0.5, 0.5), room=None):
+        """Draws TEXT in BOX; nothing, and False, when it is wider than ROOM."""
         layout = self.create_pango_layout(text)
         font = Pango.FontDescription("Inter")
         font.set_absolute_size(px * Pango.SCALE)
         font.set_weight(weight)
         layout.set_font_description(font)
         width, height = layout.get_pixel_size()
+        if room is not None and width > room:
+            return False
         x, y, w, h = box
         cr.set_source_rgba(*colour)
         cr.move_to(x + (w - width) * at[0], y + (h - height) * at[1])
         PangoCairo.show_layout(cr, layout)
+        return True
 
     def _icon(self, cr, name, box, size, colour):
         picture = self._symbol(name, size, colour, self.get_scale_factor())
@@ -190,8 +194,12 @@ class Keys(Gtk.DrawingArea):
             name = SYMBOLS["locked"] if key.kind == K.SHIFT and self.shift.state == K.Shift.LOCKED else SYMBOLS[key.kind]
             self._icon(cr, name, box, metrics.ICON, words)
         elif key.kind == K.ENTER:
-            if self.action and len(self.action) <= 6:
-                self._words(cr, self.action, box, 14, words, Pango.Weight.MEDIUM)
+            if self.action == "Search":
+                self._icon(cr, "edit-find-symbolic", box, metrics.ICON, words)
+            elif self.action:                   # a word that does not fit ("Rename") is Done
+                fits = self._words(cr, self.action, box, 14, words, Pango.Weight.MEDIUM, room=w - metrics.SMALL)
+                if not fits:
+                    self._words(cr, "Done", box, 14, words, Pango.Weight.MEDIUM)
             else:
                 self._icon(cr, SYMBOLS[K.ENTER], box, metrics.ICON, words)
         elif key.kind != K.SPACE:
