@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Two fields and a button in one toolkit, for typing_test.py: fields.py gtk3 | gtk4 | qt6
+"""Two fields and a button in one toolkit, for typing_toolkits.py: fields.py gtk3 | gtk4 | qt6
 The window fills the screen: the first field in the middle of y 100, the second at y 600 (where the keyboard comes), the
 button at y 200. What is in the fields goes to $FIELDS_OUT after every change."""
 import json

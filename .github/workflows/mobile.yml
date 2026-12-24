@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Theme hook beside the Dockerfile
         run: cp kiteos/src/live/config/hooks/normal/0600-kite-layout-themes.hook.chroot tests/mobile/themes.hook
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: image
         with:
           path: /tmp/image.tar.zst
@@ -39,9 +39,13 @@ jobs:
         run: |
           if [ -s /tmp/image.tar.zst ]; then zstd -dc /tmp/image.tar.zst | docker load
           else docker build -q -t $IMAGE tests/mobile && docker save $IMAGE | zstd -T0 -3 > /tmp/image.tar.zst; fi
+      - uses: actions/cache/save@v4             # at once, so that a red run keeps it too
+        if: steps.image.outputs.cache-hit != 'true'
+        with: {path: /tmp/image.tar.zst, key: '${{ steps.image.outputs.cache-primary-key }}'}
       - name: Graphics node (a screen in software, drawn by llvmpipe)
         run: sudo modprobe vkms; ls /dev/dri
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: plugins
         with:
           path: plugins
           key: plugins-${{ runner.arch }}-${{ hashFiles('kiteos/src/compositor/**', 'kiteos/src/scripts/build-compositor.sh') }}
@@ -49,6 +53,9 @@ jobs:
         run: |
           ls plugins/*.deb 2>/dev/null || docker run --rm -v "$PWD:/repo" -w /repo debian:trixie \
             bash -c 'bash kiteos/src/scripts/build-compositor.sh /repo/plugins'
+      - uses: actions/cache/save@v4
+        if: steps.plugins.outputs.cache-hit != 'true'
+        with: {path: plugins, key: '${{ steps.plugins.outputs.cache-primary-key }}'}
       - name: Sums and messages
         run: docker run --rm -v "$PWD:/repo:ro" $IMAGE python3 -B -m pytest -q -p no:cacheprovider /repo/tests/mobile
       - name: Pictures

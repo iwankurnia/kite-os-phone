@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Taps text fields in programs of every toolkit and types on the phone's
-keyboard: typing_test.py OUT. Does it come, does what is typed arrive, does the
+keyboard: typing_toolkits.py OUT. Does it come, does what is typed arrive, does the
 app make room, does it go, does it stay away when it should?"""
 import json
 import os
