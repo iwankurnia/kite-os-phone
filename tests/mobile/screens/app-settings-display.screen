@@ -1,0 +1,3 @@
+run = kite-settings display
+variants = light dark text160
+settle = 400

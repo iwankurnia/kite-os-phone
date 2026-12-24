@@ -28,7 +28,7 @@
 .km-window button.km-chip:checked:focus { outline-color: @kite_on_accent; }
 
 /* ---- a page: title row, column, foot ---- */
-.km-page { background-color: @kite_page; }
+.km-page { background: none; }           /* the window's colour, then Mica: glass.py */
 .km-head { background: none; }          /* Mica: kitemobile/glass.py */
 .km-window .km-title {
     font-size: 15pt; font-weight: 700; letter-spacing: -0.2px;
@@ -116,7 +116,7 @@ button.km-fab {
     border: 4px solid transparent; border-radius: 32px; background-clip: padding-box;
     background-image: linear-gradient(135deg, shade(@kite_accent, 1.06), shade(@kite_accent, 0.90));
     background-color: @kite_accent; color: @kite_on_accent;
-    box-shadow: 0 3px 10px alpha(black, 0.20);
+    box-shadow: inset 0 0 0 1px alpha(white, 0.30), 0 3px 10px -3px alpha(black, 0.34);
 }
 button.km-fab:active { background-image: none; background-color: shade(@kite_accent, 0.86); }
 

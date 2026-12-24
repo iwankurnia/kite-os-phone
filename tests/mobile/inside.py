@@ -35,7 +35,7 @@ VARIANTS = {                    # name -> (theme, text size, keyboard, wallpaper
     # the hard ones: light mode on a dark picture, dark mode on a bright one, a busy one
     "on-dark": ("light", 1.0, False, "nightfall.jpg"),
     "on-bright": ("dark", 1.0, False, "dunes.jpg"),
-    "on-busy": ("light", 1.0, False, "flower.jpg"),
+    "on-busy": ("light", 1.0, False, "kites.jpg"),
 }
 LOOKS = "/tmp/kite-looks"       # a home for each theme and wallpaper, with kite-accent's theme in it
 JOBS = int(os.environ.get("JOBS", "4"))
@@ -241,6 +241,18 @@ class Session:
             return f.read()
 
 
+def python_of(program):
+    """The Python program behind a KiteOS launcher (a line of shell)."""
+    with open(program, encoding="utf-8", errors="replace") as f:
+        text = f.read()
+    if "python" in text.split("\n", 1)[0]:
+        return program
+    found = re.findall(r'(/usr/lib/kite/\S+) "\$@"\s*$', text)
+    if not found:
+        raise RuntimeError("%s is not a Python program" % program)
+    return found[-1]
+
+
 class App:
     count = 0
 
@@ -252,6 +264,7 @@ class App:
         program = shutil.which(words[0])
         if program is None:
             raise RuntimeError("no program %s" % words[0])
+        program = python_of(program)
         self.child = session.start(["python3", os.path.join(HERE, "probe.py"), program, *words[1:]], KITE_PROBE=self.path)
         self.socket = socket.socket(socket.AF_UNIX)
 

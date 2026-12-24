@@ -25,7 +25,8 @@ add_class = kiteui.add_class
 BAR = 64                        # a page's title row, under the status bar
 PILL = 58                       # the tab pill with its line
 PILL_GAP = 10                   # between the pill and the gesture bar
-FADE = 20                       # over so many px a title's Mica runs out into the page
+FADE = 16                       # over so many px what scrolls goes out under the title row
+GLOW = 72                       # ... and over so many the Mica under the page
 
 
 class StateView(Gtk.Box):
@@ -78,6 +79,9 @@ class StateView(Gtk.Box):
         self.set_opacity(1.0)
         self.spinner.start()
         return False
+
+
+_UNDER = glass.Mica(GLOW)
 
 
 class Page(Gtk.Overlay):
@@ -168,8 +172,15 @@ class Page(Gtk.Overlay):
             holder.connect("size-allocate", lambda *_: self._room())
         self._insets = (metrics.STATUS_BAR, metrics.GESTURE_BAR)
         self._under = 0
+        self.connect("draw", self._draw_mica)
         self.set_big_title(True)
         self._layout()
+
+    def _draw_mica(self, _page, cr):
+        """KiteOS's Mica from the screen's edge to under the title row; it
+        stays where it is while the page scrolls over it."""
+        glass.paint(self, cr, _UNDER, height=(self.head_height or BAR) + GLOW)
+        return False
 
     # -- content
     def add(self, *widgets):
@@ -274,8 +285,8 @@ class Page(Gtk.Overlay):
         if self.column is None:
             return False
         height = self.head_height or self._insets[0] + BAR
-        if self.column.get_margin_top() != height + 4:
-            self.column.set_margin_top(height + 4)
+        if self.column.get_margin_top() != height + FADE - 2:
+            self.column.set_margin_top(height + FADE - 2)
         if self.state is not None:
             self.state.set_margin_top(height)
         foot = self.foot_holder.get_preferred_height()[1] if self.foot is not None else \
@@ -595,7 +606,7 @@ class Frame:
             self.fab = Fab(icon, name, on_click)
             self.fab.set_halign(Gtk.Align.END)
             self.fab.set_valign(Gtk.Align.END)
-            self.fab.set_margin_end(12)         # its ring of glass is 4 wide: 16 to the button
+            self.fab.set_margin_end(12)         # it takes touches 4 wider than it is drawn: 16 to the eye
             self.layers.add_overlay(self.fab)
             self.fab.show_all()
             self.fit()
@@ -641,6 +652,14 @@ class PhoneWindow(Gtk.ApplicationWindow):
         super().__init__(**kwargs)
         self.set_title(title)
         self.stack = Frame(self).with_pages()
+
+    def do_show(self):
+        # GTK gives a new window's first field the focus, and the keyboard would
+        # come up by itself: only where somebody asked for it
+        asked = self.get_focus()
+        Gtk.ApplicationWindow.do_show(self)
+        if asked is None:
+            self.set_focus(None)
 
     def push(self, page):
         """PAGE over what is there: a Page, or any widget."""

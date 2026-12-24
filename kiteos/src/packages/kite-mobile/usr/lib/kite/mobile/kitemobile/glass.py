@@ -6,7 +6,10 @@ The picture is KiteOS's own (kiteshell/mica.py): the wallpaper, blurred once at
     paint(widget, cr, shape)    the frosted wallpaper that lies under WIDGET on
                                 the screen, tinted, in SHAPE (Mica, Glass)
     Mica(fade)                  square, KiteOS's tint, running out into the
-                                page over its last FADE px
+                                page over its last FADE px. A page has two: one
+                                under its content with a long fade, one in its
+                                title row with a short one, which hides what
+                                scrolls up under it; they meet without a seam
     Glass(radius, ...)          round corners, a lighter tint, a thin bright edge
 
 Cost: a surface as large as the widget, at the screen's own pixels, is made
@@ -24,7 +27,7 @@ import kiteui  # noqa: E402
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 # KiteOS's tint over the frosted wallpaper (docs/PHONE-UX.md, "KiteOS's look")
-MICA = {False: 0.90, True: 0.88}            # by dark
+MICA = {False: 0.78, True: 0.76}            # by dark
 EDGE = {False: (1, 1, 1, 0.75), True: (1, 1, 1, 0.14)}
 _kept = {}                                  # what was drawn -> surface, the last ones
 _order = []
@@ -45,7 +48,7 @@ class Glass:
     """RADII: (top, foot) corners. TINT: {dark: part of the colour} over the
     wallpaper; COLOUR a name of KiteOS's palette."""
 
-    def __init__(self, top, foot=None, light=0.88, dark=0.84, colour="kite_surface", edge=True):
+    def __init__(self, top, foot=None, light=0.90, dark=0.88, colour="kite_surface", edge=True):
         self.top, self.foot = top, top if foot is None else foot
         self.parts, self.colour, self.edge = {False: light, True: dark}, colour, edge
         self.key = ("glass", self.top, self.foot, light, dark, colour, edge)

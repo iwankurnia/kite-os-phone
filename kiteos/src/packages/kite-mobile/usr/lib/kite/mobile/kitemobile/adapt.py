@@ -282,6 +282,7 @@ class Window(Gtk.ApplicationWindow):
         self._kite_body = Gtk.Box()
         self._kite_body.show()
         frame.base.pack_start(self._kite_body, True, True, 0)
+        frame.base.connect("draw", self._kite_mica)
         self.header = Header(frame, title)
         frame.layers.add_overlay(self.header)
         self.header.connect("size-allocate", lambda *_: GLib.idle_add(self._kite_fit))
@@ -297,10 +298,17 @@ class Window(Gtk.ApplicationWindow):
         header, body = self.header, self._kite_body
         header.bar.set_margin_top(top)
         room = header.get_preferred_height()[1] - window.FADE if header.get_visible() else 0
-        for side, px in (("top", room), ("bottom", bottom + self.kite_phone.under())):
+        for side, px in (("top", room + (6 if room else 0)), ("bottom", bottom + self.kite_phone.under())):
             if getattr(body, "get_margin_" + side)() != px:
                 getattr(body, "set_margin_" + side)(px)
         return False
+
+    def _kite_mica(self, base, cr):
+        if self.header.get_visible():
+            glass.paint(base, cr, window._UNDER, height=self.header.get_allocated_height() - window.FADE + window.GLOW)
+        return False
+
+    do_show = window.PhoneWindow.do_show
 
     # -- one child, under the header
     def add(self, child):

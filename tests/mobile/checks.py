@@ -193,8 +193,13 @@ def colours(w, origin, image, scale, size, findings, notes):
         return                                              # half under something, or scrolled half away
     part = image.crop((left, topmost, right, bottom))
     counted = part.getcolors(part.width * part.height)
-    counted.sort(reverse=True)
-    ground = counted[0][1]
+    # glass has a gradient: count alike colours together, then take their middle
+    bins = {}
+    for n, c in counted:
+        bins.setdefault(tuple(v >> 4 for v in c[:3]), []).append((n, c))
+    most = max(bins.values(), key=lambda group: sum(n for n, _c in group))
+    total = sum(n for n, _c in most)
+    ground = tuple(round(sum(n * c[i] for n, c in most) / total) for i in range(3))
     r, g, b, a = w["colour"]
     words = tuple(round((c * 255) * a + back * (1 - a)) for c, back in zip((r, g, b), ground))
     # is the colour there at all? (another widget may lie over it)

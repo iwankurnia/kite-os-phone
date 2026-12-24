@@ -78,8 +78,10 @@ def follow():
     accent, page, card = colour("kite_accent"), colour("kite_page"), colour("kite_surface")
     if None in (accent, page, card):
         return False
-    grounds = [page, card, kt.over(accent, 0.14, card), kt.over(accent, 0.14, page)]
     dark = kt.luminance(page) < 0.18
+    # glass: a card's colour over the brightest or darkest wallpaper there may be
+    pane = kt.mix(card, (255, 255, 255) if dark else (0, 0, 0), 0.12)
+    grounds = [page, card, *(kt.over(accent, 0.16, ground) for ground in (card, page, pane))]
     names = {"km_accent_words": kt.hexc(readable(accent, grounds)),
              "km_raised": "#4b4b4b" if dark else kt.hexc(card),
              "km_snack": "#ededed" if dark else "#2e2e2e", "km_on_snack": "#1b1b1b" if dark else "#ffffff"}

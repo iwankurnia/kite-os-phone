@@ -534,12 +534,10 @@ class IconButton(Gtk.Button):
 
 class Fab(IconButton):
     """The one round button over a page's lower right corner (add, dial): 56 in
-    the accent, in a ring of glass, 64 in all."""
+    the accent with glass's thin edge; it takes touches in 64."""
 
     def __init__(self, icon, name, on_click=None):
         super().__init__(icon, name, on_click, size=24)
-        ring = glass.Glass(32, light=0.72, dark=0.62)
-        self.connect("draw", lambda w, cr: glass.paint(w, cr, ring))
         self.get_style_context().remove_class("km-icon")
         add_class(self, "km-fab")
 
