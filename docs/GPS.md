@@ -16,7 +16,9 @@ Three layers, and who can write them:
 | Firmware | Closed. No file for it in the vendor image list, so probably inside `gpsd`, as others found on the S22 | From the phone, never in this repository |
 | What the messages say | Closed, undocumented | Samsung's `gpsd` |
 
-`gpsd` here is Samsung's program `/vendor/bin/hw/gpsd`, not the well-known open one of the same name.
+`gpsd` here is Samsung's program `/vendor/bin/hw/gpsd`, not the well-known open one of the same name. In the phone's Android 9
+(generation M) it is a 64-bit program of 4.8 MB, so the kernel needs no support for 32-bit ones, and there is no separate
+firmware file beside it.
 
 ## The kernel driver
 `/dev/gnss_ipc`, with the ioctls and habits of Samsung's kernel, because `gpsd` is a closed program that expects them.

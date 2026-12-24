@@ -41,6 +41,7 @@ RECORD = STATE + "/firmware.json"
 EFS = STATE + "/efs"
 RUN = ROOT + "/run/kite"
 PROBLEM = RUN + "/device-problem"
+CAREFUL = RUN + "/careful"                              # made by the start-up image
 MOUNTS = RUN + "/android"
 SYS = ROOT + "/sys"
 DEV = ROOT + "/dev"
@@ -361,6 +362,11 @@ def note_problems(lines):
 
 
 def boot(conf):
+    if os.path.exists(CAREFUL):
+        note_problems(["The last starts did not get as far as the sign-in, so this one leaves out Wi-Fi, Bluetooth, "
+                       "sound, cameras, sensors and the graphics chip. The next start tries them again. "
+                       "What was said before: /var/lib/kite/boot/logs"])
+        return
     record = read_record()
     files, embedded = missing(conf, record)
     problems = []
