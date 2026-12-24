@@ -12,7 +12,7 @@ knowledge of Samsung phones of that time. When the phone shows something else th
 | Step | What cannot be undone |
 |---|---|
 | 3 | Everything on the phone is erased |
-| 5 | Knox is tripped for good (0x1): Samsung Pay, Secure Folder and Samsung's warranty end, also after going back |
+| 5 | Knox is tripped for good (0x1): Samsung Pay, Secure Folder and Samsung's warranty end, also after going back. Some banking apps may refuse the phone, too |
 | 8 | From here the phone starts KiteOS, not Android. Android comes back with "Going back" at the end |
 
 One thing would be truly bad: losing **EFS**. It holds this phone's IMEI and network calibration; nobody can make it
@@ -23,8 +23,12 @@ again. Nothing below writes to EFS, and step 6 makes a copy.
 - The phone with Samsung's **Android 9**. KiteOS takes the firmware for Wi-Fi, Bluetooth and sound from Android's own
   partition, so Samsung's Android must be on the phone. Not LineageOS or another ROM: put Samsung's back first.
 - A USB-C cable that carries data, plugged into the laptop directly.
-- Photos and files copied off the phone. They will be gone.
-- On the laptop (this installs programs: your decision): `sudo apt install adb heimdall-flash zstd`
+- Photos and files copied off the phone, and **looked at on the laptop**. They will be gone.
+- On the laptop (this installs programs: your decision): `sudo apt install adb heimdall-flash zstd`. Plug the phone in only
+  after that, or take the cable out and in again: the programs bring the permission to use it.
+- The KiteOS image, unpacked. Its folder has `backup.sh`, `flash.sh` and this guide. Check that all of it arrived:
+  `sha256sum -c SHA256SUMS` in that folder must say OK to every line. The commands below are typed in that folder.
+- An hour in which nobody needs this phone, and the phone charged to 60 % or more before step 5: TWRP uses the battery, too.
 
 ## 1. Look first (changes nothing)
 
@@ -69,10 +73,11 @@ again. Nothing below writes to EFS, and step 6 makes a copy.
    heimdall print-pit --no-reboot > ~/a8-pit.txt
    ```
 
-   This only reads the list of partitions. Look for `RECOVERY` in it: its size in blocks of 512 bytes should be 77824
+   "Failed to detect" or "access denied": take the cable out, put it in again, and try once more. This only reads the list
+   of partitions. Look for `RECOVERY` in it: its size in blocks of 512 bytes should be 77824
    (38 MiB) *(from an Android device tree, not from a phone)*. **If it is smaller than 75213, stop**: the recovery of
    step 5 would not fit.
-5. To leave: hold **Volume down + Power** for about 8 seconds.
+5. To leave: take the cable out and hold **Volume down + Power** for about 8 seconds. Android starts as before.
 
 ## 5. TWRP into RECOVERY — **point of no return: trips Knox**
 
@@ -100,7 +105,9 @@ shop's listing, not a test). If it does not start, see the end of this step.*
    heimdall flash --RECOVERY twrp-3.6.2_9-0-jackpotlte.img --no-reboot
    ```
 
-   `RECOVERY`, nothing else.
+   `RECOVERY`, nothing else. It must say `RECOVERY upload successful`. If it stops before that, or says that the phone
+   refused it ("Only official released binaries are allowed", red letters on the phone), nothing useful was written: go
+   on as in point 6.
 5. **Do not let Android start now**: it would put Samsung's recovery back, and may begin the 7 days anew.
    Take the cable out. Hold **Volume down + Power**; the moment the screen goes black, let go and at once hold
    **Volume up + Power** until TWRP shows *(one source)*.
@@ -114,24 +121,33 @@ shop's listing, not a test). If it does not start, see the end of this step.*
      ("Going back", from point 3).
    - Do not try other recoveries or older firmware.
 7. TWRP asks about the system partition: choose **Keep Read Only**. Do not "swipe to allow modifications", do not
-   install anything offered in guides on the web (RMM bypass, no-verity, Magisk): KiteOS needs none of it.
+   install anything offered in guides on the web (RMM bypass, no-verity, Magisk): KiteOS needs none of it. When it offers
+   its own **TWRP app** before a restart, choose **Do Not Install**: that would change Android's partition.
+8. From now until step 8 is done, **do not start Android**: it would throw TWRP out again. If you have to stop here for
+   today, leave the phone in TWRP on a charger, or switch it off from TWRP (Reboot > Power Off) and start it with
+   **Volume up + Power**.
 
 ## 6. Back up — nothing else happens before this is done
 
 <!-- docs/MODEM.md refers to this step by its number -->
 
-1. In TWRP connect the cable. On the laptop, in the folder of this repository or of the KiteOS image:
+1. In TWRP connect the cable. On the laptop, in the folder of the KiteOS image:
 
    ```bash
    adb devices                              # one line that ends with "recovery"
-   tools/flash/backup.sh ~/a8-backup-1      # next to the image: ./backup.sh ~/a8-backup-1
+   bash backup.sh ~/a8-backup-1
    ```
 
    It copies every partition except the large Android ones, among them EFS, CPEFS, RADIO, PARAM, BOOT and RECOVERY
    (and SEC_EFS, if this phone has one), and compares checksums on the phone and on the laptop. It only reads.
-2. It ends with `Done`. If it stops with an error, **do not go on**.
-3. Copy the folder to a second place, such as a USB stick, and check it there: `sha256sum -c SHA256SUMS`.
-4. The folder is this phone's identity. Never put it on GitHub, in a chat or unencrypted in a cloud.
+   `partitions.txt` says where each one is.
+2. It ends with `Done`. If it stops with an error, **do not go on**: run it again with a new folder (`a8-backup-2`), and ask
+   if it stops again. `flash.sh` refuses a backup that did not end with `Done`.
+3. Copy the folder to a second place that is not this laptop, such as a USB stick. Take the stick out, put it in again and
+   check it there: `sha256sum -c SHA256SUMS` in its folder.
+4. The folder is this phone's identity. Never put it on GitHub, in a chat or unencrypted in a cloud. **Keep it for as long
+   as you have the phone.** Never replace it with a later one: `BOOT.img` in it is Samsung's, and after step 8 a new
+   backup would only hold KiteOS's. (`RECOVERY.img` is TWRP: Samsung's own comes back with its firmware.)
 
 ## 7. Erase Android's data
 
@@ -140,19 +156,44 @@ open as an encrypted disk and the next step refuses to write to it.
 
 ## 8. Write KiteOS — **point of no return for Android's data; the phone now starts KiteOS**
 
-1. Unpack the KiteOS image and go into its folder. Charge the phone to 40 % or more.
-2. Only look: `./flash.sh check . ~/a8-backup-1`. It must name the Galaxy A8 and the partitions BOOT and USERDATA.
-3. Write: `./flash.sh install . ~/a8-backup-1`. It says what it will do and waits for the word `ERASE`. It takes some
-   minutes, reads everything back and ends with `Done`. **If it stops, leave the phone on in TWRP** and run it again.
-4. In TWRP: **Reboot > System**. The first start takes a minute or two longer. KiteOS asks for the country, the network
-   and an account.
+1. In the folder of the KiteOS image; the phone in TWRP, with 40 % or more in its battery. Do not let the laptop fall asleep.
+2. Only look: `bash flash.sh check . ~/a8-backup-1`. It must name the Galaxy A8 and the partitions BOOT and USERDATA, and end
+   with "nothing was changed".
+3. Write: `bash flash.sh install . ~/a8-backup-1`. It says what it will do and waits for the word `ERASE`. It takes some
+   minutes, reads everything back and ends with `Done`.
+   - **If it stops** (cable, laptop, anything): leave the phone on in TWRP and run the same command again. BOOT is
+     written last, so until then nothing has changed about how the phone starts.
+   - The phone went off or restarted meanwhile? Hold **Volume down + Power** for 8 seconds, then at once **Volume up +
+     Power** for TWRP, and run the command again.
+4. In TWRP: **Reboot > System** (**Do Not Install** its app). The first start takes a minute or two longer. KiteOS asks for
+   the country, the network and an account.
 
-If it does not start: after three failed starts the phone offers a rescue mode by itself (Volume up). To get out of
-anything, hold **Volume down + Power** for 8 seconds, then at once **Volume up + Power** for TWRP.
+**What you may see, and what to do:**
+
+| On the screen | Do |
+|---|---|
+| A line in red or yellow at the top, such as "not SEANDROID enforcing" | Nothing: Samsung's loader says that this is not Samsung's software. TWRP may show it, too *(not verified on this model)* |
+| Samsung's logo, or nothing at all, for more than 5 minutes | Hold Volume down + Power for 8 seconds, then at once Volume up + Power: TWRP. Write down what you saw. Then "To Samsung's kernel only" below, or ask |
+| "KiteOS did not start 3 times in a row" | Volume up: rescue mode, a way for somebody who helps you. Volume down: try again |
+| "The phone's storage has damaged files" | Volume up repairs it. On the very first start run point 3 again instead |
+| KiteOS, and a notice that parts of the phone do not work | The phone is not broken. Send the notice |
+
+This has never been started on a real phone. **The likeliest result of the first try is a phone that does not get to
+KiteOS**, and that is no damage: TWRP and Download mode do not depend on what was written.
+
+## 9. The first hour
+
+Stay with the phone. **Take the charger out at once if the phone gets hot to the touch**, and do not leave it charging alone
+or overnight until the tests of [DRIVER-REVIEW.md](DRIVER-REVIEW.md#tests-on-the-phone-in-this-order) have been done; the
+first of them needs no charger. If it is too hot to hold, hold Volume down + Power for 8 seconds, let go, and leave it off.
+
+What does not work yet and is known: the sensors (turning the picture with the phone), sleep, the video codec, and calls
+until [MODEM.md](MODEM.md) has been done. **Everything on the phone can be read by whoever has it in the hand**: it is not
+encrypted, also with a PIN. Do not sign in to anything that matters before that has changed.
 
 ## Going back
 
-**To Samsung's kernel only** (TWRP, step 6's backup): `./flash.sh restore-boot ~/a8-backup-1`.
+**To Samsung's kernel only** (TWRP, step 6's backup): `bash flash.sh restore-boot ~/a8-backup-1`.
 Android itself (SYSTEM) was never touched. In TWRP: Wipe > Format Data, then Reboot > System *(not verified: Samsung's
 Android may refuse to start while TWRP is in RECOVERY; then do the next part)*.
 
@@ -175,7 +216,8 @@ Android may refuse to start while TWRP is in RECOVERY; then do the next part)*.
    samloader download -m SM-A530F -r NEE -d ~/a8-samsung     # it must say ...UMCZC1 or a later M
    ```
 
-   *(not tried; the program's own help says so)*. Files from other websites are at your own risk.
+   *(not tried; the program's own help says so)*. Then `samloader verify-md5` with the four files: each must be right.
+   Files from other websites are at your own risk.
 3. In Download mode, cable in:
 
    ```bash

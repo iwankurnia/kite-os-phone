@@ -28,8 +28,9 @@ kernel (from the *Kernel* workflow) come from the cache when nothing in them cha
 ## Starting
 
 1. S-Boot starts uniLoader, uniLoader Linux with the start-up image (`image/initramfs/init`, one busybox script).
-2. It finds the partition called USERDATA on the built-in storage (never on a memory card), checks its file system,
-   and on the first start makes it as large as the partition.
+2. It finds the partition called USERDATA on the built-in storage (never on a memory card), checks its file system, mounts
+   it, and on the first start makes it as large as the partition. That is done while it is mounted: the kernel does it
+   through the file system's journal, so a battery that gives up in the middle costs nothing and the next start goes on.
 3. It counts starts that do not reach the login screen (`kite-boot-ok.service` clears the count). After a failed one it
    copies the kernel's last messages (pstore) to `/var/lib/kite/boot/logs`, five at most. After three it offers the
    rescue mode. Every fault is a screen in plain words with two choices, on the volume buttons.
@@ -67,6 +68,11 @@ left alone. What this cannot stop is root writing to the whole disk, `/dev/mmcbl
 
 *Actions > Image > Run workflow* on main with "Keep the images for a day" ticked, or
 `gh workflow run image.yml -f upload=true`; then `gh run download <id> -n image-samsung-jackpotlte -D ~/kiteos-a8`.
+**Only after the Kernel workflow of that commit has finished**: the boot image takes the kernel from the newest one in the
+cache. `kernel/inputs.sh` sums up what a kernel is made of, and the run stops when the one in the cache is not that of its
+commit. `kite-image.conf` names the kernel's commit and `flash.sh` shows it. An artifact loses the scripts' permission to
+run, so the guide starts them with `bash`.
+
 The folder has the two images, their checksums, `backup.sh`, `flash.sh` and PREPARE-PHONE.md. The repository is public,
 so for that day anyone can download it: there is no firmware, key or account in it (`image/check-rootfs.sh` stops the
 build otherwise).
@@ -88,6 +94,7 @@ In QEMU, on every push (`tests/vm`: arm64, emulated, a made-up phone's storage, 
 | Firmware and addresses are copied from SYSTEM, RECOVERY and EFS | made-up files, with a decoy beside the kernel's |
 | The Android partitions are the same byte for byte after two starts; root cannot write to them; a memory card can be written | checksum over all of them |
 | Setup, account, login page, desktop, app list, quick settings, Settings at 1080 x 2220, scale 2.5, tablet layout, on-screen keyboard | screenshots, looked at |
+| Power cut while the partition is filled; damaged files, noticed and repaired; the offer after three failed starts | the VM is killed in the middle, damage made with `debugfs` |
 | "KiteOS was not found" and the rescue screen, with the volume buttons | screenshots |
 | No port open to the network, no account and no password before the setup | `ss`, `/etc/shadow` |
 
