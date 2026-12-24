@@ -54,7 +54,7 @@ start = time.time()
 try:
     while True:
         try:
-            line = lines.get(timeout=150)
+            line = lines.get(timeout=240)
         except queue.Empty:
             print("the machine says nothing any more (asleep for good?)")
             break

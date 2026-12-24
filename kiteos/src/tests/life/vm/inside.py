@@ -222,21 +222,23 @@ def test_pause():
 
 
 def test_show():
-    times = []
+    times, late = [], 0
     for _ in range(5):
         for back, away in (("life-a", "life-b"), ("life-b", "life-a")):
             subprocess.run("echo 1 > '%s/cgroup.freeze'" % scope(back), shell=True, check=True)
             wait(lambda: frozen(back), 2)
             before = read("/tmp/life/" + back)
             t = time.monotonic()
-            focus(back)
+            focus(back)                 # the compositor answers when it has done it
+            late += read(scope(back) + "/cgroup.freeze").strip() != "0"
             wait(lambda: not frozen(back), 5, 0.0005)
             times.append((time.monotonic() - t) * 1000)
             check_moves = wait(lambda: read("/tmp/life/" + back) != before, 2, 0.002)
             if not check_moves:
                 check("%s goes on when it is shown" % back, False)
     times.sort()
-    check("an app goes on as its window gets the focus", times[-1] < 50, "ms: " + " ".join("%.1f" % t for t in times))
+    check("an app has been let go before its window has the focus", not late, "late: %d; ms from asking for the focus: %s" % (
+        late, " ".join("%.1f" % t for t in times)))
     time.sleep(1)
     check("... and nobody called it hung", not wf("kite-hang/state")["hung"])
 
@@ -312,13 +314,15 @@ def test_messages_pile_up():
     check("(paused)", paused_now("life-old"))
     out = wf("window-rules/list-outputs")[0]["name"]
     pid = read(scope("life-old") + "/cgroup.procs").split()[0]
-    for n in range(600):
+    for n in range(350):                # a socket takes 278 messages from one that is not read
         user("wlr-randr", "--output", out, "--scale", "1.%d" % (1 + n % 2))
+        if n % 100 == 99:
+            say("     %d" % (n + 1))
     user("wlr-randr", "--output", out, "--scale", "1")
     still = frozen("life-old")
     focus("life-old")
     time.sleep(1)
-    check("600 changes of the screen later the paused app still has its connection",
+    check("350 changes of the screen later the paused app still has its connection",
           still and os.path.exists("/proc/" + pid) and view("life-old") and running("life-old"),
           read("/tmp/life-old.log")[-200:])
     end("life-old")

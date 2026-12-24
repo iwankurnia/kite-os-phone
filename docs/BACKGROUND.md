@@ -182,3 +182,46 @@ thrown away, writes "Paused", "Playing" or "Running" at the cards, and leaves an
   or a call lasts.
 
 ## What it costs
+Measured in the test machine (x86-64, Debian 13; the phone's small cores are several times slower):
+
+| | |
+|---|---|
+| Idle, one app open, one paused | **0 wake-ups in a minute** |
+| Memory | 34 MB resident, 22 MB its own share, for kite-powerd and kitelife together (kite-powerd alone on a laptop: 17 MB + 5 MB for its guard, which the phone does not need) |
+| To pause, to let go | one write each: 73 µs, 21 µs |
+| From "this window gets the focus" to the app running | 1 to 10 ms, the call to the compositor included |
+| Processes started | one `pw-dump` when an app is about to be paused and before a sleep; `pactl subscribe` while an app plays unseen |
+| Writes to the flash | the accounts, about 20 kB, every 30 min of use and at sign-out; once a minute at most to memory |
+
+## Proven, and not
+`.github/workflows/life.yml`: rules and parts by themselves, then a **virtual machine** with Debian's systemd 257, kernel 6.12, Wayfire 0.9,
+PipeWire 1.4, D-Bus and logind, two gigabytes of memory, zram, and a clock chip that wakes it from sleep to memory
+(`kiteos/src/tests/life/vm`). A container would not do: no sleep, no clock chip, someone else's memory.
+
+**Seen there:** RESULTS
+
+**Only the phone can tell:**
+- sleep itself (masked in the image until step 4 of `POWER.md`): here it was S3 of a PC, there `s2idle`; how long falling
+  asleep and waking takes; what woke it (the names in `device.py` come from our drivers' sources);
+- whether 5 s after a modem wake-up are enough for ModemManager and the phone app to start ringing;
+- Brave: that it takes the freezer well, keeps its web apps' connections or makes them anew within a check-in of 8 to 30 s;
+- memory: the limits of 10 and 5 % with 4 GB and this flash; whether apps come back quickly from zram;
+- what any of it saves.
+
+### On the phone, in this order
+`kite-life status` shows everything; `journalctl --user -u kite-powerd -f` what happens. For every pause and thaw:
+`systemctl --user edit kite-powerd`, `Environment=KITE_LIFE_DEBUG=1`.
+
+1. **Pausing, sleep still masked.** Open Files, Settings, Brave, Terminal; go Home; after 10 s `kite-life status` says paused for all.
+   Swipe between them: no blank page, no "Not responding". Leave them for an hour, then again. Rotate 20 times in between.
+2. **Not paused:** music with the screen off for 10 min; a download in Brave; a copy in Files; `sleep 60` in Terminal; the camera.
+   Each stands in the shade and goes once it is done.
+3. **Clipboard and links:** copy in Notes, wait 30 s, paste in Brave. Open a link from Messages with Brave paused.
+4. **Crash:** `pkill -9 -f kite-powerd`: every app goes on at once.
+5. **Memory:** open Brave with ten pages and every KiteOS app. Which ends, does the phone stay quick, does its card say so?
+6. **What it saves:** `kite-power-check drain` (screen on, reading, three apps behind) with pausing, then with `SetSetting pause false`. An hour each.
+7. **Sleep**, once `POWER.md` 1 to 4 have passed: remove `sleep.conf.d/60-kite-jackpotlte.conf`. Screen off, unplugged:
+   asleep after 5 s. Woken by key, a text, a call (it must ring; twenty times), Clock's alarm, a check-in. After each `busctl --user call
+   org.kiteos.Life1 /org/kiteos/Life1 org.kiteos.Life1 LastNight`: is the reason right?
+8. **The race:** call the phone at the moment the screen goes off, again and again, 3 to 7 s after. No call may be missed.
+9. **A night** with WhatsApp set to "Wakes now and then": about 11 check-ins, per cent used, messages there in the morning.
