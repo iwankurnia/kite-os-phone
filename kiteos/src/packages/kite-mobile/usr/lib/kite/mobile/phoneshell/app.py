@@ -66,7 +66,8 @@ class Shell(Gtk.Application):
         self.inks()
         self.follow_clock()
         log("Home after %d ms" % ((time.monotonic() - self.began) * 1000))
-        self.steps = [self.start_notes, self.start_shades, self.start_cards, self.start_life, self.start_lock_watch] + \
+        self.steps = [self.start_notes, self.start_shades, self.start_cards, self.start_life, self.start_lock_watch,
+                      self.phone_times] + \
                      [lambda n=name: self.start_service(n) for name in self.services]
         GLib.idle_add(self.next_step, priority=GLib.PRIORITY_LOW)
 
@@ -147,6 +148,19 @@ class Shell(Gtk.Application):
                 Gio.Settings.new("org.gnome.desktop.interface").set_double("text-scaling-factor", 1.3)
         with open(mark, "w", encoding="ascii"):
             pass
+
+    @staticmethod
+    def phone_times():
+        """When nobody touches it: darker after 45 s, dark after 60, locked at
+        once after that (a laptop: 2, 5 and 10 minutes). Written once, where
+        Settings > Battery changes it (kiteshell.idlepolicy, idle.conf)."""
+        from kiteshell import idlepolicy
+        path = idlepolicy.conf_path()
+        if os.path.exists(path):
+            return
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "x", encoding="ascii") as f:
+            f.write("DIM_ON_BATTERY=45\nSCREEN_OFF_ON_BATTERY=60\nSCREEN_OFF_PLUGGED_IN=60\nLOCK_AFTER=65\n")
 
     def start_service(self, name):
         if name == "power":

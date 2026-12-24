@@ -58,6 +58,7 @@ A wider screen gets wider gaps, never other margins.
 | `shell.ini [kite-shell]` | `ring_mode` ring, vibrate, silent; `phone_tiles`; `lock_notifications` show, hide (default), none; `lock_private` apps that never show words; `rotation_unlocked` |
 | `~/.config/kite/pin` | digits of the PIN, 0 for a password (0600); for the sign-in after a restart `/var/lib/kite/pins` |
 | `~/.config/kite/home.json` | Home's arrangement |
+| `~/.config/kite/idle.conf` | written once with a phone's times: darker after 45 s, dark after 60 s, locked right after; Settings > Battery changes them |
 | `kitecontacts.search(words, count)` | people in Start's search, if that module is there |
 
 **`org.kiteos.PhoneShell1`** (session bus, `/org/kiteos/PhoneShell1`) is all the lock screen gets to know: `Notes()`, `Glance()`,

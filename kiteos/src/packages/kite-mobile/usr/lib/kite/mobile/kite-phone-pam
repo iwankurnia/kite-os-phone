@@ -14,7 +14,7 @@ case ${1:-} in
     on)
         phone || exit 0
         for file in "$from"/kite-phone-*; do
-            [ "$file" -ef "$to/${file##*/}" ] || install -m 644 "$file" "$to/"
+            install -m 644 "$file" "$to/"
         done
         pam-auth-update --package ;;
     off)
