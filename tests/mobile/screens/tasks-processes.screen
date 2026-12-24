@@ -8,3 +8,4 @@ env = KITE_FIREWALL_RUN=$HOME/fake/firewall
 env = KITE_NMCLI=$HOME/fake/nmcli
 step = wait 1200
 env = KITE_FIREWALL_CGROUPS=$HOME/fake/cgroup
+variants = light dark text160 end

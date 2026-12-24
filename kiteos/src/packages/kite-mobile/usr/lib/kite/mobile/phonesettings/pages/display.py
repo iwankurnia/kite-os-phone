@@ -133,18 +133,17 @@ class TextSize(host.PhonePage):
     def build(self):
         steps = [v for v, _w in SIZES]
         now = min(range(len(steps)), key=lambda i: abs(steps[i] - Page.scale()))
-        self.words = km.Label(SIZES[now][1], xalign=0.5, use="value")
-        slider = km.SliderRow("Size", now, 0, len(steps) - 1, 1, self.on_size)
+        slider = self.slider = km.SliderRow(SIZES[now][1], now, 0, len(steps) - 1, 1, self.on_size)
         slider.slider.set_digits(0)
+        km.set_name(slider.slider, "Text size")
         sample = km.Card(km.Row("Ayu Lestari", "Sent the photos from Saturday", icon=km.Avatar("Ayu Lestari", 40),
                                 value="09:47"),
                          km.Row("Take the train at 08:15", "Tomorrow, platform 3", icon="x-office-calendar-symbolic"))
-        return host.body(sample, km.Card(slider), self.words,
-                         host.note("For KiteOS and for every app that follows the system's text size."))
+        return host.body(sample, km.Card(slider), host.note("For KiteOS and for every app that follows the system's text size."))
 
     def on_size(self, value):
         scale, words = SIZES[int(round(value))]
-        self.words.set_text(words)
+        self.slider.title.set_text(words)
         if self.timer:
             GLib.source_remove(self.timer)
 

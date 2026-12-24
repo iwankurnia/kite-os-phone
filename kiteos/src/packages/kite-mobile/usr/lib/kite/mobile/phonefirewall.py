@@ -14,7 +14,7 @@ import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
 from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
-from phoneparts import note, pair  # noqa: E402
+from phoneparts import body, field_name, note, pair  # noqa: E402
 
 PAGES = ("overview", "networks", "allowed", "blocked", "settings", "mobile")
 WHAT = {"private": "Private", "public": "Public", "shared": "Hotspot"}
@@ -94,6 +94,7 @@ class Firewall(km.PhoneWindow):
         on = self.on
         mark = kiteui.icon_image("security-high-symbolic" if on else "security-low-symbolic", km.ICON)
         mark.set_size_request(km.TARGET, km.TARGET)
+        mark.set_valign(Gtk.Align.CENTER)
         kiteui.add_class(mark, "km-shield", None if on else "off")
         words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=km.HAIR)
         words.set_valign(Gtk.Align.CENTER)
@@ -112,7 +113,12 @@ class Firewall(km.PhoneWindow):
         hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=km.GAP)
         hero.pack_start(head, False, False, 0)
         hero.pack_start(km.Label(line, lines=6, use="second"), False, False, 0)
-        parts = [kiteui.card_box(hero, padding=km.MARGIN)]
+        hero.set_border_width(km.MARGIN - 1)            # and the card's line
+        whole = Gtk.ListBoxRow(selectable=False)        # all of it is the switch, as in every other row
+        whole.on_activate = lambda: switch.get_sensitive() and switch.set_active(not switch.get_active())
+        whole.add(hero)
+        km.set_name(whole, "Firewall, %s" % ("on" if on else "off"))
+        parts = [km.Card(whole)]
         if self.state.get("error"):
             parts.append(km.Card(km.Row("The rules could not be loaded", "The ones before are still in use: %s"
                                         % self.state["error"], icon="dialog-warning-symbolic", lines=4)))
@@ -433,14 +439,14 @@ class AddPort(km.Page):
         self.ports = km.Field("Port", placeholder="8080 or 6000-6010", on_change=lambda _t: self.check(),
                               on_done=lambda _t: self.valid() and self.allow())
         self.proto = km.Segmented([("tcp", "TCP"), ("udp", "UDP")], active="tcp", name="Protocol")
-        self.where = km.Segmented([("private", "Private networks"), ("all", "All networks")], active="private",
+        self.where = km.Segmented([("private", "Private"), ("all", "All")], active="private",
                                   name="Allow it on")
         known = km.Card()
         for name, proto, ports, _icon in window.base.PRESETS:
             known.add_row(km.Row(name, "%s port %s" % (proto.upper(), ports), icon=window.picture(name), chevron=False,
                                  on_activate=lambda n=name, p=proto, s=ports: self.take(n, p, s)))
-        self.add(self.name, self.ports, km.Section("Protocol"), self.proto, km.Section("Allow it on"), self.where,
-                 km.Section("Known ones"), known)
+        self.add(body(self.name, self.ports, field_name("Protocol"), self.proto, field_name("Networks to allow it on"),
+                      self.where, km.Section("Known ones"), known))
         self.check(quiet=True)
 
     def take(self, name, proto, ports):

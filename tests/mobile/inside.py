@@ -30,6 +30,7 @@ SILK = "bloom.jpg"              # KiteOS's default
 VARIANTS = {                    # name -> (theme, text size, keyboard, wallpaper)
     "light": ("light", 1.0, False, SILK),
     "dark": ("dark", 1.0, False, SILK),
+    "end": ("light", 1.0, False, SILK),         # scrolled to the page's end
     "text160": ("light", 1.6, False, SILK),
     "keyboard": ("dark", 1.0, True, SILK),
     # the hard ones: light mode on a dark picture, dark mode on a bright one, a busy one
@@ -335,9 +336,14 @@ class App:
 
 
 def step(session, app, line):
-    """One step of a screen: tap NAME | long NAME | drag X0 Y0 X1 Y1 | key NAME | type TEXT | wait MS"""
+    """One step of a screen: tap NAME | long NAME | see NAME | drag X0 Y0 X1 Y1 | key NAME | type TEXT | wait MS"""
     word, _, rest = line.partition(" ")
-    if word == "tap":
+    if word in ("tap", "long", "see"):
+        app.ask("bring", words=rest)
+        app.quiet()
+    if word == "see":
+        pass
+    elif word == "tap":
         session.tap(*app.find(rest))
     elif word == "long":
         x, y = app.find(rest)
@@ -380,6 +386,9 @@ def shoot(screen, out):
                 app.quiet(int(screen.get("settle", 0)))
                 for line in screen["steps"]:
                     step(session, app, line)
+                if variant == "end":
+                    app.ask("bring")
+                    app.quiet()
                 if keyboard:
                     keys = session.start(["python3", os.path.join(HERE, "keys.py")])
                     session.wait(lambda: any(v.get("layer") == "overlay" for v in

@@ -60,7 +60,7 @@ class SettingsWindow(km.PhoneWindow):
             for entry in entries:
                 if entry.id == "developer" and not developer_here():
                     continue
-                row = km.Row(entry.title, icon=entry.icon, value="",
+                row = km.Row(index.SHORT.get(entry.id, entry.title), icon=entry.icon, value="",
                              on_activate=lambda page=entry.id: self.show_page(page))
                 self.rows[entry.id] = card.add_row(row)
             self.groups.pack_start(card, False, False, 0)

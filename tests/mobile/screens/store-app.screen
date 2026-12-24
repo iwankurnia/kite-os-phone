@@ -12,3 +12,4 @@ env = KITE_FLATPAK_DIR=$HOME/fake/flatpak-dir
 env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
 step = tap Field Notes
 step = wait 700
+variants = light dark text160 end

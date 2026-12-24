@@ -12,3 +12,4 @@ env = KITE_FIREWALL_TEST=1
 env = KITE_FIREWALL_CONF=$HOME/fake/firewall.json
 env = KITE_FLATPAK=$HOME/fake/flatpak
 env = KITE_POWER_STATE=$HOME/fake/run/power
+variants = light dark text160 end

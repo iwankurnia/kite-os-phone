@@ -16,7 +16,7 @@ FIRST = 6                       # networks shown before "Show all"
 
 class Page(desk.Page):
     rows = tuple(r for r in desk.Page.rows if not r[0].startswith("hotspot") and r[0] not in ("advanced", "details")
-                 and not r[0].startswith("channel"))
+                 and r[0] != "wifi-channels")
     all_shown = False
 
     def build(self):
@@ -114,7 +114,8 @@ class Network(host.PhonePage):
                                chevron=False),
                         km.Row("Forget this network", icon="user-trash-symbolic", on_activate=self.forget,
                                chevron=False, destructive=True))
-        return host.body(km.Card(self.state), self.settings, km.Section("Connection"), self.details, leave)
+        return host.body(km.Card(self.state), self.settings, km.Section("Connection"), self.details,
+                         host.note("Tap a line to copy it."), leave)
 
     def shown(self):
         for signal in ("notify::ip4-config", "notify::active-access-point"):
@@ -210,11 +211,11 @@ class Network(host.PhonePage):
 
 
 def copy_row(page, title, value):
-    """A value that a long press copies."""
-    row = km.Row(title, value, lines=3)
-
+    """A value that a tap copies."""
     def copy():
         from gi.repository import Gdk
         Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(value, -1)
         page.window.snack("%s copied" % title)
-    return km.on_long_press(row, copy)
+    row = km.Row(title, value, lines=3, on_activate=copy, chevron=False)
+    km.set_name(row, "%s, %s, tap to copy it" % (title, value))
+    return row

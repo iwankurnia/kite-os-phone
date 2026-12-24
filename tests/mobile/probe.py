@@ -202,10 +202,43 @@ class Counter:
 counter = [None]
 
 
+def bring(words, exact=True):
+    """As a finger would scroll: the control named WORDS into the middle of its page, when it is not
+    wholly in sight; without WORDS every page to its end."""
+    def up(widget):
+        while widget is not None and not isinstance(widget, Gtk.ScrolledWindow):
+            widget = widget.get_parent()
+        return widget
+
+    def walk(widget):
+        if not widget.get_mapped():
+            return False
+        if not words:
+            if isinstance(widget, Gtk.ScrolledWindow):
+                adj = widget.get_vadjustment()
+                adj.set_value(adj.get_upper() - adj.get_page_size())
+        elif words in (widget.get_accessible().get_name(), widget.get_text() if isinstance(widget, Gtk.Label) else None) or \
+                not exact and acts(widget) and words.lower() in (widget.get_accessible().get_name() or "").lower():
+            page = up(widget)
+            if page is not None:
+                adj, (_x, y) = page.get_vadjustment(), widget.translate_coordinates(page, 0, 0)
+                height, room = widget.get_allocated_height(), page.get_allocated_height()
+                if y < 0 or y + height > room - 72:                     # 72: the page's button lies over its end
+                    adj.set_value(adj.get_value() + y + height / 2 - room / 2)
+            return True
+        return any([walk(child) for child in kids_of(widget)]) if not words else any(walk(c) for c in kids_of(widget))
+    found = [walk(window) for window in Gtk.Window.list_toplevels() if window.get_mapped()]
+    if words and exact and not any(found):
+        bring(words, False)
+    return {}
+
+
 def answer(request):
     do = request["do"]
     if do == "tree":
         return tree()
+    if do == "bring":
+        return bring(request.get("words", ""))
     if do == "stats":
         return dict(memory(), first_frame_ms=round((state["mapped"] - STARTED) * 1000))
     if do == "type":

@@ -609,7 +609,7 @@ class Store(km.PhoneWindow):
             card.add_row(km.Row("Memory card", "Set one up to keep apps and folders on it" if found["state"] == "none" else
                                 "Its place is empty: the apps on it do not start until it is back", icon="media-flash-symbolic",
                                 on_activate=self.set_up_card if found["state"] == "none" else None, lines=3))
-        page.add(card, km.Card(km.Row("What takes the room, and cleaning up", "In Settings", icon="edit-clear-all-symbolic",
+        page.add(card, km.Card(km.Row("What takes the room", "And cleaning up, in Settings", icon="edit-clear-all-symbolic",
                                       on_activate=lambda: spawn(["kite-settings", "storage"]))))
         moved = [a for a in self.everything() if a["moved"]]
         if moved:

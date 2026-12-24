@@ -10,3 +10,4 @@ env = KITE_APPSTREAM_DIR=$HOME/fake/catalogue
 env = KITE_FLATPAK=$HOME/fake/flatpak
 env = KITE_FLATPAK_DIR=$HOME/fake/flatpak-dir
 env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
+variants = light dark text160 end

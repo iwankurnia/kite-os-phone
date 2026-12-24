@@ -47,14 +47,14 @@ class Page(host.PhonePage):
         self.type = self.keep("type", km.Row("Network type", value="", on_activate=self.on_type))
         self.operator = self.keep("operator", km.Row("Mobile provider", value="", on_activate=self.on_operator))
         self.apn = self.keep("apn", km.Row("Access point (APN)", value="", on_activate=self.on_apn))
-        self.net_card = km.Card(self.type, self.operator, self.apn)
+        self.net_words, self.net_card = km.Section("Network"), km.Card(self.type, self.operator, self.apn)
         self.pin = self.keep("pin", km.SwitchRow("Ask for its PIN", "When the phone starts, before the SIM card is used",
                                                  on_change=self.on_pin_lock))
         self.change = self.keep("change-pin", km.Row("Change its PIN", on_activate=self.on_change_pin))
         self.number = km.Row("Number", value="")
         self.sim_words, self.sim_card = km.Section("SIM card"), km.Card(self.pin, self.change, self.number)
         self.calls = host.note("Calls need 2G or 3G coverage: KiteOS cannot make calls over 4G yet.")
-        return host.body(km.Card(self.state), self.unlock, self.data_card, km.Section("Network"), self.net_card, self.calls,
+        return host.body(km.Card(self.state), self.unlock, self.data_card, self.net_words, self.net_card, self.calls,
                          self.sim_words, self.sim_card)
 
     # -- listening
@@ -176,24 +176,22 @@ class Page(host.PhonePage):
         active = self.active()
         self.data.set_subtitle("In use now" if active is not None and active.get_state() == NM.ActiveConnectionState.ACTIVATED
                                else "The internet away from Wi-Fi")
-        self.data_card.set_sensitive(ready and self.client is not None)
+        for part in (self.data_card, self.net_words, self.net_card, self.calls):
+            host.show(part, ready)                  # without an open SIM card there is nothing to set
+        self.data_card.set_sensitive(self.client is not None)
         self.roaming.set_sensitive(conn is not None)
         self.saving.set_sensitive(conn is not None)
-        self.net_card.set_sensitive(ready)
-        self.sim_card.set_sensitive(ready)
         self.type.set_value(modem.modes_words(*(self.modem.get("CurrentModes") or (0, 0))))
         self.operator.set_value(self.gpp.get("OperatorName") or "Automatic")
         apn = (gsm.get_apn() if gsm is not None else None) or "Automatic"
         self.apn.set_value(apn)
         self.apn.set_sensitive(conn is not None)
         numbers = self.modem.get("OwnNumbers") or []
-        host.show(self.number, bool(numbers))
         if numbers:
             self.number.set_value(numbers[0])
         for part in (self.sim_words, self.sim_card):
-            host.show(part, bool(self.modem) and why != 2)
-            if part is self.sim_card and not numbers:
-                host.show(self.number, False)
+            host.show(part, ready)
+        host.show(self.number, ready and bool(numbers))
         return False
 
     # -- data
@@ -456,6 +454,11 @@ class Operators(host.PhonePage):
         def done(_answer, error):
             self.snack("This network did not let the phone in: %s." % bus.reason(error) if error else
                        "Connected")
+            if error is None and self.found and self.look.get_realized():
+                for network in self.found:
+                    if network.get("status") != 3:
+                        network["status"] = 2 if network.get("operator-code") == code else 1
+                self.fill()
         page.mm.call("Register", GLib.Variant("(s)", (code,)), done, page.path, modem.GPP, 120000)
 
 

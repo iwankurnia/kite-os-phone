@@ -83,7 +83,7 @@ class Page(host.PhonePage):
         self.fold = self.keep("packages", host.fold("KiteOS packages", "With their versions", self.packages))
         self.mm = bus.Service(modem.NAME, modem.ROOT)
         return host.body(head, self.system, km.Section("This phone"), self.phone, km.Section("Numbers"), self.numbers, self.fold,
-                         host.note("A long press copies a line."))
+                         host.note("Tap a line to copy it."))
 
     def shown(self):
         self.later(gather, self.fill)

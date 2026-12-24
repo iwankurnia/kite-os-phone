@@ -9,3 +9,4 @@ env = KITE_NMCLI=$HOME/fake/nmcli
 step = tap Syncthing
 step = wait 300
 env = KITE_FIREWALL_CGROUPS=$HOME/fake/cgroup
+variants = light dark text160 end

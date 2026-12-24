@@ -16,3 +16,4 @@ step = drag 180 560 180 160
 step = wait 900
 step = tap Office
 step = wait 900
+variants = light dark text160 end

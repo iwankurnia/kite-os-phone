@@ -214,10 +214,8 @@ class TaskManager(km.PhoneWindow):
     # -- processes
     def make_processes(self):
         self.search = km.SearchField("Search processes", self.on_search)
-        actions = [km.IconButton("view-more-symbolic", "More", self.on_more)]
-        if not self.admin:
-            actions.insert(0, km.IconButton("security-high-symbolic", "Run as administrator", self.on_admin))
-        page = self.processes = km.Page("Task Manager", actions=actions, top=self.search)
+        page = self.processes = km.Page("Task Manager", top=self.search,
+                                        actions=[km.IconButton("view-more-symbolic", "More", self.on_more)])
         self.sort = km.Chips([("memory", "Memory"), ("cpu", "Processor"), ("name", "Name")], self.on_sort, self.by,
                              name="Sort by")
         self.list = km.Card()
@@ -301,10 +299,11 @@ class TaskManager(km.PhoneWindow):
         self.show_groups(list(self.groups.values()))
 
     def on_more(self):
-        km.ActionSheet(self, "Task Manager", [
-            ("view-refresh-symbolic", "Restart Home and the shades", self.restart_shell),
-            ("emblem-system-symbolic", "Hide the system's processes" if self.system else "Show the system's processes",
-             self.on_system)]).open()
+        rows = [("emblem-system-symbolic", "Hide the system's processes" if self.system else "Show the system's processes",
+                 self.on_system), ("view-refresh-symbolic", "Restart Home and the shades", self.restart_shell)]
+        if not self.admin:
+            rows.append(("security-high-symbolic", "Open as administrator", self.on_admin))
+        km.ActionSheet(self, "Task Manager", rows).open()
 
     def restart_shell(self):
         try:
@@ -425,7 +424,8 @@ class TaskManager(km.PhoneWindow):
             box.pack_start(spark, True, True, 0)
             tile.add(box)
             tile.connect("clicked", lambda _b, k=key: self.choose(k))
-            self.grid.attach(tile, i % 2, i // 2, 1, 1)
+            alone = i % 2 == 0 and i == len(items) - 1          # the last of an odd number is as wide as two
+            self.grid.attach(tile, i % 2, i // 2, 2 if alone else 1, 1)
             self.tiles[key] = {"tile": tile, "value": value, "spark": spark, "title": title, "stats": [], "scale": 100.0,
                                "caption": "", "top": "100 %", "text": ""}
         self.big_title = km.Label("", use="head")

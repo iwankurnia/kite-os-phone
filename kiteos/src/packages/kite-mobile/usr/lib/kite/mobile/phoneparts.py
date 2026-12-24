@@ -30,7 +30,7 @@ class Body(Gtk.Box):
         self._joined(widget)
 
     def pack_start(self, widget, *_how):
-        Gtk.Box.pack_start(self, widget, False, False, 0)
+        Gtk.Box.pack_start(self, out(widget), False, False, 0)          # from where the laptop's page had put it
         self._joined(widget)
 
     def reorder_child(self, widget, place):
@@ -55,6 +55,8 @@ class Body(Gtk.Box):
                 above = 0
             elif isinstance(last, SectionName):
                 above = km.SMALL
+            elif getattr(widget, "kite_of_field", False):
+                above = km.MARGIN
             elif name or getattr(widget, "kite_section", False):
                 above = km.WIDE
             elif isinstance(widget, km.Field) or isinstance(last, km.Field):
@@ -72,6 +74,13 @@ SectionName = type(km.Section(""))
 
 def body(*widgets):
     return Body(*widgets)
+
+
+def field_name(title):
+    """The name over a choice in a form: as far from what is above it as a field is."""
+    made = km.Section(title)
+    made.kite_of_field = True
+    return made
 
 
 def section(title, *widgets):

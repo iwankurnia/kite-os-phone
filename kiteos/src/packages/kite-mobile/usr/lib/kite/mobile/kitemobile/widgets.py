@@ -5,6 +5,9 @@ in KiteOS's own colour names, so light, dark and the accent follow by
 themselves. What takes a touch may be larger than what is drawn: a button's
 transparent border counts as the button.
 """
+import math
+import re
+
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -35,8 +38,8 @@ def icon_image(icon, size=24):
 
 
 class Label(Gtk.Label):
-    """Words that wrap to LINES lines and then end with "…". USE is what they
-    are, and gives size, weight, colour and line height (metrics.WORDS):
+    """Words that wrap to LINES lines and then end with "…"; larger words get
+    as many lines more, so they say as much. USE is what they are, and gives size, weight, colour and line height (metrics.WORDS):
     "title", "number", "head", "body", "value", "tab", "second", "section",
     "hint"."""
 
@@ -46,9 +49,25 @@ class Label(Gtk.Label):
         if lines > 1:
             self.set_line_wrap(True)
             self.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            self.set_lines(lines)
+            self.set_lines(math.ceil(lines * max(1.0, text_scale())))
         add_class(self, "km-t-" + use, *classes)
         self.set_attributes(line_height(use))
+        if lines > 1:
+            self.connect("notify::label", _keep_together, use)
+            _keep_together(self, None, use)
+
+
+def _keep_together(label, _what, use):
+    """"Wi-Fi" is one word: no line ends after its hyphen."""
+    text, attrs = label.get_text(), None
+    for found in re.finditer("Wi-Fi", text):
+        attrs = attrs or line_height(use).copy()
+        whole = Pango.attr_allow_breaks_new(False)
+        whole.start_index, whole.end_index = (len(text[:i].encode()) for i in found.span())
+        attrs.insert(whole)
+    if attrs is not None or getattr(label, "kite_kept", False):
+        label.set_attributes(attrs or line_height(use))
+    label.kite_kept = attrs is not None
 
 
 _lines = {}

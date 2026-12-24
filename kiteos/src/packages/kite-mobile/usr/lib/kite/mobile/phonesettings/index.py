@@ -58,6 +58,8 @@ GROUPS = (
         _e("developer", "Developer", "utilities-terminal-symbolic", "usb ssh debug terminal network"),
         _e("about", "About", "help-about-symbolic", "version model kernel processor memory phone information"))),
 )
+# A page's name in the list where its own is too long beside a value.
+SHORT = {"mobile": "Mobile network"}
 # Reached from the card with the person's name and picture, not a row of a group.
 ACCOUNT = _e("account", "Your account", "avatar-default-symbolic", "name picture photo password avatar user")
 
