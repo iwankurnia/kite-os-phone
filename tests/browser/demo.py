@@ -44,6 +44,6 @@ def page(host, path):
         return (HEAD.replace("@", "Questions") + "<main><h1>Questions</h1><button class=b onclick=\"alert('The parade starts at four.')\">Say it</button>"
                 "<button class=b onclick=\"prompt('Name your kite','Swift')\">Name</button><button class=b onclick='navigator.geolocation.getCurrentPosition(()=>{},()=>{})'>"
                 "Place</button><button class=b onclick='Notification.requestPermission()'>Tell me</button><label>Which kite<select><option>Delta<option selected>Diamond"
-                "<option>Box<option disabled>Rokkaku, sold out</select></label><label>Mail<input type=email></label><label>A message<textarea></textarea></label></main>")
+                "<option>Box<option disabled>Rokkaku, sold out</select></label><label>Mail<input type=email></label><p style='height:120px'></p><label>A message<textarea></textarea></label></main>")
     title = {"weather.test": "Weather for the coast", "recipes.test": "Soup after the beach", "maps.test": "The harbour, map"}.get(host, host)
     return HEAD.replace("@", title) + SKY + "<main><h1>%s</h1>%s</main>" % (title, "<p>%s</p>" % WORDS * 5)

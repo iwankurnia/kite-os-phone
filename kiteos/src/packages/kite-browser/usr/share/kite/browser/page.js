@@ -36,6 +36,17 @@
   addEventListener("keyup", (event) => { if (typed.size && event.key === "Enter") setTimeout(tell, 300); }, { capture: true, passive: true });
   addEventListener("click", () => { if (typed.size) setTimeout(tell, 300); }, { capture: true, passive: true });
 
+  // --- the keyboard came up and the page got shorter: the field stays in sight ---
+  addEventListener("resize", () => {
+    let e = document.activeElement;
+    while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
+    if (!e || !(editable(e) || e.tagName === "IFRAME")) return;
+    requestAnimationFrame(() => {
+      const r = e.getBoundingClientRect();
+      if (r.bottom > innerHeight - 12 || r.top < 12) e.scrollIntoView({ block: r.height < innerHeight - 24 ? "center" : "nearest", behavior: "instant" });
+    });
+  }, { passive: true });
+
   // --- a finger that stays: the link, the picture or the words under it ---
   let hold = 0, from = null;
   const drop = () => { clearTimeout(hold); hold = 0; };
