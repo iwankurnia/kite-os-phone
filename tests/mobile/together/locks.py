@@ -1,0 +1,151 @@
+"""The real lock screen and the real sign-in on a phone, with a finger: kite-lock
+over the compositor's lock protocol and PAM, kite-greeter with a greetd made
+of forty lines. What the pictures cannot tell: that one gets in, and nobody else."""
+import json
+import os
+import socket
+import struct
+import subprocess
+import threading
+import time
+
+import inside
+
+PIN = "204118"                  # lay-over.sh gives it to the account the tests run as
+KEYS = {str(d + 1): (84 + 96 * (d % 3), 319 + 88 * (d // 3)) for d in range(9)}
+KEYS["0"] = (180, 583)
+
+
+def type_pin(s, digits):
+    for digit in digits:
+        s.tap(*KEYS[digit])
+        time.sleep(.12)
+
+
+def start(theme="light"):
+    s = inside.Session()
+    s.settings(theme, 1.0)
+    os.makedirs(s.home + "/.config/kite", exist_ok=True)
+    with open(s.home + "/.config/kite/pin", "w", encoding="ascii") as f:
+        f.write("6\n")
+    return s
+
+
+def keep_log(s, out, name):
+    text = s.log_text()
+    with open(os.path.join(out, name + ".txt"), "w", encoding="utf-8") as f:
+        f.write(text)
+    if "Traceback" in text:
+        print(text[text.index("Traceback"):][:1500], flush=True)
+    return text
+
+
+def lock(out, check):
+    s = start()
+    lock = s.start(["/usr/lib/kite/shell/kite-lock", "--foreground"])
+
+    def shot(name):
+        s.picture(os.path.join(out, "lock-%s.png" % name))
+    try:
+        time.sleep(4)
+        check("the lock screen stands", lock.poll() is None, str(lock.poll()))
+        shot("1-front")
+        s.drag(180, 560, 180, 200, 180)
+        time.sleep(.8)
+        shot("2-pin")
+        type_pin(s, "000000")
+        time.sleep(3.5)                         # PAM takes its two seconds
+        shot("3-wrong")
+        check("a wrong PIN does not open it", lock.poll() is None, str(lock.poll()))
+        subprocess.run(["gdbus", "call", "--session", "--dest", "org.kiteos.Lock", "--object-path", "/org/kiteos/Lock", "--method",
+                        "org.gtk.Actions.Activate", "power-menu", "[]", "{}"], env=s.env, stdout=subprocess.DEVNULL)
+        time.sleep(.6)
+        shot("4-power")
+        s.tap(180, 672)                         # Cancel
+        time.sleep(.6)
+        s.drag(180, 560, 180, 200, 180)
+        time.sleep(.6)
+        type_pin(s, PIN)
+        end = time.monotonic() + 10
+        while lock.poll() is None and time.monotonic() < end:
+            time.sleep(.1)
+        shot("5-open")
+        check("the right PIN opens it", lock.poll() == 0, str(lock.poll()))
+    finally:
+        check("nothing went wrong in the lock screen", "Traceback" not in keep_log(s, out, "lock"))
+        s.close()
+
+
+class Greetd(threading.Thread):
+    """greetd's side of greetd-ipc(7), for one account."""
+
+    def __init__(self, path):
+        super().__init__(daemon=True)
+        self.asked, self.started = [], None
+        self.server = socket.socket(socket.AF_UNIX)
+        self.server.bind(path)
+        self.server.listen(4)
+
+    def run(self):
+        while True:
+            conn, _ = self.server.accept()
+            threading.Thread(target=self.serve, args=(conn,), daemon=True).start()
+
+    def serve(self, conn):
+        stream = conn.makefile("rwb")
+        while True:
+            head = stream.read(4)
+            if len(head) < 4:
+                return
+            said = json.loads(stream.read(struct.unpack("=I", head)[0]))
+            kind = said["type"]
+            answer = {"type": "success"}
+            if kind == "create_session":
+                self.asked.append(said["username"])
+                answer = {"type": "auth_message", "auth_message_type": "secret", "auth_message": "Password: "}
+            elif kind == "post_auth_message_response" and said.get("response") != PIN:
+                answer = {"type": "error", "error_type": "auth_error", "description": "no"}
+            elif kind == "start_session":
+                self.started = said.get("cmd")
+            text = json.dumps(answer).encode()
+            stream.write(struct.pack("=I", len(text)) + text)
+            stream.flush()
+
+
+def sign_in(out, check):
+    s = start("dark")
+    path = os.path.join(s.dir, "greetd.sock")
+    greetd = Greetd(path)
+    greetd.start()
+    page = s.start(["/usr/lib/kite/shell/kite-greeter", "--window"], GREETD_SOCK=path)
+
+    def shot(name):
+        s.picture(os.path.join(out, "sign-in-%s.png" % name))
+    try:
+        time.sleep(6)
+        check("the sign-in stands", page.poll() is None and greetd.asked[:1] == ["kite"], "%s %s" % (page.poll(), greetd.asked))
+        shot("1-pin")
+        type_pin(s, "111111")
+        time.sleep(1.2)
+        shot("2-wrong")
+        check("a wrong PIN starts nothing", greetd.started is None)
+        type_pin(s, PIN)
+        end = time.monotonic() + 8
+        while greetd.started is None and time.monotonic() < end:
+            time.sleep(.1)
+        shot("3-in")
+        check("the right PIN starts the session", bool(greetd.started), str(greetd.started))
+    finally:
+        check("nothing went wrong in the sign-in", "Traceback" not in keep_log(s, out, "sign-in"))
+        s.close()
+
+
+def both(out, check):
+    kept = os.environ["WAYFIRE_PLUGINS"]
+    os.environ["WAYFIRE_PLUGINS"] = kept + " session-lock"
+    for part in (lock, sign_in):
+        try:
+            part(out, check)
+        except Exception as e:
+            check("%s: %s: %s" % (part.__name__, type(e).__name__, e), False)
+    os.environ["WAYFIRE_PLUGINS"] = kept

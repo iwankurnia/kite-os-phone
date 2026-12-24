@@ -17,6 +17,7 @@ python3 -m compileall -q /usr/lib/kite/ui /usr/lib/kite/mobile /usr/lib/kite/app
 chmod 755 /home/kite
 mkdir -p /run/kite /var/lib/kite          # a KiteOS has them; what waits for a missing folder looks every 4 s
 program=inside.py
+if [ "${1:-}" = --together ]; then echo kite:204118 | chpasswd; echo "kite 6" > /var/lib/kite/pins; fi
 case ${1:-} in --together) program=together/together.py; shift ;; --perf) program=perf.py; shift ;; --touch) program=behave.py; shift ;; esac
 exec setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 \
     python3 /repo/tests/mobile/$program /out "$@"

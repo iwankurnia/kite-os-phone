@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 os.environ["WAYFIRE_PLUGINS"] = "ipc ipc-rules stipc wm-actions kite-mobile-motion"
 os.environ["WAYFIRE_PLUGIN_PATH"] = "/plugin"
 os.environ["WAYFIRE_PLUGIN_XML_PATH"] = "/plugin:/usr/share/wayfire/metadata"
+sys.path.insert(1, HERE)
 import inside  # noqa: E402
 
 W, H = 360, 740
@@ -289,6 +290,8 @@ def main():
     sheet.save(os.path.join(out, "sheet.webp"), quality=88)
     r.s.close()
     real(out)
+    import locks
+    locks.both(out, r.check)
     print("%d failed" % len(failed))
     return 1 if failed else 0
 
