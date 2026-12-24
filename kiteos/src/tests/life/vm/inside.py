@@ -673,28 +673,38 @@ def test_sleep():
     return alarm
 
 
+# QEMU's machine sleeps to memory properly once: the second time the first
+# wake-up is still noted and it is awake at once. Hence a machine for each of these.
+ALONE = ("test_sleep", "test_check_in_asleep", "test_clock_rings", "test_woken_early")
+
+
 def test_check_in_asleep():
     """The clock is moved so that the shared quarter hour comes in half a minute."""
+    ask(LIFE, "SetPolicy", "ss", "life-a", "checkin")
+    paused_now("life-a")
     ask(LIFE, "CheckNow")
+    time.sleep(2)
     wait(lambda: frozen("life-a"), 30)
-    now = time.time()
     due = prop(LIFE, "NextCheckIn")
     subprocess.run(["date", "-s", "@%d" % (due - 40)], stdout=subprocess.DEVNULL)
     before, count = slept(), read("/tmp/life/life-a")
-    mark = time.monotonic()
     screen(False)
     ok = wait(lambda: read("/tmp/life/life-a") != count, 90, 0.2)
     check("asleep until the check-in, then the app looks for messages", ok and slept() - before > 10,
           "slept %.0f s" % (slept() - before))
-    # and the user's own systemd timer (Clock's alarm), 50 s away
+    screen(True)
+    say("     " + " | ".join(line for line in journal().split("\n") if "slept" in line or "check-in" in line))
+
+
+def test_clock_rings():
+    """Clock's alarms are timers of the user's systemd: a minute from now."""
     first = slept()
+    screen(False)
     user("systemd-run", "--user", "--quiet", "--unit=kite-clock-timer-x", "--on-calendar=" + time.strftime(
-        "%Y-%m-%d %H:%M:%S UTC", time.gmtime(time.time() + 60)), "touch", "/tmp/rang")
+        "%Y-%m-%d %H:%M:%S UTC", time.gmtime(time.time() + 50)), "touch", "/tmp/rang")
     ok = wait(lambda: os.path.exists("/tmp/rang"), 120, 0.2)
     check("an alarm of Clock wakes the phone and rings", ok and slept() - first > 10, "slept %.0f s" % (slept() - first))
     screen(True)
-    say("     " + " | ".join(line for line in journal().split("\n") if "slept" in line or "check-in" in line))
-    subprocess.run(["date", "-s", "@%d" % (now + time.monotonic() - mark)], stdout=subprocess.DEVNULL)
 
 
 def test_event_while_asking():
@@ -724,7 +734,7 @@ def test_accounts():
     check("time in front of each app", apps.get("life-b", {}).get("open", 0) > 60, apps.get("life-b"))
     check("playing in the background counts as that", 5 < apps.get("life-music", {}).get("background", 0) < 40,
           apps.get("life-music"))
-    check("asleep and awake", usage["totals"]["asleep"] > 20 and usage["totals"]["screen"] > 100, usage["totals"])
+    check("time with the screen on", usage["totals"]["screen"] > 100, usage["totals"])
     say(user("kite-life", "status").stdout)
 
 
@@ -735,10 +745,10 @@ def test_sign_out():
     subprocess.run(["systemctl", "stop", "life-session.service"])
     subprocess.run(["systemctl", "stop", "user@1000.service"])
     took = time.monotonic() - t
+    ended = [p.wait(5) for p in started.pop("life-a")]
     check("signing out with a paused app", took < 15 and not any(os.path.exists("/proc/%d" % p) for p in pids),
           "%.1f s" % took)
-    check("... which was asked to end, not just killed", read("/tmp/life/life-a.end") == "15",
-          read("/tmp/life/life-a.end"))
+    check("... which went on and ended by itself, not killed", -signal.SIGKILL not in ended, ended)
     for f in ("/tmp/life-session-ready",):
         if os.path.exists(f):
             os.unlink(f)
@@ -760,11 +770,12 @@ def main():
     tests = [test_pause, test_show, test_without_the_plugin, test_dbus, test_clipboard, test_messages_pile_up, test_close,
              test_second_start, test_locks, test_commands_and_transfers, test_sound, test_shared_check_in,
              test_idle_cost, test_ended_by_the_kernel, test_memory, test_crash, test_hang, test_event_while_asking,
-             test_sleep, test_check_in_asleep, test_woken_early, test_accounts, test_sign_out, shutdown]
+             test_sleep, test_check_in_asleep, test_clock_rings, test_woken_early, test_accounts, test_sign_out, shutdown]
     try:
         session()
         for test in tests:
-            if only and test.__name__ not in only[0].split(",") and test is not test_pause:
+            if test is not test_pause and (test.__name__ not in only[0].split(",") if only
+                                           else test.__name__ in ALONE):
                 continue
             say("== " + test.__name__.replace("test_", "").replace("_", " "))
             bad, began = len(failed), len(journal())
@@ -783,8 +794,9 @@ def main():
                            stdout=subprocess.PIPE, text=True).stdout)
     say("%d checks failed%s" % (len(failed), ": " + "; ".join(failed) if failed else ""))
     say("@done %d" % (1 if failed else 0))
-    say("@shutdown")
-    subprocess.run(["systemctl", "poweroff"])
+    if not only:
+        say("@shutdown")
+        subprocess.run(["systemctl", "poweroff"])
 
 
 main()

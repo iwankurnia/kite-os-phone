@@ -84,3 +84,12 @@ jobs:
       - name: Test
         env: {ONLY: '${{ inputs.only }}'}
         run: kiteos/src/tests/life/vm/run.py vm ${ONLY:+life="$ONLY"}
+      # QEMU sleeps properly once a start: a machine for each way to wake up
+      - name: Sleep
+        if: always() && !inputs.only
+        run: |
+          rc=0
+          for t in test_sleep test_check_in_asleep test_clock_rings test_woken_early; do
+            kiteos/src/tests/life/vm/run.py vm life=$t || rc=1
+          done
+          exit $rc

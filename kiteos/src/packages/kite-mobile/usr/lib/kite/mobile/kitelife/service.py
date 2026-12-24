@@ -478,6 +478,7 @@ class Life:
             self.booked()
             self.rescore()
             if visible:
+                self.make_room()                # before it is short: an app has just been opened
                 GLib.timeout_add(1000, self.look_for_locks)
 
     def on_screen(self, event):
@@ -633,8 +634,8 @@ class Life:
             for kind, pid, name, _title in streams:
                 if self.stream_app(pid, name) is app:
                     found[kind] = []
-            if {"sound", "record"} & set(found):
-                found.pop("transfer", None)     # a player reads its file
+            if {"sound", "record"} & (set(found) | set(app.reasons)):
+                found.pop("transfer", None)     # a player reads its file: until just now, perhaps
             if found:
                 self.set_reasons(app, found)
                 if set(found) & {"transfer", "screen"}:
