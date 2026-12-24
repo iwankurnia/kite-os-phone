@@ -185,6 +185,10 @@ Third round: tests/kernel starts a small Debian 13 on the phone's configuration 
 sandboxes, the firewall, encrypted disks, compressed memory and every module (workflow "Kernel boot"). Run 51667741335:
 all of it good, with 164 modules loaded and unloaded and no warning from the kernel. It found one gap by itself (squashfs files with
 zlib). The mended drivers compile and nothing more: none of 0500 to 0506 has met the hardware.
+Kernel run 51667741319 is the last of the kernel's sources. Image run 51667935044, with the new start-up: 37 of 38 checks good, the rescue mode by button and
+the careful start's way to the sign-in among them. The one that failed asks whether that start really left the firmware out and
+said so; it looked before the service that writes the notice had run, most likely. The test was changed (82c7c08), and **its next run
+was cancelled before it got there: that check is still open.**
 
 The patches apply without fuzz and the kernel with the configuration of main compiles: Kernel run 51647285842 for the second round,
 51639697367 for the first, 51653792885 for `wip/sensors`. The modem code was not changed, so its workflows did not run on this branch. The USB, sensor hub
