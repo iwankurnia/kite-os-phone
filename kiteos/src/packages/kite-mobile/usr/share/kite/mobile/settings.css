@@ -1,6 +1,6 @@
 /* Settings on a phone: what the pages add to mobile.css, in KiteOS's colour names. */
 .km-window .km-form-intro { color: @km_second; }
-.km-window flowbox.kite-pictures { padding: 8px; }
+.km-window flowbox.kite-pictures { padding: 0; }     /* GTK counts a flow box's padding twice: margins in appearance.py */
 .km-window flowbox.kite-pictures > flowboxchild { padding: 4px; border-radius: 10px; }
 /* the first picture has the focus when the page opens: with a finger that says nothing, only the chosen one is framed */
 .km-window flowbox.kite-pictures > flowboxchild:focus:not(.kite-chosen) { border-color: transparent; }

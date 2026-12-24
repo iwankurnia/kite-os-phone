@@ -22,6 +22,8 @@ class Page(desk.Page):
         self.mode_words = words
         self.mode_row.set_subtitle = lambda text: words.set_text(desktop.phone_words(text or ""))
         host.out(self.mode_group)
+        for side in ("start", "end", "top", "bottom"):
+            self.flow.set_property("margin-" + side, km.SMALL)
         self.flow.set_min_children_per_line(3)
         self.flow.set_max_children_per_line(3)
         self.swatches.set_min_children_per_line(6)

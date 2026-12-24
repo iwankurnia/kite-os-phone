@@ -91,6 +91,7 @@ class Page(desk.Page):
         self.meter_card = km.Row("Test the microphone", "Speak: the bar should move", icon="audio-input-microphone-symbolic",
                                  on_activate=self.toggle_test, chevron=False)
         self.ringing = Ringing(self)
+        self.parts.kite_section = True              # it begins with a section's name
         return host.body(self.empty, self.ringing.widget, self.parts)
 
     def shown(self):
