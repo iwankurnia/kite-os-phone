@@ -1,0 +1,5 @@
+run = kite-messages --to 081200004417
+setup = python3 /repo/kiteos/src/tests/calls/scene.py
+settle = 300
+step = tap Open kite.example
+step = wait 300

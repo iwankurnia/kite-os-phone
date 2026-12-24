@@ -151,6 +151,8 @@ class Contacts:
             return None
         person = vcard.read(row["card"])[0]
         person.uid, person.photo, person.favourite = uid, row["photo"] or b"", bool(row["favourite"])
+        if person.name in [person.org] + [n for _l, n in person.phones] + [m for _l, m in person.emails]:
+            person.name = ""                    # only what the card had to be called; nobody typed it
         return person
 
     def count(self):

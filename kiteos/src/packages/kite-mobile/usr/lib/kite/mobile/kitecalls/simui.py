@@ -1,0 +1,93 @@
+"""The SIM card's PIN, and its PUK when the PIN was wrong three times."""
+from . import pad, ui
+from .ui import D8, D16, Gtk, km
+
+
+class SimPage(km.Page):
+    def __init__(self, window):
+        super().__init__("SIM card", scroll=False)
+        self.of, self.phone = window, ui.client.get()
+        self.puk = self.new = ""
+        self.busy = False
+        self.step = None
+        self.phone.follow(self.heard, self)
+        self.show_step()
+
+    def heard(self, what):
+        if what == "Line" and not self.busy:
+            self.show_step()
+
+    def show_step(self):
+        why = self.phone.Line.get("why")
+        step = "pin" if why == "pin" else ("puk" if not self.puk else "new" if not self.new else "again") if why == "puk" else "done"
+        left = self.phone.Line.get("pin_left" if step == "pin" else "puk_left", -1)
+        if (step, left) == self.step:
+            return
+        self.step = (step, left)
+        self.clear()
+        self.set_state("ready")
+        if step == "done":
+            self.set_state("empty", "The SIM card is open" if not why else "Nothing to unlock", "" if not why else self.phone.Line["words"],
+                           icon="auth-sim-symbolic", button=("Done", lambda: self.of.pop() or self.of.leave()))
+            return
+        title, text = {
+            "pin": ("Enter the SIM card's PIN", "It came with the card from your operator."),
+            "puk": ("The SIM card is blocked", "The PIN was wrong three times. Enter the PUK, eight digits: your operator has it."),
+            "new": ("Choose a new PIN", "Four to eight digits."), "again": ("The new PIN once more", "To be sure it is right.")}[step]
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.pack_start(Gtk.Box(), True, True, 0)
+        box.pack_start(km.Label(title, "km-state-title", lines=2, xalign=0.5), False, False, 0)
+        box.pack_start(km.Label(text, "km-state-text", lines=4, xalign=0.5), False, False, D8)
+        self.said = km.Label(self.tries(step, left), "kc-tries", "kc-danger" if 0 <= left <= 1 else None, lines=2, xalign=0.5)
+        box.pack_start(self.said, False, False, 0)
+        for label in box.get_children()[1:]:
+            label.set_justify(Gtk.Justification.CENTER)
+        self.pin = pad.PinPad(self.entered, 8 if step == "puk" else 4, 8)
+        box.pack_start(self.pin, False, False, D16)
+        self.fill(box)
+        self.on_shown = self.pin.grab_focus
+        self.pin.grab_focus()
+
+    @staticmethod
+    def tries(step, left):
+        if step not in ("pin", "puk") or left < 0:
+            return ""
+        if left == 1:
+            return "1 try left. " + ("After that the card asks for its PUK." if step == "pin" else "After that the card is useless.")
+        return "%d tries left" % left
+
+    def entered(self, digits):
+        step = self.step[0]
+        if step == "puk":
+            self.puk = digits
+            self.show_step()
+        elif step == "new":
+            self.new = digits
+            self.show_step()
+        elif step == "again" and digits != self.new:
+            self.new, self.step = "", None
+            self.show_step()
+            self.of.snack("The two PINs were not the same")
+        else:
+            self.busy = True
+            self.pin.set_sensitive(False)
+            self.said.set_text("One moment")
+            if step == "pin":
+                self.phone.do("Unlock", "(s)", digits, done=self.answered)
+            else:
+                self.phone.do("Unblock", "(ss)", self.puk, digits, done=self.answered)
+
+    def answered(self, _answer, trouble):
+        self.busy = False
+        self.puk = self.new = ""
+        self.pin.set_sensitive(True)
+        self.pin.set("")
+        if trouble is None:
+            self.said.set_text("")
+            self.show_step()
+            return
+        self.pin.wrong()
+        self.step = None
+        self.show_step()
+        self.of.snack(trouble[1])
+        self.pin.grab_focus()

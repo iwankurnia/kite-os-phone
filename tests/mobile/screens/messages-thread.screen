@@ -1,0 +1,4 @@
+run = kite-messages --to 081200004417
+setup = python3 /repo/kiteos/src/tests/calls/scene.py
+variants = light dark text160 keyboard
+settle = 300

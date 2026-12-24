@@ -1,0 +1,156 @@
+/* Phone, Messages, Contacts and the call's screens: what the kit has no name for.
+ * Colours are KiteOS's (kite-palette.css); green, red and the glass of the call's
+ * screens are the drawings' (docs/design/screens/IncomingCall, InCall, Messages).
+ * Distances: 4, 8, 12, 16, 24, 32 (PHONE-UX.md, "Spacing"). */
+
+/* ---- rows of people ---- */
+.km-window .kc-row { padding: 8px 16px; }
+.km-window .kc-name { font-weight: 500; }
+.km-window .kc-name.kc-unread, .km-window .km-row-second.kc-unread { font-weight: 700; color: @theme_fg_color; }
+.km-window .kc-danger, .kc-mark.kc-danger { color: @kite_danger_text; }
+.kc-mark { color: @km_second; }
+.km-window .kc-stamp { font-size: 9pt; }
+.km-window .kc-badge {
+    min-width: 20px; min-height: 20px; padding: 0 4px; border-radius: 12px;
+    background-color: @kite_accent; color: @kite_on_accent; font-size: 9pt; font-weight: 700;
+}
+/* the button's symbol ends on the card's inner margin, its touch area reaches past it */
+button.kc-act { color: @km_accent_words; margin: -8px -12px -8px 0; }
+.km-window .kc-section { margin: 0; }
+.kc-nothing { margin-top: 32px; }
+.km-window list.kite-card.kc-first { border-radius: 12px 12px 0 0; border-bottom-width: 0; }
+.km-window list.kite-card.kc-middle { border-radius: 0; border-top-width: 0; border-bottom-width: 0; }
+.km-window list.kite-card.kc-last { border-radius: 0 0 12px 12px; border-top-width: 0; }
+.km-window list.kite-card.kc-first > row:last-child, .km-window list.kite-card.kc-middle > row { border-radius: 0; border-bottom: 1px solid @km_line; }
+.km-window list.kite-card.kc-last > row:first-child { border-radius: 0; }
+
+button.kc-favourite {
+    min-height: 88px; padding: 4px 0; border: none; border-radius: 16px; box-shadow: none;
+    background-image: none; background-color: transparent; color: @theme_fg_color;
+}
+button.kc-favourite:active, button.kc-face:active { background-color: @km_press; }
+.km-window .kc-under { font-size: 9.75pt; }
+.kc-letters-index { color: @km_accent_words; }
+
+/* ---- keypad, PIN ---- */
+button.kc-key {
+    min-width: 80px; min-height: 62px; padding: 0; border: none; border-radius: 32px; box-shadow: none;
+    background-image: none; background-color: @kite_surface; color: @theme_fg_color;
+    box-shadow: inset 0 0 0 1px @km_line;
+}
+.kc-low button.kc-key { min-height: 56px; border-radius: 28px; }
+button.kc-key:active { background-color: @kite_accent_soft; }
+.km-window .kc-letters { color: @km_second; letter-spacing: 1px; }
+.km-window .kc-number, .kc-over .kc-number { font-size: 24pt; font-weight: 500; letter-spacing: -0.5px; }
+.km-window .kc-number.kc-long { font-size: 18pt; }
+.km-window.km-large .kc-number { font-size: 18pt; }
+.km-window .kc-match { font-size: 10.5pt; font-weight: 500; }
+button.kc-call, button.kc-round.kc-green, button.kc-round.kc-red {
+    border: none; background-image: none; box-shadow: none; color: #ffffff;
+}
+button.kc-call { min-width: 72px; min-height: 72px; border-radius: 36px; background-color: #107c41; }
+button.kc-call:active { background-color: shade(#107c41, 0.86); }
+button.kc-ok { min-width: 56px; min-height: 56px; border-radius: 28px; background-color: @kite_accent; color: @kite_on_accent; }
+button.kc-ok:disabled { background-color: @kite_fill; color: @km_second; }
+.kc-dot { min-width: 12px; min-height: 12px; border-radius: 8px; border: 2px solid alpha(@theme_fg_color, 0.6); }
+.kc-dot.kc-full { background-color: @theme_fg_color; border-color: @theme_fg_color; }
+.km-window .kc-tries { font-size: 10.5pt; font-weight: 600; }
+.km-window .kc-code-answer { margin: 0 8px; }
+
+/* ---- small buttons beside or under something: a code, a link, who is meant ---- */
+button.kc-chip {
+    min-height: 38px; padding: 0 12px; border: 5px solid transparent; border-left-width: 0; border-right-width: 0;
+    border-radius: 19px / 24px; background-clip: padding-box; background-image: none; background-color: @kite_accent_soft; color: @km_accent_words;
+    box-shadow: none;
+}
+.km-window button.kc-chip label { font-size: 10.5pt; font-weight: 600; color: @km_accent_words; }
+button.kc-chip:active { background-color: @kite_fill_active; }
+button.kc-chip.kc-failed { background-color: alpha(@kite_danger, 0.10); }
+button.kc-chip.kc-failed image, .km-window button.kc-chip.kc-failed label { color: @kite_danger_text; }
+
+/* ---- what must not be overlooked ---- */
+.km-window list.kc-line, .km-window list.kc-warning { background-color: @kite_accent_soft; border-color: transparent; }
+.km-window list.kc-warning { background-color: alpha(@kite_danger, 0.10); }
+.km-window list.kc-warning image { color: @kite_danger_text; }
+.km-window row.kc-urgent .kc-name { font-size: 18pt; font-weight: 600; }
+.km-window .kc-urgent-number { font-size: 42pt; font-weight: 700; }
+button.km-big.kc-urgent-go { min-height: 72px; border-radius: 36px; }
+.km-window button.km-big.kc-urgent-go label { font-size: 13.5pt; }
+
+/* ---- a person ---- */
+.km-window .kc-title { font-size: 18pt; font-weight: 700; letter-spacing: -0.3px; }
+button.kc-face { min-width: 104px; min-height: 104px; padding: 0; border: none; border-radius: 52px; background: none; box-shadow: none; }
+button.kc-kind-button {
+    min-height: 54px; min-width: 88px; padding: 0 12px; border-radius: 10px; border: 1px solid @kite_line;
+    background-image: none; background-color: @kite_surface; color: @theme_fg_color; box-shadow: none;
+}
+.km-window .kc-kind { font-size: 10.5pt; }
+
+/* ---- a conversation ---- */
+.km-window .kc-day { font-size: 9pt; font-weight: 500; padding: 4px 12px; border-radius: 12px; background-color: @kite_fill; color: @km_second; }
+.km-window button.kc-bubble {
+    min-height: 0; padding: 8px 12px; border: 1px solid @km_line; border-radius: 16px 16px 16px 4px; box-shadow: none;
+    background-image: none; background-color: @kite_surface; color: @theme_fg_color;
+}
+.km-window button.kc-bubble label { font-size: 12pt; font-weight: 400; }
+.km-window button.kc-bubble.kc-out { border-color: transparent; border-radius: 16px 16px 4px 16px; background-color: @kite_accent; color: @kite_on_accent; }
+.km-window button.kc-bubble.kc-out label { color: @kite_on_accent; }
+.km-window button.kc-bubble.kc-in:active { background-color: @kite_fill_active; }
+.km-window button.kc-bubble.kc-out:active { background-color: shade(@kite_accent, 0.88); }
+.km-window button.kc-bubble.kc-part label { font-style: italic; color: @km_second; }
+.km-window button.kc-bubble.kc-found { box-shadow: 0 0 0 2px @kite_accent; }
+.km-window .kc-state { font-size: 9pt; color: @km_second; margin: 0 4px; }
+.kc-composer {
+    min-height: 54px; border-radius: 28px; border: 1px solid @kite_line; background-color: @kite_surface;
+}
+.kc-composer.kc-focus { border-color: @kite_accent; box-shadow: inset 0 0 0 1px @kite_accent; }
+.kc-composer textview, .kc-composer textview text { background-color: transparent; font-size: 12pt; }
+.km-window .kc-hint { color: @km_second; }
+.km-window .kc-count { font-size: 9pt; color: @km_second; }
+button.kc-send { min-width: 56px; min-height: 56px; border-radius: 28px; background-color: @kite_accent; color: @kite_on_accent; }
+button.kc-send:disabled { background-color: @kite_fill; color: @km_second; }
+button.kc-send:active { background-color: shade(@kite_accent, 0.88); }
+.km-window .kc-address { margin: 0 8px; font-size: 10.5pt; color: @km_second; }
+
+/* ---- the call's and the alarm's screen: white on the frosted wallpaper, in either mode ---- */
+.kc-over, .kc-over label, .kc-over image { color: #ffffff; }
+.kc-over .kc-soft { font-size: 10.5pt; color: alpha(#ffffff, 0.86); margin: 0 16px; }
+.kc-over .kc-who { font-size: 25.5pt; font-weight: 600; letter-spacing: -0.5px; margin: 0 16px; }
+.kc-over.kc-large-text .kc-who { font-size: 19pt; }
+.kc-over .kc-clock { font-size: 12.75pt; margin: 0 16px; }
+.kc-over .kc-clock.kc-held { color: #ffd27a; }
+.kc-over .kc-round-words { font-size: 9.75pt; }
+.kc-over.kc-large-text .kc-round-words { font-size: 8.4pt; }
+.kc-over .kc-other-name { font-size: 12pt; font-weight: 600; }
+.kc-over button { text-shadow: none; -gtk-icon-shadow: none; box-shadow: none; background-image: none; transition: background-color 180ms ease-out; }
+.kc-over .kc-glass { background-color: alpha(#ffffff, 0.14); border: 1px solid alpha(#ffffff, 0.18); }
+.kc-over button.kc-glass:active { background-color: alpha(#ffffff, 0.34); transition: none; }
+.kc-over button.kc-glass:checked { background-color: #ffffff; }
+.kc-over button.kc-glass:checked image { color: #1b1b1b; }
+.kc-over button.kc-glass:disabled image, .kc-over button.kc-glass:disabled { color: alpha(#ffffff, 0.45); background-color: alpha(#ffffff, 0.06); }
+.kc-over button.kc-round { padding: 0; }
+.kc-over button.kc-size-64 { border-radius: 32px; }
+.kc-over button.kc-size-72 { border-radius: 36px; }
+.kc-over button.kc-round.kc-green { background-color: #107c41; }
+.kc-over button.kc-round.kc-red { background-color: #c42b1c; }
+.kc-over button.kc-round.kc-green:active { background-color: shade(#107c41, 0.8); }
+.kc-over button.kc-round.kc-red:active { background-color: shade(#c42b1c, 0.8); }
+.kc-over button.kc-pill { min-height: 46px; padding: 0 16px; border-radius: 24px; }
+.kc-over button.kc-pill label { font-size: 10.5pt; font-weight: 500; }
+.kc-over .kc-other { padding: 8px 16px; border-radius: 16px; }
+.kc-over button.kc-choice { min-height: 56px; padding: 0 16px; border-radius: 16px; }
+.kc-over button.kc-choice label { font-size: 12pt; }
+.kc-over button.kc-back { background-color: transparent; border: none; }
+.kc-over button:focus { outline: 2px solid #ffffff; outline-offset: 2px; }
+.kc-over button.kc-key { background-color: alpha(#ffffff, 0.14); box-shadow: none; }
+.kc-over button.kc-key:active { background-color: alpha(#ffffff, 0.34); }
+.kc-over .kc-letters { color: alpha(#ffffff, 0.86); letter-spacing: 1px; }
+.kc-over .kc-time { font-size: 60pt; font-weight: 600; letter-spacing: -2px; }
+.kc-over.kc-large-text .kc-time { font-size: 44pt; }
+.kc-over button.kc-snooze { border: none; border-radius: 32px; background-color: #ffffff; }
+.kc-over button.kc-snooze:active { background-color: alpha(#ffffff, 0.8); }
+.kc-over button.kc-snooze label { color: #1b1b1b; }
+.kc-over .kc-large { font-size: 18pt; font-weight: 600; }
+.kc-over .kc-large-second { font-size: 10.5pt; }
+.kc-over .kc-said { padding: 12px 16px; border-radius: 16px; background-color: alpha(#000000, 0.72); }
+.kc-over eventbox.kc-dark { background-color: #000000; }

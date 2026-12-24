@@ -1,0 +1,31 @@
+# The phone's calls, texts and ringing. It belongs to the person, not to the
+# desktop: it starts with their first session and goes on when the shell starts
+# anew. In session.slice, where kitelife pauses nothing; one of the last things
+# to go when memory runs out.
+[Unit]
+Description=KiteOS calls and texts
+Documentation=file:///usr/share/doc/kite-mobile/MOBILE-CALLS.md
+StartLimitIntervalSec=0
+
+[Service]
+Type=dbus
+BusName=org.kiteos.Calls1
+ExecStart=/usr/lib/kite/mobile/kite-callsd
+Restart=always
+RestartSec=200ms
+RestartSteps=6
+RestartMaxDelaySec=30
+# 3: another one is there already
+RestartPreventExitStatus=3
+SuccessExitStatus=3
+Slice=session.slice
+OOMScoreAdjust=100
+OOMPolicy=continue
+MemoryMin=24M
+# apps it opens (from a notification) are not its own
+KillMode=process
+TimeoutStopSec=5
+UMask=0077
+
+[Install]
+WantedBy=default.target

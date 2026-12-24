@@ -7,6 +7,7 @@ on:
     paths:
       - 'tests/mobile/**'
       - 'kiteos/src/packages/kite-mobile/**'
+      - 'kiteos/src/tests/calls/**'
       - 'kiteos/src/packages/kite-shell/**'
       - 'kiteos/src/packages/kite-storage/**'
       - 'kiteos/src/packages/kite-firewall/**'

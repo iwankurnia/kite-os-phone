@@ -1,0 +1,172 @@
+#!/usr/bin/python3
+"""Made-up people, calls and texts behind the pictures of tests/mobile: scene.py [WHAT ...]
+A .screen file runs it as its `setup`; it comes back once all is in place, and
+stays behind the test's session until that ends. Names and numbers are nobody's.
+
+    nobody (no people, calls or texts)   incoming  unknown  talking  speaker  held  waiting  two  dialling
+    busy  refused  alarm  timer  nosim  pin  puk  oneleft  nonetwork  flight  failed-text  headset"""
+import datetime
+import io
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import conftest  # noqa: E402,F401  (the import paths)
+from gi.repository import Gio, GLib  # noqa: E402
+from kitecalls import contacts, store, vcard  # noqa: E402
+from rig import Rig  # noqa: E402
+
+RINA = "+6281200004417"
+PEOPLE = (("Rina", "0812-0000-4417", 1), ("Dad", "0811-0000-2222", 1), ("Mum", "0811-0000-3333", 1), ("Ayu", "0813-0000-1111", 1),
+          ("Adi Pratama", "0855-0000-1001", 0), ("Agus Wibowo", "0855-0000-1002", 0), ("Bayu Santoso", "0855-0000-1003", 0),
+          ("Dewi Lestari", "0855-0000-1004", 0), ("Dimas Hakim", "0855-0000-1005", 0), ("Eka Putri", "0855-0000-1006", 0),
+          ("Fajar Nugroho", "0855-0000-1007", 0), ("Gita Maharani", "0855-0000-1008", 0), ("Hendra Wijaya", "0855-0000-1009", 0),
+          ("Intan Permata", "0855-0000-1010", 0), ("Joko Susilo", "0855-0000-1011", 0), ("Kartika Sari", "0855-0000-1012", 0),
+          ("Lukman Arif", "0855-0000-1013", 0), ("Maya Anggraini", "0855-0000-1014", 0), ("Nadia Utami", "0855-0000-1015", 0),
+          ("Oka Mahendra", "0855-0000-1016", 0), ("Putu Ariani", "0855-0000-1017", 0), ("Rizky Ramadhan", "0855-0000-1018", 0),
+          ("Siti Aminah", "0855-0000-1019", 0), ("Teguh Prakoso", "0855-0000-1020", 0), ("Wayan Sudarma", "0855-0000-1021", 0))
+
+
+def photo():
+    """A picture of nobody: a hill under an evening sky."""
+    from PIL import Image, ImageDraw
+    image = Image.new("RGB", (256, 256))
+    draw = ImageDraw.Draw(image)
+    for y in range(256):
+        draw.line([(0, y), (256, y)], fill=(240 - y // 3, 150 + y // 6, 110 + y // 3))
+    draw.ellipse([150, 50, 200, 100], fill=(255, 236, 190))
+    draw.polygon([(0, 210), (90, 120), (170, 190), (256, 140), (256, 256), (0, 256)], fill=(56, 84, 92))
+    out = io.BytesIO()
+    image.save(out, "JPEG")
+    return out.getvalue()
+
+
+def fill(rig):
+    people = contacts.Contacts(region="ID")
+    cards = [vcard.Person(name, [["Mobile", number]], favourite=bool(star)) for name, number, star in PEOPLE]
+    cards[0].emails, cards[0].org, cards[0].birthday, cards[0].groups = [["Home", "rina@example.org"]], "Kite Club", "--05-17", ["Friends"]
+    cards[0].phones.append(["Work", "021 555 0123"])
+    cards[0].note = "Has my blue kite"
+    cards[2].photo = photo()
+    cards.append(vcard.Person("Bike repair, Gita", [["Work", "021 555 0177"]], org="Roda Dua"))
+    cards.append(vcard.Person("Dad mobile", [["Mobile", "+62 811 0000 2222"]]))
+    people.save_all(cards)
+    people.close()
+    book = store.Store(region="ID")
+    now = datetime.datetime.now()
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+
+    def at(days, hour, minute):
+        when = today - datetime.timedelta(days=days) + datetime.timedelta(hours=hour, minutes=minute)
+        return int(when.timestamp() * 1000) if days else min(int(when.timestamp() * 1000), int(time.time() * 1000) - 60000 * (24 - hour))
+    for number, incoming, when, minutes, result in (
+            (RINA, 0, at(0, 9, 52), 6, "out"), ("+6221555019", 1, at(0, 8, 15), 0, "missed"), ("081100002222", 1, at(0, 7, 40), 12, "answered"),
+            ("081300001111", 0, at(1, 17, 5), 3, "out"), ("081300001111", 0, at(1, 17, 1), 0, "noanswer"), ("081100003333", 1, at(1, 20, 30), 24, "answered"),
+            ("+6591234567", 1, at(3, 11, 0), 0, "missed"), ("085500001013", 0, at(3, 9, 0), 0, "failed"), ("", 1, at(9, 12, 0), 0, "blocked")):
+        call = book.begin_call(number, incoming, when)
+        if minutes:
+            book.answer_call(call, when)
+        book.end_call(call, result, now=when + minutes * 60000)
+    book.see_calls()
+    read = ((RINA, 1, "Hi! Are you free for lunch on Saturday?", at(0, 9, 48)),
+            (RINA, 1, "There's a kite festival on North Beach in the afternoon. We could go after! https://kite.example/festival", at(0, 9, 49)),
+            (RINA, 0, "Yes, I'd love that! Where shall we eat?", at(0, 9, 50)), (RINA, 1, "The café by the pier? 12:30?", at(0, 9, 51)),
+            (RINA, 0, "Perfect. I'll bring my old kite, the blue one", at(0, 9, 52)), (RINA, 0, "See you there!", at(0, 9, 52)),
+            ("081100002222", 1, "Call me when you are home", at(1, 18, 0)), ("081300001111", 1, "Thank you!", at(2, 10, 0)),
+            ("+6281900005050", 1, "Good afternoon, is the bicycle still for sale? I could come by today, and pay at once.", at(4, 15, 0)))
+    for number, came, words, when in read:
+        if came:
+            book.add_in(number, words, when, read=True, now=when)
+        else:
+            row, _t = book.add_out(number, words, now=when)
+            book.set_state(row, "sent")
+    book.add_in("KITEBANK", "Your code is 482913. Never tell it to anybody, not even us.", None, now=at(0, 10, 2))
+    book.set_draft(book.thread("081300001111"), "Shall we say")
+    book.block("+6281900009999")
+    book.close()
+
+
+def play(rig, what):
+    if what in ("incoming", "headset"):
+        rig.world("ring", number=RINA)
+    elif what == "unknown":
+        rig.world("ring", number="+6591234567")
+    elif what in ("talking", "speaker", "held", "waiting", "two"):
+        rig.world("ring", number=RINA)
+        t = rig.wait(lambda: rig.talk(ringing=True), "ringing")
+        rig.calls("Answer", "(us)", t["id"], "")
+        rig.wait(lambda: rig.talk(state="active"), "the call")
+        if what == "speaker":
+            rig.calls("Route", "(s)", "speaker")
+            rig.calls("Mute", "(b)", True)
+        if what == "held":
+            rig.calls("Hold")
+        if what in ("waiting", "two"):
+            rig.world("ring", number="+6281100002222")
+            second = rig.wait(lambda: rig.talk(state="waiting"), "the second")
+            if what == "two":
+                rig.calls("Answer", "(us)", second["id"], "hold")
+    elif what == "dialling":
+        rig.calls("Dial", "(sa{sv})", RINA, {})
+    elif what in ("busy", "refused"):
+        rig.world("rule", name="dial", value={"busy": "busy", "refused": "refuse"}[what])
+        rig.calls("Dial", "(sa{sv})", RINA, {})
+    elif what in ("alarm", "timer"):
+        rig.keep = rig.calls("AlarmBegin", "(a{sv})", {k: GLib.Variant("i" if isinstance(v, int) else "s", v) for k, v in (
+            dict(kind="alarm", time="06:30", title="Work", text="Weekdays", snooze=10) if what == "alarm" else
+            dict(kind="timer", time="04:00", title="Tea", text="Timer done")).items()})
+    elif what == "nosim":
+        rig.world("modem", state=-1, reason=2, voice=False)
+    elif what in ("pin", "puk", "oneleft"):
+        rig.world("modem", state=2, lock=4 if what == "puk" else 2, voice=False)
+        if what == "oneleft":
+            for _ in range(2):
+                try:
+                    rig.calls("Unlock", "(s)", "0000")
+                except GLib.Error:
+                    pass
+    elif what == "nonetwork":
+        rig.world("network", on=False)
+    elif what == "flight":
+        rig.world("wwan", on=False)
+    elif what == "failed-text":
+        rig.world("rule", name="texts", value="refuse")
+        rig.calls("SendText", "(ss)", RINA, "I am on my way, ten minutes")
+        rig.wait(lambda: any(e["title"] == "Text not sent" for e in rig.notes()), "it fails")
+
+
+def main():
+    what = sys.argv[1:]
+    read, write = os.pipe()
+    if os.fork():
+        os.close(write)
+        ok = os.read(read, 10) == b"ready"
+        return 0 if ok else 1
+    os.close(read)
+    os.setsid()
+    env = {"KITE_TEST_SPEED": "0.01", "KITE_CALL_SCREEN": "/bin/true"}
+    if "headset" in what:
+        env["KITE_PACTL"] = os.path.join(HERE, "pactl-headset")
+    rig = Rig(session=os.environ["DBUS_SESSION_BUS_ADDRESS"], env=env, service=False)
+    if "nobody" not in what:
+        fill(rig)
+    rig.start_service()
+    rig.wait(lambda: rig.get("Line")["calls"], "the network")
+    for one in what:
+        if one != "nobody":
+            play(rig, one)
+    rig.spin(0.5)
+    os.write(write, b"ready")
+    os.close(write)
+    loop = GLib.MainLoop()
+    rig.buses["session"].connect("closed", lambda *_: loop.quit())
+    if not rig.buses["session"].is_closed():
+        loop.run()
+    rig.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

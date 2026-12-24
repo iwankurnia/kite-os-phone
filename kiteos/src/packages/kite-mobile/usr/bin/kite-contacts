@@ -1,0 +1,9 @@
+#!/usr/bin/python3
+"""KiteOS Contacts for the phone (kitecalls/contactsui.py)."""
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile"))
+from kitecalls import contactsui  # noqa: E402
+
+sys.exit(contactsui.main(sys.argv))

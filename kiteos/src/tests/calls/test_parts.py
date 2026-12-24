@@ -283,5 +283,32 @@ def test_settings(tmp_path):
     found["ring_mode"] = "vibrate"
     conf.save(found, file)
     assert conf.load(file) == found
-    with pytest.raises(sqlite3.Error):
-        store.Store(str(tmp_path / "no" / "folder.db"))
+
+
+def test_without_a_file_it_works_from_memory(tmp_path):
+    book = store.Store(str(tmp_path / "no" / "folder.db"))
+    call = book.begin_call("081200000001", True, 1000)
+    book.end_call(call, "missed")
+    assert book.temporary and len(book.missed()) == 1 and not book.recover()
+    os.mkdir(tmp_path / "no")
+    assert book.recover() and not book.temporary and len(store.Store(book.file).missed()) == 1
+
+
+def test_a_call_the_disk_has_no_room_for(book, monkeypatch):
+    real = book.db
+
+    class Full:
+        def execute(self, sql, *args):
+            if sql.startswith(("INSERT", "UPDATE")):
+                raise sqlite3.OperationalError("database or disk is full")
+            return real.execute(sql, *args)
+    old = book.begin_call("081200000001", True, 1000)
+    book.db = Full()
+    new = book.begin_call("081200000002", True, 2000)
+    book.answer_call(old, 1500)
+    book.end_call(old, "answered")
+    book.end_call(new, "missed")
+    assert len(book.missed()) == 1 and book.call(new)["number"] == "081200000002" and not book.save_calls()
+    book.db = real
+    assert book.save_calls()
+    assert [(r["number"], r["result"]) for r in book.calls()] == [("081200000002", "missed"), ("081200000001", "answered")]

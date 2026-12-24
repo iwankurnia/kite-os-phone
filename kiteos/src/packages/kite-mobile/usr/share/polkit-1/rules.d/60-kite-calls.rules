@@ -1,0 +1,11 @@
+// The owner of the phone calls, writes and enters the SIM card's PIN through
+// ModemManager also while the screen is locked, and from a service of theirs that
+// belongs to no session (kite-calls.service).
+polkit.addRule(function(action, subject) {
+    if ((action.id == "org.freedesktop.ModemManager1.Voice" ||
+         action.id == "org.freedesktop.ModemManager1.Messaging" ||
+         action.id == "org.freedesktop.ModemManager1.USSD" ||
+         action.id == "org.freedesktop.ModemManager1.Device.Control") &&
+        (subject.isInGroup("netdev") || subject.isInGroup("sudo")))
+        return polkit.Result.YES;
+});
