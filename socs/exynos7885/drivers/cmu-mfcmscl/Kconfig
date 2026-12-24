@@ -1,0 +1,7 @@
+config KITE_EXYNOS7885_CMU_MFCMSCL
+	tristate "Exynos 7885 clock controller of the video block (CMU_MFCMSCL)"
+	depends on ARCH_EXYNOS && COMMON_CLK && PM
+	help
+	  Clocks of the video codec (MFC) and its SysMMU. The controller sits
+	  inside the power domain of the block, so it saves and restores its
+	  registers around every power-down.

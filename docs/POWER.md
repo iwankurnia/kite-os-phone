@@ -57,8 +57,21 @@ modem (its own driver). The headset jack shares the PMIC's line, so a plug may w
   `/sys/class/backlight`).
 - **Interrupts**: idle ticks off, RCU callbacks lazy and offloaded, lockup detector only in the debug kernel, temperature
   every 2 s (0.25 s when hot). Interrupts of the temperature sensor instead of a timer are the next step there.
-- **Power domains** of codec, ISP, camera and GPU exist but are off by default (below).
+- **Power domains** of ISP, camera and GPU stay on unless allowed to go (below). The codec's belongs to the video
+  track (`VIDEO.md`) and stays as the boot loader left it until `kite-dt-switch set=video`.
 - **Memory**: zram and multi-gen LRU are built in; the image chooses the sizes.
+
+## Kernel size
+Same drivers, before (main 33e9f5e, run 51629599432) and after (run 51631908927):
+
+| | Before | After |
+|---|---|---|
+| Image | 30,218,248 | 16,748,552 bytes |
+| Boot image without an initramfs (limit 33,554,432) | 30,328,832 | 16,865,280 bytes |
+| text / data / bss | 21,876,846 / 8,064,910 / 542,096 | 12,422,708 / 4,068,768 / 368,248 bytes |
+
+About 13 MB less memory taken at start, and 16 MB of room for the initramfs instead of 3. What finds faults (lock
+checking, lockup detector, debugfs, tracing) is in `kernel/config/debug.config`.
 
 ## Switches, all off by default
 Each can hang the phone; hold power and volume down for ten seconds to get out. Nothing survives a restart.
@@ -66,7 +79,7 @@ Files are in `/sys/module/<module>/parameters/`.
 
 | Switch | What it does | What could go wrong |
 |---|---|---|
-| `exynos7885_pd.allow_off` = 8, 1, 2, 4 | GPU, codec, ISP, camera lose power when unused | a driver touches a register without power: hang. Camera needs runtime PM in `csis` first |
+| `exynos7885_pd.allow_off` = 4, 1, 2 | GPU, ISP, camera lose power when unused | a driver touches a register without power: hang. Camera needs runtime PM in `csis` first |
 | `exynos7885_pmu.cpd` = 1 | an idle CPU cluster loses power | hang in idle |
 | `exynos7885_suspend.pmu_init` = 1 | Samsung's boot-time PMU and clock gating setup | hang at once |
 | `exynos7885_suspend.states` = 1, 2 | `shallow`, `deep`; runs `pmu_init` too | no wake-up; with `deep`, a block that comes back without its registers |
@@ -91,7 +104,7 @@ the first that fails. No step writes to flash beyond ordinary files.
    key, USB plug, charger. Then twenty times in a row, then with music playing, then `sleep 60`.
 5. **Wi-Fi.** With wake on WLAN: ping from the laptop wakes it, still connected after an hour. Without: reconnects.
 6. **Drain.** `kite-power-check drain` with screen on, screen off, and `sleep 60`. These are the numbers to beat.
-7. **Awake extras**, one at a time, with a day in between: `allow_off=8` (then 1, 2), then `cpd=1`. Measure each.
+7. **Awake extras**, one at a time, with a day in between: `allow_off=4`, then 5, then `cpd=1`. Measure each.
 8. **`clk_ignore_unused`** off the command line, on a boot image that can be replaced from download mode.
 9. **Deeper sleep.** `pmu_init=1` alone, use the phone for an hour. Then `states=1`, `echo shallow > /sys/power/mem_sleep`,
    steps 3 (add `processors`, `core`) and 4. Only when that holds: `states=2`, `deep`. The kernel prints what woke it

@@ -1,9 +1,20 @@
 # Hand-off
 
-## State, 24 December 2026
-Only the skeleton exists. The kernel port has been imported and sorted into layers; **there is no assembler or
-build script yet, nothing has been compiled, and the phone has not been touched.** Stopped because the owner
-restarted the laptop.
+## State, 25 December 2026
+**The kernel compiles with every driver, options checked, and fits the BOOT partition. Nothing has run on the phone,
+and nobody has touched it yet.** Build scripts and CI work (about a minute with the compiler cache).
+
+| Track | Branch | State |
+|---|---|---|
+| Sound, charging safety, driver review | `wip/audio` | merged; `AUDIO.md`, `DRIVER-REVIEW.md` |
+| Video decoding, GNSS transport | `wip/video` | merged, off until tried; `VIDEO.md`, `GPS.md` |
+| Modem | `wip/modem` | driver and daemon written, being finished |
+| Power, sleep, screen, small configuration | `wip/power` | being finished |
+| Image, flashing tools, `PREPARE-PHONE.md` | `wip/image` | packages and root file system build; QEMU test open |
+
+Each branch is read by the main session before it is merged; what could harm the phone is checked against Samsung's
+sources again. After the merges: an independent review of the whole, the full image build, then the owner's first
+steps with the phone. Lessons for laptops: `desktop-lessons/`.
 
 ## Owner's decisions (24 December 2026)
 - Base: **mainline Linux 7.3**, in place of the 21 December plan (Samsung 4.4 + Android container).
@@ -43,15 +54,18 @@ because it changes daily (about 90 commits in the four days to 2026.12.16).
 - KiteOS packages built for amd64 only: kite-wayfire, kite-cage, the Wayfire plug-ins, kite-qt-style.
   kite-git-credentials, kite-phone and kite-wifi-channels are marked amd64 too.
 
-## Next steps
-1. `kernel/assemble.sh <device>`: unpack 7.3.11; apply `kernel/patches`, `socs/<soc>/patches`, device patches;
-   copy every `overlay/`; copy the device's chips and its own drivers to `drivers/kite/<name>` with a generated
-   Kconfig and Makefile; copy `dts/*.dtsi` and include them from exynos7885-jackpotlte.dts; merge the configuration
-   (base, SoC, chips, device). It replaces the port's `mainline/overlay.sh`. Needs a `device.conf` (SoC, chips, DTB,
-   boot offsets), not written yet.
-2. A check that fails when a requested SoC, chip or device option is missing from the final .config.
-3. GitHub Actions: cross build with ccache, then uniLoader and boot.img as artifacts.
-4. With a green build, parallel tracks: modem driver and daemon; sleep and power; Debian 13 arm64 image with KiteOS
-   and flashing steps; call sound, headset and earpiece; review of the imported drivers and a smaller configuration
-   (the base still carries Waydroid, server networking and debugging options).
-5. Phone preparation list for the owner: back up EFS, modem and PARAM **before anything else is flashed**.
+- **Vendor files:** the phone's stock firmware has no VENDOR partition; they are in SYSTEM under `vendor/` (seen in a
+  dump of A530FXXULCUK6). Where a document here says "VENDOR partition", look there too. LineageOS 18.1 lays the
+  partitions out differently.
+- Samsung's reserved memory areas that the port had left to Linux are in `exynos7885-jackpotlte-memory.dtsi`.
+
+## To do after the merges
+1. Independent review of the merged tree (also not read by anyone yet: the SCSC Wi-Fi code, e.g. the array on the stack
+   sized by `num_rings` in `nl80211_vendor.c`; most of ABOX; the USB PHY).
+2. Full image from main, QEMU test, sizes.
+3. `PREPARE-PHONE.md` checked by the main session, then the owner backs up EFS, modem and PARAM **before anything else
+   changes**, and follows it.
+4. First start on the phone, then the test plans in this order: battery temperature, first hour of charging (watched),
+   screen, touch, Wi-Fi, sound, sleep, modem, cameras, video, GNSS.
+5. The best desktop lessons as one list for the owner.
+6. Open question to the owner: Samsung's closed GNSS program in its own folder, and may it fetch assistance data?

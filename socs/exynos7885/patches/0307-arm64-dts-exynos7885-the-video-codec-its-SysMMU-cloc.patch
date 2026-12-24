@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] arm64: dts: exynos7885: the video codec, its SysMMU, clocks
+ and power
+
+All four nodes are disabled: they are switched on by hand with
+kite-dt-switch until they have proven themselves on a phone.
+
+Addresses and interrupts: exynos7885.dtsi and exynos7885-pm-domains.dtsi of
+the SM-A530F kernel (exynos7885-dev/kernel_samsung_exynos7885,
+lineage-18.1).
+---
+
+diff --git a/arch/arm64/boot/dts/exynos/exynos7885.dtsi b/arch/arm64/boot/dts/exynos/exynos7885.dtsi
+index 0becaa1..5188e36 100644
+--- a/arch/arm64/boot/dts/exynos/exynos7885.dtsi
++++ b/arch/arm64/boot/dts/exynos/exynos7885.dtsi
+@@ -1152,6 +1152,69 @@
+ 			power-domains = <&pd 2>;
+ 			status = "disabled";
+ 		};
++
++		/*
++		 * Video codec. Everything in the MFCMSCL block, its clock
++		 * controller included, is a machine check to read while the
++		 * power domain is off. Disabled until it has run on a phone:
++		 * modprobe kite-dt-switch set=video enables these four.
++		 */
++		pd_mfcmscl: power-domain@11c84040 {
++			compatible = "samsung,exynos7885-pd";
++			reg = <0x11c84040 0x20>;
++			#power-domain-cells = <0>;
++			label = "MFCMSCL";
++			clocks = <&cmu_top CLK_DOUT_TOP_MFCMSCL_MFC>,
++				 <&cmu_top CLK_DOUT_TOP_MFCMSCL_MSCL>;
++			clock-names = "mfc", "mscl";
++			samsung,pmu-syscon = <&pmu_system_controller>;
++			kite,switch = "video";
++			status = "disabled";
++		};
++
++		cmu_mfcmscl: clock-controller@12cb0000 {
++			compatible = "samsung,exynos7885-cmu-mfcmscl";
++			reg = <0x12cb0000 0x8000>, <0x12ca0000 0x4000>;
++			reg-names = "cmu", "sysreg";
++			#clock-cells = <1>;	/* 0: MFC, 1: SysMMU */
++			clocks = <&cmu_top CLK_DOUT_TOP_MFCMSCL_MFC>,
++				 <&cmu_top CLK_DOUT_TOP_MFCMSCL_MSCL>;
++			clock-names = "mfc", "mscl";
++			power-domains = <&pd_mfcmscl>;
++			kite,switch = "video";
++			status = "disabled";
++		};
++
++		/*
++		 * SysMMU v7.2, like that of the ABOX: it reports a VM register
++		 * layout but walks the page table of the plain one, which is
++		 * also the only one the vendor driver writes.
++		 */
++		sysmmu_mfcmscl: iommu@12c50000 {
++			compatible = "samsung,exynos-sysmmu";
++			reg = <0x12c50000 0x9000>;
++			interrupts = <GIC_SPI 198 IRQ_TYPE_LEVEL_HIGH>;
++			#iommu-cells = <0>;
++			clocks = <&cmu_mfcmscl 1>;
++			clock-names = "sysmmu";
++			power-domains = <&pd_mfcmscl>;
++			samsung,sysmmu-no-vm;
++			samsung,sysmmu-stall-on-fault;
++			kite,switch = "video";
++			status = "disabled";
++		};
++
++		mfc: codec@12c30000 {
++			compatible = "samsung,exynos7885-mfc";
++			reg = <0x12c30000 0x10000>;
++			interrupts = <GIC_SPI 197 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&cmu_mfcmscl 0>;
++			clock-names = "mfc";
++			iommus = <&sysmmu_mfcmscl>;
++			power-domains = <&pd_mfcmscl>;
++			kite,switch = "video";
++			status = "disabled";
++		};
+ 	};
+ };
+ 

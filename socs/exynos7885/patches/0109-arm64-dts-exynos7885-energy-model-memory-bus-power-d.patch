@@ -15,7 +15,7 @@ seconds instead of every one while it is cool.
  1 file changed, 137 insertions(+), 12 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/exynos/exynos7885.dtsi b/arch/arm64/boot/dts/exynos/exynos7885.dtsi
-index 3b6120c..1ea1918 100644
+index 3b6120c..0becaa1 100644
 --- a/arch/arm64/boot/dts/exynos/exynos7885.dtsi
 +++ b/arch/arm64/boot/dts/exynos/exynos7885.dtsi
 @@ -96,6 +96,7 @@
@@ -305,8 +305,8 @@ index 3b6120c..1ea1918 100644
 +	};
 +
 +	pd: power-domains {
-+		/* 0: codec and scaler, 1: ISP, 2: camera, 3: GPU */
-+		compatible = "samsung,exynos7885-pd";
++		/* 0: ISP, 1: camera, 2: GPU; the codec's is pd_mfcmscl */
++		compatible = "samsung,exynos7885-pmu-domains";
 +		samsung,pmu-syscon = <&pmu_system_controller>;
 +		#power-domain-cells = <1>;
 +	};
@@ -332,7 +332,7 @@ index 3b6120c..1ea1918 100644
  			clocks = <&acpm_ipc 4>;	/* G3D */
  			operating-points-v2 = <&gpu_opp_table>;
  			#cooling-cells = <2>;
-+			power-domains = <&pd 3>;
++			power-domains = <&pd 2>;
  			status = "disabled";
  		};
  	};

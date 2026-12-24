@@ -1,7 +1,7 @@
 config EXYNOS7885_PD
-	bool "Exynos 7885 power domains"
+	bool "Exynos 7885 power domains of ISP, camera and GPU"
 	depends on ARM64 && EXYNOS_PMU && PM
 	select PM_GENERIC_DOMAINS
 	help
-	  Codec, ISP, camera and GPU domains. None is switched off until the
+	  ISP, camera and GPU domains. None is switched off until the
 	  "allow_off" parameter says so.

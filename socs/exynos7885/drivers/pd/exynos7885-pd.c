@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Power domains of the Exynos 7885: video codec and scaler, ISP, camera, GPU
+ * Power domains of the Exynos 7885: ISP, camera, GPU
  *
  * S-Boot leaves them on. Switching one off is a request to the PMU after a few
  * registers that say how its clocks and memories are to go down; its clock
  * controller forgets everything meanwhile and is put back by hand afterwards
  * (pmucal_local.c and exynos7885/pmucal_local_exynos7885.h of Samsung's 4.4
- * kernel). DISPAUD, with the display and the sound DSP, is left out: the
+ * kernel). The codec's domain is the kernel's own exynos-pm-domains.c, with the
+ * codec's clock driver; it is not touched here. DISPAUD, with the display and the sound DSP, is left out: the
  * display driver depends on what S-Boot programmed there.
  *
  * NOT TRIED ON A PHONE YET. A register of a domain without power hangs the bus,
  * so nothing is switched off until user space allows it, one bit per domain:
  *
- *	echo 8 > /sys/module/exynos7885_pd/parameters/allow_off		GPU only
+ *	echo 4 > /sys/module/exynos7885_pd/parameters/allow_off		GPU only
  */
 
 #include <linux/bits.h>
@@ -47,20 +48,23 @@ struct pd_reg {
 /* the domains are numbered from DISPAUD in every group of PMU registers */
 #define PD_CONFIGURATION(n)	(0x4020 + (n) * 0x20)
 #define PD_STATUS(n)		(0x4024 + (n) * 0x20)
+#define PD_OPTION(n)		(0x4028 + (n) * 0x20)
+#define PD_MEMORY_OPTION(n)	(0x4a28 + (n) * 0x20)
 
 struct pd_desc {
 	const char *name;
 	unsigned int index;
+	u32 option_mask;
+	u32 option;
 	const struct pd_reg *regs;
 	unsigned int num_regs;
 };
 
 /* the number in the device tree and the bit in allow_off */
 static const struct pd_desc pd_descs[] = {
-	{ "mfcmscl", 1, mfcmscl_regs, ARRAY_SIZE(mfcmscl_regs) },
-	{ "isp",     2, isp_regs,     ARRAY_SIZE(isp_regs) },
-	{ "cam",     3, cam_regs,     ARRAY_SIZE(cam_regs) },
-	{ "g3d",     4, g3d_regs,     ARRAY_SIZE(g3d_regs) },
+	{ "isp", 2, 0x3, 2, isp_regs, ARRAY_SIZE(isp_regs) },
+	{ "cam", 3, 0x3, 2, cam_regs, ARRAY_SIZE(cam_regs) },
+	{ "g3d", 4, 0x1, 1, g3d_regs, ARRAY_SIZE(g3d_regs) },
 };
 
 struct exynos7885_pd {
@@ -203,6 +207,11 @@ static int pd_power_off(struct generic_pm_domain *genpd)
 				       desc->regs[i].mask;
 	pd->valid = true;
 
+	/* pmucal_lpm_init[]: Samsung writes these two at boot */
+	regmap_update_bits(pd->pmu, PD_OPTION(desc->index),
+			   desc->option_mask, desc->option);
+	regmap_update_bits(pd->pmu, PD_MEMORY_OPTION(desc->index), 0x3, 2);
+
 	for (i = 0; i < ARRAY_SIZE(pd_off_seq); i++)
 		regmap_update_bits(pd->pmu, pd_off_seq[i].offset + 4 * desc->index,
 				   pd_off_seq[i].mask, pd_off_seq[i].value);
@@ -235,7 +244,7 @@ static const struct kernel_param_ops allow_off_ops = {
 };
 module_param_cb(allow_off, &allow_off_ops, &allow_off, 0644);
 MODULE_PARM_DESC(allow_off,
-		 "Domains that may lose power: 1 codec, 2 ISP, 4 camera, 8 GPU (untested, default 0)");
+		 "Domains that may lose power: 1 ISP, 2 camera, 4 GPU (untested, default 0)");
 
 static int exynos7885_pd_probe(struct platform_device *pdev)
 {
@@ -264,8 +273,7 @@ static int exynos7885_pd_probe(struct platform_device *pdev)
 		struct exynos7885_pd *pd = &all[i];
 		u32 status = 0;
 
-		BUILD_BUG_ON(ARRAY_SIZE(mfcmscl_regs) > PD_MAX_REGS ||
-			     ARRAY_SIZE(isp_regs) > PD_MAX_REGS ||
+		BUILD_BUG_ON(ARRAY_SIZE(isp_regs) > PD_MAX_REGS ||
 			     ARRAY_SIZE(cam_regs) > PD_MAX_REGS ||
 			     ARRAY_SIZE(g3d_regs) > PD_MAX_REGS);
 		pd->desc = &pd_descs[i];
@@ -313,7 +321,7 @@ static int exynos7885_pd_probe(struct platform_device *pdev)
 }
 
 static const struct of_device_id exynos7885_pd_of_match[] = {
-	{ .compatible = "samsung,exynos7885-pd" },
+	{ .compatible = "samsung,exynos7885-pmu-domains" },
 	{ }
 };
 
