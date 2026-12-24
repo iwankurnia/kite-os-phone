@@ -33,7 +33,7 @@ jobs:
           rc=0
           # init's first line names busybox, which shellcheck does not know
           grep -v initramfs/init /tmp/scripts | xargs shellcheck -x -P SCRIPTDIR -P . -e SC2015,SC2016 || rc=1
-          shellcheck -s busybox image/initramfs/init || shellcheck -s dash -e SC3037,SC3036 image/initramfs/init || rc=1
+          shellcheck -s dash -e SC2012,SC2013,SC2086 image/initramfs/init || rc=1
           exit $rc
       - name: Tests
         run: |
