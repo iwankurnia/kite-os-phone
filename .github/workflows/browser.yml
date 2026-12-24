@@ -23,8 +23,9 @@ jobs:
       - name: Machine
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          sudo modprobe vgem || true; ls -l /dev/dri
-          docker build -q -t browser tests/browser
+          sudo modprobe vkms; ls -l /dev/dri
+          cp kiteos/src/live/config/hooks/normal/0600-kite-layout-themes.hook.chroot tests/mobile/themes.hook
+          docker build -q -t kite-mobile-ci tests/mobile && docker build -q -t browser tests/browser
           mkdir -p out && chmod 777 out
           echo 'docker run --rm --privileged --shm-size=1g -v /dev/dri:/dev/dri -v "$PWD:/repo" -v "$PWD/out:/out" -w /repo browser "$@"' > run; chmod +x run
       - uses: actions/cache@v4

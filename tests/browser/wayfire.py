@@ -9,16 +9,16 @@ import time
 RUN = "/tmp/run"
 USER = ["setpriv", "--reuid=kite", "--regid=kite", "--clear-groups"]
 CONFIG = """[core]
-plugins = ipc ipc-rules stipc input-method-v1 window-rules
+plugins = place ipc ipc-rules stipc input-method-v1
 xwayland = false
+[place]
+mode = maximize
 [output:HEADLESS-1]
 mode = 1080x2220@60000
 scale = 3
 [input-method-v1]
 enable_text_input_v3 = true
 enable_text_input_v1 = true
-[window-rules]
-full = on created if type is "toplevel" then maximize
 """
 
 
@@ -31,7 +31,7 @@ class Wayfire:
         subprocess.run("mkdir -p -m 700 %s; chown kite:kite %s; chmod a+rw /dev/dri/*" % (RUN, RUN), shell=True, check=False)
         with open("/tmp/wayfire.ini", "w", encoding="ascii") as f:
             f.write(CONFIG)
-        nodes = sorted(n for n in os.listdir("/dev/dri") if n.startswith("renderD")) if os.path.isdir("/dev/dri") else []
+        nodes = sorted(n for n in os.listdir("/dev/dri") if n.startswith("card"))    # it allocates its screen on a card
         self.log = open(log, "a", encoding="utf-8")
         for node in nodes:
             self.process = subprocess.Popen(USER + ["wayfire", "-c", "/tmp/wayfire.ini"], stdout=self.log, stderr=self.log, env=env(
