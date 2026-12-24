@@ -133,7 +133,7 @@ class TextSize(host.PhonePage):
     def build(self):
         steps = [v for v, _w in SIZES]
         now = min(range(len(steps)), key=lambda i: abs(steps[i] - Page.scale()))
-        self.words = km.Label(SIZES[now][1], "km-row-second", xalign=0.5)
+        self.words = km.Label(SIZES[now][1], xalign=0.5, use="value")
         slider = km.SliderRow("Size", now, 0, len(steps) - 1, 1, self.on_size)
         slider.slider.set_digits(0)
         sample = km.Card(km.Row("Ayu Lestari", "Sent the photos from Saturday", icon=km.Avatar("Ayu Lestari", 40),

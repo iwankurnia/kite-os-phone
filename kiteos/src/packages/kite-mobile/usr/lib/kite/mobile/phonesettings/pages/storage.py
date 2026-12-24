@@ -21,8 +21,8 @@ class _Row(desktop.Row):
         super().__init__(title, subtitle, icon, None, on_activate, lines=1, value="")
         words = self.title.get_parent()
         words.pack_start(self.bar, False, False, 0)
-        self.bar.set_margin_top(6)
-        self.bar.set_margin_bottom(4)
+        self.bar.set_margin_top(km.SMALL)
+        self.bar.set_margin_bottom(km.HAIR)
 
     def set_size(self, n, fraction, counting=False):
         words = desk.size_words(n)
@@ -40,7 +40,7 @@ class Page(desk.Page):
         self.crumbs.hide()
         self.volumes, self.volume_handlers = Gio.VolumeMonitor.get(), []
         self.cards = km.Card()
-        self.card_box = host.body(km.Section("Memory card and USB"), self.cards)
+        self.card_box = host.section("Memory card and USB", self.cards)
         self.overview.pack_start(self.card_box, False, False, 0)
         self.overview.reorder_child(self.card_box, 1)
         self.anchor("card", self.card_box)

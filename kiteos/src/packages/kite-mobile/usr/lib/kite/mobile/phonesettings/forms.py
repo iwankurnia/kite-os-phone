@@ -8,6 +8,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
 import kitemobile as km  # noqa: E402
+import kiteui  # noqa: E402
 
 from .words import phone_words  # noqa: E402
 
@@ -54,12 +55,11 @@ class Form(Asking):
         self.ok = km.BigButton(ok, self._ok)
         super().__init__(parent, title, foot=self.ok)
         self.fields, self.rules, self.check, self.keep_open = {}, [], None, None
-        self.problem = km.Label("", "km-problem", lines=6)
+        self.problem = km.Label("", "km-problem", lines=6, use="second")
         self.problem.set_no_show_all(True)
         self.touched = False
         if intro:
             self.page.add(km.Label(phone_words(intro), "km-form-intro", lines=12))
-        self.page.column.set_spacing(14)
 
     # -- fields
     def _put(self, key, read, write, parts, show_when, choice=None):
@@ -199,7 +199,7 @@ class Form(Asking):
 
 
 def _hint(text):
-    return km.Label(phone_words(text), "km-hint", lines=8)
+    return km.Label(phone_words(text), lines=8, use="second")
 
 
 MOST = 60                       # rows shown at once; typing finds the others
@@ -211,7 +211,7 @@ def choose_from_list(parent, title, items, current=None, placeholder="Search"):
     asking = Asking(parent, title, top=search)
     card = km.Card()
     more = _hint("")
-    nothing = km.Label("Nothing found", "km-row-second", lines=2, xalign=0.5)
+    nothing = km.Label("Nothing found", lines=2, xalign=0.5, use="second")
     nothing.set_no_show_all(True)
     known = [(item, label, ("%s %s" % (label, item)).lower()) for item, label in items]
 
@@ -222,11 +222,8 @@ def choose_from_list(parent, title, items, current=None, placeholder="Search"):
             found.sort(key=lambda f: f[0] != current)
         card.clear()
         for item, label in found[:MOST]:
-            tick = km.Label("")
-            if item == current:
-                import kiteui
-                tick = kiteui.add_class(kiteui.icon_image("object-select-symbolic", 20), "km-tick")
-            card.add_row(km.Row(label, control=tick, chevron=False, on_activate=lambda i=item: asking.done(i)))
+            mark = kiteui.add_class(kiteui.icon_image("object-select-symbolic", km.MINOR), "km-tick") if item == current else None
+            card.add_row(km.Row(label, control=mark, chevron=False, on_activate=lambda i=item: asking.done(i)))
         card.show_all()
         card.set_visible(bool(found))
         nothing.set_visible(not found)
@@ -243,7 +240,7 @@ def keep_or_revert(parent, title, text, seconds=15, keep="Keep", revert="Go back
     """True only when the person says keep within SECONDS."""
     sheet = km.Sheet(parent, title, close_button=False, text=text % seconds if "%d" in text else text)
     words = next((w for w in sheet.body.get_children() if isinstance(w, Gtk.Label)), None)
-    buttons = Gtk.Box(spacing=12, homogeneous=True)
+    buttons = Gtk.Box(spacing=km.GAP, homogeneous=True)
     buttons.pack_start(km.BigButton(revert, lambda: sheet.close(False), kind="plain"), True, True, 0)
     buttons.pack_start(km.BigButton(keep, lambda: sheet.close(True)), True, True, 0)
     sheet.set_foot(buttons)

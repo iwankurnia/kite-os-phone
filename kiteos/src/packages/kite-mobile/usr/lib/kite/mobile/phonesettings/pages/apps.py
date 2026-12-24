@@ -9,7 +9,8 @@ what KiteOS can really forbid it; the default and the start-up apps.
                                   app has the rights of the person who starts it, and the page says so"""
 import kitemobile as km
 import kiteui
-from gi.repository import GLib, Gtk
+from gi.repository import GLib
+from phoneparts import pair
 
 from .. import appinfo, desktop, host, life
 
@@ -36,7 +37,7 @@ class Page(host.PhonePage):
                                                     on_activate=lambda: self.push(Startup(self.window)))))
         self.search = km.SearchField("Search apps", lambda _t: self.refill())
         self.anchor("background", self.list)
-        self.nothing = km.Label("Nothing found", "km-row-second", xalign=0.5)
+        self.nothing = km.Label("Nothing found", xalign=0.5, use="second")
         self.nothing.set_no_show_all(True)
         return host.body(first, km.Section("All apps"), self.search, self.list, self.nothing)
 
@@ -104,7 +105,7 @@ class Page(host.PhonePage):
             self.making = GLib.idle_add(more, priority=GLib.PRIORITY_LOW)
 
     def add(self, app):
-        row = km.Row(app.name, self.words(app.id), icon=life.icon(app.id, 36), icon_size=36,
+        row = km.Row(app.name, self.words(app.id), icon=life.icon(app.id),
                      on_activate=lambda: self.push(App(self.window, app.id)))
         self.lines[app.id] = row
         self.list.add_row(row)
@@ -124,22 +125,11 @@ class App(host.PhonePage):
     def build(self):
         self.source = appinfo.source(self.app)
         name = self.name = life.name(self.app)
-        head = Gtk.Box(spacing=16)
-        kiteui.add_class(head, "km-app-head")
-        head.pack_start(life.icon(self.app, 64), False, False, 0)
-        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        words.set_valign(Gtk.Align.CENTER)
-        words.pack_start(km.Label(name, "km-app-name", lines=2), False, False, 0)
-        words.pack_start(km.Label(self.source.words, "km-row-second", lines=2), False, False, 0)
-        self.status = km.Label("", "km-row-second", lines=2)
-        words.pack_start(self.status, False, False, 0)
-        head.pack_start(words, True, True, 0)
-
-        buttons = Gtk.Box(spacing=12, homogeneous=True)
+        head = host.Head(life.icon(self.app, km.TILE), name, self.source.words, "")
+        self.status = head.lines[1]
         self.start = km.BigButton("Open", self.on_open)
         self.stop = km.BigButton("Stop", self.on_stop, kind="plain")
-        buttons.pack_start(self.stop, True, True, 0)
-        buttons.pack_start(self.start, True, True, 0)
+        buttons = pair(self.stop, self.start)
 
         self.choices, choices = {}, km.Card()
         for policy, title, text, cost in life.POLICIES:
@@ -149,14 +139,14 @@ class App(host.PhonePage):
             self.choices[policy] = (row, mark, title)
             choices.add_row(row)
         self.shared = host.note("")
-        self.background = host.body(km.Section("In the background"), choices, self.shared)
+        self.background = host.section("In the background", choices, self.shared)
 
         self.use = km.Row("Battery", "", icon="battery-symbolic", on_activate=lambda: self.window.show_page("battery/use"))
         self.memory = km.Row("Memory", "", icon="media-flash-symbolic", lines=4)
-        self.usage = host.body(km.Section("Today"), km.Card(self.use, self.memory))
+        self.usage = host.section("Today", km.Card(self.use, self.memory))
 
         self.allowed = km.Card()
-        self.allowed_box = host.body(km.Section("May use"), self.allowed, host.note(self.source.limits))
+        self.allowed_box = host.section("May use", self.allowed, host.note(self.source.limits))
         self.fill_allowed()
 
         last = km.Card()
@@ -343,7 +333,7 @@ class Startup(host.PhonePage):
         for entry in entries:
             self.list.add_row(km.SwitchRow(entry["name"], entry["comment"], entry["enabled"],
                                            lambda on, f=entry["file"]: self.set(f, on),
-                                           icon=kiteui.icon_image(entry["icon"], 32)))
+                                           icon=kiteui.icon_image(entry["icon"], km.APP)))
         self.list.show_all()
         self.host.set_state("ready") if entries else self.host.set_state(
             "empty", "Nothing starts by itself", "Only KiteOS does.", icon="media-playback-start-symbolic")

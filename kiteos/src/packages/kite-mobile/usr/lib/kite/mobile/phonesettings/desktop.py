@@ -49,7 +49,7 @@ class Row(km.Row):
     here: a button becomes the row itself, several become a sheet, a slider goes
     under the words with its value beside them."""
 
-    def __init__(self, title, subtitle=None, icon=None, control=None, on_activate=None, icon_size=24, **how):
+    def __init__(self, title, subtitle=None, icon=None, control=None, on_activate=None, icon_size=km.ICON, **how):
         self.kite_control = control                 # it lives as long as the row, also when it is not in it
         buttons, scale, labels, spinners = [], None, [], []
         if control is not None and on_activate is None:
@@ -71,7 +71,8 @@ class Row(km.Row):
             for spinner in spinners:
                 spinner.get_parent().remove(spinner)
                 spinner.set_valign(Gtk.Align.CENTER)
-                self.get_child().pack_end(spinner, False, False, 0)
+                spinner.set_margin_end(km.MARGIN)
+                self.line.pack_end(spinner, False, False, 0)
         elif scale is not None and len(_parts(control)) > 1:
             if scale.get_parent() is not None:
                 scale.get_parent().remove(scale)
@@ -118,9 +119,9 @@ class Row(km.Row):
             return
         words = self.title.get_parent()
         words.remove(self.title)
-        line = Gtk.Box(spacing=12)
+        line = Gtk.Box(spacing=km.GAP)
         line.pack_start(self.title, True, True, 0)
-        value = km.Label(labels[0].get_text(), "km-row-value", xalign=1.0)
+        value = km.Label(labels[0].get_text(), "km-row-value", xalign=1.0, use="value")
         labels[0].connect("notify::label", lambda *_: value.set_text(labels[0].get_text()))
         line.pack_end(value, False, False, 0)
         words.pack_start(line, False, False, 0)
@@ -148,6 +149,20 @@ def label(text="", *classes, **how):
             which.set_text(wanted)
     made.connect("notify::label", changed)
     return made
+
+
+def _note(text):
+    """Small words under a card, in a phone's words now and later."""
+    made = km.Label(phone_words(text), lines=12, use="second")
+    made.connect("notify::label", lambda which, _w: _again(which))
+    made.kite_note = True
+    return made
+
+
+def _again(which):
+    now = which.get_text()
+    if phone_words(now) != now:
+        which.set_text(phone_words(now))
 
 
 def _worded(name):
@@ -185,8 +200,12 @@ def _exchange():
             module.FormDialog = forms.Form
     widgets = sys.modules.get("kitesettings.widgets")
     if widgets is not None:
+        from . import host
         widgets.choose_from_list = forms.choose_from_list
         widgets.keep_or_revert = forms.keep_or_revert
+        widgets.column = lambda *children, spacing=0: host.body(*children)      # the grid's distances
+        widgets.section = lambda title, *children: host.section(phone_words(title), *children)
+        widgets.note = lambda text: _note(text)
 
 
 def module(name):

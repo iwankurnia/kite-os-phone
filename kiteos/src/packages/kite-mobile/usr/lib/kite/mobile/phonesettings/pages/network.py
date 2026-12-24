@@ -80,7 +80,7 @@ class Page(desk.Page):
             end = Gtk.Spinner()
             end.start()
         elif point["secure"] and not point["active"]:
-            end = kiteui.add_class(kiteui.icon_image("network-wireless-encrypted-symbolic", 16), "km-quiet")
+            end = kiteui.add_class(kiteui.icon_image("network-wireless-encrypted-symbolic", km.MINOR), "km-quiet")
         more = (lambda: self.network_menu(wifi, ssid)) if point["saved"] and not point["active"] else None
         row = km.Row(ssid, words, icon=net.strength_icon(point["strength"]), control=end, on_activate=act, menu=more,
                      chevron=point["active"] and more is None)

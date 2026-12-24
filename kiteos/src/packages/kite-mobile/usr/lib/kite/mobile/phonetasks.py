@@ -24,6 +24,8 @@ import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
 from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
+from phoneparts import note  # noqa: E402
+
 PROCESSES_S, PERFORMANCE_S = 3, 1
 HISTORY = 60
 TOUCHED_S = 3.0                 # rows keep their places so long after a finger was on the list
@@ -277,8 +279,7 @@ class TaskManager(km.PhoneWindow):
         self.list.set_visible(bool(self.lines))
 
     def make_row(self, group):
-        icon = kiteui.icon_image(group["icon"] or "application-x-executable-symbolic", 32 if group["icon"] else 24)
-        icon.set_size_request(32, -1)                   # small symbols and large pictures: the words start on one line
+        icon = kiteui.icon_image(group["icon"] or "application-x-executable-symbolic", km.APP if group["icon"] else km.ICON)
         return km.Row(group["name"], " ", icon=icon, value=" ", chevron=False,
                       on_activate=lambda k=group["key"]: self.open_task(k), lines=1)
 
@@ -348,8 +349,8 @@ class TaskManager(km.PhoneWindow):
         button.set_sensitive(group["endable"])
         sheet.set_foot(button)
         if not group["endable"]:
-            sheet.add(km.Label("KiteOS needs it: it cannot be ended here." if group["kind"] != "system" else
-                               "Only an administrator can end it.", "km-hint", lines=3))
+            sheet.add(note("KiteOS needs it: it cannot be ended here." if group["kind"] != "system" else
+                               "Only an administrator can end it."))
         sheet.open()
 
     def end_task(self, group):
@@ -402,7 +403,7 @@ class TaskManager(km.PhoneWindow):
     def make_performance(self):
         page = km.Page("Performance")
         self.tiles, self.facts, self.chosen, self.before = {}, {}, None, {}
-        self.grid = Gtk.Grid(column_homogeneous=True, row_homogeneous=True, column_spacing=12, row_spacing=12)
+        self.grid = Gtk.Grid(column_homogeneous=True, row_homogeneous=True, column_spacing=km.GAP, row_spacing=km.GAP)
         data, self.iface = self.data, None
         self.disk = data.root_disk()
         items = [("cpu", "Processor"), ("memory", "Memory"), ("disk", "Storage")]
@@ -418,10 +419,10 @@ class TaskManager(km.PhoneWindow):
             items.append(("battery", "Battery"))
         for i, (key, title) in enumerate(items):
             tile = Gtk.ToggleButton()
-            kiteui.add_class(tile, "km-tile")
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-            value, spark = km.Label("", "km-row-second"), Graph(small=True)
-            box.pack_start(km.Label(title, "km-tile-title"), False, False, 0)
+            kiteui.add_class(tile, "km-gauge")
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=km.HAIR)
+            value, spark = km.Label("", use="second"), Graph(small=True)
+            box.pack_start(km.Label(title), False, False, 0)
             box.pack_start(value, False, False, 0)
             box.pack_start(spark, True, True, 0)
             tile.add(box)
@@ -429,17 +430,17 @@ class TaskManager(km.PhoneWindow):
             self.grid.attach(tile, i % 2, i // 2, 1, 1)
             self.tiles[key] = {"tile": tile, "value": value, "spark": spark, "title": title, "stats": [], "scale": 100.0,
                                "caption": "", "top": "100 %", "text": ""}
-        self.big_title = km.Label("", "km-section-title")
+        self.big_title = km.Label("", use="head")
         self.big = Graph()
-        self.caption, self.top = km.Label("", "km-row-second"), km.Label("", "km-row-second", xalign=1.0)
-        line = Gtk.Box(spacing=12)
+        self.caption, self.top = km.Label("", use="second"), km.Label("", use="second", xalign=1.0)
+        line = Gtk.Box(spacing=km.GAP)
         line.pack_start(self.caption, True, True, 0)
         line.pack_end(self.top, False, False, 0)
-        frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=km.SMALL)
         for part in (self.big_title, line, self.big):
             frame.pack_start(part, False, False, 0)
         self.stats = km.Card()
-        page.add(self.grid, kiteui.card_box(frame, padding=16), self.stats)
+        page.add(self.grid, kiteui.card_box(frame, padding=km.MARGIN), self.stats)
         self.busy = False
         self.choose("cpu")
         return page
@@ -545,14 +546,13 @@ class TaskManager(km.PhoneWindow):
             return page.set_state("empty", "Nothing starts by itself", "Only KiteOS does.", icon="media-playback-start-symbolic")
         own, needed = km.Card(), km.Card()
         for entry in entries:
-            icon = kiteui.icon_image(entry["icon"] or "application-x-executable-symbolic", 32)
-            icon.set_size_request(32, -1)
+            icon = kiteui.icon_image(entry["icon"] or "application-x-executable-symbolic", km.APP)
             if entry["essential"]:
                 needed.add_row(km.Row(entry["name"], entry["comment"] or None, icon=icon, value="Needed"))
             else:
                 own.add_row(km.SwitchRow(entry["name"], entry["comment"] or None, entry["enabled"],
                                          lambda on, f=entry["file"]: self.data.set_startup(f, on), icon=icon))
-        page.add(km.Label("They start with the phone and then pause. Fewer leaves more memory free.", "km-hint", lines=3))
+        page.add(note("They start with the phone and then pause. Fewer leaves more memory free."))
         if own.get_children():
             own.set_sensitive(not self.admin)
             page.add(own)

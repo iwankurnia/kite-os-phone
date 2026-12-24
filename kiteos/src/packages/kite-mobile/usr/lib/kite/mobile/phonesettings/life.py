@@ -51,7 +51,7 @@ def name(app_id):
     return last[:1].upper() + last[1:] or "An app"
 
 
-def icon(app_id, size=36):
+def icon(app_id, size=32):
     """The app's own picture."""
     import kiteui
     from gi.repository import Gtk

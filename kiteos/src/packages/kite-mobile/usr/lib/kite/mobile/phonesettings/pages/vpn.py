@@ -16,7 +16,7 @@ class Page(desk.Page):
         add = km.Card(self.import_row,
                       self.row("wireguard", "With the keys and the server from your VPN provider", icon="list-add-symbolic",
                                on_activate=lambda: self.on_wireguard(None)))
-        self.add_section = host.body(km.Section("Add a VPN"), add)
+        self.add_section = host.section("Add a VPN", add)
         return host.body(self.message, self.list_section, self.add_section)
 
     def shown(self):

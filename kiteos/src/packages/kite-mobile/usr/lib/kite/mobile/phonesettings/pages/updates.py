@@ -53,7 +53,7 @@ class Page(host.PhonePage):
 
     def build(self):
         self.monitor = None
-        self.head = km.Row("", "", icon="system-software-update-symbolic", icon_size=28, lines=3)
+        self.head = km.Row("", "", icon="system-software-update-symbolic", lines=3)
         self.debian = self.keep("waiting", km.Row("From Debian", "", icon="package-x-generic-symbolic", lines=3))
         self.flathub = km.Row("From Flathub", "", icon="view-app-grid-symbolic", lines=3)
         security = self.keep("security", km.Row(

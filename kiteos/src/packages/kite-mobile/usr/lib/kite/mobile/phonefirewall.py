@@ -14,13 +14,11 @@ import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
 from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
+from phoneparts import note, pair  # noqa: E402
+
 PAGES = ("overview", "networks", "allowed", "blocked", "settings", "mobile")
 WHAT = {"private": "Private: devices here can find this phone", "public": "Public: nothing here can connect to this phone",
         "shared": "Hotspot: shares this phone's connection"}
-
-
-def note(text):
-    return km.Label(text, "km-hint", lines=8)
 
 
 class Firewall(km.PhoneWindow):
@@ -95,15 +93,15 @@ class Firewall(km.PhoneWindow):
     # -- Overview
     def fill_overview(self, page):
         on = self.on
-        mark = kiteui.icon_image("security-high-symbolic" if on else "security-low-symbolic", 28)
-        mark.set_size_request(48, 48)
+        mark = kiteui.icon_image("security-high-symbolic" if on else "security-low-symbolic", km.ICON)
+        mark.set_size_request(km.TARGET, km.TARGET)
         kiteui.add_class(mark, "km-shield", None if on else "off")
-        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=km.HAIR)
         words.set_valign(Gtk.Align.CENTER)
-        words.pack_start(km.Label("You're protected" if on else "The firewall is off", "km-hero-title", lines=2), False, False, 0)
+        words.pack_start(km.Label("You're protected" if on else "The firewall is off", lines=2, use="head"), False, False, 0)
         switch = km.Switch(on, "Firewall")
         switch.connect("state-set", self.on_switch)
-        head = Gtk.Box(spacing=16)
+        head = Gtk.Box(spacing=km.MARGIN)
         head.pack_start(mark, False, False, 0)
         head.pack_start(words, True, True, 0)
         head.pack_end(switch, False, False, 0)
@@ -112,10 +110,10 @@ class Firewall(km.PhoneWindow):
             "%d app%s allowed" % (allowed, "" if allowed == 1 else "s") if allowed else "No apps allowed",
             "%d blocked since the phone started" % tried if tried else "nothing blocked since the phone started")
             if on else "Anything on the networks you join can connect to the apps on this phone.")
-        hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=km.GAP)
         hero.pack_start(head, False, False, 0)
-        hero.pack_start(km.Label(line, "km-row-second", lines=6), False, False, 0)
-        parts = [kiteui.card_box(hero, padding=16)]
+        hero.pack_start(km.Label(line, lines=6, use="second"), False, False, 0)
+        parts = [kiteui.card_box(hero, padding=km.MARGIN)]
         if self.state.get("error"):
             parts.append(km.Card(km.Row("The rules could not be loaded", "The ones before are still in use: %s"
                                         % self.state["error"], icon="dialog-warning-symbolic", lines=4)))
@@ -161,16 +159,15 @@ class Firewall(km.PhoneWindow):
     def trust(self, conn):
         """Once for each network, as when joining one."""
         name = conn.get("name") or conn["device"]
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        box.pack_start(km.Label("Do you trust %s?" % name, "km-hero-title", lines=3), False, False, 0)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=km.SMALL)
+        box.pack_start(km.Label("Do you trust %s?" % name, lines=3, use="head"), False, False, 0)
         box.pack_start(km.Label("Private at home or at work: your printer and your computers can find this phone. Public in "
-                                "cafés, hotels and airports.", "km-row-second", lines=6), False, False, 0)
-        buttons = Gtk.Box(spacing=12, homogeneous=True)
-        buttons.set_margin_top(4)
-        buttons.pack_start(km.BigButton("Public", lambda: self.set_network(conn["uuid"], "public"), kind="plain"), True, True, 0)
-        buttons.pack_start(km.BigButton("Private", lambda: self.set_network(conn["uuid"], "private")), True, True, 0)
+                                "cafés, hotels and airports.", lines=6, use="second"), False, False, 0)
+        buttons = pair(km.BigButton("Public", lambda: self.set_network(conn["uuid"], "public"), kind="plain"),
+                       km.BigButton("Private", lambda: self.set_network(conn["uuid"], "private")))
+        buttons.set_margin_top(km.SMALL)
         box.pack_start(buttons, False, False, 0)
-        return kiteui.add_class(kiteui.card_box(box, padding=16), "km-ask")
+        return kiteui.add_class(kiteui.card_box(box, padding=km.MARGIN), "km-ask")
 
     # -- Networks
     def network_line(self, uuid, name, kind, profile):
@@ -270,8 +267,7 @@ class Firewall(km.PhoneWindow):
         if entry.get("app"):
             icon, act = self.picture(entry.get("label"), entry["app"]), None if allowed else lambda: self.allow(entry)
         else:
-            icon, act = kiteui.icon_image("network-error-symbolic", 24), None
-            icon.set_size_request(32, -1)
+            icon, act = kiteui.icon_image("network-error-symbolic", km.ICON), None
         return km.Row(self.base.entry_title(entry), words, icon=icon, value="Allowed" if allowed else None,
                       on_activate=act, lines=3)
 
@@ -368,8 +364,8 @@ class Firewall(km.PhoneWindow):
         card = km.Card()
         for _k, _l, name, app, icon in sorted(rows, key=lambda r: r[:2]):
             image = Gtk.Image.new_from_gicon(icon, Gtk.IconSize.DND) if icon is not None else \
-                kiteui.icon_image("application-x-executable", 32)
-            image.set_pixel_size(32)
+                kiteui.icon_image("application-x-executable", km.APP)
+            image.set_pixel_size(km.APP)
             row = km.SwitchRow(name, active=app not in kept, icon=image)
             row.switch.connect("notify::active", self.on_mobile, app, name)
             card.add_row(row)

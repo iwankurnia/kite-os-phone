@@ -23,14 +23,11 @@ import kiteui  # noqa: E402
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
 import phonefit as fit  # noqa: E402
+from phoneparts import Head, body, note  # noqa: E402
 
 TABS = {"discover": "home", "categories": "home", "installed": "installed", "storage": "storage", "updates": "updates"}
 FIRST = 24                      # rows of a long list made at once
 SHOT_HEIGHT = 320
-
-
-def note(text):
-    return km.Label(text, "km-hint", lines=10)
 
 
 def offline():
@@ -275,9 +272,9 @@ class Store(km.PhoneWindow):
         why = "The phone is offline." if offline() else "Try again in a moment."
         sheet = km.Sheet(self, job.failed, text=why)
         if log:
-            words = km.Label(log[-1500:], "km-row-second", "kite-mono", lines=40)
+            words = km.Label(log[-1500:], "kite-mono", lines=40, use="second")
             words.set_selectable(True)
-            sheet.add(kiteui.card_box(words, padding=16))
+            sheet.add(kiteui.card_box(words, padding=km.MARGIN))
         sheet.set_foot(km.BigButton("Try again", lambda: (sheet.close(), self.jobs.add(Job(
             job.key, job.title, job.done, job.failed, job.steps, job.icon, job.ping)))))
         sheet.open()
@@ -316,8 +313,8 @@ class Store(km.PhoneWindow):
     def app_row(self, row):
         """An app in a list: what it is, whether it fits, and how it stands with it."""
         words = row.get("summary") or ""
-        made = km.Row(row.get("title") or row.get("name") or row["pkg"], words, icon=self.picture(row.get("icon"), 40),
-                      icon_size=40, value="", on_activate=lambda: self.push(AppPage(self, row)))
+        made = km.Row(row.get("title") or row.get("name") or row["pkg"], words, icon=self.picture(row.get("icon"), km.APP),
+                      value="", on_activate=lambda: self.push(AppPage(self, row)))
 
         def follow(job=None):
             job = job or self.jobs.find(row["pkg"])
@@ -362,11 +359,9 @@ class Store(km.PhoneWindow):
         self.extras_words, self.extras = km.Section("KiteOS extras"), km.Card()
         self.kinds_words, self.kinds = km.Section("Categories"), km.Card()
         for cat, title, text, icon in self.data.CATEGORY_GROUPS:
-            self.kinds.add_row(km.Row(title, text, icon=icon, icon_size=32,
+            self.kinds.add_row(km.Row(title, text, icon=icon, icon_size=km.APP,
                                       on_activate=lambda c=cat, t=title: self.open_category(c, t)))
-        self.front = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        for widget in (self.shelf_words, self.shelf, self.kinds_words, self.kinds, self.extras_words, self.extras):
-            self.front.pack_start(widget, False, False, 0)
+        self.front = body(self.shelf_words, self.shelf, self.kinds_words, self.kinds, self.extras_words, self.extras)
         self.found = km.Card()
         self.found_words = note("")
         for widget in (self.found, self.found_words):
@@ -420,7 +415,7 @@ class Store(km.PhoneWindow):
             else:
                 self.jobs.add(Job(pkg, "Installing %s" % name, "%s is installed" % name, "%s was not installed" % name,
                                   [[self.data.KITE_UPDATE, "--add", pkg]], icon, ping=False))
-        return km.Row(name, text, icon=icon, icon_size=32, value="Installed" if have else None, on_activate=act)
+        return km.Row(name, text, icon=icon, icon_size=km.APP, value="Installed" if have else None, on_activate=act)
 
     def fetch_catalogue(self):
         self.home_page.set_state("loading", "Fetching the list of apps", "About 10 MB, from Debian and Flathub.")
@@ -555,8 +550,8 @@ class Store(km.PhoneWindow):
 
         def make(app):
             where = " On the memory card." if app["moved"] else ""
-            row = km.Row(app["name"], (app.get("summary") or app["pkg"]) + where, icon=self.picture(app.get("icon"), 40),
-                         icon_size=40, value=self.data.size_text(app["size"]), on_activate=lambda: self.push(AppPage(self, app)))
+            row = km.Row(app["name"], (app.get("summary") or app["pkg"]) + where, icon=self.picture(app.get("icon"), km.APP),
+                         value=self.data.size_text(app["size"]), on_activate=lambda: self.push(AppPage(self, app)))
             return row
         self.fill_list(self.inst_list, rows, make)
 
@@ -575,8 +570,8 @@ class Store(km.PhoneWindow):
         row = km.Row(title, self.data.usage_text(usage) if usage else text, icon=icon)
         if usage:
             meter = km.Meter(used, "%s, %d per cent full" % (title, used * 100))
-            meter.set_margin_top(8)
-            meter.set_margin_bottom(4)
+            meter.set_margin_top(km.SMALL)
+            meter.set_margin_bottom(km.HAIR)
             row.subtitle.get_parent().pack_start(meter, False, False, 0)
         return row
 
@@ -599,13 +594,13 @@ class Store(km.PhoneWindow):
             apps = km.Card()
             for app in moved:
                 apps.add_row(km.Row(app["name"], "All of it" if set(app["moved"]) == {"app", "data"} else "Part of it",
-                                    icon=self.picture(app.get("icon"), 40), icon_size=40, value=self.data.size_text(app["size"]),
+                                    icon=self.picture(app.get("icon"), km.APP), value=self.data.size_text(app["size"]),
                                     on_activate=lambda a=app: self.push(AppPage(self, a))))
             page.add(km.Section("Apps on the card"), apps)
         if ready:
             folders = km.Card()
             for item in self.data.moved_folders(found["moved"], self.user):
-                folders.add_row(km.Row(os.path.basename(item["path"]), item["path"], icon="folder", icon_size=32,
+                folders.add_row(km.Row(os.path.basename(item["path"]), item["path"], icon="folder", icon_size=km.APP,
                                        on_activate=lambda p=item["path"]: self.folder_menu(p)))
             folders.add_row(km.Row("Keep a folder on the card", "Photos or videos, for example", icon="list-add-symbolic",
                                    on_activate=self.move_folder))
@@ -615,7 +610,7 @@ class Store(km.PhoneWindow):
             if big:
                 apps = km.Card()
                 for app in big:
-                    apps.add_row(km.Row(app["name"], None, icon=self.picture(app.get("icon"), 40), icon_size=40,
+                    apps.add_row(km.Row(app["name"], None, icon=self.picture(app.get("icon"), km.APP),
                                         value=self.data.size_text(app["size"]), on_activate=lambda a=app: self.move_app(a)))
                 page.add(km.Section("Could move to the card"), apps)
         page.add(note("An app on the card starts a little slower. Apps from Flathub stay on the phone."))
@@ -756,8 +751,8 @@ class Store(km.PhoneWindow):
     def update_row(self, key, name, icon, old, new, steps):
         def act():
             self.jobs.add(Job(key, "Updating %s" % name, "%s is updated" % name, "%s was not updated" % name, steps, icon))
-        row = km.Row(name, "%s to %s" % (old, new) if old and new else new or "Newer version", icon=self.picture(icon, 40),
-                     icon_size=40, value="Update", on_activate=act, chevron=False)
+        row = km.Row(name, "%s to %s" % (old, new) if old and new else new or "Newer version", icon=self.picture(icon, km.APP),
+                     value="Update", on_activate=act, chevron=False)
 
         def follow(job=None):
             job = job or self.jobs.find(key)
@@ -854,20 +849,12 @@ class AppPage(km.Page):
         super().__init__("", foot=self.main)
         self.choices = [self.row] + ([dict(row["alt"])] if row.get("alt") else [])
         self.sizes, self.turn = {}, 0
-        head = Gtk.Box(spacing=16)
-        self.picture = Gtk.Box()
-        head.pack_start(self.picture, False, False, 0)
-        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        words.set_valign(Gtk.Align.CENTER)
-        self.name = km.Label("", "km-app-name", lines=3)
-        self.about = km.Label("", "km-row-second", lines=3)
-        words.pack_start(self.name, False, False, 0)
-        words.pack_start(self.about, False, False, 0)
-        head.pack_start(words, True, True, 0)
+        head = self.head_part = Head(None, "", "")
+        self.name, self.about = head.name, head.lines[0]
         self.tags = kiteui.Wrap()
         self.meter = km.Meter(0.0)
         self.meter.set_no_show_all(True)
-        self.shots_box = Gtk.Box(spacing=12)
+        self.shots_box = Gtk.Box(spacing=km.GAP)
         self.shots = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.EXTERNAL, vscrollbar_policy=Gtk.PolicyType.NEVER)
         self.shots.add(self.shots_box)
         self.shots.set_no_show_all(True)
@@ -880,10 +867,7 @@ class AppPage(km.Page):
 
     def show_row(self):
         row = self.row
-        for child in self.picture.get_children():
-            child.destroy()
-        self.picture.pack_start(self.store.picture(row.get("icon"), 72), False, False, 0)
-        self.picture.show_all()
+        self.head_part.set_picture(self.store.picture(row.get("icon"), km.TILE))
         self.name.set_text(row.get("title") or row.get("name") or row["pkg"])
         self.about.set_text(row.get("summary") or "")
         self.about.set_visible(bool(row.get("summary")))

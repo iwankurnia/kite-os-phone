@@ -21,17 +21,9 @@ class Page(host.PhonePage):
 
     def build(self):
         self.working = False
-        head = Gtk.Box(spacing=14)
-        kiteui.add_class(head, "km-app-head")
-        self.mark = kiteui.icon_image("content-loading-symbolic", 40)
-        head.pack_start(self.mark, False, False, 0)
-        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        words.set_valign(Gtk.Align.CENTER)
-        self.title_words = km.Label("Looking at the parts…", "km-app-name", lines=3)
-        self.line = km.Label("", "km-row-second", lines=5)
-        words.pack_start(self.title_words, False, False, 0)
-        words.pack_start(self.line, False, False, 0)
-        head.pack_start(words, True, True, 0)
+        self.mark = kiteui.add_class(kiteui.icon_image("content-loading-symbolic", km.PICTURE), "km-mark")
+        head = host.Head(self.mark, "Looking at the parts…", "")
+        self.title_words, self.line = head.name, head.lines[0]
         self.list = self.keep("parts", km.Card())
         self.parts_words = km.Section("Parts of the phone")
         self.more = self.keep("plugged", km.Card())

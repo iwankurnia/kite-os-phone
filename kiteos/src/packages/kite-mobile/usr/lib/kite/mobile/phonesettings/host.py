@@ -13,10 +13,10 @@ import importlib
 import traceback
 
 import kitemobile as km
-import kiteui
-from gi.repository import GLib, Gtk
+from gi.repository import GLib
 
 from kitesettings.page import BasePage
+from phoneparts import Head, body, fold, note, section, show, tick  # noqa: F401 (the pages take them from here)
 
 from . import index
 
@@ -50,58 +50,11 @@ class PhonePage(BasePage):
         return self.anchor(key, row)
 
 
-def note(text):
-    """Words under a card."""
-    return km.Label(text, "km-hint", lines=12)
-
-
-def body(*widgets):
-    """The parts of a page, one under the other."""
-    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-    for widget in widgets:
-        if widget is not None:
-            box.pack_start(widget, False, False, 0)
-    return box
-
-
-def show(widget, shown=True):
-    """Show it with all that is in it, or hide it for good (show_all leaves it alone)."""
-    widget.set_no_show_all(False)
-    if shown:
-        widget.show_all()
-    else:
-        widget.hide()
-        widget.set_no_show_all(True)
-
-
 def gsettings(schema):
     """Gio.Settings for SCHEMA, or None when it is not installed (GLib would abort)."""
     from gi.repository import Gio
     source = Gio.SettingsSchemaSource.get_default()
     return Gio.Settings.new(schema) if source is not None and source.lookup(schema, True) is not None else None
-
-
-def tick(chosen=True):
-    """The mark of what is chosen in a list."""
-    mark = kiteui.add_class(kiteui.icon_image("object-select-symbolic", 20), "km-tick")
-    mark.set_opacity(1.0 if chosen else 0.0)
-    return mark
-
-
-def fold(title, text, *widgets):
-    """A row that opens what is under it: explanations that few read."""
-    holder = body(*widgets)
-    holder.set_no_show_all(True)
-    arrow = kiteui.icon_image("pan-down-symbolic", 16)
-    row = km.Row(title, text, control=arrow, chevron=False, on_activate=lambda: turn())
-
-    def turn():
-        opening = not holder.get_visible()
-        show(holder, opening)
-        arrow.set_from_icon_name("pan-up-symbolic" if opening else "pan-down-symbolic", Gtk.IconSize.BUTTON)
-        km.set_name(row, "%s, %s" % (title, "open" if opening else "closed"))
-    km.set_name(row, title + ", closed")
-    return body(km.Card(row), holder)
 
 
 class Broken(PhonePage):

@@ -70,13 +70,12 @@ class Page(host.PhonePage):
     imei = serial = None
 
     def build(self):
-        head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        kiteui.add_class(head, "km-about-head")
+        head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=km.HAIR)
         theme = Gtk.IconTheme.get_default()
         head.pack_start(kiteui.icon_image("distributor-logo-kite" if theme.has_icon("distributor-logo-kite") else
-                                          "smartphone-symbolic", 72), False, False, 0)
-        self.name = km.Label("KiteOS", "km-app-name", xalign=0.5)
-        self.under = km.Label("", "km-row-second", lines=2, xalign=0.5)
+                                          "smartphone-symbolic", km.TILE), False, False, 0)
+        self.name = km.Label("KiteOS", xalign=0.5, use="head")
+        self.under = km.Label("", lines=2, xalign=0.5, use="second")
         head.pack_start(self.name, False, False, 0)
         head.pack_start(self.under, False, False, 0)
         self.system, self.phone, self.numbers = km.Card(), km.Card(), km.Card()

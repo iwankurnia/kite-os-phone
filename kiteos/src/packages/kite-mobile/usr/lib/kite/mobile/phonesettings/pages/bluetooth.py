@@ -24,7 +24,7 @@ class Page(desk.Page):
                                              on_activate=lambda: self.on_send(None)))
         files.add_row(km.Row("Receive files", "They are saved in Downloads", icon="document-save-symbolic",
                              on_activate=lambda: self.on_receive(None)))
-        section = host.body(km.Section("Files"), files)
+        section = host.section("Files", files)
         self.files_section = self.anchor("files", section)
         host.show(section, False)
         self.receive_button = Gtk.Button()          # the laptop's page switches it; here the row is the button

@@ -72,7 +72,7 @@ class Page(desk.Page):
         self.anchor("lock-after", self.lock_row)
         self.sleep = self.row("sleep", "", on_activate=lambda: self.open_part("sleep"))
         self.awake_card = km.Card()
-        self.awake_section = host.body(km.Section("Keeping the phone awake"), self.awake_card)
+        self.awake_section = host.section("Keeping the phone awake", self.awake_card)
         host.show(self.awake_section, False)
 
         self.percentage_switch = widgets.switch(False, self.on_percentage)
@@ -81,8 +81,8 @@ class Page(desk.Page):
         self.limit_row = self.row("charge-limit", "The battery wears out more slowly. Switch it off before a day away from "
                                   "the charger.", self.limit_switch)
         self.press = self.row("power-button", "", on_activate=lambda: self.pick_button("POWER_BUTTON"))
-        self.health_box = self.anchor("health", Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12))
-        self.health_section = host.body(km.Section("Battery health"), self.health_box)
+        self.health_box = self.anchor("health", host.body())
+        self.health_section = host.section("Battery health", self.health_box)
         host.show(self.health_section, False)
 
         saver = [host.note("•  " + line) for line in SAVES]
@@ -232,7 +232,7 @@ class Sleep(host.PhonePage):
                                      on_change=lambda on: self.quiet or self.set("charging", on))
         self.night = km.Card()
         self.now = km.Card()
-        self.night_box = host.body(km.Section("Last night"), self.night)
+        self.night_box = host.section("Last night", self.night)
         host.show(self.night_box, False)
         return host.body(km.Card(self.head), km.Section("Check for new messages"),
                          host.note("For apps set to “Wakes now and then”. They check together, so one wake serves all."), card,
@@ -291,11 +291,12 @@ class Sleep(host.PhonePage):
         self.now.clear()
         for _kind, app, words in holds or ():
             row = km.Row(life.name(app) if app else words, words if app else None,
-                         icon=life.icon(app, 32) if app else "dialog-information-symbolic")
+                         icon=life.icon(app) if app else "dialog-information-symbolic")
             if app:
                 stop = km.TextButton("Stop", lambda a=app: self.stop(a))
                 km.set_name(stop, "Stop %s" % life.name(app))
-                row.get_child().pack_end(stop, False, False, 0)
+                stop.set_margin_end(km.HAIR)
+                row.line.pack_end(stop, False, False, 0)
             self.now.add_row(row)
         if not holds:
             self.now.add_row(km.Row("Nothing", "The phone will sleep after the screen goes off",
@@ -444,10 +445,10 @@ class Use(host.PhonePage):
         for app in shown:
             if app["app"] == "system":
                 self.list.add_row(km.Row("Screen and system", "The screen's light, KiteOS itself",
-                                         icon="smartphone-symbolic", icon_size=32, value=life.percent(app.get("percent", 0))))
+                                         icon="smartphone-symbolic", value=life.percent(app.get("percent", 0))))
                 continue
             title = life.name(app["app"])
-            self.list.add_row(km.Row(title, life.use_words(app), icon=life.icon(app["app"], 32),
+            self.list.add_row(km.Row(title, life.use_words(app), icon=life.icon(app["app"]),
                                      value=life.percent(app.get("percent", 0)),
                                      on_activate=lambda a=app["app"]: self.window.show_page("apps/" + a)))
         rest = apps[len(shown):]

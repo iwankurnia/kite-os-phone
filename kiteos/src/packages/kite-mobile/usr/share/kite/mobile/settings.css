@@ -1,14 +1,9 @@
-/* Settings on a phone: what the pages add to mobile.css, in KiteOS's colour names and
- * on the grid of docs/PHONE-UX.md (4, 8, 12, 16, 24). Sides are the page's own. */
-.kite-phone-settings .km-account .km-row-title { font-size: 12.75pt; font-weight: 600; }
-.km-window .km-hint { font-size: 9.75pt; color: @km_second; }
+/* Settings on a phone: what the pages add to mobile.css, in KiteOS's colour names. */
 .km-window .km-form-intro { color: @km_second; }
 .km-window image.km-quiet { color: @km_second; }
 /* what is connected or in use: its symbol in the accent */
 .km-window list.kite-card > row.km-on image { color: @km_accent_words; }
 .km-window list.kite-card > row.km-on image.km-chevron { color: @km_second; }
-.km-app-head, .km-about-head { padding: 8px 0; }
-.km-window .km-app-name { font-size: 15pt; font-weight: 700; }
-.km-app-head image { color: @km_accent_words; }
-.km-app-head image.km-warn { color: @kite_warning_text; }
+image.km-mark { color: @km_accent_words; }
+image.km-mark.km-warn { color: @kite_warning_text; }
 .kite-settings .kite-row image { color: @theme_fg_color; }

@@ -34,7 +34,7 @@ class Page(host.PhonePage):
         self.queued = self.busy = 0
         self.quiet = False
 
-        self.state = km.Row("", "", icon="network-cellular-offline-symbolic", icon_size=28)
+        self.state = km.Row("", "", icon="network-cellular-offline-symbolic")
         self.unlock = km.BigButton("Enter the PIN", self.on_unlock)
         self.unlock.set_no_show_all(True)
         self.data = self.keep("data", km.SwitchRow("Mobile data", "The internet away from Wi-Fi",
@@ -154,12 +154,12 @@ class Page(host.PhonePage):
         self.state.title.set_text(title)
         self.state.set_subtitle(words)
         km.set_name(self.state, "%s, %s" % (title, words))
-        image = self.state.get_child().get_children()[0]
+        image = self.state.lead.get_children()[0]
         lock = modem.lock_of(self.modem) if self.modem else ""
         why = self.modem.get("StateFailedReason", 0) if self.modem.get("State") == modem.FAILED else 0
         image.set_from_icon_name("auth-sim-locked-symbolic" if lock else "auth-sim-missing-symbolic" if why == 2 else
                                  "airplane-mode-symbolic" if self.flight else modem.signal_icon(self.modem, self.gpp),
-                                 Gtk.IconSize.DND)
+                                 Gtk.IconSize.LARGE_TOOLBAR)
         self.unlock.set_text("Enter the PUK" if lock == "puk" else "Enter the PIN")
         host.show(self.unlock, lock in ("pin", "puk") and not self.flight)
 

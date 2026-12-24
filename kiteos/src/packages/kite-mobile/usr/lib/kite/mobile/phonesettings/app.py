@@ -53,8 +53,7 @@ class SettingsWindow(km.PhoneWindow):
         self.list = km.Page("Settings", top=self.search)
         self.list.on_shown = self.refresh_values
         self.list.on_back = self.on_list_back
-        self.groups = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        self.groups.pack_start(km.Card(self.account_row()), False, False, 0)
+        self.groups = host.body(km.Card(self.account_row()))
         for name, entries in index.GROUPS:
             card = km.Card()
             km.set_name(card, name)
@@ -67,8 +66,7 @@ class SettingsWindow(km.PhoneWindow):
             self.groups.pack_start(card, False, False, 0)
         self.results = km.Card()
         self.results.set_no_show_all(True)
-        self.nothing = km.Label("Nothing found. Try another word.", "km-row-second", lines=2, xalign=0.5)
-        self.nothing.set_margin_top(24)
+        self.nothing = km.Label("Nothing found. Try another word.", lines=2, xalign=0.5, use="second")
         self.nothing.set_no_show_all(True)
         self.list.add(self.groups, self.results, self.nothing)
         self.push(self.list)
@@ -84,11 +82,11 @@ class SettingsWindow(km.PhoneWindow):
         if os.path.isfile(face):
             try:
                 from gi.repository import GdkPixbuf
-                picture = kiteui.Avatar(52)
+                picture = kiteui.Avatar(km.PICTURE)
                 picture.set_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size(face, 156, 156))
             except GLib.Error:
                 picture = None
-        row = km.Row(name, "Your account", icon=picture or km.Avatar(name, 52), icon_size=52,
+        row = km.Row(name, "Your account", icon=picture or km.Avatar(name, km.PICTURE), icon_size=km.PICTURE,
                      on_activate=lambda: self.show_page("account"))
         self.rows["account"] = row
         return kiteui.add_class(row, "km-account")

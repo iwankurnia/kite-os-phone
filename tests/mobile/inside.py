@@ -47,11 +47,7 @@ def read_screens(names):
         if not file.endswith(".screen"):
             continue
         screen = {"name": file[:-7], "steps": [], "allow": [], "variants": ["light", "dark", "text160"], "size": None,
-<<<<<<< HEAD
-                  "env": {}}
-=======
-                  "draft": ""}
->>>>>>> origin/wip/mobile-kit
+                  "env": {}, "draft": ""}
         with open(os.path.join(HERE, "screens", file), encoding="utf-8") as f:
             for number, line in enumerate(f, 1):
                 line = line.strip()
