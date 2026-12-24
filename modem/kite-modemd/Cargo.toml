@@ -1,0 +1,18 @@
+[package]
+name = "kite-modemd"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
+description = "Starts a Samsung Shannon modem and offers it to ModemManager"
+publish = false
+
+# No dependencies: the build needs no network, and what runs is what is here.
+[dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+overflow-checks = true

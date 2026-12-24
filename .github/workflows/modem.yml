@@ -1,32 +1,31 @@
-name: Modem
+name: Modem daemon
 on:
   push:
-    paths: ['chips/samsung-sipc/**', 'modem/**', '.github/workflows/modem.yml']
+    paths: ['modem/**', '.github/workflows/modem.yml']
   workflow_dispatch:
 concurrency:
   group: modem-${{ github.ref }}
   cancel-in-progress: true
 permissions: {contents: read}
 jobs:
-  link:
-    # The kernel's SIPC driver against a modem in software, in user-mode Linux
-    # with KASAN and lockdep
+  daemon:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Tools
+      - name: Scripts
+        run: shellcheck modem/build-deb.sh modem/files/kite-modem-import
+      - name: Tests, against a modem in software
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends bc bison flex libelf-dev libssl-dev xz-utils
-      - uses: actions/cache@v4
+          cd modem/kite-modemd
+          cargo test --locked --offline
+          cargo clippy --locked --offline --all-targets -- -D warnings
+      - name: Package for the phone
+        run: |
+          rustup target add aarch64-unknown-linux-musl
+          modem/build-deb.sh
+      - uses: actions/upload-artifact@v4
         with:
-          path: work/dl
-          key: linux-${{ hashFiles('kernel/version.conf') }}
-      - name: Kernel source
-        run: kernel/assemble.sh samsung-jackpotlte
-      - name: Tests
-        run: |
-          cd work/linux-samsung-jackpotlte
-          ./tools/testing/kunit/kunit.py run --kunitconfig=drivers/kite/samsung-sipc \
-            --jobs="$(nproc)" --timeout=300 --raw_output=kunit || { tail -200 .kunit/test.log; exit 1; }
+          name: kite-modem
+          path: modem/out/*.deb
+          retention-days: 14
