@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="kite_motion_v1">
+  <copyright>
+    Copyright (c) 2026 the KiteOS contributors. SPDX-License-Identifier: MIT
+  </copyright>
+
+  <description summary="who moves what on a phone">
+    An app or the shell says what a surface is; the compositor moves it, as a
+    picture, and says when it has. docs/MOTION-CONTRACT.md explains the whole.
+    The client side is kitemobile/motion.py, the server side the plug-in
+    kite-mobile-motion. Changes are additions at the end only, with since=.
+  </description>
+
+  <interface name="kite_motion_manager_v1" version="1">
+    <request name="destroy" type="destructor">
+      <description summary="motion objects made from it stay alive"/>
+    </request>
+
+    <request name="get_surface">
+      <description summary="the motion object of a surface">
+        One for each wl_surface; a second one is the error already_exists.
+        May be asked before the surface has a role of its own (xdg_toplevel,
+        layer surface) and before it is mapped.
+      </description>
+      <arg name="id" type="new_id" interface="kite_motion_surface_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+
+    <enum name="error">
+      <entry name="already_exists" value="0"/>
+    </enum>
+  </interface>
+
+  <interface name="kite_motion_surface_v1" version="1">
+    <enum name="error">
+      <entry name="invalid_argument" value="0" summary="a value that no enum here has"/>
+    </enum>
+
+    <request name="destroy" type="destructor">
+      <description summary="the surface is an ordinary one again">
+        Kept pictures are dropped and a movement under way ends at once.
+        Destroying the wl_surface first is allowed: the object is then inert.
+      </description>
+    </request>
+
+    <enum name="role">
+      <entry name="app" value="0" summary="an app's window (what a toplevel is without this protocol)"/>
+      <entry name="sheet" value="1" summary="comes up from the bottom, over its parent, with a dimmed background"/>
+      <entry name="shade_left" value="2" summary="notifications: down from the top's left half"/>
+      <entry name="shade_right" value="3" summary="Quick settings: down from the top's right half"/>
+      <entry name="start" value="4" summary="all apps: up from the bottom, over Home"/>
+      <entry name="home" value="5" summary="Home: under every app"/>
+      <entry name="keyboard" value="6" summary="the on-screen keyboard"/>
+      <entry name="card" value="7" summary="grows and fades in place: volume, power menu, a heads-up notification"/>
+      <entry name="lock" value="8" summary="the lock screen"/>
+    </enum>
+    <request name="set_role">
+      <description summary="what this surface is">
+        Before the first buffer. Later changes are ignored.
+      </description>
+      <arg name="role" type="uint" enum="role"/>
+    </request>
+
+    <enum name="page">
+      <entry name="push" value="0" summary="one page deeper: from the right, the page below is kept as a picture"/>
+      <entry name="pop" value="1" summary="one page back, by a button in the app"/>
+      <entry name="replace" value="2" summary="another page at the same depth: a short cross-fade"/>
+      <entry name="cut" value="3" summary="no movement; the kept pictures stay"/>
+      <entry name="reset" value="4" summary="back to the first page (depth 0): as pop, all kept pictures go"/>
+    </enum>
+    <request name="page">
+      <description summary="the next frame shows another page">
+        Takes effect with the next wl_surface.commit that attaches a buffer:
+        up to then the screen shows the page before. What is on the screen at
+        that commit is the picture to move away from, and for push the one
+        kept for Back. Two page requests before one commit: the last counts,
+        except that push after push keeps one picture and adds two levels.
+        The compositor answers with page_done(serial), always.
+      </description>
+      <arg name="serial" type="uint" summary="the client's own number, returned in page_done"/>
+      <arg name="kind" type="uint" enum="page"/>
+    </request>
+
+    <enum name="back">
+      <entry name="leave" value="0" summary="nothing to go back to here: Back leaves the app (the compositor's own business, no event)"/>
+      <entry name="page" value="1" summary="a page below: preview it with the kept picture"/>
+      <entry name="quiet" value="2" summary="something small (a selection, a search, an unsaved form): send back, preview nothing"/>
+    </enum>
+    <request name="set_back">
+      <description summary="what a Back would do now">
+        Takes effect at once. The initial value of role app is leave. A
+        toplevel with no motion object at all gets the key XF86Back
+        instead (docs/MOTION-CONTRACT.md, "Other apps").
+      </description>
+      <arg name="kind" type="uint" enum="back"/>
+    </request>
+
+    <request name="ack_back">
+      <description summary="the next frame is the answer to back(serial)">
+        As page: with the next commit that attaches a buffer. The compositor
+        fades from the kept picture to this frame. No page_done follows.
+      </description>
+      <arg name="serial" type="uint"/>
+    </request>
+
+    <request name="forget_pages">
+      <description summary="the pages below have changed: their pictures are wrong">
+        The compositor drops the kept pictures. Back then previews a plain
+        page in the surface's page colour until the real one is drawn.
+      </description>
+    </request>
+
+    <request name="set_page_colour">
+      <description summary="a plain page of this colour stands in where a picture is missing"/>
+      <arg name="rgb" type="uint" summary="0x00RRGGBB"/>
+    </request>
+
+    <request name="set_dismiss">
+      <description summary="how the person may put a sheet, shade or card away">
+        A bit field of dismiss; the initial value is all. Without drag the
+        surface gives a little under the finger and comes back.
+      </description>
+      <arg name="ways" type="uint" enum="dismiss"/>
+    </request>
+    <enum name="dismiss" bitfield="true">
+      <entry name="none" value="0"/>
+      <entry name="drag" value="1"/>
+      <entry name="outside" value="2" summary="a tap on the dimmed background"/>
+      <entry name="back" value="4"/>
+    </enum>
+
+    <request name="follow_finger">
+      <description summary="the finger on this surface pulls the surface itself">
+        The client saw a drag that is not its own: on a sheet's grabber or
+        title, or down in a list that is at its top. The compositor cancels the
+        client's touch (wl_touch.cancel) and moves the surface 1:1 from where
+        the finger is now; on the lift it decides (docs/PHONE-UX.md): dismissed,
+        or back into place. Ignored when no finger is down on the surface.
+      </description>
+    </request>
+
+    <request name="show">
+      <description summary="bring a parked surface in (shades, Start, a card)"/>
+    </request>
+    <request name="hide">
+      <description summary="put a surface away with its movement: dismissed(client) follows"/>
+    </request>
+
+    <event name="page_done">
+      <description summary="the page is in place">
+        Sent when the movement of page(serial) has ended, was skipped (reduced
+        motion shorter, screen off) or was interrupted. Until then the client
+        draws as little as it can; heavy loading waits for this.
+      </description>
+      <arg name="serial" type="uint"/>
+    </event>
+
+    <event name="back">
+      <description summary="the person went back">
+        The compositor's part is done or under way: with set_back(page) the
+        kept picture of the page below is already on the screen. The client
+        shows that page and sends ack_back(serial) before the commit. After
+        700 ms without it the compositor shows the surface as it is.
+      </description>
+      <arg name="serial" type="uint"/>
+    </event>
+
+    <enum name="reason">
+      <entry name="drag" value="0"/>
+      <entry name="outside" value="1"/>
+      <entry name="back" value="2"/>
+      <entry name="client" value="3" summary="hide was asked"/>
+      <entry name="other" value="4" summary="the app was left, the phone was locked"/>
+    </enum>
+    <event name="dismissed">
+      <description summary="put away: unmap it, or leave it parked">
+        Sheets and cards: the compositor is moving the last picture out; the
+        client unmaps its surface now and nothing more is animated for that.
+        Shades and Start: parked again, still mapped.
+      </description>
+      <arg name="reason" type="uint" enum="reason"/>
+    </event>
+
+    <enum name="visibility">
+      <entry name="parked" value="0" summary="off the screen: stop timers, draw nothing"/>
+      <entry name="arriving" value="1" summary="first pixel on the screen, perhaps under a finger"/>
+      <entry name="shown" value="2" summary="in place"/>
+      <entry name="leaving" value="3"/>
+    </enum>
+    <event name="visibility">
+      <description summary="where a surface that is kept mapped is"/>
+      <arg name="state" type="uint" enum="visibility"/>
+    </event>
+
+    <event name="insets">
+      <description summary="what the system covers of this surface, in surface units">
+        The status bar at the top, the gesture bar at the bottom, a camera or
+        rounded corners at the sides in landscape. Sent once after get_surface
+        and on every change. While the keyboard is up bottom is 0 for a surface
+        that was made shorter for it.
+      </description>
+      <arg name="top" type="int"/>
+      <arg name="right" type="int"/>
+      <arg name="bottom" type="int"/>
+      <arg name="left" type="int"/>
+    </event>
+  </interface>
+</protocol>
