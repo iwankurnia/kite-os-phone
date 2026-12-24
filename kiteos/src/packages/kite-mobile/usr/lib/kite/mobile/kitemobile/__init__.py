@@ -39,6 +39,7 @@ _WHERE = {
     "metrics": "SCREEN STATUS_BAR GESTURE_BAR HAIR SMALL GAP MARGIN WIDE FAR VAST TARGET OFTEN TWO_LINES WITH_PICTURE EDGE "
                "MINOR ICON APP PICTURE TILE ROUND_INNER ROUND ROUND_TILE ROUND_SHEET text_scale reduced_motion",
     "chooser": "FileChooser",
+    "keyboard": "EntryKeyboard Keys",
 }
 _FILE_OF = {name: module for module, names in _WHERE.items() for name in names.split()}
 __all__ = ["active", *_FILE_OF]

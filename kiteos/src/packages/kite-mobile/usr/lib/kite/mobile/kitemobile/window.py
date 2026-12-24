@@ -18,6 +18,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from . import glass, look, metrics  # noqa: E402
 from .motion import Motion  # noqa: E402
+from .oskclient import ask as ask_keyboard  # noqa: E402
 from .scroll import Scroller  # noqa: E402
 from .widgets import BigButton, Column, Fab, IconButton, Label, Snackbar, TabPill, icon_image, set_name  # noqa: E402
 
@@ -104,6 +105,7 @@ class Page(Gtk.Overlay):
         self.on_shown = self.on_left = self.on_back = None
         self.window = None
         self.quiet_back = False
+        self.typing = False                     # True: the page is for typing, the keyboard comes with it
         self.under_head = False
         self.state = None
         add_class(self, "km-page")
@@ -333,8 +335,11 @@ class PageStack(Gtk.Stack):
         self._take(page, first)
 
         def shown():
-            if page in self.pages and getattr(page, "on_shown", None):
-                page.on_shown()
+            if page in self.pages:
+                if getattr(page, "typing", False):
+                    ask_keyboard("Show")
+                if getattr(page, "on_shown", None):
+                    page.on_shown()
         if first:
             GLib.idle_add(lambda: shown() and False)
         else:
@@ -538,6 +543,9 @@ class Frame:
         self.motion.back("quiet" if quiet else "page" if self._deeper() else "leave")
 
     def back(self):
+        if self.keyboard_up:                    # with the plug-in the compositor has done that already
+            ask_keyboard("Hide")
+            return True
         if self.sheets:
             self.sheets[-1].dismissed("back")
             return True

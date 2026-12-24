@@ -14,6 +14,7 @@ from gi.repository import Gdk, GLib, GObject, Gtk, Pango  # noqa: E402
 from . import curves, glass, metrics  # noqa: E402
 from .haptics import haptic  # noqa: E402
 from .metrics import animate, text_scale  # noqa: E402
+from .oskclient import enter_does  # noqa: E402
 from .touch import claim  # noqa: E402
 
 add_class = kiteui.add_class
@@ -1028,16 +1029,21 @@ class SearchField(Gtk.SearchEntry):
         super().__init__(placeholder_text=placeholder)
         add_class(self, "km-search")
         set_name(self, placeholder)
+        self.set_input_hints(Gtk.InputHints.NO_SPELLCHECK)
+        enter_does(self, "Search")
         if on_change:
             self.connect("search-changed", lambda e: on_change(e.get_text()))
 
 
 class Field(Gtk.Box):
     """One line of text with its name over it, and what is wrong with it
-    under it. PURPOSE is the keyboard's: "name", "number", "phone", "email",
-    "url", "password"."""
+    under it. PURPOSE is the keyboard's: "name", "number", "digits", "phone",
+    "email", "url", "password", "pin"; None is ordinary text, which begins with
+    a capital. ENTER is what the keyboard's Enter says: "Next" goes to the next
+    field by itself, "Done" is the word when ON_DONE is given."""
 
-    def __init__(self, name, text="", placeholder=None, purpose=None, on_change=None, on_done=None):
+    def __init__(self, name, text="", placeholder=None, purpose=None, on_change=None, on_done=None,
+                 enter=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=metrics.SMALL)
         self.entry = Gtk.Entry(text=text)
         add_class(self.entry, "km-field")
@@ -1045,9 +1051,12 @@ class Field(Gtk.Box):
             self.entry.set_placeholder_text(placeholder)
         if purpose:
             self.entry.set_input_purpose(getattr(Gtk.InputPurpose, purpose.upper()))
-            if purpose == "password":
+            if purpose in ("password", "pin"):
                 self.entry.set_visibility(False)
+                self.entry.set_input_hints(Gtk.InputHints.PRIVATE)
                 self._eye()
+        else:
+            self.entry.set_input_hints(Gtk.InputHints.UPPERCASE_SENTENCES)
         self.name_label = Label(name, "km-field-name", lines=2, use="section")
         self.name_label.set_mnemonic_widget(self.entry)
         set_name(self.entry, name)
@@ -1059,6 +1068,11 @@ class Field(Gtk.Box):
             self.entry.connect("changed", lambda e: on_change(e.get_text()))
         if on_done:
             self.entry.connect("activate", lambda e: on_done(e.get_text()))
+        elif enter is None:
+            enter = "Next"
+        if enter == "Next":
+            self.entry.connect("activate", lambda e: e.get_toplevel().child_focus(Gtk.DirectionType.TAB_FORWARD))
+        enter_does(self.entry, enter or "Done")
 
     def _eye(self):
         end = Gtk.EntryIconPosition.SECONDARY

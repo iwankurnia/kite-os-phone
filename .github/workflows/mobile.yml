@@ -7,6 +7,7 @@ on:
     paths:
       - 'tests/mobile/**'
       - 'kiteos/src/packages/kite-mobile/**'
+      - 'kiteos/src/compositor/**'
       - 'kiteos/src/packages/kite-shell/**'
       - 'kiteos/src/packages/kite-storage/**'
       - 'kiteos/src/packages/kite-firewall/**'
@@ -40,6 +41,14 @@ jobs:
           else docker build -q -t $IMAGE tests/mobile && docker save $IMAGE | zstd -T0 -3 > /tmp/image.tar.zst; fi
       - name: Graphics node (a screen in software, drawn by llvmpipe)
         run: sudo modprobe vkms; ls /dev/dri
+      - uses: actions/cache@v4
+        with:
+          path: plugins
+          key: plugins-${{ runner.arch }}-${{ hashFiles('kiteos/src/compositor/**', 'kiteos/src/scripts/build-compositor.sh') }}
+      - name: KiteOS's plug-ins for Wayfire
+        run: |
+          ls plugins/*.deb 2>/dev/null || docker run --rm -v "$PWD:/repo" -w /repo debian:trixie \
+            bash -c 'bash kiteos/src/scripts/build-compositor.sh /repo/plugins'
       - name: Sums and messages
         run: docker run --rm -v "$PWD:/repo:ro" $IMAGE python3 -B -m pytest -q -p no:cacheprovider /repo/tests/mobile
       - name: Pictures
@@ -48,6 +57,9 @@ jobs:
       - name: Touch
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' }}
         run: tests/mobile/run.sh touch --touch
+      - name: Typing
+        if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' }}
+        run: tests/mobile/run.sh typing --typing
       - name: Measurements
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' }}
         run: tests/mobile/run.sh perf --perf
@@ -58,6 +70,7 @@ jobs:
           path: |
             out
             touch
+            typing
             perf
           retention-days: 7
           if-no-files-found: ignore

@@ -1,0 +1,278 @@
+"""The session's keyboard: the program kite-mobile-keyboard.
+
+It is always there on a phone, mapped once and parked (docs/MOTION-CONTRACT.md,
+"Keyboard"), so it is up with the next frame. When it comes and goes: keymodel.Wish.
+
+What it hears
+    fields      the compositor's input method (kiteshell/oskwl.py): a field has
+                the focus, what it is for, the text before the cursor
+    taps        kite-keyboard/taps of KiteOS's plug-in kite-keyboard: a finger's
+                tap ended in a window. A page that merely puts the focus into a
+                field does not bring the keyboard up; a tap does, again and again
+    windows     the window with the focus, to bring the keyboard back where it was up
+    apps        org.kiteos.Keyboard on the session bus: Show, Hide, Toggle,
+                Action(what Enter does)
+
+Costs: about 45 MB (Python, GTK, the board's picture); asleep between events.
+"""
+import signal
+import sys
+import time
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+import kiteui  # noqa: E402
+from gi.repository import Gio, GLib, Gtk  # noqa: E402
+
+from . import glass, keymodel as K, keyboard, look, metrics, motion  # noqa: E402
+
+NAME, PATH = "org.kiteos.Keyboard", "/org/kiteos/Keyboard"
+INTERFACE = """<node><interface name="%s">
+  <method name="Show"/><method name="Hide"/><method name="Toggle"/>
+  <method name="Action"><arg name="words" type="s" direction="in"/></method>
+  <property name="Shown" type="b" access="read"/>
+</interface></node>""" % NAME
+FIELD_GONE_MS = 120             # from field to field the focus is nowhere for a moment
+
+
+def log(text):
+    print("kite-mobile-keyboard: %s" % text, flush=True)
+
+
+class Relay:
+    """Where the keys go: the compositor's input method, once it is there."""
+    target = None
+
+    def commit_text(self, text):
+        return self.target is not None and self.target.commit_text(text)
+
+    def tap(self, name):
+        return self.target is not None and self.target.tap(name)
+
+
+class Keyboard:
+    def __init__(self):
+        gi.require_version("GtkLayerShell", "0.1")
+        from gi.repository import GtkLayerShell as L
+        self.L = L
+        self.wish = K.Wish()
+        self.relay = Relay()
+        self.up = False
+        self.gone = 0
+        self.action = ""
+        self.connection = None
+        window = self.window = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+        window.set_title("Keyboard")
+        window.set_decorated(False)
+        window.set_app_paintable(True)
+        visual = window.get_screen().get_rgba_visual()
+        if visual is not None:
+            window.set_visual(visual)
+        window.get_style_context().add_class("km-keyboard")
+        window.kite_at_foot = True                      # where its glass lies on the wallpaper
+        L.init_for_window(window)
+        L.set_namespace(window, "kite-osk")
+        L.set_layer(window, L.Layer.OVERLAY)
+        for edge in (L.Edge.LEFT, L.Edge.RIGHT, L.Edge.BOTTOM):
+            L.set_anchor(window, edge, True)
+        L.set_keyboard_mode(window, L.KeyboardMode.NONE)
+        self.keys = keyboard.Keys(self.relay, self.put_away, self.pulled)
+        window.add(self.keys)
+        self.keys.show()
+        self.motion = motion.Motion(window)
+        self.motion.role("keyboard")
+        self.motion.on_dismissed = lambda _reason: self.dismissed()
+        if self.motion.available:
+            L.set_exclusive_zone(window, -1)            # the compositor makes the room
+            window.show()                               # once; it is parked
+        else:
+            L.set_exclusive_zone(window, K.height())
+            window.realize()
+
+    # -- up, down
+    def show_or_hide(self, up):
+        if up == self.up:
+            return
+        self.up = up
+        if self.motion.available:
+            (self.motion.show if up else self.motion.hide)()
+        else:
+            self.window.set_visible(up)
+        if not up:
+            self.keys.let_go()
+        if self.connection is not None:
+            self.connection.emit_signal(None, PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                                        GLib.Variant("(sa{sv}as)", (NAME, {"Shown": GLib.Variant("b", up)}, [])))
+
+    def put_away(self):
+        self.show_or_hide(self.wish.put_away())
+
+    def dismissed(self):
+        """The compositor has moved it out already (Back, a pull)."""
+        self.wish.put_away()
+        self.show_or_hide(False)
+
+    def pulled(self):
+        if self.motion.available:
+            self.motion.follow_finger()                 # it decides on the lift: dismissed, or back up
+        else:
+            self.put_away()
+
+    # -- fields
+    def field(self, purpose, hints, fresh=True):
+        self._stay()
+        if fresh:
+            self.action = ""
+        self.keys.set_field(purpose, hints, self.action, fresh)
+        self.show_or_hide(self.wish.enter(time.monotonic()))
+
+    def _stay(self):
+        if self.gone:
+            GLib.source_remove(self.gone)
+            self.gone = 0
+
+    def no_field(self):
+        self._stay()
+        self.gone = GLib.timeout_add(FIELD_GONE_MS, self._no_field)
+
+    def _no_field(self):
+        self.gone = 0
+        self.show_or_hide(self.wish.leave())
+        return False
+
+    def tapped(self):
+        self.wish.tap(time.monotonic())
+
+    # -- the bus
+    def serve(self):
+        def call(_connection, _sender, _path, _interface, method, parameters, invocation):
+            if method == "Show":
+                self.show_or_hide(self.wish.ask(True))
+            elif method == "Hide":
+                self.put_away()
+            elif method == "Toggle":
+                self.show_or_hide(self.wish.ask(not self.up))
+            elif method == "Action":
+                self.action = parameters.unpack()[0][:10]
+                self.keys.set_field(self.keys.purpose, self.keys.hints, self.action, False)
+            invocation.return_value(None)
+
+        def got_bus(connection, _name):
+            self.connection = connection
+            connection.register_object(PATH, Gio.DBusNodeInfo.new_for_xml(INTERFACE).interfaces[0], call,
+                                       lambda *_: GLib.Variant("b", self.up), None)
+        Gio.bus_own_name(Gio.BusType.SESSION, NAME, Gio.BusNameOwnerFlags.NONE, got_bus, None,
+                         lambda *_: log("no name on the bus"))
+
+
+def make_client(oskwl, board):
+    """oskwl.ImeClient, which also tells the text before the cursor, and what a
+    field is for in one go with its focus."""
+    class Client(oskwl.ImeClient):
+        def on_ime_activate(self, _data, _ime, ctx):
+            self.drop_context()
+            self.ctx = ctx
+            self.purpose = self.hint = 0
+            self.ctx_listener = oskwl._CtxListener(
+                oskwl._STR_UU(self._surrounding), oskwl._NONE(lambda *_a: None), oskwl._UU(self.on_content_type),
+                oskwl._UU(lambda *_a: None), oskwl._U(self._state), oskwl._STR(lambda *_a: None))
+            self.lib.wl_proxy_add_listener(ctx, oskwl.ctypes.addressof(self.ctx_listener), None)
+            self.start_grab()
+            self.on_activate(0, 0)
+
+        def _surrounding(self, _data, _ctx, text, cursor, _anchor):
+            before = (text or b"")[:cursor].decode("utf-8", "ignore")
+            GLib.idle_add(lambda: board.keys.set_before(before) and False)
+
+        def _state(self, data, ctx, serial):
+            self.on_commit_state(data, ctx, serial)
+
+    fresh = [False]
+
+    def settle():
+        """What came with the focus, together: the focus, then what the field is for."""
+        first, fresh[0] = fresh[0], False
+        if client.ctx:
+            board.field(client.purpose, client.hint, first)
+        return False
+
+    def activated(_hint, _purpose):
+        if not fresh[0]:
+            fresh[0] = True
+            GLib.idle_add(settle)
+
+    def content(_hint, _purpose):
+        if not fresh[0]:
+            GLib.idle_add(lambda: client.ctx and board.keys.set_field(client.purpose, client.hint, board.action, False) and False)
+    client = Client(activated, lambda: GLib.idle_add(lambda: board.no_field() and False))
+    client.on_content = content
+    client.on_physical_key = lambda: GLib.idle_add(lambda: board.show_or_hide(board.wish.real_keys()) and False)
+    return client
+
+
+def listen(board):
+    """Taps and the window in front, over Wayfire's IPC socket."""
+    from kiteshell import wf
+    keep = []
+    try:
+        wf.call("kite-keyboard/state")
+        keep.append(wf.Watch(lambda event: event.get("event") == "kite-keyboard/tap" and board.tapped(),
+                             method="kite-keyboard/taps"))
+        board.wish.taps = True
+    except Exception as e:                              # a compositor without it: every field opens the keyboard
+        log("no taps (%s)" % e)
+
+    def focused(event):
+        view = event.get("view") if isinstance(event, dict) else None
+        if view and view.get("type") == "toplevel":
+            board.wish.look_at(view.get("id"))
+    try:
+        keep.append(wf.Watch(focused, ["view-focused"]))
+    except Exception as e:
+        log("no windows (%s)" % e)
+    return keep
+
+
+def main():
+    GLib.set_prgname("kite-mobile-keyboard")
+    kiteui.init()
+    look.load()
+    glass._watch()
+    kiteui._mica_lib()
+    from kiteshell import oskwl
+    board = Keyboard()
+    client = None
+    for attempt in range(20):
+        try:
+            client = make_client(oskwl, board)
+            break
+        except oskwl.Unavailable as e:
+            if attempt == 19:
+                log("cannot start: %s" % e)
+                return 3
+            time.sleep(0.25)
+    board.relay.target = client
+    loop = GLib.MainLoop()
+
+    def readable(_fd, _condition):
+        if not client.dispatch():
+            log("the compositor went away")
+            loop.quit()
+            return False
+        return True
+    GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, client.fd, GLib.IOCondition.IN | GLib.IOCondition.HUP | GLib.IOCondition.ERR,
+                          readable)
+    for number in (signal.SIGTERM, signal.SIGINT):
+        GLib.unix_signal_add(GLib.PRIORITY_HIGH, number, lambda: loop.quit() or False)
+    board.watches = listen(board)
+    board.serve()
+    log("ready (%s%s)" % ("moved by the compositor" if board.motion.available else "on its own",
+                          "" if metrics.text_scale() else ""))
+    loop.run()
+    client.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

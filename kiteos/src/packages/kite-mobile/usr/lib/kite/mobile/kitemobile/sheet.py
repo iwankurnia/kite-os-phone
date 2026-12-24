@@ -22,6 +22,7 @@ import kiteui  # noqa: E402
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from . import curves, glass, metrics, motion, widgets, window as win  # noqa: E402
+from .oskclient import ask as ask_keyboard  # noqa: E402
 from .scroll import Scroller  # noqa: E402
 from .touch import claim  # noqa: E402
 from .widgets import BigButton, Card, IconButton, Label, Row, _role, icon_image, set_name  # noqa: E402
@@ -455,7 +456,7 @@ def ask_text(parent, title, text=None, value="", ok="OK", placeholder=None, pass
             return buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
     else:
         from .widgets import Field
-        field = Field("", value or "", placeholder, "password" if password else purpose)
+        field = Field("", value or "", placeholder, "password" if password else purpose, enter=ok[:8])
         field.name_label.set_no_show_all(True)
         entry, focus, read = field, field.entry, field.get_text
         focus.connect("activate", lambda *_: sheet.close(read()))
@@ -465,6 +466,7 @@ def ask_text(parent, title, text=None, value="", ok="OK", placeholder=None, pass
                             BigButton(ok, lambda: sheet.close(read()))))
     sheet.open()
     focus.grab_focus()
+    ask_keyboard("Show")                        # a question for words: there is nothing else to do here
     if not multiline and value:
         focus.select_region(0, -1)
     return sheet.run()
