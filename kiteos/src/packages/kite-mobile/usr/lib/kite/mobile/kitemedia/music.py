@@ -685,16 +685,15 @@ class PlayerPage(km.Page):
             kiteui.add_class(label, "kk-figures")
         times.pack_start(self.now, False, False, 0)
         times.pack_end(self.total, False, False, 0)
-        keys = Gtk.Grid(column_homogeneous=True)
+        keys = Gtk.Box(spacing=space.MARGIN, halign=Gtk.Align.CENTER)       # as Video's: equal gaps, play in the middle
         self.shuffle = km.IconButton("media-playlist-shuffle-symbolic", "Shuffle: off", self._shuffle)
         self.before = km.IconButton("media-skip-backward-symbolic", "Previous", self.app.previous)
         self.play = km.IconButton("media-playback-start-symbolic", "Play", self.app.play_pause, size=metrics.APP)
         kiteui.add_class(self.play, "kk-play")
         self.after = km.IconButton("media-skip-forward-symbolic", "Next", self.app.next)
         self.repeat = km.IconButton("media-playlist-repeat-symbolic", "Repeat: off", self.app.cycle_repeat)
-        for n, key in enumerate((self.shuffle, self.before, self.play, self.after, self.repeat)):
-            key.set_halign(Gtk.Align.CENTER)
-            keys.attach(key, n, 0, 1, 1)
+        for key in (self.shuffle, self.before, self.play, self.after, self.repeat):
+            keys.pack_start(key, False, False, 0)
         for part in (self.song, self.artist, self.slider, times, keys):
             rest.pack_start(part, False, False, 0)
         body.pack_start(rest, False, False, 0)

@@ -128,6 +128,7 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             if hasattr(widget, "ready"):
                 light(self, seen, "kk-see-through")
             self.area = Gtk.EventBox(visible_window=False)
+            self.area.set_above_child(True)     # the viewfinder has a window of its own, which would take the finger
             self.area.add(widget)
             over = self.over = Gtk.Overlay()
             over.add(self.area)

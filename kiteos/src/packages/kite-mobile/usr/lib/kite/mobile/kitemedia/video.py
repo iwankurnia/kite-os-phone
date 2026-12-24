@@ -197,6 +197,7 @@ def window(Base, videodata):                    # noqa: N803 - a class
 
             over = self.overlay = Gtk.Overlay()
             self.area = Gtk.EventBox(visible_window=False)
+            self.area.set_above_child(True)     # the picture has a window of its own, which would take the finger
             over.add(self.area)
             self.sub_label = km.Label("", "kk-subtitle", lines=4, xalign=0.5)
             self.sub_label.set_justify(Gtk.Justification.CENTER)
@@ -588,6 +589,14 @@ def window(Base, videodata):                    # noqa: N803 - a class
                 self._front()
             self.leaving = 0
             return False
+
+        def pause(self):
+            import sys
+            import traceback
+            print("Error-debug pause active=%s unseen=%s at %s" % (self.is_active(), self.unseen, self.position()), flush=True)
+            traceback.print_stack(file=sys.stdout)
+            sys.stdout.flush()
+            super().pause()
 
         def has_sound(self):
             return self.playbin.get_property("n-audio") > 0
