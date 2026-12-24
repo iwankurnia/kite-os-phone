@@ -42,6 +42,8 @@ the EFS partition. Nor its limits by the charger's own temperature; the chip swi
 | `exynos7885-decon` | the A8's copy was made before patch 0026 | 60 interrupts a second, also idle and with the screen off |
 | `exynos7885-decon` | work queued before probe could still fail | use after free |
 | `exynos7885-csis` | one settle count (19) for all cameras | below: rear camera |
+| `sr846` | uninitialised error variable when stopping: the stop command was skipped by chance | second front camera could go on sending |
+| `sr846` | one link rate for both modes; the binned one runs at half | wrong settle count in the receiver |
 | `scsc_bluez` | nothing done when the firmware crashes | Bluetooth dead until a reboot |
 | `scsc_bt` | call memory mapped at every start, never unmapped | leak (only with call sound on) |
 | `abox` | 512 bytes copied from a short string; firmware size unchecked | read and write past the end |
@@ -65,6 +67,7 @@ The sensor driver's three register tables were compared with Samsung's `setfile_
 the receiver: how long its D-PHY waits for a lane to settle. Samsung: 32 at 1443 Mbit/s and 30 at 1352 (`2p6`), 32 at
 1456 (`3p8sp`, front), 16 for the SR846. The port: 19 for all, right for about 860 Mbit/s. That fits "no reliable
 frames" well, but is **not proven to be the reason**. The driver now computes it from the sensor's link rate.
+The register tables of the two front cameras match Samsung's as well (`3p8sp` set B, `sr846` set A).
 Next suspects if it stays unreliable: the PDAF stream on virtual channel 1, which the port turns off although Samsung
 never streams without it, and set file A for older sensors (`fimc-is-cis-2p6.c` chooses by revision).
 
@@ -73,7 +76,7 @@ never streams without it, and set file A for older sensors (`fimc-is-cis-2p6.c` 
 `a96t3x6`, `s6sy761` (apart from power), `exynos7885_tmu` and its trip points, the SPEEDY bus, SD card voltages, ADC v3,
 the flash LED. `ssp` flashes the sensor hub when its firmware is missing or another revision, as Samsung does; it only
 does that if the file is there, and the hub's ROM loader can always be reached again.
-**Not read:** the SCSC Wi-Fi driver and core (95,000 lines, Samsung's), most of ABOX, `s5k3p8sp`, `sr846`, the USB PHY.
+**Not read:** the SCSC Wi-Fi driver and core (95,000 lines, Samsung's), most of ABOX, the USB PHY.
 
 ## Tests on the phone, in this order
 

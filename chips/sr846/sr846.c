@@ -29,6 +29,8 @@
 
 #define SR846_MCLK_FREQ			(26 * HZ_PER_MHZ)
 #define SR846_LINK_FREQ			372000000ULL	/* ~744 Mbit/s, DDR */
+/* binned: same PLL, output divider (0x0f2a) and lane timings (0x0914..) for half */
+#define SR846_LINK_FREQ_BINNED		186000000ULL
 #define SR846_PIXEL_RATE		287730000ULL
 #define SR846_DATA_LANES		4
 
@@ -66,6 +68,7 @@
 
 static const s64 sr846_link_freq_menu[] = {
 	SR846_LINK_FREQ,
+	SR846_LINK_FREQ_BINNED,
 };
 
 /* The CIS driver reports the first row as GRBG */
@@ -268,6 +271,7 @@ struct sr846_mode {
 	u32 vts;		/* default frame length */
 	const struct cci_reg_sequence *regs;
 	unsigned int num_regs;
+	u8 link_freq_idx;
 };
 
 static const struct sr846_mode sr846_supported_modes[] = {
@@ -282,6 +286,7 @@ static const struct sr846_mode sr846_supported_modes[] = {
 		.width = 1632,
 		.height = 1224,
 		.vts = 2523,
+		.link_freq_idx = 1,
 		.regs = sr846_1632x1224_30fps,
 		.num_regs = ARRAY_SIZE(sr846_1632x1224_30fps),
 	},
@@ -534,7 +539,7 @@ static int sr846_disable_streams(struct v4l2_subdev *sd,
 				 u64 streams_mask)
 {
 	struct sr846 *sr846 = to_sr846(sd);
-	int ret;
+	int ret = 0;
 
 	cci_write(sr846->regmap, SR846_REG_STREAM_OFF, SR846_STREAM_OFF, &ret);
 	cci_write(sr846->regmap, SR846_REG_MODE_SELECT, 0, &ret);
@@ -591,6 +596,10 @@ static int sr846_set_pad_format(struct v4l2_subdev *sd,
 				 exposure_max, 1, exposure_max);
 	__v4l2_ctrl_s_ctrl(sr846->exposure, exposure_max);
 
+	if (sr846->sd.ctrl_handler->error)
+		return sr846->sd.ctrl_handler->error;
+
+	__v4l2_ctrl_s_ctrl(sr846->link_freq, mode->link_freq_idx);
 	if (sr846->sd.ctrl_handler->error)
 		return sr846->sd.ctrl_handler->error;
 

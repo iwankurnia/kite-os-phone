@@ -89,7 +89,7 @@
 			sr846_out: endpoint {
 				remote-endpoint = <&csis2_in>;
 				data-lanes = <1 2 3 4>;
-				link-frequencies = /bits/ 64 <372000000>;
+				link-frequencies = /bits/ 64 <372000000 186000000>;
 			};
 		};
 	};
