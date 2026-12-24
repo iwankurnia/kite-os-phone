@@ -56,7 +56,8 @@ again. Nothing below writes to EFS, and step 6 makes a copy.
    - **No such switch?** The phone is in Samsung's waiting time: leave it on, SIM card in, connected, for 7 days (168
      hours) without a restart, then look again *(two sources)*. Do not try to get round it.
 4. After an erase: go through Android's setup, skip every account, connect to Wi-Fi, open Developer options again and
-   see that **OEM unlocking is still there and on**. Switch on **USB debugging** too.
+   see that **OEM unlocking is still there and on**. Switch **Auto update system** off, so that no new firmware comes in
+   between. The switch for unlocking has gone after the erase? That is the waiting time: the 7 days above.
 
 ## 4. Look at Download mode (changes nothing)
 

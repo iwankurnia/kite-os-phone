@@ -268,18 +268,14 @@ def in_the_image(folder, *commands):
 
 
 def power_cut(folder, out, r):
-    """The battery gives up while the file system is made larger, twice. The
-    first start, which follows, has to go on as if nothing had been."""
-    for i, wait in enumerate((0.3, 1.5)):
-        vm = VM(folder, out, "power-cut-%d" % (i + 1))
-        ok = heard(vm, "kite-init: Getting KiteOS ready", 90)
-        time.sleep(wait)
-        vm.kill()
-        with open(vm.log, encoding="utf-8", errors="replace") as f:
-            done = "kite-init: not used yet" in f.read()
-        r.check("power cut %d while the partition is filled" % (i + 1), ok, "it had finished" if done else "in the middle")
-        if done:
-            break
+    """The battery gives up while the file system is made larger. The first
+    start, which follows, has to go on as if nothing had been."""
+    vm = VM(folder, out, "power-cut")
+    ok = heard(vm, "resizing filesystem from", 90)
+    vm.kill()
+    with open(vm.log, encoding="utf-8", errors="replace") as f:
+        done = "kite-init: not used yet" in f.read()
+    r.check("a power cut while the partition is filled", ok and not done, "too late" if done else "")
 
 
 def first_start(folder, out, r):
