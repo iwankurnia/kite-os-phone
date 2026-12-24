@@ -281,7 +281,7 @@ class Phone:
         """Property signals, only for what is not as it was last told."""
         changed = {}
         for name in names:
-            value = self.property(name)
+            value = self.value_of(name)
             if self.told.get(name) is None or not value.equal(self.told[name]):
                 self.told[name] = changed[name] = value
         if changed:
@@ -292,13 +292,13 @@ class Phone:
         self.bus.emit_signal(to, path, interface, signal, args)
 
     def on_get(self, _bus, _sender, _path, _interface, name):
-        return self.property(name)
+        return self.value_of(name)
 
     def on_set(self, _bus, _sender, _path, _interface, name, value):
         self.do_Set(None, None, "ring_mode", value.unpack())
         return True
 
-    def property(self, name):
+    def value_of(self, name):
         if name == "Calls":
             return GLib.Variant("aa{sv}", [table(self.about(t)) for t in self.talks if not t.blocked and not t.declined])
         if name == "Audio":
