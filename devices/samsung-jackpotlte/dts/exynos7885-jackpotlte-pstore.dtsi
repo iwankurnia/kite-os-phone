@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Memory that keeps the kernel's last messages over a restart (pstore).
+ *
+ * The address is the one the port used on the SM-T510 with the same chip
+ * ("ramoops" in its notes: 0x91500000, still intact after a restart into
+ * Download mode); not tried on this phone yet. Clear of what S-Boot, uniLoader
+ * and the kernel use: ECT 0x90000000 + 0x19000, uniLoader 0x87000000, initramfs
+ * 0x84000000, kernel 0xa0000000, and of Samsung's regions (exynos7885-rmem.dtsi
+ * in its 4.4 kernel).
+ */
+/ {
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <1>;
+		ranges;
+
+		ramoops@91500000 {
+			compatible = "ramoops";
+			reg = <0x0 0x91500000 0x100000>;
+			record-size = <0x20000>;
+			console-size = <0x40000>;
+			ecc-size = <16>;
+		};
+	};
+};

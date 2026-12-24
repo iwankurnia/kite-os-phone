@@ -1,5 +1,5 @@
 CONFIG_LOCALVERSION="-jackpotlte"
-CONFIG_SCSC_CORE_FW_LOCATION="/lib/firmware/postmarketos/samsung-jackpotlte"
+CONFIG_SCSC_CORE_FW_LOCATION="/lib/firmware/kite/samsung-jackpotlte"
 CONFIG_SND_SOC_SAMSUNG_JACKPOTLTE=y
 CONFIG_CMA_SIZE_MBYTES=256
 CONFIG_LEDS_EXPRESSWIRE=y

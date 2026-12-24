@@ -72,10 +72,10 @@
 		samsung,abox-bootargs = "init=ab0x vss=0";
 		samsung,abox-bootargs-offset = <0x22e00>;
 		/*
-		 * The DSP firmware lives in the postmarketOS firmware tree;
+		 * The DSP firmware is copied from the phone itself;
 		 * request_firmware() resolves this relative to /lib/firmware.
 		 */
-		samsung,firmware-dir = "postmarketos/samsung-jackpotlte";
+		samsung,firmware-dir = "kite/samsung-jackpotlte";
 
 		abox_rdma_0: abox-rdma@14a51000 {
 			compatible = "samsung,abox-rdma";
@@ -184,7 +184,7 @@
 		/* TFA9872 speaker-protection DSP, loaded into DSP DRAM */
 		ext_bin_0: ext-bin@0 {
 			status = "okay";
-			samsung,name = "postmarketos/samsung-jackpotlte/tfadsp.bin";
+			samsung,name = "kite/samsung-jackpotlte/tfadsp.bin";
 			samsung,area = <1>;	/* 1: DRAM */
 			samsung,offset = <0x502000>;
 		};
