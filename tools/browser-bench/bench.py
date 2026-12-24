@@ -18,7 +18,7 @@ import pages
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE, OUT = sys.argv[1], sys.argv[2]
-QUICK = len(sys.argv) > 3
+QUICK = 'quick' in sys.argv[3:]
 DATA = '/tmp/pages'
 SITES = [f'http://{kind}{n}.test:{pages.PORT}/' for n in (1, 2) for kind in pages.KINDS]
 CHROME = ['--ozone-platform=wayland', '--no-first-run', '--no-default-browser-check', '--password-store=basic',
@@ -29,9 +29,9 @@ ENV = dict(os.environ, HOME='/home/bench', XDG_RUNTIME_DIR='/tmp/run', WAYLAND_D
            LANG='C.UTF-8', NO_AT_BRIDGE='1', LD_PRELOAD='/usr/lib/libram.so')
 
 
-def as_user(command, **more):
+def as_user(command, env=None, **more):
     return subprocess.Popen(['setpriv', '--reuid=bench', '--regid=bench', '--clear-groups', 'dbus-run-session', '--'] + command,
-                            env=ENV, start_new_session=True, **more)
+                            env=dict(ENV, **(env or {})), start_new_session=True, **more)
 
 
 def tree(root):
@@ -131,20 +131,28 @@ class Browser:
         shutil.chown(profile, 'bench', 'bench')
         self.log = open(f'{OUT}/{ENGINE}.log', 'a', encoding='utf-8')
         self.webkit = ENGINE.startswith('webkit')
+        more = {}
         if self.webkit:
             extra = [] if ENGINE == 'webkit' else ['--block', '/tmp/block.json']
             if 'cpu' in ENGINE:
                 extra += ['--cpu']
+            for word in ('viewer', 'browser', 'no-back', 'share'):
+                if word in ENGINE:
+                    extra += ['--' + word]
+            if 'gc1' in ENGINE:         # one thread for the collector and for each compiler
+                more.update(JSC_numberOfGCMarkers='1', JSC_numberOfDFGCompilerThreads='1', JSC_numberOfFTLCompilerThreads='1')
+            if 'noftl' in ENGINE:       # without the last, largest compiler
+                more.update(JSC_useFTLJIT='0')
             if 'limit' in ENGINE:
                 extra += ['--limit', '200']
             if 'managed' in ENGINE or ENGINE == 'webkit-light':
                 extra += ['--live', '3']
             if ENGINE == 'webkit-light':
                 extra += ['--light']
-            self.process = as_user(['python3', f'{HERE}/wk.py', '--profile', profile] + extra, stdin=subprocess.PIPE, text=True,
+            self.process = as_user(['python3', f'{HERE}/wk.py', '--profile', profile] + extra, more, stdin=subprocess.PIPE, text=True,
                                    stdout=self.log, stderr=self.log)
         else:
-            self.process = as_user(['brave-browser' if ENGINE == 'brave' else 'chromium', f'--user-data-dir={profile}'] + CHROME
+            self.process = as_user(['brave-browser' if 'brave' in ENGINE else 'chromium', f'--user-data-dir={profile}'] + CHROME
                                    + (LOW if 'low' in ENGINE else [])
                                    + (['--host-rules=' + ','.join(f'MAP {h} ~NOTFOUND' for h in pages.ADS + pages.TRACKERS)] if 'block' in ENGINE else []) + ['about:blank'], stdout=self.log, stderr=self.log)
             for _ in range(600):
@@ -171,6 +179,25 @@ class Browser:
             self.process.stdin.flush()
         else:
             self.call('activate/' + self.ids[n], 'GET')
+
+    def discard(self, keep):
+        """What Memory Saver does to tabs unused for hours, now: the page chrome://discards has a
+        button for each tab. All but the last KEEP."""
+        import websockets.sync.client
+        page = json.loads(self.call('new?chrome://discards'))
+        time.sleep(4)
+        script = '''(() => { const all = (r) => [...r.querySelectorAll('*')].flatMap(e => [e, ...(e.shadowRoot ? all(e.shadowRoot) : [])]);
+            const rows = all(document).filter(e => e.tagName === 'TR' && /[.]test/.test(e.innerText));
+            const out = rows.map(r => r.innerText.replace(/\\s+/g, ' ').slice(0, 300));
+            for (const r of rows) { if (KEEP.some(k => r.innerText.includes(k))) continue;
+                const b = [...r.querySelectorAll('*')].find(e => /^.?Urgent Discard.?$/i.test(e.innerText || '')); if (b) b.click(); else out.push('no button: ' + r.innerHTML.slice(-600)); }
+            return JSON.stringify(out) })()'''.replace('KEEP', json.dumps(keep), 1)
+        with websockets.sync.client.connect(page['webSocketDebuggerUrl'], max_size=None) as ws:
+            ws.send(json.dumps({'id': 1, 'method': 'Runtime.evaluate', 'params': {'expression': script}}))
+            print('discards', ws.recv()[:1500], flush=True)
+        time.sleep(8)
+        self.call('close/' + page['id'], 'GET')
+        time.sleep(5)
 
     def stop(self):
         pids = tree(self.process.pid)
@@ -235,12 +262,12 @@ def main():
     time.sleep(3)
     result = {'engine': ENGINE, 'tabs': {}, 'start_ms': []}
 
-    if ENGINE == 'brave':       # its filter lists come from Brave's servers after the first start
+    if 'brave' in ENGINE:       # its filter lists come from Brave's servers after the first start
         b = Browser('/tmp/profile-brave')
         time.sleep(150)
         b.stop()
         subprocess.run('find /tmp/profile-brave -maxdepth 3 -name "*.txt" -o -name "list*" | head -20; du -sh /tmp/profile-brave', shell=True, check=False)
-    base = '/tmp/profile-brave' if ENGINE == 'brave' else None
+    base = '/tmp/profile-brave' if 'brave' in ENGINE else None
 
     def profile(n):
         path = f'/tmp/profile-{n}'
@@ -278,6 +305,8 @@ def main():
             if count == 5:
                 shot(f'{ENGINE}-{host(url)}')
         time.sleep(20)
+        if 'saver' in ENGINE and count > 3:
+            b.discard([host(u) for u in SITES[:count][-3:]])
         now = measure(b.process.pid)
         ads = [r for r in requests() if r['host'] in pages.ADS + pages.TRACKERS]
         result['tabs'][count] = {'now': now, 'load_ms': load, 'viewport': size, 'ad_requests': len(ads)}
@@ -296,6 +325,18 @@ def main():
             print(ENGINE, 'background', json.dumps(result['background']), flush=True)
         b.stop()
 
+    if 'share' in ENGINE or ENGINE == 'webkit-cpu':     # five pages of one site
+        b = Browser(profile('same'))
+        time.sleep(3)
+        for n in range(5):
+            before = painted('news1.test')
+            b.open(SITES[0] + '?' + str(n))
+            wait_painted('news1.test', before)
+            time.sleep(4)
+        time.sleep(20)
+        result['same_site'] = measure(b.process.pid)
+        print(ENGINE, 'same site', json.dumps(result['same_site']), flush=True)
+        b.stop()
     if QUICK:
         with open(f'{OUT}/{ENGINE}.json', 'w', encoding='utf-8') as f:
             json.dump(result, f, indent=1)

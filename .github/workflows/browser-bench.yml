@@ -16,7 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [brave, chromium, chromium-low, webkit-cpu, webkit-cpu-managed]
+        engine: [brave, brave-saver, webkit-cpu, webkit-cpu-managed, webkit-cpu-viewer, webkit-cpu-browser, webkit-cpu-no-back, webkit-cpu-gc1, webkit-cpu-noftl, webkit-cpu-share]
+        run: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - name: Machine
@@ -29,10 +30,10 @@ jobs:
         run: |
           mkdir -p out
           docker run --rm --privileged --shm-size=1g -v /lib/modules:/lib/modules:ro -v "$PWD/out:/out" bench \
-            sh -c "apt-get install -y -q kmod >/dev/null; dpkg-query -W chromium brave-browser libwebkit2gtk-4.1-0; python3 -u /bench/bench.py ${{ matrix.engine }} /out"
+            sh -c "apt-get install -y -q kmod >/dev/null; dpkg-query -W chromium brave-browser libwebkit2gtk-4.1-0; python3 -u /bench/bench.py ${{ matrix.engine }} /out quick"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bench-${{ matrix.engine }}
+          name: bench-${{ matrix.engine }}-${{ matrix.run }}
           path: out
           retention-days: 14

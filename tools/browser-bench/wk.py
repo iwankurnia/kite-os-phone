@@ -20,6 +20,10 @@ args.add_argument('--block')
 args.add_argument('--live', type=int, default=0)
 args.add_argument('--light', action='store_true')
 args.add_argument('--cpu', action='store_true', help='draw without the graphics chip')
+args.add_argument('--viewer', action='store_true', help='cache model document viewer, all tabs loaded')
+args.add_argument('--browser', action='store_true', help='cache model document browser')
+args.add_argument('--no-back', action='store_true', help='no pages kept whole for "back"')
+args.add_argument('--share', action='store_true', help='tabs of one site share a process')
 args.add_argument('--limit', type=int, default=0, help='MB per web process at which it begins to tidy up')
 args.add_argument('--profile', default='/tmp/wk')
 args = args.parse_args()
@@ -39,8 +43,12 @@ settings = WebKit2.Settings()
 if args.cpu:
     settings.set_hardware_acceleration_policy(WebKit2.HardwareAccelerationPolicy.NEVER)
 context.set_sandbox_enabled(True)
-if args.light:
+if args.browser:
+    context.set_cache_model(WebKit2.CacheModel.DOCUMENT_BROWSER)
+if args.light or args.viewer:
     context.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
+if args.no_back:
+    settings.set_enable_page_cache(False)
 content = WebKit2.UserContentManager()
 window = Gtk.Window(title='wk')
 stack = Gtk.Stack()
@@ -54,7 +62,9 @@ class Tab:
 
     def show(self):
         if not self.view:
-            self.view = WebKit2.WebView(web_context=context, user_content_manager=content, settings=settings)
+            same = [t.view for t in tabs if t.view and t.url.split('/')[2] == self.url.split('/')[2]] if args.share else []
+            how = {'related_view': same[0]} if same else {'web_context': context}
+            self.view = WebKit2.WebView(user_content_manager=content, settings=settings, **how)
             self.view.connect('web-process-terminated', lambda v, why: print('gone', self.url, why.value_nick, flush=True))
             self.view.show()
             stack.add(self.view)
