@@ -18,22 +18,43 @@ class _Row(desktop.Row):
     def __init__(self, title, icon, on_activate=None, subtitle=None):
         self.bar = kiteui.add_class(Gtk.ProgressBar(), "km-meter")
         self.bar.set_hexpand(True)
-        super().__init__(title, subtitle, icon, None, on_activate, lines=1, value="")
-        words = self.title.get_parent()
-        words.pack_start(self.bar, False, False, 0)
+        super().__init__(title, subtitle, icon, None, on_activate, lines=1)
+        self.size = km.Label("", "km-row-value", use="value")
+        self._value_beside_title([self.size])
+        self.title.get_parent().get_parent().pack_start(self.bar, False, False, 0)
         self.bar.set_margin_top(km.SMALL)
         self.bar.set_margin_bottom(km.HAIR)
+        self._two_lines(True)                       # as high as a row with two lines of words
+
+    def set_subtitle(self, text):
+        super().set_subtitle(text)
+        self._two_lines(True)
 
     def set_size(self, n, fraction, counting=False):
         words = desk.size_words(n)
-        self.set_value(words + "…" if counting and n else "Measuring…" if counting else words)
+        self.size.set_text(words + "…" if counting and n else "Measuring…" if counting else words)
         self.bar.set_fraction(max(0.0, min(1.0, fraction)))
         km.set_name(self, "%s, %s" % (self.title.get_text(), words))
 
 
+class _More(km.Row):
+    """desk.MoreRow as a row like the others."""
+
+    def __init__(self, on_activate):
+        super().__init__("Show more", icon="pan-down-symbolic", on_activate=on_activate, chevron=False)
+
+    def set_open(self, shown):
+        self.title.set_text("Show fewer" if shown else "Show more")
+        self.lead.get_children()[0].set_from_icon_name("pan-up-symbolic" if shown else "pan-down-symbolic",
+                                                       Gtk.IconSize.LARGE_TOOLBAR)
+
+
 class Page(desk.Page):
+    def actions(self):
+        return (self.again,)
+
     def build(self):
-        desk.SizeRow = _Row                         # the page asks its module for its rows
+        desk.SizeRow, desk.MoreRow = _Row, _More    # the page asks its module for its rows
         self.laptop = super().build()       # what is not taken out of it lives on in it
         self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
         self.crumbs.set_no_show_all(True)
@@ -43,8 +64,17 @@ class Page(desk.Page):
         self.status.set_no_show_all(True)            # when it was measured: nobody plans by that
         self.status.hide()
         self.card_box = host.section("Memory card and USB", self.cards)
-        self.overview.pack_start(self.card_box, False, False, 0)
-        self.overview.reorder_child(self.card_box, 1)
+        # the phone itself, as a row like those under it; measuring again is up beside the title
+        self.whole = _Row("This phone", "smartphone-symbolic", None, "…")
+        host.out(self.anchors["drive"])
+        first = self.anchor("drive", km.Card(self.whole))
+        self.again = km.IconButton("view-refresh-symbolic", "Measure again", lambda: self.start(force=True))
+        host.out(self.refresh_button)
+        self.anchors["categories"].kite_section = True
+        self.anchors["categories"].set_spacing(km.SMALL)
+        for place, part in enumerate((first, self.card_box)):
+            self.overview.pack_start(part, False, False, 0)
+            self.overview.reorder_child(part, place)
         self.anchor("card", self.card_box)
         return self.stack
 
@@ -61,6 +91,15 @@ class Page(desk.Page):
             self.volumes.disconnect(handler)
         self.volume_handlers = []
         super().hidden()
+
+    def show_snapshot(self, snap):
+        super().show_snapshot(snap)
+        total, used, free = snap["drive"]
+        self.whole.set_size(used, used / float(total) if total else 0.0)
+        self.whole.size.set_text("%s used" % desk.size_words(used) if total else "")
+        self.whole.set_subtitle("%s free of %s" % (desk.size_words(free), desk.size_words(total)) if total else
+                                "The storage could not be read")
+        km.set_name(self.whole, "This phone, %s, %s" % (self.whole.size.get_text(), self.whole.subtitle.get_text()))
 
     # -- the memory card
     def fill_drives(self, others):

@@ -12,7 +12,20 @@ from gi.repository import Gtk
 from .. import desktop, host, parts
 
 desk = desktop.module("pages.drivers")
-TAG = {"works": "accent", "missing": "warning", "silent": "warning", "none": None}
+SIGN = {"works": ("object-select-symbolic", "km-tick"), "missing": ("dialog-warning-symbolic", "km-warn"),
+        "silent": ("dialog-warning-symbolic", "km-warn"), "none": None}
+
+
+def part_row(name, state, text, icon, sign):
+    """A part, how it is in words, and a sign at the end that says the same at a glance."""
+    mark = None
+    if sign:
+        mark = kiteui.add_class(kiteui.icon_image(sign[0], km.MINOR), sign[1])
+        mark.set_valign(Gtk.Align.CENTER)
+    row = km.Row(name, ": ".join(w for w in (state, text[:1].lower() + text[1:] if state and text[1:2].islower() else text)
+                                 if w), icon=icon, control=mark, lines=6)
+    km.set_name(row, "%s, %s, %s" % (name, state, text))
+    return row
 
 
 class Page(host.PhonePage):
@@ -47,19 +60,16 @@ class Page(host.PhonePage):
         mine, data = found
         self.list.clear()
         for part in mine:
-            tag = kiteui.label(parts.WORDS[part["state"]], "kite-chip", TAG[part["state"]])
-            tag.set_valign(Gtk.Align.CENTER)
-            row = km.Row(part["name"], part["words"], icon=part["icon"], control=tag)
-            km.set_name(row, "%s, %s, %s" % (part["name"], parts.WORDS[part["state"]], part["words"]))
-            self.list.add_row(row)
+            state = part["state"]
+            words = parts.WORDS[state] if state in ("missing", "silent") else ""
+            self.list.add_row(part_row(part["name"], words, part["words"], part["icon"], SIGN[state]))
         for widget in (self.list, self.parts_words):
             host.show(widget, bool(mine))
         extra = data["rows"] if data else []
         self.more.clear()
         for item in extra:
-            tag = kiteui.label(item["state"], "kite-chip", "accent" if item["kind"] == "ok" else "warning")
-            tag.set_valign(Gtk.Align.CENTER)
-            self.more.add_row(km.Row(desktop.phone_words(item["name"]), item["package"], icon="usb-symbolic", control=tag))
+            self.more.add_row(part_row(desktop.phone_words(item["name"]), item["state"], item["package"], "usb-symbolic",
+                                       SIGN["works" if item["kind"] == "ok" else "missing"]))
         for widget in (self.more, self.more_words, self.how):
             host.show(widget, bool(extra))
         missing = bool(data and data["missing"])

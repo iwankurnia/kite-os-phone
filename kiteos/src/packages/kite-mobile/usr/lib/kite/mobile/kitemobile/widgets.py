@@ -523,7 +523,8 @@ class Row(Gtk.ListBoxRow):
 
 class _Shared(Gtk.Box):
     """Words and a value side by side: the words get what they need up to
-    two thirds, the value the rest, each ends with "…" when it must."""
+    two thirds, the value the rest. A value too long for that goes under the
+    words, so large text and long names need no "…"."""
 
     def __init__(self, words, value):
         super().__init__(spacing=metrics.GAP)
@@ -531,9 +532,24 @@ class _Shared(Gtk.Box):
         self.pack_start(words, True, True, 0)
         self.pack_end(value, False, False, 0)
 
+    def _under(self, room):
+        want, value = self.words.get_preferred_width()[1], self.value.get_preferred_width()[1]
+        return self.value.get_visible() and want + value > room and value > room * 0.4
+
     def do_size_allocate(self, allocation):
         Gtk.Box.do_size_allocate(self, allocation)
         gap = self.get_spacing()
+        under = self._under(allocation.width - gap)
+        if self.value.get_xalign() != (0.0 if under else 1.0):
+            self.value.set_xalign(0.0 if under else 1.0)
+        if under:
+            high = self.value.get_preferred_height()[1]
+            a, b = Gdk.Rectangle(), Gdk.Rectangle()
+            a.x, a.y, a.width, a.height = allocation.x, allocation.y, allocation.width, max(1, allocation.height - high)
+            b.x, b.y, b.width, b.height = allocation.x, allocation.y + allocation.height - high, allocation.width, high
+            self.words.size_allocate(a)
+            self.value.size_allocate(b)
+            return
         want, value = self.words.get_preferred_width()[1], self.value.get_preferred_width()[1]
         room = allocation.width - gap
         if want + value > room:
@@ -549,6 +565,9 @@ class _Shared(Gtk.Box):
     def do_get_preferred_height_for_width(self, width):
         # as allocated: the words may have to wrap in what the value leaves
         gap = self.get_spacing()
+        if self._under(width - gap):
+            a, b = self.words.get_preferred_height_for_width(max(1, width)), self.value.get_preferred_height()
+            return a[0] + b[0], a[1] + b[1]
         want, value = self.words.get_preferred_width()[1], self.value.get_preferred_width()[1]
         room = width - gap
         words = max(min(want, int(room * 0.6)), room - value) if want + value > room else room - value

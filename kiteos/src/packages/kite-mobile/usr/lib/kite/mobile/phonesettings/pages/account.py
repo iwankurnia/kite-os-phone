@@ -30,6 +30,11 @@ class Page(desk.Page):
         return host.body(head, km.Section("Your picture"), pick, km.Card(own, self.away), self.status, km.Section("Security"),
                          km.Card(code))
 
+    def fill(self, info):
+        super().fill(info)
+        for number, child in enumerate(self.avatars.get_children(), 1):
+            km.set_name(child, "Picture %d" % number)
+
     def load_people(self):
         """Nobody else has an account here."""
 

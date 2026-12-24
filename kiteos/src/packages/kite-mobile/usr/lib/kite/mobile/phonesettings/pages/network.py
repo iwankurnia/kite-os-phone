@@ -25,6 +25,7 @@ class Page(desk.Page):
         add.add_row(self.row("hidden", "A network that does not show its name", icon="list-add-symbolic",
                              on_activate=lambda: self.on_hidden(None)))
         host.out(self.hidden_card)
+        self.networks_section.set_spacing(0)
         self.networks_section.pack_start(add, False, False, 0)
         self.proxy_row = self.row("proxy", "Only where your network's owner asks for one", on_activate=self.edit_proxy,
                                   icon="preferences-system-network-symbolic")

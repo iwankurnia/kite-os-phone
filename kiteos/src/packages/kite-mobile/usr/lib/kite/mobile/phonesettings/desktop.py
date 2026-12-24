@@ -52,7 +52,7 @@ class Row(km.Row):
 
     def __init__(self, title, subtitle=None, icon=None, control=None, on_activate=None, icon_size=km.ICON, **how):
         self.kite_control = control                 # it lives as long as the row, also when it is not in it
-        buttons, scale, labels, spinners = [], None, [], []
+        buttons, scale, labels, spinners, only_words = [], None, [], [], False
         if control is not None and on_activate is None:
             parts = _parts(control)
             buttons = [p for p in parts if isinstance(p, Gtk.Button)
@@ -62,6 +62,7 @@ class Row(km.Row):
             spinners = [p for p in parts if isinstance(p, Gtk.Spinner)]
             others = len(parts) - len(buttons) - len(scales) - len(labels) - len(spinners)
             scale = scales[0] if len(scales) == 1 and not others and not buttons else None
+            only_words = labels and not (buttons or scales or spinners or others)
             if others or scales or (len(buttons) == 1 and not labels and not buttons[0].get_label()
                                     and _icon_only(buttons[0])):
                 buttons = []
@@ -74,6 +75,9 @@ class Row(km.Row):
                 spinner.set_valign(Gtk.Align.CENTER)
                 spinner.set_margin_end(km.MARGIN)
                 self.line.pack_end(spinner, False, False, 0)
+        elif only_words:
+            super().__init__(title, subtitle, icon, None, None, icon_size, value="", **how)
+            self._follow_words(labels)
         elif scale is not None and len(_parts(control)) > 1:
             if scale.get_parent() is not None:
                 scale.get_parent().remove(scale)
@@ -94,15 +98,22 @@ class Row(km.Row):
         """A short value stands at the end; a long one ("English (United Kingdom)") under the
         name, in place of what the row is for."""
         self.whole = self.value.get_text()
-        long = len(self.whole) > SHORT
+        long = len(self.whole) > SHORT / km.text_scale()
         super().set_subtitle(self.whole if long else self.about)
         self.value.set_no_show_all(long or not self.whole)
         self.value.set_visible(not long and bool(self.whole))
 
     def set_subtitle(self, text):
         self.about = phone_words(text)
-        if self.value is None or len(getattr(self, "whole", "")) <= SHORT:
+        if self.value is None or len(getattr(self, "whole", "")) <= SHORT / km.text_scale():
             super().set_subtitle(self.about)
+
+    def _follow_words(self, labels):
+        def sync(*_):
+            self.set_value(phone_words(", ".join(w.get_text() for w in labels if w.get_text())))
+        for label in labels:
+            label.connect("notify::label", sync)
+        sync()
 
     def _follow_buttons(self, buttons, labels):
         def sync(*_):

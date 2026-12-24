@@ -264,6 +264,8 @@ button.km-bar-button:active, button.km-bar-button:checked { background-color: @k
 .km-window .kite-title { font-size: 13.5pt; font-weight: 600; }
 .km-window .kite-small { font-size: 9.75pt; }
 .km-window .kite-chip, .km-window .kite-tag { font-size: 9pt; }
+.km-window .kite-mode-title { font-size: 13.5pt; font-weight: 600; }
+.km-window flowbox.kite-round-picker > flowboxchild { min-width: 48px; min-height: 48px; }
 .km-window .kite-chip.accent, .km-window .kite-tag.accent { color: @km_accent_words; }
 .km-window .kite-banner { border-radius: 12px; padding: 12px 16px; }
 .km-window .kite-empty .kite-empty-title { font-size: 13.5pt; }

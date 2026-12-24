@@ -7,7 +7,7 @@ step = wait 400
 step = tap Address and DNS
 step = wait 400
 env = KITE_SYS=$HOME/fake/sys
-env = KITE_BACKLIGHT_DIR=$HOME/fake/sys/class/backlight/panel
+env = KITE_BACKLIGHT_DIR=$HOME/fake/sys/class/backlight
 env = KITE_UPDATES_STATE=$HOME/fake/updates.json
 env = KITE_UPDATE_CONF=$HOME/fake/update.conf
 env = KITE_DEVICE_PARTS=/repo/devices/samsung-jackpotlte/package/usr/share/kite/device/parts.conf

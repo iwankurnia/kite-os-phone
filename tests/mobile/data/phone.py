@@ -347,6 +347,11 @@ def files():
         write("fake/sys/class/net/%s/statistics/rx_bytes" % name, "48213377\n")
         write("fake/sys/class/net/%s/statistics/tx_bytes" % name, "3120045\n")
         write("fake/sys/class/net/%s/operstate" % name, "up\n")
+    for path in ("sys/class/net/wlan0/uevent", "sys/class/net/rmnet0/uevent", "sys/class/bluetooth/hci0/uevent",
+                 "sys/class/sound/card0/id", "sys/class/drm/renderD128/uevent"):
+        write("fake/" + path, "")                       # Settings > Drivers: what answers (KITE_ROOT)
+    for name in ("mx140.bin", "mx140_wlan.hcf", "calliope_sram.bin", "calliope_dram.bin", "exynos7885_acpm_fvp.fw"):
+        write("fake/usr/lib/firmware/kite/samsung-jackpotlte/" + name, "")
     write("fake/cgroup/cgroup.controllers", "cpu memory\n")
     if "no-sensors" not in WORDS:
         write("fake/sys/bus/iio/devices/iio:device0/name", "light\n")
@@ -373,6 +378,52 @@ def firewall():
          "last": NOW - 3700}]}))
     program("nmcli", "printf '%s\\n' '{0}:802-11-wireless:{1}:Home Wi-Fi' '33333333-3333-4333-8333-333333333333:gsm:{1}:Mobile "
             "data' '{2}:802-11-wireless:{1}:Office'".format(home, NOW, office))
+
+
+DEVICE = """%(kind)s #%(number)d
+\tState: RUNNING
+\tName: %(name)s
+\tDescription: %(words)s
+\tMute: no
+\tVolume: front-left: %(raw)d / %(percent)d%% / -9.00 dB,   front-right: %(raw)d / %(percent)d%% / -9.00 dB
+\t        balance 0.00
+\tBase Volume: 65536 / 100%% / 0.00 dB
+\tProperties:
+\t\tdevice.description = "%(words)s"
+\t\tnode.name = "%(name)s"
+"""
+
+
+def sound():
+    """pactl's words about a phone with earbuds; nothing plays, nothing is recorded."""
+    def device(kind, number, name, words, percent):
+        return DEVICE % {"kind": kind, "number": number, "name": name, "words": words, "percent": percent,
+                         "raw": 65536 * percent // 100}
+    write("fake/pactl.sinks", "\n".join((device("Sink", 50, "alsa_output.phone.speaker", "Speaker", 60),
+                                         device("Sink", 58, "bluez_output.02_00_00_00_02_01.1", "Buds Pro", 45))))
+    write("fake/pactl.sources", "\n".join((device("Source", 51, "alsa_input.phone.mic", "Microphone", 80),
+                                           device("Source", 59, "bluez_input.02_00_00_00_02_01.0", "Buds Pro", 70))))
+    write("fake/pactl.inputs", """Sink Input #90
+\tDriver: PipeWire
+\tSink: 50
+\tCorked: no
+\tMute: no
+\tVolume: front-left: 52429 /  80% / -5.81 dB,   front-right: 52429 /  80% / -5.81 dB
+\tProperties:
+\t\tapplication.name = "Music"
+\t\tapplication.icon_name = "kite-music"
+\t\tmedia.name = "Harbour Lights"
+""")
+    program("pactl", """here=$HOME/fake
+case "$*" in
+*info*) echo '{"default_sink_name": "alsa_output.phone.speaker", "default_source_name": "alsa_input.phone.mic"}' ;;
+*"list sinks"*) cat "$here/pactl.sinks" ;;
+*"list sources"*) cat "$here/pactl.sources" ;;
+*"list sink-inputs"*) cat "$here/pactl.inputs" ;;
+*subscribe*) exec sleep 600 ;;
+esac""")
+    program("parec", "exec sleep 600")
+    program("wlsunset", "exec sleep 600")
 
 
 def program(name, script):
@@ -429,5 +480,6 @@ def catalogue():
 if __name__ == "__main__":
     files()
     firewall()
+    sound()
     catalogue()
     run(lambda: [network_manager(), modem_manager(), bluez(), upower(), sensors(), timedated(), life()])

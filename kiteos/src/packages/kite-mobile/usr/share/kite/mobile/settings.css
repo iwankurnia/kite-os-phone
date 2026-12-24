@@ -1,9 +1,11 @@
 /* Settings on a phone: what the pages add to mobile.css, in KiteOS's colour names. */
 .km-window .km-form-intro { color: @km_second; }
+.km-window flowbox.kite-pictures { padding: 8px; }
+.km-window flowbox.kite-pictures > flowboxchild { padding: 4px; border-radius: 10px; }
 .km-window image.km-quiet { color: @km_second; }
 /* what is connected or in use: its symbol in the accent */
 .km-window list.kite-card > row.km-on image { color: @km_accent_words; }
 .km-window list.kite-card > row.km-on image.km-chevron { color: @km_second; }
 image.km-mark { color: @km_accent_words; }
-image.km-mark.km-warn { color: @kite_warning_text; }
+.km-window image.km-warn, image.km-mark.km-warn { color: @kite_warning_text; }
 .kite-settings .kite-row image { color: @theme_fg_color; }
