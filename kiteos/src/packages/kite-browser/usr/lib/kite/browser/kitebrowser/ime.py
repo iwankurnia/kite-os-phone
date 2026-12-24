@@ -66,9 +66,7 @@ class InputMethod(WebKit2.InputMethodContext):
         return False
 
     def _again(self):
-        if self.wants:
-            if self.given:
-                self.im.focus_out()
+        if self.wants and not self.given:               # (GTK sees to a second tap by itself)
             self._give()
         return False
 

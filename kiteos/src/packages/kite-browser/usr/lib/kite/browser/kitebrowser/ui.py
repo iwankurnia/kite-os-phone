@@ -7,13 +7,14 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
 import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
+from kitemobile import glass  # noqa: E402
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, WebKit2  # noqa: E402
 
 from . import address, engine, reader, sheets  # noqa: E402
 
 add_class = kiteui.add_class
 BAR = 56
-STRIP = 20
+STRIP = 24
 
 
 def label(text="", *classes, lines=1, **how):
@@ -79,6 +80,7 @@ class AddressBar(Gtk.Box):
         self.lock.set_visible(insecure)
         km.set_name(self.where, "%s%s. Search or type an address" % ("Not secure. " if insecure else "", before + important or "New tab"))
         self.shield.set_visible(bool(tab.url))
+        self.where.set_margin_start(0 if tab.url else 14)
         self.shield.image.set_from_icon_name("security-high-symbolic" if tab.shields else "security-low-symbolic", Gtk.IconSize.MENU)
         ctx = self.shield.get_style_context()
         (ctx.add_class if tab.shields else ctx.remove_class)("kb-shield-up")
@@ -97,6 +99,7 @@ class FindBar(Gtk.Box):
         add_class(self, "kb-bar")
         self.browse = browse
         self.entry = km.SearchField("Find in page", self.search)
+        self.entry.set_width_chars(4)
         self.entry.connect("activate", lambda *_: self.step(True))
         self.pack_start(self.entry, True, True, 8)
         self.count = label("", "kb-found")
@@ -201,6 +204,9 @@ def _round(image):
     return back
 
 
+_HEAD, _CLOCK = glass.Mica(72), glass.Mica(0)
+
+
 class Browse(Gtk.Overlay):
     """The tab in front, full screen. A page of the kit's PageStack (it looks after its own room and Back)."""
 
@@ -220,7 +226,10 @@ class Browse(Gtk.Overlay):
         self.status.get_style_context().add_provider(self.tint, Gtk.STYLE_PROVIDER_PRIORITY_USER + 20)
         column.pack_start(self.status, False, False, 0)
         self.stage = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE)
-        column.pack_start(self.stage, True, True, 0)
+        self.over = Gtk.Overlay()
+        self.over.add(self.stage)
+        column.pack_start(self.over, True, True, 0)
+        self.last_look = None                   # the picture of a tab that is coming back
         self.progress = add_class(Gtk.ProgressBar(), "kb-progress")
         self.progress.set_no_show_all(True)
         self.foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -237,10 +246,13 @@ class Browse(Gtk.Overlay):
         self.foot.pack_start(self.strip, False, False, 0)
         column.pack_start(self.foot, False, False, 0)
         self.add(column)
+        # KiteOS's Mica where the page is not: under the clock, behind the bar, and at the head of our own screens.
+        self.connect("draw", self._mica)
+        glass.behind(self.foot, glass.Mica(0))
         self.progress.set_valign(Gtk.Align.END)
         self.add_overlay(self.progress)
         self.set_overlay_pass_through(self.progress, True)
-        self.find = None
+        self.find, self._tinted = None, ""
         self.foot.connect("size-allocate", lambda _w, a: self.progress.set_margin_bottom(a.height))
 
     # --- room ---------------------------------------------------------------------------
@@ -272,6 +284,12 @@ class Browse(Gtk.Overlay):
         """In a web app: still on the site it was made from."""
         return self.tab is not None and engine.site_of(self.tab.url) == engine.site_of(self.web_app["scope"])
 
+    def _mica(self, _widget, cr):
+        own = self.stage.get_visible_child() is self.stage.get_child_by_name("own")
+        if not self.full and (own or not self._tinted):
+            glass.paint(self, cr, _HEAD if own else _CLOCK, height=self.insets[0] + (_HEAD.fade + 40 if own else 0))
+        return False
+
     # --- tabs -----------------------------------------------------------------------------
     def show(self, tab):
         old, self.tab = self.tab, tab
@@ -279,7 +297,10 @@ class Browse(Gtk.Overlay):
         tab.on = lambda name, *args: self.event(tab, name, *args)
         if old is not None and old is not tab:
             old.photograph(done=lambda: old is not self.tab and old.hide())
+        self._look_gone()
         if tab.url:
+            if tab.view is None and tab.picture and not tab.trouble:
+                self._look(tab)
             view = tab.show()
             self._stage(view)
         else:
@@ -287,6 +308,36 @@ class Browse(Gtk.Overlay):
             self._start_page()
         self.set_bars(True)
         self.refresh()
+
+    def _look(self, tab):
+        """A tab that was let go: how it was left stands there at once, until the page is back in its place."""
+        from . import pages
+        picture = pages.picture(tab.picture)
+        if picture is None:
+            return
+        area = self.last_look = Gtk.DrawingArea()
+
+        def draw(_area, cr):
+            scale = area.get_allocated_width() / picture.get_width()
+            cr.scale(scale, scale)
+            Gdk.cairo_set_source_pixbuf(cr, picture, 0, 0)
+            cr.paint()
+        area.connect("draw", draw)
+        self.over.add_overlay(area)
+        self.over.set_overlay_pass_through(area, True)
+        area.show()
+        area.timer = GLib.timeout_add(6000, lambda: self._look_gone(area) and False)
+
+    def _look_gone(self, area=None):
+        if self.last_look is not None and area in (None, self.last_look):
+            if area is None:
+                GLib.source_remove(self.last_look.timer)
+            self.last_look.destroy()
+            self.last_look = None
+
+    def _on_there(self, _tab, front):
+        if front:
+            self._look_gone()
 
     def _stage(self, widget):
         if widget.get_parent() is None:
@@ -438,6 +489,7 @@ class Browse(Gtk.Overlay):
         self._on_progress(tab, True)
         own = self.stage.get_child_by_name("own")
         if tab.trouble:
+            self._look_gone()
             if own is None or getattr(own, "trouble", None) is not tab.trouble:
                 self._own("trouble", self._trouble(tab))
                 self.stage.get_child_by_name("own").trouble = tab.trouble
@@ -467,7 +519,7 @@ class Browse(Gtk.Overlay):
             found, rgba = found if isinstance(found, tuple) else (False, None)
             if found and rgba is not None and rgba.alpha > 0.9:
                 colour = "* { background-color: %s; }" % rgba.to_string()
-        if colour != getattr(self, "_tinted", None):
+        if colour != self._tinted:
             self._tinted = colour
             self.tint.load_from_data(colour.encode())
 

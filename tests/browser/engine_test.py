@@ -389,6 +389,7 @@ def inside():
     show(news)
     chat.seen -= 100
     e.think()
+    until(lambda: state(chat.pid) == "T", 3)
     check("a tab out of sight is paused", chat.paused and state(chat.pid) == "T", chat.paused, chat.pid and state(chat.pid))
     spend(0.5)
     ticks = len(requests("chat.test", "/report?tick"))
@@ -468,14 +469,15 @@ def inside():
     spend(2)
     alive = [t for t in many if t.view is not None]
     now = sum(memory.used_mb(p) for p in [os.getpid()] + memory._children(os.getpid()))
-    check("50 tabs open, few loaded", len(alive) <= memory.FEW, len(alive), "%d MB, at most %d MB, %.0f s" % (now, most, time.monotonic() - t0))
+    check("50 tabs open, few loaded", memory.AT_ONCE <= len(alive) <= memory.MOST, len(alive), "%d MB, at most %d MB, %.0f s" % (now, most, time.monotonic() - t0))
     show(many[0])
     loaded(many[0])
     check("the first of them opens again", many[0].view is not None and js(many[0], "document.title") == "s0.test")
     check("the kernel can wake us when memory is short", e.watcher.works)
     e.short_of_memory(memory.CRITICAL)
-    until(lambda: len([t for t in many if t.view is not None]) == 1, 10)
-    check("short of memory: only the one in front stays", [t for t in many if t.view is not None] == [many[0]])
+    until(lambda: len([t for t in many if t.view is not None]) <= 2, 10)
+    check("short of memory: the one in front and the one before it stay", [t for t in many if t.view is not None] == [many[0], many[49]],
+          [t.url for t in many if t.view is not None])
 
     # --- forgetting a site
     done = []

@@ -15,7 +15,9 @@ import os
 import signal
 
 PAUSE_AFTER = 20            # seconds out of sight
-FEW = 6                     # loaded tabs at most, however small they are
+MOST = 12                   # loaded tabs at most, however small they are: each is a process
+AT_ONCE = 3                 # so many open at once in quiet times, whatever they need
+RESERVE = 400               # MB left free for everything else on the phone
 CALM, SHORT, CRITICAL = 0, 1, 2
 
 
@@ -41,10 +43,11 @@ def available_mb(path="/proc/meminfo"):
     return 1024
 
 
-def budget_mb(total):
-    """For all pages together: a fifth of the memory, 350 MB to 1.5 GB. On a
-    phone with 4 GB (about 3.6 usable) that is 720 MB."""
-    return max(350, min(1500, total // 5))
+def limit_mb(total, available, used):
+    """What all pages together may use now: what they have, and half of what is free beyond the
+    reserve; never more than a third of the memory, nor less than 300 MB. With a game open beside
+    it the browser keeps few tabs loaded, alone on the phone it keeps many."""
+    return max(300, min(total // 3, used + (available - RESERVE) // 2))
 
 
 @dataclasses.dataclass
@@ -69,20 +72,24 @@ class Facts:
         return self.runs_on or self.unsent
 
 
-def plan(tabs, budget, level, now, hidden=False):
-    """(keys to pause, keys to let go). `hidden`: the whole browser is off
-    screen, so its front tab counts as out of sight too."""
+def plan(tabs, limit, level, now, hidden=False):
+    """(keys to pause, keys to let go). LIMIT: from limit_mb(). HIDDEN: the whole browser is off
+    screen, so its front tab counts as out of sight too.
+
+    Kept whatever they need: what runs on, text not sent, the tab in front and the one before it
+    (three in quiet times). Only when the browser is out of sight and programs stand still for
+    want of memory does everything go that can be brought back."""
     if hidden:
         tabs = [dataclasses.replace(t, visible=False) for t in tabs]
-    limit = {CALM: budget, SHORT: budget // 2, CRITICAL: 0}[level]
-    most = {CALM: FEW, SHORT: 3, CRITICAL: 1}[level]
+    limit = {CALM: limit, SHORT: limit // 2, CRITICAL: 0}[level]
+    most = {CALM: MOST, SHORT: 4, CRITICAL: 2}[level]
+    kept = {CALM: AT_ONCE, SHORT: 2, CRITICAL: 0 if hidden else 2}[level]
+    latest = {t.key for t in sorted(tabs, key=lambda t: (t.visible, t.seen), reverse=True)[:kept]}
     used, loaded, go = sum(t.mb for t in tabs), len(tabs), []
-    latest = max((t.seen for t in tabs), default=0)
     for tab in sorted(tabs, key=lambda t: t.seen):          # longest unseen first
         if used <= limit and loaded <= most:
             break
-        # The tab one comes back to is the last to go, and only when it must be.
-        if tab.stays or (tab.busy and level != CRITICAL) or (hidden and level != CRITICAL and tab.seen == latest):
+        if tab.stays or tab.key in latest or (tab.busy and level != CRITICAL):
             continue
         go.append(tab.key)
         used -= tab.mb

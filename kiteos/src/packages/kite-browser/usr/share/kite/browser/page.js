@@ -65,21 +65,24 @@
       });
     },
     restore(text) {
-      const was = JSON.parse(text), all = fields();
-      for (const [n, name, type, value] of was.f || []) {
+      const was = JSON.parse(text);
+      const fill = () => { const all = fields(); for (const [n, name, type, value] of was.f || []) {
         const e = all[n];
         if (!e || (e.name || e.id || "") !== name || e.type !== type) continue;
         if (typeof value === "boolean") e.checked = value;
         else if (!e.value || e.value === e.defaultValue) e.value = value;
-      }
+      } };
+      if (document.readyState === "loading") addEventListener("DOMContentLoaded", fill, { once: true }); else fill();
       // The page may grow while pictures arrive: until it is long enough, or somebody touches it.
       let tries = 0, stop = false;
       const end = () => { stop = true; };
       for (const kind of ["touchstart", "wheel", "keydown"]) addEventListener(kind, end, { once: true, passive: true });
+      const there = () => requestAnimationFrame(() => requestAnimationFrame(() => say("there", true)));
       const go = () => {
-        if (stop) return;
-        scrollTo({ left: was.x, top: was.y, behavior: "instant" });
-        if (Math.abs(scrollY - was.y) > 2 && ++tries < 25) setTimeout(go, 200);
+        if (stop) return there();
+        if (document.body) scrollTo({ left: was.x, top: was.y, behavior: "instant" });
+        if (document.body && Math.abs(scrollY - was.y) <= 2) return there();
+        if (++tries < 80) setTimeout(go, 100); else there();
       };
       go();
     }

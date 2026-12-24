@@ -35,7 +35,7 @@ class Store:
             CREATE INDEX IF NOT EXISTS history_at ON history(at);
             CREATE TABLE IF NOT EXISTS bookmarks(id INTEGER PRIMARY KEY, url TEXT, title TEXT, folder TEXT DEFAULT '', at REAL);
             CREATE TABLE IF NOT EXISTS sites(site TEXT, what TEXT, value TEXT, PRIMARY KEY(site, what));
-            CREATE TABLE IF NOT EXISTS tabs(place INTEGER PRIMARY KEY, url TEXT, title TEXT, state BLOB, scroll TEXT, seen REAL, front INTEGER);
+            CREATE TABLE IF NOT EXISTS tabs(place INTEGER PRIMARY KEY, url TEXT, title TEXT, state BLOB, scroll TEXT, seen REAL, front INTEGER, picture BLOB);
             CREATE TABLE IF NOT EXISTS settings(name TEXT PRIMARY KEY, value TEXT);
             CREATE TABLE IF NOT EXISTS counts(day TEXT PRIMARY KEY, blocked INTEGER);
         """)
@@ -166,21 +166,21 @@ class Store:
 
     # --- the open tabs -------------------------------------------------------------
     def save_tabs(self, tabs):
-        """tabs: [(url, title, state bytes, scroll and form text, seen, front)]"""
+        """tabs: [(url, title, state bytes, scroll and form text, seen, front, picture)]"""
         self.db.execute("BEGIN")
         try:
             self.db.execute("DELETE FROM tabs")
-            self.db.executemany("INSERT INTO tabs VALUES(?,?,?,?,?,?,?)",
-                                [(n, url, title, state, json.dumps(scroll), seen, int(front))
-                                 for n, (url, title, state, scroll, seen, front) in enumerate(tabs)])
+            self.db.executemany("INSERT INTO tabs VALUES(?,?,?,?,?,?,?,?)",
+                                [(n, url, title, state, json.dumps(scroll), seen, int(front), picture)
+                                 for n, (url, title, state, scroll, seen, front, picture) in enumerate(tabs)])
             self.db.execute("COMMIT")
         except Exception:
             self.db.execute("ROLLBACK")
             raise
 
     def tabs(self):
-        return [(url, title, state, json.loads(scroll) if scroll else None, seen, bool(front)) for url, title, state, scroll, seen, front
-                in self.db.execute("SELECT url, title, state, scroll, seen, front FROM tabs ORDER BY place")]
+        return [(url, title, state, json.loads(scroll) if scroll else None, seen, bool(front), picture) for url, title, state, scroll, seen, front, picture
+                in self.db.execute("SELECT url, title, state, scroll, seen, front, picture FROM tabs ORDER BY place")]
 
     def close(self):
         self.db.close()

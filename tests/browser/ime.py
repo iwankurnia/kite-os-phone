@@ -19,8 +19,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE, OUT = sys.argv[1:3]
 USER, ENV = wayfire.USER, wayfire.env()
 PURPOSE = 'normal alpha digits number phone url email name password date time datetime terminal'.split()
+TOP = 36            # over the page: GTK's title bar, or the phone's status bar
 FIELDS = {'text': 38, 'email': 88, 'tel': 138, 'url': 188, 'number': 238, 'search': 288, 'pin': 338, 'password': 388, 'area': 438,
-          'edit': 488, 'frame': 542}
+          'edit': 488, 'frame': 545}
+WANT = {'text': 'normal', 'email': 'email', 'tel': 'phone', 'url': 'url', 'number': 'number', 'search': 'normal', 'pin': 'digits',
+        'password': 'password', 'area': 'normal', 'edit': 'normal', 'frame': 'normal'}
 
 
 def main():
@@ -70,7 +73,10 @@ def main():
         said.clear()
         events.clear()
         dbus = USER + ['dbus-run-session', '--']
-        if ENGINE == 'webkit':
+        if ENGINE == 'kite':
+            p = subprocess.Popen(dbus + ['kite-browser', url], stdout=log, stderr=log,
+                                 env=dict(ENV, KITE_MOBILE='1', WAYLAND_DEBUG='client', KITE_BROWSER_SOFTWARE='1'))
+        elif ENGINE == 'webkit':
             p = subprocess.Popen(dbus + ['python3', f'/repo/tools/browser-bench/wk.py', '--profile', '/tmp/ime-wk'], stdin=subprocess.PIPE, text=True, env=ENV,
                                  stdout=log, stderr=log)
             p.stdin.write(f'open {url}\n')
@@ -92,7 +98,7 @@ def main():
     for name, y in FIELDS.items():
         events.clear()
         said.clear()
-        answer = screen.tap(150, y)
+        answer = screen.tap(150, y + TOP)
         time.sleep(0.8)
         first = list(events)
         keyboard.commit_text('7')
@@ -100,14 +106,29 @@ def main():
         result[name] = {'keyboard': first, 'said': list(said), 'touch': answer}
         if name == 'area':      # the same field again
             events.clear()
-            screen.tap(150, y)
+            screen.tap(150, y + TOP)
             time.sleep(0.8)
             result['same field again'] = {'keyboard': list(events)}
     print(json.dumps(result, indent=1))
+    bad = [] if not result['script sets the focus']['keyboard'] else ['a script opened the keyboard']
+    kind = 'closed'
+    for name, want in WANT.items():
+        for event in result[name]['keyboard']:
+            kind = 'closed' if event[0] == 'close' else event[2]
+        if kind != want or not any(w.startswith('input') and '7' in w for w in result[name]['said']):
+            bad.append(f'{name}: the keyboard shows {kind}, not {want}, or its letter did not arrive')
+    log.flush()
+    if ENGINE == 'kite':
+        with open(f'{OUT}/ime-{ENGINE}.log', encoding='utf-8', errors='replace') as f:
+            around = [line for line in f if 'set_surrounding_text' in line]
+        if not any('hello world' in line for line in around):
+            bad.append('the text around the cursor is not told')
+        print('around the cursor:', *[line.strip()[-120:] for line in around[:3]], sep='\n  ')
+    print('all good' if not bad else 'FAILED: ' + '; '.join(bad), flush=True)
     with open(f'{OUT}/ime-{ENGINE}.json', 'w', encoding='utf-8') as f:
         json.dump(result, f, indent=1)
     p.kill()
+    os._exit(1 if bad else 0)
 
 
-main()
-os._exit(0)
+sys.exit(main())

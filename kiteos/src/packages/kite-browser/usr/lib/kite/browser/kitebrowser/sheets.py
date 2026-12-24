@@ -303,29 +303,28 @@ def colour(window, request):
     return True
 
 
+def pick_file(window, title, answer, accept="Choose", multiple=False, only=None):
+    """The kit's own chooser. ANSWER(list of paths), empty when it was put away."""
+    chooser = km.FileChooser(title=title, transient_for=window, action=Gtk.FileChooserAction.OPEN, accept_label=accept, cancel_label="Cancel")
+    chooser.set_select_multiple(multiple)
+    if only is not None:
+        chooser.add_filter(only)
+        chooser.set_filter(only)
+
+    def answered(c, response):
+        paths = list(c.get_filenames() or []) if response in (Gtk.ResponseType.ACCEPT, Gtk.ResponseType.OK) else []
+        c.hide()
+        answer(paths)
+        GLib.idle_add(lambda: c.destroy() and False)
+    chooser.connect("response", answered)
+    chooser.show()
+
+
 def files(window, request):
     """A page wants files: the person picks them, the page gets those and learns no path."""
-    types = request.get_mime_types() or []
-    picker = getattr(km, "FileChooser", None)
-    chooser = None
-    if picker is None:
-        chooser = Gtk.FileChooserNative.new("Choose files" if request.get_select_multiple() else "Choose a file", window,
-                                            Gtk.FileChooserAction.OPEN, "Choose", "Cancel")
-        chooser.set_select_multiple(request.get_select_multiple())
-        if types:
-            chooser.set_filter(request.get_mime_types_filter())
-
-        def answered(c, response):
-            names = c.get_filenames() if response == Gtk.ResponseType.ACCEPT else []
-            request.select_files(names) if names else request.cancel()
-            c.destroy()
-        chooser.connect("response", answered)
-        window.file_chooser = chooser               # (kept: nothing else holds it while it is open)
-        chooser.show()
-        return
-    dialog_ = picker("Choose files" if request.get_select_multiple() else "Choose a file", parent=window, action="open",
-                     multiple=request.get_select_multiple(), mime_types=types)
-    dialog_.open(lambda names: request.select_files(names) if names else request.cancel())
+    many = request.get_select_multiple()
+    pick_file(window, "Choose files" if many else "Choose a file", lambda paths: request.select_files(paths) if paths else request.cancel(),
+              multiple=many, only=request.get_mime_types_filter() if request.get_mime_types() else None)
 
 
 def hangs(window, tab):

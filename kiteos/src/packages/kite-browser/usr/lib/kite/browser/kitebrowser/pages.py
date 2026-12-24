@@ -91,7 +91,7 @@ class Address(km.Page):
 
 class TabCard(Gtk.EventBox):
     """One tab as a card: its picture, its name, Close. As in the design, the picture is what one knows it by."""
-    WIDTH = 158
+    WIDTH = 130                 # at least; the grid gives it half the page
 
     def __init__(self, page, tab, front):
         super().__init__()
@@ -101,7 +101,7 @@ class TabCard(Gtk.EventBox):
         box = add_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "kb-card", "kb-front" if front else None, "kb-private" if tab.private else None)
         head = Gtk.Box()
         words = km.Label(name, "kb-card-name", lines=1)
-        words.set_margin_start(10)
+        words.set_margin_start(8)
         head.pack_start(words, True, True, 0)
         close = km.IconButton("window-close-symbolic", "Close %s" % name, lambda: page.close(tab), size=14)
         head.pack_end(close, False, False, 0)
@@ -111,7 +111,7 @@ class TabCard(Gtk.EventBox):
         km.set_name(open_, "%s%s" % (name, ", " + site if site and site != name else ""))
         picture = Gtk.DrawingArea()
         picture.set_size_request(self.WIDTH, 176)
-        picture.pixbuf = _picture(tab.picture)
+        picture.pixbuf = picture(tab.picture)
         picture.connect("draw", self._draw, site or name)
         open_.add(picture)
         box.pack_start(open_, False, False, 0)
@@ -137,7 +137,7 @@ class TabCard(Gtk.EventBox):
             cr.paint_with_alpha(0.45)
 
 
-def _picture(data):
+def picture(data):
     if not data:
         return None
     try:
@@ -226,13 +226,13 @@ class Rows(km.Page):
 
     def __init__(self, title, browse, placeholder, actions=()):
         self.browse, self.app = browse, browse.app
-        self.words = ""
+        self.query = ""
         self.search = km.SearchField(placeholder, self._search)
         super().__init__(title, foot=self.search, actions=actions)
         self.fill_rows()
 
     def _search(self, text):
-        self.words = text
+        self.query = text
         self.fill_rows()
 
     def go(self, url):
@@ -246,7 +246,7 @@ class History(Rows):
 
     def fill_rows(self):
         self.clear()
-        found = self.app.store.history(self.words, 150)
+        found = self.app.store.history(self.query, 150)
         day = card = None
         for url, title, at in found:
             name = _day(at)
@@ -261,7 +261,7 @@ class History(Rows):
         if found:
             self.set_state("ready")
         else:
-            self.set_state("empty", "Nothing found" if self.words else "No history yet", "", icon="document-open-recent-symbolic")
+            self.set_state("empty", "Nothing found" if self.query else "No history yet", "", icon="document-open-recent-symbolic")
 
     def _more(self, url, title):
         def remove():
@@ -314,7 +314,7 @@ class Bookmarks(Rows):
 
     def fill_rows(self):
         self.clear()
-        words = self.words.lower().split()
+        words = self.query.lower().split()
         rows = [r for r in self.app.store.bookmarks() if all(w in (r[1] + " " + r[2]).lower() for w in words)][:500]
         folder = card = None
         for _ident, url, title, where in rows:
@@ -330,7 +330,7 @@ class Bookmarks(Rows):
             child.show_all()
         if rows:
             self.set_state("ready")
-        elif self.words:
+        elif self.query:
             self.set_state("empty", "Nothing found", "", icon="user-bookmarks-symbolic")
         else:
             self.set_state("empty", "No bookmarks yet", "The star in the menu adds a page.", icon="user-bookmarks-symbolic",
@@ -352,23 +352,19 @@ class Bookmarks(Rows):
             text="An HTML file, as every other browser can write and read.").open()
 
     def _import(self):
-        chooser = Gtk.FileChooserNative.new("Bookmarks file", self.browse.window_, Gtk.FileChooserAction.OPEN, "Import", "Cancel")
+        from . import sheets
 
-        def answered(c, response):
-            path = c.get_filename() if response == Gtk.ResponseType.ACCEPT else None
-            c.destroy()
-            if not path:
+        def chosen(paths):
+            if not paths:
                 return
             try:
-                with open(path, encoding="utf-8", errors="replace") as f:
+                with open(paths[0], encoding="utf-8", errors="replace") as f:
                     new = self.app.store.import_bookmarks(f.read(20 << 20))
                 self.browse.window_.snack("%d bookmarks added" % new if new else "No new bookmarks in this file")
             except OSError as why:
                 self.browse.window_.snack("The file cannot be read: %s" % why.strerror)
             self.fill_rows()
-        chooser.connect("response", answered)
-        self.chooser = chooser
-        chooser.show()
+        sheets.pick_file(self.browse.window_, "Bookmarks file", chosen, accept="Import")
 
     def _export(self):
         from . import downloads

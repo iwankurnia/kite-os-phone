@@ -4,5 +4,6 @@ settle = 2000
 variants = light keyboard text160
 step = tap Search or type an address
 step = wait 600
+step = key KEY_BACKSPACE
 step = type ha
 step = wait 400

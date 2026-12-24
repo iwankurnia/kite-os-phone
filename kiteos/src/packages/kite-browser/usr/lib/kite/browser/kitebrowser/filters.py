@@ -171,6 +171,8 @@ class Filters:
     def build(self, ready=None):
         if self.building:
             return
+        if not self._sources():                         # none came with the package and none is fetched yet
+            return ready and ready()
         self.building = True
         mark = self._fingerprint()
         out = os.path.join(self.folder, "build")
@@ -211,7 +213,7 @@ class Filters:
                     os.unlink(os.path.join(out, name))
                 self.on_change()
                 for name in old:
-                    self.store.remove(name, None, None, None)
+                    self.store.remove(name, None, lambda store, result: None)
                 if ready:
                     ready()
             self.store.save_from_file(names[0], Gio.File.new_for_path(os.path.join(out, "network.json")), None, compiled)

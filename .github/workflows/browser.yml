@@ -47,7 +47,7 @@ jobs:
           KITE_BROWSER_SOFTWARE=1 WLR_RENDER_DRM_DEVICE=$(ls /dev/dri/card* | head -n1) bash run bash tests/browser/screens.sh /out/screens
       - name: Fields and the on-screen keyboard
         if: always()
-        run: for engine in webkit; do bash run python3 -u tests/browser/ime.py $engine /out || true; done
+        run: bash run bash -c 'for p in kite-shell kite-mobile kite-browser; do cp -a kiteos/src/packages/$p/usr/. /usr/; done; exec python3 -u tests/browser/ime.py kite /out'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

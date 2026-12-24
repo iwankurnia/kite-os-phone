@@ -1,6 +1,6 @@
 /* The browser's own parts, in the kit's colours (mobile.css). Sizes of words in pt. */
-.kb-status { background-color: @kite_page; }
-.kb-foot { background-color: @kite_page; border-top: 1px solid @km_line; }
+.kb-status { background-color: transparent; }
+.kb-foot { background-color: transparent; border-top: 1px solid @km_line; }
 .kb-bar { min-height: 56px; padding: 0 0 0 8px; }
 .kb-pill { background-color: @kite_fill_hover; border-radius: 24px; margin: 4px 0; }
 .km-window button.kb-where { min-height: 48px; padding: 0 2px; border: none; box-shadow: none; background: transparent; border-radius: 12px; }
@@ -14,7 +14,7 @@
 .kb-progress trough, .kb-progress progress { min-height: 3px; border: none; border-radius: 0; background-image: none; }
 .kb-progress trough { background-color: transparent; }
 .kb-progress progress { background-color: @kite_accent; }
-.kb-own { background-color: @kite_page; }
+.kb-own, .kb-own viewport { background-color: transparent; }
 .kb-start { padding: 16px 16px 24px 16px; }
 .km-window button.kb-site { padding: 8px 0; min-height: 80px; border: none; box-shadow: none; background: transparent; border-radius: 16px; }
 .km-window button.kb-site:active, .km-window button.kb-where:active, .km-window button.kb-quick:active { background-color: @km_press; }

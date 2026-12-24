@@ -3,5 +3,7 @@ run = kite-browser https://weather.test/
 settle = 1500
 step = tap Menu
 step = wait 500
+step = drag 180 600 180 200
+step = wait 600
 step = tap History
 step = wait 700

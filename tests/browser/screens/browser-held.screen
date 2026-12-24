@@ -1,5 +1,5 @@
 setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
 run = kite-browser https://kitefestival.test/
 settle = 2500
-variants = light
-step = drag 80 480 80 480
+step = hold 80 480
+step = wait 500

@@ -8,6 +8,19 @@ shift
 cp -a /repo/tests/mobile /tmp/mobile
 rm -f /tmp/mobile/screens/*
 cp /repo/tests/browser/screens/*.screen /tmp/mobile/screens/
+# one more word for its steps: "hold X Y", a long press at a place in a page
+python3 - <<'P'
+path = "/tmp/mobile/inside.py"
+text = open(path, encoding="utf-8").read()
+there = '    elif word == "drag":\n'
+assert there in text
+open(path, "w", encoding="utf-8").write(text.replace(there, """    elif word == "hold":
+        x, y = (float(v) for v in rest.split())
+        session.touch(x, y)
+        time.sleep(0.9)
+        session.lift()
+""" + there))
+P
 cp -a --no-preserve=ownership /repo/kiteos/src/packages/kite-browser/usr/. /usr/
 python3 - <<'P' &
 import sys

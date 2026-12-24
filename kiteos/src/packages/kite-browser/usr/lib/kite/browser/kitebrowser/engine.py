@@ -58,7 +58,7 @@ class Engine:
         self.tabs = []
         self.on_download = None
         self.hidden = False
-        self.budget = memory.budget_mb(memory.total_mb())
+        self.total = memory.total_mb()
         self._timer = 0
         # No limit per page (memory-pressure-settings): measured, it saves a tenth and makes pages in the
         # background tidy up four times as hard. Pausing and letting go do more for less.
@@ -104,7 +104,7 @@ class Engine:
         s = WebKit2.Settings()
         s.set_user_agent(MOBILE)
         s.set_enable_developer_extras(False)
-        s.set_javascript_can_open_windows_automatically(False)
+        s.set_javascript_can_open_windows_automatically(True)       # so that we hear of it: `_create` refuses without a tap
         s.set_javascript_can_access_clipboard(False)
         s.set_enable_write_console_messages_to_stdout(False)
         s.set_enable_back_forward_navigation_gestures(False)        # the edges are the compositor's
@@ -147,7 +147,8 @@ class Engine:
     def think(self, level=memory.CALM):
         now = time.monotonic()
         facts = self.facts()
-        pause, go = memory.plan(facts, self.budget, level, now, self.hidden)
+        limit = memory.limit_mb(self.total, memory.available_mb(), sum(f.mb for f in facts))
+        pause, go = memory.plan(facts, limit, level, now, self.hidden)
         for tab in list(self.tabs):
             if id(tab) in go:
                 tab.let_go()
@@ -483,6 +484,8 @@ class Tab:
             self.unsent = value is True
         elif kind == "bars" and self.visible:
             self.on("bars", value is not False)
+        elif kind == "there":
+            self.on("there")
 
     # --- what WebKit says ---------------------------------------------------------------------
     def _load_changed(self, view, event):
@@ -499,15 +502,16 @@ class Tab:
             self.secure = bool(known) and not errors if uri.startswith("https:") else address.is_local(address.host_of(uri)) and None
             view.set_zoom_level(self._zoom())
             self._apply_filters(uri)
+            if self.left:                       # to its place while it still loads, not after
+                left, self.left = self.left, None
+                view.evaluate_javascript("kite.restore(%s)" % json.dumps(json.dumps(left)), -1, WORLD, None, None, None)
             if not self.private and self.engine.store and uri.startswith(("http://", "https://")):
                 self.engine.store.visited(uri, "")
             self.on("bars", True)
             self.on("committed")
         elif event == WebKit2.LoadEvent.FINISHED:
             self.loading = False
-            if self.left:
-                left, self.left = self.left, None
-                view.evaluate_javascript("kite.restore(%s)" % json.dumps(json.dumps(left)), -1, WORLD, None, None, None)
+            self.on("there")
             if not self.visible:
                 self.engine.think()
         self.on("changed")
@@ -713,9 +717,10 @@ class Tab:
         return True
 
     # --- pictures ------------------------------------------------------------------------------
-    def photograph(self, width=320, done=None):
-        """The picture for its card, small: 320 wide as JPEG is about 25 kB."""
-        if self.view is None or self.trouble or not self.view.get_mapped():
+    def photograph(self, width=540, done=None):
+        """The picture for its card, and what is shown at once when it comes back: half the screen's
+        pixels, about 50 kB as JPEG. Not of a page that is still arriving."""
+        if self.view is None or self.trouble or not self.view.get_mapped() or self.loading or self.progress < 1:
             return done and done()
 
         def ready(view, result):
@@ -744,5 +749,5 @@ def _small_jpeg(surface, width):
     c.get_source().set_filter(cairo.FILTER_GOOD)
     c.paint()
     pixels = Gdk.pixbuf_get_from_surface(small, 0, 0, small.get_width(), small.get_height())
-    ok, data = pixels.save_to_bufferv("jpeg", ["quality"], ["75"])
+    ok, data = pixels.save_to_bufferv("jpeg", ["quality"], ["70"])
     return bytes(data) if ok else None

@@ -78,35 +78,38 @@ class Plan(unittest.TestCase):
         self.assertEqual(memory.plan([self.tab(1, 100, visible=True)], 700, memory.CALM, 100), ([], []))
 
     def test_longest_unseen_goes_first(self):
-        tabs = [self.tab(n, n, 300) for n in range(1, 5)] + [self.tab(9, 9, 100, visible=True)]
-        self.assertEqual(memory.plan(tabs, 750, memory.CALM, 9)[1], [1, 2])
+        tabs = [self.tab(n, n, 300) for n in range(1, 6)] + [self.tab(9, 9, 100, visible=True)]
+        self.assertEqual(memory.plan(tabs, 1050, memory.CALM, 9)[1], [1, 2])
+
+    def test_front_and_the_one_before_stay(self):
+        tabs = [self.tab(n, n, 500) for n in range(1, 6)] + [self.tab(9, 9, 500, visible=True)]
+        self.assertEqual(memory.plan(tabs, 300, memory.CALM, 9)[1], [1, 2, 3])
+        self.assertEqual(memory.plan(tabs, 300, memory.SHORT, 9)[1], [1, 2, 3, 4])
+        self.assertEqual(memory.plan(tabs, 300, memory.CRITICAL, 9)[1], [1, 2, 3, 4])
 
     def test_these_never_go(self):
         tabs = [self.tab(1, 1, 900, sound=True), self.tab(2, 2, 900, capture=True), self.tab(3, 3, 900, unsent=True),
-                self.tab(4, 4, 900, visible=True), self.tab(5, 5, 900)]
-        for level in (memory.CALM, memory.SHORT, memory.CRITICAL):
+                self.tab(4, 4, 900), self.tab(5, 5, 900), self.tab(6, 6, 900, visible=True)]
+        for level in (memory.SHORT, memory.CRITICAL):
             pause, go = memory.plan(tabs, 100, level, 1000)
-            self.assertEqual(go, [5])
-            self.assertEqual(pause, [3])                # sound and calls run on, unsent text only stands still
+            self.assertEqual(go, [4])
+            self.assertEqual(pause, [3, 5])             # sound and calls run on, unsent text only stands still
+        self.assertEqual(memory.plan(tabs, 100, memory.CRITICAL, 1000, hidden=True)[1], [4, 5, 6])
 
     def test_paused_after_a_while(self):
         tabs = [self.tab(1, 100, visible=True), self.tab(2, 99)]
         self.assertEqual(memory.plan(tabs, 700, memory.CALM, 100)[0], [])
         self.assertEqual(memory.plan(tabs, 700, memory.CALM, 99 + memory.PAUSE_AFTER)[0], [2])
 
-    def test_hidden_browser_keeps_the_last_tab(self):
-        tabs = [self.tab(1, 1, 500), self.tab(2, 50, 500, visible=True)]
-        self.assertEqual(memory.plan(tabs, 300, memory.SHORT, 60, hidden=True)[1], [1])
-        self.assertEqual(memory.plan(tabs, 300, memory.CRITICAL, 60, hidden=True)[1], [1, 2])
-
     def test_many_small_ones(self):
         tabs = [self.tab(n, n, 1) for n in range(50)]
-        self.assertEqual(len(memory.plan(tabs, 700, memory.CALM, 50)[1]), 50 - memory.FEW)
+        self.assertEqual(len(memory.plan(tabs, 700, memory.CALM, 50)[1]), 50 - memory.MOST)
 
-    def test_budget(self):
-        self.assertEqual(memory.budget_mb(3600), 720)
-        self.assertEqual(memory.budget_mb(1000), 350)
-        self.assertEqual(memory.budget_mb(16000), 1500)
+    def test_limit_follows_what_is_free(self):
+        self.assertEqual(memory.limit_mb(3600, 2400, 0), 1000)          # alone on the phone
+        self.assertEqual(memory.limit_mb(3600, 2400, 600), 1200)        # never more than a third
+        self.assertEqual(memory.limit_mb(3600, 300, 700), 650)          # little left: it gives some back
+        self.assertEqual(memory.limit_mb(3600, 100, 200), 300)
 
 
 class Remembered(unittest.TestCase):
@@ -146,8 +149,9 @@ class Remembered(unittest.TestCase):
         self.assertEqual([r[1:] for r in other.bookmarks()], [r[1:] for r in s.bookmarks()])
 
     def test_tabs(self):
-        self.store.save_tabs([("https://a.example/", "A", b"\0x", {"y": 5}, 1.0, True), ("https://b.example/", "B", None, None, 2.0, False)])
-        self.assertEqual(self.store.tabs()[0], ("https://a.example/", "A", b"\0x", {"y": 5}, 1.0, True))
+        self.store.save_tabs([("https://a.example/", "A", b"\0x", {"y": 5}, 1.0, True, b"p"),
+                              ("https://b.example/", "B", None, None, 2.0, False, None)])
+        self.assertEqual(self.store.tabs()[0], ("https://a.example/", "A", b"\0x", {"y": 5}, 1.0, True, b"p"))
 
     def test_a_damaged_file(self):
         self.store.close()
