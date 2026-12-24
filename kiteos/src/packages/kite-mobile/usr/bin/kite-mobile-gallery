@@ -3,7 +3,7 @@
 (names and data are made up). For looking and for tests/mobile.
 
     kite-mobile-gallery [SCREEN]     rows, controls, fields, long, empty, offline, failed, loading, page,
-                                     sheet, choose, confirm, ask, snack, swipe, clock, files, settings, calls, press, press-sheet
+                                     sheet, choose, confirm, ask, snack, swipe, clock, files, settings, calls, press, press-sheet, board, board-pin, board-phone
 """
 import os
 import sys
@@ -204,6 +204,23 @@ class Gallery(km.PhoneWindow):
                           right=("mail-archive-symbolic", "Archive", gone), lead=km.PICTURE)
         row.get_style_context().add_class("km-picture")
         return km.set_name(row, "%s, %s" % (name, text))
+
+    # -- the keyboard as a widget: lock screen, first start
+    def show_board(self, purpose="password", text="correct horse"):
+        page = km.Page("Sign in")
+        field = km.Field(purpose.capitalize(), text, purpose=purpose)
+        page.add(field)
+        self.push(page)
+        board = km.EntryKeyboard(field.entry)
+        self.kite_phone.layers.add_overlay(board)
+        board.show()
+        board.set_reveal_child(True)
+
+    def show_board_pin(self):
+        self.show_board("pin", "1234")
+
+    def show_board_phone(self):
+        self.show_board("phone", "+62 812 555")
 
     # -- everything that can be pressed says so (tests/mobile/behave.py scrolls over it)
     def pressed(self, what):
