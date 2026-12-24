@@ -1,0 +1,3 @@
+run = /usr/lib/kite/firewall/kite-firewall
+variants = light dark text160
+settle = 400

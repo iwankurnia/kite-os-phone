@@ -1,9 +1,9 @@
 #!/usr/bin/python3
-"""Every widget of kitemobile, and three screens of the design built with it
+"""Every widget of kitemobile, and four screens of the design built with it
 (names and data are made up). For looking and for tests/mobile.
 
     kite-mobile-gallery [SCREEN]     rows, controls, fields, long, empty, offline, failed, loading, page,
-                                     sheet, choose, confirm, ask, snack, swipe, clock, files, settings
+                                     sheet, choose, confirm, ask, snack, swipe, clock, files, settings, calls
 """
 import os
 import sys
@@ -231,6 +231,34 @@ class Gallery(km.PhoneWindow):
             return page
         self.set_tabs([("home", "Home"), ("browse", "Browse"), ("shares", "Shares")],
                       {"home": lambda: km.Page("Home"), "browse": browse, "shares": lambda: km.Page("Shares")}, "browse")
+
+    def show_calls(self):
+        """The design's PhoneApp: people as rounds of colour, on Mica."""
+        def recents():
+            people = Gtk.Box(homogeneous=True)
+            for name in ("Rina", "Dad", "Mum", "Ayu"):
+                button = Gtk.Button()
+                box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+                box.pack_start(km.Avatar(name, 56), False, False, 0)
+                box.pack_start(km.Label(name, "km-row-second", xalign=0.5), False, False, 0)
+                button.add(box)
+                button.get_style_context().add_class("km-text")
+                people.pack_start(button, True, True, 0)
+            page = km.Page("Phone", actions=[km.IconButton("edit-find-symbolic", "Search", nothing),
+                                             km.IconButton("view-more-symbolic", "More", nothing)])
+
+            def call(name, second):
+                return km.Row(name, second, icon=km.Avatar(name if name[0].isalpha() and name != "Unknown number" else "0"),
+                              control=km.IconButton("call-start-symbolic", "Call %s" % name, nothing), on_activate=nothing)
+            page.add(people, km.Section("Today"),
+                     km.Card(call("Rina", "Mobile, 09:52, 6 min"), call("Unknown number", "Missed, 08:15"),
+                             call("Dad", "Mobile, 07:40, 12 min")),
+                     km.Section("Yesterday"),
+                     km.Card(call("Ayu (2)", "Work, 17:05, 3 min"), call("Mum", "Video call, 20:30, 24 min")))
+            return page
+        self.set_tabs([("recents", "Recents"), ("contacts", "Contacts"), ("voicemail", "Voicemail")],
+                      {"recents": recents, "contacts": lambda: km.Page("Contacts"), "voicemail": lambda: km.Page("Voicemail")})
+        self.set_fab("input-dialpad-symbolic", "Keypad", nothing)
 
     def show_settings(self):
         page = km.Page("Settings", top=km.SearchField("Search settings"))

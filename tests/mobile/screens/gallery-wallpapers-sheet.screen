@@ -1,0 +1,3 @@
+run = kite-mobile-gallery sheet
+settle = 500
+variants = on-dark on-bright on-busy
