@@ -5,7 +5,7 @@ import os
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+from gi.repository import GLib, GObject, Gtk  # noqa: E402
 
 import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
@@ -30,8 +30,11 @@ class Asking:
     def wait(self):
         self.window.push(self.page)
         self.loop = GLib.MainLoop()
+        gone = self.window.connect("destroy", lambda *_: self._left())      # closed with the form open: no answer
         self.loop.run()
         self.loop = None
+        if GObject.signal_handler_is_connected(self.window, gone):
+            self.window.disconnect(gone)
         return self.answer
 
     def done(self, answer):
