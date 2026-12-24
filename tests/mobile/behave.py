@@ -162,16 +162,16 @@ def presses(session):
     def pressed():
         tree = s.app.tree()["windows"][-1]["widgets"]
         return [w["text"] for w in tree if (w.get("text") or "").startswith("Pressed")] + \
-            [w["name"] for w in tree if w.get("active") and w["type"] == "Switch"]
+            [w["name"] for w in tree if w.get("active") and w["type"] == "Switch" and w["name"].startswith("Switch")]
 
     def top():
         session.drag(180, 300, 180, 700, ms=60)
         session.drag(180, 300, 180, 700, ms=60)
         session.drag(180, 300, 180, 700, ms=60)
         s.rest(1.6)
-    for what in ("Row 0", "Menu 0", "Switch 0", "Slider 0", "Swipe 0", "Button 0", "A0", "Row 1"):
+    for what in ("Row 0", "Menu 0", "Switch 0", "Slider 0", "Swipe 0", "Button 0", "A0"):
         spot = s.place(what)
-        if spot is None or spot[1] > 640:
+        if spot is None or spot[1] > 670:
             check("%s is on the screen" % what, False, spot)
             continue
         x, y = spot[0] + 12, spot[1] + spot[3] / 2

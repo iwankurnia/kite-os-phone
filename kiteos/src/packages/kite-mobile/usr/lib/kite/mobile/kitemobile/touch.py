@@ -37,17 +37,21 @@ def release_press():
         watch["heal"] = GLib.idle_add(kitetouch._heal, target, priority=GLib.PRIORITY_HIGH)
 
 
-def only_one_finger(widget, gesture, busy):
-    """While BUSY() is true (GESTURE has its finger), a second finger on WIDGET
-    presses nothing."""
-    both = Gtk.GestureZoom.new(widget)
-    both.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-    both.group(gesture)
+class SecondFinger:
+    """While GESTURE of WIDGET has a finger, another one presses nothing. Call
+    free() when GESTURE has claimed its finger: this gesture, which saw that
+    finger too, lets go of it and is ready for the next."""
 
-    def begun(g, _sequence):
-        if busy():
-            for sequence in g.get_sequences():
-                g.set_sequence_state(sequence, Gtk.EventSequenceState.CLAIMED)
-    both.connect("begin", begun)
-    widget.kite_second_finger = both
-    return both
+    def __init__(self, widget, busy):
+        self.busy = busy
+        self.other = Gtk.GestureDrag.new(widget)
+        self.other.set_touch_only(True)
+        self.other.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        self.other.connect("drag-begin", self._begin)
+
+    def free(self):
+        self.other.reset()
+
+    def _begin(self, gesture, _x, _y):
+        if self.busy():
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)

@@ -426,6 +426,7 @@ class Row(Gtk.ListBoxRow):
         elif isinstance(control, Gtk.Switch) and on_activate is None:
             self.on_activate = lambda: control.get_sensitive() and control.set_active(not control.get_active())
             control.connect("notify::active", lambda *_: haptic("switch"))
+            set_name(control, title)
         acts = self.on_activate is not None
         if value is not None:
             self.value = Label(value, "km-row-value", xalign=1.0, use="value")
