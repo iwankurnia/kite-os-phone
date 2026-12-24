@@ -447,7 +447,7 @@ class Screen(Gtk.Overlay):
         self.column.pack_start(self.media, False, False, 0)
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.column.pack_start(self.list, False, False, 0)
-        scroller = km.Scroller(self.column)
+        scroller = look.scroller(self.column)
         self.fading = look.Fading(scroller)
         self.fading.connect("size-allocate", self._sized)
         self.middle.pack_start(self.fading, True, True, 16)

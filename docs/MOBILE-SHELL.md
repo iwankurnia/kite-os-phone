@@ -69,6 +69,15 @@ and Emergency call opens its page. Where it is not installed, and on the sign-in
 **From `org.kiteos.Life1`**: `Running` (the shade's list with Stop), `ListApps` (chips on the cards), `AskBackground` (a question once for
 each app), `Ended` (Closed to save memory). Without it the shell shows less and works.
 
+## The compositor's settings
+`kite-shell-config build` writes `~/.config/kite/wayfire.ini` at every sign-in and change. On a phone it takes the laptop's settings, replaces the
+list of plug-ins by the one of `kite-mobile/usr/share/kite/mobile/wayfire.ini` (the same as the compositor's `phone.ini`, a test compares them)
+and sets reduced motion, text size and the Back bubble's colours for `kite-mobile-motion`. Of the laptop's plug-ins only those stay that move no
+windows (`WITH_PHONE`), `autostart` among them: it starts the session, and so this shell.
+
+The keyboard speaks to Wayfire with input-method-v2 there. KiteOS's `kite-osk` speaks version 1: **until the phone's keyboard is merged there is none**
+outside the lock screen, which has its own.
+
 ## Notifications
 - A notification stays alive for its sender until it is read or put away (the laptop ends it when its card goes), so that Reply and
   buttons still work an hour later. `inline-reply` answers with the signal `NotificationReplied`, as KDE does it.

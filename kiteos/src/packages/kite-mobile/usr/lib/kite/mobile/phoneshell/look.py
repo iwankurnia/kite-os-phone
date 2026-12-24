@@ -285,6 +285,16 @@ class Glass(Gtk.Box):
         return False
 
 
+def scroller(child=None):
+    """The kit's scroller without GTK's bar at the side: the soft ends say
+    that there is more, and GTK's fading bar kept a timer of half a second
+    running long after the scrolling (seen with strace, 25 December 2026)."""
+    import kitemobile as km
+    found = km.Scroller(child) if child is not None else km.Scroller()
+    found.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.EXTERNAL)
+    return found
+
+
 def veil(cr, kind, at, height, width, solid, up=True):
     """The surface's own ground (KIND) over what scrolls, HEIGHT high from
     AT on the screen: whole for SOLID, then running out; UP: whole at the top."""

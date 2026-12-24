@@ -31,7 +31,7 @@ def column(*widgets, spacing=16, scroll=True):
     for side in ("start", "end"):
         getattr(box, "set_margin_" + side)(16)
     box.set_margin_bottom(16)
-    return look.Fading(km.Scroller(box)) if scroll else box
+    return look.Fading(look.scroller(box)) if scroll else box
 
 
 class Step:
@@ -345,7 +345,7 @@ class Digits(Step):
         for side in ("start", "end"):
             getattr(box, "set_margin_" + side)(16)
         self.holder = Gtk.Box()                 # on a low screen with large words it scrolls; the button stays
-        self.holder.pack_start(look.Fading(km.Scroller(box)), True, True, 0)
+        self.holder.pack_start(look.Fading(look.scroller(box)), True, True, 0)
         body.pack_start(self.holder, True, True, 0)
 
     def press(self, digit):

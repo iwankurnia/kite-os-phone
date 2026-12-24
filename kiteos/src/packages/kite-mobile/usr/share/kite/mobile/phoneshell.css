@@ -23,6 +23,7 @@ button.km-big.ms-on-wallpaper { background-color: alpha(@kite_surface, 0.78); }
 .ms-bar label { font-size: 10.5pt; font-weight: 600; }
 .ms-bar.ink label, .ms-bar.ink image { color: #1b1b1b; }
 .ms-bar.paper label, .ms-bar.paper image { color: #ffffff; }
+.ms-bar button.km-icon image { padding: 2px 8px; }
 .ms-bar label.ms-percent { font-weight: 500; }
 
 /* ---- titles and plain words ---- */

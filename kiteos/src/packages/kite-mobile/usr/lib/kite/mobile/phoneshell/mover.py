@@ -11,7 +11,7 @@ from kiteshell import wf
 
 from . import log
 
-EMPTY = {"base": "home", "task": 0, "app_id": "", "panel": "", "keyboard": False, "fullscreen": False, "fitted": False,
+EMPTY = {"base": "home", "task": 0, "app_id": "", "panel": "", "keyboard": False, "keyboard_button": False, "fullscreen": False, "fitted": False,
          "zoom": 1.0, "actual": False, "tasks": []}
 EVENTS = ["view-focused", "view-mapped", "view-unmapped", "view-minimized", "view-title-changed", "view-app-id-changed"]
 

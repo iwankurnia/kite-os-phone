@@ -289,6 +289,7 @@ class Shell(Gtk.Application):
             if app and app.key in keys:
                 self.closed_apps.remove(app_id)
         self.inks()
+        self.line.set_keyboard_button(state["keyboard_button"] and state["base"] == "app" and not state["keyboard"])
         if state["base"] == "tasks" and hasattr(self, "heads") and self.heads.get_visible():
             self.heads.put_away()
         if hasattr(self, "zoom"):

@@ -206,20 +206,48 @@ class BarRow(Gtk.Box):
 
 
 class GestureBar(Inked):
-    """The line at the foot, and a keyboard button for an app that cannot
-    ask for the keyboard itself."""
+    """The line at the foot, and beside it a keyboard button while a program is
+    in front whose text fields nobody hears of (X11; the compositor says so).
+    The surface is 48 high for that button; all else of it lets touches through."""
+    HIGH = 48
 
     def __init__(self, shell):
-        super().__init__(shell, "kite-gesturebar", layer=Layer.OVERLAY, edges="blr", height=BOTTOM, frame=False)
+        super().__init__(shell, "kite-gesturebar", layer=Layer.OVERLAY, edges="blr", height=self.HIGH, frame=False)
+        self.get_style_context().add_class("ms-bar")
+        self.keys = km.IconButton("input-keyboard-symbolic", "Keyboard", self._keyboard, size=20)
+        self.keys.set_size_request(64, self.HIGH)
+        self.keys.set_halign(Gtk.Align.END)
+        self.keys.set_valign(Gtk.Align.FILL)
+        self.keys.image.set_halign(Gtk.Align.END)
+        self.keys.image.set_margin_end(16 - 8)          # the round that shows a press is 8 larger than the symbol
+        self.keys.image.set_valign(Gtk.Align.END)       # what is drawn stands in the bar's 24
+        self.keys.set_no_show_all(True)
+        self.keys.foreach(lambda w: w.show())
+        self.add(self.keys)
         self.connect("realize", lambda *_a: self._let_through())
+        self.keys.connect("size-allocate", lambda *_a: self._let_through())
+
+    def set_keyboard_button(self, on):
+        if on != self.keys.get_visible():
+            self.keys.set_visible(on)
+            self._let_through()
+
+    @staticmethod
+    def _keyboard():
+        from kiteshell import osk
+        osk.toggle_keyboard()
 
     def _let_through(self):
         import cairo
-        self.input_shape_combine_region(cairo.Region())     # the strip is the compositor's, and else the app's
+        region = cairo.Region()                 # the strip is the compositor's, and else the app's
+        if self.keys.get_visible():
+            area = self.keys.get_allocation()
+            region.union(cairo.RectangleInt(area.x, area.y, area.width, area.height))
+        self.input_shape_combine_region(region)
 
     def ground(self, cr):
         width = self.get_allocated_width()
         line = min(134, width * .36)
-        look.rounded(cr, (width - line) / 2, 10, line, 5, 2.5)
+        look.rounded(cr, (width - line) / 2, self.HIGH - BOTTOM + 10, line, 5, 2.5)
         cr.set_source_rgba(*(look.INK if self.dark_ink else look.PAPER), .55 if self.dark_ink else .70)
         cr.fill()

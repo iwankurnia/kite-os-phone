@@ -40,7 +40,7 @@ class TaskView(Surface):
         self.get_style_context().add_class("ms-night")
         over = Gtk.Overlay()
         self.kite_phone.base.pack_start(over, True, True, 0)
-        self.scroller = km.Scroller()
+        self.scroller = look.scroller()
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.scroller.add(self.list)
         self.room = Gtk.Box()
