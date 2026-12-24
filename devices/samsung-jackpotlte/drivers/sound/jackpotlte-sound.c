@@ -21,6 +21,7 @@
  * provider on both. Which way the sound goes is set with ALSA controls: the
  * UCM profiles in devices/samsung-jackpotlte/ucm know the routes.
  */
+#include <linux/input-event-codes.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
