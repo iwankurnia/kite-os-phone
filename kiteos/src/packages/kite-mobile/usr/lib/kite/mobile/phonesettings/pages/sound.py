@@ -34,11 +34,12 @@ class Ringing:
             "rising": km.SwitchRow("Start softly", "Gets louder in the first seconds",
                                    on_change=lambda on: self.set("rising", on)),
             "flip_silences": km.SwitchRow("Turn over to silence", "Lay a ringing phone on its face",
-                                          on_change=lambda on: self.set("flip_silences", on))}
+                                          on_change=lambda on: self.set("flip_silences", on)),
+            "text_sound": km.SwitchRow("Sound for a new text", on_change=lambda on: self.set("text_sound", on))}
         for key, row in (("ring", self.mode), ("ringtone", self.tone), ("ring-volume", self.volume),
                          ("vibrate", self.switches["vibrate"])):
             page.anchor(key, row)
-        self.widget = host.section("Calls", self.mode, km.Card(self.tone, self.volume, *self.switches.values()))
+        self.widget = host.section("Calls and texts", self.mode, km.Card(self.tone, self.volume, *self.switches.values()))
         host.show(self.widget, False)
 
     def ask(self):
