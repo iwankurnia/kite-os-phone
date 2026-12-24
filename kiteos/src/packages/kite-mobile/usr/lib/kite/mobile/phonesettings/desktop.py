@@ -237,6 +237,7 @@ def _exchange():
     widgets = sys.modules.get("kitesettings.widgets")
     if widgets is not None:
         from . import host
+        widgets.SLIDER_SMALLEST = 80                # beside a button and a figure at 160 %
         widgets.choose_from_list = forms.choose_from_list
         widgets.keep_or_revert = forms.keep_or_revert
         widgets.column = lambda *children, spacing=0: host.body(*children)      # the grid's distances

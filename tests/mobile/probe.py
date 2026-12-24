@@ -58,7 +58,7 @@ def describe(widget, window, clip, out, parent, overlay):
     shown = [max(clip[0], box[0]), max(clip[1], box[1]), min(clip[2], box[2]), min(clip[3], box[3])]
     entry = {"type": type(widget).__name__, "rect": [x, y, width, height], "parent": parent, "layer": overlay,
              "shown": [shown[0], shown[1], shown[2] - shown[0], shown[3] - shown[1]],
-             "classes": context.list_classes(), "on": widget.is_sensitive()}
+             "classes": context.list_classes(), "on": widget.is_sensitive(), "min": widget.get_preferred_width()[0]}
     accessible = widget.get_accessible()
     if accessible is not None:
         entry["name"] = accessible.get_name() or ""
