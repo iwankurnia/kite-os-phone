@@ -1,0 +1,9 @@
+config KITE_DT_SWITCH
+	tristate "Switch on parts of the device tree by hand"
+	depends on OF
+	select OF_DYNAMIC
+	help
+	  Devices that may hang the phone are "disabled" in the device tree.
+	  This module enables the ones of a named set, on a running system:
+	  modprobe kite-dt-switch set=video. After a hang, a restart brings
+	  the phone back as it was.

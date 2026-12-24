@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Memory that is not Linux's, though the memory node has it. Without these
+ * nodes the kernel hands the pages out: an access to the secure world's is a
+ * bus error, and what it writes itself lands in somebody's data.
+ * From exynos7885-rmem.dtsi of Samsung's 4.4 kernel. The modem, Wi-Fi, ABOX,
+ * GNSS and the screen have their areas in their own files.
+ */
+
+/ {
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <1>;
+		ranges;
+
+		/* sec_debug_magic: read and written by S-Boot */
+		sec-debug-magic@80000000 {
+			reg = <0x0 0x80000000 0x1000>;
+			no-map;
+		};
+
+		/* tima_region, "removed-dma-pool" */
+		tima@b8000000 {
+			reg = <0x0 0xb8000000 0x200000>;
+			no-map;
+		};
+
+		/* seclog_mem: the secure world's log */
+		seclog@c0000000 {
+			reg = <0x0 0xc0000000 0x80000>;
+			no-map;
+		};
+
+		/* /memreserve/ 0xe0000000 0xd00000: the secure world */
+		secure@e0000000 {
+			reg = <0x0 0xe0000000 0xd00000>;
+			no-map;
+		};
+	};
+};
