@@ -15,8 +15,8 @@ The owner, 25 December 2026: "don't forget about KiteOS's look and feel". Somebo
 a glance that this is KiteOS, and with the logo covered nobody should take it for Android or an iPhone. What makes it so:
 
 - **Mica: the wallpaper is in every window.** Behind the title of each page lies the wallpaper, frosted, under KiteOS's tint
-  (`#f3f3f3` at 90 % in light, `#202020` at 88 % in dark), from the top edge through the status bar to the bottom of the title and
-  its chips, fading into the page. It stays in place while the page scrolls over it. Use KiteOS's own picture
+  (`#f3f3f3` at about 78 % in light, `#202020` at about 76 % in dark: thinner than drawn, because Silk hardly showed), from the top edge through the status bar to the bottom of the title and
+  its chips, fading into the page. It stays in place while the page scrolls under the title; the soft edge appears only then. Use KiteOS's own picture
   (`kiteshell/mica.py`, made once and kept), never a live blur. A page with a plain grey top is not finished.
 - **Glass for what floats:** Home's icon tiles, dock, shades, Start, tab pill, sheets, volume panel, lock card: the frosted wallpaper
   under a light tint (62 to 92 % by what must be readable on it), a thin bright edge (white at 75 % in light, 14 % in dark) and one
