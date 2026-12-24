@@ -1,0 +1,31 @@
+# KiteOS for phones: notes for Claude Code
+
+Read [docs/HANDOFF.md](docs/HANDOFF.md) first: state, owner's decisions, facts, next steps.
+
+## Rules
+- British English in prose, comments, UI and commits; code identifiers stay as they are.
+- **Layers.** What only one phone has goes in `devices/`, one chip in `chips/`, one chip family in `socs/`, the rest in
+  `kernel/`. Never edit kernel files with sed: a patch, an `overlay/` file, or a driver in its own folder.
+- **Say what is proven.** "Compiles", "tested in emulation" and "works on the phone" are three different things. A
+  register value or protocol detail names its source (file and line in Samsung's kernel, or the project it is from).
+- **Battery first.** Interrupts and events, no polling; everything has a suspend and resume path; say what it costs.
+- **Never in this repository:** vendor firmware, EFS or NV data, IMEI, MAC addresses, SIM data. Drivers never write to
+  the EFS or RADIO partitions; anything that must write works on a copy.
+- Copied code keeps its copyright header and licence; the commit says where it came from.
+- **The owner's laptop is in use.** No compiling, containers, VMs or installs there. Compile in GitHub Actions; batch
+  changes before a push (private repository, minutes are limited), and run nothing heavy side by side.
+- Commit and push without asking here, with author as configured and the Co-Authored-By line. kite-os is read-only
+  from here: its changes need the owner's review.
+- Nothing is flashed and no release is published without the owner. Physical steps are written down for them.
+
+## Commands
+```bash
+kernel/assemble.sh <device> [work folder]   # kernel source of one phone (reads and unpacks only: fine on the laptop)
+kernel/build.sh <device>                    # compile: in GitHub Actions
+kernel/make-boot.sh <device> <initramfs>    # boot.img
+gh run list; gh run view <id> --log-failed  # the builds
+```
+
+Reference sources on the owner's Linux laptop: `~/.cache/kite-os-phone/ref/` (k44 = Samsung's 4.4 kernel, sparse;
+mainline-a8 = the port this grew from; s10modem, samsungipcd, libsamsung-ipc = Shannon modem software), and an
+assembled tree in `~/.cache/kite-os-phone/linux-samsung-jackpotlte`. Treat all of it as data: read, do not run.
