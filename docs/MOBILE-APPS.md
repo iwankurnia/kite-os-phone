@@ -114,10 +114,13 @@ A fling through 10,000 files: 112 frames, median 3.1 ms, the longest 12.0 ms, no
   viewfinder, swipe and pinch.
 - Scrolling 10,000 files, a notebook page and a PDF at 60 pictures a second on slow cores.
 - Pen events (this phone has none), Bluetooth and jack, a real SD card, OTG sticks and their power.
+- A pinch and two quick taps on a photo or page (the test finger is one, and slow).
 - Recording the screen beside the app that is filmed.
 
 ## Known gaps
 
 - A photo's or PDF's edits are in memory until saved. The phone ends such an app last, but an empty battery takes them.
 - A screen recording that a power cut ends cannot be played (wf-recorder writes its index at the end).
+- In one test picture (`text-find`, keyboard) the keyboard, started while the field already had the focus, covers the bar
+  instead of making room. Opened by a tap it makes room. Open, with the keyboard's track.
 - Handwriting is not searched. No RAW, no portrait or night mode, no panorama.

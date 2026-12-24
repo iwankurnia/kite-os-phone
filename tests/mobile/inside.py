@@ -392,7 +392,7 @@ class App:
                         spot = (window["at"][0] + x + width / 2, window["at"][1] + y + height / 2)
                         name = (w.get("name") or "").lower()
                         near = 2 if words in (w.get("name"), w.get("text")) else 1 if name.startswith(words.lower()) else 0
-                        rank = (window["active"], near)
+                        rank = (window["active"], near, bool(w.get("target")))      # a field, and not its name over it
                         if best is None or rank > best[1]:
                             best = (spot, rank)
         if best is None:

@@ -1,8 +1,0 @@
-run = kite-preview "$HOME/Pictures/Kite festival.jpg"
-setup = python3 /repo/tests/mobile/data/media.py folders photos
-settle = 1500
-variants = light
-step = drag 180 360 180 360
-step = drag 180 360 180 360
-step = wait 900
-group = media
