@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] ASoC: codecs: cod3035x: two controls that did not say what they meant
+
+"DAC Soft Mute" read 1 for a muted DAC and wanted 0 to mute it. alsactl keeps
+what it reads when the phone is switched off and writes it back at the next
+start: 0 for a DAC that plays, which mutes it. From the second start on earpiece
+and headphones would have been silent, and nothing else ever takes the bit back.
+
+"Detect Threshold" is the register with the voltages at which a plug in the
+headset jack is noticed, 0xbe here. The control ends at 100, and alsa-lib cuts to
+that: after a restart the jack would have looked for a plug with other
+thresholds.
+
+Neither is in Samsung's mixer files for this phone. Remove both.
+
+
+---
+--- a/sound/soc/codecs/cod3035x.c
++++ b/sound/soc/codecs/cod3035x.c
+@@ -386,42 +386,6 @@
+ 		cod3035x_mono_mix_mode_text);
+ 
+ 
+-static int dac_soft_mute_get(struct snd_kcontrol *kcontrol,
+-		struct snd_ctl_elem_value *ucontrol)
+-{
+-	struct snd_soc_component *codec = snd_kcontrol_chip(kcontrol);
+-	unsigned long dac_control;
+-	bool soft_mute_flag;
+-
+-	dac_control = snd_soc_component_read(codec, COD3035X_50_DAC1);
+-	soft_mute_flag = dac_control & DAC1_SOFT_MUTE_MASK;
+-
+-	ucontrol->value.integer.value[0] = soft_mute_flag;
+-
+-	return 0;
+-}
+-
+-
+-static int dac_soft_mute_put(struct snd_kcontrol *kcontrol,
+-		struct snd_ctl_elem_value *ucontrol)
+-{
+-	struct snd_soc_component *codec = snd_kcontrol_chip(kcontrol);
+-	int value = ucontrol->value.integer.value[0];
+-
+-	if (!value)
+-		/* enable soft mute */
+-		snd_soc_component_update_bits(codec, COD3035X_50_DAC1,
+-				DAC1_SOFT_MUTE_MASK, DAC1_SOFT_MUTE_MASK);
+-	else
+-		/* diable soft mute */
+-		snd_soc_component_update_bits(codec, COD3035X_50_DAC1,
+-				DAC1_SOFT_MUTE_MASK, 0x0);
+-
+-	dev_info(codec->dev, "%s: soft mute : %s\n", __func__,
+-			(!value) ? "on":"off");
+-	return 0;
+-}
+-
+ static int avc_bypass_mode_get(struct snd_kcontrol *kcontrol,
+ 		struct snd_ctl_elem_value *ucontrol)
+ {
+@@ -549,33 +513,6 @@
+ 	return 0;
+ }
+ 
+-static int det_thr_value_get(struct snd_kcontrol *kcontrol,
+-		struct snd_ctl_elem_value *ucontrol)
+-{
+-	struct snd_soc_component *codec = snd_kcontrol_chip(kcontrol);
+-	unsigned long det_control;
+-
+-	det_control = snd_soc_component_read(codec, COD3035X_84_CTR_POP1);
+-
+-	ucontrol->value.integer.value[0] = det_control;
+-
+-
+-	return 0;
+-}
+-
+-static int det_thr_value_put(struct snd_kcontrol *kcontrol,
+-		struct snd_ctl_elem_value *ucontrol)
+-{
+-	struct snd_soc_component *codec = snd_kcontrol_chip(kcontrol);
+-	int value = ucontrol->value.integer.value[0];
+-
+-	snd_soc_component_write(codec, COD3035X_84_CTR_POP1, value);
+-
+-	dev_info(codec->dev, "%s: detect_threshold: 0x%x.\n",
+-			__func__, value);
+-	return 0;
+-}
+-
+ static int mcb2_chop_mode_get(struct snd_kcontrol *kcontrol,
+ 		struct snd_ctl_elem_value *ucontrol)
+ {
+@@ -683,18 +620,12 @@
+ 
+ 	SOC_ENUM("MonoMix Mode", cod3035x_mono_mix_mode_enum),
+ 
+-	SOC_SINGLE_EXT("DAC Soft Mute", SND_SOC_NOPM, 0, 100, 0,
+-			dac_soft_mute_get, dac_soft_mute_put),
+-
+ 	SOC_SINGLE_EXT("AVC Bypass Mode", SND_SOC_NOPM, 0, 100, 0,
+ 			avc_bypass_mode_get, avc_bypass_mode_put),
+ 
+ 	SOC_SINGLE_EXT("AVC Mute Enable", SND_SOC_NOPM, 0, 100, 0,
+ 			avc_mute_get, avc_mute_put),
+ 
+-	SOC_SINGLE_EXT("Detect Threshold", SND_SOC_NOPM, 0, 100, 0,
+-			det_thr_value_get, det_thr_value_put),
+-
+ 	SOC_SINGLE_EXT("MCB2 Chop Mode", SND_SOC_NOPM, 0, 100, 0,
+ 			mcb2_chop_mode_get, mcb2_chop_mode_put),
+ 

@@ -1,0 +1,340 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] ASoC: samsung: abox: more that the DSP decides and nobody checked
+
+What runs on the DSP is Samsung's firmware and, in calls, the modem's voice
+software. Beside the addresses and sizes that are checked already:
+
+- It asks for clock gears, L2 cache and the like under ids of its own choice.
+  Each new id took an entry of a table, and the entry was written before the
+  look whether the table is full: with the 33rd id behind it.
+- Gear 0 read pm_qos_aud[-1], as an unsigned index: 16 GB further on, a crash.
+- Names of its controls need not end within their 16 bytes, their number was
+  read a second time after it was checked, and the number of values went into
+  snd_ctl_elem_info as it came.
+- The streams for calls and for the speaker's protection get a buffer of 32 KiB,
+  and the DSP was let into 128 KiB from its start: 96 KiB of somebody else's
+  memory. Allocate as much as is mapped, and fail when there is less; the streams
+  themselves stay at 32 KiB.
+
+And a probe that fails after its first lines (no memory for the DSP, no clock)
+left p_abox_data pointing at freed memory, which Bluetooth's and the modem's
+drivers and the last initcall follow.
+
+
+---
+--- a/sound/soc/samsung/abox/abox.c
++++ b/sound/soc/samsung/abox/abox.c
+@@ -3848,6 +3848,13 @@
+ 			request++) {
+ 	}
+ 
++	/* the DSP asks too, with ids of its own choice */
++	if (request - data->ca7_gear_requests >= len) {
++		dev_err_ratelimited(dev, "%s: out of index. id=%x, gear=%u\n",
++				__func__, id, gear);
++		return -ENOMEM;
++	}
++
+ 	abox_check_call_cpu_gear(dev, data, request->id, request->value,
+ 			id, gear);
+ 
+@@ -3855,12 +3862,6 @@
+ 	wmb(); /* value is read only when id is valid */
+ 	request->id = id;
+ 
+-	if (request - data->ca7_gear_requests >= len) {
+-		dev_err(dev, "%s: out of index. id=%x, gear=%u\n", __func__,
+-				id, gear);
+-		return -ENOMEM;
+-	}
+-
+ 	queue_work(system_freezable_wq, &data->change_cpu_gear_work);
+ 
+ 	return 0;
+@@ -3954,6 +3955,12 @@
+ 			request->id && request->id != id; request++) {
+ 	}
+ 
++	if (request - data->lit_requests >= ARRAY_SIZE(data->lit_requests)) {
++		dev_err(dev, "%s: out of index. id=%x, freq=%u\n",
++				__func__, id, freq);
++		return -ENOMEM;
++	}
++
+ 	if ((request->id == id) && (request->value == freq))
+ 		return 0;
+ 
+@@ -3963,12 +3970,6 @@
+ 
+ 	dev_info(dev, "%s(%x, %u)\n", __func__, id, freq);
+ 
+-	if (request - data->lit_requests >= ARRAY_SIZE(data->lit_requests)) {
+-		dev_err(dev, "%s: out of index. id=%x, freq=%u\n",
+-				__func__, id, freq);
+-		return -ENOMEM;
+-	}
+-
+ 	schedule_work(&data->change_lit_freq_work);
+ 
+ 	return 0;
+@@ -4016,6 +4017,12 @@
+ 			request->id && request->id != id; request++) {
+ 	}
+ 
++	if (request - data->big_requests >= ARRAY_SIZE(data->big_requests)) {
++		dev_err(dev, "%s: out of index. id=%x, freq=%u\n",
++				__func__, id, freq);
++		return -ENOMEM;
++	}
++
+ 	if ((request->id == id) && (request->value == freq))
+ 		return 0;
+ 
+@@ -4025,12 +4032,6 @@
+ 	wmb(); /* value is read only when id is valid */
+ 	request->id = id;
+ 
+-	if (request - data->big_requests >= ARRAY_SIZE(data->big_requests)) {
+-		dev_err(dev, "%s: out of index. id=%x, freq=%u\n",
+-				__func__, id, freq);
+-		return -ENOMEM;
+-	}
+-
+ 	schedule_work(&data->change_big_freq_work);
+ 
+ 	return 0;
+@@ -4079,6 +4080,12 @@
+ 			request->id && request->id != id; request++) {
+ 	}
+ 
++	if (request - data->hmp_requests >= ARRAY_SIZE(data->hmp_requests)) {
++		dev_err(dev, "%s: out of index. id=%x, on=%u\n",
++				__func__, id, on);
++		return -ENOMEM;
++	}
++
+ 	if ((request->id == id) && (request->value == on))
+ 		return 0;
+ 
+@@ -4088,12 +4095,6 @@
+ 	wmb(); /* value is read only when id is valid */
+ 	request->id = id;
+ 
+-	if (request - data->hmp_requests >= ARRAY_SIZE(data->hmp_requests)) {
+-		dev_err(dev, "%s: out of index. id=%x, on=%u\n",
+-				__func__, id, on);
+-		return -ENOMEM;
+-	}
+-
+ 	schedule_work(&data->change_hmp_boost_work);
+ 
+ 	return 0;
+@@ -4115,6 +4116,10 @@
+ 			request++) {
+ 	}
+ 
++	if (WARN_ON_ONCE(request - data->dram_requests >=
++			ARRAY_SIZE(data->dram_requests)))
++		return;
++
+ 	request->on = on;
+ 	wmb(); /* value is read only when id is valid */
+ 	request->id = id;
+@@ -4295,7 +4300,8 @@
+ 	dev_dbg(dev, "%s(%s)\n", __func__, kcontrol->id.name);
+ 
+ 	uinfo->type = SNDRV_CTL_ELEM_TYPE_INTEGER;
+-	uinfo->count = value->control->count;
++	uinfo->count = min_t(unsigned int, value->control->count,
++			ABOX_COMPONENT_CACHE_MAX);
+ 	uinfo->value.integer.min = value->control->min;
+ 	uinfo->value.integer.max = value->control->max;
+ 	return 0;
+@@ -4450,8 +4456,9 @@
+ 		return -EAGAIN;
+ 
+ 	component->registered = true;
+-	dev_info(dev, "%s: %u controls\n", desc->name, desc->control_count);
+-	for (i = 0; i < desc->control_count; i++) {
++	dev_info(dev, "%.*s: %u controls\n", (int)sizeof(desc->name),
++			desc->name, component->control_count);
++	for (i = 0; i < component->control_count; i++) {
+ 		struct ABOX_COMPONENT_CONTROL *control = &desc->controls[i];
+ 		struct abox_component_kcontrol_value *value;
+ 		char kcontrol_name[64];
+@@ -4467,8 +4474,9 @@
+ 		list_add_tail(&value->list, &data->component_values);
+ 		mutex_unlock(&data->component_lock);
+ 
+-		snprintf(kcontrol_name, sizeof(kcontrol_name), "%s %s",
+-				desc->name, control->name);
++		snprintf(kcontrol_name, sizeof(kcontrol_name), "%.*s %.*s",
++				(int)sizeof(desc->name), desc->name,
++				(int)sizeof(control->name), control->name);
+ 
+ 		abox_component_kcontrols[0].name =
+ 				devm_kstrdup(dev, kcontrol_name, GFP_KERNEL);
+@@ -4502,7 +4510,7 @@
+ 
+ 
+ static int abox_register_component(struct device *dev,
+-		struct ABOX_COMPONENT_DESCRIPTIOR *desc)
++		struct ABOX_COMPONENT_DESCRIPTIOR *desc, unsigned int count)
+ {
+ 	struct abox_data *data = dev_get_drvdata(dev);
+ 	struct abox_component *component;
+@@ -4521,6 +4529,7 @@
+ 		return -ENOSPC;
+ 
+ 	if (component->desc == NULL) {
++		component->control_count = count;
+ 		component->desc = desc;
+ 		schedule_work(&data->register_component_work);
+ 	}
+@@ -4697,6 +4706,12 @@
+ 		}
+ 		break;
+ 	case ABOX_CHANGE_GEAR:
++		/* gears count from 1, and index a table; id 0 is a free entry */
++		if (system_msg->param1 < 1 || !system_msg->param2) {
++			dev_err_ratelimited(dev, "the DSP asks for gear %d, id %#x\n",
++					system_msg->param1, system_msg->param2);
++			break;
++		}
+ 		abox_request_cpu_gear(dev, data, system_msg->param2,
+ 				system_msg->param1);
+ 		break;
+@@ -4770,7 +4785,7 @@
+ 
+ 		if (desc && abox_msg_addr(data, system_msg->param1,
+ 				struct_size(desc, controls, count)))
+-			abox_register_component(dev, desc);
++			abox_register_component(dev, desc, count);
+ 		break;
+ 	}
+ 	case ABOX_REPORT_COMPONENT_CONTROL:
+@@ -5429,16 +5444,16 @@
+ 			request++) {
+ 	}
+ 
+-	request->on = on;
+-	wmb(); /* value is read only when id is valid */
+-	request->id = id;
+-
+ 	if (request - data->l2c_requests >= ARRAY_SIZE(data->l2c_requests)) {
+-		dev_err(dev, "%s: out of index. id=%#lx, on=%d\n",
++		dev_err_ratelimited(dev, "%s: out of index. id=%#lx, on=%d\n",
+ 				__func__, (unsigned long)id, on);
+ 		return -ENOMEM;
+ 	}
+ 
++	request->on = on;
++	wmb(); /* value is read only when id is valid */
++	request->id = id;
++
+ 	schedule_work(&data->l2c_work);
+ 
+ 	return 0;
+@@ -5925,7 +5940,7 @@
+ 
+ 		dev_info(dev, "set clk\n");
+ 		ret = kstrtouint(buf + sizeof(cmd_cpu_gear), 10, &gear);
+-		if (!ret) {
++		if (!ret && gear) {
+ 			dev_info(dev, "gear = %u\n", gear);
+ 			pm_runtime_get_sync(dev);
+ 			abox_request_cpu_gear(dev, data, TEST_CPU_GEAR_ID,
+@@ -5960,6 +5975,15 @@
+ 	release_firmware(data->firmware_sram);
+ }
+ 
++/* also after a probe that failed half way: DATA is about to be freed */
++static void abox_forget(void *arg)
++{
++	struct abox_data *data = arg;
++
++	if (p_abox_data == data)
++		p_abox_data = NULL;
++}
++
+ static int samsung_abox_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+@@ -6021,6 +6045,10 @@
+ 	platform_set_drvdata(pdev, data);
+ 	data->pdev = pdev;
+ 	p_abox_data = data;
++	/* the modem's driver, Bluetooth and the codec find it over this pointer */
++	ret = devm_add_action_or_reset(dev, abox_forget, data);
++	if (ret)
++		return ret;
+ 
+ 	init_waitqueue_head(&data->ipc_wait_queue);
+ 	spin_lock_init(&data->ipc_spinlock);
+--- a/sound/soc/samsung/abox/abox.h
++++ b/sound/soc/samsung/abox/abox.h
+@@ -556,6 +556,7 @@
+ 
+ struct abox_component {
+ 	struct ABOX_COMPONENT_DESCRIPTIOR *desc;
++	unsigned int control_count;	/* as it was checked */
+ 	bool registered;
+ };
+ 
+--- a/sound/soc/samsung/abox/abox_rdma.c
++++ b/sound/soc/samsung/abox/abox_rdma.c
+@@ -1529,13 +1529,23 @@
+ 	}
+ 
+ 	result = 0;
++	/*
++	 * The DSP gets to see BUFFER_BYTES_MAX from the start of each buffer, as
++	 * with Samsung, so that much has to be ours; how much of it a stream
++	 * may use is another matter.
++	 */
+ 	snd_pcm_lib_preallocate_pages(substream, SNDRV_DMA_TYPE_DEV,
+-			snd_soc_rtd_to_cpu(runtime, 0)->dev, buffer_bytes, buffer_bytes);
++			snd_soc_rtd_to_cpu(runtime, 0)->dev, BUFFER_BYTES_MAX,
++			BUFFER_BYTES_MAX);
++	substream->buffer_bytes_max = buffer_bytes;
+ 	if (IS_ERR_VALUE(result)) {
+ 		result = -ENOMEM;
+ 	} else {
+ #ifdef USE_FIXED_MEMORY
+-		iommu_map(data->abox_data->iommu_domain, IOVA_RDMA_BUFFER(id),
++		/* less is allocated when memory is short */
++		if (substream->dma_buffer.bytes < BUFFER_BYTES_MAX)
++			return -ENOMEM;
++		result = iommu_map(data->abox_data->iommu_domain, IOVA_RDMA_BUFFER(id),
+ 				substream->dma_buffer.addr,
+ 				BUFFER_BYTES_MAX, 0);
+ #endif
+--- a/sound/soc/samsung/abox/abox_wdma.c
++++ b/sound/soc/samsung/abox/abox_wdma.c
+@@ -467,13 +467,23 @@
+ 	}
+ 
+ 	result = 0;
++	/*
++	 * The DSP gets to see BUFFER_BYTES_MAX from the start of each buffer, as
++	 * with Samsung, so that much has to be ours; how much of it a stream
++	 * may use is another matter.
++	 */
+ 	snd_pcm_lib_preallocate_pages(substream, SNDRV_DMA_TYPE_DEV,
+-			snd_soc_rtd_to_cpu(runtime, 0)->dev, buffer_bytes, buffer_bytes);
++			snd_soc_rtd_to_cpu(runtime, 0)->dev, BUFFER_BYTES_MAX,
++			BUFFER_BYTES_MAX);
++	substream->buffer_bytes_max = buffer_bytes;
+ 	if (IS_ERR_VALUE(result)) {
+ 		result = -ENOMEM;
+ 	} else {
+ #ifdef USE_FIXED_MEMORY
+-		iommu_map(domain, IOVA_WDMA_BUFFER(id), dma_buffer->addr,
++		/* less is allocated when memory is short */
++		if (dma_buffer->bytes < BUFFER_BYTES_MAX)
++			return -ENOMEM;
++		result = iommu_map(domain, IOVA_WDMA_BUFFER(id), dma_buffer->addr,
+ 				BUFFER_BYTES_MAX, 0);
+ #endif
+ 	}
