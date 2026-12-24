@@ -100,6 +100,8 @@ class LongList(Gtk.Container):
         self.set_has_window(False)
         self.describe, self.on_tap, self.on_long, self.on_more = describe, on_tap, on_long, on_more
         self.kind, self.columns, self.more_name = kind, columns, more_name
+        if kind == ROWS:
+            add_class(self, "km-card")              # what it draws, for whoever looks (tests/mobile/checks.py)
         self.ratio = ratio                          # a tile's picture: its height to its width; 1: an album
         self.pictures = pictures                    # rows have a picture before their words
         self.cells, self.heads = {}, {}             # (section, index) -> cell, section -> label

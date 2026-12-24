@@ -7,6 +7,7 @@
 
 /* ---- a long list's cells draw themselves (longlist.py) ---- */
 .km-window button.kk-cell, .km-window button.kk-cell:active, .km-window button.kk-cell:focus {
+    border-radius: 12px;
     background: none; border: none; box-shadow: none; padding: 0; min-height: 0; min-width: 0; outline: none;
 }
 
@@ -46,6 +47,7 @@ button.kk-tile:active { background-color: @km_press; }
 }
 .km-window entry.kk-sum.kk-s1 { font-size: 21pt; letter-spacing: 0; }
 .km-window entry.kk-sum.kk-s2 { font-size: 13.5pt; letter-spacing: 0; }
+.km-window entry.kk-sum.kk-s3 { font-size: 9pt; letter-spacing: 0; }
 .km-window .kk-lying entry.kk-sum { min-height: 48px; }
 label.kk-answer { color: @km_second; font-weight: 400; min-height: 24px; }
 label.kk-answer.error { color: @kite_danger_text; }
@@ -61,12 +63,10 @@ label.kk-answer.error { color: @kite_danger_text; }
 .km-window.kk-see-through, .km-window.kk-see-through.background { background-color: transparent; }
 
 /* ---- on a picture: dark glass with white words, in light and in dark ---- */
-button.kk-over {
-    min-width: 40px; min-height: 40px; border: 4px solid transparent; border-radius: 24px; padding: 0; background-clip: padding-box;
-    background-image: none; background-color: alpha(black, 0.5); color: #ffffff; box-shadow: none;
-}
-button.kk-over:active { background-color: alpha(black, 0.75); }
-button.kk-over.on { background-color: alpha(white, 0.92); color: #1b1b1b; }
+.km-window button.kk-over { color: #ffffff; }
+.km-window button.kk-over image { background-color: alpha(black, 0.5); }
+.km-window button.kk-over:active image { background-color: alpha(black, 0.75); }
+.km-window button.kk-over.on image { background-color: alpha(white, 0.92); color: #1b1b1b; }
 .kk-over-chip { min-height: 32px; padding: 0 12px; border-radius: 16px; background-color: alpha(black, 0.55); }
 .kk-over-chip label { color: #ffffff; font-feature-settings: "tnum"; }
 

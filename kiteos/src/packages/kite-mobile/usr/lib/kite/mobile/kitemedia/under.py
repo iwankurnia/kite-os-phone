@@ -319,7 +319,19 @@ def see_through(window):
     window.set_visual(visual)
     window.set_app_paintable(True)
     window.get_style_context().add_class("kk-see-through")
+    window.connect("draw", _ground)
     return True
+
+
+def _ground(window, cr):
+    """GTK leaves the ground of such a window to us: the page's colour while
+    nothing under it is to be seen."""
+    ctx = window.get_style_context()
+    if not ctx.has_class("kk-see-through"):
+        found, c = ctx.lookup_color("kite_page")
+        cr.set_source_rgb(*((c.red, c.green, c.blue) if found else (0.95, 0.95, 0.95)))
+        cr.paint()
+    return False
 
 
 class Picture(Gtk.DrawingArea):

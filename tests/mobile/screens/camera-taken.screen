@@ -5,3 +5,5 @@ variants = dark
 step = tap Take a photo
 step = wait 1500
 group = media
+# as wide as its two words, in the middle over the shutter, as drawn
+allow = Segmented 'Photo or video'

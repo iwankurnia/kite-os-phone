@@ -20,7 +20,7 @@ import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
 from gi.repository import Gdk, Gio, GLib, Gst, Gtk  # noqa: E402
 
-from kitemobile import glass  # noqa: E402
+from kitemobile import glass, metrics  # noqa: E402
 
 from . import lens, space, torch, under  # noqa: E402
 from .form import Form, light, round_button  # noqa: E402
@@ -159,7 +159,8 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             self.status.pack_start(dot, False, False, 0)
             self.status.pack_start(self.status_label, False, False, 0)
             top.pack_start(self.status, False, False, 0)
-            self.settings_button = round_button("emblem-system-symbolic", "Camera settings", self.show_settings, kind="kk-over")
+            self.settings_button = km.IconButton("emblem-system-symbolic", "Camera settings", self.show_settings, side="end")
+            kiteui.add_class(self.settings_button, "kk-over")
             self.light_button = round_button("kite-torch-symbolic" if self._has("kite-torch-symbolic") else
                                              "weather-clear-symbolic", "Light: off", self.toggle_light, kind="kk-over")
             self.light_button.set_no_show_all(True)
@@ -175,16 +176,16 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             self.rec_label = km.Label("0:00", use="tab")
             self.rec.pack_start(dot, False, False, 0)
             self.rec.pack_start(self.rec_label, False, False, 0)
-            lay(self.rec, centre, end)
+            self.rec.set_no_show_all(True)      # the chip at the top says it: once is enough
             self.modes = km.Segmented([(cd.PHOTO, "Photo", "camera-photo-symbolic"), (cd.VIDEO, "Video", "camera-video-symbolic")],
                                       self._mode_chosen, self.prefs.get("mode"), name="Photo or video")
             kiteui.add_class(self.modes, "kk-cam-modes")
             self.modes.set_no_show_all(True)
             lay(self.modes, centre, end, through=False)
-            for child in (self.rec, self.modes):
-                child.set_margin_bottom(space.CARD_GAP)
+            self.modes.set_margin_bottom(space.CARD_GAP)
 
             self.message = Gtk.Box()
+            kiteui.add_class(self.message, "kk-page-colour")
             self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE)
             self.stack.add_named(over, "live")
             self.stack.add_named(self.message, "message")
@@ -233,7 +234,7 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             self.shutter = Gtk.Button()
             kiteui.add_class(self.shutter, "kite-camera-shutter", "kk-cam-shutter")
             self.shutter.connect("clicked", lambda *_: self.press())
-            self.shutter_icon = kiteui.icon_image("camera-photo-symbolic", 28)
+            self.shutter_icon = kiteui.icon_image("camera-photo-symbolic", metrics.APP)
             self.shutter.add(self.shutter_icon)
             self.switch_button = round_button("kite-camera-switch-symbolic", "Switch camera", self.next_camera,
                                               kind="kk-round")
@@ -291,8 +292,7 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
         def _fit(self):
             top, _right, bottom, _left = self.phone.insets()
             self.top_row.set_margin_top(top)
-            for side in ("start", "end"):
-                getattr(self.top_row, "set_margin_" + side)(space.MARGIN)
+            self.top_row.set_margin_start(space.MARGIN)     # at the other end the button brings its own
             if self._across:
                 self.bar.set_margin_bottom(0)
                 self.modes.set_margin_bottom(space.CARD_GAP + bottom)
@@ -322,7 +322,6 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             self.note_starting.set_text("Saving the video…" if state == cd.SAVING else
                                         "Camera paused" if state == cd.PAUSED else "Starting the camera…")
             busy = bool(self.recording) or state == cd.SAVING
-            self.rec.set_visible(bool(self.recording) and state in (cd.RECORDING, cd.SAVING))
             running = state in (cd.STARTING, cd.LIVE, cd.RECORDING, cd.SAVING)
             light(self.status, running and not busy, "on")
             light(self.status, busy, "recording")
@@ -337,7 +336,7 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
                 ("media-playback-stop-symbolic", "Stop recording") if self.recording else \
                 ("media-record-symbolic", "Start recording") if video else ("camera-photo-symbolic", "Take a photo")
             self.shutter_icon.set_from_icon_name(icon, Gtk.IconSize.DIALOG)
-            self.shutter_icon.set_pixel_size(28)
+            self.shutter_icon.set_pixel_size(metrics.APP)
             km.set_name(self.shutter, words)
             self.shutter.set_sensitive(state == cd.LIVE or (state == cd.RECORDING and bool(self.recording)))
             self.centre.set_opacity(0.0 if broken else 1.0)         # its room stays: nothing jumps

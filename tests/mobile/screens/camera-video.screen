@@ -7,3 +7,5 @@ step = wait 1200
 step = tap Start recording
 step = wait 2500
 group = media
+# as wide as its two words, in the middle over the shutter, as drawn
+allow = Segmented 'Photo or video'

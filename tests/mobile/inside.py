@@ -319,8 +319,8 @@ class App:
                     if width > 0 and height > 0:
                         spot = (window["at"][0] + x + width / 2, window["at"][1] + y + height / 2)
                         exact = words in (w.get("name"), w.get("text"))
-                        if best is None or (exact and not best[1]) or window["active"]:
-                            best = (spot, exact)
+                        if best is None or (exact, window["active"]) >= best[1:]:
+                            best = (spot, exact, window["active"])
         if best is None:
             raise RuntimeError("nothing on the screen is called %r; there is: %s" % (words, ", ".join(
                 sorted({w.get("name") or w.get("text") or "" for v in self.tree()["windows"] for w in v["widgets"]

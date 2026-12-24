@@ -2,3 +2,5 @@ run = /repo/tests/mobile/data/with.py KITE_CAMERA_TEST=1 kite-camera
 settle = 1500
 step = tap Camera settings
 group = media
+# as wide as its two words, in the middle over the shutter, as drawn
+allow = Segmented 'Photo or video'

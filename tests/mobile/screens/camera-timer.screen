@@ -6,3 +6,5 @@ step = tap Timer: off
 step = tap Take a photo
 step = wait 300
 group = media
+# as wide as its two words, in the middle over the shutter, as drawn
+allow = Segmented 'Photo or video'

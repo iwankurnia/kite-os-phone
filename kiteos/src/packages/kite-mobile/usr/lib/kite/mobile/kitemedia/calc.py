@@ -14,11 +14,13 @@ from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
 
 from kiteapps import calcparse, common  # noqa: E402
 
+from kitemobile import window  # noqa: E402
+
 from . import look, share, space  # noqa: E402
 from .kept import Kept  # noqa: E402
 
 HISTORY = 50
-SIZES = (42, 21, 13.5)          # pt (56, 28, 18 px): a long sum gets smaller type before it scrolls
+SIZES = (42, 21, 13.5, 9)       # pt (56, 28, 18, 12 px): a long sum gets smaller type before it scrolls
 NAMES = {"C": "Clear", "⌫": "Delete", "(": "Open bracket", ")": "Close bracket", "√": "Square root", "^": "Power",
          "%": "Per cent", "÷": "Divide", "×": "Multiply", "−": "Minus", "+": "Plus", "ans": "Previous answer",
          ".": "Decimal point", "=": "Equals"}
@@ -40,6 +42,7 @@ class Calculator(km.PhoneWindow):
         column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.CARD_GAP)
         for side in ("start", "end", "bottom"):         # the keys keep one distance to all three edges
             getattr(column, "set_margin_" + side)(space.MARGIN)
+        self.column = column
         display = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
         entry = self.entry = Gtk.Entry(xalign=1.0, has_frame=False, max_length=200, placeholder_text="0")
         entry.set_property("im-module", "gtk-im-context-simple")        # no keyboard: the keys are here
@@ -88,9 +91,24 @@ class Calculator(km.PhoneWindow):
             GLib.idle_add(self._arrange, across)
 
     def _arrange(self, across):
-        """Upright six rows of four; across four rows of six and a low
-        display: the screen is only 360 high then."""
+        """Upright six rows of four; across four rows of six, a low display and
+        no title: the screen is only 360 high then, and says what it is."""
         self.across = across
+        page = self.page
+        home = page.actions.get_parent()
+        if (home is self.card) != across:
+            home.remove(page.actions)
+            if across:
+                self.card.pack_start(page.actions, False, False, 0)
+                self.card.reorder_child(page.actions, 0)
+            else:
+                page.bar.pack_end(page.actions, False, False, 0)
+            for n, button in enumerate(page.actions.get_children()):
+                button.at_side("end" if n and not across else None)
+            page.words.set_visible(not across)
+            page.bar.set_size_request(-1, -1 if across else window.BAR)
+        self.column.set_margin_bottom(space.HEAD_GAP if across else space.MARGIN)
+        self.column.set_spacing(space.HEAD_GAP if across else space.CARD_GAP)
         for child in self.keys.get_children():
             self.keys.remove(child)
         for row, names in enumerate(ACROSS if across else UPRIGHT):
@@ -204,6 +222,8 @@ class Calculator(km.PhoneWindow):
         font = self.entry.get_pango_context().get_font_description().copy()
         chosen = len(SIZES) - 1
         for n, points in enumerate(SIZES):
+            if n == 0 and self.across:          # a line of 48
+                continue
             font.set_size(int(points * Pango.SCALE))
             layout.set_font_description(font)
             if layout.get_pixel_size()[0] <= room:
@@ -213,6 +233,23 @@ class Calculator(km.PhoneWindow):
         for n in range(1, len(SIZES)):
             if ctx.has_class("kk-s%d" % n) != (n == chosen):
                 (ctx.add_class if n == chosen else ctx.remove_class)("kk-s%d" % n)
+        self.fit_answer(room)
+
+    def fit_answer(self, room):
+        """An answer that loses its first figures would be a wrong one."""
+        words, scale = self.answer.get_text(), 1.0
+        for scale in (1.0, 0.78, 0.67, 0.55):
+            layout = self.answer.create_pango_layout(words)
+            marks = Pango.AttrList()
+            marks.insert(Pango.attr_scale_new(scale))
+            layout.set_attributes(marks)
+            if layout.get_pixel_size()[0] <= room:
+                break
+        if scale != getattr(self, "answer_scale", 1.0):
+            self.answer_scale = scale
+            marks = Pango.AttrList()
+            marks.insert(Pango.attr_scale_new(scale))
+            self.answer.set_attributes(marks)
 
     def copy(self):
         if self.last:

@@ -258,18 +258,16 @@ def window(Base, videodata):                    # noqa: N803 - a class
             line.pack_start(self.total, False, False, 0)
             card.pack_start(line, False, False, 0)
             # one row, the play button in the middle, as much on its left as on its right
-            keys = Gtk.Grid(column_homogeneous=True)
+            keys = Gtk.Box(spacing=space.HEAD_GAP, halign=Gtk.Align.CENTER)
             self.sub_button = km.IconButton("media-view-subtitles-symbolic", "Subtitles", self.choose_subtitles)
             self.audio_button = km.IconButton("audio-x-generic-symbolic", "Audio track", self.choose_audio)
             self.play_button = km.IconButton("media-playback-start-symbolic", "Play", self.toggle_play, size=metrics.APP)
             kiteui.add_class(self.play_button, "kk-play")
             self.fs_button = km.IconButton("object-rotate-right-symbolic", "Turn the picture", self.toggle_fullscreen)
-            for n, key in enumerate((self.sub_button, km.IconButton("media-seek-backward-symbolic", "Back 10 seconds",
-                                                                    lambda: self.skip(-10)),
-                                     self.play_button, km.IconButton("media-seek-forward-symbolic", "Forward 30 seconds",
-                                                                     lambda: self.skip(30)), self.fs_button)):
-                key.set_halign(Gtk.Align.CENTER)
-                keys.attach(key, n, 0, 1, 1)
+            for key in (self.sub_button, km.IconButton("media-seek-backward-symbolic", "Back 10 seconds", lambda: self.skip(-10)),
+                        self.play_button, km.IconButton("media-seek-forward-symbolic", "Forward 30 seconds", lambda: self.skip(30)),
+                        self.fs_button):
+                keys.pack_start(key, False, False, 0)
             card.pack_start(keys, False, False, 0)
             self.vol = Gtk.Adjustment(value=1.0, lower=0.0, upper=1.0)      # the phone's own loudness is used
             self.mute_button = self.vol_button = self.fs_button
@@ -369,6 +367,8 @@ def window(Base, videodata):                    # noqa: N803 - a class
             for child in self.error_holder.get_children():
                 child.destroy()
             title, text = (label.get_text() for label in self.error_page.get_children()[1:3])
+            if "type of stream" in text or "decode" in text.lower() or "plug-in" in text.lower():     # GStreamer's own words
+                text = "The file is damaged, or of a kind KiteOS has no player for."
             from kitemobile.window import StateView
             page = StateView("failed", title, text, "video-x-generic-symbolic", ("Go back", self.phone.frame.back))
             page.set_hexpand(True)
