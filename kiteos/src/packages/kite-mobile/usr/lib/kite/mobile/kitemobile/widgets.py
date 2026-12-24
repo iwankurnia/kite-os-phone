@@ -11,7 +11,7 @@ gi.require_version("Gtk", "3.0")
 import kiteui  # noqa: E402
 from gi.repository import Gdk, GLib, GObject, Gtk, Pango  # noqa: E402
 
-from . import curves, metrics  # noqa: E402
+from . import curves, glass, metrics  # noqa: E402
 from .haptics import haptic  # noqa: E402
 from .metrics import animate, text_scale  # noqa: E402
 
@@ -129,6 +129,8 @@ class _Slide(Gtk.Container):
         if offset != self.offset:
             self.offset = offset
             self.back.set_child_visible(offset != 0)
+            ctx = self.front.get_style_context()
+            (ctx.add_class if offset else ctx.remove_class)("km-moving")
             self.queue_allocate()
 
     def do_size_allocate(self, allocation):
@@ -143,9 +145,23 @@ class _Slide(Gtk.Container):
             self.front.size_allocate(rect)
         self.queue_draw()
 
+    def _outline(self, cr, width, height, radius=11):
+        """The row's part of its card: round where the card is."""
+        row = self.get_parent()
+        rows = [r for r in row.get_parent().get_children() if r.get_visible()] if isinstance(row, Gtk.ListBoxRow) and \
+            row.get_parent() is not None else [row]
+        top = radius if row is rows[0] else 0
+        foot = radius if row is rows[-1] else 0
+        cr.new_sub_path()
+        cr.arc(top, top, top, 3.1416, 4.7124)
+        cr.arc(width - top, top, top, 4.7124, 6.2832)
+        cr.arc(width - foot, height - foot, foot, 0, 1.5708)
+        cr.arc(foot, height - foot, foot, 1.5708, 3.1416)
+        cr.close_path()
+
     def do_draw(self, cr):
         cr.save()
-        cr.rectangle(0, 0, self.get_allocated_width(), self.get_allocated_height())
+        self._outline(cr, self.get_allocated_width(), self.get_allocated_height())
         cr.clip()
         if self.offset and self.back is not None:
             self.propagate_draw(self.back, cr)
@@ -297,7 +313,7 @@ class Row(Gtk.ListBoxRow):
         choice = control if isinstance(control, Gtk.ComboBox) and not control.get_has_entry() else None
         if choice is not None:
             value = ""
-            self.on_activate = on_activate or (lambda: _open_combo(self, choice))
+            self.on_activate = on_activate or (lambda: open_combo(self, choice))
         elif isinstance(control, Gtk.Switch) and on_activate is None:
             self.on_activate = lambda: control.get_sensitive() and control.set_active(not control.get_active())
             control.connect("notify::active", lambda *_: haptic("switch"))
@@ -420,7 +436,7 @@ def _follow_combo(row, combo):
     sync()
 
 
-def _open_combo(widget, combo):
+def open_combo(widget, combo):
     from .sheet import choose
     model = combo.get_model()
     items, item = [], model.get_iter_first()
@@ -517,7 +533,8 @@ class IconButton(Gtk.Button):
 
 
 class Fab(IconButton):
-    """The one round button over a page's lower right corner (add, dial)."""
+    """The one round button over a page's lower right corner (add, dial): 56 in
+    the accent with glass's thin edge; it takes touches in 64."""
 
     def __init__(self, icon, name, on_click=None):
         super().__init__(icon, name, on_click, size=24)
@@ -686,6 +703,7 @@ class TabPill(Gtk.Box, _Choice):
         for item in self.items:
             self.pack_start(self._button(item, "km-tab"), False, False, 0)
         self.set_active_id(self.active)
+        glass.behind(self, glass.Glass(29))
         self._text()
         settings = Gtk.Settings.get_default()
         handler = settings.connect("notify::gtk-xft-dpi", lambda *_: self._text())
@@ -891,8 +909,10 @@ class Snackbar(Gtk.EventBox):
         self.on_gone = on_gone
         self.set_valign(Gtk.Align.END)
         self.set_halign(Gtk.Align.FILL)
+        self.set_visible_window(False)
         box = Gtk.Box(spacing=8)
         add_class(box, "km-snack")
+        glass.behind(box, glass.Glass(14, light=0.86, dark=0.80, colour="km_snack", edge=False))
         box.pack_start(Label(text, "km-snack-words", lines=3), True, True, 0)
         if action:
             box.pack_end(TextButton(action, lambda: (on_action and on_action(), self.gone(False))), False, False, 0)
