@@ -56,7 +56,8 @@ ulimit -c 0
 "${preload[@]}" gdb -q -batch -ex 'handle SIGPIPE nostop noprint' -ex 'handle SIGUSR1 nostop noprint' -ex run -ex 'bt 40' \
     --args wayfire -c "$BUILD/wayfire.ini" >"$OUT/wayfire.log" 2>&1 &
 for _ in $(seq 150); do [ -S "$WAYFIRE_SOCKET" ] && break; sleep 0.2; done
-[ -S "$WAYFIRE_SOCKET" ] || { tail -n 60 "$OUT/wayfire.log"; echo "Wayfire did not start" >&2; exit 1; }
+[ -S "$WAYFIRE_SOCKET" ] || { grep -vE 'extensions|Thread|MESA-LOADER' "$OUT/wayfire.log" | cut -c1-300 | tail -n 60
+    echo "Wayfire did not start" >&2; exit 1; }
 sleep 1
 WAYLAND_DISPLAY=$(basename "$(find "$XDG_RUNTIME_DIR" -name 'wayland-*' ! -name '*.lock' | head -n1)")
 export WAYLAND_DISPLAY

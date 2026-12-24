@@ -37,7 +37,8 @@ jobs:
       - name: Films
         run: |
           node=$(ls /dev/dri/card* | head -n1)
-          docker run --rm --shm-size=2g --cap-add SYS_PTRACE $(printf -- '--device %s ' /dev/dri/*) \
+          mkdir -p out
+          docker run --rm --user $(id -u):$(id -g) --shm-size=2g --cap-add SYS_PTRACE $(printf -- '--device %s ' /dev/dri/*) \
             -e WLR_RENDER_DRM_DEVICE=$node -v "$PWD:/repo:ro" -v "$PWD/out:/out" kite-motion-ci \
             /repo/$FILM/run.sh /out ${{ inputs.only }}
       - uses: actions/upload-artifact@v4
