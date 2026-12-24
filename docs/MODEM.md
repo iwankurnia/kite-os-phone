@@ -233,5 +233,5 @@ The driver finds `abox_modem.h` by itself (`__has_include`). `abox_modem_online(
 
 IPv4 only; one SIM; PIN but not PUK; no choice of operator or band; no cell broadcast (disaster warnings do **not**
 arrive); one APN at a time, so no MMS beside data; a password for the APN only in the J4's layout.
-The firmware is Samsung's last for this phone, from 2021, and gets no more fixes. A modem has access to its own memory
+The firmware is Samsung's, at the latest from January 2023 (A530FXXUMCWA1), and gets no more fixes. A modem has access to its own memory
 and what we share with it; the driver checks what comes out of it, but it is not a wall.

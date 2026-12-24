@@ -70,7 +70,7 @@ CVE-2019-20541 and -20531 no public description names the code, so nothing can b
 
 ## Open, with the risk
 
-- **The radio chips' firmware** is Samsung's from 2021 and gets no more updates. Faults inside it cannot be mended here,
+- **The radio chips' firmware** is Samsung's, at the latest from January 2023, and gets no more updates. Faults inside it cannot be mended here,
   FragAttacks included. A taken-over Wi-Fi chip has fewer ways into Linux now, but not none: descriptors of frames being
   sent are still read from shared memory, and Bluetooth loops can be made to spin.
 - **A possible race** over one saved scan result between a scan and a disconnect (`mlme_scan_ind_skb`). Not proven; a crash

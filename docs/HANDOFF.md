@@ -61,6 +61,10 @@ because it changes daily (about 90 commits in the four days to 2026.12.16).
   partitions out differently.
 - Samsung's reserved memory areas that the port had left to Linux are in `exynos7885-jackpotlte-memory.dtsi`.
 
+- **A newer firmware than the dump exists:** `A530FXXUMCWA1`, Android 9, bootloader generation M (the dump is generation
+  L). A phone on M cannot go back to `...ULCUK6` or older. Files, sizes and the modem's image may differ from the dump:
+  not compared, no copy of it was read.
+
 ## To do after the merges
 1. Independent review of the merged tree (also not read by anyone yet: the SCSC Wi-Fi code, e.g. the array on the stack
    sized by `num_rings` in `nl80211_vendor.c`; most of ABOX; the USB PHY).
