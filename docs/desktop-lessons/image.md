@@ -3,7 +3,18 @@
 Sizes and times: one KiteOS laptop with an NVMe disk, 24 December 2026, read with `systemd-analyze`, `lsinitramfs`
 and `gh api`; nothing was changed on it. kite-os read at v2026.12.16.
 
-## 1. Build artifacts are kept for 90 days: 77 GB so far
+## 1. The buttons of the login and lock screens lie half under the on-screen keyboard
+
+- **What:** on a computer with a touch screen and no keyboard, the row with Accessibility, Power and Keyboard at the
+  bottom of the login, lock and first-start pages can be covered by the keys. Tapping Power then types a letter.
+- **Evidence:** seen in screenshots of the VM at scale 2.5, before and after the change. Expected on any tablet whose
+  scale is not 1, since the scale is set after the page has opened; not looked at on one.
+- **In kite-os today:** `kitelock/ui.py` (`add_keyboard`) and `kitesetup/view.py` (`on_size`) size the keys again when
+  the page's size changes, but place the row only once, by the first height.
+- **Change:** kite-shell, small: `kite-os-patches/0007`, about 20 lines. Little can go wrong.
+- **Check:** a tablet at 150 % without its keyboard: login page, then lock it.
+
+## 2. Build artifacts are kept for 90 days: 77 GB so far
 
 - **What:** every run of *Build ISO* leaves its ISO, packages and VM pictures on GitHub for 90 days, though the release
   has the same files. The account's artifact storage is full, and uploads of the other repositories failed on
@@ -16,7 +27,7 @@ and `gh api`; nothing was changed on it. kite-os read at v2026.12.16.
   Deleting what is there now is the owner's decision.
 - **Check:** `gh api repos/iwankurnia/kite-os/actions/artifacts` after the next build shows the nearer date.
 
-## 2. The start-up image carries every computer's drivers: 75 MB
+## 3. The start-up image carries every computer's drivers: 75 MB
 
 - **What:** an installed laptop loads 75 MB at each start: AMD, NVIDIA and server network drivers beside its own.
   With only its own (`MODULES=dep`) starting is quicker, and so is every update that makes the image again.
@@ -31,7 +42,7 @@ and `gh api`; nothing was changed on it. kite-os read at v2026.12.16.
 - **Check:** by hand on one laptop: a copy of the configuration folder with `MODULES=dep`,
   `mkinitramfs -d <copy> -o /boot/initrd-test`, chosen once in GRUB; compare `systemd-analyze` and the size.
 
-## 3. With the Firewall installed, the login waits 0.6 s for a question nobody can answer yet
+## 4. With the Firewall installed, the login waits 0.6 s for a question nobody can answer yet
 
 - **What:** at start-up kite-firewall asks NetworkManager which networks are in use, before NetworkManager runs. The
   login screen waits for it: greetd, after the user sessions, after the network, after the firewall.
