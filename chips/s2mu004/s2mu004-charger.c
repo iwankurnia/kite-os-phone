@@ -154,12 +154,12 @@
 
 /* temperature zones of the battery, coldest first */
 enum s2mu004_zone {
-	ZONE_FREEZING,		/* no charging */
-	ZONE_COLD,		/* less current and voltage */
-	ZONE_COOL,		/* less current */
-	ZONE_NORMAL,
-	ZONE_WARM,		/* less current and voltage */
-	ZONE_HOT,		/* no charging */
+	BAT_FREEZING,		/* no charging */
+	BAT_COLD,		/* less current and voltage */
+	BAT_COOL,		/* less current */
+	BAT_NORMAL,
+	BAT_WARM,		/* less current and voltage */
+	BAT_HOT,		/* no charging */
 };
 
 struct s2mu004_chg {
@@ -195,7 +195,7 @@ static char *s2mu004_chg_supplied_to[] = { "s2mu005-fuel-gauge" };
 
 static bool s2mu004_chg_reduced(enum s2mu004_zone zone)
 {
-	return zone == ZONE_COLD || zone == ZONE_WARM;
+	return zone == BAT_COLD || zone == BAT_WARM;
 }
 
 /*
@@ -204,17 +204,17 @@ static bool s2mu004_chg_reduced(enum s2mu004_zone zone)
  */
 static enum s2mu004_zone s2mu004_chg_next_zone(enum s2mu004_zone zone, int temp)
 {
-	if (temp >= 500 || (zone == ZONE_HOT && temp > 450))
-		return ZONE_HOT;
-	if (temp <= 0 || (zone == ZONE_FREEZING && temp < 50))
-		return ZONE_FREEZING;
-	if (temp >= 410 || (zone >= ZONE_WARM && temp > 390))
-		return ZONE_WARM;
-	if (temp <= 50 || (zone <= ZONE_COLD && temp < 100))
-		return ZONE_COLD;
-	if (temp <= 150 || (zone <= ZONE_COOL && temp < 200))
-		return ZONE_COOL;
-	return ZONE_NORMAL;
+	if (temp >= 500 || (zone == BAT_HOT && temp > 450))
+		return BAT_HOT;
+	if (temp <= 0 || (zone == BAT_FREEZING && temp < 50))
+		return BAT_FREEZING;
+	if (temp >= 410 || (zone >= BAT_WARM && temp > 390))
+		return BAT_WARM;
+	if (temp <= 50 || (zone <= BAT_COLD && temp < 100))
+		return BAT_COLD;
+	if (temp <= 150 || (zone <= BAT_COOL && temp < 200))
+		return BAT_COOL;
+	return BAT_NORMAL;
 }
 
 static void s2mu004_chg_read_temp(struct s2mu004_chg *chg)
@@ -389,7 +389,7 @@ static void s2mu004_chg_unplugged(struct s2mu004_chg *chg)
 	chg->full = false;
 	chg->timed_out = false;
 	chg->charged_s = 0;
-	chg->zone = ZONE_NORMAL;
+	chg->zone = BAT_NORMAL;
 	/* ready for a cable of which nothing is known yet */
 	s2mu004_chg_set_limits(chg, S2MU004_USB_MA, S2MU004_USB_MA, chg->float_mv);
 	s2mu004_chg_switch(chg, false);
@@ -431,9 +431,9 @@ static void s2mu004_chg_control(struct s2mu004_chg *chg, unsigned int status1)
 	reduced = s2mu004_chg_reduced(chg->zone);
 	if (reduced)
 		cv_mv = min(cv_mv, S2MU004_REDUCED_FLOAT_MV);
-	if (chg->zone == ZONE_WARM)
+	if (chg->zone == BAT_WARM)
 		charge_ma = min(charge_ma, S2MU004_WARM_CHARGE_MA);
-	else if (chg->zone <= ZONE_COOL)
+	else if (chg->zone <= BAT_COOL)
 		charge_ma = min(charge_ma, S2MU004_COOL_CHARGE_MA);
 	start_mv = reduced ? S2MU004_REDUCED_START_MV :
 			     cv_mv - S2MU004_RECHARGE_MARGIN_MV;
@@ -461,7 +461,7 @@ static void s2mu004_chg_control(struct s2mu004_chg *chg, unsigned int status1)
 
 	on = chg->present && !chg->ovp && !chg->full && !chg->timed_out &&
 	     (!chg->temp_chan || chg->temp_valid) &&
-	     chg->zone != ZONE_FREEZING && chg->zone != ZONE_HOT &&
+	     chg->zone != BAT_FREEZING && chg->zone != BAT_HOT &&
 	     (!gauge || vbat < S2MU004_MAX_VBAT_MV);
 	/* 4.15 V must not be put on a battery that is above it */
 	if (on && reduced && !chg->charging)
@@ -504,14 +504,14 @@ static int s2mu004_chg_health(struct s2mu004_chg *chg)
 	if (chg->temp_chan && !chg->temp_valid)
 		return POWER_SUPPLY_HEALTH_UNSPEC_FAILURE;
 	switch (chg->zone) {
-	case ZONE_HOT:
+	case BAT_HOT:
 		return POWER_SUPPLY_HEALTH_OVERHEAT;
-	case ZONE_WARM:
+	case BAT_WARM:
 		return POWER_SUPPLY_HEALTH_WARM;
-	case ZONE_FREEZING:
+	case BAT_FREEZING:
 		return POWER_SUPPLY_HEALTH_COLD;
-	case ZONE_COLD:
-	case ZONE_COOL:
+	case BAT_COLD:
+	case BAT_COOL:
 		return POWER_SUPPLY_HEALTH_COOL;
 	default:
 		return POWER_SUPPLY_HEALTH_GOOD;
@@ -773,7 +773,7 @@ static int s2mu004_chg_probe(struct platform_device *pdev)
 	chg->dev = dev;
 	chg->muic = i2c_get_clientdata(client);
 	chg->regmap = chg->muic->regmap;
-	chg->zone = ZONE_NORMAL;
+	chg->zone = BAT_NORMAL;
 	chg->present = true;
 	chg->status = POWER_SUPPLY_STATUS_UNKNOWN;
 	chg->health = POWER_SUPPLY_HEALTH_UNKNOWN;
