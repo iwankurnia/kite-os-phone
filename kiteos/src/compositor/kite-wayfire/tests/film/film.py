@@ -83,7 +83,7 @@ class Film:
 
     def step(self, n=1, keep=True):
         for _ in range(n):
-            r = self.ipc.ask("film/step", keep=keep)
+            r = self.ipc.ask("film/step", keep=keep, force=keep and self.last is None)
             self.painted.append(r["painted"])
             self.areas.append(r["area"] if r["painted"] else 0)
             if not keep:

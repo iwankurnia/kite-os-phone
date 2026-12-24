@@ -4,7 +4,9 @@
 //   film/start {"dir": "/folder"}      from now on time stands still
 //   film/touch {"id", "phase": "down"|"move"|"up", "x", "y"}   now
 //   film/step  {"keep": true}          one refresh on, one frame painted;
-//                                      kept as DIR/00001.rgba when asked
+//                                      kept as DIR/00001.rgba when asked;
+//                                      {"force": true}: all of it, also when
+//                                      nothing has changed
 //     -> {"painted": it was, "frame": its number, "now": ms, "area": repainted}
 //
 // The screen's frame is asked for and painted inside film/step, so a film is
@@ -205,6 +207,11 @@ class film_t : public wf::plugin_interface_t
         painted = false;
         now    += 1000 / 60.0;
         tell_time();
+        if (j.value("force", false))
+        {
+            output->render->damage_whole();
+        }
+
         output->render->add_effect(&camera, wf::OUTPUT_EFFECT_OVERLAY);
         wlr_output_send_frame(output->handle);
         output->render->rem_effect(&camera);

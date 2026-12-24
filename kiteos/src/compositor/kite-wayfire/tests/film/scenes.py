@@ -71,6 +71,8 @@ class Stage:
         """An app, opened from its icon and still."""
         a = P.Window(self.c, "app." + name, role=role)
         a.rgb = rgb
+        if role:
+            a.motion.set_page_colour(rgb[0] << 16 | rgb[1] << 8 | rgb[2])
         a.draw(P.app(*a.size, rgb))
         self.apps[name] = a
         self.settle()
@@ -100,15 +102,8 @@ class Stage:
 
     def picture(self):
         """The screen as it is, still."""
-        f = self.film("-")
-        self.ipc.ask("kite-mobile/chips")
-        f.last = None
-        f.touch("down", 180, 300, 9)     # any touch asks for nothing; the frame is forced below
-        f.touch("up", i=9)
-        self.bar.surface.damage_buffer(0, 0, W * 3, 36 * 3)
-        self.bar.surface.commit()
         self.c.sync()
-        return f.step()
+        return self.film("-").step()
 
     # What every film has to pass.
     def whole(self, f, names=()):
@@ -788,8 +783,15 @@ SCENES = [home_and_back, flick_and_reverse, interrupted, task_view, switching, b
           sheets, too_wide, nothing_moves, things_go]
 
 
+def quiet(e):
+    # pywayland complains of every event for a surface the test has destroyed.
+    if "may already be destroyed" not in str(e.exc_value):
+        sys.__unraisablehook__(e)
+
+
 def main():
     out, only = sys.argv[1], sys.argv[2:]
+    sys.unraisablehook = quiet
     s = Stage(out)
     s.settle()
     for scene in SCENES:
