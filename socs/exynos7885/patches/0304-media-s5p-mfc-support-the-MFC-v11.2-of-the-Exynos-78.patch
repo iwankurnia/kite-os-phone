@@ -1,0 +1,818 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] media: s5p-mfc: support the MFC v11.2 of the Exynos 7885
+
+The block speaks nearly the same register interface as v10, but running it
+as v10 cannot work: the motion vector buffers are 512 bytes too small each,
+the stream registers describe a buffer larger than the one there is, and the
+clock request is never dropped, so its power domain could not go down.
+
+From the vendor driver (drivers/media/platform/exynos/mfc, ip_ver 16 =
+IP_VER_MFC_7K_0 = version 0x1120):
+- buffer sizes, decoder options, conceal colour and decoder timeout;
+- planes at least as large as the firmware asks for;
+- the stream buffer's true size with 512 bytes of read-ahead, and the
+  number of bytes left rather than the total;
+- the first frame may share a buffer with the header; more frames may follow
+  in the same buffer; frames that are only stored get their time stamp;
+- repeated VP9 and MPEG-4 frames come out as copies;
+- MFC_OFF before sleep and power-off.
+
+Beyond the vendor driver:
+- the interrupt is enabled only while the block has power;
+- the watchdog power cycles the block, and an instance number of the old
+  firmware run is not given back to the new one;
+- HEVC with 10 bits is refused, so that a player falls back to software;
+- buffers stay below 2 GiB, like the vendor's dma-window.
+
+Decoder only: the encoder's buffer sizes are not checked for v11 yet.
+The firmware is mfc_fw.bin, from the phone's own VENDOR partition.
+---
+ .../platform/samsung/s5p-mfc/regs-mfc-v11.h   |  69 ++++++++
+ .../media/platform/samsung/s5p-mfc/s5p_mfc.c  | 161 +++++++++++++++++-
+ .../platform/samsung/s5p-mfc/s5p_mfc_common.h |  24 ++-
+ .../platform/samsung/s5p-mfc/s5p_mfc_ctrl.c   |  49 +++++-
+ .../platform/samsung/s5p-mfc/s5p_mfc_dec.c    |  15 +-
+ .../platform/samsung/s5p-mfc/s5p_mfc_opr_v6.c |  55 +++++-
+ .../platform/samsung/s5p-mfc/s5p_mfc_pm.c     |  14 ++
+ 7 files changed, 366 insertions(+), 21 deletions(-)
+ create mode 100644 drivers/media/platform/samsung/s5p-mfc/regs-mfc-v11.h
+
+diff --git a/drivers/media/platform/samsung/s5p-mfc/regs-mfc-v11.h b/drivers/media/platform/samsung/s5p-mfc/regs-mfc-v11.h
+new file mode 100644
+index 0000000..9116271
+--- /dev/null
++++ b/drivers/media/platform/samsung/s5p-mfc/regs-mfc-v11.h
+@@ -0,0 +1,69 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * Samsung MFC v11.2 (Exynos 7885): what differs from v10.
++ *
++ * Values from drivers/media/platform/exynos/mfc/s5p_mfc_regs_v10.h,
++ * s5p_mfc_common.h, s5p_mfc_macros.h and s5p_mfc.c of the SM-A530F kernel
++ * (exynos7885-dev/kernel_samsung_exynos7885, lineage-18.1),
++ * Copyright (c) 2016 Samsung Electronics Co., Ltd.
++ */
++
++#ifndef _REGS_MFC_V11_H
++#define _REGS_MFC_V11_H
++
++#include <linux/bits.h>
++#include <linux/sizes.h>
++#include "regs-mfc-v10.h"
++
++#define S5P_FIMV_MFC_VERSION_V11			0xF028
++#define S5P_FIMV_DEC_TIMEOUT_VALUE_V11			0xF03C
++#define S5P_FIMV_D_FORCE_PIXEL_VAL_V11			0xF0C8
++#define S5P_FIMV_D_MIN_FIRST_PLANE_DPB_SIZE_V11		0xF0F4
++#define S5P_FIMV_D_MIN_SECOND_PLANE_DPB_SIZE_V11	0xF0F8
++#define S5P_FIMV_D_NAL_START_OPTIONS_V11		0xF5AC
++#define S5P_FIMV_D_AVAILABLE_DPB_FLAG_UPPER_V11		0xF5B8
++#define S5P_FIMV_D_DYNAMIC_DPB_FLAG_UPPER_V11		0xF5D4
++#define S5P_FIMV_D_DYNAMIC_DPB_FLAG_LOWER_V11		0xF5D8
++#define S5P_FIMV_D_DECODED_PICTURE_PROFILE_V11		0xF660
++
++/* D_DEC_OPTIONS */
++#define S5P_FIMV_D_OPT_CONCEAL_CONTROL_SHIFT_V11	8
++#define S5P_FIMV_D_OPT_PARALLEL_SHIFT_V11		11
++#define S5P_FIMV_D_OPT_REALLOC_CONTROL_SHIFT_V11	13
++#define S5P_FIMV_D_OPT_SPECIAL_PARSING_SHIFT_V11	15
++
++/* D_INIT_BUFFER_OPTIONS */
++#define S5P_FIMV_D_INIT_BUF_OPT_COPY_NOT_CODED_V11	BIT(4)
++
++/* D_DECODED_PICTURE_PROFILE */
++#define S5P_FIMV_D_PROFILE_MASK_V11			0x1f
++#define S5P_FIMV_D_PROFILE_HEVC_MAIN_V11		1
++#define S5P_FIMV_D_BIT_DEPTH_LUMA_SHIFT_V11		16
++#define S5P_FIMV_D_BIT_DEPTH_LUMA_MASK_V11		0x7
++
++/* Black, for the parts of a picture that cannot be decoded */
++#define MFC_CONCEAL_COLOR_V11		0x8020000
++#define MFC_DEC_TIMEOUT_V11		200000000
++/* The firmware reads ahead: the stream ends this much before the buffer */
++#define MFC_STREAM_BUF_ALIGN_V11	512
++
++/* Context buffer sizes */
++#define MFC_CTX_BUF_SIZE_V11		(32 * SZ_1K)
++#define MFC_H264_DEC_CTX_BUF_SIZE_V11	(2 * SZ_1M)
++#define MFC_OTHER_DEC_CTX_BUF_SIZE_V11	(32 * SZ_1K)
++#define MFC_H264_ENC_CTX_BUF_SIZE_V11	(100 * SZ_1K)
++#define MFC_HEVC_ENC_CTX_BUF_SIZE_V11	(40 * SZ_1K)
++#define MFC_OTHER_ENC_CTX_BUF_SIZE_V11	(28 * SZ_1K)
++
++#define MAX_FW_SIZE_V11		(SZ_1M)
++#define MAX_CPB_SIZE_V11	(3 * SZ_1M)
++#define MFC_VERSION_V11		0xB0
++#define MFC_NUM_PORTS_V11	1
++
++/* What the firmware puts into S5P_FIMV_MFC_VERSION on this chip */
++#define MFC_HW_VERSION_7885	0x1120
++
++/* The vendor kernel maps this block's buffers below 2 GiB (dma-window) */
++#define MFC_DMA_BITS_V11	31
++
++#endif /* _REGS_MFC_V11_H */
+diff --git a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc.c b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc.c
+index 70f75ca..48895f5 100644
+--- a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc.c
++++ b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc.c
+@@ -10,6 +10,7 @@
+ #include <linux/delay.h>
+ #include <linux/interrupt.h>
+ #include <linux/io.h>
++#include <linux/iommu.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
+ #include <linux/sched.h>
+@@ -179,8 +180,18 @@ static void s5p_mfc_watchdog_worker(struct work_struct *work)
+ 	 * This is necessary as they may load and unload firmware.
+ 	 */
+ 	mutex_locked = mutex_trylock(&dev->mfc_mutex);
+-	if (!mutex_locked)
++	if (!mutex_locked) {
+ 		mfc_err("Error: some instance may be closing/opening\n");
++		/* No power cycle under somebody's feet. The timer comes back */
++		if (IS_MFCV11(dev))
++			return;
++	}
++	if (!dev->num_inst && IS_MFCV11(dev)) {
++		/* Closed, and switched off, in the meantime */
++		atomic_set(&dev->watchdog_cnt, 0);
++		mutex_unlock(&dev->mfc_mutex);
++		return;
++	}
+ 	spin_lock_irqsave(&dev->irqlock, flags);
+ 
+ 	s5p_mfc_clock_off(dev);
+@@ -190,6 +201,8 @@ static void s5p_mfc_watchdog_worker(struct work_struct *work)
+ 		if (!ctx)
+ 			continue;
+ 		ctx->state = MFCINST_ERROR;
++		/* The restarted firmware may give this number to another */
++		ctx->inst_no = MFC_NO_INSTANCE_SET;
+ 		s5p_mfc_cleanup_queue(&ctx->dst_queue, &ctx->vq_dst);
+ 		s5p_mfc_cleanup_queue(&ctx->src_queue, &ctx->vq_src);
+ 		clear_work_bit(ctx);
+@@ -206,6 +219,17 @@ static void s5p_mfc_watchdog_worker(struct work_struct *work)
+ 	 * If no instance is in memory than no firmware should be present
+ 	 */
+ 	if (dev->num_inst > 0) {
++		/*
++		 * v11: only the power switch ends an access that the SysMMU
++		 * holds after a fault.
++		 */
++		if (IS_MFCV11(dev)) {
++			s5p_mfc_power_off(dev);
++			if (s5p_mfc_power_on(dev) < 0) {
++				mfc_err("Failed to power up again\n");
++				goto unlock;
++			}
++		}
+ 		ret = s5p_mfc_load_firmware(dev);
+ 		if (ret) {
+ 			mfc_err("Failed to reload FW\n");
+@@ -262,7 +286,8 @@ static void s5p_mfc_handle_frame_copy_time(struct s5p_mfc_ctx *ctx)
+ 
+ 	/* Make sure we actually have a new frame before continuing. */
+ 	frame_type = s5p_mfc_hw_call(dev->mfc_ops, get_dec_frame_type, dev);
+-	if (frame_type == S5P_FIMV_DECODE_FRAME_SKIPPED)
++	if (frame_type == S5P_FIMV_DECODE_FRAME_SKIPPED &&
++	    !CODEC_COPIES_NOT_CODED(ctx))
+ 		return;
+ 	if (list_empty(&ctx->src_queue))
+ 		return;
+@@ -327,7 +352,8 @@ static void s5p_mfc_handle_frame_new(struct s5p_mfc_ctx *ctx, unsigned int err)
+ 			get_dec_frame_type, dev);
+ 
+ 	/* If frame is same as previous then skip and do not dequeue */
+-	if (frame_type == S5P_FIMV_DECODE_FRAME_SKIPPED) {
++	if (frame_type == S5P_FIMV_DECODE_FRAME_SKIPPED &&
++	    !CODEC_COPIES_NOT_CODED(ctx)) {
+ 		if (!ctx->after_packed_pb)
+ 			ctx->sequence++;
+ 		ctx->after_packed_pb = 0;
+@@ -369,6 +395,19 @@ static void s5p_mfc_handle_frame_new(struct s5p_mfc_ctx *ctx, unsigned int err)
+ 	}
+ }
+ 
++/*
++ * May the rest of a buffer be thrown away after one frame? Not on v11, which
++ * goes on until the buffer is used up, as long as that gets anywhere.
++ */
++static bool s5p_mfc_dec_one_frame_per_buf(struct s5p_mfc_ctx *ctx, unsigned int err)
++{
++	if (IS_MFCV11(ctx->dev))
++		return err || !s5p_mfc_hw_call(ctx->dev->mfc_ops,
++					       get_consumed_stream, ctx->dev);
++	return ctx->codec_mode == S5P_MFC_CODEC_H264_DEC ||
++	       ctx->codec_mode == S5P_MFC_CODEC_VP8_DEC;
++}
++
+ /* Handle frame decoding interrupt */
+ static void s5p_mfc_handle_frame(struct s5p_mfc_ctx *ctx,
+ 					unsigned int reason, unsigned int err)
+@@ -421,8 +460,14 @@ static void s5p_mfc_handle_frame(struct s5p_mfc_ctx *ctx,
+ 		}
+ 	}
+ 
+-	if (dec_frame_status == S5P_FIMV_DEC_STATUS_DECODING_DISPLAY)
++	if (IS_MFCV11(dev)) {
++		/* A frame that is shown later needs its time stamp now */
++		if (dst_frame_status == S5P_FIMV_DEC_STATUS_DECODING_DISPLAY ||
++		    dst_frame_status == S5P_FIMV_DEC_STATUS_DECODING_ONLY)
++			s5p_mfc_handle_frame_copy_time(ctx);
++	} else if (dec_frame_status == S5P_FIMV_DEC_STATUS_DECODING_DISPLAY) {
+ 		s5p_mfc_handle_frame_copy_time(ctx);
++	}
+ 
+ 	/* A frame has been decoded and is in the buffer  */
+ 	if (dst_frame_status == S5P_FIMV_DEC_STATUS_DISPLAY_ONLY ||
+@@ -438,8 +483,7 @@ static void s5p_mfc_handle_frame(struct s5p_mfc_ctx *ctx,
+ 								list);
+ 		ctx->consumed_stream += s5p_mfc_hw_call(dev->mfc_ops,
+ 						get_consumed_stream, dev);
+-		if (ctx->codec_mode != S5P_MFC_CODEC_H264_DEC &&
+-			ctx->codec_mode != S5P_MFC_CODEC_VP8_DEC &&
++		if (!s5p_mfc_dec_one_frame_per_buf(ctx, err) &&
+ 			ctx->consumed_stream + STUFF_BYTE <
+ 			src_buf->b->vb2_buf.planes[0].bytesused) {
+ 			/* Run MFC again on the same buffer */
+@@ -516,6 +560,25 @@ static void s5p_mfc_handle_error(struct s5p_mfc_dev *dev,
+ 	wake_up_dev(dev, reason, err);
+ }
+ 
++/*
++ * v11 decodes HEVC with 10 bits into two pairs of planes, which has no V4L2
++ * format here. Refuse such a stream: software can play it.
++ */
++static bool s5p_mfc_dec_unsupported_depth(struct s5p_mfc_ctx *ctx)
++{
++	u32 profile;
++
++	if (!IS_MFCV11(ctx->dev) || ctx->codec_mode != S5P_MFC_CODEC_HEVC_DEC)
++		return false;
++	profile = mfc_read(ctx->dev, S5P_FIMV_D_DECODED_PICTURE_PROFILE_V11);
++	if (((profile >> S5P_FIMV_D_BIT_DEPTH_LUMA_SHIFT_V11) &
++	     S5P_FIMV_D_BIT_DEPTH_LUMA_MASK_V11) == 0 &&
++	    (profile & S5P_FIMV_D_PROFILE_MASK_V11) <= S5P_FIMV_D_PROFILE_HEVC_MAIN_V11)
++		return false;
++	mfc_err("HEVC beyond the Main profile is not supported (0x%x)\n", profile);
++	return true;
++}
++
+ /* The firmware sizes our buffers: believe it only within reason */
+ static bool s5p_mfc_dec_seq_valid(struct s5p_mfc_ctx *ctx)
+ {
+@@ -523,7 +586,8 @@ static bool s5p_mfc_dec_seq_valid(struct s5p_mfc_ctx *ctx)
+ 	    ctx->img_height > 0 && ctx->img_height <= MFC_MAX_DIMENSION &&
+ 	    ctx->pb_count > 0 && ctx->pb_count <= MFC_MAX_BUFFERS &&
+ 	    ctx->mv_count >= 0 && ctx->mv_count <= MFC_MAX_MV_BUFFERS &&
+-	    ctx->scratch_buf_size <= MFC_MAX_SCRATCH_SIZE)
++	    ctx->scratch_buf_size <= MFC_MAX_SCRATCH_SIZE &&
++	    !s5p_mfc_dec_unsupported_depth(ctx))
+ 		return true;
+ 
+ 	mfc_err("Unusable stream: %dx%d, %d buffers, %d mv buffers, scratch %zu\n",
+@@ -532,6 +596,34 @@ static bool s5p_mfc_dec_seq_valid(struct s5p_mfc_ctx *ctx)
+ 	return false;
+ }
+ 
++/*
++ * The buffer with the header may hold the first frame as well, and for VP8,
++ * VP9 and the MPEG family the header is part of it. v11 does as the vendor
++ * driver: H.264 and HEVC go on after the parsed header, the others start the
++ * same buffer again.
++ */
++static void s5p_mfc_dec_keep_first_frame(struct s5p_mfc_ctx *ctx)
++{
++	struct s5p_mfc_buf *src_buf;
++	unsigned int consumed;
++
++	ctx->consumed_stream = 0;
++	if (list_empty(&ctx->src_queue))
++		return;
++	ctx->head_processed = 0;
++	if (ctx->codec_mode != S5P_MFC_CODEC_H264_DEC &&
++	    ctx->codec_mode != S5P_MFC_CODEC_H264_MVC_DEC &&
++	    ctx->codec_mode != S5P_MFC_CODEC_HEVC_DEC)
++		return;
++
++	src_buf = list_first_entry(&ctx->src_queue, struct s5p_mfc_buf, list);
++	consumed = s5p_mfc_hw_call(ctx->dev->mfc_ops, get_consumed_stream, ctx->dev);
++	if (consumed < src_buf->b->vb2_buf.planes[0].bytesused)
++		ctx->consumed_stream = consumed;
++	else
++		ctx->head_processed = 1;
++}
++
+ /* Header parsing interrupt handling */
+ static void s5p_mfc_handle_seq_done(struct s5p_mfc_ctx *ctx,
+ 				 unsigned int reason, unsigned int err)
+@@ -587,6 +679,8 @@ static void s5p_mfc_handle_seq_done(struct s5p_mfc_ctx *ctx,
+ 		} else {
+ 			ctx->head_processed = 1;
+ 		}
++		if (IS_MFCV11(dev))
++			s5p_mfc_dec_keep_first_frame(ctx);
+ 	}
+ 	s5p_mfc_hw_call(dev->mfc_ops, clear_int_flags, dev);
+ 	clear_work_bit(ctx);
+@@ -1278,6 +1372,17 @@ static int s5p_mfc_configure_common_memory(struct s5p_mfc_dev *mfc_dev)
+ 	if (IS_ENABLED(CONFIG_DMA_CMA) || exynos_is_iommu_available(dev))
+ 		mem_size = SZ_8M;
+ 
++	if (IS_MFCV11(mfc_dev)) {
++		struct iommu_domain *domain = iommu_get_domain_for_dev(dev);
++		int ret;
++
++		if (domain && domain->type != IOMMU_DOMAIN_IDENTITY) {
++			ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(MFC_DMA_BITS_V11));
++			if (ret)
++				return ret;
++		}
++	}
++
+ 	if (mfc_mem_size)
+ 		mem_size = memparse(mfc_mem_size, NULL);
+ 
+@@ -1387,7 +1492,8 @@ static int s5p_mfc_probe(struct platform_device *pdev)
+ 		return ret;
+ 	dev->irq = ret;
+ 	ret = devm_request_irq(&pdev->dev, dev->irq, s5p_mfc_irq,
+-					0, pdev->name, dev);
++			       dev->variant->irq_gating ? IRQF_NO_AUTOEN : 0,
++			       pdev->name, dev);
+ 	if (ret) {
+ 		dev_err(&pdev->dev, "Failed to install irq (%d)\n", ret);
+ 		return ret;
+@@ -1441,7 +1547,11 @@ static int s5p_mfc_probe(struct platform_device *pdev)
+ 	dev->vfd_dec	= vfd;
+ 	video_set_drvdata(vfd, dev);
+ 
++	platform_set_drvdata(pdev, dev);
++
+ 	/* encoder */
++	if (dev->variant->dec_only)
++		goto init_ops;
+ 	vfd = video_device_alloc();
+ 	if (!vfd) {
+ 		v4l2_err(&dev->v4l2_dev, "Failed to allocate video device\n");
+@@ -1458,8 +1568,8 @@ static int s5p_mfc_probe(struct platform_device *pdev)
+ 	snprintf(vfd->name, sizeof(vfd->name), "%s", S5P_MFC_ENC_NAME);
+ 	dev->vfd_enc	= vfd;
+ 	video_set_drvdata(vfd, dev);
+-	platform_set_drvdata(pdev, dev);
+ 
++init_ops:
+ 	/* Initialize HW ops and commands based on MFC version */
+ 	s5p_mfc_init_hw_ops(dev);
+ 	s5p_mfc_init_hw_cmds(dev);
+@@ -1474,6 +1584,8 @@ static int s5p_mfc_probe(struct platform_device *pdev)
+ 	v4l2_info(&dev->v4l2_dev,
+ 		  "decoder registered as /dev/video%d\n", dev->vfd_dec->num);
+ 
++	if (dev->variant->dec_only)
++		return 0;
+ 	ret = video_register_device(dev->vfd_enc, VFL_TYPE_VIDEO, 0);
+ 	if (ret) {
+ 		v4l2_err(&dev->v4l2_dev, "Failed to register video device\n");
+@@ -1751,6 +1863,34 @@ static const struct s5p_mfc_variant mfc_drvdata_v10 = {
+ 	.fw_name[0]     = "s5p-mfc-v10.fw",
+ };
+ 
++static const struct s5p_mfc_buf_size_v6 mfc_buf_size_v11 = {
++	.dev_ctx        = MFC_CTX_BUF_SIZE_V11,
++	.h264_dec_ctx   = MFC_H264_DEC_CTX_BUF_SIZE_V11,
++	.other_dec_ctx  = MFC_OTHER_DEC_CTX_BUF_SIZE_V11,
++	.h264_enc_ctx   = MFC_H264_ENC_CTX_BUF_SIZE_V11,
++	.hevc_enc_ctx   = MFC_HEVC_ENC_CTX_BUF_SIZE_V11,
++	.other_enc_ctx  = MFC_OTHER_ENC_CTX_BUF_SIZE_V11,
++};
++
++static const struct s5p_mfc_buf_size buf_size_v11 = {
++	.fw     = MAX_FW_SIZE_V11,
++	.cpb    = MAX_CPB_SIZE_V11,
++	.priv   = &mfc_buf_size_v11,
++};
++
++/* The firmware keeps the name it has on the phone's own VENDOR partition */
++static const struct s5p_mfc_variant mfc_drvdata_v11_7885 = {
++	.version        = MFC_VERSION_V11,
++	.version_bit    = MFC_V11_BIT,
++	.port_num       = MFC_NUM_PORTS_V11,
++	.buf_size       = &buf_size_v11,
++	.fw_name[0]     = "mfc_fw.bin",
++	.clk_names	= {"mfc"},
++	.num_clocks	= 1,
++	.dec_only	= true,
++	.irq_gating	= true,
++};
++
+ static struct s5p_mfc_buf_size_v6 mfc_buf_size_v12 = {
+ 	.dev_ctx        = MFC_CTX_BUF_SIZE_V12,
+ 	.h264_dec_ctx   = MFC_H264_DEC_CTX_BUF_SIZE_V12,
+@@ -1798,6 +1938,9 @@ static const struct of_device_id exynos_mfc_match[] = {
+ 	}, {
+ 		.compatible = "samsung,mfc-v10",
+ 		.data = &mfc_drvdata_v10,
++	}, {
++		.compatible = "samsung,exynos7885-mfc",
++		.data = &mfc_drvdata_v11_7885,
+ 	}, {
+ 		.compatible = "tesla,fsd-mfc",
+ 		.data = &mfc_drvdata_v12,
+diff --git a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_common.h b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_common.h
+index dfad38c..838c9d0 100644
+--- a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_common.h
++++ b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_common.h
+@@ -19,6 +19,7 @@
+ #include <media/v4l2-ioctl.h>
+ #include <media/videobuf2-v4l2.h>
+ #include "regs-mfc.h"
++#include "regs-mfc-v11.h"
+ #include "regs-mfc-v12.h"
+ 
+ #define S5P_MFC_NAME		"s5p-mfc"
+@@ -238,6 +239,8 @@ struct s5p_mfc_variant {
+ 	const char	*clk_names[MFC_MAX_CLOCKS];
+ 	int		num_clocks;
+ 	bool		use_clock_gating;
++	bool		dec_only;	/* no encoder node */
++	bool		irq_gating;	/* registers vanish with the power */
+ };
+ 
+ /**
+@@ -304,6 +307,7 @@ struct s5p_mfc_priv_buf {
+  * @fw_get_done:	flag set when request_firmware() is complete and
+  *			copied into fw_buf
+  * @risc_on:		flag indicates RISC is on or off
++ * @powered:		flag indicates that power and clocks are on
+  *
+  */
+ struct s5p_mfc_dev {
+@@ -351,6 +355,7 @@ struct s5p_mfc_dev {
+ 	enum s5p_mfc_fw_ver fw_ver;
+ 	bool fw_get_done;
+ 	bool risc_on; /* indicates if RISC is on or off */
++	bool powered; /* the registers can be used */
+ };
+ 
+ /*
+@@ -679,6 +684,9 @@ struct s5p_mfc_ctx {
+ 	unsigned int crop_h;
+ 	unsigned int crop_v;
+ 
++	/* v11: size of the OUTPUT buffers, with the firmware's read-ahead */
++	unsigned int dec_cpb_size;
++
+ 	struct s5p_mfc_priv_buf bank1;
+ 	struct s5p_mfc_priv_buf bank2;
+ 
+@@ -797,23 +805,31 @@ void s5p_mfc_cleanup_queue(struct list_head *lh, struct vb2_queue *vq);
+ #define IS_MFCV7_PLUS(dev)	((dev)->variant->version >= 0x70)
+ #define IS_MFCV8_PLUS(dev)	((dev)->variant->version >= 0x80)
+ #define IS_MFCV10_PLUS(dev)	((dev)->variant->version >= 0xA0)
++#define IS_MFCV11(dev)		((dev)->variant->version == 0xB0)
+ #define IS_MFCV12(dev)		((dev)->variant->version >= 0xC0)
+ #define FW_HAS_E_MIN_SCRATCH_BUF(dev) (IS_MFCV10_PLUS(dev))
++/* Frames without data of their own come out as a copy (v11) */
++#define CODEC_COPIES_NOT_CODED(ctx) (IS_MFCV11((ctx)->dev) && \
++		((ctx)->codec_mode == S5P_MFC_CODEC_VP9_DEC || \
++		 (ctx)->codec_mode == S5P_MFC_CODEC_MPEG4_DEC || \
++		 (ctx)->codec_mode == S5P_MFC_CODEC_VC1_DEC || \
++		 (ctx)->codec_mode == S5P_MFC_CODEC_VC1RCV_DEC))
+ 
+ #define MFC_V5_BIT	BIT(0)
+ #define MFC_V6_BIT	BIT(1)
+ #define MFC_V7_BIT	BIT(2)
+ #define MFC_V8_BIT	BIT(3)
+ #define MFC_V10_BIT	BIT(5)
++#define MFC_V11_BIT	BIT(6)
+ #define MFC_V12_BIT	BIT(7)
+ 
+ #define MFC_V5PLUS_BITS		(MFC_V5_BIT | MFC_V6_BIT | MFC_V7_BIT | \
+-					MFC_V8_BIT | MFC_V10_BIT | MFC_V12_BIT)
++					MFC_V8_BIT | MFC_V10_BIT | MFC_V11_BIT | MFC_V12_BIT)
+ #define MFC_V6PLUS_BITS		(MFC_V6_BIT | MFC_V7_BIT | MFC_V8_BIT | \
+-					MFC_V10_BIT | MFC_V12_BIT)
++					MFC_V10_BIT | MFC_V11_BIT | MFC_V12_BIT)
+ #define MFC_V7PLUS_BITS		(MFC_V7_BIT | MFC_V8_BIT | MFC_V10_BIT | \
+-					MFC_V12_BIT)
++					MFC_V11_BIT | MFC_V12_BIT)
+ 
+-#define MFC_V10PLUS_BITS	(MFC_V10_BIT | MFC_V12_BIT)
++#define MFC_V10PLUS_BITS	(MFC_V10_BIT | MFC_V11_BIT | MFC_V12_BIT)
+ 
+ #endif /* S5P_MFC_COMMON_H_ */
+diff --git a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_ctrl.c b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_ctrl.c
+index be6324d..b3a83f4 100644
+--- a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_ctrl.c
++++ b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_ctrl.c
+@@ -207,6 +207,16 @@ static inline void s5p_mfc_clear_cmds(struct s5p_mfc_dev *dev)
+ 	}
+ }
+ 
++/* The hardware did not start: leave nothing running and nothing allocated */
++static void s5p_mfc_abort_hw(struct s5p_mfc_dev *dev)
++{
++	s5p_mfc_reset(dev);
++	if (IS_MFCV11(dev))
++		mfc_write(dev, 0x1, S5P_FIMV_MFC_CLOCK_OFF_V10);
++	if (IS_MFCV6_PLUS(dev) && dev->ctx_buf.virt)
++		s5p_mfc_hw_call(dev->mfc_ops, release_dev_context_buffer, dev);
++}
++
+ /* Initialize hardware */
+ int s5p_mfc_init_hw(struct s5p_mfc_dev *dev)
+ {
+@@ -249,7 +259,7 @@ int s5p_mfc_init_hw(struct s5p_mfc_dev *dev)
+ 	mfc_debug(2, "Will now wait for completion of firmware transfer\n");
+ 	if (s5p_mfc_wait_for_done_dev(dev, S5P_MFC_R2H_CMD_FW_STATUS_RET)) {
+ 		mfc_err("Failed to load firmware\n");
+-		s5p_mfc_reset(dev);
++		s5p_mfc_abort_hw(dev);
+ 		s5p_mfc_clock_off(dev);
+ 		return -EIO;
+ 	}
+@@ -258,14 +268,14 @@ int s5p_mfc_init_hw(struct s5p_mfc_dev *dev)
+ 	ret = s5p_mfc_hw_call(dev->mfc_cmds, sys_init_cmd, dev);
+ 	if (ret) {
+ 		mfc_err("Failed to send command to MFC - timeout\n");
+-		s5p_mfc_reset(dev);
++		s5p_mfc_abort_hw(dev);
+ 		s5p_mfc_clock_off(dev);
+ 		return ret;
+ 	}
+ 	mfc_debug(2, "Ok, now will wait for completion of hardware init\n");
+ 	if (s5p_mfc_wait_for_done_dev(dev, S5P_MFC_R2H_CMD_SYS_INIT_RET)) {
+ 		mfc_err("Failed to init hardware\n");
+-		s5p_mfc_reset(dev);
++		s5p_mfc_abort_hw(dev);
+ 		s5p_mfc_clock_off(dev);
+ 		return -EIO;
+ 	}
+@@ -275,7 +285,7 @@ int s5p_mfc_init_hw(struct s5p_mfc_dev *dev)
+ 		/* Failure. */
+ 		mfc_err("Failed to init firmware - error: %d int: %d\n",
+ 						dev->int_err, dev->int_type);
+-		s5p_mfc_reset(dev);
++		s5p_mfc_abort_hw(dev);
+ 		s5p_mfc_clock_off(dev);
+ 		return -EIO;
+ 	}
+@@ -286,6 +296,18 @@ int s5p_mfc_init_hw(struct s5p_mfc_dev *dev)
+ 
+ 	mfc_debug(2, "MFC F/W version : %02xyy, %02xmm, %02xdd\n",
+ 		(ver >> 16) & 0xFF, (ver >> 8) & 0xFF, ver & 0xFF);
++	if (IS_MFCV11(dev)) {
++		u32 hw = mfc_read(dev, S5P_FIMV_MFC_VERSION_V11);
++
++		if (hw != MFC_HW_VERSION_7885) {
++			mfc_err("Firmware is for MFC 0x%x, not 0x%x\n", hw,
++				MFC_HW_VERSION_7885);
++			s5p_mfc_deinit_hw(dev);
++			s5p_mfc_clock_off(dev);
++			return -ENODEV;
++		}
++		dev_info_once(&dev->plat_dev->dev, "firmware %06x\n", ver & 0xffffff);
++	}
+ 	s5p_mfc_clock_off(dev);
+ 	mfc_debug_leave();
+ 	return 0;
+@@ -297,7 +319,17 @@ void s5p_mfc_deinit_hw(struct s5p_mfc_dev *dev)
+ {
+ 	s5p_mfc_clock_on(dev);
+ 
+-	s5p_mfc_reset(dev);
++	/*
++	 * v11: let go of the clock request, or the block's CMU never reports
++	 * its clocks as stopped and the power domain stays on. The vendor
++	 * driver does no more than this before switching off.
++	 */
++	if (!dev->powered)
++		mfc_debug(2, "Nothing left to stop\n");
++	else if (IS_MFCV11(dev))
++		mfc_write(dev, 0x1, S5P_FIMV_MFC_CLOCK_OFF_V10);
++	else
++		s5p_mfc_reset(dev);
+ 	s5p_mfc_hw_call(dev->mfc_ops, release_dev_context_buffer, dev);
+ 
+ 	s5p_mfc_clock_off(dev);
+@@ -321,6 +353,8 @@ int s5p_mfc_sleep(struct s5p_mfc_dev *dev)
+ 		s5p_mfc_clock_off(dev);
+ 		return -EIO;
+ 	}
++	if (IS_MFCV11(dev))
++		mfc_write(dev, 0x1, S5P_FIMV_MFC_CLOCK_OFF_V10);
+ 	s5p_mfc_clock_off(dev);
+ 	dev->int_cond = 0;
+ 	if (dev->int_err != 0 || dev->int_type !=
+@@ -474,6 +508,10 @@ err:
+ 
+ void s5p_mfc_close_mfc_inst(struct s5p_mfc_dev *dev, struct s5p_mfc_ctx *ctx)
+ {
++	/* Nothing to give back: it failed to open, or the firmware restarted */
++	if (ctx->inst_no == MFC_NO_INSTANCE_SET)
++		goto free;
++
+ 	ctx->state = MFCINST_RETURN_INST;
+ 	set_work_bit_irqsave(ctx);
+ 	s5p_mfc_hw_call(dev->mfc_ops, try_run, dev);
+@@ -484,6 +522,7 @@ void s5p_mfc_close_mfc_inst(struct s5p_mfc_dev *dev, struct s5p_mfc_ctx *ctx)
+ 		mfc_err("Err returning instance\n");
+ 	}
+ 
++free:
+ 	/* Free resources */
+ 	s5p_mfc_hw_call(dev->mfc_ops, release_codec_buffers, ctx);
+ 	s5p_mfc_hw_call(dev->mfc_ops, release_instance_buffer, ctx);
+diff --git a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_dec.c b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_dec.c
+index 93a2878..791f8cd 100644
+--- a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_dec.c
++++ b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_dec.c
+@@ -476,6 +476,15 @@ static int vidioc_s_fmt(struct file *file, void *priv, struct v4l2_format *f)
+ 			ctx->dec_src_buf_size = buf_size->cpb;
+ 		else
+ 			ctx->dec_src_buf_size = pix_mp->plane_fmt[0].sizeimage;
++		if (IS_MFCV11(dev)) {
++			ctx->dec_src_buf_size = clamp(ALIGN(ctx->dec_src_buf_size,
++							    MFC_STREAM_BUF_ALIGN_V11),
++						      SZ_4K,
++						      buf_size->cpb - MFC_STREAM_BUF_ALIGN_V11);
++			ctx->dec_cpb_size = ctx->dec_src_buf_size +
++					    MFC_STREAM_BUF_ALIGN_V11;
++			pix_mp->plane_fmt[0].sizeimage = ctx->dec_src_buf_size;
++		}
+ 		pix_mp->plane_fmt[0].bytesperline = 0;
+ 		ctx->state = MFCINST_INIT;
+ 		ret = 0;
+@@ -997,7 +1006,8 @@ static int s5p_mfc_queue_setup(struct vb2_queue *vq,
+ 				V4L2_PIX_FMT_YVU420M)
+ 			alloc_devs[2] = ctx->dev->mem_dev[BANK_L_CTX];
+ 	} else if (vq->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE && ctx->state == MFCINST_INIT) {
+-		psize[0] = ctx->dec_src_buf_size;
++		psize[0] = IS_MFCV11(dev) ? ctx->dec_cpb_size :
++					    ctx->dec_src_buf_size;
+ 		alloc_devs[0] = ctx->dev->mem_dev[BANK_L_CTX];
+ 	} else {
+ 		mfc_err("This video node is dedicated to decoding. Decoding not initialized\n");
+@@ -1124,6 +1134,9 @@ static void s5p_mfc_stop_streaming(struct vb2_queue *q)
+ 		s5p_mfc_cleanup_queue(&ctx->src_queue, &ctx->vq_src);
+ 		INIT_LIST_HEAD(&ctx->src_queue);
+ 		ctx->src_queue_cnt = 0;
++		/* The next buffer starts at its beginning */
++		ctx->consumed_stream = 0;
++		ctx->after_packed_pb = 0;
+ 	}
+ 	/* Unless the last frame, or the wait for it, ended in an error */
+ 	if (aborted && ctx->state != MFCINST_ERROR)
+diff --git a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_opr_v6.c b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_opr_v6.c
+index cf94531..f120645 100644
+--- a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_opr_v6.c
++++ b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_opr_v6.c
+@@ -530,9 +530,22 @@ static void s5p_mfc_dec_calc_dpb_size_v6(struct s5p_mfc_ctx *ctx)
+ 		ctx->chroma_size_1 += S5P_FIMV_D_ALIGN_PLANE_SIZE_V8;
+ 	}
+ 
++	if (IS_MFCV11(dev)) {
++		/* The firmware may want more. Within reason, it gets it */
++		int luma = mfc_read(dev, S5P_FIMV_D_MIN_FIRST_PLANE_DPB_SIZE_V11);
++		int chroma = mfc_read(dev, S5P_FIMV_D_MIN_SECOND_PLANE_DPB_SIZE_V11);
++
++		mfc_debug(2, "Smallest planes: %d %d, ours: %d %d\n", luma, chroma,
++			  ctx->luma_size, ctx->chroma_size);
++		if (luma > ctx->luma_size && luma / 2 <= ctx->luma_size + SZ_64K)
++			ctx->luma_size = luma;
++		if (chroma > ctx->chroma_size && chroma / 2 <= ctx->chroma_size + SZ_64K)
++			ctx->chroma_size = chroma;
++	}
++
+ 	if (ctx->codec_mode == S5P_MFC_CODEC_H264_DEC ||
+ 			ctx->codec_mode == S5P_MFC_CODEC_H264_MVC_DEC) {
+-		if (IS_MFCV12(dev))
++		if (IS_MFCV12(dev) || IS_MFCV11(dev))
+ 			ctx->mv_size = S5P_MFC_DEC_MV_SIZE(ctx->img_width, ctx->img_height, 1024);
+ 		else if (IS_MFCV10_PLUS(dev))
+ 			ctx->mv_size = S5P_MFC_DEC_MV_SIZE(ctx->img_width, ctx->img_height, 512);
+@@ -600,14 +613,27 @@ static int s5p_mfc_set_dec_stream_buffer_v6(struct s5p_mfc_ctx *ctx,
+ 	struct s5p_mfc_dev *dev = ctx->dev;
+ 	const struct s5p_mfc_regs *mfc_regs = dev->mfc_regs;
+ 	const struct s5p_mfc_buf_size *buf_size = dev->variant->buf_size;
++	unsigned int cpb_size = buf_size->cpb;
+ 
+ 	mfc_debug_enter();
++	if (IS_MFCV11(dev)) {
++		/*
++		 * The true size of the buffer, and what is left of the stream
++		 * after the offset: the firmware reads ahead, and beyond the
++		 * end there is nothing mapped.
++		 */
++		cpb_size = ctx->dec_cpb_size;
++		strm_size = min(strm_size, cpb_size - MFC_STREAM_BUF_ALIGN_V11);
++		if (start_num_byte > strm_size)
++			start_num_byte = strm_size;
++		strm_size -= start_num_byte;
++	}
+ 	mfc_debug(2, "inst_no: %d, buf_addr: 0x%08x,\n"
+ 		"buf_size: 0x%08x (%d)\n",
+ 		ctx->inst_no, buf_addr, strm_size, strm_size);
+ 	writel(strm_size, mfc_regs->d_stream_data_size);
+ 	writel(buf_addr, mfc_regs->d_cpb_buffer_addr);
+-	writel(buf_size->cpb, mfc_regs->d_cpb_buffer_size);
++	writel(cpb_size, mfc_regs->d_cpb_buffer_size);
+ 	writel(start_num_byte, mfc_regs->d_cpb_buffer_offset);
+ 
+ 	mfc_debug_leave();
+@@ -715,6 +741,11 @@ static int s5p_mfc_set_dec_frame_buffer_v6(struct s5p_mfc_ctx *ctx)
+ 		return -ENOMEM;
+ 	}
+ 
++	if (CODEC_COPIES_NOT_CODED(ctx))
++		writel(readl(mfc_regs->d_init_buffer_options) |
++		       S5P_FIMV_D_INIT_BUF_OPT_COPY_NOT_CODED_V11,
++		       mfc_regs->d_init_buffer_options);
++
+ 	writel(ctx->inst_no, mfc_regs->instance_id);
+ 	s5p_mfc_hw_call(dev->mfc_cmds, cmd_host2risc, dev,
+ 			S5P_FIMV_CH_INIT_BUFS_V6, NULL);
+@@ -1782,6 +1813,15 @@ static int s5p_mfc_init_decode_v6(struct s5p_mfc_ctx *ctx)
+ 		writel(ctx->display_delay, mfc_regs->d_display_delay);
+ 	}
+ 
++	if (IS_MFCV11(dev)) {
++		/* As the vendor driver has it, the only one this ran with */
++		reg |= 0x4 << S5P_FIMV_D_OPT_CONCEAL_CONTROL_SHIFT_V11;
++		reg |= 0x2 << S5P_FIMV_D_OPT_PARALLEL_SHIFT_V11;
++		reg |= 0x1 << S5P_FIMV_D_OPT_REALLOC_CONTROL_SHIFT_V11;
++		reg |= 0x1 << S5P_FIMV_D_OPT_SPECIAL_PARSING_SHIFT_V11;
++		mfc_write(dev, MFC_CONCEAL_COLOR_V11, S5P_FIMV_D_FORCE_PIXEL_VAL_V11);
++	}
++
+ 	if (IS_MFCV7_PLUS(dev) || IS_MFCV6_V2(dev)) {
+ 		writel(reg, mfc_regs->d_dec_options);
+ 		reg = 0;
+@@ -1844,6 +1884,14 @@ static int s5p_mfc_decode_one_frame_v6(struct s5p_mfc_ctx *ctx,
+ 	struct s5p_mfc_dev *dev = ctx->dev;
+ 	const struct s5p_mfc_regs *mfc_regs = dev->mfc_regs;
+ 
++	if (IS_MFCV11(dev)) {
++		/* All buffers are known since INIT_BUFFERS, none is dynamic */
++		mfc_write(dev, 0, S5P_FIMV_D_NAL_START_OPTIONS_V11);
++		mfc_write(dev, 0, S5P_FIMV_D_DYNAMIC_DPB_FLAG_LOWER_V11);
++		mfc_write(dev, 0, S5P_FIMV_D_DYNAMIC_DPB_FLAG_UPPER_V11);
++		mfc_write(dev, 0, S5P_FIMV_D_AVAILABLE_DPB_FLAG_UPPER_V11);
++		mfc_write(dev, MFC_DEC_TIMEOUT_V11, S5P_FIMV_DEC_TIMEOUT_VALUE_V11);
++	}
+ 	writel(ctx->dec_dst_flag, mfc_regs->d_available_dpb_flag_lower);
+ 	writel(ctx->slice_interface & 0x1, mfc_regs->d_slice_if_enable);
+ 
+@@ -2147,6 +2195,9 @@ static void s5p_mfc_try_run_v6(struct s5p_mfc_dev *dev)
+ 
+ 	mfc_debug(1, "Try run dev: %p\n", dev);
+ 
++	if (!dev->powered)
++		return;
++
+ 	/* Check whether hardware is not running */
+ 	if (test_and_set_bit(0, &dev->hw_lock) != 0) {
+ 		/* This is perfectly ok, the scheduled ctx should wait */
+diff --git a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_pm.c b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_pm.c
+index ae42414..dcd7e99 100644
+--- a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_pm.c
++++ b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_pm.c
+@@ -8,6 +8,7 @@
+ 
+ #include <linux/clk.h>
+ #include <linux/err.h>
++#include <linux/interrupt.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_runtime.h>
+ #include "s5p_mfc_common.h"
+@@ -82,6 +83,10 @@ int s5p_mfc_power_on(struct s5p_mfc_dev *dev)
+ 	/* prepare for software clock gating */
+ 	clk_disable(dev->pm.clock_gate);
+ 
++	dev->powered = true;
++	if (dev->variant->irq_gating)
++		enable_irq(dev->irq);
++
+ 	return 0;
+ err:
+ 	while (--i >= 0)
+@@ -94,6 +99,15 @@ int s5p_mfc_power_off(struct s5p_mfc_dev *dev)
+ {
+ 	int i;
+ 
++	/* Off already: the watchdog could not power it up again */
++	if (!dev->powered)
++		return 0;
++
++	/* The handler reads registers that are about to go */
++	if (dev->variant->irq_gating)
++		disable_irq(dev->irq);
++	dev->powered = false;
++
+ 	/* finish software clock gating */
+ 	clk_enable(dev->pm.clock_gate);
+ 
