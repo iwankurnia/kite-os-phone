@@ -13,7 +13,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango, WebKit2  # noqa: E402
 from . import address, engine, reader, sheets  # noqa: E402
 
 add_class = kiteui.add_class
-from kitemobile.metrics import GAP, HAIR, MARGIN, MINOR, SMALL, TILE, WIDE  # noqa: E402
+from kitemobile.metrics import GAP, HAIR, MARGIN, MINOR, SMALL, TILE, WIDE, text_scale  # noqa: E402
 
 STRIP = WIDE
 
@@ -75,11 +75,12 @@ class AddressBar(Gtk.Box):
 
     def refresh(self, tab, count):
         before, important, _after = tab.shown() if tab.url else ("", "", "")
+        self.words.set_ellipsize(Pango.EllipsizeMode.START if important else Pango.EllipsizeMode.END)
         # The site stands out; what stands before it is grey and is the part that gives way.
         if important:
             self.words.set_markup('<span alpha="62%%">%s</span>%s' % (GLib.markup_escape_text(before), GLib.markup_escape_text(important)))
         else:
-            self.words.set_markup('<span alpha="70%%">%s</span>' % ("Empty page" if tab.view is not None else "Search or type an address"))
+            self.words.set_markup('<span alpha="70%%">%s</span>' % ("Empty page" if tab.view is not None else "Search or address"))
         insecure = bool(tab.url) and tab.secure is False and not tab.trouble and tab.url == tab.there
         self.lock.set_visible(insecure)
         km.set_name(self.where, "%s%s. Search or type an address" % ("Not secure. " if insecure else "", before + important or "New tab"))
@@ -158,10 +159,11 @@ class NewTab(Gtk.Box):
         often = store.often(8)
         if often:
             grid = Gtk.Grid(column_homogeneous=True, row_homogeneous=True, column_spacing=MARGIN, row_spacing=GAP)
-            for n in range(4):                  # four columns, also with fewer sites
+            across = 4 if text_scale() <= 1.3 else 3
+            for n in range(across):             # as many columns also with fewer sites
                 grid.attach(Gtk.Box(), n, 0, 1, 1)
             for n, (url, title) in enumerate(often):
-                grid.attach(self._site(browse, url, title), n % 4, 1 + n // 4, 1, 1)
+                grid.attach(self._site(browse, url, title), n % across, 1 + n // across, 1, 1)
             grid.set_row_homogeneous(False)
             self.pack_start(km.Section("Often visited"), False, False, 0)
             self.pack_start(grid, False, False, 0)
@@ -173,7 +175,7 @@ class NewTab(Gtk.Box):
             line = Gtk.Box(spacing=SMALL, halign=Gtk.Align.CENTER)
             line.set_margin_top(MARGIN)
             line.pack_start(add_class(Gtk.Image.new_from_icon_name("security-high-symbolic", Gtk.IconSize.MENU), "kb-shield-up"), False, False, 0)
-            line.pack_start(label("%s ads and trackers blocked in 30 days" % f"{blocked:,}", "km-t-second"), False, False, 0)
+            line.pack_start(label("%s ads and trackers blocked in 30 days" % f"{blocked:,}", "km-t-second", lines=2), False, False, 0)
             self.pack_start(line, False, False, 0)
 
     @staticmethod

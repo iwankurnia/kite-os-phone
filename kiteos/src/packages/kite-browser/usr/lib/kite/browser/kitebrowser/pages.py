@@ -1,4 +1,5 @@
 """The browser's other screens: typing an address, the tabs, history, bookmarks, downloads, settings, reader."""
+import math
 import time
 
 import gi
@@ -121,8 +122,12 @@ class TabCard(Gtk.EventBox):
     def _draw(self, area, cr, site):
         width, height = area.get_allocated_width(), area.get_allocated_height()
         if area.pixbuf is not None:
-            scale = width / area.pixbuf.get_width()
-            cr.rectangle(0, 0, width, height)
+            scale, r = width / area.pixbuf.get_width(), metrics.ROUND - 2          # inside the card's edge of 2
+            cr.move_to(0, 0)
+            cr.line_to(width, 0)
+            cr.arc(width - r, height - r, r, 0, math.pi / 2)
+            cr.arc(r, height - r, r, math.pi / 2, math.pi)
+            cr.close_path()
             cr.clip()
             cr.scale(scale, scale)
             Gdk.cairo_set_source_pixbuf(cr, area.pixbuf, 0, 0)

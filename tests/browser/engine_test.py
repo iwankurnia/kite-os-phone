@@ -521,6 +521,27 @@ def inside():
     twin.back()
     until(lambda: twin.url.startswith("https://news.test"))
     note(twin, "back in it")
+    # Two tabs of one site share a process, until one of them leaves the site.
+    one = new("https://shop.test/one")
+    note(one, "a new tab")
+    two = new("https://shop.test/two")
+    check("two tabs of one site share a process", note(two, "a second tab of that site") == one.process and one in two.together(), one.process, two.process)
+    show(news)
+    one.seen = two.seen = one.seen - 100
+    e.think()
+    until(lambda: state(two.pid) == "T", 3)
+    check("it rests when neither is seen", state(two.pid) == "T" and one.paused and two.paused, state(two.pid))
+    show(one)
+    check("and both go on together", state(two.pid) != "T" and not two.paused)
+    js(two, "let q=document.createElement('a');q.href='https://other.test/away';document.body.append(q);q.click();''")
+    until(lambda: two.url == "https://other.test/away")
+    check("one that goes to another site leaves it", note(two, "a link from a shared process") != one.process, one.process, two.process)
+    one.go("https://news.test/")
+    until(lambda: one.url == "https://news.test/")
+    note(one, "typed, from a shared process")
+    show(news)
+    one.close()
+    two.close()
     print("     shop.test's first process:", at_shop, "| processes and the sites they have shown:", {k: sorted(v) for k, v in lived.items()})
 
     # A window a script opens keeps its tie to the page that opened it: that is the exception, looked at here.
@@ -588,6 +609,8 @@ def inside():
     spend(2)
     alive = [t for t in many if t.view is not None]
     now = sum(memory.used_mb(p) for p in [os.getpid()] + memory._children(os.getpid()))
+    pids = [p for p in memory._children(os.getpid()) if "WebProces" in open("/proc/%d/comm" % p).read() or open("/proc/%d/comm" % p).read().startswith("tab-")]
+    check("no process is left behind", len(pids) <= len(alive) + 2, len(pids), len(alive))
     check("50 tabs open, few loaded", memory.AT_ONCE <= len(alive) <= memory.MOST, len(alive), "%d MB, at most %d MB, %.0f s" % (now, most, time.monotonic() - t0))
     show(many[0])
     loaded(many[0])

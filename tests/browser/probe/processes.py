@@ -7,7 +7,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
-VARIANTS = ("plain", "swap", "swap first", "swap viewer", "swap kill", "swap no-page-cache")
+VARIANTS = ("plain", "swap", "swap first", "swap first no-page-cache")
 
 
 def main():

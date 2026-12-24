@@ -27,6 +27,7 @@ MOBILE = AGENT % ("aarch64", "Mobile ")             # the same for every KiteOS 
 DESKTOP = AGENT % ("x86_64", "")                    # and for every "desktop site"
 DESKTOP_WIDTH = 1000
 WORLD = "kite"
+CACHE = WebKit2.CacheModel.DOCUMENT_BROWSER
 BLOCKED_KEPT = 300                                  # addresses of blocked things kept for the Shields sheet
 
 # Switched off for everybody: what tells pages more about the phone than they need, measures clicks for
@@ -67,6 +68,10 @@ class Engine:
             os.makedirs(folder, mode=0o700, exist_ok=True)
             os.chmod(folder, 0o700)
         self.data = WebKit2.WebsiteDataManager(base_data_directory=data_dir, base_cache_directory=cache_dir)
+        # WebKit reads the cache model when it makes a context, and one can only be set on a context: so the first
+        # is thrown away. Without this it keeps the processes of up to 30 pages one has left, measured: ten sites
+        # opened and two kept, 10 processes with 667 MB in place of 2 with 209.
+        WebKit2.WebContext(website_data_manager=WebKit2.WebsiteDataManager.new_ephemeral()).set_cache_model(CACHE)
         self.context = self._context(self.data)
         cookies = self.data.get_cookie_manager()
         cookies.set_persistent_storage(os.path.join(data_dir, "cookies.db"), WebKit2.CookiePersistentStorage.SQLITE)
@@ -80,7 +85,7 @@ class Engine:
         context = WebKit2.WebContext(website_data_manager=data, process_swap_on_cross_site_navigation_enabled=True)
         context.set_sandbox_enabled(True)                       # before the first page, or it has no effect
         # Pages kept whole for "back" cost a page each: on a phone they are loaded again from the cache.
-        context.set_cache_model(WebKit2.CacheModel.DOCUMENT_BROWSER)
+        context.set_cache_model(CACHE)
         context.set_web_extensions_directory(os.path.join(LIB, "extension"))
         context.set_web_extensions_initialization_user_data(GLib.Variant("(asas)", (
             sorted(address.TRACKING), list(address.TRACKING_START))))
@@ -161,7 +166,7 @@ class Engine:
             if id(tab) in go:
                 tab.let_go()
         for tab in self.tabs:
-            # A page and the one it opened share a process: it stands still when neither is wanted.
+            # Tabs of one site share a process: it stands still when none of them is wanted.
             if id(tab) in pause and all(id(t) in pause or t.paused for t in tab.together()):
                 tab.pause()
         # One more look when the tab just left has been out of sight long enough; then nothing runs.
@@ -306,6 +311,19 @@ class Tab:
             for tab in self.together():
                 tab.paused = True
 
+    def _neighbour(self):
+        """A loaded tab of the same site to share a process with. Measured: five tabs of one site take 465 MB in
+        place of 616. When one of them goes to another site it leaves that process (tests/browser/engine_test.py
+        looks at it): the process stays the wall between sites."""
+        if not self.url.startswith("https:") or not self.site:
+            return None
+        for tab in self.engine.tabs:
+            if tab is not self and tab.view is not None and tab.private == self.private and not tab.trouble and not tab.loading \
+                    and tab.there.startswith("https:") and site_of(tab.there) == self.site and tab.process and len(tab.together()) < 5:
+                tab.wake()
+                return tab.view
+        return None
+
     def _make(self, related=None):
         engine = self.engine
         self.content = WebKit2.UserContentManager()
@@ -316,9 +334,8 @@ class Tab:
         self.content.register_script_message_handler_in_world("kite", WORLD)
         self._apply_filters(self.url)
         how = {"user_content_manager": self.content, "settings": engine.settings()}
-        # RELATED is only ever the page that opened this one, as the web expects. Putting tabs of one site into one
-        # process would save a quarter (465 MB for 616, five tabs), but WebKit then keeps such a tab there when it
-        # goes to another site, and the process is the wall between sites.
+        # RELATED: the page that opened this one, as the web expects.
+        related = related or self._neighbour()
         if related is not None:
             how["related_view"] = related
         else:
