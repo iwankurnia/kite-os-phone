@@ -26,7 +26,7 @@ rules and sources in `PHONE-UX.md`, drawings in `design/`, our copy of KiteOS in
 | Shell: home, Start, shades, lock, Task view, volume, power menu, share, first start | `wip/mobile-shell` | running |
 | Phone, Messages, Contacts, Clock, calls | `wip/mobile-calls` | running |
 | Settings, App Centre, Task Manager, Firewall, Drivers | `wip/mobile-system` | running |
-| Files, Camera, Music, Video, Preview, Notes, Text, Terminal, Calculator, Screenshot, Recorder, Paint, Fonts | - | after the kit |
+| Files, Camera, Music, Video, Preview, Notes, Text, Terminal, Calculator, Screenshot, Recorder, Paint, Fonts | `wip/mobile-media` | running |
 
 Each branch is read by the main session before it is merged; what could harm the phone is checked against Samsung's
 sources again. After the merges: an independent review of the whole, the full image build, then the owner's first
