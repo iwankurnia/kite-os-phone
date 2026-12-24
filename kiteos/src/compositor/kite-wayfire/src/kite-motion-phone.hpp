@@ -1229,6 +1229,7 @@ class phone_t
     {
         const auto s = screen();
         begin_change();
+        close_menus();
         const uint64_t was  = front;
         const bool from_app = base == base_t::APP;
         to_cards(speed);
@@ -1307,6 +1308,7 @@ class phone_t
         }
 
         begin_change();
+        close_menus();
         drop_hold();
         bake_scroll();
         const bool from_tasks = base == base_t::TASKS;
@@ -2161,10 +2163,41 @@ class phone_t
         go(kind == KITE_MOTION_SURFACE_V1_PAGE_PUSH ? "page-in" : "page-out");
     }
 
+    // ================================================================= menus ==
+
+    /** The pop-ups that are open: menus, and what an X11 app opens like one. */
+    std::vector<std::shared_ptr<wf::view_interface_t>> menus() const
+    {
+        std::vector<std::shared_ptr<wf::view_interface_t>> list;
+        for (auto& v : wf::get_core().get_all_views())
+        {
+            if (v->is_mapped() && (v->role == wf::VIEW_ROLE_UNMANAGED) && (v->get_output() == output))
+            {
+                list.push_back(v->shared_from_this());
+            }
+        }
+
+        return list;
+    }
+
+    /** They stand still while their app moves: they go. */
+    void close_menus()
+    {
+        for (auto& v : menus())
+        {
+            v->close();
+        }
+    }
+
     // ================================================================== Back ==
 
     back_t::kind_t back_would()
     {
+        if (!menus().empty())
+        {
+            return back_t::MENU;
+        }
+
         if (keyboard.up && keyboard.motion)
         {
             return back_t::KEYBOARD;
@@ -2216,7 +2249,8 @@ class phone_t
 
     bool back_possible()
     {
-        return (base != base_t::HOME) || start.open || shade_left.open || shade_right.open || keyboard.up;
+        return (base != base_t::HOME) || start.open || shade_left.open || shade_right.open || keyboard.up ||
+               !menus().empty();
     }
 
     void do_back()
@@ -2229,6 +2263,10 @@ class phone_t
 
         switch (back.kind)
         {
+          case back_t::MENU:
+            close_menus();
+            break;
+
           case back_t::KEYBOARD:
             hide_keyboard(KITE_MOTION_SURFACE_V1_REASON_BACK);
             break;
@@ -2557,6 +2595,7 @@ class phone_t
         }
 
         leave_keyboard();
+        close_menus();
         back.on = false;
         back.in.set(0);
         hold_lift  = std::max(0.0, s.h - pose.at.bottom());
@@ -4547,6 +4586,14 @@ class phone_t
             return;
         }
 
+        if (v->role == wf::VIEW_ROLE_UNMANAGED)
+        {
+            // Wayfire puts a menu right over the windows, which is under the
+            // stage: one of a sheet or of Start would not be seen.
+            wf::scene::readd_front(output->node_for_layer(wf::scene::layer::OVERLAY), v->get_root_node());
+            return;
+        }
+
         if (v->role != wf::VIEW_ROLE_DESKTOP_ENVIRONMENT)
         {
             return;
@@ -4820,6 +4867,8 @@ class phone_t
         auto t = task_by(s);
         if (!t || (s->page_kind == KITE_MOTION_SURFACE_V1_PAGE_CUT))
         {
+            s->page_waits = false; // nothing will move: go on at once
+            s->send_page_done(s->page_serial);
             return;
         }
 

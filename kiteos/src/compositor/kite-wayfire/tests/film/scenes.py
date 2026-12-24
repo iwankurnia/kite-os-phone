@@ -701,6 +701,35 @@ def sheets(s):
         s.whole(f)
 
 
+def menus(s):
+    """A pop-up is seen over a sheet too, and goes before its app does."""
+    a = s.app("red", RED)
+    d = P.Window(s.c, "dialog", app_id="app.red", role="sheet", parent=a)
+    d.draw(P.app(360, 300, SHEET))
+    s.settle()
+    m = d.menu(40, 60, P.plain(120, 100, BLUE))
+    p = s.picture()
+    b = bounds(p, BLUE, 6, 0.01)
+    s.ok("seen over a sheet", b == (40, 500, 160, 600), str(b))
+    f = s.film("menu")
+    f.drag(line((2, 200), (90, 200), 8))
+    f.step(3)
+    s.c.sync()
+    s.ok("Back closes it first", m.done and not d.log, str(d.log))
+    m.gone()
+    d.gone()
+    s.settle()
+    m = a.menu(100, 200, P.plain(120, 100, BLUE))
+    s.ok("seen over an app", bounds(s.picture(), BLUE, 6, 0.01) == (100, 200, 220, 300))
+    f.drag(line((180, 736), (180, 560), 6), up=False)
+    s.c.sync()
+    s.ok("it goes when the app is taken", m.done)
+    m.gone()
+    f.touch("up")
+    f.until_still()
+    s.whole(f)
+
+
 def too_wide(s):
     """A window that cannot be narrow is drawn smaller; two fingers zoom."""
     w = P.Window(s.c, "app.wide", role=None, least=(800, 300))
@@ -1235,7 +1264,7 @@ def unplugged(s):
 
 
 SCENES = [home_and_back, flick_and_reverse, interrupted, task_view, switching, back, pages, panels, launching, typing,
-          kept, typing_low, sheets, too_wide, cards, full_screen, words, less_motion, nothing_moves, locked, turned,
+          kept, typing_low, sheets, menus, too_wide, cards, full_screen, words, less_motion, nothing_moves, locked, turned,
           things_go, kiteos,
           hostile, unplugged]
 

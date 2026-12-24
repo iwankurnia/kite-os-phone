@@ -239,6 +239,36 @@ class Window(Surface):
     def _close(self, top):
         self.closed = True
 
+    def menu(self, x, y, picture):
+        """A pop-up of this window, without a grab."""
+        h, w = picture.shape[0] // SCALE, picture.shape[1] // SCALE
+        place = self.client.wm.create_positioner()
+        place.set_size(w, h)
+        place.set_anchor_rect(x, y, 1, 1)
+        place.set_anchor(5)     # top left
+        place.set_gravity(8)    # to the bottom right
+        m = Surface(self.client, self.name + ".menu")
+        m.xs = self.client.wm.get_xdg_surface(m.surface)
+        m.popup = m.xs.get_popup(self.xs, place)
+        m.xs.dispatcher["configure"] = lambda xs, serial: xs.ack_configure(serial)
+        m.done = False
+
+        def done(popup):
+            m.done = True
+        m.popup.dispatcher["popup_done"] = done
+        m.surface.commit()
+        self.client.sync()
+        m.draw(picture)
+
+        def gone():
+            m.popup.destroy()
+            m.xs.destroy()
+            m.surface.destroy()
+            del self.client.surfaces[m.name]
+            self.client.sync()
+        m.gone = gone
+        return m
+
     def gone(self):
         """The client closes its window."""
         self.top.destroy()

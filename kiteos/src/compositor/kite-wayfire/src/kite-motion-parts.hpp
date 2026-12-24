@@ -250,6 +250,7 @@ struct back_t
 {
     enum kind_t
     {
+        MENU,
         KEYBOARD,
         PANEL,
         TASKS,
