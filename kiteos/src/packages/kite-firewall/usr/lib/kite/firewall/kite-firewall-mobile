@@ -1,0 +1,15 @@
+#!/usr/bin/python3 -I
+"""kite-firewall-mobile APP on|off: may APP (the id of its .desktop file) use mobile data?
+
+Runs as root through pkexec (polkit org.kiteos.firewall.mobile-data), for Settings and the
+Firewall app. It can only keep an app's own traffic off mobile data and let it back: it
+opens nothing to others, so the person at the phone needs no password for it."""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+if len(sys.argv) != 3 or sys.argv[2] not in ("on", "off"):
+    print(__doc__.split("\n")[0], file=sys.stderr)
+    sys.exit(2)
+os.execv(os.path.join(HERE, "kite-firewall-helper"),
+         [os.path.join(HERE, "kite-firewall-helper"), "mobile", sys.argv[1], sys.argv[2]])

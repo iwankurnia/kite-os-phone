@@ -1,0 +1,13 @@
+run = kite-settings display
+setup = python3 /repo/tests/mobile/data/phone.py
+variants = light dark text160
+settle = 500
+step = tap Screen off after
+step = wait 500
+env = KITE_SYS=$HOME/fake/sys
+env = KITE_BACKLIGHT_DIR=$HOME/fake/sys/class/backlight
+env = KITE_UPDATES_STATE=$HOME/fake/updates.json
+env = KITE_UPDATE_CONF=$HOME/fake/update.conf
+env = KITE_DEVICE_PARTS=/repo/devices/samsung-jackpotlte/package/usr/share/kite/device/parts.conf
+env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
+env = KITE_POWER_STATE=$HOME/fake/run/power

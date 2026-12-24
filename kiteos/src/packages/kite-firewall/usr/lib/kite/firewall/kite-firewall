@@ -17,6 +17,7 @@ import os
 import subprocess
 import sys
 import time
+import types
 import warnings
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
@@ -90,6 +91,22 @@ def main(argv):
     return app.run(argv)
 
 
+def phone_form():
+    """The module that draws the firewall on a phone (package kite-mobile), or None on a
+    laptop. kiteui is loaded already, and with it the phone's folder is in the path."""
+    try:
+        import kitemobile
+        if kitemobile.active():
+            import phonefirewall
+            return phonefirewall
+    except ImportError:
+        pass
+    except Exception:                       # the laptop's window still works
+        import traceback
+        traceback.print_exc()
+    return None
+
+
 def make_app():
     import gi
     gi.require_version("Gtk", "3.0")
@@ -99,6 +116,9 @@ def make_app():
     from kiteapps import common
     common.use_toolkit()
     import kiteui
+    phone = phone_form()
+    if phone is not None:
+        return phone.make_app(types.SimpleNamespace(**globals()))
     from kitefirewall import blocked, config, network
 
     def notifier_running():

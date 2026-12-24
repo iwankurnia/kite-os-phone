@@ -32,6 +32,7 @@ Reading and tests in the cloud cannot replace the phone: "clean" here means read
 | 25 Dec 2026 | New sensor driver, open points of the review | track's own, two | stuck "near", a wake-up lost while falling asleep, hub firmware file fetched for nothing; small ones | fixed, `SENSORS.md` |
 | 25 Dec 2026 | Image, start-up, partition locks, backup and flash scripts, guide | independent, first | 1 high (an image could hold an old kernel), 4 medium, 2 low; no way found to write to another partition | fixed, `IMAGE-REVIEW.md`; what changed wants a second look |
 | | Kernel: video codec, cameras, GNSS, ABOX, all that is new since | independent, third | | to do, after `wip/sensors` |
+| 25 Dec 2026 | Settings, App Centre, Task Manager, Firewall, Drivers | track's own, two | pages that broke or hung when opened, controls that promised what a phone cannot do, words cut off at 160 % | fixed, `MOBILE-SYSTEM.md`; an independent round is still to do |
 
 ## Open, with the reason
 - Samsung's radio firmware gets no more updates: faults in it cannot be mended here.
