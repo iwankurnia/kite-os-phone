@@ -29,7 +29,7 @@ from kitenotes import canvas as canvas_mod  # noqa: E402
 from kitenotes import dialogs, export, model, prefs as prefs_mod, render, search  # noqa: E402
 
 from . import plural, share, space  # noqa: E402
-from .form import Form, Nothing, light  # noqa: E402
+from .form import Form, Nothing  # noqa: E402
 from .longlist import TILES, Look, LongList  # noqa: E402
 from .pictures import Pictures  # noqa: E402
 
@@ -643,7 +643,7 @@ def window(Base):                           # noqa: N803 - a class
 
         def set_title(self, title):
             super().set_title(title)
-            if self.page is not None and self.nb is not None:
+            if getattr(self, "page", None) is not None and self.nb is not None:     # (the first title comes before _build)
                 self.page.set_title(title)
 
         def _page_in_view(self, pid):

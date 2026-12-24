@@ -309,7 +309,9 @@ class App:
         return tree
 
     def find(self, words):
-        """The middle of the control named WORDS (its name or its words)."""
+        """The middle of the control named WORDS: its whole name or words, else
+        the first whose name begins with them, else one that has them in it;
+        in the window on top."""
         best = None
         for window in self.tree()["windows"]:
             for w in window["widgets"]:
@@ -318,9 +320,11 @@ class App:
                     x, y, width, height = w["shown"]
                     if width > 0 and height > 0:
                         spot = (window["at"][0] + x + width / 2, window["at"][1] + y + height / 2)
-                        exact = words in (w.get("name"), w.get("text"))
-                        if best is None or (exact, window["active"]) >= best[1:]:
-                            best = (spot, exact, window["active"])
+                        name = (w.get("name") or "").lower()
+                        near = 2 if words in (w.get("name"), w.get("text")) else 1 if name.startswith(words.lower()) else 0
+                        rank = (window["active"], near)
+                        if best is None or rank > best[1]:
+                            best = (spot, rank)
         if best is None:
             raise RuntimeError("nothing on the screen is called %r; there is: %s" % (words, ", ".join(
                 sorted({w.get("name") or w.get("text") or "" for v in self.tree()["windows"] for w in v["widgets"]

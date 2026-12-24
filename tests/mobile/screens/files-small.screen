@@ -4,3 +4,5 @@ setup = python3 /repo/tests/mobile/data/media.py folders photos recent
 settle = 500
 variants = light text160
 group = files
+# the meter stands under its words: 8 over the words, 8 under the meter
+allow = has below its words 24 and above 8.0

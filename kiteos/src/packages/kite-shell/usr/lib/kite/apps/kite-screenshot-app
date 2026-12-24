@@ -95,6 +95,8 @@ def make_app():
     GLib.set_application_name("Screenshot")
     Gtk.Window.set_default_icon_name("kite-screenshot")
 
+    phone = common.phone("screenshot")      # a phone's screens over the same recorder
+
     class RecordingNotice:
         """The notification of a recording: "Recording the screen" with Stop
         while it records (the card shows briefly, the list keeps it), then
@@ -121,7 +123,7 @@ def make_app():
             return self.bus
 
         def recording(self):
-            self._send("Recording the screen", "Pause or stop it with the buttons on the taskbar, or Stop here.",
+            self._send("Recording the screen", phone.STOP_WORDS if phone else "Pause or stop it with the buttons on the taskbar, or Stop here.",
                        ["default", "", "stop", "Stop"], {}, NOTICE_MS, final=False)
 
         def saved(self, path):
@@ -309,7 +311,21 @@ def make_app():
             self.tray = []            # the Pause/Resume and Stop buttons on the taskbar, while it records
             self.iconified = False
             self.closed = False
+            self._build()
+            self.connect("destroy", self.on_destroy)
+            self.connect("delete-event", self.on_delete)
+            self.connect("map", lambda *_: self.update_tick())
+            self.connect("unmap", lambda *_: self.update_tick())
+            self.connect("window-state-event", self.on_window_state)
+            # Back to taking another (the "Take another" button): XF86Back,
+            # which a touch screen's swipe in from the left edge sends
+            # (kite-edge), and Alt+Left.
+            self.connect("key-press-event", self.on_back_key)
+            self.show_capture()
 
+        def _build(self):
+            """What is on the screen (a phone builds its own:
+            kitemedia/screenshot.py)."""
             self.stack = Gtk.Stack()
             self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
             self.stack.set_transition_duration(120)
@@ -329,16 +345,6 @@ def make_app():
             self.mode_group = kiteui.choice_or_list(kiteui.pill_group(items, self.set_mode, active=DEFAULT_MODE),
                                                     [(k, v[0]) for k, v in MODES.items()])
             self.set_centre(self.mode_group)
-            self.connect("destroy", self.on_destroy)
-            self.connect("delete-event", self.on_delete)
-            self.connect("map", lambda *_: self.update_tick())
-            self.connect("unmap", lambda *_: self.update_tick())
-            self.connect("window-state-event", self.on_window_state)
-            # Back to taking another (the "Take another" button): XF86Back,
-            # which a touch screen's swipe in from the left edge sends
-            # (kite-edge), and Alt+Left.
-            self.connect("key-press-event", self.on_back_key)
-            self.show_capture()
 
         # ---- the pages ----
         def _build_capture(self):
@@ -1013,6 +1019,9 @@ def make_app():
                 return
             self.video_path = None
             self.show_capture()
+
+    if phone:
+        Shooter = phone.window(Shooter, shots, screenrec)
 
     class App(kiteui.Application):
         def __init__(self):

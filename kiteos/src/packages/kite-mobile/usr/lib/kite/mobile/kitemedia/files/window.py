@@ -788,6 +788,7 @@ class BrowsePage(FolderPage):
         self.source = "all"
         self.chips = None
         self.holder = Gtk.Box()
+        self.holder.kite_bleeds = True          # the chips bring their own margins
         super().__init__(window, data.HOME, title="Phone storage", top=self.holder)
         self._make_chips()
 
@@ -903,11 +904,17 @@ class TrashPage(ListPage):
     EMPTY = ("The trash is empty", "What you delete stays here until you empty it.", "user-trash-symbolic")
 
     def __init__(self, window):
-        super().__init__(window, "Trash", actions=[km.IconButton("edit-clear-all-symbolic", "Empty the trash", self.empty)])
+        self.all_gone = km.TextButton("Empty", self.empty)
+        super().__init__(window, "Trash", actions=[self.all_gone])
+        self.all_gone.set_no_show_all(True)
         self.longs.on_more = self.menu
 
     def gather(self, cancel):
         return [(None, data.trash_items())]
+
+    def show_sections(self, sections):
+        super().show_sections(sections)
+        self.all_gone.set_visible(bool(self.longs.sections))
 
     def open_item(self, item):
         self.menu(item)
@@ -1224,7 +1231,7 @@ class SharesPage(FootPage):
         if not found:
             self.set_state("empty", "No network folders yet",
                            "Open folders that a computer, a NAS or a server at home shares with this phone.",
-                           "folder-remote-symbolic", ("Add a network folder", self.add_one))
+                           "folder-remote-symbolic", ("Add a folder", self.add_one))
             return
         self.set_state("ready")
         card = km.Card()
@@ -1271,9 +1278,9 @@ class ConnectPage(km.Page):
         self.running = None
         self.field = km.Field("Address", placeholder="\\\\computer\\folder", purpose="url", on_change=self._typed,
                               on_done=lambda _t: self.go())
-        self.add(self.field, km.Label("A folder shared by a Windows computer or a NAS: \\\\computer\\folder. For a server with "
-                                      "SSH: sftp://computer/folder. Both must be in the same network as this phone.",
-                                      use="second", lines=8))
+        self.add(self.field, km.Label("Shared by a Windows computer or a NAS:\n\\\\computer\\folder\n\nOn a server with SSH:\n"
+                                      "sftp://computer/folder\n\nIt must be in the same network as this phone.",
+                                      use="second", lines=12))
         self.on_shown = self.field.entry.grab_focus
         self.on_left = lambda: self.running and self.running.cancel()
         self.button.set_sensitive(False)

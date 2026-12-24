@@ -209,11 +209,14 @@ class Tile(Gtk.Button):
 
 
 def grid(widgets, columns=3, gap=space.TILE_GAP):
-    """WIDGETS in COLUMNS of one width."""
+    """WIDGETS in COLUMNS of one width; with large type one column fewer, so
+    that names stay whole."""
+    if metrics.text_scale() > metrics.CUT_SCALE and columns > 2:
+        columns -= 1
     out = Gtk.Grid(row_spacing=gap, column_spacing=gap, column_homogeneous=True)
     for n, widget in enumerate(widgets):
         widget.set_hexpand(True)
         out.attach(widget, n % columns, n // columns, 1, 1)
-    for n in range(len(widgets), columns):      # one or two stay as narrow as three are
+    for n in range(len(widgets), columns):      # one or two stay as narrow as a full row's are
         out.attach(Gtk.Box(hexpand=True), n, 0, 1, 1)
     return out

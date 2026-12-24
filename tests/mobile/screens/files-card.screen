@@ -3,3 +3,5 @@ setup = python3 /repo/tests/mobile/data/media.py folders
 settle = 500
 variants = light dark
 group = files
+# the meter stands under its words: 8 over the words, 8 under the meter
+allow = has below its words 24 and above 8.0

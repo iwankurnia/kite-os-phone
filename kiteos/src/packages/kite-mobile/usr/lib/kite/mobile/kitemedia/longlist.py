@@ -66,6 +66,8 @@ class _Cell(Gtk.Button):
         self.layouts = None
         add_class(self, "kk-cell")
         self.connect("clicked", lambda *_: owner._tapped(self))
+        if owner.kind == ROWS:
+            self.connect("state-flags-changed", lambda *_: owner._pressed(self))
         if owner.on_long:
             km.on_long_press(self, lambda: owner._long(self))
 
@@ -275,6 +277,8 @@ class LongList(Gtk.Container):
             return
         keys, heads = self._wanted()
         want = set(keys)
+        # before anything is asked for: the worker looks here whether it is still wanted
+        self.near = frozenset(self.sections[n][1][i] for n, i in keys)
         for key in [k for k in self.cells if k not in want]:
             self._free(key)
         for key in keys:
@@ -287,7 +291,6 @@ class LongList(Gtk.Container):
             self.heads.pop(n).unparent()
         for n in heads:
             self._head(n)
-        self.near = frozenset(cell.item for cell in self.cells.values())
 
     def _put(self, key):
         if self.spare:
@@ -459,11 +462,34 @@ class LongList(Gtk.Container):
                 cr.set_source_rgba(*line)
                 cr.set_line_width(1)
                 cr.stroke()
+            for key, cell in self.cells.items():
+                self._ground(cr, key, cell, width)
         for group in (self.heads, self.cells, self.more):
             for child in group.values():
                 if child.get_child_visible():
                     self.propagate_draw(child, cr)
         return False
+
+    def _ground(self, cr, key, cell, width):
+        """What goes from side to side of a row, under its "..." too: the
+        colour of a press or a choice, and the line to the next row."""
+        n, i = key
+        count, top, mine = len(self.sections[n][1]), cell.get_allocation().y - self.get_allocation().y, cell.get_allocation()
+        chosen = cell.item in self.selected
+        if chosen or cell.get_state_flags() & Gtk.StateFlags.ACTIVE:
+            _round(cr, 1, top + (0 if i else 1), width - 2, mine.height - (0 if i < count - 1 else 1) - (0 if i else 1),
+                   RADIUS - 1 if i == 0 else 0, RADIUS - 1 if i == count - 1 else 0)
+            cr.set_source_rgba(*self._colour("kite_accent_soft" if chosen else "km_press"))
+            cr.fill()
+        if i < count - 1:
+            cr.set_source_rgba(*self._colour("km_line"))
+            start = space.INSIDE + (PICTURE + space.ICON_GAP if self.pictures else 0)
+            cr.rectangle(start, top + mine.height - 1, width - start - 1, 1)
+            cr.fill()
+
+    def _pressed(self, cell):
+        area = cell.get_allocation()
+        self.queue_draw_area(self.get_allocation().x, area.y, self.get_allocated_width(), area.height)
 
     def _layouts(self, cell):
         if cell.layouts is None:
@@ -503,21 +529,7 @@ class LongList(Gtk.Container):
             self._paint_tile(cell, cr, width, height, state, chosen)
 
     def _paint_row(self, cell, cr, width, height, state, chosen):
-        n, i = cell.key
-        count = len(self.sections[n][1])
         full = self.get_allocated_width()
-        if chosen or state & Gtk.StateFlags.ACTIVE:
-            cr.save()
-            _round(cr, 1, 0 if i else 1, full - 2, height - (0 if i < count - 1 else 1), RADIUS - 1 if i == 0 else 0,
-                   RADIUS - 1 if i == count - 1 else 0)
-            cr.set_source_rgba(*self._colour("kite_accent_soft" if chosen else "km_press"))
-            cr.fill()
-            cr.restore()
-        if i < count - 1:
-            cr.set_source_rgba(*self._colour("km_line"))
-            start = space.INSIDE + (PICTURE + space.ICON_GAP if self.pictures else 0)
-            cr.rectangle(start, height - 1, full - start - 1, 1)
-            cr.fill()
         look = cell.look
         x = space.INSIDE
         if look.picture is not None:

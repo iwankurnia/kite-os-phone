@@ -1,0 +1,6 @@
+run = kite-screenshot-app
+settle = 400
+variants = light dark text160
+step = tap Video
+step = wait 200
+group = tools
