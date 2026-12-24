@@ -19,7 +19,7 @@ def main():
     import engine_test
     import wayfire
     page = engine_test.page
-    engine_test.page = lambda host, path, headers: (("<!doctype html><meta charset=utf-8><title>big</title>" + ROWS, [], 200)
+    engine_test.page = lambda host, path, headers: (("<!doctype html><meta charset=utf-8><title>big</title>" + (ROWS.replace("<small class=t>", "<a href=/somewhere/x/y>z</a><small class=t>") if path.startswith("/bigl") else ROWS), [], 200)
                                                     if path.startswith("/big") else page(host, path, headers))
     engine_test.servers()
     subprocess.run([PACKAGE + "/lib/kite/browser/kite-browser-filters", "/tmp/rules"] +
@@ -50,7 +50,7 @@ def main():
         save(name, [{"trigger": {"url-filter": ".*"}, "action": {"type": "css-display-none", "selector": ",".join(found[n:n + 100])}} for n in range(0, len(found), 100)])
     subprocess.run("chmod -R a+rX /tmp/rules", shell=True, check=True)
     screen = wayfire.Wayfire(sys.argv[1] + "/wayfire.log")
-    for variant in ("none", *groups, "classid,links,tags", "none"):
+    for variant in ("none", "network,hide", "network,hide many links", "none many links"):
         subprocess.run(wayfire.USER + ["dbus-run-session", "--", sys.executable, __file__, "--inside", variant],
                        env=wayfire.env(WAYLAND_DISPLAY=screen.display), timeout=200, check=False)
 
@@ -72,6 +72,8 @@ def inside(variant):
     context.set_sandbox_enabled(True)
     content = WebKit2.UserContentManager()
     store = WebKit2.UserContentFilterStore.new("/tmp/kite-probe-rules")
+    many = variant.endswith(" many links")
+    variant = variant.removesuffix(" many links")
     if variant != "none":
         for name in variant.split(","):
             made = []
@@ -88,7 +90,7 @@ def inside(variant):
         done = []
         handler = view.connect("load-changed", lambda _v, e: done.append(1) if e == WebKit2.LoadEvent.FINISHED else None)
         began = time.monotonic()
-        view.load_uri("https://news.test/big?%d" % n)
+        view.load_uri("https://news.test/%s?%d" % ("bigl" if many else "big", n))
         until(lambda: done)
         painted = []
         view.evaluate_javascript("document.body.offsetHeight+''", -1, None, None, None, lambda v, r: painted.append(1))
@@ -97,7 +99,7 @@ def inside(variant):
         view.disconnect(handler)
         until(lambda: False, 0.5)
     pids = [p for p in memory._children(os.getpid()) if "WebKitWebProces" in open("/proc/%d/comm" % p, encoding="utf-8").read()]
-    print("%-14s ms: %s   MB: %d" % (variant, times, sum(memory.used_mb(p) for p in pids)), flush=True)
+    print("%-14s %s ms: %s   MB: %d" % (variant, "2500 links" if many else "", times, sum(memory.used_mb(p) for p in pids)), flush=True)
     os._exit(0)
 
 

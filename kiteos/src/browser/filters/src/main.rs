@@ -105,6 +105,13 @@ fn hiding_exception(line: &str) -> Option<(String, bool)> {
         .then(|| (format!("*{}", host.to_lowercase()), all))
 }
 
+/// "[href$=...]" is asked of every element of every page, "a[href$=...]" of links only, and only links have one that
+/// matters. ABPindo has 3,900 of the first kind: measured in WebKit, a page of 17,000 elements took 1.6 s with them
+/// and 0.2 s without (tests/browser/probe/hiding.py).
+fn cheap(selector: String) -> String {
+    if selector.starts_with("[href") { format!("a{selector}") } else { selector }
+}
+
 fn read(line: &str, rules: &mut Rules) {
     if let Some((site, all)) = hiding_exception(line) {
         if all { &mut rules.no_hiding } else { &mut rules.no_general }.insert(site);
@@ -120,7 +127,7 @@ fn read(line: &str, rules: &mut Rules) {
         };
         for rule in rule {
             let Some(selector) = rule.action.selector else { continue };
-            let entry = rules.hide.entry(selector).or_default();
+            let entry = rules.hide.entry(cheap(selector)).or_default();
             let (on, not_on) = (rule.trigger.if_domain, rule.trigger.unless_domain);
             if unhide {
                 // (the translation has turned "not here" into "everywhere but here")
@@ -287,6 +294,13 @@ mod tests {
         assert_eq!(hide.len(), 3, "{all}");
         assert!(all.contains(r#""unless-domain":["*shop.example"]"#), "{all}");
         assert!(all.contains(".promo,.teaser"), "{all}");
+    }
+
+    #[test]
+    fn links_are_looked_for_among_links() {
+        let (_, hide) = run(&[r#"##[href$="/x" i]"#, r#"shop.example#@#[href$="/x" i]"#, r#"##[data-ad]"#]);
+        let all = serde_json::to_string(&hide).unwrap();
+        assert!(all.contains(r#"a[href$=\"/x\" i]"#) && all.contains("shop.example") && !all.contains(r#""[href"#), "{all}");
     }
 
     #[test]

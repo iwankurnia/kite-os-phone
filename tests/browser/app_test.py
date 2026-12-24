@@ -79,7 +79,14 @@ def work():
         except OSError:
             continue
         if name.startswith(("tab-", "WebKit", "python3", "kite-browser")):
-            out[pid + " " + name] = (int(rest.split()[11]) + int(rest.split()[12])) * 10
+            for task in os.listdir("/proc/%s/task" % pid):
+                try:
+                    with open("/proc/%s/task/%s/stat" % (pid, task), encoding="utf-8", errors="replace") as f:
+                        thread, _, rest = f.read().partition("(")[2].rpartition(")")
+                except OSError:
+                    continue
+                key = "%s %s/%s" % (pid, name, thread)
+                out[key] = out.get(key, 0) + (int(rest.split()[11]) + int(rest.split()[12])) * 10
     return out
 
 
