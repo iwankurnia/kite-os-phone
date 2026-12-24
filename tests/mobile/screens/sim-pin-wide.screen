@@ -1,0 +1,4 @@
+run = kite-calls --sim
+setup = python3 /repo/kiteos/src/tests/calls/scene.py oneleft
+size = 740x360
+variants = light

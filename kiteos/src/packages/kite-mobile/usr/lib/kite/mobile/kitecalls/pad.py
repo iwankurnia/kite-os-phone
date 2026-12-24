@@ -61,9 +61,10 @@ class PadPage(km.Page):
         super().__init__("Keypad", scroll=False)
         self.of, self.number = window, ""
         phone = ui.client.get()
-        self.place = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.place.set_margin_start(MARGIN)
-        self.place.set_margin_end(MARGIN)
+        self.place, keys = Gtk.Box(orientation=Gtk.Orientation.VERTICAL), Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        halves = ui.Halves(self.place, keys)
+        halves.set_margin_start(MARGIN)
+        halves.set_margin_end(MARGIN)
         self.banner = Gtk.Box()
         self.place.pack_start(self.banner, False, False, 0)
         self.place.pack_start(Gtk.Box(), True, True, 0)
@@ -81,7 +82,7 @@ class PadPage(km.Page):
         self.match.set_halign(Gtk.Align.CENTER)
         self.place.pack_start(self.match, False, False, HAIR)
         self.pad = Pad(self.press, held={"0": lambda: self.press("+"), "1": lambda: window.voicemail()}, low=low_screen())
-        self.place.pack_start(self.pad, False, False, 0)
+        keys.pack_start(self.pad, False, False, 0)
         foot = Gtk.Grid(column_homogeneous=True, column_spacing=SMALL if low_screen() else GAP)
         foot.set_halign(Gtk.Align.CENTER)
         add_class(foot, "kc-pad")
@@ -92,16 +93,27 @@ class PadPage(km.Page):
         for i, button in enumerate((self.save, self.go, self.wipe)):
             button.set_halign(Gtk.Align.CENTER)
             slot = Gtk.Box()
-            slot.set_size_request(88, 72)
+            slot.set_size_request(80 if low_screen() else 88, 72)
             slot.set_center_widget(button)
             foot.attach(slot, i, 0, 1, 1)
-        self.place.pack_start(foot, False, False, MARGIN if not low_screen() else SMALL)
-        self.fill(self.place)
+        self.foot_line = foot
+        keys.pack_start(foot, False, False, MARGIN if not low_screen() else SMALL)
+        self.fill(halves)
+        self.halves, self.keys = halves, keys
+        halves.connect("notify::orientation", lambda *_: self.turned())
+        self.turned()
         self.connect("key-press-event", self.typed)
         phone.follow(self.heard, self)
         self.heard("Line")
         self.set(number)
         self.on_shown = lambda: self.go.grab_focus()
+
+    def turned(self):
+        """On its side the keys take all of the height, the call button goes to the number."""
+        wanted = self.place if self.halves.wide or self.halves.get_orientation() == Gtk.Orientation.HORIZONTAL else self.keys
+        if self.foot_line.get_parent() is not wanted:
+            self.foot_line.get_parent().remove(self.foot_line)
+            wanted.pack_start(self.foot_line, False, False, SMALL)
 
     def heard(self, what):
         if what == "Line":

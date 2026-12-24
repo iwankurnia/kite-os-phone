@@ -1,0 +1,4 @@
+run = kite-calls --number 08120000
+setup = python3 /repo/kiteos/src/tests/calls/scene.py
+size = 740x360
+variants = light

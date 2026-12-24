@@ -34,9 +34,7 @@ class SimPage(km.Page):
             "pin": ("Enter the SIM card's PIN", "It came with the card from your operator."),
             "puk": ("The SIM card is blocked", "The PIN was wrong three times. Enter the PUK, eight digits: your operator has it."),
             "new": ("Choose a new PIN", "Four to eight digits."), "again": ("The new PIN once more", "To be sure it is right.")}[step]
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        box.set_margin_start(MARGIN)
-        box.set_margin_end(MARGIN)
+        box, keys = Gtk.Box(orientation=Gtk.Orientation.VERTICAL), Gtk.Box()
         box.pack_start(Gtk.Box(), True, True, 0)
         box.pack_start(km.Label(title, use="head", lines=2, xalign=0.5), False, False, 0)
         box.pack_start(km.Label(text, use="body", lines=4, xalign=0.5), False, False, SMALL)
@@ -44,9 +42,14 @@ class SimPage(km.Page):
         box.pack_start(self.said, False, False, 0)
         for label in box.get_children()[1:]:
             label.set_justify(Gtk.Justification.CENTER)
+        box.pack_start(Gtk.Box(), ui.is_wide(self), True, 0)
         self.pin = pad.PinPad(self.entered, 8 if step == "puk" else 4, 8)
-        box.pack_start(self.pin, False, False, MARGIN)
-        self.fill(box)
+        keys.pack_start(self.pin, True, True, 0)
+        halves = ui.Halves(box, keys)
+        halves.set_margin_start(MARGIN)
+        halves.set_margin_end(MARGIN)
+        halves.set_margin_bottom(MARGIN)
+        self.fill(halves)
         self.on_shown = self.pin.grab_focus
         self.pin.grab_focus()
 

@@ -233,6 +233,36 @@ class PersonRow(km.Row):
         words.reorder_child(line, at)
 
 
+def is_wide(widget):
+    """The phone lies on its side."""
+    top = widget.get_toplevel()
+    width, height = top.get_allocated_width(), top.get_allocated_height()
+    if not isinstance(top, Gtk.Window) or height < 100:
+        area = Gdk.Display.get_default().get_monitor(0).get_geometry()
+        width, height = area.width, area.height
+    return width > height * 1.2
+
+
+class Halves(Gtk.Box):
+    """UPPER over LOWER; side by side when the phone lies on its side, so that nothing
+    is out of reach there."""
+
+    def __init__(self, upper, lower):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL)
+        self.lower, self.wide = lower, None
+        self.pack_start(upper, True, True, 0)
+        self.pack_start(lower, False, False, 0)
+        self.connect("size-allocate", lambda *_: is_wide(self) != self.wide and GLib.idle_add(self.turn))
+        self.turn()
+
+    def turn(self):
+        self.wide = is_wide(self)
+        self.set_orientation(Gtk.Orientation.HORIZONTAL if self.wide else Gtk.Orientation.VERTICAL)
+        self.set_homogeneous(self.wide)
+        self.lower.set_valign(Gtk.Align.CENTER if self.wide else Gtk.Align.END)
+        return False
+
+
 class Lazy(Gtk.Box):
     """A long list as cards under headings, of which only what is near the screen
     exists: 2,000 contacts cost no more than 40. fill([(heading or None,

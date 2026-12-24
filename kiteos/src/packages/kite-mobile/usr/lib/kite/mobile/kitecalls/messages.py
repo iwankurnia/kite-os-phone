@@ -136,6 +136,10 @@ class ThreadsPage(km.Page):
             if words is not None:
                 self.add(words)
         store = self.phone.store()
+        if store.temporary:
+            self.set_state("failed", "Texts cannot be read", "The phone's storage may be full. Free some space, then try again.",
+                           button=("Try again", lambda: (store.recover(), self.build())))
+            return
         rows = store.threads(self.limit)
         self.more_there = len(rows) == self.limit
         rows = [r for r in rows if store.is_blocked(r["number"]) == self.blocked]

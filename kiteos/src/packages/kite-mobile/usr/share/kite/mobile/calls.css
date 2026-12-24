@@ -27,7 +27,7 @@ button.kc-key {
     background-image: none; background-color: @kite_surface; color: @theme_fg_color;
     box-shadow: inset 0 0 0 1px @km_line;
 }
-.kc-low button.kc-key { min-height: 56px; border-radius: 28px; }
+.kc-low button.kc-key { min-width: 80px; min-height: 56px; border-radius: 28px; }
 button.kc-key:active { background-color: @kite_accent_soft; }
 .kc-letters { color: @km_second; letter-spacing: 1px; font-weight: 500; }
 .km-window .kc-number { font-weight: 400; }

@@ -171,6 +171,10 @@ class RecentsPage(km.Page):
     def build(self):
         self.clear()
         self.set_state("ready")
+        if self.phone.store().temporary:
+            self.set_state("failed", "The list cannot be read", "The phone's storage may be full. Free some space, then try again.",
+                           button=("Try again", lambda: (self.phone.store().recover(), self.build())))
+            return
         words = pad.line_card(self.of)
         if words is not None:
             self.add(words)
