@@ -418,6 +418,7 @@ def test_a_sensor_that_died_saying_near(rig, screen):
     rig.wait(lambda: screen.dark, "dark")
     screen.power_key()                                      # the shell need not do anything for this
     rig.wait(lambda: not screen.dark and not rig.get("Near"), "light by the power key")
+    assert rig.calls("Key", "(s)", "power") == (True,)      # the shell hears of the same press: it must not switch off
     rig.spin(0.5)
     assert not screen.dark, "and it stays"
     rig.world("hang_up")
@@ -569,6 +570,15 @@ def test_a_call_somebody_else_dialled(rig):
     rig.wait(lambda: "set-card-profile alsa_card.a8 Voice Call" in rig.sound(), "its sound")
     rig.calls("HangUp", "(u)", t["id"])
     rig.wait(lambda: [c["result"] for c in book(rig).calls()] == ["noanswer"], "the log")
+
+
+def test_help_during_another_call(rig):
+    rig.calls("Dial", "(sa{sv})", RINA, {})
+    rig.wait(lambda: rig.talk(state="ringing out"), "a call")
+    call, = rig.calls("Dial", "(sa{sv})", "000999", {"confirmed": GLib.Variant("b", True)})
+    rig.wait(lambda: len(rig.seen("dial")) == 2, "the call for help")
+    assert rig.seen("dial")[1]["number"] == "000999" and rig.seen("hang up")
+    rig.wait(lambda: rig.talk(id=call, state="ringing out"), "ringing there")
 
 
 def test_contacts_that_cannot_be_read(rig):

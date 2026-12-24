@@ -30,6 +30,7 @@ FAILED_SHOWN = 30
 PART_WAIT = 600                 # s, then a text with parts missing is shown as such
 RETRIES = (5, 20, 60)           # s, between tries to send a text
 NUMBER_WAIT = 700               # ms
+HANG_UP_FIRST = 800             # ms from ending a call to dialling for help
 RADIO_WAIT = 40                 # s an emergency call waits for the radio after aeroplane mode
 HOST_WAIT = 3                   # s, until the notification helps out for a missing screen
 AGAIN_WITHIN = 180              # s: a second call of the same person within this passes Do not disturb
@@ -235,6 +236,7 @@ class Phone:
         self.parts, self.full, self.room_timer = {}, False, 0
         self.near, self.near_ignored, self.dark = False, False, False
         self.key_watch = None
+        self.power_used = 0.0
         self.code_done = None
         self.reminder_timer, self.wake = 0, None
         self.follow_names = {}
@@ -665,6 +667,9 @@ class Phone:
             used = self.dark or self.ringer.sounding
             self.do_Silence()
             self.settle_near()
+            self.power_used = time.monotonic() if used else 0.0
+        elif key == "power" and time.monotonic() - self.power_used < 1:
+            used = True                                 # the same press, told by the shell as well as by the compositor
         elif self.ringer.sounding and key in ("volume-up", "volume-down", "volume-mute", "power"):
             self.do_Silence()
             used = True
@@ -698,9 +703,13 @@ class Phone:
                               " Use another phone.")
         elif why:
             raise Refused("Line", words)
-        same = next((t for t in self.talks if t.state in ("dialling", "ringing out") and not t.incoming), None)
+        same = next((t for t in self.talks if t.state in ("dialling", "ringing out") and not t.incoming and
+                     (not urgent or t.number == number)), None)
         if same is not None:
             return GLib.Variant("(u)", (same.id,))
+        before = [o for o in self.talks if o.state != "ended"] if urgent else []
+        for o in before:                            # nothing goes before a call for help
+            self.do_HangUp(None, None, o.id)
         t = Talk(self.store.begin_call(number, False), number, False, "dialling")
         self.name_it(t)
         for old in [o for o in self.talks if o.state == "ended"]:
@@ -717,6 +726,8 @@ class Phone:
                 self.refresh()
         if urgent and self.flight:
             self.radio_for(t, lambda: self.modem.dial(number, dialled))
+        elif before:
+            GLib.timeout_add(HANG_UP_FIRST, lambda: self.modem.dial(number, dialled) and False)
         else:
             self.modem.dial(number, dialled)
         self.refresh()
