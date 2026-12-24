@@ -59,7 +59,9 @@ and shows no camera switch. Encryption, fingerprint reader and KiteOS updates sa
 
 Every app has a systemd scope of its own. `kite-firewall-watch`, which runs anyway while the firewall is on, hears of a new scope (inotify on the
 control groups' folder) and puts a listed app's into the set. Without a listed app there is no rule, no set and no watch. It holds
-with the firewall switched off too. Not covered: KiteOS's small apps (one process) and web apps (the browser counts); so neither is offered.
+with the firewall switched off too. Not covered: KiteOS's small apps (one process) and web apps (the browser counts); so neither is offered. It asks for no
+PIN, so it holds back greedy apps, not hostile ones: a program from Debian runs with your rights and could switch itself on again; one from
+Flathub cannot reach the switch.
 
 ## App Centre
 - **"Fits a phone"** comes from the maker's own words in the catalogue: a width of 360 or less with touch, which is Flathub's rule for its mobile mark. An
