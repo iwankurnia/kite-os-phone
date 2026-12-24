@@ -92,7 +92,7 @@ constexpr int SPINNER_AFTER_MS = 1000;
 constexpr int LAUNCH_LIMIT_MS  = 15000;
 constexpr int BACK_LIMIT_MS    = 700;
 constexpr int PAGE_LIMIT_MS    = 500;  // a page announced and never drawn
-constexpr int KEYBOARD_LIMIT_MS = 250; // an app that does not answer the new size
+constexpr int KEYBOARD_LIMIT_MS = 700; // an app that does not answer the new size: its old picture until then
 }
 }
 }

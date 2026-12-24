@@ -611,9 +611,9 @@ class phone_t
             keyboard.fade.stop();
         }
 
-        if (keyboard.before && !keyboard.fresh && (now >= keyboard.until))
+        if (keyboard.before && !keyboard.fresh && ((now >= keyboard.until) || app_has_answered()))
         {
-            keyboard_answered(); // it does not answer: as it is
+            keyboard_answered(); // or it does not answer: as it is
         }
 
         if (melt.running() && melt.over(now))
@@ -1367,7 +1367,15 @@ class phone_t
 
         close_panels(KITE_MOTION_SURFACE_V1_REASON_OTHER);
         place(t);
-        focus(t);
+        if (t.window())
+        {
+            t.kept = false;
+            focus(t);
+        } else if (!locked())
+        {
+            wf::get_core().seat->focus_view(nullptr); // what is typed now is for nobody
+        }
+
         reveal.to(0, tuning::MOVE);
         tasks_in.to(0, tuning::FADE);
         send_insets();
@@ -2022,6 +2030,16 @@ class phone_t
 
         send_insets();
         go(up ? "keyboard-in" : "keyboard-out");
+    }
+
+    /** By the picture it has drawn. (Wayfire gives a window its new place after
+     *  a tenth of a second also when the app has not drawn for it yet.) */
+    bool app_has_answered() const
+    {
+        auto t = find(keyboard.before_of);
+        auto v = t ? t->window() : nullptr;
+        auto s = v ? v->get_wlr_surface() : nullptr;
+        return s && (std::abs(s->current.height - t->place.height) < 2);
     }
 
     /** The app has drawn itself in the size it was asked for. */
@@ -3268,7 +3286,7 @@ class phone_t
         int more = 0;
         for (size_t i = tasks.size(); i-- > 0;)
         {
-            if (tasks[i]->kept && (++more > 10))
+            if (tasks[i]->kept && !tasks[i]->window() && (++more > 10))
             {
                 tasks[i]->gone = true;
             }
@@ -4349,6 +4367,7 @@ class phone_t
             t->app_id = name;
         }
 
+        const bool left = (t->started > 0) && !((t->id == front) && (base == base_t::APP));
         t->view    = v->weak_from_this();
         t->motion  = m;
         t->picture = live_of(v->get_surface_root_node());
@@ -4366,12 +4385,13 @@ class phone_t
             place(*t);
             focus(*t);
             go("first-frame");
-        } else if (hold == hold_t::NOTHING)
+        } else if ((hold == hold_t::NOTHING) && !left)
         {
             open(*t);
         } else
         {
-            // A finger is at work: it stays behind, and is there in Task view.
+            // The person has gone on to something else while it started, or a
+            // finger is at work: it stays behind, and is there in Task view.
             place(*t);
             v->set_minimized(true);
         }
@@ -4711,9 +4731,9 @@ class phone_t
         const auto g = v->get_geometry();
         if (auto s = sheet_of(v))
         {
+            place_sheet(*s); // Wayfire puts a dialog in the middle of its window after it has mapped
             if ((g.height != s->height) && !s->leaving)
             {
-                place_sheet(*s);
                 if (hold_sheet != s->id)
                 {
                     s->in.to(s->height, tuning::SHEET);
@@ -4741,13 +4761,6 @@ class phone_t
         if ((g.width != old.width) && (old.width > 0))
         {
             t->below.assign(t->below.size(), nullptr); // pictures of another width
-        }
-
-        if ((keyboard.before_of == t->id) && keyboard.before && !keyboard.fresh && (g.height != old.height) &&
-            (std::abs(g.height - t->place.height) < 2))
-        {
-            keyboard_answered();
-            go(keyboard.up ? "keyboard-in" : "keyboard-out");
         }
 
         redraw();

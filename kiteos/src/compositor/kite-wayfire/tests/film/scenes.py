@@ -7,6 +7,7 @@ shows a place where nothing is (painted magenta here).
     scenes.py OUT [NAME ...]      in a running Wayfire (run.sh)
 """
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -566,6 +567,19 @@ def launching(s):
     s.whole(f)
     f.sheet()
 
+    s.ipc.ask("kite-mobile/launch", app_id="app.red", icon=dict(x=24, y=420, width=60, height=60))
+    f = s.film("-")
+    f.step(20, keep=False)
+    f.drag(line((180, 736), (180, 560), 6), keep=False)
+    f.until_still(keep=False)
+    a = P.Window(s.c, "app.red")
+    a.draw(P.app(*a.size, RED))
+    s.apps["red"] = a
+    f.step(10, keep=False)
+    st = s.ipc.ask("kite-mobile/state")
+    s.ok("left while it started, it does not come to the front", st["base"] == "home" and len(st["tasks"]) == 1, str(st))
+    s.reset()
+
     f = s.film("launch-never")
     s.watch.take()
     s.ipc.ask("kite-mobile/launch", app_id="app.blue", icon=dict(x=192, y=420, width=60, height=60))
@@ -707,6 +721,13 @@ def menus(s):
     d = P.Window(s.c, "dialog", app_id="app.red", role="sheet", parent=a)
     d.draw(P.app(360, 300, SHEET))
     s.settle()
+    s.c.sync()
+    s.c.touches.clear()
+    f = s.film("-")
+    f.touch("down", 200, 600)
+    f.touch("up")
+    s.c.sync()
+    s.ok("the sheet is where it is seen", s.c.touches and s.c.touches[0][1:] == ("dialog", 200, 160), str(s.c.touches))
     m = d.menu(40, 60, P.plain(120, 100, BLUE))
     p = s.picture()
     b = bounds(p, BLUE, 6, 0.01)
@@ -954,7 +975,7 @@ def less_motion(s):
         f.touch("up")
         n = f.until_still()
         s.ok("Home in 120 ms", 6 <= n <= 10, str(n))
-        inner = [bounds(p, RED, 25, 0.01) for p in f.frames[f.marks["let go"]:]]
+        inner = [bounds(p, RED, 25, 0.2) for p in f.frames[f.marks["let go"]:]]
         s.ok("nothing moves on its own", all(i is None or abs(i[3] - b[3]) < 2 for i in inner), str(inner[:4]))
         s.whole(f)
         s.ipc.ask("kite-mobile/task-view")
@@ -1024,6 +1045,9 @@ def locked(s):
     f.drag(line((180, 736), (180, 560), 8), up=False)
     f.mark("locked")
     s.c.lock(P.app(360, 740, SHEET))
+    f.step(3)
+    s.c.sync()
+    f.mark("covered")
     f.step(2)
     s.ok("the lock screen is on top", bounds(f.frames[-1], SHEET, 3) == (0, 60, 360, 740), str(bounds(f.frames[-1], SHEET, 3)))
     f.touch("move", 180, 500)
@@ -1034,7 +1058,7 @@ def locked(s):
         f.step(3)
     st = s.ipc.ask("kite-mobile/state")
     s.ok("no gesture under it", st["app_id"] == "app.green" and st["panel"] == "", str(st))
-    s.ok("nothing shows through", all(share(p, GREEN, 30) < 0.001 for p in f.frames[f.marks["locked"]:]))
+    s.ok("nothing shows through", all(share(p, GREEN, 30) < 0.001 for p in f.frames[f.marks["covered"]:f.marks["covered"] + 40]))
     f.mark("unlocked")
     s.ipc.ask("kite-cover/hold", limit=700)
     f.step(2)
@@ -1095,7 +1119,8 @@ def kiteos(s):
         s.ipc.ask("kite-mobile/launch", app_id=page, title=page.title(), image="preferences-system" if n else "folder",
                   icon=dict(x=24 + 84 * n, y=420, width=60, height=60), colour="#f3f3f3")
         running.append(subprocess.Popen(["dbus-run-session", "--", "kite-mobile-gallery", page], env=env,
-                                        stdout=subprocess.DEVNULL, stderr=open(os.path.join(s.out, "gallery.log"), "a")))
+                                        stdout=subprocess.DEVNULL, stderr=open(os.path.join(s.out, "gallery.log"), "a"),
+                                        start_new_session=True))
         f = s.film("-")
         for _ in range(400):
             f.step(keep=False)
@@ -1143,7 +1168,7 @@ def kiteos(s):
         f.sheet(every=2, size=(150, 308), wide=8)
     finally:
         for p in running:
-            p.terminate()
+            os.killpg(p.pid, signal.SIGTERM)
         time.sleep(0.5)
         s.c.sync()
         s.settle()

@@ -50,6 +50,7 @@ for _ in $(seq 150); do [ -S "$WAYFIRE_SOCKET" ] && break; sleep 0.2; done
 sleep 1
 WAYLAND_DISPLAY=$(basename "$(find "$XDG_RUNTIME_DIR" -name 'wayland-*' ! -name '*.lock' | head -n1)")
 export WAYLAND_DISPLAY
+[ -z "${ASAN:-}" ] || grep -q libasan "/proc/$(pgrep -x wayfire)/maps" || { echo "the sanitiser is not there" >&2; exit 1; }
 status=$sums
 timeout "${LIMIT:-1200}" python3 -B "$HERE/scenes.py" "$OUT" "$@" || status=1
 rm -rf "$OUT/raw" "$OUT/proto"
