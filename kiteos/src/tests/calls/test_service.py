@@ -375,8 +375,12 @@ class Compositor:
         peer.sendall(struct.pack("<I", len(data)) + data)
 
     def power_key(self):
-        for peer in self.watchers:
-            self.send(peer, {"event": "kite-power-key/press", "screen_was_off": self.dark})
+        for peer in list(self.watchers):
+            try:
+                self.send(peer, {"event": "kite-power-key/press", "screen_was_off": self.dark})
+            except OSError:                                     # the watch of a call that is over
+                self.watchers.remove(peer)
+        assert self.watchers, "nobody watches the power key"
 
 
 @pytest.fixture

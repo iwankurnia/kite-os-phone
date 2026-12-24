@@ -38,12 +38,12 @@ class Key(Gtk.Button):
         if held:
             km.on_long_press(self, held)
 
-    def flat(self, yes):
-        """The letters beside the digit instead of under it."""
+    def flat(self, yes, letters=True):
+        """The letters beside the digit instead of under it, or none."""
         self.box.set_orientation(Gtk.Orientation.HORIZONTAL if yes else Gtk.Orientation.VERTICAL)
         self.box.set_spacing(HAIR if yes else 0)
         if self.under is not None:
-            some = bool(self.under.get_text())
+            some = bool(self.under.get_text()) and letters
             self.under.set_size_request(PICTURE if yes and some else -1, -1)    # digits under digits
             self.under.set_xalign(0.0 if yes else 0.5)
             self.under.set_no_show_all(yes and not some)
@@ -65,10 +65,11 @@ class Pad(Gtk.Grid):
                 self.keys[key] = Key(key, pressed, letters, (held or {}).get(key))
                 self.attach(self.keys[key], i % 3, i // 3, 1, 1)
 
-    def flat(self, yes):
+    def flat(self, yes, letters=True):
         for key in self.keys.values():
-            key.flat(yes)
+            key.flat(yes, letters)
         (add_class if yes else drop_class)(self, "kc-flat")
+        (add_class if yes and not letters else drop_class)(self, "kc-narrow")
         self.set_row_spacing(SMALL if yes or self.low else GAP)
         self.set_column_spacing(SMALL if yes or self.low else GAP)
 

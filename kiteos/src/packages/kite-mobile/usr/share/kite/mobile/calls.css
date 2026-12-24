@@ -29,7 +29,8 @@ button.kc-key {
 }
 .kc-low button.kc-key { min-width: 80px; min-height: 56px; border-radius: 28px; }
 /* the phone lies on its side: 48 high, the letters beside the digit */
-.kc-flat button.kc-key { min-width: 72px; min-height: 48px; border-radius: 24px; }
+.kc-flat button.kc-key { min-width: 88px; min-height: 48px; border-radius: 24px; }
+.kc-narrow button.kc-key { min-width: 72px; }
 button.kc-key:active { background-color: @kite_accent_soft; }
 .kc-letters { color: @km_second; letter-spacing: 1px; font-weight: 500; }
 .km-window .kc-number { font-weight: 400; }

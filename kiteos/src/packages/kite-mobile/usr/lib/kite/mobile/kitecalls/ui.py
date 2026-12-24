@@ -238,9 +238,12 @@ def is_wide(widget):
     """The phone lies on its side."""
     top = widget.get_toplevel()
     width, height = top.get_allocated_width(), top.get_allocated_height()
-    if not isinstance(top, Gtk.Window) or height < 100:
-        area = Gdk.Display.get_default().get_monitor(0).get_geometry()
+    monitor = Gdk.Display.get_default().get_monitor(0)
+    area = monitor.get_geometry() if monitor is not None else None
+    if area is not None and (not isinstance(top, Gtk.Window) or height < 100):
         width, height = area.width, area.height
+    elif area is not None:                  # what stands upright still may make the window higher than the screen
+        height = min(height, area.height)
     return width > height * 1.2
 
 

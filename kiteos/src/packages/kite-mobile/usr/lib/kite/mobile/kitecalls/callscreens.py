@@ -393,7 +393,7 @@ class CallView(Gtk.Box):
         back = Round("go-down-symbolic", "Hide", lambda: self.turn("main"), "kc-glass", 72, "Hide the keypad")
         keys = pad.Pad(press, low=True)
         if self.wide:                                   # the keys take the height there is
-            keys.flat(True)
+            keys.flat(True, letters=False)              # tones for "press 1": there is no room for more
             return self.beside(keys, back, self.end_button(call))
         box.pack_start(keys, False, False, 0)
         box.pack_start(even(back, self.end_button(call), Gtk.Box()), False, False, 0)
