@@ -341,6 +341,10 @@ class Tab:
         # RELATED: the page that opened this one, as the web expects.
         related = related or self._neighbour()
         if related is not None:
+            # Known to be in that process from the start: else it could be stopped under this tab before it has said so.
+            for tab in engine.tabs:
+                if tab.view is related:
+                    self.process, self.pid = tab.process, tab.pid
             how["related_view"] = related
         else:
             how["web_context"] = engine.private_context() if self.private else engine.context

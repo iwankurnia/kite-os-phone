@@ -106,10 +106,10 @@ class Plan(unittest.TestCase):
         self.assertEqual(len(memory.plan(tabs, 700, memory.CALM, 50)[1]), 50 - memory.MOST)
 
     def test_limit_follows_what_is_free(self):
-        self.assertEqual(memory.limit_mb(3600, 2400, 0), 1000)          # alone on the phone
-        self.assertEqual(memory.limit_mb(3600, 2400, 600), 1200)        # never more than a third
-        self.assertEqual(memory.limit_mb(3600, 300, 700), 650)          # little left: it gives some back
-        self.assertEqual(memory.limit_mb(3600, 100, 200), 300)
+        self.assertEqual(memory.limit_mb(3600, 2400, 0), 450)           # alone on the phone
+        self.assertEqual(memory.limit_mb(3600, 1000, 200), 400)
+        self.assertEqual(memory.limit_mb(3600, 300, 440), 290)          # little left: it gives some back
+        self.assertEqual(memory.limit_mb(3600, 100, 200), 250)
 
 
 class Remembered(unittest.TestCase):

@@ -313,7 +313,8 @@ class Browse(Gtk.Overlay):
         self.end_find()
         tab.on = lambda name, *args: self.event(tab, name, *args)
         if old is not None and old is not tab:
-            old.photograph(done=lambda: old is not self.tab and old.hide())
+            old.photograph()                    # (asked for while it is still on screen; it comes when it comes)
+            old.hide()
         self._look_gone()
         if not self.app.filters_ready and tab.url:
             self.pending = tab

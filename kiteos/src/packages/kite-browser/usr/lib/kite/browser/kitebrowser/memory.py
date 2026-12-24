@@ -17,7 +17,7 @@ import signal
 PAUSE_AFTER = 20            # seconds out of sight
 MOST = 12                   # loaded tabs at most, however small they are: each is a process
 AT_ONCE = 3                 # so many open at once in quiet times, whatever they need
-RESERVE = 400               # MB left free for everything else on the phone
+RESERVE = 600               # MB left free for everything else on the phone
 CALM, SHORT, CRITICAL = 0, 1, 2
 MEMINFO = os.environ.get("KITE_MEMINFO", "/proc/meminfo")      # (another file in the measurements)
 
@@ -46,9 +46,10 @@ def available_mb(path=MEMINFO):
 
 def limit_mb(total, available, used):
     """What all pages together may use now: what they have, and half of what is free beyond the
-    reserve; never more than a third of the memory, nor less than 300 MB. With a game open beside
-    it the browser keeps few tabs loaded, alone on the phone it keeps many."""
-    return max(300, min(total // 3, used + (available - RESERVE) // 2))
+    reserve; never more than an eighth of the memory (450 MB on the phone, four or five ordinary
+    pages; the browser itself comes on top), nor less than 250. Brave keeps all ten in 1150 MB: more
+    than that is not what this browser is for, however much is free."""
+    return max(250, min(total // 8, used + (available - RESERVE) // 2))
 
 
 @dataclasses.dataclass

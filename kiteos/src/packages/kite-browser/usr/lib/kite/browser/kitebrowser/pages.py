@@ -461,7 +461,7 @@ class Settings(km.Page):
         self.add(km.Card(self.search_row, self.default_row))
         size = km.Slider(store.get("text size", 100), 80, 200, 10, lambda v: self._size(v), name="Text size on pages")
         self.size_row = km.Row("Text size on pages", "%d %%" % store.get("text size", 100), icon="kite-text-size-symbolic", control=size)
-        self.add(km.Section("Pages"), km.Card(self.size_row, km.Row("Open with the same tabs", control=switch("keep tabs", True),
+        self.add(km.Section("Pages"), km.Card(self.size_row, km.Row("Keep tabs", control=switch("keep tabs", True),
                                                                     icon="tab-new-symbolic")))
         rules = self.app.filters
         when = rules._state().get("at")
