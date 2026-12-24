@@ -6,3 +6,4 @@ step = tap Video
 step = wait 1200
 step = tap Start recording
 step = wait 2500
+group = media

@@ -5,3 +5,4 @@ variants = light
 step = tap Timer: off
 step = tap Take a photo
 step = wait 300
+group = media

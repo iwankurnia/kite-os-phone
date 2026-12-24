@@ -3,3 +3,4 @@ setup = python3 /repo/tests/mobile/data/media.py folders
 settle = 500
 variants = light
 step = tap More for SD card
+group = files

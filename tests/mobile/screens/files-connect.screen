@@ -4,3 +4,4 @@ variants = light keyboard
 settle = 400
 step = tap Shares
 step = tap Add a network folder
+group = files

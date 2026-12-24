@@ -8,3 +8,4 @@ step = tap More for Flight booking.pdf
 step = tap Copy
 step = key KEY_BACK
 step = tap Downloads
+group = files

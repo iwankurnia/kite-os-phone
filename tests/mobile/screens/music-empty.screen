@@ -1,3 +1,4 @@
 run = kite-music
 setup = python3 /repo/tests/mobile/data/media.py folders
 settle = 1500
+group = media

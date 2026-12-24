@@ -2,3 +2,4 @@ run = /repo/tests/mobile/data/with.py KITE_MEDIA_UNDER=0 kite-video "$HOME/Video
 setup = python3 /repo/tests/mobile/data/media.py folders video
 settle = 2500
 variants = light
+group = media

@@ -2,3 +2,4 @@ run = kite-files
 setup = python3 /repo/tests/mobile/data/media.py folders photos recent trash
 settle = 500
 variants = light dark text160 on-dark on-bright on-busy
+group = files

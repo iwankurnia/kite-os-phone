@@ -1,3 +1,4 @@
 run = kite-video "$HOME/Videos/Broken.mp4"
 setup = python3 /repo/tests/mobile/data/media.py folders; echo nothing > "$HOME/Videos/Broken.mp4"
 settle = 1500
+group = media

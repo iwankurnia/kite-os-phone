@@ -4,3 +4,4 @@ settle = 2500
 variants = dark
 step = tap Pause
 step = tap Subtitles
+group = media

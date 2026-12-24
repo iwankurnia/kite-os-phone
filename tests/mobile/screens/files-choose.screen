@@ -6,3 +6,4 @@ step = tap Documents
 step = wait 300
 step = long Weekend plans.md
 step = tap Receipts
+group = files

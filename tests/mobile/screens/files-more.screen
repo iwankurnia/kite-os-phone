@@ -5,3 +5,4 @@ step = tap Browse
 step = tap Documents
 step = wait 300
 step = tap More
+group = files

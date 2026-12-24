@@ -2,3 +2,4 @@ run = kite-calc 12345678901234×98765
 size = 360x640
 settle = 300
 variants = light text160
+group = tools

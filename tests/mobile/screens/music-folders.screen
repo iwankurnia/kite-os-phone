@@ -3,3 +3,4 @@ setup = python3 /repo/tests/mobile/data/media.py folders music
 settle = 2500
 step = tap More
 step = tap Folders with music
+group = media

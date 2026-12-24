@@ -4,3 +4,4 @@ settle = 1500
 variants = dark
 step = tap Take a photo
 step = wait 1500
+group = media

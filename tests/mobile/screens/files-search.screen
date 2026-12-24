@@ -1,3 +1,4 @@
 run = kite-files --search plan
 setup = python3 /repo/tests/mobile/data/media.py folders
 settle = 600
+group = files

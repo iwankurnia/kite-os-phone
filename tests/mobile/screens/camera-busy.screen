@@ -1,2 +1,3 @@
 run = /repo/tests/mobile/data/with.py KITE_CAMERA_TEST=1,busy kite-camera
 settle = 500
+group = media

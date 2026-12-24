@@ -3,3 +3,4 @@ size = 360x640
 setup = python3 /repo/tests/mobile/data/media.py folders photos recent
 settle = 500
 variants = light text160
+group = files

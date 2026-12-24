@@ -1,3 +1,4 @@
 run = /repo/tests/mobile/data/with.py KITE_CAMERA_TEST=2 kite-camera
 setup = python3 /repo/tests/mobile/data/media.py folders
 settle = 1500
+group = media

@@ -5,3 +5,4 @@ variants = light keyboard
 step = tap Search
 step = type kite
 step = wait 400
+group = media

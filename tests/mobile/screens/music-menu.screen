@@ -4,3 +4,4 @@ settle = 2500
 variants = light dark
 step = tap Songs
 step = tap More for Salt
+group = media

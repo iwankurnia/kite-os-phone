@@ -6,3 +6,4 @@ step = tap Documents
 step = wait 300
 step = tap Old
 step = wait 300
+group = files

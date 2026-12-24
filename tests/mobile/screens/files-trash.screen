@@ -1,3 +1,4 @@
 run = kite-files trash:
 setup = python3 /repo/tests/mobile/data/media.py folders trash
 settle = 400
+group = files

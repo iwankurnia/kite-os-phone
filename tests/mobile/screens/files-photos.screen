@@ -4,3 +4,4 @@ settle = 400
 step = tap Browse
 step = tap Photos
 step = wait 1500
+group = files

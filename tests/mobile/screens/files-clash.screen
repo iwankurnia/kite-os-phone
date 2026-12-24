@@ -11,3 +11,4 @@ step = tap Downloads
 step = wait 300
 step = tap Move here
 step = wait 300
+group = files

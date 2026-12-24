@@ -1,3 +1,4 @@
 run = kite-calc
 settle = 300
 variants = light dark
+group = tools

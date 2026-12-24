@@ -2,3 +2,4 @@ run = kite-music "$HOME/Music"
 setup = python3 /repo/tests/mobile/data/media.py folders music
 settle = 2500
 step = tap Queue
+group = media

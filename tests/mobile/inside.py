@@ -4,7 +4,10 @@ tests/mobile/screens in a headless Wayfire of its own, photographs it in each
 variant, looks for what is wrong and writes OUT/index.html, OUT/report.txt and
 one strip of pictures for each screen. run.sh starts it.
 
-    inside.py OUT [NAME ...]        only the screens whose names contain one of NAME
+    inside.py OUT [NAME ...]        only the screens whose names contain one of NAME, or of that group
+
+Screens with a "group =" line are left out of a run without names: they have a
+job of their own (.github/workflows/media.yml).
 """
 import concurrent.futures
 import html
@@ -48,7 +51,7 @@ def read_screens(names):
         if not file.endswith(".screen"):
             continue
         screen = {"name": file[:-7], "steps": [], "allow": [], "variants": ["light", "dark", "text160"], "size": None,
-                  "draft": ""}
+                  "draft": "", "group": ""}
         with open(os.path.join(HERE, "screens", file), encoding="utf-8") as f:
             for number, line in enumerate(f, 1):
                 line = line.strip()
@@ -61,13 +64,13 @@ def read_screens(names):
                     screen["allow"].append(value)
                 elif key == "variants":
                     screen["variants"] = value.split()
-                elif key in ("run", "settle", "size", "setup", "draft"):
+                elif key in ("run", "settle", "size", "setup", "draft", "group"):
                     screen[key] = value
                 else:
                     sys.exit("%s:%d: unknown word %r" % (file, number, key))
         if "run" not in screen:
             sys.exit("%s: no run =" % file)
-        if not names or any(n in screen["name"] for n in names):
+        if any(n in screen["name"] or n == screen["group"] for n in names) or not names and not screen["group"]:
             screens.append(screen)
     return screens
 
@@ -474,7 +477,12 @@ def main():
     looks = {(VARIANTS[v][0], VARIANTS[v][3]) for screen in screens for v in screen["variants"]}
     with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
         list(pool.map(make_look, sorted(looks)))
-        results = list(pool.map(lambda s: shoot(s, out), screens))
+        results = []
+        for result in pool.map(lambda s: shoot(s, out), screens):
+            results.append(result)
+            print("%-28s %5.1f s  %s" % (result["name"], result["seconds"], "; ".join(
+                [result["error"]] if "error" in result else sorted({v["error"][:200] for v in result["variants"].values()
+                                                                    if "error" in v}))), flush=True)
     return 1 if report(results, out) else 0
 
 
