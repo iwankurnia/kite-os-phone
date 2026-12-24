@@ -1,0 +1,17 @@
+#!/bin/sh
+# Peripherals without a cost on battery: the services of
+# kite-peripherals.list.chroot start when they are needed, not at boot.
+set -e
+# Printing: cupsd is started by its socket (and by cups.path when a job is
+# waiting) and stops by itself a minute after the last job.
+systemctl disable cups.service >/dev/null 2>&1 || true
+systemctl enable cups.socket cups.path >/dev/null 2>&1 || true
+# Finding network printers and scanners: avahi starts when CUPS or the
+# printer settings ask for it.
+systemctl disable avahi-daemon.service >/dev/null 2>&1 || true
+systemctl enable avahi-daemon.socket >/dev/null 2>&1 || true
+# Firmware updates: no daily check in the background ("fwupdmgr refresh"
+# when you want to look).
+systemctl disable fwupd-refresh.timer >/dev/null 2>&1 || true
+systemctl mask fwupd-refresh.timer >/dev/null 2>&1 || true
+exit 0

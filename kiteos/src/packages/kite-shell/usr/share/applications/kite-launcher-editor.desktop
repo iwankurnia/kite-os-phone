@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Edit launcher
+Comment=Change an app's name, icon and command
+Exec=kite-launcher-editor
+Icon=application-x-desktop
+Terminal=false
+NoDisplay=true
+StartupNotify=true
+StartupWMClass=kite-launcher-editor
+Categories=Utility;

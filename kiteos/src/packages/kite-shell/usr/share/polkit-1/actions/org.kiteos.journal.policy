@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Settings > Troubleshoot > System log ("Show system messages too") and
+     Report a problem read the system's messages with `pkexec journalctl`;
+     accounts outside adm and systemd-journal can read only their own. Asked
+     every time (no auth_admin_keep): journalctl can also delete messages
+     (its vacuum and rotate options), so a remembered yes must not cover that. -->
+<policyconfig>
+  <vendor>KiteOS</vendor>
+  <action id="org.kiteos.journal">
+    <description>Read the system's messages</description>
+    <message>Reading the system's messages needs your password</message>
+    <icon_name>dialog-password</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/journalctl</annotate>
+  </action>
+</policyconfig>

@@ -1,0 +1,144 @@
+/* Mixed mode in a KiteOS app (theme_mode mixed): the title bar dark, the
+ * content light, as Windows 11's "custom" mode with dark title bars
+ * (owner, 2026-12-02). kitetheme.py puts it on the screen only in mixed
+ * mode, at GTK's user priority + 1 (above gtk-apps.css, which colours the
+ * caption buttons from the theme's text colour).
+ *
+ * Dark: the header bar and what is in it (title, buttons, fields, a
+ * segmented control), the tab row, the tabs that are not chosen, the
+ * caption buttons. Light: everything under the bar, and the chosen tab,
+ * which belongs to the content and runs into it (as Windows Terminal's
+ * chosen tab takes the colour of what it shows). Menus and pop-overs
+ * opened from the bar follow the content: light, as in Windows 11.
+ * Colours from kite-palette.css. */
+
+headerbar.kite-header,
+headerbar.kite-header:backdrop,
+.kite-window:backdrop headerbar.kite-header {
+    background-color: @kite_dark_page;
+    color: @kite_dark_text;
+}
+.kite-title-tabbed headerbar.kite-header,
+.kite-title-tabbed headerbar.kite-header:backdrop,
+.kite-title-tabbed.kite-window:backdrop headerbar.kite-header { background-color: @kite_dark_tabbar; }
+
+/* (labels and icons take the colour of what holds them: never a rule on
+ * every label here, which would reach the chosen tab's words too) */
+headerbar.kite-header .title { color: @kite_dark_text; }
+headerbar.kite-header .subtitle,
+headerbar.kite-header .dim-label,
+headerbar.kite-header .kite-muted { color: @kite_dark_text_secondary; }
+
+/* buttons in the bar: flat ones show only a light tint under the pointer;
+ * filled ones the dark palette's control fill */
+headerbar.kite-header button:not(.kite-title-tab-close) { color: @kite_dark_text; text-shadow: none; -gtk-icon-shadow: none; }
+headerbar.kite-header button.kite-pill,
+headerbar.kite-header button.kite-round {
+    background-color: @kite_dark_hover;
+    background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.0));
+}
+headerbar.kite-header button.kite-pill.flat,
+headerbar.kite-header button.kite-round.flat,
+headerbar.kite-header button.flat { background-color: transparent; background-image: none; }
+headerbar.kite-header button:not(.kite-title-tab-close):not(.titlebutton):hover {
+    background-color: rgba(255, 255, 255, 0.084);
+    background-image: none;
+}
+headerbar.kite-header button:not(.kite-title-tab-close):not(.titlebutton):active,
+headerbar.kite-header button:not(.kite-title-tab-close):not(.titlebutton):checked {
+    background-color: @kite_dark_checked;
+    background-image: none;
+}
+headerbar.kite-header button:not(.kite-title-tab-close):disabled { color: @kite_dark_text_disabled; }
+headerbar.kite-header button.suggested-action {
+    background-color: @kite_dark_accent;
+    background-image: none;
+    color: @kite_dark_on_accent;
+}
+headerbar.kite-header button.suggested-action label,
+headerbar.kite-header button.suggested-action image { color: @kite_dark_on_accent; }
+headerbar.kite-header button:focus { outline-color: @kite_dark_accent; }
+
+/* a segmented control in the bar */
+headerbar.kite-header .kite-pill-group { background-color: @kite_dark_hover; }
+headerbar.kite-header .kite-pill-group > button { background-color: transparent; color: @kite_dark_text; }
+headerbar.kite-header .kite-pill-group > button:checked {
+    background-color: @kite_dark_raised2;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.30);
+}
+
+/* fields in the bar */
+headerbar.kite-header entry {
+    background-color: @kite_dark_card;
+    background-image: none;
+    color: @kite_dark_text;
+    border-color: @kite_dark_stroke_strong;
+    caret-color: @kite_dark_text;
+}
+headerbar.kite-header entry:focus {
+    border-color: @kite_dark_stroke_strong;
+    border-bottom-color: transparent;
+    box-shadow: none;
+    background-image: linear-gradient(to top, @kite_dark_accent 2px, transparent 2px);
+    background-origin: border-box;
+    background-clip: border-box;
+}
+headerbar.kite-header entry image { color: @kite_dark_text_secondary; }
+headerbar.kite-header entry selection { background-color: alpha(@kite_dark_accent, 0.45); color: @kite_dark_text; }
+
+/* the caption buttons: white glyphs, a 6 % white square under the pointer,
+ * close red with a white glyph (gtk-apps.css and kite-ui.css draw them
+ * with the theme's dark text colour) */
+headerbar.kite-header button.titlebutton,
+headerbar.kite-header button.titlebutton:backdrop:hover { color: @kite_dark_text; background-image: none; }
+headerbar.kite-header button.titlebutton image { color: @kite_dark_text; }
+headerbar.kite-header button.titlebutton:backdrop,
+headerbar.kite-header button.titlebutton:backdrop image { color: alpha(@kite_dark_text, 0.50); }
+headerbar.kite-header button.titlebutton:hover { background-color: @kite_dark_hover; }
+headerbar.kite-header button.titlebutton:active { background-color: @kite_dark_pressed; }
+headerbar.kite-header button.titlebutton.close:hover,
+headerbar.kite-header button.titlebutton.close:active { background-color: #c42b1c; color: #ffffff; }
+headerbar.kite-header button.titlebutton.close:active { background-color: shade(#c42b1c, 0.9); }
+headerbar.kite-header button.titlebutton.close:hover image,
+headerbar.kite-header button.titlebutton.close:active image { color: #ffffff; }
+
+/* the title-bar tabs: the ones not chosen are on the dark row; the chosen
+ * one keeps kite-ui.css's look (the page colour and the theme's text, or
+ * the colour TitleTabs.set_layer() gives it, Terminal's), so no rule here
+ * touches it */
+headerbar.kite-header .kite-title-tab:not(.active) .kite-title-tab-body { color: alpha(@kite_dark_text, 0.86); }
+headerbar.kite-header .kite-title-tab.hover:not(.active) .kite-title-tab-body { background-color: rgba(255, 255, 255, 0.08); }
+headerbar.kite-header .kite-title-tab:not(.active) button.kite-title-tab-close { color: @kite_dark_text; }
+headerbar.kite-header .kite-title-tab:not(.active) button.kite-title-tab-close:hover { background-color: rgba(255, 255, 255, 0.10); }
+headerbar.kite-header .kite-title-tab:not(.active) button.kite-title-tab-close:active { background-color: rgba(255, 255, 255, 0.06); }
+headerbar.kite-header .kite-title-tab:not(.active) .kite-title-tab-dot { background-color: alpha(@kite_dark_text, 0.72); }
+headerbar.kite-header button.kite-title-tab-scroll,
+headerbar.kite-header button.kite-title-tab-new { color: @kite_dark_text; }
+
+/* A window with GTK's own plain title bar (Files' Properties, a message
+ * with a title): a title bar too, so dark as well. KiteOS's dialogs without
+ * a title strip (kite-dialog-strip) are content and stay light. */
+headerbar.default-decoration:not(.kite-dialog-strip),
+headerbar.default-decoration:not(.kite-dialog-strip):backdrop {
+    background-color: @kite_dark_page;
+    background-image: none;
+    color: @kite_dark_text;
+    box-shadow: none;
+}
+headerbar.default-decoration .title { color: @kite_dark_text; }
+headerbar.default-decoration:backdrop .title { color: @kite_dark_text_secondary; }
+headerbar.default-decoration button.titlebutton,
+headerbar.default-decoration button.titlebutton image { color: @kite_dark_text; }
+headerbar.default-decoration button.titlebutton:hover { background-color: @kite_dark_hover; }
+headerbar.default-decoration button.titlebutton:active { background-color: @kite_dark_pressed; }
+headerbar.default-decoration button.titlebutton.close:hover,
+headerbar.default-decoration button.titlebutton.close:active { background-color: #c42b1c; color: #ffffff; }
+headerbar.default-decoration button.titlebutton.close:hover image,
+headerbar.default-decoration button.titlebutton.close:active image { color: #ffffff; }
+
+/* Status tags in the bar (Camera's "Camera on" / "Recording"): the dark
+ * palette's colours, readable on the dark bar (kite-ui.css's light ones are
+ * about 3:1 here). */
+headerbar.kite-header .kite-tag { background-color: @kite_dark_hover; color: @kite_dark_text_secondary; }
+headerbar.kite-header .kite-tag.accent { background-color: alpha(@kite_dark_accent, 0.16); color: @kite_dark_accent; }
+headerbar.kite-header .kite-tag.warning { background-color: alpha(@kite_dark_danger_text, 0.16); color: @kite_dark_danger_text; }

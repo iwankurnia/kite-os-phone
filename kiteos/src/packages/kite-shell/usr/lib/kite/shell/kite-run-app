@@ -1,0 +1,155 @@
+#!/bin/sh
+# kite-run-app: run an app in a scope of its own, apart from the desktop.
+#
+#   kite-run-app [--id DESKTOP-ID] [--] COMMAND [ARG...]
+#       start COMMAND (it replaces this script, same process, environment
+#       and folder) in app-kite-<id>-<pid>.scope
+#   kite-run-app --pid PID [--id DESKTOP-ID]
+#       move an app that was just started (GLib's "launched" signal gives its
+#       PID) into such a scope
+#   kite-run-app --desktop [--id NAME] [--] COMMAND [ARG...]
+#       the other way round: start a part of the desktop (the shell's guard,
+#       the idle watcher) from an app (Settings, Task Manager) without the
+#       app's scope and score: kite-NAME-<pid>.scope in the user manager's
+#       session.slice (protected like the session's helpers,
+#       session.slice.d/60-kite-memory.conf; the login session's own scope
+#       belongs to root and takes no new processes), score back to 0 as far
+#       as the kernel lets (an unprivileged process can lower it only to
+#       what it inherited before an app raised it, which is 0 in a session)
+#
+# Everything the desktop starts lives in the login session's scope
+# (session-N.scope), and KiteOS protects that scope's memory
+# (kite-system: session-.scope.d/60-kite-memory.conf), so apps must not stay
+# in it. The scope is made by the user's service manager in its app.slice,
+# named as the freedesktop.org desktop/systemd convention says
+# (app-<launcher>-<application id>-<random>.scope; Task Manager and
+# `systemctl --user status` show the app by it). The app's out-of-memory
+# score is raised to 200 too, so when memory runs out the kernel, earlyoom and
+# Alt+SysRq+F end an app before any part of the desktop (browser tabs set
+# 300 or more themselves; a higher score already there is kept).
+#
+# DESKTOP-ID is the launcher's id (org.kiteos.Files or org.kiteos.Files.desktop);
+# without it the command's name is used.
+#
+# Costs: one busctl call of a few milliseconds when an app starts (at most
+# 3 seconds when the session bus does not answer); nothing stays running.
+# Without a user service manager or session bus (a text console, a
+# container), or if the scope cannot be made, COMMAND simply runs where it
+# is, and --pid only raises the score.
+set -u
+unset _WAYFIRE_SOCKET          # for the session's own Wayfire only (kite-session)
+
+OOM_SCORE=200
+id=""
+pid=""
+desktop=0
+while [ $# -gt 0 ]; do
+    case $1 in
+        --id) [ $# -ge 2 ] || { echo "kite-run-app: --id needs a value" >&2; exit 2; }
+              id=$2; shift 2 ;;
+        --id=*) id=${1#--id=}; shift ;;
+        --pid) [ $# -ge 2 ] || { echo "kite-run-app: --pid needs a value" >&2; exit 2; }
+               pid=$2; shift 2 ;;
+        --pid=*) pid=${1#--pid=}; shift ;;
+        --desktop) desktop=1; shift ;;
+        -h|--help) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --) shift; break ;;
+        -*) echo "kite-run-app: unknown option $1" >&2; exit 2 ;;
+        *) break ;;
+    esac
+done
+
+if [ -n "$pid" ] && [ "$desktop" = 1 ]; then
+    echo "kite-run-app: --desktop takes a command, not --pid" >&2
+    exit 2
+fi
+if [ -n "$pid" ]; then
+    case $pid in ''|*[!0-9]*) echo "kite-run-app: --pid needs a number" >&2; exit 2 ;; esac
+    [ $# -eq 0 ] || { echo "kite-run-app: --pid takes no command" >&2; exit 2; }
+elif [ $# -eq 0 ]; then
+    echo "usage: kite-run-app [--desktop] [--id DESKTOP-ID] [--] COMMAND [ARG...] | --pid PID [--id DESKTOP-ID]" >&2
+    exit 2
+fi
+
+# The application id: the launcher's name without .desktop, else the
+# command's; systemd-escape makes it a valid unit name part ("-" -> "\x2d").
+[ -n "$id" ] || id=${1:-app}
+id=${id##*/}
+id=${id%.desktop}
+[ -n "$id" ] || id=app
+
+# Raise (never lower) the out-of-memory score of a process of ours.
+raise_oom() {
+    f=/proc/$1/oom_score_adj
+    [ -w "$f" ] || return 0
+    now=$(cat "$f" 2>/dev/null) || return 0
+    case $now in ''|*[!0-9-]*) return 0 ;; esac
+    [ "$now" -lt "$OOM_SCORE" ] && echo "$OOM_SCORE" >"$f" 2>/dev/null
+    return 0
+}
+
+# A user service manager reachable over the session bus?
+manager_there() {
+    # KITE_SYSTEMD_RUN: tests only (a container runs no systemd)
+    [ -d "${KITE_SYSTEMD_RUN:-/run/systemd/system}" ] || return 1
+    if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+        return 0
+    fi
+    [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "$XDG_RUNTIME_DIR/bus" ]
+}
+
+escaped() {
+    systemd-escape -- "$1" 2>/dev/null || printf '%s' "$1" | tr -c 'A-Za-z0-9:_.\n' '_'
+}
+
+# Ask the user's service manager for a scope holding process $1 (it asks the
+# system manager to move the process when it cannot itself: the login
+# session's scope belongs to root). Sets $unit. Never waits long: busctl
+# gives up after 2 seconds (its own default is 25), and timeout(1) ends it
+# after 3 should the bus not even let it connect, so a key (Super+E) or
+# Settings' Restart the desktop still starts its program with a stuck bus.
+start_scope() {
+    unit="app-kite-$(escaped "$id")-$1.scope"
+    slice=app.slice
+    if [ "$desktop" = 1 ]; then
+        unit="kite-$(escaped "$id")-$1.scope"
+        slice=session.slice
+    fi
+    manager_there && command -v busctl >/dev/null 2>&1 || return 1
+    limit=""
+    command -v timeout >/dev/null 2>&1 && limit="timeout -k 1 3"
+    $limit busctl --user --quiet --timeout=2 call org.freedesktop.systemd1 /org/freedesktop/systemd1 \
+        org.freedesktop.systemd1.Manager StartTransientUnit 'ssa(sv)a(sa(sv))' \
+        "$unit" fail 4 \
+        PIDs au 1 "$1" \
+        Slice s "$slice" \
+        CollectMode s inactive-or-failed \
+        Description s "$id" \
+        0 >/dev/null 2>&1
+}
+
+if [ -n "$pid" ]; then
+    [ -d "/proc/$pid" ] || exit 0
+    raise_oom "$pid"
+    start_scope "$pid" || echo "kite-run-app: $pid stays where it is (no scope)" >&2
+    exit 0
+fi
+
+# This process moves first, then becomes COMMAND (exec: same process id,
+# environment and working folder), so everything the app starts is in the
+# scope too. Whatever fails, the app still starts: in the session's scope.
+if [ "$desktop" = 1 ]; then
+    echo 0 2>/dev/null >"/proc/$$/oom_score_adj" || :
+else
+    raise_oom "$$"
+fi
+if start_scope "$$"; then
+    # The move is done by a queued job: wait for it (a few milliseconds,
+    # at most half a second), so the app does not start children outside.
+    n=0
+    while [ "$n" -lt 50 ] && ! grep -qF -- "/$unit" "/proc/$$/cgroup" 2>/dev/null; do
+        sleep 0.01
+        n=$((n + 1))
+    done
+fi
+exec "$@"

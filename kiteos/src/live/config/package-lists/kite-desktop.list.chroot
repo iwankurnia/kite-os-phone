@@ -1,0 +1,159 @@
+# The KiteOS desktop (kite-shell): Wayfire, KiteOS's own shell, lock and login
+# screens, Settings and apps. No X server of its own and no XFCE: X11 apps
+# run in XWayland. kite-shell depends on all of this; it is listed here too so
+# that what the ISO carries is readable in one place.
+
+# Compositor, XWayland for X11 apps, KiteOS's plug-ins (window animations).
+# Mesa's GLX before Wayfire: Wayfire asks for "a GLX vendor", and without
+# this apt picks NVIDIA's Tesla 535 libraries from non-free (about 130 MB installed).
+# kite-wayfire is Debian's Wayfire with KiteOS's patches (patches/wayfire).
+libglx-mesa0
+kite-wayfire
+xwayland
+kite-wayfire-plugins
+# Login screen: greetd shows KiteOS's login screen in cage (kite-cage is
+# Debian's with KiteOS's patch, patches/cage: its picture instead of black)
+greetd
+kite-cage
+# Idle: lock after a while, before sleep
+swayidle
+# Screens, brightness, screenshots, clipboard
+wlr-randr
+brightnessctl
+grim
+slurp
+wf-recorder
+wl-clipboard
+# Night light (Settings > Display): warmer colours in the evening through the
+# compositor's gamma control; 14 KB, 45 KB installed, no Recommends; runs only
+# while night light is on and sleeps between the evening and morning change
+wlsunset
+# What KiteOS's shell, lock screen, Settings and apps are written with
+python3
+python3-gi
+python3-gi-cairo
+python3-pampy
+libgtk-session-lock0
+gir1.2-gtk-3.0
+gir1.2-gdkpixbuf-2.0
+gir1.2-gtklayershell-0.1
+gir1.2-gtksessionlock-0.1
+gir1.2-libxfce4windowing-0.0
+gir1.2-nm-1.0
+gir1.2-upowerglib-1.0
+gir1.2-dbusmenu-gtk3-0.4
+gir1.2-accountsservice-1.0
+gir1.2-vte-2.91
+gir1.2-gtksource-4
+gsettings-desktop-schemas
+dconf-gsettings-backend
+libglib2.0-bin
+# Preview (kite-preview: pictures and PDFs, 2026-12-03). PDFs through
+# Poppler's GLib binding: its library (libpoppler-glib8t64) is already here
+# for printing, this is only the typelib (29 KB to download, 111 KB
+# installed). WebP pictures: GdkPixbuf's loader, which also lets Preview
+# export WebP (11 KB + libwebpdemux2 113 KB; 183 KB installed); without it
+# a .webp did not open at all. qpdf: when PDF pages are moved, turned,
+# deleted or added, it copies the pages themselves, so links and form fields
+# survive (without it Preview draws the pages again through cairo);
+# libqpdf30 is already here for cups-filters: 153 KB, 341 KB installed.
+gir1.2-poppler-0.18
+webp-pixbuf-loader
+qpdf
+# Files: drives, the trash, archives. gvfs-backends: shared folders of Windows
+# computers and NAS boxes (SMB), servers (SFTP, WebDAV), and Android phones
+# and cameras on a cable (36 MB installed, Samba's libraries for the
+# most part). Its helpers start on request; the four that watch for phones,
+# cameras and online accounts wait for events.
+gvfs
+gvfs-fuse
+gvfs-backends
+udisks2
+libarchive-tools
+# Settings > Backup: dated backups of the home folder (kite-backup); its
+# libraries are already here (about 500 KB to download, 955 KB installed)
+rsync
+# Start's file search, by name and by what is in files (owner, 2026-12-20:
+# "full indexing like Windows"): the indexer LocalSearch 3.8 is Debian's
+# tracker-extract (tracker-miner-fs and tracker are empty transitional
+# packages), the query library tinysparql. About 6 MB to download, 33 MB
+# installed with what they pull in (libexiv2-data alone is 12 MB).
+tracker-extract
+tinysparql
+gir1.2-tsparql-3.0
+# Only so that `kite-update --previous` works offline (kite-shell up to 2.1.81 needs it); can go in a later release
+libinput-tools
+# The polkit agent is the shell's own (kiteshell/polkitagent.py): kite-shell
+# Provides polkit-1-auth-agent, which satisfies network-manager-applet's
+# dependency (otherwise apt may pick a heavy one: ukui-polkit pulls Qt and
+# OpenCV). The agent's one library besides polkit's own:
+gir1.2-polkit-1.0
+# NetworkManager's connection editor (VPNs, advanced settings; its tray
+# icon is not started in KiteOS's session: the quick settings show the network)
+network-manager-applet
+# VPN: OpenVPN for NetworkManager (owner, 2026-12-02): an .ovpn file imports
+# in Settings > VPN, and the -gnome part brings the password prompt that the
+# shell's secret agent runs in external-UI mode (kiteshell/secrets.py) and
+# the OpenVPN page of the connection editor. No Recommends: 958 KB to
+# download, 3.4 MB installed (openvpn, libpkcs11-helper1), plus 151 KB and
+# 0.8 MB for -gnome (libnma-gtk4-0; GTK 4 is already here for pavucontrol).
+# Nothing GNOME Shell or Evolution. openvpn runs only while NetworkManager
+# has a VPN up (its boot unit is a one-shot /bin/true for /etc/openvpn
+# configs, of which there are none).
+network-manager-openvpn
+network-manager-openvpn-gnome
+# Bluetooth file transfer (owner, 2026-12-02): Settings > Bluetooth > Files
+# sends to and receives from a phone through obexd, started on request in the
+# session (D-Bus activation, obex.service): nothing runs until it is used.
+# Not light: its phone-book support pulls Evolution's address-book libraries
+# (no Evolution itself), libsoup 3 and libphonenumber; 4.7 MB to download,
+# 21 MB installed (about 10 MB of it translations and docs).
+bluez-obexd
+pavucontrol
+accountsservice
+gnome-keyring
+libpam-gnome-keyring
+# The accessibility bus (screen readers and other assistive tools; apps
+# logged "Accessibility bus not found" without it, owner 2026-12-09). 214 kB;
+# its bus starts when the first app asks for it. Also a kite-shell dependency.
+at-spi2-core
+# SVG icons (the KiteOS theme is SVG): GTK draws nothing without it. No other
+# icon pack (Papirus went 2026-12-02, owner): KiteOS inherits Adwaita, hicolor
+librsvg2-common
+adwaita-icon-theme
+# The white pointer, as on Windows (owner, 2026-12-02): DMZ-White, the
+# default for new accounts, the login and lock screens and X11 apps
+# (hooks/normal/0610-kite-cursor.hook.chroot, kite-shell-init); 192 KB to
+# download, 3.5 MB installed (DMZ-Black comes with it)
+dmz-cursor-theme
+fonts-dejavu-core
+fonts-roboto
+fonts-inter
+fonts-jetbrains-mono
+fonts-noto-color-emoji
+# Chinese, Japanese and Korean (file names, web pages, messages): one light
+# font for all three, about 1.6 MB on the ISO and 5 MB installed (Noto CJK
+# would be about 56 MB / 90 MB). Inter stays the face; fontconfig falls back
+# to this one for characters Inter lacks (/etc/fonts/conf.d/50-kite-fonts.conf).
+fonts-wqy-microhei
+yad
+libnotify-bin
+xdg-user-dirs
+xdg-utils
+keyd
+
+# KiteOS packages (built locally, see scripts/build-packages.sh)
+kite-system
+kite-chromebook
+kite-shell
+kite-storage
+
+# Settings portal: dark/light reaches libadwaita apps and Brave/Electron live (owner, 2026-12-02; +48 MB installed)
+xdg-desktop-portal
+xdg-desktop-portal-gtk
+# Flatpak, for Flathub's apps in App Centre beside Debian's (owner, 2026-12-20:
+# Spotify, Zoom, Slack, Discord, Obsidian...); also a kite-storage dependency.
+# The Flathub remote comes with kite-storage (/etc/flatpak/remotes.d). ~8 MB installed.
+flatpak
+# Screen sharing in browser calls (Meet, Teams, Zoom) and screenshots through the portal (kite-shell; +136 KB)
+xdg-desktop-portal-wlr

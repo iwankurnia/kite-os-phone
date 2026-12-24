@@ -1,0 +1,10 @@
+#!/bin/bash
+# Screenshot of the rig's screen:  rig-shot NAME   ->  /out/NAME.png
+# (/out is tests/rig/out in the checkout, so the host can open the picture.)
+set -eu
+name=${1:-shot}
+mkdir -p /out 2>/dev/null || true
+tmp=/tmp/rig/$name.png
+rig-env grim "$tmp"
+cp "$tmp" "/out/$name.png" 2>/dev/null || true
+echo "/out/$name.png"

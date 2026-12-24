@@ -1,0 +1,43 @@
+/* KiteOS Machines: the containers half (Containers, Images, Volumes pages,
+ * the container detail page, the Run, Pull and compose dialogs). Loaded by
+ * ui_containers.load_css() beside machines.css. */
+
+/* the state of a container: a small round dot (running green as Firewall's "on") */
+.kite-machines-dot {
+    min-width: 8px;
+    min-height: 8px;
+    border-radius: 999px;
+    background-color: alpha(@theme_fg_color, 0.30);
+}
+.kite-machines-dot.running { background-color: #0f7b0f; }
+.kite-machines-dot.paused { background-color: @kite_warning_text; }
+.kite-machines-dot.busy { background-color: @kite_accent; }
+.kite-machines-dot.failed { background-color: @kite_danger; }
+
+/* a compose project's head row: a soft band over its containers */
+.kite-machines-project { background-color: alpha(@theme_fg_color, 0.025); }
+.kite-machines-project .kite-tag { min-height: 18px; padding: 0 8px; }
+
+/* published ports: links that read as links, not as buttons */
+.kite-machines-port { font-size: 9pt; }
+.kite-machines-port link { color: @kite_accent; }
+
+/* the log, the inspect JSON and compose output: a card of monospace text */
+.kite-machines-log-frame {
+    border: 1px solid @kite_line;
+    border-radius: 8px;
+    background-color: @kite_surface;
+}
+.kite-machines-log-frame textview,
+.kite-machines-log-frame textview text { background-color: transparent; }
+textview.kite-machines-log { font-size: 9.5pt; }
+.kite-machines-terminal {
+    border: 1px solid @kite_line;
+    border-radius: 8px;
+    padding: 6px 2px 6px 8px;
+    background-color: @kite_surface;
+}
+
+/* Stats */
+.kite-machines-stat-value { font-size: 16pt; font-weight: 600; }
+.kite-machines-detail flowboxchild { padding: 0; }

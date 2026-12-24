@@ -1,0 +1,23 @@
+Description: A tap of the pen is not lost after something came over the app it was pressed on
+ When a surface went away under a pressed pen, or something came over it (Task
+ view, the lock screen, a window switcher), its app was told that the pen had
+ left, and heard a lift with that, but wlroots still had the tip as down: the
+ real lift found no surface and was passed on to nobody. The next tip-down, in
+ whatever app, was then dropped as a second one, so a tap was lost. Now the
+ lift is sent before the surface is left, and only when the tip is down.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-24
+
+--- a/src/core/seat/tablet.cpp
++++ b/src/core/seat/tablet.cpp
+@@ -154,6 +154,9 @@
+     /* Unfocus old surface */
+     if ((surface != this->proximity_surface) && this->proximity_surface)
+     {
++        /* With the tip still down (something came over the surface, or it is gone): lifted, as far as this surface is
++         * concerned. Otherwise wlroots goes on thinking that the tip is down, and drops the next tip-down. */
++        wlr_send_tablet_v2_tablet_tool_up(tool_v2);
+         wlr_tablet_v2_tablet_tool_notify_proximity_out(tool_v2);
+         this->proximity_surface = nullptr;
+     }

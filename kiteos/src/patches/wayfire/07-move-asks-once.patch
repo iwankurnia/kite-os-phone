@@ -1,0 +1,67 @@
+Description: A move that begins on another screen is asked for once more, not for ever
+ A move that begins on another screen than the window's first puts the window
+ on that screen and asks for the move again there. Each screen has its own copy
+ of the plugin, with its own idea of where the last press was, and a screen that
+ has been plugged in since has none (0, 0). So the two could send the window back
+ and forth, each asking the other again, until the stack was full and the
+ session was gone. Now the place goes along with the second request, and a
+ second request never leads to a third: if the window is not on that screen
+ then either (something put it back), there is no move and nothing is grabbed.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-24
+
+--- a/plugins/single_plugins/move.cpp
++++ b/plugins/single_plugins/move.cpp
+@@ -19,6 +19,7 @@
+ #include <wayfire/window-manager.hpp>
+ 
+ #include <linux/input.h>
++#include <optional>
+ #include <wayfire/signal-definitions.hpp>
+ #include <wayfire/plugins/common/preview-indication.hpp>
+ 
+@@ -135,6 +136,9 @@
+     //
+     // We do the same for touch events.
+     wf::point_t last_input_press_position = {0, 0};
++    // Set while a move that begins on another output than its view's is asked for again on that output, by the
++    // plugin of the one for the plugin of the other.
++    static inline std::optional<wf::point_t> asked_again_at;
+     wf::signal::connection_t<wf::input_event_signal<wlr_pointer_button_event>> on_raw_pointer_button =
+         [=] (wf::input_event_signal<wlr_pointer_button_event> *ev)
+     {
+@@ -230,7 +234,7 @@
+     {
+         if (!drag_helper->view)
+         {
+-            initiate(ev->view, last_input_press_position);
++            initiate(ev->view, asked_again_at.value_or(last_input_press_position));
+         }
+     };
+ 
+@@ -306,6 +310,11 @@
+         auto target_output = wf::get_core().output_layout->get_output_at(grab_position.x, grab_position.y);
+         if (target_output && (view->get_output() != target_output))
+         {
++            if (asked_again_at)
++            {
++                return false;
++            }
++
+             auto parent = wf::find_topmost_parent(view);
+             auto offset = wf::origin(parent->get_output()->get_layout_geometry()) +
+                 -wf::origin(target_output->get_layout_geometry());
+@@ -316,8 +325,11 @@
+                 v->move(v->get_geometry().x + offset.x, v->get_geometry().y + offset.y);
+             }
+ 
+-            // On the new output
++            // On the new output, by the same place: the plugin there may have seen another last press, or none.
++            // Asked again already (the view does not stay where it is put): no move.
++            asked_again_at = grab_position;
+             wf::get_core().default_wm->move_request(view);
++            asked_again_at.reset();
+             return false;
+         }
+ 

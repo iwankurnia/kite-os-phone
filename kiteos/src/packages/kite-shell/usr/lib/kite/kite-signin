@@ -1,0 +1,318 @@
+#!/usr/bin/python3
+"""kite-signin: where a fingerprint or a face may be used instead of the
+password. The password always keeps working: these are extra ways in, tried
+first.
+
+  kite-signin                        what is switched on, one line per choice
+  kite-signin METHOD PLACE on|off    (root) METHOD: fingerprint or face
+                                     PLACE:  login  the login screen
+                                             lock   the lock screen
+                                             admin  administrator tasks: sudo
+                                                    and the password prompts
+                                             all    (off only) every place
+
+  kite-signin --migrate              (root) carry the choices made for the
+                                     X11 desktop (LightDM, xfce4-screensaver)
+                                     over to the login and lock screens of
+                                     KiteOS's Wayland desktop; once, by the
+                                     package; changes nothing where nothing
+                                     was ticked
+
+  kite-signin --refresh              (root) rewrite each block that is
+                                     there in today's form, for the methods
+                                     it already has (the package, on an
+                                     upgrade: blocks written before the
+                                     "Use your password instead" lines);
+                                     changes nothing where nothing is on
+
+Settings > Sign-in options runs it through pkexec (polkit org.kiteos.signin:
+an administrator's password every time).
+
+How: each place has its own PAM file (greetd, kite-lock-signin, sudo and
+sudo-i, polkit-1). kite-signin keeps one marked block in it, just before the
+line that asks for the password, with one "sufficient" line per method that
+is on: a match lets you in, anything else (no match, no reader, an error)
+goes on to the password. Taking the last method off removes the block, and
+the file is as Debian (or KiteOS) shipped it. Nothing else in /etc/pam.d is
+touched, and the methods' own all-or-nothing switch (pam-auth-update) is
+kept off.
+
+The login screen (greetd) takes its password from Debian's "login" stack
+(@include login). The block goes before that line and starts with the
+"nobody may log in now" check (pam_nologin) that login itself does first,
+so a finger or a face never skips it.
+
+The lock screen asks two ways at once, so that typing the password never
+waits for the reader or the camera: the password through PAM service
+kite-lock (untouched here: password only, as always) and, only while a
+method is on, a finger or a face through kite-lock-signin, which ends in
+pam_deny: a match unlocks, nothing else can.
+
+For administrator tasks, where a desktop is there to show it, lines round
+the method tell the sign-in card (kite-auth-notice, kite-auth-overlay) that
+a try starts, that it let you in, or that it did not:
+
+    auth optional                        pam_exec.so quiet NOTICE face
+    auth [success=ok default=1]          the method
+    auth [success=done default=ignore]   pam_exec.so quiet NOTICE face-ok
+    auth optional                        pam_exec.so quiet NOTICE face-failed
+
+A match goes on to the "ok" line, which ends the sign-in with success;
+anything else skips that line, tells the card, and goes on to the password.
+Should the "ok" line itself fail (the script gone), the password is asked
+for: it can make a sign-in ask more, never less.
+
+The password prompts (polkit-1) have one more line before each method, so
+that KiteOS's prompt can leave a method out when the person chooses "Use
+your password instead" (or the other method) while PAM waits for a finger:
+
+    auth [success=4 default=ignore]      pam_exec.so quiet NOTICE skip-face
+
+kite-auth-notice says yes only when the prompt that started this sign-in
+asked for it; then the method's lines are jumped over and the password is
+asked for. Anything else (no, an error, the script gone) tries the method.
+It can only leave a finger or a face out, never the password.
+
+Where the infrared camera has to be told to light up (kite-ir-light and its
+table), one line does that just before Howdy looks. PAM ignores how it ends:
+
+    auth [default=ignore]                pam_exec.so quiet LIGHT
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+PAM = os.environ.get("KITE_PAM_DIR", "/etc/pam.d")
+VENDOR = os.environ.get("KITE_PAM_VENDOR", "/usr/lib/pam.d")
+PROFILES = os.environ.get("KITE_PAM_CONFIGS", "/usr/share/pam-configs")
+NOTICE = "/usr/lib/kite/kite-auth-notice"
+LIGHT = "/usr/lib/kite/kite-ir-light"
+BEGIN = "# KiteOS sign-in (kite-signin): begin. Do not edit between these lines; use Settings."
+END = "# KiteOS sign-in (kite-signin): end"
+COPY = "# KiteOS copy of %s, so kite-signin can add to it; removed again when nothing is switched on."
+METHODS = ("face", "fingerprint")           # the order they are tried in: a face needs no touch
+PLACES = {"login": ["greetd"], "lock": ["kite-lock-signin"], "admin": ["sudo", "sudo-i", "polkit-1"]}
+# The X11 desktop's files for the same places (until 2.0): --migrate reads
+# them, and "off" clears them too, so nothing is left switched on there.
+LEGACY = {"login": ["lightdm"], "lock": ["xfce4-screensaver"]}
+NOTICED = ("sudo", "sudo-i", "polkit-1")    # where a desktop is there to show a notice on
+SKIPPABLE = ("polkit-1",)                   # where KiteOS's prompt may leave a method out
+PASSWORD = re.compile(r"^\s*(@include|auth\s+include)\s+common-auth\b")
+# A file whose password comes from Debian's whole login stack (greetd)
+LOGIN_STACK = re.compile(r"^\s*(@include|auth\s+(include|substack))\s+login\b")
+NOLOGIN = "auth\trequisite\tpam_nologin.so"
+
+
+def read(path):
+    if not path:
+        return None
+    try:
+        with open(path) as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def module(method):
+    """The PAM line's module for a method, or None when it is not installed."""
+    if method == "fingerprint":
+        return "pam_fprintd.so max-tries=1 timeout=10" if os.path.exists(os.path.join(PROFILES, "fprintd")) else None
+    found = re.search(r"(\S*pam_howdy\.so)", read(os.path.join(PROFILES, "howdy")) or "")
+    return found.group(1) if found else None
+
+
+def light_line(method):
+    """[the line that switches the infrared light on], where this computer's
+    camera needs it; [] everywhere else."""
+    if method != "face":
+        return []
+    try:
+        needed = subprocess.run([os.environ.get("KITE_IR_LIGHT", LIGHT), "--needed"], stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        needed = False
+    return ["auth\t[default=ignore]\tpam_exec.so quiet %s" % LIGHT] if needed else []
+
+
+def service_file(service):
+    """(the file to edit, the vendor's file it is a copy of or None)."""
+    etc, vendor = os.path.join(PAM, service), os.path.join(VENDOR, service)
+    if os.path.exists(etc):
+        return etc, None
+    return (etc, vendor) if os.path.exists(vendor) else (None, None)
+
+
+def methods_in(text):
+    """The methods switched on in a PAM file's text."""
+    block = re.search(re.escape(BEGIN) + r"\n(.*?)" + re.escape(END), text or "", re.S)
+    on = set()
+    for line in (block.group(1).split("\n") if block else []):
+        if "pam_exec.so" in line:
+            continue                        # the lines for the sign-in card
+        if "pam_fprintd.so" in line:
+            on.add("fingerprint")
+        elif "pam_howdy.so" in line:
+            on.add("face")
+    return on
+
+
+def without_block(text):
+    return re.sub(re.escape(BEGIN) + r"\n.*?" + re.escape(END) + r"\n", "", text, flags=re.S)
+
+
+def with_block(text, service, on):
+    """The file's text with the block for these methods (none: no block)."""
+    text = without_block(text)
+    lines = []
+    for m in METHODS:
+        if m in on and module(m):
+            light = light_line(m)
+            if service in SKIPPABLE:      # the method's lines below, left out on the prompt's word
+                lines.append("auth\t[success=%d default=ignore]\tpam_exec.so quiet %s skip-%s"
+                             % (4 + len(light), NOTICE, m))
+            if service in NOTICED:
+                lines += ["auth\toptional\tpam_exec.so quiet %s %s" % (NOTICE, m)] + light + [
+                    "auth\t[success=ok default=1]\t%s" % module(m),
+                    "auth\t[success=done default=ignore]\tpam_exec.so quiet %s %s-ok" % (NOTICE, m),
+                    "auth\toptional\tpam_exec.so quiet %s %s-failed" % (NOTICE, m)]
+            else:
+                lines += light + ["auth\tsufficient\t%s" % module(m)]
+    if not lines:
+        return text
+    rows = text.split("\n")
+    at = next((i for i, row in enumerate(rows) if PASSWORD.match(row)), None)
+    if at is None:
+        at = next((i for i, row in enumerate(rows) if LOGIN_STACK.match(row)), None)
+        if at is not None:
+            lines.insert(0, NOLOGIN)        # what the login stack checks before the password
+    if at is None:
+        at = next((i for i, row in enumerate(rows) if re.match(r"\s*-?auth\s", row)), None)
+    if at is None:
+        return None                         # no place for it: leave the file alone
+    rows[at:at] = [BEGIN] + lines + [END]
+    return "\n".join(rows)
+
+
+def state():
+    """{(method, place): on} over every place whose files exist."""
+    out = {}
+    for place, services in PLACES.items():
+        found = [methods_in(read(service_file(s)[0])) for s in services if service_file(s)[0]]
+        for m in METHODS:
+            out[(m, place)] = bool(found) and all(m in f for f in found if f is not None) and any(found)
+    return out
+
+
+def switch(method, place, on):
+    if on and not module(method):
+        print("kite-signin: %s sign-in is not installed" % method, file=sys.stderr)
+        return 1
+    done = 0
+    # switching off also clears the old X11 desktop's file for the place
+    for service in PLACES[place] + ([] if on else [s for s in LEGACY.get(place, []) if s not in PLACES[place]]):
+        path, vendor = service_file(service)
+        if not path:
+            continue
+        copied = vendor is not None
+        text = read(vendor if copied else path)
+        if text is None:
+            continue
+        is_copy = COPY.split("%s")[0] in text
+        want = (methods_in(text) | {method}) if on else (methods_in(text) - {method})
+        new = with_block(text, service, want)
+        if new is None:
+            print("kite-signin: %s has no line to put it before; left alone" % path, file=sys.stderr)
+            continue
+        if copied and want:
+            rows = new.split("\n")
+            rows.insert(1 if rows[0].startswith("#%PAM") else 0, COPY % vendor)   # "#%PAM-1.0" stays first
+            new = "\n".join(rows)
+        if not want and (copied or is_copy):
+            if is_copy and os.path.exists(path):
+                os.remove(path)             # back to the vendor's own file
+            done += 1
+            continue
+        with open(path + ".kite-new", "w") as f:
+            f.write(new)
+        shutil.copymode(vendor if copied else path, path + ".kite-new")
+        os.replace(path + ".kite-new", path)
+        if service in PLACES[place]:
+            done += 1
+    if not done:
+        print("kite-signin: nothing on this computer asks for a password at the %s" % place, file=sys.stderr)
+        return 1
+    # the method's own switch would put it in front of every password prompt
+    profile = {"fingerprint": "fprintd", "face": "howdy"}[method]
+    if os.path.exists(os.path.join(PROFILES, profile)):
+        subprocess.run(["pam-auth-update", "--disable", profile], env=dict(os.environ, DEBIAN_FRONTEND="noninteractive"),
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return 0
+
+
+def migrate():
+    """The places ticked for the X11 desktop, ticked for the new one. The
+    old files keep their blocks (the X11 desktop may still be there); they
+    are cleared when the place is switched off. Never ticks anything that
+    was not ticked before."""
+    for place, services in LEGACY.items():
+        for service in services:
+            for method in sorted(methods_in(read(service_file(service)[0]))):
+                if not state().get((method, place)) and module(method):
+                    switch(method, place, True)
+    return 0
+
+
+def refresh():
+    """Every block that is there, written again in today's form for the
+    methods it already has: a block from before the polkit-1 skip lines gets
+    them. Never switches a method on or off: a file whose block would lose a
+    method (its module gone) is left as it is, and a file without a block is
+    not touched. Returns the files changed."""
+    changed = []
+    for services in PLACES.values():
+        for service in services:
+            path = service_file(service)[0]
+            text = read(path) if path and os.path.exists(path) else None
+            on = methods_in(text)
+            if not on:
+                continue
+            new = with_block(text, service, on)
+            if new is None or new == text or methods_in(new) != on:
+                continue
+            with open(path + ".kite-new", "w") as f:
+                f.write(new)
+            shutil.copymode(path, path + ".kite-new")
+            os.replace(path + ".kite-new", path)
+            changed.append(path)
+    return changed
+
+
+def main(args):
+    if args in (["--migrate"], ["--refresh"]):
+        if os.geteuid() != 0:
+            print("kite-signin: run it as root", file=sys.stderr)
+            return 1
+        if args == ["--refresh"]:
+            refresh()
+            return 0
+        return migrate()
+    if not args:
+        for (method, place), on in sorted(state().items()):
+            print("%s %s %s" % (method, place, "on" if on else "off"))
+        return 0
+    if len(args) != 3 or args[0] not in METHODS or args[2] not in ("on", "off") or \
+            (args[1] not in PLACES and not (args[1] == "all" and args[2] == "off")):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    if os.geteuid() != 0:
+        print("kite-signin: run it as root", file=sys.stderr)
+        return 1
+    places = list(PLACES) if args[1] == "all" else [args[1]]
+    results = [switch(args[0], p, args[2] == "on") for p in places]
+    return 0 if args[1] == "all" else results[0]
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

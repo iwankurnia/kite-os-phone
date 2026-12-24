@@ -1,0 +1,50 @@
+#!/bin/bash
+# DKMS PRE_BUILD for kite-iwlwifi: puts Intel's Wi-Fi driver (iwlwifi, with
+# its iwlmvm and iwldvm parts) for kernel $1 into ./iwlwifi and applies
+# kite-country.patch. Run by DKMS in its build folder.
+#
+# The source is the kernel's own, from Debian's linux-source package, and
+# must be the same Debian version as the kernel: a driver built from other
+# source could disagree with the kernel it loads into. When anything is not
+# right this stops with a message and DKMS builds nothing, so the kernel's
+# own driver stays in use and Wi-Fi keeps working (Intel's channel rules).
+set -euo pipefail
+
+kver=${1:?kernel version}
+here=$(pwd)
+
+fail() { echo "kite-iwlwifi: $*" >&2; exit 1; }
+
+# Debian's version of the kernel (6.12.121-1), from the package that owns it.
+image=$(dpkg-query -S "/boot/vmlinuz-$kver" 2>/dev/null | cut -d: -f1 | head -n1) || true
+[ -n "$image" ] || fail "no Debian package owns /boot/vmlinuz-$kver; only Debian's kernels are supported."
+kernel_deb=$(dpkg-query -W -f '${Version}' "$image")
+
+series=$(echo "$kver" | cut -d. -f1,2)          # 6.12
+source_pkg=linux-source-$series
+tarball=/usr/src/linux-source-$series.tar.xz
+[ -f "$tarball" ] || fail "$tarball is missing: install $source_pkg (apt install $source_pkg)."
+source_deb=$(dpkg-query -W -f '${Version}' "$source_pkg" 2>/dev/null) || true
+[ "$source_deb" = "$kernel_deb" ] || \
+    fail "kernel $kver is Debian $kernel_deb but $source_pkg is ${source_deb:-not installed}; waiting for $source_pkg $kernel_deb (it is built again when it arrives)."
+
+# With Secure Boot on, the kernel loads only modules signed by a key it
+# trusts. DKMS signs with its own key, which has to be enrolled first
+# (mokutil --import, then a restart); until it is, a module built here would
+# be refused and the computer would have no Wi-Fi at all.
+if mokutil --sb-state 2>/dev/null | grep -q 'SecureBoot enabled'; then
+    cert=/var/lib/dkms/mok.pub
+    if [ ! -f "$cert" ] || ! mokutil --test-key "$cert" 2>/dev/null | grep -q 'already enrolled'; then
+        fail "Secure Boot is on and DKMS's signing key ($cert) is not enrolled; see 'kite-wifi-channels status'."
+    fi
+fi
+
+rm -rf "$here/iwlwifi" "$here/iwlwifi.new"
+mkdir "$here/iwlwifi.new"
+tar -xJf "$tarball" -C "$here/iwlwifi.new" --strip-components=5 \
+    "linux-source-$series/drivers/net/wireless/intel/iwlwifi/"
+mv "$here/iwlwifi.new/iwlwifi" "$here/iwlwifi"
+rmdir "$here/iwlwifi.new"
+patch -p1 -d "$here/iwlwifi" --forward --no-backup-if-mismatch < "$here/kite-country.patch" || \
+    fail "kite-country.patch does not fit the driver of $source_pkg $source_deb; kite-wifi-channels needs an update."
+echo "kite-iwlwifi: driver of $source_pkg $source_deb patched for kernel $kver"

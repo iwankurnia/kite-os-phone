@@ -1,0 +1,187 @@
+#!/usr/bin/python3 -I
+"""kite-ir-light: switch on the infrared light of a camera that keeps it off.
+
+  kite-ir-light             switch it on, for the next use of the camera
+  kite-ir-light --needed    say (exit status 0) whether this computer has a
+                            camera in the table, and change nothing
+
+Face sign-in looks through an infrared camera, and the camera lights the face
+itself. Some cameras only do so after one setting of their own, which Windows'
+driver sends and Linux' does not: without it the picture is dark and nobody
+is recognised. /usr/share/kite/hardware/ir-lights lists those cameras with
+the setting that was found, on a real one, to work.
+
+Only a camera in that table is ever written to, only on the part of it that
+is named there, and only when the camera says the setting has the length the
+table has. Nothing is tried out: searching for such a setting can upset a
+camera's firmware, so KiteOS never does it.
+
+PAM runs this just before Howdy (a line kite-signin writes), and kite-face
+before a face is added. The camera forgets the setting when it powers down,
+so it is sent each time. What this does never decides about signing in: the
+line in PAM ignores its result.
+"""
+import ctypes
+import fcntl
+import glob
+import io
+import os
+import select
+import sys
+
+SYS = os.environ.get("KITE_SYS", "/sys")
+DEV = os.environ.get("KITE_DEV", "/dev")
+TABLE = os.environ.get("KITE_IR_LIGHTS", "/usr/share/kite/hardware/ir-lights")
+GIVE_UP = 2                                 # seconds: a camera that hangs must not hold up a sign-in
+
+# <linux/uvcvideo.h> and <linux/usb/video.h>
+SET_CUR, GET_LEN = 0x01, 0x85
+
+
+class Query(ctypes.Structure):              # struct uvc_xu_control_query
+    _fields_ = [("unit", ctypes.c_uint8), ("selector", ctypes.c_uint8), ("query", ctypes.c_uint8),
+                ("size", ctypes.c_uint16), ("data", ctypes.POINTER(ctypes.c_uint8))]
+
+
+CTRL_QUERY = 3 << 30 | ctypes.sizeof(Query) << 16 | ord("u") << 8 | 0x21    # UVCIOC_CTRL_QUERY
+
+
+def table(path=None):
+    """[(usb id, interface, unit, selector, value)]; a line that is not
+    whole is left out."""
+    rows = []
+    try:
+        with open(path or TABLE, encoding="utf-8") as f:
+            lines = f.read().split("\n")
+    except OSError:
+        return rows
+    for line in lines:
+        fields = line.split("\t")
+        if line.startswith("#") or len(fields) < 5:
+            continue
+        try:
+            unit, selector, value = int(fields[2]), int(fields[3]), bytes.fromhex(fields[4])
+        except ValueError:
+            continue
+        if 0 < unit < 256 and 0 < selector < 256 and value:
+            rows.append((fields[0].strip().lower(), fields[1].strip(), unit, selector, value))
+    return rows
+
+
+def read(*parts):
+    try:
+        with open(os.path.join(*parts), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def cameras():
+    """[(device, usb id, interface)] of the cameras' picture nodes."""
+    found = []
+    for node in sorted(glob.glob(os.path.join(SYS, "class/video4linux/video*"))):
+        if read(node, "index") not in ("", "0"):
+            continue                        # the node beside it that carries no pictures
+        part = os.path.realpath(os.path.join(node, "device"))
+        whole = os.path.dirname(part)
+        vendor, product = read(whole, "idVendor"), read(whole, "idProduct")
+        if vendor and product:
+            found.append((os.path.join(DEV, os.path.basename(node)), ("%s:%s" % (vendor, product)).lower(),
+                          read(part, "bInterfaceNumber")))
+    return found
+
+
+def listed():
+    """[(device, unit, selector, value)] for the cameras here that are in the table."""
+    rows = table()
+    return [(dev, unit, selector, value) for dev, usb, interface in cameras()
+            for want, part, unit, selector, value in rows if (usb, interface) == (want, part)]
+
+
+def ask(fd, unit, selector, query, data):
+    """One request to the camera; DATA (a bytearray) is sent or filled in."""
+    box = (ctypes.c_uint8 * len(data)).from_buffer(data)
+    fcntl.ioctl(fd, CTRL_QUERY, Query(unit, selector, query, len(data), box))
+
+
+def switch_on(dev, unit, selector, value):
+    """"" or why not."""
+    try:
+        fd = os.open(dev, os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError as e:
+        return e.strerror
+    try:
+        size = bytearray(2)
+        ask(fd, unit, selector, GET_LEN, size)
+        if int.from_bytes(size, "little") != len(value):
+            return "its setting has another length than the table's"
+        ask(fd, unit, selector, SET_CUR, bytearray(value))
+    except OSError as e:
+        return e.strerror
+    finally:
+        os.close(fd)
+    return ""
+
+
+def main(args):
+    if args not in ([], ["--needed"]):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    here = listed()
+    if args or not here:
+        return 0 if here else 1
+    return in_time(lambda: light(here))
+
+
+def light(here):
+    failed = 0
+    for dev, unit, selector, value in here:
+        why = switch_on(dev, unit, selector, value)
+        if why:
+            print("kite-ir-light: %s: %s" % (dev, why), file=sys.stderr)
+            failed = 1
+    return failed
+
+
+def in_time(work, seconds=None):
+    """WORK()'s exit status, or 1 after GIVE_UP seconds. A request to a camera
+    that does not answer cannot be broken off, not even by a signal: the
+    kernel waits up to 5 seconds for each. So a process of its own asks, and
+    is left behind (it ends by itself, and init takes it) when it is late."""
+    ends = os.pipe()                        # they may be 0 to 2, which are set below
+    done, tell = (fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 3) for fd in ends)
+    for fd in ends:
+        os.close(fd)
+    child = os.fork()
+    if not child:
+        status, sys.stderr = 1, io.StringIO()
+        try:
+            os.setsid()                     # nothing of the sign-in's is held on to
+            quiet = os.open(os.devnull, os.O_RDWR)
+            for fd in range(3):
+                os.dup2(quiet, fd)
+            os.closerange(3, tell)
+            os.closerange(tell + 1, 256)
+            status = work()
+            os.write(tell, bytes([status]) + sys.stderr.getvalue().encode()[:2000])
+        finally:
+            os._exit(status)
+    os.close(tell)
+    try:
+        ready, _, _ = select.select([done], [], [], GIVE_UP if seconds is None else seconds)
+        answer = os.read(done, 4096) if ready else b""
+    finally:
+        os.close(done)
+    if not ready:
+        print("kite-ir-light: the camera does not answer", file=sys.stderr)
+        return 1
+    try:
+        os.waitpid(child, 0)
+    except ChildProcessError:               # whoever called us does not want to hear of children
+        pass
+    sys.stderr.write(answer[1:].decode(errors="replace"))
+    return answer[0] if answer else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

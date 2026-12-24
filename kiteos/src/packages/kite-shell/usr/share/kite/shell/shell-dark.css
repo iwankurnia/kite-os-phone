@@ -1,0 +1,58 @@
+/* The shell in dark mode (theme_shell dark: dark and mixed mode), on top of
+ * kite-dark.css (kitetheme.py, GTK's user priority + 2).
+ *
+ * Nearly everything the shell shows floats (Start, quick settings, the
+ * calendar, menus, notifications, the OSD, dialogs), so in the shell the
+ * theme's background is Windows 11's dark flyout grey and its base (fields,
+ * tiles) one step lighter; the taskbar itself is the page grey under them.
+ * Shadows are deeper on a dark desktop. All names, defined in shell.css,
+ * start.css, notify.css, taskview.css, polkitagent.css and kite-palette.css.
+ */
+
+@define-color theme_bg_color @kite_dark_raised;
+@define-color theme_unfocused_bg_color @kite_dark_raised;
+@define-color insensitive_bg_color @kite_dark_raised;
+@define-color theme_base_color @kite_dark_raised2;
+@define-color theme_unfocused_base_color @kite_dark_raised2;
+@define-color borders rgba(255, 255, 255, 0.10);
+@define-color unfocused_borders rgba(255, 255, 255, 0.10);
+
+/* shell.css */
+@define-color shell_bar alpha(@kite_dark_page, 0.85);   /* frosted, as in shell.css */
+@define-color shell_statusbar alpha(@kite_dark_page, 0.85);   /* the status bar's, as in shell.css */
+@define-color shell_bar_edge alpha(white, 0.14);        /* the glass edge, as in shell.css */
+@define-color shell_bar_shine alpha(white, 0.05);
+/* start.css: the drawer's glass edge (its tint follows @theme_bg_color by itself) */
+@define-color start_glass_edge alpha(white, 0.14);
+@define-color start_glass_shine alpha(white, 0.05);
+/* shell.css and notify.css: the pop-ups' and notifications' glass edge */
+@define-color shell_glass_edge alpha(white, 0.14);
+@define-color shell_glass_shine alpha(white, 0.05);
+@define-color shell_surface @kite_dark_raised;
+@define-color shell_tile #373737;
+@define-color shell_tile_bottom #333333;
+@define-color shell_thumb @kite_dark_thumb;
+@define-color shell_shadow @kite_dark_shadow;
+@define-color shell_shadow_near @kite_dark_shadow_near;
+@define-color shell_muted @kite_dark_text_secondary;
+@define-color shell_quiet alpha(@kite_dark_text, 0.68);
+
+/* notify.css: the actions' faint sheen */
+@define-color shell_sheen_top rgba(255, 255, 255, 0.035);
+@define-color shell_sheen_bottom rgba(255, 255, 255, 0.0);
+
+/* taskview.css: the search field, names and messages over the dimmed
+ * desktop, as the compositor's own window labels in dark mode */
+@define-color tv_pill @kite_dark_raised;
+@define-color tv_pill_text @kite_dark_text;
+@define-color tv_pill_shadow @kite_dark_shadow;
+@define-color tv_pill_edge @kite_dark_stroke_strong;
+
+/* polkitagent.css: red words that read on a dark card */
+@define-color polkit_danger @kite_dark_danger_text;
+
+/* The calendar's other months' days and the muted footers: the palette's
+ * secondary text (alpha(white, 0.32) would read under 4.5:1). */
+.kite-month button.month-day.other-month { color: @kite_dark_text_disabled; }
+/* the quick-settings footer: the faint line of the other dividers */
+.kite-quick .quick-foot { border-top-color: @kite_dark_stroke; }

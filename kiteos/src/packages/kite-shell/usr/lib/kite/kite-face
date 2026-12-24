@@ -1,0 +1,475 @@
+#!/usr/bin/python3
+"""kite-face: face sign-in with a laptop's infrared camera.
+
+It is Howdy (github.com/boltgolt/howdy); Debian has no package for it. A
+KiteOS stick carries KiteOS's own build of it, the package kite-howdy
+(scripts/build-howdy.sh: Howdy from its maker's package, whose checksum is
+fixed here, with the dlib library built and the recognition models put in
+when the ISO is made). The installer keeps it on a computer that has an
+infrared camera and takes it off every other one ("trim"), so there it needs
+no internet, no compiler and no waiting.
+
+Where it is not on the computer (taken off, or a system installed before
+the stick carried it), "install" fetches Howdy's maker's own package
+instead. That one downloads and builds the dlib library on this computer (a
+compiler, several minutes) and three recognition models (28 MB): with the
+compiler and the camera library it needs, about 1 GB of disk on a bare
+Debian 13 (measured 2026-12-01), so it does not start where there is no
+infrared camera.
+
+Howdy's own words: it is not, and never will be, as secure as a password; a
+well-printed photo or someone who looks like you could be enough. So KiteOS
+never uses it alone, and never switches it on anywhere by itself: Howdy's
+own package would put it in front of every password prompt, and kite-face
+takes that out again (kite-howdy does not put it there in the first place).
+The owner of the computer ticks the places in Settings
+(/usr/lib/kite/kite-signin writes them): the lock screen, the login screen,
+administrator tasks. The password works everywhere, always. At the login
+screen a face cannot open the keyring your Wi-Fi and browser passwords are
+in: that asks for the password once after signing in.
+
+  kite-face                 what is installed and switched on
+  kite-face install         make it ready: tell Howdy the camera; where Howdy
+                            is not on the computer, first download, check and
+                            install it (root)
+  kite-face trim            for the installer: take KiteOS's own build off a
+                            computer without an infrared camera (root)
+  kite-face camera          find the infrared camera and tell Howdy (root)
+  kite-face add             add the face of the person asking (root)
+  kite-face clear           forget that person's faces (root)
+  kite-face set KEY=VALUE.. how Howdy looks (root): scan-time=2..20 seconds
+                            it keeps looking (raise it when the infrared
+                            light goes out before it knows you),
+                            dark=10..100 frames darker than this per cent
+                            are skipped, strictness=1.0..6.0 how alike a
+                            face must be (lower is stricter)
+  kite-face remove          take Howdy off again (root); KiteOS's own build
+                            goes with the libraries only it needed
+
+Settings > Sign-in options runs these through pkexec (polkit org.kiteos.face:
+an administrator's password every time).
+"""
+import configparser
+import glob
+import hashlib
+import os
+import pwd
+import re
+import shutil
+import subprocess
+import sys
+
+VERSION = "3.0.2"
+DEB = "howdy_%s_amd64.deb" % VERSION
+URL = "https://github.com/boltgolt/howdy/releases/download/v%s/%s" % (VERSION, DEB)
+# From the release's own asset list (api.github.com, 2026-12-01). A new
+# Howdy release means: read its changes, then change the three lines.
+# scripts/build-howdy.sh reads VERSION, URL and SHA256 from here when it
+# builds kite-howdy for the ISO: this is the only place they are written.
+SHA256 = "6c48fea3e231bb2a397169fe817a13295ac515e56e51a6df341cfdd4f1822d47"
+# Howdy as a package: KiteOS's own build (on the stick; nothing to download
+# or compile), or its maker's (what "install" fetches where that is missing)
+OURS, MAKERS = "kite-howdy", "howdy"
+CACHE = os.environ.get("KITE_FACE_CACHE", "/var/cache/kite")
+ETC = os.environ.get("KITE_HOWDY_ETC", "/etc/howdy")
+CONFIG = os.path.join(ETC, "config.ini")
+MODELS = os.path.join(ETC, "dlib-data")
+FACES = os.path.join(ETC, "models")
+SIGNIN = os.environ.get("KITE_SIGNIN", "/usr/lib/kite/kite-signin")
+SYS = os.environ.get("KITE_SYS", "/sys")
+# kite-face set: name -> (section and key in Howdy's config.ini, lowest, highest, whole numbers?)
+TUNING = {"scan-time": ("video", "timeout", 2, 20, True),
+          "dark": ("video", "dark_threshold", 10, 100, True),
+          "strictness": ("video", "certainty", 1.0, 6.0, False)}
+PLACE_WORDS = {"lock": "the lock screen", "login": "the login screen", "admin": "administrator tasks"}
+ENV = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+
+
+def out(*argv, timeout=60):
+    try:
+        r = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+        return r.returncode, r.stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, str(e)
+
+
+def say(text):
+    print(text, flush=True)
+
+
+def package():
+    """The Howdy package on this computer: "kite-howdy", "howdy" or None."""
+    for name in (OURS, MAKERS):
+        status, text = out("dpkg-query", "-W", "-f", "${db:Status-Abbrev}", name)
+        if text.startswith("ii"):
+            return name
+    return None
+
+
+def installed():
+    return package() is not None
+
+
+def models_there():
+    return os.path.exists(os.path.join(MODELS, "shape_predictor_5_face_landmarks.dat"))
+
+
+def asker():
+    """The person who asked (pkexec and sudo say who), never root."""
+    uid = os.environ.get("PKEXEC_UID") or os.environ.get("SUDO_UID")
+    try:
+        name = pwd.getpwuid(int(uid)).pw_name if uid else pwd.getpwuid(os.getuid()).pw_name
+    except (KeyError, ValueError):
+        name = ""
+    return name if name and name != "root" else None
+
+
+# --- the infrared camera ------------------------------------------------------------------
+
+def cameras():
+    """[(device, name, infrared?)] of the video capture devices."""
+    found = []
+    for d in sorted(glob.glob(os.path.join(SYS, "class/video4linux/video*"))):
+        def read(name):
+            try:
+                with open(os.path.join(d, name)) as f:
+                    return f.read().strip()
+            except OSError:
+                return ""
+        if read("index") not in ("", "0"):
+            continue                            # the camera's second node carries no pictures
+        dev = "/dev/" + os.path.basename(d)
+        name = read("name")
+        status, formats = out("v4l2-ctl", "-d", dev, "--list-formats")
+        codes = set(re.findall(r"'(\w{3,4})'", formats)) if status == 0 else set()
+        grey = bool(codes) and codes <= {"GREY", "Y8", "Y8I", "Y10", "Y12", "Y16", "L8"}
+        found.append((dev, name, grey or bool(re.search(r"\b(IR|infrared)\b", name, re.I))))
+    return found
+
+
+def stable_path(dev):
+    """A name for the device that stays the same from start to start."""
+    for link in sorted(glob.glob("/dev/v4l/by-path/*")):
+        if os.path.realpath(link) == os.path.realpath(dev):
+            return link
+    return dev
+
+
+def infrared():
+    found = [c for c in cameras() if c[2]]
+    return found[0] if found else None
+
+
+def set_config(changes):
+    """Change keys in Howdy's config.ini ({section: {key: value}}), keeping its comments."""
+    try:
+        with open(CONFIG) as f:
+            lines = f.read().split("\n")
+    except OSError:
+        return False
+    section = None
+    for i, line in enumerate(lines):
+        head = re.match(r"\s*\[(\w+)\]", line)
+        if head:
+            section = head.group(1)
+            continue
+        key = re.match(r"\s*(\w+)\s*=", line)
+        if key and section in changes and key.group(1) in changes[section]:
+            lines[i] = "%s = %s" % (key.group(1), changes[section][key.group(1)])
+    with open(CONFIG, "w") as f:
+        f.write("\n".join(lines))
+    return True
+
+
+def get_config(section, key):
+    parser = configparser.ConfigParser()
+    try:
+        parser.read(CONFIG)
+        return parser.get(section, key, fallback="")
+    except configparser.Error:
+        return ""
+
+
+def camera():
+    cam = infrared()
+    if not cam:
+        say("No infrared camera was found. Face sign-in needs one: an ordinary camera is fooled by a photo.")
+        return 1
+    path = stable_path(cam[0])
+    set_config({"video": {"device_path": path}})
+    say("Infrared camera: %s (%s)" % (cam[1] or cam[0], path))
+    return 0
+
+
+# --- installing and removing ----------------------------------------------------------------
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def fetch():
+    """Howdy's package, downloaded once and checked against the fixed checksum."""
+    os.makedirs(CACHE, exist_ok=True)
+    path = os.path.join(CACHE, DEB)
+    if not (os.path.exists(path) and sha256(path) == SHA256):
+        say("Downloading Howdy %s from its maker..." % VERSION)
+        if subprocess.run(["curl", "-fL", "--retry", "3", "-o", path, URL]).returncode != 0:
+            say("The download did not work. Is the computer online?")
+            return None
+    if sha256(path) != SHA256:
+        os.remove(path)
+        say("The downloaded package is not the one KiteOS knows (its checksum differs). Nothing was installed.")
+        return None
+    return path
+
+
+NONE = ("No infrared camera was found, so nothing was installed. Face sign-in needs one: "
+        "an ordinary camera is fooled by a photo.")
+
+
+def install():
+    # First: is there an infrared camera at all? Without one there is nothing
+    # to set up, and the long way below (about 1 GB) would be for nothing.
+    # KiteOS ships the small tool that tells (v4l-utils), so on most
+    # computers this ends here, offline, at once.
+    if shutil.which("v4l2-ctl") and not infrared():
+        say(NONE)
+        return 1
+    # KiteOS's own build is there on a computer the installer found such a
+    # camera on: nothing to download, nothing to compile.
+    if not installed() and not download():
+        return 1
+    return configure()
+
+
+def download():
+    """The long way, where Howdy is not on the computer: its maker's own
+    package, which builds a library here. True when it is installed."""
+    if subprocess.run(["apt-get", "update", "-q"], env=ENV).returncode != 0:
+        say("Could not read Debian's package lists. Is the computer online?")
+        return False
+    if not shutil.which("v4l2-ctl"):
+        subprocess.run(["apt-get", "install", "-y", "--no-install-recommends", "v4l-utils"], env=ENV)
+        if not infrared():
+            say(NONE)
+            return False
+    path = fetch()
+    if not path:
+        return False
+    say("Installing. Howdy builds a library on this computer: several minutes, longer on a slow one.")
+    # no Recommends: howdy-gtk's window cannot open at the lock screen and stops the sign-in there
+    if subprocess.run(["apt-get", "install", "-y", "--no-install-recommends", path, "v4l-utils", "bzip2"],
+                      env=ENV).returncode != 0:
+        say("Howdy did not install. Nothing about signing in was changed.")
+        return False
+    return True
+
+
+def configure(tell=True):
+    """Howdy as KiteOS uses it: in no sign-in by itself, pointed at the
+    infrared camera. Offline; the same for either package."""
+    # Howdy's maker's package switches itself on for every sign-in on the
+    # computer (login screen, sudo...). KiteOS uses it only where a place is
+    # ticked. (kite-howdy's profile is off from the start; this keeps it so.)
+    subprocess.run(["pam-auth-update", "--disable", "howdy"], env=ENV,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not models_there() and os.path.exists(os.path.join(MODELS, "install.sh")):
+        say("Downloading the recognition models (28 MB)...")
+        subprocess.run(["sh", "./install.sh"], cwd=MODELS)
+    if not models_there():
+        say("The recognition models are missing. Run this again when online.")
+        return 1
+    # "Attempting facial authentication" where it is tried (the lock screen's
+    # and login screen's own dialogs show it), but no "Identified face"
+    # message after: at the lock screen that one can keep it from unlocking
+    set_config({"core": {"detection_notice": "true", "no_confirmation": "true"}})
+    found = camera() == 0
+    if tell and found:
+        say("Face sign-in is installed. Add your face, then tick where to use it.")
+    return 0 if found else 1
+
+
+def trim():
+    """For the installer (Calamares step shellprocess@kite-signin, in the
+    new system): KiteOS's own build comes off a computer that has no
+    infrared camera, with the libraries only it needed. It stays when the
+    hardware cannot be read, or when there is a camera whose kind cannot be
+    told. Never fails, asks nothing."""
+    if package() != OURS:
+        return 0
+    if not os.path.isdir(os.path.join(SYS, "class")):
+        say("kite-face: could not read this computer's hardware; face sign-in stays")
+        return 0
+    found = cameras()
+    seen = [c for c in found if c[2]]
+    if seen:
+        say("kite-face: infrared camera found (%s); face sign-in stays" % (seen[0][1] or seen[0][0]))
+        return 0
+    if found and not shutil.which("v4l2-ctl"):
+        say("kite-face: cannot tell what kind of camera this is (v4l2-ctl is missing); face sign-in stays")
+        return 0
+    say("kite-face: no infrared camera; removing face sign-in (Settings > Sign-in options can install it again)")
+    remove(quiet=True)
+    return 0
+
+
+def only_for(name):
+    """The packages that are here only because NAME needed them: what apt
+    would clear away with it, less what apt would clear away anyway. A
+    package that something else only Recommends or Suggests counts as
+    clearable: KiteOS installs no Recommends, so otherwise one pulled in for
+    Howdy alone would stay (iso-codes, 23 MB, kept for a Recommends)."""
+    def cleared(*args):
+        status, text = out("apt-get", "-s", "-q", "-o", "APT::AutoRemove::RecommendsImportant=false",
+                           "-o", "APT::AutoRemove::SuggestsImportant=false", *args, timeout=300)
+        return set(re.findall(r"^(?:Remv|Purg) (\S+)", text, re.M)) if status == 0 else None
+    before, after = cleared("autoremove"), cleared("purge", "--auto-remove", name)
+    return sorted(after - before - {name}) if before is not None and after is not None else []
+
+
+def places():
+    """Where a face is switched on, from kite-signin: ["lock", "login"]."""
+    status, text = out(SIGNIN)
+    return [line.split()[1] for line in text.splitlines()
+            if line.split()[:1] == ["face"] and line.split()[2:3] == ["on"]] if status == 0 else []
+
+
+def tune(pairs):
+    """kite-face set scan-time=8 dark=70 strictness=3.5"""
+    changes = {}
+    for pair in pairs:
+        name, sep, value = pair.partition("=")
+        if not sep or name not in TUNING:
+            say("Unknown setting: %s (scan-time, dark, strictness)" % pair)
+            return 2
+        section, key, low, high, whole = TUNING[name]
+        try:
+            number = int(value) if whole else float(value)
+        except ValueError:
+            number = None
+        if number is None or not low <= number <= high:
+            say("%s takes %s to %s" % (name, low, high))
+            return 2
+        changes.setdefault(section, {})[key] = str(number)
+    if not changes or not set_config(changes):
+        say("Howdy's settings file is missing." if changes else "Nothing to set.")
+        return 1
+    say(tuning_words())
+    return 0
+
+
+def tuning_words():
+    return "Looks for %s s; skips frames darker than %s %%; strictness %s" % (
+        get_config("video", "timeout") or "?", get_config("video", "dark_threshold") or "?",
+        get_config("video", "certainty") or "?")
+
+
+def remove(quiet=False):
+    hush = subprocess.DEVNULL if quiet else None
+    # out of every place first, while the module's path is still known
+    subprocess.run([SIGNIN, "face", "all", "off"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(["pam-auth-update", "--disable", "howdy"], env=ENV, stdout=hush, stderr=subprocess.DEVNULL)
+    name = package()
+    if name == OURS:
+        # KiteOS's own build, and what came to the computer only for it (the
+        # camera library and what that needs: most of the space)
+        extra = only_for(name)
+        rc = subprocess.run(["apt-get", "purge", "-y", "-q", name] + extra, env=ENV, stdout=hush).returncode
+        if rc != 0:
+            say("Face sign-in could not be removed (apt said no); it is switched off everywhere.")
+            return rc
+        shutil.rmtree(ETC, ignore_errors=True)
+        say("Face sign-in is removed%s; every sign-in takes the password."
+            % (", with %d packages only it needed" % len(extra) if extra else ""))
+        return 0
+    rc = subprocess.run(["apt-get", "purge", "-y", name], env=ENV).returncode if name else 0
+    # the library Howdy's installer built outside Debian's packages
+    subprocess.run(["python3", "-m", "pip", "uninstall", "-y", "dlib"],
+                   env=dict(ENV, PIP_BREAK_SYSTEM_PACKAGES="1", PIP_ROOT_USER_ACTION="ignore"),
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    shutil.rmtree(ETC, ignore_errors=True)
+    say("Face sign-in is removed; every sign-in takes the password. The compiler it needed "
+        "(build-essential, cmake) stays: remove it with \"sudo apt autoremove\" if nothing else uses it.")
+    return rc
+
+
+def howdy(*args):
+    """Run Howdy for the person who asked, never asking questions."""
+    who = asker()
+    if not who:
+        say("Whose face? Run this from your own account (not as root itself).")
+        return 1
+    return subprocess.run(["howdy", "-U", who, "-y"] + list(args)).returncode
+
+
+def light():
+    """Switch the camera's infrared light on where it needs telling (kite-ir-light)."""
+    try:
+        subprocess.run([os.environ.get("KITE_IR_LIGHT", "/usr/lib/kite/kite-ir-light")], timeout=10,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def add():
+    # the live session, or a package installed by hand: nobody has told Howdy
+    # which camera yet
+    if get_config("video", "device_path") in ("", "none") and configure(tell=False) != 0:
+        return 1
+    light()
+    return howdy("add")
+
+
+def status():
+    name = package()
+    ready = name is not None
+    say("Face sign-in: %s" % ("installed (Howdy %s%s)" % (VERSION, ", KiteOS's own build" if name == OURS else "")
+                              if ready else "not installed"))
+    if not ready:
+        return 0
+    say("Recognition models: %s" % ("there" if models_there() else "missing (run: sudo /usr/lib/kite/kite-face install)"))
+    cam = infrared()
+    say("Infrared camera: %s" % ("%s (%s)" % (cam[1] or cam[0], cam[0]) if cam else "none found"))
+    say("Howdy uses: %s" % (get_config("video", "device_path") or "none"))
+    who = asker() or ""
+    say("Your face: %s" % ("added" if who and os.path.exists(os.path.join(FACES, who + ".dat")) else "not added yet"))
+    used = places()
+    say("Used for: %s" % (", ".join(PLACE_WORDS.get(p, p) for p in used) if used else
+                          "nothing yet (the password everywhere)"))
+    say(tuning_words())
+    return 0
+
+
+def main(args):
+    if not args or args == ["status"]:
+        return status()
+    simple = {"install": install, "camera": camera, "remove": remove, "trim": trim,
+              "add": add, "clear": lambda: howdy("clear")}
+    if args[0] == "set" and len(args) > 1:
+        action = lambda: tune(args[1:])                 # noqa: E731
+    elif len(args) == 1 and args[0] in simple:
+        action = simple[args[0]]
+    else:
+        print(next(part for part in __doc__.split("\n\n") if part.startswith("  kite-face")), file=sys.stderr)
+        return 2
+    if os.geteuid() != 0:
+        print("kite-face: run it as root (sudo /usr/lib/kite/kite-face %s)" % " ".join(args), file=sys.stderr)
+        return 1
+    if args[0] == "trim":
+        try:                                            # the installer's step: whatever happens, it goes on
+            return trim()
+        except Exception as e:                          # noqa: BLE001
+            say("kite-face: face sign-in left as it is (%s)" % e)
+            return 0
+    if args[0] not in ("install", "remove") and not installed():
+        say("Face sign-in is not installed.")
+        return 1
+    return action()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

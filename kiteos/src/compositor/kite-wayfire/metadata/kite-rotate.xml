@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-rotate">
+		<_short>KiteOS screen turn animation</_short>
+		<_long>When the screen turns (rotation, tablet mode), the old picture turns to the new orientation and fades out while the new one turns into place and fades in, as on a phone or tablet. The shell asks for it just before it turns the screen. Nothing runs between turns.</_long>
+		<category>Effects</category>
+		<option name="duration" type="int">
+			<_short>Duration</_short>
+			<_long>How long the turn takes, in milliseconds.</_long>
+			<default>350</default>
+			<min>100</min>
+			<max>1500</max>
+		</option>
+		<option name="direction" type="int">
+			<_short>Direction</_short>
+			<_long>1 or -1: which way the pictures turn (for a screen whose transform turns the other way).</_long>
+			<default>1</default>
+			<min>-1</min>
+			<max>1</max>
+		</option>
+		<option name="invert_y" type="bool">
+			<_short>Draw the pictures upside down</_short>
+			<_long>For a graphics stack whose copied frames come out upside down.</_long>
+			<default>false</default>
+		</option>
+	</plugin>
+</wayfire>

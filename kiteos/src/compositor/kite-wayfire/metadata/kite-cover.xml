@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-cover">
+		<_short>KiteOS cover</_short>
+		<_long>Keeps a picture over the screen while the desktop or the lock screen is made ready behind it, then fades it away: signing in and out, locking and unlocking. The shell and the lock screen ask for it. Nothing runs in between.</_long>
+		<category>Effects</category>
+	</plugin>
+</wayfire>

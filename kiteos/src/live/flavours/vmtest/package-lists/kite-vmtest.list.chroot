@@ -1,0 +1,13 @@
+# TEST ONLY: the "vmtest" build flavour (KITE_FLAVOUR=vmtest ./build.sh).
+# Copied into live/config only for that build; a release ISO never has it.
+# See docs/TESTING-VMWARE.md.
+#
+# VMware Tools for the guest (vmtoolsd), so "vmrun getGuestIPAddress" works
+open-vm-tools
+# SSH in as root with the build host's public key only
+openssh-server
+# Drive the Wayland desktop from SSH (grim is already on the ISO):
+# wlrctl = virtual pointer (move, click, scroll), wtype = virtual keyboard.
+# Both are what the test rig (tests/rig) uses with the same Wayfire 0.9.
+wlrctl
+wtype

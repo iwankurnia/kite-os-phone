@@ -1,0 +1,595 @@
+#!/usr/bin/python3
+"""kite-safety: the Ctrl+Alt+Delete screen, a way out of a stuck desktop.
+
+  kite-safety                    the safety screen (Ctrl+Alt+Delete)
+  kite-safety --stopped [SECS]   the card kite-shell-guard shows while the
+                                 desktop keeps stopping (SECS: its next try)
+  kite-safety --preview [--stopped]
+                                 the same card in an ordinary window, to look
+                                 at it (no keyboard grab, nothing covered)
+  kite-safety --locked           exit 0 when the screen is locked, 1 when not
+                                 (kite-shell-guard asks before --stopped)
+  kite-safety --help
+
+A card in the middle of the dimmed screen, drawn by this small program of
+its own (started by the compositor's key, [command] binding_safety), so it
+works when the shell (taskbar, Start, the power menu) has stopped
+responding. The choices:
+
+  Task Manager           kite-tasks
+  Restart the desktop    kite-desktop-restart (also when the shell is stuck)
+  Lock                   kite-lock, as Super+L
+  Sign out               logind's terminate-session, as the power menu
+  Restart, Shut down     systemctl reboot / poweroff, as the power menu
+                         (Restart only where logind allows it)
+  Cancel                 or Escape, or a click beside the card
+
+None asks again first, as the power menu does not. One copy at a time: a
+second Ctrl+Alt+Delete while the card is open does nothing. Light, dark or
+mixed mode follows the shell's (kitetheme), Reduce motion drops the fade.
+
+--stopped is the same card with "Try again now" first; it closes itself
+once the shell has been back for 20 seconds (it follows the shell's name on
+the session bus, only while it is open).
+
+Never over the lock screen: the card would take the keyboard from the
+password box and offer its choices behind the lock. While the screen is
+locked (kite-lock's watcher holds $XDG_RUNTIME_DIR/kite/lock-watch.lock, or
+a lock screen owns org.kiteos.Lock on the session bus) it exits at once,
+both ways; Ctrl+Alt+Delete then belongs to kite-lock's own hang check. A
+session bus that does not answer within 2 seconds counts as "not locked",
+so the card still opens when the bus is what is stuck. An open card closes
+itself when a lock screen appears (Super+L, the idle lock).
+
+Costs nothing until the key is pressed: no process runs before, nothing
+stays after.
+"""
+import fcntl
+import os
+import signal
+import subprocess
+import sys
+import threading
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+SHELL_LIB = os.environ.get("KITE_SHELL_LIB", "/usr/lib/kite/shell")
+UI_LIB = os.environ.get("KITE_UI_LIB", "/usr/lib/kite/ui")
+SHARE = os.environ.get("KITE_SHELL_SHARE", "/usr/share/kite/shell")
+STYLES = ("shell.css", "sysdialog.css", "safety.css")
+SHELL_NAME = "org.kiteos.Shell"
+LOCK_NAME = "org.kiteos.Lock"     # kite-lock's lock screen, while it runs
+BUS_WAIT = 2.0                    # seconds the lock question may take before "not known"
+BACK_FOR = 20                     # seconds the shell must stay up before --stopped closes itself
+WIDTH = 400
+
+# (id, icon, title, line under it) of the list, in order.
+TASKS = ("tasks", "utilities-system-monitor-symbolic", "Task Manager", "See what is running and end what is stuck")
+DESKTOP = ("desktop", "view-refresh-symbolic", "Restart the desktop",
+           "The taskbar and Start start again; your apps stay open")
+LOCK = ("lock", "system-lock-screen-symbolic", "Lock", "Only your password opens it again")
+SIGN_OUT = ("signout", "system-log-out-symbolic", "Sign out", "Closes all your apps")
+RETRY = ("retry", "view-refresh-symbolic", "Try again now", "Start the taskbar and Start again")
+TERMINAL = ("terminal", "utilities-terminal-symbolic", "Terminal", "Ctrl+Alt+T also opens one")
+# The power choices along the bottom (ids of kiteshell.power.CHOICES).
+POWER = ("reboot", "poweroff")
+
+COMMANDS = {
+    "tasks": ["kite-tasks"],
+    "desktop": ["kite-desktop-restart"],
+    "retry": ["kite-desktop-restart"],
+    "lock": ["kite-lock"],
+    "terminal": ["kite-terminal"],
+    "reboot": ["systemctl", "reboot"],
+    "poweroff": ["systemctl", "poweroff"],
+}
+
+for path in (UI_LIB, SHELL_LIB, HERE):
+    if os.path.isdir(path) and path not in sys.path:
+        sys.path.insert(0, path)
+
+
+def log(text):
+    print("kite-safety: %s" % text, file=sys.stderr, flush=True)
+
+
+# ------------------------------------------------------------ the logic --
+def rows(stopped=False):
+    """The list's choices for the mode."""
+    if stopped:
+        return [RETRY, TASKS, TERMINAL, SIGN_OUT]
+    return [TASKS, DESKTOP, LOCK, SIGN_OUT]
+
+
+def heading(stopped=False, seconds=None):
+    """(title, line under it)."""
+    if stopped:
+        when = ("in about %d seconds" % seconds) if seconds else "shortly"
+        return ("The desktop keeps stopping",
+                "KiteOS will start the taskbar again %s. Your apps are still open." % when)
+    return ("What do you want to do?", "These work even when the desktop is not responding.")
+
+
+def power_choices(can):
+    """[(id, icon, label, command)] for the bottom row, from logind's
+    answers as the power menu takes them (Shut down always, Restart where
+    it may)."""
+    try:
+        from kiteshell import power
+        offered = power.choices(can)
+    except Exception as e:                    # the shell's module is missing: both
+        log("power choices: %s" % e)
+        offered = [("poweroff", "system-shutdown-symbolic", "Shut down", COMMANDS["poweroff"]),
+                   ("reboot", "system-reboot-symbolic", "Restart", COMMANDS["reboot"])]
+    by_id = {c[0]: c for c in offered}
+    return [by_id[i] for i in POWER if i in by_id]
+
+
+def command_for(choice):
+    """The command a choice runs, or None (Sign out and Cancel are done here)."""
+    return COMMANDS.get(choice)
+
+
+def runtime_dir():
+    return os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
+
+
+def lock_path():
+    return os.path.join(runtime_dir(), "kite", "safety.lock")
+
+
+def watch_lock_path():
+    """The lock kite-lock's watcher holds for as long as the screen is locked
+    (kite-lock: hold_watch_lock())."""
+    return os.path.join(runtime_dir(), "kite", "lock-watch.lock")
+
+
+def watcher_holds(path=None):
+    """True while kite-lock's watcher runs (the screen is locked or being
+    locked). Needs no bus; the kernel lets the lock go however the watcher
+    ends."""
+    try:
+        fd = os.open(path or watch_lock_path(), os.O_RDONLY | os.O_CLOEXEC)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)                          # and with it the shared lock just taken
+    return False
+
+
+def lock_screen_running(wait=BUS_WAIT):
+    """Does a lock screen own org.kiteos.Lock? True / False, or None when
+    the session bus does not tell within WAIT seconds (asked in a thread of
+    its own, so a stuck bus cannot hold this program up). A lock screen that
+    owns the name but hangs still counts: the name is all that is asked."""
+    answer = {}
+
+    def ask():
+        try:
+            from gi.repository import Gio, GLib
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            reply = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                                  "NameHasOwner", GLib.Variant("(s)", (LOCK_NAME,)),
+                                  GLib.VariantType.new("(b)"), Gio.DBusCallFlags.NONE,
+                                  int(wait * 1000), None)
+            answer["owned"] = bool(reply.unpack()[0])
+        except Exception as e:                # noqa: BLE001 - no bus: not known
+            answer["error"] = e
+    worker = threading.Thread(target=ask, name="lock-question", daemon=True)
+    worker.start()
+    worker.join(wait)
+    return answer.get("owned")
+
+
+def screen_locked(holds=watcher_holds, running=lock_screen_running):
+    """True while the screen is locked (or being locked or unlocked). Not
+    known (no bus, a bus that does not answer, no watcher lock) is "not
+    locked": the card is the way out of a stuck desktop and must open then."""
+    if holds():
+        return True
+    return running() is True
+
+
+def only_copy():
+    """Hold the one-copy lock for the life of the process; None when another
+    copy has it."""
+    path = lock_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    except OSError as e:
+        log("no lock file (%s); going on" % e)
+        return -1
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        return None
+    return fd
+
+
+def compositor_pid():
+    """The compositor's process, asked of its own socket (as quick settings)."""
+    import socket
+    import struct
+    try:
+        from kiteshell import wf
+        path = wf.socket_path()
+    except Exception:
+        path = None
+    if not path:
+        return None
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(1.0)
+            s.connect(path)
+            raw = s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+            pid, uid, _gid = struct.unpack("3i", raw)
+    except OSError:
+        return None
+    return pid if pid > 1 and uid == os.getuid() else None
+
+
+def sign_out(run=subprocess.run):
+    """End the session as the power menu does (logind, else the compositor),
+    telling kite-shell-guard first not to start the shell again."""
+    marked = None
+    try:
+        from kiteshell import app as shell_app
+        if shell_app.mark_ending():
+            marked = shell_app.ending_path()
+    except Exception as e:
+        log("ending mark: %s" % e)
+    try:
+        from kiteshell import cover
+        cover.goodbye()
+        cover.last()
+    except Exception as e:
+        log("cover: %s" % e)
+    sid = os.environ.get("XDG_SESSION_ID")
+    if sid:
+        try:
+            if run(["loginctl", "terminate-session", sid], stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=5).returncode == 0:
+                return True
+        except (OSError, subprocess.SubprocessError) as e:
+            log("loginctl: %s" % e)
+    pid = compositor_pid()
+    if pid:
+        try:
+            os.kill(pid, signal.SIGTERM)
+            return True
+        except OSError as e:
+            log("sign out: %s" % e)
+    if marked:                                # nothing ended: the shell must still come back after a crash
+        try:
+            os.unlink(marked)
+        except OSError:
+            pass
+    return False
+
+
+def spawn(cmd):
+    try:
+        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+        return True
+    except OSError as e:
+        log("%s: %s" % (cmd[0], e))
+        return False
+
+
+def logind_can():
+    """logind's CanReboot / CanPowerOff answers ({} without the system bus)."""
+    answers = {}
+    try:
+        from gi.repository import Gio, GLib
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    except Exception:
+        return answers
+    for name in ("CanPowerOff", "CanReboot"):
+        try:
+            reply = bus.call_sync("org.freedesktop.login1", "/org/freedesktop/login1",
+                                  "org.freedesktop.login1.Manager", name, None, GLib.VariantType.new("(s)"),
+                                  Gio.DBusCallFlags.NONE, 1000, None)
+            answers[name] = reply.unpack()[0]
+        except Exception:
+            pass
+    return answers
+
+
+# --------------------------------------------------------------- the card --
+class Safety:
+    def __init__(self, stopped=False, seconds=None, preview=False):
+        self.stopped = stopped
+        self.seconds = seconds
+        self.preview = preview
+        self.window = None
+        self.watch = 0
+        self.lock_watch = 0
+        self.back_timer = 0
+        self.tick = 0
+        self.started = 0
+
+    def build(self):
+        import gi
+        gi.require_version("Gdk", "3.0")
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gdk, Gtk
+        from kiteshell import sysdialog
+
+        win = Gtk.Window(title="Safety options")
+        win.set_decorated(self.preview)
+        for name in ("kite-dialog-window", "kite-safety-window"):
+            win.get_style_context().add_class(name)
+        visual = win.get_screen().get_rgba_visual()
+        if visual is not None and not self.preview:
+            win.set_visual(visual)
+        if not self.preview:
+            gi.require_version("GtkLayerShell", "0.1")
+            from gi.repository import GtkLayerShell
+            GtkLayerShell.init_for_window(win)
+            GtkLayerShell.set_namespace(win, "kite-safety")
+            GtkLayerShell.set_layer(win, GtkLayerShell.Layer.OVERLAY)
+            for edge in (GtkLayerShell.Edge.LEFT, GtkLayerShell.Edge.RIGHT,
+                         GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM):
+                GtkLayerShell.set_anchor(win, edge, True)
+            GtkLayerShell.set_exclusive_zone(win, -1)              # over the taskbar too
+            GtkLayerShell.set_keyboard_mode(win, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+        else:
+            win.set_default_size(760, 620)
+        win.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.KEY_PRESS_MASK)
+        win.connect("key-press-event", self.on_key)
+        win.connect("button-press-event", lambda *_a: (self.cancel(), True)[1])
+        win.connect("delete-event", lambda *_a: (self.cancel(), True)[1])
+
+        catcher = Gtk.EventBox(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        catcher.set_visible_window(False)
+        catcher.connect("button-press-event", lambda *_a: True)   # a press on the card is not "beside"
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        for name in ("kite-dialog-card", "kite-safety"):
+            card.get_style_context().add_class(name)
+        card.set_size_request(WIDTH, -1)
+        title, sub = heading(self.stopped, self.seconds)
+        head = Gtk.Box(spacing=14)
+        icon = Gtk.Image.new_from_icon_name("dialog-warning-symbolic" if self.stopped else "kite-start",
+                                            Gtk.IconSize.DIALOG)
+        icon.set_pixel_size(36)
+        icon.set_valign(Gtk.Align.START)
+        icon.get_style_context().add_class("kite-dialog-icon")
+        head.pack_start(icon, False, False, 0)
+        head.pack_start(sysdialog.heading(title, sub), True, True, 0)
+        card.pack_start(head, False, False, 0)
+
+        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.first = None
+        for cid, icon_name, label, line in rows(self.stopped):
+            button = self.row(cid, icon_name, label, line)
+            column.pack_start(button, False, False, 0)
+            self.first = self.first or button
+        card.pack_start(column, False, False, 0)
+
+        foot = Gtk.Box(spacing=8)
+        for cid, icon_name, label, _cmd in power_choices({} if self.preview else logind_can()):
+            button = Gtk.Button()
+            inner = Gtk.Box(spacing=8)
+            image = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.BUTTON)
+            image.set_pixel_size(16)
+            inner.pack_start(image, False, False, 0)
+            inner.pack_start(Gtk.Label(label=label), False, False, 0)
+            button.add(inner)
+            for name in ("kite-dialog-button", "kite-safety-power"):
+                button.get_style_context().add_class(name)
+            button.connect("clicked", lambda _b, c=cid: self.choose(c))
+            foot.pack_start(button, False, False, 0)
+        cancel = sysdialog.button("Close" if self.stopped else "Cancel")
+        cancel.connect("clicked", lambda *_a: self.cancel())
+        foot.pack_end(cancel, False, False, 0)
+        card.pack_start(foot, False, False, 0)
+
+        catcher.add(card)
+        win.add(catcher)
+        self.window = win
+        return win
+
+    def row(self, cid, icon_name, label, line):
+        from gi.repository import Gtk
+        button = Gtk.Button()
+        for name in ("kite-dialog-button", "kite-safety-choice"):
+            button.get_style_context().add_class(name)
+        inner = Gtk.Box(spacing=12)
+        image = Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.LARGE_TOOLBAR)
+        image.set_pixel_size(20)
+        inner.pack_start(image, False, False, 0)
+        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, valign=Gtk.Align.CENTER)
+        title = Gtk.Label(label=label, xalign=0)
+        title.get_style_context().add_class("kite-safety-choice-title")
+        words.pack_start(title, False, False, 0)
+        if line:
+            sub = Gtk.Label(label=line, xalign=0, wrap=True, max_width_chars=46)
+            sub.get_style_context().add_class("kite-safety-choice-sub")
+            words.pack_start(sub, False, False, 0)
+        inner.pack_start(words, True, True, 0)
+        button.add(inner)
+        button.connect("clicked", lambda _b: self.choose(cid))
+        return button
+
+    def present(self):
+        from gi.repository import GLib
+        self.window.set_opacity(0.0)
+        self.window.show_all()
+        self.window.present()
+        if self.first is not None:
+            self.first.grab_focus()
+            GLib.idle_add(lambda: (self.first.grab_focus(), False)[1])     # again once mapped
+        reduced = False
+        try:
+            from kiteshell import motion
+            reduced = motion.reduced()
+        except Exception:
+            pass
+        if reduced:
+            self.window.set_opacity(1.0)
+        else:
+            self.tick = self.window.add_tick_callback(self.fade)
+        if self.stopped:
+            self.follow_shell()
+        if not self.preview:
+            self.follow_lock()
+
+    def fade(self, _widget, clock):
+        now = clock.get_frame_time()
+        if not self.started:
+            self.started = now
+        t = min(1.0, (now - self.started) / 120000.0)
+        self.window.set_opacity(1.0 - (1.0 - t) * (1.0 - t))
+        if t >= 1.0:
+            self.tick = 0
+            return False
+        return True
+
+    # -- never over the lock screen: close when one appears
+    def follow_lock(self):
+        from gi.repository import Gio
+        self.lock_watch = Gio.bus_watch_name(Gio.BusType.SESSION, LOCK_NAME, Gio.BusNameWatcherFlags.NONE,
+                                             self.on_lock_appeared, None)
+
+    def on_lock_appeared(self, *_a):
+        log("the screen is being locked: closing")
+        self.close()
+
+    # -- --stopped: close once the shell has stayed up
+    def follow_shell(self):
+        from gi.repository import Gio
+        self.watch = Gio.bus_watch_name(Gio.BusType.SESSION, SHELL_NAME, Gio.BusNameWatcherFlags.NONE,
+                                        self.on_shell_back, self.on_shell_gone)
+
+    def on_shell_back(self, *_a):
+        from gi.repository import GLib
+        if not self.back_timer:
+            self.back_timer = GLib.timeout_add_seconds(BACK_FOR, self.on_back_long_enough)
+
+    def on_shell_gone(self, *_a):
+        from gi.repository import GLib
+        if self.back_timer:
+            GLib.source_remove(self.back_timer)
+            self.back_timer = 0
+
+    def on_back_long_enough(self):
+        self.back_timer = 0
+        self.close()
+        return False
+
+    # -- choices
+    def on_key(self, _win, event):
+        from gi.repository import Gdk
+        if event.keyval == Gdk.KEY_Escape:
+            self.cancel()
+            return True
+        return False
+
+    def choose(self, cid):
+        self.close()                  # the keyboard and the screen are given back first
+        if cid == "signout":
+            sign_out()
+            return
+        cmd = command_for(cid)
+        if cmd and not self.preview:
+            spawn(cmd)
+        elif cmd:
+            log("preview: would run %s" % " ".join(cmd))
+
+    def cancel(self):
+        self.close()
+
+    def close(self):
+        from gi.repository import Gio, Gtk
+        if self.watch:
+            Gio.bus_unwatch_name(self.watch)
+            self.watch = 0
+        if self.lock_watch:
+            Gio.bus_unwatch_name(self.lock_watch)
+            self.lock_watch = 0
+        self.on_shell_gone()
+        if self.window is not None:
+            if self.tick:
+                self.window.remove_tick_callback(self.tick)
+                self.tick = 0
+            self.window.destroy()
+            self.window = None
+            display = None
+            try:
+                from gi.repository import Gdk
+                display = Gdk.Display.get_default()
+            except Exception:
+                pass
+            if display is not None:
+                display.sync()        # the surface is gone before anything new starts
+        if Gtk.main_level():
+            Gtk.main_quit()
+
+
+def load_look():
+    """The shell's style sheets and its light / dark / mixed mode."""
+    try:
+        from kiteshell import app as shell_app, sysdialog
+        shell_app.load_styles(STYLES, SHARE)
+        sysdialog._styled = True
+    except Exception as e:
+        log("style: %s" % e)
+    try:
+        import kitetheme
+        kitetheme.follow("shell")
+    except Exception as e:                    # light, then
+        log("theme mode: %s: %s" % (type(e).__name__, e))
+
+
+def main(args):
+    if args and args[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    # Its own process name, not python3: earlyoom's --avoid list, Task Manager and pgrep -x match it.
+    try:
+        from kiteshell import procname
+        procname.set_name("kite-safety")
+    except Exception:                           # noqa: BLE001 - called python3 then
+        pass
+    preview = "--preview" in args
+    args = [a for a in args if a != "--preview"]
+    if args and args[0] == "--locked":
+        return 0 if screen_locked() else 1
+    stopped, seconds = False, None
+    if args and args[0] == "--stopped":
+        stopped = True
+        if len(args) > 1 and args[1].isdigit():
+            seconds = int(args[1])
+    elif args:
+        log("unknown option %s (see --help)" % args[0])
+        return 2
+    if not preview and screen_locked():
+        log("the screen is locked: not shown over the lock screen")
+        return 0
+    held = only_copy() if not preview else -1
+    if held is None:
+        return 0                      # the card is open already
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+    if not Gtk.init_check(sys.argv)[0]:
+        log("no display")
+        return 1
+    load_look()
+    safety = Safety(stopped, seconds, preview)
+    safety.build()
+    safety.present()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

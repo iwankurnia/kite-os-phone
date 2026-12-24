@@ -1,0 +1,350 @@
+#!/usr/bin/python3
+"""kite-auth-overlay: the sign-in card. When an administrator task tries
+your face or your fingerprint, a small card comes down from the top of the
+screen, the way macOS shows Touch ID: a ring turns round a face (or a
+fingerprint) while KiteOS looks, then it closes into a green tick ("It's
+you") or goes red and shakes ("Not recognised: type your password"), and the
+card fades away.
+
+It is started on request by the session's D-Bus (org.kiteos.AuthOverlay,
+/usr/share/dbus-1/services), told what to show by kite-auth-notice from the
+sign-in itself (the actions "show", "ok" and "fail" on that name), and goes
+away again a few seconds after the card: nothing stays running, and it only
+draws while the card is on screen.
+
+  kite-auth-overlay show face|fingerprint "who is asking" SECONDS
+  kite-auth-overlay ok | fail
+  kite-auth-overlay demo        (the three states one after another)
+
+The card takes no clicks and no keys (they go to whatever is under it), so
+it can never get between you and the password prompt.
+"""
+import math
+import sys
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango, PangoCairo  # noqa: E402
+import cairo  # noqa: E402
+
+W, H, PAD = 430, 92, 14                 # the card, and room round it for its shadow
+BLUE, GREEN, RED = (0.10, 0.45, 0.91), (0.20, 0.66, 0.33), (0.85, 0.19, 0.15)
+TEXT = {
+    "face": ("Look at the camera", "Look at the camera, or type your password"),
+    "fingerprint": ("Touch the fingerprint reader", "Touch the reader, or type your password"),
+}
+FRAME_MS = 16
+ENTER, LEAVE, SETTLE, SHAKE = 0.15, 0.15, 0.45, 0.45   # seconds (KiteOS: come and go in 150 ms)
+AFTER_OK, AFTER_FAIL = 0.9, 1.6         # how long the result stays
+
+
+def ease(t):
+    t = max(0.0, min(1.0, t))
+    return 1 - (1 - t) ** 3
+
+
+def layer_shell():
+    """GtkLayerShell on a Wayland desktop, else None (an X11 desktop)."""
+    if type(Gdk.Display.get_default()).__name__ not in ("WaylandDisplay", "GdkWaylandDisplay"):
+        return None
+    try:
+        gi.require_version("GtkLayerShell", "0.1")
+        from gi.repository import GtkLayerShell
+    except (ValueError, ImportError):
+        return None
+    return GtkLayerShell if GtkLayerShell.is_supported() else None
+
+
+class Card(Gtk.Window):
+    def __init__(self):
+        # not one of the application's windows: a window, even a hidden one,
+        # would keep the program running for ever
+        self.layer = layer_shell()
+        # Wayland: a surface of the compositor's top layer, at the top in
+        # the middle, that never takes the keyboard (layer shell, namespace
+        # kite-osd like the volume pop-up). X11: a pop-up window moved there.
+        super().__init__(type=Gtk.WindowType.TOPLEVEL if self.layer else Gtk.WindowType.POPUP)
+        if self.layer:
+            self.layer.init_for_window(self)
+            self.layer.set_namespace(self, "kite-osd")
+            self.layer.set_layer(self, self.layer.Layer.OVERLAY)
+            self.layer.set_anchor(self, self.layer.Edge.TOP, True)
+            self.layer.set_margin(self, self.layer.Edge.TOP, 18 - PAD)
+            self.layer.set_exclusive_zone(self, -1)
+            self.layer.set_keyboard_mode(self, self.layer.KeyboardMode.NONE)
+        self.set_app_paintable(True)
+        self.set_decorated(False)
+        self.set_keep_above(True)
+        self.set_accept_focus(False)
+        self.set_type_hint(Gdk.WindowTypeHint.NOTIFICATION)
+        self.set_size_request(W + 2 * PAD, H + 2 * PAD)
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+        self.set_default_size(W + 2 * PAD, H + 2 * PAD)
+        self.connect("draw", self.on_draw)
+        self.connect("realize", self.on_realize)
+        self.method, self.who, self.state = "face", "", "idle"
+        self.started = self.changed = 0.0
+        self.deadline = 0.0
+        self.tick = 0
+        self.accent = BLUE
+
+    def on_realize(self, *_):
+        # every click and key goes to what is under the card
+        self.input_shape_combine_region(cairo.Region())
+        found, colour = self.get_style_context().lookup_color("theme_selected_bg_color")
+        if found:
+            self.accent = (colour.red, colour.green, colour.blue)
+
+    def now(self):
+        return GLib.get_monotonic_time() / 1e6
+
+    def place(self):
+        if self.layer:
+            return                      # the compositor places it (anchored to the top)
+        display = Gdk.Display.get_default()
+        monitor = display.get_primary_monitor() or display.get_monitor(0)
+        area = monitor.get_geometry()
+        self.move(area.x + (area.width - W) // 2 - PAD, area.y + 18)
+
+    def show_card(self, method, who, seconds):
+        self.method = method if method in TEXT else "face"
+        self.who = who
+        self.state = "scanning"
+        self.started = self.changed = self.now()
+        self.deadline = self.started + max(2, seconds) + 0.8
+        self.place()
+        self.show_all()
+        if not self.tick:
+            self.tick = GLib.timeout_add(FRAME_MS, self.on_tick)
+
+    def result(self, good):
+        if self.state != "scanning":
+            return
+        self.state = "ok" if good else "fail"
+        self.changed = self.now()
+
+    def on_tick(self):
+        t = self.now()
+        if self.state == "scanning" and t > self.deadline:
+            self.state, self.changed = "leaving", t     # nobody said: just go
+        elif self.state == "ok" and t - self.changed > SETTLE + AFTER_OK:
+            self.state, self.changed = "leaving", t
+        elif self.state == "fail" and t - self.changed > SHAKE + AFTER_FAIL:
+            self.state, self.changed = "leaving", t
+        elif self.state == "leaving" and t - self.changed > LEAVE:
+            self.state = "idle"
+            self.hide()
+            self.tick = 0
+            return False
+        self.queue_draw()
+        return True
+
+    # --- drawing ---------------------------------------------------------------
+
+    def on_draw(self, _widget, cr):
+        t = self.now()
+        cr.set_operator(cairo.OPERATOR_CLEAR)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        alpha = ease((t - self.started) / ENTER)
+        drop = (1 - alpha) * -16
+        if self.state == "leaving":
+            alpha = 1 - ease((t - self.changed) / LEAVE)
+            drop = (1 - alpha) * -10
+        shake = 0.0
+        if self.state == "fail":
+            s = (t - self.changed) / SHAKE
+            if s < 1:
+                shake = math.sin(s * math.pi * 6) * 9 * (1 - s)
+        cr.translate(PAD + shake, PAD + drop)
+        # soft shadow, then the card
+        for i, a in enumerate((0.030, 0.045, 0.060)):
+            self.rounded(cr, -6 + 2 * i, -3 + 2 * i, W + 12 - 4 * i, H + 12 - 4 * i, 14 - 2 * i)
+            cr.set_source_rgba(0, 0, 0, a * alpha)
+            cr.fill()
+        self.rounded(cr, 0, 0, W, H, 8)          # KiteOS: notification cards have 8 px corners
+        cr.set_source_rgba(0.985, 0.985, 0.99, 0.97 * alpha)
+        cr.fill_preserve()
+        cr.set_source_rgba(0, 0, 0, 0.10 * alpha)
+        cr.set_line_width(1)
+        cr.stroke()
+        self.ring(cr, 46, H / 2, t, alpha)
+        title, sub = self.words()
+        self.text(cr, title, 92, 22, "Inter Semi-Bold 11", (0.10, 0.10, 0.12, alpha))
+        self.text(cr, sub, 92, 47, "Inter 10", (0.10, 0.10, 0.12, 0.62 * alpha))
+        return False
+
+    def words(self):
+        if self.state == "ok" or (self.state == "leaving" and self.was == "ok"):
+            return "It's you", "Signed in with your %s" % ("face" if self.method == "face" else "finger")
+        if self.state == "fail" or (self.state == "leaving" and self.was == "fail"):
+            return "Not recognised", "Type your password"
+        short, whole = TEXT[self.method]
+        return ("%s wants to check it is you" % self.who, whole) if self.who else (short, "or type your password")
+
+    @property
+    def was(self):
+        return getattr(self, "_was", "scanning")
+
+    def ring(self, cr, cx, cy, t, alpha):
+        r = 26
+        cr.set_line_width(3.2)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_source_rgba(0, 0, 0, 0.08 * alpha)
+        cr.arc(cx, cy, r, 0, 2 * math.pi)
+        cr.stroke()
+        if self.state in ("ok", "fail"):
+            self._was = self.state
+        state = self.state if self.state != "leaving" else self.was
+        if state == "scanning":
+            turn = (t - self.started) * 2 * math.pi / 1.15
+            sweep = math.pi * (0.55 + 0.35 * math.sin((t - self.started) * 2.6))
+            cr.set_source_rgba(*self.accent, alpha)
+            cr.arc(cx, cy, r, turn, turn + sweep)
+            cr.stroke()
+            pulse = 0.72 + 0.28 * (0.5 + 0.5 * math.sin((t - self.started) * 4.2))
+            self.glyph(cr, cx, cy, (0.10, 0.10, 0.12, pulse * alpha))
+            return
+        k = ease((t - self.changed) / SETTLE) if self.state != "leaving" else 1.0
+        colour = GREEN if state == "ok" else RED
+        cr.set_source_rgba(*colour, alpha)
+        cr.arc(cx, cy, r, -math.pi / 2, -math.pi / 2 + 2 * math.pi * k)
+        cr.stroke()
+        cr.set_line_width(3.4)
+        if state == "ok":                               # the tick draws itself
+            points = [(cx - 10, cy + 1), (cx - 3, cy + 8), (cx + 11, cy - 8)]
+            self.path_part(cr, points, k)
+        else:                                           # a cross
+            self.path_part(cr, [(cx - 8, cy - 8), (cx + 8, cy + 8)], min(1, k * 2))
+            self.path_part(cr, [(cx + 8, cy - 8), (cx - 8, cy + 8)], max(0, k * 2 - 1))
+
+    def glyph(self, cr, cx, cy, colour):
+        cr.set_source_rgba(*colour)
+        cr.set_line_width(2.2)
+        if self.method == "fingerprint":
+            for i, radius in enumerate((4, 8, 12)):
+                cr.arc(cx, cy + 3, radius, math.pi * (1.05 - 0.03 * i), math.pi * (1.95 + 0.03 * i))
+                cr.stroke()
+            cr.move_to(cx, cy + 3)
+            cr.line_to(cx, cy + 11)
+            cr.stroke()
+            return
+        for dx in (-6, 6):                              # eyes
+            cr.move_to(cx + dx, cy - 7)
+            cr.line_to(cx + dx, cy - 3)
+            cr.stroke()
+        cr.move_to(cx + 1, cy - 5)                      # nose
+        cr.line_to(cx + 1, cy + 2)
+        cr.line_to(cx - 2, cy + 2)
+        cr.stroke()
+        cr.arc(cx, cy + 3, 8, math.pi * 0.2, math.pi * 0.8)     # mouth
+        cr.stroke()
+
+    @staticmethod
+    def path_part(cr, points, part):
+        """Stroke the first `part` (0..1) of a line through these points."""
+        if part <= 0:
+            return
+        lengths = [math.dist(a, b) for a, b in zip(points, points[1:])]
+        left = sum(lengths) * min(1.0, part)
+        cr.move_to(*points[0])
+        for (a, b), length in zip(zip(points, points[1:]), lengths):
+            if left <= 0:
+                break
+            f = min(1.0, left / length)
+            cr.line_to(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f)
+            left -= length
+        cr.stroke()
+
+    @staticmethod
+    def rounded(cr, x, y, w, h, r):
+        cr.new_sub_path()
+        cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+        cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+        cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+        cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+        cr.close_path()
+
+    @staticmethod
+    def text(cr, words, x, y, font, colour):
+        layout = PangoCairo.create_layout(cr)
+        layout.set_font_description(Pango.FontDescription(font))
+        layout.set_width((W - x - 16) * Pango.SCALE)
+        layout.set_ellipsize(Pango.EllipsizeMode.END)
+        layout.set_text(words, -1)
+        cr.set_source_rgba(*colour)
+        cr.move_to(x, y)
+        PangoCairo.show_layout(cr, layout)
+
+
+class Overlay(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.kiteos.AuthOverlay", flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.card = None
+        self.set_inactivity_timeout(4000)
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        try:                        # KiteOS's own window: not the theme's controls for other apps
+            sys.path.append("/usr/lib/kite/ui")
+            import kitetheme
+            kitetheme.mark_own()
+        except Exception as e:
+            print("kite-auth-overlay: kitetheme: %s" % e, flush=True)
+        self.card = Card()
+        self.card.connect("hide", lambda *_: self.release_later())
+        self.held = False
+        show = Gio.SimpleAction.new("show", GLib.VariantType.new("(ssi)"))
+        show.connect("activate", lambda _a, p: self.do_show(*p.unpack()))
+        self.add_action(show)
+        for name, good in (("ok", True), ("fail", False)):
+            action = Gio.SimpleAction.new(name, None)
+            action.connect("activate", lambda _a, _p, g=good: self.card.result(g))
+            self.add_action(action)
+
+    def release_later(self):
+        if self.held:
+            self.held = False
+            self.release()
+
+    def do_command_line(self, command_line):
+        args = command_line.get_arguments()[1:]
+        if args[:1] == ["show"] and len(args) >= 2:
+            seconds = int(args[3]) if len(args) > 3 and args[3].isdigit() else 5
+            if not self.held:
+                self.held = True
+                self.hold()
+            self.card.show_card(args[1], args[2] if len(args) > 2 else "", seconds)
+        elif args in (["ok"], ["fail"]):
+            self.card.result(args[0] == "ok")
+        elif args == ["demo"]:
+            self.demo()
+        elif not args:
+            pass                                        # started as a service: wait to be told
+        else:
+            command_line.printerr(__doc__.split("\n\n")[2] + "\n")
+            return 2
+        return 0
+
+    def demo(self):
+        """Face recognised, face not recognised, a fingerprint: one after another."""
+        steps = [(0, lambda: self.do_show("face", "sudo in a terminal", 6)), (2600, lambda: self.card.result(True)),
+                 (5200, lambda: self.do_show("face", "An administrator task", 6)), (8000, lambda: self.card.result(False)),
+                 (11800, lambda: self.do_show("fingerprint", "sudo in a terminal", 6)), (14200, lambda: self.card.result(True))]
+        self.hold()                                     # stay for the whole demo, gaps included
+        for delay, step in steps + [(16500, self.release)]:
+            GLib.timeout_add(delay, lambda s=step: (s(), False)[1])
+
+    def do_show(self, method, who, seconds):
+        if not self.held:
+            self.held = True
+            self.hold()
+        self.card.show_card(method, who, seconds)
+
+
+if __name__ == "__main__":
+    sys.exit(Overlay().run(sys.argv))

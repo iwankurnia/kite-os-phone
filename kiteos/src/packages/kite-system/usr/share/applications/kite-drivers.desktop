@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Drivers
+Comment=The firmware this computer's hardware needs; add more from the KiteOS USB stick
+Exec=/usr/sbin/kite-drivers --window
+Icon=kite-drivers
+Categories=Settings;HardwareSettings;X-XFCE-SettingsDialog;X-XFCE-HardwareSettings;
+Keywords=driver;firmware;wifi;bluetooth;graphics;sound;hardware;usb;
+OnlyShowIn=XFCE;KiteOS;
+Terminal=false
+StartupNotify=true

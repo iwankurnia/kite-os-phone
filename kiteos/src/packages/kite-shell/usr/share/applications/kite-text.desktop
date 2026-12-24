@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Text Editor
+GenericName=Text Editor
+Comment=Write and edit plain text and code
+Exec=kite-text %F
+Icon=kite-text
+Terminal=false
+StartupNotify=true
+StartupWMClass=kite-text
+Categories=Utility;TextEditor;
+Keywords=notes;code;write;edit;
+MimeType=text/plain;text/x-python;text/x-shellscript;text/markdown;text/x-csrc;text/x-chdr;text/x-c++src;application/json;application/xml;text/html;text/css;application/x-shellscript;

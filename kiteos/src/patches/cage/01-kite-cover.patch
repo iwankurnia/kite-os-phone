@@ -1,0 +1,863 @@
+Description: A picture with a spinner behind the client, from the first frame (KITE_COVER)
+ Cage shows black from its first commit until its client has drawn, on a login
+ screen a second or more, and once more for a frame when the client has ended.
+ With the environment variable KITE_COVER, a pattern such as
+ /var/cache/kite-cover/login-%ux%u.cover, an output that has a file of its size
+ (as it is seen: after its transform) shows the picture in it below all
+ windows, already in the commit that switches the output on. Its spinner turns,
+ and the pointer is hidden, until a client maps a window; the picture is freed
+ when the windows hide it. After the client's last window nothing more is
+ drawn, so what was on the screen last stays until the next program draws.
+ .
+ The picture is made of scene nodes cut at the pixels where wlroots puts the
+ edges of logical coordinates, so it is 1:1 at every scale: the login screen
+ changes the scale while the picture is up. Every output has its own, also one
+ that is plugged in later.
+ .
+ Without the variable cage does what Debian's does. kite-cover-file.h is a copy
+ of compositor/kite-wayfire/src/kite-cover-file.h in KiteOS's source: change
+ both.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-22
+
+--- a/cage.c
++++ b/cage.c
+@@ -51,6 +51,7 @@
+ #include <wlr/xwayland.h>
+ #endif
+ 
++#include "cover.h"
+ #include "idle_inhibit_v1.h"
+ #include "output.h"
+ #include "seat.h"
+@@ -361,6 +362,7 @@ main(int argc, char *argv[])
+ 	}
+ 
+ 	server.scene_output_layout = wlr_scene_attach_output_layout(server.scene, server.output_layout);
++	cover_init(&server);
+ 
+ 	struct wlr_compositor *compositor = wlr_compositor_create(server.wl_display, 6, server.renderer);
+ 	if (!compositor) {
+--- /dev/null
++++ b/cover.c
+@@ -0,0 +1,498 @@
++/*
++ * Cage: A Wayland kiosk.
++ *
++ * KiteOS: a picture behind the client, from the very first frame.
++ *
++ * KITE_COVER names files by screen size, "/dir/name-%ux%u.cover"
++ * (kite-cover-file.h). An output that has a file of its size shows it, with
++ * its spinner running, below all windows. Without the variable everything
++ * here does nothing; without a sane file of the right size that output is as
++ * in plain Cage.
++ *
++ *  - The first frame is the picture: wlroots attaches an empty, black buffer
++ *    to a commit that switches an output on or changes its mode, unless there
++ *    is one already. cover_commit() draws the scene into that commit.
++ *  - The spinner turns, and the pointer is hidden, until a client has mapped
++ *    a window, which it can only do with a buffer. The picture itself goes
++ *    as soon as nothing of it is seen on its output any more: wlroots' scene
++ *    works that out anyway, from the windows' opaque regions.
++ *  - Once the client's last window is gone nothing more is drawn. What was on
++ *    the screen last stays there until the next program draws.
++ *
++ * The picture is in pixels, the scene in logical coordinates, and the login
++ * screen changes the scale while the picture is up. A scene node covers the
++ * pixels from round(x * scale) to round((x + width) * scale). So each part is
++ * cut out of the picture at the pixels where a logical coordinate falls, a
++ * pixel or two more than asked for, and is never enlarged or reduced.
++ */
++
++#define _POSIX_C_SOURCE 200809L
++
++#include <drm_fourcc.h>
++#include <math.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++#include <wayland-server-core.h>
++#include <wlr/interfaces/wlr_buffer.h>
++#include <wlr/types/wlr_buffer.h>
++#include <wlr/types/wlr_output.h>
++#include <wlr/types/wlr_output_layout.h>
++#include <wlr/types/wlr_scene.h>
++#include <wlr/util/box.h>
++#include <wlr/util/log.h>
++#include <wlr/util/transform.h>
++
++#include "cover.h"
++#include "kite-cover-file.h"
++#include "output.h"
++#include "seat.h"
++#include "server.h"
++
++struct cg_cover {
++	struct kite_cover file;
++	float scale;
++	struct wlr_scene_tree *tree;
++	struct wlr_scene_buffer *still;
++	struct wlr_scene_buffer *spinner; // NULL: none, or no longer
++	struct wlr_box spin_box; // the pixels the spinner's node covers
++	struct wl_event_source *timer;
++};
++
++/* A part of the picture, in memory of its own: the file is not needed for it any more. */
++struct cover_buffer {
++	struct wlr_buffer base;
++	uint32_t pixels[];
++};
++
++static void
++cover_buffer_destroy(struct wlr_buffer *wlr_buffer)
++{
++	struct cover_buffer *buffer = wl_container_of(wlr_buffer, buffer, base);
++	free(buffer);
++}
++
++static bool
++cover_buffer_begin_data_ptr_access(struct wlr_buffer *wlr_buffer, uint32_t flags, void **data, uint32_t *format,
++				   size_t *stride)
++{
++	struct cover_buffer *buffer = wl_container_of(wlr_buffer, buffer, base);
++	if (flags & WLR_BUFFER_DATA_PTR_ACCESS_WRITE) {
++		return false;
++	}
++	*data = buffer->pixels;
++	*format = DRM_FORMAT_XRGB8888;
++	*stride = 4 * (size_t) wlr_buffer->width;
++	return true;
++}
++
++static void
++cover_buffer_end_data_ptr_access(struct wlr_buffer *wlr_buffer)
++{
++	/* This space is intentionally left blank */
++}
++
++static const struct wlr_buffer_impl cover_buffer_impl = {
++	.destroy = cover_buffer_destroy,
++	.begin_data_ptr_access = cover_buffer_begin_data_ptr_access,
++	.end_data_ptr_access = cover_buffer_end_data_ptr_access,
++};
++
++static uint64_t
++now_ms(void)
++{
++	/* The same clock as kite-splash and the desktop's plug-in, so that the
++	 * spinner goes on where the one before left off. */
++	struct timespec now = {0};
++	clock_gettime(CLOCK_MONOTONIC, &now);
++	return (uint64_t) now.tv_sec * 1000 + now.tv_nsec / 1000000;
++}
++
++/* The part BOX of FILE's picture with the spinner as it is at MS; right of and below the picture its last column and
++ * row go on. BOX begins inside the picture. */
++static struct wlr_buffer *
++cover_part(const struct kite_cover *file, const struct wlr_box *box, uint64_t ms)
++{
++	const struct kite_cover_header *head = file->head;
++	const int width = head->width, height = head->height;
++	const int spin_x = head->spin_x, spin_y = head->spin_y, spin_w = head->spin_w, spin_h = head->spin_h;
++	const uint8_t *spin = file->spin + 4 * (size_t) spin_w * spin_h * kite_cover_frame(file, ms);
++
++	struct cover_buffer *buffer = malloc(sizeof(*buffer) + 4 * (size_t) box->width * box->height);
++	if (!buffer) {
++		return NULL;
++	}
++
++	const int inside = box->x + box->width <= width ? box->width : width - box->x;
++	for (int row = 0; row < box->height; row++) {
++		uint32_t *to = buffer->pixels + (size_t) row * box->width;
++		const int y = box->y + row < height ? box->y + row : height - 1;
++		memcpy(to, file->still + 4 * ((size_t) y * width + box->x), 4 * (size_t) inside);
++
++		if (head->spin_frames && y >= spin_y && y < spin_y + spin_h) {
++			const int left = spin_x > box->x ? spin_x : box->x;
++			const int right = spin_x + spin_w < box->x + inside ? spin_x + spin_w : box->x + inside;
++			if (left < right) {
++				memcpy(to + (left - box->x),
++				       spin + 4 * ((size_t) (y - spin_y) * spin_w + (left - spin_x)),
++				       4 * (size_t) (right - left));
++			}
++		}
++
++		for (int x = inside; x < box->width; x++) {
++			to[x] = to[inside - 1];
++		}
++	}
++
++	wlr_buffer_init(&buffer->base, &cover_buffer_impl, box->width, box->height);
++	return &buffer->base;
++}
++
++static void
++cover_set_part(struct wlr_scene_buffer *node, const struct kite_cover *file, const struct wlr_box *box, uint64_t ms)
++{
++	struct wlr_buffer *buffer = cover_part(file, box, ms);
++	if (buffer) {
++		wlr_scene_buffer_set_buffer(node, buffer);
++		wlr_buffer_drop(buffer);
++	}
++}
++
++/* Where wlroots' scene puts the edge at the logical coordinate L. */
++static int
++edge(int l, float scale)
++{
++	return round(l * scale);
++}
++
++/* The logical box whose edges are at BOX's pixels, or as little outside them as there are such edges; BOX becomes the
++ * pixels it covers. */
++static struct wlr_box
++logical_box(struct wlr_box *box, float scale)
++{
++	const int right = box->x + box->width, bottom = box->y + box->height;
++	int x1 = box->x / scale + 1, y1 = box->y / scale + 1, x2 = right / scale, y2 = bottom / scale;
++	while (x1 > 0 && edge(x1, scale) > box->x) {
++		x1--;
++	}
++	while (y1 > 0 && edge(y1, scale) > box->y) {
++		y1--;
++	}
++	while (edge(x2, scale) < right) {
++		x2++;
++	}
++	while (edge(y2, scale) < bottom) {
++		y2++;
++	}
++
++	box->x = edge(x1, scale);
++	box->y = edge(y1, scale);
++	box->width = edge(x2, scale) - box->x;
++	box->height = edge(y2, scale) - box->y;
++	return (struct wlr_box) {.x = x1, .y = y1, .width = x2 - x1, .height = y2 - y1};
++}
++
++static struct wlr_scene_buffer *
++cover_add_part(struct cg_cover *cover, struct wlr_box *box, uint64_t ms)
++{
++	const struct wlr_box logical = logical_box(box, cover->scale);
++	struct wlr_scene_buffer *node = wlr_scene_buffer_create(cover->tree, NULL);
++	if (!node) {
++		return NULL;
++	}
++
++	wlr_scene_buffer_set_filter_mode(node, WLR_SCALE_FILTER_NEAREST);
++	wlr_scene_buffer_set_dest_size(node, logical.width, logical.height);
++	wlr_scene_node_set_position(&node->node, logical.x, logical.y);
++	cover_set_part(node, &cover->file, box, ms);
++	return node;
++}
++
++static int
++handle_spinner_timer(void *data)
++{
++	struct cg_cover *cover = data;
++	const uint32_t step = cover->file.head->spin_ms;
++	const uint64_t now = now_ms();
++
++	if (cover->spinner) {
++		cover_set_part(cover->spinner, &cover->file, &cover->spin_box, now);
++		wl_event_source_timer_update(cover->timer, step - now % step);
++	}
++	return 0;
++}
++
++static void
++cover_stop_spinner(struct cg_cover *cover)
++{
++	if (cover->timer) {
++		wl_event_source_remove(cover->timer);
++		cover->timer = NULL;
++	}
++	if (cover->spinner) {
++		wlr_scene_node_destroy(&cover->spinner->node);
++		cover->spinner = NULL;
++	}
++}
++
++void
++cover_destroy(struct cg_output *output)
++{
++	struct cg_cover *cover = output->cover;
++	if (!cover) {
++		return;
++	}
++
++	output->cover = NULL;
++	cover_stop_spinner(cover);
++	wlr_scene_node_destroy(&cover->tree->node);
++	kite_cover_close(&cover->file);
++	free(cover);
++}
++
++/* The server's pattern with the size put in; it comes from the environment and is never given to printf(). */
++static bool
++cover_path(const char *pattern, int width, int height, char *path, size_t size)
++{
++	const char *at = strstr(pattern, "%ux%u");
++	const int length =
++		snprintf(path, size, "%.*s%dx%d%s", (int) (at - pattern), pattern, width, height, at + strlen("%ux%u"));
++	return length > 0 && (size_t) length < size;
++}
++
++static bool
++pattern_is_sane(const char *pattern)
++{
++	const char *at = strstr(pattern, "%ux%u");
++	return pattern[0] == '/' && strlen(pattern) < 4096 && at && strchr(pattern, '%') == at &&
++	       !strchr(at + strlen("%ux%u"), '%');
++}
++
++static void
++cover_position(struct cg_output *output)
++{
++	if (output->cover) {
++		wlr_scene_node_set_position(&output->cover->tree->node, output->scene_output->x,
++					    output->scene_output->y);
++	}
++}
++
++static void
++cover_create(struct cg_output *output, int width, int height, float scale)
++{
++	struct cg_server *server = output->server;
++	char path[4096 + 32];
++	struct cg_cover *cover = calloc(1, sizeof(struct cg_cover));
++	if (!cover) {
++		return;
++	}
++
++	if (!cover_path(server->cover_pattern, width, height, path, sizeof(path)) ||
++	    !kite_cover_open(&cover->file, path)) {
++		wlr_log(WLR_DEBUG, "No cover of %dx%d for output %s", width, height, output->wlr_output->name);
++		free(cover);
++		return;
++	}
++
++	const struct kite_cover_header *head = cover->file.head;
++	cover->scale = scale;
++	cover->tree = wlr_scene_tree_create(server->cover_tree);
++	if (head->width != (uint32_t) width || head->height != (uint32_t) height || !cover->tree) {
++		goto error;
++	}
++
++	const uint64_t now = now_ms();
++	struct wlr_box whole = {.width = width, .height = height};
++	output->cover = cover;
++	cover_position(output);
++	cover->still = cover_add_part(cover, &whole, now);
++	if (!cover->still || !cover->still->buffer) {
++		cover_destroy(output);
++		return;
++	}
++
++	if (!server->client_drawn && head->spin_frames > 1 && head->spin_w && head->spin_h) {
++		cover->spin_box = (struct wlr_box) {
++			.x = head->spin_x, .y = head->spin_y, .width = head->spin_w, .height = head->spin_h};
++		cover->spinner = cover_add_part(cover, &cover->spin_box, now);
++		cover->timer = wl_event_loop_add_timer(wl_display_get_event_loop(server->wl_display),
++						       handle_spinner_timer, cover);
++		if (cover->spinner && cover->timer) {
++			wl_event_source_timer_update(cover->timer, head->spin_ms - now % head->spin_ms);
++		}
++	}
++	return;
++
++error:
++	if (cover->tree) {
++		wlr_scene_node_destroy(&cover->tree->node);
++	}
++	kite_cover_close(&cover->file);
++	free(cover);
++}
++
++/* OUTPUT is switched on, not only changed. */
++static bool
++output_is_fresh(struct wlr_output *wlr_output)
++{
++	return !wlr_output->enabled || wlr_output->commit_seq == 0;
++}
++
++/* The picture OUTPUT is to have once STATE is committed. True when that commit needs it, because it would show an
++ * empty buffer otherwise. */
++static bool
++cover_update(struct cg_output *output, const struct wlr_output_state *state)
++{
++	struct cg_server *server = output->server;
++	struct wlr_output *wlr_output = output->wlr_output;
++	const bool fresh = output_is_fresh(wlr_output);
++	if (!server->cover_pattern || !output->scene_output) {
++		return false;
++	}
++
++	if (!(state->committed & WLR_OUTPUT_STATE_ENABLED ? state->enabled : wlr_output->enabled)) {
++		cover_destroy(output);
++		return false;
++	}
++
++	/* A client has drawn, and this output's picture has gone. */
++	if (!output->cover && !fresh && server->client_drawn) {
++		return false;
++	}
++
++	int width = wlr_output->width, height = wlr_output->height;
++	int32_t refresh = wlr_output->refresh;
++	if (state->committed & WLR_OUTPUT_STATE_MODE) {
++		const bool fixed = state->mode_type == WLR_OUTPUT_STATE_MODE_FIXED;
++		width = fixed ? state->mode->width : state->custom_mode.width;
++		height = fixed ? state->mode->height : state->custom_mode.height;
++		refresh = fixed ? state->mode->refresh : state->custom_mode.refresh;
++	}
++	const bool lit =
++		fresh || width != wlr_output->width || height != wlr_output->height || refresh != wlr_output->refresh;
++	wlr_output_transform_coords(state->committed & WLR_OUTPUT_STATE_TRANSFORM ? state->transform
++										  : wlr_output->transform,
++				    &width, &height);
++	const float scale = state->committed & WLR_OUTPUT_STATE_SCALE ? state->scale : wlr_output->scale;
++
++	/* Not in the layout yet: beside everything, where it is going to be. */
++	if (!wlr_output_layout_get(server->output_layout, wlr_output)) {
++		struct wlr_box layout_box;
++		wlr_output_layout_get_box(server->output_layout, NULL, &layout_box);
++		wlr_scene_output_set_position(output->scene_output, layout_box.x + layout_box.width, layout_box.y);
++	}
++
++	if (output->cover && (output->cover->file.head->width != (uint32_t) width ||
++			      output->cover->file.head->height != (uint32_t) height || output->cover->scale != scale)) {
++		cover_destroy(output);
++	}
++	if (!output->cover && width > 0 && height > 0 && scale > 0) {
++		cover_create(output, width, height, scale);
++	}
++	cover_position(output);
++	return output->cover && lit;
++}
++
++/* wlr_output_commit_state(), with the picture in it where there would be an empty buffer. */
++bool
++cover_commit(struct cg_output *output, const struct wlr_output_state *state)
++{
++	if (cover_update(output, state)) {
++		struct wlr_output_state with_picture;
++		wlr_output_state_init(&with_picture);
++		const bool built = wlr_output_state_copy(&with_picture, state) &&
++				   wlr_scene_output_build_state(output->scene_output, &with_picture, NULL);
++		with_picture.committed &= ~WLR_OUTPUT_STATE_DAMAGE; // all of it is new
++		const bool ok = built && wlr_output_commit_state(output->wlr_output, &with_picture);
++		wlr_output_state_finish(&with_picture);
++		if (ok) {
++			return true;
++		}
++		/* A picture is not worth a dark screen: once more without it. */
++		wlr_log(WLR_ERROR, "Cannot show the cover in the first frame of output %s", output->wlr_output->name);
++	}
++
++	if (wlr_output_commit_state(output->wlr_output, state)) {
++		return true;
++	}
++
++	const struct wlr_output_state unchanged = {0};
++	cover_update(output, &unchanged);
++	return false;
++}
++
++/* The outputs have moved in the layout. */
++void
++cover_position_all(struct cg_server *server)
++{
++	struct cg_output *output;
++	wl_list_for_each (output, &server->outputs, link) {
++		struct wlr_output_layout_output *layout_output =
++			wlr_output_layout_get(server->output_layout, output->wlr_output);
++		if (output->cover && layout_output) {
++			wlr_scene_node_set_position(&output->cover->tree->node, layout_output->x, layout_output->y);
++		}
++	}
++}
++
++/* A client has mapped a window. */
++void
++cover_client_drawn(struct cg_server *server)
++{
++	if (!server->cover_pattern || server->client_drawn) {
++		return;
++	}
++
++	server->client_drawn = true;
++	struct cg_output *output;
++	wl_list_for_each (output, &server->outputs, link) {
++		if (output->cover) {
++			cover_stop_spinner(output->cover);
++		}
++	}
++	seat_update_cursor(server->seat);
++}
++
++/* After a frame: the picture is freed when the client's windows hide all of it. */
++void
++cover_free_if_hidden(struct cg_output *output)
++{
++	if (output->cover && output->server->client_drawn &&
++	    output->cover->still->primary_output != output->scene_output) {
++		cover_destroy(output);
++	}
++}
++
++/* There is only the picture yet, and nothing to point at. */
++bool
++cover_is_alone(struct cg_server *server)
++{
++	return server->cover_pattern && !server->client_drawn;
++}
++
++/* The client has gone, or is just going: the next program draws the next picture. */
++bool
++cover_keeps_last_picture(struct cg_server *server)
++{
++	return server->cover_pattern && server->client_drawn && wl_list_empty(&server->views);
++}
++
++void
++cover_init(struct cg_server *server)
++{
++	const char *pattern = getenv("KITE_COVER");
++	if (!pattern || !pattern[0]) {
++		return;
++	}
++	if (!pattern_is_sane(pattern)) {
++		wlr_log(WLR_ERROR, "KITE_COVER is not a path with one %%ux%%u in it");
++		return;
++	}
++
++	/* The first child of the scene: below everything that comes later. */
++	server->cover_tree = wlr_scene_tree_create(&server->scene->tree);
++	if (server->cover_tree) {
++		server->cover_pattern = pattern;
++	}
++}
+--- /dev/null
++++ b/cover.h
+@@ -0,0 +1,19 @@
++#ifndef CG_COVER_H
++#define CG_COVER_H
++
++#include <stdbool.h>
++#include <wlr/types/wlr_output.h>
++
++struct cg_output;
++struct cg_server;
++
++void cover_init(struct cg_server *server);
++bool cover_is_alone(struct cg_server *server);
++bool cover_keeps_last_picture(struct cg_server *server);
++bool cover_commit(struct cg_output *output, const struct wlr_output_state *state);
++void cover_position_all(struct cg_server *server);
++void cover_client_drawn(struct cg_server *server);
++void cover_free_if_hidden(struct cg_output *output);
++void cover_destroy(struct cg_output *output);
++
++#endif
+--- /dev/null
++++ b/kite-cover-file.h
+@@ -0,0 +1,104 @@
++/* kite-cover-file.h: the picture that stays on the screen between the login page and the desktop.
++ *
++ * One file is one still picture for one screen size and a small spinner on it. Written by KiteOS's Python side
++ * (kitelock/cover.py), shown by three programs that take turns on the screen: the login screen's compositor
++ * (kite-cage), kite-splash (straight into the console's framebuffer, while no compositor runs) and the desktop's
++ * compositor (the kite-cover plug-in). They all draw it 1:1, so that nothing moves when one takes over.
++ *
++ * All numbers are 32 bit, little endian; pixels are B, G, R, unused (cairo's RGB24, DRM's XRGB8888), rows without
++ * padding. After the header: width * height pixels, then spin_frames pictures of spin_w * spin_h pixels, each
++ * opaque and complete: copied over the still picture at spin_x, spin_y, not blended.
++ *
++ * Plain C, also included from C++. Header only.
++ */
++#ifndef KITE_COVER_FILE_H
++#define KITE_COVER_FILE_H
++
++#include <fcntl.h>
++#include <stdint.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++#define KITE_COVER_MAGIC "KITECOV1"
++#define KITE_COVER_MAX_SIDE 16384u
++
++struct kite_cover_header
++{
++	char magic[8];
++	uint32_t width, height;                    /* device pixels, as the picture stands on the screen (turned) */
++	uint32_t spin_x, spin_y, spin_w, spin_h;   /* where the spinner is */
++	uint32_t spin_frames, spin_ms;             /* how many pictures, and how long each stays */
++};
++
++struct kite_cover
++{
++	const struct kite_cover_header *head;      /* NULL: not open */
++	const uint8_t *still;                      /* width * height * 4 */
++	const uint8_t *spin;                       /* spin_frames * spin_w * spin_h * 4 */
++	size_t length;
++};
++
++static inline void kite_cover_close(struct kite_cover *cover)
++{
++	if (cover->head)
++	{
++		munmap((void*)cover->head, cover->length);
++	}
++
++	memset(cover, 0, sizeof(*cover));
++}
++
++/* 1 when PATH is a whole, sane cover file and COVER is filled in; 0 otherwise, and COVER is empty. The file is
++ * replaced by renaming, never written in place, so what is mapped does not change. */
++static inline int kite_cover_open(struct kite_cover *cover, const char *path)
++{
++	memset(cover, 0, sizeof(*cover));
++	const int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
++	if (fd < 0)
++	{
++		return 0;
++	}
++
++	struct stat st;
++	void *data = MAP_FAILED;
++	if ((fstat(fd, &st) == 0) && S_ISREG(st.st_mode) && ((uint64_t)st.st_size > sizeof(struct kite_cover_header)))
++	{
++		data = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
++	}
++
++	close(fd);
++	if (data == MAP_FAILED)
++	{
++		return 0;
++	}
++
++	const struct kite_cover_header *h = (const struct kite_cover_header*)data;
++	const int sane = !memcmp(h->magic, KITE_COVER_MAGIC, 8) &&
++		h->width && h->height && (h->width <= KITE_COVER_MAX_SIDE) && (h->height <= KITE_COVER_MAX_SIDE) &&
++		(h->spin_w <= h->width) && (h->spin_h <= h->height) &&
++		(h->spin_x <= h->width - h->spin_w) && (h->spin_y <= h->height - h->spin_h) &&
++		(h->spin_frames <= 240) && (!h->spin_frames || (h->spin_ms >= 10));
++	const uint64_t still = 4ull * h->width * h->height;
++	const uint64_t spin  = 4ull * h->spin_w * h->spin_h * h->spin_frames;
++	if (!sane || (sizeof(*h) + still + spin != (uint64_t)st.st_size))
++	{
++		munmap(data, (size_t)st.st_size);
++		return 0;
++	}
++
++	cover->head   = h;
++	cover->still  = (const uint8_t*)data + sizeof(*h);
++	cover->spin   = cover->still + still;
++	cover->length = (size_t)st.st_size;
++	return 1;
++}
++
++/* Which spinner picture is due MS milliseconds after some fixed moment. */
++static inline uint32_t kite_cover_frame(const struct kite_cover *cover, uint64_t ms)
++{
++	return cover->head->spin_frames ? (uint32_t)((ms / cover->head->spin_ms) % cover->head->spin_frames) : 0;
++}
++
++#endif
+--- a/meson.build
++++ b/meson.build
+@@ -112,6 +112,7 @@ endif
+ 
+ cage_sources = [
+   'cage.c',
++  'cover.c',
+   'idle_inhibit_v1.c',
+   'output.c',
+   'seat.c',
+@@ -123,7 +124,9 @@ cage_headers = [
+   configure_file(input: 'config.h.in',
+                  output: 'config.h',
+                  configuration: conf_data),
++  'cover.h',
+   'idle_inhibit_v1.h',
++  'kite-cover-file.h',
+   'output.h',
+   'seat.h',
+   'server.h',
+--- a/output.c
++++ b/output.c
+@@ -33,6 +33,7 @@
+ #include <wlr/util/log.h>
+ #include <wlr/util/region.h>
+ 
++#include "cover.h"
+ #include "output.h"
+ #include "seat.h"
+ #include "server.h"
+@@ -108,7 +109,7 @@ output_enable(struct cg_output *output)
+ 	struct wlr_output_state state = {0};
+ 	wlr_output_state_set_enabled(&state, true);
+ 
+-	if (wlr_output_commit_state(wlr_output, &state)) {
++	if (cover_commit(output, &state)) {
+ 		output_layout_add_auto(output);
+ 	}
+ 
+@@ -127,7 +128,7 @@ output_disable(struct cg_output *output)
+ 	wlr_log(WLR_DEBUG, "Disabling output %s", wlr_output->name);
+ 	struct wlr_output_state state = {0};
+ 	wlr_output_state_set_enabled(&state, false);
+-	wlr_output_commit_state(wlr_output, &state);
++	cover_commit(output, &state);
+ 	output_layout_remove(output);
+ }
+ 
+@@ -143,7 +144,7 @@ output_apply_config(struct cg_output *ou
+ 	}
+ 
+ 	/* Apply output configuration */
+-	if (!wlr_output_commit_state(output->wlr_output, &state)) {
++	if (!cover_commit(output, &state)) {
+ 		return false;
+ 	}
+ 
+@@ -164,8 +165,12 @@ handle_output_frame(struct wl_listener *
+ 	if (!output->wlr_output->enabled || !output->scene_output) {
+ 		return;
+ 	}
++	if (cover_keeps_last_picture(output->server)) {
++		return;
++	}
+ 
+ 	wlr_scene_output_commit(output->scene_output, NULL);
++	cover_free_if_hidden(output);
+ 
+ 	struct timespec now = {0};
+ 	clock_gettime(CLOCK_MONOTONIC, &now);
+@@ -193,7 +198,7 @@ handle_output_request_state(struct wl_li
+ 	struct cg_output *output = wl_container_of(listener, output, request_state);
+ 	struct wlr_output_event_request_state *event = data;
+ 
+-	if (wlr_output_commit_state(output->wlr_output, event->state)) {
++	if (cover_commit(output, event->state)) {
+ 		update_output_manager_config(output->server);
+ 	}
+ }
+@@ -204,6 +209,7 @@ handle_output_layout_change(struct wl_li
+ 	struct cg_server *server = wl_container_of(listener, server, output_layout_change);
+ 
+ 	view_position_all(server);
++	cover_position_all(server);
+ 	update_output_manager_config(server);
+ }
+ 
+@@ -228,6 +234,7 @@ output_destroy(struct cg_output *output)
+ 	bool was_nested_output = is_nested_output(output);
+ 
+ 	output->wlr_output->data = NULL;
++	cover_destroy(output);
+ 
+ 	wl_list_remove(&output->destroy.link);
+ 	wl_list_remove(&output->commit.link);
+@@ -326,7 +333,7 @@ handle_new_output(struct wl_listener *li
+ 	}
+ 
+ 	wlr_log(WLR_DEBUG, "Enabling new output %s", wlr_output->name);
+-	if (wlr_output_commit_state(wlr_output, &state)) {
++	if (cover_commit(output, &state)) {
+ 		output_layout_add_auto(output);
+ 	}
+ 
+--- a/output.h
++++ b/output.h
+@@ -7,10 +7,13 @@
+ #include "server.h"
+ #include "view.h"
+ 
++struct cg_cover;
++
+ struct cg_output {
+ 	struct cg_server *server;
+ 	struct wlr_output *wlr_output;
+ 	struct wlr_scene_output *scene_output;
++	struct cg_cover *cover; // may be NULL
+ 
+ 	struct wl_listener commit;
+ 	struct wl_listener request_state;
+--- a/seat.c
++++ b/seat.c
+@@ -35,6 +35,7 @@
+ #include <wlr/xwayland.h>
+ #endif
+ 
++#include "cover.h"
+ #include "output.h"
+ #include "seat.h"
+ #include "server.h"
+@@ -125,9 +126,14 @@ update_capabilities(struct cg_seat *seat
+ 		caps |= WL_SEAT_CAPABILITY_TOUCH;
+ 	}
+ 	wlr_seat_set_capabilities(seat->seat, caps);
++	seat_update_cursor(seat);
++}
+ 
++void
++seat_update_cursor(struct cg_seat *seat)
++{
+ 	/* Hide cursor if the seat doesn't have pointer capability. */
+-	if ((caps & WL_SEAT_CAPABILITY_POINTER) == 0) {
++	if (wl_list_empty(&seat->pointers) || cover_is_alone(seat->server)) {
+ 		wlr_cursor_unset_image(seat->cursor);
+ 	} else {
+ 		wlr_cursor_set_xcursor(seat->cursor, seat->xcursor_manager, DEFAULT_XCURSOR);
+--- a/seat.h
++++ b/seat.h
+@@ -92,5 +92,6 @@ void seat_destroy(struct cg_seat *seat);
+ struct cg_view *seat_get_focus(struct cg_seat *seat);
+ void seat_set_focus(struct cg_seat *seat, struct cg_view *view);
+ void seat_center_cursor(struct cg_seat *seat);
++void seat_update_cursor(struct cg_seat *seat);
+ 
+ #endif
+--- a/server.h
++++ b/server.h
+@@ -38,6 +38,8 @@ struct cg_server {
+ 	struct wlr_scene_output_layout *scene_output_layout;
+ 
+ 	struct wlr_scene *scene;
++	const char *cover_pattern; // NULL: no picture behind the client
++	struct wlr_scene_tree *cover_tree;
+ 	/* Includes disabled outputs; depending on the output_mode
+ 	 * some outputs may be disabled. */
+ 	struct wl_list outputs; // cg_output::link
+@@ -63,6 +65,7 @@ struct cg_server {
+ 	bool allow_vt_switch;
+ 	bool return_app_code;
+ 	bool terminated;
++	bool client_drawn; // only kept with a cover_pattern
+ };
+ 
+ void server_terminate(struct cg_server *server);
+--- a/view.c
++++ b/view.c
+@@ -16,6 +16,7 @@
+ #include <wlr/types/wlr_output.h>
+ #include <wlr/types/wlr_scene.h>
+ 
++#include "cover.h"
+ #include "output.h"
+ #include "seat.h"
+ #include "server.h"
+@@ -130,6 +131,7 @@ view_map(struct cg_view *view, struct wl
+ 		return;
+ 	}
+ 	view->scene_tree->node.data = view;
++	cover_client_drawn(view->server);
+ 
+ 	view->wlr_surface = surface;
+ 	surface->data = view;

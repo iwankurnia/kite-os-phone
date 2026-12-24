@@ -1,0 +1,14 @@
+Package: kite-quirks-lenovo-83cv
+Version: 1.0.0
+Section: kernel
+Priority: optional
+Architecture: all
+Maintainer: KiteOS builder <root@localhost>
+Depends: kite-system (>= 1.5.18)
+Modaliases: meta(dmi:*:svnlenovo:pn83cv:*)
+Description: KiteOS fixes for the Lenovo Yoga Slim 7 14IMH9 (83CV)
+ Settings this laptop needs that Debian's kernel does not know yet:
+  * the two woofers play (sound codec 17aa:38d8 routed like the Yoga 9's)
+ Installed only on this laptop: the KiteOS installer and kite-update choose
+ it by the firmware's model (machine type 83CV); on any other computer
+ kite-quirks switches it off at start.

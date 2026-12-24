@@ -1,0 +1,64 @@
+/* KiteOS Clock, loaded after kite-ui.css and apps.css. Theme colours only
+ * (accent, surfaces, lines from kite-ui.css), so light, dark and mixed
+ * modes follow by themselves. Corners by size: cards 8 px (kite-card),
+ * 36 px buttons 5 px, the 48 px stopwatch buttons 6 px, day buttons round. */
+
+.kite-clock-page { padding: 24px; }
+.kite-narrow .kite-clock-page { padding: 12px; }
+flowbox.kite-clock-grid flowboxchild { padding: 0; background: none; outline: none; }
+flowbox.kite-clock-grid flowboxchild:focus .kite-clock-card { box-shadow: inset 0 0 0 2px @kite_accent; }
+.kite-clock-card { padding: 14px 16px 16px 16px; min-width: 228px; }
+.kite-narrow .kite-clock-card { min-width: 0; }
+.kite-clock-alarm { transition: background-color 120ms ease-out; }
+flowbox.kite-clock-grid flowboxchild:hover .kite-clock-alarm { background-color: mix(@kite_surface, @theme_fg_color, 0.03); }
+.kite-clock-card-title { font-weight: 600; }
+
+/* numbers that do not jump about as they change */
+.kite-clock-timer-left, .kite-clock-alarm-time, .kite-clock-stopwatch, .kite-clock-num,
+spinbutton.kite-clock-wheel { font-feature-settings: "tnum"; }
+.kite-clock-timer-left { font-size: 24pt; font-weight: 600; letter-spacing: -0.5px; }
+.kite-clock-timer-left.long { font-size: 19pt; }
+.kite-clock-timer-status { color: @kite_muted; font-feature-settings: "tnum"; }
+.kite-clock-timer-status image { color: @kite_muted; }
+/* a running timer: its card edged in the accent, so it is found at a glance */
+.kite-clock-card.running { box-shadow: inset 0 0 0 1px alpha(@kite_accent, 0.55); }
+.kite-clock-alarm-time { font-size: 26pt; font-weight: 600; letter-spacing: -0.5px; }
+.kite-clock-alarm.off .kite-clock-alarm-time,
+.kite-clock-alarm.off .kite-clock-card-title { color: @kite_muted; }
+.kite-clock-stopwatch { font-size: 40pt; font-weight: 600; letter-spacing: -0.5px; }
+.kite-clock-stopwatch-face { margin-top: 24px; }
+.kite-narrow .kite-clock-stopwatch { font-size: 28pt; }
+.kite-narrow .kite-clock-stopwatch-face { margin-top: 4px; }
+.kite-clock-stopwatch-colon { color: @kite_muted; }
+
+/* the days an alarm repeats on: the chosen ones in the accent */
+.kite-clock-day { min-width: 22px; min-height: 22px; border-radius: 999px; font-size: 8.5pt; font-weight: 600;
+                  color: @kite_muted; }
+.kite-clock-day.on { background-color: @kite_accent_soft; color: @kite_accent; }
+.kite-clock-alarm.off .kite-clock-day.on { background-color: @kite_fill; color: @kite_muted; }
+button.kite-clock-daybutton { min-width: 34px; min-height: 34px; padding: 0; border-radius: 999px; }
+button.kite-clock-daybutton:checked, button.kite-clock-daybutton:checked:hover {
+    background-color: @kite_accent; background-image: none; color: @kite_on_accent; border-color: @kite_accent; }
+button.kite-clock-daybutton:checked label { color: @kite_on_accent; }
+
+/* play and pause: the accent; the stopwatch's three are larger */
+button.kite-round.kite-clock-play { min-width: 40px; min-height: 40px; border-radius: 5px; }
+button.kite-round.large { min-width: 48px; min-height: 48px; border-radius: 6px; }
+
+.kite-clock-note { margin-top: 4px; }
+.kite-clock-note image { color: @kite_muted; }
+.kite-clock-laps { margin-top: 4px; }
+/* the lap table: Lap, Lap time, Total */
+.kite-clock-lap-header { padding: 0 17px 6px 17px; }
+label.kite-clock-lap-head { font-size: 8.5pt; font-weight: 600; color: @kite_muted; }
+.kite-clock-lap-row { padding: 9px 16px; min-height: 22px; }
+label.kite-clock-lap-number { font-weight: 600; min-width: 18px; }
+.kite-clock-lap-tag { font-size: 8.5pt; font-weight: 600; border-radius: 4px; padding: 1px 6px; }
+.kite-clock-lap-tag.best { background-color: alpha(@success_color, 0.14); color: @success_color; }
+.kite-clock-lap-tag.worst { background-color: alpha(@kite_danger, 0.12); color: @kite_danger_text; }
+
+/* the time pickers in the dialogs: big digits with + above and − below */
+spinbutton.kite-clock-wheel { font-size: 20pt; font-weight: 600; }
+spinbutton.kite-clock-wheel entry { min-width: 64px; }
+.kite-clock-wheel-colon { font-size: 20pt; font-weight: 600; color: @kite_muted; }
+.kite-clock-problem { color: @kite_danger_text; }

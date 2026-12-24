@@ -1,0 +1,201 @@
+#!/bin/sh
+# kite-gpu-quirks: settings the desktop's apps need on a few kinds of
+# graphics chip, by the chip's driver. kite-session runs it before Wayfire
+# starts and exports what it prints, so every app of the session has it.
+#
+#   kite-gpu-quirks env     the settings to add, KEY=VALUE one a line (what
+#                           the session's environment has already is left out)
+#   kite-gpu-quirks show    the chip the desktop runs on and every setting,
+#                           where it comes from (Report a problem's facts)
+#   kite-gpu-quirks card    the chip: "cardN<TAB>driver<TAB>vendor:device"
+#
+# The table, /usr/share/kite/hardware/gpu-quirks, has one line per problem,
+# five fields with ONE TAB between them: the kernel driver of the chip (a
+# shell pattern, as /sys/class/drm/cardN/device/driver names it), the chip's
+# PCI vendor:device in lower-case hex (a pattern; * for any, and for chips
+# that are not on PCI), the settings (KEY=VALUE, several with spaces), why,
+# and where the problem is written down. Only documented problems go in.
+#
+# The chip that counts is the one the desktop draws with: the one wlroots
+# picks (WLR_DRM_DEVICES when set, else the one the firmware started the
+# screen on, boot_vga), else the one with the built-in screen (eDP, LVDS,
+# DSI), else the first. On a laptop with two chips that is the integrated
+# one, as kite-gpu and Settings > Graphics have it.
+#
+# Yours win: a setting already in the session's environment (from
+# /etc/environment, ~/.config/environment.d, the login) is never changed,
+# and ~/.config/kite/gpu-quirks.conf can set any of them ("KEY=VALUE") or
+# switch KiteOS's off ("KEY=" with nothing after it). Lines of the file are
+# read, never run.
+#
+# Costs: a few reads under /sys once per sign-in; nothing stays running.
+set -u
+SYS=${KITE_SYS:-/sys}
+TABLE=${KITE_GPU_QUIRKS:-/usr/share/kite/hardware/gpu-quirks}
+CONF=${KITE_GPU_QUIRKS_CONF:-${XDG_CONFIG_HOME:-${HOME:-/nonexistent}/.config}/kite/gpu-quirks.conf}
+TAB=$(printf '\t')
+
+valid_key() { case $1 in ''|[0-9]*|*[!A-Za-z0-9_]*) return 1 ;; esac; }
+valid_value() { case $1 in *[!A-Za-z0-9._,:/=+@-]*) return 1 ;; esac; }
+
+read1() { head -n1 "$1" 2>/dev/null; }
+
+# The DRM cards (card0, card1, ...), without their connectors (card0-eDP-1).
+cards() {
+    for c in "$SYS"/class/drm/card*; do
+        n=${c##*/}
+        case $n in card|card*[!0-9]*) continue ;; esac
+        [ -e "$c" ] && printf '%s\n' "$n"
+    done | sort -t d -k 2 -n
+}
+
+session_card() {
+    all=$(cards)
+    [ -n "$all" ] || return 0
+    if [ -n "${WLR_DRM_DEVICES:-}" ]; then
+        first=${WLR_DRM_DEVICES%%:*}
+        first=${first##*/}
+        for c in $all; do [ "$c" = "$first" ] && { echo "$c"; return 0; }; done
+    fi
+    for c in $all; do
+        [ "$(read1 "$SYS/class/drm/$c/device/boot_vga")" = 1 ] && { echo "$c"; return 0; }
+    done
+    for c in $all; do
+        for k in "$SYS/class/drm/$c/$c"-eDP-* "$SYS/class/drm/$c/$c"-LVDS-* "$SYS/class/drm/$c/$c"-DSI-* \
+                 "$SYS/class/drm/$c"-eDP-* "$SYS/class/drm/$c"-LVDS-* "$SYS/class/drm/$c"-DSI-*; do
+            [ -e "$k" ] && { echo "$c"; return 0; }
+        done
+    done
+    for c in $all; do echo "$c"; return 0; done
+}
+
+card_line() {
+    c=$(session_card)
+    [ -n "$c" ] || return 0
+    d=$SYS/class/drm/$c/device
+    drv=
+    if [ -e "$d/driver" ]; then drv=$(readlink "$d/driver"); drv=${drv##*/}; fi
+    v=$(read1 "$d/vendor"); p=$(read1 "$d/device")
+    id=
+    if [ -n "$v" ] && [ -n "$p" ]; then id=$(printf '%s:%s' "${v#0x}" "${p#0x}" | tr '[:upper:]' '[:lower:]'); fi
+    printf '%s\t%s\t%s\n' "$c" "$drv" "$id"
+}
+
+# The table's settings for this chip: "KEY=VALUE<TAB>why<TAB>source".
+table() {
+    line=$CARD_LINE
+    [ -n "$line" ] && [ -r "$TABLE" ] || return 0
+    drv=$(printf '%s' "$line" | cut -f2)
+    id=$(printf '%s' "$line" | cut -f3)
+    [ -n "$drv" ] || return 0
+    while IFS=$TAB read -r dpat ipat settings why source; do
+        case $dpat in ''|'#'*) continue ;; esac
+        # the patterns are shell patterns on purpose
+        # shellcheck disable=SC2254
+        case $drv in $dpat) ;; *) continue ;; esac
+        # shellcheck disable=SC2254
+        case $id in $ipat) ;; *) continue ;; esac
+        set -f
+        for kv in $settings; do
+            key=${kv%%=*}; value=${kv#*=}
+            [ "$key" != "$kv" ] && valid_key "$key" && valid_value "$value" || continue
+            printf '%s=%s\t%s\t%s\n' "$key" "$value" "$why" "$source"
+        done
+        set +f
+    done < "$TABLE"
+}
+
+# Your file: "KEY=VALUE" or "KEY=" lines, the last one of a key wins.
+yours() {
+    [ -r "$CONF" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        line=${line%%#*}
+        line=$(printf '%s' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+        case $line in *=*) ;; *) continue ;; esac
+        key=${line%%=*}; value=${line#*=}
+        valid_key "$key" && valid_value "$value" || continue
+        printf '%s=%s\n' "$key" "$value"
+    done < "$CONF"
+}
+
+your_value() {   # KEY -> exit 1 when your file does not name it; else its value (maybe empty)
+    v=$(yours | grep "^$1=" | tail -n1)
+    [ -n "$v" ] || return 1
+    printf '%s\n' "${v#*=}"
+}
+
+in_env() { printenv "$1" >/dev/null 2>&1; }
+
+ours() {   # KEY was set by kite-session (KITE_GPU_QUIRK_VARS)
+    case " ${KITE_GPU_QUIRK_VARS:-} " in *" $1 "*) return 0 ;; esac
+    return 1
+}
+
+# KEY=VALUE<TAB>origin<TAB>why<TAB>source for everything that applies, origin
+# being "kiteos" or "yours"; KiteOS's first, then yours that the table lacks.
+decided() {
+    seen=" "
+    printf '%s\n' "$TABLE_OUT" | while IFS=$TAB read -r kv why source; do
+        [ -n "$kv" ] || continue
+        key=${kv%%=*}
+        case $seen in *" $key "*) continue ;; esac
+        seen="$seen$key "
+        if v=$(your_value "$key"); then
+            [ -n "$v" ] && printf '%s=%s\tyours\t\t\n' "$key" "$v"
+        else
+            printf '%s\tkiteos\t%s\t%s\n' "$kv" "$why" "$source"
+        fi
+    done
+    keys=$(printf '%s\n' "$TABLE_OUT" | cut -f1 | sed 's/=.*//')
+    yours | sed 's/=.*//' | awk '!seen[$0]++' | while read -r key; do
+        printf '%s\n' "$keys" | grep -qx "$key" && continue
+        v=$(your_value "$key")
+        [ -n "$v" ] && printf '%s=%s\tyours\t\t\n' "$key" "$v"
+    done
+}
+
+case "${1:-}" in
+    env|show|card)
+        CARD_LINE=$(card_line)
+        TABLE_OUT=$(table) ;;
+esac
+case "${1:-}" in
+    env)
+        decided | while IFS=$TAB read -r kv _origin _why _source; do
+            key=${kv%%=*}
+            if in_env "$key" && ! ours "$key"; then continue; fi
+            printf '%s\n' "$kv"
+        done ;;
+    card)
+        [ -z "$CARD_LINE" ] || printf '%s\n' "$CARD_LINE" ;;
+    show)
+        line=$CARD_LINE
+        if [ -z "$line" ]; then
+            echo "Graphics chip the desktop runs on: none found"
+        else
+            echo "Graphics chip the desktop runs on: $(printf '%s' "$line" | cut -f1), driver $(printf '%s' "$line" | cut -f2), PCI $(printf '%s' "$line" | cut -f3)" |
+                sed 's/, PCI $/, not on PCI/; s/driver ,/no driver,/'
+        fi
+        out=$(decided)
+        if [ -z "$out" ]; then
+            echo "Graphics fixes in use: none"
+        fi
+        printf '%s\n' "$out" | while IFS=$TAB read -r kv origin why source; do
+            [ -n "$kv" ] || continue
+            key=${kv%%=*}
+            if in_env "$key" && ! ours "$key" && [ "$(printenv "$key")" != "${kv#*=}" ]; then
+                echo "$key: not set by KiteOS, the session already has $key=$(printenv "$key")"
+            elif [ "$origin" = yours ]; then
+                echo "$kv (yours, from $CONF)"
+            else
+                echo "$kv (KiteOS: $why $source)"
+            fi
+        done
+        printf '%s\n' "$TABLE_OUT" | cut -f1 | sed 's/=.*//' | while read -r key; do
+            [ -n "$key" ] || continue
+            if v=$(your_value "$key") && [ -z "$v" ]; then echo "$key: KiteOS's setting switched off in $CONF"; fi
+        done ;;
+    *)
+        sed -n '2,12s/^# \{0,1\}//p' "$0" >&2
+        exit 2 ;;
+esac

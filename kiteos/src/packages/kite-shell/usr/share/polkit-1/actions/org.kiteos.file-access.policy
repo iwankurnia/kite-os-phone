@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Files > Properties > Security changes the owner, group or access of an
+     item that is not yours (or gives it a group you are not in) with
+     `pkexec /usr/lib/kite/kite-file-access`. Asked every time (no
+     auth_admin_keep): it can change any file on the computer. -->
+<policyconfig>
+  <vendor>KiteOS</vendor>
+  <action id="org.kiteos.file-access">
+    <description>Change who owns a file and who may use it</description>
+    <message>Changing the owner or access of this item needs an administrator's password</message>
+    <icon_name>dialog-password</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/kite/kite-file-access</annotate>
+  </action>
+</policyconfig>

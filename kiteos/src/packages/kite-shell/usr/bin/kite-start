@@ -1,0 +1,28 @@
+#!/bin/sh
+# kite-start: open or close KiteOS Start, which is a part of the shell
+# (kite-shell, action "start").
+#
+#   kite-start                open Start (close it when it is open)
+#   kite-start --search       the same, for the Search key
+#   kite-start --background   nothing to do: Start is in the shell already
+#   kite-start --help         this text
+#
+# Exit status: 0 done, 1 the shell is not running.
+case "${1:-}" in
+    -h|--help)
+        sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+        exit 0 ;;
+    --background)
+        exit 0 ;;
+    --search)
+        action=start-search ;;
+    "")
+        action=start ;;
+    *)
+        echo "kite-start: unknown option: $1 (see kite-start --help)" >&2
+        exit 2 ;;
+esac
+if ! kite-shell-action "$action" 2>/dev/null; then
+    echo "kite-start: the KiteOS shell (kite-shell) is not running" >&2
+    exit 1
+fi

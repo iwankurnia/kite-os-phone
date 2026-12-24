@@ -1,0 +1,49 @@
+/* KiteOS's dark palette: the one place its dark colours are written
+ * (phase 2, owner 2026-12-02: dark mode and mixed mode).
+ *
+ * Windows 11's dark Mica, as KiteOS uses it. Loaded in every KiteOS process
+ * (the shell and every app) by kitetheme.py, whatever the mode, so that the
+ * switching files can name these colours:
+ *
+ *   kite-dark.css         full dark: points the theme's colour names and
+ *                         KiteOS's own (kite_*, shell_*) at these. Apps in
+ *                         dark mode, the shell in dark and mixed mode.
+ *   kite-chrome-dark.css  mixed mode in the apps: the header bar, title-bar
+ *                         tabs and caption buttons dark, the content light.
+ *   shell-dark.css        the shell's own surfaces (bar, cards, Task view).
+ *
+ * The accent on a dark base (kite_dark_accent, kite_dark_on_accent) is
+ * worked out from the wallpaper's accent by kitetheme.dark_accent() and put
+ * above this file; the values here are only a fallback. Light mode needs no
+ * palette: it is the theme's own colours (kite-accent's Fluent-Light copy).
+ *
+ * Contrast (text 4.5:1 at least, checked by tests/shell/test_theme_*.py):
+ * white on page 16.1, on card 14.4, on raised 2 13.0; secondary #C5C5C5 on
+ * raised 2 9.4; placeholder #A8A8A8 on raised 2 6.1.
+ */
+
+@define-color kite_dark_page #202020;          /* windows' and the bar's base (Mica) */
+@define-color kite_dark_card #2b2b2b;          /* cards, fields, lists on the page */
+@define-color kite_dark_raised #2c2c2c;        /* menus, pop-ups, flyouts, dialogs */
+@define-color kite_dark_raised2 #323232;       /* things on a flyout: tiles, rows, the tab row's chosen */
+@define-color kite_dark_tabbar #1a1a1a;        /* the title bar's tab row, a step under the page */
+@define-color kite_dark_stroke rgba(255, 255, 255, 0.08);
+@define-color kite_dark_stroke_strong rgba(255, 255, 255, 0.14);
+@define-color kite_dark_text #ffffff;
+@define-color kite_dark_text_secondary #c5c5c5;
+@define-color kite_dark_text_disabled #8a8a8a;
+@define-color kite_dark_placeholder #a8a8a8;
+@define-color kite_dark_hover rgba(255, 255, 255, 0.06);
+@define-color kite_dark_pressed rgba(255, 255, 255, 0.04);
+@define-color kite_dark_checked rgba(255, 255, 255, 0.09);
+@define-color kite_dark_thumb #454545;         /* a slider's disc round the accent dot */
+@define-color kite_dark_shadow rgba(0, 0, 0, 0.40);
+@define-color kite_dark_shadow_near rgba(0, 0, 0, 0.24);
+@define-color kite_dark_danger #c42b1c;        /* a red fill (close, delete): white on it */
+@define-color kite_dark_danger_text #ff99a4;   /* red words on a dark base */
+@define-color kite_dark_warning_text #fce100;
+@define-color kite_dark_success_text #6ccb5f;
+/* fallback only: kitetheme.py puts the wallpaper's accent, lightened for a
+ * dark base, above this */
+@define-color kite_dark_accent #60cdff;
+@define-color kite_dark_on_accent #000000;

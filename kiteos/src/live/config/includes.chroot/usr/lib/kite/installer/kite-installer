@@ -1,0 +1,42 @@
+#!/usr/bin/python3
+"""kite-installer: put KiteOS on this computer's disk (the front end; the
+back end, kite-install-run, does the writing). Started by kite-install,
+which runs it as root on the live desktop's Wayland display.
+
+  kite-installer                a window (the taskbar's Install KiteOS)
+  kite-installer --fullscreen   over the whole screen (the boot menu's
+                                Install KiteOS, through the live session's
+                                start-up entry kite-install-auto.desktop)
+
+KITE_INSTALL_RUN names another back end (tests). Only on the live system:
+the installer leaves no trace on the installed one.
+"""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+for path in (os.environ.get("KITE_SHELL_LIB", "/usr/lib/kite/shell"),
+             os.environ.get("KITE_UI_LIB", "/usr/lib/kite/ui"), HERE):
+    if path not in sys.path:
+        sys.path.insert(0, path)
+
+
+def main(argv):
+    if argv and argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    for arg in argv:
+        if arg not in ("--fullscreen",):
+            print("kite-installer: unknown option %s (see --help)" % arg, file=sys.stderr)
+            return 2
+    try:
+        from kiteshell import procname
+        procname.set_name("kite-installer")
+    except Exception:                       # noqa: BLE001 - called python3 then
+        pass
+    from kiteinstaller import app
+    return app.main(argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

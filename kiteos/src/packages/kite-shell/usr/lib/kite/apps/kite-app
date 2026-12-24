@@ -1,0 +1,75 @@
+#!/bin/bash
+# kite-app: start a KiteOS app in the shared app host (kite-apphost).
+#
+#   kite-app APP STANDALONE [ARGUMENT ...]
+#
+# APP is the host's name for it (files, text, calc, paint, screenshot, launcher,
+# settings); STANDALONE the app's own program. The arguments, the current
+# folder and the activation token (XDG_ACTIVATION_TOKEN, DESKTOP_STARTUP_ID)
+# go to the host in one D-Bus call (gdbus; D-Bus starts the host when it is
+# not running); what the app prints and its exit status come back. No GTK is
+# loaded here, so this takes a few milliseconds.
+#
+# The app runs on its own instead (exec STANDALONE ARGUMENT ...) when:
+#   - this runs as root (pkexec, sudo): never in the person's host;
+#   - KITE_APPHOST=0, or there is no session bus or gdbus;
+#   - an argument asks for help (-h, --help) or a list (--list): printed here;
+#   - the host cannot start or cannot take the app (it is already running on
+#     its own, an argument is not UTF-8, the host failed).
+set -u
+app=${1:?usage: kite-app APP STANDALONE [ARGUMENT ...]}
+standalone=${2:?usage: kite-app APP STANDALONE [ARGUMENT ...]}
+shift 2
+
+alone() { exec "$standalone" "$@"; }
+
+# KITE_APP_EUID is for the tests only (bash's EUID cannot be set).
+[ "${KITE_APP_EUID:-$EUID}" = 0 ] && alone "$@"
+[ "${KITE_APPHOST:-1}" = 0 ] && alone "$@"
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ ! -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ]; then
+    alone "$@"
+fi
+command -v gdbus >/dev/null 2>&1 || alone "$@"
+for a in "$@"; do
+    case $a in -h|--help|--list) alone "$@" ;; esac
+done
+
+# REPLY = a GVariant text string: 'text' with \ and ' escaped. No subshell,
+# so a hundred files cost no hundred forks.
+quote() {
+    local s=$1
+    s=${s//\\/\\\\}
+    s=${s//\'/\\\'}
+    REPLY="'$s'"
+}
+
+args=
+for a in "$@"; do quote "$a"; args+="${args:+, }$REPLY"; done
+env=
+for v in XDG_ACTIVATION_TOKEN DESKTOP_STARTUP_ID; do
+    if [ -n "${!v:-}" ]; then quote "${!v}"; env+="${env:+, }'$v': $REPLY"; fi
+done
+cwd=$PWD
+[ -d "$cwd" ] || cwd=$HOME
+quote "$cwd"; qcwd=$REPLY
+quote "$app"; qapp=$REPLY
+
+reply=$(gdbus call --session --timeout 30 --dest org.kiteos.Apps --object-path /org/kiteos/Apps \
+            --method org.kiteos.Apps.Launch "$qapp" "@as [$args]" "$qcwd" "@a{ss} {$env}" 2>/dev/null) \
+    || alone "$@"
+
+case $reply in
+    "(0, '')") exit 0 ;;
+    "(75, "*) alone "$@" ;;
+esac
+status=${reply#(}
+status=${status%%,*}
+case $status in ''|*[!0-9]*) status=1 ;; esac
+# The rare case: the app has something to say. Decode the reply properly.
+message=$(python3 -c '
+import sys
+from gi.repository import GLib
+print(GLib.Variant.parse(GLib.VariantType.new("(is)"), sys.argv[1], None, None).unpack()[1])
+' "$reply" 2>/dev/null)
+[ -n "$message" ] && printf '%s\n' "$message" >&2
+exit "$status"

@@ -1,0 +1,304 @@
+/* KiteOS's controls for the GTK 3 apps that are not KiteOS's own (DBeaver,
+ * the connection editor, GIMP, ...). kite-accent adds this to the theme copy
+ * it writes, after Fluent's rules; docs/DESKTOP2.md, "One look for every
+ * toolkit".
+ *
+ * Why in the theme and not in gtk-apps.css beside the rest: that file is
+ * read at the account's own priority, above the style sheets apps carry, so
+ * button or field rules there would also undo what an app draws on purpose.
+ * A theme is below them.
+ *
+ * Why :not(.kite-own): KiteOS's apps and the shell use the same theme and
+ * have all this from kite-ui.css already, with what is particular to each.
+ * kitetheme.py gives their windows the class, so nothing here reaches them.
+ *
+ * The measures are kite-ui.css's: 32 px controls with 4 px corners filled
+ * with 6, 10 and 15 % of the text colour, fields with a hair line, 8 px cards
+ * and menus, soft accent rows. @kite_plain_page and its like come
+ * from kite-accent (light or dark).
+ */
+
+/* ---- the window: the page colour of KiteOS's apps ---- */
+window.background:not(.kite-own):not(.popup),
+/*TITLEBAR*/
+window:not(.kite-own) toolbar,
+window:not(.kite-own) menubar,
+window:not(.kite-own) statusbar,
+window:not(.kite-own) notebook > header {
+    background-color: @kite_plain_page;
+    background-image: none;
+}
+window:not(.kite-own) toolbar { padding: 4px; border: none; box-shadow: none; }
+
+/* ---- buttons ---- */
+window:not(.kite-own) button {
+    min-height: 24px;
+    min-width: 24px;
+    padding: 4px 12px;
+    border: none;
+    border-radius: 4px;
+    box-shadow: none;
+    outline: none;
+    background-color: alpha(@theme_fg_color, 0.06);
+    background-image: linear-gradient(to bottom, @kite_plain_sheen_top, @kite_plain_sheen_bottom);
+    color: @theme_fg_color;
+    font-weight: 500;
+    transition: background-color 120ms ease-out;
+}
+window:not(.kite-own) button.image-button { padding: 4px; }
+window:not(.kite-own) button.image-button.text-button { padding: 4px 12px; }
+window:not(.kite-own) button:hover { background-color: alpha(@theme_fg_color, 0.10); }
+window:not(.kite-own) button:active,
+window:not(.kite-own) button:checked,
+window:not(.kite-own) button:checked:hover { background-color: alpha(@theme_fg_color, 0.15); color: @theme_fg_color; box-shadow: none; }
+window:not(.kite-own) button:disabled,
+window:not(.kite-own) button:disabled:checked { background-color: alpha(@theme_fg_color, 0.04); background-image: none; color: alpha(@theme_fg_color, 0.40); }
+window:not(.kite-own) button:focus { box-shadow: 0 0 0 2px @theme_selected_bg_color; }
+window:not(.kite-own) button:focus:not(:hover):not(:active) { background-clip: border-box; }
+
+window:not(.kite-own) button.flat,
+window:not(.kite-own) toolbar button,
+window:not(.kite-own) button.flat:disabled,
+window:not(.kite-own) toolbar button:disabled,
+window:not(.kite-own) headerbar button:not(.suggested-action):not(.destructive-action) {
+    background-color: transparent;
+    background-image: none;
+}
+/* (a title bar can be dark over a light window, in mixed mode: its own text's colour) */
+window:not(.kite-own) headerbar button:not(.suggested-action):not(.destructive-action) { color: inherit; }
+window:not(.kite-own) button.flat { padding: 4px 8px; }
+window:not(.kite-own) button.flat.image-button { padding: 4px; }
+window:not(.kite-own) toolbar button { padding: 4px; margin: 0 1px; }
+window:not(.kite-own) toolbar button.text-button { padding: 4px 8px; }
+window:not(.kite-own) button.flat:hover,
+window:not(.kite-own) toolbar button:hover { background-color: alpha(@theme_fg_color, 0.08); }
+window:not(.kite-own) headerbar button:not(.suggested-action):not(.destructive-action):hover { background-color: alpha(currentColor, 0.08); }
+window:not(.kite-own) button.flat:active, window:not(.kite-own) button.flat:checked,
+window:not(.kite-own) toolbar button:active, window:not(.kite-own) toolbar button:checked { background-color: alpha(@theme_fg_color, 0.15); }
+window:not(.kite-own) headerbar button:not(.suggested-action):not(.destructive-action):active,
+window:not(.kite-own) headerbar button:not(.suggested-action):not(.destructive-action):checked { background-color: alpha(currentColor, 0.15); }
+
+window:not(.kite-own) button.suggested-action,
+window:not(.kite-own) button.default:not(.flat):not(.destructive-action) {
+    background-color: @theme_selected_bg_color;
+    background-image: linear-gradient(to bottom, shade(@theme_selected_bg_color, 1.06), @theme_selected_bg_color);
+    color: @theme_selected_fg_color;
+}
+window:not(.kite-own) button.suggested-action:hover,
+window:not(.kite-own) button.default:not(.flat):not(.destructive-action):hover {
+    background-image: linear-gradient(to bottom, @theme_selected_bg_color, shade(@theme_selected_bg_color, 0.95));
+}
+window:not(.kite-own) button.suggested-action:active,
+window:not(.kite-own) button.default:not(.flat):not(.destructive-action):active {
+    background-image: linear-gradient(to bottom, shade(@theme_selected_bg_color, 0.94), shade(@theme_selected_bg_color, 0.90));
+}
+window:not(.kite-own) button.suggested-action:focus,
+window:not(.kite-own) button.destructive-action:focus { box-shadow: 0 0 0 1px @theme_base_color, 0 0 0 3px @theme_selected_bg_color; }
+window:not(.kite-own) button.destructive-action { background-color: #c42b1c; background-image: linear-gradient(to bottom, shade(#c42b1c, 1.06), #c42b1c); color: #ffffff; }
+window:not(.kite-own) button.destructive-action:hover { background-image: linear-gradient(to bottom, #c42b1c, shade(#c42b1c, 0.95)); }
+window:not(.kite-own) button.suggested-action:disabled,
+window:not(.kite-own) button.destructive-action:disabled,
+window:not(.kite-own) button.default:not(.flat):not(.destructive-action):disabled {
+    background-color: alpha(@theme_fg_color, 0.06);
+    background-image: none;
+    color: alpha(@theme_fg_color, 0.40);
+}
+window:not(.kite-own) button.link, window:not(.kite-own) button.link:hover { background: none; color: @theme_selected_bg_color; padding: 0 4px; }
+
+/* joined buttons and fields: round at the ends only */
+window:not(.kite-own) .linked:not(.vertical) > button:not(:last-child):not(:only-child),
+window:not(.kite-own) .linked:not(.vertical) > entry:not(.combo):not(:last-child):not(:only-child),
+window:not(.kite-own) .linked:not(.vertical) > combobox:not(:last-child) > box > button { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+window:not(.kite-own) .linked:not(.vertical) > button:not(:first-child):not(:only-child),
+window:not(.kite-own) .linked:not(.vertical) > entry:not(:first-child):not(:only-child),
+window:not(.kite-own) .linked:not(.vertical) > combobox:not(:first-child) > box > button { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+window:not(.kite-own) .linked.vertical > button:not(:last-child):not(:only-child),
+window:not(.kite-own) .linked.vertical > entry:not(:last-child):not(:only-child) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+window:not(.kite-own) .linked.vertical > button:not(:first-child):not(:only-child),
+window:not(.kite-own) .linked.vertical > entry:not(:first-child):not(:only-child) { border-top-left-radius: 0; border-top-right-radius: 0; }
+
+/* things that are buttons to GTK and something else to the eye */
+window:not(.kite-own) button.titlebutton { font-weight: normal; background-image: none; }
+window:not(.kite-own) button.color { padding: 4px; }
+window:not(.kite-own) button.color > colorswatch { border-radius: 2px; }
+window:not(.kite-own) switch + button, window:not(.kite-own) tab button { min-height: 18px; min-width: 18px; padding: 0; background: none; border-radius: 3px; }
+window:not(.kite-own) tab button:hover { background-color: alpha(@theme_fg_color, 0.10); }
+
+/* ---- text fields ---- */
+window:not(.kite-own) entry,
+window:not(.kite-own) spinbutton:not(.vertical) {
+    min-height: 24px;
+    padding: 3px 10px;
+    border: 1px solid alpha(@theme_fg_color, 0.12);
+    border-radius: 4px;
+    box-shadow: none;
+    background-color: @theme_base_color;
+    transition: border-color 120ms ease-out;
+}
+window:not(.kite-own) entry:hover,
+window:not(.kite-own) spinbutton:not(.vertical):hover { border-color: alpha(@theme_fg_color, 0.26); box-shadow: none; }
+window:not(.kite-own) entry:focus,
+window:not(.kite-own) spinbutton:not(.vertical):focus {
+    border-color: alpha(@theme_fg_color, 0.12);
+    border-bottom-color: transparent;
+    box-shadow: none;
+    background-image: linear-gradient(to top, @theme_selected_bg_color 2px, transparent 2px);
+    background-origin: border-box;
+    background-clip: border-box;
+}
+window:not(.kite-own) entry:disabled,
+window:not(.kite-own) spinbutton:not(.vertical):disabled { background-color: alpha(@theme_base_color, 0.5); border-color: alpha(@theme_fg_color, 0.08); }
+window:not(.kite-own) spinbutton:not(.vertical) { padding: 0; }
+window:not(.kite-own) spinbutton:not(.vertical) > entry,
+window:not(.kite-own) spinbutton:not(.vertical) entry,
+window:not(.kite-own) spinbutton:not(.vertical) entry:focus { border: none; box-shadow: none; background: none; border-radius: 4px; }
+/* a tall number box: one frame round its three parts, not a ring for each */
+window:not(.kite-own) spinbutton.vertical { border: 1px solid alpha(@theme_fg_color, 0.12); border-radius: 4px; box-shadow: none; background-color: @theme_base_color; }
+window:not(.kite-own) spinbutton.vertical:focus {
+    border-color: alpha(@theme_fg_color, 0.12);
+    border-bottom-color: transparent;
+    box-shadow: none;
+    background-image: linear-gradient(to top, @theme_selected_bg_color 2px, transparent 2px);
+    background-origin: border-box;
+    background-clip: border-box;
+}
+window:not(.kite-own) spinbutton.vertical entry,
+window:not(.kite-own) spinbutton.vertical entry:focus { border: none; box-shadow: none; background: none; }
+window:not(.kite-own) spinbutton.vertical button,
+window:not(.kite-own) spinbutton.vertical button:focus { border: none; box-shadow: none; background: none; }
+window:not(.kite-own) spinbutton.vertical button:hover { background-color: alpha(@theme_fg_color, 0.08); }
+window:not(.kite-own) spinbutton:not(.vertical) button {
+    min-height: 24px; min-width: 22px; padding: 0; margin: 0;
+    border: 3px solid transparent;
+    border-radius: 7px;
+    background-color: transparent; background-image: none; background-clip: padding-box;
+    box-shadow: none;
+    color: alpha(@theme_fg_color, 0.70);
+}
+window:not(.kite-own) spinbutton:not(.vertical) button:hover { background-color: alpha(@theme_fg_color, 0.08); }
+window:not(.kite-own) spinbutton:not(.vertical) button:active { background-color: alpha(@theme_fg_color, 0.14); }
+
+/* a combo box is a button with an arrow; with a field in it, a field */
+window:not(.kite-own) combobox button.combo { padding: 4px 8px 4px 12px; border-radius: 4px; }
+window:not(.kite-own) combobox arrow { min-width: 14px; min-height: 14px; color: alpha(@theme_fg_color, 0.75); }
+window:not(.kite-own) combobox > .linked > entry.combo { border-radius: 4px; }
+/* (Fluent lays the arrow over the field's end) */
+window:not(.kite-own) combobox > .linked > entry.combo ~ button.combo,
+window:not(.kite-own) combobox > .linked > entry.combo ~ button.combo:hover {
+    padding: 3px 8px; border: none; border-radius: 3px;
+    background-color: transparent; background-image: none; box-shadow: none;
+}
+window:not(.kite-own) combobox > .linked > entry.combo ~ button.combo:hover { background-color: alpha(@theme_fg_color, 0.06); }
+
+/* ---- tabs: the chosen one a piece of its white page ---- */
+window:not(.kite-own) notebook, window:not(.kite-own) notebook.frame { border: none; background-color: transparent; }
+window:not(.kite-own) notebook > stack:not(:only-child) { background-color: @theme_base_color; border: 1px solid alpha(@theme_fg_color, 0.12); }
+window:not(.kite-own) notebook.frame > stack:not(:only-child) { border-radius: 0 8px 8px 8px; }
+window:not(.kite-own) notebook > header { border: none; box-shadow: none; padding: 0; }
+window:not(.kite-own) notebook > header.top { margin-bottom: -1px; }
+window:not(.kite-own) notebook > header.bottom { margin-top: -1px; }
+window:not(.kite-own) notebook > header.left { margin-right: -1px; }
+window:not(.kite-own) notebook > header.right { margin-left: -1px; }
+window:not(.kite-own) notebook > header > tabs { margin: 0; }
+window:not(.kite-own) notebook > header tab {
+    min-height: 24px; padding: 3px 12px; margin: 0;
+    border: 1px solid transparent;
+    background-color: transparent; background-image: none; box-shadow: none;
+    color: @theme_fg_color;
+}
+window:not(.kite-own) notebook > header.top tab { border-bottom: none; border-radius: 8px 8px 0 0; }
+window:not(.kite-own) notebook > header.bottom tab { border-top: none; border-radius: 0 0 8px 8px; }
+window:not(.kite-own) notebook > header.left tab { border-right: none; border-radius: 8px 0 0 8px; }
+window:not(.kite-own) notebook > header.right tab { border-left: none; border-radius: 0 8px 8px 0; }
+window:not(.kite-own) notebook > header tab:hover { background-color: alpha(@theme_fg_color, 0.05); }
+window:not(.kite-own) notebook > header tab:checked,
+window:not(.kite-own) notebook > header tab:checked:hover {
+    background-color: @theme_base_color;
+    border-color: alpha(@theme_fg_color, 0.12);
+    color: @theme_fg_color;
+}
+
+/* ---- frames, lists, headings ---- */
+window:not(.kite-own) frame > border { border: 1px solid alpha(@theme_fg_color, 0.12); border-radius: 8px; }
+window:not(.kite-own) frame > label { font-weight: 600; margin-bottom: 4px; }
+window:not(.kite-own) frame.flat > border, window:not(.kite-own) statusbar frame > border { border: none; }
+window:not(.kite-own) scrolledwindow.frame { border: 1px solid alpha(@theme_fg_color, 0.12); border-radius: 4px; }
+window.background:not(.kite-own) .view:selected,
+window.background:not(.kite-own) .view:selected:focus,
+window.background:not(.kite-own) iconview:selected,
+window.background:not(.kite-own) row:selected,
+window.background:not(.kite-own) row:selected:hover {
+    background-color: mix(@theme_base_color, @theme_selected_bg_color, @KITE_SOFT@);
+    background-image: none;
+    box-shadow: none;
+    color: @theme_fg_color;
+}
+window:not(.kite-own) treeview.view header button {
+    min-height: 20px; padding: 3px 8px;
+    border: none; border-bottom: 1px solid alpha(@theme_fg_color, 0.12); border-radius: 0;
+    background-color: @theme_base_color; background-image: none; box-shadow: none;
+    color: alpha(@theme_fg_color, 0.68);
+    font-weight: normal;
+}
+window:not(.kite-own) treeview.view header button:not(:last-child) { border-right: 1px solid alpha(@theme_fg_color, 0.08); }
+window:not(.kite-own) treeview.view header button:hover { background-color: shade(@theme_base_color, 0.95); color: @theme_fg_color; }
+window:not(.kite-own) treeview.view progressbar, window:not(.kite-own) treeview.view progressbar:selected { border-radius: 3px; }
+
+/* ---- scroll bars, sliders, progress ---- */
+window:not(.kite-own) scrollbar, window:not(.kite-own) scrollbar.vertical, window:not(.kite-own) scrollbar.horizontal { background-color: transparent; border: none; box-shadow: none; padding: 0; }
+window:not(.kite-own) scrollbar slider { min-width: 6px; min-height: 6px; margin: 2px; border: none; border-radius: 999px; background-color: alpha(@theme_fg_color, 0.30); background-clip: border-box; }
+window:not(.kite-own) scrollbar.vertical slider { min-height: 32px; }
+window:not(.kite-own) scrollbar.horizontal slider { min-width: 32px; }
+window:not(.kite-own) scrollbar slider:hover { background-color: alpha(@theme_fg_color, 0.42); }
+window:not(.kite-own) scrollbar slider:active { background-color: alpha(@theme_fg_color, 0.52); }
+window:not(.kite-own) scale trough { border-radius: 999px; border: none; background-color: alpha(@theme_fg_color, 0.22); }
+window:not(.kite-own) scale.horizontal trough, window:not(.kite-own) scale.horizontal highlight { min-height: 4px; }
+window:not(.kite-own) scale.vertical trough, window:not(.kite-own) scale.vertical highlight { min-width: 4px; }
+window:not(.kite-own) scale highlight { border-radius: 999px; border: none; background-color: @theme_selected_bg_color; }
+window:not(.kite-own) scale slider {
+    min-width: 12px; min-height: 12px; margin: -8px;
+    border: 4px solid @kite_plain_thumb; border-radius: 999px;
+    box-shadow: 0 0 0 1px alpha(@theme_fg_color, 0.16), 0 1px 2px alpha(black, 0.10);
+    background-image: none; background-color: @theme_selected_bg_color;
+}
+window:not(.kite-own) scale slider:hover { min-width: 14px; min-height: 14px; border-width: 3px; background-image: none; }
+window:not(.kite-own) scale slider:active { min-width: 16px; min-height: 16px; border-width: 2px; background-image: none; }
+window:not(.kite-own) scale:disabled slider, window:not(.kite-own) scale:disabled highlight { background-image: none; background-color: alpha(@theme_fg_color, 0.30); }
+window:not(.kite-own) progressbar.horizontal trough, window:not(.kite-own) progressbar.horizontal progress { min-height: 6px; border-radius: 999px; border: none; }
+window:not(.kite-own) progressbar.vertical trough, window:not(.kite-own) progressbar.vertical progress { min-width: 6px; border-radius: 999px; border: none; }
+window:not(.kite-own) progressbar trough { background-color: alpha(@theme_fg_color, 0.14); }
+window:not(.kite-own) progressbar progress { background-color: @theme_selected_bg_color; background-image: none; }
+
+/* ---- menus ---- */
+window:not(.kite-own) menubar > menuitem { min-height: 20px; padding: 4px 9px; border-radius: 4px; color: @theme_fg_color; box-shadow: none; }
+window:not(.kite-own) menubar > menuitem:hover { background-color: alpha(@theme_fg_color, 0.07); color: @theme_fg_color; }
+window:not(.kite-own) menu, window:not(.kite-own) .context-menu { background-color: @kite_plain_raised; padding: 4px; border-radius: 8px; border: 1px solid @kite_plain_edge; }
+window:not(.kite-own) menu > menuitem, window:not(.kite-own) .context-menu > menuitem { min-height: 24px; padding: 3px 10px; border-radius: 4px; }
+window:not(.kite-own) menu > menuitem:hover { background-color: alpha(@theme_fg_color, 0.08); color: @theme_fg_color; }
+window:not(.kite-own) menu > separator { margin: 4px 6px; background-color: alpha(@theme_fg_color, 0.12); }
+window:not(.kite-own) menu accelerator { color: alpha(@theme_fg_color, 0.62); margin-left: 24px; }
+window:not(.kite-own) popover.background { border-radius: 8px; padding: 4px; }
+window:not(.kite-own) popover modelbutton { min-height: 24px; padding: 3px 10px; border-radius: 4px; }
+
+/* ---- message boxes: KiteOS's dialogs (kite-ui.css): words on the card's
+ * colour, the buttons in a row below. The button GTK would press on Enter is
+ * not marked here: an app marks the one it means (suggested-action), and two
+ * accent buttons side by side say nothing. ---- */
+messagedialog.background:not(.kite-own):not(.popup),
+messagedialog.background:not(.kite-own):not(.popup) > .titlebar { background-color: @kite_plain_raised; }
+messagedialog:not(.kite-own) .dialog-action-box .dialog-action-area { margin: 0; padding: 10px 12px 12px 12px; }
+messagedialog:not(.kite-own) .dialog-action-box .dialog-action-area > button.text-button:nth-child(n) {
+    min-height: 24px; min-width: 56px; padding: 4px 12px; margin: 0 4px;
+    border: none; border-radius: 4px;
+}
+messagedialog:not(.kite-own) .dialog-action-box .dialog-action-area > button:not(.suggested-action):not(.destructive-action) {
+    background-color: alpha(@theme_fg_color, 0.06);
+    background-image: linear-gradient(to bottom, @kite_plain_sheen_top, @kite_plain_sheen_bottom);
+    color: @theme_fg_color;
+}
+messagedialog:not(.kite-own) .dialog-action-box .dialog-action-area > button:not(.suggested-action):not(.destructive-action):hover { background-color: alpha(@theme_fg_color, 0.10); }
+messagedialog:not(.kite-own) .dialog-action-box .dialog-action-area > button:not(.suggested-action):not(.destructive-action):active { background-color: alpha(@theme_fg_color, 0.15); }
+messagedialog.background:not(.kite-own):not(.popup) .dialog-action-box .dialog-action-area > button.suggested-action,
+messagedialog.background:not(.kite-own):not(.popup) .dialog-action-box .dialog-action-area > button.suggested-action:not(:disabled) { background-color: @theme_selected_bg_color; color: @theme_selected_fg_color; }
+messagedialog.background:not(.kite-own):not(.popup) .dialog-action-box .dialog-action-area > button.destructive-action:not(:disabled) { background-color: #c42b1c; color: #ffffff; }
+messagedialog:not(.kite-own) .dialog-action-box .dialog-action-area > button:disabled { background-color: alpha(@theme_fg_color, 0.04); background-image: none; color: alpha(@theme_fg_color, 0.40); }

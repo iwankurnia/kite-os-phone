@@ -1,0 +1,525 @@
+#!/usr/bin/python3
+"""Speaker enhancement: makes a laptop's or tablet's built-in speakers
+sound fuller and clearer, the way Windows' sound drivers do.
+
+Built-in speakers are small: played flat they sound thin, harsh and quiet.
+This puts a PipeWire filter in front of the built-in speaker only (never
+headphones, Bluetooth or HDMI). The filter:
+  * cuts the deep bass the speaker cannot play (it only makes it rattle),
+  * lifts the low mids (body) and the presence range (clear voices),
+  * softens the harsh treble,
+  * then a gentle compressor and a limiter make it louder without clipping.
+
+The numbers come from a profile: general.conf for every computer, or a
+profile for the exact model (matched by maker and product name, like
+/usr/share/kite/hardware/quirks) when one was measured. Profiles live in
+/usr/share/kite/audio/speakers/.
+
+On top of the profile comes a sound mode (/usr/share/kite/audio/modes):
+Music (the default: a little wider, with virtual bass), Movie (wider, more
+virtual bass, gentler compression) or Voice (no body, clearer mids, firmer
+compression), shaped from Dolby's own Music/Movie/Voice curves. The volume
+leveller can be switched on in any mode (a slow compressor, see LEVELLER). The choices are in ~/.config/kite/speaker.
+
+The compressor and limiter are LADSPA plugins from swh-plugins; without
+them the filter still runs, with the EQ only and a little quieter.
+
+    kite-speaker run       start the filter (the kite-speaker user service)
+    kite-speaker status    "on", "off" or "none" (no built-in speaker)
+    kite-speaker state     the choices as JSON, for Settings
+    kite-speaker set on|off
+    kite-speaker mode music|movie|voice
+    kite-speaker leveller on|off
+
+Battery: the filter is one PipeWire client with a few filters, linked only
+while something plays to the speaker; with nothing playing it sleeps with
+the rest of PipeWire. When the speaker shares its output with the headphone
+socket (no UCM), this program stays to listen for the switch (pactl
+subscribe: events, no polling) and turns the filter off for headphones.
+"""
+import fnmatch
+import json
+import os
+import subprocess
+import sys
+import time
+
+PROFILES = "/usr/share/kite/audio/speakers"
+MODES = "/usr/share/kite/audio/modes"
+MODE_NAMES = ("music", "movie", "voice")
+LADSPA = os.environ.get("LADSPA_PATH", "/usr/lib/ladspa").split(":")[0]
+DMI = "/sys/class/dmi/id"
+# SMBIOS chassis types of computers with built-in speakers worth tuning:
+# portable, laptop, notebook, hand held, sub notebook, tablet, convertible,
+# detachable. A desktop's "Speaker" output is a line out to real speakers.
+PORTABLE = {"8", "9", "10", "11", "14", "30", "31", "32"}
+FILTER_NAME = "kite.speaker.input"
+WAIT_S = 30                 # how long to wait for the sound devices at start
+
+# The volume leveller is a slow compressor (as Windows' Loudness
+# Equalization): it follows the loudness over seconds, turns loud passages
+# down and lifts quiet ones by the makeup gain, squeezing 20 dB of
+# difference into about 5. PipeWire's EBU R128 meter (ebur128 + lufs2gain)
+# does it by the book but cost 4 % of a core on the Fujitsu, against well
+# under 1 % for this.
+LEVELLER = {"RMS/peak": 0.0, "Attack time (ms)": 150.0, "Release time (ms)": 2500.0,
+            "Threshold level (dB)": -32.0, "Ratio (1:n)": 4.0, "Knee radius (dB)": 10.0,
+            "Makeup gain (dB)": 8.0}
+
+# swh-plugins: Steve Harris' SC4 compressor and fast look-ahead limiter.
+COMPRESSOR = ("sc4_1882", "sc4", ("Left input", "Right input"), ("Left output", "Right output"))
+LIMITER = ("fast_lookahead_limiter_1913", "fastLookaheadLimiter",
+           ("Input 1", "Input 2"), ("Output 1", "Output 2"))
+
+
+# ------------------------------------------------------------ profiles --
+def parse_profile(text):
+    """A profile's settings. Lines are "key = value"; # starts a comment.
+    peak = FREQ Q GAIN may repeat; everything else is one value."""
+    prof = {"match": [], "highpass": 0.0, "peaks": [], "shelves": [], "preamp": 0.0,
+            "compress": None, "makeup": 0.0, "limit": -1.0,
+            "widen": 1.0, "vbass": 0.0, "vbass_freq": 0.0, }
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        nums = value.split()
+        try:
+            if key == "match":
+                prof["match"].append(value.lower())
+            elif key == "peak" and len(nums) == 3:
+                prof["peaks"].append(tuple(float(n) for n in nums))
+            elif key in ("lowshelf", "highshelf") and len(nums) == 3:
+                prof["shelves"].append((key,) + tuple(float(n) for n in nums))
+            elif key == "compress" and len(nums) == 2:
+                prof["compress"] = (float(nums[0]), float(nums[1]))
+            elif key in SCALARS and len(nums) == 1:
+                prof[key] = float(nums[0])
+        except ValueError:
+            continue
+    return prof
+
+
+SCALARS = ("highpass", "preamp", "makeup", "limit", "widen", "vbass", "vbass_freq")
+
+
+def combine(prof, mode_text):
+    """PROF (the speaker's profile) with a sound mode on top: the mode's EQ
+    is added after the profile's, and every other key the mode sets wins."""
+    mode = parse_profile(mode_text)
+    out = dict(prof)
+    out["peaks"] = list(prof["peaks"]) + mode["peaks"]
+    out["shelves"] = list(prof["shelves"]) + mode["shelves"]
+    plain = parse_profile("")
+    for line in mode_text.splitlines():
+        key = line.split("#", 1)[0].split("=", 1)[0].strip()
+        if key in SCALARS or key == "compress":
+            out[key] = mode[key]
+    for key in ("compress",) + SCALARS:
+        out.setdefault(key, plain[key])
+    return out
+
+
+def machine_id(dmi=DMI):
+    """"maker|product name|product family", lower case, as quirks matches."""
+    def read(name):
+        try:
+            with open(os.path.join(dmi, name)) as f:
+                return f.read().strip().lower()
+        except OSError:
+            return ""
+    return "|".join(read(n) for n in ("sys_vendor", "product_name", "product_family"))
+
+
+def is_portable(dmi=DMI):
+    try:
+        with open(os.path.join(dmi, "chassis_type")) as f:
+            return f.read().strip() in PORTABLE
+    except OSError:
+        return False
+
+
+def choose_profile(machine, folder=PROFILES):
+    """(name, profile): the first model profile whose match fits MACHINE,
+    in file name order, else general.conf."""
+    try:
+        names = sorted(n for n in os.listdir(folder) if n.endswith(".conf"))
+    except OSError:
+        names = []
+    general = None
+    for name in names:
+        with open(os.path.join(folder, name)) as f:
+            prof = parse_profile(f.read())
+        if name == "general.conf":
+            general = prof
+        elif any(fnmatch.fnmatchcase(machine, pat) for pat in prof["match"]):
+            return name[:-5], prof
+    return "general", general or parse_profile("highpass = 120\nlimit = -1")
+
+
+# ------------------------------------------------------------ the graph --
+def have_plugin(spec, folder=LADSPA):
+    return os.path.exists(os.path.join(folder, spec[0] + ".so"))
+
+
+def graph(prof, plugins=True, level=False):
+    """filter-chain nodes, links, inputs and outputs for PROF, stereo.
+
+    Per channel: the EQ (high-pass, shelves, peaks) and, with vbass, a
+    virtual bass beside it: the bass the speaker cannot play is band-passed,
+    rectified (abs: its overtones, which the ear hears as that bass) and
+    mixed back in above the speaker's limit. Then, for both channels:
+    widening (mid/side: each side gets a little of the other, inverted),
+    the volume leveller (LEVELLER, needs the plugins), and the compressor
+    and limiter, all stereo-linked so the picture does not lean to one
+    side."""
+    nodes, links = [], []
+    outs = []
+    inputs = []
+
+    def node(name, label, control=None, kind="builtin", **extra):
+        n = {"type": kind, "name": name, "label": label}
+        if control is not None:
+            n["control"] = control
+        n.update(extra)
+        nodes.append(n)
+
+    for ch in ("L", "R"):
+        node("in" + ch, "copy")
+        inputs.append("in%s:In" % ch)
+        chain = []
+        if prof["highpass"] > 0:            # two in a row: 24 dB per octave
+            for i in (1, 2):
+                chain.append(("hp%d%s" % (i, ch), "bq_highpass", {"Freq": prof["highpass"], "Q": 0.707}))
+        for i, (kind, freq, q, gain) in enumerate(prof["shelves"], 1):
+            label = "bq_lowshelf" if kind == "lowshelf" else "bq_highshelf"
+            chain.append(("sh%d%s" % (i, ch), label, {"Freq": freq, "Q": q, "Gain": gain}))
+        for i, (freq, q, gain) in enumerate(prof["peaks"], 1):
+            chain.append(("pk%d%s" % (i, ch), "bq_peaking", {"Freq": freq, "Q": q, "Gain": gain}))
+        gain = prof["preamp"] if plugins else prof["preamp"] - eq_boost(prof)
+        if gain or not chain:
+            chain.append(("pre%s" % ch, "linear", {"Mult": round(10 ** (gain / 20.0), 4), "Add": 0.0}))
+        for name, label, control in chain:
+            node(name, label, control)
+        links.append(("in%s:Out" % ch, chain[0][0] + ":In"))
+        for (x, *_), (y, *_) in zip(chain, chain[1:]):
+            links.append((x + ":Out", y + ":In"))
+        out = chain[-1][0] + ":Out"
+        if prof["vbass"] > 0:
+            top = prof["vbass_freq"] or max(prof["highpass"] * 2.0, 200.0)
+            node("vblp" + ch, "bq_lowpass", {"Freq": top, "Q": 0.707})
+            node("vbhp" + ch, "bq_highpass", {"Freq": 40.0, "Q": 0.707})
+            node("vbabs" + ch, "abs")
+            node("vbh2" + ch, "bq_highpass", {"Freq": top, "Q": 0.707})    # drops the DC and the original
+            node("vbl2" + ch, "bq_lowpass", {"Freq": top * 4.0, "Q": 0.707})
+            node("vbmix" + ch, "mixer", {"Gain 1": 1.0, "Gain 2": prof["vbass"]})
+            links += [("in%s:Out" % ch, "vblp%s:In" % ch), ("vblp%s:Out" % ch, "vbhp%s:In" % ch),
+                      ("vbhp%s:Out" % ch, "vbabs%s:In" % ch), ("vbabs%s:Out" % ch, "vbh2%s:In" % ch),
+                      ("vbh2%s:Out" % ch, "vbl2%s:In" % ch),
+                      (out, "vbmix%s:In 1" % ch), ("vbl2%s:Out" % ch, "vbmix%s:In 2" % ch)]
+            out = "vbmix%s:Out" % ch
+        outs.append(out)
+    w = prof["widen"]
+    if abs(w - 1.0) > 1e-6:
+        near, far = (1.0 + w) / 2.0, (1.0 - w) / 2.0
+        for ch, own, other in (("L", outs[0], outs[1]), ("R", outs[1], outs[0])):
+            node("wide" + ch, "mixer", {"Gain 1": near, "Gain 2": far})
+            links += [(own, "wide%s:In 1" % ch), (other, "wide%s:In 2" % ch)]
+        outs = ["wideL:Out", "wideR:Out"]
+    if plugins:
+        stages = []
+        if level:
+            stages.append(("level", COMPRESSOR, LEVELLER))
+        if prof["compress"]:
+            threshold, ratio = prof["compress"]
+            stages.append(("comp", COMPRESSOR, {
+                "RMS/peak": 0.5, "Attack time (ms)": 10.0, "Release time (ms)": 200.0,
+                "Threshold level (dB)": threshold, "Ratio (1:n)": ratio,
+                "Knee radius (dB)": 6.0, "Makeup gain (dB)": prof["makeup"]}))
+        stages.append(("limit", LIMITER, {
+            "Input gain (dB)": 0.0, "Limit (dB)": prof["limit"], "Release time (s)": 0.1}))
+        for name, (plugin, label, ins, outp), control in stages:
+            node(name, label, control, kind="ladspa", plugin=plugin)
+            links += [(outs[0], "%s:%s" % (name, ins[0])), (outs[1], "%s:%s" % (name, ins[1]))]
+            outs = ["%s:%s" % (name, outp[0]), "%s:%s" % (name, outp[1])]
+    return {"nodes": nodes, "links": links, "inputs": inputs, "outputs": outs}
+
+
+def eq_boost(prof):
+    """The largest lift in the EQ, in dB: without a limiter the filter is
+    turned down by this much so the lifted parts cannot clip."""
+    gains = [g for _f, _q, g in prof["peaks"]] + [g for _k, _f, _q, g in prof["shelves"]]
+    return max([0.0] + gains)
+
+
+def spa(value, indent=0):
+    """VALUE written as PipeWire's SPA-JSON."""
+    pad = "    " * indent
+    if isinstance(value, dict):
+        inner = "".join("%s    %s = %s\n" % (pad, spa_key(k), spa(v, indent + 1)) for k, v in value.items())
+        return "{\n%s%s}" % (inner, pad)
+    if isinstance(value, (list, tuple)):
+        inner = "".join("%s    %s\n" % (pad, spa(v, indent + 1)) for v in value)
+        return "[\n%s%s]" % (inner, pad)
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return repr(round(value, 4)) if isinstance(value, float) else str(value)
+    return json.dumps(str(value))
+
+
+def spa_key(key):
+    return key if all(c.isalnum() or c in "._-" for c in key) else json.dumps(key)
+
+
+def config(prof, target, plugins=True, name="general", level=False):
+    """The whole pipewire -c config: a filter-chain client whose sink is a
+    WirePlumber smart filter in front of the speaker TARGET."""
+    g = graph(prof, plugins, level)
+    filter_graph = {"nodes": g["nodes"],
+                    "links": [{"output": a, "input": b} for a, b in g["links"]],
+                    "inputs": g["inputs"], "outputs": g["outputs"]}
+    head = (
+        "# Written by kite-speaker (profile: %s%s). Do not edit: it is\n"
+        "# rewritten at every start; profiles are in %s.\n"
+        "context.properties = { log.level = 0 }\n"
+        "context.spa-libs = {\n"
+        "    audio.convert.* = audioconvert/libspa-audioconvert\n"
+        "    support.*       = support/libspa-support\n"
+        "}\n"
+        "context.modules = [\n"
+        "    { name = libpipewire-module-rt args = { } flags = [ ifexists nofail ] }\n"
+        "    { name = libpipewire-module-protocol-native }\n"
+        "    { name = libpipewire-module-client-node }\n"
+        "    { name = libpipewire-module-adapter }\n"
+    ) % (name, "" if plugins else ", EQ only: swh-plugins is missing", PROFILES)
+    args = {
+        "node.description": "Speaker enhancement",
+        "media.name": "Speaker enhancement",
+        "filter.graph": filter_graph,
+        "audio.channels": 2,
+        "audio.position": ["FL", "FR"],
+        "capture.props": {
+            "node.name": FILTER_NAME,
+            "media.class": "Audio/Sink",
+            "filter.smart": True,
+            "filter.smart.name": "kite-speaker",
+            "filter.smart.target": {"node.name": target},
+            # never picked as the default output when another goes away
+            # (WirePlumber chooses by priority; the speaker has about 1000)
+            "priority.session": 0,
+            "priority.driver": 0,
+        },
+        "playback.props": {
+            "node.name": "kite.speaker.output",
+            "node.passive": True,
+            "target.object": target,
+        },
+    }
+    module = {"name": "libpipewire-module-filter-chain", "args": args}
+    return head + "    " + spa(module, 1) + "\n]\n"
+
+
+# ---------------------------------------------------------- the speaker --
+def pactl_json(*args):
+    try:
+        out = subprocess.run(["pactl", "-f", "json"] + list(args), capture_output=True,
+                             text=True, timeout=10).stdout
+        return json.loads(out or "[]")
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return []
+
+
+def find_speaker(sinks):
+    """(sink name, shared, speaker active) for the built-in speaker, or None.
+    SHARED: the sink also has a headphone or line port (one ALSA output for
+    both, no UCM), so the filter must step aside when that port is chosen."""
+    for sink in sinks:
+        props = sink.get("properties", {})
+        if props.get("device.api") != "alsa":
+            continue
+        ports = sink.get("ports", [])
+        speakers = [p["name"] for p in ports if p.get("type") == "Speaker"]
+        if not speakers:
+            continue
+        shared = any(p.get("type") in ("Headphones", "Headset", "Line") for p in ports)
+        return sink["name"], shared, sink.get("active_port") in speakers
+    return None
+
+
+def state_file():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(base, "kite", "speaker")
+
+
+DEFAULTS = {"enabled": "on", "mode": "music", "leveller": "off"}
+
+
+def settings(path=None):
+    """The person's choices from Settings > Sound: enabled (on/off), mode
+    (music/movie/voice) and leveller (on/off), as "key = value" lines. A
+    file holding just "on" or "off" (kite-shell 2.0.7) is the enabled key."""
+    out = dict(DEFAULTS)
+    try:
+        with open(path or state_file()) as f:
+            text = f.read()
+    except OSError:
+        return out
+    if text.strip() in ("on", "off"):
+        out["enabled"] = text.strip()
+        return out
+    for line in text.splitlines():
+        if "=" in line:
+            key, value = (p.strip() for p in line.split("=", 1))
+            if key == "mode" and value in MODE_NAMES or key in ("enabled", "leveller") and value in ("on", "off"):
+                out[key] = value
+    return out
+
+
+def save_settings(choices, path=None):
+    path = path or state_file()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write("".join("%s = %s\n" % (k, choices[k]) for k in ("enabled", "mode", "leveller")))
+
+
+def wanted():
+    """On unless the person switched it off in Settings > Sound."""
+    return settings()["enabled"] != "off"
+
+
+def mode_text(mode, folder=MODES):
+    try:
+        with open(os.path.join(folder, mode + ".conf")) as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def filter_node_id():
+    try:
+        out = subprocess.run(["pw-dump"], capture_output=True, text=True, timeout=10).stdout
+        for obj in json.loads(out or "[]"):
+            props = obj.get("info", {}).get("props", {}) or {}
+            if obj.get("type") == "PipeWire:Interface:Node" and props.get("node.name") == FILTER_NAME:
+                return obj["id"]
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    return None
+
+
+def step_aside(disabled):
+    """Turn the smart filter off (headphones chosen) or on again, live."""
+    node = filter_node_id()
+    if node is None:
+        return
+    subprocess.run(["pw-metadata", "-n", "filters", str(node), "filter.smart.disabled",
+                    "true" if disabled else "false"], capture_output=True, timeout=10)
+
+
+def run():
+    if not wanted():
+        print("kite-speaker: switched off in Settings")
+        return 0
+    if not is_portable():
+        print("kite-speaker: not a laptop or tablet, nothing to do")
+        return 0
+    speaker = None
+    for _ in range(WAIT_S):
+        speaker = find_speaker(pactl_json("list", "sinks"))
+        if speaker:
+            break
+        time.sleep(1)
+    if not speaker:
+        print("kite-speaker: no built-in speaker found")
+        return 0
+    target, shared, active = speaker
+    choices = settings()
+    name, prof = choose_profile(machine_id())
+    prof = combine(prof, mode_text(choices["mode"]))
+    name = "%s, %s" % (name, choices["mode"])
+    level = choices["leveller"] == "on"
+    plugins = have_plugin(COMPRESSOR) and have_plugin(LIMITER)
+    folder = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "kite")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "speaker.conf")
+    with open(path, "w") as f:
+        f.write(config(prof, target, plugins, name, level))
+    print("kite-speaker: %s%s on %s%s" % (name, ", leveller" if level else "", target,
+                                         "" if plugins else " (EQ only)"))
+    sys.stdout.flush()
+    if not shared:
+        os.execvp("pipewire", ["pipewire", "-c", path])
+    return watch(path, target, active)
+
+
+def watch(path, target, active):
+    """Shared output: run the filter and follow the port switch."""
+    filt = subprocess.Popen(["pipewire", "-c", path])
+    events = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, text=True)
+    time.sleep(2)
+    step_aside(not active)
+    try:
+        for line in events.stdout:
+            if filt.poll() is not None:
+                break
+            if "on sink" not in line and "on card" not in line:
+                continue
+            speaker = find_speaker(pactl_json("list", "sinks"))
+            now = bool(speaker and speaker[0] == target and speaker[2])
+            if now != active:
+                active = now
+                step_aside(not active)
+    finally:
+        events.terminate()
+        filt.terminate()
+    return filt.wait()
+
+
+def status():
+    if not is_portable() or not find_speaker(pactl_json("list", "sinks")):
+        return "none"
+    return "on" if wanted() else "off"
+
+
+def state():
+    """For Settings: whether there is a built-in speaker, and the choices."""
+    out = dict(settings())
+    out["speaker"] = status() != "none"
+    return json.dumps(out)
+
+
+def apply(choices):
+    save_settings(choices)
+    action = "restart" if choices["enabled"] == "on" else "stop"
+    return subprocess.run(["systemctl", "--user", action, "kite-speaker.service"]).returncode
+
+
+def main(argv):
+    args = argv[1:]
+    if args == ["run"]:
+        return run()
+    if args == ["status"]:
+        print(status())
+        return 0
+    if args == ["state"]:
+        print(state())
+        return 0
+    choices = settings()
+    if len(args) == 2 and args[0] == "set" and args[1] in ("on", "off"):
+        choices["enabled"] = args[1]
+        return apply(choices)
+    if len(args) == 2 and args[0] == "mode" and args[1] in MODE_NAMES:
+        choices["mode"] = args[1]
+        return apply(choices)
+    if len(args) == 2 and args[0] == "leveller" and args[1] in ("on", "off"):
+        choices["leveller"] = args[1]
+        return apply(choices)
+    print("usage: kite-speaker run | status | state | set on|off | mode music|movie|voice"
+          " | leveller on|off", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -1,0 +1,1894 @@
+#!/usr/bin/python3
+"""KiteOS Music: the songs in ~/Music (and folders you add), played with
+GStreamer.
+
+    kite-music [FILE | FOLDER ...]
+
+Its own process, not the shared app host: it may go on playing with no
+window open (Settings: "Keep playing after the window closes"), and a
+decoder in trouble must not take Files or the Text Editor down with it.
+Costs: nothing runs while it is paused or stopped. While it plays, GStreamer
+decodes and a one-second timer moves the time slider (only while the window
+is shown). The library is read at start (only new or changed files have
+their tags read; the rest comes from ~/.cache/kite/music/library.json) and
+again when a file monitor (inotify) says a music folder changed; no polling.
+MPRIS (org.mpris.MediaPlayer2.kitemusic) lets Quick settings' now-playing
+card and the media keys control it.
+"""
+import os
+import sys
+import threading
+import warnings
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+
+from kiteapps import common, music  # noqa: E402
+
+APP_ID = "org.kiteos.Music"
+PRGNAME = "kite-music"
+MUSIC_CSS = os.environ.get("KITE_MUSIC_CSS", "/usr/share/kite/apps/music.css")
+TILE = 148                      # album cover in the grid
+TILE_SMALL = 104                # ... in a narrow window (two to a line on a phone-wide one)
+DETAIL = 168                    # album cover on its page
+BAR_COVER = 52
+DETAIL_SMALL = 96               # album cover on its page in a narrow window
+ALBUM_COLUMN_ROOM = 560         # px a song list needs before it shows the album column
+PAUSED_HIDDEN_EXIT = 15 * 60    # with no window and paused this long, it ends
+RESCAN_DELAY = 3                # seconds after a change in a music folder
+
+MPRIS_XML = """
+<node>
+  <interface name="org.mpris.MediaPlayer2">
+    <method name="Raise"/><method name="Quit"/>
+    <property name="CanQuit" type="b" access="read"/>
+    <property name="CanRaise" type="b" access="read"/>
+    <property name="Fullscreen" type="b" access="read"/>
+    <property name="CanSetFullscreen" type="b" access="read"/>
+    <property name="HasTrackList" type="b" access="read"/>
+    <property name="Identity" type="s" access="read"/>
+    <property name="DesktopEntry" type="s" access="read"/>
+    <property name="SupportedUriSchemes" type="as" access="read"/>
+    <property name="SupportedMimeTypes" type="as" access="read"/>
+  </interface>
+  <interface name="org.mpris.MediaPlayer2.Player">
+    <method name="Next"/><method name="Previous"/><method name="Pause"/>
+    <method name="PlayPause"/><method name="Stop"/><method name="Play"/>
+    <method name="Seek"><arg direction="in" name="Offset" type="x"/></method>
+    <method name="SetPosition">
+      <arg direction="in" name="TrackId" type="o"/><arg direction="in" name="Position" type="x"/>
+    </method>
+    <method name="OpenUri"><arg direction="in" name="Uri" type="s"/></method>
+    <signal name="Seeked"><arg name="Position" type="x"/></signal>
+    <property name="PlaybackStatus" type="s" access="read"/>
+    <property name="LoopStatus" type="s" access="readwrite"/>
+    <property name="Rate" type="d" access="readwrite"/>
+    <property name="Shuffle" type="b" access="readwrite"/>
+    <property name="Metadata" type="a{sv}" access="read"/>
+    <property name="Volume" type="d" access="readwrite"/>
+    <property name="Position" type="x" access="read"/>
+    <property name="MinimumRate" type="d" access="read"/>
+    <property name="MaximumRate" type="d" access="read"/>
+    <property name="CanGoNext" type="b" access="read"/>
+    <property name="CanGoPrevious" type="b" access="read"/>
+    <property name="CanPlay" type="b" access="read"/>
+    <property name="CanPause" type="b" access="read"/>
+    <property name="CanSeek" type="b" access="read"/>
+    <property name="CanControl" type="b" access="read"/>
+  </interface>
+</node>
+"""
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print("usage: kite-music [FILE | FOLDER ...]\n\nKiteOS Music. Plays FILE, or every song in FOLDER; "
+              "with nothing, opens the library (~/Music and the folders you add).")
+        return 0
+    app = make_app()
+    from gi.repository import GLib
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, lambda: (app.quit(), False)[1])
+    return app.run(argv)
+
+
+def make_app():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("GdkPixbuf", "2.0")
+    gi.require_version("Gst", "1.0")
+    gi.require_version("GstPbutils", "1.0")
+    gi.require_version("PangoCairo", "1.0")
+    from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gst, GstPbutils, Gtk, Pango, PangoCairo
+    Gst.init(None)
+    common.use_toolkit()
+    import kitetouch
+    import kiteui
+
+    kiteui.init(PRGNAME, extra_css=common.APPS_CSS)
+    kiteui.init(None, extra_css=MUSIC_CSS)
+    GLib.set_application_name("Music")
+    Gtk.Window.set_default_icon_name("kite-music")
+
+    # ------------------------------------------------------------ tags --
+    def tags_to_dict(taglist):
+        out = {}
+        if taglist is None:
+            return out
+        for name in ("title", "artist", "album", "album-artist", "genre"):
+            ok, value = taglist.get_string(name)
+            if ok:
+                out[name] = value
+        for name in ("track-number", "album-disc-number"):
+            ok, value = taglist.get_uint(name)
+            if ok:
+                out[name] = value
+        ok, dt = taglist.get_date_time("datetime")
+        if ok and dt is not None and dt.has_year():
+            out["datetime"] = "%04d" % dt.get_year()
+        else:
+            ok, date = taglist.get_date("date")
+            if ok and date is not None:
+                out["date"] = "%04d" % date.get_year()
+        return out
+
+    def embedded_image(taglist):
+        if taglist is None:
+            return None
+        for name in ("image", "preview-image"):
+            ok, sample = taglist.get_sample(name)
+            if ok and sample is not None:
+                buf = sample.get_buffer()
+                if buf is not None and buf.get_size() > 0:
+                    return buf.extract_dup(0, buf.get_size())
+        return None
+
+    def read_file(path, discoverer):
+        """One song's library entry (tags, length, cover), off the main loop."""
+        st = os.stat(path)
+        tags, duration, image = {}, 0.0, None
+        try:
+            info = discoverer.discover_uri(music.file_uri(path))
+            taglist = info.get_tags()
+            tags = tags_to_dict(taglist)
+            image = embedded_image(taglist)
+            duration = (info.get_duration() or 0) / Gst.SECOND
+        except GLib.Error:
+            pass
+        track = music.make_track(path, tags, duration, stat=st)
+        art = music.find_cover(os.path.dirname(path))
+        if art is None and image:
+            art = music.art_cache_path(music.album_key(track), music.image_ext(image))
+            if not os.path.exists(art):
+                os.makedirs(os.path.dirname(art), exist_ok=True)
+                with open(art, "wb") as f:
+                    f.write(image)
+        track["art"] = art or ""
+        return track
+
+    # ----------------------------------------------------------- covers --
+    class Covers:
+        """Album covers as square pixbufs, loaded off the main loop and kept
+        per size (only the covers shown are loaded)."""
+
+        def __init__(self):
+            self.cache, self.waiting = {}, {}
+            self.lock = threading.Lock()
+
+        def get(self, path, size, ready):
+            key = (path, size)
+            if not path:
+                return None
+            if key in self.cache:
+                return self.cache[key]
+            if key in self.waiting:
+                self.waiting[key].append(ready)
+                return None
+            self.waiting[key] = [ready]
+
+            def work():
+                pb = GdkPixbuf.Pixbuf.new_from_file(path)
+                w, h = pb.get_width(), pb.get_height()
+                side = min(w, h)
+                pb = pb.new_subpixbuf((w - side) // 2, (h - side) // 2, side, side)
+                scale = self.scale
+                return pb.scale_simple(size * scale, size * scale, GdkPixbuf.InterpType.BILINEAR)
+
+            def done(pb):
+                self.cache[key] = pb
+                for cb in self.waiting.pop(key, []):
+                    cb()
+
+            def failed(_e):
+                self.cache[key] = None
+                self.waiting.pop(key, None)
+            kiteui.run_async(work, done, failed)
+            return None
+
+        scale = 1
+
+    covers = Covers()
+
+    def trim_memory():
+        """After a scan: hand the memory the tag reading used back to the system."""
+        import ctypes
+        import gc
+        gc.collect()
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except (OSError, AttributeError):
+            pass
+
+    def rounded(cr, x, y, w, h, r):
+        cr.new_sub_path()
+        cr.arc(x + w - r, y + r, r, -1.5708, 0)
+        cr.arc(x + w - r, y + h - r, r, 0, 1.5708)
+        cr.arc(x + r, y + h - r, r, 1.5708, 3.1416)
+        cr.arc(x + r, y + r, r, 3.1416, 4.7124)
+        cr.close_path()
+
+    class Cover(Gtk.DrawingArea):
+        """An album cover (rounded square), or a calm placeholder with a note;
+        for an artist (round=True), a circle with the name's first letter."""
+
+        def __init__(self, size, radius=6, round_=False, smallest=None):
+            super().__init__()
+            self.size, self.radius, self.round = size, radius, round_
+            self.smallest = smallest or size    # a narrow window may draw it down to this
+            self.path, self.letter = "", ""
+            self.set_halign(Gtk.Align.START)
+            self.set_valign(Gtk.Align.CENTER)
+            kiteui.add_class(self, "kite-music-cover")
+            self.connect("draw", self._draw)
+
+        def do_get_preferred_width(self):
+            return self.smallest, self.size
+
+        def do_get_preferred_height(self):
+            return self.smallest, self.size
+
+        def set_art(self, path, letter=""):
+            if path != self.path or letter != self.letter:
+                self.path, self.letter = path or "", letter
+                self.queue_draw()
+
+        def _draw(self, widget, cr):
+            # loaded at full size (one cache entry), drawn at the size given
+            s = max(1, min(self.size, widget.get_allocated_width(), widget.get_allocated_height()))
+            ctx = widget.get_style_context()
+            fg = ctx.get_color(widget.get_state_flags())
+            if self.round:
+                cr.arc(s / 2, s / 2, s / 2, 0, 6.2832)
+            else:
+                rounded(cr, 0, 0, s, s, self.radius)
+            cr.clip()
+            covers.scale = widget.get_scale_factor()
+            pb = covers.get(self.path, self.size, self.queue_draw) if self.path else None
+            if pb is not None:
+                cr.save()
+                cr.scale(s / self.size / covers.scale, s / self.size / covers.scale)
+                Gdk.cairo_set_source_pixbuf(cr, pb, 0, 0)
+                cr.paint()
+                cr.restore()
+                return False
+            if self.round:
+                ok, accent = ctx.lookup_color("theme_selected_bg_color")
+                c = accent if ok else fg
+                cr.set_source_rgba(c.red, c.green, c.blue, 0.16)
+                cr.paint()
+                cr.set_source_rgba(c.red, c.green, c.blue, 1)
+                text = self.letter or "?"
+            else:
+                cr.set_source_rgba(fg.red, fg.green, fg.blue, 0.07)
+                cr.paint()
+                cr.set_source_rgba(fg.red, fg.green, fg.blue, 0.38)
+                text = "♪"
+            layout = widget.create_pango_layout(text)
+            font = Pango.FontDescription("Inter")
+            font.set_weight(Pango.Weight.SEMIBOLD)
+            font.set_absolute_size(s * (0.36 if self.round else 0.40) * Pango.SCALE)
+            layout.set_font_description(font)
+            tw, th = layout.get_pixel_size()
+            cr.move_to((s - tw) / 2, (s - th) / 2)
+            PangoCairo.show_layout(cr, layout)
+            return False
+
+    # ------------------------------------------------------- song lists --
+    # columns: path, playing mark (icon name), no., title, artist, album, time
+    COLS = (str, str, str, str, str, str, str)
+
+    def song_list(columns, on_activate, on_menu, narrow_hide="album"):
+        """A list of songs (a Gtk.TreeView, quick with thousands of rows).
+        The NARROW_HIDE column goes while the list is narrow."""
+        store = Gtk.ListStore(*COLS)
+        view = Gtk.TreeView(model=store, headers_visible=False, enable_search=False)
+        view.set_activate_on_single_click(False)
+        kiteui.add_class(view, "kite-music-list")
+        icon = Gtk.CellRendererPixbuf(xpad=10)
+        col = Gtk.TreeViewColumn("", icon, icon_name=1)
+        col.set_fixed_width(36)
+        col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+        view.append_column(col)
+        narrow_hides = []
+        for key, title, expand, xalign in columns:
+            index = {"no": 2, "title": 3, "artist": 4, "album": 5, "time": 6}[key]
+            cell = Gtk.CellRendererText(xalign=xalign, ypad=9, xpad=8)
+            if key in ("title", "artist", "album"):
+                cell.set_property("ellipsize", Pango.EllipsizeMode.END)
+            if key in ("no", "time"):
+                kiteui.add_class(view, "kite-music-has-%s" % key)
+            col = Gtk.TreeViewColumn(title, cell, text=index)
+            col.set_expand(expand)
+            if key == "no":
+                col.set_fixed_width(44)
+                col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+            elif key == "time":
+                col.set_fixed_width(72)
+                col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+            else:
+                col.set_sizing(Gtk.TreeViewColumnSizing.FIXED)
+                col.set_min_width(56)          # the words ellipsize; a phone-wide window still fits
+            if key == narrow_hide:
+                narrow_hides.append(col)
+            view.append_column(col)
+
+        # In a narrow list one column goes (the album; on an album's page the
+        # artist) so the title keeps its room; it comes back with the room.
+        def allocated(_view, allocation):
+            want = allocation.width >= ALBUM_COLUMN_ROOM
+            if any(c.get_visible() != want for c in narrow_hides):
+                GLib.idle_add(lambda: [c.set_visible(want) for c in narrow_hides] and False)
+        view.connect("size-allocate", allocated)
+        view.connect("row-activated", kitetouch.unless_touch(lambda v, p, _c: on_activate(v, p.get_indices()[0])))
+
+        # touch (kitetouch): a tap selects a song, a tap on the selected song
+        # plays it (a double tap still does), a long touch is the menu
+        def song_at(x, y):
+            hit = view.get_path_at_pos(int(x), int(y))
+            return hit[0] if hit else None
+        kitetouch.attach(view, song_at, lambda p: view.get_selection().path_is_selected(p),
+                         lambda p: on_activate(view, p.get_indices()[0]))
+
+        def pressed(v, event):
+            if event.type == Gdk.EventType.BUTTON_PRESS and event.button == 3:
+                hit = v.get_path_at_pos(int(event.x), int(event.y))
+                if hit:
+                    v.get_selection().select_path(hit[0])
+                    on_menu(v, hit[0].get_indices()[0], event)
+                return True
+            return False
+        view.connect("button-press-event", pressed)
+        return view, store
+
+    def fill(store, tracks, playing, number=False):
+        store.clear()
+        for t in tracks:
+            store.append([t["path"], "media-playback-start-symbolic" if t["path"] == playing else "",
+                          str(t.get("track") or "") if number else "", t.get("title") or "",
+                          t.get("artist") or "", t.get("album") or "", music.fmt_time(t.get("duration"))])
+
+    def mark_playing(store, playing):
+        for row in store:
+            want = "media-playback-start-symbolic" if row[0] == playing else ""
+            if row[1] != want:
+                row[1] = want
+
+    # -------------------------------------------------------- the player --
+    class Engine:
+        """GStreamer playbin, audio only. Gapless: when a song is about to
+        end, the next one's address is handed to playbin from its streaming
+        thread ("about-to-finish"), so no gap and no new pipeline."""
+
+        def __init__(self, on_message):
+            self.bin = Gst.ElementFactory.make("playbin", "player")
+            if self.bin is None:
+                raise RuntimeError("GStreamer's playbin is missing (gstreamer1.0-plugins-base)")
+            self.bin.set_property("flags", 0x2 | 0x10)        # audio | soft-volume: no video, no subtitles
+            self.next_uri = None                             # read by the streaming thread
+            self.gapless = False
+            self.bin.connect("about-to-finish", self._about_to_finish)
+            bus = self.bin.get_bus()
+            bus.add_signal_watch()
+            bus.connect("message", on_message)
+
+        def _about_to_finish(self, _bin):
+            uri = self.next_uri
+            if uri:
+                self.gapless = True
+                self.bin.set_property("uri", uri)
+
+        def load(self, path):
+            self.gapless = False
+            self.bin.set_state(Gst.State.NULL)
+            self.bin.set_property("uri", music.file_uri(path))
+
+        def state(self, st):
+            return self.bin.set_state(st)
+
+        def position(self):
+            ok, pos = self.bin.query_position(Gst.Format.TIME)
+            return pos / Gst.SECOND if ok and pos >= 0 else 0.0
+
+        def duration(self):
+            ok, dur = self.bin.query_duration(Gst.Format.TIME)
+            return dur / Gst.SECOND if ok and dur > 0 else 0.0
+
+        def seek(self, seconds):
+            return self.bin.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.ACCURATE,
+                                        int(max(0, seconds) * Gst.SECOND))
+
+        def set_volume(self, v):
+            self.bin.set_property("volume", max(0.0, min(1.0, v)) ** 3)   # a slider that sounds even
+
+        def set_mute(self, on):
+            self.bin.set_property("mute", bool(on))
+
+    # ------------------------------------------------- narrow layouts --
+    class PlayerBar(Gtk.Container):
+        """The now-playing bar's four parts: INFO (cover, title, artist),
+        CONTROLS (shuffle .. repeat), SEEK (times and slider) and VOLUME.
+        Wide: INFO on the left, CONTROLS over SEEK in the middle, VOLUME on
+        the right, as before. Narrow (a phone-wide window): INFO and VOLUME
+        on the first line, CONTROLS under them, SEEK across the foot."""
+        __gtype_name__ = "KiteMusicPlayerBar"
+        SIDE, SIDE_MIN = 260, 160   # px for INFO and for VOLUME's side when wide
+        CENTRE, CENTRE_MIN = 460, 250
+        GAP, ROW_GAP, SEEK_GAP = 16, 6, 2
+        kids = ()
+
+        def __init__(self, info, controls, seek, volume):
+            super().__init__()
+            self.set_has_window(False)
+            self.kids = []
+            self.info, self.controls, self.seek, self.volume = info, controls, seek, volume
+            for child in (info, controls, seek, volume):
+                self.kids.append(child)
+                child.set_parent(self)
+
+        def do_forall(self, _include_internals, callback, *data):
+            for child in list(self.kids):
+                callback(child, *data)
+
+        def do_remove(self, child):
+            if child in self.kids:
+                self.kids.remove(child)
+                child.unparent()
+
+        def do_child_type(self):
+            return Gtk.Widget.__gtype__
+
+        def do_get_request_mode(self):
+            return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
+
+        def wide(self, width):
+            return width >= 2 * self.SIDE_MIN + 2 * self.GAP + self.CENTRE_MIN
+
+        def do_get_preferred_width(self):
+            row = self.info.get_preferred_width()[0] + 8 + self.volume.get_preferred_width()[1]
+            least = max(row, self.controls.get_preferred_width()[1], self.seek.get_preferred_width()[0])
+            return least, max(least, 2 * self.SIDE + 2 * self.GAP + self.CENTRE)
+
+        def do_get_preferred_width_for_height(self, _height):
+            return self.do_get_preferred_width()
+
+        def _heights(self, width):
+            ch = self.controls.get_preferred_height()[0]
+            sh = self.seek.get_preferred_height()[0]
+            top = max(self.info.get_preferred_height()[0], self.volume.get_preferred_height()[0])
+            if self.wide(width):
+                return max(top, ch + self.SEEK_GAP + sh), top, ch, sh
+            return top + self.ROW_GAP + ch + self.SEEK_GAP + sh, top, ch, sh
+
+        def do_get_preferred_height_for_width(self, width):
+            h = self._heights(width)[0]
+            return h, h
+
+        def do_get_preferred_height(self):
+            return self.do_get_preferred_height_for_width(self.do_get_preferred_width()[1])
+
+        @staticmethod
+        def _rect(x, y, w, h):
+            r = Gdk.Rectangle()
+            r.x, r.y, r.width, r.height = x, y, max(1, w), max(1, h)
+            return r
+
+        def do_size_allocate(self, a):
+            self.set_allocation(a)
+            total, top, ch, sh = self._heights(a.width)
+            vw = self.volume.get_preferred_width()[1]
+            if self.wide(a.width):
+                side = max(self.SIDE_MIN, min(self.SIDE, (a.width - self.CENTRE - 2 * self.GAP) // 2))
+                cw = min(self.CENTRE, a.width - 2 * side - 2 * self.GAP)
+                cx = a.x + (a.width - cw) // 2
+                cy = a.y + (a.height - ch - self.SEEK_GAP - sh) // 2
+                self.info.size_allocate(self._rect(a.x, a.y, side, a.height))
+                self.volume.size_allocate(self._rect(a.x + a.width - max(vw, side), a.y, max(vw, side), a.height))
+                self.controls.size_allocate(self._rect(cx, cy, cw, ch))
+                self.seek.size_allocate(self._rect(cx, cy + ch + self.SEEK_GAP, cw, sh))
+            else:
+                self.info.size_allocate(self._rect(a.x, a.y, a.width - vw - 8, top))
+                self.volume.size_allocate(self._rect(a.x + a.width - vw, a.y, vw, top))
+                y = a.y + top + self.ROW_GAP
+                self.controls.size_allocate(self._rect(a.x, y, a.width, ch))
+                self.seek.size_allocate(self._rect(a.x, y + ch + self.SEEK_GAP, a.width, sh))
+
+    class DetailHead(Gtk.Container):
+        """An album's (or artist's) cover beside its name and buttons: the
+        full 168 px cover while the buttons have their words, a smaller one
+        in a narrow window (where the buttons are icons), so the songs under
+        it keep their room."""
+        __gtype_name__ = "KiteMusicDetailHead"
+        GAP, GAP_SMALL = 24, 16
+        kids = ()
+
+        def __init__(self, cover, info, full_buttons):
+            super().__init__()
+            self.set_has_window(False)
+            self.cover, self.info, self.full_buttons = cover, info, full_buttons
+            self.kids = [cover, info]
+            for child in self.kids:
+                child.set_parent(self)
+
+        def do_forall(self, _include_internals, callback, *data):
+            for child in list(self.kids):
+                callback(child, *data)
+
+        def do_remove(self, child):
+            if child in self.kids:
+                self.kids.remove(child)
+                child.unparent()
+
+        def do_child_type(self):
+            return Gtk.Widget.__gtype__
+
+        def do_get_request_mode(self):
+            return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
+
+        def _cover(self, width):
+            """(cover size, gap) at WIDTH."""
+            if width >= DETAIL + self.GAP + self.full_buttons.get_preferred_width()[1]:
+                return DETAIL, self.GAP
+            return DETAIL_SMALL, self.GAP_SMALL
+
+        def do_get_preferred_width(self):
+            imin, inat = self.info.get_preferred_width()
+            return (DETAIL_SMALL + self.GAP_SMALL + imin,
+                    DETAIL + self.GAP + max(inat, self.full_buttons.get_preferred_width()[1]))
+
+        def do_get_preferred_width_for_height(self, _height):
+            return self.do_get_preferred_width()
+
+        def do_get_preferred_height_for_width(self, width):
+            size, gap = self._cover(width)
+            iw = max(self.info.get_preferred_width()[0], width - size - gap)
+            h = max(size, self.info.get_preferred_height_for_width(iw)[0])
+            return h, h
+
+        def do_get_preferred_height(self):
+            return self.do_get_preferred_height_for_width(self.do_get_preferred_width()[1])
+
+        def do_size_allocate(self, a):
+            self.set_allocation(a)
+            size, gap = self._cover(a.width)
+            rect = Gdk.Rectangle()
+            rect.x, rect.y, rect.width, rect.height = a.x, a.y + max(0, (a.height - size) // 2), size, size
+            self.cover.size_allocate(rect)
+            rect = Gdk.Rectangle()
+            rect.x, rect.y = a.x + size + gap, a.y
+            rect.width, rect.height = max(1, a.width - size - gap), a.height
+            self.info.size_allocate(rect)
+
+    def scrolling(widget):
+        """WIDGET in a plain scroller, so that a short window can still show
+        all of it (an empty state in a window 400 px tall)."""
+        scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        scroller.add(widget)
+        scroller.get_child().set_shadow_type(Gtk.ShadowType.NONE)
+        widget.foreach(lambda kid: kid.set_justify(Gtk.Justification.CENTER)
+                       if isinstance(kid, Gtk.Label) else None)   # wrapped lines centred too
+        return scroller
+
+    # -------------------------------------------------------- the window --
+    class MusicWindow(kiteui.Window):
+        def __init__(self, app):
+            super().__init__(application=app, title="Music", default_size=(1040, 640))
+            self.app = app
+            kiteui.add_class(self, "kite-music")
+            self.query = ""
+            self.detail = None                    # ("album", album dict) / ("artist", artist dict)
+            self.page = "songs"
+
+            self.back = kiteui.round_button("go-previous-symbolic", "Back (Alt+Left)")
+            self.back.connect("clicked", lambda *_: self.go_back())
+            self.back.get_child().show()           # the button waits for an album's page; its icon must not
+            self.back.set_no_show_all(True)
+            self.header.pack_start(self.back)
+            self.header.pack_end(self._build_menu())
+
+            outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            self.add(outer)
+            self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120)
+            self.stack.set_hexpand(True)
+            # a narrow window: the side bar hides behind a menu button (kiteui)
+            self.layout = kiteui.SideLayout(self, self._build_side(), self.stack)
+            outer.pack_start(self.layout, True, True, 0)
+            self.tile = TILE
+            self.layout.connect_narrow(self._narrow)
+            self._build_pages()
+            outer.pack_start(self._build_bar(), False, False, 0)
+
+            self.drag_dest_set(Gtk.DestDefaults.ALL, [Gtk.TargetEntry.new("text/uri-list", 0, 0)],
+                               Gdk.DragAction.COPY)
+            self.connect("drag-data-received", self._dropped)
+            self.connect("key-press-event", self.on_key)
+            self.connect("delete-event", lambda *_: app.window_closing())
+
+        # ---- side bar ----
+        def _build_side(self):
+            side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            kiteui.add_class(side, "kite-music-side")
+            kiteui.mica_side(side)          # the frosted wallpaper under it while focused (kiteui)
+            side.set_size_request(232, -1)
+            self.search = kiteui.search_entry("Search music")
+            for m in ("top", "start", "end"):
+                getattr(self.search, "set_margin_" + m)(12)
+            self.search.connect("search-changed", self.on_search)
+            self.search.connect("stop-search", lambda *_: self.search.set_text(""))
+            self.search.connect("activate", lambda *_: self.layout.close())     # Enter: see what it found
+            side.pack_start(self.search, False, False, 0)
+            self.nav = Gtk.ListBox()
+            kiteui.add_class(self.nav, "kite-sidebar")
+            self.nav.set_selection_mode(Gtk.SelectionMode.SINGLE)
+            self.nav_rows = {}
+            for key, text, icon in (("songs", "Songs", "audio-x-generic-symbolic"),
+                                    ("albums", "Albums", "media-optical-symbolic"),
+                                    ("artists", "Artists", "avatar-default-symbolic"),
+                                    ("queue", "Play queue", "view-list-symbolic")):
+                row = Gtk.ListBoxRow()
+                row.key = key
+                box = Gtk.Box(spacing=12)
+                box.pack_start(kiteui.icon_image(icon, 16), False, False, 0)
+                box.pack_start(kiteui.label(text, ellipsize=True), True, True, 0)
+                if key == "queue":
+                    self.queue_count = kiteui.label("", "kite-muted", "kite-small")
+                    box.pack_end(self.queue_count, False, False, 0)
+                row.add(box)
+                self.nav.add(row)
+                self.nav_rows[key] = row
+            self.nav.connect("row-selected", self._nav_selected)
+            side.pack_start(self.nav, False, False, 0)
+            return side
+
+        def _narrow(self, narrow):
+            """The side bar went behind its button (or came back): smaller
+            album and artist tiles while narrow."""
+            tile = TILE_SMALL if narrow else TILE
+            if tile != self.tile:
+                self.tile = tile
+                if hasattr(self, "albums"):         # the grids are filled
+                    self.refresh()
+
+        def _nav_selected(self, _list, row):
+            if row is not None and not getattr(self, "_nav_busy", False):
+                self.detail = None
+                self.show_page(row.key)
+
+        def _build_menu(self):
+            button = Gtk.MenuButton()
+            button.add(kiteui.icon_image("view-more-symbolic"))
+            kiteui.add_class(button, "kite-round", "flat")
+            button.set_valign(Gtk.Align.CENTER)
+            button.set_tooltip_text("More")
+            pop = Gtk.Popover()
+            kiteui.add_class(pop, "kite-menu")
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            for m in ("top", "bottom", "start", "end"):
+                getattr(box, "set_margin_" + m)(6)
+
+            def item(text, icon, handler):
+                b = kiteui.pill_button(text, icon=icon, flat=True, compact=True)
+                b.get_child().set_halign(Gtk.Align.START)
+                b.connect("clicked", lambda *_: (pop.popdown(), handler()))
+                box.pack_start(b, False, False, 0)
+            item("Open files…", "document-open-symbolic", self.open_files)
+            item("Open a folder…", "folder-open-symbolic", self.open_folder)
+            item("Add a folder to the library…", "folder-new-symbolic", self.add_library_folder)
+            item("Library folders…", "folder-music-symbolic", self.show_folders)
+            item("Look for new music", "view-refresh-symbolic", lambda: self.app.rescan())
+            box.pack_start(Gtk.Separator(), False, False, 4)
+            self.background_switch = Gtk.Switch(active=self.app.settings.get("background", False))
+            self.background_switch.connect("notify::active", lambda s, _p: self.app.set_background(s.get_active()))
+            row = Gtk.Box(spacing=12)
+            row.set_margin_start(10)
+            row.set_margin_end(6)
+            row.pack_start(kiteui.label("Keep playing after the window closes"), True, True, 0)
+            row.pack_end(self.background_switch, False, False, 0)
+            box.pack_start(row, False, False, 4)
+            box.show_all()
+            pop.add(box)
+            button.set_popover(pop)
+            return button
+
+        # ---- pages ----
+        def _build_pages(self):
+            # Songs
+            self.songs_title = kiteui.page_title("Songs")
+            self.songs_view, self.songs_store = song_list(
+                [("title", "Title", True, 0.0), ("artist", "Artist", True, 0.0), ("album", "Album", True, 0.0),
+                 ("time", "", False, 1.0)], self.on_song_activated, self.on_song_menu)
+            self.stack.add_named(self._list_page(self.songs_title, self._play_buttons("songs"), self.songs_view),
+                                 "songs")
+            # Albums and artists: grids
+            self.albums_title = kiteui.page_title("Albums")
+            self.albums_grid = self._grid(self.on_album_activated)
+            self.stack.add_named(self._grid_page(self.albums_title, self.albums_grid), "albums")
+            self.artists_title = kiteui.page_title("Artists")
+            self.artists_grid = self._grid(self.on_artist_activated)
+            self.stack.add_named(self._grid_page(self.artists_title, self.artists_grid), "artists")
+            # One album or artist
+            self.detail_cover = Cover(DETAIL, radius=8, smallest=DETAIL_SMALL)
+            info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            info.set_valign(Gtk.Align.END)
+            self.detail_title = kiteui.label("", "kite-title", ellipsize=True)
+            self.detail_sub = kiteui.label("", "kite-muted", ellipsize=True)
+            info.pack_start(self.detail_title, False, False, 0)
+            info.pack_start(self.detail_sub, False, False, 0)
+            buttons = self._play_buttons("detail")
+            buttons.set_margin_top(12)
+            info.pack_start(buttons, False, False, 0)
+            head = DetailHead(self.detail_cover, info, buttons.full)
+            self.detail_view, self.detail_store = song_list(
+                [("no", "", False, 1.0), ("title", "Title", True, 0.0), ("artist", "Artist", True, 0.0),
+                 ("time", "", False, 1.0)], self.on_song_activated, self.on_song_menu, narrow_hide="artist")
+            self.stack.add_named(self._list_page(head, None, self.detail_view), "detail")
+            # The queue
+            self.queue_title = kiteui.page_title("Play queue")
+            qbuttons = Gtk.Box(spacing=8)
+            clear = kiteui.pill_button("Clear")
+            clear.connect("clicked", lambda *_: self.app.clear_queue())
+            qbuttons.pack_start(clear, False, False, 0)
+            self.queue_view, self.queue_store = song_list(
+                [("title", "Title", True, 0.0), ("artist", "Artist", True, 0.0), ("album", "Album", True, 0.0),
+                 ("time", "", False, 1.0)], self.on_queue_activated, self.on_queue_menu)
+            self.queue_view.connect("key-press-event", self._queue_key)
+            self.stack.add_named(self._list_page(self.queue_title, qbuttons, self.queue_view), "queue")
+            # Nothing yet / nothing found
+            add = kiteui.pill_button("Add a folder…", suggested=True)
+            add.connect("clicked", lambda *_: self.add_library_folder())
+            self.empty = kiteui.empty_state("folder-music-symbolic", "No music yet",
+                                            "Put songs in your Music folder, add a folder, or drop songs here.",
+                                            add)
+            self.stack.add_named(scrolling(self.empty), "empty")
+            self.nothing = kiteui.empty_state("system-search-symbolic", "Nothing found",
+                                              "No song, album or artist has those words.")
+            self.stack.add_named(scrolling(self.nothing), "nothing")
+
+        def _play_buttons(self, where):
+            """Play, Shuffle (and Add to queue): with their words while there
+            is room, icons only (with tooltips) in a narrow window."""
+            full, compact = Gtk.Box(spacing=8), Gtk.Box(spacing=8)
+            items = [("Play all" if where == "songs" else "Play", "media-playback-start-symbolic", True,
+                      lambda *_: self.play_shown(where, shuffle=False)),
+                     ("Shuffle", "media-playlist-shuffle-symbolic", False,
+                      lambda *_: self.play_shown(where, shuffle=True))]
+            if where == "detail":
+                items.append(("Add to queue", "list-add-symbolic", False,
+                              lambda *_: self.app.add_to_queue(self.shown_tracks("detail"))))
+            for text, icon, suggested, handler in items:
+                pill = kiteui.pill_button(text, icon=icon, suggested=suggested)
+                pill.connect("clicked", handler)
+                full.pack_start(pill, False, False, 0)
+                small = kiteui.round_button(icon, text, suggested=suggested, flat=not suggested)
+                small.connect("clicked", handler)
+                compact.pack_start(small, False, False, 0)
+            box = kiteui.Squeezer(full, compact)
+            box.full = full
+            return box
+
+        def _list_page(self, title, buttons, view):
+            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+            kiteui.add_class(page, "kite-music-page")
+            top = Gtk.Box(spacing=12)
+            top.pack_start(title, True, True, 0)
+            if buttons is not None:
+                buttons.set_valign(Gtk.Align.END)
+                buttons.forall(lambda kid: kid.set_halign(Gtk.Align.END))   # a Squeezer's two rows
+                top.pack_end(buttons, False, False, 0)
+            top.set_margin_top(20)
+            top.set_margin_start(28)
+            top.set_margin_end(28)
+            page.pack_start(top, False, False, 0)
+            scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+            scroller.add(view)
+            scroller.set_margin_start(16)
+            scroller.set_margin_end(16)
+            page.pack_start(scroller, True, True, 0)
+            return page
+
+        def _grid(self, on_activate):
+            grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
+                               max_children_per_line=30, column_spacing=8, row_spacing=8)
+            grid.set_valign(Gtk.Align.START)
+            kiteui.add_class(grid, "kite-music-grid")
+            grid.on_activate = on_activate
+            return grid
+
+        def _grid_page(self, title, grid):
+            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+            kiteui.add_class(page, "kite-music-page")
+            title.set_margin_top(20)
+            title.set_margin_start(28)
+            page.pack_start(title, False, False, 0)
+            scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+            grid.set_margin_start(20)
+            grid.set_margin_end(20)
+            grid.set_margin_bottom(16)
+            scroller.add(grid)
+            page.pack_start(scroller, True, True, 0)
+            return page
+
+        def _tile(self, grid, item, art, title, subtitle, letter=None):
+            # a flat button in the grid: hover, focus, click and Enter as every button
+            child = Gtk.FlowBoxChild(can_focus=False)
+            button = Gtk.Button(relief=Gtk.ReliefStyle.NONE)
+            button.set_focus_on_click(False)
+            kiteui.add_class(button, "kite-music-tile")
+            button.connect("clicked", lambda *_: grid.on_activate(item))
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            cover = Cover(self.tile, radius=6, round_=letter is not None)
+            cover.set_art(art, letter or "")
+            cover.set_margin_bottom(6)
+            box.pack_start(cover, False, False, 0)
+            t = kiteui.label(title, "kite-music-tile-title", ellipsize=True)
+            t.set_max_width_chars(1)
+            t.set_size_request(self.tile, -1)
+            box.pack_start(t, False, False, 0)
+            s = kiteui.label(subtitle, "kite-muted", "kite-small", ellipsize=True)
+            s.set_max_width_chars(1)
+            s.set_size_request(self.tile, -1)
+            box.pack_start(s, False, False, 0)
+            button.add(box)
+            child.add(button)
+            return child
+
+        # ---- the now-playing bar ----
+        def _build_bar(self):
+            bar = Gtk.Box()
+            kiteui.add_class(bar, "kite-music-bar")
+            left = Gtk.Box(spacing=12)
+            self.bar_cover = Cover(BAR_COVER, radius=6)
+            left.pack_start(self.bar_cover, False, False, 0)
+            text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+            text.set_valign(Gtk.Align.CENTER)
+            self.now_title = kiteui.label("", "kite-music-now-title", ellipsize=True)
+            self.now_artist = kiteui.label("", "kite-muted", ellipsize=True)
+            for lab in (self.now_title, self.now_artist):
+                lab.set_max_width_chars(1)
+                lab.set_halign(Gtk.Align.FILL)
+            text.pack_start(self.now_title, False, False, 0)
+            text.pack_start(self.now_artist, False, False, 0)
+            left.pack_start(text, True, True, 0)
+
+            controls = Gtk.Box(spacing=6)
+            controls.set_halign(Gtk.Align.CENTER)
+            self.shuffle_button = kiteui.round_button("media-playlist-shuffle-symbolic", "Shuffle", toggle=True)
+            self.shuffle_button.connect("toggled", lambda b: self.app.set_shuffle(b.get_active()))
+            self.prev_button = kiteui.round_button("media-skip-backward-symbolic", "Previous (Ctrl+Left)")
+            self.prev_button.connect("clicked", lambda *_: self.app.previous())
+            self.play_button = kiteui.round_button("media-playback-start-symbolic", "Play (Space)", suggested=True,
+                                                   flat=False)
+            kiteui.add_class(self.play_button, "kite-music-play")
+            self.play_button.connect("clicked", lambda *_: self.app.play_pause())
+            self.next_button = kiteui.round_button("media-skip-forward-symbolic", "Next (Ctrl+Right)")
+            self.next_button.connect("clicked", lambda *_: self.app.next())
+            self.repeat_button = kiteui.round_button("media-playlist-repeat-symbolic", "Repeat: off", toggle=True)
+            self.repeat_button.connect("clicked", self._repeat_clicked)
+            for b in (self.shuffle_button, self.prev_button, self.play_button, self.next_button,
+                      self.repeat_button):
+                controls.pack_start(b, False, False, 0)
+            seek = Gtk.Box(spacing=10)
+            self.elapsed = kiteui.label("0:00", "kite-muted", "kite-small", "kite-music-time", xalign=1.0)
+            self.total = kiteui.label("0:00", "kite-muted", "kite-small", "kite-music-time")
+            self.elapsed.set_width_chars(5)
+            self.total.set_width_chars(5)
+            self.seek_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, 1)
+            self.seek_scale.set_draw_value(False)
+            self.seek_scale.set_hexpand(True)
+            self.seek_scale.set_size_request(80, -1)
+            self.seek_scale.connect("change-value", self._seek_changed)
+            self.seek_scale.connect("button-press-event", lambda *_: setattr(self, "dragging", True))
+            self.seek_scale.connect("button-release-event", self._seek_released)
+            self.dragging = False
+            seek.pack_start(self.elapsed, False, False, 0)
+            seek.pack_start(self.seek_scale, True, True, 0)
+            seek.pack_start(self.total, False, False, 0)
+
+            right = Gtk.Box(spacing=4)
+            right.set_halign(Gtk.Align.END)
+            right.set_valign(Gtk.Align.CENTER)
+            self.mute_button = kiteui.round_button("audio-volume-high-symbolic", "Mute")
+            self.mute_button.connect("clicked", lambda *_: self.app.toggle_mute())
+            self.volume = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
+            self.volume.set_draw_value(False)
+            self.volume.set_size_request(110, -1)
+            self.volume.set_value(self.app.settings.get("volume", 80))
+            self.volume.connect("value-changed", lambda s: self.app.set_volume(s.get_value() / 100))
+            right.pack_end(self.volume, False, False, 0)
+            right.pack_end(self.mute_button, False, False, 0)
+
+            bar.pack_start(PlayerBar(left, controls, seek, right), True, True, 0)
+            return bar
+
+        def _repeat_clicked(self, button):
+            if getattr(self, "_repeat_busy", False):
+                return
+            self.app.cycle_repeat()
+
+        def _seek_changed(self, _scale, _scroll, value):
+            self.elapsed.set_text(music.fmt_time(value))
+            if not self.dragging:
+                self.app.seek(value)
+            return False
+
+        def _seek_released(self, scale, _event):
+            self.dragging = False
+            self.app.seek(scale.get_value())
+            return False
+
+        # ---- what the bar shows ----
+        def show_now(self, track, playing, can_prev, can_next):
+            if track:
+                self.now_title.set_text(track.get("title") or "")
+                artist = track.get("artist") or ""
+                self.now_artist.set_text("" if artist == music.UNKNOWN_ARTIST else artist)
+                self.bar_cover.set_art(track.get("art") or "")
+                self.total.set_text(music.fmt_time(track.get("duration")))
+                self.seek_scale.set_range(0, max(1, track.get("duration") or 1))
+            else:
+                self.now_title.set_text("Nothing playing")
+                self.now_artist.set_text("")
+                self.bar_cover.set_art("")
+                self.total.set_text("0:00")
+                self.elapsed.set_text("0:00")
+                self.seek_scale.set_value(0)
+            self.seek_scale.set_sensitive(bool(track))
+            self.show_playing(playing)
+            self.prev_button.set_sensitive(bool(track))
+            self.next_button.set_sensitive(can_next)
+            path = track["path"] if track else ""
+            for store in (self.songs_store, self.detail_store, self.queue_store):
+                mark_playing(store, path)
+
+        def show_playing(self, playing):
+            image = self.play_button.get_child()
+            image.set_from_icon_name("media-playback-pause-symbolic" if playing else "media-playback-start-symbolic",
+                                     Gtk.IconSize.BUTTON)
+            image.set_pixel_size(16)
+            self.play_button.set_tooltip_text("Pause (Space)" if playing else "Play (Space)")
+
+        def show_position(self, seconds):
+            if not self.dragging:
+                self.seek_scale.set_value(seconds)
+                self.elapsed.set_text(music.fmt_time(seconds))
+
+        def show_modes(self, shuffle, repeat):
+            self._repeat_busy = True
+            self.shuffle_button.set_active(shuffle)
+            self.repeat_button.set_active(repeat != "off")
+            image = self.repeat_button.get_child()
+            image.set_from_icon_name("media-playlist-repeat-song-symbolic" if repeat == "one"
+                                     else "media-playlist-repeat-symbolic", Gtk.IconSize.BUTTON)
+            image.set_pixel_size(16)
+            self.repeat_button.set_tooltip_text({"off": "Repeat: off", "all": "Repeat: all",
+                                                 "one": "Repeat: this song"}[repeat])
+            self._repeat_busy = False
+
+        def show_volume(self, muted):
+            v = self.volume.get_value()
+            icon = ("audio-volume-muted-symbolic" if muted or v == 0 else "audio-volume-low-symbolic" if v < 34
+                    else "audio-volume-medium-symbolic" if v < 67 else "audio-volume-high-symbolic")
+            image = self.mute_button.get_child()
+            image.set_from_icon_name(icon, Gtk.IconSize.BUTTON)
+            image.set_pixel_size(16)
+            self.mute_button.set_tooltip_text("Unmute" if muted else "Mute")
+
+        # ---- filling the pages ----
+        def refresh(self):
+            app = self.app
+            tracks = music.search(app.tracks(), self.query)
+            playing = app.current_path()
+            self.songs_view.set_model(None)
+            fill(self.songs_store, music.songs(tracks), playing)
+            self.songs_view.set_model(self.songs_store)
+            self._set_sub(self.songs_title, "%s, %s" % (music.count(len(tracks), "song", "songs"),
+                                                        music.total_time(tracks)) if tracks else "")
+            self.albums = music.albums(tracks)
+            self._fill_grid(self.albums_grid, [self._tile(self.albums_grid, a, a["art"], a["title"], a["artist"])
+                                               for a in self.albums])
+            self._set_sub(self.albums_title, music.count(len(self.albums), "album", "albums") if tracks else "")
+            self.artists = music.artists(tracks)
+            self._fill_grid(self.artists_grid, [
+                self._tile(self.artists_grid, a, "", a["name"], "%s, %s" % (music.count(len(a["albums"]), "album", "albums"),
+                                                        music.count(len(a["tracks"]), "song", "songs")),
+                           letter=a["name"][:1].upper()) for a in self.artists])
+            self._set_sub(self.artists_title, music.count(len(self.artists), "artist", "artists") if tracks else "")
+            if self.detail is not None:
+                self._refill_detail()
+            self.refresh_queue()
+            self.show_page(self.page, keep_detail=True)
+
+        @staticmethod
+        def _set_sub(title_box, text):
+            children = title_box.get_children()
+            if len(children) < 2:
+                sub = kiteui.label("", "kite-subtitle", wrap=True)
+                title_box.pack_start(sub, False, False, 0)
+                children.append(sub)
+            children[1].set_text(text)
+            children[1].set_visible(bool(text))
+
+        @staticmethod
+        def _fill_grid(grid, tiles):
+            for child in grid.get_children():
+                grid.remove(child)
+                child.destroy()
+            for tile in tiles:
+                grid.add(tile)
+            grid.show_all()
+
+        def refresh_queue(self):
+            items = [self.app.track_for(p) for p in self.app.queue.view()]
+            fill(self.queue_store, items, self.app.current_path())
+            n = len(items)
+            self.queue_count.set_text(str(n) if n else "")
+            self._set_sub(self.queue_title, "%s, %s" % (music.count(n, "song", "songs"), music.total_time(items))
+                          if n else "Songs you play appear here.")
+
+        def show_page(self, page, keep_detail=False):
+            if not keep_detail:
+                self.detail = None
+            self.page = page
+            self._nav_busy = True
+            self.nav.select_row(self.nav_rows[page])
+            self._nav_busy = False
+            have = bool(self.app.library)
+            if self.detail is not None:
+                name = "detail"
+            elif page == "queue":
+                name = "queue"
+            elif not have:
+                name = "empty"
+            elif self.query and not len(self.songs_store):
+                name = "nothing"
+            else:
+                name = page
+            self.stack.set_visible_child_name(name)
+            self.back.set_visible(self.detail is not None)
+
+        def go_back(self):
+            if self.detail is not None:
+                self.detail = None
+                self.show_page(self.page)
+
+        def on_album_activated(self, album):
+            self.detail = ("album", album)
+            self._refill_detail()
+            self.show_page(self.page, keep_detail=True)
+
+        def on_artist_activated(self, artist):
+            self.detail = ("artist", artist)
+            self._refill_detail()
+            self.show_page(self.page, keep_detail=True)
+
+        def _refill_detail(self):
+            kind, item = self.detail
+            # look the album/artist up again: the library may have changed
+            key = item["key"] if kind == "album" else item["name"]
+            pool = self.albums if kind == "album" else self.artists
+            fresh = next((x for x in pool if (x["key"] if kind == "album" else x["name"]) == key), None)
+            if fresh is None:
+                self.detail = None
+                return
+            self.detail = (kind, fresh)
+            tracks = fresh["tracks"]
+            if kind == "album":
+                self.detail_cover.round = False
+                self.detail_cover.set_art(fresh["art"])
+                self.detail_title.set_text(fresh["title"])
+                bits = [fresh["artist"]] + ([str(fresh["year"])] if fresh["year"] else [])
+            else:
+                self.detail_cover.round = True
+                self.detail_cover.set_art("", fresh["name"][:1].upper())
+                self.detail_title.set_text(fresh["name"])
+                bits = [music.count(len(fresh["albums"]), "album", "albums")]
+            bits.append("%s, %s" % (music.count(len(tracks), "song", "songs"), music.total_time(tracks)))
+            self.detail_sub.set_text("  ·  ".join(bits))
+            self.detail_view.get_column(1).set_visible(kind == "album")          # track numbers
+            fill(self.detail_store, tracks, self.app.current_path(), number=(kind == "album"))
+            for row, t in zip(self.detail_store, tracks):
+                if kind == "artist":
+                    row[4] = t.get("album") or ""
+
+        def shown_tracks(self, where):
+            if where == "detail" and self.detail is not None:
+                return list(self.detail[1]["tracks"])
+            return [self.app.track_for(row[0]) for row in self.songs_store]
+
+        def play_shown(self, where, shuffle):
+            tracks = self.shown_tracks(where)
+            if tracks:
+                self.app.play_list([t["path"] for t in tracks], 0, shuffle=shuffle)
+
+        # ---- lists ----
+        def on_song_activated(self, view, index):
+            store = view.get_model()
+            paths = [row[0] for row in store]
+            self.app.play_list(paths, index)
+
+        def on_queue_activated(self, _view, index):
+            self.app.jump(index)
+
+        def _menu(self, items, event):
+            menu = Gtk.Menu()
+            kiteui.add_class(menu, "kite-menu")
+            for text, handler in items:
+                mi = Gtk.MenuItem(label=text)
+                mi.connect("activate", lambda *_a, h=handler: h())
+                menu.append(mi)
+            menu.show_all()
+            menu.attach_to_widget(self, None)
+            menu.popup_at_pointer(event)
+
+        def on_song_menu(self, view, index, event):
+            store = view.get_model()
+            path = store[index][0]
+            paths = [row[0] for row in store]
+            self._menu([("Play", lambda: self.app.play_list(paths, index)),
+                        ("Play next", lambda: self.app.play_next([path])),
+                        ("Add to queue", lambda: self.app.add_to_queue([self.app.track_for(path)])),
+                        ("Open the folder", lambda: self.app.show_folder(path))], event)
+
+        def on_queue_menu(self, _view, index, event):
+            self._menu([("Play", lambda: self.app.jump(index)),
+                        ("Remove from the queue", lambda: self.app.remove_from_queue(index))], event)
+
+        def _queue_key(self, view, event):
+            if event.keyval == Gdk.KEY_Delete:
+                model, it = view.get_selection().get_selected()
+                if it is not None:
+                    self.app.remove_from_queue(model.get_path(it).get_indices()[0])
+                return True
+            return False
+
+        def on_search(self, entry):
+            self.query = entry.get_text().strip()
+            if self.query and self.page == "queue":
+                self.page = "songs"
+            self.detail = None
+            self.refresh()
+
+        # ---- opening ----
+        def _chooser(self, title, action, ok):
+            dialog = Gtk.FileChooserDialog(title=title, transient_for=self, action=action)
+            dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+            kiteui.add_class(dialog.add_button(ok, Gtk.ResponseType.OK), "suggested-action")
+            dialog.set_current_folder(music.music_folder())
+            if action == Gtk.FileChooserAction.OPEN:
+                dialog.set_select_multiple(True)
+                filt = Gtk.FileFilter()
+                filt.set_name("Music")
+                for ext in sorted(music.AUDIO_EXTS):
+                    filt.add_pattern("*" + ext)
+                    filt.add_pattern("*" + ext.upper())
+                dialog.add_filter(filt)
+            chosen = dialog.get_filenames() if dialog.run() == Gtk.ResponseType.OK else []
+            dialog.destroy()
+            return chosen
+
+        def open_files(self):
+            files = self._chooser("Open music", Gtk.FileChooserAction.OPEN, "Play")
+            if files:
+                self.app.open_paths(files)
+
+        def open_folder(self):
+            folders = self._chooser("Play a folder", Gtk.FileChooserAction.SELECT_FOLDER, "Play")
+            if folders:
+                self.app.open_paths(folders)
+
+        def add_library_folder(self):
+            folders = self._chooser("Add a folder to the library", Gtk.FileChooserAction.SELECT_FOLDER, "Add")
+            for f in folders:
+                self.app.add_folder(f)
+
+        def show_folders(self):
+            dialog = Gtk.Dialog(title="Library folders", transient_for=self, modal=True)
+            kiteui.dialog_look(dialog)
+            dialog.add_button("Done", Gtk.ResponseType.CLOSE)
+            area = dialog.get_content_area()
+            area.set_spacing(12)
+            area.pack_start(kiteui.label("Library folders", "kite-dialog-title"), False, False, 0)
+            area.pack_start(kiteui.label("Music looks for songs in these folders.", "kite-muted", wrap=True),
+                            False, False, 0)
+            card = kiteui.Card()
+
+            def rebuild():
+                card.clear()
+                for folder in self.app.folders():
+                    remove = kiteui.round_button("list-remove-symbolic", "Remove from the library")
+                    remove.connect("clicked", lambda *_a, f=folder: (self.app.remove_folder(f), rebuild()))
+                    card.add_row(kiteui.Row(os.path.basename(folder) or folder, folder,
+                                            icon="folder-music-symbolic", control=remove))
+                card.show_all()
+            rebuild()
+            area.pack_start(card, False, False, 0)
+            add = kiteui.pill_button("Add a folder…", icon="list-add-symbolic")
+            add.set_halign(Gtk.Align.START)
+            add.connect("clicked", lambda *_: (self.add_library_folder(), rebuild()))
+            area.pack_start(add, False, False, 0)
+            area.show_all()
+            dialog.set_default_size(460, -1)
+            dialog.run()
+            dialog.destroy()
+
+        def _dropped(self, _w, ctx, _x, _y, data, _info, time):
+            paths = [Gio.File.new_for_uri(u).get_path() for u in data.get_uris()]
+            paths = [p for p in paths if p]
+            if paths:
+                self.app.open_paths(paths)
+            Gtk.drag_finish(ctx, bool(paths), False, time)
+
+        # ---- keys ----
+        def on_key(self, _w, event):
+            key, state = event.keyval, event.state
+            ctrl = state & Gdk.ModifierType.CONTROL_MASK
+            alt = state & Gdk.ModifierType.MOD1_MASK
+            typing = self.search.has_focus()
+            if ctrl and key in (Gdk.KEY_f, Gdk.KEY_F):
+                self.layout.open()                  # narrow: the search is in the side bar's drawer
+                self.search.grab_focus()
+            elif ctrl and key in (Gdk.KEY_o, Gdk.KEY_O):
+                self.open_files()
+            elif ctrl and key == Gdk.KEY_Right:
+                self.app.next()
+            elif ctrl and key == Gdk.KEY_Left:
+                self.app.previous()
+            elif (alt and key == Gdk.KEY_Left) or key == Gdk.KEY_Back \
+                    or (key == Gdk.KEY_BackSpace and not typing and self.detail):   # XF86Back: the left-edge swipe
+                self.go_back()
+            elif key == Gdk.KEY_space and not typing:
+                self.app.play_pause()
+            elif key in (Gdk.KEY_AudioPlay, Gdk.KEY_AudioPause):
+                self.app.play_pause()
+            elif key == Gdk.KEY_AudioNext:
+                self.app.next()
+            elif key == Gdk.KEY_AudioPrev:
+                self.app.previous()
+            elif key == Gdk.KEY_Escape and typing:
+                self.search.set_text("")
+            else:
+                return False
+            return True
+
+    # ------------------------------------------------------------ the app --
+    class MusicApp(kiteui.Application):
+        def __init__(self):
+            super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+            self.window = None
+            self.settings = common.load_json(music.settings_path())
+            self.library = {}                     # path -> track
+            self.extra = {}                       # songs opened from outside the library
+            self.queue = music.Queue()
+            self.engine = None
+            self.status = "Stopped"
+            self.muted = False
+            self.volume = max(0.0, min(1.0, self.settings.get("volume", 80) / 100))
+            self.tick = 0
+            self.held = False
+            self.exit_timer = 0
+            self.rescan_timer = 0
+            self.scanning = False
+            self.scan_again = False
+            self.monitors = {}
+            self.resume_at = 0.0
+            self.errors = 0
+            self.mpris_ids, self.mpris_owner, self.conn = [], 0, None
+
+        # ---- start and end ----
+        def do_startup(self):
+            Gtk.Application.do_startup(self)
+            self.engine = Engine(self.on_message)
+            self.engine.set_volume(self.volume)
+            self.queue.restore(self.settings.get("queue") or {})
+            self.resume_at = float(self.settings.get("position") or 0)
+            cached = music.load_library()
+            self.library = {p: t for p, t in cached.items() if self._in_folders(p)}
+            self.window = MusicWindow(self)
+            self.window.show_all()
+            self.window.show_modes(self.queue.shuffle, self.queue.repeat)
+            self.window.show_volume(False)
+            self.window.refresh()
+            self.window.show_page(self.settings.get("page") if self.settings.get("page") in
+                                  ("songs", "albums", "artists", "queue") else "albums")
+            self.update_now()
+            self._mpris_start()
+            GLib.idle_add(lambda: (self.rescan(), False)[1])
+
+        def do_shutdown(self):
+            self.save()
+            if self.engine is not None:
+                self.engine.state(Gst.State.NULL)
+            for mon in self.monitors.values():
+                mon.cancel()
+            Gtk.Application.do_shutdown(self)
+
+        def do_command_line(self, cl):
+            cwd = cl.get_cwd() or os.getcwd()
+            args = [a for a in cl.get_arguments()[1:] if not a.startswith("-")]
+            paths = []
+            for a in args:
+                f = Gio.File.new_for_commandline_arg_and_cwd(a, cwd)
+                if f.get_path():
+                    paths.append(f.get_path())
+            if paths:
+                self.open_paths(paths)
+            self.raise_window()
+            return 0
+
+        def raise_window(self):
+            if self.window is None:
+                return
+            if self.held:
+                self.release_hold()
+            self.window.show()
+            self.window.present()
+            self.update_tick()
+
+        def window_closing(self):
+            """The window's close button: with "keep playing" on and a song
+            playing, the window goes and the music stays (Quick settings'
+            card is the remote); otherwise the music stops and Music ends."""
+            if self.settings.get("background") and self.status == "Playing":
+                self.window.hide()
+                if not self.held:
+                    self.hold()
+                    self.held = True
+                self.update_tick()
+                return True
+            self.engine.state(Gst.State.NULL)
+            self.save()
+            return False
+
+        def release_hold(self):
+            if self.exit_timer:
+                GLib.source_remove(self.exit_timer)
+                self.exit_timer = 0
+            if self.held:
+                self.held = False
+                self.release()
+
+        def hidden(self):
+            return self.window is None or not self.window.get_visible()
+
+        def after_status(self):
+            """With no window: stopping ends Music; pausing ends it after a
+            while (one timer, only then)."""
+            if not self.held:
+                return
+            if self.status == "Stopped":
+                self.save()
+                self.quit()
+            elif self.status == "Paused" and not self.exit_timer:
+                self.exit_timer = GLib.timeout_add_seconds(PAUSED_HIDDEN_EXIT, self._paused_too_long)
+            elif self.status == "Playing" and self.exit_timer:
+                GLib.source_remove(self.exit_timer)
+                self.exit_timer = 0
+
+        def _paused_too_long(self):
+            self.exit_timer = 0
+            self.save()
+            self.quit()
+            return False
+
+        def set_background(self, on):
+            self.settings["background"] = bool(on)
+            self.save()
+
+        def save(self):
+            s = self.settings
+            s["volume"] = int(round(self.volume * 100))
+            s["queue"] = self.queue.state()
+            s["position"] = round(self.engine.position(), 1) if self.engine and self.status != "Stopped" \
+                else self.resume_at
+            if self.window is not None:
+                s["page"] = self.window.page
+            try:
+                common.save_json(music.settings_path(), s)
+            except OSError as e:
+                print("kite-music: %s" % e, file=sys.stderr)
+
+        # ---- the library ----
+        def folders(self):
+            folders = self.settings.get("folders")
+            if not isinstance(folders, list):
+                folders = [music.music_folder()]
+            return [f for f in folders if isinstance(f, str)]
+
+        def _in_folders(self, path):
+            return any(path == f or path.startswith(f.rstrip("/") + "/") for f in self.folders())
+
+        def tracks(self):
+            return list(self.library.values())
+
+        def track_for(self, path):
+            t = self.library.get(path) or self.extra.get(path)
+            if t is None:
+                t = music.make_track(path, {})
+                self.extra[path] = t
+            return t
+
+        def add_folder(self, folder):
+            folders = self.folders()
+            if folder not in folders:
+                folders.append(folder)
+                self.settings["folders"] = folders
+                self.save()
+                self.rescan()
+
+        def remove_folder(self, folder):
+            self.settings["folders"] = [f for f in self.folders() if f != folder]
+            self.save()
+            self.library = {p: t for p, t in self.library.items() if self._in_folders(p)}
+            self.window.refresh()
+            self.rescan()
+
+        def rescan(self):
+            """Look at the music folders again, off the main loop: only new
+            or changed files have their tags read."""
+            if self.scanning:
+                self.scan_again = True
+                return
+            self.scanning = True
+            folders = [f for f in self.folders() if os.path.isdir(f)]
+            cached = dict(self.library)
+
+            def work():
+                paths = music.walk(folders)
+                to_read, keep = music.plan_scan(paths, cached)
+                if to_read:
+                    discoverer = GstPbutils.Discoverer.new(5 * Gst.SECOND)
+                    for path in to_read:
+                        try:
+                            keep[path] = read_file(path, discoverer)
+                        except OSError:
+                            pass
+                music.share_album_art(keep.values())
+                return keep, music.folders_of(folders), bool(to_read) or len(keep) != len(cached)
+
+            def done(result):
+                library, dirs, changed = result
+                self.scanning = False
+                self.library = library
+                if changed:
+                    try:
+                        music.save_library(library)
+                    except OSError as e:
+                        print("kite-music: %s" % e, file=sys.stderr)
+                    self.window.refresh()
+                    self.update_now()
+                self._watch(dirs)
+                trim_memory()
+                if self.scan_again:
+                    self.scan_again = False
+                    self.rescan()
+
+            def failed(e):
+                self.scanning = False
+                print("kite-music: scan: %s" % e, file=sys.stderr)
+            kiteui.run_async(work, done, failed)
+
+        def _watch(self, dirs):
+            """One inotify watch per music folder (no CPU while nothing
+            changes); a change looks again a few seconds later."""
+            want = set(dirs)
+            for d in list(self.monitors):
+                if d not in want:
+                    self.monitors.pop(d).cancel()
+            for d in want - set(self.monitors):
+                try:
+                    mon = Gio.File.new_for_path(d).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
+                except GLib.Error:
+                    continue
+                mon.connect("changed", self._folder_changed)
+                self.monitors[d] = mon
+
+        def _folder_changed(self, _mon, gfile, _other, event):
+            if event in (Gio.FileMonitorEvent.ATTRIBUTE_CHANGED, Gio.FileMonitorEvent.CHANGED):
+                return                              # CHANGES_DONE_HINT follows a write
+            name = gfile.get_basename() or ""
+            if name.startswith("."):
+                return
+            if self.rescan_timer:
+                GLib.source_remove(self.rescan_timer)
+            self.rescan_timer = GLib.timeout_add_seconds(RESCAN_DELAY, self._rescan_now)
+
+        def _rescan_now(self):
+            self.rescan_timer = 0
+            self.rescan()
+            return False
+
+        # ---- what plays ----
+        def current_path(self):
+            return self.queue.current()
+
+        def open_paths(self, paths):
+            """Files and folders from outside (command line, Files, a drop):
+            they play now, in their order (a folder: all its songs)."""
+            songs = []
+            for p in paths:
+                if os.path.isdir(p):
+                    songs.extend(music.walk([p]))
+                elif os.path.isfile(p):
+                    songs.append(p)
+            if not songs:
+                return
+            # tags for songs outside the library, off the main loop
+            unknown = [p for p in songs if p not in self.library and p not in self.extra]
+            if unknown:
+                def work():
+                    d = GstPbutils.Discoverer.new(5 * Gst.SECOND)
+                    return {p: read_file(p, d) for p in unknown if os.path.exists(p)}
+
+                def done(found):
+                    self.extra.update(found)
+                    self.window.refresh_queue()
+                    self.update_now()
+                kiteui.run_async(work, done)
+            self.play_list(songs, 0)
+
+        def play_list(self, paths, index, shuffle=None):
+            if shuffle is not None:
+                self.queue.set_shuffle(shuffle)
+                self.window.show_modes(self.queue.shuffle, self.queue.repeat)
+            if shuffle:
+                index = self.queue.rng.randrange(len(paths)) if paths else 0
+            self.queue.set(paths, index)
+            self.window.refresh_queue()
+            self.start(self.queue.current())
+
+        def play_next(self, paths):
+            if self.queue.current() is None:
+                self.play_list(paths, 0)
+                return
+            self.queue.insert_next(paths)
+            self.queue_changed()
+
+        def add_to_queue(self, tracks):
+            paths = [t["path"] for t in tracks]
+            if self.queue.current() is None:
+                self.play_list(paths, 0)
+                return
+            self.queue.append(paths)
+            self.queue_changed()
+
+        def remove_from_queue(self, index):
+            was = self.queue.current()
+            self.queue.remove(index)
+            if self.queue.current() != was:
+                if self.queue.current() is None or self.status == "Stopped":
+                    self.stop()
+                else:
+                    self.start(self.queue.current(), play=self.status == "Playing")
+            self.queue_changed()
+
+        def clear_queue(self):
+            self.stop()
+            self.queue.clear()
+            self.queue_changed()
+
+        def jump(self, index):
+            self.start(self.queue.jump(index))
+
+        def queue_changed(self):
+            self.window.refresh_queue()
+            self.prepare_next()
+            self.update_now()
+            self.save()
+
+        def start(self, path, play=True, at=0.0):
+            if path is None:
+                self.stop()
+                return
+            self.errors = 0 if play else self.errors
+            self.engine.load(path)
+            self.resume_at = at
+            if play:
+                if at > 0:
+                    self.engine.state(Gst.State.PAUSED)     # seek on ASYNC_DONE, then play
+                    self.pending_play = True
+                else:
+                    self.engine.state(Gst.State.PLAYING)
+                self.set_status("Playing")
+            else:
+                self.set_status("Paused")
+            self.prepare_next()
+            self.update_now()
+            self.save()
+
+        def prepare_next(self):
+            nxt = self.queue.peek_next(auto=True)
+            self.engine.next_uri = music.file_uri(nxt) if nxt else None
+
+        def play_pause(self):
+            if self.status == "Playing":
+                self.pause()
+            else:
+                self.play()
+
+        def play(self):
+            cur = self.queue.current()
+            if cur is None:
+                tracks = music.songs(self.tracks())
+                if tracks:
+                    self.play_list([t["path"] for t in tracks], 0)
+                return
+            if self.status == "Stopped":
+                self.start(cur, at=self.resume_at)
+                return
+            self.engine.state(Gst.State.PLAYING)
+            self.set_status("Playing")
+
+        def pause(self):
+            if self.status == "Playing":
+                self.engine.state(Gst.State.PAUSED)
+                self.set_status("Paused")
+                self.save()
+
+        def stop(self):
+            self.engine.state(Gst.State.NULL)
+            self.resume_at = 0.0
+            self.set_status("Stopped")
+            self.update_now()
+
+        def next(self):
+            if self.queue.next() is not None:
+                self.start(self.queue.current(), play=self.status != "Paused")
+            elif self.queue.current() is not None:
+                self.stop()
+
+        def previous(self):
+            # Windows' way: after 3 seconds, Previous goes back to the start
+            if self.status != "Stopped" and self.engine.position() > 3:
+                self.seek(0)
+                return
+            if self.queue.previous() is not None:
+                self.start(self.queue.current(), play=self.status != "Paused")
+
+        def seek(self, seconds):
+            if self.status == "Stopped":
+                self.resume_at = max(0.0, seconds)
+                return
+            if self.engine.seek(seconds):
+                self._mpris_signal("Seeked", GLib.Variant("(x)", (int(seconds * 1_000_000),)))
+                self.window.show_position(seconds)
+
+        def set_shuffle(self, on):
+            if on != self.queue.shuffle:
+                self.queue.set_shuffle(on)
+                self.queue_changed()
+                self._mpris_changed(music.MPRIS_PLAYER, "Shuffle", "CanGoNext", "CanGoPrevious")
+
+        def cycle_repeat(self):
+            self.queue.cycle_repeat()
+            self.window.show_modes(self.queue.shuffle, self.queue.repeat)
+            self.queue_changed()
+            self._mpris_changed(music.MPRIS_PLAYER, "LoopStatus", "CanGoNext", "CanGoPrevious")
+
+        def set_repeat(self, mode):
+            self.queue.repeat = mode
+            self.window.show_modes(self.queue.shuffle, self.queue.repeat)
+            self.queue_changed()
+
+        def set_volume(self, v):
+            self.volume = max(0.0, min(1.0, v))
+            self.engine.set_volume(self.volume)
+            if self.window is not None:
+                self.window.show_volume(self.muted)
+            self._mpris_changed(music.MPRIS_PLAYER, "Volume")
+
+        def toggle_mute(self):
+            self.muted = not self.muted
+            self.engine.set_mute(self.muted)
+            self.window.show_volume(self.muted)
+
+        def show_folder(self, path):
+            try:
+                Gio.AppInfo.launch_default_for_uri(music.file_uri(os.path.dirname(path)), None)
+            except GLib.Error as e:
+                kiteui.message(self.window, "Could not open the folder", e.message, error=True)
+
+        def set_status(self, status):
+            if status != self.status:
+                self.status = status
+                if self.window is not None:
+                    self.window.show_playing(status == "Playing")
+                self._mpris_changed(music.MPRIS_PLAYER, "PlaybackStatus", "CanPlay", "CanPause", "CanSeek")
+                self.after_status()
+            self.update_tick()
+
+        def update_now(self):
+            track = self.track_for(self.queue.current()) if self.queue.current() else None
+            self.window.show_now(track, self.status == "Playing", self.queue.has_previous(),
+                                 self.queue.has_next())
+            if self.status == "Stopped":
+                self.window.show_position(self.resume_at if track else 0)
+            self._mpris_changed(music.MPRIS_PLAYER, "Metadata", "CanGoNext", "CanGoPrevious", "CanPlay")
+
+        # ---- the one-second tick: only while playing with the window shown ----
+        def update_tick(self):
+            want = self.status == "Playing" and not self.hidden()
+            if want and not self.tick:
+                self.tick = GLib.timeout_add_seconds(1, self._tick)
+            elif not want and self.tick:
+                GLib.source_remove(self.tick)
+                self.tick = 0
+
+        def _tick(self):
+            self.window.show_position(self.engine.position())
+            return True
+
+        # ---- GStreamer's messages ----
+        def on_message(self, _bus, msg):
+            t = msg.type
+            if t == Gst.MessageType.STREAM_START and self.engine.gapless:
+                # the next song started without a gap: catch up
+                self.engine.gapless = False
+                self.queue.next(auto=True)
+                self.prepare_next()
+                self.update_now()
+                self.window.show_position(0)
+            elif t == Gst.MessageType.ASYNC_DONE and getattr(self, "pending_play", False):
+                self.pending_play = False
+                if self.resume_at > 0:
+                    self.engine.seek(self.resume_at)
+                self.engine.state(Gst.State.PLAYING)
+            elif t == Gst.MessageType.EOS:
+                nxt = self.queue.next(auto=True)
+                if nxt is not None:
+                    self.start(nxt)
+                else:
+                    self.stop()
+            elif t == Gst.MessageType.ERROR:
+                err, _debug = msg.parse_error()
+                path = self.queue.current() or ""
+                print("kite-music: %s: %s" % (path, err.message), file=sys.stderr)
+                self.engine.state(Gst.State.NULL)
+                self.errors += 1
+                if self.errors < max(1, len(self.queue)) and self.queue.has_next():
+                    self.queue.next(auto=False)
+                    errors = self.errors
+                    self.start(self.queue.current())
+                    self.errors = errors
+                else:
+                    self.stop()
+                    if not self.hidden():
+                        kiteui.message(self.window, "Cannot play “%s”" % os.path.basename(path), err.message,
+                                       error=True)
+            elif t == Gst.MessageType.DURATION_CHANGED and self.queue.current():
+                d = self.engine.duration()
+                track = self.track_for(self.queue.current())
+                if d and abs(d - (track.get("duration") or 0)) > 1:
+                    track["duration"] = d
+                    self.update_now()
+
+        # ---- MPRIS ----
+        def _mpris_start(self):
+            self.conn = self.get_dbus_connection()
+            if self.conn is None:
+                return
+            info = Gio.DBusNodeInfo.new_for_xml(MPRIS_XML)
+            for iface in info.interfaces:
+                try:
+                    self.mpris_ids.append(self.conn.register_object(
+                        music.MPRIS_PATH, iface, self._mpris_call, self._mpris_get, self._mpris_set))
+                except GLib.Error as e:
+                    print("kite-music: MPRIS: %s" % e.message, file=sys.stderr)
+                    return
+            self.mpris_owner = Gio.bus_own_name_on_connection(self.conn, music.MPRIS_NAME,
+                                                              Gio.BusNameOwnerFlags.NONE, None, None)
+
+        def _mpris_value(self, iface, prop):
+            if iface == music.MPRIS_ROOT:
+                return {"CanQuit": ("b", True), "CanRaise": ("b", True), "Fullscreen": ("b", False),
+                        "CanSetFullscreen": ("b", False), "HasTrackList": ("b", False),
+                        "Identity": ("s", music.IDENTITY), "DesktopEntry": ("s", music.DESKTOP_ENTRY),
+                        "SupportedUriSchemes": ("as", ["file"]),
+                        "SupportedMimeTypes": ("as", list(music.MIME_TYPES))}.get(prop)
+            cur = self.queue.current()
+            if prop == "Metadata":
+                md = music.mpris_metadata(self.track_for(cur) if cur else None)
+                return ("a{sv}", {k: GLib.Variant(sig, v) for k, (sig, v) in md.items()})
+            return {"PlaybackStatus": ("s", self.status),
+                    "LoopStatus": ("s", music.LOOP_OF_REPEAT[self.queue.repeat]),
+                    "Rate": ("d", 1.0), "MinimumRate": ("d", 1.0), "MaximumRate": ("d", 1.0),
+                    "Shuffle": ("b", self.queue.shuffle), "Volume": ("d", self.volume),
+                    "Position": ("x", int(self.engine.position() * 1_000_000) if self.status != "Stopped" else 0),
+                    "CanGoNext": ("b", self.queue.has_next()),
+                    "CanGoPrevious": ("b", cur is not None),
+                    "CanPlay": ("b", cur is not None or bool(self.library)),
+                    "CanPause": ("b", cur is not None),
+                    "CanSeek": ("b", cur is not None and self.status != "Stopped"),
+                    "CanControl": ("b", True)}.get(prop)
+
+        def _mpris_get(self, _conn, _sender, _path, iface, prop):
+            value = self._mpris_value(iface, prop)
+            return GLib.Variant(*value) if value else None
+
+        def _mpris_set(self, _conn, _sender, _path, _iface, prop, value):
+            v = value.unpack()
+            if prop == "LoopStatus" and v in music.REPEAT_OF_LOOP:
+                self.set_repeat(music.REPEAT_OF_LOOP[v])
+                self._mpris_changed(music.MPRIS_PLAYER, "LoopStatus")
+            elif prop == "Shuffle":
+                self.window.shuffle_button.set_active(bool(v))
+            elif prop == "Volume":
+                self.window.volume.set_value(max(0.0, min(1.0, float(v))) * 100)
+            return True
+
+        def _mpris_call(self, _conn, _sender, _path, iface, method, params, invocation):
+            cur = self.queue.current()
+            if method == "Raise":
+                self.raise_window()
+            elif method == "Quit":
+                GLib.idle_add(lambda: (self.save(), self.quit(), False)[2])
+            elif method == "PlayPause":
+                self.play_pause()
+            elif method == "Play":
+                self.play()
+            elif method == "Pause":
+                self.pause()
+            elif method == "Stop":
+                self.stop()
+            elif method == "Next":
+                self.next()
+            elif method == "Previous":
+                self.previous()
+            elif method == "Seek" and cur and self.status != "Stopped":
+                offset = params.unpack()[0] / 1_000_000
+                pos = self.engine.position() + offset
+                dur = self.track_for(cur).get("duration") or 0
+                if dur and pos >= dur:
+                    self.next()
+                else:
+                    self.seek(max(0.0, pos))
+            elif method == "SetPosition" and cur:
+                tid, pos = params.unpack()
+                dur = self.track_for(cur).get("duration") or 0
+                if tid == music.track_id(cur) and 0 <= pos / 1_000_000 <= (dur or 1e9):
+                    self.seek(pos / 1_000_000)
+            elif method == "OpenUri":
+                path = music.path_of_uri(params.unpack()[0])
+                if os.path.exists(path):
+                    self.open_paths([path])
+            invocation.return_value(None)
+
+        def _mpris_changed(self, iface, *props):
+            if self.conn is None or not self.mpris_ids:
+                return
+            changed = {}
+            for p in props:
+                value = self._mpris_value(iface, p)
+                if value:
+                    changed[p] = GLib.Variant(*value)
+            self.conn.emit_signal(None, music.MPRIS_PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                                  GLib.Variant("(sa{sv}as)", (iface, changed, [])))
+
+        def _mpris_signal(self, name, params):
+            if self.conn is not None and self.mpris_ids:
+                self.conn.emit_signal(None, music.MPRIS_PATH, music.MPRIS_PLAYER, name, params)
+
+    return MusicApp()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

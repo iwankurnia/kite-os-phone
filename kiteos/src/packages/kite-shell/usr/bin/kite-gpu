@@ -1,0 +1,503 @@
+#!/usr/bin/python3
+"""kite-gpu: which graphics chip an app runs on, where a computer has two.
+
+Many laptops have a graphics chip inside the processor (integrated) and a
+second, stronger one (dedicated: NVIDIA, AMD, or an Intel Arc card). The
+strong one can use more power idle than the rest of the laptop together, so
+KiteOS keeps the desktop and ordinary apps on the integrated chip and lets
+the dedicated one sleep; only the apps you list start on it. Nothing here
+runs in the background: the chips are read from /sys when asked, and the
+list is the apps' own menu entries.
+
+  kite-gpu                    the chips, their drivers, which one the desktop
+                              uses, whether the dedicated one is asleep, the list
+  kite-gpu run [--force] CMD  run CMD on the dedicated chip. With one chip, or
+                              in Battery saver (unless --force), CMD simply
+                              runs as it is.
+  kite-gpu env [--force]      the environment "run" would add, one per line
+  kite-gpu apps               the apps listed for the dedicated chip
+  kite-gpu apps add ID        put an app on the list (ID: its menu entry, such
+                              as steam.desktop)
+  kite-gpu apps remove ID     take it off again
+  kite-gpu apps refresh       renew entries whose app was updated, drop those
+                              whose app is gone
+  kite-gpu apps suggest       installed apps that ask for a dedicated chip
+                              themselves (PrefersNonDefaultGPU=true)
+
+How an app gets there: neither KiteOS Start nor the taskbar knows about
+graphics chips, so "apps add" writes a copy of the app's menu entry into
+your own applications folder (~/.local/share/applications) whose command is
+wrapped in "kite-gpu run"; every launcher prefers your copy. The copy
+carries a marker line; kite-gpu never changes or deletes a file without it.
+
+How the chip is chosen: the default chip is the one the firmware started
+the screen on (boot_vga). A different chip that is not part of the processor
+is the dedicated one. Mesa's drivers (nouveau, amdgpu, radeon, i915, xe) are
+told with DRI_PRIME=<the chip's PCI path>; NVIDIA's own driver with
+__NV_PRIME_RENDER_OFFLOAD=1, __GLX_VENDOR_LIBRARY_NAME=nvidia and
+__VK_LAYER_NV_optimus=NVIDIA_only. Where the screen itself is on the
+dedicated chip (a desktop computer with the monitor on the card) everything
+already runs on it and nothing is added.
+
+Power modes (/run/kite/power): in Battery saver the listed apps stay on the
+integrated chip and the dedicated one stays asleep, with a notice saying so;
+in Balanced, plugged in and Best performance they use the dedicated chip.
+"""
+import glob
+import hashlib
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+SYS = os.environ.get("KITE_SYS", "/sys")
+RUN = os.environ.get("KITE_RUN", "/run/kite")
+VENDORS = {"0x8086": "Intel", "0x1002": "AMD", "0x10de": "NVIDIA"}
+MARK = "X-KiteOS-GPU"
+WRAP = "kite-gpu run "
+MODE_WORDS = {"saving": "Battery saver", "balanced": "Balanced", "ac": "plugged in", "full": "Best performance"}
+
+
+def read(path, default=""):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+# --- the chips -------------------------------------------------------------------------
+
+def integrated(device, vendor):
+    """True for a chip that is part of the processor.
+
+    Intel's is always device 00:02.0. AMD's sits on bus 00 (older
+    processors) or shares its bus with the processor's own devices (vendor
+    1022: the security processor, USB, sound), while a card's companions
+    (sound, USB-C) carry the card maker's vendor. NVIDIA has made none for
+    PCs in fifteen years."""
+    address = os.path.basename(device)
+    if vendor == "0x8086":
+        return bool(re.match(r"[0-9a-f]{4}:00:02\.0$", address))
+    if vendor == "0x1002":
+        if address.split(":")[1] == "00":
+            return True
+        slot = address.rsplit(".", 1)[0]
+        return any(read(os.path.join(d, "vendor")) == "0x1022"
+                   for d in glob.glob(os.path.join(SYS, "bus/pci/devices", slot + ".*")))
+    return False
+
+
+def chips():
+    """The display devices on the PCI bus, the default chip marked."""
+    found = []
+    for d in sorted(glob.glob(os.path.join(SYS, "bus/pci/devices/*"))):
+        if not read(os.path.join(d, "class")).startswith("0x03"):
+            continue
+        vendor = read(os.path.join(d, "vendor"))
+        driver = os.path.join(d, "driver")
+        whole = integrated(d, vendor)
+        found.append({
+            "path": d, "address": os.path.basename(d), "vendor": vendor,
+            "device": read(os.path.join(d, "device")),
+            "driver": os.path.basename(os.path.realpath(driver)) if os.path.exists(driver) else "",
+            "boot": read(os.path.join(d, "boot_vga")) == "1",
+            "integrated": whole,
+            "kind": "integrated" if whole else "dedicated" if vendor in VENDORS else "other",
+            "status": read(os.path.join(d, "power/runtime_status")),
+            "state": read(os.path.join(d, "power_state")),
+            "control": read(os.path.join(d, "power/control")),
+            "default": False})
+    first = ([c for c in found if c["boot"]] or [c for c in found if c["integrated"]] or found)[:1]
+    for c in first:
+        c["default"] = True
+    return found
+
+
+def default_chip(found):
+    return next((c for c in found if c["default"]), None)
+
+
+def dedicated(found):
+    """The chip listed apps run on, or None: a chip other than the default
+    one that is not part of a processor. Nothing where the screen is on a
+    dedicated chip already (the weaker chip would be the "other" one)."""
+    first = default_chip(found)
+    if not first or first["kind"] == "dedicated":
+        return None
+    others = [c for c in found if not c["default"] and not c["integrated"]]
+    return next((c for c in others if c["driver"]), others[0] if others else None)
+
+
+def tag(chip):
+    """The chip's name for Mesa (udev's ID_PATH_TAG): pci-0000_01_00_0."""
+    return "pci-" + re.sub(r"[:.]", "_", chip["address"])
+
+
+def offload_env(chip):
+    """What tells an app's graphics libraries to use this chip."""
+    if not chip or not chip["driver"]:
+        return {}
+    if chip["driver"] == "nvidia":
+        return {"__NV_PRIME_RENDER_OFFLOAD": "1", "__GLX_VENDOR_LIBRARY_NAME": "nvidia",
+                "__VK_LAYER_NV_optimus": "NVIDIA_only"}
+    return {"DRI_PRIME": tag(chip)}
+
+
+def power_mode():
+    mode = read(os.path.join(RUN, "power"))
+    return mode if mode in MODE_WORDS else "ac"
+
+
+def decide(force=False):
+    """(environment to add, why): the policy in one place."""
+    chip = dedicated(chips())
+    if not chip:
+        return {}, "one"
+    if not chip["driver"]:
+        return {}, "no-driver"
+    if power_mode() == "saving" and not force:
+        return {}, "saving"
+    return offload_env(chip), "dedicated"
+
+
+def asleep(chip):
+    return chip["status"] == "suspended"
+
+
+def power_words(chip):
+    if not chip["driver"]:
+        return "no driver"          # nothing manages its power: what /sys says of it means little
+    if asleep(chip):
+        return "asleep" + (" (%s)" % chip["state"] if chip["state"].startswith("D3") else "")
+    return "awake"
+
+
+def name(chip):
+    """A name a person knows, from udev's hardware database where it is there."""
+    maker = VENDORS.get(chip["vendor"], "")
+    model = ""
+    if "KITE_SYS" not in os.environ:
+        try:
+            out = subprocess.run(["udevadm", "info", "-q", "property", "-p", chip["path"]], stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, timeout=5).stdout.decode("utf-8", "replace")
+            found = re.search(r"^ID_MODEL_FROM_DATABASE=(.+)$", out, re.M)
+            model = found.group(1).strip() if found else ""
+            if not maker:
+                found = re.search(r"^ID_VENDOR_FROM_DATABASE=(.+)$", out, re.M)
+                maker = found.group(1).strip() if found else ""
+        except (OSError, subprocess.SubprocessError):
+            pass
+    ids = "%s:%s" % (chip["vendor"][2:], chip["device"][2:])
+    if model:
+        inner = re.search(r"\[([^\]]+)\]\s*$", model)       # "TGL-U GT2 [Iris Xe Graphics]"
+        return "%s %s (%s)" % (maker, inner.group(1) if inner else model, ids)
+    return "%s graphics (%s)" % (maker or "Other", ids)
+
+
+def status():
+    found = chips()
+    print("Graphics chips: %d" % len(found))
+    for c in found:
+        print("Chip: %s | %s | %s | %s | %s" % (
+            name(c), c["kind"], c["driver"] or "no driver", power_words(c),
+            "the desktop runs on it" if c["default"] else "not the desktop's"))
+    chip = dedicated(found)
+    if chip:
+        env = offload_env(chip)
+        how = " ".join("%s=%s" % pair for pair in env.items())
+        print("Dedicated chip: %s, %s%s" % (chip["address"], power_words(chip), "; listed apps start with " + how if how else ""))
+        if chip["driver"] and not asleep(chip) and chip["control"] == "on":
+            print("Note: the dedicated chip may not go to sleep now (its power control says \"on\"; "
+                  "TLP sets that while plugged in).")
+        mode = power_mode()
+        print("Power mode: %s, %s" % (MODE_WORDS[mode], "listed apps stay on the integrated chip" if mode == "saving"
+                                      else "listed apps use the dedicated chip"))
+    elif len(found) > 1:
+        print("Dedicated chip: the screen is on it, so everything runs on it already")
+    else:
+        print("Dedicated chip: none (one graphics chip does everything)")
+    listed = entries()
+    print("Apps for the dedicated chip: %d" % len(listed))
+    for app_id, title, state in listed:
+        print("App: %s | %s%s" % (app_id, title, "" if state == "ok" else " | " + state))
+    return 0
+
+
+# --- running a command ----------------------------------------------------------------
+
+def notice(command):
+    """Battery saver kept an app off the dedicated chip: say so, and how to
+    change it. Sent without waiting; nothing happens where there is no desktop."""
+    if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+        return
+    try:
+        subprocess.Popen(["notify-send", "-a", "Graphics", "-i", "battery-low", "-t", "8000",
+                          "Battery saver: %s uses the integrated graphics chip" % os.path.basename(command),
+                          "Choose Balanced or Best performance in the battery menu to use the dedicated chip."],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+def split_force(args):
+    force = False
+    while args and args[0] in ("--force", "-f", "--"):
+        force = force or args[0] != "--"
+        if args.pop(0) == "--":
+            break
+    return force, args
+
+
+def run(args):
+    force, command = split_force(list(args))
+    if not command:
+        print("kite-gpu run [--force] COMMAND...", file=sys.stderr)
+        return 2
+    env, why = decide(force)
+    if why == "saving":
+        notice(command[0])
+    for key, value in env.items():
+        os.environ.setdefault(key, value)         # what the person set by hand wins
+    try:
+        os.execvp(command[0], command)
+    except OSError as e:
+        print("kite-gpu: %s: %s" % (command[0], e.strerror), file=sys.stderr)
+        return 127
+
+
+def show_env(args):
+    force, _rest = split_force(list(args))
+    for pair in decide(force)[0].items():
+        print("%s=%s" % pair)
+    return 0
+
+
+# --- the list: marked copies of menu entries ---------------------------------------------
+
+def data_home():
+    return os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+
+
+def own_dir():
+    return os.path.join(data_home(), "applications")
+
+
+def kept_dir():
+    """Where a menu entry you had made yourself waits while kite-gpu's copy is in its place."""
+    return os.path.join(data_home(), "kite", "gpu")
+
+
+def system_file(app_id):
+    """The app's own menu entry, from the system's folders (never yours)."""
+    mine = os.path.realpath(data_home())
+    for base in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":"):
+        path = os.path.join(base, "applications", app_id)
+        if base and os.path.realpath(base) != mine and os.path.isfile(path):
+            return path
+    return None
+
+
+def read_text(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def marked(text):
+    return bool(text) and re.search(r"^%s=" % re.escape(MARK), text, re.M) is not None
+
+
+def key(text, wanted, group="Desktop Entry"):
+    """The value of a key in a group of a menu entry, or ""."""
+    now = None
+    for line in text.split("\n"):
+        head = re.match(r"\[(.+)\]\s*$", line)
+        if head:
+            now = head.group(1)
+        elif now == group and line.startswith(wanted + "="):
+            return line[len(wanted) + 1:].strip()
+    return ""
+
+
+def digest(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def wrap(text, source, app_id):
+    """A menu entry whose commands go through "kite-gpu run", or None when
+    it has no command to wrap. Every Exec line is wrapped (the entry's own
+    and each of its actions'), field codes such as %U untouched."""
+    out, group, wrapped, program, try_exec = [], None, 0, "", False
+    for line in text.split("\n"):
+        head = re.match(r"\[(.+)\]\s*$", line)
+        if head:
+            group = head.group(1)
+            out.append(line)
+            if group == "Desktop Entry":
+                out += ["%s=dedicated" % MARK, "%s-Source=%s" % (MARK, source), "%s-Source-Hash=%s" % (MARK, digest(text))]
+            continue
+        if line.startswith(MARK):
+            continue
+        if group == "Desktop Entry" and line.startswith("DBusActivatable="):
+            continue                # a launcher would start it over D-Bus, past the command below
+        if group == "Desktop Entry" and line.startswith("TryExec="):
+            try_exec = True
+        if line.startswith("Exec=") and group is not None:
+            command = line[5:].strip()
+            if not command:
+                continue
+            if group == "Desktop Entry" and not program:
+                try:
+                    program = shlex.split(command)[0]
+                except (ValueError, IndexError):
+                    program = ""
+            line = "Exec=" + (command if command.startswith(WRAP) else WRAP + command)
+            wrapped += 1
+        out.append(line)
+    if not wrapped or not key(text, "Exec"):
+        return None
+    if program and not try_exec:
+        # the entry disappears from the menus with its program, instead of staying behind broken
+        at = out.index("%s=dedicated" % MARK)
+        out.insert(at, "TryExec=" + program)
+    return "# Written by kite-gpu: this app starts on the dedicated graphics chip.\n" \
+           "# Take it off the list with: kite-gpu apps remove %s\n%s" % (app_id, "\n".join(out))
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".kite-new", "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(path + ".kite-new", path)
+
+
+def app_id_of(word):
+    """steam or steam.desktop -> steam.desktop; None for anything that is not a plain name."""
+    app_id = word if word.endswith(".desktop") else word + ".desktop"
+    return app_id if re.match(r"[\w][\w.+@-]*\.desktop$", app_id) else None
+
+
+def add(word, quiet=False):
+    app_id = app_id_of(word)
+    if not app_id:
+        print("kite-gpu: an app's menu entry is wanted, such as steam.desktop")
+        return 2
+    mine = os.path.join(own_dir(), app_id)
+    kept = os.path.join(kept_dir(), app_id)
+    now = read_text(mine)
+    if now is not None and not marked(now):
+        # your own version of the entry: wrap that one, and keep it to put back later
+        write(kept, now)
+        source = kept
+    elif os.path.isfile(kept):
+        source = kept
+    else:
+        source = system_file(app_id)
+    text = read_text(source) if source else None
+    if text is None:
+        print("No app with the menu entry %s is installed." % app_id)
+        return 1
+    new = wrap(text, source, app_id)
+    if new is None:
+        print("%s has no command to run, so there is nothing to send to the dedicated chip." % app_id)
+        return 1
+    write(mine, new)
+    if not quiet:
+        print("%s now starts on the dedicated graphics chip (not in Battery saver)." % (key(text, "Name") or app_id))
+    return 0
+
+
+def remove(word, quiet=False):
+    app_id = app_id_of(word)
+    mine = os.path.join(own_dir(), app_id) if app_id else ""
+    if not app_id or not marked(read_text(mine)):
+        # only files kite-gpu wrote are ever touched
+        print("%s is not on the list." % (app_id or word))
+        return 1
+    title = key(read_text(mine), "Name") or app_id
+    kept = os.path.join(kept_dir(), app_id)
+    if os.path.isfile(kept):
+        os.replace(kept, mine)                  # your own version of the entry comes back
+    else:
+        os.remove(mine)
+    if not quiet:
+        print("%s is off the list: it starts on the integrated chip again." % title)
+    return 0
+
+
+def entries():
+    """[(id, name, "ok" | "changed" | "gone")] of the apps on the list."""
+    found = []
+    for path in sorted(glob.glob(os.path.join(own_dir(), "*.desktop"))):
+        text = read_text(path)
+        if not marked(text):
+            continue
+        source = read_text(key(text, MARK + "-Source"))
+        state = "gone" if source is None else "ok" if digest(source) == key(text, MARK + "-Source-Hash") else "changed"
+        found.append((os.path.basename(path), key(text, "Name") or os.path.basename(path), state))
+    return found
+
+
+def refresh():
+    for app_id, title, state in entries():
+        if state == "changed":
+            add(app_id, quiet=True)
+            print("%s: renewed (the app was updated)" % title)
+        elif state == "gone":
+            remove(app_id, quiet=True)
+            print("%s: taken off the list (the app is gone)" % title)
+    return 0
+
+
+def suggest():
+    listed = {e[0] for e in entries()}
+    seen = set()
+    for base in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":"):
+        for path in sorted(glob.glob(os.path.join(base, "applications", "*.desktop"))) if base else []:
+            app_id = os.path.basename(path)
+            text = read_text(path) or ""
+            if app_id in seen or app_id in listed or key(text, "NoDisplay") == "true" or key(text, "Hidden") == "true":
+                continue
+            seen.add(app_id)
+            if "true" in (key(text, "PrefersNonDefaultGPU"), key(text, "X-KDE-RunOnDiscreteGpu")):
+                print("Suggested: %s | %s" % (app_id, key(text, "Name") or app_id))
+    return 0
+
+
+def apps(args):
+    if not args:
+        listed = entries()
+        if not listed:
+            print("No apps are listed for the dedicated chip. Add one with: kite-gpu apps add ID")
+        for app_id, title, state in listed:
+            print("App: %s | %s%s" % (app_id, title, "" if state == "ok" else " | " + state))
+        return 0
+    if args[0] in ("add", "remove") and len(args) == 2:
+        return (add if args[0] == "add" else remove)(args[1])
+    if args == ["refresh"]:
+        return refresh()
+    if args == ["suggest"]:
+        return suggest()
+    print("kite-gpu apps [add ID | remove ID | refresh | suggest]", file=sys.stderr)
+    return 2
+
+
+def main(args):
+    if not args or args == ["status"]:
+        return status()
+    if args[0] == "run":
+        return run(args[1:])
+    if args[0] == "env":
+        return show_env(args[1:])
+    if args[0] == "apps":
+        return apps(args[1:])
+    print(__doc__.split("\n\n")[2], file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

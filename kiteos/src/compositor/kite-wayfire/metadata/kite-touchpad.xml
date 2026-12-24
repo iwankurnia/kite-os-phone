@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-touchpad">
+		<_short>KiteOS touch screen as a touchpad</_short>
+		<_long>On a computer with a touch screen, a long press is a right click (Touchscreen mode); in Touchpad mode the touch screen works like a laptop touchpad: one finger slides the pointer, a tap clicks, two fingers tap for a right click, two fingers slide to scroll, tap and slide to drag. Touches never reach the applications as touches. Pens are not affected. The plug-in is loaded only on computers with a touch screen.</_long>
+		<category>Utility</category>
+		<option name="mode" type="string">
+			<_short>Touch mode</_short>
+			<_long>touchscreen: touches reach the applications, and a long press (500 ms, one finger held still) is a right click. touchpad: the touch screen works as a touchpad. Written by kite-shell-config from Touch mode in quick settings; read at the next touch.</_long>
+			<default>touchscreen</default>
+		</option>
+		<option name="speed" type="double">
+			<_short>Pointer speed</_short>
+			<_long>Multiplier for how far the pointer moves for a finger movement (a quicker finger moves it further still).</_long>
+			<default>1.0</default>
+			<min>0.1</min>
+			<max>5.0</max>
+		</option>
+		<option name="scroll_speed" type="double">
+			<_short>Scroll speed</_short>
+			<_long>Multiplier for two-finger scrolling. The direction follows Natural scrolling in Mouse and touchpad settings.</_long>
+			<default>1.0</default>
+			<min>0.1</min>
+			<max>5.0</max>
+		</option>
+	</plugin>
+</wayfire>

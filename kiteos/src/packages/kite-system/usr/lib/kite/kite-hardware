@@ -1,0 +1,55 @@
+#!/bin/sh
+# kite-hardware: settings a few computers need before their drivers load.
+# Run early at every start (kite-hardware.service, before udev loads the
+# drivers), on the USB stick's live system too, so the part works from the
+# first start. It reads /usr/share/kite/hardware/quirks; for each line that
+# matches this computer it writes "options <module> <options>" to
+# /run/modprobe.d/kite-hardware.conf, for the first of the line's modules
+# that knows the option (drivers move between modules from kernel to
+# kernel). Nothing matches: the file is removed, nothing is changed.
+#
+# A line whose fourth field names a fix package (kite-quirks-<name>, see
+# kite-quirks) is the stand-in for that package: it is used only while the
+# package's own /usr/lib/modprobe.d/<package>.conf is not there (the live
+# system on the USB stick, which installs no fix package; an update that
+# has not brought the package yet), so a computer never has the setting
+# twice and never loses it. First, fix packages installed on a computer
+# they are not for (a disk moved to another one) are switched off
+# (kite-quirks mask).
+set -eu
+DMI=${KITE_DMI:-/sys/class/dmi/id}
+QUIRKS=${KITE_QUIRKS:-/usr/share/kite/hardware/quirks}
+OUT=${KITE_MODPROBE_OUT:-/run/modprobe.d/kite-hardware.conf}
+QUIRKS_BIN=${KITE_QUIRKS_BIN:-/usr/bin/kite-quirks}
+PACKAGED=${KITE_QUIRKS_LIB:-/usr/lib}/modprobe.d
+TAB=$(printf '\t')
+
+if [ -x "$QUIRKS_BIN" ]; then "$QUIRKS_BIN" mask || true; fi
+
+dmi() { tr '[:upper:]' '[:lower:]' < "$DMI/$1" 2>/dev/null || true; }
+id="$(dmi sys_vendor)|$(dmi product_name)|$(dmi product_family)"
+
+[ -r "$QUIRKS" ] || exit 0
+mkdir -p "$(dirname "$OUT")"
+tmp=$(mktemp -p "$(dirname "$OUT")" kite-hardware.XXXXXX)
+while IFS=$TAB read -r pattern modules options package; do
+    case "$pattern" in ''|'#'*) continue ;; esac
+    if [ -n "$package" ] && [ -e "$PACKAGED/$package.conf" ]; then continue; fi
+    # the pattern is a shell pattern on purpose
+    # shellcheck disable=SC2254
+    case "$id" in $pattern) ;; *) continue ;; esac
+    param=${options%%=*}
+    chosen=
+    for m in $(printf '%s' "$modules" | tr ',' ' '); do
+        if modinfo -p "$m" 2>/dev/null | grep "^$param:" >/dev/null; then chosen=$m; break; fi
+    done
+    [ -n "$chosen" ] || chosen=${modules%%,*}
+    echo "options $chosen $options" >> "$tmp"
+    echo "kite-hardware: $id: $chosen $options"
+done < "$QUIRKS"
+if [ -s "$tmp" ]; then
+    chmod 644 "$tmp"
+    mv -f "$tmp" "$OUT"
+else
+    rm -f "$tmp" "$OUT"
+fi

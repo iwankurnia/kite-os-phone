@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-overview">
+		<_short>KiteOS Task view</_short>
+		<_long>The desktop shrinks to a card with its windows side by side, the other desktops beside it; it follows three fingers on the touchpad. In place of scale. The shell draws the search field and has the keyboard.</_long>
+		<category>Effects</category>
+		<option name="font" type="string">
+			<_short>Font</_short>
+			<_long>The font of the window titles, as Pango writes it (family and size in points).</_long>
+			<default>Inter 10</default>
+		</option>
+		<option name="backdrop_color" type="color">
+			<_short>Backdrop colour</_short>
+			<_long>What the cards lie on.</_long>
+			<default>#E6E8EBFF</default>
+		</option>
+		<option name="pill_color" type="color">
+			<_short>Title colour</_short>
+			<_long>The colour of a title's pill and of the close button.</_long>
+			<default>#FFFFFFFF</default>
+		</option>
+		<option name="text_color" type="color">
+			<_short>Text colour</_short>
+			<_long>The colour of the titles.</_long>
+			<default>#1B1B1BFF</default>
+		</option>
+	</plugin>
+</wayfire>

@@ -1,0 +1,105 @@
+/* KiteOS Camera (kite-camera), loaded after kite-ui.css. Theme colours only
+ * (accent, surfaces, lines from kite-ui.css), so light, dark and mixed modes
+ * follow by themselves; the picture area is black in every mode. Corners by
+ * size: the 52 px shutter is round (as Windows 11's), the thumbnail 6 px,
+ * buttons the toolkit's, the floating chips are pills (tags, not buttons). */
+
+.kite-camera-area { background-color: #000000; }
+
+/* The bar under the picture: one band, no line (the colour parts it). */
+.kite-camera-bar { background-color: alpha(@kite_page, 0.90); padding: 10px 16px; min-height: 52px; }   /* over kiteui's Mica while focused */
+
+/* The shutter: a disc in the accent (photo) or red (video) inside a thin
+ * ring of the same colour, the bar's colour between the two. */
+button.kite-camera-shutter {
+    min-width: 52px; min-height: 52px; padding: 0;
+    border-radius: 999px; border: none; background-image: none;
+    background-color: @kite_accent; color: @kite_on_accent;
+    box-shadow: inset 0 0 0 3px @kite_page, 0 0 0 2px @kite_accent;
+    margin: 2px;
+    transition: background-color 120ms ease-out, box-shadow 120ms ease-out;
+}
+button.kite-camera-shutter:hover { background-color: shade(@kite_accent, 1.08); }
+button.kite-camera-shutter:active { background-color: shade(@kite_accent, 0.92); }
+button.kite-camera-shutter.video {
+    background-color: @kite_danger; color: #ffffff;
+    box-shadow: inset 0 0 0 3px @kite_page, 0 0 0 2px @kite_danger;
+}
+button.kite-camera-shutter.video:hover { background-color: shade(@kite_danger, 1.1); }
+/* while recording: a white disc with a red square (stop) in the red ring */
+button.kite-camera-shutter.recording {
+    background-color: #ffffff; color: @kite_danger;
+    box-shadow: inset 0 0 0 3px @kite_page, 0 0 0 2px @kite_danger;
+}
+button.kite-camera-shutter.recording:hover { background-color: shade(#ffffff, 0.94); }
+button.kite-camera-shutter.counting {
+    background-color: @kite_fill_active; color: @theme_fg_color;
+    box-shadow: inset 0 0 0 3px @kite_page, 0 0 0 2px @kite_fill_active;
+}
+button.kite-camera-shutter:disabled { opacity: 0.45; }
+button.kite-camera-shutter:focus { outline: none; }
+
+/* The timer button shows its seconds beside the clock; on: the accent. */
+.kite-camera-timer-value { font-size: 9pt; font-weight: 600; font-feature-settings: "tnum"; }
+button.kite-round.kite-camera-on,
+button.kite-round.kite-camera-on:checked { color: @kite_accent; background-color: @kite_accent_soft; background-image: none; }
+button.kite-round.kite-camera-on:hover { background-color: shade(@kite_accent_soft, 0.96); }
+
+/* The last photo or video: a 44 px picture with 6 px corners (drawn). */
+button.kite-camera-thumb {
+    padding: 0; min-width: 0; min-height: 0; border: none; box-shadow: none; background-image: none;
+    background-color: transparent; border-radius: 6px;
+}
+button.kite-camera-thumb:hover { box-shadow: 0 0 0 2px @kite_fill_hover; }
+button.kite-camera-thumb:focus { box-shadow: 0 0 0 2px @kite_accent; outline: none; }
+
+/* The header's status tag says plainly whether the camera is on. */
+.kite-camera-status { margin-left: 8px; }
+.kite-camera-dot { min-width: 8px; min-height: 8px; border-radius: 999px; background-color: alpha(@theme_fg_color, 0.45); }
+.kite-camera-status.accent .kite-camera-dot,
+.kite-camera-status.warning .kite-camera-dot { background-color: currentColor; }
+
+/* Over the picture: the time of a recording, the countdown, a short note,
+ * the white of the shutter (a 150 ms fade) and "Starting the camera…". */
+.kite-camera-rec {
+    margin-top: 12px; padding: 3px 12px; border-radius: 999px;
+    background-color: alpha(black, 0.55); color: #ffffff; font-feature-settings: "tnum"; font-weight: 600;
+}
+.kite-camera-rec-dot { min-width: 8px; min-height: 8px; border-radius: 999px; background-color: @kite_danger; }
+label.kite-camera-count {
+    font-size: 96px; font-weight: 300; color: #ffffff;
+    text-shadow: 0 0 2px alpha(black, 0.6), 0 2px 12px alpha(black, 0.5);
+}
+label.kite-camera-chip {
+    margin: 0 24px 60px 24px; padding: 6px 14px; border-radius: 999px;
+    background-color: alpha(@theme_base_color, 0.94); color: @theme_fg_color;
+    border: 1px solid alpha(@theme_fg_color, 0.10);
+}
+label.kite-camera-note { color: alpha(white, 0.75); }
+.kite-camera-flash { background-color: #ffffff; opacity: 0; transition: opacity 150ms ease-out; }
+.kite-camera-flash.on { opacity: 0.75; transition: none; }
+
+/* Photo / Video on the picture, above the shutter: KiteOS's 36 px group
+ * (3 px track, 30 px parts, 7 and 4 px corners) in a dark see-through track
+ * with white words, the chosen part white with dark words; the same in light
+ * and dark modes, like the picture under it. */
+.kite-pill-group.kite-camera-modes { margin-bottom: 12px; padding: 3px; border-radius: 7px; background-color: alpha(black, 0.6);
+    box-shadow: inset 0 0 0 1px alpha(white, 0.14); }
+.kite-pill-group.kite-camera-modes > button { color: #ffffff; }
+.kite-pill-group.kite-camera-modes > button:hover { background-color: alpha(white, 0.16); }
+.kite-pill-group.kite-camera-modes > button:checked { background-color: alpha(white, 0.92); color: #1c1c1c; box-shadow: none; }
+
+/* The empty and error pages take the window's own colour. */
+.kite-camera-message { background-color: @theme_bg_color; }
+
+/* The microphone's level while a video is recorded: a thin bar. */
+levelbar.kite-camera-level trough { min-height: 4px; border-radius: 999px; padding: 0; border: none;
+    background-color: @kite_fill_active; }
+levelbar.kite-camera-level block.filled { border-radius: 999px; background-color: @kite_accent; border: none; }
+levelbar.kite-camera-level block.empty { background-color: transparent; border: none; }
+
+/* The settings menu: section names small and muted. */
+.kite-camera-menu-heading { font-size: 9pt; color: @kite_muted; margin: 6px 8px 2px 8px; }
+popover.kite-camera-menu modelbutton check,
+popover.kite-camera-menu modelbutton radio { margin-left: 16px; }
+popover.kite-camera-menu modelbutton:focus { outline: 2px solid @kite_accent; outline-offset: -2px; -gtk-outline-radius: 4px; }

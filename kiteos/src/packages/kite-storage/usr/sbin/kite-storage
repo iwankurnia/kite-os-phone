@@ -1,0 +1,1100 @@
+#!/bin/bash
+# kite-storage — keep apps and their data on an external disk.
+#
+# Apps are always installed to the internal disk first (apt does that), then
+# their private directories are copied to the external disk, verified, and the
+# originals replaced by symlinks. dpkg follows directory symlinks, so later
+# upgrades write straight to the external disk.
+#
+#   kite-storage status
+#   kite-storage setup DEVICE [--format] [--label NAME]
+#   kite-storage install [--app-ext] [--data-ext] [--user USER]
+#                        [--reinstall] [--allow-downgrades] PKG|FILE.deb...
+#   kite-storage move-app PKG...            kite-storage restore-app PKG...
+#   kite-storage move-data PKG --user USER  kite-storage restore-data PKG --user USER
+#   kite-storage move-dir DIR [--user USER] kite-storage restore-dir DIR
+#   kite-storage candidates PKG...          (what move-app would move)
+#   kite-storage verify [--repair] [--quiet]
+#   kite-storage update                     (apt full-upgrade, then removes what
+#                                            it left over and old kernels)
+#   kite-storage remove PKG...              (apt remove, with what only they
+#                                            needed; settings are kept)
+#   kite-storage qt-parts                   (what the Qt apps here still lack)
+#   kite-storage apt-pre-install            (APT hook, reads stdin)
+#
+# Flatpak apps (Flathub), always for the whole computer (system-wide):
+#   kite-storage flatpak-install [--remote NAME] REF|ID   (default remote: flathub)
+#   kite-storage flatpak-install --expect-name ID|--expect-ref REF --expect-url URL
+#                                --expect-runtime-repo URL FILE.flatpakref|FILE.flatpak
+#                                           (installed from root's own copy, only
+#                                            if it says that; "" for none)
+#   kite-storage flatpak-remove ID...       (then the runtimes no app uses)
+#   kite-storage flatpak-update [ID...]     (all when none is named)
+#   kite-storage flatpak-unused-size        (no root needed: one integer, the
+#                                            bytes flatpak-clean would free, or 0)
+#   kite-storage flatpak-clean              (removes runtimes no app uses)
+
+set -euo pipefail
+shopt -s nullglob
+
+PROG=kite-storage
+CONF=${KITE_STORAGE_CONF:-/etc/kite/storage.conf}
+STATE_DIR=${KITE_STATE_DIR:-/var/lib/kite/storage}
+STATE=$STATE_DIR/moved.tsv
+APPS_DB=${KITE_APPS_DB:-/usr/share/kite/storage/apps}
+DESKTOP_OVERRIDES=${KITE_DESKTOP_OVERRIDES:-/usr/local/share/applications}
+UDEV_RULE=/etc/udev/rules.d/90-kite-storage.rules
+MIN_DIR_MIB=${KITE_MIN_DIR_MIB:-2}
+QUIET=0
+
+# Defaults; overridden by $CONF.
+EXT_UUID=""
+EXT_MOUNT=/mnt/kite-external
+EXT_FSTYPE=""   # informational, written by setup
+export EXT_FSTYPE
+# shellcheck disable=SC1090
+[ -r "$CONF" ] && . "$CONF"
+EXT_MOUNT=${KITE_EXT_MOUNT:-$EXT_MOUNT}
+
+log()  { [ "$QUIET" = 1 ] || printf '%s\n' "$*"; }
+warn() { printf '%s: warning: %s\n' "$PROG" "$*" >&2; }
+die()  { printf '%s: error: %s\n' "$PROG" "$*" >&2; exit 1; }
+# Settings changed under /etc are kept when a package brings a new version,
+# instead of dpkg asking (App Centre has no terminal to answer in).
+DPKG_KEEP=(-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+need_root() { [ "$(id -u)" -eq 0 ] || die "this needs root (run it with sudo, or use App Centre)"; }
+
+# Directories that belong to many packages and must never be moved as a whole.
+SHARED_DIRS_RE='^/(opt|usr|usr/lib|usr/lib64|usr/lib/x86_64-linux-gnu|usr/libexec|usr/share|usr/local|usr/bin|usr/sbin|etc|var|var/lib)$'
+SHARED_NAMES_RE='^/usr/(share|lib|lib/x86_64-linux-gnu)/(doc|man|info|locale|icons|pixmaps|applications|mime|metainfo|appdata|menu|bash-completion|zsh|fish|fonts|dbus-1|polkit-1|glib-2\.0|gtk-[0-9.]+|gtk-doc|lintian|help|sounds|themes|thumbnailers|X11|alsa|systemd|udev|tmpfiles\.d|sysusers\.d|sysctl\.d|modules-load\.d|binfmt\.d|python3|python3\.[0-9]+|perl5|perl|girepository-1\.0|gdk-pixbuf-2\.0|gstreamer-1\.0|gio|dri|vdpau|debug|pkgconfig|cmake|mozilla|xdg-desktop-portal|gnome-shell|kservices5|kservices6|plasma|qt5|qt6|vulkan|apparmor|apparmor\.d|initramfs-tools|kernel|firmware|modules|grub|ca-certificates|keyrings|bug|common-licenses)$'
+
+# ------------------------------------------------------------ state file --
+# One line per moved directory:  kind <TAB> pkg <TAB> user|- <TAB> original <TAB> external
+state_add() {
+    mkdir -p "$STATE_DIR"
+    state_del "$4"
+    # Never write an empty field: read(1) merges consecutive tabs.
+    printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "${3:--}" "$4" "$5" >> "$STATE"
+}
+state_del() {
+    [ -f "$STATE" ] || return 0
+    local tmp
+    tmp=$(mktemp)
+    awk -F'\t' -v o="$1" '$4 != o' "$STATE" > "$tmp"
+    cat "$tmp" > "$STATE"
+    rm -f "$tmp"
+}
+state_lines() { [ -f "$STATE" ] && cat "$STATE" || true; }
+
+# --------------------------------------------------------- external disk --
+ext_root() { echo "$EXT_MOUNT/kite"; }
+
+ext_configured() { [ -n "$EXT_UUID" ]; }
+
+# True when the configured disk is mounted and carries our marker.
+ext_ready() {
+    ext_configured || return 1
+    if [ -z "${KITE_TEST_NO_MOUNTCHECK:-}" ]; then
+        mountpoint -q "$EXT_MOUNT" || return 1
+    fi
+    [ -f "$(ext_root)/.kite-storage" ]
+}
+
+require_ext() {
+    ext_configured || die "no external disk set up yet — run: $PROG setup DEVICE"
+    if ! ext_ready; then
+        mount "$EXT_MOUNT" 2>/dev/null || true
+        ext_ready || die "the external disk is not connected (expected at $EXT_MOUNT)"
+    fi
+}
+
+# Name of the disk (e.g. mmcblk0) that holds the running system: the disk at
+# the bottom of the stack, so also through an encrypted (dm-crypt) or LVM root,
+# whose parent is a partition, not the disk.
+root_disk() {
+    local src
+    src=$(findmnt -n -o SOURCE / 2>/dev/null | sed 's/\[.*//')
+    [ -b "$src" ] || return 0
+    lsblk -nslo NAME,TYPE "$src" 2>/dev/null | awk '$2 == "disk" { print $1; exit }'
+}
+
+# Disk (e.g. sdb) the live session was started from; empty on an installed system.
+live_disk() {
+    local src
+    src=$(findmnt -n -o SOURCE /run/live/medium 2>/dev/null | sed 's/\[.*//')
+    [ -b "$src" ] || return 0
+    lsblk -no PKNAME "$src" 2>/dev/null | head -n1
+}
+
+# True for a disk that can be unplugged: USB, removable or hot-plug, or an SD
+# card (an eMMC reports "MMC" as its type, an SD card "SD").
+disk_is_external() {
+    local disk=$1 tran rm hotplug
+    read -r tran rm hotplug < <(lsblk -dno TRAN,RM,HOTPLUG "/dev/$disk" 2>/dev/null | awk '{ if (NF == 2) print "-", $1, $2; else print $1, $2, $3 }')
+    [ "$tran" = usb ] || [ "$rm" = 1 ] || [ "$hotplug" = 1 ] && return 0
+    [ "$(cat "/sys/block/$disk/device/type" 2>/dev/null)" = SD ]
+}
+
+# Folders that must never be moved: the system's own, and anything with a
+# file system mounted on or below it (moving /boot would empty /boot/efi).
+dir_is_protected() {
+    local dir=$1 m
+    case "$dir" in
+        /|/boot|/boot/*|/etc|/etc/*|/proc|/proc/*|/sys|/sys/*|/dev|/dev/*|/run|/run/*|\
+        /usr|/usr/bin|/usr/bin/*|/usr/sbin|/usr/sbin/*|/usr/lib|/usr/lib/*|/bin|/bin/*|/sbin|/sbin/*|\
+        /lib|/lib/*|/lib64|/lib64/*|/var/lib/dpkg|/var/lib/dpkg/*|/var/lib/apt|/var/lib/apt/*|\
+        /var/cache/apt|/var/cache/apt/*|/root|/home|/mnt|/media|/tmp|/var)
+            return 0 ;;
+    esac
+    [[ "$dir" =~ ^/[^/]+$ ]] && return 0      # any top-level folder
+    [[ "$dir" =~ ^/home/[^/]+$ ]] && return 0 # a whole home folder
+    [ -n "${KITE_TEST_NO_MOUNTCHECK:-}" ] && return 1
+    while IFS= read -r m; do
+        m=$(printf '%b' "$m")     # findmnt -r writes a space as \x20
+        [ "$m" = "$dir" ] || [[ "$m" == "$dir"/* ]] && return 0
+    done < <(findmnt -rn -o TARGET 2>/dev/null)
+    return 1
+}
+
+free_mib() { df --output=avail -BM "$1" | tail -n1 | tr -dc '0-9'; }
+dir_mib() { du -sxm "$1" 2>/dev/null | awk '{print $1}'; }
+
+# ---------------------------------------------------- move / restore dirs --
+# Copy SRC to DST and make sure the copy is complete.
+copy_verified() {
+    local src=$1 dst=$2
+    mkdir -p "$(dirname "$dst")"
+    cp -a --reflink=auto "$src" "$dst"
+    if ! diff -rq --no-dereference "$src" "$dst" >/dev/null 2>&1; then
+        rm -rf "$dst"
+        die "copy of $src did not verify — nothing was changed"
+    fi
+}
+
+# Move directory ORIG to EXT and leave a symlink behind.
+relocate_dir() {
+    local orig=$1 ext=$2
+    [ -L "$orig" ] && { log "already on the external disk: $orig"; return 0; }
+    [ -d "$orig" ] || die "not a directory: $orig"
+    if [ -e "$ext" ]; then
+        local stale
+        stale="$ext.stale-$(date +%Y%m%d%H%M%S)"
+        warn "$ext already exists, keeping it as $stale"
+        mv "$ext" "$stale"
+    fi
+    local need have
+    need=$(dir_mib "$orig")
+    have=$(free_mib "$(dirname "$ext")" 2>/dev/null || free_mib "$EXT_MOUNT")
+    (( have > need + 64 )) || die "not enough space on the external disk for $orig (${need} MiB needed, ${have} MiB free)"
+
+    log "copying $orig (${need} MiB) to the external disk…"
+    copy_verified "$orig" "$ext"
+    mv "$orig" "$orig.kite-moving"
+    if ! ln -s "$ext" "$orig"; then
+        mv "$orig.kite-moving" "$orig"
+        die "could not create the link for $orig — rolled back"
+    fi
+    rm -rf --one-file-system "$orig.kite-moving"
+    log "moved: $orig -> $ext"
+}
+
+# Bring a relocated directory back to the internal disk.
+unrelocate_dir() {
+    local orig=$1 ext=$2
+    if [ ! -L "$orig" ]; then
+        log "already on the internal disk: $orig"
+        return 0
+    fi
+    [ -d "$ext" ] || die "the external copy $ext is missing (is the disk connected?)"
+    local need have
+    need=$(dir_mib "$ext")
+    have=$(free_mib "$(dirname "$orig")")
+    (( have > need + 256 )) || die "not enough internal space to bring back $orig (${need} MiB needed, ${have} MiB free)"
+    log "copying $orig (${need} MiB) back to the internal disk…"
+    rm -rf "$orig.kite-restoring"
+    copy_verified "$ext" "$orig.kite-restoring"
+    rm -f "$orig"
+    mv "$orig.kite-restoring" "$orig"
+    rm -rf "$ext"
+    log "restored: $orig"
+}
+
+ext_path_for_system() { echo "$(ext_root)/system$1"; }
+ext_path_for_user() { echo "$(ext_root)/home/$1/$2"; }
+
+# --------------------------------------------------------- package logic --
+pkg_installed() {
+    [ "$(dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null | cut -c1-2)" = ii ]
+}
+
+# Packages that own PATH (dpkg -S lists every package with files below it).
+owners_of() {
+    dpkg-query -S "$1" 2>/dev/null | awk -F': ' -v p="$1" '$2 == p { print $1 }' | tr ',' '\n' | tr -d ' ' | sed 's/:.*//' | sort -u
+}
+
+# Directories that are worth moving for the given packages: owned only by
+# those packages, not a shared system directory, and bigger than MIN_DIR_MIB.
+candidates_for() {
+    local pkgs=("$@") p path owners other found
+    local -A mine=()
+    for p in "${pkgs[@]}"; do mine[$p]=1; done
+    {
+        for p in "${pkgs[@]}"; do
+            dpkg-query -L "$p" 2>/dev/null || true
+        done
+    } | sort -u | while IFS= read -r path; do
+        [[ "$path" =~ ^/(opt|usr/lib|usr/lib/x86_64-linux-gnu|usr/libexec|usr/share)/[^/]+$ ]] || continue
+        [[ "$path" =~ $SHARED_DIRS_RE ]] && continue
+        [[ "$path" =~ $SHARED_NAMES_RE ]] && continue
+        [ -d "$path" ] && [ ! -L "$path" ] || continue
+        owners=$(owners_of "$path")
+        other=0
+        for o in $owners; do [ -n "${mine[$o]:-}" ] || other=1; done
+        [ "$other" = 0 ] || continue
+        found=$(dir_mib "$path")
+        (( found >= MIN_DIR_MIB )) || continue
+        printf '%s\t%s\n' "$path" "$found"
+    done
+}
+
+# Related packages to move along with PKG (e.g. gimp -> gimp-data).
+with_related() {
+    local p r
+    for p in "$@"; do
+        echo "$p"
+        for r in "$p-data" "$p-common"; do
+            pkg_installed "$r" && echo "$r"
+        done
+    done | sort -u
+}
+
+# ------------------------------------------------- launcher (.desktop) glue --
+# Wrap the package's launchers so a friendly message appears when the
+# external disk is unplugged instead of the app silently failing.
+write_desktop_overrides() {
+    local pkg=$1 f base
+    mkdir -p "$DESKTOP_OVERRIDES"
+    while IFS= read -r f; do
+        [[ "$f" == /usr/share/applications/*.desktop ]] || continue
+        [ -f "$f" ] || continue
+        base=$(basename "$f")
+        {
+            echo "# Generated by kite-storage for $pkg (app stored on the external disk)."
+            sed -E 's#^(Exec=)(.*)$#\1/usr/bin/kite-ext-run \2#; s#^(TryExec=).*$#\1/usr/bin/kite-ext-run#' "$f"
+        } > "$DESKTOP_OVERRIDES/$base"
+    done < <(dpkg-query -L "$pkg" 2>/dev/null || true)
+    command -v update-desktop-database >/dev/null && update-desktop-database -q "$DESKTOP_OVERRIDES" 2>/dev/null || true
+}
+
+remove_desktop_overrides() {
+    local pkg=$1 f
+    for f in "$DESKTOP_OVERRIDES"/*.desktop; do
+        grep -q "^# Generated by kite-storage for $pkg " "$f" && rm -f "$f"
+    done
+    return 0
+}
+
+# ------------------------------------------------------------ data dirs --
+user_home() { getent passwd "$1" | cut -d: -f6; }
+
+# Per-user directories (relative to $HOME) that hold an app's settings/data.
+data_dirs_for() {
+    local pkg=$1 home=$2 DATA="" d
+    if [ -r "$APPS_DB/$pkg.conf" ]; then
+        # shellcheck disable=SC1090
+        . "$APPS_DB/$pkg.conf"
+        for d in $DATA; do echo "$d"; done
+        return 0
+    fi
+    # Unknown app: folders named after the package (any letter case).
+    local base
+    for base in .config .local/share .cache; do
+        [ -d "$home/$base" ] || continue
+        find "$home/$base" -mindepth 1 -maxdepth 1 -type d -iname "$pkg" -printf "$base/%f\n"
+    done
+    [ -d "$home/.$pkg" ] && [ ! -L "$home/.$pkg" ] && echo ".$pkg"
+    # Nothing yet (app never opened): most apps keep their settings in
+    # ~/.config/<name>, so prepare that one on the external disk.
+    if [ ! -e "$home/.config/$pkg" ] && [ -z "$(find "$home/.config" "$home/.local/share" -mindepth 1 -maxdepth 1 -iname "$pkg" 2>/dev/null | head -n1)" ] && [ ! -e "$home/.$pkg" ]; then
+        echo ".config/$pkg"
+    fi
+    return 0
+}
+
+move_data() {
+    local pkg=$1 user=$2 home rel orig ext n=0
+    home=$(user_home "$user")
+    [ -n "$home" ] && [ -d "$home" ] || die "unknown user: $user"
+    while IFS= read -r rel; do
+        [ -n "$rel" ] || continue
+        orig="$home/$rel"
+        ext=$(ext_path_for_user "$user" "$rel")
+        if [ ! -e "$orig" ]; then
+            # App not started yet: create the folder so it lands on the disk.
+            install -d -o "$user" -g "$(id -gn "$user")" -m 700 "$orig"
+        fi
+        mk_user_parents "$user" "$(dirname "$ext")"
+        relocate_dir "$orig" "$ext"
+        state_add data "$pkg" "$user" "$orig" "$ext"
+        n=$((n + 1))
+    done < <(data_dirs_for "$pkg" "$home")
+    (( n > 0 )) || log "no settings/data folders found for $pkg yet — open the app once, then try again"
+}
+
+restore_data() {
+    local pkg=$1 user=$2 kind p u orig ext
+    while IFS=$'\t' read -r kind p u orig ext; do
+        [ -n "${orig:-}" ] || continue
+        [ "$kind" = data ] && [ "$p" = "$pkg" ] && [ "$u" = "$user" ] || continue
+        unrelocate_dir "$orig" "$ext"
+        state_del "$orig"
+    done <<< "$(state_lines)"
+}
+
+# Create the parent folders of a user's external path owned by that user.
+mk_user_parents() {
+    local user=$1 dir=$2 base
+    base="$(ext_root)/home/$user"
+    install -d -o "$user" -g "$(id -gn "$user")" -m 700 "$base"
+    local rel=${dir#"$base"} cur=$base part
+    IFS=/ read -ra parts <<< "${rel#/}"
+    for part in "${parts[@]}"; do
+        [ -n "$part" ] || continue
+        cur="$cur/$part"
+        [ -d "$cur" ] || install -d -o "$user" -g "$(id -gn "$user")" -m 700 "$cur"
+    done
+}
+
+# ------------------------------------------------------------- commands --
+cmd_status() {
+    echo "External disk:"
+    if ! ext_configured; then
+        echo "  not set up (run: sudo $PROG setup /dev/sdXN)"
+    else
+        echo "  UUID $EXT_UUID  mount $EXT_MOUNT  ($(ext_ready && echo connected || echo NOT connected))"
+        ext_ready && df -h --output=size,used,avail "$EXT_MOUNT" | sed 's/^/  /'
+    fi
+    echo "Internal disk:"
+    df -h --output=size,used,avail / | sed 's/^/  /'
+    echo "On the external disk:"
+    local kind pkg user orig ext any=0 state
+    while IFS=$'\t' read -r kind pkg user orig ext; do
+        [ -n "${orig:-}" ] || continue
+        any=1
+        if [ -L "$orig" ] && [ -d "$ext" ]; then state=ok; elif [ -L "$orig" ]; then state="disk missing"; else state=BROKEN; fi
+        printf '  %-5s %-28s %-10s %s  [%s]\n' "$kind" "$pkg" "${user:--}" "$orig" "$state"
+    done < <(state_lines)
+    [ "$any" = 1 ] || echo "  nothing yet"
+}
+
+cmd_setup() {
+    need_root
+    local dev="" format=0 label=KITE-EXT
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --format) format=1 ;;
+            --label) shift; label=${1:?} ;;
+            /dev/*) dev=$1 ;;
+            *) die "unknown option: $1" ;;
+        esac
+        shift
+    done
+    [ -b "$dev" ] || die "give the external partition, e.g. /dev/sda1 (see: lsblk -f)"
+    # A blank stick (a whole disk, no partition table): one partition for it,
+    # after the same safety checks as a partition.
+    if [ "$(lsblk -dno TYPE "$dev" 2>/dev/null)" = disk ]; then
+        local whole
+        whole=$(basename "$dev")
+        [ "$format" = 1 ] || die "$dev is a whole disk: use --format to give it one partition (erases it)"
+        [ "$whole" != "$(root_disk)" ] || die "$dev is the internal disk — choose the external USB/SD disk"
+        [ "$whole" != "$(live_disk)" ] || die "$dev is the KiteOS USB stick this session runs from — choose another disk"
+        if [ "${KITE_ALLOW_INTERNAL:-0}" != 1 ] && ! disk_is_external "$whole"; then
+            die "$dev is a built-in disk, not a USB stick or SD card (set KITE_ALLOW_INTERNAL=1 to use it anyway)"
+        fi
+        log "creating one partition on $dev — all data on it is erased"
+        while read -r m; do umount "$m" || true; done < <(lsblk -lnpo MOUNTPOINT "$dev" | grep . || true)
+        wipefs -q -a "$dev"
+        printf 'label: gpt\n,,L\n' | sfdisk -q "$dev"
+        udevadm settle 2>/dev/null || sleep 2
+        dev=$(lsblk -lnpo NAME,TYPE "$dev" | awk '$2 == "part" { print $1; exit }')
+        [ -b "$dev" ] || die "the new partition did not appear"
+    fi
+    local rootdisk devdisk
+    rootdisk=$(root_disk)
+    devdisk=$(lsblk -no PKNAME "$dev" 2>/dev/null | head -n1)
+    if [ -n "$rootdisk" ] && [ "${devdisk:-$(basename "$dev")}" = "$rootdisk" ]; then
+        die "$dev is on the internal disk — choose the external USB/SD disk"
+    fi
+    if [ -n "$devdisk" ] && [ "$devdisk" = "$(live_disk)" ]; then
+        die "$dev is the KiteOS USB stick this session runs from — choose another disk"
+    fi
+    if [ -n "$devdisk" ] && [ "${KITE_ALLOW_INTERNAL:-0}" != 1 ] && ! disk_is_external "$devdisk"; then
+        die "$dev is on a built-in disk, not a USB stick or SD card (set KITE_ALLOW_INTERNAL=1 to use it anyway)"
+    fi
+    local fstype
+    fstype=$(blkid -s TYPE -o value "$dev" 2>/dev/null || true)
+    if [ "$format" = 1 ]; then
+        log "formatting $dev as ext4 (label $label) — all data on it is erased"
+        umount "$dev" 2>/dev/null || true
+        mkfs.ext4 -F -q -L "$label" "$dev"
+        fstype=ext4
+    fi
+    case "$fstype" in
+        ext4|ext3|btrfs|xfs|f2fs) ;;
+        "") die "$dev has no file system — use --format to create one" ;;
+        *) die "$dev uses $fstype, which cannot hold Linux apps (no permissions/symlinks). Use --format to make it ext4 (erases it)" ;;
+    esac
+    local uuid
+    uuid=$(blkid -s UUID -o value "$dev")
+    [ -n "$uuid" ] || die "could not read the UUID of $dev"
+
+    # Unmount any desktop auto-mount, then mount at our fixed place.
+    while read -r m; do umount "$m" || true; done < <(findmnt -n -o TARGET -S "UUID=$uuid" || true)
+    mkdir -p "$EXT_MOUNT"
+    local tmp
+    tmp=$(mktemp)
+    awk -v m="$EXT_MOUNT" '$2 != m' /etc/fstab > "$tmp"
+    printf 'UUID=%s %s %s defaults,noatime,nofail,x-systemd.device-timeout=5s 0 2\n' "$uuid" "$EXT_MOUNT" "$fstype" >> "$tmp"
+    cat "$tmp" > /etc/fstab
+    rm -f "$tmp"
+    systemctl daemon-reload 2>/dev/null || true
+    mount "$EXT_MOUNT"
+
+    # Mount it automatically whenever it is plugged in later.
+    local unit
+    unit=$(systemd-escape -p --suffix=mount "$EXT_MOUNT")
+    printf 'ACTION=="add", SUBSYSTEM=="block", ENV{ID_FS_UUID}=="%s", ENV{SYSTEMD_WANTS}+="%s"\n' "$uuid" "$unit" > "$UDEV_RULE"
+    udevadm control --reload 2>/dev/null || true
+
+    mkdir -p "$(ext_root)/system" "$(ext_root)/home" "$(ext_root)/apt-archives/partial"
+    chmod 755 "$(ext_root)" "$(ext_root)/system" "$(ext_root)/home"
+    printf 'machine=%s\ncreated=%s\n' "$(cat /etc/machine-id 2>/dev/null)" "$(date -Is)" > "$(ext_root)/.kite-storage"
+
+    mkdir -p "$(dirname "$CONF")"
+    cat > "$CONF" <<EOF
+# Written by kite-storage setup
+EXT_UUID=$uuid
+EXT_MOUNT=$EXT_MOUNT
+EXT_FSTYPE=$fstype
+EOF
+    EXT_UUID=$uuid
+    log "external disk ready at $EXT_MOUNT ($(df -h --output=avail "$EXT_MOUNT" | tail -n1 | tr -d ' ') free)"
+}
+
+move_app_dirs() {
+    local main=$1; shift
+    local path size ext n=0
+    while IFS=$'\t' read -r path size; do
+        ext=$(ext_path_for_system "$path")
+        relocate_dir "$path" "$ext"
+        state_add app "$main" "" "$path" "$ext"
+        n=$((n + 1))
+    done < <(candidates_for "$@")
+    if (( n == 0 )); then
+        log "$main has no large private folders to move (it is small or shares its files)"
+        return 0
+    fi
+    write_desktop_overrides "$main"
+}
+
+cmd_move_app() {
+    need_root
+    require_ext
+    local pkg
+    for pkg in "$@"; do
+        pkg_installed "$pkg" || die "$pkg is not installed"
+        mapfile -t related < <(with_related "$pkg")
+        move_app_dirs "$pkg" "${related[@]}"
+    done
+}
+
+cmd_restore_app() {
+    need_root
+    local pkg kind p u orig ext
+    for pkg in "$@"; do
+        while IFS=$'\t' read -r kind p u orig ext; do
+            [ -n "${orig:-}" ] || continue
+            [ "$kind" = app ] && [ "$p" = "$pkg" ] || continue
+            unrelocate_dir "$orig" "$ext"
+            state_del "$orig"
+        done <<< "$(state_lines)"
+        remove_desktop_overrides "$pkg"
+    done
+}
+
+parse_user() {
+    # Default to the person who invoked sudo/pkexec.
+    local u=${SUDO_USER:-}
+    if [ -z "$u" ] && [ -n "${PKEXEC_UID:-}" ]; then u=$(id -nu "$PKEXEC_UID"); fi
+    echo "$u"
+}
+
+# What Debian's Qt only recommends, and KiteOS (no Recommends) therefore does
+# not install, though a Qt app is poor without it: its Wayland part (else it
+# runs blurred through XWayland), GTK's file dialogs and SVG pictures. Prints
+# the ones still missing once the packages in "$@" are installed.
+qt_parts() {
+    local sim gui p cand
+    sim=$( { LC_ALL=C apt-get -s install "$@" 2>/dev/null || true; } |
+        awk '$1 == "Inst" { print $2 }')
+    for gui in libqt6gui6 libqt5gui5t64; do
+        grep -qx "$gui" <<<"$sim" || pkg_installed "$gui" || continue
+        case "$gui" in
+            libqt6gui6) set -- qt6-wayland qt6-gtk-platformtheme qt6-svg-plugins ;;
+            *) set -- qtwayland5 qt5-gtk-platformtheme libqt5svg5 ;;
+        esac
+        for p in "$@"; do
+            grep -qx "$p" <<<"$sim" && continue
+            pkg_installed "$p" && continue
+            # (read to the end: grep -q would stop apt-cache with a broken
+            # pipe, which counts as a failure here)
+            cand=$(LC_ALL=C apt-cache policy "$p" 2>/dev/null | sed -n 's/^  Candidate: //p')
+            if [ -n "$cand" ] && [ "$cand" != "(none)" ]; then echo "$p"; fi
+        done
+    done
+    return 0
+}
+
+# qt-parts: the same for the Qt apps already there (kite-update runs it after
+# an update), so they need not wait for the next app to be installed.
+cmd_qt_parts() {
+    need_root
+    local parts=()
+    mapfile -t parts < <(qt_parts)
+    (( ${#parts[@]} > 0 )) || return 0
+    log "Qt apps are installed: adding what lets them look and work like the rest of KiteOS (${parts[*]})"
+    local get=(env DEBIAN_FRONTEND=noninteractive apt-get "${DPKG_KEEP[@]}" -y -q install "${parts[@]}")
+    "${get[@]}" || { apt-get -q update && "${get[@]}"; } || die "could not add ${parts[*]}; the next update tries again"
+    apt-mark auto "${parts[@]}" >/dev/null || true
+}
+
+cmd_install() {
+    need_root
+    # pkgs: what apt installs (package names or .deb files); names: the
+    # package names, for moving to the external disk. A .deb file (opened in
+    # Files) is copied to a folder apt's sandbox user can read.
+    local app_ext=0 data_ext=0 user pkgs=() names=() extra=() debdir="" f
+    user=$(parse_user)
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --app-ext) app_ext=1 ;;
+            --data-ext) data_ext=1 ;;
+            --user) shift; user=${1:?} ;;
+            --reinstall|--allow-downgrades) extra+=("$1") ;;
+            -*) die "unknown option: $1" ;;
+            *.deb)
+                [ -f "$1" ] || die "no such file: $1"
+                f=$(dpkg-deb -f "$1" Package 2>/dev/null) || die "not a package file: $1"
+                [ -n "$f" ] || die "not a package file: $1"
+                if [ -z "$debdir" ]; then
+                    debdir=$(mktemp -d)
+                    chmod 755 "$debdir"
+                fi
+                cp -- "$1" "$debdir/$f.deb"
+                chmod 644 "$debdir/$f.deb"
+                pkgs+=("$debdir/$f.deb")
+                names+=("$f") ;;
+            *) pkgs+=("$1"); names+=("$1") ;;
+        esac
+        shift
+    done
+    (( ${#pkgs[@]} > 0 )) || die "which package(s)?"
+    if (( app_ext || data_ext )); then require_ext; fi
+    if (( data_ext )) && [ -z "$user" ]; then die "--data-ext needs --user USER"; fi
+    # shellcheck disable=SC2064
+    [ -n "$debdir" ] && trap "rm -rf '$debdir'" EXIT
+
+    local aptopts=()
+    if ext_ready; then
+        # Download the .deb files to the external disk to save internal space.
+        mkdir -p "$(ext_root)/apt-archives/partial"
+        aptopts+=(-o "Dir::Cache::archives=$(ext_root)/apt-archives/")
+    fi
+
+    local parts=()
+    mapfile -t parts < <(qt_parts "${pkgs[@]}")
+    if (( ${#parts[@]} > 0 )); then
+        log "a Qt app: also adding what lets it look and work like the rest of KiteOS (${parts[*]})"
+        pkgs+=("${parts[@]}")
+    fi
+
+    # Check there is room on the internal disk for the unpacked app.
+    local need free
+    # (--assume-no always exits 1 after printing the size: ignore that.)
+    need=$( { LC_ALL=C apt-get "${aptopts[@]}" --assume-no install "${pkgs[@]}" 2>/dev/null || true; } |
+           sed -n 's/^After this operation, \([0-9.,]*\) \([kMG]\)B of additional disk space will be used.*/\1 \2/p' |
+           awk '{ gsub(",", "", $1); m = ($2 == "k") ? $1/1024 : ($2 == "G") ? $1*1024 : $1; printf "%d\n", m + 1 }')
+    free=$(free_mib /)
+    if [ -n "$need" ] && (( need + 300 > free )); then
+        die "not enough internal space: ${need} MiB needed (+300 MiB working space), ${free} MiB free. Free some space or move another app to the external disk first."
+    fi
+
+    local before after new
+    before=$(dpkg-query -W -f='${Package}\n' | sort)
+    DEBIAN_FRONTEND=noninteractive apt-get "${aptopts[@]}" "${DPKG_KEEP[@]}" -y "${extra[@]}" install "${pkgs[@]}"
+    after=$(dpkg-query -W -f='${Package}\n' | sort)
+    new=$(comm -13 <(echo "$before") <(echo "$after") | tr '\n' ' ')
+    if ext_ready; then apt-get "${aptopts[@]}" clean || true; fi
+    # They are there for Qt, which recommends them: apt may take them away
+    # with the last Qt app.
+    if (( ${#parts[@]} > 0 )); then apt-mark auto "${parts[@]}" >/dev/null || true; fi
+
+    local p
+    if (( app_ext )); then
+        for p in "${names[@]}"; do
+            # shellcheck disable=SC2086
+            move_app_dirs "$p" "$p" $new
+        done
+    fi
+    if (( data_ext )); then
+        for p in "${names[@]}"; do move_data "$p" "$user"; done
+    fi
+    log "done."
+}
+
+cmd_move_data() {
+    need_root
+    require_ext
+    local pkg="" user
+    user=$(parse_user)
+    while [ $# -gt 0 ]; do
+        case "$1" in --user) shift; user=${1:?} ;; *) pkg=$1 ;; esac
+        shift
+    done
+    [ -n "$pkg" ] && [ -n "$user" ] || die "usage: $PROG move-data PKG --user USER"
+    move_data "$pkg" "$user"
+}
+
+cmd_restore_data() {
+    need_root
+    local pkg="" user
+    user=$(parse_user)
+    while [ $# -gt 0 ]; do
+        case "$1" in --user) shift; user=${1:?} ;; *) pkg=$1 ;; esac
+        shift
+    done
+    [ -n "$pkg" ] && [ -n "$user" ] || die "usage: $PROG restore-data PKG --user USER"
+    restore_data "$pkg" "$user"
+}
+
+# Any folder, e.g. ~/Videos or ~/Downloads.
+cmd_move_dir() {
+    need_root
+    require_ext
+    local dir="" user explicit=0
+    user=$(parse_user)
+    while [ $# -gt 0 ]; do
+        case "$1" in --user) shift; user=${1:?}; explicit=1 ;; *) dir=$1 ;; esac
+        shift
+    done
+    [ -n "$dir" ] || die "which folder?"
+    dir=$(realpath -s "$dir")
+    [ -d "$dir" ] && [ ! -L "$dir" ] || die "$dir is not a folder (or is already moved)"
+    [[ "$dir" =~ $SHARED_DIRS_RE ]] && die "$dir is a system folder and cannot be moved"
+    dir_is_protected "$dir" && die "$dir is a system folder (or has a disk mounted in it) and cannot be moved"
+    local home ext
+    home=$(user_home "${user:-root}")
+    # App Centre always names the user: then only folders in that user's home.
+    if (( explicit )) && [[ "$dir" != "$home"/* ]]; then
+        die "only folders inside $home can be moved for $user"
+    fi
+    if [ -n "$user" ] && [[ "$dir" == "$home"/* ]]; then
+        local rel=${dir#"$home"/}
+        ext=$(ext_path_for_user "$user" "$rel")
+        mk_user_parents "$user" "$(dirname "$ext")"
+        relocate_dir "$dir" "$ext"
+        state_add data folder "$user" "$dir" "$ext"
+    else
+        [ "$dir" != "$home" ] || die "refusing to move a whole home folder"
+        ext=$(ext_path_for_system "$dir")
+        relocate_dir "$dir" "$ext"
+        state_add data folder "" "$dir" "$ext"
+    fi
+}
+
+cmd_restore_dir() {
+    need_root
+    local dir kind p u orig ext
+    dir=$(realpath -s "${1:?which folder?}")
+    while IFS=$'\t' read -r kind p u orig ext; do
+        [ -n "${orig:-}" ] && [ "$orig" = "$dir" ] || continue
+        unrelocate_dir "$orig" "$ext"
+        state_del "$orig"
+        return 0
+    done <<< "$(state_lines)"
+    die "$dir is not on the external disk"
+}
+
+cmd_candidates() {
+    local pkg path size
+    for pkg in "$@"; do
+        echo "$pkg:"
+        mapfile -t related < <(with_related "$pkg")
+        while IFS=$'\t' read -r path size; do
+            printf '  %6s MiB  %s\n' "$size" "$path"
+        done < <(candidates_for "${related[@]}")
+    done
+}
+
+# Check every moved folder; with --repair fix what can be fixed.
+cmd_verify() {
+    local repair=0 kind pkg user orig ext rc=0
+    while [ $# -gt 0 ]; do
+        case "$1" in --repair) repair=1 ;; --quiet) QUIET=1 ;; esac
+        shift
+    done
+    local -A seen=()
+    while IFS=$'\t' read -r kind pkg user orig ext; do
+        [ -n "${orig:-}" ] || continue
+        if [ "$kind" = app ] && ! pkg_installed "$pkg"; then
+            log "$pkg was removed; cleaning up $orig"
+            if (( repair )); then
+                [ -L "$orig" ] && rm -f "$orig"
+                ext_ready && rm -rf "$ext"
+                state_del "$orig"
+                remove_desktop_overrides "$pkg"
+            fi
+            continue
+        fi
+        if [ -L "$orig" ]; then
+            if [ "$kind" = app ] && [ -z "${seen[$pkg]:-}" ] && (( repair )) && [ "$(id -u)" -eq 0 ]; then
+                write_desktop_overrides "$pkg"   # keep launchers in sync after upgrades
+                seen[$pkg]=1
+            fi
+            continue
+        fi
+        if [ -d "$orig" ]; then
+            warn "$orig is a real folder again (was on the external disk)"
+            rc=1
+            if (( repair )) && ext_ready; then
+                rm -rf "$ext"
+                relocate_dir "$orig" "$ext"
+            fi
+        elif [ ! -e "$orig" ]; then
+            warn "$orig is missing"
+            rc=1
+        fi
+    done <<< "$(state_lines)"
+    return $rc
+}
+
+# APT hook (DPkg::Pre-Install-Pkgs, protocol version 2). Refuse to upgrade or
+# remove an app whose files are on an external disk that is not connected:
+# dpkg would otherwise fail half-way through.
+cmd_apt_pre_install() {
+    local line managed blocked=""
+    managed=$(state_lines | awk -F'\t' '$1 == "app" { print $2 }' | sort -u)
+    [ -n "$managed" ] || { cat >/dev/null; return 0; }
+    ext_ready && { cat >/dev/null; return 0; }
+    # Skip the header (version line + configuration dump up to a blank line).
+    while IFS= read -r line; do [ -z "$line" ] && break; done
+    while read -r pkg _ _ _ action; do
+        case "$action" in
+            *.deb|"**REMOVE**")
+                if grep -qxF "$pkg" <<< "$managed"; then blocked="$blocked $pkg"; fi ;;
+        esac
+    done
+    if [ -n "$blocked" ]; then
+        printf '\nkite-storage: these apps live on your external disk, which is not connected:\n  %s\n' "$blocked" >&2
+        printf 'Connect the disk and try again (nothing has been changed).\n\n' >&2
+        return 1
+    fi
+}
+
+# What an update or a removal leaves without a use is cleared away, and only
+# that: a package apt already called unneeded before it is not this run's to
+# take. (An autoremove took cryptsetup away on
+# 2026-12-13.) Old kernels are the exception, see cmd_update.
+KERNEL_RE='^linux-(image|headers|kbuild|modules|binary)-[0-9]'
+
+# The packages apt would clear away now, one a line ("name", "name:i386");
+# fails when apt cannot say.   unneeded [apt option...]
+unneeded() {
+    local sim
+    sim=$(LC_ALL=C apt-get -s "$@" autoremove 2>/dev/null) || return 1
+    awk '$1 == "Remv" { print $2 }' <<< "$sim"
+}
+
+# Clear away what is unneeded now, except the packages in KEEP and whatever
+# they need: apt is told to treat those as wanted, for this run only (no
+# package's mark changes). Settings stay (no purge), except an old kernel's:
+# those are only its generated module lists.   clear_unneeded KEEP
+clear_unneeded() {
+    local p opts=() gone left=() kernels=()
+    while read -r p; do
+        [ -n "$p" ] || continue
+        p=${p%%:*}; p=${p//./[.]}
+        opts+=(-o "APT::NeverAutoRemove::=^${p//+/[+]}\$")
+    done <<< "$1"
+    gone=$(unneeded "${opts[@]}") || return 1
+    [ -n "$gone" ] || return 0
+    DEBIAN_FRONTEND=noninteractive apt-get "${opts[@]}" "${DPKG_KEEP[@]}" -y autoremove || {
+        # apt forgets that they were installed automatically before dpkg runs:
+        # without this, an old kernel it could not remove would stay for good.
+        for p in $gone; do
+            if pkg_installed "$p"; then left+=("$p"); fi
+        done
+        (( ${#left[@]} == 0 )) || apt-mark auto "${left[@]}" >/dev/null || true
+        return 1
+    }
+    mapfile -t kernels < <(grep -E "$KERNEL_RE" <<< "$gone")
+    (( ${#kernels[@]} > 0 )) || return 0
+    mapfile -t kernels < <(dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package}\n' "${kernels[@]}" 2>/dev/null |
+        awk '$1 == "rc" { print $2 }')
+    (( ${#kernels[@]} == 0 )) || DEBIAN_FRONTEND=noninteractive apt-get "${opts[@]}" -y purge "${kernels[@]}"
+}
+
+cmd_update() {
+    need_root
+    local aptopts=() before told=1 p kept=""
+    if ext_ready; then
+        mkdir -p "$(ext_root)/apt-archives/partial"
+        aptopts+=(-o "Dir::Cache::archives=$(ext_root)/apt-archives/")
+    fi
+    apt-get update
+    before=$(unneeded) || told=0
+    # Old kernels go even when they were unneeded before: the automatic
+    # security updates install new ones and never remove any, so nothing else
+    # would, and each takes well over 100 MB. apt itself keeps the running
+    # kernel and the newest one out of its list.
+    before=$(grep -Ev "$KERNEL_RE" <<< "$before" || true)
+    DEBIAN_FRONTEND=noninteractive apt-get "${aptopts[@]}" "${DPKG_KEEP[@]}" -y full-upgrade
+    # The update itself is done: tidying up after it never fails it.
+    if (( told )); then
+        clear_unneeded "$before" || warn "the update is installed, but what it left over could not be removed"
+        for p in $before; do
+            if pkg_installed "$p"; then kept="$kept $p"; fi
+        done
+        [ -z "$kept" ] || log "kept, though nothing seemed to need them before this update either:$kept (\"sudo apt autoremove\" lists them and asks before removing them)"
+    else
+        warn "the update is installed; apt could not say what was unneeded before it, so nothing was removed after it"
+    fi
+    apt-get "${aptopts[@]}" clean || warn "could not empty the folder of downloaded updates"
+    # Flatpak apps too ("Update all" means all), only when there are some:
+    # no Flathub round trip for a computer without one.
+    if have_flatpak && [ -n "$("$FLATPAK" list --system --columns=ref 2>/dev/null)" ]; then
+        log "updating Flatpak apps…"
+        if "$FLATPAK" update --system -y; then
+            fp_drop_unused
+            fp_recount
+        else
+            fp_recount                  # some may have been updated
+            # Debian's part is done: say what was not, and do not fail it all
+            # (App Centre shows this line in its progress area)
+            printf 'kite-storage: partial: %s\n' "The system and Debian's apps are updated, but Flathub's apps could not be updated (is Flathub reachable?). Try again later."
+            return 0
+        fi
+    fi
+    log "system is up to date."
+}
+
+# Remove apps (never KiteOS's own packages). Settings in the home folder are
+# kept; anything stored on the external disk for the app is cleaned up.
+cmd_remove() {
+    need_root
+    local p pkgs=() removed kite_pkgs before told=1
+    for p in "$@"; do
+        case "$p" in
+            -*) die "unknown option: $p" ;;
+            kite-*) die "$p is part of KiteOS and cannot be removed here" ;;
+        esac
+        pkg_installed "$p" || die "$p is not installed"
+        pkgs+=("$p")
+    done
+    (( ${#pkgs[@]} > 0 )) || die "which package(s)?"
+    # Refuse if apt would take part of KiteOS away with them.
+    removed=$(LC_ALL=C apt-get -s remove "${pkgs[@]}" 2>/dev/null | awk '$1 == "Remv" { print $2 }' || true)
+    kite_pkgs=$(grep '^kite-' <<< "$removed" | tr '\n' ' ' || true)
+    [ -z "$kite_pkgs" ] || die "removing ${pkgs[*]} would also remove part of KiteOS (${kite_pkgs% }) — nothing was changed"
+    before=$(unneeded) || told=0
+    DEBIAN_FRONTEND=noninteractive apt-get "${DPKG_KEEP[@]}" -y remove "${pkgs[@]}"
+    # What came with them and nothing else needs; what was unneeded before stays.
+    if (( ! told )) || ! clear_unneeded "$before"; then
+        warn "could not remove the packages only ${pkgs[*]} needed"
+    fi
+    ( cmd_verify --repair --quiet ) || true
+    log "removed: ${pkgs[*]}"
+}
+
+# ------------------------------------------------------------ Flatpak --
+# Flathub's apps, installed for everyone (--system), the way apt installs.
+# -y and not --noninteractive: then flatpak prints "Installing 2/5… 40%"
+# lines even into a pipe, which App Centre turns into its progress bar
+# (--noninteractive prints one line per part and no percentages).
+FLATPAK=${KITE_FLATPAK:-flatpak}
+FLATPAK_REMOTE=flathub
+# kite-system's count of waiting updates ("Updates are ready"): after every
+# Flatpak change it takes what was updated or removed off Flathub's list
+# (local only, no network).
+UPDATES_COUNT=${KITE_UPDATES_COUNT:-/usr/lib/kite/kite-updates-count}
+
+have_flatpak() { command -v "$FLATPAK" >/dev/null 2>&1; }
+fp_recount() {
+    if [ -x "$UPDATES_COUNT" ]; then "$UPDATES_COUNT" >/dev/null 2>&1 || true; fi
+}
+need_flatpak() { have_flatpak || die "Flatpak is not installed (the flatpak package)"; }
+
+# An app ID (com.spotify.Client) or a ref (app/com.spotify.Client/x86_64/stable):
+# letters, digits, . _ - and slashes, nothing an option or a path could hide in.
+fp_valid_ref() {
+    [[ "$1" =~ ^(app/)?[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_.-]*){0,2}$ ]]
+}
+fp_valid_remote() { [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]; }
+
+# Runtimes no app uses any more (flatpak's own idea of "unused").
+fp_drop_unused() {
+    "$FLATPAK" uninstall --system -y --unused || warn "could not remove Flatpak runtimes that are no longer used"
+}
+
+# A .flatpakref or .flatpak file is installed only from root's own copy, and
+# only if that copy says what App Centre showed (--expect-*): the app, where
+# it comes from and the runtime source it adds. Read the way flatpak reads
+# it (App Centre's own reader, GKeyFile; a group or key there twice is
+# refused, since GKeyFile would take the last one).
+APP_CENTRE=${KITE_APP_CENTRE:-/usr/bin/kite-app-centre}
+
+fp_check_file() {   # fp_check_file FILE -> "kind<TAB>name<TAB>ref<TAB>url<TAB>runtime_repo" ("-": none)
+    KITE_NO_GTK=1 python3 -I "$APP_CENTRE" --flatpak-file-info "$1"
+}
+
+cmd_flatpak_install() {
+    need_root
+    need_flatpak
+    local remote=$FLATPAK_REMOTE what="" exp_name="" exp_ref="" exp_url="" exp_rr="" have_url=0 have_rr=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --remote) shift; remote=${1:?}; fp_valid_remote "$remote" || die "not a remote name: $remote" ;;
+            --expect-name) shift; exp_name=${1?} ;;
+            --expect-ref) shift; exp_ref=${1?} ;;
+            --expect-url) shift; exp_url=${1?}; have_url=1 ;;
+            --expect-runtime-repo) shift; exp_rr=${1?}; have_rr=1 ;;
+            -*) die "unknown option: $1" ;;
+            *) [ -z "$what" ] || die "one app at a time"; what=$1 ;;
+        esac
+        shift
+    done
+    [ -n "$what" ] || die "which app?"
+    case "$what" in
+        *.flatpakref|*.flatpak)
+            [ -f "$what" ] || die "no such file: $what"
+            local ext=${what##*.} tmp info kind name ref url rr
+            # root's own, 0700; on disk (/var/tmp), not /tmp: that is memory on
+            # some machines and a bundle can be hundreds of MB
+            tmp=$(mktemp -d -p "${KITE_FLATPAK_TMP:-/var/tmp}" kite-flatpak.XXXXXX)
+            # shellcheck disable=SC2064
+            trap "rm -rf '$tmp'" EXIT
+            cp -- "$what" "$tmp/app.$ext"
+            chmod 600 "$tmp/app.$ext"
+            info=$(fp_check_file "$tmp/app.$ext") || die "$what is not installed: it could not be checked"
+            IFS=$'\t' read -r kind name ref url rr <<< "$info"
+            [ "$ref" = - ] && ref=""; [ "$url" = - ] && url=""; [ "$rr" = - ] && rr=""
+            if [ "$kind" = ref ]; then
+                [ -n "$exp_name" ] || die "give --expect-name: the file installs $name from ${url:-nowhere named}"
+                [ "$name" = "$exp_name" ] || die "the file installs $name, not $exp_name: nothing was installed"
+            else
+                [ -n "$exp_ref" ] || die "give --expect-ref: the bundle holds $ref"
+                [ "$ref" = "$exp_ref" ] || die "the bundle holds $ref, not $exp_ref: nothing was installed"
+            fi
+            (( have_url && have_rr )) || die "give --expect-url and --expect-runtime-repo (the file says ${url:-none} and ${rr:-none})"
+            [ "$url" = "$exp_url" ] || die "the file comes from ${url:-nowhere named}, not ${exp_url:-nowhere}: nothing was installed"
+            [ "$rr" = "$exp_rr" ] || die "the file adds the runtime source ${rr:-none}, not ${exp_rr:-none}: nothing was installed"
+            if [ "$kind" = ref ]; then
+                # The file names its own remote; flatpak adds it if it is new.
+                "$FLATPAK" install --system -y --from "$tmp/app.$ext"
+            else
+                "$FLATPAK" install --system -y --bundle "$tmp/app.$ext"
+            fi ;;
+        *)
+            fp_valid_ref "$what" || die "not a Flatpak app: $what"
+            "$FLATPAK" install --system -y --or-update "$remote" "$what" ;;
+    esac
+    fp_recount
+    log "done."
+}
+
+cmd_flatpak_remove() {
+    need_root
+    need_flatpak
+    local id ids=()
+    for id in "$@"; do
+        case "$id" in -*) die "unknown option: $id" ;; esac
+        fp_valid_ref "$id" || die "not a Flatpak app: $id"
+        ids+=("$id")
+    done
+    (( ${#ids[@]} > 0 )) || die "which app(s)?"
+    # Its settings and files (~/.var/app/ID) are kept, as apt keeps them.
+    "$FLATPAK" uninstall --system -y --app "${ids[@]}"
+    fp_drop_unused
+    fp_recount
+    log "removed: ${ids[*]}"
+}
+
+cmd_flatpak_update() {
+    need_root
+    need_flatpak
+    local id
+    for id in "$@"; do
+        case "$id" in -*) die "unknown option: $id" ;; esac
+        fp_valid_ref "$id" || die "not a Flatpak app: $id"
+    done
+    "$FLATPAK" update --system -y "$@"
+    fp_drop_unused
+    fp_recount
+    log "Flatpak apps are up to date."
+}
+
+# The bytes `flatpak uninstall --unused` would free. No root needed: flatpak
+# lists what it would remove and asks; the answer is no. Each part's size is
+# flatpak's own (flatpak info --show-size, in bytes). 0 when nothing is unused
+# or Flatpak is not there.
+cmd_flatpak_unused_size() {
+    have_flatpak || { echo 0; return 0; }
+    local total=0 name branch size
+    while IFS=$'\t' read -r name branch; do
+        size=$("$FLATPAK" info --system --show-size "$name" "$branch" 2>/dev/null | tr -dc '0-9')
+        [ -n "$size" ] && total=$(( total + size ))
+    done < <( { printf 'n\n' | LC_ALL=C.UTF-8 "$FLATPAK" uninstall --system --unused 2>/dev/null || true; } |
+              awk -F'\t' '$1 ~ /^ *[0-9]+\.$/ && $3 != "" { print $3 "\t" $4 }')
+    echo "$total"
+}
+
+cmd_flatpak_clean() {
+    need_root
+    have_flatpak || return 0
+    "$FLATPAK" uninstall --system -y --unused
+    fp_recount
+}
+
+main() {
+    local cmd=${1:-status}
+    [ $# -gt 0 ] && shift
+    case "$cmd" in
+        status) cmd_status ;;
+        setup) cmd_setup "$@" ;;
+        install) cmd_install "$@" ;;
+        qt-parts) cmd_qt_parts ;;
+        move-app) cmd_move_app "$@" ;;
+        restore-app) cmd_restore_app "$@" ;;
+        move-data) cmd_move_data "$@" ;;
+        restore-data) cmd_restore_data "$@" ;;
+        move-dir) cmd_move_dir "$@" ;;
+        restore-dir) cmd_restore_dir "$@" ;;
+        candidates) cmd_candidates "$@" ;;
+        verify) cmd_verify "$@" ;;
+        update) cmd_update ;;
+        remove) cmd_remove "$@" ;;
+        apt-pre-install) cmd_apt_pre_install ;;
+        flatpak-install) cmd_flatpak_install "$@" ;;
+        flatpak-remove) cmd_flatpak_remove "$@" ;;
+        flatpak-update) cmd_flatpak_update "$@" ;;
+        flatpak-unused-size) cmd_flatpak_unused_size ;;
+        flatpak-clean) cmd_flatpak_clean ;;
+        ping) need_root ;;   # used by the GUI to ask for the password up front
+        -h|--help|help) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//' ;;
+        *) die "unknown command: $cmd (see: $PROG --help)" ;;
+    esac
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

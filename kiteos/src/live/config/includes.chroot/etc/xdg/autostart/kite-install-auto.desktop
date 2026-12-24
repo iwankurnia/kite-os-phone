@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=KiteOS installer at start-up
+Comment=Opens the installer full screen when the stick was started with Install KiteOS
+# Does nothing unless the boot menu's Install KiteOS put kite.install on the
+# kernel's command line. Live system only: the installed system removes it.
+Exec=kite-install --fullscreen --auto
+OnlyShowIn=KiteOS;
+NoDisplay=true
+Terminal=false

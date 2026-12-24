@@ -1,0 +1,817 @@
+#!/usr/bin/python3
+"""kite-setup-apply: the root half of KiteOS's first-start setup.
+
+The setup app (kite-setup, run by greetd as the system user _kitesetup)
+asks this helper, through sudo (/etc/sudoers.d/kite-setup), for every change
+that needs root. Every value is checked here again; nothing is passed to a
+shell. Secrets (passwords) come on stdin, never on a command line.
+
+  kite-setup-apply prepare                  (the installer, in the new system)
+        the system user _kitesetup, the sudoers file, the "setup pending"
+        flag, greetd showing the setup instead of the login screen
+  kite-setup-apply locale LANG [FORMATS]    language and formats (en_GB.UTF-8),
+        made if missing (locale-gen), /etc/default/locale
+  kite-setup-apply timezone ZONE            Asia/Jakarta
+  kite-setup-apply keyboard LAYOUTS [VARIANTS]   gb or gb,us (with variants:
+        ",dvorak"); /etc/default/keyboard; two layouts switch with Alt+Shift
+  kite-setup-apply wifi SSID SECURITY [--hidden]  SECURITY: none, wpa-psk or
+        sae; the password is the first line of stdin
+  kite-setup-apply update                   kite-update, its words line by line
+  kite-setup-apply user NAME FULL-NAME [PICTURE]  the computer's first
+        account (administrator); the password is the first line of stdin;
+        again with another NAME replaces the account setup made
+  kite-setup-apply hostname NAME
+  kite-setup-apply signin add face|fingerprint      enrol for the account made
+  kite-setup-apply signin use METHOD PLACE on|off   PLACE: login, lock, admin
+  kite-setup-apply extras PACKAGE...        kite-update --add each
+  kite-setup-apply finish NAME              the normal login screen from now
+        on, setup switched off (the app then logs NAME in through greetd
+        itself, with the password just typed)
+  kite-setup-apply reset                    (sudo kite-setup --reset) back to
+        "setup pending" for a new owner: the accounts setup made are removed
+        at the next start, after you type yes
+  kite-setup-apply cleanup                  (kite-setup-cleanup.service, at
+        start-up before greetd, enabled by reset) removes what reset said to
+        remove, switches itself off
+
+Everything but prepare, reset and cleanup is refused unless
+/var/lib/kite/setup/pending exists (the setup is not finished).
+
+Tests: KITE_SETUP_ROOT=DIR works on a folder instead of the system and
+KITE_SETUP_BIN=DIR takes every program from DIR (stand-ins); with a ROOT, a
+program missing from BIN is an error, never the real one. Both are ignored
+when the setup's own account asked (sudo clears them anyway).
+"""
+import datetime
+import os
+import re
+import shutil
+import subprocess
+import sys
+import uuid
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from kitesetup import rules, world  # noqa: E402
+
+SETUP_USER = rules.SETUP_USER
+HOME = "var/lib/kite/setup"
+PENDING = HOME + "/pending"
+STATE = HOME + "/state.json"
+RECORDS = "var/lib/kite/setup-records"          # root's own notes: accounts, Wi-Fi made by setup
+REMOVE = "var/lib/kite/setup-remove"            # what reset asked cleanup to remove
+SUDOERS = "etc/sudoers.d/kite-setup"
+GREETD = "etc/kite/greetd.toml"
+DROPIN = "etc/systemd/system/greetd.service.d/kite.conf"
+HELPER = "/usr/lib/kite/setup/kite-setup-apply"
+SETUP_CAGE = "/usr/lib/kite/setup/kite-setup-cage"
+SESSION = "/usr/lib/kite/shell/kite-session"
+CLEANUP_UNIT = "kite-setup-cleanup.service"
+NM_DIR = "etc/NetworkManager/system-connections"
+AVATARS = "usr/share/kite/avatars"
+ACCOUNT_ICONS = "var/lib/AccountsService/icons"
+ACCOUNT_USERS = "var/lib/AccountsService/users"
+# The groups the first account gets (as the Calamares install gave it),
+# each only where the system has it.
+GROUPS = ("cdrom", "floppy", "sudo", "audio", "dip", "video", "plugdev", "netdev", "lpadmin", "scanner",
+          "bluetooth")
+EXTRAS = ("kite-phone", "kite-wifi-channels", "kite-firewall", "kite-notes", "kite-machines",
+          "kite-git-credentials")
+SECURITIES = ("none", "wpa-psk", "sae")
+PLACES = ("login", "lock", "admin")
+FORMAT_KEYS = ("LC_TIME", "LC_NUMERIC", "LC_MONETARY", "LC_MEASUREMENT", "LC_PAPER")
+FINGER = "right-index-finger"
+MAX_PICTURE = 4 * 1024 * 1024
+PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+SETUP_MARK = "# KiteOS setup: showing the first-start setup"
+
+
+class Refused(Exception):
+    """Something was asked that is not allowed; nothing was changed."""
+
+
+# --------------------------------------------------------------- where --
+def asker():
+    return os.environ.get("SUDO_USER", "")
+
+
+def trusted_env():
+    """The test settings count only when the setup's own account did not ask."""
+    return asker() != SETUP_USER
+
+
+ROOT = os.environ.get("KITE_SETUP_ROOT", "/") if trusted_env() else "/"
+BIN = os.environ.get("KITE_SETUP_BIN", "") if trusted_env() else ""
+LIVE = os.path.realpath(ROOT) == "/"
+
+
+def path(rel):
+    return os.path.join(ROOT, rel)
+
+
+def say(text):
+    print(text, flush=True)
+
+
+def program(name):
+    """The program NAME: from BIN in tests (never the real one with a test
+    ROOT), else from the system's PATH."""
+    if BIN:
+        candidate = os.path.join(BIN, os.path.basename(name))
+        if os.access(candidate, os.X_OK):
+            return candidate
+    if not LIVE:
+        raise Refused("test run: no stand-in for %s in KITE_SETUP_BIN" % name)
+    return name
+
+
+def run(argv, stdin=None, env=None, timeout=600, stream=False):
+    """(exit status, output) of ARGV; STREAM: copy each line to our stdout
+    as it comes (kite-update, enrolment)."""
+    argv = [program(argv[0])] + list(argv[1:])
+    full = {"PATH": PATH, "LANG": "C.UTF-8", "PYTHONUNBUFFERED": "1"}
+    if not LIVE:
+        full["KITE_SETUP_ROOT"] = ROOT
+        full.update({k: v for k, v in os.environ.items() if k.startswith("STANDIN_")})
+    full.update(env or {})
+    try:
+        if stream:
+            proc = subprocess.Popen(argv, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=full)
+            if stdin is not None:
+                proc.stdin.write(stdin.encode("utf-8"))
+                proc.stdin.close()
+            lines = []
+            for raw in proc.stdout:
+                line = raw.decode("utf-8", "replace").rstrip("\n")
+                lines.append(line)
+                say(line)
+            return proc.wait(), "\n".join(lines)
+        result = subprocess.run(argv, input=stdin.encode("utf-8") if stdin is not None else None,
+                                stdin=None if stdin is not None else subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=full, timeout=timeout)
+        return result.returncode, result.stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, str(e)
+
+
+def must(argv, what, **kwargs):
+    rc, out = run(argv, **kwargs)
+    if rc != 0:
+        raise RuntimeError("%s did not work: %s" % (what, out.strip().splitlines()[-1] if out.strip() else rc))
+    return out
+
+
+# ---------------------------------------------------------------- files --
+def read(rel):
+    try:
+        with open(path(rel), encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def write(rel, text, mode=0o644, owner=None):
+    """Write REL whole (a new file renamed over the old one)."""
+    target = path(rel)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    tmp = target + ".kite-new"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(tmp, mode)
+    if owner is not None and LIVE:
+        os.chown(tmp, *owner)
+    os.replace(tmp, target)
+
+
+def remove(rel):
+    try:
+        os.remove(path(rel))
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def passwd():
+    """{name: (uid, gid, home)} from the system's passwd file."""
+    out = {}
+    for line in (read("etc/passwd") or "").splitlines():
+        parts = line.split(":")
+        if len(parts) >= 7:
+            try:
+                out[parts[0]] = (int(parts[2]), int(parts[3]), parts[5])
+            except ValueError:
+                continue
+    return out
+
+
+def groups():
+    return {line.split(":", 1)[0] for line in (read("etc/group") or "").splitlines() if ":" in line}
+
+
+def account_line(rec):
+    return "%s %d %s %s" % (rec["name"], rec["uid"], rec["home"], rec.get("made") or "-")
+
+
+def parse_account(value):
+    """{"name", "uid", "home", "made"} from "NAME UID HOME MADE", or None."""
+    parts = value.split()
+    if len(parts) != 4 or not rules.USER_RULE.match(parts[0]) or not parts[1].isdigit():
+        return None
+    if not parts[2].startswith("/") or ".." in parts[2].split("/"):
+        return None
+    return {"name": parts[0], "uid": int(parts[1]), "home": parts[2], "made": parts[3]}
+
+
+def records():
+    """{"accounts": [{"name", "uid", "home", "made"}], "wifi": [uuid, ...]}:
+    what setup made. An account is known by its name, uid and home together:
+    a name alone could belong by now to someone made later."""
+    out = {"accounts": [], "wifi": []}
+    for line in (read(RECORDS) or "").splitlines():
+        kind, _sep, value = line.partition(" ")
+        if kind == "account":
+            rec = parse_account(value)
+            if rec and rec not in out["accounts"]:
+                out["accounts"].append(rec)
+        elif kind == "wifi" and re.fullmatch(r"[0-9a-f-]{36}", value) and value not in out["wifi"]:
+            out["wifi"].append(value)
+    return out
+
+
+def save_records(data):
+    lines = ["# What KiteOS setup made (kite-setup-apply): accounts as name, uid, home and",
+             "# when; Wi-Fi networks by uuid. Read by sudo kite-setup --reset."]
+    lines += ["account %s" % account_line(rec) for rec in data["accounts"]]
+    lines += ["wifi %s" % ident for ident in data["wifi"]]
+    write(RECORDS, "\n".join(lines) + "\n", 0o600)
+
+
+def still_ours(rec):
+    """The account setup made is still there as it made it: the same name
+    with the same uid and the same home (not a later account that took the
+    name after it was removed)."""
+    entry = passwd().get(rec["name"])
+    return entry is not None and entry[0] == rec["uid"] and entry[2] == rec["home"] and rec["uid"] >= 1000
+
+
+def pending():
+    """The flag is there, a plain file of root's (the setup's account
+    cannot have made it)."""
+    try:
+        st = os.lstat(path(PENDING))
+    except OSError:
+        return False
+    import stat
+    return stat.S_ISREG(st.st_mode) and (st.st_uid == 0 or not LIVE)
+
+
+def secret_line():
+    """The first line of stdin (a password), without its line ending."""
+    line = sys.stdin.readline()
+    return line[:-1] if line.endswith("\n") else line
+
+
+# -------------------------------------------------------------- greetd --
+def setup_greetd_text():
+    return ("%s\n"
+            "# (written by kite-setup-apply prepare). When setup finishes this file\n"
+            "# becomes the normal login screen's again.\n\n"
+            "[terminal]\nvt = 7\n\n"
+            "[default_session]\ncommand = \"%s\"\nuser = \"%s\"\n" % (SETUP_MARK, SETUP_CAGE, SETUP_USER))
+
+
+def switch_login_screen():
+    """The greetd drop-in written again for the greetd file there is now
+    (kite-session-switch prefers /etc/kite/greetd.toml, else the packaged
+    one), as the installer's login-setup did."""
+    remove(DROPIN)
+    argv = ["kite-session-switch"] + ([] if LIVE else ["--root", ROOT]) + ["wayland"]
+    must(argv, "Choosing the login screen")
+
+
+def systemctl(*args):
+    argv = ["systemctl"] + ([] if LIVE else ["--root=" + ROOT]) + list(args)
+    return run(argv, timeout=60)
+
+
+# ------------------------------------------------------------- prepare --
+def sudoers_text():
+    return ("# KiteOS first-start setup (kite-setup-apply prepare): the setup's own\n"
+            "# account may run its helper as root. Removed when setup finishes.\n"
+            "%s ALL=(root) NOPASSWD: %s\n" % (SETUP_USER, HELPER))
+
+
+def check_sudoers(rel):
+    """visudo's own check of the file (where visudo is there: a stand-in in
+    tests); a file it refuses is removed again, sudo itself stays usable."""
+    stand_in = BIN and os.access(os.path.join(BIN, "visudo"), os.X_OK)
+    if not stand_in and not (LIVE and shutil.which("visudo", path=PATH)):
+        return
+    rc, out = run(["visudo", "-c", "-q", "-f", path(rel)], timeout=30)
+    if rc != 0:
+        remove(rel)
+        raise RuntimeError("the sudoers file was refused: %s" % out.strip())
+
+
+def make_setup_user():
+    people = passwd()
+    if SETUP_USER not in people:
+        must(["useradd", "--system", "--user-group", "--home-dir", "/" + HOME, "--no-create-home",
+              "--shell", "/usr/sbin/nologin", "--comment", "KiteOS setup", SETUP_USER], "Making the setup's account")
+        people = passwd()
+    if "video" in groups():             # kite-splash draws into the console's framebuffer
+        run(["usermod", "--append", "--groups", "video", SETUP_USER])
+    uid, gid, _home = people.get(SETUP_USER, (None, None, None))
+    os.makedirs(path(HOME), exist_ok=True)
+    os.chmod(path(HOME), 0o700)
+    if LIVE and uid is not None:
+        os.chown(path(HOME), uid, gid)
+
+
+def cmd_prepare(_args):
+    make_setup_user()
+    write(SUDOERS, sudoers_text(), 0o440)
+    check_sudoers(SUDOERS)
+    write(PENDING, "KiteOS setup pending since %s\n" % datetime.datetime.now().isoformat(timespec="seconds"))
+    write(GREETD, setup_greetd_text())
+    switch_login_screen()
+    say("Setup is ready: it shows at the next start of the computer.")
+
+
+# --------------------------------------------------------- region etc. --
+def cmd_locale(args):
+    if len(args) not in (1, 2):
+        raise Refused("say: locale LANG [FORMATS]")
+    known = world.supported(ROOT)
+    for value in args:
+        if value not in known:
+            raise Refused("%s is not a language this computer knows" % value)
+    lang = args[0]
+    formats = args[1] if len(args) > 1 else lang
+    # locale.gen: the lines this needs switched on
+    text = read("etc/locale.gen") or ""
+    lines = text.splitlines()
+    changed = False
+    for value in dict.fromkeys((lang, formats)):
+        want = known[value]
+        on = [i for i, line in enumerate(lines) if line.strip() == want]
+        if on:
+            continue
+        off = [i for i, line in enumerate(lines) if re.fullmatch(r"#\s*" + re.escape(want), line.strip())]
+        if off:
+            lines[off[0]] = want
+        else:
+            lines.append(want)
+        changed = True
+    if changed:
+        write("etc/locale.gen", "\n".join(lines) + "\n")
+    rc, made = run(["localedef", "--list-archive"], timeout=60)
+    made = {m.strip().lower().replace("utf-8", "utf8") for m in made.splitlines()} if rc == 0 else set()
+    missing = [v for v in (lang, formats) if v.lower().replace("utf-8", "utf8") not in made]
+    if changed or missing:
+        say("Making %s" % ", ".join(dict.fromkeys(missing or (lang, formats))))
+        must(["locale-gen"], "Making the language", timeout=900)
+    body = ["# Written by KiteOS setup (Settings > Time & language changes it)", "LANG=%s" % lang]
+    if formats != lang:
+        body += ["%s=%s" % (key, formats) for key in FORMAT_KEYS]
+    write("etc/default/locale", "\n".join(body) + "\n")
+    say("Language %s, formats %s" % (lang, formats))
+
+
+def cmd_timezone(args):
+    if len(args) != 1 or not world.zone_ok(args[0], ROOT):
+        raise Refused("say: timezone ZONE, a zone of /usr/share/zoneinfo (Asia/Jakarta)")
+    zone = args[0]
+    link = path("etc/localtime")
+    tmp = link + ".kite-new"
+    if os.path.lexists(tmp):
+        os.remove(tmp)
+    os.symlink("/usr/share/zoneinfo/" + zone, tmp)
+    os.replace(tmp, link)
+    write("etc/timezone", zone + "\n")
+    if LIVE:
+        run(["timedatectl", "set-ntp", "true"], timeout=30)      # the clock follows the network from now on
+    say("Time zone %s" % zone)
+
+
+def cmd_keyboard(args):
+    if len(args) not in (1, 2):
+        raise Refused("say: keyboard LAYOUTS [VARIANTS]")
+    layouts = args[0].split(",")
+    variants = (args[1] if len(args) > 1 else "").split(",")
+    variants += [""] * (len(layouts) - len(variants))
+    if not 1 <= len(layouts) <= 2 or len(variants) != len(layouts):
+        raise Refused("one or two layouts, and a variant for each at most")
+    known, known_variants = world.layouts(ROOT), world.variants(ROOT)
+    for layout, variant in zip(layouts, variants):
+        if layout not in known:
+            raise Refused("%s is not a keyboard layout this computer knows" % layout)
+        if variant and variant not in known_variants.get(layout, {}):
+            raise Refused("%s is not a variant of %s" % (variant, layout))
+    old = world.keyboard_file(ROOT)
+    options = [o for o in (old.get("XKBOPTIONS") or "").split(",") if o and not o.startswith("grp:")]
+    if len(layouts) > 1:
+        options.append("grp:alt_shift_toggle")
+    for key in ("XKBMODEL", "BACKSPACE"):
+        if not re.fullmatch(r"[A-Za-z0-9_+-]*", old.get(key, "")):
+            old[key] = ""
+    text = ("# KEYBOARD CONFIGURATION FILE\n\n# Consult the keyboard(5) manual page.\n"
+            "# Written by KiteOS setup (Settings > Keyboard changes it).\n\n"
+            'XKBMODEL="%s"\nXKBLAYOUT="%s"\nXKBVARIANT="%s"\nXKBOPTIONS="%s"\n\nBACKSPACE="%s"\n'
+            % (old.get("XKBMODEL") or "pc105", ",".join(layouts), ",".join(variants).rstrip(",")
+               if any(variants) else "", ",".join(options), old.get("BACKSPACE") or "guess"))
+    write("etc/default/keyboard", text)
+    say("Keyboard %s" % ",".join(layouts))
+
+
+def cmd_hostname(args):
+    if len(args) != 1 or rules.host_problem(args[0]):
+        raise Refused("say: hostname NAME (small letters, numbers and -)")
+    name = args[0]
+    write("etc/hostname", name + "\n")
+    hosts = (read("etc/hosts") or "127.0.0.1\tlocalhost\n").splitlines()
+    hosts = [line for line in hosts if not line.startswith("127.0.1.1")]
+    at = next((i + 1 for i, line in enumerate(hosts) if line.startswith("127.0.0.1")), 0)
+    hosts.insert(at, "127.0.1.1\t%s" % name)
+    write("etc/hosts", "\n".join(hosts) + "\n")
+    if LIVE:
+        run(["hostname", name], timeout=10)
+    say("Computer name %s" % name)
+
+
+# --------------------------------------------------------------- Wi-Fi --
+def keyfile_escape(text):
+    """A GKeyFile value: backslash, line breaks and every space escaped, so
+    nothing is lost at either end."""
+    out = []
+    for c in text:
+        out.append({"\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t", " ": "\\s"}.get(c, c))
+    return "".join(out)
+
+
+def wifi_keyfile(ident, ssid_bytes, security, psk, hidden, label):
+    lines = ["# Written by KiteOS setup", "[connection]", "id=%s" % keyfile_escape(label),
+             "uuid=%s" % ident, "type=wifi", "autoconnect=true", "", "[wifi]", "mode=infrastructure",
+             # the name as its bytes: any character, written safely
+             "ssid=%s;" % ";".join(str(b) for b in ssid_bytes)]
+    if hidden:
+        lines.append("hidden=true")
+    if security != "none":
+        lines += ["", "[wifi-security]", "key-mgmt=%s" % security, "psk=%s" % keyfile_escape(psk)]
+    lines += ["", "[ipv4]", "method=auto", "", "[ipv6]", "addr-gen-mode=default", "method=auto", ""]
+    return "\n".join(lines)
+
+
+def cmd_wifi(args):
+    hidden = "--hidden" in args
+    args = [a for a in args if a != "--hidden"]
+    if len(args) != 2:
+        raise Refused("say: wifi SSID SECURITY [--hidden]")
+    ssid, security = args
+    ssid_bytes = os.fsencode(ssid)
+    if rules.ssid_problem(ssid_bytes):
+        raise Refused(rules.ssid_problem(ssid_bytes))
+    if security not in SECURITIES:
+        raise Refused("security is none, wpa-psk or sae")
+    psk = secret_line() if security != "none" else ""
+    problem = rules.psk_problem(psk, security)
+    if problem:
+        raise Refused(problem)
+    label = "".join(c if c.isprintable() else "?" for c in ssid_bytes.decode("utf-8", "replace"))
+    data = records()
+    # the same network again (a wrong password the first time): the same file
+    rel = None
+    for ident in data["wifi"]:
+        candidate = os.path.join(NM_DIR, "kite-setup-%s.nmconnection" % ident)
+        text = read(candidate) or ""
+        if "ssid=%s;" % ";".join(str(b) for b in ssid_bytes) in text:
+            rel = candidate
+            break
+    ident = rel.rsplit("kite-setup-", 1)[1].split(".")[0] if rel else str(uuid.uuid4())
+    rel = rel or os.path.join(NM_DIR, "kite-setup-%s.nmconnection" % ident)
+    write(rel, wifi_keyfile(ident, ssid_bytes, security, psk, hidden, label), 0o600)
+    if ident not in data["wifi"]:
+        data["wifi"].append(ident)
+        save_records(data)
+    must(["nmcli", "connection", "load", "/" + rel], "Loading the network")
+    rc, out = run(["nmcli", "--wait", "45", "connection", "up", "uuid", ident], timeout=60)
+    if rc != 0:
+        say(out.strip())
+        raise RuntimeError("Could not connect to %s. Check the password and try again." % label)
+    say("Connected to %s" % label)
+
+
+# ------------------------------------------------------------- account --
+def made_record():
+    """The record of the account setup made, if it is still that account."""
+    ours = [rec for rec in records()["accounts"] if still_ours(rec)]
+    return ours[-1] if ours else None
+
+
+def made_account():
+    rec = made_record()
+    return rec["name"] if rec else None
+
+
+def remove_account(rec):
+    """Take an account setup made off again, with its home and its pictures;
+    only while it is still the one setup made (name, uid and home). Returns
+    whether it was removed."""
+    if not still_ours(rec):
+        if rec["name"] in passwd():
+            say("Kept %s: it is not the account setup made any more (another uid or home)" % rec["name"])
+        return False
+    name = rec["name"]
+    rc, out = run(["userdel", "--remove", name], timeout=120)
+    if rc != 0:
+        say("Could not remove %s: %s" % (name, out.strip()))
+        return False
+    for rel in (os.path.join(ACCOUNT_ICONS, name), os.path.join(ACCOUNT_USERS, name),
+                os.path.join("etc/howdy/models", name + ".dat"), os.path.join("var/lib/fprint", name)):
+        if os.path.isdir(path(rel)) and not os.path.islink(path(rel)):
+            shutil.rmtree(path(rel), ignore_errors=True)
+        else:
+            remove(rel)
+    say("Removed the account %s" % name)
+    return True
+
+
+def picture_bytes(picture):
+    """The picture to use, read safely: one of KiteOS's pictures, or a PNG
+    the setup saved in its own folder. Returns (bytes, the KiteOS picture or None)."""
+    if not picture:
+        return None, None
+    real = os.path.realpath(picture)
+    ours = os.path.realpath(path(AVATARS))
+    home = os.path.realpath(path(HOME))
+    if os.path.dirname(real) == ours and real.endswith(".svg"):
+        source, kite = real, "/" + AVATARS + "/" + os.path.basename(real)
+    elif os.path.dirname(real) == home and os.path.basename(real) == "picture.png":
+        source, kite = real, None
+    else:
+        raise Refused("that picture is not one setup can use")
+    fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as f:
+        import stat
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise Refused("that picture is not a file")
+        data = f.read(MAX_PICTURE + 1)
+    if len(data) > MAX_PICTURE:
+        raise Refused("that picture is too big")
+    if kite is None and not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise Refused("that picture is not a PNG")
+    return data, kite
+
+
+def set_picture(name, uid, gid, home, data, kite):
+    write_bytes(os.path.join(ACCOUNT_ICONS, name), data, 0o644)
+    write(os.path.join(ACCOUNT_USERS, name),
+          "[User]\nIcon=/%s\nSystemAccount=false\n" % os.path.join(ACCOUNT_ICONS, name), 0o600)
+    face = os.path.join(home.lstrip("/"), ".face")
+    write_bytes(face, data, 0o644, (uid, gid))
+    if kite:
+        conf = os.path.join(home.lstrip("/"), ".config", "kite")
+        os.makedirs(path(conf), exist_ok=True)
+        if LIVE:
+            for rel in (os.path.join(home.lstrip("/"), ".config"), conf):
+                os.chown(path(rel), uid, gid)
+        write(os.path.join(conf, "picture"), kite + "\n", 0o644, (uid, gid))
+
+
+def write_bytes(rel, data, mode, owner=None):
+    target = path(rel)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    tmp = target + ".kite-new"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.chmod(tmp, mode)
+    if owner is not None and LIVE:
+        os.chown(tmp, *owner)
+    os.replace(tmp, target)
+
+
+def cmd_user(args):
+    if len(args) not in (2, 3):
+        raise Refused("say: user NAME FULL-NAME [PICTURE]")
+    name, full = args[0], args[1]
+    picture = args[2] if len(args) > 2 else ""
+    password = secret_line()
+    people = passwd()
+    ours_rec = made_record()
+    ours = ours_rec["name"] if ours_rec else None
+    taken = {n for n in people if n != ours}
+    for problem in (rules.user_problem(name, taken), rules.full_name_problem(full),
+                    rules.password_problem(password, password)):
+        if problem:
+            raise Refused(problem)
+    data, kite = picture_bytes(picture)
+    if ours_rec and ours != name:
+        remove_account(ours_rec)
+        recs = records()
+        recs["accounts"] = [a for a in recs["accounts"] if a != ours_rec]
+        save_records(recs)
+    if name not in passwd():
+        extra = sorted(g for g in GROUPS if g in groups())
+        argv = ["useradd", "--create-home", "--user-group", "--shell", "/bin/bash", "--comment", full]
+        if extra:
+            argv += ["--groups", ",".join(extra)]
+        must(argv + [name], "Making the account")
+    else:
+        must(["usermod", "--comment", full, name], "Changing the account")
+    uid, _gid, home = passwd()[name]
+    rec = {"name": name, "uid": uid, "home": home,
+           "made": datetime.datetime.now().isoformat(timespec="seconds")}
+    recs = records()
+    if not any(r["name"] == name and r["uid"] == uid and r["home"] == home for r in recs["accounts"]):
+        recs["accounts"] = [r for r in recs["accounts"] if r["name"] != name] + [rec]
+        save_records(recs)
+    must(["chpasswd"], "Setting the password", stdin="%s:%s\n" % (name, password))
+    uid, gid, home = passwd()[name]
+    if data is not None:
+        set_picture(name, uid, gid, home, data, kite)
+    say("Account %s is ready" % name)
+
+
+# ------------------------------------------------------------- sign-in --
+def cmd_signin(args):
+    name = made_account()
+    if not name or name not in passwd():
+        raise Refused("make the account first")
+    if args[:1] == ["add"] and len(args) == 2 and args[1] in ("face", "fingerprint"):
+        if args[1] == "face":
+            rc, _out = run(["/usr/lib/kite/kite-face", "add"], env={"SUDO_UID": str(passwd()[name][0])},
+                           stream=True, timeout=300)
+        else:
+            rc, _out = run(["fprintd-enroll", "-f", FINGER, name], stream=True, timeout=300)
+        if rc != 0:
+            raise RuntimeError("It was not added. Try again, or add it later in Settings > Sign-in options.")
+        say("Added")
+        return
+    if (args[:1] == ["use"] and len(args) == 4 and args[1] in ("face", "fingerprint")
+            and args[2] in PLACES and args[3] in ("on", "off")):
+        must(["/usr/lib/kite/kite-signin", args[1], args[2], args[3]], "Choosing where it is used")
+        return
+    raise Refused("say: signin add face|fingerprint, or signin use METHOD login|lock|admin on|off")
+
+
+# -------------------------------------------------------------- update --
+def cmd_update(args):
+    if args:
+        raise Refused("say: update")
+    rc, _out = run(["kite-update"], stream=True, timeout=3600)
+    if rc != 0:
+        raise RuntimeError("KiteOS could not be updated now; App Centre's Updates page does it later")
+
+
+def cmd_extras(args):
+    if not args or any(a not in EXTRAS for a in args) or len(set(args)) != len(args):
+        raise Refused("say: extras PACKAGE..., from %s" % ", ".join(EXTRAS))
+    failed = []
+    for pkg in args:
+        say("EXTRA %s start" % pkg)
+        rc, _out = run(["kite-update", "--add", pkg], stream=True, timeout=3600)
+        say("EXTRA %s %s" % (pkg, "ok" if rc == 0 else "failed"))
+        if rc != 0:
+            failed.append(pkg)
+    if failed:
+        raise RuntimeError("Not added: %s. Add them later in App Centre." % ", ".join(failed))
+
+
+# -------------------------------------------------------------- finish --
+def cmd_finish(args):
+    """What a normal install has: no /etc/kite/greetd.toml, the drop-in
+    naming the packaged login screen. greetd is not restarted (it keeps the
+    file it read at start-up until the next start): the app logs the new
+    account in through greetd itself, and if it cannot, it exits and
+    greetd's next greeter is kite-setup-cage, which starts the login screen
+    now that nothing is pending."""
+    if len(args) != 1:
+        raise Refused("say: finish NAME")
+    name = args[0]
+    if name != made_account() or name not in passwd():
+        raise Refused("%s is not the account setup made" % name)
+    remove(GREETD)
+    switch_login_screen()
+    if LIVE:
+        # greetd.service names the packaged file from now on, also should it
+        # be restarted before the next start of the computer
+        run(["systemctl", "daemon-reload"], timeout=60)
+    remove(SUDOERS)
+    remove(PENDING)
+    say("Setup is finished.")
+
+
+# ----------------------------------------------------- reset, cleanup --
+def cmd_reset(args):
+    if asker() == SETUP_USER:
+        raise Refused("reset is for a person: sudo kite-setup --reset")
+    if args not in ([], ["--yes"]):
+        raise Refused("say: reset")
+    recs = records()
+    gone = [rec for rec in recs["accounts"] if still_ours(rec)]
+    changed = [rec["name"] for rec in recs["accounts"] if rec not in gone and rec["name"] in passwd()]
+    kept = sorted(n for n, (uid, _g, _h) in passwd().items()
+                  if 1000 <= uid < 60000 and n not in [rec["name"] for rec in gone])
+    say("KiteOS setup will show at the next start, for a new owner.")
+    if gone:
+        say("These accounts, with everything in their home folders, are removed then:")
+        for rec in gone:
+            say("  %s (%s)" % (rec["name"], rec["home"]))
+    for name in changed:
+        say("Not removed: %s is not the account setup made any more (another uid or home)." % name)
+    if kept:
+        say("Kept (made another way; remove them in Settings > Other people): %s" % ", ".join(kept))
+    if recs["wifi"]:
+        say("The Wi-Fi networks setup saved are forgotten.")
+    if args != ["--yes"]:
+        sys.stdout.write("Type yes to go on: ")
+        sys.stdout.flush()
+        if sys.stdin.readline().strip().lower() != "yes":
+            say("Nothing was changed.")
+            return 1
+    write(REMOVE, "".join("account %s\n" % account_line(rec) for rec in gone) +
+          "".join("wifi %s\n" % w for w in recs["wifi"]), 0o600)
+    cmd_prepare([])
+    rc, out = systemctl("enable", CLEANUP_UNIT)
+    if rc != 0:
+        raise RuntimeError("could not switch on %s: %s" % (CLEANUP_UNIT, out.strip()))
+    say("Done. Restart the computer to start KiteOS setup.")
+    return 0
+
+
+def cmd_cleanup(args):
+    """What reset listed, checked again now: an account goes only if its
+    name, uid and home are still those setup recorded."""
+    if args or asker():
+        raise Refused("cleanup runs at start-up (kite-setup-cleanup.service)")
+    todo = (read(REMOVE) or "").splitlines()
+    recs = records()
+    signin_off = False
+    for line in todo:
+        kind, _sep, value = line.partition(" ")
+        if kind == "account":
+            rec = parse_account(value)
+            if rec is None or rec not in recs["accounts"]:
+                continue
+            if still_ours(rec) and not signin_off:
+                for method in ("face", "fingerprint"):
+                    run(["/usr/lib/kite/kite-signin", method, "all", "off"], timeout=60)
+                signin_off = True
+            remove_account(rec)
+            recs["accounts"].remove(rec)
+        elif kind == "wifi" and value in recs["wifi"] and re.fullmatch(r"[0-9a-f-]{36}", value):
+            rel = os.path.join(NM_DIR, "kite-setup-%s.nmconnection" % value)
+            # only the connection setup wrote (NetworkManager keeps its uuid)
+            if re.search(r"^uuid=%s$" % re.escape(value), read(rel) or "", re.M):
+                remove(rel)
+            recs["wifi"].remove(value)
+    # The login page's pictures show the last person who signed in (kitelock/cover.py).
+    pictures = path("var/cache/kite-cover")
+    if os.path.isdir(pictures) and not os.path.islink(pictures):
+        for name in os.listdir(pictures):
+            if name.endswith(".cover") or name in ("index.json", "person", "tone"):
+                remove(os.path.join("var/cache/kite-cover", name))
+    if todo:
+        save_records(recs)
+        remove(REMOVE)
+        remove(STATE)
+    systemctl("disable", CLEANUP_UNIT)
+
+
+# ---------------------------------------------------------------- main --
+COMMANDS = {"prepare": cmd_prepare, "locale": cmd_locale, "timezone": cmd_timezone, "keyboard": cmd_keyboard,
+            "wifi": cmd_wifi, "update": cmd_update, "user": cmd_user, "hostname": cmd_hostname,
+            "signin": cmd_signin, "extras": cmd_extras, "finish": cmd_finish, "reset": cmd_reset,
+            "cleanup": cmd_cleanup}
+ANY_TIME = ("prepare", "reset", "cleanup")
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0 if argv else 2
+    name, args = argv[0], argv[1:]
+    if name not in COMMANDS:
+        print("kite-setup-apply: unknown command %s (see --help)" % name, file=sys.stderr)
+        return 2
+    if LIVE and os.geteuid() != 0:
+        print("kite-setup-apply: run it as root", file=sys.stderr)
+        return 1
+    if name not in ANY_TIME and not pending():
+        print("kite-setup-apply: setup is finished on this computer; nothing was changed", file=sys.stderr)
+        return 1
+    os.umask(0o022)
+    try:
+        return COMMANDS[name](args) or 0
+    except Refused as e:
+        print("kite-setup-apply: %s" % e, file=sys.stderr)
+        return 2
+    except (RuntimeError, OSError) as e:
+        print("kite-setup-apply: %s" % e, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

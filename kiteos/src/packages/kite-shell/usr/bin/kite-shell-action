@@ -1,0 +1,85 @@
+#!/bin/sh
+# kite-shell-action NAME [VALUE]: activate an action of the KiteOS shell
+# (org.kiteos.Shell), for the compositor's keys and for other programs.
+#
+#   quick-settings, calendar, close-popups           the panel's pop-ups
+#   taskbar                                          the taskbar takes the keys
+#                                                    (arrows, Enter, Escape)
+#   volume-up, volume-down, volume-mute, mic-mute    change it and show the pop-up
+#   brightness-up, brightness-down
+#   start                                            KiteOS Start
+#   task-view                                        Task view on or off
+#   desktop-new, desktop-close                       add a desktop / close this one
+#   desktop-left, desktop-right                      the desktop beside this one
+#   power-menu                                       the power button's choices
+#   battery-saver                                    turn Battery saver on
+#   flight-mode on|off|toggle                        every radio off, or back as
+#                                                    it was (works without the
+#                                                    shell too); the state:
+#                                                    kite-shell-config get kite-shell flight_mode
+#   theme-mode light|dark|mixed|toggle|cycle         light, dark or mixed mode (works
+#                                                    without the shell too); toggle:
+#                                                    light <-> the last dark choice,
+#                                                    cycle: light, dark, mixed; the state:
+#                                                    kite-shell-config get kite-shell theme_mode
+#   media-play-pause, media-next, media-previous,    the media keys: sent to the MPRIS
+#   media-stop                                       player that plays (works without the shell)
+#   backup-now, backup-stop                          start or stop a backup of the
+#                                                    home folder (Settings > Backup)
+#   clipboard                                        clipboard history (Super+V)
+#   emoji                                            the emoji panel (Super+. or Super+;)
+#   screen-reader                                    the screen reader on or off (Ctrl+Super+Enter)
+#   cast                                             Quick settings on the Cast page: show the
+#                                                    screen on a wireless display (Super+K)
+#   project                                          how a second screen is used: PC screen only,
+#                                                    Duplicate, Extend, Second screen only (Super+P)
+#   restart                                          start the shell again
+#
+# Exit status: 0 done, 1 the shell is not running or has no such action,
+# 2 wrong use.
+case "${1:-}" in
+    ""|-h|--help)
+        sed -n '2,39p' "$0" | sed 's/^# \{0,1\}//'
+        [ -n "${1:-}" ] && exit 0
+        exit 2 ;;
+esac
+name=$1
+# The media keys go straight to the player (kiteshell.mediakeys), not to the shell.
+case $name in
+    media-play-pause|media-next|media-previous|media-stop)
+        cd "${KITE_SHELL_LIB:-/usr/lib/kite/shell}" && exec python3 -m kiteshell.mediakeys "${name#media-}" ;;
+esac
+param='[]'
+if [ $# -ge 2 ]; then
+    case $2 in
+        *[!a-z0-9_-]*|"") echo "kite-shell-action: a value is letters, digits, - or _" >&2; exit 2 ;;
+    esac
+    param="[<'$2'>]"
+fi
+if [ "$name" = flight-mode ]; then
+    case ${2:-toggle} in
+        on|off|toggle) ;;
+        *) echo "kite-shell-action: flight-mode on, off or toggle" >&2; exit 2 ;;
+    esac
+    param="[<'${2:-toggle}'>]"
+fi
+if [ "$name" = theme-mode ]; then
+    case ${2:-toggle} in
+        light|dark|mixed|toggle|cycle) ;;
+        *) echo "kite-shell-action: theme-mode light, dark, mixed, toggle or cycle" >&2; exit 2 ;;
+    esac
+    param="[<'${2:-toggle}'>]"
+fi
+if gdbus call --session --dest org.kiteos.Shell --object-path /org/kiteos/Shell \
+        --method org.gtk.Actions.Activate "$name" "$param" '{}' >/dev/null 2>&1; then
+    exit 0
+fi
+# Flight mode is wanted even when the shell is not running (Settings, a key).
+if [ "$name" = flight-mode ]; then
+    cd "${KITE_SHELL_LIB:-/usr/lib/kite/shell}" && exec python3 -m kiteshell.flight "${2:-toggle}"
+fi
+# So is the mode.
+if [ "$name" = theme-mode ]; then
+    cd "${KITE_SHELL_LIB:-/usr/lib/kite/shell}" && exec python3 -m kiteshell.thememode "${2:-toggle}"
+fi
+exit 1

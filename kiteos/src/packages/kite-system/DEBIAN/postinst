@@ -1,0 +1,132 @@
+#!/bin/sh
+set -e
+
+build_plymouth_theme() {
+    /usr/lib/kite/kite-plymouth-theme || return 0
+    theme=/usr/share/plymouth/themes/kite/kite.plymouth
+    if command -v plymouth-set-default-theme >/dev/null 2>&1; then
+        # Debian
+        plymouth-set-default-theme kite || true
+    elif update-alternatives --list default.plymouth >/dev/null 2>&1; then
+        # Ubuntu-style alternatives
+        update-alternatives --install /usr/share/plymouth/themes/default.plymouth \
+            default.plymouth "$theme" 150 >/dev/null || true
+        update-alternatives --set default.plymouth "$theme" >/dev/null || true
+    fi
+}
+
+# Rebuild grub.cfg when it does not have the current failed-boot mark yet:
+# only on an installed system that boots with GRUB, never in the live-build
+# chroot or the installer's target (Calamares runs update-grub itself).
+update_grub_once() {
+    cfg=/boot/grub/grub.cfg
+    [ -f "$cfg" ] && [ -x /etc/grub.d/01_kite_failed_boot ] || return 0
+    command -v update-grub >/dev/null 2>&1 || return 0
+    if command -v ischroot >/dev/null 2>&1 && ischroot; then
+        return 0
+    fi
+    grep -q 'kite-failed-boot 1' "$cfg" 2>/dev/null && return 0
+    update-grub >/dev/null 2>&1 || echo "kite-system: update-grub failed; run it once by hand" >&2
+}
+
+# Ctrl+Alt+Delete on a text console: plain Debian restarts at once
+# (ctrl-alt-del.target); KiteOS teaches the key as the safe one (the safety
+# screen in the desktop), so the target is masked: a press on a console then
+# does nothing (/usr/lib/systemd/system.conf.d/60-kite.conf turns off the
+# seven-press forced restart too). Done once, with a mark, so an
+# administrator's `systemctl unmask ctrl-alt-del.target` is kept on upgrades;
+# also in the live-build chroot, so the ISO and the systems installed from
+# it have it. postrm unmasks on remove.
+CAD_MARK=/var/lib/kite/ctrl-alt-del-masked
+mask_ctrl_alt_del() {
+    [ -e "$CAD_MARK" ] && return 0
+    systemctl mask ctrl-alt-del.target >/dev/null 2>&1 || return 0
+    mkdir -p "${CAD_MARK%/*}" && : > "$CAD_MARK" || true
+}
+
+# The count of waiting updates (/var/lib/kite/updates.json) for the
+# desktop's "Updates are ready" notification: written now, so a computer that
+# gets this by kite-update has it before apt's next run (apt-daily, App
+# Centre) writes it again. The folder must be there for the desktop to watch
+# it. Nothing in a chroot (the script itself does nothing outside a running
+# system). unattended-upgrades needs no change of its own files: an older
+# installation keeps Debian's 20auto-upgrades and 50unattended-upgrades, and
+# /etc/apt/apt.conf.d/60kite-updates, read after them, decides (security
+# only, mains power, no restart, no autoremove).
+count_updates() {
+    mkdir -p /var/lib/kite || return 0
+    [ -x /usr/lib/kite/kite-updates-count ] || return 0
+    /usr/lib/kite/kite-updates-count >/dev/null 2>&1 || true
+}
+
+# An encrypted system (an entry in /etc/crypttab) cannot start without
+# cryptsetup and cryptsetup-initramfs. Before KiteOS listed them they came
+# only as a dependency of the installer's settings, marked as installed
+# automatically, so an autoremove could take them: mark them as installed by
+# hand. (apt writes its own marks before dpkg runs, so this one stays.) Every
+# update, nothing when the system is not encrypted, never fails.
+CRYPTTAB=/etc/crypttab
+keep_disk_encryption() {
+    grep -Eqv '^[[:space:]]*(#|$)' "$CRYPTTAB" 2>/dev/null || return 0
+    command -v apt-mark >/dev/null 2>&1 || return 0
+    set --
+    for p in cryptsetup cryptsetup-initramfs; do
+        if dpkg-query -W -f='${db:Status-Abbrev}' "$p" 2>/dev/null | grep -q '^ii'; then
+            set -- "$@" "$p"
+        fi
+    done
+    [ $# -gt 0 ] || return 0
+    apt-mark manual "$@" >/dev/null 2>&1 || true
+}
+
+case "$1" in
+    configure)
+        build_plymouth_theme
+        mask_ctrl_alt_del
+        keep_disk_encryption
+        if [ -d /run/systemd/system ]; then
+            # (also runs the generators: kite-timers' shared housekeeping
+            # moments apply at once; timesyncd reads its new poll interval
+            # on a restart; journald's write-through interval applies from
+            # the next start, as restarting journald is not worth it)
+            systemctl daemon-reload || true
+            systemctl try-restart systemd-timesyncd.service >/dev/null 2>&1 || true
+            systemd-tmpfiles --create kite-memory.conf >/dev/null 2>&1 || true
+            systemctl restart kite-zswap.service || true
+            systemctl try-restart earlyoom.service || true
+        fi
+        systemctl enable kite-zswap.service >/dev/null 2>&1 || true
+        systemctl enable kite-hibernate-firstboot.service >/dev/null 2>&1 || true
+        systemctl enable earlyoom.service >/dev/null 2>&1 || true
+        systemctl enable fstrim.timer >/dev/null 2>&1 || true
+        # Crash records from earlier starts: systemd-pstore archives them at
+        # each start that has some (Debian enables it; made sure here), and
+        # records archived before this version become readable by
+        # administrators' accounts as the new ones will be.
+        systemctl enable systemd-pstore.service >/dev/null 2>&1 || true
+        /usr/lib/kite/kite-pstore-share >/dev/null 2>&1 || true
+        # Power: TLP switches its settings with the charger (its own unit and
+        # udev rule); kite-power adds KiteOS's part at boot and on each switch.
+        systemctl enable tlp.service >/dev/null 2>&1 || true
+        systemctl enable kite-power.service >/dev/null 2>&1 || true
+        # Settings a few computers need before their drivers load
+        systemctl enable kite-hardware.service >/dev/null 2>&1 || true
+        if [ -d /run/systemd/system ]; then
+            udevadm control --reload-rules >/dev/null 2>&1 || true   # (90-kite-pstore.rules: from the next start)
+            systemctl restart tlp.service >/dev/null 2>&1 || true
+            systemctl start kite-power.service >/dev/null 2>&1 || true
+        fi
+        # sysctl.d applies at boot; apply now if we are on a live system
+        if [ -d /run/systemd/system ]; then
+            sysctl -q -p /usr/lib/sysctl.d/60-kite.conf || true
+        fi
+        # The GRUB menu after a boot that did not finish: Debian's
+        # grub-common.service clears the mark that /etc/grub.d/01_kite_failed_boot
+        # sets at each boot (without it the menu would show every time), and
+        # grub.cfg is written once with the new script in it.
+        systemctl enable grub-common.service >/dev/null 2>&1 || true
+        update_grub_once
+        count_updates
+        ;;
+esac
+exit 0

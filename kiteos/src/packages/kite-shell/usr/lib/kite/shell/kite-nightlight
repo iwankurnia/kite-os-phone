@@ -1,0 +1,71 @@
+#!/usr/bin/python3
+"""Night light: warmer colours in the evening (Settings > Display).
+
+  kite-nightlight            at login: become wlsunset when night light is on,
+                             else end at once (nothing stays in memory)
+  kite-nightlight --restart  stop this account's night light and start it
+                             again from the choices (Settings, after a change)
+  kite-nightlight --stop     stop it
+  kite-nightlight --print    print the wlsunset command, start nothing
+  kite-nightlight --help
+
+The choices are ~/.config/kite/nightlight.conf (kitesettings/nightlight.py
+says what is in it). Sunset and sunrise come from the system's time zone
+(tzdata's zone1970.tab gives its main city); no location service is asked.
+wlsunset sleeps between the evening and the morning change.
+"""
+import os
+import shutil
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from kitesettings import nightlight  # noqa: E402
+
+
+def argv():
+    choices = nightlight.read()
+    if choices["ENABLED"] != "1":
+        return None
+    program = shutil.which("wlsunset")
+    if not program:
+        print("kite-nightlight: wlsunset is not installed", file=sys.stderr)
+        return None
+    return nightlight.command(choices, nightlight.coordinates(nightlight.time_zone()), program)
+
+
+def stop():
+    subprocess.run(["pkill", "-u", str(os.getuid()), "-x", "wlsunset"], stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=5, check=False)
+
+
+def main(args):
+    if args and args[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    if args == ["--print"]:
+        found = argv()
+        print(" ".join(found) if found else "night light is off")
+        return 0
+    if args == ["--stop"]:
+        stop()
+        return 0
+    if args == ["--restart"]:
+        stop()
+        found = argv()
+        if found and os.environ.get("WAYLAND_DISPLAY"):
+            # nobody's child: it outlives Settings, and nothing waits on it
+            subprocess.Popen(found, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        return 0
+    if args:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    found = argv()
+    if found and os.environ.get("WAYLAND_DISPLAY"):
+        os.execv(found[0], found)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

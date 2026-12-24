@@ -1,0 +1,64 @@
+#!/bin/sh
+# kite-setup-cage: show KiteOS's first-start setup full screen in cage, with
+# the computer's keyboard layout, in place of the login screen. greetd runs
+# this as the system user _kitesetup while /var/lib/kite/setup/pending
+# exists (kite-setup-apply prepare writes /etc/kite/greetd.toml so).
+#
+#   kite-setup-cage          start cage with kite-setup
+#   kite-setup-cage --print  print the environment and command, start nothing
+#   kite-setup-cage --help
+#
+# The layout comes from /etc/default/keyboard (XKBMODEL, XKBLAYOUT,
+# XKBVARIANT, XKBOPTIONS), which is read, never run: a new layout chosen in
+# setup is used once setup has started again (it quits, greetd starts this
+# again). With setup finished, this starts the login screen instead: greetd
+# keeps the greetd file it read at start-up until the computer next starts,
+# so a login screen needed before then (setup could not log the new account
+# in, or that person logged out) is this one's, as _kitesetup (an account
+# under uid 1000, which the login screen does not list as a person).
+
+KEYBOARD=${KITE_KEYBOARD_FILE:-/etc/default/keyboard}
+PENDING=${KITE_SETUP_PENDING:-/var/lib/kite/setup/pending}
+SETUP=/usr/lib/kite/setup/kite-setup
+
+case ${1:-} in
+    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --print|"") ;;
+    *) echo "kite-setup-cage: unknown option $1 (see --help)" >&2; exit 2 ;;
+esac
+
+if [ ! -e "$PENDING" ] && [ "${1:-}" != --print ]; then
+    exec /usr/lib/kite/shell/kite-greeter-cage
+fi
+
+value() {   # value KEY: the last KEY="..." line of the keyboard file
+    sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"\{0,1\}\([A-Za-z0-9_,:().+-]*\)\"\{0,1\}[[:space:]]*\$/\1/p" \
+        "$KEYBOARD" 2>/dev/null | tail -n 1
+}
+
+for pair in MODEL:XKBMODEL LAYOUT:XKBLAYOUT VARIANT:XKBVARIANT OPTIONS:XKBOPTIONS; do
+    v=$(value "${pair#*:}")
+    if [ -n "$v" ]; then
+        export "XKB_DEFAULT_${pair%%:*}=$v"
+    fi
+done
+
+export XDG_SESSION_TYPE=wayland GDK_BACKEND=wayland NO_AT_BRIDGE=1
+# Setup opens no files of people: GIO's local file access is enough, so the
+# gvfs daemons are not started for the setup's account.
+export GIO_USE_VFS=local
+export GTK_THEME="${GTK_THEME:-Fluent-Light}"
+
+if [ "${1:-}" = --print ]; then
+    env | grep '^XKB_DEFAULT_' | sort
+    echo "cage -s -d -- $SETUP"
+    exit 0
+fi
+# The boot splash's own look stays until setup has drawn (kite-boot-handover, kite-cage).
+export KITE_COVER="${KITE_COVER_DIR:-/var/cache/kite-cover}/boot-%ux%u.cover"
+SPLASH=/usr/lib/kite/compositor/kite-splash
+[ ! -x "$SPLASH" ] || "$SPLASH" "$KITE_COVER" </dev/null || true
+if systemd-cat -t kite-setup true 2>/dev/null; then
+    exec systemd-cat -t kite-setup cage -s -d -- "$SETUP"
+fi
+exec cage -s -d -- "$SETUP"

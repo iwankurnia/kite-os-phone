@@ -1,0 +1,192 @@
+#!/bin/bash
+# A stand-in for systemd-logind, so polkit sees user "kite" in an active
+# local session (rig only; a real KiteOS has logind).
+#
+#   rig-logind          set it up (root; rig-session runs it before the session)
+#   rig-logind stop     remove the session files
+#   rig-logind check    say what polkit will see
+#
+# polkitd asks libsystemd which session a process is in (sd_pid_get_session,
+# sd_pidfd_get_session), and libsystemd reads that from the process's cgroup
+# (.../session-N.scope). A container's cgroup tree is read-only and every
+# process sits in "/", so:
+#   * logind's state files are written by hand: /run/systemd/sessions/1
+#     (user kite, active, local on seat0), /run/systemd/users/1000 and
+#     /run/systemd/seats/seat0, which libsystemd reads for everything else;
+#   * polkitd is started with a small preload (logind-shim.so, built here with
+#     the rig's gcc) that answers "session 1, uid 1000" for the processes of
+#     user kite and leaves everything else to libsystemd. D-Bus starts polkitd
+#     through /usr/local/share/dbus-1/system-services, which wins over the
+#     packaged file, so a polkitd started again later gets it too.
+# The shell's polkit agent then registers for session 1 (XDG_SESSION_ID=1,
+# which rig-session exports), and pkexec and every other polkit request from
+# kite's apps reach it.
+#
+# /run/systemd/system is NOT made: that would tell D-Bus and others that
+# systemd is running.
+set -u
+SID=${RIG_SESSION_ID:-1}
+USER_NAME=kite
+UID_N=$(id -u "$USER_NAME")
+RUN=${RIG_LOGIND_RUN:-/run/systemd}
+
+if [ "$(id -u)" != 0 ]; then exec sudo -n "$0" "$@"; fi
+
+case ${1:-start} in
+stop)
+    rm -f "$RUN/sessions/$SID" "$RUN/users/$UID_N" "$RUN/seats/seat0"
+    exit 0 ;;
+check)
+    for f in "$RUN/sessions/$SID" "$RUN/users/$UID_N" "$RUN/seats/seat0"; do
+        echo "== $f"; cat "$f" 2>/dev/null || echo "(missing)"
+    done
+    exit 0 ;;
+start) ;;
+*) sed -n '2,8p' "$0"; exit 2 ;;
+esac
+
+mkdir -p "$RUN/sessions" "$RUN/users" "$RUN/seats" "$RUN/machines"
+write() {   # atomically, as logind does (a reader never sees half a file)
+    cat > "$1.tmp" && mv -f "$1.tmp" "$1"
+}
+write "$RUN/sessions/$SID" <<EOF
+# rig-logind (test rig only)
+UID=$UID_N
+USER=$USER_NAME
+ACTIVE=1
+IS_DISPLAY=1
+STATE=active
+REMOTE=0
+TYPE=wayland
+ORIGINAL_TYPE=wayland
+CLASS=user
+SEAT=seat0
+VTNR=1
+SERVICE=greetd
+EOF
+write "$RUN/users/$UID_N" <<EOF
+# rig-logind (test rig only)
+NAME=$USER_NAME
+STATE=active
+STOPPING=no
+RUNTIME=/run/user/$UID_N
+DISPLAY=$SID
+SESSIONS=$SID
+SEATS=seat0
+ACTIVE_SESSIONS=$SID
+ONLINE_SESSIONS=$SID
+ACTIVE_SEATS=seat0
+ONLINE_SEATS=seat0
+EOF
+write "$RUN/seats/seat0" <<EOF
+# rig-logind (test rig only)
+IS_SEAT0=1
+CAN_MULTI_SESSION=1
+CAN_TTY=1
+CAN_GRAPHICAL=1
+ACTIVE=$SID
+ACTIVE_UID=$UID_N
+SESSIONS=$SID
+UIDS=$UID_N
+EOF
+chmod 644 "$RUN/sessions/$SID" "$RUN/users/$UID_N" "$RUN/seats/seat0"
+
+# ---- polkitd with the preload ----
+LIB=/usr/local/lib/kite-rig
+mkdir -p "$LIB" /usr/local/share/dbus-1/system-services
+cat > "$LIB/logind-shim.c.new" <<EOF
+/* rig-logind: answer libsystemd's "which session is this process in" for
+ * user $USER_NAME's processes (the rig's cgroups cannot say). Test rig only. */
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/types.h>
+#include <unistd.h>
+
+static const char *SID = "$SID";
+static const uid_t UID = $UID_N;
+
+static int uid_of_pid(pid_t pid, uid_t *uid) {
+    char path[64], line[256];
+    snprintf(path, sizeof path, "/proc/%d/status", (int)(pid ? pid : getpid()));
+    FILE *f = fopen(path, "re");
+    if (!f) return -errno;
+    int found = -ESRCH;
+    while (fgets(line, sizeof line, f))
+        if (sscanf(line, "Uid: %u", uid) == 1) { found = 0; break; }
+    fclose(f);
+    return found;
+}
+
+static pid_t pid_of_pidfd(int fd) {
+    char path[64], line[256];
+    int pid = -1;
+    snprintf(path, sizeof path, "/proc/self/fdinfo/%d", fd);
+    FILE *f = fopen(path, "re");
+    if (!f) return -1;
+    while (fgets(line, sizeof line, f))
+        if (sscanf(line, "Pid: %d", &pid) == 1) break;
+    fclose(f);
+    return pid;
+}
+
+static int ours(pid_t pid) {
+    uid_t u;
+    return pid >= 0 && uid_of_pid(pid, &u) == 0 && u == UID;
+}
+
+#define NEXT(name, ...) do { \\
+    int (*real)() = (int (*)())dlsym(RTLD_NEXT, name); \\
+    return real ? real(__VA_ARGS__) : -ENODATA; } while (0)
+
+int sd_pid_get_session(pid_t pid, char **session) {
+    if (ours(pid)) { if (session) *session = strdup(SID); return 0; }
+    NEXT("sd_pid_get_session", pid, session);
+}
+int sd_pidfd_get_session(int fd, char **session) {
+    if (ours(pid_of_pidfd(fd))) { if (session) *session = strdup(SID); return 0; }
+    NEXT("sd_pidfd_get_session", fd, session);
+}
+int sd_pid_get_owner_uid(pid_t pid, uid_t *uid) {
+    if (ours(pid)) { if (uid) *uid = UID; return 0; }
+    NEXT("sd_pid_get_owner_uid", pid, uid);
+}
+int sd_pidfd_get_owner_uid(int fd, uid_t *uid) {
+    if (ours(pid_of_pidfd(fd))) { if (uid) *uid = UID; return 0; }
+    NEXT("sd_pidfd_get_owner_uid", fd, uid);
+}
+EOF
+if ! cmp -s "$LIB/logind-shim.c.new" "$LIB/logind-shim.c" || [ ! -f "$LIB/logind-shim.so" ]; then
+    mv -f "$LIB/logind-shim.c.new" "$LIB/logind-shim.c"
+    gcc -shared -fPIC -O2 -o "$LIB/logind-shim.so" "$LIB/logind-shim.c" -ldl || {
+        echo "rig-logind: cannot build the preload" >&2; exit 1; }
+else
+    rm -f "$LIB/logind-shim.c.new"
+fi
+cat > "$LIB/polkitd" <<EOF
+#!/bin/sh
+# rig-logind: polkitd with the session preload (test rig only)
+LD_PRELOAD=$LIB/logind-shim.so exec /usr/lib/polkit-1/polkitd "\$@"
+EOF
+chmod 755 "$LIB/polkitd"
+cat > /usr/local/share/dbus-1/system-services/org.freedesktop.PolicyKit1.service <<EOF
+# rig-logind (test rig only): polkitd with the session preload
+[D-BUS Service]
+Name=org.freedesktop.PolicyKit1
+Exec=$LIB/polkitd --no-debug
+User=root
+EOF
+dbus-send --system --type=method_call --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig \
+    2>/dev/null || true
+# polkitd is started again every time (its state about sessions is read when
+# an agent registers): the new one has the preload, and the shell's agent sees
+# polkitd come back and registers again, now that the session files are here.
+# (A container cannot read polkitd's memory map to tell; no CAP_SYS_PTRACE.)
+pkill -x polkitd 2>/dev/null || true
+sleep 0.3
+dbus-send --system --print-reply --dest=org.freedesktop.PolicyKit1 /org/freedesktop/PolicyKit1/Authority \
+    org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1 || echo "rig-logind: polkitd does not answer" >&2
+echo "logind stand-in: session $SID of $USER_NAME (uid $UID_N), active on seat0; polkitd with the preload"

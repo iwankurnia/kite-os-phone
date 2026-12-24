@@ -1,0 +1,5 @@
+#!/bin/sh
+# KiteOS Music: kite-music [FILE | FOLDER ...].
+# Its own process (not the shared app host): it may keep playing with no
+# window open, and a decoder in trouble must not take other apps with it.
+exec /usr/lib/kite/apps/kite-music "$@"

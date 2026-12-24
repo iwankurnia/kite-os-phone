@@ -1,0 +1,62 @@
+#!/bin/sh
+# kite-machines: get every account ready for rootless containers and session
+# virtual machines. Safe to run again (upgrades): each step checks first.
+set -e
+
+people() {
+    # Accounts people sign in with: uid 1000-59999 and a real shell.
+    getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /(nologin|false)$/ { print $1 }'
+}
+
+case "$1" in
+configure)
+    # 1. Subordinate user and group ids (rootless containers map their users
+    #    into them). An account that has none gets the next free 65,536.
+    for user in $(people); do
+        if ! grep -q "^$user:" /etc/subuid 2>/dev/null; then
+            start=$(awk -F: 'BEGIN { m = 100000 } { e = $2 + $3; if (e > m) m = e } END { print m }' /etc/subuid 2>/dev/null || echo 100000)
+            usermod --add-subuids "$start-$((start + 65535))" "$user" || true
+        fi
+        if ! grep -q "^$user:" /etc/subgid 2>/dev/null; then
+            start=$(awk -F: 'BEGIN { m = 100000 } { e = $2 + $3; if (e > m) m = e } END { print m }' /etc/subgid 2>/dev/null || echo 100000)
+            usermod --add-subgids "$start-$((start + 65535))" "$user" || true
+        fi
+    done
+
+    # 2. /dev/kvm: where it is not open to everyone, the kvm group lets
+    #    people's own virtual machines use it (takes effect at next sign-in).
+    if [ -e /dev/kvm ] && getent group kvm >/dev/null; then
+        mode=$(stat -c %a /dev/kvm 2>/dev/null || echo 666)
+        case $mode in
+        *6) ;;
+        *) for user in $(people); do adduser --quiet "$user" kvm || true; done ;;
+        esac
+    fi
+
+    # 3. The two passive user sockets, for every account (no process runs
+    #    until something connects): Podman's API (the docker command, the app)
+    #    and libvirt's session service (virtual machines).
+    if [ -d /run/systemd/system ] || command -v systemctl >/dev/null; then
+        systemctl --global enable podman.socket kite-machines-libvirtd.socket >/dev/null 2>&1 || true
+        systemctl daemon-reload >/dev/null 2>&1 || true
+        # Accounts signed in now: start their sockets at once (no sign-out
+        # needed); the delegation drop-in reaches them at their next sign-in.
+        for user in $(people); do
+            uid=$(id -u "$user")
+            if [ -S "/run/user/$uid/bus" ]; then
+                runuser -u "$user" -- env XDG_RUNTIME_DIR="/run/user/$uid" \
+                    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+                    sh -c 'systemctl --user daemon-reload; systemctl --user start podman.socket kite-machines-libvirtd.socket' \
+                    >/dev/null 2>&1 || true
+                # An upgrade: the socket is up already and makes its second
+                # name (podman.socket.d) only when it starts. Never over a
+                # Docker of the person's own.
+                # shellcheck disable=SC2016  # $1 is the inner shell's
+                runuser -u "$user" -- sh -c 'cd "$1" && [ -S podman/podman.sock ] && ! [ -e docker.sock ] && ! [ -L docker.sock ] \
+                    && ln -s podman/podman.sock docker.sock' sh "/run/user/$uid" >/dev/null 2>&1 || true
+            fi
+        done
+    fi
+    ;;
+esac
+exit 0

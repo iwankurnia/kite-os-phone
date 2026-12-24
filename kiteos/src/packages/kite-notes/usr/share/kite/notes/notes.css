@@ -1,0 +1,70 @@
+/* KiteOS Notes: the few things kite-ui.css has no class for. */
+
+/* the side column over kiteui's Mica while focused, as Settings and Firewall */
+.kite-notes-side { background-color: alpha(@kite_page, 0.90); }
+.kite-notes-nb-title { font-weight: 600; }
+
+/* the desk under the pages, and the library */
+.kite-notes-canvas, .kite-notes-library { background-color: mix(@kite_page, @theme_fg_color, 0.05); }
+
+/* page pictures in the side column */
+list.kite-notes-thumbs { background: none; }
+list.kite-notes-thumbs > row.kite-notes-thumb { padding: 8px 6px 4px 6px; margin: 2px 10px; border-radius: 8px; }
+list.kite-notes-thumbs > row.kite-notes-thumb:selected { background-color: @kite_accent_soft; color: @theme_fg_color; }
+list.kite-notes-thumbs > row.kite-notes-thumb:selected label { color: @kite_accent; font-weight: 600; }
+
+/* notebooks in the library */
+flowboxchild.kite-notes-cover { padding: 8px; border-radius: 8px; }
+flowboxchild.kite-notes-cover:hover { background-color: @kite_fill; }
+.kite-notes-cover-title { font-weight: 600; }
+
+/* the floating tool options and the selection's actions: a pill over the page */
+.kite-notes-toolbar, .kite-notes-selbar {
+    background-color: alpha(@kite_surface, 0.96);
+    border: 1px solid @kite_line;
+    border-radius: 999px;
+    padding: 4px 10px;
+    box-shadow: 0 1px 4px alpha(black, 0.10);
+}
+.kite-notes-selbar { padding: 2px 6px; }
+/* the options scroll sideways in a narrow window: the scroller and its viewport
+ * draw nothing, and the pill keeps room round it for its shadow */
+scrolledwindow.kite-notes-toolbar-room,
+scrolledwindow.kite-notes-toolbar-room > viewport { background: none; border: none; box-shadow: none; }
+scrolledwindow.kite-notes-toolbar-room { margin: 0 4px; }
+scrolledwindow.kite-notes-toolbar-room scrollbar { opacity: 0; }
+.kite-notes-toolbar { margin: 4px 6px 8px 6px; }
+/* every button inside the floating pills is round too */
+.kite-notes-toolbar .kite-pill-group,
+.kite-notes-toolbar .kite-pill-group > button,
+.kite-notes-toolbar button.kite-round,
+.kite-notes-selbar button.kite-round,
+.kite-notes-selbar button { border-radius: 999px; }
+.kite-notes-toolbar .kite-pill-group > button:focus { -gtk-outline-radius: 999px; }
+.kite-notes-toolbar button.kite-round { min-width: 30px; min-height: 30px; padding: 0; }
+.kite-notes-toolbar separator { margin: 6px 2px; }
+.kite-notes-toolbar .kite-pill-group { margin: 2px 0; }
+button.kite-notes-dot { padding: 0; min-width: 28px; min-height: 28px; border-radius: 999px; }
+button.kite-notes-dot:checked { background-color: @kite_accent_soft; }
+
+/* the box being typed in: the page shows through */
+textview.kite-notes-editor, textview.kite-notes-editor text { background-color: transparent; }
+textview.kite-notes-editor { border: 1px dashed alpha(@kite_accent, 0.7); border-radius: 2px; padding: 0; }
+
+/* sync line at the foot of the side column */
+.kite-notes-sync-line { font-size: 0.92em; }
+.kite-notes-sync-where { font-size: 0.85em; }
+.kite-notes-field-label { font-weight: 600; }
+.kite-notes-error { color: @kite_danger_text; }
+
+/* the tools down the left of the page on a narrow window: a floating pill like the options bar */
+box.kite-pill-group.kite-notes-rail {
+    background-color: alpha(@kite_surface, 0.96);
+    border: 1px solid @kite_line;
+    border-radius: 999px;
+    padding: 4px;
+    box-shadow: 0 1px 4px alpha(black, 0.10);
+}
+box.kite-pill-group.kite-notes-rail > button { border-radius: 999px; min-width: 34px; min-height: 34px; padding: 0; }
+box.kite-pill-group.kite-notes-rail > button:checked { background-color: @kite_accent_soft; color: @kite_accent; box-shadow: none; }
+.kite-notes-toolbar button.kite-notes-kind:checked { background-color: @kite_accent_soft; color: @kite_accent; }

@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.kiteos.AuthOverlay
+Exec=/usr/lib/kite/desktop/kite-auth-overlay --gapplication-service

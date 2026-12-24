@@ -1,0 +1,165 @@
+#!/usr/bin/python3
+"""KiteOS Machines and Battery saver: kite-machines-power
+
+Run by kite-machines-power.service when /run/kite/power changes (a user path
+unit, enabled only while one of Machines' Battery saver settings is on).
+Battery saver turned on: pause the running virtual machines and/or stop the
+running containers, as Settings says, and remember which ones. It turned off:
+resume and start exactly those again (never one the person paused or stopped
+themselves). The same mode written twice does nothing.
+
+    kite-machines-power            act on the current mode
+    kite-machines-power --status   print the mode last acted on and what is held
+"""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+
+POWER = os.environ.get("KITE_POWER_FILE", "/run/kite/power")
+
+
+def runtime(name):
+    base = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
+    return os.path.join(base, "kite", name)
+
+
+LAST = runtime("machines-power-mode")
+STOPPED = runtime("machines-stopped.json")
+
+
+def read(path, default=""):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def notify(summary, body):
+    try:
+        from gi.repository import Gio, GLib
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        bus.call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                      "org.freedesktop.Notifications", "Notify",
+                      GLib.Variant("(susssasa{sv}i)", ("Machines", 0, "kite-machines", summary, body, [],
+                                                       {"desktop-entry": GLib.Variant("s", "org.kiteos.Machines")},
+                                                       -1)),
+                      None, Gio.DBusCallFlags.NONE, 5000, None)
+    except Exception as e:                      # a missing notification is no failure
+        print("kite-machines-power: no notification: %s" % e, file=sys.stderr)
+
+
+def stop_containers():
+    """Stop every running container; return their ids."""
+    from kitemachines import engine
+    prefs = load_prefs()
+    client = engine.connect(prefs.get("engine", "podman"))
+    ids = [c["Id"] for c in client.containers(all=False)]
+    done = []
+    for ident in ids:
+        try:
+            client.stop(ident)
+            done.append(ident)
+        except Exception as e:
+            print("kite-machines-power: could not stop %s: %s" % (ident[:12], e), file=sys.stderr)
+    return done
+
+
+def start_containers(ids):
+    from kitemachines import engine
+    prefs = load_prefs()
+    client = engine.connect(prefs.get("engine", "podman"))
+    for ident in ids:
+        try:
+            client.start(ident)
+        except Exception as e:
+            print("kite-machines-power: could not start %s: %s" % (ident[:12], e), file=sys.stderr)
+
+
+def load_prefs():
+    from kitemachines import prefs
+    return prefs.load()
+
+
+def act(mode):
+    prefs = load_prefs()
+    saving = mode == "saving"
+    paused = stopped = 0
+    if saving:
+        if prefs.get("saver_pause_vms"):
+            try:
+                from kitemachines import virt
+                paused = len(virt.Manager().pause_all())
+            except Exception as e:
+                print("kite-machines-power: virtual machines: %s" % e, file=sys.stderr)
+        if prefs.get("saver_stop_containers"):
+            try:
+                ids = stop_containers()
+                held = json.loads(read(STOPPED, "[]") or "[]")
+                write(STOPPED, json.dumps(sorted(set(held) | set(ids))))
+                stopped = len(ids)
+            except Exception as e:
+                print("kite-machines-power: containers: %s" % e, file=sys.stderr)
+        if (paused or stopped) and prefs.get("notify_saver", True):
+            parts = []
+            if paused:
+                parts.append("%d virtual machine%s paused" % (paused, "" if paused == 1 else "s"))
+            if stopped:
+                parts.append("%d container%s stopped" % (stopped, "" if stopped == 1 else "s"))
+            notify("Battery saver", "%s. They start again when Battery saver ends." %
+                   " and ".join(parts).capitalize())
+    else:
+        # Undo whatever was done, whatever the settings say now.
+        try:
+            from kitemachines import virt
+            virt.Manager().resume_paused_by_us()
+        except Exception as e:
+            print("kite-machines-power: virtual machines: %s" % e, file=sys.stderr)
+        try:
+            ids = json.loads(read(STOPPED, "[]") or "[]")
+        except ValueError:
+            ids = []
+        if ids:
+            try:
+                start_containers(ids)
+            except Exception as e:
+                print("kite-machines-power: containers: %s" % e, file=sys.stderr)
+            try:
+                os.unlink(STOPPED)
+            except OSError:
+                pass
+
+
+def main(argv):
+    if "--status" in argv[1:]:
+        print("mode acted on: %s" % (read(LAST) or "none"))
+        print("containers held: %s" % (read(STOPPED) or "[]"))
+        print("machines held: %s" % (read(runtime("machines-paused.json")) or "[]"))
+        return 0
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print(__doc__.strip())
+        return 0
+    mode = read(POWER)
+    if not mode:
+        return 0
+    saving = "saving" if mode == "saving" else "normal"
+    if read(LAST) == saving:
+        return 0                                # the same mode written again
+    write(LAST, saving)
+    act(mode)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -1,0 +1,1351 @@
+Description: X11 apps draw at the screen's own resolution (workarounds/force_xwayland_scaling)
+ Wayfire 0.9 tells Xwayland the logical size of each output, so X11 apps draw
+ at 100 % and their picture is enlarged: soft at 125 %, 150 % and so on. With
+ the option on Xwayland is told the size in pixels, places and sizes are
+ converted between Wayfire and X11, and apps learn the size to draw text and
+ controls at from the X resource Xft.dpi. Off by default, and then sizes and
+ places are what they were.
+ .
+ The option and the idea are Wayfire 0.11's (commits e3f7f32b, 48082277,
+ eef46acf, 88164cd7); the code is written anew for 0.9, because upstream's
+ changes the classes plugins are built against. Here everything new is
+ private to the wayfire program, so plugins built for Debian's 0.9.0-5 load
+ unchanged. What upstream's does not do: Xft.dpi, menus and tooltips on whole
+ screen pixels, a window's last part of a pixel left out instead of squeezed
+ in, a client getting exactly the pixels it asks for, and windows keeping
+ their size when the scale changes, also covered ones.
+ .
+ Three faults of 0.9 mended on the way, with the option on or off:
+ an X11 app that resizes itself is fitted into the workarea with its frame
+ (only the client's part was, so the title bar did not fit); it no longer
+ moves up by its title bar each time; and nothing is sent to an Xwayland that
+ is going away (wlroots has closed that connection, and the session could wait
+ on it for ever).
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Origin: other, https://github.com/WayfireWM/wayfire/commit/e3f7f32b8a
+Forwarded: not-needed
+Last-Update: 2026-12-22
+
+--- a/metadata/workarounds.xml
++++ b/metadata/workarounds.xml
+@@ -68,5 +68,10 @@
+ 			<_long>Enable certain damage optimizations which are based on a surfaces' opaque regions. In some cases, this optimization might give unexpected results (i.e background app stops updating) even though this is fine according to Wayland's protocol.</_long>
+ 			<default>false</default>
+ 		</option>
++		<option name="force_xwayland_scaling" type="bool">
++			<_short>Force Xwayland DPI scaling</_short>
++			<_long>Disables the default blurry scaling for Xwayland and forces client-side scaling for Xwayland windows dependent on the DPI settings.</_long>
++			<default>false</default>
++		</option>
+ 	</plugin>
+ </wayfire>
+--- a/src/api/wayfire/unstable/wlr-surface-node.hpp
++++ b/src/api/wayfire/unstable/wlr-surface-node.hpp
+@@ -55,6 +55,8 @@
+     wlr_surface_node_t(wlr_surface *surface, bool autocommit);
+ 
+     std::optional<input_node_t> find_node_at(const wf::pointf_t& at) override;
++    wf::pointf_t to_local(const wf::pointf_t& point) override;
++    wf::pointf_t to_global(const wf::pointf_t& point) override;
+ 
+     std::string stringify() const override;
+     pointer_interaction_t& pointer_interaction() override;
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -49,6 +49,7 @@
+                    'view/xwayland/xwayland-view-base.cpp',
+                    'view/xwayland/xwayland-toplevel.cpp',
+                    'view/xwayland/xwayland-helpers.cpp',
++                   'view/xwayland/xwayland-scaling.cpp',
+                    'view/layer-shell/layer-shell.cpp',
+                    'view/layer-shell/layer-shell-node.cpp',
+                    'view/view-3d.cpp',
+--- a/src/view/toplevel-node.cpp
++++ b/src/view/toplevel-node.cpp
+@@ -1,4 +1,5 @@
+ #include "toplevel-node.hpp"
++#include "xwayland/xwayland-scaling.hpp"
+ #include "wayfire/view.hpp"
+ #include <wayfire/output.hpp>
+ #include <wayfire/unstable/wlr-view-keyboard-interaction.hpp>
+@@ -148,7 +149,7 @@
+     {
+         auto surf = view->get_wlr_surface();
+ 
+-        wf::region_t region{&surf->opaque_region};
++        wf::region_t region = wf::xw::logical_opaque_region(surf);
+         region += get_offset();
+         return region;
+     }
+--- a/src/view/view-impl.hpp
++++ b/src/view/view-impl.hpp
+@@ -78,6 +78,13 @@
+ void xwayland_bring_to_front(wlr_surface *surface);
+ int xwayland_get_pid();
+ 
++/**
++ * Whether there is an Xwayland to talk to. While it goes away its windows are still unmapped, moved and
++ * deactivated one by one, but wlroots has closed the connection to it before that, and the same descriptor may
++ * already be something else: a request then waits forever and the whole session with it.
++ */
++bool xwayland_is_running();
++
+ void init_desktop_apis();
+ void fini_desktop_apis();
+ void init_xdg_decoration_handlers();
+--- a/src/view/wlr-surface-node.cpp
++++ b/src/view/wlr-surface-node.cpp
+@@ -6,6 +6,7 @@
+ #include "wayfire/scene.hpp"
+ #include "wlr-surface-pointer-interaction.hpp"
+ #include "wlr-surface-touch-interaction.cpp"
++#include "xwayland/xwayland-scaling.hpp"
+ #include "wayfire/output-layout.hpp"
+ #include <glm/gtc/matrix_transform.hpp>
+ #include <memory>
+@@ -81,6 +82,36 @@
+ 
+     wf::region_t current_damage;
+     wlr_surface_get_effective_damage(surface, current_damage.to_pixman());
++
++    auto x11_output = wf::xw::x11_surface_output(surface);
++    const double x11_scale = wf::xw::x11_scale(x11_output);
++    if ((x11_scale != 1.0) && this->current_buffer)
++    {
++        // An X11 window drawn at the output's resolution: shown pixel for pixel in the logical space it takes.
++        // That space may be a part of a pixel short of the picture, whose last column or row is then left
++        // out: squeezing it in would make the whole picture soft.
++        const auto space = wf::xw::x11_space(x11_output);
++        this->size = wf::xw::size_from_x11(space, this->size);
++
++        wlr_fbox source;
++        wlr_surface_get_buffer_source_box(surface, &source);
++        const double width  = 1.0 * this->size.width * space.plane.width / space.logical.width;
++        const double height = 1.0 * this->size.height * space.plane.height / space.logical.height;
++        source.width  *= std::min(1.0, width / surface->current.width);
++        source.height *= std::min(1.0, height / surface->current.height);
++        this->src_viewport = source;
++
++        wf::region_t scaled;
++        for (const auto& box : current_damage)
++        {
++            const int x1 = std::floor(box.x1 / x11_scale), y1 = std::floor(box.y1 / x11_scale);
++            const int x2 = std::ceil(box.x2 / x11_scale), y2 = std::ceil(box.y2 / x11_scale);
++            scaled |= wf::geometry_t{x1, y1, x2 - x1, y2 - y1};
++        }
++
++        current_damage = scaled;
++    }
++
+     this->accumulated_damage |= current_damage;
+ }
+ 
+@@ -166,17 +197,30 @@
+         return {};
+     }
+ 
+-    if (wlr_surface_point_accepts_input(surface, at.x, at.y))
++    const auto local = to_local(at);
++    if (wlr_surface_point_accepts_input(surface, local.x, local.y))
+     {
+         wf::scene::input_node_t result;
+         result.node = this;
+-        result.local_coords = at;
++        result.local_coords = local;
+         return result;
+     }
+ 
+     return {};
+ }
+ 
++wf::pointf_t wf::scene::wlr_surface_node_t::to_local(const wf::pointf_t& point)
++{
++    const double scale = wf::xw::x11_scale(wf::xw::x11_surface_output(surface));
++    return {point.x * scale, point.y * scale};
++}
++
++wf::pointf_t wf::scene::wlr_surface_node_t::to_global(const wf::pointf_t& point)
++{
++    const double scale = wf::xw::x11_scale(wf::xw::x11_surface_output(surface));
++    return {point.x / scale, point.y / scale};
++}
++
+ std::string wf::scene::wlr_surface_node_t::stringify() const
+ {
+     std::ostringstream name;
+@@ -300,8 +344,7 @@
+ 
+             if (self->surface)
+             {
+-                pixman_region32_subtract(damage.to_pixman(), damage.to_pixman(),
+-                    &self->surface->opaque_region);
++                damage ^= wf::xw::logical_opaque_region(self->surface);
+             }
+         }
+     }
+@@ -427,8 +470,7 @@
+ 
+             if (use_opaque_optimizations && self->surface)
+             {
+-                pixman_region32_subtract(visible.to_pixman(), visible.to_pixman(),
+-                    &self->surface->opaque_region);
++                visible ^= wf::xw::logical_opaque_region(self->surface);
+             }
+         }
+     }
+--- a/src/view/xwayland/xwayland-scaling.cpp
++++ b/src/view/xwayland/xwayland-scaling.cpp
+@@ -0,0 +1,464 @@
++#include "xwayland-scaling.hpp"
++#include "../view-impl.hpp"
++#include "xdg-output-unstable-v1-protocol.h"
++
++#include <algorithm>
++#include <cmath>
++#include <list>
++#include <numeric>
++#include <string>
++#include <vector>
++
++#include <wayfire/core.hpp>
++#include <wayfire/debug.hpp>
++#include <wayfire/option-wrapper.hpp>
++#include <wayfire/output-layout.hpp>
++#include <wayfire/signal-definitions.hpp>
++#include <wayfire/util.hpp>
++#include <wayfire/view.hpp>
++
++static bool scaling_on()
++{
++    static wf::option_wrapper_t<bool> force_xwayland_scaling{"workarounds/force_xwayland_scaling"};
++    return force_xwayland_scaling;
++}
++
++double wf::xw::x11_scale(wf::output_t *output)
++{
++    if (!output || !scaling_on())
++    {
++        return 1.0;
++    }
++
++    // Scales are 120ths in Wayland; wlroots keeps them as a float, whose last digit would make 1000 * 1.6 more
++    // than 1600.
++    const double scale = output->handle->scale;
++    const double exact = std::round(scale * 120) / 120;
++    return std::max(1.0, (std::abs(exact - scale) < 0.001) ? exact : scale);
++}
++
++wf::geometry_t wf::xw::x11_output_box(wf::output_t *output)
++{
++    if (!output)
++    {
++        return {0, 0, 0, 0};
++    }
++
++    if (!scaling_on())
++    {
++        return output->get_layout_geometry();
++    }
++
++    auto pixels = [] (wf::output_t *wo)
++    {
++        const auto logical = wo->get_layout_geometry();
++        wf::dimensions_t size = wf::dimensions(logical);
++        if (wo->handle->scale > 1.0)
++        {
++            wlr_output_transformed_resolution(wo->handle, &size.width, &size.height);
++        }
++
++        return size;
++    };
++
++    // Side by side from the left, as they are in the layout: scaled to their own sizes in place, neighbours
++    // of different scales would overlap.
++    auto outputs = wf::get_core().output_layout->get_outputs();
++    std::stable_sort(outputs.begin(), outputs.end(), [] (wf::output_t *a, wf::output_t *b)
++    {
++        const auto ga = a->get_layout_geometry(), gb = b->get_layout_geometry();
++        return (ga.x != gb.x) ? (ga.x < gb.x) : (ga.y < gb.y);
++    });
++
++    int x = 0;
++    for (auto wo : outputs)
++    {
++        if (wo == output)
++        {
++            break;
++        }
++
++        x += pixels(wo).width;
++    }
++
++    return wf::construct_box({x, 0}, pixels(output));
++}
++
++wf::output_t*wf::xw::x11_output_at(double x, double y)
++{
++    wf::output_t *nearest = nullptr;
++    double least = 0;
++    for (auto wo : wf::get_core().output_layout->get_outputs())
++    {
++        auto box = x11_output_box(wo);
++        double cx, cy;
++        wlr_box_closest_point(&box, x, y, &cx, &cy);
++        const double away = std::hypot(cx - x, cy - y);
++        if (!nearest || (away < least))
++        {
++            nearest = wo;
++            least   = away;
++        }
++    }
++
++    return nearest;
++}
++
++wf::xw::x11_space_t wf::xw::x11_space(wf::output_t *output)
++{
++    x11_space_t space;
++    if (output)
++    {
++        space.scale   = x11_scale(output);
++        space.logical = output->get_layout_geometry();
++        space.plane   = x11_output_box(output);
++    }
++
++    return space;
++}
++
++// A size as long as the whole output is as long as the output in pixels and the other way round, also where
++// the scale does not divide the output evenly (1366 pixels at 1.25 are 1092 logical ones and a bit). Otherwise
++// up to pixels and down to logical ones, so that a window asked to be some logical size reports exactly that
++// size once it has it, and its picture is never too short for the space it is shown in. The small amount is for
++// the last digit of a double.
++static int length_to_x11(int length, double scale, int output_length, int output_pixels)
++{
++    return (output_length && (length == output_length)) ? output_pixels : (int)std::ceil(length * scale - 1e-6);
++}
++
++static int length_from_x11(int pixels, double scale, int output_length, int output_pixels)
++{
++    if ((pixels <= 0) || (output_pixels && (pixels == output_pixels)))
++    {
++        return (pixels <= 0) ? pixels : output_length;
++    }
++
++    return std::max(1, (int)std::floor(pixels / scale + 1e-6));
++}
++
++wf::geometry_t wf::xw::to_x11(const x11_space_t& space, wf::geometry_t box)
++{
++    return {
++        space.plane.x + (int)std::lround(box.x * space.scale),
++        space.plane.y + (int)std::lround(box.y * space.scale),
++        length_to_x11(box.width, space.scale, space.logical.width, space.plane.width),
++        length_to_x11(box.height, space.scale, space.logical.height, space.plane.height),
++    };
++}
++
++wf::dimensions_t wf::xw::size_from_x11(const x11_space_t& space, wf::dimensions_t size)
++{
++    return {
++        length_from_x11(size.width, space.scale, space.logical.width, space.plane.width),
++        length_from_x11(size.height, space.scale, space.logical.height, space.plane.height),
++    };
++}
++
++wf::geometry_t wf::xw::from_x11(const x11_space_t& space, wf::geometry_t box)
++{
++    const wf::point_t at = {
++        (int)std::lround((box.x - space.plane.x) / space.scale),
++        (int)std::lround((box.y - space.plane.y) / space.scale),
++    };
++    return wf::construct_box(at, size_from_x11(space, wf::dimensions(box)));
++}
++
++wf::point_t wf::xw::on_whole_pixel(wf::output_t *output, wf::point_t at)
++{
++    const double scale = x11_scale(output);
++    const int parts    = (int)std::lround(scale * 120); // Wayland counts scales in 120ths
++    if ((scale <= 1.0) || (std::abs(parts / 120.0 - scale) > 0.001))
++    {
++        return at;
++    }
++
++    const int step = 120 / std::gcd(parts, 120); // 4 at 1.25 and 1.75, 2 at 1.5, 1 at 2
++    if ((step == 1) || (step > 12))
++    {
++        return at;
++    }
++
++    auto nearest = [=] (int v) { return (int)std::lround((double)v / step) * step; };
++    return {nearest(at.x), nearest(at.y)};
++}
++
++wf::output_t*wf::xw::x11_surface_output(wlr_surface *surface)
++{
++#if WF_HAS_XWAYLAND
++    auto xw = surface ? wlr_xwayland_surface_try_from_wlr_surface(surface) : nullptr;
++    if (xw && xw->data)
++    {
++        return static_cast<wf::view_interface_t*>(xw->data)->get_output();
++    }
++
++#endif
++    (void)surface;
++    return nullptr;
++}
++
++wf::region_t wf::xw::logical_opaque_region(wlr_surface *surface)
++{
++    wf::region_t region{&surface->opaque_region};
++    const double scale = x11_scale(x11_surface_output(surface));
++    if (scale == 1.0)
++    {
++        return region;
++    }
++
++    // Only what is opaque for sure: each box loses the part of a logical pixel at its edges.
++    wf::region_t result;
++    for (const auto& box : region)
++    {
++        const int x1 = std::ceil(box.x1 / scale - 1e-6), y1 = std::ceil(box.y1 / scale - 1e-6);
++        const int x2 = std::floor(box.x2 / scale + 1e-6), y2 = std::floor(box.y2 / scale + 1e-6);
++        if ((x2 > x1) && (y2 > y1))
++        {
++            result |= wf::geometry_t{x1, y1, x2 - x1, y2 - y1};
++        }
++    }
++
++    return result;
++}
++
++#if WF_HAS_XWAYLAND
++
++namespace
++{
++/**
++ * zxdg_output_manager_v1 for Xwayland alone. wlroots' own manager tells every client the same logical sizes;
++ * a filter on the registry shows Xwayland this one instead, and everyone else only wlroots'.
++ */
++class x11_plane_t
++{
++    struct entry_t
++    {
++        wl_resource *resource;
++        wlr_output *output; // nullptr once it is gone
++        wf::geometry_t sent = {0, 0, -1, -1};
++    };
++
++    wlr_xwayland *xwayland;
++    wl_global *global = nullptr;
++    std::list<entry_t> entries;
++    int dpi = 0; // as written to Xft.dpi; 0: not yet
++
++    wf::option_wrapper_t<bool> option{"workarounds/force_xwayland_scaling"};
++
++    wf::signal::connection_t<wf::output_layout_configuration_changed_signal> on_layout_changed = [=] (auto)
++    {
++        update();
++    };
++
++    wf::signal::connection_t<wf::output_removed_signal> on_output_removed =
++        [=] (wf::output_removed_signal *ev)
++    {
++        for (auto& entry : entries)
++        {
++            entry.output = (entry.output == ev->output->handle) ? nullptr : entry.output;
++        }
++    };
++
++    static x11_plane_t *from(wl_resource *resource)
++    {
++        return static_cast<x11_plane_t*>(wl_resource_get_user_data(resource));
++    }
++
++    void send(entry_t& entry)
++    {
++        auto output = entry.output ? wf::get_core().output_layout->find_output(entry.output) : nullptr;
++        const auto box = wf::xw::x11_output_box(output);
++        if (!output || (box == entry.sent))
++        {
++            return;
++        }
++
++        entry.sent = box;
++        zxdg_output_v1_send_logical_position(entry.resource, box.x, box.y);
++        zxdg_output_v1_send_logical_size(entry.resource, box.width, box.height);
++        if (wl_resource_get_version(entry.resource) < ZXDG_OUTPUT_V1_LOGICAL_SIZE_SINCE_VERSION + 2)
++        {
++            zxdg_output_v1_send_done(entry.resource);
++        }
++
++        // From version 3 on wl_output.done is what makes the change count.
++        wlr_output_schedule_done(entry.output);
++    }
++
++    void get_xdg_output(wl_client *client, wl_resource *manager, uint32_t id, wl_resource *wl_output)
++    {
++        static const struct zxdg_output_v1_interface output_impl = {
++            .destroy = [] (wl_client*, wl_resource *resource) { wl_resource_destroy(resource); },
++        };
++
++        auto resource = wl_resource_create(client, &zxdg_output_v1_interface,
++            wl_resource_get_version(manager), id);
++        if (!resource)
++        {
++            wl_client_post_no_memory(client);
++            return;
++        }
++
++        wl_resource_set_implementation(resource, &output_impl, this, [] (wl_resource *resource)
++        {
++            if (auto self = from(resource))
++            {
++                self->entries.remove_if([=] (const entry_t& e) { return e.resource == resource; });
++            }
++        });
++
++        auto output = wlr_output_from_resource(wl_output);
++        entries.push_back({resource, output});
++        if (output && (wl_resource_get_version(resource) >= ZXDG_OUTPUT_V1_NAME_SINCE_VERSION))
++        {
++            zxdg_output_v1_send_name(resource, output->name);
++            if (output->description)
++            {
++                zxdg_output_v1_send_description(resource, output->description);
++            }
++        }
++
++        send(entries.back());
++    }
++
++    static void bind(wl_client *client, void *data, uint32_t version, uint32_t id)
++    {
++        static const struct zxdg_output_manager_v1_interface manager_impl = {
++            .destroy = [] (wl_client*, wl_resource *resource) { wl_resource_destroy(resource); },
++            .get_xdg_output = [] (wl_client *client, wl_resource *manager, uint32_t id, wl_resource *output)
++            {
++                from(manager)->get_xdg_output(client, manager, id, output);
++            },
++        };
++
++        auto resource = wl_resource_create(client, &zxdg_output_manager_v1_interface, version, id);
++        if (!resource)
++        {
++            wl_client_post_no_memory(client);
++            return;
++        }
++
++        wl_resource_set_implementation(resource, &manager_impl, data, nullptr);
++    }
++
++    static bool filter(const wl_client *client, const wl_global *global, void *data)
++    {
++        auto self = static_cast<x11_plane_t*>(data);
++        auto server = self->xwayland->server;
++        const bool is_xwayland = server && server->client && (server->client == client);
++        if (global == self->global)
++        {
++            return is_xwayland;
++        }
++
++        auto everyones = wf::get_core().protocols.output_manager;
++        return !(is_xwayland && everyones && (global == everyones->global));
++    }
++
++    /**
++     * What apps size their text and controls by. One number for all outputs: the largest scale's, so nothing
++     * is ever too small to read. Written when Xwayland starts (it starts anew after a while without X11 apps)
++     * and when the scale changes, then after what is there, where the last line counts.
++     */
++    void update_dpi(bool started)
++    {
++        if (!wf::xwayland_is_running())
++        {
++            return; // written when it starts
++        }
++
++        double scale = 1.0;
++        for (auto wo : wf::get_core().output_layout->get_outputs())
++        {
++            scale = std::max(scale, wf::xw::x11_scale(wo));
++        }
++
++        const int wanted = std::lround(96 * scale);
++        if (started ? (wanted == 96) : (wanted == dpi))
++        {
++            // Plain screens: nothing is written, as before.
++            dpi = wanted;
++            return;
++        }
++
++        auto xcb = wlr_xwayland_get_xwm_connection(xwayland);
++        if (!xcb)
++        {
++            return;
++        }
++
++        // Only written, never read: an answer waited for here could wait for us in turn.
++        const std::string line = "Xft.dpi:\t" + std::to_string(wanted) + "\n";
++        auto root = xcb_setup_roots_iterator(xcb_get_setup(xcb)).data->root;
++        xcb_change_property(xcb, XCB_PROP_MODE_APPEND, root, XCB_ATOM_RESOURCE_MANAGER, XCB_ATOM_STRING, 8,
++            line.size(), line.c_str());
++        xcb_flush(xcb);
++        dpi = wanted;
++        LOGD("Xft.dpi for X11 apps is now ", dpi);
++    }
++
++    void update()
++    {
++        for (auto& entry : entries)
++        {
++            send(entry);
++        }
++
++        update_dpi(false);
++        wf::xw::x11_plane_changed_signal ev;
++        wf::get_core().emit(&ev);
++    }
++
++  public:
++    x11_plane_t(wlr_xwayland *xwayland) : xwayland(xwayland)
++    {
++        auto display = wf::get_core().display;
++        global = wl_global_create(display, &zxdg_output_manager_v1_interface, 3, this, bind);
++        wl_display_set_global_filter(display, filter, this);
++        wf::get_core().output_layout->connect(&on_layout_changed);
++        wf::get_core().output_layout->connect(&on_output_removed);
++        option.set_callback([=] () { update(); });
++    }
++
++    ~x11_plane_t()
++    {
++        wl_display_set_global_filter(wf::get_core().display, nullptr, nullptr);
++        for (auto& entry : entries)
++        {
++            wl_resource_set_user_data(entry.resource, nullptr);
++        }
++
++        wl_global_destroy(global);
++    }
++
++    void started()
++    {
++        update_dpi(true);
++    }
++};
++
++// Not a smart pointer: when Wayfire gives up starting it exits without fini_x11_plane(), and what this one
++// would clean up is gone by the time static objects are destroyed.
++x11_plane_t *plane = nullptr;
++}
++
++void wf::xw::init_x11_plane(wlr_xwayland *xwayland)
++{
++    plane = new x11_plane_t(xwayland);
++}
++
++void wf::xw::x11_plane_ready()
++{
++    if (plane)
++    {
++        plane->started();
++    }
++}
++
++void wf::xw::fini_x11_plane()
++{
++    delete plane;
++    plane = nullptr;
++}
++
++#endif
+--- a/src/view/xwayland/xwayland-scaling.hpp
++++ b/src/view/xwayland/xwayland-scaling.hpp
+@@ -0,0 +1,75 @@
++#pragma once
++
++#include "config.h"
++#include <wayfire/geometry.hpp>
++#include <wayfire/region.hpp>
++#include <wayfire/output.hpp>
++#include <wayfire/nonstd/wlroots-full.hpp>
++
++/**
++ * workarounds/force_xwayland_scaling: X11 windows are drawn by their apps at the screen's own resolution.
++ *
++ * X11 has no scale. Without the option Xwayland is told each output's logical size (1536x864 for a 1920x1080
++ * screen at 1.25), apps draw for that, and the picture is enlarged: soft. With it Xwayland is told the
++ * output's size in pixels, and everything that crosses between Wayfire (logical, relative to the output) and
++ * X11 (pixels, one plane for all outputs) is converted by the functions below. Apps learn the size to draw
++ * text and controls at from the X resource Xft.dpi.
++ *
++ * With the option off every function is the plain translation by the output's place in the layout, that is,
++ * what Wayfire did before. Nothing here is part of the plugin API.
++ */
++namespace wf
++{
++namespace xw
++{
++/** Emitted on the core when the X11 plane has changed: outputs, their scales, or the option. */
++struct x11_plane_changed_signal
++{};
++
++/** Pixels of the X11 plane for one logical pixel on OUTPUT; 1 when the option is off. */
++double x11_scale(wf::output_t *output);
++
++/** OUTPUT's part of the X11 plane. */
++wf::geometry_t x11_output_box(wf::output_t *output);
++
++/** All that converting needs to know about an output, so that it can be kept while there is none. */
++struct x11_space_t
++{
++    double scale = 1.0;
++    wf::geometry_t logical = {0, 0, 0, 0}; // the output in the layout
++    wf::geometry_t plane   = {0, 0, 0, 0}; // the output in the X11 plane
++
++    bool operator ==(const x11_space_t& other) const
++    {
++        return (scale == other.scale) && (logical == other.logical) && (plane == other.plane);
++    }
++};
++x11_space_t x11_space(wf::output_t *output);
++
++/** The output whose part of the X11 plane is at, or nearest to, the point. */
++wf::output_t *x11_output_at(double x, double y);
++
++/** A box relative to an output to the X11 plane, and back. */
++wf::geometry_t to_x11(const x11_space_t& space, wf::geometry_t box);
++wf::geometry_t from_x11(const x11_space_t& space, wf::geometry_t box);
++
++/** The size of an X11 window in logical pixels. from_x11(to_x11(size)) is always the same size again. */
++wf::dimensions_t size_from_x11(const x11_space_t& space, wf::dimensions_t size);
++
++/** Moves a place relative to OUTPUT to the nearest one that is a whole screen pixel. */
++wf::point_t on_whole_pixel(wf::output_t *output, wf::point_t at);
++
++/** The output an X11 window's SURFACE belongs to; nullptr for any other surface, or when there is none. */
++wf::output_t *x11_surface_output(wlr_surface *surface);
++
++/** SURFACE's opaque region in logical pixels (surface coordinates as they are for any other client). */
++wf::region_t logical_opaque_region(wlr_surface *surface);
++
++#if WF_HAS_XWAYLAND
++/** XWAYLAND's own view of the outputs (an xdg-output manager only it can see) and its Xft.dpi. */
++void init_x11_plane(wlr_xwayland *xwayland);
++void x11_plane_ready();
++void fini_x11_plane();
++#endif
++}
++}
+--- a/src/view/xwayland/xwayland-toplevel-view.hpp
++++ b/src/view/xwayland/xwayland-toplevel-view.hpp
+@@ -15,6 +15,7 @@
+ #include <wayfire/workarea.hpp>
+ #include <wayfire/window-manager.hpp>
+ #include "xwayland-toplevel.hpp"
++#include "xwayland-scaling.hpp"
+ #include <wayfire/txn/transaction-manager.hpp>
+ #include <wayfire/view-helpers.hpp>
+ #include "../toplevel-node.hpp"
+@@ -33,17 +34,16 @@
+     wf::signal::connection_t<wf::output_configuration_changed_signal> output_geometry_changed =
+         [=] (wf::output_configuration_changed_signal *ev)
+     {
+-        toplevel->set_output_offset(wf::origin(ev->output->get_layout_geometry()));
++        toplevel->set_output(ev->output);
+     };
+ 
+-    void handle_client_configure(wlr_xwayland_surface_configure_event *ev) override
++    wf::signal::connection_t<wf::xw::x11_plane_changed_signal> x11_plane_changed = [=] (auto)
+     {
+-        wf::point_t output_origin = {0, 0};
+-        if (get_output())
+-        {
+-            output_origin = wf::origin(get_output()->get_layout_geometry());
+-        }
++        toplevel->set_output(get_output());
++    };
+ 
++    void handle_client_configure(wlr_xwayland_surface_configure_event *ev) override
++    {
+         LOGC(XWL, "Client configure ", self(), " at ", ev->x, ",", ev->y, " ", ev->width, "x", ev->height);
+         if (!is_mapped())
+         {
+@@ -53,17 +53,20 @@
+             if ((ev->mask & XCB_CONFIG_WINDOW_X) && (ev->mask & XCB_CONFIG_WINDOW_Y))
+             {
+                 this->self_positioned = true;
+-                toplevel->pending().geometry.x = ev->x - output_origin.x;
+-                toplevel->pending().geometry.y = ev->y - output_origin.y;
++                const auto at = wf::xw::from_x11(toplevel->get_space(), {ev->x, ev->y, ev->width, ev->height});
++                toplevel->pending().geometry.x = at.x;
++                toplevel->pending().geometry.y = at.y;
+             }
+ 
+             return;
+         }
+ 
+-        /* Use old x/y values */
+-        ev->x = get_pending_geometry().x + output_origin.x;
+-        ev->y = get_pending_geometry().y + output_origin.y;
+-        configure_request(wlr_box{ev->x, ev->y, ev->width, ev->height});
++        /* Use old x/y values: those of the client's part, which is what configure_request() adds a frame to */
++        const auto size   = wf::xw::size_from_x11(toplevel->get_space(), {ev->width, ev->height});
++        const auto origin = get_output() ? wf::origin(get_output()->get_layout_geometry()) : wf::point_t{0, 0};
++        const auto client = wf::shrink_geometry_by_margins(get_pending_geometry(), toplevel->pending().margins);
++        toplevel->set_client_size({ev->width, ev->height});
++        configure_request(wf::construct_box(wf::origin(client) + origin, size));
+     }
+ 
+     void update_decorated()
+@@ -146,12 +149,16 @@
+                 view_workarea.y += og.height * view_ws.y;
+             }
+ 
++            // With its frame: fitting only the client's part would leave the title bar outside the workarea.
+             configure_geometry = translate_geometry_to_output(
+                 o, view_ws, configure_geometry);
++            configure_geometry = wf::expand_geometry_by_margins(configure_geometry, toplevel->pending().margins);
+             configure_geometry = wf::clamp(configure_geometry, view_workarea);
++        } else
++        {
++            configure_geometry = wf::expand_geometry_by_margins(configure_geometry, toplevel->pending().margins);
+         }
+ 
+-        configure_geometry = wf::expand_geometry_by_margins(configure_geometry, toplevel->pending().margins);
+         set_geometry(configure_geometry);
+     }
+ 
+@@ -239,6 +246,7 @@
+             update_decorated();
+         });
+ 
++        wf::get_core().connect(&x11_plane_changed);
+         on_set_parent.connect(&xw->events.set_parent);
+         on_set_hints.connect(&xw->events.set_hints);
+         on_set_decorations.connect(&xw->events.set_decorations);
+@@ -269,7 +277,7 @@
+ 
+     void set_activated(bool active) override
+     {
+-        if (xw)
++        if (xw && wf::xwayland_is_running())
+         {
+             wlr_xwayland_surface_activate(xw, active);
+         }
+@@ -284,6 +292,7 @@
+ 
+     virtual void destroy() override
+     {
++        x11_plane_changed.disconnect();
+         on_set_parent.disconnect();
+         on_set_hints.disconnect();
+         on_set_decorations.disconnect();
+@@ -313,9 +322,8 @@
+         if ((xw->width > 0) && (xw->height > 0) && get_output())
+         {
+             /* Save geometry which the window has put itself in */
+-            wf::geometry_t save_geometry = {
+-                xw->x, xw->y, xw->width, xw->height
+-            };
++            wf::geometry_t save_geometry =
++                wf::xw::from_x11(toplevel->get_space(), {xw->x, xw->y, xw->width, xw->height});
+ 
+             /* Make sure geometry is properly visible on the view output */
+             save_geometry = wf::clamp(save_geometry, get_output()->workarea->get_workarea());
+@@ -347,11 +355,7 @@
+             xw->surface->current.height
+         };
+ 
+-        if (get_output())
+-        {
+-            desired_geometry = desired_geometry + -wf::origin(get_output()->get_layout_geometry());
+-        }
+-
++        desired_geometry = wf::xw::from_x11(toplevel->get_space(), desired_geometry);
+         wf::adjust_view_pending_geometry_on_start_map(this, desired_geometry, map_fs, map_maximized);
+         wf::get_core().tx_manager->schedule_object(toplevel);
+     }
+@@ -410,7 +414,7 @@
+     void set_minimized(bool minimized) override
+     {
+         wf::toplevel_view_interface_t::set_minimized(minimized);
+-        if (xw)
++        if (xw && wf::xwayland_is_running())
+         {
+             wlr_xwayland_surface_set_minimized(xw, minimized);
+         }
+@@ -424,11 +428,9 @@
+         if (wo)
+         {
+             wo->connect(&output_geometry_changed);
+-            toplevel->set_output_offset(wf::origin(wo->get_layout_geometry()));
+-        } else
+-        {
+-            toplevel->set_output_offset({0, 0});
+         }
++
++        toplevel->set_output(wo);
+     }
+ 
+     void handle_toplevel_state_changed(wf::toplevel_state_t old_state)
+--- a/src/view/xwayland/xwayland-toplevel.cpp
++++ b/src/view/xwayland/xwayland-toplevel.cpp
+@@ -1,10 +1,12 @@
+ #include "xwayland-toplevel.hpp"
++#include "xwayland-scaling.hpp"
+ #include "wayfire/core.hpp"
+ #include "wayfire/debug.hpp"
+ #include "wayfire/geometry.hpp"
+ #include <wayfire/txn/transaction-manager.hpp>
+ #include "../view-impl.hpp"
+ #include "wayfire/toplevel.hpp"
++#include <wayfire/output-layout.hpp>
+ 
+ #if WF_HAS_XWAYLAND
+ 
+@@ -24,6 +26,7 @@
+     });
+ 
+     on_xw_destroy.connect(&xw->events.destroy);
++    wf::get_core().output_layout->connect(&on_output_removed);
+ }
+ 
+ void wf::xw::xwayland_toplevel_t::set_main_surface(
+@@ -43,6 +46,8 @@
+             return;
+         }
+ 
++        const auto& now = main_surface->get_surface()->current;
++        set_client_size({now.width, now.height});
+         auto size = expand_dimensions_by_margins(get_current_xw_size(), _current.margins);
+         _pending.geometry.width    = size.width;
+         _current.geometry.width    = size.width;
+@@ -53,9 +58,22 @@
+     }
+ }
+ 
+-void wf::xw::xwayland_toplevel_t::set_output_offset(wf::point_t output_offset)
++void wf::xw::xwayland_toplevel_t::set_output(wf::output_t *output)
+ {
+-    this->output_offset = output_offset;
++    const bool same_output = (this->output == output);
++    this->output = output;
++    if (!output)
++    {
++        // Its screen is off or unplugged: the window stays as it is until it has an output again.
++        return;
++    }
++
++    get_space();
++    if (!std::exchange(space_changed, false) && same_output)
++    {
++        return;
++    }
++
+     if (pending().mapped)
+     {
+         // We want to reconfigure xwayland surfaces with output changes only if they are mapped.
+@@ -63,6 +81,76 @@
+         // position of the view yet (e.g. if it had never been mapped so far).
+         reconfigure_xwayland_surface();
+     }
++
++    if (is_rescaling() && current().mapped)
++    {
++        // Show the picture there is at the new scale until the client has drawn the next one. It may be waiting
++        // for a frame callback, which nothing else sends to a window that is covered or on another desktop.
++        apply_pending_state();
++        main_surface->send_frame_done(false);
++        await_client_size();
++    }
++}
++
++void wf::xw::xwayland_toplevel_t::set_client_size(wf::dimensions_t pixels)
++{
++    client_size = pixels;
++}
++
++// Asked for wherever the surface's size is about to be taken as the window's: Wayfire moves the windows of an
++// output whose scale has changed before their views hear of the change.
++const wf::xw::x11_space_t& wf::xw::xwayland_toplevel_t::get_space()
++{
++    const auto now = output ? x11_space(output) : space;
++    if (now == space)
++    {
++        return space;
++    }
++
++    const double old_scale = std::exchange(space, now).scale;
++    space_changed = true;
++    if ((space.scale != old_scale) && current().mapped && main_surface && main_surface->get_surface())
++    {
++        const auto& state = main_surface->get_surface()->current;
++        pixels_before_rescale = wf::dimensions_t{state.width, state.height};
++        await_client_size();
++    }
++
++    return space;
++}
++
++void wf::xw::xwayland_toplevel_t::await_client_size()
++{
++    rescale_timeout.set_timeout(500, [=] ()
++    {
++        // It keeps its size in pixels, so its logical size has changed instead. (Without an output it could not
++        // draw: set_output() waits anew.)
++        if (output && is_rescaling())
++        {
++            pixels_before_rescale.reset();
++            handle_surface_commit();
++        }
++    });
++}
++
++bool wf::xw::xwayland_toplevel_t::is_rescaling()
++{
++    get_space();
++    if (!pixels_before_rescale)
++    {
++        return false;
++    }
++
++    auto surface = main_surface ? main_surface->get_surface() : nullptr;
++    if (!surface || (wf::dimensions_t{surface->current.width, surface->current.height} != *pixels_before_rescale))
++    {
++        // Gone, or it has answered.
++        pixels_before_rescale.reset();
++        rescale_timeout.disconnect();
++        return false;
++    }
++
++    return true;
+ }
+ 
+ void wf::xw::xwayland_toplevel_t::request_native_size()
+@@ -74,8 +162,9 @@
+ 
+     if ((xw->size_hints->base_width > 0) && (xw->size_hints->base_height > 0))
+     {
+-        this->pending().geometry.width  = xw->size_hints->base_width;
+-        this->pending().geometry.height = xw->size_hints->base_height;
++        const auto size = size_from_x11(get_space(), {xw->size_hints->base_width, xw->size_hints->base_height});
++        this->pending().geometry.width  = size.width;
++        this->pending().geometry.height = size.height;
+         wf::get_core().tx_manager->schedule_object(this->shared_from_this());
+     }
+ }
+@@ -115,13 +204,13 @@
+         reconfigure_xwayland_surface();
+     }
+ 
+-    if (_pending.tiled_edges != _current.tiled_edges)
++    if ((_pending.tiled_edges != _current.tiled_edges) && xwayland_is_running())
+     {
+         wait_for_client = true;
+         wlr_xwayland_surface_set_maximized(xw, !!_pending.tiled_edges);
+     }
+ 
+-    if (_pending.fullscreen != _current.fullscreen)
++    if ((_pending.fullscreen != _current.fullscreen) && xwayland_is_running())
+     {
+         wait_for_client = true;
+         wlr_xwayland_surface_set_fullscreen(xw, _pending.fullscreen);
+@@ -139,13 +228,26 @@
+ 
+ void wf::xw::xwayland_toplevel_t::reconfigure_xwayland_surface()
+ {
+-    if (!xw)
++    if (!xw || !xwayland_is_running())
+     {
+         return;
+     }
+ 
+-    const wf::geometry_t configure =
+-        shrink_geometry_by_margins(_pending.geometry, _pending.margins) + output_offset;
++    const auto geometry = shrink_geometry_by_margins(_pending.geometry, _pending.margins);
++    wf::geometry_t configure = to_x11(get_space(), geometry);
++
++    // Several sizes in pixels are the same logical size. The one the client chose is as good as ours, and a
++    // client that insists on it would otherwise ask for it again and again.
++    const auto chosen = size_from_x11(space, client_size);
++    if ((chosen.width == geometry.width) && (geometry.width != space.logical.width))
++    {
++        configure.width = client_size.width;
++    }
++
++    if ((chosen.height == geometry.height) && (geometry.height != space.logical.height))
++    {
++        configure.height = client_size.height;
++    }
+ 
+     if ((configure.width <= 0) || (configure.height <= 0))
+     {
+@@ -183,7 +285,7 @@
+         }
+     }
+ 
+-    if (main_surface && main_surface->get_surface())
++    if (main_surface && main_surface->get_surface() && !is_rescaling())
+     {
+         wf::adjust_geometry_for_gravity(_committed,
+             expand_dimensions_by_margins(this->get_current_xw_size(), _committed.margins));
+@@ -238,13 +340,22 @@
+     }
+ 
+     auto toplevel_size = expand_dimensions_by_margins(get_current_xw_size(), current().margins);
+-    if (toplevel_size == wf::dimensions(current().geometry))
++    const bool rescaling = is_rescaling();
++    if ((toplevel_size == wf::dimensions(current().geometry)) || rescaling)
+     {
++        if (rescaling)
++        {
++            // Drawn at the old size still; it needs another callback for the new one.
++            main_surface->send_frame_done(false);
++        }
++
+         // Size did not change, there are no transactions going on - apply the new texture directly
+         apply_pending_state();
+         return;
+     }
+ 
++    const auto& now = main_surface->get_surface()->current;
++    set_client_size({now.width, now.height});
+     adjust_geometry_for_gravity(_pending, toplevel_size);
+     LOGC(VIEWS, "Client-initiated resize to geometry ", pending().geometry);
+     auto tx = wf::txn::transaction_t::create();
+@@ -289,17 +400,17 @@
+ 
+     auto surf = main_surface->get_surface();
+     wf::dimensions_t size = wf::dimensions_t{surf->current.width, surf->current.height};
+-    return size;
++    return size_from_x11(get_space(), size);
+ }
+ 
+ wf::dimensions_t wf::xw::xwayland_toplevel_t::get_min_size()
+ {
+     if (xw && xw->size_hints)
+     {
+-        return wf::dimensions_t{
++        return size_from_x11(get_space(), {
+             std::max(0, xw->size_hints->min_width),
+             std::max(0, xw->size_hints->min_height)
+-        };
++        });
+     }
+ 
+     return {0, 0};
+@@ -309,10 +420,10 @@
+ {
+     if (xw && xw->size_hints)
+     {
+-        return wf::dimensions_t{
++        return size_from_x11(get_space(), {
+             std::max(0, xw->size_hints->max_width),
+             std::max(0, xw->size_hints->max_height)
+-        };
++        });
+     }
+ 
+     return {0, 0};
+--- a/src/view/xwayland/xwayland-toplevel.hpp
++++ b/src/view/xwayland/xwayland-toplevel.hpp
+@@ -4,9 +4,13 @@
+ #include "wayfire/geometry.hpp"
+ #include "wayfire/util.hpp"
+ #include <memory>
++#include <optional>
++#include <wayfire/output.hpp>
++#include <wayfire/signal-definitions.hpp>
+ #include <wayfire/toplevel.hpp>
+ #include <wayfire/nonstd/wlroots-full.hpp>
+ #include <wayfire/unstable/wlr-surface-node.hpp>
++#include "xwayland-scaling.hpp"
+ 
+ #if WF_HAS_XWAYLAND
+ 
+@@ -33,7 +37,14 @@
+     wf::dimensions_t get_max_size() override;
+ 
+     void set_main_surface(std::shared_ptr<wf::scene::wlr_surface_node_t> main_surface);
+-    void set_output_offset(wf::point_t output_offset);
++    /** The output the window's geometry is relative to; call again when its place or scale has changed. */
++    void set_output(wf::output_t *output);
++
++    /** The size in pixels the client has asked for: it gets exactly that one, not the nearest logical size's. */
++    void set_client_size(wf::dimensions_t pixels);
++
++    /** How the window's geometry relates to the X11 plane; that of its last output while it has none. */
++    const x11_space_t& get_space();
+ 
+     wf::geometry_t calculate_base_geometry();
+ 
+@@ -51,7 +62,22 @@
+     wf::wl_idle_call idle_ready;
+ 
+     wlr_xwayland_surface *xw;
+-    wf::point_t output_offset = {0, 0};
++    wf::output_t *output = nullptr;
++
++    // When the scale changes the client is asked for the pixels that keep its logical size. Until it has drawn
++    // them its surface still has the old ones, which are not a size it chose.
++    x11_space_t space;
++    bool space_changed = false; // since set_output() last told the client
++    std::optional<wf::dimensions_t> pixels_before_rescale;
++    wf::wl_timer<false> rescale_timeout;
++    bool is_rescaling();
++    void await_client_size();
++    wf::dimensions_t client_size = {0, 0};
++
++    wf::signal::connection_t<wf::output_removed_signal> on_output_removed = [=] (wf::output_removed_signal *ev)
++    {
++        output = (output == ev->output) ? nullptr : output;
++    };
+     void handle_surface_commit();
+ 
+     void reconfigure_xwayland_surface();
+--- a/src/view/xwayland/xwayland-unmanaged-view.hpp
++++ b/src/view/xwayland/xwayland-unmanaged-view.hpp
+@@ -7,6 +7,7 @@
+ #include "wayfire/util.hpp"
+ #include "wayfire/view.hpp"
+ #include "xwayland-view-base.hpp"
++#include "xwayland-scaling.hpp"
+ #include <wayfire/render-manager.hpp>
+ #include <wayfire/scene-operations.hpp>
+ #include <wayfire/window-manager.hpp>
+@@ -100,16 +101,11 @@
+     void update_geometry_from_xsurface()
+     {
+         wf::scene::damage_node(get_root_node(), last_bounding_box);
+-        wf::point_t new_position = {xw->x, xw->y};
+ 
+         // Move to the correct output, if the xsurface has changed geometry
+-        wf::pointf_t midpoint = {xw->x + xw->width / 2.0, xw->y + xw->height / 2.0};
+-        wf::output_t *wo = wf::get_core().output_layout->get_output_coords_at(midpoint, midpoint);
+-
+-        if (wo)
+-        {
+-            new_position = new_position - wf::origin(wo->get_layout_geometry());
+-        }
++        wf::output_t *wo = wf::xw::x11_output_at(xw->x + xw->width / 2.0, xw->y + xw->height / 2.0);
++        const auto box   = wf::xw::from_x11(wf::xw::x11_space(wo), {xw->x, xw->y, xw->width, xw->height});
++        const wf::point_t new_position = wf::xw::on_whole_pixel(wo, wf::origin(box));
+ 
+         surface_root_node->set_offset(new_position);
+         if (wo != get_output())
+@@ -131,6 +127,17 @@
+ 
+     std::shared_ptr<wf::xwayland_unmanaged_view_node_t> surface_root_node;
+ 
++    wf::signal::connection_t<wf::xw::x11_plane_changed_signal> x11_plane_changed = [=] (auto)
++    {
++        if (is_mapped())
++        {
++            wf::scene::surface_state_t state;
++            state.merge_state(xw->surface);
++            main_surface->apply_state(std::move(state));
++            update_geometry_from_xsurface();
++        }
++    };
++
+   public:
+     wayfire_unmanaged_xwayland_view(wlr_xwayland_surface *xww) : wayfire_xwayland_view_internal_base(xww)
+     {
+@@ -140,6 +147,7 @@
+         role = wf::VIEW_ROLE_UNMANAGED;
+         on_set_geometry.set_callback([&] (void*) { update_geometry_from_xsurface(); });
+         on_set_geometry.connect(&xw->events.set_geometry);
++        wf::get_core().connect(&x11_plane_changed);
+         _initialize();
+     }
+ 
+@@ -188,6 +196,7 @@
+     void destroy() override
+     {
+         on_set_geometry.disconnect();
++        x11_plane_changed.disconnect();
+         wayfire_xwayland_view_internal_base::destroy();
+     }
+ 
+--- a/src/view/xwayland/xwayland-view-base.cpp
++++ b/src/view/xwayland/xwayland-view-base.cpp
+@@ -106,7 +106,7 @@
+ 
+ void wf::xwayland_view_base_t::ping()
+ {
+-    if (xw)
++    if (xw && xwayland_is_running())
+     {
+         wlr_xwayland_surface_ping(xw);
+     }
+@@ -114,7 +114,7 @@
+ 
+ void wf::xwayland_view_base_t::close()
+ {
+-    if (xw)
++    if (xw && xwayland_is_running())
+     {
+         wlr_xwayland_surface_close(xw);
+     }
+--- a/src/view/xwayland.cpp
++++ b/src/view/xwayland.cpp
+@@ -9,6 +9,7 @@
+ #include "wayfire/unstable/wlr-view-events.hpp"
+ #include "wayfire/util.hpp"
+ #include "xwayland/xwayland-helpers.hpp"
++#include "xwayland/xwayland-scaling.hpp"
+ #include "xwayland/xwayland-view-base.hpp"
+ #include "xwayland/xwayland-unmanaged-view.hpp"
+ #include "xwayland/xwayland-toplevel-view.hpp"
+@@ -233,6 +234,9 @@
+ 
+     on_xwayland_ready.set_callback([&] (void *data)
+     {
++        // First of all: the app that Xwayland was started for reads Xft.dpi as soon as it is let in, which is
++        // about now. load_basic_atoms() waits for several answers.
++        wf::xw::x11_plane_ready();
+         if (!wf::xw::load_basic_atoms(xwayland_handle->display_name))
+         {
+             LOGE("Failed to load Xwayland atoms.");
+@@ -252,6 +256,7 @@
+     {
+         on_xwayland_surface_created.connect(&xwayland_handle->events.new_surface);
+         on_xwayland_ready.connect(&xwayland_handle->events.ready);
++        wf::xw::init_x11_plane(xwayland_handle);
+     }
+ 
+ #endif
+@@ -264,6 +269,7 @@
+     {
+         on_xwayland_surface_created.disconnect();
+         on_xwayland_ready.disconnect();
++        wf::xw::fini_x11_plane();
+         wlr_xwayland_destroy(xwayland_handle);
+     }
+ 
+@@ -297,7 +303,7 @@
+ 
+     if (wlr_xwayland_surface *xwayland_surface = wlr_xwayland_surface_try_from_wlr_surface(surface))
+     {
+-        if (!xwayland_surface->override_redirect)
++        if (!xwayland_surface->override_redirect && xwayland_is_running())
+         {
+             wlr_xwayland_surface_restack(xwayland_surface, NULL, XCB_STACK_MODE_ABOVE);
+         }
+@@ -327,3 +333,14 @@
+     return -1;
+ #endif
+ }
++
++bool wf::xwayland_is_running()
++{
++#if WF_HAS_XWAYLAND
++    auto server = xwayland_handle ? xwayland_handle->server : nullptr;
++    return server && server->client && server->ready;
++#else
++
++    return false;
++#endif
++}

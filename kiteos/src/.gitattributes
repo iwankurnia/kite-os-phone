@@ -1,0 +1,48 @@
+# Text files are stored and checked out with Unix line endings on every
+# machine, Windows included (core.autocrlf=true would otherwise write CRLF,
+# which breaks shell scripts, shellcheck and the tests in Linux containers).
+* text=auto eol=lf
+
+# Patch files keep a diff's own spacing (a space before tab-indented
+# context lines, blank context lines); not whitespace errors.
+*.patch -whitespace
+
+# Kept byte for byte as upstream ships it (alsa-ucm-conf-cros, CRLF).
+packages/kite-chromebook/usr/share/kite/chromebook/alsa-ucm-conf-cros/ucm2/platforms/intel-sof/platform.conf -text
+
+# Binary files: never converted, never diffed as text.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.bmp binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.iso binary
+*.img binary
+*.qcow2 binary
+*.deb binary
+*.gz binary
+*.xz binary
+*.zst binary
+*.bz2 binary
+*.zip binary
+*.tar binary
+*.cpio binary
+*.pdf binary
+*.mp3 binary
+*.ogg binary
+*.oga binary
+*.wav binary
+*.mp4 binary
+*.webm binary
+*.bin binary
+*.fw binary
+*.ucode binary
+*.mo binary
+*.so binary
+*.o binary

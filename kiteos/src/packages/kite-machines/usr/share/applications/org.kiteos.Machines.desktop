@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name=Machines
+GenericName=Containers and virtual machines
+Comment=Run containers and virtual machines
+Keywords=docker;podman;container;containers;compose;image;volume;virtual;machine;vm;vmware;virtualbox;hyper-v;qemu;kvm;libvirt;windows;
+Exec=kite-machines
+Icon=kite-machines
+StartupWMClass=org.kiteos.Machines
+StartupNotify=true
+Categories=System;Emulator;Development;
+Terminal=false
+Actions=containers;vms;
+
+[Desktop Action containers]
+Name=Containers
+Exec=kite-machines containers
+
+[Desktop Action vms]
+Name=Virtual machines
+Exec=kite-machines vms

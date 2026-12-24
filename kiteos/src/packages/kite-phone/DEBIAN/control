@@ -1,0 +1,15 @@
+Package: kite-phone
+Version: 1.3.25
+Section: utils
+Priority: optional
+Architecture: amd64
+Maintainer: KiteOS builder <root@localhost>
+Depends: kite-shell (>= 2.1.50), python3, python3-gi, gir1.2-gtk-3.0, gir1.2-glib-2.0,
+ python3-qrcode, android-sdk-platform-tools-common, pkexec, libglib2.0-bin
+Description: KiteOS Phone: Android phone apps in windows
+ Opens the apps of an Android phone (11 or newer) in their own KiteOS
+ windows, with their names and icons on the taskbar and in Start. Pairs over
+ Wi-Fi with a QR code (Android 11 and newer; Android 17 reconnects by itself)
+ or by USB. Carries scrcpy and adb from scrcpy's own release (Debian's adb is
+ too old); a small helper app on the phone gives the app icons.
+ One phone at a time.

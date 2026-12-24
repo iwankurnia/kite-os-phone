@@ -1,0 +1,55 @@
+#!/bin/sh
+# kite-wifi-channels installed, updated, or a file under /usr/src changed
+# (a kernel's headers or linux-source arrived): KiteOS's copy of Intel's
+# Wi-Fi driver is built by DKMS for every kernel that has headers and does
+# not have it yet. A kernel it cannot be built for (source of another
+# version, Secure Boot without DKMS's key) keeps the kernel's own driver and
+# Wi-Fi keeps working; nothing here fails the installation.
+set -e
+MOD=kite-iwlwifi
+VER=1.0.0
+CONF=/etc/modprobe.d/kite-wifi-channels.conf
+# The country whose channel rules the card follows until the owner sets
+# another with kite-wifi-channels set.
+DEFAULT=US
+
+build_all() {
+    for dir in /lib/modules/*/; do
+        k=$(basename "$dir")
+        [ -e "$dir/build" ] || continue
+        if dkms status -m "$MOD" -v "$VER" -k "$k" 2>/dev/null | grep -q ': installed'; then
+            continue
+        fi
+        if dkms install -m "$MOD" -v "$VER" -k "$k" >/dev/null 2>&1; then
+            echo "kite-wifi-channels: KiteOS's Wi-Fi driver is built for kernel $k."
+        else
+            echo "kite-wifi-channels: not built for kernel $k; it keeps its own Wi-Fi driver ('kite-wifi-channels status' says why)." >&2
+        fi
+    done
+}
+
+case "$1" in
+    configure)
+        # module versions an older kite-wifi-channels added
+        for v in $(dkms status -m "$MOD" 2>/dev/null | sed -n 's#^[^/]*/\([^,:]*\)[,:].*#\1#p' | sort -u); do
+            [ "$v" = "$VER" ] || dkms remove -m "$MOD" -v "$v" --all >/dev/null 2>&1 || true
+        done
+        if ! dkms status -m "$MOD" -v "$VER" 2>/dev/null | grep -q .; then
+            dkms add -m "$MOD" -v "$VER" >/dev/null
+        fi
+        if [ ! -e "$CONF" ]; then
+            cat > "$CONF" <<CONF
+# KiteOS Wi-Fi channels (kite-wifi-channels): the country whose channel
+# rules the Intel Wi-Fi card uses instead of the one it works out itself.
+# Change it with: sudo kite-wifi-channels set XX   (or: set off)
+options iwlmvm kite_country=$DEFAULT
+CONF
+        fi
+        build_all
+        echo "kite-wifi-channels: the new channel rules apply after a restart, or now with 'sudo kite-wifi-channels apply'."
+        ;;
+    triggered)
+        build_all
+        ;;
+esac
+exit 0

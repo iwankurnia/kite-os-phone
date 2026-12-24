@@ -1,0 +1,23 @@
+Description: A screen plugged in as the settings are read again does not end the session
+ At every reload of the settings the pointer's theme is loaded anew. The old one
+ was freed at once, but the cursor kept it until the next idle; a screen that
+ came or changed in the same turn of the event loop loaded its cursor from the
+ freed theme, and the session was gone. The shell writes the settings whenever
+ the screens change, so the two do come together. Now the cursor lets go of the
+ old theme first; it gets its picture from the new one on that idle, as before.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-24
+
+--- a/src/core/seat/cursor.cpp
++++ b/src/core/seat/cursor.cpp
+@@ -120,6 +120,9 @@
+ 
+     if (xcursor)
+     {
++        /* The cursor still has it, and gets the new one only on the next idle: a screen that comes before that would
++         * load its cursor from the freed one. */
++        wlr_cursor_unset_image(cursor);
+         wlr_xcursor_manager_destroy(xcursor);
+     }
+ 

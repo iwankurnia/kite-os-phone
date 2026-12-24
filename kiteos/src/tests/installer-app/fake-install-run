@@ -1,0 +1,171 @@
+#!/usr/bin/python3
+"""A stand-in for kite-install-run (the installer's back end) that touches
+no disk: the installer app's tests point KITE_INSTALL_RUN at it.
+
+  fake-install-run probe          the computer of KITE_FAKE_PROBE:
+                                  empty, windows, room, luks, bitlocker, two, small,
+                                  none
+  fake-install-run run PLAN.json  writes down what it was given (argv, the
+                                  plan, stdin) in KITE_FAKE_OUT, then prints
+                                  the steps as the real one does; DONE, or
+                                  FAILED at the step KITE_FAKE_FAIL names
+
+KITE_FAKE_DELAY: seconds between lines (default 0).
+"""
+import json
+import os
+import shutil
+import sys
+import time
+
+GIB = 1024 ** 3
+GB = 1000 ** 3
+MIB = 1024 ** 2
+MIN = 20 * GIB
+LIVE = {"path": "/dev/sdz", "model": "SanDisk Ultra", "size": 32 * GB, "transport": "usb",
+        "removable": True, "live_medium": True, "table": "dos",
+        "partitions": [{"path": "/dev/sdz1", "number": 1, "start": MIB, "size": 3 * GB, "fstype": "iso9660",
+                        "label": "KiteOS", "esp": False, "os": None, "used": None}],
+        "free": [], "alongside": [], "targets": []}
+
+
+def empty_disk(path="/dev/sda", model="QEMU HARDDISK", size=64 * GIB, transport="sata"):
+    free = size - 2 * MIB
+    return {"path": path, "model": model, "size": size, "transport": transport, "removable": False,
+            "live_medium": False, "table": None, "partitions": [], "blocker": None, "reason": None,
+            "sector_size": 512, "ssd": transport != "sata", "esp": None,
+            "free": [{"start": MIB, "size": free}], "alongside": [],
+            "targets": [{"kind": "free", "start": MIB, "size": free, "fstype": None, "os": None,
+                         "blocker": None}]}
+
+
+def windows_disk(blocker=None):
+    size = 512110190592
+    p = "/dev/nvme0n1p"
+    win = 412 * GB
+    fstype = "BitLocker" if blocker == "bitlocker" else "ntfs"
+    parts = [
+        {"path": p + "1", "number": 1, "start": MIB, "size": 100 * MIB, "fstype": "vfat", "label": "SYSTEM",
+         "esp": True, "os": None, "used": 32 * MIB},
+        {"path": p + "2", "number": 2, "start": 101 * MIB, "size": 16 * MIB, "fstype": None, "label": None,
+         "esp": False, "os": None, "used": None},
+        {"path": p + "3", "number": 3, "start": 117 * MIB, "size": win, "fstype": fstype, "label": "Windows",
+         "esp": False, "os": "Windows 11", "used": None if blocker == "bitlocker" else 216 * GB},
+        {"path": p + "4", "number": 4, "start": 117 * MIB + win, "size": 750 * MIB, "fstype": "ntfs",
+         "label": "Recovery", "esp": False, "os": None, "used": 520 * MIB},
+    ]
+    rest = size - (117 * MIB + win + 750 * MIB) - MIB
+    for part in parts:
+        part.update(uuid="%08x-0000-4000-8000-%012x" % (part["number"], part["start"]), mountpoint=None,
+                    type="C12A7328-F81F-11D2-BA4B-00A0C93EC93B" if part["esp"] else
+                    "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7")
+    return {"path": "/dev/nvme0n1", "model": "Samsung SSD 980 512GB", "size": size, "transport": "nvme",
+            "removable": False, "live_medium": False, "table": "gpt", "partitions": parts,
+            "blocker": None, "reason": None, "sector_size": 512, "ssd": True, "esp": p + "1",
+            "free": [{"start": 117 * MIB + win + 750 * MIB, "size": rest}] if rest > MIB else [],
+            "alongside": [{"partition": p + "3", "os": "Windows 11", "kite_min": MIN,
+                           "kite_max": 0 if blocker == "bitlocker" else 176 * GB, "blocker": blocker}],
+            "targets": [
+                {"kind": "partition", "path": p + "3", "size": win, "fstype": fstype, "os": "Windows 11",
+                 "blocker": None},
+                {"kind": "partition", "path": p + "4", "size": 750 * MIB, "fstype": "ntfs", "os": None,
+                 "blocker": "too-small"},
+                {"kind": "free", "start": 117 * MIB + win + 750 * MIB, "size": rest, "fstype": None,
+                 "os": None, "blocker": None if rest >= MIN else "too-small"}]}
+
+
+def probe(kind):
+    base = {"firmware": "uefi", "secure_boot": False, "ram": 4 * GIB, "min_size": MIN}
+    if kind == "empty":
+        disks = [empty_disk(), LIVE]
+    elif kind == "windows":
+        disks = [windows_disk(), LIVE]
+        base["secure_boot"] = True
+    elif kind == "room":                # 100 GiB already taken off Windows, in Windows itself
+        disks = [windows_disk(), LIVE]
+        d, gap = disks[0], 100 * GIB
+        c = d["partitions"][2]
+        c["size"] -= gap
+        d["free"].insert(0, {"start": c["start"] + c["size"], "size": gap})
+        d["alongside"][0]["gap"] = gap
+    elif kind == "luks":
+        disks = [windows_disk(), LIVE]
+        d = disks[0]
+        d["alongside"] = []
+        d["partitions"] = [d["partitions"][0], dict(d["partitions"][2], fstype="crypto_LUKS", label=None, os=None,
+                                                    used=None)]
+        d["targets"] = [dict(d["targets"][0], fstype="crypto_LUKS", os=None)]
+    elif kind == "bitlocker":
+        disks = [windows_disk("bitlocker"), LIVE]
+        base["secure_boot"] = True
+    elif kind == "two":
+        disks = [windows_disk(), empty_disk("/dev/sda", "WDC WD10EZEX", 1000204886016), LIVE]
+    elif kind == "small":
+        disks = [empty_disk("/dev/mmcblk0", "DA4032", 16 * GB, "mmc"), LIVE]
+        base["firmware"] = "bios"
+    elif kind == "none":
+        disks = [LIVE]
+    else:
+        print("fake-install-run: no such computer %s" % kind, file=sys.stderr)
+        return 1
+    print(json.dumps(dict(base, disks=disks)))
+    return 0
+
+
+STEPS = (("partition", "Making room on the disk"), ("format", "Formatting the new partitions"),
+         ("mount", "Mounting the new system"), ("copy", "Copying KiteOS"),
+         ("keyfile", "Adding the start-up key"), ("fstab", "Writing the list of disks"),
+         ("identity", "Giving the computer its own identity"), ("sources", "Setting up the update sources"),
+         ("hibernate", "Setting up hibernation"), ("bootloader", "Installing the start-up menu"),
+         ("cleanup", "Removing what only the USB stick needs"), ("drivers", "Keeping the drivers this computer uses"),
+         ("signin", "Face and fingerprint sign-in"), ("initramfs", "Making the start-up image"),
+         ("finish", "Finishing"), ("setup", "Preparing the first-start setup"), ("unmount", "Unmounting"))
+
+
+def run(args):
+    out = os.environ.get("KITE_FAKE_OUT")
+    delay = float(os.environ.get("KITE_FAKE_DELAY", "0"))
+    fail = os.environ.get("KITE_FAKE_FAIL", "")
+    if not args:
+        print("fake-install-run: run needs a plan", file=sys.stderr)
+        return 2
+    with open(args[0], encoding="utf-8") as f:
+        plan = json.load(f)
+    first = sys.stdin.readline() if plan.get("encrypt") else ""
+    rest = sys.stdin.read()
+    if out:
+        os.makedirs(out, exist_ok=True)
+        shutil.copy(args[0], os.path.join(out, "plan.json"))
+        with open(os.path.join(out, "argv"), "w", encoding="utf-8") as f:
+            f.write("\n".join(sys.argv) + "\n")
+        with open(os.path.join(out, "stdin"), "w", encoding="utf-8") as f:
+            f.write(first + rest)
+        with open(os.path.join(out, "plan-mode"), "w", encoding="utf-8") as f:
+            f.write("%o\n" % (os.stat(args[0]).st_mode & 0o777))
+    steps = [s for s in STEPS if s[0] != "keyfile" or plan.get("encrypt")]
+    for i, (ident, words) in enumerate(steps):
+        print("STEP %s %s" % (ident, words), flush=True)
+        print("LOG running %s" % ident, flush=True)
+        if ident == fail:
+            print("cp: error writing '/target/usr/lib/x': No space left on device", flush=True)
+            print("FAILED %s Copying KiteOS failed: the disk is full." % ident, flush=True)
+            return 1
+        print("PROGRESS %.3f" % ((i + 1) / len(steps)), flush=True)
+        time.sleep(delay)
+    print("DONE", flush=True)
+    return 0
+
+
+def main(argv):
+    if not argv:
+        print(__doc__.strip())
+        return 2
+    if argv[0] == "probe":
+        return probe(os.environ.get("KITE_FAKE_PROBE", "windows"))
+    if argv[0] == "run":
+        return run(argv[1:])
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

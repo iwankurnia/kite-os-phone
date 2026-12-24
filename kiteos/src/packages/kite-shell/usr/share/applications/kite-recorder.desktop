@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Sound Recorder
+GenericName=Voice recorder
+Comment=Record sound from a microphone
+Exec=kite-recorder
+Icon=kite-recorder
+Terminal=false
+StartupNotify=true
+StartupWMClass=kite-recorder
+Categories=AudioVideo;Audio;Recorder;
+Keywords=voice;memo;microphone;record;audio;dictation;

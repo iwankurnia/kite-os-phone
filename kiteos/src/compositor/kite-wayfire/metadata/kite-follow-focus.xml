@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-follow-focus">
+		<_short>KiteOS focus follows the mouse</_short>
+		<_long>The window under the pointer gets the keyboard once the pointer rests on it. Shell menus and panels are left alone. Nothing runs while the pointer is still.</_long>
+		<category>Window Management</category>
+		<option name="delay" type="int">
+			<_short>Delay</_short>
+			<_long>How long the pointer rests on a window before it gets the keyboard, in milliseconds.</_long>
+			<default>250</default>
+			<min>0</min>
+			<max>2000</max>
+		</option>
+		<option name="raise" type="bool">
+			<_short>Bring to the front</_short>
+			<_long>Also bring the window to the front.</_long>
+			<default>false</default>
+		</option>
+	</plugin>
+</wayfire>

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Preview
+GenericName=Picture and PDF Viewer
+Comment=Look at pictures and PDFs, mark them up, crop, resize, rearrange pages and export
+Exec=kite-preview %F
+Icon=kite-preview
+Terminal=false
+StartupNotify=true
+StartupWMClass=kite-preview
+Categories=Graphics;Viewer;Office;
+Keywords=photo;picture;image;gallery;pdf;document;viewer;markup;annotate;crop;resize;convert;
+MimeType=image/jpeg;image/png;image/gif;image/webp;image/bmp;image/tiff;image/svg+xml;image/x-icon;image/avif;image/x-portable-pixmap;application/pdf;

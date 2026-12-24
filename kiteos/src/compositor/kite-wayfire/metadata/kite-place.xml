@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-place">
+		<_short>KiteOS window guard</_short>
+		<_long>Keeps every window's title bar on screen: windows too big for the screen are fitted when they open, and no window's top goes above the work area.</_long>
+		<category>Window Management</category>
+		<option name="keep_visible" type="int">
+			<_short>Width kept on screen</_short>
+			<_long>How much of a window's width, in pixels, always stays inside the work area.</_long>
+			<default>100</default>
+			<min>1</min>
+			<max>1000</max>
+		</option>
+		<option name="whole_pixels" type="bool">
+			<_short>Windows on whole screen pixels</_short>
+			<_long>At a scale such as 125 %, puts a window (by at most 2 pixels) where its picture starts and ends on whole screen pixels, so that its text is as sharp as the app drew it.</_long>
+			<default>true</default>
+		</option>
+	</plugin>
+</wayfire>

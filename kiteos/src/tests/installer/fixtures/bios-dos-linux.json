@@ -1,0 +1,240 @@
+{
+ "firmware": "bios",
+ "secure_boot": false,
+ "meminfo": "MemTotal:        3866212 kB\nMemFree:          100000 kB\n",
+ "findmnt": "/dev/sdb1\n",
+ "ntfsresize": {},
+ "dumpe2fs": {
+  "/dev/sda1": "dumpe2fs 1.47.2 (1-Jan-2025)\nFilesystem volume name:   <none>\nFilesystem UUID:          0d5e0b8e-1c1f-4b55-9a77-2f5d3b1e9a01\nFilesystem features:      has_journal ext_attr resize_inode dir_index filetype extent 64bit flex_bg sparse_super large_file huge_file dir_nlink extra_isize metadata_csum\nFilesystem state:         clean\nBlock count:              120000000\nFree blocks:              107000000\nBlock size:               4096\n"
+ },
+ "resize2fs": {
+  "/dev/sda1": "resize2fs 1.47.2 (1-Jan-2025)\nEstimated minimum size of the filesystem: 13500000\n"
+ },
+ "inside": {
+  "/dev/sda1": {
+   "os": "Debian GNU/Linux 12 (bookworm)",
+   "windows_boot": false,
+   "used": 53248000000,
+   "free": 438272000000
+  }
+ },
+ "lsblk": {
+  "blockdevices": [
+   {
+    "path": "/dev/sda",
+    "pkname": null,
+    "name": "sda",
+    "type": "disk",
+    "size": 500107862016,
+    "model": "ST500LM021-1KJ152",
+    "tran": "sata",
+    "rm": false,
+    "ro": false,
+    "rota": true,
+    "pttype": "dos",
+    "fstype": null,
+    "label": null,
+    "uuid": null,
+    "parttype": null,
+    "partlabel": null,
+    "partn": null,
+    "log-sec": 512,
+    "mountpoint": null,
+    "start": null,
+    "children": [
+     {
+      "path": "/dev/sda1",
+      "pkname": "sda",
+      "name": "sda1",
+      "type": "part",
+      "size": 491520000000,
+      "model": null,
+      "tran": "sata",
+      "rm": false,
+      "ro": false,
+      "rota": true,
+      "pttype": "dos",
+      "fstype": "ext4",
+      "label": null,
+      "uuid": "0d5e0b8e-1c1f-4b55-9a77-2f5d3b1e9a01",
+      "parttype": "0x83",
+      "partlabel": null,
+      "partn": 1,
+      "log-sec": 512,
+      "mountpoint": null,
+      "start": 2048
+     },
+     {
+      "path": "/dev/sda2",
+      "pkname": "sda",
+      "name": "sda2",
+      "type": "part",
+      "size": 1024,
+      "model": null,
+      "tran": "sata",
+      "rm": false,
+      "ro": false,
+      "rota": true,
+      "pttype": "dos",
+      "fstype": null,
+      "label": null,
+      "uuid": null,
+      "parttype": "0x5",
+      "partlabel": null,
+      "partn": 2,
+      "log-sec": 512,
+      "mountpoint": null,
+      "start": 960002048
+     },
+     {
+      "path": "/dev/sda5",
+      "pkname": "sda",
+      "name": "sda5",
+      "type": "part",
+      "size": 8585764864,
+      "model": null,
+      "tran": "sata",
+      "rm": false,
+      "ro": false,
+      "rota": true,
+      "pttype": "dos",
+      "fstype": "swap",
+      "label": null,
+      "uuid": "9b1f3c3e-7a51-4c1c-8f3e-1c2d3e4f5a6b",
+      "parttype": "0x82",
+      "partlabel": null,
+      "partn": 5,
+      "log-sec": 512,
+      "mountpoint": null,
+      "start": 960004096
+     }
+    ]
+   },
+   {
+    "path": "/dev/sdb",
+    "pkname": null,
+    "name": "sdb",
+    "type": "disk",
+    "size": 15376318464,
+    "model": "Cruzer Blade",
+    "tran": "usb",
+    "rm": true,
+    "ro": false,
+    "rota": false,
+    "pttype": "dos",
+    "fstype": null,
+    "label": null,
+    "uuid": null,
+    "parttype": null,
+    "partlabel": null,
+    "partn": null,
+    "log-sec": 512,
+    "mountpoint": null,
+    "start": null,
+    "children": [
+     {
+      "path": "/dev/sdb1",
+      "pkname": "sdb",
+      "name": "sdb1",
+      "type": "part",
+      "size": 3188719616,
+      "model": null,
+      "tran": "usb",
+      "rm": true,
+      "ro": false,
+      "rota": false,
+      "pttype": "dos",
+      "fstype": "iso9660",
+      "label": "KiteOS",
+      "uuid": "2026-12-20-10-00-00-00",
+      "parttype": "0x0",
+      "partlabel": null,
+      "partn": 1,
+      "log-sec": 512,
+      "mountpoint": "/run/live/medium",
+      "start": 0
+     },
+     {
+      "path": "/dev/sdb2",
+      "pkname": "sdb",
+      "name": "sdb2",
+      "type": "part",
+      "size": 5242880,
+      "model": null,
+      "tran": "usb",
+      "rm": true,
+      "ro": false,
+      "rota": false,
+      "pttype": "dos",
+      "fstype": "vfat",
+      "label": "KiteOS",
+      "uuid": "1A2B-3C4D",
+      "parttype": "0xef",
+      "partlabel": null,
+      "partn": 2,
+      "log-sec": 512,
+      "mountpoint": null,
+      "start": 1236
+     }
+    ]
+   }
+  ]
+ },
+ "sfdisk": {
+  "/dev/sda": {
+   "partitiontable": {
+    "label": "dos",
+    "id": "0x4f3c2b1a",
+    "device": "/dev/sda",
+    "unit": "sectors",
+    "sectorsize": 512,
+    "partitions": [
+     {
+      "node": "/dev/sda1",
+      "start": 2048,
+      "size": 960000000,
+      "type": "83",
+      "bootable": true
+     },
+     {
+      "node": "/dev/sda2",
+      "start": 960002048,
+      "size": 16771120,
+      "type": "5"
+     },
+     {
+      "node": "/dev/sda5",
+      "start": 960004096,
+      "size": 16769072,
+      "type": "82"
+     }
+    ]
+   }
+  },
+  "/dev/sdb": {
+   "partitiontable": {
+    "label": "dos",
+    "id": "0x6a1d3c2e",
+    "device": "/dev/sdb",
+    "unit": "sectors",
+    "sectorsize": 512,
+    "partitions": [
+     {
+      "node": "/dev/sdb1",
+      "start": 0,
+      "size": 6227968,
+      "type": "0",
+      "bootable": true
+     },
+     {
+      "node": "/dev/sdb2",
+      "start": 1236,
+      "size": 10240,
+      "type": "ef"
+     }
+    ]
+   }
+  }
+ },
+ "blkid": "DEVNAME=/dev/sda1\nUUID=0d5e0b8e-1c1f-4b55-9a77-2f5d3b1e9a01\nBLOCK_SIZE=4096\nTYPE=ext4\nPARTUUID=4f3c2b1a-01\n\nDEVNAME=/dev/sda2\nPTTYPE=dos\nPARTUUID=4f3c2b1a-02\n\nDEVNAME=/dev/sda5\nUUID=9b1f3c3e-7a51-4c1c-8f3e-1c2d3e4f5a6b\nTYPE=swap\nPARTUUID=4f3c2b1a-05\n\nDEVNAME=/dev/sdb1\nUUID=2026-12-20-10-00-00-00\nLABEL=KiteOS\nTYPE=iso9660\nPTTYPE=dos\n\nDEVNAME=/dev/sdb2\nSEC_TYPE=msdos\nLABEL_FATBOOT=KiteOS\nLABEL=KiteOS\nUUID=1A2B-3C4D\nBLOCK_SIZE=512\nTYPE=vfat\n\n"
+}
