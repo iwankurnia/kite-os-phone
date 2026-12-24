@@ -10,6 +10,7 @@ OUT=$T/out/release
 # shellcheck source=/dev/null
 . "$T/kiteos/version.conf"
 [ -f "$IN/boot.img" ] || { echo "pack: no boot image" >&2; exit 1; }
+grep -q '^development key: yes' "$IN/report.txt" && { echo "pack: this image lets a key in; it is not for passing on" >&2; exit 1; }
 mkdir -p "$OUT"
 cp "$IN/boot.img" "$IN/report.txt" "$IN/packages.txt" "$OUT/"
 zstd -q -T0 -12 -f "$IN/rootfs.img" -o "$OUT/rootfs.img.zst"

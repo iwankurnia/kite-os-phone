@@ -13,8 +13,8 @@ where the owner reviews it; it is removed here once a release has it. None chang
 | 0006 GTK 4 with cairo on the Mali-G71 | A line in the table of graphics chips |
 
 Not done here, for the owner to decide: `kite-update` on a phone. A release has no arm64 packages and its kite-shell
-lacks these patches, so the image points `/etc/kite/update.conf` at this repository, which is private: the phone finds
-no KiteOS updates until there is a public place for its packages. Debian's security updates install as on a laptop.
+lacks these patches, so the image points `/etc/kite/update.conf` at this repository, which has no releases: the phone
+finds no KiteOS updates until it does. Debian's security updates install as on a laptop.
 
 To change a patch: clone kite-os at the tag, `git am kite-os-patches/*.patch`, commit, then
 `git format-patch --zero-commit -N -o .../kite-os-patches <tag>` and raise `PHONE_REVISION`.

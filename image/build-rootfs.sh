@@ -7,7 +7,8 @@
 #   KITEOS_SRC=folder          KiteOS's patched source (default work/kite-os)
 #   KITE_DEV=1                 the development image: ssh over the USB cable
 #   KITE_DEV_SSH_KEY="ssh-..." the public key that may come in (without it:
-#                              nobody until `kite-dev-key add` on the phone)
+#                              nobody until `kite-dev-key add` on the phone);
+#                              for a private build, never in GitHub Actions
 # Makes out/image/<device>[-dev]/rootfs.img, a report and a list of packages.
 set -euo pipefail
 T=$(cd "$(dirname "$0")/.." && pwd)
@@ -144,6 +145,7 @@ run dpkg-query -W -f='${Installed-Size}\t${Package}\t${Version}\n' | sort -nr > 
 used=$(du -sm --one-file-system "$ROOT" | cut -f1)
 {
 	echo "KiteOS $KITEOS_TAG for $VARIANT, Debian $(cat "$ROOT/etc/debian_version")"
+	[ -z "${KITE_DEV:-}" ] || echo "development key: ${KITE_DEV_SSH_KEY:+yes}"
 	echo "packages: $(wc -l < "$OUT/packages.txt")"
 	echo "files: $used MiB"
 	echo "largest (KiB):"

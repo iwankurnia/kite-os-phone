@@ -2,7 +2,8 @@ name: Image
 # KiteOS for the phone: its packages for arm64, the start-up image, the root
 # file system, and a test of both in QEMU. The images themselves are only kept
 # when asked for (upload), as they are large; the boot image needs a finished
-# build of the Kernel workflow.
+# build of the Kernel workflow. Everything here can be seen by anyone: no key
+# goes into a development image here (kite-dev-key adds one on the phone).
 on:
   push:
     paths: ['kiteos/**', 'kite-os-patches/**', 'packages/**', 'image/**', 'devices/*/package/**', 'tests/**',
@@ -11,7 +12,6 @@ on:
     inputs:
       device: {description: Device folder, default: samsung-jackpotlte}
       dev: {description: 'Development image (ssh over the USB cable)', type: boolean, default: false}
-      ssh_key: {description: 'Public ssh key for the development image', default: ''}
       upload: {description: Keep the images for a day, type: boolean, default: false}
 concurrency:
   group: image-${{ github.ref }}
@@ -92,7 +92,6 @@ jobs:
       - name: Root file system
         env:
           KITE_DEV: ${{ inputs.dev && '1' || '' }}
-          KITE_DEV_SSH_KEY: ${{ inputs.ssh_key }}
         run: |
           kiteos/source.sh work/kite-os
           image/build-rootfs.sh "$DEVICE"
