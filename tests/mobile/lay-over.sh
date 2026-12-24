@@ -14,6 +14,7 @@ glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
 gtk-update-icon-cache -q -f /usr/share/icons/KiteOS || true
 python3 -m compileall -q /usr/lib/kite/ui /usr/lib/kite/mobile /usr/lib/kite/apps /usr/lib/kite/shell || true
 chmod 755 /home/kite
+usermod -c 'Alex Morgan' kite          # a made-up person
 program=inside.py
 if [ "${1:-}" = --perf ]; then program=perf.py; shift; fi
 exec setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 \

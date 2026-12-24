@@ -46,7 +46,8 @@ def read_screens(names):
     for file in sorted(os.listdir(os.path.join(HERE, "screens"))):
         if not file.endswith(".screen"):
             continue
-        screen = {"name": file[:-7], "steps": [], "allow": [], "variants": ["light", "dark", "text160"], "size": None}
+        screen = {"name": file[:-7], "steps": [], "allow": [], "variants": ["light", "dark", "text160"], "size": None,
+                  "env": {}}
         with open(os.path.join(HERE, "screens", file), encoding="utf-8") as f:
             for number, line in enumerate(f, 1):
                 line = line.strip()
@@ -57,6 +58,9 @@ def read_screens(names):
                     screen["steps"].append(value)
                 elif key == "allow":
                     screen["allow"].append(value)
+                elif key == "env":                      # NAME=VALUE; $HOME is the test's own
+                    name, _, told = value.partition("=")
+                    screen["env"][name] = told
                 elif key == "variants":
                     screen["variants"] = value.split()
                 elif key in ("run", "settle", "size", "setup"):
@@ -128,6 +132,7 @@ class Session:
         bus = subprocess.run(["dbus-daemon", "--session", "--fork", "--print-address=1", "--print-pid=1"], env=self.env,
                              stdout=subprocess.PIPE, text=True, check=True).stdout.split()
         self.env["DBUS_SESSION_BUS_ADDRESS"], self.bus = bus[0], int(bus[1])
+        self.env["DBUS_SYSTEM_BUS_ADDRESS"] = bus[0]    # made-up services (data/fakebus.py), else nobody answers
         self.start(["wayfire", "-c", config])
         self.wait(lambda: os.path.exists(run + "/wayland-1") and os.path.exists(run + "/wayfire.sock"), 15,
                   "Wayfire did not start")
@@ -215,9 +220,9 @@ class Session:
             f.write(kept.replace("[org/gnome/desktop/interface]\n",
                                  "[org/gnome/desktop/interface]\ntext-scaling-factor=%.2f\n" % text))
 
-    def app(self, command):
+    def app(self, command, env=None):
         """Start COMMAND (a Python program is given the probe) -> App."""
-        return App(self, command)
+        return App(self, command, {k: v.replace("$HOME", self.home) for k, v in (env or {}).items()})
 
     def close(self):
         self.ipc.close()
@@ -256,7 +261,7 @@ def python_of(program):
 class App:
     count = 0
 
-    def __init__(self, session, command):
+    def __init__(self, session, command, env):
         App.count += 1
         self.session = session
         self.path = os.path.join(session.dir, "probe-%d" % App.count)
@@ -265,7 +270,8 @@ class App:
         if program is None:
             raise RuntimeError("no program %s" % words[0])
         program = python_of(program)
-        self.child = session.start(["python3", os.path.join(HERE, "probe.py"), program, *words[1:]], KITE_PROBE=self.path)
+        self.child = session.start(["python3", os.path.join(HERE, "probe.py"), program, *words[1:]], KITE_PROBE=self.path,
+                                   **env)
         self.socket = socket.socket(socket.AF_UNIX)
 
         def connected():
@@ -367,7 +373,7 @@ def shoot(screen, out):
                 if screen.get("setup"):
                     subprocess.run(screen["setup"], shell=True, check=True, env=session.env, cwd=session.home,
                                    stdout=session.log, stderr=session.log)
-                app = session.app(screen["run"])
+                app = session.app(screen["run"], screen["env"])
                 app.quiet(int(screen.get("settle", 0)))
                 for line in screen["steps"]:
                     step(session, app, line)

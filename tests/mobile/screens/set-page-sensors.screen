@@ -1,0 +1,7 @@
+run = kite-settings sensors
+setup = python3 /repo/tests/mobile/data/phone.py
+env = KITE_SYS=$HOME/fake/sys
+env = KITE_BACKLIGHT_DIR=$HOME/fake/sys/class/backlight/panel
+env = KITE_UPDATES_STATE=$HOME/fake/updates.json
+env = KITE_UPDATE_CONF=$HOME/fake/update.conf
+settle = 500
