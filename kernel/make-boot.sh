@@ -2,6 +2,7 @@
 # Pack out/<device>/{Image,device.dtb} and an initramfs into the image the
 # phone's boot partition takes. Flashes nothing.
 # Usage: kernel/make-boot.sh <device> <initramfs> [output]
+#   KITE_DEV=1   the kernel's messages on the screen (needs fdtput, of dtc)
 set -euo pipefail
 T=$(cd "$(dirname "$0")/.." && pwd)
 DEVICE=${1:?usage: make-boot.sh <device> <initramfs> [output]}
@@ -24,6 +25,12 @@ mkdir -p "$U/blob"
 cp "$OUT/Image" "$U/blob/Image"
 cp "$OUT/device.dtb" "$U/blob/dtb"
 cp "$INITRAMFS" "$U/blob/ramdisk"
+if [ -n "${KITE_DEV:-}" ]; then
+	# What the kernel does is on the screen, from its first second: the only
+	# witness when it stops before the start-up image. The last of "quiet" and
+	# "loglevel" counts.
+	fdtput -t s "$U/blob/dtb" /chosen bootargs "$(fdtget "$U/blob/dtb" /chosen bootargs) loglevel=7"
+fi
 make -C "$U" -s ARCH=aarch64 CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}" "$UNILOADER_DEFCONFIG"
 make -C "$U" -s ARCH=aarch64 CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}" -j"$(nproc)"
 # Ubuntu 24.04 packages mkbootimg without its "gki" module, which it imports

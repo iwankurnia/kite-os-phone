@@ -8,8 +8,10 @@
 # Kernel command line:
 #   kite.root=NAME   the partition KiteOS is on (USERDATA)
 #   kite.rescue      straight to the rescue mode
+#   kite.careful     without everything the phone can do without (careful())
 #
 # Buttons: volume up is the first choice of a screen, volume down the second.
+# Volume up, pressed again and again while the phone starts: the rescue mode.
 /bin/busybox mkdir -p /proc /sys /dev /run /tmp /sysroot /etc /bin /sbin /usr/bin /usr/sbin
 /bin/busybox --install -s
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -24,6 +26,8 @@ mount -t tmpfs -o nosuid,nodev,mode=0755 tmpfs /run
 ROOT_NAME=USERDATA
 ROOT_DEV=
 RESCUE=
+CAREFUL=
+LISTENER=
 STATE=/sysroot/var/lib/kite/boot
 SCREEN=/dev/tty0
 ADDRESS=172.16.42.1
@@ -35,6 +39,7 @@ for word in $(cat /proc/cmdline); do
 	case $word in
 		kite.root=*) ROOT_NAME=${word#*=} ;;
 		kite.rescue) RESCUE=1 ;;
+		kite.careful) CAREFUL=1 ;;
 	esac
 done
 
@@ -58,7 +63,7 @@ buttons() { # the input device with the volume buttons
 	return 1
 }
 
-choose() { # seconds -> "up", "down" or "" when nobody pressed one in time
+pressed() { # seconds -> "up", "down" or "" when nobody pressed one in time
 	device=$(buttons) || { sleep "$1"; return; }
 	end=$(($(cut -d. -f1 /proc/uptime) + $1))
 	while left=$((end - $(cut -d. -f1 /proc/uptime))); [ "$left" -gt 0 ]; do
@@ -69,6 +74,33 @@ choose() { # seconds -> "up", "down" or "" when nobody pressed one in time
 			????????????????????????????????0100720001000000) echo down; return ;;
 		esac
 	done
+}
+
+# Volume up during the start. Listened to beside everything else, so that it costs no
+# time, until a screen asks something: that press is an answer. Holding it down is
+# not enough: the kernel tells of a button once, long before this runs.
+listen() {
+	(
+		i=0
+		until buttons > /dev/null || [ $i -ge 30 ]; do i=$((i + 1)); sleep 0.1; done
+		pressed 20 > /run/button
+	) &
+	LISTENER=$!
+}
+
+deaf() {
+	[ -z "$LISTENER" ] || kill "$LISTENER" 2>/dev/null
+	killall dd 2>/dev/null
+	rm -f /run/button
+}
+
+choose() { # as pressed(), for a screen that asks
+	deaf
+	pressed "$1"
+}
+
+asked() { # was volume up pressed?
+	[ "$(cat /run/button 2>/dev/null)" = up ]
 }
 
 title() { # clears the screen
@@ -144,6 +176,8 @@ stop() {
 	done
 }
 
+listen
+
 # --------------------------------------------------------------------- root --
 find_root() { # the partition by its name, never one on a memory card
 	for b in /sys/class/block/*; do
@@ -198,6 +232,21 @@ check() { # fsck's exit code: 0 and 1 are fine, 4 and more is not
 	return $((code & ~3))
 }
 
+# Two starts have failed: this one leaves out what the phone can do without, so that
+# somebody gets to see a desktop, and the reports. A driver that stops the phone
+# would stop it at the same place each time. With an empty folder over Samsung's
+# firmware, Wi-Fi, Bluetooth, sound and the graphics chip's clock do not start; the
+# phone's own list keeps drivers that need none of it from loading.
+careful() {
+	log "careful start"
+	mkdir -p /run/kite /run/modprobe.d
+	: > /run/kite/careful
+	cp /sysroot/usr/share/kite/device/careful.conf /run/modprobe.d/kite-careful.conf 2>/dev/null
+	if [ -d /sysroot/usr/lib/firmware/kite ]; then
+		mount -t tmpfs -o ro,nosuid,nodev,noexec,size=64k careful /sysroot/usr/lib/firmware/kite
+	fi
+}
+
 i=0
 until ROOT_DEV=$(find_root); do
 	i=$((i + 1))
@@ -207,7 +256,7 @@ until ROOT_DEV=$(find_root); do
 done
 log "KiteOS is on $ROOT_DEV"
 lock_others
-[ -z "$RESCUE" ] || rescue
+if [ -n "$RESCUE" ] || asked; then rescue; fi
 
 [ "$(number "$ROOT_DEV" 1080 2)" = $((0xef53)) ] || stop "KiteOS was not found" \
 	"$ROOT_NAME is there but holds no Linux file system." "Write the KiteOS image to it again."
@@ -256,6 +305,8 @@ if [ "$attempts" -gt 0 ]; then
 	# The kernel's last words of the start that failed, before this start
 	# overwrites them; five are kept.
 	log "the last $attempts start(s) did not reach the login screen"
+	# from here on the kernel's messages are on the screen, too
+	dmesg -n 7
 	mount -t pstore -o nosuid,nodev,noexec pstore /sys/fs/pstore 2>/dev/null
 	set -- /sys/fs/pstore/*
 	if [ -e "$1" ]; then
@@ -281,9 +332,17 @@ if [ "$attempts" -ge 3 ]; then
 	fi
 	title "Starting KiteOS"
 fi
+if [ "$attempts" -ge 2 ] || [ -n "$CAREFUL" ]; then careful; fi
 [ -d "/sysroot/usr/lib/modules/$(uname -r)" ] || log "KiteOS has no modules for kernel $(uname -r)"
 
+if asked; then
+	umount /sysroot/usr/lib/firmware/kite 2>/dev/null
+	umount /sysroot
+	rescue
+fi
+
 # ------------------------------------------------------------------- go on --
+deaf
 mkdir -p /run/initramfs
 : > /run/initramfs/fsck-root	# checked above: systemd does not do it again
 cp /run/e2fsck.log /run/resize2fs.log /run/initramfs/ 2>/dev/null

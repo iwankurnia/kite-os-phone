@@ -177,8 +177,11 @@ open as an encrypted disk and the next step refuses to write to it.
 |---|---|
 | A line in red or yellow at the top, such as "not SEANDROID enforcing" | Nothing: Samsung's loader says that this is not Samsung's software. TWRP may show it, too *(not verified on this model)* |
 | Samsung's logo, or nothing at all, for more than 5 minutes | Hold Volume down + Power for 8 seconds, then at once Volume up + Power: TWRP. Write down what you saw. Then "To Samsung's kernel only" below, or ask |
+| White text running over the screen | Nothing: the development image shows what the kernel does. If it stops, **take a photo of the last lines** before anything else |
 | "KiteOS did not start 3 times in a row" | Volume up: rescue mode, a way for somebody who helps you. Volume down: try again |
 | "The phone's storage has damaged files" | Volume up repairs it. On the very first start run point 3 again instead |
+| KiteOS, slow, and a notice that this start leaves things out | Two starts before it failed. Good news: sign in, open Files > `/var/lib/kite/boot/logs` or Settings > Troubleshoot, and send what is there |
+| A dark screen, though it does not start anew | Start the phone again and press Volume up again and again from the KiteOS letters on: rescue mode |
 | KiteOS, and a notice that parts of the phone do not work | The phone is not broken. Send the notice |
 
 This has never been started on a real phone. **The likeliest result of the first try is a phone that does not get to
