@@ -8,7 +8,7 @@ import re
 import urllib.parse
 
 from . import contacts, ui, vcard
-from .ui import D4, D8, D12, D16, D24, D32, GLib, Gtk, add_class, km
+from .ui import FAR, GAP, GLib, Gtk, MARGIN, PICTURE, SMALL, add_class, claim, km
 
 ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
@@ -38,7 +38,7 @@ class ContactsApp(ui.Window):
 
 def person_row(window, person, choose=None, plain=False):
     """PLAIN: the letters of the index lie over the row's end."""
-    return ui.PersonRow(ui.Face(person["name"], 40, person["uid"], bool(person["photo"])), person["name"],
+    return ui.PersonRow(ui.Face(person["name"], PICTURE, person["uid"], bool(person["photo"])), person["name"],
                         end=person["second"] or None if not plain else None,
                         on_activate=lambda: choose(person) if choose else open_person(window, person["uid"]))
 
@@ -56,7 +56,7 @@ class PeoplePage(km.Page):
         self.index = Letters(self.jump)
         self.add_overlay(self.index)
         self.index.set_halign(Gtk.Align.END)
-        self.index.set_margin_end(D16)
+        self.index.set_margin_end(MARGIN)
         self.phone.follow(self.heard, self)
         self.build()
 
@@ -77,7 +77,7 @@ class PeoplePage(km.Page):
         if getattr(self, "index", None) is not None:
             self.index.set_margin_top(self.head_height)
             # clear of the round button in the corner
-            self.index.set_margin_bottom(self._insets[1] + self._under + (km.EDGE + D16 if self._under else 0))
+            self.index.set_margin_bottom(self._insets[1] + self._under + (km.EDGE + MARGIN if self._under else 0))
 
     def build(self):
         words = self.field.get_text().strip()
@@ -131,7 +131,7 @@ class Letters(Gtk.DrawingArea):
         super().__init__()
         self.jump, self.letters, self.at = jump, [], None
         self.set_no_show_all(True)
-        self.set_size_request(D32, -1)
+        self.set_size_request(FAR, -1)
         self.set_can_focus(True)
         add_class(self, "kc-letters-index")
         km.set_name(self, "Jump to a letter")
@@ -151,14 +151,14 @@ class Letters(Gtk.DrawingArea):
         self.queue_draw()
 
     def step(self):
-        return min(20.0, (self.get_allocated_height() - 2 * D8) / max(1, len(self.letters)))
+        return min(20.0, (self.get_allocated_height() - 2 * SMALL) / max(1, len(self.letters)))
 
     def top(self):
         return (self.get_allocated_height() - self.step() * len(self.letters)) / 2
 
     def touch(self, y, gesture=None):
         if gesture is not None:
-            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            claim(gesture)
         at = None if y is None else max(0, min(len(self.letters) - 1, int((y - self.top()) / self.step())))
         if at != self.at:
             self.at = at
@@ -337,7 +337,7 @@ class DoublesPage(km.Page):
             card = km.Card()
             for uid in group:
                 person = people.get(uid)
-                card.add_row(ui.PersonRow(ui.Face(person.shown(), 40, uid, bool(person.photo)), person.shown(),
+                card.add_row(ui.PersonRow(ui.Face(person.shown(), PICTURE, uid, bool(person.photo)), person.shown(),
                                           ", ".join([self.phone.pretty(n) for _l, n in person.phones] + [m for _l, m in person.emails]) or "No number",
                                           on_activate=lambda u=uid: open_person(self.of, u), second_lines=2))
             self.add(card, km.BigButton("Merge into one", lambda g=group: self.merge(g), kind="plain"))
@@ -419,7 +419,7 @@ class PersonPage(km.Page):
         if person:
             self.star.image.set_from_icon_name("starred-symbolic" if person.favourite else "non-starred-symbolic", Gtk.IconSize.BUTTON)
             km.set_name(self.star, "No favourite any more" if person.favourite else "Make a favourite")
-        head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D8)
+        head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL)
         head.pack_start(ui.Face(name, 104, self.uid or "", bool(person and person.photo), known=person is not None), False, False, 0)
         title = km.Label(name, lines=3, xalign=0.5, use="title")
         title.set_justify(Gtk.Justification.CENTER)
@@ -434,7 +434,7 @@ class PersonPage(km.Page):
         phones = person.phones if person else [["", self.number]]
         dial = [n for _l, n in phones if ui.numbers.dialable(n)]
         if dial:
-            big = Gtk.Box(spacing=D12, homogeneous=True)
+            big = Gtk.Box(spacing=GAP, homogeneous=True)
             big.pack_start(km.BigButton("Call", lambda: call_person(self.of, self.uid) if person else ui.call(self.of, self.number),
                                         icon="call-start-symbolic"), True, True, 0)
             big.pack_start(km.BigButton("Text", lambda: write_person(self.of, person) if person else ui.write_to(self.of, self.number),
@@ -717,7 +717,7 @@ class Lines(Gtk.Box):
     another."""
 
     def __init__(self, page, name, purpose, values, labels):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=D12)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=GAP)
         self.page, self.name, self.purpose, self.labels = page, name, purpose, labels
         self.lines = []
         for label, value in values:
@@ -732,7 +732,7 @@ class Lines(Gtk.Box):
         add_class(kind, "kc-kind-button")
         kind.set_valign(Gtk.Align.START)
         field.name_label.show()
-        kind.set_margin_top(field.name_label.get_preferred_height()[1] + D8)    # beside the field, under its name
+        kind.set_margin_top(field.name_label.get_preferred_height()[1] + SMALL)    # beside the field, under its name
         km.set_name(kind, "%s: %s. Change" % (self.name, label))
         line = [words, field]
 
@@ -740,7 +740,7 @@ class Lines(Gtk.Box):
             words.set_text(new)
             km.set_name(kind, "%s: %s. Change" % (self.name, new))
         kind.connect("clicked", lambda *_: km.choose(self.page.of, self.name, [(n, n) for n in self.labels], words.get_text(), chosen))
-        box = Gtk.Box(spacing=D8)
+        box = Gtk.Box(spacing=SMALL)
         box.pack_start(field, True, True, 0)
         box.pack_end(kind, False, False, 0)
         self.pack_start(box, False, False, 0)

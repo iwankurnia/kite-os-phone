@@ -14,8 +14,8 @@ import os
 import sys
 import time
 
-from . import pad, sound, ui
-from .ui import D4, D8, D12, D16, D24, D32, Gdk, GLib, Gtk, add_class, km
+from . import pad, ui
+from .ui import FAR, GAP, GLib, Gdk, Gtk, HAIR, MARGIN, PICTURE, SMALL, WIDE, add_class, claim, km
 
 QUIET_START = 500               # ms no touch counts after something new appears under a finger
 GUARD_AFTER = 300               # ms no touch counts after the ear is away
@@ -92,7 +92,7 @@ class Round(Gtk.Box):
     def __init__(self, icon, words, pressed, kind="", size=64, name=None, toggle=False):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.button = Gtk.ToggleButton() if toggle else Gtk.Button()
-        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D8)
+        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL)
         circle = add_class(Gtk.Box(), "kc-round", "kc-size-%d" % size, *kind.split())
         circle.set_size_request(size, size)
         circle.set_halign(Gtk.Align.CENTER)
@@ -112,9 +112,9 @@ class Round(Gtk.Box):
         self.busy = False
 
 
-def even(*widgets, gap=D24):
+def even(*widgets, gap=WIDE):
     """Widgets in columns of one width, the group in the middle of the screen."""
-    grid = Gtk.Grid(column_homogeneous=True, column_spacing=gap, row_spacing=D16)
+    grid = Gtk.Grid(column_homogeneous=True, column_spacing=gap, row_spacing=MARGIN)
     grid.set_halign(Gtk.Align.CENTER)
     for i, widget in enumerate(widgets):
         if widget is not None:
@@ -182,7 +182,7 @@ class CallView(Gtk.Box):
     def build(self, call, other):
         """As roomy as the screen lets it: with large words, a second call or a low
         screen the picture and the distances give way, never a button."""
-        for picture, gap in ((120 if call["ringing"] else 88, D32), (64, D24), (0, D16), (0, D8)):
+        for picture, gap in ((120 if call["ringing"] else 88, FAR), (64, WIDE), (0, MARGIN), (0, SMALL)):
             for child in self.get_children():
                 child.destroy()
             self.lay(call, other, picture, gap)
@@ -201,7 +201,7 @@ class CallView(Gtk.Box):
         self.gap = gap
         ringing, over = call["ringing"], call["state"] == "ended"
         name = call["name"] or call["shown"] or "Hidden number"
-        self.pack_start(Gtk.Box(), False, False, D8)
+        self.pack_start(Gtk.Box(), False, False, SMALL)
         if other is not None:
             self.pack_start(self.other(other), False, False, 0)
         else:
@@ -216,7 +216,7 @@ class CallView(Gtk.Box):
         self.pack_start(Gtk.Box(), True, True, 0)
         if picture and self.lower not in ("pad", "routes"):
             who = ui.Face(name, picture, call["uid"], call["photo"], known=bool(call["name"]), letters=1)
-            who.set_margin_bottom(D16)
+            who.set_margin_bottom(MARGIN)
             self.pack_start(who, False, False, 0)
         self.pack_start(words(name, "kc-who", lines=2, use="title"), False, False, 0)
         if over:
@@ -226,15 +226,15 @@ class CallView(Gtk.Box):
         else:
             self.clock = words("", "kc-clock", use="body")
         self.clock.call = None if over or ringing else call
-        self.pack_start(self.clock, False, False, D4)
+        self.pack_start(self.clock, False, False, HAIR)
         if not ringing and not over and self.lower == "main":
             pill = self.route_pill()
-            pill.set_margin_top(D8)
+            pill.set_margin_top(SMALL)
             self.pack_start(pill, False, False, 0)
         self.pack_start(Gtk.Box(), True, True, gap // 2)
         lower = getattr(self, "lower_" + self.lower)(call, other) if not over else self.lower_over(call)
         self.pack_start(lower, False, False, 0)
-        self.pack_start(Gtk.Box(), False, False, D8 if gap > D16 else D4)
+        self.pack_start(Gtk.Box(), False, False, SMALL if gap > MARGIN else HAIR)
         self.show_all()
 
     def goes_to(self):
@@ -245,9 +245,9 @@ class CallView(Gtk.Box):
 
     def other(self, call):
         """A second call, in one line at the top."""
-        box = Gtk.Box(spacing=D16)
+        box = Gtk.Box(spacing=MARGIN)
         name = call["name"] or call["shown"] or "Hidden number"
-        box.pack_start(ui.Face(name, 40, call["uid"], call["photo"], known=bool(call["name"])), False, False, 0)
+        box.pack_start(ui.Face(name, PICTURE, call["uid"], call["photo"], known=bool(call["name"])), False, False, 0)
         column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         column.set_valign(Gtk.Align.CENTER)
         column.pack_start(km.Label(name, use="tab"), False, False, 0)
@@ -264,8 +264,8 @@ class CallView(Gtk.Box):
             box.pack_end(change, False, False, 0)
         frame = Gtk.Box()
         add_class(frame, "kc-glass", "kc-other")
-        frame.set_margin_start(D16)
-        frame.set_margin_end(D16)
+        frame.set_margin_start(MARGIN)
+        frame.set_margin_end(MARGIN)
         frame.pack_start(box, True, True, 0)
         return frame
 
@@ -275,7 +275,7 @@ class CallView(Gtk.Box):
         if audio["route"] == "bluetooth":
             name = audio["bluetooth"] or name
         button = Gtk.Button()
-        box = Gtk.Box(spacing=D8)
+        box = Gtk.Box(spacing=SMALL)
         box.pack_start(ui.kiteui.icon_image(icon, 16), False, False, 0)
         box.pack_start(km.Label(name, use="tab"), False, False, 0)
         button.add(box)
@@ -295,7 +295,7 @@ class CallView(Gtk.Box):
 
     def lower_ringing(self, call, other):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=self.gap)
-        soft = Gtk.Box(spacing=D12, homogeneous=True)
+        soft = Gtk.Box(spacing=GAP, homogeneous=True)
         soft.set_halign(Gtk.Align.CENTER)
         if call["number"]:
             for icon, name, lower in (("chat-message-new-symbolic", "Message", "answers"), ("alarm-symbolic", "Remind me", "remind")):
@@ -312,12 +312,12 @@ class CallView(Gtk.Box):
                                 Round("media-playback-pause-symbolic", "Hold, answer", lambda: answer("Answer", "(us)", call["id"], "hold"),
                                       "kc-green", 72, "Hold the first call and answer") if hold else Gtk.Box(),
                                 Round("call-start-symbolic", "End, answer", lambda: answer("Answer", "(us)", call["id"], "end"),
-                                      "kc-red", 72, "End the first call and answer"), gap=D16), False, False, 0)
+                                      "kc-red", 72, "End the first call and answer"), gap=MARGIN), False, False, 0)
         return box
 
     def pill(self, icon, name, pressed):
         button = Gtk.Button()
-        box = Gtk.Box(spacing=D8, halign=Gtk.Align.CENTER)
+        box = Gtk.Box(spacing=SMALL, halign=Gtk.Align.CENTER)
         box.pack_start(ui.kiteui.icon_image(icon, 20), False, False, 0)
         box.pack_start(km.Label(name, use="tab"), False, False, 0)
         button.add(box)
@@ -361,7 +361,7 @@ class CallView(Gtk.Box):
 
     def lower_pad(self, call, _other):
         """Tones, for voicemail and "press 1 for ..."."""
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D16)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=MARGIN)
         shown = words(self.typed, "kc-number", use="title")
         shown.set_ellipsize(ui.Pango.EllipsizeMode.START)
         shown.set_size_request(-1, 34)
@@ -378,13 +378,13 @@ class CallView(Gtk.Box):
 
     def choices(self, items, title):
         """Large glass rows in place of the buttons; the last one goes back."""
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D8)
-        box.set_margin_start(D16)
-        box.set_margin_end(D16)
-        box.pack_start(words(title, "kc-clock"), False, False, D8)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL)
+        box.set_margin_start(MARGIN)
+        box.set_margin_end(MARGIN)
+        box.pack_start(words(title, "kc-clock"), False, False, SMALL)
         for icon, text, pressed, on in items:
             button = Gtk.Button()
-            inner = Gtk.Box(spacing=D16)
+            inner = Gtk.Box(spacing=MARGIN)
             if icon:
                 inner.pack_start(ui.kiteui.icon_image(icon, 24), False, False, 0)
             inner.pack_start(km.Label(text, lines=2), True, True, 0)
@@ -495,6 +495,7 @@ class Slide(Gtk.DrawingArea):
         if x > self.get_allocated_height() + self.part * self.way():
             gesture.set_state(Gtk.EventSequenceState.DENIED)
             return
+        claim(gesture)
         self.from_ = self.part
 
     def move(self, _g, dx, _dy):
@@ -595,24 +596,24 @@ class AlarmView(Gtk.Box):
         def answer(key):
             self.phone.do("AlarmAnswer", "(us)", alarm["id"], key)
         timer = alarm.get("kind") == "timer"
-        self.pack_start(Gtk.Box(), False, False, D8)
+        self.pack_start(Gtk.Box(), False, False, SMALL)
         self.pack_start(words("Timer" if timer else "Alarm", "kc-clock"), False, False, 0)
         self.pack_start(Gtk.Box(), True, True, 0)
         self.pack_start(km.Number(alarm.get("time", "")), False, False, 0)
-        self.pack_start(words(alarm.get("title", ""), "kc-who", lines=3, use="title"), False, False, D8)
+        self.pack_start(words(alarm.get("title", ""), "kc-who", lines=3, use="title"), False, False, SMALL)
         if alarm.get("text"):
             self.pack_start(words(alarm["text"], "kc-clock", lines=3), False, False, 0)
         self.pack_start(Gtk.Box(), True, True, 0)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D32)
-        box.set_margin_start(D16)
-        box.set_margin_end(D16)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=FAR)
+        box.set_margin_start(MARGIN)
+        box.set_margin_end(MARGIN)
         if timer:
             box.pack_start(self.large("Start again", "", lambda: answer("restart")), False, False, 0)
         elif alarm.get("snooze"):
             box.pack_start(self.large("Snooze", "%d minutes" % alarm["snooze"], lambda: answer("snooze")), False, False, 0)
         box.pack_start(Slide("Slide to stop", lambda: answer("dismiss")), False, False, 0)
         self.pack_start(box, False, False, 0)
-        self.pack_start(Gtk.Box(), False, False, D24)
+        self.pack_start(Gtk.Box(), False, False, WIDE)
         self.show_all()
 
     @staticmethod
@@ -656,8 +657,8 @@ class CallOverlay(Gtk.Overlay):
         self.said = km.Label("", "kc-said", lines=3, xalign=0.5, use="value")
         self.said.set_justify(Gtk.Justification.CENTER)
         for side in ("start", "end"):
-            getattr(self.said, "set_margin_" + side)(D16)
-        self.said.set_margin_top(km.STATUS_BAR + D8)
+            getattr(self.said, "set_margin_" + side)(MARGIN)
+        self.said.set_margin_top(km.STATUS_BAR + SMALL)
         self.said.set_valign(Gtk.Align.START)
         self.said.set_no_show_all(True)
         self.add_overlay(self.said)

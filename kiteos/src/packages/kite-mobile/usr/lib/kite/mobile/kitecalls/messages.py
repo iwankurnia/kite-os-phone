@@ -4,10 +4,10 @@
 import urllib.parse
 
 from . import texts, ui
-from .ui import D4, D8, D12, D16, D48, Gdk, GLib, Gtk, add_class, km
+from .ui import GAP, GLib, Gdk, Gtk, HAIR, MARGIN, PICTURE, SMALL, VAST, add_class, km
 
 PAGE = 40
-GAP = 5 * 60 * 1000             # ms: texts closer than this stand together
+TOGETHER = 5 * 60 * 1000        # ms: texts closer than this stand together
 STATES = {"waiting": "Waits for the network", "sending": "Sending", "sent": "Sent", "delivered": "Delivered"}
 WHY = {"interrupted": "Perhaps not sent", "unsure": "Perhaps not sent"}
 
@@ -73,7 +73,7 @@ class MessagesApp(ui.Window):
             people = self.phone.people()
             number = ui.numbers.dialable(words) if ui.numbers.is_number(words) else ""
             if len(number) >= 3:
-                page.add(km.Card(ui.PersonRow(ui.Face("", 40, known=False), "Text to %s" % self.phone.pretty(number),
+                page.add(km.Card(ui.PersonRow(ui.Face("", PICTURE, known=False), "Text to %s" % self.phone.pretty(number),
                                               on_activate=lambda: self.to(number))))
             rows = people.search(words, 40, with_number=True) if words else []
             if not words:
@@ -102,7 +102,7 @@ class MessagesApp(ui.Window):
             else:
                 km.ActionSheet(self, person["name"], [("chat-message-new-symbolic", "%s, %s" % (label, self.phone.pretty(n)),
                                                        lambda n=n: self.to(n)) for label, n in phones]).open()
-        return ui.PersonRow(ui.Face(person["name"], 40, person["uid"], bool(person["photo"])), person["name"],
+        return ui.PersonRow(ui.Face(person["name"], PICTURE, person["uid"], bool(person["photo"])), person["name"],
                             "%s, %s" % (person["label"], self.phone.pretty(person["number"])), on_activate=chosen)
 
 
@@ -232,7 +232,7 @@ class ThreadsPage(km.Page):
             found = store.search(words, 60)
             if threads:
                 page.add(km.Section("Conversations"), km.Card(*[ui.PersonRow(
-                    ui.Face(p["name"], 40, p["uid"], bool(p["photo"])), p["name"], on_activate=lambda t=t: self.of.push(ThreadPage(self.of, t)))
+                    ui.Face(p["name"], PICTURE, p["uid"], bool(p["photo"])), p["name"], on_activate=lambda t=t: self.of.push(ThreadPage(self.of, t)))
                     for p, t in threads]))
             if found:
                 page.add(km.Section("Texts"), km.Card(*[self.hit(r, words) for r in found]))
@@ -338,13 +338,13 @@ class ThreadPage(km.Page):
             if last is None or ui.day(row["time"]) != ui.day(last["time"]) or row["time"] - last["time"] > 60 * 60 * 1000:
                 stamp = km.Label("%s %s" % (ui.day(row["time"]), ui.clock(row["time"])), "kc-day", use="hint", xalign=0.5)
                 stamp.set_halign(Gtk.Align.CENTER)
-                stamp.set_margin_top(D16 if self.column.get_children() else 0)
-                stamp.set_margin_bottom(D12)
+                stamp.set_margin_top(MARGIN if self.column.get_children() else 0)
+                stamp.set_margin_bottom(GAP)
                 self.put(stamp)
                 last = None
-            near = last is not None and last["out"] == row["out"] and row["time"] - last["time"] < GAP
+            near = last is not None and last["out"] == row["out"] and row["time"] - last["time"] < TOGETHER
             bubble = Bubble(self, row, last_out=i == max((n for n, r in enumerate(rows) if r["out"]), default=-1))
-            bubble.set_margin_top(0 if last is None else D4 if near else D12)
+            bubble.set_margin_top(0 if last is None else HAIR if near else GAP)
             self.put(bubble)
             if row["id"] == self.aim:
                 aim = bubble
@@ -356,8 +356,8 @@ class ThreadPage(km.Page):
 
     def put(self, widget):
         out = isinstance(widget, Bubble) and widget.out
-        widget.set_margin_start(D48 if out else D16)            # whose it is shows from afar
-        widget.set_margin_end(D48 if isinstance(widget, Bubble) and not out else D16)
+        widget.set_margin_start(VAST if out else MARGIN)            # whose it is shows from afar
+        widget.set_margin_end(VAST if isinstance(widget, Bubble) and not out else MARGIN)
         self.column.pack_start(widget, False, False, 0)
         widget.show_all()
 
@@ -371,10 +371,10 @@ class ThreadPage(km.Page):
         """Somebody nobody knows writes for the first time."""
         from .contactsui import add_number
         from .phoneapp import block
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D8)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL)
         number = ui.numbers.is_number(self.number)
         box.pack_start(km.Label("You do not know this sender. Be careful with links and never pass on a code.", use="second", lines=4), False, False, 0)
-        line = Gtk.Box(spacing=D12, homogeneous=True)
+        line = Gtk.Box(spacing=GAP, homogeneous=True)
 
         def bar():
             block(self.of, self.number, True)
@@ -444,7 +444,7 @@ class ThreadPage(km.Page):
         warn = "" if self.person is not None else "You do not know who sent this. Banks and offices never ask for a PIN or a code by a link."
         sheet = km.Sheet(self.of, "Open %s?" % texts.host(address), text=warn or None)
         sheet.add(km.Label(address, lines=6, use="value"))
-        foot = Gtk.Box(spacing=D12, homogeneous=True)
+        foot = Gtk.Box(spacing=GAP, homogeneous=True)
         foot.pack_start(km.BigButton("Copy", lambda: (sheet.close(), ui.copy(self.of, address, "Address copied")), kind="plain"), True, True, 0)
         foot.pack_start(km.BigButton("Open", lambda: (sheet.close(), ui.start(["xdg-open", address]))), True, True, 0)
         sheet.set_foot(foot)
@@ -468,7 +468,7 @@ class Bubble(Gtk.Box):
     became of it. A tap or a long press opens what can be done with it."""
 
     def __init__(self, page, row, last_out=False):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=D4)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=HAIR)
         out = self.out = bool(row["out"])
         side = Gtk.Align.END if out else Gtk.Align.START
         self.box = Gtk.Button()
@@ -497,7 +497,7 @@ class Bubble(Gtk.Box):
             chips += [("globe-symbolic", texts.host(a), lambda a=a: page.link(a)) for _s, _e, a in found[:1]]
         for icon, text, callback in chips:
             chip = Gtk.Button()
-            inner = Gtk.Box(spacing=D8)
+            inner = Gtk.Box(spacing=SMALL)
             inner.pack_start(ui.kiteui.icon_image(icon, 16), False, False, 0)
             inner.pack_start(km.Label(text, use="tab"), True, True, 0)
             chip.add(inner)
@@ -508,7 +508,7 @@ class Bubble(Gtk.Box):
             self.pack_start(chip, False, False, 0)
         if out and row["state"] == "failed":
             again = Gtk.Button()
-            inner = Gtk.Box(spacing=D8)
+            inner = Gtk.Box(spacing=SMALL)
             inner.pack_start(ui.kiteui.icon_image("dialog-warning-symbolic", 16), False, False, 0)
             inner.pack_start(km.Label("%s. Send again" % WHY.get(row["reason"], "Not sent"), use="tab"), True, True, 0)
             again.add(inner)
@@ -528,11 +528,11 @@ class Composer(Gtk.Box):
     has gone cannot be taken back."""
 
     def __init__(self, page):
-        super().__init__(spacing=D8)
+        super().__init__(spacing=SMALL)
         self.page = page
         self.view = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=False)
         self.view.set_input_hints(Gtk.InputHints.UPPERCASE_SENTENCES | Gtk.InputHints.SPELLCHECK)
-        for side, room in (("left", D16), ("right", D8), ("top", 17), ("bottom", 17)):
+        for side, room in (("left", MARGIN), ("right", SMALL), ("top", 17), ("bottom", 17)):
             getattr(self.view, "set_%s_margin" % side)(room)
         km.set_name(self.view, "Message to %s" % page.phone.who(page.number)[0])
         self.scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vscrollbar_policy=Gtk.PolicyType.AUTOMATIC)
@@ -543,14 +543,14 @@ class Composer(Gtk.Box):
         over.add(self.scroll)
         self.hint = km.Label("Text message", "kc-hint")
         self.hint.set_valign(Gtk.Align.CENTER)
-        self.hint.set_margin_start(D16)
+        self.hint.set_margin_start(MARGIN)
         over.add_overlay(self.hint)
         over.set_overlay_pass_through(self.hint, True)
         self.count = km.Label("", use="hint")
         self.count.set_halign(Gtk.Align.END)
         self.count.set_valign(Gtk.Align.END)
-        self.count.set_margin_end(D16)
-        self.count.set_margin_bottom(D4)
+        self.count.set_margin_end(MARGIN)
+        self.count.set_margin_bottom(HAIR)
         self.count.set_no_show_all(True)
         over.add_overlay(self.count)
         over.set_overlay_pass_through(self.count, True)

@@ -25,7 +25,7 @@ def main(argv):
 def screens():
     """The app, made here so that a ring loads no GTK."""
     from kitecalls import ui
-    from kitecalls.ui import D4, D8, D12, D16, D24, D32, GLib, Gdk, Gio, Gtk, add_class, km
+    from kitecalls.ui import FAR, GAP, GLib, Gdk, Gio, Gtk, HAIR, MARGIN, SMALL, add_class, claim, km
     from kiteapps import clockring
     from kiteapps.ticker import Ticker
     from kitemobile import curves, metrics
@@ -138,7 +138,7 @@ def screens():
             km.set_name(self, "%s, %s" % (self.name, self.form % self.value()))
 
         def begin(self, gesture, _x, _y):
-            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            claim(gesture)
             self.grab_focus()
             if self.stop:
                 self.stop()
@@ -363,7 +363,7 @@ def screens():
             self.minute = Wheel("Minute", 60, alarm["minute"], changed=self.look)
             self.said = km.Label("", use="second", xalign=0.5)
             self.add(wheels(self.hour, ":", self.minute), self.said)
-            self.rest = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D12)
+            self.rest = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=GAP)
             self.add(self.rest)
             self.build()
             self.look()
@@ -395,7 +395,7 @@ def screens():
                     km.SwitchRow("Vibrate", active=a.get("vibrate", True), on_change=lambda on: a.update(vibrate=on)),
                     km.SwitchRow("Ring on silent, too", "Off: it only vibrates then", a.get("silent", True), lambda on: a.update(silent=on))),
                     False, False, 0)
-                self.rest.pack_start(name, False, False, D4)
+                self.rest.pack_start(name, False, False, HAIR)
             self.rest.show_all()
 
         def repeat(self):
@@ -479,8 +479,8 @@ def screens():
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             box.pack_start(self.here, False, False, 0)
             box.pack_start(self.place, False, False, 0)
-            box.set_margin_top(D16)
-            box.set_margin_bottom(D12)
+            box.set_margin_top(MARGIN)
+            box.set_margin_bottom(GAP)
             self.add(box)
             self.clocks = []
             cities = self.store.data["cities"]
@@ -562,7 +562,7 @@ def screens():
             words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             words.pack_start(left, False, False, 0)
             words.pack_start(name, False, False, 0)
-            line = Gtk.Box(spacing=D8)
+            line = Gtk.Box(spacing=SMALL)
             line.pack_start(words, True, True, 0)
             line.pack_end(go, False, False, 0)
             if state == "idle":
@@ -570,7 +570,7 @@ def screens():
             else:
                 line.pack_end(km.IconButton("view-refresh-symbolic", "Back to the start", lambda: self.store.stop_timer(timer, reset=True)),
                               False, False, 0)
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D12)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=GAP)
             box.pack_start(line, False, False, 0)
             bar = None
             if state != "idle":
@@ -649,11 +649,11 @@ def screens():
             self.laps = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             self.second = km.BigButton("Lap", self.lap, kind="plain")
             self.main = km.BigButton("Start", self.toggle)
-            line = Gtk.Box(spacing=D12, homogeneous=True)
+            line = Gtk.Box(spacing=GAP, homogeneous=True)
             line.pack_start(self.second, True, True, 0)
             line.pack_start(self.main, True, True, 0)
-            self.time.set_margin_top(D32)
-            self.time.set_margin_bottom(D32)
+            self.time.set_margin_top(FAR)
+            self.time.set_margin_bottom(FAR)
             self.add(self.time, line, self.laps)
             self.ticker = Ticker(self, self.tick, period=0.1, align=False)
             self.connect("map", lambda *_: self.look())

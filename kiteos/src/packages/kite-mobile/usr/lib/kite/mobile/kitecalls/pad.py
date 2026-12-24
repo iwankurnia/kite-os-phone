@@ -2,7 +2,7 @@
 distance between all of them and centred on the screen. PadPage is Phone's
 keypad with the number, who it is, and the call button."""
 from . import ui
-from .ui import D4, D8, D12, D16, D24, GLib, Gdk, Gtk, add_class, km
+from .ui import GAP, Gdk, Gtk, HAIR, MARGIN, SMALL, WIDE, add_class, km
 
 LETTERS = {"1": "", "2": "ABC", "3": "DEF", "4": "GHI", "5": "JKL", "6": "MNO", "7": "PQRS", "8": "TUV", "9": "WXYZ", "*": "", "0": "+", "#": ""}
 KEYS = "123456789*0#"
@@ -38,7 +38,7 @@ class Pad(Gtk.Grid):
     less, or a call's screen where there is less room."""
 
     def __init__(self, pressed, letters=True, held=None, keys=KEYS, low=False):
-        super().__init__(column_homogeneous=True, row_homogeneous=True, column_spacing=D8 if low else D12, row_spacing=D8 if low else D12)
+        super().__init__(column_homogeneous=True, row_homogeneous=True, column_spacing=SMALL if low else GAP, row_spacing=SMALL if low else GAP)
         self.set_halign(Gtk.Align.CENTER)
         add_class(self, "kc-pad", "kc-low" if low else None)
         self.keys = {}
@@ -62,8 +62,8 @@ class PadPage(km.Page):
         self.of, self.number = window, ""
         phone = ui.client.get()
         self.place = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.place.set_margin_start(D16)
-        self.place.set_margin_end(D16)
+        self.place.set_margin_start(MARGIN)
+        self.place.set_margin_end(MARGIN)
         self.banner = Gtk.Box()
         self.place.pack_start(self.banner, False, False, 0)
         self.place.pack_start(Gtk.Box(), True, True, 0)
@@ -79,10 +79,10 @@ class PadPage(km.Page):
         self.match = Gtk.Box()                      # always 64 high, so that the pad never moves
         self.match.set_size_request(-1, 64)
         self.match.set_halign(Gtk.Align.CENTER)
-        self.place.pack_start(self.match, False, False, D4)
+        self.place.pack_start(self.match, False, False, HAIR)
         self.pad = Pad(self.press, held={"0": lambda: self.press("+"), "1": lambda: window.voicemail()}, low=low_screen())
         self.place.pack_start(self.pad, False, False, 0)
-        foot = Gtk.Grid(column_homogeneous=True, column_spacing=D8 if low_screen() else D12)
+        foot = Gtk.Grid(column_homogeneous=True, column_spacing=SMALL if low_screen() else GAP)
         foot.set_halign(Gtk.Align.CENTER)
         add_class(foot, "kc-pad")
         self.save = km.IconButton("contact-new-symbolic", "Add to contacts", lambda: window.add_number(self.number))
@@ -95,7 +95,7 @@ class PadPage(km.Page):
             slot.set_size_request(88, 72)
             slot.set_center_widget(button)
             foot.attach(slot, i, 0, 1, 1)
-        self.place.pack_start(foot, False, False, D16 if not low_screen() else D8)
+        self.place.pack_start(foot, False, False, MARGIN if not low_screen() else SMALL)
         self.fill(self.place)
         self.connect("key-press-event", self.typed)
         phone.follow(self.heard, self)
@@ -143,7 +143,7 @@ class PadPage(km.Page):
             first = next((r for r in found if exact is not None and r["uid"] == exact["uid"]), found[0])
             words = first["name"] if exact is not None else "%s, %s" % (first["name"], phone.pretty(first["number"]))
             chip = Gtk.Button()
-            box = Gtk.Box(spacing=D8)
+            box = Gtk.Box(spacing=SMALL)
             box.pack_start(ui.Face(first["name"], 32, first["uid"], bool(first["photo"])), False, False, 0)
             box.pack_start(km.Label(words, use="tab"), True, True, 0)
             chip.add(box)
@@ -206,9 +206,9 @@ class PinPad(Gtk.Box):
     shown or kept."""
 
     def __init__(self, done, least=4, most=8):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=D24)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=WIDE)
         self.done, self.least, self.most, self.digits = done, least, most, ""
-        self.dots = Gtk.Box(spacing=D16)
+        self.dots = Gtk.Box(spacing=MARGIN)
         self.dots.set_halign(Gtk.Align.CENTER)
         self.dots.set_size_request(-1, 16)
         self.pack_start(self.dots, False, False, 0)

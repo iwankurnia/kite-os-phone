@@ -4,7 +4,7 @@
 import urllib.parse
 
 from . import contactsui, emergencyui, pad, simui, ui
-from .ui import D8, D12, D16, D24, GLib, Gtk, add_class, km
+from .ui import PICTURE, GLib, Gtk, km
 
 MARKS = {"missed": "call-missed-symbolic", "blocked": "action-unavailable-symbolic", "declined": "call-missed-symbolic"}
 PAGE = 80
@@ -83,7 +83,7 @@ class PhoneApp(ui.Window):
                 calls.append(row)
         if people:
             page.add(km.Section("Contacts"), km.Card(*[ui.PersonRow(
-                ui.Face(p["name"], 40, p["uid"], bool(p["photo"])), p["name"], "%s, %s" % (p["label"], self.phone.pretty(p["number"])),
+                ui.Face(p["name"], PICTURE, p["uid"], bool(p["photo"])), p["name"], "%s, %s" % (p["label"], self.phone.pretty(p["number"])),
                 button=("call-start-symbolic", "Call %s" % p["name"], lambda n=p["number"]: ui.call(self, n)),
                 on_activate=lambda u=p["uid"]: ui.open_person(self, u)) for p in people]))
         if calls:
@@ -124,7 +124,7 @@ def call_row(window, row, count, times=True):
                             lambda: block(window, number, not blocked)))
         actions += [None, ("edit-delete-symbolic", "Delete from the list", lambda: delete(window, ids), "danger")]
         km.ActionSheet(window, name, actions).open()
-    return ui.PersonRow(ui.Face(name, 40, person["uid"] if person else "", bool(person and person["photo"]), known=bool(person)),
+    return ui.PersonRow(ui.Face(name, PICTURE, person["uid"] if person else "", bool(person and person["photo"]), known=bool(person)),
                         name + (" (%d)" % count if count > 1 else ""), " · ".join(w for w in words if w), mark=mark, danger=missed,
                         button=("call-start-symbolic", ("Call %s" if person else "Call back %s") % name, lambda: ui.call(window, row["number"]))
                         if row["number"] else None,
@@ -267,7 +267,7 @@ class VoicemailPage(km.Page):
             self.set_state("empty", "No voicemail number yet", "Your operator keeps voicemail under a number of its own. Enter it once, "
                            "then a tap here calls it.", icon="call-start-symbolic", button=("Enter the number", lambda: self.ask_number(self.of)))
             return
-        self.add(km.Card(ui.PersonRow(ui.Face("", 40, known=False), "Voicemail", self.phone.pretty(number),
+        self.add(km.Card(ui.PersonRow(ui.Face("", PICTURE, known=False), "Voicemail", self.phone.pretty(number),
                                       button=("call-start-symbolic", "Call voicemail", lambda: ui.call(self.of, number)),
                                       on_activate=lambda: ui.call(self.of, number))),
                  km.Card(km.Row("Change the number", icon="document-edit-symbolic", on_activate=lambda: self.ask_number(self.of))),

@@ -19,8 +19,8 @@ from . import client, numbers  # noqa: E402
 CSS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "..", "share", "kite", "mobile", "calls.css"))
 add_class = kiteui.add_class
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
-from kitemobile.metrics import DISTANCES, MARGIN  # noqa: E402,F401
-D4, D8, D12, D16, D24, D32, D48 = DISTANCES             # PHONE-UX.md, "Spacing"
+from kitemobile.metrics import FAR, GAP, HAIR, MARGIN, PICTURE, SMALL, VAST, WIDE  # noqa: E402,F401
+from kitemobile.touch import claim  # noqa: E402,F401
 
 
 # ------------------------------------------------------------------ times --
@@ -188,7 +188,7 @@ class PersonRow(km.Row):
         if end:
             stamp = km.Label(end, use="hint")
             stamp.set_ellipsize(Pango.EllipsizeMode.NONE)
-            self._beside(words, self.title, None, stamp, D8)
+            self._beside(words, self.title, None, stamp, SMALL)
         if mark or badge:
             image = kiteui.icon_image(mark, 16) if mark else None
             if image is not None:
@@ -198,7 +198,7 @@ class PersonRow(km.Row):
             if badge:
                 count = Gtk.Label(label=str(min(badge, 99)))
                 add_class(count, "kc-badge")
-            self._beside(words, self.subtitle, image, count, D4)
+            self._beside(words, self.subtitle, image, count, HAIR)
         if menu is not None:
             box = self.get_child()                          # a list row has no window to feel a finger with
             self.remove(box)
@@ -232,7 +232,7 @@ class Lazy(Gtk.Box):
     PIECE = 12
 
     def __init__(self, page, make):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=D24)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=WIDE)
         self.page, self.make = page, make
         self.pieces, self.heads = [], {}
         self.height = 0
@@ -246,7 +246,7 @@ class Lazy(Gtk.Box):
             child.destroy()
         self.pieces, self.heads = [], {}
         for heading, items in parts:
-            holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D8)
+            holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL)
             if heading:
                 holder.pack_start(km.Section(heading), False, False, 0)
             self.heads[heading] = holder
@@ -336,7 +336,7 @@ def tell(window, title, text, action=None):
     (words, callback)."""
     sheet = km.Sheet(window, title, text=text, close_button=False)
     close = km.BigButton("Close", lambda: sheet.close(), kind="plain" if action else "main")
-    foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D12)
+    foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=GAP)
     if action:
         foot.pack_start(km.BigButton(action[0], lambda: (sheet.close(), GLib.idle_add(lambda: action[1]() and False))), False, False, 0)
     foot.pack_start(close, False, False, 0)
@@ -394,10 +394,10 @@ def send_code(window, code):
     """A code for the network, its answer, and the way to answer back."""
     phone = client.get()
     sheet = km.Sheet(window, code)
-    busy = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D12)
+    busy = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=GAP)
     spinner = Gtk.Spinner(active=True)
     spinner.set_size_request(36, 36)
-    busy.pack_start(spinner, False, False, D16)
+    busy.pack_start(spinner, False, False, MARGIN)
     busy.pack_start(km.Label("Asking the network", xalign=0.5), False, False, 0)
     sheet.add(busy)
     sheet.going = True

@@ -4,7 +4,7 @@ that no pocket calls; and it says plainly when this phone cannot call at all.
 
 EmergencyView works without a window of its own, for the lock screen as well."""
 from . import emergency, pad, ui
-from .ui import D8, D12, D16, D24, D32, GLib, Gtk, add_class, km
+from .ui import GLib, Gtk, MARGIN, SMALL, add_class, km
 
 ARMED_AFTER = 700               # ms the last button is dead: two quick taps are one
 
@@ -52,7 +52,7 @@ class EmergencyView(Gtk.Stack):
 
     def show_list(self):
         self.asking = None
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D16)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=MARGIN)
         warning = self.warning()
         if warning is not None:
             box.pack_start(warning, False, False, 0)
@@ -69,7 +69,7 @@ class EmergencyView(Gtk.Stack):
 
     def show_pad(self):
         self.asking = ""
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D16)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=MARGIN)
         shown = km.Label("", "kc-number", xalign=0.5)
         shown.set_size_request(-1, 48)
         said = km.Label("Only emergency numbers can be called here.", use="second", lines=2, xalign=0.5)
@@ -90,14 +90,14 @@ class EmergencyView(Gtk.Stack):
     def ask(self, number):
         self.asking = number
         what = dict(known()).get(number, "Emergency")
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D16)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=MARGIN)
         warning = self.warning()
         if warning is not None:
             box.pack_start(warning, False, False, 0)
         box.pack_start(Gtk.Box(), True, True, 0)
         box.pack_start(km.Number(number), False, False, 0)
         box.pack_start(km.Label(what, use="head", xalign=0.5), False, False, 0)
-        box.pack_start(Gtk.Box(), False, False, D8)
+        box.pack_start(Gtk.Box(), False, False, SMALL)
         go = add_class(km.BigButton("Call %s now" % number, lambda: self.go(number, go), icon="call-start-symbolic", kind="danger"), "kc-urgent-go")
         go.set_sensitive(False)
         GLib.timeout_add(ARMED_AFTER, lambda: go.get_parent() is not None and go.set_sensitive(True) and False)
