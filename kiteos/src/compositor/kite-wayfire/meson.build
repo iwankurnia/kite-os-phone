@@ -201,7 +201,7 @@ if json.found()
         input: motion_xml,
         output: 'kite-motion-v1-protocol.c',
         command: [wl_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
-    shared_module('kite-mobile-motion', 'src/kite-mobile-motion.cpp', motion_header, motion_code,
+    shared_module('kite-mobile-motion', 'src/kite-mobile-motion.cpp', xdg_shell_header, motion_header, motion_code,
         dependencies: preview_deps,
         cpp_args: preview_args,
         install: true,
