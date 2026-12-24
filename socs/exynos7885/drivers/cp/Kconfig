@@ -1,0 +1,9 @@
+config EXYNOS7885_CP
+	tristate "Exynos 7885 built-in modem"
+	depends on ARCH_EXYNOS && EXYNOS_PMU && HAVE_ARM_SMCCC
+	depends on SAMSUNG_SIPC && GPIOLIB && PM_SLEEP
+	select MFD_SYSCON
+	help
+	  Power, mailbox, memory and firmware check of the Shannon modem in
+	  the Exynos 7885. Phones only: a Wi-Fi tablet has the block, but no
+	  firmware for it. The channels are in SAMSUNG_SIPC.

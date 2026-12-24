@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] soc: samsung: exynos7885: one owner for the shared regulator
+ vote
+
+The Wi-Fi platform code sets and clears the AP's vote for the regulator it
+shares with the modem, with a count of its own. The modem's driver needs the
+same bit around each interrupt it sends; a Wi-Fi restart would have taken the
+vote away under it. Both now use drivers/soc/samsung/exynos7885-shared-reg.c
+(in the overlay).
+---
+--- a/drivers/misc/samsung/scsc/scsc_compat.c
++++ b/drivers/misc/samsung/scsc/scsc_compat.c
+@@ -2,16 +2,13 @@
+ /*
+  * Downstream kernel interfaces used by the SCSC platform code, on mainline:
+  * the PMU through its syscon regmap, and the "shared external regulator"
+- * request (on the Wi-Fi-only SM-T510 there is no CP to negotiate it with, so
+- * only the PMU option bit is kept).
++ * request, which the modem's driver uses too (exynos7885-shared-reg.c).
+  */
+ #include <linux/mfd/syscon.h>
+ #include <linux/regmap.h>
+-#include <linux/mutex.h>
++#include <linux/soc/samsung/exynos7885-shared-reg.h>
+ #include <soc/samsung/exynos-pmu.h>
+ 
+-#define EXT_REGULATOR_SHARED_OPTION	0x3648
+-
+ static struct regmap *scsc_pmu_regmap(void)
+ {
+ 	static struct regmap *map;
+@@ -42,23 +39,13 @@
+ 	return IS_ERR(map) ? PTR_ERR(map) : regmap_update_bits(map, offset, mask, val);
+ }
+ 
+-/* only called around the WLBT reset release, in process context */
+-static DEFINE_MUTEX(shared_reg_lock);
+-static int shared_reg_users;
+-
++/* called around the WLBT reset release */
+ int exynos_pmu_shared_reg_enable(void)
+ {
+-	mutex_lock(&shared_reg_lock);
+-	if (!shared_reg_users++)
+-		exynos_pmu_update(EXT_REGULATOR_SHARED_OPTION, 0x4, 0x4);
+-	mutex_unlock(&shared_reg_lock);
+-	return 0;
++	return exynos7885_shared_reg_get();
+ }
+ 
+ void exynos_pmu_shared_reg_disable(void)
+ {
+-	mutex_lock(&shared_reg_lock);
+-	if (shared_reg_users && !--shared_reg_users)
+-		exynos_pmu_update(EXT_REGULATOR_SHARED_OPTION, 0x4, 0x0);
+-	mutex_unlock(&shared_reg_lock);
++	exynos7885_shared_reg_put();
+ }
+--- a/drivers/soc/samsung/Makefile
++++ b/drivers/soc/samsung/Makefile
+@@ -9,6 +9,7 @@
+ obj-$(CONFIG_EXYNOS_PMU)	+= exynos_pmu.o
+ exynos_pmu-y			+= exynos-pmu.o gs101-pmu.o
+ exynos_pmu-$(CONFIG_ARM64)	+= exynos7885-pmu.o
++exynos_pmu-$(CONFIG_ARM64)	+= exynos7885-shared-reg.o
+ 
+ obj-$(CONFIG_EXYNOS_PMU_ARM_DRIVERS)	+= exynos3250-pmu.o exynos4-pmu.o \
+ 					exynos5250-pmu.o exynos5420-pmu.o
