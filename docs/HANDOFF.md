@@ -21,6 +21,7 @@ rules and sources in `PHONE-UX.md`, drawings in `design/`, our copy of KiteOS in
 | UI kit, test pictures of every screen | `wip/mobile-kit` | running, first: the others build on it |
 | Gestures and animation in the compositor | `wip/mobile-motion` | running |
 | Pausing apps, check-ins, sleep, memory | `wip/mobile-background` | running |
+| Browser: little memory, Brave's features (owner, 25 December) | `wip/mobile-browser` | running: measures engines first |
 | Shell: home, Start, shades, lock, Task view, volume, power menu, share, first start | - | after the kit |
 | Phone, Messages, Contacts, Clock, calls | - | after the kit |
 | Settings, App Centre, Task Manager, Firewall, Drivers | - | after the kit |
