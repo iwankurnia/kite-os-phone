@@ -28,7 +28,7 @@ from . import metrics  # noqa: E402
 
 MANAGER = b"kite_motion_manager_v1"
 ROLES = {"app": 0, "sheet": 1, "shade_left": 2, "shade_right": 3, "start": 4, "home": 5, "keyboard": 6, "card": 7,
-         "lock": 8}
+         "lock": 8, "task_view": 9}
 PAGES = {"push": 0, "pop": 1, "replace": 2, "cut": 3, "reset": 4}
 BACKS = {"leave": 0, "page": 1, "quiet": 2}
 DISMISS = {"none": 0, "drag": 1, "outside": 2, "back": 4, "all": 7}
