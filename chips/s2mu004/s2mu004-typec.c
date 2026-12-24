@@ -39,13 +39,14 @@
 #include <linux/regulator/of_regulator.h>
 #include <linux/usb/role.h>
 
+#include "s2mu004.h"
+
 /* ------------------------------------------------------------------ */
 /* S2MU004 charger/MUIC block (0x3d, i2c_1)                            */
 /* ------------------------------------------------------------------ */
 
 #define S2MU004_PMIC_MUIC_INT1M		0x08
 #define S2MU004_PMIC_MUIC_INT2M		0x09
-#define S2MU004_PMIC_CHG_CTRL0		0x10
 #define S2MU004_PMIC_CHG_CTRL4		0x14
 #define S2MU004_PMIC_CHG_CTRL7		0x17
 #define S2MU004_PMIC_CHG_CTRL15		0x1f
@@ -54,10 +55,6 @@
 #define S2MU004_PMIC_MUIC_SW_CTRL	0xca
 #define S2MU004_PMIC_MUIC_RID_CTRL	0xcc
 
-/* S2MU004_PMIC_CHG_CTRL0 */
-#define S2MU004_PMIC_MODE_MASK		GENMASK(3, 0)
-#define S2MU004_PMIC_CHG_MODE		0x3
-#define S2MU004_PMIC_OTG_BST_MODE	0x6
 /* S2MU004_PMIC_CHG_CTRL4: OTG over-current limit, 1.5 A */
 #define S2MU004_PMIC_OTG_OCP_MASK	GENMASK(3, 2)
 #define S2MU004_PMIC_OTG_OCP_1500MA	0x3
@@ -80,22 +77,19 @@
 #define S2MU004_PMIC_MUIC_CTRL_MANUAL	BIT(2)
 #define S2MU004_PMIC_MUIC_SW_USB	0x26
 
-struct s2mu004_muic {
-	struct device *dev;
-	struct i2c_client *client;
-	struct regmap *regmap;
-	struct regulator_dev *rdev;
-};
-
 /*
  * OTG boost, in the order of the downstream charger driver: VBYP down, the
  * over-current limit to 1.5 A, the boost oscillator on, a short delay, the
- * mode to boost, and finally VBYP back up. Off returns to charging mode.
+ * mode to boost, and finally VBYP back up. Off returns to feeding the phone;
+ * whether the battery is charged is the charger driver's decision.
  */
 static int s2mu004_otg_vbus_enable(struct regulator_dev *rdev)
 {
+	struct s2mu004_muic *muic = rdev_get_drvdata(rdev);
 	struct regmap *map = rdev_get_regmap(rdev);
 	int ret;
+
+	guard(mutex)(&muic->mode_lock);
 
 	ret = regmap_update_bits(map, S2MU004_PMIC_CHG_CTRL7,
 				 S2MU004_PMIC_VF_VBYP_MASK, 0) ?:
@@ -112,9 +106,8 @@ static int s2mu004_otg_vbus_enable(struct regulator_dev *rdev)
 
 	ret = regmap_update_bits(map, S2MU004_PMIC_AFC_CTRL_AE,
 				 S2MU004_PMIC_AE_MASK, 0) ?:
-	      regmap_update_bits(map, S2MU004_PMIC_CHG_CTRL0,
-				 S2MU004_PMIC_MODE_MASK,
-				 S2MU004_PMIC_OTG_BST_MODE);
+	      regmap_update_bits(map, S2MU004_CHG_CTRL0,
+				 S2MU004_CHG_MODE_MASK, S2MU004_CHG_MODE_OTG);
 	if (ret)
 		return ret;
 
@@ -132,12 +125,14 @@ static int s2mu004_otg_vbus_enable(struct regulator_dev *rdev)
 
 static int s2mu004_otg_vbus_disable(struct regulator_dev *rdev)
 {
+	struct s2mu004_muic *muic = rdev_get_drvdata(rdev);
 	struct regmap *map = rdev_get_regmap(rdev);
 	int ret;
 
-	ret = regmap_update_bits(map, S2MU004_PMIC_CHG_CTRL0,
-				 S2MU004_PMIC_MODE_MASK,
-				 S2MU004_PMIC_CHG_MODE) ?:
+	guard(mutex)(&muic->mode_lock);
+
+	ret = regmap_update_bits(map, S2MU004_CHG_CTRL0,
+				 S2MU004_CHG_MODE_MASK, S2MU004_CHG_MODE_BUCK) ?:
 	      regmap_update_bits(map, S2MU004_PMIC_AFC_CTRL_AE,
 				 S2MU004_PMIC_AE_MASK, 0x8 << 4);
 	if (!ret)
@@ -151,11 +146,11 @@ static int s2mu004_otg_vbus_is_enabled(struct regulator_dev *rdev)
 	unsigned int reg;
 	int ret;
 
-	ret = regmap_read(rdev_get_regmap(rdev), S2MU004_PMIC_CHG_CTRL0, &reg);
+	ret = regmap_read(rdev_get_regmap(rdev), S2MU004_CHG_CTRL0, &reg);
 	if (ret)
 		return ret;
 
-	return FIELD_GET(S2MU004_PMIC_MODE_MASK, reg) == S2MU004_PMIC_OTG_BST_MODE;
+	return (reg & S2MU004_CHG_MODE_MASK) == S2MU004_CHG_MODE_OTG;
 }
 
 static const struct regulator_ops s2mu004_otg_vbus_ops = {
@@ -242,6 +237,9 @@ static int s2mu004_muic_probe(struct i2c_client *client)
 
 	muic->dev = dev;
 	muic->client = client;
+	ret = devm_mutex_init(dev, &muic->mode_lock);
+	if (ret)
+		return ret;
 	muic->regmap = devm_regmap_init_i2c(client, &s2mu004_pmic_regmap_config);
 	if (IS_ERR(muic->regmap))
 		return dev_err_probe(dev, PTR_ERR(muic->regmap),
@@ -279,6 +277,7 @@ static int s2mu004_muic_probe(struct i2c_client *client)
 
 	cfg.dev = dev;
 	cfg.regmap = muic->regmap;
+	cfg.driver_data = muic;
 	cfg.of_node = vbus;
 	cfg.init_data = of_get_regulator_init_data(dev, vbus, &s2mu004_otg_vbus_desc);
 	muic->rdev = devm_regulator_register(dev, &s2mu004_otg_vbus_desc, &cfg);
@@ -354,10 +353,18 @@ static struct i2c_driver s2mu004_muic_driver = {
 /* INT_STATUS4 bits we enable */
 #define S2MU004_CC_INT_PLUG		BIT(5)
 #define S2MU004_CC_INT_DETACH		BIT(4)
-#define S2MU004_CC_INT_CC12		BIT(6)
 #define S2MU004_CC_NUM_INT		7
-/* the role only moves when PLUG_MON2 has agreed for this many 100 ms polls */
+/*
+ * After an interrupt PLUG_MON2 is looked at every 100 ms until it has said the
+ * same this many times; only then the role moves. Afterwards the chip's
+ * interrupt is waited for. It is active low until all status words are read:
+ * requested as an edge it was lost for good when two events came together.
+ * The slow check is there in case it is lost all the same; it does not wake
+ * an idle CPU.
+ */
 #define S2MU004_CC_STABLE_POLLS		3
+#define S2MU004_CC_SETTLE_MS		100
+#define S2MU004_CC_CHECK_MS		10000
 
 /* PD messaging block (vendor s2mu004-usbpd spec) */
 #define S2MU004_CC_MSG_SEND_CON		0x90
@@ -399,9 +406,10 @@ struct s2mu004_cc {
 	unsigned int cand_count;
 
 	int pd_state;
-	unsigned int pd_ma;
+	unsigned int pd_mv, pd_ma;
 
-	struct delayed_work poll_work;
+	struct delayed_work settle_work;
+	struct delayed_work check_work;
 	struct dentry *debugfs;
 };
 
@@ -464,11 +472,25 @@ static int s2mu004_cc_regs_show(struct seq_file *m, void *unused)
 }
 DEFINE_SHOW_ATTRIBUTE(s2mu004_cc_regs);
 
-/* the charger driver polls this; non-zero once a PD contract is closed */
-unsigned int s2mu004_pd_input_ma;
-EXPORT_SYMBOL_GPL(s2mu004_pd_input_ma);
+/* the contract in one word (mV << 16 | mA), so that it is always read whole */
+static u32 s2mu004_pd_sink;
 
-/* --- minimal USB-PD sink: just enough for a charger to close a 5 V contract --- */
+static void s2mu004_pd_set_contract(unsigned int mv, unsigned int ma)
+{
+	WRITE_ONCE(s2mu004_pd_sink, mv << 16 | ma);
+}
+
+bool s2mu004_pd_contract(unsigned int *mv, unsigned int *ma)
+{
+	u32 sink = READ_ONCE(s2mu004_pd_sink);
+
+	*mv = sink >> 16;
+	*ma = sink & 0xffff;
+	return sink;
+}
+EXPORT_SYMBOL_GPL(s2mu004_pd_contract);
+
+/* --- minimal USB-PD sink: one fixed supply, up to 9 V, once per attach --- */
 
 static int s2mu004_cc_pd_send(struct s2mu004_cc *cc, u16 header, u32 *obj, int n)
 {
@@ -545,7 +567,11 @@ static void s2mu004_cc_pd_src_cap(struct s2mu004_cc *cc)
 			 (u32)b[3] << 24;
 	}
 
-	/* most powerful fixed supply up to 9 V, the PMIC's charging ceiling */
+	/*
+	 * Most powerful fixed supply up to 9 V (battery,max_input_voltage),
+	 * and no more current from it than the phone uses: 2 A
+	 * (pdic,max_current) and 15 W (battery,pd_charging_charge_power).
+	 */
 	for (i = 0; i < n; i++) {
 		int v, c;
 
@@ -555,6 +581,7 @@ static void s2mu004_cc_pd_src_cap(struct s2mu004_cc *cc)
 		c = (pdo[i] & 0x3ff) * 10;
 		if (v < 5000 || v > 9000 || c <= 0)
 			continue;
+		c = min3(c, 2000, 15000 * 1000 / v);
 		if (v * c > best) {
 			best = v * c;
 			pos = i + 1;
@@ -568,6 +595,7 @@ static void s2mu004_cc_pd_src_cap(struct s2mu004_cc *cc)
 	dev_info(cc->dev, "PD: requesting %d mV, %d mA\n", mv, ma);
 	rdo = (u32)pos << 28 | ((ma / 10) << 10) | (ma / 10);
 	if (!s2mu004_cc_pd_send(cc, 0x1042 /* Request, 1 obj, PD2.0 */, &rdo, 1)) {
+		cc->pd_mv = mv;
 		cc->pd_ma = ma;
 		cc->pd_state = PD_WAIT_ACCEPT;
 	}
@@ -580,7 +608,8 @@ static void s2mu004_cc_pd_update(struct s2mu004_cc *cc, const u8 *status)
 
 	if ((status[1] & S2MU004_CC_INT_PSRDY) && cc->pd_state == PD_WAIT_PSRDY) {
 		cc->pd_state = PD_CONTRACT;
-		dev_info(cc->dev, "PD: contract closed at %d mA\n", cc->pd_ma);
+		dev_info(cc->dev, "PD: contract closed at %u mV, %u mA\n",
+			 cc->pd_mv, cc->pd_ma);
 	}
 
 	if (cc->pd_state == PD_WAIT_SRC_CAP && (status[2] & S2MU004_CC_INT_SRCCAP))
@@ -590,7 +619,10 @@ static void s2mu004_cc_pd_update(struct s2mu004_cc *cc, const u8 *status)
 	    (status[4] & S2MU004_CC_INT_MSG_ERROR))
 		cc->pd_state = PD_IDLE;
 
-	s2mu004_pd_input_ma = cc->pd_state == PD_CONTRACT ? cc->pd_ma : 0;
+	if (cc->pd_state == PD_CONTRACT)
+		s2mu004_pd_set_contract(cc->pd_mv, cc->pd_ma);
+	else
+		s2mu004_pd_set_contract(0, 0);
 }
 
 /*
@@ -599,9 +631,10 @@ static void s2mu004_cc_pd_update(struct s2mu004_cc *cc, const u8 *status)
  * are the UFP (device), SOURCE means the partner is a sink and we are the DFP
  * (host). Anything else is a plain detach.
  */
-static void s2mu004_cc_update(struct s2mu004_cc *cc)
+static irqreturn_t s2mu004_cc_update(struct s2mu004_cc *cc)
 {
-	u8 status[S2MU004_CC_NUM_INT];
+	u8 status[S2MU004_CC_NUM_INT] = {};
+	irqreturn_t handled = IRQ_NONE;
 	enum usb_role role;
 	u8 mode;
 	int mon2, ret;
@@ -611,21 +644,23 @@ static void s2mu004_cc_update(struct s2mu004_cc *cc)
 	ret = i2c_smbus_read_i2c_block_data(cc->client, S2MU004_CC_INT_STATUS0,
 					    S2MU004_CC_NUM_INT, status);
 	if (ret < 0)
-		dev_err(cc->dev, "failed to read the interrupts: %d\n", ret);
-	else if (cc->pd_state != PD_IDLE)
+		dev_err_ratelimited(cc->dev, "failed to read the interrupts: %d\n", ret);
+	else if (memchr_inv(status, 0, sizeof(status)))
+		handled = IRQ_HANDLED;
+	if (ret >= 0 && cc->pd_state != PD_IDLE)
 		s2mu004_cc_pd_update(cc, status);
 
 	mon2 = s2mu004_cc_read(cc, S2MU004_CC_PLUG_MON2);
 	if (mon2 < 0) {
-		dev_err(cc->dev, "failed to read PLUG_MON2: %d\n", mon2);
+		dev_err_ratelimited(cc->dev, "failed to read PLUG_MON2: %d\n", mon2);
 		mutex_unlock(&cc->lock);
-		return;
+		return handled;
 	}
 
 	/*
 	 * With no cable the DRP toggle can make PLUG_MON2 read like a source,
 	 * so one sample is not trusted: the role only moves once the same
-	 * answer has been seen a few polls (the interrupt is not reliable).
+	 * answer has been seen a few times.
 	 */
 	switch (mon2 & S2MU004_CC_PR_MASK) {
 	case S2MU004_CC_PR_SOURCE:
@@ -652,8 +687,10 @@ static void s2mu004_cc_update(struct s2mu004_cc *cc)
 	}
 
 	if (cc->cand_count < S2MU004_CC_STABLE_POLLS) {
+		mod_delayed_work(system_wq, &cc->settle_work,
+				 msecs_to_jiffies(S2MU004_CC_SETTLE_MS));
 		mutex_unlock(&cc->lock);
-		return;
+		return handled;
 	}
 
 	if (mon2 != cc->last_mon2) {
@@ -666,7 +703,7 @@ static void s2mu004_cc_update(struct s2mu004_cc *cc)
 
 	if (role == cc->role) {
 		mutex_unlock(&cc->lock);
-		return;
+		return handled;
 	}
 
 	/* tell the PD policy block which role it should present */
@@ -691,7 +728,7 @@ static void s2mu004_cc_update(struct s2mu004_cc *cc)
 		s2mu004_cc_pd_attach(cc);
 	} else {
 		cc->pd_state = PD_IDLE;
-		s2mu004_pd_input_ma = 0;
+		s2mu004_pd_set_contract(0, 0);
 	}
 
 	/* pin the port to the settled role, as the vendor's attach does */
@@ -707,23 +744,41 @@ static void s2mu004_cc_update(struct s2mu004_cc *cc)
 
 	cc->role = role;
 	mutex_unlock(&cc->lock);
+
+	return handled;
 }
 
 static irqreturn_t s2mu004_cc_irq(int irq, void *data)
 {
-	s2mu004_cc_update(data);
+	struct s2mu004_cc *cc = data;
 
-	return IRQ_HANDLED;
+	pm_wakeup_event(cc->dev, 1000);
+	/* a new event: what was seen before does not count */
+	mutex_lock(&cc->lock);
+	cc->cand_count = 0;
+	mutex_unlock(&cc->lock);
+
+	return s2mu004_cc_update(cc);
 }
 
-static void s2mu004_cc_poll(struct work_struct *work)
+static void s2mu004_cc_settle(struct work_struct *work)
+{
+	s2mu004_cc_update(container_of(work, struct s2mu004_cc, settle_work.work));
+}
+
+static void s2mu004_cc_check(struct work_struct *work)
 {
 	struct s2mu004_cc *cc =
-		container_of(work, struct s2mu004_cc, poll_work.work);
+		container_of(work, struct s2mu004_cc, check_work.work);
 
-	/* The MUIC IRQ stops firing after boot, so poll the attach state. */
 	s2mu004_cc_update(cc);
-	schedule_delayed_work(&cc->poll_work, msecs_to_jiffies(100));
+	schedule_delayed_work(&cc->check_work, msecs_to_jiffies(S2MU004_CC_CHECK_MS));
+}
+
+static void s2mu004_cc_stop_work(struct s2mu004_cc *cc)
+{
+	disable_delayed_work_sync(&cc->check_work);
+	disable_delayed_work_sync(&cc->settle_work);
 }
 
 static int s2mu004_cc_hw_init(struct s2mu004_cc *cc)
@@ -731,8 +786,7 @@ static int s2mu004_cc_hw_init(struct s2mu004_cc *cc)
 	u8 mask[S2MU004_CC_NUM_INT] = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
 	int ret;
 
-	mask[4] &= ~(S2MU004_CC_INT_PLUG | S2MU004_CC_INT_DETACH |
-		     S2MU004_CC_INT_CC12);
+	mask[4] &= ~(S2MU004_CC_INT_PLUG | S2MU004_CC_INT_DETACH);
 
 	ret = s2mu004_cc_update_bits(cc, S2MU004_CC_PD_CTRL_2,
 				     S2MU004_CC_OCP_MASK, S2MU004_CC_OCP_575MV) ?:
@@ -771,6 +825,9 @@ static int s2mu004_cc_probe(struct i2c_client *client)
 	mutex_init(&cc->lock);
 	i2c_set_clientdata(client, cc);
 
+	INIT_DELAYED_WORK(&cc->settle_work, s2mu004_cc_settle);
+	INIT_DEFERRABLE_WORK(&cc->check_work, s2mu004_cc_check);
+
 	connector = device_get_named_child_node(dev, "connector");
 	if (!connector)
 		return dev_err_probe(dev, -ENODEV, "no connector node\n");
@@ -806,8 +863,7 @@ static int s2mu004_cc_probe(struct i2c_client *client)
 	cc->debugfs = debugfs_create_dir("s2mu004-cc", NULL);
 	debugfs_create_file("regs", 0400, cc->debugfs, cc, &s2mu004_cc_regs_fops);
 
-	INIT_DELAYED_WORK(&cc->poll_work, s2mu004_cc_poll);
-	schedule_delayed_work(&cc->poll_work, msecs_to_jiffies(100));
+	schedule_delayed_work(&cc->check_work, msecs_to_jiffies(S2MU004_CC_CHECK_MS));
 
 	/* a cable already in place raised its interrupt before we were here */
 	s2mu004_cc_update(cc);
@@ -818,6 +874,7 @@ static int s2mu004_cc_probe(struct i2c_client *client)
 	return 0;
 
 err_put_role_sw:
+	s2mu004_cc_stop_work(cc);
 	usb_role_switch_put(cc->role_sw);
 err_put_connector:
 	fwnode_handle_put(connector);
@@ -829,7 +886,9 @@ static void s2mu004_cc_remove(struct i2c_client *client)
 {
 	struct s2mu004_cc *cc = i2c_get_clientdata(client);
 
-	cancel_delayed_work_sync(&cc->poll_work);
+	/* both queue the settle work: they go first */
+	disable_irq(client->irq);
+	s2mu004_cc_stop_work(cc);
 	debugfs_remove_recursive(cc->debugfs);
 	s2mu004_cc_set_vbus(cc, false);
 	usb_role_switch_set_role(cc->role_sw, USB_ROLE_NONE);

@@ -135,9 +135,15 @@
 	muic@3d {
 		compatible = "samsung,s2mu004-muic";
 		reg = <0x3d>;
+		interrupts-extended = <&gpa2 2 IRQ_TYPE_LEVEL_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&if_pmic_irq>;
 
-		/* the same block is also the charger: VBUS and charge state */
+		/* the same block is also the charger */
 		samsung,charger;
+		monitored-battery = <&battery>;
+		io-channels = <&thermistor_battery>;
+		io-channel-names = "battery-temp";
 
 		/* VBUS for a device on the port, driven by the CC block */
 		otg_vbus: otg-vbus {
@@ -171,7 +177,7 @@
 		compatible = "samsung,s2mu004-usbpd";
 		reg = <0x3c>;
 		interrupt-parent = <&gpa2>;
-		interrupts = <3 IRQ_TYPE_EDGE_FALLING>;
+		interrupts = <3 IRQ_TYPE_LEVEL_LOW>;
 		pinctrl-names = "default";
 		pinctrl-0 = <&usbpd_irq>;
 
@@ -218,6 +224,13 @@
 &pinctrl_alive {
 	tsp_irq: tsp-irq-pins {
 		samsung,pins = "gpa0-0";
+		samsung,pin-function = <0xf>;	/* EINT */
+		samsung,pin-pud = <0>;		/* pull none */
+		samsung,pin-drv = <0>;
+	};
+
+	if_pmic_irq: if-pmic-irq-pins {
+		samsung,pins = "gpa2-2";
 		samsung,pin-function = <0xf>;	/* EINT */
 		samsung,pin-pud = <0>;		/* pull none */
 		samsung,pin-drv = <0>;

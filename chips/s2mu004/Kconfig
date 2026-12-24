@@ -10,10 +10,12 @@ config TYPEC_S2MU004
 
 config CHARGER_S2MU004
 	tristate "Samsung S2MU004 charger"
-	depends on I2C
+	depends on TYPEC_S2MU004
 	depends on POWER_SUPPLY
+	depends on IIO
 	help
-	  Charger block of the S2MU004.
+	  Charger block of the S2MU004: charge voltage and current by cable,
+	  battery temperature and charge phase.
 
 config INPUT_S2MU004_HAPTIC
 	tristate "Samsung S2MU004 haptic motor"
