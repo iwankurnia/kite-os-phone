@@ -62,9 +62,37 @@ class Store:
         self.file, self.region = file or path(), region
         self.db = None
         self.broken = None              # where a file that could not be read was put
+        self.temporary = False          # the file cannot be opened: kept in memory, for now
         self.open()
 
     def open(self):
+        """A full disk must not keep the phone from ringing: without the file it
+        works from memory, says so (temporary), and recover() tries again."""
+        try:
+            self._try()
+        except (sqlite3.Error, OSError, RuntimeError):
+            self.close()
+            self.temporary = True
+            self._open(":memory:")
+
+    def recover(self):
+        """The file after all? The calls of the time without it go into it."""
+        memory = self.db
+        try:
+            self._try()
+        except (sqlite3.Error, OSError, RuntimeError):
+            self.close()
+            self.db = memory
+            return False
+        rows = memory.execute("SELECT key, number, incoming, start, answered, ended, result, seen, reason FROM calls").fetchall()
+        with self:
+            self.db.executemany("INSERT INTO calls(key, number, incoming, start, answered, ended, result, seen, reason) "
+                                "VALUES (?,?,?,?,?,?,?,?,?)", [tuple(r) for r in rows if r["result"] != "live"])
+        memory.close()
+        self.temporary = False
+        return True
+
+    def _try(self):
         old = os.umask(0o077)
         try:
             for attempt in range(2):
@@ -85,8 +113,8 @@ class Store:
         finally:
             os.umask(old)
 
-    def _open(self):
-        db = self.db = sqlite3.connect(self.file, timeout=10, isolation_level=None)
+    def _open(self, file=None):
+        db = self.db = sqlite3.connect(file or self.file, timeout=10, isolation_level=None)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA journal_mode = WAL")
         db.execute("PRAGMA synchronous = FULL")         # a text the modem has forgotten must survive a flat battery

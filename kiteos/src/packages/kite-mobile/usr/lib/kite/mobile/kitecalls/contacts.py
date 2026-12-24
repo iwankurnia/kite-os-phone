@@ -8,6 +8,7 @@ import re
 import sqlite3
 import time
 import unicodedata
+import urllib.parse
 
 from . import conf, numbers, vcard
 
@@ -42,6 +43,27 @@ def path():
 class Contacts:
     def __init__(self, file=None, region=numbers.DEFAULT):
         self.file, self.region = file or path(), region
+        try:
+            self._open()
+        except sqlite3.Error:
+            # a full disk, or no database any more: names as far as they can be read, and calls in any case
+            for name in ("file:%s?immutable=1" % urllib.parse.quote(self.file), "file::memory:"):
+                try:
+                    self.db = sqlite3.connect(name, uri=True, isolation_level=None)
+                    self.db.row_factory = sqlite3.Row
+                    if "memory" in name:
+                        self._make()
+                    self.db.execute("SELECT count(*) FROM people, numbers LIMIT 1").fetchone()
+                    break
+                except sqlite3.Error:
+                    self.db.close()
+
+    def _make(self):
+        for statement in SCHEMA.split(";\n"):
+            if statement.strip():
+                self.db.execute(statement)
+
+    def _open(self):
         old = os.umask(0o077)
         try:
             db = self.db = sqlite3.connect(self.file, timeout=10, isolation_level=None)
@@ -51,9 +73,7 @@ class Contacts:
             db.execute("PRAGMA secure_delete = ON")
             db.execute("BEGIN IMMEDIATE")
             if db.execute("PRAGMA user_version").fetchone()[0] == 0:
-                for statement in SCHEMA.split(";\n"):
-                    if statement.strip():
-                        db.execute(statement)
+                self._make()
                 db.execute("PRAGMA user_version = 1")
             db.execute("COMMIT")
         finally:

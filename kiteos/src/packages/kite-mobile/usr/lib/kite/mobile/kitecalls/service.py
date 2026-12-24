@@ -232,7 +232,7 @@ class Phone:
         self.can_hold = True
         self.told = {}
         self.sending, self.send_timer, self.tries = 0, 0, {}
-        self.parts, self.full = {}, False
+        self.parts, self.full, self.room_timer = {}, False, 0
         self.near, self.near_ignored, self.dark = False, False, False
         self.code_done = None
         self.reminder_timer, self.wake = 0, None
@@ -252,6 +252,9 @@ class Phone:
         self.follow_flight()
         if self.store.broken:
             log("the file of calls and texts could not be read: put aside, a new one begun")
+        if self.store.temporary:
+            log("the file of calls and texts cannot be opened (no room?): in memory until it can")
+            self.wait_for_room()
         self.store.interrupted()
         self.store.purge()
         self.people.purge()
@@ -936,6 +939,8 @@ class Phone:
             return
         when = stamp(sms.stamp)
         try:
+            if self.store.temporary:
+                raise sqlite3.OperationalError("no file")
             old = self.store.seen_before(sms.number, sms.text, when, self.modem.run)
             if old is not None:
                 self.store.rename(old, name)
@@ -947,17 +952,26 @@ class Phone:
                 self.full = True
                 self.notes.show("full", "No room for new texts", "The phone's storage is full. New texts wait in the modem, "
                                 "which holds only a few. Free some space.", "drive-harddisk-symbolic", urgency=2)
-                GLib.timeout_add_seconds(60, self.try_again)
+                self.wait_for_room()
             return
         self.full = False
         self.modem.forget_text(sms.path, lambda _a, error: error is None and self.store.forgotten(row))
         if new:
             self.text_told(thread, quiet=blocked)
 
+    def wait_for_room(self):
+        if not self.room_timer:
+            self.room_timer = GLib.timeout_add(int(60000 * float(os.environ.get("KITE_TEST_SPEED", "1"))), self.try_again)
+
     def try_again(self):
+        self.room_timer = 0
+        if self.store.temporary and not self.store.recover():
+            self.wait_for_room()
+            return False
         if self.full and self.modem.path:
             self.full = False
             self.modem.read_texts()
+            self.emit("LogChanged")
         return False
 
     def part_missing(self, name, sms):

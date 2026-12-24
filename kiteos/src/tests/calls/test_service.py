@@ -506,22 +506,53 @@ def test_a_long_text_in_parts(rig):
 
 
 def test_no_room(rig):
+    """A full disk: the phone still rings, and texts stay with the modem until there is room."""
     folder = os.path.join(rig.env["XDG_DATA_HOME"], "kite", "phone")
-    held = store.Store(folder + "/phone.db")
-    held.db.execute("PRAGMA busy_timeout = 100")
+    ringing(rig)
+    rig.world("hang_up")
+    rig.wait(lambda: rig.get("Unseen")["missed"] == 1, "a call in the log")
     rig.service.terminate()
     rig.service.wait()
-    size = os.path.getsize(folder + "/phone.db")
-    # no more room: the file may not grow
-    rig.start(["sh", "-c", "ulimit -f %d; exec python3 %s" % (size // 1024 + 8, os.path.join(os.environ.get("KITE_MOBILE_DIR") or os.path.join(
-        os.path.dirname(__file__), "../../packages/kite-mobile/usr/lib/kite/mobile"), "kite-callsd"))])
+    rig.wait(lambda: not rig.owned("session", "org.kiteos.Calls1"), "gone")
+    # no file may grow past what the log needs: SQLite gets EFBIG as it would ENOSPC
+    limit = os.path.getsize(folder + "/phone.db") // 512 + 8
+    service = rig.service.args
+    rig.service = rig.start(["bash", "-c", "ulimit -f %d; trap '' XFSZ; exec python3 %s" % (limit, service[1])])
     rig.wait(lambda: rig.owned("session", "org.kiteos.Calls1"), "the service")
     for i in range(40):
         rig.world("text", text="secret %d " % i + "x" * 900)
     rig.wait(lambda: rig.world("kept") and [n for n in rig.notes() if n["title"] == "No room for new texts"], "it says so", 20)
-    kept = len(rig.world("kept"))
-    held.close()
-    assert kept + len(book(rig).texts(1, 100)) >= 40, "a text was lost"
+    ringing(rig)
+    rig.world("hang_up")
+    rig.spin(0.5)
+    rig.service.kill()
+    rig.service.wait()
+    rig.wait(lambda: not rig.owned("session", "org.kiteos.Calls1"), "gone")
+    rig.start_service()                                                 # there is room again
+    rig.wait(lambda: rig.world("kept") == [], "all taken over")
+    found = sorted(int(t["text"].split()[1]) for t in book(rig).texts(1, 100))
+    assert found == list(range(40)), "texts lost or doubled"
+
+
+def test_no_file_at_all(rig):
+    rig.service.terminate()
+    rig.service.wait()
+    folder = os.path.join(rig.env["XDG_DATA_HOME"], "kite", "phone")
+    for name in os.listdir(folder):
+        os.unlink(os.path.join(folder, name))
+    os.mkdir(folder + "/phone.db")                                      # cannot be opened
+    os.mkdir(folder + "/contacts.db")
+    rig.start_service()
+    rig.wait(lambda: rig.get("Line")["calls"], "the network")
+    ringing(rig)
+    rig.world("hang_up")
+    rig.wait(lambda: rig.get("Unseen")["missed"] == 1, "missed, from memory")
+    rig.world("text", text="Later")
+    rig.spin(0.5)
+    assert len(rig.world("kept")) == 1
+    os.rmdir(folder + "/phone.db")
+    rig.wait(lambda: rig.world("kept") == [], "the text, once there is a file")
+    assert [t["text"] for t in book(rig).texts(1)] == ["Later"] and book(rig).calls()[0]["result"] == "missed"
 
 
 def test_sending(rig):

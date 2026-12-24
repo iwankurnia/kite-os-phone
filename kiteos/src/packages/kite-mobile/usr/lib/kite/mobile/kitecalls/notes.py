@@ -10,7 +10,7 @@ class Notes:
     def __init__(self, bus, acted):
         """ACTED(tag, action, words): a button, or words typed into the reply."""
         self.bus, self.acted = bus, acted
-        self.ids, self.waiting, self.turns = {}, {}, {}
+        self.ids, self.waiting, self.turns, self.busy = {}, {}, {}, set()
         self.there, self.reply = False, False
         bus.signal_subscribe(NAME, NAME, None, PATH, None, Gio.DBusSignalFlags.NONE, self._signal)
         Gio.bus_watch_name_on_connection(bus, NAME, Gio.BusNameWatcherFlags.NONE, self._came, self._went)
@@ -30,13 +30,14 @@ class Notes:
 
     def _went(self, *_):
         self.there = False
-        self.ids = {}
+        self.ids, self.busy = {}, set()
 
     def show(self, tag, title, body, icon, actions=(), desktop="kite-calls", category="", urgency=1, quiet=False,
              resident=False, reply=None, private=True):
         """TAG names it: another with the same tag takes its place. ACTIONS are
         (key, words). REPLY: the words of the reply button."""
-        if not self.there:
+        self.turns[tag] = True
+        if not self.there or tag in self.busy:      # its number is not known yet: the newest words follow
             self.waiting[tag] = dict(title=title, body=body, icon=icon, actions=actions, desktop=desktop, category=category,
                                      urgency=urgency, quiet=quiet, resident=resident, reply=reply, private=private)
             return
@@ -53,17 +54,22 @@ class Notes:
             hints["x-kite-quiet"] = GLib.Variant("b", True)
         if reply:
             hints["x-kde-reply-placeholder-text"] = GLib.Variant("s", "Reply")
-        turn = self.turns[tag] = self.turns.get(tag, 0) + 1
-
         def sent(bus, result):
+            self.busy.discard(tag)
+            newer = self.waiting.pop(tag, None)
             try:
                 number = bus.call_finish(result).unpack()[0]
             except GLib.Error:
+                number = 0
+            if tag not in self.turns:               # taken back while it was on its way
+                if number:
+                    self._close(number)
                 return
-            if self.turns.get(tag) == turn:
+            if number:
                 self.ids[tag] = number
-            elif tag not in self.turns:             # taken back while it was on its way
-                self._close(number)
+            if newer is not None:
+                self.show(tag, **newer)
+        self.busy.add(tag)
         self.bus.call(NAME, PATH, NAME, "Notify", GLib.Variant("(susssasa{sv}i)", (
             {"kite-messages": "Messages"}.get(desktop, "Phone"), self.ids.get(tag, 0), icon, title, _escape(body), buttons, hints,
             0 if resident else -1)), GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, 5000, None, sent)
