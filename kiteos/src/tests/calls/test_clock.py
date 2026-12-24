@@ -174,10 +174,10 @@ def test_timer(desk):
 
 
 def test_bedtime(desk):
-    alarm(desk, "n1", kind="bedtime", quiet=True, days=[0, 1, 2, 3, 4, 5, 6], name="Bedtime")
+    alarm(desk, "e1", kind="bedtime", quiet=True, days=[0, 1, 2, 3, 4, 5, 6], name="Bedtime")
     later = time.time() + 8 * 3600
     alarm(desk, "a1", ago=-8 * 3600, days=[0, 1, 2, 3, 4, 5, 6])
-    assert ring(desk, "alarm", "n1").wait(10) == 0
+    assert ring(desk, "alarm", "e1").wait(10) == 0
     note = desk.wait(lambda: desk.notes(), "a word")[0]
     assert note["title"] == "Time to sleep" and time.strftime("%H:%M", time.gmtime(later + 7 * 3600)) in note["body"]
     quiet = desk.env["XDG_CONFIG_HOME"] + "/kite/notifications.json"

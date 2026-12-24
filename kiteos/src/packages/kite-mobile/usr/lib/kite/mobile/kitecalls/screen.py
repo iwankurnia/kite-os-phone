@@ -145,8 +145,10 @@ class Screen:
         self.worker.run(work)
 
     def used(self):
-        """Somebody touched it: it is theirs now."""
-        self.lit = False
+        """Somebody touched it, or answered: it is theirs now."""
+        def work():
+            self.lit = False
+        self.worker.run(work)
 
 
 def switch_on():

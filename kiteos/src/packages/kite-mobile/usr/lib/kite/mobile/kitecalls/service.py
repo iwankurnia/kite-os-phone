@@ -488,6 +488,7 @@ class Phone:
         if call.state == "active" and not t.answered:
             t.answered = store.now_ms()
             self.store.answer_call(t.id)
+            self.screen.used()
         if call.state == "ended":
             self.ended(t, call.reason)
         self.refresh()
