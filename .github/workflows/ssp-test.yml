@@ -1,0 +1,37 @@
+name: Sensor hub
+on:
+  push:
+    paths: ['chips/samsung-ssp-v2/**', '.github/workflows/ssp-test.yml']
+  workflow_dispatch:
+concurrency:
+  group: ssp-test-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read}
+jobs:
+  hub:
+    # The driver against a hub in software, in user-mode Linux with KASAN and
+    # lockdep
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends bc bison flex libelf-dev libssl-dev xz-utils
+      - uses: actions/cache@v4
+        with:
+          path: work/dl
+          key: linux-${{ hashFiles('kernel/version.conf') }}
+      - name: Kernel source
+        run: kernel/assemble.sh samsung-jackpotlte
+      - name: Tests
+        run: |
+          cd work/linux-samsung-jackpotlte
+          ./tools/testing/kunit/kunit.py run --kunitconfig=drivers/kite/samsung-ssp-v2 \
+            --jobs="$(nproc)" --timeout=300 | tee kunit.txt || { tail -300 .kunit/test.log; exit 1; }
+          # neither an empty run nor a report of KASAN or lockdep makes kunit.py fail
+          grep -q 'Testing complete.* passed: 16$' kunit.txt || { tail -300 .kunit/test.log; exit 1; }
+          if grep -E 'BUG:|WARNING:|possible (circular|recursive) locking|inconsistent lock' .kunit/test.log; then
+            tail -300 .kunit/test.log; exit 1
+          fi
