@@ -1,0 +1,8 @@
+run = kite-preview "$HOME/Pictures/Kite festival.jpg"
+setup = python3 /repo/tests/mobile/data/media.py folders photos document broken
+settle = 1500
+variants = light text160
+step = tap Edit
+step = tap Adjust
+step = wait 300
+group = media

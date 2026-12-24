@@ -1,0 +1,5 @@
+run = kite-preview "$HOME/Pictures/Not a picture.jpg"
+setup = python3 /repo/tests/mobile/data/media.py folders photos document broken
+settle = 800
+variants = light dark
+group = media

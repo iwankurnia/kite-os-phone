@@ -133,3 +133,18 @@ button.kk-filter:active { background-color: @km_press; }
 button.kk-filter.chosen { background-color: @kite_accent_soft; color: @km_accent_words; }
 .kk-find { padding: 8px; }
 .kk-find entry { border-radius: 8px; }
+
+/* ---- Notes ---- */
+.kk-pill { padding: 4px; border-radius: 28px; background: none; box-shadow: 0 2px 8px alpha(black, 0.12); }
+.kk-pill button.kk-round, .kk-options button.kk-round { background-color: transparent; }
+.kk-pill button.kk-round:active, .kk-options button.kk-round:active { background-color: @km_press; }
+.kk-pill button.kk-round:checked, .kk-options button.kk-round:checked { background-color: @kite_accent_soft; color: @km_accent_words; }
+.kk-options { padding: 4px 8px; }
+.kk-line { min-height: 48px; padding: 0 8px; }
+.kk-inside { margin: 4px 0; }
+.kk-hint { padding: 12px 8px; }
+button.kk-tool.kk-low { min-height: 56px; }
+button.kk-words { padding: 0 16px; }
+.kite-notes-canvas { background-color: mix(@kite_page, @theme_fg_color, 0.05); }
+textview.kite-notes-editor, textview.kite-notes-editor text { background-color: transparent; }
+textview.kite-notes-editor { border: none; border-radius: 0; padding: 0; }

@@ -267,6 +267,45 @@ Budget: 1.8 million rupiah, fuel included.
 """)
 
 
+def document():
+    """A PDF of three pages with words to find and mark."""
+    import cairo
+    path = os.path.join(HOME, "Documents", "Kite making.pdf")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    surface = cairo.PDFSurface(path, 595, 842)
+    cr = cairo.Context(surface)
+    pages = [("Kite making", ["A kite flies because the wind is turned downwards.", "What you need: two bamboo sticks, strong paper,",
+                              "string, glue and a tail as long as five kites.", "", "1. Tie the sticks to a cross, the short one at a third.",
+                              "2. Run the string around the four ends.", "3. Cut the paper two fingers larger than the frame."]),
+             ("The bridle", ["The bridle holds the kite at its angle to the wind.", "Tie it at the crossing and at the lower end.",
+                             "A kite that will not rise wants the knot higher."]),
+             ("Flying", ["Stand with your back to the wind.", "Let the string run while the kite pulls.",
+                         "Never fly near power lines or in a storm."])]
+    for title, lines in pages:
+        cr.set_source_rgb(0.1, 0.12, 0.2)
+        cr.select_font_face("Inter", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(30)
+        cr.move_to(64, 110)
+        cr.show_text(title)
+        cr.select_font_face("Inter", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(17)
+        for n, line in enumerate(lines):
+            cr.move_to(64, 160 + n * 30)
+            cr.show_text(line)
+        cr.set_source_rgb(0.89, 0.28, 0.31)
+        cr.move_to(300, 470)
+        for x, y in ((390, 590), (300, 760), (210, 590)):
+            cr.line_to(x, y)
+        cr.close_path()
+        cr.fill()
+        cr.show_page()
+    surface.finish()
+
+
+def broken():
+    at("Pictures/Not a picture.jpg", 1, text="These are words, not a picture.")
+
+
 def recordings():
     where = os.path.join(HOME, "Music", "Recordings")
     os.makedirs(where, exist_ok=True)

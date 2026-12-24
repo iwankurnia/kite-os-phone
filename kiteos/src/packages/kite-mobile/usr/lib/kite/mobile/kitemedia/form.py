@@ -63,6 +63,20 @@ class Form:
         return self.window.get_allocated_width() > self.window.get_allocated_height()
 
 
+class Nothing:
+    """Stands for the laptop's side columns and bars, which a phone has not:
+    whatever is asked of it is done and answers False."""
+
+    def __getattr__(self, _name):
+        return self
+
+    def __call__(self, *_args, **_how):
+        return False
+
+    def __bool__(self):
+        return False
+
+
 def light(widget, on, name):
     """Add or take the style class NAME."""
     ctx = widget.get_style_context()

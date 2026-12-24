@@ -26,7 +26,7 @@ from kitemobile import curves, metrics  # noqa: E402
 
 from . import photo, share, space, under  # noqa: E402
 from .files import data  # noqa: E402
-from .form import Form, light  # noqa: E402
+from .form import Form, Nothing, light  # noqa: E402
 from .longlist import PHOTOS, Look, LongList  # noqa: E402
 from .parts import FootPage, Note, ToolBar, symbol_surface  # noqa: E402
 from .pictures import Pictures  # noqa: E402
@@ -42,20 +42,6 @@ TOOLS = [("pen", "Draw", "kite-preview-pen-symbolic"), ("line", "Line", "kite-pr
 MARKS = [("highlight", "Highlight", "kite-preview-highlight-symbolic"),
          ("underline", "Underline", "format-text-underline-symbolic"),
          ("strike", "Strike out", "format-text-strikethrough-symbolic"), ("note", "Note", "kite-preview-note-symbolic")]
-
-
-class Nothing:
-    """Stands for the laptop's side columns and bars, which a phone has not:
-    whatever is asked of it is done and answers False."""
-
-    def __getattr__(self, _name):
-        return self
-
-    def __call__(self, *_args, **_how):
-        return False
-
-    def __bool__(self):
-        return False
 
 
 class PhotosPage(FootPage):

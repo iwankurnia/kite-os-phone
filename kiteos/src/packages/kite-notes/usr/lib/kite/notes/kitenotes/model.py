@@ -91,13 +91,16 @@ def dumps_notebook(nb):
 
 def write_text(path, text):
     """Atomically: a reader (git, the other window) sees the old file or the
-    new one, never half of it."""
+    new one, never half of it; nor does a power cut leave an empty one (the
+    words are on the disk before the name is)."""
     folder = os.path.dirname(path)
     os.makedirs(folder, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".kite-notes-", dir=folder)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -561,6 +564,8 @@ class Notebook:
             tmp = path + ".part"
             with open(tmp, "wb") as f:
                 f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
             os.replace(tmp, path)
         return name
 
