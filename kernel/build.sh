@@ -19,6 +19,7 @@ K=$WORK/linux-$DEVICE
 MAKE=(make -C "$K" -j"${JOBS:-$(nproc)}" CC="${CC:-${CROSS_COMPILE}gcc}")
 "${MAKE[@]}" -s allnoconfig KCONFIG_ALLCONFIG=kite.config
 mkdir -p "$OUT"
+rm -f "$OUT/source.txt"
 cp "$K/.config" "$OUT/config"
 # A dropped option fails the build, but only at the end: one run shows it all
 config_ok=1
@@ -31,6 +32,9 @@ rm -f "$OUT"/modules/lib/modules/*/build
 cp "$K/arch/arm64/boot/Image" "$K/System.map" "$OUT/"
 cp "$K/arch/arm64/boot/dts/$DTB.dtb" "$OUT/device.dtb"
 "${CROSS_COMPILE}size" "$K/vmlinux" | tee "$OUT/size.txt"
+# What this kernel was made of, for whoever takes it from the cache
+printf 'INPUTS=%s\nCOMMIT=%s\nDATE=%s\n' "$("$T/kernel/inputs.sh" "$DEVICE")" "$(git -C "$T" rev-parse --short=8 HEAD)" \
+	"$(git -C "$T" log -1 --format=%cd --date=format:%Y%m%d.%H%M)" > "$OUT/source.txt"
 ls -l "$OUT"
 if [ "$config_ok" = 0 ] && [ "${CONFIG_STRICT:-1}" != 0 ]; then
 	echo "build: options were dropped, see config-check.txt" >&2
