@@ -2,7 +2,9 @@
 whether an app fits, a laptop's words on a phone, who may use mobile data, the parts of a phone."""
 import importlib
 import os
+import subprocess
 import sys
+import time
 
 import pytest
 
@@ -194,3 +196,69 @@ def test_what_flatpak_lets_an_app_do(tmp_path):
     ("Show this screen on a TV (Super+K)", "Show this screen on a TV"), ("", ""), (None, None)])
 def test_a_laptops_words_on_a_phone(laptop, phone):
     assert importlib.import_module("phonesettings.words").phone_words(laptop) == phone
+
+
+# ------------------------------------------------------------ App Centre's jobs --
+class _Held:
+    """The application, as Jobs sees it."""
+    held = 0
+
+    def hold(self):
+        self.held += 1
+
+    def release(self):
+        self.held -= 1
+
+    def get_dbus_connection(self):
+        return None
+
+
+def _until(done, seconds=10):
+    from gi.repository import GLib
+    context, end = GLib.MainContext.default(), time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < end, "it did not come to an end"
+        context.iteration(False)
+        time.sleep(0.01)
+
+
+def _jobs(monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("KITE_MOBILE", "1")
+    import runpy
+    import types
+    data = types.SimpleNamespace(**runpy.run_path(os.path.join(SRC, "kite-storage/usr/bin/kite-app-centre"), run_name="data"))
+    import phonestore
+    seen, app = [], _Held()
+    return phonestore, data, app, phonestore.Jobs(data, app, lambda job: seen.append((job.key, job.state))), seen
+
+
+def test_jobs_wait_for_each_other_and_a_failed_one_stops(monkeypatch, tmp_path):
+    store, data, app, jobs, seen = _jobs(monkeypatch, tmp_path)
+
+    def step(script):
+        return [data.AS_USER, "sh", "-c", script]
+    one = store.Job("one", "One", "done", "failed", [step("echo first"), step("echo second")], ping=False)
+    two = store.Job("two", "Two", "done", "failed", [step("echo no room; exit 3"), step("touch %s/never" % tmp_path)], ping=False)
+    jobs.add(one)
+    jobs.add(two)
+    jobs.add(two)                               # asked for twice: once is enough
+    assert app.held == 1 and two.state == "waiting"
+    _until(lambda: jobs.now is None)
+    assert (one.state, two.state) == ("done", "failed") and app.held == 0
+    assert "no room" in jobs.words() and not (tmp_path / "never").exists()
+    assert not os.path.exists(jobs.left)
+
+
+def test_what_a_former_app_centre_left_running_is_found_again(monkeypatch, tmp_path):
+    store, data, app, jobs, seen = _jobs(monkeypatch, tmp_path)
+    child = subprocess.Popen(["sleep", "0.6"], start_new_session=True)
+    store.write_json(jobs.left, {"pid": child.pid, "start": store.began(child.pid), "title": "Installing Tides", "key": "tides",
+                                 "done": "Tides is installed"})
+    found = jobs.resume()
+    assert found.title == "Installing Tides" and jobs.find("tides") is found and app.held == 1
+    _until(lambda: jobs.now is None)
+    assert found.state == "over" and app.held == 0
+    child.wait()
+    store.write_json(jobs.left, {"pid": os.getpid(), "start": 1, "title": "x", "key": "x", "done": "x"})
+    assert jobs.resume() is None                # that number belongs to another program by now

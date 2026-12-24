@@ -93,6 +93,7 @@ In CI (GitHub Actions, a headless Wayfire at the phone's size, a made-up phone f
   sensors or network (`set-bare-*`, `bare-*`). Margins, rows, targets and contrast are measured; the pictures were looked at, the main pages beside
   their drawings.
 - **"Apps that wait for Wi-Fi"**: the rule with a real kernel, real control groups and real connections (`mobile-data.yml`), also for an app that starts later.
+- **App Centre's jobs** one after another, a failed step, and a step a former App Centre left running (`test_system.py`, with real processes).
 - The laptop's own tests (`kiteos-tests.yml`) pass on the changed programs.
 - **Start, warm:** 0.3 s from nothing to the first picture on the test machine (Settings: Python and GTK 0.12 s, its own part 0.18 s; a page opened directly 0.20 s). The
   phone's fast cores are perhaps a third as quick (an estimate), so about 1 s: near the goal, not proven. Memory of its own: 40 MB (App Centre 54 MB).

@@ -6,6 +6,7 @@ gi.require_version("Gtk", "3.0")
 import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
 from gi.repository import GLib, Gtk  # noqa: E402
+from kitemobile.widgets import _SectionName as SectionName  # noqa: E402
 
 
 def note(text):
@@ -67,9 +68,6 @@ class Body(Gtk.Box):
                 widget.set_margin_top(above)
             last = widget
         return False
-
-
-SectionName = type(km.Section(""))
 
 
 def body(*widgets):
