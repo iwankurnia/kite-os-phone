@@ -146,7 +146,9 @@ class App(km.Application):
             self._leaving = 0
         if not any(w.is_active() for w in Gtk.Window.list_toplevels()):
             self._leaving = GLib.timeout_add_seconds(LEFT_AFTER, self._left)
-        elif self.filters_ready:
+            return
+        self.engine.set_hidden(False)           # (Wayland does not say when a window comes back from being put away)
+        if self.filters_ready:
             self.filters.update()               # (once a day at most: a browser can stay open for weeks)
 
     def _left(self):

@@ -227,6 +227,7 @@ class Tabs(km.Page):
             ("document-open-recent-symbolic", "History", self.app.show_history)]).open()
 
     def close_all(self, tabs):
+        tabs = sorted(tabs, key=lambda t: t is self.browse.tab)         # the front one last: else each next one would load
         backs = [self.app.close_tab(t, stay=True) for t in tabs]
         self.fill_grid()
         if not self.private:
