@@ -1,0 +1,186 @@
+"""Pieces of screens that several of these apps need and the kit does not have."""
+import kitemobile as km
+import kiteui
+from gi.repository import Gdk, Gio, Gtk
+
+from kitemobile import glass
+
+add_class = kiteui.add_class
+_icons = {}
+
+
+def icon_surface(gicon, size, scale=None):
+    """A Gio.Icon as a cairo surface SIZE across, kept."""
+    if isinstance(gicon, str):
+        gicon = Gio.ThemedIcon.new_with_default_fallbacks(gicon)
+    theme = Gtk.IconTheme.get_default()
+    if not _icons:
+        theme.connect("changed", lambda *_: _icons.clear() or _icons.update(kept=True))
+        _icons["kept"] = True
+    scale = scale or Gdk.Display.get_default().get_monitor(0).get_scale_factor()
+    key = (gicon.to_string() if gicon is not None else "", size, scale)
+    found = _icons.get(key)
+    if found is None:
+        for icon in (gicon, Gio.ThemedIcon.new("text-x-generic")):
+            info = theme.lookup_by_gicon_for_scale(icon, size, scale, Gtk.IconLookupFlags.FORCE_SIZE) if icon else None
+            if info is not None:
+                try:
+                    found = info.load_surface(None)
+                    break
+                except Exception:               # noqa: BLE001 - a damaged icon: the plain one
+                    continue
+        _icons[key] = found
+    return found
+
+
+class FootPage(km.Page):
+    """A page whose foot comes and goes: bars that float over its lower end
+    (what is being copied, what can be done with the chosen things).
+    bar(name, widget) puts one there, bar(name, None) takes it away."""
+
+    def __init__(self, title="", order=("job", "carry", "choose"), **how):
+        self.bars, self.order = {}, order
+        box = self.bar_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        super().__init__(title, foot=box, **how)
+        add_class(self.foot_holder, "kk-floating")
+        self.foot_holder.set_no_show_all(True)
+        self._show_foot()
+
+    def bar(self, name, widget):
+        old = self.bars.pop(name, None)
+        if old is widget and widget is not None:
+            self.bars[name] = widget
+            return
+        if old is not None:
+            self.bar_box.remove(old)
+        if widget is not None:
+            self.bars[name] = widget
+            self.bar_box.pack_start(widget, False, False, 0)
+            for n, key in enumerate(k for k in self.order if k in self.bars):
+                self.bar_box.reorder_child(self.bars[key], n)
+            widget.show_all()
+        self._show_foot()
+
+    def _show_foot(self):
+        some = bool(self.bars)
+        self.foot = self.bar_box if some else None
+        self.bar_box.set_visible(some)
+        self.foot_holder.set_visible(some)
+        self._layout()
+
+
+class ToolBar(Gtk.Box):
+    """Up to five things to do, on glass: (icon, words, callback[, "off"])."""
+
+    def __init__(self, items):
+        super().__init__(homogeneous=True)
+        add_class(self, "kk-tools")
+        glass.behind(self, glass.Glass(20))
+        self.buttons = {}
+        for item in items:
+            button = self.buttons[item[1]] = Gtk.Button()
+            column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, valign=Gtk.Align.CENTER)
+            column.pack_start(kiteui.icon_image(item[0], 22), False, False, 0)
+            column.pack_start(km.Label(item[1], "kk-tool-words", xalign=0.5), False, False, 0)
+            button.add(column)
+            add_class(button, "kk-tool")
+            km.set_name(button, item[1])
+            button.connect("clicked", lambda _b, c=item[2]: c())
+            button.set_sensitive(len(item) < 4 or item[3] != "off")
+            self.pack_start(button, True, True, 0)
+
+
+class Note(Gtk.Box):
+    """A bar on glass: a picture, one or two lines, buttons at its end; a tap
+    on the words does ON_TAP. set_part(0..1 or None) draws how far it is along
+    its lower edge."""
+
+    def __init__(self, icon, title, second="", buttons=(), on_tap=None, icon_size=22):
+        super().__init__(spacing=0)
+        self.part, self.shown_part = None, False
+        add_class(self, "kk-note")
+        glass.behind(self, glass.Glass(16))
+        self.connect_after("draw", self._draw_part)
+        words = Gtk.Box(spacing=12)
+        self.image = kiteui.icon_image(icon, icon_size) if isinstance(icon, str) else icon
+        if self.image is not None:
+            words.pack_start(self.image, False, False, 0)
+        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+        self.title = km.Label(title, "kk-note-title")
+        self.second = km.Label(second, "km-row-second")
+        self.second.set_no_show_all(True)
+        self.second.set_visible(bool(second))
+        column.pack_start(self.title, False, False, 0)
+        column.pack_start(self.second, False, False, 0)
+        words.pack_start(column, True, True, 0)
+        if on_tap is not None:
+            self.words = Gtk.Button()
+            self.words.add(words)
+            add_class(self.words, "kk-note-words")
+            self.words.connect("clicked", lambda *_: on_tap())
+            km.set_name(self.words, title)
+        else:
+            self.words = words
+            add_class(words, "kk-note-words")
+        self.pack_start(self.words, True, True, 0)
+        for button in buttons:
+            self.pack_start(button, False, False, 0)
+
+    def set_words(self, title, second=""):
+        self.title.set_text(title)
+        self.second.set_text(second or "")
+        self.second.set_visible(bool(second))
+        if isinstance(self.words, Gtk.Button):
+            km.set_name(self.words, ", ".join(t for t in (title, second) if t))
+
+    def set_part(self, part):
+        """0 to 1; None: under way, nobody knows how far."""
+        self.shown_part, self.part = True, part
+        self.queue_draw()
+
+    def _draw_part(self, _w, cr):
+        if not self.shown_part:
+            return False
+        width, height = self.get_allocated_width(), self.get_allocated_height()
+        found, c = self.get_style_context().lookup_color("kite_accent")
+        glass.outline(cr, 0, 0, width, height, 16, 16)
+        cr.clip()
+        if found:
+            cr.set_source_rgba(c.red, c.green, c.blue, 0.22)
+            cr.rectangle(0, height - 3, width, 3)
+            cr.fill()
+            cr.set_source_rgba(c.red, c.green, c.blue, 1)
+            cr.rectangle(0, height - 3, width * (self.part or 0), 3)
+            cr.fill()
+        return False
+
+
+class Tile(Gtk.Button):
+    """A place on glass: KiteOS's large coloured icon over its name."""
+
+    def __init__(self, icon, name, on_click, size=40, second=None):
+        super().__init__()
+        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.CENTER)
+        image = icon if isinstance(icon, Gtk.Widget) else Gtk.Image.new_from_gicon(
+            icon if isinstance(icon, Gio.Icon) else Gio.ThemedIcon.new(icon), Gtk.IconSize.DIALOG)
+        if isinstance(image, Gtk.Image):
+            image.set_pixel_size(size)
+        column.pack_start(image, False, False, 0)
+        column.pack_start(km.Label(name, "kk-tile-words", xalign=0.5), False, False, 0)
+        if second:
+            column.pack_start(km.Label(second, "km-row-second", xalign=0.5), False, False, 0)
+        self.add(column)
+        add_class(self, "kk-tile")
+        km.set_name(self, ", ".join(t for t in (name, second) if t))
+        self.connect("clicked", lambda *_: on_click())
+
+
+def grid(widgets, columns=3, gap=8):
+    """WIDGETS in COLUMNS of one width."""
+    out = Gtk.Grid(row_spacing=gap, column_spacing=gap, column_homogeneous=True)
+    for n, widget in enumerate(widgets):
+        widget.set_hexpand(True)
+        out.attach(widget, n % columns, n // columns, 1, 1)
+    for n in range(len(widgets), columns):      # one or two stay as narrow as three are
+        out.attach(Gtk.Box(hexpand=True), n, 0, 1, 1)
+    return out
