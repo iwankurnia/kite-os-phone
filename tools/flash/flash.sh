@@ -87,7 +87,12 @@ write_partition() { # name, device, bytes, sha256; the content on stdin
 	echo
 	phone "rm -f /tmp/kite.part; sync; echo 3 > /proc/sys/vm/drop_caches" > /dev/null || true
 	echo "  $name: reading it back"
-	there=$(phone "head -c $bytes $dev | sha256sum") || die "$name cannot be read back."
+	# dd counts in MiB: a 32-bit head stops at 4 GiB
+	if [ $((bytes % 1048576)) = 0 ]; then
+		there=$(phone "dd if=$dev bs=1048576 count=$((bytes / 1048576)) 2>/dev/null | sha256sum") || die "$name cannot be read back."
+	else
+		there=$(phone "head -c $bytes $dev | sha256sum") || die "$name cannot be read back."
+	fi
 	[ "${there%% *}" = "$want" ] || die "$name is not what was written. Do NOT restart the phone; run the same command again."
 	echo "  $name: good"
 }
