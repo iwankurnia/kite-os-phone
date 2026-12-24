@@ -23,7 +23,8 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 # A Windows checkout may carry CRLF line endings: build from a clean copy.
 cp -r "$SRC" "$WORK/src"
-find "$WORK/src" -type f \( -name '*.cpp' -o -name '*.hpp' -o -name '*.c' -o -name '*.h' -o -name '*.xml' -o -name 'meson.build' \) \
+cp -r "$SRC/../protocols" "$WORK/protocols"
+find "$WORK/src" "$WORK/protocols" -type f \( -name '*.cpp' -o -name '*.hpp' -o -name '*.c' -o -name '*.h' -o -name '*.xml' -o -name 'meson.build' \) \
     -exec sed -i 's/\r$//' {} +
 
 version=$(sed -n "s/^ *version: '\([^']*\)'.*/\1/p" "$WORK/src/meson.build" | head -n1)
@@ -78,7 +79,8 @@ Description: KiteOS's own Wayfire plug-ins
  of a window that changed to the graphics chip. kite-pen-dot shows a dot for
  the pointer while a pen is in use. kite-screens brings the windows of a screen
  that is unplugged or switched off to one that is left, and back when it
- returns. kite-cover keeps a picture over the
+ returns. kite-mobile-motion is a phone's gestures and movement (loaded only
+ there). kite-cover keeps a picture over the
  screen while the desktop or the lock screen is made ready behind it. Each is
  loaded when listed in [core] plugins. The program kite-splash shows the same
  picture while no compositor runs, between the login screen and the desktop.
