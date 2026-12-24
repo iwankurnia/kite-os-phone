@@ -27,6 +27,7 @@ from kitemobile import curves, metrics  # noqa: E402
 from . import photo, share, space, under  # noqa: E402
 from .files import data  # noqa: E402
 from .form import Form, Nothing, light  # noqa: E402
+from .kept import unsaved  # noqa: E402
 from .longlist import PHOTOS, Look, LongList  # noqa: E402
 from .parts import FootPage, Note, OverTop, ToolBar, symbol_surface  # noqa: E402
 from .pictures import Pictures  # noqa: E402
@@ -969,6 +970,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
 
         # ------------------------------------------- what the laptop's asks --
         def update_ui(self):
+            unsaved(self.dirty())
             if self.photo_page is not None and self.kind == "image" and self.path:
                 self.name_words.set_text("Edit" if self.editing else names.without_extension(os.path.basename(self.path)))
                 facts = ["%d of %d" % (self.index + 1, len(self.files))] if len(self.files) > 1 else []

@@ -30,6 +30,7 @@ from kitenotes import dialogs, export, model, prefs as prefs_mod, render, search
 
 from . import plural, share, space  # noqa: E402
 from .form import Form, Nothing  # noqa: E402
+from .kept import unsaved  # noqa: E402
 from .longlist import TILES, Look, LongList  # noqa: E402
 from .pictures import Pictures  # noqa: E402
 
@@ -504,7 +505,7 @@ def window(Base):                           # noqa: N803 - a class
                 self.save_now(tell=False)
 
         def _save_failed(self, error, tell=True):
-            self._unsaved(True)
+            unsaved(True)
             if error is not None and getattr(error, "errno", None) == 28:
                 self.save_error = "The storage is full. Make room in Settings, Storage; what you wrote stays here until then."
                 if tell and not getattr(self, "_told_full", False):
@@ -517,18 +518,8 @@ def window(Base):                           # noqa: N803 - a class
             saved = super().save_now(tell)
             if saved:
                 self._told_full, self.save_error = False, ""
-                self._unsaved(False)
+                unsaved(False)
             return saved
-
-        def _unsaved(self, yes):
-            """The phone ends this app last when memory runs out."""
-            if yes != getattr(self, "_said_unsaved", False):
-                self._said_unsaved = yes
-                try:
-                    from kitelife import client
-                    client.unsaved(yes)
-                except Exception:           # noqa: BLE001 - without that service nothing is ended
-                    pass
 
         # ------------------------------------------------------- library --
         def fill_library(self):

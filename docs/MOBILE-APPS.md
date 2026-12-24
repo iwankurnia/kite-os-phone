@@ -1,0 +1,97 @@
+# The phone's media and tool apps
+
+Files, Camera, Music, Video, Preview, Notes, Text Editor, Terminal, Calculator, Screenshot, Sound Recorder, Font
+Viewer, and what Paint says. Rules: `PHONE-UX.md`; parts and pictures: `MOBILE-KIT.md`; pausing: `BACKGROUND.md`.
+Everything below was built and tested in GitHub Actions; **nothing has run on the phone.** What only the phone can
+show is listed at the end.
+
+## How it is made
+
+They are KiteOS's own apps. What a file, a photo, a notebook or a recording is, and everything done with it, stays in
+their code; only the screens are new, in `kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitemedia/`.
+
+- An app asks `common.phone("notes")` and gets that module on a phone, `None` on a laptop: there nothing changes.
+- **Its window class is kept** where it knows much (Camera, Video, Preview, Notes, Text Editor, Terminal, Recorder,
+  Screenshot, Font Viewer): the building of the widgets went into `_build()`, and the phone's class inherits all else
+  (`form.py`). Files, Music and Calculator have windows of their own over the same modules without GTK.
+- `media.css` has only what the kit lacks, `space.py` the kit's distances by what they are for. No screen has a number.
+
+| Part | What for |
+|---|---|
+| `longlist.py` | rows, photos and tiles by the thousand: a widget only for what is in sight, each draws itself |
+| `pictures.py` | thumbnails on one worker, the last asked for first, what has scrolled away is left out; 24 MB kept |
+| `under.py` | camera and film **under** the window: the decoder's picture goes to the compositor, GTK never copies it |
+| `photo.py` | a photo as a texture there: a swipe or pinch sends its new place, nothing is drawn |
+| `kept.py` | what an app did, for the case that it is ended; `unsaved()` tells the phone to end it last |
+| `share.py` | `kite-share FILE...` (the shell's sheet); words go as a small text file |
+| `plug.py` | pulled-out headphones pause what plays |
+
+## The apps, and what was decided
+
+**Files.** Three tabs: Home (storages, folders, recent), Browse, Shares. A long press chooses; copying and moving is
+*carrying*: choose, go to the place, "Copy here". Chips (Recent, Photos, Downloads) stand on Browse's first page only: in a
+folder they would be a second way of going. One window. A copy goes on without Files (progress and Stop in the shade), looks
+for room before the first byte, writes a card out before it says done, and ends with one sentence when the card was
+pulled out. After a power cut Home offers to go on (`files/journal.py`). Delete goes to the trash at once, with Undo; where a
+drive has none it asks.
+
+**Camera.** The sensor's whole 4:3 picture at 2304 x 1728 all the time; the photo is the next picture of that stream, so
+there is no shutter delay and no 16-megapixel mode. Tap to focus searches the sharpest place itself, because libcamera's
+software pipeline has no autofocus (`lens.py`). Video: the chip's encoder when it is there, else 1280 on the long side with
+the processor. The light goes through logind. Another app in front switches the camera off after 2.5 s; a video goes on.
+Missing, busy or broken cameras are said in words.
+
+**Music.** Songs, Albums, Artists, Queue and a small player over the tabs. Closed while it plays, it plays on. Its own
+volume is fixed at 100 %: a phone has one. Sleep timer; the lock screen and shade use MPRIS. **Video** turns the picture with a
+button (the phone may be locked upright), has 10-second taps at the sides, light and loudness by a finger up and down, and
+can go on as sound when one leaves it (off at first).
+
+**Preview.** Photos by month; swipe, pinch, two taps to zoom; edits (crop, turn, level, adjust, filters, drawing) with undo;
+PDF with find, marks, pages. A slide show is left out: that is for a screen people sit in front of. While a photo is edited
+the laptop's drawing is used, because it changes with each stroke.
+
+**Notes.** A finger scrolls, two zoom, a pen writes at once. A tool that was tapped is in the hand, and then a finger writes
+until Done. This phone has no pen, so without a tool in the hand nothing could be drawn by mistake while reading. New
+notebooks are A5: on A4 a finger writes too large. Typed words are on the disk a second after the last letter.
+
+**Text Editor.** Nothing asks to be saved: what is not saved is a draft and is there again. Undo, redo, indent and find over
+the keyboard. **Terminal** has the keys a phone's keyboard lacks, in two rows of six (48 high; eight in one row would be 41
+wide). A command that works keeps the phone awake with another app in front; ssh or vim that waits does not.
+
+**Calculator** as drawn; gaps of 8, so four keys are exactly 76 wide at 360. **Screenshot** saves at once and films the
+screen (720 wide, 20 a second); no area or window to choose, Preview crops. **Sound Recorder**: the red button in the middle
+of the foot. **Font Viewer**: a list and one font. **Paint** says that it is made for a bigger screen and opens Notes or
+Preview: its ribbon and tools would have needed a new app, which those two already are.
+
+## For the other tracks
+
+- **Shell:** volume key = shutter: when the app in front has an action `shutter`, activate it instead of the volume
+  (`org.kiteos.Camera`, `org.gtk.Actions`). An icon `kite-torch-symbolic` is used when it is there.
+- **Background:** these hold the phone with `kiteapps.awake.Work`: copies, a video that is recorded (Camera, Screenshot), a command
+  that works. Sound in or out is a reason by itself.
+- **Image:** kite-mobile now needs `gstreamer1.0-libcamera`, `gstreamer1.0-pipewire`, `libarchive-tools`.
+
+## Tested
+
+- `tests/media` (workflow "Phone apps"): names, sums, copies cut off between any two steps, a card pulled out, no room,
+  drafts, typed notes and merges, the lens search, layouts.
+- `tests/mobile/screens`, groups `files`, `media`, `tools`: every screen in light and dark, most at 160 % text, lying down, with
+  the keyboard where there is a field. Each was looked at beside its drawing.
+- `tests/mobile/apps.py`: start, memory, idle; the table below.
+
+@@NUMBERS@@
+
+## Only the phone can tell
+
+- Whether the cameras come up at all, their colours and speed, the lens motor, the light.
+- Whether decoder, compositor and `waylandsink` agree on a picture format without a copy; frames a second of film,
+  viewfinder, swipe and pinch.
+- Scrolling 10,000 files, a notebook page and a PDF at 60 pictures a second on slow cores.
+- Pen events (this phone has none), Bluetooth and jack, a real SD card, OTG sticks and their power.
+- Recording the screen beside the app that is filmed.
+
+## Known gaps
+
+- A photo's or PDF's edits are in memory until saved. The phone ends such an app last, but an empty battery takes them.
+- A screen recording that a power cut ends cannot be played (wf-recorder writes its index at the end).
+- Handwriting is not searched. No RAW, no portrait or night mode, no panorama.

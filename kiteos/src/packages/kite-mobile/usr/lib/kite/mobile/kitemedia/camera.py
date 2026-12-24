@@ -20,6 +20,7 @@ import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
 from gi.repository import Gdk, Gio, GLib, Gst, Gtk  # noqa: E402
 
+from kiteapps import awake  # noqa: E402
 from kitemobile import glass, metrics  # noqa: E402
 
 from . import lens, space, torch, under  # noqa: E402
@@ -105,6 +106,7 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             self.lens = None
             self.search = None
             self.light_on = False
+            self.hold = None                    # the phone stays awake for a video, with another app in front too
             self.covered_id = 0
             self.phone = None
             super().__init__(app)
@@ -322,6 +324,11 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             self.note_starting.set_text("Saving the video…" if state == cd.SAVING else
                                         "Camera paused" if state == cd.PAUSED else "Starting the camera…")
             busy = bool(self.recording) or state == cd.SAVING
+            if busy and self.hold is None and hasattr(awake, "Work"):
+                self.hold = awake.Work("kite-camera", "Recording a video")
+            elif not busy and self.hold is not None:
+                self.hold.done()
+                self.hold = None
             running = state in (cd.STARTING, cd.LIVE, cd.RECORDING, cd.SAVING)
             light(self.status, running and not busy, "on")
             light(self.status, busy, "recording")

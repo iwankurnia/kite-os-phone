@@ -18,6 +18,22 @@ def folder():
     return os.path.join(base, "kite", "phone")
 
 
+_said = {"unsaved": False}
+
+
+def unsaved(yes):
+    """There is (or no longer is) work here that would be lost with the app: the
+    phone ends such an app last when memory runs out (docs/BACKGROUND.md)."""
+    if bool(yes) == _said["unsaved"]:
+        return
+    _said["unsaved"] = bool(yes)
+    try:
+        from kitelife import client
+        client.unsaved(yes)
+    except Exception:                       # noqa: BLE001 - without that service nothing is ended either
+        pass
+
+
 class Kept(dict):
     def __init__(self, name, start):
         super().__init__(start)
