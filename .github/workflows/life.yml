@@ -71,7 +71,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends mmdebstrap debian-archive-keyring qemu-system-x86 qemu-system-modules-opengl ipxe-qemu seabios
+          sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-system-modules-opengl ipxe-qemu seabios
           sudo chmod 666 /dev/kvm
       - uses: actions/cache@v4
         with:

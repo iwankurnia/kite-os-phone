@@ -9,19 +9,22 @@ SRC=$(cd "$HERE/../../.." && pwd)
 tar=$1 plugins=$2 out=$3
 
 if [ ! -s "$tar" ]; then
-    mmdebstrap --variant=apt --aptopt='Apt::Install-Recommends "false"' --dpkgopt='path-exclude=/usr/share/doc/*' \
-        --dpkgopt='path-exclude=/usr/share/man/*' --dpkgopt='path-exclude=/usr/share/locale/*' \
-        --include=systemd-sysv,dbus,dbus-user-session,libpam-systemd,polkitd,udev,kmod,procps,iproute2,sudo,curl,ca-certificates,\
-linux-image-amd64,initramfs-tools,zstd,python3,python3-gi,gir1.2-gtk-3.0,pipewire,pipewire-pulse,pipewire-bin,\
-wireplumber,pulseaudio-utils,wayfire,wlr-randr,wl-clipboard,wtype,libgl1-mesa-dri,fonts-dejavu-core,adwaita-icon-theme,\
-systemd-zram-generator,netcat-openbsd,util-linux \
-        trixie "$tar" "deb http://deb.debian.org/debian trixie main" \
-        "deb http://deb.debian.org/debian trixie-updates main" "deb http://security.debian.org/debian-security trixie-security main"
+    # Debian's own image: it brings the keys of its archive.
+    docker rm -f life-rootfs >/dev/null 2>&1 || true
+    docker run --name life-rootfs -e DEBIAN_FRONTEND=noninteractive debian:trixie sh -c 'apt-get update -q &&
+        apt-get install -y -q --no-install-recommends systemd-sysv dbus dbus-user-session libpam-systemd polkitd udev \
+            kmod procps iproute2 sudo curl ca-certificates linux-image-amd64 initramfs-tools zstd python3 python3-gi \
+            gir1.2-gtk-3.0 pipewire pipewire-pulse pipewire-bin wireplumber pulseaudio-utils wayfire wlr-randr \
+            wl-clipboard wtype libgl1-mesa-dri fonts-dejavu-core adwaita-icon-theme systemd-zram-generator util-linux &&
+        apt-get clean && rm -f /usr/sbin/policy-rc.d'
+    docker export life-rootfs > "$tar"
+    docker rm life-rootfs >/dev/null
 fi
 
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 tar -C "$root" -xf "$tar"
+rm -f "$root/.dockerenv"
 dpkg -x "$plugins" "$root"
 # KiteOS: the daemon and its helpers. The shell itself is not here, so what is
 # tested is the service, not the screens.

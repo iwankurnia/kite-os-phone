@@ -158,7 +158,7 @@ class Activity(unittest.TestCase):
         self.assertEqual(activity.look([pid])[0], {})               # a shell that waits is not at work
 
     def test_somebody_elses_process(self):
-        self.assertEqual(activity.look([1])[0], {"system": [1]})
+        self.assertEqual(activity.look([1], uid=4711)[0], {"system": [1]})
         self.assertEqual(activity.look([os.getpid()])[0].get("system"), None)
 
 
