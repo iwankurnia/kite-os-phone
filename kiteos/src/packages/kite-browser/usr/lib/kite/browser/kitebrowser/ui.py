@@ -307,6 +307,9 @@ class Browse(Gtk.Overlay):
             return self.app.restart()
         old, self.tab = self.tab, tab
         self.pending = None
+        if self.full and old is not tab:
+            self.full = False                   # what filled the screen was the other tab
+            self.app.keep_awake(False)
         self.end_find()
         tab.on = lambda name, *args: self.event(tab, name, *args)
         if old is not None and old is not tab:

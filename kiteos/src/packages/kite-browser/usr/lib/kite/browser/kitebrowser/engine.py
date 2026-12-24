@@ -262,6 +262,7 @@ class Tab:
         self.state, self.left = state, left                 # history; scroll position and form text
         self.picture = None                                 # its card's picture (JPEG)
         self.key = random.getrandbits(48)                   # its row in the store
+        self.refused = 0                                    # new windows it wanted without a tap
         self.told = 0                                       # titles and addresses this page has had written down
         self.seen = seen or time.monotonic()
         self.visible = self.loading = self.paused = False
@@ -604,7 +605,7 @@ class Tab:
             self._apply_filters(uri)
         elif event == WebKit2.LoadEvent.COMMITTED:
             self.url = self.typed = self.there = uri
-            self.blocked, self.blocked_count, self.dialogs, self.saved, self.told = [], 0, 0, 0, 0
+            self.blocked, self.blocked_count, self.dialogs, self.saved, self.told, self.refused = [], 0, 0, 0, 0, 0
             self.typing_in.clear()
             known, _certificate, errors = view.get_tls_info()
             self.secure = bool(known) and not errors if uri.startswith("https:") else address.is_local(address.host_of(uri)) and None
@@ -765,7 +766,9 @@ class Tab:
         uri = action.get_request().get_uri() or ""
         now = time.monotonic()
         if not action.is_user_gesture() or now - self.opened_at < 1.0:      # one tap, one tab
-            self.on("popup", uri)
+            self.refused += 1
+            if self.refused == 1:               # said once a page, however often it tries
+                self.on("popup", uri)
             return None
         self.opened_at = now
         # A link to another site gets a tab that knows nothing of this page (as browsers do for target=_blank)
