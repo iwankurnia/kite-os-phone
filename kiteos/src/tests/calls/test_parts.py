@@ -322,3 +322,36 @@ def test_a_call_the_disk_has_no_room_for(book, monkeypatch):
     book.db = real
     assert book.save_calls()
     assert [(r["number"], r["result"]) for r in book.calls()] == [("081200000002", "missed"), ("081200000001", "answered")]
+
+
+# -------------------------------------------------- among the other windows --
+def test_the_calls_window_comes_to_the_front_and_gives_it_back(monkeypatch):
+    from kitecalls import screen
+    asked = []
+    world = {"base": "app", "task": 3, "app_id": "kite-notes", "tasks": [{"task": 3, "app_id": "kite-notes", "kept": False}]}
+
+    def call(method, **data):
+        if method == "kite-mobile/state":
+            return dict(world)
+        asked.append((method, data))
+        return {"result": "ok"}
+    monkeypatch.setattr(screen, "call", call)
+    front = screen.Front()
+    front.comes()
+    assert front.look() and asked == [("kite-mobile/open", {"app_id": "kite-call-screen"})]     # a finger was at work
+    world.update(task=4, app_id="kite-call-screen")
+    assert front.look() is False and len(asked) == 1                                            # once is enough
+    front.goes()
+    assert asked[-1] == ("kite-mobile/open", {"task": 3})
+    # somebody has left the call for Home, or the app has gone meanwhile: nothing is moved
+    for change in ({"base": "home", "task": 0, "app_id": ""}, {"task": 4, "app_id": "kite-call-screen", "tasks": []}):
+        world.update(base="app", task=3, app_id="kite-notes", tasks=[{"task": 3, "app_id": "kite-notes", "kept": False}])
+        front.comes()
+        world.update(change)
+        del asked[:]
+        front.goes()
+        assert not asked and not front.timer
+    monkeypatch.setattr(screen, "call", lambda *_a, **_k: None)                                 # another compositor
+    front.comes()
+    front.goes()
+    assert not front.timer

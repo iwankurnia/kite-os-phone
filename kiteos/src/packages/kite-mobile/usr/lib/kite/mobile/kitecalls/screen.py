@@ -118,6 +118,57 @@ class Watch:
             self.socket = None
 
 
+class Front:
+    """The window of the call among the others (kite-mobile-motion, docs/MOTION.md). One that
+    comes while a finger is at work stays behind: it is asked for until it was in front once.
+    When it goes, what it came over is in front again, not Home."""
+    MINE = "kite-call-screen"
+
+    def __init__(self):
+        self.before, self.timer, self.tries = None, 0, 0
+
+    def state(self):
+        """(the task in front or None, is it ours, the whole answer); None without the plug-in."""
+        found = call("kite-mobile/state")
+        if not found or "base" not in found:
+            return None
+        app = found["base"] == "app"
+        return found.get("task") if app else None, app and found.get("app_id") == self.MINE, found
+
+    def comes(self):
+        """Before it is shown."""
+        there = self.state()
+        self.stop()
+        if there is None:
+            return
+        if not there[1]:
+            self.before = there[0]
+        self.tries = 25
+        self.timer = GLib.timeout_add(400, self.look)
+
+    def look(self):
+        there = self.state()
+        self.tries -= 1
+        if there is None or there[1] or not self.tries:
+            self.timer = 0
+            return False
+        call("kite-mobile/open", app_id=self.MINE)
+        return True
+
+    def goes(self):
+        """Before it is hidden."""
+        self.stop()
+        before, self.before = self.before, None
+        there = self.state() if before else None
+        if there is not None and there[1] and any(t.get("task") == before and not t.get("kept") for t in there[2].get("tasks", [])):
+            call("kite-mobile/open", task=before)
+
+    def stop(self):
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+
+
 class Screen:
     def __init__(self, worker):
         self.worker = worker

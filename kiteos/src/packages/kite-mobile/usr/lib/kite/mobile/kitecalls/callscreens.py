@@ -15,6 +15,7 @@ import sys
 import time
 
 from . import pad, ui
+from .screen import Front
 from .ui import FAR, GAP, GLib, Gdk, Gtk, HAIR, MARGIN, PICTURE, SMALL, WIDE, add_class, claim, km
 
 QUIET_START = 500               # ms no touch counts after something new appears under a finger
@@ -799,6 +800,7 @@ class CallScreen(km.PhoneWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Call")
         self.leaving = 0
+        self.front = Front()
         self.over = CallOverlay(self.come)
         self.over.quiet_back = True
         # what rings is answered, not swept away; a call that goes on may be left
@@ -811,9 +813,12 @@ class CallScreen(km.PhoneWindow):
             if self.leaving:
                 GLib.source_remove(self.leaving)
                 self.leaving = 0
+            self.front.comes()
             self.show()
             self.present()
         else:
+            if self.get_visible():
+                self.front.goes()
             self.hide()
             if not self.leaving:
                 self.leaving = GLib.timeout_add_seconds(self.LINGER, lambda: self.destroy() and False)

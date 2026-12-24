@@ -137,6 +137,11 @@ The name is also the desktop's KiteOS Phone (kite-phone, which shows a phone on 
 
 Any program in the session can use `org.kiteos.Phone1`, as any program on a laptop can use the notifications: Flatpaks cannot unless told so.
 
+### Among the other apps
+The call's window is an app to the compositor ([MOTION.md](MOTION.md)). One that comes while a finger is at work would stay behind; it asks
+(`kite-mobile/open`) until it was in front once. When the call ends, the app it came over is in front again, not Home. Tested with a
+stand-in for the compositor's answers, not yet with the plug-in itself.
+
 ### What it costs
 The service waits on D-Bus and has no timer while nothing happens: `test_idle_costs_nothing` allows two wake-ups in five seconds. Memory: see the last
 run of that test. The databases stay in milliseconds with 50,000 texts on a PC (`test_fifty_thousand_texts`); the phone is perhaps ten times slower. The list of
