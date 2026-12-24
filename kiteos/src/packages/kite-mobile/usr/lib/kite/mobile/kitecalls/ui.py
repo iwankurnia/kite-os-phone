@@ -16,6 +16,7 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from . import client, numbers  # noqa: E402
 
+RUN_APP = "/usr/lib/kite/shell/kite-run-app"
 CSS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "..", "share", "kite", "mobile", "calls.css"))
 add_class = kiteui.add_class
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -401,6 +402,8 @@ def start(command, window=None):
     part = getattr(window, "open_part", None)
     if part is not None and part(command):
         return
+    if os.path.exists(RUN_APP):                 # in a scope of its own: it must not end with the call's screen
+        command = [RUN_APP, *command]
     try:
         subprocess.Popen(command, stdin=subprocess.DEVNULL, start_new_session=True)
     except OSError as e:
