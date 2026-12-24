@@ -69,6 +69,7 @@ class Keyboard:
         self.relay = Relay()
         self.up = False
         self.gone = 0
+        self.entered = 0.0
         self.action = ""
         self.connection = None
         window = self.window = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
@@ -137,7 +138,8 @@ class Keyboard:
         if fresh:
             self.action = ""
         self.keys.set_field(purpose, hints, self.action, fresh)
-        self.show_or_hide(self.wish.enter(time.monotonic()))
+        self.entered = time.monotonic()
+        self.show_or_hide(self.wish.enter(self.entered))
 
     def _stay(self):
         if self.gone:
@@ -156,7 +158,10 @@ class Keyboard:
 
     def tapped(self):
         tell("tap")
-        self.wish.tap(time.monotonic())
+        now = time.monotonic()
+        self.wish.tap(now)
+        if self.wish.field and now - self.entered < 0.3:        # the field was quicker than the news of the tap
+            self.show_or_hide(self.wish.enter(now))
 
     # -- the bus
     def serve(self):
