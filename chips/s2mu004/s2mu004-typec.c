@@ -103,8 +103,7 @@ static int s2mu004_otg_vbus_enable(struct regulator_dev *rdev)
 	guard(mutex)(&muic->mode_lock);
 
 	/*
-	 * Never against a charger or a computer: the CC block's word for "the
-	 * other side is a sink" is partly a guess (S2MU004_CC_PR_SOURCE_ALT).
+	 * Never against a charger or a computer, whatever the CC block says.
 	 * Half a second is for our own voltage of a moment ago to go away.
 	 */
 	ret = regmap_read_poll_timeout(map, S2MU004_PMIC_CHG_STATUS0, status,
@@ -363,6 +362,10 @@ static struct i2c_driver s2mu004_muic_driver = {
 /* PLUG_CTRL_MSG: the role the block reports over PD */
 #define S2MU004_CC_MSG_DATA_ROLE	BIT(5)
 #define S2MU004_CC_MSG_POWER_ROLE	BIT(6)
+/* PLUG_RPRD: VCONN only when the driver says so */
+#define S2MU004_CC_VCONN_MANUAL		BIT(4)
+/* PLUG_SET_RD: always set by Samsung, not named */
+#define S2MU004_CC_SET_RD_BIT6		BIT(6)
 /* thresholds as the vendor driver sets them */
 #define S2MU004_CC_THRESHOLD_428MV	9
 #define S2MU004_CC_THRESHOLD_2057MV	52
@@ -371,13 +374,21 @@ static struct i2c_driver s2mu004_muic_driver = {
 #define S2MU004_CC_PR_SINK		0x6	/* partner is a source: we are UFP */
 #define S2MU004_CC_PR_SOURCE		0xa	/* partner is a sink: we are DFP */
 /*
- * Some board revisions report the DFP/source (host) state with bit 6 set
- * instead of (or in addition to) the PR_SOURCE field.  The A8 (2018) reports
- * an attached OTG device as 0x41 (bit 6, bit 0) while a charger/source
- * reports 0x26 (PR_SINK); without this the role never becomes host and the
- * OTG VBUS boost is never switched on.
+ * The port this comes from has seen an A8 (2018) answer 0x41 (bits 6 and 0)
+ * with an OTG adapter in it, and took bit 6 for "source". Samsung's driver
+ * knows neither bit; for it that is a plug without a role, an error. The
+ * likely reason is that the port never set Rp: 80 uA, the lower of the two the
+ * chip has, are 0.41 V on the partner's 5.1 kOhm, just below the 428 mV from
+ * which on that is Rd. s2mu004_cc_hw_init() now sets the 180 uA which belong
+ * to that threshold.
+ * Should the answer come all the same, PLUG_MON1 has to bear it out.
  */
 #define S2MU004_CC_PR_SOURCE_ALT	BIT(6)
+/* PLUG_MON1: what each CC pin sees, usbpd_msg.h (USBPD_Rp, _Rd, _Ra) */
+#define S2MU004_CC_MON1_CC1		GENMASK(2, 0)
+#define S2MU004_CC_MON1_CC2		GENMASK(5, 3)
+#define S2MU004_CC_SEES_OPEN		0x1	/* pulled up by our own Rp only */
+#define S2MU004_CC_SEES_RD		0x2
 /* INT_STATUS4 bits we enable */
 #define S2MU004_CC_INT_PLUG		BIT(5)
 #define S2MU004_CC_INT_DETACH		BIT(4)
@@ -654,6 +665,24 @@ static void s2mu004_cc_pd_update(struct s2mu004_cc *cc, const u8 *status)
 }
 
 /*
+ * Is there a device or an adapter at the port, beyond doubt? One pin sees its
+ * Rd and the other one is high: only our own pull-up makes an open pin high,
+ * so we are the source and the partner is not. At a charger the other pin is
+ * low, by our own Rd.
+ */
+static bool s2mu004_cc_sees_sink(int mon1)
+{
+	unsigned int cc1, cc2;
+
+	if (mon1 < 0)
+		return false;
+	cc1 = FIELD_GET(S2MU004_CC_MON1_CC1, mon1);
+	cc2 = FIELD_GET(S2MU004_CC_MON1_CC2, mon1);
+	return (cc1 == S2MU004_CC_SEES_RD && cc2 == S2MU004_CC_SEES_OPEN) ||
+	       (cc1 == S2MU004_CC_SEES_OPEN && cc2 == S2MU004_CC_SEES_RD);
+}
+
+/*
  * Read the 7 interrupt status words (reading clears them), then let PLUG_MON2
  * say which side of the port we are: SINK means the partner is a source and we
  * are the UFP (device), SOURCE means the partner is a sink and we are the DFP
@@ -665,7 +694,7 @@ static irqreturn_t s2mu004_cc_update(struct s2mu004_cc *cc)
 	irqreturn_t handled = IRQ_NONE;
 	enum usb_role role;
 	u8 mode;
-	int mon2, ret;
+	int mon1, mon2, ret;
 
 	mutex_lock(&cc->lock);
 
@@ -678,6 +707,7 @@ static irqreturn_t s2mu004_cc_update(struct s2mu004_cc *cc)
 	if (ret >= 0 && cc->pd_state != PD_IDLE)
 		s2mu004_cc_pd_update(cc, status);
 
+	mon1 = s2mu004_cc_read(cc, S2MU004_CC_PLUG_MON1);
 	mon2 = s2mu004_cc_read(cc, S2MU004_CC_PLUG_MON2);
 	if (mon2 < 0) {
 		dev_err_ratelimited(cc->dev, "failed to read PLUG_MON2: %d\n", mon2);
@@ -698,11 +728,7 @@ static irqreturn_t s2mu004_cc_update(struct s2mu004_cc *cc)
 		role = USB_ROLE_DEVICE;
 		break;
 	default:
-		/*
-		 * A partner that is a sink makes us the host (source); this
-		 * revision reports that with the alternate source bit.
-		 */
-		role = (mon2 & S2MU004_CC_PR_SOURCE_ALT) ?
+		role = (mon2 & S2MU004_CC_PR_SOURCE_ALT) && s2mu004_cc_sees_sink(mon1) ?
 			USB_ROLE_HOST : USB_ROLE_NONE;
 		break;
 	}
@@ -723,8 +749,8 @@ static irqreturn_t s2mu004_cc_update(struct s2mu004_cc *cc)
 
 	if (mon2 != cc->last_mon2) {
 		dev_info(cc->dev,
-			 "PLUG_MON2 0x%02x: %s (int4 0x%02x 0x%02x 0x%02x 0x%02x 0x%02x)\n",
-			 mon2, usb_role_string(role),
+			 "PLUG_MON1 0x%02x, PLUG_MON2 0x%02x: %s (int4 0x%02x 0x%02x 0x%02x 0x%02x 0x%02x)\n",
+			 mon1, mon2, usb_role_string(role),
 			 status[0], status[1], status[2], status[3], status[4]);
 		cc->last_mon2 = mon2;
 	}
@@ -818,11 +844,15 @@ static int s2mu004_cc_hw_init(struct s2mu004_cc *cc)
 
 	ret = s2mu004_cc_update_bits(cc, S2MU004_CC_PD_CTRL_2,
 				     S2MU004_CC_OCP_MASK, S2MU004_CC_OCP_575MV) ?:
+	      /* both roles, and the Rp that the thresholds are for: s2mu004_set_normal_mode() */
+	      s2mu004_cc_update_bits(cc, S2MU004_CC_PLUG_CTRL_PORT,
+				     S2MU004_CC_PORT_MODE_MASK | S2MU004_CC_PORT_RP_MASK,
+				     S2MU004_CC_PORT_DRP | S2MU004_CC_PORT_RP180) ?:
 	      s2mu004_cc_write(cc, S2MU004_CC_PLUG_SET_RD,
-			       S2MU004_CC_THRESHOLD_428MV) ?:
+			       S2MU004_CC_THRESHOLD_428MV | S2MU004_CC_SET_RD_BIT6) ?:
 	      s2mu004_cc_write(cc, S2MU004_CC_PLUG_SET_RP,
 			       S2MU004_CC_THRESHOLD_2057MV) ?:
-	      s2mu004_cc_write(cc, S2MU004_CC_PLUG_RPRD, 0x00) ?:
+	      s2mu004_cc_write(cc, S2MU004_CC_PLUG_RPRD, S2MU004_CC_VCONN_MANUAL) ?:
 	      s2mu004_cc_write(cc, S2MU004_CC_PLUG_CC12, 0x00) ?:
 	      /* leave the firmware's low-power mode */
 	      s2mu004_cc_update_bits(cc, S2MU004_CC_PD_CTRL, S2MU004_CC_LPM_EN, 0) ?:
