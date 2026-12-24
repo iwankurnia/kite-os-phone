@@ -1,0 +1,328 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] net: wireless: scsc: check the length of frames before
+ reading them
+
+What the firmware passes up in its indications comes from the air: beacons
+and probe responses, association responses, action frames, deauthentications.
+The driver only looked at lengths here and there. With a frame shorter than
+its fixed part
+
+- a scan result had an "ie_len" of nearly 2^64, and the search for elements
+  ran through kernel memory;
+- a refused association had a negative length for the response elements, which
+  cfg80211 adds to an allocation and hands to memcpy() (heap overflow);
+- a deauthentication had an element length of nearly 4 GiB, so cfg80211 never
+  heard of the disconnect;
+- action, 802.3 and association frames were read past their end.
+
+Drop such frames, or treat the frame as absent where the indication itself
+still counts. Samsung fixed faults of this kind in the same functions of its
+later driver (CVE-2024-27364, -27368).
+
+Also free scan results that arrive when no scan runs any more: they leaked.
+Bound the SSID copied into the table of hidden networks, and do not hand
+cfg80211 a channel definition with uninitialised fields.
+
+---
+diff --git a/drivers/net/wireless/scsc/cfg80211_ops.c b/drivers/net/wireless/scsc/cfg80211_ops.c
+index 49c8799..9f0e997 100755
+--- a/drivers/net/wireless/scsc/cfg80211_ops.c
++++ b/drivers/net/wireless/scsc/cfg80211_ops.c
+@@ -2688,7 +2688,7 @@ static int slsi_p2p_group_mgmt_tx(const struct ieee80211_mgmt *mgmt, struct wiph
+ 	struct slsi_dev   *sdev = SDEV_FROM_WIPHY(wiphy);
+ 	struct netdev_vif *ndev_vif;
+ 	struct net_device *netdev;
+-	int               subtype = slsi_get_public_action_subtype(mgmt);
++	int               subtype = slsi_get_public_action_subtype(mgmt, len);
+ 	int               r = 0;
+ 	u32               host_tag = slsi_tx_mgmt_host_tag(sdev);
+ 	u16               freq = 0;
+@@ -2745,7 +2745,7 @@ static int slsi_p2p_mgmt_tx(const struct ieee80211_mgmt *mgmt, struct wiphy *wip
+ 
+ 	if (ieee80211_is_action(mgmt->frame_control)) {
+ 		u16 host_tag = slsi_tx_mgmt_host_tag(sdev);
+-		int subtype = slsi_get_public_action_subtype(mgmt);
++		int subtype = slsi_get_public_action_subtype(mgmt, len);
+ 		u8  exp_peer_frame;
+ 		u32 dwell_time = 0;
+ 
+@@ -2957,7 +2957,7 @@ static int slsi_wlan_mgmt_tx(struct slsi_dev *sdev, struct net_device *dev,
+ 		slsi_wlan_dump_public_action_subtype(sdev, mgmt, true);
+ 
+ 	if (ieee80211_is_action(mgmt->frame_control)) {
+-		subtype = slsi_get_public_action_subtype(mgmt);
++		subtype = slsi_get_public_action_subtype(mgmt, len);
+ 
+ 		if (subtype != SLSI_PA_INVALID)
+ 			exp_peer_frame = slsi_get_exp_peer_frame_subtype(subtype);
+diff --git a/drivers/net/wireless/scsc/mgt.c b/drivers/net/wireless/scsc/mgt.c
+index 9ab46c9..5c9b7f4 100755
+--- a/drivers/net/wireless/scsc/mgt.c
++++ b/drivers/net/wireless/scsc/mgt.c
+@@ -2295,6 +2295,11 @@ void slsi_peer_update_assoc_req(struct slsi_dev *sdev, struct net_device *dev, s
+ 		/* Update the skb to just point to the frame */
+ 		skb_pull(skb, fapi_get_siglen(skb));
+ 
++		if (skb->len < offsetof(struct ieee80211_mgmt, u.assoc_req.variable)) {
++			slsi_kfree_skb(skb);
++			return;
++		}
++
+ 		if (ieee80211_is_assoc_req(mgmt->frame_control)) {
+ 			mgmt_hdr_len = (mgmt->u.assoc_req.variable - (u8 *)mgmt);
+ 			if (ndev_vif->vif_type == FAPI_VIFTYPE_AP)
+@@ -2309,7 +2314,10 @@ void slsi_peer_update_assoc_req(struct slsi_dev *sdev, struct net_device *dev, s
+ 			return;
+ 		}
+ 
+-		skb_pull(skb, mgmt_hdr_len);
++		if (!skb_pull(skb, mgmt_hdr_len)) {
++			slsi_kfree_skb(skb);
++			return;
++		}
+ 
+ 		peer->assoc_ie = skb;
+ 		peer->sinfo.assoc_req_ies = skb->data;
+@@ -2349,6 +2357,11 @@ void slsi_peer_update_assoc_rsp(struct slsi_dev *sdev, struct net_device *dev, s
+ 		/* Update the skb to just point to the frame */
+ 		skb_pull(skb, fapi_get_siglen(skb));
+ 
++		if (skb->len < offsetof(struct ieee80211_mgmt, u.assoc_resp.variable)) {
++			slsi_kfree_skb(skb);
++			return;
++		}
++
+ 		if (ieee80211_is_assoc_resp(mgmt->frame_control)) {
+ 			mgmt_hdr_len = (mgmt->u.assoc_resp.variable - (u8 *)mgmt);
+ 			peer->capabilities = le16_to_cpu(mgmt->u.assoc_resp.capab_info);
+@@ -2575,6 +2588,10 @@ static int slsi_get_sta_mode(struct net_device *dev, const u8 *last_peer_mac)
+ 		return -EINVAL;
+ 	}
+ 
++	/* its association request was too short to keep */
++	if (!last_peer->assoc_ie)
++		return -EINVAL;
++
+ 	ndev_vif->ap.last_disconnected_sta.support_mode = 0;
+ 	if (cfg80211_find_ie(WLAN_EID_VHT_CAPABILITY, last_peer->assoc_ie->data,
+ 			     last_peer->assoc_ie->len))
+@@ -4452,14 +4469,18 @@ int slsi_p2p_dev_null_ies(struct slsi_dev *sdev, struct net_device *dev)
+  * Returns the public action frame subtype.
+  * Returns SLSI_PA_INVALID if it is not a public action frame.
+  */
+-int slsi_get_public_action_subtype(const struct ieee80211_mgmt *mgmt)
++int slsi_get_public_action_subtype(const struct ieee80211_mgmt *mgmt, size_t len)
+ {
+ 	int subtype = SLSI_PA_INVALID;
+ 	/* Vendor specific Public Action (0x09), P2P OUI (0x50, 0x6f, 0x9a), P2P Subtype (0x09) */
+ 	u8 p2p_pa_frame[5] = { 0x09, 0x50, 0x6f, 0x9a, 0x09 };
+ 	u8 *action = (u8 *)&mgmt->u.action.action_code;
+ 
+-	if (memcmp(&action[0], p2p_pa_frame, 5) == 0) {
++	if (len < offsetofend(struct ieee80211_mgmt, u.action.action_code))
++		return SLSI_PA_INVALID;
++	len -= offsetof(struct ieee80211_mgmt, u.action.action_code);
++
++	if (len > 5 && memcmp(&action[0], p2p_pa_frame, 5) == 0) {
+ 		subtype = action[5];
+ 	} else {
+ 		/* For service discovery action frames dummy subtype is used */
+@@ -4935,9 +4956,9 @@ void slsi_roam_channel_cache_add(struct slsi_dev *sdev, struct net_device *dev,
+ 	u8 chan = 0;
+ 
+ 	/* Use the DS or HT channel as the Offchannel results mean the RX freq is not reliable */
+-	if (scan_ds)
++	if (scan_ds && scan_ds[1])
+ 		chan = scan_ds[2];
+-	else if (scan_ht)
++	else if (scan_ht && scan_ht[1])
+ 		chan = scan_ht[2];
+ 	else
+ 		chan = ieee80211_frequency_to_channel(freq);
+diff --git a/drivers/net/wireless/scsc/mgt.h b/drivers/net/wireless/scsc/mgt.h
+index 3bbed59..f520060 100755
+--- a/drivers/net/wireless/scsc/mgt.h
++++ b/drivers/net/wireless/scsc/mgt.h
+@@ -493,7 +493,7 @@ void slsi_p2p_vif_deactivate(struct slsi_dev *sdev, struct net_device *dev, bool
+ void slsi_p2p_group_start_remove_unsync_vif(struct slsi_dev *sdev);
+ int slsi_p2p_dev_probe_rsp_ie(struct slsi_dev *sdev, struct net_device *dev, u8 *probe_rsp_ie, size_t probe_rsp_ie_len);
+ int slsi_p2p_dev_null_ies(struct slsi_dev *sdev, struct net_device *dev);
+-int slsi_get_public_action_subtype(const struct ieee80211_mgmt *mgmt);
++int slsi_get_public_action_subtype(const struct ieee80211_mgmt *mgmt, size_t len);
+ int slsi_p2p_get_go_neg_rsp_status(struct net_device *dev, const struct ieee80211_mgmt *mgmt);
+ u8 slsi_get_exp_peer_frame_subtype(u8 subtype);
+ int slsi_send_txq_params(struct slsi_dev *sdev, struct net_device *ndev);
+diff --git a/drivers/net/wireless/scsc/rx.c b/drivers/net/wireless/scsc/rx.c
+index 7d303e0..a0cfbdb 100755
+--- a/drivers/net/wireless/scsc/rx.c
++++ b/drivers/net/wireless/scsc/rx.c
+@@ -34,9 +34,9 @@ struct ieee80211_channel *slsi_find_scan_channel(struct slsi_dev *sdev, struct i
+ 	u8       chan = 0;
+ 
+ 	/* Use the DS or HT channel where possible as the Offchannel results mean the RX freq is not reliable */
+-	if (scan_ds)
++	if (scan_ds && scan_ds[1])
+ 		chan = scan_ds[2];
+-	else if (scan_ht)
++	else if (scan_ht && scan_ht[1])
+ 		chan = scan_ht[2];
+ 
+ 	if (chan) {
+@@ -682,6 +682,16 @@ void slsi_rx_scan_ind(struct slsi_dev *sdev, struct net_device *dev, struct sk_b
+ 	size_t ie_len = mgmt_len - offsetof(struct ieee80211_mgmt, u.probe_resp.variable);
+ 	const u8 *scan_ssid = NULL;
+ 
++	/*
++	 * Everything from here to cfg80211 takes the fixed part of a beacon for
++	 * granted; without it ie_len is a huge number.
++	 */
++	if (mgmt_len < offsetof(struct ieee80211_mgmt, u.probe_resp.variable)) {
++		SLSI_NET_ERR(dev, "Dropping short scan result (%zu)\n", mgmt_len);
++		slsi_kfree_skb(skb);
++		return;
++	}
++
+ #ifdef CONFIG_SCSC_WLAN_GSCAN_ENABLE
+ 	if (slsi_is_gscan_id(scan_id)) {
+ 		SLSI_NET_DBG3(dev, SLSI_GSCAN, "scan_id:%#x bssid:%pM\n", scan_id, fapi_get_mgmt(skb)->bssid);
+@@ -752,6 +762,9 @@ void slsi_rx_scan_ind(struct slsi_dev *sdev, struct net_device *dev, struct sk_b
+ 			slsi_add_to_scan_list(sdev, ndev_vif, skb, scan_ssid, scan_id);
+ 		else
+ 			slsi_add_to_p2p_scan_list(sdev, ndev_vif, skb, scan_id);
++	} else {
++		/* a late result of a scan that is over */
++		slsi_kfree_skb(skb);
+ 	}
+ 
+ 	if (!ndev_vif->scan[scan_id].is_blocking_scan)
+@@ -899,7 +912,7 @@ static void slsi_scan_update_ssid_map(struct slsi_dev *sdev, struct net_device *
+ 			}
+ 		}
+ 
+-		if (!ssid_ie) {
++		if (!ssid_ie || ssid_ie[1] > IEEE80211_MAX_SSID_LEN) {
+ 			scan_result = scan_result->next;
+ 			continue;
+ 		}
+@@ -1562,7 +1575,7 @@ void slsi_rx_channel_switched_ind(struct slsi_dev *sdev, struct net_device *dev,
+ 	int width;
+ 	int primary_chan_pos;
+ 	u16 temp_chan_info;
+-	struct cfg80211_chan_def chandef;
++	struct cfg80211_chan_def chandef = {};
+ 	u16 cf1 = 0;
+ 	struct netdev_vif *ndev_vif = netdev_priv(dev);
+ 
+@@ -1874,6 +1887,15 @@ void slsi_rx_roamed_ind(struct slsi_dev *sdev, struct net_device *dev, struct sk
+ 	if (WARN_ON(!ndev_vif->sta.sta_bss))
+ 		goto exit;
+ 
++	/* no (re)association response in it: nobody knows where we are now */
++	if (fapi_get_mgmtlen(skb) < offsetof(struct ieee80211_mgmt, u.assoc_resp.variable)) {
++		SLSI_NET_ERR(dev, "short frame in roamed-ind, disconnecting\n");
++		netif_carrier_off(dev);
++		slsi_mlme_disconnect(sdev, dev, peer->address, 0, true);
++		slsi_handle_disconnect(sdev, dev, peer->address, 0, NULL, 0);
++		goto exit;
++	}
++
+ 	slsi_rx_ba_stop_all(dev, peer);
+ 
+ 	SLSI_ETHER_COPY(peer->address, mgmt->bssid);
+@@ -2042,7 +2064,7 @@ static void slsi_tdls_event_discovered(struct slsi_dev *sdev, struct net_device
+ 
+ 	SLSI_INFO(sdev, "\n");
+ 
+-	if (len != 0) {
++	if (len >= (int)offsetof(struct ieee80211_mgmt, u) && ndev_vif->chan) {
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 10, 9))
+ 		cfg80211_rx_mgmt(&ndev_vif->wdev, ndev_vif->chan->center_freq, 0, (const u8 *)mgmt, len, GFP_ATOMIC);
+ #else
+@@ -2623,7 +2645,8 @@ void slsi_rx_connect_ind(struct slsi_dev *sdev, struct net_device *dev, struct s
+ 			if (fw_result_code != 0x8200)
+ 				fw_result_code = fw_result_code & 0x00FF;
+ 			SLSI_INFO(sdev, "Connect failed(Assoc Failure), Result code:0x%04x\n", fw_result_code);
+-			if (fapi_get_datalen(skb)) {
++			/* a shorter frame would make assoc_rsp_ie_len negative */
++			if (fapi_get_datalen(skb) >= offsetof(struct ieee80211_mgmt, u.assoc_resp.variable)) {
+ 				int mgmt_hdr_len;
+ 				struct ieee80211_mgmt *mgmt = fapi_get_mgmt(skb);
+ 
+@@ -2888,7 +2911,7 @@ void slsi_rx_disconnected_ind(struct slsi_dev *sdev, struct net_device *dev, str
+ 		SLSI_INFO(sdev, "Received DEAUTH, reason = Local Disconnect <%d>\n", reason);
+ 	}
+ 
+-	if (fapi_get_datalen(skb)) {
++	if (fapi_get_datalen(skb) >= offsetofend(struct ieee80211_mgmt, u.deauth.reason_code)) {
+ 		struct ieee80211_mgmt *mgmt = fapi_get_mgmt(skb);
+ 
+ 		if (ieee80211_is_deauth(mgmt->frame_control)) {
+@@ -2944,7 +2967,7 @@ static void slsi_rx_p2p_device_discovered_ind(struct slsi_dev *sdev, struct net_
+ 
+ 	/* Only Probe Request is expected as of now */
+ 	mgmt_len = fapi_get_mgmtlen(skb);
+-	if (mgmt_len) {
++	if (mgmt_len >= (int)offsetof(struct ieee80211_mgmt, u)) {
+ 		struct ieee80211_mgmt *mgmt = fapi_get_mgmt(skb);
+ 
+ 		if (ieee80211_is_mgmt(mgmt->frame_control)) {
+@@ -3001,6 +3024,11 @@ void slsi_rx_procedure_started_ind(struct slsi_dev *sdev, struct net_device *dev
+ 				goto exit_with_lock;
+ 			}
+ 
++			if (fapi_get_mgmtlen(skb) < offsetof(struct ieee80211_mgmt, u.assoc_req.variable)) {
++				SLSI_NET_ERR(dev, "short association request\n");
++				goto exit_with_lock;
++			}
++
+ 			peer = slsi_peer_add(sdev, dev, (fapi_get_mgmt(skb))->sa, peer_index);
+ 			if (!peer) {
+ 				SLSI_NET_ERR(dev, "Peer NOT Created\n");
+@@ -3246,7 +3274,7 @@ void slsi_rx_received_frame_ind(struct slsi_dev *sdev, struct net_device *dev, s
+ 		int mgmt_len;
+ 
+ 		mgmt_len = fapi_get_mgmtlen(skb);
+-		if (!mgmt_len)
++		if (mgmt_len < (int)offsetof(struct ieee80211_mgmt, u))
+ 			goto exit;
+ 		mgmt = fapi_get_mgmt(skb);
+ 		if (ieee80211_is_auth(mgmt->frame_control)) {
+@@ -3265,8 +3293,11 @@ void slsi_rx_received_frame_ind(struct slsi_dev *sdev, struct net_device *dev, s
+ 			SLSI_NET_ERR(dev, "Expected an Action Frame\n");
+ 			goto exit;
+ 		}
++		/* category and action code are read below without another look */
++		if (mgmt_len < (int)offsetofend(struct ieee80211_mgmt, u.action.action_code))
++			goto exit;
+ 
+-		subtype = slsi_get_public_action_subtype(mgmt);
++		subtype = slsi_get_public_action_subtype(mgmt, mgmt_len);
+ 		if (SLSI_IS_VIF_INDEX_WLAN(ndev_vif)) {
+ #ifdef CONFIG_SCSC_WLAN_WES_NCHO
+ 			if (slsi_is_wes_action_frame(mgmt)) {
+@@ -3330,6 +3361,10 @@ void slsi_rx_received_frame_ind(struct slsi_dev *sdev, struct net_device *dev, s
+ 		struct slsi_peer *peer = NULL;
+ 		struct ethhdr *ehdr = (struct ethhdr *)fapi_get_data(skb);
+ 
++		/* the lengths below are unsigned */
++		if (fapi_get_datalen(skb) < ETH_HLEN)
++			goto exit;
++
+ 		peer = slsi_get_peer_from_mac(sdev, dev, ehdr->h_source);
+ 		if (!peer) {
+ 			SLSI_DBG1(sdev, SLSI_RX, "drop packet as No peer found\n");
+diff --git a/drivers/net/wireless/scsc/sap_mlme.c b/drivers/net/wireless/scsc/sap_mlme.c
+index 478f3fe..a2542a9 100755
+--- a/drivers/net/wireless/scsc/sap_mlme.c
++++ b/drivers/net/wireless/scsc/sap_mlme.c
+@@ -321,7 +321,8 @@ static int slsi_rx_action_enqueue_netdev_mlme(struct slsi_dev *sdev, struct sk_b
+ 		return 0;
+ 	}
+ 
+-	if (ndev_vif->iftype == NL80211_IFTYPE_P2P_GO || ndev_vif->iftype == NL80211_IFTYPE_P2P_CLIENT) {
++	if ((ndev_vif->iftype == NL80211_IFTYPE_P2P_GO || ndev_vif->iftype == NL80211_IFTYPE_P2P_CLIENT) &&
++	    fapi_get_mgmtlen(skb) >= offsetofend(struct ieee80211_mgmt, da)) {
+ 		struct ieee80211_mgmt *mgmt = fapi_get_mgmt(skb);
+ 		/*  Check the DA of received action frame with the GO interface address */
+ 		if (memcmp(mgmt->da, dev->dev_addr, ETH_ALEN) != 0) {

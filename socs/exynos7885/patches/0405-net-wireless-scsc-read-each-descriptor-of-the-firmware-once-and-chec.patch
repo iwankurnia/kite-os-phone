@@ -1,0 +1,212 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] net: wireless: scsc: read each descriptor of the firmware
+ once, and check it
+
+The buffer descriptors of received signals lie in memory the firmware can
+write at any time. Their lengths were read again for the copy after the buffer
+had been allocated from the first reading, never compared with the size of the
+shared memory, and a signal length under four became a huge one. A chain of
+the full 16 buffers left no room for the zero that ends the list of buffers to
+give back, and the loop ran on over the stack.
+
+Copy a descriptor once, check it, and use the copy only.
+
+No handler looked whether a signal is as long as the structure it reads. Fill
+shorter ones up with zeroes: nothing changes for a firmware that sends them,
+and the fields read are always there (CVE-2024-27365 is one such case).
+
+---
+diff --git a/drivers/net/wireless/scsc/hip4.c b/drivers/net/wireless/scsc/hip4.c
+index 667894f..53654b2 100755
+--- a/drivers/net/wireless/scsc/hip4.c
++++ b/drivers/net/wireless/scsc/hip4.c
+@@ -601,65 +601,83 @@ static struct mbulk *hip4_skb_to_mbulk(struct hip4_priv *hip, struct sk_buff *sk
+ 	return m;
+ }
+ 
++/*
++ * Copy a descriptor out of the shared memory and check that its signal and its
++ * data lie in there. The firmware can change the original at any time: only the
++ * copy may be used afterwards.
++ */
++static bool hip4_mbulk_snapshot(struct scsc_service *service, scsc_mifram_ref ref, struct mbulk *copy)
++{
++	const struct mbulk *m = scsc_mx_service_mif_addr_to_ptr(service, ref);
++	u32 end;
++
++	if (!m || !scsc_mx_service_mif_addr_to_ptr(service, ref + sizeof(*m) - 1))
++		return false;
++
++	memcpy(copy, m, sizeof(*copy));
++	barrier();
++
++	end = max_t(u32, copy->sig_bufsz, (u32)copy->head + copy->len);
++	return scsc_mx_service_mif_addr_to_ptr(service, ref + sizeof(*m) + end - 1) != NULL;
++}
++
+ /* Transform mbulk to skb (fapi_signal + payload) */
+ static struct sk_buff *hip4_mbulk_to_skb(struct scsc_service *service, struct hip4_priv *hip_priv, struct mbulk *m, scsc_mifram_ref *to_free, bool atomic)
+ {
+ 	struct slsi_skb_cb        *cb;
+-	struct mbulk              *next_mbulk[MBULK_MAX_CHAIN];
++	struct mbulk              desc[MBULK_MAX_CHAIN + 1];
+ 	struct sk_buff            *skb = NULL;
+ 	scsc_mifram_ref           ref;
+-	scsc_mifram_ref           m_chain_next;
+-	u8                        free = 0;
+-	u8                        i = 0, j = 0;
+-	u8                        *p;
+-	size_t                    bytes_to_alloc = 0;
++	u8                        n = 1, j;
++	u16                       sig_want;
++	size_t                    bytes_to_alloc;
+ 
+ 	/* Get the mif ref pointer, check for incorrect mbulk */
+ 	if (scsc_mx_service_mif_ptr_to_addr(service, m, &ref))
+ 		return NULL;
+ 
+ 	/* Track mbulk that should be freed */
+-	to_free[free++] = ref;
++	to_free[0] = ref;
++
++	if (!hip4_mbulk_snapshot(service, ref, &desc[0])) {
++		SLSI_ERR_NODEV("Mbulk reaches out of the shared memory\n");
++		return NULL;
++	}
++
++	if (!MBULK_SEG_HAS_SIGNAL(&desc[0]) ||
++	    desc[0].sig_bufsz < 4 + sizeof(struct fapi_signal_header)) {
++		SLSI_ERR_NODEV("No signal in Mbulk\n");
++		return NULL;
++	}
+ 
+-	bytes_to_alloc += m->sig_bufsz - 4;
+-	bytes_to_alloc += m->len;
++	bytes_to_alloc = desc[0].sig_bufsz - 4;
++	bytes_to_alloc += desc[0].len;
++	/* room to fill up a short signal, see below */
++	bytes_to_alloc += sizeof(struct fapi_signal);
+ 
+ 	/* Detect Chained mbulk to start building the chain */
+-	if ((MBULK_SEG_IS_CHAIN_HEAD(m)) && (MBULK_SEG_IS_CHAINED(m))) {
+-		m_chain_next = mbulk_chain_next(m);
+-		if (!m_chain_next) {
++	if (MBULK_SEG_IS_CHAIN_HEAD(&desc[0]) && MBULK_SEG_IS_CHAINED(&desc[0])) {
++		ref = mbulk_chain_next(&desc[0]);
++		if (!ref)
+ 			SLSI_ERR_NODEV("Mbulk is set MBULK_F_CHAIN_HEAD and MBULK_F_CHAIN but m_chain_next is NULL\n");
+-			goto cont;
+-		}
+-		while (1) {
+-			/* increase number mbulks in chain */
+-			i++;
+-			/* Get next_mbulk kernel address space pointer  */
+-			next_mbulk[i - 1] = scsc_mx_service_mif_addr_to_ptr(service, m_chain_next);
+-			if (!next_mbulk[i - 1]) {
+-				SLSI_ERR_NODEV("First Mbulk is set as MBULK_F_CHAIN but next_mbulk is NULL\n");
++
++		while (ref) {
++			if (n >= ARRAY_SIZE(desc)) {
++				SLSI_ERR_NODEV("Max number of chained MBULK reached\n");
+ 				return NULL;
+ 			}
+-			/* Track mbulk to be freed */
+-			to_free[free++] = m_chain_next;
+-			bytes_to_alloc += next_mbulk[i - 1]->len;
+-			if (MBULK_SEG_IS_CHAINED(next_mbulk[i - 1])) {
+-				/* continue traversing the chain */
+-				m_chain_next = mbulk_chain_next(next_mbulk[i - 1]);
+-				if (!m_chain_next)
+-					break;
+-
+-				if (i >= MBULK_MAX_CHAIN) {
+-					SLSI_ERR_NODEV("Max number of chained MBULK reached\n");
+-					return NULL;
+-				}
+-			} else {
+-				break;
++			if (!hip4_mbulk_snapshot(service, ref, &desc[n])) {
++				SLSI_ERR_NODEV("Chained mbulk reaches out of the shared memory\n");
++				return NULL;
+ 			}
++			/* Track mbulk to be freed */
++			to_free[n] = ref;
++			bytes_to_alloc += desc[n].len;
++			ref = MBULK_SEG_IS_CHAINED(&desc[n]) ? mbulk_chain_next(&desc[n]) : 0;
++			n++;
+ 		}
+ 	}
+ 
+-cont:
+ 	if (atomic)
+ 		skb = alloc_skb(bytes_to_alloc, GFP_ATOMIC);
+ 	else {
+@@ -673,27 +691,30 @@ cont:
+ 	}
+ 
+ 	cb = slsi_skb_cb_init(skb);
+-	cb->sig_length = m->sig_bufsz - 4;
+-	/* fapi_data_append adds to the data_length */
+-	cb->data_length = cb->sig_length;
++	cb->sig_length = desc[0].sig_bufsz - 4;
+ 
+-	p = mbulk_get_signal(m);
+-	if (!p) {
+-		SLSI_ERR_NODEV("No signal in Mbulk\n");
+-		print_hex_dump(KERN_ERR, SCSC_PREFIX "mbulk ", DUMP_PREFIX_NONE, 16, 1, m, sizeof(struct mbulk), 0);
+-		slsi_kfree_skb(skb);
+-		return NULL;
++	/* Don't need to copy the 4Bytes header coming from the FW */
++	skb_put_data(skb, (u8 *)mbulk_get_seg(m) + 4, cb->sig_length);
++
++	/*
++	 * The handlers read the fields of a signal without asking whether they
++	 * are there. Fill a shorter one up with zeroes.
++	 */
++	sig_want = max_t(u16, fapi_get_expected_size(skb), sizeof(struct fapi_vif_signal_header));
++	if (cb->sig_length < sig_want) {
++		skb_put_zero(skb, sig_want - cb->sig_length);
++		cb->sig_length = sig_want;
+ 	}
+-	/* Remove 4Bytes offset coming from FW */
+-	p += 4;
++	/* fapi_data_append adds to the data_length */
++	cb->data_length = cb->sig_length;
+ 
+-	/* Don't need to copy the 4Bytes header coming from the FW */
+-	memcpy(skb_put(skb, cb->sig_length), p, cb->sig_length);
++	/* the place from to_free, the length from the copy */
++	for (j = 0; j < n; j++) {
++		const u8 *seg = scsc_mx_service_mif_addr_to_ptr(service, to_free[j]);
+ 
+-	if (m->len)
+-		fapi_append_data(skb, mbulk_dat_r(m), m->len);
+-	for (j = 0; j < i; j++)
+-		fapi_append_data(skb, mbulk_dat_r(next_mbulk[j]), next_mbulk[j]->len);
++		if (desc[j].len)
++			fapi_append_data(skb, seg + sizeof(struct mbulk) + desc[j].head, desc[j].len);
++	}
+ 
+ 	return skb;
+ }
+@@ -966,7 +987,8 @@ consume_fb_mbulk:
+ 		 * implementations (i.e. AMPDU) this number may be bigger
+ 		 * list of mbulks to be freedi
+ 		 */
+-		scsc_mifram_ref to_free[MBULK_MAX_CHAIN + 1] = { 0 };
++		/* the head, the chain and the zero at the end */
++		scsc_mifram_ref to_free[MBULK_MAX_CHAIN + 2] = { 0 };
+ 		u8              i = 0;
+ 
+ 		/* Catch-up with idx_w */
+@@ -1069,7 +1091,8 @@ consume_ctl_mbulk:
+ 		 * implementations (i.e. AMPDU) this number may be bigger
+ 		 */
+ 		/* list of mbulks to be freed */
+-		scsc_mifram_ref to_free[MBULK_MAX_CHAIN + 1] = { 0 };
++		/* the head, the chain and the zero at the end */
++		scsc_mifram_ref to_free[MBULK_MAX_CHAIN + 2] = { 0 };
+ 		u8              i = 0;
+ 
+ 		/* Catch-up with idx_w */

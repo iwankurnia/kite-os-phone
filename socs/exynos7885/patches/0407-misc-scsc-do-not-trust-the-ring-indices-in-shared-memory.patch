@@ -1,0 +1,191 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] misc: scsc: do not trust the ring indices in shared memory
+
+The read and write positions of the message rings between the WLBT core and
+the kernel lie in memory both sides write. They were used as they were: a
+position behind the ring gave a negative rest, which became the length of a
+copy into a four-byte variable on the stack or a 4 KiB buffer. A firmware that
+somebody has taken over by radio would have had the kernel with it.
+
+Take the positions modulo the size of the ring, once per operation. Look at
+the channel number of a management message once, too: it chooses the function
+to call.
+
+Also: a panic record of length zero made the crash handler read 4 G words, a
+log line need not end with a zero, and data for the debugger, which nobody
+registers here, was a call to address zero.
+
+---
+diff --git a/drivers/misc/samsung/scsc/cpacket_buffer.c b/drivers/misc/samsung/scsc/cpacket_buffer.c
+index ba555c8..a154911 100644
+--- a/drivers/misc/samsung/scsc/cpacket_buffer.c
++++ b/drivers/misc/samsung/scsc/cpacket_buffer.c
+@@ -60,13 +60,14 @@ static inline uint8_t *cpacketbuffer_index_to_address(struct cpacketbuffer *buff
+ /** Returns the current read index of the buffer */
+ static inline uint32_t cpacketbuffer_read_index(const struct cpacketbuffer *buffer)
+ {
+-	return *buffer->read_index;
++	/* both indices can be written by the firmware */
++	return READ_ONCE(*buffer->read_index) % buffer->num_packets;
+ }
+ 
+ /** Returns the current write index of the buffer */
+ static inline uint32_t cpacketbuffer_write_index(const struct cpacketbuffer *buffer)
+ {
+-	return *buffer->write_index;
++	return READ_ONCE(*buffer->write_index) % buffer->num_packets;
+ }
+ 
+ /** Writes a set of whole packets to the buffer */
+@@ -90,10 +91,10 @@ static bool cpacketbuffer_write_block(struct cpacketbuffer *buffer, const void *
+ 		/* Writes wrap around the buffer, split the write in two */
+ 		uint32_t initial_write_size = (buffer->num_packets - start_write_index) * buffer->packet_size;
+ 
+-		memcpy(cpacketbuffer_index_to_address(buffer, buffer->write_index), source_data, initial_write_size);
++		memcpy(cpacketbuffer_index_to_address(buffer, &start_write_index), source_data, initial_write_size);
+ 		memcpy(buffer->buffer, source_data + initial_write_size, num_bytes - initial_write_size);
+ 	} else
+-		memcpy(cpacketbuffer_index_to_address(buffer, buffer->write_index), source_data, num_bytes);
++		memcpy(cpacketbuffer_index_to_address(buffer, &start_write_index), source_data, num_bytes);
+ 
+ 	/* CPU memory barrier */
+ 	wmb();
+@@ -246,12 +247,15 @@ uint32_t cpacketbuffer_read(struct cpacketbuffer *buffer, void *buf, uint32_t nu
+ 	uint8_t  *read_start;
+ 	uint32_t num_packets;
+ 	uint32_t num_available_packets;
++	uint32_t read_index = cpacketbuffer_read_index(buffer);
++	uint32_t write_index = cpacketbuffer_write_index(buffer);
+ 
+-	if (buf == NULL || cpacketbuffer_is_empty(buffer))
++	/* read once: the sizes of the copies below come from these two */
++	if (buf == NULL || read_index == write_index)
+ 		return 0;
+ 
+ 	/* Work out where we're reading from */
+-	read_start = cpacketbuffer_index_to_address(buffer, buffer->read_index);
++	read_start = cpacketbuffer_index_to_address(buffer, &read_index);
+ 	num_packets = num_bytes / buffer->packet_size;
+ 	if (num_bytes % buffer->packet_size != 0)
+ 		/* Partial data packet read requested, this means we remove the whole thing */
+@@ -259,15 +263,15 @@ uint32_t cpacketbuffer_read(struct cpacketbuffer *buffer, void *buf, uint32_t nu
+ 
+ 	/* Ensure we have enough actual data to satisfy the read request, otherwise
+ 	 * truncate the read request to the amount of data available. */
+-	num_available_packets = buffer->num_packets - (cpacketbuffer_free_space(buffer) + 1);
++	num_available_packets = (write_index + buffer->num_packets - read_index) % buffer->num_packets;
+ 	if (num_packets > num_available_packets) {
+ 		num_packets = num_available_packets;
+ 		num_bytes = num_packets * buffer->packet_size;
+ 	}
+ 
+-	if (cpacketbuffer_read_index(buffer) + num_packets > buffer->num_packets) {
++	if (read_index + num_packets > buffer->num_packets) {
+ 		/* The read wraps around the end of the buffer, do it in two parts */
+-		uint32_t initial_read_size = (buffer->num_packets - cpacketbuffer_read_index(buffer)) * buffer->packet_size;
++		uint32_t initial_read_size = (buffer->num_packets - read_index) * buffer->packet_size;
+ 
+ 		memcpy(buf, read_start, initial_read_size);
+ 		memcpy((uint8_t *)buf + initial_read_size, buffer->buffer, num_bytes - initial_read_size);
+@@ -329,9 +333,11 @@ bool cpacketbuffer_is_full(const struct cpacketbuffer *buffer)
+ 
+ uint32_t cpacketbuffer_free_space(const struct cpacketbuffer *buffer)
+ {
+-	uint32_t base_free_space = cpacketbuffer_write_index(buffer) >= cpacketbuffer_read_index(buffer) ?
+-				   cpacketbuffer_read_index(buffer) + buffer->num_packets - cpacketbuffer_write_index(buffer) :
+-				   cpacketbuffer_read_index(buffer) - cpacketbuffer_write_index(buffer);
++	uint32_t read_index = cpacketbuffer_read_index(buffer);
++	uint32_t write_index = cpacketbuffer_write_index(buffer);
++	uint32_t base_free_space = write_index >= read_index ?
++				   read_index + buffer->num_packets - write_index :
++				   read_index - write_index;
+ 
+ 	/* Subtract the full/empty identification reserved slot from the free space */
+ 	return base_free_space - 1;
+diff --git a/drivers/misc/samsung/scsc/fw_panic_record.c b/drivers/misc/samsung/scsc/fw_panic_record.c
+index 4d31ddc..d0cc52b 100644
+--- a/drivers/misc/samsung/scsc/fw_panic_record.c
++++ b/drivers/misc/samsung/scsc/fw_panic_record.c
+@@ -65,7 +65,8 @@ static bool fw_parse_r4_panic_record_v2(u32 *r4_panic_record, u32 *r4_panic_reco
+ 
+ 	SCSC_TAG_INFO(FW_PANIC, "panic_record_length: %d\n", panic_record_length);
+ 
+-	if (panic_record_length < R4_PANIC_RECORD_MAX_LENGTH_V2) {
++	/* zero, when the firmware died before writing it, would mean 4 G words */
++	if (panic_record_length && panic_record_length < R4_PANIC_RECORD_MAX_LENGTH_V2) {
+ 		panic_record_cksum = *(r4_panic_record + panic_record_length - 1);
+ 		calculated_cksum = xor32(PANIC_RECORD_CKSUM_SEED, r4_panic_record, panic_record_length - 1);
+ 		if (calculated_cksum == panic_record_cksum) {
+@@ -93,7 +94,7 @@ static bool fw_parse_m4_panic_record_v1(u32 *m4_panic_record, u32 *m4_panic_reco
+ 
+ 	SCSC_TAG_INFO(FW_PANIC, "panic_record_length: %d\n", panic_record_length);
+ 
+-	if (panic_record_length < M4_PANIC_RECORD_MAX_LENGTH) {
++	if (panic_record_length && panic_record_length < M4_PANIC_RECORD_MAX_LENGTH) {
+ 		panic_record_cksum = *(m4_panic_record + panic_record_length - 1);
+ 		calculated_cksum = xor32(PANIC_RECORD_CKSUM_SEED, m4_panic_record, panic_record_length - 1);
+ 		if (calculated_cksum == panic_record_cksum) {
+diff --git a/drivers/misc/samsung/scsc/gdb_transport.c b/drivers/misc/samsung/scsc/gdb_transport.c
+index 7506680..f11d75f 100644
+--- a/drivers/misc/samsung/scsc/gdb_transport.c
++++ b/drivers/misc/samsung/scsc/gdb_transport.c
+@@ -55,9 +55,13 @@ static void gdb_input_irq_handler(int irq, void *data)
+ 			alloc_bytes = sizeof(char) * num_bytes;
+ 			/* This is called in atomic context so must use kmalloc with GFP_ATOMIC flag */
+ 			buf = kmalloc(alloc_bytes, GFP_ATOMIC);
++			if (!buf)
++				break;
+ 			/* 2nd payload (msg) */
+-			mif_stream_read(&gdb_transport->mif_istream, buf, num_bytes);
+-			gdb_transport->channel_handler_fn(buf, num_bytes, gdb_transport->channel_handler_data);
++			num_bytes = mif_stream_read(&gdb_transport->mif_istream, buf, num_bytes);
++			/* nobody has registered a debugger in this port */
++			if (gdb_transport->channel_handler_fn)
++				gdb_transport->channel_handler_fn(buf, num_bytes, gdb_transport->channel_handler_data);
+ 			kfree(buf);
+ 		} else {
+ 			SCSC_TAG_ERR(GDB_TRANS, "Incorrect num_bytes: 0x%08x\n", num_bytes);
+diff --git a/drivers/misc/samsung/scsc/mxlog.c b/drivers/misc/samsung/scsc/mxlog.c
+index de3da22..17d315b 100644
+--- a/drivers/misc/samsung/scsc/mxlog.c
++++ b/drivers/misc/samsung/scsc/mxlog.c
+@@ -21,7 +21,8 @@ static inline void mxlog_phase4_message_handler(const void *message,
+ {
+ 	unsigned char *buf = (unsigned char *)message;
+ 
+-	SCSC_TAG_LVL(MX_FW, level, SCSC_PREFIX"%d: %s\n", (int)length, buf);
++	/* nothing promises a zero at the end */
++	SCSC_TAG_LVL(MX_FW, level, SCSC_PREFIX"%d: %.*s\n", (int)length, (int)length, buf);
+ }
+ 
+ /**
+diff --git a/drivers/misc/samsung/scsc/mxmgmt_transport.c b/drivers/misc/samsung/scsc/mxmgmt_transport.c
+index ec4f95c..32706dc 100644
+--- a/drivers/misc/samsung/scsc/mxmgmt_transport.c
++++ b/drivers/misc/samsung/scsc/mxmgmt_transport.c
+@@ -138,15 +138,18 @@ static int mxmgmt_thread_function(void *arg)
+ 		/* Forward each pending message to the applicable channel handler */
+ 		current_message = mif_stream_peek(&mxmgmt_transport->mif_istream, NULL);
+ 		while (current_message != NULL) {
++			/* in shared memory: look once, or the number may change after the check */
++			unsigned int channel_id = READ_ONCE(current_message->channel_id);
++
+ 			mutex_lock(&mxmgmt_transport->channel_handler_mutex);
+-			if (current_message->channel_id < MMTRANS_NUM_CHANNELS &&
+-			    mxmgmt_transport->channel_handler_fns[current_message->channel_id]) {
+-				SCSC_TAG_DEBUG(MXMGT_TRANS, "Calling handler for channel_id: %d\n", current_message->channel_id);
+-				(*mxmgmt_transport->channel_handler_fns[current_message->channel_id])(current_message->payload,
+-												      mxmgmt_transport->channel_handler_data[current_message->channel_id]);
++			if (channel_id < MMTRANS_NUM_CHANNELS &&
++			    mxmgmt_transport->channel_handler_fns[channel_id]) {
++				SCSC_TAG_DEBUG(MXMGT_TRANS, "Calling handler for channel_id: %d\n", channel_id);
++				(*mxmgmt_transport->channel_handler_fns[channel_id])(current_message->payload,
++										     mxmgmt_transport->channel_handler_data[channel_id]);
+ 			} else
+ 				/* HERE: Invalid channel or no handler, raise fault or log message */
+-				SCSC_TAG_WARNING(MXMGT_TRANS, "Invalid channel or no handler channel_id: %d\n", current_message->channel_id);
++				SCSC_TAG_WARNING(MXMGT_TRANS, "Invalid channel or no handler channel_id: %d\n", channel_id);
+ 			mutex_unlock(&mxmgmt_transport->channel_handler_mutex);
+ 			/* Remove the current message from the buffer before processing the next
+ 			 * one in case it generated another message, otherwise it's possible we

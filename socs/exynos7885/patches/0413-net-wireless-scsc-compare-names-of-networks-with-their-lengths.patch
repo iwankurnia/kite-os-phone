@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] net: wireless: scsc: compare names of networks with their
+ lengths
+
+When told to connect while connected, the driver took the length of the name
+from the access point's beacon, up to 255 bytes, and compared that much with
+the 32 bytes at most user space gave: it read past them, and took "home" for
+the same network as "home-guest".
+
+---
+diff --git a/drivers/net/wireless/scsc/cfg80211_ops.c b/drivers/net/wireless/scsc/cfg80211_ops.c
+index 0fe7a7e..03fe37c 100755
+--- a/drivers/net/wireless/scsc/cfg80211_ops.c
++++ b/drivers/net/wireless/scsc/cfg80211_ops.c
+@@ -954,7 +954,8 @@ int slsi_connect(struct wiphy *wiphy, struct net_device *dev,
+ 				goto exit_with_error;
+ 			}
+ 
+-			if (!memcmp(&connected_ssid[2], sme->ssid, connected_ssid[1])) { /*same ssid*/
++			if (connected_ssid[1] == sme->ssid_len &&
++			    !memcmp(&connected_ssid[2], sme->ssid, sme->ssid_len)) { /*same ssid*/
+ 				if (!sme->channel) {
+ 					SLSI_NET_ERR(dev, "Roaming has been rejected, as sme->channel is null\n");
+ 					goto exit_with_error;

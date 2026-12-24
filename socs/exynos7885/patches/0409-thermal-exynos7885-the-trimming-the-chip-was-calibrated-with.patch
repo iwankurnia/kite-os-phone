@@ -1,0 +1,123 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] thermal: exynos7885: the trimming the chip was calibrated
+ with
+
+Samsung's driver reads from TRIMINFO0 whether the sensors were calibrated at
+one temperature or at two, and converts accordingly. This one always took one
+point, so with a chip of the second kind the reading drifts from 25 C on, and
+is wrong the most where the phone throttles and switches itself off. A chip
+without a 25 C value never gave a temperature at all: no throttling and no
+critical shutdown, silently. Samsung takes a default there.
+
+The hardware's own shutdown is not armed by this driver as Samsung's does (at
+115 C); that the boot loader has done so is an assumption. Say at start-up
+what the control register says.
+
+---
+diff --git a/drivers/thermal/samsung/exynos7885_tmu.c b/drivers/thermal/samsung/exynos7885_tmu.c
+index 439f47c..592eec3 100644
+--- a/drivers/thermal/samsung/exynos7885_tmu.c
++++ b/drivers/thermal/samsung/exynos7885_tmu.c
+@@ -3,9 +3,11 @@
+  * Exynos 7885/7904 TMU, read-only
+  *
+  * The bootloader programs and starts the TMU; this driver only converts the
+- * current temperature codes, with the one-point trimming of the Samsung
+- * driver: T = code - TRIMINFO[sensor] + 25 C. Thresholds, interrupts and
+- * throttling are left to the thermal framework (polled thermal zones).
++ * current temperature codes, with the trimming of the Samsung driver
++ * (exynos78XX_tmu_initialize(), code_to_temp_with_sensorinfo() of its 4.4
++ * kernel). A fuse says which: one point, T = code - trim[25 C] + 25 C, or two,
++ * a line through 25 and 85 C. Thresholds, interrupts and throttling are left
++ * to the thermal framework (polled thermal zones).
+  */
+ 
+ #include <linux/io.h>
+@@ -18,29 +20,53 @@
+ #define TMU_REG_CURRENT_TEMP1_0		0x40
+ #define TMU_TEMP_SHIFT			9
+ #define TMU_TEMP_MASK			0x1ff
++#define TMU_TRIM_85_SHIFT		9
++#define TMU_TRIM_TWO_POINTS		BIT(23)		/* of TRIMINFO0, for all */
++#define TMU_TRIM_DEFAULT		0x13a		/* samsung,tmu_efuse_value */
+ #define TMU_FIRST_POINT_TRIM		25
++#define TMU_SECOND_POINT_TRIM		85
++#define TMU_REG_CONTROL			0x20
++#define TMU_CONTROL_CORE_EN		BIT(0)
++#define TMU_CONTROL_THERM_TRIP_EN	BIT(12)
+ #define TMU_MAX_SENSORS			2
+ 
+ struct exynos7885_tmu_sensor {
+ 	void __iomem *base;
+ 	unsigned int id;
++	int trim25;
++	int trim85;	/* 0: one point only */
+ };
+ 
+ static int exynos7885_tmu_get_temp(struct thermal_zone_device *tz, int *temp)
+ {
+ 	struct exynos7885_tmu_sensor *s = thermal_zone_device_priv(tz);
+-	u32 code, error;
++	int code;
+ 
+ 	code = (readl(s->base + TMU_REG_CURRENT_TEMP1_0) >>
+ 		(TMU_TEMP_SHIFT * s->id)) & TMU_TEMP_MASK;
+-	error = readl(s->base + TMU_REG_TRIMINFO(s->id)) & TMU_TEMP_MASK;
+-	if (!code || !error)
++	if (!code)
+ 		return -EAGAIN;
+ 
+-	*temp = ((int)code - (int)error + TMU_FIRST_POINT_TRIM) * 1000;
++	*temp = (code - s->trim25) * 1000;
++	if (s->trim85)
++		*temp = *temp * (TMU_SECOND_POINT_TRIM - TMU_FIRST_POINT_TRIM) /
++			(s->trim85 - s->trim25);
++	*temp += TMU_FIRST_POINT_TRIM * 1000;
+ 	return 0;
+ }
+ 
++static void exynos7885_tmu_trim(struct exynos7885_tmu_sensor *s)
++{
++	u32 trim = readl(s->base + TMU_REG_TRIMINFO(s->id));
++
++	/* without a reading there would be no throttling and no shutdown */
++	s->trim25 = (trim & TMU_TEMP_MASK) ?: TMU_TRIM_DEFAULT;
++	if (readl(s->base + TMU_REG_TRIMINFO(0)) & TMU_TRIM_TWO_POINTS)
++		s->trim85 = (trim >> TMU_TRIM_85_SHIFT) & TMU_TEMP_MASK;
++	if (s->trim85 <= s->trim25)
++		s->trim85 = 0;
++}
++
+ static const struct thermal_zone_device_ops exynos7885_tmu_ops = {
+ 	.get_temp = exynos7885_tmu_get_temp,
+ };
+@@ -51,11 +77,20 @@ static int exynos7885_tmu_probe(struct platform_device *pdev)
+ 	void __iomem *base;
+ 	unsigned int id;
+ 	int registered = 0;
++	u32 control;
+ 
+ 	base = devm_platform_ioremap_resource(pdev, 0);
+ 	if (IS_ERR(base))
+ 		return PTR_ERR(base);
+ 
++	/* whether the chip would cut the power by itself is up to the boot loader */
++	control = readl(base + TMU_REG_CONTROL);
++	if (!(control & TMU_CONTROL_CORE_EN))
++		dev_err(dev, "not running: no temperature, no protection\n");
++	dev_info(dev, "hardware shutdown %s, trimming %#x\n",
++		 control & TMU_CONTROL_THERM_TRIP_EN ? "on" : "off",
++		 readl(base + TMU_REG_TRIMINFO(0)));
++
+ 	for (id = 0; id < TMU_MAX_SENSORS; id++) {
+ 		struct exynos7885_tmu_sensor *s;
+ 		struct thermal_zone_device *tz;
+@@ -65,6 +100,7 @@ static int exynos7885_tmu_probe(struct platform_device *pdev)
+ 			return -ENOMEM;
+ 		s->base = base;
+ 		s->id = id;
++		exynos7885_tmu_trim(s);
+ 
+ 		/* only sensors used by a thermal zone in DT */
+ 		tz = devm_thermal_of_zone_register(dev, id, s, &exynos7885_tmu_ops);

@@ -1,0 +1,302 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] ASoC: samsung: abox: check what the DSP says before following
+ it
+
+The DSP runs its own firmware and, during calls, the modem's voice software,
+which lies in memory the modem can write. The kernel took its messages at
+their word:
+
+- Addresses (log buffer, component description, registers of a crash) were
+  turned into kernel pointers without a look at whether the DSP has memory
+  there. A crash report with a nonsense address, which is what one expects of
+  a crash, took the phone down with it. Refuse what is not in its SRAM or
+  firmware memory.
+- A log buffer's size and indices were used as they came, up to copying past
+  the end of the 2 MiB kernel copy. Check the size once, keep it, and compare
+  the indices with it.
+- The channel number of a position report was compared with the size of the
+  table after the table had been read with it.
+- With all places for components taken, the search went one past the end.
+
+---
+diff --git a/sound/soc/samsung/abox/abox.c b/sound/soc/samsung/abox/abox.c
+index 2ef375d..87f09e9 100644
+--- a/sound/soc/samsung/abox/abox.c
++++ b/sound/soc/samsung/abox/abox.c
+@@ -253,6 +253,33 @@ void *abox_addr_to_kernel_addr(struct abox_data *data, unsigned int addr)
+ 	return result;
+ }
+ 
++/* The same for an address in a message of the DSP: NULL if it is not its own */
++static void *abox_msg_addr(struct abox_data *data, unsigned int addr,
++		size_t size)
++{
++	size_t offset;
++
++	if (addr < IOVA_DRAM_FIRMWARE) {
++		offset = addr;
++		if (offset <= data->sram_size && size <= data->sram_size - offset)
++			return abox_addr_to_kernel_addr(data, addr);
++	} else if (addr < IOVA_IVA_FIRMWARE) {
++		offset = addr - IOVA_DRAM_FIRMWARE;
++		if (offset <= DRAM_FIRMWARE_SIZE &&
++				size <= DRAM_FIRMWARE_SIZE - offset)
++			return abox_addr_to_kernel_addr(data, addr);
++	} else if (addr < IOVA_VSS_FIRMWARE && data->iva_base) {
++		offset = addr - IOVA_IVA_FIRMWARE;
++		if (offset <= IVA_FIRMWARE_SIZE &&
++				size <= IVA_FIRMWARE_SIZE - offset)
++			return abox_addr_to_kernel_addr(data, addr);
++	}
++
++	dev_err(&data->pdev->dev, "the DSP names memory it does not have: %#x + %#zx\n",
++			addr, size);
++	return NULL;
++}
++
+ static phys_addr_t abox_addr_to_phys_addr(struct abox_data *data,
+ 		unsigned int addr)
+ {
+@@ -4524,7 +4551,8 @@ static int abox_register_component(struct device *dev,
+ 	struct abox_data *data = dev_get_drvdata(dev);
+ 	struct abox_component *component;
+ 
+-	dev_info(dev, "%s(%d, %s)\n", __func__, desc->id, desc->name);
++	dev_info(dev, "%s(%d, %.*s)\n", __func__, desc->id,
++			(int)sizeof(desc->name), desc->name);
+ 
+ 	for (component = data->components;
+ 			((component - data->components) <
+@@ -4533,6 +4561,9 @@ static int abox_register_component(struct device *dev,
+ 			component++) {
+ 	}
+ 
++	if (component - data->components >= ARRAY_SIZE(data->components))
++		return -ENOSPC;
++
+ 	if (component->desc == NULL) {
+ 		component->desc = desc;
+ 		schedule_work(&data->register_component_work);
+@@ -4729,14 +4760,25 @@ static void abox_system_ipc_handler(struct device *dev,
+ 		abox_request_mif_freq(dev, system_msg->param1);
+ 		break;
+ 	case ABOX_REPORT_LOG:
+-		result = abox_log_register_buffer(dev, system_msg->param1,
+-				abox_addr_to_kernel_addr(data,
+-				system_msg->param2));
++	{
++		struct ABOX_LOG_BUFFER *log = abox_msg_addr(data,
++				system_msg->param2, sizeof(*log));
++		unsigned int size;
++
++		if (!log)
++			break;
++		size = READ_ONCE(log->size);
++		if (!abox_msg_addr(data, system_msg->param2,
++				sizeof(*log) + (size_t)size))
++			break;
++		result = abox_log_register_buffer(dev, system_msg->param1, log,
++				size);
+ 		if (IS_ERR_VALUE(result)) {
+ 			dev_err(dev, "log buffer registration failed: %u, %u\n",
+ 					system_msg->param1, system_msg->param2);
+ 		}
+ 		break;
++	}
+ 	case ABOX_FLUSH_LOG:
+ 		break;
+ 	case ABOX_REPORT_DUMP:
+@@ -4765,9 +4807,16 @@ static void abox_system_ipc_handler(struct device *dev,
+ 		wake_up(&data->ipc_wait_queue);
+ 		break;
+ 	case ABOX_REPORT_COMPONENT:
+-		abox_register_component(dev, abox_addr_to_kernel_addr(data,
+-				system_msg->param1));
++	{
++		struct ABOX_COMPONENT_DESCRIPTIOR *desc = abox_msg_addr(data,
++				system_msg->param1, sizeof(*desc));
++		unsigned int count = desc ? READ_ONCE(desc->control_count) : 0;
++
++		if (desc && abox_msg_addr(data, system_msg->param1,
++				struct_size(desc, controls, count)))
++			abox_register_component(dev, desc);
+ 		break;
++	}
+ 	case ABOX_REPORT_COMPONENT_CONTROL:
+ 		abox_component_control_get_msg = *msg;
+ 		wake_up(&data->ipc_wait_queue);
+@@ -4801,11 +4850,15 @@ static void abox_system_ipc_handler(struct device *dev,
+ 		switch (system_msg->param1) {
+ 		case 1:
+ 		case 2:
+-			addr = abox_addr_to_kernel_addr(data,
+-					system_msg->bundle.param_s32[0]);
+-			abox_dbg_print_gpr_from_addr(dev, data, addr);
+-			abox_dbg_dump_gpr_from_addr(dev, addr,
+-					ABOX_DBG_DUMP_FIRMWARE, type);
++			/* r0 to r14 and the program counter */
++			addr = abox_msg_addr(data,
++					system_msg->bundle.param_s32[0],
++					16 * sizeof(*addr));
++			if (addr) {
++				abox_dbg_print_gpr_from_addr(dev, data, addr);
++				abox_dbg_dump_gpr_from_addr(dev, addr,
++						ABOX_DBG_DUMP_FIRMWARE, type);
++			}
+ 			abox_dbg_dump_mem(dev, data,
+ 					ABOX_DBG_DUMP_FIRMWARE, type);
+ 			break;
+@@ -4846,8 +4899,9 @@ static void abox_playback_ipc_handler(struct device *dev,
+ 	switch (pcmtask_msg->msgtype) {
+ 	case PCM_PLTDAI_POINTER:
+ 		id = pcmtask_msg->channel_id;
+-		pdev = data->pdev_rdma[id];
+-		if (likely(id < ARRAY_SIZE(data->pdev_rdma)) && pdev) {
++		pdev = (unsigned int)id < ARRAY_SIZE(data->pdev_rdma) ?
++				data->pdev_rdma[id] : NULL;
++		if (likely(pdev)) {
+ 			platform_data = platform_get_drvdata(pdev);
+ 			platform_data->pointer = pcmtask_msg->param.pointer;
+ 			snd_pcm_period_elapsed(platform_data->substream);
+@@ -4875,8 +4929,9 @@ static void abox_capture_ipc_handler(struct device *dev,
+ 	switch (pcmtask_msg->msgtype) {
+ 	case PCM_PLTDAI_POINTER:
+ 		id = pcmtask_msg->channel_id;
+-		pdev = data->pdev_wdma[id];
+-		if (likely(id < ARRAY_SIZE(data->pdev_wdma)) && pdev) {
++		pdev = (unsigned int)id < ARRAY_SIZE(data->pdev_wdma) ?
++				data->pdev_wdma[id] : NULL;
++		if (likely(pdev)) {
+ 			platform_data = platform_get_drvdata(pdev);
+ 			platform_data->pointer = pcmtask_msg->param.pointer;
+ 			snd_pcm_period_elapsed(platform_data->substream);
+diff --git a/sound/soc/samsung/abox/abox_log.c b/sound/soc/samsung/abox/abox_log.c
+index 3274c25..bca87a8 100644
+--- a/sound/soc/samsung/abox/abox_log.c
++++ b/sound/soc/samsung/abox/abox_log.c
+@@ -46,6 +46,7 @@ struct abox_log_buffer_info {
+ 	atomic_t opened;
+ 	struct mutex lock;
+ 	struct ABOX_LOG_BUFFER *log_buffer;
++	unsigned int size;	/* the buffer's, as it was checked */
+ 	struct abox_log_kernel_buffer kernel_buffer;
+ };
+ 
+@@ -137,11 +138,19 @@ static void abox_log_flush(struct device *dev,
+ 		struct abox_log_buffer_info *info)
+ {
+ 	struct ABOX_LOG_BUFFER *log_buffer = info->log_buffer;
+-	unsigned int index_writer = log_buffer->index_writer;
++	unsigned int index_writer = READ_ONCE(log_buffer->index_writer);
++	unsigned int index_reader = READ_ONCE(log_buffer->index_reader);
+ 	struct abox_log_kernel_buffer *kernel_buffer = &info->kernel_buffer;
+ 
+-	if (log_buffer->index_reader == index_writer)
++	if (index_reader == index_writer)
++		return;
++
++	/* the DSP writes these; the size was checked against its memory */
++	if (index_writer > info->size || index_reader > info->size) {
++		dev_err_ratelimited(dev, "log %d: index %u, %u of %u\n",
++				info->id, index_writer, index_reader, info->size);
+ 		return;
++	}
+ 
+ 	dev_dbg(dev, "%s(%d): index_writer=%u, index_reader=%u, size=%u\n",
+ 			__func__, info->id, index_writer,
+@@ -152,15 +161,15 @@ static void abox_log_flush(struct device *dev,
+ 	if (abox_log_auto_save)
+ 		abox_log_file_save(dev, info);
+ 
+-	if (log_buffer->index_reader > index_writer) {
++	if (index_reader > index_writer) {
+ 		abox_log_memcpy(info->dev, kernel_buffer,
+-				log_buffer->buffer + log_buffer->index_reader,
+-				log_buffer->size - log_buffer->index_reader);
+-		log_buffer->index_reader = 0;
++				log_buffer->buffer + index_reader,
++				info->size - index_reader);
++		index_reader = 0;
+ 	}
+ 	abox_log_memcpy(info->dev, kernel_buffer,
+-			log_buffer->buffer + log_buffer->index_reader,
+-			index_writer - log_buffer->index_reader);
++			log_buffer->buffer + index_reader,
++			index_writer - index_reader);
+ 	log_buffer->index_reader = index_writer;
+ 	mutex_unlock(&info->lock);
+ 
+@@ -326,6 +335,7 @@ void abox_log_register_buffer_work_func(struct work_struct *work)
+ {
+ 	struct device *dev;
+ 	int id;
++	unsigned int size;
+ 	struct ABOX_LOG_BUFFER *buffer;
+ 	struct abox_log_buffer_info *info;
+ 	char name[16];
+@@ -333,6 +343,7 @@ void abox_log_register_buffer_work_func(struct work_struct *work)
+ 	dev = abox_log_buffer_info_new.dev;
+ 	id = abox_log_buffer_info_new.id;
+ 	buffer = abox_log_buffer_info_new.log_buffer;
++	size = abox_log_buffer_info_new.size;
+ 	abox_log_buffer_info_new.dev = NULL;
+ 	abox_log_buffer_info_new.id = 0;
+ 	abox_log_buffer_info_new.log_buffer = NULL;
+@@ -350,6 +361,7 @@ void abox_log_register_buffer_work_func(struct work_struct *work)
+ 	init_waitqueue_head(&info->kernel_buffer.wq);
+ 	info->dev = dev;
+ 	info->log_buffer = buffer;
++	info->size = size;
+ 	list_add_tail(&info->list, &abox_log_list_head);
+ 
+ 	snprintf(name, sizeof(name), "log-%02d", id);
+@@ -361,10 +373,14 @@ static DECLARE_WORK(abox_log_register_buffer_work,
+ 		abox_log_register_buffer_work_func);
+ 
+ int abox_log_register_buffer(struct device *dev, int id,
+-		struct ABOX_LOG_BUFFER *buffer)
++		struct ABOX_LOG_BUFFER *buffer, unsigned int size)
+ {
+ 	struct abox_log_buffer_info *info;
+ 
++	/* abox_log_memcpy() starts over once, not twice */
++	if (size > SIZE_OF_BUFFER)
++		return -EINVAL;
++
+ 	dev_dbg(dev, "%s(%d)\n", __func__, id);
+ 
+ 	if (abox_log_buffer_info_new.dev != NULL ||
+@@ -383,6 +399,7 @@ int abox_log_register_buffer(struct device *dev, int id,
+ 	abox_log_buffer_info_new.dev = dev;
+ 	abox_log_buffer_info_new.id = id;
+ 	abox_log_buffer_info_new.log_buffer = buffer;
++	abox_log_buffer_info_new.size = size;
+ 	schedule_work(&abox_log_register_buffer_work);
+ 
+ 	return 0;
+@@ -431,7 +448,7 @@ static int __init samsung_abox_log_late_initcall(void)
+ #ifdef TEST
+ 	abox_log_test_buffer = vzalloc(SZ_128);
+ 	abox_log_test_buffer->size = SZ_64;
+-	abox_log_register_buffer(NULL, 0, abox_log_test_buffer);
++	abox_log_register_buffer(NULL, 0, abox_log_test_buffer, SZ_64);
+ 	schedule_delayed_work(&abox_log_test_work, msecs_to_jiffies(1000));
+ #endif
+ 
+diff --git a/sound/soc/samsung/abox/abox_log.h b/sound/soc/samsung/abox/abox_log.h
+index 8a42ef8..514810d 100644
+--- a/sound/soc/samsung/abox/abox_log.h
++++ b/sound/soc/samsung/abox/abox_log.h
+@@ -39,9 +39,10 @@ extern void abox_log_flush_by_id(struct device *dev, int id);
+  * @param[in]	dev		pointer to abox device
+  * @param[in]	id		unique buffer id
+  * @param[in]	buffer		pointer to shared buffer
++ * @param[in]	size		its size, checked by the caller
+  * @return	error code if any
+  */
+ extern int abox_log_register_buffer(struct device *dev, int id,
+-		struct ABOX_LOG_BUFFER *buffer);
++		struct ABOX_LOG_BUFFER *buffer, unsigned int size);
+ 
+ #endif /* __SND_SOC_ABOX_LOG_H */
