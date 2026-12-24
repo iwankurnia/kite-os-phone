@@ -275,14 +275,23 @@ def test_fifty_thousand_texts(tmp_path):
         assert "USING" in plan and "INDEX" in plan and "TEMP B-TREE" not in plan, plan
 
 
-def test_settings(tmp_path):
-    file = str(tmp_path / "phone.json")
-    conf.write_json(file, {"ring_mode": "loud", "ring_volume": 900, "vibrate": 1, "replies": ["", 7, "Soon"], "other": 1})
-    found = conf.load(file)
-    assert (found["ring_mode"], found["ring_volume"], found["vibrate"], found["replies"]) == ("ring", 100, True, ["Soon"])
-    found["ring_mode"] = "vibrate"
-    conf.save(found, file)
-    assert conf.load(file) == found
+def test_settings(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("KITE_SHELL_CONFIG_BIN", "/no/such/program")
+    conf.write_json(conf.path(), {"region": 7, "vibrate": 1, "replies": ["", 7, "Soon"], "other": 1})
+    conf.write_json(conf.folder() + "/sound-levels.json", {"ring": 900, "call": "loud", "music": 3})
+    with open(conf.folder() + "/shell.ini", "w") as f:
+        f.write("# made by hand\n[other]\nring_mode = silent\n[kite-shell]\nring_mode = loud\nlayout = phone\n")
+    found = conf.load()
+    assert (found["ring_mode"], found["ring_volume"], found["call_volume"], found["vibrate"], found["replies"]) == ("ring", 100, 70, True, ["Soon"])
+    found["voicemail"] = "888"
+    conf.save(found)
+    assert conf.load()["voicemail"] == "888"
+    conf.set_ring_mode("vibrate")
+    conf.set_level("call", 20)
+    assert conf.ring_mode() == "vibrate" and conf.levels() == {"call": 20, "ring": 100, "alarm": 80}
+    assert "layout = phone" in open(conf.folder() + "/shell.ini").read()
+    assert '"music": 3' in open(conf.folder() + "/sound-levels.json").read()
 
 
 def test_without_a_file_it_works_from_memory(tmp_path):
