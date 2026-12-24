@@ -2,7 +2,7 @@
 """An app to pause: a window with the app id NAME that writes a number to
 /tmp/life/NAME every 50 ms, so that anyone can see whether it runs.
 
-    app.py NAME [--bus org.x.Name] [--lock FILE] [--memory MB] [--child] [--term] [--quit-slowly]
+    app.py NAME [--bus org.x.Name] [--lock FILE] [--memory MB] [--child] [--hold SECONDS]
 
 Keys: c copies "from NAME", v writes what is on the clipboard to /tmp/life/NAME.paste."""
 import argparse
@@ -24,6 +24,7 @@ parser.add_argument("--bus")
 parser.add_argument("--lock")
 parser.add_argument("--memory", type=int, default=0)
 parser.add_argument("--child", action="store_true")
+parser.add_argument("--hold", type=int, default=0)
 args = parser.parse_args()
 os.makedirs("/tmp/life", exist_ok=True)
 GLib.set_prgname(args.name)
@@ -96,4 +97,11 @@ if args.bus:
     def ready(bus, _name):
         bus.register_object("/x", Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], call, None, None)
     Gio.bus_own_name(Gio.BusType.SESSION, args.bus, Gio.BusNameOwnerFlags.NONE, ready, None, None)
+if args.hold:
+    POWER = ("org.kiteos.Power1", "/org/kiteos/Power1", "org.kiteos.Power1")
+    session = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    cookie = session.call_sync(*POWER, "StayAwake", GLib.Variant("(ss)", (args.name, "Copying")), None, 0, 5000,
+                               None).unpack()[0]
+    GLib.timeout_add_seconds(args.hold, lambda: (session.call_sync(*POWER, "Release", GLib.Variant("(u)", (cookie,)), None,
+                                                                   0, 5000, None), False)[1])
 Gtk.main()

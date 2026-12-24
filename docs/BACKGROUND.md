@@ -200,7 +200,8 @@ PipeWire 1.4, D-Bus and logind, two gigabytes of memory, zram, and a clock chip 
 (`kiteos/src/tests/life/vm`). A container would not do: no sleep, no clock chip, someone else's memory.
 
 **Seen there:** pausing after 10 s and back with the focus; every line of the table "Who could wait" but the adb server; signals to all wake nobody (3000 of
-them); each reason to go on, and its end; check-ins; apps ended in the right order, by us and by the kernel; one page of an
+them); the reasons sound, recording, command, system, transfer, an app's own `StayAwake` and "Always runs", and
+their end (the camera has only its unit test); check-ins; apps ended in the right order, by us and by the kernel; one page of an
 app ended and the app alive; the daemon killed and every app running again after 0.4 s; signing out and shutting down with paused
 apps without a wait; sleep refused when masked, on the charger, when held; asleep and woken by the clock chip for a reminder, a check-in and Clock's alarm; an event during
 the questions stops the sleep.

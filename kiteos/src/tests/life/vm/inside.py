@@ -399,6 +399,27 @@ def test_commands_and_transfers():
     end("life-get", "life-load")
 
 
+def test_asked_to_go_on():
+    window("life-hold", args=("--hold", "18"))
+    window("life-always")
+    ask(LIFE, "SetPolicy", "ss", "life-always", "always")
+    focus("life-b")
+    time.sleep(13)
+    info = app_info("life-hold")
+    check("an app that asked (StayAwake) goes on", not frozen("life-hold") and info["reasons"] == ["Copying"],
+          "%s %s" % (info["state"], info["reasons"]))
+    ok = wait(lambda: frozen("life-hold"), 30)
+    check("... until it lets go", ok and app_info("life-hold")["reasons"] == [])
+    info = app_info("life-always")
+    check("Always runs", not frozen("life-always") and running("life-always") and info["state"] == "running",
+          "%s %s" % (info["state"], info["reasons"]))
+    check("... and holds the phone awake", ("always", "life-always", "Set to always run") in prop(LIFE, "Awake"),
+          prop(LIFE, "Awake"))
+    ask(LIFE, "SetPolicy", "ss", "life-always", "")
+    check("... until it is set back", wait(lambda: frozen("life-always"), 20))
+    end("life-hold", "life-always")
+
+
 def test_sound():
     say(user("systemctl", "--user", "start", "pipewire.socket", "pipewire-pulse.socket", "wireplumber.service").stdout)
     out = user("pactl", "load-module", "module-null-sink", "sink_name=quiet").stdout
@@ -430,6 +451,13 @@ def test_sound():
     check("... and nothing listens any more", "pactl" not in children, children)
     say("     " + "\n     ".join(journal().split("\n")[-9:]))
     end("life-music")
+    start("life-record", "sh", "-c", "parec --raw -d quiet.monitor > /dev/null & sleep 100")
+    ask(LIFE, "SetPolicy", "ss", "life-record", "paused")
+    time.sleep(14)
+    info = app_info("life-record")
+    check("an app that records is not paused", not frozen("life-record") and info["reasons"] == ["Using the microphone"],
+          "%s %s" % (info["state"], info["reasons"]))
+    end("life-record")
 
     # What the rule is for: PipeWire's own kind of stream, stopped in the middle.
     start("life-native", "pw-cat", "-p", "/tmp/tone.wav")
@@ -768,7 +796,8 @@ def shutdown():
 def main():
     only = [t for t in re.findall(r"life=(\S+)", read("/proc/cmdline"))]
     tests = [test_pause, test_show, test_without_the_plugin, test_dbus, test_clipboard, test_messages_pile_up, test_close,
-             test_second_start, test_locks, test_commands_and_transfers, test_sound, test_shared_check_in,
+             test_second_start, test_locks, test_commands_and_transfers,
+             test_asked_to_go_on, test_sound, test_shared_check_in,
              test_idle_cost, test_ended_by_the_kernel, test_memory, test_crash, test_hang, test_event_while_asking,
              test_sleep, test_check_in_asleep, test_clock_rings, test_woken_early, test_accounts, test_sign_out, shutdown]
     try:
