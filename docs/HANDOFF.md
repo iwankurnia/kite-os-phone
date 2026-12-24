@@ -11,7 +11,7 @@ and nobody has touched it yet.** Build scripts and CI work (about a minute with 
 | Modem | `wip/modem` | merged, not enabled until tried; `MODEM.md`. Calls need 2G: there is no free VoLTE for it |
 | Power, sleep, screen, small configuration | `wip/power` | merged, deep states off; `POWER.md`. Image 16.7 MB instead of 30.2 |
 | Independent review: damage, Wi-Fi and modem security | `wip/review` | two rounds merged, `SECURITY-REVIEW.md`: read "Before the first start" |
-| Sensors (rotation, light, proximity): a new driver for the hub; open points of the review | `wip/sensors` | running |
+| Sensors (rotation, light, proximity): a new driver for the hub; open points of the review | `wip/sensors` | ready to be read and merged; `SENSORS.md`, `SECURITY-REVIEW.md` |
 | Image, flashing tools, `PREPARE-PHONE.md` | `wip/image` | merged, 30 of 30 checks in QEMU; `IMAGE.md`. The image for the hardware test, in KiteOS's tablet layout |
 
 **The phone's own shell and apps** (owner, 25 December: not KiteOS's as they are, good UX and animation, with research):
@@ -80,7 +80,7 @@ As a copy in `kiteos/src` (git subtree of release 2026.12.16), changed here for 
   good, kept outside the repository; `A530FXXUMCWA1` itself is on none of Samsung's lists, and a phone on generation M cannot
   go back to L):
   - every file `firmware.conf` asks for is in SYSTEM under `vendor/`, within its size range; `exynos7885_acpm_fvp.fw` and
-    `ssp_stmf410_a2018.fw` are in the kernels of BOOT and RECOVERY with exactly the checksums we expect;
+    `ssp_stmf410_a2018.fw` (no longer asked for, `SENSORS.md`) are in the kernels of BOOT and RECOVERY with exactly the checksums we expect;
   - the modem's image has BOOT, MAIN, **VSS** (voice, 2,255,276 bytes, load address 0x47900000 = offset 0x7900000: the start of
     our `modem_voice` area) and an NV part of 1 MiB. So the voice software that call sound needs is there.
 
