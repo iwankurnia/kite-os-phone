@@ -11,6 +11,7 @@ KEPT=$SLICE/app-flatpak-org.example.Drive-901.scope LATE=$SLICE/app-flatpak-org.
 FREE='app-kite-org.example.Chat-902.scope'
 mkdir -p "$KEPT" "$SLICE/$FREE"
 far=0
+# shellcheck disable=SC2317      # the trap calls it
 end() {
     [ "$far" = 0 ] || kill "$far" 2>/dev/null || true
     sleep 0.3; find /sys/fs/cgroup/user.slice/user-4711.slice -depth -type d -exec rmdir {} + 2>/dev/null || true
