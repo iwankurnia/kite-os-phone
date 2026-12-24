@@ -155,10 +155,99 @@ def swipes(session):
     s.app.end()
 
 
+def presses(session):
+    """A finger that scrolls, slides or rested long presses nothing when it lifts."""
+    s = Screen(session, "press")
+
+    def pressed():
+        tree = s.app.tree()["windows"][-1]["widgets"]
+        return [w["text"] for w in tree if (w.get("text") or "").startswith("Pressed")] + \
+            [w["name"] for w in tree if w.get("active") and w["type"] == "Switch"]
+
+    def top():
+        session.drag(180, 300, 180, 700, ms=60)
+        session.drag(180, 300, 180, 700, ms=60)
+        session.drag(180, 300, 180, 700, ms=60)
+        s.rest(1.6)
+    for what in ("Row 0", "Menu 0", "Switch 0", "Slider 0", "Swipe 0", "Button 0", "A0", "Row 1"):
+        spot = s.place(what)
+        if spot is None or spot[1] > 640:
+            check("%s is on the screen" % what, False, spot)
+            continue
+        x, y = spot[0] + 12, spot[1] + spot[3] / 2
+        before = s.scroll()
+        session.touch(x, y)                                     # slowly, 10 px at a time, as the browser track found it
+        for i in range(1, 16):
+            time.sleep(0.016)
+            session.touch(x, y - 10 * i)
+        time.sleep(0.12)
+        session.lift()
+        s.rest(0.3)
+        check("scrolling with the finger on '%s' scrolls and presses nothing" % what,
+              s.scroll() > before + 100 and not pressed(), (before, s.scroll(), pressed()))
+        top()
+    spot = s.place("Rina")
+    x, y = spot[0] + 10, spot[1] - 20
+    before = s.place("Citra")[0]
+    session.drag(300, y, 200, y, ms=300, rest=150)
+    s.rest(0.3)
+    check("a row of tiles inside the page goes sideways and presses nothing", s.place("Citra")[0] < before - 60 and
+          not pressed() and s.scroll() == 0, (before, s.place("Citra"), pressed()))
+    spot = s.place("Menu 0")
+    session.touch(spot[0] + 12, spot[1] + 10)
+    time.sleep(0.75)
+    session.touch(spot[0] + 12, spot[1] - 40)
+    time.sleep(0.05)
+    session.lift()
+    s.rest(0.4)
+    check("after a long press only the menu opens", "Rename" in s.words() and not pressed(), pressed())
+    session.key("KEY_BACK")
+    s.rest(0.4)
+    spot = s.place("Row 0")
+    session.touch(150, spot[1] + 10)
+    for i in range(1, 8):
+        time.sleep(0.016)
+        session.touch(150, spot[1] + 10 - 10 * i)
+    other = s.place("Row 1") or s.place("Button 0")
+    session.touch(250, other[1] + 10, finger=1)
+    time.sleep(0.08)
+    session.lift(finger=1)
+    time.sleep(0.08)
+    session.lift()
+    s.rest(0.4)
+    check("a second finger presses nothing while the first scrolls", not pressed(), pressed())
+    top()
+    for what in ("Row 0", "Button 0", "Switch 0"):
+        spot = s.place(what)
+        session.tap(spot[0] + 12, spot[1] + spot[3] / 2)
+        s.rest(0.3)
+        check("and a tap on '%s' still presses it" % what, pressed(), pressed())
+    s.app.end()
+    s = Screen(session, "press-sheet")
+    s.rest(0.3)
+    values = s.app.ask("scroll")["values"]
+    session.touch(180, 600)
+    for y in range(590, 400, -10):
+        time.sleep(0.02)
+        session.touch(180, y)
+    time.sleep(0.12)
+    session.lift()
+    s.rest(0.5)
+    after = s.app.ask("scroll")["values"]
+    check("a long sheet scrolls under the finger and does nothing else", after != values and "A long menu" in s.words() and
+          not pressed(), (values, after, pressed()))
+    session.drag(180, 600, 180, 400, ms=80)
+    time.sleep(0.15)
+    session.tap(180, 600)
+    s.rest(0.6)
+    check("a tap that stops the gliding sheet chooses nothing", "A long menu" in s.words() and not pressed(), pressed())
+    s.app.end()
+
+
 def main():
     out = sys.argv[1]
     make_look(("light", SILK))
-    for part in (lists, sheets, pages, swipes):
+    for part in (lists, sheets, pages, swipes, presses):
         session = Session()
         try:
             session.settings("light", 1.0)

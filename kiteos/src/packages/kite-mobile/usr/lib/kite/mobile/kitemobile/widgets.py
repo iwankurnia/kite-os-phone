@@ -14,6 +14,7 @@ from gi.repository import Gdk, GLib, GObject, Gtk, Pango  # noqa: E402
 from . import curves, glass, metrics  # noqa: E402
 from .haptics import haptic  # noqa: E402
 from .metrics import animate, text_scale  # noqa: E402
+from .touch import claim  # noqa: E402
 
 add_class = kiteui.add_class
 _DesktopCard = kiteui.Card              # the laptop's, before adapt.py puts ours in its place
@@ -158,7 +159,7 @@ def on_long_press(widget, callback):
     gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
 
     def pressed(g, _x, _y):
-        g.set_state(Gtk.EventSequenceState.CLAIMED)
+        claim(g)
         haptic("long-press")
         callback()
     gesture.connect("pressed", pressed)
@@ -320,7 +321,7 @@ class SwipeRow(Gtk.ListBoxRow):
             if abs(dy) >= abs(dx) or not self.actions[sign]:
                 gesture.set_state(Gtk.EventSequenceState.DENIED)
                 return
-            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            claim(gesture)
             self._side(sign)
             self.origin, self.passed = dx, False
         shift = dx - self.origin
@@ -806,7 +807,7 @@ def tame_slider(scale):
 
     def begin(gesture, _x, _y):
         state["start"] = None
-        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        claim(gesture)
         scale.set_state_flags(Gtk.StateFlags.ACTIVE, False)
 
     def update(_gesture, dx, dy):

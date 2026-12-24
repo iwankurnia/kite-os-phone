@@ -20,6 +20,7 @@ import kiteui  # noqa: E402
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from . import curves, metrics  # noqa: E402
+from .touch import claim, only_one_finger  # noqa: E402
 
 fling_curve = curves.Fling
 VERTICAL, HORIZONTAL = Gtk.Orientation.VERTICAL, Gtk.Orientation.HORIZONTAL
@@ -65,6 +66,7 @@ class Kinetic:
         drag.connect("drag-update", self._update)
         drag.connect("drag-end", self._end)
         drag.connect("cancel", self._cancelled)
+        only_one_finger(sw, drag, lambda: self.axis is not None and drag.is_active())
         sw.connect("unmap", lambda *_: self.stop(settle=True))
         sw.connect_after("size-allocate", self._laid_out)
 
@@ -119,7 +121,7 @@ class Kinetic:
         if fast:                                # this touch only stops the page
             self.axis = VERTICAL if self._policy(VERTICAL) else HORIZONTAL
             self._grab(0.0)
-            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            claim(gesture)
 
     def _grab(self, at):
         self.origin = at
@@ -146,7 +148,7 @@ class Kinetic:
                 return
             self.axis = axis
             self._grab(along)
-            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            claim(gesture)
         along = (dy if self.axis == VERTICAL else dx) - self.origin
         self.speed.add(self._time(), -along)
         self._want(self.start + self.start_over - along)
