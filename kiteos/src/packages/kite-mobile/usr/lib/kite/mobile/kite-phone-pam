@@ -1,0 +1,25 @@
+#!/bin/sh
+# kite-phone-pam on|off: PINs of six digits, and waiting after wrong ones, in
+# the login stack of a phone (docs/MOBILE-SHELL.md, PIN). On a computer that is
+# not a phone "on" does nothing: the profiles would allow short passwords there,
+# so they are copied to PAM's folder only here. Run by the package when it is
+# set up or the device package says "phone", and by the first start, as root.
+set -eu
+from=${KITE_PAM_FROM:-/usr/share/kite/mobile/pam} to=/usr/share/pam-configs
+phone() {
+    [ "${KITE_MOBILE:-}" = 1 ] || grep -qsi '^CHASSIS=["'"'"']*handset' /etc/machine-info || grep -qsi handset /usr/share/kite/device/chassis
+}
+command -v pam-auth-update >/dev/null || exit 0
+case ${1:-} in
+    on)
+        phone || exit 0
+        for file in "$from"/kite-phone-*; do
+            [ "$file" -ef "$to/${file##*/}" ] || install -m 644 "$file" "$to/"
+        done
+        pam-auth-update --package ;;
+    off)
+        # shellcheck disable=SC2046 # names without spaces, ours
+        pam-auth-update --package --remove $(cd "$from" && echo kite-phone-*)
+        for file in "$from"/kite-phone-*; do rm -f "$to/${file##*/}"; done ;;
+    *) sed -n '2,7s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac

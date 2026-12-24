@@ -6,7 +6,11 @@ cd /repo/kiteos/src/packages
 cp -a --no-preserve=ownership kite-shell/usr/. /usr/
 cp -a --no-preserve=ownership kite-shell/etc/pam.d/. /etc/pam.d/
 cp -a --no-preserve=ownership kite-mobile/usr/. /usr/
-sh kite-mobile/DEBIAN/postinst configure
+cp /etc/pam.d/common-auth /tmp/before
+sh kite-mobile/DEBIAN/postinst configure                # a computer that is not a phone: nothing changes
+cmp /tmp/before /etc/pam.d/common-auth && [ ! -e /usr/share/pam-configs/kite-phone-pin ] && echo "ok   a laptop keeps its rules" || echo "FAIL a laptop is changed"
+echo 'CHASSIS=handset' > /etc/machine-info
+sh kite-mobile/DEBIAN/postinst triggered
 grep -vE '^#|^$' /etc/pam.d/common-auth /etc/pam.d/common-password
 useradd --create-home sam && echo 'sam:204118' | chpasswd
 cat > /tmp/try.py <<'P'
@@ -61,5 +65,5 @@ assert open("/var/lib/kite/tries/sam.root").read().startswith("5 ")
 print("ok   root's own count holds")
 P
 if as sh -c 'echo "0 0" > /var/lib/kite/tries/sam.root' 2>/dev/null; then echo "FAIL the person can reset root's count"; status=1; else echo "ok   and cannot be reset by the person"; fi
-sh kite-mobile/DEBIAN/prerm remove && ! grep -q kite-pin-guard /etc/pam.d/common-auth && echo "ok   removing the package takes it out again" || status=1
+sh kite-mobile/DEBIAN/prerm remove && ! grep -q kite-pin-guard /etc/pam.d/common-auth && [ ! -e /usr/share/pam-configs/kite-phone-pin ] && echo "ok   removing the package takes it out again" || status=1
 exit $status

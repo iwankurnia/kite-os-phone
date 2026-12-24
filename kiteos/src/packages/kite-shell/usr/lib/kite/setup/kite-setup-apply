@@ -673,6 +673,9 @@ def cmd_user(args):
     if not any(r["name"] == name and r["uid"] == uid and r["home"] == home for r in recs["accounts"]):
         recs["accounts"] = [r for r in recs["accounts"] if r["name"] != name] + [rec]
         save_records(recs)
+    phone_pam = "/usr/lib/kite/mobile/kite-phone-pam"
+    if os.path.exists(phone_pam):       # on a phone: six digits may be a password, and wrong ones make one wait
+        subprocess.run([phone_pam, "on"], stdin=subprocess.DEVNULL, check=False)
     must(["chpasswd"], "Setting the password", stdin="%s:%s\n" % (name, password))
     keep_pin(name, password)
     uid, gid, home = passwd()[name]

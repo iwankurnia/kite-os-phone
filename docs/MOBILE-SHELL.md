@@ -82,7 +82,9 @@ each app), `Ended` (Closed to save memory). Without it the shell shows less and 
 - **Guessing is slowed down in the login stack itself**: `kite-pin-guard` around the password check of everything (PAM profiles
   `kite-phone-guard`, `-count`, `-right`). Five wrong ones are free, then 30 s, 1, 5, 15, 30 min, 1 h for each. The count survives a
   restart (`/var/lib/kite/tries`); root's programs keep their own, which the person's programs cannot reset. The screen only reads it.
-- Debian's PAM refuses six digits as "too simple"; `kite-phone-pin` allows them, on phones only.
+- Debian's PAM refuses six digits as "too simple"; `kite-phone-pin` allows them. `kite-phone-pam on` puts all four profiles in place, only
+  where the device package or `/etc/machine-info` says `handset`: when the package is set up, when that file comes, and before the first start
+  makes the account. A laptop with this package keeps its rules.
 - Emergency call is there on the lock screen, the PIN pad, the power menu and the first start, and calls nothing but emergency
   numbers (the SIM's, the network's, the known ones), straight through ModemManager.
 

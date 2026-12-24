@@ -305,7 +305,7 @@ def test_kite_pin_guard(tmp_path):
 
 ICONS = "/usr/share/icons/KiteOS" if os.path.isdir("/usr/share/icons/KiteOS") else os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(phoneshell.HERE))))),
-    "..", "..", "kite-shell/usr/share/icons/KiteOS")
+    "..", "kite-shell/usr/share/icons/KiteOS")
 
 
 def test_no_icon_of_the_theme_is_cut_off():
