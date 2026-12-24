@@ -31,10 +31,11 @@ jobs:
           time docker save kite-mobile-ci | zstd -T0 -3 > /tmp/image.tar.zst; ls -la /tmp/image.tar.zst
       - name: Wayfire starts
         run: |
-          docker run --rm --privileged -v /dev/dri:/dev/dri kite-mobile-ci bash -c '
+          for dev in $(ls /dev/dri/card* /dev/dri/renderD*); do echo "== $dev $(readlink -f /sys/class/drm/$(basename $dev)/device/driver)"
+          docker run --rm --privileged -v /dev/dri:/dev/dri -e WLR_RENDER_DRM_DEVICE=$dev kite-mobile-ci bash -c '
           export XDG_RUNTIME_DIR=/tmp/run HOME=/tmp; mkdir -p -m 700 $XDG_RUNTIME_DIR
           export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER_ALLOW_SOFTWARE=1 LIBGL_ALWAYS_SOFTWARE=1
           printf "[core]\nplugins = ipc ipc-rules stipc\nxwayland = false\n[output:HEADLESS-1]\nmode = 1080x2220@60000\nscale = 3\n" > /tmp/wf.ini
-          ls /usr/lib/*/wayfire/ | tr "\n" " "
-          (timeout 15 wayfire -c /tmp/wf.ini > /tmp/wf.log 2>&1 &) ; sleep 6
-          export WAYLAND_DISPLAY=wayland-1; ls $XDG_RUNTIME_DIR; wlr-randr; time grim /tmp/a.png; ls -la /tmp/a.png; tail -40 /tmp/wf.log'
+          (timeout 9 wayfire -c /tmp/wf.ini > /tmp/wf.log 2>&1 &) ; sleep 3
+          export WAYLAND_DISPLAY=wayland-1; ls $XDG_RUNTIME_DIR; wlr-randr; time grim /tmp/a.png; ls -la /tmp/a.png; grep -E "EE|GL_|renderer|WW" /tmp/wf.log | tail -12'
+          done
