@@ -1,9 +1,9 @@
 #!/usr/bin/python3
-"""Every widget of kitemobile, and three screens of the design built with it
+"""Every widget of kitemobile, and four screens of the design built with it
 (names and data are made up). For looking and for tests/mobile.
 
     kite-mobile-gallery [SCREEN]     rows, controls, fields, long, empty, offline, failed, loading, page,
-                                     sheet, choose, confirm, ask, snack, swipe, clock, files, settings
+                                     sheet, choose, confirm, ask, snack, swipe, clock, files, settings, calls, press, press-sheet
 """
 import os
 import sys
@@ -11,8 +11,7 @@ import sys
 sys.path.insert(0, os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile"))
 import kitemobile as km  # noqa: E402
 
-km.PhoneWindow                          # loads the toolkit
-import kiteui  # noqa: E402
+km.PhoneWindow                          # loads the toolkit, and GTK 3 with it
 from gi.repository import GLib, Gtk  # noqa: E402
 
 
@@ -75,14 +74,14 @@ class Gallery(km.PhoneWindow):
                     km.Row("Sort by", value="Name", on_activate=self.show_choose)),
             km.BigButton("Main action", self.show_confirm),
             km.BigButton("Plain, with an icon", nothing, icon="document-send-symbolic", kind="plain"),
-            km.BigButton("Stop", nothing, kind="danger"), off, kiteui.card_box(self.meter(), 16))
+            km.BigButton("Stop", nothing, kind="danger"), off, km.Panel(self.meter()))
         return page
 
     def meter(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        line = Gtk.Box(spacing=12)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=km.SMALL)
+        line = Gtk.Box(spacing=km.GAP)
         line.pack_start(km.Label("Phone storage", lines=2), True, True, 0)
-        line.pack_end(km.Label("38 GB of 128 GB", "km-row-value"), False, False, 0)
+        line.pack_end(km.Label("38 GB of 128 GB", use="value"), False, False, 0)
         box.pack_start(line, False, False, 0)
         box.pack_start(km.Meter(0.3, "Phone storage, 30 % full"), False, False, 0)
         return box
@@ -177,22 +176,47 @@ class Gallery(km.PhoneWindow):
         self.push(page)
 
     def message_row(self, name, text):
-        content = Gtk.Box(spacing=14)
+        content = Gtk.Box(spacing=km.MARGIN, margin_start=km.MARGIN - 1, margin_end=km.MARGIN - 1)
         content.get_style_context().add_class("km-row")
         content.pack_start(km.Avatar(name), False, False, 0)
         words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         words.set_valign(Gtk.Align.CENTER)
         words.pack_start(km.Label(name, "km-row-title"), False, False, 0)
-        words.pack_start(km.Label(text, "km-row-second"), False, False, 0)
+        words.pack_start(km.Label(text, "km-row-second", use="second"), False, False, 0)
         content.pack_start(words, True, True, 0)
 
         def gone():
             row.hide()
             self.snack("Conversation deleted", undo=lambda: (row.reset(), row.show()))
         row = km.SwipeRow(content, left=("edit-delete-symbolic", "Delete", gone, True),
-                          right=("mail-archive-symbolic", "Archive", gone))
-        row.get_style_context().add_class("km-two")
+                          right=("mail-archive-symbolic", "Archive", gone), lead=km.PICTURE)
+        row.get_style_context().add_class("km-picture")
         return km.set_name(row, "%s, %s" % (name, text))
+
+    # -- everything that can be pressed says so (tests/mobile/behave.py scrolls over it)
+    def pressed(self, what):
+        self.snack("Pressed %s" % what)
+
+    def show_press(self):
+        page = km.Page("Press", top=km.Chips([str(i) for i in range(12)], lambda i: self.pressed("chip " + i)))
+        sideways = km.Scroller(km.Tiles(*[km.Tile(km.Avatar(n), n, lambda n=n: self.pressed(n)) for n in
+                                          ("Rina", "Dad", "Mum", "Ayu", "Bima", "Citra", "Dewi", "Eko")], columns=8),
+                               horizontal=True)
+        page.add(sideways)
+        for i in range(8):
+            page.add(km.Card(
+                km.Row("Row %d" % i, on_activate=lambda i=i: self.pressed("row %d" % i)),
+                km.Row("Menu %d" % i, on_activate=lambda i=i: self.pressed("menu row %d" % i), menu=self.show_sheet),
+                km.SwitchRow("Switch %d" % i, on_change=lambda on, i=i: self.pressed("switch %d" % i)),
+                km.SliderRow("Slider %d" % i, 50, on_change=lambda v, i=i: self.pressed("slider %d" % i)),
+                self.message_row("Swipe %d" % i, "A row that slides")),
+                km.BigButton("Button %d" % i, lambda i=i: self.pressed("button %d" % i)),
+                km.Segmented(["A%d" % i, "B%d" % i], lambda which: self.pressed("segment " + which)))
+        self.push(page)
+
+    def show_press_sheet(self):
+        self.later(lambda: km.ActionSheet(self, "A long menu", [
+            ("edit-copy-symbolic", "Action %d" % i, lambda i=i: self.pressed("action %d" % i)) for i in range(24)]).open())
 
     # -- the design's own screens (docs/design/screens)
     def show_clock(self):
@@ -204,7 +228,7 @@ class Gallery(km.PhoneWindow):
                                    ("15:00", "Every day, Water the plants", False), ("22:00", "Sun to Thu, Bedtime", True)):
                 page.add(km.Card(km.SwitchRow(when, what, active=on)))
             page.add(km.Label("Alarms ring even when the phone is asleep, on silent or Clock is paused.",
-                              "km-row-second", lines=4))
+                              lines=4, use="second"))
             return page
         self.set_tabs([("alarms", "Alarms"), ("world", "World clock"), ("timer", "Timer"), ("stopwatch", "Stopwatch")],
                       {"alarms": alarms, "world": lambda: km.Page("World clock"), "timer": lambda: km.Page("Timer"),
@@ -213,7 +237,7 @@ class Gallery(km.PhoneWindow):
 
     def show_files(self):
         def rows(*items):
-            return km.Card(*[km.Row(name, second, icon=icon, icon_size=36, menu=self.show_sheet, on_activate=nothing)
+            return km.Card(*[km.Row(name, second, icon=icon, icon_size=km.PICTURE, menu=self.show_sheet, on_activate=nothing)
                              for name, second, icon in items])
 
         def browse():
@@ -227,14 +251,34 @@ class Gallery(km.PhoneWindow):
                      rows(("Flight booking.pdf", "240 KB, 10:02", "application-pdf"),
                           ("Weekend plans.md", "2 KB, yesterday", "text-x-generic"),
                           ("Budget 2027.ods", "18 KB, 16 Dec", "x-office-spreadsheet")),
-                     kiteui.card_box(self.meter(), 16))
+                     km.Panel(self.meter()))
             return page
         self.set_tabs([("home", "Home"), ("browse", "Browse"), ("shares", "Shares")],
                       {"home": lambda: km.Page("Home"), "browse": browse, "shares": lambda: km.Page("Shares")}, "browse")
 
+    def show_calls(self):
+        """The design's PhoneApp: people as rounds of colour, on Mica."""
+        def recents():
+            people = km.Tiles(*[km.Tile(km.Avatar(name, km.OFTEN), name, nothing) for name in ("Rina", "Dad", "Mum", "Ayu")])
+            page = km.Page("Phone", actions=[km.IconButton("edit-find-symbolic", "Search", nothing),
+                                             km.IconButton("view-more-symbolic", "More", nothing)])
+
+            def call(name, second):
+                return km.Row(name, second, icon=km.Avatar(name if name[0].isalpha() and name != "Unknown number" else "0"),
+                              control=km.IconButton("call-start-symbolic", "Call %s" % name, nothing), on_activate=nothing)
+            page.add(people, km.Section("Today"),
+                     km.Card(call("Rina", "Mobile, 09:52, 6 min"), call("Unknown number", "Missed, 08:15"),
+                             call("Dad", "Mobile, 07:40, 12 min")),
+                     km.Section("Yesterday"),
+                     km.Card(call("Ayu (2)", "Work, 17:05, 3 min"), call("Mum", "Video call, 20:30, 24 min")))
+            return page
+        self.set_tabs([("recents", "Recents"), ("contacts", "Contacts"), ("voicemail", "Voicemail")],
+                      {"recents": recents, "contacts": lambda: km.Page("Contacts"), "voicemail": lambda: km.Page("Voicemail")})
+        self.set_fab("input-dialpad-symbolic", "Keypad", nothing)
+
     def show_settings(self):
         page = km.Page("Settings", top=km.SearchField("Search settings"))
-        page.add(km.Card(km.Row("Alex Morgan", "Your account, administrator", icon=km.Avatar("Alex", 52),
+        page.add(km.Card(km.Row("Alex Morgan", "Your account, administrator", icon=km.Avatar("Alex"),
                                 on_activate=nothing)))
         for group in ((("Network", "network-wireless-symbolic", "Home Wi-Fi"), ("VPN", "network-vpn-symbolic", None),
                        ("Bluetooth", "bluetooth-active-symbolic", "Buds Pro"), ("Printers", "printer-symbolic", None)),

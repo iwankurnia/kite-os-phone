@@ -2370,3 +2370,28 @@ def tab_key(event, terminal=False):
     return kitetabs.key_action(name, ctrl=bool(mods & Gdk.ModifierType.CONTROL_MASK),
                                shift=bool(mods & Gdk.ModifierType.SHIFT_MASK),
                                alt=bool(mods & Gdk.ModifierType.MOD1_MASK), terminal=terminal)
+
+
+# ------------------------------------------------------------- on a phone --
+def _phone_form():
+    """On a phone (package kite-mobile, and kitemobile.active()) the names above
+    get their phone form: one column, sheets, touch sizes. On a laptop the
+    package is not there and this is one look at a folder."""
+    folder = os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile")
+    if not os.path.isdir(folder):
+        return
+    import sys
+    if folder not in sys.path:
+        sys.path.append(folder)
+    try:
+        import kitemobile
+        if kitemobile.active():
+            from kitemobile import adapt
+            adapt.install(sys.modules[__name__])
+    except Exception as e:                    # the app still runs, in its laptop form
+        import traceback
+        traceback.print_exc()
+        print("kiteui: no phone form: %s" % e)
+
+
+_phone_form()
