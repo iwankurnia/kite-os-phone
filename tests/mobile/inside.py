@@ -135,6 +135,7 @@ class Session:
         self.env["WAYLAND_DISPLAY"] = "wayland-1"
         self.ipc = socket.socket(socket.AF_UNIX)
         self.ipc.connect(run + "/wayfire.sock")
+        self.ipc.settimeout(15)
         self.call("stipc/move_cursor", x=0.0, y=0.0)
         self.tap(1, 1)                          # after a finger the pointer is hidden, as on the phone
 
@@ -225,7 +226,7 @@ class Session:
     def ask_keyboard(self, method, *words):
         return subprocess.run(["gdbus", "call", "--session", "--dest", "org.kiteos.Keyboard", "--object-path", "/org/kiteos/Keyboard",
                                "--method", method if "." in method else "org.kiteos.Keyboard." + method, *words], env=self.env,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30).returncode
 
     def keyboard_top(self):
         """Where the keyboard on the screen begins (y), or None."""
@@ -297,6 +298,7 @@ class App:
             except OSError:
                 return False
         session.wait(connected, 20, "the program did not start")
+        self.socket.settimeout(15)              # a program that hangs is a finding, not a test that hangs
         self.stream = self.socket.makefile("rwb")
 
     def ask(self, word, **data):

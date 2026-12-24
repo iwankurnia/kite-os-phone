@@ -63,9 +63,11 @@ jobs:
         run: tests/mobile/run.sh out ${{ inputs.only }}
       - name: Touch
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' }}
+        timeout-minutes: 4
         run: tests/mobile/run.sh touch --touch
       - name: Typing
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' }}
+        timeout-minutes: 6
         run: tests/mobile/run.sh typing --typing
       - name: Measurements
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' }}
