@@ -3904,7 +3904,7 @@ group("system-help", "blue", [front(_ask), white(question(24, 19.6, 1.05))])
 #   symbolic-24/     the drawing for 24 px as it is (its lines are 1.5 px): what is shown large
 SYM_COLOUR = "#2e3436"          # GTK replaces it with the text colour
 SYM_20 = ("status", "categories")
-NOT_20 = ("face-", "weather-", "orientation-", "appointment-", "task-", "mail-", "network-cellular-")     # not shown there: no file for them
+NOT_20 = ("face-", "weather-", "orientation-", "appointment-", "task-", "mail-", "network-cellular-", "auth-sim", "applets-screenshooter")     # not shown there: no file for them
 EXTRAS = {}                                # symbols other packages carry: path in packages/ -> SVG text
 EXTRA_FOLDERS = {
     "notes": "kite-notes/usr/share/kite/notes/icons", "machines": "kite-machines/usr/share/kite/machines/icons",
