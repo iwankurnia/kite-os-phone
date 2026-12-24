@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Scripts and plain tests
         run: |
-          shellcheck kiteos/src/scripts/build-browser.sh tests/browser/screens.sh
+          shellcheck kiteos/src/scripts/build-browser.sh kiteos/src/scripts/fetch-browser-lists.sh tests/browser/screens.sh
           python3 tests/browser/test_address.py
           node --check kiteos/src/packages/kite-browser/usr/share/kite/browser/page.js
       - name: Machine
@@ -36,6 +36,7 @@ jobs:
       - name: Build
         run: |
           bash run kiteos/src/scripts/build-browser.sh
+          kiteos/src/scripts/fetch-browser-lists.sh
           sudo chown -R "$USER" kiteos/src/browser
       - name: Engine
         run: KITE_BROWSER_SOFTWARE=1 timeout 1700 bash run python3 tests/browser/engine_test.py /out
@@ -48,6 +49,12 @@ jobs:
       - name: Fields and the on-screen keyboard
         if: always()
         run: bash run bash -c 'for p in kite-shell kite-mobile kite-browser; do cp -a kiteos/src/packages/$p/usr/. /usr/; done; exec python3 -u tests/browser/ime.py kite /out'
+      - name: The package
+        if: ${{ !cancelled() }}
+        run: |
+          bash run bash -c 'mkdir -p /tmp/k/packages /out/debs && cp -a kiteos/src/packages/kite-browser /tmp/k/packages/ && cp -a kiteos/src/scripts /tmp/k/ &&
+            KITE_NO_DOWNLOADS=1 /tmp/k/scripts/build-packages.sh /out/debs && dpkg-deb -c /out/debs/*.deb && dpkg-deb -I /out/debs/*.deb &&
+            desktop-file-validate kiteos/src/packages/kite-browser/usr/share/applications/*.desktop'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

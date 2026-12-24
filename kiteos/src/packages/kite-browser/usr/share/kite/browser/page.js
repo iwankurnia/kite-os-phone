@@ -6,8 +6,9 @@
   "use strict";
   if (globalThis.kite) return;
   const top = window === window.top;
+  const me = Math.random().toString(36).slice(2);       // this frame: each has its own fields
   const say = (kind, value) => {
-    try { webkit.messageHandlers.kite.postMessage(JSON.stringify([kind, value])); } catch (e) { /* going away */ }
+    try { webkit.messageHandlers.kite.postMessage(JSON.stringify([kind, value, me])); } catch (e) { /* going away */ }
   };
   const editable = (e) => e instanceof Element && (e.isContentEditable || e.matches("textarea, input:not([type=button],[type=submit],[type=reset],[type=image],[type=hidden],[type=file],[type=range],[type=color],[type=checkbox],[type=radio])"));
   const words = (e) => (e.isContentEditable ? e.textContent : e.value) || "";

@@ -3,6 +3,8 @@
 A question always names the site that asks, in our own words, and "no" is as
 easy as "yes": closing a sheet in any way is a no.
 """
+import time
+
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -14,6 +16,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2  # noqa: E402
 from . import address, engine, filters  # noqa: E402
 
 add_class = kiteui.add_class
+TOO_SOON = 0.6
 
 
 def _host(tab):
@@ -22,7 +25,7 @@ def _host(tab):
 
 def _ask(window, title, text, yes, no, answer, extra=None, danger=False):
     """Yes or no; ANSWER(bool, extra's state) exactly once."""
-    over = []
+    over, opened = [], time.monotonic()
 
     def end(value):
         if not over:
@@ -34,6 +37,9 @@ def _ask(window, title, text, yes, no, answer, extra=None, danger=False):
     row = Gtk.Box(spacing=12, homogeneous=True)
 
     def press(value):
+        # A page can ask at the very moment one is about to tap: a yes needs time to have been read.
+        if value and time.monotonic() - opened < TOO_SOON:
+            return
         end(value)
         sheet.close()
     row.pack_start(km.BigButton(no, lambda: press(False), kind="plain"), True, True, 0)
@@ -91,7 +97,7 @@ def menu(browse):
     if page:
         desktop = km.Switch(tab.desktop)
         desktop.connect("notify::active", lambda s, _p: (sheet.close(), tab.set_desktop(s.get_active())))
-        zoom = round(100 * app.store.site(tab.site, "zoom", 1.0)) if tab.site else 100
+        zoom = round(100 * (tab.kept("zoom", 1.0) or 1))
         sheet.add(km.Card(
             row("edit-find-symbolic", "Find in page", browse.start_find),
             row("kite-text-symbolic", "Reader view", browse.read),
@@ -107,7 +113,7 @@ def menu(browse):
 def zoom_sheet(browse):
     tab = browse.tab
     sheet = km.Sheet(browse.window_, "Zoom on %s" % _host(tab))
-    now = round(100 * browse.app.store.site(tab.site, "zoom", 1.0))
+    now = round(100 * (tab.kept("zoom", 1.0) or 1))
     row = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
     words = km.Label("%d %%" % now, "km-state-title", xalign=0.5)
     words.set_size_request(96, -1)
@@ -232,9 +238,10 @@ def password(window, tab, request):
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
     box.pack_start(name, False, False, 0)
     box.pack_start(secret, False, False, 0)
-    text = "The name or password was not right. " if request.is_retry() else ""
     if address.host_of(tab.url) != (request.get_host() or "").lower():
-        text += "This is not the site in the address bar. "
+        request.cancel()                        # a picture or frame of another site asking: nobody could tell whom they answer
+        return
+    text = "The name or password was not right. " if request.is_retry() else ""
     if tab.url.startswith("http:"):
         text += "The connection is not secure: others could read the password."
 

@@ -58,11 +58,14 @@ class Engine:
         self.tabs = []
         self.on_download = None
         self.hidden = False
+        self.private_sites = {}                 # what private tabs have set, gone with the last of them
         self.total = memory.total_mb()
         self._timer = 0
         # No limit per page (memory-pressure-settings): measured, it saves a tenth and makes pages in the
         # background tidy up four times as hard. Pausing and letting go do more for less.
-        os.makedirs(data_dir, mode=0o700, exist_ok=True)
+        for folder in (data_dir, cache_dir):
+            os.makedirs(folder, mode=0o700, exist_ok=True)
+            os.chmod(folder, 0o700)
         self.data = WebKit2.WebsiteDataManager(base_data_directory=data_dir, base_cache_directory=cache_dir)
         self.context = self._context(self.data)
         cookies = self.data.get_cookie_manager()
@@ -99,6 +102,7 @@ class Engine:
     def private_done(self):
         if self._private is not None and not any(t.private for t in self.tabs):
             self._private = None
+            self.private_sites.clear()
 
     def settings(self):
         s = WebKit2.Settings()
@@ -156,7 +160,7 @@ class Engine:
                 tab.pause()
         # One more look when the tab just left has been out of sight long enough; then nothing runs.
         waiting = [t for t in self.tabs if t.view is not None and not t.paused and not (t.visible and not self.hidden)
-                   and not t.has_sound() and not t.captures()]
+                   and t.pid and not t.has_sound() and not t.captures()]
         if waiting and not self._timer:
             self._timer = GLib.timeout_add_seconds(memory.PAUSE_AFTER + 1, self._look)
 
@@ -204,8 +208,7 @@ class Engine:
                 return done and done()
             data.remove(kinds, mine, None, lambda d, r: done and done())
         self.data.fetch(kinds, None, fetched)
-        for name in ("camera", "microphone", "place", "notifications"):
-            self.store.set_site(site, name, None)
+        self.store.forget_site(site)
 
     def forget_all(self, since_seconds=0, done=None):
         span = int(since_seconds * 1000000)
@@ -223,7 +226,9 @@ class Tab:
         self.state, self.left = state, left                 # history; scroll position and form text
         self.picture = None                                 # its card's picture (JPEG)
         self.seen = seen or time.monotonic()
-        self.visible = self.loading = self.paused = self.unsent = False
+        self.visible = self.loading = self.paused = False
+        self.typing_in = set()                              # frames with text that is not sent
+        self.saved = 0                                      # files this page has sent without being asked
         self.progress, self.pid, self.mb = 0.0, None, 0
         self.trouble = None                                 # ("offline"|"failed"|"certificate"|"insecure"|"stopped", facts)
         self.blocked, self.blocked_count = [], 0
@@ -344,7 +349,8 @@ class Tab:
     def _end(self):
         view, self.view, self.content, self.ime = self.view, None, None, None
         self.wake()
-        self.pid, self.mb, self.loading, self.unsent = None, 0, False, False
+        self.pid, self.mb, self.loading = None, 0, False
+        self.typing_in.clear()
         if view is not None:
             parent = view.get_parent()
             if parent is not None:
@@ -363,6 +369,10 @@ class Tab:
         return state if state is None or isinstance(state, bytes) else state.serialize().get_data()
 
     # --- facts ----------------------------------------------------------------------------
+    @property
+    def unsent(self):
+        return bool(self.typing_in)
+
     def has_sound(self):
         return self.view is not None and self.view.is_playing_audio() and not self.view.get_is_muted()
 
@@ -423,14 +433,14 @@ class Tab:
             self.view.go_forward()
 
     def _zoom(self):
-        level = self.engine.store.site(self.site, "zoom", 1.0) if self.engine.store and self.site else 1.0
+        level = self.kept("zoom", 1.0) or 1.0
         if self.desktop and self.view is not None:
             width = self.view.get_allocated_width()
             level *= (width if width > 100 else 360) / DESKTOP_WIDTH
         return level
 
     def set_zoom(self, level):
-        self.engine.store.set_site(self.site, "zoom", None if abs(level - 1) < 0.01 else level)
+        self.keep("zoom", None if abs(level - 1) < 0.01 else level)
         if self.view is not None:
             self.view.set_zoom_level(self._zoom())
 
@@ -441,9 +451,22 @@ class Tab:
         self.reload()
 
     # --- blocking ------------------------------------------------------------------------------
+    def kept(self, what, default, site=None):
+        """What was set for this site. A private tab reads what is there and writes nowhere but here."""
+        site = site or self.site
+        if (site, what) in self.engine.private_sites and self.private:
+            return self.engine.private_sites[site, what]
+        return self.engine.store.site(site, what, default) if site else default
+
+    def keep(self, what, value):
+        if self.private:
+            self.engine.private_sites[self.site, what] = value
+        elif self.site:
+            self.engine.store.set_site(self.site, what, value)
+
     def shields_for(self, url):
-        site = site_of(url)
-        return not site or not self.engine.store or self.engine.store.site(site, "shields", True)
+        value = self.kept("shields", True, site_of(url))
+        return True if value is None else value
 
     def _apply_filters(self, url):
         """The rules for the site being opened: all, or only "https first" where Shields are off."""
@@ -458,7 +481,7 @@ class Tab:
             self.content.kite_filters = [id(f) for f in wanted]
 
     def set_shields(self, on):
-        self.engine.store.set_site(self.site, "shields", None if on else False)
+        self.keep("shields", None if on else False)
         self._apply_filters(self.url)
         self.reload()
 
@@ -477,11 +500,12 @@ class Tab:
     def _said(self, _content, result):
         """From page.js in its own world: comfort only."""
         try:
-            kind, value = json.loads(result.get_js_value().to_string())
+            kind, value, frame = json.loads(result.get_js_value().to_string())
         except (ValueError, TypeError):
             return
         if kind == "unsent":
-            self.unsent = value is True
+            (self.typing_in.add if value is True else self.typing_in.discard)(str(frame)[:20])
+            self.on("unsent")
         elif kind == "bars" and self.visible:
             self.on("bars", value is not False)
         elif kind == "there":
@@ -497,7 +521,8 @@ class Tab:
             self._apply_filters(uri)
         elif event == WebKit2.LoadEvent.COMMITTED:
             self.url = self.typed = uri
-            self.blocked, self.blocked_count, self.unsent, self.dialogs = [], 0, False, 0
+            self.blocked, self.blocked_count, self.dialogs, self.saved = [], 0, 0, 0
+            self.typing_in.clear()
             known, _certificate, errors = view.get_tls_info()
             self.secure = bool(known) and not errors if uri.startswith("https:") else address.is_local(address.host_of(uri)) and None
             view.set_zoom_level(self._zoom())
@@ -535,7 +560,8 @@ class Tab:
         quiet = (error.matches(WebKit2.network_error_quark(), WebKit2.NetworkError.CANCELLED)
                  or error.matches(WebKit2.policy_error_quark(), WebKit2.PolicyError.FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE)
                  or error.domain == "WebKitPluginError")
-        if quiet:
+        if quiet:                               # stopped, or it became a download: we are still where we were
+            self.url = self.typed = self.view.get_uri() or "" if self.view is not None else self.url
             self.on("changed")
             return True
         self.url = uri
@@ -579,7 +605,8 @@ class Tab:
         """The page's process ended: a crash, or too large. Only this tab is touched."""
         if reason == WebKit2.WebProcessTerminationReason.TERMINATED_BY_API:
             return
-        self.pid, self.paused, self.loading, self.unsent = None, False, False, False
+        self.pid, self.paused, self.loading = None, False, False
+        self.typing_in.clear()
         if not self.visible:                    # nobody saw it: it loads again when it is opened
             view = self.view
             GLib.idle_add(lambda: self._drop(view) and False)
@@ -605,6 +632,8 @@ class Tab:
                 autoplay=WebKit2.AutoplayPolicy.ALLOW_WITHOUT_SOUND, custom_user_agent=DESKTOP if self.desktop else "")
             decision.use_with_policies(policies)
             return True
+        if scheme == "file" and (uri == self.typed or self.url.startswith("file:")):
+            return False                        # a file the person has opened, and what it leads to
         decision.ignore()                       # file:, javascript: and the like go nowhere; mailto: and tel: ask
         if action.is_user_gesture() and scheme not in ("file", "javascript", "resource", "webkit", "inspector", "ftp", ""):
             self.on("other-app", scheme, uri)

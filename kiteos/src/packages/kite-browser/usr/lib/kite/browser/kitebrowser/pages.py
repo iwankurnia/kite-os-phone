@@ -522,11 +522,11 @@ class WebApps(km.Page):
 
 
 class Reader(km.Page):
-    def __init__(self, browse, tab, markup):
+    def __init__(self, browse, tab, markup, rules):
         _before, site, _after = tab.shown()
         super().__init__(site, scroll=False, margin=0)
         context = tab.view.get_context()
-        self.view = reader.view(context, markup, tab.url)
+        self.view = reader.view(context, markup, tab.url, rules)
         self.fill(self.view)
         self.on_left = lambda: self.view.destroy()
 

@@ -67,12 +67,15 @@ def page(found, size=18):
             % (html.escape(POLICY, quote=True), STYLE % size, html.escape(str(found.get("title") or "")[:300]), line, "\n".join(out)))
 
 
-def view(context, markup, base):
+def view(context, markup, base, rules=()):
+    content = WebKit2.UserContentManager()
+    for rule in rules:                          # its pictures go through the Shields too
+        content.add_filter(rule)
     settings = WebKit2.Settings()
     settings.set_enable_javascript(False)
     settings.set_enable_javascript_markup(False)
     settings.set_enable_media(False)
-    v = WebKit2.WebView(web_context=context, settings=settings, default_content_security_policy=POLICY)
+    v = WebKit2.WebView(web_context=context, user_content_manager=content, settings=settings, default_content_security_policy=POLICY)
     v.connect("decide-policy", lambda _v, d, kind: _only_here(d, kind, base))
     v.connect("context-menu", lambda *_: True)
     v.load_html(markup, base)

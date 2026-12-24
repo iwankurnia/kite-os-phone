@@ -3,6 +3,7 @@ starts, and the ways in (a link from another app, Start, a web app)."""
 import argparse
 import ctypes
 import os
+import signal
 import sys
 import time
 
@@ -29,6 +30,7 @@ class App(km.Application):
         self.downloads_page = None
         self._saving = self._blocked = 0
         self._awake = None
+        self._told_unsaved = False
 
     # --- start --------------------------------------------------------------------------------
     def _ready(self):
@@ -39,10 +41,21 @@ class App(km.Application):
         self.store = store.Store(data)
         self.filters = filters.Filters(os.path.join(cache, "filters"), self.store)
         self.engine = engine.Engine(self.store, os.path.join(data, "sites"), cache, self.filters)
-        self.engine.on_download = lambda d, private: self.downloads.add(d, private)
+        self.engine.on_download = self._download
         self.filters.on_change = self._filters_changed
-        self.filters.start()
+        self.filters_ready = False
+        self.filters.start(self._shields_up)
         GLib.timeout_add_seconds(20, self._later)
+        self.connect("notify::active-window", self._left)
+        GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGTERM, self._asked_to_end)
+
+    def _shields_up(self):
+        """The rules are in place: 20 ms after the start, or once after an update as long as they take to
+        prepare. No page is asked for before that."""
+        self.filters_ready = True
+        for browse in [self.browse, *(w.browse for w in self.webapps.values())]:
+            if browse is not None and browse.pending is not None:
+                browse.show(browse.pending)
 
     def _later(self):
         """Once per start, when the first page is there: nothing else of ours runs by the clock."""
@@ -117,6 +130,30 @@ class App(km.Application):
         window.push(self.browse)
         return window
 
+    def _left(self, *_):
+        """Another app, Home or the shade is in front. In ten seconds KiteOS may stop this program, and end it
+        later without another word (org.kiteos.Life1): so what is open is written down now."""
+        if self.get_active_window() is None and self.browse is not None:
+            self.save()
+            self.engine.think()
+
+    def _asked_to_end(self):
+        """Two seconds, says docs/BACKGROUND.md; writing the tabs down takes a few milliseconds."""
+        self.save()
+        self.quit()
+        return False
+
+    def unsent_changed(self):
+        """Text that is typed and not sent: KiteOS ends such an app last."""
+        now = any(t.unsent for t in self.engine.tabs)
+        if now != self._told_unsaved:
+            self._told_unsaved = now
+            try:
+                from kitelife import client
+                client.unsaved(now)
+            except (ImportError, GLib.Error):
+                pass                                    # a KiteOS without it
+
     def _state(self, _window, event):
         """Off screen: every page rests. (KiteOS stops the whole program a little later.)"""
         away = Gdk.WindowState.ICONIFIED | Gdk.WindowState.WITHDRAWN
@@ -146,13 +183,15 @@ class App(km.Application):
         """RELATED: a page's own new window (it gets its view from the page that opened it)."""
         if self.browse is None:
             self.activate()
-        tab = self._tab(address.cleaned(url) if url and not related else url, private, opener)
+        # A page's own new window shows no address until it has one: what it asked for is not what is in it yet.
+        tab = self._tab(address.cleaned(url) if url and not related else "", private, opener)
         at = self.tabs.index(opener) + 1 if opener in self.tabs else len(self.tabs)
         self.tabs.insert(at, tab)
         if not front:
             tab.on = lambda *args: None
-            tab.show()                              # it loads, then rests like every tab out of sight
-            tab.hide()
+            if self.filters_ready:
+                tab.show()                          # it loads, then rests like every tab out of sight
+                tab.hide()
             self.browse.window_.snack("Opened in a new tab", action="Show", on_action=lambda: self.show_tab(tab))
         elif related:
             GLib.idle_add(lambda: tab in self.tabs and self.browse.show(tab) and False)
@@ -184,6 +223,9 @@ class App(km.Application):
                 other.opener = None
         site = tab.site
         tab.close()
+        if tab.private and not self.count(True):
+            for item in [i for i in self.downloads.items if i.private and i.state != "running"]:
+                self.downloads.forget(item)         # (the files stay, the list forgets them)
         if site and not tab.private and self.store.site(site, "forget", False) and not any(t.site == site for t in self.engine.tabs):
             self.engine.forget_site(site)
             for url, _title, _at in self.store.history(site, 1000):
@@ -282,6 +324,19 @@ class App(km.Application):
         database.get_favicon(url, None, found)
 
     # --- downloads ------------------------------------------------------------------------------------
+    def _download(self, download, private):
+        """A page may send a file or two by itself; more than that, one after the other, it may not."""
+        view = download.get_web_view()
+        tab = next((t for t in self.engine.tabs if t.view is not None and t.view is view), None)
+        if tab is not None:
+            tab.saved += 1
+            if tab.saved > 3:
+                download.cancel()
+                if tab.saved == 4 and self.browse is not None:
+                    self.browse.window_.snack("This page sends one file after the other. The rest are not saved.")
+                return
+        self.downloads.add(download, private)
+
     def _download_started(self, item):
         if self.browse is not None:
             self.browse.window_.snack("Saving %s" % item.name, action="Show", on_action=self.show_downloads)
@@ -366,7 +421,7 @@ class App(km.Application):
             self.style()
             window = km.PhoneWindow(application=self, title=found["name"])
             window.connect("realize", lambda w: _app_id(w, ident))
-            browse = ui.Browse(self, window, web_app=found)
+            browse = window.browse = ui.Browse(self, window, web_app=found)
             tab = self._tab(found["url"])
             browse.show(tab)
             window.push(browse)

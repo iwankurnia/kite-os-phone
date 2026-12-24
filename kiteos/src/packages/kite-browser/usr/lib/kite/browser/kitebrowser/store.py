@@ -147,6 +147,11 @@ class Store:
         else:
             self.db.execute("INSERT OR REPLACE INTO sites VALUES(?,?,?)", (site, what, json.dumps(value)))
 
+    def forget_site(self, site):
+        """What SITE and the hosts under it were allowed (not that it is to be forgotten, nor its Shields)."""
+        self.db.execute("DELETE FROM sites WHERE what IN ('camera','microphone','place','notifications','zoom') AND (site=? OR site LIKE ? ESCAPE '\\')",
+                        (site, "%." + site.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")))
+
     def sites_with(self, what):
         return {site: json.loads(value) for site, value in self.db.execute("SELECT site, value FROM sites WHERE what=?", (what,))}
 

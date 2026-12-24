@@ -75,7 +75,7 @@ class AddressBar(Gtk.Box):
         if important:
             self.words.set_markup('<span alpha="62%%">%s</span>%s' % (GLib.markup_escape_text(before), GLib.markup_escape_text(important)))
         else:
-            self.words.set_markup('<span alpha="70%">Search or type an address</span>')
+            self.words.set_markup('<span alpha="70%%">%s</span>' % ("Empty page" if tab.view is not None else "Search or type an address"))
         insecure = bool(tab.url) and tab.secure is False and not tab.trouble
         self.lock.set_visible(insecure)
         km.set_name(self.where, "%s%s. Search or type an address" % ("Not secure. " if insecure else "", before + important or "New tab"))
@@ -213,7 +213,7 @@ class Browse(Gtk.Overlay):
     def __init__(self, app, window, web_app=None):
         super().__init__()
         self.app, self.window_, self.web_app = app, window, web_app
-        self.tab = None
+        self.tab = self.pending = None
         self.quiet_back = False
         self.window = None
         self.on_shown = self.on_left = None
@@ -293,12 +293,18 @@ class Browse(Gtk.Overlay):
     # --- tabs -----------------------------------------------------------------------------
     def show(self, tab):
         old, self.tab = self.tab, tab
+        self.pending = None
         self.end_find()
         tab.on = lambda name, *args: self.event(tab, name, *args)
         if old is not None and old is not tab:
             old.photograph(done=lambda: old is not self.tab and old.hide())
         self._look_gone()
-        if tab.url:
+        if not self.app.filters_ready and tab.url:
+            self.pending = tab
+            self._own("wait", km.StateView("loading", "Getting the Shields ready", "This happens once after an update."))
+            self.bar.refresh(tab, self.app.count(tab.private))
+            return
+        if tab.url or tab.view is not None:
             if tab.view is None and tab.picture and not tab.trouble:
                 self._look(tab)
             view = tab.show()
@@ -334,6 +340,9 @@ class Browse(Gtk.Overlay):
                 GLib.source_remove(self.last_look.timer)
             self.last_look.destroy()
             self.last_look = None
+
+    def _on_unsent(self, _tab, _front):
+        self.app.unsent_changed()
 
     def _on_there(self, _tab, front):
         if front:
@@ -391,6 +400,7 @@ class Browse(Gtk.Overlay):
 
     def _on_committed(self, _tab, front):
         self.app.save_soon()
+        self.app.unsent_changed()
         if front:
             self.end_find()
 
@@ -480,7 +490,7 @@ class Browse(Gtk.Overlay):
     # --- drawing the state --------------------------------------------------------------------
     def refresh(self):
         tab = self.tab
-        if tab is None:
+        if tab is None or self.pending is not None:
             return
         self.bar.refresh(tab, self.app.count(tab.private))
         before, site, _after = tab.shown() if tab.url else ("", "", "")
@@ -634,7 +644,7 @@ class Browse(Gtk.Overlay):
                 self.window_.snack("There is no article on this page")
                 return
             from . import pages
-            self.window_.push(pages.Reader(self, tab, markup))
+            self.window_.push(pages.Reader(self, tab, markup, self.app.filters.for_page(tab.shields)))
         tab.view.evaluate_javascript(reader.script(), -1, engine.WORLD, None, None, found)
 
 
