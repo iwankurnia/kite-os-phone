@@ -1,0 +1,167 @@
+Looking for matches…
+Required runtime for com.daidouji.oneko/x86_64/stable (runtime/org.freedesktop.Platform/x86_64/25.08) found in remote flathub
+
+com.daidouji.oneko permissions:
+    ipc	x11
+
+
+
+ 1.	   	org.freedesktop.Platform.GL.default	25.08	i	flathub	< 147.8 MB
+ 2.	   	org.freedesktop.Platform.GL.default	25.08-extra	i	flathub	< 147.9 MB
+ 3.	   	org.freedesktop.Platform.Locale	25.08	i	flathub	< 380.1 MB (partial)
+ 4.	   	org.freedesktop.Platform.VAAPI.Intel	25.08	i	flathub	< 14.3 MB
+ 5.	   	org.freedesktop.Platform.codecs-extra	25.08-extra	i	flathub	< 14.8 MB
+ 6.	   	org.freedesktop.Platform	25.08	i	flathub	< 260.3 MB
+ 7.	   	com.daidouji.oneko	stable	i	flathub	< 77.1 kB
+
+
+Installing 1/7…
+Installing 1/7…                        0%  0 bytes/s
+Installing 1/7… █▌                     8%
+Installing 1/7… ██▏                   11%
+Installing 1/7… ██▌                   13%
+Installing 1/7… ███                   15%  11.9 MB/s
+Installing 1/7… ███▍                  17%  15.4 MB/s
+Installing 1/7… ███▊                  19%  18.7 MB/s
+Installing 1/7… ████▏                 21%  11.1 MB/s
+Installing 1/7… ████▊                 24%  12.9 MB/s
+Installing 1/7… █████▏                26%  14.6 MB/s
+Installing 1/7… █████▌                28%  10.9 MB/s
+Installing 1/7… ██████                30%  12.1 MB/s
+Installing 1/7… ██████▍               32%  13.3 MB/s
+Installing 1/7… ███████               35%  14.4 MB/s
+Installing 1/7… ███████▍              37%  11.7 MB/s  00:06
+Installing 1/7… ███████▊              39%  12.6 MB/s  00:06
+Installing 1/7… ████████▏             41%  13.5 MB/s  00:05
+Installing 1/7… ████████▌             43%  11.5 MB/s  00:06
+Installing 1/7… █████████▏            46%  12.2 MB/s  00:05
+Installing 1/7… █████████▌            48%  12.9 MB/s  00:05
+Installing 1/7… ██████████            50%  11.3 MB/s  00:06
+Installing 1/7… ██████████▍           52%  11.9 MB/s  00:05
+Installing 1/7… ██████████▊           54%  12.5 MB/s  00:05
+Installing 1/7… ███████████▍          57%  13.0 MB/s  00:04
+Installing 1/7… ███████████▊          59%  11.7 MB/s  00:04
+Installing 1/7… ████████████▏         61%  12.1 MB/s  00:04
+Installing 1/7… ████████████▌         63%  12.6 MB/s  00:04
+Installing 1/7… ████████████▌         63%  11.0 MB/s  00:04
+Installing 1/7… ████████████▊         64%  11.3 MB/s  00:04
+Installing 1/7… █████████████▍        67%  11.8 MB/s  00:03
+Installing 1/7… █████████████▊        69%  10.9 MB/s  00:04
+Installing 1/7… ██████████████▏       71%  11.2 MB/s  00:03
+Installing 1/7… ██████████████▌       73%  11.6 MB/s  00:03
+Installing 1/7… ███████████████       75%  12.0 MB/s  00:03
+Installing 1/7… ███████████████▌      78%  11.2 MB/s  00:02
+Installing 1/7… ████████████████      80%  11.5 MB/s  00:02
+Installing 1/7… ████████████████▏     81%  11.8 MB/s  00:02
+Installing 1/7… ████████████████▊     84%  11.1 MB/s  00:02
+Installing 1/7… █████████████████▏    86%  11.4 MB/s  00:01
+Installing 1/7… █████████████████▌    88%  11.7 MB/s  00:01
+Installing 1/7… ██████████████████▏   91%  11.0 MB/s  00:01
+Installing 1/7… ██████████████████▌   93%  11.3 MB/s  00:00
+Installing 1/7… ███████████████████   95%  11.6 MB/s  00:00
+Installing 1/7… ███████████████████▍  97%  11.9 MB/s  00:00
+Installing 1/7… ███████████████████▊  99%  11.3 MB/s  00:00
+Installing 1/7… ████████████████████ 100%  11.3 MB/s  00:00
+Installing 1/7… ████████████████████ 100%  10.5 MB/s  00:00
+Installing 2/7…
+Installing 2/7…                        0%  0 bytes/s
+Installing 2/7… █▊                     9%
+Installing 2/7… ██▊                   14%
+Installing 2/7… ████▊                 24%  5.1 MB/s
+Installing 2/7… ███████▌              38%  9.3 MB/s
+Installing 2/7… █████████▊            49%  12.7 MB/s
+Installing 2/7… ████████████          60%  16.2 MB/s
+Installing 2/7… ██████████████▍       72%  9.8 MB/s
+Installing 2/7… ████████████████▌     83%  11.6 MB/s
+Installing 2/7… ███████████████████   95%  13.4 MB/s
+Installing 2/7… ████████████████████ 100%  9.4 MB/s
+Installing 2/7… ████████████████████ 100%  9.4 MB/s
+Installing 3/7…
+Installing 3/7…                        0%  0 bytes/s
+Installing 3/7… ████████████████████ 100%
+Installing 4/7…
+Installing 4/7…                        0%  0 bytes/s
+Installing 4/7… ███▌                  18%
+Installing 4/7… ████████▏             41%
+Installing 4/7… ████████████▊         64%  8.7 MB/s
+Installing 4/7… █████████████████▍    87%  12.2 MB/s
+Installing 4/7… ████████████████████ 100%  14.1 MB/s
+Installing 4/7… ████████████████████ 100%  14.1 MB/s
+Installing 5/7…
+Installing 5/7…                        0%  0 bytes/s
+Installing 5/7… ███▍                  17%
+Installing 5/7… ███████▊              39%
+Installing 5/7… ████████████▏         61%  8.5 MB/s
+Installing 5/7… ████████████████▌     83%  12.0 MB/s
+Installing 5/7… ████████████████████ 100%  14.6 MB/s
+Installing 5/7… ████████████████████ 100%  14.6 MB/s
+Installing 6/7…
+Installing 6/7…                        0%  0 bytes/s
+Installing 6/7… █▌                     8%
+Installing 6/7… ██                    10%
+Installing 6/7… ██▏                   11%
+Installing 6/7… ██▌                   13%  11.7 MB/s
+Installing 6/7… ██▊                   14%  15.2 MB/s
+Installing 6/7… ███▏                  16%  18.7 MB/s
+Installing 6/7… ███▍                  17%  11.1 MB/s
+Installing 6/7… ███▊                  19%  12.9 MB/s
+Installing 6/7… ████                  20%  9.2 MB/s
+Installing 6/7… ████▏                 21%  9.9 MB/s
+Installing 6/7… ████▏                 21%  9.9 MB/s
+Installing 6/7… ████▏                 21%  9.9 MB/s
+Installing 6/7… ████▍                 22%  8.3 MB/s  00:14
+Installing 6/7… ████▌                 23%  8.9 MB/s  00:13
+Installing 6/7… █████▏                26%  8.2 MB/s  00:14
+Installing 6/7… █████▍                27%  8.9 MB/s  00:13
+Installing 6/7… █████▊                29%  7.9 MB/s  00:14
+Installing 6/7… ██████▏               31%  8.8 MB/s  00:13
+Installing 6/7… ██████▍               32%  9.3 MB/s  00:12
+Installing 6/7… ███████               35%  8.8 MB/s  00:13
+Installing 6/7… ███████▏              36%  9.3 MB/s  00:12
+Installing 6/7… ███████▍              37%  8.2 MB/s  00:13
+Installing 6/7… ███████▊              39%  8.9 MB/s  00:12
+Installing 6/7… ████████▏             41%  9.3 MB/s  00:11
+Installing 6/7… ████████▏             41%  8.3 MB/s  00:12
+Installing 6/7… ████████▌             43%  8.8 MB/s  00:11
+Installing 6/7… ████████▊             44%  9.1 MB/s  00:11
+Installing 6/7… █████████             45%  8.3 MB/s  00:12
+Installing 6/7… █████████▍            47%  8.9 MB/s  00:11
+Installing 6/7… █████████▌            48%  9.2 MB/s  00:10
+Installing 6/7… █████████▊            49%  8.4 MB/s  00:11
+Installing 6/7… ██████████▏           51%  8.9 MB/s  00:10
+Installing 6/7… ██████████▌           53%  8.4 MB/s  00:10
+Installing 6/7… ███████████           55%  8.9 MB/s  00:09
+Installing 6/7… ███████████           55%  9.0 MB/s  00:09
+Installing 6/7… ███████████▌          58%  8.7 MB/s  00:09
+Installing 6/7… ███████████▊          59%  9.0 MB/s  00:09
+Installing 6/7… ████████████▏         61%  9.3 MB/s  00:08
+Installing 6/7… ████████████▌         63%  9.5 MB/s  00:07
+Installing 6/7… ████████████▊         64%  9.1 MB/s  00:07
+Installing 6/7… █████████████▏        66%  9.3 MB/s  00:07
+Installing 6/7… █████████████▍        67%  9.6 MB/s  00:06
+Installing 6/7… █████████████▊        69%  9.2 MB/s  00:06
+Installing 6/7… ██████████████        70%  9.4 MB/s  00:06
+Installing 6/7… ██████████████▏       71%  9.6 MB/s  00:06
+Installing 6/7… ██████████████▌       73%  9.2 MB/s  00:05
+Installing 6/7… ███████████████       75%  9.5 MB/s  00:05
+Installing 6/7… ███████████████▏      76%  9.7 MB/s  00:05
+Installing 6/7… ███████████████▌      78%  9.9 MB/s  00:04
+Installing 6/7… ████████████████      80%  9.5 MB/s  00:04
+Installing 6/7… ████████████████▏     81%  9.7 MB/s  00:03
+Installing 6/7… ████████████████▌     83%  9.9 MB/s  00:03
+Installing 6/7… ████████████████▊     84%  9.6 MB/s  00:03
+Installing 6/7… █████████████████▏    86%  9.7 MB/s  00:02
+Installing 6/7… █████████████████▍    87%  9.9 MB/s  00:02
+Installing 6/7… █████████████████▌    88%  9.6 MB/s  00:02
+Installing 6/7… ██████████████████    90%  9.7 MB/s  00:02
+Installing 6/7… ██████████████████▏   91%  9.9 MB/s  00:01
+Installing 6/7… ██████████████████▌   93%  10.1 MB/s  00:01
+Installing 6/7… ██████████████████▊   94%  9.7 MB/s  00:01
+Installing 6/7… ███████████████████▏  96%  9.9 MB/s  00:00
+Installing 6/7… ███████████████████▍  97%  10.1 MB/s  00:00
+Installing 6/7… ███████████████████▊  99%  9.7 MB/s  00:00
+Installing 6/7… ████████████████████ 100%  9.9 MB/s  00:00
+Installing 7/7…
+Installing 7/7…                        0%  0 bytes/s
+Installing 7/7… ████████████████████ 100%
+Installation complete.

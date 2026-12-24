@@ -1,0 +1,6 @@
+#%PAM-1.0
+# The KiteOS lock screen (kite-lock): check the password of the person whose
+# session is locked, and that the account may still be used. Nothing else:
+# no session is opened and no password is changed here.
+@include common-auth
+@include common-account

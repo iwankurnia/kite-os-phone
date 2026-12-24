@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Phone
+Comment=Open your Android phone's apps in windows
+Keywords=android;phone;scrcpy;adb;mirror;
+Exec=/usr/lib/kite/phone/kite-phone
+Icon=kite-phone
+StartupWMClass=org.kiteos.Phone
+Categories=Utility;
+Terminal=false

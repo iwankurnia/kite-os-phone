@@ -1,0 +1,223 @@
+#!/bin/sh
+# kite-boot-handover: from the boot splash to the login page without a black
+# screen or the first terminal's text in between (owner, 2026-12-23: "it
+# glitches a few times after booting"). Runs in place of `plymouth quit`
+# (plymouth-quit.service).
+#
+#   kite-boot-handover
+#   kite-boot-handover --help
+#
+# Debian ends the splash and starts the login screen then: the splash's screen
+# goes with it, and the console has it until the login screen's compositor has
+# started. Here the splash's own look is made beforehand (kitelock/cover.py
+# --boot), kite-splash puts it into the console's framebuffer and keeps the
+# console from drawing over it, the login screen's terminal comes to the front,
+# which shows it, and then the splash ends, unseen. kite-cage goes on with the
+# same picture and fades it into the page.
+#
+# The order of everything is Debian's: the splash has ended when this has, and
+# only then do the first terminal's login and greetd start
+# (plymouth-quit-wait.service). It must stay so. While plymouthd lives, the
+# kernel asks it before the terminal in front changes, and waits for its answer
+# without end; the first terminal's login hangs that terminal up, and an answer
+# from it never comes. (With greetd started while plymouthd still ran, a
+# computer could stay at the text login for good.) So this program changes the
+# terminal itself, while nobody else is there, and greetd has nothing to wait for.
+#
+# Every step has a limit, and all of them together fit into the unit's time.
+# Where one fails, the splash ends as Debian does it. A splash that
+# does not answer is ended by force: it would hold the start up for ever.
+# Afterwards, in the background, once: has the login screen come, and does it
+# stay? (One that ends at every start had been there, too.) If not, the terminal
+# is asked for again, then greetd is started again, once, and at last the text
+# login comes to the front. Nobody is taken away from another terminal for it,
+# and nothing is done once the computer is being switched off. Passphrases and disk checks come before all
+# this and are asked in the splash as ever.
+
+COVERS=${KITE_COVER_DIR:-/var/cache/kite-cover}
+THEME=${KITE_BOOT_THEME:-/usr/share/plymouth/themes/kite}
+FB=${KITE_FB:-/sys/class/graphics/fb0}
+SCREENS=${KITE_DRM:-/sys/class/drm}
+RUN=${KITE_BOOT_RUN:-/run/kite}
+ACTIVE=${KITE_ACTIVE_FILE:-/sys/class/tty/tty0/active}
+PLYMOUTH_PID=${KITE_PLYMOUTH_PID:-/run/plymouth/pid}
+SPLASH=${KITE_SPLASH:-/usr/lib/kite/compositor/kite-splash}
+COVER_PY=${KITE_COVER_PY:-/usr/lib/kite/shell/kitelock/cover.py}
+# Seconds until the login screen is missed; then until it is after each further step; how long it has to stay
+# without greetd being started again; how long it is watched at most while it comes and goes.
+LONGEST=${KITE_BOOT_LONGEST:-20} AGAIN=${KITE_BOOT_AGAIN:-6} RESTARTED=${KITE_BOOT_RESTARTED:-40}
+STAYS=${KITE_BOOT_STAYS:-10} MOST=${KITE_BOOT_MOST:-60} PACE=${KITE_BOOT_PACE:-2}
+
+case ${1:-} in
+    -h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    "") ;;
+    *) echo "kite-boot-handover: unknown option $1 (see --help)" >&2; exit 2 ;;
+esac
+
+within() {      # within SECONDS COMMAND...: ended then, whatever it waits for (124)
+    limit=${KITE_BOOT_STEP:-$1}
+    shift
+    timeout -k 1 "$limit" "$@"
+}
+
+say() { within 1 logger -t kite-login "boot: $*" 2>/dev/null || true; }
+
+in_front() { cat "$ACTIVE" 2>/dev/null || true; }
+
+end_splash() {  # end_splash [--retain-splash]: it is gone afterwards, also when it does not answer
+    if within 5 plymouth quit "$@" 2>/dev/null; then
+        return 0
+    fi
+    pid=$(cat "$PLYMOUTH_PID" 2>/dev/null)
+    case $pid in ""|*[!0-9]*) return 0 ;; esac
+    if [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = plymouthd ]; then
+        say "the boot splash does not answer, ended by force"
+        kill -KILL "$pid" 2>/dev/null || true
+    fi
+}
+
+coming() {      # greetd is about to be started: this start has a login screen
+    job=$(within 2 systemctl show -p Job --value greetd.service 2>/dev/null)
+    [ -n "$job" ] && [ "$job" != 0 ]
+}
+
+terminal() {    # the number of the terminal greetd is told to use
+    for conf in ${KITE_GREETD_CONF:-/etc/kite/greetd.toml /usr/share/kite/shell/greetd.toml}; do
+        [ -f "$conf" ] && break
+    done
+    sed -n 's/^[[:space:]]*vt[[:space:]]*=[[:space:]]*\([0-9]\{1,2\}\).*/\1/p' "$conf" 2>/dev/null | head -n 1
+}
+
+picture() {     # the splash's own look is in the framebuffer, and safe from the console
+    [ -x "$SPLASH" ] && [ -d "$COVERS" ] || return 1
+    # Of every screen that is there, in its best mode, as the compositors set it. The console has one size for them
+    # all; where that is none of these (two different screens) kite-splash finds no picture and does nothing.
+    missing='' sizes=''
+    for screen in "$SCREENS"/card*-*; do
+        [ "$(cat "$screen/status" 2>/dev/null)" = connected ] || continue
+        size=$(sed -n '1s/^\([0-9]\{3,5\}x[0-9]\{3,5\}\)$/\1/p' "$screen/modes" 2>/dev/null)
+        file=$COVERS/boot-$size.cover
+        sizes="$sizes $size"
+        if [ -n "$size" ] && { [ ! -s "$file" ] || [ -n "$(find "$THEME/kite.plymouth" -newer "$file")" ]; }; then
+            missing="$missing $size"
+        fi
+    done
+    if [ -n "$missing" ]; then
+        # shellcheck disable=SC2086
+        pictures --boot $missing || return 1
+    fi
+    shown && return 0
+    # A picture that is there and not shown: a damaged one goes, and is made again. 0 only when there was one.
+    # shellcheck disable=SC2086
+    [ -n "$sizes" ] && pictures --mend $sizes && shown
+}
+
+pictures() {    # as the login screen's user, whose folder it is: root follows none of its links there
+    what=$1
+    shift
+    within 5 setpriv --reuid=_greetd --regid=_greetd --init-groups python3 "$COVER_PY" "$what" "$THEME" "$@"
+}
+
+shown() {
+    within 2 "$SPLASH" --vt "$vt" "$COVERS/boot-%ux%u.cover" </dev/null && [ "$(cat "$FB/state" 2>/dev/null)" = 1 ]
+}
+
+session() {     # somebody's session, the login screen's or a person's, is on greetd's terminal
+    ids=$(within 3 loginctl show-seat seat0 -p Sessions --value 2>/dev/null)
+    [ -n "$ids" ] || return 1
+    # shellcheck disable=SC2086
+    within 3 loginctl show-session $ids -p VTNr --value 2>/dev/null | grep -qx "$vt"
+}
+
+given_up() {    # greetd does not run and nothing is going to start it
+    state=$(within 3 systemctl show -p ActiveState --value greetd.service 2>/dev/null)
+    case $state in failed|inactive) ! coming ;; *) false ;; esac
+}
+
+restarts() { within 3 systemctl show -p NRestarts --value greetd.service 2>/dev/null || true; }
+
+came() {        # came SECONDS: the login screen is there within that time, and stays
+    left=$1 stays=0 all=0 before=$(restarts)
+    while :; do
+        if session; then
+            count=$(restarts)
+            [ "$count" = "$before" ] || stays=0         # another one: the last has ended
+            before=$count
+            [ "$stays" -lt "$STAYS" ] || return 0
+            stays=$((stays + PACE))
+        else
+            left=$((left - PACE))                       # (between the login page and a desktop there is none, too)
+        fi
+        given_up && return 1
+        [ "$left" -gt 0 ] && [ "$all" -lt "$MOST" ] || return 1
+        sleep "$PACE"
+        all=$((all + PACE))
+    done
+}
+
+may_act() {     # nobody is in the way, and the computer is not being switched off
+    [ "$(within 3 systemctl is-system-running 2>/dev/null)" != stopping ] || return 1
+    case $(in_front) in
+        "$first"|"tty$vt") ;;
+        *) say "no login screen; somebody is at $(in_front)"; return 1 ;;
+    esac
+}
+
+watch() {
+    begun=$(restarts)
+    came "$LONGEST" && return
+    if ! given_up; then
+        may_act || return
+        say "no login screen that stays, tty$vt is asked for again"
+        end_splash --retain-splash          # gone long ago, but were it not, it would be in the way
+        within 4 chvt "$vt" 2>/dev/null
+        came "$AGAIN" && return
+    fi
+    if ! given_up; then
+        may_act || return
+        say "still none, greetd is started again"
+        within 10 systemctl restart --no-block greetd.service 2>/dev/null
+        sleep 1
+        came "$RESTARTED" && return
+    fi
+    may_act || return
+    if ! given_up && [ "$(restarts)" != "$begun" ]; then
+        within 10 systemctl stop --no-block greetd.service 2>/dev/null     # it would take the terminal back each time
+    fi
+    say "no login screen: the text login comes to the front"
+    within 4 chvt "${first#tty}" 2>/dev/null
+}
+
+within 3 plymouth --ping 2>/dev/null
+case $? in
+    0) ;;
+    124|137) say "the boot splash does not answer"
+             end_splash ;;
+    *) exit 0 ;;                            # no splash (nosplash, or it has ended)
+esac
+
+vt=$(terminal)
+first=$(in_front)
+case $first in "tty$vt") first=tty1 ;; tty[1-9]|tty[1-9][0-9]) ;; *) first=tty1 ;; esac
+if ! coming || [ -z "$vt" ]; then
+    end_splash                              # no login screen in this start (rescue, an update at start-up)
+    exit 0
+fi
+
+rm -f "$RUN/boot-cover"
+# Up to tty6 a terminal that comes to the front gets a text login of its own from logind.
+if [ "$vt" -gt 6 ] && picture; then
+    mkdir -p "$RUN"
+    : >"$RUN/boot-cover"                    # kite-greeter-cage goes on with the same picture
+    chown _greetd "$RUN/boot-cover" 2>/dev/null || true
+    within 2 chvt "$vt" 2>/dev/null
+fi
+if [ "$(in_front)" = "tty$vt" ]; then
+    say "the picture is on tty$vt, the boot splash ends"
+    end_splash --retain-splash              # nothing of it is on the screen any more
+else
+    say "the boot splash ends as usual"
+    end_splash
+fi
+(watch) </dev/null >/dev/null 2>&1 &
+exit 0

@@ -1,0 +1,332 @@
+#!/usr/bin/python3
+"""Which screen an app may share: xdg-desktop-portal-wlr's output chooser in
+the KiteOS session (/etc/xdg/xdg-desktop-portal-wlr/KiteOS: chooser_type=dmenu,
+chooser_cmd=this). Part of kite-shell.
+
+xdpw writes the screens' output names on stdin, one per line, and reads the
+first line printed: the chosen one. Nothing printed means "declined", and the
+app is told the share was cancelled.
+
+  one screen       printed at once, no window: the browser has already asked
+                   ("Share your screen?" in its own dialog), so a second
+                   question about the only screen would be noise
+  two or more      a KiteOS system dialog (a card over the dimmed screen, as
+                   the power button's) with a tile per screen: its name
+                   ("Built-in screen", or the make and model), its connector
+                   and size, and a small picture of what is on it. Share or
+                   Enter shares the chosen tile; Cancel, Escape, a click
+                   beside the card or two minutes without an answer decline.
+                   Arrow keys move between the tiles. The main screen
+                   (Settings > Display) is chosen at first.
+
+The pictures are one `grim -o NAME -s FACTOR -t ppm -` per screen, about
+0.15 s each on a Gemini Lake-class laptop, run in threads after the window is
+asked for, so the card shows at once. xdpw waits for this program, so it
+never waits longer than WAIT_S.
+
+Only the answer goes to the real stdout: everything else (GTK's warnings, a
+module's print) is sent to stderr, which xdpw leaves to the journal.
+
+Try it by hand:  printf 'eDP-1\\nHDMI-A-1\\n' | /usr/lib/kite/shell/kite-share-picker
+"""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+WAIT_S = 120                    # then it declines by itself: xdpw is blocked meanwhile
+THUMB_W = 192                   # px, a tile's picture is this wide
+THUMB_H_MIN, THUMB_H_MAX = 72, 144
+NAME = "kite-share-dialog"
+
+CSS = b"""
+.kite-share-dialog button.kite-share-tile {
+    padding: 8px;
+    border-radius: 8px;
+    border: 2px solid transparent;
+    background-image: none;
+    background-color: alpha(@theme_fg_color, 0.04);
+    box-shadow: none;
+}
+.kite-share-dialog button.kite-share-tile:hover { background-color: alpha(@theme_fg_color, 0.08); }
+.kite-share-dialog button.kite-share-tile.selected {
+    border-color: @theme_selected_bg_color;
+    background-color: alpha(@theme_selected_bg_color, 0.10);
+}
+.kite-share-dialog .kite-share-thumb { border-radius: 4px; background-color: alpha(@theme_fg_color, 0.10); }
+.kite-share-dialog .kite-share-name { font-weight: 600; }
+.kite-share-dialog .kite-share-detail { font-size: 9pt; color: alpha(@theme_fg_color, 0.62); }
+"""
+
+
+# ------------------------------------------------------------ no GTK here --
+def read_names(text):
+    """The output names xdpw wrote, one a line, in its order."""
+    return [line.strip() for line in (text or "").splitlines() if line.strip()]
+
+
+def answer_without_asking(names):
+    """(True, answer) when there is nothing to ask: no screen (answer None,
+    declined) or one (that one). (False, None) with two or more."""
+    if not names:
+        return True, None
+    if len(names) == 1:
+        return True, names[0]
+    return False, None
+
+
+def _randr():
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    from kitesettings import randr
+    return randr
+
+
+def screen_title(name, out):
+    """A screen's name for people: "Built-in screen" for a laptop's own
+    panel (eDP, LVDS, DSI), else its make and model, else the connector."""
+    randr = _randr()
+    if randr.is_internal(name):
+        return "Built-in screen"
+    title = randr.title(out) if out else name
+    return title or name
+
+
+def screen_detail(name, out):
+    """"HDMI-A-1 · 1920 × 1080" (the size in the screen's own pixels)."""
+    mode = _randr().current_mode(out) if out else None
+    if mode and mode.get("width") and mode.get("height"):
+        return "%s · %d × %d" % (name, mode["width"], mode["height"])
+    return name
+
+
+def screens(names, outputs):
+    """[(name, title, detail, out or None)] in xdpw's order; OUTPUTS from
+    `wlr-randr --json` (kitesettings.randr.parse), [] when it could not be read."""
+    by_name = {o.get("name"): o for o in outputs or []}
+    return [(n, screen_title(n, by_name.get(n)), screen_detail(n, by_name.get(n)), by_name.get(n)) for n in names]
+
+
+def first_choice(names, main=None):
+    """The index chosen when the card opens: the main screen (Settings >
+    Display), else the first."""
+    return names.index(main) if main in names else 0
+
+
+def logical_size(out):
+    """(width, height) of OUT in layout pixels (its mode over its scale,
+    turned when it is turned), or None."""
+    if not out:
+        return None
+    mode = _randr().current_mode(out)
+    if not mode or not mode.get("width") or not mode.get("height"):
+        return None
+    scale = out.get("scale") or 1.0
+    w, h = mode["width"] / scale, mode["height"] / scale
+    if str(out.get("transform", "normal")) in ("90", "270", "flipped-90", "flipped-270"):
+        w, h = h, w
+    return w, h
+
+
+def thumb_size(out):
+    """(width, height) of a tile's picture: THUMB_W wide, as tall as the
+    screen's shape, within THUMB_H_MIN..MAX; 16:9 when the shape is unknown."""
+    size = logical_size(out)
+    w, h = size if size else (16.0, 9.0)
+    return THUMB_W, int(max(THUMB_H_MIN, min(THUMB_H_MAX, round(THUMB_W * h / w))))
+
+
+def thumb_command(name, out):
+    """grim's argv for a small picture of screen NAME (scaled while grabbed,
+    so only the small picture is written), or None without its size."""
+    size = logical_size(out)
+    if not size:
+        return None
+    factor = max(0.01, min(1.0, THUMB_W / size[0]))
+    return ["grim", "-o", name, "-s", "%.4f" % factor, "-t", "ppm", "-"]
+
+
+def main_screen():
+    """Settings > Display's main screen (kite-shell main_output), or None."""
+    try:
+        if HERE not in sys.path:
+            sys.path.insert(0, HERE)
+        from kiteshell import screens as shell_screens
+        return shell_screens.chosen_name()
+    except Exception:
+        return None
+
+
+# ------------------------------------------------------------- the card --
+class Picker:
+    def __init__(self, rows, chosen=0):
+        self.rows = rows
+        self.chosen = chosen
+        self.answer = None
+        self.tiles = []
+        self.pictures = []
+        self.dialog = None
+
+    def run(self):
+        import threading
+
+        import gi
+        gi.require_version("Gdk", "3.0")
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gdk, GLib, Gtk, Pango
+        from kiteshell import sysdialog
+        try:
+            from kiteshell import app as shell_app
+            shell_app.follow_theme()                # light, dark or mixed mode, as the shell
+        except Exception as e:
+            print("kite-share-picker: theme: %s" % e, file=sys.stderr)
+        screen = Gdk.Screen.get_default()
+        if screen is None:
+            print("kite-share-picker: no display", file=sys.stderr)
+            return None
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(screen, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+
+        self.dialog = sysdialog.Dialog(None, NAME)
+        self.dialog.on_cancel = None           # closing the card ends the loop (destroy, below)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        box.pack_start(sysdialog.heading("Share a screen",
+                                         "Choose the screen the app may show. Everything on it can be seen "
+                                         "until you stop sharing in the app."), False, False, 0)
+        row = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
+        for i, (name, title, detail, out) in enumerate(self.rows):
+            tile = Gtk.Button()
+            tile.get_style_context().add_class("kite-share-tile")
+            inside = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            w, h = thumb_size(out)
+            picture = Gtk.Image()
+            picture.set_size_request(w, h)
+            picture.get_style_context().add_class("kite-share-thumb")
+            inside.pack_start(picture, False, False, 0)
+            words = Gtk.Label(label=title, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=22)
+            words.get_style_context().add_class("kite-share-name")
+            inside.pack_start(words, False, False, 0)
+            more = Gtk.Label(label=detail, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=26)
+            more.get_style_context().add_class("kite-share-detail")
+            inside.pack_start(more, False, False, 0)
+            tile.add(inside)
+            tile.connect("clicked", lambda _b, i=i: self.choose(i))
+            tile.connect("focus-in-event", lambda _b, _e, i=i: (self.choose(i), False)[1])
+            row.pack_start(tile, False, False, 0)
+            self.tiles.append(tile)
+            self.pictures.append(picture)
+        box.pack_start(row, False, False, 0)
+
+        buttons = Gtk.Box(spacing=8, halign=Gtk.Align.END)
+        cancel = sysdialog.button("Cancel")
+        cancel.connect("clicked", lambda _b: self.dialog.cancel())
+        share = sysdialog.button("Share", accent=True)
+        share.connect("clicked", lambda _b: self.share())
+        buttons.pack_start(cancel, False, False, 0)
+        buttons.pack_start(share, False, False, 0)
+        box.pack_start(buttons, False, False, 0)
+        self.dialog.set_content(box)
+        self.choose(self.chosen)
+        self.dialog.present(focus=self.tiles[self.chosen])
+        self.dialog.window.connect("key-press-event", self.on_key)
+        self.dialog.window.connect("destroy", lambda _w: Gtk.main_quit())
+
+        for i, (name, _title, _detail, out) in enumerate(self.rows):
+            argv = thumb_command(name, out)
+            if argv:
+                threading.Thread(target=self.grab, args=(i, argv, GLib), daemon=True).start()
+        GLib.timeout_add_seconds(WAIT_S, self.give_up)
+        Gtk.main()
+        return self.answer
+
+    def choose(self, i):
+        self.chosen = i
+        for j, tile in enumerate(self.tiles):
+            (tile.get_style_context().add_class if j == i else tile.get_style_context().remove_class)("selected")
+
+    def share(self):
+        self.answer = self.rows[self.chosen][0]
+        self.dialog.on_cancel = None
+        self.dialog.close()
+
+    def give_up(self):
+        print("kite-share-picker: no answer in %d s: declined" % WAIT_S, file=sys.stderr)
+        self.dialog.cancel()
+        return False
+
+    def on_key(self, _win, event):
+        from gi.repository import Gdk
+        if event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_ISO_Enter):
+            focus = self.dialog.window.get_focus()
+            if focus is None or focus in self.tiles:
+                self.share()                    # Enter on a tile shares it; on Cancel it cancels
+                return True
+        return False
+
+    def grab(self, i, argv, GLib):
+        """A thread: grim's small picture of screen I, put in its tile."""
+        import subprocess
+        try:
+            got = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, timeout=5, check=False)
+        except (OSError, subprocess.SubprocessError):
+            return
+        if got.returncode == 0 and got.stdout:
+            GLib.idle_add(self.show_picture, i, got.stdout)
+
+    def show_picture(self, i, data):
+        from gi.repository import GdkPixbuf, GLib
+        if self.dialog is None or self.dialog.window is None:
+            return False
+        try:
+            loader = GdkPixbuf.PixbufLoader.new_with_type("pnm")
+            loader.write(data)
+            loader.close()
+            pixbuf = loader.get_pixbuf()
+        except GLib.Error as e:
+            print("kite-share-picker: picture: %s" % e.message, file=sys.stderr)
+            return False
+        w, h = self.pictures[i].get_size_request()
+        if pixbuf is not None:
+            # At the screen's own pixels (125 %, 200 %), shown at W x H units:
+            # sharp, not stretched (kitepic, owner 2026-12-16).
+            import kitepic
+            k = kitepic.scale_of(self.pictures[i])
+            pixels = pixbuf.scale_simple(max(1, round(w * k)), max(1, round(h * k)), GdkPixbuf.InterpType.BILINEAR)
+            self.pictures[i].set_from_surface(kitepic.surface(pixels, max(w, h)))
+        return False
+
+
+def main(argv):
+    if len(argv) > 1 and argv[1] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    # The answer is the only thing on the real stdout: xdpw takes its first line.
+    answer_fd = os.dup(1)
+    os.dup2(2, 1)
+    names = read_names(sys.stdin.read())
+    decided, answer = answer_without_asking(names)
+    if not decided:
+        if HERE not in sys.path:
+            sys.path.insert(0, HERE)
+        ui = os.environ.get("KITE_UI_LIB", "/usr/lib/kite/ui")
+        if ui not in sys.path:
+            sys.path.append(ui)
+        try:
+            outputs = _randr().read_outputs()
+        except Exception as e:
+            print("kite-share-picker: screens: %s" % e, file=sys.stderr)
+            outputs = []
+        try:
+            answer = Picker(screens(names, outputs), first_choice(names, main_screen())).run()
+        except Exception as e:                  # no card: decline rather than share unasked
+            print("kite-share-picker: %s: %s" % (type(e).__name__, e), file=sys.stderr)
+            answer = None
+    if answer:
+        os.write(answer_fd, (answer + "\n").encode("utf-8"))
+    os.close(answer_fd)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

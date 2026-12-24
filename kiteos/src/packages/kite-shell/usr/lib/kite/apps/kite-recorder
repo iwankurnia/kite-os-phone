@@ -1,0 +1,912 @@
+#!/usr/bin/python3
+"""KiteOS Sound Recorder: record from a microphone, as Windows 11's Sound
+Recorder does.
+
+    kite-recorder
+
+One big round Record button; while recording, the time, a live level and
+Pause, Resume and Stop. Recordings go to Music/Recordings as "Recording.mp3",
+"Recording (2).mp3" ... (MP3, or Opus or WAV: the ⋯ button), from the
+microphone chosen at the bottom left. The list of recordings (left, or below
+in a narrow window) plays them, at another speed if wanted, and renames,
+copies, shows in Files and moves to the Trash.
+
+Closing the window while recording asks: Stop and save, or Keep recording.
+A recording cut short (the app killed, the power gone) is kept: MP3 and Opus
+play up to where they stopped, a WAV is repaired when Sound Recorder next
+opens (kiteapps/recorderdata.py).
+
+Battery: nothing runs while it does not record or play. While recording,
+GStreamer captures and encodes (kiteapps/recorder.py); the level meter's
+messages and its drawing run only while the window is in sight, and the
+time moves once a second (kiteapps/ticker.py).
+"""
+import os
+import sys
+import warnings
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+
+from kiteapps import common  # noqa: E402
+from kiteapps import recorderdata as rd  # noqa: E402
+
+APP_ID = "org.kiteos.SoundRecorder"
+PRGNAME = "kite-recorder"
+RECORDER_CSS = os.environ.get("KITE_RECORDER_CSS", "/usr/share/kite/apps/recorder.css")
+SHELL_DIR = os.environ.get("KITE_SHELL_DIR", "/usr/lib/kite/shell")
+SIDE_WIDTH = 280
+STOP_LIMIT = 5                  # s Stop and save waits for the file to be finished
+BAR_W, BAR_GAP = 3, 2           # the level meter's bars, px
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print("usage: kite-recorder\n\nKiteOS Sound Recorder: record sound from a microphone.")
+        return 0
+    app = make_app()
+    from gi.repository import GLib
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, lambda: (app.quit(), False)[1])
+    return app.run(argv)
+
+
+def list_microphones():
+    """([(name, description)], default name) from the sound server, as
+    Settings > Sound lists them; ([], "") without one."""
+    if SHELL_DIR not in sys.path:
+        sys.path.append(SHELL_DIR)
+    try:
+        from kitesettings import sound
+        state = sound.read_state()
+    except Exception as e:                  # noqa: BLE001 - the default microphone still works
+        print("kite-recorder: microphones: %s" % e, file=sys.stderr)
+        return [], ""
+    return [(s["name"], s["description"]) for s in state.get("sources") or []], state.get("default_source", "")
+
+
+def make_app():
+    import collections
+    import math
+
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, Gio, GLib, Gtk, Pango
+
+    common.use_toolkit()
+    import kiteui
+
+    from kiteapps import ticker
+
+    kiteui.init(PRGNAME, extra_css=common.APPS_CSS)
+    kiteui.init(None, extra_css=RECORDER_CSS)
+    GLib.set_application_name("Sound Recorder")
+    Gtk.Window.set_default_icon_name("kite-recorder")
+
+    def colour(widget, name, fallback=(0.2, 0.4, 0.8, 1.0)):
+        found, rgba = widget.get_style_context().lookup_color(name)
+        return (rgba.red, rgba.green, rgba.blue, rgba.alpha) if found else fallback
+
+    # ------------------------------------------------------------ the meter --
+    class Wave(Gtk.DrawingArea):
+        """The live level: a bar for each level message (every 50 ms), the
+        newest at the right, moving left; a flat line when nothing records."""
+
+        def __init__(self):
+            super().__init__()
+            self.peaks = collections.deque(maxlen=400)
+            self.set_size_request(-1, 96)
+            kiteui.add_class(self, "kite-recorder-wave")
+            self.connect("draw", self._draw)
+
+        def push(self, db):
+            self.peaks.append(max(0.0, min(1.0, (db + 60.0) / 60.0)))    # -60 dB .. 0 dB
+
+        def clear(self):
+            self.peaks.clear()
+            self.queue_draw()
+
+        def _draw(self, _w, cr):
+            w, h = self.get_allocated_width(), self.get_allocated_height()
+            mid = h / 2
+            cr.set_source_rgba(*colour(self, "kite_line"))
+            cr.rectangle(0, math.floor(mid), w, 1)
+            cr.fill()
+            if not self.peaks:
+                return False
+            cr.set_source_rgba(*colour(self, "kite_accent"))
+            x = w - BAR_W
+            for p in reversed(self.peaks):
+                if x < 0:
+                    break
+                bar = max(2.0, p * (h - 8))
+                cr.rectangle(x, mid - bar / 2, BAR_W, bar)
+                x -= BAR_W + BAR_GAP
+            cr.fill()
+            return False
+
+    # ----------------------------------------------------------- the player --
+    class Player:
+        """GStreamer's playbin for one recording, at a speed that keeps the
+        pitch (scaletempo)."""
+
+        def __init__(self, on_state, on_end):
+            from kiteapps import recorder
+            recorder.init()
+            from gi.repository import Gst
+            self.Gst = Gst
+            self.bin = Gst.ElementFactory.make("playbin", "player")
+            self.bin.set_property("flags", 0x2)                         # audio only
+            tempo = Gst.ElementFactory.make("scaletempo", None)
+            if tempo is not None:
+                self.bin.set_property("audio-filter", tempo)
+            bus = self.bin.get_bus()
+            bus.add_signal_watch()
+            bus.connect("message::eos", lambda *_: on_end())
+            bus.connect("message::error", self._error)
+            bus.connect("message::async-done", lambda *_: self._apply_rate())
+            self.on_state = on_state
+            self.path = None
+            self.rate = 1.0
+            self.playing = False
+            self.rate_due = False
+
+        def load(self, path):
+            self.stop()
+            self.path = path
+            self.bin.set_property("uri", Gio.File.new_for_path(path).get_uri())
+            self.bin.set_state(self.Gst.State.PAUSED)
+
+        def play(self):
+            if self.path:
+                self.bin.set_state(self.Gst.State.PLAYING)
+                self.playing = True
+                self.rate_due = self.rate != 1.0
+                self.on_state()
+
+        def pause(self):
+            self.bin.set_state(self.Gst.State.PAUSED)
+            self.playing = False
+            self.on_state()
+
+        def stop(self):
+            self.bin.set_state(self.Gst.State.NULL)
+            self.playing = False
+            self.path = None
+
+        def position(self):
+            ok, pos = self.bin.query_position(self.Gst.Format.TIME)
+            return pos / self.Gst.SECOND if ok and pos >= 0 else 0.0
+
+        def duration(self):
+            ok, dur = self.bin.query_duration(self.Gst.Format.TIME)
+            return dur / self.Gst.SECOND if ok and dur > 0 else 0.0
+
+        def seek(self, seconds):
+            self._seek(max(0.0, seconds))
+
+        def set_rate(self, rate):
+            self.rate = rate
+            self._seek(self.position())
+
+        def _apply_rate(self):
+            if self.rate_due:
+                self.rate_due = False
+                self._seek(self.position())
+
+        def _seek(self, seconds):
+            Gst = self.Gst
+            self.bin.seek(self.rate, Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.ACCURATE,
+                          Gst.SeekType.SET, int(seconds * Gst.SECOND), Gst.SeekType.NONE, -1)
+
+        def _error(self, _bus, message):
+            err, _debug = message.parse_error()
+            print("kite-recorder: play: %s" % err.message, file=sys.stderr)
+            self.pause()
+
+        def close(self):
+            self.bin.set_state(self.Gst.State.NULL)
+            self.bin.get_bus().remove_signal_watch()
+
+    # ----------------------------------------------------------- the window --
+    class RecorderWindow(kiteui.Window):
+        def __init__(self, app):
+            super().__init__(application=app, title="Sound Recorder", default_size=(820, 560))
+            self.set_icon_name("kite-recorder")
+            self.app = app
+            self.settings = rd.load_settings()
+            self.folder = rd.recordings_dir()
+            self.engine = None
+            self.player = None
+            self.selected = None            # the recording being played
+            self.lengths = {}               # (path, mtime, size) -> seconds
+            self.close_after = False
+            self.dragging = False
+
+            # ---- the list ----
+            self.list = Gtk.ListBox()
+            self.list.set_selection_mode(Gtk.SelectionMode.SINGLE)
+            kiteui.add_class(self.list, "kite-recorder-list")
+            self.list.connect("row-selected", self._row_selected)
+            self.list.connect("button-press-event", self._list_press)
+            self.list.set_placeholder(self._empty())
+            scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+            scroll.add(self.list)
+            self.side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            kiteui.add_class(self.side, "kite-recorder-side")
+            self.side.set_size_request(SIDE_WIDTH, -1)
+            kiteui.mica_side(self.side)
+            self.side.pack_start(kiteui.label("Recordings", "kite-section", "kite-recorder-side-title"), False, False, 0)
+            self.side.pack_start(scroll, True, True, 0)
+
+            # ---- the record page ----
+            self.time_label = kiteui.label("00:00:00", "kite-recorder-time", xalign=0.5)
+            self.time_label.set_halign(Gtk.Align.CENTER)
+            self.wave = Wave()
+            self.status = kiteui.label("", "kite-muted", xalign=0.5, wrap=True)
+            self.status.set_halign(Gtk.Align.CENTER)
+            rec_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            rec_page.set_valign(Gtk.Align.CENTER)
+            kiteui.add_class(rec_page, "kite-recorder-pane")
+            rec_page.pack_start(self.time_label, False, False, 0)
+            rec_page.pack_start(self.wave, False, False, 0)
+            rec_page.pack_start(self.status, False, False, 0)
+
+            # ---- the play page ----
+            self.play_title = kiteui.label("", "kite-recorder-title", xalign=0.5, ellipsize=True)
+            self.play_title.set_halign(Gtk.Align.FILL)
+            self.play_date = kiteui.label("", "kite-muted", "kite-small", xalign=0.5)
+            self.play_date.set_halign(Gtk.Align.CENTER)
+            self.seek = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, 0.1)
+            self.seek.set_draw_value(False)
+            self.seek.set_hexpand(True)
+            self.seek.connect("change-value", self._seek_changed)
+            self.seek.connect("button-press-event", lambda *_: setattr(self, "dragging", True))
+            self.seek.connect("button-release-event", self._seek_released)
+            self.pos_label = kiteui.label("0:00", "kite-muted", "kite-recorder-num")
+            self.len_label = kiteui.label("0:00", "kite-muted", "kite-recorder-num")
+            seek_row = Gtk.Box(spacing=10)
+            seek_row.pack_start(self.pos_label, False, False, 0)
+            seek_row.pack_start(self.seek, True, True, 0)
+            seek_row.pack_start(self.len_label, False, False, 0)
+            self.speed_button = Gtk.MenuButton(label=rd.speed_text(self.settings["speed"]))
+            kiteui.add_class(self.speed_button, "kite-pill", "kite-recorder-speed")
+            self.speed_button.set_tooltip_text("Playback speed")
+            self.speed_button.set_valign(Gtk.Align.CENTER)
+            self.speed_button.set_popover(self._speed_popover())
+            self.play_button = kiteui.round_button("media-playback-start-symbolic", "Play (Space)",
+                                                   suggested=True, flat=False)
+            kiteui.add_class(self.play_button, "kite-recorder-play")
+            self.play_button.connect("clicked", lambda *_: self.toggle_play())
+            more = kiteui.round_button("view-more-symbolic", "More options")
+            more.connect("clicked", lambda b: kiteui.popup_menu(b, Gtk.get_current_event(), self._file_items()))
+            controls = Gtk.Box(spacing=12)
+            controls.pack_start(self.speed_button, False, False, 0)
+            controls.set_center_widget(self.play_button)
+            controls.pack_end(more, False, False, 0)
+            play_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+            play_page.set_valign(Gtk.Align.CENTER)
+            kiteui.add_class(play_page, "kite-recorder-pane")
+            play_page.pack_start(self.play_title, False, False, 0)
+            play_page.pack_start(self.play_date, False, False, 0)
+            play_page.pack_start(seek_row, False, False, 8)
+            play_page.pack_start(controls, False, False, 0)
+
+            self.pages = Gtk.Stack()
+            self.pages.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+            self.pages.set_transition_duration(120)
+            self.pages.add_named(rec_page, "record")
+            self.pages.add_named(play_page, "play")
+
+            # ---- the bar at the foot: microphone, Record, Pause, format ----
+            self.mic = Gtk.ComboBoxText()
+            kiteui.add_class(self.mic, "kite-drop", "kite-recorder-mic")
+            self.mic.set_tooltip_text("Microphone")
+            self.mic.set_valign(Gtk.Align.CENTER)
+            self.mic.append("", "Default microphone")
+            self.mic.set_active_id("")
+            self.mic.connect("changed", self._mic_changed)
+            mic_box = Gtk.Box(spacing=6)
+            mic_box.pack_start(kiteui.icon_image("audio-input-microphone-symbolic"), False, False, 0)
+            mic_box.pack_start(self.mic, False, False, 0)
+            # a long name gives way ("Default (Built-in Au…") so the bar fits a narrow window
+            cell = self.mic.get_cells()[0]
+            cell.set_property("ellipsize", Pango.EllipsizeMode.END)
+            cell.set_property("width-chars", 6)
+            mic_wrap = mic_box
+            self.record_button = Gtk.Button()
+            self.record_button.add(Gtk.Box())
+            kiteui.add_class(self.record_button, "kite-recorder-record")
+            self.record_button.set_tooltip_text("Start recording (Ctrl+R)")
+            self.record_button.set_valign(Gtk.Align.CENTER)
+            self.record_button.connect("clicked", lambda *_: self.toggle_record())
+            self.pause_button = kiteui.round_button("media-playback-pause-symbolic", "Pause (Space)", flat=False)
+            kiteui.add_class(self.pause_button, "kite-recorder-pause")
+            self.pause_button.connect("clicked", lambda *_: self.toggle_pause())
+            self.pause_button.get_child().show()
+            self.pause_button.set_no_show_all(True)
+            self.format_button = Gtk.MenuButton()
+            self.format_button.add(kiteui.icon_image("view-more-horizontal-symbolic"))
+            kiteui.add_class(self.format_button, "kite-round", "flat")
+            self.format_button.set_tooltip_text("Recording format and quality")
+            self.format_button.set_valign(Gtk.Align.CENTER)
+            self.format_button.set_popover(self._format_popover())
+            # Record (with Pause beside it while recording) as one group in the
+            # true centre; the microphone and the format at the edges
+            centre = Gtk.Box(spacing=16)
+            centre.pack_start(self.record_button, False, False, 0)
+            centre.pack_start(self.pause_button, False, False, 0)
+            bar = Gtk.Box(spacing=8)
+            kiteui.add_class(bar, "kite-recorder-bar")
+            bar.pack_start(mic_wrap, True, True, 0)
+            bar.set_center_widget(centre)
+            bar.pack_end(self.format_button, False, False, 0)
+
+            self.main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            kiteui.add_class(self.main, "kite-recorder-main")
+            self.main.pack_start(self.pages, True, True, 0)
+            self.main.pack_start(bar, False, False, 0)
+
+            # the list beside the recorder; in a narrow window behind a button
+            # at the left of the title bar, sliding over (as Music and Files)
+            self.layout = kiteui.SideLayout(self, self.side, self.main, tooltip="Recordings")
+            self.add(self.layout)
+
+            self.clock = ticker.Ticker(self, self._tick, period=1.0, align=False, next_delay=self._next_second)
+            self.play_tick = ticker.Ticker(self, self._play_tick, period=0.25, align=False)
+            self.seen = ticker.Seen(self.wave, self._seen_changed)
+            self.connect("delete-event", self._delete)
+            self.connect("destroy", self._destroyed)
+            self.connect("key-press-event", self._key)
+            # a microphone plugged in while the window was in the background shows up when it comes back
+            self.connect("notify::is-active", lambda *_: self.is_active() and self.engine is None
+                         and not self.mic.get_property("popup-shown") and self.load_mics())
+            self.monitor = None
+            self.refresh_id = 0
+            self.recovered = rd.recover()
+            self.get_child().show_all()
+            self.header.show_all()
+            self.show_record_page()
+            self.refresh_list()
+            self.watch_folder()
+            self.record_button.grab_focus()           # as Windows: Enter or Space records
+
+        # ---- layout ----
+        def _empty(self):
+            box = kiteui.empty_state("audio-input-microphone-symbolic", "No recordings yet",
+                                     "Press the red button to record.")
+            box.show_all()
+            return box
+
+        # ---- the list ----
+        def watch_folder(self):
+            os.makedirs(self.folder, exist_ok=True)
+            self.monitor = Gio.File.new_for_path(self.folder).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
+            self.monitor.connect("changed", lambda *_: self._refresh_soon())
+
+        def _refresh_soon(self):
+            if not self.refresh_id:
+                self.refresh_id = GLib.timeout_add(300, self._refresh_now)
+
+        def _refresh_now(self):
+            self.refresh_id = 0
+            self.refresh_list()
+            return False
+
+        def refresh_list(self, select=None):
+            recording = self.engine.path if self.engine is not None else None
+            recs = [r for r in rd.list_recordings(self.folder) if r["path"] != recording]
+            keep = select or (self.selected["path"] if self.selected else None)
+            for child in self.list.get_children():
+                self.list.remove(child)
+            missing = []
+            chosen = None
+            for r in recs:
+                row = Gtk.ListBoxRow()
+                row.rec = r
+                box = Gtk.Box(spacing=10)
+                kiteui.add_class(box, "kite-recorder-row")
+                words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+                words.pack_start(kiteui.label(r["name"], "kite-row-title", ellipsize=True), False, False, 0)
+                words.pack_start(kiteui.label(rd.date_text(r["mtime"]), "kite-muted", "kite-small"), False, False, 0)
+                box.pack_start(words, True, True, 0)
+                key = (r["path"], r["mtime"], r["size"])
+                length = self.lengths.get(key)
+                row.length = kiteui.label(rd.length_text(length) if length is not None else "",
+                                          "kite-muted", "kite-small", "kite-recorder-num")
+                row.length.set_valign(Gtk.Align.CENTER)
+                box.pack_end(row.length, False, False, 0)
+                row.add(box)
+                self.list.add(row)
+                if length is None:
+                    missing.append((key, row))
+                if keep and r["path"] == keep:
+                    chosen = row
+            self.list.show_all()
+            if chosen is not None:
+                self.list.handler_block_by_func(self._row_selected)
+                self.list.select_row(chosen)
+                self.list.handler_unblock_by_func(self._row_selected)
+            if missing:
+                kiteui.run_async(lambda: [(k, self._measure(k[0])) for k, _r in missing], self._measured)
+
+        def _measure(self, path):
+            seconds = rd.wav_seconds(path)
+            if seconds is not None:
+                return seconds
+            try:
+                gi.require_version("GstPbutils", "1.0")
+                from gi.repository import Gst, GstPbutils
+                from kiteapps import recorder
+                recorder.init()
+                info = GstPbutils.Discoverer.new(5 * Gst.SECOND).discover_uri(Gio.File.new_for_path(path).get_uri())
+                return info.get_duration() / Gst.SECOND
+            except Exception:                   # noqa: BLE001 - shown without a length
+                return None
+
+        def _measured(self, found):
+            for key, seconds in found:
+                if seconds is not None:
+                    self.lengths[key] = seconds
+            for row in self.list.get_children():
+                r = row.rec
+                seconds = self.lengths.get((r["path"], r["mtime"], r["size"]))
+                if seconds is not None:
+                    row.length.set_text(rd.length_text(seconds))
+            if self.selected and self.player and not self.player.duration():
+                self._show_selected()
+
+        def _row_selected(self, _list, row):
+            if row is None:
+                return
+            if self.engine is not None:
+                return
+            self.select_recording(row.rec)
+
+        def _list_press(self, _w, event):
+            if event.type == Gdk.EventType.BUTTON_PRESS and event.button == 3:
+                row = self.list.get_row_at_y(int(event.y))
+                if row is not None:
+                    self.list.select_row(row)
+                    kiteui.popup_menu(self.list, event, self._file_items())
+                return True
+            return False
+
+        # ---- playing ----
+        def ensure_player(self):
+            if self.player is None:
+                self.player = Player(self._play_state, self._play_end)
+            return self.player
+
+        def select_recording(self, rec):
+            self.selected = rec
+            p = self.ensure_player()
+            p.load(rec["path"])
+            self.pages.set_visible_child_name("play")
+            self._show_selected()
+
+        def _show_selected(self):
+            rec = self.selected
+            if not rec:
+                return
+            self.play_title.set_text(rec["name"])
+            self.play_date.set_text(rd.date_text(rec["mtime"]))
+            length = self.lengths.get((rec["path"], rec["mtime"], rec["size"])) or 0
+            self.seek.set_range(0, max(0.1, length))
+            self.seek.set_value(0)
+            self.pos_label.set_text("0:00")
+            self.len_label.set_text(rd.length_text(length))
+            self._play_state()
+
+        def toggle_play(self):
+            if not self.selected:
+                return
+            p = self.ensure_player()
+            if p.path != self.selected["path"]:
+                p.load(self.selected["path"])
+            if p.playing:
+                p.pause()
+            else:
+                p.rate = self.settings["speed"]
+                p.play()
+
+        def _play_state(self):
+            playing = bool(self.player and self.player.playing)
+            self.play_button.get_child().set_from_icon_name(
+                "media-playback-pause-symbolic" if playing else "media-playback-start-symbolic", Gtk.IconSize.BUTTON)
+            self.play_button.set_tooltip_text("Pause (Space)" if playing else "Play (Space)")
+            self.play_tick.set_running(playing)
+
+        def _play_end(self):
+            if self.player:
+                self.player.pause()
+                self.player.seek(0)
+            self.seek.set_value(0)
+            self.pos_label.set_text("0:00")
+
+        def _play_tick(self):
+            if not self.player or self.dragging:
+                return
+            pos, dur = self.player.position(), self.player.duration()
+            if dur > 0:
+                self.seek.set_range(0, dur)
+                self.len_label.set_text(rd.length_text(dur))
+            self.seek.set_value(pos)
+            self.pos_label.set_text(rd.length_text(pos))
+
+        def _seek_changed(self, _scale, _scroll, value):
+            self.pos_label.set_text(rd.length_text(value))
+            if not self.dragging and self.player:
+                self.player.seek(value)
+            return False
+
+        def _seek_released(self, scale, _event):
+            self.dragging = False
+            if self.player:
+                self.player.seek(scale.get_value())
+            return False
+
+        def _speed_popover(self):
+            pop = Gtk.Popover()
+            kiteui.add_class(pop, "kite-menu")
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            box.set_border_width(6)
+            for speed in rd.SPEEDS:
+                b = Gtk.ModelButton(text=rd.speed_text(speed))
+                b.set_property("role", Gtk.ButtonRole.RADIO)
+                b.set_property("active", speed == self.settings["speed"])
+                b.connect("clicked", self._speed_chosen, speed, box)
+                box.pack_start(b, False, False, 0)
+            box.show_all()
+            pop.add(box)
+            return pop
+
+        def _speed_chosen(self, _b, speed, box):
+            self.settings["speed"] = speed
+            self.save_settings()
+            self.speed_button.set_label(rd.speed_text(speed))
+            for child in box.get_children():
+                child.set_property("active", child.get_property("text") == rd.speed_text(speed))
+            if self.player:
+                self.player.set_rate(speed)
+
+        # ---- recording ----
+        def load_mics(self):
+            def done(found):
+                mics, default = found
+                current = self.settings.get("device", "")
+                self.mic.handler_block_by_func(self._mic_changed)
+                self.mic.remove_all()
+                desc = dict(mics).get(default, "")
+                self.mic.append("", "Default (%s)" % desc if desc else "Default microphone")
+                for name, description in mics:
+                    self.mic.append(name, description)
+                if not self.mic.set_active_id(current):
+                    self.mic.set_active_id("")
+                self.mic.handler_unblock_by_func(self._mic_changed)
+            kiteui.run_async(list_microphones, done)
+
+        def _mic_changed(self, combo):
+            self.settings["device"] = rd.sanitise_device(combo.get_active_id() or "")
+            self.save_settings()
+
+        def _format_popover(self):
+            pop = Gtk.Popover()
+            kiteui.add_class(pop, "kite-menu")
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            box.set_border_width(12)
+            box.pack_start(kiteui.label("Recording format", "kite-section"), False, False, 0)
+            fmt = kiteui.pill_group(list(rd.FORMATS), self._format_chosen, active=self.settings["format"])
+            fmt.set_halign(Gtk.Align.START)
+            box.pack_start(fmt, False, False, 0)
+            box.pack_start(kiteui.label("Audio quality", "kite-section"), False, False, 0)
+            self.quality_group = kiteui.pill_group(list(rd.QUALITIES), self._quality_chosen,
+                                                   active=self.settings["quality"])
+            self.quality_group.set_halign(Gtk.Align.START)
+            box.pack_start(self.quality_group, False, False, 0)
+            self.format_note = kiteui.label("", "kite-muted", "kite-small", wrap=True)
+            self.format_note.set_max_width_chars(34)
+            box.pack_start(self.format_note, False, False, 0)
+            box.show_all()
+            self._format_note()
+            pop.add(box)
+            return pop
+
+        def _format_chosen(self, fmt):
+            self.settings["format"] = fmt
+            self.save_settings()
+            self._format_note()
+
+        def _quality_chosen(self, quality):
+            self.settings["quality"] = quality
+            self.save_settings()
+            self._format_note()
+
+        def _format_note(self):
+            fmt, q = self.settings["format"], self.settings["quality"]
+            self.quality_group.set_sensitive(fmt != "wav")
+            if fmt == "wav":
+                text = "Lossless, about 11 MB a minute."
+            else:
+                kbps = rd.BITRATE[fmt][q]
+                text = "%d kbit/s, about %.1f MB a minute." % (kbps, kbps * 60 / 8 / 1000)
+                text += " Plays everywhere." if fmt == "mp3" else " The smallest files."
+            self.format_note.set_text(text)
+
+        def save_settings(self):
+            try:
+                common.save_json(rd.settings_path(), self.settings)
+            except OSError as e:
+                print("kite-recorder: %s" % e, file=sys.stderr)
+
+        def state(self):
+            return self.engine.state if self.engine is not None else rd.IDLE
+
+        def toggle_record(self):
+            st = self.state()
+            if st in (rd.RECORDING, rd.PAUSED):
+                self.stop_recording()
+            elif st == rd.IDLE:
+                self.start_recording()
+
+        def stop_recording(self):
+            """Stop and save: the file is finished when GStreamer says so (end
+            of stream); if that has not come after STOP_LIMIT seconds, it is
+            finished anyway (a WAV's header set from its length) so the window
+            is never stuck at Saving."""
+            self.engine.stop()
+            self._show_state()
+            engine = self.engine
+            GLib.timeout_add_seconds(STOP_LIMIT, lambda: (self._stop_overdue(engine), False)[1])
+
+        def _stop_overdue(self, engine):
+            if engine is self.engine and engine.state == rd.STOPPING:
+                print("kite-recorder: no end of stream after %d s: finished as it is" % STOP_LIMIT, file=sys.stderr)
+                engine.finish_now(timeout=0)
+
+        def start_recording(self):
+            from kiteapps import recorder
+            if self.player:
+                self.player.stop()
+            os.makedirs(self.folder, exist_ok=True)
+            path = os.path.join(self.folder, rd.next_name(self.folder, self.settings["format"]))
+            try:
+                self.engine = recorder.Engine(path, self.settings["format"], self.settings["quality"],
+                                              rd.sanitise_device(self.settings.get("device", "")),
+                                              on_level=self._level, on_done=self._saved, on_error=self._failed)
+            except Exception as e:              # noqa: BLE001 - a missing plug-in, a bad device
+                kiteui.message(self, "Recording could not start", str(e), error=True)
+                self.engine = None
+                return
+            self.list.unselect_all()
+            self.selected = None
+            self.wave.clear()
+            if not self.engine.start():
+                return
+            self.show_record_page()
+
+        def toggle_pause(self):
+            st = self.state()
+            if st == rd.RECORDING:
+                self.engine.pause()
+            elif st == rd.PAUSED:
+                self.engine.resume()
+                self.engine.set_levels(self.seen.seen)
+            self._show_state()
+
+        def _level(self, db):
+            self.wave.push(db)
+            self.seen.need()
+
+        def _seen_changed(self, seen):
+            if self.engine is not None:
+                self.engine.set_levels(seen)
+
+        def _saved(self, path):
+            self.engine = None
+            self._show_state()
+            if self.close_after:
+                self.destroy()
+                return
+            self.refresh_list(select=path)
+            rec = next((r for r in rd.list_recordings(self.folder) if r["path"] == path), None)
+            if rec is not None:
+                self.select_recording(rec)
+
+        def _failed(self, text):
+            self.engine = None
+            self._show_state()
+            self.refresh_list()
+            kiteui.message(self, "Recording stopped", text, error=True)
+            return False
+
+        def show_record_page(self):
+            self.pages.set_visible_child_name("record")
+            self._show_state()
+
+        def _show_state(self):
+            st = self.state()
+            recording = st in (rd.RECORDING, rd.PAUSED, rd.STOPPING)
+            ctx = self.record_button.get_style_context()
+            (ctx.add_class if recording else ctx.remove_class)("recording")
+            self.record_button.set_tooltip_text("Stop recording (Ctrl+R)" if recording else "Start recording (Ctrl+R)")
+            self.pause_button.set_visible(st in (rd.RECORDING, rd.PAUSED))
+            self.pause_button.get_child().set_from_icon_name(
+                "media-record-symbolic" if st == rd.PAUSED else "media-playback-pause-symbolic", Gtk.IconSize.BUTTON)
+            self.pause_button.set_tooltip_text("Resume (Space)" if st == rd.PAUSED else "Pause (Space)")
+            pctx = self.pause_button.get_style_context()
+            (pctx.add_class if st == rd.PAUSED else pctx.remove_class)("paused")
+            self.mic.set_sensitive(not recording)
+            self.format_button.set_sensitive(not recording)
+            self.list.set_sensitive(not recording)
+            self.status.set_text({rd.RECORDING: "Recording", rd.PAUSED: "Paused",
+                                  rd.STOPPING: "Saving…"}.get(st, "Press the red button to record."))
+            ctx = self.time_label.get_style_context()
+            (ctx.add_class if st == rd.PAUSED else ctx.remove_class)("paused")
+            if not recording and self.pages.get_visible_child_name() == "record":
+                self.time_label.set_text("00:00:00")
+            self.clock.set_running(st == rd.RECORDING)
+            if st == rd.PAUSED:
+                self._tick()
+
+        def _next_second(self):
+            if self.engine is None:
+                return 1.0
+            s = self.engine.seconds()
+            return 1.0 - (s - math.floor(s)) + 0.01
+
+        def _tick(self):
+            if self.engine is not None:
+                self.time_label.set_text(rd.clock_text(self.engine.seconds()))
+
+        # ---- the file's actions ----
+        def _file_items(self):
+            rec = self.selected
+            ok = rec is not None and self.engine is None
+            return [("Rename", self.rename, ok, "edit-rename-symbolic"),
+                    ("Copy", self.copy, ok, "edit-copy-symbolic", "Ctrl+C"),
+                    ("Show in folder", self.show_in_folder, ok, "folder-open-symbolic"),
+                    None,
+                    ("Delete", self.delete, ok, "edit-delete-symbolic", "Delete")]
+
+        def rename(self):
+            rec = self.selected
+            if not rec:
+                return
+            name = kiteui.ask_text(self, "Rename", value=rec["name"], ok="Rename")
+            if name is None or name.strip() == rec["name"]:
+                return
+            if not rd.valid_new_name(name):
+                kiteui.message(self, "That name cannot be used", "A name cannot be empty or have a / in it.", error=True)
+                return
+            target = rd.renamed_path(rec["path"], name)
+            if os.path.exists(target):
+                kiteui.message(self, "There is already a recording with that name", error=True)
+                return
+            if self.player:
+                self.player.stop()
+            try:
+                os.rename(rec["path"], target)
+            except OSError as e:
+                kiteui.message(self, "The recording could not be renamed", e.strerror, error=True)
+                return
+            self.refresh_list(select=target)
+            fresh = next((r for r in rd.list_recordings(self.folder) if r["path"] == target), None)
+            if fresh:
+                self.select_recording(fresh)
+
+        def copy(self):
+            if not self.selected:
+                return
+            from kitefiles import clipboard
+            if not hasattr(self, "clip"):
+                self.clip = clipboard.Clipboard()
+            self.clip.put("copy", [self.selected["path"]])
+
+        def show_in_folder(self):
+            if not self.selected:
+                return
+            path = self.selected["path"]
+            argv = ["kite-files", path] if GLib.find_program_in_path("kite-files") else ["gio", "open", self.folder]
+            try:
+                GLib.spawn_async(argv, flags=GLib.SpawnFlags.SEARCH_PATH)
+            except GLib.Error as e:
+                kiteui.message(self, "Files could not be opened", e.message, error=True)
+
+        def delete(self):
+            rec = self.selected
+            if not rec:
+                return
+            if self.player:
+                self.player.stop()
+            try:
+                Gio.File.new_for_path(rec["path"]).trash(None)
+            except GLib.Error as e:
+                kiteui.message(self, "The recording could not be moved to the Trash", e.message, error=True)
+                return
+            self.selected = None
+            self.show_record_page()
+            self.refresh_list()
+
+        # ---- keys and closing ----
+        def _key(self, _w, event):
+            ctrl = event.state & Gdk.ModifierType.CONTROL_MASK
+            if ctrl and event.keyval in (Gdk.KEY_r, Gdk.KEY_R):
+                self.toggle_record()
+                return True
+            if isinstance(self.get_focus(), Gtk.Entry):
+                return False
+            if event.keyval == Gdk.KEY_space and not ctrl:
+                if self.state() in (rd.RECORDING, rd.PAUSED):
+                    self.toggle_pause()
+                else:
+                    self.toggle_play()
+                return True
+            if ctrl and event.keyval in (Gdk.KEY_c, Gdk.KEY_C) and self.selected:
+                self.copy()
+                return True
+            if event.keyval == Gdk.KEY_Delete and self.selected and self.engine is None:
+                self.delete()
+                return True
+            if event.keyval == Gdk.KEY_F2 and self.selected and self.engine is None:
+                self.rename()
+                return True
+            return False
+
+        def _delete(self, *_):
+            choice = rd.close_choice(self.state())
+            if choice == "close":
+                return False
+            if choice == "wait":
+                self.close_after = True
+                return True
+            dialog = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
+                                       text="Stop recording?",
+                                       secondary_text="The recording is still going. Stop it and save what you "
+                                                      "have, or keep recording.")
+            dialog.add_button("Keep recording", Gtk.ResponseType.CANCEL)
+            stop = dialog.add_button("Stop and save", Gtk.ResponseType.OK)
+            kiteui.add_class(stop, "suggested-action")
+            dialog.set_default_response(Gtk.ResponseType.OK)
+            kiteui.dialog_look(dialog)
+            answer = dialog.run()
+            dialog.destroy()
+            stop_it, _close = rd.close_answer("stop" if answer == Gtk.ResponseType.OK else "keep")
+            if stop_it and self.engine is not None:
+                self.close_after = True
+                self.stop_recording()
+            return True
+
+        def _destroyed(self, *_):
+            self.clock.set_running(False)
+            self.play_tick.set_running(False)
+            if self.player is not None:
+                self.player.close()
+                self.player = None
+            if self.engine is not None:
+                # the app is quitting (sign-out: the host destroys its windows
+                # and its main loop ends): finish the file here and now
+                engine, self.engine = self.engine, None
+                engine.on_done = engine.on_error = engine.on_level = None
+                engine.finish_now()
+            if self.monitor is not None:
+                self.monitor.cancel()
+
+    class App(kiteui.Application):
+        def __init__(self):
+            super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+
+        def do_startup(self):
+            Gtk.Application.do_startup(self)
+
+        def do_command_line(self, _cl):
+            win = self.get_active_window() or RecorderWindow(self)
+            win.present()
+            return 0
+
+    return App()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

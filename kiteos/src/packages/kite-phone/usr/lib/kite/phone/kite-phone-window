@@ -1,0 +1,10 @@
+#!/usr/bin/python3
+"""kite-phone-window: KiteOS Phone's own window for a phone app, decoded on
+the graphics chip; takes scrcpy's options. See kitephone/client/window.py."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from kitephone.client import window  # noqa: E402
+
+sys.exit(window.main())

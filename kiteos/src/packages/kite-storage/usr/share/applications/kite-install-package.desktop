@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Install Package
+Comment=Install a .deb package or a Flatpak app file with App Centre
+Exec=kite-app-centre --install-file %f
+Icon=kite-apps
+MimeType=application/vnd.debian.binary-package;application/x-deb;application/vnd.flatpak.ref;application/vnd.flatpak;
+NoDisplay=true
+Terminal=false

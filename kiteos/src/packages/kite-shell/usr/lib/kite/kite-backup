@@ -1,0 +1,53 @@
+#!/usr/bin/python3
+"""kite-backup: the home folder's backup (Settings > Backup).
+
+  kite-backup run [--auto]   one backup now, at the lowest CPU and disk
+                             priority. --auto: only when "Automatically" is
+                             on, the last good backup is over a day old and
+                             Battery saver is off (the shell's start)
+  kite-backup prune          thin out the backups now (done after every run)
+  kite-backup status         everything Settings shows, as JSON
+  kite-backup stop           stop the backup that runs; it carries on from
+                             where it stopped next time
+  kite-backup --help
+
+`run` prints one line per event for the shell:
+  start FAMILY PATH | progress PERCENT BYTES | done TOTAL CHANGED SKIPPED NAME
+  | failed STATUS WORDS | skipped WHY
+
+Exit status: 0 done, 1 failed, 2 wrong use, 3 a backup is already running,
+4 the drive is not plugged in (or nothing is chosen), 5 stopped, 6 the drive
+was removed, 7 not due (--auto). The code is kiteshell/backupengine.py.
+"""
+import json
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("KITE_SHELL_LIB", "/usr/lib/kite/shell"))
+
+from kiteshell import backupengine as engine  # noqa: E402
+
+
+def main(argv):
+    args = argv[1:]
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0 if args else engine.USAGE
+    what, rest = args[0], args[1:]
+    if what == "run" and rest in ([], ["--auto"]):
+        return engine.run(auto=bool(rest))
+    if what == "prune" and not rest:
+        for name in engine.prune_now():
+            print("deleted %s" % name)
+        return 0
+    if what == "status" and not rest:
+        print(json.dumps(engine.status(), indent=2, sort_keys=True))
+        return 0
+    if what == "stop" and not rest:
+        return 0 if engine.stop() else 1
+    print("kite-backup: run [--auto], prune, status or stop (see --help)", file=sys.stderr)
+    return engine.USAGE
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -1,0 +1,374 @@
+#!/usr/bin/python3
+"""Per-user set-up for the KiteOS Wayland session. Run by kite-session before
+the compositor starts; never blocks or fails a login.
+
+Once per account (marker ~/.config/kite/shell-setup):
+* theme, icons, fonts and cursor in GSettings (what GTK reads on Wayland),
+  taken from the X11 session's choices when the account has them
+  (xsettings.xml: Net/ThemeName, Net/IconThemeName, Gtk/FontName ...), else
+  KiteOS's defaults (the pointer: DMZ-White, white like Windows', owner
+  2026-12-02; Adwaita where it is not installed);
+* the same pointer for the compositor and the X11 apps in XWayland
+  (kite-shell-config set input cursor_theme ..., which Wayfire passes on as
+  XCURSOR_THEME);
+* the wallpaper in ~/.config/kite/desktop.json, taken from the X11 session's
+  (xfce4-desktop.xml, last-image), else KiteOS's default;
+* the keyboard layout the X11 session used (keyboard-layout.xml, when it
+  did not follow the system's), into the compositor's settings
+  (kite-shell-config set input xkb_layout ...);
+* the screen scale (kite-scale --first-login);
+* the accent colour from the wallpaper (kite-accent), before anything is
+  on screen, so the desktop, Start and the lock screen have it from the
+  very first login.
+
+Once per account as well, with a marker of its own (it came later, and waits
+until VS Code is installed): VS Code keeps its secrets in the GNOME keyring
+(code_keyring).
+
+Every login (cheap, and they reach accounts set up before they existed):
+the window buttons (minimise, maximise, close), the gtk.css imports of
+KiteOS's touches for GTK 3 and GTK 4 apps, and kite-accent in the background (as 1.x
+did at every login; it changes nothing when the wallpaper's colour is the
+one in use).
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+KITE = os.path.join(CONFIG, "kite")
+MARKER = os.path.join(KITE, "shell-setup")
+DESKTOP_JSON = os.path.join(KITE, "desktop.json")
+CHANNELS = os.path.join(CONFIG, "xfce4/xfconf/xfce-perchannel-xml")
+THEMES = os.environ.get("KITE_THEMES_DIR", "/usr/share/themes")
+WALLPAPER = "/usr/share/backgrounds/kite/bloom.jpg"
+DEFAULTS = {"gtk-theme": "Fluent-Light", "icon-theme": "KiteOS", "font-name": "Inter 10",
+            "document-font-name": "Inter 10",       # GNOME's default, Cantarell, is not shipped
+            "monospace-font-name": "JetBrains Mono 10", "cursor-theme": "DMZ-White", "cursor-size": "24"}
+CODE = os.environ.get("KITE_CODE", "/usr/bin/code")
+CODE_MARKER = os.path.join(KITE, "code-keyring")
+ACCENT = os.environ.get("KITE_ACCENT", "/usr/lib/kite/desktop/kite-accent")
+SHELL_CONFIG = os.environ.get("KITE_SHELL_CONFIG", "/usr/bin/kite-shell-config")
+XSETTINGS = {"gtk-theme": ("Net", "ThemeName"), "icon-theme": ("Net", "IconThemeName"),
+             "font-name": ("Gtk", "FontName"), "monospace-font-name": ("Gtk", "MonospaceFontName"),
+             "cursor-theme": ("Gtk", "CursorThemeName")}
+
+
+def channel(name):
+    try:
+        return ET.parse(os.path.join(CHANNELS, name + ".xml")).getroot()
+    except (OSError, ET.ParseError):
+        return None
+
+
+def prop(root, *path):
+    node = root
+    for name in path:
+        if node is None:
+            return None
+        node = next((p for p in node.findall("./property") if p.get("name") == name), None)
+    return node.get("value") if node is not None else None
+
+
+def x11_interface():
+    """The theme, icons and fonts the X11 session uses, where set."""
+    root = channel("xsettings")
+    found = {}
+    for key, path in XSETTINGS.items():
+        value = prop(root, *path) if root is not None else None
+        if value:
+            found[key] = value
+    return found
+
+
+def x11_wallpaper():
+    root = channel("xfce4-desktop")
+    if root is None:
+        return None
+    for p in root.iter("property"):
+        if p.get("name") == "last-image" and p.get("value") and os.path.isfile(p.get("value")):
+            return p.get("value")
+    return None
+
+
+def x11_keyboard():
+    """The X11 session's own keyboard layout, as {wayfire key: value}; empty
+    when it followed the system's (XkbDisable true or no layout), which the
+    compositor reads from /etc/default/keyboard anyway."""
+    root = channel("keyboard-layout")
+    if root is None or (prop(root, "Default", "XkbDisable") or "true").lower() == "true":
+        return {}
+    layout = prop(root, "Default", "XkbLayout")
+    if not layout:
+        return {}
+    found = {"xkb_layout": layout, "xkb_variant": prop(root, "Default", "XkbVariant") or ""}
+    options = None
+    for p in root.iter("property"):
+        if p.get("name") == "XkbOptions":
+            options = [o.get("value") for o in p.iter("property") if o is not p and o.get("value")]
+    if options:
+        found["xkb_options"] = ",".join(options)
+    return found
+
+
+def compositor_input(values):
+    """Settings for the compositor's [input] (kite-shell-config's shell.ini)."""
+    if not os.access(SHELL_CONFIG, os.X_OK):
+        return
+    for key, value in values.items():
+        subprocess.run([SHELL_CONFIG, "set", "input", key, value], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20, check=False)
+
+
+def accent(wait):
+    """The wallpaper's accent colour. WAIT: apply it before the session goes
+    on (first login: one look from the first frame; nothing is running yet
+    that would need the old theme, so no pause before tidying up). Else in
+    the background, where it costs the login nothing."""
+    if not os.access(ACCENT, os.X_OK):
+        return
+    if wait:
+        subprocess.run([ACCENT], env=dict(os.environ, KITE_ACCENT_PRUNE_AFTER="0"),
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20, check=False)
+    else:
+        subprocess.Popen([ACCENT], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def theme_exists(name):
+    home = os.path.expanduser("~/.local/share/themes")
+    return any(os.path.isfile(os.path.join(d, name, "gtk-3.0/gtk.css")) for d in (home, THEMES))
+
+
+def icon_theme_exists(name):
+    folders = (os.path.expanduser("~/.local/share/icons"), os.path.expanduser("~/.icons"),
+               os.environ.get("KITE_ICONS_DIR", "/usr/share/icons"))
+    return any(os.path.isfile(os.path.join(d, name, "index.theme")) for d in folders)
+
+
+def cursor_theme_exists(name):
+    """A pointer theme: a folder with cursors/ in one of the icon folders."""
+    folders = (os.path.expanduser("~/.local/share/icons"), os.path.expanduser("~/.icons"),
+               os.environ.get("KITE_ICONS_DIR", "/usr/share/icons"))
+    return any(os.path.isdir(os.path.join(d, name, "cursors")) for d in folders)
+
+
+def interface():
+    values = dict(DEFAULTS)
+    values.update(x11_interface())
+    if not theme_exists(values["gtk-theme"]):
+        values["gtk-theme"] = "Fluent-Light" if theme_exists("Fluent-Light") else "Adwaita"
+    if not cursor_theme_exists(values["cursor-theme"]):
+        values["cursor-theme"] = next((t for t in ("DMZ-White", "Adwaita") if cursor_theme_exists(t)), "Adwaita")
+    # KiteOS's own icons, whatever the X11 session used (KiteOS 1.x used
+    # Papirus-Light, no longer installed; KiteOS inherits Adwaita and hicolor).
+    values["icon-theme"] = next((t for t in ("KiteOS", "Adwaita")
+                                 if icon_theme_exists(t)), "Adwaita")
+    return values
+
+
+def gsettings(key, value):
+    if shutil.which("gsettings"):
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", key, value],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
+
+
+def settings_ini(values):
+    """~/.config/gtk-3.0/settings.ini says the same, for apps that read no
+    GSettings (and for a login before the settings service is up)."""
+    path = os.path.join(CONFIG, "gtk-3.0/settings.ini")
+    keys = {"gtk-theme-name": values["gtk-theme"], "gtk-icon-theme-name": values["icon-theme"],
+            "gtk-font-name": values["font-name"], "gtk-cursor-theme-name": values["cursor-theme"],
+            "gtk-cursor-theme-size": values["cursor-size"]}
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        text = ""
+    if "[Settings]" not in text:
+        text = "[Settings]\n" + text
+    for k, v in keys.items():
+        line = "%s=%s" % (k, v)
+        if re.search(r"(?m)^%s\s*=" % re.escape(k), text):
+            text = re.sub(r"(?m)^%s\s*=.*$" % re.escape(k), line, text)
+        else:
+            text = text.replace("[Settings]\n", "[Settings]\n" + line + "\n", 1)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+BUTTONS = ":minimize,maximize,close"
+APPS_CSS = os.environ.get("KITE_GTK3_APPS_CSS", "/usr/share/kite/shell/gtk-apps.css")
+IMPORT = '@import url("%s");' % APPS_CSS
+# GTK 4 (libadwaita too, which reads no GTK theme but does read the
+# account's gtk.css): the GTK 4 twin, and the colours kite-accent writes
+# beside gtk.css (kite-colours.css: libadwaita's accent for both modes, and
+# the dark title bars of mixed mode).
+APPS4_CSS = os.environ.get("KITE_GTK4_APPS_CSS", "/usr/share/kite/shell/gtk4-apps.css")
+IMPORTS4 = ('@import url("%s");' % APPS4_CSS, '@import url("kite-colours.css");')
+
+
+def window_buttons():
+    """Minimise, maximise and close on every title bar an app draws itself
+    (GTK's own default on Wayland is a lone close button)."""
+    if shutil.which("gsettings"):
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.wm.preferences", "button-layout", BUTTONS],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
+    path = os.path.join(CONFIG, "gtk-3.0/settings.ini")
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        text = ""
+    line = "gtk-decoration-layout=" + BUTTONS
+    if line in text:
+        return
+    if "[Settings]" not in text:
+        text = "[Settings]\n" + text
+    if re.search(r"(?m)^gtk-decoration-layout\s*=", text):
+        text = re.sub(r"(?m)^gtk-decoration-layout\s*=.*$", line, text)
+    else:
+        text = text.replace("[Settings]\n", "[Settings]\n" + line + "\n", 1)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def apps_css():
+    """KiteOS's touches for every GTK app (low title bars, caption buttons):
+    @import lines in the account's own gtk.css for GTK 3 and GTK 4, which
+    stays the user's file otherwise. GTK 3 accepts the import at the end of
+    the file; GTK 4 only before any rule, so there they go first."""
+    path = os.path.join(CONFIG, "gtk-3.0/gtk.css")
+    text = _read(path)
+    if APPS_CSS not in text and os.path.isfile(APPS_CSS):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text + ("" if text.endswith("\n") or not text else "\n") + IMPORT + "\n")
+    path = os.path.join(CONFIG, "gtk-4.0/gtk.css")
+    text = _read(path)
+    missing = [line for line in IMPORTS4 if line not in text]
+    if missing and os.path.isfile(APPS4_CSS):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        colours = os.path.join(os.path.dirname(path), "kite-colours.css")
+        if not os.path.exists(colours):         # kite-accent fills it in
+            with open(colours, "w", encoding="utf-8") as f:
+                f.write("/* KiteOS (kite-accent): the accent for libadwaita apps */\n")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("".join(line + "\n" for line in missing) + text)
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+# VS Code's ~/.vscode/argv.json, as far as it matters here: comments, strings
+# and what stands between them (it is JSON with comments).
+JSONC = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|[^\s"/]|/', re.S)
+
+
+def code_argv(text):
+    """The text of argv.json with the GNOME keyring as VS Code's password
+    store; None when there is nothing to change or it cannot be read. All
+    else, comments included, stays as it is."""
+    store = '"password-store": "gnome-libsecret"'
+    if not text.strip():
+        return "// VS Code's own start-up options; KiteOS made this file.\n{\n\t%s\n}\n" % store
+    tokens = [m for m in JSONC.finditer(text) if not m.group().startswith(("//", "/*"))]
+    if not tokens or tokens[0].group() != "{" or tokens[-1].group() != "}":
+        return None
+    depth = 0
+    for i, token in enumerate(tokens):
+        word = token.group()
+        depth += (word in ("{", "[")) - (word in ("}", "]"))
+        if depth == 1 and word == '"password-store"' and i + 2 < len(tokens) and tokens[i + 1].group() == ":":
+            value = tokens[i + 2]
+            # "basic" is what VS Code writes after "Use weaker encryption", the
+            # way out it offers when it does not know the desktop; "gnome" and
+            # "gnome-keyring" are older names it no longer takes. Anything else
+            # (KWallet) is somebody's choice.
+            if value.group() not in ('"basic"', '"gnome"', '"gnome-keyring"'):
+                return None
+            return text[:value.start()] + '"gnome-libsecret"' + text[value.end():]
+    comma = "" if tokens[1].group() == "}" else ","
+    at = tokens[0].end()
+    return text[:at] + "\n\t" + store + comma + text[at:]
+
+
+def code_keyring():
+    """VS Code only uses the keyring by itself on desktops it knows by name;
+    on KiteOS it said that no keyring could be identified and offered weaker
+    encryption instead. Told once per account; what somebody sets in
+    argv.json afterwards stays."""
+    if os.path.exists(CODE_MARKER) or not os.path.exists(CODE):
+        return
+    folder = os.path.expanduser("~/.vscode")
+    if os.path.islink(folder) and not os.path.isdir(folder):
+        return                                  # on the external disk (App Centre), which is not here: next time
+    path = os.path.realpath(os.path.join(folder, "argv.json"))
+    text = ""
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    new = code_argv(text)
+    if new is not None:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".kite", "w", encoding="utf-8") as f:
+            f.write(new)
+        os.replace(path + ".kite", path)
+    os.makedirs(KITE, exist_ok=True)
+    with open(CODE_MARKER, "w", encoding="utf-8") as f:
+        f.write("1\n")
+
+
+def main(args):
+    if args and args[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    # Every login (cheap, and they reach accounts set up before they existed).
+    window_buttons()
+    apps_css()
+    try:
+        code_keyring()
+    except (OSError, UnicodeError) as e:        # never in the way of what comes next
+        print("kite-shell-init: VS Code's keyring: %s" % e, file=sys.stderr)
+    if os.path.exists(MARKER) and "--again" not in args:
+        accent(wait=False)
+        return 0
+    os.makedirs(KITE, exist_ok=True)
+    values = interface()
+    for key, value in values.items():
+        gsettings(key, value)
+    settings_ini(values)
+    if not os.path.exists(DESKTOP_JSON):
+        with open(DESKTOP_JSON, "w", encoding="utf-8") as f:
+            json.dump({"wallpaper": x11_wallpaper() or WALLPAPER}, f, indent=1)
+    # The screen scale this computer suggests (or the one chosen on the X11
+    # desktop), once per account; Settings > Display changes it afterwards.
+    if shutil.which("kite-scale"):
+        subprocess.run(["kite-scale", "--first-login"], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=20, check=False)
+    # The pointer the GTK apps have, for the compositor and XWayland too, and
+    # the keyboard layout the X11 session used.
+    compositor_input(dict(x11_keyboard(), cursor_theme=values["cursor-theme"]))
+    accent(wait=True)
+    with open(MARKER, "w", encoding="utf-8") as f:
+        f.write("1\n")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception as e:                      # a login must never fail here
+        print("kite-shell-init: %s" % e, file=sys.stderr)
+        sys.exit(0)

@@ -1,0 +1,18 @@
+#!/bin/sh
+# kite-firewall installed or updated: its rules load at once and at every
+# start-up (kite-firewall.service, before any network is up); an update
+# loads them again with the new version. The blocked-connection watcher is
+# started by the helper while the firewall is on. The notifier starts with
+# the next sign-in, or when the Firewall app is opened; one already running
+# starts again by itself on its new version.
+set -e
+if [ "$1" = configure ]; then
+    systemd-tmpfiles --create kite-firewall.conf >/dev/null 2>&1 || true
+    systemctl enable kite-firewall.service >/dev/null 2>&1 || true
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload >/dev/null 2>&1 || true
+        systemctl restart kite-firewall.service >/dev/null 2>&1 || true
+        systemctl try-restart kite-firewall-watch.service >/dev/null 2>&1 || true
+    fi
+fi
+exit 0

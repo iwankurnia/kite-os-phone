@@ -1,0 +1,20 @@
+Description: A maximised window pulled down quickly is restored, as when pulled slowly
+ When the first movement of a drag was already longer than snap_off_threshold,
+ the drag helper sent its snap-off signal before it knew the drag's output, so
+ the move plugin left the window maximised and it fell back at the end.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-23
+
+--- a/plugins/single_plugins/move.cpp
++++ b/plugins/single_plugins/move.cpp
+@@ -347,6 +347,9 @@
+ 
+         drag_helper->set_pending_drag(grab_position);
+         drag_helper->start_drag(view, opts);
++        /* First where it was grabbed, which gives the drag its output: snap_off_signal carries that output, and
++         * nobody acts on the signal without one. The next motion may be past the snap-off threshold already. */
++        drag_helper->handle_motion(grab_position);
+         drag_helper->handle_motion(get_global_input_coords());
+         update_slot(wf::grid::SLOT_NONE);
+         return true;

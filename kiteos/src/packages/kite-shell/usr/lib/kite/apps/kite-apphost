@@ -1,0 +1,374 @@
+#!/usr/bin/python3
+"""kite-apphost: one process for the KiteOS apps (Files, Text Editor,
+Calculator, Screenshot, Edit launcher, Settings, Clock, Sound Recorder).
+
+  kite-apphost             serve org.kiteos.Apps on the session bus (D-Bus
+                           starts it: /usr/share/dbus-1/services/org.kiteos.Apps.service)
+  kite-apphost --status    what a running host serves, its windows and idle time
+  kite-apphost --help      this text
+
+GTK and the KiteOS toolkit are imported once, when the host starts; an app's
+own code on its first launch. A second app or window then costs only its own
+widgets, and opening one is quick. The launchers (/usr/bin/kite-files ...)
+are small clients, /usr/lib/kite/apps/kite-app, that hand the command line,
+folder and activation token over with one D-Bus call and run the app on its
+own when the host cannot (as root, without a session bus, or when it fails).
+
+Each app keeps its own Gtk.Application (application id, single instance,
+actions, keyboard shortcuts) and its own Wayland app id: the host sets the
+program name, which GTK uses as the app id, for each window as it is shown.
+
+Lifetime: started by the first launch; it stays while any of its windows is
+open and exits when none has been open for 10 minutes (2 in Battery saver;
+KITE_APPHOST_IDLE=SECONDS sets it). It waits on events only: one timer runs
+while it idles, none while windows are open.
+
+`kill -USR2 PID` prints every thread's Python stack to the session log.
+"""
+import faulthandler
+import importlib
+import importlib.machinery
+import importlib.util
+import os
+import signal
+import sys
+import traceback
+import warnings
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+
+from kiteapps import apphost, common  # noqa: E402
+
+REPLY_MS = 1000             # a launch is answered after this at the latest (see on_call)
+
+
+def status_main():
+    from gi.repository import Gio, GLib
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        reply = bus.call_sync(apphost.BUS_NAME, apphost.OBJECT_PATH, apphost.INTERFACE, "Status",
+                              None, GLib.VariantType.new("(a{sv})"),
+                              Gio.DBusCallFlags.NO_AUTO_START, 2000, None)
+    except GLib.Error:
+        print("kite-apphost is not running")
+        return 1
+    for key, value in sorted(reply.unpack()[0].items()):
+        print("%s: %s" % (key, value))
+    return 0
+
+
+def in_scope():
+    """The host is an app (several): it moves itself, once, into a scope of
+    its own, app-kite-apphost-<pid>.scope in the user's app.slice, with the
+    out-of-memory score apps have (kiteshell.appscope). D-Bus starts it in
+    the session bus's own service, whose memory is protected for the
+    session's helpers (session.slice). Its apps' windows share the scope; what
+    they start (a file opened from Files) stays in it as their children. One
+    asynchronous D-Bus call, sent at once; on any failure it stays where it is."""
+    try:
+        if apphost.SHELL_DIR not in sys.path:
+            sys.path.append(apphost.SHELL_DIR)
+        from kiteshell import appscope
+        return appscope.move(os.getpid(), "apphost")
+    except Exception:                           # noqa: BLE001 - the host runs all the same
+        return False
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print(__doc__.strip())
+        return 0
+    if "--status" in argv[1:]:
+        return status_main()
+    if os.geteuid() == 0:
+        # Root runs each app on its own (kite-app does that); never a host.
+        print("kite-apphost: not as root", file=sys.stderr)
+        return 1
+    faulthandler.enable()                       # a crash leaves its Python stack in the session log
+    faulthandler.register(signal.SIGUSR2, all_threads=True)
+    in_scope()
+
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gio, GLib, GObject, Gtk
+
+    GLib.set_prgname("kite-apphost")
+    ok = Gtk.init_check(None)
+    if not (ok[0] if isinstance(ok, tuple) else ok):
+        print("kite-apphost: no display", file=sys.stderr)
+        return 1
+    common.use_toolkit()
+    import kiteui
+    kiteui.init(None)                           # the shared look, once for every app
+    GLib.set_application_name("KiteOS")
+    # Each app names itself on start; in one process only the first name may
+    # be set (GLib warns after that), and windows carry their own titles.
+    GLib.set_application_name = lambda _name: None
+    try:
+        os.chdir(os.path.expanduser("~"))       # what an app's own processes start in
+    except OSError:
+        pass
+
+    class CommandLine(Gio.ApplicationCommandLine):
+        """A command line handed to an app in this process: what it prints
+        goes back to the person's terminal through the client."""
+
+        def __init__(self, **kw):
+            super().__init__(**kw)
+            self.out = []
+
+        def do_print_literal(self, message):
+            self.out.append(message)
+
+        def do_printerr_literal(self, message):
+            self.out.append(message)
+
+    class Hosted:
+        def __init__(self, spec, app):
+            self.spec, self.app = spec, app
+            self.windows = set()
+
+    class Host:
+        def __init__(self):
+            self.apps = {}                      # name -> Hosted
+            self.by_app = {}                    # Gtk.Application -> Hosted
+            self.loop = GLib.MainLoop()
+            self.timer = 0
+            self.owner = 0
+            self.launches = 0
+            self.life = apphost.Lifetime(self._arm, self._disarm, self.loop.quit)
+            # Every toplevel takes the app id of the app it belongs to: GTK
+            # sends the program name as the app id when a window is shown
+            # (mapped, where GDK makes the xdg toplevel), so it is set just
+            # before. GObject runs emission hooks AFTER a RUN_FIRST signal's
+            # class handler, so a hook on "map" came too late (the window
+            # got the app id of the last launch: Files' Ctrl+N after a Text
+            # Editor launch showed as Text Editor); "realize" comes before
+            # the first map.
+            GObject.add_emission_hook(Gtk.Window, "realize", self._on_map)
+
+        # ---- the idle timer ----
+        def _arm(self, seconds):
+            self.timer = GLib.timeout_add_seconds(max(1, seconds), self._expired)
+            self._trim()
+
+        def _disarm(self):
+            if self.timer:
+                GLib.source_remove(self.timer)
+                self.timer = 0
+
+        def _expired(self):
+            self.timer = 0
+            if self.life.expired():
+                self.retire()
+            return False
+
+        def retire(self):
+            """Give the name up first, so a launch from now on starts a new
+            host, then finish whatever is already on its way here."""
+            if self.owner:
+                Gio.bus_unown_name(self.owner)
+                self.owner = 0
+            self.life.retiring = True
+            GLib.timeout_add(500, self._retire_now)
+
+        def _retire_now(self):
+            if self.life.windows == 0:
+                self.loop.quit()
+            return False
+
+        @staticmethod
+        def _trim():
+            """With no window open, hand freed memory back to the system
+            (once per idle period, not on a timer)."""
+            import ctypes
+            import gc
+            gc.collect()
+            try:
+                ctypes.CDLL("libc.so.6").malloc_trim(0)
+            except (OSError, AttributeError):
+                pass
+
+        # ---- windows ----
+        def _on_map(self, widget, *_args):
+            if isinstance(widget, Gtk.Window) and widget.get_window_type() == Gtk.WindowType.TOPLEVEL:
+                hosted = self.by_app.get(kiteui.window_app(widget))
+                if hosted is not None:
+                    GLib.set_prgname(hosted.spec["prgname"])
+            return True
+
+        def _added(self, app, window):
+            hosted = self.by_app.get(app)
+            if hosted is not None and window not in hosted.windows:
+                hosted.windows.add(window)
+                self.life.opened()
+
+        def _removed(self, app, window):
+            hosted = self.by_app.get(app)
+            if hosted is not None and window in hosted.windows:
+                hosted.windows.discard(window)
+                self.life.closed()
+
+        # ---- apps ----
+        def load(self, name):
+            """The app's Gtk.Application, registered on the bus (its own
+            name, so a second start of the app on its own finds it here).
+            None when its name belongs to a copy running on its own."""
+            hosted = self.apps.get(name)
+            if hosted is not None:
+                return hosted
+            spec = apphost.APPS[name]
+            source = spec["source"]
+            if source[0] == "module":
+                if source[1] not in sys.path:
+                    sys.path.insert(0, source[1])
+                module = importlib.import_module(source[2])
+            else:
+                loader = importlib.machinery.SourceFileLoader("kitehost_" + name, source[1])
+                module_spec = importlib.util.spec_from_loader(loader.name, loader)
+                module = importlib.util.module_from_spec(module_spec)
+                loader.exec_module(module)
+            factory = getattr(module, spec["factory"])
+            GLib.set_prgname(spec["prgname"])
+            app = factory()
+            app.register(None)
+            if app.get_is_remote():
+                return None
+            hosted = Hosted(spec, app)
+            self.apps[name] = hosted
+            self.by_app[app] = hosted
+            app.connect("window-added", self._added)
+            app.connect("window-removed", self._removed)
+            for window in app.get_windows():
+                self._added(app, window)
+            return hosted
+
+        def launch(self, name, argv, cwd, env):
+            if name not in apphost.APPS:
+                return apphost.UNKNOWN, "kite-apphost: no app called %s here" % name
+            self.launches += 1
+            try:
+                hosted = self.load(name)
+            except Exception:                    # noqa: BLE001 - the app runs on its own instead
+                traceback.print_exc()
+                return apphost.STANDALONE, ""
+            if hosted is None:
+                return apphost.STANDALONE, ""
+            app = hosted.app
+            data = {"cwd": GLib.Variant("ay", (cwd or "/").encode() + b"\0")}
+            token = env.get("XDG_ACTIVATION_TOKEN") or env.get("DESKTOP_STARTUP_ID")
+            if token:
+                data["desktop-startup-id"] = GLib.Variant("s", token)
+                data["activation-token"] = GLib.Variant("s", token)
+            platform = GLib.Variant("a{sv}", data)
+            argv = [hosted.spec["prgname"]] + list(argv)
+            GLib.set_prgname(hosted.spec["prgname"])
+            Gtk.Application.do_before_emit(app, platform)
+            try:
+                if hasattr(app, "host_command"):
+                    return apphost.command_status(*app.host_command(argv, cwd))
+                if app.get_flags() & Gio.ApplicationFlags.HANDLES_COMMAND_LINE:
+                    line = CommandLine(arguments=GLib.Variant("aay", [a.encode() + b"\0" for a in argv]),
+                                       platform_data=platform)
+                    status = app.emit("command-line", line)
+                    return apphost.command_status(status, "".join(line.out))
+                app.activate()
+                return apphost.OK, ""
+            except Exception as e:               # noqa: BLE001 - one app's error is not the host's
+                traceback.print_exc()
+                return apphost.FAILED, "%s: %s" % (hosted.spec["prgname"], e)
+            finally:
+                Gtk.Application.do_after_emit(app, platform)
+
+        # ---- D-Bus ----
+        def on_call(self, _conn, _sender, _path, _iface, method, params, invocation):
+            if method == "Launch":
+                name, argv, cwd, env = params.unpack()
+                # An app may run a modal dialog (a nested main loop) while it
+                # handles the command line; the client must not wait for it
+                # (it would give up after 30 s and start the app again on
+                # its own). So the answer goes out after REPLY_MS at the
+                # latest, as "done".
+                state = {"sent": False}
+
+                def reply(status, message):
+                    if not state["sent"]:
+                        state["sent"] = True
+                        invocation.return_value(GLib.Variant("(is)", (status, message)))
+                    return False
+                guard = GLib.timeout_add(REPLY_MS, reply, apphost.OK, "")
+                self.life.busy()
+                try:
+                    status, message = self.launch(name, argv, cwd, env)
+                finally:
+                    self.life.idle()
+                    if not state["sent"]:
+                        GLib.source_remove(guard)
+                reply(status, message)
+            elif method == "Status":
+                info = {
+                    "pid": GLib.Variant("i", os.getpid()),
+                    "apps": GLib.Variant("as", sorted(self.apps)),
+                    "windows": GLib.Variant("i", self.life.windows),
+                    "launches": GLib.Variant("i", self.launches),
+                    "idle-exit-armed": GLib.Variant("b", self.life.armed),
+                }
+                invocation.return_value(GLib.Variant("(a{sv})", (info,)))
+            else:
+                invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method)
+
+        def run(self):
+            info = Gio.DBusNodeInfo.new_for_xml(apphost.XML)
+            state = {"ok": False}
+
+            def bus_acquired(conn, _name):
+                conn.register_object(apphost.OBJECT_PATH, info.interfaces[0], self.on_call, None, None)
+
+            def acquired(_conn, _name):
+                state["ok"] = True
+
+            def lost(_conn, _name):
+                # Another host has the name (two started at once), or the
+                # bus went away: leave; launches go to the other one.
+                if self.owner:
+                    self.owner = 0
+                    if self.life.windows == 0:
+                        self.loop.quit()
+                    else:
+                        self.life.retiring = True
+
+            self.owner = Gio.bus_own_name(Gio.BusType.SESSION, apphost.BUS_NAME,
+                                          Gio.BusNameOwnerFlags.DO_NOT_QUEUE,
+                                          bus_acquired, acquired, lost)
+            self.life.arm()                     # started but never asked: do not stay
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self.stop)
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, self.stop)
+            self.loop.run()
+            return 0
+
+        def stop(self):
+            """SIGTERM (logging out): each app closes the way it does on its
+            own (Files stops its copies cleanly), then the host ends."""
+            if self.owner:
+                Gio.bus_unown_name(self.owner)
+                self.owner = 0
+            files = self.apps.get("files")
+            if files is not None and hasattr(files.app, "stop_now"):
+                files.app.stop_now()             # closes every window when its copies have stopped
+            else:
+                for top in Gtk.Window.list_toplevels():
+                    top.destroy()
+            self.life.retiring = True
+            if self.life.windows == 0:
+                self.loop.quit()
+            GLib.timeout_add_seconds(5, lambda: (self.loop.quit(), False)[1])
+            return GLib.SOURCE_REMOVE
+
+    return Host().run()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS phone: Music</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1b1b1b;text-decoration:none}a:hover{color:#000}
+.ib{width:44px;height:44px;border:none;border-radius:8px;background:transparent;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.pill{height:44px;padding:0 18px;border-radius:22px;font:inherit;font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px;cursor:pointer}
+.tile{display:block;width:172px}
+.cv{width:172px;height:172px;border-radius:8px;position:relative;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.tt{font-size:15px;font-weight:600;line-height:20px;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ta{font-size:13px;line-height:18px;color:#5d5d5d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tab{height:42px;padding:0 14px;border-radius:21px;font-size:14px;font-weight:500;display:flex;align-items:center;gap:6px}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;font-family:Inter,sans-serif;color:#1b1b1b;background:#f3f3f3">
+
+<div style="position:absolute;top:0;left:0;right:0;height:120px;overflow:hidden">
+<img src="/_blob/fb2ad14a7c7b8b96f3214e577dc97019" alt="" style="position:absolute;left:-60px;top:-60px;width:510px;height:964px;object-fit:cover;filter:blur(40px) saturate(1.3)">
+<div style="position:absolute;inset:0;background:rgba(243,243,243,.9)"></div>
+</div>
+
+<div style="position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;box-sizing:border-box;font-size:14px;font-weight:600">
+<span>10:24</span>
+<div style="position:absolute;left:50%;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#0b0b0b"></div>
+<div style="display:flex;align-items:center;gap:6px">
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h2v-2H2zM6 13h2V8H6zM10 13h2V5h-2zM14 13h1V2h-1z" fill="#1b1b1b"/></svg>
+<svg width="17" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#1b1b1b" stroke-width="1.7" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#1b1b1b"/></svg>
+<span style="font-weight:500">82%</span>
+</div>
+</div>
+
+<div style="position:absolute;top:52px;left:20px;right:12px;display:flex;align-items:flex-start;justify-content:space-between">
+<div>
+<h1 style="margin:0;font-size:30px;line-height:38px;font-weight:700;letter-spacing:-.5px">Albums</h1>
+<div style="font-size:13px;line-height:18px;color:#4a4a4a">24 albums</div>
+</div>
+<div style="display:flex;gap:2px;margin-top:-2px">
+<button class="ib" aria-label="Search music"><svg width="20" height="20" viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.8" cy="7.8" r="5.6" fill="none" stroke="#1b1b1b" stroke-width="1.7"/><path d="M12 12l4 4" stroke="#1b1b1b" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+<button class="ib" aria-label="More"><svg width="4" height="16" viewBox="0 0 4 16" aria-hidden="true"><circle cx="2" cy="2" r="1.6" fill="#1b1b1b"/><circle cx="2" cy="8" r="1.6" fill="#1b1b1b"/><circle cx="2" cy="14" r="1.6" fill="#1b1b1b"/></svg></button>
+</div>
+</div>
+
+<div style="position:absolute;top:132px;left:16px;display:flex;gap:10px">
+<button class="pill" style="border:none;background:#3d6fd6;color:#fff"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.8v10.4L12 7z" fill="#fff"/></svg>Play</button>
+<button class="pill" style="border:1px solid rgba(0,0,0,.1);background:#fff;color:#1b1b1b"><svg width="16" height="14" viewBox="0 0 16 14" aria-hidden="true"><path d="M1 3h3c4 0 5 8 9 8h2M1 11h3c1.6 0 2.6-1.2 3.4-2.6M10 4.6C10.8 3.6 11.7 3 13 3h2M13 1l2 2-2 2M13 9l2 2-2 2" fill="none" stroke="#1b1b1b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Shuffle</button>
+</div>
+
+<div style="position:absolute;top:192px;left:16px;right:16px;display:grid;grid-template-columns:172px 172px;column-gap:14px;row-gap:16px">
+<a href="#" class="tile"><div class="cv" style="background:linear-gradient(135deg,#3D78D1,#5340D2)"><svg width="172" height="172" viewBox="0 0 172 172" aria-hidden="true"><path d="M86 40l30 40-30 38-30-38z" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/><path d="M56 80h60M86 40v78" stroke="#fff" stroke-opacity=".6" stroke-width="2"/><path d="M86 118c-8 12 8 18 0 30" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></svg></div><div class="tt">Paper Skies</div><div class="ta">The Lantern Choir</div></a>
+<a href="#" class="tile"><div class="cv" style="background:linear-gradient(135deg,#27B9A4,#13759F)"><svg width="172" height="172" viewBox="0 0 172 172" aria-hidden="true"><g fill="none" stroke="#fff" stroke-width="2.5" opacity=".85"><circle cx="86" cy="96" r="20"/><circle cx="86" cy="96" r="40" opacity=".7"/><circle cx="86" cy="96" r="60" opacity=".45"/></g></svg></div><div class="tt">Low Tide Radio</div><div class="ta">Marisol Bay</div></a>
+<a href="#" class="tile"><div class="cv" style="background:linear-gradient(135deg,#F79D43,#DC5733)"><svg width="172" height="172" viewBox="0 0 172 172" aria-hidden="true"><g stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".85"><path d="M40 40l-12 24M72 32l-12 24M104 40l-12 24M136 32l-12 24M56 88l-12 24M88 80l-12 24M120 88l-12 24"/></g><rect x="40" y="124" width="92" height="12" rx="6" fill="#fff" opacity=".9"/></svg></div><div class="tt">Monsoon Letters</div><div class="ta">Ardi and the Weekends</div></a>
+<a href="#" class="tile"><div class="cv" style="background:linear-gradient(135deg,#9B72EA,#5A3FCC)"><svg width="172" height="172" viewBox="0 0 172 172" aria-hidden="true"><path d="M104 50a40 40 0 1 0 22 62 34 34 0 0 1-22-62z" fill="#fff" opacity=".9"/><g fill="#fff"><circle cx="44" cy="44" r="2.5"/><circle cx="132" cy="40" r="2"/><circle cx="140" cy="128" r="2.5"/></g></svg></div><div class="tt">Small Hours</div><div class="ta">Nadia Fern</div></a>
+<a href="#" class="tile"><div class="cv" style="background:linear-gradient(135deg,#FBC448,#EE9127)"><svg width="172" height="172" viewBox="0 0 172 172" aria-hidden="true"><circle cx="86" cy="86" r="28" fill="#fff" opacity=".9"/><g stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M86 34v12M86 126v12M34 86h12M126 86h12M49 49l9 9M114 114l9 9M49 123l9-9M114 58l9-9"/></g></svg></div><div class="tt">Kite Season</div><div class="ta">Pelangi Club</div></a>
+<a href="#" class="tile"><div class="cv" style="background:linear-gradient(135deg,#E36FA9,#8C49CE)"><svg width="172" height="172" viewBox="0 0 172 172" aria-hidden="true"><path d="M30 110c20-30 40-30 56 0s36 30 56 0" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M30 80c20-30 40-30 56 0s36 30 56 0" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".55"/></svg></div><div class="tt">Northern Line</div><div class="ta">Echo Harbour</div></a>
+</div>
+
+<div style="position:absolute;left:0;right:0;bottom:0;height:200px;background:linear-gradient(to bottom,rgba(243,243,243,0),#f3f3f3 35%)"></div>
+
+<div style="position:absolute;left:16px;right:16px;top:684px;height:64px;box-sizing:border-box;border-radius:12px;background:#fff;border:1px solid rgba(0,0,0,.08);box-shadow:0 4px 16px rgba(0,0,0,.08);display:flex;align-items:center;gap:8px;padding:0 6px 0 10px;overflow:hidden">
+<a href="#" aria-label="Now playing: Ribbons in the Wind, The Lantern Choir. Open the player and the queue" style="display:flex;align-items:center;gap:12px;flex:1;min-width:0;height:62px">
+<span style="width:44px;height:44px;border-radius:6px;flex:none;background:linear-gradient(135deg,#3D78D1,#5340D2);display:flex;align-items:center;justify-content:center"><svg width="22" height="22" viewBox="0 0 172 172" aria-hidden="true"><path d="M86 30l40 50-40 48-40-48z" fill="none" stroke="#fff" stroke-width="10" stroke-linejoin="round"/></svg></span>
+<span style="min-width:0"><span style="display:block;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Ribbons in the Wind</span><span style="display:block;font-size:13px;color:#5d5d5d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">The Lantern Choir</span></span>
+</a>
+<button onClick="{{play.toggle}}" aria-label="{{play.label}}" style="width:44px;height:44px;flex:none;border:none;border-radius:8px;background:#3d6fd6;display:flex;align-items:center;justify-content:center;cursor:pointer"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="{{play.icon}}" fill="#fff"/></svg></button>
+<button class="ib" aria-label="Next" style="flex:none"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 3v12l8.5-6z" fill="#1b1b1b"/><rect x="13" y="3" width="2" height="12" rx="1" fill="#1b1b1b"/></svg></button>
+<div role="progressbar" aria-label="Song progress" aria-valuenow="38" aria-valuemin="0" aria-valuemax="100" style="position:absolute;left:0;bottom:0;height:3px;width:38%;background:#3d6fd6"></div>
+</div>
+
+<nav aria-label="Music sections" style="position:absolute;left:50%;bottom:34px;transform:translateX(-50%);height:52px;padding:4px;box-sizing:border-box;border-radius:26px;background:rgba(255,255,255,.92);border:1px solid rgba(0,0,0,.08);box-shadow:0 4px 16px rgba(0,0,0,.08);display:flex;gap:2px">
+<a href="#" class="tab">Songs</a>
+<a href="#" class="tab" aria-current="page" style="background:rgba(61,111,214,.14);color:#2c5cd0;font-weight:600">Albums</a>
+<a href="#" class="tab">Artists</a>
+<a href="#" class="tab" aria-label="Queue, 12 songs">Queue</a>
+</nav>
+
+<div style="position:absolute;bottom:9px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(27,27,27,.55)" aria-hidden="true"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { playing: true };
+  }
+  renderVals() {
+    const on = this.state.playing;
+    return {
+      play: {
+        label: on ? 'Pause' : 'Play',
+        icon: on ? 'M3.5 2h3v12h-3zM9.5 2h3v12h-3z' : 'M4 1.8v12.4L14 8z',
+        toggle: () => this.setState({ playing: !on })
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

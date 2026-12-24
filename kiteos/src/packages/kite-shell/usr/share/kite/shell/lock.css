@@ -1,0 +1,310 @@
+/* KiteOS lock screen and login screen: one look for both (kitelock/ui.py).
+ *
+ * The large clock stands on the wallpaper itself. The sign-in is a card of
+ * glass on the frosted wallpaper, which keeps its own light: a round picture,
+ * the name, one text box with the arrow inside its right end, a line for a
+ * message or the Caps Lock hint, a line for a finger or a face. The clock's
+ * line, the corners and what is playing are glass, too. On a light picture the
+ * glass is light with dark words (.glass-light), on a dark one dark with white
+ * words (.glass-dark): every word has 4.5 : 1 on every picture
+ * (tests/shell/test_lock_logic.py measures it). The accent comes from the theme
+ * (@theme_selected_bg_color: the lock screen's from the wallpaper, the login
+ * screen's from /var/lib/kite/login-accent.css). Shapes follow docs/DESKTOP2.md
+ * (corners by size): the card 16 px, a corner's tray 8 px, the 36 px text box
+ * and buttons 5 px, the 28 px arrow and finger button 4 px, a person's picture
+ * round. The large clock is white on a dark picture (.on-dark) and dark on a
+ * light one (.on-light).
+ */
+
+@define-color kl_ink #1b1b1b;
+@define-color kl_on #ffffff;
+@define-color kl_light rgba(248, 250, 253, 0.76);
+@define-color kl_light_tray rgba(248, 250, 253, 0.66);
+@define-color kl_light_edge rgba(255, 255, 255, 0.62);
+@define-color kl_light_error #a3160c;
+@define-color kl_dark rgba(26, 29, 36, 0.76);
+@define-color kl_dark_tray rgba(26, 29, 36, 0.66);
+@define-color kl_dark_edge rgba(255, 255, 255, 0.13);
+@define-color kl_error #ffb4ab;
+
+.kl-window { background-color: #1b2a3a; }
+.kl-screen { font-family: Inter, sans-serif; }
+
+/* ---- the large clock, over the sharp picture ---- */
+.kl-clock { margin-top: 68px; }
+.kl-time { font-size: 92pt; font-weight: 500; letter-spacing: -4px; }
+.kl-date { font-size: 17pt; font-weight: 500; margin-top: -8px; }
+.kl-hint { font-size: 10pt; font-weight: 500; margin-top: 24px; }
+
+.kl-screen.on-dark .kl-time,
+.kl-screen.on-dark .kl-date,
+.kl-screen.on-dark .kl-hint {
+    color: #ffffff;
+    text-shadow: 0 1px 12px rgba(0, 0, 0, 0.45);
+}
+.kl-screen.on-light .kl-time,
+.kl-screen.on-light .kl-date,
+.kl-screen.on-light .kl-hint {
+    color: @kl_ink;
+    text-shadow: 0 1px 12px rgba(255, 255, 255, 0.60);
+}
+
+/* ---- the sign-in: a card of glass on the frosted picture ---- */
+.kl-small-clock {
+    font-size: 11pt;
+    font-weight: 600;
+    margin-top: 22px;
+    padding: 5px 16px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+}
+.kl-middle { margin-bottom: 28px; }          /* a little above the middle, as Windows */
+.kl-card {
+    padding: 20px 36px 26px;
+    border-radius: 16px;
+    border: 1px solid transparent;
+    box-shadow: 0 18px 48px rgba(10, 16, 32, 0.20), 0 2px 8px rgba(10, 16, 32, 0.12);
+}
+.kl-name { font-size: 18pt; font-weight: 600; margin: 2px 0 18px; }
+.kl-prompts .kl-name { margin-bottom: 3px; }
+
+.glass-light .kl-card { background-color: @kl_light; border-color: @kl_light_edge; }
+.glass-dark .kl-card { background-color: @kl_dark; border-color: @kl_dark_edge; }
+.glass-light .kl-small-clock, .glass-light .kl-corner.has-items, .glass-light .kl-tray, .glass-light .kl-media-row {
+    background-color: @kl_light_tray; border-color: @kl_light_edge;
+}
+.glass-dark .kl-small-clock, .glass-dark .kl-corner.has-items, .glass-dark .kl-tray, .glass-dark .kl-media-row {
+    background-color: @kl_dark_tray; border-color: @kl_dark_edge;
+}
+.glass-light .kl-small-clock, .glass-light .kl-card label, .glass-light .kl-card image,
+.glass-light .kl-corner label, .glass-light .kl-corner image,
+.glass-light .kl-media, .glass-light .kl-media label, .glass-light .kl-media image { color: @kl_ink; }
+.glass-dark .kl-small-clock, .glass-dark .kl-card label, .glass-dark .kl-card image,
+.glass-dark .kl-corner label, .glass-dark .kl-corner image,
+.glass-dark .kl-media, .glass-dark .kl-media label, .glass-dark .kl-media image { color: @kl_on; }
+
+/* The box: its bottom edge is the accent while it has the keyboard, cut by the
+   round corners as in Windows 11 (a background under a transparent edge: the box
+   does not change size). Room on the right for the arrow inside it. */
+entry.kl-entry {
+    min-height: 34px;                /* 36 with its 1 px line */
+    padding: 0 44px 0 12px;
+    border-radius: 5px;              /* 36 px */
+    border: 1px solid transparent;
+    background-image: none;
+    box-shadow: none;
+    text-shadow: none;
+    transition: background-color 120ms ease-out;
+}
+.glass-light entry.kl-entry { background-color: rgba(255, 255, 255, 0.82); border-color: rgba(0, 0, 0, 0.16); color: @kl_ink; caret-color: @kl_ink; }
+.glass-dark entry.kl-entry { background-color: rgba(255, 255, 255, 0.10); border-color: rgba(255, 255, 255, 0.20); color: @kl_on; caret-color: @kl_on; }
+.kl-screen entry.kl-entry:focus {
+    border-bottom-color: transparent;
+    box-shadow: none;
+    background-image: linear-gradient(to top, @theme_selected_bg_color 2px, transparent 2px);
+    background-origin: border-box;
+    background-clip: border-box;
+}
+.glass-light entry.kl-entry:focus { background-color: #ffffff; }
+entry.kl-entry:disabled { opacity: 0.6; }
+entry.kl-entry selection { background-color: @theme_selected_bg_color; color: @theme_selected_fg_color; }
+.kl-card label.kl-placeholder { margin-left: 13px; }
+.glass-light .kl-card label.kl-placeholder { color: alpha(@kl_ink, 0.70); }
+.glass-dark .kl-card label.kl-placeholder { color: alpha(@kl_on, 0.78); }
+
+/* The arrow, inside the right end of the box. */
+button.kl-go {
+    min-width: 28px;
+    min-height: 28px;
+    margin-right: 4px;
+    padding: 0;
+    border-radius: 4px;              /* 28 px */
+    border: none;
+    background-image: none;
+    background-color: transparent;
+    box-shadow: none;
+    text-shadow: none;
+    -gtk-icon-shadow: none;
+    transition: background-color 120ms ease-out;
+}
+.glass-light button.kl-go:hover { background-color: rgba(0, 0, 0, 0.06); }
+.glass-light button.kl-go:active { background-color: rgba(0, 0, 0, 0.09); }
+.glass-dark button.kl-go:hover { background-color: rgba(255, 255, 255, 0.10); }
+.glass-dark button.kl-go:active { background-color: rgba(255, 255, 255, 0.06); }
+button.kl-go:disabled { opacity: 0.5; }
+
+/* The plain button that takes the box's place ("Sign in", "Restart"). */
+button.kl-pill.accent {
+    min-height: 34px;
+    border-radius: 5px;
+    border: 1px solid transparent;   /* as tall as the box */
+    background-image: none;
+    background-color: @theme_selected_bg_color;
+    color: @theme_selected_fg_color;
+    box-shadow: none;
+    text-shadow: none;
+    padding: 0 26px;
+    font-weight: 600;
+}
+button.kl-pill.accent:hover { background-color: shade(@theme_selected_bg_color, 1.08); }
+button.kl-pill.accent:active { background-color: shade(@theme_selected_bg_color, 0.92); }
+button.kl-pill.accent:disabled { opacity: 0.5; }
+.kl-screen .kl-card button.kl-pill.accent label { color: @theme_selected_fg_color; }
+
+/* The two lines under the box (their height is kept in Card.keep_room). */
+.kl-status { margin-top: 12px; margin-bottom: -4px; }
+.kl-message { font-size: 10pt; font-weight: 500; }
+.glass-light .kl-card .kl-message.error { color: @kl_light_error; font-weight: 600; }
+.glass-dark .kl-card .kl-message.error { color: @kl_error; font-weight: 600; }
+/* What the box asks for when it is not the password ("Code"), above it. */
+.kl-card .kl-prompt { font-size: 9pt; font-weight: 600; margin-left: 2px; }
+/* A finger or a face: the words, then a small hint; "Try again" is a link. */
+.kl-card .kl-signin-text { font-size: 10pt; font-weight: 500; }
+.kl-card .kl-signin-hint { font-size: 9pt; }
+.glass-light .kl-card .kl-signin-hint link { color: @kl_ink; font-weight: 600; }
+.glass-dark .kl-card .kl-signin-hint link { color: @kl_on; font-weight: 600; }
+.kl-card .kl-signin-hint link:focus { background-color: alpha(currentColor, 0.12); }
+
+/* Its picture in a small square button (4 px corners). Waiting: an accent
+   ring, the picture breathes (only while the reader or the camera looks,
+   ten seconds at most). Failed: a button that tries again when clicked. */
+button.kl-signin {
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0;
+    border-radius: 4px;
+    border: 1px solid alpha(currentColor, 0.20);
+    background-image: none;
+    background-color: alpha(currentColor, 0.08);
+    box-shadow: none;
+    -gtk-icon-shadow: none;
+    transition: background-color 120ms ease-out;
+}
+.glass-light button.kl-signin { color: @kl_ink; }
+.glass-dark button.kl-signin { color: @kl_on; }
+.kl-screen button.kl-signin.waiting { border-color: @theme_selected_bg_color; box-shadow: 0 0 0 1px @theme_selected_bg_color; }
+button.kl-signin.waiting image { animation: kl-breathe 1400ms ease-in-out infinite; }
+button.kl-signin.failed:hover { background-color: alpha(currentColor, 0.16); }
+@keyframes kl-breathe { 0% { opacity: 1; } 50% { opacity: 0.45; } 100% { opacity: 1; } }
+
+/* ---- the corners: one tray of glass for each, not a chip for each button
+   (Microsoft: no see-through panels side by side); 36 px buttons with their
+   words, a tint on hover; the battery and the network plain ---- */
+.kl-corner { margin: 20px; border: 1px solid transparent; border-radius: 10px; padding: 4px; }
+/* the login page's bottom left: two trays, the people floating above Accessibility */
+.kl-tray { border: 1px solid transparent; border-radius: 10px; padding: 4px; }
+.kl-screen .kl-corner.kl-stack { background-color: transparent; border-color: transparent; padding: 0; border-width: 0; }
+button.kl-pill,
+button.kl-round,
+.kl-chip,
+.kl-status-icon {
+    min-height: 34px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    background-image: none;
+    background-color: transparent;
+    box-shadow: none;
+    text-shadow: none;
+    -gtk-icon-shadow: none;
+    transition: background-color 120ms ease-out;
+}
+button.kl-round { min-width: 34px; padding: 0; }
+button.kl-pill { padding: 0 12px; font-weight: 500; }
+.glass-light .kl-corner button:hover, .glass-light .kl-corner button.kl-pill.kl-on { background-color: rgba(0, 0, 0, 0.07); }
+.glass-light .kl-corner button:active { background-color: rgba(0, 0, 0, 0.11); }
+.glass-dark .kl-corner button:hover, .glass-dark .kl-corner button.kl-pill.kl-on { background-color: rgba(255, 255, 255, 0.10); }
+.glass-dark .kl-corner button:active { background-color: rgba(255, 255, 255, 0.06); }
+/* (.kl-on: the Keyboard button while the on-screen keyboard is up, kitelock/keyboard.py) */
+.kl-chip { padding: 0 8px; font-size: 10pt; font-weight: 600; }
+.kl-status-icon { min-width: 34px; }
+
+/* The keyboard's place (Tab, the arrow keys): a ring inside the tray, in the
+   colour of the words. GTK 3 draws it only once the keyboard has been used. */
+button.kl-pill:focus,
+button.kl-round:focus,
+button.kl-person:focus {
+    outline-color: @kl_on;
+    outline-style: solid;
+    outline-width: 2px;
+    outline-offset: -2px;
+    -gtk-outline-radius: 5px;
+}
+.glass-light button:focus { outline-color: @kl_ink; }
+popover.kl-menu button:focus {
+    outline-color: @theme_selected_bg_color;
+    outline-style: solid;
+    outline-width: 2px;
+    outline-offset: 1px;
+    -gtk-outline-radius: 5px;
+}
+
+/* ---- the login screen's people, bottom left, as Windows 11 ---- */
+button.kl-person {
+    min-height: 40px;
+    min-width: 200px;
+    padding: 0 12px 0 6px;
+    border-radius: 5px;
+    border: 1px solid transparent;
+    background-image: none;
+    background-color: transparent;
+    box-shadow: none;
+    text-shadow: none;
+    font-weight: 500;
+    transition: background-color 120ms ease-out;
+}
+.glass-light button.kl-person:checked { background-color: rgba(0, 0, 0, 0.08); }
+.glass-dark button.kl-person:checked { background-color: rgba(255, 255, 255, 0.13); }
+
+/* ---- the session chooser's list ---- */
+popover.kl-menu { border-radius: 8px; border: 1px solid rgba(0, 0, 0, 0.12); padding: 6px; background-color: #ffffff; }
+popover.kl-menu modelbutton, popover.kl-menu button {
+    min-height: 34px;
+    padding: 0 12px;
+    border-radius: 4px;
+    border: none;
+    background-image: none;
+    background-color: transparent;
+    color: @kl_ink;
+    box-shadow: none;
+}
+popover.kl-menu button:hover { background-color: rgba(0, 0, 0, 0.06); }
+popover.kl-menu button:checked { background-color: alpha(@theme_selected_bg_color, 0.16); font-weight: 600; }
+popover.kl-menu label, popover.kl-menu button label, popover.kl-menu button image { color: @kl_ink; text-shadow: none; }
+
+/* ---- what is playing, at the bottom middle on both stages: glass as the
+   corners', 8 px corners as every card; the cover 56 px with 7 px corners
+   (drawn); the buttons as the corner buttons, round ---- */
+.kl-media-row {
+    padding: 10px 12px 10px 10px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
+}
+.kl-media .kl-media-app { font-size: 8.5pt; font-weight: 500; }
+.kl-media .kl-media-title { font-size: 10.5pt; font-weight: 600; }
+.kl-media .kl-media-artist { font-size: 9.5pt; }
+button.kl-media-button { border-radius: 999px; }
+.glass-light button.kl-media-button:hover { background-color: rgba(0, 0, 0, 0.07); }
+.glass-dark button.kl-media-button:hover { background-color: rgba(255, 255, 255, 0.10); }
+button.kl-media-button image { -gtk-icon-shadow: none; }
+button.kl-media-button:disabled { opacity: 0.4; }
+button.kl-media-button:focus {
+    outline-color: @kl_on;
+    outline-style: solid;
+    outline-width: 2px;
+    outline-offset: 1px;
+    -gtk-outline-radius: 999px;
+}
+.glass-light button.kl-media-button:focus { outline-color: @kl_ink; }
+
+/* ---- Accessibility > High contrast (the login page's): no glass, lines all round ---- */
+.kl-contrast.glass-light .kl-card, .kl-contrast.glass-light .kl-small-clock, .kl-contrast.glass-light .kl-corner.has-items, .kl-contrast.glass-light .kl-tray {
+    background-color: #ffffff; border: 2px solid #000000;
+}
+.kl-contrast.glass-dark .kl-card, .kl-contrast.glass-dark .kl-small-clock, .kl-contrast.glass-dark .kl-corner.has-items, .kl-contrast.glass-dark .kl-tray {
+    background-color: #000000; border: 2px solid #ffffff;
+}
+.kl-contrast.glass-light entry.kl-entry { border-color: #000000; }
+.kl-contrast.glass-dark entry.kl-entry { border-color: #ffffff; background-color: #000000; }
+.kl-contrast.glass-light label.kl-placeholder { color: #000000; }
+.kl-contrast.glass-dark label.kl-placeholder { color: #ffffff; }

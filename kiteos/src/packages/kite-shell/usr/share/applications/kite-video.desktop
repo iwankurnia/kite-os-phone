@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Video
+GenericName=Video Player
+Comment=Watch videos, with subtitles
+Exec=kite-video %f
+Icon=kite-video
+Terminal=false
+StartupNotify=true
+StartupWMClass=kite-video
+Categories=AudioVideo;Video;Player;
+Keywords=movie;film;player;mp4;mkv;subtitles;
+MimeType=video/mp4;video/x-m4v;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/avi;video/mpeg;video/mp2t;video/vnd.dlna.mpeg-tts;video/ogg;video/x-ogm+ogg;video/3gpp;video/3gpp2;video/x-flv;video/x-ms-wmv;video/x-ms-asf;video/dv;

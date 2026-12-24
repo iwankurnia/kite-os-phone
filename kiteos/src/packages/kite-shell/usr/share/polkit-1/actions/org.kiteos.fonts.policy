@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Font Viewer's "Install for all users" and "Uninstall" for those fonts
+     (kite-font-install: font files into /usr/local/share/fonts/kite, or
+     out of it; nothing else). An administrator's password, remembered for
+     a few minutes, so that several fonts in a row ask once. -->
+<policyconfig>
+  <vendor>KiteOS</vendor>
+  <action id="org.kiteos.fonts">
+    <description>Install or remove fonts for every account</description>
+    <message>Installing fonts for everyone on this computer needs your password</message>
+    <icon_name>dialog-password</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/kite/kite-font-install</annotate>
+  </action>
+</policyconfig>

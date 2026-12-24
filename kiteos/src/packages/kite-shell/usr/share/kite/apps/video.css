@@ -1,0 +1,37 @@
+/* KiteOS Video (kite-video). Shapes and steps as kite-ui.css: the floating
+ * control card 8 px, its buttons the toolkit's (kite-round, 4 to 5 px); the
+ * seek and volume sliders keep the toolkit's pill track and round thumb.
+ * The card takes the theme's surface, so it is light in light mode and dark
+ * in dark mode; the picture area is black in every mode. */
+.kite-video-area { background-color: #000000; }
+.kite-video-controls {
+    margin: 0 16px 16px 16px;
+    padding: 6px 10px 6px 10px;
+    border-radius: 8px;
+    background-color: alpha(@theme_base_color, 0.96);
+    border: 1px solid alpha(@theme_fg_color, 0.10);
+    box-shadow: 0 2px 8px alpha(black, 0.28);
+}
+.kite-video-time { font-feature-settings: "tnum"; font-size: 9pt; color: alpha(@theme_fg_color, 0.72); min-width: 44px; }
+.kite-video-controls scale.kite-video-seek { margin: 0 4px; }
+.kite-video-controls scale.kite-video-volume { min-width: 96px; }
+/* Subtitles: white with a soft dark outline and a faint shadow, readable on
+ * any picture without a box over it (size set by the window's height). */
+label.kite-subtitle {
+    color: #ffffff;
+    font-weight: 600;
+    text-shadow: 0 0 2px black, 1px 1px 1px black, -1px -1px 1px black, 1px -1px 1px black,
+                 -1px 1px 1px black, 0 2px 4px alpha(black, 0.8);
+}
+/* "Resumed at 12:34 · Start over": a small pill over the picture's top. */
+.kite-video-chip {
+    margin-top: 16px;
+    padding: 2px 4px 2px 14px;
+    border-radius: 999px;
+    background-color: alpha(@theme_base_color, 0.94);
+    border: 1px solid alpha(@theme_fg_color, 0.10);
+}
+.kite-video-chip button { border-radius: 999px; }
+.kite-video-empty { background-color: @theme_bg_color; }
+/* Track menus: room between a long track name and its radio. */
+popover.kite-video-menu modelbutton radio { margin-left: 16px; }

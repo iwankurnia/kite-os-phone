@@ -1,0 +1,111 @@
+/* The shell's system dialogs (kiteshell/sysdialog.py): the power button's
+ * choices and NetworkManager's password prompts. A card in the middle of a
+ * dimmed screen; loaded by sysdialog.py the first time one opens.
+ *
+ * Shapes as docs/DESKTOP2.md: the card 12 px (a large surface, like the lock
+ * card), buttons and fields 36 px high with 5 px corners, the power tiles
+ * 88 px with 8 px (as Start's tiles). Colours from the theme only.
+ */
+
+window.kite-dialog-window { background-color: alpha(black, 0.32); }
+
+.kite-dialog-card {
+    padding: 24px;
+    border-radius: 12px;
+    border: 1px solid @borders;
+    background-color: @theme_bg_color;
+    color: @theme_fg_color;
+    font-family: Inter, sans-serif;
+    font-size: 10pt;
+    box-shadow: 0 8px 28px alpha(black, 0.22), 0 2px 6px alpha(black, 0.12);
+    margin: 32px;
+}
+.kite-dialog-card.kite-secret-dialog { min-width: 360px; }
+
+.kite-dialog-title { font-size: 15pt; font-weight: 600; }
+.kite-dialog-sub { color: alpha(@theme_fg_color, 0.62); }
+.kite-dialog-icon { color: @theme_selected_bg_color; margin-top: 4px; }
+.kite-dialog-caption { font-size: 9pt; color: alpha(@theme_fg_color, 0.72); margin-bottom: 2px; }
+
+/* Buttons: rounded rectangles; the main one in the accent. */
+button.kite-dialog-button {
+    min-height: 36px;
+    padding: 0 16px;
+    border-radius: 5px;
+    border: 1px solid @borders;
+    background-image: none;
+    background-color: alpha(@theme_fg_color, 0.04);
+    color: @theme_fg_color;
+    box-shadow: none;
+}
+button.kite-dialog-button:hover { background-color: alpha(@theme_fg_color, 0.08); }
+button.kite-dialog-button:active { background-color: alpha(@theme_fg_color, 0.12); }
+button.kite-dialog-button.accent {
+    border-color: transparent;
+    background-color: @theme_selected_bg_color;
+    color: @theme_selected_fg_color;
+    font-weight: 600;
+}
+button.kite-dialog-button.accent:hover { background-color: shade(@theme_selected_bg_color, 1.08); }
+button.kite-dialog-button.accent:active { background-color: shade(@theme_selected_bg_color, 0.92); }
+/* Switched off, an accent button is a plain grey one, as kite-ui.css's and
+ * Windows 11's (a half-faded accent reads as a glitch, worst on dark). */
+button.kite-dialog-button.accent:disabled {
+    opacity: 1;
+    background-color: alpha(@theme_fg_color, 0.06);
+    color: alpha(@theme_fg_color, 0.40);
+}
+button.kite-dialog-button.accent:disabled label { color: alpha(@theme_fg_color, 0.40); }
+button.kite-dialog-button.kite-dialog-link {
+    border-color: transparent;
+    background-color: transparent;
+    padding: 0 10px;
+}
+button.kite-dialog-button.kite-dialog-link:hover { background-color: alpha(@theme_fg_color, 0.06); }
+
+/* Fields */
+entry.kite-dialog-entry {
+    min-height: 34px;
+    padding: 0 10px;
+    border-radius: 5px;
+    border: 1px solid @borders;
+    border-bottom-color: alpha(@theme_fg_color, 0.45);
+    background-image: none;
+    background-color: @theme_base_color;
+    box-shadow: none;
+}
+entry.kite-dialog-entry:focus {
+    border-color: @borders;
+    border-bottom-color: transparent;
+    box-shadow: none;
+    background-image: linear-gradient(to top, @theme_selected_bg_color 2px, transparent 2px);
+    background-origin: border-box;
+    background-clip: border-box;
+}
+
+/* The power choices: square tiles, icon over the label. */
+button.kite-power-tile {
+    min-width: 88px;
+    min-height: 88px;
+    padding: 0 4px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background-image: none;
+    background-color: alpha(@theme_fg_color, 0.04);
+    color: @theme_fg_color;
+    box-shadow: none;
+}
+button.kite-power-tile:hover { background-color: alpha(@theme_fg_color, 0.08); }
+button.kite-power-tile:active { background-color: alpha(@theme_fg_color, 0.12); }
+button.kite-power-tile:focus { border-color: @theme_selected_bg_color; }
+button.kite-power-tile image { color: @theme_fg_color; }
+
+/* Super+P (kiteshell/project.py): the power tiles, wide enough for "Second
+ * screen only"; the way the screens are used now has the accent. */
+button.kite-power-tile.kite-project-tile { min-width: 140px; }
+button.kite-power-tile.kite-project-tile.current { background-color: alpha(@theme_selected_bg_color, 0.16); }
+button.kite-power-tile.kite-project-tile.current image { color: @theme_selected_bg_color; }
+button.kite-power-tile.kite-project-tile.current label { font-weight: 600; }
+/* PC screen only, while the lid is closed */
+button.kite-power-tile.kite-project-tile:disabled label,
+button.kite-power-tile.kite-project-tile:disabled image { color: alpha(@theme_fg_color, 0.36); }

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Lock the screen now. Returns 0 once the screen is covered (so that
+# kite-powerd can hold the sleep back until then), at once when it is locked
+# already, and 1 when it could not be locked. See kite-lock --help.
+exec /usr/lib/kite/shell/kite-lock "$@"

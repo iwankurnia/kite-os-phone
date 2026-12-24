@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS phone: Incoming call</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#fff;text-decoration:none}a:hover{color:#fff}
+.soft{border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.12);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+@keyframes ring{from{transform:scale(1);opacity:.55}to{transform:scale(1.5);opacity:0}}
+@media (prefers-reduced-motion: reduce){.pulse{animation:none!important}}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;font-family:Inter,sans-serif;color:#fff;background:#16123a">
+<img src="/_blob/08b2b0c2de644dfc1aaac87e19edcdf4" alt="" style="position:absolute;inset:-60px;width:510px;height:964px;object-fit:cover;filter:blur(36px) saturate(1.3)">
+<div style="position:absolute;inset:0;background:rgba(10,12,30,.35)"></div>
+
+<div style="position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;box-sizing:border-box;font-size:14px;font-weight:600">
+<span>10:24</span>
+<div style="position:absolute;left:50%;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#000"></div>
+<div style="display:flex;align-items:center;gap:6px">
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h2v-2H2zM6 13h2V8H6zM10 13h2V5h-2zM14 13h1V2h-1z" fill="#fff"/></svg>
+<svg width="17" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#fff"/></svg>
+<svg width="24" height="14" viewBox="0 0 24 14" aria-hidden="true"><rect x="1" y="1.5" width="19" height="11" rx="3" fill="none" stroke="#fff" stroke-width="1.4"/><rect x="3" y="3.5" width="12.5" height="7" rx="1.5" fill="#fff"/><rect x="21" y="5" width="2" height="4" rx="1" fill="#fff"/></svg>
+<span style="font-weight:500">82%</span>
+</div>
+</div>
+
+<div style="position:absolute;top:96px;left:0;right:0;display:flex;flex-direction:column;align-items:center;text-align:center">
+<div style="font-size:14px;color:rgba(255,255,255,.8)">Incoming call · Mobile</div>
+<div style="position:relative;width:120px;height:120px;margin-top:36px">
+<span class="pulse" style="position:absolute;inset:0;border-radius:50%;border:2px solid rgba(255,255,255,.5);animation:ring 1.6s ease-out infinite"></span>
+<span style="position:absolute;inset:0;border-radius:50%;background:linear-gradient(135deg,#E36FA9,#8C49CE);display:flex;align-items:center;justify-content:center;font-size:48px;font-weight:600">R</span>
+</div>
+<div style="font-size:34px;font-weight:600;margin-top:24px;letter-spacing:-.5px">Rina</div>
+<div style="font-size:15px;color:rgba(255,255,255,.8);margin-top:6px">Answers go to Buds Pro</div>
+</div>
+
+<div style="position:absolute;top:520px;left:0;right:0;display:flex;justify-content:center;gap:12px">
+<button class="soft" style="height:44px;padding:0 18px;border-radius:22px;color:#fff;font:inherit;font-size:14px;font-weight:500;display:flex;align-items:center;gap:8px"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h9A1.5 1.5 0 0 1 14 3.5v6a1.5 1.5 0 0 1-1.5 1.5H7l-3.5 3v-3A1.5 1.5 0 0 1 2 9.5z" fill="none" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>Message</button>
+<button class="soft" style="height:44px;padding:0 18px;border-radius:22px;color:#fff;font:inherit;font-size:14px;font-weight:500;display:flex;align-items:center;gap:8px"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8.5" r="5.5" fill="none" stroke="#fff" stroke-width="1.4"/><path d="M8 5.5v3l2 1.5" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></svg>Remind me</button>
+</div>
+
+<div style="position:absolute;bottom:72px;left:40px;right:40px;display:flex;justify-content:space-between">
+<div style="display:flex;flex-direction:column;align-items:center;gap:10px;font-size:13px">
+<button aria-label="Decline" style="width:72px;height:72px;border-radius:50%;border:none;background:#c42b1c;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(196,43,28,.45)"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true" style="transform:rotate(135deg)"><path d="M10.2 4.5l2.4 5.4-2.6 2a14 14 0 0 0 8 8l2-2.6 5.4 2.4-.8 4.2c-.2 1-1.1 1.6-2.1 1.5C12.7 24.6 5.4 17.3 4.6 7.5c-.1-1 .6-1.9 1.5-2.1z" fill="#fff"/></svg></button>
+<span>Decline</span>
+</div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:10px;font-size:13px">
+<a href="InCall.dc.html" aria-label="Answer" style="width:72px;height:72px;border-radius:50%;background:#107c41;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(16,124,65,.45)"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M10.2 4.5l2.4 5.4-2.6 2a14 14 0 0 0 8 8l2-2.6 5.4 2.4-.8 4.2c-.2 1-1.1 1.6-2.1 1.5C12.7 24.6 5.4 17.3 4.6 7.5c-.1-1 .6-1.9 1.5-2.1z" fill="#fff"/></svg></a>
+<span>Answer</span>
+</div>
+</div>
+
+<div style="position:absolute;bottom:9px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(255,255,255,.7)" aria-hidden="true"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

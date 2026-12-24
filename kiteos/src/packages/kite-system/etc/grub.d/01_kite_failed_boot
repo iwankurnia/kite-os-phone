@@ -1,0 +1,54 @@
+#!/bin/sh
+# KiteOS (kite-system): show the GRUB menu after a boot that did not finish.
+#
+# Debian's GRUB already reads a "recordfail" flag from grubenv (00_header:
+# recordfail=1 gives the menu for GRUB_RECORDFAIL_TIMEOUT seconds, KiteOS: 5,
+# instead of the hidden 1 second), and grub-common.service clears it once the
+# system reached multi-user.target or resumed from hibernation. What Debian
+# leaves out (its quick_boot is off) is setting the flag. This adds that: the
+# grub.cfg it writes sets recordfail=1 in grubenv at every boot, after
+# 00_header has read the old value, the way Ubuntu does it. If a boot never
+# gets as far as clearing it (a freeze, a kernel panic, the power cut), the
+# next boot shows the menu.
+#
+# GRUB can only write grubenv on a plain ext2/3/4 or FAT file system (not
+# LVM, RAID, an encrypted disk or btrfs): elsewhere this writes nothing and
+# the menu stays hidden as before.
+#
+# Costs: one 1 KiB write by GRUB per boot, and grub-common.service's own one
+# to clear it (Debian's, there already). Nothing runs once the system is up.
+set -e
+
+GRUBDIR=${KITE_GRUBDIR:-/boot/grub}
+probe=${grub_probe:-grub-probe}
+
+writable() {
+    abstractions=$("$probe" --target=abstraction "$GRUBDIR" 2>/dev/null) || return 1
+    for a in $abstractions; do
+        case $a in
+            diskfilter|lvm|cryptodisk|raid*|mdraid*) return 1 ;;
+        esac
+    done
+    fs=$("$probe" --target=fs "$GRUBDIR" 2>/dev/null) || return 1
+    case $fs in
+        ext2|fat) return 0 ;;
+    esac
+    return 1
+}
+
+if ! writable; then
+    echo "# kite-failed-boot 1: grubenv is not writable by GRUB here; menu after a failed boot is off"
+    exit 0
+fi
+
+cat <<'GRUBCFG'
+# kite-failed-boot 1: mark this boot as not finished yet; grub-common.service
+# clears the mark once the system is up. A next boot that still finds it
+# shows the menu (GRUB_RECORDFAIL_TIMEOUT).
+if [ -n "${have_grubenv}" ]; then
+  if [ -z "${boot_once}" ]; then
+    set recordfail=1
+    save_env recordfail
+  fi
+fi
+GRUBCFG

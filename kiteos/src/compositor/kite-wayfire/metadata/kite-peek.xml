@@ -1,0 +1,58 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-peek">
+		<_short>KiteOS taskbar previews</_short>
+		<_long>The pop-up above a taskbar button with a live preview of each of the app's windows, shown and hidden by the shell over IPC (kite-peek/show, kite-peek/hide). Resting on a preview peeks at its window.</_long>
+		<category>Desktop</category>
+		<option name="card_color" type="color">
+			<_short>Card colour</_short>
+			<_long>The pop-up's background; a hovered tile is a little darker.</_long>
+			<default>#ECECECFF</default>
+		</option>
+		<option name="text_color" type="color">
+			<_short>Title colour</_short>
+			<_long>The windows' titles and the close button's cross.</_long>
+			<default>#1B1B1BFF</default>
+		</option>
+		<option name="font" type="string">
+			<_short>Title font</_short>
+			<_long>The font of the titles, as Pango writes it (family and size in points).</_long>
+			<default>Inter 10</default>
+		</option>
+		<option name="preview_height" type="int">
+			<_short>Preview height</_short>
+			<_long>Every preview is this high; previews shrink only when the screen is too narrow for all of them.</_long>
+			<default>120</default>
+			<min>40</min>
+			<max>400</max>
+		</option>
+		<option name="preview_min_width" type="int">
+			<_short>Narrowest preview</_short>
+			<_long>The preview's width follows the window's shape between this and the widest.</_long>
+			<default>160</default>
+			<min>40</min>
+			<max>600</max>
+		</option>
+		<option name="preview_max_width" type="int">
+			<_short>Widest preview</_short>
+			<_long>See the narrowest.</_long>
+			<default>264</default>
+			<min>40</min>
+			<max>800</max>
+		</option>
+		<option name="hide_delay" type="int">
+			<_short>Grace time before hiding</_short>
+			<_long>Milliseconds the pop-up stays after the pointer has left the button and the card.</_long>
+			<default>300</default>
+			<min>0</min>
+			<max>2000</max>
+		</option>
+		<option name="peek_delay" type="int">
+			<_short>Delay before peeking</_short>
+			<_long>Milliseconds the pointer rests on a preview before its window is shown in front of the others.</_long>
+			<default>300</default>
+			<min>0</min>
+			<max>2000</max>
+		</option>
+	</plugin>
+</wayfire>

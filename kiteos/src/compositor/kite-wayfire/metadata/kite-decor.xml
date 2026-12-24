@@ -1,0 +1,50 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-decor">
+		<_short>KiteOS title bars</_short>
+		<_long>A title bar with Windows 11 caption buttons and a thin frame for windows that do not draw their own. Light by default; the shell writes dark colours in dark and mixed mode, and hover fills and the shadow follow the bar colour.</_long>
+		<category>Effects</category>
+		<option name="font" type="string">
+			<_short>Title font</_short>
+			<_long>The font of the title, as Pango writes it (family and size in points).</_long>
+			<default>Inter 10</default>
+		</option>
+		<option name="title_height" type="int">
+			<_short>Title bar height</_short>
+			<_long>The height of the title bar and its buttons, in pixels.</_long>
+			<default>32</default>
+			<min>24</min>
+			<max>64</max>
+		</option>
+		<option name="active_color" type="color">
+			<_short>Bar colour</_short>
+			<_long>The bar of the focused window.</_long>
+			<default>#F3F3F3FF</default>
+		</option>
+		<option name="inactive_color" type="color">
+			<_short>Bar colour, unfocused</_short>
+			<_long>The bar of the other windows.</_long>
+			<default>#FAFAFAFF</default>
+		</option>
+		<option name="text_color" type="color">
+			<_short>Title colour</_short>
+			<_long>The title and the button glyphs of the focused window.</_long>
+			<default>#1B1B1BFF</default>
+		</option>
+		<option name="inactive_text_color" type="color">
+			<_short>Title colour, unfocused</_short>
+			<_long>The title and the button glyphs of the other windows.</_long>
+			<default>#6E6E6EFF</default>
+		</option>
+		<option name="border_color" type="color">
+			<_short>Frame colour</_short>
+			<_long>The 1 px line around the window.</_long>
+			<default>#0000001A</default>
+		</option>
+		<option name="ignore_views" type="string">
+			<_short>Windows without a bar</_short>
+			<_long>Windows matching this criterion get no bar from KiteOS.</_long>
+			<default>none</default>
+		</option>
+	</plugin>
+</wayfire>

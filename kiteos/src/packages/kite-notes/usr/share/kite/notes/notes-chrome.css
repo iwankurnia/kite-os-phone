@@ -1,0 +1,28 @@
+/* KiteOS Notes: its title-bar tools. Loaded above GTK's user priority
+ * (kite-notes, do_startup), because /usr/share/kite/shell/gtk-apps.css gives
+ * every title-bar button 26 px and 3 px margins at that priority, which made
+ * the five tools' track the bar's full height. Here: a rounded pill, centred. */
+window.kite-notes headerbar.kite-header box.kite-pill-group.kite-notes-tools {
+    margin: 0;
+    padding: 2px;
+    border-radius: 999px;
+}
+window.kite-notes headerbar.kite-header box.kite-pill-group.kite-notes-tools > button.toggle {
+    min-height: 26px;
+    margin: 0;
+    padding: 0 12px;
+    border-radius: 999px;
+}
+window.kite-notes headerbar.kite-header box.kite-pill-group.kite-notes-tools > button.toggle:focus {
+    -gtk-outline-radius: 999px;
+}
+/* Pen only: one round toggle beside the tools, lit (the accent) while it is on;
+ * greyed out on a computer without a touch screen or a pen */
+window.kite-notes headerbar.kite-header button.kite-notes-mode {
+    min-height: 26px; margin: 0; padding: 0 12px; border-radius: 999px;
+}
+window.kite-notes headerbar.kite-header button.kite-notes-mode.kite-notes-mode-icon { padding: 0; min-width: 28px; min-height: 28px; }
+window.kite-notes headerbar.kite-header button.kite-notes-mode:checked {
+    background-color: @theme_selected_bg_color; color: @theme_selected_fg_color; box-shadow: none;
+}
+window.kite-notes headerbar.kite-header button.kite-notes-mode:disabled { opacity: 0.45; }

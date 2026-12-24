@@ -1,0 +1,25 @@
+#!/bin/bash
+# Run a command as user "kite" inside the running rig session:
+#   rig-env grim /tmp/shot.png
+#   rig-env wtype -k Super_L
+#   rig-env foot &
+set -u
+if [ "$(id -u)" = 0 ]; then exec sudo -u kite -H env PATH="$PATH" "$0" "$@"; fi
+export XDG_RUNTIME_DIR=/run/user/1000
+export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-$(cat /tmp/rig/display 2>/dev/null || echo wayland-1)}
+export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KiteOS GDK_BACKEND=wayland NO_AT_BRIDGE=1
+export LIBGL_ALWAYS_SOFTWARE=1 KITE_RIG=1 KITE_SESSION=wayland
+export XDG_SESSION_ID=1 XDG_SEAT=seat0 XDG_VTNR=1 XDG_SESSION_CLASS=user
+# kite-session's own place for it; a bare Wayfire uses /tmp
+export WAYFIRE_SOCKET=$XDG_RUNTIME_DIR/kite-wayfire.socket
+[ -S "$WAYFIRE_SOCKET" ] || export WAYFIRE_SOCKET=/tmp/wayfire-$WAYLAND_DISPLAY.socket
+export XDG_DATA_DIRS=/usr/local/share:/usr/share/kite/shell/xdg:/usr/share/kite/xdg:/usr/share
+export KITE_START_APP=/usr/lib/kite/shell/kite-start
+# The session's D-Bus address, taken from the compositor's environment.
+pid=$(pgrep -n -u kite -x wayfire || pgrep -n -u kite -x labwc || true)
+if [ -n "$pid" ]; then
+    addr=$(tr '\0' '\n' < "/proc/${pid%% *}/environ" 2>/dev/null | sed -n 's/^DBUS_SESSION_BUS_ADDRESS=//p')
+    [ -n "$addr" ] && export DBUS_SESSION_BUS_ADDRESS=$addr
+fi
+cd "$HOME" || exit 1
+exec "$@"

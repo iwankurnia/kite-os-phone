@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-hang">
+		<_short>KiteOS not responding</_short>
+		<_long>Shows windows whose program stops responding as in Windows: dimmed, with a "Not responding" pill, and the shell's dialog to wait, close the program or close and reopen it. A program is asked only when it is used (a click, a key, the keyboard going to it, an attempt to close it), never on a timer. Events and state over IPC (kite-hang/watch, state, ping).</_long>
+		<category>Utility</category>
+		<option name="timeout_ms" type="int">
+			<_short>Time to answer</_short>
+			<_long>How long a Wayland program has to answer before its windows are shown as not responding, in milliseconds. X11 programs have wlroots' own 10 seconds.</_long>
+			<default>5000</default>
+			<min>1000</min>
+			<max>60000</max>
+		</option>
+		<option name="swallow_input" type="bool">
+			<_short>Drop input to a program that does not respond</_short>
+			<_long>Clicks and keys meant for a window whose program does not respond are dropped, so they do not all happen at once when it wakes up. Title bars, the shell's keys and Super+drag still work.</_long>
+			<default>true</default>
+		</option>
+	</plugin>
+</wayfire>

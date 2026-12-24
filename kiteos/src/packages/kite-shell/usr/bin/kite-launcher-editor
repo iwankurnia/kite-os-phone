@@ -1,0 +1,6 @@
+#!/bin/sh
+# KiteOS Edit launcher: kite-launcher-editor APP (its desktop id, such as
+# brave-browser.desktop). Start opens it: right-click an app, Edit launcher.
+# Runs in the shared app host (kite-apphost) through kite-app; on its own as
+# root or when the host cannot start. See /usr/lib/kite/apps/kite-app.
+exec /usr/lib/kite/apps/kite-app launcher /usr/lib/kite/apps/kite-launcher-editor "$@"

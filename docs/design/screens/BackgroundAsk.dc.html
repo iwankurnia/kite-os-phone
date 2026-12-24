@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS phone: an app asks to work in the background</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2c5cd0;text-decoration:none}
+.c{display:flex;align-items:center;gap:12px;height:72px;padding:0 16px}
+.av{width:48px;height:48px;border-radius:50%;flex:none;color:#fff;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center}
+.nm{font-size:15px;font-weight:600}.ms{font-size:13px;color:#5d5d5d;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tm{font-size:12px;color:#5d5d5d;text-align:right;flex:none}
+.op{width:100%;border-radius:16px;font:inherit;color:#1b1b1b;display:flex;align-items:flex-start;gap:12px;padding:13px 14px;text-align:left;cursor:pointer;box-sizing:border-box;min-height:72px}
+.op+.op{margin-top:8px}
+.ck{width:20px;height:20px;border-radius:50%;box-sizing:border-box;flex:none;display:flex;align-items:center;justify-content:center;margin-top:1px}
+.ot{display:block;font-size:15px;font-weight:600}.od{display:block;font-size:13px;line-height:18px;color:#5d5d5d;margin-top:2px}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;font-family:Inter,sans-serif;color:#1b1b1b;background:#fff">
+
+<div style="position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;box-sizing:border-box;font-size:14px;font-weight:600">
+<span>10:24</span>
+<div style="position:absolute;left:50%;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#0b0b0b"></div>
+<div style="display:flex;align-items:center;gap:6px">
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h2v-2H2zM6 13h2V8H6zM10 13h2V5h-2zM14 13h1V2h-1z" fill="#1b1b1b"/></svg>
+<svg width="17" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#1b1b1b" stroke-width="1.7" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#1b1b1b"/></svg>
+<span style="font-weight:500">82%</span>
+</div>
+</div>
+
+<div aria-hidden="{{sheet.open}}">
+<div style="position:absolute;top:40px;left:16px;right:8px;height:48px;display:flex;align-items:center;justify-content:space-between">
+<span style="font-size:22px;font-weight:700;color:#128577;letter-spacing:-.2px">WhatsApp</span>
+<span style="display:flex"><button aria-label="Camera" style="width:44px;height:44px;border:none;background:transparent"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6.5h3l1.5-2h5l1.5 2h3v9.5H3z" fill="none" stroke="#1b1b1b" stroke-width="1.6" stroke-linejoin="round"/><circle cx="10" cy="11" r="2.8" fill="none" stroke="#1b1b1b" stroke-width="1.6"/></svg></button><button aria-label="More" style="width:44px;height:44px;border:none;background:transparent"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="4.5" r="1.5" fill="#1b1b1b"/><circle cx="10" cy="10" r="1.5" fill="#1b1b1b"/><circle cx="10" cy="15.5" r="1.5" fill="#1b1b1b"/></svg></button></span>
+</div>
+<div style="position:absolute;top:96px;left:16px;right:16px;height:40px;border-radius:20px;background:#f0f2f5;display:flex;align-items:center;gap:10px;padding:0 14px;box-sizing:border-box;font-size:15px;color:#5d5d5d"><svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.8" cy="7.8" r="5.6" fill="none" stroke="#5d5d5d" stroke-width="1.7"/><path d="M12 12l4 4" stroke="#5d5d5d" stroke-width="1.7" stroke-linecap="round"/></svg>Search</div>
+<div style="position:absolute;top:146px;left:16px;display:flex;gap:8px;font-size:13px;font-weight:500"><span style="padding:7px 14px;border-radius:16px;background:#d8fdd2;color:#0b5e45">All</span><span style="padding:7px 14px;border-radius:16px;background:#f0f2f5">Unread 3</span><span style="padding:7px 14px;border-radius:16px;background:#f0f2f5">Groups</span></div>
+<div style="position:absolute;top:190px;left:0;right:0">
+<div class="c"><span class="av" style="background:linear-gradient(135deg,#45BF74,#128577)">F</span><span style="flex:1;min-width:0"><span class="nm" style="display:block">Family</span><span class="ms" style="display:block">Dimas: Dinner at seven, don’t be late</span></span><span class="tm">10:12<br><span style="display:inline-block;margin-top:6px;min-width:20px;height:20px;border-radius:10px;background:#25a85a;color:#fff;font-size:11px;font-weight:700;line-height:20px;text-align:center">2</span></span></div>
+<div class="c"><span class="av" style="background:linear-gradient(135deg,#F47E60,#D0416A)">AL</span><span style="flex:1;min-width:0"><span class="nm" style="display:block">Ayu Lestari</span><span class="ms" style="display:block">Sent the photos from Saturday</span></span><span class="tm">09:47<br><span style="display:inline-block;margin-top:6px;min-width:20px;height:20px;border-radius:10px;background:#25a85a;color:#fff;font-size:11px;font-weight:700;line-height:20px;text-align:center">1</span></span></div>
+<div class="c"><span class="av" style="background:linear-gradient(135deg,#9B72EA,#5A3FCC)">BC</span><span style="flex:1;min-width:0"><span class="nm" style="display:block">Book club</span><span class="ms" style="display:block">Tom: Chapter nine for next week?</span></span><span class="tm">08:30</span></div>
+<div class="c"><span class="av" style="background:linear-gradient(135deg,#3F97E6,#2C5CD0)">TB</span><span style="flex:1;min-width:0"><span class="nm" style="display:block">Tom Becker</span><span class="ms" style="display:block">You: Thanks, see you there</span></span><span class="tm">Yesterday</span></div>
+<div class="c"><span class="av" style="background:linear-gradient(135deg,#FBC448,#EE9127)">OL</span><span style="flex:1;min-width:0"><span class="nm" style="display:block">Office lunch</span><span class="ms" style="display:block">Sari: Noodles again on Friday</span></span><span class="tm">Yesterday</span></div>
+<div class="c"><span class="av" style="background:linear-gradient(135deg,#27B9A4,#13759F)">M</span><span style="flex:1;min-width:0"><span class="nm" style="display:block">Mum</span><span class="ms" style="display:block">Call me when you’re home</span></span><span class="tm">Tuesday</span></div>
+<div class="c"><span class="av" style="background:linear-gradient(135deg,#E36FA9,#8C49CE)">DP</span><span style="flex:1;min-width:0"><span class="nm" style="display:block">Dimas Pratama</span><span class="ms" style="display:block">Voice message (0:42)</span></span><span class="tm">Monday</span></div>
+</div>
+</div>
+
+<div style="display:{{sheet.show}}">
+<div style="position:absolute;inset:0;background:rgba(0,0,0,.45);z-index:2"></div>
+<div role="dialog" aria-modal="true" aria-labelledby="ask-title" style="position:absolute;left:0;right:0;bottom:0;z-index:3;background:#fff;border-radius:28px 28px 0 0;padding:8px 16px 34px;box-sizing:border-box;box-shadow:0 -8px 32px rgba(0,0,0,.18)">
+<div style="width:36px;height:4px;border-radius:2px;background:#c8c8c8;margin:0 auto 16px" aria-hidden="true"></div>
+<img src="/_blob/126009b73a3d07d7716ffa8afcaf4407" alt="" style="display:block;width:48px;height:48px;margin:0 auto 12px">
+<h2 id="ask-title" style="margin:0 8px;font-size:20px;line-height:26px;font-weight:700;text-align:center;letter-spacing:-.2px">Let WhatsApp keep working when you’re not using it?</h2>
+<p style="margin:6px 12px 16px;font-size:13px;line-height:18px;color:#5d5d5d;text-align:center">Apps pause when you leave them, so they use no battery. WhatsApp asked for more.</p>
+<div role="radiogroup" aria-label="When WhatsApp is not on screen">
+<button class="op" role="radio" aria-checked="{{wakes.on}}" onClick="{{wakes.pick}}" style="border:{{wakes.edge}};background:{{wakes.bg}}"><span class="ck" style="border:2px solid {{wakes.ring}}"><span style="width:10px;height:10px;border-radius:50%;background:#3d6fd6;display:{{wakes.dot}}"></span></span><span style="flex:1;min-width:0"><span class="ot">Check for new messages now and then</span><span class="od">With other apps, every 15 min to an hour</span><span style="display:inline-block;margin-top:6px;padding:2px 8px;border-radius:10px;background:rgba(61,111,214,.14);color:#2c5cd0;font-size:12px;font-weight:600">Recommended</span></span></button>
+<button class="op" role="radio" aria-checked="{{always.on}}" onClick="{{always.pick}}" style="border:{{always.edge}};background:{{always.bg}}"><span class="ck" style="border:2px solid {{always.ring}}"><span style="width:10px;height:10px;border-radius:50%;background:#3d6fd6;display:{{always.dot}}"></span></span><span style="flex:1;min-width:0"><span class="ot">Always keep it running</span><span class="od">Uses more battery</span></span></button>
+<button class="op" role="radio" aria-checked="{{paused.on}}" onClick="{{paused.pick}}" style="border:{{paused.edge}};background:{{paused.bg}}"><span class="ck" style="border:2px solid {{paused.ring}}"><span style="width:10px;height:10px;border-radius:50%;background:#3d6fd6;display:{{paused.dot}}"></span></span><span style="flex:1;min-width:0"><span class="ot">Keep it paused</span><span class="od">Messages show up when you open it</span></span></button>
+</div>
+<p style="margin:12px 12px;font-size:12.5px;line-height:18px;color:#5d5d5d;text-align:center">You can change this later in Settings › Apps › WhatsApp.</p>
+<button onClick="{{sheet.done}}" style="width:100%;height:52px;border:none;border-radius:26px;background:#3d6fd6;color:#fff;font:inherit;font-size:16px;font-weight:600;cursor:pointer">Done</button>
+</div>
+</div>
+
+<div role="status" style="display:{{toast.show}};position:absolute;left:16px;right:16px;bottom:40px;z-index:3;min-height:56px;border-radius:16px;background:#2b2b2b;color:#fff;align-items:center;gap:12px;padding:8px 8px 8px 16px;box-sizing:border-box;box-shadow:0 6px 20px rgba(0,0,0,.2)">
+<span style="flex:1;min-width:0;font-size:14px;line-height:19px">{{toast.text}}</span>
+<a href="AppBackground.dc.html" style="flex:none;height:44px;padding:0 14px;border-radius:22px;display:flex;align-items:center;color:#8fb4ff;font-size:14px;font-weight:600">Settings</a>
+</div>
+
+<div style="position:absolute;bottom:9px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(27,27,27,.55);z-index:4" aria-hidden="true"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { pick: 'wakes', done: false };
+  }
+  renderVals() {
+    const s = this.state;
+    const opt = (id) => {
+      const on = s.pick === id;
+      return { on: on, ring: on ? '#3d6fd6' : '#8a8a8a', dot: on ? 'block' : 'none',
+        edge: on ? '1.5px solid #3d6fd6' : '1.5px solid rgba(0,0,0,.1)',
+        bg: on ? 'rgba(61,111,214,.06)' : '#fff', pick: () => this.setState({ pick: id }) };
+    };
+    const said = {
+      wakes: 'WhatsApp will check for new messages now and then.',
+      always: 'WhatsApp will keep running in the background.',
+      paused: 'WhatsApp stays paused when you leave it.'
+    };
+    return {
+      wakes: opt('wakes'), always: opt('always'), paused: opt('paused'),
+      sheet: { open: !s.done, show: s.done ? 'none' : 'block', done: () => this.setState({ done: true }) },
+      toast: { show: s.done ? 'flex' : 'none', text: said[s.pick] }
+    };
+  }
+}
+</script>
+</body>
+</html>

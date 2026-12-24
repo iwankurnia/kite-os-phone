@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-edge">
+		<_short>KiteOS edge swipes</_short>
+		<_long>One finger swiped in from an edge of the touch screen, as in Windows 11: up from the bottom edge opens Task view, left from the right edge brings in the notifications and the calendar (they follow the finger), right from the left edge is Back in the app you are using: a Back bubble follows the finger, and Back happens when you lift it far enough in (pull back towards the edge first and nothing happens). A swipe counts only after a clear movement inwards from a narrow strip at the very edge, so taps and short movements near the edges still reach the apps. Off in Touchpad mode and on the lock screen. Nothing runs without a touch screen.</_long>
+		<category>Utility</category>
+	</plugin>
+</wayfire>

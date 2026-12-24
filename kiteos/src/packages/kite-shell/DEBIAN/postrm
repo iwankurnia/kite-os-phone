@@ -1,0 +1,37 @@
+#!/bin/sh
+set -e
+# Give Brave its own launcher back (see preinst).
+case "$1" in
+    remove|abort-install|disappear) undivert=1 ;;
+esac
+if [ -n "${undivert:-}" ] && [ "$(dpkg-divert --listpackage /usr/bin/brave-browser-stable 2>/dev/null || true)" = kite-shell ]; then
+    dpkg-divert --package kite-shell --remove --rename \
+        --divert /usr/bin/brave-browser-stable.distrib /usr/bin/brave-browser-stable >/dev/null
+fi
+if [ -n "${undivert:-}" ]; then
+    dpkg-divert --package kite-shell --remove --rename \
+        --divert /usr/share/wayland-sessions/wayfire.desktop.kite-hidden \
+        /usr/share/wayland-sessions/wayfire.desktop >/dev/null
+fi
+# Going back to a kite-shell that still has kite-gestures.service (its files
+# are in place by now): start it, so that signing out and in is enough. That
+# version's postinst only enables it and restarts one that is running. In no
+# case a reason for the package operation to fail.
+gestures=/usr/lib/systemd/system/kite-gestures.service
+if [ "$1" = upgrade ] && [ -f "$gestures" ] && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl --no-block start kite-gestures.service >/dev/null 2>&1 || true
+fi
+if [ "$1" = purge ]; then
+    # What kite-login-theme wrote: the login screen's choice, your own
+    # picture and the accent colour.
+    if [ -f /etc/kite/login.conf ] && head -n1 /etc/kite/login.conf | grep -q '^# Written by kite-login-theme'; then
+        rm -f /etc/kite/login.conf
+    fi
+    rm -f /var/lib/kite/login-background.jpg /var/lib/kite/login-background.png /var/lib/kite/login-accent.css
+    rmdir /var/lib/kite 2>/dev/null || true
+    # the login screen's pictures (kitelock/cover.py)
+    rm -f /var/cache/kite-cover/*.cover /var/cache/kite-cover/index.json /var/cache/kite-cover/tone /var/cache/kite-cover/person
+    rmdir /var/cache/kite-cover 2>/dev/null || true
+fi
+exit 0

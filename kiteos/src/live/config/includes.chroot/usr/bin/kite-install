@@ -1,0 +1,125 @@
+#!/bin/sh
+# Start the KiteOS installer (kite-installer) from the live session: from the
+# taskbar or Start, in a terminal, or with sudo; or, with --auto, from the
+# live session's start-up entry when the stick was started with the boot
+# menu's "Install KiteOS" (kite.install on the kernel's command line).
+#
+#   kite-install                  the installer in a window
+#   kite-install --fullscreen     over the whole screen
+#   kite-install --auto           full screen, only when kite.install is on the
+#                                 kernel's command line (otherwise nothing)
+#
+# The installer runs as root with an environment built here, not the
+# caller's passed on (sudo -E did that in 2.0.0 and 2.0.1, and the installer
+# would not open):
+#  - the session's Wayland socket as a full path, so root needs no runtime
+#    folder of the user's; after `sudo kite-install` (which drops
+#    WAYLAND_DISPLAY and XDG_RUNTIME_DIR) it is found from SUDO_UID;
+#  - root's own home, caches and runtime folder (no root-owned files in the
+#    live user's home), and a session bus of its own (dbus-run-session: root
+#    may not use the user's bus);
+#  - the user's GTK settings, gtk.css and accent theme, read from their
+#    folders (XDG_CONFIG_HOME, XDG_DATA_HOME), so it keeps the desktop's look;
+#  - whose desktop it is (KITE_SESSION_UID), so that the keyboard layout
+#    chosen on the first page is given to that desktop too (the passphrase is
+#    then typed with it);
+#  - no GVfs daemons for root (GIO_USE_VFS=local) and no accessibility bus of
+#    root's own (NO_AT_BRIDGE: nothing would listen to it): the installer
+#    needs neither.
+RUN_USER=${KITE_RUN_USER:-/run/user}            # tests point it elsewhere
+INSTALLER=${KITE_INSTALLER:-/usr/lib/kite/installer/kite-installer}
+CMDLINE=${KITE_CMDLINE:-/proc/cmdline}
+
+full=""
+for arg do
+    case $arg in
+        --fullscreen) full=--fullscreen ;;
+        --auto)
+            # Install mode: only when the boot menu's Install KiteOS started the stick.
+            grep -qE '(^| )kite\.install( |$)' "$CMDLINE" 2>/dev/null || exit 0
+            full=--fullscreen ;;
+        -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "kite-install: unknown option $arg" >&2; exit 2 ;;
+    esac
+done
+
+# Whose desktop: the caller's, or after sudo the one who called sudo; as plain
+# root, the owner of the Wayland session that is running.
+if [ "$(id -u)" = 0 ]; then
+    uid=${SUDO_UID:-}
+    if [ -z "$uid" ]; then
+        for s in "$RUN_USER"/*/wayland-[0-9]*; do
+            case $s in *.lock) continue ;; esac
+            [ -S "$s" ] && { uid=${s#"$RUN_USER"/}; uid=${uid%%/*}; break; }
+        done
+    fi
+else
+    uid=$(id -u)
+fi
+uhome=$(getent passwd "${uid:-none}" | cut -d: -f6)
+if [ -z "$uid" ] || [ -z "$uhome" ]; then
+    echo "kite-install: no desktop session found to show the installer on" >&2
+    exit 1
+fi
+if [ "$uid" = "$(id -u)" ]; then
+    rt=${XDG_RUNTIME_DIR:-$RUN_USER/$uid}
+    ucfg=${XDG_CONFIG_HOME:-$uhome/.config}
+    udata=${XDG_DATA_HOME:-$uhome/.local/share}
+else
+    rt=$RUN_USER/$uid ucfg=$uhome/.config udata=$uhome/.local/share
+    WAYLAND_DISPLAY=
+fi
+wl=${WAYLAND_DISPLAY:-}
+case $wl in
+    /*) ;;
+    "") for s in "$rt"/wayland-[0-9]*; do
+            case $s in *.lock) continue ;; esac
+            [ -S "$s" ] && { wl=$s; break; }
+        done ;;
+    *) wl=$rt/$wl ;;
+esac
+if [ -z "$wl" ] || [ ! -S "$wl" ]; then
+    echo "kite-install: no Wayland display found in $rt" >&2
+    exit 1
+fi
+
+# What runs as root: its own runtime folder and session bus, then the
+# installer. While it is open the screen is not dimmed or put to sleep for
+# being idle (logind's idle inhibitor also keeps kite-powerd from sleeping it). Sleep,
+# the lid, the power button and a shutdown are held off by the installer
+# itself only while it writes to the disk (kiteinstaller/backend.py): an
+# install stopped half-way leaves a disk that starts nothing, and a resize cut
+# short loses the other system. Not here for its whole life: logind (systemd
+# 257) refuses Reboot and PowerOff under a "block" inhibitor even from root,
+# so Restart and Shut down did nothing after the install (2026.12.1).
+# shellcheck disable=SC2016  # expanded by the root shell
+ROOT='rt=$(mktemp -d /tmp/kite-install.XXXXXX) || exit 1
+export XDG_RUNTIME_DIR="$rt"
+trap "rm -rf $rt" EXIT
+trap "exit 129" HUP; trap "exit 130" INT; trap "exit 143" TERM
+dbus-run-session -- systemd-inhibit --what=idle --mode=block \
+    --who="KiteOS installer" --why="The installer is open" "$@"'
+set -- /bin/sh -c "$ROOT" kite-install "$INSTALLER"
+[ -n "$full" ] && set -- "$@" "$full"
+# The caller's language and formats, and the session's look and folders.
+for v in LANG LANGUAGE LC_ALL LC_CTYPE LC_NUMERIC LC_TIME LC_COLLATE LC_MONETARY \
+    LC_MESSAGES LC_PAPER LC_NAME LC_ADDRESS LC_TELEPHONE LC_MEASUREMENT \
+    LC_IDENTIFICATION XCURSOR_THEME XCURSOR_SIZE XDG_CURRENT_DESKTOP \
+    XDG_DATA_DIRS XDG_CONFIG_DIRS; do
+    eval "val=\${$v-}"
+    [ -n "$val" ] && set -- "$v=$val" "$@"
+done
+# sudo also when already root: one way in for every caller.
+sudo env -i \
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    HOME=/root USER=root LOGNAME=root \
+    XDG_CACHE_HOME=/root/.cache \
+    XDG_CONFIG_HOME="$ucfg" XDG_DATA_HOME="$udata" \
+    WAYLAND_DISPLAY="$wl" XDG_SESSION_TYPE=wayland GDK_BACKEND=wayland \
+    KITE_SESSION_UID="$uid" GIO_USE_VFS=local NO_AT_BRIDGE=1 \
+    "$@"
+rc=$?
+if [ "$rc" != 0 ]; then
+    echo "kite-install: the installer stopped (status $rc); the install log is /var/log/kite-installer.log" >&2
+fi
+exit "$rc"

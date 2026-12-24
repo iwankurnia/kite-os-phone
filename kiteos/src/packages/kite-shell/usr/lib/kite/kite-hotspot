@@ -1,0 +1,133 @@
+#!/bin/bash
+# kite-hotspot: the second Wi-Fi interface the mobile hotspot runs on while
+# this computer stays connected to a Wi-Fi network (kiteshell/hotspot.py).
+#
+#   kite-hotspot add WIFI     (root) make kiteap0, an access-point interface
+#                             on the same card as WIFI (the interface the
+#                             computer is connected by); an old kiteap0 left
+#                             behind (a crash, a shell restart) goes first
+#   kite-hotspot remove       (root) take kiteap0 away again; nothing to do
+#                             when it is not there, and a kiteap0 that is
+#                             sending a network (a hotspot just started by
+#                             another window) is left alone
+#   kite-hotspot remove --force   (root) take it away even then
+#   kite-hotspot status       "kiteap0" when it is there, nothing otherwise
+#
+# Quick settings and Settings > Network run it through pkexec (polkit
+# org.kiteos.hotspot: no password for the person at the computer, as
+# NetworkManager lets them start a hotspot without one). It only ever makes
+# or removes the one interface named kiteap0, on a card the kernel calls
+# wireless: nothing else on the computer can be changed through it.
+#
+# NetworkManager then runs the hotspot on kiteap0 (a shared connection: NAT
+# and DHCP for the devices that join) on the same channel as the Wi-Fi
+# connection, which cards such as Intel's AX200/AX201 allow ("#{ managed }
+# <= 1, #{ AP, ... } <= 1, #channels <= 1" in `iw list`).
+#
+# Exit status: 0 done, 1 iw refused (its message on stderr), 2 wrong use,
+# 3 WIFI is not a Wi-Fi interface, 4 not run as root, 5 no iw.
+set -u
+
+AP=kiteap0
+SYS_NET=/sys/class/net
+IW=/usr/sbin/iw
+# Tests only: they point these at a fake /sys and a fake iw (never as root).
+if [ -n "${KITE_HOTSPOT_TEST:-}" ] && [ "$(id -u)" != 0 ]; then
+    SYS_NET=${KITE_SYS_NET:-$SYS_NET}
+    IW=${KITE_IW:-$IW}
+fi
+
+usage() {
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' >&2
+    exit 2
+}
+
+need_root() {
+    if [ "$(id -u)" != 0 ] && [ -z "${KITE_HOTSPOT_TEST:-}" ]; then
+        echo "kite-hotspot: run as root (pkexec)" >&2
+        exit 4
+    fi
+    if [ ! -x "$IW" ]; then
+        echo "kite-hotspot: $IW is missing (package iw)" >&2
+        exit 5
+    fi
+}
+
+is_wifi() {
+    # a plain interface name (no path tricks) the kernel calls wireless
+    case $1 in
+        ""|*/*|.|..|-*) return 1 ;;
+    esac
+    [ "${#1}" -le 15 ] && [ -e "$SYS_NET/$1/phy80211" ]
+}
+
+# A locally administered address made from WIFI's, so the two interfaces
+# never share one (the card keeps them apart by address).
+local_mac() {
+    local mac first rest new
+    mac=$(tr 'A-F' 'a-f' < "$SYS_NET/$1/address" 2>/dev/null) || return 1
+    case $mac in
+        [0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]) ;;
+        *) return 1 ;;
+    esac
+    first=$((16#${mac%%:*}))
+    rest=${mac#*:}
+    new=$(printf '%02x:%s' $(((first | 2) & 254)) "$rest")
+    if [ "$new" = "$mac" ]; then
+        # already a local address (a random one): change the last byte instead
+        local last=$((16#${mac##*:}))
+        new=$(printf '%s:%02x' "${mac%:*}" $((last ^ 1)))
+    fi
+    echo "$new"
+}
+
+sending() {
+    # an access point that is up shows its network name in `iw dev X info`
+    "$IW" dev "$AP" info 2>/dev/null | grep -q '^[[:space:]]*ssid '
+}
+
+remove() {
+    [ -e "$SYS_NET/$AP" ] || return 0
+    if [ ! -e "$SYS_NET/$AP/phy80211" ]; then
+        echo "kite-hotspot: $AP is not a Wi-Fi interface: left alone" >&2
+        return 3
+    fi
+    if [ "${1:-}" != --force ] && sending; then
+        echo "kite-hotspot: $AP is sending a network: left alone" >&2
+        return 0
+    fi
+    "$IW" dev "$AP" del || return 1
+}
+
+case "${1:-}" in
+    add)
+        [ $# -eq 2 ] || usage
+        wifi=$2
+        need_root
+        if ! is_wifi "$wifi" || [ "$wifi" = "$AP" ]; then
+            echo "kite-hotspot: $wifi is not a Wi-Fi interface" >&2
+            exit 3
+        fi
+        remove --force || exit $?
+        mac=$(local_mac "$wifi") || { echo "kite-hotspot: no address for $wifi" >&2; exit 1; }
+        "$IW" dev "$wifi" interface add "$AP" type __ap addr "$mac" || exit 1
+        echo "$AP"
+        ;;
+    remove)
+        [ $# -le 2 ] || usage
+        [ $# -eq 1 ] || [ "$2" = --force ] || usage
+        need_root
+        remove "${2:-}"
+        exit $?
+        ;;
+    status)
+        [ -e "$SYS_NET/$AP" ] && echo "$AP"
+        exit 0
+        ;;
+    -h|--help)
+        sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+        ;;
+    *)
+        usage
+        ;;
+esac

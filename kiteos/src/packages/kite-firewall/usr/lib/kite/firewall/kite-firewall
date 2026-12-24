@@ -1,0 +1,728 @@
+#!/usr/bin/python3
+"""KiteOS Firewall: what may connect to this computer.
+
+    kite-firewall [overview|networks|allowed|blocked|settings]
+
+A window with five pages: Overview (on or off, the networks in use, what was
+blocked lately), Networks (public or private, per saved network), Allowed
+apps (the apps and ports others may connect to), Blocked (everything stopped
+since start-up) and Settings. It only reads: every change goes through
+kite-firewall-helper with pkexec, which asks for the password. One window:
+a second `kite-firewall PAGE` raises it on PAGE.
+
+Nothing runs while the window is closed. While it is open it waits on the
+settings, the rules in use and the blocked list (inotify: no timer).
+"""
+import os
+import subprocess
+import sys
+import time
+import warnings
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+warnings.filterwarnings("ignore", category=ResourceWarning)
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, "/usr/lib/kite/apps")
+
+APP_ID = "org.kiteos.Firewall"
+HELPER = os.path.join(HERE, "kite-firewall-helper")
+NOTIFIER = os.path.join(HERE, "kite-firewall-notify")
+CSS = os.environ.get("KITE_FIREWALL_CSS", "/usr/share/kite/firewall/firewall.css")
+PAGES = ("overview", "networks", "allowed", "blocked", "settings")
+USAGE = """kite-firewall [PAGE]
+
+Open the KiteOS Firewall, on PAGE when one is named (%s).""" % ", ".join(PAGES)
+RECENT = 5                       # blocked entries on the Overview page
+KIND_ICONS = {"wifi": "network-wireless-symbolic", "ethernet": "network-wired-symbolic",
+              "vpn": "network-vpn-symbolic", "mobile": "network-cellular-symbolic",
+              "bluetooth": "bluetooth-symbolic"}
+PROFILE_WORDS = {
+    "private": "Private: devices here can find this computer",
+    "public": "Public: nothing here can connect to this computer",
+    "shared": "Hotspot: shares this computer's connection",
+}
+# Ready-made choices in "Add an app or port" (name, protocol, ports, icon).
+PRESETS = (
+    ("Remote login (SSH)", "tcp", "22", "utilities-terminal"),
+    ("File sharing (Samba)", "tcp", "445", "folder-remote"),
+    ("Web server", "tcp", "80", "applications-internet"),
+    ("Secure web server", "tcp", "443", "applications-internet"),
+    ("KDE Connect", "tcp", "1714-1764", "kdeconnect"),
+    ("Syncthing", "tcp", "22000", "syncthing"),
+)
+# A program with no launcher of its own: the picture that says what it is.
+PROGRAM_ICONS = {
+    "sshd": "utilities-terminal", "smbd": "folder-remote", "nmbd": "folder-remote",
+    "cupsd": "printer", "avahi-daemon": "network-server", "dnsmasq": "network-server",
+    "python3": "utilities-terminal", "python": "utilities-terminal", "node": "utilities-terminal",
+    "java": "utilities-terminal", "ruby": "utilities-terminal", "php": "utilities-terminal",
+}
+FALLBACK_ICON = "application-x-executable"
+
+
+def ago(when, now=None):
+    seconds = max(0, int((now or time.time()) - (when or 0)))
+    if seconds < 60:
+        return "just now"
+    if seconds < 3600:
+        return "%d min ago" % (seconds // 60)
+    if seconds < 86400:
+        hours = seconds // 3600
+        return "%d hour%s ago" % (hours, "" if hours == 1 else "s")
+    days = seconds // 86400
+    return "%d day%s ago" % (days, "" if days == 1 else "s")
+
+
+def entry_title(entry):
+    if entry.get("label") or entry.get("app"):
+        return entry.get("label") or entry.get("app")
+    return "Port %s" % entry["port"]
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print(USAGE)
+        return 0
+    app = make_app()
+    from gi.repository import GLib
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, lambda: (app.quit(), False)[1])
+    return app.run(argv)
+
+
+def make_app():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gio, GLib, Gtk
+
+    from kiteapps import common
+    common.use_toolkit()
+    import kiteui
+    from kitefirewall import blocked, config, network
+
+    def notifier_running():
+        try:
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            reply = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                                  "NameHasOwner", GLib.Variant("(s)", ("org.kiteos.FirewallNotify",)),
+                                  GLib.VariantType.new("(b)"), Gio.DBusCallFlags.NONE, 2000, None)
+            return reply.unpack()[0]
+        except GLib.Error:
+            return True                 # cannot tell: do not start a second one
+
+    icon_cache = {}
+
+    def app_icon(program=None, name=None, size=28):
+        """The colour picture for a program (from its launcher), or for an
+        allowed entry's NAME; a generic program picture when there is none."""
+        if not icon_cache:
+            for info in Gio.AppInfo.get_all():
+                gicon = info.get_icon()
+                if gicon is None:
+                    continue
+                exe = os.path.basename(info.get_executable() or "").lower()
+                if exe:
+                    icon_cache.setdefault("exe:" + exe, gicon)
+                icon_cache.setdefault("name:" + (info.get_name() or "").lower(), gicon)
+            icon_cache["ready"] = True
+        gicon = None
+        if program:
+            gicon = icon_cache.get("exe:" + program.lower())
+            if gicon is None and program in PROGRAM_ICONS:
+                gicon = Gio.ThemedIcon.new(PROGRAM_ICONS[program])
+        if gicon is None and name:
+            gicon = icon_cache.get("name:" + name.lower())
+            for p_name, _proto, _ports, p_icon in PRESETS:
+                if gicon is None and p_name == name:
+                    gicon = Gio.ThemedIcon.new_with_default_fallbacks(p_icon)
+        if gicon is None or (isinstance(gicon, Gio.ThemedIcon) and
+                             Gtk.IconTheme.get_default().lookup_by_gicon(gicon, size, 0) is None):
+            gicon = Gio.ThemedIcon.new(FALLBACK_ICON)       # never the theme's "missing" picture
+        image = Gtk.Image.new_from_gicon(gicon, Gtk.IconSize.DND)
+        image.set_pixel_size(size)
+        return image
+
+    class FirewallWindow(kiteui.Window):
+        def __init__(self, app):
+            super().__init__(application=app, title="Firewall",
+                             default_size=kiteui.fit_to_screen(980, 680))
+            self.set_icon_name("kite-firewall")
+            kiteui.add_class(self, "kite-firewall")
+            self.current = None
+            self.refresh_source = 0
+            self.monitors = []
+            self.saved_networks = None          # from NetworkManager, read in the background
+
+            side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            kiteui.add_class(side, "kite-firewall-side")
+            kiteui.mica_side(side)              # the frosted wallpaper under it while focused
+            side.set_size_request(232, -1)
+            self.sidebar = Gtk.ListBox()
+            kiteui.add_class(self.sidebar, "kite-sidebar")
+            self.sidebar.set_selection_mode(Gtk.SelectionMode.SINGLE)
+            self.sidebar.set_margin_top(12)
+            self.sidebar.connect("row-selected", self.on_row_selected)
+            self.badge = kiteui.label("", "kite-badge", xalign=0.5)
+            self.badge.set_no_show_all(True)
+            for page_id, title, icon in (("overview", "Overview", "security-high-symbolic"),
+                                         ("networks", "Networks", "network-wireless-symbolic"),
+                                         ("allowed", "Allowed apps", "view-app-grid-symbolic"),
+                                         ("blocked", "Blocked", "action-unavailable-symbolic"),
+                                         ("settings", "Settings", "preferences-system-symbolic")):
+                row = Gtk.ListBoxRow()
+                row.page_id = page_id
+                box = Gtk.Box(spacing=12)
+                box.pack_start(kiteui.icon_image(icon, 16), False, False, 0)
+                box.pack_start(kiteui.label(title, ellipsize=True), True, True, 0)
+                if page_id == "blocked":
+                    self.badge.set_valign(Gtk.Align.CENTER)
+                    box.pack_end(self.badge, False, False, 0)
+                row.add(box)
+                self.sidebar.add(row)
+            side.pack_start(self.sidebar, True, True, 0)
+
+            self.stack = Gtk.Stack()
+            self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+            self.stack.set_transition_duration(120)
+            self.stack.set_hexpand(True)
+            self.layout = kiteui.SideLayout(self, side, self.stack, tooltip="Pages")
+            self.add(self.layout)
+
+            for path in (config.CONFIG, config.STATE, config.BLOCKED):
+                monitor = Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.NONE, None)
+                monitor.connect("changed", lambda *_a: self.queue_refresh())
+                self.monitors.append(monitor)
+            self.load_networks()
+            self.layout.show_all()
+            self.header.show_all()
+
+        # ------------------------------------------------------- the data --
+        def read(self):
+            self.conf = config.load()
+            self.state = config.read_json(config.STATE, {}) or {}
+            self.prefs = config.load_prefs()
+            data = blocked.load()
+            entries = [e for e in data["entries"] if e.get("seq", 0) > self.prefs["cleared"]]
+            entries.sort(key=lambda e: -e.get("last", 0))
+            self.interfaces = {i.get("device"): i for i in self.state.get("interfaces") or []}
+            self.blocked_apps = [e for e in entries if e.get("app")]
+            self.blocked_other = [e for e in entries if not e.get("app")]
+            # what still waits on the person: an app blocked and not allowed since
+            self.waiting = [e for e in self.blocked_apps
+                            if not config.is_allowed(self.conf, e["proto"], e["port"], self.profile_of(e))
+                            and config.quiet_key(e["proto"], e["port"], e["app"]) not in self.prefs["quiet"]]
+
+        def profile_of(self, entry):
+            return self.interfaces.get(entry.get("device"), {}).get("profile", "public")
+
+        def is_on(self):
+            if self.state:
+                return bool(self.state.get("enabled"))
+            return self.conf["enabled"]
+
+        def load_networks(self):
+            def got(saved):
+                self.saved_networks = saved
+                if self.current == "networks":
+                    self.show_page("networks", keep_scroll=True)
+            kiteui.run_async(network.saved, got)
+
+        def queue_refresh(self):
+            if not self.refresh_source:
+                self.refresh_source = GLib.timeout_add(250, self.refresh)
+
+        def refresh(self):
+            self.refresh_source = 0
+            if self.current:
+                self.show_page(self.current, keep_scroll=True)
+            return False
+
+        # ------------------------------------------------------ the pages --
+        def on_row_selected(self, _box, row):
+            if row is not None and row.page_id != self.current:
+                self.show_page(row.page_id)
+                if self.layout.is_open():
+                    self.layout.close()
+
+        def show_page(self, page_id, keep_scroll=False):
+            self.read()
+            old = self.stack.get_child_by_name(page_id)
+            scroll = None
+            if old is not None and keep_scroll:
+                scroll = old.get_vadjustment().get_value()
+            body = getattr(self, "page_" + page_id)()
+            scroller = kiteui.page(*body, width=720)
+            name = page_id if old is None else page_id + "-new"
+            self.stack.add_named(scroller, name)
+            scroller.show_all()
+            self.stack.set_visible_child(scroller)
+            if old is not None:
+                self.stack.remove(old)
+                self.stack.child_set_property(scroller, "name", page_id)
+            if scroll is not None:
+                GLib.idle_add(lambda: (scroller.get_vadjustment().set_value(scroll), False)[1])
+            self.current = page_id
+            for row in self.sidebar.get_children():
+                if row.page_id == page_id and self.sidebar.get_selected_row() is not row:
+                    self.sidebar.select_row(row)
+            count = len(self.waiting)
+            self.badge.set_text(str(count) if count < 100 else "99+")
+            self.badge.set_visible(count > 0)
+
+        # Overview: on or off, the networks in use, what was blocked lately.
+        def page_overview(self):
+            on = self.is_on()
+            hero = Gtk.Box(spacing=16)
+            kiteui.add_class(hero, "kite-firewall-hero", "on" if on else "off")
+            mark = kiteui.icon_image("security-high-symbolic" if on else "security-low-symbolic", 28)
+            kiteui.add_class(mark, "kite-firewall-mark")
+            mark.set_valign(Gtk.Align.CENTER)
+            hero.pack_start(mark, False, False, 0)
+            words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            words.set_valign(Gtk.Align.CENTER)
+            words.pack_start(kiteui.label("You're protected" if on else "The firewall is off",
+                                          "kite-firewall-hero-title", wrap=True), False, False, 0)
+            if on:
+                allowed = len(self.conf["allowed"])
+                tried = len(self.blocked_apps) + len(self.blocked_other)
+                summary = "Connections coming in are blocked unless you allow them. %s · %s." % (
+                    "%d app%s allowed" % (allowed, "" if allowed == 1 else "s") if allowed else "No apps allowed",
+                    "%d blocked since start-up" % tried if tried else "nothing blocked since start-up")
+            else:
+                summary = "Anything on the networks you join can connect to the apps on this computer."
+            words.pack_start(kiteui.label(summary, "kite-muted", wrap=True), False, False, 0)
+            control = self.switch(on, self.set_enabled)
+            hero.pack_start(kiteui.Reflow(words, control), True, True, 0)
+            body = [kiteui.page_title("Firewall"), kiteui.card_box(hero, padding=18)]
+            if self.state.get("error"):
+                body.append(kiteui.banner("The firewall's rules could not be loaded, so the ones "
+                                          "loaded before are still in use: %s" % self.state["error"],
+                                          "error"))
+            connections = self.state.get("interfaces") or []
+            ask = [c for c in connections if c.get("profile") != "shared"
+                   and c.get("kind") in ("wifi", "ethernet") and c["uuid"] not in self.conf["networks"]]
+            if on and ask:
+                body.append(self.trust_card(ask[0]))
+
+            body.append(kiteui.section_label("Networks in use"))
+            card = kiteui.Card()
+            for conn in connections:
+                card.add_row(self.network_row(conn["uuid"], conn.get("name") or conn["device"],
+                                              conn.get("kind"), conn.get("profile", "public")))
+            if not connections:
+                card.add_row(kiteui.Row("Not connected to a network", icon="network-offline-symbolic"))
+            body.append(card)
+
+            body.append(kiteui.section_label("Recently blocked"))
+            recent = (self.blocked_apps + self.blocked_other)[:RECENT]
+            recent.sort(key=lambda e: -e.get("last", 0))
+            if recent:
+                card = kiteui.Card()
+                for entry in recent:
+                    card.add_row(self.blocked_row(entry))
+                total = len(self.blocked_apps) + len(self.blocked_other)
+                card.add_row(kiteui.Row("See everything blocked" if total <= RECENT else "See all %d" % total,
+                                        on_activate=lambda: self.show_page("blocked")))
+                body.append(card)
+            else:
+                empty = Gtk.Box(spacing=12)
+                empty.pack_start(kiteui.icon_image("emblem-ok-symbolic", 20), False, False, 0)
+                empty.pack_start(kiteui.label("Nothing has tried to connect to this computer since it started.",
+                                              "kite-muted", wrap=True), True, True, 0)
+                body.append(kiteui.card_box(empty))
+            return body
+
+        def trust_card(self, conn):
+            """Asked once per network, as Windows does when it joins one."""
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            top = Gtk.Box(spacing=14)
+            icon = kiteui.icon_image(KIND_ICONS.get(conn.get("kind"), "network-wired-symbolic"), 20)
+            kiteui.add_class(icon, "kite-firewall-ask-mark")
+            icon.set_valign(Gtk.Align.START)
+            top.pack_start(icon, False, False, 0)
+            words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            words.pack_start(kiteui.label("Do you trust %s?" % (conn.get("name") or conn["device"]),
+                                          "kite-row-title", wrap=True), False, False, 0)
+            words.pack_start(kiteui.label(
+                "Make it private if it's your home or work network, so your printer, phone and other "
+                "computers can find this computer. Keep it public in cafés, hotels and airports.",
+                "kite-muted", wrap=True), False, False, 0)
+            top.pack_start(words, True, True, 0)
+            box.pack_start(top, False, False, 0)
+            buttons = Gtk.Box(spacing=8)
+            buttons.set_halign(Gtk.Align.END)
+            keep = kiteui.pill_button("Keep it public")
+            keep.connect("clicked", lambda *_: self.set_network(conn["uuid"], "public"))
+            make = kiteui.pill_button("Make it private", suggested=True)
+            make.connect("clicked", lambda *_: self.set_network(conn["uuid"], "private"))
+            buttons.pack_start(keep, False, False, 0)
+            buttons.pack_start(make, False, False, 0)
+            box.pack_start(buttons, False, False, 0)
+            card = kiteui.card_box(box, padding=16)
+            kiteui.add_class(card, "kite-firewall-ask")
+            return card
+
+        # Networks: public or private, per saved network.
+        def page_networks(self):
+            body = [kiteui.page_title(
+                "Networks",
+                "Nothing on a public network can connect to this computer. On a private one, devices "
+                "nearby can find it and reach the apps you allow on private networks.")]
+            active = {c["uuid"]: c for c in self.state.get("interfaces") or []}
+            saved = self.saved_networks
+            if saved is None:
+                card = kiteui.Card()
+                card.add_row(kiteui.Row("Looking for your networks…", icon="content-loading-symbolic"))
+                return body + [card]
+            connected = [n for n in saved if n["uuid"] in active]
+            others = [n for n in saved if n["uuid"] not in active]
+            for title, nets in (("Connected", connected), ("Other saved networks", others)):
+                if not nets:
+                    continue
+                body.append(kiteui.section_label(title))
+                card = kiteui.Card()
+                for net in nets:
+                    conn = active.get(net["uuid"])
+                    if conn is not None and conn.get("profile") == "shared":
+                        profile = "shared"
+                    else:
+                        profile = self.conf["networks"].get(net["uuid"], "public")
+                    card.add_row(self.network_row(net["uuid"], net["name"], net["kind"], profile,
+                                                  short=conn is None))
+                body.append(card)
+            if not saved:
+                body.append(kiteui.empty_state("network-offline-symbolic", "No saved networks",
+                                               "Networks you join appear here."))
+            body.append(kiteui.label("Make a network private only if you trust everyone on it, like "
+                                     "your home's. New networks start public.", "kite-muted", "kite-small",
+                                     wrap=True))
+            return body
+
+        def network_row(self, uuid, name, kind, profile, short=False):
+            subtitle = PROFILE_WORDS.get(profile, PROFILE_WORDS["public"])
+            if short:
+                subtitle = subtitle.split(":")[0]
+            control = None
+            if profile != "shared":
+                # in a box of its own, as on the Allowed page: a bare
+                # pill group kept a narrow window from getting narrower
+                control = Gtk.Box()
+                control.pack_start(kiteui.pill_group(
+                    [("public", "Public"), ("private", "Private")],
+                    on_change=lambda choice, u=uuid: self.set_network(u, choice),
+                    active=profile), False, False, 0)
+            return kiteui.Row(name, subtitle, icon=KIND_ICONS.get(kind, "network-wired-symbolic"),
+                              control=control)
+
+        # Allowed apps: what others may connect to.
+        def page_allowed(self):
+            add = kiteui.pill_button("Add an app or port", icon="list-add-symbolic", suggested=True)
+            add.set_halign(Gtk.Align.START)
+            add.connect("clicked", lambda *_: self.ask_allow())
+            body = [kiteui.page_title("Allowed apps",
+                                      "Other devices may connect to these apps and ports. "
+                                      "Everything else coming in is blocked."), add]
+            if not self.conf["allowed"]:
+                body.append(kiteui.empty_state("security-high-symbolic", "No apps are allowed",
+                                               "When the firewall blocks an app you use, allow it from "
+                                               "its notification or the Blocked page."))
+                return body
+            card = kiteui.Card()
+            for item in sorted(self.conf["allowed"], key=lambda i: i["name"].lower()):
+                controls = Gtk.Box(spacing=8)
+                controls.pack_start(kiteui.pill_group(
+                    [("private", "Private"), ("all", "All networks")],
+                    on_change=lambda where, i=item: self.helper(
+                        ["allow", i["proto"], i["ports"], where, i["name"]]),
+                    active=item["where"]), False, False, 0)
+                remove = kiteui.round_button("user-trash-symbolic", tooltip="Remove")
+                remove.connect("clicked", lambda _b, i=item: self.remove_allowed(i))
+                controls.pack_start(remove, False, False, 0)
+                card.add_row(kiteui.Row(item["name"], "%s port %s" % (item["proto"].upper(), item["ports"]),
+                                        icon=app_icon(name=item["name"]), control=controls))
+            body.append(card)
+            return body
+
+        # Blocked: everything stopped since start-up.
+        def page_blocked(self):
+            body = [kiteui.page_title("Blocked",
+                                      "Connections the firewall stopped since this computer started. "
+                                      "Nothing going out is ever blocked.")]
+            if not self.blocked_apps and not self.blocked_other:
+                body.append(kiteui.empty_state("emblem-ok-symbolic", "Nothing blocked",
+                                               "Nothing has tried to connect to this computer since it started."))
+                return body
+            clear = kiteui.pill_button("Clear the list", icon="edit-clear-all-symbolic")
+            clear.set_halign(Gtk.Align.START)
+            clear.connect("clicked", lambda *_: self.clear_blocked())
+            body.append(clear)
+            if self.blocked_apps:
+                body.append(kiteui.section_label("Apps that were blocked"))
+                card = kiteui.Card()
+                for entry in self.blocked_apps:
+                    card.add_row(self.blocked_row(entry, full=True))
+                body.append(card)
+            if self.blocked_other:
+                body.append(kiteui.section_label("Other attempts"))
+                card = kiteui.Card()
+                for entry in self.blocked_other:
+                    card.add_row(self.blocked_row(entry, full=True))
+                body.append(card)
+                body.append(kiteui.label("Nothing on this computer was listening on these ports, so "
+                                         "nothing was missed: this is usually a device or a scan "
+                                         "looking around the network.", "kite-muted", "kite-small",
+                                         wrap=True))
+            return body
+
+        def blocked_row(self, entry, full=False):
+            iface = self.interfaces.get(entry.get("device"), {})
+            where = iface.get("name") or entry.get("device") or "a network"
+            bits = ["%s port %s" % (entry["proto"].upper(), entry["port"]),
+                    "from %s on %s" % (entry.get("source") or "somewhere", where)]
+            if full and entry.get("count", 1) > 1:
+                bits.append("%d times" % entry["count"])
+            bits.append(ago(entry.get("last")))
+            subtitle = "%s %s" % (bits[0], "  ·  ".join(bits[1:]))
+            if config.is_allowed(self.conf, entry["proto"], entry["port"], self.profile_of(entry)):
+                control = kiteui.label("Allowed", "kite-muted")
+            elif entry.get("app"):
+                control = kiteui.pill_button("Allow")
+                control.connect("clicked", lambda *_: self.ask_allow(entry, self.profile_of(entry)))
+            else:
+                control = None
+            if entry.get("app"):
+                icon = app_icon(program=entry["app"])
+            else:
+                icon = kiteui.icon_image("network-error-symbolic", 20)
+                icon.set_size_request(28, -1)               # in line with the apps' 28 px pictures
+            return kiteui.Row(entry_title(entry), subtitle, icon=icon, control=control)
+
+        # Settings.
+        def page_settings(self):
+            body = [kiteui.page_title("Settings")]
+            card = kiteui.Card()
+            card.add_row(kiteui.Row("Firewall", "Block connections coming in that you have not allowed",
+                                    control=self.switch(self.conf["enabled"], self.set_enabled)))
+            card.add_row(kiteui.Row("Tell me when an app is blocked",
+                                    "A notification with a button to allow it",
+                                    control=self.switch(self.conf["notify"],
+                                                        lambda on: self.set_option("notify", on))))
+            body.append(card)
+            body.append(kiteui.section_label("On private networks"))
+            card = kiteui.Card()
+            card.add_row(kiteui.Row("Let devices find this computer",
+                                    "Printers, phones and other computers see it by name (mDNS)",
+                                    control=self.switch(self.conf["discovery"],
+                                                        lambda on: self.set_option("discovery", on))))
+            card.add_row(kiteui.Row("Answer ping", "Other devices can check this computer is there",
+                                    control=self.switch(self.conf["ping"],
+                                                        lambda on: self.set_option("ping", on))))
+            body.append(card)
+            body.append(kiteui.section_label("More"))
+            card = kiteui.Card()
+            quiet = len(self.prefs["quiet"])
+            if quiet:
+                forget = kiteui.pill_button("Forget")
+                forget.connect("clicked", lambda *_: self.forget_quiet())
+                card.add_row(kiteui.Row("Apps you chose to keep blocked",
+                                        "%d app%s you won't be told about again" % (quiet, "" if quiet == 1 else "s"),
+                                        control=forget))
+            reset = kiteui.pill_button("Restore")
+            reset.connect("clicked", lambda *_: self.reset())
+            card.add_row(kiteui.Row("Restore the defaults",
+                                    "Turns the firewall on, makes every network public and removes the "
+                                    "allowed apps", control=reset))
+            body.append(card)
+            return body
+
+        # ------------------------------------------------------- controls --
+        def switch(self, on, callback):
+            control = Gtk.Switch(active=on)
+            control.set_state(on)
+            control.set_valign(Gtk.Align.CENTER)      # never stretched to a tall card's height
+
+            def state_set(_switch, want):
+                callback(want)
+                return True             # the switch moves when the change is made (refresh)
+            control.connect("state-set", state_set)
+            return control
+
+        def helper(self, args, done=None):
+            """Run kite-firewall-helper ARGS through pkexec; the window
+            follows the change through its file monitors."""
+            proc = Gio.Subprocess.new(["pkexec", HELPER, *args],
+                                      Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_PIPE)
+
+            def finished(p, res):
+                try:
+                    _ok, _out, err = p.communicate_utf8_finish(res)
+                except GLib.Error as e:
+                    err = e.message
+                status = p.get_exit_status() if p.get_if_exited() else 1
+                if status in (126, 127):        # the password was not given: nothing changed
+                    self.queue_refresh()
+                elif status != 0:
+                    kiteui.message(self, "The firewall could not be changed",
+                                   (err or "").strip() or "kite-firewall-helper failed.", error=True)
+                    self.queue_refresh()
+                elif done is not None:
+                    done()
+                self.queue_refresh()
+            proc.communicate_utf8_async(None, None, finished)
+
+        def set_enabled(self, on):
+            if not on and not kiteui.confirm(
+                    self, "Turn the firewall off?",
+                    "Anything on the networks you join will be able to connect to the apps on this computer.",
+                    ok="Turn off", destructive=True):
+                self.queue_refresh()
+                return
+            self.helper(["enable" if on else "disable"])
+
+        def set_option(self, key, on):
+            self.helper(["option", key, "on" if on else "off"])
+
+        def set_network(self, uuid, profile):
+            self.helper(["network", uuid, profile])
+
+        def remove_allowed(self, item):
+            if kiteui.confirm(self, "Remove %s?" % item["name"],
+                              "Other devices will no longer be able to connect to it.",
+                              ok="Remove", destructive=True):
+                self.helper(["remove", item["proto"], item["ports"]])
+
+        def clear_blocked(self):
+            data = blocked.load()
+            self.prefs["cleared"] = data.get("seq", 0)
+            config.save_prefs(self.prefs)
+            self.queue_refresh()
+
+        def forget_quiet(self):
+            self.prefs["quiet"] = []
+            config.save_prefs(self.prefs)
+            self.queue_refresh()
+
+        def reset(self):
+            if kiteui.confirm(self, "Restore the firewall's defaults?",
+                              "It is turned on, every network becomes public and the allowed apps "
+                              "are removed.", ok="Restore", destructive=True):
+                self.helper(["reset"])
+
+        # ------------------------------------------- allow / add dialog --
+        def ask_allow(self, entry=None, profile="public"):
+            """Allow a blocked app (ENTRY) or add an app or port by hand."""
+            if entry is not None:
+                name = entry.get("label") or entry.get("app")
+                title = "Allow %s?" % name
+                text = ("Other devices will be able to connect to it on %s port %s."
+                        % (entry["proto"].upper(), entry["port"]))
+            else:
+                title, text = "Add an app or port", "Other devices will be able to connect to it."
+            dialog = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.OTHER,
+                                       text=title, secondary_text=text)
+            area = dialog.get_message_area()
+            fields = {}
+
+            def field(caption, widget):
+                box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+                box.pack_start(kiteui.label(caption, "kite-field-label"), False, False, 0)
+                box.pack_start(widget, False, False, 0)
+                area.pack_start(box, False, False, 0)
+
+            if entry is None:
+                preset = Gtk.ComboBoxText()
+                preset.append("", "Another app or port")
+                for i, (p_name, p_proto, p_ports, _icon) in enumerate(PRESETS):
+                    preset.append(str(i), "%s (%s %s)" % (p_name, p_proto.upper(), p_ports))
+                preset.set_active_id("")
+                field("Choose", preset)
+                fields["name"] = Gtk.Entry(placeholder_text="My web app")
+                kiteui.add_class(fields["name"], "kite-field")
+                field("Name", fields["name"])
+                fields["proto"] = kiteui.pill_group([("tcp", "TCP"), ("udp", "UDP")])
+                fields["proto"].set_halign(Gtk.Align.START)
+                field("Protocol", fields["proto"])
+                fields["ports"] = Gtk.Entry(placeholder_text="8080 or 6000-6010")
+                kiteui.add_class(fields["ports"], "kite-field")
+                field("Port", fields["ports"])
+
+                def chose(combo):
+                    key = combo.get_active_id()
+                    if key:
+                        p_name, p_proto, p_ports, _icon = PRESETS[int(key)]
+                        fields["name"].set_text(p_name)
+                        fields["proto"].set_active_id(p_proto)
+                        fields["ports"].set_text(p_ports)
+                preset.connect("changed", chose)
+            where = kiteui.pill_group([("private", "Private networks"), ("all", "All networks")],
+                                      active="all" if profile == "public" and entry is not None else "private")
+            where.set_halign(Gtk.Align.START)
+            field("Allow it on", where)
+            error = kiteui.label("", "kite-error-text", wrap=True)
+            error.set_no_show_all(True)
+            area.pack_start(error, False, False, 0)
+            dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+            kiteui.add_class(dialog.add_button("Allow", Gtk.ResponseType.OK), "suggested-action")
+            dialog.set_default_response(Gtk.ResponseType.OK)
+            kiteui.dialog_look(dialog)
+            dialog.show_all()
+            while True:
+                if dialog.run() != Gtk.ResponseType.OK:
+                    dialog.destroy()
+                    return
+                if entry is not None:
+                    args = ["allow", entry["proto"], str(entry["port"]), where.get_active_id(), name]
+                    break
+                name_text = config.clean_name(fields["name"].get_text())
+                ports = fields["ports"].get_text().strip()
+                if config.parse_ports(ports) is None:
+                    error.set_text("Enter a port from 1 to 65535, or a range such as 6000-6010.")
+                    error.show()
+                    continue
+                args = ["allow", fields["proto"].get_active_id(), ports, where.get_active_id(),
+                        name_text or "Port %s" % ports]
+                break
+            dialog.destroy()
+            self.helper(args)
+
+    class Firewall(kiteui.Application):
+        def __init__(self):
+            super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+            self.window = None
+
+        def do_startup(self):
+            Gtk.Application.do_startup(self)
+            kiteui.init(APP_ID, extra_css=CSS)
+            GLib.set_application_name("Firewall")
+            Gtk.Window.set_default_icon_name("security-high")
+
+        def do_activate(self):
+            self.open(None)
+
+        def do_command_line(self, command_line):
+            args = [a for a in command_line.get_arguments()[1:] if not a.startswith("-")]
+            page = args[0] if args else None
+            if page is not None and page not in PAGES:
+                command_line.printerr_literal("kite-firewall: there is no page called %s (pages: %s)\n"
+                                              % (page, ", ".join(PAGES)))
+                page = None
+            self.open(page)
+            return 0
+
+        def open(self, page):
+            if self.window is None:
+                self.window = FirewallWindow(self)
+                self.window.connect("destroy", lambda *_: setattr(self, "window", None))
+                if not notifier_running() and os.path.exists(NOTIFIER):
+                    subprocess.Popen([NOTIFIER], start_new_session=True,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if page or self.window.current is None:
+                self.window.show_page(page or "overview")
+            self.window.present()
+
+    return Firewall()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

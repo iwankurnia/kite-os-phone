@@ -1,0 +1,182 @@
+#!/usr/bin/python3
+"""Start what belongs to a KiteOS Wayland session. Run once by the compositor
+(the [autostart] section of wayfire.ini), then it exits: nothing here stays
+in memory.
+
+1. Tell D-Bus and systemd where the session is (so apps they start can draw).
+2. Start the KiteOS parts: the shell (through kite-shell-guard, which starts
+   it again whenever it ends while the session goes on), the power policy
+   daemon (kite-powerd: dim, lock, sleep when idle, lock before sleep, who
+   keeps the computer awake; it starts itself again after a crash).
+3. Start the XDG autostart entries (/etc/xdg/autostart, ~/.config/autostart)
+   that apply to this desktop: Hidden, OnlyShowIn, NotShowIn and TryExec are
+   honoured, and the entries listed in /usr/share/kite/shell/autostart-skip
+   (helpers of the X11 session) are left out. Each runs in a scope of its
+   own (kite-run-app), apart from the desktop, except the session's own
+   helpers (the keyring, a polkit agent: ESSENTIAL).
+
+  kite-autostart            do all of it
+  kite-autostart --list     print what step 3 would start, start nothing
+"""
+import fnmatch
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+
+DESKTOP = "KiteOS"
+SHELL_DIR = os.environ.get("KITE_SHELL_LIB", "/usr/lib/kite/shell")
+SKIP_FILE = os.environ.get("KITE_AUTOSTART_SKIP", "/usr/share/kite/shell/autostart-skip")
+SESSION_VARS = ("WAYLAND_DISPLAY", "DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE",
+                "XDG_SESSION_DESKTOP", "XDG_DATA_DIRS", "XDG_CONFIG_DIRS", "WAYFIRE_SOCKET",
+                "KITE_SESSION", "KITE_START_APP", "QT_QPA_PLATFORM", "QT_QPA_PLATFORMTHEME", "QT_STYLE_OVERRIDE",
+                "MOZ_ENABLE_WAYLAND", "ELECTRON_OZONE_PLATFORM_HINT", "XCURSOR_SIZE", "XCURSOR_THEME")
+
+# The KiteOS parts, in order: each is a list of choices (the file that must
+# be there, what to run), the first one that is there is started.
+GUARD = SHELL_DIR + "/kite-shell-guard"
+POWERD = SHELL_DIR + "/kite-powerd"
+PARTS = (
+    # bar, Start, notifications: one process, started again after a crash
+    ((GUARD, ["/bin/sh", GUARD]), (SHELL_DIR + "/kite-shell", [SHELL_DIR + "/kite-shell"])),
+    # dim, lock, sleep when idle, lock before sleep, keep-awake requests:
+    # one daemon that guards itself (run directly, so Task Manager sees it
+    # by its own name; the interpreter where it is not executable)
+    ((POWERD, [POWERD]), (POWERD, ["/usr/bin/python3", POWERD])),
+    # warn once when the disk is nearly full (waits for the shell's notifications)
+    ((SHELL_DIR + "/kite-diskwarn", [SHELL_DIR + "/kite-diskwarn"]),),
+)
+# Step 3's apps run in a scope of their own (app-kite-<id>-<pid>.scope), so
+# the desktop's memory protection (session-N.scope) is not theirs and they are
+# ended before the desktop when memory runs out. Not the parts above, and not
+# these entries, which belong to the session (as Task Manager's ESSENTIAL_STARTUP).
+RUN_APP = SHELL_DIR + "/kite-run-app"
+ESSENTIAL = ("polkit-*-authentication-agent*.desktop", "gnome-keyring-*.desktop")
+
+
+def config_dirs():
+    home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    system = (os.environ.get("XDG_CONFIG_DIRS") or "/etc/xdg").split(":")
+    return [home] + [d for d in system if d]
+
+
+def read_entry(path):
+    """The [Desktop Entry] keys of a .desktop file."""
+    keys, inside = {}, False
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith("["):
+                    inside = line == "[Desktop Entry]"
+                elif inside and "=" in line and not line.startswith("#"):
+                    k, v = line.split("=", 1)
+                    keys[k.strip()] = v.strip()
+    except OSError:
+        pass
+    return keys
+
+
+def skip_list():
+    try:
+        with open(SKIP_FILE, encoding="utf-8") as f:
+            return {line.strip() for line in f if line.strip() and not line.startswith("#")}
+    except OSError:
+        return set()
+
+
+def applies(entry):
+    if entry.get("Hidden", "").lower() == "true" or entry.get("Type", "Application") != "Application":
+        return False
+    only = [d for d in entry.get("OnlyShowIn", "").split(";") if d]
+    if only and DESKTOP not in only:
+        return False
+    if DESKTOP in [d for d in entry.get("NotShowIn", "").split(";") if d]:
+        return False
+    if entry.get("X-GNOME-Autostart-enabled", "").lower() == "false":
+        return False
+    tryexec = entry.get("TryExec")
+    if tryexec and not shutil.which(tryexec):
+        return False
+    return bool(entry.get("Exec"))
+
+
+def entries():
+    """[(file name, argv)] of the entries to start; the first directory that
+    has a file name wins (a user's file overrides the system's)."""
+    seen, out, skipped = set(), [], skip_list()
+    for d in config_dirs():
+        folder = os.path.join(d, "autostart")
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            continue
+        for name in names:
+            if not name.endswith(".desktop") or name in seen:
+                continue
+            seen.add(name)
+            if name in skipped:
+                continue
+            entry = read_entry(os.path.join(folder, name))
+            if not applies(entry):
+                continue
+            try:
+                argv = [a for a in shlex.split(entry["Exec"]) if not (len(a) == 2 and a[0] == "%")]
+            except ValueError:
+                continue
+            if argv:
+                out.append((name, argv))
+    return out
+
+
+def in_scope(name, argv):
+    """ARGV of autostart entry NAME, started through kite-run-app."""
+    if any(fnmatch.fnmatch(name, pattern) for pattern in ESSENTIAL) or not os.access(RUN_APP, os.X_OK):
+        return argv
+    ident = name[:-len(".desktop")] if name.endswith(".desktop") else name
+    return [RUN_APP, "--id", ident, "--"] + argv
+
+
+def spawn(argv):
+    try:
+        subprocess.Popen(argv, stdin=subprocess.DEVNULL, start_new_session=True)
+        return True
+    except OSError as e:
+        print("kite-autostart: %s: %s" % (argv[0], e), file=sys.stderr)
+        return False
+
+
+def main(args):
+    if args and args[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    if args and args[0] == "--list":
+        for name, argv in entries():
+            print("%s\t%s" % (name, " ".join(argv)))
+        return 0
+    os.environ.pop("_WAYFIRE_SOCKET", None)     # for the session's own Wayfire only (kite-session)
+    present = [v for v in SESSION_VARS if os.environ.get(v)]
+    # The language and formats kite-session took from ~/.config/kite/locale.conf,
+    # for apps D-Bus and systemd start.
+    present += sorted(v for v in os.environ if v in ("LANG", "LANGUAGE") or v.startswith("LC_"))
+    # The graphics settings kite-session set for this chip (kite-gpu-quirks).
+    quirks = os.environ.get("KITE_GPU_QUIRK_VARS", "").split()
+    present += [v for v in ["KITE_GPU_QUIRK_VARS"] + quirks
+                if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", v) and v in os.environ and v not in present]
+    if shutil.which("dbus-update-activation-environment"):
+        subprocess.run(["dbus-update-activation-environment", "--systemd"] + present,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
+    for choices in PARTS:
+        for need, argv in choices:
+            if os.path.isfile(need) and os.access(argv[0], os.X_OK):
+                spawn(argv)
+                break
+    for name, argv in entries():
+        spawn(in_scope(name, argv))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

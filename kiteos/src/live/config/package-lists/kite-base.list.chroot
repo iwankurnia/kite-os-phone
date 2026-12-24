@@ -1,0 +1,115 @@
+# Kernel and graphics for Intel and AMD computers. The firmware is in
+# kite-firmware.list.chroot (the installer keeps what a computer uses).
+linux-image-amd64
+libgl1-mesa-dri
+# Hardware video decoding (VA-API): Intel from 2014 on, older Intel, and AMD
+# (Mesa's, which is also the open NVIDIA driver's)
+intel-media-va-driver
+i965-va-driver
+mesa-va-drivers
+# Vulkan for Intel, AMD and the open NVIDIA driver (owner, 2026-12-09: Claude
+# desktop logged that it could not start Vulkan; browsers' WebGPU and games use
+# it). About 131 MB installed; kite-shell depends on it so updates bring it.
+mesa-vulkan-drivers
+
+# Core system
+systemd-sysv
+systemd-timesyncd
+# logind for the compositor's library (libseat1 wants "seatd | logind"). Named
+# here because apt took the first, a second seat manager that always runs, when
+# it met kite-wayfire before anything that brings this (2026-12-22).
+libpam-systemd
+# hwclock, used by the installer to set the hardware clock (not in util-linux on Debian 13)
+util-linux-extra
+dbus-user-session
+initramfs-tools
+sudo
+polkitd
+pkexec
+locales
+console-setup
+keyboard-configuration
+tzdata
+ca-certificates
+bash-completion
+less
+nano
+curl
+zstd
+unzip
+e2fsprogs
+dosfstools
+exfatprogs
+ntfs-3g
+libblockdev-tools
+# The installer's partitioning (sfdisk; Calamares brought it in through
+# KPMcore until KiteOS's own installer replaced it), and finding the other
+# systems on a computer for GRUB's menu. The installer turns os-prober on
+# only where another system was found (/etc/default/grub.d/zz-kite-dual-boot.cfg);
+# elsewhere GRUB_DISABLE_OS_PROBER=true (kite-system) keeps it off.
+fdisk
+os-prober
+# Full-disk encryption ("Encrypt system" in the installer): the tools, and the
+# part of the start-up image (initramfs) that opens the encrypted system. On
+# the list, not only a dependency of the installer's settings, so an encrypted
+# system has them as installed by hand and no "autoremove" can take them (the
+# installer's own clean-up purged cryptsetup on 2026-12-13). An unencrypted
+# install lets the installer's clean-up remove both again
+# (/usr/lib/kite/installer/disk-encryption).
+cryptsetup
+cryptsetup-initramfs
+grub-efi-amd64
+efibootmgr
+# GRUB's files for computers without UEFI (legacy BIOS). Not the grub-pc
+# package: it and grub-efi-amd64 cannot be installed together, so the
+# installer swaps the two on such a computer (hook 0750 carries grub-pc).
+grub-pc-bin
+# Debian's signed boot files: the installed system starts with Secure Boot
+# on or off (the stick does too: --uefi-secure-boot enable in auto/config)
+shim-signed
+grub-efi-amd64-signed
+mokutil
+
+# Network, Bluetooth, sound, power
+network-manager
+wpasupplicant
+# The regulatory database the kernel loads for Wi-Fi (dmesg: "Direct firmware
+# load for regulatory.db failed" without it); 12 kB. Also a kite-shell
+# dependency, so kite-update brings it.
+wireless-regdb
+bluez
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+# RealtimeKit: real-time priority for PipeWire's audio threads (and the
+# browsers' and Electron apps' audio), so sound does not stutter while the
+# computer is busy (owner, 2026-12-09: "RealtimeKit not available"). 141 kB;
+# its daemon starts only when asked. Also a kite-shell dependency.
+rtkit
+# PipeWire's Bluetooth audio (libspa-0.2-bluetooth) is a dependency of
+# kite-shell, so kite-update brings it to installed systems too.
+alsa-utils
+alsa-ucm-conf
+upower
+# Accelerometer, ambient light and compass of tablets and convertibles (Intel
+# ISH, iio): auto-rotate in the shell. 35 kB; the shell claims the sensor only
+# while rotation is in use, so it costs nothing on a laptop without one. Also a
+# kite-shell dependency.
+iio-sensor-proxy
+# Saving power on battery (KiteOS settings in /etc/tlp.d/60-kite.conf; also a
+# kite-system dependency, so kite-update brings it)
+tlp
+# Debian's security fixes install by themselves, only those, on mains power
+# (kite-system's /etc/apt/apt.conf.d/60kite-updates); powermgmt-base's
+# on_ac_power lets it stop when the charger is pulled. Both kite-system
+# dependencies, so kite-update brings them.
+unattended-upgrades
+powermgmt-base
+# Intel's thermal daemon: starts only where the firmware has Intel's tables
+# for it (/usr/lib/systemd/system/thermald.service.d/kite.conf)
+thermald
+earlyoom
+plymouth
+plymouth-themes
+plymouth-label

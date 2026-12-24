@@ -1,0 +1,13 @@
+#!/bin/sh
+# kite-git-credentials installed or updated: git reads KiteOS's settings for it
+# through one line in /etc/gitconfig (git has no folder for such pieces). The
+# settings themselves are in the included file, so an update changes only that.
+set -e
+SETTINGS=/usr/share/kite/git-credentials/gitconfig
+if [ "$1" = configure ]; then
+    if ! git config --system --get-all include.path 2>/dev/null | grep -qxF "$SETTINGS"; then
+        git config --system --add include.path "$SETTINGS"
+        chmod 644 "${GIT_CONFIG_SYSTEM:-/etc/gitconfig}"
+    fi
+fi
+exit 0

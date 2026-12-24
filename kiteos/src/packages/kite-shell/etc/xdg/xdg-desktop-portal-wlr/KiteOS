@@ -1,0 +1,21 @@
+# xdg-desktop-portal-wlr in the KiteOS session (XDG_CURRENT_DESKTOP=KiteOS):
+# the screen side of the ScreenCast and Screenshot portals, which browser calls
+# (Meet, Teams, Zoom on the web) use to share the screen. Part of kite-shell.
+# Your own settings go in ~/.config/xdg-desktop-portal-wlr/KiteOS (read
+# instead of this file). xdpw reads it when it starts: sign out after a change.
+[screencast]
+# Which screen to share: KiteOS's picker gets the screens' names (one per
+# line) and prints the chosen one. With one screen it answers at once, with no
+# window (the browser has already asked); with two or more it shows them
+# with their names, sizes and a small picture. Nothing printed = declined.
+chooser_type=dmenu
+chooser_cmd=/usr/lib/kite/shell/kite-share-picker
+# At most 30 pictures a second (battery first). Without a limit every frame of
+# the screen is copied at its refresh rate (60, or 120-165 Hz on a fast
+# screen); Meet, Teams and Zoom send a shared screen at 30 or fewer anyway,
+# so the frames above 30 cost graphics and CPU work for nothing.
+max_fps=30
+# The taskbar's red "Your screen is being shared" sign. xdpw runs exec_before
+# before the first share and exec_after when the last one has ended.
+exec_before=/usr/lib/kite/shell/kite-share-sign on
+exec_after=/usr/lib/kite/shell/kite-share-sign off

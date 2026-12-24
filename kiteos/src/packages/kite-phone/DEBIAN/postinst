@@ -1,0 +1,13 @@
+#!/bin/sh
+# kite-phone installed or updated: a phone agent already running for a
+# signed-in user starts again on the new version (it would carry on with the
+# old code, its files replaced under it). One that is not running is left:
+# it starts when something asks for it (the Phone app, Quick settings) or at
+# the next sign-in.
+set -e
+if [ "$1" = configure ]; then
+    for user in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $2}'); do
+        systemctl --user --machine="$user@.host" try-restart kite-phoned.service >/dev/null 2>&1 || true
+    done
+fi
+exit 0

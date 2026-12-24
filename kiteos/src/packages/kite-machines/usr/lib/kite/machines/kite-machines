@@ -1,0 +1,289 @@
+#!/usr/bin/python3
+"""KiteOS Machines: containers and virtual machines.
+
+    kite-machines [PAGE]          open the window (on PAGE: overview,
+                                  containers, images, volumes, vms, settings)
+    kite-machines --console NAME  open the screen of the virtual machine NAME
+
+One application (org.kiteos.Machines): a second start raises the window, on
+PAGE when one is named, or opens NAME's screen. The window listens to the
+engines only while it is open; nothing of the app runs when it is closed
+(VMs and containers keep running in their own engines). See docs/MACHINES.md.
+"""
+import os
+import sys
+import warnings
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+warnings.filterwarnings("ignore", category=ResourceWarning)
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, "/usr/lib/kite/apps")
+sys.path.insert(0, os.environ.get("KITE_UI_DIR", "/usr/lib/kite/ui"))
+
+APP_ID = "org.kiteos.Machines"
+CSS = os.environ.get("KITE_MACHINES_CSS", "/usr/share/kite/machines/machines.css")
+ICONS = os.environ.get("KITE_MACHINES_ICONS", "/usr/share/kite/machines/icons")
+# (page id, title, icon, module, class)
+PAGES = (
+    ("overview", "Overview", "kite-machines-overview-symbolic", "overview", "OverviewPage"),
+    ("containers", "Containers", "kite-machines-container-symbolic", "ui_containers", "ContainersPage"),
+    ("images", "Images", "kite-machines-image-symbolic", "ui_images", "ImagesPage"),
+    ("volumes", "Volumes", "kite-machines-volume-symbolic", "ui_volumes", "VolumesPage"),
+    ("vms", "Virtual machines", "kite-machines-vm-symbolic", "ui_vms", "VmsPage"),
+    ("settings", "Settings", "preferences-system-symbolic", "settings", "SettingsPage"),
+)
+PAGE_IDS = tuple(p[0] for p in PAGES)
+USAGE = """kite-machines [PAGE]
+kite-machines --console NAME
+
+Open KiteOS Machines (containers and virtual machines), on PAGE when one is
+named (%s), or the screen of the virtual machine NAME.""" % ", ".join(PAGE_IDS)
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print(USAGE)
+        return 0
+    args = argv[1:]
+    if args and args[0] not in PAGE_IDS and args[0] != "--console":
+        print("kite-machines: no page %r\n\n%s" % (args[0], USAGE), file=sys.stderr)
+        return 2
+    if args and args[0] == "--console" and len(args) != 2:
+        print(USAGE, file=sys.stderr)
+        return 2
+    app = make_app()
+    from gi.repository import GLib
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, lambda: (quit_now(app), False)[1])
+    return app.run(argv)
+
+
+def quit_now(app):
+    """SIGTERM: close every window first, so a modal dialog's own main loop
+    (Gtk.Dialog.run) ends too, then quit."""
+    from gi.repository import Gtk
+    for window in Gtk.Window.list_toplevels():
+        if isinstance(window, Gtk.Dialog):
+            window.response(Gtk.ResponseType.DELETE_EVENT)
+        window.destroy()
+    app.quit()
+
+
+def make_app():
+    import importlib
+
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gio, GLib, Gtk
+
+    from kiteapps import common
+    common.use_toolkit()
+    import kiteui
+    from kitemachines import context as context_mod
+
+    class MachinesWindow(kiteui.Window):
+        def __init__(self, app):
+            super().__init__(application=app, title="Machines",
+                             default_size=kiteui.fit_to_screen(1100, 720))
+            self.set_icon_name("kite-machines")
+            kiteui.add_class(self, "kite-machines")
+            self.ctx = context_mod.Context(app, self)
+            self.pages = {}                     # page id -> widget
+            self.current = None
+            self.toast_source = 0
+
+            side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            kiteui.add_class(side, "kite-machines-side")
+            kiteui.mica_side(side)
+            side.set_size_request(220, -1)
+            self.sidebar = Gtk.ListBox()
+            kiteui.add_class(self.sidebar, "kite-sidebar")
+            self.sidebar.set_selection_mode(Gtk.SelectionMode.SINGLE)
+            self.sidebar.set_margin_top(12)
+            self.rows = {}
+            for page_id, title, icon, _module, _cls in PAGES:
+                row = Gtk.ListBoxRow()
+                row.page_id = page_id
+                box = Gtk.Box(spacing=12)
+                box.pack_start(kiteui.icon_image(icon, 16), False, False, 0)
+                box.pack_start(kiteui.label(title, ellipsize=True), True, True, 0)
+                row.add(box)
+                if page_id == "settings":
+                    self.settings_list = Gtk.ListBox()
+                    kiteui.add_class(self.settings_list, "kite-sidebar")
+                    self.settings_list.add(row)
+                    self.settings_list.connect("row-activated", lambda _l, r: self.show_page(r.page_id))
+                else:
+                    self.sidebar.add(row)
+                self.rows[page_id] = row
+            self.sidebar.connect("row-selected", self.on_row_selected)
+            side.pack_start(self.sidebar, True, True, 0)
+            self.settings_list.set_margin_bottom(12)
+            side.pack_end(self.settings_list, False, False, 0)
+
+            self.stack = Gtk.Stack()
+            self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+            self.stack.set_transition_duration(120)
+            self.stack.set_hexpand(True)
+            self.stack.set_hhomogeneous(False)        # a wide page must not stop the window shrinking
+            overlay = Gtk.Overlay()
+            overlay.add(self.stack)
+            self.toast_revealer, self.toast_label, self.toast_button = context_mod.toast_bar()
+            self.toast_button.connect("clicked", self.on_toast_button)
+            self.toast_callback = None
+            overlay.add_overlay(self.toast_revealer)
+            self.layout = kiteui.SideLayout(self, side, overlay, tooltip="Pages")
+            self.add(self.layout)
+            self.layout.show_all()
+            self.header.show_all()
+            # Streams only while the window can be seen (battery first).
+            self.connect("window-state-event", self.on_state)
+            self.connect("delete-event", self.on_delete)
+
+        # ---- pages ----
+        def page(self, page_id):
+            widget = self.pages.get(page_id)
+            if widget is None:
+                spec = next(p for p in PAGES if p[0] == page_id)
+                try:
+                    module = importlib.import_module("kitemachines." + spec[3])
+                    widget = getattr(module, spec[4])(self.ctx)
+                except Exception as e:          # a broken page must not take the others
+                    import traceback
+                    traceback.print_exc()
+                    widget = kiteui.empty_state("dialog-error-symbolic", "This page could not open",
+                                                "%s: %s" % (type(e).__name__, e))
+                self.pages[page_id] = widget
+                self.stack.add_named(widget, page_id)
+                widget.show_all()
+            return widget
+
+        def on_row_selected(self, _box, row):
+            if row is not None and row.page_id != self.current:
+                self.show_page(row.page_id)
+
+        def show_page(self, page_id, **kw):
+            if page_id not in PAGE_IDS:
+                page_id = "overview"
+            old = self.pages.get(self.current) if self.current else None
+            widget = self.page(page_id)
+            if old is not None and old is not widget:
+                self._call(old, "hidden")
+            self.current = page_id
+            self.stack.set_visible_child(widget)
+            if page_id == "settings":
+                self.sidebar.unselect_all()
+            elif self.sidebar.get_selected_row() is not self.rows[page_id]:
+                self.sidebar.select_row(self.rows[page_id])
+            # the keyboard focus follows when it was in the side bar (a page
+            # opened from elsewhere must not leave the ring on the old row)
+            if self.get_focus() in self.rows.values():
+                self.rows[page_id].grab_focus()
+            if self.layout.is_open():
+                self.layout.close()
+            if old is not widget or not kw:
+                self._call(widget, "shown")
+            if kw:
+                self._call(widget, "open", **kw)
+
+        @staticmethod
+        def _call(widget, name, **kw):
+            method = getattr(widget, name, None)
+            if method is None:
+                return
+            try:
+                method(**kw)
+            except Exception:
+                import traceback
+                traceback.print_exc()
+
+        def on_state(self, _win, event):
+            from gi.repository import Gdk
+            if event.changed_mask & Gdk.WindowState.ICONIFIED and self.current:
+                widget = self.pages.get(self.current)
+                if event.new_window_state & Gdk.WindowState.ICONIFIED:
+                    self._call(widget, "hidden")
+                else:
+                    self._call(widget, "shown")
+            return False
+
+        def on_delete(self, *_):
+            if self.current:
+                self._call(self.pages.get(self.current), "hidden")
+            return False
+
+        # ---- toast ----
+        def toast(self, text, button=None, callback=None):
+            self.toast_label.set_text(text)
+            self.toast_callback = callback
+            if button:
+                self.toast_button.set_label(button)
+                self.toast_button.show()
+            else:
+                self.toast_button.hide()
+            self.toast_revealer.set_reveal_child(True)
+            if self.toast_source:
+                GLib.source_remove(self.toast_source)
+            self.toast_source = GLib.timeout_add_seconds(6 if button else 4, self.hide_toast)
+
+        def hide_toast(self):
+            self.toast_source = 0
+            self.toast_revealer.set_reveal_child(False)
+            return False
+
+        def on_toast_button(self, _button):
+            callback, self.toast_callback = self.toast_callback, None
+            self.hide_toast()
+            if callback:
+                callback()
+
+    class MachinesApp(kiteui.Application):
+        def __init__(self):
+            super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+            self.window = None
+            self.consoles = {}                  # VM name -> console window
+
+        def do_startup(self):
+            Gtk.Application.do_startup(self)
+            kiteui.init("org.kiteos.Machines", extra_css=CSS)
+            if os.path.isdir(ICONS):
+                Gtk.IconTheme.get_default().append_search_path(ICONS)
+
+        def main_window(self):
+            if self.window is None:
+                self.window = MachinesWindow(self)
+                self.window.connect("destroy", self.on_main_destroyed)
+            return self.window
+
+        def on_main_destroyed(self, _win):
+            self.window = None
+
+        def open_console(self, name):
+            win = self.consoles.get(name)
+            if win is None:
+                from kitemachines import console
+                ctx = self.main_window().ctx if self.window is not None else context_mod.Context(self, None)
+                win = console.ConsoleWindow(self, ctx, name)
+                self.consoles[name] = win
+                win.connect("destroy", lambda _w: self.consoles.pop(name, None))
+            win.present()
+
+        def do_command_line(self, command_line):
+            args = command_line.get_arguments()[1:]
+            if args and args[0] == "--console" and len(args) == 2:
+                self.open_console(args[1])
+                return 0
+            win = self.main_window()
+            if args and args[0] in PAGE_IDS:
+                win.show_page(args[0])
+            elif win.current is None:
+                win.show_page("overview")
+            win.present()
+            return 0
+
+    return MachinesApp()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

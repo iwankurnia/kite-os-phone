@@ -1,0 +1,43 @@
+--- a/mvm/nvm.c
++++ b/mvm/nvm.c
+@@ -411,10 +411,40 @@
+ 	return ret < 0 ? ret : 0;
+ }
+ 
++/*
++ * KiteOS (kite-wifi-channels): a country chosen by the computer's owner,
++ * "options iwlmvm kite_country=XX", replaces the one the firmware works out
++ * from nearby access points, so the firmware gives its channel table for XX.
++ * Empty (the default) leaves the driver as it was.
++ */
++static char kite_country[3];
++module_param_string(kite_country, kite_country, sizeof(kite_country), 0444);
++MODULE_PARM_DESC(kite_country, "KiteOS: two-letter country whose channel rules to use (empty: the firmware's own)");
++
++static struct iwl_mcc_update_resp_v8 *
++kite_orig_update_mcc(struct iwl_mvm *mvm, const char *alpha2,
++		     enum iwl_mcc_source src_id);
++
+ struct iwl_mcc_update_resp_v8 *
+ iwl_mvm_update_mcc(struct iwl_mvm *mvm, const char *alpha2,
+ 		   enum iwl_mcc_source src_id)
+ {
++	if (kite_country[0] >= 'A' && kite_country[0] <= 'Z' &&
++	    kite_country[1] >= 'A' && kite_country[1] <= 'Z') {
++		if (alpha2[0] != kite_country[0] || alpha2[1] != kite_country[1])
++			IWL_DEBUG_LAR(mvm, "KiteOS: '%c%c' replaced by '%s'\n",
++				      alpha2[0], alpha2[1], kite_country);
++		pr_info_once("iwlmvm: KiteOS: using the channel rules of %s\n",
++			     kite_country);
++		alpha2 = kite_country;
++	}
++	return kite_orig_update_mcc(mvm, alpha2, src_id);
++}
++
++static struct iwl_mcc_update_resp_v8 *
++kite_orig_update_mcc(struct iwl_mvm *mvm, const char *alpha2,
++		     enum iwl_mcc_source src_id)
++{
+ 	struct iwl_mcc_update_cmd mcc_update_cmd = {
+ 		.mcc = cpu_to_le16(alpha2[0] << 8 | alpha2[1]),
+ 		.source_id = (u8)src_id,

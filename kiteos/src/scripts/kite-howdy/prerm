@@ -1,0 +1,27 @@
+#!/bin/sh
+# kite-howdy: before the files go.
+set -e
+case "$1" in
+    remove|deconfigure)
+        # Out of every place it was ticked for, while the module is still
+        # there, so no sign-in is left pointing at a file that is gone.
+        if [ -x /usr/lib/kite/kite-signin ]; then
+            /usr/lib/kite/kite-signin face all off >/dev/null 2>&1 || true
+        fi
+        if command -v pam-auth-update >/dev/null 2>&1; then
+            pam-auth-update --package --remove howdy || true
+        fi
+        ;;
+esac
+case "$1" in
+    remove|upgrade|deconfigure)
+        # Python's cache files, which the package does not own
+        if command -v py3clean >/dev/null 2>&1; then
+            py3clean -p kite-howdy >/dev/null 2>&1 || true
+        fi
+        if [ -d /usr/lib/security/howdy ]; then
+            find /usr/lib/security/howdy -depth -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
+        fi
+        ;;
+esac
+exit 0

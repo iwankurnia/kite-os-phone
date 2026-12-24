@@ -1,0 +1,45 @@
+#!/usr/bin/python3
+"""Suspend every running virtual machine to disk (libvirt managed save).
+
+    kite-machines-save
+
+Run by kite-machines-libvirtd.service's ExecStop when the session ends or the
+computer shuts down, so nothing that runs in a machine is lost: each one
+carries on where it was at its next start. Does nothing (and starts no
+libvirtd) when libvirt is not running. Always exits 0; says what it did on
+stderr (the journal).
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print(__doc__.strip())
+        return 0
+    try:
+        from kitemachines import virt
+    except Exception as e:                  # noqa: BLE001
+        print("kite-machines-save: %s" % e, file=sys.stderr)
+        return 0
+    try:
+        manager = virt.Manager(os.environ.get("KITE_MACHINES_URI") or None, events=False)
+        saved = manager.save_running()
+        manager.close()
+    except (virt.Unavailable, virt.Error) as e:
+        print("kite-machines-save: %s" % e, file=sys.stderr)
+        return 0
+    except Exception as e:                  # noqa: BLE001  (never fail a shutdown)
+        print("kite-machines-save: %s: %s" % (type(e).__name__, e), file=sys.stderr)
+        return 0
+    if saved:
+        print("kite-machines-save: saved %s" % ", ".join(saved), file=sys.stderr)
+    else:
+        print("kite-machines-save: no machine was running", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

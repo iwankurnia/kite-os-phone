@@ -1,0 +1,12 @@
+# Icon= names of the .desktop files in the test rig image and of the ISO's apps
+# (written by coverage.py --scan-system; name<TAB>source)
+# ISO packages not installed in the rig (their icons not checked): alsa-ucm-conf alsa-utils avahi-daemon bash-completion blueman bolt brave-browser calamares calamares-settings-debian code console-setup cups cups-filters dosfstools e2fsprogs earlyoom efibootmgr exfatprogs fonts-roboto fprintd fwupd gnome-keyring grub-efi-amd64 grub-efi-amd64-signed grub-pc-bin gvfs-fuse i965-va-driver initramfs-tools intel-media-va-driver ipp-usb keyboard-configuration keyd kite-chromebook kite-howdy kite-shell kite-storage kite-system kite-wayfire-plugins libgtk-session-lock0 libinput-tools libpam-fprintd libpam-gnome-keyring linux-image-amd64 live-boot live-config live-config-systemd locales mate-polkit mesa-va-drivers mokutil nano onlyoffice-desktopeditors pipewire-alsa plymouth plymouth-label plymouth-themes python3-pampy qml6-module-qtquick qml6-module-qtquick-window sane-airscan shim-signed simple-scan squashfs-tools system-config-printer systemd-timesyncd thermald tlp unzip user-setup util-linux-extra v4l-utils wpasupplicant xdg-user-dirs xdg-utils yad zstd
+display-im7.q16	rig image: display-im7.q16.desktop
+foot	rig image: foot-server.desktop
+multimedia-volume-control	ISO list: pavucontrol
+nm-device-wireless	ISO list: network-manager-applet
+org.xfce.mousepad	rig image: org.xfce.mousepad-settings.desktop
+org.xfce.terminal	rig image: xfce4-terminal.desktop
+org.xfce.terminal-settings	rig image: xfce4-terminal-settings.desktop
+org.xfce.thunar	rig image: thunar-bulk-rename.desktop
+preferences-system-network	rig image: nm-connection-editor.desktop

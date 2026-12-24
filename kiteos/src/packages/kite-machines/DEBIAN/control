@@ -1,0 +1,24 @@
+Package: kite-machines
+Version: 1.0.4
+Section: admin
+Priority: optional
+Architecture: all
+Maintainer: KiteOS builder <root@localhost>
+Depends: kite-shell (>= 2.1.75), python3, python3-gi, python3-gi-cairo, python3-cairo, gir1.2-gtk-3.0,
+ gir1.2-glib-2.0, gir1.2-vte-2.91, systemd, dbus-user-session,
+ podman, crun, conmon, fuse-overlayfs, netavark, nftables, aardvark-dns, passt, uidmap, catatonit, buildah,
+ golang-github-containers-common, docker-cli, docker-compose,
+ libvirt-daemon, libvirt-daemon-driver-qemu, libvirt-daemon-log, libvirt-clients, python3-libvirt, gir1.2-libvirt-glib-1.0,
+ qemu-system-x86, qemu-utils, qemu-system-modules-spice, ovmf, swtpm, swtpm-tools, virtiofsd,
+ gir1.2-spiceclientgtk-3.0, gir1.2-libosinfo-1.0, osinfo-db
+Description: KiteOS Machines: containers and virtual machines in one window
+ What Docker Desktop and VMware Workstation do, in one KiteOS app.
+ Containers run on Podman without a daemon or root (the docker command and
+ docker compose talk to it), grouped by compose project, with their logs, a
+ terminal, live use and Docker Hub images. Virtual machines run on QEMU/KVM
+ through libvirt in the person's own session: new machines from an ISO with
+ the right settings found for its system, the screen in a window with
+ clipboard, sound, USB devices and automatic resolution, snapshots with the
+ machine's state, suspend, shared folders, port forwards, Windows 11 (UEFI,
+ Secure Boot, TPM) and import of VMware machines. Nothing runs while nothing
+ is used: both engines start when asked and leave when idle.

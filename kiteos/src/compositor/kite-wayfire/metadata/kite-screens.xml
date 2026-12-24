@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-screens">
+		<_short>KiteOS keeps windows in reach</_short>
+		<_long>The windows of a screen that is unplugged or switched off go to a screen that is left, and back when it returns. Takes the place of Preserve Output.</_long>
+		<category>Window Management</category>
+	</plugin>
+</wayfire>

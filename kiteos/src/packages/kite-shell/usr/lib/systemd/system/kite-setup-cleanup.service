@@ -1,0 +1,18 @@
+# KiteOS first-start setup: tidy up once, at the next start after
+# `sudo kite-setup --reset`, before the login screen: the accounts and Wi-Fi
+# networks setup made are removed (a signed-in account cannot be removed
+# while it is in use). It switches itself off again. Enabled only by reset;
+# costs nothing otherwise.
+[Unit]
+Description=KiteOS setup: remove what reset asked for
+DefaultDependencies=no
+After=local-fs.target systemd-sysusers.service
+Before=greetd.service display-manager.service systemd-user-sessions.service
+ConditionPathExists=/usr/lib/kite/setup/kite-setup-apply
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/kite/setup/kite-setup-apply cleanup
+
+[Install]
+WantedBy=multi-user.target

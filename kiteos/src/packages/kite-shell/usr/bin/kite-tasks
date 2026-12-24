@@ -1,0 +1,2654 @@
+#!/usr/bin/python3
+"""KiteOS Task Manager: apps and processes, performance, startup apps.
+
+  kite-tasks                  open it (Ctrl+Shift+Esc)
+  kite-tasks --dump           print the app groups once, for tests and bug reports
+  kite-tasks --gpu            print the graphics chips and what used them over a second
+  kite-tasks --help           this text
+
+Processes are grouped the way Windows does it: an app with everything it
+started (Brave's or VS Code's many processes are one row), found by walking
+up each process's parents until a desktop process (the shell, the
+compositor, the session) that launched it. A group is an app when one of its
+processes has a window: the compositor's window list (Wayfire's
+window-rules/list-views: each window's pid and app id) says which; no X11 is
+used. All groups are in one list (no Apps /
+Background / System sections), so every column sorts all of it. The
+Performance tab has a graph for every drive, and drives plugged in or removed
+while it is open come and go within 2 seconds. Memory is each
+process's private memory (RssAnon, like Windows' "private working set": a
+shared library is not counted again for every process), readable for every
+process without root. CPU is the share of the whole machine, as on Windows.
+GPU is, as on Windows, the busiest graphics engine (3D, Video ...) an app
+used, from the kernel's DRM fdinfo; the Performance tab has a page for each
+graphics chip. Linux shows that for your own processes only, all of them to
+the administrator.
+
+"Run as administrator" starts it again through pkexec (polkit action
+org.kiteos.tasks): then it can end other users' and system processes too.
+pkexec keeps no Wayland variables, so the window is handed the session's
+sockets (--wayland PATH --wayfire PATH); they are used only when they belong
+to the person pkexec names (PKEXEC_UID).
+
+The data code below needs no GTK or display (the tests use a fake /proc via
+KITE_PROC and KITE_SYS); the window is built only when it runs.
+"""
+import configparser
+import fnmatch
+import glob
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from collections import deque
+
+os.environ.pop("_WAYFIRE_SOCKET", None)     # for the session's own Wayfire only (kite-session)
+PROC = os.environ.get("KITE_PROC", "/proc")
+SYS = os.environ.get("KITE_SYS", "/sys")
+APP_DIRS = [d for d in os.environ.get("KITE_APP_DIRS", "").split(":") if d] or [
+    os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "applications"),
+    "/usr/local/share/applications", "/usr/share/applications"]
+SHELL_LIB = os.environ.get("KITE_SHELL_LIB", "/usr/lib/kite/shell")
+UI_LIB = os.environ.get("KITE_UI_LIB", "/usr/lib/kite/ui")
+TASKS_CSS = os.environ.get("KITE_TASKS_CSS", "/usr/share/kite/apps/tasks.css")
+
+# Start-up apps: the XDG autostart folders the KiteOS session reads, in its
+# order (kite-session puts KiteOS's own copies before /etc/xdg; an entry
+# KiteOS switches off there with Hidden=true is not a start-up app at all).
+# KITE_AUTOSTART_SYSTEM (and KITE_AUTOSTART_KITE, found first) replace the
+# list in tests.
+DESKTOP = "KiteOS"                  # XDG_CURRENT_DESKTOP of the session (OnlyShowIn=)
+AUTOSTART_SYSTEM = os.environ.get("KITE_AUTOSTART_SYSTEM")
+AUTOSTART_KITE = os.environ.get("KITE_AUTOSTART_KITE")
+AUTOSTART_USER = os.environ.get("KITE_AUTOSTART_USER") or os.path.join(
+    os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "autostart")
+# Helpers of the old X11 session the KiteOS session never starts (kite-autostart's list).
+AUTOSTART_SKIP = os.environ.get("KITE_AUTOSTART_SKIP", "/usr/share/kite/shell/autostart-skip")
+SESSION_CONFIG_DIRS = "/usr/share/kite/shell/xdg-config:/usr/share/kite/xdg-config:/etc/xdg"
+
+# Desktop processes: they launch apps, so a walk up the parents stops at them;
+# ending them would break the session, so they cannot be ended here. The
+# KiteOS desktop: the compositor (and its X11 helper), the shell (taskbar,
+# Start, notifications), the session scripts, the idle watcher and the lock
+# screen, plus what every session has (systemd, D-Bus, the keyring,
+# accessibility). Names as the kernel keeps them: 15 characters at most.
+# A script's process is named after its interpreter on current kernels
+# ("python3", "sh"), so the script's own name counts too (program_name()):
+# the guards that keep the shell running are listed by that name, and so is
+# kite-powerd (the power policy daemon; kite-idle, kite-idle-guard and
+# swayidle are its forerunners, still running in a session that began before
+# an update). The desktop's Python programs (kite-shell, kite-lock,
+# kite-greeter, kite-safety) also name themselves (kiteshell.procname), for
+# earlyoom's --avoid list; either name matches here.
+DESKTOP_SHELL = {"systemd", "(sd-pam)", "wayfire", "Xwayland", "kite-shell", "kite-session", "kite-autostart",
+                 "kite-powerd", "kite-idle", "kite-idle-guard", "kite-shell-guard", "swayidle", "kite-lock",
+                 "kite-greeter",
+                 "kite-safety",
+                 "greetd", "cage", "dbus-run-sessio", "dbus-daemon", "dbus-broker", "at-spi-bus-laun",
+                 "at-spi2-registr", "gnome-keyring-d"}
+# Desktop processes that can be started again instead: the shell's row offers
+# "Restart the desktop" (kite-desktop-restart, which also works when the shell
+# is stuck: kite-shell-guard starts it again). Only for one's own session,
+# never from the administrator's window (it runs as root).
+DESKTOP_RESTART = {"kite-shell": ["kite-desktop-restart"]}
+INTERPRETERS = ("python", "perl", "ruby", "node", "sh", "bash", "dash")
+# One process that serves several KiteOS apps (Files, Text Editor, Settings
+# ...; /usr/lib/kite/apps/kite-apphost): its row says so, since ending it
+# closes all of them.
+APP_HOSTS = {"kite-apphost": {"name": "KiteOS apps (Files, Text Editor, Settings …)", "icon": "kite-start"}}
+# Startup entries KiteOS needs: password prompts (the polkit agent) and the
+# keyring. The lock screen, idle and lid handling are part of the session
+# itself (kite-autostart), not start-up entries. Shown, not switchable.
+ESSENTIAL_STARTUP = ("polkit-*-authentication-agent*.desktop", "gnome-keyring-*.desktop")
+
+
+def read(path, default=""):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return default
+
+
+# ------------------------------------------------------------- the machine --
+def meminfo():
+    """/proc/meminfo in bytes."""
+    out = {}
+    for line in read(os.path.join(PROC, "meminfo")).splitlines():
+        k, _, v = line.partition(":")
+        parts = v.split()
+        if parts and parts[0].isdigit():
+            out[k] = int(parts[0]) * (1024 if len(parts) > 1 else 1)
+    return out
+
+
+def cpu_ticks():
+    """(busy, total) clock ticks of all CPUs together, from /proc/stat."""
+    for line in read(os.path.join(PROC, "stat")).splitlines():
+        if line.startswith("cpu "):
+            v = [int(x) for x in line.split()[1:]]
+            idle = v[3] + (v[4] if len(v) > 4 else 0)            # idle + iowait
+            total = sum(v[:8])                                    # without guest time
+            return total - idle, total
+    return 0, 0
+
+
+def cpu_info():
+    model, cores = "", 0
+    for line in read(os.path.join(PROC, "cpuinfo")).splitlines():
+        if line.startswith("model name") and not model:
+            model = line.split(":", 1)[1].strip()
+        if line.startswith("processor"):
+            cores += 1
+    return model, max(cores, 1)
+
+
+def cpu_speed_ghz():
+    """Mean current frequency, and the maximum, in GHz (None if unknown)."""
+    cur = [int(read(f, "0") or 0) for f in glob.glob(os.path.join(SYS, "devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq"))]
+    mx = read(os.path.join(SYS, "devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq")).strip()
+    cur = [c for c in cur if c > 0]
+    return (sum(cur) / len(cur) / 1e6 if cur else None), (int(mx) / 1e6 if mx.isdigit() else None)
+
+
+def task_counts():
+    """(processes, threads) on the system."""
+    la = read(os.path.join(PROC, "loadavg")).split()
+    threads = int(la[3].split("/")[1]) if len(la) > 3 and "/" in la[3] else 0
+    procs = sum(1 for d in os.listdir(PROC) if d.isdigit()) if os.path.isdir(PROC) else 0
+    return procs, threads
+
+
+def uptime_s():
+    v = read(os.path.join(PROC, "uptime")).split()
+    return float(v[0]) if v else 0.0
+
+
+def block_name(device):
+    """Kernel name of the partition or disk a mounted DEVICE is on: an
+    encrypted (dm-crypt) or LVM volume (dm-0) is followed down to it."""
+    dev = os.path.basename(os.path.realpath(device))
+    for _ in range(8):
+        slaves = os.path.join(SYS, "class/block", dev, "slaves")
+        under = sorted(os.listdir(slaves)) if os.path.isdir(slaves) else []
+        if not under:
+            break
+        dev = under[0]
+    return dev
+
+
+def root_disk():
+    """(device name, e.g. mmcblk0) of the disk that holds /."""
+    for line in read(os.path.join(PROC, "self/mounts")).splitlines():
+        f = line.split()
+        if len(f) > 1 and f[1] == "/" and f[0].startswith("/dev/"):
+            dev = block_name(f[0])
+            parent = os.path.join(SYS, "class/block", dev, "..")
+            if os.path.isfile(os.path.join(SYS, "class/block", dev, "partition")):
+                return os.path.basename(os.path.realpath(parent))
+            return dev
+    return None
+
+
+def disks():
+    """Every drive, system disk first: [{dev, name, kind, mounts}], kind
+    "system", "usb", "sd" or "disk"; mounts are the mount points of its
+    partitions (or of the disk itself). Loop, RAM, zram, device-mapper and
+    optical devices are left out, and so are empty card readers."""
+    root = root_disk()
+    mounts = {}
+    for line in read(os.path.join(PROC, "self/mounts")).splitlines():
+        f = line.split()
+        if len(f) > 1 and f[0].startswith("/dev/"):
+            mounts.setdefault(block_name(f[0]), []).append(f[1].replace("\\040", " "))
+    out = []
+    base = os.path.join(SYS, "block")
+    for dev in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+        if dev.startswith(("loop", "ram", "zram", "dm-", "sr", "fd", "nbd")) or "boot" in dev or "rpmb" in dev:
+            continue
+        d = os.path.join(base, dev)
+        if (read(os.path.join(d, "size"), "0").strip() or "0") == "0":
+            continue
+        path = os.path.realpath(d)
+        if dev == root:
+            kind = "system"
+        elif "/usb" in path:
+            kind = "usb"
+        elif dev.startswith("mmcblk") and read(os.path.join(d, "device/type")).strip() == "SD":
+            kind = "sd"
+        else:
+            kind = "disk"
+        model = " ".join((read(os.path.join(d, "device/vendor")).strip() + " " +
+                          read(os.path.join(d, "device/model")).strip()).split()) or \
+            read(os.path.join(d, "device/name")).strip()
+        name = {"system": "Disk (system)", "usb": "USB drive", "sd": "SD card"}.get(kind, "Disk")
+        parts = [p for p in sorted(os.listdir(d)) if p.startswith(dev)] if os.path.isdir(d) else []
+        mp = [m for p in [dev] + parts for m in mounts.get(p, [])]
+        out.append({"dev": dev, "name": name, "model": model, "kind": kind, "mounts": mp})
+    out.sort(key=lambda x: (x["kind"] != "system", x["dev"]))
+    return out
+
+
+def disk_space(mount_points):
+    """(size, free) in bytes over the given mount points (each file system once)."""
+    size = free = 0
+    seen = set()
+    for m in mount_points:
+        try:
+            st = os.statvfs(m)
+        except OSError:
+            continue
+        key = (st.f_blocks, st.f_frsize, st.f_files, st.f_fsid if hasattr(st, "f_fsid") else m)
+        if key in seen:
+            continue
+        seen.add(key)
+        size += st.f_blocks * st.f_frsize
+        free += st.f_bavail * st.f_frsize
+    return size, free
+
+
+def disk_stats(dev):
+    """(sectors read, sectors written, ms busy) for DEV from /proc/diskstats."""
+    for line in read(os.path.join(PROC, "diskstats")).splitlines():
+        f = line.split()
+        if len(f) > 12 and f[2] == dev:
+            return int(f[5]), int(f[9]), int(f[12])
+    return None
+
+
+def net_iface():
+    """The wireless interface, else the first non-loopback one."""
+    names = []
+    for line in read(os.path.join(PROC, "net/dev")).splitlines()[2:]:
+        name = line.split(":", 1)[0].strip()
+        if name and name != "lo":
+            names.append(name)
+    for n in names:
+        if os.path.isdir(os.path.join(SYS, "class/net", n, "wireless")) or n.startswith("wl"):
+            return n
+    return names[0] if names else None
+
+
+def net_bytes(iface):
+    """(received, sent) bytes on IFACE."""
+    for line in read(os.path.join(PROC, "net/dev")).splitlines()[2:]:
+        name, _, rest = line.partition(":")
+        if name.strip() == iface:
+            f = rest.split()
+            return int(f[0]), int(f[8])
+    return None
+
+
+def net_total():
+    """Bytes received + sent on every interface but loopback (what really
+    went over the network card)."""
+    total = 0
+    for line in read(os.path.join(PROC, "net/dev")).splitlines()[2:]:
+        name, _, rest = line.partition(":")
+        f = rest.split()
+        if name.strip() and name.strip() != "lo" and len(f) >= 9:
+            total += int(f[0]) + int(f[8])
+    return total
+
+
+def uncounted(total_rate, per_app):
+    """Network traffic no app can be credited with (QUIC/UDP has no per-socket
+    byte counts): the card's total minus what was counted per app."""
+    return max(0.0, total_rate - sum(per_app.values()))
+
+
+def io_bytes(pid):
+    """Bytes a process has read from and written to storage, or None when the
+    kernel does not let us see it (another user's process)."""
+    r = w = None
+    for line in read(os.path.join(PROC, str(pid), "io")).splitlines():
+        if line.startswith("read_bytes:"):
+            r = int(line.split()[1])
+        elif line.startswith("write_bytes:"):
+            w = int(line.split()[1])
+    return r + w if r is not None and w is not None else None
+
+
+def parse_ss(text):
+    """`ss -tinpH state established` -> {(local, peer): (pid, sent, received)}.
+    Linux keeps byte counts per TCP connection only: UDP (QUIC, which Brave
+    uses for YouTube and Google) has none, so it is not counted per app."""
+    out, cur, pid = {}, None, None
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        if not line[0].isspace():
+            f = line.split()
+            m = re.search(r"pid=(\d+)", line)
+            cur = (f[2], f[3]) if len(f) >= 4 and m else None
+            # Inside the laptop (loopback): not network traffic.
+            if cur and all(a.startswith(("127.", "[::1]", "[::ffff:127.")) for a in cur):
+                cur = None
+            pid = int(m.group(1)) if m else None
+        elif cur:
+            s = re.search(r"bytes_sent:(\d+)", line)
+            r = re.search(r"bytes_received:(\d+)", line)
+            out[cur] = (pid, int(s.group(1)) if s else 0, int(r.group(1)) if r else 0)
+            cur = None
+    return out
+
+
+def battery():
+    """{'capacity': %, 'status': text} of the first laptop battery, or None.
+    Chosen by type (the kernel's names vary: BAT0, BAT1, CMB1 on a Fujitsu
+    tablet), never a peripheral's (scope Device). Without a `capacity` file
+    the percentage comes from energy_* or charge_*."""
+    for b in sorted(glob.glob(os.path.join(SYS, "class/power_supply/*"))):
+        if read(os.path.join(b, "type")).strip() != "Battery" or read(os.path.join(b, "scope")).strip() == "Device":
+            continue
+        cap = read(os.path.join(b, "capacity")).strip()
+        if not cap.isdigit():
+            for now, full in (("energy_now", "energy_full"), ("charge_now", "charge_full")):
+                n, f = read(os.path.join(b, now)).strip(), read(os.path.join(b, full)).strip()
+                if n.isdigit() and f.isdigit() and int(f) > 0:
+                    cap = str(min(100, int(100 * int(n) / int(f))))
+                    break
+        if cap.isdigit():
+            return {"capacity": int(cap), "status": read(os.path.join(b, "status")).strip() or "Unknown"}
+    return None
+
+
+# ---------------------------------------------------------- graphics chips --
+# Graphics use per app comes from DRM fdinfo (/proc/PID/fdinfo/N of an open
+# /dev/dri file): for each client of a chip the kernel keeps how long each
+# engine has been busy for it (i915, amdgpu: nanoseconds; xe: the chip's own
+# clock cycles against its total) and how much memory it holds. Anyone can
+# read it for their own processes, root for all, so without administrator
+# rights the figures count your own apps only. Nothing is read while Task
+# Manager is closed; open, it is read on the window's one-second tick: which
+# files of which process are the chip's is remembered, and a process's files
+# are looked through again only when it is new or every GPU_RESCAN seconds.
+UDEV = os.environ.get("KITE_UDEV", "/run/udev")
+POWER_STATE = os.environ.get("KITE_POWER_STATE", "/run/kite/power")      # kite-power's mode
+GPU_VENDORS = {"0x8086": "Intel", "0x1002": "AMD", "0x10de": "NVIDIA", "0x1af4": "Virtio", "0x15ad": "VMware",
+               "0x1234": "QEMU", "0x80ee": "VirtualBox"}
+# Display-only drivers (the firmware's frame buffer, USB display adapters): no engines, not a GPU
+GPU_SKIP_DRIVERS = {"simpledrm", "efidrm", "vesadrm", "ofdrm", "vkms", "vgem", "evdi", "udl", "gm12u320", "gud"}
+# Drivers known to report engine time in fdinfo; for any other (nvidia, nouveau ...) no client
+# with engine figures means "not reported", not "idle"
+GPU_BUSY_DRIVERS = {"i915", "xe", "amdgpu", "msm", "panfrost", "panthor", "v3d", "etnaviv", "lima", "powervr"}
+# The kernel's engine names (i915, xe, amdgpu) as Windows' Task Manager names them, in its order
+ENGINE_LABELS = {"render": "3D", "gfx": "3D", "rcs": "3D", "copy": "Copy", "bcs": "Copy", "dma": "Copy",
+                 "sdma": "Copy", "video": "Video", "vcs": "Video", "dec": "Video", "video-enhance": "Video Enhance",
+                 "vecs": "Video Enhance", "vpe": "Video Enhance", "enc": "Video Encode", "jpeg": "JPEG",
+                 "compute": "Compute", "ccs": "Compute"}
+ENGINE_ORDER = ("3D", "Copy", "Video", "Video Enhance", "Video Encode", "Compute", "JPEG")
+# The engines shown for a chip before any app has used it (so the page does not change shape)
+GPU_ENGINES = {"i915": ("3D", "Copy", "Video", "Video Enhance"), "xe": ("3D", "Copy", "Video", "Video Enhance"),
+               "amdgpu": ("3D", "Copy", "Video", "Video Encode")}
+# How often a process's open files are looked through again for new chip
+# files (a video starting opens one): seconds for a process that has some,
+# for one that has none, and the second look at a process just seen.
+GPU_RESCAN, GPU_RESCAN_IDLE, GPU_SECOND_LOOK = 10.0, 30.0, 3.0
+_MEM_KEY = re.compile(r"drm-(total|shared|resident|active|purgeable)-(.+)$")
+_SIZE_UNITS = {"": 1, "B": 1, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30, "TiB": 1 << 40}
+
+
+def _leading_int(text, default=0):
+    f = (text or "").split(None, 1)
+    return int(f[0]) if f and f[0].isdigit() else default
+
+
+def fdinfo_size(text):
+    """A memory figure of DRM fdinfo ("157484 KiB", "24 MiB", "0") in bytes."""
+    f = (text or "").split()
+    if not f or not f[0].isdigit():
+        return 0
+    return int(f[0]) * _SIZE_UNITS.get(f[1] if len(f) > 1 else "", 1)
+
+
+def parse_fdinfo(text):
+    """One DRM client from /proc/PID/fdinfo/N, or None for a file that is not
+    one: {driver, id, pdev, engines {name: ns}, cycles {name: (cycles, total
+    cycles)}, capacity {name: engines of that kind}, memory {region: {total,
+    shared, resident ...: bytes}}}."""
+    kv = {}
+    for line in (text or "").splitlines():
+        k, sep, v = line.partition(":")
+        if sep and k.startswith("drm-"):
+            kv[k.strip()] = v.strip()
+    if "drm-driver" not in kv:
+        return None
+    c = {"driver": kv["drm-driver"], "id": kv.get("drm-client-id"), "pdev": kv.get("drm-pdev"),
+         "engines": {}, "cycles": {}, "capacity": {}, "memory": {}}
+    cycles, totals, legacy = {}, {}, {}
+    for k, v in kv.items():
+        if k.startswith("drm-engine-capacity-"):
+            c["capacity"][k[20:]] = max(1, _leading_int(v, 1))
+        elif k.startswith("drm-engine-"):
+            c["engines"][k[11:]] = _leading_int(v)
+        elif k.startswith("drm-total-cycles-"):
+            totals[k[17:]] = _leading_int(v)
+        elif k.startswith("drm-cycles-"):
+            cycles[k[11:]] = _leading_int(v)
+        elif k.startswith("drm-memory-"):                 # amdgpu before the common keys: resident
+            legacy[k[11:]] = fdinfo_size(v)
+        else:
+            m = _MEM_KEY.match(k)
+            if m:
+                c["memory"].setdefault(m.group(2), {})[m.group(1)] = fdinfo_size(v)
+    for region, size in legacy.items():
+        c["memory"].setdefault(region, {}).setdefault("resident", size)
+    for name, n in cycles.items():
+        if name in totals:
+            c["cycles"][name] = (n, totals[name])
+    return c
+
+
+def dedicated_region(region):
+    """Video memory on the card (amdgpu "vram", i915/xe "local0"); anything
+    else (system0, stolen-system0, gtt, cpu) is the computer's own memory."""
+    return region.startswith(("vram", "local"))
+
+
+def client_memory(c):
+    """(dedicated, shared, shared with other clients) bytes a client holds."""
+    out = [0, 0, 0]
+    for region, m in c["memory"].items():
+        res = m.get("resident", m.get("total", 0))
+        if dedicated_region(region):
+            out[0] += res
+        else:
+            out[1] += res
+            out[2] += min(m.get("shared", 0), res)
+    return tuple(out)
+
+
+def engine_label(raw):
+    """3D, Copy, Video ... for the kernel's engine name (render, gfx, rcs ...)."""
+    base = re.sub(r"_\d+$", "", raw)
+    return ENGINE_LABELS.get(base) or base.replace("-", " ").replace("_", " ").capitalize()
+
+
+def engine_sort(label):
+    return (ENGINE_ORDER.index(label) if label in ENGINE_ORDER else len(ENGINE_ORDER), label)
+
+
+def by_label(raw):
+    """{kernel engine: %} -> {label: %}, in Windows' order. Two kernel engines
+    under one label (amdgpu enc and enc_1) show the busier one."""
+    out = {}
+    for name, pct in raw.items():
+        lab = engine_label(name)
+        out[lab] = max(out.get(lab, 0.0), pct)
+    return dict(sorted(out.items(), key=lambda kv: engine_sort(kv[0])))
+
+
+def combine(*engine_maps):
+    """Several processes' {(chip, kernel engine): %} added up (an app's
+    processes), each engine at most 100 %."""
+    out = {}
+    for m in engine_maps:
+        for k, v in (m or {}).items():
+            out[k] = min(100.0, out.get(k, 0.0) + v)
+    return out
+
+
+def busiest(engines):
+    """(%, chip, label) of the busiest engine, as Windows' GPU column shows
+    it; (0.0, None, "") when nothing ran."""
+    best = (0.0, None, "")
+    per = {}
+    for (slot, raw), pct in (engines or {}).items():
+        k = (slot, engine_label(raw))
+        per[k] = max(per.get(k, 0.0), pct)
+    for (slot, lab), pct in sorted(per.items(), key=lambda kv: (kv[0][0], engine_sort(kv[0][1]))):
+        if pct > best[0]:
+            best = (pct, slot, lab)
+    return best
+
+
+def udev_properties(subsystem, name):
+    """udev's database entry of a device (/run/udev/data/+pci:0000:00:02.0)."""
+    out = {}
+    for line in read(os.path.join(UDEV, "data", "+%s:%s" % (subsystem, name))).splitlines():
+        if line.startswith("E:") and "=" in line:
+            k, _, v = line[2:].partition("=")
+            out[k] = v
+    return out
+
+
+def gpu_name(vendor, model_db, vendor_db, driver):
+    """A name people know: "Intel Iris Xe Graphics" from udev's hardware
+    database ("TigerLake-LP GT2 [Iris Xe Graphics]"), else the maker."""
+    maker = GPU_VENDORS.get(vendor) or re.sub(
+        r"\s*\[[^\]]*\]|,?\s+(Inc\.?|Corporation|Corp\.?|Co\.,? Ltd\.?|Ltd\.?|GmbH)$", "", vendor_db).strip()
+    if model_db:
+        inner = re.search(r"\[([^\]]+)\]\s*$", model_db)
+        model = inner.group(1) if inner else model_db
+        return ("%s %s" % (maker, model)).strip() if maker and not model.startswith(maker) else model
+    if maker:
+        return "%s graphics" % maker
+    return "Graphics (%s)" % driver if driver else "Graphics"
+
+
+def gpus():
+    """The graphics chips, in card order, one per device: [{key, slot, card,
+    path, driver, vendor, name, model}]. Display-only devices (the
+    firmware frame buffer, USB display adapters) are left out."""
+    base = os.path.join(SYS, "class/drm")
+    try:
+        cards = [n for n in os.listdir(base) if re.match(r"card\d+$", n)]
+    except OSError:
+        return []
+    out, seen = [], set()
+    for card in sorted(cards, key=lambda n: int(n[4:])):
+        link = os.path.join(base, card, "device")
+        if not os.path.exists(link):
+            continue
+        dev = os.path.realpath(link)
+        slot = os.path.basename(dev)
+        drv = os.path.join(dev, "driver")
+        driver = os.path.basename(os.path.realpath(drv)) if os.path.exists(drv) else ""
+        if slot in seen or driver in GPU_SKIP_DRIVERS:
+            continue
+        seen.add(slot)
+        vendor = read(os.path.join(dev, "vendor")).strip()
+        sub = os.path.join(dev, "subsystem")
+        props = udev_properties(os.path.basename(os.path.realpath(sub)) if os.path.exists(sub) else "pci", slot)
+        model = props.get("ID_MODEL_FROM_DATABASE", "")
+        out.append({"key": "gpu:" + slot, "slot": slot, "card": os.path.join(base, card), "path": dev,
+                    "driver": driver, "vendor": vendor,
+                    "name": gpu_name(vendor, model, props.get("ID_VENDOR_FROM_DATABASE", ""), driver),
+                    "model": model})
+    return out
+
+
+def gpu_awake(g):
+    """False while the chip sleeps (runtime power management): then nothing
+    else of it is read, since reading some files wakes it."""
+    return read(os.path.join(g["path"], "power/runtime_status")).strip() != "suspended"
+
+
+def gpu_freq(g):
+    """(current, maximum now, the chip's own maximum) MHz of an awake chip,
+    None where not known: i915's gt0 (or the older card files), xe's
+    tile0/gt0, amdgpu's pp_dpm_sclk. The maximum now is below the chip's own
+    where it is capped (kite-power does in Battery saver)."""
+    gt, card, xe = (os.path.join(g["card"], "gt/gt0/rps_"), os.path.join(g["card"], "gt_"),
+                    os.path.join(g["path"], "tile0/gt0/freq0/"))
+    for cur, mx, top in ((gt + "act_freq_mhz", gt + "max_freq_mhz", gt + "RP0_freq_mhz"),
+                         (card + "act_freq_mhz", card + "max_freq_mhz", card + "RP0_freq_mhz"),
+                         (xe + "act_freq", xe + "max_freq", xe + "rp0_freq")):
+        c = read(cur).strip()
+        if c.isdigit():
+            m, t = read(mx).strip(), read(top).strip()
+            m = int(m) if m.isdigit() else None
+            return int(c), m, (int(t) if t.isdigit() else m)
+    mhz = []
+    for line in read(os.path.join(g["path"], "pp_dpm_sclk")).splitlines():
+        m = re.match(r"\s*\d+:\s*(\d+)\s*mhz(\s*\*)?", line, re.I)
+        if m:
+            mhz.append((int(m.group(1)), bool(m.group(2))))
+    if mhz:
+        top = max(v for v, _ in mhz)
+        return next((v for v, on in mhz if on), None), top, top
+    return None, None, None
+
+
+def gpu_device_figures(g):
+    """What an awake amdgpu chip says of itself, for everyone's use, not
+    only your own: {busy %, vram used, vram total} (empty elsewhere)."""
+    out = {}
+    for key, name in (("busy", "gpu_busy_percent"), ("vram_used", "mem_info_vram_used"),
+                      ("vram_total", "mem_info_vram_total")):
+        v = read(os.path.join(g["path"], name)).strip()
+        if v.isdigit():
+            out[key] = int(v)
+    return out
+
+
+class GpuSampler:
+    """Graphics use per process and per chip between two calls of sample().
+    After a call: pid_engines {pid: {(chip, kernel engine): %}}, engines
+    {chip: {kernel engine: %}}, memory {chip: {"dedicated", "shared"}},
+    users {chip: pids}, reporting {chips whose clients report engine time};
+    readable(pid) says whether the process could be looked at."""
+
+    def __init__(self, devices=None, rescan=GPU_RESCAN, rescan_idle=GPU_RESCAN_IDLE, second_look=GPU_SECOND_LOOK):
+        self.devices = gpus() if devices is None else devices
+        self.by_slot = {g["slot"]: g for g in self.devices}
+        self.rescan, self.rescan_idle, self.second_look = rescan, rescan_idle, second_look
+        self.files = {}           # pid -> {"start", "next", "looks", "fds": [(fd, client key, chip)], "denied"}
+        self.slot_of = {}         # "renderD128" -> chip
+        self.prev = {}            # client key -> (time, engines, cycles)
+        self.last = None
+        self.interval = 0.0
+        self.pid_engines, self.engines, self.memory, self.users = {}, {}, {}, {}
+        self.reporting = set()
+
+    def readable(self, pid):
+        f = self.files.get(pid)
+        return bool(f) and not f["denied"]
+
+    def chip_for(self, client, target):
+        if client.get("pdev") in self.by_slot:
+            return client["pdev"]
+        name = os.path.basename(target)
+        if name not in self.slot_of:
+            link = os.path.join(SYS, "class/drm", name, "device")
+            self.slot_of[name] = os.path.basename(os.path.realpath(link)) if os.path.exists(link) else None
+        return self.slot_of[name] if self.slot_of[name] in self.by_slot else client.get("pdev")
+
+    def scan(self, pid, f, now):
+        """Look through a process's open files for the chips' (/dev/dri/*):
+        one file per client is kept (a client's file is often open twice)."""
+        base = os.path.join(PROC, str(pid))
+        try:
+            names = os.listdir(os.path.join(base, "fd"))
+        except OSError:
+            f["denied"] = True                    # another user's process (or gone)
+            return {}
+        found = {}
+        for n in sorted(names, key=lambda x: int(x) if x.isdigit() else 0):
+            try:
+                target = os.readlink(os.path.join(base, "fd", n))
+            except OSError:
+                continue
+            if not target.startswith("/dev/dri/"):
+                continue
+            c = parse_fdinfo(read(os.path.join(base, "fdinfo", n)))
+            if c is None:
+                continue
+            slot = self.chip_for(c, target)
+            key = (slot, c["driver"], c["id"]) if c["id"] is not None else (slot, pid, n)
+            found.setdefault(key, (n, c, slot))
+        f["fds"] = [(n, key, slot) for key, (n, _c, slot) in found.items()]
+        # The next look: soon after the first one for a process that has just
+        # started (an app opens the chip as its window appears), then at
+        # intervals of a half to one and a half times the usual, so that the
+        # processes' looks spread over the ticks.
+        spread = 0.5 + ((pid * 7919 + f["looks"] * 104729) % 100) / 100.0
+        if f["looks"] == 0 and self.last is not None:
+            f["next"] = now + self.second_look * spread
+        else:
+            f["next"] = now + (self.rescan if found else self.rescan_idle) * spread
+        f["looks"] += 1
+        return {key: (c, slot) for key, (_n, c, slot) in found.items()}
+
+    def sample(self, procs, now=None):
+        """Read the clients of the processes PROCS ({pid: start time}) and
+        work out each one's use since the last call."""
+        now = time.monotonic() if now is None else now
+        for pid in [p for p, f in self.files.items() if procs.get(p) != f["start"]]:
+            del self.files[pid]                   # ended (or its number reused)
+        clients = {}                              # client key -> (pid, client, chip)
+        for pid in sorted(procs):
+            f = self.files.get(pid)
+            if f is None:
+                f = self.files[pid] = {"start": procs[pid], "next": now, "looks": 0, "fds": [], "denied": False}
+            if f["denied"]:
+                continue
+            if now >= f["next"]:
+                got = self.scan(pid, f, now)
+            else:
+                got = {}
+                for n, key, slot in f["fds"]:
+                    c = parse_fdinfo(read(os.path.join(PROC, str(pid), "fdinfo", n)))
+                    if c is None or (c["id"] is not None and key[2] != c["id"]):
+                        got = self.scan(pid, f, now)      # closed, or the number reused: look again
+                        break
+                    got[key] = (c, slot)
+            for key, (c, slot) in got.items():
+                clients.setdefault(key, (pid, c, slot))  # shared by two processes: the first one's
+        self.interval = now - self.last if self.last is not None else 0.0
+        self.last = now
+        pid_engines, engines, memory, users, prev = {}, {}, {}, {}, {}
+        shared_max = {}
+        for key, (pid, c, slot) in clients.items():
+            prev[key] = (now, c["engines"], c["cycles"])
+            users.setdefault(slot, set()).add(pid)
+            dev = engines.setdefault(slot, {})
+            for raw in list(c["engines"]) + list(c["cycles"]):
+                dev.setdefault(raw, 0.0)
+            if c["engines"] or c["cycles"]:
+                self.reporting.add(slot)
+            ded, sh, sh_others = client_memory(c)
+            m = memory.setdefault(slot, {"dedicated": 0, "shared": 0})
+            m["dedicated"] += ded
+            m["shared"] += max(0, sh - sh_others)     # buffers shared between apps (windows on
+            shared_max[slot] = max(shared_max.get(slot, 0), sh_others)   # screen): counted once
+            p = self.prev.get(key)
+            dt = now - p[0] if p else 0.0
+            if dt <= 0:
+                continue
+            use = {}
+            for raw, ns in c["engines"].items():
+                if raw in p[1]:
+                    use[raw] = max(0, ns - p[1][raw]) / (dt * 1e9) * 100.0 / c["capacity"].get(raw, 1)
+            for raw, (cyc, total) in c["cycles"].items():
+                old = p[2].get(raw)
+                if raw not in c["engines"] and old and total > old[1]:
+                    use[raw] = max(0, cyc - old[0]) / (total - old[1]) * 100.0 / c["capacity"].get(raw, 1)
+            mine = pid_engines.setdefault(pid, {})
+            for raw, pct in use.items():
+                pct = min(100.0, pct)
+                mine[(slot, raw)] = min(100.0, mine.get((slot, raw), 0.0) + pct)
+                dev[raw] = min(100.0, dev[raw] + pct)
+        for slot, extra in shared_max.items():
+            memory[slot]["shared"] += extra
+        self.prev = prev
+        self.pid_engines, self.engines, self.memory, self.users = pid_engines, engines, memory, users
+        return self
+
+
+# --------------------------------------------------------------- processes --
+class Proc:
+    __slots__ = ("pid", "ppid", "uid", "comm", "exe", "argv", "ticks", "start", "mem", "threads", "state")
+
+
+def read_proc(pid):
+    base = os.path.join(PROC, str(pid))
+    stat = read(os.path.join(base, "stat"))
+    if not stat:
+        return None
+    p = Proc()
+    p.pid = pid
+    lp, rp = stat.find("("), stat.rfind(")")
+    p.comm = stat[lp + 1:rp]
+    f = stat[rp + 2:].split()
+    p.state = f[0] if f else "?"
+    p.ppid = int(f[1])
+    p.ticks = int(f[11]) + int(f[12])          # utime + stime
+    p.threads = int(f[17])
+    p.start = int(f[19])
+    p.uid = None
+    p.mem = 0
+    for line in read(os.path.join(base, "status")).splitlines():
+        if line.startswith("Uid:"):
+            p.uid = int(line.split()[1])
+        elif line.startswith("RssAnon:"):
+            p.mem = int(line.split()[1]) * 1024
+    p.argv = [a for a in read(os.path.join(base, "cmdline")).split("\0") if a]
+    try:
+        p.exe = os.readlink(os.path.join(base, "exe"))
+    except OSError:
+        p.exe = ""
+    return p
+
+
+def list_procs():
+    out = {}
+    try:
+        names = os.listdir(PROC)
+    except OSError:
+        return out
+    for d in names:
+        if d.isdigit():
+            p = read_proc(int(d))
+            # no kernel threads; no zombies (ended, waiting for their parent: they use nothing)
+            if p and p.ppid != 2 and p.pid != 2 and p.state != "Z":
+                out[p.pid] = p
+    return out
+
+
+def program_name(p):
+    """What the process runs: the script for an interpreter, else the program."""
+    exe = os.path.basename(p.exe.replace(" (deleted)", "")) if p.exe else ""
+    if exe.startswith(INTERPRETERS) and len(p.argv) > 1:
+        for a in p.argv[1:]:
+            if not a.startswith("-"):
+                return os.path.basename(a)
+    return exe or (os.path.basename(p.argv[0]) if p.argv else "") or p.comm
+
+
+def display_name(p):
+    """A name for a process row: panel plugins by their own name."""
+    if p.comm == "wrapper-2.0" and len(p.argv) > 5:
+        return "Panel: " + p.argv[5]
+    return program_name(p)
+
+
+def bare(name):
+    """A program name without launcher suffixes (brave-browser-stable.distrib)."""
+    name = name.lower()
+    for suffix in (".distrib", ".real", ".bin", ".sh", ".py", ".wrapper"):
+        if name.endswith(suffix):
+            name = name[:-len(suffix)]
+    return name
+
+
+# ------------------------------------------------------------- app index --
+def desktop_entry(path):
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    cp.optionxform = str
+    try:
+        cp.read(path, encoding="utf-8")
+    except (configparser.Error, UnicodeDecodeError):
+        return None
+    if not cp.has_section("Desktop Entry"):
+        return None
+    return dict(cp.items("Desktop Entry"))
+
+
+class AppIndex:
+    """Matches a program to its .desktop file (name and icon)."""
+
+    def __init__(self, dirs=None):
+        self.by_key = {}
+        self.by_class = {}
+        self.by_id = {}
+        self.by_stem = {}
+        self.ids = []
+        ids = {}
+        seen = set()
+        for d in dirs or APP_DIRS:
+            for path in sorted(glob.glob(os.path.join(d, "*.desktop"))):
+                did = os.path.basename(path)[:-8]
+                if did in seen:
+                    continue
+                seen.add(did)
+                e = desktop_entry(path)
+                if not e or e.get("Type") != "Application" or e.get("NoDisplay") == "true" or not e.get("Name"):
+                    continue
+                app = {"id": did, "name": e["Name"], "icon": e.get("Icon") or "application-x-executable"}
+                self.ids.append((did.lower(), app))
+                keys = {(e.get("StartupWMClass") or "").lower()}
+                exe = (e.get("Exec") or "").split()
+                if exe:
+                    keys.add(os.path.basename(exe[0]).lower())
+                    if exe[0].startswith("/") and os.path.exists(exe[0]):
+                        keys.add(os.path.basename(os.path.realpath(exe[0])).lower())
+                for k in keys - {""}:
+                    self.by_key.setdefault(k, app)
+                ids[did.lower()] = app
+                wm = (e.get("StartupWMClass") or "").lower()
+                if wm:
+                    self.by_class.setdefault(wm, app)
+                # "mousepad" names org.xfce.mousepad.desktop (not
+                # org.xfce.mousepad-settings.desktop, which also runs it)
+                if "." in did:
+                    self.by_stem.setdefault(did.lower().rsplit(".", 1)[-1], app)
+        # A desktop file named after the program beats one that only runs it
+        # (thunar.desktop, not thunar-bulk-rename.desktop, for "thunar").
+        self.by_key.update(ids)
+        self.by_id = ids
+
+    def find_id(self, app_id):
+        """The app a window's app id names (Wayland app id, or the X11 class
+        of an XWayland window): the desktop id first, as the taskbar does,
+        then StartupWMClass, then a reverse-DNS id's last part."""
+        a = (app_id or "").lower()
+        if not a:
+            return None
+        if a in self.by_id:
+            return self.by_id[a]
+        if a in self.by_class:
+            return self.by_class[a]
+        if a in self.by_stem:                      # org.xfce.mousepad for "mousepad"
+            return self.by_stem[a]
+        last = a.rsplit(".", 1)[-1]
+        if last != a and last in self.by_id:
+            return self.by_id[last]
+        return None
+
+    def find(self, prog, comm):
+        keys = (bare(prog), comm.lower())
+        for k in keys:
+            # a desktop file named after the program first, then a reverse-DNS
+            # one (org.xfce.mousepad for "mousepad", not mousepad-settings)
+            for table in (self.by_id, self.by_stem):
+                if k in table:
+                    return table[k]
+        for k in keys:
+            if k in self.by_key:
+                return self.by_key[k]
+        # "desktopeditors" in onlyoffice-desktopeditors; brave-browser-stable
+        # starts with brave-browser
+        for k in keys:
+            if len(k) >= 4:
+                for did, app in self.ids:
+                    stem = did.split(".")[-1]
+                    if k in stem or (len(stem) >= 5 and k.startswith(stem)):
+                        return app
+        return None
+
+
+def group_processes(procs, uid, index, window_pids=None, admin=False, window_apps=None):
+    """Group processes into apps. Returns a list of dicts:
+    key, kind ('app', 'background' or 'system'), name, icon, pids, endable,
+    restart (the command that starts a desktop process again, or None).
+    WINDOW_PIDS: processes that have a window (None: not known, then a
+    matching .desktop file makes an app). ADMIN: any process but the desktop's
+    own and init can be ended. WINDOW_APPS: {pid: app id} of the windows; a
+    window's app id names its group before the program name does."""
+    root_of = {}
+
+    def root(pid):
+        chain = []
+        while pid in procs and pid not in root_of:
+            p = procs[pid]
+            parent = procs.get(p.ppid)
+            chain.append(pid)
+            if (is_desktop(p) or parent is None or is_desktop(parent)
+                    or parent.uid != p.uid or parent.pid <= 1):
+                root_of[pid] = pid
+                break
+            pid = p.ppid
+        r = root_of.get(pid, pid)
+        for c in chain:
+            root_of[c] = r
+        return r
+
+    groups = {}
+    for pid in procs:
+        r = root(pid)
+        groups.setdefault(r, []).append(pid)
+    out = []
+    for r, pids in groups.items():
+        p = procs[r]
+        prog = program_name(p)
+        mine = p.uid == uid
+        shell = is_desktop(p)
+        app = None
+        if mine and not shell and prog in APP_HOSTS:
+            app = APP_HOSTS[prog]
+        elif mine and not shell:
+            for pid in sorted(pids):
+                if window_apps and pid in window_apps:
+                    app = index.find_id(window_apps[pid])
+                    if app:
+                        break
+            app = app or index.find(prog, p.comm)
+        if window_pids is None:
+            is_app = bool(app)
+        else:
+            is_app = mine and not shell and bool(window_pids.intersection(pids))
+        out.append({
+            "key": "%d:%d" % (r, p.start),
+            "kind": "app" if is_app else ("background" if mine else "system"),
+            "name": app["name"] if app else display_name(p),
+            "icon": app["icon"] if app else None,
+            "pids": sorted(pids),
+            "endable": not shell and r > 1 and (mine or admin),
+            "restart": restart_command(p, uid, admin),
+        })
+    return out
+
+
+def is_desktop(p):
+    """One of the desktop's own processes (DESKTOP_SHELL), by its kernel
+    name or, for a script, by the script's name."""
+    return p.comm in DESKTOP_SHELL or program_name(p) in DESKTOP_SHELL
+
+
+def restart_command(p, uid, admin=False):
+    """What starts desktop process P again ("Restart the desktop"), or None."""
+    if admin or p.uid != uid:
+        return None
+    return DESKTOP_RESTART.get(p.comm) or DESKTOP_RESTART.get(program_name(p))
+
+
+def app_windows(views):
+    """The compositor's view list -> {pid: app id} of the app windows. The
+    shell's own surfaces (wallpaper, panel, Start, pop-ups: role
+    "desktop-environment") are not app windows; neither is a view without a
+    process."""
+    out = {}
+    for v in views or ():
+        if not isinstance(v, dict) or v.get("role") != "toplevel":
+            continue
+        try:
+            pid = int(v.get("pid") or 0)
+        except (TypeError, ValueError):
+            continue
+        if pid > 0:
+            out.setdefault(pid, v.get("app-id") or "")
+    return out
+
+
+def _wf():
+    """kiteshell.wf (the compositor's IPC), or None where it is not installed."""
+    if SHELL_LIB not in sys.path:
+        sys.path.insert(0, SHELL_LIB)
+    try:
+        from kiteshell import wf
+    except Exception:                          # not installed, or broken: no window list
+        return None
+    return wf
+
+
+def window_list():
+    """{pid: app id} of the windows open now, from the compositor; None when
+    no compositor answers (then a matching .desktop file makes an app)."""
+    wf = _wf()
+    if wf is None:
+        return None
+    try:
+        return app_windows(wf.call("window-rules/list-views", timeout=1.0))
+    except wf.Error:
+        return None
+
+
+def window_pids():
+    """PIDs that own an app window, from the compositor; None when unknown."""
+    w = window_list()
+    return None if w is None else set(w)
+
+
+NOT_RESPONDING = " (Not responding)"
+
+
+def hung_pids():
+    """PIDs whose windows the compositor's kite-hang shows as not responding
+    (kite-hang/state), asked at each refresh of the Processes page, so only
+    while Task Manager is open; empty without the plug-in. End task stays as
+    it is: SIGTERM, then SIGKILL after 3 s."""
+    wf = _wf()
+    if wf is None:
+        return set()
+    try:
+        answer = wf.call("kite-hang/state", timeout=1.0)
+    except wf.Error:
+        return set()
+    out = set()
+    for v in (answer.get("views") or []) if isinstance(answer, dict) else []:
+        try:
+            pid = int(v.get("pid") or 0)
+        except (AttributeError, TypeError, ValueError):
+            continue
+        if pid > 0:
+            out.add(pid)
+    return out
+
+
+def group_label(name, pids, hung):
+    """A group's row text: "Files (3)", "Files (3) (Not responding)"."""
+    text = name + (" (%d)" % len(pids) if len(pids) > 1 else "")
+    return text + (NOT_RESPONDING if hung and any(p in hung for p in pids) else "")
+
+
+# ------------------------------------------------------------ startup apps --
+def autostart_dirs():
+    """The system autostart folders, the one found first winning."""
+    if AUTOSTART_SYSTEM:
+        return [d for d in (AUTOSTART_KITE, AUTOSTART_SYSTEM) if d]
+    dirs = (os.environ.get("XDG_CONFIG_DIRS") or SESSION_CONFIG_DIRS).split(":")
+    return [os.path.join(d, "autostart") for d in dirs if d]
+
+
+def autostart_skip():
+    return {line.strip() for line in read(AUTOSTART_SKIP).splitlines()
+            if line.strip() and not line.startswith("#")}
+
+
+def essential(file):
+    return any(fnmatch.fnmatch(file, pattern) for pattern in ESSENTIAL_STARTUP)
+
+
+def startup_entries():
+    """Autostart entries the KiteOS session starts (kite-autostart's rules:
+    OnlyShowIn / NotShowIn KiteOS, TryExec, the skip list):
+    [{file, name, comment, icon, enabled, essential}]."""
+    system = {}
+    for d in reversed(autostart_dirs()):                  # earlier folders win
+        for path in glob.glob(os.path.join(d, "*.desktop")):
+            system[os.path.basename(path)] = path
+    files = dict(system)
+    for path in glob.glob(os.path.join(AUTOSTART_USER, "*.desktop")):
+        files[os.path.basename(path)] = path              # the user's copy wins
+    skipped = autostart_skip()
+    out = []
+    for name, path in sorted(files.items()):
+        if name in skipped:
+            continue                    # a helper of the X11 session: never started here
+        base = desktop_entry(system[name]) if name in system else None
+        if base and base.get("Hidden", "false") == "true":
+            continue                    # switched off by KiteOS: not a startup app here
+        e = desktop_entry(path)
+        if not e:
+            continue
+        info = dict(base or {}, **e) if path != system.get(name) else e
+        only = [d for d in info.get("OnlyShowIn", "").split(";") if d]
+        if (only and DESKTOP not in only) or DESKTOP in info.get("NotShowIn", "").split(";"):
+            continue
+        if info.get("TryExec") and not shutil.which(info["TryExec"]):
+            continue
+        if not info.get("Name"):
+            continue
+        enabled = e.get("Hidden", "false") != "true" and info.get("X-GNOME-Autostart-enabled", "true") != "false"
+        out.append({"file": name, "name": info["Name"], "comment": info.get("Comment", ""),
+                    "icon": info.get("Icon") or "application-x-executable", "enabled": enabled,
+                    "essential": essential(name)})
+    return out
+
+
+def set_startup(file, enabled):
+    """Switch an autostart entry on or off for this user (a copy in
+    ~/.config/autostart with Hidden=, as Settings > Apps does)."""
+    os.makedirs(AUTOSTART_USER, exist_ok=True)
+    user = os.path.join(AUTOSTART_USER, file)
+    src = user if os.path.exists(user) else next(
+        (os.path.join(d, file) for d in autostart_dirs() if os.path.exists(os.path.join(d, file))), user)
+    lines = read(src).splitlines()
+    out, in_entry, done = [], False, False
+    for line in lines:
+        if line.startswith("["):
+            if in_entry and not done:
+                out.append("Hidden=%s" % ("false" if enabled else "true"))
+                done = True
+            in_entry = line.strip() == "[Desktop Entry]"
+        # X-GNOME-Autostart-enabled=false would keep it off whatever Hidden says
+        if in_entry and line.startswith(("Hidden=", "X-GNOME-Autostart-enabled=")):
+            if not done:
+                out.append("Hidden=%s" % ("false" if enabled else "true"))
+                done = True
+            continue
+        out.append(line)
+    if not done:
+        out.append("Hidden=%s" % ("false" if enabled else "true"))
+    tmp = user + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("\n".join(out) + "\n")
+    os.replace(tmp, user)
+
+
+# ----------------------------------------------------------------- format --
+def fmt_bytes(n, rate=False):
+    units = ("B", "KB", "MB", "GB", "TB")
+    v = float(n)
+    i = 0
+    while v >= 1000 and i < len(units) - 1:
+        v /= 1024
+        i += 1
+    s = ("%.0f" if v >= 100 or i == 0 else "%.1f") % v
+    return "%s %s%s" % (s, units[i], "/s" if rate else "")
+
+
+def fmt_net(rate):
+    """A network rate (bytes/s) in the memory column's units."""
+    return "0 KB/s" if rate < 1 else fmt_bytes(rate, True)
+
+
+def fmt_uptime(s):
+    s = int(s)
+    d, s = divmod(s, 86400)
+    h, s = divmod(s, 3600)
+    m, s = divmod(s, 60)
+    return ("%d:" % d if d else "") + "%02d:%02d:%02d" % (h, m, s)
+
+
+def dump():
+    procs = list_procs()
+    windows = window_list()
+    groups = group_processes(procs, os.getuid(), AppIndex(), None if windows is None else set(windows),
+                             window_apps=windows)
+    for g in sorted(groups, key=lambda g: ("app", "background", "system").index(g["kind"])):
+        mem = sum(procs[p].mem for p in g["pids"])
+        print("%-10s %-32s %3d proc %9s" % (g["kind"], g["name"][:32], len(g["pids"]), fmt_bytes(mem)))
+
+
+def gpu_report(seconds=1.0):
+    """Print the graphics chips and what used them over SECONDS (two
+    readings), with the time a reading took."""
+    procs = {pid: p.start for pid, p in list_procs().items()}
+    s = GpuSampler()
+    t0 = time.perf_counter()
+    s.sample(procs)
+    first = time.perf_counter() - t0
+    time.sleep(seconds)
+    t0 = time.perf_counter()
+    s.sample(procs)
+    again = time.perf_counter() - t0
+    if not s.devices:
+        print("no graphics chip found")
+    for i, g in enumerate(s.devices):
+        awake = gpu_awake(g)
+        cur, mx, top = gpu_freq(g) if awake else (None, None, None)
+        labels = by_label(s.engines.get(g["slot"], {}))
+        mem = s.memory.get(g["slot"], {})
+        print("GPU %d  %s  [%s, driver %s, %s]" % (i, g["name"], g["slot"], g["driver"] or "none",
+                                                 "awake" if awake else "asleep"))
+        if cur is not None:
+            print("  frequency %d MHz, at most %s MHz now, %s MHz top" % (cur, mx or "?", top or "?"))
+        print("  " + ("   ".join("%s %.1f%%" % kv for kv in labels.items()) if labels else
+                      "no engine figures" + ("" if g["slot"] in s.reporting or g["driver"] in GPU_BUSY_DRIVERS
+                                             else " (not reported by the driver)")))
+        print("  shared memory %s, dedicated %s, %d processes" % (
+            fmt_bytes(mem.get("shared", 0)), fmt_bytes(mem.get("dedicated", 0)), len(s.users.get(g["slot"], ()))))
+    names = list_procs()
+    rows = sorted(((busiest(e), pid) for pid, e in s.pid_engines.items()), reverse=True)
+    for (pct, slot, lab), pid in rows[:10]:
+        p = names.get(pid)
+        print("  %6.1f%%  %-14s %6d %s" % (pct, lab or "-", pid, program_name(p) if p else "?"))
+    print("%d processes, %d looked at, %d chip files; a reading took %.1f ms (first %.1f ms)" % (
+        len(procs), sum(1 for p in procs if s.readable(p)), sum(len(f["fds"]) for f in s.files.values()),
+        again * 1000, first * 1000))
+
+
+# ===================================================================== UI ==
+# The look is the shared KiteOS toolkit (kiteui + kite-ui.css) and
+# /usr/share/kite/apps/tasks.css. Compact: 720 x 500 by default (owner's
+# request 2026-11-25), 16 px icons in the process list, short graphs.
+
+# Resource colours (Windows 11 Task Manager's hues, so they read the same);
+# the processor takes the accent colour (None). Busy cells in the process list
+# are tinted amber (the family's Files hue), deeper with the load, mixed into
+# the theme's own base colour.
+COLOURS = {"cpu": None, "memory": (0.55, 0.22, 0.65), "swap": (0.80, 0.30, 0.55),
+           "disk": (0.18, 0.55, 0.32),
+           "network": (0.80, 0.40, 0.10), "battery": (0.10, 0.55, 0.55), "gpu": (0.16, 0.45, 0.85)}
+HEAT = (0.949, 0.663, 0.231)
+HISTORY = 60
+GPU_ENGINE_MIN_WIDTH = 760          # the process list's width from which the GPU engine column is shown
+GPU_ENGINE_WIDTH = 86               # px, the GPU engine column at least
+FIGURE_WIDTH = 76                   # px, a figure column (CPU, Memory …) at least
+NAME_ROOM = 150                     # px the names keep before a figure column gives way
+FIGURES_ALWAYS = 2                  # CPU and Memory stay in the narrowest window
+PERF_TILES_WIDTH = 540              # px of page from which Performance's tiles sit beside the card
+GPU_OWN_ONLY = "Your own apps only: Linux shows the system's and other people's graphics use to the administrator."
+
+
+def visible_columns(width, figures, engine):
+    """[shown] for the process list's FIGURES figure columns (CPU, Memory,
+    Disk, Network, GPU: the order they give way in) and, with ENGINE, the
+    GPU engine column, in a list WIDTH px wide."""
+    room = width - NAME_ROOM
+    shown = []
+    for i in range(figures):
+        fits = i < FIGURES_ALWAYS or room >= FIGURE_WIDTH
+        if fits:
+            room -= FIGURE_WIDTH
+        shown.append(fits and (i < FIGURES_ALWAYS or all(shown)))
+    if engine:
+        shown.append(width >= GPU_ENGINE_MIN_WIDTH and room >= GPU_ENGINE_WIDTH and all(shown))
+    return shown
+
+
+def gpu_cell(pct):
+    """The GPU column's text: "—" where it cannot be known (another user's
+    process), else the busiest engine's share."""
+    return "—" if pct is None else "%.1f%%" % pct
+
+
+def gpu_engine_cell(pct, slot, label, chips):
+    """The GPU engine column: "3D", or "GPU 1 - Video" with several chips
+    (Windows' words); empty while the app uses none."""
+    if pct is None or pct < 0.05 or not label:
+        return ""
+    slots = [g["slot"] for g in chips]
+    if len(slots) > 1 and slot in slots:
+        return "GPU %d - %s" % (slots.index(slot), label)
+    return label
+
+
+def gpu_freq_text(mhz):
+    """A frequency for the GPU page: "817 MHz", "idle" while the chip rests
+    (i915 says 0), "—" when not known."""
+    if mhz is None:
+        return "—"
+    return "idle" if mhz == 0 else "%d MHz" % mhz
+
+
+def heat_colour(frac, base=(1.0, 1.0, 1.0)):
+    """Cell shading like Windows: a pale tint, deeper with the load; None
+    when idle."""
+    frac = max(0.0, min(1.0, frac))
+    if frac < 0.005:
+        return None
+    t = 0.14 + 0.46 * frac
+    r, g, b = (base[i] + (HEAT[i] - base[i]) * t for i in range(3))
+    return "#%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255))
+
+
+def session_args(environ=None):
+    """What the administrator window needs to reach this session (pkexec
+    passes no Wayland variables): --wayland SOCKET --wayfire SOCKET."""
+    env = os.environ if environ is None else environ
+    out = []
+    display = env.get("WAYLAND_DISPLAY")
+    if display:
+        path = display if os.path.isabs(display) else os.path.join(env.get("XDG_RUNTIME_DIR") or "", display)
+        if os.path.isabs(path):
+            out += ["--wayland", path]
+    wf = _wf()
+    path = env.get("WAYFIRE_SOCKET") or (wf.socket_path() if wf else None)
+    if path:
+        out += ["--wayfire", path]
+    return out
+
+
+def parse_session_args(argv):
+    """{"wayland": PATH, "wayfire": PATH} from the command line; None when it
+    holds anything else."""
+    opts, rest = {}, list(argv)
+    while rest:
+        if rest[0] in ("--wayland", "--wayfire") and len(rest) >= 2:
+            opts[rest[0][2:]] = rest[1]
+            rest = rest[2:]
+        else:
+            return None
+    return opts
+
+
+# pkexec's own exit statuses (pkexec(1)): 126 the password prompt was
+# dismissed, 127 not allowed: wrong password too often, an account that may
+# not, or no password prompt at all (no polkit agent registered for the
+# session, and no terminal for pkexec's own text prompt).
+PKEXEC_DISMISSED, PKEXEC_REFUSED = 126, 127
+ADMIN_NOT_GIVEN = "Administrator rights weren't given."
+ADMIN_NO_PROMPT = "No password prompt is available. Try signing out and in again."
+_NO_PROMPT = re.compile(r"authentication agent|/dev/tty|controlling terminal", re.I)
+
+
+def admin_refusal(status, stderr=""):
+    """What to say in the window when "Run as administrator" came back
+    without an administrator window: None when nothing needs saying (the
+    prompt was cancelled, or the administrator window ran and was closed)."""
+    if status != PKEXEC_REFUSED:
+        return None
+    if _NO_PROMPT.search(stderr or ""):
+        return "%s %s" % (ADMIN_NOT_GIVEN, ADMIN_NO_PROMPT)
+    return ADMIN_NOT_GIVEN
+
+
+def owned_socket(path, uid):
+    import stat
+    try:
+        st = os.stat(path)
+    except (OSError, TypeError, ValueError):
+        return False
+    return stat.S_ISSOCK(st.st_mode) and st.st_uid == uid
+
+
+def read_gtk_settings(home):
+    """The person's GTK look ([Settings] of ~/.config/gtk-3.0/settings.ini)."""
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        cp.read(os.path.join(home, ".config/gtk-3.0/settings.ini"), encoding="utf-8")
+    except (configparser.Error, UnicodeDecodeError):
+        return {}
+    return dict(cp.items("Settings")) if cp.has_section("Settings") else {}
+
+
+def adopt_session(opts):
+    """As administrator (root through pkexec): draw on the session that asked,
+    with its person's theme, icons and font. Sockets are taken only when they
+    belong to PKEXEC_UID; anything else is ignored. Returns the GTK settings to
+    apply, or {}."""
+    uid = os.environ.get("PKEXEC_UID", "")
+    if os.geteuid() != 0 or not uid.isdigit():
+        return {}
+    uid = int(uid)
+    if opts.get("wayland") and os.path.isabs(opts["wayland"]) and owned_socket(opts["wayland"], uid):
+        import atexit
+        import tempfile
+        os.environ["WAYLAND_DISPLAY"] = opts["wayland"]
+        # root's own runtime folder, not the person's (nothing of root's lands there)
+        run = tempfile.mkdtemp(prefix="kite-tasks-")
+        os.environ["XDG_RUNTIME_DIR"] = run
+        atexit.register(shutil.rmtree, run, True)
+    if opts.get("wayfire") and owned_socket(opts["wayfire"], uid):
+        os.environ["WAYFIRE_SOCKET"] = opts["wayfire"]
+    import pwd
+    try:
+        home = pwd.getpwuid(uid).pw_dir
+    except KeyError:
+        return {}
+    # The accent theme (kite-accent) lives in the person's ~/.local/share/themes.
+    data = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    os.environ["XDG_DATA_DIRS"] = os.path.join(home, ".local/share") + ":" + data
+    return read_gtk_settings(home)
+
+
+def main_ui(gtk_settings=None):
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, Gio, GLib, GObject, Gtk, Pango
+
+    if UI_LIB not in sys.path:
+        sys.path.insert(0, UI_LIB)
+    import kiteui
+
+    kiteui.init("kite-tasks", extra_css=TASKS_CSS)
+    # The rail lying over the page in a narrow window (build_rail): solid,
+    # with the drawer's edge, so the page does not show through it.
+    over = Gtk.CssProvider()
+    over.load_from_data(b".kite-tasks-rail.kite-side-drawer { background-color: @kite_page; }")
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), over,
+                                             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
+    GLib.set_application_name("Task Manager")
+    Gtk.Window.set_default_icon_name("kite-tasks")
+    settings = Gtk.Settings.get_default()
+    for key in ("gtk-theme-name", "gtk-icon-theme-name", "gtk-font-name", "gtk-decoration-layout",
+                "gtk-cursor-theme-name"):
+        if settings is not None and (gtk_settings or {}).get(key):
+            settings.set_property(key, gtk_settings[key])
+
+    def theme_rgb(widget, name, fallback):
+        found, c = widget.get_style_context().lookup_color(name)
+        return (c.red, c.green, c.blue) if found else fallback
+
+    def rounded(cr, x, y, w, h, r):
+        import math
+        cr.new_sub_path()
+        cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+        cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+        cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+        cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+        cr.close_path()
+
+    class Graph(Gtk.DrawingArea):
+        """A history graph: a line over a light fill, on a grid, in a frame
+        with small round corners. COLOUR None: the accent colour."""
+
+        def __init__(self, colour, small=False):
+            super().__init__()
+            self.colour = colour
+            self.small = small
+            self.values = deque(maxlen=HISTORY)     # only real samples: the line grows in from the right
+            self.scale = 100.0
+            self.connect("draw", self.on_draw)
+
+        def push(self, v, scale=100.0):
+            self.values.append(v)
+            self.scale = scale
+            self.queue_draw()
+
+        def on_draw(self, _w, cr):
+            w, h = self.get_allocated_width(), self.get_allocated_height()
+            r, g, b = self.colour or theme_rgb(self, "theme_selected_bg_color", (0.0, 0.40, 0.75))
+            radius = max(3, min(8, round(min(w, h) / 8)))     # an eighth of the height, 3 to 8 px
+            rounded(cr, 0.5, 0.5, w - 1, h - 1, radius)
+            cr.set_source_rgb(*theme_rgb(self, "theme_base_color", (1.0, 1.0, 1.0)))
+            cr.fill_preserve()
+            cr.save()
+            cr.clip()
+            if not self.small:
+                cr.set_source_rgba(r, g, b, 0.10)
+                cr.set_line_width(1)
+                for i in range(1, 10):
+                    x = round(w * i / 10) + 0.5
+                    cr.move_to(x, 0)
+                    cr.line_to(x, h)
+                for i in range(1, 5):
+                    y = round(h * i / 5) + 0.5
+                    cr.move_to(0, y)
+                    cr.line_to(w, y)
+                cr.stroke()
+            n = len(self.values)
+            step = w / (HISTORY - 1)
+            pts = [(w - (n - 1 - i) * step, h - 1 - (h - 2) * min(v / self.scale, 1.0) if self.scale else h)
+                   for i, v in enumerate(self.values)]
+            if n < 2:
+                pts = []
+            if pts:
+                cr.move_to(pts[0][0], h)
+                for x, y in pts:
+                    cr.line_to(x, y)
+                cr.line_to(w, h)
+                cr.close_path()
+                cr.set_source_rgba(r, g, b, 0.14)
+                cr.fill()
+                cr.move_to(*pts[0])
+                for x, y in pts[1:]:
+                    cr.line_to(x, y)
+                cr.set_source_rgb(r, g, b)
+                cr.set_line_width(1.2 if self.small else 1.6)
+                cr.stroke()
+            cr.restore()
+            rounded(cr, 0.5, 0.5, w - 1, h - 1, radius)
+            cr.set_source_rgba(r, g, b, 0.45)
+            cr.set_line_width(1)
+            cr.stroke()
+            return False
+
+    def small_label(text="", *classes, xalign=0.0, chars=None):
+        lab = kiteui.label(text, *classes, xalign=xalign)
+        if chars:
+            # a fixed width: changing text must not resize the list (that
+            # moved the edge of the graph card every second)
+            lab.set_width_chars(chars)
+            lab.set_max_width_chars(chars)
+            lab.set_ellipsize(Pango.EllipsizeMode.END)
+        return lab
+
+    # Tree columns
+    (C_KEY, C_ICON, C_NAME, C_CPU, C_CPU_T, C_CPU_BG, C_MEM, C_MEM_T, C_MEM_BG, C_WEIGHT, C_HEADER, C_ORDER,
+     C_DISK, C_DISK_T, C_DISK_BG, C_NET, C_NET_T, C_NET_BG, C_GPU, C_GPU_T, C_GPU_BG, C_GPU_ENG) = range(22)
+
+    class TaskManager(kiteui.Window):
+        def __init__(self, application=None):
+            super().__init__(application=application, title="Task Manager", default_size=(720, 500))
+            self.set_default_size(720, 500)
+            kiteui.add_class(self, "kite-tasks")
+            self.index = AppIndex()
+            # As administrator (through pkexec) the desktop user's processes
+            # are still "yours": PKEXEC_UID says who asked.
+            self.admin = os.geteuid() == 0
+            self.uid = int(os.environ.get("PKEXEC_UID", os.getuid())) if self.admin else os.getuid()
+            if self.admin:
+                self.set_title("Task Manager (Administrator)")
+            self.prev_ticks = {}
+            self.prev_cpu = cpu_ticks()
+            self.prev_proc_cpu = self.prev_cpu
+            # Graphics chips: read only while the window is open, on its tick
+            self.gpu = GpuSampler()
+            self.gpu_acc, self.gpu_acc_t, self.gpu_pid = {}, 0.0, {}
+            self.ncpu = cpu_info()[1]
+            self.rows = {}
+            self.groups = {}
+            self.procs = {}
+            self.filter_text = ""
+            self.base_rgb = (1.0, 1.0, 1.0)
+            self.connect("style-updated", lambda *_: self.on_style())
+            self.on_style()
+
+            # Windows 11's Task Manager is the reference (owner, 2026-12-01):
+            # the search in the title bar's centre, a navigation rail on the
+            # left (icons; the menu button shows the names), and each page
+            # with its title and its own commands at the top.
+            self.search = kiteui.search_entry("Search processes")
+            self.search.set_width_chars(8)              # 26 while there is room; less in a small window
+            self.search.set_max_width_chars(26)
+            self.search.connect("search-changed", self.on_search)
+            self.search.connect("stop-search", lambda e: (e.set_text(""), self.tree.grab_focus()))
+            self.set_centre(self.search)
+
+            self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120)
+            # The rail in its slot beside the pages; with its names opened in
+            # a window too narrow for them beside the page, it lies over the
+            # page instead (build_rail).
+            self.body = Gtk.Overlay()
+            body = Gtk.Box()
+            self.rail_slot = Gtk.Box()
+            self.rail_slot.pack_start(self.build_rail(), True, True, 0)
+            body.pack_start(self.rail_slot, False, False, 0)
+            # A note across the top of the pages ("Administrator rights
+            # weren't given."), hidden until there is something to say.
+            self.notice = Gtk.Box(margin_start=12, margin_end=12, margin_top=10, no_show_all=True)
+            right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            right.pack_start(self.notice, False, False, 0)
+            right.pack_start(self.stack, True, True, 0)
+            body.pack_start(right, True, True, 0)
+            self.body.add(body)
+            self.add(self.body)
+
+            self.end_btn = kiteui.pill_button("End task", icon="window-close-symbolic",
+                                              tooltip="Quit the selected app or process (Delete)", compact=True)
+            self.end_btn.set_sensitive(False)
+            self.end_btn.connect("clicked", self.on_end_task)
+            # The shell's row: it cannot be ended, but started again (shown
+            # only while that row is selected).
+            self.restart_btn = kiteui.pill_button("Restart the desktop", icon="view-refresh-symbolic", compact=True)
+            self.restart_btn.set_no_show_all(True)
+            self.restart_btn.connect("clicked", self.on_restart_desktop)
+            self.admin_btn = None
+            if self.admin:
+                admin = kiteui.label("Administrator", "kite-chip", "accent")
+                admin.set_valign(Gtk.Align.CENTER)
+                admin.set_tooltip_text("This window can end any process, also other people's and the system's")
+            else:
+                admin = self.admin_btn = kiteui.pill_button(
+                    "Run as administrator", icon="security-high-symbolic", compact=True, flat=True,
+                    tooltip="See and end system processes too (asks for your password)")
+                self.admin_btn.connect("clicked", self.on_run_as_admin)
+
+            # the same commands as icons, for a window too narrow for their words
+            if self.admin:
+                admin_mini = kiteui.icon_image("security-high-symbolic")
+                admin_mini.set_valign(Gtk.Align.CENTER)
+                admin_mini.set_tooltip_text("Administrator: this window can end any process, "
+                                            "also other people's and the system's")
+            else:
+                admin_mini = kiteui.round_button("security-high-symbolic",
+                                                 "Run as administrator: see and end system processes too "
+                                                 "(asks for your password)", compact=True)
+                admin_mini.connect("clicked", self.on_run_as_admin)
+            restart_mini = kiteui.round_button("view-refresh-symbolic", "Restart the desktop", compact=True)
+            restart_mini.set_no_show_all(True)
+            restart_mini.connect("clicked", self.on_restart_desktop)
+            end_mini = kiteui.round_button("window-close-symbolic", "End task: quit the selected app or "
+                                           "process (Delete)", flat=False, compact=True)
+            end_mini.connect("clicked", self.on_end_task)
+            sync = GObject.BindingFlags.SYNC_CREATE
+            self.restart_btn.bind_property("visible", restart_mini, "visible", sync)
+            self.end_btn.bind_property("sensitive", end_mini, "sensitive", sync)
+
+            for name, label, widget in (
+                    ("processes", "Processes", self.page("Processes", self.build_processes(), admin,
+                                                         self.restart_btn, self.end_btn,
+                                                         compact=(admin_mini, restart_mini, end_mini))),
+                    ("performance", "Performance", self.page("Performance", self.build_performance())),
+                    ("startup", "Start-up apps", self.page("Start-up apps", self.build_startup()))):
+                self.stack.add_titled(widget, name, label)
+            self.stack.connect("notify::visible-child-name", lambda *_: self.on_page())
+            self.stack.set_visible_child_name("processes")
+            self.connect("key-press-event", self.on_key)
+
+            self.tick()
+            self.refresh_processes()
+            # While the window is open only: it reads /proc once a second
+            # (graphs) and the process list every 2 s (Processes shown).
+            self.timers = [GLib.timeout_add(1000, self.tick), GLib.timeout_add(2000, self.refresh_processes)]
+            self.connect("destroy", lambda *_: [GLib.source_remove(t) for t in self.timers])
+
+        def build_rail(self):
+            """The navigation rail: a menu button, then a rounded row per page
+            (an icon; the name too when opened)."""
+            rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            kiteui.add_class(rail, "kite-tasks-rail")
+            kiteui.mica_side(rail)          # the frosted wallpaper under it while focused (kiteui)
+            menu = kiteui.round_button("open-menu-symbolic", "Show the page names", toggle=True)
+            menu.set_halign(Gtk.Align.START)
+            menu.set_margin_start(10)
+            menu.set_margin_top(8)
+            rail.pack_start(menu, False, False, 0)
+            self.nav = Gtk.ListBox(selection_mode=Gtk.SelectionMode.BROWSE)
+            kiteui.add_class(self.nav, "kite-sidebar")
+            names = []
+            for key, label, icon in (("processes", "Processes", "view-list-symbolic"),
+                                     ("performance", "Performance", "utilities-system-monitor-symbolic"),
+                                     # "starts": a gear read as Settings (A4-33)
+                                     ("startup", "Start-up apps", "media-playback-start-symbolic")):
+                row = Gtk.ListBoxRow()
+                row.key = key
+                row.set_tooltip_text(label)
+                box = Gtk.Box(spacing=12)
+                box.pack_start(kiteui.icon_image(icon), False, False, 0)
+                name = kiteui.label(label)
+                name.set_no_show_all(True)
+                names.append(name)
+                box.pack_start(name, False, False, 0)
+                row.add(box)
+                self.nav.add(row)
+            rail.pack_start(self.nav, True, True, 0)
+            self.rail, self.rail_menu, self.rail_over = rail, menu, False
+
+            def picked(_l, r):
+                if r is not None:
+                    self.stack.set_visible_child_name(r.key)
+                    if self.rail_over:          # lying over the page: picking a page closes it
+                        menu.set_active(False)
+            self.nav.connect("row-selected", picked)
+
+            def toggled(button):
+                """Open or close the names. Opening them never widens the
+                window or moves the search (A4-33): beside the page while
+                it has the room, over it (a drawer) in a narrower window."""
+                closed = rail.get_preferred_width()[0]
+                for n in names:
+                    n.set_visible(button.get_active())
+                if button.get_active():
+                    extra = rail.get_preferred_width()[0] - closed
+                    room = self.stack.get_allocated_width() - self.stack.get_preferred_width()[0]
+                    if room < extra:
+                        self.rail_slot.set_size_request(closed, -1)
+                        self.rail_slot.remove(rail)
+                        rail.set_halign(Gtk.Align.START)
+                        kiteui.add_class(rail, "kite-side-drawer")
+                        self.body.add_overlay(rail)
+                        self.rail_over = True
+                elif self.rail_over:
+                    self.body.remove(rail)
+                    rail.get_style_context().remove_class("kite-side-drawer")
+                    rail.set_halign(Gtk.Align.FILL)
+                    self.rail_slot.pack_start(rail, True, True, 0)
+                    self.rail_slot.set_size_request(-1, -1)
+                    self.rail_over = False
+            menu.connect("toggled", toggled)
+            return rail
+
+        def page(self, title, body, *commands, compact=None):
+            """A page: its title and commands in a row, then its body.
+            COMPACT: the same commands as icons, shown instead in a window
+            too narrow for the words."""
+            def row(widgets, cut=False):
+                line = Gtk.Box(spacing=8)
+                words = kiteui.label(title, "kite-tasks-page-title", ellipsize=cut)
+                line.pack_start(words, True, True, 0)
+                for w in reversed(widgets):
+                    line.pack_end(w, False, False, 0)
+                return line
+            top = row(commands)
+            if compact:
+                top = kiteui.Squeezer(top, row(compact, cut=True))
+            for side in ("start", "end"):
+                getattr(top, "set_margin_" + side)(12)
+            top.set_margin_top(10)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            box.pack_start(top, False, False, 0)
+            box.pack_start(body, True, True, 0)
+            return box
+
+        def on_style(self):
+            self.base_rgb = theme_rgb(self, "theme_base_color", (1.0, 1.0, 1.0))
+
+        def heat(self, frac):
+            return heat_colour(frac, self.base_rgb)
+
+        def on_key(self, _w, ev):
+            ctrl = ev.state & Gdk.ModifierType.CONTROL_MASK
+            if ev.keyval == Gdk.KEY_Escape and self.rail_over:
+                self.rail_menu.set_active(False)
+                self.rail_menu.grab_focus()
+                return True
+            if ctrl and ev.keyval in (Gdk.KEY_f, Gdk.KEY_F):
+                self.search.grab_focus()
+                return True
+            on_proc = self.stack.get_visible_child_name() == "processes"
+            if ev.keyval == Gdk.KEY_Delete and on_proc and self.tree.has_focus():
+                self.on_end_task()
+                return True
+            if self.search.has_focus():
+                return False
+            if self.search.handle_event(ev):              # typing starts a search
+                self.search.grab_focus_without_selecting()
+                self.search.set_position(-1)
+                return True
+            return False
+
+        def say(self, text):
+            """Show TEXT in the note at the top (an error, with a button to
+            dismiss it), or hide the note when TEXT is empty."""
+            for child in self.notice.get_children():
+                self.notice.remove(child)
+            if text:
+                close = kiteui.round_button("window-close-symbolic", "Dismiss", compact=True)
+                close.set_valign(Gtk.Align.CENTER)
+                close.connect("clicked", lambda *_: self.say(""))
+                note = kiteui.banner(text, "error", close)
+                note.show_all()
+                self.notice.pack_start(note, True, True, 0)
+            self.notice.set_visible(bool(text))
+
+        def on_run_as_admin(self, _btn):
+            """Start again through pkexec; come back if that is cancelled,
+            saying why when the rights were not given."""
+            self.say("")
+            try:
+                proc = Gio.Subprocess.new(["pkexec", os.path.realpath(sys.argv[0])] + session_args(),
+                                          Gio.SubprocessFlags.STDERR_PIPE)
+            except GLib.Error as e:
+                self.say("%s pkexec could not be started (%s)." % (ADMIN_NOT_GIVEN, e.message))
+                return
+            self.hide()
+
+            def done(pr, res):
+                try:
+                    _ok, _out, err = pr.communicate_finish(res)
+                    err = err.get_data().decode("utf-8", "replace") if err is not None else ""
+                except GLib.Error as e:
+                    err = e.message
+                status = pr.get_exit_status() if pr.get_if_exited() else -1
+                if status in (PKEXEC_DISMISSED, PKEXEC_REFUSED):
+                    # cancelled (126: nothing to say) or refused (127): back
+                    # to this window, with the reason for a refusal
+                    if err.strip():
+                        sys.stderr.write(err if err.endswith("\n") else err + "\n")
+                    self.say(admin_refusal(status, err) or "")
+                    self.show()
+                    self.present()
+                else:
+                    # the administrator window was closed: this one is done too
+                    if err.strip():
+                        sys.stderr.write(err)
+                    self.destroy()
+            proc.communicate_async(None, None, done)
+
+        # --------------------------------------------------------- pages --
+        def on_page(self):
+            name = self.stack.get_visible_child_name()
+            for row in self.nav.get_children():
+                if row.key == name and self.nav.get_selected_row() is not row:
+                    self.nav.select_row(row)
+            if name == "processes":
+                self.on_select(None)
+            if name == "startup":
+                self.load_startup()
+
+        # --------------------------------------------------- processes --
+        def build_processes(self):
+            self.store = Gtk.TreeStore(str, str, str, float, str, str, float, str, str, int, bool, int,
+                                       float, str, str, float, str, str, float, str, str, str)
+            self.filter = self.store.filter_new()
+            self.filter.set_visible_func(self.visible)
+            self.sorted = Gtk.TreeModelSort(model=self.filter)
+            for col in (C_NAME, C_CPU, C_MEM, C_DISK, C_NET, C_GPU):
+                self.sorted.set_sort_func(col, self.sort_func, col)
+            self.sorted.set_sort_column_id(C_NAME, Gtk.SortType.ASCENDING)
+            tv = Gtk.TreeView(model=self.sorted, enable_search=False, activate_on_single_click=False)
+            kiteui.add_class(tv, "kite-tasks-list")
+            self.tree = tv
+            self.figure_cols = []           # CPU, Memory, Disk, Network, GPU: the order they give way in
+            self.engine_col = None
+            name_col = Gtk.TreeViewColumn("Name")
+            pix = Gtk.CellRendererPixbuf(stock_size=Gtk.IconSize.SMALL_TOOLBAR, xpad=4)
+            name_col.pack_start(pix, False)
+            name_col.add_attribute(pix, "icon-name", C_ICON)
+            txt = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END, ypad=3)
+            name_col.pack_start(txt, True)
+            name_col.add_attribute(txt, "text", C_NAME)
+            name_col.add_attribute(txt, "weight", C_WEIGHT)
+            name_col.set_expand(True)
+            name_col.set_sort_column_id(C_NAME)
+            tv.append_column(name_col)
+            gpu = (("GPU", C_GPU_T, C_GPU_BG, C_GPU,
+                    "The busiest graphics engine (3D, Video …) the app uses. "
+                    "Other users' processes only as administrator"),) if self.gpu.devices else ()
+            for title, tcol, bgcol, scol, tip in (
+                    ("CPU", C_CPU_T, C_CPU_BG, C_CPU, "Share of the whole processor"),
+                    ("Memory", C_MEM_T, C_MEM_BG, C_MEM, "Private memory (what the app itself uses)"),
+                    ("Disk", C_DISK_T, C_DISK_BG, C_DISK,
+                     "Reading and writing storage. Other users' processes only as administrator"),
+                    ("Network", C_NET_T, C_NET_BG, C_NET,
+                     "TCP traffic. QUIC (UDP) traffic, which Brave uses for YouTube and Google, cannot be "
+                     "counted per app on Linux: Performance > Wi-Fi shows all traffic")) + gpu:
+                r = Gtk.CellRendererText(xalign=1.0, xpad=8)
+                c = Gtk.TreeViewColumn(title, r, text=tcol, cell_background=bgcol, weight=C_WEIGHT)
+                c.set_min_width(FIGURE_WIDTH)
+                c.set_alignment(1.0)
+                c.set_sort_column_id(scol)
+                tv.append_column(c)
+                c.get_button().set_tooltip_text(tip)
+                self.figure_cols.append(c)
+            if self.gpu.devices:
+                r = Gtk.CellRendererText(xpad=8, ellipsize=Pango.EllipsizeMode.END)
+                c = Gtk.TreeViewColumn("GPU engine", r, text=C_GPU_ENG, weight=C_WEIGHT)
+                c.set_min_width(86)
+                c.set_sort_column_id(C_GPU_ENG)
+                tv.append_column(c)
+                c.get_button().set_tooltip_text("The graphics engine the app uses most")
+                # Only where there is room: at the default width the names come first
+                self.engine_col = c
+            tv.get_selection().connect("changed", self.on_select)
+            tv.connect("button-press-event", self.on_tree_click)
+            # The list's width does not hold the window wide: the columns
+            # that do not fit go (on_list_width), the names are cut with "…"
+            sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.AUTOMATIC)
+            sw.connect("size-allocate", self.on_list_width)
+            sw.add(tv)
+            card = kiteui.card_box(sw, padding=1)
+            kiteui.add_class(card, "kite-tasks-listcard")
+            for side in ("start", "end", "bottom"):
+                getattr(card, "set_margin_" + side)(12)
+            card.set_margin_top(10)
+            return card
+
+        def on_list_width(self, _sw, alloc):
+            """Show the figure columns that fit beside NAME_ROOM px of names,
+            CPU and Memory always, then Disk, Network and GPU; the GPU engine
+            only from GPU_ENGINE_MIN_WIDTH. The list's width does not depend
+            on which are shown."""
+            want = visible_columns(alloc.width, len(self.figure_cols), self.engine_col is not None)
+            cols = self.figure_cols + ([self.engine_col] if self.engine_col is not None else [])
+            if [c.get_visible() for c in cols] != want:
+                GLib.idle_add(lambda: ([c.set_visible(v) for c, v in zip(cols, want)], False)[1])
+
+        def sort_func(self, model, a, b, col):
+            # One list, no Apps / Background / System sections (owner's
+            # request 2026-11-25): every column sorts all of it; an app's own
+            # processes, under its row, sort the same way.
+            va, vb = model[a][col], model[b][col]
+            if col == C_NAME:
+                va, vb = (va or "").lower(), (vb or "").lower()
+            return (va > vb) - (va < vb)
+
+        def visible(self, model, it, _data):
+            if not self.filter_text:
+                return True
+            if self.filter_text in (model[it][C_NAME] or "").lower():
+                return True
+            parent = model.iter_parent(it)
+            if parent is not None and self.filter_text in (model[parent][C_NAME] or "").lower():
+                return True
+            child = model.iter_children(it)
+            while child is not None:
+                if self.filter_text in (model[child][C_NAME] or "").lower():
+                    return True
+                child = model.iter_next(child)
+            return False
+
+        def on_search(self, entry):
+            self.filter_text = entry.get_text().strip().lower()
+            self.filter.refilter()
+            if self.filter_text:
+                self.tree.expand_all()
+
+        def selected_key(self):
+            model, it = self.tree.get_selection().get_selected()
+            return model[it][C_KEY] if it is not None else None
+
+        def on_select(self, _sel):
+            key = self.selected_key()
+            g = self.target(key)
+            self.end_btn.set_sensitive(bool(g and g["endable"]))
+            self.restart_btn.set_visible(bool(g and g.get("restart")))
+
+        def target(self, key):
+            """The group (or the single process) a row stands for."""
+            if not key:
+                return None
+            if key in self.groups:
+                return self.groups[key]
+            if key.startswith("pid:"):
+                pid = int(key.split(":")[1])
+                p = self.procs.get(pid)
+                if p:
+                    return {"pids": [pid], "name": program_name(p),
+                            "endable": not is_desktop(p) and pid > 1 and (p.uid == self.uid or self.admin),
+                            "restart": restart_command(p, self.uid, self.admin)}
+            return None
+
+        def on_tree_click(self, tv, ev):
+            if ev.type == Gdk.EventType.BUTTON_PRESS and ev.button == 3:
+                hit = tv.get_path_at_pos(int(ev.x), int(ev.y))
+                if hit:
+                    tv.get_selection().select_path(hit[0])
+                    g = self.target(self.selected_key())
+                    menu = Gtk.Menu()
+                    if g and g.get("restart"):
+                        again = Gtk.MenuItem(label="Restart the desktop")
+                        again.connect("activate", self.on_restart_desktop)
+                        menu.append(again)
+                    item = Gtk.MenuItem(label="End task")
+                    item.set_sensitive(bool(g and g["endable"]))
+                    item.connect("activate", self.on_end_task)
+                    menu.append(item)
+                    menu.attach_to_widget(tv, None)
+                    menu.show_all()
+                    menu.popup_at_pointer(ev)
+                    return True
+            return False
+
+        def on_restart_desktop(self, *_):
+            """The shell's row: start it again (kite-desktop-restart, also
+            when it is stuck); the apps stay open."""
+            g = self.target(self.selected_key())
+            cmd = g.get("restart") if g else None
+            if not cmd:
+                return
+            try:
+                subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+            except OSError as e:
+                print("kite-tasks: %s: %s" % (cmd[0], e), file=sys.stderr)
+            GLib.timeout_add(1500, lambda: (self.refresh_processes(), False)[1])
+
+        def on_end_task(self, *_):
+            g = self.target(self.selected_key())
+            if not g or not g["endable"]:
+                return
+            starts = {}
+            for pid in g["pids"]:
+                p = self.procs.get(pid)
+                if p:
+                    starts[pid] = p.start
+                    try:
+                        os.kill(pid, signal.SIGTERM)
+                    except OSError:
+                        pass
+
+            def force():
+                # Still there after 3 s (and the same process): end it for good.
+                for pid, start in starts.items():
+                    p = read_proc(pid)
+                    if p and p.start == start:
+                        try:
+                            os.kill(pid, signal.SIGKILL)
+                        except OSError:
+                            pass
+                return False
+            GLib.timeout_add(3000, force)
+            GLib.timeout_add(400, lambda: (self.refresh_processes(), False)[1])
+
+        def refresh_processes(self):
+            if not self.get_visible():
+                return True
+            procs = list_procs()
+            busy, total = cpu_ticks()
+            dt = max(total - self.prev_proc_cpu[1], 1)
+            self.prev_proc_cpu = (busy, total)
+            cpu = {}
+            ticks = {}
+            for pid, p in procs.items():
+                prev = self.prev_ticks.get(pid)
+                ticks[pid] = (p.ticks, p.start)
+                cpu[pid] = 100.0 * (p.ticks - prev[0]) / dt if prev and prev[1] == p.start else 0.0
+            self.prev_ticks = ticks
+            self.procs = procs
+            if self.stack.get_visible_child_name() != "processes":
+                return True
+            # Disk and network: per second since the last look at this page
+            now = time.monotonic()
+            el = max(now - getattr(self, "prev_io_t", now - 2), 0.5)
+            self.prev_io_t = now
+            disk, io_now = {}, {}
+            for pid, p in procs.items():
+                b = io_bytes(pid)
+                if b is None:
+                    continue
+                io_now[pid] = (b, p.start)
+                prev = getattr(self, "prev_io", {}).get(pid)
+                disk[pid] = (b - prev[0]) / el if prev and prev[1] == p.start else 0.0
+            self.prev_io = io_now
+            net = getattr(self, "net_rate", {})
+            self.sample_network()
+            windows = window_list()
+            groups = group_processes(procs, self.uid, self.index, None if windows is None else set(windows),
+                                     self.admin, windows)
+            self.groups = {g["key"]: g for g in groups}
+            hung = hung_pids() if windows else set()
+            total_mem = meminfo().get("MemTotal", 1)
+            gpu = self.gpu_since_refresh()
+            seen = set()
+            for g in groups:
+                gcpu = sum(cpu.get(p, 0.0) for p in g["pids"])
+                gmem = sum(procs[p].mem for p in g["pids"])
+                known = [disk[p] for p in g["pids"] if p in disk]
+                gdisk = sum(known) if known else None
+                gnet = sum(net.get(p, 0.0) for p in g["pids"])
+                name = group_label(g["name"], g["pids"], hung)
+                icon = g["icon"] or ("application-x-executable" if g["kind"] != "system" else "system-run")
+                ggpu = self.gpu_use(gpu, g["pids"])
+                # apps (a window open) a little bolder, so they stand out in the one list
+                git = self.upsert(g["key"], None, icon, name, gcpu, gmem, total_mem, gdisk, gnet, g["kind"] == "app",
+                                  ggpu)
+                seen.add(g["key"])
+                if len(g["pids"]) > 1:
+                    for pid in g["pids"]:
+                        p = procs[pid]
+                        k = "pid:%d" % pid
+                        self.upsert(k, git, None, display_name(p) + "  ·  %d" % pid, cpu.get(pid, 0.0), p.mem,
+                                    total_mem, disk.get(pid), net.get(pid, 0.0), gpu=self.gpu_use(gpu, [pid]))
+                        seen.add(k)
+            # Traffic Linux cannot credit to an app (QUIC/UDP, e.g. Brave on
+            # YouTube or Google): its own row, so the column adds up.
+            it = self.upsert("net:other", None, "network-transmit-receive-symbolic", "Not per app (QUIC/UDP)",
+                             0.0, 0, total_mem, None, getattr(self, "net_other", 0.0))
+            for col in (C_CPU_T, C_MEM_T, C_DISK_T, C_GPU_T):
+                self.store.set_value(it, col, "")
+            seen.add("net:other")
+            for k in list(self.rows):
+                if k not in seen:
+                    ref = self.rows.pop(k)
+                    if ref.valid():
+                        self.store.remove(self.store.get_iter(ref.get_path()))
+            self.on_select(None)
+            return True
+
+        def sample_network(self):
+            """Run ss in the background (55-130 ms on the N4020); its result
+            gives the Network column at the next refresh."""
+            if getattr(self, "ss_running", False):
+                return
+            try:
+                proc = Gio.Subprocess.new(["ss", "-tinpH", "state", "established"],
+                                          Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE)
+            except GLib.Error:
+                return
+            self.ss_running = True
+
+            def done(pr, res):
+                self.ss_running = False
+                try:
+                    _ok, out, _err = pr.communicate_utf8_finish(res)
+                except GLib.Error:
+                    return
+                now = time.monotonic()
+                el = max(now - getattr(self, "prev_ss_t", now - 2), 0.5)
+                self.prev_ss_t = now
+                socks = parse_ss(out or "")
+                rate = {}
+                for key, (pid, sent, recv) in socks.items():
+                    prev = getattr(self, "prev_socks", {}).get(key)
+                    if prev and prev[0] == pid:
+                        rate[pid] = rate.get(pid, 0.0) + max(0, sent - prev[1] + recv - prev[2]) / el
+                self.prev_socks = socks
+                self.net_rate = rate
+                # What the card carried that no app is credited with (QUIC/UDP).
+                card = net_total()
+                prev_card = getattr(self, "prev_card", None)
+                self.prev_card = card
+                self.net_other = uncounted((card - prev_card) / el, rate) if prev_card is not None else 0.0
+            proc.communicate_utf8_async(None, None, done)
+
+        def gpu_since_refresh(self):
+            """{pid: {(chip, engine): %}}: each process's mean graphics use
+            over the ticks since the last refresh of the list (kept when no
+            tick read the chips meanwhile)."""
+            if self.gpu_acc_t > 0:
+                self.gpu_pid = {pid: {k: v / self.gpu_acc_t for k, v in e.items()}
+                                for pid, e in self.gpu_acc.items()}
+                self.gpu_acc, self.gpu_acc_t = {}, 0.0
+            return self.gpu_pid
+
+        def gpu_use(self, gpu, pids):
+            """(%, chip, engine) of PIDS together; None when none of them
+            could be looked at (another user's processes)."""
+            if not any(self.gpu.readable(p) for p in pids):
+                return None
+            return busiest(combine(*(gpu.get(p) for p in pids)))
+
+        def upsert(self, key, parent, icon, name, cpu, mem, total_mem, disk=None, net=0.0, bold=False, gpu=None):
+            gpct = gpu[0] if gpu else None
+            vals = {C_ICON: icon, C_NAME: name, C_CPU: cpu, C_CPU_T: "%.1f%%" % cpu,
+                    C_CPU_BG: self.heat(cpu / 100.0), C_MEM: float(mem), C_MEM_T: fmt_bytes(mem),
+                    C_MEM_BG: self.heat(mem / total_mem * 4),
+                    C_DISK: disk if disk is not None else -1.0,
+                    C_DISK_T: "—" if disk is None else ("0 MB/s" if disk < 50e3 else "%.1f MB/s" % (disk / 1e6)),
+                    C_DISK_BG: self.heat(disk / 10e6) if disk else None,
+                    C_NET: net, C_NET_T: fmt_net(net),
+                    C_NET_BG: self.heat(net / 2e6) if net else None,
+                    C_GPU: gpct if gpct is not None else -1.0, C_GPU_T: gpu_cell(gpct),
+                    C_GPU_BG: self.heat(gpct / 100.0) if gpct else None,
+                    C_GPU_ENG: gpu_engine_cell(gpct, gpu[1], gpu[2], self.gpu.devices) if gpu else "",
+                    C_WEIGHT: int(Pango.Weight.SEMIBOLD if bold else Pango.Weight.NORMAL)}
+            ref = self.rows.get(key)
+            if ref and ref.valid():
+                it = self.store.get_iter(ref.get_path())
+                cur = self.store.iter_parent(it)
+                if (cur is None and parent is None) or (cur is not None and parent is not None and
+                                                        self.store.get_path(cur) == self.store.get_path(parent)):
+                    for col, v in vals.items():
+                        if self.store[it][col] != v:
+                            self.store.set_value(it, col, v)
+                    return it
+                self.store.remove(it)
+            it = self.store.append(parent, [key, icon, name, cpu, vals[C_CPU_T], vals[C_CPU_BG], float(mem),
+                                            vals[C_MEM_T], vals[C_MEM_BG], vals[C_WEIGHT], False, 0,
+                                            vals[C_DISK], vals[C_DISK_T], vals[C_DISK_BG], net,
+                                            vals[C_NET_T], vals[C_NET_BG], vals[C_GPU], vals[C_GPU_T],
+                                            vals[C_GPU_BG], vals[C_GPU_ENG]])
+            self.rows[key] = Gtk.TreeRowReference.new(self.store, self.store.get_path(it))
+            return it
+
+        # ------------------------------------------------- performance --
+        def build_performance(self):
+            box = Gtk.Box(spacing=10, margin_start=12, margin_end=12, margin_bottom=12, margin_top=10)
+            self.tiles = Gtk.ListBox(selection_mode=Gtk.SelectionMode.BROWSE)
+            kiteui.add_class(self.tiles, "kite-tasks-tiles")
+            tiles = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, width_request=200)
+            tiles.add(self.tiles)
+            box.pack_start(tiles, False, False, 0)
+            self.detail = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120)
+            # a short window: the chosen resource's graph and figures scroll
+            detail = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True)
+            detail.add(self.detail)
+            # a narrow window: the tiles give way to a drop-down of the same
+            # resources above the card (perf_width)
+            self.picker = Gtk.ComboBoxText(halign=Gtk.Align.START, no_show_all=True, visible=True)
+            kiteui.add_class(self.picker, "kite-drop")
+            self.picker.connect("changed", self.on_picker)
+            right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            right.pack_start(self.picker, False, False, 0)
+            right.pack_start(kiteui.card_box(detail, padding=14), True, True, 0)
+            box.pack_start(right, True, True, 0)
+            self.perf_tiles = tiles
+            tiles.set_no_show_all(True)         # until the page has a width (perf_width)
+            tiles.get_child().show_all()
+            self.stack.connect("size-allocate", self.perf_width)
+
+            model, self.ncpu = cpu_info()
+            self.iface = net_iface()
+            self.prev_net = net_bytes(self.iface) if self.iface else None
+            self.prev_t = time.monotonic()
+            self.res = {}
+            self.prev_disks = {}
+            self.disks_checked = time.monotonic()
+            mx = cpu_speed_ghz()[1]
+            self.add_resource("cpu", "CPU", "%s   (up to %.2f GHz)" % (model, mx) if mx else model)
+            self.add_resource("memory", "Memory", fmt_bytes(meminfo().get("MemTotal", 0)) + " RAM")
+            self.sync_disks()
+            if self.iface:
+                self.add_resource("network", "Wi-Fi" if self.iface.startswith("wl") else "Ethernet", self.iface)
+            # A page for every graphics chip (two on laptops with a dedicated one), as Windows does
+            for i, g in enumerate(self.gpu.devices):
+                self.add_resource(g["key"], "GPU" if len(self.gpu.devices) == 1 else "GPU %d" % i, g["name"], gpu=g)
+            if battery():
+                self.add_resource("battery", "Battery", "")
+            self.tiles.connect("row-selected", self.on_tile)
+            self.tiles.select_row(self.tiles.get_row_at_index(0))
+            return box
+
+        def on_tile(self, _list, row):
+            if row is None:
+                return
+            self.detail.set_visible_child_name(row.key)
+            if self.picker.get_active_id() != row.key:
+                self.picker.set_active_id(row.key)
+
+        def on_picker(self, combo):
+            key = combo.get_active_id()
+            row = self.res.get(key, {}).get("row") if key else None
+            if row is not None and self.tiles.get_selected_row() is not row:
+                self.tiles.select_row(row)
+
+        def sync_picker(self):
+            """The drop-down lists the tiles, in their order (drives come and go)."""
+            items = [(row.key, row.title) for row in self.tiles.get_children()]
+            if items != getattr(self, "picker_items", None):
+                self.picker_items = items
+                self.picker.remove_all()
+                for key, title in items:
+                    self.picker.append(key, title)
+            selected = self.tiles.get_selected_row()
+            if selected is not None and self.picker.get_active_id() != selected.key:
+                self.picker.set_active_id(selected.key)
+
+        def perf_width(self, _stack, alloc):
+            """Tiles beside the card from PERF_TILES_WIDTH px of page (the
+            stack's width, whatever the page shows), the drop-down below it."""
+            wide = alloc.width >= PERF_TILES_WIDTH
+            if wide != self.perf_tiles.get_visible() or wide == self.picker.get_visible():
+                GLib.idle_add(lambda: (self.perf_tiles.set_visible(wide), self.picker.set_visible(not wide),
+                                       False)[-1])
+
+        def sync_disks(self):
+            """A tile for every drive (the system disk, USB sticks, SD cards):
+            plugged-in ones are added after the others, removed ones go."""
+            now = {"disk:" + d["dev"]: d for d in disks()}
+            for key in [k for k in self.res if k.startswith("disk:") and k not in now]:
+                self.remove_resource(key)
+                self.prev_disks.pop(key, None)
+            for i, (key, d) in enumerate(now.items()):          # system disk first, then by name
+                if key not in self.res:
+                    label = d["name"] if d["kind"] == "system" else "%s (%s)" % (d["name"], d["dev"])
+                    sub = "  ·  ".join(x for x in (d["model"], d["dev"]) if x)
+                    self.add_resource(key, label, sub, position=2 + i)   # after CPU and Memory
+                    self.prev_disks[key] = disk_stats(d["dev"])
+                self.res[key]["mounts"] = d["mounts"]
+
+        def remove_resource(self, key):
+            r = self.res.pop(key)
+            if self.tiles.get_selected_row() is r["row"]:
+                self.tiles.select_row(self.tiles.get_row_at_index(0))
+            self.tiles.remove(r["row"])
+            self.detail.remove(r["page"])
+            self.sync_picker()
+
+        def add_resource(self, key, label, subtitle, position=-1, gpu=None):
+            """A tile on the left and its page (graph, figures) on the right.
+            Drives come and go, so this also runs while the window is open.
+            GPU: a graphics chip's page also has a small graph per engine."""
+            colour = COLOURS[key.split(":")[0]]
+            row = Gtk.ListBoxRow()
+            h = Gtk.Box(spacing=10)
+            spark = Graph(colour, small=True)
+            spark.set_size_request(48, 30)
+            spark.set_valign(Gtk.Align.CENTER)
+            h.pack_start(spark, False, False, 0)
+            v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+            v.pack_start(kiteui.label(label, "kite-row-title"), False, False, 0)
+            val = small_label("", "kite-row-subtitle", chars=18)
+            v.pack_start(val, False, False, 0)
+            h.pack_start(v, True, True, 0)
+            row.add(h)
+            row.key = key
+            row.title = label
+            self.tiles.insert(row, position)
+            # detail page
+            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            head = Gtk.Box(spacing=12)
+            head.pack_start(kiteui.label(label, "kite-tasks-res-title"), False, False, 0)
+            st = kiteui.label(subtitle, "kite-muted", xalign=1.0, ellipsize=True)
+            st.set_valign(Gtk.Align.BASELINE)
+            head.pack_end(st, True, True, 0)
+            page.pack_start(head, False, False, 0)
+            cap = Gtk.Box(spacing=8)
+            left = small_label("", "kite-tasks-stat-label")
+            left.set_ellipsize(Pango.EllipsizeMode.END)
+            kiteui.tooltip_when_cut(left)
+            right = small_label("", "kite-tasks-stat-label", xalign=1.0)
+            cap.pack_start(left, True, True, 0)
+            cap.pack_end(right, False, False, 0)
+            page.pack_start(cap, False, False, 0)
+            graph = Graph(colour)
+            graph.set_size_request(-1, 100 if key == "memory" else 80 if gpu else 140)
+            page.pack_start(graph, True, True, 0)
+            swap = None
+            if key == "memory":
+                scap = Gtk.Box(margin_top=4, spacing=8)
+                sl = small_label("Swap in use (also holds the hibernation image)", "kite-tasks-stat-label")
+                sl.set_ellipsize(Pango.EllipsizeMode.END)
+                kiteui.tooltip_when_cut(sl)
+                sr = small_label("", "kite-tasks-stat-label", xalign=1.0)
+                scap.pack_start(sl, True, True, 0)
+                scap.pack_end(sr, False, False, 0)
+                page.pack_start(scap, False, False, 0)
+                swap = Graph(COLOURS["swap"])
+                swap.set_size_request(-1, 36)
+                page.pack_start(swap, False, False, 0)
+            foot = Gtk.Box()
+            foot.pack_start(small_label("60 seconds", "kite-tasks-stat-label"), True, True, 0)
+            foot.pack_end(small_label("0", "kite-tasks-stat-label", xalign=1.0), False, False, 0)
+            page.pack_start(foot, False, False, 0)
+            engines = note = None
+            if gpu:
+                # Windows' small engine graphs (3D, Copy, Video, Video Enhance), in one row
+                engines = Gtk.Box(spacing=10, homogeneous=True, margin_top=4)
+                page.pack_start(engines, False, False, 0)
+            grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4,
+                               min_children_per_line=1, column_spacing=16, row_spacing=6, margin_top=6)
+            kiteui.add_class(grid, "kite-tasks-stats")
+            page.pack_start(grid, False, False, 0)
+            if gpu:
+                note = small_label("", "kite-tasks-stat-label")
+                note.set_line_wrap(True)
+                note.set_max_width_chars(70)
+                note.set_no_show_all(True)
+                page.pack_start(note, False, False, 2)
+            self.detail.add_named(page, key)
+            row.show_all()
+            page.show_all()
+            self.sync_picker()
+            self.res[key] = {"spark": spark, "value": val, "graph": graph, "grid": grid, "stats": {},
+                             "cap_left": left, "cap_right": right, "swap": swap,
+                             "swap_cap": sr if swap else None, "row": row, "page": page, "mounts": [],
+                             "engines": engines, "engine": {}, "note": note, "gpu": gpu}
+            if gpu:
+                for lab in GPU_ENGINES.get(gpu["driver"], ("3D", "Copy", "Video", "Video Enhance")):
+                    self.engine_graph(key, lab)
+
+        def engine_graph(self, key, label):
+            """A small graph for one engine of a chip, its name and share
+            above it; None past the fourth (its use still counts in the
+            chip's)."""
+            r = self.res[key]
+            if label not in r["engine"]:
+                if len(r["engine"]) >= 4:
+                    return None
+                b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                cap = Gtk.Box(spacing=4)
+                name = kiteui.label(label, "kite-tasks-stat-label", ellipsize=True)
+                name.set_tooltip_text(label)
+                cap.pack_start(name, True, True, 0)
+                value = small_label("", "kite-tasks-stat-label", xalign=1.0)
+                cap.pack_end(value, False, False, 0)
+                b.pack_start(cap, False, False, 0)
+                graph = Graph(COLOURS["gpu"], small=True)
+                graph.set_size_request(-1, 30)
+                b.pack_start(graph, False, False, 0)
+                b.show_all()
+                r["engines"].pack_start(b, True, True, 0)
+                r["engine"][label] = (graph, value)
+            return r["engine"][label]
+
+        def stats(self, key, pairs):
+            """Show (label, value) pairs under the graph, updating in place."""
+            r = self.res[key]
+            for label, value in pairs:
+                lab = r["stats"].get(label)
+                if lab is None:
+                    b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+                    b.pack_start(small_label(label, "kite-tasks-stat-label"), False, False, 0)
+                    lab = small_label("", "kite-tasks-stat-value", chars=12)
+                    b.pack_start(lab, False, False, 0)
+                    b.show_all()
+                    r["grid"].add(b)
+                    r["stats"][label] = lab
+                lab.set_text(value)
+
+        def tick(self):
+            now = time.monotonic()
+            dt = max(now - self.prev_t, 0.001)
+            self.prev_t = now
+            busy, total = cpu_ticks()
+            pb, pt = self.prev_cpu
+            cpu = 100.0 * (busy - pb) / max(total - pt, 1)
+            self.prev_cpu = (busy, total)
+            cur, _mx = cpu_speed_ghz()
+            nproc, nthreads = task_counts()
+            r = self.res["cpu"]
+            r["graph"].push(cpu)
+            r["spark"].push(cpu)
+            r["value"].set_text("%.0f%%" % cpu + ("  %.2f GHz" % cur if cur else ""))
+            r["cap_left"].set_text("% Utilisation over 60 seconds")
+            r["cap_right"].set_text("100%")
+            self.stats("cpu", [("Utilisation", "%.0f%%" % cpu), ("Speed", "%.2f GHz" % cur if cur else "—"),
+                               ("Processes", str(nproc)), ("Threads", str(nthreads)),
+                               ("Cores", str(self.ncpu)), ("Up time", fmt_uptime(uptime_s()))])
+
+            m = meminfo()
+            tot = m.get("MemTotal", 1)
+            used = tot - m.get("MemAvailable", 0)
+            r = self.res["memory"]
+            r["graph"].push(100.0 * used / tot)
+            r["spark"].push(100.0 * used / tot)
+            r["value"].set_text("%s / %s (%.0f%%)" % (fmt_bytes(used), fmt_bytes(tot), 100.0 * used / tot))
+            r["cap_left"].set_text("Memory in use")
+            r["cap_right"].set_text(fmt_bytes(tot))
+            swap_used = m.get("SwapTotal", 0) - m.get("SwapFree", 0)
+            if r["swap"] is not None:
+                r["swap"].push(100.0 * swap_used / m["SwapTotal"] if m.get("SwapTotal") else 0.0)
+                r["swap_cap"].set_text(fmt_bytes(m.get("SwapTotal", 0)))
+            zs, zd = m.get("Zswapped", 0), m.get("Zswap", 0)
+            self.stats("memory", [("In use", fmt_bytes(used)), ("Available", fmt_bytes(m.get("MemAvailable", 0))),
+                                  ("Cached", fmt_bytes(m.get("Cached", 0))),
+                                  ("Swap (for hibernation)", "%s of %s" % (fmt_bytes(swap_used), fmt_bytes(m.get("SwapTotal", 0)))),
+                                  ("Compressed in RAM (zswap)", "%s in %s" % (fmt_bytes(zs), fmt_bytes(zd)) if zs else "nothing")])
+
+            # Drives: look for plugged-in or removed ones every 2 seconds
+            if now - self.disks_checked >= 2:
+                self.disks_checked = now
+                self.sync_disks()
+            for key in [k for k in self.res if k.startswith("disk:")]:
+                d = disk_stats(key[5:])
+                prev = self.prev_disks.get(key)
+                r = self.res[key]
+                if d and prev:
+                    rd = (d[0] - prev[0]) * 512 / dt
+                    wr = (d[1] - prev[1]) * 512 / dt
+                    act = min(100.0, (d[2] - prev[2]) / (dt * 10))
+                    r["graph"].push(act)
+                    r["spark"].push(act)
+                    r["value"].set_text("%.0f%% active" % act)
+                    r["cap_left"].set_text("Active time")
+                    r["cap_right"].set_text("100%")
+                    cap, free = disk_space(r["mounts"])
+                    self.stats(key, [("Active time", "%.0f%%" % act), ("Read", fmt_bytes(rd, True)),
+                                     ("Write", fmt_bytes(wr, True)),
+                                     ("Used", "%s of %s" % (fmt_bytes(cap - free), fmt_bytes(cap)) if cap else "not mounted"),
+                                     ("Free", fmt_bytes(free) if cap else "—")])
+                self.prev_disks[key] = d
+
+            if self.iface and "network" in self.res:
+                n = net_bytes(self.iface)
+                r = self.res["network"]
+                if n and self.prev_net:
+                    rx = (n[0] - self.prev_net[0]) / dt
+                    tx = (n[1] - self.prev_net[1]) / dt
+                    tput = (rx + tx) * 8
+                    peak = max(max(r["graph"].values, default=0), tput, 100e3)
+                    scale = 10 ** len(str(int(peak))) / 10
+                    while scale < peak:
+                        scale *= 2
+                    r["graph"].push(tput, scale)
+                    r["spark"].push(tput, scale)
+                    r["value"].set_text("↓ %s  ↑ %s" % (fmt_bytes(rx, True), fmt_bytes(tx, True)))
+                    r["cap_left"].set_text("Throughput")
+                    r["cap_right"].set_text("%s/s" % ("%.0f Mbit" % (scale / 1e6) if scale >= 1e6 else "%.0f kbit" % (scale / 1e3)))
+                    self.stats("network", [("Receive", fmt_bytes(rx, True)), ("Send", fmt_bytes(tx, True)),
+                                           ("Adapter", self.iface)])
+                self.prev_net = n
+
+            self.tick_gpu()
+
+            if "battery" in self.res:
+                b = battery()
+                if b:
+                    r = self.res["battery"]
+                    r["graph"].push(b["capacity"])
+                    r["spark"].push(b["capacity"])
+                    r["value"].set_text("%d%%  %s" % (b["capacity"], b["status"]))
+                    r["cap_left"].set_text("Charge")
+                    r["cap_right"].set_text("100%")
+                    self.stats("battery", [("Charge", "%d%%" % b["capacity"]), ("Status", b["status"])])
+            return True
+
+        def tick_gpu(self):
+            """Read the graphics chips' clients (only while the window is
+            shown) and update the chips' pages; the Processes list takes the
+            mean of these readings at its next refresh."""
+            if not self.gpu.devices or not self.get_visible():
+                return
+            if not self.procs:                      # the first tick, before the first list
+                self.procs = list_procs()
+            s = self.gpu.sample({pid: p.start for pid, p in self.procs.items()})
+            for pid, e in s.pid_engines.items():
+                acc = self.gpu_acc.setdefault(pid, {})
+                for k, v in e.items():
+                    acc[k] = acc.get(k, 0.0) + v * s.interval
+            self.gpu_acc_t += s.interval
+            if not s.interval:
+                return                              # one reading: no use to show yet
+            for g in s.devices:
+                r = self.res[g["key"]]
+                awake = gpu_awake(g)
+                own = gpu_device_figures(g) if awake else {}
+                labels = by_label(s.engines.get(g["slot"], {}))
+                known = g["slot"] in s.reporting or g["driver"] in GPU_BUSY_DRIVERS
+                util = own["busy"] if "busy" in own else max(labels.values(), default=0.0)
+                cur, mx, top = gpu_freq(g) if awake else (None, None, None)
+                mem = s.memory.get(g["slot"], {})
+                if known or "busy" in own:
+                    r["graph"].push(util)
+                    r["spark"].push(util)
+                for lab, pct in labels.items():
+                    shown = self.engine_graph(g["key"], lab)
+                    if shown:
+                        shown[0].push(pct)
+                        shown[1].set_text("%.0f%%" % pct)
+                for lab, (graph, value) in r["engine"].items():
+                    if lab not in labels:
+                        graph.push(0.0)
+                        value.set_text("0%" if known else "—")
+                r["engines"].set_visible(known)
+                if not awake:
+                    r["value"].set_text("Asleep")
+                elif known or "busy" in own:
+                    r["value"].set_text("%.0f%%" % util + ("  %d MHz" % cur if cur else ""))
+                else:
+                    r["value"].set_text("%d MHz" % cur if cur else g["driver"] or "—")
+                r["cap_left"].set_text("% Utilisation over 60 seconds (the busiest engine)" if known or "busy" in own
+                                       else "Utilisation: not reported by the %s driver" % (g["driver"] or "chip's"))
+                r["cap_right"].set_text("100%")
+                pairs = [("Utilisation", ("%.0f%%" % util if known or "busy" in own else "not reported")
+                          if awake else "asleep"),
+                         ("Frequency", gpu_freq_text(cur)), ("Maximum frequency", gpu_freq_text(mx)),
+                         ("Shared GPU memory", fmt_bytes(mem.get("shared", 0)))]
+                if "vram_total" in own or mem.get("dedicated"):
+                    pairs.append(("Dedicated GPU memory", fmt_bytes(own.get("vram_used", mem.get("dedicated", 0)))))
+                pairs += [("Processes using it", str(len(s.users.get(g["slot"], ())))),
+                          ("Driver", g["driver"] or "none")]
+                self.stats(g["key"], pairs)
+                notes = []
+                if not self.admin and "busy" not in own:
+                    notes.append(GPU_OWN_ONLY)
+                if mx and top and mx < top:
+                    notes.append("Its top speed is limited to %d MHz now%s; the chip can reach %d MHz." % (
+                        mx, " (Battery saver)" if read(POWER_STATE).strip() == "saving" else "", top))
+                if not known and "busy" not in own:
+                    notes.append("The %s driver does not say how busy the chip is, so only what is known is shown."
+                                 % (g["driver"] or "chip's"))
+                r["note"].set_text("  ".join(notes))
+                r["note"].set_visible(bool(notes))
+
+        # ------------------------------------------------------ startup --
+        def build_startup(self):
+            note = kiteui.label("Apps that start when you sign in. Fewer leaves more memory for your work."
+                                + ("  Open Task Manager without administrator rights to change these: they are"
+                                   " your own settings." if self.admin else ""),
+                                "kite-muted", wrap=True)
+            note.set_max_width_chars(90)
+            self.startup = kiteui.Card()
+            self.startup_empty = kiteui.empty_state(
+                "kite-tasks-symbolic", "No start-up apps",
+                "Nothing starts when you sign in apart from KiteOS itself.")
+            column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_start=12, margin_end=12,
+                             margin_top=12, margin_bottom=12)
+            column.pack_start(note, False, False, 0)
+            column.pack_start(self.startup, False, False, 0)
+            column.pack_start(self.startup_empty, False, False, 0)
+            sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+            sw.add(column)
+            return sw
+
+        def load_startup(self):
+            self.startup.clear()
+            entries = startup_entries()
+            for e in entries:
+                control = Gtk.Box(spacing=10)
+                if e["essential"]:
+                    chip = kiteui.label("Needed", "kite-chip")
+                    chip.set_valign(Gtk.Align.CENTER)
+                    chip.set_tooltip_text("KiteOS needs this (password prompts or the keyring)")
+                    control.pack_start(chip, False, False, 0)
+                sw = Gtk.Switch(active=e["enabled"], valign=Gtk.Align.CENTER,
+                                sensitive=not self.admin and not e["essential"])
+                if e["essential"]:
+                    sw.set_tooltip_text("KiteOS needs this (password prompts or the keyring)")
+                sw.connect("notify::active", lambda s, _p, f=e["file"]: set_startup(f, s.get_active()))
+                control.pack_start(sw, False, False, 0)
+                row = kiteui.Row(e["name"], e["comment"] or None, icon=e["icon"], control=control, icon_size=24)
+                row.subtitle.set_line_wrap(False)
+                row.subtitle.set_ellipsize(Pango.EllipsizeMode.END)
+                if e["comment"]:
+                    row.subtitle.set_tooltip_text(e["comment"])
+                self.startup.add_row(row)
+            self.startup.show_all()
+            self.startup.set_visible(bool(entries))
+            self.startup_empty.show_all()
+            self.startup_empty.set_visible(not entries)
+
+    return TaskManager
+
+
+def main(argv):
+    if argv[:1] in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return 0
+    if argv[:1] == ["--dump"]:
+        dump()
+        return 0
+    if argv[:1] == ["--gpu"]:
+        gpu_report()
+        return 0
+    opts = parse_session_args(argv)
+    if opts is None:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    gtk_settings = adopt_session(opts) if opts else {}
+    TaskManager = main_ui(gtk_settings)
+    from gi.repository import Gio, GLib, Gtk
+    import signal as _signal
+    if os.geteuid() == 0:
+        # The administrator window: root has no session bus here, so no
+        # single-instance application; just the window.
+        win = TaskManager()
+        win.connect("destroy", Gtk.main_quit)
+        win.show_all()
+        win.on_page()
+        win.tree.grab_focus()           # the list, not a tab: Delete and typing work at once
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, _signal.SIGTERM, lambda: (win.destroy(), False)[1])
+        Gtk.main()
+        return 0
+    # One Task Manager: Ctrl+Shift+Esc again brings the open one forward.
+    app = Gtk.Application(application_id="org.kiteos.TaskManager", flags=Gio.ApplicationFlags.FLAGS_NONE)
+
+    def activate(application):
+        wins = application.get_windows()
+        if wins:
+            wins[0].present()
+            return
+        win = TaskManager(application=application)
+        win.show_all()
+        win.on_page()
+        win.tree.grab_focus()           # the list, not a tab: Delete and typing work at once
+
+    app.connect("activate", activate)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, _signal.SIGTERM, lambda: (app.quit(), False)[1])
+    return app.run([sys.argv[0]])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,82 @@
+/* The password prompt for system changes (kiteshell/polkitagent.py), on top
+ * of sysdialog.css (the card, its buttons and fields). Loaded the first time
+ * a prompt opens. Colours from the theme; the error red is Windows 11's.
+ */
+
+@define-color polkit_danger #c42b1c;
+
+.kite-dialog-card.kite-polkit-dialog { min-width: 380px; }
+
+.kite-polkit-app-icon { margin-top: 2px; }
+
+/* Who may allow it: rows with a picture and a name, as Windows' "More
+ * choices"; the chosen one in a light accent tint. */
+list.kite-polkit-people {
+    background-color: transparent;
+    border: 1px solid @borders;
+    border-radius: 8px;
+    padding: 3px;
+}
+list.kite-polkit-people row {
+    min-height: 36px;
+    padding: 4px 8px;
+    border-radius: 5px;
+    outline-offset: -2px;
+}
+list.kite-polkit-people row:hover { background-color: alpha(@theme_fg_color, 0.05); }
+list.kite-polkit-people row:selected,
+list.kite-polkit-people row:selected:focus {
+    background-color: alpha(@theme_selected_bg_color, 0.14);
+    background-image: none;          /* no theme marker bar: the tint alone marks it */
+    box-shadow: none;
+    color: @theme_fg_color;
+}
+/* the keyboard's row: GTK draws an outline only after a key press */
+list.kite-polkit-people row:focus { outline: 2px solid alpha(@theme_selected_bg_color, 0.7); outline-offset: -2px; }
+.kite-polkit-person-single {
+    padding: 6px 8px;
+    border: 1px solid @borders;
+    border-radius: 8px;
+}
+.kite-polkit-you { font-size: 9pt; color: alpha(@theme_fg_color, 0.62); }
+.kite-polkit-avatar {
+    border-radius: 999px;
+    background-color: alpha(@theme_fg_color, 0.08);
+    color: alpha(@theme_fg_color, 0.62);
+}
+
+/* A wrong password: the field's ring and its bottom edge in red. */
+entry.kite-dialog-entry.error,
+entry.kite-dialog-entry.error:focus {
+    border-color: @polkit_danger;
+    border-bottom-color: transparent;
+    box-shadow: none;
+    background-image: linear-gradient(to top, @polkit_danger 2px, transparent 2px);
+    background-origin: border-box;
+    background-clip: border-box;
+    color: @theme_fg_color;
+}
+.kite-polkit-error { color: @polkit_danger; font-weight: 600; }
+
+.kite-polkit-method { color: alpha(@theme_fg_color, 0.72); }
+.kite-polkit-detail { font-size: 9pt; color: alpha(@theme_fg_color, 0.62); }
+
+/* A finger or a face first (Windows Hello): the method's picture in the
+ * accent colour, what to do under it; red when it did not let you in. */
+.kite-polkit-bio { margin: 6px 0 2px 0; }
+.kite-polkit-bio-icon { color: @theme_selected_bg_color; }
+.kite-polkit-bio-text { font-size: 11pt; }
+.kite-polkit-bio.failed .kite-polkit-bio-icon,
+.kite-polkit-bio.failed .kite-polkit-bio-text { color: @polkit_danger; }
+.kite-polkit-bio-text link { color: @theme_selected_bg_color; }
+.kite-polkit-switch { margin-top: -4px; }
+/* "More choices": one rounded button per way in, the one shown tinted. */
+button.kite-polkit-choice {
+    padding: 4px 10px;
+    border-radius: 6px;
+}
+button.kite-polkit-choice.current,
+button.kite-polkit-choice.current:disabled {
+    background-color: alpha(@theme_selected_bg_color, 0.14);
+    color: @theme_fg_color;
+}

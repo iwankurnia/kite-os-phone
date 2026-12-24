@@ -1,0 +1,191 @@
+Description: The desktop is never seen or clicked while the session is locked
+ When the lock screen's program died, Wayfire put a page over the screen, and
+ took it away as soon as the next lock screen had asked for its surfaces, before
+ it had drawn any: until then the desktop could be seen. A screen plugged in
+ while locked showed it too, the page let it through at its round corners, and a
+ lock screen that died while it was starting took the page of the one before
+ away with it. Now a plain black curtain lies over every screen for as long as
+ the session is locked, under the lock screen's surface and under the page. It
+ takes the pointer, the fingers and the keys that would go past them, belongs to
+ no lock screen's program, and goes only when the session is unlocked.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-24
+
+--- a/plugins/protocols/session-lock.cpp
++++ b/plugins/protocols/session-lock.cpp
+@@ -144,7 +144,7 @@
+         // TODO: make the text smaller and display a useful message instead of a big explosion.
+         set_text("💥");
+         auto layer_node = output->node_for_layer(wf::scene::layer::LOCK);
+-        wf::scene::add_back(layer_node, shared_from_this());
++        wf::scene::add_front(layer_node, shared_from_this());
+         wf::get_core().seat->set_active_node(shared_from_this());
+     }
+ 
+@@ -158,6 +158,76 @@
+     }
+ };
+ 
++// Plain black over a whole output, at the back of its LOCK layer for as long as the session is locked. Whatever the
++// lock client does (its surface has not been drawn yet, it has crashed, a new one has just started), what is seen and
++// clicked is never the desktop.
++class lock_curtain_node : public lock_base_node<wf::scene::node_t>
++{
++    class render_instance_t : public wf::scene::simple_render_instance_t<lock_curtain_node>
++    {
++      public:
++        using simple_render_instance_t::simple_render_instance_t;
++
++        void schedule_instructions(std::vector<wf::scene::render_instruction_t>& instructions,
++            const wf::render_target_t& target, wf::region_t& damage) override
++        {
++            instructions.push_back(wf::scene::render_instruction_t{
++                        .instance = this,
++                        .target   = target,
++                        .damage   = damage & self->get_bounding_box(),
++                    });
++            damage ^= self->get_bounding_box(); // opaque: nothing below needs drawing
++        }
++
++        void render(const wf::render_target_t& target, const wf::region_t& region) override
++        {
++            OpenGL::render_begin(target);
++            for (const auto& box : region)
++            {
++                target.logic_scissor(wlr_box_from_pixman_box(box));
++                OpenGL::clear({0, 0, 0, 1});
++            }
++
++            OpenGL::render_end();
++        }
++    };
++
++  public:
++    lock_curtain_node(wf::output_t *output) : lock_base_node(output, false)
++    {}
++
++    std::string stringify() const override
++    {
++        return "lock-curtain " + stringify_flags();
++    }
++
++    wf::geometry_t get_bounding_box() override
++    {
++        // A little more than the output: at a fractional scale its last pixel is not left out.
++        auto size = output->get_screen_size();
++        return {-2, -2, size.width + 4, size.height + 4};
++    }
++
++    void gen_render_instances(std::vector<wf::scene::render_instance_uptr>& instances,
++        wf::scene::damage_callback push_damage, wf::output_t *shown_on) override
++    {
++        instances.push_back(std::make_unique<render_instance_t>(this, push_damage, shown_on));
++    }
++
++    std::optional<wf::scene::input_node_t> find_node_at(const wf::pointf_t& at) override
++    {
++        if (!(get_bounding_box() & at))
++        {
++            return {};
++        }
++
++        wf::scene::input_node_t result;
++        result.node = this;
++        result.local_coords = at;
++        return result;
++    }
++};
++
+ class wf_session_lock_plugin : public wf::plugin_interface_t
+ {
+     enum lock_state
+@@ -317,6 +387,11 @@
+ 
+             if (state == ZOMBIE)
+             {
++                if (plugin->locked)
++                {
++                    plugin->close_curtain(output);
++                }
++
+                 output->set_inhibited(true);
+                 output_states[output]->crashed_node->display();
+             }
+@@ -336,6 +411,7 @@
+             }
+ 
+             output_states.erase(output);
++            plugin->open_curtain(output);
+         }
+ 
+         bool have_all_surfaces()
+@@ -354,12 +430,11 @@
+         void lock_output(wf::output_t *output, std::shared_ptr<output_state> output_state)
+         {
+             output->set_inhibited(true);
++            plugin->close_curtain(output);
+             if (output_state->surface_node)
+             {
+                 output_state->surface_node->display();
+             }
+-
+-            // TODO: if the surface node has not yet been displayed, display... something?
+         }
+ 
+         void lock_all()
+@@ -369,6 +444,7 @@
+                 lock_output(output, output_state);
+             }
+ 
++            plugin->locked = true;
+             wlr_session_lock_v1_send_locked(lock);
+             set_state(LOCKED);
+             LOGC(LSHELL, "lock");
+@@ -391,9 +467,11 @@
+ 
+         void unlock_all()
+         {
++            plugin->locked = false;
+             remove_crashed_nodes();
+             for (const auto& [output, output_state] : output_states)
+             {
++                plugin->open_curtain(output);
+                 output->set_inhibited(false);
+             }
+ 
+@@ -505,7 +583,34 @@
+         return false;
+     }
+ 
++    void close_curtain(wf::output_t *output)
++    {
++        auto& curtain = curtains[output];
++        if (!curtain)
++        {
++            curtain = std::make_shared<lock_curtain_node>(output);
++            wf::scene::add_back(output->node_for_layer(wf::scene::layer::LOCK), curtain);
++            wf::scene::damage_node(curtain, curtain->get_bounding_box());
++            wf::get_core().seat->refocus();
++        }
++    }
++
++    void open_curtain(wf::output_t *output)
++    {
++        auto it = curtains.find(output);
++        if (it != curtains.end())
++        {
++            wf::scene::damage_node(it->second, it->second->get_bounding_box());
++            wf::scene::remove_child(it->second);
++            curtains.erase(it);
++        }
++    }
++
+   private:
++    // They belong to the plugin, not to a lock: they stay while one lock client takes over from another.
++    std::map<wf::output_t*, std::shared_ptr<lock_curtain_node>> curtains;
++    bool locked = false; // from the first lock to the unlock, also with no lock client and no output
++
+     wlr_session_lock_manager_v1 *manager;
+     wf::wl_listener_wrapper new_lock;
+     wf::wl_listener_wrapper destroy;

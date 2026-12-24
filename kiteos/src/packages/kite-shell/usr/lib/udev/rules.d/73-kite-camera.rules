@@ -1,0 +1,8 @@
+# KiteOS: a camera left on manual exposure goes back to its default mode when
+# it appears (at boot, and when it is plugged in). A camera keeps its
+# controls through a restart, so one left on manual by a light reading that
+# was cut short, or by another program, would otherwise give every app a
+# dark picture (the Fujitsu's front camera, 2026-12-22). Only the capture
+# node (index 0) has the controls; nothing else is changed. One v4l2-ctl
+# read per camera, nothing that keeps running.
+SUBSYSTEM=="video4linux", ACTION=="add", ATTR{index}=="0", RUN+="/usr/bin/python3 /usr/lib/kite/shell/kiteshell/camlight.py --unstick $devnode"

@@ -1,0 +1,86 @@
+#!/usr/bin/python3
+"""KiteOS Notes: notebooks written with a pen, a finger or the keyboard.
+
+    kite-notes [FILE.pdf]
+
+One window: a second `kite-notes` raises it; a PDF named on the command line
+is imported as a new notebook and opened. Nothing runs while the window is
+closed (a push still on its way when it closed finishes in a process of its
+own). See kitenotes/window.py and kitenotes/canvas.py.
+"""
+import os
+import sys
+import warnings
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.environ.get("KITE_APPS_DIR", "/usr/lib/kite/apps"))
+
+APP_ID = "org.kiteos.Notes"
+SHARE = os.environ.get("KITE_NOTES_SHARE", os.path.join(HERE, "..", "..", "..", "share", "kite", "notes"))
+USAGE = """kite-notes [FILE.pdf]
+
+Open KiteOS Notes; a PDF named here is imported as a new notebook."""
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print(USAGE)
+        return 0
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gio, GLib, Gtk
+
+    from kiteapps import common
+    common.use_toolkit()
+    import kiteui
+
+    class Notes(kiteui.Application):
+        def __init__(self):
+            super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+            self.window = None
+
+        def do_startup(self):
+            Gtk.Application.do_startup(self)
+            kiteui.init(APP_ID, extra_css=os.path.join(SHARE, "notes.css"))
+            # the title-bar tools' rules sit above gtk-apps.css (GTK's user priority)
+            chrome = Gtk.CssProvider()
+            try:
+                chrome.load_from_path(os.path.join(SHARE, "notes-chrome.css"))
+                from gi.repository import Gdk
+                Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), chrome,
+                                                         Gtk.STYLE_PROVIDER_PRIORITY_USER + 5)
+            except GLib.Error as e:
+                print("kite-notes: %s" % e.message)
+            Gtk.IconTheme.get_default().append_search_path(os.path.join(SHARE, "icons"))
+            GLib.set_application_name("Notes")
+            Gtk.Window.set_default_icon_name("kite-notes")
+
+        def do_activate(self):
+            self.open()
+
+        def do_command_line(self, command_line):
+            files = [a for a in command_line.get_arguments()[1:] if not a.startswith("-")]
+            self.open()
+            for name in files:
+                path = command_line.create_file_for_arg(name).get_path()
+                if path and path.lower().endswith(".pdf"):
+                    self.window.import_pdf_file(path)
+            return 0
+
+        def open(self):
+            if self.window is None:
+                from kitenotes.window import NotesWindow
+                self.window = NotesWindow(self)
+                self.window.connect("destroy", lambda *_: setattr(self, "window", None))
+            self.window.present()
+
+    app = Notes()
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, lambda: (app.window and app.window.close(), app.quit(), False)[2])
+    return app.run(argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

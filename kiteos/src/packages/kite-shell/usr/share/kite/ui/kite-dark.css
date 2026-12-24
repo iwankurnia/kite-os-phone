@@ -1,0 +1,200 @@
+/* Dark mode for a KiteOS process: an app in dark mode, the shell in dark
+ * and mixed mode (kitetheme.py puts it on the screen and takes it off, at
+ * GTK's user priority + 1, above every KiteOS style sheet and the account's
+ * gtk.css).
+ *
+ * Almost all of it is names: the theme's colour names and KiteOS's own
+ * (kite_* from kite-ui.css, kf_* from files.css) pointed at the dark
+ * palette (kite-palette.css), so every rule written for light mode turns
+ * dark by itself. GTK's dark variant of the theme is asked for at the same
+ * time (gtk-application-prefer-dark-theme), which darkens the theme's own
+ * widgets (scroll bars, fields, spin buttons, menus, pop-overs, the file
+ * chooser). The rules at the end are the few things a name cannot reach:
+ * rules in gtk-apps.css (GTK's user priority, imported by every account)
+ * that compute a colour from the base colour, and the white tick.
+ */
+
+/* ---- the theme's names ---- */
+@define-color theme_bg_color @kite_dark_page;
+@define-color theme_base_color @kite_dark_card;
+@define-color theme_fg_color @kite_dark_text;
+@define-color theme_text_color @kite_dark_text;
+@define-color theme_selected_bg_color @kite_dark_accent;
+@define-color theme_selected_fg_color @kite_dark_on_accent;
+@define-color theme_unfocused_bg_color @kite_dark_page;
+@define-color theme_unfocused_base_color @kite_dark_card;
+@define-color theme_unfocused_fg_color @kite_dark_text;
+@define-color theme_unfocused_text_color @kite_dark_text;
+@define-color theme_unfocused_selected_bg_color @kite_dark_accent;
+@define-color theme_unfocused_selected_fg_color @kite_dark_on_accent;
+@define-color insensitive_bg_color @kite_dark_page;
+@define-color insensitive_base_color @kite_dark_card;
+@define-color insensitive_fg_color @kite_dark_text_disabled;
+@define-color unfocused_insensitive_color @kite_dark_text_disabled;
+@define-color borders @kite_dark_stroke;
+@define-color unfocused_borders @kite_dark_stroke;
+@define-color content_view_bg @kite_dark_card;
+@define-color text_view_bg @kite_dark_card;
+@define-color placeholder_text_color @kite_dark_placeholder;
+@define-color error_color @kite_dark_danger_text;
+@define-color warning_color @kite_dark_warning_text;
+@define-color success_color @kite_dark_success_text;
+
+/* ---- KiteOS's own (kite-ui.css) ---- */
+@define-color kite_surface @kite_dark_card;
+@define-color kite_page @kite_dark_page;
+@define-color kite_line @kite_dark_stroke;
+@define-color kite_muted @kite_dark_text_secondary;
+@define-color kite_fill @kite_dark_hover;
+@define-color kite_fill_hover rgba(255, 255, 255, 0.084);
+@define-color kite_fill_active @kite_dark_pressed;
+@define-color kite_accent @kite_dark_accent;
+@define-color kite_on_accent @kite_dark_on_accent;
+@define-color kite_accent_soft alpha(@kite_dark_accent, 0.16);
+@define-color kite_danger @kite_dark_danger;
+@define-color kite_danger_text @kite_dark_danger_text;
+@define-color kite_warning_text @kite_dark_warning_text;
+@define-color kite_thumb @kite_dark_thumb;
+@define-color kite_tabbar @kite_dark_tabbar;
+/* Windows 11's dark buttons: a faint lighter top, no white wash */
+@define-color kite_sheen_top rgba(255, 255, 255, 0.035);
+@define-color kite_sheen_bottom rgba(255, 255, 255, 0.0);
+@define-color kite_sheen_hover_top rgba(255, 255, 255, 0.05);
+@define-color kite_sheen_hover_bottom rgba(255, 255, 255, 0.01);
+
+/* ---- Files (files.css): its toolbar band is the page, as in light ---- */
+@define-color kf_layer @kite_dark_page;
+@define-color kf_line @kite_dark_stroke;
+
+/* ---- App Centre (kite-storage's kite-app-centre): red and violet words
+ * that read on the dark card ---- */
+@define-color kite_red @kite_dark_danger_text;
+@define-color kite_violet #b9a3ff;
+
+/* ---- what a name cannot reach ---- */
+
+/* A toggled button is filled a little more than a resting one (the pressed
+ * tint is fainter in dark mode, as in Windows 11). */
+button.kite-pill:checked, button.kite-round:checked,
+button.kite-pill.flat:checked, button.kite-round.flat:checked { background-color: @kite_dark_checked; }
+
+/* Check boxes and radio buttons (gtk-apps.css draws them for every app with
+ * shades of the base colour, which go darker still on a dark base): Windows
+ * 11's dark ones. Clear: a see-through box with a light line; a grey disc.
+ * Ticked or chosen: the light accent with a black tick or dot. */
+check, checkbutton check, menuitem check, treeview.view check, list row check {
+    border-color: rgba(255, 255, 255, 0.60);
+    background-color: rgba(0, 0, 0, 0.10);
+}
+check:hover { border-color: rgba(255, 255, 255, 0.72); background-color: rgba(255, 255, 255, 0.04); }
+check:active { background-color: rgba(255, 255, 255, 0.02); }
+check:checked, check:indeterminate {
+    border-color: @kite_dark_accent;
+    background-color: @kite_dark_accent;
+    -gtk-icon-source: url("assets/kite-check-dark.svg");
+}
+check:indeterminate { -gtk-icon-source: url("assets/kite-dash-dark.svg"); }
+check:checked:hover, check:indeterminate:hover {
+    border-color: shade(@kite_dark_accent, 0.92);
+    background-color: shade(@kite_dark_accent, 0.92);
+}
+check:checked:active, check:indeterminate:active {
+    border-color: shade(@kite_dark_accent, 0.84);
+    background-color: shade(@kite_dark_accent, 0.84);
+}
+radio, checkbutton radio, radiobutton radio, menuitem radio, treeview.view radio, list row radio {
+    border-color: #5d5d5d;
+    background-color: #5d5d5d;
+}
+radio:hover { border-color: #696969; background-color: #696969; }
+radio:active { border-color: #545454; background-color: #545454; }
+radio:checked {
+    border-color: @kite_dark_accent;
+    background-color: @kite_dark_accent;
+    -gtk-icon-source: url("assets/kite-dot-dark.svg");
+}
+radio:checked:hover { border-color: shade(@kite_dark_accent, 0.92); background-color: shade(@kite_dark_accent, 0.92); }
+radio:checked:active { border-color: shade(@kite_dark_accent, 0.84); background-color: shade(@kite_dark_accent, 0.84); }
+check:disabled { border-color: rgba(255, 255, 255, 0.20); background-color: transparent; }
+radio:disabled { border-color: rgba(255, 255, 255, 0.10); background-color: rgba(255, 255, 255, 0.10); }
+check:checked:disabled, check:indeterminate:disabled, radio:checked:disabled {
+    border-color: alpha(@kite_dark_accent, 0.40);
+    background-color: alpha(@kite_dark_accent, 0.40);
+}
+menuitem:hover check:not(:checked) { background-color: rgba(0, 0, 0, 0.10); }
+menuitem:hover radio:not(:checked) { background-color: #5d5d5d; }
+
+/* Menus and pop-overs: the raised grey of Windows 11's dark flyouts, a hair
+ * line, the deeper shadow. */
+menu, .menu, .context-menu, popover, popover.background {
+    background-color: @kite_dark_raised;
+    color: @kite_dark_text;
+    border-color: @kite_dark_stroke_strong;
+}
+menu menuitem:hover, popover modelbutton:hover { background-color: @kite_dark_hover; color: @kite_dark_text; }
+menu menuitem:disabled, menu menuitem:disabled label, popover modelbutton:disabled { color: @kite_dark_text_disabled; }
+menu menuitem accelerator { color: @kite_dark_text_secondary; }
+menu separator, popover separator { background-color: @kite_dark_stroke; }
+
+/* Tooltips (gtk-apps.css): the raised grey with a light line, as Windows 11.
+ * The line is kite_dark_stroke_strong made solid (gtk-apps.css says why). */
+tooltip, tooltip.background, tooltip.background.csd {
+    background-color: @kite_dark_raised;
+    color: @kite_dark_text;
+    border-color: mix(@kite_dark_raised, @kite_dark_text, 0.14);
+}
+tooltip label { color: @kite_dark_text; }
+
+/* Text the theme draws with its own literal greys. */
+entry, spinbutton:not(.vertical), textview text, treeview.view, iconview.view {
+    caret-color: @kite_dark_text;
+}
+entry image, spinbutton image { color: @kite_dark_text_secondary; }
+.dim-label, label.dim-label { color: @kite_dark_text_secondary; opacity: 1; }
+/* selected text: the accent with its own text colour */
+selection, entry selection, textview text selection, label selection,
+*:selected selection {
+    background-color: alpha(@kite_dark_accent, 0.45);
+    color: @kite_dark_text;
+}
+
+/* The theme's dark variant (Fluent's gtk-dark.css) has its own stock blue
+ * written into its rules: where KiteOS shows them, the accent instead (the
+ * engine's dark accent copy may already have done it; then these agree). */
+switch:checked { background-color: @kite_dark_accent; box-shadow: none; }
+switch:checked:hover { background-color: shade(@kite_dark_accent, 1.06); }
+switch:checked slider { background-color: @kite_dark_on_accent; }
+switch:disabled { opacity: 0.45; }
+button.suggested-action:not(.kite-pill):not(.kite-round):not(:disabled):not(:hover) {
+    background-color: @kite_dark_accent;
+    border-color: @kite_dark_accent;
+    color: @kite_dark_on_accent;
+}
+button.suggested-action:not(.kite-pill):not(.kite-round):not(:disabled):not(:hover) label,
+button.suggested-action:not(.kite-pill):not(.kite-round):not(:disabled):not(:hover) image { color: @kite_dark_on_accent; }
+button.suggested-action:not(.kite-pill):not(.kite-round):not(:disabled):hover {
+    background-color: shade(@kite_dark_accent, 1.06);
+    border-color: shade(@kite_dark_accent, 1.06);
+    color: @kite_dark_on_accent;
+}
+button.suggested-action.flat { background-color: transparent; color: @kite_dark_accent; }
+progressbar progress, levelbar block.high, levelbar block:not(.empty):not(.low) { background-color: @kite_dark_accent; }
+scale highlight { background-image: none; background-color: @kite_dark_accent; }
+entry progress { border-bottom-color: @kite_dark_accent; }
+flowbox rubberband, treeview.view rubberband, .rubberband, rubberband {
+    background-color: alpha(@kite_dark_accent, 0.25);
+    border-color: @kite_dark_accent;
+}
+infobar.action > revealer > box, infobar.question > revealer > box { background-color: @kite_dark_accent; color: @kite_dark_on_accent; }
+infobar.info > revealer > box button.text-button:not(:disabled) { color: @kite_dark_accent; }
+*:link, link, button.link > label { color: @kite_dark_accent; }
+treeview.view:selected, treeview.view:selected:focus, iconview.view:selected, flowbox flowboxchild:selected,
+list > row:selected, row:selected {
+    color: @kite_dark_text;
+}
+
+/* Message dialogs: the theme's dark variant paints the window (and so the
+ * empty strip KiteOS uses as its title bar) a lighter grey than the card
+ * its text sits on; one colour from the top edge to the button band. */
+messagedialog.background, messagedialog.csd.background,
+messagedialog .titlebar, messagedialog .titlebar:backdrop { background-color: @kite_dark_card; }

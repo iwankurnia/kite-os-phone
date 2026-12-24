@@ -1,0 +1,1014 @@
+#!/usr/bin/python3
+"""KiteOS power mode: Battery saver, Balanced or Best performance.
+
+By default the mode follows the charger: Battery saver on battery, Best
+performance plugged in. The battery pop-up and Settings > Battery choose
+another one, plugged in or not, until the charger is plugged in or
+unplugged, or the laptop restarts (the choice lives in /run and remembers
+whether the charger was in when it was made). Balanced is only ever chosen:
+the charger never selects it.
+
+  kite-power              show the mode and what is in force (with sudo:
+                          the screen's power features too)
+  kite-power apply        apply KiteOS's part for the current mode (run on
+                          plugging in or out by udev, and at boot)
+  kite-power full         Best performance, even on battery
+  kite-power balanced     Balanced: devices save power, full speed
+  kite-power saver        Battery saver, even when plugged in
+  kite-power auto         back to following the charger
+  kite-power sleep        what sleeping with the lid closed costs
+  kite-power charge-limit [on|off]   stop charging at about 80 %, where the
+                          laptop can (kinder to the battery over the years)
+
+TLP (/etc/tlp.d/60-kite.conf) does the CPU energy policy and turbo, PCI
+Express link power, runtime power management of the drivers, USB autosuspend,
+Wi-Fi and audio power saving. kite-power does what TLP does not:
+
+  * P/E cores (Intel 12th gen and later): in Battery saver, system services
+    (system.slice) run on the E-cores only; apps may use every core.
+  * Intel graphics (the i915 driver, and the newer xe driver): the GPU's top
+    speed is capped at 60 % of its range in Battery saver. (AMD: TLP lowers
+    the panel's backlight with adaptive contrast; nothing to do here.)
+  * Low-end CPUs (no P/E cores, 4 logical CPUs or fewer: the N4020 has 2)
+    keep their boost on battery: at a 1.1 GHz base speed the web is too slow.
+    kite-power writes /etc/tlp.d/61-kite-boost.conf for TLP (turbo and HWP
+    dynamic boost on, energy policy balance_power) and removes it on any
+    other CPU. The CPU does not change, so the file is written once.
+  * Balanced: TLP's battery settings for the devices (so Wi-Fi, PCI Express,
+    USB and idle devices save power as in Battery saver) with the processor
+    at full speed: while it is chosen, /etc/tlp.d/62-kite-balanced.conf
+    gives TLP's battery profile the plugged-in processor settings. The GPU
+    is not capped and services use every core.
+  * The screen (Intel): panel self refresh is switched on in Battery saver
+    and Balanced where the panel offers it but the firmware's table leaves
+    it off (PANEL_SELF_REFRESH=0 in /etc/kite/display.conf: never).
+  * Idle devices TLP does not reach (I2C and SPI devices and controllers;
+    TLP does PCI and USB) may sleep in Battery saver and Balanced
+    (/etc/kite/power.conf).
+  * Sleep: a systemd-sleep hook runs "kite-power sleep pre|post", which
+    notes how long each sleep was and how much battery it used.
+  * Keyboard backlight: switched off when Battery saver or Balanced comes on
+    and put back afterwards (once per change of mode: the key still works).
+  * Fast screens (above 65 Hz): 60 Hz in Battery saver, through a small helper
+    run as the person at the screen (/usr/lib/kite/desktop/kite-refresh); no
+    process stays running for it.
+  * Charge limit: where the laptop's own controller can stop charging early
+    (the kernel's charge_control_end_threshold on ThinkPad, ASUS, Dell,
+    Huawei, LG, MSI, Toshiba, System76, Fujitsu and Chromebook controllers;
+    Lenovo's conservation mode; Samsung's battery life extender), kite-power
+    switches it and sets it again at every start, as some forget.
+  * /run/kite/power says "ac", "saving", "balanced" or "full" for the
+    desktop (Settings > Battery, the battery pop-up; start-compositor if
+    ANIMATIONS_ON_BATTERY=0): "saving" whenever Battery saver is on, on
+    battery or by choice.
+
+"full", "balanced", "saver" and "auto" are what Settings > Battery and the
+battery pop-up run (pkexec, polkit action org.kiteos.power, no password for
+the person at the laptop).
+"""
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+SYS = os.environ.get("KITE_SYS", "/sys")
+RUN = os.environ.get("KITE_RUN", "/run/kite")
+ETC = os.environ.get("KITE_ETC", "/etc/kite")
+VAR = os.environ.get("KITE_VAR", "/var/lib/kite")
+DEBUG = os.path.join(SYS, "kernel/debug")
+STATE = os.path.join(RUN, "power")
+FULL = os.path.join(RUN, "power-full")
+BALANCED = os.path.join(RUN, "power-balanced")
+SAVER = os.path.join(RUN, "power-saver")
+GPU_SHARE = 0.6                 # share of the GPU's range kept in Battery saver
+BOOST_CONF = os.environ.get("KITE_TLP_BOOST", "/etc/tlp.d/61-kite-boost.conf")
+LOW_END_CPUS = 4                # this many logical CPUs or fewer: low-end
+BOOST_TEXT = """# Written by kite-power: this is a low-end CPU (%d logical CPUs, no P/E
+# cores), so it keeps its boost on battery; at its base speed the web is too
+# slow. Read after 60-kite.conf. kite-power removes this file on other CPUs.
+CPU_BOOST_ON_BAT=1
+CPU_HWP_DYN_BOOST_ON_BAT=1
+CPU_ENERGY_PERF_POLICY_ON_BAT=balance_power
+"""
+# Beside the boost drop-in, and read after it (62 > 61).
+BALANCED_CONF = os.path.join(os.path.dirname(BOOST_CONF), "62-kite-balanced.conf")
+BALANCED_TEXT = """# Written by kite-power while the Balanced power mode is chosen, removed when
+# it ends (and at the next start). Balanced runs TLP's battery profile, so
+# the devices save power, with the plugged-in processor settings below.
+CPU_ENERGY_PERF_POLICY_ON_BAT=balance_performance
+CPU_BOOST_ON_BAT=1
+CPU_HWP_DYN_BOOST_ON_BAT=1
+PLATFORM_PROFILE_ON_BAT=balanced
+"""
+# The screen: i915's debug switch for panel self refresh (PSR). 0 = the
+# kernel's default (which follows the firmware's table), 3 = PSR1 on, the
+# plain form every PSR panel has (intel_display_types.h, I915_PSR_DEBUG_*).
+PSR_DEFAULT, PSR_ON = "0", "3"
+PSR_MARK = os.path.join(RUN, "panel-psr")       # switches KiteOS turned, or "refused"
+PSR_WAIT = 1.0                  # seconds for the panel to report it is on
+# Idle devices: the buses TLP leaves alone and powertop tunes.
+IDLE_BUSES = ("i2c", "spi")
+DEV_MARK = os.path.join(RUN, "power-devices")   # power/control files KiteOS set to auto
+SLEEP_PRE = os.path.join(VAR, "sleep-pre")
+SLEEP_LOG = os.path.join(VAR, "sleep-log")
+SLEEP_KEEP = 30                 # sleeps remembered
+SLEEP_COUNT = 10                # the newest this many make the average
+SLEEP_MIN = 600                 # shorter sleeps say little about the drain
+# Charge limit: this file is there while the limit is chosen (it holds the
+# percentage); CHARGE_BEFORE remembers a charge type kite-power replaced.
+CHARGE_STATE = os.path.join(VAR, "charge-limit")
+CHARGE_BEFORE = os.path.join(VAR, "charge-type-before")
+CHARGE_PERCENT = 80
+# The keyboard backlight KiteOS switched off: "led file<TAB>level before".
+KBD_MARK = os.path.join(RUN, "kbd-backlight")
+# The refresh rate was last set for this ("saver" or "normal").
+REFRESH_MARK = os.path.join(RUN, "refresh")
+REFRESH = os.environ.get("KITE_REFRESH", "/usr/lib/kite/desktop/kite-refresh")
+# Hibernation and Secure Boot: Debian's kernel refuses to hibernate while
+# Secure Boot is on (lockdown). The lid is set to sleep-then-hibernate once
+# hibernation is configured (kite-hibernate-setup's file below); where the
+# kernel refuses, logind would do nothing at all when the lid closes, so a
+# drop-in for this start sets the lid back to plain sleep.
+HIBERNATE_CONF = os.environ.get("KITE_HIBERNATE_CONF", "/etc/systemd/logind.conf.d/70-kite-hibernate.conf")
+LID_SLEEP = os.environ.get("KITE_LID_SLEEP", "/run/systemd/logind.conf.d/90-kite-no-hibernate.conf")
+LID_SLEEP_TEXT = """# Written by kite-power for this start: Secure Boot is on, so the kernel
+# does not hibernate. The lid sleeps (it would do nothing otherwise).
+[Login]
+HandleLidSwitch=suspend
+HandleLidSwitchExternalPower=suspend
+"""
+SECURE_BOOT_VAR = "firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+
+
+def read(path, default=""):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def remove(path):
+    try:
+        os.remove(path)
+        return True
+    except OSError:
+        return False
+
+
+def config(name, default=""):
+    """NAME=value from /etc/kite/power.conf, else /etc/kite/display.conf."""
+    for conf in ("power.conf", "display.conf"):
+        found = None
+        for line in read(os.path.join(ETC, conf)).splitlines():
+            key, sep, value = line.strip().partition("=")
+            if sep and key == name:
+                found = value.strip().strip("\"'")
+        if found is not None:
+            return found
+    return default
+
+
+def on_battery():
+    """True when a laptop battery is there and no charger is online. Device
+    batteries (a wireless mouse's: scope Device) do not count."""
+    batteries, online = False, False
+    for d in sorted(glob.glob(os.path.join(SYS, "class/power_supply/*"))):
+        kind = read(os.path.join(d, "type"))
+        if kind == "Battery":
+            if read(os.path.join(d, "scope")) != "Device" and read(os.path.join(d, "present"), "1") == "1":
+                batteries = True
+        elif read(os.path.join(d, "online")) == "1":
+            online = True                   # Mains, USB, USB-C/PD chargers
+    return batteries and not online
+
+
+def charger():
+    return "battery" if on_battery() else "plugged"
+
+
+def drop_stale_choice():
+    """A chosen mode lasts until the charger is plugged in or unplugged: its
+    file says which it was when the choice was made. True if one went."""
+    gone = False
+    for path in (FULL, BALANCED, SAVER):
+        if os.path.exists(path) and read(path) != charger():
+            gone = remove(path) or gone
+    return gone
+
+
+def chosen():
+    return any(os.path.exists(p) for p in (FULL, BALANCED, SAVER))
+
+
+def mode():
+    if os.path.exists(FULL):
+        return "full"
+    if os.path.exists(BALANCED):
+        return "balanced"
+    if os.path.exists(SAVER):
+        return "saving"
+    return "saving" if on_battery() else "ac"
+
+
+def saves_devices(m):
+    """Battery saver and Balanced both let the devices save power."""
+    return m in ("saving", "balanced")
+
+
+def tlp_mode():
+    """TLP's command for the chosen mode: its plugged-in or battery settings
+    whatever the charger says, or back to following the charger."""
+    if os.path.exists(FULL):
+        return "ac"
+    if os.path.exists(BALANCED) or os.path.exists(SAVER):
+        return "bat"
+    return "start"
+
+
+def cpu_list(text):
+    """"0-3,8" -> [0, 1, 2, 3, 8]"""
+    out = []
+    for part in text.split(","):
+        part = part.strip()
+        if "-" in part:
+            a, b = part.split("-", 1)
+            out.extend(range(int(a), int(b) + 1))
+        elif part.isdigit():
+            out.append(int(part))
+    return out
+
+
+def e_cores():
+    """The E-cores of an Intel hybrid CPU ("16-21"), or None (all cores alike)."""
+    atom = read(os.path.join(SYS, "devices/cpu_atom/cpus"))
+    core = read(os.path.join(SYS, "devices/cpu_core/cpus"))
+    return atom if atom and core and cpu_list(atom) else None
+
+
+def cpu_count():
+    """Logical CPUs present, or 0 if unknown."""
+    return len(cpu_list(read(os.path.join(SYS, "devices/system/cpu/present"))))
+
+
+def low_end():
+    """A low-end CPU keeps its boost on battery: no P/E cores and at most
+    LOW_END_CPUS logical CPUs (Celeron/Pentium Silver N4020, N5000, N100)."""
+    n = cpu_count()
+    return 0 < n <= LOW_END_CPUS and e_cores() is None
+
+
+def tune_dropin(path, want):
+    """Write a TLP drop-in (want: its text) or remove it (None). True if it
+    changed."""
+    if os.path.exists(path):
+        try:
+            with open(path) as f:
+                have = f.read()
+        except OSError:
+            have = ""
+    else:
+        have = None
+    if want == have:
+        return False
+    if want is None:
+        return remove(path)
+    return write(path, want)
+
+
+def tune_boost():
+    """Write or remove TLP's boost drop-in for this CPU. True if it changed."""
+    return tune_dropin(BOOST_CONF, BOOST_TEXT % cpu_count() if low_end() else None)
+
+
+def tune_balanced(m):
+    """TLP's drop-in for Balanced is there only while Balanced is chosen
+    (a restart ends the choice but not the file). True if it changed."""
+    return tune_dropin(BALANCED_CONF, BALANCED_TEXT if m == "balanced" else None)
+
+
+def tune_gpu_sleep(done=None):
+    """A second, dedicated graphics chip (not the one the screen started on,
+    not part of the processor) may sleep when idle in every mode. TLP's
+    plugged-in settings (RUNTIME_PM_ON_AC=on, also in Best performance) hold
+    every PCI function awake that its driver deny list leaves out: amdgpu
+    and NVIDIA's own driver, and the chip's sound and USB-C functions under
+    nouveau and radeon too; while one function of the slot is held awake the
+    chip never switches off. TLP sets the addresses in RUNTIME_PM_ENABLE to
+    "auto" in every mode, before its deny lists, so a drop-in names every
+    function of that chip's slot; it is removed where there is no such chip
+    (the Chromebook). With done (apply()'s list): write or remove it, True if
+    it changed. Without: the read-out's words, or None."""
+    path = os.path.join(os.path.dirname(BOOST_CONF), "63-kite-gpu.conf")
+    pci = os.path.join(SYS, "bus/pci/devices")
+    chips = [d for d in sorted(glob.glob(os.path.join(pci, "0000:*"))) if read(os.path.join(d, "class")).startswith("0x03")]
+    names = []
+    for d in chips:
+        address, vendor = os.path.basename(d), read(os.path.join(d, "vendor"))
+        parts = sorted(glob.glob(os.path.join(pci, address.rsplit(".", 1)[0] + ".*")))
+        inside = (vendor == "0x8086" and address.endswith(":00:02.0")) or (vendor == "0x1002" and (
+            address.split(":")[1] == "00" or any(read(os.path.join(p, "vendor")) == "0x1022" for p in parts)))
+        if len(chips) > 1 and read(os.path.join(d, "boot_vga")) != "1" and not inside:
+            names += [os.path.basename(p)[len("0000:"):] for p in parts]     # TLP's short form: 01:00.0
+    want = ("# Written by kite-power: a second graphics chip. TLP's plugged-in settings would hold\n"
+            "# it awake; these PCI functions (the chip, its sound, USB-C) may sleep when idle in\n"
+            "# every mode. Read after 60-kite.conf; removed where there is no second chip.\n"
+            "RUNTIME_PM_ENABLE=\"%s\"\n" % " ".join(names)) if names else None
+    if done is None:
+        if not names:
+            return None
+        later = "" if read(path) == want.strip() else " (from the next kite-power apply)"
+        return "%s may sleep when idle, plugged in too%s" % (" ".join(names), later)
+    if not tune_dropin(path, want):
+        return False
+    done.append("TLP graphics drop-in %s" % ("written" if want else "removed"))
+    return True
+
+
+def gpus():
+    """Intel GPUs whose top speed can be set: [(name, lowest MHz, highest
+    MHz, file with the top speed now, files to write when capping)]. The
+    i915 driver has the files on the card (the boost speed is written first:
+    the driver may refuse a top speed below it); the newer xe driver has
+    them per graphics engine (card0/device/tile0/gt0/freq0)."""
+    out = []
+    for d in sorted(glob.glob(os.path.join(SYS, "class/drm/card[0-9]"))):
+        card = os.path.basename(d)
+        rpn, rp0 = read(os.path.join(d, "gt_RPn_freq_mhz")), read(os.path.join(d, "gt_RP0_freq_mhz"))
+        if rpn.isdigit() and rp0.isdigit() and int(rp0) > int(rpn):
+            out.append((card, int(rpn), int(rp0), os.path.join(d, "gt_max_freq_mhz"),
+                        [os.path.join(d, "gt_boost_freq_mhz"), os.path.join(d, "gt_max_freq_mhz")]))
+        for f in sorted(glob.glob(os.path.join(d, "device/tile*/gt*/freq0"))):
+            rpn, rp0 = read(os.path.join(f, "rpn_freq")), read(os.path.join(f, "rp0_freq"))
+            if rpn.isdigit() and rp0.isdigit() and int(rp0) > int(rpn):
+                name = "%s %s" % (card, os.path.basename(os.path.dirname(f)))
+                out.append((name, int(rpn), int(rp0), os.path.join(f, "max_freq"), [os.path.join(f, "max_freq")]))
+    return out
+
+
+def gpu_cap(rpn, rp0):
+    """Top GPU speed in Battery saver: GPU_SHARE of the way from lowest to highest."""
+    return int(rpn + GPU_SHARE * (rp0 - rpn))
+
+
+def write(path, value):
+    try:
+        with open(path, "w") as f:
+            f.write(str(value))
+        return True
+    except OSError as e:
+        print("kite-power: %s: %s" % (path, e.strerror), file=sys.stderr)
+        return False
+
+
+def run(*argv):
+    try:
+        return subprocess.run(argv, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=60).returncode
+    except (OSError, subprocess.SubprocessError) as e:
+        print("kite-power: %s: %s" % (argv[0], e), file=sys.stderr)
+        return 1
+
+
+# --- the screen ----------------------------------------------------------------
+
+def panels():
+    """[(status file, switch)] of Intel panels: i915's self-refresh debug
+    files (root only)."""
+    out = []
+    for status in sorted(glob.glob(os.path.join(DEBUG, "dri/*/i915_edp_psr_status"))):
+        switch = os.path.join(os.path.dirname(status), "i915_edp_psr_debug")
+        if os.path.exists(switch):
+            out.append((status, switch))
+    return out
+
+
+def psr(text):
+    """What i915_edp_psr_status says: (the panel offers self refresh, it is
+    on, the kernel's words for the mode: "PSR1 enabled" or "disabled")."""
+    found = re.search(r"^PSR mode: (.*)$", text, re.M)
+    how = found.group(1).strip() if found else ""
+    return "Sink support: PSR = yes" in text, bool(how) and how != "disabled", how
+
+
+def psr_marks():
+    return [p for p in read(PSR_MARK).splitlines() if p and p != "refused"]
+
+
+def tune_panel(m):
+    """Battery saver and Balanced: switch panel self refresh on where the
+    panel offers it and the kernel's default (the firmware's table) leaves it
+    off. Otherwise: give back the switches KiteOS turned. A panel that would
+    not switch on is left alone until the next start. Returns what was done."""
+    mark = read(PSR_MARK)
+    if not (saves_devices(m) and config("PANEL_SELF_REFRESH", "1") != "0"):
+        back = [p for p in psr_marks() if write(p, PSR_DEFAULT)]
+        if mark != "refused":
+            remove(PSR_MARK)
+        return "panel self refresh back to the kernel's default" if back else None
+    if mark or read(os.path.join(SYS, "module/i915/parameters/enable_psr")) == "0":
+        return None             # done, refused, or switched off on the kernel command line
+    on, refused = [], False
+    for status, switch in panels():
+        text = read(status)
+        offers, is_on, _ = psr(text)
+        if not offers or is_on or "PSR sink not reliable: yes" in text:
+            continue
+        try:
+            if int(read(switch) or "0", 0) != 0:
+                continue        # someone else's setting
+        except ValueError:
+            continue
+        if not write(switch, PSR_ON):
+            continue
+        waited = 0.0
+        while not psr(read(status))[1] and waited < PSR_WAIT:
+            time.sleep(0.2)
+            waited += 0.2
+        if psr(read(status))[1]:
+            on.append(switch)
+        else:
+            write(switch, PSR_DEFAULT)
+            refused = True
+    if on:
+        write(PSR_MARK, "\n".join(on) + "\n")
+        return "panel self refresh on"
+    if refused:
+        write(PSR_MARK, "refused\n")
+        return "panel self refresh refused by the panel"
+    return None
+
+
+def panel_lines():
+    """The screen's power features, in words, from i915's debug files."""
+    out = []
+    marks, mark = psr_marks(), read(PSR_MARK)
+    for status, switch in panels():
+        text = read(status)
+        if not text:
+            continue
+        offers, is_on, how = psr(text)
+        if is_on:
+            out.append("self refresh on (%s%s)" % (how.replace(" enabled", ""),
+                                                  ", switched on by KiteOS" if switch in marks else ""))
+        elif not offers:
+            out.append("self refresh off: the panel does not offer it")
+        elif config("PANEL_SELF_REFRESH", "1") == "0":
+            out.append("self refresh off (PANEL_SELF_REFRESH=0 in /etc/kite/display.conf)")
+        elif mark == "refused":
+            out.append("self refresh off: the panel offers it but would not switch on")
+        else:
+            out.append("self refresh off now; KiteOS switches it on in Battery saver and Balanced")
+    for f in sorted(glob.glob(os.path.join(DEBUG, "dri/*/i915_fbc_status")))[:1]:
+        first = (read(f).splitlines() or [""])[0]
+        if first == "FBC enabled":
+            out.append("frame-buffer compression on")
+        elif first.startswith("FBC disabled"):
+            out.append("frame-buffer compression off" + first[len("FBC disabled"):])
+    for f in sorted(glob.glob(os.path.join(DEBUG, "dri/*/i915_dmc_info")))[:1]:
+        text = read(f)
+        count = re.search(r"^DC3 -> DC5 count: (\d+)$", text, re.M)
+        if "fw loaded: yes" in text:
+            out.append("display idle states: firmware loaded" + (", entered %s times" % count.group(1) if count else ""))
+        elif text:
+            out.append("display idle states: firmware NOT loaded (package firmware-intel-graphics)")
+    for f in sorted(glob.glob(os.path.join(DEBUG, "dri/*/crtc-*/i915_drrs_status"))):
+        text = read(f)
+        if "DRRS capable: yes" in text:
+            out.append("lower refresh rate while the picture is still (DRRS): %s"
+                       % ("on" if "DRRS enabled: yes" in text else "off"))
+            break
+    return out
+
+
+# --- idle devices TLP does not reach ------------------------------------------------
+
+def idle_controls():
+    """The power/control files of I2C and SPI devices, and of the controllers
+    behind the I2C buses unless they are PCI or USB devices (TLP's)."""
+    out, seen = [], set()
+    found = []
+    for bus in IDLE_BUSES:
+        found += glob.glob(os.path.join(SYS, "bus", bus, "devices/*/power/control"))
+    for c in glob.glob(os.path.join(SYS, "bus/i2c/devices/i2c-*/device/power/control")):
+        parent = os.path.dirname(os.path.dirname(c))
+        if os.path.basename(os.path.realpath(os.path.join(parent, "subsystem"))) not in ("pci", "usb"):
+            found.append(c)
+    for c in sorted(found):
+        real = os.path.realpath(c)
+        if real not in seen:
+            seen.add(real)
+            out.append(c)
+    return out
+
+
+def device_name(control):
+    return os.path.basename(os.path.realpath(os.path.dirname(os.path.dirname(control))))
+
+
+def tune_devices(m):
+    """Battery saver and Balanced: devices held awake ("on") may sleep when
+    idle ("auto"). Otherwise: the ones KiteOS changed are held awake again.
+    IDLE_DEVICES=0 in /etc/kite/power.conf: never; IDLE_DEVICES_SKIP names
+    devices to leave alone. Returns what was done."""
+    ours = [p for p in read(DEV_MARK).splitlines() if p]
+    if not (saves_devices(m) and config("IDLE_DEVICES", "1") != "0"):
+        back = [p for p in ours if read(p) == "auto" and write(p, "on")]
+        remove(DEV_MARK)
+        return "%d idle devices held awake again" % len(back) if back else None
+    skip = config("IDLE_DEVICES_SKIP").split()
+    new = [c for c in idle_controls()
+           if c not in ours and read(c) == "on" and device_name(c) not in skip and write(c, "auto")]
+    if new:
+        write(DEV_MARK, "\n".join(ours + new) + "\n")
+        return "%d idle devices may sleep" % len(new)
+    return None
+
+
+def awake_platform():
+    """Platform devices their drivers hold awake: shown, not changed."""
+    return sorted(os.path.basename(os.path.dirname(os.path.dirname(c)))
+                  for c in glob.glob(os.path.join(SYS, "bus/platform/devices/*/power/control"))
+                  if read(c) == "on")
+
+
+# --- sleep ---------------------------------------------------------------------------
+
+def locked_down():
+    """True when the kernel refuses to hibernate because Secure Boot is on:
+    its lockdown says so, or (where that is not readable) the firmware's
+    SecureBoot variable does."""
+    found = re.search(r"\[(\w+)\]", read(os.path.join(SYS, "kernel/security/lockdown")))
+    if found:
+        return found.group(1) != "none"
+    try:
+        with open(os.path.join(SYS, SECURE_BOOT_VAR), "rb") as f:
+            data = f.read()
+        return len(data) >= 5 and data[4] == 1      # four attribute bytes, then the value
+    except OSError:
+        return False
+
+
+def no_hibernation():
+    """Hibernation was set up but cannot happen on this start."""
+    return os.path.exists(HIBERNATE_CONF) and locked_down()
+
+
+def tune_lid():
+    """Keep the lid working where hibernation is refused: a drop-in for this
+    start sets it to plain sleep, and goes when hibernation is possible
+    again (Secure Boot switched off). Returns what was done."""
+    want = no_hibernation()
+    if want == os.path.exists(LID_SLEEP):
+        return None
+    if want:
+        os.makedirs(os.path.dirname(LID_SLEEP), exist_ok=True)
+        if not write(LID_SLEEP, LID_SLEEP_TEXT):
+            return None
+    else:
+        remove(LID_SLEEP)
+    run("systemctl", "kill", "--signal=HUP", "systemd-logind.service")      # logind reads its settings again
+    return "lid: sleep only (Secure Boot is on, no hibernation)" if want else "lid: sleep, then hibernate"
+
+
+def battery_wh():
+    """(energy now, energy when full) of the laptop battery in Wh, or None."""
+    for d in sorted(glob.glob(os.path.join(SYS, "class/power_supply/*"))):
+        if read(os.path.join(d, "type")) != "Battery" or read(os.path.join(d, "scope")) == "Device":
+            continue
+
+        def num(name):
+            text = read(os.path.join(d, name))
+            return float(text) if text.lstrip("-").isdigit() else None
+        now, full = num("energy_now"), num("energy_full")
+        if now is not None and full:
+            return now / 1e6, full / 1e6
+        now, full = num("charge_now"), num("charge_full")
+        volts = num("voltage_min_design") or num("voltage_now")
+        if now is not None and full and volts:
+            return now * volts / 1e12, full * volts / 1e12
+    return None
+
+
+def mem_sleep():
+    """(the sleep type in use, the others on offer): ("s2idle", ["deep"])."""
+    words = read(os.path.join(SYS, "power/mem_sleep")).split()
+    used = [w.strip("[]") for w in words if w.startswith("[")]
+    return (used[0] if used else ""), [w for w in words if not w.startswith("[")]
+
+
+def deep_idle_us():
+    """Microseconds the whole system has spent in its deepest idle state
+    (s2idle's real saving), or None where the firmware does not count it."""
+    for p in (os.path.join(SYS, "devices/system/cpu/cpuidle/low_power_idle_system_residency_us"),
+              os.path.join(DEBUG, "pmc_core/slp_s0_residency_usec")):
+        text = read(p)
+        if text.isdigit():
+            return int(text)
+    return None
+
+
+def sleep_pre(verb):
+    wh = battery_wh()
+    note = {"t": time.time(), "verb": verb, "charger": charger(), "type": mem_sleep()[0],
+            "wh": wh[0] if wh else None, "full": wh[1] if wh else None, "deep": deep_idle_us()}
+    os.makedirs(VAR, exist_ok=True)
+    write(SLEEP_PRE, json.dumps(note) + "\n")
+    return 0
+
+
+def sleep_post(verb):
+    try:
+        pre = json.loads(read(SLEEP_PRE))
+    except ValueError:
+        return 0                # no note from before the sleep
+    remove(SLEEP_PRE)
+    # suspend-then-hibernate says here which of the two the wake-up came from
+    action = os.environ.get("SYSTEMD_SLEEP_ACTION") or verb
+    kind = "hibernate" if action == "hibernate" else "suspend"
+    secs = time.time() - pre.get("t", 0)
+    wh = battery_wh()
+    entry = {"end": int(time.time()), "secs": int(secs), "kind": kind, "type": pre.get("type", ""),
+             "battery": pre.get("charger") == "battery" and charger() == "battery"}
+    if wh and pre.get("wh") is not None and pre.get("full"):
+        entry["wh"] = round(pre["wh"] - wh[0], 3)
+        entry["pct"] = round(100 * (pre["wh"] - wh[0]) / pre["full"], 2)
+    deep = deep_idle_us()
+    if kind == "suspend" and deep is not None and pre.get("deep") is not None and secs > 0:
+        entry["deep_pct"] = max(0, min(100, round(100 * (deep - pre["deep"]) / 1e6 / secs)))
+    lines = read(SLEEP_LOG).splitlines()[-(SLEEP_KEEP - 1):] + [json.dumps(entry)]
+    if write(SLEEP_LOG, "\n".join(lines) + "\n"):
+        os.chmod(SLEEP_LOG, 0o644)
+    print("kite-power: " + sleep_words(entry))
+    return 0
+
+
+def sleeps():
+    out = []
+    for line in read(SLEEP_LOG).splitlines():
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            pass
+    return out
+
+
+def span(secs):
+    """4980 -> "1 h 23 min" """
+    mins = int(round(secs / 60))
+    return "%d h %02d min" % divmod(mins, 60) if mins >= 60 else "%d min" % mins
+
+
+def sleep_words(entry):
+    words = "%s for %s" % ("hibernated" if entry.get("kind") == "hibernate" else "asleep", span(entry.get("secs", 0)))
+    if entry.get("type") and entry.get("kind") != "hibernate":
+        words += " (%s)" % entry["type"]
+    if "pct" in entry:
+        words += ", %.1f %% of the battery used" % entry["pct"]
+    if "deep_pct" in entry:
+        words += ", %d %% of the time in the deepest idle state" % entry["deep_pct"]
+    return words
+
+
+def sleep_drain():
+    """(% of the battery an hour, watts, sleeps counted) over the newest
+    suspends on battery of ten minutes or more, or None."""
+    good = [e for e in sleeps() if e.get("kind") == "suspend" and e.get("battery") and "pct" in e
+            and e.get("secs", 0) >= SLEEP_MIN and e["pct"] >= 0][-SLEEP_COUNT:]
+    hours = sum(e["secs"] for e in good) / 3600.0
+    if not good or not hours:
+        return None
+    return sum(e["pct"] for e in good) / hours, sum(e.get("wh", 0) for e in good) / hours, len(good)
+
+
+def sleep_report():
+    """What sleeping costs, in a sentence or two (Settings > Battery shows it)."""
+    out = []
+    if no_hibernation():
+        out.append("Hibernation is off while Secure Boot is on: closing the lid only sleeps, and a sleeping "
+                   "laptop keeps using the battery. To get hibernation, switch Secure Boot off in the "
+                   "computer's firmware settings.")
+    drain = sleep_drain()
+    if drain:
+        out.append("Asleep with the lid closed, the laptop uses about %.1f %% of the battery an hour "
+                   "(%.2f W, from the last %d sleep%s on battery)." % (drain + ("" if drain[2] == 1 else "s",)))
+    else:
+        out.append("No sleep on battery of ten minutes or more has been measured yet.")
+    log = sleeps()
+    if log:
+        out.append("Last time: %s." % sleep_words(log[-1]))
+    return out
+
+
+# --- the battery's charge limit ----------------------------------------------------------
+
+def charge_controls():
+    """How this laptop can stop charging early: [(kind, file)], kind
+    "percent" (the kernel's charge_control_end_threshold: a percentage) or
+    "switch" (the maker's own mode: 1 or 0; its level is the maker's)."""
+    out = []
+    for d in sorted(glob.glob(os.path.join(SYS, "class/power_supply/*"))):
+        f = os.path.join(d, "charge_control_end_threshold")
+        if read(os.path.join(d, "type")) == "Battery" and read(os.path.join(d, "scope")) != "Device" \
+                and os.path.exists(f):
+            out.append(("percent", f))
+    for pattern in ("bus/platform/drivers/ideapad_acpi/*/conservation_mode",      # Lenovo (not ThinkPad)
+                    "devices/platform/samsung/battery_life_extender"):            # Samsung
+        out += [("switch", f) for f in sorted(glob.glob(os.path.join(SYS, pattern)))]
+    return out
+
+
+def charge_percent():
+    text = config("CHARGE_LIMIT_PERCENT", str(CHARGE_PERCENT))
+    return min(95, max(50, int(text))) if text.isdigit() else CHARGE_PERCENT
+
+
+def set_charge_limit(on):
+    """Switch every control this laptop has. Only files that differ are
+    written. True if anything was written."""
+    wrote = False
+    for kind, f in charge_controls():
+        want = (str(charge_percent()) if on else "100") if kind == "percent" else ("1" if on else "0")
+        # Dell: the percentage only counts in the "Custom" charge type
+        types = os.path.join(os.path.dirname(f), "charge_types")
+        chosen = re.search(r"\[([^\]]+)\]", read(types))
+        if kind == "percent" and "Custom" in read(types) and chosen:
+            if on and chosen.group(1) != "Custom":
+                os.makedirs(VAR, exist_ok=True)
+                write(CHARGE_BEFORE, chosen.group(1) + "\n")
+                wrote = write(types, "Custom") or wrote
+            elif not on and chosen.group(1) == "Custom" and read(CHARGE_BEFORE):
+                wrote = write(types, read(CHARGE_BEFORE)) or wrote
+                remove(CHARGE_BEFORE)
+        if read(f) != want:
+            wrote = write(f, want) or wrote
+    return wrote
+
+
+def tune_charge():
+    """At every start and charger change: a chosen limit is set again where
+    the laptop forgot it. Returns what was done."""
+    if os.path.exists(CHARGE_STATE) and set_charge_limit(True):
+        return "charge limit set again"
+    return None
+
+
+def charge_words():
+    controls = charge_controls()
+    if not controls:
+        return "not offered by this laptop"
+    level = "%d %%" % charge_percent() if any(k == "percent" for k, _ in controls) else \
+        "the level its maker set (about 80 %, 60 % on some models)"
+    if os.path.exists(CHARGE_STATE):
+        return "on, charging stops at %s" % level
+    return "off; this laptop can stop charging at %s (sudo kite-power charge-limit on)" % level
+
+
+def charge_limit(args):
+    """kite-power charge-limit [on|off]. Exit status 3: not offered here."""
+    if not charge_controls():
+        print("Charge limit: not offered by this laptop")
+        return 3
+    if args:
+        if os.geteuid() != 0:
+            print("kite-power: run it as root (sudo kite-power charge-limit %s)" % args[0], file=sys.stderr)
+            return 1
+        if args[0] == "on":
+            os.makedirs(VAR, exist_ok=True)
+            write(CHARGE_STATE, "%d\n" % charge_percent())
+        else:
+            remove(CHARGE_STATE)
+        set_charge_limit(args[0] == "on")
+    print("Charge limit: %s" % charge_words())
+    return 0
+
+
+# --- keyboard backlight and fast screens ---------------------------------------------------
+
+def tune_keyboard(m):
+    """The keyboard's backlight goes off when Battery saver or Balanced
+    comes on, and back to what it was afterwards. Only at the change of mode:
+    switched on again with its key, it stays on. KEYBOARD_BACKLIGHT=0 in
+    /etc/kite/power.conf: left alone. Returns what was done."""
+    mark = read(KBD_MARK)
+    if saves_devices(m) and config("KEYBOARD_BACKLIGHT", "1") != "0":
+        if os.path.exists(KBD_MARK):
+            return None                     # done for this stretch on battery
+        lines = []
+        for led in sorted(glob.glob(os.path.join(SYS, "class/leds/*kbd_backlight*/brightness"))):
+            level = read(led)
+            if level.isdigit() and int(level) > 0 and write(led, 0):
+                lines.append("%s\t%s" % (led, level))
+        os.makedirs(RUN, exist_ok=True)
+        write(KBD_MARK, "\n".join(lines) + "\n")
+        return "keyboard backlight off" if lines else None
+    if not os.path.exists(KBD_MARK):
+        return None
+    back = 0
+    for line in mark.splitlines():
+        led, _, level = line.partition("\t")
+        if led and level.isdigit() and read(led) == "0":     # still as KiteOS left it
+            back += write(led, level)
+    remove(KBD_MARK)
+    return "keyboard backlight back" if back else None
+
+
+def desktops():
+    """[(user, uid, gid, display)] of the people at this computer's own
+    screen in an X11 session (logind says)."""
+    out = []
+    try:
+        ids = subprocess.run(["loginctl", "list-sessions", "--no-legend"], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, timeout=15).stdout.decode().split("\n")
+    except (OSError, subprocess.SubprocessError):
+        return out
+    for row in ids:
+        sid = row.split()[0] if row.split() else ""
+        if not sid:
+            continue
+        try:
+            text = subprocess.run(["loginctl", "show-session", sid, "-p", "Type", "-p", "Active", "-p", "Remote",
+                                   "-p", "Display", "-p", "Name", "-p", "User"], stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, timeout=15).stdout.decode()
+        except (OSError, subprocess.SubprocessError):
+            continue
+        p = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+        if p.get("Type") == "x11" and p.get("Active") == "yes" and p.get("Remote") == "no" \
+                and p.get("Display") and p.get("User", "").isdigit():
+            try:
+                import pwd
+                who = pwd.getpwuid(int(p["User"]))
+            except KeyError:
+                continue
+            out.append((who.pw_name, who.pw_uid, who.pw_gid, p["Display"], who.pw_dir))
+    return out
+
+
+def tune_refresh(m):
+    """A screen faster than 65 Hz runs at 60 Hz in Battery saver (not in
+    Balanced: a slower screen is felt). Only when the mode changes; the
+    helper, run as the person at the screen, does the screen's part and
+    remembers the rate to go back to. REFRESH_RATE_SAVER=0 in
+    /etc/kite/display.conf: never. Returns what was done."""
+    want = "saver" if m == "saving" and config("REFRESH_RATE_SAVER", "1") != "0" else "normal"
+    if read(REFRESH_MARK) == want or not os.path.exists(REFRESH):
+        return None
+    os.makedirs(RUN, exist_ok=True)
+    first = not os.path.exists(REFRESH_MARK)
+    write(REFRESH_MARK, want + "\n")
+    if first and want == "normal":
+        return None                         # nothing was changed yet: nothing to put back
+    for name, uid, gid, display, home in desktops():
+        run("setpriv", "--reuid", str(uid), "--regid", str(gid), "--init-groups", "env",
+            "DISPLAY=" + display, "XAUTHORITY=" + os.path.join(home, ".Xauthority"), "HOME=" + home,
+            REFRESH, want)
+    return "fast screens at 60 Hz" if want == "saver" else "screens back to their own rate"
+
+
+# --- what drives what (for the read-out) ---------------------------------------------------
+
+def driver_of(device):
+    return os.path.basename(os.path.realpath(os.path.join(device, "driver"))) \
+        if os.path.exists(os.path.join(device, "driver")) else ""
+
+
+def driver_lines():
+    """The drivers whose power saving matters, as "kite-power" lines."""
+    out = []
+    policy = os.path.join(SYS, "devices/system/cpu/cpufreq/policy0")
+    cpu = read(os.path.join(policy, "scaling_driver"))
+    if cpu:
+        epp = read(os.path.join(policy, "energy_performance_preference"))
+        out.append("%-14s%s%s" % ("Processor:", cpu, ", energy setting %s" % epp if epp else
+                                  ", governor %s" % read(os.path.join(policy, "scaling_governor"), "?")))
+    cards = []
+    for d in sorted(glob.glob(os.path.join(SYS, "class/drm/card[0-9]"))):
+        drv = driver_of(os.path.join(d, "device"))
+        if drv:
+            state = read(os.path.join(d, "device/power/runtime_status"))
+            cards.append("%s%s" % (drv, " (asleep)" if state == "suspended" else ""))
+    if cards:
+        out.append("%-14s%s" % ("Graphics:", ", ".join(cards)))
+    wifi = sorted({driver_of(os.path.join(n, "device")) for n in glob.glob(os.path.join(SYS, "class/net/*"))
+                   if os.path.isdir(os.path.join(n, "wireless")) or os.path.isdir(os.path.join(n, "phy80211"))} - {""})
+    if wifi:
+        out.append("%-14s%s (TLP switches its power saving with the charger)" % ("Wi-Fi:", ", ".join(wifi)))
+    return out
+
+
+# --- the mode --------------------------------------------------------------------------
+
+def apply(rerun=False):
+    """rerun: TLP must apply its settings again (a mode was just chosen)."""
+    rerun = drop_stale_choice() or rerun    # TLP follows the charger again too
+    m = mode()
+    saving = m == "saving"
+    os.makedirs(RUN, exist_ok=True)
+    write(STATE, m + "\n")
+    done = ["mode %s" % m]
+    # TLP's drop-ins first, then TLP once: on the first boot on a low-end
+    # CPU it has already applied 60-kite.conf alone, and a restart leaves
+    # Balanced's drop-in behind.
+    if tune_boost():
+        rerun = True
+        done.append("TLP boost drop-in %s" % ("written" if low_end() else "removed"))
+    if tune_balanced(m):
+        rerun = True
+        done.append("TLP Balanced drop-in %s" % ("written" if m == "balanced" else "removed"))
+    rerun = tune_gpu_sleep(done) or rerun
+    if rerun:
+        run("tlp", tlp_mode())
+    ec = e_cores()
+    if ec:
+        # AllowedCPUs= (empty) puts the services back on every core.
+        run("systemctl", "set-property", "--runtime", "system.slice", "AllowedCPUs=" + (ec if saving else ""))
+        done.append("services on %s" % ("E-cores " + ec if saving else "all cores"))
+    for name, rpn, rp0, _now, files in gpus():
+        top = gpu_cap(rpn, rp0) if saving else rp0
+        # capping: boost first; back to full speed: the other way round
+        for f in (files if saving else reversed(files)):
+            if os.path.exists(f):
+                write(f, top)
+        done.append("GPU %s up to %d MHz" % (name, top))
+    done += [x for x in (tune_panel(m), tune_devices(m), tune_lid(), tune_charge(), tune_keyboard(m), tune_refresh(m)) if x]
+    print("kite-power: " + ", ".join(done))
+    return 0
+
+
+def status():
+    m = mode()
+    until = "chosen, until the charger is plugged in or out, or a restart"
+    print({"ac": "Best performance (plugged in).",
+           "saving": "Battery saver (%s)." % (until if chosen() else "on battery"),
+           "balanced": "Balanced (%s): the devices save power, the processor and graphics run at full speed." % until,
+           "full": "Best performance (%s)." % until}[m])
+    print("TLP:          %s" % ("installed" if os.path.exists("/usr/sbin/tlp") else "not installed"))
+    ec = e_cores()
+    print("P/E cores:    %s" % ("E-cores %s (services there in Battery saver)" % ec if ec else "no (all cores alike)"))
+    print("CPU boost:    %s" % ("kept on battery (low-end CPU, %d logical CPUs)" % cpu_count() if low_end()
+                                else "off in Battery saver"))
+    for line in driver_lines():
+        print(line)
+    for name, rpn, rp0, now, _files in gpus():
+        print("%-14s%d-%d MHz, up to %d MHz in Battery saver, now up to %s MHz"
+              % ("GPU %s:" % name, rpn, rp0, gpu_cap(rpn, rp0), read(now, "?")))
+    print("Charge limit: %s" % charge_words())
+    print("Second GPU:   %s" % (tune_gpu_sleep() or "none to keep asleep (one graphics chip, or the screen is on the card)"))
+    screen = panel_lines()
+    if not screen and os.geteuid() != 0 and gpus():
+        screen = ["its power features are shown to root (sudo kite-power)"]
+    for i, line in enumerate(screen):
+        print("%-14s%s" % ("Screen:" if i == 0 else "", line))
+    ours = [device_name(p) for p in read(DEV_MARK).splitlines() if p]
+    print("Idle devices: %s" % ("%d may sleep when idle (%s)" % (len(ours), " ".join(ours)) if ours else
+                                "none changed" + ("" if saves_devices(m) else " (Battery saver and Balanced only)")))
+    held = awake_platform()
+    if held:
+        print("%-14s%d platform devices are held awake by their drivers, left alone (%s%s)"
+              % ("", len(held), " ".join(held[:8]), " ..." if len(held) > 8 else ""))
+    used, others = mem_sleep()
+    if used:
+        print("Sleep type:   %s%s" % (used, " (%s also on offer)" % ", ".join(others) if others else ""))
+    for i, line in enumerate(sleep_report()):
+        print("%-14s%s" % ("Sleep:" if i == 0 else "", line))
+    return 0
+
+
+def main(args):
+    if not args:
+        return status()
+    cmd = args[0]
+    if args == ["sleep"]:
+        print("\n".join(sleep_report()))
+        return 0
+    if cmd == "charge-limit" and args[1:] in ([], ["on"], ["off"]):
+        return charge_limit(args[1:])
+    hook = cmd == "sleep" and len(args) in (2, 3) and args[1] in ("pre", "post")
+    if not hook and (cmd not in ("apply", "full", "balanced", "saver", "auto") or len(args) > 1):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    if os.geteuid() != 0:
+        print("kite-power: run it as root (sudo kite-power %s)" % cmd, file=sys.stderr)
+        return 1
+    if hook:
+        if os.environ.get("PKEXEC_UID"):
+            return 2            # the sleep hook's, not for the polkit action
+        verb = args[2] if len(args) == 3 else "suspend"
+        return sleep_pre(verb) if args[1] == "pre" else sleep_post(verb)
+    if cmd == "apply":
+        return apply()
+    os.makedirs(RUN, exist_ok=True)
+    for path, want in ((FULL, cmd == "full"), (BALANCED, cmd == "balanced"), (SAVER, cmd == "saver")):
+        if want:
+            write(path, charger() + "\n")
+        else:
+            remove(path)
+    # TLP: its plugged-in (ac) or battery (bat) settings until "tlp start",
+    # which follows the charger again; apply() runs it once the drop-ins fit
+    return apply(rerun=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

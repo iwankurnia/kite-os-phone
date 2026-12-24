@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Night light
+Comment=Warmer colours in the evening (Settings > Display); ends at once while night light is off
+Exec=/usr/lib/kite/shell/kite-nightlight
+OnlyShowIn=KiteOS;
+NoDisplay=true
+X-KiteOS-Plumbing=true

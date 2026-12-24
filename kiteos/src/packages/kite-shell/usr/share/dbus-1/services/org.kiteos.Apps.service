@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.kiteos.Apps
+Exec=/usr/lib/kite/apps/kite-apphost

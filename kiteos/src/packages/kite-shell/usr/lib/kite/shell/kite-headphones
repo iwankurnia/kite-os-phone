@@ -1,0 +1,456 @@
+#!/usr/bin/python3
+"""Headphone correction (KiteOS 2.0.10): AutoEq's equaliser for the
+headphones in use, so they sound neutral (the Harman target) instead of
+each model's own colour.
+
+The corrections come from AutoEq (github.com/jaakkopasanen/AutoEq, MIT
+licence), packed by scripts/pack-autoeq.py into
+/usr/share/kite/audio/headphones.tsv.gz: one per model, about 4,000 models.
+
+Which correction: Bluetooth headphones are recognised by name ("WH-1000XM4"
+finds "Sony WH-1000XM4"); wired headphones say nothing about themselves, so
+the model is chosen in Settings > Sound. A choice is kept per device
+(~/.config/kite/headphones: "<Bluetooth address or wired> = <model | off>").
+A Bluetooth speaker or anything not in the list is left alone.
+
+Loudness boost (KiteOS 2.1.11): some earbuds play quietly even at full
+volume (Galaxy Buds on SBC). A boost of 3 to 12 dB is kept per device too
+(~/.config/kite/headphones-boost: "<key> = <dB>"); it runs through the
+speaker enhancement's look-ahead limiter (swh-plugins), whose input gain
+lifts the sound and whose ceiling (-1 dB) stops it clipping. It works with
+or without a correction, and on any Bluetooth output or wired headphones.
+
+How it runs: kite-headphones.service follows the default output with
+`pactl subscribe` (events, no polling). When it is headphones with a
+correction, it starts a PipeWire filter-chain (biquads, the same blocks as
+the speaker enhancement) as a smart filter on that output; otherwise none
+runs. About 1 % of one core while playing, nothing while quiet.
+
+Usage: kite-headphones run | state | list | search <words> | set <model> | set off | set auto
+       | boost <0|3|6|9|12>
+"""
+import gzip
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+
+DATABASE = "/usr/share/kite/audio/headphones.tsv.gz"
+FILTER_NAME = "kite.headphones.input"
+WIRED = "wired"
+KINDS = {"PK": "bq_peaking", "LSC": "bq_lowshelf", "HSC": "bq_highshelf"}
+BOOSTS = (0, 3, 6, 9, 12)
+LADSPA = os.environ.get("LADSPA_PATH", "/usr/lib/ladspa").split(":")[0]
+# The speaker enhancement's limiter (swh-plugins), with its input gain as the boost.
+LIMITER = ("fast_lookahead_limiter_1913", "fastLookaheadLimiter",
+           ("Input 1", "Input 2"), ("Output 1", "Output 2"))
+CEILING = -1.0
+
+
+# ---------------------------------------------------------------- database --
+def load(path=DATABASE):
+    """{casefolded name: (name, form, source, preamp, [(kind, freq, gain, q)])}."""
+    out = {}
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            for line in f:
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) != 5:
+                    continue
+                name, form, source, preamp, filters = parts
+                eq = []
+                for item in filters.split(","):
+                    bits = item.split()
+                    if len(bits) == 4 and bits[0] in KINDS:
+                        eq.append((bits[0], float(bits[1]), float(bits[2]), float(bits[3])))
+                if eq:
+                    out[name.casefold()] = (name, form, source, float(preamp), eq)
+    except (OSError, ValueError, EOFError):
+        pass
+    return out
+
+
+def squash(text):
+    return re.sub(r"[^0-9a-z]", "", str(text).casefold())
+
+
+def auto_match(description, db):
+    """The model a Bluetooth name means: the same name, or one model whose
+    name ends with it (the brand left out). None when unsure."""
+    # Phones and Macs name earbuds after their owner: "Iwan's AirPods Pro".
+    description = re.sub(r"^.{1,40}?['\u2019]s\s+", "", str(description))
+    key = squash(description)
+    if len(key) < 4:
+        return None
+    exact = [v[0] for v in db.values() if squash(v[0]) == key]
+    if len(exact) == 1:
+        return exact[0]
+    if len(key) < 6:
+        return None
+    tail = [v[0] for v in db.values() if squash(v[0]).endswith(key)]
+    return tail[0] if len(tail) == 1 else None
+
+
+def search(words, db, limit=50):
+    want = str(words).casefold().split()
+    hits = [v[0] for v in db.values() if all(w in v[0].casefold() for w in want)]
+    return sorted(hits, key=str.casefold)[:limit]
+
+
+# ------------------------------------------------------------------ output --
+def pactl_json(*args):
+    try:
+        out = subprocess.run(["pactl", "-f", "json"] + list(args), capture_output=True,
+                             text=True, timeout=10).stdout
+        return json.loads(out or "[]")
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return []
+
+
+def default_sink():
+    try:
+        return subprocess.run(["pactl", "get-default-sink"], capture_output=True, text=True,
+                              timeout=10).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def headphones(sink):
+    """(key, description) when SINK is headphones (or could be), else None:
+    any Bluetooth output (a speaker simply has no model in the list), or a
+    wired output whose port in use is headphones or a headset."""
+    if not sink:
+        return None
+    props = sink.get("properties") or {}
+    if str(sink.get("name", "")).startswith("kite."):
+        return None
+    if props.get("device.api") == "bluez5":
+        address = props.get("api.bluez5.address") or sink["name"]
+        return address, props.get("device.description") or sink.get("description") or ""
+    if props.get("device.api") == "alsa":
+        for port in sink.get("ports") or []:
+            if port.get("name") == sink.get("active_port") and port.get("type") in ("Headphones", "Headset"):
+                return WIRED, ""
+    return None
+
+
+def current(sinks=None, name=None):
+    """(sink name, key, description) of the default output when it is
+    headphones, else None."""
+    name = name if name is not None else default_sink()
+    sinks = sinks if sinks is not None else pactl_json("list", "sinks")
+    for sink in sinks:
+        if sink.get("name") == name:
+            found = headphones(sink)
+            return (name,) + found if found else None
+    return None
+
+
+# ----------------------------------------------------------------- choices --
+def choices_file():
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(base, "kite", "headphones")
+
+
+def choices(path=None):
+    out = {}
+    try:
+        with open(path or choices_file(), encoding="utf-8") as f:
+            for line in f:
+                key, sep, value = line.partition("=")
+                if sep and key.strip() and value.strip():
+                    out[key.strip()] = value.strip()
+    except OSError:
+        pass
+    return out
+
+
+def save_choice(key, model, path=None):
+    """MODEL a name, "off", or None (back to recognising by name)."""
+    path = path or choices_file()
+    chosen = choices(path)
+    if model is None:
+        chosen.pop(key, None)
+    else:
+        chosen[key] = model
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("# kite-headphones: <Bluetooth address or wired> = <model | off>\n")
+        for k, v in sorted(chosen.items()):
+            f.write("%s = %s\n" % (k, v))
+
+
+def boost_file():
+    return choices_file() + "-boost"
+
+
+def boosts(path=None):
+    """{key: dB} of the devices with a boost."""
+    out = {}
+    for key, value in choices(path or boost_file()).items():
+        try:
+            db = int(float(value))
+        except ValueError:
+            continue
+        if db in BOOSTS and db:
+            out[key] = db
+    return out
+
+
+def save_boost(key, db, path=None):
+    path = path or boost_file()
+    chosen = boosts(path)
+    if db:
+        chosen[key] = db
+    else:
+        chosen.pop(key, None)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("# kite-headphones: <Bluetooth address or wired> = <boost in dB>\n")
+        for k, v in sorted(chosen.items()):
+            f.write("%s = %d\n" % (k, v))
+
+
+def have_limiter(folder=None):
+    return os.path.exists(os.path.join(folder or LADSPA, LIMITER[0] + ".so"))
+
+
+def model_for(key, description, db, chosen):
+    """(model name or None, how): how is "chosen", "recognised", "off" or ""."""
+    pick = chosen.get(key)
+    if pick == "off":
+        return None, "off"
+    if pick and pick.casefold() in db:
+        return db[pick.casefold()][0], "chosen"
+    found = auto_match(description, db) if description else None
+    return (found, "recognised") if found else (None, "")
+
+
+# ------------------------------------------------------------------ config --
+def config(entry, target, boost=0):
+    """The filter-chain for ENTRY's correction (None: none) and BOOST dB.
+    Both channels run the same chain; with a boost the two meet in one
+    stereo-linked limiter, so the picture does not lean to one side."""
+    if entry:
+        name, _form, source, preamp, eq = entry
+        about = "%s (AutoEq, measured by %s)" % (name, source)
+    else:
+        preamp, eq, about = 0.0, [], "no correction"
+    if boost:
+        about += ", boost %d dB" % boost
+    nodes, links, outs = [], [], []
+    for ch in ("L", "R"):
+        nodes.append('{ type = builtin name = pre%s label = linear control = { "Mult" = %.6f "Add" = 0.0 } }'
+                     % (ch, 10 ** (preamp / 20.0)))
+        last = "pre" + ch
+        for n, (kind, freq, gain, q) in enumerate(eq, 1):
+            node = "eq%d%s" % (n, ch)
+            nodes.append('{ type = builtin name = %s label = %s control = { "Freq" = %g "Q" = %g "Gain" = %g } }'
+                         % (node, KINDS[kind], freq, q, gain))
+            links.append('{ output = "%s:Out" input = "%s:In" }' % (last, node))
+            last = node
+        outs.append(last + ":Out")
+    if boost:
+        plugin, label, ins, outp = LIMITER
+        nodes.append('{ type = ladspa name = boost plugin = %s label = %s control = { '
+                     '"Input gain (dB)" = %g "Limit (dB)" = %g "Release time (s)" = 0.1 } }'
+                     % (plugin, label, boost, CEILING))
+        links += ['{ output = "%s" input = "boost:%s" }' % (o, i) for o, i in zip(outs, ins)]
+        outs = ["boost:%s" % o for o in outp]
+    return """# Written by kite-headphones: %(about)s.
+context.properties = { log.level = 2 }
+context.spa-libs = {
+    audio.convert.* = audioconvert/libspa-audioconvert
+    support.*       = support/libspa-support
+}
+context.modules = [
+    { name = libpipewire-module-rt args = { nice.level = -11 } flags = [ ifexists nofail ] }
+    { name = libpipewire-module-protocol-native }
+    { name = libpipewire-module-client-node }
+    { name = libpipewire-module-adapter }
+    { name = libpipewire-module-filter-chain
+        args = {
+            node.description = "Headphone correction"
+            media.name = "Headphone correction"
+            audio.channels = 2
+            audio.position = [ FL FR ]
+            filter.graph = {
+                nodes = [
+                    %(nodes)s
+                ]
+                links = [
+                    %(links)s
+                ]
+                inputs = [ "preL:In" "preR:In" ]
+                outputs = [ %(outs)s ]
+            }
+            capture.props = {
+                node.name = "%(filter)s"
+                media.class = Audio/Sink
+                filter.smart = true
+                filter.smart.name = "kite-headphones"
+                filter.smart.before = [ "kite-speaker" ]
+                filter.smart.target = { node.name = "%(target)s" }
+                priority.session = 0
+                priority.driver = 0
+            }
+            playback.props = {
+                node.name = "kite.headphones.output"
+                node.passive = true
+                target.object = "%(target)s"
+            }
+        }
+    }
+]
+""" % {"about": about, "nodes": "\n                    ".join(nodes),
+       "links": "\n                    ".join(links), "outs": " ".join('"%s"' % o for o in outs),
+       "filter": FILTER_NAME, "target": target}
+
+
+# ------------------------------------------------------------------ daemon --
+class Runner:
+    def __init__(self, db):
+        self.db = db
+        self.child = None
+        self.running = None          # (sink, model, boost) the filter is for
+
+    def want(self):
+        here = current()
+        if not here:
+            return None
+        sink, key, description = here
+        model, _how = model_for(key, description, self.db, choices())
+        boost = boosts().get(key, 0) if have_limiter() else 0
+        return (sink, model, boost) if model or boost else None
+
+    def update(self):
+        wanted = self.want()
+        if wanted == self.running and (self.child is None or self.child.poll() is None):
+            return
+        self.stop()
+        if not wanted:
+            print("kite-headphones: no correction for the current output")
+            sys.stdout.flush()
+            return
+        sink, model, boost = wanted
+        folder = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "kite")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, "headphones.conf")
+        with open(path, "w") as f:
+            f.write(config(self.db[model.casefold()] if model else None, sink, boost))
+        print("kite-headphones: %s, boost %d dB, on %s" % (model or "no correction", boost, sink))
+        sys.stdout.flush()
+        self.child = subprocess.Popen(["pipewire", "-c", path])
+        self.running = wanted
+
+    def stop(self):
+        if self.child is not None:
+            self.child.terminate()
+            try:
+                self.child.wait(5)
+            except subprocess.TimeoutExpired:
+                self.child.kill()
+        self.child = None
+        self.running = None
+
+
+def run():
+    db = load()
+    if not db:
+        print("kite-headphones: no headphone list at %s" % DATABASE)
+        return 0
+    runner = Runner(db)
+    signal.signal(signal.SIGTERM, lambda *_: (runner.stop(), sys.exit(0)))
+    signal.signal(signal.SIGHUP, lambda *_: runner.update())   # Settings changed a choice
+    events = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, text=True)
+    runner.update()
+    try:
+        for line in events.stdout:
+            # Our own filter's sink comes and goes too: only the server
+            # (default output) and real cards and sinks matter.
+            if "on server" in line or "on card" in line or ("on sink" in line and "sink-input" not in line):
+                time.sleep(0.3)                          # let the change settle
+                runner.update()
+    finally:
+        events.terminate()
+        runner.stop()
+    return 0
+
+
+def state():
+    """For Settings: the current output if it is headphones, and its model."""
+    here = current()
+    if not here:
+        return json.dumps({"headphones": False})
+    sink, key, description = here
+    db = load()
+    model, how = model_for(key, description, db, choices())
+    return json.dumps({"headphones": True, "sink": sink, "key": key, "name": description or "Wired headphones",
+                       "model": model or "", "how": how, "count": len(db),
+                       "boost": boosts().get(key, 0), "boosts": list(BOOSTS) if have_limiter() else []})
+
+
+def tell_service():
+    subprocess.run(["systemctl", "--user", "kill", "-s", "HUP", "--kill-whom=main",
+                    "kite-headphones.service"], capture_output=True)
+
+
+def main(argv):
+    args = argv[1:]
+    if args == ["run"]:
+        return run()
+    if args == ["state"]:
+        print(state())
+        return 0
+    if args == ["list"]:
+        print("\n".join(sorted((v[0] for v in load().values()), key=str.casefold)))
+        return 0
+    if len(args) >= 2 and args[0] == "search":
+        print("\n".join(search(" ".join(args[1:]), load())))
+        return 0
+    if len(args) >= 2 and args[0] == "set":
+        here = current()
+        if not here:
+            print("kite-headphones: the current output is not headphones", file=sys.stderr)
+            return 1
+        value = " ".join(args[1:])
+        if value == "auto":
+            save_choice(here[1], None)
+        elif value == "off":
+            save_choice(here[1], "off")
+        else:
+            db = load()
+            if value.casefold() not in db:
+                print("kite-headphones: no model called %r" % value, file=sys.stderr)
+                return 1
+            save_choice(here[1], db[value.casefold()][0])
+        tell_service()
+        return 0
+    if len(args) == 2 and args[0] == "boost":
+        here = current()
+        if not here:
+            print("kite-headphones: the current output is not headphones", file=sys.stderr)
+            return 1
+        try:
+            db = int(args[1])
+        except ValueError:
+            db = -1
+        if db not in BOOSTS:
+            print("kite-headphones: the boost is one of %s dB" % ", ".join(map(str, BOOSTS)), file=sys.stderr)
+            return 1
+        if db and not have_limiter():
+            print("kite-headphones: the boost needs swh-plugins (the limiter)", file=sys.stderr)
+            return 1
+        save_boost(here[1], db)
+        tell_service()
+        return 0
+    print("usage: kite-headphones run | state | list | search <words> | set <model>|off|auto | boost <dB>",
+          file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -1,0 +1,28 @@
+#!/bin/sh
+set -e
+# Brave's launcher reads no flags file, so ours takes its place and calls
+# Brave's (renamed to .distrib) with the flags from /etc/kite/brave-flags.conf.
+# Until KiteOS 2.0 the diversion belonged to kite-desktop: it is taken over
+# as it is (the files are already where they belong, so nothing is renamed).
+divert() {
+    dpkg-divert --package kite-shell --add "$@" \
+        --divert /usr/bin/brave-browser-stable.distrib /usr/bin/brave-browser-stable >/dev/null
+}
+case "$1" in
+    install|upgrade)
+        owner=$(dpkg-divert --listpackage /usr/bin/brave-browser-stable 2>/dev/null || true)
+        if [ "$owner" = kite-desktop ]; then
+            dpkg-divert --package kite-desktop --remove --no-rename \
+                --divert /usr/bin/brave-browser-stable.distrib /usr/bin/brave-browser-stable >/dev/null
+            divert --no-rename
+        else
+            divert --rename
+        fi
+        # The login screen offers KiteOS only: Wayfire's own session entry (a
+        # bare compositor with no taskbar) is put aside under another name.
+        dpkg-divert --package kite-shell --add --rename \
+            --divert /usr/share/wayland-sessions/wayfire.desktop.kite-hidden \
+            /usr/share/wayland-sessions/wayfire.desktop >/dev/null
+        ;;
+esac
+exit 0

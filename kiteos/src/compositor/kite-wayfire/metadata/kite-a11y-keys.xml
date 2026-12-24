@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-a11y-keys">
+		<_short>KiteOS Sticky Keys and Slow Keys</_short>
+		<_long>Accessibility keys as in Windows: a modifier pressed on its own stays on for the next key (Sticky Keys), and a key counts only after it has been held for a moment (Slow Keys). The state is answered over IPC (kite-a11y-keys/state, watch).</_long>
+		<category>Accessibility</category>
+		<option name="sticky" type="bool">
+			<_short>Sticky Keys</_short>
+			<_long>Shift, Ctrl, Alt or Super pressed and let go on its own stays on for the next key or click; pressed twice it stays on until it is pressed again.</_long>
+			<default>false</default>
+		</option>
+		<option name="slow" type="bool">
+			<_short>Slow Keys</_short>
+			<_long>A key counts only after it has been held for the delay below; shorter taps are ignored.</_long>
+			<default>false</default>
+		</option>
+		<option name="slow_delay" type="int">
+			<_short>Slow Keys delay</_short>
+			<_long>How long a key must be held to count with Slow Keys, in milliseconds.</_long>
+			<default>300</default>
+			<min>50</min>
+			<max>2000</max>
+		</option>
+		<option name="shortcut_sticky" type="bool">
+			<_short>Shift five times for Sticky Keys</_short>
+			<_long>Pressing Shift five times in a row turns Sticky Keys off, or asks whether to turn them on (the shell's question; on at once when nothing is listening).</_long>
+			<default>true</default>
+		</option>
+		<option name="off_on_two_keys" type="bool">
+			<_short>Turn off when two keys are pressed together</_short>
+			<_long>A key pressed while Shift, Ctrl, Alt or Super is held down turns Sticky Keys off.</_long>
+			<default>true</default>
+		</option>
+		<option name="sound" type="bool">
+			<_short>Play a sound</_short>
+			<_long>Tell the shell to play a sound when a modifier latches, locks or is let go, and when Sticky Keys go on or off by a shortcut.</_long>
+			<default>true</default>
+		</option>
+	</plugin>
+</wayfire>

@@ -1,0 +1,96 @@
+#!/usr/bin/python3
+"""KiteOS Paint: draw, paint and edit pictures, as Windows 11 Paint.
+
+    kite-paint [FILE ...]
+
+The code is in kitepaint/ beside this file: core (the sums), raster (what
+the tools do to the picture), canvas, ribbon, dialogs and window (GTK).
+"""
+import os
+import sys
+import warnings
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+
+from kiteapps import common  # noqa: E402
+
+APP_ID = "org.kiteos.Paint"
+PRGNAME = "kite-paint"
+PAINT_CSS = os.environ.get("KITE_PAINT_CSS", "/usr/share/kite/apps/paint.css")
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print("usage: kite-paint [FILE ...]\n\nKiteOS Paint. Each FILE opens in a window of its own.")
+        return 0
+    app = make_app()
+    from gi.repository import GLib
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, lambda: (app.quit(), False)[1])
+    return app.run(argv)
+
+
+def make_app():
+    """The Gtk.Application, not registered or run yet: main() runs it on its
+    own, kite-apphost registers it beside the other KiteOS apps."""
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gio, GLib, Gtk
+
+    common.use_toolkit()
+    import kiteui
+
+    kiteui.init(PRGNAME, extra_css=common.APPS_CSS)
+    kiteui.init(None, extra_css=PAINT_CSS)
+    GLib.set_application_name("Paint")
+    Gtk.Window.set_default_icon_name(PRGNAME)
+
+    from kitepaint import window as paint_window
+
+    class App(kiteui.Application):
+        def __init__(self):
+            super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+            self.settings = None
+
+        def do_startup(self):
+            Gtk.Application.do_startup(self)
+            for name, keys in paint_window.PaintWindow.ACCELS.items():
+                self.set_accels_for_action("win." + name, keys)
+
+        def window(self, reuse=True):
+            if self.settings is None:
+                self.settings = paint_window.load_settings()
+            if reuse:
+                for win in self.get_windows():
+                    if isinstance(win, paint_window.PaintWindow) and win.pristine():
+                        return win
+            return paint_window.PaintWindow(self, self.settings)
+
+        def do_command_line(self, cl):
+            cwd = cl.get_cwd() or os.getcwd()
+            files = []
+            for a in cl.get_arguments()[1:]:
+                if a.startswith("-"):
+                    continue
+                f = Gio.File.new_for_commandline_arg_and_cwd(a, cwd)
+                if f.get_path():
+                    files.append(f.get_path())
+            if not files:
+                win = self.get_active_window() or self.window(reuse=False)
+                win.show_all()
+                win.present()
+                return 0
+            for path in files:
+                win = self.window(reuse=True)
+                win.show_all()
+                win.present()
+                win.open_path(path, asked=True)
+            return 0
+
+    return App()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

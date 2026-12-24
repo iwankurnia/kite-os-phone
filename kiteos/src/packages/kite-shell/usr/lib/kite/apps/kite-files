@@ -1,0 +1,18 @@
+#!/usr/bin/python3
+"""KiteOS Files, the file manager.
+
+  kite-files [FOLDER|FILE|URI ...]   open a window on each FOLDER (home by default)
+  kite-files --help
+
+The code is the package `kitefiles` beside this file (app.py is the
+application, window.py a window, engine.py the copy engine)."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, os.environ.get("KITE_UI_LIB", "/usr/lib/kite/ui"))
+
+from kitefiles.app import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

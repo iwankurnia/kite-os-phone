@@ -1,0 +1,14 @@
+#!/bin/sh
+# KiteOS's pointer: DMZ-White, white like Windows' (dmz-cursor-theme;
+# owner, 2026-12-02). Debian ranks Adwaita's pointer first (priority 90
+# against DMZ-White's 50), so the system's "default" pointer is chosen here.
+# "default" (/usr/share/icons/default/index.theme, the x-cursor-theme
+# alternative) is what an app without a theme of its own falls back to: the
+# login screen's cage, X11 apps in XWayland. GTK apps and Wayfire are told by
+# name (60_kite-cursor.gschema.override, wayfire.ini, kite-shell-init).
+set -e
+theme=/usr/share/icons/DMZ-White/cursor.theme
+if [ -f "$theme" ]; then
+    update-alternatives --set x-cursor-theme "$theme"
+fi
+exit 0

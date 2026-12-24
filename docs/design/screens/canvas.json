@@ -1,0 +1,548 @@
+{
+"v": 3,
+"createdOnFiles": {
+"v": 1,
+"at": "2026-12-20T11:30:00Z"
+},
+"title": "KiteOS on a phone",
+"launch": {
+"view": "canvas"
+},
+"pages": [],
+"boards": {
+"Lock.dc.html": {
+"x": 0,
+"y": 0,
+"w": 390,
+"h": 844,
+"title": "Lock screen"
+},
+"Main.dc.html": {
+"x": 470,
+"y": 0,
+"w": 390,
+"h": 844,
+"title": "Home"
+},
+"Start.dc.html": {
+"x": 940,
+"y": 0,
+"w": 390,
+"h": 844,
+"title": "Start (swipe up)"
+},
+"Notifications.dc.html": {
+"x": 1410,
+"y": 0,
+"w": 390,
+"h": 844,
+"title": "Notifications (pull down, left half)"
+},
+"QuickSettings.dc.html": {
+"x": 1880,
+"y": 0,
+"w": 390,
+"h": 844,
+"title": "Quick settings (pull down, right half)",
+"is_interactive": true
+},
+"TaskView.dc.html": {
+"x": 2350,
+"y": 0,
+"w": 390,
+"h": 844,
+"title": "Task view (swipe up and hold)"
+},
+"PhoneApp.dc.html": {
+"x": 0,
+"y": 1244,
+"w": 390,
+"h": 844,
+"title": "Phone app"
+},
+"IncomingCall.dc.html": {
+"x": 470,
+"y": 1244,
+"w": 390,
+"h": 844,
+"title": "Incoming call"
+},
+"Files.dc.html": {
+"x": 940,
+"y": 1244,
+"w": 390,
+"h": 844,
+"title": "A KiteOS app: Files"
+},
+"Brave.dc.html": {
+"x": 0,
+"y": 2488,
+"w": 390,
+"h": 844,
+"title": "Brave, full screen"
+},
+"BraveTyping.dc.html": {
+"x": 470,
+"y": 2488,
+"w": 390,
+"h": 844,
+"title": "Brave with the keyboard"
+},
+"TooWide.dc.html": {
+"x": 940,
+"y": 2488,
+"w": 390,
+"h": 844,
+"title": "A desktop app wider than the phone"
+},
+"Messages.dc.html": {
+"x": 0,
+"y": 7464,
+"w": 390,
+"h": 844,
+"title": "Messages (new)"
+},
+"Contacts.dc.html": {
+"x": 470,
+"y": 7464,
+"w": 390,
+"h": 844,
+"title": "Contacts (new)"
+},
+"Clock.dc.html": {
+"x": 940,
+"y": 7464,
+"w": 390,
+"h": 844,
+"title": "Clock (new)",
+"is_interactive": true
+},
+"Settings.dc.html": {
+"x": 0,
+"y": 3732,
+"w": 390,
+"h": 844,
+"title": "Settings"
+},
+"SettingsBattery.dc.html": {
+"x": 470,
+"y": 3732,
+"w": 390,
+"h": 844,
+"title": "Settings \u203a Battery",
+"is_interactive": true
+},
+"AppCentre.dc.html": {
+"x": 940,
+"y": 3732,
+"w": 390,
+"h": 844,
+"title": "App Centre"
+},
+"Camera.dc.html": {
+"x": 0,
+"y": 4976,
+"w": 390,
+"h": 844,
+"title": "Camera",
+"is_interactive": true
+},
+"Music.dc.html": {
+"x": 470,
+"y": 4976,
+"w": 390,
+"h": 844,
+"title": "Music",
+"is_interactive": true
+},
+"Video.dc.html": {
+"x": 940,
+"y": 4976,
+"w": 390,
+"h": 844,
+"title": "Video",
+"is_interactive": true
+},
+"Preview.dc.html": {
+"x": 1410,
+"y": 4976,
+"w": 390,
+"h": 844,
+"title": "Preview (photos)",
+"is_interactive": true
+},
+"TaskManager.dc.html": {
+"x": 1410,
+"y": 3732,
+"w": 390,
+"h": 844,
+"title": "Task Manager",
+"is_interactive": true
+},
+"Firewall.dc.html": {
+"x": 1880,
+"y": 3732,
+"w": 390,
+"h": 844,
+"title": "Firewall (dark)",
+"is_interactive": true
+},
+"Drivers.dc.html": {
+"x": 2350,
+"y": 3732,
+"w": 390,
+"h": 844,
+"title": "Drivers",
+"is_interactive": true
+},
+"Notes.dc.html": {
+"x": 0,
+"y": 6220,
+"w": 390,
+"h": 844,
+"title": "Notes",
+"is_interactive": true
+},
+"TextEditor.dc.html": {
+"x": 470,
+"y": 6220,
+"w": 390,
+"h": 844,
+"title": "Text Editor",
+"is_interactive": true
+},
+"Terminal.dc.html": {
+"x": 940,
+"y": 6220,
+"w": 390,
+"h": 844,
+"title": "Terminal (dark)",
+"is_interactive": true
+},
+"Calculator.dc.html": {
+"x": 1410,
+"y": 6220,
+"w": 390,
+"h": 844,
+"title": "Calculator",
+"is_interactive": true
+},
+"Screenshot.dc.html": {
+"x": 1880,
+"y": 6220,
+"w": 390,
+"h": 844,
+"title": "Screenshot taken",
+"is_interactive": true
+},
+"AppBackground.dc.html": {
+"x": 0,
+"y": 8708,
+"w": 390,
+"h": 844,
+"title": "Settings \u203a Apps \u203a WhatsApp",
+"is_interactive": true
+},
+"BackgroundAsk.dc.html": {
+"x": 470,
+"y": 8708,
+"w": 390,
+"h": 844,
+"title": "An app asks to keep running",
+"is_interactive": true
+},
+"SettingsSleep.dc.html": {
+"x": 940,
+"y": 8708,
+"w": 390,
+"h": 844,
+"title": "Settings \u203a Battery \u203a While the screen is off",
+"is_interactive": true
+},
+"BatteryUse.dc.html": {
+"x": 1410,
+"y": 8708,
+"w": 390,
+"h": 844,
+"title": "Settings \u203a Battery \u203a Battery use",
+"is_interactive": true
+},
+"LockPin.dc.html": {
+"x": 0,
+"y": 9952,
+"w": 390,
+"h": 844,
+"title": "PIN when face fails",
+"is_interactive": true
+},
+"PowerMenu.dc.html": {
+"x": 470,
+"y": 9952,
+"w": 390,
+"h": 844,
+"title": "Hold the power button",
+"is_interactive": true
+},
+"VolumePanel.dc.html": {
+"x": 940,
+"y": 9952,
+"w": 390,
+"h": 844,
+"title": "Volume keys",
+"is_interactive": true
+},
+"InCall.dc.html": {
+"x": 1410,
+"y": 9952,
+"w": 390,
+"h": 844,
+"title": "In a call",
+"is_interactive": true
+},
+"ShareSheet.dc.html": {
+"x": 1880,
+"y": 9952,
+"w": 390,
+"h": 844,
+"title": "Share a photo",
+"is_interactive": true
+},
+"Audit.dc.html": {
+"x": 3320,
+"y": 0,
+"w": 1280,
+"h": 3600,
+"title": "Audit: gaps, usability, ARM, memory and sleep",
+"expand": "fill"
+},
+"Setup1Hello.dc.html": {
+"x": 0,
+"y": 11196,
+"w": 390,
+"h": 844,
+"title": "First start 1 \u00b7 Welcome",
+"is_interactive": true
+},
+"Setup2Wifi.dc.html": {
+"x": 470,
+"y": 11196,
+"w": 390,
+"h": 844,
+"title": "First start 2 \u00b7 Wi-Fi",
+"is_interactive": true
+},
+"Setup3Sim.dc.html": {
+"x": 940,
+"y": 11196,
+"w": 390,
+"h": 844,
+"title": "First start 3 \u00b7 SIM PIN",
+"is_interactive": true
+},
+"Setup4Name.dc.html": {
+"x": 1410,
+"y": 11196,
+"w": 390,
+"h": 844,
+"title": "First start 4 \u00b7 Your name",
+"is_interactive": true
+},
+"Setup5Pin.dc.html": {
+"x": 1880,
+"y": 11196,
+"w": 390,
+"h": 844,
+"title": "First start 5 \u00b7 Choose a PIN",
+"is_interactive": true
+},
+"Setup6Face.dc.html": {
+"x": 2350,
+"y": 11196,
+"w": 390,
+"h": 844,
+"title": "First start 6 \u00b7 Face sign-in",
+"is_interactive": true
+},
+"Setup7Battery.dc.html": {
+"x": 2820,
+"y": 11196,
+"w": 390,
+"h": 844,
+"title": "First start 7 \u00b7 Battery first",
+"is_interactive": true
+},
+"Setup8Apps.dc.html": {
+"x": 3290,
+"y": 11196,
+"w": 390,
+"h": 844,
+"title": "First start 8 \u00b7 Get some apps",
+"is_interactive": true
+},
+"Setup9Updates.dc.html": {
+"x": 3760,
+"y": 11196,
+"w": 390,
+"h": 844,
+"title": "First start 9 \u00b7 Updates and backup",
+"is_interactive": true
+},
+"Setup10Gestures.dc.html": {
+"x": 4230,
+"y": 11196,
+"w": 390,
+"h": 844,
+"title": "First start 10 \u00b7 Gestures",
+"is_interactive": true
+}
+},
+"order": [
+"Lock.dc.html",
+"Main.dc.html",
+"Start.dc.html",
+"Notifications.dc.html",
+"QuickSettings.dc.html",
+"TaskView.dc.html",
+"PhoneApp.dc.html",
+"IncomingCall.dc.html",
+"Files.dc.html",
+"Brave.dc.html",
+"BraveTyping.dc.html",
+"TooWide.dc.html",
+"Messages.dc.html",
+"Contacts.dc.html",
+"Clock.dc.html",
+"Settings.dc.html",
+"SettingsBattery.dc.html",
+"AppCentre.dc.html",
+"Camera.dc.html",
+"Music.dc.html",
+"Video.dc.html",
+"Preview.dc.html",
+"TaskManager.dc.html",
+"Firewall.dc.html",
+"Drivers.dc.html",
+"Notes.dc.html",
+"TextEditor.dc.html",
+"Terminal.dc.html",
+"Calculator.dc.html",
+"Screenshot.dc.html",
+"AppBackground.dc.html",
+"BackgroundAsk.dc.html",
+"SettingsSleep.dc.html",
+"BatteryUse.dc.html",
+"LockPin.dc.html",
+"PowerMenu.dc.html",
+"VolumePanel.dc.html",
+"InCall.dc.html",
+"ShareSheet.dc.html",
+"Audit.dc.html",
+"Setup1Hello.dc.html",
+"Setup2Wifi.dc.html",
+"Setup3Sim.dc.html",
+"Setup4Name.dc.html",
+"Setup5Pin.dc.html",
+"Setup6Face.dc.html",
+"Setup7Battery.dc.html",
+"Setup8Apps.dc.html",
+"Setup9Updates.dc.html",
+"Setup10Gestures.dc.html"
+],
+"notes": {
+"t1": {
+"x": 0,
+"y": -300,
+"text": "KiteOS on a phone: the shell",
+"kind": "title1",
+"maxW": 2740
+},
+"t2": {
+"x": 0,
+"y": 944,
+"text": "Calls and apps",
+"kind": "title1",
+"maxW": 1330
+},
+"howto": {
+"x": 2820,
+"y": 0,
+"w": 380,
+"fill": "blue",
+"size": "s",
+"text": "How it moves\n\n\u2022 Pull down on the left half of the status bar: notifications with the calendar. Right half: Quick settings. (Android 16's dual shade, as the tablet layout already does.)\n\u2022 Swipe up from the bottom: Start. Swipe up and hold: Task view.\n\u2022 Swipe in from either side edge: Back (the Back bubble KiteOS already has).\n\u2022 Long press on Home: wallpaper, widgets, Dock size.\n\nThe phone is a third layout beside Desktop and Tablet; Auto picks it on a narrow screen and switches to Desktop when a monitor is plugged in."
+},
+"battery": {
+"x": 2820,
+"y": 560,
+"w": 380,
+"fill": "green",
+"size": "s",
+"text": "Battery\n\n\u2022 Nothing new runs while idle: the clock wakes once a minute, badges follow signals.\n\u2022 Mica is one blurred picture per wallpaper, made once; shades draw only while they move.\n\u2022 Battery saver (/run/kite/power = saving) stops widget refreshes and dims the dock's glass to a flat tint.\n\u2022 Always-on display is off unless asked for."
+},
+"t3": {
+"x": 0,
+"y": 2188,
+"text": "Desktop apps: Brave and the rest",
+"kind": "title1",
+"maxW": 1330
+},
+"desktopapps": {
+"x": 1410,
+"y": 2488,
+"w": 400,
+"fill": "orange",
+"size": "s",
+"text": "Desktop apps on a phone\n\n\u2022 Every window opens full screen, with no title bar. In the phone layout KiteOS empties GTK's decoration layout, so Brave and other GTK apps drop Minimise, Maximise and Close; you close apps in Task view.\n\u2022 The status bar takes the colour of the app's top edge, so the app looks like it fills the screen.\n\u2022 Brave: KiteOS's Brave wrapper (/etc/kite/brave-flags.conf) adds Chromium's touch layout in the phone layout: taller tabs, bigger buttons.\n\u2022 Swipe in from an edge: Back in the page (the Back bubble sends Back to the app).\n\u2022 The keyboard takes room from the bottom; the window shrinks above it, nothing is hidden behind it.\n\u2022 An app that cannot get narrower than the phone opens zoomed out to fit, with Actual size and pinch to zoom. Turning the phone sideways gives it more room.\n\nTo check on a phone: how narrow Brave's window can go, and that Chromium follows an empty decoration layout."
+},
+"t7": {
+"x": 0,
+"y": 7164,
+"text": "Phone essentials KiteOS needs",
+"kind": "title1",
+"maxW": 1330
+},
+"t4": {
+"x": 0,
+"y": 3432,
+"text": "System apps",
+"kind": "title1",
+"maxW": 2740
+},
+"t5": {
+"x": 0,
+"y": 4676,
+"text": "Media apps",
+"kind": "title1",
+"maxW": 1800
+},
+"t6": {
+"x": 0,
+"y": 5920,
+"text": "Tools",
+"kind": "title1",
+"maxW": 2270
+},
+"t8": {
+"x": 0,
+"y": 8408,
+"text": "Background apps, memory and sleep",
+"kind": "title1",
+"maxW": 2270
+},
+"t9": {
+"x": 0,
+"y": 9652,
+"text": "Everyday phone moments",
+"kind": "title1",
+"maxW": 2270
+},
+"t10": {
+"x": 0,
+"y": 10896,
+"text": "First start: setting up a new phone",
+"kind": "title1",
+"maxW": 4620
+}
+},
+"designSystems": []
+}

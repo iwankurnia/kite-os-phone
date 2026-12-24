@@ -1,0 +1,646 @@
+#!/usr/bin/python3
+"""KiteOS drivers: the firmware this computer's hardware needs.
+
+The KiteOS USB stick carries firmware for many Wi-Fi, Bluetooth, graphics
+and sound chips. Installing KiteOS keeps the big sets only where this
+computer uses them. When the hardware changes (a new Wi-Fi card, a USB
+adapter), plug the stick in again, or go online, and run this.
+
+  kite-drivers            what this computer's hardware asks for, what is missing
+  kite-drivers install    install what is missing: from the KiteOS USB stick
+                          if one is plugged in, otherwise from Debian online
+  kite-drivers install --all   everything on the stick, for any hardware
+  kite-drivers trim       remove the big firmware sets nothing here uses
+                          (the installer runs this; --dry-run only says)
+  kite-drivers --window   the same as a window (Settings > Drivers)
+
+How it knows: every driver names the firmware files it may load, and the
+kernel logs each file it loaded or could not find. Those names are looked
+up in the list of what each firmware package holds (made when the ISO is
+built: kite/firmware/index.gz on the stick, and a copy on the installed
+system). Linux's drivers themselves are all in the kernel already.
+
+Fix packages for one kind of computer (kite-quirks-<name>, installed by the
+installer and kite-update where they belong) are named at the end:
+"Fixes for this computer: ...".
+"""
+import fnmatch
+import glob
+import gzip
+import os
+import re
+import subprocess
+import sys
+
+SYS = os.environ.get("KITE_SYS", "/sys")
+PROC = os.environ.get("KITE_PROC", "/proc")
+INDEX = os.environ.get("KITE_FW_INDEX", "/usr/share/kite/firmware/index.gz")
+POOL = "kite/firmware"                      # on the KiteOS USB stick
+STICK_MOUNT = "/run/kite/stick"
+# Where a plugged-in stick may be mounted (the live session, a file manager).
+STICK_PLACES = ["/run/live/medium", "/media/*/*", "/run/media/*/*", "/media/*", "/mnt/*", "/mnt"]
+# The big sets: removed by "trim" where no driver here asks for them. The
+# small ones always stay, so a common USB adapter works without the stick.
+# firmware-sof-signed stays too (kite-chromebook needs it).
+TRIM = ("firmware-iwlwifi", "firmware-atheros", "firmware-amd-graphics", "firmware-nvidia-graphics",
+        "firmware-mediatek", "firmware-intel-graphics")
+MICROCODE = {"GenuineIntel": "intel-microcode", "AuthenticAMD": "amd64-microcode"}
+NAMES = {
+    "firmware-iwlwifi": "Intel Wi-Fi and Bluetooth",
+    "firmware-atheros": "Qualcomm / Atheros Wi-Fi and Bluetooth",
+    "firmware-mediatek": "MediaTek Wi-Fi and Bluetooth",
+    "firmware-realtek": "Realtek Wi-Fi, Bluetooth and network",
+    "firmware-brcm80211": "Broadcom Wi-Fi",
+    "firmware-libertas": "Marvell Wi-Fi",
+    "firmware-ti-connectivity": "Texas Instruments Wi-Fi and Bluetooth",
+    "firmware-ath9k-htc": "Atheros USB Wi-Fi (older)",
+    "firmware-zd1211": "ZyDAS USB Wi-Fi (older)",
+    "firmware-intel-graphics": "Intel graphics",
+    "firmware-amd-graphics": "AMD graphics",
+    "firmware-nvidia-graphics": "NVIDIA graphics (open driver)",
+    "firmware-sof-signed": "Sound (Intel and AMD laptops)",
+    "firmware-intel-sound": "Sound (older Intel laptops)",
+    "firmware-cirrus": "Sound amplifiers (Cirrus)",
+    "firmware-intel-misc": "Intel cameras and other parts",
+    "firmware-misc-nonfree": "Other devices",
+    "firmware-linux-free": "Other devices (free firmware)",
+    "intel-microcode": "Intel processor updates",
+    "iucode-tool": "Intel processor updates (the tool that applies them)",
+    "amd64-microcode": "AMD processor updates",
+}
+QUIRKS = os.environ.get("KITE_QUIRKS_BIN", "/usr/bin/kite-quirks")
+LOG_LINE = re.compile(r"firmware: (direct-loading firmware|failed to load) (\S+)")
+
+
+def read(path, default=""):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def out(*argv):
+    """A command's output, "" when it cannot run or fails."""
+    try:
+        r = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120)
+        return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def fixes():
+    """The fix packages installed here (kite-quirks list): [(package, for
+    this computer, what it is for)]."""
+    if not os.access(QUIRKS, os.X_OK):
+        return []
+    rows = []
+    for line in out(QUIRKS, "list").splitlines():
+        parts = line.split("\t")
+        if len(parts) == 3 and parts[0].startswith("kite-quirks-"):
+            name = re.sub(r"^KiteOS fixes for (the )?", "", parts[2].strip()) or parts[0]
+            rows.append((parts[0], parts[1] == "this", name))
+    return rows
+
+
+def fixes_notes(rows=None):
+    """The fix packages as sentences (Settings > Drivers shows them as notes)."""
+    rows = fixes() if rows is None else rows
+    notes = []
+    here = ["%s (%s)" % (name, pkg) for pkg, this, name in rows if this]
+    away = ["%s (%s)" % (name, pkg) for pkg, this, name in rows if not this]
+    if here:
+        notes.append("Fixes for this computer: %s." % "; ".join(here))
+    if away:
+        notes.append("Fixes for another computer, switched off here: %s." % "; ".join(away))
+    return notes
+
+
+def load_index(path):
+    """{firmware file: package} from "package<TAB>file" lines."""
+    index = {}
+    try:
+        with gzip.open(path, "rt", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                pkg, sep, name = line.rstrip("\n").partition("\t")
+                if sep and name:
+                    index[name] = pkg
+    except (OSError, EOFError):
+        pass
+    return index
+
+
+def stick_dir():
+    """The firmware folder of a KiteOS USB stick that is mounted, or None."""
+    for place in ([os.environ["KITE_STICK"]] if os.environ.get("KITE_STICK") else STICK_PLACES):
+        for d in sorted(glob.glob(place)):
+            pool = os.path.join(d, POOL)
+            if os.path.exists(os.path.join(pool, "index.gz")):
+                return pool
+    return None
+
+
+def mount_stick():
+    """Mount a plugged-in but unmounted KiteOS stick read-only (root).
+    Returns its firmware folder, or None."""
+    for line in out("lsblk", "-rno", "PATH,LABEL,MOUNTPOINT").splitlines():
+        parts = line.split(" ")
+        if len(parts) >= 2 and parts[1] == "KiteOS" and not (len(parts) > 2 and parts[2]):
+            os.makedirs(STICK_MOUNT, exist_ok=True)
+            if subprocess.run(["mount", "-o", "ro", parts[0], STICK_MOUNT],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+                pool = os.path.join(STICK_MOUNT, POOL)
+                if os.path.exists(os.path.join(pool, "index.gz")):
+                    return pool
+                subprocess.run(["umount", STICK_MOUNT], stderr=subprocess.DEVNULL)
+    return None
+
+
+def the_index():
+    """(index, where it came from): the stick's list when one is plugged in
+    (it matches the packages on it), else the installed copy."""
+    pool = stick_dir()
+    if pool:
+        index = load_index(os.path.join(pool, "index.gz"))
+        if index:
+            return index, pool
+    return load_index(INDEX), None
+
+
+def loaded_modules():
+    return sorted(m for m in os.listdir(os.path.join(SYS, "module"))
+                  if os.path.exists(os.path.join(SYS, "module", m, "initstate"))) \
+        if os.path.isdir(os.path.join(SYS, "module")) else []
+
+
+def declared(modules):
+    """The firmware files the loaded drivers say they may load."""
+    names = set()
+    for i in range(0, len(modules), 100):
+        names.update(n for n in out("modinfo", "-F", "firmware", *modules[i:i + 100]).split() if n)
+    return names
+
+
+def logged():
+    """(loaded, not found): firmware files in the kernel's log (root only)."""
+    text = read(os.environ["KITE_KLOG"]) if os.environ.get("KITE_KLOG") else \
+        (out("dmesg") or out("journalctl", "-k", "-b", "-o", "cat"))
+    loaded, failed = set(), set()
+    for what, name in LOG_LINE.findall(text):
+        (loaded if what.startswith("direct") else failed).add(name)
+    return loaded, failed - loaded
+
+
+def packages_for(names, index):
+    """({package: [files asked for]}, [files no package has])."""
+    need, unknown = {}, []
+    for name in sorted(names):
+        hits = [name] if name in index else \
+            (fnmatch.filter(index, name) if any(c in name for c in "*?[") else [])
+        if hits:
+            for h in hits:
+                need.setdefault(index[h], []).append(h)
+        else:
+            unknown.append(name)
+    return need, unknown
+
+
+def cpu_vendor():
+    found = re.search(r"^vendor_id\s*:\s*(\S+)", read(os.path.join(PROC, "cpuinfo")), re.M)
+    return found.group(1) if found else ""
+
+
+def installed(packages):
+    """Which of these packages are installed. dpkg-query lists the ones it
+    knows and then fails because of the ones it does not: its exit status
+    says nothing here."""
+    if not packages:
+        return set()
+    try:
+        r = subprocess.run(["dpkg-query", "-W", "-f", "${Package} ${db:Status-Abbrev}\n"] + sorted(packages),
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120)
+        text = r.stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError):
+        text = ""
+    return {line.split()[0] for line in text.splitlines() if line.split()[1:2] == ["ii"]}
+
+
+class Survey:
+    """What this computer asks for, against what is installed."""
+
+    def __init__(self):
+        self.index, self.pool = the_index()
+        self.managed = sorted(set(self.index.values()))
+        self.modules = loaded_modules()
+        self.loaded, self.failed = logged()
+        self.asked = declared(self.modules) | self.loaded | self.failed
+        self.need, unknown = packages_for(self.asked, self.index)
+        # only what the kernel looked for and did not find is worth a line
+        self.unknown = sorted(set(unknown) & self.failed)
+        micro = MICROCODE.get(cpu_vendor())
+        if micro and micro in self.managed:
+            self.need.setdefault(micro, [])
+        self.have = installed(self.managed) if self.managed else set()
+        self.missing = sorted(p for p in self.need if p not in self.have)
+
+    def readable(self):
+        """False when the hardware could not be read: then nothing is removed."""
+        return bool(self.index) and bool(self.modules) and bool(self.asked)
+
+    def unused(self):
+        """Installed big sets, and the other maker's processor updates, that
+        nothing here asks for."""
+        other = [m for v, m in MICROCODE.items() if v != cpu_vendor() and cpu_vendor() in MICROCODE]
+        return sorted(p for p in list(TRIM) + other if p in self.have and p not in self.need)
+
+
+def status():
+    s = Survey()
+    if not s.index:
+        print("No firmware list found. Plug in the KiteOS USB stick and run this again.")
+        return 1
+    print("Firmware for this computer%s:" % (" (list from the KiteOS USB stick)" if s.pool else ""))
+    for p in s.managed:
+        # without root the kernel's log is closed, so "not used" is not claimed
+        state = ("needed, installed" if p in s.have else "NEEDED, MISSING") if p in s.need else \
+                (("installed, not used here" if os.geteuid() == 0 else "installed") if p in s.have else "not installed")
+        print("  %-42s %-26s %s" % (NAMES.get(p, p), p, state))
+    for name in s.unknown:
+        print("  the kernel looked for %s: no package on the list has it" % name)
+    if s.missing:
+        print("Missing: %s. Run: sudo kite-drivers install" % ", ".join(s.missing))
+    else:
+        print("Nothing is missing.")
+    for note in fixes_notes():
+        print(note)
+    if os.geteuid() != 0:
+        print("(Run with sudo to also read the kernel's log of firmware it could not find.)")
+    return 0
+
+
+def need_root(cmd):
+    if os.geteuid() != 0:
+        print("kite-drivers: run it as root (sudo kite-drivers %s)" % cmd, file=sys.stderr)
+        return False
+    return True
+
+
+def install(everything=False):
+    if not need_root("install"):
+        return 1
+    mounted = None
+    if not stick_dir():
+        mounted = mount_stick()
+    try:
+        s = Survey()
+        if not s.index:
+            print("No firmware list found. Plug in the KiteOS USB stick and run this again.")
+            return 1
+        want = sorted(p for p in s.managed if p not in s.have) if everything else s.missing
+        if not want:
+            print("Nothing is missing.")
+            return 0
+        env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+        debs = [d for p in want for d in sorted(glob.glob(os.path.join(s.pool, p + "_*.deb")))[-1:]] if s.pool else []
+        if s.pool and len(debs) == len(want):
+            # dpkg, not apt: apt would fetch the same versions from the
+            # internet. The stick also has the few packages firmware
+            # depends on (iucode-tool for Intel's processor updates): the
+            # ones that hold no firmware themselves.
+            helpers = [d for d in sorted(glob.glob(os.path.join(s.pool, "*.deb")))
+                       if os.path.basename(d).split("_")[0] not in s.managed]
+            helpers = [d for d in helpers if os.path.basename(d).split("_")[0]
+                       not in installed([os.path.basename(h).split("_")[0] for h in helpers])]
+            print("Installing from the KiteOS USB stick: %s" % ", ".join(want))
+            argv = ["dpkg", "-i"] + helpers + debs
+        else:
+            print("Installing from Debian (online): %s" % ", ".join(want))
+            subprocess.run(["apt-get", "update", "-q"], env=env)
+            argv = ["apt-get", "install", "-y", "--no-install-recommends"] + want
+        rc = subprocess.run(argv, env=env).returncode
+        if rc == 0:
+            print("Done. Restart, or unplug the device and plug it in again, to use it.")
+        else:
+            print("That did not work. With no stick plugged in, the computer has to be online.", file=sys.stderr)
+        return rc
+    finally:
+        if mounted:
+            subprocess.run(["umount", STICK_MOUNT], stderr=subprocess.DEVNULL)
+
+
+def trim(dry_run=False):
+    if not dry_run and not need_root("trim"):
+        return 1
+    s = Survey()
+    if not s.readable():
+        print("kite-drivers: could not read this computer's hardware; nothing removed")
+        return 0
+    gone = s.unused()
+    if not gone:
+        print("kite-drivers: no unused firmware sets to remove")
+        return 0
+    print("kite-drivers: %s firmware this computer does not use: %s"
+          % ("would remove" if dry_run else "removing", ", ".join(gone)))
+    if dry_run:
+        return 0
+    return subprocess.run(["apt-get", "purge", "-y"] + gone,
+                          env=dict(os.environ, DEBIAN_FRONTEND="noninteractive")).returncode
+
+
+def survey_rows(s):
+    """The survey as rows for the window: [{name, package, state, kind}],
+    the same states `kite-drivers` prints (kind: ok, missing, idle, absent)."""
+    rows = []
+    for p in s.managed:
+        if p in s.need:
+            state, kind = ("In use", "ok") if p in s.have else ("Missing", "missing")
+        elif p in s.have:
+            state, kind = ("Installed, not used here", "idle") if os.geteuid() == 0 else ("Installed", "idle")
+        else:
+            state, kind = "Not installed", "absent"
+        rows.append({"name": NAMES.get(p, p), "package": p, "state": state, "kind": kind})
+    return rows
+
+
+def window_data():
+    """What the window shows, read off the main loop: {rows, missing, notes, no_list}."""
+    s = Survey()
+    if not s.index:
+        return {"rows": [], "missing": False, "notes": [], "no_list": True}
+    notes = ["The kernel looked for %s: no package on the list has it." % n for n in s.unknown]
+    if s.pool:
+        notes.append("The list comes from the KiteOS USB stick.")
+    notes += fixes_notes()
+    return {"rows": survey_rows(s), "missing": bool(s.missing), "notes": notes, "no_list": False}
+
+
+# The same status icons as Settings > Drivers
+KIND_ICONS = {"ok": "emblem-ok-symbolic", "missing": "dialog-warning-symbolic", "idle": "emblem-default-symbolic",
+              "absent": "window-close-symbolic"}
+
+WINDOW_CSS = b"""
+.kite-drivers-head { font-size: 13pt; font-weight: bold; }
+.kite-drivers-chip { border-radius: 999px; padding: 2px 10px; font-size: 9pt;
+                     background-color: alpha(@theme_fg_color, 0.06); }
+.kite-drivers-chip.ok { color: @theme_selected_bg_color; background-color: alpha(@theme_selected_bg_color, 0.14);
+                        font-weight: 600; }
+.kite-drivers-chip.missing { color: #c42b1c; background-color: alpha(#c42b1c, 0.12); font-weight: 600; }
+.kite-drivers-plain-card { background-color: @theme_base_color; border: 1px solid alpha(@theme_fg_color, 0.12);
+                           border-radius: 8px; }
+.kite-drivers-plain-card > row { border-bottom: 1px solid alpha(@theme_fg_color, 0.12); padding: 8px 14px; }
+.kite-drivers-plain-card > row:last-child { border-bottom: none; }
+button.kite-drivers-pill { border-radius: 4px; padding: 0 14px; min-height: 32px; }
+.kite-drivers-muted { color: alpha(@theme_fg_color, 0.62); }
+"""
+
+
+def window():
+    """The Drivers window: the same rows as Settings > Drivers (kite-shell),
+    small. Uses the KiteOS toolkit when kite-shell is installed, plain GTK
+    otherwise (kite-system does not depend on kite-shell). The survey runs
+    once when the window opens and again on "Check again"; nothing runs
+    while it sits open."""
+    import threading
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, GLib, Gtk, Pango
+
+    ui_lib = os.environ.get("KITE_UI_LIB", "/usr/lib/kite/ui")
+    if ui_lib not in sys.path:
+        sys.path.insert(0, ui_lib)
+    try:
+        import kiteui
+    except Exception:                        # kite-shell not installed: the plain look
+        kiteui = None
+    if kiteui is not None and not hasattr(kiteui, "Wrap"):
+        kiteui = None                        # a kite-shell older than 2.1.27: the plain look
+
+    if kiteui:
+        kiteui.init("kite-drivers")
+    else:
+        GLib.set_prgname("kite-drivers")
+    provider = Gtk.CssProvider()
+    provider.load_from_data(WINDOW_CSS)
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider,
+                                             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    theme = Gtk.IconTheme.get_default()
+    Gtk.Window.set_default_icon_name("kite-drivers" if theme.has_icon("kite-drivers") else "preferences-system")
+
+    def classes(widget, *names):
+        for n in names:
+            if n:
+                widget.get_style_context().add_class(n)
+        return widget
+
+    def text(value="", *cls, wrap=False):
+        lab = Gtk.Label(label=value, xalign=0)
+        if wrap:
+            lab.set_line_wrap(True)
+            lab.set_max_width_chars(60)
+        return classes(lab, *cls)
+
+    def pill(value, suggested=False):
+        if kiteui:
+            return kiteui.pill_button(value, suggested=suggested, compact=True)
+        b = Gtk.Button(label=value, valign=Gtk.Align.CENTER)
+        return classes(b, "kite-drivers-pill", "suggested-action" if suggested else None)
+
+    def card_list():
+        if kiteui:
+            return kiteui.Card()
+        box = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        return classes(box, "kite-drivers-plain-card")
+
+    def row(title, subtitle, control, icon=None):
+        if kiteui:
+            return kiteui.Row(title, subtitle, icon=icon, control=control)
+        r = Gtk.ListBoxRow(activatable=False)
+        h = Gtk.Box(spacing=12)
+        v = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+        t = text(title)
+        t.set_ellipsize(Pango.EllipsizeMode.END)
+        v.pack_start(t, False, False, 0)
+        v.pack_start(text(subtitle, "kite-drivers-muted"), False, False, 0)
+        h.pack_start(v, True, True, 0)
+        control.set_valign(Gtk.Align.CENTER)
+        h.pack_end(control, False, False, 0)
+        r.add(h)
+        return r
+
+    if kiteui:
+        win = kiteui.Window(title="Drivers", default_size=(560, 480))
+    else:
+        win = Gtk.Window(title="Drivers")
+        win.set_default_size(560, 480)
+    column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=16)
+    scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+    scroller.add(column)
+    win.add(scroller)
+
+    # Summary: what is wrong (or not), with the buttons beside it
+    head = text("Looking at this computer…", "kite-drivers-head", wrap=True)
+    line = text("", "kite-muted" if kiteui else "kite-drivers-muted", wrap=True)
+    spinner = Gtk.Spinner(no_show_all=True)
+    check = pill("Check again")
+    install = pill("Install what is missing", suggested=True)
+    words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+    words.pack_start(head, False, False, 0)
+    words.pack_start(line, False, False, 0)
+    # at the end of the card; in a narrow window (or a large text size) the
+    # buttons go onto a second line rather than hold the window wide
+    buttons = kiteui.Wrap(spacing=8) if kiteui else Gtk.Box(spacing=8)
+    buttons.set_halign(Gtk.Align.END)
+    buttons.pack_start(spinner, False, False, 0)
+    buttons.pack_start(check, False, False, 0)
+    buttons.pack_start(install, False, False, 0)
+    summary = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+    summary.pack_start(words, False, False, 0)
+    summary.pack_start(buttons, False, False, 0)
+    if kiteui:
+        column.pack_start(kiteui.card_box(summary, padding=16), False, False, 0)
+    else:
+        frame = classes(Gtk.Box(), "kite-drivers-plain-card")
+        summary.set_margin_top(14)
+        summary.set_margin_bottom(14)
+        summary.set_margin_start(16)
+        summary.set_margin_end(16)
+        frame.pack_start(summary, True, True, 0)
+        column.pack_start(frame, False, False, 0)
+    section = text("Firmware", "kite-section" if kiteui else "kite-drivers-muted")
+    column.pack_start(section, False, False, 0)
+    cards = card_list()
+    column.pack_start(cards, False, False, 0)
+    notes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+    column.pack_start(notes, False, False, 0)
+    column.pack_start(text("New Wi-Fi card or adapter? Plug in the KiteOS USB stick (or go online) and press "
+                           "“Install what is missing”. Your password is asked for.",
+                           *(("kite-muted", "kite-small") if kiteui else ("kite-drivers-muted",)), wrap=True),
+                       False, False, 0)
+    me = os.path.realpath(sys.argv[0])
+    state = {"working": False}
+
+    def fill(data, after=""):
+        spinner.stop()
+        spinner.hide()                  # takes no room in the button line while idle
+        check.set_sensitive(True)
+        if isinstance(data, Exception):
+            head.set_text("The hardware could not be read")
+            line.set_text(str(data))
+            line.show()
+            install.hide()
+            return False
+        if data["no_list"]:
+            head.set_text("The firmware list is missing")
+            line.set_text("Plug in the KiteOS USB stick and press “Check again”.")
+        elif data["missing"]:
+            head.set_text("Some firmware is missing")
+            line.set_text("Parts marked Missing do not work fully until it is installed.")
+        else:
+            head.set_text("This computer has the firmware it needs")
+            line.set_text(after)
+        line.set_visible(bool(line.get_text()))
+        install.set_visible(data["missing"])
+        install.set_sensitive(True)
+        for child in cards.get_children():
+            cards.remove(child)
+        for r in data["rows"]:
+            # the toolkit's chip as in Settings (accent when in use); the plain look's own otherwise
+            chip = classes(Gtk.Label(label=r["state"]), *((("kite-chip", "accent" if r["kind"] == "ok" else None))
+                                                          if kiteui else ("kite-drivers-chip", r["kind"])))
+            cards.add(row(r["name"], r["package"], chip, KIND_ICONS.get(r["kind"])))
+        cards.show_all()
+        cards.set_visible(bool(data["rows"]))
+        section.set_visible(bool(data["rows"]))
+        for child in notes.get_children():
+            notes.remove(child)
+        for n in data["notes"]:
+            notes.pack_start(text(n, *(("kite-muted", "kite-small") if kiteui else ("kite-drivers-muted",)), wrap=True),
+                             False, False, 0)
+        notes.show_all()
+        notes.set_visible(bool(data["notes"]))
+        return False
+
+    def later(work, done):
+        def run():
+            try:
+                result = work()
+            except Exception as e:          # shown in the window, never lost
+                result = e
+            GLib.idle_add(done, result)
+        threading.Thread(target=run, daemon=True).start()
+
+    def refresh(*_):
+        if state["working"]:
+            return
+        head.set_text("Looking at this computer…")
+        line.hide()
+        check.set_sensitive(False)
+        spinner.show()
+        spinner.start()
+        later(window_data, fill)
+
+    def on_install(*_):
+        if state["working"]:
+            return
+        state["working"] = True
+        install.set_sensitive(False)
+        check.set_sensitive(False)
+        head.set_text("Installing…")
+        line.set_text("This can take a few minutes. Your password is asked for first.")
+        line.show()
+        spinner.show()
+        spinner.start()
+
+        def work():
+            try:
+                r = subprocess.run(["pkexec", me, "install"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   timeout=1800)
+                rc, log = r.returncode, r.stdout.decode("utf-8", "replace")
+            except (OSError, subprocess.SubprocessError) as e:
+                rc, log = 1, str(e)
+            return rc, log, window_data()
+
+        def done(result):
+            state["working"] = False
+            if isinstance(result, Exception):
+                return fill(result)
+            rc, log, data = result
+            if not data["missing"] and rc == 0:
+                fill(data, "Installed. Restart, or unplug the device and plug it in again.")
+            else:
+                fill(data)
+                if rc != 0:
+                    tail = [ln for ln in log.strip().splitlines() if ln.strip()][-3:]
+                    line.set_text("Installing did not finish. %s" % " ".join(tail))
+                    line.show()
+            return False
+        later(work, done)
+
+    check.connect("clicked", refresh)
+    install.connect("clicked", on_install)
+    win.connect("destroy", Gtk.main_quit)
+    win.show_all()
+    install.hide()
+    line.hide()
+    refresh()
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, lambda: (win.destroy(), False)[1])     # SIGTERM
+    Gtk.main()
+    return 0
+
+
+def main(args):
+    if not args:
+        return status()
+    if args == ["--window"]:
+        return window()
+    if args[0] == "install" and args[1:] in ([], ["--all"]):
+        return install(everything=bool(args[1:]))
+    if args[0] == "trim" and args[1:] in ([], ["--dry-run"]):
+        return trim(dry_run=bool(args[1:]))
+    print(__doc__.split("\n\n")[2], file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,243 @@
+#!/bin/sh
+# kite-shell-guard: run the KiteOS shell (kite-shell) and start it again
+# whenever it ends while the session goes on, so the taskbar never stays
+# away (as Windows restarts Explorer). kite-autostart runs this in place of
+# kite-shell.
+#
+#   kite-shell-guard            run the shell, start it again when it ends
+#   kite-shell-guard --help     this text
+#
+# The shell's output (each part's log lines, Python tracebacks) goes to
+# ~/.cache/kite/shell.log; the last session's is kept as shell.log.old.
+#
+# Any end of the shell is followed by a new start (a crash, a kill by the
+# out-of-memory killer, a `kill` typed in a terminal, even status 0), except:
+#   - the session is ending: the guard is sent SIGTERM itself, the compositor
+#     has gone, or logind says the session is closing;
+#   - the shell was ended on purpose for good: whoever signs out writes
+#     $XDG_RUNTIME_DIR/kite/shell-ending first (kiteshell.app.mark_ending(),
+#     kite-safety); a mark older than two minutes is ignored;
+#   - another kite-shell already runs (the shell's status 3).
+# A restart someone asked for (kite-desktop-restart, which writes
+# $XDG_RUNTIME_DIR/kite/shell-restart before it ends a stuck shell) is done
+# at once, says nothing and does not count as a crash; that mark too counts
+# only within two minutes, and is used up.
+#
+# After a crash the shell starts again at once the first three times in a
+# minute, then after 10, 20, 40 and at most 60 seconds, so a shell that
+# cannot start does not keep the processor busy; each crash is written to
+# ~/.cache/kite/shell-crash.log (kite-shell's own Python and native stack,
+# from faulthandler, lands in the same file). Once the shell is back after a
+# crash, a notification says "The desktop stopped and was started again".
+# While it keeps stopping (the back-off), `kite-safety --stopped` puts a card
+# over the bare screen with what can still be done (Try again now, Task
+# Manager, Sign out, Restart ...); it closes by itself once the shell stays
+# up. Never while the screen is locked (`kite-safety --locked`): the card
+# would take the keyboard from the password box; it comes at a later try.
+# SIGUSR1 to the guard (the card's "Try again now", kite-desktop-restart)
+# cuts a back-off wait short.
+#
+# The compositor counts as gone when nobody holds its lock file
+# ($XDG_RUNTIME_DIR/$WAYLAND_DISPLAY.lock, flock(1)): a Wayfire that crashed
+# leaves its socket file behind, but the kernel lets its lock go.
+#
+# Costs while idle: none. This is a small sh process that sleeps in wait(2)
+# until the shell ends; no timer, no polling.
+case "${1:-}" in
+    -h|--help) sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+esac
+
+SHELL_BIN=${KITE_SHELL_BIN:-/usr/lib/kite/shell/kite-shell}
+SAFETY=${KITE_SAFETY_BIN:-/usr/lib/kite/shell/kite-safety}
+NOTIFY=${KITE_GUARD_NOTIFY:-}      # tests: a program given the notice's title and text
+FIRST_WAIT=${KITE_GUARD_BACKOFF:-10}
+CRASH_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/kite"
+CRASH_LOG="$CRASH_DIR/shell-crash.log"
+LOG="$CRASH_DIR/shell.log"
+LOG_MAX=1048576      # past 1 MiB the log starts again (checked at each start)
+RUNTIME=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+MARKS="$RUNTIME/kite"
+ENDING="$MARKS/shell-ending"
+RESTART="$MARKS/shell-restart"
+ALREADY=3            # kite-shell's status when another copy runs (kiteshell/app.py)
+
+child=""
+sleeper=""
+stop() {
+    trap - TERM INT HUP
+    [ -n "$sleeper" ] && kill "$sleeper" 2>/dev/null
+    if [ -n "$child" ]; then
+        kill -TERM "$child" 2>/dev/null
+        # A stuck child that ignores SIGTERM must not hold up signing out.
+        ( sleep 3; kill -KILL "$child" 2>/dev/null ) &
+        killer=$!
+        wait "$child" 2>/dev/null
+        kill "$killer" 2>/dev/null
+    fi
+    exit 0
+}
+trap stop TERM INT HUP
+# "Try again now": only a back-off wait is cut short, never the shell.
+skip_wait() {
+    [ -n "$sleeper" ] && kill "$sleeper" 2>/dev/null
+}
+trap skip_wait USR1
+
+note() {
+    mkdir -p "$CRASH_DIR" 2>/dev/null
+    # Keep the log small: the last 400 lines once it passes 256 KiB.
+    if [ -f "$CRASH_LOG" ] && [ "$(wc -c <"$CRASH_LOG")" -gt 262144 ]; then
+        tail -n 400 "$CRASH_LOG" >"$CRASH_LOG.tmp" && mv -f "$CRASH_LOG.tmp" "$CRASH_LOG"
+    fi
+    echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >>"$CRASH_LOG"
+    echo "kite-shell-guard: $*" >&2
+}
+
+# Is the compositor still there? libwayland leaves the socket file behind
+# when the compositor crashes, but its lock file ($socket.lock) is held only
+# while it lives: flock -n succeeds only when nobody holds it. Without
+# flock(1) (util-linux) or a lock file, the socket file has to do.
+compositor_there() {
+    [ -n "${WAYLAND_DISPLAY:-}" ] || return 0
+    case $WAYLAND_DISPLAY in
+        /*) sock=$WAYLAND_DISPLAY ;;
+        *) sock=$RUNTIME/$WAYLAND_DISPLAY ;;
+    esac
+    [ -S "$sock" ] || return 1
+    if [ -f "$sock.lock" ] && command -v flock >/dev/null 2>&1; then
+        ! flock -n "$sock.lock" true 2>/dev/null
+        return
+    fi
+    return 0
+}
+
+# logind's word on this session: "closing" while it is being signed out.
+session_closing() {
+    [ -n "${XDG_SESSION_ID:-}" ] && command -v loginctl >/dev/null 2>&1 || return 1
+    [ "$(timeout 3 loginctl show-session "$XDG_SESSION_ID" -p State --value 2>/dev/null)" = closing ]
+}
+
+# A mark written within the last two minutes (an older one is left over).
+fresh() {
+    [ -f "$1" ] || return 1
+    made=$(stat -c %Y "$1" 2>/dev/null) || return 1
+    [ $(($(date +%s) - made)) -le 120 ]
+}
+
+# Once the shell is back (its notification server answers), say what
+# happened. In the background: the guard goes back to waiting at once.
+tell_back() {
+    title="The desktop stopped and was started again"
+    text="Your apps are still open. What happened is in ~/.cache/kite/shell-crash.log."
+    if [ -n "$NOTIFY" ]; then
+        "$NOTIFY" "$title" "$text" &
+        return
+    fi
+    command -v gdbus >/dev/null 2>&1 || return
+    (
+        exec >/dev/null 2>&1
+        gdbus wait --session --timeout 30 org.freedesktop.Notifications || exit 0
+        # "--": else gdbus reads the expiry -1 as an option and refuses the
+        # call; the empty actions and hints need their types (as, a{sv})
+        gdbus call --session --dest org.freedesktop.Notifications \
+            --object-path /org/freedesktop/Notifications \
+            --method org.freedesktop.Notifications.Notify -- \
+            "KiteOS" 0 "dialog-information-symbolic" "$title" "$text" "@as []" "@a{sv} {}" -1
+    ) &
+}
+
+# The card over the bare screen while the shell keeps stopping (once per
+# run of crashes; it closes itself when the shell stays up). Not over the
+# lock screen: status 1 then, and the next try in the back-off asks again.
+show_stopped() {
+    [ -x "$SAFETY" ] || return 1
+    if timeout 4 "$SAFETY" --locked </dev/null >/dev/null 2>&1; then
+        return 1
+    fi
+    "$SAFETY" --stopped "$1" </dev/null >/dev/null 2>&1 &
+    return 0
+}
+
+rotate() {
+    if [ -f "$LOG" ] && { [ "${1:-}" = always ] || [ "$(wc -c <"$LOG")" -gt "$LOG_MAX" ]; }; then
+        mv -f "$LOG" "$LOG.old"
+    fi
+}
+mkdir -p "$CRASH_DIR" "$MARKS" 2>/dev/null
+rm -f "$ENDING" "$RESTART"           # marks left from an earlier session
+rotate always
+exec >>"$LOG" 2>&1
+
+recent=""           # start times (seconds) within the last minute, asked-for restarts left out
+delay=0
+asked=0             # this start was asked for (kite-desktop-restart)
+crashed=0           # the last end was a crash: tell once the shell is back
+shown=0             # the "keeps stopping" card was shown in this run of crashes
+while :; do
+    count=0
+    if [ "$asked" = 0 ]; then
+        now=$(date +%s)
+        kept=""
+        for t in $recent; do
+            if [ $((now - t)) -lt 60 ]; then kept="$kept $t"; count=$((count + 1)); fi
+        done
+        recent="$kept $now"
+    fi
+    if [ "$count" -ge 3 ]; then
+        delay=$((delay == 0 ? FIRST_WAIT : delay * 2))
+        [ "$delay" -gt 60 ] && delay=60
+        note "kite-shell keeps ending; next start in $delay s"
+        if [ "$shown" = 0 ] && show_stopped "$delay"; then
+            shown=1
+        fi
+        sleep "$delay" &
+        sleeper=$!
+        wait "$sleeper"
+        sleeper=""
+        compositor_there || exit 0
+    else
+        delay=0
+        shown=0
+    fi
+    rotate
+    exec >>"$LOG" 2>&1
+    echo "$(date '+%Y-%m-%d %H:%M:%S') kite-shell-guard: starting kite-shell"
+    "$SHELL_BIN" &
+    child=$!
+    # After a crash, not in the middle of a run of them (the card says it then).
+    [ "$crashed" = 1 ] && [ "$count" -lt 3 ] && tell_back
+    asked=0
+    crashed=0
+    while :; do
+        wait "$child"
+        status=$?
+        # A signal for the guard (USR1) ends wait(1) early: the shell still runs.
+        kill -0 "$child" 2>/dev/null || break
+    done
+    child=""
+    compositor_there || exit 0
+    if fresh "$ENDING"; then
+        rm -f "$ENDING"
+        echo "$(date '+%Y-%m-%d %H:%M:%S') kite-shell-guard: kite-shell ended for the session"
+        exit 0
+    fi
+    session_closing && exit 0
+    if [ "$status" -eq "$ALREADY" ]; then
+        note "another kite-shell is running; this guard leaves it be"
+        exit 0
+    fi
+    if fresh "$RESTART"; then
+        rm -f "$RESTART"
+        echo "$(date '+%Y-%m-%d %H:%M:%S') kite-shell-guard: a restart was asked for (status $status)"
+        asked=1
+        continue
+    fi
+    rm -f "$RESTART"                 # left over (older than two minutes): this end is a crash
+    if [ "$status" -gt 128 ]; then
+        how="was killed by signal $((status - 128))"
+    else
+        how="ended with status $status"
+    fi
+    note "kite-shell $how; starting it again"
+    crashed=1
+done

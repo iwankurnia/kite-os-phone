@@ -1,0 +1,13 @@
+# KiteOS phone agent. Not enabled: D-Bus starts it when the Phone app,
+# phonectl or a phone app's launcher first asks, and it ends itself after
+# five minutes with nothing to do (one in Battery saver).
+[Unit]
+Description=KiteOS phone agent
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.kiteos.Phone1
+ExecStart=/usr/lib/kite/phone/kite-phoned
+Restart=no

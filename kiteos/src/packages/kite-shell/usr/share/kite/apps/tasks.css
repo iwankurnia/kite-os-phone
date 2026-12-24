@@ -1,0 +1,58 @@
+/* Task Manager (kite-tasks), loaded after the shared kite-ui.css. Colours
+ * come from the theme through kite-ui.css's names, so the accent and a dark
+ * variant follow without changes here. */
+
+/* ---- Processes: the list in a card ---- */
+.kite-tasks-listcard { background-color: @kite_surface; }
+.kite-tasks-listcard scrolledwindow { background-color: transparent; }
+treeview.kite-tasks-list.view { background-color: transparent; }
+treeview.kite-tasks-list.view:hover { background-color: transparent; }
+treeview.kite-tasks-list.view:selected,
+treeview.kite-tasks-list.view:selected:focus {
+    background-color: @kite_accent_soft;
+    color: @theme_fg_color;
+}
+treeview.kite-tasks-list header button {
+    background-image: none;
+    background-color: transparent;
+    border: none;
+    border-bottom: 1px solid @kite_line;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 5px 8px;
+    font-size: 9pt;
+    font-weight: 600;
+    color: @kite_muted;
+}
+treeview.kite-tasks-list header button:hover { background-color: @kite_fill; color: @theme_fg_color; }
+treeview.kite-tasks-list header button:first-child { border-top-left-radius: 7px; }
+treeview.kite-tasks-list header button:last-child { border-top-right-radius: 7px; }
+
+/* ---- Performance: tiles on the left, the chosen one's card on the right ---- */
+list.kite-tasks-tiles { background-color: transparent; }
+list.kite-tasks-tiles > row {
+    border-radius: 6px;              /* two-line tiles, about 48 px */
+    margin: 1px 0;
+    padding: 6px 10px;
+    transition: background-color 120ms ease-out;
+}
+list.kite-tasks-tiles > row:hover { background-color: @kite_fill; }
+list.kite-tasks-tiles > row:selected,
+list.kite-tasks-tiles > row:selected:focus { background-color: @kite_accent_soft; color: @theme_fg_color; }
+/* the soft fill only, no theme marker (as in Settings) */
+list.kite-tasks-tiles > row:selected { background-image: none; box-shadow: none; border: none; }
+list.kite-tasks-tiles > row:selected label { color: @theme_fg_color; }
+list.kite-tasks-tiles > row:selected .kite-row-subtitle { color: @kite_muted; }
+.kite-tasks-tiles .kite-row-title { font-weight: 600; }
+.kite-tasks-tiles .kite-row-subtitle { color: @kite_muted; font-size: 9pt; }
+.kite-tasks-res-title { font-size: 13pt; font-weight: 700; }
+.kite-tasks-stat-label { color: @kite_muted; font-size: 9pt; }
+.kite-tasks-stat-value { font-size: 11pt; font-weight: 500; }
+flowbox.kite-tasks-stats flowboxchild { padding: 0; }
+
+/* ---- the navigation rail (Windows 11's Task Manager) and page titles ---- */
+.kite-tasks-rail { padding: 0 0 8px 0; background-color: alpha(@kite_page, 0.90); }   /* over kiteui's Mica while focused */
+.kite-tasks-rail list.kite-sidebar { padding: 4px 6px; }
+.kite-tasks-rail list.kite-sidebar > row { padding: 0 12px; min-height: 38px; }
+.kite-tasks-rail list.kite-sidebar > row:selected { background-image: none; box-shadow: none; border: none; }
+.kite-tasks-page-title { font-size: 20pt; font-weight: 700; letter-spacing: -0.3px; }   /* = kite-title (A5-16) */

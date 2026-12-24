@@ -1,0 +1,24 @@
+/* kite-safety: the Ctrl+Alt+Delete screen (and the card kite-shell-guard
+ * shows while the desktop keeps stopping). Loaded over shell.css and
+ * sysdialog.css, whose card, title and buttons it uses; dark mode comes from
+ * shell-dark.css like every system dialog's.
+ *
+ * Shapes as docs/DESKTOP2.md: the card 12 px (sysdialog.css), the choices
+ * full-width rows of 52 px with 5 px corners, words starting where the title
+ * starts (Windows' command links), the muted line under each.
+ */
+
+/* Darker than a system dialog's dim: this screen is about the whole desktop. */
+window.kite-dialog-window.kite-safety-window { background-color: alpha(black, 0.55); }
+
+button.kite-dialog-button.kite-safety-choice {
+    min-height: 52px;
+    padding: 6px 14px;
+}
+button.kite-dialog-button.kite-safety-choice label { margin: 0; }
+button.kite-safety-choice image { color: @theme_fg_color; }
+.kite-safety-choice-title { font-weight: 600; }
+.kite-safety-choice-sub { font-size: 9pt; color: alpha(@theme_fg_color, 0.62); }
+button.kite-dialog-button.kite-safety-choice:focus,
+button.kite-dialog-button.kite-safety-power:focus { border-color: @theme_selected_bg_color; }
+button.kite-dialog-button.kite-safety-power { padding: 0 12px; }

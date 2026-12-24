@@ -1,0 +1,3 @@
+#!/bin/sh
+# KiteOS Firewall: kite-firewall [overview|networks|allowed|blocked|settings]
+exec /usr/lib/kite/firewall/kite-firewall "$@"

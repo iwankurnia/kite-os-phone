@@ -1,0 +1,19 @@
+/* KiteOS apps while High contrast is on (Settings > Accessibility): GTK's
+ * own HighContrast theme draws the controls; this makes KiteOS's own greys
+ * as strong (loaded by kiteui above every app's CSS, only while that theme
+ * is in use). Text is the theme's full colour, lines are solid, the chosen
+ * and the focused thing are outlined, not only tinted. */
+@define-color kite_line @theme_fg_color;
+@define-color kite_muted @theme_fg_color;
+@define-color kite_fill alpha(@theme_fg_color, 0.12);
+@define-color kite_fill_hover alpha(@theme_fg_color, 0.20);
+@define-color kite_fill_active alpha(@theme_fg_color, 0.28);
+@define-color kite_page @theme_base_color;
+@define-color kite_accent_soft alpha(@theme_selected_bg_color, 0.25);
+
+.kite-card { border-width: 2px; }
+list.kite-card > row { border-bottom-width: 1px; }
+.kite-row .kite-row-subtitle, .kite-muted, .kite-section { color: @theme_fg_color; }
+list.kite-sidebar > row:selected, list.kite-choices > row:selected,
+flowbox.kite-pictures > flowboxchild.kite-chosen { box-shadow: inset 0 0 0 2px @theme_fg_color; }
+*:focus { outline: 2px solid @theme_fg_color; outline-offset: 1px; }

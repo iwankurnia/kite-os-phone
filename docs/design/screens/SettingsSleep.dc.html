@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS phone: Settings, Battery, While the screen is off</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1b1b1b;text-decoration:none}
+.sec{font-size:13px;font-weight:600;color:#4a4a4a;margin:18px 0 8px 6px}
+.card{background:#fff;border:1px solid rgba(0,0,0,.06);border-radius:12px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;min-height:64px;padding:10px 14px 10px 16px;box-sizing:border-box}
+.row+.row{border-top:1px solid rgba(0,0,0,.06)}
+.tx{flex:1;min-width:0}.tt{font-size:15px}.st{font-size:13px;line-height:18px;color:#5d5d5d;margin-top:2px}
+.sw{width:44px;height:44px;border:none;background:transparent;padding:0;display:flex;align-items:center;justify-content:center;flex:none;cursor:pointer}
+.ck{width:20px;height:20px;border-radius:50%;box-sizing:border-box;flex:none;display:flex;align-items:center;justify-content:center;margin-top:1px}
+.mo{width:100%;min-height:56px;border:none;border-top:1px solid rgba(0,0,0,.06);background:transparent;font:inherit;color:#1b1b1b;display:flex;align-items:flex-start;gap:14px;padding:12px 16px;cursor:pointer;text-align:left;box-sizing:border-box}
+.tk{position:absolute;top:8px;width:2px;height:12px;margin-left:-1px;border-radius:1px}
+.hr{position:absolute;top:0;font-size:11px;color:#5d5d5d;transform:translateX(-50%)}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;font-family:Inter,sans-serif;color:#1b1b1b;background:#f3f3f3">
+
+<div style="position:absolute;top:0;left:0;right:0;height:100px;overflow:hidden;z-index:1">
+<img src="/_blob/fb2ad14a7c7b8b96f3214e577dc97019" alt="" style="position:absolute;left:-60px;top:-60px;width:510px;height:964px;object-fit:cover;filter:blur(40px) saturate(1.3)">
+<div style="position:absolute;inset:0;background:rgba(243,243,243,.9)"></div>
+<div style="position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;box-sizing:border-box;font-size:14px;font-weight:600">
+<span>10:24</span>
+<div style="position:absolute;left:50%;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#0b0b0b"></div>
+<div style="display:flex;align-items:center;gap:6px">
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h2v-2H2zM6 13h2V8H6zM10 13h2V5h-2zM14 13h1V2h-1z" fill="#1b1b1b"/></svg>
+<svg width="17" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#1b1b1b" stroke-width="1.7" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#1b1b1b"/></svg>
+<span style="font-weight:500">82%</span>
+</div>
+</div>
+<div style="position:absolute;top:46px;left:6px;right:12px;height:44px;display:flex;align-items:center;gap:4px">
+<a href="SettingsBattery.dc.html" aria-label="Back to Battery" style="width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10H4M9 4.5L3.5 10 9 15.5" fill="none" stroke="#1b1b1b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+<h1 style="margin:0;font-size:22px;font-weight:700;letter-spacing:-.3px;white-space:nowrap">While the screen is off</h1>
+</div>
+</div>
+
+<div style="position:absolute;top:100px;left:0;right:0;bottom:0;overflow-y:auto;padding:8px 12px 44px;box-sizing:border-box">
+
+<div class="card" style="display:flex;gap:14px;padding:16px">
+<span style="width:40px;height:40px;border-radius:50%;flex:none;background:linear-gradient(135deg,#3D78D1,#5340D2);display:flex;align-items:center;justify-content:center"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 12.2A6.5 6.5 0 0 1 7.8 4.5a6.5 6.5 0 1 0 7.7 7.7z" fill="#fff"/></svg></span>
+<div class="tx"><div class="tt" style="font-weight:600">Sleep</div><div class="st" style="color:#2a2a2a">Five seconds after the screen goes off, the phone sleeps unless something below keeps it awake. Apps are paused anyway. Calls, texts and alarms always wake it.</div></div>
+</div>
+
+<div class="sec">Check for new messages</div>
+<div class="card" role="radiogroup" aria-label="Check for new messages">
+<div style="padding:12px 16px;font-size:13px;line-height:18px;color:#5d5d5d">For apps set to “Wakes now and then”. They all check together, so one wake serves them all.</div>
+<button class="mo" role="radio" aria-checked="{{often.on}}" onClick="{{often.pick}}"><span class="ck" style="border:2px solid {{often.ring}}"><span style="width:10px;height:10px;border-radius:50%;background:#3d6fd6;display:{{often.dot}}"></span></span><span class="tx"><span class="tt" style="display:block">Often</span><span class="st" style="display:block">Every 15 minutes</span></span></button>
+<button class="mo" role="radio" aria-checked="{{normal.on}}" onClick="{{normal.pick}}"><span class="ck" style="border:2px solid {{normal.ring}}"><span style="width:10px;height:10px;border-radius:50%;background:#3d6fd6;display:{{normal.dot}}"></span></span><span class="tx"><span class="tt" style="display:block">Normally <span style="font-size:12px;color:#5d5d5d">(default)</span></span><span class="st" style="display:block">Every 15 minutes at first, growing to once an hour while it sleeps</span></span></button>
+<button class="mo" role="radio" aria-checked="{{rare.on}}" onClick="{{rare.pick}}"><span class="ck" style="border:2px solid {{rare.ring}}"><span style="width:10px;height:10px;border-radius:50%;background:#3d6fd6;display:{{rare.dot}}"></span></span><span class="tx"><span class="tt" style="display:block">Rarely</span><span class="st" style="display:block">Every 2 hours</span></span></button>
+<button class="mo" role="radio" aria-checked="{{never.on}}" onClick="{{never.pick}}"><span class="ck" style="border:2px solid {{never.ring}}"><span style="width:10px;height:10px;border-radius:50%;background:#3d6fd6;display:{{never.dot}}"></span></span><span class="tx"><span class="tt" style="display:block">Only when I open the app</span><span class="st" style="display:block">No check-ins. Calls and texts still come through.</span></span></button>
+<a href="#" class="row" style="border-top:1px solid rgba(0,0,0,.06);min-height:52px"><div class="tx"><div class="tt" style="font-size:14px">{{apps}}</div></div><span style="width:7px;height:7px;border-right:1.6px solid #8a8a8a;border-top:1.6px solid #8a8a8a;transform:rotate(45deg);margin-right:6px"></span></a>
+</div>
+
+<div class="sec">Wake for</div>
+<div class="card">
+<div class="row"><div class="tx"><div class="tt">Calls and texts</div><div class="st">The phone network wakes it. Always on.</div></div><span class="sw" role="switch" aria-checked="true" aria-disabled="true" aria-label="Wake for calls and texts, always on"><span style="width:40px;height:22px;border-radius:11px;background:#a9bde8;display:flex;align-items:center;justify-content:flex-end;padding:0 3px;box-sizing:border-box"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="7" fill="#fff"/><path d="M4.8 6.5V5.4a2.2 2.2 0 0 1 4.4 0v1.1M4.3 6.5h5.4v3.6H4.3z" fill="none" stroke="#6f8cc9" stroke-width="1.1" stroke-linejoin="round"/></svg></span></span></div>
+<div class="row"><div class="tx"><div class="tt">Alarms</div><div class="st">Clock sets a wake-up time. Always on.</div></div><span class="sw" role="switch" aria-checked="true" aria-disabled="true" aria-label="Wake for alarms, always on"><span style="width:40px;height:22px;border-radius:11px;background:#a9bde8;display:flex;align-items:center;justify-content:flex-end;padding:0 3px;box-sizing:border-box"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="7" fill="#fff"/><path d="M4.8 6.5V5.4a2.2 2.2 0 0 1 4.4 0v1.1M4.3 6.5h5.4v3.6H4.3z" fill="none" stroke="#6f8cc9" stroke-width="1.1" stroke-linejoin="round"/></svg></span></span></div>
+<div class="row"><div class="tx"><div class="tt">Stay awake while charging</div><div class="st">The phone does not sleep while plugged in. Apps still pause when you leave them.</div></div><button class="sw" role="switch" aria-checked="{{charge.on}}" aria-label="Stay awake while charging" onClick="{{charge.toggle}}"><span style="width:40px;height:22px;border-radius:11px;box-sizing:border-box;border:1.5px solid {{charge.edge}};background:{{charge.bg}};display:flex;align-items:center;padding:0 3px;justify-content:{{charge.side}}"><span style="width:14px;height:14px;border-radius:50%;background:{{charge.knob}}"></span></span></button></div>
+</div>
+
+<div class="sec">Last night</div>
+<div class="card" style="padding:16px">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><span style="font-size:18px;font-weight:700">Asleep 7 h 40 min</span><span style="font-size:15px;font-weight:600;color:#128577">used 3 %</span></div>
+<div class="st">23:10 to 06:50 · woke 14 times</div>
+<div style="position:relative;width:100%;height:28px;margin-top:14px" role="img" aria-label="Asleep from 23:10 to 06:50, with 11 check-ins, 2 messages and 1 alarm">
+<div style="position:absolute;left:0;right:0;top:8px;height:12px;border-radius:6px;background:linear-gradient(90deg,#5b7fd6,#5340d2)"></div>
+<span class="tk" style="left:3.3%;background:#fff"></span><span class="tk" style="left:6.5%;background:#fff"></span><span class="tk" style="left:9.8%;background:#fff"></span><span class="tk" style="left:13%;background:#fff"></span><span class="tk" style="left:19.6%;background:#fff"></span><span class="tk" style="left:26.1%;background:#fff"></span><span class="tk" style="left:39.1%;background:#fff"></span><span class="tk" style="left:52.2%;background:#fff"></span><span class="tk" style="left:65.2%;background:#fff"></span><span class="tk" style="left:78.3%;background:#fff"></span><span class="tk" style="left:91.3%;background:#fff"></span>
+<span class="tk" style="left:43.5%;top:0;height:28px;width:3px;background:#27B9A4"></span><span class="tk" style="left:72.8%;top:0;height:28px;width:3px;background:#27B9A4"></span>
+<span class="tk" style="left:99.4%;top:0;height:28px;width:3px;background:#EE9127"></span>
+</div>
+<div style="position:relative;height:16px;margin-top:4px" aria-hidden="true"><span class="hr" style="left:0;transform:none">23:10</span><span class="hr" style="left:23.9%">01:00</span><span class="hr" style="left:50%">03:00</span><span class="hr" style="left:76.1%">05:00</span><span class="hr" style="right:0;left:auto;transform:none">06:50</span></div>
+<div style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:12px;font-size:13px;color:#2a2a2a">
+<span style="display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:3px;background:#5b7fd6"></span>Asleep</span>
+<span style="display:flex;align-items:center;gap:6px"><span style="width:3px;height:12px;background:#5b7fd6;box-shadow:0 0 0 1px #fff,0 0 0 2px #5b7fd6"></span>11 check-ins</span>
+<span style="display:flex;align-items:center;gap:6px"><span style="width:3px;height:12px;background:#27B9A4"></span>2 messages</span>
+<span style="display:flex;align-items:center;gap:6px"><span style="width:3px;height:12px;background:#EE9127"></span>1 alarm</span>
+</div>
+</div>
+
+<div class="sec">Kept awake right now</div>
+<div class="card">
+<div class="row"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true" style="flex:none"><circle cx="11" cy="11" r="8.5" fill="none" stroke="#128577" stroke-width="1.6"/><path d="M7.2 11.3l2.5 2.5 5-5.2" fill="none" stroke="#128577" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="tx"><div class="tt">Nothing</div><div class="st">The phone will sleep five seconds after the screen goes off.</div></div></div>
+<div style="padding:0 16px 14px 50px;font-size:13px;line-height:18px;color:#5d5d5d">A call, sound playing, the hotspot, navigation or an app set to “Always runs” would be listed here, each with a Stop button.</div>
+</div>
+</div>
+
+<div style="position:absolute;left:0;right:0;bottom:0;height:44px;background:linear-gradient(to bottom,rgba(243,243,243,0),#f3f3f3 70%);pointer-events:none"></div>
+<div style="position:absolute;bottom:9px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(27,27,27,.55)" aria-hidden="true"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { check: 'normal', charge: false };
+  }
+  renderVals() {
+    const s = this.state;
+    const pick = (id) => {
+      const on = s.check === id;
+      return { on: on, ring: on ? '#3d6fd6' : '#8a8a8a', dot: on ? 'block' : 'none', pick: () => this.setState({ check: id }) };
+    };
+    const on = s.charge;
+    return {
+      often: pick('often'), normal: pick('normal'), rare: pick('rare'), never: pick('never'),
+      apps: s.check === 'never' ? '3 apps set to “Wakes now and then” will wait' : '3 apps wake now and then: WhatsApp, Mail, Telegram',
+      charge: { on: on, bg: on ? '#3d6fd6' : '#ffffff', edge: on ? '#3d6fd6' : '#8a8a8a', knob: on ? '#ffffff' : '#5d5d5d',
+        side: on ? 'flex-end' : 'flex-start', toggle: () => this.setState({ charge: !on }) }
+    };
+  }
+}
+</script>
+</body>
+</html>

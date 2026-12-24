@@ -1,0 +1,33 @@
+/* KiteOS first-start setup (/usr/lib/kite/setup/kite-setup): a card on the
+   frosted login background, as the login screen. Over kite-ui.css; the
+   accent is the login screen's (/var/lib/kite/login-accent.css). */
+.kx-card { background-color: alpha(@kite_surface, 0.97); border-radius: 12px;
+           box-shadow: 0 16px 48px alpha(black, 0.28); border: 1px solid alpha(@theme_fg_color, 0.08); }
+.kx-side { background-color: alpha(@kite_accent, 0.07); border-radius: 12px 0 0 12px; }
+.kx-big-icon { color: @kite_accent; }
+.kx-title { font-size: 26px; font-weight: 600; }
+.kx-text { font-size: 14px; color: @kite_muted; }
+.kx-error { font-size: 14px; color: @kite_danger_text; }
+.kx-step { font-size: 12px; color: @kite_muted; font-weight: 600; letter-spacing: 0.04em; }
+.kx-dot { min-width: 8px; min-height: 8px; border-radius: 4px; background-color: alpha(@theme_fg_color, 0.18); }
+.kx-dot.on { background-color: @kite_accent; min-width: 22px; }
+.kx-bar { border-top: 1px solid @kite_line; }
+.kx-big-btn { min-width: 120px; min-height: 36px; }
+.kx-corner { color: white; font-size: 13px; }
+.kx-corner-btn { color: white; background: alpha(black, 0.52); border-radius: 6px; padding: 6px 10px;
+                 border: none; box-shadow: none; text-shadow: none; -gtk-icon-shadow: none; }
+.kx-corner-btn:hover { background: alpha(black, 0.60); }
+.kx-corner-btn:checked { background: alpha(black, 0.68); }
+.kx-corner-btn label, .kx-corner-btn image { color: white; }
+.kx-progress progress, .kx-progress trough { min-height: 6px; border-radius: 3px; }
+.kx-list { min-height: 0; }
+.kx-pick { padding: 0; }
+.kx-field-button { background-image: none; background-color: @kite_surface; border: 1px solid @kite_line;
+                   box-shadow: none; min-height: 32px; padding: 0 10px; }
+.kx-field-button:hover { background-color: @kite_fill; }
+.kx-tick { color: @theme_fg_color; }
+.kx-scroll { border-radius: 8px; }
+.kx-spin { min-width: 32px; min-height: 32px; }
+/* the login screen's accent, also where the GTK theme draws its own blue */
+switch:checked { background-color: @kite_accent; border-color: @kite_accent; }
+.kx-progress progress { background-color: @kite_accent; border-color: @kite_accent; }

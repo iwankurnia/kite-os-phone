@@ -1,0 +1,79 @@
+#!/bin/sh
+# kite-greeter-cage: show the KiteOS login screen full screen in cage, with
+# the computer's keyboard layout. greetd runs this as user _greetd
+# (/usr/share/kite/shell/greetd.toml).
+#
+#   kite-greeter-cage          start cage with kite-greeter
+#   kite-greeter-cage --print  print the environment and command, start nothing
+#   kite-greeter-cage --help
+#
+# The layout comes from /etc/default/keyboard (XKBMODEL, XKBLAYOUT,
+# XKBVARIANT, XKBOPTIONS), which is read, never run.
+
+KEYBOARD=${KITE_KEYBOARD_FILE:-/etc/default/keyboard}
+GREETER=/usr/lib/kite/shell/kite-greeter
+
+case ${1:-} in
+    -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --print|"") ;;
+    *) echo "kite-greeter-cage: unknown option $1 (see --help)" >&2; exit 2 ;;
+esac
+
+value() {   # value KEY: the last KEY="..." line of the keyboard file
+    sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*\"\{0,1\}\([A-Za-z0-9_,:().+-]*\)\"\{0,1\}[[:space:]]*\$/\1/p" \
+        "$KEYBOARD" 2>/dev/null | tail -n 1
+}
+
+for pair in MODEL:XKBMODEL LAYOUT:XKBLAYOUT VARIANT:XKBVARIANT OPTIONS:XKBOPTIONS; do
+    v=$(value "${pair#*:}")
+    if [ -n "$v" ]; then
+        export "XKB_DEFAULT_${pair%%:*}=$v"
+    fi
+done
+
+export XDG_SESSION_TYPE=wayland GDK_BACKEND=wayland NO_AT_BRIDGE=1
+# The login screen opens no files: GIO's local file access is enough, so the
+# gvfs daemons are not started for the greeter's account.
+export GIO_USE_VFS=local
+export GTK_THEME="${GTK_THEME:-Fluent-Light}"
+# From someone's desktop (or the boot picture) to the login page without a
+# black screen: the page's own background, person and a spinner, as the login
+# screen last kept them (kitelock/cover.py). kite-splash draws them where the
+# console would be until cage has the screen; cage (kite-cage) shows them until
+# the page has drawn, and fades one into the other; the page's "Welcome" picture
+# (KITE_COVER_LEAVE) too, when kite-greeter says so. After the computer has
+# started it is the boot splash's own look that is there already
+# (kite-boot-handover). Without the files, or with Debian's cage, nothing changes.
+COVERS=${KITE_COVER_DIR:-/var/cache/kite-cover}
+BOOT=${KITE_BOOT_RUN:-/run/kite}/boot-cover
+export KITE_COVER="$COVERS/login-%ux%u.cover" KITE_COVER_LEAVE="$COVERS/welcome-%ux%u.cover"
+# Not of somebody whose account is gone.
+if [ -f "$COVERS/person" ] && ! getent passwd -- "$(head -n 1 "$COVERS/person")" >/dev/null 2>&1; then
+    rm -f "$COVERS"/login-*.cover "$COVERS"/welcome-*.cover "$COVERS/index.json" "$COVERS/person"
+fi
+if [ -e "$BOOT" ] && [ ! -s "$BOOT" ]; then      # empty: not used yet, once after a start
+    KITE_COVER="$COVERS/boot-%ux%u.cover"
+    [ "${1:-}" = --print ] || echo used 2>/dev/null >"$BOOT" || true
+elif ! ls "$COVERS"/login-*.cover >/dev/null 2>&1; then
+    KITE_COVER="$COVERS/boot-%ux%u.cover"
+fi
+SPLASH=/usr/lib/kite/compositor/kite-splash
+
+if [ "${1:-}" = --print ]; then
+    env | grep '^XKB_DEFAULT_' | sort
+    echo "cage -s -d -- $GREETER"
+    exit 0
+fi
+# The console is cleared each time the screen changes hands. For that one frame:
+# the picture's average colour instead of black, and no text cursor.
+tone=$(sed -n 's/^\([0-9a-f]\{6\}\)$/\1/p' "$COVERS/tone" 2>/dev/null | head -n 1)
+if [ -n "$tone" ] && [ -t 1 ]; then
+    printf '\033]P0%s\033[?25l' "$tone"
+fi
+[ ! -x "$SPLASH" ] || "$SPLASH" "$KITE_COVER" </dev/null || true
+# What they say belongs in the journal (journalctl -t kite-greeter), not on
+# the console, which is seen when the login screen goes.
+if systemd-cat -t kite-greeter true 2>/dev/null; then
+    exec systemd-cat -t kite-greeter cage -s -d -- "$GREETER"
+fi
+exec cage -s -d -- "$GREETER"

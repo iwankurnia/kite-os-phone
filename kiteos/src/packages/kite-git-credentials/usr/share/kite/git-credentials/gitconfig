@@ -1,0 +1,13 @@
+# KiteOS: git signs in through Git Credential Manager (kite-git-credentials).
+# /etc/gitconfig includes this file. Do not change it here, an update writes it
+# again: settings in ~/.gitconfig are read later and win.
+[credential]
+	helper = /usr/bin/git-credential-manager
+	# the keyring that the login password unlocks (gnome-keyring)
+	credentialStore = secretservice
+	# Microsoft's sign-in broker needs Intune, Edge and GNOME; its library is
+	# not in the package. Azure Repos signs in with the browser instead.
+	msauthUseBroker = false
+# Azure Repos: one host, a sign-in per organisation (as GCM's own set-up has it)
+[credential "https://dev.azure.com"]
+	useHttpPath = true

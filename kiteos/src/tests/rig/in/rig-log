@@ -1,0 +1,13 @@
+#!/bin/bash
+# The session's log without the compositor's noise (extension lists, the
+# harmless "command/..._binding" lines, software-GL warnings):
+#   rig-log            the last 40 lines that matter
+#   rig-log PATTERN    lines matching PATTERN (grep -i -E), last 40
+#   rig-log -n 100 [PATTERN]
+set -u
+n=40
+if [ "${1:-}" = -n ]; then n=$2; shift 2; fi
+log=/home/kite/.local/state/kite/session.log
+[ -f "$log" ] || log=/tmp/rig/session.log
+grep -v -E 'Supported (EGL|GLES2)|extensions:|compound-option|MESA-LOADER|drmGetDevice|Failed to get DRM device|wlr_drm_lease|\.drirc|^(false|true)$|^$' "$log" \
+    | { if [ -n "${1:-}" ]; then grep -i -E -- "$1"; else cat; fi; } | cut -c1-300 | tail -n "$n"

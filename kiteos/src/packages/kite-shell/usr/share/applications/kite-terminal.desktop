@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+GenericName=Terminal Emulator
+Comment=Run commands in a window
+Exec=kite-terminal
+Icon=kite-terminal
+Terminal=false
+StartupNotify=true
+StartupWMClass=kite-terminal
+Categories=System;TerminalEmulator;
+Keywords=shell;prompt;command;console;
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New Window
+Exec=kite-terminal

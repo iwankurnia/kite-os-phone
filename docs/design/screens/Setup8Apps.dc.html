@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS phone: first start, Get some apps</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1b1b1b;text-decoration:none}
+.card{background:#fff;border:1px solid rgba(0,0,0,.06);border-radius:12px;overflow:hidden}
+.pri{position:absolute;left:24px;right:24px;bottom:34px;height:52px;border-radius:26px;background:#3d6fd6;color:#fff;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center}
+.skip{position:absolute;left:50%;bottom:98px;transform:translateX(-50%);height:44px;padding:0 20px;display:flex;align-items:center;white-space:nowrap;color:#2c5cd0;font-size:15px;font-weight:600}
+.ar{width:100%;min-height:64px;border:none;background:transparent;font:inherit;color:#1b1b1b;display:flex;align-items:center;gap:14px;padding:12px 14px 12px 16px;cursor:pointer;text-align:left;box-sizing:border-box}
+.ar+.ar{border-top:1px solid rgba(0,0,0,.06)}
+.tt{display:block;font-size:15px;font-weight:500}.st{display:block;font-size:13px;line-height:18px;color:#5d5d5d;margin-top:2px}
+.cb{width:22px;height:22px;border-radius:6px;box-sizing:border-box;flex:none;display:flex;align-items:center;justify-content:center}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;font-family:Inter,sans-serif;color:#1b1b1b;background:#f3f3f3">
+
+<div style="position:absolute;top:0;left:0;right:0;height:120px;overflow:hidden" aria-hidden="true">
+<img src="/_blob/fb2ad14a7c7b8b96f3214e577dc97019" alt="" style="position:absolute;left:-60px;top:-60px;width:510px;height:964px;object-fit:cover;filter:blur(40px) saturate(1.3)">
+<div style="position:absolute;inset:0;background:linear-gradient(to bottom,rgba(243,243,243,0),#f3f3f3)"></div>
+</div>
+
+<div style="position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;box-sizing:border-box;font-size:14px;font-weight:600">
+<span>10:24</span>
+<div style="position:absolute;left:50%;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#0b0b0b"></div>
+<div style="display:flex;align-items:center;gap:6px">
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h2v-2H2zM6 13h2V8H6zM10 13h2V5h-2zM14 13h1V2h-1z" fill="#1b1b1b"/></svg>
+<svg width="17" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#1b1b1b" stroke-width="1.7" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#1b1b1b"/></svg>
+<svg width="24" height="14" viewBox="0 0 24 14" aria-hidden="true"><rect x="1" y="1.5" width="19" height="11" rx="3" fill="none" stroke="#1b1b1b" stroke-width="1.4"/><rect x="3" y="3.5" width="12.5" height="7" rx="1.5" fill="#1b1b1b"/><rect x="21" y="5" width="2" height="4" rx="1" fill="#1b1b1b"/></svg>
+<span style="font-weight:500">82%</span>
+</div>
+</div>
+
+<div role="progressbar" aria-label="Step 8 of 10" aria-valuemin="1" aria-valuemax="10" aria-valuenow="8" style="position:absolute;top:44px;left:20px;right:20px;display:flex;gap:4px"><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:rgba(0,0,0,.12)"></span><span style="flex:1;height:4px;border-radius:2px;background:rgba(0,0,0,.12)"></span></div>
+
+<a href="Setup7Battery.dc.html" aria-label="Back to Battery first" style="position:absolute;left:16px;top:56px;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.72);border:1px solid rgba(0,0,0,.06);box-sizing:border-box;display:flex;align-items:center;justify-content:center;z-index:2"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10H4M9 4.5L3.5 10 9 15.5" fill="none" stroke="#1b1b1b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+
+<div style="position:absolute;top:112px;left:24px;right:24px">
+<h1 style="margin:0;font-size:28px;font-weight:700;line-height:1.15;color:#1b1b1b">Get some apps</h1>
+<p style="margin:8px 0 0;font-size:15px;line-height:21px;color:#4a4a4a">Pick a few to start with. App Centre has many more.</p>
+</div>
+
+<div class="card" role="group" aria-label="Apps to install" style="position:absolute;top:206px;left:24px;right:24px">
+<button class="ar" role="checkbox" aria-checked="{{brave.on}}" onClick="{{brave.toggle}}" style="opacity:{{brave.op}}"><img src="/_blob/a276f31b65d52c0a0238ae19f93fe05b" alt="" style="width:40px;height:40px;flex:none"><span style="flex:1;min-width:0"><span class="tt">Brave</span><span class="st">{{brave.sub}}</span></span><span class="cb" style="border:2px solid {{brave.edge}};background:{{brave.bg}}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7.3l2.6 2.6L11 4.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+<button class="ar" role="checkbox" aria-checked="{{wa.on}}" onClick="{{wa.toggle}}" style="opacity:{{wa.op}}"><img src="/_blob/126009b73a3d07d7716ffa8afcaf4407" alt="" style="width:40px;height:40px;flex:none"><span style="flex:1;min-width:0"><span class="tt">WhatsApp</span><span class="st">{{wa.sub}}</span></span><span class="cb" style="border:2px solid {{wa.edge}};background:{{wa.bg}}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7.3l2.6 2.6L11 4.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+<button class="ar" role="checkbox" aria-checked="{{tg.on}}" onClick="{{tg.toggle}}" style="opacity:{{tg.op}}"><img src="/_blob/becf02b9cb149affdbb892c6d616febb" alt="" style="width:40px;height:40px;flex:none"><span style="flex:1;min-width:0"><span class="tt">Telegram</span><span class="st">{{tg.sub}}</span></span><span class="cb" style="border:2px solid {{tg.edge}};background:{{tg.bg}}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7.3l2.6 2.6L11 4.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+<button class="ar" role="checkbox" aria-checked="{{notes.on}}" onClick="{{notes.toggle}}" style="opacity:{{notes.op}}"><img src="/_blob/ca703f959db2d32eec42ca3fea3d20ac" alt="" style="width:40px;height:40px;flex:none"><span style="flex:1;min-width:0"><span class="tt">KiteOS Notes</span><span class="st">{{notes.sub}}</span></span><span class="cb" style="border:2px solid {{notes.edge}};background:{{notes.bg}}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7.3l2.6 2.6L11 4.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+<button class="ar" role="checkbox" aria-checked="{{fw.on}}" onClick="{{fw.toggle}}" style="opacity:{{fw.op}}"><img src="/_blob/2bfd6ccb97b5a2d4cd3e62337c22a0ea" alt="" style="width:40px;height:40px;flex:none"><span style="flex:1;min-width:0"><span class="tt">KiteOS Firewall</span><span class="st">{{fw.sub}}</span></span><span class="cb" style="border:2px solid {{fw.edge}};background:{{fw.bg}}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7.3l2.6 2.6L11 4.5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+</div>
+
+<div style="position:absolute;top:546px;left:24px;right:24px;display:flex;gap:10px;font-size:13px;line-height:18px;color:#5d5d5d">
+<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" style="flex:none"><circle cx="9" cy="9" r="7.2" fill="none" stroke="#5d5d5d" stroke-width="1.4"/><path d="M9 8v4.4" stroke="#5d5d5d" stroke-width="1.5" stroke-linecap="round"/><circle cx="9" cy="5.6" r="1" fill="#5d5d5d"/></svg>
+<span>Phone, Messages, Camera, Music and more are already on your phone.</span>
+</div>
+
+<div aria-live="polite" style="position:absolute;top:604px;left:24px;right:24px;font-size:14px;line-height:20px;color:#2a2a2a"><span style="font-weight:600">{{total}}</span> {{totalNote}}</div>
+
+<a href="Setup9Updates.dc.html" class="skip">Skip</a>
+<a href="Setup9Updates.dc.html" class="pri">{{primary}}</a>
+<div style="position:absolute;bottom:9px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(27,27,27,.55)" aria-hidden="true"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { brave: true, wa: false, tg: false, notes: false, fw: false };
+  }
+  renderVals() {
+    const s = this.state;
+    const size = { brave: 236, wa: 4, tg: 68, notes: 22, fw: 3 };
+    const desc = { brave: 'Web browser', wa: 'Chats in Brave; calls ring only while Brave runs', tg: 'Chats and channels', notes: 'Pen and touch notebooks', fw: 'Which apps go online' };
+    const box = (id) => {
+      const on = s[id];
+      const blocked = id === 'wa' && !s.brave;
+      return {
+        on: on,
+        op: blocked ? '0.55' : '1',
+        sub: blocked ? 'Chats in Brave · adds Brave too' : desc[id] + ' · ' + size[id] + ' MB',
+        edge: on ? '#3d6fd6' : '#8a8a8a', bg: on ? '#3d6fd6' : '#ffffff',
+        toggle: () => {
+          if (blocked) { this.setState({ brave: true, wa: true }); return; }
+          if (id === 'brave' && on) { this.setState({ brave: false, wa: false }); return; }
+          const next = {}; next[id] = !on; this.setState(next);
+        }
+      };
+    };
+    let mb = 0, n = 0;
+    Object.keys(size).forEach((k) => { if (s[k]) { mb += size[k]; n += 1; } });
+    return {
+      brave: box('brave'), wa: box('wa'), tg: box('tg'), notes: box('notes'), fw: box('fw'),
+      total: n ? 'About ' + mb + ' MB. Downloads on Wi-Fi only.' : 'Nothing to download.',
+      totalNote: n ? 'Apps install in the background while you finish setting up.' : 'You can get apps later from App Centre.',
+      primary: n ? 'Install and continue' : 'Continue'
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,539 @@
+#!/usr/bin/python3
+"""The count of waiting updates, for the desktop's "Updates are ready"
+notification (kite-shell's kiteshell/updates.py reads it).
+
+  kite-updates-count                 count what apt can upgrade (after every
+                                     installation: DPkg::Post-Invoke)
+  kite-updates-count --after-update  the same, and start the KiteOS release
+                                     check when one is due (after every
+                                     package-list update: APT::Update::
+                                     Post-Invoke-Success, apt-daily's twice a
+                                     day, App Centre's, a terminal's)
+  kite-updates-count --release       the KiteOS release check itself
+                                     (kite-update --check --json) and
+                                     Flathub's (flatpak remote-ls --updates),
+                                     started detached by --after-update
+
+Both run from /etc/apt/apt.conf.d/60kite-updates, as root. The count only
+reads apt's cache (python3-apt, no lock, no network, about 0.2 s) and builds
+the installed packages' part in memory, so it never writes apt's own cache
+files while apt is busy; it never fails apt (every error is swallowed and
+said in one line). The release check needs the network (GitHub's release
+list, about 250 kB compressed), so the apt hook never runs it itself: it is
+started as a transient systemd unit (systemd-run --no-block) at most once in
+RELEASE_EVERY, never in Battery saver or on a metered connection, and ends
+within RELEASE_LIMIT seconds.
+
+Flathub's apps (owner, 2026-12-21) are asked about in the same check, and only
+when a Flatpak app is installed for everyone (App Centre installs them so):
+`flatpak remote-ls --system --updates` lists the newer commits Flathub has. Its
+answer is kept; every count afterwards (an apt run, kite-storage's Flatpak
+install, update or removal) drops what is no longer waiting by comparing it
+with the commits installed (`flatpak list`, local, about 0.1 s), so an update
+made in App Centre or a terminal leaves the list without asking Flathub
+again. Apps installed for one account only are not counted.
+
+/var/lib/kite/updates.json (readable by everyone, written atomically):
+
+  {"checked": 1766131200,           when apt was last counted
+   "count": 12, "security": 3,      waiting upgrades, and how many of them
+                                    are Debian security fixes (those install
+                                    by themselves on mains power)
+   "notable": ["Brave", "VS Code"], apps people know among them
+   "packages": [{"name": "brave-browser", "version": "1.101.67",
+                 "security": false}, ...],
+   "kiteos": {"state": "updates", "tag": "v2.5.4", "checked": 1766131200,
+              "packages": [["kite-shell", "2.1.65", "2.1.66"], ...]},
+   "flatpak": {"checked": 1766131200, when Flathub was last asked
+               "packages": [{"ref": "app/org.gimp.GIMP/x86_64/stable",
+                             "name": "GIMP", "version": "3.0.6",
+                             "commit": "9f1c...", "runtime": false}, ...]}}
+                                    (apps and runtimes; "error" when the
+                                    last asking failed, the list kept)
+
+Nothing at all happens outside an installed, running system (the ISO build's
+chroot, the installer's target, a container): the file would be wrong there.
+"""
+import fcntl
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+STATE = os.environ.get("KITE_UPDATES_STATE", "/var/lib/kite/updates.json")
+KITE_UPDATE = os.environ.get("KITE_UPDATE_BIN", "/usr/bin/kite-update")
+POWER_STATE = os.environ.get("KITE_POWER_STATE", "/run/kite/power")
+SYSTEMD = os.environ.get("KITE_SYSTEMD_DIR", "/run/systemd/system")
+SELF = os.path.realpath(__file__)
+RELEASE_EVERY = 20 * 3600       # seconds: about once a day (apt-daily runs twice)
+RELEASE_RETRY = 3600            # after a failed check, the next update may try again after an hour
+RELEASE_LIMIT = 240             # seconds the release check may take (KiteOS, then Flathub)
+KITE_UPDATE_LIMIT = 110         # seconds of it kite-update may take
+RELEASE_UNIT = "kite-release-check"
+# Apps people know by name, by their package (the rest are "updates").
+NOTABLE = (
+    ("brave-browser", "Brave"),
+    ("code", "VS Code"),
+    ("onlyoffice-desktopeditors", "ONLYOFFICE"),
+    ("google-cloud-cli", "Google Cloud CLI"),
+    ("google-cloud-sdk", "Google Cloud SDK"),
+    ("google-chrome-stable", "Google Chrome"),
+    ("firefox-esr", "Firefox"),
+    ("firefox", "Firefox"),
+    ("chromium", "Chromium"),
+    ("thunderbird", "Thunderbird"),
+    ("libreoffice-core", "LibreOffice"),
+)
+# NetworkManager's Metered: 1 yes, 3 guessed yes
+METERED = ("1", "3")
+FLATPAK = os.environ.get("KITE_FLATPAK_BIN", "/usr/bin/flatpak")
+FLATPAK_HOME = os.environ.get("KITE_FLATPAK_DIR", "/var/lib/flatpak")    # the system installation
+FLATPAK_LIMIT = 90              # seconds Flathub may take to answer
+FLATPAK_LOCAL_LIMIT = 30        # seconds `flatpak list` may take
+
+
+def warn(text):
+    print("kite-updates-count: %s" % text, file=sys.stderr, flush=True)
+
+
+# ------------------------------------------------------------- the count --
+
+def is_security(files):
+    """Does a version come from Debian's security archive? FILES: the
+    archives it is in, as dicts with origin, label, archive (the suite,
+    e.g. trixie-security or stable-security) and codename. The same test as
+    unattended-upgrades' Debian-Security patterns, which install it."""
+    for f in files:
+        if (f.get("origin") or "") != "Debian":
+            continue
+        if (f.get("label") == "Debian-Security" or (f.get("archive") or "").endswith("-security")
+                or (f.get("codename") or "").endswith("-security")):
+            return True
+    return False
+
+
+def read_apt(apt_pkg=None):
+    """[{name, old, version, security}] for every installed package whose
+    candidate is newer: what `apt list --upgradable` (App Centre's Updates
+    page) lists."""
+    if apt_pkg is None:
+        import apt_pkg                       # python3-apt (unattended-upgrades needs it)
+        apt_pkg.init()
+        # The installed packages' part of the cache is built in memory: never
+        # a write to /var/cache/apt/pkgcache.bin while apt itself is busy.
+        apt_pkg.config.set("Dir::Cache::pkgcache", "")
+    cache = apt_pkg.Cache(None)
+    deps = apt_pkg.DepCache(cache)
+    native = apt_pkg.config.find("APT::Architecture")
+    out = []
+    for pkg in cache.packages:
+        cur = pkg.current_ver
+        if cur is None:
+            continue
+        cand = deps.get_candidate_ver(pkg)
+        if cand is None or apt_pkg.version_compare(cand.ver_str, cur.ver_str) <= 0:
+            continue
+        files = [{"origin": pf.origin, "label": pf.label, "archive": pf.archive, "codename": pf.codename}
+                 for pf, _index in cand.file_list]
+        name = pkg.name if not native or pkg.architecture in (native, "all") else \
+            "%s:%s" % (pkg.name, pkg.architecture)
+        out.append({"name": name, "old": cur.ver_str, "version": cand.ver_str, "security": is_security(files)})
+    return out
+
+
+def notable(rows):
+    """The names people know among ROWS, once each, in NOTABLE's order."""
+    names = {r["name"].split(":")[0] for r in rows}
+    out = []
+    for pkg, label in NOTABLE:
+        if pkg in names and label not in out:
+            out.append(label)
+    return out
+
+
+def summarise(rows, now):
+    """The apt part of the state file."""
+    rows = sorted(rows, key=lambda r: r["name"])
+    return {"checked": int(now), "count": len(rows),
+            "security": sum(1 for r in rows if r["security"]),
+            "notable": notable(rows),
+            "packages": [{"name": r["name"], "version": r["version"], "security": bool(r["security"])}
+                         for r in rows]}
+
+
+# ------------------------------------------------------------- Flathub --
+
+def flatpak_apps_here(home=None):
+    """Is a Flatpak app installed for everyone? Only a look at a folder, so
+    a computer without Flatpak apps never starts flatpak at all."""
+    try:
+        return any(not n.startswith(".") for n in os.listdir(os.path.join(home or FLATPAK_HOME, "app")))
+    except OSError:
+        return False
+
+
+def flatpak_env():
+    return dict(os.environ, LC_ALL="C.UTF-8", LANGUAGE="")
+
+
+def parse_flatpak_updates(text):
+    """`flatpak remote-ls --updates --columns=ref,version,commit:f` ->
+    [{ref, version, commit, runtime}], once per ref."""
+    out, seen = [], set()
+    for line in text.splitlines():
+        f = line.split("\t")
+        if len(f) < 3 or f[0].count("/") != 3 or f[0] in seen:
+            continue
+        ref = f[0].strip()
+        seen.add(ref)
+        out.append({"ref": ref, "version": f[1].strip(), "commit": f[2].strip(),
+                    "runtime": not ref.startswith("app/")})
+    return out
+
+
+def parse_flatpak_list(text):
+    """`flatpak list --columns=ref,active:f` -> {ref: the commit installed}.
+    flatpak list prints a ref without its kind (ID/arch/branch), where
+    remote-ls prints app/ or runtime/ in front: such a ref is filed under
+    both, so either side looks it up by the full ref."""
+    out = {}
+    for line in text.splitlines():
+        f = line.split("\t")
+        if len(f) < 2:
+            continue
+        ref, commit = f[0].strip(), f[1].strip()
+        if ref.count("/") == 3:
+            out[ref] = commit
+        elif ref.count("/") == 2:
+            out.setdefault("app/" + ref, commit)
+            out.setdefault("runtime/" + ref, commit)
+    return out
+
+
+def same_commit(a, b):
+    """Commits compared as flatpak shows them (one side may be cut short)."""
+    n = min(len(a or ""), len(b or ""))
+    return n >= 8 and a[:n] == b[:n]
+
+
+def flatpak_name(ref, home=None):
+    """An app's name as Start shows it (its launcher's Name in Flatpak's
+    exports), else its ID's last part; "" for a runtime."""
+    if not ref.startswith("app/"):
+        return ""
+    app_id = ref.split("/")[1]
+    path = os.path.join(home or FLATPAK_HOME, "exports", "share", "applications", app_id + ".desktop")
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            group = ""
+            for line in f:
+                line = line.strip()
+                if line.startswith("["):
+                    group = line
+                elif group == "[Desktop Entry]" and line.startswith("Name="):
+                    return line[5:].strip() or app_id
+    except OSError:
+        pass
+    return app_id.rsplit(".", 1)[-1]
+
+
+def flatpak_run(args, timeout, run=subprocess.run):
+    """flatpak ARGS on the system installation -> its output; RuntimeError
+    with flatpak's own last line when it fails."""
+    try:
+        r = run([FLATPAK] + args, capture_output=True, text=True, timeout=timeout, env=flatpak_env(),
+                stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise RuntimeError("flatpak: %s" % e)
+    if r.returncode != 0:
+        said = ((r.stderr or "") + (r.stdout or "")).strip().splitlines()
+        raise RuntimeError(said[-1] if said else "flatpak %s failed (%d)" % (args[0], r.returncode))
+    return r.stdout or ""
+
+
+def read_flathub(run=subprocess.run):
+    """What Flathub (any system remote) has newer, asked over the network."""
+    return parse_flatpak_updates(flatpak_run(
+        ["remote-ls", "--system", "--updates", "--columns=ref,version,commit:f"], FLATPAK_LIMIT, run))
+
+
+def installed_commits(run=subprocess.run):
+    """{ref: commit} of everything installed for everyone (no network)."""
+    return parse_flatpak_list(flatpak_run(["list", "--system", "--columns=ref,active:f"], FLATPAK_LOCAL_LIMIT, run))
+
+
+def still_waiting(rows, installed):
+    """The rows whose ref is still installed at another commit than the
+    newer one: an update or a removal since Flathub was asked drops it."""
+    return [r for r in rows if r["ref"] in installed and not same_commit(installed[r["ref"]], r["commit"])]
+
+
+def flatpak_rows(part):
+    """The packages of a state file's flatpak part, checked."""
+    if not isinstance(part, dict):
+        return []
+    return [p for p in part.get("packages") or []
+            if isinstance(p, dict) and isinstance(p.get("ref"), str) and isinstance(p.get("commit"), str)]
+
+
+def flatpak_part(rows, checked, error=None, home=None):
+    """The state file's flatpak part: ROWS with the apps' names."""
+    rows = sorted(rows, key=lambda r: r["ref"])
+    part = {"checked": int(checked),
+            "packages": [{"ref": r["ref"], "name": flatpak_name(r["ref"], home), "version": r.get("version") or "",
+                          "commit": r["commit"], "runtime": bool(r.get("runtime"))} for r in rows]}
+    if error:
+        part["error"] = str(error)
+    return part
+
+
+def recount_flatpak(state, run=subprocess.run):
+    """STATE's flatpak part with what has been updated or removed since
+    Flathub was asked taken out (local only). None: leave it as it is."""
+    old = state.get("flatpak")
+    if not isinstance(old, dict):
+        return None
+    rows = flatpak_rows(old)
+    if not flatpak_apps_here():
+        new_rows = []
+    elif not rows:
+        return None
+    else:
+        try:
+            new_rows = still_waiting(rows, installed_commits(run))
+        except RuntimeError as e:
+            warn("could not read the Flatpak apps: %s" % e)
+            return None
+    if len(new_rows) == len(rows):
+        return None
+    part = dict(old)
+    part["packages"] = new_rows
+    return part
+
+
+# ------------------------------------------------------ the state file --
+
+def load(path=None):
+    try:
+        with open(path or STATE) as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save(data, path=None):
+    """Written to a new file that then takes the old one's place, so a
+    reader never sees half of it; readable by everyone (the desktop)."""
+    path = path or STATE
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".updates.", dir=folder)
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=1, sort_keys=True)
+            f.write("\n")
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def same(a, b):
+    """Equal apart from when they were checked (an unchanged count is not
+    written again, so the desktop is not woken for nothing)."""
+    strip = lambda d: {k: v for k, v in d.items() if k != "checked"}   # noqa: E731
+    return strip(a) == strip(b)
+
+
+class Locked:
+    """One writer at a time (the count and the release check): a lock on the
+    state file's folder, nothing left behind."""
+
+    def __init__(self, path=None):
+        self.folder = os.path.dirname(path or STATE)
+        self.fd = None
+
+    def __enter__(self):
+        os.makedirs(self.folder, exist_ok=True)
+        self.fd = os.open(self.folder, os.O_RDONLY)
+        fcntl.flock(self.fd, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *_exc):
+        os.close(self.fd)
+        return False
+
+
+def count(now=None, rows=None, path=None, run=subprocess.run):
+    """Count, and write the apt part (the KiteOS part kept, the Flathub part
+    without what has since been updated or removed). True when the file
+    changed."""
+    now = time.time() if now is None else now
+    rows = read_apt() if rows is None else rows
+    with Locked(path):
+        old = load(path)
+        new = dict(old)
+        new.update(summarise(rows, now))
+        fp = recount_flatpak(old, run)
+        if fp is not None:
+            new["flatpak"] = fp
+        if old and same(old, new):
+            return False
+        save(new, path)
+    return True
+
+
+# ------------------------------------------------- the KiteOS release --
+
+def release_due(state, now):
+    """Is a new look at the KiteOS releases due? Once in RELEASE_EVERY; after
+    a failed one, again after RELEASE_RETRY."""
+    k = state.get("kiteos")
+    if not isinstance(k, dict) or not isinstance(k.get("checked"), (int, float)):
+        return True
+    wait = RELEASE_RETRY if k.get("state") == "error" else RELEASE_EVERY
+    return now - k["checked"] >= wait or now < k["checked"]
+
+
+def power_mode(path=None):
+    try:
+        with open(path or POWER_STATE) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def metered():
+    """Is the connection metered (NetworkManager's own answer or its guess)?
+    False when it cannot tell."""
+    try:
+        r = subprocess.run(["busctl", "get-property", "org.freedesktop.NetworkManager",
+                            "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager", "Metered"],
+                           capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    parts = r.stdout.split()
+    return r.returncode == 0 and len(parts) == 2 and parts[1] in METERED
+
+
+def parse_release(text, rc):
+    """`kite-update --check --json` -> the state file's kiteos part (without
+    when): {state, tag, packages}; state "error" when it gave no answer."""
+    try:
+        r = json.loads(text.strip().splitlines()[-1]) if text.strip() else None
+    except ValueError:
+        r = None
+    if not isinstance(r, dict) or r.get("state") not in ("current", "updates", "building", "error"):
+        return {"state": "error", "tag": "", "packages": [],
+                "message": "kite-update gave no answer (exit status %d)" % rc}
+    out = {"state": r["state"], "tag": str(r.get("tag") or ""),
+           "packages": [list(p)[:3] for p in r.get("packages") or [] if isinstance(p, (list, tuple))]}
+    if r.get("message"):
+        out["message"] = str(r["message"])
+    return out
+
+
+def flathub_check(now, run=subprocess.run):
+    """Flathub's part, asked over the network; None without a Flatpak app
+    for everyone. A failure keeps the list it had, marked with the error."""
+    if not flatpak_apps_here():
+        return None
+    try:
+        rows = read_flathub(run)
+        # one more local look: an update made while Flathub was answering
+        return flatpak_part(still_waiting(rows, installed_commits(run)), now)
+    except RuntimeError as e:
+        return {"error": str(e)}
+
+
+def release_check(now=None, path=None, run=subprocess.run):
+    """kite-update --check --json and Flathub's updates, their answers
+    written into the state file."""
+    if power_mode() == "saving":
+        return False
+    if metered():
+        return False
+    try:
+        r = run([KITE_UPDATE, "--check", "--json"], capture_output=True, text=True, timeout=KITE_UPDATE_LIMIT)
+        part = parse_release(r.stdout, r.returncode)
+    except (OSError, subprocess.SubprocessError) as e:
+        part = {"state": "error", "tag": "", "packages": [], "message": str(e)}
+    when = int(time.time() if now is None else now)
+    part["checked"] = when
+    fp = flathub_check(when, run)
+    with Locked(path):
+        state = load(path)
+        state["kiteos"] = part
+        if fp is not None and "packages" in fp:
+            state["flatpak"] = fp
+        elif fp is not None:
+            kept = dict(state.get("flatpak")) if isinstance(state.get("flatpak"), dict) else \
+                {"checked": 0, "packages": []}
+            kept["error"] = fp["error"]
+            state["flatpak"] = kept
+        elif "flatpak" in state:
+            del state["flatpak"]                     # no Flatpak app any more
+        save(state, path)
+    return True
+
+
+def start_release_check(run=subprocess.run):
+    """Started apart from apt (a transient unit; apt does not wait for it):
+    low priority, ended after RELEASE_LIMIT seconds. A second start while
+    one runs is refused by systemd, which is what we want."""
+    try:
+        run(["systemd-run", "--no-block", "--quiet", "--collect", "--unit", RELEASE_UNIT,
+             "--description", "KiteOS: look for a newer KiteOS release",
+             "--property", "RuntimeMaxSec=%d" % RELEASE_LIMIT,
+             "--property", "Nice=10", "--property", "IOSchedulingClass=idle",
+             SELF, "--release"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+# ------------------------------------------------------------------ main --
+
+def booted():
+    """An installed, running system: systemd is the init, and this is not a
+    chroot (the ISO build, the installer's target)."""
+    if os.environ.get("KITE_UPDATES_FORCE"):
+        return True
+    if not os.path.isdir(SYSTEMD):
+        return False
+    try:
+        return subprocess.run(["ischroot"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=5).returncode != 0
+    except (OSError, subprocess.SubprocessError):
+        return True
+
+
+def main(args):
+    if args not in ([], ["--after-update"], ["--release"]):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    if not booted():
+        return 0
+    try:
+        if args == ["--release"]:
+            release_check()
+            return 0
+        count()
+        # Only as root (apt's hook): systemd-run would ask anyone else for a password.
+        if (args == ["--after-update"] and os.geteuid() == 0 and release_due(load(), time.time())
+                and power_mode() != "saving"):
+            start_release_check()
+    except Exception as e:                     # never fail apt
+        warn("%s: %s" % (type(e).__name__, e))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

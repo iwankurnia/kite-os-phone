@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS phone: Call in progress</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#fff;text-decoration:none}a:hover{color:#fff}
+.soft{border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.12);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+.cc{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:13px;line-height:18px}
+.cb{width:64px;height:64px;border-radius:50%;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;box-sizing:border-box}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;font-family:Inter,sans-serif;color:#fff;background:#16123a">
+<img src="/_blob/08b2b0c2de644dfc1aaac87e19edcdf4" alt="" style="position:absolute;inset:-60px;width:510px;height:964px;object-fit:cover;filter:blur(36px) saturate(1.3)">
+<div style="position:absolute;inset:0;background:rgba(10,12,30,.35)"></div>
+
+<div style="position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;box-sizing:border-box;font-size:14px;font-weight:600">
+<span>10:26</span>
+<div style="position:absolute;left:50%;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#000"></div>
+<div style="display:flex;align-items:center;gap:6px">
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h2v-2H2zM6 13h2V8H6zM10 13h2V5h-2zM14 13h1V2h-1z" fill="#fff"/></svg>
+<span style="font-weight:500">82%</span>
+</div>
+</div>
+
+<div style="position:absolute;top:72px;left:0;right:0;display:flex;flex-direction:column;align-items:center;text-align:center">
+<div style="font-size:14px;line-height:20px;color:rgba(255,255,255,.8)">Mobile · 0812 ···· 4417</div>
+<span style="margin-top:20px;width:104px;height:104px;border-radius:50%;background:linear-gradient(135deg,#E36FA9,#8C49CE);display:flex;align-items:center;justify-content:center;font-size:42px;font-weight:600">R</span>
+<div style="font-size:34px;line-height:40px;font-weight:600;margin-top:20px;letter-spacing:-.5px">Rina</div>
+<div role="timer" style="font-size:17px;line-height:22px;margin-top:4px;font-variant-numeric:tabular-nums;color:{{status.colour}}">{{status.text}}</div>
+<button class="soft" aria-label="Sound goes to Buds Pro. Change" style="margin-top:14px;height:36px;padding:0 14px;border-radius:18px;color:#fff;font:inherit;font-size:13px;font-weight:500;display:flex;align-items:center;gap:8px;cursor:pointer">
+<svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 11V9a6.5 6.5 0 0 1 13 0v2" fill="none" stroke="#fff" stroke-width="1.6"/><rect x="2" y="10" width="3.5" height="6" rx="1.4" fill="#fff"/><rect x="12.5" y="10" width="3.5" height="6" rx="1.4" fill="#fff"/></svg>Buds Pro</button>
+</div>
+
+<div style="position:absolute;top:430px;left:45px;width:300px;display:grid;grid-template-columns:repeat(3,100px);row-gap:22px">
+<div class="cc"><button class="cb" onClick="{{toggleMute}}" aria-label="Mute" aria-pressed="{{mute.on}}" style="background:{{mute.bg}};border:1px solid rgba(255,255,255,.16)"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="3" width="7" height="11" rx="3.5" fill="none" stroke="{{mute.fg}}" stroke-width="1.8"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="{{mute.fg}}" stroke-width="1.8" stroke-linecap="round"/><path d="M4 3l16 18" stroke="{{mute.fg}}" stroke-width="1.8" stroke-linecap="round" style="display:{{mute.slash}}"/></svg></button><span>Mute</span></div>
+<div class="cc"><button class="cb soft" aria-label="Keypad"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><g fill="#fff"><circle cx="5" cy="4" r="1.8"/><circle cx="11" cy="4" r="1.8"/><circle cx="17" cy="4" r="1.8"/><circle cx="5" cy="10" r="1.8"/><circle cx="11" cy="10" r="1.8"/><circle cx="17" cy="10" r="1.8"/><circle cx="5" cy="16" r="1.8"/><circle cx="11" cy="16" r="1.8"/><circle cx="17" cy="16" r="1.8"/><circle cx="11" cy="21" r="1.5"/></g></svg></button><span>Keypad</span></div>
+<div class="cc"><button class="cb soft" aria-label="Speaker"><svg width="24" height="24" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7.5h3l4-3.5v12l-4-3.5H3z" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/><path d="M13.5 7a4 4 0 0 1 0 6M15.8 4.8a7 7 0 0 1 0 10.4" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg></button><span>Speaker</span></div>
+<div class="cc"><button class="cb soft" aria-label="Add call"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="3.6" fill="none" stroke="#fff" stroke-width="1.8"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><path d="M19 7v6M16 10h6" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg></button><span>Add call</span></div>
+<div class="cc"><button class="cb" onClick="{{toggleHold}}" aria-label="Hold" aria-pressed="{{hold.on}}" style="background:{{hold.bg}};border:1px solid rgba(255,255,255,.16)"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect x="5" y="4" width="4" height="14" rx="1.3" fill="{{hold.fg}}"/><rect x="13" y="4" width="4" height="14" rx="1.3" fill="{{hold.fg}}"/></svg></button><span>Hold</span></div>
+<div class="cc"><button class="cb soft" aria-label="Take a note in Notes"><img src="/_blob/ca703f959db2d32eec42ca3fea3d20ac" alt="" style="width:28px;height:28px"></button><span>Note</span></div>
+</div>
+
+<div style="position:absolute;bottom:72px;left:0;right:0;display:flex;justify-content:center">
+<div style="display:flex;flex-direction:column;align-items:center;gap:10px;font-size:13px">
+<a href="PhoneApp.dc.html" aria-label="End call" style="width:72px;height:72px;border-radius:50%;background:#d13438;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(209,52,56,.45)"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true" style="transform:rotate(135deg)"><path d="M10.2 4.5l2.4 5.4-2.6 2a14 14 0 0 0 8 8l2-2.6 5.4 2.4-.8 4.2c-.2 1-1.1 1.6-2.1 1.5C12.7 24.6 5.4 17.3 4.6 7.5c-.1-1 .6-1.9 1.5-2.1z" fill="#fff"/></svg></a>
+<span>End call</span>
+</div>
+</div>
+
+<div style="position:absolute;bottom:9px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(255,255,255,.7)" aria-hidden="true"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { mute: false, hold: false };
+  }
+  renderVals() {
+    const t = (on) => ({ on: on, bg: on ? '#fff' : 'rgba(255,255,255,.12)', fg: on ? '#1b1b1b' : '#fff' });
+    const mute = t(this.state.mute);
+    mute.slash = this.state.mute ? 'inline' : 'none';
+    return {
+      mute: mute,
+      hold: t(this.state.hold),
+      status: this.state.hold ? { text: 'On hold · 02:14', colour: '#ffd27a' } : { text: '02:14', colour: 'rgba(255,255,255,.85)' },
+      toggleMute: () => this.setState({ mute: !this.state.mute }),
+      toggleHold: () => this.setState({ hold: !this.state.hold })
+    };
+  }
+}
+</script>
+</body>
+</html>

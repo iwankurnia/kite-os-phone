@@ -1,0 +1,60 @@
+#!/usr/bin/python3
+"""kite-firewall-watch: note what the KiteOS firewall blocks.
+
+Runs as root (kite-firewall-watch.service), only while the firewall is on
+(kite-firewall-helper starts and stops it). It sleeps in a read of the
+kernel log (/dev/kmsg) and wakes only when the kernel writes a line; for a
+line of the firewall's (a dropped connection, logged at most 6 a minute,
+broadcast and multicast never) it finds the program listening on that port
+and writes the entry to /run/kite/firewall/blocked.json, which the Firewall
+app and its notifier (kite-firewall-notify, in the desktop session) read.
+
+Cost: nothing while nothing is blocked (no timer); a read of /proc per
+blocked connection, at most 6 a minute.
+"""
+import errno
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+from kitefirewall import blocked, config  # noqa: E402
+
+KMSG = "/dev/kmsg"
+
+
+def handle(line, data):
+    event = blocked.parse_log(line)
+    if event is None:
+        return False
+    blocked.record(data, event, blocked.listener(event["proto"], event["port"]))
+    config.write_json(config.BLOCKED, data)
+    return True
+
+
+def main():
+    if os.geteuid() != 0:
+        print("kite-firewall-watch: run as root", file=sys.stderr)
+        return 4
+    data = blocked.load()
+    fd = os.open(KMSG, os.O_RDONLY)
+    os.lseek(fd, 0, os.SEEK_END)            # only what is logged from now on
+    while True:
+        try:
+            raw = os.read(fd, 8192)
+        except OSError as e:
+            if e.errno == errno.EPIPE:      # lines were overwritten before we read them
+                continue
+            if e.errno == errno.EINTR:
+                continue
+            raise
+        if not raw:
+            continue
+        try:
+            handle(raw.decode("utf-8", "replace"), data)
+        except Exception as e:              # one odd line never stops the watcher
+            print("kite-firewall-watch: %s" % e, file=sys.stderr)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

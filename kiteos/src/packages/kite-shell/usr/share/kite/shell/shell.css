@@ -1,0 +1,997 @@
+/* The KiteOS shell's look: the taskbar and its pop-ups (calendar, quick
+ * settings), loaded by kite-shell at application priority.
+ *
+ * The design language is in docs/DESKTOP2.md. Every colour comes from the
+ * theme (kite-accent recolours Fluent-Light from the wallpaper) or is named
+ * here, so dark mode (kite-dark.css + shell-dark.css, kitetheme.py) only
+ * points the names at its palette: the accent is @theme_selected_bg_color. Buttons
+ * and highlights are rounded rectangles, never pills (the bar's app buttons
+ * 40 x 36 with 5 px corners, its other buttons 32 px high with 4 px; A2-30), menus
+ * 8 px, cards and pop-ups 8 px with a 1 px @borders line,
+ * motion is 120 ms or less.
+ */
+
+@define-color shell_surface @theme_bg_color;
+@define-color shell_muted alpha(@theme_fg_color, 0.62);
+@define-color shell_quiet alpha(@theme_fg_color, 0.55);
+@define-color shell_fill alpha(@theme_fg_color, 0.06);
+@define-color shell_fill_hover alpha(@theme_fg_color, 0.10);
+@define-color shell_fill_active alpha(@theme_fg_color, 0.16);
+@define-color shell_accent @theme_selected_bg_color;
+@define-color shell_on_accent @theme_selected_fg_color;
+/* Named for dark mode (shell-dark.css gives them its own values): the bar
+ * itself (a step under the cards in dark mode), the quick-settings tiles,
+ * a slider's disc, and the one soft shadow under every card. */
+/* The bar is frosted: this tint over the compositor's blur of what is behind
+ * it ([blur] in wayfire.ini), light here, dark in shell-dark.css. */
+@define-color shell_bar alpha(@theme_bg_color, 0.85);
+@define-color shell_statusbar alpha(@theme_bg_color, 0.85);   /* the tablet layout's status bar: as the taskbar (owner tried 70 %) */
+/* Its glass edge: a faint line along the top that parts it from what is
+ * above, and a bright hair line just under it where light catches the
+ * glass (shell-dark.css: a lighter line, a fainter shine). */
+@define-color shell_bar_edge alpha(black, 0.08);
+@define-color shell_bar_shine alpha(white, 0.70);
+/* The pop-ups (quick settings, the calendar and its notifications, the bar's
+ * overflow lists) are frosted the same way (owner, 2026-12-12): their own
+ * colour as an 85 % tint over the compositor's blur, and the same glass edge
+ * all round (dark mode: shell-dark.css). notify.css names them again for the
+ * notification cards. */
+@define-color shell_glass alpha(@shell_surface, 0.85);
+@define-color shell_glass_edge alpha(black, 0.08);
+@define-color shell_glass_shine alpha(white, 0.70);
+@define-color shell_tile @theme_base_color;
+@define-color shell_tile_bottom shade(@theme_base_color, 0.97);
+@define-color shell_thumb @theme_base_color;
+@define-color shell_shadow alpha(black, 0.14);
+@define-color shell_shadow_near alpha(black, 0.08);
+
+/* ---------------------------------------------------------------- the bar */
+
+/* The window is see-through (the hidden bar of auto-hide is an invisible
+ * strip along the edge); the bar's box carries the colour. */
+window.kite-panel {
+    background-color: transparent;
+    color: @theme_fg_color;
+    font-family: Inter, sans-serif;
+    font-size: 9.5pt;
+}
+window.kite-panel .panel-bar {
+    background-color: @shell_bar;
+    border-top: 1px solid @shell_bar_edge;
+    box-shadow: inset 0 1px @shell_bar_shine;
+    /* The theme clips backgrounds to the padding box, which left the
+     * see-through border line over whatever is behind the taskbar (the
+     * wallpaper as a coloured gap between a window and the bar). */
+    background-clip: border-box;
+    /* none: the bar's middle is the screen's (the centred group), the
+     * Show desktop sliver ends it, left alignment adds its own 8 px */
+    padding: 0;
+}
+
+/* Every button on the bar: no frame, a soft rounded rectangle under the pointer. */
+window.kite-panel button {
+    min-height: 32px;
+    min-width: 32px;
+    margin: 0;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    box-shadow: none;
+    outline: none;
+    text-shadow: none;
+    -gtk-icon-shadow: none;
+    background-image: none;
+    background-color: transparent;
+    color: @theme_fg_color;
+    transition: background-color 120ms ease-out;
+}
+/* As subtle as Windows 11's (owner, 2026-12-01): a light see-through fill of
+ * the text colour, 6 % under the pointer, 9 % for what is open or active. */
+window.kite-panel button:hover { background-color: alpha(@theme_fg_color, 0.06); }
+window.kite-panel button.open,
+window.kite-panel button:checked { background-color: alpha(@theme_fg_color, 0.09); }
+window.kite-panel button:active { background-color: alpha(@theme_fg_color, 0.12); }
+
+/* The centred group: Start, Task view and the apps are all the same button,
+ * 40 x 36 with a 24 px coloured icon (and, for apps, a mark under it). */
+window.kite-panel .panel-group button.task { min-width: 40px; min-height: 36px; border-radius: 5px; }
+window.kite-panel button.task.focused { background-color: alpha(@theme_fg_color, 0.09); }
+window.kite-panel button.task.focused:hover { background-color: alpha(@theme_fg_color, 0.11); }
+/* Under an open app a short rounded grey line (16 px); under the active one
+ * the accent, a little longer (20 px), as in Windows 11. An app whose windows
+ * are all on other desktops (kite-shell taskbar_all_desktops) has a shorter,
+ * fainter grey line (6 px): open, but not here. */
+window.kite-panel button.task .mark {
+    min-width: 0;
+    min-height: 3px;
+    margin-bottom: 1px;
+    border-radius: 2px;
+    background-color: transparent;
+    transition: min-width 120ms ease-out, background-color 120ms ease-out;
+}
+window.kite-panel button.task.running .mark { min-width: 16px; background-color: alpha(@theme_fg_color, 0.45); }
+window.kite-panel button.task.elsewhere .mark { min-width: 6px; background-color: alpha(@theme_fg_color, 0.28); }
+window.kite-panel button.task.focused .mark { min-width: 20px; background-color: @shell_accent; }
+/* "…" (Windows 11's taskbar overflow): the same 40 x 36 button; its mark
+ * shows that apps in its card are running. It is never the focused one
+ * (the focused app always has a place on the bar), so no fill of its own. */
+window.kite-panel button.task.more.focused { background-color: transparent; }
+window.kite-panel button.task.more.focused:hover { background-color: alpha(@theme_fg_color, 0.06); }
+window.kite-panel button.task.more.focused .mark { min-width: 16px; background-color: alpha(@theme_fg_color, 0.45); }
+
+/* The overflow card: the apps that did not fit, the bar's own buttons in
+ * rows of six. */
+.kite-popup-card.kite-taskbar-more { padding: 8px; }
+.kite-taskbar-more button.task {
+    min-width: 40px;
+    min-height: 36px;
+    margin: 0;
+    padding: 0;
+    border: none;
+    border-radius: 5px;
+    box-shadow: none;
+    background-image: none;
+    background-color: transparent;
+    color: @theme_fg_color;
+    transition: background-color 120ms ease-out;
+}
+.kite-taskbar-more button.task:hover { background-color: alpha(@theme_fg_color, 0.06); }
+.kite-taskbar-more button.task:active { background-color: alpha(@theme_fg_color, 0.12); }
+.kite-taskbar-more button.task.focused { background-color: alpha(@theme_fg_color, 0.09); }
+.kite-taskbar-more button.task .mark {
+    min-width: 0;
+    min-height: 3px;
+    margin-bottom: 1px;
+    border-radius: 2px;
+    background-color: transparent;
+}
+.kite-taskbar-more button.task.running .mark { min-width: 16px; background-color: alpha(@theme_fg_color, 0.45); }
+.kite-taskbar-more button.task.elsewhere .mark { min-width: 6px; background-color: alpha(@theme_fg_color, 0.28); }
+.kite-taskbar-more button.task.focused .mark { min-width: 20px; background-color: @shell_accent; }
+
+/* The right end: tray (inline icons or a chevron), the quick-settings button
+ * and the clock, three units with even gaps, all 32 px high. */
+window.kite-panel .panel-right { margin-left: 8px; margin-right: 2px; }
+window.kite-panel button.tray-item { min-width: 32px; }
+window.kite-panel button.tray-more { min-width: 28px; }
+/* "Your screen is being shared" (kiteshell/screenshare.py): a red screen at the
+ * front of the tray, as wide as a tray icon's button; the badge's red. */
+window.kite-panel .screen-share image { margin: 0 8px; color: #e0323b; }
+window.kite-statusbar .screen-share image { margin: 0 5px; color: #e0323b; }
+/* The microphone and the camera in use (kiteshell/privacy.py): beside it, the
+ * same red, buttons (a click lists the apps) as wide as the tray's icons. */
+window.kite-panel button.privacy-sign image,
+window.kite-statusbar button.privacy-sign image { color: #e0323b; }
+window.kite-panel button.quick { padding: 0 12px; }
+window.kite-panel button.layout { padding: 0 8px; font-size: 9pt; }
+/* The keyboard button, the very left of the bar while the on-screen keyboard is switched
+ * on (kiteshell/panel.py): as big as an app's button (40 x 36); shaded like a pressed
+ * button while the keyboard is up, so it reads as "tap to close". */
+window.kite-panel button.hide-keyboard { min-width: 40px; min-height: 36px; border-radius: 5px; }
+window.kite-panel button.hide-keyboard.keyboard-up { background-color: alpha(@theme_fg_color, 0.09); }
+window.kite-panel button.clock { padding: 0 10px; }
+window.kite-panel .clock-time { font-size: 9pt; font-weight: 600; }
+window.kite-panel .clock-date { font-size: 8.5pt; color: @shell_muted; }
+/* the phone link's response time beside its icon in the quick-settings pill (kiteshell/phonelink.py) */
+window.kite-panel .phone-speed { font-size: 8.5pt; font-weight: 600; margin-left: -4px; }
+/* the charge beside the battery's icon (Settings > Battery > Show battery percentage), here and on the status bar */
+window.kite-panel .battery-percentage { font-size: 8.5pt; font-weight: 600; margin-left: -4px; }
+window.kite-statusbar .battery-percentage { font-weight: 600; margin-left: -4px; }
+/* The bell beside the time and date, in the same button; the count of new
+ * notifications on an accent badge at its top right. The bell's box is the
+ * button's full 32 px, with the 16 px icon centred in it (kiteshell/panel.py):
+ * centred on the two lines, and the badge, an overlay at the box's top right,
+ * overlaps only the icon's corner and never moves it. */
+window.kite-panel .clock-bell { min-width: 24px; min-height: 32px; }
+window.kite-panel .clock-badge {
+    min-width: 12px;
+    min-height: 12px;
+    padding: 0 2px;
+    border-radius: 999px;
+    background-color: #e0323b;
+    color: white;
+    font-size: 6.5pt;
+    font-weight: 700;
+}
+
+/* Show desktop (Windows 11): an 8 px sliver at the screen's right edge, the
+ * bar's full height, a faint line on its left, a light fill under the
+ * pointer. With the 2 px before it, the clock keeps its 10 px inset. */
+window.kite-panel button.show-desktop {
+    min-width: 7px;
+    min-height: 0;
+    border-radius: 0;
+    border-left: 1px solid alpha(@theme_fg_color, 0.16);
+}
+window.kite-panel button.show-desktop:hover { background-color: alpha(@theme_fg_color, 0.08); }
+window.kite-panel button.show-desktop:active { background-color: alpha(@theme_fg_color, 0.14); }
+
+/* The card with the tray icons when there are more than three. */
+.kite-popup-card.kite-tray { padding: 8px; }
+.kite-tray button.tray-item {
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    box-shadow: none;
+    background-image: none;
+    background-color: transparent;
+    color: @theme_fg_color;
+    transition: background-color 120ms ease-out;
+}
+.kite-tray button.tray-item:hover { background-color: @shell_fill_hover; }
+.kite-tray button.tray-item:active { background-color: @shell_fill_active; }
+
+/* The card of the microphone or camera in use: a title, the apps with their
+ * icons, and for the microphone "Sound settings" (kiteshell/privacy.py). */
+.kite-popup-card.kite-privacy { padding: 12px 8px 8px; min-width: 248px; }
+.kite-privacy .privacy-title { padding: 0 8px 6px; font-size: 11pt; font-weight: 600; }
+.kite-privacy .privacy-row { min-height: 40px; padding: 0 8px; }
+.kite-privacy .privacy-app { font-size: 10pt; }
+.kite-privacy button.link-row {
+    min-height: 36px;
+    padding: 0 8px;
+    margin-top: 4px;
+    border: none;
+    border-radius: 4px;
+    box-shadow: none;
+    background-image: none;
+    background-color: transparent;
+    color: @shell_accent;
+}
+.kite-privacy button.link-row:hover { background-color: alpha(@theme_fg_color, 0.05); }
+.kite-privacy button.link-row:active { background-color: alpha(@theme_fg_color, 0.09); }
+
+/* The small lists the bar opens: an app's windows, its right-click menu,
+ * a tray icon's menu. */
+menu.kite-menu {
+    padding: 6px;
+    border-radius: 8px;
+    border: 1px solid @borders;
+    background-color: @shell_surface;
+    font-family: Inter, sans-serif;
+}
+menu.kite-menu menuitem {
+    min-height: 30px;
+    padding: 0 12px;
+    border-radius: 4px;
+    color: @theme_fg_color;
+}
+menu.kite-menu menuitem:hover { background-color: @shell_fill_hover; color: @theme_fg_color; }
+menu.kite-menu menuitem.current label { font-weight: 600; color: @shell_accent; }
+menu.kite-menu menuitem:disabled { color: alpha(@theme_fg_color, 0.38); }
+menu.kite-menu separator { margin: 4px 8px; min-height: 1px; background-color: @borders; }
+/* The menus' own pop-up windows: 8 px corners and the soft shadow of every
+ * card (no square patches outside the rounded menu: A2-15). */
+window.kite-menu-window decoration {
+    border-radius: 8px;
+    box-shadow: 0 8px 24px @shell_shadow, 0 2px 6px @shell_shadow_near;
+}
+
+/* ---------------------------------------------------------------- pop-ups */
+
+window.kite-popup-window { background: transparent; }
+
+.kite-popup-card {
+    padding: 16px;
+    border-radius: 8px;
+    border: 1px solid @shell_glass_edge;
+    background-color: @shell_glass;
+    color: @theme_fg_color;
+    font-family: Inter, sans-serif;
+    font-size: 10pt;
+}
+.kite-popup-card .kite-line { min-height: 1px; background-color: @borders; }
+
+/* Buttons and rows (rounded rectangles) inside the cards. */
+.kite-popup-card button.round,
+.kite-popup-card .tile button,
+.kite-popup-card button.menu-row,
+popover.kite-popover button.menu-row {
+    border: none;
+    box-shadow: none;
+    outline: none;
+    text-shadow: none;
+    -gtk-icon-shadow: none;
+    background-image: none;
+    border-radius: 4px;
+    color: @theme_fg_color;
+    transition: background-color 120ms ease-out;
+}
+.kite-popup-card button.round {
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    background-color: @shell_fill;
+}
+.kite-popup-card button.round:hover { background-color: @shell_fill_hover; }
+.kite-popup-card button.round:active { background-color: @shell_fill_active; }
+.kite-popup-card .round-space { min-width: 32px; min-height: 32px; }
+
+popover.kite-popover {
+    padding: 6px;
+    border-radius: 8px;
+    border: 1px solid @borders;
+    box-shadow: none;
+    background-color: @shell_surface;
+    font-family: Inter, sans-serif;
+}
+popover.kite-popover button.menu-row {
+    min-height: 32px;
+    min-width: 132px;
+    border-radius: 4px;
+    padding: 0 12px;
+    background-color: transparent;
+}
+popover.kite-popover button.menu-row:hover { background-color: @shell_fill_hover; }
+popover.kite-popover button.menu-row:active { background-color: @shell_fill_active; }
+
+/* ---------------------------------------------------------------- quick settings */
+
+/* After Windows 11's (owner, 2026-12-02): 356 px wide with the border (wider, owner 2026-12-04)
+ * (QUICK_WIDTH in quick.py); Windows 11's roomy inside (owner, 2026-12-09):
+ * everything 20 px in from the card's edges, tiles 96 x 44 three a row and
+ * 12 px apart, the label under them (two centred lines when needed); thin
+ * sliders with a round thumb, both tracks the same length; a footer strip.
+ * The slider and footer glyphs line up on the same 20 px edges as the tiles.
+ * The Wi-Fi and Bluetooth choosers slide in inside the same card. While something plays, a now-playing card sits
+ * 12 px above it (two cards in one pop-up, as the calendar's). */
+.kite-popup-card.kite-stack.kite-quick { min-width: 0; }
+.kite-quick .quick-main { padding: 0; }
+.kite-quick .quick-tiles { padding: 20px 20px 16px; }
+.kite-quick .quick-line { min-height: 1px; background-color: alpha(@theme_fg_color, 0.08); }
+/* 14 px on the left (the 32 px icon cell puts its glyph 6 px further in, so
+ * 20 px from the edge), 20 px on the right (the output button has no padding
+ * of its own). */
+.kite-quick .quick-sliders { padding: 16px 20px 16px 14px; }
+.kite-quick .quick-foot {
+    /* the battery button's 6 px and the 32 px buttons' 7 px round an 18 px
+     * glyph put the glyphs 20 px in */
+    padding: 8px 13px 8px 14px;
+    border-top: 1px solid @borders;
+    border-radius: 0 0 12px 12px;
+    background-color: alpha(@theme_fg_color, 0.045);
+}
+
+/* Tiles: off = light neutral fill with a hairline; on = the accent. */
+/* 96 x 44 (owner, 2026-12-09); a 5 px radius
+ * (owner, 2026-12-09). */
+.kite-quick .tile-face {
+    min-height: 42px;           /* 44 with the border */
+    min-width: 94px;            /* 96 with the border: (356 - 2 - 2 x 20 - 2 x 12) / 3 */
+    border-radius: 5px;
+    border: 1px solid alpha(@theme_fg_color, 0.12);
+    /* a little depth, never glossy: white to about #F7F7F7 */
+    background-color: @shell_tile;
+    background-image: linear-gradient(to bottom, @shell_tile, @shell_tile_bottom);
+    transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+.kite-quick .tile-face button {
+    min-height: 42px;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    box-shadow: none;
+    background-image: none;
+    background-color: transparent;
+    color: @theme_fg_color;
+}
+.kite-quick .tile-face.split button.tile-main { border-radius: 4px 0 0 4px; }
+.kite-quick .tile-face button.tile-more { min-width: 30px; border-radius: 0 4px 4px 0; }
+.kite-quick .tile-face button:hover { background-color: alpha(@theme_fg_color, 0.04); }
+.kite-quick .tile-face button:active { background-color: alpha(@theme_fg_color, 0.08); }
+/* On: 6 % lighter at the top than at the bottom, a 1 px light line inside the top. */
+.kite-quick .tile-face.on {
+    border-color: shade(@shell_accent, 0.94);
+    background-color: @shell_accent;
+    background-image: linear-gradient(to bottom, shade(@shell_accent, 1.06), @shell_accent);
+    box-shadow: inset 0 1px alpha(white, 0.12);
+}
+.kite-quick .tile-face.on button,
+.kite-quick .tile-face.on image { color: @shell_on_accent; }
+.kite-quick .tile-face.on button:hover { background-color: alpha(black, 0.07); }
+.kite-quick .tile-face.on button:active { background-color: alpha(black, 0.13); }
+.kite-quick .tile .tile-title { font-size: 9pt; }
+.kite-quick button.output-button { min-height: 32px; padding: 0 6px; }
+
+/* Sliders: a 4 px track, accent on the left; a 20 px round thumb, a white
+ * ring round an accent centre that grows a little under the pointer. */
+.kite-quick .slider-icon { min-width: 32px; min-height: 32px; }
+.kite-quick button.slider-button {
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    box-shadow: none;
+    background-image: none;
+    background-color: transparent;
+    color: @theme_fg_color;
+}
+.kite-quick button.slider-button:hover { background-color: alpha(@theme_fg_color, 0.06); }
+.kite-quick scale { padding: 6px 10px; }
+.kite-quick scale.horizontal trough {
+    min-height: 4px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: 999px;
+    box-shadow: none;
+    background-image: none;
+    background-color: alpha(@theme_fg_color, 0.22);
+}
+.kite-quick scale.horizontal highlight {
+    min-height: 4px;
+    margin: 0;
+    border: none;
+    border-radius: 999px;
+    background-image: none;
+    background-color: @shell_accent;
+}
+.kite-quick scale.horizontal slider {
+    /* as kite-ui.css: a 20 px white disc, an accent dot that grows under the pointer */
+    min-width: 12px;
+    min-height: 12px;
+    margin: -8px;
+    border-radius: 999px;
+    border: 4px solid @shell_thumb;
+    outline: none;
+    box-shadow: 0 0 0 1px alpha(@theme_fg_color, 0.16), 0 1px 2px alpha(black, 0.10);
+    background-image: none;
+    background-color: @shell_accent;
+    transition: border-width 100ms ease-out;
+}
+.kite-quick scale.horizontal slider:hover { min-width: 14px; min-height: 14px; border-width: 3px; }
+.kite-quick scale.horizontal slider:active { min-width: 16px; min-height: 16px; border-width: 2px; }
+
+/* The footer: battery left, three 32 x 32 buttons right. */
+.kite-quick .quick-value { font-size: 9pt; }
+.kite-quick button.foot-button {
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    box-shadow: none;
+    background-image: none;
+    background-color: transparent;
+    color: @theme_fg_color;
+    transition: background-color 120ms ease-out;
+}
+.kite-quick button.foot-button:hover { background-color: alpha(@theme_fg_color, 0.06); }
+.kite-quick button.foot-button:active { background-color: alpha(@theme_fg_color, 0.10); }
+
+/* The choosers (Wi-Fi, Bluetooth). */
+.kite-quick .chooser { padding: 12px 12px 8px; }
+/* the switch sits 22 px from the card's edge (12 + 10), not 16: it hung too
+ * close to it (owner, 2026-12-04) */
+.kite-quick .chooser-head { padding: 0 10px 4px 0; }
+.kite-quick .chooser-title { font-size: 11pt; font-weight: 600; }
+.kite-popup-card button.round.flat-round { background-color: transparent; }
+.kite-popup-card button.round.flat-round:hover { background-color: alpha(@theme_fg_color, 0.06); }
+.kite-quick .chooser-row { border-radius: 4px; }
+.kite-quick .chooser-row.current .row-name { font-weight: 600; }
+.kite-quick .chooser-row.expanded { background-color: alpha(@theme_fg_color, 0.04); }
+.kite-quick .chooser-row button.row-head {
+    min-height: 44px;
+    padding: 4px 12px;
+    border: none;
+    border-radius: 4px;
+    box-shadow: none;
+    background-image: none;
+    background-color: transparent;
+    color: @theme_fg_color;
+}
+.kite-quick .chooser-row button.row-head:hover { background-color: alpha(@theme_fg_color, 0.05); }
+.kite-quick .chooser-row .row-name { font-size: 10pt; }
+.kite-quick .chooser-row .row-sub { font-size: 8.5pt; color: @shell_muted; }
+.kite-quick .chooser-row .row-body { padding: 2px 12px 12px 40px; }
+.kite-quick .chooser-empty { padding: 12px; color: @shell_muted; }
+/* "Your devices" / "Devices nearby" over the Bluetooth list (owner, 2026-12-12) */
+.kite-quick .chooser-section { padding: 10px 12px 2px; font-size: 8.5pt; font-weight: 600; color: @shell_muted; }
+.kite-quick .chooser button.action {
+    min-height: 30px;
+    padding: 0 16px;
+    border-radius: 4px;
+    border: 1px solid alpha(@theme_fg_color, 0.14);
+    box-shadow: none;
+    background-image: none;
+    background-color: @theme_base_color;
+    color: @theme_fg_color;
+}
+.kite-quick .chooser button.action:hover { background-color: alpha(@theme_fg_color, 0.04); }
+.kite-quick .chooser button.action.suggested {
+    border-color: @shell_accent;
+    background-color: @shell_accent;
+    color: @shell_on_accent;
+}
+.kite-quick .chooser button.action.suggested:hover { background-color: shade(@shell_accent, 1.08); }
+.kite-quick .chooser button.action:disabled { opacity: 0.5; }
+/* a switched-off accent button is plain grey (as kite-ui.css's), not a faded accent */
+.kite-quick .chooser button.action.suggested:disabled {
+    opacity: 1;
+    border-color: transparent;
+    background-color: alpha(@theme_fg_color, 0.06);
+    color: alpha(@theme_fg_color, 0.40);
+}
+/* a box in a pop-up (the Wi-Fi password, a pairing code), as every field (kite-ui.css) */
+.kite-popup-card entry {
+    min-height: 32px;
+    color: @theme_fg_color;
+    caret-color: @theme_fg_color;
+    padding: 0 10px;
+    border: 1px solid @borders;
+    border-radius: 4px;
+    box-shadow: none;
+    background-image: none;
+    background-color: @theme_base_color;
+}
+.kite-popup-card entry:focus {
+    border-color: @borders;
+    border-bottom-color: transparent;
+    box-shadow: none;
+    background-image: linear-gradient(to top, @theme_selected_bg_color 2px, transparent 2px);
+    background-origin: border-box;
+    background-clip: border-box;
+}
+.kite-quick .chooser button.link-row {
+    min-height: 36px;
+    padding: 0 12px;
+    border: none;
+    margin-top: 4px;
+    border-radius: 4px;
+    box-shadow: none;
+    background-image: none;
+    background-color: transparent;
+    color: @theme_fg_color;
+}
+.kite-quick .chooser button.link-row:hover { background-color: alpha(@theme_fg_color, 0.05); border-radius: 4px; }
+
+/* The mobile hotspot's page (kiteshell/hotspot.py): what it is doing, the
+ * question before Wi-Fi is left, then name / password / band / devices in
+ * two columns, 12 px in as the chooser rows' text. */
+.kite-quick .hotspot-body { padding: 0 12px 4px; }
+.kite-quick .hotspot-state { font-size: 9.5pt; color: @shell_muted; }
+.kite-quick .hotspot-state.row-error { color: @error_color; }
+.kite-quick .hotspot-ask {
+    padding: 10px 12px 12px;
+    border-radius: 4px;
+    background-color: alpha(@theme_fg_color, 0.04);
+}
+.kite-quick .hotspot-details { padding: 4px 0; }
+.kite-quick .hotspot-key { min-height: 32px; font-size: 9pt; color: @shell_muted; }
+.kite-quick .hotspot-value { font-size: 10pt; }
+.kite-quick button.hotspot-tool { min-width: 28px; min-height: 28px; padding: 0; }
+
+/* Cast (kiteshell/castui.py): "Searching for displays…" under the list, its
+ * spinner in the rows' icon column and its words where the rows' names start
+ * (12 + 20 + 12 px); the hint under it from there too; the Turn on Wi-Fi
+ * button under the sentence, 12 px in as the sentence. */
+.kite-quick .cast-status { min-height: 44px; padding: 0 12px; }
+.kite-quick .cast-status-text { font-size: 10pt; color: @shell_muted; }
+.kite-quick .cast-hint { padding: 0 12px 8px 44px; font-size: 9pt; color: @shell_muted; }
+.kite-quick .cast-actions { padding: 0 12px 8px; }
+
+/* The now-playing card over quick settings (Windows 11's media flyout):
+ * the player's icon and name small on top; the cover (64 px, radius 8),
+ * the title and the artist, and previous / play-pause / next. 20 px in, as
+ * the tiles under it. */
+.kite-quick .media-card { padding: 14px 20px 16px; }
+/* KiteOS Phone's row above the tiles: name and link | a soft status pill */
+.kite-quick .phone-row { padding: 14px 20px; }
+/* what the phone plays, under its row (kiteshell/quick.py PhoneCard) */
+.kite-quick .phone-media { padding: 0 20px 14px 20px; }
+.kite-quick .phone-status { background-color: alpha(@theme_fg_color, 0.07); border-radius: 999px; padding: 5px 11px; }
+.kite-quick .media-app { font-size: 8.5pt; color: @shell_muted; }
+.kite-quick .media-title { font-size: 10pt; font-weight: 600; }
+.kite-quick .media-artist { font-size: 9pt; color: @shell_muted; }
+.kite-quick button.media-button {
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    box-shadow: none;
+    background-image: none;
+    background-color: transparent;
+    color: @theme_fg_color;
+    transition: background-color 120ms ease-out;
+}
+.kite-quick button.media-button:hover { background-color: alpha(@theme_fg_color, 0.06); }
+.kite-quick button.media-button:active { background-color: alpha(@theme_fg_color, 0.10); }
+.kite-quick button.media-button:disabled { opacity: 0.4; }
+
+/* ---------------------------------------------------------------- calendar */
+
+/* The shell's own month grid (kiteshell/clock.py), as Windows 11's: quiet
+ * day names, today filled with the accent as a circle (A2-27, A5-26), the
+ * day picked with a quiet ring, days of the months beside it faint. Each day
+ * is a 36 px button, round (as Windows 11's day cells). */
+.kite-calendar .kite-calendar-box { padding: 16px 16px 12px; }
+.kite-calendar .calendar-day { font-size: 15pt; font-weight: 700; }
+.kite-calendar .calendar-date { margin-bottom: 8px; color: @shell_muted; }
+/* the month's scroll/swipe catcher (kiteshell/clock.py): a window of its own, never painted */
+eventbox.kite-month-events { background: none; border: none; box-shadow: none; }
+
+.kite-month .month-head { margin: 4px 0 6px; }
+.kite-month .month-title { font-weight: 600; }
+.kite-month button.month-step,
+.kite-month button.month-day {
+    border: none;
+    box-shadow: none;
+    outline: none;
+    text-shadow: none;
+    background-image: none;
+    background-color: transparent;
+    color: @theme_fg_color;
+    transition: background-color 120ms ease-out;
+}
+.kite-month button.month-step { min-width: 28px; min-height: 28px; padding: 0; border-radius: 4px; color: @shell_quiet; }
+.kite-month button.month-step:hover { background-color: @shell_fill_hover; color: @theme_fg_color; }
+.kite-month .month-dayname { font-size: 8.5pt; color: @shell_quiet; padding: 2px 0 6px; }
+.kite-month button.month-day {
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
+    border-radius: 999px;
+    font-feature-settings: "tnum";
+}
+.kite-month button.month-day:hover { background-color: @shell_fill_hover; }
+.kite-month button.month-day.other-month { color: alpha(@theme_fg_color, 0.32); }
+.kite-month button.month-day.picked { box-shadow: inset 0 0 0 1px alpha(@theme_fg_color, 0.45); }
+.kite-month button.month-day.today {
+    background-color: @shell_accent;
+    color: @shell_on_accent;
+    font-weight: 600;
+}
+.kite-month button.month-day.today label { color: @shell_on_accent; }
+.kite-month button.month-day.today:hover { background-color: shade(@shell_accent, 1.08); }
+/* the neighbouring month's picture for the slide (kiteshell/clock.py): its looks at once */
+.kite-month.month-picture button.month-day { transition: none; }
+
+/* ---------------------------------------------------------------- notifications above the calendar */
+
+/* The clock's pop-up is two cards, one above the other (Windows 11): the
+ * pop-up's own card is see-through and the two .kite-subcard boxes are the
+ * cards. */
+.kite-popup-card.kite-stack {
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background-color: transparent;
+    min-width: 364px;
+}
+.kite-subcard {
+    border-radius: 12px;
+    border: 1px solid @shell_glass_edge;
+    background-color: @shell_glass;
+}
+.kite-notes { padding: 10px 8px 10px 16px; }
+.kite-notes .notes-head { padding-right: 4px; margin-bottom: 6px; }
+.kite-notes .notes-title { font-weight: 600; }
+.kite-notes button.pill,
+.kite-notes button.round,
+.kite-notes button.note-close {
+    border: none;
+    box-shadow: none;
+    outline: none;
+    text-shadow: none;
+    -gtk-icon-shadow: none;
+    background-image: none;
+    border-radius: 4px;
+    color: @theme_fg_color;
+    background-color: transparent;
+    transition: background-color 120ms ease-out;
+}
+.kite-notes button.pill { min-height: 28px; padding: 0 12px; font-size: 9pt; }
+.kite-notes button.round { min-width: 28px; min-height: 28px; padding: 0; }
+.kite-notes button.pill:hover,
+.kite-notes button.round:hover,
+.kite-notes button.note-close:hover { background-color: @shell_fill_hover; }
+.kite-notes button.round.dnd:checked { background-color: @shell_accent; color: @shell_on_accent; }
+.kite-notes button.round.dnd:checked image { color: @shell_on_accent; }
+.kite-notes .notes-list { padding-right: 8px; }
+.kite-notes .note {
+    padding: 10px 6px 10px 12px;
+    border-radius: 8px;
+    background-color: @shell_fill;
+}
+/* Each row's head line: the app's own icon and name, and when (not grouped,
+ * owner 2026-12-15). */
+.kite-notes .note-head { margin-bottom: 4px; }
+.kite-notes .note-app { font-size: 8.5pt; color: @shell_muted; }
+.kite-notes .note-time { font-size: 8.5pt; color: @shell_muted; }
+.kite-notes .note-summary { font-weight: 600; }
+.kite-notes .note-body { font-size: 9.5pt; }
+.kite-notes button.note-close { min-width: 24px; min-height: 24px; padding: 0; }
+/* The x in the row's corner, level with its head line. */
+.kite-notes button.note-delete { margin-top: -5px; }
+/* An unread row: a bold title and a tick (mark as read) by its x; the tick
+ * takes no height of its own, so a row stays as high when it is read. */
+.kite-notes button.note-tick { margin: -5px 0; color: @shell_accent; }
+.kite-notes .note.read .note-summary { font-weight: normal; }
+.kite-notes .notes-empty { padding: 18px 0 14px; color: @shell_muted; }
+
+/* A Wi-Fi row says what went wrong (A2-18). */
+.kite-quick .row-error { color: @error_color; font-size: 9pt; }
+
+/* Switches in the cards are pills, as in kite-ui.css. */
+.kite-popup-card switch,
+.kite-popup-card switch slider { border-radius: 999px; }
+
+/* The battery line in the quick-settings footer is a button (to Settings >
+ * Battery): the footer buttons' hover, room round its icon and text. */
+.kite-quick button.battery-button { padding: 0 6px; }
+
+/* A soft shadow under every card the shell opens, as Windows 11's flyouts
+ * (drawn once per opening, never animated). The pop-up's surface already
+ * covers the screen above the bar and is see-through round the card. */
+.kite-popup-card,
+.kite-subcard {
+    box-shadow: inset 0 1px @shell_glass_shine, 0 8px 24px @shell_shadow, 0 2px 6px @shell_shadow_near;
+}
+.kite-popup-card.kite-stack { box-shadow: none; }
+
+/* ---------------------------------------------------------------- keyboard focus */
+
+/* The 2 px accent ring every KiteOS app and Start have (kite-ui.css,
+ * start.css), on whatever the keyboard is on: the bar's buttons (Super+T),
+ * and every button, tile, row, switch, slider and the calendar in the
+ * pop-ups. GTK draws an outline only after a key has moved the focus, so a
+ * click never shows it (A2-4). Last in the file, so it wins over the
+ * "outline: none" of the rules above. */
+window.kite-panel button:focus,
+.kite-popup-card button:focus,
+.kite-popup-card switch:focus,
+.kite-popup-card calendar:focus,
+.kite-month button.month-day:focus,
+.kite-popup-card row:focus,
+popover.kite-popover button:focus,
+menu.kite-menu menuitem:focus {
+    outline-color: @shell_accent;
+    outline-style: solid;
+    outline-width: 2px;
+    outline-offset: -2px;
+    -gtk-outline-radius: 4px;
+}
+/* A slider shows it round its thumb. */
+.kite-popup-card scale:focus slider {
+    box-shadow: 0 0 0 2px @shell_accent, 0 1px 2px alpha(black, 0.10);
+}
+/* The Show desktop sliver is too thin for a ring inside it. */
+window.kite-panel button.show-desktop:focus { outline-offset: 0; }
+/* On an accent fill (a tile that is on) the ring is the text colour on it. */
+.kite-quick .tile-face.on button:focus { outline-color: @shell_on_accent; outline-offset: -3px; }
+
+/* ------------------------------------------- the tablet layout (2026-12-13) */
+
+/* The status bar along the top (kiteshell/statusbar.py), the taskbar's glass
+ * with its edge along the bottom: notification icons | date and time | tray
+ * and status icons. 30 px, its tint 85 % over the Mica as the taskbar's (owner, 2026-12-13). */
+window.kite-statusbar {
+    background-color: transparent;
+    color: @theme_fg_color;
+    font-family: Inter, sans-serif;
+    font-size: 9.5pt;
+}
+window.kite-statusbar .status-bar {
+    background-color: @shell_statusbar;
+    border-bottom: 1px solid @shell_bar_edge;
+    background-clip: border-box;
+    padding: 0 6px;     /* the groups bring their own 8 px */
+}
+window.kite-statusbar .status-clock { font-weight: 600; }
+window.kite-statusbar .status-notes image { color: @theme_fg_color; }
+window.kite-statusbar .status-more { color: @shell_muted; margin-left: -2px; }
+window.kite-statusbar .status-icons { margin-left: 4px; }
+window.kite-statusbar button {
+    min-height: 24px;
+    min-width: 24px;
+    margin: 0;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    box-shadow: none;
+    background-image: none;
+    background-color: transparent;
+    color: @theme_fg_color;
+}
+window.kite-statusbar button:hover { background-color: alpha(@theme_fg_color, 0.06); }
+window.kite-statusbar button:active { background-color: alpha(@theme_fg_color, 0.12); }
+window.kite-statusbar button.tray-item { min-width: 26px; }
+
+/* The shades (popup.py, shade mode): Android's rounder cards over the
+ * darkened, frosted screen. */
+.kite-popup-card.shade { border-radius: 16px; }
+.kite-popup-card.shade.kite-stack { border-radius: 0; }
+.kite-popup-card.shade .kite-subcard { border-radius: 16px; }
+.kite-popup-card.shade .notes-list .note { min-height: 48px; }
+.kite-popup-card.shade .month-day { min-width: 40px; min-height: 40px; }
+/* A shade's cards lie flat on its darkened Mica, as Android's: no soft drop
+ * shadow, only the glass edge's shine (owner: the shadow "looks weird"; it
+ * was taken off while sliding, for the frame rate, and popped back on
+ * landing). */
+.kite-popup-card.shade,
+.kite-popup-card.shade .kite-subcard,
+.kite-popup-card.sliding,
+.kite-popup-card.sliding .kite-subcard { box-shadow: inset 0 1px @shell_glass_shine; }
+.kite-popup-card.shade.kite-stack { box-shadow: none; }
+
+/* The status bar's groups (bell and app icons, the clock, the status icons):
+ * the taskbar's hover pill, kept while their shade is open. */
+window.kite-statusbar button.status-group { min-height: 24px; padding: 0 8px; border-radius: 4px; }
+window.kite-statusbar button.status-group.open { background-color: alpha(@theme_fg_color, 0.09); }
+window.kite-statusbar .status-bell { min-width: 22px; min-height: 24px; }
+window.kite-statusbar .status-badge {
+    min-width: 12px;
+    min-height: 12px;
+    padding: 0 2px;
+    border-radius: 999px;
+    background-color: #e0323b;
+    color: white;
+    font-size: 6.5pt;
+    font-weight: 700;
+}
+
+/* Quick settings' tiles in pages of 3 x 3 turning up and down (owner,
+ * 2026-12-13): a column of dots in the tiles' 20 px right margin, the page
+ * shown a longer accent dot, as Windows 11's. */
+.kite-quick .quick-dots { margin-right: 7px; }
+.kite-quick button.quick-dot {
+    min-width: 6px;
+    min-height: 6px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: 999px;
+    box-shadow: none;
+    background-image: none;
+    background-color: alpha(@theme_fg_color, 0.25);
+}
+.kite-quick button.quick-dot:hover { background-color: alpha(@theme_fg_color, 0.4); }
+.kite-quick button.quick-dot.current { min-height: 16px; background-color: @shell_accent; }
+eventbox.quick-pages-events { background: none; border: none; box-shadow: none; }
+
+/* The notification shade's clock (owner: "put time on top of notification
+ * like iOS"): the time large and light, the date under it, white on the
+ * shade's darkened Mica. */
+.kite-popup-card.shade .shade-clock { margin: 24px 14px 20px; }   /* room round it (owner: "give some space to time") */
+.kite-popup-card.shade .shade-date { margin-top: 4px; }
+.kite-popup-card.shade .shade-time {
+    font-size: 40pt;
+    font-weight: 300;
+    color: white;
+    text-shadow: 0 1px 3px alpha(black, 0.35);
+}
+.kite-popup-card.shade .shade-date {
+    font-size: 12pt;
+    font-weight: 500;
+    color: alpha(white, 0.92);
+    text-shadow: 0 1px 2px alpha(black, 0.35);
+}
+
+/* The tablet layout's dock (panel.py, owner 2026-12-13: "make the taskbar into
+ * dock like mac os"): a rounded glass box over the status bar's Mica, only as
+ * wide as its buttons, floating 8 px above the bottom edge; larger buttons
+ * for a finger. */
+window.kite-panel .panel-bar.dock {
+    background-color: @shell_statusbar;
+    border: 1px solid @shell_glass_edge;
+    /* concentric with the buttons' hover pills (owner: "make dock rounded align
+     * with content"): the same 4 px all round as above and below a 52 px button
+     * in the 60 px dock, and the pill's 12 px radius plus that 4 px */
+    border-radius: 16px;
+    padding: 0 3px;     /* + the 1 px border = 4, as above and below (60 - 2 - 52) / 2 + 1 */
+    /* no outer shadow: the bar's see-through window is not cleared round the
+     * dock on a partial redraw (a hover), so it stacked into a dark ring */
+    box-shadow: inset 0 1px @shell_glass_shine;
+}
+window.kite-panel .panel-bar.dock .panel-group { margin: 0; }
+/* square tiles, as a Mac's Dock: 4 px round every pill, 12 px round every icon
+ * (owner: "make dock padding more symmetrical") */
+window.kite-panel .panel-bar.dock .panel-group button,
+window.kite-panel .panel-bar.dock .panel-group button.task {
+    min-width: 52px;
+    min-height: 52px;
+    border-radius: 12px;
+}
+
+/* The keyboard button floating at the bottom right in the tablet layout. */
+window.kite-key-float { background-color: transparent; }
+window.kite-key-float button.key-float {
+    padding: 0;
+    border-radius: 999px;
+    border: 1px solid @shell_glass_edge;
+    background-image: none;
+    background-color: @shell_statusbar;
+    box-shadow: inset 0 1px @shell_glass_shine;
+    color: @theme_fg_color;
+}
+window.kite-key-float button.key-float:hover { background-color: shade(@shell_statusbar, 0.96); }
+/* up: the same glass, the icon with a down arrow (panel.py); no accent fill */
+window.kite-key-float button.key-float.keyboard-up { background-color: @shell_statusbar; }   /* the icon fills instead (panel.py) */
+/* In the dock an open app shows a small dot under its icon, as the macOS Dock
+ * ("Show indicators for open applications"): the focused one in the accent,
+ * one only on another desktop fainter. Pinned apps and the other open ones are
+ * kept apart by a thin divider, as the macOS and iPadOS Docks keep recent apps. */
+window.kite-panel .panel-bar.dock button.task .mark { min-height: 5px; border-radius: 999px; margin-bottom: 3px; }
+window.kite-panel .panel-bar.dock button.task.running .mark { min-width: 5px; }
+window.kite-panel .panel-bar.dock button.task.elsewhere .mark { min-width: 5px; }
+window.kite-panel .panel-bar.dock button.task.focused .mark { min-width: 5px; }
+window.kite-panel .panel-bar.dock separator.dock-split {
+    min-width: 1px;
+    margin: 12px 6px;
+    background-color: alpha(@theme_fg_color, 0.18);
+}
+/* Settings > Appearance > Dock size is a slider: the medium dock is above;
+ * panel.py dock_css styles any other height the same way (4 px round every
+ * tile, corners concentric: tile radius + 4). */
+
+/* ---------------------------------------------------------------- clipboard history, emoji (2026-12-19) */
+
+/* Super+V and Super+.: cards in the middle above the bar (kiteshell/cliphist.py,
+ * emoji.py), the pop-ups' glass, the notification list's buttons. */
+.kite-clipboard { padding: 12px 8px 8px 12px; }
+.kite-clipboard .clip-head { padding: 0 4px 0 4px; }
+.kite-clipboard .clip-title { font-weight: 600; }
+.kite-clipboard .clip-off,
+.kite-clipboard .clip-empty { padding: 4px 4px 8px; }
+.kite-clipboard .clip-empty { color: @shell_muted; }
+.kite-clipboard list.clip-list { background-color: transparent; }
+.kite-clipboard row.clip-row {
+    margin: 0 4px 6px 0;
+    padding: 8px 4px 8px 12px;
+    border-radius: 8px;
+    background-color: @shell_fill;
+    outline: none;
+}
+.kite-clipboard row.clip-row:hover { background-color: @shell_fill_hover; }
+.kite-clipboard row.clip-row:selected { background-color: @shell_fill_active; color: @theme_fg_color; }
+.kite-clipboard row.clip-row:selected:focus { box-shadow: inset 0 0 0 1px @shell_accent; }
+.kite-clipboard .clip-text { font-size: 9.5pt; }
+.kite-clipboard button.pill,
+.kite-emoji button.emoji-tone {
+    border: none;
+    box-shadow: none;
+    outline: none;
+    text-shadow: none;
+    -gtk-icon-shadow: none;
+    background-image: none;
+    border-radius: 4px;
+    color: @theme_fg_color;
+    background-color: transparent;
+    transition: background-color 120ms ease-out;
+}
+.kite-clipboard button.pill { min-height: 28px; padding: 0 12px; font-size: 9pt; }
+.kite-clipboard button.pill:hover { background-color: @shell_fill_hover; }
+.kite-clipboard button.pill.suggested { background-color: @shell_accent; color: @shell_on_accent; padding: 0 16px; }
+.kite-clipboard button.pill.suggested:hover { background-color: shade(@shell_accent, 1.08); }
+.kite-clipboard button.pill.suggested:disabled { background-color: @shell_fill; color: @shell_quiet; }
+
+.kite-emoji { padding: 12px; }
+.kite-emoji entry.search {
+    min-height: 34px;
+    padding: 0 14px;
+    border: 1px solid @borders;
+    border-radius: 999px;
+    box-shadow: none;
+    background-image: none;
+    background-color: @theme_base_color;
+    color: @theme_fg_color;
+}
+.kite-emoji entry.search:focus {
+    border-color: @borders;          /* a pill keeps its whole outline over the accent */
+    box-shadow: none;
+    background-image: linear-gradient(to top, @theme_selected_bg_color 2px, transparent 2px);
+    background-origin: border-box;
+    background-clip: border-box;
+}
+.kite-emoji entry.search image { color: alpha(@theme_fg_color, 0.55); }
+.kite-emoji .emoji-tabs button.round { min-width: 32px; min-height: 32px; }
+.kite-emoji .emoji-tabs button.round.current { background-color: @shell_fill_active; }
+.kite-emoji .emoji-tabs button.round.current image { color: @shell_accent; }
+.kite-emoji .emoji-empty { padding: 12px; color: @shell_muted; }
+.kite-emoji .emoji-name { font-size: 9pt; color: @shell_muted; padding-left: 4px; }
+.kite-emoji button.emoji-tone { min-width: 24px; min-height: 24px; padding: 0; border-radius: 999px; }
+.kite-emoji button.emoji-tone:hover { background-color: @shell_fill_hover; }
+.kite-emoji button.emoji-tone.current { box-shadow: inset 0 0 0 2px @shell_accent; }

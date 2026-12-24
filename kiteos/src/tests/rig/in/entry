@@ -1,0 +1,23 @@
+#!/bin/bash
+# Container entry: make the GPU node usable, keep the runtime dir, then idle.
+# The session is started by hand (`rig-session`), so a crashed desktop never
+# takes the container with it.
+# Docker Desktop's kernel offers a virtual GPU (vgem). Software OpenGL needs
+# "dumb" buffers from it, which the kernel only gives on the primary node, so
+# the render node's name is pointed at the primary node here (rig only).
+if [ -e /dev/dri/card0 ]; then
+    rm -f /dev/dri/renderD128
+    mknod /dev/dri/renderD128 c 226 0 2>/dev/null || true
+fi
+chmod 666 /dev/dri/* 2>/dev/null || true
+mkdir -p /run/user/1000 /run/dbus /run/kite
+chown kite:kite /run/user/1000
+chmod 700 /run/user/1000
+# The system bus. After a restart of Docker the old socket is still there but
+# nobody answers on it: start a new one then too.
+if ! dbus-send --system --print-reply --dest=org.freedesktop.DBus / \
+        org.freedesktop.DBus.GetId >/dev/null 2>&1; then
+    rm -f /run/dbus/pid /run/dbus/system_bus_socket
+    dbus-daemon --system --fork 2>/dev/null || true
+fi
+exec sleep infinity
