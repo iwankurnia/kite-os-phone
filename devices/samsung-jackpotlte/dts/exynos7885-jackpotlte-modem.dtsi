@@ -19,7 +19,11 @@
 			no-map;
 		};
 
-		/* its voice software; run by the sound DSP (ABOX) */
+		/*
+		 * Its voice software, run by the sound DSP: the ABOX node in
+		 * the audio file refers to this. The daemon fills it, see
+		 * include/sound/samsung/abox_modem.h.
+		 */
 		modem_voice: modem-voice@fcd00000 {
 			reg = <0x0 0xfcd00000 0x700000>;
 			no-map;
@@ -29,6 +33,12 @@
 			reg = <0x0 0xfd400000 0x800000>;
 			no-map;
 		};
+
+		/*
+		 * Not reserved: the 32 MiB behind it (cp_ram_logging), where
+		 * the modem would write a log if it were told to. Our driver
+		 * never does: AP_RAM_LOG in exynos7885-cp.c.
+		 */
 	};
 };
 

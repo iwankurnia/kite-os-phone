@@ -16,18 +16,6 @@
 		ranges;
 
 		/*
-		 * The modem's voice software, run by the ABOX DSP: behind the
-		 * modem's own 0x7900000 at 0xf5400000 (modem_if in
-		 * exynos7885-rmem.dtsi, cp_size and vss_size in
-		 * modem-s327ap-sipc-pdata.dtsi). The modem's loader fills it,
-		 * see include/sound/samsung/abox_modem.h.
-		 */
-		modem_voice: modem-voice@fcd00000 {
-			reg = <0x0 0xfcd00000 0x700000>;
-			no-map;
-		};
-
-		/*
 		 * Call sound between the Bluetooth core and the DSP. Samsung
 		 * lets the kernel choose the place (btabox_rmem, 4 MiB); this
 		 * is behind the core's own memory, where Samsung has the DSP's
