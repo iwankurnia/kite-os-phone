@@ -3,17 +3,19 @@
  * Samsung thermistors read through the Exynos ADC
  *
  * The board describes the NTC with the adc/temperature lookup tables the
- * vendor kernel used (same values, tenths of a degree Celsius). The AP and
- * Wi-Fi thermistors of the Galaxy A8 (2018) are channels 0 and 6 of the
- * Exynos 7885 ADC.
+ * vendor kernel used (same values, tenths of a degree Celsius). On the Galaxy
+ * A8 (2018) the ADC channels are 0 (AP), 1 (battery) and 6 (Wi-Fi).
+ *
+ * Each is a hwmon device, and an IIO channel in millidegrees for the drivers
+ * that need the temperature: the charger takes the battery's that way.
  */
 
 #include <linux/hwmon.h>
 #include <linux/iio/consumer.h>
+#include <linux/iio/iio.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
-#include <linux/slab.h>
 
 #define SEC_THERM_SAMPLES	5
 
@@ -48,8 +50,8 @@ static int sec_therm_read_adc(struct sec_therm *th, int *value)
 		} else {
 			lo = min(lo, raw);
 			hi = max(hi, raw);
-			sum += raw;
 		}
+		sum += raw;
 	}
 
 	*value = (sum - lo - hi) / (SEC_THERM_SAMPLES - 2);
@@ -113,6 +115,53 @@ static const struct hwmon_chip_info sec_therm_chip_info = {
 	.ops = &sec_therm_ops,
 	.info = sec_therm_channel_info,
 };
+
+static int sec_therm_read_raw(struct iio_dev *indio_dev,
+			      struct iio_chan_spec const *spec,
+			      int *val, int *val2, long mask)
+{
+	struct sec_therm **th = iio_priv(indio_dev);
+	int adc, ret;
+
+	if (mask != IIO_CHAN_INFO_PROCESSED)
+		return -EINVAL;
+
+	ret = sec_therm_read_adc(*th, &adc);
+	if (ret)
+		return ret;
+
+	*val = sec_therm_adc_to_temp(*th, adc) * 100;
+	return IIO_VAL_INT;
+}
+
+static const struct iio_info sec_therm_iio_info = {
+	.read_raw = sec_therm_read_raw,
+};
+
+static const struct iio_chan_spec sec_therm_iio_channel = {
+	.type = IIO_TEMP,
+	.info_mask_separate = BIT(IIO_CHAN_INFO_PROCESSED),
+};
+
+static int sec_therm_register_iio(struct sec_therm *th)
+{
+	struct iio_dev *indio_dev;
+	struct sec_therm **priv;
+
+	indio_dev = devm_iio_device_alloc(th->dev, sizeof(*priv));
+	if (!indio_dev)
+		return -ENOMEM;
+
+	priv = iio_priv(indio_dev);
+	*priv = th;
+	indio_dev->name = th->name;
+	indio_dev->info = &sec_therm_iio_info;
+	indio_dev->modes = INDIO_DIRECT_MODE;
+	indio_dev->channels = &sec_therm_iio_channel;
+	indio_dev->num_channels = 1;
+
+	return devm_iio_device_register(th->dev, indio_dev);
+}
 
 static int sec_therm_parse_table(struct sec_therm *th)
 {
@@ -178,16 +227,21 @@ static int sec_therm_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, PTR_ERR(th->chan),
 				     "no ADC channel\n");
 
-	platform_set_drvdata(pdev, th);
-
 	hwmon = devm_hwmon_device_register_with_info(dev, th->name, th,
 						     &sec_therm_chip_info,
 						     NULL);
-	return PTR_ERR_OR_ZERO(hwmon);
+	if (IS_ERR(hwmon))
+		return PTR_ERR(hwmon);
+
+	return sec_therm_register_iio(th);
 }
 
 static const struct sec_therm_chip sec_ap_therm = {
 	.name = "sec_ap_therm",
+};
+
+static const struct sec_therm_chip sec_bat_therm = {
+	.name = "sec_bat_therm",
 };
 
 static const struct sec_therm_chip sec_wf_therm = {
@@ -196,6 +250,7 @@ static const struct sec_therm_chip sec_wf_therm = {
 
 static const struct of_device_id sec_therm_of_match[] = {
 	{ .compatible = "samsung,sec-ap-thermistor", .data = &sec_ap_therm },
+	{ .compatible = "samsung,sec-battery-thermistor", .data = &sec_bat_therm },
 	{ .compatible = "samsung,sec-wf-thermistor", .data = &sec_wf_therm },
 	{ }
 };

@@ -45,6 +45,9 @@
 #define S2MU004_HAPTIC_EMODE		BIT(5)	/* external pulse (PWM) */
 #define S2MU004_AMPCOEF1_MASK		0x7f	/* amplitude, 0..0x7f */
 
+/* what Samsung's driver takes when the device tree has no haptic,alert_duty */
+#define S2MU004_DEFAULT_MAX_AMP		0x5b
+
 #define S2MU004_DEFAULT_PERIOD_NS	4878048u	/* ~205 Hz, the LRA */
 #define S2MU004_DEFAULT_DUTY_NS		2439024u	/* 50 % */
 
@@ -55,6 +58,7 @@ struct s2mu004_haptic {
 	struct mutex lock;
 	struct work_struct play_work;
 	u8 mode_off;		/* HAPTIC_MODE with the enable bit clear */
+	u8 max_amp;		/* what the board's motor may get */
 	u16 level;		/* last FF magnitude, 0..0xffff */
 	bool running;
 };
@@ -81,10 +85,14 @@ static int s2mu004_haptic_hw_init(struct s2mu004_haptic *h)
 	struct device *dev = &h->client->dev;
 	u32 period = S2MU004_DEFAULT_PERIOD_NS;
 	u32 duty = S2MU004_DEFAULT_DUTY_NS;
+	u32 max_amp;
 	int ret;
 
 	device_property_read_u32(dev, "samsung,period-ns", &period);
 	device_property_read_u32(dev, "samsung,duty-ns", &duty);
+	if (device_property_read_u32(dev, "samsung,max-amplitude", &max_amp))
+		max_amp = S2MU004_DEFAULT_MAX_AMP;
+	h->max_amp = min(max_amp, S2MU004_AMPCOEF1_MASK);
 
 	h->pwm = devm_pwm_get(dev, NULL);
 	if (IS_ERR(h->pwm)) {
@@ -129,9 +137,18 @@ static int s2mu004_haptic_hw_init(struct s2mu004_haptic *h)
 	return ret;
 }
 
+static void s2mu004_haptic_stop(struct s2mu004_haptic *h)
+{
+	if (h->pwm)
+		pwm_disable(h->pwm);
+
+	s2mu004_haptic_write(h, S2MU004_REG_HAPTIC_MODE, h->mode_off);
+	h->running = false;
+}
+
 static int s2mu004_haptic_start(struct s2mu004_haptic *h)
 {
-	u8 amp = h->level * S2MU004_AMPCOEF1_MASK / 0xffff;
+	u8 amp = h->level * h->max_amp / 0xffff;
 	int ret;
 
 	/* amplitude first, then enable, then the pulse source */
@@ -146,25 +163,18 @@ static int s2mu004_haptic_start(struct s2mu004_haptic *h)
 	if (ret)
 		return ret;
 
+	h->running = true;
 	if (h->pwm) {
 		ret = pwm_enable(h->pwm);
-		if (ret)
+		if (ret) {
+			s2mu004_haptic_stop(h);
 			return ret;
+		}
 	}
 
-	h->running = true;
 	dev_dbg(&h->client->dev, "haptic on, amp=%u\n", amp);
 
 	return 0;
-}
-
-static void s2mu004_haptic_stop(struct s2mu004_haptic *h)
-{
-	if (h->pwm)
-		pwm_disable(h->pwm);
-
-	s2mu004_haptic_write(h, S2MU004_REG_HAPTIC_MODE, h->mode_off);
-	h->running = false;
 }
 
 static void s2mu004_haptic_play_work(struct work_struct *work)
@@ -173,7 +183,8 @@ static void s2mu004_haptic_play_work(struct work_struct *work)
 						play_work);
 
 	mutex_lock(&h->lock);
-	if (h->level && !h->running)
+	/* also while it runs: the strength may have changed */
+	if (h->level)
 		s2mu004_haptic_start(h);
 	else if (!h->level && h->running)
 		s2mu004_haptic_stop(h);
