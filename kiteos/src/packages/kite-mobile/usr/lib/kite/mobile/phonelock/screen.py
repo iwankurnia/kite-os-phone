@@ -20,7 +20,7 @@ import kitemobile as km  # noqa: E402
 from kitelock import clock  # noqa: E402
 from kitemobile import curves, metrics  # noqa: E402
 from kitemobile.touch import claim  # noqa: E402
-from phoneshell import emergency, look, notes, pinpad  # noqa: E402
+from phoneshell import emergency, look, notes, pinpad, radios  # noqa: E402
 from phoneshell.media import MediaCard  # noqa: E402
 from phoneshell.noteshade import app_image  # noqa: E402
 from phoneshell.statusbar import BarRow  # noqa: E402
@@ -366,6 +366,7 @@ class Screen(Gtk.Overlay):
         self.bar = BarRow()
         self.small = self.bar.time
         self.add_overlay(self.bar)
+        self.modem = radios.Modem(lambda: self.bar.set_modem(self.modem.state))
         self.backdrop = _Backdrop()
         self.left, self.right = Gtk.Box(), Gtk.Box()        # the laptop's corners: not shown here
         self.battery = Gtk.Box()
@@ -446,7 +447,9 @@ class Screen(Gtk.Overlay):
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.column.pack_start(self.list, False, False, 0)
         scroller = km.Scroller(self.column)
-        self.middle.pack_start(look.Fading(scroller), True, True, 16)
+        self.fading = look.Fading(scroller)
+        self.fading.connect("size-allocate", self._sized)
+        self.middle.pack_start(self.fading, True, True, 16)
         foot = Gtk.Box()
         foot.set_margin_bottom(32)
         foot.set_margin_start(12)               # the rounds are 56 in a target of 64: they stand on the margin
@@ -543,6 +546,13 @@ class Screen(Gtk.Overlay):
         self.card.set_margin_top(40 if self.turned else 104)
         self.card.set_margin_bottom((foot if self.keyboard_on else 32) if self.turned else foot + 64)
 
+    _room_was = 0
+
+    def _sized(self, _widget, area):
+        if area.height != self._room_was:
+            self._room_was = area.height
+            GLib.idle_add(self._whole_cards)
+
     # -- stages
     def show_stage(self, stage, animate=True):
         stage = "front" if stage == "clock" else stage
@@ -555,7 +565,7 @@ class Screen(Gtk.Overlay):
         if self.other is not None and stage != "other":
             self.other.destroy()
             self.other = None
-        self.small.set_opacity(0.0 if stage == "front" else 1.0)
+        self.bar.big_clock(stage == "front")
         self.ground.queue_draw()
         if stage == "card":
             self.card.use(self.card.length)
@@ -647,6 +657,38 @@ class Screen(Gtk.Overlay):
         for note in found[:NOTE_ROWS]:
             self.list.pack_start(self._note(note), False, False, 0)
         self.list.show_all()
+        self.more = None
+        GLib.idle_add(self._whole_cards)
+
+    more = None
+
+    def _whole_cards(self):
+        """As many cards as fit whole; the others are counted in a line. One
+        always shows, if need be under the soft edge."""
+        cards = [c for c in self.list.get_children() if c is not self.more]
+        room, width = self.fading.get_allocated_height(), self.fading.get_allocated_width() - 32
+        if not cards or width < 100 or not self.front.get_visible():
+            return False
+        used = self.media.get_preferred_height_for_width(width)[1] + 12 if self.media.get_visible() else 0
+        fits = 0
+        for i, card in enumerate(cards):
+            card.show()
+            used += card.get_preferred_height_for_width(width)[1] + (12 if i else 0)
+            if used + (30 if i < len(cards) - 1 else 0) > room and i:
+                break
+            fits = i + 1
+        for card in cards[fits:]:
+            card.hide()
+        if self.more is None:
+            self.more = add_class(Gtk.Box(), "ms-on-picture")
+            self.more.words = label("", "ms-lock-line")
+            self.more.words.show()
+            self.more.pack_start(self.more.words, True, True, 0)
+            self.more.set_no_show_all(True)
+            self.list.pack_end(self.more, False, False, 0)
+        self.more.words.set_text("%d more" % (len(cards) - fits))
+        self.more.set_visible(fits < len(cards))
+        return False
 
     def _note(self, note):
         button = add_class(Gtk.Button(), "ms-cell", "ms-lock-note")
@@ -719,7 +761,10 @@ class Screen(Gtk.Overlay):
     def set_media(self, player, on_command=None):
         if on_command is not None:
             self.on_media_command = on_command
+        was = self.media.get_visible()
         self.media.show_player(player)
+        if was != self.media.get_visible():
+            GLib.idle_add(self._whole_cards)
 
     @property
     def device(self):                                   # what MediaCard's buttons press

@@ -145,17 +145,21 @@ class BarRow(Gtk.Box):
         self.set_valign(Gtk.Align.START)
         self.set_size_request(-1, TOP)
         self.time, self.percent = Gtk.Label(), Gtk.Label()
-        self.battery, self.network = Gtk.Image(), Gtk.Image()
+        self.battery, self.network, self.cell = Gtk.Image(), Gtk.Image(), Gtk.Image()
+        self.operator = Gtk.Label()             # in the time's place where a large clock is on the same screen
         self.percent.get_style_context().add_class("ms-percent")
-        for label in (self.time, self.percent):
+        for label in (self.time, self.percent, self.operator):
             km.pill_text(label)
         self.time.set_margin_start(16)
+        self.operator.set_margin_start(16)
+        self.operator.get_style_context().add_class("ms-percent")
+        self.pack_start(self.operator, False, False, 0)
         self.percent.set_margin_end(16)
         self.pack_start(self.time, False, False, 0)
-        for widget in (self.percent, self.battery, self.network):
+        for widget in (self.percent, self.battery, self.network, self.cell):
             self.pack_end(widget, False, False, 0)
         self.show_all()
-        for widget in (self.percent, self.battery, self.network):
+        for widget in (self.percent, self.battery, self.network, self.cell, self.operator):
             widget.set_no_show_all(True)
             widget.hide()
 
@@ -163,6 +167,23 @@ class BarRow(Gtk.Box):
         context = self.get_style_context()
         context.remove_class("paper" if dark else "ink")
         context.add_class("ink" if dark else "paper")
+
+    def big_clock(self, on):
+        """A large clock shows on the same screen: the operator stands here."""
+        self.time.set_visible(not on)
+        self.operator.set_visible(on)
+
+    def set_modem(self, state):
+        """STATE: phoneshell.radios.Modem's."""
+        icon = cell_icon(state)
+        self.cell.set_visible(icon is not None)
+        if icon:
+            self.cell.set_from_icon_name(icon, Gtk.IconSize.MENU)
+            self.cell.set_pixel_size(16)
+            self.cell.get_accessible().set_name("Mobile network")
+        words = "" if state is None else {"missing": "No SIM", "pin": "SIM locked", "puk": "SIM blocked"}.get(
+            state["sim"], state["operator"] or ("" if state["registered"] else "No network"))
+        self.operator.set_text(words)
 
     def set_battery(self, state):
         """STATE: (percent, charging, symbol) or None."""

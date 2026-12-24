@@ -140,8 +140,15 @@ class Levels:
         except (OSError, ValueError, TypeError):
             pass
 
+    _due = 0
+
     def set(self, name, value):
         self.values[name] = int(value)
+        if not self._due:                       # a finger on the way changes it fifty times a second
+            self._due = GLib.timeout_add(400, self._save)
+
+    def _save(self):
+        self._due = 0
         try:
             os.makedirs(os.path.dirname(self.file), exist_ok=True)
             with open(self.file + ".new", "w", encoding="utf-8") as f:
@@ -149,6 +156,7 @@ class Levels:
             os.replace(self.file + ".new", self.file)
         except OSError as e:
             log("sound levels: %s" % e)
+        return False
 
 
 class VolumePanel(Surface):
@@ -270,13 +278,22 @@ class VolumePanel(Surface):
         if self.busy:
             return
         if key == "media":
-            if self.volume.muted and value > 0:
-                self.volume.toggle_mute()
-            self.volume.set_percent(int(value))
+            self.wanted = int(value)
+            if not self.sending:
+                self.sending = GLib.timeout_add(40, self._send)
         else:
             self.levels.set(key, value)
             if key == "ring" and value > 0 and self.shell.ring_mode() != "ring":
                 self.shell.set_ring_mode("ring")
+
+    wanted, sending = 0, 0
+
+    def _send(self):
+        self.sending = 0
+        if self.volume.muted and self.wanted > 0:
+            self.volume.toggle_mute()
+        self.volume.set_percent(self.wanted)
+        return False
 
     @staticmethod
     def _next(mode):

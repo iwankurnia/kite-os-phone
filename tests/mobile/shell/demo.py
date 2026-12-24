@@ -208,6 +208,7 @@ def lock(what):
     view.set_battery((9, False, "battery-level-10-symbolic") if what == "lock-low" else
                      (82, what == "lock-charging", "battery-level-80%s-symbolic" % ("-charging" if what == "lock-charging" else "")))
     view.set_network(("network-wireless-signal-good-symbolic", "Connected to Wi-Fi"))
+    view.bar.set_modem({"sim": "ready", "registered": True, "operator": "Nusantara", "strength": 80, "off": False})
     view.led = "/x"
     view.torch.show()
     window.add(view)
@@ -275,8 +276,16 @@ def count_calls():
             if source:
                 ready = lib.g_source_get_ready_time(ctypes.c_void_p(source))
                 if ready >= 0:
-                    print("called: timer %d %s in %.2f s" % (number, lib.g_source_get_name(ctypes.c_void_p(source)), (
-                        ready - GLib.get_monotonic_time()) / 1e6), flush=True)
+                    # GSource begins with callback_data, that with a count and the function
+                    data = ctypes.c_void_p.from_address(source).value
+                    func = ctypes.c_void_p.from_address(data + 8).value if data else None
+                    info = (ctypes.c_char_p * 4)()
+                    where = b"?"
+                    if func and ctypes.CDLL(None).dladdr(ctypes.c_void_p(func), info):
+                        base = ctypes.cast(info, ctypes.POINTER(ctypes.c_void_p))[1] or 0
+                        where = b"%s %s +0x%x" % (info[0] or b"", info[2] or b"", func - base)
+                    print("called: timer %d %s in %.2f s: %s" % (number, lib.g_source_get_name(ctypes.c_void_p(source)), (
+                        ready - GLib.get_monotonic_time()) / 1e6, where.decode()), flush=True)
         return True
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, begin)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, say)

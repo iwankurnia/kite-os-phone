@@ -317,7 +317,7 @@ class Shell(Gtk.Application):
             self.bar.hush(state in ("arriving", "shown"))
         if surface in (getattr(self, "start", None), getattr(self, "shade", None), getattr(self, "quick", None)):
             if state == "arriving":                     # a small card does not stay over the panel
-                for card in (self.heads, self.volume) if hasattr(self, "volume") else ():
+                for card in (self.heads, self.volume, self.shot) if hasattr(self, "shot") else ():
                     if card.get_visible():
                         card.put_away()
             elif state == "parked":
