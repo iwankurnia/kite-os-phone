@@ -9,9 +9,11 @@
  *   hw:0,2  RDMA4  call, what the modem says   ("baseband_link" 4 and
  *   hw:0,3  WDMA2  call, what the modem hears   "baseband_capture_link" 10
  *                                               in Samsung's mixer_paths.xml)
+ *   hw:0,4  RDMA6  call over Bluetooth, from the headset
+ *   hw:0,5  WDMA0  call over Bluetooth, to the headset
  *
- * The call streams carry no samples to or from Linux: the modem's voice
- * software on the DSP feeds them. They have to run for as long as a call
+ * The last four carry no samples to or from Linux: the modem's voice software
+ * on the DSP and the Bluetooth core feed them. They have to run for as long as a call
  * lasts, so that the DSP keeps their paths and its clock up.
  *
  * Back ends: UAIF3 to the TFA9872 speaker amplifier and UAIF0 to the COD3035X
@@ -191,7 +193,7 @@ static int jackpotlte_probe(struct platform_device *pdev)
 	int i, n_amps, n = 0, ret;
 
 	priv = devm_kzalloc(dev, sizeof(*priv), GFP_KERNEL);
-	links = devm_kcalloc(dev, 6, sizeof(*links), GFP_KERNEL);
+	links = devm_kcalloc(dev, 8, sizeof(*links), GFP_KERNEL);
 	codec = devm_kzalloc(dev, sizeof(*codec), GFP_KERNEL);
 	if (!priv || !links || !codec)
 		return -ENOMEM;
@@ -218,6 +220,8 @@ static int jackpotlte_probe(struct platform_device *pdev)
 	      jackpotlte_front_end(dev, &links[n++], "WDMA1", "samsung,abox-wdma", 0, true) ?:
 	      jackpotlte_front_end(dev, &links[n++], "RDMA4", "samsung,abox-rdma", 1, false) ?:
 	      jackpotlte_front_end(dev, &links[n++], "WDMA2", "samsung,abox-wdma", 1, true) ?:
+	      jackpotlte_front_end(dev, &links[n++], "RDMA6", "samsung,abox-rdma", 2, false) ?:
+	      jackpotlte_front_end(dev, &links[n++], "WDMA0", "samsung,abox-wdma", 2, true) ?:
 	      jackpotlte_back_end(dev, &links[n++], "UAIF3", amps, n_amps) ?:
 	      jackpotlte_back_end(dev, &links[n++], "UAIF0", codec, 1);
 	if (ret)

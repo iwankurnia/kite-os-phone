@@ -26,6 +26,18 @@
 			reg = <0x0 0xfcd00000 0x700000>;
 			no-map;
 		};
+
+		/*
+		 * Call sound between the Bluetooth core and the DSP. Samsung
+		 * lets the kernel choose the place (btabox_rmem, 4 MiB); this
+		 * is behind the core's own memory, where Samsung has the DSP's
+		 * debug buffer.
+		 */
+		bt-audio@e9400000 {
+			compatible = "exynos,btabox_rmem";
+			reg = <0x0 0xe9400000 0x400000>;
+			no-map;
+		};
 	};
 
 	/* The DSP sees memory through its own SysMMU (page table 1) */
@@ -212,9 +224,9 @@
 
 	sound {
 		compatible = "samsung,jackpotlte-sound";
-		/* media, call */
-		samsung,abox-rdma = <&abox_rdma_0>, <&abox_rdma_4>;
-		samsung,abox-wdma = <&abox_wdma_1>, <&abox_wdma_2>;
+		/* media, call, Bluetooth call */
+		samsung,abox-rdma = <&abox_rdma_0>, <&abox_rdma_4>, <&abox_rdma_6>;
+		samsung,abox-wdma = <&abox_wdma_1>, <&abox_wdma_2>, <&abox_wdma_0>;
 		samsung,speaker-amps = <&speaker>;
 		samsung,codec = <&audio_codec>;
 	};
