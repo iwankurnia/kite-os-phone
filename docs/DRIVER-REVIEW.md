@@ -10,8 +10,8 @@ The port's charger could have harmed the battery. Compared with `battery_data_ja
 | | Samsung | Port | Now |
 |---|---|---|---|
 | Current into the battery | 2100 mA, at most 2150 | **2300** (the 6000 mAh tablet's) | 2100 / 2150 |
-| Charge voltage | 4.35 V, written | **never written** | 4.35 V, capped in the driver |
-| End of charge | 150 mA, then off; again below 4.28 V | **never written**, chip restarts by itself | as Samsung |
+| Charge voltage | 4.35 V new, 4.24 V after 1000 cycles, written | **never written** | 4.24 V (device tree), 4.35 V at most (driver) |
+| End of charge | 150 mA, then off; again 70 mV lower | **never written**, chip restarts by itself | as Samsung |
 | Temperature | thermistor, ADC channel 1 | **not read at all** | as Samsung, below |
 | Time limit | 4 h, 10 h on USB current | **none** | as Samsung |
 | Watchdog | 80 s | only fed if S-Boot had set it | 80 s, always |
@@ -23,8 +23,9 @@ The port's charger could have harmed the battery. Compared with `battery_data_ja
 | up to 15 C | 700 mA (until 20 C) |
 | no reading | none |
 
-Not taken over: Samsung lowers the voltage with age (4.33 V after 200 cycles, 4.24 V after 1000); the cycle count is on
-the EFS partition. Nor its limits by the charger's own temperature; the chip switches itself off when too hot.
+Samsung lowers the voltage with age (4.33 V after 200 cycles, 4.24 V after 1000). The cycle count is on the EFS
+partition, so the oldest battery is assumed: 4.24 V, about a tenth less charge than a new battery would hold.
+Not taken over: Samsung's limits by the charger's own temperature; the chip switches itself off when too hot.
 
 **Speaker:** the boost converter was left to chance and the gain went to 21 dB, with no protection. See `AUDIO.md`.
 
@@ -80,7 +81,7 @@ does that if the file is there, and the hub's ROM loader can always be reached a
 
 ## Tests on the phone, in this order
 
-Stay with the phone for the first hour of charging. **Unplug at once if the battery reads above 45 C, 4.40 V, or the
+Stay with the phone for the first hour of charging. **Unplug at once if the battery reads above 45 C or 4.30 V, or the
 phone gets hot to the touch.**
 
 ```bash
@@ -92,13 +93,13 @@ cat /sys/bus/iio/devices/iio:device*/in_voltage1_raw
 #    Warm the back with a hand for a minute: it must rise.
 
 # 2. PC cable, then a charger. Within two seconds:
-dmesg | grep s2mu004-charger            # "VBUS on", "input 500 mA, battery 500 mA up to 4350 mV"; charger: 1800, 2100
+dmesg | grep s2mu004-charger            # "VBUS on", "input 500 mA, battery 500 mA up to 4240 mV"; charger: 1800, 2100
 watch -n 5 "grep . $P/s2mu00*/{status,health,temp,voltage_now,current_now,constant_charge_*} 2>/dev/null"
-#    current_now is positive and never above 2150000; voltage_now never above 4360000.
+#    current_now is positive and never above 2150000; voltage_now never above 4260000.
 
 # 3. Unplug: "VBUS off" within two seconds. Plug in ten times quickly: still right afterwards?
 # 4. A USB stick on an adapter: works, and s2mu004-charger/online stays 0. Unplug it: a charger still charges.
-# 5. To full: status "Full", current about 0. Leave it two hours: starts again below 4.28 V.
+# 5. To full: status "Full", current about 0. Leave it two hours: starts again below 4.17 V.
 # 6. Idle: neither line may run away
 grep -E 's2mu004|cod3035|decon' /proc/interrupts; sleep 60; grep -E 's2mu004|cod3035|decon' /proc/interrupts
 # 7. Vibration (fftest), LED (echo 255 255 255 > /sys/class/leds/s2mu004:rgb/multi_intensity: white, not glaring)
