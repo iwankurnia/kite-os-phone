@@ -14,7 +14,9 @@ export HOME=/tmp PS1='rescue:\w# ' TERM=linux
 mkdir -p /dev/disk
 if [ ! -e /dev/disk/kite ]; then
 	for b in /sys/class/block/*; do
-		if grep -qx PARTNAME=USERDATA "$b/uevent"; then ln -s "/dev/${b##*/}" /dev/disk/kite; fi
+		# never a memory card, whatever its partitions are called
+		[ "$(cat "$(dirname "$(readlink -f "$b")")/device/type" 2>/dev/null)" != SD ] || continue
+		if grep -qx PARTNAME=USERDATA "$b/uevent"; then ln -sf "/dev/${b##*/}" /dev/disk/kite; fi
 	done
 fi
 cd /tmp || exit 1

@@ -25,7 +25,11 @@ find_phone() {
 	[ -n "$list" ] || die "no phone found. Start it into TWRP and connect the USB cable."
 	[ "$(wc -l <<< "$list")" = 1 ] || die "more than one phone is connected; leave only the Galaxy A8."
 	SERIAL=$(cut -f1 <<< "$list")
-	[ "$(cut -f2 <<< "$list")" = recovery ] || die "the phone is not in TWRP (it says \"$(cut -f2 <<< "$list")\")."
+	case $(cut -f2 <<< "$list") in
+	recovery) ;;
+	'no permissions'*) die "this computer does not let you use the phone's cable connection. Take the cable out and put it in again; if that does not help: sudo apt install android-sdk-platform-tools-common, then once more." ;;
+	*) die "the phone is not in TWRP (it says \"$(cut -f2 <<< "$list")\")." ;;
+	esac
 	local device hardware
 	device=$(phone 'getprop ro.product.device') || die "the phone does not answer."
 	hardware=$(phone 'getprop ro.hardware') || hardware=

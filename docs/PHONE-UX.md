@@ -66,6 +66,16 @@ left edges at 12, 16, 18 and 20 on one page. From now on:
 - **Corners fit into each other:** inner radius = outer radius minus the distance between them.
 - **Large text** may make things taller, never uneven; right-to-left languages mirror the whole page.
 
+**Glass bars that hold icons** (dock, tab pill, tool bars, media bar). The owner on the first dock: "not balanced, inner padding too
+thin". The room inside is the same on all four sides and never under 12; between icons there is more room than at the ends:
+- **Dock at 360 wide:** 328 wide (margins 16), 72 high, radius 24, **16 inside on every side**. Five icons of 40, 24 between them:
+  16 + 5 x 40 + 4 x 24 + 16 = 328. No dividing line: Start is one of the five. Touch areas 64 x 72, side by side without a gap.
+  On another width only the gaps change, all by the same amount. With four or three icons the group is centred with the same gaps.
+- **Icons look equally large:** a narrow one (Phone) and a wide one (Messages) are scaled to the same visual area in their box of 40 and
+  centred by their weight, not by their outline.
+- **A badge** sits on the icon's upper right corner, inside the glass, at least 4 from its edge, and moves nothing.
+- Page dots stand in the middle between the last labels and the dock: 16 above, 16 below. Dock to gesture bar 12.
+
 **Measured, not guessed:** the harness reads every widget's place and fails when a left or right edge is off the margin or two sides
 differ by more than 1, when rows of a card do not start on one line, when gaps in a grid differ, or when something meant to be
 centred is not. After that a person looks, because the eye sees what numbers miss.
