@@ -14,6 +14,7 @@ from gi.repository import Gdk, GLib, GObject, Gtk, Pango  # noqa: E402
 from . import curves, glass, metrics  # noqa: E402
 from .haptics import haptic  # noqa: E402
 from .metrics import animate, text_scale  # noqa: E402
+from .touch import claim  # noqa: E402
 
 add_class = kiteui.add_class
 _DesktopCard = kiteui.Card              # the laptop's, before adapt.py puts ours in its place
@@ -113,8 +114,10 @@ class Column(Gtk.Box):
                 above = 0
             elif isinstance(self.last, _SectionName):
                 above = metrics.SMALL
-            else:
-                above = metrics.WIDE if section else metrics.GAP
+            elif section:
+                above = metrics.WIDE
+            else:                               # a field has its name over it: more room round it than in it
+                above = metrics.MARGIN if isinstance(child, Field) or isinstance(self.last, Field) else metrics.GAP
             child.set_margin_top(child.get_margin_top() + above)
             if not getattr(child, "kite_bleeds", False):
                 child.set_margin_start(child.get_margin_start() + self.margin)
@@ -156,7 +159,7 @@ def on_long_press(widget, callback):
     gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
 
     def pressed(g, _x, _y):
-        g.set_state(Gtk.EventSequenceState.CLAIMED)
+        claim(g)
         haptic("long-press")
         callback()
     gesture.connect("pressed", pressed)
@@ -263,10 +266,12 @@ class SwipeRow(Gtk.ListBoxRow):
     LEFT is done by a swipe to the left. Past a third of the row (or thrown
     that way) it is done; else the row comes back. A swipe is never the only
     way: the same action is in the row's menu. Do it at once and offer Undo
-    (window.snack), never ask."""
+    (window.snack), never ask. LEAD is the width of the picture its words come
+    after, for the line between rows."""
 
-    def __init__(self, content, left=None, right=None):
+    def __init__(self, content, left=None, right=None, lead=0):
         super().__init__()
+        self.lead_size = lead
         self.actions = {-1: left, 1: right}
         back = Gtk.Box()
         self.sides = {}
@@ -300,6 +305,9 @@ class SwipeRow(Gtk.ListBoxRow):
         drag.connect("cancel", lambda *_: self._settle(0))
         self.slide.kite_takes_drag = Gtk.Orientation.HORIZONTAL
 
+    def set_lead(self, _size):
+        """What is in the row is the app's."""
+
     def _begin(self, *_):
         if self._stop:
             self._stop()
@@ -313,7 +321,7 @@ class SwipeRow(Gtk.ListBoxRow):
             if abs(dy) >= abs(dx) or not self.actions[sign]:
                 gesture.set_state(Gtk.EventSequenceState.DENIED)
                 return
-            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            claim(gesture)
             self._side(sign)
             self.origin, self.passed = dx, False
         shift = dx - self.origin
@@ -394,6 +402,7 @@ class Row(Gtk.ListBoxRow):
             image = icon_image(icon, max(icon_size, metrics.ICON)) if isinstance(icon, str) else icon
             image.set_valign(Gtk.Align.CENTER)
             image.set_halign(Gtk.Align.CENTER)
+            image.show()                        # a hidden widget says it is 0 wide
             self.lead_size = max(image.get_preferred_width()[1], metrics.ICON)
             self.lead.pack_start(image, True, True, 0)
             if self.lead_size >= metrics.PICTURE:
@@ -417,6 +426,7 @@ class Row(Gtk.ListBoxRow):
         elif isinstance(control, Gtk.Switch) and on_activate is None:
             self.on_activate = lambda: control.get_sensitive() and control.set_active(not control.get_active())
             control.connect("notify::active", lambda *_: haptic("switch"))
+            set_name(control, title)
         acts = self.on_activate is not None
         if value is not None:
             self.value = Label(value, "km-row-value", xalign=1.0, use="value")
@@ -456,6 +466,9 @@ class Row(Gtk.ListBoxRow):
         else:
             middle.set_margin_end(metrics.MARGIN - LINE)
         if end is not None:
+            end.set_margin_end(0)
+            side = end.image.get_margin_end()
+            end.image.set_margin_end(max(0, side - LINE))       # the card's line counts
             add_class(end, "km-row-more")
             end.set_valign(Gtk.Align.FILL)
             box.pack_end(end, False, False, 0)
@@ -714,6 +727,38 @@ class IconButton(Gtk.Button):
         getattr(self.image, "set_margin_" + side)(max(0, int(round(metrics.MARGIN - empty - round_))))
 
 
+class Tile(Gtk.Button):
+    """A picture with its name under it: a person, an app to share with. PICTURE
+    is a widget (an Avatar of 56) or a coloured icon's name (48)."""
+
+    def __init__(self, picture, name, on_click=None, size=metrics.TILE):
+        super().__init__()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=metrics.SMALL)
+        image = icon_image(picture, size)
+        image.set_halign(Gtk.Align.CENTER)
+        box.pack_start(image, False, False, 0)
+        box.pack_start(Label(name, xalign=0.5, use="second"), False, False, 0)
+        self.add(box)
+        add_class(self, "km-tile")
+        set_name(self, name)
+        if on_click:
+            self.connect("clicked", lambda *_: on_click())
+
+
+class Tiles(Gtk.Grid):
+    """Tiles in COLUMNS of one width with equal gaps."""
+
+    def __init__(self, *tiles, columns=4):
+        super().__init__(column_homogeneous=True, column_spacing=metrics.GAP, row_spacing=metrics.MARGIN)
+        self.columns, self.count = columns, 0
+        for tile in tiles:
+            self.put(tile)
+
+    def put(self, tile):
+        self.attach(tile, self.count % self.columns, self.count // self.columns, 1, 1)
+        self.count += 1
+
+
 class Fab(IconButton):
     """The one round button over a page's lower right corner (add, dial): 56 in
     the accent with glass's thin edge; it takes touches in 64."""
@@ -763,7 +808,7 @@ def tame_slider(scale):
 
     def begin(gesture, _x, _y):
         state["start"] = None
-        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        claim(gesture)
         scale.set_state_flags(Gtk.StateFlags.ACTIVE, False)
 
     def update(_gesture, dx, dy):

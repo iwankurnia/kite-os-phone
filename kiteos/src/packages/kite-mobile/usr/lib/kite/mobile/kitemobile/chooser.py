@@ -254,6 +254,8 @@ class FileChooser(Gtk.Window):
         self.stack.push(page)
         if self.folder and os.path.isdir(self.folder):
             self.open_folder(self.folder)
+        elif self.action == Gtk.FileChooserAction.SAVE:     # a name can only be given in a folder
+            self.open_folder(places[1][1] if len(places) > 1 else home)
 
     def _place(self, name, path, icon):
         return widgets.Row(name, icon=icon, icon_size=metrics.PICTURE, on_activate=lambda: self.open_folder(path))

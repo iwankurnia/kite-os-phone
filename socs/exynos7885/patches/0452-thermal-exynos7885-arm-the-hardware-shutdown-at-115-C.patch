@@ -1,0 +1,216 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] thermal: exynos7885: arm the hardware shutdown at 115 C ourselves
+
+Whether the chip cuts its own power when it gets too hot was up to what the boot
+loader had left in the registers. Samsung's kernel sets it at each start, and
+again after each sleep, so what S-Boot does without it nobody knows.
+
+Do what exynos78XX_tmu_initialize() and exynos78XX_tmu_control() do, with the
+numbers of exynos7872-tmu-sensor-conf.dtsi and the "hot" trip point of
+exynos7885.dtsi. Each register against its source (exynos_tmu.c, Samsung 4.4):
+
+ 0x50 [24:16]  level 7, the highest trip point, as a temperature code with the
+               fused trimming: temp_to_code_with_sensorinfo()
+ 0x20 [28:24]  reference voltage 16, [11:8] gain 8, [15:13] trip mode 4:
+               get_con_reg()
+      [22:20]  sensor type TEM1455X = 2
+      [12] [0] trip and core enable
+ 0x24 [22:20]  PTAT_CONT from fuse TRIMINFO0 [20:18]
+      [15:12]  BUF_CONT from fuse TRIMINFO1 [21:18]
+ 0x110 bit 7   interrupt of level 7; Samsung enables all eight, and mainline
+               does with this one on the Exynos 5433, whose trip it arms
+ 0x118         pending interrupts, written back
+
+Different from Samsung: the seven lower levels are not set, they only make
+interrupts and Linux polls; a chip with two-point trimming but an empty second
+fuse is taken as trimmed at one point, where Samsung computes a negative code;
+and nothing is armed when the temperature is above the limit already, or read as
+such: the phone would switch itself off at each start.
+
+
+---
+diff --git a/drivers/thermal/samsung/exynos7885_tmu.c b/drivers/thermal/samsung/exynos7885_tmu.c
+--- a/drivers/thermal/samsung/exynos7885_tmu.c
++++ b/drivers/thermal/samsung/exynos7885_tmu.c
+@@ -1,15 +1,19 @@
+ // SPDX-License-Identifier: GPL-2.0
+ /*
+- * Exynos 7885/7904 TMU, read-only
++ * Exynos 7885/7904 TMU
+  *
+- * The bootloader programs and starts the TMU; this driver only converts the
+- * current temperature codes, with the trimming of the Samsung driver
+- * (exynos78XX_tmu_initialize(), code_to_temp_with_sensorinfo() of its 4.4
+- * kernel). A fuse says which: one point, T = code - trim[25 C] + 25 C, or two,
+- * a line through 25 and 85 C. Thresholds, interrupts and throttling are left
+- * to the thermal framework (polled thermal zones).
++ * Starts the TMU as the driver of Samsung's 4.4 kernel does
++ * (exynos78XX_tmu_initialize(), exynos78XX_tmu_control()) and converts its
++ * temperature codes with the same trimming. A fuse says which: one point,
++ * T = code - trim[25 C] + 25 C, or two, a line through 25 and 85 C.
++ *
++ * Above 115 C the chip cuts its own power, whatever the software does. That is
++ * the only threshold set here: throttling and an orderly shutdown are left to
++ * the thermal framework (polled thermal zones, no interrupts).
+  */
+ 
++#include <linux/bitfield.h>
++#include <linux/bits.h>
+ #include <linux/io.h>
+ #include <linux/mod_devicetable.h>
+ #include <linux/module.h>
+@@ -27,7 +31,29 @@
+ #define TMU_SECOND_POINT_TRIM		85
+ #define TMU_REG_CONTROL			0x20
+ #define TMU_CONTROL_CORE_EN		BIT(0)
++#define TMU_CONTROL_BUF_SLOPE		GENMASK(11, 8)
+ #define TMU_CONTROL_THERM_TRIP_EN	BIT(12)
++#define TMU_CONTROL_TRIP_MODE		GENMASK(15, 13)
++#define TMU_CONTROL_MUX_ADDR		GENMASK(22, 20)
++#define TMU_CONTROL_REF_VOLTAGE		GENMASK(28, 24)
++#define TMU_REG_CONTROL1		0x24
++#define TMU_CONTROL1_BUF_CONT		GENMASK(15, 12)
++#define TMU_CONTROL1_PTAT_CON		GENMASK(22, 20)
++/* [24:16] is level 7, the highest: Samsung's "hot" trip point, and the one that trips */
++#define TMU_REG_THD_TEMP_RISE7_6	0x50
++#define TMU_THD_TEMP_RISE7		GENMASK(24, 16)
++#define TMU_REG_INTEN0			0x110
++#define TMU_INTEN_RISE7			BIT(7)
++#define TMU_REG_INTPEND0		0x118
++/* the fuses of how the analogue part wants to be driven */
++#define TMU_TRIMINFO0_PTAT_CONT		GENMASK(20, 18)
++#define TMU_TRIMINFO1_BUF_CONT		GENMASK(21, 18)
++/* exynos7872-tmu-sensor-conf.dtsi, which exynos7885.dtsi includes for each TMU */
++#define TMU_GAIN			8
++#define TMU_REFERENCE_VOLTAGE		16
++#define TMU_NOISE_CANCEL_MODE		4
++#define TMU_SENSOR_TYPE			2	/* TEM1455X, thermal_exynos.h */
++#define TMU_TRIP_TEMP			115
+ #define TMU_MAX_SENSORS			2
+ 
+ struct exynos7885_tmu_sensor {
+@@ -67,6 +93,64 @@
+ 		s->trim85 = 0;
+ }
+ 
++/*
++ * Samsung's order: the threshold while the TMU runs, then stop it, then the
++ * configuration together with the start. Levels 0 to 6 only make interrupts,
++ * and stay off. That of level 7 is on as in Samsung's, in case the trip hangs on
++ * it; nobody has asked the GIC for it, so it reaches no CPU.
++ */
++static void exynos7885_tmu_arm(struct device *dev, void __iomem *base)
++{
++	struct exynos7885_tmu_sensor s = { .base = base };
++	u32 con, con1, was, was1, rise, now;
++	int code;
++
++	exynos7885_tmu_trim(&s);
++	code = TMU_TRIP_TEMP - TMU_FIRST_POINT_TRIM;
++	if (s.trim85)
++		code = code * (s.trim85 - s.trim25) / (TMU_SECOND_POINT_TRIM - TMU_FIRST_POINT_TRIM);
++	code += s.trim25;
++
++	was = readl(base + TMU_REG_CONTROL);
++	was1 = readl(base + TMU_REG_CONTROL1);
++	now = readl(base + TMU_REG_CURRENT_TEMP1_0) & TMU_TEMP_MASK;
++	if (code > TMU_TEMP_MASK || now >= code) {
++		/* it would switch off at once, and again at each start */
++		dev_err(dev, "temperature code %u, limit %d: hardware shutdown left %s\n", now, code,
++			was & TMU_CONTROL_THERM_TRIP_EN ? "on" : "off");
++		return;
++	}
++
++	rise = readl(base + TMU_REG_THD_TEMP_RISE7_6);
++	rise = (rise & ~TMU_THD_TEMP_RISE7) | FIELD_PREP(TMU_THD_TEMP_RISE7, code);
++	writel(rise, base + TMU_REG_THD_TEMP_RISE7_6);
++	writel(readl(base + TMU_REG_INTPEND0), base + TMU_REG_INTPEND0);
++
++	con = was & ~(TMU_CONTROL_CORE_EN | TMU_CONTROL_THERM_TRIP_EN);
++	writel(con, base + TMU_REG_CONTROL);
++
++	con &= ~(TMU_CONTROL_REF_VOLTAGE | TMU_CONTROL_BUF_SLOPE | TMU_CONTROL_TRIP_MODE |
++		 TMU_CONTROL_MUX_ADDR);
++	con |= FIELD_PREP(TMU_CONTROL_REF_VOLTAGE, TMU_REFERENCE_VOLTAGE) |
++	       FIELD_PREP(TMU_CONTROL_BUF_SLOPE, TMU_GAIN) |
++	       FIELD_PREP(TMU_CONTROL_TRIP_MODE, TMU_NOISE_CANCEL_MODE) |
++	       FIELD_PREP(TMU_CONTROL_MUX_ADDR, TMU_SENSOR_TYPE) |
++	       TMU_CONTROL_CORE_EN | TMU_CONTROL_THERM_TRIP_EN;
++	con1 = was1 & ~(TMU_CONTROL1_PTAT_CON | TMU_CONTROL1_BUF_CONT);
++	con1 |= FIELD_PREP(TMU_CONTROL1_PTAT_CON,
++			   FIELD_GET(TMU_TRIMINFO0_PTAT_CONT, readl(base + TMU_REG_TRIMINFO(0)))) |
++		FIELD_PREP(TMU_CONTROL1_BUF_CONT,
++			   FIELD_GET(TMU_TRIMINFO1_BUF_CONT, readl(base + TMU_REG_TRIMINFO(1))));
++	writel(TMU_INTEN_RISE7, base + TMU_REG_INTEN0);
++	writel(con, base + TMU_REG_CONTROL);
++	writel(con1, base + TMU_REG_CONTROL1);
++
++	con = readl(base + TMU_REG_CONTROL);
++	dev_info(dev, "hardware shutdown %s at %d C (code %d, now %u), control %#x %#x, was %#x %#x\n",
++		 con & TMU_CONTROL_THERM_TRIP_EN ? "on" : "off", TMU_TRIP_TEMP, code, now,
++		 con, readl(base + TMU_REG_CONTROL1), was, was1);
++}
++
+ static const struct thermal_zone_device_ops exynos7885_tmu_ops = {
+ 	.get_temp = exynos7885_tmu_get_temp,
+ };
+@@ -77,19 +161,13 @@
+ 	void __iomem *base;
+ 	unsigned int id;
+ 	int registered = 0;
+-	u32 control;
+ 
+ 	base = devm_platform_ioremap_resource(pdev, 0);
+ 	if (IS_ERR(base))
+ 		return PTR_ERR(base);
+ 
+-	/* whether the chip would cut the power by itself is up to the boot loader */
+-	control = readl(base + TMU_REG_CONTROL);
+-	if (!(control & TMU_CONTROL_CORE_EN))
+-		dev_err(dev, "not running: no temperature, no protection\n");
+-	dev_info(dev, "hardware shutdown %s, trimming %#x\n",
+-		 control & TMU_CONTROL_THERM_TRIP_EN ? "on" : "off",
+-		 readl(base + TMU_REG_TRIMINFO(0)));
++	exynos7885_tmu_arm(dev, base);
++	platform_set_drvdata(pdev, (__force void *)base);
+ 
+ 	for (id = 0; id < TMU_MAX_SENSORS; id++) {
+ 		struct exynos7885_tmu_sensor *s;
+@@ -116,6 +194,24 @@
+ 	return registered ? 0 : -ENODEV;
+ }
+ 
++/* As Samsung: off in a system sleep, and all of it again afterwards */
++static int exynos7885_tmu_suspend(struct device *dev)
++{
++	void __iomem *base = (__force void __iomem *)dev_get_drvdata(dev);
++
++	writel(readl(base + TMU_REG_CONTROL) & ~(TMU_CONTROL_CORE_EN | TMU_CONTROL_THERM_TRIP_EN),
++	       base + TMU_REG_CONTROL);
++	return 0;
++}
++
++static int exynos7885_tmu_resume(struct device *dev)
++{
++	exynos7885_tmu_arm(dev, (__force void __iomem *)dev_get_drvdata(dev));
++	return 0;
++}
++
++static DEFINE_SIMPLE_DEV_PM_OPS(exynos7885_tmu_pm, exynos7885_tmu_suspend, exynos7885_tmu_resume);
++
+ static const struct of_device_id exynos7885_tmu_of_match[] = {
+ 	{ .compatible = "samsung,exynos7885-tmu" },
+ 	{ }
+@@ -127,9 +223,10 @@
+ 	.driver = {
+ 		.name = "exynos7885-tmu",
+ 		.of_match_table = exynos7885_tmu_of_match,
++		.pm = pm_sleep_ptr(&exynos7885_tmu_pm),
+ 	},
+ };
+ module_platform_driver(exynos7885_tmu_driver);
+ 
+-MODULE_DESCRIPTION("Samsung Exynos 7885 TMU (read-only) driver");
++MODULE_DESCRIPTION("Samsung Exynos 7885 TMU driver");
+ MODULE_LICENSE("GPL");

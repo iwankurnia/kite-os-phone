@@ -50,6 +50,8 @@ def describe(widget, window, clip, out, parent, overlay):
     context = widget.get_style_context()
     width, height = widget.get_allocated_width(), widget.get_allocated_height()
     x, y = spot
+    edge = context.get_margin(context.get_state())          # the style sheet's margin is no part of what is seen
+    x, y, width, height = x + edge.left, y + edge.top, width - edge.left - edge.right, height - edge.top - edge.bottom
     box = [x, y, x + width, y + height]
     shown = [max(clip[0], box[0]), max(clip[1], box[1]), min(clip[2], box[2]), min(clip[3], box[3])]
     entry = {"type": type(widget).__name__, "rect": [x, y, width, height], "parent": parent, "layer": overlay,
@@ -60,10 +62,10 @@ def describe(widget, window, clip, out, parent, overlay):
         entry["name"] = accessible.get_name() or ""
     if acts(widget) and widget.is_sensitive():
         entry["target"] = True
-        margin = context.get_margin(context.get_state())
-        entry["touch"] = [width - margin.left - margin.right, height - margin.top - margin.bottom]
-        entry["at"] = [x + margin.left, y + margin.top]
+        entry["touch"], entry["at"] = [width, height], [x, y]
         entry["tooltip"] = widget.get_tooltip_text() or ""
+    if isinstance(widget, (Gtk.ToggleButton, Gtk.Switch)):
+        entry["active"] = widget.get_active()
     if isinstance(widget, (Gtk.Label, Gtk.Entry)):
         layout = widget.get_layout()
         ink = layout.get_pixel_size()
@@ -72,9 +74,9 @@ def describe(widget, window, clip, out, parent, overlay):
         if not font.get_size_is_absolute():
             settings = Gtk.Settings.get_default()
             size = size * settings.get_property("gtk-xft-dpi") / 1024.0 / 72.0
-        attributes = widget.get_attributes()
-        if attributes is not None:
-            size = ink[1] / max(1, layout.get_line_count()) / 1.22
+        if isinstance(widget, Gtk.Label) and widget.get_ancestor(Gtk.ToggleButton) is not None and \
+                widget.get_ancestor(Gtk.ToggleButton).get_style_context().has_class("km-tab"):
+            size = min(size, 14 * 1.3)                      # the pill's words stop growing (kitemobile's pill_text)
         entry.update(text=widget.get_text() if isinstance(widget, Gtk.Label) else
                      (widget.get_text() or widget.get_placeholder_text() or ""), words=list(ink), px=round(size, 1),
                      bold=int(font.get_weight()) >= 600, colour=colour(context.get_color(context.get_state())),

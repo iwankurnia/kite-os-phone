@@ -32,7 +32,7 @@ _WHERE = {
     "window": "PhoneWindow Page PageStack Application StateView",
     "sheet": "Sheet ActionSheet menu_sheet choose confirm message ask_text",
     "widgets": "Row SwitchRow SliderRow Card Section Chips Segmented TabPill BigButton TextButton IconButton Fab "
-               "SearchField Field Snackbar Slider Switch Avatar Meter Panel Column Label Number set_name on_long_press SwipeRow pill_text",
+               "SearchField Field Snackbar Slider Switch Avatar Meter Panel Column Label Number Tile Tiles set_name on_long_press SwipeRow pill_text",
     "scroll": "Scroller Kinetic fling_curve",
     "motion": "Motion",
     "haptics": "haptic",

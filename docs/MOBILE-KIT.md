@@ -49,10 +49,10 @@ Import it as `import kitemobile as km` or `from kitemobile import Page`, never f
 | Window | `PhoneWindow`: `push`, `pop`, `set_tabs`, `set_fab`, `snack`, `back`, `back_changed`, `leave`, `get_insets` |
 | Page | `Page(title, actions, top, foot, on_refresh, scroll, subtitle)`: `add`, `fill` (with `scroll=False`), `clear`, `set_state`, `refreshed`, `to_top`; hooks `on_shown`, `on_left`, `on_back`, `quiet_back` |
 | Sheets | `Sheet`, `ActionSheet`, `choose`, `confirm`, `message`, `ask_text`, `menu_sheet` (a `Gtk.Menu`) |
-| Rows | `Card`, `Row` (value, control, menu), `SwitchRow`, `SliderRow`, `SwipeRow`, `Section`, `Avatar`, `Meter` |
+| Rows | `Card`, `Row` (value, control, menu), `SwitchRow`, `SliderRow`, `SwipeRow`, `Section`, `Panel`, `Column`, `Tiles`, `Tile`, `Avatar`, `Meter` |
 | Controls | `BigButton`, `TextButton`, `IconButton`, `Fab`, `Segmented`, `Chips`, `TabPill`, `Switch`, `Slider`, `SearchField`, `Field` |
 | Touch | `Scroller`, `Kinetic` (for a `Gtk.ScrolledWindow` of your own), `on_long_press`, `haptic` |
-| Words | `Label` (wraps to `lines`, then "…"), `set_name` (what the screen reader says) |
+| Words | `Label` (wraps to `lines`, then "…"), `Number`, `set_name` (what the screen reader says) |
 
 - **States:** `page.set_state("loading")`, `"empty"`, `"offline"`, `"failed"` with a title, a text and one button; then `"ready"`.
 - **Heavy work** goes into `page.on_shown` (after the page has arrived) and off the main thread (`kiteui.run_async`).
@@ -66,6 +66,24 @@ Import it as `import kitemobile as km` or `from kitemobile import Page`, never f
 
 `km.active()` says whether this is a phone: `CHASSIS=handset` in `/etc/machine-info`, or the word `handset` in
 `/usr/share/kite/device/chassis`, which the device package ships. `KITE_MOBILE=1` or `0` overrides it.
+
+## One grid, few sizes
+[PHONE-UX.md](PHONE-UX.md) ("Spacing", "Balance") has the reasons; `kitemobile/metrics.py` has the values, and a screen uses the
+names, **never a number of its own**:
+
+| | |
+|---|---|
+| Distances | `km.HAIR` 4, `SMALL` 8, `GAP` 12, `MARGIN` 16, `WIDE` 24, `FAR` 32, `VAST` 48 |
+| Heights | `TARGET` 48, `OFTEN` 56, `TWO_LINES` 64, `WITH_PICTURE` 72; `EDGE` 64 is what a finger gets in a corner |
+| Symbols | `MINOR` 20, `ICON` 24, `APP` 32, `PICTURE` 40, `TILE` 48 |
+| Round | `ROUND_INNER` 8, `ROUND` 12, `ROUND_TILE` 16, `ROUND_SHEET` 24, else half the height |
+| Words | `km.Label(text, use=...)`: `title`, `number`, `head`, `body`, `value`, `tab`, `second`, `section`, `hint`; in CSS `.km-t-NAME` |
+
+- `page.add(...)` and `km.Column` put the right room between things by themselves (8 under a section's name, 24 over one, 12
+  between cards) and 16 at both sides. Rows, tiles (`km.Tiles`) and panels (`km.Panel`) do the same inside.
+- An icon button at the side of a page or card gets `side="start"` or `"end"`: what is drawn of the symbol then ends on the margin.
+- Debian's Inter has fixed weights, so the 650 of the table is 600 (SemiBold), the nearest.
+- One filled button in the accent on a page. Without tabs the main action is a wide button (`Page(foot=...)`), not a round one.
 
 ## Prove it: a picture in CI
 ```bash
@@ -81,14 +99,17 @@ step = tap Add an alarm                     # by accessible name or words; also:
 step = wait 200                             #   drag X0 Y0 X1 Y1, wait MS
 size = 360x640                              # another screen than 360x740
 allow = 'World clock' takes 40 x 48         # a finding that is right as it is: say why in a comment
+draft = the reason                          # findings are listed as "todo" and do not fail the run
 ```
-The workflow **Phone screens** (a minute and a half, on every push that touches the packages) opens each in a headless Wayfire at
+The workflow **Phone screens** (two to three minutes, on every push that touches the packages) opens each in a headless Wayfire at
 1080 x 2220, scale 3, and fails when something reaches past the screen, a target is under 48 x 48 (56 for rows and main
 buttons, 64 in a corner), words are cut off or lie over others, contrast is under 4.5:1 (measured in the picture), a button has
-no name for the screen reader, or a field hides behind the keyboard. Shortened words ("…") are listed as notes: read them.
+no name for the screen reader, a field hides behind the keyboard, an edge is off the grid, two sides differ, rows of a card do not
+start on one line, something is not in the middle, or a size, weight, radius or height is not of the families. Shortened words ("…") are listed as notes: read them.
 
 **Look at the pictures**: artifact `screens`, `out/strip-NAME.webp` has the variants side by side, `out/index.html` all of
-them, `out/report.txt` the findings. The checks see mistakes, not ugliness.
+them, `out/report.txt` the findings, `out/grid-NAME.webp` the margins (blue 16, green 32) and the middle drawn over the picture,
+what is off in red, and a small blurred copy: with the words gone, title, groups and the one action must still show. The checks see mistakes, not ugliness.
 ```bash
 gh run download -n screens -D /tmp/screens "$(gh run list -b BRANCH -w mobile.yml -L 1 --json databaseId -q '.[0].databaseId')"
 ```
