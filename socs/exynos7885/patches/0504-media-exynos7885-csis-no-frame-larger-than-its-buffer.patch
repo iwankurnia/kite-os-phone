@@ -1,0 +1,286 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] media: exynos7885-csis: no frame larger than its buffer, one receiver at a time, and sleep
+
+- The receiver writes to physical memory, there is no IOMMU in front of it, and
+  what it writes is what the sensor sends. That both agree on the size was
+  looked at when the pipeline started. Then came the allocation of a buffer and
+  the start of the receiver, some milliseconds, in which any program that may use
+  the cameras could set the sensor to 16 megapixels: up to 27 MB written behind a
+  buffer of 4 MB. Look again once the pipeline counts as streaming, from where on
+  the sensors' drivers refuse a new format.
+- All receivers share the SRAM of one DMA block, and each start divides it anew.
+  Refuse the second one while the first is running.
+- Nothing stopped the camera for a system sleep. Stop sensor and receiver before
+  the devices are suspended and start them again afterwards; the program only
+  sees a longer time between two pictures.
+
+
+---
+--- a/drivers/media/platform/samsung/exynos7885-csis/exynos7885-csis.c
++++ b/drivers/media/platform/samsung/exynos7885-csis/exynos7885-csis.c
+@@ -191,11 +191,19 @@
+ 	u32 sequence;
+ 	u64 timestamp;
+ 
++	bool running;			/* the hardware is; under lock, or frozen */
++
+ 	void *scratch;			/* frames nobody asked for */
+ 	dma_addr_t scratch_addr;
+ 	size_t scratch_size;
+ };
+ 
++/*
++ * The one that receives. The receivers share the DMA's memory for the lines on
++ * their way out; starting a second one would take it away from the first.
++ */
++static struct csis *csis_owner;
++
+ static inline void csis_write(struct csis *csis, u32 reg, u32 val)
+ {
+ 	writel(val, csis->regs + reg);
+@@ -582,15 +590,89 @@
+ 	spin_unlock_irqrestore(&csis->slock, flags);
+ }
+ 
++/* The sensor's active format must match what the DMA writes */
++static int csis_check_format(struct csis *csis, struct v4l2_subdev *sd, u32 pad)
++{
++	struct v4l2_subdev_format fmt = {
++		.which = V4L2_SUBDEV_FORMAT_ACTIVE,
++		.pad = pad,
++	};
++	int ret;
++
++	ret = v4l2_subdev_call_state_active(sd, pad, get_fmt, &fmt);
++	if (ret)
++		return ret;
++
++	if (fmt.format.width != csis->pix.width ||
++	    fmt.format.height != csis->pix.height ||
++	    fmt.format.code != csis->fmt->code) {
++		dev_dbg(csis->dev, "sensor %ux%u 0x%04x, video %ux%u 0x%04x\n",
++			fmt.format.width, fmt.format.height, fmt.format.code,
++			csis->pix.width, csis->pix.height, csis->fmt->code);
++		return -EPIPE;
++	}
++
++	return 0;
++}
++
++/* Receiver, then sensor. The first frame goes to csis->next */
++static int csis_run(struct csis *csis)
++{
++	int ret;
++
++	ret = csis_hw_start(csis, csis->next ? csis->next->addr :
++					       csis->scratch_addr);
++	if (ret)
++		return ret;
++
++	ret = v4l2_subdev_enable_streams(csis->sensor, csis->sensor_pad,
++					 BIT_ULL(0));
++	if (ret) {
++		dev_err(csis->dev, "sensor did not start: %d\n", ret);
++		csis_hw_stop(csis);
++		return ret;
++	}
++	csis->running = true;
++
++	return 0;
++}
++
++static void csis_halt(struct csis *csis)
++{
++	if (!csis->running)
++		return;
++	csis->running = false;
++	csis_dma_stop(csis);
++	v4l2_subdev_disable_streams(csis->sensor, csis->sensor_pad,
++				    BIT_ULL(0));
++	csis_hw_stop(csis);
++}
++
+ static int csis_start_streaming(struct vb2_queue *q, unsigned int count)
+ {
+ 	struct csis *csis = vb2_get_drv_priv(q);
+ 	unsigned long flags;
+ 	int ret;
+ 
++	if (cmpxchg(&csis_owner, NULL, csis)) {
++		ret = -EBUSY;
++		goto return_buffers;
++	}
++
+ 	ret = video_device_pipeline_start(&csis->vdev, &csis->pipe);
+ 	if (ret)
+-		goto return_buffers;
++		goto disown;
++
++	/*
++	 * Once more. There is no IOMMU here: what the sensor sends goes to
++	 * physical memory, also behind a buffer that is too small. The check
++	 * of the links was before the sensors' set_fmt began to refuse
++	 * (media_entity_is_streaming()), and a program could change the
++	 * format in between.
++	 */
++	ret = csis_check_format(csis, csis->sensor, csis->sensor_pad);
++	if (ret)
++		goto pipeline_stop;
+ 
+ 	csis->scratch_size = csis->pix.sizeimage;
+ 	csis->scratch = dma_alloc_coherent(csis->dev, csis->scratch_size,
+@@ -606,28 +688,20 @@
+ 	csis->next = csis_take_pending(csis);
+ 	spin_unlock_irqrestore(&csis->slock, flags);
+ 
+-	ret = csis_hw_start(csis, csis->next ? csis->next->addr :
+-					       csis->scratch_addr);
++	ret = csis_run(csis);
+ 	if (ret)
+ 		goto free_scratch;
+ 
+-	ret = v4l2_subdev_enable_streams(csis->sensor, csis->sensor_pad,
+-					 BIT_ULL(0));
+-	if (ret) {
+-		dev_err(csis->dev, "sensor did not start: %d\n", ret);
+-		goto hw_stop;
+-	}
+-
+ 	return 0;
+ 
+-hw_stop:
+-	csis_hw_stop(csis);
+ free_scratch:
+ 	dma_free_coherent(csis->dev, csis->scratch_size, csis->scratch,
+ 			  csis->scratch_addr);
+ 	csis->scratch = NULL;
+ pipeline_stop:
+ 	video_device_pipeline_stop(&csis->vdev);
++disown:
++	WRITE_ONCE(csis_owner, NULL);
+ return_buffers:
+ 	csis_return_buffers(csis, VB2_BUF_STATE_QUEUED);
+ 
+@@ -638,11 +712,7 @@
+ {
+ 	struct csis *csis = vb2_get_drv_priv(q);
+ 
+-	csis_dma_stop(csis);
+-	v4l2_subdev_disable_streams(csis->sensor, csis->sensor_pad,
+-				    BIT_ULL(0));
+-	csis_hw_stop(csis);
+-
++	csis_halt(csis);
+ 	csis_return_buffers(csis, VB2_BUF_STATE_ERROR);
+ 
+ 	dma_free_coherent(csis->dev, csis->scratch_size, csis->scratch,
+@@ -650,6 +720,7 @@
+ 	csis->scratch = NULL;
+ 
+ 	video_device_pipeline_stop(&csis->vdev);
++	WRITE_ONCE(csis_owner, NULL);
+ }
+ 
+ static const struct vb2_ops csis_vb2_ops = {
+@@ -765,34 +836,14 @@
+ 	.poll = vb2_fop_poll,
+ };
+ 
+-/* The sensor's active format must match what the DMA writes */
+ static int csis_link_validate(struct media_link *link)
+ {
+ 	struct video_device *vdev =
+ 		media_entity_to_video_device(link->sink->entity);
+-	struct csis *csis = video_get_drvdata(vdev);
+-	struct v4l2_subdev *sd =
+-		media_entity_to_v4l2_subdev(link->source->entity);
+-	struct v4l2_subdev_format fmt = {
+-		.which = V4L2_SUBDEV_FORMAT_ACTIVE,
+-		.pad = link->source->index,
+-	};
+-	int ret;
+-
+-	ret = v4l2_subdev_call_state_active(sd, pad, get_fmt, &fmt);
+-	if (ret)
+-		return ret;
+ 
+-	if (fmt.format.width != csis->pix.width ||
+-	    fmt.format.height != csis->pix.height ||
+-	    fmt.format.code != csis->fmt->code) {
+-		dev_dbg(csis->dev, "sensor %ux%u 0x%04x, video %ux%u 0x%04x\n",
+-			fmt.format.width, fmt.format.height, fmt.format.code,
+-			csis->pix.width, csis->pix.height, csis->fmt->code);
+-		return -EPIPE;
+-	}
+-
+-	return 0;
++	return csis_check_format(video_get_drvdata(vdev),
++				 media_entity_to_v4l2_subdev(link->source->entity),
++				 link->source->index);
+ }
+ 
+ static const struct media_entity_operations csis_entity_ops = {
+@@ -1036,6 +1087,54 @@
+ 	media_device_cleanup(&csis->mdev);
+ }
+ 
++/*
++ * A system sleep with the camera on. Nothing would stop it: in s2idle sensor,
++ * receiver and memory went on at full speed until the phone was woken. Done
++ * before any device is suspended, as the sensor is spoken to over I2C, and
++ * undone after all are back.
++ */
++static int csis_prepare(struct device *dev)
++{
++	struct csis *csis = dev_get_drvdata(dev);
++	unsigned long flags;
++
++	if (!csis->running)
++		return 0;
++	csis_halt(csis);
++
++	/* these two are first in line afterwards */
++	spin_lock_irqsave(&csis->slock, flags);
++	if (csis->next)
++		list_add(&csis->next->list, &csis->pending);
++	if (csis->active)
++		list_add(&csis->active->list, &csis->pending);
++	csis->active = NULL;
++	csis->next = NULL;
++	spin_unlock_irqrestore(&csis->slock, flags);
++
++	return 0;
++}
++
++static void csis_complete(struct device *dev)
++{
++	struct csis *csis = dev_get_drvdata(dev);
++	unsigned long flags;
++
++	if (!vb2_start_streaming_called(&csis->queue) || csis->running)
++		return;
++
++	spin_lock_irqsave(&csis->slock, flags);
++	csis->next = csis_take_pending(csis);
++	spin_unlock_irqrestore(&csis->slock, flags);
++	if (csis_run(csis))
++		vb2_queue_error(&csis->queue);	/* the program is told */
++}
++
++static const struct dev_pm_ops csis_pm_ops = {
++	.prepare = csis_prepare,
++	.complete = csis_complete,
++};
++
+ static const struct of_device_id csis_of_match[] = {
+ 	{ .compatible = "samsung,exynos7885-csis" },
+ 	{ /* sentinel */ }
+@@ -1048,6 +1147,7 @@
+ 	.driver = {
+ 		.name = CSIS_DRV_NAME,
+ 		.of_match_table = csis_of_match,
++		.pm = pm_sleep_ptr(&csis_pm_ops),
+ 	},
+ };
+ module_platform_driver(csis_driver);
