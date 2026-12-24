@@ -46,7 +46,7 @@ steps with the phone. Lessons for laptops: `desktop-lessons/`.
 
 ## How KiteOS comes in
 As a copy in `kiteos/src` (git subtree of release 2026.12.16), changed here for the phone; later releases are merged with
-`git subtree pull`. The first image for the phone still builds from the pinned release plus `kite-os-patches/`.
+`git subtree pull`. The image is built from it (`IMAGE.md`); only the first one, for the test of the hardware, came from the pinned release.
 
 ## Facts, read from sources and not tried on the phone
 - Pin 7.3.11: linux-7.3.11.tar.xz, sha256 8113b22d40f3b971283e134e5c666b3ad7f3874d9c1e9bbc0356ca3ff6cfc65e.

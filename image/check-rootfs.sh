@@ -50,7 +50,7 @@ networks=$(find "$R/etc/NetworkManager/system-connections" -type f 2>/dev/null)
 traces=$(grep -rIlE -e '/__w/|/home/runner|/github/' "$R/etc" "$R/var/lib" "$R/root" 2>/dev/null)
 [ -z "$traces" ] || fault "traces of the computer that built it: $traces"
 
-for p in kite-shell kite-system kite-storage kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style \
+for p in kite-shell kite-system kite-storage kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style kite-mobile kite-firewall \
 	kite-device-phone "kite-device-$DEVICE" brave-browser; do
 	has "$p" || fault "$p is not installed"
 done
