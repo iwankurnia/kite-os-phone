@@ -14,7 +14,7 @@ on:
       dev: {description: 'Development image (ssh over the USB cable)', type: boolean, default: false}
       upload: {description: Keep the images for a day, type: boolean, default: false}
 concurrency:
-  group: image-${{ github.ref }}
+  group: image-${{ github.ref }}-${{ github.event_name }}  # a push does not cancel a build asked for
   cancel-in-progress: true
 permissions: {contents: read}
 env:
