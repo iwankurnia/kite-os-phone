@@ -23,7 +23,8 @@ cp "$K/.config" "$OUT/config"
 # A dropped option fails the build, but only at the end: one run shows it all
 config_ok=1
 "$T/kernel/check-config.py" "$K/kite.config" "$K/.config" | tee "$OUT/config-check.txt" || config_ok=0
-"${MAKE[@]}" Image modules "$DTB.dtb" 2> >(tee "$OUT/warnings.txt" >&2)
+# -k: likewise, every file that does not compile
+"${MAKE[@]}" -k Image modules "$DTB.dtb" 2> >(tee "$OUT/warnings.txt" >&2)
 rm -rf "$OUT/modules"
 "${MAKE[@]}" -s modules_install INSTALL_MOD_PATH="$OUT/modules" INSTALL_MOD_STRIP=1
 rm -f "$OUT"/modules/lib/modules/*/build

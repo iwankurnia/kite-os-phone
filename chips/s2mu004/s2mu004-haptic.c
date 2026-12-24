@@ -271,6 +271,23 @@ static void s2mu004_haptic_remove(struct i2c_client *client)
 	s2mu004_haptic_stop(h);
 }
 
+/* a motor left running would run through the whole sleep */
+static int s2mu004_haptic_suspend(struct device *dev)
+{
+	struct s2mu004_haptic *h = dev_get_drvdata(dev);
+
+	cancel_work_sync(&h->play_work);
+	guard(mutex)(&h->lock);
+	h->level = 0;
+	if (h->running)
+		s2mu004_haptic_stop(h);
+
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(s2mu004_haptic_pm_ops, s2mu004_haptic_suspend,
+				NULL);
+
 static const struct of_device_id s2mu004_haptic_of_match[] = {
 	{ .compatible = "samsung,s2mu004-haptic" },
 	{ }
@@ -280,6 +297,7 @@ MODULE_DEVICE_TABLE(of, s2mu004_haptic_of_match);
 static struct i2c_driver s2mu004_haptic_driver = {
 	.driver = {
 		.name = "s2mu004-haptic",
+		.pm = pm_sleep_ptr(&s2mu004_haptic_pm_ops),
 		.of_match_table = s2mu004_haptic_of_match,
 	},
 	.probe = s2mu004_haptic_probe,

@@ -1,0 +1,362 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Iwan Kurnia <6760806+iwankurnia@users.noreply.github.com>
+Subject: [PATCH] soc: samsung: exynos7885-pmu: hotplug, and cluster power-down
+ to try
+
+An unplugged core was left powered: CPU_OFF only does WFI, like CPU_SUSPEND.
+Clear and set the core's and the cluster's power requests around it, as
+Samsung's CPU_DYING and CPU_STARTING do. The sleep states below s2idle unplug
+every core but the first and depend on it.
+
+exynos7885_pmu.cpd=1 powers the A73 and the small A53 cluster down in cpuidle.
+Samsung's kernel does so with the power state 0x01000000: affinity level 1 and
+no power-down bit, not 0x01010000. It also keeps a cluster from going down
+while its frequency changes. Off by default.
+---
+ drivers/firmware/psci/psci.c           |   8 +-
+ drivers/soc/samsung/exynos7885-pmu.c   | 212 +++++++++++++++++++++++++
+ include/linux/cpuhotplug.h             |   1 +
+ include/linux/psci.h                   |   3 +
+ include/linux/soc/samsung/exynos-pmu.h |   2 +
+ 5 files changed, 225 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/firmware/psci/psci.c b/drivers/firmware/psci/psci.c
+index a69fa66..c6176c3 100644
+--- a/drivers/firmware/psci/psci.c
++++ b/drivers/firmware/psci/psci.c
+@@ -520,9 +520,15 @@ late_initcall(psci_debugfs_init)
+ #endif
+ 
+ #ifdef CONFIG_CPU_IDLE
++/*
++ * A platform that sees the last CPU of a cluster go down in a CPU PM notifier
++ * can ask for more than the idle state's own parameter here; 0 leaves it.
++ */
++DEFINE_PER_CPU(u32, psci_power_state_override);
++
+ static noinstr int psci_suspend_finisher(unsigned long state)
+ {
+-	u32 power_state = state;
++	u32 power_state = __this_cpu_read(psci_power_state_override) ?: state;
+ 	phys_addr_t pa_cpu_resume;
+ 
+ 	pa_cpu_resume = __pa_symbol_nodebug((unsigned long)cpu_resume);
+diff --git a/drivers/soc/samsung/exynos7885-pmu.c b/drivers/soc/samsung/exynos7885-pmu.c
+index 91766d2..2b938b9 100644
+--- a/drivers/soc/samsung/exynos7885-pmu.c
++++ b/drivers/soc/samsung/exynos7885-pmu.c
+@@ -14,6 +14,12 @@
+  * L2, which nobody cleaned for a core-level PSCI request, and memory gets
+  * corrupted. Keep every cluster powered (downstream cluster_enable()).
+  *
++ * exynos7885_pmu.cpd=1 lets the A73 pair and the A53 pair go down as clusters,
++ * as Samsung's kernel does (exynos-powermode.c, "cpd_enabled = <1 0 1>"): the
++ * last CPU that goes idle arms the PMU and tells EL3, with the affinity level
++ * in the power state, to clean the L2. The boot cluster always stays on. Off by
++ * default until it has been tried for hours: what goes wrong here is memory.
++ *
+  * INFORM2 tells S-Boot whether a reset is a reboot: the boot wrapper sets it
+  * to SEC_POWER_RESET on every boot, so a reboot starts the system again even
+  * with a charger in. "reboot charge" clears it, as Samsung's kernel does
+@@ -25,11 +31,19 @@
+ #include <linux/array_size.h>
+ #include <linux/bits.h>
+ #include <linux/cpu_pm.h>
++#include <linux/cpufreq.h>
++#include <linux/cpuhotplug.h>
+ #include <linux/cpumask.h>
++#include <linux/iopoll.h>
++#include <linux/ktime.h>
++#include <linux/moduleparam.h>
+ #include <linux/notifier.h>
++#include <linux/psci.h>
+ #include <linux/reboot.h>
+ #include <linux/smp.h>
++#include <linux/spinlock.h>
+ #include <linux/string.h>
++#include <linux/tick.h>
+ #include <linux/soc/samsung/exynos-pmu.h>
+ 
+ #include <asm/cputype.h>
+@@ -43,6 +57,15 @@
+ #define EXYNOS7885_CLUSTER_PWRDN_EN		BIT(0)
+ #define EXYNOS7885_CLUSTER_KEEP_ON		BIT(4)
+ 
++#define EXYNOS7885_CLUSTER_SEQ_STATUS(cl)	(0x2484 + (cl) * 0x20)
++#define EXYNOS7885_CLUSTER_ON			BIT(0)
++#define EXYNOS7885_BOOT_CLUSTER			1
++
++/* psci_power_state_pack(0, 0, 1) of Samsung's psci.c: PSCI_CLUSTER_SLEEP */
++#define EXYNOS7885_PSCI_CLUSTER_SLEEP		0x01000000
++/* cpd_residency in exynos7885.dtsi */
++#define EXYNOS7885_CPD_RESIDENCY_US		3000
++
+ #define EXYNOS7885_INFORM2			0x808
+ #define EXYNOS7885_SEC_POWER_OFF		0x0
+ 
+@@ -70,6 +93,136 @@ static void exynos7885_cpu_set_power(unsigned int cpu, bool on)
+ 	pmu_raw_writel(val, offset);
+ }
+ 
++static unsigned int exynos7885_cluster(unsigned int cpu)
++{
++	return MPIDR_AFFINITY_LEVEL(cpu_logical_map(cpu), 1);
++}
++
++static void exynos7885_cluster_set_power(unsigned int cl, bool on)
++{
++	u32 val = pmu_raw_readl(EXYNOS7885_CLUSTER_SEQ_OPTION(cl));
++
++	/* the two bits one after the other, in the order of pmucal_cpu */
++	if (on) {
++		val |= EXYNOS7885_CLUSTER_KEEP_ON;
++		pmu_raw_writel(val, EXYNOS7885_CLUSTER_SEQ_OPTION(cl));
++		val &= ~EXYNOS7885_CLUSTER_PWRDN_EN;
++	} else {
++		val |= EXYNOS7885_CLUSTER_PWRDN_EN;
++		pmu_raw_writel(val, EXYNOS7885_CLUSTER_SEQ_OPTION(cl));
++		val &= ~EXYNOS7885_CLUSTER_KEEP_ON;
++	}
++	pmu_raw_writel(val, EXYNOS7885_CLUSTER_SEQ_OPTION(cl));
++}
++
++/* exynos7885-suspend: the PMU's system sequence takes the last core down */
++void exynos7885_pmu_keep_this_cpu(void)
++{
++	exynos7885_cpu_set_power(smp_processor_id(), true);
++}
++
++/* --- cluster power down in cpuidle --- */
++
++#undef MODULE_PARAM_PREFIX
++#define MODULE_PARAM_PREFIX "exynos7885_pmu."
++
++static bool cpd;
++module_param(cpd, bool, 0644);
++MODULE_PARM_DESC(cpd, "Power the A73 and the small A53 cluster down when idle (default off)");
++
++static DEFINE_RAW_SPINLOCK(cpd_lock);
++static struct cpumask cpd_idle;		/* CPUs in C2; under cpd_lock */
++static bool cpd_armed[ARRAY_SIZE(exynos7885_cluster_cfg)];
++/* no cluster may be off while its clock is being changed */
++static bool cpd_blocked[ARRAY_SIZE(exynos7885_cluster_cfg)];
++
++static void exynos7885_cpd_enter(unsigned int cpu)
++{
++	unsigned int cl = exynos7885_cluster(cpu);
++	unsigned int other;
++
++	if (!READ_ONCE(cpd) || cl == EXYNOS7885_BOOT_CLUSTER)
++		return;
++
++	raw_spin_lock(&cpd_lock);
++	cpumask_set_cpu(cpu, &cpd_idle);
++
++	if (cpd_blocked[cl])
++		goto out;
++	/* with the time frozen (s2idle) there is no next event, and no clock */
++	if (system_state != SYSTEM_SUSPEND &&
++	    ktime_us_delta(tick_nohz_get_next_hrtimer(), ktime_get()) <
++	    EXYNOS7885_CPD_RESIDENCY_US)
++		goto out;
++
++	for_each_online_cpu(other)
++		if (exynos7885_cluster(other) == cl &&
++		    !cpumask_test_cpu(other, &cpd_idle))
++			goto out;
++
++	exynos7885_cluster_set_power(cl, false);
++	cpd_armed[cl] = true;
++	__this_cpu_write(psci_power_state_override,
++			 EXYNOS7885_PSCI_CLUSTER_SLEEP);
++out:
++	raw_spin_unlock(&cpd_lock);
++}
++
++static void exynos7885_cpd_exit(unsigned int cpu)
++{
++	unsigned int cl = exynos7885_cluster(cpu);
++
++	__this_cpu_write(psci_power_state_override, 0);
++
++	/* not "if (cpd)": it may have been switched off in the meantime */
++	if (cl == EXYNOS7885_BOOT_CLUSTER)
++		return;
++
++	raw_spin_lock(&cpd_lock);
++	if (cpd_armed[cl]) {
++		exynos7885_cluster_set_power(cl, true);
++		cpd_armed[cl] = false;
++	}
++	cpumask_clear_cpu(cpu, &cpd_idle);
++	raw_spin_unlock(&cpd_lock);
++}
++
++static void exynos7885_cpd_wake(void *unused)
++{
++}
++
++static int exynos7885_cpufreq_notify(struct notifier_block *nb,
++				     unsigned long action, void *data)
++{
++	struct cpufreq_freqs *freqs = data;
++	unsigned int cpu;
++	unsigned long flags;
++
++	if (!READ_ONCE(cpd))
++		action = CPUFREQ_POSTCHANGE;
++
++	/* the two A53 clusters share a clock, and with it a policy */
++	for_each_cpu(cpu, freqs->policy->cpus) {
++		unsigned int cl = exynos7885_cluster(cpu);
++		bool wake;
++
++		raw_spin_lock_irqsave(&cpd_lock, flags);
++		cpd_blocked[cl] = action == CPUFREQ_PRECHANGE;
++		wake = cpd_blocked[cl] && cpd_armed[cl];
++		raw_spin_unlock_irqrestore(&cpd_lock, flags);
++
++		if (wake)
++			smp_call_function_single(cpu, exynos7885_cpd_wake,
++						 NULL, 1);
++	}
++
++	return NOTIFY_OK;
++}
++
++static struct notifier_block exynos7885_cpufreq_nb = {
++	.notifier_call = exynos7885_cpufreq_notify,
++};
++
+ /* called on the CPU itself with interrupts off; each CPU owns its register */
+ static int exynos7885_cpu_pm_notify(struct notifier_block *nb,
+ 				    unsigned long action, void *v)
+@@ -79,16 +232,67 @@ static int exynos7885_cpu_pm_notify(struct notifier_block *nb,
+ 	switch (action) {
+ 	case CPU_PM_ENTER:
+ 		exynos7885_cpu_set_power(cpu, false);
++		exynos7885_cpd_enter(cpu);
+ 		break;
+ 	case CPU_PM_ENTER_FAILED:
+ 	case CPU_PM_EXIT:
+ 		exynos7885_cpu_set_power(cpu, true);
++		exynos7885_cpd_exit(cpu);
+ 		break;
+ 	}
+ 
+ 	return NOTIFY_OK;
+ }
+ 
++/* --- hotplug --- */
++
++/*
++ * CPU_OFF ends in the same WFI as CPU_SUSPEND: without this an unplugged core
++ * stays powered (CPU_DYING and CPU_STARTING in exynos-powermode.c). Both run on
++ * the CPU itself, with interrupts off.
++ */
++static int exynos7885_cpu_starting(unsigned int cpu)
++{
++	exynos7885_cluster_set_power(exynos7885_cluster(cpu), true);
++	exynos7885_cpu_set_power(cpu, true);
++
++	return 0;
++}
++
++static int exynos7885_cpu_dying(unsigned int cpu)
++{
++	unsigned int cl = exynos7885_cluster(cpu);
++	unsigned int other;
++
++	exynos7885_cpu_set_power(cpu, false);
++
++	for_each_online_cpu(other)
++		if (other != cpu && exynos7885_cluster(other) == cl)
++			return 0;
++	exynos7885_cluster_set_power(cl, false);
++
++	return 0;
++}
++
++/* the cluster has to be down before anything else touches its power */
++static int exynos7885_cpu_dead(unsigned int cpu)
++{
++	unsigned int cl = exynos7885_cluster(cpu);
++	unsigned int other;
++	u32 val;
++
++	for_each_online_cpu(other)
++		if (exynos7885_cluster(other) == cl)
++			return 0;
++
++	if (read_poll_timeout(pmu_raw_readl, val,
++			      !(val & EXYNOS7885_CLUSTER_ON), 10, 10000, false,
++			      EXYNOS7885_CLUSTER_SEQ_STATUS(cl)))
++		pr_warn("exynos7885-pmu: cluster %u is still on\n", cl);
++
++	return 0;
++}
++
+ static struct notifier_block exynos7885_cpu_pm_nb = {
+ 	.notifier_call = exynos7885_cpu_pm_notify,
+ 	/* last on entry: only runs once every other notifier agreed */
+@@ -121,6 +325,14 @@ static void exynos7885_pmu_init(void)
+ 	}
+ 
+ 	cpu_pm_register_notifier(&exynos7885_cpu_pm_nb);
++	cpuhp_setup_state_nocalls(CPUHP_AP_EXYNOS7885_PMU_STARTING,
++				  "soc/exynos7885-pmu:starting",
++				  exynos7885_cpu_starting, exynos7885_cpu_dying);
++	cpuhp_setup_state_nocalls(CPUHP_BP_PREPARE_DYN,
++				  "soc/exynos7885-pmu:dead", NULL,
++				  exynos7885_cpu_dead);
++	cpufreq_register_notifier(&exynos7885_cpufreq_nb,
++				  CPUFREQ_TRANSITION_NOTIFIER);
+ 	register_reboot_notifier(&exynos7885_reboot_nb);
+ }
+ 
+diff --git a/include/linux/cpuhotplug.h b/include/linux/cpuhotplug.h
+index feb3294..fe21e3d 100644
+--- a/include/linux/cpuhotplug.h
++++ b/include/linux/cpuhotplug.h
+@@ -134,6 +134,7 @@ enum cpuhp_state {
+ 	CPUHP_AP_SCHED_STARTING,
+ 	CPUHP_AP_RCUTREE_DYING,
+ 	CPUHP_AP_CPU_PM_STARTING,
++	CPUHP_AP_EXYNOS7885_PMU_STARTING,
+ 	CPUHP_AP_IRQ_GIC_STARTING,
+ 	CPUHP_AP_IRQ_HIP04_STARTING,
+ 	CPUHP_AP_IRQ_APPLE_AIC_STARTING,
+diff --git a/include/linux/psci.h b/include/linux/psci.h
+index 4ca0060..785e651 100644
+--- a/include/linux/psci.h
++++ b/include/linux/psci.h
+@@ -9,6 +9,7 @@
+ 
+ #include <linux/arm-smccc.h>
+ #include <linux/init.h>
++#include <linux/percpu-defs.h>
+ #include <linux/types.h>
+ 
+ #define PSCI_POWER_STATE_TYPE_STANDBY		0
+@@ -34,6 +35,8 @@ struct psci_operations {
+ 
+ extern struct psci_operations psci_ops;
+ 
++DECLARE_PER_CPU(u32, psci_power_state_override);
++
+ struct psci_0_1_function_ids {
+ 	u32 cpu_suspend;
+ 	u32 cpu_on;
+diff --git a/include/linux/soc/samsung/exynos-pmu.h b/include/linux/soc/samsung/exynos-pmu.h
+index 2bd9d12..ccb3884 100644
+--- a/include/linux/soc/samsung/exynos-pmu.h
++++ b/include/linux/soc/samsung/exynos-pmu.h
+@@ -20,6 +20,8 @@ enum sys_powerdown {
+ };
+ 
+ extern void exynos_sys_powerdown_conf(enum sys_powerdown mode);
++/* for the driver of the Exynos7885 system sleep states only */
++void exynos7885_pmu_keep_this_cpu(void);
+ #ifdef CONFIG_EXYNOS_PMU
+ struct regmap *exynos_get_pmu_regmap(void);
+ struct regmap *exynos_get_pmu_regmap_by_phandle(struct device_node *np,

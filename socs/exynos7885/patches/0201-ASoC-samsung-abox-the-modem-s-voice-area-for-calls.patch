@@ -10,7 +10,11 @@ DSP boots, as in Samsung's probe; three calls for the modem driver replace the
 4.4 shm_ipc and modem notifier interfaces. snd_soc_abox.vss=0 on the command
 line gives the old behaviour.
 ---
---- a/include/sound/samsung/abox_modem.h
+
+diff --git a/include/sound/samsung/abox_modem.h b/include/sound/samsung/abox_modem.h
+new file mode 100644
+index 0000000..c9bfe0a
+--- /dev/null
 +++ b/include/sound/samsung/abox_modem.h
 @@ -0,0 +1,37 @@
 +/* SPDX-License-Identifier: GPL-2.0 */
@@ -50,6 +54,8 @@ line gives the old behaviour.
 +#endif
 +
 +#endif
+diff --git a/sound/soc/samsung/abox/abox.c b/sound/soc/samsung/abox/abox.c
+index d49a836..8c05e62 100644
 --- a/sound/soc/samsung/abox/abox.c
 +++ b/sound/soc/samsung/abox/abox.c
 @@ -25,7 +25,8 @@
@@ -62,7 +68,7 @@ line gives the old behaviour.
  
  #include <sound/soc.h>
  #include <sound/soc-dapm.h>
-@@ -101,6 +102,10 @@
+@@ -101,6 +102,10 @@ struct abox_data *abox_get_abox_data(void)
  	return p_abox_data;
  }
  
@@ -73,7 +79,7 @@ line gives the old behaviour.
  bool abox_is_bt_probed(void)
  {
  	return p_abox_data && p_abox_data->bt_probed;
-@@ -4548,12 +4553,17 @@
+@@ -4548,12 +4553,17 @@ static void abox_restore_erap_status(struct device *dev,
  	abox_erap_handler_put_ipc(dev, type, data->erap_status[type]);
  }
  
@@ -91,7 +97,7 @@ line gives the old behaviour.
  	abox_restore_output_rate(dev, data, SET_MIXER_SAMPLE_RATE);
  	abox_restore_output_rate(dev, data, SET_OUT1_SAMPLE_RATE);
  	abox_restore_output_rate(dev, data, SET_OUT2_SAMPLE_RATE);
-@@ -5279,7 +5289,13 @@
+@@ -5279,7 +5289,13 @@ static int abox_download_firmware(struct platform_device *pdev)
  	memcpy(data->dram_base, data->firmware_dram->data,
  			data->firmware_dram->size);
  
@@ -106,8 +112,8 @@ line gives the old behaviour.
  		dev_info(dev, "bootargs[0x%x][%s]\n",
  				data->bootargs_offset, data->bootargs);
  
-@@ -5712,27 +5728,107 @@
- 	return NOTIFY_OK;
+@@ -5716,27 +5732,107 @@ static int abox_resume(struct device *dev)
+ 	return abox_enable(dev);
  }
  
 -static int abox_modem_notifier(struct notifier_block *nb,
@@ -165,8 +171,8 @@ line gives the old behaviour.
 +	data->vss_size = resource_size(&res);
 +	dev_info(dev, "modem voice area %pr\n", &res);
 +	return 0;
-+}
-+
+ }
+ 
 +static void abox_start_vss(struct device *dev)
 +{
 +	ABOX_IPC_MSG msg = {};
@@ -174,8 +180,8 @@ line gives the old behaviour.
 +	msg.ipcid = IPC_SYSTEM;
 +	msg.msg.system.msgtype = ABOX_START_VSS;
 +	abox_request_ipc(dev, msg.ipcid, &msg, sizeof(msg), 1, 1);
- }
- 
++}
++
 +static int abox_modem_data(struct abox_data **data)
 +{
 +	*data = p_abox_data;
@@ -229,7 +235,7 @@ line gives the old behaviour.
  static int abox_itmon_notifier(struct notifier_block *nb,
  		unsigned long action, void *nb_data)
  {
-@@ -5975,12 +6071,9 @@
+@@ -5979,12 +6075,9 @@ static int samsung_abox_probe(struct platform_device *pdev)
  		 &(phys_addr_t){ iommu_iova_to_phys(data->iommu_domain,
  						    IOVA_DRAM_FIRMWARE + 0xfd000) });
  
@@ -245,18 +251,20 @@ line gives the old behaviour.
  
  	iommu_map(data->iommu_domain, 0x11C80000, 0x11C80000, 0x10000, 0);
  	iommu_map(data->iommu_domain, 0x12090000, 0x12090000, PAGE_SIZE, 0);
-@@ -6144,8 +6237,6 @@
- 	data->pm_nb.notifier_call = abox_pm_notifier;
- 	register_pm_notifier(&data->pm_nb);
+@@ -6145,8 +6238,6 @@ static int samsung_abox_probe(struct platform_device *pdev)
+ 	pm_runtime_forbid(dev);
+ 	pm_runtime_get(dev);
  
 -	data->modem_nb.notifier_call = abox_modem_notifier;
 -
  	data->itmon_nb.notifier_call = abox_itmon_notifier;
  	itmon_notifier_chain_register(&data->itmon_nb);
  
+diff --git a/sound/soc/samsung/abox/abox.h b/sound/soc/samsung/abox/abox.h
+index 78c1e38..347bf86 100644
 --- a/sound/soc/samsung/abox/abox.h
 +++ b/sound/soc/samsung/abox/abox.h
-@@ -653,7 +653,11 @@
+@@ -653,7 +653,11 @@ struct abox_data {
  	struct abox_l2c_request l2c_requests[8];
  	struct work_struct l2c_work;
  	struct notifier_block pm_nb;

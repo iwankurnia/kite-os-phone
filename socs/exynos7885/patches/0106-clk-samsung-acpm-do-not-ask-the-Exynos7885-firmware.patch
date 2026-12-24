@@ -1,0 +1,72 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Iwan Kurnia <6760806+iwankurnia@users.noreply.github.com>
+Subject: [PATCH] clk: samsung: acpm: do not ask the Exynos7885 firmware for
+ its rates
+
+The fvp plugin does not answer FREQ_GET, yet the clock framework asks after
+every change: a second round trip to the APM for each step of the CPU governor.
+Return the rate that was set last. Give MIF and INT the rate S-Boot leaves, so
+that they have one before the first request.
+---
+ drivers/clk/samsung/clk-acpm.c | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/clk/samsung/clk-acpm.c b/drivers/clk/samsung/clk-acpm.c
+index 1545caa..5bddb92 100644
+--- a/drivers/clk/samsung/clk-acpm.c
++++ b/drivers/clk/samsung/clk-acpm.c
+@@ -22,6 +22,7 @@ struct acpm_clk {
+ 	unsigned int mbox_chan_id;
+ 	struct acpm_handle *handle;
+ 	unsigned long rate;
++	bool no_get_rate;
+ };
+ 
+ struct acpm_clk_variant {
+@@ -34,6 +35,8 @@ struct acpm_clk_driver_data {
+ 	const struct acpm_clk_variant *clks;
+ 	unsigned int nr_clks;
+ 	unsigned int mbox_chan_id;
++	/* FREQ_GET is not answered: do not ask after every change */
++	bool no_get_rate;
+ };
+ 
+ #define to_acpm_clk(clk) container_of(clk, struct acpm_clk, hw)
+@@ -77,8 +80,9 @@ static const struct acpm_clk_driver_data acpm_clk_gs101 = {
+  * does not answer frequency queries; the CPU rates S-Boot leaves are known.
+  */
+ static const struct acpm_clk_variant exynos7885_acpm_clks[] = {
+-	ACPM_CLK("mif"),
+-	ACPM_CLK("int"),
++	/* initial_freq of devfreq_mif and devfreq_int in exynos7885.dtsi */
++	ACPM_CLK_BOOT("mif", 1794000000),
++	ACPM_CLK_BOOT("int", 533000000),
+ 	ACPM_CLK_BOOT("cpucl0", 1352000000),	/* Cortex-A73 */
+ 	ACPM_CLK_BOOT("cpucl1", 1014000000),	/* Cortex-A53 */
+ 	ACPM_CLK_BOOT("g3d", 343000000),	/* Mali-G71 */
+@@ -92,6 +96,7 @@ static const struct acpm_clk_driver_data acpm_clk_exynos7885 = {
+ 	.clks = exynos7885_acpm_clks,
+ 	.nr_clks = ARRAY_SIZE(exynos7885_acpm_clks),
+ 	.mbox_chan_id = 1,
++	.no_get_rate = true,
+ };
+ 
+ static unsigned long acpm_clk_recalc_rate(struct clk_hw *hw,
+@@ -100,6 +105,9 @@ static unsigned long acpm_clk_recalc_rate(struct clk_hw *hw,
+ 	struct acpm_clk *clk = to_acpm_clk(hw);
+ 	unsigned long rate;
+ 
++	if (clk->no_get_rate)
++		return clk->rate;
++
+ 	rate = clk->handle->ops->dvfs.get_rate(clk->handle, clk->mbox_chan_id,
+ 					       clk->id);
+ 	return rate ?: clk->rate;
+@@ -180,6 +188,7 @@ static int acpm_clk_probe(struct platform_device *pdev)
+ 		aclk->handle = acpm_handle;
+ 		aclk->mbox_chan_id = mbox_chan_id;
+ 		aclk->rate = data->clks[i].boot_rate;
++		aclk->no_get_rate = data->no_get_rate;
+ 
+ 		hws[i] = &aclk->hw;
+ 

@@ -1,0 +1,125 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Iwan Kurnia <6760806+iwankurnia@users.noreply.github.com>
+Subject: [PATCH] clk: samsung: exynos7885: mark the gates in use without a
+ consumer
+
+Preparation for dropping clk_ignore_unused, which today keeps every clock on
+that S-Boot left on. The bus gates of whole blocks, the sysreg of the USI modes
+and the clocks of the sound DSP are needed although no driver asks for them;
+the rest (UARTs, SPI, USI0/1, SDIO, HSI2C, the PLL paths of unused sensors) can
+go once this has been tried on a phone.
+---
+ drivers/clk/samsung/clk-exynos7885.c | 50 ++++++++++++++--------------
+ 1 file changed, 25 insertions(+), 25 deletions(-)
+
+diff --git a/drivers/clk/samsung/clk-exynos7885.c b/drivers/clk/samsung/clk-exynos7885.c
+index 0c74602..cea4202 100644
+--- a/drivers/clk/samsung/clk-exynos7885.c
++++ b/drivers/clk/samsung/clk-exynos7885.c
+@@ -354,11 +354,11 @@ static const struct samsung_gate_clock top_gate_clks[] __initconst = {
+ 	GATE(CLK_GOUT_CORE_CCI, "gout_core_cci", "mout_core_cci",
+ 	     CLK_CON_GAT_GATE_CLKCMU_CORE_CCI, 21, 0, 0),
+ 	GATE(CLK_GOUT_CORE_G3D, "gout_core_g3d", "mout_core_g3d",
+-	     CLK_CON_GAT_GATE_CLKCMU_CORE_G3D, 21, 0, 0),
++	     CLK_CON_GAT_GATE_CLKCMU_CORE_G3D, 21, CLK_IGNORE_UNUSED, 0),
+ 
+ 	/* PERI */
+ 	GATE(CLK_GOUT_PERI_BUS, "gout_peri_bus", "mout_peri_bus",
+-	     CLK_CON_GAT_GATE_CLKCMU_PERI_BUS, 21, 0, 0),
++	     CLK_CON_GAT_GATE_CLKCMU_PERI_BUS, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_PERI_SPI0, "gout_peri_spi0", "mout_peri_spi0",
+ 	     CLK_CON_GAT_GATE_CLKCMU_PERI_SPI0, 21, 0, 0),
+ 	GATE(CLK_GOUT_PERI_SPI1, "gout_peri_spi1", "mout_peri_spi1",
+@@ -378,7 +378,7 @@ static const struct samsung_gate_clock top_gate_clks[] __initconst = {
+ 
+ 	/* FSYS */
+ 	GATE(CLK_GOUT_FSYS_BUS, "gout_fsys_bus", "mout_fsys_bus",
+-	     CLK_CON_GAT_GATE_CLKCMU_FSYS_BUS, 21, 0, 0),
++	     CLK_CON_GAT_GATE_CLKCMU_FSYS_BUS, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_FSYS_MMC_CARD, "gout_fsys_mmc_card", "mout_fsys_mmc_card",
+ 	     CLK_CON_GAT_GATE_CLKCMU_FSYS_MMC_CARD, 21, 0, 0),
+ 	GATE(CLK_GOUT_FSYS_MMC_EMBD, "gout_fsys_mmc_embd", "mout_fsys_mmc_embd",
+@@ -390,7 +390,7 @@ static const struct samsung_gate_clock top_gate_clks[] __initconst = {
+ 
+ 	/* CAM */
+ 	GATE(CLK_GOUT_CAM_BUS, "gout_cam_bus", "mout_cam_bus",
+-	     CLK_CON_GAT_GATE_CLKCMU_CAM_BUS, 21, 0, 0),
++	     CLK_CON_GAT_GATE_CLKCMU_CAM_BUS, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_CIS_CLK0, "gout_cis_clk0", "mout_cis_clk0",
+ 	     CLK_CON_GAT_GATE_CLKCMU_CIS_CLK0, 21, 0, 0),
+ 	GATE(CLK_GOUT_CIS_CLK1, "gout_cis_clk1", "mout_cis_clk1",
+@@ -615,7 +615,7 @@ static const struct samsung_gate_clock peri_gate_clks[] __initconst = {
+ 	     CLK_CON_GAT_GOUT_PERI_MCT_PCLK, 21, 0, 0),
+ 	GATE(CLK_GOUT_SYSREG_PERI_PCLK, "gout_sysreg_peri_pclk",
+ 	     "mout_peri_bus_user",
+-	     CLK_CON_GAT_GOUT_PERI_SYSREG_PERI_PCLK, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_PERI_SYSREG_PERI_PCLK, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_WDT0_PCLK, "gout_wdt0_pclk", "mout_peri_bus_user",
+ 	     CLK_CON_GAT_GOUT_PERI_WDT_CLUSTER0_PCLK, 21, 0, 0),
+ 	GATE(CLK_GOUT_WDT1_PCLK, "gout_wdt1_pclk", "mout_peri_bus_user",
+@@ -970,45 +970,45 @@ static const struct samsung_div_clock dispaud_div_clks[] __initconst = {
+ 
+ static const struct samsung_gate_clock dispaud_gate_clks[] __initconst = {
+ 	GATE(CLK_GOUT_ABOX_CCLK_CA7, "gout_abox_cclk_ca7", "mout_aud_cpu_hch",
+-	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_CCLK_CA7, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_CCLK_CA7, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_ABOX_CCLK_ASB, "gout_abox_cclk_asb", "dout_aud_cpu_aclk",
+-	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_CCLK_ASB, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_CCLK_ASB, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_ABOX_ACLK, "gout_abox_aclk", "dout_aud_bus",
+-	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_ACLK, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_ACLK, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_ABOX_BCLK_UAIF0, "gout_abox_bclk_uaif0", "mout_aud_uaif0",
+-	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_BCLK_UAIF0, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_BCLK_UAIF0, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_ABOX_BCLK_UAIF2, "gout_abox_bclk_uaif2", "mout_aud_uaif2",
+-	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_BCLK_UAIF2, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_BCLK_UAIF2, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_ABOX_BCLK_UAIF3, "gout_abox_bclk_uaif3", "mout_aud_uaif3",
+-	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_BCLK_UAIF3, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_ABOX_BCLK_UAIF3, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_AUD_CODEC_MCLK, "gout_aud_codec_mclk", "dout_aud_audif",
+-	     CLK_CON_GAT_GOUT_DISPAUD_AUD_CODEC_MCLK, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_AUD_CODEC_MCLK, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_SMMU_ABOX_CLK, "gout_smmu_abox_clk", "dout_aud_bus",
+-	     CLK_CON_GAT_GOUT_DISPAUD_SMMU_ABOX_CLK, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_SMMU_ABOX_CLK, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_WDT_ABOXCPU_PCLK, "gout_wdt_aboxcpu_pclk", "dout_aud_bus",
+-	     CLK_CON_GAT_GOUT_DISPAUD_WDT_ABOXCPU_PCLK, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_WDT_ABOXCPU_PCLK, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_AUD_UAIF0_RSTNSYNC, "gout_aud_uaif0_rstnsync", "mout_aud_uaif0",
+-	     CLK_CON_GAT_GOUT_DISPAUD_RSTNSYNC_AUD_UAIF0, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_RSTNSYNC_AUD_UAIF0, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_AUD_UAIF2_RSTNSYNC, "gout_aud_uaif2_rstnsync", "mout_aud_uaif2",
+-	     CLK_CON_GAT_GOUT_DISPAUD_RSTNSYNC_AUD_UAIF2, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_RSTNSYNC_AUD_UAIF2, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_AUD_UAIF3_RSTNSYNC, "gout_aud_uaif3_rstnsync", "mout_aud_uaif3",
+-	     CLK_CON_GAT_GOUT_DISPAUD_RSTNSYNC_AUD_UAIF3, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_RSTNSYNC_AUD_UAIF3, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_AUD_CPU_RSTNSYNC, "gout_aud_cpu_rstnsync", "mout_aud_cpu_hch",
+-	     CLK_CON_GAT_GOUT_DISPAUD_RSTNSYNC_AUD_CPU, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_RSTNSYNC_AUD_CPU, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_AUD_PCLKDBG_RSTNSYNC, "gout_aud_pclkdbg_rstnsync", "dout_aud_cpu_pclkdbg",
+-	     CLK_CON_GAT_GOUT_DISPAUD_RSTNSYNC_AUD_PCLKDBG, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_RSTNSYNC_AUD_PCLKDBG, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_AUD_BUS_RSTNSYNC, "gout_aud_bus_rstnsync", "dout_aud_bus",
+-	     CLK_CON_GAT_GOUT_DISPAUD_RSTNSYNC_AUD_BUS, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_RSTNSYNC_AUD_BUS, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_AUD_AXI_US_32TO128_ACLK, "gout_aud_axi_us_32to128_aclk", "dout_aud_bus",
+-	     CLK_CON_GAT_GOUT_DISPAUD_AXI_US_32TO128_ACLK, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_AXI_US_32TO128_ACLK, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_AUD_PERI_AXI_ASB_ACLKM, "gout_aud_peri_axi_asb_aclkm", "dout_aud_bus",
+-	     CLK_CON_GAT_GOUT_DISPAUD_PERI_AXI_ASB_ACLKM, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_PERI_AXI_ASB_ACLKM, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_AUD_PERI_AXI_ASB_PCLK, "gout_aud_peri_axi_asb_pclk", "dout_aud_bus",
+-	     CLK_CON_GAT_GOUT_DISPAUD_PERI_AXI_ASB_PCLK, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_PERI_AXI_ASB_PCLK, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_PPMU_ABOX_ACLK, "gout_ppmu_abox_aclk", "dout_aud_bus",
+-	     CLK_CON_GAT_GOUT_DISPAUD_PPMU_ABOX_ACLK, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_PPMU_ABOX_ACLK, 21, CLK_IGNORE_UNUSED, 0),
+ 	GATE(CLK_GOUT_PPMU_ABOX_PCLK, "gout_ppmu_abox_pclk", "dout_aud_bus",
+-	     CLK_CON_GAT_GOUT_DISPAUD_PPMU_ABOX_PCLK, 21, 0, 0),
++	     CLK_CON_GAT_GOUT_DISPAUD_PPMU_ABOX_PCLK, 21, CLK_IGNORE_UNUSED, 0),
+ };
+ 
+ static const struct samsung_cmu_info dispaud_cmu_info __initconst = {
