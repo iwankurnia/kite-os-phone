@@ -15,6 +15,7 @@ What it hears
 
 Costs: about 45 MB (Python, GTK, the board's picture); asleep between events.
 """
+import os
 import signal
 import sys
 import time
@@ -25,7 +26,7 @@ gi.require_version("Gtk", "3.0")
 import kiteui  # noqa: E402
 from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
-from . import glass, keymodel as K, keyboard, look, metrics, motion  # noqa: E402
+from . import glass, keymodel as K, keyboard, look, motion  # noqa: E402
 
 NAME, PATH = "org.kiteos.Keyboard", "/org/kiteos/Keyboard"
 INTERFACE = """<node><interface name="%s">
@@ -36,8 +37,16 @@ INTERFACE = """<node><interface name="%s">
 FIELD_GONE_MS = 120             # from field to field the focus is nowhere for a moment
 
 
+TELL = bool(os.environ.get("KITE_KEYBOARD_LOG"))        # what it hears, for tests; never what is typed
+
+
 def log(text):
     print("kite-mobile-keyboard: %s" % text, flush=True)
+
+
+def tell(text, *values):
+    if TELL:
+        log("%.3f %s" % (time.monotonic() % 1000, text % values))
 
 
 class Relay:
@@ -95,6 +104,7 @@ class Keyboard:
         if up == self.up:
             return
         self.up = up
+        tell("up" if up else "away")
         if self.motion.available:
             (self.motion.show if up else self.motion.hide)()
         else:
@@ -122,6 +132,8 @@ class Keyboard:
     # -- fields
     def field(self, purpose, hints, fresh=True):
         self._stay()
+        tell("field: purpose %d, hints %x, %s; %.2f s after a tap", purpose, hints, "new" if fresh else "same",
+             time.monotonic() - self.wish.tapped)
         if fresh:
             self.action = ""
         self.keys.set_field(purpose, hints, self.action, fresh)
@@ -138,10 +150,12 @@ class Keyboard:
 
     def _no_field(self):
         self.gone = 0
+        tell("no field")
         self.show_or_hide(self.wish.leave())
         return False
 
     def tapped(self):
+        tell("tap")
         self.wish.tap(time.monotonic())
 
     # -- the bus
@@ -267,8 +281,8 @@ def main():
         GLib.unix_signal_add(GLib.PRIORITY_HIGH, number, lambda: loop.quit() or False)
     board.watches = listen(board)
     board.serve()
-    log("ready (%s%s)" % ("moved by the compositor" if board.motion.available else "on its own",
-                          "" if metrics.text_scale() else ""))
+    log("ready, %s, %s" % ("moved by the compositor" if board.motion.available else "on its own",
+                           "opens for taps" if board.wish.taps else "opens for every field"))
     loop.run()
     client.close()
     return 0

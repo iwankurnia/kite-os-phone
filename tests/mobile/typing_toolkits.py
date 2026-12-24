@@ -28,8 +28,8 @@ class Phone:
         self.session = Session()
         self.session.settings("light", 1.0)
         if xwayland:
-            log = self.session
-            log.wait(lambda: "DISPLAY" in log.log_text() or os.path.exists("/tmp/.X11-unix"), 5, "no Xwayland")
+            self.session.env["DISPLAY"] = self.session.call("stipc/get_display")["xwayland"]
+        self.session.env["KITE_KEYBOARD_LOG"] = "1"
         self.session.keyboard()
 
     def program(self, *command, **env):
@@ -78,6 +78,8 @@ class Phone:
     def end(self):
         text = self.session.log_text()
         self.session.close()
+        print("     " + "\n     ".join(line[22:] for line in text.splitlines() if line.startswith("kite-mobile-keyboard: "))[-3000:],
+              flush=True)
         if "Traceback" in text:
             check("%s: an exception" % self.name, False, text[text.index("Traceback"):][:1800])
 
@@ -194,7 +196,7 @@ def main():
     toolkit(out, "GTK 3", "python3", program, "gtk3")
     toolkit(out, "GTK 4", "python3", program, "gtk4", GSK_RENDERER="cairo")
     toolkit(out, "Qt 6", "python3", program, "qt6", QT_QPA_PLATFORM="wayland")
-    toolkit(out, "X11", "python3", program, "gtk3", GDK_BACKEND="x11", DISPLAY=":0")
+    toolkit(out, "X11", "python3", program, "gtk3", GDK_BACKEND="x11", xwayland=True)
     terminal(out)
     print("%d checks, %d failed" % (len(results), results.count(False)))
     return 1 if False in results else 0
