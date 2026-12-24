@@ -112,14 +112,20 @@ tick) goes over Wayfire's IPC socket: [MOTION.md](MOTION.md), "For the shell".
   it commits that frame, the two pictures fit exactly. A page whose cursor is not covered does not move.
 - The client scrolls its focused field into view in that same frame.
 - Going down: the larger size is asked for at once, the strip below shows the page colour until the app's frame is there.
+- It is for whoever has the keyboard's focus: with a shade, Start or a card typing, the app below keeps its size. It goes with them.
 - **Put away by the person:** Back (`dismissed(back)`), or a drag: the keyboard sends `follow_finger` when a finger on it moves
   down and is not typing. It is on its way already when `dismissed` comes; it stays mapped.
 - Its height may change while it is up (another layout): the compositor follows the new size.
 
 ## Insets
-`insets(top, right, bottom, left)`: 36, 0, 24, 0 upright. Surfaces fill the whole screen; content runs under both bars, controls
+`insets(top, right, bottom, left)`: 36, 0, 24, 0 upright. For Start, the shades and cards `bottom` is the
+keyboard's height while it is up, sent as it begins to move: they keep their size and lay themselves out above it in that frame. Surfaces fill the whole screen; content runs under both bars, controls
 stay out. Without the event the kit takes those numbers for a window that is as tall as the screen, and 0 at the bottom for one
 made shorter by the keyboard.
+
+## Without the focus
+While an app goes Home or stands as a card in Task view it does not have the keyboard's focus. It must not look different for it: no
+paler title, no other colours in GTK's `:backdrop` state.
 
 ## Reduced motion and battery saver
 The compositor reads both itself. The messages are the same, only shorter: `page_done` after 120 ms.

@@ -226,6 +226,7 @@ struct keyboard_t
     spring_t in;
     bool up     = false;
     bool parked = false;
+    bool for_app = false; // the app in front types; else a shade, Start or a card does
     // The app makes room in the same movement: its picture moves by what its
     // field needs to stay in sight, and when it has drawn itself in the new
     // size that fades in on the way.

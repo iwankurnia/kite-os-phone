@@ -922,7 +922,20 @@ class phone_t
 
     double keyboard_height() const
     {
-        return keyboard.up ? keyboard.height : 0;
+        return keyboard.up && keyboard.for_app ? keyboard.height : 0;
+    }
+
+    /** Whose words the keyboard is for: only then the app has to make room. */
+    bool app_types() const
+    {
+        auto t = find(front);
+        if (!t || (base != base_t::APP) || start.open || shade_left.open || shade_right.open)
+        {
+            return false;
+        }
+
+        auto who = wf::get_core().seat->get_active_view();
+        return !who || (task_of(who) == t);
     }
 
     /** The part of the screen T's window should fill. */
@@ -1087,19 +1100,32 @@ class phone_t
                     return {0, 0, 0, 0};
                 }
 
-                return {36, 0, (t->id == front) && keyboard.up ? 0 : 24, 0};
+                return {36, 0, (t->id == front) && (keyboard_height() > 0) ? 0 : 24, 0};
             }
 
             for (auto& d : t->sheets)
             {
                 if (d->motion == s)
                 {
-                    return {0, 0, keyboard.up ? 0 : 24, 0};
+                    return {0, 0, keyboard_height() > 0 ? 0 : 24, 0};
                 }
             }
         }
 
-        return {36, 0, 24, 0};
+        // The shell's own surfaces keep their size; they are told how much of
+        // them the keyboard covers, as it begins to move.
+        const int covered = std::max(24.0, keyboard.up ? keyboard.height : 0.0);
+        switch (s->role)
+        {
+          case KITE_MOTION_SURFACE_V1_ROLE_START:
+          case KITE_MOTION_SURFACE_V1_ROLE_SHADE_LEFT:
+          case KITE_MOTION_SURFACE_V1_ROLE_SHADE_RIGHT:
+          case KITE_MOTION_SURFACE_V1_ROLE_CARD:
+            return {36, 0, covered, 0};
+
+          default:
+            return {36, 0, 24, 0};
+        }
     }
 
     void send_insets()
@@ -1672,6 +1698,11 @@ class phone_t
     {
         const bool was = p.open;
         p.open = false;
+        if (was && keyboard.up && !keyboard.for_app)
+        {
+            leave_keyboard(); // it typed in this
+        }
+
         park_input(p);
         p.in.to(0, tuning::SHEET, speed);
         if (was)
@@ -1902,6 +1933,7 @@ class phone_t
                     place(*t);
                 }
 
+                send_insets();
                 go("keyboard");
             }
         });
@@ -1976,7 +2008,12 @@ class phone_t
 
         const bool same = keyboard.up == up; // dragged down a little, and back
         auto t = find(front);
-        const bool app = t && (base == base_t::APP) && t->window();
+        if (up && !same)
+        {
+            keyboard.for_app = app_types();
+        }
+
+        const bool app = t && (base == base_t::APP) && t->window() && keyboard.for_app;
         if (!same && app && t->picture && (layer == layer_t::STILL))
         {
             const bool is_short = keyboard.up && !(keyboard.before && !keyboard.fresh);

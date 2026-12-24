@@ -51,7 +51,7 @@ class Stage:
         self.bar.draw(bar, opaque=False)
         self.left = P.Layer(c, "shade-left", "top", "shade_left")
         self.left.draw(P.app(W, H, SHADE_L))
-        self.right = P.Layer(c, "shade-right", "top", "shade_right")
+        self.right = P.Layer(c, "shade-right", "top", "shade_right", keys=1)
         self.right.draw(P.app(W, H, SHADE_R))
         self.start = P.Layer(c, "start", "top", "start")
         self.start.draw(P.app(W, H, START))
@@ -899,6 +899,40 @@ def kept(s):
     s.ok("nothing missing", share(s.picture(), MAGENTA, 3) == 0)
 
 
+def typing_in_shell(s):
+    """A field of the shell's own: it hears how much is covered, as the keyboard
+    begins to move; the app below is left in peace."""
+    a = s.app("red", RED)
+    s.right.motion.show()
+    s.c.sync()
+    s.settle()
+    s.ok("the shade has the keyboard's focus", s.c.focus == "shade-right", str(s.c.focus))
+    s.ok("nothing covered but the bars", tuple(s.right.insets) == (36, 0, 24, 0), str(s.right.insets))
+    a.wanted.clear()
+    f = s.film("keyboard-shell")
+    s.keys.motion.show()
+    s.c.sync()
+    s.ok("told before the first frame", tuple(s.right.insets) == (36, 0, 260, 0), str(s.right.insets))
+    s.right.draw(P.box(P.app(W, H, SHADE_R), 16, 420, 328, 48, SHEET))
+    f.until_still()
+    s.ok("field and keyboard are there together", bounds(f.frames[-1], SHEET, 3, 0.02) == (16, 420, 344, 468) and
+         bounds(f.frames[-1], KEYS, 4)[3] == 740)
+    s.c.sync()
+    s.ok("the app keeps its size", all(w == (360, 740) for w in a.wanted), str(a.wanted))
+    s.ok("and its insets", tuple(a.insets) == (36, 0, 24, 0), str(a.insets))
+    f.mark("the shade goes")
+    s.right.motion.hide()
+    s.c.sync()
+    f.until_still()
+    s.c.sync()
+    s.ok("the keyboard goes with it", s.keys.where == "parked", str(s.keys.where))
+    s.ok("nothing covered any more", tuple(s.right.insets) == (36, 0, 24, 0), str(s.right.insets))
+    s.ok("the app has the focus again", s.c.focus == "app.red", str(s.c.focus))
+    s.whole(f)
+    s.right.draw(P.app(W, H, SHADE_R))
+    f.sheet(every=2)
+
+
 def typing_low(s):
     """A field at the bottom: the page goes up with the keyboard, as one."""
     a = s.app("red", RED)
@@ -1289,7 +1323,7 @@ def unplugged(s):
 
 
 SCENES = [home_and_back, flick_and_reverse, interrupted, task_view, switching, back, pages, panels, launching, typing,
-          kept, typing_low, sheets, menus, too_wide, cards, full_screen, words, less_motion, nothing_moves, locked, turned,
+          kept, typing_low, typing_in_shell, sheets, menus, too_wide, cards, full_screen, words, less_motion, nothing_moves, locked, turned,
           things_go, kiteos,
           hostile, unplugged]
 
