@@ -142,8 +142,10 @@ def test_keyboard_plugin_is_built_and_described():
         assert '"kite-keyboard/%s"' % method in cpp or '"%s"' % method in cpp
     assert '"kite-keyboard/changed"' in cpp
     assert "DECLARE_WAYFIRE_PLUGIN" in cpp
-    # events only: no timer in the plug-in
-    assert "wl_timer" not in cpp and "timeout" not in cpp.lower()
+    # events only: nothing repeats. One look 90 ms after a tap, and only while a
+    # phone's keyboard has asked for taps (kite-keyboard/taps)
+    assert cpp.count("wl_timer") == cpp.count("wl_timer<false>") == 1 and cpp.count("set_timeout") == 1
+    assert "set_timeout" in cpp[cpp.index("> on_up ="):cpp.index("void tell_taps")]
     assert "kite-keyboard/watch" in read(os.path.join(SHELL, "kiteshell", "panel.py"))
 
 

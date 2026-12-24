@@ -384,6 +384,7 @@ class kite_keyboard_t : public wf::plugin_interface_t
         event["x"]     = from.x;
         event["y"]     = from.y;
         auto surface   = view->get_wlr_surface();
+        event["time"]  = ev->event->time_msec;
         event["x11"]   = surface && (wlr_xwayland_surface_try_from_wlr_surface(surface) != nullptr);
         tell_taps(event);
         after.set_timeout(AFTER_MS, [this, at = from] ()

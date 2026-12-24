@@ -1,5 +1,5 @@
 project('kite-wayfire', 'c', 'cpp',
-    version: '0.5.42',
+    version: '0.5.43',
     license: 'MIT',
     meson_version: '>=0.60.0',
     default_options: ['c_std=gnu11', 'cpp_std=c++17', 'warning_level=2', 'buildtype=release'])
@@ -187,6 +187,43 @@ if json.found()
 else
     warning('nlohmann_json not found: kite-switcher, kite-peek and kite-overview are not built')
 endif
+
+# kite-mobile-motion: gestures and movement on a phone (only loaded there, from
+# the phone's own wayfire.ini). Its protocol for apps and the shell lies beside
+# this folder: ../protocols/kite-motion-v1.xml.
+if json.found()
+    motion_xml = meson.current_source_dir() / '..' / 'protocols' / 'kite-motion-v1.xml'
+    motion_header = custom_target('kite-motion-v1-protocol.h',
+        input: motion_xml,
+        output: 'kite-motion-v1-protocol.h',
+        command: [wl_scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
+    motion_code = custom_target('kite-motion-v1-protocol.c',
+        input: motion_xml,
+        output: 'kite-motion-v1-protocol.c',
+        command: [wl_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+    shared_module('kite-mobile-motion', 'src/kite-mobile-motion.cpp', xdg_shell_header, motion_header, motion_code,
+        dependencies: preview_deps,
+        cpp_args: preview_args,
+        install: true,
+        install_dir: plugin_dir)
+    install_data('metadata/kite-mobile-motion.xml', install_dir: metadata_dir)
+    # The clock, the finger and the camera of tests/film: built on request,
+    # never installed.
+    if get_option('film')
+        shared_module('kite-film', 'tests/film/kite-film.cpp',
+            dependencies: preview_deps,
+            include_directories: include_directories('src'))
+    endif
+else
+    warning('nlohmann_json not found: kite-mobile-motion is not built')
+endif
+
+# Its springs, fingers and places (meson test).
+foreach name : ['motion-spring', 'motion-gesture', 'motion-layout']
+    motion_test = executable(name, 'tests/' + name + '.cpp',
+        include_directories: include_directories('src'))
+    test(name, motion_test)
+endforeach
 
 # kite-hang: windows whose program stops responding (dimmed, "Not responding",
 # the shell's dialog over IPC).

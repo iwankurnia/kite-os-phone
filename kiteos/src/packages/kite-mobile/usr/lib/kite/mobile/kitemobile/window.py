@@ -386,6 +386,17 @@ class PageStack(Gtk.Stack):
         return page
 
 
+def never_pale(window):
+    """GTK gives a window without the keyboard's focus the state :backdrop,
+    which themes paint paler. On a phone that is a page held by a finger or
+    under a sheet, and it must not change its look: the state is taken away
+    again at once, for the whole window, before anything is drawn."""
+    def lit(widget, _before):
+        if widget.get_state_flags() & Gtk.StateFlags.BACKDROP:
+            widget.unset_state_flags(Gtk.StateFlags.BACKDROP)
+    window.connect("state-flags-changed", lit)
+
+
 class _Base(Gtk.Box):
     """What lies under the sheets: Tab does not go there while one is open."""
     covered = False
@@ -426,6 +437,7 @@ class Frame:
         self._size = None
         window.connect("size-allocate", self._sized)
         window.connect("set-focus", self._focus_moved)
+        never_pale(window)
         window.connect("key-press-event", self._key)
         kiteui.kitetouch.watch_cancels()
         self._large()

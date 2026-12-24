@@ -39,6 +39,7 @@ INTERFACE = """<node><interface name="%s">
   <property name="Shown" type="b" access="read"/>
   <property name="Deaf" type="b" access="read"/>
 </interface></node>""" % NAME
+TAP_LASTS = 0.6                 # a field may take the focus when the finger comes down; the tap ends when it lifts
 FIELD_GONE_MS = 120             # from field to field the focus is nowhere for a moment
 
 
@@ -62,6 +63,7 @@ class Relay:
         return self.target is not None and self.target.commit_text(text)
 
     def tap(self, name):
+        tell("key %s", name)
         return self.target is not None and self.target.tap(name)
 
 
@@ -171,12 +173,15 @@ class Keyboard:
         self.show_or_hide(self.wish.leave())
         return False
 
-    def tapped(self, x11=False):
-        tell("tap")
-        self.set_deaf(x11)
+    def tapped(self, x11=False, when=None):
+        """A tap ended at WHEN (the compositor's clock, monotonic seconds: this
+        program may have been drawing and hear of it late)."""
         now = time.monotonic()
+        when = when if when is not None and 0 <= now - when < 5 else now
+        tell("tap, %d ms ago", (now - when) * 1000)
+        self.set_deaf(x11)
         self.wish.tap(now)
-        if self.wish.field and now - self.entered < 0.3:        # the field was quicker than the news of the tap
+        if self.wish.field and when - self.entered < TAP_LASTS:     # the field was quicker than the news of the tap
             self.show_or_hide(self.wish.enter(now))
 
     def field_tapped(self):
@@ -228,6 +233,8 @@ def make_client(oskwl, board):
 
         def _surrounding(self, _data, _ctx, text, cursor, _anchor):
             before = (text or b"")[:cursor].decode("utf-8", "ignore")
+            if text and not before:             # GTK 3 tells it before the tap has moved the cursor: no telling where it is
+                before = None
             GLib.idle_add(lambda: board.keys.set_before(before) and False)
 
         def _state(self, data, ctx, serial):
@@ -265,7 +272,7 @@ def listen(board):
 
         def heard(event):
             if event.get("event") == "kite-keyboard/tap":
-                board.tapped(event.get("x11", False))
+                board.tapped(event.get("x11", False), event["time"] / 1000.0 if "time" in event else None)
             elif event.get("event") == "kite-keyboard/field-tap":
                 board.field_tapped()
         keep.append(wf.Watch(heard, method="kite-keyboard/taps"))

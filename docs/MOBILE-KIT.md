@@ -82,10 +82,18 @@ field is for:
 **For the shell:** it starts `/usr/lib/kite/mobile/kite-mobile-keyboard` with the session (not on the lock screen) and keeps it running.
 `org.kiteos.Keyboard` on the session bus has `Show`, `Hide`, `Toggle`, `Action(words)` and the properties `Shown` and `Deaf`. Deaf is
 true while an X11 program is in front, which cannot say when a field has the focus: show a keyboard button on the gesture bar
-then, which calls `Toggle`. The session sets `QT_WAYLAND_DISABLE_WINDOWDECORATION=1`: Qt programs else draw a title bar with a mouse's
-buttons. The compositor needs the plug-ins `input-method-v1` and `kite-keyboard`.
+then, which calls `Toggle`. The compositor needs the plug-ins `input-method-v1` and `kite-keyboard`.
 
-`tests/mobile/typing_toolkits.py` taps and types in GTK 3, GTK 4, Qt 6, X11, Terminal and the kit's own fields.
+The compositor's half says the same as Deaf in `kite-mobile/state` (`keyboard_button`).
+
+`tests/mobile/typing_toolkits.py` taps and types in GTK 3, GTK 4, Qt 6, X11, Terminal and the kit's own fields. What each toolkit tells:
+
+| | Says a field has the focus | Its purpose | |
+|---|---|---|---|
+| GTK 3, GTK 4 | text-input-v3 | yes | GTK 3 tells the text before the cursor as it was before the tap: no capital is guessed then |
+| Qt 6 | text-input-v3, with no setting | yes | PyQt6 of Debian 13; `QT_WAYLAND_TEXT_INPUT_PROTOCOL` changes nothing. It does not say that a button took the focus: Back or the arrow on the strip puts the keyboard away |
+| X11 | no | no | the button on the gesture bar; keys arrive as key presses |
+| Terminal (VTE) | text-input-v3 | no | its cursor is not where the finger is: `kiteui.tap_types` |
 
 ## One grid, few sizes
 [PHONE-UX.md](PHONE-UX.md) ("Spacing", "Balance") has the reasons; `kitemobile/metrics.py` has the values, and a screen uses the
@@ -142,7 +150,7 @@ draft = the reason                          # findings are listed as "todo" and 
 group = files | media | tools            # left out of "Phone screens"; photographed by its own job in media.yml
 ```
 The workflow **Phone screens** (two to three minutes, on every push that touches the packages) opens each in a headless Wayfire at
-1080 x 2220, scale 3, and fails when something reaches past the screen, a target is under 48 x 48 (56 for rows and main
+1080 x 2220, scale 3, with the phone's own plug-ins (`phone.ini`, so sheets and dialogs stand where they do on the phone), and fails when something reaches past the screen, a target is under 48 x 48 (56 for rows and main
 buttons, 64 in a corner), words are cut off or lie over others, contrast is under 4.5:1 (measured in the picture), a button has
 no name for the screen reader, a field hides behind the keyboard, an edge is off the grid, two sides differ, rows of a card do not
 start on one line, something is not in the middle, or a size, weight, radius or height is not of the families. Shortened words ("…") are listed as notes: read them.

@@ -998,8 +998,7 @@ class TabPill(Gtk.Box, _Choice):
         super().__init__()
         self._setup(items, active, on_change)
         self.on_again = on_again
-        self.tight = len(self.items) > 3 or any(len(i) > 2 and i[2] for i in self.items)
-        add_class(self, "km-tabs", "km-tight" if self.tight else None)
+        add_class(self, "km-tabs")
         self.set_halign(Gtk.Align.CENTER)
         self.set_valign(Gtk.Align.END)
         for item in self.items:
@@ -1014,6 +1013,9 @@ class TabPill(Gtk.Box, _Choice):
         self.show_all()
 
     def _text(self):
+        self.tight = len(self.items) > 3 or any(len(i) > 2 and i[2] for i in self.items) or metrics.text_scale() > 1.2
+        ctx = self.get_style_context()
+        (ctx.add_class if self.tight else ctx.remove_class)("km-tight")
         for label in self.labels.values():
             pill_text(label)
 

@@ -474,6 +474,10 @@ class SideLayout(Gtk.Stack):
         if isinstance(self.header, Header):
             self.header.bar.put(self.button, False, first=True)
         self.as_tabs, self.tab_items = False, None
+        for field in _all(side, Gtk.Entry):         # 12 in a laptop's side bar; here it stands over the list's cards
+            if field.get_margin_start() == field.get_margin_end() == metrics.GAP:
+                field.set_margin_start(metrics.MARGIN)
+                field.set_margin_end(metrics.MARGIN)
         self.lists = _all(side, Gtk.ListBox)
         self.looking = 0
         for box in self.lists:
@@ -651,6 +655,7 @@ def dialog_look(dialog):
         area.set_homogeneous(True)
         area.set_spacing(metrics.GAP)
     dialog.connect("show", _dialog_fits)
+    window.never_pale(dialog)
     return dialog
 
 
@@ -674,6 +679,9 @@ def popover_sheet(popover, parent, title=None):
     if child is None:
         return None
     one = sheet.Sheet(parent, title or sheet.menu_title(parent))
+    for label in _all(child, Gtk.Label):            # a pop-up is as wide as its words, a sheet as the screen
+        if not label.get_ellipsize() and label.get_ancestor(Gtk.Button) is None:
+            label.set_line_wrap(True)
     popover.remove(child)
     one.add(child)
     popover.kite_sheet = one
