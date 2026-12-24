@@ -1,0 +1,25 @@
+config SAMSUNG_SSP_V2
+	tristate "Samsung sensor hub (STM32F410), second protocol"
+	depends on IIO && INPUT
+	depends on (SPI && GPIOLIB) || KUNIT
+	select IIO_BUFFER
+	select IIO_KFIFO_BUF
+	help
+	  The accelerometer, gyroscope, magnetometer, light, proximity and
+	  pressure sensors of Samsung phones from 2017 on that sit behind an
+	  STM32F410 on SPI, such as the Galaxy A8 (2018). Mainline's
+	  IIO_SSP_SENSORHUB is for the hubs before them, which understand other
+	  commands.
+
+	  The module is called samsung-ssp-v2.
+
+config SAMSUNG_SSP_V2_SPI
+	def_bool SAMSUNG_SSP_V2 && SPI && GPIOLIB
+
+config SAMSUNG_SSP_V2_KUNIT_TEST
+	bool "Test the sensor hub's driver with a hub in software" if !KUNIT_ALL_TESTS
+	depends on SAMSUNG_SSP_V2 && KUNIT && (KUNIT=y || SAMSUNG_SSP_V2=m)
+	default KUNIT_ALL_TESTS
+	help
+	  Made-up and broken messages, and a small hub in software that starts,
+	  answers, misbehaves and crashes on the other end.
