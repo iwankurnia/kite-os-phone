@@ -26,7 +26,7 @@ rules and sources in `PHONE-UX.md`, drawings in `design/`, our copy of KiteOS in
 | Shell: home, Start, shades, lock, Task view, volume, power menu, share, first start | `wip/mobile-shell` | running |
 | Phone, Messages, Contacts, Clock, calls | `wip/mobile-calls` | running |
 | Settings, App Centre, Task Manager, Firewall, Drivers | `wip/mobile-system` | running |
-| Files, Camera, Music, Video, Preview, Notes, Text, Terminal, Calculator, Screenshot, Recorder, Paint, Fonts | - | after the kit |
+| Files, Camera, Music, Video, Preview, Notes, Text, Terminal, Calculator, Screenshot, Recorder, Paint, Fonts | `wip/mobile-media` | running |
 
 Each branch is read by the main session before it is merged; what could harm the phone is checked against Samsung's
 sources again. After the merges: an independent review of the whole, the full image build, then the owner's first
@@ -76,9 +76,13 @@ As a copy in `kiteos/src` (git subtree of release 2026.12.16), changed here for 
   partitions out differently.
 - Samsung's reserved memory areas that the port had left to Linux are in `exynos7885-jackpotlte-memory.dtsi`.
 
-- **A newer firmware than the dump exists:** `A530FXXUMCWA1`, Android 9, bootloader generation M (the dump is generation
-  L). A phone on M cannot go back to `...ULCUK6` or older. Files, sizes and the modem's image may differ from the dump:
-  not compared, no copy of it was read.
+- **Generation M firmware, read on 25 December 2026** (A530FXXUMCZC1, March 2026, region NEE, Android 9; five files, checksums
+  good, kept outside the repository; `A530FXXUMCWA1` itself is on none of Samsung's lists, and a phone on generation M cannot
+  go back to L):
+  - every file `firmware.conf` asks for is in SYSTEM under `vendor/`, within its size range; `exynos7885_acpm_fvp.fw` and
+    `ssp_stmf410_a2018.fw` are in the kernels of BOOT and RECOVERY with exactly the checksums we expect;
+  - the modem's image has BOOT, MAIN, **VSS** (voice, 2,255,276 bytes, load address 0x47900000 = offset 0x7900000: the start of
+    our `modem_voice` area) and an NV part of 1 MiB. So the voice software that call sound needs is there.
 
 ## To do after the merges
 1. Independent review of the merged tree (also not read by anyone yet: the SCSC Wi-Fi code, e.g. the array on the stack
