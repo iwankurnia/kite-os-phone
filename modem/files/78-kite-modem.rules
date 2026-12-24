@@ -1,0 +1,16 @@
+# The modem of a Samsung phone (kernel: samsung-sipc, daemon: kite-modemd).
+
+# ModemManager: ttySIPC0 and rmnet0 are one modem, spoken to like an Ericsson
+# one, whose plugin sets up rmnet0 from AT commands. Both come and go with the
+# daemon. The other rmnet devices are not used yet.
+SUBSYSTEM=="tty", KERNEL=="ttySIPC0", ENV{ID_MM_PHYSDEV_UID}="kite-modem", ENV{ID_MM_DEVICE_PROCESS}="1", ENV{ID_MM_ERICSSON_MBM}="1", ENV{ID_MM_PORT_TYPE_AT_PRIMARY}="1"
+SUBSYSTEM=="net", KERNEL=="rmnet0", ENV{ID_MM_PHYSDEV_UID}="kite-modem", ENV{ID_MM_DEVICE_PROCESS}="1", ENV{ID_MM_ERICSSON_MBM}="1"
+SUBSYSTEM=="net", KERNEL=="rmnet[1-7]", ENV{ID_MM_PORT_IGNORE}="1", ENV{NM_UNMANAGED}="1"
+
+# starts the daemon, if its unit is enabled
+SUBSYSTEM=="misc", KERNEL=="umts_boot0", TAG+="systemd"
+
+# What cannot be bought again: the IMEI and calibration (EFS), and the modem's
+# firmware that belongs to them (RADIO). The kernel refuses every write to these
+# partitions from the moment they appear.
+ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ENV{PARTNAME}=="EFS|CPEFS|RADIO", ATTR{ro}=="0", RUN+="/sbin/blockdev --setro $devnode"

@@ -1,0 +1,53 @@
+[Unit]
+Description=Samsung modem for ModemManager
+Documentation=file:///usr/share/doc/kite-modem/MODEM.md
+# Not without the NV data of this very phone
+ConditionPathExists=/var/lib/kite-modem/nv.orig
+# with the kernel's driver, whenever that turns up
+BindsTo=dev-umts_boot0.device
+After=dev-umts_boot0.device local-fs.target
+
+[Service]
+ExecStart=/usr/libexec/kite-modemd
+Restart=on-failure
+RestartSec=5
+# 3: it has tried what there is to try
+RestartPreventExitStatus=3
+# it switches the modem off first, which writes its data back
+TimeoutStopSec=15
+RuntimeDirectory=kite-modem
+StateDirectory=kite-modem
+StateDirectoryMode=0700
+UMask=0077
+# whose members may open /run/kite-modem/events
+Group=audio
+
+# It parses what a radio brings in. It gets its devices and its directory.
+DevicePolicy=closed
+DeviceAllow=char-misc rw
+DeviceAllow=block-mmc r
+DeviceAllow=block-blkext r
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/efs -/mnt
+
+[Install]
+WantedBy=dev-umts_boot0.device
