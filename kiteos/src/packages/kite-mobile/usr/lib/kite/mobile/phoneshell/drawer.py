@@ -1,0 +1,357 @@
+"""Start: every app from A to Z, the ones used last, and one search for apps,
+people, settings and files. It comes up over Home; the search and your name
+are at the foot, where the thumb is.
+
+Typing asks the apps at once (they are in memory), then people and files off
+the main loop; an answer to older words is dropped."""
+import os
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk  # noqa: E402
+
+import kitemobile as km  # noqa: E402
+import kiteui  # noqa: E402
+
+from . import arrange, cells, log, look, people  # noqa: E402
+from .home import CellGrid  # noqa: E402
+from .surface import Surface  # noqa: E402
+
+COLUMNS = 4
+FILES_WAIT = 180                # ms after the last letter
+
+
+class Start(Surface):
+    def __init__(self, shell):
+        super().__init__(shell, "kite-start", "start", keys=True)
+        self.apps = shell.apps
+        self.counts, self.words = {}, ""
+        self.asked = 0
+        self._wait = 0
+        self.stale = True
+        context = self.get_style_context()
+        context.add_class("ms-start")
+        look.backdrop().follow(self)
+        over = Gtk.Overlay()
+        self.kite_phone.base.pack_start(over, True, True, 0)
+        self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.scroller = km.Scroller(self.column)
+        over.add(self.scroller)
+
+        foot = self.foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        foot.set_valign(Gtk.Align.END)
+        foot.connect("draw", self._draw_foot)
+        self.entry = Gtk.SearchEntry(placeholder_text="Search apps, people, files, settings")
+        self.entry.get_style_context().add_class("ms-search")
+        self.entry.get_accessible().set_name("Search")
+        self.entry.connect("changed", self._typed)
+        self.entry.connect("activate", lambda *_a: self.open_first())
+        self.entry.connect("stop-search", lambda *_a: self.back() or self.put_away())
+        for side in ("start", "end"):
+            getattr(self.entry, "set_margin_" + side)(16)
+        foot.pack_start(self.entry, False, False, 0)
+        foot.pack_start(self._account_row(), False, False, 0)
+        over.add_overlay(foot)
+        foot.connect("size-allocate", lambda _w, a: self._room(a.height))
+        self.apps.listeners.append(self._apps_changed)
+        Gtk.Settings.get_default().connect("notify::gtk-xft-dpi", lambda *_a: self._apps_changed())
+        self.kite_phone.on_fit.append(self._fit)
+        self._fit()
+        self.kite_phone.base.show_all()
+        self.fill()
+
+    def ground(self, cr):
+        look.backdrop().paint(cr, 0, 0)
+        look.tint(cr, "start")
+
+    def _draw_foot(self, box, cr):
+        """The apps run out softly under the search."""
+        import cairo
+        r, g, b = look.TINTS["start"][1 if look.dark() else 0][:3]
+        height = box.get_allocated_height()
+        fade = cairo.LinearGradient(0, 0, 0, height)
+        fade.add_color_stop_rgba(0, r, g, b, 0)
+        fade.add_color_stop_rgba(min(1, 26.0 / max(1, height)), r, g, b, .94)
+        fade.add_color_stop_rgba(1, r, g, b, .97)
+        cr.set_source(fade)
+        cr.paint()
+        return False
+
+    def _account_row(self):
+        row = Gtk.Box(spacing=4)
+        row.set_margin_start(12)
+        row.set_margin_end(12)
+        self.account = row
+        name = people.my_name()
+        person = Gtk.Button()
+        person.get_style_context().add_class("ms-plain")
+        person.get_style_context().add_class("ms-person")
+        inside = Gtk.Box(spacing=10)
+        inside.pack_start(km.Avatar(name, 36), False, False, 0)
+        inside.pack_start(km.Label(name.split()[0] if name.split() else name), False, False, 0)
+        person.add(inside)
+        person.get_accessible().set_name("Account: %s" % name)
+        person.connect("clicked", lambda *_a: self.shell.settings("users"))
+        row.pack_start(person, False, False, 0)
+        for icon, words, call in (("system-shutdown-symbolic", "Power", lambda: self.shell.power_menu()),
+                                  ("preferences-system-symbolic", "Settings", lambda: self.shell.settings(""))):
+            button = km.IconButton(icon, words, call)
+            button.set_size_request(56, 56)
+            row.pack_end(button, False, False, 0)
+        return row
+
+    def _fit(self):
+        top, right, bottom, left = self.get_insets()
+        self.entry.set_margin_top(22)
+        self.account.set_margin_bottom(bottom + 2)
+        self.account.set_visible(not self.kite_phone.keyboard_up)
+        if self.kite_phone.keyboard_up:
+            self.entry.set_margin_bottom(10)
+        else:
+            self.entry.set_margin_bottom(0)
+        self.column.set_margin_top(top + 14)
+        self.column.set_margin_start(16 + left)
+        self.column.set_margin_end(16 + right)
+
+    def _room(self, height):
+        if self.column.get_margin_bottom() != height:
+            GLib.idle_add(lambda: self.column.set_margin_bottom(height) and False)
+
+    def get_insets(self):
+        return self.kite_phone.get_insets()
+
+    # -- what is shown
+    def _apps_changed(self):
+        self.stale = True
+        if self.is_open():
+            self.fill()
+
+    def set_counts(self, counts):
+        if counts != self.counts:
+            self.counts = counts
+            for cell in self.cells:
+                cell.set_count(counts.get(cell.item, 0))
+
+    def cell(self, app_id):
+        cell = cells.Cell(self.apps, app_id, self.apps.all[app_id].name, "plain")
+        cell.set_count(self.counts.get(app_id, 0))
+        cell.connect("clicked", lambda c: self.launch(c))
+        km.on_long_press(cell, lambda: self.menu(app_id))
+        self.cells.append(cell)
+        return cell
+
+    def heading(self, words):
+        label = km.Label(words)
+        label.get_style_context().add_class("ms-heading")
+        self.column.pack_start(label, False, False, 0)
+
+    def fill(self):
+        """The whole list, or what was found for the words."""
+        self.cells = []
+        for child in self.column.get_children():
+            child.destroy()
+        if self.words:
+            self._fill_found()
+            return
+        self.stale = False
+        recent = self.apps.recents(COLUMNS)
+        self.shown_recent = recent
+        if recent:
+            self.heading("Recent apps")
+            grid = CellGrid(COLUMNS)
+            for app_id in recent:
+                grid.put(self.cell(app_id))
+            self.column.pack_start(grid, False, False, 0)
+            line = Gtk.Box()
+            line.get_style_context().add_class("ms-line")
+            line.set_margin_top(4)
+            self.column.pack_start(line, False, False, 0)
+        self.heading("All apps")
+        grid = CellGrid(COLUMNS)
+        for app in self.apps.sorted():
+            grid.put(self.cell(app.id))
+        self.column.pack_start(grid, False, False, 0)
+        if not self.apps.all:
+            self.column.pack_start(km.StateView("empty", "No apps yet", "App Centre has what you need."), True, True, 0)
+        self.column.show_all()
+
+    # -- searching
+    def _typed(self, entry):
+        words = " ".join(entry.get_text().split())
+        if words == self.words:
+            return
+        self.words = words
+        self.asked += 1
+        self.found = {"people": None, "files": None}
+        self.scroller.get_vadjustment().set_value(0)
+        self.fill()
+        if self._wait:
+            GLib.source_remove(self._wait)
+            self._wait = 0
+        if words:
+            self._wait = GLib.timeout_add(FILES_WAIT, self._ask, self.asked, words)
+
+    def _ask(self, number, words):
+        self._wait = 0
+
+        def came(kind):
+            def take(rows):
+                if number == self.asked and self.words:
+                    self.found[kind] = rows
+                    self.fill()
+            return take
+        kiteui.run_async(lambda: people.search(words, 4), came("people"), lambda _e: came("people")([]))
+        kiteui.run_async(lambda: find_files(words, 6), came("files"), lambda _e: came("files")([]))
+        return False
+
+    def _fill_found(self):
+        apps = self.apps.search(self.words)[:8]
+        settings = self.shell.settings_found(self.words)[:3]
+        if apps:
+            self.heading("Apps")
+            grid = CellGrid(COLUMNS)
+            for app_id in apps:
+                grid.put(self.cell(app_id))
+            self.column.pack_start(grid, False, False, 0)
+        if self.found["people"]:
+            self.heading("People")
+            self.column.pack_start(km.Card(*[self._person_row(p) for p in self.found["people"]]), False, False, 0)
+        if settings:
+            self.heading("Settings")
+            self.column.pack_start(km.Card(*[km.Row(words, icon=icon, on_activate=lambda p=page: self.settings(p))
+                                             for page, words, icon in settings]), False, False, 0)
+        if self.found["files"]:
+            self.heading("Files")
+            self.column.pack_start(km.Card(*[km.Row(f["name"], f["where"], icon=f["icon"], lines=1,
+                                                    on_activate=lambda p=f["path"]: self.open_file(p))
+                                             for f in self.found["files"]]), False, False, 0)
+        waiting = self.found["people"] is None or self.found["files"] is None
+        if not apps and not settings and not self.found["people"] and not self.found["files"] and not waiting:
+            state = km.StateView("empty", "Nothing found", "No app, person, setting or file is called “%s”." % self.words,
+                                 icon="system-search-symbolic", button=("Search the web", self.search_web))
+            state.set_margin_top(48)
+            self.column.pack_start(state, False, False, 0)
+        elif not waiting:
+            self.column.pack_start(km.Card(km.Row("Search the web for “%s”" % self.words, icon="system-search-symbolic",
+                                                  on_activate=self.search_web)), False, False, 0)
+        self.column.show_all()
+
+    def _person_row(self, person):
+        return km.Row(person["name"], person.get("number") or person.get("mail"), icon=km.Avatar(person["name"], 40),
+                      on_activate=lambda: (self.put_away(), self.shell.open_uri(person["uri"])))
+
+    # -- doing
+    def open_first(self):
+        apps = self.apps.search(self.words) if self.words else []
+        if apps:
+            self.launch(next((c for c in self.cells if c.item == apps[0]), None), apps[0])
+        elif self.found.get("files"):
+            self.open_file(self.found["files"][0]["path"])
+        elif self.words:
+            self.search_web()
+
+    found = {"people": None, "files": None}
+
+    def launch(self, cell, app_id=None):
+        self.shell.launch(app_id or cell.item, cell.on_screen() if cell else None)
+
+    def settings(self, page):
+        self.shell.settings(page)
+
+    def open_file(self, path):
+        self.shell.open_uri(GLib.filename_to_uri(path, None))
+
+    def search_web(self):
+        from kiteshell.filesearch import web_search_url
+        self.shell.open_uri(web_search_url(self.words))
+
+    def menu(self, app_id):
+        app = self.apps.all.get(app_id)
+        if app is None:
+            return
+        here = arrange.where(self.shell.home.layout, app_id) is not None
+        items = [("go-next-symbolic", words, lambda a=action: self.shell.launch(app_id, None, a))
+                 for action, words in app.actions()[:4]]
+        if items:
+            items.append(None)
+        items.append(("list-add-symbolic", "On Home already" if here else "Add to Home", lambda: self._to_home(app_id),
+                      "off" if here else None))
+        items.append(("dialog-information-symbolic", "App info", lambda: self.shell.app_info(app_id)))
+        items.append(("edit-delete-symbolic", "Uninstall", lambda: self.shell.uninstall(app_id), "danger"))
+        km.ActionSheet(self, app.name, items).open()
+
+    def _to_home(self, app_id):
+        home = self.shell.home
+        home.change(arrange.add(home.layout, app_id, home.grid.capacity if home.grid else 16))
+        self.kite_phone.snack("%s is on Home" % self.apps.all[app_id].name,
+                              undo=lambda: home.change(arrange.remove(home.layout, app_id)))
+
+    # -- in and out
+    def arriving(self):
+        if self.stale or self.apps.recents(COLUMNS) != self.shown_recent:
+            if not self.words:
+                self.fill()
+
+    def parked(self):
+        if self.words or self.entry.get_text():
+            self.entry.set_text("")
+        self.scroller.get_vadjustment().set_value(0)
+        for sheet in list(self.kite_phone.sheets):
+            sheet.dismissed("back")
+        self.set_focus(None)
+        if self.stale or self.apps.recents(COLUMNS) != self.shown_recent:
+            self.fill()
+
+    shown_recent = None
+    cells = ()
+
+    def back(self):
+        if self.entry.get_text():
+            self.entry.set_text("")
+            return True
+        return False
+
+
+def find_files(words, count):
+    """Files called WORDS from KiteOS's own index; [] when it does not run."""
+    from kiteshell import filesearch
+    backend = _Backend.get()
+    if backend is None:
+        return []
+    rows = backend(words)
+    home = os.path.expanduser("~")
+    out = []
+    for row in (rows or [])[:count]:
+        path = row.get("path") if isinstance(row, dict) else None
+        if path:
+            out.append({"name": os.path.basename(path), "path": path, "icon": icon_of(path),
+                        "where": filesearch.folder_label(os.path.dirname(path), home)})
+    return out
+
+
+class _Backend:
+    one = None
+
+    @classmethod
+    def get(cls):
+        if cls.one is None:
+            from kiteshell import filesearch
+            try:
+                cls.one = filesearch.TrackerBackend()
+            except Exception as e:
+                log("file search: %s" % e)
+                cls.one = False
+        return cls.one or None
+
+
+def icon_of(path):
+    """The file's picture from the theme, as an image of 32."""
+    from gi.repository import Gio
+    image = Gtk.Image()
+    kind, _sure = Gio.content_type_guess(path, None)
+    image.set_from_gicon(Gio.content_type_get_icon(kind), Gtk.IconSize.DND)
+    image.set_pixel_size(32)
+    return image
+
+

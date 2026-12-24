@@ -1,0 +1,179 @@
+"""The phone shell's rules, without a screen: Home's arrangement, which
+notifications come up, what the lock screen may say, PIN waits, tiles."""
+import json
+
+import phoneshell  # noqa: F401  (paths)
+from phoneshell import arrange, glance, notes, pinpad, radios, tiles, words
+
+FILES, MUSIC, CLOCK, CALC, NOTES, SETTINGS = ("kite-files.desktop", "kite-music.desktop", "kite-clock.desktop",
+                                              "kite-calc.desktop", "org.kiteos.Notes.desktop", "kite-settings.desktop")
+ALL = {FILES, MUSIC, CLOCK, CALC, NOTES, SETTINGS, "kite-camera.desktop", "brave-browser.desktop"}
+
+
+def items(layout):
+    return [i for page in layout["pages"] for i in page]
+
+
+def test_a_new_phone_gets_a_sensible_home():
+    home = arrange.first(ALL)
+    assert home["dock"] == ["brave-browser.desktop", "kite-camera.desktop"]
+    assert MUSIC in home["pages"][0] and FILES in home["pages"][0]
+    assert home["folders"]["1"] == {"name": "Tools", "apps": [CALC, CLOCK]}
+    assert SETTINGS in home["pages"][1]
+    assert arrange.first(set())["pages"] == [[]]
+
+
+def test_an_app_that_goes_comes_back_to_its_place():
+    home = arrange.first(ALL)
+    without = arrange.sync(home, ALL - {MUSIC, "kite-camera.desktop"})
+    assert MUSIC not in items(without) and "kite-camera.desktop" not in without["dock"]
+    again = arrange.sync(without, ALL)
+    assert again["pages"] == home["pages"] and again["dock"] == home["dock"] and not again["lost"]
+
+
+def test_folders():
+    home = {"version": 1, "pages": [[FILES, MUSIC, CLOCK]], "dock": [], "folders": {}, "lost": {}}
+    made = arrange.into(home, CLOCK, FILES)
+    assert made["pages"] == [["folder:1", MUSIC]] and made["folders"]["1"]["apps"] == [FILES, CLOCK]
+    more = arrange.into(made, MUSIC, "folder:1")
+    assert more["pages"] == [["folder:1"]] and more["folders"]["1"]["apps"] == [FILES, CLOCK, MUSIC]
+    out = arrange.out_of_folder(made, CLOCK)            # a folder of one is no folder
+    assert out["pages"] == [[FILES, CLOCK, MUSIC]] and not out["folders"]
+    assert arrange.into(home, "folder:9", FILES) is home
+    assert arrange.rename(made, "folder:1", "  My   tools ")["folders"]["1"]["name"] == "My tools"
+    assert arrange.rename(made, "folder:1", " ") is made
+    assert home["pages"] == [[FILES, MUSIC, CLOCK]]     # nothing is changed in place
+
+
+def test_moving():
+    home = {"version": 1, "pages": [[FILES, MUSIC], [CLOCK]], "dock": [NOTES], "folders": {}, "lost": {}}
+    assert arrange.move(home, FILES, 1, 0)["pages"] == [[MUSIC], [FILES, CLOCK]]
+    assert arrange.move(home, CLOCK, 0, 9)["pages"] == [[FILES, MUSIC, CLOCK]]      # the empty page goes
+    assert arrange.move(home, CLOCK, 0, 9, keep_pages=True)["pages"] == [[FILES, MUSIC, CLOCK], []]
+    assert arrange.move(home, FILES, 2, 0)["pages"] == [[MUSIC], [CLOCK], [FILES]]
+    assert arrange.to_dock(home, FILES, 0)["dock"] == [FILES, NOTES]
+    full = dict(home, dock=["a", "b", "c", "d"])
+    pushed = arrange.to_dock(full, FILES, 1)
+    assert pushed["dock"] == ["a", FILES, "b", "c"] and pushed["pages"][0] == ["d", MUSIC]
+    assert arrange.to_dock(home, "folder:1", 0) is home
+    assert items(arrange.remove(home, MUSIC)) == [FILES, CLOCK]
+
+
+def test_a_broken_file_never_stops_home(tmp_path):
+    file = tmp_path / "home.json"
+    for text in ("", "[]", "{", '{"pages": 3}', '{"pages": [3, null]}'):
+        file.write_text(text)
+        found = arrange.load(str(file))
+        assert found is None or found["pages"] == [[]]
+    file.write_text(json.dumps({"pages": [[FILES, FILES, 4, "folder:1", "folder:2"]], "dock": [FILES, MUSIC, "folder:1"],
+                                "folders": {"1": {"apps": [CLOCK, FILES, CALC]}, "2": {"apps": "x"}}, "lost": {"x": ["a"]}}))
+    found = arrange.load(str(file))
+    assert found["pages"] == [[FILES, "folder:1"]] and found["dock"] == [MUSIC]
+    assert found["folders"] == {"1": {"name": "Folder", "apps": [CLOCK, CALC]}} and found["lost"] == {}
+    arrange.save(found, str(file))
+    assert arrange.load(str(file)) == found
+
+
+def test_a_page_flows_over_when_the_screen_is_small():
+    pages = [list("abcdefghij"), ["k"]]
+    assert arrange.flow(pages, 8) == [(0, 0, list("abcdefgh")), (0, 8, ["i", "j"]), (1, 0, ["k"])]
+    assert arrange.flow([[]], 8) == [(0, 0, [])]
+
+
+def test_the_grid_fits_every_screen():
+    for width, height in ((360, 740), (360, 640), (390, 844), (430, 932), (740, 360)):
+        for cell in (82, 95):
+            grid = arrange.Grid(width, height, 36, 24, cell)
+            assert grid.rows >= 1 and grid.cell_w >= 74
+            for count in (1, 5, grid.capacity):
+                for place in range(count):
+                    x, y, w, h = grid.rect(place, count)
+                    assert x >= 0 and x + w <= width + .1 and y >= 36 and y + h <= grid.dots_y + 1, (width, height, place)
+                    found, near = grid.place_at(x + w / 2, y + 30, count)
+                    assert found == place and near > .9
+            # the last row stands lowest, over the dock
+            assert grid.rect(0, 1)[1] == grid.rect(grid.capacity - 1, grid.capacity)[1]
+
+
+def note(i, app="WhatsApp", read=False, ago=0, urgency=1, **more):
+    return dict({"id": i, "app_name": app, "desktop_entry": app.lower(), "summary": "Rina", "body": "secret words", "time": 1000 - ago,
+                 "read": read, "urgency": urgency, "actions": []}, **more)
+
+
+def test_groups_newest_first_and_urgent_before_all():
+    found = notes.groups([note(1), note(2, "Mail"), note(3), note(4, "Alarm", urgency=2)])
+    assert [g["app"] for g in found] == ["Alarm", "WhatsApp", "Mail"]
+    assert [n["id"] for n in found[1]["notes"]] == [1, 3] and found[1]["unread"] == 2
+
+
+def test_what_comes_up_over_an_app():
+    free = dict(urgency=1, dnd=False, locked=False, shade_open=False, fullscreen=False, own_front=False)
+    assert notes.comes_up(**free)
+    for name in ("dnd", "locked", "shade_open", "fullscreen", "own_front"):
+        assert not notes.comes_up(**dict(free, **{name: True})), name
+    urgent = dict(free, urgency=2)
+    for name in ("dnd", "fullscreen", "own_front"):
+        assert notes.comes_up(**dict(urgent, **{name: True})), name
+    assert not notes.comes_up(**dict(urgent, locked=True))
+    assert not notes.comes_up(**dict(free, urgency=0))
+
+
+def test_the_lock_screen_keeps_words_to_itself():
+    records = [note(1), note(2), note(3, "Mail", read=True), note(4, "Phone", urgency=2, summary="Missed call", body="Mum")]
+    found = notes.for_lock(records)
+    assert [f["app"] for f in found] == ["Phone", "WhatsApp"]
+    assert found[1]["title"] == "2 new notifications" and "secret" not in json.dumps(found) and "Rina" not in json.dumps(found)
+    assert found[0]["title"] == "Missed call"
+    shown = notes.for_lock(records, "show")
+    assert shown[1]["title"] == "Rina" and shown[1]["text"] == "secret words"
+    assert "secret" not in json.dumps(notes.for_lock(records, "show", private={"whatsapp"}))
+    assert notes.for_lock(records, "none") == []
+
+
+def test_ago():
+    assert [notes.ago(1000, 1000 + s) for s in (0, 59, 61, 7300)] == ["now", "now", "1 min", "2 h"]
+    assert notes.ago(2000, 1000) == "now"                       # a clock that was put back
+
+
+def test_actions():
+    record = note(1, actions=[("default", ""), ("inline-reply", "Reply"), ("read", "Mark as read"), ("x", "")])
+    assert notes.actions_of(record) == ([("read", "Mark as read")], True)
+
+
+def test_pin_waits():
+    assert [pinpad.wait_after(n) for n in (0, 4, 5, 6, 7, 8, 50)] == [0, 0, 30, 60, 300, 900, 900]
+    assert pinpad.wrong_words(2) == "2 wrong tries · after 5, a short wait"
+    assert pinpad.wrong_words(5, 30) == "Try again in 30 s" and pinpad.wrong_words(8, 899) == "Try again in 15 min"
+    assert pinpad.wrong_words(0) == ""
+
+
+def test_tiles():
+    assert tiles.chosen("") == list(tiles.DEFAULT) and tiles.chosen("wifi, torch,nonsense,wifi") == ["wifi", "torch"]
+    assert tiles.moved(["a", "b", "c"], "c", -1) == ["a", "c", "b"] and tiles.moved(["a", "b"], "a", -1) == ["a", "b"]
+
+
+def test_the_modem_in_plain_words():
+    modem, gpp = {"State": 8, "Sim": "/s", "SignalQuality": (70, True), "AccessTechnologies": 1 << 14, "UnlockRequired": 1}, \
+        {"RegistrationState": 1, "OperatorName": "Nusantara"}
+    found = radios.read_modem({"/m": {radios.MODEM: modem, radios.GPP: gpp}})
+    assert found["sim"] == "ready" and found["registered"] and found["technology"] == "4G" and found["strength"] == 70
+    assert radios.data_words(found, True) == "Nusantara" and radios.data_words(found, False) == "Off"
+    for change, sim, said in (({"UnlockRequired": 2}, "pin", "SIM locked"), ({"UnlockRequired": 4}, "puk", "SIM blocked"),
+                              ({"State": -1, "StateFailedReason": 2}, "missing", "No SIM"), ({"Sim": "/"}, "missing", "No SIM")):
+        found = radios.read_modem({"/m": {radios.MODEM: dict(modem, **change)}})
+        assert found["sim"] == sim and radios.data_words(found, True) == said
+    assert radios.read_modem({}) is None and radios.data_words(None, True) == "Not available"
+
+
+def test_settings_search():
+    assert words.settings_found("wifi")[0][0] == "network" and words.settings_found("dark")[0][0] == "appearance"
+    assert words.settings_found("pin")[0][0] == "signin" and words.settings_found("zzz") == [] and words.settings_found("") == []
+
+
+def test_glance(tmp_path):
+    (tmp_path / "weather.json").write_text(json.dumps({"text": " 27°  light rain ", "until": 50}))
+    assert glance.read("weather", 40, str(tmp_path))["text"] == "27° light rain"
+    assert glance.read("weather", 60, str(tmp_path)) is None and glance.read("event", 0, str(tmp_path)) is None
+    for text in ("", "3", '{"text": 3}', '{"text": "x", "until": "soon"}'):
+        (tmp_path / "event.json").write_text(text)
+        assert glance.read("event", 0, str(tmp_path)) is None

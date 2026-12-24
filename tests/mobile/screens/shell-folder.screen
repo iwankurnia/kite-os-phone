@@ -1,0 +1,3 @@
+run = /repo/tests/mobile/shell/demo.py folder
+window = kite-home
+settle = 600

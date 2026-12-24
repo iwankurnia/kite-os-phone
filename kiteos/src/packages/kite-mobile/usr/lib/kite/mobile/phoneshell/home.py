@@ -1,0 +1,919 @@
+"""Home: the date and what is next, pages of apps on glass, the dock.
+
+The whole picture (wallpaper too) is one surface under every app. It redraws
+only what changed. While pages move, each page is one picture that was drawn
+before the finger moved: 60 pictures a second would be too much for GTK here,
+shifting two is not.
+
+A long press on an app opens its sheet; moving on after the long press picks
+it up. A long press on the wallpaper edits Home. Everything a drag does can
+also be done from the sheet."""
+import datetime
+
+import cairo
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
+
+import kitemobile as km  # noqa: E402
+from kitemobile import curves, metrics  # noqa: E402
+from kitemobile.haptics import haptic  # noqa: E402
+
+from . import arrange, cells, glance, log, look  # noqa: E402
+from .surface import Layer, Surface  # noqa: E402
+
+HOLD_FOLDER_MS = 450            # an app held this long over another goes into it
+HOLD_EDGE_MS = 550              # ... at the side: the next page
+EDGE = 28
+
+
+class Pages(Gtk.Container):
+    """The pages side by side: each cell is a widget, placed by arrange.Grid."""
+    __gtype_name__ = "KitePhonePages"
+
+    def __init__(self, home):
+        super().__init__()
+        self.set_has_window(False)
+        self.home = home
+        self.grid = None
+        self.screens = []                       # [[Cell]] per screen
+        self.at = 0.0                           # which screen is in the middle, a fraction while moving
+        self.pictures = {}
+        self.moving = False
+        self._stop = None
+        self.drag = Gtk.GestureDrag.new(self)
+        self.drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        self.drag.connect("drag-begin", self._begin)
+        self.drag.connect("drag-update", self._update)
+        self.drag.connect("drag-end", self._end)
+        self.drag.connect("cancel", lambda *_a: self.settle(round(self.at)))
+        self.kite_takes_drag = Gtk.Orientation.HORIZONTAL
+
+    # -- a container of our own
+    def do_forall(self, _internals, callback, *data):
+        for screen in list(self.screens):
+            for cell in list(screen):
+                callback(cell, *data)
+
+    def do_add(self, _child):
+        raise ValueError("fill() gives the pages their cells")
+
+    def do_remove(self, child):
+        for screen in self.screens:
+            if child in screen:
+                screen.remove(child)
+                child.unparent()
+
+    def do_child_type(self):
+        return Gtk.Widget.__gtype__
+
+    def do_get_preferred_width(self):
+        return 200, 360
+
+    def do_get_preferred_height(self):
+        return 100, 740
+
+    def fill(self, screens):
+        for old in self.screens:
+            for cell in list(old):
+                if not any(cell in new for new in screens):
+                    cell.unparent()
+                    cell.destroy()
+        self.screens = screens
+        for screen in screens:
+            for cell in screen:
+                if cell.get_parent() is None:
+                    cell.set_parent(self)
+                    cell.show()
+        self.at = float(max(0, min(len(screens) - 1, round(self.at))))
+        self.forget()
+        self.queue_resize()
+
+    def forget(self):
+        self.pictures = {}
+
+    def do_size_allocate(self, allocation):
+        self.set_allocation(allocation)
+        if self.grid is None:
+            return
+        for i, screen in enumerate(self.screens):
+            near = abs(i - self.at) < 0.999
+            for place, cell in enumerate(screen):
+                cell.set_child_visible(near)
+                x, y, w, h = cell.spot if cell.spot else self.grid.rect(place, len(screen))
+                cell.home = (int(x), int(y))
+                rect = Gdk.Rectangle()
+                rect.x = allocation.x + int(round(x + (i - self.at) * allocation.width))
+                rect.y, rect.width, rect.height = allocation.y + int(y), int(w), int(h)
+                cell.size_allocate(rect)
+
+    # -- drawing
+    def picture(self, i):
+        """Screen I as one picture of the size of the area apps can take."""
+        found = self.pictures.get(i)
+        if found is None and 0 <= i < len(self.screens):
+            scale, area = self.get_scale_factor(), self.get_allocation()
+            top, bottom = self.span()
+            found = cairo.ImageSurface(cairo.FORMAT_ARGB32, area.width * scale, max(1, (bottom - top) * scale))
+            found.set_device_scale(scale, scale)
+            cr = cairo.Context(found)
+            for place, cell in enumerate(self.screens[i]):
+                x, y, _w, _h = self.grid.rect(place, len(self.screens[i]))
+                cr.save()
+                cr.translate(int(x), int(y) - top)
+                cell.home = (int(x), int(y))
+                cell.do_draw(cr)
+                cr.restore()
+            self.pictures[i] = found
+        return found
+
+    def span(self):
+        """The rows' part of the height (what is redrawn while pages move)."""
+        most = max([len(s) for s in self.screens] or [1])
+        return int(self.grid.rect(0, most)[1]) - 2, int(self.grid.dots_y)
+
+    def do_draw(self, cr):
+        if self.moving and self.grid is not None:
+            width = self.get_allocated_width()
+            top = self.span()[0]
+            for i in (int(self.at), int(self.at) + 1):
+                if abs(i - self.at) < 1 and 0 <= i < len(self.screens):
+                    # whole pixels: a picture between two of them is blurred and slow
+                    scale = self.get_scale_factor()
+                    x = round((i - self.at) * width * scale) / scale
+                    cr.set_source_surface(self.picture(i), x, top)
+                    cr.get_source().set_filter(cairo.FILTER_NEAREST)
+                    cr.paint()
+            return False
+        for screen in self.screens:
+            for cell in screen:
+                if cell.get_child_visible() and not cell.lifted:
+                    self.propagate_draw(cell, cr)
+        return False
+
+    # -- the finger
+    def _begin(self, *_a):
+        if self._stop:
+            self._stop()
+            self._stop = None
+        self.sideways = False
+        self.origin = self.at
+        self.speed = curves.Speed()
+
+    def _update(self, gesture, dx, dy):
+        if self.home.carrying is not None:
+            gesture.set_state(Gtk.EventSequenceState.DENIED)
+            return
+        if not self.sideways:
+            if max(abs(dx), abs(dy)) < metrics.SLOP:
+                return
+            if abs(dy) >= abs(dx) or len(self.screens) < 2:
+                gesture.set_state(Gtk.EventSequenceState.DENIED)
+                return
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            self.sideways, self.start = True, dx
+            self.hold_pictures()
+        width = max(1, self.get_allocated_width())
+        self.speed.add(GLib.get_monotonic_time() / 1e6, dx)
+        at = self.origin - (dx - self.start) / width
+        last = len(self.screens) - 1
+        if at < 0 or at > last:                  # past the end it gives a little
+            over = at if at < 0 else at - last
+            at = (0 if at < 0 else last) + over * .35
+        self.move_to(at)
+
+    def hold_pictures(self):
+        self.moving = True
+        for i in (int(self.at), int(self.at) + 1, int(self.at) - 1):
+            self.picture(i)
+
+    def _end(self, _gesture, *_a):
+        if not self.sideways:
+            return
+        width = max(1, self.get_allocated_width())
+        speed = self.speed.value(GLib.get_monotonic_time() / 1e6) / width
+        aim = round(self.at - speed * .15)
+        aim = max(round(self.origin) - 1, min(round(self.origin) + 1, aim))
+        self.settle(aim, -speed)
+
+    def move_to(self, at):
+        self.at = at
+        self.home.paging()
+        top, bottom = self.span()
+        area = self.get_allocation()
+        self.queue_draw_area(area.x, area.y + top, area.width, bottom - top)
+
+    def settle(self, screen, speed=0.0):
+        """Glide on to SCREEN with the finger's speed; at once with reduced motion."""
+        screen = max(0, min(len(self.screens) - 1, int(screen)))
+        spring = curves.Spring(self.at, speed, screen, 0.34)
+
+        def rest():
+            self._stop = None
+            self.at, self.moving = float(screen), False
+            GLib.timeout_add_seconds(3, self._let_pictures_go)
+            self.queue_allocate()
+            self.queue_draw()
+            self.home.paging()
+        if metrics.reduced_motion() or not self.get_mapped() or abs(self.at - screen) < .002:
+            rest()
+            return
+        if not self.moving:
+            self.hold_pictures()
+        began = [None]
+
+        def tick(_w, clock):
+            now = clock.get_frame_time() / 1e6
+            if began[0] is None:
+                began[0] = now
+            t = now - began[0]
+            at = spring.position(t)
+            if (t > .08 and abs(at - screen) < .0015) or t > .8:
+                rest()
+                return False
+            self.move_to(at)
+            return True
+        handle = self.add_tick_callback(tick)
+        self._stop = lambda: self.remove_tick_callback(handle)
+
+    def _let_pictures_go(self):
+        if not self.moving:
+            self.forget()
+        return False
+
+    def cell_at(self, x, y):
+        i = int(round(self.at))
+        for cell in (self.screens[i] if i < len(self.screens) else []):
+            a, own = cell.get_allocation(), self.get_allocation()
+            if a.x <= x + own.x < a.x + a.width and a.y <= y + own.y < a.y + a.height:
+                return cell
+        return None
+
+
+class Home(Surface):
+    def __init__(self, shell):
+        super().__init__(shell, "kite-home", "home", layer=Layer.BACKGROUND, keys=True)
+        self.apps = shell.apps
+        self.layout = arrange.load()
+        fresh = self.layout is None
+        self.layout = arrange.sync(self.layout or arrange.first(set(self.apps.all)), set(self.apps.all))
+        if fresh:
+            self._save()
+        self.editing = False
+        self.carrying = None                    # {"item", "cell", "x", "y", "dx", "dy", "from"}
+        self.counts, self.open_ids = {}, set()
+        self.said = []
+        self._folder_sheet = None
+        self._minute = 0
+        base = self.kite_phone.base
+        self.fixed = Gtk.Overlay()
+        base.pack_start(self.fixed, True, True, 0)
+        self.pages = Pages(self)
+        self.fixed.add(self.pages)
+        self.head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.head.set_halign(Gtk.Align.START)
+        self.head.set_valign(Gtk.Align.START)
+        self.fixed.add_overlay(self.head)
+        self.dock = Gtk.Box()
+        self.dock.set_halign(Gtk.Align.CENTER)
+        self.dock.set_valign(Gtk.Align.END)
+        self.dock.connect("draw", self._draw_dock)
+        self.fixed.add_overlay(self.dock)
+        self.bar = None                         # what editing puts at the foot
+        self.over = Gtk.DrawingArea()           # an app under the finger
+        self.over.set_no_show_all(True)
+        self.over.connect("draw", self._draw_carried)
+        self.fixed.add_overlay(self.over)
+        self.fixed.set_overlay_pass_through(self.over, True)
+        self.fixed.connect("size-allocate", self._sized)
+        self.connect("draw", self._draw_dots)
+
+        self.press = Gtk.GestureLongPress.new(self)
+        self.press.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        self.press.connect("pressed", self._long_press)
+        self.carry = Gtk.GestureDrag.new(self)
+        self.carry.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        self.carry.connect("drag-begin", self._carry_begin)
+        self.carry.connect("drag-update", self._carry_update)
+        self.carry.connect("drag-end", self._carry_end)
+        self.carry.connect("cancel", lambda *_a: self._drop(False))
+        self.carry.group(self.press)            # the finger that pressed is the one that carries
+        self.grid = None
+        self.glance = glance.Glance(self.say)
+        look.backdrop().listeners.append(self._new_wallpaper)
+        self.apps.listeners.append(self._apps_changed)
+        Gtk.Settings.get_default().connect("notify::gtk-xft-dpi", lambda *_a: self._again())
+        self.say()
+        self.base_box = base
+        base.show_all()
+
+    # -- the ground: the wallpaper itself
+    def ground(self, cr):
+        scale = self.get_scale_factor()
+        cr.set_source_surface(look.backdrop().sharp(scale), 0, 0)
+        cr.get_source().set_filter(cairo.FILTER_NEAREST)
+        cr.paint()
+
+    def _new_wallpaper(self):
+        self.pages.forget()
+        self._inks()
+        self.queue_draw()
+
+    def _inks(self):
+        width, height = self.get_allocated_width(), self.get_allocated_height()
+        if width < 10 or self.grid is None:
+            return
+        backdrop = look.backdrop()
+        self.head_ink = backdrop.ink(0, 36, width * .8, 120)
+        row = self.grid.cell_h
+        for screen in self.pages.screens:
+            for place, cell in enumerate(screen):
+                x, y, w, _h = self.grid.rect(place, len(screen))
+                cell.dark_ink = backdrop.ink(x, y + row - 24, w, 24)
+        self.dots_ink = backdrop.ink(width * .4, self.grid.dots_y, width * .2, 20)
+        for label in self.head.get_children():
+            label.queue_draw()
+
+    # -- the date, the weather, what is next
+    def say(self):
+        now = datetime.datetime.now()
+        lines = [("date", {"text": glance.date_text(now), "icon": "", "app": ""})] + self.glance.lines()
+        if lines != self.said:
+            self.said = lines
+            for child in self.head.get_children():
+                child.destroy()
+            for kind, line in lines:
+                self.head.pack_start(HeadLine(self, kind, line), False, False, 0)
+            self.head.show_all()
+        return False
+
+    # -- the cells
+    def _sized(self, _w, area):
+        size = (area.width, area.height)
+        if self.grid is None or (self.grid.width, self.grid.height) != size:
+            GLib.idle_add(self._again, priority=GLib.PRIORITY_HIGH_IDLE)
+
+    def _again(self):
+        width, height = self.fixed.get_allocated_width(), self.fixed.get_allocated_height()
+        if width < 50:
+            return False
+        top, right, bottom, left = self.get_insets()
+        cell = 66 + 6 + cells.name_height()
+        self.grid = arrange.Grid(width, height, top, bottom, cell, left=left, right=right)
+        self.pages.grid = self.grid
+        self.head.set_margin_top(top + (16 if not self.grid.land else 6))
+        self.head.set_margin_start(24 + left)
+        self.head.set_visible(not self.grid.land)
+        self.dock.set_margin_bottom(bottom + self.grid.DOCK_GAP)
+        self.fill()
+        return False
+
+    def fill(self):
+        """Cells for the layout as it is; the ones that stay are kept."""
+        if self.grid is None:
+            return
+        old = {c.item: c for s in self.pages.screens for c in s}
+        screens = []
+        self.flowed = arrange.flow(self.layout["pages"], self.grid.capacity)
+        for _page, _start, items in self.flowed:
+            screens.append([self._cell(old, item) for item in items])
+        self.pages.fill(screens)
+        for child in self.dock.get_children():
+            child.destroy()
+        start = StartButton()
+        start.connect("clicked", lambda *_a: self.shell.start.bring())
+        self.dock.pack_start(start, False, False, 0)
+        self.dock.pack_start(Divider(), False, False, 0)
+        for item in self.layout["dock"]:
+            cell = self._make(item, "dock")
+            self.dock.pack_start(cell, False, False, 0)
+        self.dock.show_all()
+        self._inks()
+        self._marks()
+        self.tell_places()
+        self.queue_draw()
+
+    def _cell(self, old, item):
+        cell = old.get(item)
+        if arrange.is_folder(item):
+            folder = self.layout["folders"][item[len(arrange.FOLDER):]]
+            if cell is None or cell.members != folder["apps"] or cell.label != folder["name"]:
+                cell = self._make(item, "tile", folder["name"], folder["apps"])
+        elif cell is None or cell.label != self.apps.all[item].name:
+            cell = self._make(item, "tile")
+        cell.spot = None
+        cell.lifted = self.carrying is not None and self.carrying["item"] == item
+        return cell
+
+    def _make(self, item, kind, name=None, members=None):
+        cell = cells.Cell(self.apps, item, name or self.apps.all[item].name, kind, members)
+        cell.spot = None
+        cell.connect("clicked", self._tapped)
+        cell.get_accessible().set_description("Hold for more")
+        return cell
+
+    def _all_cells(self):
+        for screen in self.pages.screens:
+            yield from screen
+        for child in self.dock.get_children():
+            if isinstance(child, cells.Cell):
+                yield child
+
+    def _marks(self):
+        """Badges, what is open, and the remove signs while editing."""
+        for cell in self._all_cells():
+            if cell.members is not None:
+                cell.set_count(sum(self.counts.get(a, 0) for a in cell.members))
+            else:
+                cell.set_count(self.counts.get(cell.item, 0))
+                cell.set_open(cell.item in self.open_ids)
+            wanted = self.editing and cell.members is None and cell.kind == "tile"
+            if cell.removable != wanted:
+                cell.removable = wanted
+                cell.queue_draw()
+        self.pages.forget()
+
+    def set_counts(self, counts):
+        if counts != self.counts:
+            self.counts = counts
+            self._marks()
+
+    def set_open(self, ids):
+        if ids != self.open_ids:
+            self.open_ids = ids
+            self._marks()
+
+    def _apps_changed(self):
+        self.layout = arrange.sync(self.layout, set(self.apps.all))
+        self._save()
+        self.fill()
+
+    def change(self, layout, undo=None):
+        if layout is self.layout:
+            return
+        before, self.layout = self.layout, layout
+        self._save()
+        self.fill()
+        if undo:
+            self.kite_phone.snack(undo, undo=lambda: self.change(before))
+
+    def _save(self):
+        try:
+            arrange.save(self.layout)
+        except OSError as e:
+            log("home.json: %s" % e)
+
+    def tell_places(self):
+        """The compositor needs to know where an app goes when it closes."""
+        if self.grid is None:
+            return
+        places = {}
+        i = int(round(self.pages.at))
+        shown = self.pages.screens[i] if i < len(self.pages.screens) else []
+        for place, cell in enumerate(shown):
+            x, y, w, _h = self.grid.rect(place, len(shown))
+            rect = (x + (w - 60) / 2, y + 6, 60, 60)
+            for item in (cell.members or [cell.item]):
+                app = self.apps.all.get(item)
+                if app:
+                    places[app.key] = rect
+        for cell in self.dock.get_children():
+            if isinstance(cell, cells.Cell) and cell.get_mapped() and cell.item in self.apps.all:
+                places[self.apps.all[cell.item].key] = cell.on_screen()
+        self.shell.mover.icons(places)
+
+    # -- dots and dock
+    def paging(self):
+        if self.grid is not None:
+            self.queue_draw_area(0, int(self.grid.dots_y), self.get_allocated_width(), 20)
+        if not self.pages.moving:
+            self.tell_places()
+
+    def _draw_dots(self, _w, cr):
+        count = len(self.pages.screens)
+        if self.grid is None or count < 2 or self.editing:
+            return False
+        middle, y = self.get_allocated_width() / 2.0, self.grid.dots_y + 8
+        ink = look.INK if getattr(self, "dots_ink", True) else look.PAPER
+        for i in range(count):
+            near = max(0.0, 1.0 - abs(i - self.pages.at))
+            look.rounded(cr, middle + (i - (count - 1) / 2.0) * 14 - 3.5, y, 7, 7, 3.5)
+            cr.set_source_rgba(*ink, .35 + .65 * near)
+            cr.fill()
+        return False
+
+    def _draw_dock(self, box, cr):
+        w, h = box.get_allocated_width(), box.get_allocated_height()
+        at = box.translate_coordinates(self, 0, 0) or (0, 0)
+        look.glass(cr, "dock", 0, 0, w, h, 20, at)
+        return False
+
+    # -- a tap
+    def _tapped(self, cell):
+        if self.carrying is not None:
+            return
+        if self.editing:
+            event = Gtk.get_current_event()
+            spot = event.get_coords() if event is not None else (False, 0, 0)
+            x = cell.icon_rect()[0]
+            if cell.removable and spot[0] and spot[1] < x + 20 and spot[2] < 30:
+                self.change(arrange.remove(self.layout, cell.item), "Removed from Home. It is still in Start.")
+            else:
+                self.menu(cell.item)
+        elif cell.members is not None:
+            self.open_folder(cell.item)
+        else:
+            self.shell.launch(cell.item, cell.on_screen())
+
+    def open_folder(self, item):
+        key = item[len(arrange.FOLDER):]
+        folder = self.layout["folders"].get(key)
+        if folder is None:
+            return
+        grid = CellGrid(4)
+        sheet = km.Sheet(self, folder["name"], on_closed=lambda _r: setattr(self, "_folder_sheet", None))
+        for app in folder["apps"]:
+            cell = self._make(app, "plain")
+            cell.set_count(self.counts.get(app, 0))
+            cell.connect("clicked", lambda *_a: sheet.close())
+            km.on_long_press(cell, lambda a=app: (sheet.close(), GLib.idle_add(lambda: self.menu(a) and False)))
+            grid.put(cell)
+        sheet.add(grid)
+        rename = km.TextButton("Rename", lambda: (sheet.close(), GLib.idle_add(lambda: self.rename(item) and False)),
+                               "main")
+        rename.set_halign(Gtk.Align.CENTER)
+        sheet.add(rename)
+        self._folder_sheet = sheet.open()
+
+    def rename(self, item):
+        folder = self.layout["folders"].get(item[len(arrange.FOLDER):])
+        if folder:
+            name = km.ask_text(self, "Name of the folder", value=folder["name"], ok="Rename")
+            if name:
+                self.change(arrange.rename(self.layout, item, name))
+
+    # -- the sheet of an app
+    def menu(self, item):
+        app = self.apps.all.get(item)
+        spot = arrange.where(self.layout, item)
+        items = []
+        if app is not None:
+            for action, words in app.actions()[:4]:
+                items.append(("go-next-symbolic", words, lambda a=action: self.shell.launch(item, None, a)))
+            items.append(("dialog-information-symbolic", "App info", lambda: self.shell.app_info(item)))
+        if spot and spot[0] == "page":
+            shift = [("go-previous-symbolic", "Move back", -1), ("go-next-symbolic", "Move forward", 1)]
+            for icon, words, step in shift:
+                items.append((icon, words, lambda s=step: self.step(item, s)))
+            if app is not None:
+                items.append(("folder-symbolic", "Put into a folder", lambda: self.choose_folder(item)))
+        if spot and spot[0] == "folder":
+            items.append(("go-up-symbolic", "Take out of the folder",
+                          lambda: self.change(arrange.out_of_folder(self.layout, item))))
+        if arrange.is_folder(item):
+            items.append(("document-edit-symbolic", "Rename", lambda: self.rename(item)))
+        if spot and spot[0] != "dock" and app is not None:
+            items.append(("view-pin-symbolic", "Put into the dock",
+                          lambda: self.change(arrange.to_dock(self.layout, item, arrange.DOCK), "Moved to the dock")))
+        if not self.editing:
+            items.append(("view-app-grid-symbolic", "Edit Home", self.edit))
+        items.append(("list-remove-symbolic", "Remove from Home",
+                      lambda: self.change(arrange.remove(self.layout, item), "Removed from Home. It is still in Start.")))
+        title = app.name if app else self.layout["folders"][item[len(arrange.FOLDER):]]["name"]
+        km.ActionSheet(self, title, items).open()
+
+    def step(self, item, by):
+        spot = arrange.where(self.layout, item)
+        if not spot or spot[0] != "page":
+            return
+        _kind, page, place = spot
+        place += by
+        if place < 0:
+            page, place = page - 1, 10 ** 6
+        elif place >= len(self.layout["pages"][page]):
+            page, place = page + 1, 0
+        if page >= 0:
+            self.change(arrange.move(self.layout, item, page, place))
+
+    def choose_folder(self, item):
+        folders = [(arrange.FOLDER + k, f["name"]) for k, f in self.layout["folders"].items()]
+        page = self.layout["pages"][arrange.where(self.layout, item)[1]]
+        near = [(i, "New folder with %s" % self.apps.all[i].name) for i in page if i != item and i in self.apps.all]
+        km.choose(self, "Put into a folder", folders + near[:8], None,
+                  lambda target: self.change(arrange.into(self.layout, item, target)))
+
+    # -- editing
+    def edit(self):
+        if self.editing:
+            return
+        self.editing = True
+        self.dock.hide()
+        bar = self.bar = Gtk.Box(spacing=12)
+        bar.set_halign(Gtk.Align.CENTER)
+        bar.set_valign(Gtk.Align.END)
+        bar.get_style_context().add_class("ms-edit-bar")
+        paper = km.BigButton("Wallpaper", self.shell.choose_wallpaper, "preferences-desktop-wallpaper-symbolic", "plain")
+        done = km.BigButton("Done", self.done)
+        bar.pack_start(paper, False, False, 0)
+        bar.pack_start(done, False, False, 0)
+        bar.set_margin_bottom(self.get_insets()[2] + 14)
+        self.fixed.add_overlay(bar)
+        bar.show_all()
+        self._marks()
+        self.queue_draw()
+
+    def done(self):
+        if not self.editing:
+            return
+        self.editing = False
+        self.bar.destroy()
+        self.bar = None
+        self.dock.show()
+        self.layout = arrange.tidy(self.layout)
+        self._save()
+        self.fill()
+
+    def back(self):
+        if self.editing:
+            self.done()
+            return True
+        return True                             # Home is as far back as it goes
+
+    def put_away(self):
+        """Home stays; what is open in it closes."""
+        for sheet in list(self.kite_phone.sheets):
+            sheet.dismissed("back")
+        self.done()
+
+    # -- picking an app up
+    def _long_press(self, gesture, x, y):
+        if self.kite_phone.sheets or self.carrying:
+            return
+        cell = self.pages.cell_at(x, y)
+        dock = next((c for c in self.dock.get_children() if isinstance(c, cells.Cell) and self.dock.get_visible() and
+                     _holds(c, self, x, y)), None)
+        found = cell or dock
+        if found is None and (self.bar is not None or _holds(self.dock, self, x, y)):
+            return
+        haptic("long-press")
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        if found is None:
+            self.edit()
+            return
+        self.picked = found
+        at = found.translate_coordinates(self, 0, 0)
+        self.carry_from = (x, y, x - at[0], y - at[1])
+        self.wait_for_lift = True
+
+    wait_for_lift = False
+
+    def _carry_begin(self, _gesture, _x, _y):
+        self.wait_for_lift = False
+        self.picked = None
+
+    def _carry_update(self, gesture, dx, dy):
+        if self.carrying is None:
+            if not self.wait_for_lift or max(abs(dx), abs(dy)) < metrics.SLOP or self.picked is None:
+                return
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            self._pick_up()
+        _ok, x, y = gesture.get_start_point()
+        self._carry_to(x + dx, y + dy)
+
+    def _carry_end(self, _gesture, *_a):
+        if self.carrying is not None:
+            self._drop(True)
+        elif self.wait_for_lift and self.picked is not None:
+            item, self.picked, self.wait_for_lift = self.picked.item, None, False
+            self.menu(item)
+
+    def _pick_up(self):
+        cell = self.picked
+        self.wait_for_lift = False
+        self.edit()
+        x, y, dx, dy = self.carry_from
+        scale = self.get_scale_factor()
+        width, height = cell.get_allocated_width(), cell.get_allocated_height()
+        picture = cairo.ImageSurface(cairo.FORMAT_ARGB32, width * scale, height * scale)
+        picture.set_device_scale(scale, scale)
+        lifted = self._make(cell.item, "tile", cell.label, cell.members)
+        lifted.dark_ink = cell.dark_ink
+        lifted.home = cell.home or (0, 0)
+        lifted.set_parent(self.pages)
+        area = Gdk.Rectangle()
+        area.x, area.y, area.width, area.height = -500, 0, width, height
+        lifted.size_allocate(area)
+        lifted.do_draw(cairo.Context(picture))
+        lifted.unparent()
+        self.carrying = {"item": cell.item, "picture": picture, "x": x, "y": y, "dx": dx, "dy": dy, "before": self.layout,
+                         "aim": None, "timer": 0, "target": None}
+        cell.lifted = True
+        self.over.show()
+        self.queue_draw()
+
+    def _carry_to(self, x, y):
+        held = self.carrying
+        held["x"], held["y"] = x, y
+        self.over.queue_draw()
+        i = int(round(self.pages.at))
+        width = self.get_allocated_width()
+        if x < EDGE or x > width - EDGE:
+            self._aim(("edge", -1 if x < EDGE else 1), HOLD_EDGE_MS)
+            return
+        if y > self.grid.dock_y - 10 and not arrange.is_folder(held["item"]):
+            self._aim(("dock", max(0, int((x - width / 2) / 56 + 2))), 0)
+            return
+        shown = self.pages.screens[i] if i < len(self.pages.screens) else []
+        place, near = self.grid.place_at(x, y - held["dy"] + 36, len(shown))
+        over = shown[place] if place < len(shown) else None
+        if over is not None and over.item != held["item"] and near > .45 and not arrange.is_folder(held["item"]):
+            self._aim(("into", over.item), HOLD_FOLDER_MS)
+            return
+        self._aim(("place", i, place), 0)
+
+    def _aim(self, aim, wait):
+        held = self.carrying
+        if aim == held["aim"]:
+            return
+        held["aim"], held["target"] = aim, None
+        self._light(None)
+        if held["timer"]:
+            GLib.source_remove(held["timer"])
+            held["timer"] = 0
+        if wait:
+            held["timer"] = GLib.timeout_add(wait, self._aimed, aim)
+        else:
+            self._aimed(aim)
+
+    def _light(self, item):
+        for cell in self._all_cells():
+            if cell.aimed != (cell.item == item):
+                cell.aimed = cell.item == item
+                cell.queue_draw()
+
+    def _aimed(self, aim):
+        held = self.carrying
+        if held is None:
+            return False
+        held["timer"], held["target"] = 0, aim
+        kind = aim[0]
+        if kind == "edge":
+            haptic("tick")
+            i = int(round(self.pages.at)) + aim[1]
+            if i >= len(self.pages.screens) and self.pages.screens and len(self.pages.screens[-1]) > 1:
+                self.layout = arrange.move(self.layout, held["item"], len(self.layout["pages"]), 0, keep_pages=True)
+                self.fill()
+            self.pages.settle(i)
+            held["aim"] = None
+        elif kind == "into":
+            haptic("tick")
+            self._light(aim[1])
+        elif kind == "place":
+            page, start, items = self.flowed[min(aim[1], len(self.flowed) - 1)]
+            if held["item"] in items and items.index(held["item"]) == min(aim[2], len(items) - 1):
+                return False
+            self.layout = arrange.move(self.layout, held["item"], page, start + aim[2], keep_pages=True)
+            self._glide()
+        return False
+
+    def _glide(self):
+        """The neighbours slide to their new places: 200 ms, small."""
+        i = int(round(self.pages.at))
+        before = {c.item: self.grid.rect(p, len(s)) for s in self.pages.screens[i:i + 1] for p, c in enumerate(s)}
+        self.fill()
+        screen = self.pages.screens[i] if i < len(self.pages.screens) else []
+        goals = {c.item: self.grid.rect(p, len(screen)) for p, c in enumerate(screen)}
+
+        def step(t):
+            for cell in screen:
+                a, b = before.get(cell.item), goals[cell.item]
+                cell.spot = tuple(p + (q - p) * t for p, q in zip(a, b)) if a and t < 1 else None
+            self.pages.queue_allocate()
+            self.pages.queue_draw()
+        metrics.animate(self.pages, 200, step)
+
+    def _drop(self, done):
+        held, self.carrying = self.carrying, None
+        self.wait_for_lift, self.picked = False, None
+        if held is None:
+            return
+        if held["timer"]:
+            GLib.source_remove(held["timer"])
+        self.over.hide()
+        self._light(None)
+        target = held["target"]
+        if not done:
+            self.layout = held["before"]
+        elif target and target[0] == "into":
+            self.layout = arrange.into(self.layout, held["item"], target[1])
+        elif target and target[0] == "dock":
+            self.layout = arrange.to_dock(self.layout, held["item"], target[1])
+        self.layout = arrange.tidy(self.layout)
+        haptic("tick")
+        self._save()
+        self.fill()
+
+    def _draw_carried(self, _w, cr):
+        held = self.carrying
+        if held is None:
+            return False
+        cr.translate(held["x"] - held["dx"], held["y"] - held["dy"] - 6)
+        cr.set_source_surface(held["picture"], 0, 0)
+        cr.paint_with_alpha(.94)
+        return False
+
+
+def _holds(widget, top, x, y):
+    at = widget.translate_coordinates(top, 0, 0)
+    return at is not None and at[0] <= x < at[0] + widget.get_allocated_width() and \
+        at[1] <= y < at[1] + widget.get_allocated_height()
+
+
+class HeadLine(Gtk.Button):
+    """A line over the apps: the date, the weather, the next event. A tap
+    opens the app it is from."""
+
+    def __init__(self, home, kind, line):
+        super().__init__()
+        self.home, self.kind, self.line = home, kind, line
+        self.get_style_context().add_class("ms-cell")
+        self.get_accessible().set_name(line["text"])
+        self.app = home.apps.by_key(line["app"]) or (home.apps.by_key("kite-clock") if kind == "date" else None)
+        self.connect("clicked", lambda *_a: self.app and home.shell.launch(self.app.id, None))
+        self.px, self.weight = (17, Pango.Weight.SEMIBOLD) if kind == "date" else (14, Pango.Weight.MEDIUM)
+
+    def layout(self):
+        return look.layout_of(self, self.line["text"], self.px, self.weight, max(100, self.home.get_allocated_width() - 84))
+
+    def do_get_preferred_width(self):
+        width = self.layout().get_pixel_size()[0] + (28 if self.line["icon"] else 0) + 4
+        return max(48, width), max(48, width)
+
+    def do_get_preferred_height(self):
+        height = max(48 if self.app else 28, self.layout().get_pixel_size()[1] + 6)
+        return height, height
+
+    def do_draw(self, cr):
+        dark = getattr(self.home, "head_ink", True)
+        layout, x = self.layout(), 2
+        height = self.get_allocated_height()
+        if self.line["icon"]:
+            app = self.app
+            if app is not None:
+                cr.set_source_surface(self.home.apps.icon(app.id, 20, self.get_scale_factor()), 0, (height - 20) / 2.0)
+                cr.paint()
+                x = 28
+        look.words_on_picture(cr, layout, x, (height - layout.get_pixel_size()[1]) / 2.0, dark)
+        return False
+
+
+class StartButton(Gtk.Button):
+    """KiteOS's Start sign, at the head of the dock."""
+
+    def __init__(self):
+        super().__init__()
+        self.get_style_context().add_class("ms-dock-button")
+        self.set_focus_on_click(False)
+        self.set_size_request(56, 56)
+        self.get_accessible().set_name("Start, all apps")
+        for name in ("kite-launcher", "kite-start", "kiteos", "view-app-grid-symbolic"):
+            if Gtk.IconTheme.get_default().has_icon(name):
+                image = Gtk.Image.new_from_icon_name(name, Gtk.IconSize.DND)
+                image.set_pixel_size(38)
+                self.add(image)
+                break
+
+
+class Divider(Gtk.DrawingArea):
+    def __init__(self):
+        super().__init__()
+        self.set_size_request(9, 30)
+        self.set_valign(Gtk.Align.CENTER)
+
+    def do_draw(self, cr):
+        cr.set_source_rgba(*(look.PAPER if look.dark() else look.INK), .16)
+        cr.rectangle(4, 0, 1, self.get_allocated_height())
+        cr.fill()
+        return False
+
+
+class CellGrid(Gtk.Grid):
+    """Cells in COLUMNS of one width."""
+
+    def __init__(self, columns=4):
+        super().__init__(column_homogeneous=True, row_spacing=16)
+        self.columns, self.count = columns, 0
+        self.set_hexpand(True)
+
+    def put(self, cell):
+        cell.set_hexpand(True)
+        self.attach(cell, self.count % self.columns, self.count // self.columns, 1, 1)
+        self.count += 1
+
+    def clear(self):
+        for child in self.get_children():
+            child.destroy()
+        self.count = 0
+
+

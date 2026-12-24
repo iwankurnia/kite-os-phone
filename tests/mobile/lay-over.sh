@@ -12,6 +12,7 @@ done
 find /usr/lib/kite /usr/bin -name '*.py' -newer /etc/debian_version -exec chmod a+r {} +
 glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
 gtk-update-icon-cache -q -f /usr/share/icons/KiteOS || true
+gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
 python3 -m compileall -q /usr/lib/kite/ui /usr/lib/kite/mobile /usr/lib/kite/apps /usr/lib/kite/shell || true
 chmod 755 /home/kite
 program=inside.py

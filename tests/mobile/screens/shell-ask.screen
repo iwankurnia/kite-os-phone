@@ -1,0 +1,3 @@
+run = /repo/tests/mobile/shell/demo.py ask
+window = kite-dialog
+settle = 400

@@ -37,12 +37,14 @@ def inside(widgets, index, kinds):
     return None
 
 
-def look(tree, picture, scale, size, variant, allow):
+def look(tree, picture, scale, size, variant, allow, front=None):
     from PIL import Image
     findings, notes = [], []
     image = Image.open(picture).convert("RGB")
     normal = variant in ("light", "dark")
     phones = [w for w in tree["windows"] if w["type"] == "toplevel"]
+    if front:                   # the shell has many surfaces at once: this one is judged
+        phones = [w for w in phones if w["title"] == front]
     if not phones:
         return ["no window"], notes
     top = next((w for w in phones if w["active"]), phones[-1])

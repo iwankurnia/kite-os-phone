@@ -1,0 +1,3 @@
+run = /repo/tests/mobile/shell/demo.py tasks
+window = kite-task-view
+settle = 600

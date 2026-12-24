@@ -116,7 +116,8 @@ class Sheet:
         if metrics.text_scale() > metrics.CUT_SCALE + 0.01:
             add_class(self.body, "km-large")
         frame = self.frame
-        if motion.client() is not None or frame is None:
+        # a surface of the shell cannot be a window's parent: its sheets lie in it
+        if frame is None or (motion.client() is not None and not getattr(frame, "inline_sheets", False)):
             self.host = _OwnWindow(self)
         else:
             self.host = _InWindow(self)

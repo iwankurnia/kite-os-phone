@@ -1,0 +1,155 @@
+/* The phone's shell (phoneshell/*.py), over mobile.css. Glass is painted by
+ * look.py from the frosted wallpaper; here are the sizes, the inks and what
+ * lies on the glass. KiteOS's own colour names only, so light, dark and the
+ * wallpaper's accent follow by themselves. */
+.ms-surface, .ms-surface.background { background: none; }
+.ms-surface { font-family: Inter, sans-serif; font-size: 10.5pt; color: @theme_fg_color; }
+.ms-surface .km-page, .ms-surface .km-head { background: none; }
+.ms-glass { background: none; border: none; }
+
+button.ms-cell, button.ms-cell:hover, button.ms-cell:active {
+    padding: 0; border: none; background: none; box-shadow: none; min-width: 0; min-height: 0;
+    color: @theme_fg_color; outline: none;
+}
+button.ms-dock-button, button.ms-dock-button:hover {
+    padding: 0; border: none; border-radius: 14px; background: none; box-shadow: none; min-width: 56px; min-height: 56px;
+}
+button.ms-dock-button:active { background-color: alpha(@theme_fg_color, 0.08); }
+
+/* ---- bars ---- */
+.ms-bar { font-size: 10.5pt; font-weight: 600; }
+.ms-bar.ink label, .ms-bar.ink image { color: #1b1b1b; }
+.ms-bar.paper label, .ms-bar.paper image { color: #ffffff; }
+.ms-bar .ms-percent { font-weight: 500; }
+
+/* ---- Start ---- */
+.ms-start .ms-heading { font-size: 9.75pt; font-weight: 600; color: @kite_muted; margin: 0 4px; }
+.ms-start entry.ms-search {
+    min-height: 54px; padding: 0 20px; border-radius: 28px; font-size: 11.25pt;
+    border: 1px solid @kite_line; background-color: @kite_surface; background-image: none;
+    box-shadow: 0 2px 8px alpha(black, 0.08); color: @theme_fg_color;
+}
+.ms-start entry.ms-search:focus {
+    background-image: linear-gradient(to top, @kite_accent 2px, transparent 2px);
+    background-origin: border-box; background-clip: border-box;
+}
+.ms-start entry.ms-search image { color: @kite_accent; }
+.ms-line { background-color: @kite_line; min-height: 1px; margin: 0 4px; }
+button.ms-plain {
+    min-width: 48px; min-height: 48px; padding: 0; border: none; border-radius: 14px; box-shadow: none;
+    background: none; color: @theme_fg_color;
+}
+button.ms-plain:active { background-color: alpha(@theme_fg_color, 0.10); }
+button.ms-plain.on { background-color: @kite_accent_soft; }
+button.ms-person { padding: 0 10px 0 4px; min-height: 56px; }
+button.ms-person label { font-size: 10.5pt; font-weight: 500; }
+
+/* ---- shades ---- */
+.ms-time { font-size: 45pt; font-weight: 200; letter-spacing: -1.5px; }
+.ms-date { font-size: 11.25pt; font-weight: 500; }
+.ms-shade .ms-heading { font-size: 9.75pt; font-weight: 600; margin: 0 6px; }
+.ms-shade.ink .ms-on-ground, .ms-shade.ink .ms-on-ground label { color: #1b1b1b; }
+.ms-shade.paper .ms-on-ground, .ms-shade.paper .ms-on-ground label { color: #ffffff; }
+.ms-note { padding: 12px 14px; }
+.ms-note .ms-from, .ms-note .ms-when { font-size: 9pt; color: @kite_muted; }
+.ms-note .ms-title { font-size: 10.5pt; font-weight: 600; }
+.ms-note .ms-body { font-size: 10.5pt; }
+.ms-note.read .ms-title { font-weight: 500; }
+button.ms-chip {
+    min-height: 36px; min-width: 40px; padding: 0 14px; border: 6px solid transparent; border-left-width: 0; border-right-width: 0;
+    border-radius: 14px; background-clip: padding-box; background-image: none; box-shadow: none;
+    background-color: alpha(@theme_fg_color, 0.06); color: @theme_fg_color;
+}
+button.ms-chip label { font-size: 9.75pt; font-weight: 600; }
+button.ms-chip:active { background-color: alpha(@theme_fg_color, 0.14); }
+button.ms-chip.main { background-color: @kite_accent_soft; }
+button.ms-chip.main label { color: @km_accent_words; }
+button.ms-chip.on-ground { background-color: alpha(@kite_surface, 0.72); }
+button.ms-more { padding: 0; min-width: 44px; }
+.ms-running label.ms-name { font-size: 9.75pt; font-weight: 600; }
+.ms-running label.ms-why { font-size: 9.75pt; color: @kite_muted; }
+.ms-day { font-size: 10.5pt; min-width: 34px; min-height: 34px; border-radius: 17px; }
+.ms-day.today { background-color: @kite_accent; color: @kite_on_accent; font-weight: 600; }
+.ms-day.other { color: alpha(@theme_fg_color, 0.62); }
+.ms-weekday { font-size: 9pt; color: @kite_muted; }
+.ms-event { border-radius: 10px; padding: 8px 10px; background-color: @kite_accent_soft; }
+.ms-event .ms-stripe { min-width: 3px; border-radius: 2px; background-color: @kite_accent; }
+
+/* ---- Quick settings: the laptop's tiles, a step larger ---- */
+.ms-tile {
+    border-radius: 6px; border: 1px solid @kite_line; color: @theme_fg_color;
+    background-image: linear-gradient(to bottom, @kite_surface, shade(@kite_surface, 0.97));
+}
+.ms-tile.on {
+    border-color: shade(@kite_accent, 0.94); color: @kite_on_accent;
+    background-image: linear-gradient(to bottom, shade(@kite_accent, 1.06), @kite_accent);
+}
+.ms-tile button {
+    min-height: 54px; min-width: 48px; padding: 0; border: none; border-radius: 5px; background: none; box-shadow: none; color: inherit;
+}
+.ms-tile button:active { background-color: alpha(@theme_fg_color, 0.10); }
+.ms-tile.on button:active { background-color: alpha(black, 0.13); }
+.ms-tile button.ms-split { border-left: 1px solid @kite_line; border-radius: 0 5px 5px 0; }
+.ms-tile.on button.ms-split { border-left-color: alpha(@kite_on_accent, 0.35); }
+.ms-tile:disabled { opacity: 0.5; }
+.ms-tile-name { font-size: 9pt; }
+.ms-small { font-size: 9pt; color: @kite_muted; }
+.ms-foot { border-top: 1px solid @kite_line; background-color: alpha(@theme_fg_color, 0.035); padding: 4px 8px 4px 14px; border-radius: 0 0 16px 16px; }
+.ms-foot label { font-size: 9.75pt; }
+.ms-media-title { font-size: 11.25pt; font-weight: 600; }
+.ms-media-artist { font-size: 9.75pt; color: @kite_muted; }
+button.ms-round {
+    min-width: 48px; min-height: 48px; padding: 0; border: none; border-radius: 24px; box-shadow: none;
+    background-image: none; background-color: @kite_accent; color: @kite_on_accent;
+}
+button.ms-round:active { background-color: shade(@kite_accent, 0.88); }
+button.ms-round.quiet { background-color: transparent; color: @theme_fg_color; }
+button.ms-round.quiet:active { background-color: alpha(@theme_fg_color, 0.10); }
+
+/* ---- over the dimmed screen: Task view's words, the power menu ---- */
+.ms-night, .ms-night label, .ms-night image { color: #ffffff; }
+.ms-night .ms-pill { border-radius: 16px; min-height: 32px; padding: 0 14px; background-color: alpha(white, 0.14); font-size: 9.75pt; }
+.ms-night button.ms-glassy {
+    min-height: 56px; padding: 0 26px; border-radius: 28px; border: 1px solid alpha(white, 0.20);
+    background-image: none; background-color: alpha(white, 0.14); box-shadow: none; color: #ffffff;
+}
+.ms-night button.ms-glassy label { font-weight: 600; }
+.ms-night button.ms-glassy:active { background-color: alpha(white, 0.26); }
+.ms-night button.ms-big-tile {
+    min-height: 112px; padding: 8px 10px; border-radius: 16px; border: 1px solid alpha(white, 0.08);
+    background-image: none; background-color: #323232; box-shadow: none; color: #ffffff;
+}
+.ms-night button.ms-big-tile:active { background-color: #454545; }
+.ms-night .ms-disc { min-width: 44px; min-height: 44px; border-radius: 22px; background-color: alpha(white, 0.10); }
+.ms-night .ms-tile-title { font-size: 11.25pt; font-weight: 600; }
+.ms-night .ms-tile-text { font-size: 9pt; color: #c5c5c5; }
+.ms-night .ms-quiet { font-size: 9.75pt; color: alpha(white, 0.80); }
+.ms-night button.ms-red {
+    min-height: 60px; border-radius: 16px; border: none; background-image: none; background-color: @kite_danger; box-shadow: none; color: #ffffff;
+}
+.ms-night button.ms-red label { font-size: 12pt; font-weight: 600; }
+.ms-night button.ms-red:active { background-color: shade(@kite_danger, 0.86); }
+.ms-edit-bar button.km-big { min-height: 56px; }
+.ms-notes, .ms-notes row { background: none; border: none; padding: 0; }
+.ms-notes row { border-radius: 16px; }
+.ms-notes row:active { background-color: alpha(@theme_fg_color, 0.05); }
+.ms-surface .ms-notes .km-swipe-front { background: none; }
+.ms-surface .ms-notes .km-swipe-back { background-color: alpha(@theme_fg_color, 0.12); color: @theme_fg_color; border-radius: 16px; }
+
+/* ---- the volume's thick bars: the level itself is the handle ---- */
+scale.ms-fat { padding: 0; min-width: 56px; }
+scale.ms-fat trough { min-width: 56px; border-radius: 18px; border: none; box-shadow: none; background-image: none; background-color: alpha(@theme_fg_color, 0.09); margin: 0; padding: 0; }
+scale.ms-fat highlight { min-width: 56px; border-radius: 0 0 18px 18px; border: none; box-shadow: none; background-image: none; background-color: @kite_accent; margin: 0; }
+scale.ms-fat slider, scale.ms-fat slider:hover, scale.ms-fat slider:active {
+    min-width: 22px; min-height: 4px; margin: 0; border: none; border-radius: 2px; box-shadow: none; background-image: none;
+    background-color: alpha(@kite_on_accent, 0.85);
+}
+.ms-on-level { color: @kite_on_accent; }
+.ms-off-level { color: @theme_fg_color; }
+
+/* ---- the system's questions (sysdialog, polkit, "not responding") ---- */
+.ms-dialog, .ms-dialog.kite-dialog-card { background: none; border: none; box-shadow: none; padding: 0; min-width: 0; }
+.ms-dialog .kite-dialog-title { font-size: 15pt; font-weight: 700; }
+.ms-dialog .kite-dialog-sub { font-size: 10.5pt; color: @kite_muted; }
+.ms-dialog button { min-height: 52px; border-radius: 26px; font-size: 11.25pt; font-weight: 600; }
+.ms-dialog entry { min-height: 52px; font-size: 12pt; }

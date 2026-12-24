@@ -1,0 +1,150 @@
+"""What the shell and the compositor's kite-mobile-motion tell each other over
+Wayfire's socket: launch out of an icon, Home, Task view, which app is in
+front. Without the plug-in the same calls do the plain thing (window-rules).
+
+    mover = Mover(on_state)     on_state(state) after each change:
+        {"base": "home" | "app" | "tasks", "app_id", "panel", "fullscreen",
+         "fitted", "zoom", "actual", "tasks": [{"task", "app_id", "title", "view"}]}"""
+from gi.repository import GLib
+
+from kiteshell import wf
+
+from . import log
+
+EMPTY = {"base": "home", "task": 0, "app_id": "", "panel": "", "keyboard": False, "fullscreen": False, "fitted": False,
+         "zoom": 1.0, "actual": False, "tasks": []}
+EVENTS = ["view-focused", "view-mapped", "view-unmapped", "view-minimized", "view-title-changed", "view-app-id-changed"]
+
+
+class Mover:
+    def __init__(self, on_state):
+        self.on_state = on_state
+        self.state = dict(EMPTY)
+        self.watch = None
+        self.plugin = False
+        self._due = 0
+        self._tries = 0
+        self.connect()
+
+    def connect(self):
+        """Listen to the compositor; tried again a few times when it does not
+        answer yet, then left alone."""
+        try:
+            self.plugin = "kite-mobile/watch" in wf.methods()
+        except Exception:
+            self.plugin = False
+        if self.plugin:
+            self.watch = wf.Watch(self._event, method="kite-mobile/watch")
+            self._take(self._call("kite-mobile/state") or {})
+        else:
+            self.watch = wf.Watch(lambda _e: self._soon(), EVENTS)
+            self._soon()
+        if self.watch.sock is None and self._tries < 5:
+            self._tries += 1
+            GLib.timeout_add_seconds(self._tries, lambda: self.connect() and False)
+
+    @staticmethod
+    def _call(method, **data):
+        try:
+            return wf.call(method, data or None, timeout=0.7)
+        except wf.Error as e:
+            log("%s: %s" % (method, e))
+            return None
+
+    def _event(self, event):
+        if isinstance(event, dict) and event.get("what") == "state":
+            self._take(event)
+
+    def _take(self, state):
+        new = dict(EMPTY, **{k: v for k, v in state.items() if k in EMPTY})
+        if new != self.state:
+            self.state = new
+            self.on_state(new)
+
+    # -- without the plug-in: from the list of windows
+    def _soon(self):
+        if not self._due:
+            self._due = GLib.timeout_add(60, self._look)
+
+    def _look(self):
+        self._due = 0
+        try:
+            views = wf.views()
+        except Exception:
+            views = []
+        tasks = [{"task": v.get("id"), "app_id": v.get("app-id") or "", "title": v.get("title") or "",
+                  "view": v.get("id"), "pid": v.get("pid")} for v in views]
+        front = next((v for v in views if not v.get("minimized")), None)
+        self._take({"base": "app" if front else "home", "app_id": (front or {}).get("app-id") or "",
+                    "task": (front or {}).get("id") or 0, "fullscreen": bool((front or {}).get("fullscreen")),
+                    "tasks": tasks})
+        return False
+
+    # -- asking
+    def home(self):
+        if self.plugin:
+            self._call("kite-mobile/home")
+            return
+        for task in self.state["tasks"]:
+            self._call("wm-actions/set-minimized", view_id=task["view"], state=True)
+
+    def task_view(self):
+        """True when the compositor shows it (it draws the cards)."""
+        if self.plugin:
+            self._call("kite-mobile/task-view")
+        return self.plugin
+
+    def back(self):
+        if self.plugin:
+            self._call("kite-mobile/back")
+
+    def launch(self, app_id, title, icon=None, image=None, colour=None):
+        """The app's window comes out of ICON (x, y, w, h on the screen): the
+        compositor shows a plain page with IMAGE at once. -> it runs already."""
+        if self.plugin:
+            data = {"app_id": app_id, "title": title}
+            if icon:
+                data["icon"] = dict(zip(("x", "y", "width", "height"), (int(v) for v in icon)))
+            if image:
+                data["image"] = image
+            if colour:
+                data["colour"] = colour
+            answer = self._call("kite-mobile/launch", **data)
+            return bool(answer and answer.get("running"))
+        for task in self.state["tasks"]:
+            if task["app_id"] == app_id:
+                self._call("window-rules/focus-view", id=task["view"])
+                return True
+        return False
+
+    def launch_failed(self, app_id):
+        if self.plugin:
+            self._call("kite-mobile/launch-cancel", app_id=app_id)
+
+    def close(self, app_id):
+        for task in self.state["tasks"]:
+            if task["app_id"] == app_id:
+                if self.plugin:
+                    self._call("kite-mobile/close", task=task["task"])
+                else:
+                    self._call("window-rules/close-view", id=task["view"])
+
+    def open(self, task):
+        if self.plugin:
+            self._call("kite-mobile/open", task=task["task"])
+        else:
+            self._call("window-rules/focus-view", id=task["view"])
+
+    def icons(self, places):
+        """Where Home shows what: {app id: (x, y, w, h)}."""
+        if self.plugin:
+            self._call("kite-mobile/icons", icons={
+                k: dict(zip(("x", "y", "width", "height"), (int(v) for v in rect))) for k, rect in places.items()})
+
+    def chips(self, words):
+        if self.plugin:
+            self._call("kite-mobile/chips", chips=words)
+
+    def zoom(self, actual):
+        if self.plugin:
+            self._call("kite-mobile/zoom", mode="actual" if actual else "fit")

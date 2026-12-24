@@ -52,7 +52,7 @@ def read_screens(names):
                     screen["allow"].append(value)
                 elif key == "variants":
                     screen["variants"] = value.split()
-                elif key in ("run", "settle", "size", "setup"):
+                elif key in ("run", "settle", "size", "setup", "window"):
                     screen[key] = value
                 else:
                     sys.exit("%s:%d: unknown word %r" % (file, number, key))
@@ -202,6 +202,7 @@ class Session:
 
 class App:
     count = 0
+    front = None                # the only window whose controls a step means (.screen: window = TITLE)
 
     def __init__(self, session, command):
         App.count += 1
@@ -252,6 +253,8 @@ class App:
         """The middle of the control named WORDS (its name or its words)."""
         best = None
         for window in self.tree()["windows"]:
+            if self.front and window["title"] != self.front:
+                continue
             for w in window["widgets"]:
                 if w.get("target") and words.lower() in (w.get("name") or "").lower() or \
                         words == w.get("text") or words == w.get("name"):
@@ -314,6 +317,7 @@ def shoot(screen, out):
             app = None
             try:
                 app = session.app(screen["run"])
+                app.front = screen.get("window")
                 app.quiet(int(screen.get("settle", 0)))
                 for line in screen["steps"]:
                     step(session, app, line)
@@ -331,7 +335,7 @@ def shoot(screen, out):
                 with open(os.path.join(out, "tree", "%s-%s.json" % (screen["name"], variant)), "w", encoding="utf-8") as f:
                     json.dump(tree, f)
                 entry["findings"], entry["notes"] = checks.look(tree, path, SCALE, [v // SCALE for v in size], variant,
-                                                                screen["allow"])
+                                                                screen["allow"], screen.get("window"))
             except Exception as e:                  # the next variant may still tell something
                 entry["error"] = "%s: %s" % (type(e).__name__, e)
                 try:
