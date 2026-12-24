@@ -724,7 +724,7 @@ class Store(km.PhoneWindow):
     def show_updates(self, found):
         page = self.updates_page
         if isinstance(found, Exception):
-            page.set_state("failed", "Updates could not be read", str(found)[:160], button=("Try again", self.load_updates))
+            page.set_state("failed", "Updates could not be read", str(found)[:160], button=("Try again", lambda: self.load_updates(True)))
             return
         system, (flatpaks, waiting) = found["system"], found["flatpak"]
         apps = {a["pkg"]: a for a in found["apps"]}
@@ -967,6 +967,9 @@ class AppPage(km.Page):
         self.facts.show_all()
         self.fill_more()
         self.follow()
+        for shot in self.shots_box.get_children():      # read a second time, after an installation
+            shot.destroy()
+        self.shots.set_visible(False)
         for url in detail.get("shots") or ():
             if not self.row["installed"]:
                 self.store.later(lambda u=url: self.data._try_fetch(u), self.add_shot, turn)
