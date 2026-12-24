@@ -557,6 +557,20 @@ def test_help_in_aeroplane_mode(rig):
     rig.wait(lambda: rig.talk(id=call, state="ringing out"), "ringing there")
 
 
+def test_a_call_somebody_else_dialled(rig):
+    """The lock screen's emergency pad may speak to ModemManager itself: sound, screen and log are ours all the same."""
+    mm = "org.freedesktop.ModemManager1"
+    bus = rig.buses["system"]
+    path = bus.call_sync(mm, "/org/freedesktop/ModemManager1/Modem/0", mm + ".Modem.Voice", "CreateCall",
+                         GLib.Variant("(a{sv})", ({"number": GLib.Variant("s", "000999")},)), None, 0, 5000, None).unpack()[0]
+    bus.call_sync(mm, path, mm + ".Call", "Start", None, None, 0, 5000, None)
+    t = rig.wait(lambda: rig.talk(state="ringing out"), "the call")
+    assert t["emergency"] and not t["incoming"]
+    rig.wait(lambda: "set-card-profile alsa_card.a8 Voice Call" in rig.sound(), "its sound")
+    rig.calls("HangUp", "(u)", t["id"])
+    rig.wait(lambda: [c["result"] for c in book(rig).calls()] == ["noanswer"], "the log")
+
+
 def test_contacts_that_cannot_be_read(rig):
     folder = os.path.join(rig.env["XDG_DATA_HOME"], "kite", "phone")
     import sqlite3
