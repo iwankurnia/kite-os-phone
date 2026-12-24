@@ -1,0 +1,120 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Iwan Kurnia <6760806+iwankurnia@users.noreply.github.com>
+Subject: [PATCH] ASoC: samsung: abox: one way in and out of system sleep
+
+The PM notifier dropped the runtime PM reference before a suspend and took it
+back afterwards. Whether that reached zero depended on when the firmware had
+been found at boot. When it did, runtime suspend marked the running DSP as
+off, abox_suspend() shut it down, abox_resume() started it and the notifier
+started it again on top: the glitches after s2idle.
+
+Keep the DSP up in s2idle. suspend_dsp=1 tries Samsung's sleep message
+instead; the deeper states always use it. A DSP that never booted is left
+alone rather than waited for.
+---
+ sound/soc/samsung/abox/abox.c | 69 ++++++++++++++++++-----------------
+ 1 file changed, 35 insertions(+), 34 deletions(-)
+
+diff --git a/sound/soc/samsung/abox/abox.c b/sound/soc/samsung/abox/abox.c
+index 80cc5a7..d49a836 100644
+--- a/sound/soc/samsung/abox/abox.c
++++ b/sound/soc/samsung/abox/abox.c
+@@ -5665,53 +5665,57 @@ static int abox_runtime_resume(struct device *dev)
+ 	return abox_enable(dev);
+ }
+ 
++/*
++ * System sleep. The DISPAUD domain is never switched off here (the display
++ * driver could not bring the panel back), so the DSP can simply stay up: with
++ * its streams stopped by ALSA it idles at the lowest gear, and nothing has to
++ * be booted on the way back.
++ *
++ * suspend_dsp=1 sends the DSP to sleep as well, the way Samsung's driver does
++ * before its power domain goes off, and wakes it over the path that driver has
++ * for a domain that stayed on after all ("early wake up"). The states deeper
++ * than s2idle put the DRAM under the DSP into self-refresh and need that.
++ *
++ * Samsung's PM notifier, which dropped the runtime PM reference for the time of
++ * the sleep, is gone: the reference taken at probe never reached zero in one
++ * boot order, and in the other the DSP was left running, marked as off, and was
++ * then enabled twice by the resume and by the notifier.
++ */
++static bool suspend_dsp;
++module_param(suspend_dsp, bool, 0644);
++MODULE_PARM_DESC(suspend_dsp, "Put the DSP to sleep in s2idle too (default off)");
++
++static bool abox_dsp_asleep;
++
+ static int abox_suspend(struct device *dev)
+ {
+ 	struct abox_data *data = dev_get_drvdata(dev);
+ 
+-	dev_info(dev, "%s\n", __func__);
++	/* the messages that stopped the streams go out from this work */
++	flush_work(&data->ipc_work);
+ 
+-	if (data->enabled) {
+-		dev_info(dev, "%s, SYSPOWERn_CTRL = 0x%x, SYSPOWERn_STATUS = 0x%x \n",
+-				__func__, readl(data->sfr_base + ABOX_SYSPOWER_CTRL),
+-				readl(data->sfr_base + ABOX_SYSPOWER_STATUS));
++	if (!data->enabled || data->calliope_state != CALLIOPE_ENABLED)
+ 		return 0;
+-	}
++	if (!suspend_dsp && pm_suspend_target_state == PM_SUSPEND_TO_IDLE)
++		return 0;
++
++	abox_disable(dev);
++	/* abox_enable() takes this one again and abox_disable() forgets it */
++	clk_disable(data->clk_audif);
++	abox_dsp_asleep = true;
+ 
+-	return abox_disable(dev);
++	return 0;
+ }
+ 
+ static int abox_resume(struct device *dev)
+ {
+-	struct abox_data *data = dev_get_drvdata(dev);
+-
+-	dev_info(dev, "%s\n", __func__);
+-
+-	if (data->enabled)
++	if (!abox_dsp_asleep)
+ 		return 0;
++	abox_dsp_asleep = false;
+ 
+ 	return abox_enable(dev);
+ }
+ 
+-
+-static int abox_pm_notifier(struct notifier_block *nb,
+-		unsigned long action, void *nb_data)
+-{
+-	struct abox_data *data = container_of(nb, struct abox_data, pm_nb);
+-
+-	dev_dbg(&data->pdev->dev, "%s(%lu)\n", __func__, action);
+-
+-	switch (action) {
+-	case PM_SUSPEND_PREPARE:
+-		pm_runtime_put_sync(&data->pdev->dev);
+-		break;
+-	case PM_POST_SUSPEND:
+-		pm_runtime_get_sync(&data->pdev->dev);
+-		break;
+-	}
+-	return NOTIFY_OK;
+-}
+-
+ static int abox_modem_notifier(struct notifier_block *nb,
+ 		unsigned long action, void *nb_data)
+ {
+@@ -6141,9 +6145,6 @@ static int samsung_abox_probe(struct platform_device *pdev)
+ 	pm_runtime_forbid(dev);
+ 	pm_runtime_get(dev);
+ 
+-	data->pm_nb.notifier_call = abox_pm_notifier;
+-	register_pm_notifier(&data->pm_nb);
+-
+ 	data->modem_nb.notifier_call = abox_modem_notifier;
+ 
+ 	data->itmon_nb.notifier_call = abox_itmon_notifier;

@@ -923,6 +923,34 @@ static void s2mu004_cc_remove(struct i2c_client *client)
 	usb_role_switch_put(cc->role_sw);
 }
 
+/*
+ * The CC block watches the port by itself, and its interrupt wakes the phone
+ * when a cable comes or goes (the I2C core arms it for "wakeup-source"). Only
+ * the works, which talk over a bus that is about to stop, have to rest.
+ */
+static int s2mu004_cc_suspend(struct device *dev)
+{
+	struct s2mu004_cc *cc = dev_get_drvdata(dev);
+
+	cancel_delayed_work_sync(&cc->check_work);
+	cancel_delayed_work_sync(&cc->settle_work);
+
+	return 0;
+}
+
+static int s2mu004_cc_resume(struct device *dev)
+{
+	struct s2mu004_cc *cc = dev_get_drvdata(dev);
+
+	schedule_delayed_work(&cc->settle_work, 0);
+	schedule_delayed_work(&cc->check_work, msecs_to_jiffies(S2MU004_CC_CHECK_MS));
+
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(s2mu004_cc_pm_ops, s2mu004_cc_suspend,
+				s2mu004_cc_resume);
+
 static const struct of_device_id s2mu004_cc_of_match[] = {
 	{ .compatible = "samsung,s2mu004-usbpd" },
 	{ }
@@ -932,6 +960,7 @@ MODULE_DEVICE_TABLE(of, s2mu004_cc_of_match);
 static struct i2c_driver s2mu004_cc_driver = {
 	.driver = {
 		.name = "s2mu004-usbpd",
+		.pm = pm_sleep_ptr(&s2mu004_cc_pm_ops),
 		.of_match_table = s2mu004_cc_of_match,
 	},
 	.probe = s2mu004_cc_probe,

@@ -133,7 +133,7 @@ static int s2mu004_rgb_probe(struct platform_device *pdev)
 	rgb->mc.led_cdev.name = "s2mu004:rgb";
 	rgb->mc.led_cdev.max_brightness = S2MU004_RGB_MAX_BRIGHTNESS;
 	rgb->mc.led_cdev.brightness_set_blocking = s2mu004_rgb_brightness_set;
-	rgb->mc.led_cdev.flags = LED_CORE_SUSPENDRESUME;
+	/* no LED_CORE_SUSPENDRESUME: a notification light is for a sleeping phone */
 
 	ret = devm_led_classdev_multicolor_register(&pdev->dev, &rgb->mc);
 	if (ret)

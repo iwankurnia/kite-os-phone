@@ -51,6 +51,7 @@
 			     <GIC_SPI 217 IRQ_TYPE_LEVEL_HIGH>;
 		interrupt-names = "mailbox", "active", "reset-request";
 		samsung,pmu-syscon = <&pmu_system_controller>;
+		samsung,mif-bus = <&mif_bus>;	/* it asks for a memory clock */
 		memory-region = <&modem_firmware>, <&modem_voice>, <&modem_ipc>,
 				<&{/reserved-memory/ect@90000000}>;
 		memory-region-names = "firmware", "voice", "ipc", "ect";

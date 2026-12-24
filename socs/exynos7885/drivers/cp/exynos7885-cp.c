@@ -28,13 +28,17 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_reserved_mem.h>
+#include <linux/of_platform.h>
 #include <linux/platform_device.h>
+#include <linux/pm_qos.h>
 #include <linux/device.h>
 #include <linux/regmap.h>
 #include <linux/seq_file.h>
 #include <linux/sizes.h>
+#include <linux/slab.h>
 #include <linux/timekeeping.h>
 #include <linux/unaligned.h>
+#include <linux/workqueue.h>
 #include <linux/soc/samsung/exynos-mcu-ipc.h>
 #include <linux/soc/samsung/exynos7885-shared-reg.h>
 
@@ -166,6 +170,13 @@ struct cp {
 	struct wakeup_source *ws;
 	u32 request[3];		/* CPU, memory and bus clock the modem asked for */
 
+	/* its wish for the memory clock, passed on to exynos7885-bus.c */
+	bool has_mem_qos;
+	struct dev_pm_qos_request mem_qos;
+	struct work_struct mem_work;
+	u32 mem_khz[16];	/* the levels it was told, lowest first */
+	unsigned int num_mem_khz;
+
 	unsigned int sys_rev;
 	struct gpio_desc *sim[2];
 	int sim_irq[2];
@@ -296,6 +307,36 @@ static void cp_rx_irq(void *priv, bool on)
 	mcu_ipc_mask(cp->mbox, cp->masked);
 }
 
+/*
+ * The memory has to be fast enough for what the modem is about to write into
+ * it. The low byte of its request is a level of the table it got at its start,
+ * counted from 1; 0 takes the request back (shmem_qos_work_mif()).
+ */
+#define MEM_HIGHEST_KHZ		1794000
+
+static void cp_mem_work(struct work_struct *work)
+{
+	struct cp *cp = container_of(work, struct cp, mem_work);
+	unsigned int level = READ_ONCE(cp->request[1]) & 0xff;
+	s32 khz = 0;
+	int ret;
+
+	/* a level nobody knows is served with the highest: too fast is safe */
+	if (level)
+		khz = level <= cp->num_mem_khz ? cp->mem_khz[level - 1] : MEM_HIGHEST_KHZ;
+	ret = dev_pm_qos_update_request(&cp->mem_qos, khz);
+	if (ret < 0)
+		dev_err_ratelimited(cp->dev, "memory clock %d kHz: %d\n", khz, ret);
+}
+
+/* No modem, no wish */
+static void cp_mem_release(struct cp *cp)
+{
+	WRITE_ONCE(cp->request[1], 0);
+	if (cp->has_mem_qos)
+		queue_work(system_highpri_wq, &cp->mem_work);
+}
+
 static irqreturn_t cp_mbox_irq(int irq, void *data)
 {
 	struct cp *cp = data;
@@ -309,7 +350,7 @@ static irqreturn_t cp_mbox_irq(int irq, void *data)
 	if (pending & BIT(IRQ_CP2AP_REQ_CPU))
 		cp->request[0] = mcu_ipc_read(cp->mbox, W_CP2AP_REQ_CPU);
 	if (pending & BIT(IRQ_CP2AP_REQ_MIF))
-		cp->request[1] = mcu_ipc_read(cp->mbox, W_CP2AP_REQ_MIF);
+		WRITE_ONCE(cp->request[1], mcu_ipc_read(cp->mbox, W_CP2AP_REQ_MIF));
 	if (pending & BIT(IRQ_CP2AP_REQ_INT))
 		cp->request[2] = mcu_ipc_read(cp->mbox, W_CP2AP_REQ_INT);
 	spin_unlock(&cp->lock);
@@ -317,6 +358,8 @@ static irqreturn_t cp_mbox_irq(int irq, void *data)
 	if (!pending)
 		return IRQ_NONE;
 
+	if ((pending & BIT(IRQ_CP2AP_REQ_MIF)) && cp->has_mem_qos)
+		queue_work(system_highpri_wq, &cp->mem_work);
 	if (pending & BIT(IRQ_CP2AP_WAKELOCK)) {
 		if (status & CP_WAKELOCK)
 			__pm_stay_awake(cp->ws);
@@ -507,6 +550,7 @@ static int cp_hold(void *priv)
 	synchronize_irq(cp->irq_fail);
 	synchronize_irq(cp->irq_wdt);
 	__pm_relax(cp->ws);
+	cp_mem_release(cp);
 
 	/* readable means: a firmware was accepted since the phone was switched on */
 	if (!cp_ctrl_read(CP_CTRL_NS, &v) && cp_is_on(cp)) {
@@ -695,21 +739,49 @@ static void cp_stopped(void *priv)
 
 	cp_clear_voice(cp);
 	__pm_relax(cp->ws);
+	cp_mem_release(cp);
+}
+
+/* Keep our own copy of the memory levels: the modem can write to its one */
+static void cp_mem_levels(struct cp *cp, const u8 *table, size_t size)
+{
+	size_t data = 8 + get_unaligned_le32(table + 4) * 8;
+	unsigned int i, n;
+
+	cp->num_mem_khz = 0;
+	for (i = 0; i < get_unaligned_le32(table + 4); i++) {
+		n = get_unaligned_le32(table + 8 + i * 8 + 4);
+		if (memcmp(table + 8 + i * 8, "MIF", 3)) {
+			data += n * 4;
+			continue;
+		}
+		if (n > ARRAY_SIZE(cp->mem_khz) || data + n * 4 > size)
+			return;
+		for (i = 0; i < n; i++)
+			cp->mem_khz[i] = get_unaligned_le32(table + data + i * 4);
+		cp->num_mem_khz = n;
+		return;
+	}
 }
 
 static void cp_prepare(void *priv, void *ipc)
 {
 	struct cp *cp = priv;
 	void __iomem *fuse;
-	void *ect;
+	void *ect, *table;
 	int ret = -ENODEV;
 
-	ect = cp->ect_size ? memremap(cp->ect, cp->ect_size, MEMREMAP_WC) : NULL;
+	table = kzalloc(SIPC_CLK_TABLE_MAX, GFP_KERNEL);
+	ect = table && cp->ect_size ? memremap(cp->ect, cp->ect_size, MEMREMAP_WC) : NULL;
 	if (ect) {
-		ret = sipc_clk_table(ect, cp->ect_size, ipc + SIPC_CLK_TABLE_OFFSET,
-				     SIPC_CLK_TABLE_MAX);
+		ret = sipc_clk_table(ect, cp->ect_size, table, SIPC_CLK_TABLE_MAX);
 		memunmap(ect);
 	}
+	if (table) {
+		cp_mem_levels(cp, table, SIPC_CLK_TABLE_MAX);
+		memcpy(ipc + SIPC_CLK_TABLE_OFFSET, table, SIPC_CLK_TABLE_MAX);
+	}
+	kfree(table);
 	if (ret < 0)
 		dev_warn(cp->dev, "no table of clock levels for the modem: %d\n", ret);
 
@@ -850,6 +922,38 @@ static int cp_gpios(struct cp *cp)
 	return 0;
 }
 
+static void cp_mem_remove(void *data)
+{
+	struct cp *cp = data;
+
+	cancel_work_sync(&cp->mem_work);
+	dev_pm_qos_remove_request(&cp->mem_qos);
+}
+
+/* before the interrupts: they are gone when this is taken back */
+static int cp_mem_init(struct cp *cp)
+{
+	struct platform_device *bus;
+	struct device_node *np;
+	int ret;
+
+	INIT_WORK(&cp->mem_work, cp_mem_work);
+	np = of_parse_phandle(cp->dev->of_node, "samsung,mif-bus", 0);
+	if (!np)
+		return 0;	/* a memory clock that never moves */
+	bus = of_find_device_by_node(np);
+	of_node_put(np);
+	if (!bus)
+		return -EPROBE_DEFER;
+	ret = dev_pm_qos_add_request(&bus->dev, &cp->mem_qos,
+				     DEV_PM_QOS_MIN_FREQUENCY, 0);
+	put_device(&bus->dev);
+	if (ret < 0)
+		return dev_err_probe(cp->dev, ret, "memory clock\n");
+	cp->has_mem_qos = true;
+	return devm_add_action_or_reset(cp->dev, cp_mem_remove, cp);
+}
+
 static void cp_ws_unregister(void *ws)
 {
 	wakeup_source_unregister(ws);
@@ -902,6 +1006,9 @@ static int cp_probe(struct platform_device *pdev)
 		return ret;
 
 	ret = cp_gpios(cp);
+	if (ret)
+		return ret;
+	ret = cp_mem_init(cp);
 	if (ret)
 		return ret;
 	/*

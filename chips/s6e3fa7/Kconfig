@@ -1,0 +1,8 @@
+config BACKLIGHT_S6E3FA7
+	bool "Samsung S6E3FA7 AMOLED panel"
+	depends on DRM && OF
+	depends on BACKLIGHT_CLASS_DEVICE
+	select DRM_MIPI_DSI
+	help
+	  Brightness and sleep of a panel with this driver IC that the boot
+	  loader has initialised.

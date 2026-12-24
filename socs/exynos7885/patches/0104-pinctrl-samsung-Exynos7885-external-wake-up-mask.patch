@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Iwan Kurnia <6760806+iwankurnia@users.noreply.github.com>
+Subject: [PATCH] pinctrl: samsung: Exynos7885 external wake-up mask
+
+The ALIVE controller fell back to the Exynos7 one: a mask register that is
+another one here, and, without pad retention data, a warning on every suspend
+and no mask at all. Write EINT_WAKEUP_MASK at 0x648 through the PMU's regmap.
+---
+ drivers/pinctrl/samsung/pinctrl-exynos.c    | 39 +++++++++++++++++++++
+ include/linux/soc/samsung/exynos-regs-pmu.h |  2 ++
+ 2 files changed, 41 insertions(+)
+
+diff --git a/drivers/pinctrl/samsung/pinctrl-exynos.c b/drivers/pinctrl/samsung/pinctrl-exynos.c
+index 81fe0b0..e25c2c3 100644
+--- a/drivers/pinctrl/samsung/pinctrl-exynos.c
++++ b/drivers/pinctrl/samsung/pinctrl-exynos.c
+@@ -557,6 +557,23 @@ exynos_pinctrl_set_eint_wakeup_mask(struct samsung_pinctrl_drv_data *drvdata,
+ 		     eint_wake_mask_values[0]);
+ }
+ 
++/*
++ * No pad retention is described for the Exynos7885, so the PMU is looked up
++ * here. The mask only matters for the states the PMU wakes the SoC from.
++ */
++static void
++exynos7885_pinctrl_set_eint_wakeup_mask(struct samsung_pinctrl_drv_data *drvdata,
++					struct exynos_irq_chip *irq_chip)
++{
++	struct regmap *pmu_regs = exynos_get_pmu_regmap();
++
++	if (IS_ERR(pmu_regs))
++		return;
++
++	regmap_write(pmu_regs, irq_chip->eint_wake_mask_reg,
++		     eint_wake_mask_values[0]);
++}
++
+ static void
+ s5pv210_pinctrl_set_eint_wakeup_mask(struct samsung_pinctrl_drv_data *drvdata,
+ 				    struct exynos_irq_chip *irq_chip)
+@@ -638,6 +655,26 @@ static const struct exynos_irq_chip exynos7_wkup_irq_chip __initconst = {
+ 	.set_eint_wakeup_mask = exynos_pinctrl_set_eint_wakeup_mask,
+ };
+ 
++static const struct exynos_irq_chip exynos7885_wkup_irq_chip __initconst = {
++	.chip = {
++		.name = "exynos7885_wkup_irq_chip",
++		.irq_unmask = exynos_irq_unmask,
++		.irq_mask = exynos_irq_mask,
++		.irq_ack = exynos_irq_ack,
++		.irq_set_type = exynos_irq_set_type,
++		.irq_set_wake = exynos_wkup_irq_set_wake,
++		.irq_request_resources = exynos_irq_request_resources,
++		.irq_release_resources = exynos_irq_release_resources,
++	},
++	.eint_con = EXYNOS7_WKUP_ECON_OFFSET,
++	.eint_mask = EXYNOS7_WKUP_EMASK_OFFSET,
++	.eint_pend = EXYNOS7_WKUP_EPEND_OFFSET,
++	.eint_num_wakeup_reg = 1,
++	/* Only differences with exynos7_wkup_irq_chip: */
++	.eint_wake_mask_reg = EXYNOS7885_EINT_WAKEUP_MASK,
++	.set_eint_wakeup_mask = exynos7885_pinctrl_set_eint_wakeup_mask,
++};
++
+ static const struct exynos_irq_chip exynosautov920_wkup_irq_chip __initconst = {
+ 	.chip = {
+ 		.name = "exynosautov920_wkup_irq_chip",
+@@ -683,6 +720,8 @@ static const struct of_device_id exynos_wkup_irq_ids[] = {
+ 			.data = &exynos4210_wkup_irq_chip },
+ 	{ .compatible = "samsung,exynos7-wakeup-eint",
+ 			.data = &exynos7_wkup_irq_chip },
++	{ .compatible = "samsung,exynos7885-wakeup-eint",
++			.data = &exynos7885_wkup_irq_chip },
+ 	{ .compatible = "samsung,exynos850-wakeup-eint",
+ 			.data = &exynos7_wkup_irq_chip },
+ 	{ .compatible = "samsung,exynosautov9-wakeup-eint",
+diff --git a/include/linux/soc/samsung/exynos-regs-pmu.h b/include/linux/soc/samsung/exynos-regs-pmu.h
+index 07c4220..142a21f 100644
+--- a/include/linux/soc/samsung/exynos-regs-pmu.h
++++ b/include/linux/soc/samsung/exynos-regs-pmu.h
+@@ -646,6 +646,8 @@
+ 
+ /* For Exynos5433 */
+ #define EXYNOS5433_EINT_WAKEUP_MASK				(0x060C)
++/* exynos7885.dtsi of Samsung's kernel: eint_wkup_masks */
++#define EXYNOS7885_EINT_WAKEUP_MASK				(0x0648)
+ #define EXYNOS5433_USBHOST30_PHY_CONTROL			(0x0728)
+ #define EXYNOS5433_PAD_RETENTION_AUD_OPTION			(0x3028)
+ #define EXYNOS5433_PAD_RETENTION_MMC2_OPTION			(0x30C8)

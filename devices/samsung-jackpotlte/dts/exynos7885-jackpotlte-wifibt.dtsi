@@ -23,42 +23,52 @@
 &speedy {
 	status = "okay";
 
-	/* PMIC block (SPEEDY device 0, as in the downstream A8 DT) */
-	pmic@0 {
+	/*
+	 * PMIC block: SPEEDY device 1. Samsung's device tree says 0, but that is
+	 * the block in front of all others; the regulators and interrupts are
+	 * reached at I2C_ADDR_PMIC in their s2mpu08_core.c. At 0 every regulator
+	 * request went into the wrong registers and none took effect.
+	 */
+	pmic@1 {
 		compatible = "samsung,s2mpu08-pmic";
-		reg = <0x0>;
+		reg = <0x1>;
+		interrupts-extended = <&gpa2 0 IRQ_TYPE_LEVEL_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&pmic_irq>;
+		wakeup-source;		/* RTC alarm */
 
 		regulators {
 			/*
-			 * Always on in the downstream A8 DT; S-Boot leaves
-			 * them off and without them the radio is almost deaf
-			 * (network at -84 dBm, authentication fails).
+			 * Always on in the downstream A8 DT; without them the
+			 * radio is almost deaf (network at -84 dBm,
+			 * authentication fails). The ranges are Samsung's: the
+			 * voltages stay as S-Boot has set them.
 			 */
 			ldo33 {
 				regulator-name = "vdd_ldo33";
-				regulator-min-microvolt = <1800000>;
-				regulator-max-microvolt = <1800000>;
+				regulator-min-microvolt = <800000>;
+				regulator-max-microvolt = <1950000>;
 				regulator-always-on;
 			};
 
 			ldo34 {
 				regulator-name = "vdd_ldo34";
-				regulator-min-microvolt = <2850000>;
-				regulator-max-microvolt = <2850000>;
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <3375000>;
 				regulator-always-on;
 			};
 
 			vdd_ldo36: ldo36 {
 				regulator-name = "vdd_ldo36";
-				regulator-min-microvolt = <1800000>;
-				regulator-max-microvolt = <1800000>;
+				regulator-min-microvolt = <800000>;
+				regulator-max-microvolt = <1950000>;
 				regulator-always-on;
 			};
 
 			vdd_ldo37: ldo37 {
 				regulator-name = "vdd_ldo37";
-				regulator-min-microvolt = <2900000>;
-				regulator-max-microvolt = <2900000>;
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <3375000>;
 				regulator-always-on;
 			};
 		};
@@ -75,5 +85,14 @@
 			     <GIC_SPI 286 IRQ_TYPE_LEVEL_HIGH>;
 		interrupt-names = "MBOX", "ALIVE", "WDOG";
 		samsung,syscon-phandle = <&pmu_system_controller>;
+	};
+};
+
+&pinctrl_alive {
+	pmic_irq: pmic-irq-pins {
+		samsung,pins = "gpa2-0";
+		samsung,pin-function = <0xf>;	/* EINT */
+		samsung,pin-pud = <3>;		/* pull up, open drain */
+		samsung,pin-drv = <0>;
 	};
 };

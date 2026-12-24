@@ -91,6 +91,8 @@
 #define S6SY761_TS_STATUS_SIZE		5
 #define S6SY761_MAX_FINGERS		10
 
+#define S6SY761_RESUME_TRIES	3
+
 #define S6SY761_DEV_NAME	"s6sy761"
 
 enum s6sy761_regulators {
@@ -496,6 +498,9 @@ static int s6sy761_probe(struct i2c_client *client)
 	 */
 	pm_runtime_forbid(&client->dev);
 
+	/* 250 ms and more to start: not in everybody else's way on resume */
+	device_enable_async_suspend(&client->dev);
+
 	return 0;
 }
 
@@ -520,34 +525,65 @@ static int s6sy761_runtime_resume(struct device *dev)
 				S6SY761_APPLICATION_MODE, S6SY761_APP_NORMAL);
 }
 
+/* fingers that were down when the controller went off will never be lifted */
+static void s6sy761_release_all(struct s6sy761_data *sdata)
+{
+	int i;
+
+	for (i = 0; i < sdata->tx_channel; i++) {
+		input_mt_slot(sdata->input, i);
+		input_mt_report_slot_inactive(sdata->input);
+	}
+	input_mt_sync_frame(sdata->input);
+	input_sync(sdata->input);
+}
+
 static int s6sy761_suspend(struct device *dev)
 {
 	struct s6sy761_data *sdata = dev_get_drvdata(dev);
 
 	s6sy761_power_off(sdata);
+	s6sy761_release_all(sdata);
 
 	return 0;
 }
 
+/*
+ * The controller does not come back on its own (it stops asserting its
+ * interrupt), so it is started as in probe. It is also known to miss its boot
+ * now and then after power-up; it gets another power cycle then. Whatever
+ * happens, the supplies and the interrupt end up enabled once: suspend takes
+ * them away once, and a failed start must not add up until touch is gone for
+ * good.
+ */
 static int s6sy761_resume(struct device *dev)
 {
 	struct s6sy761_data *sdata = dev_get_drvdata(dev);
 	unsigned int max_x, max_y;
-	int err;
+	int err, try;
 
-	/* jackpotlte: the controller does not resume on its own (it stops
-	 * asserting its IRQ), so re-init the way a re-probe does instead of
-	 * just writing SENSE_ON. */
-	err = s6sy761_hw_init(sdata, &max_x, &max_y);
+	for (try = 0; try < S6SY761_RESUME_TRIES; try++) {
+		if (try) {
+			regulator_bulk_disable(ARRAY_SIZE(sdata->regulators),
+					       sdata->regulators);
+			msleep(50);
+		}
+		err = s6sy761_hw_init(sdata, &max_x, &max_y);
+		if (!err)
+			break;
+	}
+	if (err)
+		dev_err(dev, "did not start again: %d\n", err);
+
+	enable_irq(sdata->client->irq);
 	if (err)
 		return err;
 
-	enable_irq(sdata->client->irq);
-
+	/* hw_init switched sensing on; nobody may be looking */
 	guard(mutex)(&sdata->input->mutex);
 
-	if (input_device_enabled(sdata->input))
-		err = i2c_smbus_write_byte(sdata->client, S6SY761_SENSE_ON);
+	if (!input_device_enabled(sdata->input))
+		err = i2c_smbus_write_byte(sdata->client, S6SY761_SENSE_OFF);
 
 	return err;
 }
