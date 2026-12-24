@@ -42,6 +42,7 @@ vheight = 1
 cursor_theme = none
 [workarounds]
 enable_opaque_region_damage_optimizations = true
+enable_input_method_v2 = true
 [kite-mobile-motion]
 nothing_color = \\#FF00FFFF
 ${MOTION_OPTIONS:-}
