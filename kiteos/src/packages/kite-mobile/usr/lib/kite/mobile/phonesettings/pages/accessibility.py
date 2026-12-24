@@ -21,6 +21,7 @@ class Page(desk.Page):
         host.out(vision)
         reader = self.anchors["screen-reader"].get_parent()
         host.out(reader)
+        self.reader_install.set_label("Install, 80 MB")
         keys = host.out(self.keys_section)
         keys.get_children()[0].set_text("With a connected keyboard")
         return host.body(km.Card(text), vision, km.Section("Screen reader"), reader,

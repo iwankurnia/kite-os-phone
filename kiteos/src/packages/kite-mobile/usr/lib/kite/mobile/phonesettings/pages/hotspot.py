@@ -15,7 +15,7 @@ class Page(desk.Page):
 
     def build(self):
         self.laptop = super().build()       # what is not taken out of it lives on in it
-        self.main = km.SwitchRow("Mobile hotspot", "", icon="network-wireless-hotspot-symbolic")
+        self.main = km.SwitchRow("Mobile hotspot", "", icon="network-wireless-hotspot-symbolic", lines=8)
         self.main.switch.connect("notify::active", self.turned)
         self.quiet = False
         self.name_row = km.Row("Name and band", "", icon="dialog-password-symbolic",

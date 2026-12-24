@@ -18,7 +18,7 @@ class _Row(desktop.Row):
     def __init__(self, title, icon, on_activate=None, subtitle=None):
         self.bar = kiteui.add_class(Gtk.ProgressBar(), "km-meter")
         self.bar.set_hexpand(True)
-        super().__init__(title, subtitle, icon, None, on_activate, lines=1)
+        super().__init__(title, subtitle, icon, None, on_activate)
         self.size = km.Label("", "km-row-value", use="value")
         self._value_beside_title([self.size])
         self.title.get_parent().get_parent().pack_start(self.bar, False, False, 0)

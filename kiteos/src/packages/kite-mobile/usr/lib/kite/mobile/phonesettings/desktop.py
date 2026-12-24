@@ -18,6 +18,8 @@ import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
 from gi.repository import Gtk  # noqa: E402
 
+from kitemobile.widgets import _Shared  # noqa: E402
+
 from . import forms  # noqa: E402
 from .words import phone_words  # noqa: E402
 
@@ -82,10 +84,17 @@ class Row(km.Row):
             if scale.get_parent() is not None:
                 scale.get_parent().remove(scale)
             scale.set_hexpand(True)
+            km.set_name(scale, title)
             scale.set_halign(Gtk.Align.FILL)
             super().__init__(title, subtitle, icon, scale, None, icon_size, **how)
             self._value_beside_title(labels[-1:])
         else:
+            for part in (_parts(control) if control is not None and on_activate is None else ()):
+                if isinstance(part, Gtk.Scale):             # a slider among other things: they all go under the words
+                    part.set_size_request(80, -1)
+                    part.set_hexpand(True)
+                    control.set_hexpand(True)
+                    km.set_name(part, title)
             super().__init__(title, subtitle, icon, control, on_activate, icon_size, **how)
 
         self.subtitle.set_lines(8)
@@ -148,11 +157,9 @@ class Row(km.Row):
             return
         words = self.title.get_parent()
         words.remove(self.title)
-        line = Gtk.Box(spacing=km.GAP)
-        line.pack_start(self.title, True, True, 0)
         value = km.Label(labels[0].get_text(), "km-row-value", xalign=1.0, use="value")
         labels[0].connect("notify::label", lambda *_: value.set_text(labels[0].get_text()))
-        line.pack_end(value, False, False, 0)
+        line = _Shared(self.title, value)
         words.pack_start(line, False, False, 0)
         words.reorder_child(line, 0)
 

@@ -196,7 +196,8 @@ class Form(Asking):
         self.page.add(self.problem)
         self.refresh()
         entries = self._entries()
-        if entries:                             # a page for typing: the keyboard is there as it arrives
+        first = next((parts[0] for _r, _w, parts in self.fields.values() if parts[0].get_visible()), None)
+        if entries and isinstance(first, km.Field):         # a page for typing: the keyboard is there as it arrives
             GLib.idle_add(lambda: entries[0].grab_focus() and False)
         return self.wait()
 

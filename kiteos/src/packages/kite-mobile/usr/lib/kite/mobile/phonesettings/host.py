@@ -101,8 +101,8 @@ class Host(km.Page):
         except Exception:
             error = traceback.format_exc()
             log("%s could not be shown:\n%s" % (page.id, error))
-        actions = page.actions() if hasattr(page, "actions") else ()
-        super().__init__(page.title, actions=actions if error is None else (), foot=getattr(page, "foot", None))
+        actions = getattr(type(page), "actions", None)          # a laptop's page may have something else of that name
+        super().__init__(page.title, actions=actions(page) if actions is not None and error is None else (), foot=getattr(page, "foot", None))
         page.host = self
         if error is None:
             self.add(widget)

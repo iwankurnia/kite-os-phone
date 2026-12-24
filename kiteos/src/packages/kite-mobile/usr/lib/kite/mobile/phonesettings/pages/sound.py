@@ -83,6 +83,7 @@ class Page(desk.Page):
         self.laptop = super().build()       # what is not taken out of it lives on in it
         for side in (self.output, self.input):
             side.card.remove(side.mute_row)
+            self.larger(side)
         self.output.section.get_children()[0].set_text("What plays")
         self.input.section.get_children()[0].set_text("Microphone")
         self.testing = False
@@ -94,6 +95,16 @@ class Page(desk.Page):
     def shown(self):
         self.ringing.ask()
         super().shown()
+
+    @staticmethod
+    def larger(side):
+        """The symbol of a volume as large as those of other rows."""
+        own = side.show_level
+
+        def show_level(percent, muted):
+            own(percent, muted)
+            side.icon.set_pixel_size(km.ICON)
+        side.show_level = show_level
 
     # -- the microphone's meter, only when asked for
     def start_meter(self, force=False):

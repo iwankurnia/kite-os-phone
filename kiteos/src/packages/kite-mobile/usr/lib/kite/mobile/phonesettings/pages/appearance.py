@@ -26,8 +26,9 @@ class Page(desk.Page):
         self.flow.set_max_children_per_line(3)
         self.swatches.set_min_children_per_line(6)
         self.swatches.set_max_children_per_line(6)
-        self.swatches.set_margin_start(km.MARGIN - 1)
-        self.swatches.set_margin_end(km.MARGIN - 1)
+        self.swatches.set_column_spacing(0)
+        self.swatches.set_margin_start(km.SMALL - 1)            # the discs stand 8 inside their places
+        self.swatches.set_margin_end(km.SMALL - 1)
         choose = next(w for w in self.anchors["wallpaper"].get_children() if w is not self.flow)
         host.out(choose)
         own = km.Card(self.row("own-picture", "From your photos", title="Choose a picture", icon="folder-pictures-symbolic",

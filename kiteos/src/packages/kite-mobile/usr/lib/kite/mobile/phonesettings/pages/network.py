@@ -3,7 +3,7 @@ proxy. All of it is the laptop's page; here a network is a row to tap, and what
 can be changed about the one in use is a page of its own."""
 import kitemobile as km
 import kiteui
-from gi.repository import Gtk
+from gi.repository import GObject, Gtk
 
 from .. import desktop, host
 
@@ -125,7 +125,7 @@ class Network(host.PhonePage):
 
     def hidden(self):
         for handler in self.handlers:
-            self.wifi.disconnect(handler)
+            GObject.signal_handler_disconnect(self.wifi, handler)       # .disconnect() of a device leaves its network
         self.handlers = []
 
     def connection(self):

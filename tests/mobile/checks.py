@@ -206,7 +206,9 @@ def rows(widgets, findings, marks, off):
             title = titles[0]
             starts.append((title["rect"][0], title))
             words = [w for w in inside_ if has(w, "km-row-title", "km-row-second") and w.get("text")]
-            tall = any(w["type"] in ("Slider", "Scale", "ProgressBar") for w in inside_)
+            under = max(w["rect"][1] + w["rect"][3] for w in words) - 1         # a long value stands under the words
+            words += [w for w in inside_ if has(w, "km-row-value") and w.get("text") and w["rect"][1] >= under]
+            tall = any(w["type"] in ("Slider", "_Slider", "Scale", "ProgressBar") for w in inside_)
             top = min(w["rect"][1] for w in words) - row["rect"][1]
             foot = row["rect"][1] + row["rect"][3] - max(w["rect"][1] + w["rect"][3] for w in words)
             if not tall and not any(w["type"] == "KiteReflow" or w["type"] == "Reflow" for w in inside_):
