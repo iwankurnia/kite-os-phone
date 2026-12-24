@@ -53,7 +53,13 @@
 		voltage-min-design-microvolt = <3400000>;
 		voltage-max-design-microvolt = <4350000>;
 		constant-charge-current-max-microamp = <2150000>;
-		constant-charge-voltage-max-microvolt = <4350000>;
+		/*
+		 * 4.35 V is for a new battery. Samsung lowers it with the charge
+		 * cycles (battery,age_data), down to 4.24 V from 1000 on. These
+		 * phones are from 2018 and the count is on the EFS partition, so
+		 * the oldest battery is assumed.
+		 */
+		constant-charge-voltage-max-microvolt = <4240000>;
 		charge-term-current-microamp = <150000>;
 	};
 };

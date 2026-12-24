@@ -2,7 +2,7 @@
 
 State, 24 December 2026: **nothing here has been heard on the phone yet.** Speaker and microphone playback are said to
 work by the port this grew from, most of whose notes were written for its twin tablet; everything added since compiles
-at best. "Established" below means: read in Samsung's 4.4 kernel, this phone's Android 9 mixer files, or the strings of
+(run 51628918328 on `wip/audio`), no more. "Established" below means: read in Samsung's 4.4 kernel, this phone's Android 9 mixer files, or the strings of
 its DSP firmware. "Guess" means what it says.
 
 ## How it fits together
@@ -31,7 +31,8 @@ All in the box "ABOX", a Cortex-A7 with its own firmware (`calliope_*.bin`). Lin
 | Amplifier | `chips/tfa98xx/` |
 
 Android's files for this phone are in `exynos7885-dev/proprietary_vendor_samsung_jackpotlte` (lineage-18.1):
-`mixer_paths.xml`, `mixer_gains.xml`, `Tfa9872.cnt`. They stay out of this repository.
+`mixer_paths.xml`, `mixer_gains.xml`, `Tfa9872.cnt`. They state no licence and stay out of this repository; what is
+used from them are single values, named with their source.
 
 ## What works how
 
