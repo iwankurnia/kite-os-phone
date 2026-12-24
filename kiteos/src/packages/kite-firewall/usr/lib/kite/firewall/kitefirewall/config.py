@@ -13,6 +13,8 @@ them. The file holds:
                 app asks about it once
     allowed     [{"name", "proto": "tcp" | "udp", "ports": "8000" or
                  "1714-1764", "where": "private" | "all"}]
+    wifi_only   [ids of .desktop files]: apps that may not use mobile data
+                (mobile.py)
 
 Nothing in it is trusted as it stands: load() keeps only well-formed
 values, so a hand-edited file can never put text into the rules.
@@ -38,6 +40,7 @@ PROFILES = ("private", "public")
 NAME_MAX = 60
 ALLOWED_MAX = 200
 _UUID = re.compile(r"^[0-9a-fA-F-]{8,64}$")
+_APP = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._:+@-]{0,119}$")
 _PORTS = re.compile(r"^([0-9]{1,5})(?:-([0-9]{1,5}))?$")
 
 DEFAULTS = {
@@ -47,6 +50,7 @@ DEFAULTS = {
     "ping": True,
     "networks": {},
     "allowed": [],
+    "wifi_only": [],
 }
 OPTIONS = ("notify", "discovery", "ping")
 
@@ -71,6 +75,10 @@ def clean_name(text):
     """A name to show for an allowed app: printable, one line, not too long."""
     text = "".join(ch for ch in str(text) if ch.isprintable()).strip()
     return text[:NAME_MAX]
+
+
+def valid_app(text):
+    return bool(_APP.match(str(text)))
 
 
 def valid_uuid(text):
@@ -111,6 +119,9 @@ def clean(raw):
         })
         if len(conf["allowed"]) >= ALLOWED_MAX:
             break
+    apps = raw.get("wifi_only")
+    if isinstance(apps, list):
+        conf["wifi_only"] = sorted({a for a in apps if isinstance(a, str) and valid_app(a)})[:ALLOWED_MAX]
     return conf
 
 

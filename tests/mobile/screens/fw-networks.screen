@@ -1,0 +1,9 @@
+run = kite-firewall networks
+setup = python3 /repo/tests/mobile/data/phone.py
+settle = 600
+env = KITE_SYS=$HOME/fake/sys
+env = KITE_FIREWALL_TEST=1
+env = KITE_FIREWALL_CONF=$HOME/fake/firewall.json
+env = KITE_FIREWALL_RUN=$HOME/fake/firewall
+env = KITE_NMCLI=$HOME/fake/nmcli
+env = KITE_FIREWALL_CGROUPS=$HOME/fake/cgroup

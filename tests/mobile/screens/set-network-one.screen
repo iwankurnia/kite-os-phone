@@ -7,3 +7,5 @@ env = KITE_UPDATE_CONF=$HOME/fake/update.conf
 settle = 500
 step = tap Home Wi-Fi
 step = wait 500
+env = KITE_DEVICE_PARTS=/repo/devices/samsung-jackpotlte/package/usr/share/kite/device/parts.conf
+env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin

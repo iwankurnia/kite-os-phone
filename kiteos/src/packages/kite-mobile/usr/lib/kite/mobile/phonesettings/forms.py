@@ -9,6 +9,8 @@ from gi.repository import GLib, Gtk  # noqa: E402
 
 import kitemobile as km  # noqa: E402
 
+from .words import phone_words  # noqa: E402
+
 
 class Asking:
     """A page over the one there; ask() returns when it has gone again."""
@@ -56,7 +58,7 @@ class Form(Asking):
         self.problem.set_no_show_all(True)
         self.touched = False
         if intro:
-            self.page.add(km.Label(_words(intro), "km-form-intro", lines=12))
+            self.page.add(km.Label(phone_words(intro), "km-form-intro", lines=12))
         self.page.column.set_spacing(14)
 
     # -- fields
@@ -90,7 +92,7 @@ class Form(Asking):
         return row
 
     def tick(self, key, title, active=False, show_when=None, hint=None):
-        row = km.SwitchRow(title, _words(hint), active, lambda _on: self.refresh())
+        row = km.SwitchRow(title, phone_words(hint), active, lambda _on: self.refresh())
         self._put(key, row.switch.get_active, row.switch.set_active, [km.Card(row)], show_when)
         return row.switch
 
@@ -163,7 +165,7 @@ class Form(Asking):
         self.touched = True
 
     def say(self, text):
-        self.problem.set_text(_words(text) or "")
+        self.problem.set_text(phone_words(text) or "")
         self.problem.set_visible(bool(text))
 
     def _entries(self):
@@ -196,13 +198,8 @@ class Form(Asking):
         return self.wait()
 
 
-def _words(text):
-    from .desktop import phone_words
-    return phone_words(text)
-
-
 def _hint(text):
-    return km.Label(_words(text), "km-hint", lines=8)
+    return km.Label(phone_words(text), "km-hint", lines=8)
 
 
 MOST = 60                       # rows shown at once; typing finds the others

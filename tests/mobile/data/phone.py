@@ -5,6 +5,7 @@ battery's day, apps that pause. `setup = python3 /repo/tests/mobile/data/phone.p
     no-sim, pin, puk, roaming       the SIM card
     offline                         no Wi-Fi
     no-sensors                      the sensor service has none
+    new-network, fw-off             the firewall's question about a network; the firewall off
 
 Everything is invented: names, numbers, addresses. The service names are the real ones, on the
 session's own bus; inside.py points programs that look for the system bus there too."""
@@ -340,11 +341,91 @@ def files():
         write("fake/sys/class/power_supply/battery/" + name, value + "\n")
     write("fake/sys/class/backlight/panel/max_brightness", "255\n")
     write("fake/sys/class/backlight/panel/brightness", "140\n")
+    for name in ("wlan0", "rmnet0"):
+        write("fake/sys/class/net/%s/statistics/rx_bytes" % name, "48213377\n")
+        write("fake/sys/class/net/%s/statistics/tx_bytes" % name, "3120045\n")
+        write("fake/sys/class/net/%s/operstate" % name, "up\n")
+    write("fake/cgroup/cgroup.controllers", "cpu memory\n")
     if "no-sensors" not in WORDS:
         write("fake/sys/bus/iio/devices/iio:device0/name", "light\n")
         write("fake/sys/bus/iio/devices/iio:device0/in_illuminance_raw", "180\n")
 
 
+def firewall():
+    home, office = "11111111-1111-4111-8111-111111111111", "66666666-6666-4666-8666-666666666666"
+    on = "fw-off" not in WORDS
+    write("fake/firewall.json", json.dumps({
+        "enabled": on, "networks": {} if "new-network" in WORDS else {home: "private", office: "private"},
+        "wifi_only": ["org.example.Drive"], "allowed": [
+            {"name": "File sharing (Samba)", "proto": "tcp", "ports": "445", "where": "private"},
+            {"name": "Remote login (SSH)", "proto": "tcp", "ports": "22", "where": "private"}]}))
+    write("fake/firewall/state.json", json.dumps({"enabled": on, "error": None, "interfaces": [
+        {"uuid": home, "name": "Home Wi-Fi", "kind": "wifi", "device": "wlan0",
+         "profile": "public" if "new-network" in WORDS else "private"},
+        {"uuid": "33333333-3333-4333-8333-333333333333", "name": "Mobile data", "kind": "mobile", "device": "rmnet0",
+         "profile": "public"}]}))
+    write("fake/firewall/blocked.json", json.dumps({"seq": 2, "entries": [
+        {"seq": 1, "proto": "tcp", "port": 22000, "app": "syncthing", "label": "Syncthing", "source": "192.0.2.23",
+         "device": "wlan0", "count": 4, "last": NOW - 720},
+        {"seq": 2, "proto": "tcp", "port": 23, "app": None, "source": "198.51.100.9", "device": "rmnet0", "count": 2,
+         "last": NOW - 3700}]}))
+    program("nmcli", "printf '%s\\n' '{0}:802-11-wireless:{1}:Home Wi-Fi' '33333333-3333-4333-8333-333333333333:gsm:{1}:Mobile "
+            "data' '{2}:802-11-wireless:{1}:Office'".format(home, NOW, office))
+
+
+def program(name, script):
+    """A stand-in for a system program, in fake/bin (and fake/ for those named by a variable)."""
+    for path in ("fake/" + name, "fake/bin/" + name):
+        write(path, "#!/bin/sh\n%s\n" % script)
+        os.chmod(os.path.join(HOME, path), 0o755)
+
+
+APPSTREAM = """<?xml version="1.0" encoding="UTF-8"?>
+<components version="1.0" origin="made-up">%s</components>
+"""
+CATALOGUE = (           # id, name, line, category, what it says of the screen, icon
+    ("FieldNotes", "Field Notes", "Write down what you see, with places and pictures", "Office", "phone",
+     "accessories-text-editor"),
+    ("Tides", "Tides", "When the sea comes and goes, for 4,000 harbours", "Utility", "phone", "weather-few-clouds"),
+    ("Lantern", "Lantern Radio", "Listen to stations from everywhere", "AudioVideo", "phone", "multimedia-player"),
+    ("Recipes", "Kitchen Table", "Your recipes, with a timer for each step", "Utility", "phone", "accessories-dictionary"),
+    ("Trails", "Trails", "Footpaths and contour lines, also offline", "Science", "phone", "applications-science"),
+    ("Ledger", "Pocket Ledger", "What comes in, what goes out", "Office", "phone", "accessories-calculator"),
+    ("Studio", "Print Studio", "Lay out books and posters", "Graphics", "wide", "applications-graphics"),
+    ("Sheets", "Long Sheets", "Large tables with formulas", "Office", "", "x-office-spreadsheet"),
+    ("Notebook", "Lab Notebook", "Notes with formulas for the laboratory", "Science", "", "applications-science"),
+)
+
+
+def catalogue():
+    says = {"phone": "<requires><display_length compare='ge'>360</display_length></requires>"
+                     "<recommends><control>keyboard</control><control>touch</control></recommends>",
+            "wide": "<requires><display_length compare='ge'>1024</display_length></requires>", "": ""}
+    machine = os.uname().machine
+    write("fake/catalogue/made-up.xml", APPSTREAM % "".join(
+        "<component type='desktop-application'><id>org.example.%s</id><name>%s</name><summary>%s</summary><project_license>"
+        "GPL-3.0-or-later</project_license><icon type='stock'>%s</icon><description><p>%s. It works without an account and "
+        "keeps everything on your phone.</p><p>Made up for a picture.</p></description><categories><category>%s</category>"
+        "</categories>%s<bundle type='flatpak'>app/org.example.%s/%s/stable</bundle></component>"
+        % (i, name, line, icon, line, category, says[screen], i, machine) for i, name, line, category, screen, icon in CATALOGUE))
+    rows = [("Tides", "Tides", "2.1", "18.4 MB"), ("Lantern", "Lantern Radio", "1.6", "9.7 MB"),
+            ("Sheets", "Long Sheets", "7.0", "412.0 MB")]
+    for i, name, _v, _s in rows:
+        line, icon = next((e[2], e[5]) for e in CATALOGUE if e[0] == i)
+        write("fake/flatpak-dir/exports/share/applications/org.example.%s.desktop" % i,
+              "[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nExec=true\nIcon=%s\n" % (name, line, icon))
+    listed = "\n".join("org.example.%s\t%s\t%s\tstable\tflathub\tsystem\t%s\tapp/org.example.%s/%s/stable" % (
+        i, name, version, size, i, machine) for i, name, version, size in rows)
+    newer = "org.example.Tides\t2.2\tstable\tflathub\tapp/org.example.Tides/%s/stable" % machine
+    program("flatpak", "case \"$1\" in\nlist) cat <<'L'\n%s\nL\n;;\nremote-ls) cat <<'L'\n%s\nL\n;;\nremote-info) printf "
+            "'Download: 12.3 MB\\nInstalled: 31.0 MB\\nVersion: 3.4\\nLicense: GPL-3.0-or-later\\n' ;;\ninfo) printf "
+            "'[Context]\\nshared=network;ipc;\\nfilesystems=home;\\ndevices=all;\\n' ;;\nesac" % (listed, newer))
+    program("apt", "printf 'Listing...\\nkite-example/trixie 2.0-1 all [upgradable from: 1.9-1]\\nlibexample/trixie-security "
+            "1.2-3 arm64 [upgradable from: 1.2-2]\\n'")
+
+
 if __name__ == "__main__":
     files()
+    firewall()
+    catalogue()
     run(lambda: [network_manager(), modem_manager(), bluez(), upower(), sensors(), timedated(), life()])

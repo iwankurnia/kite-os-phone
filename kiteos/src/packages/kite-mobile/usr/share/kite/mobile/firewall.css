@@ -1,0 +1,6 @@
+/* Firewall on a phone: the shield, and the question about a new network. */
+.km-window .km-hero-title { font-size: 12.75pt; font-weight: 600; }
+image.km-shield { border-radius: 24px; color: @km_success; background-color: alpha(@km_success, 0.14); }
+image.km-shield.off { color: @kite_warning_text; background-color: alpha(@kite_warning_text, 0.14); }
+.km-ask { border-color: alpha(@kite_accent, 0.35); background-color: mix(@kite_surface, @kite_accent, 0.05); }
+.km-window .km-hint { font-size: 9.75pt; color: @km_second; }

@@ -11,7 +11,8 @@ ExecStart=/usr/lib/kite/firewall/kite-firewall-watch
 Restart=on-failure
 RestartSec=5
 Nice=10
-CapabilityBoundingSet=CAP_SYSLOG CAP_SYS_PTRACE CAP_DAC_READ_SEARCH
+# CAP_NET_ADMIN: scopes of apps kept off mobile data go into the rules' set
+CapabilityBoundingSet=CAP_SYSLOG CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_NET_ADMIN
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

@@ -9,3 +9,5 @@ variants = light dark text160 keyboard
 step = tap Search settings
 step = type wifi
 step = wait 900
+env = KITE_DEVICE_PARTS=/repo/devices/samsung-jackpotlte/package/usr/share/kite/device/parts.conf
+env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin

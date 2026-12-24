@@ -5,3 +5,9 @@ env = KITE_BACKLIGHT_DIR=$HOME/fake/sys/class/backlight/panel
 env = KITE_UPDATES_STATE=$HOME/fake/updates.json
 env = KITE_UPDATE_CONF=$HOME/fake/update.conf
 settle = 500
+env = KITE_DEVICE_PARTS=/repo/devices/samsung-jackpotlte/package/usr/share/kite/device/parts.conf
+env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
+env = KITE_FIREWALL_CGROUPS=$HOME/fake/cgroup
+env = KITE_FIREWALL_TEST=1
+env = KITE_FIREWALL_CONF=$HOME/fake/firewall.json
+env = KITE_FLATPAK=$HOME/fake/flatpak
