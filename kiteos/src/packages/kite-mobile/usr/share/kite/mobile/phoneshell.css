@@ -16,12 +16,7 @@ button.ms-cell, button.ms-cell:hover, button.ms-cell:active {
     padding: 0; border: none; background: none; box-shadow: none; min-width: 0; min-height: 0;
     color: @theme_fg_color; outline: none;
 }
-button.ms-dock-button, button.ms-dock-button:hover {
-    padding: 0; border: none; border-radius: 16px; background: none; box-shadow: none; min-width: 60px; min-height: 56px;
-}
-button.ms-dock-button:active { background-color: alpha(@theme_fg_color, 0.08); }
 
-.ms-dock { padding: 8px; }
 button.km-big.ms-on-wallpaper { background-color: alpha(@kite_surface, 0.78); }
 
 /* ---- bars ---- */
@@ -40,13 +35,12 @@ button.km-big.ms-on-wallpaper { background-color: alpha(@kite_surface, 0.78); }
 
 /* ---- Start ---- */
 .ms-start entry.ms-search {
-    min-height: 56px; padding: 0 20px; border-radius: 28px; font-size: 12pt;
+    min-height: 56px; padding: 0 16px; border-radius: 12px; font-size: 12pt;
     border: 1px solid @kite_line; background-color: @kite_surface; background-image: none;
     box-shadow: 0 2px 8px alpha(black, 0.08); color: @theme_fg_color;
 }
 .ms-start entry.ms-search:focus {
-    background-image: linear-gradient(to top, @kite_accent 2px, transparent 2px);
-    background-origin: border-box; background-clip: border-box;
+    border-color: @kite_line; background-image: none; box-shadow: inset 0 -2px 0 0 @kite_accent, 0 2px 8px alpha(black, 0.08);
 }
 .ms-start entry.ms-search image { color: @kite_accent; }
 .ms-surface .km-sheet-column.ms-grid-sheet { padding-left: 4px; padding-right: 4px; }
@@ -58,6 +52,10 @@ button.ms-plain {
 button.ms-plain:active { background-color: alpha(@theme_fg_color, 0.10); }
 button.ms-plain.on { background-color: @kite_accent_soft; }
 button.ms-plain.on image { color: @km_accent_words; }
+/* on, its round is as wide as the symbol and 4: what is drawn ends on the line of the symbols under it */
+button.km-icon.ms-plain.ms-in-line image { padding: 4px; border-radius: 16px; margin-right: 8px; margin-left: 0; }
+button.km-icon.ms-plain.ms-in-line.on { background: none; }
+button.km-icon.ms-plain.ms-in-line.on image { background-color: @kite_accent_soft; }
 button.ms-person { padding: 0 12px 0 0; min-height: 56px; border-radius: 28px; }
 button.ms-person label { font-size: 12pt; font-weight: 500; }
 

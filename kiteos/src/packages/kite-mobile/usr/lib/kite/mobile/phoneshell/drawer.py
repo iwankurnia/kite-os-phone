@@ -23,6 +23,7 @@ FILES_WAIT = 180                # ms after the last letter
 
 
 class Start(Surface):
+    FADE = 40
     def __init__(self, shell):
         super().__init__(shell, "kite-start", "start", keys=True)
         self.apps = shell.apps
@@ -51,9 +52,9 @@ class Start(Surface):
         foot = self.foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         foot.set_valign(Gtk.Align.END)
         foot.connect("draw", self._draw_foot)
-        self.entry = Gtk.SearchEntry(placeholder_text="Search apps, people, files, settings")
+        self.entry = Gtk.SearchEntry(placeholder_text="Search")
         self.entry.get_style_context().add_class("ms-search")
-        self.entry.get_accessible().set_name("Search")
+        self.entry.get_accessible().set_name("Search apps, people, settings and files")
         self.entry.connect("changed", self._typed)
         self.entry.connect("activate", lambda *_a: self.open_first())
         self.entry.connect("stop-search", lambda *_a: self.back() or self.put_away())
@@ -75,17 +76,10 @@ class Start(Surface):
         look.tint(cr, "start")
 
     def _draw_foot(self, box, cr):
-        """The apps run out softly under the search."""
-        import cairo
-        r, g, b = look.TINTS["start"][1 if look.dark() else 0][:3]
+        """The apps run out softly, and are gone 8 above the search."""
         height = box.get_allocated_height()
-        fade = cairo.LinearGradient(0, 0, 0, height)
-        fade.add_color_stop_rgba(0, r, g, b, 0)
-        fade.add_color_stop_rgba(min(1, 32.0 / max(1, height)), r, g, b, .96)
-        fade.add_color_stop_rgba(min(1, 60.0 / max(1, height)), r, g, b, 1)
-        fade.add_color_stop_rgba(1, r, g, b, 1)
-        cr.set_source(fade)
-        cr.paint()
+        at = box.translate_coordinates(self, 0, 0) or (0, 0)
+        look.veil(cr, "start", at, height, box.get_allocated_width(), height - self.FADE, up=False)
         return False
 
     def _account_row(self):
@@ -112,7 +106,7 @@ class Start(Surface):
 
     def _fit(self):
         top, right, bottom, left = self.get_insets()
-        self.entry.set_margin_top(24)
+        self.entry.set_margin_top(self.FADE + 8)
         self.account.set_margin_bottom(bottom)
         self.account.set_visible(not self.kite_phone.keyboard_up)
         if self.kite_phone.keyboard_up:
@@ -120,7 +114,7 @@ class Start(Surface):
         else:
             self.entry.set_margin_bottom(0)
         self.sheet.set_margin_top(top + 16)
-        self.veil.set_size_request(-1, top + 8)
+        self.veil.cover(top)
         self.sides = (16 + left, 16 + right)
 
     def _room(self, height):

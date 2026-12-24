@@ -133,6 +133,9 @@ class QuickShade(Surface):
         self.veil = look.Veil(self.scroller, "shade")
         first.add_overlay(self.veil)
         first.set_overlay_pass_through(self.veil, True)
+        self.foot_veil = look.Veil(self.scroller, "shade", foot=True)
+        first.add_overlay(self.foot_veil)
+        first.set_overlay_pass_through(self.foot_veil, True)
         self.stack.add_named(first, "first")
         self.card = look.Glass("card", 24)
         self.column.pack_start(self.card, False, False, 0)
@@ -152,7 +155,8 @@ class QuickShade(Surface):
     def _fit(self):
         top, right, bottom, left = self.get_insets()
         self.column.set_margin_top(top + 16)
-        self.veil.set_size_request(-1, top + 8)
+        self.veil.cover(top)
+        self.foot_veil.cover(bottom)
         self.column.set_margin_bottom(bottom + 16)
         self.column.set_margin_start(16 + left)
         self.column.set_margin_end(16 + right)
@@ -164,13 +168,14 @@ class QuickShade(Surface):
             child.destroy()
         levels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         levels.set_margin_start(16)
-        levels.set_margin_end(4)                # the button is 48 for a symbol of 24: it ends 16 from the edge
+        levels.set_margin_end(4)                # a symbol of 24 in a button of 48 ends 16 from the edge
         levels.set_margin_top(12)
         levels.set_margin_bottom(4)
         self.auto = km.IconButton("kite-brightness-auto-symbolic", "Automatic brightness", self._auto, size=24)
         self.output = km.IconButton("pan-end-symbolic", "Where sound comes out", self.choose_output, size=20)
         for button in (self.auto, self.output):
             button.get_style_context().add_class("ms-plain")
+        self.auto.get_style_context().add_class("ms-in-line")
         self.light = Level("Brightness", self.device.light(), "display-brightness-symbolic", self.auto, 1)
         self.sound = Level("Volume", self.device.volume(), "audio-volume-high-symbolic", self.output)
         levels.pack_start(self.light, False, False, 0)
@@ -242,7 +247,7 @@ class QuickShade(Surface):
             self.battery_icon.set_from_icon_name(battery["icon"], Gtk.IconSize.BUTTON)
             self.battery_icon.set_pixel_size(20)
         said = battery["text"].split(" · ") if battery else [""]
-        self.battery_words.set_text(said[-1])                   # how much is in the bar above: here how long
+        self.battery_words.set_text(said[-1].replace(" left", ""))                   # how much is in the bar above: here how long
         stop = self.device.power_stop()
         self.power_box.set_visible(stop is not None)
         if stop is not None and self.modes.get_active_id() != str(stop):

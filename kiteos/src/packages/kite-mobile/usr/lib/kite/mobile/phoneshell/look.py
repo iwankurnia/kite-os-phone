@@ -279,38 +279,58 @@ class Glass(Gtk.Box):
         return False
 
 
-class Veil(Gtk.DrawingArea):
-    """Over the top of a surface that scrolls: what goes up runs out softly
-    under the status bar, instead of mixing with its words. KIND is the
-    surface's own tint; drawn only while something is up there."""
+def veil(cr, kind, at, height, width, solid, up=True):
+    """The surface's own ground (KIND) over what scrolls, HEIGHT high from
+    AT on the screen: whole for SOLID, then running out; UP: whole at the top."""
+    cr.save()
+    cr.rectangle(0, 0, width, height)
+    cr.clip()
+    cr.push_group()
+    backdrop().paint(cr, *at)
+    tint(cr, kind)
+    cr.pop_group_to_source()
+    fade = cairo.LinearGradient(0, 0 if up else height, 0, height if up else 0)
+    part = min(1.0, max(0.0, solid / float(max(1, height))))
+    fade.add_color_stop_rgba(0, 0, 0, 0, 1)
+    fade.add_color_stop_rgba(part, 0, 0, 0, 1)
+    fade.add_color_stop_rgba(part + (1 - part) * .5, 0, 0, 0, .6)
+    fade.add_color_stop_rgba(1, 0, 0, 0, 0)
+    cr.mask(fade)
+    cr.restore()
 
-    def __init__(self, scroller, kind):
+
+class Veil(Gtk.DrawingArea):
+    """At the top (or the FOOT) of a surface that scrolls: what goes on there
+    runs out softly under the bar, instead of mixing with its signs or ending
+    at a line. KIND is the surface's tint; drawn only while something is there."""
+    SOFT = 24
+
+    def __init__(self, scroller, kind, foot=False):
         super().__init__()
-        self.kind, self.on = kind, False
-        self.set_valign(Gtk.Align.START)
+        self.kind, self.foot, self.on = kind, foot, False
+        self.adjustment = scroller.get_vadjustment()
+        self.set_valign(Gtk.Align.END if foot else Gtk.Align.START)
         self.connect("draw", self._draw)
-        scroller.get_vadjustment().connect("value-changed", self._moved)
+        self.adjustment.connect("value-changed", self._moved)
+        self.adjustment.connect("changed", self._moved)
         backdrop().follow(self)
 
+    def cover(self, bar):
+        """BAR is what the system's bar takes there."""
+        self.set_size_request(-1, bar + self.SOFT)
+
     def _moved(self, adjustment):
-        on = adjustment.get_value() > 4
+        value = adjustment.get_value()
+        on = value < adjustment.get_upper() - adjustment.get_page_size() - 4 if self.foot else value > 4
         if on != self.on:
             self.on = on
             self.queue_draw()
 
     def _draw(self, _widget, cr):
-        if not self.on:
-            return False
-        height = self.get_allocated_height()
-        cr.push_group()
-        backdrop().paint(cr, 0, 0)
-        tint(cr, self.kind)
-        cr.pop_group_to_source()
-        fade = cairo.LinearGradient(0, 0, 0, height)
-        fade.add_color_stop_rgba(0, 0, 0, 0, 1)
-        fade.add_color_stop_rgba(max(0.0, 1 - 16.0 / max(16, height)), 0, 0, 0, .96)
-        fade.add_color_stop_rgba(1, 0, 0, 0, 0)
-        cr.mask(fade)
+        if self.on:
+            height, width = self.get_allocated_height(), self.get_allocated_width()
+            at = self.translate_coordinates(self.get_toplevel(), 0, 0) or (0, 0)
+            veil(cr, self.kind, at, height, width, height - self.SOFT, not self.foot)
         return False
 
 
