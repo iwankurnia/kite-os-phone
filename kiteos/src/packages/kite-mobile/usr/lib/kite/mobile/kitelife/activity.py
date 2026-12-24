@@ -3,9 +3,7 @@ it. Looked at once when an app is about to be paused, and again when
 something says it may have ended; never on a timer, but for a transfer, which
 has nobody to say so.
 
-    sound       a stream that plays or records runs (PipeWire). A frozen
-                program with a running stream of PipeWire's own kind would
-                also hold up everybody else's sound: it must never happen
+    sound       a stream that plays or records runs (PipeWire)
     screen      it receives a picture of the screen, or a camera's
     command     a program runs in a terminal beside the shell itself
     system      a process of another user (an installation as administrator)

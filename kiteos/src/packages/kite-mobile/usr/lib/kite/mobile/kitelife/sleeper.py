@@ -335,7 +335,6 @@ class Sleeper:
                 threading.Thread(target=lambda: device.write_count(device.read_count()), daemon=True).start()
             self.asleep = True
             self.life.booked()
-            self.life.save_ledger()
         elif self.before is not None:
             self.awake_again()
 
@@ -348,8 +347,8 @@ class Sleeper:
         slept = device.asleep_so_far() - before["slept"]
         why, told = device.wake_reason(before["sources"], device.sources())
         when, kind = self.alarm
-        if when is not None and wall >= when - 2 and why in ("alarm clock", "unknown"):
-            why = kind
+        if when is not None and (-2 <= wall - when <= 10 or wall > when and why in ("alarm clock", "unknown")):
+            why = kind                          # on time: ours, whatever else counted up on the way
         device.set_alarm(None)
         self.asleep = False
         self.life.booked()

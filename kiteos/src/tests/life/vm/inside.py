@@ -424,6 +424,7 @@ def test_sound():
     check("when it stops, it is paused", ok, "%.0f s later" % (time.monotonic() - t))
     children = subprocess.run(["pgrep", "-P", str(pid), "-a"], stdout=subprocess.PIPE, text=True).stdout
     check("... and nothing listens any more", "pactl" not in children, children)
+    say("     " + "\n     ".join(journal().split("\n")[-9:]))
     end("life-music")
 
     # What the rule is for: PipeWire's own kind of stream, stopped in the middle.
@@ -692,7 +693,7 @@ def test_check_in_asleep():
     subprocess.run(["date", "-s", "@%d" % (now + time.monotonic() - mark)], stdout=subprocess.DEVNULL)
 
 
-def test_event_while_falling_asleep():
+def test_event_while_asking():
     from kitelife import device
     count = device.read_count()
     host("power-button")
@@ -700,6 +701,9 @@ def test_event_while_falling_asleep():
     check("a wake-up event raises the count", ok, "%s -> %s" % (count, device.read_count()))
     check("... and the old count is refused: a call that comes now stops the sleep", not device.write_count(count))
 
+
+
+def test_woken_early():
     before = slept()
     screen(False)
     host("wake")                    # outside: 8 s from now
@@ -751,8 +755,8 @@ def main():
     only = [t for t in re.findall(r"life=(\S+)", read("/proc/cmdline"))]
     tests = [test_pause, test_show, test_without_the_plugin, test_dbus, test_clipboard, test_messages_pile_up, test_close,
              test_second_start, test_locks, test_commands_and_transfers, test_sound, test_shared_check_in,
-             test_idle_cost, test_ended_by_the_kernel, test_memory, test_crash, test_hang, test_sleep,
-             test_check_in_asleep, test_event_while_falling_asleep, test_accounts, test_sign_out, shutdown]
+             test_idle_cost, test_ended_by_the_kernel, test_memory, test_crash, test_hang, test_event_while_asking,
+             test_sleep, test_check_in_asleep, test_woken_early, test_accounts, test_sign_out, shutdown]
     try:
         session()
         for test in tests:

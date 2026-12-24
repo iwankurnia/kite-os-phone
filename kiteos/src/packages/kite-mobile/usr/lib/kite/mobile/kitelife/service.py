@@ -28,9 +28,9 @@ AGAIN = 15                      # a transfer, a camera: looked at again this oft
 PWDUMP = os.environ.get("KITE_PWDUMP", "pw-dump")
 PACTL = os.environ.get("KITE_PACTL", "pactl")
 HOST = "apphost"                # kiteshell's scope for the apps that share one process
-STALL = b"some 150000 2000000\0"        # memory: work stood still for 150 ms within 2 s (no rights needed for 2 s)
+STALL = b"some 100000 2000000\0"        # memory: work stood still for 100 ms within 2 s (no rights needed for 2 s)
 END_GRACE_MS = 2000
-SAVE_EVERY = 1800
+SAVE_EVERY, KEEP_EVERY = 1800, 60
 
 XML = """
 <node><interface name="org.kiteos.Life1">
@@ -158,13 +158,14 @@ class Life:
         self.name_watch = {}
         self.told = {}
         self.moving = False
+        self.short = False              # of memory, when last looked at
         self.sound = None               # `pactl subscribe`, only while something plays unseen
         self.sound_due = 0
         self.dirty, self.dirty_timer = set(), 0
         self.view_timer = 0
         self.ledger = Ledger()
         self.all_cpu = device.cpu_seconds()
-        self.saved_at = 0.0
+        self.saved_at = self.kept_at = self.clock()
         self.sleeper = Sleeper(self)
         self.reader = None
         self.stopped = False
@@ -179,6 +180,10 @@ class Life:
     def ledger_path():
         return os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "kite",
                             "life-usage.json")
+
+    @staticmethod
+    def kept_path():
+        return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "kite", "life-usage.json")
 
     @staticmethod
     def read_json(path):
@@ -208,7 +213,9 @@ class Life:
         for name, default in SETTINGS.items():
             if type(conf.get(name)) is type(default) and self.valid(name, conf[name]):
                 self.settings[name] = conf[name]
-        self.ledger.load(self.read_json(self.ledger_path()), time.time())
+        paths = [p for p in (self.kept_path(), self.ledger_path()) if os.path.exists(p)]
+        if paths:
+            self.ledger.load(self.read_json(max(paths, key=lambda p: os.stat(p).st_mtime)), time.time())
 
     @staticmethod
     def valid(name, value):
@@ -219,9 +226,15 @@ class Life:
         self.write_json(self.conf_path(), dict(self.settings, apps=self.policies, asked=sorted(self.asked)))
 
     def save_ledger(self, always=False):
-        if always or self.clock() - self.saved_at >= SAVE_EVERY:
-            self.saved_at = self.clock()
+        """To the flash seldom; to memory, for after a crash, once a minute at most
+        (and only when something was booked)."""
+        now = self.clock()
+        if always or now - self.saved_at >= SAVE_EVERY:
+            self.saved_at = self.kept_at = now
             self.write_json(self.ledger_path(), self.ledger.saved())
+        elif now - self.kept_at >= KEEP_EVERY:
+            self.kept_at = now
+            self.write_json(self.kept_path(), self.ledger.saved())
 
     # ------------------------------------------------------------ start --
     def start(self):
@@ -341,6 +354,8 @@ class Life:
         app.turn += 1
         self.apps.pop(app.key, None)
         self.booked()
+        if self.short:
+            self.make_room()
         if self.watcher:
             self.watcher.forget(app.key)
         self.changed(*self.members(app))
@@ -412,14 +427,18 @@ class Life:
             if app is not None:
                 name = self.names.find(view.get("app-id")) or app.lead
                 found.setdefault(app.key, {})[view["id"]] = name
-        self.views = seen
+        self.views, fresh = seen, []
         for app in list(self.apps.values()):
             before = app.windows
             app.windows = found.get(app.key, {})
-            app.had_window = app.had_window or bool(app.windows)
+            if app.windows and not app.had_window:
+                app.had_window, app.left = True, self.clock()
+                fresh.append(app)
             if before != app.windows:
                 self.changed(*(set(before.values()) | set(app.windows.values()) | {app.lead}))
         self.set_shown()
+        for app in fresh:
+            self.review(app)            # one that opened behind another was never in sight
 
     def set_shown(self):
         visible = self.screen and self.home is None
@@ -765,20 +784,8 @@ class Life:
             self.booked()
             self.rescore()
             self.changed(*self.members(app))
-            # A stream may have started while we asked. PipeWire's own kind,
-            # frozen in the middle, would silence everybody.
-            GLib.timeout_add(250, self.make_sure, app, app.turn)
             self.sleeper.look()
         self.names_of(app, named)
-
-    def make_sure(self, app, turn):
-        def heard(streams):
-            if app.paused and turn == app.turn and any(self.stream_app(p, n) is app for _k, p, n, _t in streams or ()):
-                self.thaw(app, 0)
-                self.review(app)
-        if app.paused and turn == app.turn and not self.stopped:
-            self.ask_streams(heard)
-        return False
 
     def thaw(self, app, grace=policy.GRACE):
         """Let APP go on at once; it is not paused again for GRACE seconds."""
@@ -919,6 +926,7 @@ class Life:
         mem = cgroups.meminfo()
         need = policy.shortage(mem.get("MemTotal", 0), mem.get("MemAvailable", 0), mem.get("SwapTotal", 0),
                                mem.get("SwapFree", 0))
+        self.short = need is not None           # then asked again as soon as this one has gone
         if need is None or any(a.ending for a in self.apps.values()):
             return
         order = self.resting()
@@ -991,6 +999,7 @@ class Life:
                          [a.lead for a in self.apps.values() if a.shown], back, used,
                          max(0.0, total - self.all_cpu), resting)
         self.all_cpu = total
+        self.save_ledger()
 
     # ------------------------------------------------------- to the bus --
     def changed(self, *names):

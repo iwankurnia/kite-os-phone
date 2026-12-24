@@ -133,7 +133,8 @@ class Ledger:
 
     def slept(self, start, end, why, app=""):
         """Asleep from START to END; WHY it woke."""
-        if self.dark and self.dark[-1]["to"] is None:
+        # The screen may be on again before the sleep is reported (the power key).
+        if self.dark and (self.dark[-1]["to"] is None or start < self.dark[-1]["to"]):
             self.dark[-1]["parts"].append([round(start), round(end), why, app])
             del self.dark[-1]["parts"][:-500]
 

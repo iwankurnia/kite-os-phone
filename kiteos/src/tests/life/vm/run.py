@@ -21,7 +21,7 @@ vm = subprocess.Popen(
      "-kernel", folder + "/vmlinuz", "-initrd", folder + "/initrd",
      "-append", "root=/dev/vda rw console=ttyS0 loglevel=4 psi=1 mem_sleep_default=deep "
                 "systemd.show_status=0 " + " ".join(sys.argv[2:]),
-     "-drive", "file=%s/disk.img,format=raw,if=virtio,cache=unsafe" % folder, "-vga", "none", "-device", "virtio-gpu-pci",
+     "-drive", "file=%s/disk.img,format=raw,if=virtio,cache=unsafe" % folder, "-vga", "std",
      "-display", "none", "-nic", "user,model=virtio-net-pci", "-device", "virtio-keyboard-pci",
      "-audiodev", "none,id=a", "-device", "intel-hda", "-device", "hda-output,audiodev=a",
      "-serial", "stdio", "-qmp", "unix:%s,server=on,wait=off" % monitor],
