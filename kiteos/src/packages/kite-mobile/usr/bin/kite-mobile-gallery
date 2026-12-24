@@ -1,0 +1,256 @@
+#!/usr/bin/python3
+"""Every widget of kitemobile, and three screens of the design built with it
+(names and data are made up). For looking and for tests/mobile.
+
+    kite-mobile-gallery [SCREEN]     rows, controls, fields, long, empty, offline, failed, loading, page,
+                                     sheet, choose, confirm, ask, snack, swipe, clock, files, settings
+"""
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile"))
+import kitemobile as km  # noqa: E402
+
+km.PhoneWindow                          # loads the toolkit
+import kiteui  # noqa: E402
+from gi.repository import GLib, Gtk  # noqa: E402
+
+
+def nothing(*_args):
+    pass
+
+
+class Gallery(km.PhoneWindow):
+    def __init__(self, app, screen):
+        super().__init__(application=app, title="Widgets")
+        getattr(self, "show_" + (screen or "rows").replace("-", "_"))()
+
+    # -- the widgets, on three tabs
+    def tabs(self, active):
+        self.set_tabs([("rows", "Rows"), ("controls", "Controls"), ("fields", "Fields")],
+                      {"rows": self.rows, "controls": self.controls, "fields": self.fields}, active)
+        self.set_fab("list-add-symbolic", "Add", lambda: self.snack("Added", undo=nothing))
+
+    def show_rows(self):
+        self.tabs("rows")
+
+    def show_controls(self):
+        self.tabs("controls")
+
+    def show_fields(self):
+        self.tabs("fields")
+
+    def rows(self):
+        page = km.Page("Widgets", actions=[km.IconButton("edit-find-symbolic", "Search", nothing),
+                                           km.IconButton("view-more-symbolic", "More", self.show_sheet)])
+        page.add(
+            km.Section("One line, 56 high"),
+            km.Card(km.Row("Network", value="Home Wi-Fi", icon="network-wireless-symbolic", on_activate=self.show_page),
+                    km.Row("Bluetooth", value="Buds Pro", icon="bluetooth-active-symbolic", on_activate=self.show_page),
+                    km.Row("Storage", icon="drive-harddisk-symbolic", on_activate=self.show_page)),
+            km.Section("Two lines, 64 high"),
+            km.Card(km.Row("Rina", "Mobile, 09:52, 6 min", icon=km.Avatar("Rina"), menu=self.show_sheet,
+                           on_activate=nothing),
+                    km.Row("A name so long that it goes on to a second line of the row",
+                           "What is under it may be long as well, and wraps too", icon=km.Avatar("Dad"),
+                           menu=self.show_sheet, on_activate=nothing),
+                    km.Row("+00 1 555 0100", "Missed, 08:15", icon=km.Avatar("0"), menu=self.show_sheet,
+                           on_activate=nothing)),
+            km.Section("A tap turns the switch"),
+            km.Card(km.SwitchRow("Aeroplane mode", active=False, icon="airplane-mode-symbolic"),
+                    km.SwitchRow("Adaptive brightness", "Follows the light around you", active=True,
+                                 icon="display-brightness-symbolic"),
+                    km.Row("Delete everything", icon="edit-delete-symbolic", destructive=True, chevron=False,
+                           on_activate=self.show_confirm)))
+        return page
+
+    def controls(self):
+        page = km.Page("Controls", top=km.Chips(["All", "Recent", "Photos", "Downloads", "SD card"], name="Kind"))
+        off = km.BigButton("Not now", nothing)
+        off.set_sensitive(False)
+        page.add(
+            km.Segmented([("day", "Day"), ("week", "Week"), ("month", "Month")], name="Time"),
+            km.Card(km.SliderRow("Brightness", 62, icon="display-brightness-symbolic"),
+                    km.SliderRow("Volume", 30, icon="audio-volume-high-symbolic"),
+                    km.Row("Sort by", value="Name", on_activate=self.show_choose)),
+            km.BigButton("Main action", self.show_confirm),
+            km.BigButton("Plain, with an icon", nothing, icon="document-send-symbolic", kind="plain"),
+            km.BigButton("Stop", nothing, kind="danger"), off, kiteui.card_box(self.meter(), 16))
+        return page
+
+    def meter(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        line = Gtk.Box(spacing=12)
+        line.pack_start(km.Label("Phone storage", lines=2), True, True, 0)
+        line.pack_end(km.Label("38 GB of 128 GB", "km-row-value"), False, False, 0)
+        box.pack_start(line, False, False, 0)
+        box.pack_start(km.Meter(0.3, "Phone storage, 30 % full"), False, False, 0)
+        return box
+
+    def fields(self):
+        page = km.Page("Fields")
+        wrong = km.Field("Email", "alex.example", purpose="email")
+        wrong.set_problem("An email address has an @ in it")
+        page.add(km.SearchField("Search settings"), km.Field("Name", "Alex Morgan", purpose="name"), wrong,
+                 km.Field("Password", "correct horse", purpose="password"),
+                 km.Field("Phone number", placeholder="Optional", purpose="phone"))
+        return page
+
+    # -- pages
+    def rows_first(self):
+        if not self.stack.pages:
+            self.tabs("rows")
+
+    def show_page(self):
+        self.rows_first()
+        page = km.Page("Home Wi-Fi", foot=km.BigButton("Forget this network", nothing, kind="plain"),
+                       actions=[km.IconButton("view-more-symbolic", "More", self.show_sheet)])
+        page.add(km.Card(km.Row("Signal", value="Good"), km.Row("Security", value="WPA3"),
+                         km.Row("Address", value="192.0.2.17"), km.SwitchRow("Join by itself", active=True)),
+                 km.Section("Proxy"), km.Card(km.Row("Proxy", value="None", on_activate=self.show_choose)))
+        self.push(page)
+
+    def show_long(self):
+        page = km.Page("Two hundred rows",
+                       on_refresh=lambda: GLib.timeout_add(900, lambda: page.refreshed() and False))
+        card = km.Card()
+        for i in range(200):
+            card.add_row(km.Row("Song number %d" % (i + 1), "Somebody, 3:%02d" % (i % 60),
+                                icon=km.Avatar(chr(65 + i % 26)), menu=self.show_sheet, on_activate=nothing))
+        page.add(card)
+        self.push(page)
+
+    def state(self, kind, *args, **how):
+        self.push(km.Page("Music").set_state(kind, *args, **how))
+
+    def show_empty(self):
+        self.state("empty", "No music yet", "Copy songs to the folder Music, or open one from Files.",
+                   icon="folder-music-symbolic", button=("Open Files", nothing))
+
+    def show_offline(self):
+        self.state("offline", button=("Try again", nothing))
+
+    def show_failed(self):
+        self.state("failed", "The list did not load", "The server gave no answer.", button=("Try again", nothing))
+
+    def show_loading(self):
+        self.state("loading", "Reading 240 songs")
+
+    # -- sheets
+    def later(self, show):
+        """SHOW() once the window is there (at once when it is)."""
+        self.rows_first()
+        if self.get_mapped():
+            GLib.idle_add(lambda: show() and False)
+        else:
+            self.connect_after("map", lambda *_: GLib.timeout_add(250, lambda: show() and False))
+
+    def show_sheet(self):
+        self.later(lambda: km.ActionSheet(self, "Weekend plans.md", [
+            ("document-send-symbolic", "Share", nothing), ("edit-copy-symbolic", "Copy", nothing),
+            ("edit-rename-symbolic", "Rename", self.show_ask), ("folder-move-symbolic", "Move", nothing, "off"), None,
+            ("edit-delete-symbolic", "Delete", lambda: self.snack("Weekend plans.md deleted", undo=nothing), "danger")
+        ]).open())
+
+    def show_choose(self):
+        self.later(lambda: km.choose(self, "Sort by", [
+            ("name", "Name"), ("date", "Date changed", "The newest first"), ("size", "Size"), ("kind", "Kind")],
+            "date", nothing))
+
+    def show_confirm(self):
+        self.later(lambda: km.confirm(self, "Delete everything?", "All 1,204 pictures go for good. There is no way back.",
+                                      ok="Delete", danger=True))
+
+    def show_ask(self):
+        self.later(lambda: km.ask_text(self, "Rename", value="Weekend plans.md", ok="Rename"))
+
+    def show_snack(self):
+        self.later(lambda: self.snack("Weekend plans.md deleted", undo=nothing))
+
+    def show_swipe(self):
+        page = km.Page("Messages")
+        card = km.Card()
+        for name, text in (("Rina", "See you at the kite festival"), ("Dad", "Call me when you are home"),
+                           ("Ayu", "Thank you!")):
+            card.add_row(self.message_row(name, text))
+        page.add(card)
+        self.push(page)
+
+    def message_row(self, name, text):
+        content = Gtk.Box(spacing=14)
+        content.get_style_context().add_class("km-row")
+        content.pack_start(km.Avatar(name), False, False, 0)
+        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        words.set_valign(Gtk.Align.CENTER)
+        words.pack_start(km.Label(name, "km-row-title"), False, False, 0)
+        words.pack_start(km.Label(text, "km-row-second"), False, False, 0)
+        content.pack_start(words, True, True, 0)
+
+        def gone():
+            row.hide()
+            self.snack("Conversation deleted", undo=lambda: (row.reset(), row.show()))
+        row = km.SwipeRow(content, left=("edit-delete-symbolic", "Delete", gone, True),
+                          right=("mail-archive-symbolic", "Archive", gone))
+        row.get_style_context().add_class("km-two")
+        return km.set_name(row, "%s, %s" % (name, text))
+
+    # -- the design's own screens (docs/design/screens)
+    def show_clock(self):
+        def alarms():
+            page = km.Page("Clock", actions=[km.IconButton("view-more-symbolic", "More", nothing)])
+            page.add(km.Section("Next alarm Mon 06:30, in 20 h 6 min"))
+            for when, what, on in (("06:30", "Weekdays, Work", True), ("07:00", "Sat, Sun", False),
+                                   ("11:45", "Sat 26 Dec, Lunch with Rina", True),
+                                   ("15:00", "Every day, Water the plants", False), ("22:00", "Sun to Thu, Bedtime", True)):
+                page.add(km.Card(km.SwitchRow(when, what, active=on)))
+            page.add(km.Label("Alarms ring even when the phone is asleep, on silent or Clock is paused.",
+                              "km-row-second", lines=4))
+            return page
+        self.set_tabs([("alarms", "Alarms"), ("world", "World clock"), ("timer", "Timer"), ("stopwatch", "Stopwatch")],
+                      {"alarms": alarms, "world": lambda: km.Page("World clock"), "timer": lambda: km.Page("Timer"),
+                       "stopwatch": lambda: km.Page("Stopwatch")})
+        self.set_fab("list-add-symbolic", "Add an alarm", nothing)
+
+    def show_files(self):
+        def rows(*items):
+            return km.Card(*[km.Row(name, second, icon=icon, icon_size=36, menu=self.show_sheet, on_activate=nothing)
+                             for name, second, icon in items])
+
+        def browse():
+            page = km.Page("Documents", subtitle="Phone storage", actions=[
+                km.IconButton("edit-find-symbolic", "Search", nothing),
+                km.IconButton("view-sort-descending-symbolic", "Sort and view", self.show_choose)],
+                top=km.Chips(["All", "Recent", "Photos", "Downloads", "SD card"], name="Places"))
+            page.add(rows(("Kite festival", "14 items, yesterday", "folder"), ("Work", "32 items, 18 Dec", "folder-documents"),
+                          ("Receipts", "8 items, 2 Dec", "folder")),
+                     km.Section("Files"),
+                     rows(("Flight booking.pdf", "240 KB, 10:02", "application-pdf"),
+                          ("Weekend plans.md", "2 KB, yesterday", "text-x-generic"),
+                          ("Budget 2027.ods", "18 KB, 16 Dec", "x-office-spreadsheet")),
+                     kiteui.card_box(self.meter(), 16))
+            return page
+        self.set_tabs([("home", "Home"), ("browse", "Browse"), ("shares", "Shares")],
+                      {"home": lambda: km.Page("Home"), "browse": browse, "shares": lambda: km.Page("Shares")}, "browse")
+
+    def show_settings(self):
+        page = km.Page("Settings", top=km.SearchField("Search settings"))
+        page.add(km.Card(km.Row("Alex Morgan", "Your account, administrator", icon=km.Avatar("Alex", 52),
+                                on_activate=nothing)))
+        for group in ((("Network", "network-wireless-symbolic", "Home Wi-Fi"), ("VPN", "network-vpn-symbolic", None),
+                       ("Bluetooth", "bluetooth-active-symbolic", "Buds Pro"), ("Printers", "printer-symbolic", None)),
+                      (("Display", "display-symbolic", None), ("Sound", "audio-speakers-symbolic", None),
+                       ("Notifications", "preferences-system-notifications-symbolic", None)),
+                      (("Battery", "battery-good-symbolic", "82 %, balanced"), ("Keyboard", "input-keyboard-symbolic", None)),
+                      (("About", "help-about-symbolic", "KiteOS 2026.12"),)):
+            page.add(km.Card(*[km.Row(t, icon=i, value=v, on_activate=self.show_page) for t, i, v in group]))
+        self.push(page)
+
+
+def main():
+    screen = sys.argv[1] if len(sys.argv) > 1 else ""
+    app = km.Application("org.kiteos.MobileGallery", lambda a: Gallery(a, screen), name="kite-mobile-gallery")
+    return app.run(sys.argv[:1])
+
+
+if __name__ == "__main__":
+    sys.exit(main())
