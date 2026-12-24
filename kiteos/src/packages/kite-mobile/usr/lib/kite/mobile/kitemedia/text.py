@@ -145,7 +145,10 @@ def window(Base, Doc, prefs, save_prefs, apply_zoom):       # noqa: N803 - class
             row.pack_start(self.undo_key, False, False, 0)
             row.pack_start(self.redo_key, False, False, 0)
             row.pack_start(where, True, True, 0)
-            row.pack_start(km.IconButton("format-indent-more-symbolic", "Indent", self.indent), False, False, 0)
+            tab = km.TextButton("Tab", self.indent)
+            kiteui.add_class(tab, "kk-speed")
+            km.set_name(tab, "Tab: indent")
+            row.pack_start(tab, False, False, 0)
             row.pack_start(km.IconButton("edit-find-symbolic", "Find", lambda: self.show_find(False)), False, False, 0)
             return row
 
