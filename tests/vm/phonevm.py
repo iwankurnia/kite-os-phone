@@ -26,6 +26,8 @@ ACCOUNT, PASSWORD = "sam", "kite"
 
 
 class VM:
+    running = None
+
     def __init__(self, folder, out, name, extra="", keyboard=False):
         self.out, self.name = out, name
         self.qmp_path = os.path.join(folder, name + ".qmp")
@@ -53,6 +55,7 @@ class VM:
             args += ["-device", "virtio-keyboard-pci"]
         self.process = subprocess.Popen(args, stdout=subprocess.DEVNULL,
                                         stderr=open(os.path.join(out, name + ".qemu.log"), "wb"))
+        VM.running = self
         self.qmp = self.connect(self.qmp_path)
         self.qmp_file = self.qmp.makefile("rb")
         self.qmp_file.readline()
@@ -74,7 +77,7 @@ class VM:
                     break
                 time.sleep(0.1)
         with open(os.path.join(self.out, self.name + ".qemu.log"), encoding="utf-8", errors="replace") as f:
-            raise SystemExit("QEMU did not start: " + f.read())
+            raise RuntimeError("QEMU did not start: " + f.read())
 
     # --------------------------------------------------------------- QMP --
     def command(self, name, **arguments):
@@ -363,6 +366,8 @@ def main():
             part(folder, out, r)
         except Exception as e:                      # noqa: BLE001 - the other parts still tell something
             r.check(part.__name__, False, "%s: %s" % (type(e).__name__, e))
+        if VM.running.process.poll() is None:
+            VM.running.kill()
         if part is second_start:
             r.check("the Android partitions are the same, byte for byte, after two starts", android_unchanged(folder))
     print("%d check(s) failed" % r.failed)

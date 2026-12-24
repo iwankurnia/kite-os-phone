@@ -48,7 +48,7 @@ After=systemd-udev-trigger.service local-fs.target
 [Service]
 TimeoutStartSec=infinity
 ExecStartPre=/bin/sh -c 'until [ -c /dev/hvc0 ]; do sleep 0.2; done'
-ExecStart=/bin/sh -c 'stty -F /dev/hvc0 raw -echo; exec /bin/bash </dev/hvc0 >/dev/hvc0 2>&1'
+ExecStart=/bin/sh -c 'stty -F /dev/hvc0 raw -echo; cat /dev/hvc0 | /bin/bash >/dev/hvc0 2>&1'
 Restart=always
 [Install]
 WantedBy=sysinit.target
