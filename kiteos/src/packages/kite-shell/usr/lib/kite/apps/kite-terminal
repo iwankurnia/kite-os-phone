@@ -54,7 +54,8 @@ def main(argv):
     PCRE2_MULTILINE = 0x00000400
     PCRE2_CASELESS = 0x00000008
 
-    state = {"prefs": termargs.load_prefs(), "windows": []}
+    phone = common.phone("terminal")        # a phone's screens over the same terminals
+    state = {"prefs": termargs.load_prefs(size=phone.FONT_SIZE if phone else termargs.DEFAULT_SIZE), "windows": []}
 
     def font_desc():
         return Pango.FontDescription("JetBrains Mono, Monospace %d" % state["prefs"]["font_size"])
@@ -252,6 +253,31 @@ def main(argv):
             # background colour and runs into it, as in Windows Terminal.
             self.model = kitetabs.TabList()
             self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE)
+            self._build()
+            self.apply_layer()
+            self.connect("key-press-event", self._key)
+
+            for name, func in (("new-tab", lambda *_: self.new_tab()),
+                               ("close-tab", lambda *_: self.close_tab(self.current())),
+                               ("copy", lambda *_: self.copy()),
+                               ("paste", lambda *_: self.paste()),
+                               ("find", lambda *_: self.current().show_find()),
+                               ("select-all", lambda *_: self.current().term.select_all()),
+                               ("zoom-in", lambda *_: self.zoom(1.1)),
+                               ("zoom-out", lambda *_: self.zoom(1 / 1.1)),
+                               ("zoom-reset", lambda *_: self.zoom(None)),
+                               ("next-tab", lambda *_: self.step_tab(1)),
+                               ("prev-tab", lambda *_: self.step_tab(-1))):
+                action = Gio.SimpleAction.new(name, None)
+                action.connect("activate", func)
+                self.add_action(action)
+            self.connect("delete-event", self._delete)
+            self.connect("destroy", lambda *_: state["windows"].remove(self) if self in state["windows"] else None)
+            state["windows"].append(self)
+
+        def _build(self):
+            """What is around the terminals (a phone builds its own:
+            kitemedia/terminal.py)."""
             self.add(self.pages)
             self.strip = kiteui.TitleTabs(new_tooltip="New tab (Ctrl+Shift+T)",
                                           close_tooltip="Close tab (Ctrl+Shift+W)")
@@ -278,26 +304,6 @@ def main(argv):
             tabs_and_menu.pack_start(self.strip, True, True, 0)
             tabs_and_menu.pack_start(kiteui.Squeezer(self.menu_button, Gtk.Box()), False, False, 0)
             self.set_title_tabs(tabs_and_menu)
-            self.apply_layer()
-            self.connect("key-press-event", self._key)
-
-            for name, func in (("new-tab", lambda *_: self.new_tab()),
-                               ("close-tab", lambda *_: self.close_tab(self.current())),
-                               ("copy", lambda *_: self.copy()),
-                               ("paste", lambda *_: self.paste()),
-                               ("find", lambda *_: self.current().show_find()),
-                               ("select-all", lambda *_: self.current().term.select_all()),
-                               ("zoom-in", lambda *_: self.zoom(1.1)),
-                               ("zoom-out", lambda *_: self.zoom(1 / 1.1)),
-                               ("zoom-reset", lambda *_: self.zoom(None)),
-                               ("next-tab", lambda *_: self.step_tab(1)),
-                               ("prev-tab", lambda *_: self.step_tab(-1))):
-                action = Gio.SimpleAction.new(name, None)
-                action.connect("activate", func)
-                self.add_action(action)
-            self.connect("delete-event", self._delete)
-            self.connect("destroy", lambda *_: state["windows"].remove(self) if self in state["windows"] else None)
-            state["windows"].append(self)
 
         # ---- prefs popover ----
         def _build_prefs(self):
@@ -549,6 +555,10 @@ def main(argv):
             menu.connect("selection-done", lambda m: GLib.idle_add(m.destroy))
             menu.show_all()
             menu.popup_at_pointer(event)
+
+    if phone:
+        Tab = phone.tab(Tab)
+        TermWindow = phone.window(TermWindow, state, termargs)
 
     class App(Gtk.Application):
         def __init__(self):

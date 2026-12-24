@@ -1,0 +1,6 @@
+run = kite-terminal -e sh /repo/tests/mobile/data/terminal.sh
+settle = 800
+variants = light
+step = tap New tab
+step = wait 700
+group = tools

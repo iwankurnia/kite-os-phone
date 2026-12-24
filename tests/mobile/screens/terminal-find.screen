@@ -1,0 +1,8 @@
+run = kite-terminal -e sh /repo/tests/mobile/data/terminal.sh
+settle = 800
+variants = light keyboard
+step = tap More
+step = tap Find
+step = type git
+step = wait 300
+group = tools

@@ -47,3 +47,15 @@ def test_no_page_of_ours_has_a_method_the_kit_hides():
                 found += ["%s.%s() is hidden by the kit's %s.%s" % (name, m, kind, m) for m in mine & fields[kind]]
                 found += ["%s.%s = hides the kit's %s.%s()" % (name, f, kind, f) for f in set_here & methods[kind]]
     assert looked > 15 and not found, "\n".join(found)
+
+
+def test_what_ctrl_and_alt_make_of_a_letter():
+    source = ast.parse(open(ROOT + "/kitemedia/terminal.py", encoding="utf-8").read())
+    body = [n for n in source.body if isinstance(n, ast.FunctionDef) and n.name == "controlled"]
+    space = {}
+    exec(compile(ast.Module(body, []), "terminal.py", "exec"), space)       # without GTK and VTE
+    controlled = space["controlled"]
+    assert controlled("c", True, False) == b"\x03" and controlled("C", True, False) == b"\x03"
+    assert controlled("[", True, False) == b"\x1b" and controlled(" ", True, False) == b"\x00"
+    assert controlled("b", False, True) == b"\x1bb" and controlled("d", True, True) == b"\x1b\x04"
+    assert controlled("é", False, False) == "é".encode() and controlled("?", True, False) == b"\x7f"

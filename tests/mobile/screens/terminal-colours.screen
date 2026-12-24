@@ -1,0 +1,9 @@
+run = kite-terminal -e sh /repo/tests/mobile/data/terminal.sh
+settle = 800
+variants = light dark
+step = tap More
+step = tap Text size and colours
+step = wait 300
+step = tap Light
+step = wait 300
+group = tools

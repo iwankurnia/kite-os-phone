@@ -1,0 +1,5 @@
+run = kite-terminal -e sh /repo/tests/mobile/data/terminal.sh
+settle = 800
+variants = light
+size = 740x360
+group = tools

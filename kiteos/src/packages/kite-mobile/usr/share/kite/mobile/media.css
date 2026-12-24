@@ -152,3 +152,14 @@ textview.kite-notes-editor { border: none; border-radius: 0; padding: 0; }
 
 /* ---- Text Editor ---- */
 .kk-row { min-height: 48px; padding: 4px; }
+
+/* ---- Terminal: its keys on its own colour, in light and in dark ---- */
+.km-window button.kk-term-key { min-height: 48px; min-width: 48px; padding: 0; border: none; border-radius: 8px; box-shadow: none;
+    background-image: none; background-color: alpha(white, 0.12); color: #ffffff; }
+.km-window button.kk-term-key label { font-size: 10.5pt; font-weight: 500; color: inherit; }
+.km-window button.kk-term-key:active { background-color: alpha(white, 0.24); }
+.km-window button.kk-term-key:checked { background-color: @kite_accent; color: @kite_on_accent; }
+.km-window .kk-term-light button.kk-term-key { background-color: alpha(black, 0.08); color: #1b1b1b; }
+.km-window .kk-term-light button.kk-term-key:active { background-color: alpha(black, 0.16); }
+.km-window .kk-term-light button.kk-term-key:checked { background-color: @kite_accent; color: @kite_on_accent; }
+.kk-term vte-terminal { padding: 8px 16px; }
