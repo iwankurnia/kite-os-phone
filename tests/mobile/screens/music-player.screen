@@ -1,0 +1,5 @@
+run = kite-music "$HOME/Music/The Lantern Choir"
+setup = python3 /repo/tests/mobile/data/media.py folders music
+settle = 2500
+variants = light dark text160 on-dark on-bright on-busy
+step = tap Ribbons in the Wind, The Lantern Choir

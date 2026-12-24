@@ -26,7 +26,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("PangoCairo", "1.0")
 import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
-from gi.repository import Gdk, GLib, Gtk, Pango, PangoCairo  # noqa: E402
+from gi.repository import Gdk, Gtk, Pango, PangoCairo  # noqa: E402
 
 from kitemobile import metrics  # noqa: E402
 
@@ -42,12 +42,15 @@ MORE = 56                       # the "..." at a row's end, as the kit's rows ha
 class Look:
     """What a row or a tile shows. PICTURE: a cairo surface (its device scale
     set) or None; FULL: it fills the square (a photo) and is not an icon;
-    BADGE: a short word on the picture ("0:42"); FAINT: drawn paler."""
-    __slots__ = ("title", "second", "picture", "full", "badge", "faint", "name")
+    BADGE: a short word on the picture ("0:42"); FAINT: drawn paler; MARKED:
+    the title in the accent (what plays now); SYMBOL: what stands in the
+    square while there is no picture (a cairo surface)."""
+    __slots__ = ("title", "second", "picture", "full", "badge", "faint", "name", "marked", "symbol")
 
-    def __init__(self, title, second="", picture=None, full=False, badge=None, faint=False, name=None):
+    def __init__(self, title, second="", picture=None, full=False, badge=None, faint=False, name=None, marked=False,
+                 symbol=None):
         self.title, self.second, self.picture = title, second, picture
-        self.full, self.badge, self.faint = full, badge, faint
+        self.full, self.badge, self.faint, self.marked, self.symbol = full, badge, faint, marked, symbol
         self.name = name or (", ".join(t for t in (title, second) if t))
 
 
@@ -85,19 +88,20 @@ class LongList(Gtk.Container):
     """See the module. SCROLLER is the page's Gtk.ScrolledWindow, around this
     list. ON_LONG(item): a long press; ON_MORE(item): the "..." at a row's end
     (rows only). KIND "rows", "photos" (square, COLUMNS side by side) or
-    "tiles" (a picture over its name). PICTURES False: rows of words only."""
+    "tiles" (a picture over its name, RATIO high; with a second line both
+    begin at the left). PICTURES False: rows of words only."""
     __gtype_name__ = "KiteMediaLongList"
     OVER = 220                  # px made ready past each end of the screen
     cells = heads = spare = spare_more = None
 
     def __init__(self, scroller, describe, on_tap, on_long=None, on_more=None, kind=ROWS, columns=3,
-                 more_name="More for %s", pictures=True):
+                 more_name="More for %s", pictures=True, ratio=0.72):
         super().__init__()
         self.set_has_window(False)
         self.describe, self.on_tap, self.on_long, self.on_more = describe, on_tap, on_long, on_more
         self.kind, self.columns, self.more_name = kind, columns, more_name
+        self.ratio = ratio                          # a tile's picture: its height to its width; 1: an album
         self.pictures = pictures                    # rows have a picture before their words
-        self.left = 0
         self.cells, self.heads = {}, {}             # (section, index) -> cell, section -> label
         self.more = {}                              # cell -> its button
         self.spare = []
@@ -140,29 +144,38 @@ class LongList(Gtk.Container):
         self._lay_out(self.width)
         self.queue_resize()
 
+    def _left(self):
+        """Where the first column begins (the pixel that three columns cannot share)."""
+        if self.kind == ROWS:
+            return 0
+        return space.even(self.width, self.columns, space.PHOTO_GAP if self.kind == PHOTOS else space.TILE_GAP)[0]
+
     def _cell_size(self, width):
         """(columns, cell width, cell height, step across, step down)"""
         if self.kind == ROWS:
-            self.left = 0
             return 1, width, self.row_h, width, self.row_h
         gap = space.PHOTO_GAP if self.kind == PHOTOS else space.TILE_GAP
-        self.left, side = space.even(width, self.columns, gap)
-        high = side if self.kind == PHOTOS else int(side * 0.72) + self.words_h
+        _left, side = space.even(width, self.columns, gap)
+        high = side if self.kind == PHOTOS else int(side * self.ratio) + self.words_h
         return self.columns, side, high, side + gap, high + gap
 
-    def _lay_out(self, width):
-        self.width = width
+    def _plan(self, width):
+        """([(top, first row, end) of each section], the whole height) at WIDTH."""
         columns, _w, high, _across, down = self._cell_size(max(1, width))
-        self.tops, y = [], 0
+        tops, y = [], 0
         for n, (title, items) in enumerate(self.sections):
             if n:
                 y += space.SECTION_GAP if title else space.CARD_GAP
             head = self.head_h if title else 0
             rows = -(-len(items) // columns)
             end = y + head + rows * down - (down - high)        # no gap under the last row
-            self.tops.append((y, y + head, end))
+            tops.append((y, y + head, end))
             y = end
-        self.total = int(math.ceil(y))
+        return tops, int(math.ceil(y))
+
+    def _lay_out(self, width):
+        self.width = width
+        self.tops, self.total = self._plan(width)
 
     def do_get_request_mode(self):
         return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
@@ -171,9 +184,9 @@ class LongList(Gtk.Container):
         return 1, 336
 
     def do_get_preferred_height_for_width(self, width):
-        if width != self.width:
-            self._lay_out(width)
-        return self.total, self.total
+        # GTK asks for widths that never come true: that must not change what is there
+        total = self.total if width == self.width else self._plan(width)[1]
+        return total, total
 
     def do_get_preferred_height(self):
         return self.do_get_preferred_height_for_width(self.width or 336)
@@ -207,7 +220,6 @@ class LongList(Gtk.Container):
         self.set_allocation(allocation)
         if allocation.width != self.width:
             self._lay_out(allocation.width)
-            GLib.idle_add(lambda: self.queue_resize() and False)
         self._fill(everything=True)
 
     # -- what is shown
@@ -308,7 +320,7 @@ class LongList(Gtk.Container):
         columns, w, h, across, down = self._cell_size(self.width)
         n, i = key
         body = self.tops[n][1]
-        x, y = self.left + (i % columns) * across, body + (i // columns) * down
+        x, y = self._left() + (i % columns) * across, body + (i // columns) * down
         rect = Gdk.Rectangle()
         area = self.get_allocation()
         rect.x, rect.y = area.x + int(x), area.y + int(y)
@@ -456,7 +468,9 @@ class LongList(Gtk.Container):
             made = []
             font = self.get_toplevel().get_style_context().get_font(Gtk.StateFlags.NORMAL)
             small = self.kind != ROWS
-            for size, weight in (((9.75 if small else 12), Pango.Weight.NORMAL), (9.75, Pango.Weight.NORMAL)):
+            words = small and bool(cell.look.second)        # an album: its name as a tab's words, the artist under it
+            for size, weight in ((10.5 if words else 9.75 if small else 12, Pango.Weight.MEDIUM if words else
+                                  Pango.Weight.NORMAL), (9.75, Pango.Weight.NORMAL)):
                 layout = cell.create_pango_layout("")
                 desc = font.copy()
                 desc.set_size(int(size * Pango.SCALE))
@@ -465,9 +479,11 @@ class LongList(Gtk.Container):
                 layout.set_ellipsize(Pango.EllipsizeMode.MIDDLE if not made else Pango.EllipsizeMode.END)
                 layout.set_wrap(Pango.WrapMode.WORD_CHAR)
                 made.append(layout)
-            if small:
+            if small and not cell.look.second:
                 made[0].set_alignment(Pango.Alignment.CENTER)
                 made[0].set_height(-2)
+            elif small:
+                made[0].set_ellipsize(Pango.EllipsizeMode.END)
             else:
                 made[0].set_height(-self.lines)
             made[0].set_text(cell.look.title, -1)
@@ -513,7 +529,7 @@ class LongList(Gtk.Container):
         th = title.get_pixel_size()[1]
         sh = second.get_pixel_size()[1] if look.second else 0
         y = (height - th - sh) / 2.0
-        r, g, b, a = self._colour("theme_fg_color")
+        r, g, b, a = self._colour("km_accent_words" if look.marked else "theme_fg_color")
         cr.set_source_rgba(r, g, b, a * (0.55 if look.faint else 1))
         cr.move_to(x, y)
         PangoCairo.show_layout(cr, title)
@@ -541,12 +557,18 @@ class LongList(Gtk.Container):
                 side = min(metrics.TILE, high - 2 * space.SMALL)
                 self._picture(cr, look, (width - side) / 2.0, (high - side) / 2.0, side, side, 0)
         if not photo:
-            title, _second = self._layouts(cell)
-            title.set_width(int((width - 2 * space.SMALL) * Pango.SCALE))
-            r, g, b, a = self._colour("theme_fg_color")
+            title, second = self._layouts(cell)
+            inside = 0 if look.second else space.SMALL
+            title.set_width(int((width - 2 * inside) * Pango.SCALE))
+            r, g, b, a = self._colour("km_accent_words" if look.marked else "theme_fg_color")
             cr.set_source_rgba(r, g, b, a * (0.55 if look.faint else 1))
-            cr.move_to(space.SMALL, high + space.SMALL)
+            cr.move_to(inside, high + space.HEAD_GAP if look.second else high + space.SMALL)
             PangoCairo.show_layout(cr, title)
+            if look.second:
+                second.set_width(int(width * Pango.SCALE))
+                cr.set_source_rgba(*self._colour("km_second"))
+                cr.move_to(0, high + space.HEAD_GAP + title.get_pixel_size()[1])
+                PangoCairo.show_layout(cr, second)
         if look.badge:
             self._badge(cell, cr, look.badge, width, high)
         if photo and state & Gtk.StateFlags.ACTIVE:
@@ -568,6 +590,11 @@ class LongList(Gtk.Container):
                 r, g, b, _a = self._colour("theme_fg_color")
                 cr.set_source_rgba(r, g, b, 0.08)
                 cr.paint()
+                if look.symbol is not None:
+                    k = look.symbol.get_device_scale()[0]
+                    cr.set_source_surface(look.symbol, x + (width - look.symbol.get_width() / k) / 2.0,
+                                          y + (height - look.symbol.get_height() / k) / 2.0)
+                    cr.paint()
                 cr.restore()
                 return
         surface = look.picture

@@ -1,4 +1,5 @@
 """Pieces of screens that several of these apps need and the kit does not have."""
+import cairo
 import kitemobile as km
 import kiteui
 from gi.repository import Gdk, Gio, Gtk
@@ -33,6 +34,34 @@ def icon_surface(gicon, size, scale=None):
                     continue
         _icons[key] = found
     return found
+
+
+def symbol_surface(widget, name, size, colour="km_second"):
+    """A one-colour symbol as a cairo surface, in the palette's COLOUR."""
+    scale = widget.get_scale_factor()
+    top = widget.get_toplevel()
+    found, rgba = (top if isinstance(top, Gtk.Window) else widget).get_style_context().lookup_color(colour)
+    key = (name, size, scale, rgba.to_string() if found else "")
+    if key not in _icons:
+        info = Gtk.IconTheme.get_default().lookup_icon_for_scale(name, size, scale, Gtk.IconLookupFlags.FORCE_SIZE)
+        surface = None
+        if info is not None:
+            pixbuf, _was = info.load_symbolic(rgba if found else Gdk.RGBA(0.5, 0.5, 0.5, 1), None, None, None)
+            surface = Gdk.cairo_surface_create_from_pixbuf(pixbuf, scale, None)
+        _icons[key] = surface
+    return _icons[key]
+
+
+def letter_surface(name, size=metrics.PICTURE, scale=3):
+    """A person's or band's first letter on their colour, as the kit's Avatar."""
+    key = ("letter", name, size, scale)
+    if key not in _icons:
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, size * scale, size * scale)
+        surface.set_device_scale(scale, scale)
+        km.Avatar(name, size)._draw(None, cairo.Context(surface))
+        surface.flush()
+        _icons[key] = surface
+    return _icons[key]
 
 
 class FootPage(km.Page):

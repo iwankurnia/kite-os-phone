@@ -279,6 +279,7 @@ class App:
             except OSError:
                 return False
         session.wait(connected, 20, "the program did not start")
+        self.socket.settimeout(25)              # a program that spins in its main loop answers nobody
         self.stream = self.socket.makefile("rwb")
 
     def ask(self, word, **data):

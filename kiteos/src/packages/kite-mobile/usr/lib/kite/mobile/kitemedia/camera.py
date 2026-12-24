@@ -160,7 +160,7 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             self.status.pack_start(self.status_label, False, False, 0)
             top.pack_start(self.status, False, False, 0)
             self.settings_button = round_button("emblem-system-symbolic", "Camera settings", self.show_settings, kind="kk-over")
-            self.light_button = round_button("kite-torch-off-symbolic" if self._has("kite-torch-off-symbolic") else
+            self.light_button = round_button("kite-torch-symbolic" if self._has("kite-torch-symbolic") else
                                              "weather-clear-symbolic", "Light: off", self.toggle_light, kind="kk-over")
             self.light_button.set_no_show_all(True)
             self.light_button.get_child().show()

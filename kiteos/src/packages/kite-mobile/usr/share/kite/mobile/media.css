@@ -102,3 +102,11 @@ button.kk-cam-thumb { border-radius: 8px; }
 .km-window .kk-cam-modes button.km-segment:checked label { color: #1b1b1b; }
 label.kk-cam-note { color: alpha(white, 0.8); }
 label.kk-cam-count { color: #ffffff; text-shadow: 0 0 2px alpha(black, 0.6), 0 2px 12px alpha(black, 0.5); }
+
+/* ---- players ---- */
+.km-window button.kk-play { min-width: 64px; min-height: 64px; border-radius: 32px; background-color: @kite_accent; color: @kite_on_accent; }
+.km-window button.kk-play:active { background-color: shade(@kite_accent, 0.88); }
+.km-window button.kk-play:active image { background-color: transparent; }
+.km-window button.kk-on { color: @km_accent_words; }
+.km-window button.kk-on image { background-color: @kite_accent_soft; }
+label.kk-figures { font-feature-settings: "tnum"; }
