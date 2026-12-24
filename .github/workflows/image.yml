@@ -108,7 +108,16 @@ jobs:
       - name: Is there a kernel?
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          [ -f "out/$DEVICE/Image" ] || echo "::warning::No finished kernel build in the cache: no boot image and no kernel package"
+          problem=
+          if [ ! -f "out/$DEVICE/Image" ]; then
+            problem="No finished kernel build in the cache: no boot image and no kernel package"
+          elif ! grep -qx "INPUTS=$(kernel/inputs.sh "$DEVICE")" "out/$DEVICE/source.txt"; then
+            problem="The kernel in the cache is older than its source here: let the Kernel workflow finish first"
+          fi
+          [ -z "$problem" ] || echo "::warning::$problem"
+          # An image that somebody will download holds the kernel of its commit
+          [ -z "$problem" ] || [ "$UPLOAD" != true ]
+        env: {UPLOAD: "${{ inputs.upload }}"}
       - name: The phone's packages
         run: image/build-packages.sh "$DEVICE"
       - name: Root file system
@@ -151,6 +160,9 @@ jobs:
         run: python3 tests/vm/pictures-to-log.py out/vm
       # Packed each time, so that it is known to work; kept only when asked for
       - name: Pack the images
+        # A push that changes the kernel, too, starts this before the new kernel
+        # is there: such an image is made for the test and never handed out
+        env: {KITE_OLD_KERNEL: "${{ !inputs.upload && '1' || '' }}"}
         run: |
           [ -f "$(echo out/image/"$DEVICE"*)/boot.img" ] || exit 0
           image/pack.sh "$DEVICE" ${{ inputs.dev && 'dev' || '' }}
