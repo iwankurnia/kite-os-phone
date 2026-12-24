@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] net: wireless: scsc: an access point could hang the driver
+ when we roam to it
+
+After each roam the driver searches the association response for admitted
+traffic streams. A RIC data element with a status other than zero made it
+"continue" with the same element for ever, holding the interface's mutex: no
+Wi-Fi and no network configuration until the reboot, by one element from an
+access point.
+
+Go on behind the element. And do not search at all when no stream was ever
+asked for: that takes a private command of Samsung's Android, so here it is
+always so. The same goes for ADDTS and DELTS action frames, whose fields were
+read without a length check.
+
+---
+diff --git a/drivers/net/wireless/scsc/cac.c b/drivers/net/wireless/scsc/cac.c
+index 884ca9b..5196c14 100755
+--- a/drivers/net/wireless/scsc/cac.c
++++ b/drivers/net/wireless/scsc/cac.c
+@@ -1231,6 +1231,10 @@ void cac_rx_wmm_action(struct slsi_dev *sdev, struct net_device *netdev, struct
+ 	if ((sdev == NULL) || (data == NULL) || (netdev == NULL) || (len == 0))
+ 		return;
+ 
++	/* never asked for a traffic stream: nothing to answer or to end */
++	if (!tspec_list)
++		return;
++
+ 	if (mgmt->u.action.action_code == WMM_ACTION_CODE_ADDTS_RESP) {
+ 		addts = (struct action_addts_rsp *)&mgmt->u.action;
+ 		cac_process_addts_rsp(sdev, netdev, addts, mgmt->u.action.wme_action.variable, len - sizeof(*addts) + 1);
+@@ -1381,12 +1385,12 @@ static int cac_get_rde_tspec_ie(struct slsi_dev *sdev, u8 *assoc_rsp_ie, int ass
+ 		ie = cfg80211_find_ie(WLAN_EID_RIC_DATA, ie, assoc_rsp_ie_len - (ie - assoc_rsp_ie));
+ 		if (!ie)
+ 			break;
+-		status = CAC_GET_LE16(&ie[4]);
+-		if (status != 0)
+-			continue;
+-
+-		tspec_count += ie[3]; /* TSPEC descriptor count */
+-		ie = ie + ie[1];
++		if (ie[1] >= 4) {
++			status = CAC_GET_LE16(&ie[4]);
++			if (status == 0)
++				tspec_count += ie[3]; /* TSPEC descriptor count */
++		}
++		ie = ie + 2 + ie[1];
+ 	}
+ 
+ 	/* limit WMM TSPEC count to TSID_MAX */
+@@ -1427,12 +1431,16 @@ void cac_update_roam_traffic_params(struct slsi_dev *sdev, struct net_device *de
+ 
+ 	SLSI_DBG3(sdev, SLSI_MLME, "\n");
+ 
++	/* never asked for a traffic stream: do not go through the response */
++	if (!tspec_list)
++		return;
++
+ 	/* Roamed to new AP. TSPEC admitted to previous AP are no more valid.
+ 	 * Set all TSPEC to not admitted
+ 	 */
+ 	cac_deactivate_tspecs(sdev);
+ 
+-	if (!peer) {
++	if (!peer || !peer->assoc_resp_ie) {
+ 		SLSI_ERR(sdev, "AP peer entry not found\n");
+ 		return;
+ 	}
