@@ -1,0 +1,40 @@
+name: Phone screens
+on:
+  push:
+    paths:
+      - 'tests/mobile/**'
+      - '.github/workflows/mobile.yml'
+  workflow_dispatch:
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read}
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: What the runner has
+        run: |
+          nproc; free -m; uname -r; ls -laR /dev/dri || true
+          sudo modprobe vkms || true; sudo modprobe vgem || true; ls -la /dev/dri || true
+          find /lib/modules/$(uname -r) -name 'vkms*' -o -name 'vgem*' -o -name 'hyperv_drm*'
+          lsmod | grep -i drm || true
+      - name: Image
+        run: |
+          cp kiteos/src/live/config/hooks/normal/0600-kite-layout-themes.hook.chroot tests/mobile/themes.hook
+          time docker build -q -t kite-mobile-ci tests/mobile
+          time docker save kite-mobile-ci | zstd -T0 -3 > /tmp/image.tar.zst; ls -la /tmp/image.tar.zst
+      - name: Wayfire starts
+        run: |
+          docker run --rm --privileged -v /dev/dri:/dev/dri kite-mobile-ci bash -c '
+          export XDG_RUNTIME_DIR=/tmp/run HOME=/tmp; mkdir -p -m 700 $XDG_RUNTIME_DIR
+          export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER_ALLOW_SOFTWARE=1 LIBGL_ALWAYS_SOFTWARE=1
+          printf "[core]\nplugins = ipc ipc-rules stipc\nxwayland = false\n[output:HEADLESS-1]\nmode = 1080x2220@60000\nscale = 3\n" > /tmp/wf.ini
+          ls /usr/lib/*/wayfire/ | tr "\n" " "
+          (timeout 15 wayfire -c /tmp/wf.ini > /tmp/wf.log 2>&1 &) ; sleep 6
+          export WAYLAND_DISPLAY=wayland-1; ls $XDG_RUNTIME_DIR; wlr-randr; time grim /tmp/a.png; ls -la /tmp/a.png; tail -40 /tmp/wf.log'
