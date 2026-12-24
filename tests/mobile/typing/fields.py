@@ -53,7 +53,7 @@ def gtk4():
         window = Gtk.ApplicationWindow(application=app, title="Fields", decorated=False)
         window.maximize()
         fixed = Gtk.Fixed()
-        window.set_child(fixed)
+        window.set_child(Gtk.ScrolledWindow(child=fixed))       # else it cannot get lower than its lowest field
         for name, y in (("first", 80), ("second", 580)):
             entry = Gtk.Entry()
             entry.set_size_request(300, 40)

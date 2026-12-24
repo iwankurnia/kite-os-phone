@@ -25,7 +25,7 @@ def check(what, good, more=""):
 class Phone:
     def __init__(self, out, name, xwayland=False):
         self.out, self.name = out, name
-        self.session = Session()
+        self.session = Session(xwayland=xwayland)
         self.session.settings("light", 1.0)
         if xwayland:
             answer = self.session.call("stipc/get_display")
@@ -177,10 +177,13 @@ def kit(out):
             phone.type(words, K.first_page(purpose), purpose)
             focus = [w["focus"] for w in app.tree()["windows"] if w["focus"]]
             top = session.keyboard_top()
-            check("kit: the field %s stays in sight" % name, focus and focus[0][1] > 60 and focus[0][1] + focus[0][3] <= top, (focus, top))
+            check("kit: the field %s stays in sight" % name, focus and focus[0][1] > 60 and focus[0][1] + focus[0][3] <= top - 12, (focus, top))
             phone.picture(name.lower())
-        session.tap(*app.find("Phone number"))
+        phone.type("\n", K.LETTERS, K.PASSWORD)      # Next: the field below, out of sight till now
         time.sleep(0.4)
+        focus = [w["focus"] for w in app.tree()["windows"] if w["focus"]]
+        top = session.keyboard_top()
+        check("kit: Next brings the next field into sight", focus and top and focus[0][1] + focus[0][3] <= top, (focus, top))
         phone.type("+62", K.PAD, K.PHONE)
         words = [w.get("text") for w in app.tree()["windows"][0]["widgets"] if w["type"] == "Entry"]
         check("kit: a telephone number gets the dial", "+62" in words, words)
@@ -237,10 +240,10 @@ def main():
     kit(out)
     toolkit(out, "GTK 3", "python3", program, "gtk3")
     toolkit(out, "GTK 4", "python3", program, "gtk4", GSK_RENDERER="cairo")
-    toolkit(out, "Qt 6", "python3", program, "qt6", QT_QPA_PLATFORM="wayland")
-    toolkit(out, "Qt 6 v3", "python3", program, "qt6", QT_QPA_PLATFORM="wayland",
+    toolkit(out, "Qt 6", "python3", program, "qt6", QT_QPA_PLATFORM="wayland", QT_WAYLAND_DISABLE_WINDOWDECORATION="1")
+    toolkit(out, "Qt 6 v3", "python3", program, "qt6", QT_QPA_PLATFORM="wayland", QT_WAYLAND_DISABLE_WINDOWDECORATION="1",
             QT_WAYLAND_TEXT_INPUT_PROTOCOL="zwp_text_input_manager_v3")
-    toolkit(out, "Qt 6 v1", "python3", program, "qt6", QT_QPA_PLATFORM="wayland",
+    toolkit(out, "Qt 6 v1", "python3", program, "qt6", QT_QPA_PLATFORM="wayland", QT_WAYLAND_DISABLE_WINDOWDECORATION="1",
             QT_WAYLAND_TEXT_INPUT_PROTOCOL="zwp_text_input_manager_v1", WAYLAND_DEBUG="client")
     x11(out)
     terminal(out)

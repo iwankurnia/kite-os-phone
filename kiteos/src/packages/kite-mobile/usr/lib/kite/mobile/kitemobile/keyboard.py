@@ -282,7 +282,9 @@ class Keys(Gtk.DrawingArea):
 
     def _redraw(self, finger):
         """Only the row of the key and the one over it."""
-        if isinstance(finger.spot, tuple):
+        if self.board is None:                  # another page or Shift: all of it is drawn anew
+            self.queue_draw()
+        elif isinstance(finger.spot, tuple):
             _key, _x, y, _w, h = self.board[finger.spot[0]][finger.spot[1]]
             self.queue_draw_area(0, max(0, int(y) - metrics.TARGET - 6), self.wide, int(h) + metrics.TARGET + 10)
         else:

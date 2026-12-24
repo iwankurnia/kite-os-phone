@@ -104,7 +104,7 @@ def make_look(look):
 class Session:
     """One headless Wayfire with a home and a runtime folder of its own."""
 
-    def __init__(self, width=WIDTH, height=HEIGHT, env=None):
+    def __init__(self, width=WIDTH, height=HEIGHT, env=None, xwayland=False):
         self.dir = tempfile.mkdtemp(prefix="kite-")
         self.home, run = os.path.join(self.dir, "home"), os.path.join(self.dir, "run")
         os.makedirs(self.home)
@@ -122,9 +122,9 @@ class Session:
         config = os.path.join(self.dir, "wayfire.ini")
         plugins = os.environ.get("WAYFIRE_PLUGINS", "place grid ipc ipc-rules stipc wm-actions input-method-v1 kite-keyboard")
         with open(config, "w", encoding="utf-8") as f:
-            f.write("[core]\nplugins = %s\nxwayland = false\npreferred_decoration_mode = client\n"
+            f.write("[core]\nplugins = %s\nxwayland = %s\npreferred_decoration_mode = client\n"
                     "[input]\ncursor_theme = none\n[place]\nmode = maximize\n"
-                    "[output:HEADLESS-1]\nmode = %dx%d@60000\nscale = %d\n" % (plugins, width, height, SCALE))
+                    "[output:HEADLESS-1]\nmode = %dx%d@60000\nscale = %d\n" % (plugins, "true" if xwayland else "false", width, height, SCALE))
         self.log = open(os.path.join(self.dir, "log"), "w+", encoding="utf-8", errors="replace")
         bus = subprocess.run(["dbus-daemon", "--session", "--fork", "--print-address=1", "--print-pid=1"], env=self.env,
                              stdout=subprocess.PIPE, text=True, check=True).stdout.split()

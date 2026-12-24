@@ -1406,6 +1406,11 @@ def _ask_lines(dialog, value, ok, placeholder):
     return result
 
 
+def tap_types(_widget):
+    """A tap anywhere on WIDGET means writing (a terminal's grid): on a phone it
+    brings the keyboard. Here the keyboard has a button in the tray."""
+
+
 def popup_menu(widget, event, items):
     """The KiteOS context menu at the pointer, as Files and Music show it.
     ITEMS: (label, callback, enabled[, icon name[, key hint]]) tuples, None

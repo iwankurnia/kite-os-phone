@@ -314,6 +314,12 @@ class Scroller(Gtk.ScrolledWindow):
         if child is not None:
             self.add(child)
 
+    def do_add(self, child):
+        Gtk.ScrolledWindow.do_add(self, child)
+        inner = self.get_child()
+        if isinstance(inner, Gtk.Viewport):     # GTK jumps until a new field just touches the edge; window.reveal goes further, softly
+            inner.set_focus_vadjustment(Gtk.Adjustment())
+
     def _refresh(self):
         if not self.refreshing:
             self.refreshing = True
