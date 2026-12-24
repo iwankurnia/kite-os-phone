@@ -1,0 +1,287 @@
+"""Numbers, words, vCards and the two files: no bus, no clock of its own."""
+import os
+import sqlite3
+import time
+
+import pytest
+from kitecalls import conf, contacts, emergency, numbers, store, texts, vcard
+
+
+# ---------------------------------------------------------------- numbers --
+@pytest.mark.parametrize("text", ["0812-0000-4417", "+62 812 0000 4417", "6281200004417", "0062 81200004417", "001 62 81200004417",
+                                  "+62 (0)812 0000 4417", "(0812) 0000.4417", "٠٨١٢٠٠٠٠٤٤١٧", "＋６２ ８１２ ００００ ４４１７"])
+def test_one_number_many_ways(text):
+    assert numbers.canonical(text, "ID") == "+6281200004417"
+    assert numbers.same(text, "081200004417", "ID")
+
+
+@pytest.mark.parametrize("text, region, full", [
+    ("9123 4567", "SG", "+6591234567"), ("07700 900123", "GB", "+447700900123"), ("(202) 555-0123", "US", "+12025550123"),
+    ("1 202 555 0123", "US", "+12025550123"), ("0412 345 678", "AU", "+61412345678"), ("06 5550123", "HU", "+365550123"),
+    ("1500", "ID", "1500"), ("112", "ID", "112"), ("*123#", "ID", "*123#"), ("Telkomsel", "ID", "TELKOMSEL"), ("5550123", "ID", "5550123"),
+    ("", "ID", ""), (None, "ID", "")])
+def test_canonical(text, region, full):
+    assert numbers.canonical(text, region) == full
+
+
+def test_different_numbers_stay_different():
+    assert not numbers.same("+6281200004417", "+6581200004417")         # another country
+    assert not numbers.same("081200004417", "081200004418")
+    assert not numbers.same("1500", "+6281200001500")
+    assert not numbers.same("BANK A", "BANK B")
+    assert not numbers.same("", "")  or numbers.canonical("") == ""
+
+
+def test_shown():
+    assert numbers.pretty("+6281200004417", "ID") == "0812 0000 4417"
+    assert numbers.pretty("+6281200004417", "SG") == "+62 812 0000 4417"
+    assert numbers.hidden("+6281200004417", "ID") == "0812 ···· 4417"
+    assert numbers.pretty("BANK KITE", "ID") == "BANK KITE"
+    assert all(numbers.pretty("+62812000044171"[:n], "ID") for n in range(2, 16))
+
+
+def test_dialable():
+    assert numbers.dialable("0812 0000-4417") == "081200004417"
+    assert numbers.dialable("Rina") == "" == numbers.dialable("") == numbers.dialable("+") == numbers.dialable("1" * 41)
+    assert numbers.is_code("*123#") and numbers.is_code("*#06#") and not numbers.is_code("*21") and not numbers.is_code("#")
+
+
+def test_emergency(monkeypatch):
+    monkeypatch.delenv("KITE_EMERGENCY_TEST", raising=False)
+    assert emergency.is_one("112", "ID") and emergency.is_one("112", None) and emergency.is_one("1 1 0", "ID")
+    assert emergency.is_one("199", "ID", ["199"]) and not emergency.is_one("199", "ID")
+    assert not emergency.is_one("0112", "ID") and not emergency.is_one("1121", "ID") and not emergency.is_one("+62112", "ID")
+    monkeypatch.setenv("KITE_EMERGENCY_TEST", "000999")
+    assert emergency.is_one("000999") and not emergency.is_one("112", "ID")
+
+
+# ------------------------------------------------------------------ texts --
+def test_parts():
+    assert texts.parts("") == (1, 160) and texts.parts("a" * 160) == (1, 0) and texts.parts("a" * 161)[0] == 2
+    assert texts.parts("€" * 80) == (1, 0) and texts.parts("é" * 160)[0] == 1
+    assert texts.parts("ş") == (1, 69) and texts.parts("😀" * 35) == (1, 0) and texts.parts("😀" * 36)[0] == 2
+    assert texts.plain_marks("It’s “fine” …") == "It's \"fine\" ..."
+    assert texts.plain_marks("It’s 😀") == "It’s 😀"            # it is long anyway: leave the good marks
+
+
+@pytest.mark.parametrize("text, code", [
+    ("Your code is 482913. Never share it.", "482913"), ("Kode OTP Anda: 4821", "4821"), ("G-123456 is your verification code", "123456"),
+    ("123 456 is your login code", "123456"), ("Kode verifikasi 8821, berlaku s/d 25/12/2026", "8821"),
+    ("You paid Rp 150000 at Kite Shop, code of the shop 77120", "77120"), ("Call me at 081200004417, code word kite", None),
+    ("Lunch at 1230?", None), ("Your package 88213345 is on its way", None), ("The code", None), ("", None),
+    ("Password: 99120. Rp150.000 due", "99120")])
+def test_code(text, code):
+    assert texts.code(text) == code
+
+
+def test_links():
+    assert [a for _s, _e, a in texts.links("See https://kite.example/a?b=1. Or kite.co.id/x, not me@kite.com!")] == [
+        "https://kite.example/a?b=1", "http://kite.co.id/x"]
+    assert texts.links("v1.2.3 at 10.30") == []
+    assert texts.host("https://bank.example@evil.example/login") == "evil.example"
+
+
+# ----------------------------------------------------------------- vCards --
+OLD_PHONE = """BEGIN:VCARD\r
+VERSION:2.1\r
+N;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:Le=C3=B3n;Am=C3=A9lie;;;\r
+TEL;CELL;PREF:0812-0000-4417\r
+TEL;WORK:021 5550123\r
+NOTE;ENCODING=QUOTED-PRINTABLE:one=0D=0A=\r
+two\r
+END:VCARD\r
+"""
+
+
+def test_vcard_of_an_old_phone():
+    one, = vcard.read(OLD_PHONE)
+    assert (one.name, one.phones) == ("Amélie León", [["Mobile", "0812-0000-4417"], ["Work", "021 5550123"]])
+    assert one.note == "one\ntwo"
+
+
+def test_vcard_there_and_back():
+    one = vcard.Person("Ayu, S.Kom; \\ x", [["Mobile", "+6281200004417"]], [["Work", "ayu@example.org"]], org="Kite, Ltd", note="a\nb" + "é" * 90,
+                       birthday="--05-17", groups=["Family", "A,B"], favourite=True, photo=b"\xff\xd8\xff" + bytes(range(256)))
+    one.extra = ["X-ANDROID-CUSTOM:something;1"]
+    text = vcard.write(one)
+    assert all(len(line.encode()) <= 75 for line in text.split("\r\n"))
+    two, = vcard.read(text)
+    for name in ("uid", "name", "phones", "emails", "org", "note", "birthday", "groups", "favourite", "photo", "extra"):
+        assert getattr(two, name) == getattr(one, name), name
+
+
+def test_vcard_rubbish():
+    assert vcard.read(b"\x00\xff\xfe" * 50) == [] == vcard.read("") == vcard.read("BEGIN:VCARD\nEND:VCARD")
+    assert vcard.read("BEGIN:VCARD\nFN:Half") == []
+    broken, = vcard.read("BEGIN:VCARD\nTEL\nFN:Ok\nPHOTO;ENCODING=b:%%%\nPHOTO;VALUE=uri:http://example.org/x.jpg\nBDAY:soon\nEND:VCARD")
+    assert broken.name == "Ok" and broken.photo == b"" and broken.birthday == ""
+
+
+# --------------------------------------------------------------- contacts --
+@pytest.fixture
+def people(tmp_path):
+    book = contacts.Contacts(str(tmp_path / "contacts.db"), "ID")
+    book.save_all([vcard.Person("Rina", [["Mobile", "0812-0000-4417"]], favourite=True), vcard.Person("Amélie León", [["Home", "+62 813 0000 1111"]]),
+                   vcard.Person("Dad", [["Mobile", "+62 811 0000 2222"], ["Work", "021 5550123"]], groups=["Family"]),
+                   vcard.Person("", [], [["Home", "x@example.org"]]), vcard.Person("7-Eleven", [["Main", "1500"]])])
+    return book
+
+
+def names(rows):
+    return [r["name"] for r in rows]
+
+
+def test_people(people):
+    assert names(people.rows()) == ["Amélie León", "Dad", "Rina", "x@example.org", "7-Eleven"]
+    assert people.who("+6281200004417")["name"] == "Rina" == people.who("081200004417")["name"]
+    assert people.who("0215550123")["label"] == "Work" and people.who("1500")["name"] == "7-Eleven"
+    assert people.who("+6581200004417") is None and people.who("") is None and people.who("1501") is None
+    assert names(people.search("leon")) == ["Amélie León"] == names(people.search("AME le")) == names(people.search("+62 813"))
+    assert names(people.search("0813")) == ["Amélie León"] == names(people.search("813 0000 1"))
+    assert people.search("%") == [] == people.search("zzz") == people.search(" ")
+    assert names(people.in_group("Family")) == ["Dad"] and people.groups() == [("Family", 1)]
+    assert oct(os.stat(people.file).st_mode & 0o777) == "0o600"
+
+
+def test_people_go_and_come_back(people):
+    uid = people.who("081200004417")["uid"]
+    people.delete([uid])
+    assert people.who("081200004417") is None and "Rina" not in names(people.rows()) and people.get(uid) is None
+    people.put_back([uid])
+    assert people.get(uid).favourite
+    people.delete([uid])
+    people.purge(older=-1)
+    people.put_back([uid])
+    assert people.get(uid) is None
+
+
+def test_import_twice_doubles_nobody(people):
+    text = "".join(vcard.write(p) for p in (vcard.Person("Rina", [["Mobile", "+62 812 0000 4417"], ["Work", "0217770000"]]),
+                                            vcard.Person("Budi", [["Mobile", "0855 0000 1"]])))
+    assert people.take_in(text) == (1, 1)
+    assert people.take_in(text) == (0, 0)
+    assert [n for _l, n in people.get(people.who("081200004417")["uid"]).phones] == ["0812-0000-4417", "0217770000"]
+    assert len(vcard.read(people.export())) == people.count() == 6
+
+
+def test_duplicates_and_merge(people):
+    people.save(vcard.Person("Dad mobile", [["Mobile", "0811 0000 2222"]], note="old phone"))
+    pair, = people.duplicates()
+    keep, gone = people.merge(pair)
+    assert keep.name == "Dad" and keep.note == "old phone" and len(gone) == 1 and people.duplicates() == []
+
+
+def test_another_sim_another_country(people):
+    people.set_region("SG")
+    assert people.who("+6281300001111")["name"] == "Amélie León"
+
+
+# ------------------------------------------------------------------ store --
+@pytest.fixture
+def book(tmp_path):
+    return store.Store(str(tmp_path / "phone.db"))
+
+
+def test_a_text_is_kept_once(book):
+    row, thread, new = book.add_in("+6281200004417", "Hi", 5, "1.7|/SMS/1")
+    assert new and book.add_in("+6281200004417", "Hi", 5, "1.7|/SMS/1") == (row, thread, False)
+    assert book.seen_before("081200004417", "Hi", 5, "1.9") == row and book.seen_before("081200004417", "Hi", 6, "1.9") is None
+    book.forgotten(row)
+    assert book.seen_before("081200004417", "Hi", 5, "1.9") is None     # the same words sent again are a new text
+    assert book.thread("0812 0000 4417") == thread
+    assert oct(os.stat(book.file).st_mode & 0o777) == "0o600"
+
+
+def test_part_then_whole(book):
+    row, thread, _ = book.add_in("BANK", "Part", None, "m|1", "part")
+    assert book.add_in("BANK", "The whole", None, "m|1") == (row, thread, True)
+    assert book.text(row)["text"] == "The whole" and book.text(row)["state"] == "in" and len(book.texts(thread)) == 1
+    assert [t["id"] for t in book.search("whole")] == [row] and book.search("part") == []
+
+
+def test_threads(book):
+    _r, a, _ = book.add_in("081200000001", "first", now=1000)
+    _r, b, _ = book.add_in("081200000002", "second", now=2000)
+    out, _t = book.add_out("081200000001", "answer", now=3000)
+    assert [t["id"] for t in book.threads()] == [a, b] and book.threads()[0]["snippet"] == "You: answer"
+    assert book.unread() == 2 and book.mark_read(a) == 1 and book.unread() == 1
+    book.set_draft(b, "half")
+    assert book.thread_row(b)["draft"] == "half" and book.waiting()[0]["id"] == out
+    ids = book.delete_thread(a)
+    assert [t["id"] for t in book.threads()] == [b]
+    book.put_back(ids)
+    assert len(book.threads()) == 2 and book.thread_row(a)["snippet"] == "You: answer"
+    book.set_draft(book.thread("081200000009"), "only a draft")
+    assert len(book.threads()) == 3
+
+
+def test_deleted_words_are_gone_from_the_file(book):
+    row, _t, _ = book.add_in("081200000001", "Xylophonsecret")
+    book.delete_texts([row])
+    book.purge(older=-1)
+    book.close()
+    with open(book.file, "rb") as f:
+        assert b"xylophonsecret" not in f.read().lower()
+
+
+def test_calls(book):
+    a = book.begin_call("081200000001", True, 1000)
+    b = book.begin_call("081200000001", False, 2000)
+    book.answer_call(b, 2500)
+    book.end_call(b, "out", now=9000)
+    assert [r["id"] for r in book.calls()] == [b]                       # what goes on is not in the log yet
+    assert book.close_calls() == [a] and book.call(a)["result"] == "missed" and len(book.missed()) == 1
+    assert book.see_calls() == 1 and book.missed() == []
+    book.block("0812-0000-0001")
+    assert book.is_blocked("+6281200000001") and not book.is_blocked("") and not book.is_blocked("+6281200000002")
+    book.block("+6281200000001", False)
+    assert not book.is_blocked("081200000001")
+
+
+def test_a_broken_file_is_put_aside(tmp_path):
+    file = tmp_path / "phone.db"
+    file.write_bytes(b"not a database" * 100)
+    book = store.Store(str(file))
+    assert book.broken and os.path.exists(book.broken) and book.add_in("1", "x")[2]
+
+
+def test_two_programs_at_once(book):
+    other = store.Store(book.file)
+    for i in range(20):
+        (book if i % 2 else other).add_in("0812000000%02d" % i, "x")
+    assert len(book.threads()) == 20 == len(other.threads())
+
+
+def test_fifty_thousand_texts(tmp_path):
+    """Sizes a phone has after years: every question a screen asks stays far under a frame here, and uses an index."""
+    book = store.Store(str(tmp_path / "phone.db"))
+    with book:
+        book.db.executemany("INSERT INTO threads(id, key, number, last) VALUES (?, ?, ?, ?)",
+                            [(i, "+62812%08d" % i, "+62812%08d" % i, i) for i in range(1, 501)])
+        book.db.executemany("INSERT INTO texts(thread, out, text, time, state) VALUES (?, ?, ?, ?, 'in')",
+                            [(1 + i % 500, i % 2, "kite number %d flies over the beach" % i, i) for i in range(50000)])
+    questions = {"threads": lambda: book.threads(), "texts": lambda: book.texts(7), "older": lambda: book.texts(7, before=(20000, 0)),
+                 "search": lambda: book.search("kite 4999"), "unread": lambda: book.unread(), "new": lambda: book.add_in("0812", "x")}
+    for name, ask in questions.items():
+        ask()
+        began = time.perf_counter()
+        ask()
+        took = time.perf_counter() - began
+        print("%s: %.1f ms" % (name, took * 1000))
+        assert took < 0.1, name
+    for sql in ("SELECT * FROM texts WHERE thread = 7 AND deleted IS NULL AND (time < 9 OR (time = 9 AND id < 9)) ORDER BY time DESC, id DESC LIMIT 5",
+                "SELECT count(*) FROM texts WHERE thread = 7 AND read = 0 AND deleted IS NULL"):
+        plan = " ".join(r[3] for r in book.db.execute("EXPLAIN QUERY PLAN " + sql))
+        assert "USING" in plan and "INDEX" in plan and "TEMP B-TREE" not in plan, plan
+
+
+def test_settings(tmp_path):
+    file = str(tmp_path / "phone.json")
+    conf.write_json(file, {"ring_mode": "loud", "ring_volume": 900, "vibrate": 1, "replies": ["", 7, "Soon"], "other": 1})
+    found = conf.load(file)
+    assert (found["ring_mode"], found["ring_volume"], found["vibrate"], found["replies"]) == ("ring", 100, True, ["Soon"])
+    found["ring_mode"] = "vibrate"
+    conf.save(found, file)
+    assert conf.load(file) == found
+    with pytest.raises(sqlite3.Error):
+        store.Store(str(tmp_path / "no" / "folder.db"))

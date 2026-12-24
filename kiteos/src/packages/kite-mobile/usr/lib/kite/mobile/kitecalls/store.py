@@ -1,0 +1,416 @@
+"""Calls and texts, in one SQLite file only the owner can read
+(~/.local/share/kite/phone/phone.db). The service and the screens open it side by
+side (WAL); whoever changes something says so over org.kiteos.Calls1.
+
+A text is written and synced to the flash before the modem is told to forget it.
+What is deleted can be undone for a while: it is marked first, and wiped (secure
+delete) by purge()."""
+import os
+import sqlite3
+import time
+
+from . import conf, numbers, texts
+
+VERSION = 1
+UNDO = 3600                     # what was deleted longer ago than this is wiped
+SCHEMA = """
+CREATE TABLE threads (
+    id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, number TEXT NOT NULL, draft TEXT NOT NULL DEFAULT '',
+    last INTEGER NOT NULL DEFAULT 0, snippet TEXT NOT NULL DEFAULT '', unread INTEGER NOT NULL DEFAULT 0,
+    muted INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX threads_last ON threads(last DESC);
+CREATE TABLE texts (
+    id INTEGER PRIMARY KEY, thread INTEGER NOT NULL REFERENCES threads(id), out INTEGER NOT NULL, text TEXT NOT NULL,
+    time INTEGER NOT NULL, sent INTEGER, state TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 1, reason TEXT,
+    modem TEXT, deleted INTEGER);
+CREATE INDEX texts_thread ON texts(thread, time DESC, id DESC) WHERE deleted IS NULL;
+CREATE INDEX texts_unread ON texts(thread) WHERE read = 0 AND deleted IS NULL;
+CREATE INDEX texts_open ON texts(state) WHERE state IN ('waiting', 'sending', 'part');
+CREATE INDEX texts_modem ON texts(modem) WHERE modem IS NOT NULL;
+CREATE INDEX texts_deleted ON texts(deleted) WHERE deleted IS NOT NULL;
+CREATE VIRTUAL TABLE words USING fts5(text, content='texts', content_rowid='id', tokenize="unicode61 remove_diacritics 2",
+    prefix='2 3');
+CREATE TRIGGER texts_in AFTER INSERT ON texts BEGIN INSERT INTO words(rowid, text) VALUES (new.id, new.text); END;
+CREATE TRIGGER texts_gone AFTER DELETE ON texts BEGIN
+    INSERT INTO words(words, rowid, text) VALUES ('delete', old.id, old.text); END;
+CREATE TRIGGER texts_new AFTER UPDATE OF text ON texts BEGIN
+    INSERT INTO words(words, rowid, text) VALUES ('delete', old.id, old.text);
+    INSERT INTO words(rowid, text) VALUES (new.id, new.text); END;
+CREATE TABLE calls (
+    id INTEGER PRIMARY KEY, key TEXT NOT NULL, number TEXT NOT NULL, incoming INTEGER NOT NULL, start INTEGER NOT NULL,
+    answered INTEGER, ended INTEGER, result TEXT NOT NULL, seen INTEGER NOT NULL DEFAULT 1, reason TEXT, deleted INTEGER);
+CREATE INDEX calls_start ON calls(start DESC) WHERE deleted IS NULL;
+CREATE INDEX calls_key ON calls(key, start DESC);
+CREATE INDEX calls_unseen ON calls(start) WHERE seen = 0 AND deleted IS NULL;
+CREATE TABLE blocked (key TEXT PRIMARY KEY, number TEXT NOT NULL, since INTEGER NOT NULL);
+CREATE TABLE reminders (id INTEGER PRIMARY KEY, number TEXT NOT NULL, due INTEGER NOT NULL);
+"""
+# a text: in, part (more of it to come); waiting, sending, sent, delivered, failed
+# a call: live (going on now), answered, missed, declined, blocked, out (answered), noanswer, failed
+
+
+def path():
+    return os.environ.get("KITE_PHONE_DB") or os.path.join(conf.data_dir(), "phone.db")
+
+
+def now_ms():
+    return int(time.time() * 1000)
+
+
+class Store:
+    def __init__(self, file=None, region=numbers.DEFAULT):
+        self.file, self.region = file or path(), region
+        self.db = None
+        self.broken = None              # where a file that could not be read was put
+        self.open()
+
+    def open(self):
+        old = os.umask(0o077)
+        try:
+            for attempt in range(2):
+                try:
+                    self._open()
+                    return
+                except sqlite3.OperationalError:
+                    raise
+                except sqlite3.DatabaseError:       # not a database any more: put it aside, never lose what comes now
+                    if attempt:
+                        raise
+                    self.close()
+                    self.broken = "%s.broken-%d" % (self.file, time.time())
+                    os.replace(self.file, self.broken)
+                    for end in ("-wal", "-shm"):
+                        if os.path.exists(self.file + end):
+                            os.replace(self.file + end, self.broken + end)
+        finally:
+            os.umask(old)
+
+    def _open(self):
+        db = self.db = sqlite3.connect(self.file, timeout=10, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA journal_mode = WAL")
+        db.execute("PRAGMA synchronous = FULL")         # a text the modem has forgotten must survive a flat battery
+        db.execute("PRAGMA secure_delete = ON")
+        db.execute("PRAGMA foreign_keys = ON")
+        db.execute("PRAGMA cache_size = -2048")
+        with self:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version == 0:
+                for statement in _statements(SCHEMA):
+                    db.execute(statement)
+                db.execute("PRAGMA user_version = %d" % VERSION)
+            elif version > VERSION:
+                raise RuntimeError("phone.db is from a newer KiteOS (%d)" % version)
+
+    def close(self):
+        if self.db is not None:
+            self.db.close()
+            self.db = None
+
+    # `with store:` is one change: all of it or nothing
+    def __enter__(self):
+        self.db.execute("BEGIN IMMEDIATE")
+        return self
+
+    def __exit__(self, kind, *_):
+        self.db.execute("ROLLBACK" if kind else "COMMIT")
+        return False
+
+    def key(self, number):
+        return numbers.canonical(number, self.region)
+
+    def _one(self, sql, *args):
+        return self.db.execute(sql, args).fetchone()
+
+    def _all(self, sql, *args):
+        return self.db.execute(sql, args).fetchall()
+
+    # ---------------------------------------------------- conversations --
+    def thread(self, number, make=True):
+        """The id of the conversation with NUMBER."""
+        key = self.key(number)
+        row = self._one("SELECT id FROM threads WHERE key = ?", key)
+        if row is None and key and numbers.is_number(number) and not key.startswith("+") and len(key) >= numbers.TAIL:
+            tail = key[-numbers.TAIL:]          # the same number with a country is there already
+            row = self._one("SELECT id FROM threads WHERE key LIKE ? AND substr(key, 1, 1) = '+'", "%" + tail)
+        if row is not None:
+            return row["id"]
+        if not make:
+            return None
+        return self.db.execute("INSERT INTO threads(key, number) VALUES (?, ?)", (key, number)).lastrowid
+
+    def thread_row(self, thread):
+        return self._one("SELECT * FROM threads WHERE id = ?", thread)
+
+    def threads(self, limit=60, before=None):
+        """The conversations with something in them, the newest first."""
+        return self._all("SELECT * FROM threads WHERE last > 0 AND last < ? ORDER BY last DESC, id DESC LIMIT ?",
+                         before if before is not None else 1 << 62, limit)
+
+    def _refresh(self, thread):
+        """What the list shows of a conversation, after a change in it."""
+        last = self._one("SELECT out, text, time FROM texts WHERE thread = ? AND deleted IS NULL "
+                         "ORDER BY time DESC, id DESC LIMIT 1", thread)
+        unread = self._one("SELECT count(*) FROM texts WHERE thread = ? AND read = 0 AND deleted IS NULL", thread)[0]
+        row = self.thread_row(thread)
+        when = max(last["time"] if last else 0, row["last"] if row["draft"] and not last else 0)
+        words = ("You: " if last["out"] else "") + texts.one_line(last["text"]) if last else ""
+        self.db.execute("UPDATE threads SET last = ?, snippet = ?, unread = ? WHERE id = ?", (when, words, unread, thread))
+
+    def set_draft(self, thread, draft):
+        with self:
+            row = self.thread_row(thread)
+            if row is not None and row["draft"] != draft:
+                self.db.execute("UPDATE threads SET draft = ?, last = CASE WHEN last = 0 AND ? <> '' THEN ? ELSE last END "
+                                "WHERE id = ?", (draft, draft, now_ms(), thread))
+                if not draft:
+                    self._refresh(thread)
+
+    # ------------------------------------------------------------- texts --
+    def add_in(self, number, text, sent=None, modem=None, state="in", read=False, now=None):
+        """A text that came. MODEM is its name at the modem: the same one twice
+        (the service started anew before the modem had forgotten it) is kept
+        once. -> (id, thread, new)"""
+        now = now_ms() if now is None else now
+        with self:
+            if modem:
+                old = self._one("SELECT id, thread, state, text FROM texts WHERE modem = ?", modem)
+                if old is not None:
+                    if old["state"] == "part" and state == "in":
+                        self.db.execute("UPDATE texts SET text = ?, state = 'in', time = ? WHERE id = ?", (text, now, old["id"]))
+                        self._refresh(old["thread"])
+                        return old["id"], old["thread"], True
+                    return old["id"], old["thread"], False
+            thread = self.thread(number)
+            row = self.db.execute("INSERT INTO texts(thread, out, text, time, sent, state, read, modem) VALUES (?, 0, ?, ?, ?, ?, ?, ?)",
+                                  (thread, text, now, sent, state, int(read), modem)).lastrowid
+            self._refresh(thread)
+        return row, thread, True
+
+    def seen_before(self, number, text, sent, modem_run):
+        """The text was stored from an earlier run of the modem's service, which
+        may still have it (its names are given out anew each time)."""
+        row = self._one("SELECT t.id FROM texts t JOIN threads h ON h.id = t.thread WHERE t.out = 0 AND t.modem IS NOT NULL "
+                        "AND t.modem NOT LIKE ? AND t.sent IS ? AND t.text = ? AND h.key = ?",
+                        modem_run + "%", sent, text, self.key(number))
+        return row["id"] if row else None
+
+    def forgotten(self, text_id):
+        """The modem no longer has this text."""
+        with self:
+            self.db.execute("UPDATE texts SET modem = NULL WHERE id = ? AND state <> 'part'", (text_id,))
+
+    def rename(self, text_id, modem):
+        with self:
+            self.db.execute("UPDATE texts SET modem = ? WHERE id = ?", (modem, text_id))
+
+    def add_out(self, number, text, now=None):
+        with self:
+            thread = self.thread(number)
+            row = self.db.execute("INSERT INTO texts(thread, out, text, time, state) VALUES (?, 1, ?, ?, 'waiting')",
+                                  (thread, text, now_ms() if now is None else now)).lastrowid
+            self.db.execute("UPDATE threads SET draft = '' WHERE id = ?", (thread,))
+            self._refresh(thread)
+        return row, thread
+
+    def set_state(self, text_id, state, reason=None):
+        with self:
+            self.db.execute("UPDATE texts SET state = ?, reason = ? WHERE id = ?", (state, reason, text_id))
+
+    def text(self, text_id):
+        return self._one("SELECT t.*, h.number AS number, h.key AS key FROM texts t JOIN threads h ON h.id = t.thread "
+                         "WHERE t.id = ?", text_id)
+
+    def waiting(self):
+        """Texts to send, the oldest first."""
+        return self._all("SELECT t.id, t.text, h.number AS number FROM texts t JOIN threads h ON h.id = t.thread "
+                         "WHERE t.state = 'waiting' AND t.deleted IS NULL ORDER BY t.id")
+
+    def interrupted(self):
+        """The service ended while these were on their way: whether they went is
+        not known, so they are not sent twice by themselves."""
+        with self:
+            self.db.execute("UPDATE texts SET state = 'failed', reason = 'interrupted' WHERE state = 'sending'")
+
+    def texts(self, thread, limit=60, before=None):
+        """The newest LIMIT texts (older than the row BEFORE = (time, id)), oldest first."""
+        when, last = before or (1 << 62, 1 << 62)
+        rows = self._all("SELECT * FROM texts WHERE thread = ? AND deleted IS NULL AND (time < ? OR (time = ? AND id < ?)) "
+                         "ORDER BY time DESC, id DESC LIMIT ?", thread, when, when, last, limit)
+        return rows[::-1]
+
+    def around(self, text_id, limit=60):
+        """As texts(), so that TEXT_ID is among them (a search result)."""
+        row = self.text(text_id)
+        newer = self._one("SELECT count(*) FROM texts WHERE thread = ? AND deleted IS NULL AND (time > ? OR (time = ? AND id > ?))",
+                          row["thread"], row["time"], row["time"], text_id)[0]
+        return self.texts(row["thread"], newer + limit)
+
+    def mark_read(self, thread):
+        with self:
+            changed = self.db.execute("UPDATE texts SET read = 1 WHERE thread = ? AND read = 0", (thread,)).rowcount
+            self.db.execute("UPDATE threads SET unread = 0 WHERE id = ?", (thread,))
+        return changed
+
+    def mark_unread(self, thread):
+        with self:
+            self.db.execute("UPDATE texts SET read = 0 WHERE id = (SELECT id FROM texts WHERE thread = ? AND out = 0 AND "
+                            "deleted IS NULL ORDER BY time DESC, id DESC LIMIT 1)", (thread,))
+            self._refresh(thread)
+
+    def unread(self):
+        return self._one("SELECT coalesce(sum(unread), 0) FROM threads")[0]
+
+    def delete_texts(self, ids, now=None):
+        """Undo: put_back(ids)."""
+        self._mark(ids, now_ms() if now is None else now)
+
+    def put_back(self, ids):
+        self._mark(ids, None)
+
+    def _mark(self, ids, value):
+        with self:
+            found = set()
+            for one in ids:
+                row = self._one("SELECT thread FROM texts WHERE id = ?", one)
+                if row:
+                    found.add(row["thread"])
+                    self.db.execute("UPDATE texts SET deleted = ? WHERE id = ?", (value, one))
+            for thread in found:
+                self._refresh(thread)
+
+    def delete_thread(self, thread):
+        """-> the ids for put_back."""
+        ids = [r["id"] for r in self._all("SELECT id FROM texts WHERE thread = ? AND deleted IS NULL", thread)]
+        with self:
+            self.db.execute("UPDATE texts SET deleted = ? WHERE thread = ? AND deleted IS NULL", (now_ms(), thread))
+            self.db.execute("UPDATE threads SET draft = '' WHERE id = ?", (thread,))
+            self._refresh(thread)
+        return ids
+
+    def purge(self, older=UNDO):
+        """Wipe what was deleted longer ago than OLDER seconds."""
+        limit = now_ms() - older * 1000
+        with self:
+            gone = self.db.execute("DELETE FROM texts WHERE deleted IS NOT NULL AND deleted <= ?", (limit,)).rowcount
+            gone += self.db.execute("DELETE FROM calls WHERE deleted IS NOT NULL AND deleted <= ?", (limit,)).rowcount
+            self.db.execute("DELETE FROM threads WHERE last = 0 AND draft = '' AND NOT EXISTS "
+                            "(SELECT 1 FROM texts WHERE thread = threads.id)")
+            if gone:                            # or the deleted words stay readable in the index's old pages
+                self.db.execute("INSERT INTO words(words) VALUES ('optimize')")
+        if gone:
+            self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        return gone
+
+    def search(self, query, limit=50):
+        """Texts with all words of QUERY (each may be the start of one), the newest first."""
+        wanted = " ".join('"%s"*' % w.replace('"', "") for w in query.split() if any(c.isalnum() for c in w))
+        if not wanted:
+            return []
+        return self._all("SELECT t.*, h.number AS number FROM texts t JOIN threads h ON h.id = t.thread WHERE t.id IN "
+                         "(SELECT rowid FROM words WHERE words MATCH ? ORDER BY rowid DESC LIMIT ?) AND t.deleted IS NULL "
+                         "ORDER BY t.time DESC", wanted, limit)
+
+    # ------------------------------------------------------------- calls --
+    def begin_call(self, number, incoming, now=None):
+        """Written as it starts, so that no end of the service can lose it."""
+        with self:
+            return self.db.execute("INSERT INTO calls(key, number, incoming, start, result) VALUES (?, ?, ?, ?, 'live')",
+                                   (self.key(number), number, int(incoming), now_ms() if now is None else now)).lastrowid
+
+    def answer_call(self, call, now=None):
+        with self:
+            self.db.execute("UPDATE calls SET answered = coalesce(answered, ?) WHERE id = ?",
+                            (now_ms() if now is None else now, call))
+
+    def number_call(self, call, number):
+        """The number came later than the ringing."""
+        with self:
+            self.db.execute("UPDATE calls SET number = ?, key = ? WHERE id = ?", (number, self.key(number), call))
+
+    def end_call(self, call, result, reason=None, now=None):
+        with self:
+            self.db.execute("UPDATE calls SET ended = ?, result = ?, reason = ?, seen = ? WHERE id = ?",
+                            (now_ms() if now is None else now, result, reason, int(result != "missed"), call))
+
+    def live_calls(self):
+        return self._all("SELECT * FROM calls WHERE result = 'live' ORDER BY id")
+
+    def close_calls(self, but=()):
+        """Calls the service did not see the end of. -> the missed ones among them"""
+        missed = []
+        for row in self.live_calls():
+            if row["id"] not in but:
+                result = "answered" if row["answered"] and row["incoming"] else "missed" if row["incoming"] else \
+                    "out" if row["answered"] else "failed"
+                self.end_call(row["id"], result, "interrupted")
+                missed += [row["id"]] if result == "missed" else []
+        return missed
+
+    def call(self, call):
+        return self._one("SELECT * FROM calls WHERE id = ?", call)
+
+    def calls(self, limit=60, before=None, missed=False, key=None):
+        sql = "SELECT * FROM calls WHERE deleted IS NULL AND result <> 'live' AND start < ?"
+        args = [before if before is not None else 1 << 62]
+        if missed:
+            sql += " AND result = 'missed'"
+        if key is not None:
+            sql += " AND key = ?"
+            args.append(key)
+        return self._all(sql + " ORDER BY start DESC, id DESC LIMIT ?", *args, limit)
+
+    def missed(self):
+        """Missed calls nobody has looked at."""
+        return self._all("SELECT * FROM calls WHERE seen = 0 AND deleted IS NULL ORDER BY start DESC")
+
+    def see_calls(self, key=None):
+        with self:
+            return self.db.execute("UPDATE calls SET seen = 1 WHERE seen = 0 AND (? IS NULL OR key = ?)", (key, key)).rowcount
+
+    def delete_calls(self, ids):
+        with self:
+            self.db.executemany("UPDATE calls SET deleted = ? WHERE id = ?", [(now_ms(), i) for i in ids])
+
+    def put_back_calls(self, ids):
+        with self:
+            self.db.executemany("UPDATE calls SET deleted = NULL WHERE id = ?", [(i,) for i in ids])
+
+    # ----------------------------------------------------------- blocked --
+    def block(self, number, on=True):
+        with self:
+            if on:
+                self.db.execute("INSERT OR REPLACE INTO blocked VALUES (?, ?, ?)", (self.key(number), number, now_ms()))
+            else:
+                for row in self._all("SELECT key FROM blocked"):
+                    if numbers.same(row["key"], number, self.region):
+                        self.db.execute("DELETE FROM blocked WHERE key = ?", (row["key"],))
+
+    def is_blocked(self, number):
+        return bool(number) and any(numbers.same(r["key"], number, self.region) for r in self._all("SELECT key FROM blocked"))
+
+    def blocked(self):
+        return self._all("SELECT * FROM blocked ORDER BY since DESC")
+
+    # --------------------------------------------------------- reminders --
+    def remind(self, number, due):
+        with self:
+            return self.db.execute("INSERT INTO reminders(number, due) VALUES (?, ?)", (number, int(due))).lastrowid
+
+    def reminders(self):
+        return self._all("SELECT * FROM reminders ORDER BY due")
+
+    def reminded(self, reminder):
+        with self:
+            self.db.execute("DELETE FROM reminders WHERE id = ?", (reminder,))
+
+
+def _statements(script):
+    """The statements of SCRIPT (executescript would end our transaction)."""
+    out, part = [], ""
+    for line in script.splitlines():
+        part += line + "\n"
+        if sqlite3.complete_statement(part):
+            out.append(part)
+            part = ""
+    return out
