@@ -225,6 +225,13 @@ def go(r):
     time.sleep(.5)
     print("\n".join(line for line in s.log_text().splitlines() if line.startswith("called:")), flush=True)
     r.check("nothing wakes it", wakes < 20, str(wakes))
+    if wakes >= 20:
+        try:
+            seen = subprocess.run(["timeout", "6", "strace", "-f", "-r", "-yy", "-s", "160", "-p", str(r.pid())], stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.PIPE, text=True, env=dict(s.env, LD_PRELOAD="")).stderr
+            print("what it does in six seconds:\n" + "\n".join(v[:300] for v in seen.splitlines()[:70]), flush=True)
+        except OSError as e:
+            print("no strace:", e)
     r.check("the shell still runs", r.shell.poll() is None)
     r.check("under 120 MB", r.memory()["Pss"] < 120, str(r.memory()))
 

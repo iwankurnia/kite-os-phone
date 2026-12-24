@@ -44,6 +44,10 @@ jobs:
             meson setup /tmp/b /tmp/src --buildtype=release >/plugin/meson.log 2>&1 || { tail -30 /plugin/meson.log; exit 1; }
             ninja -C /tmp/b libkite-mobile-motion.so >/plugin/build.log 2>&1 || { grep -A6 error /plugin/build.log | head -80; exit 1; }
             cp /tmp/b/libkite-mobile-motion.so /repo/kiteos/src/compositor/kite-wayfire/metadata/kite-mobile-motion.xml /plugin/'
+      - name: Something to look at sleepers with
+        run: |
+          printf 'FROM kite-motion-ci\nRUN apt-get update -q && apt-get install -y -q strace\n' | docker build -q -t kite-motion-ci -
+          sudo sysctl -q kernel.yama.ptrace_scope=0
       - run: sudo modprobe vkms; ls /dev/dri
       - name: Together
         run: |
