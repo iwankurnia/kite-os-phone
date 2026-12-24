@@ -26,8 +26,6 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends gcc-aarch64-linux-gnu ccache \
             bc bison flex libssl-dev libelf-dev cpio kmod xz-utils shellcheck mkbootimg
-      - name: Scripts
-        run: shellcheck kernel/*.sh
       - uses: actions/cache@v4
         with:
           path: .ccache
@@ -43,6 +41,9 @@ jobs:
         run: |
           : | cpio -o -H newc 2>/dev/null | gzip -9 > /tmp/empty.cpio.gz
           kernel/make-boot.sh "$DEVICE" /tmp/empty.cpio.gz "out/$DEVICE/boot-empty.img"
+      - name: Scripts
+        if: always()
+        run: shellcheck kernel/*.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -20,8 +20,9 @@ MAKE=(make -C "$K" -j"${JOBS:-$(nproc)}" CC="${CC:-${CROSS_COMPILE}gcc}")
 "${MAKE[@]}" -s allnoconfig KCONFIG_ALLCONFIG=kite.config
 mkdir -p "$OUT"
 cp "$K/.config" "$OUT/config"
-"$T/kernel/check-config.py" "$K/kite.config" "$K/.config" | tee "$OUT/config-check.txt" \
-	|| [ "${CONFIG_STRICT:-1}" = 0 ]
+# A dropped option fails the build, but only at the end: one run shows it all
+config_ok=1
+"$T/kernel/check-config.py" "$K/kite.config" "$K/.config" | tee "$OUT/config-check.txt" || config_ok=0
 "${MAKE[@]}" Image modules "$DTB.dtb" 2> >(tee "$OUT/warnings.txt" >&2)
 rm -rf "$OUT/modules"
 "${MAKE[@]}" -s modules_install INSTALL_MOD_PATH="$OUT/modules" INSTALL_MOD_STRIP=1
@@ -30,3 +31,7 @@ cp "$K/arch/arm64/boot/Image" "$K/System.map" "$OUT/"
 cp "$K/arch/arm64/boot/dts/$DTB.dtb" "$OUT/device.dtb"
 "${CROSS_COMPILE}size" "$K/vmlinux" | tee "$OUT/size.txt"
 ls -l "$OUT"
+if [ "$config_ok" = 0 ] && [ "${CONFIG_STRICT:-1}" != 0 ]; then
+	echo "build: options were dropped, see config-check.txt" >&2
+	exit 1
+fi

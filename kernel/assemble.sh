@@ -87,8 +87,9 @@ for f in "$D"/dts/*.dtsi; do
 done
 
 # One fragment from all layers; the later layer wins. EXTRA_CONFIG: more
-# fragments, e.g. kernel/config/debug.config
-# shellcheck disable=SC2086
-cat "${CONFIGS[@]}" ${EXTRA_CONFIG:-} > "$K/kite.config"
-printf '%s\n' "${CONFIGS[@]#"$T"/}" ${EXTRA_CONFIG:-} > "$K/kite.config.layers"
+# fragments, separated by spaces, e.g. kernel/config/debug.config
+read -ra extra <<< "${EXTRA_CONFIG:-}"
+CONFIGS+=("${extra[@]}")
+cat "${CONFIGS[@]}" > "$K/kite.config"
+printf '%s\n' "${CONFIGS[@]#"$T"/}" > "$K/kite.config.layers"
 echo "$K"
