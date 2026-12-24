@@ -189,7 +189,7 @@ class Gallery(km.PhoneWindow):
             row.hide()
             self.snack("Conversation deleted", undo=lambda: (row.reset(), row.show()))
         row = km.SwipeRow(content, left=("edit-delete-symbolic", "Delete", gone, True),
-                          right=("mail-archive-symbolic", "Archive", gone))
+                          right=("mail-archive-symbolic", "Archive", gone), lead=km.PICTURE)
         row.get_style_context().add_class("km-picture")
         return km.set_name(row, "%s, %s" % (name, text))
 

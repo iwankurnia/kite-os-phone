@@ -113,8 +113,10 @@ class Column(Gtk.Box):
                 above = 0
             elif isinstance(self.last, _SectionName):
                 above = metrics.SMALL
-            else:
-                above = metrics.WIDE if section else metrics.GAP
+            elif section:
+                above = metrics.WIDE
+            else:                               # a field has its name over it: more room round it than in it
+                above = metrics.MARGIN if isinstance(child, Field) or isinstance(self.last, Field) else metrics.GAP
             child.set_margin_top(child.get_margin_top() + above)
             if not getattr(child, "kite_bleeds", False):
                 child.set_margin_start(child.get_margin_start() + self.margin)
@@ -263,10 +265,12 @@ class SwipeRow(Gtk.ListBoxRow):
     LEFT is done by a swipe to the left. Past a third of the row (or thrown
     that way) it is done; else the row comes back. A swipe is never the only
     way: the same action is in the row's menu. Do it at once and offer Undo
-    (window.snack), never ask."""
+    (window.snack), never ask. LEAD is the width of the picture its words come
+    after, for the line between rows."""
 
-    def __init__(self, content, left=None, right=None):
+    def __init__(self, content, left=None, right=None, lead=0):
         super().__init__()
+        self.lead_size = lead
         self.actions = {-1: left, 1: right}
         back = Gtk.Box()
         self.sides = {}
@@ -299,6 +303,9 @@ class SwipeRow(Gtk.ListBoxRow):
         drag.connect("drag-end", self._end)
         drag.connect("cancel", lambda *_: self._settle(0))
         self.slide.kite_takes_drag = Gtk.Orientation.HORIZONTAL
+
+    def set_lead(self, _size):
+        """What is in the row is the app's."""
 
     def _begin(self, *_):
         if self._stop:
@@ -394,6 +401,7 @@ class Row(Gtk.ListBoxRow):
             image = icon_image(icon, max(icon_size, metrics.ICON)) if isinstance(icon, str) else icon
             image.set_valign(Gtk.Align.CENTER)
             image.set_halign(Gtk.Align.CENTER)
+            image.show()                        # a hidden widget says it is 0 wide
             self.lead_size = max(image.get_preferred_width()[1], metrics.ICON)
             self.lead.pack_start(image, True, True, 0)
             if self.lead_size >= metrics.PICTURE:

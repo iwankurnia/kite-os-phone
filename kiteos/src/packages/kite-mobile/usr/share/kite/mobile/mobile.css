@@ -130,7 +130,7 @@ button.km-fab {
     min-height: 56px; min-width: 56px; padding: 0;
     border: 4px solid transparent; border-radius: 32px; background-clip: padding-box;
     background-image: none; background-color: @kite_accent; color: @kite_on_accent;
-    box-shadow: inset 0 0 0 1px alpha(white, 0.24), 0 2px 8px -3px alpha(black, 0.28);
+    box-shadow: inset 0 0 0 1px alpha(white, 0.24);
 }
 button.km-fab:active { background-color: shade(@kite_accent, 0.86); }
 

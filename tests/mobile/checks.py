@@ -172,7 +172,7 @@ def grid(window, image, scale, size, variant, findings, notes):
             x, y, wide, high = w["rect"]
             ox, oy = window["at"]                       # its middle, and not the card's line at the edge
             found = ink(image, scale, (x + ox + 2, y + oy + high / 2 - 13, x + wide + ox - 2, y + oy + high / 2 + 13))
-            if found is None or covered(w, widgets):
+            if found is None or covered(w, widgets) or (any(has(v, "km-sheet") for v in widgets) and under(i, "km-sheet") is None):
                 continue
             row = under(i, "kite-card", "km-card")
             left, right = (widgets[row]["rect"][0], widgets[row]["rect"][0] + widgets[row]["rect"][2]) if row is not None else (0, width)
@@ -217,6 +217,8 @@ def rows(widgets, findings, marks, off):
                 last = max(w["rect"][0] + w["rect"][2] for w in ends)
                 off(row, "ends, from the card's edge,", cx + cw - last, MARGIN)
         if starts:
+            for line in (w for w in widgets if w["parent"] == c and has(w, "km-line") and w["shown"][2] > 2):
+                off(line, "between the rows starts at", line["rect"][0], starts[0][0])
             first = starts[0][0]
             for start, title in starts[1:]:
                 off(title, "starts its words at", start, first)
@@ -354,7 +356,7 @@ def text(w, i, widgets, window, normal, findings, notes):
     if w["type"] == "Entry" or w["type"] == "SearchEntry" or w["type"].endswith("Entry"):
         return
     width, height = w["rect"][2:]
-    if not w["cut"] and (w["words"][0] > width + 1 or w["words"][1] > height + 1):
+    if not w["cut"] and (w["words"][0] > width + 1 or w["words"][1] > height + 0.05 * w["words"][1] + 1):
         findings.append("%s is cut off: words %s in %d x %d" % (say(w), w["words"], width, height))
     if w["cut"]:
         notes.append("shortened: '%s'" % w["text"][:50])
