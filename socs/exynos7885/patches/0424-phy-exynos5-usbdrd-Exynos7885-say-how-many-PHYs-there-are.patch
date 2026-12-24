@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] phy: exynos5-usbdrd: Exynos7885: say how many PHYs there are
+
+The patch that added the Exynos7885 comes from a kernel in which every chip
+had the same number of PHYs. Since then the driver data holds it, n_phy_cfg,
+and the entry for this chip did not: it was zero. The probe then registers a
+provider without a single PHY and exynos5_usbdrd_phy_xlate() refuses the one
+the USB controller asks for with a warning and -ENODEV. So no USB at all: no
+network over the cable, no serial console over the cable, no adb.
+
+---
+diff --git a/drivers/phy/samsung/phy-exynos5-usbdrd.c b/drivers/phy/samsung/phy-exynos5-usbdrd.c
+index 6ba718e..fa0319b 100644
+--- a/drivers/phy/samsung/phy-exynos5-usbdrd.c
++++ b/drivers/phy/samsung/phy-exynos5-usbdrd.c
+@@ -2142,6 +2142,7 @@ static const struct exynos5_usbdrd_phy_tuning *exynos7885_tunes[PTS_MAX] = {
+ 
+ static const struct exynos5_usbdrd_phy_drvdata exynos7885_usbdrd_phy = {
+ 	.phy_cfg		= phy_cfg_exynos850,
++	.n_phy_cfg		= ARRAY_SIZE(phy_cfg_exynos850),
+ 	.phy_tunes		= exynos7885_tunes,
+ 	.phy_ops		= &exynos850_usbdrd_phy_ops,
+ 	.pmu_offset_usbdrd0_phy	= EXYNOS7885_USBDRD_PHY_CONTROL,

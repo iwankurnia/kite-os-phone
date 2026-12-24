@@ -40,6 +40,27 @@ app adapted to it, as designed (`docs/design`), with good UX and good animation.
 - Every page has its empty, loading, offline and failed state, in plain words with one next step.
 - Everything has an accessible name; the order of focus follows the page.
 
+## Keyboard
+The owner, 25 December 2026: it opens by itself on text input. The base is KiteOS's own `kite-osk`, which already follows the
+focus of text fields through the compositor.
+- **Tapping a text field opens it, every time, in every app**: KiteOS's, the browser's pages, Terminal, Flatpaks, Qt and X11 programs,
+  password questions, the lock screen, first start. Tapping a field that already has the focus, with the keyboard closed,
+  opens it again. An app where it cannot work gets a keyboard button on the gesture bar instead of nothing.
+- **Not by itself without a tap**, except on a page whose one purpose is typing (search, a new message, a PIN or password): then it
+  is there as the page arrives. A page that merely puts the focus somewhere does not make it jump up; coming back to an app
+  shows it again if it was up when the app was left.
+- **It goes** with Back (first Back closes only the keyboard), with a drag down on it, on Send or Done where that ends the typing, and
+  when no text field has the focus any more. Moving from field to field never makes it close and open.
+- **The right keys for the field:** numbers for numbers, a dial for telephone numbers, `@` and `.` for mail, `/` and `.com` for
+  addresses, a PIN pad for PINs; Enter says what it does (Next, Search, Go, Send, Done). Passwords: no suggestions, nothing is
+  remembered, the letter shows for a moment.
+- **Nothing is covered:** the page makes room in the same movement, the field with the cursor and the main action stay in sight,
+  long text scrolls to the cursor.
+- It appears within 100 ms and moves with the page as one, by the compositor. It stays ready in memory; closed, it costs no wake-ups.
+- A connected Bluetooth or USB keyboard keeps it closed; a button brings it up all the same.
+- Keys: at 360 wide a key is 6 mm across, less than a thumb needs, so touches are matched to the likeliest key, a second finger
+  completes the first key [8], and the pressed key shows above the finger.
+
 ## Gestures (the compositor owns the edges)
 | Gesture | Does |
 |---|---|

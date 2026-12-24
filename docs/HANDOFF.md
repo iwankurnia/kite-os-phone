@@ -10,7 +10,8 @@ and nobody has touched it yet.** Build scripts and CI work (about a minute with 
 | Video decoding, GNSS transport | `wip/video` | merged, off until tried; `VIDEO.md`, `GPS.md` |
 | Modem | `wip/modem` | merged, not enabled until tried; `MODEM.md`. Calls need 2G: there is no free VoLTE for it |
 | Power, sleep, screen, small configuration | `wip/power` | merged, deep states off; `POWER.md`. Image 16.7 MB instead of 30.2 |
-| Independent review: damage, Wi-Fi and modem security | `wip/review` | first round merged, `SECURITY-REVIEW.md`: read "Before the first start". Second round on what was not read |
+| Independent review: damage, Wi-Fi and modem security | `wip/review` | two rounds merged, `SECURITY-REVIEW.md`: read "Before the first start" |
+| Sensors (rotation, light, proximity): a new driver for the hub; open points of the review | `wip/sensors` | running |
 | Image, flashing tools, `PREPARE-PHONE.md` | `wip/image` | packages and root file system build; QEMU test open |
 
 **The phone's own shell and apps** (owner, 25 December: not KiteOS's as they are, good UX and animation, with research):
