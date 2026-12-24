@@ -1,0 +1,271 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] ASoC: samsung: abox: the modem's voice area, for calls
+
+Call sound runs on the DSP: the modem's voice software (VSS) is executed by
+ABOX out of memory the modem's loader fills. The port had stubbed that out,
+its tablet has no modem, and started the DSP with vss=0: "Skip VSS task init"
+in the firmware. The area comes from the device tree and is mapped before the
+DSP boots, as in Samsung's probe; three calls for the modem driver replace the
+4.4 shm_ipc and modem notifier interfaces. snd_soc_abox.vss=0 on the command
+line gives the old behaviour.
+---
+--- a/include/sound/samsung/abox_modem.h
++++ b/include/sound/samsung/abox_modem.h
+@@ -0,0 +1,37 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * What the modem driver has to tell the ABOX sound driver.
++ *
++ * Call sound does not pass through Linux. The modem's voice software ("VSS",
++ * part of the modem image) runs on the ABOX DSP: the modem's loader puts it
++ * into memory behind the modem's own, the DSP runs it from there, and the
++ * samples stay between modem, DSP and codec.
++ *
++ * In the order of a modem start:
++ *   1. abox_modem_voice_area(): where the loader has to put the "VSS" part of
++ *      the image. The size is the area's; the part may be smaller.
++ *   2. abox_modem_reset(): before the modem is let go, each time.
++ *   3. abox_modem_online(): when the modem has come up (Samsung's
++ *      MODEM_EVENT_ONLINE).
++ * -EPROBE_DEFER: the sound driver is not there yet; -ENODEV: no voice area.
++ */
++#ifndef __SOUND_SAMSUNG_ABOX_MODEM_H
++#define __SOUND_SAMSUNG_ABOX_MODEM_H
++
++#include <linux/errno.h>
++#include <linux/types.h>
++
++#if IS_BUILTIN(CONFIG_SND_SOC_SAMSUNG_ABOX)
++int abox_modem_voice_area(phys_addr_t *base, size_t *size);
++int abox_modem_reset(void);
++int abox_modem_online(void);
++#else
++static inline int abox_modem_voice_area(phys_addr_t *base, size_t *size)
++{
++	return -ENODEV;
++}
++static inline int abox_modem_reset(void) { return -ENODEV; }
++static inline int abox_modem_online(void) { return -ENODEV; }
++#endif
++
++#endif
+--- a/sound/soc/samsung/abox/abox.c
++++ b/sound/soc/samsung/abox/abox.c
+@@ -25,7 +25,8 @@
+ #include <linux/delay.h>
+ #include <linux/suspend.h>
+ #include <linux/shm_ipc.h>
+-#include <linux/modem_notifier.h>
++#include <linux/of_address.h>
++#include <sound/samsung/abox_modem.h>
+ 
+ #include <sound/soc.h>
+ #include <sound/soc-dapm.h>
+@@ -101,6 +102,10 @@
+ 	return p_abox_data;
+ }
+ 
++static bool abox_vss = true;
++module_param_named(vss, abox_vss, bool, 0444);
++MODULE_PARM_DESC(vss, "voice task of the DSP, for calls (default on where the modem has a voice area)");
++
+ bool abox_is_bt_probed(void)
+ {
+ 	return p_abox_data && p_abox_data->bt_probed;
+@@ -4548,12 +4553,17 @@
+ 	abox_erap_handler_put_ipc(dev, type, data->erap_status[type]);
+ }
+ 
++static void abox_start_vss(struct device *dev);
++
+ static void abox_restore_data(struct device *dev)
+ {
+ 	struct abox_data *data = dev_get_drvdata(dev);
+ 
+ 	dev_info(dev, "%s\n", __func__);
+ 
++	if (data->modem_online)
++		abox_start_vss(dev);
++
+ 	abox_restore_output_rate(dev, data, SET_MIXER_SAMPLE_RATE);
+ 	abox_restore_output_rate(dev, data, SET_OUT1_SAMPLE_RATE);
+ 	abox_restore_output_rate(dev, data, SET_OUT2_SAMPLE_RATE);
+@@ -5279,7 +5289,13 @@
+ 	memcpy(data->dram_base, data->firmware_dram->data,
+ 			data->firmware_dram->size);
+ 
+-	if ((data->bootargs_offset != 0) && (data->bootargs != NULL)) {
++	if (data->vss_size && abox_vss) {
++		/*
++		 * Without arguments, as Samsung boots the phones with a modem:
++		 * the DSP then starts its voice task ("vss=0" skips it).
++		 */
++		dev_info(dev, "voice task on\n");
++	} else if ((data->bootargs_offset != 0) && (data->bootargs != NULL)) {
+ 		dev_info(dev, "bootargs[0x%x][%s]\n",
+ 				data->bootargs_offset, data->bootargs);
+ 
+@@ -5712,27 +5728,107 @@
+ 	return NOTIFY_OK;
+ }
+ 
+-static int abox_modem_notifier(struct notifier_block *nb,
+-		unsigned long action, void *nb_data)
++/*
++ * Magic words with which the voice software says that it is running. Cleared
++ * before a start, or the DSP would believe in the last one: the first by
++ * samsung_abox_vss_probe(), the second by clean_vss_magic_code() in the modem
++ * driver (4.4: abox_vss.c, drivers/misc/mcu_ipc/shm_ipc.c).
++ */
++#define ABOX_VSS_MAGIC_ABOX	0x600000
++#define ABOX_VSS_MAGIC_CP	0x500000
++
++static int abox_vss_init(struct device *dev, struct abox_data *data)
+ {
+-	struct abox_data *data = container_of(nb, struct abox_data, modem_nb);
+-	struct device *dev = &data->pdev->dev;
+-	ABOX_IPC_MSG msg;
+-	struct IPC_SYSTEM_MSG *system_msg = &msg.msg.system;
++	struct device_node *np;
++	struct resource res;
++	int ret;
+ 
+-	dev_info(&data->pdev->dev, "%s(%lu)\n", __func__, action);
++	np = of_parse_phandle(dev->of_node, "samsung,modem-voice-memory", 0);
++	if (!np)
++		return 0;
++	ret = of_address_to_resource(np, 0, &res);
++	of_node_put(np);
++	if (ret)
++		return ret;
++	if (resource_size(&res) < ABOX_VSS_MAGIC_ABOX + SZ_4K)
++		return -EINVAL;
+ 
+-	switch (action) {
+-	case MODEM_EVENT_ONLINE:
+-		msg.ipcid = IPC_SYSTEM;
+-		system_msg->msgtype = ABOX_START_VSS;
+-		abox_request_ipc(dev, msg.ipcid, &msg, sizeof(msg), 1, 1);
+-		break;
+-	}
++	data->vss_base = devm_ioremap_wc(dev, res.start, resource_size(&res));
++	if (!data->vss_base)
++		return -ENOMEM;
++	writel(0, data->vss_base + ABOX_VSS_MAGIC_ABOX);
++	writel(0, data->vss_base + ABOX_VSS_MAGIC_CP);
+ 
+-	return NOTIFY_OK;
++	/* before the DSP boots: its voice task looks there at once */
++	ret = iommu_map(data->iommu_domain, IOVA_VSS_FIRMWARE, res.start,
++			resource_size(&res), 0);
++	if (ret)
++		return ret;
++	data->vss_phys = res.start;
++	data->vss_size = resource_size(&res);
++	dev_info(dev, "modem voice area %pr\n", &res);
++	return 0;
++}
++
++static void abox_start_vss(struct device *dev)
++{
++	ABOX_IPC_MSG msg = {};
++
++	msg.ipcid = IPC_SYSTEM;
++	msg.msg.system.msgtype = ABOX_START_VSS;
++	abox_request_ipc(dev, msg.ipcid, &msg, sizeof(msg), 1, 1);
+ }
+ 
++static int abox_modem_data(struct abox_data **data)
++{
++	*data = p_abox_data;
++	if (!*data || !(*data)->pdev)
++		return -EPROBE_DEFER;
++	return (*data)->vss_size ? 0 : -ENODEV;
++}
++
++int abox_modem_voice_area(phys_addr_t *base, size_t *size)
++{
++	struct abox_data *data;
++	int ret = abox_modem_data(&data);
++
++	if (ret)
++		return ret;
++	*base = data->vss_phys;
++	*size = data->vss_size;
++	return 0;
++}
++EXPORT_SYMBOL_GPL(abox_modem_voice_area);
++
++int abox_modem_reset(void)
++{
++	struct abox_data *data;
++	int ret = abox_modem_data(&data);
++
++	if (ret)
++		return ret;
++	data->modem_online = false;
++	writel(0, data->vss_base + ABOX_VSS_MAGIC_CP);
++	return 0;
++}
++EXPORT_SYMBOL_GPL(abox_modem_reset);
++
++int abox_modem_online(void)
++{
++	struct abox_data *data;
++	int ret = abox_modem_data(&data);
++
++	if (ret)
++		return ret;
++	dev_info(&data->pdev->dev, "modem online: starting its voice software\n");
++	data->modem_online = true;
++	/* a DSP that is still booting gets it from abox_restore_data() */
++	if (data->calliope_state == CALLIOPE_ENABLED)
++		abox_start_vss(&data->pdev->dev);
++	return 0;
++}
++EXPORT_SYMBOL_GPL(abox_modem_online);
++
+ static int abox_itmon_notifier(struct notifier_block *nb,
+ 		unsigned long action, void *nb_data)
+ {
+@@ -5975,12 +6071,9 @@
+ 		 &(phys_addr_t){ iommu_iova_to_phys(data->iommu_domain,
+ 						    IOVA_DRAM_FIRMWARE + 0xfd000) });
+ 
+-	if (IS_ENABLED(CONFIG_SHM_IPC)) {
+-		dev_dbg(dev, "%s(%#x) alloc\n", "vss firmware", shm_get_vss_size());
+-		iommu_map(data->iommu_domain, IOVA_VSS_FIRMWARE,
+-				shm_get_phys_base() + shm_get_cp_size(),
+-				shm_get_vss_size(), 0);
+-	}
++	ret = abox_vss_init(dev, data);
++	if (ret)
++		dev_err(dev, "no call sound: modem voice area: %d\n", ret);
+ 
+ 	iommu_map(data->iommu_domain, 0x11C80000, 0x11C80000, 0x10000, 0);
+ 	iommu_map(data->iommu_domain, 0x12090000, 0x12090000, PAGE_SIZE, 0);
+@@ -6144,8 +6237,6 @@
+ 	data->pm_nb.notifier_call = abox_pm_notifier;
+ 	register_pm_notifier(&data->pm_nb);
+ 
+-	data->modem_nb.notifier_call = abox_modem_notifier;
+-
+ 	data->itmon_nb.notifier_call = abox_itmon_notifier;
+ 	itmon_notifier_chain_register(&data->itmon_nb);
+ 
+--- a/sound/soc/samsung/abox/abox.h
++++ b/sound/soc/samsung/abox/abox.h
+@@ -653,7 +653,11 @@
+ 	struct abox_l2c_request l2c_requests[8];
+ 	struct work_struct l2c_work;
+ 	struct notifier_block pm_nb;
+-	struct notifier_block modem_nb;
++	/* the modem's voice software, see <sound/samsung/abox_modem.h> */
++	phys_addr_t vss_phys;
++	size_t vss_size;
++	void __iomem *vss_base;
++	bool modem_online;
+ 	struct notifier_block itmon_nb;
+ 	int pm_qos_int[5];
+ 	int pm_qos_aud[5];

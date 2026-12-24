@@ -118,6 +118,12 @@ struct decon7885 {
 	/* flip completion, sent at the frame start that latched it */
 	struct drm_pending_vblank_event *event;	/* under drm.event_lock */
 	bool vblank_enabled;
+	/*
+	 * Serializes INTERRUPT_ENABLE updates. Not event_lock: the vblank core
+	 * calls disable_vblank under vbl_lock and may take vbl_lock inside
+	 * event_lock.
+	 */
+	spinlock_t irq_lock;
 };
 
 #define to_decon(d) container_of(d, struct decon7885, drm)
@@ -163,6 +169,31 @@ static void decon_scanout(struct decon7885 *decon, dma_addr_t addr, u32 pitch,
 	writel(SHADOW_UPDATE, decon->regs + SHADOW_REG_UPDATE_REQ);
 }
 
+/*
+ * The frame start interrupt is only needed while vblank events are on or a
+ * flip waits for its frame; masked otherwise, an idle desktop takes no
+ * interrupts at all instead of 60 a second.
+ */
+static void decon_irq_update(struct decon7885 *decon)
+{
+	unsigned long flags;
+	u32 val, en;
+
+	spin_lock_irqsave(&decon->irq_lock, flags);
+	val = readl(decon->regs + INTERRUPT_ENABLE);
+	en = (READ_ONCE(decon->vblank_enabled) || READ_ONCE(decon->event)) ?
+	     FRAME_START_INT_EN : 0;
+	if ((val & FRAME_START_INT_EN) != en) {
+		/* a frame start latched while masked is stale */
+		if (en)
+			writel(FRAME_START_INT_PEND,
+			       decon->regs + INTERRUPT_PENDING);
+		writel((val & ~FRAME_START_INT_EN) | en,
+		       decon->regs + INTERRUPT_ENABLE);
+	}
+	spin_unlock_irqrestore(&decon->irq_lock, flags);
+}
+
 static irqreturn_t decon_frame_start_irq(int irq, void *arg)
 {
 	struct decon7885 *decon = arg;
@@ -181,8 +212,9 @@ static irqreturn_t decon_frame_start_irq(int irq, void *arg)
 	if (decon->event &&
 	    !(readl(decon->regs + SHADOW_REG_UPDATE_REQ) & SHADOW_UPDATE)) {
 		drm_crtc_send_vblank_event(crtc, decon->event);
-		decon->event = NULL;
+		WRITE_ONCE(decon->event, NULL);
 	}
+	decon_irq_update(decon);
 	spin_unlock(&decon->drm.event_lock);
 
 	return IRQ_HANDLED;
@@ -264,23 +296,30 @@ static void decon_update(struct drm_simple_display_pipe *pipe,
 	spin_lock_irq(&decon->drm.event_lock);
 	if (decon->event)
 		drm_crtc_send_vblank_event(crtc, decon->event);
-	decon->event = NULL;
+	WRITE_ONCE(decon->event, NULL);
 	if (active)
-		decon->event = event;
+		WRITE_ONCE(decon->event, event);
 	else
 		drm_crtc_send_vblank_event(crtc, event);
+	decon_irq_update(decon);
 	spin_unlock_irq(&decon->drm.event_lock);
 }
 
 static int decon_enable_vblank(struct drm_simple_display_pipe *pipe)
 {
-	WRITE_ONCE(to_decon(pipe->crtc.dev)->vblank_enabled, true);
+	struct decon7885 *decon = to_decon(pipe->crtc.dev);
+
+	WRITE_ONCE(decon->vblank_enabled, true);
+	decon_irq_update(decon);
 	return 0;
 }
 
 static void decon_disable_vblank(struct drm_simple_display_pipe *pipe)
 {
-	WRITE_ONCE(to_decon(pipe->crtc.dev)->vblank_enabled, false);
+	struct decon7885 *decon = to_decon(pipe->crtc.dev);
+
+	WRITE_ONCE(decon->vblank_enabled, false);
+	decon_irq_update(decon);
 }
 
 static const struct drm_simple_display_pipe_funcs decon_pipe_funcs = {
@@ -544,7 +583,6 @@ static int decon_probe(struct platform_device *pdev)
 				  &mif_freq) && mif_freq) {
 		decon->mif_rate = mif_freq;
 		INIT_DELAYED_WORK(&decon->mif_work, decon_mif_floor);
-		schedule_delayed_work(&decon->mif_work, 0);
 	}
 
 	ret = drm_simple_display_pipe_init(drm, &decon->pipe, &decon_pipe_funcs,
@@ -561,9 +599,11 @@ static int decon_probe(struct platform_device *pdev)
 	irq = platform_get_irq_byname(pdev, "frame-start");
 	if (irq < 0)
 		return irq;
+	/* frame start stays masked until vblank or a flip needs it */
+	spin_lock_init(&decon->irq_lock);
+	writel((readl(decon->regs + INTERRUPT_ENABLE) & ~FRAME_START_INT_EN) |
+	       INT_EN, decon->regs + INTERRUPT_ENABLE);
 	writel(FRAME_START_INT_PEND, decon->regs + INTERRUPT_PENDING);
-	writel(readl(decon->regs + INTERRUPT_ENABLE) | INT_EN | FRAME_START_INT_EN,
-	       decon->regs + INTERRUPT_ENABLE);
 	ret = devm_request_irq(dev, irq, decon_frame_start_irq, 0,
 			       dev_name(dev), decon);
 	if (ret)
@@ -573,6 +613,10 @@ static int decon_probe(struct platform_device *pdev)
 	ret = drm_dev_register(drm, 0);
 	if (ret)
 		return ret;
+
+	/* nothing fails any more: the work must not outlive its device */
+	if (decon->mif_rate)
+		schedule_delayed_work(&decon->mif_work, 0);
 
 	drm_client_setup(drm, NULL);
 	return 0;

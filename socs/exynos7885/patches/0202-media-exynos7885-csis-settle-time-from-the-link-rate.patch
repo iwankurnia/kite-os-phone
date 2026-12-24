@@ -1,0 +1,77 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] media: exynos7885-csis: settle time from the link rate
+
+The receivers took one settle count from the device tree, 19, for every sensor
+and mode. That fits about 860 Mbit/s per lane. Samsung uses 32 for the
+Galaxy A8's cameras at 1443 and 1456 Mbit/s, 30 at 1352 and 16 for the
+SR846 (FIMC_IS_SENSOR_CFG in its sensor modules). Compute it from the link
+frequency the sensor reports.
+---
+--- a/drivers/media/platform/samsung/exynos7885-csis/exynos7885-csis.c
++++ b/drivers/media/platform/samsung/exynos7885-csis/exynos7885-csis.c
+@@ -19,6 +19,8 @@
+ #include <linux/interrupt.h>
+ #include <linux/io.h>
+ #include <linux/iopoll.h>
++#include <linux/math64.h>
++#include <linux/minmax.h>
+ #include <linux/mfd/syscon.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+@@ -28,6 +30,7 @@
+ #include <linux/spinlock.h>
+ #include <media/media-device.h>
+ #include <media/v4l2-async.h>
++#include <media/v4l2-common.h>
+ #include <media/v4l2-device.h>
+ #include <media/v4l2-fwnode.h>
+ #include <media/v4l2-ioctl.h>
+@@ -324,6 +327,30 @@
+ 	writel(0, csis->dma_regs + CSIS_DMA_COMMON_MATRIX);
+ }
+ 
++/*
++ * How long the D-PHY waits before it trusts the data lanes, by the rate of a
++ * lane. Too short and it takes the line settling for data, too long and it
++ * misses the start of a line. Samsung has a table for 80 to 2100 Mbit/s in
++ * steps of 10 (fimc-is-v5_15_0/fimc-is-hw-settle.h); this is never more than
++ * one count off it, and exact at the rates of the cameras used so far.
++ */
++static u32 csis_hs_settle(struct csis *csis)
++{
++	s64 freq = -ENOENT;
++	u32 mbps;
++
++	if (csis->sensor)
++		freq = v4l2_get_link_freq(&csis->sensor->entity.pads[csis->sensor_pad],
++					  0, 0);
++	if (freq <= 0)
++		return csis->hs_settle;
++
++	/* two bits per clock */
++	mbps = roundup((u32)div_u64(2 * freq, 1000000), 10);
++	dev_dbg(csis->dev, "%u Mbit/s per lane, settle %u\n", mbps, (mbps - 1) / 45);
++	return (mbps - 1) / 45;
++}
++
+ static int csis_hw_start(struct csis *csis, dma_addr_t first)
+ {
+ 	const struct v4l2_pix_format *pix = &csis->pix;
+@@ -336,7 +363,7 @@
+ 		goto phy_off;
+ 
+ 	csis_write(csis, CSIS_PHY_CMN_CTRL,
+-		   FIELD_PREP(CSIS_PHY_HSSETTLE, csis->hs_settle) |
++		   FIELD_PREP(CSIS_PHY_HSSETTLE, csis_hs_settle(csis)) |
+ 		   FIELD_PREP(CSIS_PHY_S_CLKSETTLECTL, 1) |
+ 		   CSIS_PHY_S_BYTE_CLK_EN |
+ 		   FIELD_PREP(CSIS_PHY_ENABLE_DAT, GENMASK(csis->lanes - 1, 0)));
+@@ -836,6 +863,7 @@
+ 	csis->phy_reset_reg = args[0];
+ 	csis->phy_reset_bit = args[1];
+ 
++	/* only for a sensor that does not tell its link frequency */
+ 	csis->hs_settle = CSIS_DEFAULT_HS_SETTLE;
+ 	of_property_read_u32(np, "samsung,csis-hs-settle", &csis->hs_settle);
+ 

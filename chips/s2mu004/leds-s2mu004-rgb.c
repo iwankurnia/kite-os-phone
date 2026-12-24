@@ -42,6 +42,17 @@
 
 #define S2MU004_RGB_MAX_BRIGHTNESS	255
 
+/*
+ * Current register of each colour at full brightness: "ratio" in Samsung's
+ * exynos7885-jackpotlte_svcled.dtsi, which also makes equal parts look white.
+ * The registers go to 255, far beyond what this LED is given there.
+ */
+static const u8 s2mu004_rgb_max_current[] = {
+	[S2MU004_LED_RED]	= 18,
+	[S2MU004_LED_GREEN]	= 7,
+	[S2MU004_LED_BLUE]	= 45,
+};
+
 struct s2mu004_rgb {
 	struct device *dev;
 	struct regmap *regmap;
@@ -64,7 +75,9 @@ static int s2mu004_rgb_apply(struct s2mu004_rgb *rgb,
 	led_mc_calc_color_components(mc, brightness);
 
 	for (i = 0; i < mc->num_colors; i++) {
-		unsigned int comp = mc->subled_info[i].brightness;
+		unsigned int comp = DIV_ROUND_UP(mc->subled_info[i].brightness *
+						 s2mu004_rgb_max_current[i],
+						 S2MU004_RGB_MAX_BRIGHTNESS);
 		unsigned int shift = (S2MU004_LED_NUM - i - 1) * 2;
 
 		ret = regmap_write(rgb->regmap,

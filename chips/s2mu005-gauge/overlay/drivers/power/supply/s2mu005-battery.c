@@ -166,7 +166,11 @@ static int s2mu005_fg_get_capacity(struct s2mu005_fg *priv, int *value)
 		return ret;
 	}
 
-	*value = (val * CENTI) >> 14;
+	/*
+	 * Two's complement, 100 % = 1 << 14 (s2mu004_get_rawsoc()): slightly
+	 * below zero for an empty battery, slightly above 100 for a full one.
+	 */
+	*value = clamp((s16)val * 100 / (1 << 14), 0, 100);
 
 	return 0;
 }
@@ -226,9 +230,9 @@ static int s2mu005_fg_get_status(struct s2mu005_fg *priv, int *value)
 	if (ret < 0)
 		return ret;
 
-	if (current_avg < -20)
+	if (current_avg < -20000)
 		*value = POWER_SUPPLY_STATUS_DISCHARGING;
-	else if (current_avg > 20)
+	else if (current_avg > 20000)
 		*value = POWER_SUPPLY_STATUS_CHARGING;
 	else if (current_now < 0)
 		*value = POWER_SUPPLY_STATUS_DISCHARGING;
@@ -279,6 +283,7 @@ static const enum power_supply_property s2mu005_fg_properties[] = {
 	POWER_SUPPLY_PROP_CURRENT_NOW,
 	POWER_SUPPLY_PROP_CURRENT_AVG,
 	POWER_SUPPLY_PROP_CAPACITY,
+	POWER_SUPPLY_PROP_TEMP,
 	POWER_SUPPLY_PROP_STATUS,
 	POWER_SUPPLY_PROP_HEALTH,
 	POWER_SUPPLY_PROP_TECHNOLOGY,
@@ -304,6 +309,9 @@ static int s2mu005_fg_get_property(struct power_supply *psy,
 		return s2mu005_fg_get_current_avg(priv, &val->intval);
 	case POWER_SUPPLY_PROP_CAPACITY:
 		return s2mu005_fg_get_capacity(priv, &val->intval);
+	case POWER_SUPPLY_PROP_TEMP:
+		/* the pack's thermistor is wired to the charger's side */
+		return s2mu005_fg_charger_get(priv, psp, &val->intval);
 	case POWER_SUPPLY_PROP_STATUS:
 		return s2mu005_fg_get_status(priv, &val->intval);
 	case POWER_SUPPLY_PROP_HEALTH:

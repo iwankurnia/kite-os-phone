@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] ASoC: samsung: abox: check the sizes of what is copied to the DSP
+
+The boot arguments were copied as 512 bytes out of a much shorter device
+tree string, and firmware files of any size over the SRAM and the 12 MiB DRAM
+buffer.
+---
+--- a/sound/soc/samsung/abox/abox.c
++++ b/sound/soc/samsung/abox/abox.c
+@@ -5278,6 +5278,12 @@
+ 		dev_warn(dev, "SRAM firmware downloading is deferred\n");
+ 		return -EAGAIN;
+ 	}
++	if (data->firmware_sram->size > data->sram_size ||
++	    (data->firmware_dram &&
++	     data->firmware_dram->size > DRAM_FIRMWARE_SIZE)) {
++		dev_err(dev, "firmware does not fit\n");
++		return -EFBIG;
++	}
+ 	memset_io(data->sram_base, 0, data->sram_size);
+ 	memcpy_toio(data->sram_base, data->firmware_sram->data,
+ 			data->firmware_sram->size);
+@@ -5300,7 +5306,8 @@
+ 				data->bootargs_offset, data->bootargs);
+ 
+ 		memcpy_toio(data->sram_base + data->bootargs_offset,
+-				data->bootargs, SZ_512);
++				data->bootargs,
++				min_t(size_t, strlen(data->bootargs) + 1, SZ_512));
+ 	} else {
+ 		dev_info(dev, "bootargs is NULL\n");
+ 	}

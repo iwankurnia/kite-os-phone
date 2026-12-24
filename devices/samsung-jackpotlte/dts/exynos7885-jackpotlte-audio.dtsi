@@ -10,6 +10,36 @@
  */
 
 / {
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <1>;
+		ranges;
+
+		/*
+		 * The modem's voice software, run by the ABOX DSP: behind the
+		 * modem's own 0x7900000 at 0xf5400000 (modem_if in
+		 * exynos7885-rmem.dtsi, cp_size and vss_size in
+		 * modem-s327ap-sipc-pdata.dtsi). The modem's loader fills it,
+		 * see include/sound/samsung/abox_modem.h.
+		 */
+		modem_voice: modem-voice@fcd00000 {
+			reg = <0x0 0xfcd00000 0x700000>;
+			no-map;
+		};
+
+		/*
+		 * Call sound between the Bluetooth core and the DSP. Samsung
+		 * lets the kernel choose the place (btabox_rmem, 4 MiB); this
+		 * is behind the core's own memory, where Samsung has the DSP's
+		 * debug buffer.
+		 */
+		bt-audio@e9400000 {
+			compatible = "exynos,btabox_rmem";
+			reg = <0x0 0xe9400000 0x400000>;
+			no-map;
+		};
+	};
+
 	/* The DSP sees memory through its own SysMMU (page table 1) */
 	sysmmu_abox: sysmmu@14a30000 {
 		compatible = "samsung,exynos-sysmmu";
@@ -69,7 +99,9 @@
 		iommus = <&sysmmu_abox>;
 		pm_qos_int = <533000 333000 0 0 0>;
 		pm_qos_aud = <1180000 800000 590000 394000 0>;
+		/* only without the voice area: then the DSP skips its voice task */
 		samsung,abox-bootargs = "init=ab0x vss=0";
+		samsung,modem-voice-memory = <&modem_voice>;
 		samsung,abox-bootargs-offset = <0x22e00>;
 		/*
 		 * The DSP firmware lives in the postmarketOS firmware tree;
@@ -192,8 +224,9 @@
 
 	sound {
 		compatible = "samsung,jackpotlte-sound";
-		samsung,abox-rdma = <&abox_rdma_0>;
-		samsung,abox-wdma = <&abox_wdma_1>;
+		/* media, call, Bluetooth call */
+		samsung,abox-rdma = <&abox_rdma_0>, <&abox_rdma_4>, <&abox_rdma_6>;
+		samsung,abox-wdma = <&abox_wdma_1>, <&abox_wdma_2>, <&abox_wdma_0>;
 		samsung,speaker-amps = <&speaker>;
 		samsung,codec = <&audio_codec>;
 	};
@@ -209,13 +242,22 @@
 		reg = <0x34>;
 		#sound-dai-cells = <0>;
 		sound-name-prefix = "Spk";
+		/*
+		 * 8 dB instead of Samsung's 12 dB (TDMSPKG 6 in Tfa9872.cnt):
+		 * Samsung has 8.5 V from the boost converter and a DSP that
+		 * watches the coil. Here the converter is off, and more gain
+		 * would only clip at the battery voltage: docs/AUDIO.md.
+		 */
+		nxp,max-speaker-gain = <2>;
 	};
 };
 
 &speedy {
 	/*
 	 * COD3035X codec block of the S2MPU08: digital part SPEEDY device 3,
-	 * analog part device 7. Bias and debounce values from Samsung's DT.
+	 * analog part device 7. Values from exynos7885-jackpotlte_common.dtsi;
+	 * what is not in there (debounce times, receiver current, feature
+	 * flags) stays at the driver's default, as in Samsung's kernel.
 	 */
 	audio_codec: codec@3 {
 		compatible = "samsung,cod3035x";
@@ -226,10 +268,24 @@
 		samsung,mic-bias1-voltage = <3>;
 		samsung,mic-bias2-voltage = <1>;
 		samsung,mic-bias-ldo-voltage = <3>;
-		samsung,rcv-drv-current = <1>;
-		samsung,feature-flag = <0x02>;
-		samsung,jackin-dbnc-time = <0xd0>;
-		samsung,jackout-dbnc-time = <0x04>;
-		samsung,lassen-a;
+
+		/* headset jack: the PMIC's line; ADC for the plug and the buttons */
+		interrupts-extended = <&gpa2 0 IRQ_TYPE_LEVEL_LOW>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&pmic_irq_pin>;
+		io-channels = <&adc 3>, <&adc 7>;
+		io-channel-names = "ear", "gdet";
+		samsung,mic-adc-min = <1404>;
+		/* play, voice command, volume up, volume down */
+		samsung,button-adc-max = <376 447 627 1161>;
+	};
+};
+
+&pinctrl_alive {
+	pmic_irq_pin: pmic-irq-pins {
+		samsung,pins = "gpa2-0";
+		samsung,pin-function = <0xf>;	/* EINT */
+		samsung,pin-pud = <3>;		/* pull up: open drain line */
+		samsung,pin-drv = <3>;
 	};
 };
