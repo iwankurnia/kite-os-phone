@@ -551,11 +551,18 @@ class Browse(Gtk.Overlay):
         if tab.view is not None and not tab.trouble and not tab.private:
             found = tab.view.get_theme_color()
             found, rgba = found if isinstance(found, tuple) else (False, None)
-            if found and rgba is not None and rgba.alpha > 0.9:
+            if found and rgba is not None and rgba.alpha > 0.9 and self._clock_reads_on(rgba):
                 colour = "* { background-color: %s; }" % rgba.to_string()
         if colour != self._tinted:
             self._tinted = colour
             self.tint.load_from_data(colour.encode())
+
+    @staticmethod
+    def _clock_reads_on(rgba):
+        """The shell draws clock and signs dark in light mode and light in dark mode, whatever the page wants."""
+        import kitetheme
+        words = (255, 255, 255) if kitetheme.is_dark() else (27, 27, 27)
+        return kitetheme.contrast(words, tuple(round(255 * v) for v in (rgba.red, rgba.green, rgba.blue))) >= 4.5
 
     def _trouble(self, tab):
         kind, facts = tab.trouble
