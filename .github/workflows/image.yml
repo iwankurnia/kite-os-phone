@@ -28,7 +28,7 @@ jobs:
       - name: Scripts
         run: |
           grep -rlE '^#!/bin/(ba|busybox )?sh' --exclude-dir=.git --exclude='*.patch' --exclude='*.yml' . \
-            | grep -v '^./kernel/' | sort | tee /tmp/scripts
+            | grep -v '^./kernel/\|^./kiteos/src/' | sort | tee /tmp/scripts
           # 2015: "a && ok || bad" in the tests, where ok cannot fail; 2016: dpkg's own ${...}
           rc=0
           # init's first line names busybox, which shellcheck does not know
@@ -149,9 +149,12 @@ jobs:
       - name: Pictures
         if: always()
         run: python3 tests/vm/pictures-to-log.py out/vm
+      # Packed each time, so that it is known to work; kept only when asked for
       - name: Pack the images
-        if: inputs.upload
-        run: image/pack.sh "$DEVICE" ${{ inputs.dev && 'dev' || '' }}
+        run: |
+          [ -f "$(echo out/image/"$DEVICE"*)/boot.img" ] || exit 0
+          image/pack.sh "$DEVICE" ${{ inputs.dev && 'dev' || '' }}
+          cat out/release/kite-image.conf | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: inputs.upload
         with:

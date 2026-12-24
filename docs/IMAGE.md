@@ -63,6 +63,14 @@ sets that before it checks or mounts anything, and a udev rule sets it again whe
 (`/usr/lib/kite/phone/lock-partitions`). A kernel update has to unlock BOOT for itself. Memory cards and USB sticks are
 left alone. What this cannot stop is root writing to the whole disk, `/dev/mmcblk0`, by its place.
 
+## Getting it to the phone
+
+*Actions > Image > Run workflow* on main with "Keep the images for a day" ticked, or
+`gh workflow run image.yml -f upload=true`; then `gh run download <id> -n image-samsung-jackpotlte -D ~/kiteos-a8`.
+The folder has the two images, their checksums, `backup.sh`, `flash.sh` and PREPARE-PHONE.md. The repository is public,
+so for that day anyone can download it: there is no firmware, key or account in it (`image/check-rootfs.sh` stops the
+build otherwise).
+
 ## The development image
 
 `KITE_DEV=1` adds `kite-device-phone-dev`: the phone is a network adapter on the USB cable, and ssh listens on
@@ -73,6 +81,25 @@ has one: what GitHub Actions makes can be downloaded by anyone.
 ## What is measured and proven
 
 RESULTS
+
+## Building from kiteos/src instead
+
+`kiteos/src` is this project's own copy of KiteOS. Until the change below the image is built from the pinned public
+release, which is what the first test on the phone should run. To switch:
+
+1. Apply **all eight** patches to the copy, once, and commit: `for p in kite-os-patches/*.patch; do git apply
+   --directory=kiteos/src "$p"; done` (they apply without a change to the copy imported on 24 December). 0003 to 0008 are
+   the phone's screen and layout, 0002 keeps shared libraries where they are on arm64, 0001 keeps `kite-update` to
+   arm64. Keep the folder `kite-os-patches/` as the list of what to offer to kite-os; 0002 and 0007 mend faults there.
+2. `kiteos/source.sh`: copy `kiteos/src/` to the folder it is given instead of cloning and patching. It must stay a copy:
+   `kiteos/build.sh` deletes packages in it and changes versions. `image/build-rootfs.sh` takes the image's hooks from
+   the same folder (`KITEOS_SRC`), so nothing changes there.
+3. `kiteos/version.conf`: the repository and commit go; `KITEOS_TAG` (shown in Settings > About, and in
+   `kite-image.conf`) becomes our own version, and `PHONE_REVISION` counts on.
+4. `kite-mobile`: add it to `keep` in `kiteos/build.sh` if it lives in `kiteos/src/packages`, or put it in `packages/`,
+   where `image/build-packages.sh` picks it up by itself. Then name it in `OURS` in `image/build-rootfs.sh` (only for
+   the first case) and in the list of `image/check-rootfs.sh`.
+5. The caches need nothing: the workflow's key covers all of `kiteos/`.
 
 ## Not done
 
