@@ -41,7 +41,8 @@ kernel (from the *Kernel* workflow) come from the cache when nothing in them cha
 4. The rescue mode is a root shell over the USB cable (`telnet 172.16.42.1`). It opens only after a press on the phone
    (by itself on the development image). Whoever holds the phone and presses the button gets in: the storage is **not
    encrypted**, so this gives nobody more than TWRP does.
-   On a phone that starts, but shows nothing useful: press Volume up again and again, from the KiteOS letters on.
+   On a phone that starts, but shows nothing useful: press Volume up again and again, from uniLoader's letters on.
+   From a running KiteOS, `sudo systemctl reboot --reboot-argument=recovery` starts TWRP, `=download` Download mode (0506).
 5. `kite-phone-firmware.service` copies the phone's own firmware (below) and lets the drivers that waited for it look
    again, before the login screen.
 6. First start: KiteOS's setup asks for country, network and account. There is no account and no password before.
