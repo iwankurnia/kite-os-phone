@@ -3,7 +3,8 @@
 # does (.github/workflows/mobile.yml). Needs docker and a /dev/dri node; not for
 # the owner's laptop.
 #   tests/mobile/run.sh OUT [NAME ...]      only the screens whose names contain NAME
-#   tests/mobile/run.sh OUT --perf          the measurements instead
+#   tests/mobile/run.sh OUT --touch         a finger on the gallery, checked by numbers
+#   tests/mobile/run.sh OUT --perf          the measurements
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
