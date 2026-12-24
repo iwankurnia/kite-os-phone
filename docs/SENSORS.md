@@ -49,6 +49,8 @@ also wake on motion; not built, nothing in KiteOS would use it.
 which the hub is told everything again. Six resets in ten minutes are the end: it is held in reset, and gets another
 chance after ten minutes when somebody asks for a sensor. One silent sensor causes one reset and no more, and does not
 delay the others.
+Not noticed: a hub that stops dead without a word while only proximity is on. The switch then keeps its last word until the
+call ends or another sensor is read. The power key must therefore always light the screen, also during a call.
 
 **No batching.** Samsung's protocol has a field for it, but this firmware overwrites it with the rate (read in all three
 revisions). At 200 Hz the phone is interrupted 200 times a second.
@@ -85,11 +87,11 @@ It has never been run. Do not try it on a hub that works: the driver would refus
 - iio-sensor-proxy 3.7: `orientation.c`, `drv-iio-poll-accel.c`, `drv-input-proximity.c`.
 
 ## Proven, and not
-**By tests** (workflow "Sensor hub": user-mode Linux with KASAN and lockdep, 17 tests): the parser with good, bad and random
+**By tests** (workflow "Sensor hub", run 51653792933: user-mode Linux with KASAN and lockdep, 17 tests): the parser with good, bad and random
 frames; on and off, rates, two readers at once; proximity; sleep with a hub that answers, is silent or is being reset;
 crash, a crash without a restart, crash loop, nonsense, a hub that never answers, one dead sensor; all of it at once.
 
-**By compiling only:** SPI and GPIO wiring, the interrupt, the flash path.
+**By compiling only** (Kernel run 51653792885): SPI and GPIO wiring, the interrupt, the flash path.
 
 **Only the phone can tell:**
 - whether the hub answers at all, and which sensors it lists;

@@ -142,7 +142,7 @@ shared memory.
 ## Proof so far
 
 The patches apply without fuzz and the kernel with the configuration of main compiles: Kernel run 51647285842 for the second round,
-51639697367 for the first. The modem code was not changed, so its workflows did not run on this branch. The USB, sensor hub
+51639697367 for the first, 51653792885 for `wip/sensors`. The modem code was not changed, so its workflows did not run on this branch. The USB, sensor hub
 and list faults are as unproven on a phone as the rest. What it has to show:
 
 ```bash
