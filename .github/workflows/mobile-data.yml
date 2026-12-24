@@ -5,6 +5,7 @@ on:
   push:
     paths: ['kiteos/src/packages/kite-firewall/**', 'tests/mobile/mobile-data.sh', '.github/workflows/mobile-data.yml']
   workflow_dispatch:
+concurrency: {group: "mobile-data-${{ github.ref }}", cancel-in-progress: true}
 permissions: {contents: read}
 jobs:
   rule:
