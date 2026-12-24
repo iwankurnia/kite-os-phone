@@ -1,0 +1,89 @@
+"""The phone's style sheet, and the colours that depend on the mode; one of them
+is worked out: accent-coloured words that read (4.5:1) on a card, on the page and on the
+soft accent fill, in light and in dark."""
+import os
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+
+FLOOR = 4.7
+PRIORITY = Gtk.STYLE_PROVIDER_PRIORITY_USER + 5
+_state = {"done": False, "words": None, "colour": None}
+
+
+def readable(accent, grounds, floor=FLOOR):
+    """ACCENT (r, g, b), moved towards black or white (whichever the GROUNDS
+    are far from) until it reads on every one of them."""
+    import kitetheme as kt
+    dark = sum(kt.luminance(g) for g in grounds) / len(grounds) < 0.18
+    goal = (255, 255, 255) if dark else (0, 0, 0)
+    for step in range(0, 51):
+        colour = kt.mix(accent, goal, step / 50.0)
+        if min(kt.contrast(colour, g) for g in grounds) >= floor:
+            break
+    return tuple(int(round(c)) for c in colour)
+
+
+def load():
+    """Put mobile.css on the screen (once) and follow the theme."""
+    screen = Gdk.Screen.get_default()
+    if _state["done"] or screen is None:
+        return
+    _state["done"] = True
+    from . import SHARE
+    provider = Gtk.CssProvider()
+    try:
+        provider.load_from_path(os.path.join(SHARE, "mobile.css"))
+    except GLib.Error as e:
+        print("kitemobile: mobile.css: %s" % e.message, flush=True)
+        return
+    # above the account's gtk.css (KiteOS's rules for every GTK app) and the
+    # dark sheets of kitetheme.py
+    Gtk.StyleContext.add_provider_for_screen(screen, provider, PRIORITY)
+    _state["words"] = Gtk.CssProvider()
+    Gtk.StyleContext.add_provider_for_screen(screen, _state["words"], PRIORITY + 1)
+    follow()
+    try:
+        import kitetheme
+        kitetheme.connect(lambda *_: follow())
+    except ImportError:
+        pass
+    Gtk.Settings.get_default().connect("notify::gtk-theme-name", lambda *_: GLib.idle_add(follow))
+
+
+def app_css(path):
+    """An app's own style sheet, above the phone's."""
+    provider = Gtk.CssProvider()
+    try:
+        provider.load_from_path(path)
+    except GLib.Error as e:
+        print("kitemobile: %s: %s" % (path, e.message), flush=True)
+        return
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider, PRIORITY + 2)
+
+
+def follow():
+    import kitetheme as kt
+    context = Gtk.StyleContext()
+    context.set_screen(Gdk.Screen.get_default())
+    path = Gtk.WidgetPath()
+    path.append_type(Gtk.Window)
+    context.set_path(path)
+
+    def colour(name):
+        found, c = context.lookup_color(name)
+        return tuple(int(round(v * 255)) for v in (c.red, c.green, c.blue)) if found else None
+    accent, page, card = colour("kite_accent"), colour("kite_page"), colour("kite_surface")
+    if None in (accent, page, card):
+        return False
+    grounds = [page, card, kt.over(accent, 0.14, card), kt.over(accent, 0.14, page)]
+    dark = kt.luminance(page) < 0.18
+    names = {"km_accent_words": kt.hexc(readable(accent, grounds)),
+             "km_raised": "#4b4b4b" if dark else kt.hexc(card),
+             "km_snack": "#ededed" if dark else "#2e2e2e", "km_on_snack": "#1b1b1b" if dark else "#ffffff"}
+    if names != _state["colour"]:
+        _state["colour"] = names
+        _state["words"].load_from_data("".join("@define-color %s %s;\n" % n for n in names.items()).encode())
+    return False

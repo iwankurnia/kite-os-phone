@@ -1,0 +1,305 @@
+#!/usr/bin/python3
+"""Runs a GTK 3 program written in Python and answers questions about what it
+shows, over the socket $KITE_PROBE: probe.py PROGRAM [ARGUMENT ...]
+
+One line of JSON each way: {"do": "tree"} -> every widget on the screen with
+its place, words and colours; "quiet" -> once the windows are drawn and
+nothing is waiting; "type", "stats", "count". The program itself knows nothing of this.
+"""
+import json
+import os
+import runpy
+import sys
+import time
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
+
+STARTED = time.monotonic()
+state = {"mapped": None, "drawn": 0, "last": 0.0, "frames": []}
+
+
+def colour(rgba):
+    return [round(rgba.red, 4), round(rgba.green, 4), round(rgba.blue, 4), round(rgba.alpha, 4)]
+
+
+def kids_of(widget):
+    found = []
+    if isinstance(widget, Gtk.Container):
+        widget.forall(found.append)
+    return found
+
+
+def acts(widget):
+    """WIDGET takes a tap of its own."""
+    if isinstance(widget, Gtk.ListBoxRow):
+        return widget.get_activatable()
+    if isinstance(widget, Gtk.FlowBoxChild):
+        return True
+    return isinstance(widget, (Gtk.Button, Gtk.Switch, Gtk.Scale, Gtk.Entry, Gtk.TextView, Gtk.ComboBox, Gtk.MenuItem))
+
+
+def describe(widget, window, clip, out, parent, overlay):
+    if not widget.get_mapped() or not widget.get_child_visible():
+        return
+    spot = widget.translate_coordinates(window, 0, 0)
+    if spot is None:
+        return
+    context = widget.get_style_context()
+    width, height = widget.get_allocated_width(), widget.get_allocated_height()
+    x, y = spot
+    box = [x, y, x + width, y + height]
+    shown = [max(clip[0], box[0]), max(clip[1], box[1]), min(clip[2], box[2]), min(clip[3], box[3])]
+    entry = {"type": type(widget).__name__, "rect": [x, y, width, height], "parent": parent, "layer": overlay,
+             "shown": [shown[0], shown[1], shown[2] - shown[0], shown[3] - shown[1]],
+             "classes": context.list_classes(), "on": widget.is_sensitive()}
+    accessible = widget.get_accessible()
+    if accessible is not None:
+        entry["name"] = accessible.get_name() or ""
+    if acts(widget) and widget.is_sensitive():
+        entry["target"] = True
+        margin = context.get_margin(context.get_state())
+        entry["touch"] = [width - margin.left - margin.right, height - margin.top - margin.bottom]
+        entry["at"] = [x + margin.left, y + margin.top]
+        entry["tooltip"] = widget.get_tooltip_text() or ""
+    if isinstance(widget, (Gtk.Label, Gtk.Entry)):
+        layout = widget.get_layout()
+        ink = layout.get_pixel_size()
+        font = context.get_font(context.get_state())
+        size = font.get_size() / Pango.SCALE
+        if not font.get_size_is_absolute():
+            settings = Gtk.Settings.get_default()
+            size = size * settings.get_property("gtk-xft-dpi") / 1024.0 / 72.0
+        attributes = widget.get_attributes()
+        if attributes is not None:
+            size = ink[1] / max(1, layout.get_line_count()) / 1.22
+        entry.update(text=widget.get_text() if isinstance(widget, Gtk.Label) else
+                     (widget.get_text() or widget.get_placeholder_text() or ""), words=list(ink), px=round(size, 1),
+                     bold=int(font.get_weight()) >= 600, colour=colour(context.get_color(context.get_state())),
+                     cut=bool(layout.is_ellipsized()), lines=layout.get_line_count(), opacity=opacity(widget))
+        if isinstance(widget, Gtk.Label):
+            at = widget.get_layout_offsets()
+            entry["ink"] = [at[0], at[1]]
+    if isinstance(widget, Gtk.ScrolledWindow):
+        policy = widget.get_policy()
+        entry["sideways"] = policy[0] != Gtk.PolicyType.NEVER
+    index = len(out)
+    out.append(entry)
+    if isinstance(widget, (Gtk.ScrolledWindow, Gtk.Viewport)):
+        clip = shown
+    children = kids_of(widget)
+    for i, child in enumerate(children):
+        layer = overlay
+        if isinstance(widget, Gtk.Overlay) and child is not widget.get_child():
+            layer = "%s/%d.%d" % (overlay, index, i)
+        describe(child, window, clip, out, index, layer)
+
+
+def opacity(widget):
+    value = 1.0
+    while widget is not None:
+        value *= widget.get_opacity()
+        widget = widget.get_parent()
+    return round(value, 3)
+
+
+def tree():
+    windows = []
+    for window in Gtk.Window.list_toplevels():
+        if not window.get_mapped() or window.get_window() is None:
+            continue
+        out = []
+        width, height = window.get_allocated_width(), window.get_allocated_height()
+        describe(window, window, [0, 0, width, height], out, -1, "")
+        focus = window.get_focus()
+        rect = None
+        if focus is not None and focus.get_mapped():
+            x, y = focus.translate_coordinates(window, 0, 0)
+            rect = [x, y, focus.get_allocated_width(), focus.get_allocated_height()]
+        windows.append({"title": window.get_title() or "", "width": width, "height": height, "at": [0, 0],
+                        "active": window.is_active(), "focus": rect, "widgets": out,
+                        "type": window.get_window_type().value_nick})
+    return {"pid": os.getpid(), "windows": windows}
+
+
+# -- frames
+def on_draw(widget, _cr):
+    if isinstance(widget, Gtk.Window):
+        state["last"] = time.monotonic()
+        state["drawn"] += 1
+        if state["mapped"] is None:
+            state["mapped"] = state["last"]
+    return False
+
+
+def watch(window):
+    window.connect("draw", on_draw)
+
+
+def memory():
+    out = {}
+    with open("/proc/self/smaps_rollup", encoding="ascii") as f:
+        for line in f:
+            if line.startswith(("Rss:", "Pss:", "Private_Dirty:", "Private_Clean:")):
+                out[line.split(":")[0]] = int(line.split()[1])
+    return out
+
+
+class Counter:
+    """Frames of the first window, their time in GTK, and draws of a kind of widget."""
+
+    def __init__(self, kind):
+        self.window = next(w for w in Gtk.Window.list_toplevels() if w.get_mapped())
+        self.clock = self.window.get_window().get_frame_clock()
+        self.frames, self.starts, self.drawn, self.links = [], [], 0, []
+        self.links.append((self.clock, self.clock.connect("before-paint", self.before)))
+        self.links.append((self.clock, self.clock.connect("after-paint", self.after)))
+
+        def walk(widget):
+            if type(widget).__name__ == kind:
+                self.links.append((widget, widget.connect("draw", self.draw)))
+            for child in kids_of(widget):
+                walk(child)
+        walk(self.window)
+        self.t = 0.0
+
+    def draw(self, *_):
+        self.drawn += 1
+        return False
+
+    def before(self, _clock):
+        self.t = time.perf_counter()
+        self.starts.append(self.t)
+
+    def after(self, _clock):
+        self.frames.append((time.perf_counter() - self.t) * 1000.0)
+
+    def stop(self):
+        for thing, link in self.links:
+            thing.disconnect(link)
+        gaps = [(b - a) * 1000.0 for a, b in zip(self.starts, self.starts[1:])]
+        times = sorted(self.frames)
+
+        def at(part):
+            return round(times[min(len(times) - 1, int(len(times) * part))], 2) if times else 0
+        return {"frames": len(times), "median_ms": at(0.5), "p95_ms": at(0.95), "worst_ms": at(1.0), "draws": self.drawn,
+                "gaps_over_34ms": sum(1 for g in gaps if 34 < g < 500)}
+
+
+counter = [None]
+
+
+def answer(request):
+    do = request["do"]
+    if do == "tree":
+        return tree()
+    if do == "stats":
+        return dict(memory(), first_frame_ms=round((state["mapped"] - STARTED) * 1000))
+    if do == "type":
+        window = next(w for w in Gtk.Window.list_toplevels() if w.is_active() or w.get_mapped())
+        focus = window.get_focus()
+        if isinstance(focus, Gtk.Editable):
+            focus.insert_text(request["text"], focus.get_position())
+        elif isinstance(focus, Gtk.TextView):
+            focus.get_buffer().insert_at_cursor(request["text"])
+        else:
+            raise RuntimeError("no field has the focus")
+        return {}
+    if do == "count":
+        counter[0] = Counter(request.get("kind", "Row"))
+        return {}
+    if do == "counted":
+        found = counter[0].stop()
+        counter[0] = None
+        return found
+    if do == "scroll":
+        found = []
+
+        def walk(widget):
+            if isinstance(widget, Gtk.ScrolledWindow) and widget.get_mapped():
+                adj = widget.get_vadjustment()
+                if adj.get_upper() > adj.get_page_size() + 1:
+                    found.append(round(adj.get_value(), 1))
+            for child in kids_of(widget):
+                walk(child)
+        for window in Gtk.Window.list_toplevels():
+            if window.get_mapped():
+                walk(window)
+        return {"values": found}
+    raise RuntimeError("unknown question %s" % do)
+
+
+def serve(stream_in, stream_out):
+    def write(data):
+        stream_out.write_all((json.dumps(data) + "\n").encode(), None)
+
+    def reply(request):
+        try:
+            write(answer(request))
+        except Exception as e:
+            write({"error": "%s: %s" % (type(e).__name__, e)})
+        ask()
+        return False
+
+    def quiet(settle, began):
+        """Answer once a window was drawn and 250 ms went by without a frame."""
+        now = time.monotonic()
+        rested = now - max(state["last"], began)
+        if state["mapped"] is not None and (rested > 0.25 + settle / 1000.0 or now - began > 6.0):
+            write({"frames": state["drawn"]})
+            ask()
+            return False
+        return True
+
+    def got(stream, result):
+        line, _length = stream.read_line_finish_utf8(result)
+        if line is None:
+            return
+        request = json.loads(line)
+        if request["do"] == "quiet":
+            GLib.timeout_add(40, quiet, request.get("settle", 0), time.monotonic())
+        else:
+            GLib.idle_add(reply, request)
+
+    def ask():
+        stream_in.read_line_async(GLib.PRIORITY_DEFAULT, None, got)
+    ask()
+
+
+def main():
+    program = sys.argv[1]
+    made = Gtk.Window.__init__
+
+    def init(self, *args, **kwargs):
+        made(self, *args, **kwargs)
+        watch(self)
+    Gtk.Window.__init__ = init
+    for kind in (Gtk.ApplicationWindow, Gtk.Dialog, Gtk.MessageDialog):
+        own = kind.__init__
+
+        def init_kind(self, *args, _own=own, **kwargs):
+            _own(self, *args, **kwargs)
+            watch(self)
+        kind.__init__ = init_kind
+    service = Gio.SocketService()
+    service.add_address(Gio.UnixSocketAddress.new(os.environ["KITE_PROBE"]), Gio.SocketType.STREAM,
+                        Gio.SocketProtocol.DEFAULT, None)
+    keep = []
+
+    def incoming(_service, connection, _source):
+        stream = Gio.DataInputStream.new(connection.get_input_stream())
+        keep.append((connection, stream))
+        serve(stream, connection.get_output_stream())
+        return False
+    service.connect("incoming", incoming)
+    service.start()
+    sys.argv = sys.argv[1:]
+    sys.path[0] = os.path.dirname(os.path.realpath(program))
+    runpy.run_path(program, run_name="__main__")
+
+
+if __name__ == "__main__":
+    Gdk.set_allowed_backends("wayland")
+    main()
