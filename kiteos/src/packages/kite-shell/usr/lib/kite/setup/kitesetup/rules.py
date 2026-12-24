@@ -21,7 +21,7 @@ RESERVED = {"root", "daemon", "bin", "sys", "sync", "games", "man", "lp", "mail"
 SETUP_USER = "_kitesetup"
 MAX_FULL_NAME = 100
 MAX_PASSWORD = 512
-CHASSIS_WORDS = {"laptop": "laptop", "tablet": "tablet", "desktop": "pc"}
+CHASSIS_WORDS = {"handset": "phone", "laptop": "laptop", "tablet": "tablet", "desktop": "pc"}
 
 
 def ascii_fold(text):

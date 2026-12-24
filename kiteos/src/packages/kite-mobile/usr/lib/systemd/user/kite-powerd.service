@@ -1,0 +1,23 @@
+# KiteOS on a phone: kite-powerd (the idle timeline, sleep, paused apps) as a
+# unit of the user's systemd, so that ExecStopPost lets every paused app go on
+# however the daemon ends: a crash, the out-of-memory killer, a kill -9.
+# systemd starts it again, so kite-powerd's own guard process is not needed.
+# kite-autostart starts it with each session (on laptops: kite-powerd itself).
+[Unit]
+Description=KiteOS power and app life cycle
+StartLimitIntervalSec=3600
+StartLimitBurst=10
+
+[Service]
+ExecStart=/usr/lib/kite/shell/kite-powerd --no-guard
+ExecStopPost=/usr/bin/kite-life thaw-all
+Restart=on-failure
+RestartSec=1
+RestartSteps=5
+RestartMaxDelaySec=60
+# 3: a newer one took over
+SuccessExitStatus=3
+Slice=session.slice
+OOMScoreAdjust=100
+MemoryLow=32M
+TimeoutStopSec=5

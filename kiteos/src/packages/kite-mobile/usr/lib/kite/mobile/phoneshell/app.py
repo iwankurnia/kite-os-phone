@@ -428,7 +428,15 @@ class Shell(Gtk.Application):
         self.notes.dismiss([record["id"]])
 
     # -- how apps live (org.kiteos.Life1)
+    to_ask = ()
+    life_there = False              # the service runs (without it nothing is paused)
+
     def on_life(self, what, value):
+        if what == "there":
+            self.life_there = value
+            self.take_running((self.life.value("Running") or []) if value else [])
+            if not value:
+                return
         if what == "Running":
             self.take_running(value)
         elif what in ("apps", "there"):
@@ -485,7 +493,7 @@ class Shell(Gtk.Application):
 
     def stop_app(self, app_id, name):
         """Stop on the shade: the app ends; what plays stops first."""
-        if self.life is not None:
+        if self.life_there:
             self.life.do("Stop", "s", app_id.replace(".desktop", ""))
         else:
             app = self.apps.all.get(app_id)
@@ -494,10 +502,11 @@ class Shell(Gtk.Application):
 
     def close_all(self):
         self.closed_apps = []
-        if self.life is not None:
+        if self.life_there:                     # it lets the paused ones hear it, and leaves what runs in the background
             self.life.do("CloseAll")
-        for task in list(self.mover.state["tasks"]):
-            self.mover.close(task["app_id"])
+        else:
+            for task in list(self.mover.state["tasks"]):
+                self.mover.close(task["app_id"])
         self.tasks.put_away()
         self.go_home()
 
@@ -507,7 +516,11 @@ class Shell(Gtk.Application):
         self.tasks.update()
 
     def ask_background(self, app_id, policy):
-        """"Let ... keep working?", once for each app, as a card at the thumb."""
+        """"Let ... keep working?", once for each app, as a card at the thumb;
+        asked while the phone is locked, it waits for the unlock."""
+        if self.locked:
+            self.to_ask = [q for q in self.to_ask if q[0] != app_id] + [(app_id, policy)]
+            return
         app = self.apps.by_key(app_id)
         name = app.name if app else app_id
         from . import ask
@@ -678,6 +691,9 @@ class Shell(Gtk.Application):
         else:
             self.minutes.start()
             self.minute()
+            waiting, self.to_ask = self.to_ask, []
+            for app_id, policy in waiting[:3]:
+                self.ask_background(app_id, policy)
 
     def tell_lock(self, action):
         self.get_dbus_connection().call("org.kiteos.Lock", "/org/kiteos/Lock", "org.gtk.Actions", "Activate",

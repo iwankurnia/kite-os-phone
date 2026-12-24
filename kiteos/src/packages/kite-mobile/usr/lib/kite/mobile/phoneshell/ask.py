@@ -62,8 +62,6 @@ def app_icon(shell, app, size=48):
 def background(shell, app, app_id, name, wanted):
     """Once for each app that wants to work off the screen (org.kiteos.Life1's
     AskBackground). WANTED is what it asked for."""
-    if shell.locked:
-        return
     def choose(policy):
         shell.life.do("SetPolicy", "ss", app_id, policy)
     del wanted

@@ -4,4 +4,14 @@ case "$1" in
     configure|triggered)            # the trigger: the device package came later and says that this is a phone
         /usr/lib/kite/mobile/kite-phone-pam on ;;
 esac
+if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+    if kite-life active; then
+        systemctl stop earlyoom.service 2>/dev/null || true     # kitelife does its work here
+    fi
+    systemd-tmpfiles --create kite-mobile.conf || true
+    udevadm control --reload || true
+    udevadm trigger --subsystem-match=rtc --subsystem-match=input || true
+    sysctl -q -p /usr/lib/sysctl.d/80-kite-mobile-memory.conf || true
+fi
 exit 0

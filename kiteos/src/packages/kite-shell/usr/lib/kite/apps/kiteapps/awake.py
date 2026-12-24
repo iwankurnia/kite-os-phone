@@ -155,6 +155,42 @@ class WaylandInhibitor:
 POWERD = ("org.kiteos.Power1", "/org/kiteos/Power1", "org.kiteos.Power1")
 
 
+class Work:
+    """Unseen work that must go on, a copy for one: on a phone the app is not
+    paused and the phone does not sleep until done() (kite-powerd's StayAwake,
+    docs/BACKGROUND.md there). Waits for nothing, and does nothing on a
+    computer without kite-mobile."""
+
+    def __init__(self, who, why):
+        self.cookie, self.over = 0, False
+        self.bus = None
+        if not os.path.isdir(os.path.join(os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile"), "kitelife")):
+            return
+        try:
+            from gi.repository import Gio, GLib
+            self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            self.bus.call(*POWERD, "StayAwake", GLib.Variant("(ss)", (who, why)), GLib.VariantType.new("(u)"),
+                          Gio.DBusCallFlags.NO_AUTO_START, 5000, None, self._held)
+        except Exception:
+            self.bus = None
+
+    def _held(self, bus, result):
+        try:
+            self.cookie = bus.call_finish(result).unpack()[0]
+        except Exception:
+            return
+        if self.over:
+            self.done()
+
+    def done(self):
+        self.over = True
+        if self.cookie:
+            from gi.repository import Gio, GLib
+            cookie, self.cookie = self.cookie, 0
+            self.bus.call(*POWERD, "Release", GLib.Variant("(u)", (cookie,)), None, Gio.DBusCallFlags.NO_AUTO_START,
+                          5000, None, None)
+
+
 class Awake:
     """hold(window) on play, release() on pause: kite-powerd's KeepScreenOn,
     or both locks of before without it."""
