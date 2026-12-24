@@ -53,7 +53,7 @@ class TaskView(Surface):
         self.empty.set_valign(Gtk.Align.CENTER)
         self.empty.set_no_show_all(True)
         over.add_overlay(self.empty)
-        foot = self.foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        foot = self.foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         foot.set_valign(Gtk.Align.END)
         foot.set_halign(Gtk.Align.CENTER)
         self.hint = km.Label("Paused apps use no battery. Swipe a card up to close it.", "ms-quiet", lines=2, xalign=0.5)
@@ -73,13 +73,13 @@ class TaskView(Surface):
 
     def _fit(self):
         top, right, bottom, left = self.kite_phone.get_insets()
-        self.pill.set_margin_top(top + 14)
-        self.foot.set_margin_bottom(bottom + 10)
+        self.pill.set_margin_top(top + 16)
+        self.foot.set_margin_bottom(bottom + 8)
         for widget in (self.foot, self.list):
             widget.set_margin_start(16 + left)
             widget.set_margin_end(16 + right)
         self.list.set_margin_top(top + 64)
-        self.list.set_margin_bottom(bottom + 120)
+        self.scroller.set_margin_bottom(bottom + 140)       # the words and the button stand clear of the list
 
     def ground(self, cr):
         if not self.shell.mover.plugin:         # the compositor has its own
@@ -129,11 +129,12 @@ class TaskView(Surface):
     def _card(self, app, name, text, call, close):
         row = Gtk.Box(spacing=0)
         button = Gtk.Button()
-        button.get_style_context().add_class("ms-big-tile")
-        box = Gtk.Box(spacing=14)
-        image = Gtk.Image.new_from_surface(self.shell.apps.icon(app.id, 44, self.get_scale_factor())) if app else \
+        for style in ("ms-big-tile", "ms-line-tile"):
+            button.get_style_context().add_class(style)
+        box = Gtk.Box(spacing=16)
+        image = Gtk.Image.new_from_surface(self.shell.apps.icon(app.id, 48, self.get_scale_factor())) if app else \
             Gtk.Image.new_from_icon_name("application-x-executable", Gtk.IconSize.DND)
-        box.pack_start(image, False, False, 6)
+        box.pack_start(image, False, False, 0)
         both = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         both.set_valign(Gtk.Align.CENTER)
         both.pack_start(km.Label(name, "ms-tile-title"), False, False, 0)
@@ -144,7 +145,7 @@ class TaskView(Surface):
         button.get_accessible().set_name("Open %s%s" % (name, ", " + text if text and text != name else ""))
         button.connect("clicked", lambda *_a: call())
         row.pack_start(button, True, True, 0)
-        end = km.IconButton("window-close-symbolic", "Close %s" % name, close, edge=True, size=18)
+        end = km.IconButton("window-close-symbolic", "Close %s" % name, close, edge=True, size=20)
         row.pack_end(end, False, False, 0)
         return row
 
@@ -165,21 +166,21 @@ class TooWide(Surface):
     def __init__(self, shell):
         super().__init__(shell, "kite-zoom", "card", layer=Layer.TOP, edges="blr", frame=False)
         import gi.repository.GtkLayerShell as L
-        L.set_margin(self, L.Edge.BOTTOM, 34)
+        L.set_margin(self, L.Edge.BOTTOM, 32)
         self.told = set()
         self.app_id = None
         self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.column.set_margin_start(16)
         self.column.set_margin_end(16)
         self.add(self.column)
-        self.note = look.Glass("panel", 16)
+        self.note = look.Glass("panel", 24)
         self.note.set_no_show_all(True)
         self.column.pack_start(self.note, False, False, 0)
         row = Gtk.Box(spacing=12)
         self.ways = km.TabPill([("fit", "Fit to screen"), ("actual", "Actual size")], self._way, "fit")
         self.ways.set_valign(Gtk.Align.CENTER)
         row.set_center_widget(self.ways)
-        turn = km.IconButton("object-rotate-right-symbolic", "Turn sideways", shell.turn, edge=False)
+        turn = km.IconButton("object-rotate-right-symbolic", "Turn sideways", shell.turn, size=24)
         turn.get_style_context().add_class("ms-floating")
         row.pack_end(turn, False, False, 0)
         self.column.pack_start(row, False, False, 0)
@@ -211,18 +212,18 @@ class TooWide(Surface):
             self.note.hide()
             return
         self.told.add(app_id)
-        row = Gtk.Box(spacing=10)
-        row.set_border_width(8)
+        row = Gtk.Box(spacing=16)
+        row.set_border_width(16)
         app = self.shell.apps.by_key(app_id)
         if app is not None:
-            row.pack_start(Gtk.Image.new_from_surface(self.shell.apps.icon(app.id, 28, self.get_scale_factor())), False, False, 6)
+            row.pack_start(Gtk.Image.new_from_surface(self.shell.apps.icon(app.id, 32, self.get_scale_factor())), False, False, 0)
         row.pack_start(km.Label("Made for bigger screens. Pinch to zoom, or turn the phone sideways for more room.",
-                                "ms-date", lines=4), True, True, 0)
+                                "ms-body", lines=4), True, True, 0)
 
         def away():
             self.note.hide()
             self.resize(1, 1)
-        row.pack_end(km.IconButton("window-close-symbolic", "Got it", away, size=16), False, False, 0)
+        row.pack_end(km.IconButton("window-close-symbolic", "Got it", away, size=20), False, False, 0)
         self.note.pack_start(row, True, True, 0)
         row.show_all()
         self.note.show()

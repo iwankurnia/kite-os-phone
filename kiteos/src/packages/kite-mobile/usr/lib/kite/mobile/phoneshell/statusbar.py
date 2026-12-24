@@ -9,6 +9,8 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk  # noqa: E402
 
+import kitemobile as km  # noqa: E402
+
 from . import look  # noqa: E402
 from .surface import Layer, Surface  # noqa: E402
 
@@ -53,8 +55,8 @@ class StatusBar(Inked):
         super().__init__(shell, "kite-statusbar", layer=Layer.OVERLAY, edges="tlr", height=TOP, frame=False)
         self.get_style_context().add_class("ms-bar")
         row = Gtk.Box(spacing=8)
-        row.set_margin_start(18)
-        row.set_margin_end(18)
+        row.set_margin_start(16)
+        row.set_margin_end(16)
         self.time = Gtk.Label()
         row.pack_start(self.time, False, False, 0)
         self.notes = Gtk.Box(spacing=8)
@@ -62,12 +64,20 @@ class StatusBar(Inked):
         self.percent = Gtk.Label()
         self.percent.get_style_context().add_class("ms-percent")
         row.pack_end(self.percent, False, False, 0)
-        self.signs = Gtk.Box(spacing=6)
+        self.signs = Gtk.Box(spacing=8)
         row.pack_end(self.signs, False, False, 0)
         self.shown_signs, self.shown_notes = None, None
         self.add(row)
         self.twelve = False
+        self._text()
+        Gtk.Settings.get_default().connect("notify::gtk-xft-dpi", lambda *_a: self._text())
         self.tick()
+
+    def _text(self):
+        """The bar is 36 high: its words grow to 130 % and no further."""
+        km.pill_text(self.time, 14)
+        km.pill_text(self.percent, 14)
+
 
     def tick(self):
         now = datetime.datetime.now()
@@ -83,7 +93,7 @@ class StatusBar(Inked):
                 child.destroy()
             for name in names:
                 image = Gtk.Image.new_from_icon_name(name, Gtk.IconSize.MENU)
-                image.set_pixel_size(18 if name.startswith("battery") else 16)
+                image.set_pixel_size(20 if name.startswith("battery") else 16)
                 self.signs.pack_start(image, False, False, 0)
             self.signs.show_all()
         self.signs.get_accessible().set_name(words)

@@ -346,24 +346,32 @@ def flow(pages, capacity):
 # ---------------------------------------------------------------- where on the screen --
 class Grid:
     """The places of Home for a screen of WIDTH x HEIGHT whose bars take TOP
-    and BOTTOM; CELL_H is what one app with its name needs. The rows stand at
-    the foot, above the dots and the dock, where the thumb is."""
-    SIDE, GAP_Y = 20, 16
-    DOCK_H, DOCK_GAP, DOTS = 68, 10, 34
+    and BOTTOM. The numbers, all on the grid of 4 (docs/PHONE-UX.md, Spacing):
 
-    def __init__(self, width, height, top, bottom, cell_h=82, head=100, left=0, right=0):
+        360 = 16 + 4 x 64 + 3 x 24 + 16     a tile of glass is 64, its icon 48 (8 all round)
+        a cell is a tile and one gap wide (88), so that a name may be wider than its tile
+        and stands centred under it
+        dock  328 = 8 + 5 x 60 + 12 (the line) + 8, 72 high: 8 all round, from margin to margin
+
+    A wider screen gets wider gaps, never other margins. CELL_H is what one app
+    with its name needs. The rows stand at the foot, where the thumb is."""
+    SIDE, TILE, GAP_Y = 16, 64, 8
+    DOCK_H, DOCK_GAP, DOTS = 72, 8, 40
+
+    def __init__(self, width, height, top, bottom, cell_h=96, head=112, left=0, right=0):
         self.width, self.height = width, height
         self.land = width > height
-        self.left, self.right = left + self.SIDE, right + self.SIDE
-        self.columns = COLUMNS if not self.land else max(COLUMNS, min(8, (width - self.left - self.right) // 84))
+        room = width - left - right - 2 * self.SIDE
+        self.columns = COLUMNS if not self.land else max(COLUMNS, min(8, (room + 24) // (self.TILE + 24)))
         self.cell_h = cell_h
-        self.gap_y = self.GAP_Y if not self.land else 6
+        self.gap_y = self.GAP_Y if not self.land else 0
         self.dock_y = height - bottom - self.DOCK_GAP - self.DOCK_H
         self.dots_y = self.dock_y - self.DOTS
-        first = top + (head if not self.land else 8)
+        first = top + (head if not self.land else 0)
         self.rows = max(1, (self.dots_y - first + self.gap_y) // (cell_h + self.gap_y))
-        self.top = self.dots_y - self.rows * (cell_h + self.gap_y) + self.gap_y - 4
-        self.cell_w = (width - self.left - self.right) / self.columns
+        self.top = self.dots_y - self.rows * (cell_h + self.gap_y) + self.gap_y
+        self.cell_w = self.TILE + (room - self.columns * self.TILE) / (self.columns - 1)
+        self.left = left + self.SIDE - (self.cell_w - self.TILE) / 2
 
     @property
     def capacity(self):
@@ -390,5 +398,5 @@ class Grid:
         column = max(0, min(self.columns - 1, column))
         place = max(0, min(count, row * self.columns + column))
         rx, ry, rw, _rh = self.rect(min(place, max(0, count - 1)), count)
-        dx, dy = abs(x - (rx + rw / 2)) / 30.0, abs(y - (ry + 30)) / 30.0
+        dx, dy = abs(x - (rx + rw / 2)) / 32.0, abs(y - (ry + 40)) / 32.0
         return place, max(0.0, 1.0 - max(dx, dy))

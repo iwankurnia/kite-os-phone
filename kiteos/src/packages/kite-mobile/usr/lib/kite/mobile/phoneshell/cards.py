@@ -22,15 +22,15 @@ class HeadsUp(Surface):
     up puts it away (it stays in the list), sideways clears it. Its time
     stops while a finger is on it or an answer is being typed."""
     parks = False
-    place = (12, 44)
+    place = (16, 44)
 
     def __init__(self, shell):
         super().__init__(shell, "kite-heads-up", "card", layer=Layer.OVERLAY, edges="tlr", keys=True, frame=False)
         for edge in (Edge.LEFT, Edge.RIGHT):
-            GtkLayerShell.set_margin(self, edge, 12)
+            GtkLayerShell.set_margin(self, edge, 16)
         GtkLayerShell.set_margin(self, Edge.TOP, 44)
         self.record, self.timer, self.held = None, 0, False
-        self.glass = look.Glass("panel", 18)
+        self.glass = look.Glass("panel", 24)
         self.add(self.glass)
         drag = self.drag = Gtk.GestureDrag.new(self)
         drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
@@ -151,23 +151,23 @@ class VolumePanel(Surface):
     def __init__(self, shell):
         super().__init__(shell, "kite-volume", "card", layer=Layer.OVERLAY, edges="tr", frame=False)
         GtkLayerShell.set_margin(self, Edge.TOP, 72)
-        GtkLayerShell.set_margin(self, Edge.RIGHT, 12)
+        GtkLayerShell.set_margin(self, Edge.RIGHT, 16)
         self.levels = Levels()
         self.volume = shell.device.volume()
         self.wide, self.timer, self.busy, self.handler = False, 0, False, 0
-        self.glass = look.Glass("panel", 24, spacing=12)
+        self.glass = look.Glass("panel", 24)
         self.add(self.glass)
         self.connect("event", self._used)
 
     def ground(self, cr):
         width = look.output()[1]
-        self.place = (width - 12 - self.get_allocated_width(), 72)
+        self.place = (width - 16 - self.get_allocated_width(), 72)
 
     def _build(self):
         for child in self.glass.get_children():
             child.destroy()
-        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        inner.set_border_width(12)
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        inner.set_border_width(16)
         mode = self.shell.ring_mode()
         _key, name, icon, _profile = next(m for m in MODES if m[0] == mode)
         top = Gtk.Box(spacing=8)
@@ -180,23 +180,25 @@ class VolumePanel(Surface):
         box.pack_start(image, False, False, 0)
         if self.wide:
             box.pack_start(km.Label(name), False, False, 0)
+        box.set_halign(Gtk.Align.CENTER)
         ring.add(box)
-        ring.set_size_request(64 if not self.wide else -1, 48)
+        ring.set_size_request(64, 64)
         ring.get_accessible().set_name("%s. Tap for %s" % (name, self._next(mode)[1]))
         ring.connect("clicked", lambda *_a: self._turn())
         top.pack_start(ring, not self.wide, True, 0)
         if self.wide:
             out = NoteBody.chip("Output", lambda: (self.put_away(), self.shell.choose_output(None)))
+            out.set_size_request(64, 64)
             top.pack_end(out, False, False, 0)
         inner.pack_start(top, False, False, 0)
-        row = Gtk.Box(spacing=8, homogeneous=True)
+        row = Gtk.Box(spacing=12, homogeneous=True)
         self.bars = {}
         for key, label, symbol in (STREAMS if self.wide else STREAMS[:1]):
             row.pack_start(self._bar(key, label, symbol, mode), True, True, 0)
         inner.pack_start(row, False, False, 0)
         foot = Gtk.Box()
         more = km.IconButton("pan-up-symbolic" if self.wide else "view-more-horizontal-symbolic",
-                             "Only media" if self.wide else "All levels", self._widen, size=18)
+                             "Only media" if self.wide else "All levels", self._widen, size=24)
         if self.wide:
             settings = km.TextButton("Sound settings", lambda: (self.put_away(), self.shell.settings("sound")), "main")
             foot.pack_start(settings, False, False, 0)
@@ -209,7 +211,7 @@ class VolumePanel(Surface):
         self.resize(1, 1)
 
     def _bar(self, key, label, symbol, mode):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         scale = Gtk.Scale(orientation=Gtk.Orientation.VERTICAL, inverted=True, draw_value=False,
                           adjustment=Gtk.Adjustment(value=self._level(key, mode), lower=0, upper=100, step_increment=5,
                                                     page_increment=10))
@@ -222,10 +224,10 @@ class VolumePanel(Surface):
         over = Gtk.Overlay()
         over.add(scale)
         image = Gtk.Image.new_from_icon_name(symbol, Gtk.IconSize.BUTTON)
-        image.set_pixel_size(20)
+        image.set_pixel_size(24)
         image.set_halign(Gtk.Align.CENTER)
         image.set_valign(Gtk.Align.END)
-        image.set_margin_bottom(14)
+        image.set_margin_bottom(16)
         image.get_style_context().add_class("ms-on-level" if scale.get_value() > 14 else "ms-off-level")
         scale.connect("value-changed", lambda s: self._ink(image, s.get_value()))
         over.add_overlay(image)
@@ -345,7 +347,7 @@ class PowerMenu(Surface):
         tiles = (("system-shutdown-symbolic", "Shut down", None, lambda: self.end("poweroff")),
                  ("system-reboot-symbolic", "Restart", None, lambda: self.end("reboot")),
                  ("system-lock-screen-symbolic", "Lock down", "Only your PIN opens it", self.lock_down),
-                 ("applets-screenshooter-symbolic", "Screenshot", "Of the screen behind this", self.screenshot))
+                 ("applets-screenshooter-symbolic", "Screenshot", "Of what is behind", self.screenshot))
         for i, tile in enumerate(tiles):
             grid.attach(self.tile(*tile), i % 2, i // 2, 1, 1)
         column.pack_start(grid, False, False, 0)
@@ -368,7 +370,7 @@ class PowerMenu(Surface):
 
     def _fit(self):
         _top, right, bottom, left = self.kite_phone.get_insets()
-        self.column.set_margin_bottom(bottom + 24)
+        self.column.set_margin_bottom(bottom + 16)
         self.column.set_margin_start(16 + left)
         self.column.set_margin_end(16 + right)
 
@@ -380,15 +382,16 @@ class PowerMenu(Surface):
     def tile(icon, title, text, call):
         button = Gtk.Button()
         button.get_style_context().add_class("ms-big-tile")
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         box.set_valign(Gtk.Align.CENTER)
         disc = Gtk.Box()
         disc.get_style_context().add_class("ms-disc")
         disc.set_halign(Gtk.Align.CENTER)
         image = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON)
-        image.set_pixel_size(22)
+        image.set_pixel_size(24)
         disc.pack_start(image, True, True, 0)
         box.pack_start(disc, False, False, 0)
+        box.set_spacing(8 if not text else 4)
         box.pack_start(km.Label(title, "ms-tile-title", xalign=0.5), False, False, 0)
         if text:
             second = km.Label(text, "ms-tile-text", xalign=0.5, lines=2)
@@ -417,25 +420,25 @@ class ShotCard(Surface):
     """What was just photographed, small in the corner, with Share, Edit and
     Delete; gone after 5 s (the notification stays in the list)."""
     parks = False
-    place = (12, 0)
+    place = (16, 0)
 
     def __init__(self, shell):
         super().__init__(shell, "kite-screenshot-card", "card", layer=Layer.OVERLAY, edges="bl", frame=False)
-        GtkLayerShell.set_margin(self, Edge.LEFT, 12)
+        GtkLayerShell.set_margin(self, Edge.LEFT, 16)
         GtkLayerShell.set_margin(self, Edge.BOTTOM, 40)
-        self.glass = look.Glass("panel", 20)
+        self.glass = look.Glass("panel", 24)
         self.add(self.glass)
         self.path, self.timer = None, 0
 
     def ground(self, cr):
-        self.place = (12, look.output()[2] - 40 - self.get_allocated_height())
+        self.place = (16, look.output()[2] - 40 - self.get_allocated_height())
 
     def show_shot(self, path):
         self.path = path
         for child in self.glass.get_children():
             child.destroy()
-        row = Gtk.Box(spacing=8)
-        row.set_border_width(8)
+        row = Gtk.Box(spacing=16)
+        row.set_border_width(16)
         try:
             picture = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 72 * 3, 112 * 3, True)
             image = Gtk.Image.new_from_surface(Gdk.cairo_surface_create_from_pixbuf(picture, self.get_scale_factor(), None))
@@ -491,10 +494,10 @@ class PhoneDialog(Surface):
         self.holder = look.Glass("panel", 24)
         self.holder.set_valign(Gtk.Align.END)
         for side in ("start", "end"):
-            getattr(self.holder, "set_margin_" + side)(12)
-        self.holder.set_margin_bottom(36)
+            getattr(self.holder, "set_margin_" + side)(16)
+        self.holder.set_margin_bottom(40)
         self.card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.card.set_border_width(20)
+        self.card.set_border_width(24)
         for style in ("kite-dialog-card", "ms-dialog", name):
             self.card.get_style_context().add_class(style)
         self.holder.pack_start(self.card, True, True, 0)

@@ -32,7 +32,8 @@ def Digits(on_digit, on_delete, size=72):               # noqa: N802  (used like
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gtk
 
-    grid = Gtk.Grid(column_spacing=24, row_spacing=12)
+    from kitemobile import pill_text
+    grid = Gtk.Grid(column_spacing=24, row_spacing=16)
     grid.get_accessible().set_name("Number pad")
 
     def key(digit, column, row):
@@ -44,10 +45,12 @@ def Digits(on_digit, on_delete, size=72):               # noqa: N802  (used like
         box.set_valign(Gtk.Align.CENTER)
         number = Gtk.Label(label=digit)
         number.get_style_context().add_class("ms-key-digit")
+        pill_text(number, 28)                   # the key keeps its size: words grow to 130 %
         box.pack_start(number, False, False, 0)
-        if digit in LETTERS and size >= 66:
+        if digit in LETTERS and size >= 72:
             small = Gtk.Label(label=LETTERS[digit])
             small.get_style_context().add_class("ms-key-letters")
+            pill_text(small, 12)
             box.pack_start(small, False, False, 0)
         button.add(box)
         button.get_accessible().set_name(digit)
@@ -63,7 +66,7 @@ def Digits(on_digit, on_delete, size=72):               # noqa: N802  (used like
     delete.get_style_context().add_class("bare")
     delete.set_size_request(size, size)
     image = Gtk.Image.new_from_icon_name("kite-osk-backspace-symbolic", Gtk.IconSize.LARGE_TOOLBAR)
-    image.set_pixel_size(26)
+    image.set_pixel_size(24)
     delete.add(image)
     delete.get_accessible().set_name("Delete the last digit")
     delete.connect("clicked", lambda *_a: on_delete())

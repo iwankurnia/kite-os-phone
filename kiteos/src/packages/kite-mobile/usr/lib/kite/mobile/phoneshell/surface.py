@@ -72,7 +72,8 @@ class Surface(Gtk.Window):
             self.motion.role(role)
         self.motion.on_visibility = self._visibility
         self.motion.on_dismissed = self._dismissed
-        self.get_style_context().add_class("ms-surface")
+        for name in ("km-window", "ms-surface"):        # the kit's rows and buttons look the same here
+            self.get_style_context().add_class(name)
         if width or height:
             self.set_size_request(width or -1, height or -1)
         self.connect("draw", self._ground)

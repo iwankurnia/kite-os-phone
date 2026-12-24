@@ -21,7 +21,7 @@ def words(text, *classes, lines=1, xalign=0.0):
     return label
 
 
-def app_image(record, size=28):
+def app_image(record, size=24):
     """The sending app's icon, in its colours."""
     from kiteshell.statusbar import note_icon
     return note_icon(record, size)
@@ -61,7 +61,7 @@ class NoteBody(Gtk.Box):
     """One notification's words and buttons (in a card or on its own over an app)."""
 
     def __init__(self, shell, record, on_open, on_reply_field=None, lines=3):
-        super().__init__(spacing=12)
+        super().__init__(spacing=16)
         self.shell, self.record = shell, record
         self.reply_box = None
         context = self.get_style_context()
@@ -142,7 +142,7 @@ class Group(look.Glass):
     """One app's notifications: the newest, and the others behind "3 more"."""
 
     def __init__(self, shade, group, opened):
-        super().__init__("card", 16)
+        super().__init__("card", 24)
         self.shade, self.group = shade, group
         self.ids = [n["id"] for n in group["notes"]]
         found = group["notes"]
@@ -166,7 +166,9 @@ class Group(look.Glass):
             text = "Show less" if opened else "%d more from %s" % (len(found) - 1, group["app"])
             more = km.TextButton(text, lambda: shade.fold(group["key"]), "main")
             more.set_halign(Gtk.Align.START)
-            more.set_margin_start(40)
+            more.get_style_context().add_class("ms-flush")
+            more.set_margin_start(56)           # under the words: 16, icon 24, 16
+            more.set_margin_bottom(4)
             self.pack_start(more, False, False, 0)
 
 
@@ -181,22 +183,19 @@ class NoteShade(Surface):
         self.built = None
         self.month = False
         self.running = []
-        self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.column.set_margin_start(12)
-        self.column.set_margin_end(12)
+        self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.scroller = km.Scroller(self.column)
         self.kite_phone.base.pack_start(self.scroller, True, True, 0)
         self.time = words("", "ms-time", "ms-on-ground")
-        self.date = words("", "ms-date", "ms-on-ground")
+        self.date = words("", "ms-date", "ms-on-ground", lines=2)
         clock = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         clock.pack_start(self.time, False, False, 0)
         clock.pack_start(self.date, False, False, 0)
-        clock.set_margin_start(12)
-        clock.set_margin_bottom(12)
+        clock.set_margin_bottom(8)
         self.column.pack_start(clock, False, False, 0)
-        self.week = look.Glass("card", 16, spacing=6)
+        self.week = look.Glass("card", 24)
         self.column.pack_start(self.week, False, False, 0)
-        self.background = look.Glass("card", 16)
+        self.background = look.Glass("card", 24)
         self.background.set_no_show_all(True)
         self.column.pack_start(self.background, False, False, 0)
         head = self.head = Gtk.Box()
@@ -204,9 +203,8 @@ class NoteShade(Surface):
         head.pack_start(self.title, True, True, 0)
         self.all = NoteBody.chip("Clear all", self.clear_all, "on-ground")
         head.pack_end(self.all, False, False, 0)
-        head.set_margin_top(2)
         self.column.pack_start(head, False, False, 0)
-        self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.column.pack_start(self.list, False, False, 0)
         self.kite_phone.on_fit.append(self._fit)
         self._fit()
@@ -226,10 +224,10 @@ class NoteShade(Surface):
 
     def _fit(self):
         top, right, bottom, left = self.get_insets()
-        self.column.set_margin_top(top + 14)
+        self.column.set_margin_top(top + 16)
         self.column.set_margin_bottom(bottom + 24)
-        self.column.set_margin_start(12 + left)
-        self.column.set_margin_end(12 + right)
+        self.column.set_margin_start(16 + left)
+        self.column.set_margin_end(16 + right)
 
     # -- the clock and the week
     def tick(self):
@@ -245,15 +243,18 @@ class NoteShade(Surface):
     def _week(self, today):
         for child in self.week.get_children():
             child.destroy()
-        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        inner.set_border_width(10)
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        inner.set_margin_start(16)
+        inner.set_margin_end(16)
+        inner.set_margin_bottom(16)
         head = Gtk.Box()
-        head.pack_start(words(today.strftime("%B %Y"), "ms-title"), True, True, 4)
+        head.pack_start(words(today.strftime("%B %Y"), "ms-title"), True, True, 0)
         turn = km.IconButton("pan-up-symbolic" if self.month else "pan-down-symbolic",
-                             "Show the week" if self.month else "Show the month", self._turn_month, size=16)
+                             "Show the week" if self.month else "Show the month", self._turn_month, size=20)
+        turn.get_style_context().add_class("ms-to-edge")
         head.pack_end(turn, False, False, 0)
         inner.pack_start(head, False, False, 0)
-        grid = Gtk.Grid(column_homogeneous=True, row_spacing=2)
+        grid = Gtk.Grid(column_homogeneous=True, row_spacing=0)
         first = today - datetime.timedelta(days=today.weekday())
         weeks = 1
         if self.month:
@@ -263,7 +264,10 @@ class NoteShade(Surface):
             weeks = ((end - first).days + 6) // 7
         for i in range(7):
             day = first + datetime.timedelta(days=i)
-            grid.attach(words(day.strftime("%a"), "ms-weekday", xalign=0.5), i, 0, 1, 1)
+            name = day.strftime("%a")
+            label = words(name if look.text_scale() < 1.3 else name[:1], "ms-weekday", xalign=0.5)
+            label.get_accessible().set_name(day.strftime("%A"))
+            grid.attach(label, i, 0, 1, 1)
         for i in range(7 * weeks):
             day = first + datetime.timedelta(days=i)
             label = words(str(day.day), "ms-day", xalign=0.5)
@@ -276,7 +280,8 @@ class NoteShade(Surface):
         inner.pack_start(grid, False, False, 0)
         event = glance.read("event")
         if event:
-            box = Gtk.Box(spacing=10)
+            box = Gtk.Box(spacing=12)
+            box.set_margin_top(4)
             box.get_style_context().add_class("ms-event")
             stripe = Gtk.Box()
             stripe.get_style_context().add_class("ms-stripe")
@@ -299,15 +304,15 @@ class NoteShade(Surface):
         for child in self.background.get_children():
             child.destroy()
         if found:
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            box.set_border_width(10)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            box.set_border_width(16)
             box.get_style_context().add_class("ms-running")
             box.pack_start(words("Running in the background", "ms-heading"), False, False, 0)
             for app_id, name, why, _kind in found[:6]:
-                row = Gtk.Box(spacing=12)
-                image = Gtk.Image.new_from_surface(self.shell.apps.icon(app_id, 28, self.get_scale_factor())) \
+                row = Gtk.Box(spacing=16)
+                image = Gtk.Image.new_from_surface(self.shell.apps.icon(app_id, 24, self.get_scale_factor())) \
                     if app_id in self.shell.apps.all else Gtk.Image.new_from_icon_name("application-x-executable", Gtk.IconSize.DND)
-                row.pack_start(image, False, False, 4)
+                row.pack_start(image, False, False, 0)
                 both = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
                 both.set_valign(Gtk.Align.CENTER)
                 both.pack_start(words(name, "ms-name"), False, False, 0)

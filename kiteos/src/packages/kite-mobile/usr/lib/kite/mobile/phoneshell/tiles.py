@@ -5,11 +5,11 @@ shade draws them. A tile is asked for its face() each time something changed:
 import glob
 import os
 
-DEFAULT = ("wifi", "bluetooth", "data", "dnd", "torch", "rotate", "hotspot", "flight", "dark")
-ALL = DEFAULT
+DEFAULT = ("wifi", "bluetooth", "data", "dnd", "torch", "rotate", "hotspot", "flight")
+ALL = DEFAULT + ("dark",)
 NAMES = {"wifi": "Wi-Fi", "bluetooth": "Bluetooth", "data": "Mobile data", "dnd": "Do not disturb", "torch": "Torch",
          "rotate": "Auto-rotate", "hotspot": "Hotspot", "flight": "Aeroplane mode", "dark": "Dark mode"}
-PAGES = ("wifi", "bluetooth")       # their second half opens a page
+PAGES = ("wifi", "bluetooth")       # their second half opens a page: such a tile is half the card wide
 
 
 def chosen(text):
@@ -48,3 +48,16 @@ def read_number(path):
             return int(f.read().strip())
     except (OSError, ValueError):
         return 0
+
+
+def rows(order, columns=3):
+    """The tiles in rows: two of the wide ones, or COLUMNS of the others; the
+    order is the person's. [[(name, wide)]]."""
+    out = []
+    for name in order:
+        wide = name in PAGES
+        if out and out[-1][0][1] == wide and len(out[-1]) < (2 if wide or columns == 2 else columns):
+            out[-1].append((name, wide))
+        else:
+            out.append([(name, wide)])
+    return out

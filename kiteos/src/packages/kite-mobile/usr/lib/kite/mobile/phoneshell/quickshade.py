@@ -20,15 +20,15 @@ from .surface import Surface  # noqa: E402
 
 
 class Level(Gtk.Box):
-    """A symbol, a slider and what belongs to it. SOURCE is kiteshell.media's
-    volume() or brightness()."""
+    """A symbol, a slider and what belongs to it, in a line from margin to
+    margin: 24, 8, the slider, 8, the button's symbol. SOURCE is
+    kiteshell.media's volume() or brightness()."""
 
     def __init__(self, name, source, icon, end=None, least=0):
-        super().__init__(spacing=4)
+        super().__init__(spacing=0)
         self.source, self.busy, self.due, self.least = source, False, 0, least
         self.image = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON)
-        self.image.set_pixel_size(20)
-        self.image.set_size_request(32, -1)
+        self.image.set_pixel_size(24)
         self.pack_start(self.image, False, False, 0)
         self.slider = km.Slider(0, least, 100, 1, self._moved, name)
         self.pack_start(self.slider, True, True, 0)
@@ -67,7 +67,7 @@ class Tile(Gtk.Box):
     """One tile with its name under it; the ones with a page have two halves."""
 
     def __init__(self, shade, name):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.shade, self.name = shade, name
         self.shown = None
         self.frame = Gtk.Box()
@@ -83,7 +83,7 @@ class Tile(Gtk.Box):
             more = Gtk.Button()
             more.get_style_context().add_class("ms-split")
             arrow = Gtk.Image.new_from_icon_name("pan-end-symbolic", Gtk.IconSize.MENU)
-            arrow.set_pixel_size(14)
+            arrow.set_pixel_size(16)
             more.add(arrow)
             more.set_size_request(48, -1)
             more.get_accessible().set_name("Choose a Wi-Fi network" if name == "wifi" else "Choose a Bluetooth device")
@@ -91,6 +91,8 @@ class Tile(Gtk.Box):
             self.frame.pack_end(more, False, False, 0)
         self.pack_start(self.frame, False, False, 0)
         self.label = km.Label("", "ms-tile-name", xalign=0.5, lines=1)
+        self.label.set_max_width_chars(1)       # a long name never makes its column wider
+        self.label.set_hexpand(True)
         self.pack_start(self.label, False, False, 0)
         self.refresh()
 
@@ -100,7 +102,7 @@ class Tile(Gtk.Box):
             return
         self.shown = face
         self.image.set_from_icon_name(face["icon"], Gtk.IconSize.BUTTON)
-        self.image.set_pixel_size(20)
+        self.image.set_pixel_size(24)
         context = self.frame.get_style_context()
         (context.add_class if face["on"] else context.remove_class)("on")
         self.frame.set_sensitive(face["here"])
@@ -127,7 +129,7 @@ class QuickShade(Surface):
         self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.scroller = km.Scroller(self.column)
         self.stack.add_named(self.scroller, "first")
-        self.card = look.Glass("card", 16)
+        self.card = look.Glass("card", 24)
         self.column.pack_start(self.card, False, False, 0)
         self._build_card()
         self.media = MediaCard(shell)
@@ -144,10 +146,10 @@ class QuickShade(Surface):
 
     def _fit(self):
         top, right, bottom, left = self.get_insets()
-        self.column.set_margin_top(top + 12)
+        self.column.set_margin_top(top + 16)
         self.column.set_margin_bottom(bottom + 16)
-        self.column.set_margin_start(12 + left)
-        self.column.set_margin_end(12 + right)
+        self.column.set_margin_start(16 + left)
+        self.column.set_margin_end(16 + right)
         if self.page is not None:
             self.page.fit(top, bottom)
 
@@ -155,10 +157,12 @@ class QuickShade(Surface):
         for child in self.card.get_children():
             child.destroy()
         levels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        levels.set_border_width(8)
-        levels.set_margin_top(4)
-        self.auto = km.IconButton("kite-brightness-auto-symbolic", "Automatic brightness", self._auto, size=20)
-        self.output = km.IconButton("pan-end-symbolic", "Where sound comes out", self.choose_output, size=16)
+        levels.set_margin_start(16)
+        levels.set_margin_end(4)                # the button is 48 for a symbol of 24: it ends 16 from the edge
+        levels.set_margin_top(12)
+        levels.set_margin_bottom(4)
+        self.auto = km.IconButton("kite-brightness-auto-symbolic", "Automatic brightness", self._auto, size=24)
+        self.output = km.IconButton("pan-end-symbolic", "Where sound comes out", self.choose_output, size=20)
         for button in (self.auto, self.output):
             button.get_style_context().add_class("ms-plain")
         self.light = Level("Brightness", self.device.light(), "display-brightness-symbolic", self.auto, 1)
@@ -166,37 +170,38 @@ class QuickShade(Surface):
         levels.pack_start(self.light, False, False, 0)
         levels.pack_start(self.sound, False, False, 0)
         self.card.pack_start(levels, False, False, 0)
-        line = Gtk.Box()
-        line.get_style_context().add_class("ms-line")
-        self.card.pack_start(line, False, False, 0)
-        self.grid = Gtk.Grid(column_homogeneous=True, column_spacing=12, row_spacing=12)
-        self.grid.set_border_width(16)
+        self.grid = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        self.grid.set_margin_start(16)
+        self.grid.set_margin_end(16)
+        self.grid.set_margin_bottom(24)
         self.card.pack_start(self.grid, False, False, 0)
         self._fill_tiles()
 
-        self.power_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.power_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.power_box.set_margin_start(16)
         self.power_box.set_margin_end(16)
-        self.power_box.set_margin_bottom(14)
+        self.power_box.set_margin_bottom(16)
         self.power_box.pack_start(words("Power mode", "ms-small"), False, False, 0)
         self.modes = km.Segmented([("0", "Saving"), ("1", "Balanced"), ("2", "Full")],
                                   lambda mode: self.device.set_power(int(mode)), "1", "Power mode")
+        for label in self.modes.labels.values():
+            km.pill_text(label, 14)
         self.power_box.pack_start(self.modes, False, False, 0)
         self.power_box.set_no_show_all(True)
         for child in self.power_box.get_children():
             child.show_all()
         self.card.pack_start(self.power_box, False, False, 0)
 
-        foot = Gtk.Box(spacing=4)
+        foot = Gtk.Box(spacing=0)
         foot.get_style_context().add_class("ms-foot")
         self.battery_icon = Gtk.Image()
         self.battery_words = words("")
         foot.pack_start(self.battery_icon, False, False, 0)
-        foot.pack_start(self.battery_words, True, True, 4)
+        foot.pack_start(self.battery_words, True, True, 8)
         for icon, name, call in (("system-shutdown-symbolic", "Power", self.shell.power_menu),
                                  ("preferences-system-symbolic", "Settings", lambda: self.shell.settings("")),
                                  ("document-edit-symbolic", "Edit tiles", self.edit)):
-            foot.pack_end(km.IconButton(icon, name, call, size=20), False, False, 0)
+            foot.pack_end(km.IconButton(icon, name, call, size=24), False, False, 0)
         self.card.pack_start(foot, False, False, 0)
 
     def _fill_tiles(self):
@@ -204,14 +209,18 @@ class QuickShade(Surface):
         for child in self.grid.get_children():
             child.destroy()
         self.order = tiles.chosen(shellconf.get("phone_tiles"))
-        large = look.text_scale() > 1.45
-        columns = 2 if large else 3
+        # 328 = 16 + 88 + 16 + 88 + 16 + 88 + 16; the ones with two halves: 16 + 140 + 16 + 140 + 16
+        columns = 2 if look.text_scale() > 1.45 else 3
         self.tiles = []
-        for i, name in enumerate(self.order):
-            tile = Tile(self, name)
-            tile.set_hexpand(True)
-            self.tiles.append(tile)
-            self.grid.attach(tile, i % columns, i // columns, 1, 1)
+        for row in tiles.rows(self.order, columns):
+            line = Gtk.Box(spacing=16, homogeneous=True)
+            for name, _wide in row:
+                tile = Tile(self, name)
+                self.tiles.append(tile)
+                line.pack_start(tile, True, True, 0)
+            for _i in range((2 if row[0][1] or columns == 2 else columns) - len(row)):
+                line.pack_start(Gtk.Box(), True, True, 0)
+            self.grid.pack_start(line, False, False, 0)
         self.grid.show_all()
 
     # -- bring up to date
@@ -268,19 +277,32 @@ class QuickShade(Surface):
                 row.destroy()
             for i, name in enumerate(self.order):
                 box = Gtk.Box()
-                up = km.IconButton("go-up-symbolic", "Move %s up" % tiles.NAMES[name], lambda n=name: move(n, -1), size=18)
-                down = km.IconButton("go-down-symbolic", "Move %s down" % tiles.NAMES[name], lambda n=name: move(n, 1), size=18)
+                up = km.IconButton("go-up-symbolic", "Move %s up" % tiles.NAMES[name], lambda n=name: move(n, -1), size=20)
+                down = km.IconButton("go-down-symbolic", "Move %s down" % tiles.NAMES[name], lambda n=name: move(n, 1), size=20)
                 up.set_sensitive(i > 0)
                 down.set_sensitive(i < len(self.order) - 1)
+                away = km.IconButton("list-remove-symbolic", "Take %s away" % tiles.NAMES[name], lambda n=name: drop(n), size=20)
+                away.set_sensitive(len(self.order) > 3)
                 box.pack_start(up, False, False, 0)
-                box.pack_start(down, False, False, 6)
+                box.pack_start(down, False, False, 0)
+                box.pack_start(away, False, False, 0)
                 card.add_row(km.Row(tiles.NAMES[name], icon=self.device.face(name)["icon"], control=box))
+            for name in tiles.ALL:
+                if name not in self.order:
+                    card.add_row(km.Row(tiles.NAMES[name], "Not shown", icon=self.device.face(name)["icon"], control=km.IconButton(
+                        "list-add-symbolic", "Show %s" % tiles.NAMES[name], lambda n=name: keep(self.order + [n]), size=20)))
             card.show_all()
 
-        def move(name, by):
-            self.order = tiles.moved(self.order, name, by)
-            device.set_choice("phone_tiles", ",".join(self.order))
+        def keep(order):
+            self.order = order
+            device.set_choice("phone_tiles", ",".join(order))
             fill()
+
+        def move(name, by):
+            keep(tiles.moved(self.order, name, by))
+
+        def drop(name):
+            keep([n for n in self.order if n != name])
         fill()
         sheet.add(card)
         sheet.on_closed = lambda _r: self._reorder()
@@ -339,37 +361,37 @@ class ListPage(Gtk.Box):
     title = ""
 
     def __init__(self, shade):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.shade = shade
-        head = self.head = Gtk.Box(spacing=4)
+        head = self.head = Gtk.Box(spacing=0)
         back = km.IconButton("go-previous-symbolic", "Back", shade.close_page, edge=True)
         head.pack_start(back, False, False, 0)
-        head.pack_start(words(self.title, "ms-media-title", "ms-on-ground"), True, True, 0)
+        head.pack_start(words(self.title, "ms-page-title", "ms-on-ground"), True, True, 0)
         self.search = km.IconButton("view-refresh-symbolic", "Search again", self.look_again, edge=True)
         head.pack_end(self.search, False, False, 0)
         head.get_style_context().add_class("ms-on-ground")
         self.pack_start(head, False, False, 0)
-        self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        self.column.set_margin_start(12)
-        self.column.set_margin_end(12)
+        self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.column.set_margin_start(16)
+        self.column.set_margin_end(16)
         self.scroller = km.Scroller(self.column)
         self.pack_start(self.scroller, True, True, 0)
         self.switch = km.SwitchRow(self.title, on_change=self._switched)
-        glass = look.Glass("card", 16)
+        glass = look.Glass("card", 24)
         top = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         top.get_style_context().add_class("ms-notes")
         top.connect("row-activated", lambda _l, row: row.on_activate and row.on_activate())
         top.add(self.switch)
         glass.pack_start(top, False, False, 0)
         self.column.pack_start(glass, False, False, 0)
-        self.glass = look.Glass("card", 16)
+        self.glass = look.Glass("card", 24)
         self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         self.list.get_style_context().add_class("ms-notes")
         self.list.connect("row-activated", lambda _l, row: row.on_activate and row.on_activate())
         self.glass.pack_start(self.list, False, False, 0)
         self.column.pack_start(self.glass, False, False, 0)
         self.note = words("", "ms-on-ground", lines=3)
-        self.note.set_margin_start(6)
+        self.note.set_margin_start(16)
         self.column.pack_start(self.note, False, False, 0)
         self.telling = False
 
@@ -422,7 +444,7 @@ class WifiPage(ListPage):
             if net["known"] and not net["active"] and self.wifi.busy != net["ssid"] and net["ssid"] not in self.wifi.errors:
                 text = "Saved"
             row = km.Row(net["ssid"], text, icon=net["icon"], lines=1, chevron=False, on_activate=lambda n=net: self.pick(n),
-                         control=Gtk.Image.new_from_icon_name("network-wireless-encrypted-symbolic", Gtk.IconSize.MENU)
+                         control=Gtk.Image.new_from_icon_name("system-lock-screen-symbolic", Gtk.IconSize.MENU)
                          if net["secured"] else None)
             if net["active"]:
                 row.get_style_context().add_class("km-chosen")

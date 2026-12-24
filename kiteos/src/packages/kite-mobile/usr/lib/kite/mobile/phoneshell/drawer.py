@@ -35,11 +35,12 @@ class Start(Surface):
         look.backdrop().follow(self)
         over = Gtk.Overlay()
         self.kite_phone.base.pack_start(over, True, True, 0)
-        self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.sides = (16, 16)
+        self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.scroller = km.Scroller(self.column)
         over.add(self.scroller)
 
-        foot = self.foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        foot = self.foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         foot.set_valign(Gtk.Align.END)
         foot.connect("draw", self._draw_foot)
         self.entry = Gtk.SearchEntry(placeholder_text="Search apps, people, files, settings")
@@ -72,23 +73,23 @@ class Start(Surface):
         height = box.get_allocated_height()
         fade = cairo.LinearGradient(0, 0, 0, height)
         fade.add_color_stop_rgba(0, r, g, b, 0)
-        fade.add_color_stop_rgba(min(1, 26.0 / max(1, height)), r, g, b, .94)
-        fade.add_color_stop_rgba(1, r, g, b, .97)
+        fade.add_color_stop_rgba(min(1, 32.0 / max(1, height)), r, g, b, .96)
+        fade.add_color_stop_rgba(min(1, 60.0 / max(1, height)), r, g, b, 1)
+        fade.add_color_stop_rgba(1, r, g, b, 1)
         cr.set_source(fade)
         cr.paint()
         return False
 
     def _account_row(self):
-        row = Gtk.Box(spacing=4)
-        row.set_margin_start(12)
-        row.set_margin_end(12)
+        row = Gtk.Box()
+        row.set_margin_start(16)                # the last symbol (24 in a button of 56) ends 16 from the edge as well
         self.account = row
         name = people.my_name()
         person = Gtk.Button()
         person.get_style_context().add_class("ms-plain")
         person.get_style_context().add_class("ms-person")
-        inside = Gtk.Box(spacing=10)
-        inside.pack_start(km.Avatar(name, 36), False, False, 0)
+        inside = Gtk.Box(spacing=12)
+        inside.pack_start(km.Avatar(name, 40), False, False, 0)
         inside.pack_start(km.Label(name.split()[0] if name.split() else name), False, False, 0)
         person.add(inside)
         person.get_accessible().set_name("Account: %s" % name)
@@ -96,23 +97,22 @@ class Start(Surface):
         row.pack_start(person, False, False, 0)
         for icon, words, call in (("system-shutdown-symbolic", "Power", lambda: self.shell.power_menu()),
                                   ("preferences-system-symbolic", "Settings", lambda: self.shell.settings(""))):
-            button = km.IconButton(icon, words, call)
+            button = km.IconButton(icon, words, call, size=24)
             button.set_size_request(56, 56)
             row.pack_end(button, False, False, 0)
         return row
 
     def _fit(self):
         top, right, bottom, left = self.get_insets()
-        self.entry.set_margin_top(22)
-        self.account.set_margin_bottom(bottom + 2)
+        self.entry.set_margin_top(24)
+        self.account.set_margin_bottom(bottom)
         self.account.set_visible(not self.kite_phone.keyboard_up)
         if self.kite_phone.keyboard_up:
-            self.entry.set_margin_bottom(10)
+            self.entry.set_margin_bottom(8)
         else:
             self.entry.set_margin_bottom(0)
-        self.column.set_margin_top(top + 14)
-        self.column.set_margin_start(16 + left)
-        self.column.set_margin_end(16 + right)
+        self.column.set_margin_top(top + 16)
+        self.sides = (16 + left, 16 + right)
 
     def _room(self, height):
         if self.column.get_margin_bottom() != height:
@@ -138,10 +138,20 @@ class Start(Surface):
         self.cells.append(cell)
         return cell
 
+    def put(self, widget):
+        """Between the margins of 16; a grid of apps 4 from the sides (its
+        columns are Home's)."""
+        inset = 12 if isinstance(widget, CellGrid) else 0
+        widget.set_margin_start(self.sides[0] - inset)
+        widget.set_margin_end(self.sides[1] - inset)
+        self.column.pack_start(widget, False, False, 0)
+
     def heading(self, words):
         label = km.Label(words)
         label.get_style_context().add_class("ms-heading")
-        self.column.pack_start(label, False, False, 0)
+        if self.column.get_children():
+            label.set_margin_top(16)            # 24 between groups
+        self.put(label)
 
     def fill(self):
         """The whole list, or what was found for the words."""
@@ -159,16 +169,12 @@ class Start(Surface):
             grid = CellGrid(COLUMNS)
             for app_id in recent:
                 grid.put(self.cell(app_id))
-            self.column.pack_start(grid, False, False, 0)
-            line = Gtk.Box()
-            line.get_style_context().add_class("ms-line")
-            line.set_margin_top(4)
-            self.column.pack_start(line, False, False, 0)
+            self.put(grid)
         self.heading("All apps")
         grid = CellGrid(COLUMNS)
         for app in self.apps.sorted():
             grid.put(self.cell(app.id))
-        self.column.pack_start(grid, False, False, 0)
+        self.put(grid)
         if not self.apps.all:
             self.column.pack_start(km.StateView("empty", "No apps yet", "App Centre has what you need."), True, True, 0)
         self.column.show_all()
@@ -210,28 +216,29 @@ class Start(Surface):
             grid = CellGrid(COLUMNS)
             for app_id in apps:
                 grid.put(self.cell(app_id))
-            self.column.pack_start(grid, False, False, 0)
+            self.put(grid)
         if self.found["people"]:
             self.heading("People")
-            self.column.pack_start(km.Card(*[self._person_row(p) for p in self.found["people"]]), False, False, 0)
+            self.put(km.Card(*[self._person_row(p) for p in self.found["people"]]))
         if settings:
             self.heading("Settings")
-            self.column.pack_start(km.Card(*[km.Row(words, icon=icon, on_activate=lambda p=page: self.settings(p))
-                                             for page, words, icon in settings]), False, False, 0)
+            self.put(km.Card(*[km.Row(words, icon=icon, on_activate=lambda p=page: self.settings(p))
+                               for page, words, icon in settings]))
         if self.found["files"]:
             self.heading("Files")
-            self.column.pack_start(km.Card(*[km.Row(f["name"], f["where"], icon=f["icon"], lines=1,
-                                                    on_activate=lambda p=f["path"]: self.open_file(p))
-                                             for f in self.found["files"]]), False, False, 0)
+            self.put(km.Card(*[km.Row(f["name"], f["where"], icon=f["icon"], lines=1,
+                                      on_activate=lambda p=f["path"]: self.open_file(p)) for f in self.found["files"]]))
         waiting = self.found["people"] is None or self.found["files"] is None
         if not apps and not settings and not self.found["people"] and not self.found["files"] and not waiting:
             state = km.StateView("empty", "Nothing found", "No app, person, setting or file is called “%s”." % self.words,
                                  icon="system-search-symbolic", button=("Search the web", self.search_web))
             state.set_margin_top(48)
-            self.column.pack_start(state, False, False, 0)
+            self.put(state)
         elif not waiting:
-            self.column.pack_start(km.Card(km.Row("Search the web for “%s”" % self.words, icon="system-search-symbolic",
-                                                  on_activate=self.search_web)), False, False, 0)
+            web = km.Card(km.Row("Search the web for “%s”" % self.words, icon="system-search-symbolic",
+                                 on_activate=self.search_web))
+            web.set_margin_top(16)
+            self.put(web)
         self.column.show_all()
 
     def _person_row(self, person):
@@ -289,6 +296,14 @@ class Start(Surface):
         if self.stale or self.apps.recents(COLUMNS) != self.shown_recent:
             if not self.words:
                 self.fill()
+
+    def shown(self):
+        # the search waits for a tap; it only has the focus when it was asked for
+        if not self.asked_for:
+            self.set_focus(None)
+        self.asked_for = False
+
+    asked_for = False
 
     def parked(self):
         if self.words or self.entry.get_text():

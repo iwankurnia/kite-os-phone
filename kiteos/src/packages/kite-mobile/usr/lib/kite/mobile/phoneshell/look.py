@@ -24,13 +24,15 @@ TINTS = {
     "start": ((.953, .953, .953, .80), (.125, .125, .125, .80)),
     "card": ((1, 1, 1, .90), (.19, .19, .19, .88)),          # on a shade
     "panel": ((1, 1, 1, .94), (.17, .17, .17, .92)),         # volume, a notification that comes up
-    "night": ((.04, .05, .10, .62), (.04, .05, .10, .62)),   # power menu, PIN pad
+    "night": ((.03, .04, .09, .68), (.03, .04, .09, .68)),   # power menu, PIN pad
     "tasks": ((.094, .11, .157, .66), (.094, .11, .157, .66)),
     "lock": ((.125, .125, .125, .55), (.125, .125, .125, .55)),
+    "lock-bright": ((.973, .98, .992, .76), (.973, .98, .992, .76)),         # KiteOS's lock card on a bright picture
 }
 EDGES = {"tile": ((1, 1, 1, .75), (1, 1, 1, .14)), "dock": ((1, 1, 1, .75), (1, 1, 1, .14)),
          "card": ((1, 1, 1, .90), (1, 1, 1, .08)), "panel": ((1, 1, 1, .95), (1, 1, 1, .14)),
-         "lock": ((1, 1, 1, .12), (1, 1, 1, .12))}
+         "lock": ((1, 1, 1, .13), (1, 1, 1, .13)), "lock-bright": ((1, 1, 1, .62), (1, 1, 1, .62))}
+BOLD = Pango.Weight.SEMIBOLD                             # as near to 650 as Pango names it
 INK, PAPER = (.106, .106, .106), (1.0, 1.0, 1.0)
 BADGE = (.878, .196, .231)                                   # #e0323b, as Start's on the laptop
 
@@ -342,3 +344,4 @@ def load():
     from kitemobile import look as kit
     kit.load()
     kit.app_css(os.path.join(SHARE, "phoneshell.css"))
+    Gtk.IconTheme.get_default().append_search_path(os.path.join(SHARE, "icons"))      # torch, vibrate

@@ -104,8 +104,10 @@ def pretend(shell, what):
                   "can_play": True, "can_pause": True, "can_control": True, "stamp": 1}
         device.players.current = lambda: player
         device.power_stop = lambda: 1
-        from phoneshell import tiles
-        del tiles
+        for level, percent in ((device.volume(), 45), (device.light(), 62)):
+            level._apply(available=True, percent=percent)
+            level._usable = lambda: False
+            level._watch = lambda: None
         spot = type("Spot", (), {"phase": "off", "view": lambda self: {
             "phase": "off", "ssid": "Phone", "available": True, "reason": ""}, "toggle": lambda self, *a: None})()
         device.status.hotspot = spot
@@ -245,7 +247,6 @@ def open_at(shell, what):
         shell.memory_free = lambda: 2.1e9
         shell.tasks.bring()
     elif what in ("volume", "levels"):
-        shell.device.volume()._apply(available=True, percent=45)
         shell.volume.volume.step = lambda _by: None
         shell.volume.key(1)
         if what == "levels":

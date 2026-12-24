@@ -271,11 +271,12 @@ class Home(Surface):
         base.pack_start(self.fixed, True, True, 0)
         self.pages = Pages(self)
         self.fixed.add(self.pages)
-        self.head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.head = Head(self)
         self.head.set_halign(Gtk.Align.START)
         self.head.set_valign(Gtk.Align.START)
         self.fixed.add_overlay(self.head)
         self.dock = Gtk.Box()
+        self.dock.set_border_width(8)
         self.dock.set_halign(Gtk.Align.CENTER)
         self.dock.set_valign(Gtk.Align.END)
         self.dock.connect("draw", self._draw_dock)
@@ -326,14 +327,13 @@ class Home(Surface):
             return
         backdrop = look.backdrop()
         self.head_ink = backdrop.ink(0, 36, width * .8, 120)
-        row = self.grid.cell_h
+        # one ink for all names: the glow helps the ones on the other half of the picture
+        names = backdrop.ink(0, self.grid.top, width, self.grid.dots_y - self.grid.top)
         for screen in self.pages.screens:
-            for place, cell in enumerate(screen):
-                x, y, w, _h = self.grid.rect(place, len(screen))
-                cell.dark_ink = backdrop.ink(x, y + row - 24, w, 24)
+            for cell in screen:
+                cell.dark_ink = names
         self.dots_ink = backdrop.ink(width * .4, self.grid.dots_y, width * .2, 20)
-        for label in self.head.get_children():
-            label.queue_draw()
+        self.head.queue_draw()
 
     # -- the date, the weather, what is next
     def say(self):
@@ -341,11 +341,7 @@ class Home(Surface):
         lines = [("date", {"text": glance.date_text(now), "icon": "", "app": ""})] + self.glance.lines()
         if lines != self.said:
             self.said = lines
-            for child in self.head.get_children():
-                child.destroy()
-            for kind, line in lines:
-                self.head.pack_start(HeadLine(self, kind, line), False, False, 0)
-            self.head.show_all()
+            self.head.set_lines(lines)
         return False
 
     # -- the cells
@@ -359,11 +355,11 @@ class Home(Surface):
         if width < 50:
             return False
         top, right, bottom, left = self.get_insets()
-        cell = 66 + 6 + cells.name_height()
+        cell = 8 + 64 + 8 + cells.name_height()
         self.grid = arrange.Grid(width, height, top, bottom, cell, left=left, right=right)
         self.pages.grid = self.grid
         self.head.set_margin_top(top + (16 if not self.grid.land else 6))
-        self.head.set_margin_start(24 + left)
+        self.head.set_margin_start(16 + left)
         self.head.set_visible(not self.grid.land)
         self.dock.set_margin_bottom(bottom + self.grid.DOCK_GAP)
         self.fill()
@@ -473,7 +469,7 @@ class Home(Surface):
         shown = self.pages.screens[i] if i < len(self.pages.screens) else []
         for place, cell in enumerate(shown):
             x, y, w, _h = self.grid.rect(place, len(shown))
-            rect = (x + (w - 60) / 2, y + 6, 60, 60)
+            rect = (x + (w - 64) / 2, y + 8, 64, 64)
             for item in (cell.members or [cell.item]):
                 app = self.apps.all.get(item)
                 if app:
@@ -486,7 +482,7 @@ class Home(Surface):
     # -- dots and dock
     def paging(self):
         if self.grid is not None:
-            self.queue_draw_area(0, int(self.grid.dots_y), self.get_allocated_width(), 20)
+            self.queue_draw_area(0, int(self.grid.dots_y), self.get_allocated_width(), 40)
         if not self.pages.moving:
             self.tell_places()
 
@@ -494,11 +490,11 @@ class Home(Surface):
         count = len(self.pages.screens)
         if self.grid is None or count < 2 or self.editing:
             return False
-        middle, y = self.get_allocated_width() / 2.0, self.grid.dots_y + 8
+        middle, y = self.get_allocated_width() / 2.0, self.grid.dots_y + 16
         ink = look.INK if getattr(self, "dots_ink", True) else look.PAPER
         for i in range(count):
             near = max(0.0, 1.0 - abs(i - self.pages.at))
-            look.rounded(cr, middle + (i - (count - 1) / 2.0) * 14 - 3.5, y, 7, 7, 3.5)
+            look.rounded(cr, middle + (i - (count - 1) / 2.0) * 16 - 4, y, 8, 8, 4)
             cr.set_source_rgba(*ink, .35 + .65 * near)
             cr.fill()
         return False
@@ -506,7 +502,7 @@ class Home(Surface):
     def _draw_dock(self, box, cr):
         w, h = box.get_allocated_width(), box.get_allocated_height()
         at = box.translate_coordinates(self, 0, 0) or (0, 0)
-        look.glass(cr, "dock", 0, 0, w, h, 20, at)
+        look.glass(cr, "dock", 0, 0, w, h, 24, at)
         return False
 
     # -- a tap
@@ -539,6 +535,7 @@ class Home(Surface):
             cell.connect("clicked", lambda *_a: sheet.close())
             km.on_long_press(cell, lambda a=app: (sheet.close(), GLib.idle_add(lambda: self.menu(a) and False)))
             grid.put(cell)
+        sheet.column.get_style_context().add_class("ms-grid-sheet")
         sheet.add(grid)
         rename = km.TextButton("Rename", lambda: (sheet.close(), GLib.idle_add(lambda: self.rename(item) and False)),
                                "main")
@@ -830,42 +827,72 @@ def _holds(widget, top, x, y):
         at[1] <= y < at[1] + widget.get_allocated_height()
 
 
-class HeadLine(Gtk.Button):
-    """A line over the apps: the date, the weather, the next event. A tap
-    opens the app it is from."""
+class Head(Gtk.Button):
+    """The date, the weather, the next event, over the apps: 8 between the
+    lines. One target; a tap opens the app of the line it meant."""
+    ICON, GAP = 20, 8
 
-    def __init__(self, home, kind, line):
+    def __init__(self, home):
         super().__init__()
-        self.home, self.kind, self.line = home, kind, line
+        self.home, self.lines = home, []
         self.get_style_context().add_class("ms-cell")
-        self.get_accessible().set_name(line["text"])
-        self.app = home.apps.by_key(line["app"]) or (home.apps.by_key("kite-clock") if kind == "date" else None)
-        self.connect("clicked", lambda *_a: self.app and home.shell.launch(self.app.id, None))
-        self.px, self.weight = (17, Pango.Weight.SEMIBOLD) if kind == "date" else (14, Pango.Weight.MEDIUM)
+        self.connect("clicked", self._open)
 
-    def layout(self):
-        return look.layout_of(self, self.line["text"], self.px, self.weight, max(100, self.home.get_allocated_width() - 84))
+    def set_lines(self, lines):
+        self.lines = [(kind, line, self.home.apps.by_key(line["app"]) or
+                       (self.home.apps.by_key("kite-clock") if kind == "date" else None)) for kind, line in lines]
+        self.get_accessible().set_name(", ".join(line["text"] for _k, line, _a in self.lines))
+        self.queue_resize()
+
+    def rows(self):
+        """[(layout, icon app, height)], as wide as the page between its margins."""
+        width = max(100, (self.home.get_allocated_width() or 360) - 32)
+        out = []
+        for kind, line, app in self.lines:
+            size, weight = (18, look.BOLD) if kind == "date" else (14, Pango.Weight.MEDIUM)
+            shown = app if line["icon"] else None
+            # a long line at a large text size shrinks a little instead of ending in dots
+            scale = look.text_scale()
+            layout = look.layout_of(self, line["text"], size, weight)
+            wide = layout.get_pixel_size()[0]
+            room = width - (28 if shown else 0)
+            if wide > room:
+                layout = look.layout_of(self, line["text"], size, weight, room, max(1.0, scale * room / wide - .01))
+            out.append((layout, shown, max(self.ICON if shown else 0, layout.get_pixel_size()[1])))
+        return out
 
     def do_get_preferred_width(self):
-        width = self.layout().get_pixel_size()[0] + (28 if self.line["icon"] else 0) + 4
-        return max(48, width), max(48, width)
+        width = max([r[0].get_pixel_size()[0] + (28 if r[1] else 0) for r in self.rows()] or [48])
+        return max(64, width), max(64, width)
 
     def do_get_preferred_height(self):
-        height = max(48 if self.app else 28, self.layout().get_pixel_size()[1] + 6)
+        rows = self.rows()
+        height = max(64, sum(r[2] for r in rows) + self.GAP * max(0, len(rows) - 1))
         return height, height
 
     def do_draw(self, cr):
-        dark = getattr(self.home, "head_ink", True)
-        layout, x = self.layout(), 2
-        height = self.get_allocated_height()
-        if self.line["icon"]:
-            app = self.app
+        y = 0
+        for layout, app, height in self.rows():
             if app is not None:
-                cr.set_source_surface(self.home.apps.icon(app.id, 20, self.get_scale_factor()), 0, (height - 20) / 2.0)
+                cr.set_source_surface(self.home.apps.icon(app.id, self.ICON, self.get_scale_factor()), 0,
+                                      y + (height - self.ICON) // 2)
                 cr.paint()
-                x = 28
-        look.words_on_picture(cr, layout, x, (height - layout.get_pixel_size()[1]) / 2.0, dark)
+            look.words_on_picture(cr, layout, 28 if app else 0, y + (height - layout.get_pixel_size()[1]) / 2.0,
+                                  getattr(self.home, "head_ink", True))
+            y += height + self.GAP
         return False
+
+    def _open(self, *_a):
+        event = Gtk.get_current_event()
+        spot = event.get_coords() if event is not None else (False, 0, 0)
+        y, at = 0, 0
+        for i, (_layout, _app, height) in enumerate(self.rows()):
+            if spot[0] and spot[2] >= y:
+                at = i
+            y += height + self.GAP
+        app = self.lines[at][2] if self.lines else None
+        if app is not None:
+            self.home.shell.launch(app.id, None)
 
 
 class StartButton(Gtk.Button):
@@ -875,12 +902,12 @@ class StartButton(Gtk.Button):
         super().__init__()
         self.get_style_context().add_class("ms-dock-button")
         self.set_focus_on_click(False)
-        self.set_size_request(56, 56)
+        self.set_size_request(60, 56)
         self.get_accessible().set_name("Start, all apps")
         for name in ("kite-launcher", "kite-start", "kiteos", "view-app-grid-symbolic"):
             if Gtk.IconTheme.get_default().has_icon(name):
                 image = Gtk.Image.new_from_icon_name(name, Gtk.IconSize.DND)
-                image.set_pixel_size(38)
+                image.set_pixel_size(48)
                 self.add(image)
                 break
 
@@ -888,32 +915,30 @@ class StartButton(Gtk.Button):
 class Divider(Gtk.DrawingArea):
     def __init__(self):
         super().__init__()
-        self.set_size_request(9, 30)
+        self.set_size_request(12, 32)
         self.set_valign(Gtk.Align.CENTER)
 
     def do_draw(self, cr):
         cr.set_source_rgba(*(look.PAPER if look.dark() else look.INK), .16)
-        cr.rectangle(4, 0, 1, self.get_allocated_height())
+        cr.rectangle(5.5, 0, 1, self.get_allocated_height())
         cr.fill()
         return False
 
 
 class CellGrid(Gtk.Grid):
-    """Cells in COLUMNS of one width."""
+    """Cells in COLUMNS of one width: put it 4 from the screen's sides and its
+    four columns are Home's (arrange.Grid)."""
 
     def __init__(self, columns=4):
-        super().__init__(column_homogeneous=True, row_spacing=16)
+        super().__init__(column_homogeneous=True, row_spacing=8)
         self.columns, self.count = columns, 0
         self.set_hexpand(True)
+        for column in range(columns):           # one app stands where the first of four would
+            room = Gtk.Box()
+            room.set_hexpand(True)
+            self.attach(room, column, 1000, 1, 1)
 
     def put(self, cell):
         cell.set_hexpand(True)
         self.attach(cell, self.count % self.columns, self.count // self.columns, 1, 1)
         self.count += 1
-
-    def clear(self):
-        for child in self.get_children():
-            child.destroy()
-        self.count = 0
-
-

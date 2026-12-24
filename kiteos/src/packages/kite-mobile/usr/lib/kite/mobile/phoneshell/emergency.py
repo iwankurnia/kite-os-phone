@@ -77,19 +77,19 @@ class Pad(Gtk.Box):
     """Title, number, digits, Call. ON_DONE: Back."""
 
     def __init__(self, on_done):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         from .pinpad import Digits
         self.caller, self.number, self.busy = Caller(), "", False
         head = Gtk.Box()
         head.pack_start(km.IconButton("go-previous-symbolic", "Back", on_done, edge=True), False, False, 0)
-        head.pack_start(km.Label("Emergency call", "ms-tile-title"), True, True, 0)
+        head.pack_start(km.Label("Emergency call", "ms-page-title"), True, True, 0)
         self.pack_start(head, False, False, 0)
         self.shown = km.Label("", "ms-number", xalign=0.5)
         self.pack_start(self.shown, True, False, 0)
         self.said = km.Label("Only emergency numbers can be called.", "ms-quiet", xalign=0.5, lines=3)
         self.said.set_justify(Gtk.Justification.CENTER)
         self.pack_start(self.said, False, False, 0)
-        digits = Digits(self.press, self.delete, 64)
+        digits = Digits(self.press, self.delete, 72)
         digits.set_halign(Gtk.Align.CENTER)
         self.pack_start(digits, False, False, 0)
         self.button = Gtk.Button()
@@ -98,7 +98,7 @@ class Pad(Gtk.Box):
         self.button.add(self.words)
         self.button.connect("clicked", lambda *_a: self.go())
         for side in ("start", "end"):
-            getattr(self.button, "set_margin_" + side)(24)
+            getattr(self.button, "set_margin_" + side)(16)
         self.pack_start(self.button, False, False, 0)
 
     def press(self, digit):

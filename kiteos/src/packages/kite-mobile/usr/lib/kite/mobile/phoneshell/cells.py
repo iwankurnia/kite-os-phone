@@ -18,10 +18,12 @@ def name_height():
 
 
 class Cell(Gtk.Button):
-    """KIND "tile": an icon of 40 on glass of 60, its name straight on the
-    wallpaper (Home). "plain": an icon of 44 with its name (Start, a folder).
-    "dock": the icon alone. MEMBERS are a folder's apps."""
-    SIZES = {"tile": (60, 40), "plain": (52, 44), "dock": (56, 40)}
+    """KIND "tile": an icon of 48 on glass of 64, its name straight on the
+    wallpaper (Home). "plain": the same without the glass (Start, a folder),
+    so that both stand in the same four columns. "dock": the icon alone.
+    MEMBERS are a folder's apps. Icon to name 8; the count sits on the corner."""
+    SIZES = {"tile": (64, 48), "plain": (48, 48), "dock": (56, 48)}
+    ABOVE = {"tile": 8, "plain": 8, "dock": 0}      # room for the count
 
     def __init__(self, apps, item, name, kind="tile", members=None):
         super().__init__()
@@ -60,11 +62,11 @@ class Cell(Gtk.Button):
                 self.queue_draw()
 
     def do_get_preferred_width(self):
-        return 56, 74
+        return (60, 60) if self.kind == "dock" else (72, 88)
 
     def do_get_preferred_height(self):
         tile, _icon = self.SIZES[self.kind]
-        height = tile + (0 if self.kind == "dock" else 6 + name_height()) + (6 if self.kind == "tile" else 0)
+        height = self.ABOVE[self.kind] + tile + (0 if self.kind == "dock" else 8 + name_height())
         return max(56, height), max(56, height)
 
     def do_get_request_mode(self):
@@ -73,7 +75,7 @@ class Cell(Gtk.Button):
     def icon_rect(self):
         """The icon's tile inside this widget."""
         tile, _icon = self.SIZES[self.kind]
-        return (self.get_allocated_width() - tile) / 2.0, 6.0 if self.kind == "tile" else 0.0, tile, tile
+        return (self.get_allocated_width() - tile) / 2.0, float(self.ABOVE[self.kind]), tile, tile
 
     def on_screen(self):
         """The icon's tile on the screen: where the app's window comes from."""
@@ -102,7 +104,7 @@ class Cell(Gtk.Button):
             cr.set_source_rgba(*(look.PAPER if look.dark() else look.INK), .10 if self.members is not None else .08)
             cr.fill()
         if self.members is not None:
-            small, gap = (19, 4) if self.kind == "tile" else (16, 3)
+            small, gap = (24, 4) if self.kind == "tile" else (16, 4)
             edge = (tile - 2 * small - gap) / 2.0
             for i, app in enumerate(self.members[:4]):
                 cr.set_source_surface(self.apps.icon(app, small, scale), x + edge + (i % 2) * (small + gap),
@@ -116,26 +118,25 @@ class Cell(Gtk.Button):
             Gdk.cairo_set_source_rgba(cr, accent(self))
             cr.fill()
         if self.count:
-            right = x + tile + {"tile": 6, "plain": 4, "dock": -2}[self.kind]
-            look.badge(cr, right, {"tile": 0, "plain": 0, "dock": 4}[self.kind], badge_text(self.count),
-                       20 if self.kind == "tile" else 18)
+            look.badge(cr, x + tile + {"tile": 8, "plain": 8, "dock": 0}[self.kind], y - self.ABOVE[self.kind],
+                       badge_text(self.count), 20)
         if self.removable:
-            look.rounded(cr, x - 6, y - 6, 22, 22, 11)
+            look.rounded(cr, x - 8, y - 8, 24, 24, 12)
             cr.set_source_rgb(*(look.PAPER if look.dark() else look.INK))
             cr.fill()
-            look.rounded(cr, x, y + 4, 10, 2, 1)
+            look.rounded(cr, x - 2, y + 3, 12, 2, 1)
             cr.set_source_rgb(*(look.INK if look.dark() else look.PAPER))
             cr.fill()
         if self.kind != "dock":
-            layout = look.layout_of(self, self.label, NAME_PX, Pango.Weight.MEDIUM, width - 2)
+            layout = look.layout_of(self, self.label, NAME_PX, Pango.Weight.MEDIUM, width - 4)
             layout.set_alignment(Pango.Alignment.CENTER)
-            top = y + tile + 6
+            top = y + tile + 8
             if self.kind == "tile":
-                look.words_on_picture(cr, layout, 1, top, self.dark_ink)
+                look.words_on_picture(cr, layout, 2, top, self.dark_ink)
             else:
                 color = self.get_style_context().get_color(flags)
                 Gdk.cairo_set_source_rgba(cr, color)
-                cr.move_to(1, top)
+                cr.move_to(2, top)
                 PangoCairo.show_layout(cr, layout)
         if self.has_visible_focus():
             look.rounded(cr, x - 3, max(1, y - 3), tile + 6, tile + 5, 18)

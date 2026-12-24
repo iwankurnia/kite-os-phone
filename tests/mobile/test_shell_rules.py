@@ -82,15 +82,18 @@ def test_a_page_flows_over_when_the_screen_is_small():
 
 def test_the_grid_fits_every_screen():
     for width, height in ((360, 740), (360, 640), (390, 844), (430, 932), (740, 360)):
-        for cell in (82, 95):
+        for cell in (96, 105):
             grid = arrange.Grid(width, height, 36, 24, cell)
-            assert grid.rows >= 1 and grid.cell_w >= 74
+            assert grid.rows >= 1 and grid.cell_w >= 88
             for count in (1, 5, grid.capacity):
                 for place in range(count):
                     x, y, w, h = grid.rect(place, count)
-                    assert x >= 0 and x + w <= width + .1 and y >= 36 and y + h <= grid.dots_y + 1, (width, height, place)
-                    found, near = grid.place_at(x + w / 2, y + 30, count)
+                    assert x >= 0 and x + w <= width + .1 and y >= 0 and y + h <= grid.dots_y + 1, (width, height, place)
+                    found, near = grid.place_at(x + w / 2, y + 40, count)
                     assert found == place and near > .9
+            # equal margins of 16 and equal gaps, whatever the width
+            tiles_at = [grid.rect(i, grid.columns)[0] + (grid.cell_w - 64) / 2 for i in range(grid.columns)]
+            assert abs(tiles_at[0] - 16) < .01 and abs(width - tiles_at[-1] - 64 - 16) < .01
             # the last row stands lowest, over the dock
             assert grid.rect(0, 1)[1] == grid.rect(grid.capacity - 1, grid.capacity)[1]
 
@@ -205,3 +208,9 @@ def test_pin_length(tmp_path):
     file.write_text("sam 6\nayu 99\nbad\n")
     assert tries.pin_length("sam", str(file)) == 6 and tries.pin_length("ayu", str(file)) == 0
     assert tries.pin_length("rina", str(file)) == 0 and tries.pin_length("sam", "/nowhere") == 0
+
+
+def test_rows_of_tiles():
+    assert [[n for n, _w in row] for row in tiles.rows(tiles.DEFAULT)] == [
+        ["wifi", "bluetooth"], ["data", "dnd", "torch"], ["rotate", "hotspot", "flight"]]
+    assert [len(row) for row in tiles.rows(["data", "wifi", "dnd"], 2)] == [1, 1, 1]

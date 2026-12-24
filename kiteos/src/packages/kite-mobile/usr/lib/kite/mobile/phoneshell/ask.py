@@ -17,13 +17,14 @@ WAYS = (("always", "Always runs", "At once, also with the screen off. Uses the m
         ("pause", "Pauses", "Rests until you open it. No news meanwhile."))
 
 
-def card(shell, title, text, buttons, icon=None):
+def card(shell, title, text, buttons, icon=None, rows=()):
     """A question as a card at the foot of the screen. BUTTONS: [(words, call,
-    main)]. Putting it away calls the last one."""
+    main)]; ROWS instead: [(words, second line, call)] for answers that need
+    explaining. Putting it away calls the last one."""
     from .cards import PhoneDialog
     dialog = PhoneDialog(shell, "ms-question")
-    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-    head = Gtk.Box(spacing=14)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+    head = Gtk.Box(spacing=16)
     if icon is not None:
         icon.set_valign(Gtk.Align.START)
         head.pack_start(icon, False, False, 0)
@@ -33,18 +34,24 @@ def card(shell, title, text, buttons, icon=None):
         both.pack_start(km.Label(text, "ms-question-text", lines=8), False, False, 0)
     head.pack_start(both, True, True, 0)
     box.pack_start(head, False, False, 0)
-    first = None
+    if rows:
+        answers = km.Card()
+        for words, second, call in rows:
+            answers.add_row(km.Row(words, second, chevron=False, lines=3, on_activate=lambda c=call: (dialog.close(), c())))
+        box.pack_start(answers, False, False, 0)
+    column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
     for words, call, main in buttons:
-        button = km.BigButton(words, lambda c=call: (dialog.close(), c and c()), kind="main" if main else "plain")
-        box.pack_start(button, False, False, 0)
-        first = first or button
-    dialog.on_cancel = buttons[-1][1]
+        column.pack_start(km.BigButton(words, lambda c=call: (dialog.close(), c and c()), kind="main" if main else "plain"),
+                          False, False, 0)
+    if buttons:
+        box.pack_start(column, False, False, 0)
+    dialog.on_cancel = buttons[-1][1] if buttons else rows[-1][2]
     dialog.set_content(box)
     dialog.present()
     return dialog
 
 
-def app_icon(shell, app, size=44):
+def app_icon(shell, app, size=48):
     if app is None:
         image = Gtk.Image.new_from_icon_name("application-x-executable", Gtk.IconSize.DND)
         image.set_pixel_size(size)
@@ -57,14 +64,11 @@ def background(shell, app, app_id, name, wanted):
     AskBackground). WANTED is what it asked for."""
     if shell.locked:
         return
-    ways = [w for w in WAYS if w[0] in ("always", "checkin", "pause")]
-
     def choose(policy):
         shell.life.do("SetPolicy", "ss", app_id, policy)
-    text = "\n".join("%s: %s" % (title, words) for _k, title, words in ways)
-    card(shell, "May %s keep working when you leave it?" % name, text,
-         [(title, lambda k=key: choose(k), key == (wanted if wanted in ("always", "checkin") else "checkin"))
-          for key, title, _words in ways], app_icon(shell, app))
+    del wanted
+    card(shell, "May %s keep working when you leave it?" % name, "You can change this in Settings, Apps.", [],
+         app_icon(shell, app), [(title, words, lambda k=key: choose(k)) for key, title, words in WAYS])
 
 
 def output(shell, surface):

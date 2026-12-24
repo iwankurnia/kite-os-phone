@@ -289,6 +289,9 @@ class Shell(Gtk.Application):
             foot = backdrop.ink(width * .3, height - 24, width * .4, 24)
         else:
             top = foot = self.apps_light()
+        if any(getattr(getattr(s, "kite_phone", None), "sheets", None) for s in
+               (self.home, getattr(self, "start", None), getattr(self, "shade", None), getattr(self, "quick", None)) if s):
+            foot = light                                # a sheet lies at the foot
         self.bar.set_ink(top)
         self.line.set_ink(foot)
 
@@ -473,6 +476,7 @@ class Shell(Gtk.Application):
             self.tasks.toggle()
 
     def search(self):
+        self.start.asked_for = True
         self.start.bring()
         self.start.entry.grab_focus()
 

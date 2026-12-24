@@ -68,14 +68,14 @@ class Cover(Gtk.DrawingArea):
 
 class MediaCard(look.Glass):
     def __init__(self, shell, kind="card"):
-        super().__init__(kind, 16)
+        super().__init__(kind, 24)
         self.shell = shell
         self.shown = None
-        row = Gtk.Box(spacing=12)
-        row.set_border_width(12)
+        row = Gtk.Box(spacing=16)
+        row.set_border_width(16)
         self.cover = Cover()
         row.pack_start(self.cover, False, False, 0)
-        both = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        both = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         both.set_valign(Gtk.Align.CENTER)
         self.where = km.Label("", "ms-small")
         self.title = km.Label("", "ms-media-title")
@@ -83,13 +83,15 @@ class MediaCard(look.Glass):
         for label in (self.where, self.title, self.artist):
             both.pack_start(label, False, False, 0)
         row.pack_start(both, True, True, 0)
-        self.play = km.IconButton("media-playback-pause-symbolic", "Pause", lambda: self.command("PlayPause"), size=18)
+        self.play = km.IconButton("media-playback-pause-symbolic", "Pause", lambda: self.command("PlayPause"), size=24)
         self.play.get_style_context().add_class("ms-round")
-        self.next = km.IconButton("media-skip-forward-symbolic", "Next", lambda: self.command("Next"), size=18)
+        self.next = km.IconButton("media-skip-forward-symbolic", "Next", lambda: self.command("Next"), size=24)
         self.next.get_style_context().add_class("ms-round")
         self.next.get_style_context().add_class("quiet")
-        row.pack_end(self.next, False, False, 0)
-        row.pack_end(self.play, False, False, 0)
+        both_buttons = Gtk.Box(spacing=0)
+        both_buttons.pack_start(self.play, False, False, 0)
+        both_buttons.pack_start(self.next, False, False, 0)
+        row.pack_end(both_buttons, False, False, 0)
         self.pack_start(row, True, True, 0)
         row.show_all()
         self.set_no_show_all(True)
@@ -113,6 +115,6 @@ class MediaCard(look.Glass):
         playing = player["status"] == "Playing"
         self.play.image.set_from_icon_name("media-playback-pause-symbolic" if playing else "media-playback-start-symbolic",
                                            Gtk.IconSize.BUTTON)
-        self.play.image.set_pixel_size(18)
+        self.play.image.set_pixel_size(24)
         self.play.get_accessible().set_name("Pause" if playing else "Play")
         self.next.set_visible(bool(player["can_next"]))

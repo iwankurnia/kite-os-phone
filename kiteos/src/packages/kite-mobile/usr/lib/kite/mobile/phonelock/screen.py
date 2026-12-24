@@ -61,6 +61,7 @@ class Dots(Gtk.DrawingArea):
     def __init__(self, count=6):
         super().__init__()
         self.count, self.filled, self.shift = count, 0, 0.0
+        self.dark_ink = False
         self.set_size_request(-1, 24)
         self._say()
 
@@ -88,7 +89,7 @@ class Dots(Gtk.DrawingArea):
         x = self.get_allocated_width() / 2.0 - (self.count - 1) * gap / 2.0 + self.shift
         for i in range(self.count):
             cr.arc(x + i * gap, 12, 6.25, 0, 6.2832)
-            cr.set_source_rgb(1, 1, 1)
+            cr.set_source_rgb(*(look.INK if self.dark_ink else look.PAPER))
             cr.set_line_width(1.5)
             (cr.fill_preserve if i < self.filled else cr.stroke_preserve)()
             cr.stroke()
@@ -117,7 +118,7 @@ class Card(Gtk.Box):
         self.stack = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.pack_start(self.stack, True, True, 0)
         # a PIN
-        self.pin = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        self.pin = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24)
         self.pin.set_valign(Gtk.Align.CENTER)
         self.dots = Dots()
         self.pin.pack_start(self.dots, False, False, 0)
@@ -132,7 +133,7 @@ class Card(Gtk.Box):
         self.entry = add_class(Gtk.Entry(visibility=False, placeholder_text="Password"), "km-field", "ms-lock-entry")
         self.entry.set_input_purpose(Gtk.InputPurpose.PASSWORD)
         self.entry.connect("activate", lambda *_a: self.submit())
-        self.go = km.IconButton("go-next-symbolic", "Unlock", self.submit, size=22)
+        self.go = km.IconButton("go-next-symbolic", "Unlock", self.submit, size=24)
         add_class(self.go, "ms-round")
         self.go.set_size_request(56, 56)
         self.row.pack_start(self.entry, True, True, 0)
@@ -296,6 +297,7 @@ class Screen(Gtk.Overlay):
         super().__init__()
         del hint
         self.login = prompts
+        self.bright = None
         self.twelve_hour = twelve_hour
         self.stage = "front" if start == "clock" else "card"
         self.wants = None                       # kite-lock: start looking for a face
@@ -335,31 +337,39 @@ class Screen(Gtk.Overlay):
         self.drag.connect("drag-begin", lambda *_a: setattr(self, "speed", curves.Speed()))
         self.drag.connect("drag-update", self._dragged)
         self.drag.connect("drag-end", self._let_go)
+        look.backdrop().listeners.append(self.ink)
+        self.ink()
         self.watch_shell()
         self.tick()
         self.show_stage(self.stage, animate=False)
 
     speed = None
 
+    def ink(self):
+        """Dark words on a bright picture, light ones on a dark: the glass and
+        the words follow the wallpaper, as KiteOS's lock card does."""
+        bright = look.backdrop().light(0, 0, *look.output()[1:]) > .30
+        if bright != self.bright:
+            self.bright = bright
+            for widget in (self, self.bar):
+                (widget.get_style_context().add_class if bright else widget.get_style_context().remove_class)("bright")
+            context = self.bar.get_style_context()
+            context.remove_class("paper" if bright else "ink")
+            context.add_class("ink" if bright else "paper")
+            self.card.dots.dark_ink = bright
+            self.media.kind = "lock-bright" if bright else "lock"
+            self.queue_draw()
+
     # -- the ground
-    def _draw_ground(self, area, cr):
+    def _draw_ground(self, _area, cr):
         import cairo
-        width, height = area.get_allocated_width(), area.get_allocated_height()
         if self.stage == "front":
             cr.set_source_surface(look.backdrop().sharp(self.get_scale_factor()), 0, 0)
             cr.get_source().set_filter(cairo.FILTER_NEAREST)
             cr.paint()
-            # light words on every wallpaper: darker where they stand, clear in between
-            shade = cairo.LinearGradient(0, 0, 0, height)
-            bright = look.backdrop().light(0, 0, width, height)
-            deep = min(.62, .20 + bright * .62)
-            for at, part in ((0, 1), (.42, .70), (.62, .55), (1, .95)):
-                shade.add_color_stop_rgba(at, .02, .03, .08, deep * part)
-            cr.set_source(shade)
-            cr.paint()
         else:
             look.backdrop().paint(cr, 0, 0)
-            cr.set_source_rgba(.04, .05, .12, .50 if look.backdrop().light(0, 0, width, height) < .3 else .62)
+            cr.set_source_rgba(*((1, 1, 1, .30) if self.bright else (.04, .05, .12, .42)))
             cr.paint()
         return False
 
@@ -386,36 +396,38 @@ class Screen(Gtk.Overlay):
 
     def _build_front(self):
         front = self.front
-        front.set_margin_top(48)
-        locked = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER)
+        front.set_margin_top(52)
+        words_on = add_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "ms-on-picture")
+        locked = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
         image = Gtk.Image.new_from_icon_name("system-lock-screen-symbolic", Gtk.IconSize.MENU)
         image.set_pixel_size(14)
         locked.pack_start(image, False, False, 0)
         self.state = label("Locked", "ms-quiet")
         locked.pack_start(self.state, False, False, 0)
-        front.pack_start(locked, False, False, 0)
+        words_on.pack_start(locked, False, False, 0)
         self.time = add_class(Gtk.Label(), "ms-lock-time")
-        front.pack_start(self.time, False, False, 0)
+        words_on.pack_start(self.time, False, False, 4)
         self.date = label("", "ms-lock-date", lines=2)
-        front.pack_start(self.date, False, False, 0)
+        words_on.pack_start(self.date, False, False, 0)
         self.weather = label("", "ms-lock-line")
         self.weather.set_no_show_all(True)
-        front.pack_start(self.weather, False, False, 2)
+        words_on.pack_start(self.weather, False, False, 4)
         self.power_line = label("", "ms-lock-line", lines=2)
         self.power_line.set_no_show_all(True)
-        front.pack_start(self.power_line, False, False, 2)
-        self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        words_on.pack_start(self.power_line, False, False, 4)
+        front.pack_start(words_on, False, False, 0)
+        self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.column.set_margin_start(16)
         self.column.set_margin_end(16)
         self.column.set_valign(Gtk.Align.END)
         self.media = MediaCard(self, "lock")
         self.column.pack_start(self.media, False, False, 0)
-        self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.column.pack_start(self.list, False, False, 0)
         scroller = km.Scroller(self.column)
-        front.pack_start(scroller, True, True, 10)
+        front.pack_start(scroller, True, True, 16)
         foot = Gtk.Box()
-        foot.set_margin_bottom(36)
+        foot.set_margin_bottom(32)
         foot.set_margin_start(16)
         foot.set_margin_end(16)
         from phoneshell import tiles
@@ -432,7 +444,8 @@ class Screen(Gtk.Overlay):
         both.pack_start(up, False, False, 0)
         self.way = label("Swipe up to unlock", lines=2)
         both.pack_start(self.way, False, False, 0)
-        both.set_valign(Gtk.Align.END)
+        both.set_valign(Gtk.Align.CENTER)
+        add_class(both, "ms-on-picture")
         way.add(both)
         way.set_size_request(-1, 64)
         way.connect("clicked", lambda *_a: self.open_card())
@@ -444,7 +457,7 @@ class Screen(Gtk.Overlay):
 
     @staticmethod
     def _round(icon, name, call):
-        button = add_class(km.IconButton(icon, name, call, size=22), "ms-lock-round")
+        button = add_class(km.IconButton(icon, name, call, size=24), "ms-lock-round")
         button.set_size_request(64, 64)
         return button
 
@@ -461,7 +474,7 @@ class Screen(Gtk.Overlay):
         head.pack_end(self.power_button, False, False, 0)
         self.sign.pack_start(head, False, False, 0)
         for side in ("start", "end"):
-            getattr(self.card, "set_margin_" + side)(20)
+            getattr(self.card, "set_margin_" + side)(16)
         self.sign.pack_start(self.card, True, True, 0)
         foot = self.foot = Gtk.Box()
         call = Gtk.Button()
@@ -478,8 +491,8 @@ class Screen(Gtk.Overlay):
         self.keys = km.TextButton("Keyboard", lambda: self.show_keyboard(not self.keyboard_on))
         self.keys.set_no_show_all(True)
         foot.pack_end(self.keys, False, False, 0)
-        foot.set_margin_start(12)
-        foot.set_margin_end(12)
+        foot.set_margin_start(4)                # words in a button of 12: they start 16 from the edge
+        foot.set_margin_end(4)
         foot.set_margin_bottom(32)
         self.sign.pack_start(foot, False, False, 0)
 
@@ -590,13 +603,13 @@ class Screen(Gtk.Overlay):
 
     def _note(self, note):
         button = add_class(Gtk.Button(), "ms-cell", "ms-lock-note")
-        glass = look.Glass("lock", 16)
-        row = Gtk.Box(spacing=12)
-        row.set_border_width(12)
-        icon = app_image({"app_name": note["app"], "desktop_entry": note["entry"], "app_icon": note["icon"]}, 28)
+        glass = look.Glass("lock-bright" if self.bright else "lock", 24)
+        row = Gtk.Box(spacing=16)
+        row.set_border_width(16)
+        icon = app_image({"app_name": note["app"], "desktop_entry": note["entry"], "app_icon": note["icon"]}, 24)
         icon.set_valign(Gtk.Align.START)
         row.pack_start(icon, False, False, 0)
-        both = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        both = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         head = Gtk.Box(spacing=8)
         head.pack_start(label(note["app"], "ms-lock-small", xalign=0), True, True, 0)
         when = label(notes.ago(note["time"]), "ms-lock-small", xalign=1)
@@ -712,13 +725,15 @@ class Screen(Gtk.Overlay):
         from phoneshell.cards import PowerMenu
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         box.set_valign(Gtk.Align.END)
-        box.set_margin_bottom(60)
+        box.set_margin_bottom(40)
         for side in ("start", "end"):
             getattr(box, "set_margin_" + side)(16)
         from kitelock import system
+        pair = Gtk.Box(spacing=12, homogeneous=True)
         for icon, words, action in (("system-shutdown-symbolic", "Shut down", "shutdown"),
                                     ("system-reboot-symbolic", "Restart", "restart")):
-            box.pack_start(PowerMenu.tile(icon, words, None, lambda a=action: system.do(a, lambda _e: None)), False, False, 0)
+            pair.pack_start(PowerMenu.tile(icon, words, None, lambda a=action: system.do(a, lambda _e: None)), True, True, 0)
+        box.pack_start(pair, False, False, 0)
         call = km.BigButton("Emergency call", self.show_emergency, "call-start-symbolic", "danger")
         box.pack_start(call, False, False, 0)
         box.pack_start(km.BigButton("Cancel", lambda: self.show_stage("clock"), kind="plain"), False, False, 0)
