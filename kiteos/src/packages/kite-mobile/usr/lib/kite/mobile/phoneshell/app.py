@@ -47,8 +47,10 @@ class Shell(Gtk.Application):
         look.load()
         from . import apps, device, home, mover, statusbar
         self.apps = apps.Apps()
-        self.mover = mover.Mover(self.on_mover)
+        self.mover = mover.Mover(self.on_mover, self.on_said)
+        self.paper = home.Paper(self)
         self.home = home.Home(self)
+        self.paper.show()
         self.home.show()
         self.bar = statusbar.StatusBar(self)
         self.line = statusbar.GestureBar(self)
@@ -80,6 +82,7 @@ class Shell(Gtk.Application):
                     import traceback
                     traceback.print_exc()
         if not self.steps:
+            give_back_memory()
             log("all ready after %d ms" % ((time.monotonic() - self.began) * 1000))
         return bool(self.steps)
 
@@ -197,6 +200,7 @@ class Shell(Gtk.Application):
         add("screenshot", self.screenshot)
         add("share", self.share, "as")
         add("restart", self.on_restart)
+        add("power-menu", self.power_menu)      # kite-shell's power service puts its own in this place
         add("torch", lambda: self.device.press("torch"))
 
     def do_activate(self):
@@ -272,9 +276,30 @@ class Shell(Gtk.Application):
         if hasattr(self, "tasks") and self.tasks.is_open():
             self.tasks.update()
 
-    def surface_moved(self, _surface, _state):
-        if hasattr(self, "line"):
-            self.inks()
+    def on_said(self, what, app_id):
+        """What the compositor tells besides its state."""
+        if what == "tick":
+            from kitemobile.haptics import haptic
+            haptic("tick")
+        elif what == "kept-open":           # the card of an app that was ended to save memory
+            app = self.apps.by_key(app_id)
+            if app is None or not self.apps.launch(app.id):
+                self.mover.launch_failed(app_id)
+        elif what == "launch-failed":
+            app = self.apps.by_key(app_id)
+            self.home.kite_phone.snack("%s did not open" % (app.name if app else "The app"))
+
+    def surface_moved(self, surface, state):
+        if not hasattr(self, "line"):
+            return
+        self.inks()
+        if surface in (getattr(self, "start", None), getattr(self, "shade", None), getattr(self, "quick", None)):
+            if state == "arriving":                     # a small card does not stay over the panel
+                for card in (self.heads, self.volume) if hasattr(self, "volume") else ():
+                    if card.get_visible():
+                        card.put_away()
+            elif state == "parked":
+                give_back_memory()
 
     def new_theme(self):
         look.backdrop().tell()
@@ -400,10 +425,7 @@ class Shell(Gtk.Application):
     def tell_chips(self):
         from .taskview import chip_of
         chips = {a.get("id"): chip_of(a, [(r[0].replace(".desktop", ""),) + r[1:] for r in self.running]) for a in self.life_apps}
-        chips = {k: v for k, v in chips.items() if v}
-        if chips != self.chips:
-            self.chips = chips
-            self.mover.chips(chips)
+        self.chips = {k: v for k, v in chips.items() if v}      # the plug-in hears them from kitelife itself
 
     def about_to_show(self, key):
         if self.life is not None:
@@ -624,6 +646,28 @@ class Shell(Gtk.Application):
         self.get_dbus_connection().call("org.kiteos.Lock", "/org/kiteos/Lock", "org.gtk.Actions", "Activate",
                                         GLib.Variant("(sava{sv})", (action, [], {})), None, Gio.DBusCallFlags.NO_AUTO_START,
                                         1000, None, None)
+
+
+def give_back_memory():
+    """What a closed panel let go of goes back to the system (glibc keeps it
+    otherwise); once, a few seconds after the last one closed."""
+    if _give["due"]:
+        GLib.source_remove(_give["due"])
+
+    def now():
+        _give["due"] = 0
+        import ctypes
+        import gc
+        gc.collect()
+        try:
+            ctypes.CDLL(None).malloc_trim(0)
+        except (AttributeError, OSError):
+            pass
+        return False
+    _give["due"] = GLib.timeout_add_seconds(4, now)
+
+
+_give = {"due": 0}
 
 
 def main(argv):

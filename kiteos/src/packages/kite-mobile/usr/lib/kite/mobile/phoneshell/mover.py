@@ -17,8 +17,9 @@ EVENTS = ["view-focused", "view-mapped", "view-unmapped", "view-minimized", "vie
 
 
 class Mover:
-    def __init__(self, on_state):
+    def __init__(self, on_state, on_said=None):
         self.on_state = on_state
+        self.on_said = on_said              # (what, app id): a tick, a kept card tapped, a start that failed
         self.state = dict(EMPTY)
         self.watch = None
         self.plugin = False
@@ -52,8 +53,11 @@ class Mover:
             return None
 
     def _event(self, event):
-        if isinstance(event, dict) and event.get("what") == "state":
+        what = event.get("what") if isinstance(event, dict) else None
+        if what == "state":
             self._take(event)
+        elif what and self.on_said:
+            self.on_said(what, event.get("app_id") or "")
 
     def _take(self, state):
         new = dict(EMPTY, **{k: v for k, v in state.items() if k in EMPTY})
@@ -140,10 +144,6 @@ class Mover:
         if self.plugin:
             self._call("kite-mobile/icons", icons={
                 k: dict(zip(("x", "y", "width", "height"), (int(v) for v in rect))) for k, rect in places.items()})
-
-    def chips(self, words):
-        if self.plugin:
-            self._call("kite-mobile/chips", chips=words)
 
     def zoom(self, actual):
         if self.plugin:

@@ -1,7 +1,8 @@
 """Home: the date and what is next, pages of apps on glass, the dock.
 
-The whole picture (wallpaper too) is one surface under every app. It redraws
-only what changed. While pages move, each page is one picture that was drawn
+Two surfaces under every app: the wallpaper, drawn once, and what stands on it,
+clear behind (Task view blurs the first and leaves the second out). Only what
+changed is drawn again. While pages move, each page is one picture that was drawn
 before the finger moved: 60 pictures a second would be too much for GTK here,
 shifting two is not.
 
@@ -251,9 +252,22 @@ class Pages(Gtk.Container):
         return None
 
 
+class Paper(Surface):
+    """The wallpaper alone, under Home."""
+
+    def __init__(self, shell):
+        super().__init__(shell, "kite-paper", layer=Layer.BACKGROUND, frame=False)
+        look.backdrop().follow(self)
+
+    def ground(self, cr):
+        cr.set_source_surface(look.backdrop().sharp(self.get_scale_factor(), keep=False), 0, 0)
+        cr.get_source().set_filter(cairo.FILTER_NEAREST)
+        cr.paint()
+
+
 class Home(Surface):
     def __init__(self, shell):
-        super().__init__(shell, "kite-home", "home", layer=Layer.BACKGROUND, keys=True)
+        super().__init__(shell, "kite-home", "home", layer=Layer.BOTTOM, keys=True)
         self.apps = shell.apps
         self.layout = arrange.load()
         fresh = self.layout is None
@@ -308,13 +322,6 @@ class Home(Surface):
         self.say()
         self.base_box = base
         base.show_all()
-
-    # -- the ground: the wallpaper itself
-    def ground(self, cr):
-        scale = self.get_scale_factor()
-        cr.set_source_surface(look.backdrop().sharp(scale), 0, 0)
-        cr.get_source().set_filter(cairo.FILTER_NEAREST)
-        cr.paint()
 
     def _new_wallpaper(self):
         self.pages.forget()
@@ -619,7 +626,11 @@ class Home(Surface):
         self.fixed.add_overlay(bar)
         bar.show_all()
         self._marks()
+        self.kite_phone.back_changed()
         self.queue_draw()
+
+    def deeper(self):
+        return self.editing
 
     def done(self):
         if not self.editing:
@@ -628,6 +639,7 @@ class Home(Surface):
         self.bar.destroy()
         self.bar = None
         self.dock.show()
+        self.kite_phone.back_changed()
         self.layout = arrange.tidy(self.layout)
         self._save()
         self.fill()

@@ -128,7 +128,12 @@ class QuickShade(Surface):
         self.kite_phone.base.pack_start(self.stack, True, True, 0)
         self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.scroller = km.Scroller(self.column)
-        self.stack.add_named(self.scroller, "first")
+        first = self.first = Gtk.Overlay()
+        first.add(self.scroller)
+        self.veil = look.Veil(self.scroller, "shade")
+        first.add_overlay(self.veil)
+        first.set_overlay_pass_through(self.veil, True)
+        self.stack.add_named(first, "first")
         self.card = look.Glass("card", 24)
         self.column.pack_start(self.card, False, False, 0)
         self._build_card()
@@ -147,6 +152,7 @@ class QuickShade(Surface):
     def _fit(self):
         top, right, bottom, left = self.get_insets()
         self.column.set_margin_top(top + 16)
+        self.veil.set_size_request(-1, top + 8)
         self.column.set_margin_bottom(bottom + 16)
         self.column.set_margin_start(16 + left)
         self.column.set_margin_end(16 + right)
@@ -325,7 +331,7 @@ class QuickShade(Surface):
         self.stack.add_named(self.page, "page")
         self.page.show_all()
         self.motion.page("push")
-        self.motion.back("page")
+        self.kite_phone.back_changed()
         self.stack.set_visible_child(self.page)
         self.page.open()
 
@@ -335,13 +341,16 @@ class QuickShade(Surface):
         page, self.page = self.page, None
         page.close()
         self.motion.page("pop")
-        self.motion.back("leave")
-        self.stack.set_visible_child(self.scroller)
+        self.kite_phone.back_changed()
+        self.stack.set_visible_child(self.first)
         page.destroy()
         return True
 
     def back(self):
         return self.close_page()
+
+    def deeper(self):
+        return self.page is not None
 
     def arriving(self):
         self.light.follow(True)

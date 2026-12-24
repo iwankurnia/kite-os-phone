@@ -35,6 +35,9 @@ class ShellFrame(kitwindow.Frame):
     def leave(self):
         self.window.put_away()
 
+    def _deeper(self):
+        return super()._deeper() or self.window.deeper()
+
 
 class Surface(Gtk.Window):
     """NAMESPACE names it to the compositor; ROLE is the contract's; EDGES
@@ -178,6 +181,11 @@ class Surface(Gtk.Window):
         return False
 
     def back(self):
+        return False
+
+    def deeper(self):
+        """Something is open inside, which a Back would close first; tell
+        the frame with back_changed() when that changes."""
         return False
 
 

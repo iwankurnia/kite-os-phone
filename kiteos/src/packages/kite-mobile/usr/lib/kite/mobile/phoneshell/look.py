@@ -169,8 +169,9 @@ class Backdrop:
         return self.light(x, y, w, h) > 0.30
 
     # -- sharp
-    def sharp(self, scale):
-        """The wallpaper at the screen's own pixels, kept (Home shows it)."""
+    def sharp(self, scale, keep=True):
+        """The wallpaper at the screen's own pixels. KEEP it (10 MB) only
+        where it is drawn again and again."""
         name, width, height = output()
         size = (width * scale, height * scale)
         if self._sharp is not None and self.size == size:
@@ -198,7 +199,8 @@ class Backdrop:
         except (GLib.Error, TypeError, IndexError) as e:
             log("wallpaper %s: %s" % (path, e))
         surface.set_device_scale(scale, scale)
-        self._sharp, self.size = surface, size
+        if keep:
+            self._sharp, self.size = surface, size
         return surface
 
 
@@ -274,6 +276,41 @@ class Glass(Gtk.Box):
         at = self.translate_coordinates(self.get_toplevel(), 0, 0) or (0, 0)
         origin = getattr(self.get_toplevel(), "place", (0, 0))
         glass(cr, self.kind, 0, 0, w, h, self.radius, (at[0] + origin[0], at[1] + origin[1]))
+        return False
+
+
+class Veil(Gtk.DrawingArea):
+    """Over the top of a surface that scrolls: what goes up runs out softly
+    under the status bar, instead of mixing with its words. KIND is the
+    surface's own tint; drawn only while something is up there."""
+
+    def __init__(self, scroller, kind):
+        super().__init__()
+        self.kind, self.on = kind, False
+        self.set_valign(Gtk.Align.START)
+        self.connect("draw", self._draw)
+        scroller.get_vadjustment().connect("value-changed", self._moved)
+        backdrop().follow(self)
+
+    def _moved(self, adjustment):
+        on = adjustment.get_value() > 4
+        if on != self.on:
+            self.on = on
+            self.queue_draw()
+
+    def _draw(self, _widget, cr):
+        if not self.on:
+            return False
+        height = self.get_allocated_height()
+        cr.push_group()
+        backdrop().paint(cr, 0, 0)
+        tint(cr, self.kind)
+        cr.pop_group_to_source()
+        fade = cairo.LinearGradient(0, 0, 0, height)
+        fade.add_color_stop_rgba(0, 0, 0, 0, 1)
+        fade.add_color_stop_rgba(max(0.0, 1 - 16.0 / max(16, height)), 0, 0, 0, .96)
+        fade.add_color_stop_rgba(1, 0, 0, 0, 0)
+        cr.mask(fade)
         return False
 
 

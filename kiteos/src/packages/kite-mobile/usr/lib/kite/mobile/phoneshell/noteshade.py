@@ -185,7 +185,12 @@ class NoteShade(Surface):
         self.running = []
         self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.scroller = km.Scroller(self.column)
-        self.kite_phone.base.pack_start(self.scroller, True, True, 0)
+        over = Gtk.Overlay()
+        over.add(self.scroller)
+        self.veil = look.Veil(self.scroller, "shade")
+        over.add_overlay(self.veil)
+        over.set_overlay_pass_through(self.veil, True)
+        self.kite_phone.base.pack_start(over, True, True, 0)
         self.time = words("", "ms-time", "ms-on-ground")
         self.date = words("", "ms-date", "ms-on-ground", lines=2)
         clock = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -225,6 +230,7 @@ class NoteShade(Surface):
     def _fit(self):
         top, right, bottom, left = self.get_insets()
         self.column.set_margin_top(top + 16)
+        self.veil.set_size_request(-1, top + 8)
         self.column.set_margin_bottom(bottom + 24)
         self.column.set_margin_start(16 + left)
         self.column.set_margin_end(16 + right)

@@ -7,6 +7,7 @@ memory of the shell with everything ready, and its wake-ups while nothing happen
     together.py OUT"""
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -55,10 +56,32 @@ class Run:
         subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path",
                         "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify", app, "0", "", title,
                         body, "['default', '', 'inline-reply', 'Reply']", "{'desktop-entry': <'%s'>, 'urgency': <byte %d>}" % (
-                            app.lower(), urgency), "-1"], env=self.s.env, stdout=subprocess.DEVNULL)
+                            app.lower(), urgency), "int32 -1"], env=self.s.env, stdout=subprocess.DEVNULL)
 
     def pid(self):
         return self.shell.pid
+
+    def maps(self):
+        """What the memory is, the largest first (Pss in MB)."""
+        sizes, name = {}, ""
+        with open("/proc/%d/smaps" % self.pid(), encoding="utf-8") as f:
+            for line in f:
+                head = re.match(r"[0-9a-f]+-[0-9a-f]+ \S+ \S+ \S+ \d+\s*(.*)", line)
+                if head:
+                    name = re.sub(r"[0-9a-f-]{8,}|\d{4,}", "*", head.group(1)) or "anonymous"
+                elif line.startswith("Pss:"):
+                    sizes[name] = sizes.get(name, 0) + int(line.split()[1])
+        return ", ".join("%s %.1f" % (os.path.basename(k), v / 1024) for k, v in
+                         sorted(sizes.items(), key=lambda p: -p[1])[:22])
+
+    def threads(self):
+        found = {}
+        for task in os.listdir("/proc/%d/task" % self.pid()):
+            with open("/proc/%d/task/%s/status" % (self.pid(), task), encoding="ascii") as f:
+                text = f.read()
+            found[re.search(r"^Name:\s+(.*)", text, re.M).group(1) + " " + task] = int(
+                re.search(r"^voluntary_ctxt_switches:\s+(\d+)", text, re.M).group(1))
+        return found
 
     def wakes(self):
         total = 0
@@ -79,6 +102,7 @@ def go(r):
     st = r.state()
     r.check("Home is in front", st["base"] == "home", str(st))
     print("memory with everything ready:", r.memory(), flush=True)
+    print("made of:", r.maps(), flush=True)
 
     s.tap(48, 540)                              # the first tile: the test app
     time.sleep(.25)
@@ -162,7 +186,7 @@ def go(r):
     r.action("power-menu")
     time.sleep(.7)
     r.shot("power-menu")
-    s.tap(180, 120)
+    s.drag(2, 400, 120, 402, 160)
     time.sleep(.7)
     r.shot("power-menu-gone")
 
@@ -190,10 +214,16 @@ def go(r):
     r.action("home")
     time.sleep(6)
     print("memory after 200 notifications:", r.memory(), flush=True)
-    before = r.wakes()
+    print("made of:", r.maps(), flush=True)
+    before, threads = r.wakes(), r.threads()
+    os.kill(r.pid(), signal.SIGUSR1)            # the demo starts to count what its main loop calls
     time.sleep(20)
     wakes = r.wakes() - before
     print("wake-ups in 20 s with nothing happening:", wakes, flush=True)
+    print("by thread:", {k: v - threads.get(k, 0) for k, v in r.threads().items() if v != threads.get(k, 0)}, flush=True)
+    os.kill(r.pid(), signal.SIGUSR2)
+    time.sleep(.5)
+    print("\n".join(line for line in s.log_text().splitlines() if line.startswith("called:")), flush=True)
     r.check("nothing wakes it", wakes < 20, str(wakes))
     r.check("the shell still runs", r.shell.poll() is None)
     r.check("under 120 MB", r.memory()["Pss"] < 120, str(r.memory()))

@@ -44,6 +44,9 @@ class Start(Surface):
         self.column = self.browse
         self.scroller = km.Scroller(self.sheet)
         over.add(self.scroller)
+        self.veil = look.Veil(self.scroller, "start")
+        over.add_overlay(self.veil)
+        over.set_overlay_pass_through(self.veil, True)
 
         foot = self.foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         foot.set_valign(Gtk.Align.END)
@@ -117,6 +120,7 @@ class Start(Surface):
         else:
             self.entry.set_margin_bottom(0)
         self.sheet.set_margin_top(top + 16)
+        self.veil.set_size_request(-1, top + 8)
         self.sides = (16 + left, 16 + right)
 
     def _room(self, height):
@@ -210,6 +214,7 @@ class Start(Surface):
         if words == self.words:
             return
         self.words = words
+        self.kite_phone.back_changed()
         self.asked += 1
         self.found = {"people": None, "files": None}
         self.scroller.get_vadjustment().set_value(0)
@@ -346,6 +351,9 @@ class Start(Surface):
             self.entry.set_text("")
             return True
         return False
+
+    def deeper(self):
+        return bool(self.words)
 
 
 def find_files(words, count):

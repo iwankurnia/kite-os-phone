@@ -243,6 +243,33 @@ def lock(what):
     Gtk.main()
 
 
+def count_calls():
+    """SIGUSR1: count what the main loop calls in Python; SIGUSR2: say it."""
+    import collections
+    import signal
+    from gi.repository import GLib
+    calls = collections.Counter()
+
+    def look(frame, event, _arg):
+        if event == "call":
+            back = frame.f_back
+            name = back.f_code.co_name if back is not None else ""
+            if back is None or name in ("run", "main", "<module>"):
+                calls["%s:%d %s" % (os.path.basename(frame.f_code.co_filename), frame.f_lineno, frame.f_code.co_name)] += 1
+
+    def begin():
+        sys.setprofile(look)
+        return True
+
+    def say():
+        sys.setprofile(None)
+        for name, count in calls.most_common(30):
+            print("called: %4d %s" % (count, name), flush=True)
+        return True
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, begin)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, say)
+
+
 def main():
     what = sys.argv[1] if len(sys.argv) > 1 else "home"
     if os.path.isdir(os.path.expanduser("~/.config/kite")) and os.path.exists(os.path.expanduser("~/.config/kite/home.json")):
@@ -278,6 +305,8 @@ def main():
         print("demo: ready", flush=True)
         return False
     GLib.timeout_add(30, ready)
+    if what == "together":
+        count_calls()
     return shell.run([])
 
 
