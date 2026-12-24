@@ -1,7 +1,7 @@
 # Review of the imported drivers
 
-24 December 2026, by reading, against Samsung's 4.4 kernel for this phone (`k44`). **Nothing in here has been tried on
-the phone.** Each fix is its own commit with the reasoning.
+24 December 2026, by reading, against Samsung's 4.4 kernel for this phone (`k44`). **All of it compiles (run 51628918328
+on `wip/audio`), nothing has been tried on the phone.** Each fix is its own commit with the reasoning.
 
 ## Charging and speaker: read this first
 

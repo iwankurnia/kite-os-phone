@@ -2,7 +2,7 @@
 
 State, 24 December 2026: **nothing here has been heard on the phone yet.** Speaker and microphone playback are said to
 work by the port this grew from, most of whose notes were written for its twin tablet; everything added since compiles
-at best. "Established" below means: read in Samsung's 4.4 kernel, this phone's Android 9 mixer files, or the strings of
+(run 51628918328 on `wip/audio`), no more. "Established" below means: read in Samsung's 4.4 kernel, this phone's Android 9 mixer files, or the strings of
 its DSP firmware. "Guess" means what it says.
 
 ## How it fits together
