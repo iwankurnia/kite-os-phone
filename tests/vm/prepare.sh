@@ -4,12 +4,11 @@
 # places where the phone's own firmware and addresses are. Run as root on
 # Debian 13 for arm64. Debian's own kernel starts it: the phone's has no
 # drivers for a virtual machine.
-# Usage: tests/vm/prepare.sh <device> <rootfs.img> <folder>
+# Usage: tests/vm/prepare.sh <rootfs.img> <folder>
 set -euo pipefail
 T=$(cd "$(dirname "$0")/../.." && pwd)
-DEVICE=${1:?usage: prepare.sh <device> <rootfs.img> <folder>}
-IMAGE=$(realpath "${2:?no rootfs.img}")
-D=$(realpath -m "${3:?no folder}")
+IMAGE=$(realpath "${1:?usage: prepare.sh <rootfs.img> <folder>}")
+D=$(realpath -m "${2:?no folder}")
 mkdir -p "$D"
 W=$(mktemp -d -p /var/tmp)
 MNT=$W/mnt

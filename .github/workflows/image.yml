@@ -29,9 +29,12 @@ jobs:
         run: |
           grep -rlE '^#!/bin/(ba|busybox )?sh' --exclude-dir=.git --exclude='*.patch' --exclude='*.yml' . \
             | grep -v '^./kernel/' | sort | tee /tmp/scripts
+          # 2015: "a && ok || bad" in the tests, where ok cannot fail; 2016: dpkg's own ${...}
+          rc=0
           # init's first line names busybox, which shellcheck does not know
-          grep -v initramfs/init /tmp/scripts | xargs shellcheck
-          shellcheck -s busybox image/initramfs/init
+          grep -v initramfs/init /tmp/scripts | xargs shellcheck -x -P SCRIPTDIR -P . -e SC2015,SC2016 || rc=1
+          shellcheck -s busybox image/initramfs/init || shellcheck -s dash -e SC3037,SC3036 image/initramfs/init || rc=1
+          exit $rc
       - name: Tests
         run: |
           python3 tests/test-firmware.py
@@ -107,7 +110,7 @@ jobs:
         id: vm
         run: |
           df -h /var/tmp .
-          tests/vm/prepare.sh "$DEVICE" out/image/"$DEVICE"*/rootfs.img work/vm
+          tests/vm/prepare.sh out/image/"$DEVICE"*/rootfs.img work/vm
           python3 tests/vm/phonevm.py work/vm out/vm
       - name: Report
         if: always()
