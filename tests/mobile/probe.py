@@ -244,10 +244,11 @@ def serve(stream_in, stream_out):
         return False
 
     def quiet(settle, began):
-        """Answer once a window was drawn and 250 ms went by without a frame."""
+        """Answer once a window was drawn and 250 ms went by without a frame
+        (or, with a spinner that never rests, after 1.5 s)."""
         now = time.monotonic()
         rested = now - max(state["last"], began)
-        if state["mapped"] is not None and (rested > 0.25 + settle / 1000.0 or now - began > 6.0):
+        if state["mapped"] is not None and (rested > 0.25 + settle / 1000.0 or now - began > 1.5 + settle / 1000.0):
             write({"frames": state["drawn"]})
             ask()
             return False

@@ -56,7 +56,7 @@
 .km-window list.kite-card > row:first-child { border-radius: 11px 11px 0 0; }
 .km-window list.kite-card > row:last-child { border-radius: 0 0 11px 11px; }
 .km-window list.kite-card > row:only-child { border-radius: 11px; }
-.km-window list.kite-card > row:hover.activatable { background-color: transparent; }
+.km-window list.kite-card > row:hover.activatable { background-color: transparent; background-image: none; }
 .km-window list.kite-card > row:active.activatable { background-color: @km_press; transition: none; }
 .km-window list.kite-card > row:focus { outline: 2px solid @kite_accent; -gtk-outline-radius: 9px; }
 .km-row { padding: 8px 16px; }

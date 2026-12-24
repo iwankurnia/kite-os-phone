@@ -97,6 +97,7 @@ class Session:
         self.env["WAYLAND_DISPLAY"] = "wayland-1"
         self.ipc = socket.socket(socket.AF_UNIX)
         self.ipc.connect(run + "/wayfire.sock")
+        self.call("stipc/move_cursor", x=0.0, y=0.0)
         self.tap(1, 1)                          # after a finger the pointer is hidden, as on the phone
 
     def start(self, command, **env):
@@ -320,7 +321,9 @@ def shoot(screen, out):
                     keys = session.start(["python3", os.path.join(HERE, "keys.py")])
                     session.wait(lambda: any(v.get("layer") == "overlay" for v in
                                              session.call("window-rules/list-views")), 10, "no keyboard")
-                    time.sleep(0.3)
+                    end = time.monotonic() + 1.5
+                    while time.monotonic() < end and max(w["height"] for w in app.tree()["windows"]) > size[1] // SCALE * 0.8:
+                        time.sleep(0.1)
                     app.quiet()
                 time.sleep(0.15)
                 session.picture(path)
