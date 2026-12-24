@@ -75,7 +75,9 @@ class Engine:
         self.watcher = memory.Watcher(self.short_of_memory)
 
     def _context(self, data):
-        context = WebKit2.WebContext(website_data_manager=data)
+        # A tab gets another process when it goes to another site. In this API of WebKitGTK that is off unless
+        # it is asked for, and without it one process would see page after page of every site.
+        context = WebKit2.WebContext(website_data_manager=data, process_swap_on_cross_site_navigation_enabled=True)
         context.set_sandbox_enabled(True)                       # before the first page, or it has no effect
         # Pages kept whole for "back" cost a page each: on a phone they are loaded again from the cache.
         context.set_cache_model(WebKit2.CacheModel.DOCUMENT_BROWSER)
@@ -140,7 +142,7 @@ class Engine:
         found = memory.processes()
         out, sizes = [], {}
         for tab in self.tabs:
-            tab.pid = found.get(tab.process or tab.view.get_page_id()) if tab.view is not None else None
+            tab.pid = found.get(tab.process) if tab.view is not None else None
             if tab.pid and tab.pid not in sizes:
                 sizes[tab.pid] = memory.used_mb(tab.pid)
         for tab in self.tabs:
@@ -463,6 +465,9 @@ class Tab:
     def stop(self):
         if self.view is not None:
             self.view.stop_loading()
+            self.loading = False
+            self.url = self.typed = self.there or self.url
+            self.on("changed")
 
     def back(self):
         if self.trouble and self.view is not None and self.there:

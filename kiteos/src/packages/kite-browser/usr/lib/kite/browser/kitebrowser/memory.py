@@ -119,7 +119,7 @@ def _children(root):
 
 def processes(root=None):
     """{name: process} of this browser's tabs. The part inside each web process
-    has named it "tab-<number of its first page>" (browser/extension/kite-web.c). Only our
+    has named it "tab-<random number>" (browser/extension/kite-web.c). Only our
     own children are looked at: a page cannot point this at another program."""
     found = {}
     for pid in _children(root or os.getpid()):

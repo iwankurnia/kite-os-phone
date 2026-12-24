@@ -158,7 +158,7 @@ class Tabs(km.Page):
         self.private = browse.tab.private
         foot = Gtk.Box()
         foot.pack_start(km.BigButton("New tab", self.new, icon="tab-new-symbolic"), True, True, 0)
-        more = km.IconButton("view-more-symbolic", "More", self.more, edge=True)
+        more = km.IconButton("view-more-symbolic", "More", self.more, side="end")
         self.kinds = km.Segmented([("open", "Tabs"), ("private", "Private")], self._kind, "private" if self.private else "open")
         super().__init__("Tabs", actions=(more,), top=self.kinds, foot=foot)
         # Two equal columns, with the page's own margin between them too.
@@ -243,7 +243,7 @@ class Rows(km.Page):
 
 class History(Rows):
     def __init__(self, browse):
-        super().__init__("History", browse, "Search history", (km.IconButton("edit-clear-all-symbolic", "Clear", self._clear, edge=True),))
+        super().__init__("History", browse, "Search history", (km.IconButton("edit-clear-all-symbolic", "Clear", self._clear, side="end"),))
 
     def fill_rows(self):
         self.clear()
@@ -311,7 +311,7 @@ def clear_sheet(browse, done=None):
 
 class Bookmarks(Rows):
     def __init__(self, browse):
-        super().__init__("Bookmarks", browse, "Search bookmarks", (km.IconButton("document-import-symbolic", "Import and export", self._files, edge=True),))
+        super().__init__("Bookmarks", browse, "Search bookmarks", (km.IconButton("document-import-symbolic", "Import and export", self._files, side="end"),))
 
     def fill_rows(self):
         self.clear()
@@ -525,7 +525,7 @@ class WebApps(km.Page):
 class Reader(km.Page):
     def __init__(self, browse, tab, markup, rules):
         _before, site, _after = tab.shown()
-        super().__init__(site, scroll=False, margin=0)
+        super().__init__(site, scroll=False)
         context = tab.view.get_context()
         self.view = reader.view(context, markup, tab.url, rules)
         self.fill(self.view)

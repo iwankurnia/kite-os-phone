@@ -13,7 +13,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango, WebKit2  # noqa: E402
 from . import address, engine, reader, sheets  # noqa: E402
 
 add_class = kiteui.add_class
-from kitemobile.metrics import GAP, HAIR, ICON, MARGIN, MINOR, SMALL, TILE, WIDE  # noqa: E402
+from kitemobile.metrics import GAP, HAIR, MARGIN, MINOR, SMALL, TILE, WIDE  # noqa: E402
 
 STRIP = WIDE
 
@@ -70,8 +70,7 @@ class AddressBar(Gtk.Box):
         self.again = km.IconButton("view-refresh-symbolic", "Reload", browse.reload_or_stop, size=MINOR)
         self.pill.pack_start(self.again, False, False, 0)
         self.pack_start(self.pill, True, True, 0)
-        self.menu = add_class(km.IconButton("view-more-horizontal-symbolic", "Menu", browse.menu, size=ICON), "kb-end")
-        self.menu.image.set_halign(Gtk.Align.END)
+        self.menu = km.IconButton("view-more-horizontal-symbolic", "Menu", browse.menu, side="end")
         self.pack_start(self.menu, False, False, 0)
 
     def refresh(self, tab, count):
@@ -111,7 +110,7 @@ class FindBar(Gtk.Box):
         self.pack_start(self.count, False, False, SMALL)
         for icon, name, forward in (("go-up-symbolic", "Previous", False), ("go-down-symbolic", "Next", True)):
             self.pack_start(km.IconButton(icon, name, lambda f=forward: self.step(f)), False, False, 0)
-        self.pack_start(km.IconButton("window-close-symbolic", "Close", browse.end_find, size=MINOR), False, False, 0)
+        self.pack_start(km.IconButton("window-close-symbolic", "Close", browse.end_find, side="end"), False, False, 0)
         self.finder = None
 
     def attach(self, view):

@@ -7,8 +7,8 @@
  * - takes what follows people from site to site out of the addresses of pages
  *   (utm_..., fbclid) and skips pages that only pass a visitor on, before
  *   anything is asked for. Which names and which pages: address.py;
- * - gives the process a name the browser finds in /proc ("tab-" and the number
- *   of its first page) and tells each page's view that name, to pause it and to
+ * - gives the process a name the browser finds in /proc ("tab-" and a random
+ *   number) and tells each page's view that name, to pause it and to
  *   read its memory. Inside its sandbox it does not know its own number.
  *
  * Nothing here can be reached by a page: no function, object or message
@@ -166,11 +166,11 @@ static gboolean send_request(WebKitWebPage *page, WebKitURIRequest *request, Web
     return FALSE;   /* go on */
 }
 
-static guint64 first_page;
+static guint64 process_name;
 
 static void say_where(WebKitWebPage *page)
 {
-    webkit_web_page_send_message_to_view(page, webkit_user_message_new("process", g_variant_new_uint64(first_page)), NULL, NULL, NULL);
+    webkit_web_page_send_message_to_view(page, webkit_user_message_new("process", g_variant_new_uint64(process_name)), NULL, NULL, NULL);
 }
 
 /* Again with each page: a page that moved here from another process may have
@@ -192,9 +192,9 @@ static void page_created(WebKitWebExtension *extension, WebKitWebPage *page, gpo
     g_signal_connect(page, "console-message-sent", G_CALLBACK(console_message), self);
     g_signal_connect(page, "send-request", G_CALLBACK(send_request), NULL);
     g_signal_connect(page, "document-loaded", G_CALLBACK(document_loaded), NULL);
-    if (!first_page) {
-        first_page = webkit_web_page_get_id(page);
-        g_snprintf(name, sizeof name, "tab-%" G_GUINT64_FORMAT, first_page);
+    if (!process_name) {     /* not the page's number: a page keeps that when it moves to another process */
+        process_name = 1 + g_random_int();
+        g_snprintf(name, sizeof name, "tab-%" G_GUINT64_FORMAT, process_name);
         prctl(PR_SET_NAME, name);
     }
     say_where(page);

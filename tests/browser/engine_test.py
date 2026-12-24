@@ -472,23 +472,94 @@ def inside():
     until(lambda: news.url == "https://news.test/" and not news.trouble)
     check("and loads again", loaded(news) and not news.trouble, news.trouble)
 
-    # --- each tab a process of its own, also when it moves on
-    one = new("https://shop.test/one")
-    loaded(one)
-    two = new("https://shop.test/two")
-    loaded(two)
-    spend(1)
-    e.facts()
-    check("every tab has a process of its own", one.pid and two.pid and len({one.pid, two.pid, news.pid}) == 3, one.pid, two.pid, news.pid)
-    before = two.pid
-    two.go("https://other.test/moved")
-    until(lambda: two.url == "https://other.test/moved" and not two.loading)
-    spend(1)
-    e.facts()
-    check("another site gets another process", two.pid and two.pid != before, before, two.pid)
+    # --- one process, one site: what each process has shown in its whole life
+    lived = {}
+
+    def note(tab, how):
+        """The process the page is in, by the name the process gave itself."""
+        loaded(tab)
+        spend(0.7)
+        site = eng.site_of(tab.url)
+        before = lived.setdefault(tab.process, set()) - {site}
+        lived[tab.process].add(site)
+        e.facts()
+        check("another process for another site: " + how, tab.process and tab.pid and not before, site, tab.process, tab.pid, before)
+        return tab.process
+    walk = new("https://news.test/")
+    note(walk, "first page")
+    walk.go("https://shop.test/typed")
+    until(lambda: walk.url == "https://shop.test/typed")
+    at_shop = note(walk, "typed in the address bar")
+    js(walk, "let p=document.createElement('a');p.href='https://other.test/link';document.body.append(p);p.click();''")
+    until(lambda: walk.url == "https://other.test/link")
+    note(walk, "a link")
+    walk.back()
+    until(lambda: walk.url == "https://shop.test/typed")
+    note(walk, "back")
+    walk.forward()
+    until(lambda: walk.url == "https://other.test/link")
+    note(walk, "forward")
+    js(walk, "location.href='https://news.test/redirect';''")
+    until(lambda: walk.url.startswith("https://other.test/landed"))
+    note(walk, "a redirect back to the same site")
+    walk.go("https://news.test/")
+    until(lambda: walk.url == "https://news.test/")
+    note(walk, "typed again")
+    js(walk, "location.href='/redirect';''")
+    until(lambda: walk.url.startswith("https://other.test/landed"))
+    note(walk, "a redirect of the server to another site")
     show(news)
-    one.close()
-    two.close()
+    walk.let_go()
+    until(lambda: walk.view is None)
+    show(walk)
+    note(walk, "a tab that was let go")
+    twin = eng.Tab(e, walk.url, state=walk.session_state())
+    twin.on = lambda *a: True
+    show(twin)
+    note(twin, "a tab from the last start")
+    check("and that process is not the first one's", twin.process != walk.process, twin.process, walk.process)
+    twin.back()
+    until(lambda: twin.url.startswith("https://news.test"))
+    note(twin, "back in it")
+    print("     shop.test's first process:", at_shop, "| processes and the sites they have shown:", {k: sorted(v) for k, v in lived.items()})
+
+    # A window a script opens keeps its tie to the page that opened it: that is the exception, looked at here.
+    show(walk)
+    walk.go("https://shop.test/opener")
+    until(lambda: walk.url == "https://shop.test/opener")
+    loaded(walk)
+    spend(0.5)
+    child = []
+
+    def opens(name, *args):
+        if name == "new-tab":
+            child.append(eng.Tab(e, ""))
+            child[0].on = lambda *a: True
+            return child[0]
+        return True
+    walk.on = opens
+    js(walk, "window.w=window.open('https://other.test/child');''")
+    until(lambda: child and child[0].there)
+    if child:
+        show(child[0])
+        loaded(child[0])
+        spend(0.7)
+        print("     window.open to another site: same process as its opener:", child[0].process == walk.process,
+              "| and with noopener, a link: always its own (above)")
+        child[0].go("https://news.test/typed-in-child")
+        until(lambda: child[0].there == "https://news.test/typed-in-child")
+        spend(0.7)
+        print("     and when a person then types another address in it:", child[0].process == walk.process)
+        child[0].close()
+    frames = len(memory.processes())
+    walk.go("https://news.test/")
+    until(lambda: walk.url == "https://news.test/")
+    loaded(walk)
+    spend(1)
+    print("     a page with a frame of another site: processes before and after:", frames, len(memory.processes()))
+    show(news)
+    walk.close()
+    twin.close()
 
     # --- private
     private = new("https://shop.test/private", private=True)
