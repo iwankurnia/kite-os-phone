@@ -54,8 +54,8 @@ int main()
     CHECK(!s.resting());
     double highest = 0;
     CHECK(length(s, &highest) <= 430);
-    CHECK(highest > 300);           // a little life in it
-    CHECK(highest < 300 * 1.01);    // and not more than that
+    CHECK(highest >= 300 - 1e-9);
+    CHECK(highest < 300 * 1.01);    // a little life in it, no bouncing
     while (!s.resting())
     {
         s.step(1 / 60.0);

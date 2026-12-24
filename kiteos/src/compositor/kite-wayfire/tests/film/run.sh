@@ -23,7 +23,8 @@ ninja -C "$BUILD/b" -t targets all | grep -oE '^(libkite-(mobile-motion|film)\.s
 xargs ninja -C "$BUILD/b" <"$BUILD/targets" >"$OUT/build.log" 2>&1 \
     || { grep -E 'error|Error|undefined' -A6 "$OUT/build.log" | head -n 150; exit 1; }
 grep -E 'warning:' -A4 "$OUT/build.log" | grep -A4 'kite-m' | head -n 60 || true
-for t in motion-spring motion-gesture motion-layout; do "$BUILD/b/$t"; done
+sums=0
+for t in motion-spring motion-gesture motion-layout; do "$BUILD/b/$t" || sums=1; done
 
 export HOME=$BUILD/home XDG_RUNTIME_DIR=$BUILD/run
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
@@ -59,8 +60,8 @@ for _ in $(seq 150); do [ -S "$WAYFIRE_SOCKET" ] && break; sleep 0.2; done
 sleep 1
 WAYLAND_DISPLAY=$(basename "$(find "$XDG_RUNTIME_DIR" -name 'wayland-*' ! -name '*.lock' | head -n1)")
 export WAYLAND_DISPLAY
-status=0
-timeout "${LIMIT:-900}" python3 -B "$HERE/scenes.py" "$OUT" "$@" || status=$?
+status=$sums
+timeout "${LIMIT:-900}" python3 -B "$HERE/scenes.py" "$OUT" "$@" || status=1
 rm -rf "$OUT/raw" "$OUT/proto"
 if ! pgrep -x wayfire >/dev/null; then
     echo "WAYFIRE HAS GONE"; status=1
