@@ -13,6 +13,19 @@ and nobody has touched it yet.** Build scripts and CI work (about a minute with 
 | Independent review: damage, Wi-Fi and modem security | `wip/review` | first round merged, `SECURITY-REVIEW.md`: read "Before the first start". Second round on what was not read |
 | Image, flashing tools, `PREPARE-PHONE.md` | `wip/image` | packages and root file system build; QEMU test open |
 
+**The phone's own shell and apps** (owner, 25 December: not KiteOS's as they are, good UX and animation, with research):
+rules and sources in `PHONE-UX.md`, drawings in `design/`, our copy of KiteOS in `kiteos/src`.
+
+| Track | Branch | State |
+|---|---|---|
+| UI kit, test pictures of every screen | `wip/mobile-kit` | running, first: the others build on it |
+| Gestures and animation in the compositor | `wip/mobile-motion` | running |
+| Pausing apps, check-ins, sleep, memory | `wip/mobile-background` | running |
+| Shell: home, Start, shades, lock, Task view, volume, power menu, share, first start | - | after the kit |
+| Phone, Messages, Contacts, Clock, calls | - | after the kit |
+| Settings, App Centre, Task Manager, Firewall, Drivers | - | after the kit |
+| Files, Camera, Music, Video, Preview, Notes, Text, Terminal, Calculator, Screenshot, Recorder, Paint, Fonts | - | after the kit |
+
 Each branch is read by the main session before it is merged; what could harm the phone is checked against Samsung's
 sources again. After the merges: an independent review of the whole, the full image build, then the owner's first
 steps with the phone. Lessons for laptops: `desktop-lessons/`.
@@ -29,9 +42,9 @@ steps with the phone. Lessons for laptops: `desktop-lessons/`.
 - The owner uses the laptop meanwhile: no kernel compiles, containers or VMs there. Build in GitHub Actions.
 - Use several sub-agents (Opus or lower) and fix every bug found on the way.
 
-## Proposed, not yet confirmed by the owner
-kite-os is taken from a pinned commit instead of being forked in here (the 21 December decision said "fork"),
-because it changes daily (about 90 commits in the four days to 2026.12.16).
+## How KiteOS comes in
+As a copy in `kiteos/src` (git subtree of release 2026.12.16), changed here for the phone; later releases are merged with
+`git subtree pull`. The first image for the phone still builds from the pinned release plus `kite-os-patches/`.
 
 ## Facts, read from sources and not tried on the phone
 - Pin 7.3.11: linux-7.3.11.tar.xz, sha256 8113b22d40f3b971283e134e5c666b3ad7f3874d9c1e9bbc0356ca3ff6cfc65e.
