@@ -95,6 +95,9 @@ keyboard or an older compositor works.
   keyboard starts to come up; until its frame is there, and while the keyboard moves, the compositor shows the last frame and
   uncovers or covers its lower part. Going down: the larger size is asked for at once, the strip below shows the page colour.
 - The client scrolls its focused field into view in that same frame.
+- When it comes is the keyboard's own matter (`kitemobile/osk.py`, `keymodel.Wish`): it hears of fields from the input method and of
+  taps from the plug-in `kite-keyboard` (`kite-keyboard/taps`). It needs `show`, `hide`, `follow_finger` and `dismissed`, nothing
+  else. Its surface is always 284 high, the gesture bar's 24 included; the picture of a pressed key stays inside it.
 
 ## Insets
 `insets(top, right, bottom, left)`: 36, 0, 24, 0 upright. Surfaces fill the whole screen; content runs under both bars, controls
