@@ -140,10 +140,15 @@ static int s2mu004_otg_vbus_enable(struct regulator_dev *rdev)
 	ret = regmap_update_bits(map, S2MU004_PMIC_CHG_CTRL7,
 				 S2MU004_PMIC_VF_VBYP_MASK,
 				 S2MU004_PMIC_VF_VBYP);
-	if (!ret)
-		dev_info(&rdev->dev, "OTG VBUS on\n");
+	if (ret) {
+		/* to the regulator core it is off now, and nobody would do it */
+		regmap_update_bits(map, S2MU004_CHG_CTRL0,
+				   S2MU004_CHG_MODE_MASK, S2MU004_CHG_MODE_BUCK);
+		return ret;
+	}
+	dev_info(&rdev->dev, "OTG VBUS on\n");
 
-	return ret;
+	return 0;
 }
 
 static int s2mu004_otg_vbus_disable(struct regulator_dev *rdev)
