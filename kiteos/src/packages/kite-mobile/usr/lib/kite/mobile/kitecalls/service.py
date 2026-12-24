@@ -238,7 +238,7 @@ class Phone:
         self.code_done = None
         self.reminder_timer, self.wake = 0, None
         self.follow_names = {}
-        self.looks, self.urgent = 0, None
+        self.looks, self.urgent, self.wipe_timer = 0, None, 0
         self.children = []
         self.worker = sound.Worker()
         self.ringer = sound.Ringer(session, self.worker)
@@ -422,6 +422,7 @@ class Phone:
             self.worker.run(self.audio.restore)
         if not self.ringer.sounding and not self.alarm:
             self.worker.run(self.ringer.loud.restore)
+        self.wipe_later()
         self.tell("Unseen")
         self.emit("LogChanged")
         return False
@@ -1146,6 +1147,21 @@ class Phone:
         else:
             self.emit("LogChanged")
         self.tell("Unseen")
+        self.wipe_later()
+
+    def wipe_later(self):
+        """What was deleted is wiped once nobody can want it back (store.UNDO)."""
+        if not self.wipe_timer and self.store.has_deleted():
+            def wipe():
+                self.wipe_timer = 0
+                try:
+                    self.store.purge()
+                    self.people.purge()
+                    self.wipe_later()
+                except sqlite3.Error:
+                    pass
+                return False
+            self.wipe_timer = GLib.timeout_add_seconds(store.UNDO + 60, wipe)
 
     def send(self, number, text):
         row, thread = self.store.add_out(number, text)

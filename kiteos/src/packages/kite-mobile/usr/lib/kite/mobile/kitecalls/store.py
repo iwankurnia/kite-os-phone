@@ -344,6 +344,9 @@ class Store:
             self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         return gone
 
+    def has_deleted(self):
+        return self._one("SELECT 1 FROM texts WHERE deleted IS NOT NULL UNION ALL SELECT 1 FROM calls WHERE deleted IS NOT NULL LIMIT 1") is not None
+
     def search(self, query, limit=50):
         """Texts with all words of QUERY (each may be the start of one), the newest first."""
         wanted = " ".join('"%s"*' % w.replace('"', "") for w in query.split() if any(c.isalnum() for c in w))

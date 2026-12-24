@@ -84,3 +84,96 @@ the shell's (`notifications.json`): then only favourites ring, and who calls a s
 Categories `call.unanswered` (Call back, Message), `call.incoming` (Answer, Decline; only when nobody draws the call), `call.ongoing` (quiet,
 resident), `im.received` (reply field if the server says `inline-reply`, answered by the signal `NotificationReplied`; "Copy 482913"; Mark
 as read), `im.error` (Try again), `x-kite.reminder`. The hint `x-kite-private` says that the words are not for a locked screen.
+
+## How it behaves
+### Nothing is lost
+| What happens | Then |
+|---|---|
+| A text comes | It is written and synced to the flash, **then** the modem is told to forget it, then it is announced |
+| It comes while the service is down, or the phone sleeps | The modem keeps it; it is fetched at the next start. The modem wakes the phone (`POWER.md`) |
+| The modem will not forget it, the service dies in between | It is recognised and kept once |
+| A long text lacks a part | After 10 minutes a line says so; when the part comes it takes that line's place |
+| The storage is full | Texts stay with the modem and one notification says why; calls ring and are written later |
+| `phone.db` is damaged | It is put aside (`phone.db.broken-…`), a new one begun. `contacts.db` damaged: callers have no names |
+| A call rings | It is in the log from the first ring. Ringtone, vibration and light are the service's, not the screen's |
+| The service dies in a call | systemd starts it after 0.2 s. It takes the call up again; the sound card's old profile and the volume stand in files, so they come back afterwards |
+| The screen for the call dies or does not come | It is started again, up to four times; after 3 s a notification has Answer and Decline |
+| ModemManager or the modem goes | The call is closed in the log, texts wait; both start over by themselves |
+| A text is to be sent without a network | It waits and goes when there is one. Refused: tried again after 5, 20, 60 s, then "Not sent" with Try again |
+| The service dies while a text is on its way | "Perhaps not sent": it is not sent twice behind anybody's back |
+| An alarm is due while the phone sleeps | The timer has `WakeSystem=true`, and kite-powerd sets the clock chip for the same timer: either is enough |
+| systemd may not set the clock chip | The timer is made without it, so that it exists |
+| Nobody answers an alarm | After 5 minutes it snoozes by itself, three times, then "Missed alarm" |
+| The phone restarts | Alarms are enabled units; snoozes and running timers are set again (`kite-clock-restore.service`). What is up to 10 minutes late still rings |
+| Nobody has signed in yet after a restart | The owner's services run all the same (`kite-mobile-linger.service`): alarms and calls ring, but **cannot be answered on the sign-in screen**; an alarm goes quiet after its time |
+| The phone is switched off or its battery empty | It cannot ring. "Missed alarm" at the next start |
+
+### Calls
+- **Sound:** from the first dialling tone or the answer: profile "Voice Call", the two streams (`voicestreams.py`, a process that needs no wake-up while it
+  runs), route, volume and mute to the modem over `/run/kite-modem/events`. Bluetooth, then headset, then earpiece; what is plugged in during
+  the call is used at once. Music is paused and goes on.
+- **At the ear:** near, in a call, on the earpiece: screen off by `kite-power-key` (which also deafens the touch panel), and a guard
+  over the call's screen until 0.3 s after "far". The sensor may lie (`SENSORS.md`): the power key gives light and touches back until the
+  next "far"; the end of the call always does; without a call "near" does nothing.
+- **Second call:** hold needs `AT+CHLD`, which `kite-modemd` does not have yet. The first time it fails the service says so and offers "End, answer".
+  Declining a waiting call could end the running one on this modem, so it is only silenced.
+- **Emergency:** 112 always, the SIM card's own, and a list by country (`emergency.py`). Two touches at different places, the second one dead for 0.7 s and
+  while something covers the sensor. Tried whatever the network says; in aeroplane mode the radio is switched on for it. When the phone
+  cannot (no SIM card and so no voice in ModemManager, card locked, modem down) every screen says so before one tries.
+- **Do not disturb:** favourites, and who calls twice within three minutes. Blocked callers are refused; their texts are kept, read and unannounced.
+- **Codes** (`*123#`) are sent as such, with an answer field if the network asks back.
+
+### Not there, and said so on the screen
+MMS and group texts; contacts from the SIM card (neither ModemManager nor `kite-modemd` gives them out: move them as a `.vcf` file); knowing whether
+there is voicemail (it is a number to call); video calls; VoLTE, so **no call without 2G** (`MODEM.md`); PUK and hold work here and in the stand-in, but
+`kite-modemd` does not pass them on yet; two SIM cards; CardDAV (the store is ready for it: whole vCards with their UIDs).
+
+### Privacy
+`~/.local/share/kite/phone` is 0700, its files 0600, deleted texts are overwritten (`secure_delete`, and the search index tidied) an hour after they can no longer
+be put back. No number, name, text, code or PIN goes to a log; the tests fail if one does. Links open only after a question that names the
+place; pictures in vCards are never fetched. The storage of the phone itself is not encrypted yet (`IMAGE.md`).
+Any program in the session can use `org.kiteos.Phone1`, as any program on a laptop can use the notifications: Flatpaks cannot unless told so.
+
+### What it costs
+The service waits on D-Bus and has no timer while nothing happens: `test_idle_costs_nothing` allows two wake-ups in five seconds. Memory: see the last
+run of that test. The databases stay in milliseconds with 50,000 texts on a PC (`test_fifty_thousand_texts`); the phone is perhaps ten times slower. The list of
+contacts builds only what is near the screen.
+
+## Tests
+| Where | What |
+|---|---|
+| `kiteos/src/tests/calls/test_parts.py` | numbers, texts, vCards, both stores, 50,000 texts |
+| `test_service.py`, `test_clock.py` | the real service and the real ring between two private buses, with ModemManager, sensors, sound card, compositor and desktop played by `standin.py`: every row of the table above |
+| `modem/test/service.py` | the same service over the **real ModemManager**, `kite-modemd` and the kernel driver in user-mode Linux: texts both ways, a call each way, a crash of the modem |
+| `tests/mobile/lock` | a call and an alarm over the compositor's real lock protocol: the dark screen lights up, a finger answers, a cheek does not hang up |
+| `tests/mobile/screens/{phone,call,messages,contacts,clock,sim,alarm,timer}-*` | every screen in light, dark, 160 % text, with the keyboard, and at 360 x 640 |
+
+No test dials: the stand-in refuses the world's emergency numbers with an error, and the tests use 000999 in their place (`KITE_EMERGENCY_TEST`).
+
+## On the phone, in this order
+After `MODEM.md` up to step 8, `AUDIO.md` up to step 5 and `SENSORS.md` step 4. **Do not dial emergency numbers to try them.** Help from a second phone.
+`journalctl --user -u kite-calls -f` in a second connection; send it with each failure (there is no number in it).
+
+1. **It runs.** `systemctl --user status kite-calls`; `busctl --user get-property org.kiteos.Phone1 /org/kiteos/Phone1 org.kiteos.Phone1 Line`: `calls` true, the operator's name.
+   Memory (`systemctl --user show -p MemoryCurrent kite-calls`) and, after ten minutes at rest, `voluntary_ctxt_switches` in its `/proc/…/status`.
+2. **SIM.** With a PIN set in another phone: Phone says it is locked, opens the PIN page; one wrong PIN, then the right one. Not the PUK: it is not passed on yet.
+3. **Texts** in and out; one of 400 characters both ways; one with emoji; five in a row; one while the phone sleeps (it must buzz within seconds); answer one from its
+   notification. Then `mmcli -m any --messaging-list-sms`: empty.
+4. **A call in**, unlocked, locked, and locked and asleep for ten minutes. How long from the other phone's first tone to ours, and to the picture? Does it start softly and
+   vibrate? Silence it by volume key, by power key, by turning it over.
+5. **Sound**, both ways, in this order: earpiece, speaker, wired headset plugged in during the call, Bluetooth headset. Volume keys. Mute: does the other side hear nothing?
+   After the call: music, and `pactl list cards | grep 'Active Profile'` says HiFi.
+6. **At the ear:** dark at once, light when taken away, cheek and ear press nothing. Then tape over the sensor: the power key gives light and touches; so does the end of the call.
+7. **A call out**, answered, busy, not answered, and where there is no 2G (or `mmcli -m any --set-allowed-modes=4g`): are the words right? Tones in a voicemail menu.
+8. **A second caller** during a call: what does ModemManager show (`mmcli -m any --voice-list-calls`)? Ignore, then End and answer. The first call must never end by itself.
+9. **Break it:** `systemctl --user kill -s KILL kite-calls` in a call: the call and its sound go on. `sudo systemctl restart ModemManager` at rest: calls and texts work again.
+10. **Alarms:** in 3 minutes with the phone asleep; on silent; during a call; `systemctl --user show kite-clock-alarm-*.timer -p WakeSystem`: `yes`. Restart the phone at two minutes before
+    one and leave it at the sign-in. Change the time zone. Snooze by the volume key. A night with a real one, and a second alarm clock beside it until ten have rung.
+11. **Emergency page:** open it from the lock, press a number, look at the question, press "Not now". Nothing more.
+12. **Contacts** from the old phone as a `.vcf`; the caller's name for `+62…` and `0…`; how fast the list opens and scrolls with all of them.
+
+## Open
+- Everything above that only the phone can show, above all: whether hold, waiting calls and the PUK work once `kite-modemd` passes them on; how long the call's screen needs to start on
+  the slow cores (the lock program has it ready; the unlocked phone starts a program, during which it already rings).
+- `kite-power-key/screen-on` does not exist yet: the service falls back to `wlr-randr`, tested. The method would be a few lines beside `screen-off`.
+- The feedback daemon's theme decides the vibration's pattern; whether this phone's motor can do more than buzz is not known.
