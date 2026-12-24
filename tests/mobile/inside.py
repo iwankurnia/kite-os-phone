@@ -132,8 +132,9 @@ class Session:
                         WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1", WLR_RENDERER_ALLOW_SOFTWARE="1",
                         LIBGL_ALWAYS_SOFTWARE="1", LP_NUM_THREADS="2", GSETTINGS_BACKEND="keyfile",
                         XDG_CURRENT_DESKTOP="KiteOS", XDG_SESSION_TYPE="wayland", GDK_BACKEND="wayland",
-                        KITE_MOBILE="1", KITE_APPHOST="0", NO_AT_BRIDGE="1", LANG="C.UTF-8", TZ="Asia/Jakarta",
-                        _WAYFIRE_SOCKET=run + "/wayfire.sock", WAYFIRE_SOCKET=run + "/wayfire.sock", **(env or {}))
+                        KITE_PROBE_TOUCH="1", KITE_MOBILE="1", KITE_APPHOST="0", NO_AT_BRIDGE="1", LANG="C.UTF-8", TZ="Asia/Jakarta",
+                        _WAYFIRE_SOCKET=run + "/wayfire.sock", WAYFIRE_SOCKET=run + "/wayfire.sock")
+        self.env.update(env or {})
         self.env.pop("DISPLAY", None)
         self.env.pop("WAYLAND_DISPLAY", None)
         self.children = []
@@ -186,6 +187,19 @@ class Session:
         if isinstance(answer, dict) and answer.get("error"):
             raise RuntimeError("%s: %s" % (method, answer["error"]))
         return answer
+
+    def tell(self, app=None):
+        """For a finding: what the compositor and the app think is going on."""
+        if self.motion:
+            state = self.call("kite-mobile/state")
+            print("     state: %s" % {k: v for k, v in state.items() if k not in ("event", "what", "zoom", "actual", "fitted")})
+            frames = self.call("kite-mobile/frames")
+            print("     moving %s, stage %s, last: %s" % (frames.get("moving"), frames.get("stage"), [
+                {k: v for k, v in r.items() if not isinstance(v, (list, dict))} for r in frames.get("runs", [])[-4:]]))
+        print("     windows: %s" % [(v.get("title"), v.get("type"), v.get("activated"), v["geometry"]) for v in
+                                    self.call("window-rules/list-views") if v.get("mapped")])
+        if app is not None and app.child.poll() is None:
+            print("     touches: %s" % app.ask("touches")["touches"], flush=True)
 
     def still(self, most=3.0):
         """Wait until the compositor moves nothing any more."""
@@ -440,6 +454,9 @@ def shoot(screen, out):
                     session.wait(session.keyboard_top, 4, "no keyboard")
                     time.sleep(0.4)
                     app.quiet()
+                    if session.call("kite-mobile/state").get("keyboard_height") == 0:
+                        print("%s:" % screen["name"])
+                        session.tell(app)
                 time.sleep(0.15)
                 session.picture(path)
                 tree = app.tree()

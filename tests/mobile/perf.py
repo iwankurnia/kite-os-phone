@@ -37,7 +37,7 @@ def imports(session):
 def main():
     out = sys.argv[1]
     make_look(("light", SILK))
-    session = Session()
+    session = Session(env={"KITE_PROBE_TOUCH": ""})
     found = {}
     try:
         session.settings("light", 1.0)

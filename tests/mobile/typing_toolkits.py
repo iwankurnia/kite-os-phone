@@ -20,6 +20,7 @@ results = []
 def check(what, good, more=""):
     results.append(bool(good))
     print("%s %s %s" % ("ok  " if good else "FAIL", what, more if not good else ""), flush=True)
+    return good
 
 
 class Phone:
@@ -97,7 +98,7 @@ class Phone:
         text = self.session.log_text()
         self.session.close()
         print("     " + "\n     ".join(line[-160:] for line in text.splitlines() if line.startswith("kite-mobile-keyboard: ") or
-                                       "text_input" in line)[-3000:],
+                                       "xdg_" in line and "popup" not in line)[-5000:],
               flush=True)
         if "Traceback" in text:
             check("%s: an exception" % self.name, False, text[text.index("Traceback"):][:1800])
@@ -180,7 +181,8 @@ def kit(out):
         check("kit: a page with fields does not bring it up", session.keyboard_top() is None)
         for name, purpose, words in (("Name", K.NAME, "ayu"), ("Email", K.EMAIL, "@"), ("Password", K.PASSWORD, "geheim")):
             session.tap(*app.find(name))
-            check("kit: %s brings it" % name, phone.up())
+            if not check("kit: %s brings it" % name, phone.up()):
+                session.tell(app)
             app.quiet()
             phone.type(words, K.first_page(purpose), purpose)
             if name == "Name":
@@ -250,7 +252,7 @@ def main():
     program = os.path.join(HERE, "typing", "fields.py")
     kit(out)
     toolkit(out, "GTK 3", "python3", program, "gtk3")
-    toolkit(out, "GTK 4", "python3", program, "gtk4", GSK_RENDERER="cairo")
+    toolkit(out, "GTK 4", "python3", program, "gtk4", GSK_RENDERER="cairo", WAYLAND_DEBUG="client")
     toolkit(out, "Qt 6", "python3", program, "qt6", QT_QPA_PLATFORM="wayland")
     x11(out)
     terminal(out)
