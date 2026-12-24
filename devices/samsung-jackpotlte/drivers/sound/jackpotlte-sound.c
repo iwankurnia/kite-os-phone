@@ -2,22 +2,39 @@
 /*
  * Sound card of the Samsung Galaxy A8 (2018), SM-A530F.
  *
- * Everything goes through the ABOX DSP. Front ends (the PCM devices): RDMA0
- * playback (hw:0,0) and, when the codec is described, WDMA1 capture (hw:0,1).
+ * Everything goes through the ABOX DSP. Front ends (the PCM devices):
+ *
+ *   hw:0,0  RDMA0  playback
+ *   hw:0,1  WDMA1  capture
+ *   hw:0,2  RDMA4  call, what the modem says   ("baseband_link" 4 and
+ *   hw:0,3  WDMA2  call, what the modem hears   "baseband_capture_link" 10
+ *                                               in Samsung's mixer_paths.xml)
+ *
+ * The call streams carry no samples to or from Linux: the modem's voice
+ * software on the DSP feeds them. They have to run for as long as a call
+ * lasts, so that the DSP keeps their paths and its clock up.
+ *
  * Back ends: UAIF3 to the TFA9872 speaker amplifier and UAIF0 to the COD3035X
- * codec (headphones, built-in and headset microphones). ABOX is the I2S clock
- * provider on both. The ABOX mixer routes (SPUS OUT0 -> SIFS1 -> UAIF SPK3
- * for the speaker, UAIF0 -> NSRC0 -> WDMA1 for capture) are set from
- * userspace with its ALSA controls.
+ * codec (earpiece, headphones, all microphones). ABOX is the I2S clock
+ * provider on both. Which way the sound goes is set with ALSA controls: the
+ * UCM profiles in devices/samsung-jackpotlte/ucm know the routes.
  */
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <sound/jack.h>
+#include <sound/pcm_params.h>
 #include <sound/samsung/abox.h>
 #include <sound/soc.h>
 
+struct jackpotlte {
+	struct snd_soc_card card;
+	struct snd_soc_jack jack;
+};
+
 static const struct snd_soc_dapm_widget jackpotlte_widgets[] = {
 	SND_SOC_DAPM_SPK("Speaker", NULL),
+	SND_SOC_DAPM_SPK("Earpiece", NULL),
 	SND_SOC_DAPM_HP("Headphone", NULL),
 	SND_SOC_DAPM_MIC("Built-in Mic", NULL),
 	SND_SOC_DAPM_MIC("Sub Mic", NULL),
@@ -27,6 +44,7 @@ static const struct snd_soc_dapm_widget jackpotlte_widgets[] = {
 static const struct snd_soc_dapm_route jackpotlte_routes[] = {
 	{ "Speaker", NULL, "Spk OUT" },
 
+	{ "Earpiece", NULL, "EPOUTN" },
 	{ "Headphone", NULL, "HPOUTLN" },
 
 	/*
@@ -40,12 +58,68 @@ static const struct snd_soc_dapm_route jackpotlte_routes[] = {
 	{ "MIC3_PGA", NULL, "MICBIAS2" },
 };
 
+static struct snd_soc_jack_pin jackpotlte_jack_pins[] = {
+	{ .pin = "Headphone", .mask = SND_JACK_HEADPHONE },
+	{ .pin = "Headset Mic", .mask = SND_JACK_MICROPHONE },
+};
+
+/*
+ * The DSP resamples and mixes, but its firmware crashes on formats it is not
+ * used to when a sound server tries them one after the other. This is the one
+ * Samsung's audio HAL uses.
+ */
+static int jackpotlte_startup(struct snd_pcm_substream *substream)
+{
+	struct snd_pcm_runtime *runtime = substream->runtime;
+
+	return snd_pcm_hw_constraint_mask64(runtime, SNDRV_PCM_HW_PARAM_FORMAT,
+					    SNDRV_PCM_FMTBIT_S16_LE) ?:
+	       snd_pcm_hw_constraint_single(runtime, SNDRV_PCM_HW_PARAM_RATE,
+					    48000) ?:
+	       snd_pcm_hw_constraint_single(runtime, SNDRV_PCM_HW_PARAM_CHANNELS, 2);
+}
+
+static const struct snd_soc_ops jackpotlte_front_end_ops = {
+	.startup = jackpotlte_startup,
+};
+
+/* the codec is there: headset jack */
+static int jackpotlte_codec_init(struct snd_soc_pcm_runtime *rtd)
+{
+	struct jackpotlte *priv = snd_soc_card_get_drvdata(rtd->card);
+	int ret;
+
+	ret = snd_soc_card_jack_new_pins(rtd->card, "Headset Jack",
+					 SND_JACK_HEADSET | SND_JACK_BTN_0 |
+					 SND_JACK_BTN_1 | SND_JACK_BTN_2 | SND_JACK_BTN_3,
+					 &priv->jack, jackpotlte_jack_pins,
+					 ARRAY_SIZE(jackpotlte_jack_pins));
+	if (ret)
+		return ret;
+	/* the zones of "but-zones-list" in Samsung's device tree, in order */
+	snd_jack_set_key(priv->jack.jack, SND_JACK_BTN_0, KEY_PLAYPAUSE);
+	snd_jack_set_key(priv->jack.jack, SND_JACK_BTN_1, KEY_VOICECOMMAND);
+	snd_jack_set_key(priv->jack.jack, SND_JACK_BTN_2, KEY_VOLUMEUP);
+	snd_jack_set_key(priv->jack.jack, SND_JACK_BTN_3, KEY_VOLUMEDOWN);
+
+	ret = snd_soc_component_set_jack(snd_soc_rtd_to_codec(rtd, 0)->component,
+					 &priv->jack, NULL);
+	if (ret)
+		dev_warn(rtd->card->dev, "no headset detection: %d\n", ret);
+	return 0;
+}
+
 /* a DPCM front end: an ABOX DMA DAI with its DMA platform */
 static int jackpotlte_front_end(struct device *dev, struct snd_soc_dai_link *link,
-				const char *name, struct device_node *platform_np,
+				const char *name, const char *prop, int index,
 				bool capture)
 {
 	struct snd_soc_dai_link_component *cpu, *platform;
+	struct device_node *platform_np;
+
+	platform_np = of_parse_phandle(dev->of_node, prop, index);
+	if (!platform_np)
+		return dev_err_probe(dev, -EINVAL, "no %s %d\n", prop, index);
 
 	cpu = devm_kzalloc(dev, sizeof(*cpu), GFP_KERNEL);
 	platform = devm_kzalloc(dev, sizeof(*platform), GFP_KERNEL);
@@ -64,6 +138,7 @@ static int jackpotlte_front_end(struct device *dev, struct snd_soc_dai_link *lin
 	link->num_platforms = 1;
 	link->dynamic = 1;
 	link->ignore_suspend = 1;
+	link->ops = &jackpotlte_front_end_ops;
 	if (capture) {
 		link->capture_only = 1;
 		link->trigger[SNDRV_PCM_STREAM_CAPTURE] = SND_SOC_DPCM_TRIGGER_POST;
@@ -109,16 +184,18 @@ static int jackpotlte_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct device_node *np = dev->of_node;
-	struct device_node *rdma, *wdma, *codec_np;
 	struct snd_soc_dai_link_component *amps, *codec;
 	struct snd_soc_dai_link *links;
 	struct snd_soc_card *card;
-	int i, n_amps, n_links = 0, ret;
+	struct jackpotlte *priv;
+	int i, n_amps, n = 0, ret;
 
-	card = devm_kzalloc(dev, sizeof(*card), GFP_KERNEL);
-	links = devm_kcalloc(dev, 4, sizeof(*links), GFP_KERNEL);
-	if (!card || !links)
+	priv = devm_kzalloc(dev, sizeof(*priv), GFP_KERNEL);
+	links = devm_kcalloc(dev, 6, sizeof(*links), GFP_KERNEL);
+	codec = devm_kzalloc(dev, sizeof(*codec), GFP_KERNEL);
+	if (!priv || !links || !codec)
 		return -ENOMEM;
+	card = &priv->card;
 
 	n_amps = of_count_phandle_with_args(np, "samsung,speaker-amps", NULL);
 	if (n_amps <= 0)
@@ -131,56 +208,36 @@ static int jackpotlte_probe(struct platform_device *pdev)
 		amps[i].dai_name = "tfa98xx-hifi";
 	}
 
-	rdma = of_parse_phandle(np, "samsung,abox-rdma", 0);
-	if (!rdma)
-		return dev_err_probe(dev, -EINVAL, "no samsung,abox-rdma\n");
-
-	codec_np = of_parse_phandle(np, "samsung,codec", 0);
-	if (codec_np) {
-		wdma = of_parse_phandle(np, "samsung,abox-wdma", 0);
-		if (!wdma)
-			return dev_err_probe(dev, -EINVAL, "no samsung,abox-wdma\n");
-
-		codec = devm_kzalloc(dev, sizeof(*codec), GFP_KERNEL);
-		if (!codec)
-			return -ENOMEM;
-		codec->of_node = codec_np;
-		codec->dai_name = "cod3035x-aif";
-	}
+	codec->of_node = of_parse_phandle(np, "samsung,codec", 0);
+	if (!codec->of_node)
+		return dev_err_probe(dev, -EINVAL, "no samsung,codec\n");
+	codec->dai_name = "cod3035x-aif";
 
 	/* front ends first: their link index is the PCM device number */
-	ret = jackpotlte_front_end(dev, &links[n_links++], "RDMA0", rdma, false);
-	if (ret)
-		return ret;
-	if (codec_np) {
-		ret = jackpotlte_front_end(dev, &links[n_links++], "WDMA1", wdma,
-					   true);
-		if (ret)
-			return ret;
-	}
-
-	ret = jackpotlte_back_end(dev, &links[n_links], "UAIF3", amps, n_amps);
+	ret = jackpotlte_front_end(dev, &links[n++], "RDMA0", "samsung,abox-rdma", 0, false) ?:
+	      jackpotlte_front_end(dev, &links[n++], "WDMA1", "samsung,abox-wdma", 0, true) ?:
+	      jackpotlte_front_end(dev, &links[n++], "RDMA4", "samsung,abox-rdma", 1, false) ?:
+	      jackpotlte_front_end(dev, &links[n++], "WDMA2", "samsung,abox-wdma", 1, true) ?:
+	      jackpotlte_back_end(dev, &links[n++], "UAIF3", amps, n_amps) ?:
+	      jackpotlte_back_end(dev, &links[n++], "UAIF0", codec, 1);
 	if (ret)
 		return ret;
 	/* the amplifier only plays */
-	links[n_links++].playback_only = 1;
-
-	/* capture needs the codec; without it the card is playback only */
-	if (codec_np) {
-		ret = jackpotlte_back_end(dev, &links[n_links++], "UAIF0", codec, 1);
-		if (ret)
-			return ret;
-	}
+	links[n - 2].playback_only = 1;
+	links[n - 1].init = jackpotlte_codec_init;
 
 	card->dev = dev;
 	card->owner = THIS_MODULE;
 	card->name = "SM-A530F";
+	/* ucm2/conf.d/<driver>/<driver>.conf */
+	card->driver_name = "jackpotlte";
 	card->dai_link = links;
-	card->num_links = n_links;
+	card->num_links = n;
 	card->dapm_widgets = jackpotlte_widgets;
 	card->num_dapm_widgets = ARRAY_SIZE(jackpotlte_widgets);
 	card->dapm_routes = jackpotlte_routes;
 	card->num_dapm_routes = ARRAY_SIZE(jackpotlte_routes);
+	snd_soc_card_set_drvdata(card, priv);
 
 	return devm_snd_soc_register_card(dev, card);
 }
