@@ -6,7 +6,7 @@ name: Image
 # goes into a development image here (kite-dev-key adds one on the phone).
 on:
   push:
-    paths: ['kiteos/**', 'kite-os-patches/**', 'packages/**', 'image/**', 'devices/*/package/**', 'tests/**',
+    paths: ['kiteos/**', 'kite-os-patches/**', 'packages/**', 'image/**', 'devices/*/package/**', 'devices/*/ucm/**', 'devices/*/pipewire/**', 'tests/**',
             'tools/**', '.github/workflows/image.yml']
   workflow_dispatch:
     inputs:

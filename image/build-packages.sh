@@ -32,6 +32,17 @@ pack() { # tree
 
 for p in "$T"/packages/*/ "$T/devices/$DEVICE/package/"; do
 	cp -a "$p" "$W/tree"
+	if [ "$p" = "$T/devices/$DEVICE/package/" ]; then
+		# the sound card's routes and filters, kept beside its driver
+		if [ -d "$T/devices/$DEVICE/ucm" ]; then
+			mkdir -p "$W/tree/usr/share/alsa/ucm2"
+			cp -r "$T/devices/$DEVICE/ucm/." "$W/tree/usr/share/alsa/ucm2/"
+		fi
+		if [ -d "$T/devices/$DEVICE/pipewire" ]; then
+			mkdir -p "$W/tree/usr/share/pipewire/pipewire.conf.d"
+			cp "$T/devices/$DEVICE"/pipewire/*.conf "$W/tree/usr/share/pipewire/pipewire.conf.d/"
+		fi
+	fi
 	pack "$W/tree"
 	rm -rf "$W/tree"
 done

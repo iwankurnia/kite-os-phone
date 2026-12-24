@@ -75,4 +75,3 @@ RESULTS
   TWRP, writes BOOT.
 - KiteOS updates on the phone (`kite-os-patches/README.md`).
 - The notification light, and sleep (off until the kernel's part is ready: `sleep.conf.d` in the device package).
-- Sound beyond loudspeaker and microphone; the routes are the port's, turned into an ALSA use case file, untried.

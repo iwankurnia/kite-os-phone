@@ -35,9 +35,13 @@ mkdir "$REPO"
 cp "$T"/out/kiteos/*.deb "$T"/out/packages/*.deb "$REPO/"
 [ -n "${KITE_DEV:-}" ] || rm -f "$REPO"/kite-device-phone-dev_*.deb
 (cd "$REPO" && apt-ftparchive packages . > Packages)
-OURS="kite-system kite-shell kite-storage kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style kite-device-$DEVICE"
-[ -z "${KITE_DEV:-}" ] || OURS+=" kite-device-phone-dev"
-if grep -qx "Package: kite-kernel-$DEVICE" "$REPO/Packages"; then OURS+=" kite-kernel-$DEVICE"; else echo "build-rootfs: WITHOUT a kernel package"; fi
+OURS="kite-system kite-shell kite-storage kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style"
+# and everything in out/packages: the device's, the kernel's, a modem's
+for deb in "$T"/out/packages/*.deb; do
+	name=$(dpkg-deb -f "$deb" Package)
+	[ "$name" = kite-device-phone-dev ] && [ -z "${KITE_DEV:-}" ] || OURS+=" $name"
+done
+[[ $OURS == *" kite-kernel-$DEVICE"* ]] || echo "build-rootfs: WITHOUT a kernel package"
 
 # -------------------------------------------------------------------- Brave --
 # The browser, from its maker's repository; its key is checked by fingerprint
