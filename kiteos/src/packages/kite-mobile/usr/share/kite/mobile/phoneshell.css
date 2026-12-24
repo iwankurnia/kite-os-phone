@@ -225,3 +225,5 @@ button.ms-key label.ms-key-letters { font-weight: 500; }
 .km-large.ms-lock .ms-lock-time, .ms-surface.km-large .ms-time, .km-large.ms-night label.ms-number, .km-large label.ms-number { font-size: 34pt; }
 .km-large.ms-lock .ms-lock-title { font-size: 17pt; }
 .ms-glass button.km-segment:checked { background-color: alpha(@km_raised, 0.8); }
+.km-large .ms-setup-title { font-size: 17pt; }
+.km-large .ms-question-title, .km-large .ms-dialog .kite-dialog-title { font-size: 11.25pt; }

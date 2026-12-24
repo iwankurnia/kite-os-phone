@@ -29,7 +29,7 @@ def card(shell, title, text, buttons, icon=None, rows=()):
         icon.set_valign(Gtk.Align.START)
         head.pack_start(icon, False, False, 0)
     both = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-    both.pack_start(km.Label(title, "ms-question-title", lines=3), False, False, 0)
+    both.pack_start(km.Label(title, "ms-question-title", lines=5), False, False, 0)
     if text:
         both.pack_start(km.Label(text, "ms-question-text", lines=8), False, False, 0)
     head.pack_start(both, True, True, 0)
@@ -67,7 +67,7 @@ def background(shell, app, app_id, name, wanted):
     def choose(policy):
         shell.life.do("SetPolicy", "ss", app_id, policy)
     del wanted
-    card(shell, "May %s keep working when you leave it?" % name, "You can change this in Settings, Apps.", [],
+    card(shell, "May %s keep working when you leave it?" % name, "You can change it in Settings.", [],
          app_icon(shell, app), [(title, words, lambda k=key: choose(k)) for key, title, words in WAYS])
 
 
