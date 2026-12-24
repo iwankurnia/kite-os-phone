@@ -46,6 +46,7 @@ cat > "$MNT/etc/systemd/system/kite-test-shell.service" <<'EOF'
 DefaultDependencies=no
 After=systemd-udev-trigger.service local-fs.target
 [Service]
+TimeoutStartSec=infinity
 ExecStartPre=/bin/sh -c 'until [ -c /dev/hvc0 ]; do sleep 0.2; done'
 ExecStart=/bin/sh -c 'stty -F /dev/hvc0 raw -echo; exec /bin/bash </dev/hvc0 >/dev/hvc0 2>&1'
 Restart=always
@@ -54,6 +55,7 @@ WantedBy=sysinit.target
 EOF
 mkdir -p "$MNT/etc/systemd/system/sysinit.target.wants" "$MNT/etc/modules-load.d"
 ln -s ../kite-test-shell.service "$MNT/etc/systemd/system/sysinit.target.wants/"
+ln -s /dev/null "$MNT/etc/systemd/system/serial-getty@hvc0.service"
 echo virtio_console > "$MNT/etc/modules-load.d/kite-test.conf"
 # The phone's device tree says "handset"; the VM's says nothing
 echo CHASSIS=handset > "$MNT/etc/machine-info"

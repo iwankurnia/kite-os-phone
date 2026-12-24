@@ -235,9 +235,10 @@ def android_unchanged(folder):
         return h.hexdigest() == f.read().strip()
 
 
-SESSION = ("runuser -u %s -- env XDG_RUNTIME_DIR=/run/user/$(id -u %s) WAYLAND_DISPLAY=wayland-1 "
+SOCKET = "$(ls /run/user/$(id -u %s) | grep -m 1 -x 'wayland-[0-9]')" % ACCOUNT
+SESSION = ("runuser -u %s -- env XDG_RUNTIME_DIR=/run/user/$(id -u %s) WAYLAND_DISPLAY=%s "
            "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u %s)/bus HOME=/home/%s "
-           % (ACCOUNT, ACCOUNT, ACCOUNT, ACCOUNT))
+           % (ACCOUNT, ACCOUNT, SOCKET, ACCOUNT, ACCOUNT))
 JOURNAL = "journalctl -b --no-pager -q "
 
 
@@ -325,8 +326,8 @@ def second_start(folder, out, r):
         if name == "04-start":
             vm.run(SESSION + command, 20)
         time.sleep(2 * SLOW)
-    vm.run("systemd-run --quiet --uid=%s --setenv=XDG_RUNTIME_DIR=/run/user/$(id -u %s) --setenv=WAYLAND_DISPLAY=wayland-1 "
-           "--setenv=XDG_CURRENT_DESKTOP=KiteOS --setenv=GDK_BACKEND=wayland kite-settings" % (ACCOUNT, ACCOUNT))
+    vm.run("systemd-run --quiet --uid=%s --setenv=XDG_RUNTIME_DIR=/run/user/$(id -u %s) --setenv=WAYLAND_DISPLAY=%s "
+           "--setenv=XDG_CURRENT_DESKTOP=KiteOS --setenv=GDK_BACKEND=wayland kite-settings" % (ACCOUNT, ACCOUNT, SOCKET))
     time.sleep(12 * SLOW)
     vm.shot("06-settings", limit=60)
     _code, text = vm.run("systemctl --failed --no-legend --plain; echo; tail -n 60 /home/%s/.local/state/kite/session.log; echo; " % ACCOUNT

@@ -46,8 +46,9 @@ jobs:
     container: {image: 'debian:trixie'}
     timeout-minutes: 60
     steps:
-      - name: git
-        run: apt-get update -q && apt-get install -y -q --no-install-recommends git ca-certificates curl python3 dpkg-dev
+      # zstd: the cache of a job with it cannot be read by one without
+      - name: Tools
+        run: apt-get update -q && apt-get install -y -q --no-install-recommends git ca-certificates curl python3 dpkg-dev zstd
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
         id: cache
