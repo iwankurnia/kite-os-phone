@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 import traceback
+import wave
 
 sys.path[:0] = ["/usr/lib/kite/mobile", "/usr/lib/kite/shell"]
 from gi.repository import Gio, GLib  # noqa: E402
@@ -398,8 +399,12 @@ def test_sound():
     say(user("systemctl", "--user", "start", "pipewire.socket", "pipewire-pulse.socket", "wireplumber.service").stdout)
     out = user("pactl", "load-module", "module-null-sink", "sink_name=quiet").stdout
     user("pactl", "set-default-sink", "quiet")
+    tone = b"\x00\x20\x00\x20" * 50 + b"\x00\xe0\x00\xe0" * 50        # 480 Hz
     with open("/tmp/tone.raw", "wb") as f:
-        f.write(b"\x00\x20\x00\x20\x00\xe0\x00\xe0" * 3000000)
+        f.write(tone * 100000)
+    with wave.open("/tmp/tone.wav", "wb") as f:
+        f.setnchannels(2), f.setsampwidth(2), f.setframerate(48000)
+        f.writeframes(tone * 100000)
     time.sleep(1)
     start("life-music", "sh", "-c", "paplay --raw --rate=48000 /tmp/tone.raw & sleep 100")
     ask(LIFE, "SetPolicy", "ss", "life-music", "paused")
@@ -422,7 +427,7 @@ def test_sound():
     end("life-music")
 
     # What the rule is for: PipeWire's own kind of stream, stopped in the middle.
-    start("life-native", "pw-cat", "-p", "--rate", "48000", "--channels", "2", "--format", "s16", "/tmp/tone.raw")
+    start("life-native", "pw-cat", "-p", "/tmp/tone.wav")
     other = subprocess.Popen(["paplay", "--raw", "--rate=48000", "/tmp/tone.raw"], user=UID, group=UID, env=env())
     time.sleep(2)
 
@@ -485,10 +490,12 @@ def test_ended_by_the_kernel():
     pages = read("/tmp/life/life-tabs.pages").split()
     policy = user("systemctl", "--user", "show", "-p", "OOMPolicy", "--value", os.path.basename(scope("life-tabs"))).stdout
     check("an app's scope outlives one of its processes", policy.strip() == "continue", policy.strip())
-    # The kernel kills the page: a limit on a group of its own inside the scope is
-    # not possible for a user, so the page gets a high score and the scope a limit.
+    # A page that grows, with the high score a browser gives it, under a limit.
     subprocess.run("echo 900 > /proc/%s/oom_score_adj" % pages[0], shell=True)
-    subprocess.run("echo 1M > '%s/memory.swap.max'; echo 12M > '%s/memory.max'" % ((scope("life-tabs"),) * 2), shell=True)
+    limit = int(read(scope("life-tabs") + "/memory.current")) + (60 << 20)
+    subprocess.run("echo 0 > '%s/memory.swap.max'; echo %d > '%s/memory.max'" % (
+        scope("life-tabs"), limit, scope("life-tabs")), shell=True)
+    os.kill(int(pages[0]), signal.SIGUSR1)
     wait(lambda: "oom_kill 0" not in read(scope("life-tabs") + "/memory.events"), 10)
     subprocess.run("echo max > '%s/memory.max'" % scope("life-tabs"), shell=True)
     time.sleep(1)
@@ -514,7 +521,7 @@ def test_memory():
 import os, time
 kept = []
 while True:
-    kept.append(os.urandom(4 << 20)); time.sleep(0.02)""")
+    kept.append(os.urandom(4 << 20)); time.sleep(0.06)""")
     gone = []
 
     def look():
@@ -568,6 +575,7 @@ def test_hang():
 
 def screen(on):
     if on:
+        time.sleep(0.5)                 # the plug-in ignores input for a moment
         user("wtype", "-k", "Shift_L")
     else:
         time.sleep(0.5)
@@ -760,7 +768,7 @@ def main():
         failed.append("no session")
     if failed:
         say("---- the daemon said")
-        say(journal()[-9000:])
+        say(journal()[-12000:])
         say("---- warnings of the system")
         say(subprocess.run("journalctl -b -q --no-pager -p warning -o short-monotonic | tail -60", shell=True,
                            stdout=subprocess.PIPE, text=True).stdout)

@@ -48,6 +48,7 @@ signal.signal(signal.SIGTERM, told)
 window = Gtk.Window(title=args.name)
 window.set_default_size(300, 200)
 window.add(Gtk.Entry())
+window.maximize()
 window.connect("destroy", lambda *_a: (open("/tmp/life/%s.closed" % args.name, "w").close(), Gtk.main_quit()))
 clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
 
@@ -76,7 +77,12 @@ if args.lock:
     fcntl.lockf(held, fcntl.LOCK_EX)
 if args.child:
     # like a browser: pages in processes of their own, the first to go
-    pages = [subprocess.Popen(["/usr/bin/python3", "-c", "import time; time.sleep(9999)"]) for _ in range(2)]
+    page = """
+import signal, time
+signal.signal(signal.SIGUSR1, lambda *_a: globals().update(big=bytearray(b'x' * (300 << 20))))
+while True:
+    time.sleep(9999)"""
+    pages = [subprocess.Popen(["/usr/bin/python3", "-c", page]) for _ in range(2)]
     with open("/tmp/life/%s.pages" % args.name, "w") as f:
         f.write(" ".join(str(p.pid) for p in pages))
 if args.memory:

@@ -24,7 +24,7 @@ jobs:
       - name: Tools
         run: |
           apt-get update -q
-          apt-get install -y -q --no-install-recommends git ca-certificates python3 python3-gi python3-pytest python3-pyflakes \
+          apt-get install -y -q --no-install-recommends git ca-certificates python3 python3-gi gir1.2-gtk-3.0 python3-pytest python3-pyflakes \
             dbus-daemon procps shellcheck bash
       - uses: actions/checkout@v4
       - name: Checks

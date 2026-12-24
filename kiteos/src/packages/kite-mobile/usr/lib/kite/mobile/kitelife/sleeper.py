@@ -328,9 +328,10 @@ class Sleeper:
         """logind: the phone falls asleep, or is awake again. Also when somebody
         chose Sleep in the power menu."""
         if going:
-            if self.before is None or not self.rule.going:
+            if self.before is None or not self.rule.going:      # somebody chose Sleep
                 self.arm()
                 self.rule.going = True
+                threading.Thread(target=lambda: device.write_count(device.read_count()), daemon=True).start()
             self.asleep = True
             self.life.booked()
             self.life.save_ledger()

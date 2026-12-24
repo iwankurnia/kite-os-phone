@@ -28,7 +28,7 @@ AGAIN = 15                      # a transfer, a camera: looked at again this oft
 PWDUMP = os.environ.get("KITE_PWDUMP", "pw-dump")
 PACTL = os.environ.get("KITE_PACTL", "pactl")
 HOST = "apphost"                # kiteshell's scope for the apps that share one process
-STALL = b"some 150000 2000000"  # memory: work stood still for 150 ms within 2 s (no rights needed for 2 s)
+STALL = b"some 150000 2000000\0"        # memory: work stood still for 150 ms within 2 s (no rights needed for 2 s)
 END_GRACE_MS = 2000
 SAVE_EVERY = 1800
 
@@ -145,6 +145,7 @@ class Life:
         self.watches, self.sources = [], []
         self.monitor = None
         self.monitor_source = 0
+        self.listen_due = 0
         self.pids_on_bus = {}           # bus name -> pid
         self.name_watch = {}
         self.told = {}
@@ -367,7 +368,7 @@ class Life:
         if isinstance(view, dict) and kind in ("view-focused", "view-mapped", "view-minimized") \
                 and not view.get("minimized") and view.get("role") == "toplevel":
             app = self.app_of_pid(view.get("pid"))
-            if app is not None and app.paused:          # first of all, before anything else is looked at
+            if app is not None:                         # first of all, before anything else is looked at
                 self.thaw(app)
         if kind == "view-geometry-changed" and self.view_timer:
             return
@@ -558,6 +559,8 @@ class Life:
             for kind, pid, name, _title in streams:
                 if self.stream_app(pid, name) is app:
                     found[kind] = []
+            if {"sound", "record"} & set(found):
+                found.pop("transfer", None)     # a player reads its file
             if found:
                 self.set_reasons(app, found)
                 if set(found) & {"transfer", "screen"}:
@@ -586,7 +589,7 @@ class Life:
                 self.later(app, 1)
                 continue
             app.sources.append(GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, fd, GLib.IOCondition.IN,
-                                                     self.process_ended, app, os.fdopen(fd, closefd=True)))
+                                                     self.process_ended, app, os.fdopen(fd, "rb", 0)))
         self.follow_sound()
         self.booked()
         self.changed(*self.members(app))
@@ -594,7 +597,12 @@ class Life:
         self.sleeper.look()
 
     def process_ended(self, _fd, _condition, app, holder):
-        app.sources = []                # the others: found again by the review
+        this = GLib.main_current_source().get_id()
+        for source in app.sources:
+            if source != this:
+                GLib.source_remove(source)
+        app.sources = []
+        app.reasons = {reason: [] for reason in app.reasons}    # what goes on is watched anew
         holder.close()
         app.sample = None
         self.later(app, 1)
@@ -762,8 +770,9 @@ class Life:
     def thaw(self, app, grace=policy.GRACE):
         """Let APP go on at once; it is not paused again for GRACE seconds."""
         app.grace = max(app.grace, self.clock() + grace)
-        if app.paused:
+        if app.cg.asked_to_freeze():
             app.cg.thaw()
+        if app.paused:
             self.let_go(app)
 
     def let_go(self, app, how=""):
@@ -777,13 +786,22 @@ class Life:
         self.booked()
         self.changed(*self.members(app))
         self.review(app)
+        if self.monitor is not None and not self.listen_due and not self.stopped:
+            self.listen_due = GLib.timeout_add(1000, self.listen_to_fewer)
+
+    def listen_to_fewer(self):
+        """An open app is called often: do not wake up for it."""
+        self.listen_due = 0
+        if not any(a.paused for a in self.apps.values()):
+            self.close_monitor()
+        elif not self.stopped:
+            self.names_of(None, lambda names: names is not None and self.listen(names))
+        return False
 
     def names_of(self, app, answer):
         """The bus connections of every paused app and of APP: answer(names)."""
-        wanted = [a for a in self.apps.values() if a.paused] + [app]
-
-        def finish():
-            pids = {p for a in wanted for p in a.cg.pids()}
+        def finish():                           # as things stand when the bus has answered
+            pids = {p for a in self.apps.values() if a.paused or a is app for p in a.cg.pids()}
             answer({n for n, p in self.pids_on_bus.items() if n.startswith(":") and p in pids})
 
         def listed(bus, result):

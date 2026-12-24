@@ -4,10 +4,12 @@ test inside prints. The test may ask for two things only the outside can do:
 "@host power-button" and, after a shutdown it asked for itself, how long it took."""
 import json
 import os
+import queue
 import re
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 folder = sys.argv[1]
@@ -15,7 +17,7 @@ monitor = os.path.join(folder, "qmp")
 if os.path.exists(monitor):
     os.unlink(monitor)
 vm = subprocess.Popen(
-    ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "4", "-m", "2048",
+    ["qemu-system-x86_64", "-machine", "q35,accel=kvm,hpet=off", "-cpu", "host", "-smp", "4", "-m", "2048",
      "-kernel", folder + "/vmlinuz", "-initrd", folder + "/initrd",
      "-append", "root=/dev/vda rw console=ttyS0 loglevel=4 psi=1 mem_sleep_default=s2idle no_console_suspend "
                 "systemd.show_status=0 " + " ".join(sys.argv[2:]),
@@ -37,10 +39,27 @@ def tell(command):
             f.readline()
 
 
+lines = queue.Queue()
+
+
+def listen():
+    for line in vm.stdout:
+        lines.put(line)
+    lines.put(None)
+
+
+threading.Thread(target=listen, daemon=True).start()
 result, off_since = None, None
 start = time.time()
 try:
-    for line in vm.stdout:
+    while True:
+        try:
+            line = lines.get(timeout=200)
+        except queue.Empty:
+            print("the machine says nothing any more (asleep for good?)")
+            break
+        if line is None:
+            break
         line = re.sub(r"\x1b[\[\]()=>][0-9;?]*[A-Za-z]?", "", line.rstrip())
         if line.startswith("@host power-button"):
             tell("system_powerdown")
