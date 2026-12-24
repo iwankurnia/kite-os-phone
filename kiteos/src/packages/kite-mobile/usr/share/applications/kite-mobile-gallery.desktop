@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Phone widgets
+Comment=Every widget of KiteOS's phone toolkit
+Exec=kite-mobile-gallery
+Icon=kite-apps
+Terminal=false
+NoDisplay=true
+Categories=Development;

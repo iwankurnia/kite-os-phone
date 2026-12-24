@@ -48,9 +48,9 @@ to take from the phone:
 
 - Wi-Fi, Bluetooth and sound: from SYSTEM (`vendor/etc/wifi`, `vendor/firmware`), where Samsung's Android 9 has them.
   This model has **no VENDOR partition**, unlike the port's notes say; one is used if there is one.
-- The processor's and graphics chip's frequency control (`exynos7885_acpm_fvp.fw`) and the sensor hub: Samsung builds
-  them **into its kernel**. They are found in the kernel on RECOVERY by their first bytes and accepted by checksum.
-  Without the first there is no graphics acceleration.
+- The processor's and graphics chip's frequency control (`exynos7885_acpm_fvp.fw`): Samsung builds it **into its
+  kernel**. It is found in the kernel on RECOVERY by its first bytes and accepted by checksum. Without it there is no
+  graphics acceleration. The sensor hub's firmware is there too and stays there: the hub has its own copy (`SENSORS.md`).
 - The Wi-Fi and Bluetooth addresses: from EFS, to `/var/lib/kite/device/efs`, readable by root only.
 
 A partition is set read-only in the kernel (`blockdev --setro`) and that is checked before it is mounted, with
