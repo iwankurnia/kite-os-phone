@@ -25,7 +25,7 @@ a glance that this is KiteOS, and with the logo covered nobody should take it fo
   All else is KiteOS's neutral scale and its colour names from `kite-palette.css`; no new colours.
 - **KiteOS's icons:** the coloured app, folder and file icons (Petal) large and on glass; Fluent symbols for everything small. No
   others, no letters as icons except for people without a picture.
-- **Shapes:** cards 12, glass tiles 16, sheets and shades 16 to 24, pills fully round, small things 4 to 8. Cards have a hairline,
+- **Shapes:** by the table under "Balance". Cards have a hairline,
   not a shadow. Text fields show the focus as in KiteOS: the bottom edge in the accent, following the round corners.
 - **Type:** Inter as on the laptop; titles bold, the rest regular and medium.
 - **The same words, signs and places** as on the laptop for the same thing: names of settings, states of Wi-Fi and battery, Start's
@@ -70,6 +70,49 @@ left edges at 12, 16, 18 and 20 on one page. From now on:
 differ by more than 1, when rows of a card do not start on one line, when gaps in a grid differ, or when something meant to be
 centred is not. After that a person looks, because the eye sees what numbers miss.
 
+## Balance: few sizes that belong together
+The owner, 25 December 2026: "make the screen more balanced, like font, padding, round". Each of these is a short family; an app
+picks from it and never adds to it. The kit owns the values.
+
+**Words** (Inter; three weights only: 400, 500, 650)
+| Use | Size | Weight | Line height |
+|---|---|---|---|
+| Page title, large / small when scrolled | 28 / 18 | 650 | 34 / 24 |
+| Big number (clock, timer, amount, call time) | 56 | 400, figures of equal width | 64 |
+| Card or sheet title | 18 | 650 | 24 |
+| Row, field, message, button | 16 (button 500) | 400 | 22 |
+| Value at the right, tab, chip | 14 (tab and chip 500) | 400 | 20 |
+| Section name, second line, hint | 13 (section 500) | 400 | 18 |
+| Smallest (badge, axis of a chart) | 12 | 500 | 16 |
+At most four sizes on one page. Grey for what is secondary instead of making it smaller still. No capitals for emphasis.
+
+**Round**
+| Radius | For |
+|---|---|
+| 8 | pictures and tiles inside a card, menus' chosen row |
+| 12 | cards, fields, search, snackbar |
+| 16 | glass tiles on Home and in Quick settings, large pictures |
+| 24 | sheets, shades, dialogs, Task view's cards |
+| half the height | buttons, chips, tabs, switches, badges |
+Things of one kind on a page have one roundness. What lies inside something round is less round by the distance (24 outside with 16
+between gives 8 inside).
+
+**Heights:** 48 field, chip's touch area, small button; 56 row, main button, tab pill; 64 row with two lines; 72 row with a picture. Nothing in
+between.
+**Symbols:** 20 in chips and fields, 24 in rows and buttons, 32 app icons in lists, 40 people, 48 app icons on tiles of 64. Line
+weight as thick as the words beside them.
+
+**Weight on the page**
+- One thing leads: the title or the big number. One filled button in the accent at most; all other buttons are quiet.
+- Around a group there is more room than inside it: 24 outside, 16 in the card, 8 between what belongs together.
+- Heavy things rest at the bottom or in the middle, not in one corner. A lone round button is balanced by the tab pill in the
+  centre; without tabs the main action is a wide button, not a round one.
+- A page with little on it sits a third from the top, not glued under the title; a full page breathes by its groups, not by smaller
+  words.
+- Light and dark have the same balance: dark mode uses weight 400 where light does and thinner glass edges, or it looks bolder.
+- **Squint test:** blurred until words cannot be read, the page still shows its order: title, groups, the one action. The harness puts such a
+  blurred small copy beside each picture.
+
 ## Touch and layout
 - **Targets.** This screen has 17.4 pixels per millimetre: 48 units are 8.3 mm, 56 are 9.7, 69 are 12. People need 9 to 10 mm for
   sure hits with a thumb, less in the middle, about 12 in the corners [2][3][5]. So: nothing under **48 x 48**; what is used often or
@@ -84,8 +127,7 @@ centred is not. After that a person looks, because the eye sees what numbers mis
   centre.
 - One column. A list and its detail are two pages, never two panes. Hover does not exist: whatever a tooltip or a
   right click did on the laptop has a visible way or a long press here.
-- Type: page title 30 (shrinks to 20 when scrolled), section 13 semibold, body 16, second line 13, nothing under 12.
-  Contrast 4.5:1, also over wallpapers. Large text (130 %, 160 %) wraps or shortens with an ellipsis, never overlaps.
+- Type: sizes by the table under "Balance", nothing under 12. Contrast 4.5:1, also over wallpapers. Large text (130 %, 160 %) wraps or shortens with an ellipsis, never overlaps.
 - Menus and short choices come up from the bottom as **sheets**: grabber, title, a visible Close, rows of 56; drag down, Back or
   a tap outside closes too. A grabber alone is overlooked [1]. Never a sheet on a sheet, never a long form or several steps in
   one: that is a page.
