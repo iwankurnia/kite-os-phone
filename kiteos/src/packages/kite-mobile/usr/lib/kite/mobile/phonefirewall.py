@@ -366,9 +366,10 @@ class Firewall(km.PhoneWindow):
             page.set_state("empty", "No app to choose", "Apps you install appear here. KiteOS's own use next to nothing.",
                            icon="network-cellular-symbolic")
             return
-        card = km.Card()
+        card, theme = km.Card(), Gtk.IconTheme.get_default()
         for _k, _l, name, app, icon in sorted(rows, key=lambda r: r[:2]):
-            image = Gtk.Image.new_from_gicon(icon, Gtk.IconSize.DND) if icon is not None else \
+            known = icon is not None and theme.lookup_by_gicon(icon, km.APP, 0) is not None
+            image = Gtk.Image.new_from_gicon(icon, Gtk.IconSize.DND) if known else \
                 kiteui.icon_image("application-x-executable", km.APP)
             image.set_pixel_size(km.APP)
             row = km.SwitchRow(name, active=app not in kept, icon=image)
