@@ -300,6 +300,7 @@ struct sim {
 	bool near;
 	bool no_start, mute, no_answer, crash, long_report;
 	bool crashes;			/* it has crashed in this test */
+	bool fragile;			/* a gyroscope that kills it */
 	u8 silent;			/* this sensor gives nothing */
 	unsigned int garbage;		/* so many headers are nonsense */
 };
@@ -384,6 +385,8 @@ static void sim_command(struct sim *m, const u8 *c)
 		m->count[type]++;
 		m->ms[type] = get_unaligned_le32(data);
 		m->old[type] = true;
+		if (type == SSP2_TYPE_GYRO && m->fragile)
+			m->crash = true;
 		m->near_told = -1;
 		m->due[type] = ktime_add_ms(ktime_get(), m->ms[type]);
 		m->adds++;
@@ -814,6 +817,8 @@ static void hub_sleep(struct kunit *test)
 	EVENTUALLY(test, !sim_switch(m), 500);
 	ssp2_resume(&m->hub);
 	EVENTUALLY(test, !m->suspended, 500);
+	EVENTUALLY(test, m->count[SSP2_TYPE_ACCEL] == 1, 500);
+	msleep(50);
 
 	/* it does not answer: asleep all the same, silent, and back afterwards */
 	m->mute = true;
@@ -825,6 +830,17 @@ static void hub_sleep(struct kunit *test)
 	EVENTUALLY(test, m->count[SSP2_TYPE_PROX] == 1, 3000);
 	m->near = true;
 	EVENTUALLY(test, sim_switch(m), 500);
+
+	/* asleep while it is being reset, and that does not go well */
+	m->no_start = true;
+	m->crash = true;
+	EVENTUALLY(test, READ_ONCE(m->hub.state) == SSP2_BOOTING, 1000);
+	KUNIT_EXPECT_FALSE(test, ssp2_suspend(&m->hub, false));
+	KUNIT_EXPECT_EQ(test, m->line_reset, 0);
+	KUNIT_EXPECT_EQ(test, m->hub.state, SSP2_PARKED);
+	m->no_start = false;
+	ssp2_resume(&m->hub);
+	EVENTUALLY(test, m->count[SSP2_TYPE_PROX] == 1, 5000);
 	input->close(input);
 }
 
@@ -849,6 +865,20 @@ static void hub_crash(struct kunit *test)
 	KUNIT_EXPECT_EQ(test, sim_value(m, SSP2_ACCEL, 0, &val), 0);
 	KUNIT_EXPECT_EQ(test, val, 1000 + SSP2_TYPE_ACCEL);
 	input->close(input);
+}
+
+/* it crashes again and again: that must end, or the battery will */
+static void hub_crash_loop(struct kunit *test)
+{
+	struct sim *m = sim_run(test);
+	struct iio_dev *d = m->hub.sensors[SSP2_GYRO].indio_dev;
+
+	m->fragile = true;
+	KUNIT_EXPECT_EQ(test, d->setup_ops->postenable(d), 0);
+	EVENTUALLY(test, READ_ONCE(m->hub.state) == SSP2_DEAD, 20000);
+	KUNIT_EXPECT_LE(test, m->starts, 13);
+	KUNIT_EXPECT_EQ(test, m->line_reset, 0);
+	KUNIT_EXPECT_EQ(test, d->setup_ops->predisable(d), 0);
 }
 
 static void hub_nonsense(struct kunit *test)
@@ -1013,6 +1043,7 @@ static struct kunit_case hub_cases[] = {
 	KUNIT_CASE_SLOW(hub_buffer),
 	KUNIT_CASE_SLOW(hub_sleep),
 	KUNIT_CASE_SLOW(hub_crash),
+	KUNIT_CASE_SLOW(hub_crash_loop),
 	KUNIT_CASE_SLOW(hub_nonsense),
 	KUNIT_CASE_SLOW(hub_deaf),
 	KUNIT_CASE_SLOW(hub_absent),

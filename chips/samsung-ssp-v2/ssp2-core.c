@@ -603,30 +603,29 @@ static int ssp2_boot(struct ssp2_hub *hub)
 	return 0;
 }
 
-/* Reset it until it runs, within reason */
-static int ssp2_revive(struct ssp2_hub *hub, unsigned int tries)
+static void ssp2_give_up(struct ssp2_hub *hub, int error)
 {
-	int ret = -EIO;
-
-	while (tries--) {
-		if (time_after(jiffies, hub->reset_since + SSP2_RESETS_TIME)) {
-			hub->reset_since = jiffies;
-			hub->resets = 0;
-		}
-		if (hub->resets >= SSP2_RESETS_MAX)
-			break;
-		hub->resets++;
-		ret = ssp2_boot(hub);
-		if (!ret)
-			return 0;
-	}
 	ssp2_hold(hub, SSP2_DEAD);
 	/* the wait before the next attempt begins now */
 	hub->reset_since = jiffies;
 	/* never leave the screen dark because of it */
 	ssp2_report_prox(hub, false);
-	dev_err(hub->dev, "the sensor hub does not work: %d\n", ret);
-	return ret;
+	dev_err(hub->dev, "the sensor hub does not work: %d\n", error);
+}
+
+/* One attempt. Too many within some time are enough, also of those that went well */
+static int ssp2_revive(struct ssp2_hub *hub)
+{
+	if (time_after(jiffies, hub->reset_since + SSP2_RESETS_TIME)) {
+		hub->reset_since = jiffies;
+		hub->resets = 0;
+	}
+	if (hub->resets >= SSP2_RESETS_MAX) {
+		ssp2_give_up(hub, -EIO);
+		return -EIO;
+	}
+	hub->resets++;
+	return ssp2_boot(hub);
 }
 
 static void ssp2_work(struct work_struct *work)
@@ -645,8 +644,15 @@ static void ssp2_work(struct work_struct *work)
 	}
 	if (reset) {
 		dev_info(hub->dev, "resetting the sensor hub\n");
-		if (ssp2_revive(hub, SSP2_RESETS_MAX))
+		if (ssp2_revive(hub)) {
+			if (hub->state == SSP2_DEAD)
+				return;
+			/* again, but others get their turn: a system sleep first of all */
+			scoped_guard(spinlock_irqsave, &hub->state_lock)
+				hub->need_reset = true;
+			queue_work(system_freezable_wq, &hub->work);
 			return;
+		}
 	} else if (resume) {
 		ssp2_send(hub, SSP2_CMD_SET, SSP2_TYPE_HUB, SSP2_AP_RESUME, NULL, 0);
 	}
@@ -661,6 +667,8 @@ bool ssp2_suspend(struct ssp2_hub *hub, bool prox_wakes)
 	guard(mutex)(&hub->lock);
 	hub->asleep = true;
 	hub->prox_wakes = prox_wakes;
+	if (hub->state == SSP2_BOOTING)		/* between two attempts */
+		ssp2_hold(hub, SSP2_PARKED);
 	if (hub->state != SSP2_RUNNING)
 		return false;
 
@@ -752,9 +760,16 @@ int ssp2_init(struct ssp2_hub *hub, struct device *dev, const struct ssp2_bus *b
 /* Start the hub and find its sensors. After an error it is held in reset */
 int ssp2_start(struct ssp2_hub *hub)
 {
+	int tries = 3, ret;
+
 	guard(mutex)(&hub->lock);
 	hub->stopping = false;
-	return ssp2_revive(hub, 3);
+	do {
+		ret = ssp2_revive(hub);
+	} while (ret && --tries);
+	if (ret)
+		ssp2_give_up(hub, ret);
+	return ret;
 }
 
 /* After ssp2_unregister(): nobody wants anything any more */
