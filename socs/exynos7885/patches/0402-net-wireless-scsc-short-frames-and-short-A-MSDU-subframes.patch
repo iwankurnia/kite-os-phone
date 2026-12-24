@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] net: wireless: scsc: short frames and short A-MSDU subframes
+
+The addresses of an A-MSDU subframe are moved eight bytes on, over the
+LLC/SNAP header. With a subframe of one to seven bytes that wrote behind the
+end of the frame; for the last subframe that is behind the end of the buffer,
+where its struct skb_shared_info may begin (the number of fragments is in
+there). Anybody who can send this phone an A-MSDU could do it: the access
+point, or a station of our own hotspot. Such subframes are invalid; drop them.
+
+A frame shorter than an Ethernet header was read past its end.
+
+Also drop A-MSDUs that begin with an LLC/SNAP header, against a frame made one
+by flipping the bit that is not authenticated (CVE-2020-24588), as mac80211
+does.
+
+---
+diff --git a/drivers/net/wireless/scsc/sap_ma.c b/drivers/net/wireless/scsc/sap_ma.c
+index 36b274d..46658fc 100755
+--- a/drivers/net/wireless/scsc/sap_ma.c
++++ b/drivers/net/wireless/scsc/sap_ma.c
+@@ -99,11 +99,32 @@ static int slsi_rx_amsdu_deaggregate(struct net_device *dev, struct sk_buff *skb
+ 
+ 	SLSI_NET_DBG3(dev, SLSI_RX, "A-MSDU received, length = %d\n", skb->len);
+ 
++	/*
++	 * An ordinary frame whose A-MSDU bit was flipped on the way begins with
++	 * the LLC/SNAP header where the first subframe has its destination
++	 * (CVE-2020-24588); mac80211 looks for the same.
++	 */
++	if (skb->len >= ETH_ALEN && ether_addr_equal_unaligned(skb->data, rfc1042_header)) {
++		slsi_kfree_skb(skb);
++		return -EINVAL;
++	}
++
+ 	while (skb != subframe) {
++		if (skb->len < ETH_HLEN) {
++			SLSI_NET_ERR(dev, "A-MSDU too short, SKB length = %d\n", skb->len);
++			__skb_queue_purge(msdu_list);
++			slsi_kfree_skb(skb);
++			return -EINVAL;
++		}
++
+ 		msdu_len = (skb->data[ETH_ALEN * 2] << 8) | skb->data[(ETH_ALEN * 2) + 1];
+ 
+-		/* check if the length of sub-frame is valid */
+-		if (!msdu_len || msdu_len >= skb->len) {
++		/*
++		 * check if the length of sub-frame is valid. With less than an
++		 * LLC/SNAP header in it, moving the addresses below writes up
++		 * to seven bytes behind the frame.
++		 */
++		if (msdu_len < LLC_SNAP_HDR_LEN || msdu_len >= skb->len) {
+ 			SLSI_NET_ERR(dev, "invalid MSDU length %d, SKB length = %d\n", msdu_len, skb->len);
+ 			__skb_queue_purge(msdu_list);
+ 			slsi_kfree_skb(skb);
+@@ -376,6 +397,11 @@ static void slsi_rx_data_ind(struct slsi_dev *sdev, struct net_device *dev, stru
+ 	struct ethhdr *eth_hdr = (struct ethhdr *)fapi_get_data(skb);
+ 	u16 seq_num;
+ 
++	if (fapi_get_datalen(skb) < ETH_HLEN) {
++		slsi_kfree_skb(skb);
++		return;
++	}
++
+ 	if (!((fapi_get_u16(skb, u.ma_unitdata_ind.data_unit_descriptor) == FAPI_DATAUNITDESCRIPTOR_IEEE802_3_FRAME) ||
+ 	    (fapi_get_u16(skb, u.ma_unitdata_ind.data_unit_descriptor) == FAPI_DATAUNITDESCRIPTOR_IEEE802_11_FRAME) ||
+ 	    (fapi_get_u16(skb, u.ma_unitdata_ind.data_unit_descriptor) == FAPI_DATAUNITDESCRIPTOR_AMSDU))) {
