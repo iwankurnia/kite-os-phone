@@ -157,9 +157,7 @@ class Browser:
             self.process = as_user(['python3', f'{HERE}/wk.py', '--profile', profile] + extra, more, stdin=subprocess.PIPE, text=True,
                                    stdout=self.log, stderr=self.log)
         elif self.kite:
-            command = ['kite-browser']
-            self.process = subprocess.Popen(SETPRIV + command, env=ENV, start_new_session=True, stdout=self.log, stderr=self.log)
-            threading.Thread(target=self.phone_memory, daemon=True).start()
+            self.process = None             # started with its first address, as by a tap on a link
         else:
             self.process = as_user(['brave-browser' if 'brave' in ENGINE else 'chromium', f'--user-data-dir={profile}'] + CHROME
                                    + (LOW if 'low' in ENGINE else [])
@@ -193,7 +191,12 @@ class Browser:
             self.process.stdin.write(f'open {url}\n')
             self.process.stdin.flush()
         elif self.kite:
-            subprocess.run(SETPRIV + ['kite-browser', url], env=ENV, check=False, stdout=self.log, stderr=self.log)
+            command = SETPRIV + ['kite-browser', url]
+            if self.process is None:
+                self.process = subprocess.Popen(command, env=ENV, start_new_session=True, stdout=self.log, stderr=self.log)
+                threading.Thread(target=self.phone_memory, daemon=True).start()
+            else:
+                subprocess.run(command, env=ENV, check=False, stdout=self.log, stderr=self.log, timeout=30)
         else:
             self.ids.append(json.loads(self.call('new?' + url))['id'])
 
@@ -302,7 +305,7 @@ def main():
         ENV.update(DBUS_SESSION_BUS_ADDRESS=bus.stdout.strip(), KITE_MOBILE='1', KITE_BROWSER_SOFTWARE='1', KITE_MEMINFO='/tmp/meminfo')
         with open('/tmp/meminfo', 'w', encoding='ascii') as f:
             f.write(f'MemTotal: {3600 << 10} kB\nMemAvailable: {2400 << 10} kB\n')
-        subprocess.run([sys.executable, '-c', PROFILE], env=dict(ENV, HOME='/tmp/kite-home'), check=True)
+        subprocess.run([sys.executable, '-c', PROFILE], env={k: v for k, v in dict(ENV, HOME='/tmp/kite-home').items() if k != 'XDG_RUNTIME_DIR'}, check=True)
     result = {'engine': ENGINE, 'tabs': {}, 'start_ms': []}
 
     if 'brave' in ENGINE:       # its filter lists come from Brave's servers after the first start

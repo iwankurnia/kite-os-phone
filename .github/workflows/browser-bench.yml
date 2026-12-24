@@ -12,12 +12,12 @@ permissions: {contents: read}
 jobs:
   measure:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       max-parallel: 6          # the other tracks need machines too
       matrix:
-        engine: [kite, brave, brave-saver, webkit-cpu, webkit-cpu-managed]
+        engine: [kite]
         run: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
