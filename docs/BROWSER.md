@@ -68,7 +68,9 @@ On for every site, off for one by the switch in the Shields sheet.
 | Private tabs | in memory only, no history, cookies or site settings on the disk |
 
 **What the translation loses:** 1,157 rules of 150,000 (redirects to harmless scripts, page scripts, rules for "google.*"). So adverts inside a video stream, as YouTube's, are not all
-blocked where Brave's scripts do it. Of `adblock-rust`'s translation three things were mended: `||t.co^` also blocked t.com, exceptions to hiding had no effect, and every rule stood alone.
+blocked where Brave's scripts do it. Of `adblock-rust`'s translation four things were mended: `||t.co^` also blocked t.com, exceptions to hiding had no effect, every rule stood alone, and
+2,900 rules of the Indonesian list (`[href^=...]`, `[title^=...]`) were asked of every element of every page: a page of 17,000 elements took 1.6 s in place of 0.2 s until they were asked of links and
+pictures only (`tests/browser/probe/hiding.py`).
 
 **Lists stay fresh** from their makers over https, at most once a day, while the browser is in use, on an unmetered connection; no timer. The makers sign nothing and publish no checksums (looked for on
 25 December 2026). So each new list must be from the same place, have the same title, not be older and not have lost half its rules; compiled rules take over only when all worked. A bad list
@@ -138,3 +140,10 @@ GStreamer decodes; when the phone's decoder is switched on (`VIDEO.md`) `v4l2h26
 - `kitelife/policy.py` does not know that the web apps `org.kiteos.Browser.app-...` belong to this browser: their background setting should follow it.
 - KiteOS's share sheet: asked for as `org.kiteos.Share1`, `ShareText(title, address)`; until the shell offers it, a sheet of our own.
 - A key of the owner's could sign lists that KiteOS itself collects. Not needed for safety as said above; it would hide from the lists' makers which phones ask.
+
+## Audits
+| Round | Question | Found, all mended |
+|---|---|---|
+| 1, by the track | what can a page do? | a tab kept its process across sites (the engine must be asked); a page could stand for a moment under the address of a site that did not load; questions named the address asked for, not the asker; a link to another site opened inside the page's process; private tabs left Shields and zoom of a site on the disk; one frame's empty field could hide another's unsent text |
+| 2, by the track | does it hold in daily use? | WebKit kept up to 30 left processes; tabs were not paused at all in the finished program; a tab could be stopped with its neighbour while on screen; 2 MB of pictures written after every page; an answer to a certificate warning could count for another site; an update of the engine under a running browser; a full disk; hiding rules (above) |
+| | independent | **not yet**: `AUDITS.md` asks for rounds by somebody who did not write it |
