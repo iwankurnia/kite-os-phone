@@ -132,6 +132,9 @@ there is voicemail (it is a number to call); video calls; VoLTE, so **no call wi
 `~/.local/share/kite/phone` is 0700, its files 0600, deleted texts are overwritten (`secure_delete`, and the search index tidied) an hour after they can no longer
 be put back. No number, name, text, code or PIN goes to a log; the tests fail if one does. Links open only after a question that names the
 place; pictures in vCards are never fetched. The storage of the phone itself is not encrypted yet (`IMAGE.md`).
+The name is also the desktop's KiteOS Phone (kite-phone, which shows a phone on a computer): the two packages exclude each other, and
+`kite-update --add kite-phone` says so on a phone.
+
 Any program in the session can use `org.kiteos.Phone1`, as any program on a laptop can use the notifications: Flatpaks cannot unless told so.
 
 ### What it costs
