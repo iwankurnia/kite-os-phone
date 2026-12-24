@@ -78,7 +78,7 @@ class Store:
 
     def recover(self):
         """The file after all? The calls of the time without it go into it."""
-        memory = self.db
+        memory, self.db = self.db, None
         try:
             self._try()
         except (sqlite3.Error, OSError, RuntimeError):
