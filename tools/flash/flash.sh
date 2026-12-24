@@ -27,12 +27,14 @@ value() { # KEY: from kite-image.conf, which is read and never run
 
 check_backup() {
 	local name
-	[ -f "$BACKUP/SHA256SUMS" ] || die "$BACKUP is not a backup made by backup.sh."
+	[ -f "$BACKUP/SHA256SUMS" ] && [ -f "$BACKUP/phone.txt" ] || die "$BACKUP is not a backup made by backup.sh."
+	grep -qx "serial=$SERIAL" "$BACKUP/phone.txt" || die "the backup is of another phone."
+	grep -qx "complete=yes" "$BACKUP/phone.txt" || die "that backup stopped before it was complete. Run backup.sh again, with a new folder."
 	for name in EFS CPEFS RADIO PARAM BOOT RECOVERY; do
 		grep -q "  $name.img\$" "$BACKUP/SHA256SUMS" || die "the backup has no $name."
 	done
-	(cd "$BACKUP" && sha256sum -c --quiet SHA256SUMS) || die "the backup is damaged. Make a new one."
-	grep -qx "serial=$SERIAL" "$BACKUP/phone.txt" || die "the backup is of another phone."
+	# Not "make a new one": with KiteOS on the phone that would copy KiteOS
+	(cd "$BACKUP" && sha256sum -c --quiet SHA256SUMS) || die "the backup is damaged. Use your second copy of it."
 	echo "Backup: complete, of this phone."
 }
 
@@ -62,7 +64,8 @@ not_in_use() { # name, device
 	if [ "$1" = USERDATA ]; then
 		phone "for m in /sdcard /data/media /data; do if grep -q \" \$m \" /proc/mounts; then umount \$m; fi; done; true" >/dev/null || true
 	fi
-	[ -z "$(phone "grep '^$2 ' /proc/mounts; true")" ] || die "$1 is in use. In TWRP: Mount, untick Data; or restart TWRP."
+	# by its place, too: the first word of a mount can be any name for it
+	[ -z "$(phone "grep -E '^$2 | (/data|/data/media|/sdcard) ' /proc/mounts; true")" ] || die "$1 is in use. In TWRP: Mount, Disable MTP, untick Data; or Reboot, Recovery, and run the same command again."
 	[ -z "$(phone "ls /sys/class/block/$short/holders; true")" ] || die "$1 is still opened as an encrypted disk. In TWRP: Wipe, Format Data, then Reboot, Recovery."
 }
 
@@ -80,12 +83,13 @@ write_partition() { # name, device, bytes, sha256; the content on stdin
 		sum=$(sha256sum < "$part")
 		there=$(phone "sha256sum < /tmp/kite.part") || die "$name: the phone does not answer."
 		[ "${sum%% *}" = "${there%% *}" ] || die "$name: a part arrived damaged. Run the same command again."
-		phone "dd if=/tmp/kite.part of=$dev bs=1048576 seek=$((at / 1048576)) conv=notrunc 2>/dev/null" > /dev/null || die "$name: writing failed at byte $at."
+		phone "dd if=/tmp/kite.part of=$dev bs=1048576 seek=$((at / 1048576)) conv=notrunc,fsync 2>/dev/null" > /dev/null || die "$name: writing failed at byte $at."
 		at=$((at + n))
 		printf '\r  %s: %d of %d MiB' "$name" $((at / 1048576)) $((bytes / 1048576))
 	done
 	echo
-	phone "rm -f /tmp/kite.part; sync; echo 3 > /proc/sys/vm/drop_caches" > /dev/null || true
+	# Without this the phone would answer from its memory, not from its storage
+	phone "rm -f /tmp/kite.part; sync; echo 3 > /proc/sys/vm/drop_caches" > /dev/null || die "$name: written, but it cannot be read back from the storage. Do NOT restart the phone; run the same command again."
 	echo "  $name: reading it back"
 	# dd counts in MiB: a 32-bit head stops at 4 GiB
 	if [ $((bytes % 1048576)) = 0 ]; then
@@ -106,9 +110,9 @@ ask() { # the words to type
 
 MODE=${1:-}
 case $MODE in
-check|install|kernel) [ $# = 3 ] || { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }; IMAGE=$2 BACKUP=$3 ;;
-restore-boot) [ $# = 2 ] || { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }; IMAGE='' BACKUP=$2 ;;
-*) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+check|install|kernel) [ $# = 3 ] || { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }; IMAGE=$2 BACKUP=$3 ;;
+restore-boot) [ $# = 2 ] || { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }; IMAGE='' BACKUP=$2 ;;
+*) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
 need "$ADB" zstd sha256sum
 TMP=$(mktemp -d)
@@ -119,7 +123,8 @@ if [ -n "$IMAGE" ]; then
 	check_file "$BOOT" "$BOOT_SIZE" "$BOOT_SHA256"
 	ROOT_SIZE=$(value ROOT_SIZE) ROOT_SHA256=$(value ROOT_SHA256)
 	if [ "$MODE" != kernel ]; then check_file "$IMAGE/rootfs.img.zst" "$(value ROOT_ZST_SIZE)" "$(value ROOT_ZST_SHA256)"; fi
-	echo "Image: $(value VERSION), complete."
+	echo "Image: $(value VERSION), kernel $(value KERNEL), complete."
+	case $(value KERNEL) in *-old) die "this image holds a kernel older than its own source: it was made for a test." ;; esac
 else
 	BOOT=$BACKUP/BOOT.img
 	[ -f "$BOOT" ] || die "$BACKUP has no BOOT.img."

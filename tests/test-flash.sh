@@ -28,6 +28,7 @@ part() { # name, MiB
 	mkdir -p "$P/sys/class/block/mmcblk0p$n/holders"
 	printf 'DEVTYPE=partition\nPARTNAME=%s\n' "$1" > "$P/sys/class/block/mmcblk0p$n/uevent"
 	echo $(($2 * 2048)) > "$P/sys/class/block/mmcblk0p$n/size"
+	echo $((n * 1000000)) > "$P/sys/class/block/mmcblk0p$n/start"
 }
 part EFS 2; part CPEFS 1; part PARAM 1; part RADIO 3; part BOOT 4; part RECOVERY 5; part SYSTEM 8; part USERDATA 300
 state() { (cd "$P/dev/block" && for i in $(seq 1 $n); do sha256sum "mmcblk0p$i"; done); }
@@ -40,13 +41,14 @@ P=$(dirname "$0")/phone
 shift 2
 here() { sed -E "s#(^|[ '=])/(dev/block|sys|proc|tmp)#\1$P/\2#g"; }
 case $1 in
-push) cp "$2" "$P$3"; [ ! -e "$P/damage" ] || printf x | dd of="$P$3" bs=1 conv=notrunc 2>/dev/null ;;
+push) if [ -e "$P/cut" ]; then left=$(cat "$P/cut"); [ "$left" -gt 0 ] || exit 1; echo $((left - 1)) > "$P/cut"; fi
+	cp "$2" "$P$3"; [ ! -e "$P/damage" ] || printf x | dd of="$P$3" bs=1 conv=notrunc 2>/dev/null ;;
 shell|exec-out)
 	getprop() { cat "$P/prop.$1" 2>/dev/null; }
 	id() { echo 0; }
 	readlink() { echo "$(command readlink "$2")" | sed 's#^/dev#/dev#'; }
 	sync() { :; }
-	umount() { : > "$P/proc/mounts"; }
+	umount() { [ -e "$P/keep-mounts" ] || : > "$P/proc/mounts"; }
 	export P; export -f getprop id readlink sync umount
 	printf '%s' "$2" | here > "$P/cmd"
 	if [ "$1" = shell ]; then bash "$P/cmd" | sed "s#$P##g"; else bash "$P/cmd"; fi ;;
@@ -66,7 +68,7 @@ head -c $((260 * 1048576)) /dev/urandom > "$W/rootfs.img"
 zstd -q -1 "$W/rootfs.img" -o "$I/rootfs.img.zst"
 sum() { sha256sum < "$1" | cut -d' ' -f1; }
 conf() {
-	printf 'DEVICE=jackpotlte\nVERSION=test\nBOOT_SIZE=%s\nBOOT_SHA256=%s\nROOT_SIZE=%s\nROOT_SHA256=%s\nROOT_ZST_SIZE=%s\nROOT_ZST_SHA256=%s\n' \
+	printf 'DEVICE=jackpotlte\nVERSION=test\nKERNEL=0123abcd\nBOOT_SIZE=%s\nBOOT_SHA256=%s\nROOT_SIZE=%s\nROOT_SHA256=%s\nROOT_ZST_SIZE=%s\nROOT_ZST_SHA256=%s\n' \
 		"$(stat -c %s "$I/boot.img")" "$(sum "$I/boot.img")" "$(stat -c %s "$W/rootfs.img")" "$(sum "$W/rootfs.img")" \
 		"$(stat -c %s "$I/rootfs.img.zst")" "$(sum "$I/rootfs.img.zst")" > "$I/kite-image.conf"
 }
@@ -79,6 +81,20 @@ expect "backup" 0 "Done:" "$T/tools/flash/backup.sh" "$W/backup"
 expect "backup does not write over an older one" 1 "is there already" "$T/tools/flash/backup.sh" "$W/backup"
 [ ! -e "$W/backup/USERDATA.img" ] && cmp -s "$W/backup/EFS.img" "$P/dev/block/mmcblk0p1" && ok "the backup is what is on the phone" || bad "backup's content"
 [ "$(stat -c %a "$W/backup")$(stat -c %a "$W/backup/EFS.img")" = 700600 ] && ok "only the owner can read the backup" || bad "backup's permissions"
+grep -qx '1000000 4096 mmcblk0p1 EFS' "$W/backup/partitions.txt" && ok "the backup says where each partition is" || bad "partitions.txt"
+mv "$P/dev/block/platform/13500000.dwmmc0/by-name/PARAM" "$P/param"
+expect "a partition that is missing from the list is noticed" 1 "is not in the phone's list" "$T/tools/flash/backup.sh" "$W/backup-short"
+mv "$P/param" "$P/dev/block/platform/13500000.dwmmc0/by-name/PARAM"
+cp -r "$W/backup" "$W/backup-half"; sed -i /complete=/d "$W/backup-half/phone.txt"
+expect "a backup that stopped on the way is refused" 1 "stopped before it was complete" "$F" check "$I" "$W/backup-half"
+cp -r "$W/backup" "$W/backup-bad"; printf x | dd of="$W/backup-bad/EFS.img" conv=notrunc 2>/dev/null
+expect "a damaged backup is refused" 1 "second copy" "$F" check "$I" "$W/backup-bad"
+sed -i 's/^KERNEL=.*/KERNEL=0123abcd-old/' "$I/kite-image.conf"
+expect "an image with an old kernel is refused" 1 "made for a test" "$F" check "$I" "$W/backup"
+conf
+echo "no permissions (user in plugdev group; are your udev rules wrong?)" > "$P/state"
+expect "a computer without rights to the cable is explained" 1 "cable connection" "$F" check "$I" "$W/backup"
+echo recovery > "$P/state"
 expect "check looks and changes nothing" 0 "nothing was changed" "$F" check "$I" "$W/backup"
 expect "install stops without the word" 1 "nothing was changed" "$F" install "$I" "$W/backup" <<< "yes"
 echo heroqlte > "$P/prop.ro.product.device"
@@ -109,6 +125,15 @@ expect "a part damaged on the cable is noticed" 1 "arrived damaged" "$F" install
 rm "$P/damage"
 [ "$before" = "$(state)" ] && ok "and not written" || bad "a damaged part was written"
 
+echo "/dev/block/dm-0 /data ext4 rw 0 0" > "$P/proc/mounts"
+echo 1 > "$P/cut"
+: > "$P/proc/mounts.keep"; cp "$P/proc/mounts" "$P/proc/mounts.keep"; : > "$P/proc/mounts"
+expect "a cable pulled in the middle is noticed" 1 "Run the same command again" "$F" install "$I" "$W/backup" <<< "ERASE"
+rm "$P/cut"; mv "$P/proc/mounts.keep" "$P/proc/mounts"
+[ "$(sed 8d <<< "$before")" = "$(state | sed 8d)" ] && ok "and the phone still starts what it started before" || bad "more than USERDATA was written"
+touch "$P/keep-mounts"
+expect "a partition in use under another name is refused" 1 "is in use" "$F" install "$I" "$W/backup" <<< "ERASE"
+rm "$P/keep-mounts"
 echo "/dev/block/mmcblk0p8 /data ext4 rw 0 0" > "$P/proc/mounts"
 expect "install" 0 "Done." "$F" install "$I" "$W/backup" <<< "ERASE"
 cmp -s -n "$(stat -c %s "$W/rootfs.img")" "$W/rootfs.img" "$P/dev/block/mmcblk0p8" && ok "USERDATA is the image" || bad "USERDATA"
