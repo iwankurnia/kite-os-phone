@@ -1,0 +1,133 @@
+name: Image
+# KiteOS for the phone: its packages for arm64, the start-up image, the root
+# file system, and a test of both in QEMU. The images themselves are only kept
+# when asked for (upload), as they are large; the boot image needs a finished
+# build of the Kernel workflow.
+on:
+  push:
+    paths: ['kiteos/**', 'kite-os-patches/**', 'packages/**', 'image/**', 'devices/*/package/**', 'tests/**',
+            'tools/**', '.github/workflows/image.yml']
+  workflow_dispatch:
+    inputs:
+      device: {description: Device folder, default: samsung-jackpotlte}
+      dev: {description: 'Development image (ssh over the USB cable)', type: boolean, default: false}
+      ssh_key: {description: 'Public ssh key for the development image', default: ''}
+      upload: {description: Keep the images for a day, type: boolean, default: false}
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read, actions: read}
+env:
+  DEVICE: ${{ inputs.device || 'samsung-jackpotlte' }}
+jobs:
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scripts
+        run: |
+          grep -rlE '^#!/bin/(ba|busybox )?sh' --exclude-dir=.git --exclude='*.patch' --exclude='*.yml' . \
+            | grep -v '^./kernel/' | sort | tee /tmp/scripts
+          # init's first line names busybox, which shellcheck does not know
+          grep -v initramfs/init /tmp/scripts | xargs shellcheck
+          shellcheck -s busybox image/initramfs/init
+      - name: Tests
+        run: |
+          python3 tests/test-firmware.py
+          tests/test-flash.sh
+
+  packages:
+    needs: scripts
+    runs-on: ubuntu-24.04-arm
+    container: {image: 'debian:trixie'}
+    timeout-minutes: 60
+    steps:
+      - name: git
+        run: apt-get update -q && apt-get install -y -q --no-install-recommends git ca-certificates curl
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: out/kiteos
+          key: kiteos-arm64-${{ hashFiles('kiteos/**', 'kite-os-patches/*.patch') }}
+      - name: KiteOS's packages for arm64
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: bash kiteos/build.sh
+
+  image:
+    needs: packages
+    runs-on: ubuntu-24.04-arm
+    container: {image: 'debian:trixie', options: --privileged}
+    timeout-minutes: 90
+    steps:
+      - name: Tools
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates curl gh \
+            mmdebstrap apt-utils gpg dpkg-dev e2fsprogs busybox-static cpio zstd xz-utils openssh-client kmod fdisk mount \
+            python3 procps qemu-system-arm qemu-system-gui- \
+            gcc make bc libc6-dev mkbootimg device-tree-compiler patch
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 50}
+      - uses: actions/cache/restore@v4
+        with:
+          path: out/kiteos
+          key: kiteos-arm64-${{ hashFiles('kiteos/**', 'kite-os-patches/*.patch') }}
+          fail-on-cache-miss: true
+      - name: Kernel of the newest finished build
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          for branch in "$GITHUB_REF_NAME" main; do
+            id=$(gh run list -w Kernel -b "$branch" -s success -L 1 --json databaseId -q '.[0].databaseId' || true)
+            if [ -n "$id" ] && gh run download "$id" -n "kernel-$DEVICE" -D "out/$DEVICE"; then
+              echo "kernel: run $id of $branch" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+            fi
+          done
+          echo "::warning::No finished kernel build: no boot image and no kernel package"
+      - name: The phone's packages
+        run: image/build-packages.sh "$DEVICE"
+      - name: Root file system
+        env:
+          KITE_DEV: ${{ inputs.dev && '1' || '' }}
+          KITE_DEV_SSH_KEY: ${{ inputs.ssh_key }}
+        run: |
+          kiteos/source.sh work/kite-os
+          image/build-rootfs.sh "$DEVICE"
+          cat out/image/*/report.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Boot image
+        env: {KITE_DEV: "${{ inputs.dev && '1' || '' }}"}
+        run: |
+          image/build-initramfs.sh out/image/initramfs
+          if [ -f "out/$DEVICE/Image" ]; then
+            kernel/make-boot.sh "$DEVICE" out/image/initramfs "$(echo out/image/"$DEVICE"*)/boot.img" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Test in QEMU
+        id: vm
+        run: |
+          df -h /var/tmp .
+          tests/vm/prepare.sh "$DEVICE" out/image/"$DEVICE"*/rootfs.img work/vm
+          python3 tests/vm/phonevm.py work/vm out/vm
+      - name: Report
+        if: always()
+        run: cat out/vm/report.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: image-report
+          path: |
+            out/vm/
+            out/image/*/report.txt
+            out/image/*/packages.txt
+          retention-days: 7
+      - name: Pack the images
+        if: inputs.upload
+        run: image/pack.sh "$DEVICE" ${{ inputs.dev && 'dev' || '' }}
+      - uses: actions/upload-artifact@v4
+        if: inputs.upload
+        with:
+          name: image-${{ env.DEVICE }}${{ inputs.dev && '-dev' || '' }}
+          path: out/release/
+          retention-days: 1
+          compression-level: 0

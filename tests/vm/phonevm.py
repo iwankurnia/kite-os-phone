@@ -1,0 +1,371 @@
+#!/usr/bin/python3
+"""Start a KiteOS phone image in QEMU and look at it.
+
+  phonevm.py <folder from prepare.sh> <folder for screenshots and logs>
+
+An arm64 machine with a 1080 x 2220 screen and a touch screen, no keyboard: the
+first-start setup, an account made, the login page, the desktop, and the
+start-up image's own screens when something is wrong. Everything asked of the
+running system goes through a root shell the test adds (prepare.sh). Writes
+report.md; ends with 1 when a check failed.
+"""
+import hashlib
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+WIDTH, HEIGHT = 1080, 2220
+KVM = os.access("/dev/kvm", os.R_OK | os.W_OK)
+SLOW = 1 if KVM else 6                      # emulated: allow this many times longer
+ACCOUNT, PASSWORD = "sam", "kite"
+
+
+class VM:
+    def __init__(self, folder, out, name, extra="", keyboard=False):
+        self.out, self.name = out, name
+        self.qmp_path = os.path.join(folder, name + ".qmp")
+        self.shell_path = os.path.join(folder, name + ".shell")
+        self.log = os.path.join(out, name + ".console.log")
+        for p in (self.qmp_path, self.shell_path):
+            if os.path.exists(p):
+                os.unlink(p)
+        args = ["qemu-system-aarch64", "-M", "virt,gic-version=3" if not KVM else "virt,gic-version=host",
+                "-accel", "kvm" if KVM else "tcg,thread=multi", "-cpu", "host" if KVM else "cortex-a72",
+                "-smp", "4", "-m", "3072", "-display", "none", "-no-user-config", "-nodefaults",
+                "-kernel", os.path.join(folder, "kernel"), "-initrd", os.path.join(folder, "initramfs"),
+                "-append", "console=ttyAMA0 console=tty0 loglevel=6 vt.global_cursor_default=0 " + extra,
+                "-drive", "if=none,id=disk,format=raw,cache=unsafe,discard=unmap,file=" + os.path.join(folder, "disk.img"),
+                "-device", "virtio-blk-pci,drive=disk",
+                "-device", "virtio-gpu-pci,xres=%d,yres=%d" % (WIDTH, HEIGHT),
+                "-device", "virtio-multitouch-pci", "-device", "qemu-xhci,id=usb",
+                "-netdev", "user,id=net", "-device", "virtio-net-pci,netdev=net",
+                "-device", "virtio-rng-pci",
+                "-serial", "file:" + self.log,
+                "-chardev", "socket,id=shell,server=on,wait=off,path=" + self.shell_path,
+                "-device", "virtio-serial-pci", "-device", "virtconsole,chardev=shell",
+                "-qmp", "unix:%s,server=on,wait=off" % self.qmp_path]
+        if keyboard:
+            args += ["-device", "virtio-keyboard-pci"]
+        self.process = subprocess.Popen(args, stdout=subprocess.DEVNULL,
+                                        stderr=open(os.path.join(out, name + ".qemu.log"), "wb"))
+        self.qmp = self.connect(self.qmp_path)
+        self.qmp_file = self.qmp.makefile("rb")
+        self.qmp_file.readline()
+        self.command("qmp_capabilities")
+        self.shell = self.connect(self.shell_path)
+        self.heard = b""
+        self.lock = threading.Condition()
+        threading.Thread(target=self.listen, daemon=True).start()
+        self.shots = 0
+
+    def connect(self, path):
+        for _i in range(200):
+            try:
+                s = socket.socket(socket.AF_UNIX)
+                s.connect(path)
+                return s
+            except OSError:
+                if self.process.poll() is not None:
+                    break
+                time.sleep(0.1)
+        raise SystemExit("QEMU did not start: see %s.qemu.log" % self.name)
+
+    # --------------------------------------------------------------- QMP --
+    def command(self, name, **arguments):
+        message = {"execute": name}
+        if arguments:
+            message["arguments"] = arguments
+        self.qmp.sendall(json.dumps(message).encode() + b"\n")
+        while True:
+            line = self.qmp_file.readline()
+            if not line:
+                raise RuntimeError("QEMU has gone")
+            answer = json.loads(line)
+            if "error" in answer:
+                raise RuntimeError("%s: %s" % (name, answer["error"]["desc"]))
+            if "return" in answer:
+                return answer["return"]
+
+    def key(self, *codes):
+        self.command("send-key", keys=[{"type": "qcode", "data": c} for c in codes])
+        time.sleep(0.25)
+
+    def words(self, text):
+        for c in text:
+            self.key(c)
+
+    def tap(self, x, y):
+        """A finger at pixel X, Y."""
+        def data(axis, value):
+            return {"type": "mtt", "data": {"type": "data", "slot": 0, "tracking-id": 1, "axis": axis, "value": value}}
+        px, py = int(x * 0x7FFF / WIDTH), int(y * 0x7FFF / HEIGHT)
+        start = {"type": "mtt", "data": {"type": "begin", "slot": 0, "tracking-id": 1, "axis": "x", "value": 0}}
+        touch = {"type": "btn", "data": {"button": "touch", "down": True}}
+        self.command("input-send-event", events=[touch, start, data("x", px), data("y", py)])
+        time.sleep(0.15)
+        self.command("input-send-event", events=[
+            {"type": "mtt", "data": {"type": "end", "slot": 0, "tracking-id": -1, "axis": "x", "value": 0}},
+            {"type": "btn", "data": {"button": "touch", "down": False}}])
+
+    def picture(self):
+        path = os.path.join(self.out, ".%s.ppm" % self.name)
+        self.command("screendump", filename=path)
+        with open(path, "rb") as f:
+            data = f.read()
+        os.unlink(path)
+        return data
+
+    def shot(self, name, settle=4, limit=90):
+        """A screenshot once the picture has stood still for SETTLE seconds."""
+        end, last, since = time.time() + limit * SLOW, None, time.time()
+        while time.time() < end:
+            now = hashlib.sha256(self.picture()).digest()
+            if now != last:
+                last, since = now, time.time()
+            elif time.time() - since >= settle * (1 if KVM else 2):
+                break
+            time.sleep(1)
+        self.command("screendump", filename=os.path.join(self.out, name + ".png"), format="png")
+        return self.look()
+
+    def look(self):
+        """(width, height, colours) of the screen, from a sample of pixels."""
+        data = self.picture()
+        m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", data)
+        w, h = int(m[1]), int(m[2])
+        body = data[m.end():]
+        return w, h, len({body[i:i + 3] for i in range(0, len(body) - 3, 3 * 997)})
+
+    # ------------------------------------------------------------- shell --
+    def listen(self):
+        while True:
+            try:
+                data = self.shell.recv(65536)
+            except OSError:
+                return
+            if not data:
+                return
+            with self.lock:
+                self.heard += data
+                self.lock.notify_all()
+
+    def run(self, command, timeout=60):
+        """(exit code, output) of COMMAND as root in the system."""
+        with self.lock:
+            self.heard = b""
+        mark = "KITE%d" % time.monotonic_ns()
+        self.shell.sendall(("{ %s\n} </dev/null 2>&1; echo \"%s\"\":$?:\"\n" % (command, mark)).encode())
+        wanted = re.compile(mark.encode() + rb":(\d+):")
+        end = time.time() + timeout * SLOW
+        with self.lock:
+            while True:
+                m = wanted.search(self.heard)
+                if m:
+                    text = self.heard[:m.start()].decode(errors="replace").replace("\r", "")
+                    return int(m[1]), text.strip()
+                left = end - time.time()
+                if left <= 0:
+                    return 124, "no answer to: " + command
+                self.lock.wait(left)
+
+    def wait(self, command, what, timeout=120):
+        """Until COMMAND succeeds in the system."""
+        end = time.time() + timeout * SLOW
+        while time.time() < end:
+            if self.process.poll() is not None:
+                break
+            code, _out = self.run(command, 10 / SLOW)
+            if code == 0:
+                return True
+            time.sleep(2)
+        print("gave up waiting for " + what, flush=True)
+        return False
+
+    def off(self):
+        if self.process.poll() is None:
+            self.run("sync", 10)
+            self.run("systemctl poweroff", 2)
+            try:
+                self.process.wait(60 * SLOW)
+                return True
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+        return False
+
+    def kill(self):
+        self.process.kill()
+        self.process.wait()
+
+
+class Report:
+    def __init__(self, path):
+        self.path, self.failed = path, 0
+        self.lines = ["# KiteOS phone image in QEMU", "", "Emulated without KVM." if not KVM else "With KVM.", ""]
+
+    def check(self, what, good, detail=""):
+        self.failed += not good
+        line = "- %s %s%s" % ("PASS" if good else "**FAIL**", what, ": " + detail if detail else "")
+        self.lines.append(line)
+        print(line, flush=True)
+        self.save()
+        return good
+
+    def note(self, title, text):
+        self.lines += ["", "## " + title, "", "```", text, "```", ""]
+        self.save()
+
+    def save(self):
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write("\n".join(self.lines) + "\n")
+
+
+def android_unchanged(folder):
+    h = hashlib.sha256()
+    with open(os.path.join(folder, "disk.img"), "rb") as f:
+        f.seek(1 << 20)
+        for _i in range(120):
+            h.update(f.read(1 << 20))
+    with open(os.path.join(folder, "android.sha256"), encoding="ascii") as f:
+        return h.hexdigest() == f.read().strip()
+
+
+SESSION = ("runuser -u %s -- env XDG_RUNTIME_DIR=/run/user/$(id -u %s) WAYLAND_DISPLAY=wayland-1 "
+           "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u %s)/bus HOME=/home/%s "
+           % (ACCOUNT, ACCOUNT, ACCOUNT, ACCOUNT))
+JOURNAL = "journalctl -b --no-pager -q "
+
+
+def first_start(folder, out, r):
+    began = time.time()
+    vm = VM(folder, out, "first-start")
+    ok = vm.wait("true", "the root shell", 180)
+    r.check("the start-up image finds KiteOS and starts it", ok, "%d s" % (time.time() - began))
+    if not ok:
+        vm.command("screendump", filename=os.path.join(out, "00-stuck.png"), format="png")
+        vm.kill()
+        return
+    code, size = vm.run("df -BM --output=size / | tail -n 1")
+    r.check("the file system fills its partition after the first start", code == 0 and int(size.strip().rstrip("M")) > 9000, size)
+    vm.wait("systemctl is-active -q kite-phone-firmware.service", "kite-phone-firmware", 120)
+    _code, text = vm.run("/usr/lib/kite/phone/firmware status; cat /run/kite/device-problem 2>/dev/null; " + JOURNAL + "-u kite-phone-firmware")
+    r.note("The phone's firmware", text)
+    code, _text = vm.run("/usr/lib/kite/phone/firmware status | grep -q missing")
+    r.check("firmware and addresses are copied from the Android partitions", code == 1)
+    code, text = vm.run("cat /efs/wifi/.mac.info /efs/bluetooth/bt_addr; stat -c %a /efs/wifi/.mac.info; " + JOURNAL + "| grep -ic 02:4b:49")
+    r.check("the drivers find the phone's own addresses, and the journal does not",
+            text.split() == ["02:4B:49:54:45:01", "02:4b:49:54:45:02", "600", "0"], " ".join(text.split()))
+    code, text = vm.run("cat /sys/class/block/vda1/ro /sys/class/block/vda2/ro /sys/class/block/vda3/ro /sys/class/block/vda4/ro; grep -c android /proc/mounts")
+    r.check("the kernel refuses writes to the Android partitions", text.split() == ["1", "1", "1", "0", "0"], " ".join(text.split()))
+    ok = vm.wait("pgrep -f /usr/lib/kite/setup/kite-setup$", "the first-start setup", 180)
+    r.check("the first-start setup runs", ok, "%d s after the start" % (time.time() - began))
+    time.sleep(5 * SLOW)
+    w, h, colours = vm.shot("01-setup")
+    r.check("the setup shows on a 1080 x 2220 screen", (w, h) == (WIDTH, HEIGHT) and colours > 40, "%d colours" % colours)
+    _code, text = vm.run("ss -Hltunp; getent shadow root | cut -d: -f2; ls /home")
+    r.note("What listens, root's password, accounts before the setup", text)
+    code, _text = vm.run("ss -Hltn | grep -v '127\\.0\\.0\\.\\|\\[::1\\]'")
+    r.check("no port is open to the network", code == 1, _text if code != 1 else "")
+    # The rest of the setup by its own helper: an account, then the login page
+    code, text = vm.run("printf '%s\\n' | /usr/lib/kite/setup/kite-setup-apply user %s 'Sam Kite' && /usr/lib/kite/setup/kite-setup-apply finish %s"
+                        % (PASSWORD, ACCOUNT, ACCOUNT), 120)
+    r.check("the setup makes the account", code == 0, text.splitlines()[-1] if text else "")
+    vm.wait("[ ! -e /var/lib/kite/boot/attempts ]", "kite-boot-ok", 60)
+    code, _text = vm.run("[ ! -e /var/lib/kite/boot/attempts ]")
+    r.check("a start that reached the login screen is not counted as failed", code == 0)
+    _code, text = vm.run("systemctl --failed --no-legend --plain; " + JOURNAL + "-p err | tail -n 40", 60)
+    r.note("Failed units and errors, first start", text)
+    r.check("it switches off", vm.off())
+
+
+def second_start(folder, out, r):
+    vm = VM(folder, out, "desktop")
+    began = time.time()
+    ok = vm.wait("pgrep -f shell/kite-greeter$", "the login page", 240)
+    r.check("the login page runs", ok, "%d s after the start" % (time.time() - began))
+    _code, text = vm.run("cat /run/initramfs/resize2fs.log 2>/dev/null")
+    r.check("the file system is made larger only once", text == "", text)
+    time.sleep(5 * SLOW)
+    _w, _h, colours = vm.shot("02-login")
+    r.check("the login page shows", colours > 40, "%d colours" % colours)
+    # A USB keyboard for the password only: with one, KiteOS is no tablet
+    vm.command("device_add", driver="usb-kbd", id="kbd", bus="usb.0")
+    time.sleep(4 * SLOW)
+    vm.words(PASSWORD)
+    vm.key("ret")
+    time.sleep(2)
+    vm.command("device_del", id="kbd")
+    ok = vm.wait("pgrep -u %s -x wayfire && pgrep -u %s -f shell/kite-shell$" % (ACCOUNT, ACCOUNT), "the desktop", 180)
+    r.check("signing in starts the desktop", ok)
+    time.sleep(15 * SLOW)
+    _w, _h, colours = vm.shot("03-desktop")
+    r.check("the desktop shows", ok and colours > 40, "%d colours" % colours)
+    _code, text = vm.run(SESSION + "wlr-randr")
+    r.note("Screen", text)
+    r.check("the screen has the phone's scale", "Scale: 2.5" in text)
+    code, text = vm.run("tr '\\0' '\\n' < /proc/$(pgrep -u %s -x wayfire | head -n 1)/environ | grep ^GSK_RENDERER=" % ACCOUNT)
+    r.check("GTK 4 is told to draw with cairo", text == "GSK_RENDERER=cairo", text)
+    time.sleep(20)
+    _code, text = vm.run("free -m; echo; swapon --show; echo; systemctl list-units --type=service --state=running --no-legend --plain; echo; "
+                         "systemctl list-timers --no-legend --all --no-pager; echo; ps -eo rss,comm --sort=-rss | head -n 25", 60)
+    r.note("Memory, running services, timers and the largest programs, desktop idle", text)
+    code, _text = vm.run("swapon --show=NAME --noheadings | grep -q zram")
+    r.check("swap is compressed memory", code == 0)
+    for name, command in (("04-start", "kite-shell-action start"), ("05-quick-settings", "kite-shell-action quick-settings")):
+        code, text = vm.run(SESSION + command, 30)
+        time.sleep(4 * SLOW)
+        vm.shot(name, limit=40)
+        r.check("%s opens" % name[3:], code == 0, text)
+        vm.run(SESSION + "kite-shell-action close-popups", 20)
+        if name == "04-start":
+            vm.run(SESSION + command, 20)
+        time.sleep(2 * SLOW)
+    vm.run("systemd-run --quiet --uid=%s --setenv=XDG_RUNTIME_DIR=/run/user/$(id -u %s) --setenv=WAYLAND_DISPLAY=wayland-1 "
+           "--setenv=XDG_CURRENT_DESKTOP=KiteOS --setenv=GDK_BACKEND=wayland kite-settings" % (ACCOUNT, ACCOUNT))
+    time.sleep(12 * SLOW)
+    vm.shot("06-settings", limit=60)
+    _code, text = vm.run("systemctl --failed --no-legend --plain; echo; tail -n 60 /home/%s/.local/state/kite/session.log; echo; " % ACCOUNT
+                         + JOURNAL + "-p err | tail -n 40", 60)
+    r.note("Failed units, the session's log and errors", text)
+    code, text = vm.run("systemctl --failed --no-legend --plain")
+    r.check("no unit has failed", text == "", text)
+    vm.off()
+
+
+def faults(folder, out, r):
+    """The start-up image's own screens."""
+    vm = VM(folder, out, "no-kiteos", "kite.root=NOTHERE", keyboard=True)
+    time.sleep(25 * SLOW)
+    _w, _h, colours = vm.shot("07-not-found", limit=60)
+    r.check("without KiteOS the screen says so", 1 < colours, "%d colours" % colours)
+    vm.key("volumeup")
+    time.sleep(3 * SLOW)
+    vm.shot("08-rescue", limit=30)
+    vm.kill()
+    with open(vm.log, encoding="utf-8", errors="replace") as f:
+        log = f.read()
+    r.check("volume up opens the rescue mode", "kite-init: KiteOS rescue mode" in log)
+
+
+def main():
+    folder, out = os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])
+    os.makedirs(out, exist_ok=True)
+    r = Report(os.path.join(out, "report.md"))
+    for part in (first_start, second_start, faults):
+        try:
+            part(folder, out, r)
+        except Exception as e:                      # noqa: BLE001 - the other parts still tell something
+            r.check(part.__name__, False, "%s: %s" % (type(e).__name__, e))
+        if part is second_start:
+            r.check("the Android partitions are the same, byte for byte, after two starts", android_unchanged(folder))
+    print("%d check(s) failed" % r.failed)
+    return 1 if r.failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

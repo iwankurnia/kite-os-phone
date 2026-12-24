@@ -1,7 +1,7 @@
 name: Kernel
 on:
   push:
-    paths: ['kernel/**', 'socs/**', 'chips/**', 'devices/**', '.github/workflows/kernel.yml']
+    paths: ['kernel/**', 'socs/**', 'chips/**', 'devices/**', '!devices/*/package/**', '.github/workflows/kernel.yml']
   workflow_dispatch:
     inputs:
       device: {description: Device folder, default: samsung-jackpotlte}
