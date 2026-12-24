@@ -38,14 +38,10 @@ jobs:
         run: |
           if [ -s /tmp/image.tar.zst ]; then zstd -dc /tmp/image.tar.zst | docker load
           else docker build -q -t $IMAGE tests/mobile && docker save $IMAGE | zstd -T0 -3 > /tmp/image.tar.zst; fi
-      - name: Graphics node (vgem, drawn by llvmpipe)
-        run: sudo modprobe vgem; ls /dev/dri
+      - name: Graphics node (a screen in software, drawn by llvmpipe)
+        run: sudo modprobe vkms; ls /dev/dri
       - name: Sums and messages
         run: docker run --rm -v "$PWD:/repo:ro" $IMAGE python3 -B -m pytest -q -p no:cacheprovider /repo/tests/mobile
-      - name: Nodes
-        run: |
-          sudo modprobe vkms
-          for n in /dev/dri/*[0-9]; do echo "=== $n $(readlink -f /sys/class/drm/$(basename $n)/device/driver) $(cat /sys/class/drm/$(basename $n)/device/uevent | head -3 | tr '\n' ' ')"; NODE=$n tests/mobile/run.sh node gallery-empty || true; done
       - name: Pictures
         id: pictures
         run: tests/mobile/run.sh out ${{ inputs.only }}
