@@ -1,0 +1,8 @@
+config SND_SOC_TFA98XX
+	tristate "NXP/Goodix TFA98xx (TFA2) smart amplifiers"
+	depends on SND_SOC
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Speaker amplifiers such as the TFA9872, with their DSP bypassed.
+

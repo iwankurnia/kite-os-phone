@@ -1,0 +1,8 @@
+config VIDEO_S5K3P8SP
+	tristate "Samsung S5K3P8SP 16 MP camera sensor"
+	depends on VIDEO_CAMERA_SENSOR
+	depends on I2C
+	select V4L2_CCI_I2C
+	help
+	  Front camera sensor of the Galaxy A8 (2018).
+

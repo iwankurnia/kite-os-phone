@@ -1,0 +1,7 @@
+config SENSORS_SEC_THERMISTOR
+	tristate "Samsung thermistors with ADC tables"
+	depends on HWMON
+	depends on IIO
+	help
+	  Thermistors read through an ADC and a table in the device tree.
+

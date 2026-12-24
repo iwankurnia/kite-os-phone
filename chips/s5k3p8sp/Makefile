@@ -1,0 +1,1 @@
+obj-$(CONFIG_VIDEO_S5K3P8SP)	+= s5k3p8sp.o

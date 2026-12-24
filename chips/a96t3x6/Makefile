@@ -1,0 +1,1 @@
+obj-$(CONFIG_INPUT_A96T3X6)	+= a96t3x6.o

@@ -1,0 +1,8 @@
+config INPUT_A96T3X6
+	tristate "Abov A96T3X6 grip sensor"
+	depends on I2C
+	depends on INPUT
+	select REGMAP_I2C
+	help
+	  Capacitive grip (SAR) sensor.
+

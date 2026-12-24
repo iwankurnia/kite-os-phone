@@ -1,0 +1,8 @@
+config VIDEO_S5K2P6
+	tristate "Samsung S5K2P6 16 MP camera sensor"
+	depends on VIDEO_CAMERA_SENSOR
+	depends on I2C
+	select V4L2_CCI_I2C
+	help
+	  Rear camera sensor of the Galaxy A8 (2018).
+

@@ -1,0 +1,12 @@
+/out/
+/work/
+*.img
+*.deb
+*.zip
+# never commit: data of one phone, vendor firmware
+/private/
+*.fw
+*.hcf
+*.bin
+*.cnt
+efs*

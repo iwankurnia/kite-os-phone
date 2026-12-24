@@ -1,0 +1,32 @@
+config TYPEC_S2MU004
+	tristate "Samsung S2MU004 USB-C and MUIC"
+	depends on I2C
+	depends on TYPEC
+	depends on USB_ROLE_SWITCH
+	select MFD_CORE
+	select REGMAP_I2C
+	help
+	  USB-C role, cable detection and OTG boost of the S2MU004.
+
+config CHARGER_S2MU004
+	tristate "Samsung S2MU004 charger"
+	depends on I2C
+	depends on POWER_SUPPLY
+	help
+	  Charger block of the S2MU004.
+
+config INPUT_S2MU004_HAPTIC
+	tristate "Samsung S2MU004 haptic motor"
+	depends on I2C
+	depends on INPUT
+	select INPUT_FF_MEMLESS
+	help
+	  LRA motor of the S2MU004 as an input device with FF_RUMBLE.
+
+config LEDS_S2MU004_RGB
+	tristate "Samsung S2MU004 RGB notification LED"
+	depends on LEDS_CLASS_MULTICOLOR
+	depends on TYPEC_S2MU004
+	help
+	  RGB notification light of the S2MU004.
+

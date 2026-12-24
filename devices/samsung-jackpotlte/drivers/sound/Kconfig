@@ -1,0 +1,9 @@
+config SND_SOC_SAMSUNG_JACKPOTLTE
+	tristate "Sound card of the Galaxy A8 (2018)"
+	depends on SND_SOC_SAMSUNG_ABOX
+	depends on I2C
+	select SND_SOC_TFA98XX
+	select SND_SOC_COD3035X
+	help
+	  Speaker, earpiece, headset and microphones of the SM-A530F.
+
