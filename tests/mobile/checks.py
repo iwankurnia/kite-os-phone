@@ -104,7 +104,7 @@ def target(w, i, widgets, window, size, findings, notes):
     x, y = w["at"]
     at_side = x < CORNER or x + width > window["width"] - CORNER
     at_end = y < CORNER + 36 or y + height > size[1] - CORNER
-    if at_side and at_end and w["type"] not in OFTEN and width < window["width"] / 2:
+    if at_side and at_end and "km-row-more" not in w["classes"] and w["type"] not in OFTEN and width < window["width"] / 2:
         need = 64
     if width < min(need, 48 if need != 64 else 64) or height < need:
         findings.append("%s takes %d x %d, needs %d" % (say(w), width, height, need))

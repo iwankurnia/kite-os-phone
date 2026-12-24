@@ -78,7 +78,6 @@ class Sheet:
         body.pack_start(head, False, False, 0)
         if text:
             words = Label(text, "km-sheet-text", lines=12)
-            words.set_selectable(False)
             body.pack_start(words, False, False, 0)
         self.scroller = Scroller()
         self.scroller.set_propagate_natural_height(True)
@@ -113,6 +112,9 @@ class Sheet:
             return self
         self.is_open = True
         self.body.show_all()
+        self.scroller.set_visible(bool(self.column.get_children()))
+        if metrics.text_scale() > metrics.CUT_SCALE + 0.01:
+            add_class(self.body, "km-large")
         frame = self.frame
         if motion.client() is not None or frame is None:
             self.host = _OwnWindow(self)

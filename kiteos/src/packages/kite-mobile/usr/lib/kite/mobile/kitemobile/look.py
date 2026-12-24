@@ -1,5 +1,5 @@
-"""The phone's style sheet, and the one colour that has to be worked out:
-accent-coloured words that read (4.5:1) on a card, on the page and on the
+"""The phone's style sheet, and the colours that depend on the mode; one of them
+is worked out: accent-coloured words that read (4.5:1) on a card, on the page and on the
 soft accent fill, in light and in dark."""
 import os
 
@@ -79,8 +79,11 @@ def follow():
     if None in (accent, page, card):
         return False
     grounds = [page, card, kt.over(accent, 0.14, card), kt.over(accent, 0.14, page)]
-    words = kt.hexc(readable(accent, grounds))
-    if words != _state["colour"]:
-        _state["colour"] = words
-        _state["words"].load_from_data(b"@define-color km_accent_words %s;\n" % words.encode())
+    dark = kt.luminance(page) < 0.18
+    names = {"km_accent_words": kt.hexc(readable(accent, grounds)),
+             "km_raised": "#4b4b4b" if dark else kt.hexc(card),
+             "km_snack": "#ededed" if dark else "#2e2e2e", "km_on_snack": "#1b1b1b" if dark else "#ffffff"}
+    if names != _state["colour"]:
+        _state["colour"] = names
+        _state["words"].load_from_data("".join("@define-color %s %s;\n" % n for n in names.items()).encode())
     return False

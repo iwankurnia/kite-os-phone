@@ -82,7 +82,7 @@ class Session:
         self.env.pop("WAYLAND_DISPLAY", None)
         self.children = []
         config = os.path.join(self.dir, "wayfire.ini")
-        plugins = os.environ.get("WAYFIRE_PLUGINS", "place ipc ipc-rules stipc wm-actions input-method-v1")
+        plugins = os.environ.get("WAYFIRE_PLUGINS", "place grid ipc ipc-rules stipc wm-actions input-method-v1")
         with open(config, "w", encoding="utf-8") as f:
             f.write("[core]\nplugins = %s\nxwayland = false\npreferred_decoration_mode = client\n"
                     "[input]\ncursor_theme = none\n[place]\nmode = maximize\n"
@@ -97,6 +97,7 @@ class Session:
         self.env["WAYLAND_DISPLAY"] = "wayland-1"
         self.ipc = socket.socket(socket.AF_UNIX)
         self.ipc.connect(run + "/wayfire.sock")
+        self.tap(1, 1)                          # after a finger the pointer is hidden, as on the phone
 
     def start(self, command, **env):
         child = subprocess.Popen(command, env=dict(self.env, **env), stdout=self.log, stderr=subprocess.STDOUT,
@@ -177,6 +178,7 @@ class Session:
         return App(self, command)
 
     def close(self):
+        self.ipc.close()
         for child in reversed(self.children):
             if child.poll() is None:
                 try:
@@ -323,6 +325,8 @@ def shoot(screen, out):
                 time.sleep(0.15)
                 session.picture(path)
                 tree = app.tree()
+                with open(os.path.join(out, "tree", "%s-%s.json" % (screen["name"], variant)), "w", encoding="utf-8") as f:
+                    json.dump(tree, f)
                 entry["findings"], entry["notes"] = checks.look(tree, path, SCALE, [v // SCALE for v in size], variant,
                                                                 screen["allow"])
             except Exception as e:                  # the next variant may still tell something
@@ -401,7 +405,7 @@ def report(results, out):
 
 def main():
     out = os.path.abspath(sys.argv[1])
-    os.makedirs(out, exist_ok=True)
+    os.makedirs(os.path.join(out, "tree"), exist_ok=True)
     screens = read_screens(sys.argv[2:])
     with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
         results = list(pool.map(lambda s: shoot(s, out), screens))

@@ -332,7 +332,7 @@ class Row(Gtk.ListBoxRow):
             box.pack_end(more, False, False, 0)
             on_long_press(self, menu)
         elif (chevron is None and acts and (control is None or choice is not None)) or chevron:
-            box.pack_end(add_class(icon_image("go-next-symbolic", 16), "km-chevron"), False, False, 0)
+            box.pack_end(add_class(icon_image("pan-end-symbolic", 16), "km-chevron"), False, False, 0)
         self.set_activatable(acts)
         self.set_can_focus(acts)
         set_name(self, ", ".join(t for t in (title, value or None, subtitle) if t))
@@ -629,9 +629,9 @@ class _Choice:
         self.buttons, self.labels = {}, {}
         self._busy = False
 
-    def _button(self, item, *classes):
+    def _button(self, item, *classes, whole=False):
         button = Gtk.ToggleButton()
-        label = Label(item[1], xalign=0.5)
+        label = Gtk.Label(label=item[1]) if whole else Label(item[1], xalign=0.5)
         if len(item) > 2 and item[2]:
             box = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
             box.pack_start(icon_image(item[2], 18), False, False, 0)
@@ -680,7 +680,7 @@ class TabPill(Gtk.Box, _Choice):
         super().__init__()
         self._setup(items, active, on_change)
         self.on_again = on_again
-        add_class(self, "km-tabs")
+        add_class(self, "km-tabs", "km-tight" if len(self.items) > 3 else None)
         self.set_halign(Gtk.Align.CENTER)
         self.set_valign(Gtk.Align.END)
         for item in self.items:
@@ -762,7 +762,7 @@ class Chips(Gtk.ScrolledWindow, _Choice):
         add_class(self, "km-chips")
         line = Gtk.Box(spacing=8)
         for item in self.items:
-            line.pack_start(self._button(item, "km-chip"), False, False, 0)
+            line.pack_start(self._button(item, "km-chip", whole=True), False, False, 0)
         self.add(line)
         self.set_active_id(self.active)
         if name:
