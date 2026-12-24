@@ -31,7 +31,8 @@ All in the box "ABOX", a Cortex-A7 with its own firmware (`calliope_*.bin`). Lin
 | Amplifier | `chips/tfa98xx/` |
 
 Android's files for this phone are in `exynos7885-dev/proprietary_vendor_samsung_jackpotlte` (lineage-18.1):
-`mixer_paths.xml`, `mixer_gains.xml`, `Tfa9872.cnt`. They stay out of this repository.
+`mixer_paths.xml`, `mixer_gains.xml`, `Tfa9872.cnt`. They state no licence and stay out of this repository; what is
+used from them are single values, named with their source.
 
 ## What works how
 

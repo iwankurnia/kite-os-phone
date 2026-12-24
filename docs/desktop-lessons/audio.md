@@ -35,8 +35,8 @@ Checked against kite-os on 24 December 2026. Best first.
   `kite-speaker`, which then drops `makeup` and the lifts and keeps high pass and limit. Risk: a false alarm makes good
   speakers quieter, so match exact driver messages only.
 - **How to check:** on a laptop with such an amplifier, move its firmware file away and restart: the message appears and
-  `kite-speaker status` shows the plain profile. Put it back: as before. Whether one of the owner's machines has such an
-  amplifier was not checked.
+  `kite-speaker status` shows the plain profile. Put it back: as before. First find out
+  which test machine has such an amplifier.
 
 ## 3. Offer the charge limit when the battery has aged
 
