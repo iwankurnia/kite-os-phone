@@ -11,7 +11,8 @@ restarted the laptop.
 - Goal: all hardware working, smooth for daily use, low memory use, excellent battery life. Where a Linux service
   does not do the job, write our own. Modular, so that the next phone is easy.
 - Commit, push and merge without asking **in this repository only**. kite-os keeps review-before-commit.
-- This repository is private. No public release without the owner's word.
+- This repository is public since 24 December 2026 (the owner's choice, for free builds). No release (a published
+  image) without the owner's word.
 - The phone is to hand and may be wiped. Ask the owner for anything physical.
 - The owner uses the laptop meanwhile: no kernel compiles, containers or VMs there. Build in GitHub Actions.
 - Use several sub-agents (Opus or lower) and fix every bug found on the way.
