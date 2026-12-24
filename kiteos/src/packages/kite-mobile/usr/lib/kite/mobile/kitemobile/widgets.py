@@ -1130,7 +1130,6 @@ class Field(Gtk.Box):
             self.entry.set_input_purpose(getattr(Gtk.InputPurpose, purpose.upper()))
             if purpose in ("password", "pin"):
                 self.entry.set_visibility(False)
-                self.entry.set_input_hints(Gtk.InputHints.PRIVATE)
                 self._eye()
         else:
             self.entry.set_input_hints(Gtk.InputHints.UPPERCASE_SENTENCES)

@@ -28,7 +28,9 @@ class Phone:
         self.session = Session()
         self.session.settings("light", 1.0)
         if xwayland:
-            self.session.env["DISPLAY"] = self.session.call("stipc/get_display")["xwayland"]
+            answer = self.session.call("stipc/get_display")
+            print("     displays: %s" % answer, flush=True)
+            self.session.env["DISPLAY"] = str(answer.get("xwayland"))
         self.session.env["KITE_KEYBOARD_LOG"] = "1"
         self.session.keyboard()
 
@@ -78,7 +80,8 @@ class Phone:
     def end(self):
         text = self.session.log_text()
         self.session.close()
-        print("     " + "\n     ".join(line[22:] for line in text.splitlines() if line.startswith("kite-mobile-keyboard: "))[-3000:],
+        print("     " + "\n     ".join(line[-160:] for line in text.splitlines() if line.startswith("kite-mobile-keyboard: ") or
+                                       "text_input" in line)[-3000:],
               flush=True)
         if "Traceback" in text:
             check("%s: an exception" % self.name, False, text[text.index("Traceback"):][:1800])
@@ -223,6 +226,10 @@ def main():
     toolkit(out, "GTK 3", "python3", program, "gtk3")
     toolkit(out, "GTK 4", "python3", program, "gtk4", GSK_RENDERER="cairo")
     toolkit(out, "Qt 6", "python3", program, "qt6", QT_QPA_PLATFORM="wayland")
+    toolkit(out, "Qt 6 v3", "python3", program, "qt6", QT_QPA_PLATFORM="wayland",
+            QT_WAYLAND_TEXT_INPUT_PROTOCOL="zwp_text_input_manager_v3")
+    toolkit(out, "Qt 6 v1", "python3", program, "qt6", QT_QPA_PLATFORM="wayland",
+            QT_WAYLAND_TEXT_INPUT_PROTOCOL="zwp_text_input_manager_v1", WAYLAND_DEBUG="client")
     x11(out)
     terminal(out)
     print("%d checks, %d failed" % (len(results), results.count(False)))

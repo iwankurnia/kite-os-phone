@@ -182,14 +182,15 @@ class Keys(Gtk.DrawingArea):
         box = (x, y, w, h)
         if key.kind == K.CHAR:
             big = 24 if self.page == K.PAD else 22
-            self._words(cr, key.types(self.shift.on), box, big, words)
-            if key.more and key.more[0].isdigit():
-                self._words(cr, key.more[0], (x, y + 2, w - 4, h), 12, (*ink[:3], 0.62), at=(1.0, 0.0))
+            digit = bool(key.more) and key.more[0].isdigit()
+            self._words(cr, key.types(self.shift.on), (x, y + (metrics.HAIR if digit else 0), w, h), big, words)
+            if digit:                               # over the letter, in the corner
+                self._words(cr, key.more[0], (x, y, w - 3, h), 12, (*ink[:3], 0.62), at=(1.0, 0.0))
         elif key.kind in (K.SHIFT, K.BACK):
             name = SYMBOLS["locked"] if key.kind == K.SHIFT and self.shift.state == K.Shift.LOCKED else SYMBOLS[key.kind]
             self._icon(cr, name, box, metrics.ICON, words)
         elif key.kind == K.ENTER:
-            if self.action:
+            if self.action and len(self.action) <= 6:
                 self._words(cr, self.action, box, 14, words, Pango.Weight.MEDIUM)
             else:
                 self._icon(cr, SYMBOLS[K.ENTER], box, metrics.ICON, words)

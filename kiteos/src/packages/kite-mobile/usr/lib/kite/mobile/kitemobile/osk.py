@@ -179,6 +179,14 @@ class Keyboard:
         if self.wish.field and now - self.entered < 0.3:        # the field was quicker than the news of the tap
             self.show_or_hide(self.wish.enter(now))
 
+    def field_tapped(self):
+        """The tap was on the field that has the focus already."""
+        tell("tap on the field")
+        if self.wish.field and not self.gone:
+            now = time.monotonic()
+            self.wish.tap(now)
+            self.show_or_hide(self.wish.enter(now))
+
     # -- the bus
     def serve(self):
         def call(_connection, _sender, _path, _interface, method, parameters, invocation):
@@ -254,9 +262,13 @@ def listen(board):
     keep = []
     try:
         wf.call("kite-keyboard/state")
-        keep.append(wf.Watch(lambda event: event.get("event") == "kite-keyboard/tap" and
-                             board.tapped(event.get("x11", False)),
-                             method="kite-keyboard/taps"))
+
+        def heard(event):
+            if event.get("event") == "kite-keyboard/tap":
+                board.tapped(event.get("x11", False))
+            elif event.get("event") == "kite-keyboard/field-tap":
+                board.field_tapped()
+        keep.append(wf.Watch(heard, method="kite-keyboard/taps"))
         board.wish.taps = True
     except Exception as e:                              # a compositor without it: every field opens the keyboard
         log("no taps (%s)" % e)

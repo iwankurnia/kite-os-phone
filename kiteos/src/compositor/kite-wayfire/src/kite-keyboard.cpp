@@ -22,6 +22,10 @@
 //                        phone's keyboard opens for a field that was tapped,
 //                        not for one a page put the focus into. Not on
 //                        layer-shell surfaces (its own keys, the shell).
+//                        A moment later "kite-keyboard/field-tap" follows when
+//                        the text cursor stands where the tap was: the field
+//                        that was tapped had the focus before, so the input
+//                        method hears nothing new, and the keyboard comes again.
 //
 // Cost: one wl_listener per keyboard on its modifiers and keymap events
 // (wlroots emits them on modifier keys too; the plug-in only compares two
@@ -79,6 +83,7 @@ class kite_keyboard_t : public wf::plugin_interface_t
         keyboards.clear();
         watchers.clear();
         tap_watchers.clear();
+        after.disconnect();
         listen_for_taps();
     }
 
@@ -298,7 +303,10 @@ class kite_keyboard_t : public wf::plugin_interface_t
     static constexpr uint32_t TAP_MS = 500;
     static constexpr double TAP_PX   = 12;
     std::set<wf::ipc::client_interface_t*> tap_watchers;
+    static constexpr int AFTER_MS     = 90;  // the app has moved its text cursor by then
+    static constexpr double CURSOR_PX = 20;
     std::set<int> down;
+    wf::wl_timer<false> after;
     int finger = -1;            // the one that may be a tap, -1: none
     uint32_t since = 0;
     wf::pointf_t from{0, 0};
@@ -377,11 +385,61 @@ class kite_keyboard_t : public wf::plugin_interface_t
         event["y"]     = from.y;
         auto surface   = view->get_wlr_surface();
         event["x11"]   = surface && (wlr_xwayland_surface_try_from_wlr_surface(surface) != nullptr);
+        tell_taps(event);
+        after.set_timeout(AFTER_MS, [this, at = from] ()
+        {
+            if (cursor_at(at))
+            {
+                nlohmann::json event;
+                event["event"] = "kite-keyboard/field-tap";
+                tell_taps(event);
+            }
+        });
+    };
+
+    void tell_taps(const nlohmann::json& event)
+    {
         for (auto c : tap_watchers)
         {
             c->send_json(event);
         }
-    };
+    }
+
+    // The text cursor of the field with the focus (text-input-v3) is on the line at AT.
+    bool cursor_at(wf::pointf_t at)
+    {
+        auto manager = wf::get_core().protocols.text_input;
+        if (!manager)
+        {
+            return false;
+        }
+
+        wlr_text_input_v3 *input;
+        wl_list_for_each(input, &manager->text_inputs, link)
+        {
+            if (!input->current_enabled || !input->focused_surface ||
+                (input->current.cursor_rectangle.height <= 0))
+            {
+                continue;
+            }
+
+            auto view = wf::wl_surface_to_wayfire_view(input->focused_surface->resource);
+            if (!view)
+            {
+                continue;
+            }
+
+            auto where = view->get_surface_root_node()->to_global({0, 0});
+            const auto& box = input->current.cursor_rectangle;
+            const double top = where.y + box.y, foot = top + box.height;
+            if ((at.y > top - CURSOR_PX) && (at.y < foot + CURSOR_PX))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     wf::signal::connection_t<wf::input_device_added_signal> on_device_added =
         [this] (wf::input_device_added_signal *ev)

@@ -456,7 +456,7 @@ def ask_text(parent, title, text=None, value="", ok="OK", placeholder=None, pass
             return buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
     else:
         from .widgets import Field
-        field = Field("", value or "", placeholder, "password" if password else purpose, enter=ok[:8])
+        field = Field("", value or "", placeholder, "password" if password else purpose, enter=ok if len(ok) <= 6 else "Done")
         field.name_label.set_no_show_all(True)
         entry, focus, read = field, field.entry, field.get_text
         focus.connect("activate", lambda *_: sheet.close(read()))

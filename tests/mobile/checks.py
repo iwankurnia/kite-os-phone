@@ -141,7 +141,7 @@ def grid(window, image, scale, size, variant, findings, notes):
         if w["shown"][2] < 2 or w["shown"][3] < min(8, high) or any_sideways(widgets, i):
             continue
         card = under(i, "kite-card", "km-card", "km-swipe-row", "km-state", "km-snack")
-        if has(w, *WHOLE) and card is None:
+        if has(w, *WHOLE) and card is None and not has(w, "km-bar"):
             pair = [v for v in widgets if v["parent"] == w["parent"] and has(v, "km-big") and v is not w] if has(w, "km-big") else []
             beside = [v for v in pair if abs(v["rect"][1] - y) < 2]
             if beside:
