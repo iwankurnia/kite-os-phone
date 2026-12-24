@@ -1,0 +1,119 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] misc: scsc_bt: bounds and a lock in what comes from the radio
+
+- An IQ report with more than 82 samples ran over its static buffer, a
+  disconnect event with a handle above 0xfff over the table of connections.
+- The A2DP detection, which reads the L2CAP and AVDTP signalling of the other
+  side, let go of its lock for each entry of a "discover" response. If the
+  connection was reset meanwhile, it and its caller went on with freed memory.
+  Keep the lock and allocate without sleeping. The sink flag was read after the
+  unlock, too.
+
+---
+diff --git a/drivers/misc/samsung/scsc_bt/scsc_avdtp_detect.c b/drivers/misc/samsung/scsc_bt/scsc_avdtp_detect.c
+index a6e49fe..be11ff0 100644
+--- a/drivers/misc/samsung/scsc_bt/scsc_avdtp_detect.c
++++ b/drivers/misc/samsung/scsc_bt/scsc_avdtp_detect.c
+@@ -443,15 +443,13 @@ static void scsc_avdtp_detect_check_discover_for_snk_seids(uint16_t hci_connecti
+ 		if ((is_tx && HCI_L2CAP_CONF_TSEP(data, i) == HCI_L2CAP_CONF_TSEP_SNK) ||
+ 			(!is_tx && HCI_L2CAP_CONF_TSEP(data, i) == HCI_L2CAP_CONF_TSEP_SRC)) {
+ 
+-			if (avdtp_hci)
+-				spin_unlock(&avdtp_hci->lock);
+-
+-			seid = kmalloc(sizeof(struct scsc_bt_avdtp_detect_snk_seid), GFP_KERNEL);
+-
+-			avdtp_hci = scsc_avdtp_detect_find_or_create_hci_connection(hci_connection_handle,
+-											false);
++			/*
++			 * Keep the lock: without it the connection can be freed
++			 * meanwhile, and the caller goes on using it.
++			 */
++			seid = kmalloc(sizeof(struct scsc_bt_avdtp_detect_snk_seid), GFP_ATOMIC);
+ 
+-			if (avdtp_hci && seid) {
++			if (seid) {
+ 				memset(seid, 0, sizeof(struct scsc_bt_avdtp_detect_snk_seid));
+ 				seid->seid = HCI_L2CAP_CONF_SEID(data, i);
+ 				SCSC_TAG_DEBUG(BT_H4, "Storing seid=%u as candidate for SINK, aclid: 0x%04X\n",
+@@ -467,8 +465,7 @@ static void scsc_avdtp_detect_check_discover_for_snk_seids(uint16_t hci_connecti
+ 						seid->next = avdtp_hci->tsep_detect.remote_snk_seids;
+ 					avdtp_hci->tsep_detect.remote_snk_seids = seid;
+ 				}
+-			} else
+-				kfree(seid);
++			}
+ 		}
+ 	}
+ }
+@@ -625,7 +622,8 @@ void scsc_avdtp_detect_rxtx(u16 hci_connection_handle, const unsigned char *data
+ 		if (bt_service.bsmhcp_protocol->header.firmware_features & BSMHCP_FEATURE_AVDTP_TRANSFER_RING) {
+ 			uint32_t flags = 0;
+ 
+-			if (avdtp_hci && avdtp_hci->tsep_detect.tsep == BT_AVDTP_TSEP_SNK)
++			/* not from avdtp_hci: it is unlocked by now and may be gone */
++			if (is_sink)
+ 				flags |= AVDTP_SNK_FLAG_TD_MASK;
+ 			if (avdtp_open)
+ 				flags |= AVDTP_OPEN_FLAG_TD_MASK;
+diff --git a/drivers/misc/samsung/scsc_bt/scsc_shm.c b/drivers/misc/samsung/scsc_bt/scsc_shm.c
+index 602e14c..0fc923f 100755
+--- a/drivers/misc/samsung/scsc_bt/scsc_shm.c
++++ b/drivers/misc/samsung/scsc_bt/scsc_shm.c
+@@ -845,6 +845,8 @@ static ssize_t scsc_bt_shm_h4_read_iq_report_evt(char *buf, size_t len)
+ 		u32 index = 0;
+ 		u32 j = 0;
+ 		u32 i;
++		/* read once; the event has room for this many */
++		u8 sample_count = min_t(u8, READ_ONCE(td->sample_count), HCI_IQ_REPORTING_MAX_NUM_SAMPLES);
+ 
+ 		if (!bt_service.iq_reports_enabled)
+ 		{
+@@ -879,17 +881,17 @@ static ssize_t scsc_bt_shm_h4_read_iq_report_evt(char *buf, size_t len)
+ 			h4_iq_report_evt[index++] = td->cte_type;
+ 			h4_iq_report_evt[index++] = td->slot_durations;
+ 			h4_iq_report_evt[index++] = td->packet_status;
+-			h4_iq_report_evt[index++] = td->sample_count;
++			h4_iq_report_evt[index++] = sample_count;
+ 
+ 			/* Total length of hci event */
+-			h4_iq_report_evt_len = index + (2 * td->sample_count);
++			h4_iq_report_evt_len = index + (2 * sample_count);
+ 
+ 			/* Total length of hci event parameters */
+ 			h4_iq_report_evt[2] = h4_iq_report_evt_len - 3;
+ 
+-			for (i = 0; i < td->sample_count; i++) {
++			for (i = 0; i < sample_count; i++) {
+ 				h4_iq_report_evt[index + i] = td->data[j++];
+-				h4_iq_report_evt[(index + td->sample_count) + i] = td->data[j++];
++				h4_iq_report_evt[(index + sample_count) + i] = td->data[j++];
+ 			}
+ 
+ 			bt_service.read_operation = BT_READ_OP_IQ_REPORT;
+@@ -952,6 +954,13 @@ static ssize_t scsc_bt_shm_h4_read_hci_evt(char *buf, size_t len)
+ 
+ 			/* A disconnection event has been detected by the firmware */
+ 		} else if (td->event_type == BSMHCP_EVENT_TYPE_DISCONNECTED) {
++			if (td->hci_connection_handle >= SCSC_BT_CONNECTION_INFO_MAX) {
++				SCSC_TAG_ERR(BT_H4, "connection handle is beyond max (hci_connection_handle=0x%03x)\n",
++					     td->hci_connection_handle);
++				atomic_inc(&bt_service.error_count);
++				break;
++			}
++
+ 			SCSC_TAG_DEBUG(BT_H4, "disconnected (hci_connection_handle=0x%03x, state=%u)\n",
+ 				       td->hci_connection_handle, bt_service.connection_handle_list[td->hci_connection_handle].state);
+ 
+@@ -1171,7 +1180,9 @@ ssize_t scsc_bt_shm_h4_queue_sync_helper(char *buf, size_t len)
+ 		while (mailbox_hci_evt_read != bt_service.mailbox_hci_evt_write) {
+ 			struct BSMHCP_TD_HCI_EVT *td = &bt_service.bsmhcp_protocol->hci_evt_transfer_ring[mailbox_hci_evt_read];
+ 
+-			if (td->event_type & BSMHCP_EVENT_TYPE_CONNECTED && acl_td->hci_connection_handle == td->hci_connection_handle) {
++			if (td->event_type & BSMHCP_EVENT_TYPE_CONNECTED &&
++			    td->hci_connection_handle < SCSC_BT_CONNECTION_INFO_MAX &&
++			    acl_td->hci_connection_handle == td->hci_connection_handle) {
+ 				/* Update the connection table to mark it as active */
+ 				bt_service.connection_handle_list[td->hci_connection_handle].state = CONNECTION_ACTIVE;
+ 				bt_service.connection_handle_list[td->hci_connection_handle].length = 0;
