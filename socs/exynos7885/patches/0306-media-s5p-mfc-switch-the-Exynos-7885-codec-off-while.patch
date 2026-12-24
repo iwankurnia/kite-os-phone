@@ -1,0 +1,281 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] media: s5p-mfc: switch the Exynos 7885 codec off while
+ nothing plays
+
+The block had power for as long as a player kept the device open, paused or
+not. With idle_ms set, the firmware goes to sleep after that long without
+work and the power domain goes down; the next buffer brings both back, with
+the same commands as a system sleep. Off by default until the phone has
+shown that the firmware survives it.
+---
+ .../media/platform/samsung/s5p-mfc/s5p_mfc.c  | 129 +++++++++++++++++-
+ .../platform/samsung/s5p-mfc/s5p_mfc_common.h |  11 ++
+ .../platform/samsung/s5p-mfc/s5p_mfc_opr_v6.c |   6 +
+ 3 files changed, 139 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc.c b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc.c
+index 9570fab..2a3b528 100644
+--- a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc.c
++++ b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc.c
+@@ -44,6 +44,10 @@ static char *mfc_mem_size;
+ module_param_named(mem, mfc_mem_size, charp, 0644);
+ MODULE_PARM_DESC(mem, "Preallocated memory size for the firmware and context buffers");
+ 
++static unsigned int mfc_idle_ms;
++module_param_named(idle_ms, mfc_idle_ms, uint, 0644);
++MODULE_PARM_DESC(idle_ms, "Switch the MFC off after so many ms without work, e.g. while a player is paused; 0: only when closed (v11 only)");
++
+ /* Helper functions for interrupt processing */
+ 
+ /* Remove from hw execution round robin */
+@@ -242,10 +246,103 @@ static void s5p_mfc_watchdog_worker(struct work_struct *work)
+ 			mfc_err("Failed to reinit FW\n");
+ 	}
+ unlock:
++	/* One restart for each time out, also when it did not help */
++	atomic_set(&dev->watchdog_cnt, 0);
+ 	if (mutex_locked)
+ 		mutex_unlock(&dev->mfc_mutex);
+ }
+ 
++/*
++ * The firmware does not answer: let the watchdog restart it now. If it cannot
++ * (an ioctl is waiting with the mutex held), its timer tries again.
++ */
++static void s5p_mfc_restart(struct s5p_mfc_dev *dev)
++{
++	set_bit(0, &dev->hw_lock);
++	atomic_set(&dev->watchdog_cnt, MFC_WATCHDOG_CNT);
++	schedule_work(&dev->watchdog_work);
++}
++
++/* Nothing to do for now. Called from any context */
++void s5p_mfc_idle_arm(struct s5p_mfc_dev *dev)
++{
++	unsigned int ms = READ_ONCE(mfc_idle_ms);
++
++	if (ms && dev->idle_wq)
++		mod_delayed_work(dev->idle_wq, &dev->idle_work, msecs_to_jiffies(ms));
++}
++
++static void s5p_mfc_idle_worker(struct work_struct *work)
++{
++	struct s5p_mfc_dev *dev = container_of(to_delayed_work(work),
++					       struct s5p_mfc_dev, idle_work);
++	bool failed = false;
++
++	/*
++	 * Holding the mutex keeps out every ioctl that could start work. Do
++	 * not wait for it: its holder may wait for wake_work, which comes
++	 * after us.
++	 */
++	if (!mutex_trylock(&dev->mfc_mutex)) {
++		s5p_mfc_idle_arm(dev);
++		return;
++	}
++	if (!dev->num_inst || !dev->powered || dev->asleep)
++		goto unlock;
++	/* Busy again: the end of that work arms us anew */
++	if (test_and_set_bit(0, &dev->hw_lock))
++		goto unlock;
++	if (READ_ONCE(dev->ctx_work_bits)) {
++		clear_bit(0, &dev->hw_lock);
++		s5p_mfc_hw_call(dev->mfc_ops, try_run, dev);
++		goto unlock;
++	}
++
++	/* The answer to the sleep command releases hw_lock */
++	if (s5p_mfc_sleep(dev)) {
++		failed = true;
++		goto unlock;
++	}
++	WRITE_ONCE(dev->asleep, true);
++	s5p_mfc_power_off(dev);
++	mfc_debug(1, "Asleep\n");
++unlock:
++	mutex_unlock(&dev->mfc_mutex);
++	if (failed)
++		s5p_mfc_restart(dev);
++}
++
++/* Without the mutex: whoever waits for the result may hold it */
++static void s5p_mfc_wake_worker(struct work_struct *work)
++{
++	struct s5p_mfc_dev *dev = container_of(work, struct s5p_mfc_dev, wake_work);
++	int ret;
++
++	if (dev->asleep) {
++		ret = s5p_mfc_power_on(dev);
++		if (!ret)
++			ret = s5p_mfc_wakeup(dev);
++		WRITE_ONCE(dev->asleep, false);
++		if (ret) {
++			mfc_err("Failed to wake up (%d)\n", ret);
++			s5p_mfc_restart(dev);
++			return;
++		}
++		mfc_debug(1, "Awake\n");
++	}
++	s5p_mfc_hw_call(dev->mfc_ops, try_run, dev);
++}
++
++/* The last instance is going: no more switching. Called with the mutex held */
++static void s5p_mfc_idle_stop(struct s5p_mfc_dev *dev)
++{
++	if (!dev->idle_wq)
++		return;
++	cancel_delayed_work_sync(&dev->idle_work);
++	cancel_work_sync(&dev->wake_work);
++	WRITE_ONCE(dev->asleep, false);
++}
++
+ static void s5p_mfc_handle_frame_all_extracted(struct s5p_mfc_ctx *ctx)
+ {
+ 	struct s5p_mfc_buf *dst_buf;
+@@ -1093,8 +1190,10 @@ static int s5p_mfc_open(struct file *file)
+ 	return ret;
+ 	/* Deinit when failure occurred */
+ err_queue_init:
+-	if (dev->num_inst == 1)
++	if (dev->num_inst == 1) {
++		s5p_mfc_idle_stop(dev);
+ 		s5p_mfc_deinit_hw(dev);
++	}
+ err_init_hw:
+ err_load_fw:
+ 	if (dev->num_inst == 1) {
+@@ -1149,6 +1248,7 @@ static int s5p_mfc_release(struct file *file)
+ 		dev->num_inst--;
+ 		if (dev->num_inst == 0) {
+ 			mfc_debug(2, "Last instance\n");
++			s5p_mfc_idle_stop(dev);
+ 			s5p_mfc_deinit_hw(dev);
+ 			timer_delete_sync(&dev->watchdog_timer);
+ 			s5p_mfc_clock_off(dev);
+@@ -1538,6 +1638,18 @@ static int s5p_mfc_probe(struct platform_device *pdev)
+ 	atomic_set(&dev->watchdog_cnt, 0);
+ 	timer_setup(&dev->watchdog_timer, s5p_mfc_watchdog, 0);
+ 
++	INIT_DELAYED_WORK(&dev->idle_work, s5p_mfc_idle_worker);
++	INIT_WORK(&dev->wake_work, s5p_mfc_wake_worker);
++	if (IS_MFCV11(dev)) {
++		/* Freezable: a system sleep finds the block either on or off */
++		dev->idle_wq = devm_alloc_ordered_workqueue(&pdev->dev, "s5p-mfc-idle",
++							    WQ_FREEZABLE);
++		if (!dev->idle_wq) {
++			ret = -ENOMEM;
++			goto err_v4l2_dev_reg;
++		}
++	}
++
+ 	ret = v4l2_device_register(&pdev->dev, &dev->v4l2_dev);
+ 	if (ret)
+ 		goto err_v4l2_dev_reg;
+@@ -1657,6 +1769,10 @@ static void s5p_mfc_remove(struct platform_device *pdev)
+ 
+ 	timer_shutdown_sync(&dev->watchdog_timer);
+ 	cancel_work_sync(&dev->watchdog_work);
++	if (dev->idle_wq) {
++		cancel_delayed_work_sync(&dev->idle_work);
++		cancel_work_sync(&dev->wake_work);
++	}
+ 
+ 	video_unregister_device(dev->vfd_enc);
+ 	video_unregister_device(dev->vfd_dec);
+@@ -1673,7 +1789,7 @@ static int s5p_mfc_suspend(struct device *dev)
+ 	struct s5p_mfc_dev *m_dev = dev_get_drvdata(dev);
+ 	int ret;
+ 
+-	if (m_dev->num_inst == 0)
++	if (m_dev->num_inst == 0 || !m_dev->powered)
+ 		return 0;
+ 
+ 	if (test_and_set_bit(0, &m_dev->enter_suspend) != 0) {
+@@ -1702,10 +1818,9 @@ static int s5p_mfc_suspend(struct device *dev)
+ 		clear_bit(0, &m_dev->enter_suspend);
+ 		/*
+ 		 * The firmware does not answer. Refuse this once and restart
+-		 * it, or the phone would never sleep again. hw_lock stays
+-		 * taken until the worker is done.
++		 * it, or the phone would never sleep again.
+ 		 */
+-		schedule_work(&m_dev->watchdog_work);
++		s5p_mfc_restart(m_dev);
+ 	}
+ 	return ret;
+ }
+@@ -1715,11 +1830,11 @@ static int s5p_mfc_resume(struct device *dev)
+ 	struct s5p_mfc_dev *m_dev = dev_get_drvdata(dev);
+ 	int ret;
+ 
+-	if (m_dev->num_inst == 0)
++	if (m_dev->num_inst == 0 || !m_dev->powered)
+ 		return 0;
+ 	ret = s5p_mfc_wakeup(m_dev);
+ 	if (ret) {
+-		schedule_work(&m_dev->watchdog_work);
++		s5p_mfc_restart(m_dev);
+ 		return ret;
+ 	}
+ 	/* Buffers queued before the sleep: nobody else would start them */
+diff --git a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_common.h b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_common.h
+index 838c9d0..071656a 100644
+--- a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_common.h
++++ b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_common.h
+@@ -308,6 +308,10 @@ struct s5p_mfc_priv_buf {
+  *			copied into fw_buf
+  * @risc_on:		flag indicates RISC is on or off
+  * @powered:		flag indicates that power and clocks are on
++ * @idle_wq:		runs idle_work and wake_work, one at a time
++ * @idle_work:		puts the firmware to sleep and switches the power off
++ * @wake_work:		undoes that when there is something to do
++ * @asleep:		flag indicates that idle_work has done so
+  *
+  */
+ struct s5p_mfc_dev {
+@@ -356,6 +360,12 @@ struct s5p_mfc_dev {
+ 	bool fw_get_done;
+ 	bool risc_on; /* indicates if RISC is on or off */
+ 	bool powered; /* the registers can be used */
++
++	/* Power down between frames that are far apart (v11, idle_ms) */
++	struct workqueue_struct *idle_wq;
++	struct delayed_work idle_work;
++	struct work_struct wake_work;
++	bool asleep; /* powered down with open instances */
+ };
+ 
+ /*
+@@ -796,6 +806,7 @@ void set_work_bit(struct s5p_mfc_ctx *ctx);
+ void clear_work_bit_irqsave(struct s5p_mfc_ctx *ctx);
+ void set_work_bit_irqsave(struct s5p_mfc_ctx *ctx);
+ int s5p_mfc_get_new_ctx(struct s5p_mfc_dev *dev);
++void s5p_mfc_idle_arm(struct s5p_mfc_dev *dev);
+ void s5p_mfc_cleanup_queue(struct list_head *lh, struct vb2_queue *vq);
+ 
+ #define HAS_PORTNUM(dev)	(dev ? (dev->variant ? \
+diff --git a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_opr_v6.c b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_opr_v6.c
+index f120645..eb10397 100644
+--- a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_opr_v6.c
++++ b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_opr_v6.c
+@@ -2195,6 +2195,11 @@ static void s5p_mfc_try_run_v6(struct s5p_mfc_dev *dev)
+ 
+ 	mfc_debug(1, "Try run dev: %p\n", dev);
+ 
++	if (READ_ONCE(dev->asleep)) {
++		if (READ_ONCE(dev->ctx_work_bits))
++			queue_work(dev->idle_wq, &dev->wake_work);
++		return;
++	}
+ 	if (!dev->powered)
+ 		return;
+ 
+@@ -2215,6 +2220,7 @@ static void s5p_mfc_try_run_v6(struct s5p_mfc_dev *dev)
+ 		}
+ 
+ 		mfc_debug(1, "No ctx is scheduled to be run.\n");
++		s5p_mfc_idle_arm(dev);
+ 		return;
+ 	}
+ 

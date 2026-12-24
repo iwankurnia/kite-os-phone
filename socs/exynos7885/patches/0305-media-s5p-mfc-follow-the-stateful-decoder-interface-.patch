@@ -1,0 +1,143 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] media: s5p-mfc: follow the stateful decoder interface more
+ closely
+
+- Announce the first format with V4L2_EVENT_SOURCE_CHANGE. The driver
+  accepts a subscription and sets V4L2_FMT_FLAG_DYN_RESOLUTION, and current
+  GStreamer (gst_v4l2_video_dec_wait_for_src_ch) then waits for the event
+  before it asks for the capture format: playback never started.
+- V4L2_DEC_CMD_START and TRY_DECODER_CMD.
+- Forget the end-of-stream mark when a buffer is queued again. After a seek
+  or a second playback the stream ended at whichever buffer had carried it.
+- End of stream is not an error message.
+---
+ .../media/platform/samsung/s5p-mfc/s5p_mfc.c  | 14 +++++++
+ .../platform/samsung/s5p-mfc/s5p_mfc_dec.c    | 37 +++++++++++++++++--
+ 2 files changed, 47 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc.c b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc.c
+index 48895f5..9570fab 100644
+--- a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc.c
++++ b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc.c
+@@ -628,11 +628,17 @@ static void s5p_mfc_dec_keep_first_frame(struct s5p_mfc_ctx *ctx)
+ static void s5p_mfc_handle_seq_done(struct s5p_mfc_ctx *ctx,
+ 				 unsigned int reason, unsigned int err)
+ {
++	static const struct v4l2_event ev_src_ch = {
++		.type = V4L2_EVENT_SOURCE_CHANGE,
++		.u.src_change.changes = V4L2_EVENT_SRC_CH_RESOLUTION,
++	};
+ 	struct s5p_mfc_dev *dev;
++	bool first;
+ 
+ 	if (!ctx)
+ 		return;
+ 	dev = ctx->dev;
++	first = ctx->state == MFCINST_GOT_INST;
+ 	if (ctx->c_ops->post_seq_start) {
+ 		if (ctx->c_ops->post_seq_start(ctx))
+ 			mfc_err("post_seq_start() failed\n");
+@@ -681,6 +687,14 @@ static void s5p_mfc_handle_seq_done(struct s5p_mfc_ctx *ctx,
+ 		}
+ 		if (IS_MFCV11(dev))
+ 			s5p_mfc_dec_keep_first_frame(ctx);
++		/*
++		 * The stateful decoder interface announces the first format
++		 * like any other. GStreamer waits for this before it asks for
++		 * the format; a later change is announced when the frames
++		 * before it are out.
++		 */
++		if (first && ctx->state == MFCINST_HEAD_PARSED)
++			v4l2_event_queue_fh(&ctx->fh, &ev_src_ch);
+ 	}
+ 	s5p_mfc_hw_call(dev->mfc_ops, clear_int_flags, dev);
+ 	clear_work_bit(ctx);
+diff --git a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_dec.c b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_dec.c
+index 791f8cd..6e01911 100644
+--- a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_dec.c
++++ b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_dec.c
+@@ -866,6 +866,22 @@ static int vidioc_g_selection(struct file *file, void *priv,
+ 	return 0;
+ }
+ 
++static int vidioc_try_decoder_cmd(struct file *file, void *priv,
++				  struct v4l2_decoder_cmd *cmd)
++{
++	if (cmd->cmd != V4L2_DEC_CMD_STOP && cmd->cmd != V4L2_DEC_CMD_START)
++		return -EINVAL;
++
++	cmd->flags = 0;
++	if (cmd->cmd == V4L2_DEC_CMD_STOP) {
++		cmd->stop.pts = 0;
++	} else {
++		cmd->start.speed = 0;
++		cmd->start.format = V4L2_DEC_START_FMT_NONE;
++	}
++	return 0;
++}
++
+ static int vidioc_decoder_cmd(struct file *file, void *priv,
+ 			      struct v4l2_decoder_cmd *cmd)
+ {
+@@ -875,6 +891,17 @@ static int vidioc_decoder_cmd(struct file *file, void *priv,
+ 	unsigned long flags;
+ 
+ 	switch (cmd->cmd) {
++	case V4L2_DEC_CMD_START:
++		spin_lock_irqsave(&dev->irqlock, flags);
++		if (ctx->state == MFCINST_FINISHED) {
++			ctx->state = MFCINST_RUNNING;
++			vb2_clear_last_buffer_dequeued(&ctx->vq_dst);
++			if (s5p_mfc_ctx_ready(ctx))
++				set_work_bit_irqsave(ctx);
++		}
++		spin_unlock_irqrestore(&dev->irqlock, flags);
++		s5p_mfc_hw_call(dev->mfc_ops, try_run, dev);
++		break;
+ 	case V4L2_DEC_CMD_STOP:
+ 		if (cmd->flags != 0)
+ 			return -EINVAL;
+@@ -884,14 +911,14 @@ static int vidioc_decoder_cmd(struct file *file, void *priv,
+ 
+ 		spin_lock_irqsave(&dev->irqlock, flags);
+ 		if (list_empty(&ctx->src_queue)) {
+-			mfc_err("EOS: empty src queue, entering finishing state");
++			mfc_debug(2, "EOS: empty src queue, entering finishing state\n");
+ 			ctx->state = MFCINST_FINISHING;
+ 			if (s5p_mfc_ctx_ready(ctx))
+ 				set_work_bit_irqsave(ctx);
+ 			spin_unlock_irqrestore(&dev->irqlock, flags);
+ 			s5p_mfc_hw_call(dev->mfc_ops, try_run, dev);
+ 		} else {
+-			mfc_err("EOS: marking last buffer of stream");
++			mfc_debug(2, "EOS: marking last buffer of stream\n");
+ 			buf = list_entry(ctx->src_queue.prev,
+ 						struct s5p_mfc_buf, list);
+ 			if (buf->flags & MFC_BUF_FLAG_USED)
+@@ -941,6 +968,7 @@ static const struct v4l2_ioctl_ops s5p_mfc_dec_ioctl_ops = {
+ 	.vidioc_streamoff = vidioc_streamoff,
+ 	.vidioc_g_selection = vidioc_g_selection,
+ 	.vidioc_decoder_cmd = vidioc_decoder_cmd,
++	.vidioc_try_decoder_cmd = vidioc_try_decoder_cmd,
+ 	.vidioc_subscribe_event = vidioc_subscribe_event,
+ 	.vidioc_unsubscribe_event = v4l2_event_unsubscribe,
+ };
+@@ -1155,14 +1183,15 @@ static void s5p_mfc_buf_queue(struct vb2_buffer *vb)
+ 
+ 	if (vq->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) {
+ 		mfc_buf = &ctx->src_bufs[vb->index];
+-		mfc_buf->flags &= ~MFC_BUF_FLAG_USED;
++		/* EOS too: it belonged to an earlier use of this buffer */
++		mfc_buf->flags &= ~(MFC_BUF_FLAG_USED | MFC_BUF_FLAG_EOS);
+ 		spin_lock_irqsave(&dev->irqlock, flags);
+ 		list_add_tail(&mfc_buf->list, &ctx->src_queue);
+ 		ctx->src_queue_cnt++;
+ 		spin_unlock_irqrestore(&dev->irqlock, flags);
+ 	} else if (vq->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
+ 		mfc_buf = &ctx->dst_bufs[vb->index];
+-		mfc_buf->flags &= ~MFC_BUF_FLAG_USED;
++		mfc_buf->flags &= ~(MFC_BUF_FLAG_USED | MFC_BUF_FLAG_EOS);
+ 		/* Mark destination as available for use by MFC */
+ 		spin_lock_irqsave(&dev->irqlock, flags);
+ 		set_bit(vb->index, &ctx->dec_dst_flag);

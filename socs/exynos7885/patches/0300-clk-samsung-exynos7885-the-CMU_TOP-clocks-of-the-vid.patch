@@ -1,0 +1,128 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] clk: samsung: exynos7885: the CMU_TOP clocks of the video
+ block
+
+Muxes, dividers and gates that feed CMU_MFCMSCL (offsets from the vendor's
+cmucal-sfr.c, parents from cmucal-node.c). Muxes and dividers are read-only:
+the ACPM firmware moves them with the INT rail. The registers stay out of
+top_clk_regs so that nothing changes at boot.
+---
+ drivers/clk/samsung/clk-exynos7885.c   | 44 +++++++++++++++++++++++++-
+ include/dt-bindings/clock/exynos7885.h |  6 ++++
+ 2 files changed, 49 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/clk/samsung/clk-exynos7885.c b/drivers/clk/samsung/clk-exynos7885.c
+index 0c74602..fadc559 100644
+--- a/drivers/clk/samsung/clk-exynos7885.c
++++ b/drivers/clk/samsung/clk-exynos7885.c
+@@ -16,7 +16,7 @@
+ #include "clk-exynos-arm64.h"
+ 
+ /* NOTE: Must be equal to the last clock ID increased by one */
+-#define CLKS_NR_TOP			(CLK_DOUT_CIS_CLK2 + 1)
++#define CLKS_NR_TOP			(CLK_DOUT_TOP_MFCMSCL_MSCL + 1)
+ #define CLKS_NR_CORE			(CLK_GOUT_WRAP_ADC_PCLK + 1)
+ #define CLKS_NR_PERI			(CLK_GOUT_WDT1_PCLK + 1)
+ #define CLKS_NR_FSYS			(CLK_FSYS_USB30DRD_REF_CLK + 1)
+@@ -41,6 +41,8 @@
+ #define CLK_CON_MUX_MUX_CLKCMU_FSYS_MMC_EMBD	0x1030
+ #define CLK_CON_MUX_MUX_CLKCMU_FSYS_MMC_SDIO	0x1034
+ #define CLK_CON_MUX_MUX_CLKCMU_FSYS_USB30DRD	0x1038
++#define CLK_CON_MUX_MUX_CLKCMU_MFCMSCL_MFC	0x1048
++#define CLK_CON_MUX_MUX_CLKCMU_MFCMSCL_MSCL	0x104c
+ #define CLK_CON_MUX_MUX_CLKCMU_PERI_BUS		0x1058
+ #define CLK_CON_MUX_MUX_CLKCMU_PERI_SPI0	0x105c
+ #define CLK_CON_MUX_MUX_CLKCMU_PERI_SPI1	0x1060
+@@ -100,6 +102,19 @@
+ #define CLK_CON_GAT_GATE_CLKCMU_PERI_USI1	0x2094
+ #define CLK_CON_GAT_GATE_CLKCMU_PERI_USI2	0x2098
+ 
++/*
++ * CMU_TOP side of the video block (MFCMSCL). These registers are left out of
++ * top_clk_regs on purpose: everything listed there is forced into manual gate
++ * mode at boot, and the dividers and muxes belong to the ACPM firmware, which
++ * moves them with the voltage of the INT rail (cmucal_vclk_vdd_int in the
++ * vendor's cmucal-vclk.c). The kernel only reads them, and opens and closes
++ * the two gates together with the power domain.
++ */
++#define CLK_CON_DIV_CLKCMU_MFCMSCL_MFC		0x1868
++#define CLK_CON_DIV_CLKCMU_MFCMSCL_MSCL		0x186c
++#define CLK_CON_GAT_GATE_CLKCMU_MFCMSCL_MFC	0x2068
++#define CLK_CON_GAT_GATE_CLKCMU_MFCMSCL_MSCL	0x206c
++
+ static const unsigned long top_clk_regs[] __initconst = {
+ 	PLL_LOCKTIME_PLL_SHARED0,
+ 	PLL_LOCKTIME_PLL_SHARED1,
+@@ -221,6 +236,9 @@ PNAME(mout_cam_bus_p)		= { "dout_shared0_div3", "dout_shared1_div3",
+ 				    "dout_shared0_div4", "dout_shared0_div5" };
+ PNAME(mout_cis_clk_p)		= { "oscclk", "dout_shared0_div4" };
+ 
++/* List of parent clocks for Muxes in CMU_TOP: for CMU_MFCMSCL */
++PNAME(mout_top_mfcmscl_p)	= { "dout_shared0_div3", "dout_shared1_div4" };
++
+ static const struct samsung_mux_clock top_mux_clks[] __initconst = {
+ 	/* TOP */
+ 	MUX(CLK_MOUT_SHARED0_PLL, "mout_shared0_pll", mout_shared0_pll_p,
+@@ -277,6 +295,14 @@ static const struct samsung_mux_clock top_mux_clks[] __initconst = {
+ 	    CLK_CON_MUX_MUX_CLKCMU_CIS_CLK1, 0, 1),
+ 	MUX(CLK_MOUT_CIS_CLK2, "mout_cis_clk2", mout_cis_clk_p,
+ 	    CLK_CON_MUX_MUX_CLKCMU_CIS_CLK2, 0, 1),
++
++	/* MFCMSCL */
++	MUX_F(CLK_MOUT_TOP_MFCMSCL_MFC, "mout_top_mfcmscl_mfc",
++	      mout_top_mfcmscl_p, CLK_CON_MUX_MUX_CLKCMU_MFCMSCL_MFC, 0, 1,
++	      CLK_GET_RATE_NOCACHE, CLK_MUX_READ_ONLY),
++	MUX_F(CLK_MOUT_TOP_MFCMSCL_MSCL, "mout_top_mfcmscl_mscl",
++	      mout_top_mfcmscl_p, CLK_CON_MUX_MUX_CLKCMU_MFCMSCL_MSCL, 0, 1,
++	      CLK_GET_RATE_NOCACHE, CLK_MUX_READ_ONLY),
+ };
+ 
+ static const struct samsung_div_clock top_div_clks[] __initconst = {
+@@ -345,6 +371,14 @@ static const struct samsung_div_clock top_div_clks[] __initconst = {
+ 	    CLK_CON_DIV_CLKCMU_FSYS_MMC_SDIO, 0, 9),
+ 	DIV(CLK_DOUT_FSYS_USB30DRD, "dout_fsys_usb30drd", "gout_fsys_usb30drd",
+ 	    CLK_CON_DIV_CLKCMU_FSYS_USB30DRD, 0, 4),
++
++	/* MFCMSCL */
++	DIV_F(CLK_DOUT_TOP_MFCMSCL_MFC, "dout_top_mfcmscl_mfc",
++	      "gout_top_mfcmscl_mfc", CLK_CON_DIV_CLKCMU_MFCMSCL_MFC, 0, 3,
++	      CLK_GET_RATE_NOCACHE, CLK_DIVIDER_READ_ONLY),
++	DIV_F(CLK_DOUT_TOP_MFCMSCL_MSCL, "dout_top_mfcmscl_mscl",
++	      "gout_top_mfcmscl_mscl", CLK_CON_DIV_CLKCMU_MFCMSCL_MSCL, 0, 3,
++	      CLK_GET_RATE_NOCACHE, CLK_DIVIDER_READ_ONLY),
+ };
+ 
+ static const struct samsung_gate_clock top_gate_clks[] __initconst = {
+@@ -397,6 +431,14 @@ static const struct samsung_gate_clock top_gate_clks[] __initconst = {
+ 	     CLK_CON_GAT_GATE_CLKCMU_CIS_CLK1, 21, 0, 0),
+ 	GATE(CLK_GOUT_CIS_CLK2, "gout_cis_clk2", "mout_cis_clk2",
+ 	     CLK_CON_GAT_GATE_CLKCMU_CIS_CLK2, 21, 0, 0),
++
++	/* MFCMSCL: untouched until its power domain is enabled */
++	GATE(CLK_GOUT_TOP_MFCMSCL_MFC, "gout_top_mfcmscl_mfc",
++	     "mout_top_mfcmscl_mfc", CLK_CON_GAT_GATE_CLKCMU_MFCMSCL_MFC,
++	     21, CLK_IGNORE_UNUSED, 0),
++	GATE(CLK_GOUT_TOP_MFCMSCL_MSCL, "gout_top_mfcmscl_mscl",
++	     "mout_top_mfcmscl_mscl", CLK_CON_GAT_GATE_CLKCMU_MFCMSCL_MSCL,
++	     21, CLK_IGNORE_UNUSED, 0),
+ };
+ 
+ static const struct samsung_cmu_info top_cmu_info __initconst = {
+diff --git a/include/dt-bindings/clock/exynos7885.h b/include/dt-bindings/clock/exynos7885.h
+index 7e45786..f0eca14 100644
+--- a/include/dt-bindings/clock/exynos7885.h
++++ b/include/dt-bindings/clock/exynos7885.h
+@@ -83,6 +83,12 @@
+ #define CLK_DOUT_CIS_CLK0		72
+ #define CLK_DOUT_CIS_CLK1		73
+ #define CLK_DOUT_CIS_CLK2		74
++#define CLK_MOUT_TOP_MFCMSCL_MFC	75
++#define CLK_GOUT_TOP_MFCMSCL_MFC	76
++#define CLK_DOUT_TOP_MFCMSCL_MFC	77
++#define CLK_MOUT_TOP_MFCMSCL_MSCL	78
++#define CLK_GOUT_TOP_MFCMSCL_MSCL	79
++#define CLK_DOUT_TOP_MFCMSCL_MSCL	80
+ 
+ /* CMU_CORE */
+ #define CLK_MOUT_CORE_BUS_USER			1

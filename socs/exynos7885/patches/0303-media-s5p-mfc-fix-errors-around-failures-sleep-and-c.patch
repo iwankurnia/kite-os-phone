@@ -1,0 +1,386 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] media: s5p-mfc: fix errors around failures, sleep and
+ cropping
+
+- open(): when powering on fails, do not power off again (unbalanced clocks
+  and runtime PM).
+- Interrupt handler: an answer that arrives after its context was closed, or
+  an error before the first context, dereferenced a null pointer.
+- Header parsing: check what the firmware reports (dimensions, buffer
+  counts, scratch size) before sizing buffers and writing register arrays
+  with it, and return the queued buffers on an error so that a waiting
+  player notices. poll() reports events and the error state.
+- Cropping: read it once, with the header. The register belongs to whichever
+  stream ran last. Apply it to HEVC as well: 1080p is coded as 1088 lines.
+- v10 and later: MPEG-2 needs the scratch buffer the firmware asks for (its
+  size was subtracted from zero, so decoding never started), HEVC and VP9
+  need it aligned.
+- Suspend: do not lose the work bit of the current context, start queued
+  work again after waking up, release the MFC clock-off request, and restart
+  a firmware that does not answer instead of refusing to sleep for ever.
+- A few clock references leaked on error paths.
+---
+ .../media/platform/samsung/s5p-mfc/s5p_mfc.c  | 95 ++++++++++++++++---
+ .../platform/samsung/s5p-mfc/s5p_mfc_common.h |  8 ++
+ .../platform/samsung/s5p-mfc/s5p_mfc_ctrl.c   |  5 +
+ .../platform/samsung/s5p-mfc/s5p_mfc_dec.c    | 15 ++-
+ .../platform/samsung/s5p-mfc/s5p_mfc_opr_v6.c | 13 ++-
+ 5 files changed, 118 insertions(+), 18 deletions(-)
+
+diff --git a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc.c b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc.c
+index 03e7eac..70f75ca 100644
+--- a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc.c
++++ b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc.c
+@@ -264,6 +264,8 @@ static void s5p_mfc_handle_frame_copy_time(struct s5p_mfc_ctx *ctx)
+ 	frame_type = s5p_mfc_hw_call(dev->mfc_ops, get_dec_frame_type, dev);
+ 	if (frame_type == S5P_FIMV_DECODE_FRAME_SKIPPED)
+ 		return;
++	if (list_empty(&ctx->src_queue))
++		return;
+ 	dec_y_addr = (u32)s5p_mfc_hw_call(dev->mfc_ops, get_dec_y_adr, dev);
+ 
+ 	/*
+@@ -482,6 +484,7 @@ static void s5p_mfc_handle_error(struct s5p_mfc_dev *dev,
+ 	if (ctx) {
+ 		/* Error recovery is dependent on the state of context */
+ 		switch (ctx->state) {
++		case MFCINST_GOT_INST:
+ 		case MFCINST_RES_CHANGE_INIT:
+ 		case MFCINST_RES_CHANGE_FLUSH:
+ 		case MFCINST_RES_CHANGE_END:
+@@ -513,6 +516,22 @@ static void s5p_mfc_handle_error(struct s5p_mfc_dev *dev,
+ 	wake_up_dev(dev, reason, err);
+ }
+ 
++/* The firmware sizes our buffers: believe it only within reason */
++static bool s5p_mfc_dec_seq_valid(struct s5p_mfc_ctx *ctx)
++{
++	if (ctx->img_width > 0 && ctx->img_width <= MFC_MAX_DIMENSION &&
++	    ctx->img_height > 0 && ctx->img_height <= MFC_MAX_DIMENSION &&
++	    ctx->pb_count > 0 && ctx->pb_count <= MFC_MAX_BUFFERS &&
++	    ctx->mv_count >= 0 && ctx->mv_count <= MFC_MAX_MV_BUFFERS &&
++	    ctx->scratch_buf_size <= MFC_MAX_SCRATCH_SIZE)
++		return true;
++
++	mfc_err("Unusable stream: %dx%d, %d buffers, %d mv buffers, scratch %zu\n",
++		ctx->img_width, ctx->img_height, ctx->pb_count, ctx->mv_count,
++		ctx->scratch_buf_size);
++	return false;
++}
++
+ /* Header parsing interrupt handling */
+ static void s5p_mfc_handle_seq_done(struct s5p_mfc_ctx *ctx,
+ 				 unsigned int reason, unsigned int err)
+@@ -531,8 +550,6 @@ static void s5p_mfc_handle_seq_done(struct s5p_mfc_ctx *ctx,
+ 		ctx->img_height = s5p_mfc_hw_call(dev->mfc_ops, get_img_height,
+ 				dev);
+ 
+-		s5p_mfc_hw_call(dev->mfc_ops, dec_calc_dpb_size, ctx);
+-
+ 		ctx->pb_count = s5p_mfc_hw_call(dev->mfc_ops, get_dpb_count,
+ 				dev);
+ 		ctx->mv_count = s5p_mfc_hw_call(dev->mfc_ops, get_mv_count,
+@@ -540,10 +557,19 @@ static void s5p_mfc_handle_seq_done(struct s5p_mfc_ctx *ctx,
+ 		if (FW_HAS_E_MIN_SCRATCH_BUF(dev))
+ 			ctx->scratch_buf_size = s5p_mfc_hw_call(dev->mfc_ops,
+ 						get_min_scratch_buf_size, dev);
+-		if (ctx->img_width == 0 || ctx->img_height == 0)
+-			ctx->state = MFCINST_ERROR;
+-		else
++		if (s5p_mfc_dec_seq_valid(ctx)) {
++			s5p_mfc_hw_call(dev->mfc_ops, dec_calc_dpb_size, ctx);
++			ctx->crop_h = s5p_mfc_hw_call(dev->mfc_ops,
++						      get_crop_info_h, ctx);
++			ctx->crop_v = s5p_mfc_hw_call(dev->mfc_ops,
++						      get_crop_info_v, ctx);
+ 			ctx->state = MFCINST_HEAD_PARSED;
++		} else {
++			ctx->state = MFCINST_ERROR;
++			/* Return the buffers: this wakes up a waiting player */
++			s5p_mfc_cleanup_queue(&ctx->src_queue, &ctx->vq_src);
++			ctx->src_queue_cnt = 0;
++		}
+ 
+ 		if ((ctx->codec_mode == S5P_MFC_CODEC_H264_DEC ||
+ 			ctx->codec_mode == S5P_MFC_CODEC_H264_MVC_DEC) &&
+@@ -660,6 +686,24 @@ static irqreturn_t s5p_mfc_irq(int irq, void *priv)
+ 	reason = s5p_mfc_hw_call(dev->mfc_ops, get_int_reason, dev);
+ 	err = s5p_mfc_hw_call(dev->mfc_ops, get_int_err, dev);
+ 	mfc_debug(1, "Int reason: %d (err: %08x)\n", reason, err);
++	if (!ctx) {
++		switch (reason) {
++		case S5P_MFC_R2H_CMD_SYS_INIT_RET:
++		case S5P_MFC_R2H_CMD_FW_STATUS_RET:
++		case S5P_MFC_R2H_CMD_SLEEP_RET:
++		case S5P_MFC_R2H_CMD_WAKEUP_RET:
++			break;
++		case S5P_MFC_R2H_CMD_ERR_RET:
++			s5p_mfc_handle_error(dev, NULL, reason, err);
++			clear_bit(0, &dev->enter_suspend);
++			goto out;
++		default:
++			/* The answer came after its context was closed */
++			s5p_mfc_hw_call(dev->mfc_ops, clear_int_flags, dev);
++			clear_bit(0, &dev->hw_lock);
++			goto out;
++		}
++	}
+ 	switch (reason) {
+ 	case S5P_MFC_R2H_CMD_ERR_RET:
+ 		/* An error has occurred */
+@@ -716,8 +760,7 @@ static irqreturn_t s5p_mfc_irq(int irq, void *priv)
+ 	case S5P_MFC_R2H_CMD_FW_STATUS_RET:
+ 	case S5P_MFC_R2H_CMD_SLEEP_RET:
+ 	case S5P_MFC_R2H_CMD_WAKEUP_RET:
+-		if (ctx)
+-			clear_work_bit(ctx);
++		/* These are not about a context: its work is still waiting */
+ 		s5p_mfc_hw_call(dev->mfc_ops, clear_int_flags, dev);
+ 		clear_bit(0, &dev->hw_lock);
+ 		clear_bit(0, &dev->enter_suspend);
+@@ -757,6 +800,7 @@ static irqreturn_t s5p_mfc_irq(int irq, void *priv)
+ 		mfc_debug(2, "Unknown int reason\n");
+ 		s5p_mfc_hw_call(dev->mfc_ops, clear_int_flags, dev);
+ 	}
++out:
+ 	spin_unlock(&dev->irqlock);
+ 	mfc_debug_leave();
+ 	return IRQ_HANDLED;
+@@ -859,7 +903,8 @@ static int s5p_mfc_open(struct file *file)
+ 		ret = s5p_mfc_power_on(dev);
+ 		if (ret < 0) {
+ 			mfc_err("power on failed\n");
+-			goto err_pwr_enable;
++			timer_delete_sync(&dev->watchdog_timer);
++			goto err_ctrls_setup;
+ 		}
+ 		s5p_mfc_clock_on(dev);
+ 		ret = s5p_mfc_load_firmware(dev);
+@@ -944,7 +989,6 @@ err_queue_init:
+ 		s5p_mfc_deinit_hw(dev);
+ err_init_hw:
+ err_load_fw:
+-err_pwr_enable:
+ 	if (dev->num_inst == 1) {
+ 		if (s5p_mfc_power_off(dev) < 0)
+ 			mfc_err("power off failed\n");
+@@ -1036,6 +1080,14 @@ static __poll_t s5p_mfc_poll(struct file *file,
+ 	mutex_lock(&dev->mfc_mutex);
+ 	src_q = &ctx->vq_src;
+ 	dst_q = &ctx->vq_dst;
++	if (ctx->state == MFCINST_ERROR) {
++		rc = EPOLLERR;
++		goto end;
++	}
++	if (v4l2_event_pending(&ctx->fh)) {
++		rc = EPOLLPRI;
++		goto wait;
++	}
+ 	/*
+ 	 * There has to be at least one buffer queued on each queued_list, which
+ 	 * means either in driver already or waiting for driver to claim it
+@@ -1046,6 +1098,7 @@ static __poll_t s5p_mfc_poll(struct file *file,
+ 		rc = EPOLLERR;
+ 		goto end;
+ 	}
++wait:
+ 	mutex_unlock(&dev->mfc_mutex);
+ 	poll_wait(file, &ctx->fh.wait, wait);
+ 	poll_wait(file, &src_q->done_wq, wait);
+@@ -1053,6 +1106,8 @@ static __poll_t s5p_mfc_poll(struct file *file,
+ 	mutex_lock(&dev->mfc_mutex);
+ 	if (v4l2_event_pending(&ctx->fh))
+ 		rc |= EPOLLPRI;
++	if (ctx->state == MFCINST_ERROR)
++		rc |= EPOLLERR;
+ 	spin_lock_irqsave(&src_q->done_lock, flags);
+ 	if (!list_empty(&src_q->done_list))
+ 		src_vb = list_first_entry(&src_q->done_list, struct vb2_buffer,
+@@ -1501,7 +1556,10 @@ static int s5p_mfc_suspend(struct device *dev)
+ 	}
+ 
+ 	/* Check if we're processing then wait if it necessary. */
+-	while (test_and_set_bit(0, &m_dev->hw_lock) != 0) {
++	for (;;) {
++		m_dev->int_cond = 0;
++		if (test_and_set_bit(0, &m_dev->hw_lock) == 0)
++			break;
+ 		/* Try and lock the HW */
+ 		/* Wait on the interrupt waitqueue */
+ 		ret = wait_event_interruptible_timeout(m_dev->queue,
+@@ -1516,7 +1574,12 @@ static int s5p_mfc_suspend(struct device *dev)
+ 	ret = s5p_mfc_sleep(m_dev);
+ 	if (ret) {
+ 		clear_bit(0, &m_dev->enter_suspend);
+-		clear_bit(0, &m_dev->hw_lock);
++		/*
++		 * The firmware does not answer. Refuse this once and restart
++		 * it, or the phone would never sleep again. hw_lock stays
++		 * taken until the worker is done.
++		 */
++		schedule_work(&m_dev->watchdog_work);
+ 	}
+ 	return ret;
+ }
+@@ -1524,10 +1587,18 @@ static int s5p_mfc_suspend(struct device *dev)
+ static int s5p_mfc_resume(struct device *dev)
+ {
+ 	struct s5p_mfc_dev *m_dev = dev_get_drvdata(dev);
++	int ret;
+ 
+ 	if (m_dev->num_inst == 0)
+ 		return 0;
+-	return s5p_mfc_wakeup(m_dev);
++	ret = s5p_mfc_wakeup(m_dev);
++	if (ret) {
++		schedule_work(&m_dev->watchdog_work);
++		return ret;
++	}
++	/* Buffers queued before the sleep: nobody else would start them */
++	s5p_mfc_hw_call(m_dev->mfc_ops, try_run, m_dev);
++	return 0;
+ }
+ #endif
+ 
+diff --git a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_common.h b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_common.h
+index 58dc176..dfad38c 100644
+--- a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_common.h
++++ b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_common.h
+@@ -44,6 +44,10 @@
+ /* MFC definitions */
+ #define MFC_MAX_EXTRA_DPB       5
+ #define MFC_MAX_BUFFERS		32
++/* Limits for what the firmware reports about a stream */
++#define MFC_MAX_DIMENSION	8192
++#define MFC_MAX_MV_BUFFERS	64
++#define MFC_MAX_SCRATCH_SIZE	SZ_64M
+ #define MFC_NUM_CONTEXTS	4
+ /* Interrupt timeout */
+ #define MFC_INT_TIMEOUT		2000
+@@ -671,6 +675,10 @@ struct s5p_mfc_ctx {
+ 	unsigned int dpb_flush_flag;
+ 	unsigned int head_processed;
+ 
++	/* Cropping of the stream, as read when its header was parsed */
++	unsigned int crop_h;
++	unsigned int crop_v;
++
+ 	struct s5p_mfc_priv_buf bank1;
+ 	struct s5p_mfc_priv_buf bank2;
+ 
+diff --git a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_ctrl.c b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_ctrl.c
+index 625d77b..be6324d 100644
+--- a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_ctrl.c
++++ b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_ctrl.c
+@@ -226,6 +226,7 @@ int s5p_mfc_init_hw(struct s5p_mfc_dev *dev)
+ 	ret = s5p_mfc_reset(dev);
+ 	if (ret) {
+ 		mfc_err("Failed to reset MFC - timeout\n");
++		s5p_mfc_clock_off(dev);
+ 		return ret;
+ 	}
+ 	mfc_debug(2, "Done MFC reset..\n");
+@@ -312,10 +313,12 @@ int s5p_mfc_sleep(struct s5p_mfc_dev *dev)
+ 	ret = s5p_mfc_hw_call(dev->mfc_cmds, sleep_cmd, dev);
+ 	if (ret) {
+ 		mfc_err("Failed to send command to MFC - timeout\n");
++		s5p_mfc_clock_off(dev);
+ 		return ret;
+ 	}
+ 	if (s5p_mfc_wait_for_done_dev(dev, S5P_MFC_R2H_CMD_SLEEP_RET)) {
+ 		mfc_err("Failed to sleep\n");
++		s5p_mfc_clock_off(dev);
+ 		return -EIO;
+ 	}
+ 	s5p_mfc_clock_off(dev);
+@@ -338,6 +341,8 @@ static int s5p_mfc_v8_wait_wakeup(struct s5p_mfc_dev *dev)
+ 	/* Release reset signal to the RISC */
+ 	dev->risc_on = 1;
+ 	mfc_write(dev, 0x1, S5P_FIMV_RISC_ON_V6);
++	if (IS_MFCV10_PLUS(dev))
++		mfc_write(dev, 0x0, S5P_FIMV_MFC_CLOCK_OFF_V10);
+ 
+ 	if (s5p_mfc_wait_for_done_dev(dev, S5P_MFC_R2H_CMD_FW_STATUS_RET)) {
+ 		mfc_err("Failed to reset MFCV8\n");
+diff --git a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_dec.c b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_dec.c
+index afd28be..93a2878 100644
+--- a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_dec.c
++++ b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_dec.c
+@@ -802,7 +802,6 @@ static int vidioc_g_selection(struct file *file, void *priv,
+ 			      struct v4l2_selection *s)
+ {
+ 	struct s5p_mfc_ctx *ctx = file_to_ctx(file);
+-	struct s5p_mfc_dev *dev = ctx->dev;
+ 	u32 left, right, top, bottom;
+ 	u32 width, height;
+ 
+@@ -816,13 +815,18 @@ static int vidioc_g_selection(struct file *file, void *priv,
+ 		mfc_err("Can not get compose information\n");
+ 		return -EINVAL;
+ 	}
+-	if (ctx->src_fmt->fourcc == V4L2_PIX_FMT_H264) {
+-		left = s5p_mfc_hw_call(dev->mfc_ops, get_crop_info_h, ctx);
++	if (ctx->src_fmt->fourcc == V4L2_PIX_FMT_H264 ||
++	    ctx->src_fmt->fourcc == V4L2_PIX_FMT_HEVC) {
++		left = ctx->crop_h;
+ 		right = left >> S5P_FIMV_SHARED_CROP_RIGHT_SHIFT;
+ 		left = left & S5P_FIMV_SHARED_CROP_LEFT_MASK;
+-		top = s5p_mfc_hw_call(dev->mfc_ops, get_crop_info_v, ctx);
++		top = ctx->crop_v;
+ 		bottom = top >> S5P_FIMV_SHARED_CROP_BOTTOM_SHIFT;
+ 		top = top & S5P_FIMV_SHARED_CROP_TOP_MASK;
++		if (left + right >= ctx->img_width)
++			left = right = 0;
++		if (top + bottom >= ctx->img_height)
++			top = bottom = 0;
+ 		width = ctx->img_width - left - right;
+ 		height = ctx->img_height - top - bottom;
+ 		mfc_debug(2, "Composing info [h264]: l=%d t=%d w=%d h=%d (r=%d b=%d fw=%d fh=%d\n",
+@@ -1121,7 +1125,8 @@ static void s5p_mfc_stop_streaming(struct vb2_queue *q)
+ 		INIT_LIST_HEAD(&ctx->src_queue);
+ 		ctx->src_queue_cnt = 0;
+ 	}
+-	if (aborted)
++	/* Unless the last frame, or the wait for it, ended in an error */
++	if (aborted && ctx->state != MFCINST_ERROR)
+ 		ctx->state = MFCINST_RUNNING;
+ 	spin_unlock_irqrestore(&dev->irqlock, flags);
+ }
+diff --git a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_opr_v6.c b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_opr_v6.c
+index 98f8292..cf94531 100644
+--- a/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_opr_v6.c
++++ b/drivers/media/platform/samsung/s5p-mfc/s5p_mfc_opr_v6.c
+@@ -219,7 +219,14 @@ static int s5p_mfc_alloc_codec_buffers_v6(struct s5p_mfc_ctx *ctx)
+ 		ctx->bank1.size = ctx->scratch_buf_size;
+ 		break;
+ 	case S5P_MFC_CODEC_MPEG2_DEC:
+-		ctx->bank1.size = 0;
++		/* From v10 on the firmware names a size for this codec too */
++		if (IS_MFCV10_PLUS(dev)) {
++			ctx->scratch_buf_size = ALIGN(ctx->scratch_buf_size,
++					S5P_FIMV_SCRATCH_BUFFER_ALIGN_V6);
++			ctx->bank1.size = ctx->scratch_buf_size;
++		} else {
++			ctx->bank1.size = 0;
++		}
+ 		ctx->bank2.size = 0;
+ 		break;
+ 	case S5P_MFC_CODEC_H263_DEC:
+@@ -253,12 +260,16 @@ static int s5p_mfc_alloc_codec_buffers_v6(struct s5p_mfc_ctx *ctx)
+ 		break;
+ 	case S5P_MFC_CODEC_HEVC_DEC:
+ 		mfc_debug(2, "Use min scratch buffer size\n");
++		ctx->scratch_buf_size = ALIGN(ctx->scratch_buf_size,
++				S5P_FIMV_SCRATCH_BUFFER_ALIGN_V6);
+ 		ctx->bank1.size =
+ 			ctx->scratch_buf_size +
+ 			(ctx->mv_count * ctx->mv_size);
+ 		break;
+ 	case S5P_MFC_CODEC_VP9_DEC:
+ 		mfc_debug(2, "Use min scratch buffer size\n");
++		ctx->scratch_buf_size = ALIGN(ctx->scratch_buf_size,
++				S5P_FIMV_SCRATCH_BUFFER_ALIGN_V6);
+ 		ctx->bank1.size =
+ 			ctx->scratch_buf_size +
+ 			DEC_VP9_STATIC_BUFFER_SIZE;

@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Satellite positioning. Disabled until it has run on a phone:
+ * modprobe kite-dt-switch set=gnss enables it. See docs/GPS.md.
+ *
+ * Addresses and interrupts: gnss_pdata and mailbox_gnss in
+ * exynos7885-jackpotlte_common.dtsi, gnss_if in exynos7885-rmem.dtsi of
+ * Samsung's 4.4 kernel.
+ */
+
+/ {
+	reserved-memory {
+		/*
+		 * Firmware, crash dump and message rings. "reusable": the
+		 * system has these 4 MiB while GNSS is not in use.
+		 */
+		gnss_memory: gnss-memory@ffc00000 {
+			compatible = "shared-dma-pool";
+			reg = <0x0 0xffc00000 0x400000>;
+			reusable;
+		};
+	};
+};
+
+&soc {
+	gnss: gnss@120d0000 {
+		compatible = "samsung,exynos7885-gnss";
+		reg = <0x120d0000 0x180>;
+		interrupts = <GIC_SPI 56 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 20 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 165 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "mailbox", "active", "watchdog";
+		memory-region = <&gnss_memory>;
+		samsung,pmu-syscon = <&pmu_system_controller>;
+		kite,switch = "gnss";
+		status = "disabled";
+	};
+};
