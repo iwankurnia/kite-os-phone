@@ -411,6 +411,7 @@ class Tab:
         view, self.view, self.content, self.ime = self.view, None, None, None
         self.wake()
         self.pid, self.mb, self.loading, self.process, self.there = None, 0, False, None, ""
+        self.progress = 0.0
         self.typing_in.clear()
         if view is not None:
             parent = view.get_parent()

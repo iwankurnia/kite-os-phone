@@ -32,4 +32,17 @@ words = [w["text"] for win in app.tree()["windows"] for w in win["widgets"] if w
 print("pressed" if "It opens from Start, in a window of its own." in words else "ok, nothing pressed")
 print(session.log_text()[-3000:])
 app.end()
+app = session.app("kite-browser https://kitefestival.test/")
+app.quiet(2500)
+session.tap(*app.find("Tabs, "))
+time.sleep(1)
+app.quiet()
+print("tabs", app.ask("scroll"), flush=True)
+for w in app.tree()["windows"][0]["widgets"]:
+    if set(w.get("classes") or ()) & {"km-head", "km-column", "kb-card"}:
+        print("  ", w["type"], w["classes"], w["rect"])
+session.drag(180, 400, 180, 460, ms=300, rest=200)
+app.quiet()
+print("tabs dragged", app.ask("scroll"), flush=True)
+app.end()
 session.close()

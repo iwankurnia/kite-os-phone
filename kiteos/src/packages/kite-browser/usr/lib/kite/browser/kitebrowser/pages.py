@@ -91,7 +91,7 @@ class Address(km.Page):
             self.browse.go(url, guessed=not known and "://" not in text)
 
 
-class TabCard(Gtk.EventBox):
+class TabCard(Gtk.Box):
     """One tab as a card: its picture, its name, Close. As in the design, the picture is what one knows it by."""
     WIDTH = 130                 # at least; the grid gives it half the page
 
@@ -112,12 +112,13 @@ class TabCard(Gtk.EventBox):
         open_.connect("clicked", lambda *_: page.open(tab))
         km.set_name(open_, "%s%s" % (name, ", " + site if site and site != name else ""))
         area = Gtk.DrawingArea()
+        area.set_has_window(False)              # drawn with the page, so that the title row covers it
         area.set_size_request(self.WIDTH, 176)
         area.pixbuf = picture(tab.picture)
         area.connect("draw", self._draw, site or name)
         open_.add(area)
         box.pack_start(open_, False, False, 0)
-        self.add(box)
+        self.pack_start(box, True, True, 0)
 
     def _draw(self, area, cr, site):
         width, height = area.get_allocated_width(), area.get_allocated_height()
@@ -260,7 +261,7 @@ class History(Rows):
                 day, card = name, km.Card()
                 self.add(km.Section(name), card)
             before, site, _after = address.shown(url, engine.site_of(url))
-            card.add_row(km.Row(title or site, before + site, value=time.strftime("%H:%M", time.localtime(at)), lines=1, chevron=False,
+            card.add_row(km.Row(title or site, "%s · %s" % (time.strftime("%H:%M", time.localtime(at)), before + site), lines=1, chevron=False,
                                 on_activate=lambda u=url: self.go(u), menu=lambda u=url, t=title: self._more(u, t)))
         for child in self.column.get_children():
             child.show_all()
@@ -460,7 +461,7 @@ class Settings(km.Page):
         self.add(km.Card(self.search_row, self.default_row))
         size = km.Slider(store.get("text size", 100), 80, 200, 10, lambda v: self._size(v), name="Text size on pages")
         self.size_row = km.Row("Text size on pages", "%d %%" % store.get("text size", 100), icon="kite-text-size-symbolic", control=size)
-        self.add(km.Section("Pages"), km.Card(self.size_row, km.Row("Keep tabs for the next start", control=switch("keep tabs", True),
+        self.add(km.Section("Pages"), km.Card(self.size_row, km.Row("Open with the same tabs", control=switch("keep tabs", True),
                                                                     icon="tab-new-symbolic")))
         rules = self.app.filters
         when = rules._state().get("at")

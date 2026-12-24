@@ -567,7 +567,7 @@ class Browse(Gtk.Overlay):
                                 "Check the address. If it is right, the site may be down for a while.", icon="globe-symbolic",
                                 button=("Try again", tab.reload))
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL)
-        box.set_margin_bottom(GAP)
+        box.set_margin_bottom(MARGIN)
         if kind == "insecure":
             state = km.StateView("failed", "%s has no secure connection" % host,
                                  "Others on this network could read or change what you see and type there.",
@@ -578,6 +578,7 @@ class Browse(Gtk.Overlay):
                                  " Somebody could be reading along. Do not enter anything there.",
                                  icon="security-low-symbolic", button=("Go back", self.leave_trouble))
             more, action = "Open it all the same", lambda: sheets.sure_certificate(self.window_, tab, host)
+        state.set_margin_bottom(MARGIN)
         box.pack_start(state, True, True, 0)
         box.pack_start(km.TextButton(more, action), False, False, 0)
         return box
