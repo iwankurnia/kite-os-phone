@@ -1,0 +1,228 @@
+/* KiteOS on a phone: sizes and shapes for a thumb, in KiteOS's own colours
+ * (kite-ui.css names them, kite-dark.css points the names at the dark palette).
+ * Loaded over kite-ui.css and over KiteOS's rules for every GTK app
+ * (gtk-apps.css, which GTK puts above an app's own), on a phone only.
+ * Sizes of words are in pt, so that Settings' text size moves them:
+ * 9 pt = 12 px, 9.75 = 13, 10.5 = 14, 12 = 16, 15 = 20, 22.5 = 30.
+ *
+ * km_accent_words (accent-coloured words, 4.5:1 on their ground in either
+ * mode), km_raised and km_snack are set for the mode by kitemobile/look.py;
+ * the values here are a fallback.
+ *
+ * A target larger than what is drawn: a transparent border belongs to the
+ * button (the finger), background-clip keeps the fill inside it (the eye). */
+@define-color km_accent_words shade(@kite_accent, 0.82);
+@define-color km_raised @kite_surface;
+@define-color km_snack #2e2e2e;
+@define-color km_on_snack #ffffff;
+@define-color km_second alpha(@theme_fg_color, 0.70);
+@define-color km_line alpha(@theme_fg_color, 0.08);
+@define-color km_press alpha(@theme_fg_color, 0.08);
+
+.km-window, .km-window.background { background-color: @kite_page; font-size: 12pt; }
+/* the ring of the keyboard's focus: GTK draws outlines only while keys are used */
+.km-window *:focus, .km-sheet *:focus { outline: 2px solid @kite_accent; outline-offset: -4px; -gtk-outline-radius: 22px; }
+.km-window button.km-big.suggested-action:focus, .km-window button.km-fab:focus,
+.km-window button.km-chip:checked:focus { outline-color: @kite_on_accent; }
+
+/* ---- a page: title row, column, foot ---- */
+.km-page { background-color: @kite_page; }
+.km-head { background-color: @kite_page; }
+.km-window .km-title {
+    font-size: 15pt; font-weight: 700; letter-spacing: -0.2px;
+    transition: font-size 150ms cubic-bezier(.2, 0, 0, 1);
+}
+.km-window .km-title:not(.km-small) { font-size: 22.5pt; letter-spacing: -0.5px; }
+.km-window.km-large .km-title:not(.km-small) { font-size: 18.5pt; }
+.km-window.km-large .km-title.km-small { font-size: 13.5pt; }
+.km-title-alone { margin-left: 20px; }
+.km-window .km-over-title { font-size: 9pt; color: @km_second; }
+.km-top { padding: 0 12px 8px 12px; }
+.km-fade { background-image: linear-gradient(to bottom, alpha(@kite_page, 0), @kite_page 70%); }
+.km-foot { background-color: @kite_page; padding: 8px 16px 0 16px; }
+
+/* ---- cards and rows ---- */
+.km-window list.kite-card, .km-window .kite-card {
+    border-radius: 12px;
+    border-color: @km_line;
+    background-color: @kite_surface;
+}
+.km-window list.kite-card > row {
+    min-height: 56px;
+    border-bottom-color: @km_line;
+    transition: background-color 180ms ease-out;
+}
+.km-window list.kite-card > row.km-two { min-height: 64px; }
+.km-window list.kite-card > row:first-child { border-radius: 11px 11px 0 0; }
+.km-window list.kite-card > row:last-child { border-radius: 0 0 11px 11px; }
+.km-window list.kite-card > row:only-child { border-radius: 11px; }
+.km-window list.kite-card > row:hover.activatable { background-color: transparent; background-image: none; }
+.km-window list.kite-card > row:active.activatable { background-color: @km_press; transition: none; }
+.km-window list.kite-card > row:focus { outline: 2px solid @kite_accent; -gtk-outline-radius: 9px; }
+.km-row { padding: 8px 16px; }
+.km-row-tall { padding-bottom: 0; }
+.km-window .km-row-title { font-size: 12pt; font-weight: 400; }
+.km-window .km-two .km-row-title { font-weight: 500; }
+.km-window .km-row-second { font-size: 9.75pt; color: @km_second; }
+.km-window .km-row-value { font-size: 9.75pt; color: @km_second; }
+.km-window list.kite-card > row:disabled image { opacity: 0.45; }
+.km-chevron { color: @km_second; opacity: 0.8; margin-right: -4px; }
+.km-destructive label, .km-destructive image { color: @kite_danger_text; }
+.km-window .km-section { font-size: 9.75pt; font-weight: 600; color: @km_second; margin: 8px 6px -4px 6px; }
+.km-tick { color: @km_accent_words; }
+.km-window list.kite-card > row.km-chosen { background-color: @kite_accent_soft; }
+.km-window row.km-chosen .km-row-title { color: @km_accent_words; font-weight: 600; }
+button.km-row-more { margin: -8px -14px -8px -4px; }
+
+.km-swipe-front { background-color: @kite_surface; }
+.km-swipe-back { background-color: @kite_accent; color: @kite_on_accent; }
+.km-swipe-back.km-danger { background-color: @kite_danger; color: #ffffff; }
+.km-window .km-swipe-words { font-weight: 600; font-size: 10.5pt; }
+
+/* ---- buttons ---- */
+.km-window button { transition: background-color 180ms ease-out; -gtk-icon-shadow: none; text-shadow: none; }
+.km-window button:active { transition: none; }
+button.km-big {
+    min-height: 56px; padding: 0 24px;
+    border: none; border-radius: 28px; box-shadow: none;
+    background-image: none; background-color: @kite_fill_hover; color: @theme_fg_color;
+}
+.km-window button.km-big label { font-weight: 600; }
+button.km-big:active { background-color: @kite_fill_active; }
+button.km-big.suggested-action { background-color: @kite_accent; color: @kite_on_accent; }
+button.km-big.suggested-action:active { background-color: shade(@kite_accent, 0.88); }
+button.km-big.destructive-action { background-color: @kite_danger; color: #ffffff; }
+button.km-big.destructive-action:active { background-color: shade(@kite_danger, 0.88); }
+button.km-big:disabled { background-color: @kite_fill; color: alpha(@theme_fg_color, 0.45); }
+
+button.km-text, button.km-icon {
+    min-height: 48px; min-width: 48px; padding: 0;
+    border: none; border-radius: 24px; box-shadow: none;
+    background-image: none; background-color: transparent; color: @theme_fg_color;
+}
+button.km-text { padding: 0 14px; }
+.km-window button.km-text label { font-weight: 600; font-size: 10.5pt; }
+button.km-text:active, button.km-icon:active { background-color: @kite_fill_active; }
+.km-window button.km-accent label { color: @km_accent_words; }
+.km-window button.km-danger-words label { color: @kite_danger_text; }
+button.km-icon.km-edge {
+    min-width: 48px; border: 8px solid transparent; border-radius: 32px;
+    background-clip: padding-box;
+}
+button.km-fab {
+    min-height: 56px; min-width: 56px; padding: 0;
+    border: none; border-radius: 28px;
+    background-image: linear-gradient(135deg, shade(@kite_accent, 1.06), shade(@kite_accent, 0.90));
+    background-color: @kite_accent; color: @kite_on_accent;
+    box-shadow: 0 3px 10px alpha(black, 0.22);
+}
+button.km-fab:active { background-image: none; background-color: shade(@kite_accent, 0.86); }
+
+/* ---- tabs in a pill ---- */
+.km-tabs {
+    min-height: 56px; padding: 0;
+    border-radius: 29px; border: 1px solid @kite_line;
+    background-color: @kite_surface;
+    box-shadow: 0 3px 12px alpha(black, 0.12);
+}
+button.km-tab {
+    min-height: 48px; min-width: 40px; padding: 0 10px;
+    border: 4px solid transparent; border-radius: 28px; box-shadow: none;
+    background-image: none; background-color: transparent; background-clip: padding-box;
+    color: @theme_fg_color;
+}
+.km-window button.km-tab label { font-weight: 500; }
+.km-tabs.km-tight button.km-tab { padding: 0 5px; }
+button.km-tab:active { background-color: @km_press; }
+button.km-tab:checked { background-color: @kite_accent_soft; }
+.km-window button.km-tab:checked label { color: @km_accent_words; font-weight: 600; }
+
+/* ---- segments, chips ---- */
+.km-segments { min-height: 48px; border-radius: 14px; background-color: @kite_fill_hover; }
+button.km-segment {
+    min-height: 40px; min-width: 40px; padding: 0 4px;
+    border: 4px solid transparent; border-radius: 14px; box-shadow: none;
+    background-image: none; background-color: transparent; background-clip: padding-box; color: @theme_fg_color;
+}
+.km-window button.km-segment label { font-size: 10.5pt; font-weight: 500; }
+button.km-segment:active { background-color: @km_press; }
+button.km-segment:checked { background-color: @km_raised; }
+.km-window button.km-segment:checked label { font-weight: 600; }
+button.km-chip {
+    min-height: 36px; min-width: 22px; padding: 0 14px;
+    border: 6px solid transparent; border-left-width: 0; border-right-width: 0;
+    border-radius: 18px / 24px;
+    background-image: none; background-clip: padding-box; background-color: @kite_surface; color: @theme_fg_color;
+    box-shadow: inset 0 0 0 1px @kite_line;
+}
+.km-window button.km-chip label { font-size: 9.75pt; font-weight: 500; }
+button.km-chip:active { background-color: @kite_fill_active; }
+button.km-chip:checked { background-color: @kite_accent; color: @kite_on_accent; box-shadow: none; }
+.km-window button.km-chip:checked label { font-weight: 600; }
+
+/* ---- switch, slider, bars ---- */
+.km-window switch {
+    min-width: 52px; min-height: 30px; margin: 8px 0;
+    border: 1px solid alpha(@theme_fg_color, 0.55); border-radius: 16px;
+    background-image: none; background-color: transparent; box-shadow: none; color: transparent;
+    transition: background-color 150ms cubic-bezier(.2, 0, 0, 1);
+}
+.km-window switch slider {
+    min-width: 22px; min-height: 22px; margin: 4px;
+    border: none; border-radius: 11px; box-shadow: none;
+    background-image: none; background-color: alpha(@theme_fg_color, 0.70);
+}
+.km-window switch:checked { background-color: @kite_accent; border-color: @kite_accent; }
+.km-window switch:checked slider { background-color: @kite_on_accent; }
+.km-window switch:disabled { opacity: 0.45; }
+.km-window scale.horizontal { min-height: 48px; padding: 0 14px; }
+.km-window scale.horizontal trough { min-height: 6px; }
+.km-window scale.horizontal highlight { min-height: 6px; }
+.km-window scale slider, .km-window scale slider:hover {
+    min-width: 14px; min-height: 14px; margin: -10px; border-width: 6px;
+}
+.km-window scale slider:active { min-width: 18px; min-height: 18px; border-width: 4px; }
+.km-meter trough, .km-meter progress { min-height: 6px; border-radius: 3px; }
+
+/* ---- fields ---- */
+.km-window entry { min-height: 46px; font-size: 12pt; }
+.km-window entry.km-search {
+    min-height: 46px; padding: 0 14px; border-radius: 24px;
+    border: 1px solid @kite_line; background-color: @kite_surface;
+}
+.km-window entry.km-search:focus { background-image: none; border-color: @kite_accent; box-shadow: inset 0 0 0 1px @kite_accent; }
+.km-window entry.km-field { min-height: 54px; padding: 0 14px; border-radius: 10px; }
+.km-window .km-field-name { font-size: 9.75pt; font-weight: 600; margin: 0 6px; }
+.km-window .km-problem { font-size: 9.75pt; margin: 0 6px; color: @kite_danger_text; }
+.km-window .kite-field-lines { border-radius: 10px; }
+.km-window .kite-field-lines textview { font-size: 12pt; }
+
+/* ---- sheets ---- */
+.km-scrim { background-color: alpha(black, 0.45); }
+.km-sheet-window, .km-sheet-window.background { background-color: transparent; }
+.km-sheet { background-color: @kite_page; color: @theme_fg_color; border-radius: 20px 20px 0 0; font-size: 12pt; }
+.km-grabber { min-width: 36px; min-height: 4px; border-radius: 2px; margin: 8px 0 0 0; background-color: alpha(@theme_fg_color, 0.28); }
+.km-sheet .km-sheet-title { font-size: 15pt; font-weight: 700; margin: 4px 8px 4px 20px; }
+.km-large .km-sheet .km-sheet-title, .km-sheet.km-large .km-sheet-title { font-size: 12.5pt; }
+.km-sheet .km-sheet-text { margin: 0 20px 12px 20px; color: @km_second; }
+.km-sheet-column { padding: 4px 12px 16px 12px; }
+.km-sheet-foot { padding: 0 16px; }
+
+/* ---- snackbar, states ---- */
+.km-snack {
+    min-height: 56px; padding: 0 8px 0 18px; border-radius: 14px;
+    background-color: @km_snack; color: @km_on_snack;
+    box-shadow: 0 3px 12px alpha(black, 0.25);
+}
+.km-window .km-snack label { color: @km_on_snack; font-size: 10.5pt; }
+.km-window .km-snack .km-snack-words { margin: 8px 0; }
+.km-window .km-snack button.km-text label { color: @km_on_snack; font-weight: 700; }
+.km-snack button.km-text:active { background-color: alpha(@km_on_snack, 0.20); }
+.km-state { padding: 24px 32px; }
+.km-state-icon { color: @km_second; }
+.km-window .km-state-title { font-size: 15pt; font-weight: 600; }
+.km-window .km-state-text { color: @km_second; }
+
+/* thin, and only while the page moves */
+.km-window scrollbar, .km-window scrollbar trough { background: none; border: none; }
+.km-window scrollbar slider { min-width: 3px; min-height: 40px; border-radius: 2px; border: 2px solid transparent; }

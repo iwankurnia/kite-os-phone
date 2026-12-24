@@ -1,0 +1,72 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Iwan Kurnia <6760806+iwankurnia@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 01:28:17 +0700
+Subject: [PATCH] Login, lock and setup pages: stay above the on-screen
+ keyboard
+
+The keys are made larger or smaller when the screen's scale is set, after the
+page has opened; the corner buttons kept the first height and lay half under
+the keyboard.
+---
+ .../kite-shell/usr/lib/kite/setup/kitesetup/view.py  | 12 +++++++++---
+ .../kite-shell/usr/lib/kite/shell/kitelock/ui.py     | 10 +++++++++-
+ 2 files changed, 18 insertions(+), 4 deletions(-)
+
+diff --git a/packages/kite-shell/usr/lib/kite/setup/kitesetup/view.py b/packages/kite-shell/usr/lib/kite/setup/kitesetup/view.py
+index 42ffa614..cb2cb8f3 100644
+--- a/packages/kite-shell/usr/lib/kite/setup/kitesetup/view.py
++++ b/packages/kite-shell/usr/lib/kite/setup/kitesetup/view.py
+@@ -341,7 +341,9 @@ class Frame(Gtk.Overlay):
+         self.size = (rect.width, rect.height)
+         if self.keyboard is not None:
+             self.keyboard.fit(rect.width, rect.height)
+-        GLib.idle_add(lambda: (self.fit_card(), False)[1])
++            if self.keys:                       # its keys have another height now
++                self.keys = self.keyboard.keys_height()
++        GLib.idle_add(lambda: (self.lift_corners(), self.fit_card(), False)[2])
+ 
+     def fit_card(self):
+         """The card's size for the screen, less the on-screen keyboard and the
+@@ -490,10 +492,14 @@ class Frame(Gtk.Overlay):
+         self.add_overlay(panel)
+         panel.show()
+ 
+-    def place_keyboard(self, up):
+-        self.keys = self.keyboard.keys_height() if (self.keyboard is not None and up) else 0
++    def lift_corners(self):
++        """The corners' row above the on-screen keyboard."""
+         for box in (self.left, self.right):
+             box.set_margin_bottom(16 + self.keys)
++
++    def place_keyboard(self, up):
++        self.keys = self.keyboard.keys_height() if (self.keyboard is not None and up) else 0
++        self.lift_corners()
+         self.fit_card()
+         if self.keyboard is not None:
+             self.keyboard.set_reveal_child(bool(up))
+diff --git a/packages/kite-shell/usr/lib/kite/shell/kitelock/ui.py b/packages/kite-shell/usr/lib/kite/shell/kitelock/ui.py
+index cfbbc119..2fa1f030 100644
+--- a/packages/kite-shell/usr/lib/kite/shell/kitelock/ui.py
++++ b/packages/kite-shell/usr/lib/kite/shell/kitelock/ui.py
+@@ -922,9 +922,17 @@ class Screen(Gtk.Overlay):
+         self.keyboard.show()
+         self.keyboard_button = self.add_corner_button(keyboard.KEYBOARD_ICON, "Keyboard",
+                                                       lambda: self.show_keyboard(not self.keyboard_on))
+-        self.connect("size-allocate", lambda _w, rect: self.keyboard and self.keyboard.fit(rect.width, rect.height))
++        self.connect("size-allocate", self.fit_keyboard)
+         return self.keyboard
+ 
++    def fit_keyboard(self, _widget, rect):
++        """The keys for the screen's size; what sits above them moves when their
++        height changes while they show (the scale is set after the page opened)."""
++        before = self.keyboard.keys_height()
++        self.keyboard.fit(rect.width, rect.height)
++        if self.keyboard_on and self.keyboard.keys_height() != before:
++            GLib.idle_add(lambda: (self.place_keyboard(), False)[1])
++
+     def show_keyboard(self, on):
+         """Show or hide the board (the button, or the device's mode changing)."""
+         self.keyboard_on = bool(on)
+-- 
+2.47.3
+

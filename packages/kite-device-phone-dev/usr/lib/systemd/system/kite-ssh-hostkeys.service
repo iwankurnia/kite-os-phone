@@ -1,0 +1,11 @@
+[Unit]
+Description=KiteOS: this phone's own ssh keys (first start)
+ConditionPathExists=!/etc/ssh/ssh_host_ed25519_key
+Before=ssh.socket ssh.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/ssh-keygen -A
+
+[Install]
+WantedBy=multi-user.target

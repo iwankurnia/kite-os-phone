@@ -1,0 +1,419 @@
+#!/usr/bin/python3
+"""In the container, as an ordinary user: opens every screen of
+tests/mobile/screens in a headless Wayfire of its own, photographs it in each
+variant, looks for what is wrong and writes OUT/index.html, OUT/report.txt and
+one strip of pictures for each screen. run.sh starts it.
+
+    inside.py OUT [NAME ...]        only the screens whose names contain one of NAME
+"""
+import concurrent.futures
+import html
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import checks  # noqa: E402
+
+WIDTH, HEIGHT, SCALE = 1080, 2220, 3
+VARIANTS = {                    # name -> (theme, text size, keyboard)
+    "light": ("light", 1.0, False),
+    "dark": ("dark", 1.0, False),
+    "text160": ("light", 1.6, False),
+    "keyboard": ("dark", 1.0, True),
+}
+JOBS = int(os.environ.get("JOBS", "4"))
+
+
+def read_screens(names):
+    screens = []
+    for file in sorted(os.listdir(os.path.join(HERE, "screens"))):
+        if not file.endswith(".screen"):
+            continue
+        screen = {"name": file[:-7], "steps": [], "allow": [], "variants": ["light", "dark", "text160"], "size": None}
+        with open(os.path.join(HERE, "screens", file), encoding="utf-8") as f:
+            for number, line in enumerate(f, 1):
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                key, _, value = (part.strip() for part in line.partition("="))
+                if key == "step":
+                    screen["steps"].append(value)
+                elif key == "allow":
+                    screen["allow"].append(value)
+                elif key == "variants":
+                    screen["variants"] = value.split()
+                elif key in ("run", "settle", "size", "setup"):
+                    screen[key] = value
+                else:
+                    sys.exit("%s:%d: unknown word %r" % (file, number, key))
+        if "run" not in screen:
+            sys.exit("%s: no run =" % file)
+        if not names or any(n in screen["name"] for n in names):
+            screens.append(screen)
+    return screens
+
+
+class Session:
+    """One headless Wayfire with a home and a runtime folder of its own."""
+
+    def __init__(self, width=WIDTH, height=HEIGHT, env=None):
+        self.dir = tempfile.mkdtemp(prefix="kite-")
+        self.home, run = os.path.join(self.dir, "home"), os.path.join(self.dir, "run")
+        os.makedirs(self.home)
+        os.mkdir(run, 0o700)
+        self.env = dict(os.environ, HOME=self.home, XDG_RUNTIME_DIR=run, XDG_CONFIG_HOME=self.home + "/.config",
+                        XDG_CACHE_HOME=self.home + "/.cache", XDG_DATA_HOME=self.home + "/.local/share",
+                        WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1", WLR_RENDERER_ALLOW_SOFTWARE="1",
+                        LIBGL_ALWAYS_SOFTWARE="1", LP_NUM_THREADS="2", GSETTINGS_BACKEND="keyfile",
+                        XDG_CURRENT_DESKTOP="KiteOS", XDG_SESSION_TYPE="wayland", GDK_BACKEND="wayland",
+                        KITE_MOBILE="1", KITE_APPHOST="0", NO_AT_BRIDGE="1", LANG="C.UTF-8", TZ="Asia/Jakarta",
+                        _WAYFIRE_SOCKET=run + "/wayfire.sock", WAYFIRE_SOCKET=run + "/wayfire.sock", **(env or {}))
+        self.env.pop("DISPLAY", None)
+        self.env.pop("WAYLAND_DISPLAY", None)
+        self.children = []
+        config = os.path.join(self.dir, "wayfire.ini")
+        plugins = os.environ.get("WAYFIRE_PLUGINS", "place grid ipc ipc-rules stipc wm-actions input-method-v1")
+        with open(config, "w", encoding="utf-8") as f:
+            f.write("[core]\nplugins = %s\nxwayland = false\npreferred_decoration_mode = client\n"
+                    "[input]\ncursor_theme = none\n[place]\nmode = maximize\n"
+                    "[output:HEADLESS-1]\nmode = %dx%d@60000\nscale = %d\n" % (plugins, width, height, SCALE))
+        self.log = open(os.path.join(self.dir, "log"), "w+", encoding="utf-8", errors="replace")
+        bus = subprocess.run(["dbus-daemon", "--session", "--fork", "--print-address=1", "--print-pid=1"], env=self.env,
+                             stdout=subprocess.PIPE, text=True, check=True).stdout.split()
+        self.env["DBUS_SESSION_BUS_ADDRESS"], self.bus = bus[0], int(bus[1])
+        self.start(["wayfire", "-c", config])
+        self.wait(lambda: os.path.exists(run + "/wayland-1") and os.path.exists(run + "/wayfire.sock"), 15,
+                  "Wayfire did not start")
+        self.env["WAYLAND_DISPLAY"] = "wayland-1"
+        self.ipc = socket.socket(socket.AF_UNIX)
+        self.ipc.connect(run + "/wayfire.sock")
+        self.call("stipc/move_cursor", x=0.0, y=0.0)
+        self.tap(1, 1)                          # after a finger the pointer is hidden, as on the phone
+
+    def start(self, command, **env):
+        child = subprocess.Popen(command, env=dict(self.env, **env), stdout=self.log, stderr=subprocess.STDOUT,
+                                 stdin=subprocess.DEVNULL, cwd=self.home, start_new_session=True)
+        self.children.append(child)
+        return child
+
+    @staticmethod
+    def wait(ready, seconds, what):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            found = ready()
+            if found:
+                return found
+            time.sleep(0.03)
+        raise RuntimeError(what)
+
+    def call(self, method, **data):
+        message = json.dumps({"method": method, "data": data}).encode()
+        self.ipc.sendall(struct.pack("<I", len(message)) + message)
+
+        def read(n):
+            out = b""
+            while len(out) < n:
+                part = self.ipc.recv(n - len(out))
+                if not part:
+                    raise RuntimeError("Wayfire is gone")
+                out += part
+            return out
+        answer = json.loads(read(struct.unpack("<I", read(4))[0]))
+        if isinstance(answer, dict) and answer.get("error"):
+            raise RuntimeError("%s: %s" % (method, answer["error"]))
+        return answer
+
+    # -- a finger, in the screen's logical units
+    def touch(self, x, y):
+        self.call("stipc/touch", finger=0, x=float(x), y=float(y))
+
+    def lift(self):
+        self.call("stipc/touch_release", finger=0)
+
+    def tap(self, x, y):
+        self.touch(x, y)
+        time.sleep(0.06)
+        self.lift()
+
+    def drag(self, x0, y0, x1, y1, ms=200, rest=0):
+        steps = max(2, ms // 8)
+        self.touch(x0, y0)
+        for i in range(1, steps + 1):
+            time.sleep(0.008)
+            self.touch(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps)
+        time.sleep(rest / 1000.0)
+        self.lift()
+
+    def key(self, name):
+        for down in (True, False):
+            self.call("stipc/feed_key", key=name, state=down)
+            time.sleep(0.02)
+
+    def picture(self, path):
+        subprocess.run(["grim", "-l", "1", path], env=self.env, check=True, stdout=subprocess.DEVNULL)
+
+    def settings(self, theme, text):
+        os.makedirs(self.home + "/.config/kite", exist_ok=True)
+        with open(self.home + "/.config/kite/shell.ini", "w", encoding="utf-8") as f:
+            f.write("[kite-shell]\ntheme_mode = %s\n" % theme)
+        os.makedirs(self.home + "/.config/gtk-3.0", exist_ok=True)
+        with open(self.home + "/.config/gtk-3.0/gtk.css", "w", encoding="utf-8") as f:       # as kite-shell-init does
+            f.write('@import url("/usr/share/kite/shell/gtk-apps.css");\n')
+        os.makedirs(self.home + "/.config/glib-2.0/settings", exist_ok=True)
+        with open(self.home + "/.config/glib-2.0/settings/keyfile", "w", encoding="utf-8") as f:
+            f.write("[org/gnome/desktop/interface]\ngtk-theme='Fluent-Light'\nicon-theme='KiteOS'\nfont-name='Inter 10'\n"
+                    "monospace-font-name='JetBrains Mono 10'\ncursor-theme='DMZ-White'\ntext-scaling-factor=%.2f\n" % text)
+
+    def app(self, command):
+        """Start COMMAND (a Python program is given the probe) -> App."""
+        return App(self, command)
+
+    def close(self):
+        self.ipc.close()
+        for child in reversed(self.children):
+            if child.poll() is None:
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                child.wait()
+        try:
+            os.kill(self.bus, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        self.log.close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def log_text(self):
+        self.log.flush()
+        with open(self.log.name, encoding="utf-8", errors="replace") as f:
+            return f.read()
+
+
+class App:
+    count = 0
+
+    def __init__(self, session, command):
+        App.count += 1
+        self.session = session
+        self.path = os.path.join(session.dir, "probe-%d" % App.count)
+        words = command.split()
+        program = shutil.which(words[0])
+        if program is None:
+            raise RuntimeError("no program %s" % words[0])
+        self.child = session.start(["python3", os.path.join(HERE, "probe.py"), program, *words[1:]], KITE_PROBE=self.path)
+        self.socket = socket.socket(socket.AF_UNIX)
+
+        def connected():
+            if self.child.poll() is not None:
+                raise RuntimeError("the program ended with %d" % self.child.returncode)
+            try:
+                self.socket.connect(self.path)
+                return True
+            except OSError:
+                return False
+        session.wait(connected, 20, "the program did not start")
+        self.stream = self.socket.makefile("rwb")
+
+    def ask(self, word, **data):
+        self.stream.write(json.dumps(dict(data, do=word)).encode() + b"\n")
+        self.stream.flush()
+        line = self.stream.readline()
+        if not line:
+            raise RuntimeError("the program ended while it was asked for %s" % word)
+        answer = json.loads(line)
+        if "error" in answer:
+            raise RuntimeError("%s: %s" % (word, answer["error"]))
+        return answer
+
+    def quiet(self, settle=0):
+        self.ask("quiet", settle=settle)
+
+    def tree(self):
+        tree = self.ask("tree")
+        views = [v for v in self.session.call("window-rules/list-views") if v.get("pid") == tree["pid"] and v.get("mapped")]
+        for window in tree["windows"]:
+            for view in views:
+                if view["title"] == window["title"] and view["geometry"]["width"] == window["width"]:
+                    window["at"] = [view["geometry"]["x"], view["geometry"]["y"]]
+        return tree
+
+    def find(self, words):
+        """The middle of the control named WORDS (its name or its words)."""
+        best = None
+        for window in self.tree()["windows"]:
+            for w in window["widgets"]:
+                if w.get("target") and words.lower() in (w.get("name") or "").lower() or \
+                        words == w.get("text") or words == w.get("name"):
+                    x, y, width, height = w["shown"]
+                    if width > 0 and height > 0:
+                        spot = (window["at"][0] + x + width / 2, window["at"][1] + y + height / 2)
+                        exact = words in (w.get("name"), w.get("text"))
+                        if best is None or (exact and not best[1]) or window["active"]:
+                            best = (spot, exact)
+        if best is None:
+            raise RuntimeError("nothing on the screen is called %r" % words)
+        return best[0]
+
+    def end(self):
+        if self.child.poll() is None:
+            os.killpg(self.child.pid, signal.SIGKILL)
+            self.child.wait()
+
+
+def step(session, app, line):
+    """One step of a screen: tap NAME | long NAME | drag X0 Y0 X1 Y1 | key NAME | type TEXT | wait MS"""
+    word, _, rest = line.partition(" ")
+    if word == "tap":
+        session.tap(*app.find(rest))
+    elif word == "long":
+        x, y = app.find(rest)
+        session.touch(x, y)
+        time.sleep(0.7)
+        session.lift()
+    elif word == "drag":
+        session.drag(*(float(v) for v in rest.split()), ms=250)
+    elif word == "key":
+        session.key(rest)
+    elif word == "type":
+        app.ask("type", text=rest)
+    elif word == "wait":
+        time.sleep(int(rest) / 1000.0)
+    else:
+        raise RuntimeError("unknown step %r" % line)
+    app.quiet()
+
+
+def shoot(screen, out):
+    """-> {"name", "seconds", "variants": {variant: {"findings", "notes", "error"}}}"""
+    began = time.monotonic()
+    result = {"name": screen["name"], "run": screen["run"], "variants": {}}
+    size = [int(v) * SCALE for v in screen["size"].split("x")] if screen["size"] else [WIDTH, HEIGHT]
+    session = None
+    try:
+        session = Session(*size)
+        if screen.get("setup"):
+            subprocess.run(screen["setup"], shell=True, check=True, env=session.env, cwd=session.home,
+                           stdout=session.log, stderr=session.log)
+        keys = None
+        for variant in screen["variants"]:
+            theme, text, keyboard = VARIANTS[variant]
+            entry = result["variants"][variant] = {"findings": [], "notes": []}
+            path = os.path.join(out, "%s-%s.png" % (screen["name"], variant))
+            session.settings(theme, text)
+            app = None
+            try:
+                app = session.app(screen["run"])
+                app.quiet(int(screen.get("settle", 0)))
+                for line in screen["steps"]:
+                    step(session, app, line)
+                if keyboard:
+                    keys = session.start(["python3", os.path.join(HERE, "keys.py")])
+                    session.wait(lambda: any(v.get("layer") == "overlay" for v in
+                                             session.call("window-rules/list-views")), 10, "no keyboard")
+                    end = time.monotonic() + 1.5
+                    while time.monotonic() < end and max(w["height"] for w in app.tree()["windows"]) > size[1] // SCALE * 0.8:
+                        time.sleep(0.1)
+                    app.quiet()
+                time.sleep(0.15)
+                session.picture(path)
+                tree = app.tree()
+                with open(os.path.join(out, "tree", "%s-%s.json" % (screen["name"], variant)), "w", encoding="utf-8") as f:
+                    json.dump(tree, f)
+                entry["findings"], entry["notes"] = checks.look(tree, path, SCALE, [v // SCALE for v in size], variant,
+                                                                screen["allow"])
+            except Exception as e:                  # the next variant may still tell something
+                entry["error"] = "%s: %s" % (type(e).__name__, e)
+                try:
+                    session.picture(path)
+                except Exception:
+                    pass
+            finally:
+                if app is not None:
+                    app.end()
+                if keys is not None:
+                    keys.kill()
+                    keys = None
+        text = session.log_text()
+        result["log"] = [line for line in text.splitlines()
+                         if re.search(r"Traceback|Error|CRITICAL|Gtk-WARNING|kitemobile:|^\s+File|^\w*Exception", line)][:30]
+    except Exception as e:
+        result["error"] = "%s: %s" % (type(e).__name__, e)
+        if session is not None:
+            result["log"] = session.log_text().splitlines()[-15:]
+    finally:
+        if session is not None:
+            session.close()
+    strip(screen, out)
+    result["seconds"] = round(time.monotonic() - began, 1)
+    return result
+
+
+def strip(screen, out):
+    """The variants side by side at half size: one picture to look at."""
+    from PIL import Image
+    pictures = []
+    for variant in screen["variants"]:
+        path = os.path.join(out, "%s-%s.png" % (screen["name"], variant))
+        if os.path.exists(path):
+            with Image.open(path) as image:
+                pictures.append(image.convert("RGB").resize((image.width // 2, image.height // 2), Image.LANCZOS))
+    if pictures:
+        sheet = Image.new("RGB", (sum(p.width + 12 for p in pictures) - 12, max(p.height for p in pictures)), (255, 0, 160))
+        x = 0
+        for picture in pictures:
+            sheet.paste(picture, (x, 0))
+            x += picture.width + 12
+        sheet.save(os.path.join(out, "strip-%s.webp" % screen["name"]), quality=88)
+
+
+def report(results, out):
+    lines, bad = [], 0
+    page = ["<!doctype html><meta charset=utf-8><title>Phone screens</title><style>body{font:15px sans-serif;margin:24px}"
+            "img{height:640px;border:1px solid #999;margin:4px}li{margin:2px 0}.bad{color:#b00020}</style>"]
+    for r in results:
+        lines.append("== %s (%s, %.1f s)" % (r["name"], r["run"], r["seconds"]))
+        page.append("<h2>%s</h2><p><code>%s</code></p>" % (html.escape(r["name"]), html.escape(r["run"])))
+        if "error" in r:
+            bad += 1
+            lines.append("   FAIL %s" % r["error"])
+        for variant, entry in r["variants"].items():
+            for text in ([entry["error"]] if "error" in entry else []) + entry["findings"]:
+                bad += 1
+                lines.append("   FAIL %-9s %s" % (variant, text))
+                page.append("<li class=bad>%s: %s" % (variant, html.escape(text)))
+            for text in entry["notes"]:
+                lines.append("   note %-9s %s" % (variant, text))
+            page.append("<img src='%s-%s.png' title='%s'>" % (r["name"], variant, variant))
+        for line in r.get("log", []):
+            lines.append("   log  %s" % line[:220])
+    lines.append("%d screens, %d findings" % (len(results), bad))
+    with open(os.path.join(out, "report.txt"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    with open(os.path.join(out, "index.html"), "w", encoding="utf-8") as f:
+        f.write("\n".join(page))
+    print("\n".join(lines))
+    return bad
+
+
+def main():
+    out = os.path.abspath(sys.argv[1])
+    os.makedirs(os.path.join(out, "tree"), exist_ok=True)
+    screens = read_screens(sys.argv[2:])
+    with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
+        results = list(pool.map(lambda s: shoot(s, out), screens))
+    return 1 if report(results, out) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

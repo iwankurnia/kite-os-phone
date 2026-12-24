@@ -10,6 +10,31 @@ app adapted to it, as designed (`docs/design`), with good UX and good animation.
   must look and work as before, and a later KiteOS release must still merge.
 - One look: KiteOS's own colours, accent, icons, Inter. No second design language.
 
+## KiteOS's look
+The owner, 25 December 2026: "don't forget about KiteOS's look and feel". Somebody who knows KiteOS from the laptop must see at
+a glance that this is KiteOS, and with the logo covered nobody should take it for Android or an iPhone. What makes it so:
+
+- **Mica: the wallpaper is in every window.** Behind the title of each page lies the wallpaper, frosted, under KiteOS's tint
+  (`#f3f3f3` at about 78 % in light, `#202020` at about 76 % in dark: thinner than drawn, because Silk hardly showed), from the top edge through the status bar to the bottom of the title and
+  its chips, fading into the page. It stays in place while the page scrolls under the title; the soft edge appears only then. Use KiteOS's own picture
+  (`kiteshell/mica.py`, made once and kept), never a live blur. A page with a plain grey top is not finished.
+- **Glass for what floats:** Home's icon tiles, dock, shades, Start, tab pill, sheets, volume panel, lock card: the frosted wallpaper
+  under a light tint (62 to 92 % by what must be readable on it), a thin bright edge (white at 75 % in light, 14 % in dark) and one
+  soft shadow. The drawings have the value for each.
+- **The accent comes from the wallpaper** (`kite-accent`): one main button, chosen tab, switch, slider, badge edge. Never a fixed blue.
+  All else is KiteOS's neutral scale and its colour names from `kite-palette.css`; no new colours.
+- **KiteOS's icons:** the coloured app, folder and file icons (Petal) large and on glass; Fluent symbols for everything small. No
+  others, no letters as icons except for people without a picture.
+- **Shapes:** cards 12, glass tiles 16, sheets and shades 16 to 24, pills fully round, small things 4 to 8. Cards have a hairline,
+  not a shadow. Text fields show the focus as in KiteOS: the bottom edge in the accent, following the round corners.
+- **Type:** Inter as on the laptop; titles bold, the rest regular and medium.
+- **The same words, signs and places** as on the laptop for the same thing: names of settings, states of Wi-Fi and battery, Start's
+  coloured dots, Task view, the tiles in Quick settings.
+- **The same calm:** much room, few lines, one accent on a page; dark mode as good as light, wallpapers "Silk" behind both.
+
+The test: put the picture beside the drawing in `design/screens` and a window from the laptop. Whoever builds a screen does this
+before handing it over, with the default wallpaper and with a dark, a bright and a busy one: words stay readable on all.
+
 ## The screen
 - 1080 x 2220 at scale 3: **360 x 740 logical**, always whole-number scale (sharp, and the least work for GTK). The design
   is drawn at 390 x 844: keep its sizes, take the difference out of gaps and list length. Everything must work from

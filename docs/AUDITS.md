@@ -29,6 +29,7 @@ Reading and tests in the cloud cannot replace the phone: "clean" here means read
 | 25 Dec 2026 | Charging, PMIC, IMEI protection, flash scripts | main session | battery age; secure memory left open to Linux | fixed |
 | 25 Dec 2026 | Kernel: harm, security | independent, first | 2 critical, 4 high, 7 medium, low ones | fixed, `SECURITY-REVIEW.md` |
 | 25 Dec 2026 | Kernel: the rest of the Wi-Fi code, USB, sensor hub | independent, second | 1 high (hotspot), no USB at all, sensor chip erased at each start, 6 more; sensors need a new driver | fixed but the driver (`wip/sensors`) |
+| | Image, start-up, partition locks, backup and flash scripts, guide | independent, first | | running |
 | | Kernel: video codec, cameras, GNSS, ABOX, all that is new since | independent, third | | to do, after `wip/sensors` |
 
 ## Open, with the reason
