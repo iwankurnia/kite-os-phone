@@ -25,6 +25,7 @@ UNIT = "kite-call-screen.service"
 RUN_APP = "/usr/lib/kite/shell/kite-run-app"
 NM = ("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager")
 LOGIND = ("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager")
+LIFE = ("org.kiteos.Life1", "/org/kiteos/Life1", "org.kiteos.Life1")
 ENDED_SHOWN = 4                 # s, how long an ended call stays on the screen; a failed one longer
 FAILED_SHOWN = 30
 PART_WAIT = 600                 # s, then a text with parts missing is shown as such
@@ -271,8 +272,10 @@ class Phone:
                 tidy()
             except sqlite3.Error as e:              # no room: the phone rings all the same
                 log("tidying up: %s" % type(e).__name__)
-        session.signal_subscribe("org.kiteos.Life1", "org.kiteos.Life1", "WakeDue", "/org/kiteos/Life1", None,
-                                 Gio.DBusSignalFlags.NONE, lambda *_: self.reminders())
+        session.signal_subscribe(LIFE[0], LIFE[2], "WakeDue", LIFE[1], None, Gio.DBusSignalFlags.NONE, lambda *_: self.reminders())
+        # started anew it has forgotten when it shall wake the phone for us
+        Gio.bus_watch_name_on_connection(session, LIFE[0], Gio.BusNameWatcherFlags.NONE,
+                                         lambda *_: (setattr(self, "wake", None), self.reminders()), None)
         GLib.timeout_add_seconds(5, self.settled)
         self.reminders()
 
@@ -907,8 +910,8 @@ class Phone:
                                                            lambda: setattr(self, "reminder_timer", 0) or self.reminders())
             if self.wake != row["due"]:
                 self.wake = row["due"]
-                self.bus.call("org.kiteos.Life1", "/org/kiteos/Life1", "org.kiteos.Life1", "WakeFor", GLib.Variant(
-                    "(sts)", ("kite-calls", int(row["due"]), "Call somebody back")), None, Gio.DBusCallFlags.NO_AUTO_START, 3000, None, None)
+                self.bus.call(*LIFE, "WakeFor", GLib.Variant("(sts)", ("kite-calls", int(row["due"]), "Call somebody back")),
+                              None, Gio.DBusCallFlags.NO_AUTO_START, 3000, None, None)
             break
         return False
 

@@ -83,7 +83,7 @@ def test_snooze_and_the_ring_after_it(desk):
     assert desk.calls("Key", "(s)", "volume-up") == (True,)
     assert child.wait(10) == 0 and shown
     run, = [a for a in desk.asked() if a.startswith("systemd-run")]
-    assert "WakeSystem=true" in run and "--ring alarm a1 --due" in run
+    assert "WakeSystem=true" in run and "Slice=session.slice" in run and "--ring alarm a1 --due" in run
     snoozed = data(desk)["snoozed"]["a1"]
     assert 590 < snoozed["until"] - time.time() < 601
     saved = data(desk)
@@ -196,6 +196,7 @@ def test_systemd_wakes_the_phone(desk):
     assert units(desk, "print(cd.sync_units(cd.load()['alarms'])[2])").strip() == "True"
     folder = desk.env["XDG_CONFIG_HOME"] + "/systemd/user/"
     assert "WakeSystem=true" in open(folder + "kite-clock-alarm-a1.timer").read()
+    assert "Slice=session.slice\n" in open(folder + "kite-clock-alarm-a1.service").read()       # no app: never paused
 
 
 def test_systemd_may_not_set_the_clock_chip(desk):

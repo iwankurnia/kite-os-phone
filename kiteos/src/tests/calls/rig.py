@@ -13,6 +13,8 @@ from gi.repository import Gio, GLib
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOBILE = os.environ.get("KITE_MOBILE_DIR") or os.path.normpath(os.path.join(HERE, "..", "..", "packages", "kite-mobile", "usr", "lib",
                                                                             "kite", "mobile"))
+if not os.path.isdir(MOBILE):                   # installed: the machine of tests/life
+    MOBILE = "/usr/lib/kite/mobile"
 SERVICE = os.path.join(MOBILE, "kite-callsd")
 CONFIG = """<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd"><busconfig><listen>unix:dir=%s</listen>

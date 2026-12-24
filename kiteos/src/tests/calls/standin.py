@@ -525,7 +525,9 @@ def main():
     bus = Gio.bus_get_sync(Gio.BusType.SYSTEM if kind == "system" else Gio.BusType.SESSION, None)
     bus.set_exit_on_close(True)
     world = (System if kind == "system" else Session)(bus)
-    for name in world.NAMES + ("org.kiteos.StandIn",):
+    there = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames", None, None, 0, 5000,
+                          None).unpack()[0]
+    for name in tuple(n for n in world.NAMES if n not in there) + ("org.kiteos.StandIn",):     # the real one is better
         Gio.bus_own_name_on_connection(bus, name, Gio.BusNameOwnerFlags.NONE, None, None)
     GLib.MainLoop().run()
 

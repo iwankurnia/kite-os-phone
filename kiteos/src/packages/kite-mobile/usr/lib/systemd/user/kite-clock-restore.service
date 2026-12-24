@@ -6,6 +6,7 @@ After=basic.target
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/kite/apps/kite-clock --restore
+Slice=session.slice
 
 [Install]
 WantedBy=default.target

@@ -137,6 +137,12 @@ The name is also the desktop's KiteOS Phone (kite-phone, which shows a phone on 
 
 Any program in the session can use `org.kiteos.Phone1`, as any program on a laptop can use the notifications: Flatpaks cannot unless told so.
 
+### Paused apps, sleep and short memory
+([BACKGROUND.md](BACKGROUND.md).) The service, the call's screen and Clock's ring are units in `session.slice`: never paused, among the last to end for memory. They ask
+no app for anything. `Power1.StayAwake`, and logind's inhibitor beside it, while it rings, in a call, while a text is on its way and while an alarm rings. Clock's alarms stay timers of
+the user's systemd, which is the way `kitelife` reads them and sets the clock chip: a `WakeFor` would be gone with a program that crashed. "Remind me" uses `WakeFor`, asked
+again when `kitelife` starts anew. Phone, Messages and Contacts are ordinary apps and are paused.
+
 ### Among the other apps
 The call's window is an app to the compositor ([MOTION.md](MOTION.md)). One that comes while a finger is at work would stay behind; it asks
 (`kite-mobile/open`) until it was in front once. When the call ends, the app it came over is in front again, not Home. Tested with a
@@ -153,6 +159,7 @@ contacts builds only what is near the screen.
 | `kiteos/src/tests/calls/test_parts.py` | numbers, texts, vCards, both stores, 50,000 texts |
 | `test_service.py`, `test_clock.py` | the real service and the real ring between two private buses, with ModemManager, sensors, sound card, compositor and desktop played by `standin.py`: every row of the table above |
 | `modem/test/service.py` | the same service over the **real ModemManager**, `kite-modemd` and the kernel driver in user-mode Linux: texts both ways, a call each way, a crash of the modem |
+| `vm.py`, run by `tests/life/vm` | the installed units in a virtual machine with systemd, Wayfire and `kitelife`: a call, a text and a timer while everything in `app.slice` is frozen and 130 MB of memory are left |
 | `tests/mobile/lock` | a call and an alarm over the compositor's real lock protocol: the dark screen lights up, a finger answers, a cheek does not hang up |
 | `tests/mobile/screens/{phone,call,messages,contacts,clock,sim,alarm,timer}-*` | every screen in light, dark, 160 % text, with the keyboard, at 360 x 640, and the ones a call needs lying on its side |
 

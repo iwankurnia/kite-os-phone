@@ -67,6 +67,8 @@ ZONEINFO = os.environ.get("KITE_ZONEINFO", "/usr/share/zoneinfo")
 
 PHONE_LATE_S = 600      # ... on a phone: a restart, a slow start must not cost anybody the alarm
 WAKE = "WakeSystem=true\n"
+# where no app is paused or ended for memory (docs/BACKGROUND.md): the ring is one of the last things to go
+PHONE_PLACE = ("Slice=session.slice", "OOMScoreAdjust=100")
 
 DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")         # systemd's, Monday = 0
 DAY_LETTERS = ("M", "T", "W", "T", "F", "S", "S")
@@ -391,6 +393,8 @@ def service_text(alarm, env=None):
     # a checkout, or a different settings folder (a test): the ring must read the same settings
     if env.get("XDG_CONFIG_HOME"):
         extra += "Environment=%s\n" % unit_word("XDG_CONFIG_HOME=" + env["XDG_CONFIG_HOME"])
+    if on_phone():
+        extra += "".join(line + "\n" for line in PHONE_PLACE)
     return ("# Written by KiteOS Clock: change it in Clock, not here.\n"
             "[Unit]\nDescription=KiteOS Clock: ring the alarm %s\n\n"
             "[Service]\nType=exec\n%sExecStart=%s --ring alarm %s\n"
@@ -507,6 +511,8 @@ def run_at_command(unit, epoch, kind, item_id, description, env=None, wake=False
             "--on-calendar=" + utc_calendar(epoch),
             "--timer-property=AccuracySec=1s", "--timer-property=RemainAfterElapse=no",
             "--property=Type=exec"] + (["--timer-property=" + WAKE.strip()] if wake else [])
+    if on_phone():
+        argv += ["--property=" + line for line in PHONE_PLACE]
     if env.get("XDG_CONFIG_HOME"):
         argv.append("--setenv=XDG_CONFIG_HOME=" + env["XDG_CONFIG_HOME"])
     return argv + [PROGRAM, "--ring", kind, item_id, "--due", str(int(round(epoch)))]

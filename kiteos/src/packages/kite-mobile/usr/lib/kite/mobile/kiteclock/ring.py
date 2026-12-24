@@ -60,6 +60,9 @@ class Ring:
         self.loop.run()
 
     def hold_awake(self, system):
+        """KiteOS's own way and logind's: either may be missing."""
+        self.bus.call("org.kiteos.Power1", "/org/kiteos/Power1", "org.kiteos.Power1", "StayAwake", GLib.Variant(
+            "(ss)", ("kite-clock", "An alarm rings")), None, Gio.DBusCallFlags.NO_AUTO_START, 3000, None, None)     # ends with us
         if system is None:
             return
         try:
