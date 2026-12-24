@@ -11,6 +11,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 
@@ -27,6 +28,9 @@ LOW = ['--enable-low-end-device-mode', '--process-per-site', '--renderer-process
        '--disable-features=SpareRendererForSitePerProcess', '--disable-site-isolation-trials']
 ENV = dict(os.environ, HOME='/home/bench', XDG_RUNTIME_DIR='/tmp/run', WAYLAND_DISPLAY='wayland-1', GDK_BACKEND='wayland',
            LANG='C.UTF-8', NO_AT_BRIDGE='1', LD_PRELOAD='/usr/lib/libram.so')
+
+
+SETPRIV = ['setpriv', '--reuid=bench', '--regid=bench', '--clear-groups']
 
 
 def as_user(command, env=None, **more):
@@ -132,6 +136,7 @@ class Browser:
         self.log = open(f'{OUT}/{ENGINE}.log', 'a', encoding='utf-8')
         self.webkit = ENGINE.startswith('webkit')
         more = {}
+        self.kite = ENGINE == 'kite'
         if self.webkit:
             extra = [] if ENGINE == 'webkit' else ['--block', '/tmp/block.json']
             if 'cpu' in ENGINE:
@@ -151,6 +156,10 @@ class Browser:
                 extra += ['--light']
             self.process = as_user(['python3', f'{HERE}/wk.py', '--profile', profile] + extra, more, stdin=subprocess.PIPE, text=True,
                                    stdout=self.log, stderr=self.log)
+        elif self.kite:
+            command = ['kite-browser']
+            self.process = subprocess.Popen(SETPRIV + command, env=ENV, start_new_session=True, stdout=self.log, stderr=self.log)
+            threading.Thread(target=self.phone_memory, daemon=True).start()
         else:
             self.process = as_user(['brave-browser' if 'brave' in ENGINE else 'chromium', f'--user-data-dir={profile}'] + CHROME
                                    + (LOW if 'low' in ENGINE else [])
@@ -162,6 +171,19 @@ class Browser:
                 except OSError:
                     time.sleep(0.1)
 
+    def phone_memory(self):
+        """/proc/meminfo of a phone with 3.6 GB of which 2.4 are free without the browser."""
+        while self.process.poll() is None:
+            left = 2400 - measure(self.process.pid)['pss']
+            with open('/tmp/meminfo.new', 'w', encoding='ascii') as f:
+                f.write(f'MemTotal: {3600 << 10} kB\nMemAvailable: {max(50, left) << 10} kB\n')
+            os.replace('/tmp/meminfo.new', '/tmp/meminfo')
+            time.sleep(0.5)
+
+    def leave(self):
+        """Another app comes to the front."""
+        subprocess.run(SETPRIV + ['sh', '-c', 'foot >/dev/null 2>&1 &'], env=ENV, check=False)
+
     def call(self, what, method='PUT'):
         with urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:9222/json/{what}', method=method), timeout=30) as f:
             return f.read().decode()
@@ -170,6 +192,8 @@ class Browser:
         if self.webkit:
             self.process.stdin.write(f'open {url}\n')
             self.process.stdin.flush()
+        elif self.kite:
+            subprocess.run(SETPRIV + ['kite-browser', url], env=ENV, check=False, stdout=self.log, stderr=self.log)
         else:
             self.ids.append(json.loads(self.call('new?' + url))['id'])
 
@@ -231,6 +255,17 @@ def available():
         return {line.split(':')[0]: int(line.split()[1]) // 1024 for line in f}['MemAvailable']
 
 
+# The lists compiled once; nothing kept from one start to the next; http as it is (the pages have no certificates).
+PROFILE = '''import sys, os
+sys.path.insert(0, "/usr/lib/kite/browser")
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib
+from kitebrowser import filters, store
+s = store.Store("/tmp/kite-home/.local/share/kite-browser"); s.set("keep tabs", False); s.close()
+f = filters.Filters("/tmp/kite-home/.cache/kite-browser/filters"); loop = GLib.MainLoop(); f.start(loop.quit); loop.run()
+print("lists", f.counts, f.problem, flush=True); os._exit(0 if f.main else 1)
+'''
 HOG = '''import ctypes,mmap,sys
 libc=ctypes.CDLL(None,use_errno=True);open("/proc/self/oom_score_adj","w").write("-900")
 keep=[]
@@ -260,6 +295,14 @@ def main():
                             env=dict(ENV, WLR_BACKENDS='headless', WLR_RENDERER='pixman', WLR_LIBINPUT_NO_DEVICES='1'),
                             stdout=open(f'{OUT}/sway.log', 'w', encoding='utf-8'), stderr=subprocess.STDOUT)
     time.sleep(3)
+    if ENGINE == 'kite':
+        for name in ('kite-shell', 'kite-mobile', 'kite-browser'):
+            subprocess.run(f'cp -a --no-preserve=ownership /repo/kiteos/src/packages/{name}/usr/. /usr/', shell=True, check=True)
+        bus = subprocess.run(SETPRIV + ['dbus-daemon', '--session', '--fork', '--print-address=1'], env=ENV, stdout=subprocess.PIPE, text=True, check=True)
+        ENV.update(DBUS_SESSION_BUS_ADDRESS=bus.stdout.strip(), KITE_MOBILE='1', KITE_BROWSER_SOFTWARE='1', KITE_MEMINFO='/tmp/meminfo')
+        with open('/tmp/meminfo', 'w', encoding='ascii') as f:
+            f.write(f'MemTotal: {3600 << 10} kB\nMemAvailable: {2400 << 10} kB\n')
+        subprocess.run([sys.executable, '-c', PROFILE], env=dict(ENV, HOME='/tmp/kite-home'), check=True)
     result = {'engine': ENGINE, 'tabs': {}, 'start_ms': []}
 
     if 'brave' in ENGINE:       # its filter lists come from Brave's servers after the first start
@@ -272,6 +315,8 @@ def main():
     def profile(n):
         path = f'/tmp/profile-{n}'
         shutil.rmtree(path, ignore_errors=True)
+        if ENGINE == 'kite':
+            subprocess.run(f'rm -rf /home/bench/.local /home/bench/.cache; cp -a /tmp/kite-home/. /home/bench/; chown -R bench /home/bench', shell=True, check=True)
         if base:
             subprocess.run(['cp', '-a', base, path], check=True)
             subprocess.run(f'rm -f {path}/Singleton*', shell=True, check=True)      # "in use on another computer"
@@ -314,8 +359,12 @@ def main():
         if count == 5:
             for line in detail(b.process.pid):
                 print('  detail', json.dumps(line), flush=True)
-        if count == 10:
+        if count == 10 and ENGINE == 'kite':
+            result['loaded'] = now['by_name']
+            b.leave()
+        elif count == 10:
             b.open('http://blank.test:8080/')
+        if count == 10:
             time.sleep(5)
             first = measure(b.process.pid)
             time.sleep(60 if QUICK else 300)

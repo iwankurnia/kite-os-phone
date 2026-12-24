@@ -19,9 +19,10 @@ MOST = 12                   # loaded tabs at most, however small they are: each 
 AT_ONCE = 3                 # so many open at once in quiet times, whatever they need
 RESERVE = 400               # MB left free for everything else on the phone
 CALM, SHORT, CRITICAL = 0, 1, 2
+MEMINFO = os.environ.get("KITE_MEMINFO", "/proc/meminfo")      # (another file in the measurements)
 
 
-def total_mb(path="/proc/meminfo"):
+def total_mb(path=MEMINFO):
     try:
         with open(path, encoding="ascii") as f:
             for line in f:
@@ -32,7 +33,7 @@ def total_mb(path="/proc/meminfo"):
     return 4096
 
 
-def available_mb(path="/proc/meminfo"):
+def available_mb(path=MEMINFO):
     try:
         with open(path, encoding="ascii") as f:
             for line in f:

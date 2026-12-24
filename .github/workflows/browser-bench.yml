@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       max-parallel: 6          # the other tracks need machines too
       matrix:
-        engine: [brave, brave-saver, webkit-cpu, webkit-cpu-managed, webkit-cpu-share]
+        engine: [kite, brave, brave-saver]
         run: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
@@ -26,12 +26,18 @@ jobs:
           uname -a; nproc; free -m; cat /proc/swaps
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo modprobe zram || sudo apt-get install -y -q "linux-modules-extra-$(uname -r)" || true
-          docker build -q -t bench tools/browser-bench
+          if [ ${{ matrix.engine }} = kite ]; then
+            cp kiteos/src/live/config/hooks/normal/0600-kite-layout-themes.hook.chroot tests/mobile/themes.hook
+            docker build -q -t kite-mobile-ci tests/mobile && docker build -q -t browser tests/browser
+            docker build -q -t bench -f tools/browser-bench/Dockerfile.kite tools/browser-bench
+            docker run --rm -v "$PWD:/repo" browser /repo/kiteos/src/scripts/build-browser.sh
+            kiteos/src/scripts/fetch-browser-lists.sh
+          else docker build -q -t bench tools/browser-bench; fi
       - name: Measure
         run: |
           mkdir -p out
-          docker run --rm --privileged --shm-size=1g -v /lib/modules:/lib/modules:ro -v "$PWD/out:/out" bench \
-            sh -c "apt-get install -y -q kmod >/dev/null; dpkg-query -W chromium brave-browser libwebkit2gtk-4.1-0; python3 -u /bench/bench.py ${{ matrix.engine }} /out quick"
+          docker run --rm --privileged --shm-size=1g -v /lib/modules:/lib/modules:ro -v "$PWD/out:/out" -v "$PWD:/repo:ro" bench \
+            sh -c "apt-get install -y -q kmod >/dev/null; dpkg-query -W chromium brave-browser libwebkit2gtk-4.1-0 || true; python3 -u /bench/bench.py ${{ matrix.engine }} /out quick"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

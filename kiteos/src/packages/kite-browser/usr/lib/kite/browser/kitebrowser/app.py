@@ -14,7 +14,7 @@ gi.require_version("WebKit2", "4.1")
 import kitemobile as km  # noqa: E402
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
-from . import SHARE, address, downloads, engine, filters, pages, store, ui, webapps  # noqa: E402
+from . import SHARE, address, downloads, engine, filters, memory, pages, store, ui, webapps  # noqa: E402
 
 APP_ID = "org.kiteos.Browser"
 SAVE_AFTER = 5
@@ -135,7 +135,9 @@ class App(km.Application):
         later without another word (org.kiteos.Life1): so what is open is written down now."""
         if self.get_active_window() is None and self.browse is not None:
             self.save()
-            self.engine.think()
+            # What stands still cannot give memory back when it is wanted: so some of it now. A small browser
+            # is also the last one KiteOS has to end.
+            self.engine.think(memory.SHORT)
 
     def _asked_to_end(self):
         """Two seconds, says docs/BACKGROUND.md; writing the tabs down takes a few milliseconds."""
