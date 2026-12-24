@@ -18,12 +18,15 @@
 @define-color km_snack #2e2e2e;
 @define-color km_on_snack #ffffff;
 @define-color km_second alpha(@theme_fg_color, 0.70);
+@define-color kite_muted alpha(@theme_fg_color, 0.70);     /* 4.5:1 on Mica too */
 @define-color km_line alpha(@theme_fg_color, 0.08);
 @define-color km_press alpha(@theme_fg_color, 0.08);
 
 .km-window, .km-window.background { background-color: @kite_page; font-size: 12pt; }
 /* the ring of the keyboard's focus: GTK draws outlines only while keys are used */
-.km-window *:focus, .km-sheet *:focus { outline: 2px solid @kite_accent; outline-offset: -4px; -gtk-outline-radius: 22px; }
+spinbutton button:focus { outline: none; }
+.km-window button:focus, .km-window row:focus, .km-window switch:focus, .km-window scale:focus,
+.km-window flowboxchild:focus, .km-sheet button:focus { outline: 2px solid @kite_accent; outline-offset: -4px; -gtk-outline-radius: 22px; }
 .km-window button.km-big.suggested-action:focus, .km-window button.km-fab:focus,
 .km-window button.km-chip:checked:focus { outline-color: @kite_on_accent; }
 
@@ -245,13 +248,15 @@ button.km-chip:checked { background-color: @kite_accent; color: @kite_on_accent;
 /* ==== apps written for a laptop (kitemobile/adapt.py) ==== */
 button.km-bar-button, .km-head button.kite-round, .km-head button.kite-pill {
     min-height: 48px; min-width: 48px; padding: 0; margin: 0;
-    border: none; border-radius: 24px; box-shadow: none; background-image: none; background-color: transparent;
+    border: 8px solid transparent; border-left-width: 0; border-right-width: 0;
+    border-radius: 24px / 32px; background-clip: padding-box; box-shadow: none; background-image: none; background-color: transparent;
 }
 .km-head button.kite-pill.text-button, .km-head button.km-bar-button.text-button { padding: 0 14px; }
 button.km-bar-button:active, button.km-bar-button:checked { background-color: @kite_fill_active; }
 .km-window button.kite-pill, .km-window button.kite-round { min-height: 48px; border-radius: 24px; }
 .km-window button.kite-pill { padding: 0 20px; }
 .km-window button.kite-round { min-width: 48px; }
+.km-window button.kite-pill.suggested-action { background-image: none; box-shadow: none; }
 .km-window button.kite-pill.compact { min-height: 48px; padding: 0 16px; }
 .km-window button.kite-round.compact { min-height: 48px; min-width: 48px; }
 .km-window combobox button.combo { min-height: 48px; border-radius: 10px; padding: 0 14px; }
@@ -280,6 +285,7 @@ button.km-bar-button:active, button.km-bar-button:checked { background-color: @k
 .km-places list > row:selected image { color: @theme_fg_color; }
 
 /* dialogs of an app's own */
+.km-dialog decoration { box-shadow: none; margin: 0; border-radius: 20px 20px 0 0; }
 .km-window.kite-dialog, dialog.km-window, messagedialog.km-window { border-radius: 20px 20px 0 0; }
 .km-window .dialog-action-area { padding: 8px 16px 24px 16px; }
 .km-window .dialog-action-area button {

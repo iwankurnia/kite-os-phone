@@ -1,0 +1,5 @@
+run = kite-text
+variants = light keyboard
+setup = sh /repo/tests/mobile/data/home.sh
+step = tap Save
+step = tap Name

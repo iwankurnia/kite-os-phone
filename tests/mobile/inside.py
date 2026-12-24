@@ -46,7 +46,8 @@ def read_screens(names):
     for file in sorted(os.listdir(os.path.join(HERE, "screens"))):
         if not file.endswith(".screen"):
             continue
-        screen = {"name": file[:-7], "steps": [], "allow": [], "variants": ["light", "dark", "text160"], "size": None}
+        screen = {"name": file[:-7], "steps": [], "allow": [], "variants": ["light", "dark", "text160"], "size": None,
+                  "draft": ""}
         with open(os.path.join(HERE, "screens", file), encoding="utf-8") as f:
             for number, line in enumerate(f, 1):
                 line = line.strip()
@@ -59,7 +60,7 @@ def read_screens(names):
                     screen["allow"].append(value)
                 elif key == "variants":
                     screen["variants"] = value.split()
-                elif key in ("run", "settle", "size", "setup"):
+                elif key in ("run", "settle", "size", "setup", "draft"):
                     screen[key] = value
                 else:
                     sys.exit("%s:%d: unknown word %r" % (file, number, key))
@@ -316,7 +317,9 @@ class App:
                         if best is None or (exact and not best[1]) or window["active"]:
                             best = (spot, exact)
         if best is None:
-            raise RuntimeError("nothing on the screen is called %r" % words)
+            raise RuntimeError("nothing on the screen is called %r; there is: %s" % (words, ", ".join(
+                sorted({w.get("name") or w.get("text") or "" for v in self.tree()["windows"] for w in v["widgets"]
+                        if w.get("target")}))))
         return best[0]
 
     def end(self):
@@ -351,7 +354,7 @@ def step(session, app, line):
 def shoot(screen, out):
     """-> {"name", "seconds", "variants": {variant: {"findings", "notes", "error"}}}"""
     began = time.monotonic()
-    result = {"name": screen["name"], "run": screen["run"], "variants": {}}
+    result = {"name": screen["name"], "run": screen["run"], "draft": screen["draft"], "variants": {}}
     size = [int(v) * SCALE for v in screen["size"].split("x")] if screen["size"] else [WIDTH, HEIGHT]
     session = None
     try:
@@ -443,8 +446,8 @@ def report(results, out):
             lines.append("   FAIL %s" % r["error"])
         for variant, entry in r["variants"].items():
             for text in ([entry["error"]] if "error" in entry else []) + entry["findings"]:
-                bad += 1
-                lines.append("   FAIL %-9s %s" % (variant, text))
+                bad += not r["draft"]
+                lines.append("   %s %-9s %s" % ("todo" if r["draft"] else "FAIL", variant, text))
                 page.append("<li class=bad>%s: %s" % (variant, html.escape(text)))
             for text in entry["notes"]:
                 lines.append("   note %-9s %s" % (variant, text))

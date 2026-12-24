@@ -1,0 +1,6 @@
+# the file chooser of the kit (kitemobile/chooser.py), as the Text Editor opens it
+run = kite-text
+variants = light dark text160
+setup = sh /repo/tests/mobile/data/home.sh
+step = tap Open
+step = tap Home
