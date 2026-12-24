@@ -21,7 +21,7 @@ rules and sources in `PHONE-UX.md`, drawings in `design/`, our copy of KiteOS in
 |---|---|---|
 | UI kit, test pictures of every screen | `wip/mobile-kit` | second version merged: KiteOS's look, spacing, balance, existing apps' phone form; next: the keyboard |
 | Gestures and animation in the compositor | `wip/mobile-motion` | merged; `MOTION.md`, `MOTION-CONTRACT.md`. Frame times only the phone can tell |
-| Pausing apps, check-ins, sleep, memory | `wip/mobile-background` | running |
+| Pausing apps, check-ins, sleep, memory | `wip/mobile-background` | merged; `BACKGROUND.md`; next: together with the motion plug-in |
 | Browser: little memory, Brave's features (owner, 25 December) | `wip/mobile-browser` | running: measures engines first |
 | Shell: home, Start, shades, lock, Task view, volume, power menu, share, first start | `wip/mobile-shell` | running |
 | Phone, Messages, Contacts, Clock, calls | `wip/mobile-calls` | running |

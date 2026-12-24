@@ -15,6 +15,8 @@ from gi.repository import GLib, Gtk  # noqa: E402
 
 import kiteui  # noqa: E402
 
+from kiteapps import awake  # noqa: E402
+
 from . import engine, names, trash  # noqa: E402
 
 
@@ -70,7 +72,7 @@ class JobManager:
         card = Card(title, cancel.set)
         card.icon.set_from_icon_name(icon, Gtk.IconSize.BUTTON)
         rec = {"card": card, "progress": progress, "cancel": cancel, "verb": verb,
-               "samples": [], "shown": False, "started": time.monotonic()}
+               "samples": [], "shown": False, "started": time.monotonic(), "work": awake.Work("kite-files", title)}
         self.jobs.append(rec)
         # Quick jobs never flash a card: it appears after 400 ms.
         GLib.timeout_add(400, self._show_card, rec)
@@ -145,6 +147,7 @@ class JobManager:
             card.detail.set_text("%d of %d items" % (min(p.done_items, p.total_items), p.total_items))
 
     def _finished(self, rec, result, error, done):
+        rec["work"].done()
         if rec in self.jobs:
             self.jobs.remove(rec)
         card = rec["card"]

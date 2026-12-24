@@ -1,0 +1,58 @@
+#!/bin/sh
+# kite-life: apps that are paused, from a shell or a script.
+#
+#   kite-life thaw-all      let every paused app of this account go on
+#   kite-life wake APP...   let APP go on (its desktop file's name), if it is
+#                           paused: before a program hands something to one that
+#                           runs already, outside D-Bus (Brave's wrapper)
+#   kite-life status        what the service says about every app
+#   kite-life active        is this a phone, where apps are paused at all?
+#
+# The first two need no service: they write to the control groups' own files,
+# which belong to the user (kitelife/cgroups.py says more).
+set -u
+
+uid=${KITE_LIFE_UID:-$(id -u)}
+base=${KITE_CGROUP:-/sys/fs/cgroup}/user.slice/user-$uid.slice/user@$uid.service/app.slice
+
+thaw() {        # a cgroup.freeze file
+    read -r frozen < "$1" 2>/dev/null || return 0
+    if [ "$frozen" = 1 ]; then echo 0 > "$1"; fi
+}
+
+case ${1:-} in
+thaw-all)
+    for f in "$base"/*/cgroup.freeze "$base"/*/*/cgroup.freeze; do
+        if [ -e "$f" ]; then thaw "$f"; fi
+    done
+    for f in /sys/class/input/input*/inhibited; do      # a touch screen left switched off
+        if [ -w "$f" ]; then echo 0 > "$f"; fi
+    done
+    ;;
+wake)
+    shift
+    for app in "$@"; do
+        # as systemd-escape writes the name in the scope's
+        app=$(printf '%s' "$app" | sed 's/\\/\\x5c/g; s/-/\\x2d/g; s/ /\\x20/g')
+        for f in "$base"/app-*/cgroup.freeze; do
+            case $f in
+            *"-$app-"*.scope/cgroup.freeze) thaw "$f" ;;
+            esac
+        done
+    done
+    ;;
+status)
+    exec python3 -c 'import sys
+sys.path.insert(0, "/usr/lib/kite/mobile")
+from kitelife import client
+client.print_status()' ;;
+active)
+    case ${KITE_LIFE:-} in 0) exit 1 ;; ?*) exit 0 ;; esac
+    exec grep -qixE '(CHASSIS=)?"?handset"?' /etc/machine-info /usr/share/kite/device/chassis 2>/dev/null
+    ;;
+-h|--help|'')
+    sed -n '2,13s/^# \{0,1\}//p' "$0" ;;
+*)
+    echo "kite-life: thaw-all, wake APP, status or active" >&2
+    exit 2 ;;
+esac
