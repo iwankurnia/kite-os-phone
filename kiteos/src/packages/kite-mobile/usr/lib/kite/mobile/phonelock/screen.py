@@ -168,6 +168,7 @@ class Card(Gtk.Box):
         """On its side: what is asked and the dots at the left, the keys at the right."""
         self.set_orientation(Gtk.Orientation.HORIZONTAL if turned else Gtk.Orientation.VERTICAL)
         self.set_homogeneous(turned)
+        self.set_child_packing(self.said, turned, True, 0, Gtk.PackType.START)
         self.said.set_valign(Gtk.Align.CENTER if turned else Gtk.Align.START)
         home = self.said if turned else self.pin
         if self.dots.get_parent() is not home:
@@ -506,7 +507,7 @@ class Screen(Gtk.Overlay):
         add_class(call, "km-text")
         inside = Gtk.Box(spacing=8)
         inside.pack_start(Gtk.Image.new_from_icon_name("call-start-symbolic", Gtk.IconSize.BUTTON), False, False, 0)
-        inside.pack_start(km.Label("Emergency call"), False, False, 0)
+        inside.pack_start(km.Label("Emergency call" if look.text_scale() < 1.3 else "Emergency"), False, False, 0)
         call.add(inside)
         call.get_accessible().set_name("Emergency call")
         call.connect("clicked", lambda *_a: self.show_emergency())
@@ -533,6 +534,7 @@ class Screen(Gtk.Overlay):
             self.turned = turned
             self.middle.set_orientation(Gtk.Orientation.HORIZONTAL if turned else Gtk.Orientation.VERTICAL)
             self.middle.set_homogeneous(turned)
+            self.middle.set_child_packing(self.words_on, turned, True, 0, Gtk.PackType.START)
             self.words_on.set_valign(Gtk.Align.CENTER if turned else Gtk.Align.START)
             self.front.set_margin_top(40 if turned else 52)
             self.card.lay(turned)
