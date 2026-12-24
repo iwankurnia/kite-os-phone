@@ -768,6 +768,9 @@ def test_calls():
             failed.append(line[5:])
     check("the test of calls came to its end", seen.returncode in (0, 1) and "ok  a text is told" in seen.stdout, seen.returncode)
     end("life-c1")
+    if not scope("life-a"):
+        window("life-a")            # it has ended to make room
+    focus("life-b")
 
 
 def test_accounts():

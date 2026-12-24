@@ -557,6 +557,8 @@ class Slide(Gtk.DrawingArea):
         return False
 
     def paint(self, _w, cr):
+        import gi
+        gi.require_version("PangoCairo", "1.0")
         from gi.repository import PangoCairo
         w, h = self.get_allocated_width(), self.get_allocated_height()
 
