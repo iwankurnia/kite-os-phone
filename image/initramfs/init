@@ -124,8 +124,13 @@ usb_network() {
 		ln -s "$g/functions/ncm.usb0" "$g/configs/c.1/"
 	fi
 	if [ -z "$(cat "$g/UDC")" ]; then
-		udc=$(ls /sys/class/udc | head -n 1)
-		[ -n "$udc" ] || return 1
+		# asked for early, this can be ahead of the port's driver
+		i=0
+		until udc=$(ls /sys/class/udc | head -n 1); [ -n "$udc" ]; do
+			i=$((i + 1))
+			[ $i -lt 50 ] || return 1
+			sleep 0.2
+		done
 		echo "$udc" > "$g/UDC" || return 1
 	fi
 	net=$(cat "$g/functions/ncm.usb0/ifname")
