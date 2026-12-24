@@ -38,9 +38,6 @@ struct a96t3x6 {
 	struct i2c_client *client;
 	struct regmap *regmap;
 	struct input_dev *input;
-	struct regulator *vdd;
-	struct mutex lock;		/* serialises enable/disable with IRQ */
-	bool enabled;
 };
 
 static const struct regmap_config a96t3x6_regmap_config = {
@@ -51,18 +48,19 @@ static const struct regmap_config a96t3x6_regmap_config = {
 
 static int a96t3x6_enable(struct a96t3x6 *priv, bool enable)
 {
-	int ret;
+	return regmap_write(priv->regmap, REG_SAR_ENABLE,
+			    enable ? CMD_ON : CMD_OFF);
+}
 
-	if (priv->enabled == enable)
-		return 0;
+/* it measures only while somebody listens */
+static int a96t3x6_open(struct input_dev *input)
+{
+	return a96t3x6_enable(input_get_drvdata(input), true);
+}
 
-	ret = regmap_write(priv->regmap, REG_SAR_ENABLE,
-			   enable ? CMD_ON : CMD_OFF);
-	if (ret)
-		return ret;
-
-	priv->enabled = enable;
-	return 0;
+static void a96t3x6_close(struct input_dev *input)
+{
+	a96t3x6_enable(input_get_drvdata(input), false);
 }
 
 static irqreturn_t a96t3x6_irq(int irq, void *data)
@@ -111,7 +109,6 @@ static int a96t3x6_probe(struct i2c_client *client)
 		return -ENOMEM;
 
 	priv->client = client;
-	mutex_init(&priv->lock);
 	i2c_set_clientdata(client, priv);
 
 	priv->regmap = devm_regmap_init_i2c(client, &a96t3x6_regmap_config);
@@ -119,12 +116,7 @@ static int a96t3x6_probe(struct i2c_client *client)
 		return dev_err_probe(dev, PTR_ERR(priv->regmap),
 				     "regmap init failed\n");
 
-	priv->vdd = devm_regulator_get(dev, "vdd");
-	if (IS_ERR(priv->vdd))
-		return dev_err_probe(dev, PTR_ERR(priv->vdd),
-				     "no vdd supply\n");
-
-	ret = regulator_enable(priv->vdd);
+	ret = devm_regulator_get_enable(dev, "vdd");
 	if (ret)
 		return dev_err_probe(dev, ret, "cannot power the sensor\n");
 
@@ -138,61 +130,39 @@ static int a96t3x6_probe(struct i2c_client *client)
 		dev_info(dev, "firmware 0x%02x\n", fw);
 
 	priv->input = devm_input_allocate_device(dev);
-	if (!priv->input) {
-		ret = -ENOMEM;
-		goto err_vdd;
-	}
+	if (!priv->input)
+		return -ENOMEM;
 
 	priv->input->name = "a96t3x6 grip sensor";
 	priv->input->phys = "a96t3x6/input0";
 	priv->input->id.bustype = BUS_I2C;
 	priv->input->dev.parent = dev;
+	priv->input->open = a96t3x6_open;
+	priv->input->close = a96t3x6_close;
+	input_set_drvdata(priv->input, priv);
 	input_set_capability(priv->input, EV_REL, REL_MISC);
 
-	ret = input_register_device(priv->input);
+	/* it may have been left on by the boot loader */
+	ret = a96t3x6_enable(priv, false);
 	if (ret)
-		goto err_vdd;
-
-	mutex_lock(&priv->lock);
-	ret = a96t3x6_enable(priv, true);
-	mutex_unlock(&priv->lock);
-	if (ret)
-		goto err_vdd;
+		return dev_err_probe(dev, ret, "sensor does not answer\n");
 
 	ret = devm_request_threaded_irq(dev, client->irq, NULL,
 					a96t3x6_irq, IRQF_ONESHOT,
 					client->name, priv);
-	if (ret) {
-		dev_err_probe(dev, ret, "cannot request IRQ\n");
-		goto err_vdd;
-	}
+	if (ret)
+		return dev_err_probe(dev, ret, "cannot request IRQ\n");
 
-	device_init_wakeup(dev, true);
-	return 0;
-
-err_vdd:
-	regulator_disable(priv->vdd);
-	return ret;
-}
-
-static void a96t3x6_remove(struct i2c_client *client)
-{
-	struct a96t3x6 *priv = i2c_get_clientdata(client);
-
-	mutex_lock(&priv->lock);
-	a96t3x6_enable(priv, false);
-	mutex_unlock(&priv->lock);
-
-	regulator_disable(priv->vdd);
+	return input_register_device(priv->input);
 }
 
 static int a96t3x6_suspend(struct device *dev)
 {
 	struct a96t3x6 *priv = dev_get_drvdata(dev);
 
-	mutex_lock(&priv->lock);
-	a96t3x6_enable(priv, false);
-	mutex_unlock(&priv->lock);
+	scoped_guard(mutex, &priv->input->mutex)
+		if (input_device_enabled(priv->input))
+			a96t3x6_enable(priv, false);
 	disable_irq(priv->client->irq);
 
 	return 0;
@@ -201,14 +171,10 @@ static int a96t3x6_suspend(struct device *dev)
 static int a96t3x6_resume(struct device *dev)
 {
 	struct a96t3x6 *priv = dev_get_drvdata(dev);
-	int ret;
 
 	enable_irq(priv->client->irq);
-	mutex_lock(&priv->lock);
-	ret = a96t3x6_enable(priv, true);
-	mutex_unlock(&priv->lock);
-
-	return ret;
+	guard(mutex)(&priv->input->mutex);
+	return input_device_enabled(priv->input) ? a96t3x6_enable(priv, true) : 0;
 }
 
 static DEFINE_SIMPLE_DEV_PM_OPS(a96t3x6_pm_ops, a96t3x6_suspend,
@@ -233,7 +199,6 @@ static struct i2c_driver a96t3x6_driver = {
 		.of_match_table = a96t3x6_of_match,
 	},
 	.probe = a96t3x6_probe,
-	.remove = a96t3x6_remove,
 	.id_table = a96t3x6_id,
 };
 module_i2c_driver(a96t3x6_driver);

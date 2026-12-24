@@ -9,7 +9,8 @@ and nobody has touched it yet.** Build scripts and CI work (about a minute with 
 | Sound, charging safety, driver review | `wip/audio` | merged; `AUDIO.md`, `DRIVER-REVIEW.md` |
 | Video decoding, GNSS transport | `wip/video` | merged, off until tried; `VIDEO.md`, `GPS.md` |
 | Modem | `wip/modem` | merged, not enabled until tried; `MODEM.md`. Calls need 2G: there is no free VoLTE for it |
-| Power, sleep, screen, small configuration | `wip/power` | being finished |
+| Power, sleep, screen, small configuration | `wip/power` | merged, deep states off; `POWER.md`. Image 16.7 MB instead of 30.2 |
+| Independent review: damage, Wi-Fi and modem security | `wip/review` | running |
 | Image, flashing tools, `PREPARE-PHONE.md` | `wip/image` | packages and root file system build; QEMU test open |
 
 Each branch is read by the main session before it is merged; what could harm the phone is checked against Samsung's

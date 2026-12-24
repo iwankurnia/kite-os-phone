@@ -1,0 +1,268 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Iwan Kurnia <6760806+iwankurnia@users.noreply.github.com>
+Subject: [PATCH] net: wireless: scsc: stay connected in system sleep, and wake
+ for a packet
+
+The mailbox interrupt of the WLBT block was no wake-up source, and the driver
+had set a WoWLAN configuration behind cfg80211's back. NetworkManager saw a
+card without the feature and disconnected before each sleep; a connection that
+did survive died because nobody answered the firmware.
+
+Offer the "any" trigger properly and make the mailbox interrupt a wake-up
+source. Around a sleep, do what Samsung's framework does with SETSUSPENDMODE:
+set the packet filters and the ARP and ND offload and tell the firmware that
+the host is asleep. Without a WoWLAN configuration cfg80211 disconnects first,
+and the reconnect afterwards is clean.
+
+Bluetooth uses the same interrupt: tell the core that hci0 can wake the host.
+---
+ drivers/misc/samsung/scsc/platform_mif.c  | 19 +++++
+ drivers/misc/samsung/scsc_bt/scsc_bluez.c | 11 +++
+ drivers/net/wireless/scsc/cfg80211_ops.c  | 91 +++++++++++++++++++----
+ drivers/net/wireless/scsc/mgt.h           |  1 +
+ drivers/net/wireless/scsc/netif.c         |  8 ++
+ 5 files changed, 116 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/misc/samsung/scsc/platform_mif.c b/drivers/misc/samsung/scsc/platform_mif.c
+index 042df25..c9641c3 100755
+--- a/drivers/misc/samsung/scsc/platform_mif.c
++++ b/drivers/misc/samsung/scsc/platform_mif.c
+@@ -150,6 +150,7 @@ struct platform_mif {
+ 	int (*suspend_handler)(struct scsc_mif_abs *abs, void *data);
+ 	void (*resume_handler)(struct scsc_mif_abs *abs, void *data);
+ 	void *suspendresume_data;
++	bool wake_armed;
+ };
+ 
+ #define platform_mif_from_mif_abs(MIF_ABS_PTR) container_of(MIF_ABS_PTR, struct platform_mif, interface)
+@@ -1472,6 +1473,8 @@ cont:
+ 		SCSC_TAG_ERR_DEV(PLAT_MIF, platform->dev,
+ 			"Failed to Set WIFI_CTRL_NS[WIFI_ACTIVE_CLR]: %d\n", err);
+ 	}
++	/* power/wakeup in sysfs turns it off */
++	device_init_wakeup(platform->dev, true);
+ 	dev_info(platform->dev, "platform interface created\n");
+ 	return platform_if;
+ 
+@@ -1539,6 +1542,17 @@ int platform_mif_suspend(struct scsc_mif_abs *interface)
+ 	 */
+ 	platform_mif_reg_save(platform);
+ 
++	/*
++	 * Downstream the PMU lets the mailbox wake the AP from SLEEP at any
++	 * time. In s2idle the interrupt has to be a wake-up source for that:
++	 * without it the firmware rings for a host that never comes, the rings
++	 * in shared memory fill up, and the connection is gone. The clients
++	 * have told the firmware by now what is worth it.
++	 */
++	if (!r && device_may_wakeup(platform->dev))
++		platform->wake_armed =
++			!enable_irq_wake(platform->wlbt_irq[PLATFORM_MIF_MBOX].irq_num);
++
+ 	return r;
+ }
+ 
+@@ -1547,6 +1561,11 @@ void platform_mif_resume(struct scsc_mif_abs *interface)
+ 	struct platform_mif *platform = platform_mif_from_mif_abs(interface);
+ 	s32 ret;
+ 
++	if (platform->wake_armed) {
++		disable_irq_wake(platform->wlbt_irq[PLATFORM_MIF_MBOX].irq_num);
++		platform->wake_armed = false;
++	}
++
+ 	/* Restore the MIF registers.
+ 	 * This must be done first as the resume_handler may use the MIF.
+ 	 */
+diff --git a/drivers/misc/samsung/scsc_bt/scsc_bluez.c b/drivers/misc/samsung/scsc_bt/scsc_bluez.c
+index 1c837d3..eff0897 100644
+--- a/drivers/misc/samsung/scsc_bt/scsc_bluez.c
++++ b/drivers/misc/samsung/scsc_bt/scsc_bluez.c
+@@ -213,6 +213,16 @@ static int scsc_bluez_send(struct hci_dev *hdev, struct sk_buff *skb)
+ 	return 0;
+ }
+ 
++/*
++ * The mailbox interrupt wakes the phone. With this the Bluetooth core lets the
++ * devices user space marked (WakeAllowed) do so; it disconnects the others and
++ * stops all other scanning for the time of the sleep.
++ */
++static bool scsc_bluez_wakeup(struct hci_dev *hdev)
++{
++	return true;
++}
++
+ static void scsc_bluez_work(struct work_struct *work)
+ {
+ 	struct device *dev = READ_ONCE(bz.dev);
+@@ -229,6 +239,7 @@ static void scsc_bluez_work(struct work_struct *work)
+ 		hdev->open = scsc_bluez_open;
+ 		hdev->close = scsc_bluez_close;
+ 		hdev->send = scsc_bluez_send;
++		hdev->wakeup = scsc_bluez_wakeup;
+ 
+ 		err = hci_register_dev(hdev);
+ 		if (err < 0) {
+diff --git a/drivers/net/wireless/scsc/cfg80211_ops.c b/drivers/net/wireless/scsc/cfg80211_ops.c
+index 49c8799..5abd092 100755
+--- a/drivers/net/wireless/scsc/cfg80211_ops.c
++++ b/drivers/net/wireless/scsc/cfg80211_ops.c
+@@ -1679,9 +1679,72 @@ exit:
+ }
+ #endif
+ 
++/*
++ * What Android asks for with its private SETSUSPENDMODE command when the screen
++ * goes off or on: while the host sleeps the firmware answers ARP and neighbour
++ * requests for our addresses by itself, drops broadcasts and multicasts nobody
++ * joined, and keeps the radio down for longer. What is left is addressed to
++ * this phone and worth waking for.
++ */
++void slsi_set_host_asleep(struct slsi_dev *sdev, bool asleep)
++{
++	struct net_device *log_dev = NULL;
++	int vif, ret;
++	u8 host_state;
++
++	SLSI_MUTEX_LOCK(sdev->netdev_add_remove_mutex);
++	for (vif = 1; vif <= CONFIG_SCSC_WLAN_MAX_INTERFACES; vif++) {
++		struct net_device *dev = slsi_get_netdev_locked(sdev, vif);
++		struct netdev_vif *ndev_vif;
++
++		if (!dev)
++			continue;
++
++		ndev_vif = netdev_priv(dev);
++		SLSI_MUTEX_LOCK(ndev_vif->vif_mutex);
++		if (ndev_vif->is_available)
++			log_dev = dev;
++		if (ndev_vif->activated &&
++		    ndev_vif->vif_type == FAPI_VIFTYPE_STATION &&
++		    ndev_vif->sta.vif_status == SLSI_VIF_STATUS_CONNECTED) {
++			ret = asleep ? slsi_update_packet_filters(sdev, dev) :
++				       slsi_clear_packet_filters(sdev, dev);
++			if (ret)
++				SLSI_NET_ERR(dev, "packet filters: %d\n", ret);
++		}
++		SLSI_MUTEX_UNLOCK(ndev_vif->vif_mutex);
++	}
++	SLSI_MUTEX_UNLOCK(sdev->netdev_add_remove_mutex);
++
++	/* no interface is up: the firmware is not running */
++	if (!log_dev)
++		return;
++
++	SLSI_MUTEX_LOCK(sdev->device_config_mutex);
++	sdev->device_config.user_suspend_mode = asleep;
++	host_state = sdev->device_config.host_state;
++	if (asleep)
++		host_state &= ~SLSI_HOSTSTATE_LCD_ACTIVE;
++	else
++		host_state |= SLSI_HOSTSTATE_LCD_ACTIVE;
++	sdev->device_config.host_state = host_state;
++	ret = slsi_mlme_set_host_state(sdev, log_dev, host_state);
++	if (ret)
++		SLSI_NET_ERR(log_dev, "host state: %d\n", ret);
++	SLSI_MUTEX_UNLOCK(sdev->device_config_mutex);
++}
++
++/*
++ * cfg80211 calls this with a WoWLAN configuration when user space wants to stay
++ * connected (NetworkManager: wifi.wake-on-wlan), and without one after it has
++ * disconnected every interface.
++ */
+ int slsi_suspend(struct wiphy *wiphy, struct cfg80211_wowlan *wow)
+ {
+-	SLSI_UNUSED_PARAMETER(wow);
++	struct slsi_dev *sdev = SDEV_FROM_WIPHY(wiphy);
++
++	if (wow)
++		slsi_set_host_asleep(sdev, true);
+ 
+ 	return 0;
+ }
+@@ -1690,9 +1753,8 @@ int slsi_resume(struct wiphy *wiphy)
+ {
+ 	struct slsi_dev *sdev = SDEV_FROM_WIPHY(wiphy);
+ 
+-	/* Scheduling the IO thread */
+-/*	(void)slsi_hip_run_bh(sdev); */
+-	SLSI_UNUSED_PARAMETER(sdev);
++	if (sdev->device_config.user_suspend_mode)
++		slsi_set_host_asleep(sdev, false);
+ 
+ 	return 0;
+ }
+@@ -3773,8 +3835,16 @@ static struct ieee80211_iface_combination iface_comb[] = {
+ 
+ #ifdef CONFIG_PM
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 11, 0))
+-static struct cfg80211_wowlan slsi_wowlan_config = {
+-	.any = true,
++/*
++ * Any frame the filters let through wakes the host. Which of the finer triggers
++ * the firmware could do is not known, so only that one is offered; user space
++ * has to ask for it. Samsung's driver forced a configuration of its own on
++ * cfg80211 without saying so: NetworkManager then did not find the feature and
++ * took the connection down before every sleep, and cfg80211 would have freed
++ * the static structure on the first change.
++ */
++static const struct wiphy_wowlan_support slsi_wowlan_support = {
++	.flags = WIPHY_WOWLAN_ANY | WIPHY_WOWLAN_DISCONNECT,
+ };
+ #endif
+ #endif
+@@ -3882,8 +3952,7 @@ struct slsi_dev                           *slsi_cfg80211_new(struct device *dev)
+ 
+ #ifdef CONFIG_PM
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 11, 0))
+-	wiphy->wowlan = NULL;
+-	wiphy->wowlan_config = &slsi_wowlan_config;
++	wiphy->wowlan = &slsi_wowlan_support;
+ #endif
+ #endif
+ 
+@@ -3926,12 +3995,6 @@ int slsi_cfg80211_register(struct slsi_dev *sdev)
+ 
+ void slsi_cfg80211_unregister(struct slsi_dev *sdev)
+ {
+-#ifdef CONFIG_PM
+-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 11, 0))
+-	sdev->wiphy->wowlan = NULL;
+-	sdev->wiphy->wowlan_config = NULL;
+-#endif
+-#endif
+ 	SLSI_DBG1(sdev, SLSI_CFG80211, "wiphy_unregister()\n");
+ 	wiphy_unregister(sdev->wiphy);
+ }
+diff --git a/drivers/net/wireless/scsc/mgt.h b/drivers/net/wireless/scsc/mgt.h
+index 3bbed59..a551c3d 100755
+--- a/drivers/net/wireless/scsc/mgt.h
++++ b/drivers/net/wireless/scsc/mgt.h
+@@ -511,6 +511,7 @@ int slsi_set_enhanced_pkt_filter(struct net_device *dev, char *command, int buf_
+ #endif
+ void slsi_set_packet_filters(struct slsi_dev *sdev, struct net_device *dev);
+ int  slsi_update_packet_filters(struct slsi_dev *sdev, struct net_device *dev);
++void slsi_set_host_asleep(struct slsi_dev *sdev, bool asleep);
+ int  slsi_clear_packet_filters(struct slsi_dev *sdev, struct net_device *dev);
+ int slsi_ap_prepare_add_info_ies(struct netdev_vif *ndev_vif, const u8 *ies, size_t ies_len);
+ int slsi_set_mib_roam(struct slsi_dev *dev, struct net_device *ndev, u16 psid, int value);
+diff --git a/drivers/net/wireless/scsc/netif.c b/drivers/net/wireless/scsc/netif.c
+index 24460da..6a926a6 100755
+--- a/drivers/net/wireless/scsc/netif.c
++++ b/drivers/net/wireless/scsc/netif.c
+@@ -249,6 +249,14 @@ static int slsi_net_open(struct net_device *dev)
+ 	SLSI_MUTEX_UNLOCK(ndev_vif->vif_mutex);
+ 
+ 	netif_tx_start_all_queues(dev);
++
++	/*
++	 * Android says so when Wi-Fi goes on with the screen on; without it the
++	 * firmware takes the host for asleep all the time.
++	 */
++	if (!(sdev->device_config.host_state & SLSI_HOSTSTATE_LCD_ACTIVE))
++		slsi_set_host_asleep(sdev, false);
++
+ 	slsi_wakeunlock(&sdev->wlan_wl);
+ 
+ 	return 0;

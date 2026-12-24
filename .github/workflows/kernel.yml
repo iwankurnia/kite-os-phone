@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       device: {description: Device folder, default: samsung-jackpotlte}
+      extra_config: {description: 'More configuration, e.g. kernel/config/debug.config', default: ''}
 concurrency:
   group: kernel-${{ github.ref }}
   cancel-in-progress: true
@@ -15,6 +16,7 @@ jobs:
     timeout-minutes: 45
     env:
       DEVICE: ${{ inputs.device || 'samsung-jackpotlte' }}
+      EXTRA_CONFIG: ${{ inputs.extra_config }}
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 1G
       CCACHE_NOHASHDIR: 1

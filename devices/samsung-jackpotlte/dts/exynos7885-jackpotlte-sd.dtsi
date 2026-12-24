@@ -33,7 +33,7 @@
 };
 
 &speedy {
-	pmic@0 {
+	pmic@1 {
 		regulators {
 			vqmmc_sd: ldo2 {
 				regulator-name = "vqmmc_sd";
@@ -44,7 +44,8 @@
 			vmmc_sd: ldo35 {
 				regulator-name = "vmmc_sd";
 				regulator-min-microvolt = <1800000>;
-				regulator-max-microvolt = <3400000>;
+				/* Samsung's limit; cards take 2.7 V and more */
+				regulator-max-microvolt = <3000000>;
 			};
 		};
 	};

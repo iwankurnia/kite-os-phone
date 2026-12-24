@@ -52,15 +52,10 @@ Not taken over: Samsung's limits by the charger's own temperature; the chip swit
 
 ## For the power track
 
-- CPU at 2288 and 1794 MHz ("Eureka's overclock" in `-display.dtsi`). Samsung's tables end at **2184 and 1586 MHz**
-  (`qos,table` in `exynos7885-jackpotlte_common.dtsi`; 1690 MHz, which `exynos7885.dtsi` of the port has, is not in it
-  either). The GPU's 1100 MHz is stock.
-- `samsung,mif-freq` pins the memory bus at 1794 MHz, screen off included.
-- Screen "off" only shows black: DECON, DSIM and the panel keep running. No brightness control for this panel.
-- `s6sy761` never lets the touch controller sleep, `a96t3x6` runs the grip sensor whether anyone listens or not.
-- The charger keeps the phone awake while a cable is in: watchdog and temperature need it. Leave that in.
-- The PMIC's interrupt line (`gpa2-0`) is shared. `cod3035x-jack.c` masks the PMIC's own source as long as the PMIC node
-  has no interrupt. Whoever adds one (RTC alarm, power key) requests it `IRQF_SHARED | IRQF_ONESHOT`, level low.
+Taken care of on 24 December 2026 (stock CPU limits, memory clock by demand, screen really off, brightness, touch and
+sound asleep with the phone, PMIC line shared): see `POWER.md`. The charger keeps the phone awake while a cable is in:
+watchdog and temperature need it, and it stays that way. Anyone else on the PMIC's interrupt line (`gpa2-0`) requests it
+`IRQF_SHARED | IRQF_ONESHOT`, level low, and leaves the pin to the PMIC's node.
 
 ## Rear camera (S5K2P6)
 

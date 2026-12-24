@@ -1,0 +1,7 @@
+config DRM_EXYNOS7885_DSIM
+	bool "Exynos 7885 DSI command path"
+	depends on DRM && OF
+	select DRM_MIPI_DSI
+	help
+	  Lets a panel driver send commands over the DSI link that the boot
+	  loader has set up.

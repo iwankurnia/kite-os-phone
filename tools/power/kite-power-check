@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+"""Where does the battery go? Runs on the phone, as root for the full picture.
+
+  kite-power-check wakeups [seconds]   what wakes the processor (default 60)
+  kite-power-check idle    [seconds]   how deep the cores sleep, clocks, memory
+  kite-power-check suspend             sleeps so far: how many, why they failed,
+                                       what ended the last one
+  kite-power-check sleep   [minutes]   sleep for that long (RTC alarm), then
+                                       report time, wake-up and charge used
+  kite-power-check clocks              clocks and power domains that are on
+  kite-power-check drain   [minutes]   mean current and drain per hour (15)
+  kite-power-check all                 wakeups, idle, suspend and clocks
+
+Leave the phone alone while it counts, unplugged and with the screen as you want
+to measure it. Reads only; "sleep" writes the alarm and /sys/power/state.
+What needs the debug kernel (kernel/config/debug.config) says so and is skipped.
+"""
+import glob
+import os
+import sys
+import time
+
+CPU = '/sys/devices/system/cpu'
+
+
+def read(path, default=None):
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def number(path, default=0):
+    try:
+        return int(read(path, ''))
+    except ValueError:
+        return default
+
+
+def title(text):
+    print(f'\n== {text}')
+
+
+def table(rows, limit=12):
+    """rows of (value to sort by, columns...), largest first; zeros left out"""
+    rows = sorted((r for r in rows if r[0]), key=lambda r: -r[0])
+    for r in rows[:limit]:
+        print('  ' + '  '.join(str(c) for c in r[1:]))
+    if len(rows) > limit:
+        print(f'  ... and {len(rows) - limit} more')
+    if not rows:
+        print('  none')
+
+
+# --- counters, read twice ---
+
+def interrupts():
+    """{name: count over all CPUs}"""
+    out = {}
+    lines = (read('/proc/interrupts') or '').splitlines()
+    cpus = len(lines[0].split()) if lines else 0
+    for line in lines[1:]:
+        irq, _, rest = line.partition(':')
+        fields = rest.split()
+        counts = [int(x) for x in fields[:cpus] if x.isdigit()]
+        name = ' '.join(fields[len(counts):]) or irq.strip()
+        out[f'{irq.strip()}: {name}'] = sum(counts)
+    return out
+
+
+def wakeup_sources():
+    out = {}
+    for d in glob.glob('/sys/class/wakeup/wakeup*'):
+        name = f'{read(d + "/name", "?")} ({os.path.basename(os.path.realpath(d + "/device"))})'
+        events, ms = out.get(name, (0, 0))
+        out[name] = (number(d + '/event_count') + events, number(d + '/total_time_ms') + ms)
+    return out
+
+
+def processes():
+    """{pid: (name, times it was put on a CPU)}"""
+    out = {}
+    for d in glob.glob('/proc/[0-9]*'):
+        n = 0
+        for t in glob.glob(d + '/task/*/schedstat'):
+            try:
+                n += int((read(t, '') or '0 0 0').split()[2])
+            except (IndexError, ValueError):
+                pass
+        out[d[6:]] = (read(d + '/comm', '?'), n)
+    return out
+
+
+def idle_states():
+    out = {}
+    for cpu in sorted(glob.glob(CPU + '/cpu[0-9]*'), key=lambda p: int(p[len(CPU) + 4:])):
+        for s in sorted(glob.glob(cpu + '/cpuidle/state*')):
+            key = (os.path.basename(cpu), read(s + '/name', '?'))
+            out[key] = tuple(number(f'{s}/{f}') for f in ('usage', 'time', 'rejected', 'below', 'above'))
+    return out
+
+
+def frequencies():
+    out = {}
+    for p in sorted(glob.glob(CPU + '/cpufreq/policy*')):
+        for line in (read(p + '/stats/time_in_state') or '').splitlines():
+            khz, ticks = line.split()
+            out[(os.path.basename(p), int(khz))] = int(ticks) * 10
+    return out
+
+
+def bus_states():
+    out = {}
+    for d in glob.glob('/sys/class/devfreq/*'):
+        for line in (read(d + '/trans_stat') or '').splitlines():
+            left, _, right = line.partition(':')
+            left = left.strip().lstrip('*').strip()
+            if left.isdigit() and right.split():
+                out[(os.path.basename(d), int(left))] = int(right.split()[-1])
+    return out
+
+
+def wakeups(seconds=60):
+    before = interrupts(), wakeup_sources(), processes()
+    time.sleep(seconds)
+    after = interrupts(), wakeup_sources(), processes()
+
+    title(f'Interrupts per second, over {seconds:g} s')
+    rows = []
+    for k, n in after[0].items():
+        n -= before[0].get(k, 0)
+        rows.append((n, f'{n / seconds:8.1f}', k))
+    table(rows)
+    title('Processes put on a processor, per second')
+    rows = []
+    for pid, (name, n) in after[2].items():
+        n -= before[2].get(pid, ('', 0))[1]
+        if pid != str(os.getpid()):
+            rows.append((n, f'{n / seconds:8.1f}', pid, name))
+    table(rows)
+    title('Wake-up sources that were active')
+    rows = []
+    for k, (n, ms) in after[1].items():
+        n0, ms0 = before[1].get(k, (0, 0))
+        rows.append((n - n0, f'{n - n0:5} events {ms - ms0:8} ms', k))
+    table(rows)
+
+
+def idle(seconds=60):
+    before = idle_states(), frequencies(), bus_states()
+    time.sleep(seconds)
+    after = idle_states(), frequencies(), bus_states()
+
+    title(f'Idle states, over {seconds:g} s')
+    for key, now in after[0].items():
+        was = before[0].get(key, (0,) * 5)
+        usage, us, rejected, below, above = (a - b for a, b in zip(now, was))
+        # "above": the state was too deep for the time it got, "below": deeper would have paid
+        print(f'  {key[0]:5} {key[1]:8} {us / seconds / 1e4:5.1f} %  {usage / seconds:7.1f} entries/s'
+              f'  refused {rejected}  too shallow {below}  too deep {above}')
+    if not after[0]:
+        print('  no cpuidle')
+    for what, i, unit in (('Processor clocks', 1, 1000), ('GPU and memory clocks', 2, 1000000)):
+        title(what)
+        groups = {}
+        for (dev, freq), ms in after[i].items():
+            groups.setdefault(dev, []).append((freq, ms - before[i].get((dev, freq), 0)))
+        for dev, states in sorted(groups.items()):
+            total = sum(ms for _, ms in states) or 1
+            print(f'  {dev}: ' + ', '.join(f'{freq // unit} MHz {100 * ms / total:.0f} %'
+                                           for freq, ms in sorted(states) if ms * 200 > total))
+        if not groups:
+            print('  no statistics')
+
+
+def suspend():
+    d = '/sys/power/suspend_stats/'
+    title('System sleep')
+    print('  states: ' + (read('/sys/power/state') or 'none') + '; mem means ' + (read('/sys/power/mem_sleep') or '?'))
+    if not os.path.isdir(d):
+        print('  no statistics')
+        return
+    print(f'  slept {read(d + "success", "?")} times, failed {read(d + "fail", "?")} times')
+    fails = [(number(f), f'{number(f):5}', os.path.basename(f)) for f in glob.glob(d + 'failed_*')]
+    if any(f[0] for f in fails):
+        table(fails)
+        print(f'  last failure: device {read(d + "last_failed_dev") or "-"}, '
+              f'step {read(d + "last_failed_step") or "-"}, error {read(d + "last_failed_errno") or "-"}')
+    irq = read('/sys/power/pm_wakeup_irq')
+    if irq:
+        name = next((k for k in interrupts() if k.split(':')[0] == irq), f'{irq}: ?')
+        print(f'  the last sleep was ended by interrupt {name}')
+    title('Wake-up sources since the start')
+    table([(n, f'{n:6} events {ms:9} ms', k) for k, (n, ms) in wakeup_sources().items()])
+
+
+# --- charge ---
+
+def battery():
+    for d in glob.glob('/sys/class/power_supply/*'):
+        if read(d + '/type') == 'Battery' and read(d + '/scope') != 'Device':
+            return d
+    return None
+
+
+def on_charger():
+    return any(read(d + '/online') == '1' for d in glob.glob('/sys/class/power_supply/*')
+               if read(d + '/type') != 'Battery')
+
+
+def full_mah(bat):
+    """charge of the full battery; some gauges do not tell: KITE_BATTERY_MAH, or the A8's"""
+    ua = number(bat + '/charge_full_design') or number(bat + '/charge_full')
+    return int(os.environ.get('KITE_BATTERY_MAH', 0)) or (ua / 1000 if ua else 3000)
+
+
+def drain(minutes=15):
+    bat = battery()
+    if not bat:
+        sys.exit('no battery')
+    if on_charger():
+        sys.exit('on the charger: unplug it first')
+    title(f'Drain, over {minutes:g} min')
+    start, samples = time.time(), []
+    percent = number(bat + '/capacity')
+    while time.time() < start + minutes * 60:
+        samples.append((number(bat + '/current_now'), number(bat + '/voltage_now')))
+        time.sleep(min(10, max(0.1, start + minutes * 60 - time.time())))
+    ma = sum(abs(s[0]) for s in samples) / len(samples) / 1000
+    mv = sum(s[1] for s in samples) / len(samples) / 1000
+    print(f'  {ma:.0f} mA at {mv / 1000:.2f} V = {ma * mv / 1000:.0f} mW (mean of {len(samples)} readings)')
+    print(f'  {100 * ma / full_mah(bat):.1f} % of the battery per hour, by current')
+    now = number(bat + '/capacity')
+    print(f'  {percent} % -> {now} % by the gauge, {(percent - now) * 3600 / (time.time() - start):.1f} %/h')
+
+
+def sleep(minutes=10):
+    alarm = '/sys/class/rtc/rtc0/wakealarm'
+    bat = battery()
+    if not os.access(alarm, os.W_OK):
+        sys.exit('no RTC alarm, or not root')
+    if on_charger():
+        sys.exit('on the charger: this phone does not sleep there')
+    before = wakeup_sources()
+    percent = number(bat + '/capacity') if bat else 0
+    count = number('/sys/power/suspend_stats/success')
+    for value in ('0', f'+{int(minutes * 60)}'):
+        with open(alarm, 'w', encoding='ascii') as f:
+            f.write(value)
+    os.sync()
+    # BOOTTIME counts the sleep, MONOTONIC does not
+    wall, awake = time.clock_gettime(time.CLOCK_BOOTTIME), time.monotonic()
+    try:
+        with open('/sys/power/state', 'w', encoding='ascii') as f:
+            f.write('mem')
+    except OSError as e:
+        print(f'  refused: {e}')
+    wall, awake = time.clock_gettime(time.CLOCK_BOOTTIME) - wall, time.monotonic() - awake
+    title(f'Asked to sleep for {minutes:g} min')
+    ended = 'the alarm' if wall > minutes * 60 - 3 else 'something else'
+    print(f'  {wall:.0f} s passed, {awake:.1f} s of them awake (going down and up); ended by {ended}')
+    if number('/sys/power/suspend_stats/success') == count:
+        print('  it did not sleep')
+    if bat and wall > 600:
+        now = number(bat + '/capacity')
+        print(f'  {percent} % -> {now} %: about {(percent - now) * 3600 / wall:.1f} %/h '
+              '(1 % steps: sleep for hours to know)')
+    title('Wake-up sources meanwhile')
+    rows = []
+    for k, (n, _) in wakeup_sources().items():
+        n -= before.get(k, (0, 0))[0]
+        rows.append((n, f'{n:5} events', k))
+    table(rows)
+    suspend()
+
+
+def clocks():
+    title('Clocks that are on without a driver asking for it')
+    summary = read('/sys/kernel/debug/clk/clk_summary')
+    if summary is None:
+        print('  needs the debug kernel and root')
+    else:
+        rows = []
+        for line in summary.splitlines()[3:]:
+            f = line.split()
+            # name, enable, prepare and protect count, rate, accuracy, phase, duty, on in hardware
+            if len(f) > 8 and f[1] == '0' and f[4].isdigit() and f[8] == 'Y':
+                rows.append((int(f[4]) or 1, f'{int(f[4]) / 1e6:9.1f} MHz', f[0]))
+        table(rows, 200)
+    title('Power domains')
+    domains = read('/sys/kernel/debug/pm_genpd/pm_genpd_summary')
+    print('  ' + (domains or 'needs the debug kernel and root').replace('\n', '\n  '))
+    title('Devices kept awake (power/control is "on")')
+    rows = []
+    for d in glob.glob('/sys/bus/*/devices/*'):
+        if read(d + '/power/control') == 'on' and read(d + '/power/runtime_status') == 'active':
+            rows.append((1, os.path.basename(d)))
+    table(sorted(set(rows)), 60)
+
+
+CHECKS = {'wakeups': (wakeups, 60), 'idle': (idle, 60), 'suspend': (suspend, None), 'clocks': (clocks, None),
+          'drain': (drain, 15), 'sleep': (sleep, 10)}
+
+
+def main():
+    what = sys.argv[1] if len(sys.argv) > 1 else ''
+    if what == 'all':
+        for name in ('wakeups', 'idle', 'suspend', 'clocks'):
+            CHECKS[name][0]()
+    elif what in CHECKS:
+        check, default = CHECKS[what]
+        if default is None:
+            check()
+        else:
+            check(float(sys.argv[2]) if len(sys.argv) > 2 else default)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == '__main__':
+    main()

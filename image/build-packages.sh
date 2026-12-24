@@ -32,6 +32,9 @@ pack() { # tree
 
 for p in "$T"/packages/*/ "$T/devices/$DEVICE/package/"; do
 	cp -a "$p" "$W/tree"
+	if [ "$p" = "$T/packages/kite-device-phone/" ] && [ -f "$T/tools/power/kite-power-check" ]; then
+		install -Dm755 "$T/tools/power/kite-power-check" "$W/tree/usr/sbin/kite-power-check"
+	fi
 	if [ "$p" = "$T/devices/$DEVICE/package/" ]; then
 		# the sound card's routes and filters, kept beside its driver
 		if [ -d "$T/devices/$DEVICE/ucm" ]; then

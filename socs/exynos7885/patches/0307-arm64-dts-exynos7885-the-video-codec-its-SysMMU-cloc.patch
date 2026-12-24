@@ -10,15 +10,13 @@ Addresses and interrupts: exynos7885.dtsi and exynos7885-pm-domains.dtsi of
 the SM-A530F kernel (exynos7885-dev/kernel_samsung_exynos7885,
 lineage-18.1).
 ---
- arch/arm64/boot/dts/exynos/exynos7885.dtsi | 63 ++++++++++++++++++++++
- 1 file changed, 63 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/exynos/exynos7885.dtsi b/arch/arm64/boot/dts/exynos/exynos7885.dtsi
-index 3b6120c..b9e3d7d 100644
+index 0becaa1..5188e36 100644
 --- a/arch/arm64/boot/dts/exynos/exynos7885.dtsi
 +++ b/arch/arm64/boot/dts/exynos/exynos7885.dtsi
-@@ -1027,6 +1027,69 @@
- 			#cooling-cells = <2>;
+@@ -1152,6 +1152,69 @@
+ 			power-domains = <&pd 2>;
  			status = "disabled";
  		};
 +

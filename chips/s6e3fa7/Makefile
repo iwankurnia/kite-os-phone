@@ -1,0 +1,1 @@
+obj-$(CONFIG_BACKLIGHT_S6E3FA7) += s6e3fa7.o
