@@ -149,6 +149,30 @@ def on_draw(widget, _cr):
 
 def watch(window):
     window.connect("draw", on_draw)
+    window.connect_after("size-allocate", too_wide)
+
+
+told = set()
+
+
+def too_wide(window, _allocation):
+    """What makes a page wider than its window, said at the moment it is laid out: a while
+    later nothing may be left of it."""
+    def walk(widget):
+        for child in kids_of(widget):
+            if child.get_mapped() and child.get_allocated_width() > window.get_allocated_width() and \
+                    not isinstance(widget, Gtk.ScrolledWindow):
+                way, inner = [], child
+                while inner is not None:
+                    way.append("%s %d" % (type(inner).__name__, inner.get_preferred_width()[0]))
+                    inner = max((k for k in kids_of(inner) if k.get_visible()), key=lambda k: k.get_preferred_width()[0], default=None)
+                words = " > ".join(way)
+                if words not in told:
+                    told.add(words)
+                    print("kitemobile: wider than the window (%d): %s" % (child.get_allocated_width(), words), file=sys.stderr, flush=True)
+                return
+            walk(child)
+    walk(window)
 
 
 def memory():
