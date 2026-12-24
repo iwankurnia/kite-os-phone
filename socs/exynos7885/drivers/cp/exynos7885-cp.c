@@ -29,12 +29,13 @@
 #include <linux/of.h>
 #include <linux/of_reserved_mem.h>
 #include <linux/platform_device.h>
-#include <linux/pm_wakeup.h>
+#include <linux/device.h>
 #include <linux/regmap.h>
 #include <linux/seq_file.h>
 #include <linux/sizes.h>
 #include <linux/timekeeping.h>
 #include <linux/unaligned.h>
+#include <linux/soc/samsung/exynos-mcu-ipc.h>
 #include <linux/soc/samsung/exynos7885-shared-reg.h>
 
 /* The sound driver wants to know when to start the modem's voice software. */
@@ -47,22 +48,8 @@ static inline int abox_modem_online(void) { return -ENODEV; }
 
 #include "../samsung-sipc/samsung-sipc.h"
 
-/* ---- mailbox ---- */
+/* ---- the words of the mailbox and its interrupts ---- */
 
-#define MBOX_CTRL		0x00
-#define  MBOX_CTRL_RESET	BIT(0)
-/* interrupts to the AP: sources 0..15 are bits 16..31 */
-#define MBOX_INTCR0		0x0c	/* clear */
-#define MBOX_INTMR0		0x10	/* 1: held back */
-#define MBOX_INTSR0		0x14	/* pending, held back or not */
-/* interrupts to the modem: bits 0..15 */
-#define MBOX_INTGR1		0x1c	/* raise */
-#define MBOX_INTCR1		0x20
-#define MBOX_WORD(n)		(0x80 + 4 * (n))
-#define MBOX_WORDS		64
-#define MBOX_SIZE		0x180
-
-/* words */
 #define W_AP2CP_MSG		0
 #define W_CP2AP_MSG		1
 #define W_AP2CP_STATUS		2
@@ -166,6 +153,7 @@ struct cp {
 	phys_addr_t ect;
 	size_t ect_size;
 
+	spinlock_t ctrl_lock;	/* CP_CTRL_S and _NS */
 	spinlock_t lock;	/* mailbox words and masks, the vote */
 	bool running;		/* its interrupts are wanted */
 	u32 masked;		/* sources 0..15 held back */
@@ -174,7 +162,7 @@ struct cp {
 	struct hrtimer vote_timer;
 
 	int irq_msg, irq_fail, irq_wdt;
-	bool fail_on, wdt_on;	/* enabled; under lock */
+	bool msg_on, fail_on, wdt_on;	/* enabled; under lock */
 	struct wakeup_source *ws;
 	u32 request[3];		/* CPU, memory and bus clock the modem asked for */
 
@@ -213,9 +201,12 @@ static int cp_ctrl_update(struct cp *cp, u32 reg, u32 mask, u32 val)
 	u32 old;
 	int ret;
 
-	ret = cp_ctrl_read(reg, &old);
-	if (!ret && (int)cp_smc(SMC_CP, SMC_WRITE_CTRL, (old & ~mask) | val, reg) > 0)
-		ret = -EIO;
+	/* also called from interrupts */
+	scoped_guard(spinlock_irqsave, &cp->ctrl_lock) {
+		ret = cp_ctrl_read(reg, &old);
+		if (!ret && (int)cp_smc(SMC_CP, SMC_WRITE_CTRL, (old & ~mask) | val, reg) > 0)
+			ret = -EIO;
+	}
 	if (ret)
 		dev_err(cp->dev, "secure world refuses CP_CTRL_%s\n",
 			reg == CP_CTRL_S ? "S" : "NS");
@@ -224,18 +215,10 @@ static int cp_ctrl_update(struct cp *cp, u32 reg, u32 mask, u32 val)
 
 /* ---- mailbox ---- */
 
-/* Under cp->lock */
-static void mbox_update(struct cp *cp, unsigned int word, u32 mask, u32 val)
-{
-	u32 v = readl(cp->mbox + MBOX_WORD(word));
-
-	writel((v & ~mask) | val, cp->mbox + MBOX_WORD(word));
-}
-
 static void mbox_set(struct cp *cp, u32 mask, u32 val)
 {
 	guard(spinlock_irqsave)(&cp->lock);
-	mbox_update(cp, W_AP2CP_STATUS, mask, val);
+	mcu_ipc_update(cp->mbox, W_AP2CP_STATUS, mask, val);
 }
 
 /* Under cp->lock. True if there was no vote yet. */
@@ -245,7 +228,7 @@ static bool cp_vote(struct cp *cp)
 	if (cp->vote || exynos7885_shared_reg_get())
 		return false;
 	cp->vote = true;
-	mbox_update(cp, W_AP2CP_STATUS, AP_AWAKE, AP_AWAKE);
+	mcu_ipc_update(cp->mbox, W_AP2CP_STATUS, AP_AWAKE, AP_AWAKE);
 	return true;
 }
 
@@ -260,7 +243,7 @@ static void cp_ring(struct cp *cp, unsigned int irq)
 	if (cp_vote(cp))
 		hrtimer_start(&cp->vote_timer, ns_to_ktime(VOTE_HOLD_NS), HRTIMER_MODE_REL);
 	/* orders the shared memory before it, too */
-	writel(BIT(irq), cp->mbox + MBOX_INTGR1);
+	mcu_ipc_ring(cp->mbox, irq);
 }
 
 static void cp_unvote(struct cp *cp)
@@ -270,7 +253,7 @@ static void cp_unvote(struct cp *cp)
 		return;
 	cp->vote = false;
 	exynos7885_shared_reg_put();
-	mbox_update(cp, W_AP2CP_STATUS, AP_AWAKE, 0);
+	mcu_ipc_update(cp->mbox, W_AP2CP_STATUS, AP_AWAKE, 0);
 }
 
 static enum hrtimer_restart cp_vote_timer(struct hrtimer *t)
@@ -295,14 +278,8 @@ static void cp_send(void *priv, u16 msg)
 	guard(spinlock_irqsave)(&cp->lock);
 	if (!cp->running)
 		return;
-	writel(msg, cp->mbox + MBOX_WORD(W_AP2CP_MSG));
+	mcu_ipc_write(cp->mbox, W_AP2CP_MSG, msg);
 	cp_ring(cp, INT_AP2CP_MSG);
-}
-
-/* Under cp->lock */
-static void cp_write_mask(struct cp *cp)
-{
-	writel(cp->masked << 16, cp->mbox + MBOX_INTMR0);
 }
 
 static void cp_rx_irq(void *priv, bool on)
@@ -316,7 +293,7 @@ static void cp_rx_irq(void *priv, bool on)
 		cp->masked &= ~BIT(IRQ_CP2AP_MSG);
 	else
 		cp->masked |= BIT(IRQ_CP2AP_MSG);
-	cp_write_mask(cp);
+	mcu_ipc_mask(cp->mbox, cp->masked);
 }
 
 static irqreturn_t cp_mbox_irq(int irq, void *data)
@@ -325,17 +302,16 @@ static irqreturn_t cp_mbox_irq(int irq, void *data)
 	u32 pending, status, msg;
 
 	spin_lock(&cp->lock);
-	pending = (readl(cp->mbox + MBOX_INTSR0) >> 16) & ~cp->masked;
-	writel(pending << 16, cp->mbox + MBOX_INTCR0);
+	pending = mcu_ipc_take(cp->mbox, cp->masked);
 	/* after the clear: a newer word has its own interrupt */
-	msg = readl(cp->mbox + MBOX_WORD(W_CP2AP_MSG));
-	status = readl(cp->mbox + MBOX_WORD(W_CP2AP_STATUS));
+	msg = mcu_ipc_read(cp->mbox, W_CP2AP_MSG);
+	status = mcu_ipc_read(cp->mbox, W_CP2AP_STATUS);
 	if (pending & BIT(IRQ_CP2AP_REQ_CPU))
-		cp->request[0] = readl(cp->mbox + MBOX_WORD(W_CP2AP_REQ_CPU));
+		cp->request[0] = mcu_ipc_read(cp->mbox, W_CP2AP_REQ_CPU);
 	if (pending & BIT(IRQ_CP2AP_REQ_MIF))
-		cp->request[1] = readl(cp->mbox + MBOX_WORD(W_CP2AP_REQ_MIF));
+		cp->request[1] = mcu_ipc_read(cp->mbox, W_CP2AP_REQ_MIF);
 	if (pending & BIT(IRQ_CP2AP_REQ_INT))
-		cp->request[2] = readl(cp->mbox + MBOX_WORD(W_CP2AP_REQ_INT));
+		cp->request[2] = mcu_ipc_read(cp->mbox, W_CP2AP_REQ_INT);
 	spin_unlock(&cp->lock);
 
 	if (!pending)
@@ -417,8 +393,8 @@ static irqreturn_t cp_sim_irq(int irq, void *data)
 	now = cp_sim_bits(cp) & bit;
 
 	guard(spinlock_irqsave)(&cp->lock);
-	if (cp->running && (readl(cp->mbox + MBOX_WORD(W_AP2CP_STATUS)) & bit) != now) {
-		mbox_update(cp, W_AP2CP_STATUS, bit, now);
+	if (cp->running && (mcu_ipc_read(cp->mbox, W_AP2CP_STATUS) & bit) != now) {
+		mcu_ipc_update(cp->mbox, W_AP2CP_STATUS, bit, now);
 		cp_ring(cp, INT_AP2CP_SIM(i));
 	}
 	return IRQ_HANDLED;
@@ -522,7 +498,8 @@ static int cp_hold(void *priv)
 	scoped_guard(spinlock_irqsave, &cp->lock) {
 		cp->running = false;
 		cp->masked = 0xffff;
-		cp_write_mask(cp);
+		mcu_ipc_mask(cp->mbox, cp->masked);
+		cp_irq_enable(cp->irq_msg, &cp->msg_on, false);
 		cp_irq_enable(cp->irq_fail, &cp->fail_on, false);
 		cp_irq_enable(cp->irq_wdt, &cp->wdt_on, false);
 	}
@@ -543,10 +520,10 @@ static int cp_hold(void *priv)
 		ret = cp_assert_reset(cp);
 		scoped_guard(spinlock_irqsave, &cp->lock) {
 			cp_unvote(cp);
-			writel(readl(cp->mbox + MBOX_CTRL) | MBOX_CTRL_RESET,
-			       cp->mbox + MBOX_CTRL);
+			writel(readl(cp->mbox + MCU_IPC_MCUCTLR) | MCU_IPC_RESET,
+			       cp->mbox + MCU_IPC_MCUCTLR);
 			udelay(5);
-			cp_write_mask(cp);
+			mcu_ipc_mask(cp->mbox, cp->masked);
 		}
 		if (ret)
 			return ret;
@@ -658,17 +635,18 @@ static int cp_start(void *priv, unsigned int sim_slots)
 	int i, ret;
 
 	scoped_guard(spinlock_irqsave, &cp->lock) {
-		for (i = 0; i < MBOX_WORDS; i++)
-			writel(0, cp->mbox + MBOX_WORD(i));
-		writel(0xffff, cp->mbox + MBOX_INTCR1);
-		writel(0xffff0000, cp->mbox + MBOX_INTCR0);
-		writel(FIELD_PREP(AP_SYS_REV, cp->sys_rev) |
-		       FIELD_PREP(AP_DUAL_SIM, sim_slots - 1) | sims | AP_ACTIVE,
-		       cp->mbox + MBOX_WORD(W_AP2CP_STATUS));
+		for (i = 0; i < MCU_IPC_WORDS; i++)
+			mcu_ipc_write(cp->mbox, i, 0);
+		writel(0xffff, cp->mbox + MCU_IPC_INTCR1);
+		mcu_ipc_take(cp->mbox, 0);
+		mcu_ipc_write(cp->mbox, W_AP2CP_STATUS,
+			      FIELD_PREP(AP_SYS_REV, cp->sys_rev) |
+			      FIELD_PREP(AP_DUAL_SIM, sim_slots - 1) | sims | AP_ACTIVE);
 		cp->running = true;
 		cp->masked = 0xffff & ~IRQ_CP2AP_USED;
-		cp_write_mask(cp);
+		mcu_ipc_mask(cp->mbox, cp->masked);
 		memset(cp->request, 0, sizeof(cp->request));
+		cp_irq_enable(cp->irq_msg, &cp->msg_on, true);
 		cp_vote(cp);
 	}
 
@@ -679,7 +657,7 @@ static int cp_start(void *priv, unsigned int sim_slots)
 		return ret;
 
 	msleep(300);
-	ret = readl_poll_timeout(cp->mbox + MBOX_WORD(W_CP2AP_STATUS), v,
+	ret = readl_poll_timeout(cp->mbox + MCU_IPC_WORD(W_CP2AP_STATUS), v,
 				 FIELD_GET(CP_STATUS, v), 10000, 2000000);
 	if (ret)
 		return ret;
@@ -751,9 +729,9 @@ static void cp_show(void *priv, struct seq_file *f)
 
 	seq_puts(f, "mailbox:");
 	for (i = 0; i < 10; i++)
-		seq_printf(f, " %08x", readl(cp->mbox + MBOX_WORD(i)));
+		seq_printf(f, " %08x", mcu_ipc_read(cp->mbox, i));
 	seq_printf(f, "\npending %08x held back %08x, vote %d\n",
-		   readl(cp->mbox + MBOX_INTSR0), readl(cp->mbox + MBOX_INTMR0), cp->vote);
+		   readl(cp->mbox + MCU_IPC_INTSR0), readl(cp->mbox + MCU_IPC_INTMR0), cp->vote);
 	regmap_read(cp->pmu, PMU_RESET_SEQUENCER_STATUS, &v);
 	seq_printf(f, "reset sequencer %#x\n", v);
 	for (i = CP_CTRL_S; i <= CP_CTRL_NS; i++)
@@ -886,6 +864,7 @@ static int cp_probe(struct platform_device *pdev)
 		return -ENOMEM;
 	cp->dev = dev;
 	cp->masked = 0xffff;
+	spin_lock_init(&cp->ctrl_lock);
 	spin_lock_init(&cp->lock);
 	hrtimer_setup(&cp->vote_timer, cp_vote_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	platform_set_drvdata(pdev, cp);
@@ -924,7 +903,9 @@ static int cp_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 	/*
-	 * Requested disabled, then held: a modem that runs already is stopped.
+	 * Nothing here touches the hardware: a phone whose modem cannot be
+	 * started still starts. The first to do so is SIPC_IOC_HOLD, which also
+	 * stops a modem the last kernel left running.
 	 */
 	ret = devm_request_irq(dev, cp->irq_msg, cp_mbox_irq, IRQF_NO_AUTOEN, "modem", cp);
 	if (!ret)
@@ -935,9 +916,6 @@ static int cp_probe(struct platform_device *pdev)
 				       "modem-reset", cp);
 	if (ret)
 		return dev_err_probe(dev, ret, "interrupts\n");
-	ret = cp_hold(cp);
-	if (ret)
-		return ret;
 	cp->ipc = devm_memremap(dev, cp->base + cp->ipc_off, cp->ipc_size, MEMREMAP_WC);
 	if (IS_ERR(cp->ipc))
 		return PTR_ERR(cp->ipc);
@@ -945,7 +923,6 @@ static int cp_probe(struct platform_device *pdev)
 	cp->sipc = sipc_register(dev, &cp_config, &cp_ops, cp, cp->ipc, cp->ipc_size);
 	if (IS_ERR(cp->sipc))
 		return dev_err_probe(dev, PTR_ERR(cp->sipc), "SIPC\n");
-	enable_irq(cp->irq_msg);
 	dev_info(dev, "memory %pap + %#zx, board revision %u\n", &cp->base, cp->size, cp->sys_rev);
 	return 0;
 }
@@ -955,7 +932,6 @@ static void cp_remove(struct platform_device *pdev)
 	struct cp *cp = platform_get_drvdata(pdev);
 
 	sipc_unregister(cp->sipc);	/* ends with cp_hold() */
-	disable_irq(cp->irq_msg);
 	hrtimer_cancel(&cp->vote_timer);
 }
 
@@ -968,9 +944,11 @@ static void cp_shutdown(struct platform_device *pdev)
 	struct cp *cp = platform_get_drvdata(pdev);
 
 	scoped_guard(spinlock_irqsave, &cp->lock) {
+		if (!cp->running)
+			return;
 		cp->running = false;
 		cp->masked = 0xffff;
-		cp_write_mask(cp);
+		mcu_ipc_mask(cp->mbox, cp->masked);
 	}
 	cp_clear_voice(cp);
 }
@@ -986,9 +964,9 @@ static void cp_tell_sleep(struct cp *cp, bool awake)
 	guard(spinlock_irqsave)(&cp->lock);
 	if (!cp->running)
 		return;
-	writel((u32)(ts.tv_sec % 3600) << 20 | ts.tv_nsec / NSEC_PER_USEC,
-	       cp->mbox + MBOX_WORD(W_AP2CP_TIME));
-	mbox_update(cp, W_AP2CP_STATUS, AP_ACTIVE, awake ? AP_ACTIVE : 0);
+	mcu_ipc_write(cp->mbox, W_AP2CP_TIME,
+		      (u32)(ts.tv_sec % 3600) << 20 | ts.tv_nsec / NSEC_PER_USEC);
+	mcu_ipc_update(cp->mbox, W_AP2CP_STATUS, AP_ACTIVE, awake ? AP_ACTIVE : 0);
 	cp_ring(cp, INT_AP2CP_ACTIVE);
 }
 

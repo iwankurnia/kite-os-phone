@@ -5,6 +5,9 @@
 //! clock of its own: messages and the time go in, messages come out. The tests
 //! hold it against a modem in software. `main.rs` connects it to the devices.
 
+// The replacements need a newer compiler than Debian 13 has.
+#![allow(unknown_lints, clippy::manual_is_multiple_of, clippy::chunks_exact_to_as_chunks)]
+
 pub mod at;
 pub mod boot;
 pub mod config;

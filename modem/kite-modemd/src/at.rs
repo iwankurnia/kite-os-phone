@@ -318,7 +318,7 @@ impl Modem {
                 }
                 let act = act_3gpp(self.cell.act);
                 if self.at.cops_name && !self.operator.is_empty() {
-                    self.say(format!("+COPS: 0,0,\"{}\",{act}", self.to_at(&self.operator)))
+                    self.say(format!("+COPS: 0,0,\"{}\",{act}", self.encode_at(&self.operator)))
                 } else {
                     self.say(format!("+COPS: 0,2,\"{}\",{act}", self.plmn))
                 }
@@ -397,7 +397,7 @@ impl Modem {
                 Some(&kind) => {
                     let digits: String = self.smsc[2..].iter().flat_map(|b| [b & 15, b >> 4]).filter(|d| *d < 10).map(|d| char::from(b'0' + d)).collect();
                     let plus = if kind == 0x91 { "+" } else { "" };
-                    self.say(format!("+CSCA: \"{}\",{kind}", self.to_at(&format!("{plus}{digits}"))))
+                    self.say(format!("+CSCA: \"{}\",{kind}", self.encode_at(&format!("{plus}{digits}"))))
                 }
                 None => Reply::SmsErr(330),
             },
@@ -444,7 +444,7 @@ impl Modem {
             },
             ("*EIAAUW", _) => {
                 // {context, 1, user, password}
-                let (user, pass) = (self.from_at(arg(2)), self.from_at(arg(3)));
+                let (user, pass) = (self.decode_at(arg(2)), self.decode_at(arg(3)));
                 match (user, pass) {
                     (Some(u), Some(p)) if u.len() < 32 && p.len() < 32 => {
                         self.auth = Some((u, p)).filter(|a| !(a.0.is_empty() && a.1.is_empty()));
@@ -562,7 +562,7 @@ impl Modem {
     /// the modem does with a PUK has not been seen.
     fn cpin(&mut self, args: &[String]) -> Reply {
         let pin = match args {
-            [p] => self.from_at(p).unwrap_or_default(),
+            [p] => self.decode_at(p).unwrap_or_default(),
             _ => return Reply::Err(NOT_SUPPORTED),
         };
         if self.sim() != Ok("SIM PIN") || !(4..=8).contains(&pin.len()) || !pin.bytes().all(|b| b.is_ascii_digit()) {
@@ -626,7 +626,7 @@ impl Modem {
             return Reply::Ok;
         }
         let Some(text) = text else { return Reply::Ok };
-        let Some(packed) = self.from_at(text).filter(|t| (1..=182).contains(&t.len())).and_then(|t| string_to_gsm7(&t)) else {
+        let Some(packed) = self.decode_at(text).filter(|t| (1..=182).contains(&t.len())).and_then(|t| string_to_gsm7(&t)) else {
             return Reply::Err(NOT_ALLOWED);
         };
         let packed = gsm7_pack(&packed);
@@ -638,7 +638,7 @@ impl Modem {
     }
 
     /// A text in the character set ModemManager has chosen
-    fn from_at(&self, s: &str) -> Option<String> {
+    fn decode_at(&self, s: &str) -> Option<String> {
         if self.at.ucs2 {
             unhex(s).map(|b| ucs2_to_string(&b))
         } else {
@@ -646,7 +646,7 @@ impl Modem {
         }
     }
 
-    fn to_at(&self, s: &str) -> String {
+    fn encode_at(&self, s: &str) -> String {
         if self.at.ucs2 {
             hex(&string_to_ucs2(s))
         } else {
@@ -716,7 +716,7 @@ impl Modem {
         } else {
             // a line break would end the message for ModemManager
             let text = if self.at.ucs2 { text.to_string() } else { text.replace(['\r', '\n'], " ") };
-            self.urc(&format!("+CUSD: {m},\"{}\",15", self.to_at(&text)));
+            self.urc(&format!("+CUSD: {m},\"{}\",15", self.encode_at(&text)));
         }
     }
 

@@ -67,7 +67,7 @@ impl Texts {
     pub fn add(&mut self, pdu: Vec<u8>) -> io::Result<u16> {
         let n = (1..=CAPACITY)
             .find(|n| !self.all.contains_key(n))
-            .ok_or_else(|| io::Error::new(io::ErrorKind::Other, "no room for another text"))?;
+            .ok_or_else(|| io::Error::other("no room for another text"))?;
         self.all.insert(n, Text { read: false, pdu });
         if let Err(e) = self.save(n) {
             self.all.remove(&n);

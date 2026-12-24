@@ -7,7 +7,7 @@
  */
 #include <linux/if_arp.h>
 #include <linux/ip.h>
-#include <linux/pm_wakeup.h>
+#include <linux/device.h>
 #include <linux/rtnetlink.h>
 
 #include "sipc.h"

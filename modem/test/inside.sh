@@ -1,0 +1,131 @@
+#!/bin/bash
+# PID 1 in user-mode Linux, on the files of the machine around it. See uml.sh.
+# kite_test, kite_build and kite_daemon come from the kernel's command line.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t debugfs debugfs /sys/kernel/debug
+mount -t devtmpfs devtmpfs /dev
+for d in /run /tmp /var/lib /var/log; do mount -t tmpfs tmpfs $d; done
+exec > /dev/console 2>&1
+# shellcheck disable=SC2154
+S=$kite_test/../files
+# shellcheck disable=SC2154
+B=$kite_build
+DO=/sys/module/samsung_sipc/parameters/sim
+
+finish() { sync; sleep 1; echo o > /proc/sysrq-trigger; sleep 10; }
+fail() {
+	echo "FAILED: $*"
+	echo "--- daemon"; tail -60 /run/daemon.log
+	echo "--- ModemManager"; tail -80 /run/mm.log
+	cat /sys/kernel/debug/sipc/status
+	finish
+}
+# until <seconds> <what> <command...>
+until_true() {
+	local n=$1 what=$2; shift 2
+	for ((i = 0; i < n * 5; i++)); do
+		"$@" > /run/last 2>&1 && { echo "ok: $what"; return 0; }
+		sleep 0.2
+	done
+	cat /run/last
+	fail "$what"
+}
+mm() { timeout 30 mmcli "$@"; }
+modem_is() { mm -m any -K | grep -q "^$1 *: $2"; }
+no_modem() { ! mm -m any -K; }
+
+# ---- udev, D-Bus, polkit
+mkdir -p /run/udev/rules.d /run/dbus /run/lock /var/lib/dbus /var/lib/polkit-1 /var/lib/ModemManager
+cp "$S/78-kite-modem.rules" /run/udev/rules.d/
+ip link set lo up
+hostname kite-test
+/usr/lib/systemd/systemd-udevd --daemon
+udevadm trigger --action=add --subsystem-match=tty --subsystem-match=misc --subsystem-match=net
+udevadm settle
+dbus-daemon --system --fork
+P=$(find /usr/lib/polkit-1 /usr/libexec -name polkitd 2>/dev/null | head -1)
+"$P" --no-debug > /run/polkit.log 2>&1 &
+/usr/sbin/ModemManager --debug > /run/mm.log 2>&1 &
+until_true 30 "ModemManager runs" mm -L
+
+# ---- the daemon
+printf 'radio = %s\nstate = /var/lib/kite-modem\napn = test.apn\n' "$B/radio.img" > /run/modem.conf
+# shellcheck disable=SC2154
+M="$kite_daemon --config /run/modem.conf"
+$M && fail "it ran without NV data"
+$M --import "$B/nv_data.bin" || fail "import"
+$M --check || fail "check"
+$M --debug > /run/daemon.log 2>&1 &
+D=$!
+
+until_true 60 "ModemManager has found the modem" modem_is modem.generic.plugin "ericsson"
+mm -m any
+until_true 30 "it can be enabled" mm -m any --enable
+until_true 30 "registered" modem_is modem.3gpp.registration-state home
+until_true 10 "operator" modem_is modem.3gpp.operator-code 00101
+
+# ---- data
+until_true 60 "connected" mm -m any --simple-connect="apn=test.apn,ip-type=ipv4"
+BEARER=$(mm -m any -K | sed -n 's/^modem.generic.bearers.value\[1\] *: //p')
+mm -b "$BEARER"
+mm -b "$BEARER" -K | grep -q "^bearer.ipv4-config.address *: 10.20.30.41" || fail "address of the bearer"
+mm -b "$BEARER" -K | grep -q "^bearer.status.interface *: rmnet0" || fail "interface of the bearer"
+ip addr add 10.20.30.41/28 dev rmnet0
+ip link set rmnet0 up
+until_true 10 "ping over rmnet0" ping -c 3 -W 2 10.20.30.40
+ping -q -f -c 2000 -s 1400 10.20.30.40 | tee /run/flood
+grep -q " 0% packet loss" /run/flood || fail "packets were lost"
+until_true 30 "disconnected" mm -m any --simple-disconnect
+
+# ---- texts
+SMS=$(mm -m any --messaging-create-sms="text='hello',number='+99000000001'" | grep -o '/org[^ ]*')
+until_true 30 "a text is sent" mm -s "$SMS" --send
+echo sms > $DO
+until_true 20 "a text arrives" bash -c 'mmcli -m any --messaging-list-sms | grep received'
+SMS=$(mm -m any --messaging-list-sms | grep received | grep -o '/org[^ ]*')
+mm -s "$SMS" -K | tee /run/sms
+grep -q "^sms.content.text *: Kite" /run/sms || fail "the text says something else"
+grep -q "^sms.content.number *: +99000000001" /run/sms || fail "the text is from somebody else"
+until_true 10 "and is deleted" mm -m any --messaging-delete-sms="$SMS"
+
+# ---- calls
+echo call > $DO
+until_true 20 "it rings" bash -c 'mmcli -m any --voice-list-calls | grep ringing-in'
+CALL=$(mm -m any --voice-list-calls | grep -o '/org[^ ]*')
+until_true 20 "the call is taken" mm -o "$CALL" --accept
+until_true 20 "and is active" bash -c "mmcli -o $CALL -K | grep 'state *: active'"
+until_true 20 "and is ended" mm -o "$CALL" --hangup
+
+# ---- quiet: what it costs to do nothing
+sleep 5
+C=$(awk '/ctxt/ {n += $2} END {print n}' /proc/$D/status)
+sleep 20
+echo "daemon: $(($(awk '/ctxt/ {n += $2} END {print n}' /proc/$D/status) - C)) wake-ups in 20 s, $(awk '/VmRSS/ {print $2}' /proc/$D/status) kB"
+
+# ---- the modem falls over, the daemon starts it anew
+echo crash > $DO
+until_true 20 "the modem goes" no_modem
+until_true 60 "and comes back" modem_is modem.generic.plugin "ericsson"
+until_true 30 "and can be enabled again" mm -m any --enable
+until_true 30 "and registers" modem_is modem.3gpp.registration-state home
+
+# ---- the daemon falls over
+kill -9 $D
+until_true 20 "without a daemon there is no modem" no_modem
+$M --debug >> /run/daemon.log 2>&1 &
+D=$!
+until_true 60 "with one there is" modem_is modem.generic.plugin "ericsson"
+
+# ---- the end
+kill -TERM $D
+wait $D || fail "the daemon did not end well: $?"
+grep -q "did not switch off in time" /run/daemon.log && fail "the modem was not switched off"
+grep -i "imei\|00101000000\|+990000" /run/daemon.log && fail "secrets in the log"
+cmp /var/lib/kite-modem/nv.orig "$B/nv_data.bin" || fail "nv.orig was touched"
+cmp -s /var/lib/kite-modem/nv.bin "$B/nv_data.bin" && fail "nothing was written to nv.bin"
+ls -l /var/lib/kite-modem
+grep -v "^<7>" /run/daemon.log
+echo "all of it works" | tee "$B/result"
+finish

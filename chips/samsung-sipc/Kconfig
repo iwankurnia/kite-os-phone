@@ -15,3 +15,10 @@ config SAMSUNG_SIPC_KUNIT_TEST
 	help
 	  A small modem in software that starts, answers, misbehaves and
 	  crashes on the other side of the shared memory.
+
+config SAMSUNG_SIPC_SIM
+	bool "A modem in software (tests in user-mode Linux only)"
+	depends on SAMSUNG_SIPC=y && UML && INET
+	help
+	  Registers a made-up modem, for a test of the driver, the daemon and
+	  ModemManager together: modem/test.
