@@ -63,7 +63,12 @@ static int jackpotlte_front_end(struct device *dev, struct snd_soc_dai_link *lin
 	link->platforms = platform;
 	link->num_platforms = 1;
 	link->dynamic = 1;
-	link->ignore_suspend = 1;
+	/*
+	 * No ignore_suspend here either: with the back end suspended under a
+	 * front end that thinks it is still running, sound came back garbled.
+	 * ALSA stops the stream, the DSP stays up, and PipeWire starts the
+	 * stream again (-ESTRPIPE, then prepare) after the resume.
+	 */
 	if (capture) {
 		link->capture_only = 1;
 		link->trigger[SNDRV_PCM_STREAM_CAPTURE] = SND_SOC_DPCM_TRIGGER_POST;

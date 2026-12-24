@@ -833,9 +833,42 @@ static int s2mu004_chg_probe(struct platform_device *pdev)
 	return 0;
 }
 
+/*
+ * pm_stay_awake() only holds a suspend back for those who asked for that first
+ * (/sys/power/wakeup_count), and systemd does not. A phone that slept on the
+ * charger would stop charging after 80 s, when the watchdog bites: refuse. The
+ * power comes from the wall then, and the screen can be off all the same.
+ */
+static int s2mu004_chg_suspend(struct device *dev)
+{
+	struct s2mu004_chg *chg = dev_get_drvdata(dev);
+
+	if (READ_ONCE(chg->online)) {
+		dev_info(dev, "charging, no sleep now\n");
+		return -EBUSY;
+	}
+	cancel_delayed_work_sync(&chg->work);
+	cancel_delayed_work_sync(&chg->idle_work);
+
+	return 0;
+}
+
+static int s2mu004_chg_resume(struct device *dev)
+{
+	struct s2mu004_chg *chg = dev_get_drvdata(dev);
+
+	mod_delayed_work(system_wq, &chg->work, 0);
+
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(s2mu004_chg_pm_ops, s2mu004_chg_suspend,
+				s2mu004_chg_resume);
+
 static struct platform_driver s2mu004_chg_driver = {
 	.driver = {
 		.name = "s2mu004-charger",
+		.pm = pm_sleep_ptr(&s2mu004_chg_pm_ops),
 	},
 	.probe = s2mu004_chg_probe,
 };

@@ -167,7 +167,6 @@ static int a96t3x6_probe(struct i2c_client *client)
 		goto err_vdd;
 	}
 
-	device_init_wakeup(dev, true);
 	return 0;
 
 err_vdd:
