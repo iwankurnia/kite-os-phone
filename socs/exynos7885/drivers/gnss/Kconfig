@@ -1,0 +1,8 @@
+config KITE_EXYNOS7885_GNSS
+	tristate "Exynos 7885 satellite positioning (GNSS, KEPLER)"
+	depends on ARCH_EXYNOS && EXYNOS_PMU && OF_RESERVED_MEM && DMA_CMA
+	select MFD_SYSCON
+	help
+	  Power, shared memory and mailbox of the GNSS block. It appears as
+	  /dev/gnss_ipc with the interface of Samsung's kernel, for Samsung's
+	  own GNSS program, which also brings the firmware. See docs/GPS.md.
