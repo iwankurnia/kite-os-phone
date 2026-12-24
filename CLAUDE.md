@@ -17,6 +17,8 @@ Read [docs/HANDOFF.md](docs/HANDOFF.md) first: state, owner's decisions, facts, 
   changes before a push, and run nothing heavy side by side.
 - Commit and push without asking here, with author as configured and the Co-Authored-By line. kite-os is read-only
   from here: its changes need the owner's review.
+- **GitHub's 5,000 requests an hour are shared** by all sessions and agents: wait with `tools/ci-wait` in the background, fetch
+  logs and pictures once, and do something else meanwhile.
 - Nothing is flashed and no release is published without the owner. Physical steps are written down for them.
 - **Shell and apps** follow [docs/PHONE-UX.md](docs/PHONE-UX.md) and `docs/design`. `kiteos/src` is our copy of KiteOS
   (its own CLAUDE.md describes the layout; the rule there that the owner reviews each commit does not apply to this copy).
@@ -32,6 +34,7 @@ kernel/assemble.sh <device> [work folder]   # kernel source of one phone (reads 
 kernel/build.sh <device>                    # compile: in GitHub Actions
 kernel/make-boot.sh <device> <initramfs>    # boot.img
 gh run list; gh run view <id> --log-failed  # the builds
+tools/ci-wait <id>                          # wait for a build: never `gh run watch`, never a loop of `gh run list`
 ```
 
 Reference sources on the owner's Linux laptop: `~/.cache/kite-os-phone/ref/` (k44 = Samsung's 4.4 kernel, sparse;
