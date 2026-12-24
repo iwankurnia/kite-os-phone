@@ -36,11 +36,11 @@ class Wayfire:
         for node in nodes:
             self.process = subprocess.Popen(USER + ["wayfire", "-c", "/tmp/wayfire.ini"], stdout=self.log, stderr=self.log, env=env(
                 WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1", WLR_RENDERER_ALLOW_SOFTWARE="1", LIBGL_ALWAYS_SOFTWARE="1",
-                WLR_RENDER_DRM_DEVICE="/dev/dri/" + node))
+                WLR_RENDER_DRM_DEVICE="/dev/dri/" + node, _WAYFIRE_SOCKET=RUN + "/wayfire.sock"))
             for _ in range(100):
                 time.sleep(0.1)
                 names = os.listdir(RUN)
-                sockets = [n for n in names if n.startswith("wayfire-") and n.endswith(".socket")]
+                sockets = [n for n in names if n == "wayfire.sock"]
                 displays = [n for n in names if n.startswith("wayland-") and not n.endswith(".lock")]
                 if sockets and displays:
                     self.display = displays[0]

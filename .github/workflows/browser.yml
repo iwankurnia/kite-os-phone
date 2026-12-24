@@ -35,7 +35,6 @@ jobs:
           restore-keys: browser-filters-
       - name: Build
         run: |
-          [ -f kiteos/src/browser/filters/Cargo.lock ] || { bash run cargo generate-lockfile --manifest-path kiteos/src/browser/filters/Cargo.toml; cp kiteos/src/browser/filters/Cargo.lock out/; }
           bash run kiteos/src/scripts/build-browser.sh
           sudo chown -R "$USER" kiteos/src/browser
       - name: Engine
