@@ -87,7 +87,7 @@ class Address(km.Page):
         url = text if known else address.from_typed(text, self.app.search_address())
         self.browse.window_.pop()
         if url:
-            self.browse.go(url)
+            self.browse.go(url, guessed=not known and "://" not in text)
 
 
 class TabCard(Gtk.EventBox):

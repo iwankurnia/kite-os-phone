@@ -439,8 +439,10 @@ class Tab:
         return address.shown(self.url, self.site or None)
 
     # --- going places -----------------------------------------------------------------------
-    def go(self, url):
-        """Where a person wants to go (typed, tapped in our own screens)."""
+    def go(self, url, guessed=False):
+        """Where a person wants to go (typed, tapped in our own screens). GUESSED: only a name was typed and
+        https is our guess; when nobody answers there, the page may be had without."""
+        self.guessed = address.host_of(url) if guessed else None
         self.typed = self.url = address.cleaned(url)
         self.trouble = None
         self.dialogs = 0
@@ -626,7 +628,7 @@ class Tab:
         # "https first" asked for the safe form of an address that was http: offer the other, with a warning.
         parts = address.split(uri)
         kind = "failed" if connected or address.is_local(address.host_of(uri)) else "offline"
-        if connected and parts and parts.scheme == "https" and self.asked_http == address.host_of(uri):
+        if connected and parts and parts.scheme == "https" and address.host_of(uri) in (self.asked_http, self.guessed):
             kind = "insecure"
         self.trouble = (kind, {"uri": uri, "why": error.message})
         self.on("changed")
@@ -640,7 +642,8 @@ class Tab:
         self.on("changed")
         return True
 
-    asked_http = None
+    asked_http = guessed = None
+    opened_at = -10.0
 
     def accept_insecure(self):
         """The person has read the warning: this host without encryption, until the browser ends."""
@@ -711,9 +714,11 @@ class Tab:
     def _create(self, view, action):
         """A page wants another tab: only on a tap. The new one shares its process, as the web expects."""
         uri = action.get_request().get_uri() or ""
-        if not action.is_user_gesture():
+        now = time.monotonic()
+        if not action.is_user_gesture() or now - self.opened_at < 1.0:      # one tap, one tab
             self.on("popup", uri)
             return None
+        self.opened_at = now
         tab = self.on("new-tab", uri)
         if tab is None:
             return None

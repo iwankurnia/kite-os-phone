@@ -379,12 +379,13 @@ class Browse(Gtk.Overlay):
         self.stage.add_named(holder, "own")
         self.stage.set_visible_child(holder)
 
-    def go(self, url):
+    def go(self, url, guessed=False):
         if self.tab.view is None and not self.tab.url:
             self.tab.url = address.cleaned(url)
+            self.tab.guessed = address.host_of(url) if guessed else None
             self.show(self.tab)
         else:
-            self.tab.go(url)
+            self.tab.go(url, guessed)
             if self.tab.view is not None:
                 self._stage(self.tab.view)
         self.app.save_soon()
