@@ -180,7 +180,7 @@ open as an encrypted disk and the next step refuses to write to it.
 | White text running over the screen | Nothing: the development image shows what the kernel does. If it stops, **take a photo of the last lines** before anything else |
 | "KiteOS did not start 3 times in a row" | Volume up: rescue mode, a way for somebody who helps you. Volume down: try again |
 | "The phone's storage has damaged files" | Volume up repairs it. On the very first start run point 3 again instead |
-| KiteOS, slow, and a notice that this start leaves things out | Two starts before it failed. Good news: sign in, open Files > `/var/lib/kite/boot/logs` or Settings > Troubleshoot, and send what is there |
+| KiteOS, slow, and a notice that this start leaves things out | Two starts before it failed. Good news: sign in, Settings > Troubleshoot > Report a problem, and send that. The kernel's last words of up to five failed starts are in `/var/lib/kite/boot/logs` (root only) |
 | A dark screen, though it does not start anew | Start the phone again and press Volume up again and again from the KiteOS letters on: rescue mode |
 | KiteOS, and a notice that parts of the phone do not work | The phone is not broken. Send the notice |
 
