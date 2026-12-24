@@ -255,9 +255,11 @@ class Phone:
         if self.store.temporary:
             log("the file of calls and texts cannot be opened (no room?): in memory until it can")
             self.wait_for_room()
-        self.store.interrupted()
-        self.store.purge()
-        self.people.purge()
+        for tidy in (self.store.interrupted, self.store.purge, self.people.purge):
+            try:
+                tidy()
+            except sqlite3.Error as e:              # no room: the phone rings all the same
+                log("tidying up: %s" % type(e).__name__)
         session.signal_subscribe("org.kiteos.Life1", "org.kiteos.Life1", "WakeDue", "/org/kiteos/Life1", None,
                                  Gio.DBusSignalFlags.NONE, lambda *_: self.reminders())
         GLib.timeout_add_seconds(5, self.settled)
@@ -327,6 +329,10 @@ class Phone:
             answer = getattr(self, "do_" + method)(sender, invocation, *parameters.unpack())
         except Refused as e:
             invocation.return_dbus_error(ERROR + e.name, e.words)
+            return
+        except sqlite3.Error as e:
+            log("%s: %s" % (method, type(e).__name__))
+            invocation.return_dbus_error(ERROR + "Room", "The phone's storage is full. Free some space, then try again.")
             return
         except Exception as e:                          # noqa: BLE001 - one bad call never ends the service
             log("%s: %s" % (method, type(e).__name__))
@@ -481,6 +487,8 @@ class Phone:
         elif not t.words:
             t.words = "Call ended" if t.answered or t.hung_up else "No answer" if not t.incoming else "Missed call"
         self.store.end_call(t.id, result, reason or None)
+        if self.store.unsaved or self.store.kept:
+            self.wait_for_room()
         if result == "missed":
             self.missed(self.store.call(t.id))
         if t.blocked or t.declined or t.incoming and not t.answered:
@@ -955,7 +963,14 @@ class Phone:
                 self.wait_for_room()
             return
         self.full = False
-        self.modem.forget_text(sms.path, lambda _a, error: error is None and self.store.forgotten(row))
+
+        def forgotten(_answer, error):
+            try:
+                if error is None:
+                    self.store.forgotten(row)
+            except sqlite3.Error:                               # only a note for later; the text is safe
+                pass
+        self.modem.forget_text(sms.path, forgotten)
         if new:
             self.text_told(thread, quiet=blocked)
 
@@ -965,18 +980,22 @@ class Phone:
 
     def try_again(self):
         self.room_timer = 0
-        if self.store.temporary and not self.store.recover():
+        if self.store.temporary and not self.store.recover() or not self.store.save_calls():
             self.wait_for_room()
             return False
         if self.full and self.modem.path:
             self.full = False
             self.modem.read_texts()
-            self.emit("LogChanged")
+        self.emit("LogChanged")
+        self.send_next()
         return False
 
     def part_missing(self, name, sms):
         self.parts.pop(name, None)
-        _row, thread, new = self.store.add_in(sms.number, "Part of a long text has not arrived yet.", stamp(sms.stamp), name, "part")
+        try:
+            _row, thread, new = self.store.add_in(sms.number, "Part of a long text has not arrived yet.", stamp(sms.stamp), name, "part")
+        except sqlite3.Error:
+            return False
         if new:
             self.text_told(thread)
         return False
@@ -1079,6 +1098,14 @@ class Phone:
             self.send_next()
 
     def send_next(self):
+        try:
+            self._send_next()
+        except sqlite3.Error as e:
+            log("sending: %s" % type(e).__name__)
+            self.sending = 0
+            self.wait_for_room()
+
+    def _send_next(self):
         """One text at a time, the oldest first; without a network they wait."""
         if self.sending or self.send_timer:
             return
@@ -1094,6 +1121,14 @@ class Phone:
         self.emit("TextsChanged", GLib.Variant("(x)", (thread,)))
 
         def done(error):
+            try:
+                kept(error)
+            except sqlite3.Error as e:                          # its state stays "sending" on the disk: shown as unsure later
+                log("sending: %s" % type(e).__name__)
+                self.sending = 0
+                self.wait_for_room()
+
+        def kept(error):
             tried = self.tries.get(row["id"], 0)
             if error is None:
                 self.store.set_state(row["id"], "sent")

@@ -62,6 +62,7 @@ class Store:
         self.file, self.region = file or path(), region
         self.db = None
         self.broken = None              # where a file that could not be read was put
+        self.kept, self.unsaved, self.last_unsaved = {}, [], 1 << 30        # calls the disk had no room for
         self.temporary = False          # the file cannot be opened: kept in memory, for now
         self.open()
 
@@ -141,8 +142,21 @@ class Store:
         return self
 
     def __exit__(self, kind, *_):
-        self.db.execute("ROLLBACK" if kind else "COMMIT")
+        if not kind:
+            try:
+                self.db.execute("COMMIT")
+                return False
+            except sqlite3.Error:
+                self._roll_back()
+                raise
+        self._roll_back()
         return False
+
+    def _roll_back(self):
+        try:
+            self.db.execute("ROLLBACK")
+        except sqlite3.Error:                       # SQLite has done it itself after an error of the disk
+            pass
 
     def key(self, number):
         return numbers.canonical(number, self.region)
@@ -340,26 +354,65 @@ class Store:
                          "ORDER BY t.time DESC", wanted, limit)
 
     # ------------------------------------------------------------- calls --
+    # A phone rings whatever its disk says: what cannot be written about a call is
+    # kept in `unsaved` and written later (save_calls).
+    def _soft(self, change, sql, *args):
+        """Write a change of a call. -> the new row's id, None when it could not be written"""
+        try:
+            with self:
+                return self.db.execute(sql, args).lastrowid or 0
+        except sqlite3.Error:
+            self.unsaved.append((change, sql, args))
+            return None
+
     def begin_call(self, number, incoming, now=None):
         """Written as it starts, so that no end of the service can lose it."""
-        with self:
-            return self.db.execute("INSERT INTO calls(key, number, incoming, start, result) VALUES (?, ?, ?, ?, 'live')",
-                                   (self.key(number), number, int(incoming), now_ms() if now is None else now)).lastrowid
+        now = now_ms() if now is None else now
+        row = {"key": self.key(number), "number": number, "incoming": int(incoming), "start": now, "answered": None, "ended": None,
+               "result": "live", "seen": 1, "reason": None}
+        found = self._soft(None, "INSERT INTO calls(key, number, incoming, start, result) VALUES (?, ?, ?, ?, 'live')",
+                           row["key"], number, int(incoming), now)
+        if found is None:
+            self.unsaved.pop()
+            self.last_unsaved += 1
+            found = row["id"] = self.last_unsaved
+            self.kept[found] = row
+        return found
+
+    def save_calls(self):
+        """There is room again: what was only kept in memory."""
+        kept, self.kept = self.kept, {}
+        changes, self.unsaved = self.unsaved, []
+        for call, row in kept.items():
+            if row["result"] == "live":
+                self.kept[call] = row
+                continue
+            self._soft(call, "INSERT INTO calls(key, number, incoming, start, answered, ended, result, seen, reason) VALUES (?,?,?,?,?,?,?,?,?)",
+                       *[row[k] for k in ("key", "number", "incoming", "start", "answered", "ended", "result", "seen", "reason")])
+        for change, sql, args in changes:
+            self._soft(change, sql, *args)
+        return not self.unsaved
 
     def answer_call(self, call, now=None):
-        with self:
-            self.db.execute("UPDATE calls SET answered = coalesce(answered, ?) WHERE id = ?",
-                            (now_ms() if now is None else now, call))
+        now = now_ms() if now is None else now
+        if call in self.kept:
+            self.kept[call]["answered"] = self.kept[call]["answered"] or now
+        else:
+            self._soft(call, "UPDATE calls SET answered = coalesce(answered, ?) WHERE id = ?", now, call)
 
     def number_call(self, call, number):
         """The number came later than the ringing."""
-        with self:
-            self.db.execute("UPDATE calls SET number = ?, key = ? WHERE id = ?", (number, self.key(number), call))
+        if call in self.kept:
+            self.kept[call].update(number=number, key=self.key(number))
+        else:
+            self._soft(call, "UPDATE calls SET number = ?, key = ? WHERE id = ?", number, self.key(number), call)
 
     def end_call(self, call, result, reason=None, now=None):
-        with self:
-            self.db.execute("UPDATE calls SET ended = ?, result = ?, reason = ?, seen = ? WHERE id = ?",
-                            (now_ms() if now is None else now, result, reason, int(result != "missed"), call))
+        now, seen = now_ms() if now is None else now, int(result != "missed")
+        if call in self.kept:
+            self.kept[call].update(ended=now, result=result, reason=reason, seen=seen)
+        else:
+            self._soft(call, "UPDATE calls SET ended = ?, result = ?, reason = ?, seen = ? WHERE id = ?", now, result, reason, seen, call)
 
     def live_calls(self):
         return self._all("SELECT * FROM calls WHERE result = 'live' ORDER BY id")
@@ -376,7 +429,7 @@ class Store:
         return missed
 
     def call(self, call):
-        return self._one("SELECT * FROM calls WHERE id = ?", call)
+        return self.kept.get(call) or self._one("SELECT * FROM calls WHERE id = ?", call)
 
     def calls(self, limit=60, before=None, missed=False, key=None):
         sql = "SELECT * FROM calls WHERE deleted IS NULL AND result <> 'live' AND start < ?"
@@ -390,9 +443,13 @@ class Store:
 
     def missed(self):
         """Missed calls nobody has looked at."""
-        return self._all("SELECT * FROM calls WHERE seen = 0 AND deleted IS NULL ORDER BY start DESC")
+        return [r for r in self.kept.values() if not r["seen"]] + \
+            self._all("SELECT * FROM calls WHERE seen = 0 AND deleted IS NULL ORDER BY start DESC")
 
     def see_calls(self, key=None):
+        for row in self.kept.values():
+            if key in (None, row["key"]):
+                row["seen"] = 1
         with self:
             return self.db.execute("UPDATE calls SET seen = 1 WHERE seen = 0 AND (? IS NULL OR key = ?)", (key, key)).rowcount
 

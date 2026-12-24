@@ -42,7 +42,7 @@ def path():
 
 class Contacts:
     def __init__(self, file=None, region=numbers.DEFAULT):
-        self.file, self.region = file or path(), region
+        self.file, self.region, self.db = file or path(), region, None
         try:
             self._open()
         except sqlite3.Error:
@@ -56,7 +56,8 @@ class Contacts:
                     self.db.execute("SELECT count(*) FROM people, numbers LIMIT 1").fetchone()
                     break
                 except sqlite3.Error:
-                    self.db.close()
+                    if self.db is not None:
+                        self.db.close()
 
     def _make(self):
         for statement in SCHEMA.split(";\n"):
