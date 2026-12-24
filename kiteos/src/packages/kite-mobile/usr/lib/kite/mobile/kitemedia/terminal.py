@@ -24,7 +24,7 @@ import kiteui  # noqa: E402
 from gi.repository import Gdk, GLib, Gtk, Vte  # noqa: E402
 
 from kiteapps import awake  # noqa: E402
-from kitemobile import glass, metrics  # noqa: E402
+from kitemobile import glass, metrics, oskclient  # noqa: E402
 
 from . import share, space  # noqa: E402
 from .form import Form, Nothing, focus_soon, light  # noqa: E402
@@ -399,8 +399,8 @@ def window(Base, state, termargs):          # noqa: N803 - a class
 
         def keyboard(self):
             """Again, when it was put away."""
-            self.set_focus(None)
-            GLib.idle_add(lambda: self.current().term.grab_focus() and False)
+            self.current().term.grab_focus()
+            oskclient.ask("Show")
 
         def address(self, url):
             km.ActionSheet(self, url, [
