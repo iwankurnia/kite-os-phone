@@ -140,10 +140,74 @@ def sign_in(out, check):
         s.close()
 
 
+RECORD = """#!/usr/bin/python3
+import json, sys
+with open(%r, "a") as f:
+    f.write(json.dumps([sys.argv[1:], sys.stdin.read().strip()]) + "\\n")
+"""
+
+
+def first_start(out, check):
+    """The first start from "Start" to a session, without a network and a SIM
+    card; what root would do is written down instead."""
+    s = start()
+    path, record, helper = (os.path.join(s.dir, n) for n in ("greetd.sock", "record", "helper"))
+    with open(helper, "w", encoding="utf-8") as f:
+        f.write(RECORD % record)
+    greetd = Greetd(path)
+    greetd.start()
+    s.env.update(GREETD_SOCK=path, KITE_SETUP_STATE=s.home + "/state.json", KITE_SETUP_HELPER="python3 " + helper)
+    app = inside.App(s, "/usr/lib/kite/setup/kite-setup")
+    number = [0]
+
+    def go(line, wait=.7):
+        if line.startswith("pin "):
+            for digit in line[4:]:
+                s.tap(*app.find(digit))
+                time.sleep(.12)
+        else:
+            inside.step(s, app, line)
+        time.sleep(wait)
+        number[0] += 1
+        s.picture(os.path.join(out, "first-%02d.png" % number[0]))
+    try:
+        time.sleep(2)
+        go("tap Start", 1.5)
+        go("tap Set up without Wi-Fi", 1)
+        go("tap Name", .8)
+        go("type sam", .5)
+        go("tap Next", 1)
+        go("pin 123456", .8)                    # too easy: refused
+        go("pin " + PIN, .8)
+        go("pin " + PIN, 1.5)
+        go("tap Next", .8)                      # battery
+        go("tap Next", .8)                      # stay safe
+        s.tap(*app.find("Start using KiteOS"))
+        time.sleep(1.2)
+        s.picture(os.path.join(out, "first-99.png"))
+        end = time.monotonic() + 8
+        while greetd.started is None and time.monotonic() < end:
+            time.sleep(.1)
+        with open(record, encoding="utf-8") as f:
+            asked = [json.loads(line) for line in f]
+        words = [a[0] for a in asked]
+        check("the first start makes the account", ["user", "sam", "sam"] in words, str(words))
+        check("with the PIN on its input alone", [a[1] for a in asked if a[0][0] == "user"] == [PIN] and
+              not any(PIN in " ".join(w) for w in words))
+        check("and ends", any(w[:1] == ["finish"] for w in words) and any(w[:1] == ["choices"] for w in words), str(words))
+        check("in a session of that account", greetd.asked[-1:] == ["sam"] and bool(greetd.started),
+              "%s %s" % (greetd.asked, greetd.started))
+        with open(s.home + "/state.json", encoding="utf-8") as f:
+            check("the PIN is not written down", PIN not in f.read())
+    finally:
+        check("nothing went wrong in the first start", "Traceback" not in keep_log(s, out, "first"))
+        s.close()
+
+
 def both(out, check):
     kept = os.environ["WAYFIRE_PLUGINS"]
     os.environ["WAYFIRE_PLUGINS"] = kept + " session-lock"
-    for part in (lock, sign_in):
+    for part in (lock, sign_in, first_start):
         try:
             part(out, check)
         except Exception as e:
