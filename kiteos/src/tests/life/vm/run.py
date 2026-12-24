@@ -17,9 +17,9 @@ monitor = os.path.join(folder, "qmp")
 if os.path.exists(monitor):
     os.unlink(monitor)
 vm = subprocess.Popen(
-    ["qemu-system-x86_64", "-machine", "q35,accel=kvm,hpet=off", "-cpu", "host", "-smp", "4", "-m", "2048",
+    ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "4", "-m", "2048",
      "-kernel", folder + "/vmlinuz", "-initrd", folder + "/initrd",
-     "-append", "root=/dev/vda rw console=ttyS0 loglevel=4 psi=1 mem_sleep_default=s2idle no_console_suspend "
+     "-append", "root=/dev/vda rw console=ttyS0 loglevel=4 psi=1 mem_sleep_default=deep "
                 "systemd.show_status=0 " + " ".join(sys.argv[2:]),
      "-drive", "file=%s/disk.img,format=raw,if=virtio,cache=unsafe" % folder, "-vga", "none", "-device", "virtio-gpu-pci",
      "-display", "none", "-nic", "user,model=virtio-net-pci", "-device", "virtio-keyboard-pci",
@@ -54,7 +54,7 @@ start = time.time()
 try:
     while True:
         try:
-            line = lines.get(timeout=200)
+            line = lines.get(timeout=150)
         except queue.Empty:
             print("the machine says nothing any more (asleep for good?)")
             break
@@ -63,6 +63,9 @@ try:
         line = re.sub(r"\x1b[\[\]()=>][0-9;?]*[A-Za-z]?", "", line.rstrip())
         if line.startswith("@host power-button"):
             tell("system_powerdown")
+        elif line.startswith("@host wake"):
+            time.sleep(8)
+            tell("system_wakeup")
         elif line.startswith("@shutdown"):
             off_since = time.time()
         elif line.startswith("@done"):

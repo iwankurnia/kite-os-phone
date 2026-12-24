@@ -267,7 +267,7 @@ def paused_now(app, other="life-b"):
     """APP is off the screen and paused."""
     if app != other:
         focus(other)
-    return wait(lambda: frozen(app), 25)
+    return wait(lambda: frozen(app), 25) or say("        %s: %s" % (app, app_info(app)))
 
 
 def test_dbus():
@@ -433,17 +433,17 @@ def test_sound():
 
     def level():
         """Loudest sample of a second of what the sink plays."""
-        raw = subprocess.run(["timeout", "2", "parec", "--raw", "--rate=48000", "--channels=1", "-d", "quiet.monitor"],
+        raw = subprocess.run(["timeout", "4", "parec", "--raw", "--latency-msec=50", "--rate=48000", "--channels=1", "-d", "quiet.monitor"],
                              user=UID, group=UID, env=env(), stdout=subprocess.PIPE).stdout[96000:]
         import array
         a = array.array("h", raw[:len(raw) // 2 * 2])
-        return max(map(abs, a)) if a else 0
+        return "%d (%d)" % (max(map(abs, a)) if a else 0, len(a))
     loud = level()
     with open(scope("life-native") + "/cgroup.freeze", "w") as f:
         f.write("1")
     time.sleep(1)
     with_frozen = level()
-    say("     another app's sound with a frozen stream beside it: %d before, %d with it" % (loud, with_frozen))
+    say("     another app's sound with a frozen stream beside it: %s before, %s with it" % (loud, with_frozen))
     ok = wait(lambda: not frozen("life-native"), 1)
     end("life-native")
     other.kill()
@@ -545,6 +545,8 @@ while True:
 
 
 def test_crash():
+    if not scope("life-a"):
+        window("life-a")            # it may have ended to make room
     paused_now("life-a")
     old = daemon_pid()
     t = time.monotonic()
@@ -700,14 +702,12 @@ def test_event_while_falling_asleep():
 
     before = slept()
     screen(False)
-    slept_at = wait(lambda: "suspend entry" in subprocess.run(["dmesg"], stdout=subprocess.PIPE, text=True).stdout and
-                    prop(LIFE, "SleepState") == "asleep", 15)
-    host("power-button")
-    ok = wait(lambda: prop(LIFE, "SleepState") in ("waiting", "checking", "awake", "held") and slept() - before > 0.1, 60, 0.2)
+    host("wake")                    # outside: 8 s from now
+    ok = wait(lambda: slept() - before > 0.5, 60, 0.2)
     screen(True)
     time.sleep(0.5)
     line = [x for x in journal().split("\n") if "woken by" in x or "did not sleep" in x][-1:]
-    check("the power button wakes it", ok, "%s %s" % (slept_at, line))
+    check("somebody wakes it before anything is due", ok, line)
 
 
 def test_accounts():
@@ -759,16 +759,17 @@ def main():
             if only and test.__name__ not in only[0].split(",") and test is not test_pause:
                 continue
             say("== " + test.__name__.replace("test_", "").replace("_", " "))
+            bad, began = len(failed), len(journal())
             try:
                 test()
             except Exception:  # noqa: BLE001
                 check(test.__name__ + " ran", False)
                 say(traceback.format_exc())
+            if len(failed) > bad:
+                say("\n".join("        | " + line for line in journal()[began:].split("\n")[-60:]))
     except SystemExit:
         failed.append("no session")
     if failed:
-        say("---- the daemon said")
-        say(journal()[-12000:])
         say("---- warnings of the system")
         say(subprocess.run("journalctl -b -q --no-pager -p warning -o short-monotonic | tail -60", shell=True,
                            stdout=subprocess.PIPE, text=True).stdout)

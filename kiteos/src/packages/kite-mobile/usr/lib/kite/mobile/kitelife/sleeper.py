@@ -30,6 +30,7 @@ PROPERTIES = "org.freedesktop.DBus.Properties"
 CHECK_LEAST, CHECK_MOST, CHECK_STEP = 8, 30, 3
 QUIET = 2048                    # bytes a second: below it the app has what it wanted
 ONLINE_WAIT = 15
+RIDE_MS = 2000                  # after the screen came on: first the app one looks at, then the others
 RECHECK = 60                    # nobody tells when the hotspot or another program's hold ends
 
 
@@ -51,7 +52,7 @@ class Sleeper:
         self.refused_plugged = False
         self.wakes = {}                 # cookie -> (sender, app, unix time, reason)
         self.cookie = 0
-        self.timer = self.checkin_timer = self.wake_timer = 0
+        self.timer = self.checkin_timer = self.wake_timer = self.ride_timer = 0
         self.trying = 0                 # the number of the attempt under way, 0 none
         self.attempts = 0
         self.reading = False
@@ -106,7 +107,7 @@ class Sleeper:
 
     def stop(self):
         self.stopped = True
-        for name in ("timer", "checkin_timer", "wake_timer"):
+        for name in ("timer", "checkin_timer", "wake_timer", "ride_timer"):
             if getattr(self, name):
                 GLib.source_remove(getattr(self, name))
                 setattr(self, name, 0)
@@ -210,7 +211,7 @@ class Sleeper:
             self.rule.going = False
             self.found, self.sound = [], False
             self.life.follow_sound()
-            self.ride(person=True)
+            self.ride_timer = self.ride_timer or GLib.timeout_add(RIDE_MS, self.ride_now)
         else:
             self.ask_allowed()
         self.plan_checkin()
@@ -486,6 +487,12 @@ class Sleeper:
             self.check_in()
         else:
             self.plan_checkin()
+        return False
+
+    def ride_now(self):
+        self.ride_timer = 0
+        if self.rule.screen:
+            self.ride(person=True)
         return False
 
     def ride(self, person=False):

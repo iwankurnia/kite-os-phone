@@ -74,6 +74,14 @@ def log(text):
     print("kite-life: %s" % text, flush=True)
 
 
+DEBUG = bool(os.environ.get("KITE_LIFE_DEBUG"))
+
+
+def debug(text):
+    if DEBUG:
+        log("%.1f %s" % (time.monotonic(), text))
+
+
 def variant(value):
     """A Python value as the a{sv} side of the interface wants it."""
     if isinstance(value, bool):
@@ -388,7 +396,9 @@ class Life:
         try:
             views = self.wf.call("window-rules/list-views", timeout=0.5)
             outputs = self.wf.call("window-rules/list-outputs", timeout=0.5)
-        except self.wf.Error:
+        except self.wf.Error:                   # it is busy: what is in sight must not stay wrong
+            if not self.stopped:
+                self.view_timer = GLib.timeout_add(1000, self.look_at_windows)
             return False
         self.set_windows(views, outputs)
         return False
@@ -423,6 +433,7 @@ class Life:
                 if bool(shown) == app.shown:
                     continue
                 moved = True
+                debug("%s %s" % (app.key, "in sight" if shown else "off the screen"))
                 app.shown = bool(shown)
                 app.turn += 1
                 app.sample = None
@@ -578,6 +589,7 @@ class Life:
         """Why it goes on in the background, and what will tell us that it ended."""
         if app.reasons == found:
             return
+        debug("%s: %s" % (app.key, ", ".join(found) or "no reason to run"))
         app.reasons = found
         for source in app.sources:
             GLib.source_remove(source)
@@ -749,6 +761,7 @@ class Life:
                 app.paused, app.stuck = False, True
                 log("%s cannot be paused" % app.name)
                 return
+            debug("%s pauses" % app.key)
             self.booked()
             self.rescore()
             self.changed(*self.members(app))
@@ -776,6 +789,7 @@ class Life:
             self.let_go(app)
 
     def let_go(self, app, how=""):
+        debug("%s goes on %s" % (app.key, how))
         app.paused = False
         app.turn += 1
         app.sample = None
