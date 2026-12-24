@@ -32,7 +32,19 @@ class Phone:
             print("     displays: %s" % answer, flush=True)
             self.session.env["DISPLAY"] = str(answer.get("xwayland"))
         self.session.env["KITE_KEYBOARD_LOG"] = "1"
-        self.session.keyboard()
+        self.board = self.session.keyboard()
+
+    def cost(self):
+        """How long from the lift to the keyboard on the screen, and its memory."""
+        self.session.tap(180, 100)
+        began = time.monotonic()
+        while self.session.keyboard_top() is None and time.monotonic() - began < 2:
+            time.sleep(0.004)
+        took = (time.monotonic() - began) * 1000
+        with open("/proc/%d/smaps_rollup" % self.board.pid, encoding="ascii") as f:
+            pss = next(int(line.split()[1]) for line in f if line.startswith("Pss:"))
+        print("     keyboard on the screen %d ms after the lift, %d MB (PSS)" % (took, pss // 1024), flush=True)
+        time.sleep(0.4)
 
     def program(self, *command, **env):
         self.file = os.path.join(self.session.dir, "fields")
@@ -106,7 +118,7 @@ def toolkit(out, name, *command, xwayland=False, **env):
             phone.tap(330, top + 20)
             check("%s: the button on the strip puts it away" % name, phone.up(False))
             check("%s: the window has its height back" % name, phone.fields().get("height", 0) > 700, phone.fields())
-            phone.tap(180, 100)
+            phone.cost()
             check("%s: a tap into the field that has the focus brings it again" % name, phone.up())
             phone.tap(180, 200)
             check("%s: a tap on something else sends it away" % name, phone.up(False))
