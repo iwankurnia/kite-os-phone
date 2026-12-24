@@ -1,0 +1,6 @@
+config EXYNOS7885_SUSPEND
+	bool "Exynos 7885 sleep states below s2idle"
+	depends on ARM64 && EXYNOS_PMU && SUSPEND
+	help
+	  SICD and SLEEP as Samsung's kernel enters them. Off at run time until
+	  the "states" parameter asks for them.

@@ -79,19 +79,28 @@
 	 */
 	samsung,afbc-variant = <0>;
 	/*
-	 * ACPM DVFS clock 0 is "mif", the memory bus. No mainline driver
-	 * requests it, so it stays at the rate S-Boot left. Samsung floors it
-	 * at 1.352 GHz while the 1080p panel scans out and asks for 1.79-2.0
-	 * GHz at the top GPU OPPs. "samsung,mif-freq" (Hz) pins it from the
-	 * DECON driver once the ACPM clock appears; off by default. Compare
-	 * GPU busy/frequency, frame pacing and battery current with and
-	 * without it, e.g. <1352000000> or <1794000000>.
+	 * Slowest memory clock while the screen is on: "default_qos" of
+	 * devfreq_mif in Samsung's exynos7885.dtsi. Pinned at 1794 MHz before.
 	 */
-	clocks = <&acpm_ipc 0>;
-	clock-names = "mif";
-	/* pin the memory bus high for this build */
-	samsung,mif-freq = <1794000000>;
+	samsung,mif-bus = <&mif_bus>;
+	samsung,mif-khz = <676000>;
+	backlight = <&panel>;
 	status = "okay";
+};
+
+/* the DSI link S-Boot left running, and the panel's driver IC behind it */
+/ {
+	dsim: dsi@14870000 {
+		compatible = "samsung,exynos7885-dsim";
+		reg = <0x0 0x14870000 0x100>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		panel: panel@0 {
+			compatible = "samsung,s6e3fa7-jackpot";
+			reg = <0>;
+		};
+	};
 };
 
 /* eMMC: HS400 reads fail on the A8 (EILSEQ + HW reset); run HS200 as the T510 */
@@ -165,6 +174,7 @@
 			     "samsung,s2mu005-fuel-gauge";
 		reg = <0x3b>;
 		interrupts-extended = <&gpa2 4 IRQ_TYPE_EDGE_FALLING>;
+		wakeup-source;		/* low charge */
 		monitored-battery = <&battery>;
 		/* printed on the pack, not readable from the gauge */
 		samsung,manufacturer = "Samsung SDI";
@@ -177,7 +187,9 @@
 		compatible = "samsung,s2mu004-usbpd";
 		reg = <0x3c>;
 		interrupt-parent = <&gpa2>;
+		/* low until its status is read; an edge gets lost (s2mu004-typec.c) */
 		interrupts = <3 IRQ_TYPE_LEVEL_LOW>;
+		wakeup-source;
 		pinctrl-names = "default";
 		pinctrl-0 = <&usbpd_irq>;
 
@@ -263,44 +275,19 @@
 
 /* Mali-G71 MP2 on Panfrost. S-Boot leaves the G3D domain on and PLL_G3D at
  * 343 MHz; the gpu node's <&acpm_ipc 4> clock reports that rate and drives
- * devfreq via gpu_opp_table. No power-domains/regulator: the generic
- * exynos-pd driver has no pd_g3d match, and panfrost treats zero supplies as
- * optional. Same enable as the sibling gta3xlwifi board. */
+ * devfreq via gpu_opp_table. No regulator: the ACPM sets the voltage
+ * with the clock, and panfrost treats zero supplies as optional. */
 &gpu {
 	status = "okay";
 };
 
-/* Extend the GPU OPPs past the 845 MHz stock point; devfreq scales 343..1100. */
+/* The Exynos 7885 goes up to 1100 MHz (gpu_max_clock in Samsung's
+ * exynos7885-mali.dtsi); the SoC file stops at the 845 MHz of the 7904. */
 &gpu_opp_table {
 	opp-1001000000 {
 		opp-hz = /bits/ 64 <1001000000>;
 	};
 	opp-1100000000 {
 		opp-hz = /bits/ 64 <1100000000>;
-	};
-};
-
-/* Eureka's overclock: BIG to 2288 MHz, LITTLE to 1794 MHz. */
-&cpucl0_opp_table {
-	opp-1872000000 {
-		opp-hz = /bits/ 64 <1872000000>;
-	};
-	opp-1976000000 {
-		opp-hz = /bits/ 64 <1976000000>;
-	};
-	opp-2080000000 {
-		opp-hz = /bits/ 64 <2080000000>;
-	};
-	opp-2184000000 {
-		opp-hz = /bits/ 64 <2184000000>;
-	};
-	opp-2288000000 {
-		opp-hz = /bits/ 64 <2288000000>;
-	};
-};
-
-&cpucl1_opp_table {
-	opp-1794000000 {
-		opp-hz = /bits/ 64 <1794000000>;
 	};
 };

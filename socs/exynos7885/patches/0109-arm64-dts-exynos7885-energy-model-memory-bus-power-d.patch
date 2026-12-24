@@ -1,0 +1,338 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Iwan Kurnia <6760806+iwankurnia@users.noreply.github.com>
+Subject: [PATCH] arm64: dts: exynos7885: energy model, memory bus, power
+ domains
+
+CPU coefficients of the hi3660 and estimated voltages for the energy model,
+replaced at run time by what the ACPM firmware uses. Stock clock limits of the
+Exynos 7885: 2184 MHz for the A73s and 1586 MHz for the A53s, the ceilings in
+the Galaxy A8's power hints. Samsung's floors for the memory clock by CPU and
+GPU clock. Suspend levels, so that an idle or sleeping phone falls to the lowest
+voltage. The GPU in its power domain. The temperature is looked at every two
+seconds instead of every one while it is cool.
+---
+ arch/arm64/boot/dts/exynos/exynos7885.dtsi | 149 +++++++++++++++++++--
+ 1 file changed, 137 insertions(+), 12 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/exynos/exynos7885.dtsi b/arch/arm64/boot/dts/exynos/exynos7885.dtsi
+index 3b6120c..1ea1918 100644
+--- a/arch/arm64/boot/dts/exynos/exynos7885.dtsi
++++ b/arch/arm64/boot/dts/exynos/exynos7885.dtsi
+@@ -96,6 +96,7 @@
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a53";
+ 			capacity-dmips-mhz = <485>;
++			dynamic-power-coefficient = <110>;
+ 			clocks = <&acpm_ipc 3>;	/* CPUCL1 */
+ 			operating-points-v2 = <&cpucl1_opp_table>;
+ 			#cooling-cells = <2>;
+@@ -108,6 +109,7 @@
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a53";
+ 			capacity-dmips-mhz = <485>;
++			dynamic-power-coefficient = <110>;
+ 			clocks = <&acpm_ipc 3>;	/* CPUCL1 */
+ 			operating-points-v2 = <&cpucl1_opp_table>;
+ 			#cooling-cells = <2>;
+@@ -120,6 +122,7 @@
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a53";
+ 			capacity-dmips-mhz = <485>;
++			dynamic-power-coefficient = <110>;
+ 			clocks = <&acpm_ipc 3>;	/* CPUCL1 */
+ 			operating-points-v2 = <&cpucl1_opp_table>;
+ 			#cooling-cells = <2>;
+@@ -132,6 +135,7 @@
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a53";
+ 			capacity-dmips-mhz = <485>;
++			dynamic-power-coefficient = <110>;
+ 			clocks = <&acpm_ipc 3>;	/* CPUCL1 */
+ 			operating-points-v2 = <&cpucl1_opp_table>;
+ 			#cooling-cells = <2>;
+@@ -144,6 +148,7 @@
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a53";
+ 			capacity-dmips-mhz = <485>;
++			dynamic-power-coefficient = <110>;
+ 			clocks = <&acpm_ipc 3>;	/* CPUCL1 */
+ 			operating-points-v2 = <&cpucl1_opp_table>;
+ 			#cooling-cells = <2>;
+@@ -156,6 +161,7 @@
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a53";
+ 			capacity-dmips-mhz = <485>;
++			dynamic-power-coefficient = <110>;
+ 			clocks = <&acpm_ipc 3>;	/* CPUCL1 */
+ 			operating-points-v2 = <&cpucl1_opp_table>;
+ 			#cooling-cells = <2>;
+@@ -168,6 +174,7 @@
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a73";
+ 			capacity-dmips-mhz = <1024>;
++			dynamic-power-coefficient = <550>;
+ 			clocks = <&acpm_ipc 2>;	/* CPUCL0 */
+ 			operating-points-v2 = <&cpucl0_opp_table>;
+ 			#cooling-cells = <2>;
+@@ -180,6 +187,7 @@
+ 			device_type = "cpu";
+ 			compatible = "arm,cortex-a73";
+ 			capacity-dmips-mhz = <1024>;
++			dynamic-power-coefficient = <550>;
+ 			clocks = <&acpm_ipc 2>;	/* CPUCL0 */
+ 			operating-points-v2 = <&cpucl0_opp_table>;
+ 			#cooling-cells = <2>;
+@@ -252,91 +260,134 @@
+ 		};
+ 	};
+ 
++	/*
++	 * The energy model of the CPUs needs a voltage per level and a
++	 * coefficient per core (uW/MHz/V^2). Neither is in Samsung's sources:
++	 *  - The coefficients (110 for an A53, 550 for an A73) are those of the
++	 *    hi3660, which has the same two cores in a comparable FinFET
++	 *    process (16 nm there, 14 nm here).
++	 *  - The voltages below are ESTIMATES, a line between plausible ends.
++	 *    The ACPM firmware sets the real ones; exynos7885-cpu-volt.c puts
++	 *    them here as soon as it has read them from the firmware.
++	 * No driver sets a voltage from this table.
++	 */
+ 	cpucl0_opp_table: opp-table-cpucl0 {
+-		/* Cortex-A73; levels and minimum from the Samsung cpufreq DT, voltages are ACPM's */
++		/* Cortex-A73; levels and minimum from the Samsung cpufreq DT */
+ 		compatible = "operating-points-v2";
+-		opp-shared;
+-
+ 		opp-936000000 {
+ 			opp-hz = /bits/ 64 <936000000>;
++			opp-microvolt = <700000>;
++			opp-suspend;
+ 		};
+ 
+ 		opp-1144000000 {
+ 			opp-hz = /bits/ 64 <1144000000>;
++			opp-microvolt = <756250>;
+ 		};
+ 
+ 		opp-1352000000 {
+ 			opp-hz = /bits/ 64 <1352000000>;
++			opp-microvolt = <818750>;
+ 		};
+ 
+ 		opp-1560000000 {
+ 			opp-hz = /bits/ 64 <1560000000>;
++			opp-microvolt = <875000>;
+ 		};
+ 
+ 		opp-1664000000 {
+ 			opp-hz = /bits/ 64 <1664000000>;
++			opp-microvolt = <906250>;
+ 		};
+ 
+ 		opp-1768000000 {
+ 			opp-hz = /bits/ 64 <1768000000>;
++			opp-microvolt = <931250>;
++		};
++
++		opp-1872000000 {
++			opp-hz = /bits/ 64 <1872000000>;
++			opp-microvolt = <962500>;
++		};
++
++		opp-1976000000 {
++			opp-hz = /bits/ 64 <1976000000>;
++			opp-microvolt = <993750>;
++		};
++
++		opp-2080000000 {
++			opp-hz = /bits/ 64 <2080000000>;
++			opp-microvolt = <1018750>;
++		};
++
++		opp-2184000000 {
++			opp-hz = /bits/ 64 <2184000000>;
++			opp-microvolt = <1050000>;
+ 		};
+ 	};
+ 
+ 	cpucl1_opp_table: opp-table-cpucl1 {
+-		/* Cortex-A53; levels and minimum from the Samsung cpufreq DT, voltages are ACPM's */
++		/* Cortex-A53; levels and minimum from the Samsung cpufreq DT */
+ 		compatible = "operating-points-v2";
+-		opp-shared;
+-
+ 		opp-449000000 {
+ 			opp-hz = /bits/ 64 <449000000>;
++			opp-microvolt = <600000>;
++			opp-suspend;
+ 		};
+ 
+ 		opp-546000000 {
+ 			opp-hz = /bits/ 64 <546000000>;
++			opp-microvolt = <631250>;
+ 		};
+ 
+ 		opp-676000000 {
+ 			opp-hz = /bits/ 64 <676000000>;
++			opp-microvolt = <668750>;
+ 		};
+ 
+ 		opp-757000000 {
+ 			opp-hz = /bits/ 64 <757000000>;
++			opp-microvolt = <693750>;
+ 		};
+ 
+ 		opp-839000000 {
+ 			opp-hz = /bits/ 64 <839000000>;
++			opp-microvolt = <718750>;
+ 		};
+ 
+ 		opp-902000000 {
+ 			opp-hz = /bits/ 64 <902000000>;
++			opp-microvolt = <737500>;
+ 		};
+ 
+ 		opp-1014000000 {
+ 			opp-hz = /bits/ 64 <1014000000>;
++			opp-microvolt = <775000>;
+ 		};
+ 
+ 		opp-1144000000 {
+ 			opp-hz = /bits/ 64 <1144000000>;
++			opp-microvolt = <812500>;
+ 		};
+ 
+ 		opp-1248000000 {
+ 			opp-hz = /bits/ 64 <1248000000>;
++			opp-microvolt = <843750>;
+ 		};
+ 
+ 		opp-1352000000 {
+ 			opp-hz = /bits/ 64 <1352000000>;
++			opp-microvolt = <875000>;
+ 		};
+ 
+ 		opp-1482000000 {
+ 			opp-hz = /bits/ 64 <1482000000>;
++			opp-microvolt = <918750>;
+ 		};
+ 
+ 		opp-1586000000 {
+ 			opp-hz = /bits/ 64 <1586000000>;
+-		};
+-
+-		opp-1690000000 {
+-			opp-hz = /bits/ 64 <1690000000>;
++			opp-microvolt = <950000>;
+ 		};
+ 	};
+ 
+@@ -349,6 +400,8 @@
+ 
+ 		opp-343000000 {
+ 			opp-hz = /bits/ 64 <343000000>;
++			/* an idle GPU must not hold its last clock, nor the memory's */
++			opp-suspend;
+ 		};
+ 
+ 		opp-450000000 {
+@@ -368,10 +421,81 @@
+ 		};
+ 	};
+ 
++	mif_opp_table: opp-table-mif {
++		/* DRAM; the levels Samsung's floors below refer to */
++		compatible = "operating-points-v2";
++
++		opp-420000000 {
++			opp-hz = /bits/ 64 <420000000>;
++			opp-suspend;
++		};
++
++		opp-546000000 {
++			opp-hz = /bits/ 64 <546000000>;
++		};
++
++		opp-676000000 {
++			opp-hz = /bits/ 64 <676000000>;
++		};
++
++		opp-845000000 {
++			opp-hz = /bits/ 64 <845000000>;
++		};
++
++		opp-1014000000 {
++			opp-hz = /bits/ 64 <1014000000>;
++		};
++
++		opp-1352000000 {
++			opp-hz = /bits/ 64 <1352000000>;
++		};
++
++		opp-1539000000 {
++			opp-hz = /bits/ 64 <1539000000>;
++		};
++
++		opp-1794000000 {
++			opp-hz = /bits/ 64 <1794000000>;
++		};
++	};
++
++	mif_bus: memory-bus {
++		compatible = "samsung,exynos7885-mif";
++		clocks = <&acpm_ipc 0>, <&acpm_ipc 1>;
++		clock-names = "mif", "int";
++		operating-points-v2 = <&mif_opp_table>;
++		samsung,gpu = <&gpu>;
++		/*
++		 * Slowest memory (kHz) for a clock (kHz) of its user, from
++		 * mif-perf and gpu_dvfs_table in Samsung's device tree
++		 */
++		samsung,cpucl0-floors = < 936000  546000>, <1144000  676000>,
++					<1352000  845000>, <1560000  845000>,
++					<1664000 1014000>, <1768000 1352000>,
++					<1872000 1539000>, <1976000 1539000>,
++					<2080000 1794000>, <2184000 1794000>;
++		samsung,cpucl1-floors = < 449000  420000>, < 546000  420000>,
++					< 676000  546000>, < 757000  546000>,
++					< 839000  676000>, < 902000  676000>,
++					<1014000  845000>, <1144000  845000>,
++					<1248000 1014000>, <1586000 1014000>;
++		samsung,g3d-floors    = < 343000  420000>, < 450000  546000>,
++					< 545000  676000>, < 676000  676000>,
++					< 845000 1352000>, <1001000 1794000>,
++					<1100000 1794000>;
++	};
++
++	pd: power-domains {
++		/* 0: codec and scaler, 1: ISP, 2: camera, 3: GPU */
++		compatible = "samsung,exynos7885-pd";
++		samsung,pmu-syscon = <&pmu_system_controller>;
++		#power-domain-cells = <1>;
++	};
++
+ 	thermal-zones {
+ 		cpu-thermal {
+ 			/* polled: the TMU is read-only, see exynos7885_tmu.c */
+-			polling-delay = <1000>;
++			polling-delay = <2000>;
+ 			polling-delay-passive = <250>;
+ 			thermal-sensors = <&tmu_cpu 0>;
+ 
+@@ -417,7 +541,7 @@
+ 		};
+ 
+ 		gpu-thermal {
+-			polling-delay = <1000>;
++			polling-delay = <2000>;
+ 			polling-delay-passive = <250>;
+ 			thermal-sensors = <&tmu_g3d 0>;
+ 
+@@ -1025,6 +1149,7 @@
+ 			clocks = <&acpm_ipc 4>;	/* G3D */
+ 			operating-points-v2 = <&gpu_opp_table>;
+ 			#cooling-cells = <2>;
++			power-domains = <&pd 3>;
+ 			status = "disabled";
+ 		};
+ 	};

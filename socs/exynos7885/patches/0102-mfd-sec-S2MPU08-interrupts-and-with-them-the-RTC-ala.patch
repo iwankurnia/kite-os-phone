@@ -1,0 +1,139 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Iwan Kurnia <6760806+iwankurnia@users.noreply.github.com>
+Subject: [PATCH] mfd: sec: S2MPU08 interrupts, and with them the RTC alarm
+
+The PMIC's interrupt was left out, so the RTC had no alarm and nothing could
+wake the phone at a given time. The three status registers have the layout of
+the S2MPS14 without its ID register and clear on reading (s2mpu08_irq.c of
+Samsung's kernel); the block at SPEEDY device 0 gates them.
+---
+ drivers/mfd/sec-common.c            |  2 +-
+ drivers/mfd/sec-irq.c               | 47 ++++++++++++++++++++++++++++-
+ include/linux/mfd/samsung/s2mpu08.h |  8 +++++
+ 3 files changed, 55 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/mfd/sec-common.c b/drivers/mfd/sec-common.c
+index 6eedef6..fc21d49 100644
+--- a/drivers/mfd/sec-common.c
++++ b/drivers/mfd/sec-common.c
+@@ -108,7 +108,7 @@ static const struct mfd_cell s2mpu05_devs[] = {
+ 
+ static const struct mfd_cell s2mpu08_devs[] = {
+ 	MFD_CELL_NAME("s2mpu08-regulator"),
+-	MFD_CELL_NAME("s2mpu08-rtc"),
++	MFD_CELL_RES("s2mpu08-rtc", s2mps14_rtc_resources),
+ };
+ 
+ static const struct resource s2mu005_muic_resources[] = {
+diff --git a/drivers/mfd/sec-irq.c b/drivers/mfd/sec-irq.c
+index b459e74..13ec407 100644
+--- a/drivers/mfd/sec-irq.c
++++ b/drivers/mfd/sec-irq.c
+@@ -6,6 +6,7 @@
+ #include <linux/array_size.h>
+ #include <linux/build_bug.h>
+ #include <linux/dev_printk.h>
++#include <linux/i2c.h>
+ #include <linux/interrupt.h>
+ #include <linux/irq.h>
+ #include <linux/mfd/samsung/core.h>
+@@ -16,6 +17,7 @@
+ #include <linux/mfd/samsung/s2mps14.h>
+ #include <linux/mfd/samsung/s2mpu02.h>
+ #include <linux/mfd/samsung/s2mpu05.h>
++#include <linux/mfd/samsung/s2mpu08.h>
+ #include <linux/mfd/samsung/s2mu005.h>
+ #include <linux/mfd/samsung/s5m8767.h>
+ #include <linux/regmap.h>
+@@ -377,6 +379,19 @@ static const struct regmap_irq_chip s2mps15_irq_chip = {
+ 	S2MPS1X_IRQ_CHIP_COMMON_DATA,
+ };
+ 
++/*
++ * The interrupt bits are those of the S2MPS14, one register earlier as there is
++ * no ID register before them. Reading a status register clears it.
++ */
++static const struct regmap_irq_chip s2mpu08_irq_chip = {
++	.name = "s2mpu08",
++	.irqs = s2mps14_irqs,
++	.num_irqs = ARRAY_SIZE(s2mps14_irqs),
++	.num_regs = 3,
++	.status_base = S2MPU08_REG_INT1,
++	.mask_base = S2MPU08_REG_INT1M,
++};
++
+ static const struct regmap_irq_chip s2mpu02_irq_chip = {
+ 	.name = "s2mpu02",
+ 	.irqs = s2mpu02_irqs,
+@@ -476,6 +491,27 @@ static struct regmap_irq_chip_data *sec_irq_init_s2mpg1x(struct sec_pmic_dev *se
+ 	return s2mpg1x_add_chained_pmic(sec_pmic, chained_pirq, irq_data, chained_irq_chip);
+ }
+ 
++/*
++ * The PMIC and the codec block share the interrupt line of the S2MPU08; the
++ * block in front of them (SPEEDY device 0) says which of them may pull it. Let
++ * the PMIC through and keep the codec out until a driver asks for it: a source
++ * nobody clears would hold the line low for good.
++ */
++static int s2mpu08_unmask_pmic(struct sec_pmic_dev *sec_pmic)
++{
++	struct i2c_client *top;
++	int ret;
++
++	top = devm_i2c_new_dummy_device(sec_pmic->dev, sec_pmic->i2c->adapter,
++					S2MPU08_TOP_ADDR);
++	if (IS_ERR(top))
++		return PTR_ERR(top);
++
++	ret = i2c_smbus_write_byte_data(top, S2MPU08_TOP_REG_INTSRC_MASK,
++					(u8)~S2MPU08_TOP_INTSRC_PMIC);
++	return ret < 0 ? ret : 0;
++}
++
+ struct regmap_irq_chip_data *sec_irq_init(struct sec_pmic_dev *sec_pmic)
+ {
+ 	struct regmap_irq_chip_data *sec_irq_chip_data;
+@@ -487,8 +523,10 @@ struct regmap_irq_chip_data *sec_irq_init(struct sec_pmic_dev *sec_pmic)
+ 		sec_irq_chip = &s5m8767_irq_chip;
+ 		break;
+ 	case S2DOS05:
+-	case S2MPU08:	/* PMIC interrupts not supported yet */
+ 		return NULL;
++	case S2MPU08:
++		sec_irq_chip = &s2mpu08_irq_chip;
++		break;
+ 	case S2MPA01:
+ 		sec_irq_chip = &s2mps14_irq_chip;
+ 		break;
+@@ -534,5 +572,12 @@ struct regmap_irq_chip_data *sec_irq_init(struct sec_pmic_dev *sec_pmic)
+ 		return dev_err_ptr_probe(sec_pmic->dev, ret, "Failed to add %s IRQ chip\n",
+ 					 sec_irq_chip->name);
+ 
++	if (sec_pmic->device_type == S2MPU08) {
++		ret = s2mpu08_unmask_pmic(sec_pmic);
++		if (ret)
++			dev_warn(sec_pmic->dev,
++				 "cannot unmask the PMIC interrupt: %d\n", ret);
++	}
++
+ 	return sec_irq_chip_data;
+ }
+diff --git a/include/linux/mfd/samsung/s2mpu08.h b/include/linux/mfd/samsung/s2mpu08.h
+index ab725e2..9496102 100644
+--- a/include/linux/mfd/samsung/s2mpu08.h
++++ b/include/linux/mfd/samsung/s2mpu08.h
+@@ -9,6 +9,14 @@
+ #ifndef __LINUX_MFD_S2MPU08_H
+ #define __LINUX_MFD_S2MPU08_H
+ 
++/* block in front of the PMIC, RTC and codec blocks (SPEEDY device 0) */
++#define S2MPU08_TOP_ADDR		0x00
++#define S2MPU08_TOP_REG_INTSRC		0x01
++#define S2MPU08_TOP_REG_INTSRC_MASK	0x02
++#define S2MPU08_TOP_INTSRC_PMIC		0x01
++#define S2MPU08_TOP_INTSRC_CODEC	0x02
++
++/* PMIC block (SPEEDY device 1) */
+ #define S2MPU08_REG_INT1		0x00
+ #define S2MPU08_REG_INT2		0x01
+ #define S2MPU08_REG_INT3		0x02

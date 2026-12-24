@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Iwan Kurnia <6760806+iwankurnia@users.noreply.github.com>
+Subject: [PATCH] iio: ssp: do not keep the phone awake for a hub that does not
+ answer
+
+A failed AP_STATUS_SUSPEND command returned an error and aborted every
+suspend. Report it and carry on. Stop the refresh and watchdog works, which
+use the SPI bus, before the bus goes; keep the watchdog running after a failed
+resume, as it is the only thing that resets the hub; and leave the interrupt
+armed for wake-up only if user space asked for it (power/wakeup).
+---
+ drivers/iio/common/ssp_sensors/ssp_dev.c | 31 +++++++++++++++++-------
+ 1 file changed, 22 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/iio/common/ssp_sensors/ssp_dev.c b/drivers/iio/common/ssp_sensors/ssp_dev.c
+index c3dd9ba..37310c2 100644
+--- a/drivers/iio/common/ssp_sensors/ssp_dev.c
++++ b/drivers/iio/common/ssp_sensors/ssp_dev.c
+@@ -659,18 +659,27 @@ static int ssp_suspend(struct device *dev)
+ 
+ 	if (atomic_read(&data->enable_refcount) > 0)
+ 		ssp_disable_wdt_timer(data);
++	/* both talk to the hub over a bus that is about to stop */
++	cancel_work_sync(&data->work_wdt);
++	cancel_delayed_work_sync(&data->work_refresh);
+ 
++	/*
++	 * A hub that does not listen is no reason to keep the phone awake: it
++	 * is told again, or reset by the watchdog, after the resume.
++	 */
+ 	ret = ssp_command(data, SSP_MSG2SSP_AP_STATUS_SUSPEND, 0);
+-	if (ret < 0) {
++	if (ret < 0)
+ 		dev_err(&data->spi->dev,
+-			"%s SSP_MSG2SSP_AP_STATUS_SUSPEND failed\n", __func__);
+-
+-		ssp_enable_wdt_timer(data);
+-		return ret;
+-	}
++			"%s SSP_MSG2SSP_AP_STATUS_SUSPEND failed: %d\n",
++			__func__, ret);
+ 
+ 	data->time_syncing = false;
+-	disable_irq(data->spi->irq);
++	if (!data->shut_down) {
++		disable_irq(data->spi->irq);
++		/* armed since probe; only a gesture sensor would want it */
++		if (!device_may_wakeup(dev))
++			disable_irq_wake(data->spi->irq);
++	}
+ 
+ 	return 0;
+ }
+@@ -680,8 +689,13 @@ static int ssp_resume(struct device *dev)
+ 	int ret;
+ 	struct ssp_data *data = spi_get_drvdata(to_spi_device(dev));
+ 
+-	enable_irq(data->spi->irq);
++	if (!data->shut_down) {
++		if (!device_may_wakeup(dev))
++			enable_irq_wake(data->spi->irq);
++		enable_irq(data->spi->irq);
++	}
+ 
++	/* also after a failure: the watchdog is what gets the hub back */
+ 	if (atomic_read(&data->enable_refcount) > 0)
+ 		ssp_enable_wdt_timer(data);
+ 
+@@ -689,7 +703,6 @@ static int ssp_resume(struct device *dev)
+ 	if (ret < 0) {
+ 		dev_err(&data->spi->dev,
+ 			"%s SSP_MSG2SSP_AP_STATUS_RESUME failed\n", __func__);
+-		ssp_disable_wdt_timer(data);
+ 		return ret;
+ 	}
+ 
