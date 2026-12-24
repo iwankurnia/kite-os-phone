@@ -52,7 +52,7 @@ def test_network_types_say_when_nobody_can_call():
     choices = modem.mode_choices([(2, 0), (4, 0), (8, 0), (6, 4), (14, 8), (12, 8)])
     words = {c[1]: (c[2] if len(c) > 2 else "") for c in choices}
     assert choices[0][1] == "4G, else 3G, 2G" and words["4G, else 3G, 2G"] == ""
-    assert "No calls" in words["4G only"]
+    assert "No calls" in words["4G only"] and "3G" in words["4G, else 3G"] and "3G" in words["3G only"]
     assert words["2G only"] == ""
     assert modem.modes_words(0xFFFFFFFF) == "Automatic"
 

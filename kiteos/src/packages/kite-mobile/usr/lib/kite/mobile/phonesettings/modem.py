@@ -121,7 +121,7 @@ def modes_words(allowed, preferred=0):
     return "%s, else %s" % (first or best, ", ".join(n for n in reversed(names) if n != (first or best)))
 
 
-def mode_choices(supported, own_calls_need_2g=True):
+def mode_choices(supported):
     """[("allowed preferred", words, second line)], the newest first. SUPPORTED is
     ModemManager's list of (allowed, preferred)."""
     out = {}
@@ -130,8 +130,9 @@ def mode_choices(supported, own_calls_need_2g=True):
             continue
         newest = max((bit for bit, _n in MODES if allowed & bit), default=0)
         key = "%d %d" % (allowed, preferred)
-        no_calls = own_calls_need_2g and allowed != ANY and not allowed & 2
-        line = "No calls and no one can call you: KiteOS needs 2G for them" if no_calls else ""
+        line = "" if allowed == ANY or allowed & 2 else \
+            "Calls only where there is 3G, and many countries have none any more" if allowed & 4 else \
+            "No calls, not even in an emergency: KiteOS cannot call over 4G yet"
         words = modes_words(allowed, preferred)
         if words not in [o[1] for o in out.values()]:
             out[key] = (newest, words, line, bin(allowed & 31).count("1"), preferred)
