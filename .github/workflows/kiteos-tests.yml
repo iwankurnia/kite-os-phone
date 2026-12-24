@@ -19,7 +19,7 @@ jobs:
         run: |
           printf 'path-exclude=/usr/share/doc/*\npath-exclude=/usr/share/man/*\n' > /etc/dpkg/dpkg.cfg.d/slim
           apt-get update -q
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates \
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates curl \
             shellcheck libxml2-utils python3-yaml plymouth-themes e2fsprogs dpkg-dev file \
             python3-pytest python3-gi python3-gi-cairo python3-pampy python3-dbus python3-dbusmock \
             gir1.2-gdkpixbuf-2.0 gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 gir1.2-gtksessionlock-0.1 \

@@ -29,6 +29,7 @@ from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from . import glass, look, metrics, sheet, widgets, window  # noqa: E402
 from .scroll import Kinetic, Scroller  # noqa: E402
+from .touch import claim  # noqa: E402
 
 add_class = kiteui.add_class
 words_in = sheet.words_in
@@ -299,7 +300,7 @@ class _Body(Gtk.Container):
         if not self.over or max(abs(dx), abs(dy)) < metrics.SLOP:
             return
         if abs(dx) > abs(dy):
-            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            claim(gesture)
             offset = int(max(0, min(self.over, self.start - dx)))
             if offset != self.offset:
                 self.offset = offset

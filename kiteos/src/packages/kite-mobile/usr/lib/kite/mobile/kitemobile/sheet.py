@@ -23,6 +23,7 @@ from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from . import curves, glass, metrics, motion, widgets, window as win  # noqa: E402
 from .scroll import Scroller  # noqa: E402
+from .touch import claim  # noqa: E402
 from .widgets import BigButton, Card, IconButton, Label, Row, _role, icon_image, set_name  # noqa: E402
 
 add_class = kiteui.add_class
@@ -177,7 +178,7 @@ class Sheet:
     # -- the finger
     def _head_dragged(self, gesture, dx, dy):
         if self.dismiss and dy > metrics.SLOP and dy > abs(dx):
-            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            claim(gesture)
             self.host.follow(gesture, dy)
 
     def _pull(self):

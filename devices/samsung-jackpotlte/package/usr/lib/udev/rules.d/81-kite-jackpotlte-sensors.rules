@@ -1,0 +1,11 @@
+# After 80-iio-sensor-proxy.rules and 71-*: the sensor hub, docs/SENSORS.md.
+
+# iio-sensor-proxy looks at the accelerometer every 0.7 seconds whichever way
+# it is read. From a buffer it wants 10 samples a second or more for that, from
+# sysfs the hub sends its slowest, 3.
+ACTION!="remove", SUBSYSTEM=="iio", ATTR{name}=="ssp-accel", ENV{IIO_SENSOR_PROXY_TYPE}="iio-poll-accel"
+
+# A switch, but none for logind or the compositor: opening it switches the
+# sensor on. iio-sensor-proxy finds it by itself.
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="ssp-proximity", \
+  ENV{ID_INPUT_SWITCH}="", ENV{ID_INPUT}="", TAG-="power-switch", TAG-="uaccess"
