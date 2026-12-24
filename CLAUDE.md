@@ -9,11 +9,12 @@ Read [docs/HANDOFF.md](docs/HANDOFF.md) first: state, owner's decisions, facts, 
 - **Say what is proven.** "Compiles", "tested in emulation" and "works on the phone" are three different things. A
   register value or protocol detail names its source (file and line in Samsung's kernel, or the project it is from).
 - **Battery first.** Interrupts and events, no polling; everything has a suspend and resume path; say what it costs.
-- **Never in this repository:** vendor firmware, EFS or NV data, IMEI, MAC addresses, SIM data. Drivers never write to
+- **This repository is public**, its build logs and every branch too: a push publishes.
+- **Never in this repository:** passwords or keys, the owner's personal or work details, vendor firmware, EFS or NV data, IMEI, MAC addresses, SIM data. Drivers never write to
   the EFS or RADIO partitions; anything that must write works on a copy.
 - Copied code keeps its copyright header and licence; the commit says where it came from.
 - **The owner's laptop is in use.** No compiling, containers, VMs or installs there. Compile in GitHub Actions; batch
-  changes before a push (private repository, minutes are limited), and run nothing heavy side by side.
+  changes before a push, and run nothing heavy side by side.
 - Commit and push without asking here, with author as configured and the Co-Authored-By line. kite-os is read-only
   from here: its changes need the owner's review.
 - Nothing is flashed and no release is published without the owner. Physical steps are written down for them.
