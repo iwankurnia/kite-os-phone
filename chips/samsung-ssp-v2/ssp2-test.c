@@ -298,6 +298,7 @@ struct sim {
 	/* what the test wants of it */
 	u64 scan;
 	bool near;
+	bool far_unsaid;		/* far when switched on: not worth a word */
 	bool no_start, mute, no_answer, crash, long_report;
 	bool crashes;			/* it has crashed in this test */
 	bool fragile;			/* a gyroscope that kills it */
@@ -387,7 +388,7 @@ static void sim_command(struct sim *m, const u8 *c)
 		m->old[type] = true;
 		if (type == SSP2_TYPE_GYRO && m->fragile)
 			m->crash = true;
-		m->near_told = -1;
+		m->near_told = m->far_unsaid ? 0 : -1;
 		m->due[type] = ktime_add_ms(ktime_get(), m->ms[type]);
 		m->adds++;
 		break;
@@ -859,7 +860,17 @@ static void hub_crash(struct kunit *test)
 	EVENTUALLY(test, m->starts >= 3, 3000);		/* its own start, and our reset */
 	EVENTUALLY(test, m->count[SSP2_TYPE_PROX] == 1, 3000);
 	KUNIT_EXPECT_EQ(test, m->axes, 7 + 7 + 5);
-	KUNIT_EXPECT_TRUE(test, sim_switch(m));
+	EVENTUALLY(test, sim_switch(m), 500);
+
+	/* taken away from the ear while the hub was out of its mind */
+	m->far_unsaid = true;
+	m->near = false;
+	m->near_told = 0;
+	m->crash = true;
+	EVENTUALLY(test, !sim_switch(m), 3000);
+	EVENTUALLY(test, m->count[SSP2_TYPE_PROX] == 1, 3000);
+	m->near = true;
+	EVENTUALLY(test, sim_switch(m), 500);
 	m->near = false;
 	EVENTUALLY(test, !sim_switch(m), 500);
 	KUNIT_EXPECT_EQ(test, sim_value(m, SSP2_ACCEL, 0, &val), 0);

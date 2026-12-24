@@ -72,6 +72,12 @@ static irqreturn_t ssp2_spi_hardirq(int irq, void *data)
 	struct ssp2_spi *p = data;
 
 	WRITE_ONCE(p->irq_time, ktime_get_ns());
+	/*
+	 * The phone is on its way into a sleep and SPI may be off already. The
+	 * hub repeats what it has to say; somebody has to be awake to hear it.
+	 */
+	if (READ_ONCE(p->wakes))
+		pm_wakeup_event(&p->spi->dev, 1000);
 	return IRQ_WAKE_THREAD;
 }
 

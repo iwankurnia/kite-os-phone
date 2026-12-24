@@ -37,10 +37,10 @@
 #define RAM_START		0x20000000
 #define RAM_SIZE		0x8000
 
-/* the longest thing that is sent: length, a block, checksum */
 struct bl {
 	struct spi_device *spi;
-	u8 *buf;
+	u8 *buf;	/* the longest thing that is sent: length, a block, checksum */
+	u8 *in;		/* one byte, in a cache line of its own: both may go to DMA */
 };
 
 static int bl_ack(struct bl *bl, int tries)
@@ -50,13 +50,13 @@ static int bl_ack(struct bl *bl, int tries)
 
 	b[0] = 0;
 	while (tries--) {
-		struct spi_transfer t = { .tx_buf = b, .rx_buf = b + 1, .len = 1 };
+		struct spi_transfer t = { .tx_buf = b, .rx_buf = bl->in, .len = 1 };
 
 		ret = spi_sync_transfer(bl->spi, &t, 1);
 		if (ret)
 			return ret;
-		if (b[1] == BL_ACK || b[1] == BL_NACK) {
-			ret = b[1] == BL_ACK ? 0 : -EPROTO;
+		if (*bl->in == BL_ACK || *bl->in == BL_NACK) {
+			ret = *bl->in == BL_ACK ? 0 : -EPROTO;
 			b[0] = BL_ACK;
 			return spi_write(bl->spi, b, 1) ?: ret;
 		}
@@ -219,9 +219,10 @@ int ssp2_flash(struct ssp2_spi *p, const char *name)
 		goto out_release;
 	}
 	bl.buf = kmalloc(BL_BLOCK + 2, GFP_KERNEL);
-	if (!bl.buf) {
+	bl.in = kmalloc(1, GFP_KERNEL);
+	if (!bl.buf || !bl.in) {
 		ret = -ENOMEM;
-		goto out_release;
+		goto out_free;
 	}
 
 	dev_warn(dev, "writing the hub's flash with %s: do not switch the phone off\n", name);
@@ -238,6 +239,8 @@ int ssp2_flash(struct ssp2_spi *p, const char *name)
 	spi->mode = mode;
 	spi_setup(spi);
 	gpiod_set_raw_value_cansleep(p->reset, 0);
+out_free:
+	kfree(bl.in);
 	kfree(bl.buf);
 out_release:
 	release_firmware(fw);

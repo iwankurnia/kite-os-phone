@@ -28,7 +28,6 @@
 #include <linux/ktime.h>
 #include <linux/module.h>
 #include <linux/slab.h>
-#include <linux/unaligned.h>
 
 #include "ssp2.h"
 
@@ -170,7 +169,7 @@ static void ssp2_on_reset(void *ctx)
 	}
 	complete(&hub->booted);
 	if (crashed) {
-		dev_warn(hub->dev, "the hub has restarted by itself\n");
+		dev_warn_ratelimited(hub->dev, "the hub has restarted by itself\n");
 		ssp2_schedule_reset(hub);
 	}
 }
@@ -236,11 +235,10 @@ static void ssp2_on_text(void *ctx, const char *text, int len)
 static void ssp2_on_callstack(void *ctx, const u8 *stack, unsigned int words)
 {
 	struct ssp2_hub *hub = ctx;
-	unsigned int i;
 
-	dev_warn(hub->dev, "the hub has crashed (firmware %u)\n", hub->version);
-	for (i = 0; i < words; i++)
-		dev_warn(hub->dev, "  %08x\n", get_unaligned_le32(stack + 4 * i));
+	/* little endian words; %ph prints 64 bytes at most, the top of it is enough */
+	dev_warn_ratelimited(hub->dev, "the hub has crashed (firmware %u): %*ph\n",
+			     hub->version, (int)min(4 * words, 64U), stack);
 }
 
 static const struct ssp2_sink ssp2_sink = {
@@ -381,9 +379,16 @@ int ssp2_update(struct ssp2_sensor *s)
 		return ssp2_send(hub, SSP2_CMD_REMOVE, s->type, 0, rate, 4);
 	}
 
-	if (s->type == SSP2_TYPE_PROX)
+	if (s->type == SSP2_TYPE_PROX) {
+		/*
+		 * It says what is new to it. A "near" from before a reset or a
+		 * sleep, whose end nobody heard of, would keep the screen dark.
+		 */
+		if (!s->told_ms)
+			ssp2_report_prox(hub, false);
 		ssp2_send(hub, SSP2_CMD_SET, s->type, SSP2_PROX_THRESHOLD,
 			  hub->board->prox_threshold, sizeof(hub->board->prox_threshold));
+	}
 	ssp2_set_running(s, ms);
 	ret = ssp2_send(hub, s->told_ms ? SSP2_CMD_RATE : SSP2_CMD_ADD, s->type, 0,
 			rate, sizeof(rate));
