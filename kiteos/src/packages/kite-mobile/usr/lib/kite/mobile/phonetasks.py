@@ -405,13 +405,12 @@ class TaskManager(km.PhoneWindow):
         self.grid = Gtk.Grid(column_homogeneous=True, row_homogeneous=True, column_spacing=km.GAP, row_spacing=km.GAP)
         data, self.iface = self.data, None
         self.disk = data.root_disk()
-        items = [("cpu", "Processor"), ("memory", "Memory"), ("disk", "Storage")]
-        for path in sorted(glob.glob(os.environ.get("KITE_SYS", "/sys") + "/class/net/*")):
-            name = os.path.basename(path)
-            if name.startswith(("wlan", "wlp")):
-                items.append(("net:" + name, "Wi-Fi"))
-            elif name.startswith(("rmnet", "wwan")):
-                items.append(("net:" + name, "Mobile data"))
+        items = [("cpu", "Processor"), ("memory", "Memory")]
+        if self.disk and data.disk_stats(self.disk):
+            items.append(("disk", "Storage"))
+        names = [os.path.basename(p) for p in sorted(glob.glob(os.environ.get("KITE_SYS", "/sys") + "/class/net/*"))]
+        for title, kinds in (("Wi-Fi", ("wlan", "wlp")), ("Mobile data", ("rmnet", "wwan"))):
+            items += [("net:" + n, title) for n in names if n.startswith(kinds) and data.net_bytes(n)][:1]
         if gpu_speed():
             items.append(("gpu", "Graphics"))
         if data.battery():

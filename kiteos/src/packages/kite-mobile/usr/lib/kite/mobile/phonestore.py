@@ -23,7 +23,7 @@ import kiteui  # noqa: E402
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
 import phonefit as fit  # noqa: E402
-from phoneparts import Head, body, note  # noqa: E402
+from phoneparts import Head, body, note, show  # noqa: E402
 
 TABS = {"discover": "home", "categories": "home", "installed": "installed", "storage": "storage", "updates": "updates"}
 FIRST = 24                      # rows of a long list made at once
@@ -342,7 +342,7 @@ class Store(km.PhoneWindow):
             else:
                 made.set_value("Installed" if row.get("installed") else "")
         follow()
-        if row.get("fit") == fit.FITS:
+        if row.get("fit") == fit.FITS and not self.only_fit:        # else all of them do
             made.set_subtitle("Fits a phone. " + words if words else "Fits a phone")
         self.rows.setdefault(row["pkg"], []).append((made, follow))
         return made
@@ -381,14 +381,16 @@ class Store(km.PhoneWindow):
             self.kinds.add_row(km.Row(title, text, icon=icon, icon_size=km.APP,
                                       on_activate=lambda c=cat, t=title: self.open_category(c, t)))
         self.front = body(self.shelf_words, self.shelf, self.kinds_words, self.kinds, self.extras_words, self.extras)
-        self.found = km.Card()
-        self.found_words = note("")
-        for widget in (self.found, self.found_words):
-            widget.set_no_show_all(True)
-        page.add(self.filter, self.front, self.found, self.found_words)
+        self.found, self.others = km.Card(), km.Card()
+        self.others_words, self.found_words = km.Section("May be too wide for a phone"), note("")
+        self.hits = body(self.found, self.others_words, self.others, self.found_words)
+        page.add(self.filter, self.front, self.hits)
+        show(self.hits, False)
         page.set_state("loading")
         self.load_home()
         return page
+
+    term = None
 
     def load_home(self):
         self.home = "asked"
@@ -410,7 +412,9 @@ class Store(km.PhoneWindow):
 
     def show_front(self):
         rows = [r for r in self.home["rows"] if not self.only_fit or r["fit"] == fit.FITS]
-        picks = [r for r in rows if r["pkg"] in fit.PICKS or r.get("id") in fit.PICKS] or rows
+        if not self.only_fit:                       # what computers use first, then what is above this anyway
+            rows.sort(key=lambda r: r["fit"] == fit.FITS)
+        picks = rows
         self.shelf_words.set_text("For your phone" if self.only_fit else "Popular")
         self.fill_list(self.shelf, picks[:8], self.app_row)
         self.home_page.column.show_all()
@@ -460,39 +464,38 @@ class Store(km.PhoneWindow):
 
     def on_search(self, text):
         term = text.strip()
-        self.front.set_visible(not term)
-        for widget in (self.found, self.found_words):
-            widget.set_visible(bool(term))
+        for widget in (self.front, self.filter):
+            show(widget, not term)
         self.home_page.to_top()
         if not term:
+            show(self.hits, False)
+            self.term = None
             return
-        self.found_words.set_text("Searching…")
-        self.found.set_visible(False)
+        self.show_hits([], [], "Searching…")
         self.term = term
         self.later(lambda: self.data.collect_search(term), self.show_found, term)
 
     def show_found(self, result, term):
         if term != self.term:
             return
-        apps = result[0] if not isinstance(result, Exception) else []
-        rows = [fit.marked(self.data, r) for r in apps]
-        fits = [r for r in rows if r["fit"] == fit.FITS]
-        shown = fits if self.only_fit else fits + [r for r in rows if r["fit"] != fit.FITS]
-        self.fill_list(self.found, shown, self.app_row)
-        self.found.set_visible(bool(shown))
-        hidden = len(rows) - len(shown)
-        self.found_words.set_text(
-            "" if shown and not hidden else
-            "%d more that may be too wide for a phone: see “All apps”." % hidden if hidden else
-            "Nothing found for “%s”." % term)
-        self.found_words.set_visible(bool(self.found_words.get_text()))
+        rows = [fit.marked(self.data, r) for r in result[0]] if not isinstance(result, Exception) else []
+        fits, others = [r for r in rows if r["fit"] == fit.FITS], [r for r in rows if r["fit"] != fit.FITS]
+        self.show_hits(fits, others, "" if rows else "Nothing found for “%s”." % term)
+
+    def show_hits(self, fits, others, words):
+        self.found_words.set_text(words)
+        show(self.hits)
+        self.fill_list(self.found, fits, self.app_row)
+        self.fill_list(self.others, others, self.app_row)
+        for widget, wanted in ((self.found, fits), (self.others_words, others), (self.others, others), (self.found_words, words)):
+            show(widget, bool(wanted))
 
     def open_category(self, cat, title):
         page = km.Page(title)
         self.push(page)
         page.set_state("loading")
 
-        def show(groups):
+        def fill(groups):
             self.categories = groups if isinstance(groups, dict) else None
             rows = [r for r in (self.categories or {}).get(cat, ()) if not self.only_fit or r["fit"] == fit.FITS]
             if not rows:
@@ -504,8 +507,8 @@ class Store(km.PhoneWindow):
             card = km.Card()
             page.add(note("%d apps%s" % (len(rows), " that fit a phone" if self.only_fit else "")), card)
             self.fill_list(card, rows, self.app_row)
-        page.on_shown = lambda: show(self.categories) if self.categories else self.later(
-            lambda: fit.mark_groups(self.data, self.data.collect_categories()), show)
+        page.on_shown = lambda: fill(self.categories) if self.categories else self.later(
+            lambda: fit.mark_groups(self.data, self.data.collect_categories()), fill)
 
     # -- Installed
     def make_installed(self):
@@ -785,7 +788,7 @@ class Store(km.PhoneWindow):
     # -- from outside
     def open_app(self, target):
         """--app NAME: the page of an installed app."""
-        def show(found):
+        def there(found):
             self.show_overview(found)
             app = next((a for a in self.everything() if a["pkg"] == target or
                         os.path.basename(a.get("desktop") or "") == target + ".desktop"), None)
@@ -793,7 +796,7 @@ class Store(km.PhoneWindow):
                 self.push(AppPage(self, app))
             else:
                 self.snack("%s is not installed" % target)
-        self.later(lambda: self.data.collect_overview(self.user), show)
+        self.later(lambda: self.data.collect_overview(self.user), there)
 
     def open_file(self, path):
         """A .deb or .flatpakref: the laptop's checks, its question as a sheet."""
@@ -822,7 +825,7 @@ class Store(km.PhoneWindow):
             return {"deb": info, "action": data.deb_action(there, info.get("Version", ""), data.dpkg_newer),
                     "extra": extra, "removes": removes}
 
-        def show(found):
+        def ask(found):
             if isinstance(found, Exception):
                 km.message(self, "This file cannot be installed", str(found))
             elif "flatpak" in found:
@@ -844,7 +847,7 @@ class Store(km.PhoneWindow):
                 flags = {"reinstall": ["--reinstall"], "downgrade": ["--allow-downgrades"]}.get(action, [])
                 self.ask_file(info["Package"], " ".join(words), True,
                               data.install_steps(path, self.user, False, False, extra=flags))
-        self.later(work, show)
+        self.later(work, ask)
 
     def ask_file(self, name, words, danger, steps):
         if km.confirm(self, "Install %s?" % name, words, ok="Install", danger=danger):

@@ -17,8 +17,7 @@ from gi.repository import Gio, GLib, Gtk  # noqa: E402
 from phoneparts import note, pair  # noqa: E402
 
 PAGES = ("overview", "networks", "allowed", "blocked", "settings", "mobile")
-WHAT = {"private": "Private: devices here can find this phone", "public": "Public: nothing here can connect to this phone",
-        "shared": "Hotspot: shares this phone's connection"}
+WHAT = {"private": "Private", "public": "Public", "shared": "Hotspot"}
 
 
 class Firewall(km.PhoneWindow):
@@ -131,9 +130,8 @@ class Firewall(km.PhoneWindow):
         parts += [km.Section("Networks in use"), card]
         if self.mobile.offered():
             kept = [a for a in self.conf["wifi_only"]]
-            parts.append(km.Card(km.Row("Mobile data", "%d app%s wait%s for Wi-Fi" % (len(kept), "" if len(kept) == 1 else "s",
-                                                                                     "s" if len(kept) == 1 else "")
-                                        if kept else "Every app may use it", icon="network-cellular-symbolic",
+            words = "1 app waits for Wi-Fi" if len(kept) == 1 else "%d apps wait for Wi-Fi" % len(kept)
+            parts.append(km.Card(km.Row("Apps on mobile data", words if kept else "Every app may use it", icon="network-cellular-symbolic",
                                         on_activate=self.open_mobile)))
         recent = self.entries[:3]
         card = km.Card()
@@ -172,7 +170,8 @@ class Firewall(km.PhoneWindow):
     # -- Networks
     def network_line(self, uuid, name, kind, profile):
         choose = None if profile == "shared" else lambda: self.pick_profile(uuid, name, profile)
-        return km.Row(name, WHAT.get(profile, WHAT["public"]), icon=self.base.KIND_ICONS.get(kind, "network-wired-symbolic"),
+        icon = self.base.KIND_ICONS.get(kind, "network-wired-symbolic")
+        return km.Row(name, value=WHAT.get(profile, WHAT["public"]), icon=icon,
                       on_activate=choose)
 
     def pick_profile(self, uuid, name, profile):
@@ -344,7 +343,7 @@ class Firewall(km.PhoneWindow):
             self.helper(["reset"])
 
     def open_mobile(self):
-        page = km.Page("Mobile data")
+        page = km.Page("Apps on mobile data")
         self.push(page)
         page.set_state("loading")
         page.on_shown = lambda: self.fill_mobile(page)
