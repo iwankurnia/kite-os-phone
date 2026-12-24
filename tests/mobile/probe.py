@@ -203,8 +203,26 @@ class Counter:
 counter = [None]
 
 
+events = []
+
+
+def trace(event, *_data):
+    """The last touches and presses this program heard of (KITE_PROBE_TOUCH=1)."""
+    if event.type in (Gdk.EventType.TOUCH_BEGIN, Gdk.EventType.TOUCH_END, Gdk.EventType.TOUCH_CANCEL, Gdk.EventType.TOUCH_UPDATE,
+                      Gdk.EventType.BUTTON_PRESS, Gdk.EventType.BUTTON_RELEASE):
+        kind = event.type.value_nick
+        if not events or events[-1][0] != kind or kind != "touch-update":
+            found, x, y = event.get_root_coords()
+            sequence = event.get_event_sequence()
+            events.append([kind, round(time.monotonic() % 1000, 3), round(x), round(y), hash(sequence) % 10000 if sequence else 0])
+            del events[:-30]
+    Gtk.main_do_event(event)
+
+
 def answer(request):
     do = request["do"]
+    if do == "touches":
+        return {"touches": events}
     if do == "tree":
         return tree()
     if do == "stats":
@@ -296,6 +314,8 @@ def main():
             _own(self, *args, **kwargs)
             watch(self)
         kind.__init__ = init_kind
+    if os.environ.get("KITE_PROBE_TOUCH"):
+        Gdk.event_handler_set(trace)
     service = Gio.SocketService()
     service.add_address(Gio.UnixSocketAddress.new(os.environ["KITE_PROBE"]), Gio.SocketType.STREAM,
                         Gio.SocketProtocol.DEFAULT, None)

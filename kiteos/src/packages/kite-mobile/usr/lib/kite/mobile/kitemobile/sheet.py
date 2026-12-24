@@ -221,6 +221,7 @@ class _OwnWindow:
         changes. (By itself GTK takes the height of a narrow column of words, and
         keeps the first one.)"""
         width = (self.sheet.parent.get_allocated_width() if self.sheet.parent is not None else 0) or metrics.SCREEN[0]
+        self.window.set_size_request(width, -1)     # else GTK's least height is that of the narrowest column
         size = (width, self.sheet.body.get_preferred_height_for_width(width)[1])
         if size != self.size:
             self.size = size

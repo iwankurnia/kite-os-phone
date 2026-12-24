@@ -18,6 +18,7 @@ results = []
 def check(what, good, more=""):
     results.append(bool(good))
     print("%s %s %s" % ("ok  " if good else "FAIL", what, more if not good or more else ""), flush=True)
+    return good
 
 
 class Screen:
@@ -51,11 +52,34 @@ class Screen:
         return None
 
 
+def early(session):
+    """A finger that is quicker than the app's way onto the screen."""
+    for wait in (0.0, 0.06, 0.15, 0.3):
+        app = session.app("kite-mobile-gallery long")
+        session.wait(lambda: any(v.get("title") == "Widgets" and v.get("mapped") for v in session.call("window-rules/list-views")), 9,
+                     "it did not open")
+        time.sleep(wait)
+        session.drag(180, 600, 180, 480, ms=160, rest=60)
+        app.quiet(300)
+        s = Screen.__new__(Screen)
+        s.session, s.app = session, app
+        before = s.scroll()
+        session.drag(180, 600, 180, 480, ms=200, rest=150)
+        s.rest(0.2)
+        after = s.scroll()
+        good = check("touched %d ms after it mapped, it scrolls the next time" % (wait * 1000), after > before + 60, (before, after))
+        if not good:
+            session.tell(app)
+        app.end()
+        time.sleep(0.3)
+
+
 def lists(session):
     s = Screen(session, "long")
     session.drag(180, 600, 180, 500, ms=400, rest=150)
     s.rest()
-    check("a slow drag moves the page with the finger, less the 8 px before it is one", 88 <= s.scroll() <= 94, s.scroll())
+    if not check("a slow drag moves the page with the finger, less the 8 px before it is one", 88 <= s.scroll() <= 94, s.scroll()):
+        session.tell(s.app)
     session.drag(180, 600, 180, 300, ms=120)
     time.sleep(0.25)
     a = s.scroll()
@@ -249,7 +273,7 @@ def presses(session):
 def main():
     out = sys.argv[1]
     make_look(("light", SILK))
-    for part, motion in [(p, m) for m in (True, False) for p in (lists, sheets, pages, swipes, presses)]:
+    for part, motion in [(p, m) for m in (True, False) for p in (lists, early, sheets, pages, swipes, presses)]:
         print("-- %s, %s" % (part.__name__, "with the phone's plug-ins" if motion else "without them"), flush=True)
         session = Session(motion=motion)
         try:
