@@ -1,0 +1,227 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] wifi: scsc: peers coming and going while others transmit
+
+The flow control keeps one list with the peers of all interfaces. Every frame
+sent walks it, under the lock of its own peer; so does the interrupt that
+reports sent frames, under none that the others know. Peers are added and
+freed under the lock of their interface, or none. A station that leaves our
+hotspot, or a second interface that loses its access point, therefore freed an
+entry while another CPU was reading it: a use after free that anybody in
+range can provoke by joining and leaving while there is traffic.
+
+Read the list under RCU, free its entries after a grace period, and put one
+lock around the changes and the count of peers.
+
+---
+diff --git a/drivers/net/wireless/scsc/scsc_wifi_fcq.c b/drivers/net/wireless/scsc/scsc_wifi_fcq.c
+index 8484ad0..efd6b5b 100755
+--- a/drivers/net/wireless/scsc/scsc_wifi_fcq.c
++++ b/drivers/net/wireless/scsc/scsc_wifi_fcq.c
+@@ -83,6 +83,7 @@ MODULE_PARM_DESC(scsc_wifi_fcq_minimum_smod, "Initial value of minimum smod - pe
+ /* To optimally start/stop global queues */
+ struct peers_cache {
+ 	struct list_head list;
++	struct rcu_head rcu;
+ 	struct net_device *dev;
+ 	int vif;
+ 	int peer_index;
+@@ -90,7 +91,13 @@ struct peers_cache {
+ 	bool is_unicast;
+ };
+ 
++/*
++ * The peers of all interfaces. Read from the transmit and the completion path,
++ * each with locks of its own interface or peer only, hence RCU. A queue set
++ * lives as long as its interface.
++ */
+ LIST_HEAD(peers_cache_list);
++static DEFINE_SPINLOCK(peers_cache_lock);	/* changes to it and to total */
+ 
+ /* AC qmod mapping */
+ /* 0 - indicates not active */
+@@ -167,24 +174,27 @@ static inline bool is_in_pause(struct slsi_dev *sdev)
+ static inline void fcq_stop_all_queues(struct slsi_dev *sdev)
+ {
+ 	int i;
+-	struct peers_cache *pc_node, *next;
++	struct peers_cache *pc_node;
+ 
+-	list_for_each_entry_safe(pc_node, next, &peers_cache_list, list) {
++	rcu_read_lock();
++	list_for_each_entry_rcu(pc_node, &peers_cache_list, list) {
+ 		/* Stop queues all queues */
+ 		for (i = 0; i < SLSI_NETIF_Q_PER_PEER; i++) {
+ 			SLSI_DBG4_NODEV(SLSI_WIFI_FCQ, "fcq_stop_all_queues vif %d peer_index %d ac %d\n", pc_node->vif, pc_node->peer_index, i);
+ 			netif_stop_subqueue(pc_node->dev, pc_node->qs->ac_q[i].head.netif_queue_id);
+ 		}
+ 	}
++	rcu_read_unlock();
+ }
+ 
+ /* Should be called from locked context */
+ static inline void fcq_wake_all_queues(struct slsi_dev *sdev)
+ {
+ 	int i;
+-	struct peers_cache *pc_node, *next;
++	struct peers_cache *pc_node;
+ 
+-	list_for_each_entry_safe(pc_node, next, &peers_cache_list, list) {
++	rcu_read_lock();
++	list_for_each_entry_rcu(pc_node, &peers_cache_list, list) {
+ 		/* Wake queues that reported to be active, leave stopped the others. Do not wake queues in pause state */
+ 		for (i = 0; i < SLSI_NETIF_Q_PER_PEER; i++) {
+ 			if (is_gmod_active(sdev) && is_smod_active(pc_node->qs) && is_qmod_active(&pc_node->qs->ac_q[i]) && !is_in_pause(sdev)) {
+@@ -195,6 +205,7 @@ static inline void fcq_wake_all_queues(struct slsi_dev *sdev)
+ 			}
+ 		}
+ 	}
++	rcu_read_unlock();
+ }
+ 
+ void scsc_wifi_fcq_pause_queues(struct slsi_dev *sdev)
+@@ -286,7 +297,7 @@ static void fcq_redistribute_smod(struct net_device *dev, struct slsi_dev *sdev,
+ #ifdef EXPERIMENTAL_DYNAMIC_SMOD_ADAPTATION
+ 	int get_total = 0;
+ #endif
+-	struct peers_cache *pc_node, *next;
++	struct peers_cache *pc_node;
+ 	struct scsc_wifi_fcq_data_qset *qs_redis;
+ 
+ 	/* Redistribute smod - qmod */
+@@ -305,7 +316,8 @@ static void fcq_redistribute_smod(struct net_device *dev, struct slsi_dev *sdev,
+ 	/* Saturate if number is lower than certian low level */
+ 	if (new_smod < scsc_wifi_fcq_minimum_smod)
+ 		new_smod = scsc_wifi_fcq_minimum_smod;
+-	list_for_each_entry_safe(pc_node, next, &peers_cache_list, list) {
++	rcu_read_lock();
++	list_for_each_entry_rcu(pc_node, &peers_cache_list, list) {
+ 		if (pc_node->is_unicast) {
+ 			qs_redis = pc_node->qs;
+ #ifdef EXPERIMENTAL_DYNAMIC_SMOD_ADAPTATION
+@@ -335,19 +347,21 @@ static void fcq_redistribute_smod(struct net_device *dev, struct slsi_dev *sdev,
+ 			fcq_redistribute_qmod(pc_node->dev, pc_node->qs, sdev, pc_node->peer_index, pc_node->vif);
+ 		}
+ 	}
++	rcu_read_unlock();
+ }
+ 
+ #ifdef EXPERIMENTAL_DYNAMIC_SMOD_ADAPTATION
+ static int fcq_redistribute_smod_before_stopping(struct net_device *dev, struct slsi_dev *sdev, int total_to_distribute)
+ {
+-	struct peers_cache *pc_node, *next;
++	struct peers_cache *pc_node;
+ 
+ 	/* only one peer, skip */
+ 	if (total_to_distribute == 1)
+ 		return false;
+ 
+ 	/* Search for nodes that were empty and are candidates to be redistributed */
+-	list_for_each_entry_safe(pc_node, next, &peers_cache_list, list) {
++	rcu_read_lock();
++	list_for_each_entry_rcu(pc_node, &peers_cache_list, list) {
+ 		if (pc_node->is_unicast) {
+ 			if (pc_node->qs->can_be_distributed &&
+ 			    (ktime_compare(ktime_get(), ktime_add_ms(pc_node->qs->empty_t, 5000)) > 0)) {
+@@ -356,10 +370,12 @@ static int fcq_redistribute_smod_before_stopping(struct net_device *dev, struct
+ 				SLSI_DBG4_NODEV(SLSI_WIFI_FCQ, "Smod qs empty. Can be redistributed for vif %d peer_index %d qs->can_be_distributed %d\n", pc_node->vif, pc_node->peer_index, pc_node->qs->can_be_distributed);
+ 				fcq_redistribute_smod(dev, sdev, total_to_distribute);
+ 				pc_node->qs->can_be_distributed = false;
++				rcu_read_unlock();
+ 				return true;
+ 			}
+ 		}
+ 	}
++	rcu_read_unlock();
+ 	return false;
+ }
+ #endif
+@@ -570,7 +586,7 @@ int scsc_wifi_fcq_transmit_ctrl(struct net_device *dev, struct scsc_wifi_fcq_ctr
+ int scsc_wifi_fcq_transmit_data(struct net_device *dev, struct scsc_wifi_fcq_data_qset *qs, u16 priority, struct slsi_dev *sdev, u8 vif, u8 peer_index)
+ {
+ 	int rc;
+-	struct peers_cache *pc_node, *next;
++	struct peers_cache *pc_node;
+ 
+ 	if (WARN_ON(!dev))
+ 		return -EINVAL;
+@@ -583,12 +599,15 @@ int scsc_wifi_fcq_transmit_data(struct net_device *dev, struct scsc_wifi_fcq_dat
+ 
+ 	spin_lock_bh(&qs->cp_lock);
+ 	/* Check caller matches an existing peer record */
+-	list_for_each_entry_safe(pc_node, next, &peers_cache_list, list) {
++	rcu_read_lock();
++	list_for_each_entry_rcu(pc_node, &peers_cache_list, list) {
+ 		if (pc_node->qs == qs && pc_node->peer_index == peer_index &&
+ 		    pc_node->vif == vif && pc_node->dev == dev) {
++			rcu_read_unlock();
+ 			goto found;
+ 		}
+ 	}
++	rcu_read_unlock();
+ 	SLSI_DBG4_NODEV(SLSI_WIFI_FCQ, "Packet dropped. Detected incorrect peer record\n");
+ 	spin_unlock_bh(&qs->cp_lock);
+ 	return -EINVAL;
+@@ -1033,7 +1052,8 @@ int scsc_wifi_fcq_unicast_qset_init(struct net_device *dev, struct scsc_wifi_fcq
+ 	pc_new_node->is_unicast = true;
+ 
+ 	SLSI_DBG4_NODEV(SLSI_WIFI_FCQ, "Add new peer qs %p vif %d peer->aid %d\n", qs, vif, peer->aid);
+-	list_add_tail(&pc_new_node->list, &peers_cache_list);
++	spin_lock_bh(&peers_cache_lock);
++	list_add_tail_rcu(&pc_new_node->list, &peers_cache_list);
+ 
+ 	if (total == 0) {
+ 		/* No peers. Reset gcod. */
+@@ -1049,6 +1069,7 @@ int scsc_wifi_fcq_unicast_qset_init(struct net_device *dev, struct scsc_wifi_fcq
+ 	total++;
+ 	SLSI_DBG4_NODEV(SLSI_WIFI_FCQ, "Add New peer. Total %d\n", total);
+ 	fcq_redistribute_smod(dev, sdev, total);
++	spin_unlock_bh(&peers_cache_lock);
+ 
+ 	return 0;
+ }
+@@ -1081,9 +1102,11 @@ int scsc_wifi_fcq_multicast_qset_init(struct net_device *dev, struct scsc_wifi_f
+ 	pc_node->is_unicast = false;
+ 
+ 	SLSI_DBG4_NODEV(SLSI_WIFI_FCQ, "Add Multicast Qset %p vif %d peer->aid 0\n", qs, vif);
+-	list_add_tail(&pc_node->list, &peers_cache_list);
++	spin_lock_bh(&peers_cache_lock);
++	list_add_tail_rcu(&pc_node->list, &peers_cache_list);
+ 
+-	fcq_redistribute_qmod(pc_node->dev, pc_node->qs, sdev, pc_node->peer_index, pc_node->vif);
++	fcq_redistribute_qmod(dev, qs, sdev, 0, vif);
++	spin_unlock_bh(&peers_cache_lock);
+ 
+ 	return 0;
+ }
+@@ -1116,6 +1139,7 @@ void scsc_wifi_fcq_qset_deinit(struct net_device *dev, struct scsc_wifi_fcq_data
+ 	for (i = 0; i < SLSI_NETIF_Q_PER_PEER; i++)
+ 		fcq_data_q_deinit(&qs->ac_q[i]);
+ 
++	spin_lock_bh(&peers_cache_lock);
+ 	qs->ac_inuse = 0;
+ #ifdef EXPERIMENTAL_DYNAMIC_SMOD_ADAPTATION
+ 	/* Remove from total sleep if was in sleep */
+@@ -1132,8 +1156,8 @@ void scsc_wifi_fcq_qset_deinit(struct net_device *dev, struct scsc_wifi_fcq_data
+ 
+ 	list_for_each_entry_safe(pc_node, next, &peers_cache_list, list) {
+ 		if (pc_node->qs == qs) {
+-			list_del(&pc_node->list);
+-			kfree(pc_node);
++			list_del_rcu(&pc_node->list);
++			kfree_rcu(pc_node, rcu);
+ 		}
+ 	}
+ 	/* Only count unicast qs */
+@@ -1142,8 +1166,7 @@ void scsc_wifi_fcq_qset_deinit(struct net_device *dev, struct scsc_wifi_fcq_data
+ 
+ 	SLSI_DBG4_NODEV(SLSI_WIFI_FCQ, "Del peer. Total %d\n", total);
+ 
+-	if (total == 0)
+-		return;
+-
+-	fcq_redistribute_smod(dev, sdev, total);
++	if (total)
++		fcq_redistribute_smod(dev, sdev, total);
++	spin_unlock_bh(&peers_cache_lock);
+ }
