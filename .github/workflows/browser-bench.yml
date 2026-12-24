@@ -15,8 +15,9 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 6          # the other tracks need machines too
       matrix:
-        engine: [brave, brave-saver, webkit-cpu, webkit-cpu-managed, webkit-cpu-viewer, webkit-cpu-browser, webkit-cpu-no-back, webkit-cpu-gc1, webkit-cpu-noftl, webkit-cpu-share]
+        engine: [brave, brave-saver, webkit-cpu, webkit-cpu-managed, webkit-cpu-share]
         run: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4

@@ -138,12 +138,15 @@ class Engine:
     def facts(self):
         """What the plan needs; reading the sizes costs a few ms per process, so this runs on events only."""
         found = memory.processes()
-        out = []
+        out, sizes = [], {}
+        for tab in self.tabs:
+            tab.pid = found.get(tab.process or tab.view.get_page_id()) if tab.view is not None else None
+            if tab.pid and tab.pid not in sizes:
+                sizes[tab.pid] = memory.used_mb(tab.pid)
         for tab in self.tabs:
             if tab.view is None:
                 continue
-            tab.pid = found.get(tab.view.get_page_id())
-            tab.mb = memory.used_mb(tab.pid) if tab.pid else 0
+            tab.mb = sizes[tab.pid] // len(tab.together()) if tab.pid else 0
             out.append(memory.Facts(key=id(tab), seen=tab.seen, mb=tab.mb, visible=tab.visible, paused=tab.paused,
                                     sound=tab.has_sound(), capture=tab.captures(), unsent=tab.unsent, busy=tab.loading))
         return out
@@ -156,7 +159,9 @@ class Engine:
         for tab in list(self.tabs):
             if id(tab) in go:
                 tab.let_go()
-            elif id(tab) in pause:
+        for tab in self.tabs:
+            # Tabs of one site can share a process: it stands still when none of them is wanted.
+            if id(tab) in pause and all(id(t) in pause or t.paused for t in tab.together()):
                 tab.pause()
         # One more look when the tab just left has been out of sight long enough; then nothing runs.
         waiting = [t for t in self.tabs if t.view is not None and not t.paused and not (t.visible and not self.hidden)
@@ -240,6 +245,7 @@ class Tab:
         self.typing_in = set()                              # frames with text that is not sent
         self.saved = 0                                      # files this page has sent without being asked
         self.progress, self.pid, self.mb = 0.0, None, 0
+        self.process = None                                 # the name of its process, from the part inside it
         self.trouble = None                                 # ("offline"|"failed"|"certificate"|"insecure"|"stopped", facts)
         self.blocked, self.blocked_count = [], 0
         self.desktop = False
@@ -266,15 +272,34 @@ class Tab:
             self.visible, self.seen = False, time.monotonic()
             self.engine.think()
 
+    def together(self):
+        """The tabs that live in the same process, this one too."""
+        return [t for t in self.engine.tabs if t is self or (self.pid and t.pid == self.pid and t.view is not None)]
+
     def wake(self):
         if self.paused:
+            for tab in self.together():
+                tab.paused = False
             self.paused = False
             if self.pid:
                 memory.go_on(self.pid)
 
     def pause(self):
-        if self.pid and not self.paused:
-            self.paused = memory.pause(self.pid)
+        if self.pid and not self.paused and memory.pause(self.pid):
+            for tab in self.together():
+                tab.paused = True
+
+    def _neighbour(self):
+        """A loaded tab of the same site to share a process with. Measured: five tabs of one site take 465 MB
+        in place of 616. Never tabs of different sites: the process is the wall between them."""
+        if not self.url.startswith("https:") or not self.site:
+            return None
+        for tab in self.engine.tabs:
+            if tab is not self and tab.view is not None and tab.private == self.private and not tab.trouble and not tab.loading \
+                    and tab.url.startswith("https:") and tab.site == self.site and len(tab.together()) < 5:
+                tab.wake()
+                return tab.view
+        return None
 
     def _make(self, related=None):
         engine = self.engine
@@ -286,6 +311,7 @@ class Tab:
         self.content.register_script_message_handler_in_world("kite", WORLD)
         self._apply_filters(self.url)
         how = {"user_content_manager": self.content, "settings": engine.settings()}
+        related = related or self._neighbour()
         if related is not None:
             how["related_view"] = related
         else:
@@ -359,7 +385,7 @@ class Tab:
     def _end(self):
         view, self.view, self.content, self.ime = self.view, None, None, None
         self.wake()
-        self.pid, self.mb, self.loading = None, 0, False
+        self.pid, self.mb, self.loading, self.process = None, 0, False, None
         self.typing_in.clear()
         if view is not None:
             parent = view.get_parent()
@@ -497,9 +523,12 @@ class Tab:
 
     def _told(self, _view, message):
         """From our part in the web process: what was blocked. Counted and shown, nothing else."""
+        found = message.get_parameters()
+        if message.get_name() == "process" and found is not None and found.get_type_string() == "t":
+            self.process = found.get_uint64()
+            return True
         if message.get_name() != "blocked":
             return False
-        found = message.get_parameters()
         if found is not None and found.get_type_string() == "as":
             urls = [u for u in found.unpack() if isinstance(u, str)][:200]
             self.blocked_count += len(urls)
@@ -619,7 +648,7 @@ class Tab:
         """The page's process ended: a crash, or too large. Only this tab is touched."""
         if reason == WebKit2.WebProcessTerminationReason.TERMINATED_BY_API:
             return
-        self.pid, self.paused, self.loading = None, False, False
+        self.pid, self.paused, self.loading, self.process = None, False, False, None
         self.typing_in.clear()
         if not self.visible:                    # nobody saw it: it loads again when it is opened
             view = self.view

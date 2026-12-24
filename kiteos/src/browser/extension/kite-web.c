@@ -7,8 +7,9 @@
  * - takes what follows people from site to site out of the addresses of pages
  *   (utm_..., fbclid) and skips pages that only pass a visitor on, before
  *   anything is asked for. Which names and which pages: address.py;
- * - gives the process a name the browser finds in /proc, to pause the tab
- *   and to read its memory. Inside its sandbox it does not know its own number.
+ * - gives the process a name the browser finds in /proc ("tab-" and the number
+ *   of its first page) and tells each page's view that name, to pause it and to
+ *   read its memory. Inside its sandbox it does not know its own number.
  *
  * Nothing here can be reached by a page: no function, object or message
  * handler is added to its scripts. The browser does not trust what comes from
@@ -165,6 +166,21 @@ static gboolean send_request(WebKitWebPage *page, WebKitURIRequest *request, Web
     return FALSE;   /* go on */
 }
 
+static guint64 first_page;
+
+static void say_where(WebKitWebPage *page)
+{
+    webkit_web_page_send_message_to_view(page, webkit_user_message_new("process", g_variant_new_uint64(first_page)), NULL, NULL, NULL);
+}
+
+/* Again with each page: a page that moved here from another process may have
+ * had no view yet when it was made. */
+static void document_loaded(WebKitWebPage *page, gpointer data)
+{
+    (void)data;
+    say_where(page);
+}
+
 static void page_created(WebKitWebExtension *extension, WebKitWebPage *page, gpointer data)
 {
     Page *self = g_new0(Page, 1);
@@ -175,8 +191,13 @@ static void page_created(WebKitWebExtension *extension, WebKitWebPage *page, gpo
     g_object_set_data_full(G_OBJECT(page), "kite", self, page_free);
     g_signal_connect(page, "console-message-sent", G_CALLBACK(console_message), self);
     g_signal_connect(page, "send-request", G_CALLBACK(send_request), NULL);
-    g_snprintf(name, sizeof name, "tab-%" G_GUINT64_FORMAT, webkit_web_page_get_id(page));
-    prctl(PR_SET_NAME, name);
+    g_signal_connect(page, "document-loaded", G_CALLBACK(document_loaded), NULL);
+    if (!first_page) {
+        first_page = webkit_web_page_get_id(page);
+        g_snprintf(name, sizeof name, "tab-%" G_GUINT64_FORMAT, first_page);
+        prctl(PR_SET_NAME, name);
+    }
+    say_where(page);
 }
 
 static void read_lists(GVariant *lists)
