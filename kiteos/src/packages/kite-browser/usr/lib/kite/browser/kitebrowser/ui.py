@@ -300,6 +300,9 @@ class Browse(Gtk.Overlay):
 
     # --- tabs -----------------------------------------------------------------------------
     def show(self, tab):
+        if self.app.outdated() and not self.app.busy() and not self.web_app and self.tab is not None:
+            self.tab = tab                      # an update has replaced the engine: pages would not open any more
+            return self.app.restart()
         old, self.tab = self.tab, tab
         self.pending = None
         self.end_find()

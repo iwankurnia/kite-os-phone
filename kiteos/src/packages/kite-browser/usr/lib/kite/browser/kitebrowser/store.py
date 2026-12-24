@@ -13,6 +13,23 @@ import time
 HISTORY_DAYS = 180
 
 
+class _Connection(sqlite3.Connection):
+    """A full or worn disk must not stop anybody from reading a page: what cannot be written is said once and
+    let be. Reading goes on as it can."""
+    told = False
+
+    def execute(self, sql, *args):
+        try:
+            return super().execute(sql, *args)
+        except sqlite3.OperationalError as why:
+            if sql.lstrip().upper().startswith(("SELECT", "PRAGMA")):
+                raise
+            if not _Connection.told:
+                _Connection.told = True
+                print("kite-browser: nothing can be remembered:", why, flush=True)
+            return super().execute("SELECT 1 WHERE 0")
+
+
 class Store:
     def __init__(self, folder):
         os.makedirs(folder, mode=0o700, exist_ok=True)
@@ -26,7 +43,7 @@ class Store:
             self._open(path)
 
     def _open(self, path):
-        self.db = sqlite3.connect(path, isolation_level=None)
+        self.db = sqlite3.connect(path, isolation_level=None, factory=_Connection)
         os.chmod(path, 0o600)
         # One write per page would wake the flash: WAL with "normal" gathers them.
         self.db.executescript("""
@@ -171,17 +188,18 @@ class Store:
 
     # --- the open tabs -------------------------------------------------------------
     def save_tabs(self, tabs):
-        """tabs: [(url, title, state bytes, scroll and form text, seen, front, picture)]"""
+        """tabs: [(url, title, state bytes, scroll and form text, seen, front, picture)]. All of them or, when
+        that does not work, still those from before."""
         self.db.execute("BEGIN")
         try:
             self.db.execute("DELETE FROM tabs")
             self.db.executemany("INSERT INTO tabs VALUES(?,?,?,?,?,?,?,?)",
                                 [(n, url, title, state, json.dumps(scroll), seen, int(front), picture)
                                  for n, (url, title, state, scroll, seen, front, picture) in enumerate(tabs)])
-            self.db.execute("COMMIT")
-        except Exception:
-            self.db.execute("ROLLBACK")
-            raise
+            self.db.commit()
+        except sqlite3.Error as why:
+            self.db.rollback()
+            print("kite-browser: the open tabs could not be written down:", why, flush=True)
 
     def tabs(self):
         return [(url, title, state, json.loads(scroll) if scroll else None, seen, bool(front), picture) for url, title, state, scroll, seen, front, picture

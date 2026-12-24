@@ -153,6 +153,16 @@ class Remembered(unittest.TestCase):
                               ("https://b.example/", "B", None, None, 2.0, False, None)])
         self.assertEqual(self.store.tabs()[0], ("https://a.example/", "A", b"\0x", {"y": 5}, 1.0, True, b"p"))
 
+    def test_a_full_disk(self):
+        self.store.visited("https://a.example/", "A")
+        self.store.save_tabs([("https://a.example/", "A", None, None, 1.0, True, None)])
+        self.store.db.execute("PRAGMA query_only=ON")                   # every write fails, as on a full disk
+        self.store.visited("https://b.example/", "B")
+        self.store.set("search", "x")
+        self.store.save_tabs([])
+        self.assertEqual(len(self.store.history()), 1)
+        self.assertEqual(len(self.store.tabs()), 1)
+
     def test_a_damaged_file(self):
         self.store.close()
         with open(os.path.join(self.folder, "browser.db"), "wb") as f:

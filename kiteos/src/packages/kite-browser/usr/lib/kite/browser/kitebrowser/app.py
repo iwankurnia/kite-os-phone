@@ -18,6 +18,7 @@ from . import SHARE, address, downloads, engine, filters, memory, pages, store, 
 
 APP_ID = "org.kiteos.Browser"
 SAVE_AFTER = 5
+LEFT_AFTER = 4                  # the shade pulled down for a moment is not leaving; KiteOS pauses after 10
 
 
 class App(km.Application):
@@ -31,6 +32,7 @@ class App(km.Application):
         self._saving = self._blocked = 0
         self._awake = None
         self._told_unsaved = False
+        self._leaving = 0
 
     # --- start --------------------------------------------------------------------------------
     def _ready(self):
@@ -46,7 +48,6 @@ class App(km.Application):
         self.filters_ready = False
         self.filters.start(self._shields_up)
         GLib.timeout_add_seconds(20, self._later)
-        self.connect("notify::active-window", self._left)
         GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGTERM, self._asked_to_end)
 
     def _shields_up(self):
@@ -113,6 +114,7 @@ class App(km.Application):
         window = km.PhoneWindow(application=self, title="Browser")
         self.browse = ui.Browse(self, window)
         self.window = window
+        self.watch(window)
         window.connect("window-state-event", self._state)
         window.connect("destroy", self._ended)
         front = None
@@ -130,14 +132,51 @@ class App(km.Application):
         window.push(self.browse)
         return window
 
-    def _left(self, *_):
-        """Another app, Home or the shade is in front. In ten seconds KiteOS may stop this program, and end it
+    def watch(self, window):
+        window.connect("notify::is-active", self._front_changed)
+
+    def _front_changed(self, *_):
+        if self._leaving:
+            GLib.source_remove(self._leaving)
+            self._leaving = 0
+        if not any(w.is_active() for w in Gtk.Window.list_toplevels()):
+            self._leaving = GLib.timeout_add_seconds(LEFT_AFTER, self._left)
+        elif self.filters_ready:
+            self.filters.update()               # (once a day at most: a browser can stay open for weeks)
+
+    def _left(self):
+        """Another app or Home has been in front for a moment. Soon KiteOS stops this program, and may end it
         later without another word (org.kiteos.Life1): so what is open is written down now."""
-        if self.get_active_window() is None and self.browse is not None:
+        self._leaving = 0
+        if self.browse is not None:
             self.save()
+            if self.outdated() and not self.busy():
+                self.quit()                     # it comes back as the new one, with all tabs
+                return False
             # What stands still cannot give memory back when it is wanted: so some of it now. A small browser
             # is also the last one KiteOS has to end.
             self.engine.think(memory.SHORT)
+        return False
+
+    def outdated(self):
+        """The engine's library was replaced by an update while we run. Its new helpers do not fit the old
+        library we have in memory, and the old one has the faults the new one mends."""
+        try:
+            with open("/proc/self/maps", encoding="utf-8", errors="replace") as f:
+                return any("libwebkit2gtk" in line and line.rstrip().endswith("(deleted)") for line in f)
+        except OSError:
+            return False
+
+    def busy(self):
+        """Something would be lost, or somebody is listening."""
+        return bool(self.downloads.running() or any(t.unsent or t.has_sound() or t.captures() or t.private for t in self.engine.tabs))
+
+    def restart(self):
+        """The same program anew, in its own place, a second later with the same tabs."""
+        self.save()
+        for tab in list(self.engine.tabs):
+            tab.close()
+        os.execv(sys.executable, [sys.executable, "-I", sys.argv[0]])
 
     def _asked_to_end(self):
         """Two seconds, says docs/BACKGROUND.md; writing the tabs down takes a few milliseconds."""
@@ -285,17 +324,28 @@ class App(km.Application):
         self.save_soon()
 
     # --- other screens ------------------------------------------------------------------------------
+    def _main(self):
+        """The browser's own window, also when only a web app is open."""
+        if self.browse is None:
+            self.activate()
+        self.window.present()
+        return self.browse
+
     def show_history(self):
-        self.browse.window_.push(pages.History(self.browse))
+        browse = self._main()
+        browse.window_.push(pages.History(browse))
 
     def show_bookmarks(self):
-        self.browse.window_.push(pages.Bookmarks(self.browse))
+        browse = self._main()
+        browse.window_.push(pages.Bookmarks(browse))
 
     def show_downloads(self):
-        self.browse.window_.push(pages.Downloads(self.browse))
+        browse = self._main()
+        browse.window_.push(pages.Downloads(browse))
 
     def show_settings(self):
-        self.browse.window_.push(pages.Settings(self.browse))
+        browse = self._main()
+        browse.window_.push(pages.Settings(browse))
 
     def search_address(self):
         return address.SEARCH.get(self.store.get("search", address.DEFAULT_SEARCH), address.SEARCH[address.DEFAULT_SEARCH])
@@ -422,6 +472,7 @@ class App(km.Application):
         if window is None:
             self.style()
             window = km.PhoneWindow(application=self, title=found["name"])
+            self.watch(window)
             window.connect("realize", lambda w: _app_id(w, ident))
             browse = window.browse = ui.Browse(self, window, web_app=found)
             tab = self._tab(found["url"])
