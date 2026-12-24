@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS phone: Setup, Welcome</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1b1b1b;text-decoration:none}
+.card{background:#fff;border:1px solid rgba(0,0,0,.06);border-radius:12px;overflow:hidden}
+.pb{position:absolute;left:24px;right:24px;bottom:34px;height:52px;border-radius:26px;border:none;color:#fff;font-family:inherit;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;box-sizing:border-box;cursor:pointer}
+.sl{height:44px;padding:0 14px;display:flex;align-items:center;justify-content:center;gap:8px;color:#2c5cd0;font-family:inherit;font-size:15px;font-weight:600;border:none;border-radius:22px;background:transparent;cursor:pointer;white-space:nowrap}
+.lr{width:100%;height:52px;border:none;background:transparent;font-family:inherit;color:#1b1b1b;display:flex;align-items:center;gap:14px;padding:0 16px;text-align:left;cursor:pointer;box-sizing:border-box}
+.lr+.lr{border-top:1px solid rgba(0,0,0,.06)}
+.ck{width:20px;height:20px;border-radius:50%;box-sizing:border-box;flex:none;display:flex;align-items:center;justify-content:center}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;font-family:Inter,sans-serif;color:#1b1b1b;background:#f3f3f3">
+<div aria-hidden="true" style="position:absolute;top:0;left:0;right:0;height:330px;overflow:hidden">
+<img src="/_blob/fb2ad14a7c7b8b96f3214e577dc97019" alt="" style="position:absolute;left:-40px;top:-40px;width:470px;height:1016px;object-fit:cover;filter:blur(16px) saturate(1.25)">
+<div style="position:absolute;inset:0;background:linear-gradient(to bottom,rgba(243,243,243,0) 30%,#f3f3f3 100%)"></div>
+<div style="position:absolute;left:105px;top:36px;width:180px;height:180px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.9),rgba(255,255,255,0) 68%)"></div>
+<svg width="64" height="137" viewBox="-110 -160 220 470" aria-hidden="true" style="position:absolute;left:163px;top:58px;filter:drop-shadow(0 10px 18px rgba(37,99,235,.28))"><g transform="rotate(8)"><path d="M0 -150 L100 -20 L0 -20 Z" fill="#7DD3FC"/><path d="M100 -20 L0 200 L0 -20 Z" fill="#2563EB"/><path d="M0 200 L-100 -20 L0 -20 Z" fill="#6366F1"/><path d="M-100 -20 L0 -150 L0 -20 Z" fill="#38BDF8"/><path d="M0 -150 L100 -20 L0 200 L-100 -20 Z" fill="none" stroke="#FFFFFF" stroke-opacity=".6" stroke-width="5" stroke-linejoin="round"/><path d="M0 200 C44 236 -40 262 8 300" fill="none" stroke="#3d6fd6" stroke-opacity=".55" stroke-width="7" stroke-linecap="round"/></g></svg>
+</div>
+<div style="position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;box-sizing:border-box;font-size:14px;font-weight:600;z-index:2">
+<span>10:24</span>
+<div style="position:absolute;left:50%;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#0b0b0b"></div>
+<div style="display:flex;align-items:center;gap:6px">
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="opacity:.35"><path d="M2 13h2v-2H2zM6 13h2V8H6zM10 13h2V5h-2zM14 13h1V2h-1z" fill="#1b1b1b"/></svg>
+<svg width="24" height="14" viewBox="0 0 24 14" aria-hidden="true"><rect x="1" y="1.5" width="19" height="11" rx="3" fill="none" stroke="#1b1b1b" stroke-width="1.4"/><rect x="3" y="3.5" width="12.5" height="7" rx="1.5" fill="#1b1b1b"/><rect x="21" y="5" width="2" height="4" rx="1" fill="#1b1b1b"/></svg>
+<span style="font-weight:500">82%</span>
+</div>
+</div>
+<div style="position:absolute;top:214px;left:24px;right:24px;text-align:center">
+<h1 style="margin:0;font-size:28px;line-height:1.15;font-weight:700;color:#1b1b1b;text-wrap:balance">{{t.title}}</h1>
+<p style="margin:8px 0 0;font-size:15px;line-height:21px;color:#4a4a4a;text-wrap:balance">{{t.sub}}</p>
+</div>
+<div class="card" style="position:absolute;top:322px;left:24px;right:24px">
+<div role="radiogroup" aria-label="Language">
+<button class="lr" role="radio" aria-checked="{{l.uk.on}}" onClick="{{l.uk.pick}}"><span class="ck" style="border:2px solid {{l.uk.ring}}"><span style="width:10px;height:10px;border-radius:50%;background:#3d6fd6;display:{{l.uk.dot}}"></span></span><span style="font-size:{{fs}}">English (United Kingdom)</span></button>
+<button class="lr" role="radio" aria-checked="{{l.us.on}}" onClick="{{l.us.pick}}"><span class="ck" style="border:2px solid {{l.us.ring}}"><span style="width:10px;height:10px;border-radius:50%;background:#3d6fd6;display:{{l.us.dot}}"></span></span><span style="font-size:{{fs}}">English (US)</span></button>
+<button class="lr" role="radio" aria-checked="{{l.id.on}}" onClick="{{l.id.pick}}"><span class="ck" style="border:2px solid {{l.id.ring}}"><span style="width:10px;height:10px;border-radius:50%;background:#3d6fd6;display:{{l.id.dot}}"></span></span><span style="font-size:{{fs}}">Bahasa Indonesia</span></button>
+<button class="lr" role="radio" aria-checked="{{l.de.on}}" onClick="{{l.de.pick}}"><span class="ck" style="border:2px solid {{l.de.ring}}"><span style="width:10px;height:10px;border-radius:50%;background:#3d6fd6;display:{{l.de.dot}}"></span></span><span style="font-size:{{fs}}">Deutsch</span></button>
+<button class="lr" role="radio" aria-checked="{{l.fr.on}}" onClick="{{l.fr.pick}}"><span class="ck" style="border:2px solid {{l.fr.ring}}"><span style="width:10px;height:10px;border-radius:50%;background:#3d6fd6;display:{{l.fr.dot}}"></span></span><span style="font-size:{{fs}}">Français</span></button>
+</div>
+<a href="#" class="lr" style="border-top:1px solid rgba(0,0,0,.06)"><span class="ck" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5" fill="none" stroke="#5d5d5d" stroke-width="1.5"/><path d="M2.5 10h15M10 2.5c2.4 2.2 3.4 4.7 3.4 7.5s-1 5.3-3.4 7.5M10 2.5C7.6 4.7 6.6 7.2 6.6 10s1 5.3 3.4 7.5" fill="none" stroke="#5d5d5d" stroke-width="1.5"/></svg></span><span style="flex:1;font-size:{{fs}}">{{t.more}}</span><span aria-hidden="true" style="width:7px;height:7px;border-right:1.6px solid #8a8a8a;border-top:1.6px solid #8a8a8a;transform:rotate(45deg);margin-right:6px"></span></a>
+</div>
+<div style="position:absolute;left:24px;right:24px;bottom:98px;height:44px;display:flex;justify-content:center;gap:4px"><button class="sl" onClick="{{a11y}}" style="font-size:14px;padding:0 12px"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="3.6" r="1.9" fill="#2c5cd0"/><path d="M3.5 7l6.5 1.2L16.5 7M10 8.2v4.3M10 12.5l-3 5M10 12.5l3 5" fill="none" stroke="#2c5cd0" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>{{t.a11y}}</button><a href="#" class="sl" style="font-size:14px;padding:0 12px"><svg width="18" height="18" viewBox="0 0 30 30" aria-hidden="true"><path d="M10.2 4.5l2.4 5.4-2.6 2a14 14 0 0 0 8 8l2-2.6 5.4 2.4-.8 4.2c-.2 1-1.1 1.6-2.1 1.5C12.7 24.6 5.4 17.3 4.6 7.5c-.1-1 .6-1.9 1.5-2.1z" fill="#c42b1c"/></svg>{{t.sos}}</a></div>
+<a href="Setup2Wifi.dc.html" class="pb" style="background:#3d6fd6">{{t.start}}</a>
+<div style="position:absolute;bottom:9px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(27,27,27,.55)" aria-hidden="true"></div>
+<div style="display:{{sheet}};position:absolute;inset:0;z-index:5">
+<button onClick="{{close}}" aria-label="Close" style="position:absolute;inset:0;width:100%;height:100%;border:none;padding:0;background:rgba(0,0,0,.32);cursor:pointer"></button>
+<div role="dialog" aria-label="{{t.a11y}}" style="position:absolute;left:0;right:0;bottom:0;height:440px;background:#f3f3f3;border-radius:24px 24px 0 0;padding:10px 24px 0;box-sizing:border-box">
+<div aria-hidden="true" style="width:36px;height:4px;border-radius:2px;background:rgba(0,0,0,.2);margin:0 auto"></div>
+<h2 style="margin:18px 0 14px;font-size:22px;line-height:28px;font-weight:700">{{t.a11y}}</h2>
+<div class="card">
+<div style="display:flex;align-items:center;gap:12px;min-height:72px;padding:10px 10px 10px 16px;box-sizing:border-box"><div style="flex:1;min-width:0"><div style="font-size:{{fs}}">{{t.sr}}</div><div style="font-size:13px;line-height:18px;color:#5d5d5d;margin-top:2px">{{t.srd}}</div></div><button role="switch" aria-checked="{{sr.on}}" aria-label="Screen reader" onClick="{{sr.toggle}}" style="width:44px;height:44px;border:none;background:transparent;padding:0;display:flex;align-items:center;justify-content:center;flex:none;cursor:pointer"><span style="width:40px;height:22px;border-radius:11px;box-sizing:border-box;border:1.5px solid {{sr.edge}};background:{{sr.bg}};display:flex;align-items:center;padding:0 3px;justify-content:{{sr.side}}"><span style="width:14px;height:14px;border-radius:50%;background:{{sr.knob}}"></span></span></button></div>
+<div style="display:flex;align-items:center;gap:12px;min-height:72px;padding:10px 10px 10px 16px;box-sizing:border-box;border-top:1px solid rgba(0,0,0,.06)"><div style="flex:1;min-width:0"><div style="font-size:{{fs}}">{{t.lt}}</div><div style="font-size:13px;line-height:18px;color:#5d5d5d;margin-top:2px">{{t.ltd}}</div></div><button role="switch" aria-checked="{{lt.on}}" aria-label="Larger text" onClick="{{lt.toggle}}" style="width:44px;height:44px;border:none;background:transparent;padding:0;display:flex;align-items:center;justify-content:center;flex:none;cursor:pointer"><span style="width:40px;height:22px;border-radius:11px;box-sizing:border-box;border:1.5px solid {{lt.edge}};background:{{lt.bg}};display:flex;align-items:center;padding:0 3px;justify-content:{{lt.side}}"><span style="width:14px;height:14px;border-radius:50%;background:{{lt.knob}}"></span></span></button></div>
+</div>
+<p style="margin:14px 4px 0;font-size:13px;line-height:18px;color:#4a4a4a">{{t.tip}}</p>
+<button onClick="{{close}}" class="pb" style="background:#3d6fd6">{{t.done}}</button>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { lang: 'uk', sheet: false, sr: false, lt: false };
+  }
+  renderVals() {
+    const s = this.state;
+    const en = { title: 'Welcome to KiteOS', sub: 'Let’s get your phone ready. It takes about five minutes.', start: 'Start',
+      a11y: 'Accessibility', sos: 'Emergency call', more: 'More languages', sr: 'Screen reader', srd: 'Reads out what’s on the screen',
+      lt: 'Larger text', ltd: 'Makes words bigger everywhere', done: 'Done',
+      tip: 'Shortcut: hold two fingers on the screen for three seconds to turn the screen reader on or off.' };
+    const words = {
+      uk: en, us: en,
+      id: { title: 'Selamat datang di KiteOS', sub: 'Mari siapkan ponsel Anda. Hanya butuh sekitar lima menit.', start: 'Mulai',
+        a11y: 'Aksesibilitas', sos: 'Panggilan darurat', more: 'Bahasa lainnya', sr: 'Pembaca layar', srd: 'Membacakan isi layar',
+        lt: 'Teks lebih besar', ltd: 'Memperbesar tulisan di mana saja', done: 'Selesai',
+        tip: 'Pintasan: tahan dua jari di layar selama tiga detik untuk menyalakan atau mematikan pembaca layar.' },
+      de: { title: 'Willkommen bei KiteOS', sub: 'Lass uns dein Telefon einrichten. Das dauert etwa fünf Minuten.', start: 'Starten',
+        a11y: 'Bedienungshilfen', sos: 'Notruf', more: 'Weitere Sprachen', sr: 'Bildschirmleser', srd: 'Liest vor, was auf dem Bildschirm steht',
+        lt: 'Größere Schrift', ltd: 'Macht Text überall größer', done: 'Fertig',
+        tip: 'Kurzbefehl: zwei Finger drei Sekunden lang auf den Bildschirm legen, um den Bildschirmleser ein- oder auszuschalten.' },
+      fr: { title: 'Bienvenue dans KiteOS', sub: 'Préparons votre téléphone. Cela prend environ cinq minutes.', start: 'Commencer',
+        a11y: 'Accessibilité', sos: 'Appel d’urgence', more: 'Autres langues', sr: 'Lecteur d’écran', srd: 'Lit à voix haute ce qui est à l’écran',
+        lt: 'Texte plus grand', ltd: 'Agrandit le texte partout', done: 'OK',
+        tip: 'Raccourci : maintenez deux doigts sur l’écran pendant trois secondes pour activer ou désactiver le lecteur d’écran.' }
+    };
+    const l = {};
+    ['uk', 'us', 'id', 'de', 'fr'].forEach((id) => {
+      const on = s.lang === id;
+      l[id] = { on: on, ring: on ? '#3d6fd6' : '#8a8a8a', dot: on ? 'block' : 'none', pick: () => this.setState({ lang: id }) };
+    });
+    const sw = (on, toggle) => ({ on: on, bg: on ? '#3d6fd6' : '#ffffff', edge: on ? '#3d6fd6' : '#8a8a8a',
+      knob: on ? '#ffffff' : '#5d5d5d', side: on ? 'flex-end' : 'flex-start', toggle: toggle });
+    return {
+      t: words[s.lang], l: l, fs: s.lt ? '19px' : '16px', sheet: s.sheet ? 'block' : 'none',
+      a11y: () => this.setState({ sheet: true }), close: () => this.setState({ sheet: false }),
+      sr: sw(s.sr, () => this.setState({ sr: !s.sr })), lt: sw(s.lt, () => this.setState({ lt: !s.lt }))
+    };
+  }
+}
+</script>
+</body>
+</html>

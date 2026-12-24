@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS phone: Brave with the keyboard</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1b1b1b;text-decoration:none}a:hover{color:#000}
+.tb{width:44px;height:44px;border:none;border-radius:22px;background:transparent;display:flex;align-items:center;justify-content:center;flex:none}
+.k{height:46px;border-radius:6px;border:1px solid rgba(0,0,0,.12);background:#fff;font:inherit;font-size:19px;color:#1b1b1b;padding:0;box-shadow:0 1px 0 rgba(0,0,0,.08)}
+.ks{background:#d9dce3;font-size:14px;font-weight:500}
+.sw{height:44px;border:none;border-right:1px solid rgba(0,0,0,.12);background:transparent;font:inherit;font-size:16px;color:#1b1b1b;padding:0}
+.sg{display:flex;align-items:center;gap:12px;height:52px;padding:0 16px;font-size:15px}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;font-family:Inter,sans-serif;color:#1b1b1b;background:#fff">
+
+<div style="position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;box-sizing:border-box;font-size:14px;font-weight:600;background:#e6e8ec">
+<div style="display:flex;align-items:center;gap:8px"><span>10:25</span><img src="/_blob/126009b73a3d07d7716ffa8afcaf4407" alt="WhatsApp notification" style="width:16px;height:16px"></div>
+<div style="position:absolute;left:50%;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#0b0b0b"></div>
+<div style="display:flex;align-items:center;gap:6px">
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h2v-2H2zM6 13h2V8H6zM10 13h2V5h-2zM14 13h1V2h-1z" fill="#1b1b1b"/></svg>
+<svg width="17" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#1b1b1b" stroke-width="1.7" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#1b1b1b"/></svg>
+<svg width="24" height="14" viewBox="0 0 24 14" aria-hidden="true"><rect x="1" y="1.5" width="19" height="11" rx="3" fill="none" stroke="#1b1b1b" stroke-width="1.4"/><rect x="3" y="3.5" width="12.5" height="7" rx="1.5" fill="#1b1b1b"/><rect x="21" y="5" width="2" height="4" rx="1" fill="#1b1b1b"/></svg>
+<span style="font-weight:500">82%</span>
+</div>
+</div>
+
+<div style="position:absolute;top:36px;left:0;right:0;height:52px;background:#e6e8ec;display:flex;align-items:flex-end;padding:0 4px 0 8px;gap:8px">
+<div style="width:196px;height:46px;border-radius:10px 10px 0 0;background:#f7f8fa;display:flex;align-items:center;gap:8px;padding:0 0 0 12px;box-sizing:border-box">
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="#4a4a4a" stroke-width="1.4"/><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12" fill="none" stroke="#4a4a4a" stroke-width="1.2"/></svg>
+<span style="flex:1;min-width:0;font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">New tab</span>
+<button class="tb" aria-label="Close tab"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="#4a4a4a" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+</div>
+<button aria-label="Tab: Weather forecast" style="width:120px;height:46px;border:none;background:transparent;font:inherit;display:flex;align-items:center;gap:8px;padding:0 10px;box-sizing:border-box;color:#4a4a4a">
+<img src="/_blob/aa6d1266786b56f7787b64d88b2f22a4" alt="" style="width:16px;height:16px">
+<span style="flex:1;min-width:0;font-size:13px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Weather forecast</span>
+</button>
+<button class="tb" aria-label="New tab"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1.5v11M1.5 7h11" stroke="#1b1b1b" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+</div>
+
+<div style="position:absolute;top:88px;left:0;right:0;height:56px;background:#f7f8fa;display:flex;align-items:center;padding:0 8px">
+<label style="flex:1;min-width:0;height:48px;border-radius:24px;background:#fff;border:2px solid #3d6fd6;display:flex;align-items:center;gap:10px;padding:0 0 0 14px;box-sizing:border-box">
+<svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.8" cy="7.8" r="5.6" fill="none" stroke="#4a4a4a" stroke-width="1.7"/><path d="M12 12l4 4" stroke="#4a4a4a" stroke-width="1.7" stroke-linecap="round"/></svg>
+<input value="kite fes" aria-label="Search or type a web address" style="flex:1;min-width:0;border:none;outline:none;background:transparent;font:inherit;font-size:16px;color:#1b1b1b">
+<button class="tb" aria-label="Clear"><svg width="12" height="12" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="#4a4a4a" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+</label>
+</div>
+
+<div style="position:absolute;top:144px;left:0;right:0;bottom:290px;background:rgba(0,0,0,.18)"></div>
+<div style="position:absolute;top:144px;left:0;right:0;background:#fff;border-bottom:1px solid rgba(0,0,0,.08);box-shadow:0 6px 16px rgba(0,0,0,.08)">
+<a href="Brave.dc.html" class="sg"><svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.8" cy="7.8" r="5.6" fill="none" stroke="#5d5d5d" stroke-width="1.7"/><path d="M12 12l4 4" stroke="#5d5d5d" stroke-width="1.7" stroke-linecap="round"/></svg><span>kite fes<b>tival 2027</b></span></a>
+<a href="Brave.dc.html" class="sg"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1l4.5 5.5L8 15 3.5 6.5z" fill="#2563EB"/><path d="M8 1l4.5 5.5H8z" fill="#7DD3FC"/></svg><span style="display:flex;flex-direction:column;line-height:1.25"><span>Kite Festival 2027</span><span style="font-size:13px;color:#1d4fb8">kitefestival.example</span></span></a>
+<a href="#" class="sg"><svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.8" cy="7.8" r="5.6" fill="none" stroke="#5d5d5d" stroke-width="1.7"/><path d="M12 12l4 4" stroke="#5d5d5d" stroke-width="1.7" stroke-linecap="round"/></svg><span>kite fes<b>tival tickets</b></span></a>
+<a href="#" class="sg"><svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.8" cy="7.8" r="5.6" fill="none" stroke="#5d5d5d" stroke-width="1.7"/><path d="M12 12l4 4" stroke="#5d5d5d" stroke-width="1.7" stroke-linecap="round"/></svg><span>kite fes<b>tival map</b></span></a>
+</div>
+
+<div style="position:absolute;left:0;right:0;bottom:0;height:290px;overflow:hidden;border-top:1px solid rgba(0,0,0,.10)">
+<img src="/_blob/fb2ad14a7c7b8b96f3214e577dc97019" alt="" style="position:absolute;left:-60px;top:-640px;width:510px;height:964px;object-fit:cover;filter:blur(40px) saturate(1.3)">
+<div style="position:absolute;inset:0;background:rgba(236,238,243,.85)"></div>
+<div style="position:relative;padding:2px 4px 0">
+<div style="display:flex;align-items:center;height:44px">
+<button class="tb" aria-label="Hide the keyboard"><svg width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="#1b1b1b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+<div role="group" aria-label="Word suggestions" style="flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))">
+<button class="sw">fest</button><button class="sw" style="font-weight:600">festival</button><button class="sw" style="border-right:none">festivals</button>
+</div>
+<button class="tb" aria-label="Emoji"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="7" fill="none" stroke="#1b1b1b" stroke-width="1.5"/><circle cx="6.5" cy="7.5" r="1" fill="#1b1b1b"/><circle cx="11.5" cy="7.5" r="1" fill="#1b1b1b"/><path d="M6 11c1.6 1.6 4.4 1.6 6 0" fill="none" stroke="#1b1b1b" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+</div>
+<div style="display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px;margin-top:6px">
+<button class="k">q</button><button class="k">w</button><button class="k">e</button><button class="k">r</button><button class="k">t</button><button class="k">y</button><button class="k">u</button><button class="k">i</button><button class="k">o</button><button class="k">p</button>
+</div>
+<div style="display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:5px;margin-top:8px;padding:0 19px">
+<button class="k">a</button><button class="k">s</button><button class="k">d</button><button class="k">f</button><button class="k">g</button><button class="k">h</button><button class="k">j</button><button class="k">k</button><button class="k">l</button>
+</div>
+<div style="display:grid;grid-template-columns:1.45fr repeat(7,minmax(0,1fr)) 1.45fr;gap:5px;margin-top:8px">
+<button class="k ks" aria-label="Shift"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 2.5L2.5 9.5H6v5h6v-5h3.5z" fill="none" stroke="#1b1b1b" stroke-width="1.5" stroke-linejoin="round"/></svg></button>
+<button class="k">z</button><button class="k">x</button><button class="k">c</button><button class="k">v</button><button class="k">b</button><button class="k">n</button><button class="k">m</button>
+<button class="k ks" aria-label="Backspace"><svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><path d="M7 2h12a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 14H7L1.5 8z" fill="none" stroke="#1b1b1b" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 5.5l5 5M15 5.5l-5 5" stroke="#1b1b1b" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+</div>
+<div style="display:grid;grid-template-columns:1.45fr 1fr 4.6fr 1fr 1.9fr;gap:5px;margin-top:8px">
+<button class="k ks">?123</button><button class="k ks">,</button><button class="k" style="font-size:13px;color:#5d5d5d">English</button><button class="k ks">.</button><button class="k" style="background:#3d6fd6;border-color:#3d6fd6;color:#fff;font-size:15px;font-weight:600">Go</button>
+</div>
+</div>
+<div style="position:absolute;bottom:9px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(27,27,27,.55)" aria-hidden="true"></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

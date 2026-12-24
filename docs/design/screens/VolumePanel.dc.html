@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS phone: Volume panel</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1b1b1b;text-decoration:none}a:hover{color:#000}
+.lbl{font-size:12px;font-weight:500;text-align:center;text-shadow:0 0 3px rgba(255,255,255,.95),0 0 8px rgba(255,255,255,.8)}
+.glass{background:rgba(255,255,255,.62);-webkit-backdrop-filter:blur(22px) saturate(1.5);backdrop-filter:blur(22px) saturate(1.5);border:1px solid rgba(255,255,255,.75)}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;font-family:Inter,sans-serif;color:#1b1b1b;background:#cfe6ff">
+<img src="/_blob/fb2ad14a7c7b8b96f3214e577dc97019" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">
+
+<div style="position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;box-sizing:border-box;font-size:14px;font-weight:600">
+<div style="display:flex;align-items:center;gap:8px">
+<span>10:24</span>
+<img src="/_blob/126009b73a3d07d7716ffa8afcaf4407" alt="WhatsApp notification" style="width:16px;height:16px">
+<img src="/_blob/b985162c16d0587ab8ddd74640d75715" alt="Mail notification" style="width:16px;height:16px">
+<img src="/_blob/7f79da77e6fbf66bfbd843f7950948ee" alt="Calendar notification" style="width:16px;height:16px">
+</div>
+<div style="position:absolute;left:50%;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#0b0b0b"></div>
+<div style="display:flex;align-items:center;gap:6px">
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h2v-2H2zM6 13h2V8H6zM10 13h2V5h-2zM14 13h1V2h-1z" fill="#1b1b1b"/></svg>
+<svg width="17" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#1b1b1b" stroke-width="1.7" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#1b1b1b"/></svg>
+<svg width="24" height="14" viewBox="0 0 24 14" aria-hidden="true"><rect x="1" y="1.5" width="19" height="11" rx="3" fill="none" stroke="#1b1b1b" stroke-width="1.4"/><rect x="3" y="3.5" width="12.5" height="7" rx="1.5" fill="#1b1b1b"/><rect x="21" y="5" width="2" height="4" rx="1" fill="#1b1b1b"/></svg>
+<span style="font-weight:500">82%</span>
+</div>
+</div>
+
+<div style="position:absolute;top:64px;left:24px;right:24px">
+<div style="font-size:15px;font-weight:600">Sunday 20 December</div>
+<div style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:14px;color:#2a2a2a">
+<img src="/_blob/aa6d1266786b56f7787b64d88b2f22a4" alt="" style="width:20px;height:20px"><span>27° · light rain at 4 pm</span>
+</div>
+<div style="display:flex;align-items:center;gap:8px;margin-top:4px;font-size:14px;color:#2a2a2a">
+<img src="/_blob/7f79da77e6fbf66bfbd843f7950948ee" alt="" style="width:20px;height:20px"><span>Team sync at 13:00</span>
+</div>
+</div>
+
+<div aria-hidden="true" style="position:absolute;top:470px;left:20px;right:20px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));row-gap:16px">
+<span style="display:flex;flex-direction:column;align-items:center;gap:6px"><span class="glass" style="width:60px;height:60px;border-radius:16px;display:flex;align-items:center;justify-content:center;box-sizing:border-box"><img src="/_blob/7f79da77e6fbf66bfbd843f7950948ee" alt="" style="width:40px;height:40px"></span><span style="font-size:12px;font-weight:500">Calendar</span></span>
+<span style="display:flex;flex-direction:column;align-items:center;gap:6px"><span class="glass" style="width:60px;height:60px;border-radius:16px;display:flex;align-items:center;justify-content:center;box-sizing:border-box"><img src="/_blob/8b78dd444280c5dc335b36d64f6f820d" alt="" style="width:40px;height:40px"></span><span style="font-size:12px;font-weight:500">Photos</span></span>
+<span style="display:flex;flex-direction:column;align-items:center;gap:6px"><span class="glass" style="width:60px;height:60px;border-radius:16px;display:flex;align-items:center;justify-content:center;box-sizing:border-box"><img src="/_blob/7274d29181a6312b0f50c2f7493d3a40" alt="" style="width:40px;height:40px"></span><span style="font-size:12px;font-weight:500">Music</span></span>
+<span style="display:flex;flex-direction:column;align-items:center;gap:6px"><span class="glass" style="width:60px;height:60px;border-radius:16px;display:flex;align-items:center;justify-content:center;box-sizing:border-box"><img src="/_blob/aa6d1266786b56f7787b64d88b2f22a4" alt="" style="width:40px;height:40px"></span><span style="font-size:12px;font-weight:500">Weather</span></span>
+<span style="display:flex;flex-direction:column;align-items:center;gap:6px"><span class="glass" style="width:60px;height:60px;border-radius:16px;display:flex;align-items:center;justify-content:center;box-sizing:border-box"><img src="/_blob/126009b73a3d07d7716ffa8afcaf4407" alt="" style="width:40px;height:40px"></span><span style="font-size:12px;font-weight:500">WhatsApp</span></span>
+<span style="display:flex;flex-direction:column;align-items:center;gap:6px"><span class="glass" style="width:60px;height:60px;border-radius:16px;display:flex;align-items:center;justify-content:center;box-sizing:border-box"><img src="/_blob/b985162c16d0587ab8ddd74640d75715" alt="" style="width:40px;height:40px"></span><span style="font-size:12px;font-weight:500">Mail</span></span>
+<span style="display:flex;flex-direction:column;align-items:center;gap:6px"><span class="glass" style="width:60px;height:60px;border-radius:16px;display:flex;align-items:center;justify-content:center;box-sizing:border-box"><img src="/_blob/7cb44c919ede0015fdef9ce409d20f98" alt="" style="width:40px;height:40px"></span><span style="font-size:12px;font-weight:500">Files</span></span>
+<span style="display:flex;flex-direction:column;align-items:center;gap:6px"><span class="glass" style="width:60px;height:60px;border-radius:16px;display:flex;align-items:center;justify-content:center;box-sizing:border-box"><img src="/_blob/ca703f959db2d32eec42ca3fea3d20ac" alt="" style="width:40px;height:40px"></span><span style="font-size:12px;font-weight:500">Notes</span></span>
+</div>
+
+<div style="position:absolute;top:682px;left:0;right:0;display:flex;justify-content:center;gap:7px" aria-hidden="true">
+<span style="width:7px;height:7px;border-radius:50%;background:#1b1b1b"></span>
+<span style="width:7px;height:7px;border-radius:50%;background:rgba(27,27,27,.3)"></span>
+</div>
+
+<div class="glass" style="position:absolute;left:50%;bottom:34px;transform:translateX(-50%);height:64px;padding:0 6px;border-radius:20px;display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.78);box-sizing:border-box">
+<a href="Start.dc.html" aria-label="Start" style="width:52px;height:52px;border-radius:12px;display:flex;align-items:center;justify-content:center"><img src="/_blob/b952cbb9ad63dfb2e8869f75cfead46c" alt="" style="width:36px;height:36px"></a>
+<span style="width:1px;height:30px;background:rgba(0,0,0,.12)"></span>
+<a href="PhoneApp.dc.html" aria-label="Phone" style="width:52px;height:52px;border-radius:12px;display:flex;align-items:center;justify-content:center"><img src="/_blob/bca96248c66e860bf13e95f18cd825fb" alt="" style="width:36px;height:36px"></a>
+<a href="#" aria-label="Messages" style="position:relative;width:52px;height:52px;border-radius:12px;display:flex;align-items:center;justify-content:center"><img src="/_blob/dbe584a4a300b931308f9a5de2dada8a" alt="" style="width:36px;height:36px"><span style="position:absolute;top:3px;right:3px;min-width:18px;height:18px;border-radius:999px;background:#e0323b;color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center">2</span></a>
+<a href="#" aria-label="Browser, open" style="position:relative;width:52px;height:52px;border-radius:12px;display:flex;align-items:center;justify-content:center"><img src="/_blob/5435594f9730e79d836020af83c3080f" alt="" style="width:36px;height:36px"><span style="position:absolute;bottom:1px;left:50%;margin-left:-8px;width:16px;height:3px;border-radius:2px;background:#3d6fd6"></span></a>
+<a href="#" aria-label="Camera" style="width:52px;height:52px;border-radius:12px;display:flex;align-items:center;justify-content:center"><img src="/_blob/00f704aa97af03da3dc1e9ff41059f70" alt="" style="width:36px;height:36px"></a>
+</div>
+
+<a href="Main.dc.html" aria-label="Close the volume panel" style="position:absolute;inset:0;background:rgba(10,20,40,.2)"></a>
+
+<div role="dialog" aria-label="Volume" style="position:absolute;top:100px;right:16px;width:312px;padding:16px;box-sizing:border-box;border-radius:24px;background:rgba(255,255,255,.94);-webkit-backdrop-filter:blur(24px) saturate(1.5);backdrop-filter:blur(24px) saturate(1.5);border:1px solid rgba(255,255,255,.95);box-shadow:0 12px 36px rgba(20,30,60,.28)">
+<div style="height:44px;display:flex;align-items:center;justify-content:space-between">
+<button onClick="{{cycle}}" aria-label="{{mode.aria}}" style="height:44px;padding:0 16px 0 12px;border:none;border-radius:22px;background:rgba(61,111,214,.12);color:#2c5cd0;font:inherit;font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px;cursor:pointer">
+<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" style="display:{{mode.ring}}"><path d="M5 13.5V9a5 5 0 0 1 10 0v4.5l1.5 1.5h-13z M8 17.5h4" fill="none" stroke="#2c5cd0" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg>
+<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" style="display:{{mode.vib}}"><rect x="6.5" y="3" width="7" height="14" rx="1.6" fill="none" stroke="#2c5cd0" stroke-width="1.7"/><path d="M3.5 6.5v7M16.5 6.5v7M1.5 8.5v3M18.5 8.5v3" stroke="#2c5cd0" stroke-width="1.6" stroke-linecap="round"/></svg>
+<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" style="display:{{mode.sil}}"><path d="M5 13.5V9a5 5 0 0 1 8.2-3.8M15 9v4.5l1.5 1.5H6 M8 17.5h4" fill="none" stroke="#2c5cd0" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/><path d="M3 3l14 14" stroke="#2c5cd0" stroke-width="1.7" stroke-linecap="round"/></svg>
+<span>{{mode.label}}</span>
+</button>
+<button aria-label="Sound output: Buds Pro. Change" style="height:44px;padding:0 10px 0 12px;border:none;border-radius:22px;background:rgba(0,0,0,.05);color:#1b1b1b;font:inherit;font-size:14px;font-weight:500;display:flex;align-items:center;gap:8px;cursor:pointer">
+<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 11V9a6.5 6.5 0 0 1 13 0v2" fill="none" stroke="#1b1b1b" stroke-width="1.6"/><rect x="2" y="10" width="3.5" height="6" rx="1.4" fill="#1b1b1b"/><rect x="12.5" y="10" width="3.5" height="6" rx="1.4" fill="#1b1b1b"/></svg>
+<span>Buds Pro</span>
+<svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5L8 6l-3.5 3.5" fill="none" stroke="#4a4a4a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+</button>
+</div>
+
+<div style="margin-top:16px;display:grid;grid-template-columns:repeat(4,64px);column-gap:8px">
+<div style="display:flex;flex-direction:column;align-items:center">
+<div role="slider" tabindex="0" aria-label="Media" aria-valuemin="0" aria-valuemax="100" aria-valuenow="45" style="position:relative;width:52px;height:220px;border-radius:18px;background:rgba(0,0,0,.08);overflow:hidden;cursor:pointer">
+<div style="position:absolute;left:0;right:0;bottom:0;height:45%;background:#3d6fd6"><span style="position:absolute;top:8px;left:50%;margin-left:-10px;width:20px;height:4px;border-radius:2px;background:rgba(255,255,255,.85)"></span></div>
+<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" style="position:absolute;left:16px;bottom:14px"><path d="M8 15.5V4.5l8-2v10" fill="none" stroke="#fff" stroke-width="1.7" stroke-linejoin="round"/><circle cx="5.8" cy="15.5" r="2.3" fill="#fff"/><circle cx="13.8" cy="12.5" r="2.3" fill="#fff"/></svg>
+</div>
+<div style="margin-top:8px;height:32px;font-size:12px;line-height:16px;text-align:center;color:#4a4a4a">Media</div>
+</div>
+<div style="display:flex;flex-direction:column;align-items:center">
+<div role="slider" tabindex="0" aria-label="Calls" aria-valuemin="0" aria-valuemax="100" aria-valuenow="70" style="position:relative;width:52px;height:220px;border-radius:18px;background:rgba(0,0,0,.08);overflow:hidden;cursor:pointer">
+<div style="position:absolute;left:0;right:0;bottom:0;height:70%;background:#3d6fd6"><span style="position:absolute;top:8px;left:50%;margin-left:-10px;width:20px;height:4px;border-radius:2px;background:rgba(255,255,255,.85)"></span></div>
+<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" style="position:absolute;left:16px;bottom:14px"><path d="M6.8 3l1.6 3.6-1.7 1.3a9.3 9.3 0 0 0 5.3 5.3l1.3-1.7 3.6 1.6-.5 2.8c-.1.7-.7 1.1-1.4 1C8.5 16.4 3.6 11.5 3.1 5c-.1-.7.4-1.3 1-1.4z" fill="#fff"/></svg>
+</div>
+<div style="margin-top:8px;height:32px;font-size:12px;line-height:16px;text-align:center;color:#4a4a4a">Calls</div>
+</div>
+<div style="display:flex;flex-direction:column;align-items:center">
+<div role="slider" tabindex="0" aria-label="Ring and notifications" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ringv.now}}" style="position:relative;width:52px;height:220px;border-radius:18px;background:rgba(0,0,0,.08);overflow:hidden;cursor:pointer">
+<div style="position:absolute;left:0;right:0;bottom:0;height:{{ringv.h}};background:#3d6fd6"><span style="position:absolute;top:8px;left:50%;margin-left:-10px;width:20px;height:4px;border-radius:2px;background:rgba(255,255,255,.85)"></span></div>
+<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" style="position:absolute;left:16px;bottom:14px"><path d="M5 13.5V9a5 5 0 0 1 10 0v4.5l1.5 1.5h-13z M8 17.5h4" fill="none" stroke="{{ringv.ic}}" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg>
+</div>
+<div style="margin-top:8px;height:32px;font-size:12px;line-height:16px;text-align:center;color:#4a4a4a">Ring and<br>notifications</div>
+</div>
+<div style="display:flex;flex-direction:column;align-items:center">
+<div role="slider" tabindex="0" aria-label="Alarms" aria-valuemin="0" aria-valuemax="100" aria-valuenow="80" style="position:relative;width:52px;height:220px;border-radius:18px;background:rgba(0,0,0,.08);overflow:hidden;cursor:pointer">
+<div style="position:absolute;left:0;right:0;bottom:0;height:80%;background:#3d6fd6"><span style="position:absolute;top:8px;left:50%;margin-left:-10px;width:20px;height:4px;border-radius:2px;background:rgba(255,255,255,.85)"></span></div>
+<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" style="position:absolute;left:16px;bottom:14px"><circle cx="10" cy="11" r="6" fill="none" stroke="#fff" stroke-width="1.7"/><path d="M10 8v3.2l2 1.3M3 4.5L5.5 2.5M17 4.5L14.5 2.5" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+</div>
+<div style="margin-top:8px;height:32px;font-size:12px;line-height:16px;text-align:center;color:#4a4a4a">Alarms</div>
+</div>
+</div>
+
+<div style="margin-top:12px;height:1px;background:rgba(0,0,0,.08)"></div>
+<div style="margin-top:4px;height:44px;display:flex;align-items:center;justify-content:space-between">
+<a href="Settings.dc.html" style="height:44px;padding:0 8px;margin-left:-8px;display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;color:#2c5cd0"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12" stroke="#2c5cd0" stroke-width="1.6" stroke-linecap="round"/><g fill="#fff" stroke="#2c5cd0" stroke-width="1.6"><circle cx="6" cy="5" r="1.8"/><circle cx="12" cy="9" r="1.8"/><circle cx="8" cy="13" r="1.8"/></g></svg>Sound settings</a>
+<button aria-label="Show only Media" aria-expanded="true" style="width:44px;height:44px;border:none;border-radius:50%;background:rgba(0,0,0,.05);display:flex;align-items:center;justify-content:center;cursor:pointer"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 9l4-4 4 4" fill="none" stroke="#1b1b1b" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+</div>
+</div>
+
+
+<div style="position:absolute;bottom:9px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(27,27,27,.55)" aria-hidden="true"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { mode: 0 };
+  }
+  renderVals() {
+    const m = this.state.mode;
+    const names = ['Ring', 'Vibrate', 'Silent'];
+    const next = names[(m + 1) % 3];
+    return {
+      mode: { label: names[m], aria: 'Ring mode: ' + names[m] + '. Tap for ' + next,
+        ring: m === 0 ? 'block' : 'none', vib: m === 1 ? 'block' : 'none', sil: m === 2 ? 'block' : 'none' },
+      ringv: { h: m === 0 ? '60%' : '0%', now: m === 0 ? '60' : '0', ic: m === 0 ? '#fff' : '#5d5d5d' },
+      cycle: () => this.setState({ mode: (m + 1) % 3 })
+    };
+  }
+}
+</script>
+</body>
+</html>

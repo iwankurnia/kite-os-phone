@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS on a phone: audit</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2c5cd0}a:hover{color:#1d47ad}
+h2{font-size:24px;margin:48px 0 14px;letter-spacing:-.3px}
+h3{font-size:16px;margin:0 0 6px}
+p,li{font-size:15px;line-height:1.55;color:#2a2a2a}
+ul{margin:6px 0 0;padding-left:20px}
+li{margin:4px 0}
+.card{background:#fff;border:1px solid rgba(0,0,0,.07);border-radius:12px;padding:18px 20px}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:10px;margin-right:6px}
+</style>
+</helmet>
+<div style="background:#f3f3f3;font-family:Inter,sans-serif;color:#1b1b1b;min-height:100%">
+<div style="max-width:1080px;margin:0 auto;padding:48px 32px 64px;box-sizing:border-box">
+
+<div style="font-size:13px;font-weight:600;color:#2c5cd0;letter-spacing:.4px">KITEOS ON A PHONE · 20 DECEMBER 2026</div>
+<h1 style="font-size:40px;line-height:1.1;margin:8px 0 12px;letter-spacing:-.8px">Audit: gaps, usability, ARM, memory and sleep</h1>
+<p style="font-size:17px;max-width:760px;margin:0">Every screen on this canvas was checked against one list: touch size, thumb reach, contrast, clashes with the edge and home gestures, navigation, large text, and whether it really works as a phone. Fixes were made in the screens themselves. Nine new screens fill the biggest gaps. This page lists what changed, what is still open and what needs your decision.</p>
+
+<div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:24px">
+<div class="card" style="flex:1 1 200px"><div style="font-size:32px;font-weight:700">31</div><p style="margin:0">screens audited and fixed in place</p></div>
+<div class="card" style="flex:1 1 200px"><div style="font-size:32px;font-weight:700">9</div><p style="margin:0">new screens for gaps: background, sleep, battery use, PIN, power menu, volume, in a call, sharing</p></div>
+<div class="card" style="flex:1 1 200px"><div style="font-size:32px;font-weight:700">6</div><p style="margin:0">corrections to the background model, found while designing its screens</p></div>
+</div>
+
+<h2>The biggest gaps, and what the design does now</h2>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px">
+<div class="card"><h3>Apps in the background</h3><p style="margin:0">Nothing said what happens to an app you leave. Now: after 10 s off screen an app is <b>Paused</b> (its systemd scope is frozen: no processor at all, instant return). Apps playing sound, in a call, copying, downloading or set to <b>Always runs</b> keep going and are listed under <b>Running in the background</b> in the shade with Stop. Messaging apps can <b>Wake now and then</b> in shared check-ins. See Task view, Notifications, Settings › Apps › WhatsApp and the one-time question.</p></div>
+<div class="card"><h3>Sleep with the screen off</h3><p style="margin:0">Five seconds after the screen goes off the phone sleeps, unless a call, sound, the hotspot or navigation holds it. It wakes for the power button, calls and texts, alarms, a charger and check-ins (15 min, growing to 1 h at night). See Settings › Battery › While the screen is off, with last night's wakes, and Battery use.</p></div>
+<div class="card"><h3>Little memory</h3><p style="margin:0">When memory runs low, paused apps are ended first, the one used longest ago first; the open app and the shell are protected. Task view shows free memory and "Closed to save memory: restarts when you open it". Brave's own Memory Saver is on.</p></div>
+<div class="card"><h3>Getting in, and getting out</h3><p style="margin:0">Face sign-in had no way in when it failed: now a PIN pad with Emergency call. Holding Power gives Shut down, Restart, Lock down, Screenshot and Emergency call; Power + Volume up for 8 s opens Safety options (the phone's Ctrl+Alt+Del).</p></div>
+<div class="card"><h3>Being a phone</h3><p style="margin:0">Added: the call in progress, the volume panel with Ring / Vibrate / Silent, and the share sheet. Messages, Contacts and Clock were added earlier as new apps.</p></div>
+</div>
+
+<h2>The background model, after the audit</h2>
+<p>Designing the screens showed six places where the first model would have failed on a real phone:</p>
+<ol style="padding-left:22px;margin:0">
+<li><b>Chat messages wait for a check-in.</b> Decided 21 December: no push service for now. Only the modem can wake a sleeping phone, so a chat app set to <b>Wakes now and then</b> gets new messages at the next check-in (15 min, up to 1 h at night). Only <b>Always runs</b> gets them at once. A shared push connection (UnifiedPush style) can be added later without changing the screens.</li>
+<li><b>WhatsApp in Brave is part of Brave.</b> Web apps share Brave's processes, so their background setting is Brave's, and WhatsApp calls ring only while Brave runs. The WhatsApp settings page now says so. Decided 21 December: WhatsApp is not set up by default, and Brave is not set to Always runs; the person chooses both.</li>
+<li><b>Battery saver is a minimum gap</b>: check-ins at most once an hour, never more often than the person chose.</li>
+<li><b>Unfinished work is not frozen.</b> Copies in Files, downloads and uploads (KiteOS counts each app's traffic with the firewall's nftables cgroup match), and a command running in Terminal keep the app running, shown in the shade.</li>
+<li><b>Phone and Messages are part of the system</b> and are reached through the modem, so a call or text is never lost.</li>
+<li><b>Stay awake while charging</b> stops sleep only; apps still pause.</li>
+</ol>
+<p>KiteOS already has most of the parts: every app in its own scope (appscope.py), earlyoom with the desktop on its avoid list, 256 MB kept for the desktop, covered windows that stop drawing, and /run/kite/power. New parts: the freezer step, the check-in timer (one real-time-clock wake for all apps) and per-app memory order. No push service for now.</p>
+
+<h2>ARM processor and limited memory</h2>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px">
+<div class="card"><h3>What carries over</h3><ul><li>7 of KiteOS's 9 packages are architecture-independent (shell, system, desktop, storage, notes, firewall, chromebook).</li><li>To rebuild for arm64: the compositor plug-ins, the Qt style and face sign-in.</li><li>Not for a phone: KiteOS Phone (it links an Android phone) and Wi-Fi channels (Intel cards).</li></ul></div>
+<div class="card"><h3>What is new</h3><ul><li>An image per phone model (kernel, device tree, the phone's own bootloader); the ISO, UEFI and the installer do not apply.</li><li>Modem through ModemManager, cameras through libcamera, sensors through iio-sensor-proxy.</li><li>Pick phones mainline Linux already supports.</li></ul></div>
+<div class="card"><h3>Memory, measured today on this laptop</h3><ul><li>kite-shell 138 MB, kite-apphost 78 MB, Wayfire 61 MB, sound about 100 MB: about 440 MB resident (shared libraries counted more than once).</li><li>Brave with this session's tabs: 26 processes, about 3 GB. Brave, not KiteOS, decides whether a 4 GB phone feels full.</li></ul></div>
+<div class="card"><h3>What to change for a phone</h3><ul><li>Desktop under 350 MB on a 4 GB phone.</li><li>zram instead of a swap file (no hibernation on a phone).</li><li>Brave Memory Saver on; paused apps go first.</li><li>Keep Python parts resident, as Start already is: slow little cores make every new Python process cost seconds.</li></ul></div>
+</div>
+<p><b>Check on a real phone:</b> Brave's arm64 build and its narrowest window, deep sleep on the chosen chip, modem wake for calls and texts, and that frozen apps come back without glitches.</p>
+
+<h2>Audit fixes, by row</h2>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px">
+<div class="card"><h3>Shell, calls and Brave</h3><p style="margin:0"></p><ul style="margin:0"><li>Lock: a visible way in when face fails (tap opens the PIN pad); notifications open.</li><li>Home: labels readable over any wallpaper; dock lines up with the app tab pills, 8 px between icons.</li><li>Start: 44 px account button; Power opens the power menu; a new phone lists apps A to Z until the person rearranges them.</li><li>Quick settings: both halves of Wi-Fi and Bluetooth at least 44 px; 48 px tiles; one column at large text.</li><li>Phone, Files, the wide app: full-height tab targets; rows grow with large text; edge buttons 16 px in.</li><li>Incoming call: Answer leads to the call screen.</li><li>Brave: tabs and buttons at touch size (Chromium's touch layout); its own toolbar stays near the edge, which KiteOS cannot change.</li><li>Six screens had incomplete status bars: all now show signal, Wi-Fi and battery.</li></ul></div>
+<div class="card"><h3>System apps and phone essentials</h3><ul><li>Settings › Battery: sleep rows that contradicted the model replaced by "While the screen is off"; reordered by use; 44 px drop-downs.</li><li>App Centre: every tab labelled (Storage and Categories looked alike); 44 px buttons.</li><li>Task Manager: rows are real buttons; 44 px sort headers and switches; each row shows Paused or In the background.</li><li>Firewall: 44 px switch and segments; Settings button named.</li><li>Contacts: alphabet index moved 16 px in from the Back swipe, larger letters.</li><li>Drivers: main action moved to the bottom.</li><li>Clock: off alarms readable; "Alarms ring even when the phone is asleep".</li></ul></div>
+<div class="card"><h3>Media and tools</h3><ul><li>Preview: one row of 44 px markup tools; editing tools moved to a bottom bar in thumb reach.</li><li>Video: controls in three rows with gaps; 40 px seek bar.</li><li>Notes: pen options in three rows; colours are real choices.</li><li>Calculator: History off the Back-swipe edge; keypad 16 px in.</li><li>Text Editor: 44 px controls; faint line numbers fixed.</li><li>Terminal: extra keys clear of the edges.</li><li>Screenshot: 1.9:1 "Saved" button fixed.</li><li>Camera and Music: buttons 16 px in from the edges.</li></ul></div>
+</div>
+
+<h2>Still open</h2>
+<ul>
+<li><b>Headers vary</b> (titles 16–20 px, heights 88–132 px). Proposal: app home pages 30 px title as Phone; inner pages 20 px as Files.</li>
+<li><b>Header buttons 6–12 px from the edge</b> sit inside the Back-swipe strip. Proposal: Back starts only on a swipe, so taps there still reach the button.</li>
+<li><b>Notes:</b> a pen stroke that starts at the edge must never be taken as Back.</li>
+<li><b>Text Editor and Terminal with the keyboard up</b> are not drawn yet.</li>
+<li><b>App Centre</b> features GIMP and Inkscape, which do not fit a phone: it needs a "Fits a phone" label and filter.</li>
+</ul>
+
+<h2>Screens the design still needs</h2>
+<p style="margin-bottom:0">First start is now designed (ten steps); still missing there: no SIM, eSIM and a blocked SIM (PUK), date and time when offline, restoring from a backup when moving phones, Wi-Fi sign-in pages, and a low battery during setup; SIM PIN at later power-ons; low battery and charging; an alarm ringing; the Messages conversation list; the phone on a monitor (Desktop layout, decided: yes); landscape and split screen; an update asking to restart; empty, offline and failed states (App Centre offline, empty music library, camera permission refused, Firewall's "Do you trust this network?", Task Manager's end-task confirmation).</p>
+
+<h2>Decided, 21 December 2026</h2>
+<ol style="padding-left:22px;margin:0">
+<li><b>Push service:</b> none for now. Chat apps get messages at check-ins, or at once only when set to Always runs.</li>
+<li><b>WhatsApp:</b> not set up by default. First start leaves it unticked, and Brave is not set to Always runs.</li>
+<li><b>Large text:</b> the tab pill keeps its size and tab names shorten with an ellipsis (…). The full name is still read out by the screen reader.</li>
+<li><b>First phone: Samsung Galaxy A8 (2018)</b> (SM-A530F, "jackpotlte", Exynos 7885, 4 GB). Mainline Linux has only early support for it (device tree and internal storage, from 2022 patches); postmarketOS runs it on Samsung's 4.4 kernel. The modem, cameras, GPU and deep sleep must be proven before anything else is designed further.</li>
+<li><b>Convergence: yes.</b> The phone on a monitor shows the Desktop layout. On the A8 (2018) the USB-C port carries no video (no DisplayPort, no DeX), so the first route is a USB DisplayLink adapter or a wireless display; both need testing on the phone.</li>
+</ol>
+
+<h2>Decisions for you</h2>
+<p style="margin:0">None open. Next: a feasibility check on the A8 (2018): boot, display, touch, Wi-Fi, modem, sleep and a monitor.</p>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":3600}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

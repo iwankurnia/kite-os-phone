@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS phone: Calculator</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.ib{width:44px;height:44px;border:none;border-radius:50%;background:transparent;display:flex;align-items:center;justify-content:center;flex:none;padding:0;color:#1b1b1b}
+.key{border-radius:8px;border:none;font-family:inherit;padding:0;cursor:pointer;box-sizing:border-box}
+.hr{display:block;width:100%;border:none;background:transparent;text-align:left;padding:10px 14px;font:inherit;color:#1b1b1b}
+svg.i{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;font-family:Inter,sans-serif;color:#1b1b1b;background:#f3f3f3">
+
+<div style="position:absolute;top:0;left:0;right:0;height:96px;overflow:hidden">
+<img src="/_blob/fb2ad14a7c7b8b96f3214e577dc97019" alt="" style="position:absolute;left:-60px;top:-60px;width:510px;height:964px;object-fit:cover;filter:blur(40px) saturate(1.3)">
+<div style="position:absolute;inset:0;background:rgba(243,243,243,.9)"></div>
+</div>
+
+<div style="position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;box-sizing:border-box;font-size:14px;font-weight:600">
+<span>10:24</span>
+<div style="position:absolute;left:50%;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#0b0b0b"></div>
+<div style="display:flex;align-items:center;gap:6px">
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h2v-2H2zM6 13h2V8H6zM10 13h2V5h-2zM14 13h1V2h-1z" fill="#1b1b1b"/></svg>
+<svg width="17" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#1b1b1b" stroke-width="1.7" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#1b1b1b"/></svg>
+<span style="font-weight:500">82%</span>
+</div>
+</div>
+
+<div style="position:absolute;top:44px;left:20px;right:12px;height:44px;display:flex;align-items:center;gap:8px">
+<h1 style="flex:1;margin:0;font-size:20px;font-weight:700">Calculator</h1>
+<button class="ib" aria-label="History" aria-expanded="{{histOpen}}" onClick="{{toggleHist}}" style="background:{{histBg}}"><svg class="i" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10a6.5 6.5 0 1 0 1.9-4.6M3.5 3.5v3h3M10 6.5V10l2.5 1.5"/></svg></button>
+<button class="ib" aria-label="Copy the result" onClick="{{copy}}"><svg class="i" width="19" height="19" viewBox="0 0 18 18" aria-hidden="true"><rect x="6" y="6" width="9.5" height="9.5" rx="2"/><path d="M12 4V3.5a1.5 1.5 0 0 0-1.5-1.5h-7A1.5 1.5 0 0 0 2 3.5v7A1.5 1.5 0 0 0 3.5 12H4"/></svg></button>
+</div>
+
+<div style="position:absolute;top:108px;left:16px;right:16px;height:196px;padding:10px 14px;box-sizing:border-box;border-radius:12px;background:#fff;border:1px solid rgba(0,0,0,.06);display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch">
+<output aria-live="polite" style="display:block;text-align:right;font-size:{{exprSize}};font-weight:600;line-height:52px;min-height:52px;white-space:nowrap;overflow:hidden;direction:rtl;color:{{exprColour}}"><bdi>{{shown}}</bdi></output>
+<div style="text-align:right;font-size:17px;min-height:24px;line-height:24px;margin-top:4px;color:{{prevColour}};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{preview}}</div>
+</div>
+
+<div style="position:absolute;top:316px;left:16px;right:16px;height:472px;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(6,1fr);gap:8px">
+<button class="key" aria-label="Clear" onClick="{{k.clear}}" style="background:rgba(0,0,0,.05);color:#1b1b1b;font-size:17px;font-weight:500">C</button>
+<button class="key" aria-label="Delete" onClick="{{k.back}}" style="background:rgba(0,0,0,.05);color:#1b1b1b;font-size:17px;font-weight:500">⌫</button>
+<button class="key" aria-label="Open bracket" onClick="{{k.lp}}" style="background:rgba(0,0,0,.05);color:#1b1b1b;font-size:17px;font-weight:500">(</button>
+<button class="key" aria-label="Close bracket" onClick="{{k.rp}}" style="background:rgba(0,0,0,.05);color:#1b1b1b;font-size:17px;font-weight:500">)</button>
+<button class="key" aria-label="Square root" onClick="{{k.sqrt}}" style="background:rgba(0,0,0,.05);color:#1b1b1b;font-size:17px;font-weight:500">√</button>
+<button class="key" aria-label="Power" onClick="{{k.pow}}" style="background:rgba(0,0,0,.05);color:#1b1b1b;font-size:17px;font-weight:500">^</button>
+<button class="key" aria-label="Per cent" onClick="{{k.pct}}" style="background:rgba(0,0,0,.05);color:#1b1b1b;font-size:17px;font-weight:500">%</button>
+<button class="key" aria-label="Divide" onClick="{{k.div}}" style="background:rgba(61,111,214,.14);color:#2c5cd0;font-size:24px;font-weight:500">÷</button>
+<button class="key" onClick="{{k.n7}}" style="background:#fff;border:1px solid rgba(0,0,0,.08);color:#1b1b1b;font-size:22px;font-weight:500">7</button>
+<button class="key" onClick="{{k.n8}}" style="background:#fff;border:1px solid rgba(0,0,0,.08);color:#1b1b1b;font-size:22px;font-weight:500">8</button>
+<button class="key" onClick="{{k.n9}}" style="background:#fff;border:1px solid rgba(0,0,0,.08);color:#1b1b1b;font-size:22px;font-weight:500">9</button>
+<button class="key" aria-label="Multiply" onClick="{{k.mul}}" style="background:rgba(61,111,214,.14);color:#2c5cd0;font-size:24px;font-weight:500">×</button>
+<button class="key" onClick="{{k.n4}}" style="background:#fff;border:1px solid rgba(0,0,0,.08);color:#1b1b1b;font-size:22px;font-weight:500">4</button>
+<button class="key" onClick="{{k.n5}}" style="background:#fff;border:1px solid rgba(0,0,0,.08);color:#1b1b1b;font-size:22px;font-weight:500">5</button>
+<button class="key" onClick="{{k.n6}}" style="background:#fff;border:1px solid rgba(0,0,0,.08);color:#1b1b1b;font-size:22px;font-weight:500">6</button>
+<button class="key" aria-label="Minus" onClick="{{k.sub}}" style="background:rgba(61,111,214,.14);color:#2c5cd0;font-size:24px;font-weight:500">−</button>
+<button class="key" onClick="{{k.n1}}" style="background:#fff;border:1px solid rgba(0,0,0,.08);color:#1b1b1b;font-size:22px;font-weight:500">1</button>
+<button class="key" onClick="{{k.n2}}" style="background:#fff;border:1px solid rgba(0,0,0,.08);color:#1b1b1b;font-size:22px;font-weight:500">2</button>
+<button class="key" onClick="{{k.n3}}" style="background:#fff;border:1px solid rgba(0,0,0,.08);color:#1b1b1b;font-size:22px;font-weight:500">3</button>
+<button class="key" aria-label="Plus" onClick="{{k.add}}" style="background:rgba(61,111,214,.14);color:#2c5cd0;font-size:24px;font-weight:500">+</button>
+<button class="key" aria-label="Previous answer" onClick="{{k.ans}}" style="background:rgba(0,0,0,.05);color:#1b1b1b;font-size:17px;font-weight:500">ans</button>
+<button class="key" onClick="{{k.n0}}" style="background:#fff;border:1px solid rgba(0,0,0,.08);color:#1b1b1b;font-size:22px;font-weight:500">0</button>
+<button class="key" aria-label="Decimal point" onClick="{{k.dot}}" style="background:#fff;border:1px solid rgba(0,0,0,.08);color:#1b1b1b;font-size:22px;font-weight:500">.</button>
+<button class="key" aria-label="Equals" onClick="{{k.eq}}" style="background:#3d6fd6;color:#fff;font-size:24px;font-weight:700">=</button>
+</div>
+
+<div style="display:{{histDisplay}}">
+<div onClick="{{toggleHist}}" style="position:absolute;inset:0;background:rgba(0,0,0,.24)"></div>
+<div role="dialog" aria-label="History" style="position:absolute;left:0;right:0;bottom:0;padding:8px 16px 34px;box-sizing:border-box;border-radius:16px 16px 0 0;background:#fff;box-shadow:0 -8px 28px rgba(0,0,0,.16)">
+<div aria-hidden="true" style="width:36px;height:4px;border-radius:2px;background:rgba(0,0,0,.2);margin:0 auto 6px"></div>
+<div style="display:flex;align-items:center;gap:8px;height:44px;margin-bottom:6px">
+<h2 style="flex:1;margin:0;padding-left:4px;font-size:17px;font-weight:600">History</h2>
+<button onClick="{{clearHist}}" style="display:{{histFull}};height:44px;padding:0 14px;border:none;border-radius:22px;background:transparent;font:inherit;font-size:14px;font-weight:500;color:#2c5cd0">Clear history</button>
+<button class="ib" aria-label="Close history" onClick="{{toggleHist}}" style="background:rgba(0,0,0,.05)"><svg class="i" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"/></svg></button>
+</div>
+<div style="max-height:360px;overflow:auto;border-radius:8px;border:1px solid rgba(0,0,0,.06)">
+<div style="display:{{histFull}}">
+<button class="hr" onClick="{{use0}}"><span style="display:block;font-size:15px;font-weight:600">{{h0.r}}</span><span style="display:block;font-size:13px;color:#5d5d5d">{{h0.e}}</span></button>
+<div style="display:{{h1.show}};border-top:1px solid rgba(0,0,0,.06)"><button class="hr" onClick="{{use1}}"><span style="display:block;font-size:15px;font-weight:600">{{h1.r}}</span><span style="display:block;font-size:13px;color:#5d5d5d">{{h1.e}}</span></button></div>
+<div style="display:{{h2.show}};border-top:1px solid rgba(0,0,0,.06)"><button class="hr" onClick="{{use2}}"><span style="display:block;font-size:15px;font-weight:600">{{h2.r}}</span><span style="display:block;font-size:13px;color:#5d5d5d">{{h2.e}}</span></button></div>
+<div style="display:{{h3.show}};border-top:1px solid rgba(0,0,0,.06)"><button class="hr" onClick="{{use3}}"><span style="display:block;font-size:15px;font-weight:600">{{h3.r}}</span><span style="display:block;font-size:13px;color:#5d5d5d">{{h3.e}}</span></button></div>
+</div>
+<div style="display:{{histEmpty}};padding:14px;font-size:14px;color:#5d5d5d">Nothing yet. Answers you work out are kept here.</div>
+</div>
+</div>
+</div>
+
+<div style="position:absolute;bottom:9px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(27,27,27,.55)" aria-hidden="true"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  calc(src, ans) {
+  const map = { '+': '+', '−': '-', '-': '-', '×': '*', '÷': '/', '^': '^', '%': '%', '(': '(', ')': ')', '√': 'r' };
+  const t = [];
+  let i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === ' ') { i++; continue; }
+    if (/[0-9.]/.test(ch)) {
+      let j = i;
+      while (j < src.length && /[0-9.]/.test(src[j])) j++;
+      const n = Number(src.slice(i, j));
+      if (isNaN(n)) throw "Unexpected '.'";
+      t.push(n); i = j; continue;
+    }
+    if (src.startsWith('ans', i)) {
+      if (ans === null) throw 'No previous answer yet';
+      t.push(Number(ans)); i += 3; continue;
+    }
+    if (!(ch in map)) throw 'That is not a valid sum';
+    t.push(map[ch]); i++;
+  }
+  if (!t.length) throw 'Type a sum';
+  let p = 0;
+  const peek = () => t[p];
+  const take = () => t[p++];
+  function expr() {
+    let v = term();
+    while (peek() === '+' || peek() === '-') {
+      const op = take(), s = p;
+      let r = term();
+      if (p - s === 2 && t[p - 1] === '%') r = v * r;     // 200 + 10% is 220
+      v = op === '+' ? v + r : v - r;
+    }
+    return v;
+  }
+  function term() {
+    let v = unary();
+    for (;;) {
+      const n = peek();
+      if (n === '*' || n === '/') {
+        take();
+        const r = unary();
+        if (n === '/' && r === 0) throw 'Cannot divide by 0';
+        v = n === '*' ? v * r : v / r;
+      } else if (typeof n === 'number' || n === '(' || n === 'r') {
+        v *= unary();
+      } else return v;
+    }
+  }
+  function unary() {
+    if (peek() === '-') { take(); return -unary(); }
+    if (peek() === '+') { take(); return unary(); }
+    const b = postfix();
+    if (peek() === '^') { take(); return Math.pow(b, unary()); }
+    return b;
+  }
+  function postfix() {
+    let v = primary();
+    while (peek() === '%') { take(); v /= 100; }
+    return v;
+  }
+  function primary() {
+    const k = take();
+    if (typeof k === 'number') return k;
+    if (k === '(') {
+      const v = expr();
+      if (peek() === ')') take(); else if (p < t.length) throw "Missing ')'";
+      return v;
+    }
+    if (k === 'r') {
+      const v = primary();
+      if (v < 0) throw 'Cannot take the square root of a negative number';
+      return Math.sqrt(v);
+    }
+    throw k === undefined ? 'The sum is not finished' : (k === ')' ? "Unmatched ')'" : 'That is not a valid sum');
+  }
+  const v = expr();
+  if (p < t.length) throw peek() === ')' ? "Unmatched ')'" : 'That is not a valid sum';
+  if (!isFinite(v)) throw 'The result is too large';
+  const r = Number(v.toPrecision(16));
+  return Math.abs(r) >= 1e16 ? r.toExponential().replace('e', 'E') : String(r);
+}
+
+  constructor(props) {
+    super(props);
+    this.state = {
+      text: '(1250+340)×12', note: '', error: false, hist: false,
+      ans: '1590',
+      history: [['1250+340', '1590'], ['84÷3', '28'], ['200+10%', '220']]
+    };
+  }
+  renderVals() {
+    const s = this.state;
+    const type = (x) => () => this.setState({ text: this.state.text + x, note: '', error: false });
+    const isSum = /[+\-−×÷^%√(]/.test(s.text.replace(/^[−-]/, ''));
+    let preview = s.note;
+    if (!preview && !s.error && s.text && isSum) {
+      try { preview = '= ' + this.calc(s.text, s.ans); } catch (e) { preview = ''; }
+    }
+    const equals = () => {
+      const text = this.state.text;
+      try {
+        const r = this.calc(text, this.state.ans);
+        const history = [[text, r]].concat(this.state.history).slice(0, 20);
+        this.setState({ text: r, note: text.trim() !== r ? text + ' =' : '', error: false, ans: r, history: history });
+      } catch (e) { this.setState({ note: String(e), error: true }); }
+    };
+    const len = s.text.length;
+    const h = (n) => { const e = s.history[n]; return e ? { r: '= ' + e[1], e: e[0], show: 'block' } : { r: '', e: '', show: 'none' }; };
+    const use = (n) => () => { const e = this.state.history[n]; if (e) this.setState({ text: this.state.text + e[1], hist: false, note: '', error: false }); };
+    return {
+      shown: s.text || '0',
+      exprColour: s.text ? '#1b1b1b' : '#5d5d5d',
+      exprSize: len <= 14 ? '32px' : len <= 18 ? '27px' : len <= 22 ? '23px' : '19px',
+      preview: preview,
+      prevColour: s.error ? '#c42b1c' : '#5d5d5d',
+      copy: () => { if (this.state.ans) this.setState({ note: 'Copied ' + this.state.ans, error: false }); },
+      histOpen: String(s.hist), histDisplay: s.hist ? 'block' : 'none', histBg: s.hist ? 'rgba(0,0,0,.07)' : 'transparent',
+      toggleHist: () => this.setState({ hist: !this.state.hist }),
+      histFull: s.history.length ? 'block' : 'none', histEmpty: s.history.length ? 'none' : 'block',
+      clearHist: () => this.setState({ history: [] }),
+      h0: h(0), h1: h(1), h2: h(2), h3: h(3), use0: use(0), use1: use(1), use2: use(2), use3: use(3),
+      k: {
+        clear: () => this.setState({ text: '', note: '', error: false }),
+        back: () => this.setState({ text: this.state.text.slice(0, -1), note: '', error: false }),
+        lp: type('('), rp: type(')'), sqrt: type('√('), pow: type('^'), pct: type('%'),
+        div: type('÷'), mul: type('×'), sub: type('−'), add: type('+'), ans: type('ans'), dot: type('.'),
+        n0: type('0'), n1: type('1'), n2: type('2'), n3: type('3'), n4: type('4'),
+        n5: type('5'), n6: type('6'), n7: type('7'), n8: type('8'), n9: type('9'), eq: equals
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS phone: Firewall in dark mode</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#b9d0ff;text-decoration:none}
+.ib{width:44px;height:44px;border:none;border-radius:50%;background:transparent;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.tab{height:42px;padding:0 11px;border:none;border-radius:21px;font:inherit;font-size:13px;display:flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}
+.card{background:#2b2b2b;border:1px solid rgba(255,255,255,.08);border-radius:12px}
+.lbl{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:600;color:#c5c5c5;margin:18px 6px 8px;height:16px}
+.intro{margin:0 6px;font-size:13px;line-height:18px;color:#c5c5c5}
+.row{display:flex;align-items:flex-start;gap:12px;padding:12px 14px}
+.ic{width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.08);display:flex;align-items:center;justify-content:center;flex:none}
+.fx{flex:1;min-width:0}.t{font-size:15px;font-weight:500;line-height:20px}.s{font-size:12px;line-height:17px;color:#c5c5c5}
+.seg{display:inline-flex;gap:2px;padding:3px;border-radius:10px;background:rgba(255,255,255,.06);margin-top:8px}
+.seg button{height:44px;padding:0 14px;border:none;border-radius:8px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.on{background:rgba(143,180,255,.2);color:#b9d0ff}.off{background:transparent;color:#c5c5c5}.tab.on{font-weight:600}.tab.off{font-weight:500;color:#fff}
+.sy{width:28px;height:28px;margin:4px;border-radius:50%;background:linear-gradient(135deg,#27B9A4,#13759F);display:flex;align-items:center;justify-content:center;flex:none}
+.sep{height:1px;background:rgba(255,255,255,.06);margin-left:62px}
+.pb{height:44px;padding:0 18px;border-radius:22px;border:1px solid rgba(255,255,255,.14);background:#323232;color:#fff;font:inherit;font-size:13px;font-weight:600;cursor:pointer;flex:none}
+.sw{width:52px;height:44px;border:none;padding:0;background:transparent;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
+.tk{display:block;width:44px;height:26px;border-radius:13px;box-sizing:border-box;position:relative}.tk span{position:absolute;top:2px;width:20px;height:20px;border-radius:50%}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;font-family:Inter,sans-serif;color:#fff;background:#202020">
+
+<div style="position:absolute;top:0;left:0;right:0;height:132px;overflow:hidden">
+<img src="/_blob/08b2b0c2de644dfc1aaac87e19edcdf4" alt="" style="position:absolute;left:-60px;top:-60px;width:510px;height:964px;object-fit:cover;filter:blur(40px) saturate(1.3)">
+<div style="position:absolute;inset:0;background:rgba(32,32,32,.88)"></div>
+</div>
+
+<div style="position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;box-sizing:border-box;font-size:14px;font-weight:600">
+<span>10:24</span>
+<div style="position:absolute;left:50%;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#000"></div>
+<div style="display:flex;align-items:center;gap:6px">
+<svg width="17" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#fff"/></svg>
+<span style="font-weight:500">82%</span>
+</div>
+</div>
+
+<div style="position:absolute;top:56px;left:20px;right:12px;display:flex;align-items:center;justify-content:space-between">
+<h1 style="margin:0;font-size:30px;font-weight:700;letter-spacing:-.5px">Firewall</h1>
+<button class="ib" aria-label="Firewall settings"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.8" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M10 1.8v2.4M10 15.8v2.4M1.8 10h2.4M15.8 10h2.4M4.2 4.2l1.7 1.7M14.1 14.1l1.7 1.7M4.2 15.8l1.7-1.7M14.1 5.9l1.7-1.7" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+</div>
+
+<section aria-label="Overview" style="display:{{show.overview}};position:absolute;top:140px;left:12px;right:12px">
+<div class="card" style="padding:16px">
+<div style="display:flex;align-items:center;gap:14px">
+<span style="width:40px;height:40px;border-radius:50%;background:{{fw.markBg}};display:flex;align-items:center;justify-content:center;flex:none"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l6.5 2.5v5c0 4-2.8 7-6.5 8.5C6.3 16.5 3.5 13.5 3.5 9.5v-5z" fill="none" stroke="{{fw.mark}}" stroke-width="1.7" stroke-linejoin="round"/><path d="M7 10l2 2 4-4" fill="none" stroke="{{fw.mark}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="display:{{fw.tick}}"/></svg></span>
+<div class="fx" style="font-size:18px;font-weight:600">{{fw.title}}</div>
+<button class="sw" onClick="{{fw.toggle}}" role="switch" aria-checked="{{fw.on}}" aria-label="Firewall" ><span class="tk" style="background:{{fw.swBg}};border:1px solid {{fw.swBorder}}"><span style="left:{{fw.x}};background:{{fw.knob}}"></span></span></button>
+</div>
+<p style="margin:10px 0 0;font-size:13px;line-height:18px;color:#c5c5c5">{{fw.summary}}</p>
+</div>
+
+<div class="lbl">Networks in use</div>
+<div class="card">
+<a href="#" class="row" onClick="{{go.networks}}" style="color:#fff"><span class="ic"><svg width="18" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#fff"/></svg></span><span class="fx"><span class="t" style="display:block">Home Wi-Fi</span><span class="s" style="display:block">{{net.home.words}}</span></span><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" style="margin-top:12px;flex:none"><path d="M4.5 2.5L8 6l-3.5 3.5" fill="none" stroke="#c5c5c5" stroke-width="1.6" stroke-linecap="round"/></svg></a>
+<div class="sep"></div>
+<a href="#" class="row" onClick="{{go.networks}}" style="color:#fff"><span class="ic"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h2v-2H2zM6 13h2V8H6zM10 13h2V5h-2zM14 13h1V2h-1z" fill="#fff"/></svg></span><span class="fx"><span class="t" style="display:block">Mobile data</span><span class="s" style="display:block">{{net.mobile.words}}</span></span><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" style="margin-top:12px;flex:none"><path d="M4.5 2.5L8 6l-3.5 3.5" fill="none" stroke="#c5c5c5" stroke-width="1.6" stroke-linecap="round"/></svg></a>
+</div>
+
+<div class="lbl">Recently blocked<a href="#" onClick="{{go.blocked}}" style="font-weight:600;padding:14px 0">See everything blocked</a></div>
+<div class="card">
+<div class="row"><span class="sy"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="#fff" stroke-width="1.4"/><circle cx="12.3" cy="5.5" r="1.6" fill="#fff"/><circle cx="4.5" cy="11.5" r="1.6" fill="#fff"/><circle cx="5" cy="4.3" r="1.6" fill="#fff"/></svg></span><div class="fx"><div class="t">Syncthing</div><div class="s">TCP port 22000 from 192.168.1.23 on Home Wi-Fi · 12 min ago</div></div><button class="pb" onClick="{{allow}}" style="display:{{sync.btn}};background:#8fb4ff;color:#0b1a3a;border-color:#8fb4ff">Allow</button><span class="s" style="display:{{sync.done}};margin-top:10px">Allowed</span></div>
+<div class="sep"></div>
+<div class="row"><span class="ic"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="6.5" fill="none" stroke="#c5c5c5" stroke-width="1.6"/><path d="M4.4 13.6l9.2-9.2" stroke="#c5c5c5" stroke-width="1.6"/></svg></span><div class="fx"><div class="t">Port 23</div><div class="s">TCP port 23 from 10.71.4.9 on Mobile data · 1 hour ago</div></div></div>
+</div>
+</section>
+
+<section aria-label="Networks" style="display:{{show.networks}};position:absolute;top:140px;left:12px;right:12px">
+<p class="intro">Nothing on a public network can connect to this phone. On a private one, devices nearby can find it and reach the apps you allow on private networks.</p>
+<div class="lbl">Connected</div>
+<div class="card">
+<div class="row"><span class="ic"><svg width="18" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#fff"/></svg></span><div class="fx"><div class="t">Home Wi-Fi</div><div class="s">{{net.home.words}}</div><div class="seg" role="group" aria-label="Home Wi-Fi is"><button class="{{net.home.pub}}" aria-pressed="{{net.home.pubP}}" onClick="{{net.home.setPub}}">Public</button><button class="{{net.home.priv}}" aria-pressed="{{net.home.privP}}" onClick="{{net.home.setPriv}}">Private</button></div></div></div>
+<div class="sep"></div>
+<div class="row"><span class="ic"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h2v-2H2zM6 13h2V8H6zM10 13h2V5h-2zM14 13h1V2h-1z" fill="#fff"/></svg></span><div class="fx"><div class="t">Mobile data</div><div class="s">{{net.mobile.words}}</div><div class="seg" role="group" aria-label="Mobile data is"><button class="{{net.mobile.pub}}" aria-pressed="{{net.mobile.pubP}}" onClick="{{net.mobile.setPub}}">Public</button><button class="{{net.mobile.priv}}" aria-pressed="{{net.mobile.privP}}" onClick="{{net.mobile.setPriv}}">Private</button></div></div></div>
+</div>
+<div class="lbl">Other saved networks</div>
+<div class="card">
+<div class="row" style="align-items:center"><span class="ic"><svg width="18" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#fff"/></svg></span><div class="fx"><div class="t">Office</div><div class="s">Private</div></div><div class="seg" role="group" aria-label="Office is" style="margin:0"><button class="off" aria-pressed="false">Public</button><button class="on" aria-pressed="true">Private</button></div></div>
+</div>
+<p class="intro" style="margin-top:12px;font-size:12px;line-height:17px">Make a network private only if you trust everyone on it, like your home's. New networks start public.</p>
+</section>
+
+<section aria-label="Allowed apps" style="display:{{show.allowed}};position:absolute;top:140px;left:12px;right:12px">
+<p class="intro">Other devices may connect to these apps and ports. Everything else coming in is blocked.</p>
+<div class="card" style="margin-top:12px">
+<div class="row"><img src="/_blob/7cb44c919ede0015fdef9ce409d20f98" alt="" style="width:28px;height:28px;margin:4px"><div class="fx"><div class="t">File sharing (Samba)</div><div class="s">TCP port 445</div><div style="display:flex;align-items:flex-end;justify-content:space-between"><div class="seg" role="group" aria-label="Allow File sharing on"><button class="on" aria-pressed="true">Private</button><button class="off" aria-pressed="false">All networks</button></div><button class="ib" aria-label="Remove File sharing (Samba)"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 5h12M7 5V3h4v2M4.5 5l.8 10h7.4l.8-10" fill="none" stroke="#c5c5c5" stroke-width="1.5" stroke-linejoin="round"/></svg></button></div></div></div>
+<div class="sep"></div>
+<div class="row"><img src="/_blob/362632290cd4740eb37adf0638145213" alt="" style="width:28px;height:28px;margin:4px"><div class="fx"><div class="t">Remote login (SSH)</div><div class="s">TCP port 22</div><div style="display:flex;align-items:flex-end;justify-content:space-between"><div class="seg" role="group" aria-label="Allow Remote login on"><button class="on" aria-pressed="true">Private</button><button class="off" aria-pressed="false">All networks</button></div><button class="ib" aria-label="Remove Remote login (SSH)"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 5h12M7 5V3h4v2M4.5 5l.8 10h7.4l.8-10" fill="none" stroke="#c5c5c5" stroke-width="1.5" stroke-linejoin="round"/></svg></button></div></div></div>
+<div class="sep" style="display:{{sync.done}}"></div>
+<div class="row" style="display:{{sync.row}}"><span class="sy"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="#fff" stroke-width="1.4"/><circle cx="12.3" cy="5.5" r="1.6" fill="#fff"/><circle cx="4.5" cy="11.5" r="1.6" fill="#fff"/><circle cx="5" cy="4.3" r="1.6" fill="#fff"/></svg></span><div class="fx"><div class="t">Syncthing</div><div class="s">TCP port 22000</div><div style="display:flex;align-items:flex-end;justify-content:space-between"><div class="seg" role="group" aria-label="Allow Syncthing on"><button class="on" aria-pressed="true">Private</button><button class="off" aria-pressed="false">All networks</button></div><button class="ib" aria-label="Remove Syncthing"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 5h12M7 5V3h4v2M4.5 5l.8 10h7.4l.8-10" fill="none" stroke="#c5c5c5" stroke-width="1.5" stroke-linejoin="round"/></svg></button></div></div></div>
+</div>
+</section>
+
+<section aria-label="Blocked" style="display:{{show.blocked}};position:absolute;top:140px;left:12px;right:12px">
+<p class="intro">Connections the firewall stopped since this phone started. Nothing going out is ever blocked.</p>
+<button class="pb" style="margin-top:12px;display:flex;align-items:center;gap:8px"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M3 8h7M3 12h4M10.5 10.5l3 3M13.5 10.5l-3 3" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/></svg>Clear the list</button>
+<div class="lbl">Apps that were blocked</div>
+<div class="card"><div class="row"><span class="sy"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="none" stroke="#fff" stroke-width="1.4"/><circle cx="12.3" cy="5.5" r="1.6" fill="#fff"/><circle cx="4.5" cy="11.5" r="1.6" fill="#fff"/><circle cx="5" cy="4.3" r="1.6" fill="#fff"/></svg></span><div class="fx"><div class="t">Syncthing</div><div class="s">TCP port 22000 from 192.168.1.23 on Home Wi-Fi · 4 times · 12 min ago</div></div><button class="pb" onClick="{{allow}}" style="display:{{sync.btn}};background:#8fb4ff;color:#0b1a3a;border-color:#8fb4ff">Allow</button><span class="s" style="display:{{sync.done}};margin-top:10px">Allowed</span></div></div>
+<div class="lbl">Other attempts</div>
+<div class="card"><div class="row"><span class="ic"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="6.5" fill="none" stroke="#c5c5c5" stroke-width="1.6"/><path d="M4.4 13.6l9.2-9.2" stroke="#c5c5c5" stroke-width="1.6"/></svg></span><div class="fx"><div class="t">Port 23</div><div class="s">TCP port 23 from 10.71.4.9 on Mobile data · 2 times · 1 hour ago</div></div></div></div>
+<p class="intro" style="margin-top:12px;font-size:12px;line-height:17px">Nothing on this phone was listening on these ports, so nothing was missed: this is usually a device or a scan looking around the network.</p>
+</section>
+
+<div style="position:absolute;left:0;right:0;bottom:0;height:110px;background:linear-gradient(to bottom,rgba(32,32,32,0),#202020 40%)"></div>
+
+<button aria-label="Add an app or port" style="display:{{show.fab}};position:absolute;right:16px;bottom:100px;width:56px;height:56px;border:none;border-radius:50%;background:linear-gradient(135deg,#3D78D1,#5340D2);box-shadow:0 4px 14px rgba(0,0,0,.45);align-items:center;justify-content:center;cursor:pointer"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+
+<nav aria-label="Firewall pages" style="position:absolute;left:50%;bottom:34px;transform:translateX(-50%);height:52px;padding:4px;box-sizing:border-box;border-radius:26px;background:#2c2c2c;border:1px solid rgba(255,255,255,.1);box-shadow:0 4px 16px rgba(0,0,0,.4);display:flex;gap:2px">
+<button class="tab {{tab.overview.cls}}" onClick="{{tab.overview.pick}}" aria-current="{{tab.overview.cur}}">Overview</button>
+<button class="tab {{tab.networks.cls}}" onClick="{{tab.networks.pick}}" aria-current="{{tab.networks.cur}}">Networks</button>
+<button class="tab {{tab.allowed.cls}}" onClick="{{tab.allowed.pick}}" aria-current="{{tab.allowed.cur}}">Allowed</button>
+<button class="tab {{tab.blocked.cls}}" onClick="{{tab.blocked.pick}}" aria-current="{{tab.blocked.cur}}" aria-label="Blocked, 2 since start-up">Blocked<span style="min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:#e0323b;color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center">2</span></button>
+</nav>
+
+<div style="position:absolute;bottom:9px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(255,255,255,.7)" aria-hidden="true"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { page: 'overview', on: true, home: 'private', mobile: 'public', synced: false };
+  }
+  renderVals() {
+    const st = this.state;
+    const words = { private: 'Private: devices here can find this phone', public: 'Public: nothing here can connect to this phone' };
+    const tab = (id) => {
+      const on = st.page === id;
+      return { cls: on ? 'on' : 'off', cur: on ? 'page' : 'false', pick: () => this.setState({ page: id }) };
+    };
+    const net = (id) => ({
+      words: words[st[id]],
+      pub: st[id] === 'public' ? 'on' : 'off',
+      priv: st[id] === 'private' ? 'on' : 'off',
+      pubP: st[id] === 'public' ? 'true' : 'false',
+      privP: st[id] === 'private' ? 'true' : 'false',
+      setPub: () => this.setState({ [id]: 'public' }),
+      setPriv: () => this.setState({ [id]: 'private' })
+    });
+    const show = (id) => st.page === id ? 'block' : 'none';
+    const allowed = st.synced ? 3 : 2;
+    return {
+      tab: { overview: tab('overview'), networks: tab('networks'), allowed: tab('allowed'), blocked: tab('blocked') },
+      show: { overview: show('overview'), networks: show('networks'), allowed: show('allowed'), blocked: show('blocked'), fab: st.page === 'allowed' ? 'flex' : 'none' },
+      go: { networks: () => this.setState({ page: 'networks' }), blocked: () => this.setState({ page: 'blocked' }) },
+      net: { home: net('home'), mobile: net('mobile') },
+      fw: {
+        on: st.on ? 'true' : 'false',
+        title: st.on ? "You're protected" : 'The firewall is off',
+        summary: st.on ? 'Connections coming in are blocked unless you allow them. ' + allowed + ' apps allowed · 2 blocked since start-up.' : 'Anything on the networks you join can connect to the apps on this phone.',
+        mark: st.on ? '#6ccb5f' : '#fcb758',
+        markBg: st.on ? 'rgba(108,203,95,.16)' : 'rgba(252,183,88,.16)',
+        tick: st.on ? 'inline' : 'none',
+        swBg: st.on ? '#8fb4ff' : 'transparent',
+        swBorder: st.on ? '#8fb4ff' : 'rgba(255,255,255,.5)',
+        knob: st.on ? '#0b1a3a' : '#c5c5c5',
+        x: st.on ? '20px' : '2px',
+        toggle: () => this.setState({ on: !st.on })
+      },
+      sync: { btn: st.synced ? 'none' : 'block', done: st.synced ? 'block' : 'none', row: st.synced ? 'flex' : 'none' },
+      allow: () => this.setState({ synced: true })
+    };
+  }
+}
+</script>
+</body>
+</html>

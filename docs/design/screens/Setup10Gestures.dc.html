@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS phone: first start, Four things to know</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1b1b1b;text-decoration:none}
+.card{background:#fff;border:1px solid rgba(0,0,0,.06);border-radius:12px;overflow:hidden}
+.pri{position:absolute;left:24px;right:24px;bottom:34px;height:52px;border-radius:26px;background:#3d6fd6;color:#fff;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center}
+.skip{position:absolute;left:50%;bottom:98px;transform:translateX(-50%);height:44px;padding:0 20px;display:flex;align-items:center;white-space:nowrap;color:#2c5cd0;font-size:15px;font-weight:600}
+.dt{width:44px;height:44px;border:none;background:transparent;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;font-family:Inter,sans-serif;color:#1b1b1b;background:#f3f3f3">
+
+<div style="position:absolute;top:0;left:0;right:0;height:120px;overflow:hidden" aria-hidden="true">
+<img src="/_blob/fb2ad14a7c7b8b96f3214e577dc97019" alt="" style="position:absolute;left:-60px;top:-60px;width:510px;height:964px;object-fit:cover;filter:blur(40px) saturate(1.3)">
+<div style="position:absolute;inset:0;background:linear-gradient(to bottom,rgba(243,243,243,0),#f3f3f3)"></div>
+</div>
+
+<div style="position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;box-sizing:border-box;font-size:14px;font-weight:600">
+<span>10:24</span>
+<div style="position:absolute;left:50%;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#0b0b0b"></div>
+<div style="display:flex;align-items:center;gap:6px">
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h2v-2H2zM6 13h2V8H6zM10 13h2V5h-2zM14 13h1V2h-1z" fill="#1b1b1b"/></svg>
+<svg width="17" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#1b1b1b" stroke-width="1.7" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#1b1b1b"/></svg>
+<svg width="24" height="14" viewBox="0 0 24 14" aria-hidden="true"><rect x="1" y="1.5" width="19" height="11" rx="3" fill="none" stroke="#1b1b1b" stroke-width="1.4"/><rect x="3" y="3.5" width="12.5" height="7" rx="1.5" fill="#1b1b1b"/><rect x="21" y="5" width="2" height="4" rx="1" fill="#1b1b1b"/></svg>
+<span style="font-weight:500">82%</span>
+</div>
+</div>
+
+<div role="progressbar" aria-label="Step 10 of 10" aria-valuemin="1" aria-valuemax="10" aria-valuenow="10" style="position:absolute;top:44px;left:20px;right:20px;display:flex;gap:4px"><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span></div>
+
+<a href="Setup9Updates.dc.html" aria-label="Back to Stay safe and backed up" style="position:absolute;left:16px;top:56px;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.72);border:1px solid rgba(0,0,0,.06);box-sizing:border-box;display:flex;align-items:center;justify-content:center;z-index:2"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10H4M9 4.5L3.5 10 9 15.5" fill="none" stroke="#1b1b1b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+
+<div style="position:absolute;top:112px;left:24px;right:24px">
+<h1 style="margin:0;font-size:28px;font-weight:700;line-height:1.15;color:#1b1b1b">Four things to know</h1>
+<p style="margin:8px 0 0;font-size:15px;line-height:21px;color:#4a4a4a">KiteOS moves with a few swipes. Tap a card to see the next.</p>
+</div>
+
+<button onClick="{{next}}" style="position:absolute;top:206px;left:24px;right:24px;height:392px;padding:0;border:1px solid rgba(0,0,0,.06);border-radius:12px;background:#fff;overflow:hidden;font:inherit;color:#1b1b1b;text-align:left;cursor:pointer">
+<span style="position:absolute;top:0;left:0;right:0;height:232px;background:#eef2fb;display:flex;align-items:center;justify-content:center"><svg width="160" height="220" viewBox="0 0 160 220" aria-hidden="true" style="display:{{show.s1}}"><rect x="34" y="6" width="92" height="200" rx="16" fill="#fff" stroke="#1b1b1b" stroke-opacity=".55" stroke-width="2"/><circle cx="80" cy="17" r="2.5" fill="#1b1b1b" fill-opacity=".55"/><path d="M68 197h24" stroke="#1b1b1b" stroke-opacity=".35" stroke-width="2.4" stroke-linecap="round"/><rect x="40" y="92" width="80" height="102" rx="9" fill="#3d6fd6" fill-opacity=".1"/><rect x="49" y="102" width="14" height="14" rx="4" fill="#3d6fd6" fill-opacity=".3"/><rect x="73" y="102" width="14" height="14" rx="4" fill="#3d6fd6" fill-opacity=".3"/><rect x="97" y="102" width="14" height="14" rx="4" fill="#3d6fd6" fill-opacity=".3"/><rect x="49" y="122" width="14" height="14" rx="4" fill="#3d6fd6" fill-opacity=".3"/><rect x="73" y="122" width="14" height="14" rx="4" fill="#3d6fd6" fill-opacity=".3"/><rect x="97" y="122" width="14" height="14" rx="4" fill="#3d6fd6" fill-opacity=".3"/><circle cx="80" cy="212" r="6" fill="#3d6fd6" fill-opacity=".3"/><path d="M80 212V150M71 159l9-9 9 9" fill="none" stroke="#3d6fd6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><svg width="160" height="220" viewBox="0 0 160 220" aria-hidden="true" style="display:{{show.s2}}"><rect x="34" y="6" width="92" height="200" rx="16" fill="#fff" stroke="#1b1b1b" stroke-opacity=".55" stroke-width="2"/><circle cx="80" cy="17" r="2.5" fill="#1b1b1b" fill-opacity=".55"/><path d="M68 197h24" stroke="#1b1b1b" stroke-opacity=".35" stroke-width="2.4" stroke-linecap="round"/><rect x="44" y="46" width="22" height="48" rx="4" fill="#3d6fd6" fill-opacity=".12" stroke="#3d6fd6" stroke-opacity=".45" stroke-width="1.4"/><rect x="69" y="46" width="22" height="48" rx="4" fill="#3d6fd6" fill-opacity=".12" stroke="#3d6fd6" stroke-opacity=".45" stroke-width="1.4"/><rect x="94" y="46" width="22" height="48" rx="4" fill="#3d6fd6" fill-opacity=".12" stroke="#3d6fd6" stroke-opacity=".45" stroke-width="1.4"/><path d="M80 212V140" fill="none" stroke="#3d6fd6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="80" cy="132" r="7" fill="#3d6fd6"/><circle cx="80" cy="132" r="13" fill="none" stroke="#3d6fd6" stroke-opacity=".5" stroke-width="1.6"/><circle cx="80" cy="132" r="19" fill="none" stroke="#3d6fd6" stroke-opacity=".25" stroke-width="1.6"/></svg><svg width="160" height="220" viewBox="0 0 160 220" aria-hidden="true" style="display:{{show.s3}}"><rect x="34" y="6" width="92" height="200" rx="16" fill="#fff" stroke="#1b1b1b" stroke-opacity=".55" stroke-width="2"/><circle cx="80" cy="17" r="2.5" fill="#1b1b1b" fill-opacity=".55"/><path d="M68 197h24" stroke="#1b1b1b" stroke-opacity=".35" stroke-width="2.4" stroke-linecap="round"/><rect x="46" y="40" width="68" height="6" rx="3" fill="#1b1b1b" fill-opacity=".1"/><rect x="46" y="54" width="50" height="6" rx="3" fill="#1b1b1b" fill-opacity=".1"/><rect x="46" y="68" width="60" height="6" rx="3" fill="#1b1b1b" fill-opacity=".1"/><rect x="46" y="150" width="56" height="6" rx="3" fill="#1b1b1b" fill-opacity=".1"/><rect x="46" y="164" width="44" height="6" rx="3" fill="#1b1b1b" fill-opacity=".1"/><path d="M20 110H60M52 102l8 8-8 8" fill="none" stroke="#3d6fd6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M140 110H100M108 102l-8 8 8 8" fill="none" stroke="#3d6fd6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg><svg width="160" height="220" viewBox="0 0 160 220" aria-hidden="true" style="display:{{show.s4}}"><rect x="34" y="6" width="92" height="200" rx="16" fill="#fff" stroke="#1b1b1b" stroke-opacity=".55" stroke-width="2"/><circle cx="80" cy="17" r="2.5" fill="#1b1b1b" fill-opacity=".55"/><path d="M68 197h24" stroke="#1b1b1b" stroke-opacity=".35" stroke-width="2.4" stroke-linecap="round"/><rect x="40" y="24" width="38" height="78" rx="7" fill="#3d6fd6" fill-opacity=".12"/><rect x="82" y="24" width="38" height="78" rx="7" fill="#3d6fd6" fill-opacity=".22"/><rect x="45" y="34" width="28" height="12" rx="3" fill="#fff"/><rect x="45" y="50" width="28" height="12" rx="3" fill="#fff"/><rect x="45" y="66" width="28" height="12" rx="3" fill="#fff"/><rect x="88" y="34" width="12" height="12" rx="3" fill="#3d6fd6" fill-opacity=".45"/><rect x="104" y="34" width="12" height="12" rx="3" fill="#3d6fd6" fill-opacity=".45"/><rect x="88" y="50" width="12" height="12" rx="3" fill="#3d6fd6" fill-opacity=".45"/><rect x="104" y="50" width="12" height="12" rx="3" fill="#3d6fd6" fill-opacity=".45"/><path d="M59 2V84M51 76l8 8 8-8" fill="none" stroke="#3d6fd6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M101 2V84M93 76l8 8 8-8" fill="none" stroke="#3d6fd6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+<span aria-live="polite" style="position:absolute;top:250px;left:20px;right:20px">
+<span style="display:block;font-size:18px;line-height:24px;font-weight:600">{{title}}</span>
+<span style="display:block;margin-top:6px;font-size:14px;line-height:20px;color:#4a4a4a">{{text}}</span>
+</span>
+<span style="position:absolute;right:18px;bottom:14px;display:flex;align-items:center;gap:4px;font-size:14px;font-weight:600;color:#2c5cd0">{{nextText}}<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" fill="none" stroke="#2c5cd0" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+</button>
+
+<div role="group" aria-label="Tips" style="position:absolute;top:614px;left:50%;margin-left:-88px;width:176px;height:44px;display:flex;border-radius:22px;background:#fff;border:1px solid rgba(0,0,0,.06);box-sizing:border-box"><button class="dt" onClick="{{t1.go}}" aria-label="Tip 1 of 4" aria-current="{{t1.cur}}"><span style="width:{{t1.w}}px;height:8px;border-radius:4px;background:{{t1.bg}}"></span></button><button class="dt" onClick="{{t2.go}}" aria-label="Tip 2 of 4" aria-current="{{t2.cur}}"><span style="width:{{t2.w}}px;height:8px;border-radius:4px;background:{{t2.bg}}"></span></button><button class="dt" onClick="{{t3.go}}" aria-label="Tip 3 of 4" aria-current="{{t3.cur}}"><span style="width:{{t3.w}}px;height:8px;border-radius:4px;background:{{t3.bg}}"></span></button><button class="dt" onClick="{{t4.go}}" aria-label="Tip 4 of 4" aria-current="{{t4.cur}}"><span style="width:{{t4.w}}px;height:8px;border-radius:4px;background:{{t4.bg}}"></span></button></div>
+
+<a href="Main.dc.html" class="pri">Start using KiteOS</a>
+<div style="position:absolute;bottom:9px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(27,27,27,.55)" aria-hidden="true"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { i: 1 };
+  }
+  renderVals() {
+    const i = this.state.i;
+    const tips = {
+      1: ['Open Start', 'Swipe up from the bottom edge to see all your apps and search.'],
+      2: ['See your open apps', 'Swipe up and hold for a moment. Task view shows the apps you have open or paused.'],
+      3: ['Go back', 'Swipe in from the left or right edge, anywhere along the side.'],
+      4: ['Notifications and Quick settings', 'Pull down from the top on the left for notifications, on the right for Quick settings.']
+    };
+    const show = {};
+    const vals = {};
+    for (let k = 1; k <= 4; k++) {
+      show['s' + k] = k === i ? 'block' : 'none';
+      const n = k;
+      vals['t' + k] = { cur: k === i ? 'step' : 'false', w: k === i ? 20 : 8, bg: k === i ? '#3d6fd6' : 'rgba(0,0,0,.2)', go: () => this.setState({ i: n }) };
+    }
+    return Object.assign(vals, {
+      show: show,
+      title: tips[i][0],
+      text: tips[i][1],
+      nextText: i < 4 ? 'Next tip' : 'From the start',
+      next: () => this.setState({ i: i < 4 ? i + 1 : 1 })
+    });
+  }
+}
+</script>
+</body>
+</html>

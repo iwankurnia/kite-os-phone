@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS phone: Terminal</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.ib{width:44px;height:44px;border:none;border-radius:50%;background:transparent;display:flex;align-items:center;justify-content:center;flex:none;padding:0;color:#fff}
+.k{flex:1;min-width:0;height:44px;border:none;border-radius:8px;background:#323232;color:#fff;font:inherit;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;padding:0}
+svg.i{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.p{color:#98c379;font-weight:700}.d{color:#61afef;font-weight:700}.m{color:#5c6370}.r{color:#e06c75}.y{color:#e5c07b}.c{color:#56b6c2}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;font-family:Inter,sans-serif;color:#fff;background:#1c1f26">
+
+<div style="position:absolute;top:0;left:0;right:0;height:88px;overflow:hidden;border-bottom:1px solid rgba(255,255,255,.08)">
+<img src="/_blob/08b2b0c2de644dfc1aaac87e19edcdf4" alt="" style="position:absolute;left:-60px;top:-60px;width:510px;height:964px;object-fit:cover;filter:blur(40px) saturate(1.3)">
+<div style="position:absolute;inset:0;background:rgba(32,32,32,.88)"></div>
+</div>
+
+<div style="position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;box-sizing:border-box;font-size:14px;font-weight:600">
+<span>10:24</span>
+<div style="position:absolute;left:50%;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#000"></div>
+<div style="display:flex;align-items:center;gap:6px">
+<svg width="17" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#fff"/></svg>
+<span style="font-weight:500">82%</span>
+</div>
+</div>
+
+<div role="tablist" aria-label="Terminal tabs" style="position:absolute;top:40px;left:8px;right:6px;height:44px;display:flex;align-items:center;gap:8px">
+<div role="tab" aria-selected="true" style="height:44px;flex:0 1 150px;min-width:0;padding:0 0 0 12px;box-sizing:border-box;border-radius:10px;background:#2c2c2c;border:1px solid rgba(255,255,255,.1);display:flex;align-items:center;gap:4px;font-size:13px;font-weight:600"><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">garden-log</span><button class="ib" aria-label="Close garden-log"><svg class="i" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button></div>
+<a href="#" role="tab" aria-selected="false" aria-label="Home folder" style="height:44px;flex:0 1 100px;min-width:0;padding:0 14px;box-sizing:border-box;border-radius:10px;color:#c5c5c5;text-decoration:none;display:flex;align-items:center;font-size:13px;font-weight:500">~</a>
+<span style="flex:1"></span>
+<button class="ib" aria-label="New tab"><svg class="i" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 3.5v11M3.5 9h11"/></svg></button>
+<button class="ib" aria-label="Preferences"><svg class="i" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4.5h12M3 9h12M3 13.5h12"/></svg></button>
+</div>
+
+<div role="log" aria-label="Terminal" style="position:absolute;top:96px;left:0;right:0;bottom:96px;padding:0 12px;overflow:hidden;font-family:'JetBrains Mono',ui-monospace,'DejaVu Sans Mono',monospace;font-size:12.5px;line-height:18px;color:#e6e9ee;white-space:pre-wrap;word-break:break-all"><div><span class="p">sam@kite</span>:<span class="d">~</span>$ kite-update --check</div><div>Updates in KiteOS 2.6.4:</div><div>  kite-shell       2.1.69 -&gt; 2.1.70</div><div>  kite-system      1.5.14 -&gt; 1.5.15</div><div><span class="p">sam@kite</span>:<span class="d">~</span>$ df -h /</div><div>Filesystem      Size  Used Avail Use% Mounted on</div><div>/dev/sda2       118G   38G   74G  34% /</div><div><span class="p">sam@kite</span>:<span class="d">~</span>$ cd Projects/garden-log</div><div><span class="p">sam@kite</span>:<span class="d">~/Projects/garden-log</span>$ git status -sb</div><div>## <span class="p" style="font-weight:400">main</span>...<span class="r">origin/main</span> [ahead <span class="r">1</span>]</div><div> <span class="r">M</span> notes.md</div><div><span class="r">??</span> photos/</div><div><span class="p">sam@kite</span>:<span class="d">~/Projects/garden-log</span>$ git push</div><div>Enumerating objects: 5, done.</div><div>Writing objects: 100% (3/3), 412 bytes, done.</div><div>To codeberg.org:sam/garden-log.git</div><div>   4e1c9a2..b7d03f5  main -&gt; main</div><div><span class="p">sam@kite</span>:<span class="d">~/Projects/garden-log</span>$ <span style="display:inline-block;width:8px;height:15px;background:#8ab4f8;vertical-align:-3px"></span></div></div>
+
+<div role="toolbar" aria-label="Extra keys" style="position:absolute;left:0;right:0;bottom:32px;height:56px;padding:6px 16px;box-sizing:border-box;background:#202020;border-top:1px solid rgba(255,255,255,.08);display:flex;gap:6px">
+<button class="k" aria-label="Escape">Esc</button>
+<button class="k" aria-label="Tab">Tab</button>
+<button class="k" aria-pressed="{{ctrlOn}}" onClick="{{ctrl}}" style="background:{{ctrlBg}};color:{{ctrlFg}}">Ctrl</button>
+<button class="k" aria-pressed="{{altOn}}" onClick="{{alt}}" style="background:{{altBg}};color:{{altFg}}">Alt</button>
+<button class="k" aria-label="Left"><svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5"/></svg></button>
+<button class="k" aria-label="Up"><svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 10L8 5.5l4.5 4.5"/></svg></button>
+<button class="k" aria-label="Down"><svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 6L8 10.5 12.5 6"/></svg></button>
+<button class="k" aria-label="Right"><svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>
+</div>
+<div style="position:absolute;left:0;right:0;bottom:0;height:32px;background:#202020"></div>
+
+<div style="position:absolute;bottom:9px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(255,255,255,.7)" aria-hidden="true"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { ctrl: false, alt: false };
+  }
+  renderVals() {
+    const s = this.state;
+    const key = (k) => ({ on: String(s[k]), bg: s[k] ? '#8fb4ff' : '#323232', fg: s[k] ? '#0b1a3a' : '#fff', flip: () => this.setState({ [k]: !this.state[k] }) });
+    const c = key('ctrl'), a = key('alt');
+    return { ctrlOn: c.on, ctrlBg: c.bg, ctrlFg: c.fg, ctrl: c.flip, altOn: a.on, altBg: a.bg, altFg: a.fg, alt: a.flip };
+  }
+}
+</script>
+</body>
+</html>

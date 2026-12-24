@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS phone: Notification shade</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#2c5cd0;text-decoration:none}a:hover{color:#1d47ad}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;font-family:Inter,sans-serif;color:#1b1b1b;background:#c9d6e6">
+<img src="/_blob/fb2ad14a7c7b8b96f3214e577dc97019" alt="" style="position:absolute;inset:-60px;width:510px;height:964px;object-fit:cover;filter:blur(40px) saturate(1.3) brightness(.84)">
+<div style="position:absolute;inset:0;background:rgba(230,236,245,.45)"></div>
+
+<div style="position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;box-sizing:border-box;font-size:14px;font-weight:600">
+<div style="display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:14px;background:rgba(255,255,255,.55)">
+<span>10:24</span>
+<img src="/_blob/126009b73a3d07d7716ffa8afcaf4407" alt="" style="width:16px;height:16px">
+<img src="/_blob/b985162c16d0587ab8ddd74640d75715" alt="" style="width:16px;height:16px">
+<img src="/_blob/7f79da77e6fbf66bfbd843f7950948ee" alt="" style="width:16px;height:16px">
+</div>
+<div style="position:absolute;left:50%;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#0b0b0b"></div>
+<div style="display:flex;align-items:center;gap:6px;padding-right:6px">
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h2v-2H2zM6 13h2V8H6zM10 13h2V5h-2zM14 13h1V2h-1z" fill="#1b1b1b"/></svg>
+<svg width="17" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#1b1b1b" stroke-width="1.7" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#1b1b1b"/></svg>
+<span style="font-weight:500">82%</span>
+</div>
+</div>
+
+<div style="position:absolute;top:56px;left:24px;right:24px">
+<div style="font-size:60px;font-weight:200;line-height:1;letter-spacing:-1.5px">10:24</div>
+<div style="font-size:15px;font-weight:500;margin-top:6px;color:#2a2a2a">Sunday 20 December</div>
+</div>
+
+<div style="position:absolute;top:150px;left:12px;right:12px;display:flex;flex-direction:column;gap:8px">
+<div style="background:rgba(255,255,255,.9);border:1px solid rgba(255,255,255,.9);border-radius:16px;padding:12px 14px 14px">
+<div style="display:flex;justify-content:space-between;align-items:center">
+<span style="font-size:14px;font-weight:600">December 2026</span>
+<button aria-label="Show the month" style="width:32px;height:32px;border:none;border-radius:8px;background:rgba(0,0,0,.05);display:flex;align-items:center;justify-content:center"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="#1b1b1b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+</div>
+<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center;margin-top:8px;font-size:11px;color:#5d5d5d">
+<span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+</div>
+<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));justify-items:center;margin-top:6px;font-size:14px">
+<span style="width:34px;height:34px;display:flex;flex-direction:column;align-items:center;justify-content:center">14<i style="width:4px;height:4px;border-radius:50%;background:#3d6fd6"></i></span>
+<span style="width:34px;height:34px;display:flex;align-items:center;justify-content:center">15</span>
+<span style="width:34px;height:34px;display:flex;flex-direction:column;align-items:center;justify-content:center">16<i style="width:4px;height:4px;border-radius:50%;background:#3d6fd6"></i></span>
+<span style="width:34px;height:34px;display:flex;align-items:center;justify-content:center">17</span>
+<span style="width:34px;height:34px;display:flex;align-items:center;justify-content:center">18</span>
+<span style="width:34px;height:34px;display:flex;align-items:center;justify-content:center">19</span>
+<span style="width:34px;height:34px;border-radius:50%;background:#3d6fd6;color:#fff;font-weight:600;display:flex;align-items:center;justify-content:center">20</span>
+</div>
+<div style="display:flex;align-items:center;gap:10px;margin-top:10px;padding:8px 10px;border-radius:10px;background:rgba(61,111,214,.08)">
+<span style="width:3px;align-self:stretch;border-radius:2px;background:#3d6fd6"></span>
+<div style="font-size:13px"><div style="font-weight:600">Team sync</div><div style="color:#5d5d5d">13:00 – 13:30</div></div>
+</div>
+</div>
+
+<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 6px 0">
+<span style="font-size:13px;font-weight:600;color:#2a2a2a">Notifications</span>
+<button style="height:32px;padding:0 12px;border:none;border-radius:16px;background:rgba(255,255,255,.7);font:inherit;font-size:13px;font-weight:500;color:#1b1b1b">Clear all</button>
+</div>
+
+<div style="background:rgba(255,255,255,.9);border-radius:16px;padding:10px 8px 6px 14px">
+<div style="font-size:12px;font-weight:600;color:#4a4a4a">Running in the background</div>
+<div style="display:flex;align-items:center;gap:12px;height:48px"><img src="/_blob/7274d29181a6312b0f50c2f7493d3a40" alt="" style="width:24px;height:24px"><div style="flex:1;min-width:0;font-size:13px"><div style="font-weight:600">Music</div><div style="color:#4a4a4a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Playing Paper Sky</div></div><button style="height:44px;padding:0 14px;border:none;border-radius:8px;background:rgba(0,0,0,.05);font:inherit;font-size:13px;font-weight:600;color:#1b1b1b">Stop</button></div>
+<div style="display:flex;align-items:center;gap:12px;height:48px"><img src="/_blob/becf02b9cb149affdbb892c6d616febb" alt="" style="width:24px;height:24px"><div style="flex:1;min-width:0;font-size:13px"><div style="font-weight:600">Telegram</div><div style="color:#4a4a4a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Set to always run</div></div><button style="height:44px;padding:0 14px;border:none;border-radius:8px;background:rgba(0,0,0,.05);font:inherit;font-size:13px;font-weight:600;color:#1b1b1b">Stop</button></div>
+</div>
+
+<div style="background:rgba(255,255,255,.9);border-radius:16px;padding:12px 14px;display:flex;gap:12px">
+<img src="/_blob/126009b73a3d07d7716ffa8afcaf4407" alt="" style="width:28px;height:28px;flex:none">
+<div style="flex:1;min-width:0">
+<div style="display:flex;justify-content:space-between;font-size:12px;color:#5d5d5d"><span>WhatsApp · Rina</span><span>now</span></div>
+<div style="font-size:14px;margin-top:3px">Are we still on for lunch? I can be there by half twelve.</div>
+<div style="display:flex;gap:8px;margin-top:10px">
+<button style="height:32px;padding:0 14px;border:none;border-radius:8px;background:rgba(61,111,214,.12);font:inherit;font-size:13px;font-weight:600;color:#2c5cd0">Reply</button>
+<button style="height:32px;padding:0 14px;border:none;border-radius:8px;background:rgba(0,0,0,.05);font:inherit;font-size:13px;font-weight:500;color:#1b1b1b">Mark as read</button>
+</div>
+</div>
+</div>
+
+
+<div style="background:rgba(255,255,255,.9);border-radius:16px;padding:12px 14px;display:flex;gap:12px">
+<img src="/_blob/005e75762cc9dd63c92d49f92e868c10" alt="" style="width:28px;height:28px;flex:none">
+<div style="flex:1;min-width:0">
+<div style="display:flex;justify-content:space-between;font-size:12px;color:#5d5d5d"><span>KiteOS</span><span>1 h</span></div>
+<div style="font-size:14px;font-weight:600;margin-top:3px">Updates are ready</div>
+<div style="font-size:13px;color:#4a4a4a">Security updates go in the next time the phone restarts.</div>
+</div>
+</div>
+</div>
+
+<div style="position:absolute;bottom:9px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(27,27,27,.55)" aria-hidden="true"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
