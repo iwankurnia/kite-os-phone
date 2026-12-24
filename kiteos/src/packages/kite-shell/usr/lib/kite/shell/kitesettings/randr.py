@@ -19,9 +19,10 @@ from . import util
 
 TRANSFORMS = (("normal", "Landscape"), ("90", "Portrait (turned right)"),
               ("180", "Landscape (upside down)"), ("270", "Portrait (turned left)"))
-SCALES = (1.0, 1.25, 1.5, 1.75, 2.0)
+SCALES = (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0)
 SIDES = ("right", "left", "above", "below")     # where the second screen is beside the first
 MIN_LOGICAL_WIDTH = 800           # a scale that leaves less than this is not offered
+MIN_LOGICAL_WIDTH_UPRIGHT = 360   # the same for a screen taller than wide (a phone's)
 
 
 def _output(name):
@@ -187,7 +188,8 @@ def scale_label(scale):
 
 def scale_choices(width, height=0):
     """The scales worth offering for a screen of this many pixels."""
-    choices = [s for s in SCALES if width / s >= MIN_LOGICAL_WIDTH]
+    least = MIN_LOGICAL_WIDTH_UPRIGHT if 0 < width < height else MIN_LOGICAL_WIDTH
+    choices = [s for s in SCALES if width / s >= least]
     return choices or [1.0]
 
 
