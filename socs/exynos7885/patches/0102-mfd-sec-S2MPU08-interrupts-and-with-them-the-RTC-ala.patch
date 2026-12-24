@@ -8,9 +8,9 @@ the S2MPS14 without its ID register and clear on reading (s2mpu08_irq.c of
 Samsung's kernel); the block at SPEEDY device 0 gates them.
 ---
  drivers/mfd/sec-common.c            |  2 +-
- drivers/mfd/sec-irq.c               | 47 ++++++++++++++++++++++++++++-
+ drivers/mfd/sec-irq.c               | 52 +++++++++++++++++++++++++++--
  include/linux/mfd/samsung/s2mpu08.h |  8 +++++
- 3 files changed, 55 insertions(+), 2 deletions(-)
+ 3 files changed, 59 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/mfd/sec-common.c b/drivers/mfd/sec-common.c
 index 6eedef6..fc21d49 100644
@@ -26,7 +26,7 @@ index 6eedef6..fc21d49 100644
  
  static const struct resource s2mu005_muic_resources[] = {
 diff --git a/drivers/mfd/sec-irq.c b/drivers/mfd/sec-irq.c
-index b459e74..13ec407 100644
+index b459e74..6843a8c 100644
 --- a/drivers/mfd/sec-irq.c
 +++ b/drivers/mfd/sec-irq.c
 @@ -6,6 +6,7 @@
@@ -105,7 +105,17 @@ index b459e74..13ec407 100644
  	case S2MPA01:
  		sec_irq_chip = &s2mps14_irq_chip;
  		break;
-@@ -534,5 +572,12 @@ struct regmap_irq_chip_data *sec_irq_init(struct sec_pmic_dev *sec_pmic)
+@@ -528,11 +566,21 @@ struct regmap_irq_chip_data *sec_irq_init(struct sec_pmic_dev *sec_pmic)
+ 	}
+ 
+ 	ret = devm_regmap_add_irq_chip(sec_pmic->dev, sec_pmic->regmap_pmic,
+-				       sec_pmic->irq, IRQF_ONESHOT,
++				       sec_pmic->irq,
++				       /* the codec's headset jack is on the same line */
++				       sec_pmic->device_type == S2MPU08 ?
++				       IRQF_ONESHOT | IRQF_SHARED : IRQF_ONESHOT,
+ 				       0, sec_irq_chip, &sec_irq_chip_data);
+ 	if (ret)
  		return dev_err_ptr_probe(sec_pmic->dev, ret, "Failed to add %s IRQ chip\n",
  					 sec_irq_chip->name);
  
