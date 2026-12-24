@@ -11,9 +11,10 @@ gi.require_version("Gtk", "3.0")
 import kiteui  # noqa: E402
 from gi.repository import Gdk, GLib, GObject, Gtk, Pango  # noqa: E402
 
-from . import curves, metrics  # noqa: E402
+from . import curves, glass, metrics  # noqa: E402
 from .haptics import haptic  # noqa: E402
 from .metrics import animate, text_scale  # noqa: E402
+from .touch import claim  # noqa: E402
 
 add_class = kiteui.add_class
 _DesktopCard = kiteui.Card              # the laptop's, before adapt.py puts ours in its place
@@ -34,30 +35,118 @@ def icon_image(icon, size=24):
 
 
 class Label(Gtk.Label):
-    """Words that wrap to LINES lines and then end with "…"."""
+    """Words that wrap to LINES lines and then end with "…". USE is what they
+    are, and gives size, weight, colour and line height (metrics.WORDS):
+    "title", "number", "head", "body", "value", "tab", "second", "section",
+    "hint"."""
 
-    def __init__(self, text="", *classes, lines=1, xalign=0.0):
+    def __init__(self, text="", *classes, lines=1, xalign=0.0, use="body"):
         super().__init__(label=text or "", xalign=xalign)
         self.set_ellipsize(Pango.EllipsizeMode.END)
         if lines > 1:
             self.set_line_wrap(True)
             self.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
             self.set_lines(lines)
-        add_class(self, *classes)
+        add_class(self, "km-t-" + use, *classes)
+        self.set_attributes(line_height(use))
 
 
-def Space(height):                      # noqa: N802  (used like a widget)
+_lines = {}
+
+
+def line_height(use):
+    """The attributes that give words of USE their line: half of the room
+    more above, half below, so the words stay in the middle."""
+    if use not in _lines:
+        px, line = metrics.WORDS[use]
+        attrs = Pango.AttrList()
+        attrs.insert(Pango.attr_line_height_new(line / (px * metrics.FONT_LINE)))
+        _lines[use] = attrs
+    return _lines[use]
+
+
+def Number(text="", *classes):          # noqa: N802
+    """The one big number of a page: a clock, a timer, an amount. Its figures
+    are all of one width, so nothing jumps when it counts."""
+    return Label(text, *classes, use="number", xalign=0.5)
+
+
+_ink = {}
+
+
+def ink(name, size=metrics.ICON):
+    """The empty room round what is drawn in the symbol NAME at SIZE px: (left,
+    top, right, bottom). Symbols are lined up by what the eye sees, and three
+    dots are far narrower than their box."""
+    key = (name, size)
+    if key not in _ink:
+        _ink[key] = (0, 0, 0, 0)
+        info = Gtk.IconTheme.get_default().lookup_icon_for_scale(name, size, 2, Gtk.IconLookupFlags.FORCE_SIZE)
+        try:
+            pixbuf = info.load_icon() if info is not None else None
+        except GLib.Error:
+            pixbuf = None
+        if pixbuf is not None and pixbuf.get_has_alpha():
+            w, h, stride, data = pixbuf.get_width(), pixbuf.get_height(), pixbuf.get_rowstride(), pixbuf.get_pixels()
+            rows = [max(data[y * stride + 3:y * stride + w * 4:4]) > 60 for y in range(h)]
+            columns = [any(data[y * stride + x * 4 + 3] > 60 for y in range(h) if rows[y]) for x in range(w)]
+            if any(rows):
+                part = size / float(w)
+                _ink[key] = (columns.index(True) * part, rows.index(True) * part, columns[::-1].index(True) * part,
+                             rows[::-1].index(True) * part)
+    return _ink[key]
+
+
+class Column(Gtk.Box):
+    """Widgets one under the other with the grid's distances: 8 under a
+    section's name, 24 above one, 12 between cards; 16 to both edges (MARGIN),
+    except for what runs out at the side (Chips)."""
+
+    def __init__(self, *children, margin=metrics.MARGIN):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.margin, self.last = margin, None
+        self.put(*children)
+
+    def put(self, *children, expand=False):
+        for child in children:
+            section = isinstance(child, _SectionName)
+            if self.last is None:
+                above = 0
+            elif isinstance(self.last, _SectionName):
+                above = metrics.SMALL
+            elif section:
+                above = metrics.WIDE
+            else:                               # a field has its name over it: more room round it than in it
+                above = metrics.MARGIN if isinstance(child, Field) or isinstance(self.last, Field) else metrics.GAP
+            child.set_margin_top(child.get_margin_top() + above)
+            if not getattr(child, "kite_bleeds", False):
+                child.set_margin_start(child.get_margin_start() + self.margin)
+                child.set_margin_end(child.get_margin_end() + self.margin)
+            self.pack_start(child, expand, expand, 0)
+            self.last = child
+        return self
+
+    def clear(self):
+        for child in self.get_children():
+            child.destroy()
+        self.last = None
+
+
+def Panel(child):                       # noqa: N802
+    """A card round one widget that is no list of rows."""
     box = Gtk.Box()
-    box.set_size_request(-1, height)
+    add_class(box, "kite-card", "km-panel")
+    box.pack_start(child, True, True, 0)
     return box
 
 
-def pill_text(label, px=14):
-    """The words of a tab: PX at the ordinary text size, growing with it to
-    130 % and no further (the audit's decision: the pill keeps its size)."""
-    scale = min(text_scale(), metrics.CUT_SCALE)
+def pill_text(label, use="tab"):
+    """The words of a tab: they grow with the text size to 130 % and no
+    further (the audit's decision: the pill keeps its size)."""
+    px, line = metrics.WORDS[use]
     attrs = Pango.AttrList()
-    attrs.insert(Pango.attr_size_new_absolute(int(px * scale * Pango.SCALE)))
+    attrs.insert(Pango.attr_size_new_absolute(int(px * min(text_scale(), metrics.CUT_SCALE) * Pango.SCALE)))
+    attrs.insert(Pango.attr_line_height_new(line / (px * metrics.FONT_LINE)))
     label.set_attributes(attrs)
     return label
 
@@ -70,7 +159,7 @@ def on_long_press(widget, callback):
     gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
 
     def pressed(g, _x, _y):
-        g.set_state(Gtk.EventSequenceState.CLAIMED)
+        claim(g)
         haptic("long-press")
         callback()
     gesture.connect("pressed", pressed)
@@ -129,6 +218,8 @@ class _Slide(Gtk.Container):
         if offset != self.offset:
             self.offset = offset
             self.back.set_child_visible(offset != 0)
+            ctx = self.front.get_style_context()
+            (ctx.add_class if offset else ctx.remove_class)("km-moving")
             self.queue_allocate()
 
     def do_size_allocate(self, allocation):
@@ -143,9 +234,23 @@ class _Slide(Gtk.Container):
             self.front.size_allocate(rect)
         self.queue_draw()
 
+    def _outline(self, cr, width, height, radius=11):
+        """The row's part of its card: round where the card is."""
+        row = self.get_ancestor(Gtk.ListBoxRow)
+        rows = [r for r in row.get_parent().get_children() if r.get_visible()] if row is not None and \
+            row.get_parent() is not None else [row]
+        top = radius if row is rows[0] else 0
+        foot = radius if row is rows[-1] else 0
+        cr.new_sub_path()
+        cr.arc(top, top, top, 3.1416, 4.7124)
+        cr.arc(width - top, top, top, 4.7124, 6.2832)
+        cr.arc(width - foot, height - foot, foot, 0, 1.5708)
+        cr.arc(foot, height - foot, foot, 1.5708, 3.1416)
+        cr.close_path()
+
     def do_draw(self, cr):
         cr.save()
-        cr.rectangle(0, 0, self.get_allocated_width(), self.get_allocated_height())
+        self._outline(cr, self.get_allocated_width(), self.get_allocated_height())
         cr.clip()
         if self.offset and self.back is not None:
             self.propagate_draw(self.back, cr)
@@ -161,40 +266,47 @@ class SwipeRow(Gtk.ListBoxRow):
     LEFT is done by a swipe to the left. Past a third of the row (or thrown
     that way) it is done; else the row comes back. A swipe is never the only
     way: the same action is in the row's menu. Do it at once and offer Undo
-    (window.snack), never ask."""
+    (window.snack), never ask. LEAD is the width of the picture its words come
+    after, for the line between rows."""
 
-    def __init__(self, content, left=None, right=None):
+    def __init__(self, content, left=None, right=None, lead=0):
         super().__init__()
+        self.lead_size = lead
         self.actions = {-1: left, 1: right}
         back = Gtk.Box()
         self.sides = {}
         for sign, action in self.actions.items():
             if action is None:
                 continue
-            side = Gtk.Box(spacing=8)
-            side.pack_start(icon_image(action[0], 24), False, False, 0)
+            side = Gtk.Box(spacing=metrics.MARGIN)
+            side.pack_start(icon_image(action[0]), False, False, 0)
             side.pack_start(Label(action[1], "km-swipe-words"), False, False, 0)
-            side.set_margin_start(20)
-            side.set_margin_end(20)
+            side.set_margin_start(metrics.MARGIN)
+            side.set_margin_end(metrics.MARGIN)
             (back.pack_start if sign > 0 else back.pack_end)(side, False, False, 0)
             self.sides[sign] = side
         add_class(content, "km-swipe-front")
         self.back = back
         self.slide = _Slide(content, back)
         back.show_all()
-        super().add(self.slide)
+        holder = Gtk.EventBox(visible_window=False)     # a list row has no window to feel a finger with
+        holder.add(self.slide)
+        super().add(holder)
         add_class(self, "km-swipe-row")
         self.set_selectable(False)
         self._stop = None
         self.sign = 0
         self.speed = curves.Speed()
-        drag = self.drag = Gtk.GestureDrag.new(self)
+        drag = self.drag = Gtk.GestureDrag.new(holder)
         drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         drag.connect("drag-begin", self._begin)
         drag.connect("drag-update", self._update)
         drag.connect("drag-end", self._end)
         drag.connect("cancel", lambda *_: self._settle(0))
         self.slide.kite_takes_drag = Gtk.Orientation.HORIZONTAL
+
+    def set_lead(self, _size):
+        """What is in the row is the app's."""
 
     def _begin(self, *_):
         if self._stop:
@@ -209,7 +321,7 @@ class SwipeRow(Gtk.ListBoxRow):
             if abs(dy) >= abs(dx) or not self.actions[sign]:
                 gesture.set_state(Gtk.EventSequenceState.DENIED)
                 return
-            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            claim(gesture)
             self._side(sign)
             self.origin, self.passed = dx, False
         shift = dx - self.origin
@@ -256,39 +368,52 @@ class SwipeRow(Gtk.ListBoxRow):
 
 # ----------------------------------------------------------------- rows --
 _BESIDE = (Gtk.Switch, Gtk.CheckButton, Gtk.Image, Gtk.Label, Gtk.Spinner)
+LINE = 1                        # px, a card's line; what is in a card counts from its outside
 
 
 class Row(Gtk.ListBoxRow):
-    """A card's row: 56 high, 64 with a second line, more when words wrap.
+    """A card's row: 56 high, 64 with a second line, 72 with a picture, more
+    when words wrap.
 
     TITLE, SUBTITLE   words; both may wrap to two lines
-    ICON              a name, or a widget (an Avatar, a picture)
+    ICON              a symbol's name (24), a coloured one with ICON_SIZE=PICTURE,
+                      or a widget (an Avatar, a picture of 40)
     VALUE             a word or two at the end ("Home Wi-Fi")
     CONTROL           a switch (the whole row turns it), a slider or a field
                       (goes under the words), a drop-down (becomes a value
                       and opens a sheet), or a button
-    ON_ACTIVATE       a tap on the row; shows a chevron unless CHEVRON=False
+    ON_ACTIVATE       a tap on the row; shows an arrow unless CHEVRON=False
     MENU              called for a long press and for the "…" at the end
 
-    The arguments and attributes of kiteui.Row all work the same."""
+    The words of all rows of a card start on one line (Card), what stands at
+    the end ends 16 from the card's edge. The arguments and attributes of
+    kiteui.Row all work the same."""
 
-    def __init__(self, title, subtitle=None, icon=None, control=None, on_activate=None, icon_size=24,
+    def __init__(self, title, subtitle=None, icon=None, control=None, on_activate=None, icon_size=metrics.ICON,
                  value=None, chevron=None, destructive=False, menu=None, lines=2):
         super().__init__()
         self.set_selectable(False)
         self.on_activate = on_activate
         self.control = control
-        box = Gtk.Box(spacing=14)
+        box = self.line = Gtk.Box()
         add_class(box, "km-row", "km-destructive" if destructive else None)
+        self.lead, self.lead_size = Gtk.Box(halign=Gtk.Align.START), 0
         if icon is not None:
-            image = icon_image(icon, max(icon_size, 24) if isinstance(icon, str) else icon_size)
+            image = icon_image(icon, max(icon_size, metrics.ICON)) if isinstance(icon, str) else icon
             image.set_valign(Gtk.Align.CENTER)
-            box.pack_start(image, False, False, 0)
-        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+            image.set_halign(Gtk.Align.CENTER)
+            image.show()                        # a hidden widget says it is 0 wide
+            self.lead_size = max(image.get_preferred_width()[1], metrics.ICON)
+            self.lead.pack_start(image, True, True, 0)
+            if self.lead_size >= metrics.PICTURE:
+                add_class(self, "km-picture")
+        box.pack_start(self.lead, False, False, 0)
+        self.set_lead(self.lead_size)
+        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         words.set_valign(Gtk.Align.CENTER)
         self.title = Label(title, "km-row-title", "kite-row-title", lines=lines)
         words.pack_start(self.title, False, False, 0)
-        self.subtitle = Label(subtitle or "", "km-row-second", "kite-row-subtitle", lines=max(lines, 3))
+        self.subtitle = Label(subtitle or "", "km-row-second", "kite-row-subtitle", lines=max(lines, 3), use="second")
         self.subtitle.set_no_show_all(not subtitle)
         words.pack_start(self.subtitle, False, False, 0)
         self.value = None
@@ -297,46 +422,71 @@ class Row(Gtk.ListBoxRow):
         choice = control if isinstance(control, Gtk.ComboBox) and not control.get_has_entry() else None
         if choice is not None:
             value = ""
-            self.on_activate = on_activate or (lambda: _open_combo(self, choice))
+            self.on_activate = on_activate or (lambda: open_combo(self, choice))
         elif isinstance(control, Gtk.Switch) and on_activate is None:
             self.on_activate = lambda: control.get_sensitive() and control.set_active(not control.get_active())
             control.connect("notify::active", lambda *_: haptic("switch"))
         acts = self.on_activate is not None
         if value is not None:
-            self.value = Label(value, "km-row-value", xalign=1.0)
+            self.value = Label(value, "km-row-value", xalign=1.0, use="value")
             self.value.set_valign(Gtk.Align.CENTER)
-        if choice is not None:
-            _follow_combo(self, choice)
-            box.pack_start(_Shared(words, self.value), True, True, 0)
-        elif control is not None and not isinstance(control, _BESIDE):
+        middle = words
+        if self.value is not None:
+            middle = _Shared(words, self.value)
+        elif control is not None and not isinstance(control, (*_BESIDE, IconButton)):
             control.set_valign(Gtk.Align.CENTER)
-            slider = isinstance(control, (Gtk.Scale, Gtk.Entry)) or control.get_hexpand()
-            if slider:
-                under = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-                under.pack_start(words, False, False, 0)
-                under.pack_start(control, False, False, 0)
-                box.pack_start(under, True, True, 0)
+            if isinstance(control, (Gtk.Scale, Gtk.Entry)) or control.get_hexpand():
+                middle = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+                middle.pack_start(words, False, False, 0)
+                middle.pack_start(control, False, False, 0)
                 add_class(box, "km-row-tall")
             else:
-                box.pack_start(kiteui.Reflow(words, control, spacing=14, lead_room=150), True, True, 0)
-        elif self.value is not None:
-            box.pack_start(_Shared(words, self.value), True, True, 0)
-        else:
-            box.pack_start(words, True, True, 0)
-        if isinstance(control, _BESIDE):
-            control.set_valign(Gtk.Align.CENTER)
-            box.pack_start(control, False, False, 0)
+                middle = kiteui.Reflow(words, control, spacing=metrics.MARGIN, lead_room=150)
+        box.pack_start(middle, True, True, 0)
+        if choice is not None:
+            _follow_combo(self, choice)
+        end = None
         if menu is not None:
-            more = IconButton("view-more-symbolic", "More for %s" % title, menu)
-            add_class(more, "km-row-more")
-            box.pack_end(more, False, False, 0)
-            on_long_press(self, menu)
+            end = IconButton("view-more-symbolic", "More for %s" % title, menu, side="end")
+        elif isinstance(control, IconButton):
+            end = control
+            end.at_side("end")
+        elif isinstance(control, _BESIDE):
+            control.set_valign(Gtk.Align.CENTER)
+            control.set_margin_start(metrics.MARGIN)
+            control.set_margin_end(metrics.MARGIN - LINE)
+            box.pack_end(control, False, False, 0)
         elif (chevron is None and acts and (control is None or choice is not None)) or chevron:
-            box.pack_end(add_class(icon_image("pan-end-symbolic", 16), "km-chevron"), False, False, 0)
+            arrow = add_class(icon_image("pan-end-symbolic", metrics.MINOR), "km-chevron")
+            room = ink("pan-end-symbolic", metrics.MINOR)
+            arrow.set_margin_start(max(0, int(round(metrics.SMALL - room[0]))))
+            arrow.set_margin_end(int(round(metrics.MARGIN - LINE - room[2])))
+            box.pack_end(arrow, False, False, 0)
+        else:
+            middle.set_margin_end(metrics.MARGIN - LINE)
+        if end is not None:
+            end.set_margin_end(0)
+            side = end.image.get_margin_end()
+            end.image.set_margin_end(max(0, side - LINE))       # the card's line counts
+            add_class(end, "km-row-more")
+            end.set_valign(Gtk.Align.FILL)
+            box.pack_end(end, False, False, 0)
         self.set_activatable(acts)
         self.set_can_focus(acts)
         set_name(self, ", ".join(t for t in (title, value or None, subtitle) if t))
-        self.add(box)
+        if menu is not None:                    # a list row has no window of its own to feel a finger with
+            holder = Gtk.EventBox(visible_window=False)
+            holder.add(box)
+            on_long_press(holder, menu)
+            self.add(holder)
+        else:
+            self.add(box)
+
+    def set_lead(self, size):
+        """Room for symbols SIZE wide before the words (0: none in this card)."""
+        self.lead.set_size_request(size or -1, -1)
+        self.lead.set_margin_start(metrics.MARGIN - LINE)
+        self.lead.set_margin_end(metrics.MARGIN if size else 0)
 
     def _two_lines(self, two):
         ctx = self.get_style_context()
@@ -356,7 +506,7 @@ class _Shared(Gtk.Box):
     two thirds, the value the rest, each ends with "…" when it must."""
 
     def __init__(self, words, value):
-        super().__init__(spacing=12)
+        super().__init__(spacing=metrics.GAP)
         self.words, self.value = words, value
         self.pack_start(words, True, True, 0)
         self.pack_end(value, False, False, 0)
@@ -420,7 +570,7 @@ def _follow_combo(row, combo):
     sync()
 
 
-def _open_combo(widget, combo):
+def open_combo(widget, combo):
     from .sheet import choose
     model = combo.get_model()
     items, item = [], model.get_iter_first()
@@ -452,20 +602,51 @@ class SliderRow(Row):
 
 
 class Card(_DesktopCard):
-    """A rounded box of rows: Card(Row(...), Row(...)). One stop for each row
-    that does something, in the page's order. ON_ACTIVATE of a row runs with
-    the tap."""
+    """A rounded box of rows: Card(Row(...), Row(...)). The words of all its
+    rows start on one line, whether they have a symbol or not, and the lines
+    between rows start there too."""
 
     def __init__(self, *rows):
         super().__init__()
         add_class(self, "km-card")
+        self.lead = 0
+        self.connect("add", self._came)
+        self.set_header_func(self._line)
         for row in rows:
             self.add_row(row)
+
+    def _came(self, _card, row):
+        size = getattr(row, "lead_size", None)
+        if size is None:
+            return
+        if size > self.lead:
+            self.lead = size
+            for other in self.get_children():
+                if hasattr(other, "set_lead"):
+                    other.set_lead(size)
+            self.invalidate_headers()
+        else:
+            row.set_lead(self.lead)
+
+    def _line(self, row, before):
+        line = row.get_header()
+        if before is None:
+            row.set_header(None)
+            return
+        if line is None:
+            line = add_class(Gtk.Box(), "km-line")
+            line.show()
+            row.set_header(line)
+        line.set_margin_start(metrics.MARGIN - LINE + (self.lead + metrics.MARGIN if self.lead else 0))
+
+
+class _SectionName(Label):
+    """A Label that Column gives more room above than below."""
 
 
 def Section(text):                      # noqa: N802
     """The words over a card."""
-    return add_class(Label(text, "km-section", lines=2), "kite-section-phone")
+    return _SectionName(text, "km-section", lines=2, use="section")
 
 
 # -------------------------------------------------------------- buttons --
@@ -475,9 +656,9 @@ class BigButton(Gtk.Button):
 
     def __init__(self, text, on_click=None, icon=None, kind="main"):
         super().__init__()
-        box = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER)
+        box = Gtk.Box(spacing=metrics.SMALL, halign=Gtk.Align.CENTER)
         if icon:
-            box.pack_start(icon_image(icon, 20), False, False, 0)
+            box.pack_start(icon_image(icon), False, False, 0)
         self.words = Label(text, xalign=0.5)
         box.pack_start(self.words, False, False, 0)
         self.add(box)
@@ -503,24 +684,86 @@ class TextButton(Gtk.Button):
 
 class IconButton(Gtk.Button):
     """A symbol that does something. NAME is what it does, for the screen
-    reader. The touch area is 48 square, 64 with EDGE (in a bar's corner)."""
+    reader. The touch area is 48 square; with SIDE "start" or "end" it stands
+    at that side of a page or card: 64 wide (56 in a row), and what is drawn of
+    the symbol ends exactly 16 from the edge."""
 
-    def __init__(self, icon, name, on_click=None, edge=False, size=22):
+    def __init__(self, icon, name, on_click=None, side=None, size=metrics.ICON):
         super().__init__()
+        self.icon, self.size, self.side = icon, size, None
         self.image = icon_image(icon, size)
+        self.image.set_valign(Gtk.Align.CENTER)
+        self.image.set_halign(Gtk.Align.CENTER)
         self.add(self.image)
-        add_class(self, "km-icon", "km-edge" if edge else None)
+        add_class(self, "km-icon")
         self.set_valign(Gtk.Align.CENTER)
+        set_name(self, name)
+        self.at_side(side)
+        if on_click:
+            self.connect("clicked", lambda *_: on_click())
+
+    def at_side(self, side):
+        if side == self.side:
+            return
+        self.side = side
+        ctx = self.get_style_context()
+        for name in ("km-edge", "km-narrow"):
+            ctx.remove_class(name)
+        for name in ("start", "end"):
+            getattr(self.image, "set_margin_" + name)(0)
+        self.image.set_halign(Gtk.Align.CENTER)
+        if side is None:
+            return
+        ctx.add_class("km-edge")
+        room = ink(self.icon, self.size) if isinstance(self.icon, str) else (0, 0, 0, 0)
+        empty = room[0] if side == "start" else room[2]
+        self.image.set_halign(Gtk.Align.START if side == "start" else Gtk.Align.END)
+        # the round that shows a press is 8 larger than the symbol all round, 4 for a narrow one
+        round_ = metrics.SMALL
+        if empty > metrics.SMALL:
+            round_ = metrics.HAIR
+            ctx.add_class("km-narrow")
+        getattr(self.image, "set_margin_" + side)(max(0, int(round(metrics.MARGIN - empty - round_))))
+
+
+class Tile(Gtk.Button):
+    """A picture with its name under it: a person, an app to share with. PICTURE
+    is a widget (an Avatar of 56) or a coloured icon's name (48)."""
+
+    def __init__(self, picture, name, on_click=None, size=metrics.TILE):
+        super().__init__()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=metrics.SMALL)
+        image = icon_image(picture, size)
+        image.set_halign(Gtk.Align.CENTER)
+        box.pack_start(image, False, False, 0)
+        box.pack_start(Label(name, xalign=0.5, use="second"), False, False, 0)
+        self.add(box)
+        add_class(self, "km-tile")
         set_name(self, name)
         if on_click:
             self.connect("clicked", lambda *_: on_click())
 
 
+class Tiles(Gtk.Grid):
+    """Tiles in COLUMNS of one width with equal gaps."""
+
+    def __init__(self, *tiles, columns=4):
+        super().__init__(column_homogeneous=True, column_spacing=metrics.GAP, row_spacing=metrics.MARGIN)
+        self.columns, self.count = columns, 0
+        for tile in tiles:
+            self.put(tile)
+
+    def put(self, tile):
+        self.attach(tile, self.count % self.columns, self.count // self.columns, 1, 1)
+        self.count += 1
+
+
 class Fab(IconButton):
-    """The one round button over a page's lower right corner (add, dial)."""
+    """The one round button over a page's lower right corner (add, dial): 56 in
+    the accent with glass's thin edge; it takes touches in 64."""
 
     def __init__(self, icon, name, on_click=None):
-        super().__init__(icon, name, on_click, size=24)
+        super().__init__(icon, name, on_click)
         self.get_style_context().remove_class("km-icon")
         add_class(self, "km-fab")
 
@@ -564,7 +807,7 @@ def tame_slider(scale):
 
     def begin(gesture, _x, _y):
         state["start"] = None
-        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        claim(gesture)
         scale.set_state_flags(Gtk.StateFlags.ACTIVE, False)
 
     def update(_gesture, dx, dy):
@@ -631,10 +874,12 @@ class _Choice:
 
     def _button(self, item, *classes, whole=False):
         button = Gtk.ToggleButton()
-        label = Gtk.Label(label=item[1]) if whole else Label(item[1], xalign=0.5)
+        label = Label(item[1], xalign=0.5, use="tab")
+        if whole:
+            label.set_ellipsize(Pango.EllipsizeMode.NONE)
         if len(item) > 2 and item[2]:
-            box = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
-            box.pack_start(icon_image(item[2], 18), False, False, 0)
+            box = Gtk.Box(spacing=metrics.SMALL, halign=Gtk.Align.CENTER)
+            box.pack_start(icon_image(item[2], metrics.MINOR), False, False, 0)
             box.pack_start(label, True, True, 0)
             button.add(box)
         else:
@@ -680,12 +925,13 @@ class TabPill(Gtk.Box, _Choice):
         super().__init__()
         self._setup(items, active, on_change)
         self.on_again = on_again
-        add_class(self, "km-tabs", "km-tight" if len(self.items) > 3 else None)
+        add_class(self, "km-tabs", "km-tight" if len(self.items) > 3 or any(len(i) > 2 and i[2] for i in self.items) else None)
         self.set_halign(Gtk.Align.CENTER)
         self.set_valign(Gtk.Align.END)
         for item in self.items:
             self.pack_start(self._button(item, "km-tab"), False, False, 0)
         self.set_active_id(self.active)
+        glass.behind(self, glass.Glass(metrics.OFTEN // 2))
         self._text()
         settings = Gtk.Settings.get_default()
         handler = settings.connect("notify::gtk-xft-dpi", lambda *_: self._text())
@@ -751,7 +997,8 @@ class Segmented(Gtk.Box, _Choice):
 
 
 class Chips(Gtk.ScrolledWindow, _Choice):
-    """A line of filters that goes on sideways: one is chosen."""
+    """A line of filters that goes on sideways, from edge to edge: one is chosen."""
+    kite_bleeds = True
 
     def __init__(self, items, on_change=None, active=None, name=None):
         super().__init__(hscrollbar_policy=Gtk.PolicyType.EXTERNAL, vscrollbar_policy=Gtk.PolicyType.NEVER)
@@ -760,7 +1007,9 @@ class Chips(Gtk.ScrolledWindow, _Choice):
             Kinetic(self)
         self._setup(items, active, on_change)
         add_class(self, "km-chips")
-        line = Gtk.Box(spacing=8)
+        line = Gtk.Box(spacing=metrics.SMALL)
+        line.set_margin_start(metrics.MARGIN)       # the first begins at the margin, the row runs out at the side
+        line.set_margin_end(metrics.MARGIN)
         for item in self.items:
             line.pack_start(self._button(item, "km-chip", whole=True), False, False, 0)
         self.add(line)
@@ -788,7 +1037,7 @@ class Field(Gtk.Box):
     "url", "password"."""
 
     def __init__(self, name, text="", placeholder=None, purpose=None, on_change=None, on_done=None):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=metrics.SMALL)
         self.entry = Gtk.Entry(text=text)
         add_class(self.entry, "km-field")
         if placeholder:
@@ -798,10 +1047,10 @@ class Field(Gtk.Box):
             if purpose == "password":
                 self.entry.set_visibility(False)
                 self._eye()
-        self.name_label = Label(name, "km-field-name", lines=2)
+        self.name_label = Label(name, "km-field-name", lines=2, use="section")
         self.name_label.set_mnemonic_widget(self.entry)
         set_name(self.entry, name)
-        self.problem = Label("", "km-problem", lines=3)
+        self.problem = Label("", "km-problem", lines=3, use="second")
         self.problem.set_no_show_all(True)
         for part in (self.name_label, self.entry, self.problem):
             self.pack_start(part, False, False, 0)
@@ -844,7 +1093,7 @@ class Avatar(Gtk.DrawingArea):
     """A person's first letter on a round of colour (always the same for the
     same name), SIZE px across."""
 
-    def __init__(self, name, size=40):
+    def __init__(self, name, size=metrics.PICTURE):
         super().__init__()
         self.words, self.size = (name or "?").strip() or "?", size
         self.set_size_request(size, size)
@@ -891,8 +1140,10 @@ class Snackbar(Gtk.EventBox):
         self.on_gone = on_gone
         self.set_valign(Gtk.Align.END)
         self.set_halign(Gtk.Align.FILL)
-        box = Gtk.Box(spacing=8)
+        self.set_visible_window(False)
+        box = Gtk.Box()
         add_class(box, "km-snack")
+        glass.behind(box, glass.Glass(metrics.ROUND, light=0.86, dark=0.80, colour="km_snack", edge=False))
         box.pack_start(Label(text, "km-snack-words", lines=3), True, True, 0)
         if action:
             box.pack_end(TextButton(action, lambda: (on_action and on_action(), self.gone(False))), False, False, 0)

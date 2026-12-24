@@ -46,6 +46,9 @@ jobs:
       - name: Pictures
         id: pictures
         run: tests/mobile/run.sh out ${{ inputs.only }}
+      - name: Touch
+        if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' }}
+        run: tests/mobile/run.sh touch --touch
       - name: Measurements
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' }}
         run: tests/mobile/run.sh perf --perf
@@ -55,6 +58,7 @@ jobs:
           name: screens
           path: |
             out
+            touch
             perf
           retention-days: 7
           if-no-files-found: ignore

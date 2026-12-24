@@ -1,0 +1,2 @@
+run = kite-mobile-gallery files
+variants = on-dark on-bright on-busy
