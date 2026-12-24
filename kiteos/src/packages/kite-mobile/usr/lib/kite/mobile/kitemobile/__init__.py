@@ -32,11 +32,12 @@ _WHERE = {
     "window": "PhoneWindow Page PageStack Application StateView",
     "sheet": "Sheet ActionSheet menu_sheet choose confirm message ask_text",
     "widgets": "Row SwitchRow SliderRow Card Section Chips Segmented TabPill BigButton TextButton IconButton Fab "
-               "SearchField Field Snackbar Slider Switch Avatar Meter Space Label set_name on_long_press SwipeRow pill_text",
+               "SearchField Field Snackbar Slider Switch Avatar Meter Panel Column Label Number set_name on_long_press SwipeRow pill_text",
     "scroll": "Scroller Kinetic fling_curve",
     "motion": "Motion",
     "haptics": "haptic",
-    "metrics": "SCREEN STATUS_BAR GESTURE_BAR TARGET OFTEN EDGE MARGIN text_scale reduced_motion",
+    "metrics": "SCREEN STATUS_BAR GESTURE_BAR HAIR SMALL GAP MARGIN WIDE FAR VAST TARGET OFTEN TWO_LINES WITH_PICTURE EDGE "
+               "MINOR ICON APP PICTURE TILE ROUND_INNER ROUND ROUND_TILE ROUND_SHEET text_scale reduced_motion",
     "chooser": "FileChooser",
 }
 _FILE_OF = {name: module for module, names in _WHERE.items() for name in names.split()}
