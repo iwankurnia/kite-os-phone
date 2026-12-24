@@ -1,25 +1,30 @@
 #!/bin/bash
 # Wait for a GitHub Actions run without using up the account's 5,000 requests an
-# hour, which all sessions and agents share. One request every two minutes; when
-# the allowance is low or gone, it waits for the reset.
-#   tools/ci-wait RUN-ID                 waits, prints the conclusion, exit 0 when green
-#   tools/ci-wait --latest BRANCH WORKFLOW     the newest run of that workflow on that branch
+# hour, which all sessions and agents share: one request every two minutes. When
+# GitHub refuses (its counter may still say that there are some left), it waits
+# and asks again, for up to four hours.
+#   tools/ci-wait RUN-ID                       waits, prints the conclusion, exit 0 when green
+#   tools/ci-wait --latest BRANCH FILE.yml     the newest run of that workflow on that branch
 set -euo pipefail
 R=iwankurnia/kite-os-phone
-calm() { # the question itself costs nothing
-	local left reset now
-	read -r left reset < <(gh api rate_limit --jq '.resources.core|"\(.remaining) \(.reset)"' 2>/dev/null || echo "0 0")
-	now=$(date +%s)
-	if [ "$left" -lt 300 ] && [ "$reset" -gt "$now" ]; then sleep $((reset - now + 5 + RANDOM % 60)); fi
+END=$((SECONDS + 14400))
+ask() { # PATH JQ: patient
+	local out
+	while ! out=$(gh api "repos/$R/actions/$1" --jq "$2" 2>/dev/null); do
+		[ $SECONDS -lt $END ] || { echo "ci-wait: GitHub does not answer" >&2; exit 2; }
+		sleep $((240 + RANDOM % 120))
+	done
+	printf '%s' "$out"
 }
 if [ "${1:-}" = --latest ]; then
-	calm; id=$(gh api "repos/$R/actions/workflows/$3/runs?branch=$2&per_page=1" --jq '.workflow_runs[0].id')
+	id=$(ask "workflows/$3/runs?branch=$2&per_page=1" '.workflow_runs[0].id')
 else
-	id=${1:?usage: ci-wait RUN-ID | --latest BRANCH WORKFLOW}
+	id=${1:?usage: ci-wait RUN-ID | --latest BRANCH FILE.yml}
 fi
-while :; do
-	calm
-	state=$(gh api "repos/$R/actions/runs/$id" --jq '"\(.status) \(.conclusion) \(.head_sha[0:7])"' 2>/dev/null || echo unknown)
+while [ $SECONDS -lt $END ]; do
+	state=$(ask "runs/$id" '"\(.status) \(.conclusion) \(.head_sha[0:7])"')
 	case $state in completed*) echo "$id $state"; [[ $state == "completed success"* ]]; exit ;; esac
 	sleep 120
 done
+echo "$id still running after four hours" >&2
+exit 2
