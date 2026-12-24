@@ -20,6 +20,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 import kitemobile as km  # noqa: E402
 from kitemobile import curves, metrics  # noqa: E402
 from kitemobile.haptics import haptic  # noqa: E402
+from kitemobile.touch import claim  # noqa: E402
 
 from . import arrange, cells, glance, log, look  # noqa: E402
 from .surface import Layer, Surface  # noqa: E402
@@ -172,7 +173,7 @@ class Pages(Gtk.Container):
             if abs(dy) >= abs(dx) or len(self.screens) < 2:
                 gesture.set_state(Gtk.EventSequenceState.DENIED)
                 return
-            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            claim(gesture)
             self.sideways, self.start = True, dx
             self.hold_pictures()
         width = max(1, self.get_allocated_width())
@@ -667,7 +668,7 @@ class Home(Surface):
         if found is None and (self.bar is not None or _holds(self.dock, self, x, y)):
             return
         haptic("long-press")
-        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        claim(gesture)
         if found is None:
             self.edit()
             return
@@ -686,7 +687,7 @@ class Home(Surface):
         if self.carrying is None:
             if not self.wait_for_lift or max(abs(dx), abs(dy)) < metrics.SLOP or self.picked is None:
                 return
-            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            claim(gesture)
             self._pick_up()
         _ok, x, y = gesture.get_start_point()
         self._carry_to(x + dx, y + dy)

@@ -27,18 +27,15 @@ jobs:
       - run: cp kiteos/src/live/config/hooks/normal/0600-kite-layout-themes.hook.chroot tests/mobile/themes.hook
       - uses: actions/cache@v4
         with:
-          path: /tmp/motion.tar.zst
-          key: motion-image-${{ runner.arch }}-together-${{ hashFiles('kiteos/src/compositor/kite-wayfire/tests/film/Dockerfile') }}
-      - uses: actions/cache@v4
-        with:
           path: /tmp/image.tar.zst
-          key: mobile-image-${{ runner.arch }}-${{ hashFiles('tests/mobile/Dockerfile', 'tests/mobile/themes.hook') }}
-      - name: Images
+          key: motion-image-${{ runner.arch }}-${{ hashFiles('kiteos/src/compositor/kite-wayfire/tests/film/Dockerfile', 'tests/mobile/Dockerfile', 'tests/mobile/themes.hook') }}
+      - name: Image
         run: |
-          if [ -s /tmp/motion.tar.zst ]; then zstd -dc /tmp/motion.tar.zst | docker load
-          else docker build -q -t kite-motion-ci $FILM && docker save kite-motion-ci | zstd -T0 -3 > /tmp/motion.tar.zst; fi
           if [ -s /tmp/image.tar.zst ]; then zstd -dc /tmp/image.tar.zst | docker load
-          else docker build -q -t kite-mobile-ci tests/mobile && docker save kite-mobile-ci | zstd -T0 -3 > /tmp/image.tar.zst; fi
+          else
+            docker build -q -t kite-mobile-ci tests/mobile
+            docker build -q -t kite-motion-ci $FILM && docker save kite-motion-ci | zstd -T0 -3 > /tmp/image.tar.zst
+          fi
       - name: The plug-in
         run: |
           mkdir -p plugin && chmod 777 plugin
@@ -53,7 +50,7 @@ jobs:
           sudo chmod a+rw /dev/dri/*; mkdir -p out && chmod 777 out
           node=$(ls /dev/dri/card* | head -n1)
           docker run --rm --shm-size=1g --cap-add SYS_NICE $(printf -- '--device %s ' /dev/dri/*) -e "WLR_RENDER_DRM_DEVICE=$node" \
-            -v "$PWD:/repo:ro" -v "$PWD/plugin:/plugin:ro" -v "$PWD/out:/out" kite-mobile-ci /repo/tests/mobile/lay-over.sh --together
+            -v "$PWD:/repo:ro" -v "$PWD/plugin:/plugin:ro" -v "$PWD/out:/out" kite-motion-ci /repo/tests/mobile/lay-over.sh --together
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: together, path: out, retention-days: 7, if-no-files-found: ignore}

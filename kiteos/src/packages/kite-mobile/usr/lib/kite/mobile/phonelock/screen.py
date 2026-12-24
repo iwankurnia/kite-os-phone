@@ -19,6 +19,7 @@ import kiteui  # noqa: E402, F401  (before the kit's own files)
 import kitemobile as km  # noqa: E402
 from kitelock import clock  # noqa: E402
 from kitemobile import curves, metrics  # noqa: E402
+from kitemobile.touch import claim  # noqa: E402
 from phoneshell import emergency, look, notes, pinpad  # noqa: E402
 from phoneshell.media import MediaCard  # noqa: E402
 from phoneshell.noteshade import app_image  # noqa: E402
@@ -527,7 +528,7 @@ class Screen(Gtk.Overlay):
             return
         self.speed.add(GLib.get_monotonic_time() / 1e6, dy)
         if dy < 0 and not self._list_scrolls():
-            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            claim(gesture)
 
     def _list_scrolls(self):
         """More notifications than fit: a drag on them scrolls first."""

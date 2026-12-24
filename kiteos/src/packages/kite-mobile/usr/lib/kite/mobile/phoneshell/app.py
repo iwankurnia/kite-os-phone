@@ -112,6 +112,8 @@ class Shell(Gtk.Application):
         self.shot = cards.ShotCard(self)
         self.zoom = taskview.TooWide(self)
         self.power_card = None
+        from . import ask
+        self.access = ask.Access(self, self.get_dbus_connection())
 
     def start_life(self):
         """org.kiteos.Life1: what is paused, what runs behind, what ended."""

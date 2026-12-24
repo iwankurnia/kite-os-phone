@@ -11,6 +11,7 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell  # noqa:
 
 import kitemobile as km  # noqa: E402
 from kitemobile import metrics  # noqa: E402
+from kitemobile.touch import claim  # noqa: E402
 
 from . import device, log, look, notes  # noqa: E402
 from .noteshade import NoteBody, words  # noqa: E402
@@ -84,7 +85,7 @@ class HeadsUp(Surface):
 
     def _dragged(self, gesture, dx, dy):
         if max(abs(dx), abs(dy)) > metrics.SLOP:
-            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            claim(gesture)
 
     def _let_go(self, _gesture, dx, dy):
         from kiteshell.notify import swipe_outcome
