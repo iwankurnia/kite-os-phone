@@ -88,18 +88,44 @@ keyboard or an older compositor works.
   screen, no frame callbacks) and says where they are with `visibility`. On `parked` timers stop; on `arriving` the time and
   lists are brought up to date.
 - Gestures are the compositor's from the first pixel; `show` and `hide` are for taps, keys and commands.
-- `card` is for small things that come and go: grows from 92 % with a fade; the edge nearest to it is its origin.
+- **Back inside a shade or Start** follows `set_back` too: `page` or `quiet` sends `back(serial)` and the surface stays, `leave` (the
+  start value) puts it away with `dismissed(back)`.
+- They fill the whole screen and are opaque (Mica painted by the shell): the compositor puts nothing behind them.
+- `card` is for small things that come and go: grows from 92 % with a fade (180 ms, going 120 ms); the edge nearest to it stays
+  where it is. Unmapping it is enough.
+- `task_view` is the shell's own frame around Task view (the count, Close all): the whole screen, clear where the cards are, its input
+  region on its own controls only. The compositor draws the cards and their names, fades this surface with them and sends every
+  touch that is not on its controls to the cards. Free for it: the top 92 less the status bar's 36, and the bottom 120.
+- **Two surfaces for Home:** the wallpaper in the layer `background`, the icons (role `home`, clear behind them) in the layer
+  `bottom`. Then Task view stands before the blurred wallpaper alone; with one surface the icons melt into the blur.
+
+What the shell asks and hears apart from any surface (apps started from an icon, where the icons are, apps ended to save memory, the haptic
+tick) goes over Wayfire's IPC socket: [MOTION.md](MOTION.md), "For the shell".
 
 ## Keyboard
-- The compositor moves the keyboard. The app in front gets **one** new size (its height less the keyboard's), sent when the
-  keyboard starts to come up; until its frame is there, and while the keyboard moves, the compositor shows the last frame and
-  uncovers or covers its lower part. Going down: the larger size is asked for at once, the strip below shows the page colour.
+- **Role `keyboard`: mapped once and kept, parked like the shades.** `show` when a text field wants it, `hide` when none does. It is on its
+  way with the next frame. `show` while it is up does nothing: from field to field nothing moves. A keyboard without a motion
+  object (namespace `kite-osk`) is shown when it maps and goes when it unmaps.
+- The app in front gets **one** new size (its height less the keyboard's), sent when the keyboard starts to come up.
+- Page and keyboard move as one: the last frame goes up by what the text cursor (`cursor_rectangle` of text-input-v3) needs to
+  stand 16 above the keyboard, and the app's new frame fades in on the way, 120 ms. If the app says the cursor's new place before
+  it commits that frame, the two pictures fit exactly. A page whose cursor is not covered does not move.
 - The client scrolls its focused field into view in that same frame.
+- Going down: the larger size is asked for at once, the strip below shows the page colour until the app's frame is there.
+- It is for whoever has the keyboard's focus: with a shade, Start or a card typing, the app below keeps its size. It goes with them.
+- **Put away by the person:** Back (`dismissed(back)`), or a drag: the keyboard sends `follow_finger` when a finger on it moves
+  down and is not typing. It is on its way already when `dismissed` comes; it stays mapped.
+- Its height may change while it is up (another layout): the compositor follows the new size.
 
 ## Insets
-`insets(top, right, bottom, left)`: 36, 0, 24, 0 upright. Surfaces fill the whole screen; content runs under both bars, controls
+`insets(top, right, bottom, left)`: 36, 0, 24, 0 upright. For Start, the shades and cards `bottom` is the
+keyboard's height while it is up, sent as it begins to move: they keep their size and lay themselves out above it in that frame. Surfaces fill the whole screen; content runs under both bars, controls
 stay out. Without the event the kit takes those numbers for a window that is as tall as the screen, and 0 at the bottom for one
 made shorter by the keyboard.
+
+## Without the focus
+While an app goes Home or stands as a card in Task view it does not have the keyboard's focus. It must not look different for it: no
+paler title, no other colours in GTK's `:backdrop` state.
 
 ## Reduced motion and battery saver
 The compositor reads both itself. The messages are the same, only shorter: `page_done` after 120 ms.
