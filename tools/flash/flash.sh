@@ -110,9 +110,9 @@ ask() { # the words to type
 
 MODE=${1:-}
 case $MODE in
-check|install|kernel) [ $# = 3 ] || { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }; IMAGE=$2 BACKUP=$3 ;;
-restore-boot) [ $# = 2 ] || { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }; IMAGE='' BACKUP=$2 ;;
-*) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+check|install|kernel) [ $# = 3 ] || { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }; IMAGE=$2 BACKUP=$3 ;;
+restore-boot) [ $# = 2 ] || { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }; IMAGE='' BACKUP=$2 ;;
+*) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
 need "$ADB" zstd sha256sum
 TMP=$(mktemp -d)

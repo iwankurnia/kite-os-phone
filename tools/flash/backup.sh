@@ -9,7 +9,7 @@
 set -euo pipefail
 # shellcheck source=tools/flash/common.sh
 . "$(dirname "$0")/common.sh"
-[ $# = 1 ] || { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ $# = 1 ] || { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 DIR=$1
 # Too large, and made again from Samsung's firmware
 SKIP=" SYSTEM USERDATA CACHE HIDDEN VENDOR ODM OMR "

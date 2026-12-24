@@ -186,7 +186,9 @@ KiteOS**, and that is no damage: TWRP and Download mode do not depend on what wa
 
 Stay with the phone. **Take the charger out at once if the phone gets hot to the touch**, and do not leave it charging alone
 or overnight until the tests of [DRIVER-REVIEW.md](DRIVER-REVIEW.md#tests-on-the-phone-in-this-order) have been done; the
-first of them needs no charger. If it is too hot to hold, hold Volume down + Power for 8 seconds, let go, and leave it off.
+first of them needs no charger. If it is too hot to hold: cable out, then switch it off (hold Power). When it does not react,
+hold Volume down + Power for 8 seconds, then at once Volume up + Power for TWRP, and there Reboot > Power Off: Volume down +
+Power alone only restarts it.
 
 What does not work yet and is known: the sensors (turning the picture with the phone), sleep, the video codec, and calls
 until [MODEM.md](MODEM.md) has been done. **Everything on the phone can be read by whoever has it in the hand**: it is not
