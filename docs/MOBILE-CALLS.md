@@ -143,7 +143,7 @@ The call's window is an app to the compositor ([MOTION.md](MOTION.md)). One that
 stand-in for the compositor's answers, not yet with the plug-in itself.
 
 ### What it costs
-The service waits on D-Bus and has no timer while nothing happens: `test_idle_costs_nothing` allows two wake-ups in five seconds. Memory on arm64 in CI: 31 MB resident, of which
+The service waits on D-Bus and has no timer while nothing happens: `test_idle_costs_nothing` allows two wake-ups in five seconds. Memory on a PC in CI: 31 MB resident, of which
 15 MB its own. The databases stay in milliseconds with 50,000 texts on a PC (`test_fifty_thousand_texts`); the phone is perhaps ten times slower. The list of
 contacts builds only what is near the screen.
 
