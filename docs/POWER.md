@@ -63,16 +63,17 @@ modem (its own driver). The headset jack shares the PMIC's line, so a plug may w
 - **Memory**: zram and multi-gen LRU are built in; the image chooses the sizes.
 
 ## Kernel size
-Same drivers, before (main 33e9f5e, run 51629599432) and after (run 51631908927):
+Before (main 33e9f5e, run 51629599432) and after (with modem, video and GNSS on top, as modules; run 51636965492):
 
 | | Before | After |
 |---|---|---|
 | Image | 30,218,248 | 16,748,552 bytes |
 | Boot image without an initramfs (limit 33,554,432) | 30,328,832 | 16,865,280 bytes |
-| text / data / bss | 21,876,846 / 8,064,910 / 542,096 | 12,422,708 / 4,068,768 / 368,248 bytes |
+| text / data / bss | 21,876,846 / 8,064,910 / 542,096 | 12,442,766 / 4,073,448 / 368,248 bytes |
 
 About 13 MB less memory taken at start, and 16 MB of room for the initramfs instead of 3. What finds faults (lock
-checking, lockup detector, debugfs, tracing) is in `kernel/config/debug.config`.
+checking, lockup detector, debugfs, tracing) is in `kernel/config/debug.config`; that kernel's Image is 26 MB, which
+leaves about 7 MB for its initramfs.
 
 ## Switches, all off by default
 Each can hang the phone; hold power and volume down for ten seconds to get out. Nothing survives a restart.
@@ -126,6 +127,16 @@ PMU registers (offsets from 0x11c80000) this branch uses and others may read or 
 - The modem's own sequencer (0x0280) and reset registers (0x1320 to 0x1338) are not touched here.
 
 The modem can hold the memory awake. If `deep` saves nothing, look at 0x00d4 first.
+
+## Screen: what is there and what is open
+There: panel sleep in and out with Samsung's commands, brightness 0 to 255, frames only when something changes. Open:
+- Nothing of it has been seen on a panel. It relies on the command path that the boot loader left running; when that does
+  not work, the log says "command FIFO is stuck" and the screen stays lit as before.
+- Brightness shortens the time the pixels are lit. Samsung also lowers the gamma, by a table it computes from data read
+  out of the panel. Without that, dark levels may flicker or shift in colour. To be judged by eye; needs reading over DSI.
+- No outdoor boost (HBM), no always-on display.
+- "Off" is the panel asleep and no frames. Panel supplies, DECON, DSIM and their power domain stay on; switching those
+  off needs both drivers to start from nothing. `kite-power-check drain` says what that would be worth.
 
 ## Not solved
 - Full SLEEP: needs DECON, DSIM and the panel to be set up from nothing.
