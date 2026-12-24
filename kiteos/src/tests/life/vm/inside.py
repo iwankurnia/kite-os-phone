@@ -103,7 +103,10 @@ def window(app, **more):
 def scope(app):
     from kiteshell import appscope
     found = glob.glob(glob.escape("%s/app-kite-%s-" % (BASE, appscope.escape(app))) + "*.scope")
-    return max(found, key=lambda p: os.stat(p).st_ctime_ns) if found else None
+    try:
+        return max(found, key=lambda p: os.stat(p).st_ctime_ns) if found else None
+    except FileNotFoundError:           # it ended this moment
+        return scope(app)
 
 
 def frozen(app):
@@ -784,7 +787,7 @@ def test_sign_out():
     subprocess.run(["systemctl", "stop", "life-session.service"])
     subprocess.run(["systemctl", "stop", "user@1000.service"])
     took = time.monotonic() - t
-    ended = [p.wait(5) for p in started.pop("life-a")]
+    ended = [p.wait(5) for p in started.pop("life-a")][-1:]      # the last one: another may have made room
     check("signing out with a paused app", took < 15 and not any(os.path.exists("/proc/%d" % p) for p in pids),
           "%.1f s" % took)
     check("... which went on and ended by itself, not killed", -signal.SIGKILL not in ended, ended)

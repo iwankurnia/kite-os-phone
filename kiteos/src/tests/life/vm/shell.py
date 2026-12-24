@@ -3,12 +3,17 @@
 the shades and a lock screen in plain colours. Reads one word a line: lock,
 unlock, quit."""
 import select
+import subprocess
 import sys
 
 sys.path.insert(0, "/test/kw/tests/film")
 import puppet as P  # noqa: E402
 
-c = P.Client("/tmp/puppet")
+try:
+    c = P.Client("/tmp/puppet")
+except subprocess.CalledProcessError as e:
+    subprocess.run(e.cmd)               # once more, to hear why
+    raise
 home = P.Layer(c, "home", "background", "home")
 home.draw(P.home(360, 740, []))
 bar = P.Layer(c, "kite-statusbar", "top", size=(0, 36), anchor=1 | 4 | 8)

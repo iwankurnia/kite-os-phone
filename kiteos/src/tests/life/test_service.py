@@ -53,6 +53,7 @@ class Service(unittest.TestCase):
         self.keep(cgroups, "PROC", self.root + "/proc")
         self.keep(os, "environ", dict(os.environ, XDG_CONFIG_HOME=self.root, XDG_STATE_HOME=self.root,
                                       XDG_RUNTIME_DIR=self.root, XDG_DATA_HOME=self.root, XDG_DATA_DIRS=self.root))
+        self.put("applications/two.desktop", "[Desktop Entry]\nIcon=two-icon\n")
         self.life = service.Life(base=self.root + "/cg/app.slice")
         self.life.bus, self.life.wf, self.life.chips = Bus(), Compositor(), {}
         self.life.watcher = None
@@ -129,7 +130,7 @@ class Service(unittest.TestCase):
         self.life.make_room()
         self.life.make_room()                           # one at a time
         self.assertEqual(self.ended, [("two", False)])
-        self.assertIn(("kite-mobile/keep", {"app_id": "two", "title": "T two", "words": "Closed to save memory"}),
+        self.assertIn(("kite-mobile/keep", {"app_id": "two", "title": "T two", "words": "Closed to save memory", "image": "two-icon"}),
                       self.life.wf.asked)
         self.assertIn(("Ended", ("two", "memory")), self.life.bus.signals)
         memory["MemAvailable"] = 100 * MB

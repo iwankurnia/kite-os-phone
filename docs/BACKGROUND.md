@@ -96,9 +96,7 @@ with the phone and goes on afterwards. Navigation must ask with `StayAwake`.
 **No call may be lost on the way.** An event between the decision and the sleep would wait until the next wake-up. So the kernel's
 `/sys/power/wakeup_count` is read first, then everybody is asked, then it is written back: refused if anything came
 since, and from then on the kernel stops the sleep itself. The read waits while the modem's driver is still busy.
-The image's `systemd-suspend.service.d/60-kite-wakeup-count.conf` reads and writes the count right before the sleep,
-which would accept an event we have not seen; `70-kite-mobile.conf` here switches it off (kitelife also covers Sleep
-from the power menu). It can go when this is merged.
+It holds for Sleep in the power menu, too. (Nothing else may write the count: a copy in the image, now gone, accepted events nobody had seen.)
 
 Woken by: power key, modem, network (if wake on WLAN is set), charger, and the clock chip for the next check-in,
 alarm of Clock (read from the user's systemd timers) or `WakeFor`. It goes back to sleep after 5 s for the modem or a key,
@@ -132,7 +130,7 @@ Session bus, `/org/kiteos/Life1`. In Python use `kitelife.client.Life`. App ids 
 | `Thaw(s app)` | let it go on now: before showing it, closing its window or giving it anything to do |
 | `Stop(s app)` | the Stop button: ask it to end, make it end after 2 s. In a shared process: close its windows |
 | `Forget(s app)` | its "Closed to save memory" card was swiped away |
-| `CloseAll()` | Task view's button: all but what runs in the background |
+| `CloseAll()` | Task view's button: closes the windows of all but what runs in the background, as if by hand: one with unsaved work may ask |
 | `SetUnsaved(b)` | an app about itself: it has unsaved work |
 | `RequestBackground(s app, s policy) -> b` | an app (or the shell for it, at its first notification) wants `checkin` or `always`: true if the person will be asked. Once per app |
 | `SetSetting(s name, v value)` | `checkins`: often, normal, rarely, never; `charging`: stay awake while charging; `pause`: pausing at all |
@@ -169,8 +167,20 @@ an estimate). `LastNight`: `from`, `to`, `asleep`, `used`, `parts` (`from`, `to`
 **What a figure is worth.** Times and processor seconds are counted by the kernel. Per cent per app are an estimate: the battery's
 fall, shared by assumed watts for screen, processor and idle (`usage.py`). The total is the battery's.
 
-**With kite-mobile-motion** (`docs/MOTION.md` of that track) the service speaks to it itself: it hears when Home covers the apps and when a card is
-thrown away, writes "Paused", "Playing" or "Running" at the cards, and leaves an ended app's card with "Closed to save memory".
+### With the phone's gestures (kite-mobile-motion, `MOTION.md`)
+| | The app |
+|---|---|
+| Home, Task view | out of sight at once: 10 s, then paused. Its card is the last picture it drew |
+| under a shade or Start | still the open one: a shade is up for seconds and what is under it must be there when it goes |
+| under the lock screen, or the screen off | out of sight; back at the unlock |
+| an icon tapped, `kite-mobile/launch` | goes on before the answer |
+| a finger sideways along the bottom | the app beside goes on after 12 of movement, while the finger is still down; not on the way Home |
+| a finger on its card | goes on at the touch: tapped it comes to the front, thrown away it hears that it is to close |
+| Back out of Task view | goes on as Back begins |
+| Back from page to page | the app in front, which is never paused; the picture of the page below is the compositor's |
+
+The compositor writes the 0 itself in all of these (`kite-thaw.hpp`). To Task view the service says "Paused", "Playing" or "Running" for the cards;
+before it ends an app to make room it asks for its card to stay, with its last picture and "Closed to save memory".
 
 ### What a screen has to do
 - Bring an app back: nothing. At the first pixel of a gesture `client.about_to_show(pid=...)` saves a few milliseconds.
@@ -208,8 +218,10 @@ the questions stops the sleep.
 
 (Run 51668932500. QEMU sleeps properly once a start, so each way to wake up has a machine of its own.)
 
-**Not seen together yet:** kitelife with kite-mobile-motion (its events and answers are stand-ins in `tests/life/test_service.py`), with NetworkManager,
-ModemManager and a hotspot, with a real browser, with X11 apps.
+**With the gestures** (`life=phone`): the phone's own plug-in list on a screen of 1080 x 2220, a finger made with uinput, and a stand-in shell with Home,
+shades and a lock screen: PHONE
+
+**Not seen together yet:** NetworkManager, ModemManager and a hotspot, a real browser, X11 apps.
 
 **Only the phone can tell:**
 - sleep itself (masked in the image until step 4 of `POWER.md`): here it was S3 of a PC, there `s2idle`; how long falling

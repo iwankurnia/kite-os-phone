@@ -985,8 +985,9 @@ class Life:
             self.end(app, at_once=need == "very low")
 
     def note_ended(self, app):
-        for said, title in sorted(set(app.titles.values())):
-            self.ask_motion("keep", app_id=said, title=title, words="Closed to save memory")
+        for view, (said, title) in sorted(app.titles.items()):
+            self.ask_motion("keep", app_id=said, title=title, words="Closed to save memory",
+                            image=self.names.icon(app.windows.get(view, "")))
         for name in self.members(app):
             self.closed[name] = int(time.time())
             self.bus.emit_signal(None, PATH, NAME, "Ended", GLib.Variant("(ss)", (name, "memory")))
