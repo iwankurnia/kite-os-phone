@@ -182,7 +182,9 @@ shared memory.
 ## Proof so far
 
 Third round: tests/kernel starts a small Debian 13 on the phone's configuration in QEMU, on a Cortex-A53, and looks at systemd,
-sandboxes, the firewall, encrypted disks, compressed memory and every module (workflow "Kernel boot"). PROOF3
+sandboxes, the firewall, encrypted disks, compressed memory and every module (workflow "Kernel boot"). Run 51667741335:
+all of it good, with 164 modules loaded and unloaded and no warning from the kernel. It found one gap by itself (squashfs files with
+zlib). The mended drivers compile and nothing more: none of 0500 to 0506 has met the hardware.
 
 The patches apply without fuzz and the kernel with the configuration of main compiles: Kernel run 51647285842 for the second round,
 51639697367 for the first, 51653792885 for `wip/sensors`. The modem code was not changed, so its workflows did not run on this branch. The USB, sensor hub
