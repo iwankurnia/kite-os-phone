@@ -655,6 +655,7 @@ def dialog_look(dialog):
         area.set_homogeneous(True)
         area.set_spacing(metrics.GAP)
     dialog.connect("show", _dialog_fits)
+    window.never_pale(dialog)
     return dialog
 
 

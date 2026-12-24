@@ -21,6 +21,7 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+PHONE_INI = os.path.join(HERE, "../../kiteos/src/compositor/kite-wayfire/phone.ini")
 sys.path.insert(0, HERE)
 import checks  # noqa: E402
 
@@ -87,6 +88,22 @@ def write_home(home, theme, wallpaper):
             f.write(text)
 
 
+def settings_of_wayfire(motion, xwayland, size):
+    """wayfire.ini: with MOTION the phone's own (phone.ini) and stipc, which is
+    the finger; without, Wayfire's plug-ins that make windows fill the screen,
+    for what the kit does by itself."""
+    plugins, extra = "place grid ipc ipc-rules stipc wm-actions input-method-v1 kite-keyboard", ""
+    if motion:
+        with open(PHONE_INI, encoding="utf-8") as f:
+            text = f.read()
+        plugins = re.search(r"(?m)^plugins = (.*)", text).group(1) + " stipc"
+        extra = text[text.index("[workarounds]"):]
+    return ("[core]\nplugins = %s\nxwayland = %s\npreferred_decoration_mode = %s\n"
+            "[input]\ncursor_theme = none\n[place]\nmode = maximize\n"
+            "[output:HEADLESS-1]\nmode = %dx%d@60000\nscale = %d\n%s" % (
+                plugins, "true" if xwayland else "false", "server" if motion else "client", *size, SCALE, extra))
+
+
 def make_look(look):
     """A home with the accent of its wallpaper (kite-accent) and the frosted
     picture (kiteshell/mica.py) in it, once for all screens."""
@@ -104,7 +121,8 @@ def make_look(look):
 class Session:
     """One headless Wayfire with a home and a runtime folder of its own."""
 
-    def __init__(self, width=WIDTH, height=HEIGHT, env=None, xwayland=False):
+    def __init__(self, width=WIDTH, height=HEIGHT, env=None, xwayland=False, motion=True):
+        self.motion = motion and os.path.exists(PHONE_INI)
         self.dir = tempfile.mkdtemp(prefix="kite-")
         self.home, run = os.path.join(self.dir, "home"), os.path.join(self.dir, "run")
         os.makedirs(self.home)
@@ -120,11 +138,8 @@ class Session:
         self.env.pop("WAYLAND_DISPLAY", None)
         self.children = []
         config = os.path.join(self.dir, "wayfire.ini")
-        plugins = os.environ.get("WAYFIRE_PLUGINS", "place grid ipc ipc-rules stipc wm-actions input-method-v1 kite-keyboard")
         with open(config, "w", encoding="utf-8") as f:
-            f.write("[core]\nplugins = %s\nxwayland = %s\npreferred_decoration_mode = client\n"
-                    "[input]\ncursor_theme = none\n[place]\nmode = maximize\n"
-                    "[output:HEADLESS-1]\nmode = %dx%d@60000\nscale = %d\n" % (plugins, "true" if xwayland else "false", width, height, SCALE))
+            f.write(settings_of_wayfire(self.motion, xwayland, (width, height)))
         self.log = open(os.path.join(self.dir, "log"), "w+", encoding="utf-8", errors="replace")
         bus = subprocess.run(["dbus-daemon", "--session", "--fork", "--print-address=1", "--print-pid=1"], env=self.env,
                              stdout=subprocess.PIPE, text=True, check=True).stdout.split()
@@ -137,7 +152,7 @@ class Session:
         self.ipc.connect(run + "/wayfire.sock")
         self.ipc.settimeout(15)
         self.call("stipc/move_cursor", x=0.0, y=0.0)
-        self.tap(1, 1)                          # after a finger the pointer is hidden, as on the phone
+        self.tap(180, 200)                      # after a finger the pointer is hidden, as on the phone
 
     def start(self, command, **env):
         child = subprocess.Popen(command, env=dict(self.env, **env), stdout=self.log, stderr=subprocess.STDOUT,
@@ -171,6 +186,14 @@ class Session:
         if isinstance(answer, dict) and answer.get("error"):
             raise RuntimeError("%s: %s" % (method, answer["error"]))
         return answer
+
+    def still(self, most=3.0):
+        """Wait until the compositor moves nothing any more."""
+        end = time.monotonic() + most
+        while self.motion and time.monotonic() < end:
+            if not self.call("kite-mobile/frames").get("moving"):
+                return
+            time.sleep(0.03)
 
     # -- a finger, in the screen's logical units
     def touch(self, x, y, finger=0):
@@ -230,6 +253,11 @@ class Session:
 
     def keyboard_top(self):
         """Where the keyboard on the screen begins (y), or None."""
+        if self.motion:                         # it is mapped always; the compositor knows whether it is up
+            if not self.call("kite-mobile/state").get("keyboard"):
+                return None
+            return HEIGHT // SCALE - next(v["geometry"]["height"] for v in self.call("window-rules/list-views")
+                                          if v.get("app-id") == "kite-osk")
         for view in self.call("window-rules/list-views"):
             if view.get("app-id") == "kite-osk" and view.get("mapped"):
                 y = view["geometry"]["y"]
@@ -314,6 +342,7 @@ class App:
 
     def quiet(self, settle=0):
         self.ask("quiet", settle=settle)
+        self.session.still()
 
     def tree(self):
         tree = self.ask("tree")
@@ -347,6 +376,7 @@ class App:
         if self.child.poll() is None:
             os.killpg(self.child.pid, signal.SIGKILL)
             self.child.wait()
+        self.session.still()
 
 
 def step(session, app, line):

@@ -243,10 +243,10 @@ def main():
     kit(out)
     toolkit(out, "GTK 3", "python3", program, "gtk3")
     toolkit(out, "GTK 4", "python3", program, "gtk4", GSK_RENDERER="cairo")
-    toolkit(out, "Qt 6", "python3", program, "qt6", QT_QPA_PLATFORM="wayland", QT_WAYLAND_DISABLE_WINDOWDECORATION="1")
-    toolkit(out, "Qt 6 v3", "python3", program, "qt6", QT_QPA_PLATFORM="wayland", QT_WAYLAND_DISABLE_WINDOWDECORATION="1",
+    toolkit(out, "Qt 6", "python3", program, "qt6", QT_QPA_PLATFORM="wayland")
+    toolkit(out, "Qt 6 v3", "python3", program, "qt6", QT_QPA_PLATFORM="wayland",
             QT_WAYLAND_TEXT_INPUT_PROTOCOL="zwp_text_input_manager_v3")
-    toolkit(out, "Qt 6 v1", "python3", program, "qt6", QT_QPA_PLATFORM="wayland", QT_WAYLAND_DISABLE_WINDOWDECORATION="1",
+    toolkit(out, "Qt 6 v1", "python3", program, "qt6", QT_QPA_PLATFORM="wayland",
             QT_WAYLAND_TEXT_INPUT_PROTOCOL="zwp_text_input_manager_v1", WAYLAND_DEBUG="client")
     x11(out)
     terminal(out)

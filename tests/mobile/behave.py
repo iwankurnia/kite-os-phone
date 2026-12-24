@@ -1,7 +1,8 @@
 #!/usr/bin/python3
 """Touches the gallery as a finger would and checks by numbers what comes of
-it: behave.py OUT. Without the compositor's plug-in, so the kit's own
-fallback; the plug-in's movements are filmed by the motion track."""
+it: behave.py OUT. Once with the phone's plug-ins, once without them (the
+kit's own fallback). The movements themselves are filmed by
+kiteos/src/compositor/kite-wayfire/tests/film."""
 import os
 import sys
 import time
@@ -45,7 +46,8 @@ class Screen:
         for window in self.app.tree()["windows"]:
             for w in window["widgets"]:
                 if w.get("text") == words:
-                    return w["rect"]
+                    x, y, width, height = w["rect"]
+                    return [x + window["at"][0], y + window["at"][1], width, height]
         return None
 
 
@@ -247,8 +249,9 @@ def presses(session):
 def main():
     out = sys.argv[1]
     make_look(("light", SILK))
-    for part in (lists, sheets, pages, swipes, presses):
-        session = Session()
+    for part, motion in [(p, m) for m in (True, False) for p in (lists, sheets, pages, swipes, presses)]:
+        print("-- %s, %s" % (part.__name__, "with the phone's plug-ins" if motion else "without them"), flush=True)
+        session = Session(motion=motion)
         try:
             session.settings("light", 1.0)
             part(session)
@@ -256,7 +259,7 @@ def main():
             check("%s: %s" % (part.__name__, e), False)
             traceback.print_exc()
             try:
-                session.picture(os.path.join(out, "behave-%s.png" % part.__name__))
+                session.picture(os.path.join(out, "behave-%s%s.png" % (part.__name__, "" if motion else "-plain")))
             except Exception:
                 pass
         finally:

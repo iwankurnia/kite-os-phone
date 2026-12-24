@@ -53,6 +53,7 @@
       <entry name="keyboard" value="6" summary="the on-screen keyboard"/>
       <entry name="card" value="7" summary="grows and fades in place: volume, power menu, a heads-up notification"/>
       <entry name="lock" value="8" summary="the lock screen"/>
+      <entry name="task_view" value="9" summary="what the shell shows around Task view's cards (the count, Close all): the whole screen, clear where the cards are, its input region on its own controls only"/>
     </enum>
     <request name="set_role">
       <description summary="what this surface is">

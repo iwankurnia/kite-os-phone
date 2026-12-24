@@ -200,6 +200,7 @@ class _OwnWindow:
             w.set_visual(visual)
         add_class(w, "km-sheet-window", "km-window")
         w.kite_at_foot = True
+        win.never_pale(w)
         if sheet.parent is not None:
             w.set_transient_for(sheet.parent)
             w.set_modal(True)

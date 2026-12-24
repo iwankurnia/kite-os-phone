@@ -82,8 +82,7 @@ field is for:
 **For the shell:** it starts `/usr/lib/kite/mobile/kite-mobile-keyboard` with the session (not on the lock screen) and keeps it running.
 `org.kiteos.Keyboard` on the session bus has `Show`, `Hide`, `Toggle`, `Action(words)` and the properties `Shown` and `Deaf`. Deaf is
 true while an X11 program is in front, which cannot say when a field has the focus: show a keyboard button on the gesture bar
-then, which calls `Toggle`. The session sets `QT_WAYLAND_DISABLE_WINDOWDECORATION=1`: Qt programs else draw a title bar with a mouse's
-buttons. The compositor needs the plug-ins `input-method-v1` and `kite-keyboard`.
+then, which calls `Toggle`. The compositor needs the plug-ins `input-method-v1` and `kite-keyboard`.
 
 `tests/mobile/typing_toolkits.py` taps and types in GTK 3, GTK 4, Qt 6, X11, Terminal and the kit's own fields.
 
