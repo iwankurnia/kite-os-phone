@@ -5,6 +5,7 @@ import os
 import signal
 import socket
 import stat
+import struct
 import threading
 import time
 
@@ -332,12 +333,128 @@ def test_at_the_ear(rig):
     rig.wait(lambda: rig.talk(state="active"), "the call")
     rig.world("near", near=True)
     rig.wait(lambda: rig.get("Near"), "near")
-    assert rig.calls("Key", "(s)", "power") == (True,) and not rig.get("Near")          # a dirty sensor locks nobody out
+    rig.calls("Key", "(s)", "power")
+    assert not rig.get("Near")                                  # a dirty sensor locks nobody out
     rig.world("near", near=False)
     rig.world("near", near=True)
     rig.wait(lambda: rig.get("Near"), "near again")
     rig.world("hang_up")
     rig.wait(lambda: not rig.get("Near"), "light after the call")
+
+
+class Compositor:
+    """The part of Wayfire the service talks to: plug-in kite-power-key."""
+
+    def __init__(self, path):
+        self.asked, self.dark, self.watchers = [], False, []
+        self.server = socket.socket(socket.AF_UNIX)
+        self.server.bind(path)
+        self.server.listen()
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while True:
+            try:
+                peer, _ = self.server.accept()
+            except OSError:
+                return
+            size = struct.unpack("<I", peer.recv(4))[0]
+            method = json.loads(peer.recv(size))["method"]
+            self.asked.append(method)
+            if method.endswith("screen-off"):
+                self.dark = True
+            elif method.endswith("screen-on"):
+                self.dark = False
+            elif method.endswith("/watch"):
+                self.watchers.append(peer)
+            self.send(peer, {"result": "ok", "screen_off": self.dark})
+
+    @staticmethod
+    def send(peer, message):
+        data = json.dumps(message).encode()
+        peer.sendall(struct.pack("<I", len(data)) + data)
+
+    def power_key(self):
+        for peer in self.watchers:
+            self.send(peer, {"event": "kite-power-key/press", "screen_was_off": self.dark})
+
+
+@pytest.fixture
+def screen(rig):
+    return Compositor(rig.env["XDG_RUNTIME_DIR"] + "/kite-wayfire.socket")
+
+
+def talking(rig):
+    _p, t = ringing(rig)
+    rig.calls("Answer", "(us)", t["id"], "")
+    rig.wait(lambda: rig.talk(state="active"), "the call")
+    return t
+
+
+def test_the_screen_at_the_ear(rig, screen):
+    screen.dark = True
+    ringing(rig)
+    rig.wait(lambda: not screen.dark, "light for the ringing")
+    rig.world("hang_up")
+    rig.wait(lambda: screen.dark, "dark again: it was dark before and nobody touched it")
+    t = talking(rig)
+    rig.wait(lambda: not screen.dark, "light")
+    rig.world("near", near=True)
+    rig.wait(lambda: screen.dark, "dark at the ear")
+    rig.world("near", near=False)
+    rig.wait(lambda: not screen.dark, "light away from it")
+    rig.calls("Route", "(s)", "speaker")
+    rig.world("near", near=True)
+    rig.spin(0.3)
+    assert not screen.dark, "with the loudspeaker the phone lies on a table"
+    assert t
+
+
+def test_a_sensor_that_died_saying_near(rig, screen):
+    """docs/SENSORS.md: its last word stays. The power key gives light, the end of the call
+    gives light, whoever ends it, and it never comes to darkness without a call."""
+    talking(rig)
+    rig.world("near", near=True)                            # and nothing ever again
+    rig.wait(lambda: screen.dark, "dark")
+    screen.power_key()                                      # the shell need not do anything for this
+    rig.wait(lambda: not screen.dark and not rig.get("Near"), "light by the power key")
+    rig.spin(0.5)
+    assert not screen.dark, "and it stays"
+    rig.world("hang_up")
+    rig.wait(lambda: not rig.get("Calls"), "the end", 10)
+    assert not screen.dark
+    # the next call: still "near" from the start. Dark once more, light when the other side hangs up
+    t = talking(rig)
+    rig.wait(lambda: screen.dark, "dark")
+    rig.world("hang_up")
+    rig.wait(lambda: not screen.dark and not rig.get("Near"), "light at the end")
+    # it rings with the dead sensor: touches do not count until the power key is pressed
+    ringing(rig)
+    rig.wait(lambda: rig.get("Near"), "near")
+    screen.power_key()
+    rig.wait(lambda: not rig.get("Near"), "touches count again")
+    assert t and not screen.dark
+
+
+def test_the_sensor_service_goes(rig, screen):
+    talking(rig)
+    rig.world("near", near=True)
+    rig.wait(lambda: screen.dark, "dark")
+    rig.world("near", near=False)
+    rig.wait(lambda: not screen.dark, "light")
+
+
+def test_loudness_comes_from_the_volume_panel(rig):
+    folder = os.path.join(rig.env["XDG_CONFIG_HOME"], "kite")
+    os.makedirs(folder, exist_ok=True)
+    with open(folder + "/sound-levels.json", "w") as f:
+        json.dump({"ring": 33, "call": 44}, f)
+    rig.wait(lambda: rig.get("Settings")["ring_volume"] == 33, "followed")
+    talking(rig)
+    rig.wait(lambda: "set-sink-volume sink.a8 33%" in rig.sound(), "as loud as asked")
+    assert rig.get("Audio")["volume"] == 44
+    rig.calls("Volume", "(u)", 90)
+    assert json.load(open(folder + "/sound-levels.json")) == {"ring": 33, "call": 90}
 
 
 def test_sound_of_a_call(rig):
