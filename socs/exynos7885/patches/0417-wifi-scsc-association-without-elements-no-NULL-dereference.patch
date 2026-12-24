@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] wifi: scsc: association without elements: no NULL dereference
+
+peer->assoc_resp_ie stays NULL when the firmware's connect indication brings
+no usable association response, and the connection is kept. The packet filters
+that go to the firmware around each system sleep, and with the screen state,
+asked it for the proxy ARP bit all the same: an access point could stop the
+phone the next time it went to sleep. Without elements there is no proxy ARP.
+
+---
+diff --git a/drivers/net/wireless/scsc/mgt.h b/drivers/net/wireless/scsc/mgt.h
+index ac661eb..ba781bd 100755
+--- a/drivers/net/wireless/scsc/mgt.h
++++ b/drivers/net/wireless/scsc/mgt.h
+@@ -326,8 +326,13 @@ static inline bool slsi_is_tdls_peer(struct net_device *dev, struct slsi_peer *p
+ 
+ static inline bool slsi_is_proxy_arp_supported_on_ap(struct sk_buff *assoc_resp_ie)
+ {
+-	const u8 *ie = cfg80211_find_ie(WLAN_EID_EXT_CAPABILITY, assoc_resp_ie->data, assoc_resp_ie->len);
++	const u8 *ie;
+ 
++	/* the answer to the association may have come without elements */
++	if (!assoc_resp_ie)
++		return false;
++
++	ie = cfg80211_find_ie(WLAN_EID_EXT_CAPABILITY, assoc_resp_ie->data, assoc_resp_ie->len);
+ 	if ((ie) && (ie[1] > 1))
+ 		return ie[3] & 0x10;     /*0: eid, 1: len; 3: proxy arp is 12th bit*/
+ 
