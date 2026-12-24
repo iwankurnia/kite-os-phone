@@ -34,9 +34,15 @@ kernel (from the *Kernel* workflow) come from the cache when nothing in them cha
 3. It counts starts that do not reach the login screen (`kite-boot-ok.service` clears the count). After a failed one it
    copies the kernel's last messages (pstore) to `/var/lib/kite/boot/logs`, five at most. After three it offers the
    rescue mode. Every fault is a screen in plain words with two choices, on the volume buttons.
+   **After two failed starts the third is a careful one:** without Samsung's firmware, and so without Wi-Fi, Bluetooth, sound
+   and the graphics chip, and without the drivers in the device package's `careful.conf` (cameras, sensors, modem). A driver
+   that stops the phone would otherwise do so each time. The desktop is drawn by the processor then, slowly; after signing
+   in a notice says why. The start after it tries everything again. `kite.careful` on the kernel's command line does the same.
 4. The rescue mode is a root shell over the USB cable (`telnet 172.16.42.1`). It opens only after a press on the phone
    (by itself on the development image). Whoever holds the phone and presses the button gets in: the storage is **not
    encrypted**, so this gives nobody more than TWRP does.
+   On a phone that starts, but shows nothing useful: press Volume up again and again, from uniLoader's letters on.
+   From a running KiteOS, `sudo systemctl reboot --reboot-argument=recovery` starts TWRP, `=download` Download mode (0506).
 5. `kite-phone-firmware.service` copies the phone's own firmware (below) and lets the drivers that waited for it look
    again, before the login screen.
 6. First start: KiteOS's setup asks for country, network and account. There is no account and no password before.
@@ -78,6 +84,10 @@ so for that day anyone can download it: there is no firmware, key or account in 
 build otherwise).
 
 ## The development image
+
+**Take this one for the first start on a real phone.** The kernel's messages are on the screen from its first second; in the
+normal image a kernel that stops early leaves an empty screen, and its last words can only be read by a later start that
+gets further. The rescue shell opens by itself when a start fails.
 
 `KITE_DEV=1` adds `kite-device-phone-dev`: the phone is a network adapter on the USB cable, and ssh listens on
 172.16.42.1 only, with keys only. The key comes from `KITE_DEV_SSH_KEY` in a private build, or on the phone from

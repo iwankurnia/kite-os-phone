@@ -290,6 +290,11 @@ static int s5k3p8sp_set_ctrl(struct v4l2_ctrl *ctrl)
 	int ret;
 
 	switch (ctrl->id) {
+	case V4L2_CID_LINK_FREQ:
+	case V4L2_CID_PIXEL_RATE:
+	case V4L2_CID_HBLANK:
+		/* These only tell. An error here would keep the old value */
+		return 0;
 	case V4L2_CID_HFLIP:
 	case V4L2_CID_VFLIP:
 		/* The orientation is written when streaming starts */
@@ -510,6 +515,14 @@ static int s5k3p8sp_set_pad_format(struct v4l2_subdev *sd,
 	struct s5k3p8sp *s5k3p8sp = to_s5k3p8sp(sd);
 	s64 hblank, vblank, exposure_max;
 	const struct s5k3p8sp_mode *mode;
+
+	/*
+	 * From the start of the pipeline on: the receiver has looked at the
+	 * size and writes without a limit of its own.
+	 */
+	if (fmt->which == V4L2_SUBDEV_FORMAT_ACTIVE &&
+	    media_entity_is_streaming(&sd->entity))
+		return -EBUSY;
 
 	mode = v4l2_find_nearest_size(s5k3p8sp_supported_modes,
 				      ARRAY_SIZE(s5k3p8sp_supported_modes),
@@ -881,6 +894,7 @@ static void s5k3p8sp_remove(struct i2c_client *client)
 }
 
 static const struct dev_pm_ops s5k3p8sp_pm_ops = {
+	SET_SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
 	SET_RUNTIME_PM_OPS(s5k3p8sp_power_off, s5k3p8sp_power_on, NULL)
 };
 

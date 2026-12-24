@@ -41,10 +41,12 @@ used from them are single values, named with their source.
 | Speaker | played in the port; route changed since (SIFS0 directly, so that call sound reaches it too) | port, `mixer_paths.xml` |
 | Main microphone | recorded in the port | port |
 | Second microphone | route and gain set, untried | `dev-2nd-mic` |
+| Microphones in a call | both at once, one on each side, louder than for recordings; headset 1 step up, its bias chopped | `incall_nb-handset-mic`, `-headset-mic` and their gains |
 | Earpiece | route and gain set, untried | `dev-handset` |
 | Headphones, headset microphone | route and gain set, untried | `dev-headset`, `dev-headset-mic` |
 | Plug, headset type, four buttons, moisture | written after Samsung's driver, untried | `cod3035x.c` 3180 to 5180 |
 | Volume | in PipeWire (software); the codec's gains stay at Samsung's | `mixer_gains.xml` |
+| Mixer after a restart | always as `init.conf` says: `alsactl` saves nothing (`alsa-restore.service.d` in the device package) | |
 | Calls | DSP side done, needs the modem driver, untried | below |
 | Calls over Bluetooth | connected through, untried | below |
 
@@ -58,8 +60,7 @@ headphones or the earpiece are silent or distorted, put `samsung,lassen-a;` back
 
 Samsung feeds this speaker from an 8.5 V boost converter (`SetHWConfig_8V5.msg` in `Tfa9872.cnt`) and lets a model of it
 on the DSP (`tfadsp.bin`) limit coil temperature and cone travel, measured over the amplifier's current and voltage
-sensing. We have the amplifier but not the protection. At 8 ohm (an assumption; the real value is in the `.speaker` file
-and not decoded) 8.5 V peak is 4.5 W, several times what a speaker this size stands.
+sensing. We have the amplifier but not the protection. At 8 ohm (an assumption: the fields for it in the `.speaker` file are empty) 8.5 V peak is 4.5 W, several times what a speaker this size stands.
 
 What holds instead, in this order:
 
@@ -67,7 +68,9 @@ What holds instead, in this order:
    1.1 W for a sine at 4.2 V into 8 ohm. Clipping could still double that, so:
 2. **Driver, always:** gain at most 8 dB, set to 6 dB (`nxp,max-speaker-gain = <2>`, UCM 0). Samsung's 12 dB belongs to
    8.5 V; half the voltage takes half the gain. That full scale then just reaches the battery voltage is a **guess**:
-   the chip's gain in volts is not documented. Test 2 settles it.
+   the chip's gain in volts is not documented. Test 2 settles it. `Tfa9872.cnt`, taken apart, agrees with this side of it:
+   12 dB (`TDMSPKG` 6) for both of its profiles, the boost on (`DCA` 1) for music and **off for `mono.cal`**, with which
+   Samsung measures the speaker. So Samsung, too, drives it from the battery alone, at twice our gain, though not for long.
 3. **PipeWire filter:** high pass at 300 Hz, where the cone would travel without giving sound, and a limit at -3 dBFS.
 
 Calls bypass 3, which is acceptable: telephone sound has nothing below 50 Hz (wide band) or 300 Hz (narrow band).
@@ -96,6 +99,8 @@ mapped before the DSP boots and the argument is left out, as on Android. The DSP
 2. Open `hw:0,2` for playback and `hw:0,3` for capture, 48 kHz S16 stereo, and **start** both. They carry silence; the
    DSP uses their start and stop. For a test `aplay` and `arecord` do (below); a daemon sets `stop_threshold` to the
    boundary, so that it need not write.
+   With Bluetooth also `hw:0,4` and `hw:0,5`, **with a buffer of 8192 bytes at most**: the DSP then uses the Bluetooth
+   core's own ring, and patch 0505 refuses more.
 3. Tell the modem over its own protocol: sound path, volume, mute (IPC SND, `s10modem/docs/results/07`).
 4. Keep the phone from suspending: the back ends stop with the system (the amplifier buzzed otherwise).
 
