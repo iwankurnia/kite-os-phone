@@ -26,7 +26,7 @@ and `Bluetooth`, `mpris`, `media`, `flight`, `hotspot`, `power`, `battery`, `pol
 
 | Surfaces | Role | |
 |---|---|---|
-| `home.py`, `cells.py` | home | wallpaper and Home are one surface |
+| `home.py`, `cells.py` | home | two surfaces: the wallpaper (`kite-paper`, background) and what stands on it, clear behind |
 | `drawer.py` | start | |
 | `noteshade.py`, `quickshade.py` | shade_left, shade_right | |
 | `taskview.py` | task_view | count, memory, Close all; the compositor draws the cards. `TooWide`: Fit / Actual size |
