@@ -27,7 +27,7 @@ that would be lost. It is the state Samsung uses for a call with the screen off.
 | Wi-Fi, Bluetooth (SCSC) | stays connected if wake on WLAN is set, firmware told the host sleeps; else a clean disconnect | its interrupt could not wake the phone, NetworkManager was told the card cannot do it |
 | Screen | black frame, panel asleep, no frames sent; memory floor dropped | "off" was a black picture at 60 frames a second |
 | Touch | controller asleep, no wake | never slept |
-| Sensor hub | told to sleep; carries on if it does not answer | a silent hub stopped every sleep |
+| Sensor hub | sensors off, told to sleep; held in reset if it does not answer (`SENSORS.md`) | a silent hub stopped every sleep |
 | Charger | **refuses to sleep while charging**: its watchdog wants an answer every 80 s, and the temperature is watched | same, on purpose |
 | USB-C, fuel gauge | interrupts armed as wake-up sources | USB-C was polled ten times a second |
 | PMIC | RTC alarm wakes | addressed at the wrong SPEEDY device: no regulator request had ever worked, and there was no alarm |
@@ -56,6 +56,8 @@ modem (its own driver). The headset jack shares the PMIC's line, so a plug may w
   the capacitance per MHz is the hi3660's (same cores, other process): an estimate.
 - **Screen**: frames only while the picture changes. Brightness works through the panel ("panel" in
   `/sys/class/backlight`).
+- **Sensors** run only while somebody reads them: nothing with rotation and automatic brightness off, about six interrupts
+  a second with both on.
 - **Interrupts**: idle ticks off, RCU callbacks lazy and offloaded, lockup detector only in the debug kernel, temperature
   every 2 s (0.25 s when hot). Interrupts of the temperature sensor instead of a timer are the next step there.
 - **Power domains** of ISP, camera and GPU stay on unless allowed to go (below). The codec's belongs to the video
