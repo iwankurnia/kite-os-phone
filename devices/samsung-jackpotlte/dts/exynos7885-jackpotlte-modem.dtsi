@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * The modem in the Exynos 7885 of the Galaxy A8 (2018).
+ *
+ * Addresses and interrupts from Samsung's 4.4 kernel: exynos7885-rmem.dtsi
+ * (modem_if), modem-s327ap-sipc-pdata.dtsi (mif_pdata, shmem),
+ * exynos7885-jackpotlte_common.dtsi (mailbox_cp) and
+ * exynos7885-jackpotlte_eur_open_07.dts (usim_det).
+ */
+
+/ {
+	reserved-memory {
+		/*
+		 * 136 MiB the secure world hands to the modem, one block. Never
+		 * mapped by us, so that no speculative access ends in a bus error.
+		 */
+		modem_firmware: modem-firmware@f5400000 {
+			reg = <0x0 0xf5400000 0x7900000>;
+			no-map;
+		};
+
+		/*
+		 * Its voice software, run by the sound DSP: the ABOX node in
+		 * the audio file refers to this. The daemon fills it, see
+		 * include/sound/samsung/abox_modem.h.
+		 */
+		modem_voice: modem-voice@fcd00000 {
+			reg = <0x0 0xfcd00000 0x700000>;
+			no-map;
+		};
+
+		modem_ipc: modem-ipc@fd400000 {
+			reg = <0x0 0xfd400000 0x800000>;
+			no-map;
+		};
+
+		/*
+		 * Not reserved: the 32 MiB behind it (cp_ram_logging), where
+		 * the modem would write a log if it were told to. Our driver
+		 * never does: AP_RAM_LOG in exynos7885-cp.c.
+		 */
+	};
+};
+
+&soc {
+	modem: modem@12080000 {
+		compatible = "samsung,exynos7885-cp";
+		reg = <0x12080000 0x180>;
+		interrupts = <GIC_SPI 55 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 19 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 217 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "mailbox", "active", "reset-request";
+		samsung,pmu-syscon = <&pmu_system_controller>;
+		samsung,mif-bus = <&mif_bus>;	/* it asks for a memory clock */
+		memory-region = <&modem_firmware>, <&modem_voice>, <&modem_ipc>,
+				<&{/reserved-memory/ect@90000000}>;
+		memory-region-names = "firmware", "voice", "ipc", "ect";
+		/* board revision, lowest bit first */
+		hw-rev-gpios = <&gpg3 7 GPIO_ACTIVE_HIGH>,
+			       <&gpg4 0 GPIO_ACTIVE_HIGH>,
+			       <&gpg4 1 GPIO_ACTIVE_HIGH>;
+		/* high: a tray is in */
+		sim-detect-gpios = <&gpa2 6 GPIO_ACTIVE_HIGH>,
+				   <&gpa2 5 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&sim0_det_gpio &sim1_det_gpio>;
+	};
+};

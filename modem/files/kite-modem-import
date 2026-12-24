@@ -1,0 +1,28 @@
+#!/bin/sh
+# Copy the modem's NV data (calibration, IMEI) out of the EFS partition of this
+# phone, or out of a backup image of it, into the modem daemon's directory.
+# The partition is locked against writing first and mounted without replaying
+# its journal: a plain "mount -o ro" of ext4 may write.
+#
+# Usage: kite-modem-import [EFS partition or image file]
+set -eu
+SRC=${1:-/dev/disk/by-partlabel/EFS}
+[ "$(id -u)" = 0 ] || { echo "kite-modem-import: must be root" >&2; exit 1; }
+[ -e "$SRC" ] || { echo "kite-modem-import: no $SRC" >&2; exit 1; }
+M=$(mktemp -d)
+trap 'umount "$M" 2>/dev/null || true; rmdir "$M"' EXIT
+OPTS=ro,noload,nodev,nosuid,noexec
+if [ -b "$SRC" ]; then
+	blockdev --setro "$SRC"
+	[ "$(blockdev --getro "$SRC")" = 1 ] || { echo "kite-modem-import: cannot lock $SRC" >&2; exit 1; }
+else
+	OPTS=$OPTS,loop
+fi
+mount -t ext4 -o "$OPTS" "$SRC" "$M"
+[ -f "$M/nv_data.bin" ] || { echo "kite-modem-import: no nv_data.bin in $SRC" >&2; ls "$M" >&2; exit 1; }
+/usr/libexec/kite-modemd --import "$M/nv_data.bin"
+# how many SIM trays the phone was made with
+if [ -r "$M/factory.prop" ]; then
+	N=$(sed -n 's/^ro\.multisim\.simslotcount=\([12]\)$/\1/p' "$M/factory.prop")
+	echo "SIM trays according to EFS: ${N:-unknown} (sim_slots in /etc/kite/modem.conf)"
+fi

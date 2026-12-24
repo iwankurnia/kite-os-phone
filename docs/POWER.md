@@ -49,7 +49,8 @@ modem (its own driver). The headset jack shares the PMIC's line, so a plug may w
 ## Awake
 - **Memory clock** follows the CPUs and the GPU by Samsung's floors (420 to 1794 MHz); it was pinned at 1794 MHz. Up at
   once, down after 40 ms (`exynos7885_bus.down_delay_ms`). A driver that needs more asks with `dev_pm_qos`
-  (`DEV_PM_QOS_MIN_FREQUENCY`, kHz) on the `mif_bus` device; the screen asks for 676 MHz. Camera streaming may need one.
+  (`DEV_PM_QOS_MIN_FREQUENCY`, kHz) on the `mif_bus` device; the screen asks for 676 MHz,
+  the modem for what its mailbox says. Camera streaming may need one.
 - **CPU** limits are the stock ones again (A73 2184, A53 1586 MHz; the port ran 2288 and 1794). The energy model lets the
   scheduler choose the cheaper core. Voltages come from the firmware's table when it can be read, else they are estimates;
   the capacitance per MHz is the hi3660's (same cores, other process): an estimate.
@@ -102,7 +103,9 @@ the first that fails. No step writes to flash beyond ordinary files.
    `freezer`, `devices`, `platform`. Each comes back after 5 s. After each: Wi-Fi, sound, touch, screen.
 4. **Real s2idle.** `echo none > /sys/power/pm_test`, then `kite-power-check sleep 1`: wakes by the alarm. Then by power
    key, USB plug, charger. Then twenty times in a row, then with music playing, then `sleep 60`.
-5. **Wi-Fi.** With wake on WLAN: ping from the laptop wakes it, still connected after an hour. Without: reconnects.
+5. **Wi-Fi and modem.** A call and a text from `s2idle`. A fast download over the mobile network:
+   `/sys/class/devfreq/*/cur_freq` follows the modem. With wake on WLAN: a ping from
+   the laptop wakes it, and it is still connected after an hour. Without: it reconnects.
 6. **Drain.** `kite-power-check drain` with screen on, screen off, and `sleep 60`. These are the numbers to beat.
 7. **Awake extras**, one at a time, with a day in between: `allow_off=4`, then 5, then `cpd=1`. Measure each.
 8. **`clk_ignore_unused`** off the command line, on a boot image that can be replaced from download mode.
@@ -113,9 +116,13 @@ the first that fails. No step writes to flash beyond ordinary files.
 
 ## Shared with the modem and Wi-Fi
 PMU registers (offsets from 0x11c80000) this branch uses and others may read or write:
-- 0x0644, 0x0648, 0x064c, 0x0650, 0x0654: wake-up masks. Written before a deep sleep. The modem's sources are let through.
+- 0x0644, 0x0648, 0x064c, 0x0650, 0x0654: wake-up masks. Written before a deep sleep with the
+  values of Samsung's device tree for this phone, whose modem uses the same interrupts (SPI 55, 19, 217). Which bit is
+  which interrupt is written down nowhere: that a call wakes the phone from `deep` has to be tried.
 - 0x0628: who may hold the memory clock, including modem, GNSS and Wi-Fi. Written with Samsung's value.
 - 0x8400: the same for the power processor (APM): modem and GNSS let through. 0x00d4: requests, only read. CENTRAL_SEQ of the AP: only on the way into `shallow`/`deep`.
+- 0x3648 bit 2, the vote for the shared regulator, has one owner (`exynos7885-shared-reg.c`). Samsung's boot-time setup
+  clears it; `pmu_init` here leaves it alone, since the modem or Wi-Fi may hold it by then.
 - The modem's own sequencer (0x0280) and reset registers (0x1320 to 0x1338) are not touched here.
 
 The modem can hold the memory awake. If `deep` saves nothing, look at 0x00d4 first.
