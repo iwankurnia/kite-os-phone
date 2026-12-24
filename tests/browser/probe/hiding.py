@@ -3,6 +3,7 @@
 fetch-browser-lists.sh). A page of 2500 messages, 15,000 elements, is loaded with different sets of rules."""
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -29,18 +30,27 @@ def main():
     def save(name, rules):
         with open("/tmp/rules/%s.json" % name, "w", encoding="utf-8") as f:
             json.dump(rules, f)
-    plain = [r for r in hide if set(r["trigger"]) == {"url-filter"}]
-    general = [r for r in hide if "if-domain" not in r["trigger"]]
-    sites = [r for r in hide if "if-domain" in r["trigger"]]
-    save("plain", plain)
-    save("general", general)
-    save("sites", sites)
-    one = dict(plain[0], action={"type": "css-display-none", "selector": ",".join(r["action"]["selector"] for r in plain)})
-    save("one", [one])
-    print("rules:", {"hide": len(hide), "plain": len(plain), "general": len(general), "sites": len(sites)})
+    # The general rules' selectors by what the engine can look them up with.
+    general = [x for r in hide if "if-domain" not in r["trigger"] and r["action"]["type"] == "css-display-none" for x in r["action"]["selector"].split(",")
+               if x.count("(") == x.count(")") and x.count("[") == x.count("]")]
+
+    def key(x):
+        if ":has" in x or ":not" in x or ":is" in x:
+            return "pseudo"
+        last = re.split(r"[ >+~]+(?![^\[]*\])", x.strip())[-1]
+        bare = re.sub(r"\[[^\]]*\]", "", last)
+        return "classid" if "." in bare or "#" in bare else "links" if re.match(r"a\b", bare) else "tags" if bare and "[" not in last else "attributes"
+    groups = {}
+    for x in general:
+        groups.setdefault(key(x), []).append(x)
+    print("general selectors:", {k: len(v) for k, v in groups.items()})
+    print("attributes:", groups.get("attributes", [])[:200])
+    print("pseudo:", groups.get("pseudo", [])[:60])
+    for name, found in groups.items():
+        save(name, [{"trigger": {"url-filter": ".*"}, "action": {"type": "css-display-none", "selector": ",".join(found[n:n + 100])}} for n in range(0, len(found), 100)])
     subprocess.run("chmod -R a+rX /tmp/rules", shell=True, check=True)
     screen = wayfire.Wayfire(sys.argv[1] + "/wayfire.log")
-    for variant in ("none", "network", "hide", "plain", "one", "general", "sites", "network,hide", "none"):
+    for variant in ("none", *groups, "classid,links,tags", "none"):
         subprocess.run(wayfire.USER + ["dbus-run-session", "--", sys.executable, __file__, "--inside", variant],
                        env=wayfire.env(WAYLAND_DISPLAY=screen.display), timeout=200, check=False)
 

@@ -3,28 +3,30 @@
 The owner, 25 December 2026: "for browser make the one that have better memory management with brave features".
 `kite-browser` is WebKitGTK from Debian with an interface of our own for one thumb. Nothing of it has run on the phone.
 
-## Why WebKit: measured before choosing
-Run [51648793922](https://github.com/iwankurnia/kite-os-phone/actions/runs/51648793922), 24 December 2026, `tools/browser-bench`: GitHub's arm64
-machine (4 cores), Debian 13, sway without a screen at 1080 x 2220, scale 3. Pages made for it (news with 14 advertising and tracking hosts, chat with 2500
-messages in React, map with 300 markers, film, search results; ten tabs = each twice), served from the machine itself. Memory is PSS from
-`smaps_rollup`, summed over every process. A small library tells each engine that the machine has 3.6 GB. All **software drawing**, **one run each**.
+## Memory against Brave
+`tools/browser-bench` on GitHub's arm64 machine (4 cores), 24 December 2026: Debian 13, a compositor without a screen at 1080 x 2220, scale 3. Pages made for it (news with 14 advertising and tracking hosts,
+chat with 2500 messages in React, map with 300 markers, film, search results; ten tabs = each twice), served from the machine itself. PSS from `smaps_rollup` over every process, engines told
+the machine has 3.6 GB. **Everything drawn in software**, for all of them. Median of three runs (lowest to highest).
 
-| MB | 1 tab | 5 | 10 | 10, after 5 minutes unseen | CPU then, ms a minute | cold start, s |
-|---|---|---|---|---|---|---|
-| Brave 1.101, its own blocking | 587 | 856 | 1154 | 1044 | 308 | 1.3, 1.4 |
-| Chromium 156 | 655 | 946 | 1345 | 1236 | 474 | 1.1, 1.2 |
-| Chromium, low-memory flags | 548 | 793 | 1049 | failed | failed | 0.8, 0.9 |
-| WebKitGTK 2.54, blocking, all tabs loaded | 344 | 791 | 1288 | 1292 | 402 | 1.4, 0.8 |
-| WebKitGTK, blocking, at most 3 loaded | 335 | 526 | 528 | 468 | 12 | 1.6, 1.1 |
+| MB | 1 tab | 5 | 10 | 10, five minutes later |
+|---|---|---|---|---|
+| Brave 1.101 | 586 (570-589) | 859 (838-861) | 1146 (1123-1157) | 1046 (1044-1062) |
+| Brave, all but three tabs discarded, as its Memory Saver does after hours | 585 (566-586) | 734 (716-735) | 754 (736-755) | 699 (681-700) |
+| **kite-browser** | 408 (405-554) | 606 (605-617) | 608 (605-618) | 607 (604-617) |
+
+Runs [51655570589](https://github.com/iwankurnia/kite-os-phone/actions/runs/51655570589) and [51665232512](https://github.com/iwankurnia/kite-os-phone/actions/runs/51665232512). Of kite-browser's ten tabs three were loaded.
 
 What this says, and what it does not:
-- WebKit starts about 240 MB lower. **Each open tab costs more than in Brave** (about 105 MB against 63): with 7 or more tabs loaded Brave is
-  the smaller one. We win by not keeping them loaded.
-- A tab let go loads again when it is opened: 0.2 to 0.9 s here, from a server on the same machine. On the phone, over a network, longer.
-- Squeezed to about 500 MB of free memory, no browser lost a tab.
-- With WebKit's default drawing the same ten tabs took 2.7 GB: the machine has no graphics chip, and every tab carried a software OpenGL
-  (llvmpipe). On the phone Panfrost draws. What a tab costs there is unknown, and it is the first thing to measure on it.
-- The low-memory flags give up site isolation; they are no way to run a browser.
+- About half of Brave as one meets it, a fifth less than Brave with its tabs discarded.
+- **A loaded tab is not smaller than Brave's.** With every tab loaded WebKit took 1286 MB, more than Brave: about 105 MB for each further tab against 63. We win by a smaller start and by not keeping tabs loaded.
+- **The price:** a tab let go loads again when it is opened, 0.2 to 0.9 s here from a server on the same machine; on the phone, over a network, longer.
+- **Software drawing** also hides something: with WebKit's default on this machine ten loaded tabs took 2.7 GB, as every tab carried a software OpenGL (llvmpipe). On the phone Panfrost draws.
+  What a tab costs there is unknown, decides whether this holds, and is the first thing to measure on it.
+- Squeezed to about 500 MB of free memory, no browser lost a tab (one run, with the engines alone).
+
+## Why WebKit
+The engines alone, one run each except where a range stands ([51648793922](https://github.com/iwankurnia/kite-os-phone/actions/runs/51648793922) and others), ten tabs: Chromium 156 1345 MB, with its low-memory flags 1049
+(they give up site isolation and are no way to run a browser), WebKitGTK 2.54 1286 (1285-1288), with at most three tabs loaded 525 (522-526).
 
 Beside the numbers:
 - **Interface.** Debian's Chromium lays pages out 520 wide and cuts them off on our 360. Brave fits. Neither can have its bars at the
@@ -79,7 +81,7 @@ Spotify**), extensions.
 A tab is live, **paused** (its process stopped 20 s after it left the screen: no processor time, and the kernel can compress it), or **let go** (no process). Kept of a tab let go: its picture, history,
 place on the page and form text, never passwords. Coming back, the picture stands there at once until the page is in its place again.
 
-- **How many stay loaded** follows what is free: all pages may use what they have plus half of what is free beyond 400 MB, at most a third of the phone's memory, 12 tabs. In quiet times three
+- **How many stay loaded** follows what is free: all pages may use what they have plus half of what is free beyond 600 MB, at most an eighth of the phone's memory (450 MB, about four pages). In quiet times three
   stay whatever they need; when the kernel reports programs waiting for memory (PSI, no polling) the limit halves; when they stand still only the front tab and the one before it stay.
 - **Never let go:** a tab that plays sound, uses camera or microphone, or has text typed and not sent.
 - **Leaving the browser** saves the tabs and lets go of all but a few, because a program KiteOS has paused cannot give anything back. KiteOS ends paused apps when memory runs out;
