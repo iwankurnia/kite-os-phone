@@ -53,7 +53,7 @@ class Phone:
         self.session.wait(lambda: any(v.get("title") == "Fields" and v.get("mapped") for v in
                                       self.session.call("window-rules/list-views")), 12, "%s did not open" % self.name)
         time.sleep(0.8)
-        self.session.still()
+        self.session.caught_up()
         view = next(v for v in self.session.call("window-rules/list-views") if v.get("title") == "Fields")
         self.top = view["geometry"]["y"]                # an app that knows nothing of the bars stands between them
 
@@ -178,6 +178,7 @@ def kit(out):
     try:
         app = session.app("kite-mobile-gallery fields")
         app.quiet(300)
+        session.caught_up()
         check("kit: a page with fields does not bring it up", session.keyboard_top() is None)
         for name, purpose, words in (("Name", K.NAME, "ayu"), ("Email", K.EMAIL, "@"), ("Password", K.PASSWORD, "geheim")):
             session.tap(*app.find(name))
@@ -232,6 +233,7 @@ def terminal(out):
     try:
         app = session.app("kite-terminal")
         app.quiet(500)
+        session.caught_up()
         phone.tap(180, 400, 0.6)
         check("Terminal: a tap brings the keyboard", phone.up())
         if session.keyboard_top():

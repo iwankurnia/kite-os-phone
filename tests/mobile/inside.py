@@ -143,7 +143,7 @@ class Session:
         self.env.update(env or {})
         self.env.pop("DISPLAY", None)
         self.env.pop("WAYLAND_DISPLAY", None)
-        self.children = []
+        self.children, self.stalled = [], 0
         config = os.path.join(self.dir, "wayfire.ini")
         with open(config, "w", encoding="utf-8") as f:
             f.write(settings_of_wayfire(self.motion, xwayland, (width, height)))
@@ -217,11 +217,19 @@ class Session:
                 return
             time.sleep(0.03)
 
+    def caught_up(self):
+        """As still(), and everything is painted: in software the last frames of a movement are still being
+        painted for half a second, and a finger's events wait for that; a picture of the screen does too."""
+        self.still()
+        self.picture(os.path.join(self.dir, "caught-up.png"))
+        self.stalled = 0
+
     # -- a finger, in the screen's logical units
     def touch(self, x, y, finger=0):
         began = time.monotonic()
         self.call("stipc/touch", finger=finger, x=float(x), y=float(y))
         took = (time.monotonic() - began) * 1000
+        self.stalled = max(self.stalled, took)
         if took > 120:
             print("     the compositor was busy for %d ms when a finger moved" % took, flush=True)
 
