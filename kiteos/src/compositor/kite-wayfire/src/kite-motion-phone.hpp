@@ -153,6 +153,7 @@ class phone_t
     wf::option_wrapper_t<std::string> bar_names{"kite-mobile-motion/bars"};
     wf::option_wrapper_t<std::string> keyboard_name{"kite-mobile-motion/keyboard"};
     wf::option_wrapper_t<std::string> font{"kite-mobile-motion/font"};
+    wf::option_wrapper_t<double> text_scale{"kite-mobile-motion/text_scale"};
     wf::option_wrapper_t<wf::color_t> nothing_colour{"kite-mobile-motion/nothing_color"};
     wf::option_wrapper_t<wf::color_t> bubble_colour{"kite-mobile-motion/bubble_color"};
     wf::option_wrapper_t<wf::color_t> bubble_ink{"kite-mobile-motion/bubble_ink"};
@@ -555,6 +556,7 @@ class phone_t
         {
             if (t->first.running() && t->first.over(now))
             {
+                t->last.reset();
                 t->first.stop();
             }
 
@@ -1970,10 +1972,12 @@ class phone_t
             const bool is_short = keyboard.up && !(keyboard.before && !keyboard.fresh);
             if (up)
             {
-                keyboard.room = 0;
+                keyboard.room    = 0;
+                keyboard.caret_y = -1;
                 const auto s = screen();
                 if (auto c = caret(*t))
                 {
+                    keyboard.caret_y = c->y;
                     keyboard.room = std::clamp(c->bottom() + 16 - (s.h - keyboard.height), 0.0, keyboard.height);
                 }
             }
@@ -2023,6 +2027,15 @@ class phone_t
     {
         keyboard.fresh = true;
         keyboard.fade.start(now, tuning::PAGE_SWAP_MS);
+        keyboard.room_drawn = keyboard.room;
+        auto t = find(keyboard.before_of);
+        auto c = t && keyboard.up && (keyboard.caret_y >= 0) ? caret(*t) : std::nullopt;
+        if (c && (c->bottom() <= screen().h - keyboard.height) && (c->y <= keyboard.caret_y))
+        {
+            // It says where its field is now: the new picture goes there with
+            // the keyboard, and stands exactly.
+            keyboard.room_drawn = std::min(keyboard.caret_y - c->y, keyboard.height);
+        }
     }
 
     /** Away with it: by Back, a drag, or because the app is left. */
@@ -2223,7 +2236,11 @@ class phone_t
           case back_t::PANEL:
             for (auto p : {&shade_left, &shade_right, &start})
             {
-                if (p->open)
+                if (p->open && p->motion && (p->motion->back != KITE_MOTION_SURFACE_V1_BACK_LEAVE))
+                {
+                    p->motion->send_back(); // a page or a search inside it
+                    break;
+                } else if (p->open)
                 {
                     close_panel(*p, KITE_MOTION_SURFACE_V1_REASON_BACK);
                     break;
@@ -3128,6 +3145,12 @@ class phone_t
             go("card");
         } else if (auto k = find(t.card))
         {
+            if (k->kept && !k->window())
+            {
+                tell_kept(*k, "kept-open");
+                wake_kept(*k);
+            }
+
             open(*k);
         } else
         {
@@ -3135,8 +3158,108 @@ class phone_t
         }
     }
 
+    void tell_kept(const task_t& t, const char *what)
+    {
+        json_t j;
+        j["event"]  = "mobile";
+        j["what"]   = what;
+        j["task"]   = t.id;
+        j["app_id"] = t.app_id;
+        tell(j);
+    }
+
+    /** An app that is ended to save memory stays as a card: its last picture at
+     *  a third of its size (1 MB here), ten of them at most. */
+    json_t keep(const json_t& j)
+    {
+        const auto id = text_from(j, "app_id");
+        if (id.empty())
+        {
+            return wf::ipc::json_error("kite-mobile/keep needs \"app_id\"");
+        }
+
+        auto t = asked_task(j);
+        if (j.contains("remove") && (j["remove"] == true))
+        {
+            if (t && t->kept)
+            {
+                close_task(*t);
+                later.run_once();
+            }
+
+            return wf::ipc::json_ok();
+        }
+
+        if (!t)
+        {
+            tasks.insert(tasks.begin(), std::make_unique<task_t>());
+            t = tasks.front().get();
+            t->app_id = id;
+            t->title  = id;
+        }
+
+        if ((t->id == front) && (base == base_t::APP))
+        {
+            return wf::ipc::json_error("it is the app in front");
+        }
+
+        t->kept  = true;
+        t->words = text_from(j, "words");
+        t->note.reset();
+        if (!text_from(j, "title").empty())
+        {
+            t->title = text_from(j, "title");
+        }
+
+        if (!text_from(j, "image").empty())
+        {
+            t->icon_file = text_from(j, "image");
+            t->badge.reset();
+        }
+
+        if (t->picture && t->window())
+        {
+            t->last   = t->picture->still(scale(), 3);
+            t->colour = t->page_colour();
+        } else
+        {
+            t->seen = false;
+        }
+
+        int more = 0;
+        for (size_t i = tasks.size(); i-- > 0;)
+        {
+            if (tasks[i]->kept && (++more > 10))
+            {
+                tasks[i]->gone = true;
+            }
+        }
+
+        later.run_once();
+        redraw();
+        tell_state();
+        return wf::ipc::json_ok();
+    }
+
+    /** A kept app is wanted again: a page with its last picture, until the
+     *  window the shell starts for it is there. */
+    void wake_kept(task_t& t)
+    {
+        if (!t.window() && (t.started <= 0))
+        {
+            t.kept    = false;
+            t.seen    = false;
+            t.started = std::max(1.0, now);
+        }
+    }
+
     void close_task(task_t& t)
     {
+        if (t.kept && !t.window())
+        {
+            tell_kept(t, "kept-closed");
+        }
+
         t.asked_to_close = true;
         if (auto v = t.window())
         {
@@ -3552,7 +3675,7 @@ class phone_t
             if (typing && !keyboard.before_short)
             {
                 put_still(f, keyboard.before, 1, clip, r, r, alpha, before_at);
-                y = keyboard.room - went;
+                y = keyboard.room_drawn * (1 - keyboard.part());
                 a = fade;
             } else if (typing)
             {
@@ -3637,7 +3760,27 @@ class phone_t
         const double grown = ramp(pose.at.w, 60, screen().w);
         const double size  = std::min(mix(0.68 * pose.at.w, 72, grown), 0.8 * std::min(pose.at.w, pose.at.h));
         const rect_t at{pose.at.cx() - size / 2, pose.at.cy() - size / 2, size, size};
-        put_badge(f, t, at, alpha, 0);
+        if (t.last)
+        {
+            const size_t from = f.items.size();
+            put_still(f, t.last, 0, pose.at, pose.radius, pose.radius, alpha, [&] (const rect_t& q)
+            {
+                return into(q, pose.at, screen());
+            });
+            if (t.kept)
+            {
+                dim(f, from, 0.55 * std::clamp(tasks_in.value, 0.0, 1.0));
+            }
+        } else
+        {
+            put_badge(f, t, at, alpha, 0);
+        }
+
+        if (t.kept && !t.words.empty())
+        {
+            put_note(f, t, pose, alpha);
+        }
+
         if (waiting_ring() && (t.id == front))
         {
             item_t i;
@@ -3652,6 +3795,50 @@ class phone_t
             i.turn = std::fmod(now / 900.0, 1.0);
             f.items.push_back(i);
         }
+    }
+
+    /** What the shell has to say about an app that was ended. */
+    void put_note(frame_t& f, task_t& t, const card_pose_t& pose, double alpha)
+    {
+        const double w = tasks_layout(2, screen()).cards[0].w - 24;
+        if (!t.note)
+        {
+            t.note = std::make_shared<drawn_t>();
+            const std::string how = (std::string)font + " Medium " + std::to_string(9.75 * chip_scale());
+            kite::preview::canvas_t probe(1, 1, scale());
+            auto text = kite::preview::text_layout(probe.cr, how, t.words, w);
+            pango_layout_set_single_paragraph_mode(text, FALSE);
+            pango_layout_set_wrap(text, PANGO_WRAP_WORD_CHAR);
+            pango_layout_set_height(text, -6);
+            pango_layout_set_ellipsize(text, PANGO_ELLIPSIZE_END);
+            pango_layout_set_alignment(text, PANGO_ALIGN_CENTER);
+            int tw, th;
+            pango_layout_get_pixel_size(text, &tw, &th);
+            kite::preview::canvas_t c(w, th + 2, scale());
+            pango_cairo_update_layout(c.cr, text);
+            kite::preview::set_source(c.cr, wf::color_t{1, 1, 1, 1});
+            cairo_move_to(c.cr, 0, 1);
+            pango_cairo_show_layout(c.cr, text);
+            g_object_unref(text);
+            c.upload(t.note->tex);
+        }
+
+        auto n = t.note;
+        const double h = n->tex.height / scale();
+        const rect_t at{pose.at.cx() - w / 2, pose.at.cy() - h / 2, n->tex.width / scale(), h};
+        put(f, key(n->id), [n] () { return n->texture(); }, at, at, 0, 0,
+            alpha * std::clamp(tasks_in.value, 0.0, 1.0), false, scale(), at.w);
+    }
+
+    /** Large text: names as large as it is set, what is in a chip up to 130 %. */
+    double name_scale() const
+    {
+        return std::clamp((double)text_scale, 0.8, 1.6);
+    }
+
+    double chip_scale() const
+    {
+        return std::min(name_scale(), 1.3);
     }
 
     void put_badge(frame_t& f, task_t& t, const rect_t& at, double alpha, int use)
@@ -4037,7 +4224,8 @@ class phone_t
 
     void make_label(task_t& t, double width)
     {
-        const std::string is = t.app_id + "\n" + t.title + "\n" + t.chip + "\n" + std::to_string((int)width);
+        const std::string is = t.app_id + "\n" + t.title + "\n" + t.chip + "\n" + std::to_string((int)width) + "\n" +
+            std::to_string(name_scale());
         if (t.label && (t.label_is == is))
         {
             return;
@@ -4046,30 +4234,32 @@ class phone_t
         t.label_is = is;
         t.label    = std::make_shared<drawn_t>();
         const wf::color_t white{1, 1, 1, 1};
-        kite::preview::canvas_t c(width, 24, scale());
+        kite::preview::canvas_t c(width, 28, scale());
         double x = 0, right = width;
         if (!t.chip.empty())
         {
-            auto text = kite::preview::text_layout(c.cr, (std::string)font + " Medium 9", t.chip, width / 2);
+            auto text = kite::preview::text_layout(c.cr, (std::string)font + " Medium " +
+                std::to_string(9 * chip_scale()), t.chip, width / 2);
             int w, h;
             pango_layout_get_pixel_size(text, &w, &h);
             right -= w + 14;
-            kite::preview::rounded_rect(c.cr, right, 2, w + 14, 20, 10);
+            const double high = std::max(20.0, h + 2.0);
+            kite::preview::rounded_rect(c.cr, right, 14 - high / 2, w + 14, high, high / 2);
             cairo_set_source_rgba(c.cr, 1, 1, 1, 0.16);
             cairo_fill(c.cr);
             kite::preview::set_source(c.cr, white);
-            cairo_move_to(c.cr, right + 7, 12 - h / 2.0);
+            cairo_move_to(c.cr, right + 7, 14 - h / 2.0);
             pango_cairo_show_layout(c.cr, text);
             g_object_unref(text);
             right -= 7;
         }
 
-        if (kite::preview::draw_icon(c.cr, t.icon_file.empty() ? t.app_id : t.icon_file, 0, 2, 20, scale()))
+        if (kite::preview::draw_icon(c.cr, t.icon_file.empty() ? t.app_id : t.icon_file, 0, 4, 20, scale()))
         {
             x = 28;
         }
 
-        kite::preview::draw_text(c.cr, (std::string)font + " Medium 9.75", t.title, x, 12,
+        kite::preview::draw_text(c.cr, (std::string)font + " Medium " + std::to_string(9.75 * name_scale()), t.title, x, 14,
             std::max(1.0, right - x), white, PANGO_ELLIPSIZE_END);
         c.upload(t.label->tex);
     }
@@ -4125,6 +4315,7 @@ class phone_t
         t->picture = live_of(v->get_surface_root_node());
         t->started = 0;
         t->seen    = true;
+        t->kept    = false;
         if (t->title.empty() || (t->title == t->app_id))
         {
             t->title = v->get_title().empty() ? t->app_id : v->get_title();
@@ -4171,6 +4362,26 @@ class phone_t
         {
             v->get_transformed_node()->rem_transformer(t.shrink);
         }
+
+        if (t.kept && !((t.id == front) && (base == base_t::APP)))
+        {
+            // As it was asked to: the window goes, the card stays.
+            t.view.reset();
+            t.picture.reset();
+            t.shrink.reset();
+            t.below.clear();
+            t.sheets.clear();
+            t.announced.reset();
+            end_page(t);
+            t.motion = nullptr;
+            t.seen   = false;
+            redraw();
+            later.run_once();
+            tell_state();
+            return;
+        }
+
+        t.kept = false;
 
         t.colour = t.page_colour();
         t.place  = v ? v->get_geometry() : t.place;
@@ -4485,7 +4696,8 @@ class phone_t
             t->below.assign(t->below.size(), nullptr); // pictures of another width
         }
 
-        if ((keyboard.before_of == t->id) && keyboard.before && !keyboard.fresh && (g.height != old.height))
+        if ((keyboard.before_of == t->id) && keyboard.before && !keyboard.fresh && (g.height != old.height) &&
+            (std::abs(g.height - t->place.height) < 2))
         {
             keyboard_answered();
             go(keyboard.up ? "keyboard-in" : "keyboard-out");
@@ -4516,6 +4728,28 @@ class phone_t
         {
             open(*t);
         }
+    }
+
+    /** Wayfire brought a window to this screen, from one that has gone: it is
+     *  one of ours, in the background. */
+    void moved_here(wayfire_toplevel_view v)
+    {
+        if (!v->is_mapped() || v->parent || (v->get_output() != output) || task_of(v))
+        {
+            return;
+        }
+
+        tasks.insert(tasks.begin(), std::make_unique<task_t>());
+        auto& t   = *tasks.front();
+        t.app_id  = v->get_app_id();
+        t.title   = v->get_title().empty() ? t.app_id : v->get_title();
+        t.view    = v->weak_from_this();
+        t.motion  = protocol.find(v->get_wlr_surface());
+        t.picture = live_of(v->get_surface_root_node());
+        t.seen    = true;
+        place(t);
+        later.run_once();
+        tell_state();
     }
 
     void title_changed(wayfire_view v)
@@ -4820,6 +5054,7 @@ class phone_t
             one["title"]    = o->title;
             one["view"]     = v ? v->get_id() : 0;
             one["starting"] = o->started > 0;
+            one["kept"]     = o->kept && !v;
             j["tasks"].push_back(one);
         }
 
@@ -4840,6 +5075,9 @@ class phone_t
         } else if (what == "state")
         {
             return state();
+        } else if (what == "keep")
+        {
+            return keep(j);
         } else if (what == "icons")
         {
             icons.clear();
@@ -4913,6 +5151,12 @@ class phone_t
 
             if (what == "open")
             {
+                if (t->kept && !t->window())
+                {
+                    tell_kept(*t, "kept-open");
+                    wake_kept(*t);
+                }
+
                 open(*t);
             } else if ((what == "close") || !t->seen)
             {
@@ -4930,7 +5174,7 @@ class phone_t
 
     static const std::vector<std::string>& methods()
     {
-        static const std::vector<std::string> all{"launch", "launch-cancel", "state", "icons", "chips", "home",
+        static const std::vector<std::string> all{"launch", "launch-cancel", "keep", "state", "icons", "chips", "home",
             "task-view", "back", "open", "close", "zoom"};
         return all;
     }
@@ -4962,6 +5206,7 @@ class phone_t
             t->started = std::max(1.0, now);
         }
 
+        wake_kept(*t);
         if (j.contains("icon"))
         {
             t->icon = rect_from(j["icon"]).value_or(rect_t{});

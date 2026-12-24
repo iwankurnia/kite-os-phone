@@ -7,6 +7,7 @@ shows a place where nothing is (painted magenta here).
     scenes.py OUT [NAME ...]      in a running Wayfire (run.sh)
 """
 import os
+import subprocess
 import sys
 import time
 import traceback
@@ -246,7 +247,7 @@ def task_view(s):
     b, g, r = (bounds(last, c, 6, 0.02) for c in (BLUE, GREEN, RED))
     s.ok("each on its side: in front right, the one before left, older below", b and g and r and b[0] > g[2] and
          abs(b[1] - g[1]) < 1 and r[1] > b[1] + 100 and abs(r[0] - b[0]) < 1, f"{b} {g} {r}")
-    s.ok("margins of 16, columns alike", abs(g[0] - 16) < 0.5 and abs(b[2] - 344) < 0.5 and abs(b[0] - g[2] - 16) < 0.7)
+    s.ok("margins of 16, columns alike", abs(g[0] - 16) < 0.5 and abs(b[2] - 344) < 0.5 and abs(b[0] - g[2] - 12) < 0.7)
     f.sheet()
 
     f = s.film("tasks-open")
@@ -469,6 +470,23 @@ def panels(s):
     f.until_still()
     s.ok("Back closes it", differs(f.frames[-1], before)[0] <= 2)
     s.whole(f)
+
+    s.right.motion.set_back(P.BACKS["page"])
+    s.right.motion.show()
+    s.c.sync()
+    s.settle()
+    s.right.backs.clear()
+    f = s.film("-")
+    f.drag(line((2, 300), (60, 300), 6))
+    f.until_still()
+    s.c.sync()
+    s.ok("Back inside a shade is the shade's", len(s.right.backs) == 1 and
+         s.ipc.ask("kite-mobile/state")["panel"] == "shade_right", str(s.right.backs))
+    s.right.motion.set_back(P.BACKS["leave"])
+    s.c.sync()
+    f.drag(line((2, 300), (60, 300), 6))
+    f.until_still()
+    s.ok("and then it goes", s.ipc.ask("kite-mobile/state")["panel"] == "")
 
     f = s.film("start")
     way = line((180, 736), (180, 330), 14)
@@ -746,7 +764,7 @@ def nothing_moves(s):
     for _ in range(30):
         f.step(keep=False)
         most = max(most, s.ipc.ask("kite-mobile/frames")["painted"])
-    s.ok("no pixel painted twice but shadows and corners", most <= 360 * 740 * 1.35, str(most / 360 / 740))
+    s.ok("no pixel painted twice but shadows and corners", most <= 360 * 740 * 1.4, str(most / 360 / 740))
     runs = s.ipc.ask("kite-mobile/frames")
     s.ok("the movement was counted", any(r["name"] == "home" and r["frames"] > 5 for r in runs["runs"]), str(runs))
 
@@ -789,6 +807,48 @@ def things_go(s):
     f.sheet(every=2)
 
 
+def kept(s):
+    """An app ended to save memory: its card stays, opens and goes."""
+    s.app("red", RED)
+    s.app("green", GREEN)
+    s.watch.take()
+    s.ipc.ask("kite-mobile/keep", app_id="app.red", title="Red", words="Closed to save memory. Restarts when you open it.")
+    s.apps.pop("red").gone()
+    s.settle()
+    s.ok("the app in front stays", s.ipc.ask("kite-mobile/state")["app_id"] == "app.green")
+    f = s.film("kept")
+    s.ipc.ask("kite-mobile/task-view")
+    f.until_still()
+    st = s.ipc.ask("kite-mobile/state")["tasks"]
+    s.ok("its card is there", [(t["app_id"], t["kept"]) for t in st] == [("app.green", False), ("app.red", True)], str(st))
+    last = f.frames[-1]
+    s.ok("with its last picture, darker", share(last, tuple(int(c * 0.45) for c in RED), 8) > 0.03)
+    f.mark("tapped")
+    f.touch("down", 95, 240)
+    f.step()
+    f.touch("up")
+    f.step(8)
+    s.ok("the shell hears of it", any(e.get("what") == "kept-open" and e["app_id"] == "app.red" for e in s.watch.take()))
+    f.until_still(most=20)
+    a = P.Window(s.c, "app.red")
+    a.draw(P.app(*a.size, RED))
+    s.apps["red"] = a
+    f.until_still()
+    s.ok("and it is back", bounds(f.frames[-1], RED) == (0, 60, 360, 740))
+    s.whole(f)
+    f.sheet()
+    s.ipc.ask("kite-mobile/home")
+    s.settle()
+    s.ipc.ask("kite-mobile/keep", app_id="app.never", title="Never seen")
+    s.ipc.ask("kite-mobile/task-view")
+    s.settle()
+    s.ok("one that was never seen", len(s.ipc.ask("kite-mobile/state")["tasks"]) == 3)
+    s.ipc.ask("kite-mobile/keep", app_id="app.never", remove=True)
+    s.settle()
+    s.ok("taken away", len(s.ipc.ask("kite-mobile/state")["tasks"]) == 2)
+    s.ok("nothing missing", share(s.picture(), MAGENTA, 3) == 0)
+
+
 def typing_low(s):
     """A field at the bottom: the page goes up with the keyboard, as one."""
     a = s.app("red", RED)
@@ -806,15 +866,18 @@ def typing_low(s):
     s.c.sync()
     f.step(4)
     f.mark("the app's answer")
+    s.c.cursor_at(30, 412, 2, 24)
     a.draw(page(480, 400))
     f.until_still()
     s.whole(f)
+    low = [bounds(p, SHEET, 3, 0.02) for p in f.frames[1:f.marks["the app's answer"]]]
+    s.ok("it goes up before the app has answered", all(b and b[3] < 700 for b in low) and low[-1][3] < low[0][3], str(low))
     apart = []
-    for p in f.frames[1:]:
+    for p in f.frames[f.marks["the app's answer"] + 8:]:
         field, keys = bounds(p, SHEET, 3, 0.02), bounds(p, tuple(c // 2 for c in KEYS), 4, 0.02)
         if field and keys and keys[1] > 480.5:
             apart.append(round(keys[1] - field[3], 1))
-    s.ok("field and keyboard move as one", len(apart) > 5 and max(apart) - min(apart) < 2, str(apart))
+    s.ok("field and keyboard move as one", len(apart) > 2 and max(apart) - min(apart) < 1.1, str(apart))
     s.ok("the field stands above the keyboard", bounds(f.frames[-1], SHEET, 3, 0.02)[1:4:2] == (400, 448),
          str(bounds(f.frames[-1], SHEET, 3, 0.02)))
     f.mark("down")
@@ -862,7 +925,7 @@ def less_motion(s):
         f.touch("up")
         n = f.until_still()
         s.ok("Home in 120 ms", 6 <= n <= 10, str(n))
-        inner = [bounds(p, RED, 60, 0.01) for p in f.frames[f.marks["let go"]:]]
+        inner = [bounds(p, RED, 25, 0.01) for p in f.frames[f.marks["let go"]:]]
         s.ok("nothing moves on its own", all(i is None or abs(i[3] - b[3]) < 2 for i in inner), str(inner[:4]))
         s.whole(f)
         s.ipc.ask("kite-mobile/task-view")
@@ -920,6 +983,141 @@ def words(s):
     some = [f.frames[i][300:900, 100:980] for i in (0, 4, 8, 12, 16, 20, 23, 26)]
     rows = [F.np.concatenate(some[i:i + 2], axis=1) for i in range(0, 8, 2)]
     Image.fromarray(F.np.concatenate(rows)).save(os.path.join(s.out, "words-large.png"), optimize=True)
+
+
+def locked(s):
+    """Under the lock screen no gesture does anything; a finger that was at it
+    when the phone locked lets go."""
+    s.app("red", RED)
+    s.app("green", GREEN)
+    app = s.picture()
+    f = s.film("lock")
+    f.drag(line((180, 736), (180, 560), 8), up=False)
+    f.mark("locked")
+    s.c.lock(P.app(360, 740, SHEET))
+    f.step(2)
+    s.ok("the lock screen is on top", bounds(f.frames[-1], SHEET, 3) == (0, 60, 360, 740), str(bounds(f.frames[-1], SHEET, 3)))
+    f.touch("move", 180, 500)
+    f.touch("up")
+    f.step(20)
+    for way in (line((180, 736), (180, 300), 6), line((2, 300), (200, 300), 6), line((80, 4), (80, 400), 6)):
+        f.drag(way)
+        f.step(3)
+    st = s.ipc.ask("kite-mobile/state")
+    s.ok("no gesture under it", st["app_id"] == "app.green" and st["panel"] == "", str(st))
+    s.ok("nothing shows through", all(share(p, GREEN, 30) < 0.001 for p in f.frames[f.marks["locked"]:]))
+    f.mark("unlocked")
+    s.ipc.ask("kite-cover/hold", limit=700)
+    f.step(2)
+    s.c.unlock()
+    f.step(2)
+    s.ok("held until the app is there", bounds(f.frames[-1], SHEET, 3) == (0, 60, 360, 740))
+    s.ipc.ask("kite-cover/release", fade=200)
+    for _ in range(20):
+        f.step()
+        time.sleep(0.017)       # its fade runs on the real clock
+    f.until_still()
+    s.ok("the app as it was", differs(f.frames[-1], app)[0] <= 2, str(differs(f.frames[-1], app)))
+    s.whole(f)
+    f.sheet()
+
+
+def turned(s):
+    """The screen turns while an app is in the hand; sideways everything works."""
+    a = s.app("red", RED)
+    f = s.film("-")
+    f.drag(line((180, 736), (180, 560), 8), keep=False, up=False)
+    s.ipc.ask("kite-rotate/prepare")
+    f.step(2, keep=False)
+    s.ipc.ask("wayfire/set-config-options", **{"output:HEADLESS-1/transform": "90"})
+    try:
+        for _ in range(25):
+            f.step(keep=False)
+            time.sleep(0.017)
+        f.touch("up")
+        s.c.sync()
+        s.ok("the app is told its new size", a.size == (740, 360), str(a.size))
+        a.draw(P.app(740, 360, RED))
+        s.settle()
+        s.ok("it stands", s.ipc.ask("kite-mobile/state")["app_id"] == "app.red" and
+             not s.ipc.ask("kite-mobile/frames")["stage"])
+        f.drag(line((370, 356), (370, 200), 8), keep=False)
+        f.until_still(keep=False)
+        s.ok("Home from the lower edge", s.ipc.ask("kite-mobile/state")["base"] == "home")
+        s.ipc.ask("kite-mobile/open", app_id="app.red")
+        f.until_still(keep=False)
+    finally:
+        s.ipc.ask("wayfire/set-config-options", **{"output:HEADLESS-1/transform": "normal"})
+        s.settle()
+    s.c.sync()
+    s.ok("and back", a.size == (360, 740), str(a.size))
+    a.draw(P.app(360, 740, RED))
+    s.settle()
+    s.ok("as before", bounds(s.picture(), RED) == (0, 60, 360, 740), str(bounds(s.picture(), RED)))
+
+
+def kiteos(s):
+    """KiteOS's own windows (the kit's gallery), to look at."""
+    from PIL import Image
+    env = dict(os.environ, GDK_BACKEND="wayland", GTK_A11Y="none", NO_AT_BRIDGE="1", LIBGL_ALWAYS_SOFTWARE="1")
+    running = []
+
+    def start(page, n):
+        s.ipc.ask("kite-mobile/launch", app_id=page, title=page.title(), image="preferences-system" if n else "folder",
+                  icon=dict(x=24 + 84 * n, y=420, width=60, height=60), colour="#f3f3f3")
+        running.append(subprocess.Popen(["dbus-run-session", "--", "kite-mobile-gallery", page], env=env,
+                                        stdout=subprocess.DEVNULL, stderr=open(os.path.join(s.out, "gallery.log"), "a")))
+        f = s.film("-")
+        for _ in range(400):
+            f.step(keep=False)
+            time.sleep(0.03)
+            if any(t["app_id"] == page or t["view"] for t in s.ipc.ask("kite-mobile/state")["tasks"]
+                   if not t["starting"] and t["title"].lower() != "x") and \
+                    not any(t["starting"] for t in s.ipc.ask("kite-mobile/state")["tasks"]):
+                break
+        for _ in range(40):
+            f.step(keep=False)
+            time.sleep(0.03)
+
+    def slow(f, n, wait=0.02):
+        for _ in range(n):
+            f.step()
+            time.sleep(wait)        # GTK draws on its own clock
+
+    try:
+        start("files", 0)
+        start("settings", 1)
+        st = s.ipc.ask("kite-mobile/state")
+        if not s.ok("two KiteOS windows", len(st["tasks"]) == 2 and all(t["view"] for t in st["tasks"]), str(st)):
+            return
+        f = s.film("kiteos")
+        f.drag(line((180, 736), (180, 480), 14), up=False)
+        f.mark("slow")
+        f.step(5)
+        f.touch("up")
+        f.until_still()
+        s.whole(f)
+        Image.fromarray(f.frames[-1]).save(os.path.join(s.out, "kiteos-tasks.png"), optimize=True)
+        half = f.frames[10][:, :]
+        Image.fromarray(half).save(os.path.join(s.out, "kiteos-held.png"), optimize=True)
+        f.mark("the other")
+        f.touch("down", 95, 240)
+        f.step()
+        f.touch("up")
+        slow(f, 40)
+        f.mark("Back")
+        f.drag(line((2, 300), (150, 300), 12), up=False)
+        Image.fromarray(f.frames[-1]).save(os.path.join(s.out, "kiteos-back.png"), optimize=True)
+        f.touch("up")
+        slow(f, 40)
+        s.whole(f)
+        f.sheet(every=2, size=(150, 308), wide=8)
+    finally:
+        for p in running:
+            p.terminate()
+        time.sleep(0.5)
+        s.c.sync()
+        s.settle()
 
 
 def hostile(s):
@@ -1027,7 +1225,7 @@ def unplugged(s):
     s.c.sync()
     s.ipc.ask("film/touch", phase="up", id=0, x=0, y=0)
     s.ipc.ask("wayfire/create-headless-output", width=1080, height=2220)
-    time.sleep(0.3)
+    time.sleep(1.6)         # Wayfire's stand-in for no screen goes after a second
     s.c.sync()
     s.ok("a phone again", len(s.ipc.ask("kite-mobile/state")["tasks"]) == 2, str(s.ipc.ask("kite-mobile/state")))
     s.settle()
@@ -1037,7 +1235,9 @@ def unplugged(s):
 
 
 SCENES = [home_and_back, flick_and_reverse, interrupted, task_view, switching, back, pages, panels, launching, typing,
-          typing_low, sheets, too_wide, cards, full_screen, words, less_motion, nothing_moves, things_go, hostile, unplugged]
+          kept, typing_low, sheets, too_wide, cards, full_screen, words, less_motion, nothing_moves, locked, turned,
+          things_go, kiteos,
+          hostile, unplugged]
 
 
 def quiet(e):

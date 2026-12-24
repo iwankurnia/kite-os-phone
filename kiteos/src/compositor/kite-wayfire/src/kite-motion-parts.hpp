@@ -129,6 +129,10 @@ struct task_t
     tween_t first;            // its first picture fades in over the plain page
     bool gone        = false; // the window has closed: a picture is all there is
     bool asked_to_close = false;
+    bool kept        = false; // ended to save memory: a card of its last picture
+    std::shared_ptr<still_t> last;
+    std::string words;        // what the shell says on that card
+    std::shared_ptr<drawn_t> note;
 
     // The pages below the one shown, the nearest last (null: only its colour).
     std::vector<std::shared_ptr<still_t>> below;
@@ -230,6 +234,8 @@ struct keyboard_t
     bool before_short  = false; // BEFORE was drawn for the room above the keyboard
     bool fresh = false;         // the app has answered
     double room = 0;            // how far the page has moved up when the keyboard is up
+    double room_drawn = 0;      // the same, as the app has drawn it itself
+    double caret_y = -1;        // where its cursor was before
     double until = 0;
     tween_t fade;
 

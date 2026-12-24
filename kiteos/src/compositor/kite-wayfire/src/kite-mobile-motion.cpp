@@ -6,6 +6,7 @@
 //   kite-mobile/watch          every change as {"event": "mobile", "what": ...}
 //   kite-mobile/launch         an icon was tapped: its app comes out of it
 //   kite-mobile/icons          where Home shows which app
+//   kite-mobile/keep           an app ended to save memory stays as a card
 //   kite-mobile/home, task-view, back, open, close, zoom, chips, state
 //   kite-mobile/frames         how evenly the last movements ran
 //
@@ -22,6 +23,7 @@
 #include <wayfire/plugin.hpp>
 #include <wayfire/plugins/common/shared-core-data.hpp>
 #include <wayfire/unstable/wlr-view-events.hpp>
+#include <wayfire/workspace-set.hpp>
 
 #include <map>
 #include <memory>
@@ -140,6 +142,7 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
         core.connect(&on_geometry);
         core.connect(&on_focus);
         core.connect(&on_title);
+        core.connect(&on_moved);
         core.connect(&on_down);
         core.connect(&on_motion);
         core.connect(&on_up);
@@ -353,6 +356,14 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
         if (phone)
         {
             phone->title_changed(ev->view);
+        }
+    };
+
+    wf::signal::connection_t<wf::view_moved_to_wset_signal> on_moved = [this] (wf::view_moved_to_wset_signal *ev)
+    {
+        if (phone && ev->view && ev->new_wset && ev->old_wset)
+        {
+            phone->moved_here(ev->view);
         }
     };
 

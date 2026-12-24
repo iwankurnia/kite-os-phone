@@ -8,6 +8,7 @@ on:
       - 'kiteos/src/compositor/**'
       - 'kiteos/src/patches/wayfire/**'
       - 'kiteos/src/scripts/build-compositor.sh'
+      - 'tests/mobile/Dockerfile'
       - '.github/workflows/motion.yml'
   workflow_dispatch:
     inputs:
@@ -20,27 +21,54 @@ env:
   FILM: kiteos/src/compositor/kite-wayfire/tests/film
 jobs:
   films:
+    # The second job is the same with the address sanitiser and more hostile
+    # hands: a use after free ends the session on a phone.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: films, scenes: '', asan: '', seeds: 6}
+          - {name: sanitiser, scenes: 'hostile things_go unplugged pages sheets typing cards kept', asan: 1, seeds: 14}
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - name: Theme hook beside the Dockerfile
+        run: cp kiteos/src/live/config/hooks/normal/0600-kite-layout-themes.hook.chroot tests/mobile/themes.hook
       - uses: actions/cache@v4
         with:
           path: /tmp/image.tar.zst
-          key: motion-image-${{ runner.arch }}-${{ hashFiles('kiteos/src/compositor/kite-wayfire/tests/film/Dockerfile') }}
+          key: motion-image-${{ runner.arch }}-${{ hashFiles('kiteos/src/compositor/kite-wayfire/tests/film/Dockerfile', 'tests/mobile/Dockerfile', 'tests/mobile/themes.hook') }}
       - name: Image
         run: |
           if [ -s /tmp/image.tar.zst ]; then zstd -dc /tmp/image.tar.zst | docker load
-          else docker build -q -t kite-motion-ci $FILM && docker save kite-motion-ci | zstd -T0 -3 > /tmp/image.tar.zst; fi
+          else
+            docker build -q -t kite-mobile-ci tests/mobile
+            docker build -q -t kite-motion-ci $FILM && docker save kite-motion-ci | zstd -T0 -3 > /tmp/image.tar.zst
+          fi
       - name: Graphics node (a screen in software, drawn by llvmpipe)
         run: sudo modprobe vkms; sudo chmod a+rw /dev/dri/*; ls -l /dev/dri
       - name: Films
         run: |
           node=$(ls /dev/dri/card* | head -n1)
           mkdir -p out
-          docker run --rm --user $(id -u):$(id -g) --shm-size=2g --cap-add SYS_PTRACE $(printf -- '--device %s ' /dev/dri/*) \
-            -e WLR_RENDER_DRM_DEVICE=$node -v "$PWD:/repo:ro" -v "$PWD/out:/out" kite-motion-ci \
-            /repo/$FILM/run.sh /out ${{ inputs.only }}
+          docker run --rm --shm-size=2g --cap-add SYS_PTRACE $(printf -- '--device %s ' /dev/dri/*) \
+            -e WLR_RENDER_DRM_DEVICE=$node -e ASAN=${{ matrix.asan }} -e SEEDS=${{ matrix.seeds }} \
+            -v "$PWD:/repo:ro" -v "$PWD/out:/out" kite-motion-ci /repo/$FILM/container.sh $(id -u) $(id -g) \
+            /out ${{ inputs.only || matrix.scenes }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: films, path: out, retention-days: 7, if-no-files-found: ignore}
+        with: {name: '${{ matrix.name }}', path: out, retention-days: 7, if-no-files-found: ignore}
+
+  plug-ins:
+    # All of KiteOS's plug-ins with their tests, as the package is made.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: {image: 'debian:trixie'}
+    steps:
+      - run: apt-get update -q && apt-get install -y -q --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v4
+      - run: bash kiteos/src/scripts/build-compositor.sh out
+      - uses: actions/upload-artifact@v4
+        with: {name: kite-wayfire-plugins, path: out/*.deb, retention-days: 7}
