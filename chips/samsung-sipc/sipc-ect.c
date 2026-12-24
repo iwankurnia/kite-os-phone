@@ -6,6 +6,7 @@
  * that of Samsung's ect_parser.c; every offset in it is checked here.
  */
 #include <linux/errno.h>
+#include <linux/export.h>
 #include <linux/kernel.h>
 #include <linux/string.h>
 #include <linux/unaligned.h>
@@ -154,3 +155,4 @@ int sipc_clk_table(const void *ect, size_t ect_size, void *out, size_t out_size)
 	put_unaligned_le32(ARRAY_SIZE(domain), out + 4);
 	return used;
 }
+EXPORT_SYMBOL_GPL(sipc_clk_table);

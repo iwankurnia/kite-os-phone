@@ -25,7 +25,7 @@ struct sim {
 	bool running;
 	u8 frame[4096];
 	/* what it does wrong */
-	bool bad_firmware, mute, wrong_answer, crash_early;
+	bool bad_firmware, mute, wrong_answer, crash_early, hasty;
 	/* what it saw */
 	unsigned int holds, starts, stopped, prepared, data_bells;
 	bool init_end;

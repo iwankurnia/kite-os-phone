@@ -125,7 +125,9 @@ static int sim_cpu(void *arg)
 			if (f[0] == 0xfc && f[1] == 215 && word == 0x900d) {
 				sim_boot_say(m, m->wrong_answer ? 0xdead : 0xa00d);
 			} else if (word == 0x9f00) {
-				sim_boot_say(m, 0xaf00);
+				/* hasty: the main program is there before the answer is read */
+				if (!m->hasty)
+					sim_boot_say(m, 0xaf00);
 				if (m->crash_early)
 					sim_cmd(m, SIPC_CMD_CRASH_EXIT);
 				else

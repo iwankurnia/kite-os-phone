@@ -193,6 +193,10 @@ static void test_start_failures(struct kunit *test)
 
 	/* and none of it is in the way of a good start */
 	bring_up(test);
+
+	/* a main program that is up before the boot loader's answer was read */
+	m->hasty = true;
+	bring_up(test);
 }
 
 static void test_messages(struct kunit *test)

@@ -20,6 +20,7 @@
  * the clean-up after a crash in one ordered, freezable workqueue; everything
  * the daemon asks for under boot_lock.
  */
+#include <linux/cleanup.h>
 #include <linux/debugfs.h>
 #include <linux/delay.h>
 #include <linux/fs.h>
@@ -236,7 +237,10 @@ static void cmd_init_start(struct sipc *s)
 	if (READ_ONCE(s->state) != SIPC_BOOTING || s->phone_started)
 		return;
 	link_quiet(s);
+	mutex_lock(&s->map_lock);
+	s->main_up = true;
 	ret = sipc_sbd_init(&s->sbd, s->ipc, s->ipc_size, s->cfg);
+	mutex_unlock(&s->map_lock);
 	if (ret) {
 		dev_err(s->dev, "the rings do not fit: %d\n", ret);
 		sipc_crashed(s, "ring layout");
@@ -300,6 +304,8 @@ static void cmd_phone_start(struct sipc *s)
 	spin_unlock_irqrestore(&s->lock, flags);
 	if (!online)
 		return;
+	/* here, so that it never comes after ops->stopped() */
+	s->ops->online(s->priv);
 	sipc_net_link(s);
 	tell(s, SIPC_EVENT_ONLINE);
 }
@@ -350,6 +356,8 @@ static int stop(struct sipc *s)
 
 	unload(s);
 	change_state(s, SIPC_OFFLINE);
+	/* what it said until now is dealt with before the chip's part ends */
+	flush_workqueue(s->wq);
 	ret = s->ops->hold(s->priv);
 	/* no interrupt can queue more now */
 	flush_workqueue(s->wq);
@@ -360,6 +368,7 @@ static int stop(struct sipc *s)
 	spin_unlock_irq(&s->lock);
 	s->phone_started = false;
 	s->init_end_sent = false;
+	s->main_up = false;
 	if (was_up)
 		tell(s, SIPC_EVENT_STOPPED);
 	return ret;
@@ -382,20 +391,31 @@ int sipc_hold(struct sipc *s)
 	return ret;
 }
 
-/* Say @word to the boot loader and wait for its answer. */
+/*
+ * Say @word to the boot loader and wait for its answer. The main program may be
+ * quicker than we are: once it has asked for the rings, their descriptors lie
+ * where the boot loader's ring was, and there is nothing left to read or say.
+ */
 static int handshake(struct sipc *s, u32 word, u32 want)
 {
 	unsigned long end = jiffies + HANDSHAKE_TIMEOUT;
 	u32 got;
 	int ret;
 
-	ret = sipc_boot_put(s->ipc, word);
+	scoped_guard(mutex, &s->map_lock)
+		ret = s->main_up ? 0 : sipc_boot_put(s->ipc, word);
 	if (ret)
 		return ret;
 	for (;;) {
-		if (READ_ONCE(s->state) != SIPC_BOOTING)
+		enum sipc_state state = READ_ONCE(s->state);
+
+		if (state != SIPC_BOOTING && state != SIPC_ONLINE)
 			return -EIO;
-		ret = sipc_boot_get(s->ipc, &got);
+		scoped_guard(mutex, &s->map_lock) {
+			if (s->main_up)
+				return 0;
+			ret = sipc_boot_get(s->ipc, &got);
+		}
 		if (!ret)
 			break;
 		if (ret != -EAGAIN)
@@ -463,7 +483,6 @@ static int start(struct sipc *s, u32 boot_size, u32 main_size, unsigned int sim_
 		ret = -EIO;
 		goto err;
 	}
-	s->ops->online(s->priv);
 	dev_info(s->dev, "modem online\n");
 	return 0;
 
@@ -718,6 +737,7 @@ struct sipc *sipc_register(struct device *dev, const struct sipc_config *cfg,
 	}
 
 	mutex_init(&s->boot_lock);
+	mutex_init(&s->map_lock);
 	spin_lock_init(&s->lock);
 	spin_lock_init(&s->data_lock);
 	INIT_KFIFO(s->cmds);

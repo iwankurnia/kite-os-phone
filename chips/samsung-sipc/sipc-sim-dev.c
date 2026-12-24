@@ -322,19 +322,30 @@ static int sim_param(const char *val, const struct kernel_param *kp)
 static const struct kernel_param_ops sim_param_ops = { .set = sim_param };
 module_param_cb(sim, &sim_param_ops, NULL, 0200);
 
-static int __init sim_dev_init(void)
+static int dev_probe(struct platform_device *pdev)
 {
-	struct platform_device *pdev;
-
-	dev_nv = kmalloc(NV_LEN, GFP_KERNEL);
-	if (!dev_nv)
-		return -ENOMEM;
-	pdev = platform_device_register_simple("sipc-sim", -1, NULL, 0);
-	if (IS_ERR(pdev))
-		return PTR_ERR(pdev);
 	dev_sim.good_firmware = dev_good_firmware;
 	dev_sim.online = dev_online;
 	dev_sim.work = dev_work;
 	return sim_create(&dev_sim, &pdev->dev, &dev_cfg, 2 * SZ_1M);
+}
+
+/* ModemManager looks at the driver of the device its ports belong to */
+static struct platform_driver dev_driver = {
+	.probe = dev_probe,
+	.driver = { .name = "sipc-sim", .suppress_bind_attrs = true },
+};
+
+static int __init sim_dev_init(void)
+{
+	int ret;
+
+	dev_nv = kmalloc(NV_LEN, GFP_KERNEL);
+	if (!dev_nv)
+		return -ENOMEM;
+	ret = platform_driver_register(&dev_driver);
+	if (ret)
+		return ret;
+	return PTR_ERR_OR_ZERO(platform_device_register_simple("sipc-sim", -1, NULL, 0));
 }
 late_initcall(sim_dev_init);

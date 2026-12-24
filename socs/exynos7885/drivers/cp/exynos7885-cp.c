@@ -681,6 +681,8 @@ static void cp_online(void *priv)
 	struct cp *cp = priv;
 
 	scoped_guard(spinlock_irqsave, &cp->lock) {
+		if (!cp->running)
+			return;
 		cp_irq_enable(cp->irq_fail, &cp->fail_on, false);
 		cp_irq_enable(cp->irq_wdt, &cp->wdt_on, true);
 	}

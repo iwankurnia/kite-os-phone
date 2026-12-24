@@ -104,6 +104,8 @@ struct sipc {
 	size_t ipc_size;
 
 	struct mutex boot_lock;		/* hold, load, start */
+	struct mutex map_lock;		/* the boot loader's ring gives way to the rings */
+	bool main_up;			/* ... it has; under map_lock */
 	void *load;
 	size_t load_size;
 
