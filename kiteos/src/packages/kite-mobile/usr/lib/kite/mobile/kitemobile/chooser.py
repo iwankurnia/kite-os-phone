@@ -17,7 +17,7 @@ gi.require_version("Gtk", "3.0")
 import kiteui  # noqa: E402
 from gi.repository import Gio, GLib, GObject, Gtk  # noqa: E402
 
-from . import sheet, widgets, window  # noqa: E402
+from . import metrics, sheet, widgets, window  # noqa: E402
 
 ACCEPT = (Gtk.ResponseType.OK, Gtk.ResponseType.ACCEPT, Gtk.ResponseType.YES, Gtk.ResponseType.APPLY)
 FIRST = 200                     # rows made at once; the rest when the end comes near
@@ -95,11 +95,11 @@ class _Folder(window.Page):
             path = os.path.join(self.path, name)
             tick = None
             if not folder and self.chooser.multiple:
-                tick = kiteui.icon_image("object-select-symbolic", 20)
+                tick = kiteui.icon_image("object-select-symbolic", metrics.ICON)
                 tick.get_style_context().add_class("km-tick")
                 tick.set_opacity(1.0 if path in self.chooser.chosen else 0.0)
             row = widgets.Row(name, when if folder else "%s, %s" % (kiteui.format_size(size), when),
-                              icon=icon_of(name, folder), icon_size=36, control=tick, chevron=folder,
+                              icon=icon_of(name, folder), icon_size=metrics.PICTURE, control=tick, chevron=folder,
                               on_activate=lambda p=path, f=folder, t=tick: self.tapped(p, f, t))
             self.card.add_row(row)
             row.show_all()
@@ -238,8 +238,7 @@ class FileChooser(Gtk.Window):
         frame = window.Frame(self)
         frame.leave = lambda: self.response(Gtk.ResponseType.CANCEL)
         self.stack = frame.with_pages()
-        close = widgets.IconButton("window-close-symbolic", "Cancel", lambda: self.response(Gtk.ResponseType.CANCEL),
-                                   size=18)
+        close = widgets.IconButton("window-close-symbolic", "Cancel", lambda: self.response(Gtk.ResponseType.CANCEL))
         page = window.Page(self.get_title(), actions=[close])
         home = os.path.expanduser("~")
         places = [("Home", home, "user-home")]
@@ -257,7 +256,7 @@ class FileChooser(Gtk.Window):
             self.open_folder(self.folder)
 
     def _place(self, name, path, icon):
-        return widgets.Row(name, icon=icon, icon_size=36, on_activate=lambda: self.open_folder(path))
+        return widgets.Row(name, icon=icon, icon_size=metrics.PICTURE, on_activate=lambda: self.open_folder(path))
 
     def open_folder(self, path):
         self.stack.push(_Folder(self, path))
@@ -289,7 +288,7 @@ class FileChooser(Gtk.Window):
             self.action, "Choose")
         if self.action == Gtk.FileChooserAction.OPEN and not self.multiple:
             return None                             # a tap on a file is the answer
-        foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=metrics.GAP)
         if self.action == Gtk.FileChooserAction.SAVE:
             foot.name = widgets.Field("Name", self.name, on_change=lambda t: setattr(self, "name", t.strip()),
                                       on_done=lambda _t: self.done())

@@ -82,6 +82,15 @@ def describe(widget, window, clip, out, parent, overlay):
         if isinstance(widget, Gtk.Label):
             at = widget.get_layout_offsets()
             entry["ink"] = [at[0], at[1]]
+        entry["weight"] = int(font.get_weight())
+    if isinstance(widget, Gtk.Image):
+        entry["symbol"] = widget.get_pixel_size()
+    if isinstance(widget, (Gtk.Button, Gtk.Entry, Gtk.ListBox, Gtk.Box)):
+        radius = context.get_property("border-radius", context.get_state())
+        if radius:
+            entry["round"] = radius
+    if isinstance(widget, (Gtk.FlowBox, Gtk.Grid)):
+        entry["grid"] = True
     if isinstance(widget, Gtk.ScrolledWindow):
         policy = widget.get_policy()
         entry["sideways"] = policy[0] != Gtk.PolicyType.NEVER

@@ -7,4 +7,4 @@ echo "Buy string, tape and two kites." > "Weekend plans.md"
 echo "A shopping list" > "Shopping list.txt"
 head -c 250000 /dev/zero > "Flight booking.pdf"
 echo "a,b" > "Budget 2027.csv"
-find . -exec touch -d '2026-12-16 10:02' {} +
+find . -path './.*' -prune -o -exec touch -d '2026-12-16 10:02' {} +
