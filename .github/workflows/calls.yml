@@ -30,4 +30,4 @@ jobs:
           cd kiteos/src
           python3 -m pyflakes packages/kite-mobile/usr/lib/kite/mobile/kitecalls packages/kite-mobile/usr/lib/kite/mobile/kiteclock tests/calls || true
       - name: Tests
-        run: cd kiteos/src && python3 -B -m pytest -q -x --durations=8 -p no:cacheprovider tests/calls
+        run: cd kiteos/src && python3 -B -m pytest -q --durations=8 -p no:cacheprovider tests/calls

@@ -368,11 +368,11 @@ def test_sound_of_a_call(rig):
     (rig.tmp / "sound.jack").write_text("available")
     rig.calls("Route", "(s)", "speaker")
     rig.wait(lambda: rig.get("Audio")["route"] == "headset", "what was plugged in is used")
-    streams = [c for c in os.popen("ps -eo pid,args").read().splitlines() if "voicestreams.py null null" in c and "sh -c" not in c]
-    assert streams, "the streams run"
+    streams = [c for c in os.popen("ps -wweo pid,args").read().splitlines() if "voicestreams.py null null" in c and "sh -c" not in c]
+    assert streams, "the streams run: " + rig.log_text()
     os.kill(int(streams[0].split()[0]), signal.SIGKILL)
     rig.wait(lambda: any("voicestreams.py null null" in c and c.split()[0] != streams[0].split()[0] and "<defunct>" not in c
-                         for c in os.popen("ps -eo pid,args").read().splitlines()), "the streams again")
+                         for c in os.popen("ps -wweo pid,args").read().splitlines()), "the streams again")
     rig.world("hang_up")
     rig.wait(lambda: rig.sound()[-1] == "set-card-profile alsa_card.a8 HiFi", "all as before")
     server.close()
