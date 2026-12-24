@@ -17,12 +17,13 @@ mkdir -p "$BUILD"
 cp -r "$SRC" "$BUILD/src" && cp -r "$SRC/../protocols" "$BUILD/protocols"
 meson setup "$BUILD/b" "$BUILD/src" --buildtype=debugoptimized -Dfilm=true "${sanitize[@]}" >"$OUT/meson.log" 2>&1 \
     || { tail -n 30 "$OUT/meson.log"; exit 1; }
-targets=(kite-mobile-motion kite-film motion-spring motion-gesture motion-layout)
-ninja -C "$BUILD/b" -t targets all | grep -oE '^(libkite-(mobile-motion|film)\.so|motion-(spring|gesture|layout)):' | tr -d : >"$BUILD/targets"
-[ "$(wc -l <"$BUILD/targets")" = ${#targets[@]} ] || { cat "$BUILD/targets"; echo "targets are missing" >&2; exit 1; }
+plugins=$(sed -n 's/^plugins = //p' "$SRC/phone.ini")
+ours=$(tr ' ' '\n' <<<"$plugins" | grep '^kite-')
+for t in $ours kite-film; do echo "lib$t.so"; done >"$BUILD/targets"
+printf 'motion-%s\n' spring gesture layout >>"$BUILD/targets"
 xargs ninja -C "$BUILD/b" <"$BUILD/targets" >"$OUT/build.log" 2>&1 \
     || { grep -E 'error|Error|undefined' -A6 "$OUT/build.log" | head -n 150; exit 1; }
-grep -E 'warning:' -A4 "$OUT/build.log" | grep -A4 'kite-m' | head -n 60 || true
+grep -E 'kite-mo.*warning:' -A4 "$OUT/build.log" | head -n 60 || true
 sums=0
 for t in motion-spring motion-gesture motion-layout; do "$BUILD/b/$t" || sums=1; done
 
@@ -32,22 +33,11 @@ export WAYFIRE_PLUGIN_PATH=$BUILD/b WAYFIRE_PLUGIN_XML_PATH=$SRC/metadata:/usr/s
 export _WAYFIRE_SOCKET=$BUILD/run/wayfire.socket WAYFIRE_SOCKET=$BUILD/run/wayfire.socket
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER_ALLOW_SOFTWARE=1 LIBGL_ALWAYS_SOFTWARE=1
 export WLR_RENDER_DRM_DEVICE=${WLR_RENDER_DRM_DEVICE:-$(find /dev/dri -name 'card*' | sort | head -n1)}
-cat >"$BUILD/wayfire.ini" <<INI
-[core]
-plugins = ipc ipc-rules kite-mobile-motion kite-film
-xwayland = false
-vwidth = 1
-vheight = 1
-[input]
-cursor_theme = none
-[workarounds]
-enable_opaque_region_damage_optimizations = true
-enable_input_method_v2 = true
-[kite-mobile-motion]
-nothing_color = \\#FF00FFFF
-${MOTION_OPTIONS:-}
-$(for n in 1 2 3 4 5; do printf '[output:HEADLESS-%s]\nmode = 1080x2220@60000\nscale = 3\n' $n; done)
-INI
+{
+    sed "s/^plugins = .*/& kite-film/; s/^xwayland = .*/xwayland = false/" "$SRC/phone.ini"
+    printf '[input]\ncursor_theme = none\n[kite-mobile-motion]\nnothing_color = \\#FF00FFFF\n'
+    for n in 1 2 3 4 5; do printf '[output:HEADLESS-%s]\nmode = 1080x2220@60000\nscale = 3\n' "$n"; done
+} >"$BUILD/wayfire.ini"
 preload=()
 [ -n "${ASAN:-}" ] && preload=(env "LD_PRELOAD=$(gcc -print-file-name=libasan.so)" \
     "ASAN_OPTIONS=detect_leaks=0:new_delete_type_mismatch=0:log_path=$OUT/asan")

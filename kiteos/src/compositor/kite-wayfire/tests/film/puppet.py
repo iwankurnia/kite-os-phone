@@ -24,17 +24,19 @@ def protocols(folder):
     xdg = "/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml"
     layer = os.path.join(HERE, "protocols", "wlr-layer-shell-unstable-v1.xml")
     method = os.path.join(HERE, "protocols", "input-method-unstable-v2.xml")
+    lock = "/usr/share/wayland-protocols/staging/ext-session-lock/ext-session-lock-v1.xml"
     text = "/usr/share/wayland-protocols/unstable/text-input/text-input-unstable-v3.xml"
     out = os.path.join(folder, "proto")
     os.makedirs(out, exist_ok=True)
-    subprocess.run([sys.executable, "-m", "pywayland.scanner", "-i", "/usr/share/wayland/wayland.xml", xdg, layer, method,
+    subprocess.run([sys.executable, "-m", "pywayland.scanner", "-i", "/usr/share/wayland/wayland.xml", xdg, layer, method, lock,
                     text, os.path.normpath(root), "-o", out], check=True, stderr=subprocess.DEVNULL)
     open(os.path.join(out, "__init__.py"), "a").close()
     sys.path.insert(0, folder)
     return (importlib.import_module("proto.xdg_shell"), importlib.import_module("proto.wlr_layer_shell_unstable_v1"),
             importlib.import_module("proto.kite_motion_v1"), importlib.import_module("proto.wayland"),
             importlib.import_module("proto.input_method_unstable_v2"),
-            importlib.import_module("proto.text_input_unstable_v3"))
+            importlib.import_module("proto.text_input_unstable_v3"),
+            importlib.import_module("proto.ext_session_lock_v1"))
 
 
 ROLES = {"app": 0, "sheet": 1, "shade_left": 2, "shade_right": 3, "start": 4, "home": 5, "keyboard": 6, "card": 7,
@@ -46,7 +48,7 @@ LAYERS = {"background": 0, "bottom": 1, "top": 2, "overlay": 3}
 
 class Client:
     def __init__(self, folder):
-        self.xdg, self.layer, self.motion, self.wl, self.im, self.ti = protocols(folder)
+        self.xdg, self.layer, self.motion, self.wl, self.im, self.ti, self.sl = protocols(folder)
         self.names = {}
         self.display = Display()
         self.display.connect()
@@ -79,6 +81,29 @@ class Client:
         self.method = self._bind(self.im.ZwpInputMethodManagerV2, 1).get_input_method(self.seat)
         self.field = self._bind(self.ti.ZwpTextInputManagerV3, 1).get_text_input(self.seat)
         self.display.roundtrip()
+
+    def lock(self, picture):
+        """The lock screen of another program: PICTURE until unlock()."""
+        self.locking = self._bind(self.sl.ExtSessionLockManagerV1, 1).lock()
+        screen = self._bind(self.wl.WlOutput, 1)
+        self.lock_surface = self.compositor.create_surface()
+        self.lock_surface.set_buffer_scale(SCALE)
+        role = self.locking.get_lock_surface(self.lock_surface, screen)
+        role.dispatcher["configure"] = lambda r, serial, w, h: r.ack_configure(serial)
+        self.sync()
+        self.sync()
+        self.lock_picture = self.buffer(picture)
+        self.lock_surface.attach(self.lock_picture, 0, 0)
+        self.lock_surface.damage_buffer(0, 0, picture.shape[1], picture.shape[0])
+        self.lock_surface.commit()
+        self.lock_role = role
+        self.sync()
+
+    def unlock(self):
+        self.locking.unlock_and_destroy()
+        self.lock_role.destroy()
+        self.lock_surface.destroy()
+        self.sync()
 
     def cursor_at(self, x, y, w, h):
         """A text field of the window with the focus has its cursor here."""

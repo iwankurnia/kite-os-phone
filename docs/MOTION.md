@@ -1,0 +1,124 @@
+# Gestures and movement: the plug-in `kite-mobile-motion`
+
+[PHONE-UX.md](PHONE-UX.md) says how the phone moves, [MOTION-CONTRACT.md](MOTION-CONTRACT.md) what apps and shell say to the
+compositor. This page: how it is built, how it is tuned, what is proven.
+
+## How it works
+**One stage.** While anything moves, one node of Wayfire's scene paints the whole screen under the status bar, from pictures the windows
+have drawn already. It hides what lies below, so nothing is painted twice and no covered window gets turns to draw. While
+nothing moves it is off: Wayfire shows the app's window itself, and a full-screen app goes from its own memory to the screen.
+
+**What will be is true at once.** The moment a finger lets go, the window in front, the keyboard's focus and where a touch goes have
+changed; the movement catches up. Nobody waits for an animation, and the next finger takes it up where it is.
+
+**Windows on a phone.** Every app fills the screen; the others are minimised (no turns to draw). A window that knows the protocol lies
+under both bars, any other between them on a plain page of its colour. A dialog is a sheet. An app whose least width is more than
+the screen's is drawn smaller to fit; two fingers zoom and move it.
+
+| File (`kiteos/src/compositor/kite-wayfire/src`) | What |
+|---|---|
+| `kite-motion-tuning.hpp` | **every number that decides how it feels** |
+| `kite-motion-spring.hpp` | springs, solved exactly for each step, so a late frame is late and not wrong; short fades; a frame clock without jitter |
+| `kite-motion-gesture.hpp` | what a finger at an edge means, its speed, what becomes of a gesture let go |
+| `kite-motion-layout.hpp` | where things are drawn; what a frame has to repaint |
+| `kite-motion-paint.hpp` | paints a list of pictures front to back without overdraw; round corners and shadows without textures |
+| `kite-motion-picture.hpp` | a window as it is now (its own texture, not copied), or a copy that stays |
+| `kite-motion-stage.hpp`, `-pops.hpp` | the stage; small cards that grow and fade in place |
+| `kite-motion-protocol.hpp` | the compositor's side of `kite_motion_v1` |
+| `kite-motion-trace.hpp` | counts late frames |
+| `kite-motion-phone.hpp` | what is in front, on its way, in hand |
+| `kite-mobile-motion.cpp` | the plug-in around it |
+
+The first four are free of Wayfire and have unit tests.
+
+## Whose touch it is
+| Strip | High or wide | The system's after | Else |
+|---|---|---|---|
+| bottom | 24 | 3 up or 6 sideways | a tap is the app's |
+| sides | 16 | 6 inwards, 1.2 times more than up or down, within 350 ms | scrolling, a tap, a long press are the app's |
+| top | 36 | 4 down | the app's |
+
+The app hears of every touch at once and gets `wl_touch.cancel` when the system takes it. Movement counts from the first pixel, what
+recognising took included. A pen is no touch and starts nothing. On the lock screen every gesture is off.
+
+## Tuning
+All in `kite-motion-tuning.hpp`. The ones to try first on the phone:
+
+| | Value | Larger means |
+|---|---|---|
+| `MOVE` (cards) | damping 0.86, response 0.34 s | response: slower; damping under 0.8 bounces |
+| `SHEET` (sheets, shades, Start, keyboard) | 1.0, 0.30 s | |
+| `CATCH` | 1.0, 0.18 s | a card taken in flight takes longer to fit the finger |
+| `HOME_RANGE`, `SHEET_RANGE` | 0.40 of the height | a longer pull is needed (its middle decides, with speed x 0.15 s added) |
+| `TASKS_AT`, `TASKS_SLOW` | 0.25 of the height, 140 a second | `TASKS_SLOW`: Task view comes sooner, also when it was not wanted |
+| `BACK_COMMIT` | 24 | |
+| `CARD_SHRINK` | 1.15 | the card gets smaller sooner under the finger |
+
+A card is where it goes (98 %) after 0.2 to 0.3 s; the last pixels take up to 0.47 s on the longest way. PHONE-UX says nothing over
+400 ms: to the eye that holds, by the clock those last pixels do not.
+
+## For the shell
+**In the phone's `wayfire.ini`** (`kiteos/src/compositor/kite-wayfire/phone.ini` is the list the films run with): `kite-mobile-motion`; never beside it
+kite-animate, kite-decor, kite-place, kite-overview, kite-edge, kite-peek, kite-switcher, kite-screens, kite-touchpad, grid, move, resize or
+vswitch: they move the same windows. `[workarounds] enable_input_method_v2 = true`, or no text field is ever heard of.
+Options of `[kite-mobile-motion]`: `reduce_motion`, `text_scale`, `font`, `bars` (namespaces of status bar and gesture bar: over everything,
+gone while an app is full screen), `keyboard`, `bubble_color`, `bubble_ink`. Battery saver is read from `/run/kite/power`.
+
+**Asked over Wayfire's IPC socket** (`kite-wf call METHOD JSON`):
+
+| Method | |
+|---|---|
+| `kite-mobile/launch` `{"app_id", "icon": {x, y, width, height}, "title", "image": name or file, "colour": "#rrggbb"}` | an icon was tapped. The plain page grows out of it at once; the answer's `running` says whether the program must be started. Its first window with that app id fades in |
+| `kite-mobile/launch-cancel` `{"app_id"}` | it could not be started |
+| `kite-mobile/icons` `{"icons": {app_id: {x, y, width, height}}}` | which icons Home shows now, and where: an app closes into its own. Send it on every change of page, empty when none is in sight |
+| `kite-mobile/chips` `{"chips": {app_id: "Paused"}}` | the word at the right above a card |
+| `kite-mobile/keep` `{"app_id", "title", "image", "words"}` | **before** an app is ended to save memory: it stays in Task view as its last picture, darker, with those words. `"remove": true` takes it away. Ten at most |
+| `kite-mobile/home`, `task-view`, `back` | as the gestures |
+| `kite-mobile/open`, `close` `{"task"}` or `{"app_id"}` | |
+| `kite-mobile/zoom` `{"mode": "fit" or "actual"}` | a window made smaller |
+| `kite-mobile/state` | as the event below |
+| `kite-mobile/frames` `{"clear": true}` | how evenly the last 64 movements ran: frames, late ones, the slowest, the compositor's own milliseconds |
+
+**Heard by who called `kite-mobile/watch`**, each `{"event": "mobile", "what": ...}`:
+
+| `what` | |
+|---|---|
+| `state` | `base` home, app or tasks; `app_id`, `task` in front; `panel` start, shade_left, shade_right or empty; `keyboard`, `fullscreen`, `fitted`, `zoom`, `actual`; `tasks`: `task`, `app_id`, `title`, `view`, `starting`, `kept`, the latest first |
+| `tick` | a gesture passed its point of no return: the haptic |
+| `closing` | a card was thrown away: wake the app if it is paused, it is being asked to close |
+| `kept-open`, `kept-closed` | the card of an app that was ended was tapped (start it: the page is there already), or thrown away |
+| `launch-failed` | no window after 15 s |
+
+**Task view's measures** (360 x 740): sides 16, columns 158 + 12 + 158, cards of 24 radius under a name row of 32, from 92 to 120 above the
+bottom; one app alone in the middle and larger. The app in front is at the right, the one before it at its left, older ones below.
+Up closes a card; with more than four apps up and down scrolls, and sideways closes. A touch beside the cards is Home.
+
+**Lock and rotation** are KiteOS's own plug-ins, as on the laptop: `kite-cover/hold` before locking and unlocking and `kite-cover/release {"fade":
+200}` after; `kite-rotate/prepare` before turning (`[kite-rotate] duration = 250`). When the screen turns everything that moves is at its end,
+and windows get their new size.
+
+**Dragging out of Start:** a touch the shell gives away with `follow_finger` cannot come back. For a drag between surfaces use Wayland's own
+drag and drop.
+
+## What it costs
+- Still: no frame, no timer. A wait with an end (an app that starts, an answer) has one timer.
+- Moving: one frame a refresh. At most 1.4 times the screen's pixels are painted (Home, a card, its shadow and corners), blending only at
+  borders and in fades. No texture is copied for an app of one surface; one of several (a browser's video) once per change.
+- Memory: the stage's own 0.02 MB blur; one full picture for Home when it has two surfaces (9.6 MB); a page below 9.6, two more 2.4 each; an ended
+  app's card 1.1.
+
+## Proof
+`.github/workflows/motion.yml`: Debian 13's Wayfire with a screen of 1080 x 2220 at scale 3, drawn by the processor. A test plug-in
+(`tests/film/kite-film.cpp`) is finger, clock and camera: time goes on by exactly one refresh for each frame, so a film is the same every time.
+`scenes.py` films each movement and checks by number:
+- a held card, shade, Start, keyboard and page follow the finger to within a pixel, and a second finger's grab in flight does not jump;
+- let go, the step from frame to frame never changes abruptly;
+- the last frame equals, pixel for pixel, what Wayfire shows without the stage;
+- where nothing would be, magenta is painted: no frame has any;
+- touches: a tap or scroll in a strip reaches the app, a gesture cancels it, what a gesture takes the app never acts on.
+
+`hostile` plays fingers, windows, dialogs, pages and requests in random order and expects a phone that works at the end; a second job runs it with
+the address sanitiser, where a use of freed memory stops the test. The contact sheets (`films`) are to be **looked at**.
+
+**Only the phone can tell:** whether a frame is ready in 16.6 ms on the Mali-G71 (`kite-mobile/frames`), how the springs feel under a real finger,
+whether the strips are too wide or narrow at this screen's edges, touch latency, and whether Panfrost takes the shaders.

@@ -8,6 +8,7 @@ on:
       - 'kiteos/src/compositor/**'
       - 'kiteos/src/patches/wayfire/**'
       - 'kiteos/src/scripts/build-compositor.sh'
+      - 'tests/mobile/Dockerfile'
       - '.github/workflows/motion.yml'
   workflow_dispatch:
     inputs:
@@ -52,9 +53,10 @@ jobs:
         run: |
           node=$(ls /dev/dri/card* | head -n1)
           mkdir -p out
-          docker run --rm --user $(id -u):$(id -g) --shm-size=2g --cap-add SYS_PTRACE $(printf -- '--device %s ' /dev/dri/*) \
+          docker run --rm --shm-size=2g --cap-add SYS_PTRACE $(printf -- '--device %s ' /dev/dri/*) \
             -e WLR_RENDER_DRM_DEVICE=$node -e ASAN=${{ matrix.asan }} -e SEEDS=${{ matrix.seeds }} \
-            -v "$PWD:/repo:ro" -v "$PWD/out:/out" kite-motion-ci /repo/$FILM/run.sh /out ${{ inputs.only || matrix.scenes }}
+            -v "$PWD:/repo:ro" -v "$PWD/out:/out" kite-motion-ci /repo/$FILM/container.sh $(id -u) $(id -g) \
+            /out ${{ inputs.only || matrix.scenes }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: '${{ matrix.name }}', path: out, retention-days: 7, if-no-files-found: ignore}
