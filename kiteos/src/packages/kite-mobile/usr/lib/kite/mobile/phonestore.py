@@ -42,7 +42,7 @@ class Job:
     def __init__(self, key, title, done, failed, steps, icon=None, ping=True):
         self.key, self.title, self.done, self.failed = key, title, done, failed
         self.steps, self.icon, self.ping = steps, icon, ping
-        self.state, self.part, self.note = "waiting", None, None       # waiting, running, done, failed, stopped
+        self.state, self.part, self.note = "waiting", None, None       # waiting, running, done, failed, stopped, over
 
 
 class Jobs:
@@ -110,7 +110,7 @@ class Jobs:
                 out.write("%s\n" % e)
             self._end(job, "failed")
             return
-        kiteui_write(self.left, {"pid": child.pid, "title": job.title, "key": job.key, "done": job.done})
+        write_json(self.left, {"pid": child.pid, "start": began(child.pid), "title": job.title, "key": job.key, "done": job.done})
         reader = _Reader(self.data, self.log)
         job.timer = GLib.timeout_add(500, self._look, job, reader)
 
@@ -170,17 +170,28 @@ class Jobs:
             self.cookie = 0
             self.app.release()
 
-    def before(self):
-        """What a former App Centre left running: its title, or None."""
+    def resume(self):
+        """What a former App Centre left running goes on: wait for its end before anything else
+        begins. How it ended nobody can say, so what is installed is read again."""
         try:
             with open(self.left, encoding="utf-8") as f:
                 found = json.load(f)
-            os.kill(int(found["pid"]), 0)
-            return found
-        except PermissionError:
-            return found                                # root's: it runs
+            end = os.pidfd_open(int(found["pid"]))
+            if began(int(found["pid"])) != found["start"]:      # the number belongs to another program by now
+                os.close(end)
+                return None
+            job = Job(str(found["key"]), str(found["title"]), str(found["done"]), "", [])
         except (OSError, ValueError, KeyError, TypeError):
             return None
+        job.state, self.now = "running", job
+        self._hold(True)
+
+        def ended(*_):
+            os.close(end)
+            self._end(job, "over")
+            return False
+        GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, end, GLib.IOCondition.IN, ended)
+        return job
 
     def words(self):
         try:
@@ -190,7 +201,16 @@ class Jobs:
             return ""
 
 
-def kiteui_write(path, data):
+def began(pid):
+    """When a process started, in the kernel's ticks: with its number it is unmistakable."""
+    try:
+        with open("/proc/%d/stat" % pid, encoding="utf-8", errors="replace") as f:
+            return int(f.read().rsplit(")", 1)[1].split()[19])
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def write_json(path, data):
     with open(path + ".new", "w", encoding="utf-8") as f:
         json.dump(data, f)
     os.replace(path + ".new", path)
@@ -215,7 +235,8 @@ class _Reader:
             return None, None
         part = said = None
         for piece in self.split.feed(text):
-            part = self.progress.feed(piece) if self.progress.feed(piece) is not None else part
+            step = self.progress.feed(piece)
+            part = part if step is None else step
             said = self.data.task_note(piece) or said
         return part, said
 
@@ -235,9 +256,8 @@ class Store(km.PhoneWindow):
                       {"home": self.make_home, "installed": self.make_installed, "storage": self.make_storage,
                        "updates": self.make_updates})
         self.kite_phone.on_fit.append(self.forget_rows)
-        found = self.jobs.before()
-        if found and self.jobs.now is None:
-            GLib.idle_add(lambda: self.snack("Still working: %s" % found.get("title", "")) and False)
+        if self.jobs.now is not None:
+            GLib.idle_add(lambda: self.snack("Still working: %s" % self.jobs.now.title) and False)
 
     # -- the same work as on the laptop
     def later(self, work, done, *args):
@@ -254,7 +274,7 @@ class Store(km.PhoneWindow):
         for widget, follow in list(self.rows.get(job.key, ())):
             if widget.get_parent() is not None:
                 follow(job)
-        if job.state in ("done", "failed", "stopped"):
+        if job.state in ("done", "failed", "stopped", "over"):
             self.job_ended(job)
 
     def job_ended(self, job):
@@ -263,7 +283,6 @@ class Store(km.PhoneWindow):
         elif job.state == "failed":
             self.failed(job)
         if job.state != "stopped":
-            self.data.reset_pool() if job.key == "catalogue" else None
             self.refresh()
 
     def failed(self, job):
@@ -1082,6 +1101,7 @@ class App(kiteui.Application):
         look.load()
         look.app_css(os.path.join(os.environ.get("KITE_MOBILE_SHARE", "/usr/share/kite/mobile"), "store.css"))
         self.jobs = Jobs(self.data, self, self.on_job)
+        self.jobs.resume()
 
     def on_job(self, job):
         if self.window is not None:

@@ -16,7 +16,7 @@ on:
     inputs:
       only: {description: 'Only screens whose names contain (blank: all)', default: ''}
 concurrency:
-  group: mobile-${{ github.ref }}
+  group: mobile-${{ github.ref }}-${{ inputs.only }}     # asked for by name: beside each other
   cancel-in-progress: true
 permissions: {contents: read}
 env:
