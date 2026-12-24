@@ -63,6 +63,10 @@ screen (720 wide, 20 a second); no area or window to choose, Preview crops. **So
 of the foot. **Font Viewer**: a list and one font. **Paint** says that it is made for a bigger screen and opens Notes or
 Preview: its ribbon and tools would have needed a new app, which those two already are.
 
+**A field that appears with its bar gets the focus 80 ms later** (`form.focus_soon`). Focused in the same moment, the keyboard
+came while the window was being laid out, and the window kept its height under it: `text-find` in three runs of three,
+`preview-pdf-find` in one of three; with the pause in none of three each (run 51674263975). Why GTK does that was not looked into.
+
 ## For the other tracks
 
 - **Shell:** volume key = shutter: when the app in front has an action `shutter`, activate it instead of the volume
@@ -121,8 +125,4 @@ A fling through 10,000 files: 112 frames, median 3.1 ms, the longest 12.0 ms, no
 
 - A photo's or PDF's edits are in memory until saved. The phone ends such an app last, but an empty battery takes them.
 - A screen recording that a power cut ends cannot be played (wf-recorder writes its index at the end).
-- In some pictures the keyboard covers a window's lower end instead of making room: `text-find` in runs 51670027394 and
-  51671762524, `preview-pdf-find` in 51672833094, while the same screens and others with a field were right in other runs. The
-  cause is not known. The harness prints more when the compositor's `keyboard_height` is 0; it printed nothing here. The check
-  stays red for it.
 - Handwriting is not searched. No RAW, no portrait or night mode, no panorama.
