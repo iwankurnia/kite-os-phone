@@ -1,7 +1,8 @@
 # KiteOS for phones
 
 KiteOS on phones, starting with the Samsung Galaxy A8 (2018), SM-A530F, `jackpotlte`.
-Linux 7.3 (mainline) with our own patches and drivers. **Nothing here has been built or booted yet.**
+Linux 7.3 (mainline) with our own patches and drivers. **Work in progress: the kernel
+compiles, nothing has run on a phone yet. Do not flash it.**
 
 Start with [docs/HANDOFF.md](docs/HANDOFF.md).
 
@@ -15,4 +16,4 @@ Start with [docs/HANDOFF.md](docs/HANDOFF.md).
 The imported kernel work is from
 [NotAndrej/linux-samsung-jackpotlte](https://github.com/NotAndrej/linux-samsung-jackpotlte) at `92e6db4b21c5`
 (GPL-2.0) and carries drivers from Samsung's published 4.4 kernel. Licence: GPL-2.0, see `LICENSE`.
-Vendor firmware and anything that identifies one phone (EFS, IMEI, MAC addresses) never go into this repository.
+Not connected with Samsung. Vendor firmware and anything that identifies one phone (EFS, IMEI, MAC addresses) never go into this repository.
