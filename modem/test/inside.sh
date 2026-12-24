@@ -103,6 +103,7 @@ sleep 5
 C=$(awk '/ctxt/ {n += $2} END {print n}' /proc/$D/status)
 sleep 20
 echo "daemon: $(($(awk '/ctxt/ {n += $2} END {print n}' /proc/$D/status) - C)) wake-ups in 20 s, $(awk '/VmRSS/ {print $2}' /proc/$D/status) kB"
+echo "ModemManager: $(awk '/VmRSS/ {print $2}' "/proc/$(pidof ModemManager)/status") kB"
 
 # ---- the modem falls over, the daemon starts it anew
 echo crash > $DO

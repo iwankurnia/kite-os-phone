@@ -317,15 +317,18 @@ err:
 
 void sipc_net_remove(struct sipc *s)
 {
+	struct net_device *ndev[SIPC_MAX_PDN];
 	unsigned int i;
 
+	for (i = 0; i < SIPC_MAX_PDN; i++)
+		ndev[i] = rcu_replace_pointer(s->ndev[i], NULL, true);
+	/* packets it may still hold together (GRO) belong to these devices */
+	synchronize_net();
+	napi_synchronize(&s->napi);
 	for (i = 0; i < SIPC_MAX_PDN; i++) {
-		struct net_device *ndev = rcu_dereference_protected(s->ndev[i], true);
-
-		if (!ndev)
+		if (!ndev[i])
 			continue;
-		RCU_INIT_POINTER(s->ndev[i], NULL);
-		unregister_netdev(ndev);	/* waits for the readers */
-		free_netdev(ndev);
+		unregister_netdev(ndev[i]);
+		free_netdev(ndev[i]);
 	}
 }

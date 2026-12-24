@@ -355,7 +355,9 @@ static int stop(struct sipc *s)
 	flush_workqueue(s->wq);
 	link_quiet(s);
 	sipc_net_link(s);
+	spin_lock_irq(&s->lock);
 	kfifo_reset(&s->cmds);
+	spin_unlock_irq(&s->lock);
 	s->phone_started = false;
 	s->init_end_sent = false;
 	if (was_up)
