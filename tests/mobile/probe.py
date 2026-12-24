@@ -64,6 +64,8 @@ def describe(widget, window, clip, out, parent, overlay):
         entry["target"] = True
         entry["touch"], entry["at"] = [width, height], [x, y]
         entry["tooltip"] = widget.get_tooltip_text() or ""
+    if isinstance(widget, (Gtk.ToggleButton, Gtk.Switch)):
+        entry["active"] = widget.get_active()
     if isinstance(widget, (Gtk.Label, Gtk.Entry)):
         layout = widget.get_layout()
         ink = layout.get_pixel_size()

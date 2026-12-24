@@ -10,13 +10,14 @@ reproduced with a real frame or a real modem. "Samsung" means the 4.4 kernel for
   (at the right one its fixed voltages would have been applied unverified), the processors ran at 2288 and 1794 MHz where
   Samsung ends at 2184 and 1586, and the card slot could get 3.4 V instead of 3.0 V. All of that is gone from main.
 - **Take the fixes below first**, at least "critical" and "high". Until then: Wi-Fi off, or only networks you own.
-- The first start is the moment to read two lines in `dmesg`: `exynos7885-tmu ... hardware shutdown on/off` and
-  `energy model: ...`. With "off", the chip does not cut its own power when too hot and only Linux watches: do not
-  leave the phone alone under load.
+- The first start is the moment to read two lines in `dmesg`: `exynos7885-tmu ... hardware shutdown on/off at 115 C` and
+  `energy model: ...`. The driver now arms that shutdown itself (0452). With "off" or "left off", the chip does not cut its
+  own power when too hot and only Linux watches: do not leave the phone alone under load, and send the line.
 - Leave `exynos7885_suspend.states`, `pmu_init`, `exynos7885_pmu.cpd` and `exynos7885_pd.allow_off` at their default, off.
 - **A build without patch 0424 has no USB at all**: no network, console or adb over the cable. If you cannot see the phone from
   the PC, look at that first.
-- The accelerometer, gyroscope, light and proximity sensors will not work (see "Open"). That is known, not a broken phone.
+- The sensors have a new driver that no phone has seen (`SENSORS.md`). If they are silent, that is the driver, not a broken phone;
+  leave `samsung_ssp_v2.flash_firmware` alone.
 - Try USB adapters late, and watch `dmesg` for "OTG VBUS" when a charger or a computer is plugged in.
 
 ## Fixed
@@ -60,6 +61,17 @@ Second round:
 Samsung's private ioctls, 4,000 lines that this kernel can never call, are no longer built, nor is `/proc/driver/unifi*/big_data`,
 which went on with a NULL device and could show 100 bytes and more of the stack (16dcc1d, 0419).
 
+Closed afterwards on `wip/sensors`, by another author; also by reading and compiling only:
+
+| | Fault | What it allowed | Patch |
+|---|---|---|---|
+| High | The sensors' driver spoke another protocol | no sensors; replaced by `chips/samsung-ssp-v2`, with tests. 0055, 0069, 0071, 0072, 0101, 0420, 0421 and 0422 are gone with the old one. The flash is written only if the owner asks for it **and** the hub does not start | `SENSORS.md` |
+| Medium | Two locks taken in opposite order when the Wi-Fi firmware dies (`slsi_start_mutex`, the core's own). The window was not microseconds: closing the service held the lock for up to 30 seconds while it waited for the work that wanted it | Wi-Fi and Bluetooth dead until a restart | 0450 |
+| Medium | Hardware shutdown at 115 C left to the boot loader | nobody knew whether it is armed; now set as Samsung does, at each start and after each sleep, registers compared one by one | 0452 |
+| Medium | USB host detection trusted an undocumented bit | 5 V against a charger, but for the guard. The bit counts only when the CC pins show a sink; three registers of Samsung's setup were missing and are the likely reason for the odd answer | `s2mu004-typec.c` |
+| Low | Mixer control "OVP Tuning Value" | every program with the sound card could change the headphone output's over-voltage protection. Our own sound profile set it too, and would have got 0x64 where Samsung has 0xf5. Now fixed in the device tree | 0451 |
+| Low | `/proc/driver/unifi*` readable by all | the phone's Wi-Fi address and those of others in the network | 0453 |
+
 ## Read, nothing found
 
 - **Charger, gauge, battery thermometer** against Samsung's code and battery data: limits, temperature zones, watchdog and
@@ -94,30 +106,24 @@ CVE-2019-20541 and -20531 no public description names the code, so nothing can b
 - **The radio chips' firmware** is Samsung's, at the latest from January 2023, and gets no more updates. Faults inside it cannot be mended here,
   FragAttacks included. A taken-over Wi-Fi chip has fewer ways into Linux now, but not none: descriptors of frames being
   sent are still read from shared memory, and Bluetooth loops can be made to spin.
-- **A possible race** over one saved scan result between a scan and a disconnect (`mlme_scan_ind_skb`). Not proven; a crash
-  at worst, hard to hit on purpose.
-- **USB host detection** still trusts the undocumented bit; only the 5 V are guarded. It wants a test with real adapters.
-- **Hardware shutdown** at 115 C is armed by Samsung's kernel; here the boot loader is trusted with it (see above).
+- **USB host detection** wants a test with real adapters and chargers. If an adapter is not found, the line "PLUG_MON1 ...
+  PLUG_MON2 ..." in `dmesg` says what the pins saw.
+- **Hardware shutdown** is armed by our driver, but that the chip really switches off at 115 C is not something to try out.
 - **Sound DSP:** a DSP that changes a description after it was checked is not caught.
-- **The sensors do not work and need a driver.** Samsung's firmware for this hub takes 64-byte frames with command, type,
-  subcommand and length (`drivers/sensorhub/stm_v2/ssp_comm.c`), counts sensors as Android does and puts a sample count into
-  each report. Mainline's `ssp_sensors` sends the 9-byte commands of an older generation. The driver now gives up after some
-  seconds and leaves the hub alone. Whoever writes the new one finds the three firmware revisions in `ssp_firmware.h`.
-- **Two locks taken in opposite order** when the Wi-Fi firmware dies in the same instant in which the driver itself reports a
-  failure or closes the service (`slsi_start_mutex` and the core's `service_list_mutex`). Wi-Fi and Bluetooth would then stay
-  dead until a restart. The window is microseconds; Samsung's phones have it, too.
-- The mixer control "OVP Tuning Value" lets every program with access to the sound card change the headphone output's
-  over-voltage protection. Samsung offers it as well.
+- **Sensors:** any program can read them, as on every Linux computer, and so switch them on (`SENSORS.md`).
 - The kernel's own safety nets are on since the first round (`FORTIFY_SOURCE`, hardened lists, slab and user copies, stacks with
   guard pages, memory cleared on allocation). `RANDOMIZE_BASE` is not.
-- `/proc/driver/unifi*/mac_addr` can be read by every user of the phone.
+- The phone's own Wi-Fi address is still shown to every program as the interface's permanent address (`ip -d link`), like that
+  of any network card. The network sees NetworkManager's random one if that is set.
+
+Not a fault after all: the suspected race over a saved scan result (`mlme_scan_ind_skb`). Everything that writes, reads or frees
+it runs from one ordered work queue of the interface, and taking the interface down empties that first.
 
 ## Buffers on the stack and DMA
 
 `VMAP_STACK` breaks drivers that hand a buffer on their stack to DMA. None in this build does. Searched: every `dma_map_*`,
 `sg_init_one`, `virt_to_phys`, `virt_to_page`, SPI and I2C transfer in the code that is not mainline's, and in its Exynos SPI, I2C and
-ADC drivers. The sensor hub's firmware loader does pass stack buffers to SPI, but SPI runs without DMA here (`DMADEVICES`
-is off): **whoever turns that on has to change the loader first.** ABOX maps only buffers from the DMA allocator; its
+ADC drivers. The new sensor hub driver has buffers of its own for each direction, also for the flash. ABOX maps only buffers from the DMA allocator; its
 compressed playback, which would use `virt_to_phys` wrongly, is not built. SCSC, ACPM and SPEEDY copy to registers and
 shared memory.
 
@@ -126,7 +132,9 @@ shared memory.
 - Wi-Fi: `src_sink.c` and debug code (test functions behind `/dev/s5n2560udi0`, which only root can open; `fw_test.c` was read and is
   reached that way only). Core: the log ring. The rest of what is built was read, in the two rounds together.
 - ABOX apart from its interrupt handlers, log, crash dump, memory mapping, sleep (0100) and patches 0201 and 0205 (call sound).
-- The codec's mixer tables were not compared with Samsung's; its code and the headset detection were read.
+- The codec's mixer tables have been compared with Samsung's by script since: 50 of 52 are identical, the other two differ on
+  purpose (supply widgets for the microphones, the OVP control). So are the register writes of 58 functions; the few that
+  differ are writes Samsung's own register map refuses (0x7D) or that belong to its TV aerial.
 - The video codec, cameras, GNSS. dwc3 is mainline's.
 - The image, start-up and flashing track: only its `init` and firmware list were looked at. They write to KiteOS's partition
   only and lock the others. Its parsers of Samsung's partitions were not read.
@@ -134,13 +142,13 @@ shared memory.
 ## Proof so far
 
 The patches apply without fuzz and the kernel with the configuration of main compiles: Kernel run 51647285842 for the second round,
-51639697367 for the first. The modem code was not changed, so its workflows did not run on this branch. The USB, sensor hub
+51639697367 for the first, 51653792885 for `wip/sensors`. The modem code was not changed, so its workflows did not run on this branch. The USB, sensor hub
 and list faults are as unproven on a phone as the rest. What it has to show:
 
 ```bash
 cat /sys/devices/system/cpu/cpufreq/policy*/related_cpus    # two lines: 0 1 2 3 4 5 and 6 7
 dmesg | grep -E 'exynos7885-tmu|energy model|OTG VBUS|Mbulk|mbulk|the DSP names'
-dmesg | grep -E 'usbdrd|dwc3|sensorhub|Bad (regulatory|country|default)'
+dmesg | grep -E 'usbdrd|dwc3|samsung-ssp-v2|Bad (regulatory|country|default)'
 ```
 
 A line with "Mbulk", "mbulk", "the DSP names" or "Bad ..." in normal use means that one of the new checks refuses something honest:

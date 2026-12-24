@@ -176,11 +176,11 @@ class Session:
         return answer
 
     # -- a finger, in the screen's logical units
-    def touch(self, x, y):
-        self.call("stipc/touch", finger=0, x=float(x), y=float(y))
+    def touch(self, x, y, finger=0):
+        self.call("stipc/touch", finger=finger, x=float(x), y=float(y))
 
-    def lift(self):
-        self.call("stipc/touch_release", finger=0)
+    def lift(self, finger=0):
+        self.call("stipc/touch_release", finger=finger)
 
     def tap(self, x, y):
         self.touch(x, y)

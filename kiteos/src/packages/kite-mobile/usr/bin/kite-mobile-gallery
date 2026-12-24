@@ -3,7 +3,7 @@
 (names and data are made up). For looking and for tests/mobile.
 
     kite-mobile-gallery [SCREEN]     rows, controls, fields, long, empty, offline, failed, loading, page,
-                                     sheet, choose, confirm, ask, snack, swipe, clock, files, settings, calls
+                                     sheet, choose, confirm, ask, snack, swipe, clock, files, settings, calls, press, press-sheet
 """
 import os
 import sys
@@ -192,6 +192,31 @@ class Gallery(km.PhoneWindow):
                           right=("mail-archive-symbolic", "Archive", gone), lead=km.PICTURE)
         row.get_style_context().add_class("km-picture")
         return km.set_name(row, "%s, %s" % (name, text))
+
+    # -- everything that can be pressed says so (tests/mobile/behave.py scrolls over it)
+    def pressed(self, what):
+        self.snack("Pressed %s" % what)
+
+    def show_press(self):
+        page = km.Page("Press", top=km.Chips([str(i) for i in range(12)], lambda i: self.pressed("chip " + i)))
+        sideways = km.Scroller(km.Tiles(*[km.Tile(km.Avatar(n), n, lambda n=n: self.pressed(n)) for n in
+                                          ("Rina", "Dad", "Mum", "Ayu", "Bima", "Citra", "Dewi", "Eko")], columns=8),
+                               horizontal=True)
+        page.add(sideways)
+        for i in range(8):
+            page.add(km.Card(
+                km.Row("Row %d" % i, on_activate=lambda i=i: self.pressed("row %d" % i)),
+                km.Row("Menu %d" % i, on_activate=lambda i=i: self.pressed("menu row %d" % i), menu=self.show_sheet),
+                km.SwitchRow("Switch %d" % i, on_change=lambda on, i=i: self.pressed("switch %d" % i)),
+                km.SliderRow("Slider %d" % i, 50, on_change=lambda v, i=i: self.pressed("slider %d" % i)),
+                self.message_row("Swipe %d" % i, "A row that slides")),
+                km.BigButton("Button %d" % i, lambda i=i: self.pressed("button %d" % i)),
+                km.Segmented(["A%d" % i, "B%d" % i], lambda which: self.pressed("segment " + which)))
+        self.push(page)
+
+    def show_press_sheet(self):
+        self.later(lambda: km.ActionSheet(self, "A long menu", [
+            ("edit-copy-symbolic", "Action %d" % i, lambda i=i: self.pressed("action %d" % i)) for i in range(24)]).open())
 
     # -- the design's own screens (docs/design/screens)
     def show_clock(self):
