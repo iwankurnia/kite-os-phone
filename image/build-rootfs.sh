@@ -138,6 +138,12 @@ find "${ROOT:?}/var/lib/apt/lists" "${ROOT:?}/tmp" "${ROOT:?}/var/tmp" -mindepth
 find "${ROOT:?}/var/log" -type f -delete
 rm -f "${ROOT:?}"/var/cache/apt/*.bin "${ROOT:?}"/var/cache/debconf/*-old "${ROOT:?}/etc/resolv.conf" "${ROOT:?}/var/lib/dbus/machine-id"
 find "${ROOT:?}/usr/lib/kite" -name '*.pyc' -delete
+# ssl-cert (through cups) makes a key for this computer's own certificate when
+# it is installed: here that would be one key for every phone, in a public
+# download. Nothing in KiteOS uses it; what does can make one with
+# `make-ssl-cert generate-default-snakeoil`.
+find "${ROOT:?}/etc/ssl/certs" -lname '*ssl-cert-snakeoil.pem' -delete
+rm -f "${ROOT:?}/etc/ssl/certs/ssl-cert-snakeoil.pem" "${ROOT:?}/etc/ssl/private/ssl-cert-snakeoil.key"
 # Each phone makes its own at the first start. Empty, not missing: systemd
 # would otherwise set every service back to Debian's presets.
 : > "$ROOT/etc/machine-id"
