@@ -11,7 +11,7 @@ netconf = desktop.module("netconf")
 
 class Page(desk.Page):
     def build(self):
-        super().build()
+        self.laptop = super().build()       # what is not taken out of it lives on in it
         self.import_row = self.row("import", "", icon="document-open-symbolic", on_activate=lambda: self.on_import(None))
         add = km.Card(self.import_row,
                       self.row("wireguard", "With the keys and the server from your VPN provider", icon="list-add-symbolic",

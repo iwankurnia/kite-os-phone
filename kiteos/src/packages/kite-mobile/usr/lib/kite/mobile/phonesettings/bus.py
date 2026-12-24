@@ -37,7 +37,7 @@ class Service:
                 answer, error = None, e
             if done:
                 done(answer, error)
-        flags = self.flags | (Gio.DBusCallFlags.ALLOW_INTERACTIVE_AUTHORIZATION if ask else 0)
+        flags = self.flags | (Gio.DBusCallFlags.ALLOW_INTERACTIVE_AUTHORIZATION if ask else Gio.DBusCallFlags.NONE)
         self.bus.call(self.name, path or self.path, interface or self.name, method, args, None, flags,
                       120000 if ask else timeout, None, finished)
 

@@ -9,3 +9,4 @@ step = tap Test the sensors
 step = wait 600
 env = KITE_DEVICE_PARTS=/repo/devices/samsung-jackpotlte/package/usr/share/kite/device/parts.conf
 env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
+env = KITE_POWER_STATE=$HOME/fake/run/power

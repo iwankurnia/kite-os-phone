@@ -616,8 +616,8 @@ class Store(km.PhoneWindow):
         page.add(note("An app on the card starts a little slower. Apps from Flathub stay on the phone."))
 
     def move_app(self, app):
-        if km.confirm(self, "Move %s to the memory card?" % app["name"], "%s move, with its settings. Leave the card in while you "
-                      "use the app." % (self.data.size_text(app["size"]) or "Its files"), ok="Move"):
+        if km.confirm(self, "Move %s to the memory card?" % app["name"], "%s move, with its settings. Leave the card in while "
+                      "you use the app." % (self.data.size_text(app["size"]) or "Its files"), ok="Move"):
             self.jobs.add(Job(app["pkg"], "Moving %s" % app["name"], "%s is on the card" % app["name"],
                               "%s was not moved" % app["name"], self.data.move_steps(app["pkg"], self.user, True, True),
                               app.get("icon")))
@@ -823,7 +823,8 @@ class Store(km.PhoneWindow):
                 if action == "downgrade":
                     words.append("It is older than the one installed.")
                 flags = {"reinstall": ["--reinstall"], "downgrade": ["--allow-downgrades"]}.get(action, [])
-                self.ask_file(info["Package"], " ".join(words), True, data.install_steps(path, self.user, False, False, extra=flags))
+                self.ask_file(info["Package"], " ".join(words), True,
+                              data.install_steps(path, self.user, False, False, extra=flags))
         self.later(work, show)
 
     def ask_file(self, name, words, danger, steps):
@@ -957,8 +958,8 @@ class AppPage(km.Page):
             elif self.row.get("source") == "debian" and (self.store.overview or {}).get("state") == "ready":
                 self.more.add_row(km.Row("Move to the memory card", icon="media-flash-symbolic",
                                          on_activate=lambda: self.store.move_app(self.row)))
-            self.more.add_row(km.Row("Uninstall", "Your files and its settings stay", icon="user-trash-symbolic", destructive=True,
-                                     on_activate=self.uninstall, chevron=False))
+            self.more.add_row(km.Row("Uninstall", "Your files and its settings stay", icon="user-trash-symbolic",
+                                     destructive=True, on_activate=self.uninstall, chevron=False))
         self.more.show_all()
         self.more.set_visible(self.row["installed"])
 

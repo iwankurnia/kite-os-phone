@@ -12,11 +12,9 @@ class Page(desk.Page):
     rows = tuple(r for r in desk.Page.rows if r[0] not in ("window-keys", "own-shortcuts", "shortcuts", "osk-split"))
 
     def build(self):
-        super().build()
+        self.laptop = super().build()       # what is not taken out of it lives on in it
 
-        def out(widget):
-            widget.get_parent().remove(widget)
-            return widget
+        out = host.out
         screen = self.anchors["osk-auto"].get_parent()
         screen.remove(self.anchors["osk-split"])
         self.anchors["osk-auto"].title.set_text("Open it by itself")

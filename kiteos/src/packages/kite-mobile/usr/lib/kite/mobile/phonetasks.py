@@ -228,10 +228,10 @@ class TaskManager(km.PhoneWindow):
         page.scroller.get_vadjustment().connect("value-changed", lambda *_: setattr(self, "touched", time.monotonic()))
         page.set_state("loading")
         try:
-            from kitelife import client
-            self.life = client.Life(lambda what, _v: what in ("apps", "there") and self.ask_lives())
+            from phonesettings import life
+            self.life = life.client(lambda what, _v: what in ("apps", "there") and self.ask_lives())
             self.ask_lives()
-        except (ImportError, GLib.Error):
+        except ImportError:                             # Settings is not installed
             self.life = None
         return page
 
@@ -357,8 +357,7 @@ class TaskManager(km.PhoneWindow):
         """Ask it to end, make it end after 3 s (the same process only). A paused program hears
         nothing: the background service lets it go on first."""
         if self.life is not None and group["unit"] in self.lives:
-            from kitelife import client
-            client.let_go(group["pids"][0])
+            self.life.do("Thaw", "s", self.lives[group["unit"]]["id"])
         for pid in group["pids"]:
             try:
                 os.kill(pid, signal.SIGTERM)

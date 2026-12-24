@@ -334,6 +334,8 @@ def files():
         "checked": NOW - 5400, "count": 4, "security": 1, "packages": [
             {"name": n, "version": "1.2", "security": False} for n in ("Browser", "Text Editor", "libexample", "Maps")],
         "flatpak": {"checked": NOW - 5400, "packages": [{"name": "Drive", "runtime": False}]}}))
+    write("fake/run/power", "balanced\n")
+    write("fake/run/power-balanced", "")
     write("fake/update.conf", "REPO=example/kite-os-phone\n")
     for name, value in (("type", "Battery"), ("capacity", "82"), ("status", "Discharging"), ("present", "1"),
                         ("cycle_count", "214"), ("charge_full", "2730000"), ("charge_full_design", "3000000"),

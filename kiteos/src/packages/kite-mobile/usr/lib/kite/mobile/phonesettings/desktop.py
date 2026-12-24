@@ -23,6 +23,7 @@ from .words import phone_words  # noqa: E402
 
 # A button's words that only say what the row says already ("Change…"); others are the
 # value the button changes ("Jakarta", "Inter") and stay in sight.
+SHORT = 14                      # letters of a value that fit beside the words
 VERBS = {"add", "add…", "change", "choose", "clean", "clear", "connect", "edit", "empty", "import", "install", "make",
          "open", "remove", "rename", "repair", "reset", "restart", "review", "run", "send", "set", "show", "start", "try",
          "turn", "use", "view", "save", "find", "report", "rebuild", "go", "delete", "…", ""}
@@ -83,8 +84,25 @@ class Row(km.Row):
         else:
             super().__init__(title, subtitle, icon, control, on_activate, icon_size, **how)
 
+        self.subtitle.set_lines(8)
+        if self.value is not None:
+            self.about, self.whole = subtitle, self.value.get_text()
+            self.value.connect("notify::label", self._place_value)
+            self._place_value()
+
+    def _place_value(self, *_):
+        """A short value stands at the end; a long one ("English (United Kingdom)") under the
+        name, in place of what the row is for."""
+        self.whole = self.value.get_text()
+        long = len(self.whole) > SHORT
+        super().set_subtitle(self.whole if long else self.about)
+        self.value.set_no_show_all(long or not self.whole)
+        self.value.set_visible(not long and bool(self.whole))
+
     def set_subtitle(self, text):
-        super().set_subtitle(phone_words(text))
+        self.about = phone_words(text)
+        if self.value is None or len(getattr(self, "whole", "")) <= SHORT:
+            super().set_subtitle(self.about)
 
     def _follow_buttons(self, buttons, labels):
         def sync(*_):

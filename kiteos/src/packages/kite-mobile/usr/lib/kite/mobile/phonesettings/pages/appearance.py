@@ -14,26 +14,23 @@ class Page(desk.Page):
     rows = tuple(r for r in desk.Page.rows if r[0] not in LEFT_OUT)
 
     def build(self):
-        super().build()
-        self.mode_row.get_parent().remove(self.mode_row)
+        self.laptop = super().build()       # what is not taken out of it lives on in it
         words = host.note("")
         self.mode_words = words
         self.mode_row.set_subtitle = lambda text: words.set_text(desktop.phone_words(text or ""))
-        self.mode_group.get_parent().remove(self.mode_group)
+        host.out(self.mode_group)
         self.flow.set_min_children_per_line(2)
         self.flow.set_max_children_per_line(3)
         sections = {row: self.anchors[row] for row in ("wallpaper", "accent", "icons", "font", "motion", "reset")}
         look = km.Card()
         for key in ("icons", "font"):
-            row = sections[key]
-            row.get_parent().remove(row)
-            look.add_row(row)
+            look.add_row(host.out(sections[key]))
         accent = sections["accent"].get_parent()
-        accent.get_parent().remove(accent)
+        host.out(accent)
         show = self.anchors["slideshow"].get_parent()
         show.remove(self.anchors["fit"])
         for part in (sections["wallpaper"], show, sections["motion"].get_parent(), sections["reset"].get_parent()):
-            part.get_parent().remove(part)
+            host.out(part)
         return host.body(self.anchor("mode", self.mode_group), words, km.Section("Wallpaper"), sections["wallpaper"], show,
                          km.Section("Colour"), accent, km.Section("Icons and letters"), look, km.Section("Movement"),
                          sections["motion"].get_parent(), sections["reset"].get_parent(),

@@ -13,10 +13,9 @@ class Page(desk.Page):
     rows = (("picture", "Your picture", "avatar photo face"), ("password", "PIN or password", "change code secret"))
 
     def build(self):
-        super().build()
-        self.avatar.get_parent().remove(self.avatar)
-        head = host.Head(self.avatar, self.name, "Your picture shows on the lock screen")
-        self.avatars.get_parent().remove(self.avatars)
+        self.laptop = super().build()       # what is not taken out of it lives on in it
+        head = host.Head(host.out(self.avatar), self.name, "Your picture shows on the lock screen")
+        host.out(self.avatars)
         self.avatars.set_min_children_per_line(4)
         self.avatars.set_max_children_per_line(4)
         pick = kiteui.card_box(self.avatars, padding=km.SMALL)

@@ -34,12 +34,14 @@ class _Row(desktop.Row):
 class Page(desk.Page):
     def build(self):
         desk.SizeRow = _Row                         # the page asks its module for its rows
-        super().build()
+        self.laptop = super().build()       # what is not taken out of it lives on in it
         self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
         self.crumbs.set_no_show_all(True)
         self.crumbs.hide()
         self.volumes, self.volume_handlers = Gio.VolumeMonitor.get(), []
         self.cards = km.Card()
+        self.status.set_no_show_all(True)            # when it was measured: nobody plans by that
+        self.status.hide()
         self.card_box = host.section("Memory card and USB", self.cards)
         self.overview.pack_start(self.card_box, False, False, 0)
         self.overview.reorder_child(self.card_box, 1)

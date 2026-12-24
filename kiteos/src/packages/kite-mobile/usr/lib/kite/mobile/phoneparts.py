@@ -115,6 +115,14 @@ def pair(first, second):
     return box
 
 
+def out(widget):
+    """WIDGET taken out of where it is, to be put elsewhere."""
+    parent = widget.get_parent()
+    if parent is not None:
+        parent.remove(widget)
+    return widget
+
+
 def show(widget, shown=True):
     """Show it with all that is in it, or hide it for good (show_all leaves it alone)."""
     widget.set_no_show_all(False)

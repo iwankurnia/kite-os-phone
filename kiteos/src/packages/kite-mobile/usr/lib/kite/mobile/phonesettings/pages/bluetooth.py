@@ -15,7 +15,7 @@ class Page(desk.Page):
     rows = tuple((r[0], "This phone's name", r[2]) if r[0] == "name" else r for r in desk.Page.rows)
 
     def build(self):
-        super().build()
+        self.laptop = super().build()       # what is not taken out of it lives on in it
         self.power_card.remove(self.name_row)
         self.name_row = self.row("name", "", icon="smartphone-symbolic", on_activate=lambda: self.on_rename(None))
         self.power_card.add_row(self.name_row)

@@ -30,7 +30,7 @@ class Page(desk.Page):
                 r for r in desk.Page.rows if r[0] not in ("output-mute", "input-mute", "profiles"))
 
     def build(self):
-        super().build()
+        self.laptop = super().build()       # what is not taken out of it lives on in it
         for side in (self.output, self.input):
             side.card.remove(side.mute_row)
             side.section.get_children()[0].hide()

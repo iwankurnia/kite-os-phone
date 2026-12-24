@@ -31,13 +31,11 @@ class Page(desk.Page):
             ("encryption", "Encryption", "encrypted storage luks lost stolen"))
 
     def build(self):
-        column = super().build()
-        column.remove(self.loading)
-        ways = self.finger.card.get_parent()
-        for method in (self.finger, self.face):
-            method.card.get_parent().remove(method.card)
-        ways.get_parent().remove(ways)
-        self.result.get_parent().remove(self.result)
+        self.laptop = super().build()
+        for widget in (self.finger.card, self.face.card, self.result):
+            host.out(widget)
+        self.finger.head.title.set_text("Fingerprint")
+        self.face.head.title.set_text("Face")
         self.pin = self.keep_row("pin", km.Row("Change PIN or password", "Unlocks the phone and approves changes",
                                                icon="dialog-password-symbolic", on_activate=lambda: change_secret(self.window)))
         self.lock_row = self.keep_row("lock-after", km.Row("Lock the screen after", "", icon="system-lock-screen-symbolic",
@@ -69,6 +67,7 @@ class Page(desk.Page):
             self.finger.head.set_subtitle("KiteOS has no driver for this phone's reader yet")
         if not state["face"].get("installed"):
             self.face.clear()
+            self.face.set_open(False)
             self.face.head.set_subtitle("Not offered: an ordinary camera can be fooled with a photo")
 
 

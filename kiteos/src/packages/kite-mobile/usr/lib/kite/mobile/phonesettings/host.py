@@ -16,7 +16,7 @@ import kitemobile as km
 from gi.repository import GLib
 
 from kitesettings.page import BasePage
-from phoneparts import Head, body, fold, note, section, show, tick  # noqa: F401 (the pages take them from here)
+from phoneparts import Head, body, fold, note, out, section, show, tick  # noqa: F401 (the pages take them from here)
 
 from . import index
 

@@ -10,7 +10,7 @@ printers = desktop.module("printers")
 
 class Page(desk.Page):
     def build(self):
-        super().build()
+        self.laptop = super().build()       # what is not taken out of it lives on in it
         return host.body(self.list, self.status,
                          host.note("Printers on the same Wi-Fi that print without a driver (nearly all since 2015) appear "
                                    "here by themselves. Others cannot be added on the phone."))

@@ -14,7 +14,7 @@ class Page(desk.Page):
     rows = tuple(r for r in desk.Page.rows if r[0].startswith("hotspot"))
 
     def build(self):
-        super().build()
+        self.laptop = super().build()       # what is not taken out of it lives on in it
         self.main = km.SwitchRow("Mobile hotspot", "", icon="network-wireless-hotspot-symbolic")
         self.main.switch.connect("notify::active", self.turned)
         self.quiet = False

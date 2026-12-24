@@ -11,19 +11,18 @@ class Page(desk.Page):
     rows = tuple(r for r in desk.Page.rows if r[0] not in ("a11y-pointer", "magnifier", "keys-missing"))
 
     def build(self):
-        super().build()
+        self.laptop = super().build()       # what is not taken out of it lives on in it
         vision = self.anchors["contrast"].get_parent()
         vision.remove(self.anchors["a11y-pointer"])
         vision.remove(self.anchors["a11y-text"])
         text = km.Row("Text size", "Larger words in every app", icon="kite-text-size-symbolic",
                       on_activate=lambda: self.window.show_page("display", "text"))
         self.anchor("a11y-text", text)
-        vision.get_parent().remove(vision)
+        host.out(vision)
         reader = self.anchors["screen-reader"].get_parent()
-        reader.get_parent().remove(reader)
-        self.keys_words = km.Section("With a connected keyboard")
-        keys = self.keys_section
-        keys.remove(keys.get_children()[0])
+        host.out(reader)
+        keys = host.out(self.keys_section)
+        keys.get_children()[0].set_text("With a connected keyboard")
         return host.body(km.Card(text), vision, km.Section("Screen reader"), reader,
                          host.note("While the screen reader runs, apps in the background are not paused: it asks them all."),
                          keys)
