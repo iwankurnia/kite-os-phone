@@ -456,6 +456,9 @@ class Row(Gtk.ListBoxRow):
         else:
             middle.set_margin_end(metrics.MARGIN - LINE)
         if end is not None:
+            end.set_margin_end(0)
+            side = end.image.get_margin_end()
+            end.image.set_margin_end(max(0, side - LINE))       # the card's line counts
             add_class(end, "km-row-more")
             end.set_valign(Gtk.Align.FILL)
             box.pack_end(end, False, False, 0)
@@ -712,6 +715,38 @@ class IconButton(Gtk.Button):
             round_ = metrics.HAIR
             ctx.add_class("km-narrow")
         getattr(self.image, "set_margin_" + side)(max(0, int(round(metrics.MARGIN - empty - round_))))
+
+
+class Tile(Gtk.Button):
+    """A picture with its name under it: a person, an app to share with. PICTURE
+    is a widget (an Avatar of 56) or a coloured icon's name (48)."""
+
+    def __init__(self, picture, name, on_click=None, size=metrics.TILE):
+        super().__init__()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=metrics.SMALL)
+        image = icon_image(picture, size)
+        image.set_halign(Gtk.Align.CENTER)
+        box.pack_start(image, False, False, 0)
+        box.pack_start(Label(name, xalign=0.5, use="second"), False, False, 0)
+        self.add(box)
+        add_class(self, "km-tile")
+        set_name(self, name)
+        if on_click:
+            self.connect("clicked", lambda *_: on_click())
+
+
+class Tiles(Gtk.Grid):
+    """Tiles in COLUMNS of one width with equal gaps."""
+
+    def __init__(self, *tiles, columns=4):
+        super().__init__(column_homogeneous=True, column_spacing=metrics.GAP, row_spacing=metrics.MARGIN)
+        self.columns, self.count = columns, 0
+        for tile in tiles:
+            self.put(tile)
+
+    def put(self, tile):
+        self.attach(tile, self.count % self.columns, self.count // self.columns, 1, 1)
+        self.count += 1
 
 
 class Fab(IconButton):

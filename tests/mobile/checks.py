@@ -110,10 +110,8 @@ def ink(image, scale, box):
     if part.width < 3 or part.height < 3:
         return None
     from PIL import ImageChops
-    ground = part.resize((1, 1)).resize(part.size)
     corner = part.crop((0, 0, part.width, 2)).resize((1, 1)).resize(part.size)
     seen = ImageChops.difference(part, corner).convert("L").point(lambda v: 255 if v > 70 else 0).getbbox()
-    del ground
     if seen is None:
         return None
     return [max(0, x0) / scale + seen[0] / scale, max(0, y0) / scale + seen[1] / scale,
@@ -172,7 +170,8 @@ def grid(window, image, scale, size, variant, findings, notes):
             if not has(w, "km-edge") or any_sideways(widgets, i) or w["shown"][3] < w["rect"][3] - 1:
                 continue
             x, y, wide, high = w["rect"]
-            found = ink(image, scale, (x + window["at"][0], y + window["at"][1], x + wide + window["at"][0], y + high + window["at"][1]))
+            ox, oy = window["at"]                       # its middle, and not the card's line at the edge
+            found = ink(image, scale, (x + ox + 2, y + oy + high / 2 - 13, x + wide + ox - 2, y + oy + high / 2 + 13))
             if found is None or covered(w, widgets):
                 continue
             row = under(i, "kite-card", "km-card")
