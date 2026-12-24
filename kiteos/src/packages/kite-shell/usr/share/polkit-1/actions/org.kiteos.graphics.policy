@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Settings > Graphics runs kite-nvidia through pkexec: it installs
+     NVIDIA's own driver (software that is not free, built into the kernel)
+     or takes it off again, so it asks for an administrator's password every
+     time. Choosing which apps use the dedicated chip needs no password:
+     that is the person's own list (kite-gpu). -->
+<policyconfig>
+  <vendor>KiteOS</vendor>
+  <action id="org.kiteos.graphics">
+    <description>Install or remove NVIDIA's graphics driver</description>
+    <message>Changing the graphics driver needs your password</message>
+    <icon_name>dialog-password</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/kite/kite-nvidia</annotate>
+  </action>
+</policyconfig>

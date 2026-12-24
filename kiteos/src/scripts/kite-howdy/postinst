@@ -1,0 +1,23 @@
+#!/bin/sh
+# kite-howdy: after the files are in place. Nothing is downloaded and nothing
+# is built here (Howdy's own package does both at this point): the library
+# and the recognition models came with the package.
+set -e
+case "$1" in
+    configure)
+        # Python's own cache files, as Debian's Python packages make them: the
+        # library's, and Howdy's (at the lock screen Howdy runs as the person
+        # signing in, who cannot write them)
+        if command -v py3compile >/dev/null 2>&1; then
+            py3compile -p kite-howdy >/dev/null 2>&1 || true
+            py3compile -p kite-howdy /usr/lib/security/howdy >/dev/null 2>&1 || true
+        fi
+        # Tell Debian's sign-in switchboard the profile exists. It says
+        # "Default: no", so this switches nothing on: KiteOS uses a face only
+        # in the places ticked in Settings > Face Sign-in (kite-signin).
+        if command -v pam-auth-update >/dev/null 2>&1; then
+            pam-auth-update --package || true
+        fi
+        ;;
+esac
+exit 0

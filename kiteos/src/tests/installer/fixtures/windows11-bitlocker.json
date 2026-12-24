@@ -1,0 +1,286 @@
+{
+ "firmware": "uefi",
+ "secure_boot": true,
+ "meminfo": "MemTotal:        3866212 kB\nMemFree:          100000 kB\n",
+ "findmnt": "/dev/sdb1\n",
+ "ntfsresize": {
+  "/dev/nvme0n1p4": [
+   0,
+   "ntfsresize v2022.10.3 (libntfs-3g)\nDevice name        : /dev/nvme0n1p4\nNTFS volume version: 3.1\nCluster size       : 4096 bytes\nCurrent volume size: 1073737728 bytes (1074 MB)\nCurrent device size: 1073741824 bytes (1074 MB)\nChecking filesystem consistency ...\n100.00 percent completed\nAccounting clusters ...\nSpace in use       : 556 MB (51.8%)\nCollecting resizing constraints ...\nYou might resize at 555393024 bytes or 556 MB (freeing 518 MB).\nPlease make a test run using both the -n and -s options before real resizing!\n"
+  ]
+ },
+ "dumpe2fs": {},
+ "resize2fs": {},
+ "inside": {
+  "/dev/nvme0n1p1": {
+   "os": null,
+   "windows_boot": true,
+   "used": 31457280,
+   "free": 73400320
+  },
+  "/dev/nvme0n1p4": {
+   "os": null,
+   "windows_boot": false,
+   "used": 555393024,
+   "free": 518344704
+  }
+ },
+ "lsblk": {
+  "blockdevices": [
+   {
+    "path": "/dev/nvme0n1",
+    "pkname": null,
+    "name": "nvme0n1",
+    "type": "disk",
+    "size": 512110190592,
+    "model": "WD PC SN740 SDDPNQD-512G",
+    "tran": "nvme",
+    "rm": false,
+    "ro": false,
+    "rota": false,
+    "pttype": "gpt",
+    "fstype": null,
+    "label": null,
+    "uuid": null,
+    "parttype": null,
+    "partlabel": null,
+    "partn": null,
+    "log-sec": 512,
+    "mountpoint": null,
+    "start": null,
+    "children": [
+     {
+      "path": "/dev/nvme0n1p1",
+      "pkname": "nvme0n1",
+      "name": "nvme0n1p1",
+      "type": "part",
+      "size": 104857600,
+      "model": null,
+      "tran": "nvme",
+      "rm": false,
+      "ro": false,
+      "rota": false,
+      "pttype": "gpt",
+      "fstype": "vfat",
+      "label": "SYSTEM",
+      "uuid": "4A1B-2C3D",
+      "parttype": "c12a7328-f81f-11d2-ba4b-00a0c93ec93b",
+      "partlabel": "EFI system partition",
+      "partn": 1,
+      "log-sec": 512,
+      "mountpoint": null,
+      "start": 2048
+     },
+     {
+      "path": "/dev/nvme0n1p2",
+      "pkname": "nvme0n1",
+      "name": "nvme0n1p2",
+      "type": "part",
+      "size": 16777216,
+      "model": null,
+      "tran": "nvme",
+      "rm": false,
+      "ro": false,
+      "rota": false,
+      "pttype": "gpt",
+      "fstype": null,
+      "label": null,
+      "uuid": null,
+      "parttype": "e3c9e316-0b5c-4db8-817d-f92df00215ae",
+      "partlabel": "Microsoft reserved partition",
+      "partn": 2,
+      "log-sec": 512,
+      "mountpoint": null,
+      "start": 206848
+     },
+     {
+      "path": "/dev/nvme0n1p3",
+      "pkname": "nvme0n1",
+      "name": "nvme0n1p3",
+      "type": "part",
+      "size": 510913413120,
+      "model": null,
+      "tran": "nvme",
+      "rm": false,
+      "ro": false,
+      "rota": false,
+      "pttype": "gpt",
+      "fstype": "BitLocker",
+      "label": "Windows",
+      "uuid": "8A6E2C1B6E2C0567",
+      "parttype": "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7",
+      "partlabel": "Basic data partition",
+      "partn": 3,
+      "log-sec": 512,
+      "mountpoint": null,
+      "start": 239616
+     },
+     {
+      "path": "/dev/nvme0n1p4",
+      "pkname": "nvme0n1",
+      "name": "nvme0n1p4",
+      "type": "part",
+      "size": 1073741824,
+      "model": null,
+      "tran": "nvme",
+      "rm": false,
+      "ro": false,
+      "rota": false,
+      "pttype": "gpt",
+      "fstype": "ntfs",
+      "label": "Recovery",
+      "uuid": "6C1E3A2F1E39F7A2",
+      "parttype": "de94bba4-06d1-4d40-a16a-bfd50179d6ac",
+      "partlabel": null,
+      "partn": 4,
+      "log-sec": 512,
+      "mountpoint": null,
+      "start": 998117376
+     }
+    ]
+   },
+   {
+    "path": "/dev/sdb",
+    "pkname": null,
+    "name": "sdb",
+    "type": "disk",
+    "size": 15376318464,
+    "model": "Cruzer Blade",
+    "tran": "usb",
+    "rm": true,
+    "ro": false,
+    "rota": false,
+    "pttype": "dos",
+    "fstype": null,
+    "label": null,
+    "uuid": null,
+    "parttype": null,
+    "partlabel": null,
+    "partn": null,
+    "log-sec": 512,
+    "mountpoint": null,
+    "start": null,
+    "children": [
+     {
+      "path": "/dev/sdb1",
+      "pkname": "sdb",
+      "name": "sdb1",
+      "type": "part",
+      "size": 3188719616,
+      "model": null,
+      "tran": "usb",
+      "rm": true,
+      "ro": false,
+      "rota": false,
+      "pttype": "dos",
+      "fstype": "iso9660",
+      "label": "KiteOS",
+      "uuid": "2026-12-20-10-00-00-00",
+      "parttype": "0x0",
+      "partlabel": null,
+      "partn": 1,
+      "log-sec": 512,
+      "mountpoint": "/run/live/medium",
+      "start": 0
+     },
+     {
+      "path": "/dev/sdb2",
+      "pkname": "sdb",
+      "name": "sdb2",
+      "type": "part",
+      "size": 5242880,
+      "model": null,
+      "tran": "usb",
+      "rm": true,
+      "ro": false,
+      "rota": false,
+      "pttype": "dos",
+      "fstype": "vfat",
+      "label": "KiteOS",
+      "uuid": "1A2B-3C4D",
+      "parttype": "0xef",
+      "partlabel": null,
+      "partn": 2,
+      "log-sec": 512,
+      "mountpoint": null,
+      "start": 1236
+     }
+    ]
+   }
+  ]
+ },
+ "sfdisk": {
+  "/dev/nvme0n1": {
+   "partitiontable": {
+    "label": "gpt",
+    "id": "5E1A6F84-2C0B-4C77-9E59-3B0A3C1F7E21",
+    "device": "/dev/nvme0n1",
+    "unit": "sectors",
+    "firstlba": 34,
+    "lastlba": 1000215182,
+    "sectorsize": 512,
+    "partitions": [
+     {
+      "node": "/dev/nvme0n1p1",
+      "start": 2048,
+      "size": 204800,
+      "type": "C12A7328-F81F-11D2-BA4B-00A0C93EC93B",
+      "uuid": "1F0E2A55-55B8-4E37-9C3E-2E5C1A0B8F61",
+      "name": "EFI system partition",
+      "attrs": "GUID:63"
+     },
+     {
+      "node": "/dev/nvme0n1p2",
+      "start": 206848,
+      "size": 32768,
+      "type": "E3C9E316-0B5C-4DB8-817D-F92DF00215AE",
+      "uuid": "0B7E3F00-3B0C-4E39-A8F1-1E0D3E1C2A10",
+      "name": "Microsoft reserved partition",
+      "attrs": "GUID:63"
+     },
+     {
+      "node": "/dev/nvme0n1p3",
+      "start": 239616,
+      "size": 997877760,
+      "type": "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7",
+      "uuid": "A3C2C6E2-6B1E-4D6A-8C2D-3E7C9B9F1D22",
+      "name": "Basic data partition"
+     },
+     {
+      "node": "/dev/nvme0n1p4",
+      "start": 998117376,
+      "size": 2097152,
+      "type": "DE94BBA4-06D1-4D40-A16A-BFD50179D6AC",
+      "uuid": "7D2C1E90-2F0A-4C1B-9E3D-5A6B7C8D9E0F",
+      "attrs": "RequiredPartition GUID:63"
+     }
+    ]
+   }
+  },
+  "/dev/sdb": {
+   "partitiontable": {
+    "label": "dos",
+    "id": "0x6a1d3c2e",
+    "device": "/dev/sdb",
+    "unit": "sectors",
+    "sectorsize": 512,
+    "partitions": [
+     {
+      "node": "/dev/sdb1",
+      "start": 0,
+      "size": 6227968,
+      "type": "0",
+      "bootable": true
+     },
+     {
+      "node": "/dev/sdb2",
+      "start": 1236,
+      "size": 10240,
+      "type": "ef"
+     }
+    ]
+   }
+  }
+ },
+ "blkid": "DEVNAME=/dev/nvme0n1p1\nUUID=4A1B-2C3D\nBLOCK_SIZE=512\nTYPE=vfat\nPARTLABEL=EFI system partition\nPARTUUID=1f0e2a55-55b8-4e37-9c3e-2e5c1a0b8f61\n\nDEVNAME=/dev/nvme0n1p2\nPARTLABEL=Microsoft reserved partition\nPARTUUID=0b7e3f00-3b0c-4e39-a8f1-1e0d3e1c2a10\n\nDEVNAME=/dev/nvme0n1p3\nVERSION=2\nTYPE=BitLocker\nPARTLABEL=Basic data partition\nPARTUUID=a3c2c6e2-6b1e-4d6a-8c2d-3e7c9b9f1d22\n\nDEVNAME=/dev/nvme0n1p4\nLABEL=Recovery\nBLOCK_SIZE=512\nUUID=6C1E3A2F1E39F7A2\nTYPE=ntfs\nPARTUUID=7d2c1e90-2f0a-4c1b-9e3d-5a6b7c8d9e0f\n\nDEVNAME=/dev/sdb1\nUUID=2026-12-20-10-00-00-00\nLABEL=KiteOS\nTYPE=iso9660\nPTTYPE=dos\n\nDEVNAME=/dev/sdb2\nSEC_TYPE=msdos\nLABEL_FATBOOT=KiteOS\nLABEL=KiteOS\nUUID=1A2B-3C4D\nBLOCK_SIZE=512\nTYPE=vfat\n\n"
+}

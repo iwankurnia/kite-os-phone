@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Settings > Sign-in options ticks where a finger or
+     a face may be used instead of the password (kite-signin, through
+     pkexec): an administrator's password, every time. -->
+<policyconfig>
+  <vendor>KiteOS</vendor>
+  <action id="org.kiteos.signin">
+    <description>Change how people sign in to this computer</description>
+    <message>Changing how you sign in needs your password</message>
+    <icon_name>dialog-password</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/kite/kite-signin</annotate>
+  </action>
+</policyconfig>

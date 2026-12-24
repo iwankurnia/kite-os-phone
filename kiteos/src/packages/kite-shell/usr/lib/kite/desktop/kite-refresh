@@ -1,0 +1,39 @@
+#!/usr/bin/python3
+"""kite-refresh: a fast built-in screen (above 65 Hz) at 60 Hz while the
+battery is being saved, and back at its own rate afterwards.
+
+  kite-refresh saver      60 Hz (the nearest the screen has at this size)
+  kite-refresh normal     back to the setting it had
+  kite-refresh auto       what /run/kite/power says
+
+It runs in the Wayland session, as the person at the screen: the shell
+starts "auto" once at login and again whenever kite-power changes
+/run/kite/power (a file monitor in kite-shell; nothing polls), and Settings
+> Display starts it when "Lower refresh rate in Battery saver" changes.
+It writes the compositor's setting (kite-shell-config set output:NAME mode)
+and ends; nothing stays running. Screens at 60 Hz or below, and monitors
+plugged in, are left alone. Details: kitesettings/refreshrate.py.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("KITE_SHELL_LIB", "/usr/lib/kite/shell"))
+
+from kitesettings import refreshrate  # noqa: E402
+
+
+def main(args):
+    if args in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return 0
+    if args not in (["saver"], ["normal"], ["auto"]):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    want = None if args == ["auto"] else args == ["saver"]
+    for line in refreshrate.apply(want):
+        print("kite-refresh: %s" % line)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

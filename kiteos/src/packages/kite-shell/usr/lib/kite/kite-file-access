@@ -1,0 +1,92 @@
+#!/usr/bin/python3
+"""kite-file-access: the changes Files > Properties makes to an item that is
+not yours, or that only an administrator may make (its owner, a group you
+are not in). Run as root through pkexec (org.kiteos.file-access, the
+password asked every time); one run does every change of one Apply, so the
+password is asked once.
+
+Reads a JSON list of changes on its standard input:
+  {"op": "owner", "path": P, "user": NAME, "group": NAME, "recursive": BOOL}
+  {"op": "mode", "path": P, "mode": INT}
+  {"op": "inside", "path": P, "levels": [OWNER, GROUP, OTHERS]}
+  {"op": "readonly", "path": P, "on": BOOL, "recursive": BOOL}
+PATH must be absolute and exist. Links are never followed into (a link's
+owner is the link's own). Prints what failed on standard error; exits 1 if
+anything did."""
+import grp
+import json
+import os
+import pwd
+import stat
+import sys
+
+attrs = None                    # kitefiles.attrs, loaded once running as root
+
+
+def owner(change):
+    uid = pwd.getpwnam(change["user"]).pw_uid if change.get("user") else -1
+    gid = grp.getgrnam(change["group"]).gr_gid if change.get("group") else -1
+    failed = 0
+    items = attrs.walk(change["path"]) if change.get("recursive") else [(change["path"], None)]
+    for p, _st in items:
+        try:
+            os.lchown(p, uid, gid)
+        except OSError:
+            failed += 1
+    return failed
+
+
+def run(change):
+    path = change.get("path")
+    if not isinstance(path, str) or not os.path.isabs(path) or not os.path.lexists(path):
+        raise ValueError("no such item: %r" % (path,))
+    op = change.get("op")
+    if op == "owner":
+        return owner(change)
+    if op == "mode":
+        mode = int(change["mode"]) & 0o7777
+        return attrs.change_modes(path, lambda _old, _d: mode)
+    if op == "inside":
+        levels = [str(x) for x in change["levels"]][:3]
+        if len(levels) != 3:
+            raise ValueError("three levels needed")
+        return attrs.change_modes(path, lambda old, is_dir: attrs.inside_mode(old, levels, is_dir),
+                                  recursive=True)
+    if op == "readonly":
+        on = bool(change["on"])
+        return attrs.change_modes(path, lambda old, _d: attrs.set_read_only(old, on),
+                                  recursive=bool(change.get("recursive")))
+    raise ValueError("unknown change: %r" % (op,))
+
+
+def main():
+    if os.geteuid() != 0:
+        print("kite-file-access: run it through pkexec", file=sys.stderr)
+        return 2
+    global attrs
+    sys.path.insert(0, os.environ.get("KITE_FILES_LIB", "/usr/lib/kite/apps"))
+    from kitefiles import attrs
+    try:
+        changes = json.load(sys.stdin)
+        if not isinstance(changes, list):
+            raise ValueError("a list of changes is needed")
+    except ValueError as e:
+        print("kite-file-access: %s" % e, file=sys.stderr)
+        return 2
+    bad = 0
+    for change in changes:
+        try:
+            failed = run(change)
+        except (KeyError, ValueError, OSError) as e:
+            print("%s: %s" % (change.get("path") if isinstance(change, dict) else "?", e), file=sys.stderr)
+            bad += 1
+            continue
+        if failed:
+            print("%s: %d item%s could not be changed" % (change["path"], failed, "" if failed == 1 else "s"),
+                  file=sys.stderr)
+            bad += 1
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,559 @@
+Description: The picture fades into the login page and back, and a line in the journal for each hand-over
+ On top of 01-kite-cover.patch. The picture of KITE_COVER does not give way to
+ the first window at once: it fades out over it. With KITE_COVER_LEAVE, a
+ second pattern of the same kind, SIGUSR1 makes that picture fade in over
+ everything, pixel by pixel what the next program shows; the client is sent
+ SIGUSR1 when it is there (it knows by KITE_CAGE=1 that it may ask). The login
+ page faded with the processor before, at twice the screen's size where the
+ scale is 125 %: a few frames, each late. A fade that is late here too is cut
+ short: a clean cut is better than a stutter.
+ .
+ The clock of a fade starts when two frames have come in time, not with the
+ frame that brings the window's first picture to the graphics chip.
+ .
+ Without a graphics chip wlroots' own renderer for the processor is taken
+ instead of Mesa's OpenGL, whose frames were shown half drawn.
+ .
+ journalctl -t kite-login has when the picture was there, how long the screen
+ took to be switched on, and how the fades went. Nothing is written after that.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-24
+
+--- a/cage.c
++++ b/cage.c
+@@ -51,6 +51,12 @@
+ #include <wlr/xwayland.h>
+ #endif
+ 
++#include <EGL/egl.h>
++#include <GLES2/gl2.h>
++#include <wlr/render/egl.h>
++#include <wlr/render/gles2.h>
++#include <wlr/render/pixman.h>
++
+ #include "cover.h"
+ #include "idle_inhibit_v1.h"
+ #include "output.h"
+@@ -221,6 +227,32 @@ handle_signal(int signal, void *data)
+ 	}
+ }
+ 
++/* OpenGL without a graphics chip (Mesa llvmpipe, in a virtual machine without 3D) shows frames that are half drawn:
++ * nothing waits for them. wlroots' own renderer for the processor does not, and is faster at the little that is
++ * drawn here. */
++static struct wlr_renderer *
++renderer_not_in_software(struct wlr_renderer *renderer)
++{
++	if (getenv("WLR_RENDERER") || !wlr_renderer_is_gles2(renderer)) {
++		return renderer;
++	}
++
++	struct wlr_egl *egl = wlr_gles2_renderer_get_egl(renderer);
++	EGLDisplay display = wlr_egl_get_display(egl);
++	if (!eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, wlr_egl_get_context(egl))) {
++		return renderer;
++	}
++	const char *name = (const char *) glGetString(GL_RENDERER);
++	const bool software = name && (strstr(name, "llvmpipe") || strstr(name, "softpipe"));
++	eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
++	struct wlr_renderer *other = software ? wlr_pixman_renderer_create() : NULL;
++	if (!other) {
++		return renderer;
++	}
++	wlr_renderer_destroy(renderer);
++	return other;
++}
++
+ static void
+ usage(FILE *file, const char *cage)
+ {
+@@ -314,6 +346,8 @@ main(int argc, char *argv[])
+ 	struct wl_event_source *sigint_source = wl_event_loop_add_signal(event_loop, SIGINT, handle_signal, &server);
+ 	struct wl_event_source *sigterm_source = wl_event_loop_add_signal(event_loop, SIGTERM, handle_signal, &server);
+ 
++	struct wl_event_source *sigusr1_source = wl_event_loop_add_signal(event_loop, SIGUSR1, cover_leave, &server);
++
+ 	server.backend = wlr_backend_autocreate(event_loop, &server.session);
+ 	if (!server.backend) {
+ 		wlr_log(WLR_ERROR, "Unable to create the wlroots backend");
+@@ -333,6 +367,8 @@ main(int argc, char *argv[])
+ 		goto end;
+ 	}
+ 
++	server.renderer = renderer_not_in_software(server.renderer);
++
+ 	server.allocator = wlr_allocator_autocreate(server.backend, server.renderer);
+ 	if (!server.allocator) {
+ 		wlr_log(WLR_ERROR, "Unable to create the wlroots allocator");
+@@ -595,6 +631,7 @@ main(int argc, char *argv[])
+ 		goto end;
+ 	}
+ 
++	server.client_pid = pid;
+ 	seat_center_cursor(server.seat);
+ 	wl_display_run(server.wl_display);
+ 
+@@ -611,6 +648,7 @@ end:
+ 
+ 	wl_event_source_remove(sigint_source);
+ 	wl_event_source_remove(sigterm_source);
++	wl_event_source_remove(sigusr1_source);
+ 	if (sigchld_source) {
+ 		wl_event_source_remove(sigchld_source);
+ 	}
+--- a/cover.c
++++ b/cover.c
+@@ -18,6 +18,13 @@
+  *    works that out anyway, from the windows' opaque regions.
+  *  - Once the client's last window is gone nothing more is drawn. What was on
+  *    the screen last stays there until the next program draws.
++ *  - The picture does not give way at once: it fades out over the first window.
++ *    And it comes back: with KITE_COVER_LEAVE, another such pattern, SIGUSR1
++ *    makes that picture fade in over everything; the primary client is sent
++ *    SIGUSR1 when it is there. Clients see KITE_CAGE=1 then. The login page did
++ *    these fades itself before, with the processor: every frame of a sharp
++ *    screen took 50 ms and more. Where even this is not smooth (SLOW) a fade is
++ *    cut short, or not begun: a clean cut is better than a stutter.
+  *
+  * The picture is in pixels, the scene in logical coordinates, and the login
+  * screen changes the scale while the picture is up. A scene node covers the
+@@ -30,9 +37,13 @@
+ 
+ #include <drm_fourcc.h>
+ #include <math.h>
++#include <signal.h>
++#include <stdarg.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <sys/socket.h>
++#include <sys/un.h>
+ #include <time.h>
+ #include <wayland-server-core.h>
+ #include <wlr/interfaces/wlr_buffer.h>
+@@ -50,7 +61,18 @@
+ #include "seat.h"
+ #include "server.h"
+ 
++#define FADE 220 /* ms, over the first window */
++#define FADE_LEAVE 200 /* ms, over everything */
++#define SLOW 45 /* ms from one step of a fade to the next: not smooth any more */
++
++enum cover_fade { FADE_NONE, FADE_OUT, FADE_IN };
++
+ struct cg_cover {
++	enum cover_fade fade;
++	int steps; // frames of the fade so far
++	int worst; // ms, the longest wait between two
++	uint64_t last, begun; // ms; begun: 0 until two frames have come in time
++	bool wait_shown; // tell the client with the next frame
+ 	struct kite_cover file;
+ 	float scale;
+ 	struct wlr_scene_tree *tree;
+@@ -149,6 +171,42 @@ cover_part(const struct kite_cover *file, const struct wlr_box *box, uint64_t ms
+ 	return &buffer->base;
+ }
+ 
++/* For the journal, with those of the other programs that have the screen in turn: journalctl -t kite-login */
++static void
++cover_note(const char *format, ...)
++{
++	/* What syslog() does, but never waiting: a journal that does not take it must not hold up the login page. */
++	char line[256] = "<14>kite-login: ";
++	const size_t start = strlen(line);
++	struct sockaddr_un to = {.sun_family = AF_UNIX, .sun_path = "/dev/log"};
++	va_list list;
++	va_start(list, format);
++	vsnprintf(line + start, sizeof(line) - start, format, list);
++	va_end(list);
++	const int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
++	if (fd >= 0) {
++		if (sendto(fd, line, strlen(line), MSG_NOSIGNAL, (const struct sockaddr *) &to, sizeof(to)) < 0) {
++			wlr_log(WLR_DEBUG, "%s", line + start);
++		}
++		close(fd);
++	}
++}
++
++/* kite-splash keeps the text console from drawing until a compositor has the screen, and ends that itself; should it
++ * have been killed, nobody else would. */
++static void
++wake_console(void)
++{
++	const int fd = open("/sys/class/graphics/fb0/state", O_RDWR | O_CLOEXEC);
++	char is = 0;
++	if (fd >= 0 && read(fd, &is, 1) == 1 && is == '1' && write(fd, "0", 1) != 1) {
++		wlr_log(WLR_ERROR, "The text console stays quiet");
++	}
++	if (fd >= 0) {
++		close(fd);
++	}
++}
++
+ static void
+ cover_set_part(struct wlr_scene_buffer *node, const struct kite_cover *file, const struct wlr_box *box, uint64_t ms)
+ {
+@@ -193,6 +251,13 @@ logical_box(struct wlr_box *box, float scale)
+ 	return (struct wlr_box) {.x = x1, .y = y1, .width = x2 - x1, .height = y2 - y1};
+ }
+ 
++/* What is under the picture gets the pointer. */
++static bool
++accepts_no_input(struct wlr_scene_buffer *buffer, double *sx, double *sy)
++{
++	return false;
++}
++
+ static struct wlr_scene_buffer *
+ cover_add_part(struct cg_cover *cover, struct wlr_box *box, uint64_t ms)
+ {
+@@ -202,6 +267,7 @@ cover_add_part(struct cg_cover *cover, struct wlr_box *box, uint64_t ms)
+ 		return NULL;
+ 	}
+ 
++	node->point_accepts_input = accepts_no_input;
+ 	wlr_scene_buffer_set_filter_mode(node, WLR_SCALE_FILTER_NEAREST);
+ 	wlr_scene_buffer_set_dest_size(node, logical.width, logical.height);
+ 	wlr_scene_node_set_position(&node->node, logical.x, logical.y);
+@@ -236,6 +302,26 @@ cover_stop_spinner(struct cg_cover *cover)
+ 	}
+ }
+ 
++static void
++cover_start_spinner(struct cg_output *output)
++{
++	struct cg_cover *cover = output->cover;
++	const struct kite_cover_header *head = cover->file.head;
++	const uint64_t now = now_ms();
++	if (head->spin_frames < 2 || !head->spin_w || !head->spin_h) {
++		return;
++	}
++
++	cover->spin_box = (struct wlr_box) {
++		.x = head->spin_x, .y = head->spin_y, .width = head->spin_w, .height = head->spin_h};
++	cover->spinner = cover_add_part(cover, &cover->spin_box, now);
++	cover->timer = wl_event_loop_add_timer(wl_display_get_event_loop(output->server->wl_display),
++					       handle_spinner_timer, cover);
++	if (cover->spinner && cover->timer) {
++		wl_event_source_timer_update(cover->timer, head->spin_ms - now % head->spin_ms);
++	}
++}
++
+ void
+ cover_destroy(struct cg_output *output)
+ {
+@@ -279,7 +365,7 @@ cover_position(struct cg_output *output)
+ }
+ 
+ static void
+-cover_create(struct cg_output *output, int width, int height, float scale)
++cover_create(struct cg_output *output, const char *pattern, int width, int height, float scale)
+ {
+ 	struct cg_server *server = output->server;
+ 	char path[4096 + 32];
+@@ -288,7 +374,7 @@ cover_create(struct cg_output *output, int width, int height, float scale)
+ 		return;
+ 	}
+ 
+-	if (!cover_path(server->cover_pattern, width, height, path, sizeof(path)) ||
++	if (!cover_path(pattern, width, height, path, sizeof(path)) ||
+ 	    !kite_cover_open(&cover->file, path)) {
+ 		wlr_log(WLR_DEBUG, "No cover of %dx%d for output %s", width, height, output->wlr_output->name);
+ 		free(cover);
+@@ -312,15 +398,8 @@ cover_create(struct cg_output *output, int width, int height, float scale)
+ 		return;
+ 	}
+ 
+-	if (!server->client_drawn && head->spin_frames > 1 && head->spin_w && head->spin_h) {
+-		cover->spin_box = (struct wlr_box) {
+-			.x = head->spin_x, .y = head->spin_y, .width = head->spin_w, .height = head->spin_h};
+-		cover->spinner = cover_add_part(cover, &cover->spin_box, now);
+-		cover->timer = wl_event_loop_add_timer(wl_display_get_event_loop(server->wl_display),
+-						       handle_spinner_timer, cover);
+-		if (cover->spinner && cover->timer) {
+-			wl_event_source_timer_update(cover->timer, head->spin_ms - now % head->spin_ms);
+-		}
++	if (!server->client_drawn) {
++		cover_start_spinner(output);
+ 	}
+ 	return;
+ 
+@@ -360,6 +439,10 @@ cover_update(struct cg_output *output, const struct wlr_output_state *state)
+ 	if (!output->cover && !fresh && server->client_drawn) {
+ 		return false;
+ 	}
++	/* The picture it leaves with is made for the screen as it was. */
++	if (server->leaving) {
++		return false;
++	}
+ 
+ 	int width = wlr_output->width, height = wlr_output->height;
+ 	int32_t refresh = wlr_output->refresh;
+@@ -388,7 +471,7 @@ cover_update(struct cg_output *output, const struct wlr_output_state *state)
+ 		cover_destroy(output);
+ 	}
+ 	if (!output->cover && width > 0 && height > 0 && scale > 0) {
+-		cover_create(output, width, height, scale);
++		cover_create(output, server->cover_pattern, width, height, scale);
+ 	}
+ 	cover_position(output);
+ 	return output->cover && lit;
+@@ -398,6 +481,8 @@ cover_update(struct cg_output *output, const struct wlr_output_state *state)
+ bool
+ cover_commit(struct cg_output *output, const struct wlr_output_state *state)
+ {
++	const uint64_t begun = now_ms();
++	const bool fresh = output->server->cover_pattern && output_is_fresh(output->wlr_output);
+ 	if (cover_update(output, state)) {
+ 		struct wlr_output_state with_picture;
+ 		wlr_output_state_init(&with_picture);
+@@ -407,6 +492,10 @@ cover_commit(struct cg_output *output, const struct wlr_output_state *state)
+ 		const bool ok = built && wlr_output_commit_state(output->wlr_output, &with_picture);
+ 		wlr_output_state_finish(&with_picture);
+ 		if (ok) {
++			wake_console();
++			/* Long here is what a screen needs to be switched on or set anew: it is black meanwhile. */
++			cover_note("cage: the picture is on %s, %dx%d, it took %d ms", output->wlr_output->name,
++				   output->wlr_output->width, output->wlr_output->height, (int) (now_ms() - begun));
+ 			return true;
+ 		}
+ 		/* A picture is not worth a dark screen: once more without it. */
+@@ -414,6 +503,10 @@ cover_commit(struct cg_output *output, const struct wlr_output_state *state)
+ 	}
+ 
+ 	if (wlr_output_commit_state(output->wlr_output, state)) {
++		if (fresh && output->wlr_output->enabled) {
++			cover_note("cage: no picture for %s, %dx%d: black, it took %d ms", output->wlr_output->name,
++				   output->wlr_output->width, output->wlr_output->height, (int) (now_ms() - begun));
++		}
+ 		return true;
+ 	}
+ 
+@@ -436,6 +529,25 @@ cover_position_all(struct cg_server *server)
+ 	}
+ }
+ 
++/* The picture, with the spinner in it as it is at MS, is above everything and at OPACITY. */
++static void
++cover_raise(struct cg_output *output, enum cover_fade fade, float opacity, uint64_t ms)
++{
++	struct cg_cover *cover = output->cover;
++	const struct kite_cover_header *head = cover->file.head;
++	struct wlr_box whole = {.width = head->width, .height = head->height};
++	logical_box(&whole, cover->scale);
++	cover_stop_spinner(cover);
++	cover_set_part(cover->still, &cover->file, &whole, ms);
++	wlr_scene_buffer_set_opacity(cover->still, opacity);
++	wlr_scene_node_raise_to_top(&output->server->cover_tree->node);
++	cover->fade = fade;
++	cover->steps = 0;
++	cover->worst = 0;
++	cover->begun = 0;
++	cover->last = 0;
++}
++
+ /* A client has mapped a window. */
+ void
+ cover_client_drawn(struct cg_server *server)
+@@ -445,21 +557,116 @@ cover_client_drawn(struct cg_server *server)
+ 	}
+ 
+ 	server->client_drawn = true;
++	cover_note("cage: the first window is drawn");
++	struct cg_output *output;
++	wl_list_for_each (output, &server->outputs, link) {
++		if (output->cover) {
++			cover_raise(output, FADE_OUT, 0.996f, now_ms());
++		}
++	}
++	seat_update_cursor(server->seat);
++}
++
++static void
++cover_tell_client(struct cg_server *server)
++{
++	if (server->leaving && !server->client_told) {
++		server->client_told = true;
++		if (server->client_pid > 0) {
++			kill(server->client_pid, SIGUSR1);
++		}
++	}
++}
++
++/* SIGUSR1: the client is done. The picture it leaves behind comes over everything. */
++int
++cover_leave(int signal, void *data)
++{
++	struct cg_server *server = data;
++	if (!server->cover_leave_pattern || server->leaving) {
++		return 0;
++	}
++
++	server->leaving = true;
++	bool any = false;
+ 	struct cg_output *output;
+ 	wl_list_for_each (output, &server->outputs, link) {
++		if (!output->wlr_output->enabled || !output->scene_output) {
++			continue;
++		}
++		int width = output->wlr_output->width, height = output->wlr_output->height;
++		wlr_output_transform_coords(output->wlr_output->transform, &width, &height);
++		cover_destroy(output);
++		cover_create(output, server->cover_leave_pattern, width, height, output->wlr_output->scale);
+ 		if (output->cover) {
+-			cover_stop_spinner(output->cover);
++			cover_raise(output, FADE_IN, 0.004f, now_ms() + FADE_LEAVE);
++			any = true;
+ 		}
+ 	}
+ 	seat_update_cursor(server->seat);
++	if (!any) {
++		cover_note("cage: no picture to leave with");
++		cover_tell_client(server);
++	}
++	return 0;
++}
++
++/* The next step of a fade, before the frame that shows it. */
++void
++cover_step(struct cg_output *output)
++{
++	struct cg_cover *cover = output->cover;
++	if (cover && cover->wait_shown) {
++		cover->wait_shown = false;
++		cover_tell_client(output->server);
++	}
++	if (!cover || cover->fade == FADE_NONE) {
++		return;
++	}
++
++	const uint64_t now = now_ms();
++	const int gap = cover->last ? (int) (now - cover->last) : 0;
++	const int length = cover->fade == FADE_IN ? FADE_LEAVE : FADE;
++	cover->last = now;
++	cover->steps++;
++	/* The first wait has the windows' pictures on their way to the graphics chip in it: not counted. */
++	const bool slow = cover->steps > 2 && gap > SLOW;
++	if (cover->steps > 2 && gap > cover->worst) {
++		cover->worst = gap;
++	}
++	if (cover->steps == 3) {
++		cover->begun = now;
++	}
++
++	float t = cover->begun ? (float) (now - cover->begun) / length : 0;
++	if (t >= 1 || slow) {
++		cover_note("cage: %s in %d steps, longest wait %d ms%s",
++			   cover->fade == FADE_IN ? "the page went" : "the page came", cover->steps - 2, cover->worst,
++			   slow ? ": too slow, cut short" : "");
++		if (cover->fade == FADE_OUT) {
++			cover_destroy(output);
++			return;
++		}
++		cover->fade = FADE_NONE;
++		cover->wait_shown = true;
++		wlr_scene_buffer_set_opacity(cover->still, 1);
++		cover_start_spinner(output);
++		wlr_output_schedule_frame(output->wlr_output);
++		return;
++	}
++
++	t = t * t * (3 - 2 * t);
++	t = cover->fade == FADE_IN ? t : 1 - t;
++	wlr_scene_buffer_set_opacity(cover->still, t < 0.004f ? 0.004f : t > 0.996f ? 0.996f : t);
++	wlr_output_schedule_frame(output->wlr_output);
+ }
+ 
+ /* After a frame: the picture is freed when the client's windows hide all of it. */
+ void
+ cover_free_if_hidden(struct cg_output *output)
+ {
+-	if (output->cover && output->server->client_drawn &&
+-	    output->cover->still->primary_output != output->scene_output) {
++	if (output->cover && output->server->client_drawn && !output->server->leaving &&
++	    output->cover->fade == FADE_NONE && output->cover->still->primary_output != output->scene_output) {
+ 		cover_destroy(output);
+ 	}
+ }
+@@ -468,7 +675,7 @@ cover_free_if_hidden(struct cg_output *output)
+ bool
+ cover_is_alone(struct cg_server *server)
+ {
+-	return server->cover_pattern && !server->client_drawn;
++	return server->leaving || (server->cover_pattern && !server->client_drawn);
+ }
+ 
+ /* The client has gone, or is just going: the next program draws the next picture. */
+@@ -481,6 +688,7 @@ cover_keeps_last_picture(struct cg_server *server)
+ void
+ cover_init(struct cg_server *server)
+ {
++	const char *leave = getenv("KITE_COVER_LEAVE");
+ 	const char *pattern = getenv("KITE_COVER");
+ 	if (!pattern || !pattern[0]) {
+ 		return;
+@@ -494,5 +702,9 @@ cover_init(struct cg_server *server)
+ 	server->cover_tree = wlr_scene_tree_create(&server->scene->tree);
+ 	if (server->cover_tree) {
+ 		server->cover_pattern = pattern;
++		if (leave && pattern_is_sane(leave)) {
++			server->cover_leave_pattern = leave;
++			setenv("KITE_CAGE", "1", true); // the client may send SIGUSR1
++		}
+ 	}
+ }
+--- a/cover.h
++++ b/cover.h
+@@ -13,6 +13,8 @@ bool cover_keeps_last_picture(struct cg_server *server);
+ bool cover_commit(struct cg_output *output, const struct wlr_output_state *state);
+ void cover_position_all(struct cg_server *server);
+ void cover_client_drawn(struct cg_server *server);
++int cover_leave(int signal, void *data);
++void cover_step(struct cg_output *output);
+ void cover_free_if_hidden(struct cg_output *output);
+ void cover_destroy(struct cg_output *output);
+ 
+--- a/meson.build
++++ b/meson.build
+@@ -39,6 +39,8 @@ wlroots        = dependency('wlroots-0.18', fallback: ['wlroots', 'wlroots'])
+ wayland_protos = dependency('wayland-protocols', version: '>=1.14')
+ wayland_server = dependency('wayland-server')
+ xkbcommon      = dependency('xkbcommon')
++egl            = dependency('egl')
++glesv2         = dependency('glesv2')
+ math           = cc.find_library('m')
+ 
+ wl_protocol_dir = wayland_protos.get_variable('pkgdatadir')
+@@ -147,6 +149,8 @@ executable(
+     wayland_server,
+     wlroots,
+     xkbcommon,
++    egl,
++    glesv2,
+     math,
+   ],
+   install: true,
+--- a/output.c
++++ b/output.c
+@@ -168,6 +168,7 @@ handle_output_frame(struct wl_listener *listener, void *data)
+ 	if (cover_keeps_last_picture(output->server)) {
+ 		return;
+ 	}
++	cover_step(output);
+ 
+ 	wlr_scene_output_commit(output->scene_output, NULL);
+ 	cover_free_if_hidden(output);
+--- a/server.h
++++ b/server.h
+@@ -66,6 +66,10 @@ struct cg_server {
+ 	bool return_app_code;
+ 	bool terminated;
+ 	bool client_drawn; // only kept with a cover_pattern
++	const char *cover_leave_pattern; // NULL: SIGUSR1 does nothing
++	bool leaving; // that picture is coming, or there
++	bool client_told;
++	pid_t client_pid;
+ };
+ 
+ void server_terminate(struct cg_server *server);

@@ -1,0 +1,196 @@
+/* KiteOS shell: notification cards (kiteshell/notify.py), the volume and
+ * brightness pop-up (kiteshell/osd.py) and the floating Back indicator
+ * (kiteshell/backbubble.py).
+ *
+ * The design language is in docs/DESKTOP2.md: greys and accent from the theme
+ * (kite-accent recolours it from the wallpaper), cards with 8 px corners and
+ * a 1 px line, buttons rounded rectangles by size (the 30 px actions 4 px,
+ * the 24 px close button 3 px), short calm motion. Pills where Windows 11
+ * has them: the small volume and brightness pop-up (a capsule, as Windows
+ * 11's own) and the bars. No colour is fixed here except the shadows' black.
+ */
+
+/* the shell's one soft shadow, named in shell.css too (dark mode: shell-dark.css) */
+@define-color shell_shadow alpha(black, 0.14);
+@define-color shell_shadow_near alpha(black, 0.08);
+@define-color shell_sheen_top alpha(white, 0.40);
+@define-color shell_sheen_bottom alpha(white, 0.05);
+/* Frosted, as the shell's pop-ups (shell.css): the card's colour as an 85 %
+ * tint over the compositor's blur, the glass edge all round (dark mode:
+ * shell-dark.css). */
+@define-color notify_glass alpha(mix(@theme_bg_color, @theme_base_color, 0.5), 0.85);
+@define-color shell_glass_edge alpha(black, 0.08);
+@define-color shell_glass_shine alpha(white, 0.70);
+
+window.kite-notify,
+window.kite-osd {
+    background: none;
+}
+window.kite-back {
+    background: none;
+}
+
+/* ---- a notification ---- */
+.kite-notify .card {
+    background-color: @notify_glass;
+    color: @theme_fg_color;
+    border: 1px solid @shell_glass_edge;
+    border-radius: 8px;
+    padding: 8px 8px 14px 14px;
+    box-shadow: inset 0 1px @shell_glass_shine;   /* its soft shadow is .card-shadow, below */
+}
+/* The shell's one soft shadow (as on the panel's pop-ups, shell.css), under
+   each card. A card slides in inside a clipping box, which would cut a shadow
+   of its own off; so notify.py paints this one on the window, round the part
+   of the card that shows, in the see-through room round the stack. Painted
+   with the cards, never animated on its own. */
+.kite-notify .card-shadow {
+    border-radius: 8px;
+    box-shadow: 0 8px 24px @shell_shadow, 0 2px 6px @shell_shadow_near;
+}
+.kite-notify .card.critical {
+    border-color: alpha(@error_color, 0.65);
+}
+.kite-notify .card .head {
+    min-height: 24px;
+}
+.kite-notify .card .app {
+    font-size: 8.5pt;
+    color: alpha(@theme_fg_color, 0.62);
+}
+.kite-notify .card .summary {
+    font-size: 10.5pt;
+    font-weight: 600;
+}
+.kite-notify .card .body {
+    font-size: 10pt;
+    color: alpha(@theme_fg_color, 0.82);
+}
+.kite-notify .card .body link,
+.kite-notify .card .body *:link {
+    color: @theme_selected_bg_color;
+}
+/* The text, the bar and the buttons stand clear of the right edge; the small
+   close button alone sits in the corner. */
+.kite-notify .card > box,
+.kite-notify .card > progressbar {
+    margin-right: 6px;
+}
+.kite-notify .card > .head {
+    margin-right: 0;
+}
+
+.kite-notify button.close {
+    min-width: 24px;
+    min-height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 3px;              /* 24 px: the xs step */
+    box-shadow: none;
+    background-image: none;
+    background-color: transparent;
+    color: alpha(@theme_fg_color, 0.62);
+    transition: background-color 120ms ease-out;
+}
+.kite-notify button.close:hover {
+    background-color: alpha(@theme_fg_color, 0.10);
+    color: @theme_fg_color;
+}
+.kite-notify button.close:active {
+    background-color: alpha(@theme_fg_color, 0.16);
+}
+
+.kite-notify .actions {
+    margin-top: 2px;
+}
+.kite-notify button.pill {
+    min-height: 30px;
+    padding: 0 14px;
+    border: none;
+    border-radius: 4px;
+    box-shadow: none;
+    /* a little depth, never glossy: a touch lighter at the top, as every
+       KiteOS button (kite-ui.css) */
+    background-image: linear-gradient(to bottom, @shell_sheen_top, @shell_sheen_bottom);
+    background-color: alpha(@theme_fg_color, 0.07);
+    color: @theme_fg_color;
+    font-weight: 500;
+    transition: background-color 120ms ease-out;
+}
+.kite-notify button.pill:hover {
+    background-color: alpha(@theme_fg_color, 0.12);
+}
+.kite-notify button.pill:active {
+    background-image: none;
+    background-color: alpha(@theme_fg_color, 0.18);
+}
+/* Every action is a neutral button, as in Windows 11's toasts (A5-27): no
+   accent tint on the first. */
+
+/* ---- the volume and brightness pop-up: a 42 px capsule ---- */
+.kite-osd .pill {
+    min-height: 42px;
+    padding: 0 18px;
+    background-color: mix(@theme_bg_color, @theme_base_color, 0.5);
+    color: @theme_fg_color;
+    border: 1px solid @borders;
+    border-radius: 999px;
+    /* the shell's one soft shadow (as on the panel's pop-ups, shell.css) */
+    box-shadow: 0 8px 24px @shell_shadow, 0 2px 6px @shell_shadow_near;
+}
+.kite-osd .pill .value {
+    font-weight: 600;
+    font-feature-settings: "tnum";
+}
+.kite-osd .pill.dim image,
+.kite-osd .pill.dim .value {
+    color: alpha(@theme_fg_color, 0.55);
+}
+.kite-osd .pill.dim progressbar progress {
+    background-color: alpha(@theme_fg_color, 0.35);
+}
+
+/* ---- bars (the pop-up's, and a notification's "value") ---- */
+.kite-osd progressbar trough,
+.kite-notify progressbar trough {
+    min-height: 6px;
+    border: none;
+    border-radius: 999px;
+    background-image: none;
+    background-color: alpha(@theme_fg_color, 0.12);
+}
+.kite-osd progressbar progress,
+.kite-notify progressbar progress {
+    min-height: 6px;
+    border: none;
+    border-radius: 999px;
+    background-image: none;
+    background-color: @theme_selected_bg_color;
+}
+
+/* ---- the floating Back indicator (kiteshell/backbubble.py) ----
+   A round bubble that follows a finger swiped in from the left edge, in the
+   OSD pill's colours (so light, dark and mixed mode follow); it stretches
+   into a capsule past the commit line, where the arrow fills with the
+   accent: lifting there is Back. Sized by the module (40 px). */
+.kite-back .bubble {
+    padding: 0;
+    background-color: mix(@theme_bg_color, @theme_base_color, 0.5);
+    color: @theme_fg_color;
+    border: 1px solid @borders;
+    border-radius: 999px;
+    box-shadow: 0 8px 24px @shell_shadow, 0 2px 6px @shell_shadow_near;
+}
+.kite-back .bubble.armed {
+    background-color: @theme_selected_bg_color;
+    color: @theme_selected_fg_color;
+    border-color: transparent;
+}
+.kite-back .bubble .arrow {
+    color: inherit;                  /* the module draws it in this colour */
+}
+
+/* The tablet layout's cards drop in at the top centre (notify.py,
+   place_window): as round as its shades' cards (shell.css). */
+.kite-notify.top .card,
+.kite-notify.top .card-shadow { border-radius: 16px; }

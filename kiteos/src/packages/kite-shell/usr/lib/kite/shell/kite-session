@@ -1,0 +1,199 @@
+#!/bin/sh
+# The KiteOS Wayland session: environment, this account's set-up, then the
+# compositor (Wayfire), which starts the rest through kite-autostart.
+# Started by the login screen from /usr/share/wayland-sessions/kite.desktop.
+
+# A session bus of our own when the login screen did not give one.
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -z "${KITE_SESSION_BUS:-}" ]; then
+    if [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ]; then
+        DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+        export DBUS_SESSION_BUS_ADDRESS
+    elif command -v dbus-run-session >/dev/null 2>&1; then
+        KITE_SESSION_BUS=1 exec dbus-run-session -- "$0" "$@"
+    fi
+fi
+
+# Your language and formats (Settings > Region writes ~/.config/kite/locale.conf),
+# so every app starts with them. The file is read, never run: only lines
+# LANG=, LANGUAGE= and LC_*= with a plain value (letters, digits, . _ @ - :)
+# are taken. A language or format this computer has not compiled (not in
+# `locale -a`: a locale.conf brought from another computer, or a language
+# taken off since) is left out, so the system's own is used instead: passing
+# it on makes every shell warn "setlocale: cannot change locale" and apps
+# fall back to untranslated C anyway. Add it with
+# `sudo dpkg-reconfigure locales` and it is used from the next sign-in.
+locale_conf="${XDG_CONFIG_HOME:-$HOME/.config}/kite/locale.conf"
+if [ -r "$locale_conf" ]; then
+    # "id_ID.UTF-8" and "id_ID.utf8" are the same locale: compare in lower
+    # case without hyphens. Empty when `locale` cannot say: then all are taken.
+    locales_compiled=$(locale -a 2>/dev/null | tr '[:upper:]' '[:lower:]' | tr -d '-')
+    while IFS= read -r line || [ -n "$line" ]; do
+        line=${line%%#*}
+        case $line in
+            *=*) ;;
+            *) continue ;;
+        esac
+        key=$(printf '%s' "${line%%=*}" | tr -d ' \t')
+        value=$(printf '%s' "${line#*=}" | sed "s/^[[:space:]]*//; s/[[:space:]]*\$//; s/^[\"']//; s/[\"']\$//")
+        case $key in
+            LANG|LANGUAGE|LC_[A-Z]*) ;;
+            *) continue ;;
+        esac
+        case $key in *[!A-Z_]*) continue ;; esac
+        case $value in ""|*[!A-Za-z0-9._@:-]*) continue ;; esac
+        # LANGUAGE is a list of languages for translations ("id:en"), not a locale
+        if [ "$key" != LANGUAGE ] && [ -n "$locales_compiled" ]; then
+            wanted=$(printf '%s' "$value" | tr '[:upper:]' '[:lower:]' | tr -d '-')
+            if ! printf '%s\n' "$locales_compiled" | grep -qxF -- "$wanted"; then
+                echo "kite-session: $key=$value is not installed on this computer, left out" >&2
+                continue
+            fi
+        fi
+        export "$key=$value"
+    done <"$locale_conf"
+    unset locales_compiled wanted
+fi
+
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=KiteOS
+export XDG_SESSION_DESKTOP=kite
+export KITE_SESSION=wayland
+
+# Wayfire 0.9 only draws with OpenGL, and wlroots refuses software OpenGL
+# (Mesa's llvmpipe) unless this is set: Wayfire then aborts at once and greetd
+# shows the login screen again (cage, the login screen, falls back to pixman,
+# so it still shows). A computer with a working GPU driver is not affected (the
+# hardware renderer is chosen first); one without (a VM's plain VGA, nomodeset,
+# a GPU Mesa does not know yet) gets a slower desktop instead of none. The
+# session log then says "Using software rendering".
+export WLR_RENDERER_ALLOW_SOFTWARE="${WLR_RENDERER_ALLOW_SOFTWARE:-1}"
+
+# Launchers KiteOS hides or replaces: the Wayland session's own first, then
+# the ones both sessions share; after /usr/local/share (apps moved to an
+# external disk), before /usr/share.
+XDG_DATA_DIRS="/usr/local/share:/usr/share/kite/shell/xdg:/usr/share/kite/xdg:${XDG_DATA_DIRS:-/usr/share}"
+# Flatpak apps (Flathub, from App Centre): their launchers and icons, AFTER
+# Debian's, so an app that is in both opens Debian's and KiteOS's own icon
+# drawings still come first. Flatpak's /etc/profile.d/flatpak.sh puts them
+# in front when a login shell started us: taken out, then added at the end.
+# The user's own installation before the system one, as flatpak orders them.
+# A folder that is not there yet costs nothing: GLib's app list waits for it
+# without a timer (measured: no wake-ups) and sees it when flatpak makes it.
+kite_flatpak_user="${XDG_DATA_HOME:-$HOME/.local/share}/flatpak/exports/share"
+kite_dirs=""
+kite_ifs=$IFS
+IFS=:
+set -f
+for kite_dir in $XDG_DATA_DIRS; do
+    case $kite_dir in
+        ""|"$kite_flatpak_user"|"$kite_flatpak_user/"|/var/lib/flatpak/exports/share|/var/lib/flatpak/exports/share/) continue ;;
+    esac
+    case ":$kite_dirs:" in *":$kite_dir:"*) continue ;; esac     # once each
+    kite_dirs="${kite_dirs:+$kite_dirs:}$kite_dir"
+done
+set +f
+IFS=$kite_ifs
+XDG_DATA_DIRS="$kite_dirs:$kite_flatpak_user:/var/lib/flatpak/exports/share"
+unset kite_dir kite_dirs kite_ifs kite_flatpak_user
+XDG_CONFIG_DIRS="/usr/share/kite/shell/xdg-config:/usr/share/kite/xdg-config:${XDG_CONFIG_DIRS:-/etc/xdg}"
+export XDG_DATA_DIRS XDG_CONFIG_DIRS
+
+# Apps that can speak Wayland should (no XWayland copy of every frame).
+export MOZ_ENABLE_WAYLAND=1
+export QT_QPA_PLATFORM="wayland;xcb"
+# Qt apps look like KiteOS's own (kite-qt-style, qt/kite-qt-style): its style
+# draws the controls; GTK's file dialogs come with qt6-gtk-platformtheme,
+# which App Centre adds with a Qt app. Where the style is not installed Qt
+# says so once and uses its own.
+export QT_QPA_PLATFORMTHEME=gtk3
+export QT_STYLE_OVERRIDE=kite
+# (No QT_WAYLAND_DISABLED_INTERFACES any more: kite-decor, 0.5.35, tells Qt
+# from the start that KiteOS draws its title bars. Without that Qt learned it
+# late and squeezed its own bar into dialogs of a fixed size.)
+export ELECTRON_OZONE_PLATFORM_HINT=auto
+export SDL_VIDEODRIVER="wayland,x11"
+export _JAVA_AWT_WM_NONREPARENTING=1
+export XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
+# KiteOS Start: the Wayland one answers /usr/bin/kite-start.
+export KITE_START_APP=/usr/lib/kite/shell/kite-start
+
+log="${XDG_STATE_HOME:-$HOME/.local/state}/kite"
+mkdir -p "$log" "${XDG_CONFIG_HOME:-$HOME/.config}/kite"
+[ -f "$log/session.log" ] && mv -f "$log/session.log" "$log/session.log.old"
+# The log, without the lines that Wayfire 0.9 on wlroots 0.18 writes in
+# their dozens and that mean nothing (owner, 2026-12-09): its device mapping
+# tries every keyboard and switch ("Cannot map device ... not found in this
+# cursor"), and it configures a window or panel before its first commit
+# ("A configure is scheduled for/sent to an uninitialized ..."), and its
+# command plug-in looks up every kind of binding (plain, repeatable_,
+# always_, release_) for each command at each reload and names the ones a
+# command does not use ("The option command/..binding_X is neither
+# specified nor has a default value"). One grep
+# reads the session's output through a named pipe and waits, idle, between
+# lines; without mkfifo or grep the log is written as it comes.
+noise='Cannot map device ".*" to output \(not found in this cursor\)|A configure is (scheduled for|sent to) an uninitialized (xdg_surface|wlr_layer_surface_v1)|The option command/(repeatable_|always_|release_)?binding_[A-Za-z0-9_]+ is neither specified nor has a default value'
+pipe="${XDG_RUNTIME_DIR:-/tmp}/kite-session-log.$$"
+if mkfifo -m 600 "$pipe" 2>/dev/null && command -v grep >/dev/null 2>&1; then
+    grep --line-buffered -v -E "$noise" <"$pipe" >"$log/session.log" &
+    exec >"$pipe" 2>&1
+    rm -f "$pipe"
+else
+    exec >"$log/session.log" 2>&1
+fi
+
+# Settings a few graphics chips need, by the chip's driver (kite-gpu-quirks,
+# its table /usr/share/kite/hardware/gpu-quirks: GTK 4 draws with cairo where
+# the chip has no 3D graphics), before Wayfire starts so every app has them;
+# kite-autostart passes them on to apps D-Bus and systemd start. What the
+# environment has already (/etc/environment, environment.d, the login) and
+# ~/.config/kite/gpu-quirks.conf win. KITE_GPU_QUIRK_VARS names what was set
+# here (Report a problem's facts tell KiteOS's settings from yours with it).
+KITE_GPU_QUIRK_VARS=""
+if [ -x /usr/lib/kite/shell/kite-gpu-quirks ]; then
+    kite_quirks=$(/usr/lib/kite/shell/kite-gpu-quirks env 2>/dev/null) || kite_quirks=""
+    set -f
+    for kite_kv in $kite_quirks; do      # KEY=VALUE, never a space in one
+        kite_key=${kite_kv%%=*}
+        case $kite_key in ""|[0-9]*|*[!A-Za-z0-9_]*) continue ;; esac
+        # (exports the KEY=VALUE pair itself)
+        # shellcheck disable=SC2163
+        export "$kite_kv"
+        KITE_GPU_QUIRK_VARS="${KITE_GPU_QUIRK_VARS:+$KITE_GPU_QUIRK_VARS }$kite_key"
+        echo "kite-session: graphics setting for this chip: $kite_kv (kite-gpu-quirks)"
+    done
+    set +f
+    unset kite_quirks kite_kv kite_key
+fi
+export KITE_GPU_QUIRK_VARS
+
+/usr/lib/kite/shell/kite-shell-init || true
+kite-shell-config build || true
+
+# The screen stays covered until the desktop is drawn (compositor plug-in
+# kite-cover): with the login page's "Welcome" picture, which the login screen
+# names here, or with the boot splash's look when nobody signed in there (the
+# live system, the end of setup; one plain colour without it). Only these; the
+# plug-in takes the variable away again.
+case ${KITE_COVER:-} in
+    /var/cache/kite-cover/welcome-%ux%u.cover) ;;
+    *) KITE_COVER=/var/cache/kite-cover/boot-%ux%u.cover ;;
+esac
+export KITE_COVER
+
+# The compositor's control socket (Task view, window previews, the taskbar's
+# windows) in this account's own runtime folder. Wayfire's own place for it is
+# /tmp, by the display's name: after a crash it stayed there, and the next
+# person to sign in could neither take it away nor have one of their own.
+# What starts programs takes the variable out again (kite-autostart for the
+# shell and all it opens; kite-run-app, kite-terminal and kite-tasks for
+# Wayfire's own keys), so that a second Wayfire started in this session does
+# not take this one's socket.
+if [ -d "${XDG_RUNTIME_DIR:-}" ] && [ -O "$XDG_RUNTIME_DIR" ]; then
+    export _WAYFIRE_SOCKET="$XDG_RUNTIME_DIR/kite-wayfire.socket"
+else
+    unset _WAYFIRE_SOCKET
+fi
+
+config="${XDG_CONFIG_HOME:-$HOME/.config}/kite/wayfire.ini"
+[ -s "$config" ] || config=/usr/share/kite/shell/wayfire.ini
+exec wayfire -c "$config"

@@ -1,0 +1,3 @@
+#!/bin/sh
+# KiteOS Notes: kite-notes [FILE.pdf]
+exec /usr/lib/kite/notes/kite-notes "$@"

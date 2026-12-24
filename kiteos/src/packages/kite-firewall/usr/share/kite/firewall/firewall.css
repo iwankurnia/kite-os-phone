@@ -1,0 +1,24 @@
+/* KiteOS Firewall: the few things kite-ui.css has no class for. */
+.kite-firewall-hero-title { font-size: 14pt; font-weight: 600; }
+.kite-firewall-mark {
+    min-width: 48px;
+    min-height: 48px;
+    border-radius: 999px;
+    color: #0f7b0f;
+    background-color: alpha(#0f7b0f, 0.12);
+}
+.kite-firewall-hero.off .kite-firewall-mark {
+    color: @kite_warning_text;
+    background-color: alpha(@kite_warning_text, 0.14);
+}
+.kite-firewall-side { background-color: alpha(@kite_page, 0.90); }   /* over kiteui's Mica while focused, as Settings */
+.kite-firewall-side list.kite-sidebar > row .kite-badge { margin-left: 6px; }
+/* "Do you trust this network?": the accent's soft wash, as a question */
+.kite-firewall-ask { border-color: alpha(@kite_accent, 0.35); background-color: mix(@kite_surface, @kite_accent, 0.05); }
+.kite-firewall-ask-mark {
+    min-width: 36px;
+    min-height: 36px;
+    border-radius: 999px;
+    color: @kite_accent;
+    background-color: @kite_accent_soft;
+}

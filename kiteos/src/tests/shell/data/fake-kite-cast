@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""A stand-in for /usr/lib/kite/shell/kite-cast that speaks the same JSON
+lines (kiteshell/castui.py) and does nothing real: no Wi-Fi, no screens, no
+sound. For tests and for screenshots of the Cast page (KITE_CAST_ENGINE).
+
+    FAKE_CAST_SCENARIO  normal     three displays turn up, connect works
+                        slow       as normal, the displays after 2 s
+                        empty      nothing is ever found
+                        unsupported  "ready" says no Wi-Fi Direct (no-p2p)
+                        fail       connecting fails with the engine's sentence
+                        drop       the process ends 1 s into a cast
+                        busy       the first start finds another engine still
+                                   holding the cast (FAKE_CAST_BUSY_FILE marks
+                                   that it happened): "ready" busy, exit 1;
+                                   later starts are as normal
+                        stubborn   casts, then never ends: Disconnect stays
+                                   "disconnecting", quit, EOF and SIGTERM are
+                                   ignored (only SIGKILL ends it); it writes
+                                   cast.json at start, so a restore is due
+    FAKE_CAST_REASON    the reason for unsupported (default no-p2p)
+    FAKE_CAST_STEP      seconds between scripted steps (default 0.3)
+    FAKE_CAST_LOG       a file each command (and --restore) is appended to
+    FAKE_CAST_DISPLAYS  a JSON list of {"id", "name"} instead of the usual three
+    FAKE_CAST_RESTORE_DELAY  seconds --restore takes (default 0)
+    FAKE_CAST_RESTORE_FAIL   1: --restore fails (exit 1) and leaves the file
+
+    fake-kite-cast --restore    logs it and removes $XDG_RUNTIME_DIR/kite/cast.json
+
+Extend and Second screen only write that state file with a made-up
+HEADLESS-1, as the engine does, so Settings > Display can name it.
+"""
+import json
+import os
+import select
+import signal
+import sys
+import time
+
+SCENARIO = os.environ.get("FAKE_CAST_SCENARIO", "normal")
+STEP = float(os.environ.get("FAKE_CAST_STEP", "0.3"))
+LOG = os.environ.get("FAKE_CAST_LOG")
+DISPLAYS = [{"id": "02:11:22:33:44:01", "name": "Living room TV"},
+            {"id": "02:11:22:33:44:02", "name": "Meeting room"},
+            {"id": "02:11:22:33:44:03", "name": "Fire TV Stick"}]
+FAIL = "The display did not answer. Make sure it is on and ready to receive."
+
+
+def state_file():
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
+    return os.path.join(runtime, "kite", "cast.json")
+
+
+def log(text):
+    if LOG:
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(text.rstrip("\n") + "\n")
+
+
+def say(**event):
+    sys.stdout.write(json.dumps(event) + "\n")
+    sys.stdout.flush()
+
+
+def write_state(name, mode):
+    path = state_file()
+    if mode == "duplicate":
+        if os.path.exists(path):
+            os.unlink(path)
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"pid": os.getpid(), "name": name, "outputs": ["HEADLESS-1"],
+                   "off": ["eDP-1"] if mode == "second" else []}, f)
+
+
+def main(argv):
+    if argv[1:2] == ["--restore"]:
+        log("--restore")
+        time.sleep(float(os.environ.get("FAKE_CAST_RESTORE_DELAY") or 0))
+        if os.environ.get("FAKE_CAST_RESTORE_FAIL") == "1":
+            log("--restore failed")
+            return 1
+        try:
+            os.unlink(state_file())
+        except FileNotFoundError:
+            pass
+        return 0
+    displays = json.loads(os.environ["FAKE_CAST_DISPLAYS"]) if os.environ.get("FAKE_CAST_DISPLAYS") else DISPLAYS
+    if SCENARIO == "busy":
+        marker = os.environ.get("FAKE_CAST_BUSY_FILE") or ""
+        if marker and not os.path.exists(marker):
+            open(marker, "w").close()
+            say(event="ready", supported=False, reason="busy")
+            return 1
+    stubborn = SCENARIO == "stubborn"
+    if stubborn:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        write_state("Living room TV", "extend")
+    if SCENARIO == "unsupported":
+        say(event="ready", supported=False, reason=os.environ.get("FAKE_CAST_REASON", "no-p2p"))
+    else:
+        say(event="ready", supported=True)
+    due = []                                    # (time, callable)
+    current = {"id": None, "name": None, "mode": None}
+
+    def later(seconds, fn):
+        due.append((time.monotonic() + seconds, fn))
+
+    def state(st, error=None):
+        say(event="state", state=st, id=current["id"], name=current["name"], mode=current["mode"],
+            size="1920x1080" if st == "casting" else None, error=error)
+
+    def casting():
+        state("casting")
+        write_state(current["name"], current["mode"])
+        if current["mode"] != "duplicate":
+            say(event="screen", output="HEADLESS-1")
+        if SCENARIO == "drop":
+            later(1.0, lambda: sys.exit(3))
+
+    def idle(error=None):
+        write_state(None, "duplicate")
+        if error is None:
+            current.update(id=None, name=None, mode=None)
+        state("idle", error)                    # a failure names the display it failed on
+        current.update(id=None, name=None, mode=None)
+
+    buf = b""
+    while True:
+        now = time.monotonic()
+        for item in sorted([d for d in due if d[0] <= now]):
+            due.remove(item)
+            item[1]()
+        wait = min([d[0] for d in due], default=now + 60) - time.monotonic()
+        ready, _, _ = select.select([sys.stdin], [], [], max(0.0, wait))
+        if not ready:
+            continue
+        chunk = os.read(sys.stdin.fileno(), 4096)
+        if not chunk:
+            log("EOF")
+            if stubborn:
+                while True:                     # deaf from now on: only SIGKILL ends it
+                    time.sleep(3600)
+            write_state(None, "duplicate")
+            return 0
+        buf += chunk
+        while b"\n" in buf:
+            line, buf = buf.split(b"\n", 1)
+            try:
+                cmd = json.loads(line)
+            except ValueError:
+                continue
+            log(json.dumps(cmd, sort_keys=True))
+            name = cmd.get("cmd")
+            if name == "scan" and SCENARIO in ("normal", "fail", "drop", "stubborn", "busy"):
+                later(STEP, lambda: say(event="displays", list=displays))
+            elif name == "scan" and SCENARIO == "slow":
+                later(2.0, lambda: say(event="displays", list=displays))
+            elif name == "connect":
+                current.update(id=cmd.get("id"), mode=cmd.get("mode") or "duplicate",
+                               name=next((d["name"] for d in displays if d["id"] == cmd.get("id")), cmd.get("id")))
+                state("connecting")
+                if SCENARIO == "fail":
+                    later(STEP * 2, lambda: idle(FAIL))
+                else:
+                    later(STEP, lambda: state("negotiating"))
+                    later(STEP * 2, casting)
+            elif name == "mode" and current["id"]:
+                current["mode"] = cmd.get("mode")
+                casting()
+            elif name == "disconnect" and current["id"]:
+                state("disconnecting")
+                if not stubborn:
+                    later(STEP, idle)
+            elif name == "quit" and stubborn:
+                continue
+            elif name == "quit":
+                write_state(None, "duplicate")
+                return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

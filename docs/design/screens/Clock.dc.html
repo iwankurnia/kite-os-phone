@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS phone: Clock, alarms</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1b1b1b;text-decoration:none}
+.card{background:#fff;border:1px solid rgba(0,0,0,.06);border-radius:12px;padding:12px 6px 12px 18px;display:flex;align-items:center;margin-top:10px}
+.t{display:block;font-size:34px;font-weight:600;letter-spacing:-.5px;line-height:40px;font-variant-numeric:tabular-nums}
+.s{display:block;font-size:13px;line-height:18px}
+.sw{width:60px;height:44px;border:none;background:transparent;display:flex;align-items:center;justify-content:center;flex:none;cursor:pointer}
+.tr{width:44px;height:22px;border-radius:11px;box-sizing:border-box;display:flex;align-items:center}
+.kn{width:12px;height:12px;border-radius:50%}
+.tab{height:42px;padding:0 12px;border-radius:21px;font-size:14px;font-weight:500;display:flex;align-items:center;white-space:nowrap}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;font-family:Inter,sans-serif;color:#1b1b1b;background:#f3f3f3">
+
+<div style="position:absolute;top:0;left:0;right:0;height:132px;overflow:hidden">
+<img src="/_blob/fb2ad14a7c7b8b96f3214e577dc97019" alt="" style="position:absolute;left:-60px;top:-60px;width:510px;height:964px;object-fit:cover;filter:blur(40px) saturate(1.3)">
+<div style="position:absolute;inset:0;background:rgba(243,243,243,.9)"></div>
+</div>
+
+<div style="position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;box-sizing:border-box;font-size:14px;font-weight:600">
+<span>10:24</span>
+<div style="position:absolute;left:50%;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#0b0b0b"></div>
+<div style="display:flex;align-items:center;gap:6px">
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h2v-2H2zM6 13h2V8H6zM10 13h2V5h-2zM14 13h1V2h-1z" fill="#1b1b1b"/></svg>
+<svg width="17" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#1b1b1b" stroke-width="1.7" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#1b1b1b"/></svg>
+<span style="font-weight:500">82%</span>
+</div>
+</div>
+
+<div style="position:absolute;top:56px;left:20px;right:12px;display:flex;align-items:center;justify-content:space-between">
+<h1 style="margin:0;font-size:30px;font-weight:700;letter-spacing:-.5px">Clock</h1>
+<button aria-label="More" style="width:44px;height:44px;border:none;border-radius:50%;background:transparent;display:flex;align-items:center;justify-content:center"><svg width="4" height="16" viewBox="0 0 4 16" aria-hidden="true"><circle cx="2" cy="2" r="1.6" fill="#1b1b1b"/><circle cx="2" cy="8" r="1.6" fill="#1b1b1b"/><circle cx="2" cy="14" r="1.6" fill="#1b1b1b"/></svg></button>
+</div>
+
+<div style="position:absolute;top:132px;left:0;right:0;bottom:0;overflow-y:auto;padding:12px 12px 170px;box-sizing:border-box">
+<div style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#4a4a4a;margin-left:6px;line-height:18px">
+<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="9" r="5.8" fill="none" stroke="#4a4a4a" stroke-width="1.5"/><path d="M8 6v3.2l2 1.3M2.5 3.2l2-1.6M13.5 3.2l-2-1.6" fill="none" stroke="#4a4a4a" stroke-width="1.5" stroke-linecap="round"/></svg>{{next}}</div>
+
+<div class="card"><a href="#" style="flex:1;min-width:0;color:{{a1.fg}}"><span class="t">06:30</span><span class="s" style="color:{{a1.sub}}">Weekdays · Work</span></a><button class="sw" role="switch" aria-checked="{{a1.on}}" aria-label="Alarm 06:30" onClick="{{a1.toggle}}"><span class="tr" style="border:1px solid {{a1.edge}};background:{{a1.track}}"><span class="kn" style="background:{{a1.knob}};margin-left:{{a1.x}}"></span></span></button></div>
+<div class="card"><a href="#" style="flex:1;min-width:0;color:{{a2.fg}}"><span class="t">07:00</span><span class="s" style="color:{{a2.sub}}">Sat, Sun</span></a><button class="sw" role="switch" aria-checked="{{a2.on}}" aria-label="Alarm 07:00" onClick="{{a2.toggle}}"><span class="tr" style="border:1px solid {{a2.edge}};background:{{a2.track}}"><span class="kn" style="background:{{a2.knob}};margin-left:{{a2.x}}"></span></span></button></div>
+<div class="card"><a href="#" style="flex:1;min-width:0;color:{{a3.fg}}"><span class="t">11:45</span><span class="s" style="color:{{a3.sub}}">Sat 26 Dec · Lunch with Rina</span></a><button class="sw" role="switch" aria-checked="{{a3.on}}" aria-label="Alarm 11:45" onClick="{{a3.toggle}}"><span class="tr" style="border:1px solid {{a3.edge}};background:{{a3.track}}"><span class="kn" style="background:{{a3.knob}};margin-left:{{a3.x}}"></span></span></button></div>
+<div class="card"><a href="#" style="flex:1;min-width:0;color:{{a4.fg}}"><span class="t">15:00</span><span class="s" style="color:{{a4.sub}}">Every day · Water the plants</span></a><button class="sw" role="switch" aria-checked="{{a4.on}}" aria-label="Alarm 15:00" onClick="{{a4.toggle}}"><span class="tr" style="border:1px solid {{a4.edge}};background:{{a4.track}}"><span class="kn" style="background:{{a4.knob}};margin-left:{{a4.x}}"></span></span></button></div>
+<div class="card"><a href="#" style="flex:1;min-width:0;color:{{a5.fg}}"><span class="t">22:00</span><span class="s" style="color:{{a5.sub}}">Sun to Thu · Bedtime</span></a><button class="sw" role="switch" aria-checked="{{a5.on}}" aria-label="Alarm 22:00" onClick="{{a5.toggle}}"><span class="tr" style="border:1px solid {{a5.edge}};background:{{a5.track}}"><span class="kn" style="background:{{a5.knob}};margin-left:{{a5.x}}"></span></span></button></div>
+<p style="margin:14px 6px 0;font-size:12px;line-height:17px;color:#5d5d5d">Alarms ring even when the phone is asleep, on silent or Clock is paused.</p>
+</div>
+
+<div style="position:absolute;left:0;right:0;bottom:0;height:120px;background:linear-gradient(to bottom,rgba(243,243,243,0),#f3f3f3 40%)"></div>
+
+<nav aria-label="Clock sections" style="position:absolute;left:50%;bottom:34px;transform:translateX(-50%);height:52px;padding:4px;box-sizing:border-box;border-radius:26px;background:rgba(255,255,255,.92);border:1px solid rgba(0,0,0,.08);box-shadow:0 4px 16px rgba(0,0,0,.08);display:flex;gap:2px">
+<a href="#" class="tab" aria-current="page" style="background:rgba(61,111,214,.14);color:#2c5cd0;font-weight:600">Alarms</a>
+<a href="#" class="tab">World clock</a>
+<a href="#" class="tab">Timer</a>
+<a href="#" class="tab">Stopwatch</a>
+</nav>
+<a href="#" aria-label="Add an alarm" style="position:absolute;right:16px;bottom:100px;width:56px;height:56px;border-radius:50%;background:linear-gradient(135deg,#3D78D1,#5340D2);box-shadow:0 4px 14px rgba(61,90,210,.35);display:flex;align-items:center;justify-content:center"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M11 3v16M3 11h16" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></a>
+
+<div style="position:absolute;bottom:9px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(27,27,27,.55)" aria-hidden="true"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { a1: true, a2: false, a3: true, a4: false, a5: true };
+  }
+  renderVals() {
+    const accent = '#3d6fd6';
+    // minutes from now (Sun 10:24) to each alarm's next ring, and how it reads
+    const when = {
+      a1: [1206, 'Mon 06:30'], a2: [8436, 'Sat 07:00'], a3: [8721, 'Sat 11:45'],
+      a4: [276, 'today 15:00'], a5: [696, 'tonight 22:00']
+    };
+    const alarm = (id) => {
+      const on = !!this.state[id];
+      return {
+        on: on ? 'true' : 'false',
+        fg: on ? '#1b1b1b' : '#6b6b6b',
+        sub: on ? '#4a4a4a' : '#5d5d5d',
+        track: on ? accent : 'transparent',
+        edge: on ? accent : 'rgba(27,27,27,.5)',
+        knob: on ? '#ffffff' : 'rgba(27,27,27,.7)',
+        x: on ? '26px' : '4px',
+        toggle: () => this.setState({ [id]: !on })
+      };
+    };
+    let best = null;
+    Object.keys(when).forEach((id) => {
+      if (this.state[id] && (!best || when[id][0] < best[0])) best = when[id];
+    });
+    let next = 'No alarms on';
+    if (best) {
+      const m = best[0];
+      const span = m >= 1440 ? Math.round(m / 1440) + ' days' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+      next = 'Next alarm ' + best[1] + ', in ' + span;
+    }
+    return { a1: alarm('a1'), a2: alarm('a2'), a3: alarm('a3'), a4: alarm('a4'), a5: alarm('a5'), next: next };
+  }
+}
+</script>
+</body>
+</html>

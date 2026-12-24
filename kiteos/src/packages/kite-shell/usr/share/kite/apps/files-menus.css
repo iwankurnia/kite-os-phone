@@ -1,0 +1,30 @@
+/* KiteOS Files: the menus' choices (Sort, View, the right-click menus), as in
+ * Windows 11. Loaded by kitefiles/app.py at GTK's user priority + 5: the
+ * account's gtk.css (gtk-apps.css, user priority) and the dark sheet (user + 1)
+ * draw every menu radio as a grey disc and every check as a box, and a
+ * priority always beats a more exact selector. Every rule here is limited to
+ * Files' own menus (menu.kite-files-menu), so the other apps in kite-apphost
+ * keep theirs. */
+/* A choice that is not chosen and a switch that is off show nothing in front
+ * of their picture; the chosen one has a small accent dot, a switch that is
+ * on an accent tick. */
+menu.kite-files-menu menuitem radio, menu.kite-files-menu menuitem check,
+menu.kite-files-menu menuitem:hover radio, menu.kite-files-menu menuitem:hover check {
+    min-width: 16px;
+    min-height: 16px;
+    margin: 0 6px 0 0;
+    border: none;
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+    color: @kf_accent;
+    -gtk-icon-source: none;
+}
+menu.kite-files-menu menuitem radio:checked { -gtk-icon-source: -gtk-icontheme("kite-files-menu-dot-symbolic"); }
+menu.kite-files-menu menuitem check:checked { -gtk-icon-source: -gtk-icontheme("object-select-symbolic"); }
+menu.kite-files-menu menuitem radio:disabled, menu.kite-files-menu menuitem check:disabled {
+    color: alpha(@kf_accent, 0.45);
+}
+menu.kite-files-menu menuitem accelerator { color: @kf_muted; margin-left: 28px; }
+/* a key GTK would write Shift first, rewritten Ctrl first (toolbar.windows_keys) */
+menu.kite-files-menu menuitem label.kite-files-key { color: @kf_muted; margin-left: 28px; }

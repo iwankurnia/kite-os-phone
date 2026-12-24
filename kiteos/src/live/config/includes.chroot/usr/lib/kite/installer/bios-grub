@@ -1,0 +1,77 @@
+#!/bin/sh
+# Runs inside the newly installed system (the installer's bootloader step,
+# kiteinstall), before the boot loader is installed. For a computer without
+# UEFI: a legacy BIOS, or UEFI firmware set to "legacy"/CSM. On UEFI it does
+# nothing.
+#
+# The image has Debian's UEFI boot loader package (grub-efi-amd64) and
+# GRUB's BIOS files (grub-pc-bin), which is all the installer needs to install
+# GRUB for a BIOS. What it lacks there is the package that looks after a
+# BIOS boot loader later on: grub-pc, which writes the new boot code to the
+# disk when GRUB is updated. The two packages cannot be installed together,
+# so on a BIOS computer this script swaps them, from the copy the image
+# carries (no internet needed), and tells grub-pc which disk it is for.
+# Without that answer an unattended GRUB update stops with "You must correct
+# your GRUB install devices".
+#
+# Nothing here may stop the install: on any trouble it says so and ends
+# well, and the system still starts (the installer runs grub-install itself).
+set -u
+SYS=${KITE_SYS:-/sys}
+DEBS=${KITE_BIOS_DEBS:-/usr/share/kite/bios}
+BYID=${KITE_BYID:-/dev/disk/by-id}
+say() { echo "kite bios-grub: $*"; }
+
+# The same question the installer's back end and Debian's own installer ask.
+if [ -d "$SYS/firmware/efi/efivars" ]; then
+    say "UEFI firmware: nothing to do"
+    exit 0
+fi
+
+installed() { dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null | grep '^ii' >/dev/null; }
+
+if installed grub-pc; then
+    say "grub-pc is installed already"
+else
+    deb=
+    for f in "$DEBS"/grub-pc_*.deb; do
+        if [ -f "$f" ]; then deb=$f; fi
+    done
+    if [ -z "$deb" ]; then
+        say "no grub-pc package in $DEBS: left as it is (GRUB is installed from grub-pc-bin)"
+        exit 0
+    fi
+    say "no UEFI here: installing $(basename "$deb") in place of grub-efi-amd64"
+    # dpkg removes grub-efi-amd64 itself (grub-pc conflicts with and replaces
+    # it); its settings in /etc/default/grub stay. With no boot code on the
+    # disk yet, grub-pc's set-up asks nothing and writes nothing.
+    if ! DEBIAN_FRONTEND=noninteractive dpkg -i "$deb"; then
+        say "grub-pc could not be installed: left as it is"
+        exit 0
+    fi
+fi
+
+# The disk the system starts from: the one /boot is on, by a name that
+# stays the same when disks are added or the cable order changes.
+disk=$(grub-probe --target=disk /boot 2>/dev/null | head -n1)
+if [ -z "$disk" ]; then
+    src=$(findmnt -n -o SOURCE /boot 2>/dev/null || findmnt -n -o SOURCE / 2>/dev/null)
+    disk=$(lsblk -n -s -l -o PATH,TYPE "$src" 2>/dev/null | awk '$2 == "disk" { print $1; exit }')
+fi
+if [ -z "$disk" ] || [ ! -e "$disk" ]; then
+    say "could not tell which disk the system starts from: grub-pc will ask at the next GRUB update"
+    exit 0
+fi
+id=$disk
+real=$(readlink -f "$disk")
+for l in "$BYID"/*; do
+    [ -e "$l" ] || continue
+    case ${l##*/} in *-part[0-9]*) continue ;; esac
+    if [ "$(readlink -f "$l")" = "$real" ]; then id=$l; break; fi
+done
+if printf 'grub-pc grub-pc/install_devices multiselect %s\n' "$id" | debconf-set-selections; then
+    say "GRUB updates will go to $id"
+else
+    say "could not record the disk ($id) for GRUB updates"
+fi
+exit 0

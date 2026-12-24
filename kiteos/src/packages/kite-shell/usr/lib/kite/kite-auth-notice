@@ -1,0 +1,112 @@
+#!/bin/sh
+# kite-auth-notice: tell the desktop what a sign-in is doing, the way macOS
+# shows Touch ID. When an administrator task (sudo, a password prompt) is
+# about to try your face or fingerprint, the sign-in card comes down
+# (kite-auth-overlay: a ring turns while KiteOS looks); when the try is
+# over, the card shows a tick or shakes and says to type the password.
+#
+# Run by PAM (pam_exec lines that kite-signin writes round the method) with
+# PAM's own variables. Who it runs as depends on who is asking: sudo and the
+# password prompts run it as the person themselves (a set-user-ID program's
+# shell gives root up), other services as root:
+#   kite-auth-notice face|fingerprint                  a try starts
+#   kite-auth-notice face-ok|fingerprint-ok            it let you in
+#   kite-auth-notice face-failed|fingerprint-failed    it did not
+# The card belongs to the desktop session of the person being asked: it is
+# reached over that session's D-Bus, which starts it on request. Where the
+# card is missing, a plain notification is sent at the start instead.
+#
+# Everything happens in the background and this always returns success at
+# once: it can never delay or fail a sign-in, and where there is no desktop
+# session (a console, SSH) it does nothing.
+#
+# One question as well, from the lines kite-signin puts before each method in
+# the password prompts' file (polkit-1):
+#   kite-auth-notice skip-face|skip-fingerprint
+# succeeds only when KiteOS's prompt that started this sign-in asked to leave
+# that method out ("Use your password instead", or the other method chosen):
+# it wrote "PID METHOD ..." to $XDG_RUNTIME_DIR/kite-polkit-skip, and PID is
+# the process that started polkit's helper (this script's parent). Anything
+# else fails, and PAM tries the method. A yes only jumps over a finger or a
+# face to the password: it can make a sign-in ask more, never less.
+# KiteOS's own prompt shows a try on its card, so the sign-in card is not
+# sent for it.
+event=${1:-}
+
+asker() {   # the process that started polkit's helper, for polkit-1 only
+    [ "${PAM_SERVICE:-}" = polkit-1 ] || return 0
+    sed -n 's/^.*) [A-Za-z] \([0-9][0-9]*\) .*$/\1/p' "/proc/${KITE_AUTH_HELPER:-$PPID}/stat" 2>/dev/null
+}
+case "$event" in
+    skip-face|skip-fingerprint)
+        agent=$(asker)
+        [ -n "$agent" ] || exit 1
+        owner=$(stat -c %u "/proc/$agent" 2>/dev/null) || exit 1
+        file=${KITE_RUNTIME_DIR:-/run/user/$owner}/kite-polkit-skip
+        [ -f "$file" ] || exit 1
+        read -r pid skip < "$file" || exit 1
+        [ "$pid" = "$agent" ] || exit 1
+        case " $skip " in *" ${event#skip-} "*) exit 0 ;; esac
+        exit 1 ;;
+esac
+agent=$(asker)
+if [ -n "$agent" ] && tr '\0' ' ' < "/proc/$agent/cmdline" 2>/dev/null | grep -q 'kite-shell'; then
+    exit 0          # KiteOS's own prompt shows the finger or the face itself
+fi
+
+user=${PAM_USER:-}
+[ -n "$user" ] || exit 0
+uid=$(id -u "$user" 2>/dev/null) || exit 0
+bus=${KITE_RUNTIME_DIR:-/run/user/$uid}/bus
+[ -S "$bus" ] || exit 0
+
+case "${PAM_SERVICE:-}" in
+    sudo|sudo-i) who="sudo${PAM_TTY:+ in a terminal}" ;;
+    polkit-1) who="An administrator task" ;;
+    *) who="KiteOS" ;;
+esac
+method=${event%%-*}
+case "$method" in
+    face)
+        # as long as Howdy looks (its "timeout", which Settings can change)
+        seconds=$(sed -n 's/^timeout *= *\([0-9][0-9]*\).*/\1/p' "${KITE_HOWDY_CONFIG:-/etc/howdy/config.ini}" 2>/dev/null | head -n1)
+        seconds=${seconds:-4}; icon=camera-web; todo="Look at the camera, or type your password." ;;
+    fingerprint) seconds=10; icon=preferences-system-login; todo="Touch the fingerprint reader, or type your password." ;;
+    *) exit 0 ;;
+esac
+
+# as the person at the desktop, on their session's D-Bus
+me=$(id -u)
+session() {
+    if [ "$me" = "$uid" ]; then
+        env DBUS_SESSION_BUS_ADDRESS="unix:path=$bus" "$@"
+    else
+        setpriv --reuid "$uid" --regid "$(id -g "$user")" --init-groups \
+            env DBUS_SESSION_BUS_ADDRESS="unix:path=$bus" "$@"
+    fi
+}
+card() {    # card ACTION [PARAMETER]
+    session gdbus call --session --timeout 3 --dest org.kiteos.AuthOverlay \
+        --object-path /org/kiteos/AuthOverlay --method org.gtk.Actions.Activate "$1" "[${2:-}]" "{}"
+}
+
+(
+    # one event at a time, in the order they happened: a try that is over at
+    # once must not tell the card "failed" before it was told to come down
+    # (root never opens a file in a folder that is somebody else's)
+    if [ "$me" = 0 ]; then lock=/run/kite-auth-notice.$uid.lock; else lock=${bus%/bus}/kite-auth-notice.lock; fi
+    lock=${KITE_AUTH_LOCK:-$lock}
+    if true >>"$lock"; then exec 9>>"$lock"; flock -w 5 9; fi
+    case "$event" in
+        face|fingerprint)
+            card show "<('$method', '$who', $seconds)>" ||
+                session gdbus call --session --dest org.freedesktop.Notifications \
+                    --object-path /org/freedesktop/Notifications \
+                    --method org.freedesktop.Notifications.Notify \
+                    "KiteOS" 0 "$icon" "$who wants to check it is you" "$todo" "[]" \
+                    "{'urgency': <byte 1>, 'transient': <true>}" 6000 ;;
+        *-ok) card ok ;;
+        *-failed) card fail ;;
+    esac
+) >/dev/null 2>&1 &
+exit 0

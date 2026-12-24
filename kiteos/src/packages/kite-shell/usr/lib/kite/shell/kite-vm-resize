@@ -1,0 +1,77 @@
+#!/bin/bash
+# kite-vm-resize [cardN]: give each connected virtual screen the size its
+# virtual graphics card now prefers (the VM window's size), in every Wayland
+# session. Started by 72-kite-vm-resize.rules on a hotplug event; runs once
+# and ends (nothing stays running, nothing happens on real hardware).
+set -u
+
+SYS=${KITE_SYS:-/sys}
+RUN_DIR=${KITE_RUN_USER:-/run/user}
+VIRTUAL='^(vmwgfx|virtio_gpu|qxl|vboxvideo)$'
+
+# The driver behind a DRM card, from sysfs.
+card_driver() {
+    local link
+    link=$(readlink "$SYS/class/drm/$1/device/driver" 2>/dev/null) || return 1
+    basename "$link"
+}
+
+# "OUTPUT WxH" for each connected connector of CARD (its first mode is the
+# preferred one).
+wanted_sizes() {
+    local card=$1 dir name mode
+    for dir in "$SYS/class/drm/$card"-*; do
+        [ -d "$dir" ] || continue
+        [ "$(cat "$dir/status" 2>/dev/null)" = connected ] || continue
+        mode=$(head -n1 "$dir/modes" 2>/dev/null)
+        [[ "$mode" =~ ^[0-9]+x[0-9]+$ ]] || continue
+        name=${dir##*/}
+        echo "${name#"$card"-} $mode"
+    done
+}
+
+# The current size of OUTPUT in wlr-randr's text, or nothing.
+current_size() {
+    awk -v out="$1" '
+        /^[^ ]/ { here = ($1 == out) }
+        here && /\(.*current/ { print $1; exit }'
+}
+
+apply_in_sessions() {
+    local output=$1 size=$2 sock uid user env now
+    for sock in "$RUN_DIR"/*/wayland-[0-9]; do
+        [ -S "$sock" ] || continue
+        uid=$(stat -c %u "$sock") || continue
+        user=$(id -nu "$uid" 2>/dev/null) || continue
+        env=(env XDG_RUNTIME_DIR="${sock%/*}" WAYLAND_DISPLAY="${sock##*/}")
+        now=$(runuser -u "$user" -- "${env[@]}" wlr-randr 2>/dev/null | current_size "$output")
+        [ -n "$now" ] || continue                   # not this session's screen
+        [ "$now" = "$size" ] && continue
+        runuser -u "$user" -- "${env[@]}" wlr-randr --output "$output" --custom-mode "$size" &&
+            echo "kite-vm-resize: $output $now -> $size for $user"
+    done
+}
+
+main() {
+    local card=${1:-} cards=() dir output size
+    if [ -n "$card" ]; then
+        cards=("$card")
+    else
+        for dir in "$SYS"/class/drm/card[0-9]*; do
+            [[ "${dir##*/}" =~ ^card[0-9]+$ ]] && cards+=("${dir##*/}")
+        done
+    fi
+    for card in "${cards[@]}"; do
+        [[ "$(card_driver "$card")" =~ $VIRTUAL ]] || continue
+        # The guest tools may send several events while a window is dragged;
+        # the last size is read after a moment.
+        [ -n "${KITE_VM_RESIZE_NOWAIT:-}" ] || sleep 0.3
+        while read -r output size; do
+            [ -n "$output" ] && apply_in_sessions "$output" "$size"
+        done < <(wanted_sizes "$card")
+    done
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

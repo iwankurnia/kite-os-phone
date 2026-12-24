@@ -1,0 +1,18 @@
+# KiteOS headphone correction: AutoEq's equaliser for the headphones
+# in use (see /usr/lib/kite/shell/kite-headphones). Starts
+# with PipeWire and ends with it; it follows the default output and runs a filter
+# only while that output is headphones with a correction; otherwise only the
+# small watcher runs (no CPU while nothing changes).
+[Unit]
+Description=KiteOS headphone correction
+After=pipewire.service wireplumber.service pipewire-pulse.service
+BindsTo=pipewire.service
+ConditionUser=!_greetd
+
+[Service]
+ExecStart=/usr/lib/kite/shell/kite-headphones run
+Restart=on-failure
+RestartSec=5
+
+# Started through the pipewire.service.wants link this package ships, so
+# there is nothing to enable (and nothing for "disable" to undo).

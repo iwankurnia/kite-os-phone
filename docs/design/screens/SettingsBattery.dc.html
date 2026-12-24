@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS phone: Settings, Battery</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1b1b1b;text-decoration:none}
+.sec{font-size:13px;font-weight:600;color:#4a4a4a;margin:18px 0 8px 6px}
+.card{background:#fff;border:1px solid rgba(0,0,0,.06);border-radius:12px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;min-height:64px;padding:10px 14px 10px 16px;box-sizing:border-box}
+.row+.row{border-top:1px solid rgba(0,0,0,.06)}
+.tx{flex:1;min-width:0}.tt{font-size:15px}.st{font-size:13px;line-height:18px;color:#5d5d5d;margin-top:2px}
+.dd{height:44px;padding:0 10px 0 12px;border:1px solid rgba(0,0,0,.12);border-radius:6px;background:#fbfbfb;font:inherit;font-size:13px;color:#1b1b1b;display:flex;align-items:center;gap:8px;flex:none;white-space:nowrap}
+.dd::after{content:"";width:6px;height:6px;border-right:1.5px solid #1b1b1b;border-bottom:1.5px solid #1b1b1b;transform:translateY(-2px) rotate(45deg);margin-left:2px}
+.sw{width:44px;height:44px;border:none;background:transparent;padding:0;display:flex;align-items:center;justify-content:center;flex:none;cursor:pointer}
+.ck{width:20px;height:20px;border-radius:50%;box-sizing:border-box;flex:none;display:flex;align-items:center;justify-content:center}
+.mo{width:100%;height:48px;border:none;border-top:1px solid rgba(0,0,0,.06);background:transparent;font:inherit;font-size:15px;color:#1b1b1b;display:flex;align-items:center;gap:14px;padding:0 16px;cursor:pointer;text-align:left}
+.v{font-size:13px;color:#4a4a4a;text-align:right;flex:none}
+.go{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 14px 8px 16px;box-sizing:border-box;border-top:1px solid rgba(0,0,0,.06)}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;font-family:Inter,sans-serif;color:#1b1b1b;background:#f3f3f3">
+
+<div style="position:absolute;top:0;left:0;right:0;height:100px;overflow:hidden;z-index:1">
+<img src="/_blob/fb2ad14a7c7b8b96f3214e577dc97019" alt="" style="position:absolute;left:-60px;top:-60px;width:510px;height:964px;object-fit:cover;filter:blur(40px) saturate(1.3)">
+<div style="position:absolute;inset:0;background:rgba(243,243,243,.9)"></div>
+<div style="position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;box-sizing:border-box;font-size:14px;font-weight:600">
+<span>10:24</span>
+<div style="position:absolute;left:50%;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#0b0b0b"></div>
+<div style="display:flex;align-items:center;gap:6px">
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h2v-2H2zM6 13h2V8H6zM10 13h2V5h-2zM14 13h1V2h-1z" fill="#1b1b1b"/></svg>
+<svg width="17" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#1b1b1b" stroke-width="1.7" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#1b1b1b"/></svg>
+<span style="font-weight:500">82%</span>
+</div>
+</div>
+<div style="position:absolute;top:44px;left:6px;right:12px;display:flex;align-items:center">
+<a href="Settings.dc.html" aria-label="Back to Settings" style="width:44px;height:44px;border-radius:8px;display:flex;align-items:center;justify-content:center;flex:none"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M11 3.5L5.5 9l5.5 5.5" fill="none" stroke="#1b1b1b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+<div style="flex:1;min-width:0;padding-left:2px">
+<div style="font-size:12px;color:#4a4a4a">Settings ›</div>
+<h1 style="margin:0;font-size:20px;font-weight:700">Battery</h1>
+</div>
+</div>
+</div>
+
+<div style="position:absolute;top:100px;left:0;right:0;bottom:0;overflow-y:auto;padding:0 12px 44px;box-sizing:border-box">
+
+<div class="card" style="margin-top:8px">
+<div class="row"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="17" height="10" rx="2.5" fill="none" stroke="#1b1b1b" stroke-width="1.6"/><rect x="4" y="9" width="11" height="6" rx="1" fill="#3d6fd6"/><path d="M21.5 10.5v3" stroke="#1b1b1b" stroke-width="1.6" stroke-linecap="round"/></svg><div class="tx"><div class="tt">Battery</div><div class="st">82 %, on battery, about {{left}} left</div></div></div>
+<a href="#" class="go"><div class="tx"><div class="tt">Battery use</div><div class="st">Last 24 hours, app by app. Pausing apps saved about 9 % today (estimate).</div></div><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" style="flex:none"><path d="M4.5 2.5L8 6l-3.5 3.5" fill="none" stroke="#5d5d5d" stroke-width="1.6" stroke-linecap="round"/></svg></a>
+</div>
+
+<div class="sec">Power mode</div>
+<div class="card" role="radiogroup" aria-label="Power mode">
+<div style="padding:14px 16px 14px">
+<div style="font-size:18px;font-weight:700">{{modeTitle}}</div>
+<div class="st" style="margin-top:4px">{{modeLine}}</div>
+</div>
+<button class="mo" role="radio" aria-checked="{{saver.on}}" onClick="{{saver.pick}}"><span class="ck" style="border:2px solid {{saver.ring}}"><span style="width:10px;height:10px;border-radius:50%;background:#3d6fd6;display:{{saver.dot}}"></span></span>Battery saver</button>
+<button class="mo" role="radio" aria-checked="{{balanced.on}}" onClick="{{balanced.pick}}"><span class="ck" style="border:2px solid {{balanced.ring}}"><span style="width:10px;height:10px;border-radius:50%;background:#3d6fd6;display:{{balanced.dot}}"></span></span>Balanced</button>
+<button class="mo" role="radio" aria-checked="{{full.on}}" onClick="{{full.pick}}"><span class="ck" style="border:2px solid {{full.ring}}"><span style="width:10px;height:10px;border-radius:50%;background:#3d6fd6;display:{{full.dot}}"></span></span>Best performance</button>
+</div>
+
+
+<div class="sec">Screen and sleep</div>
+<div class="card">
+<div class="row"><div class="tx"><div class="tt">Screen off on battery</div><div class="st">When nothing is typed or moved</div></div><button class="dd" aria-label="Screen off on battery: 1 minute">1 minute</button></div>
+<div class="row"><div class="tx"><div class="tt">Screen off when plugged in</div></div><button class="dd" aria-label="Screen off when plugged in: 5 minutes">5 minutes</button></div>
+<div class="row"><div class="tx"><div class="tt">Dim the screen on battery</div><div class="st">Just before the screen switches off it dims to 30 %; a touch brings it back</div></div><button class="sw" role="switch" aria-checked="{{dim.on}}" aria-label="Dim the screen on battery" onClick="{{dim.toggle}}"><span style="width:40px;height:22px;border-radius:11px;box-sizing:border-box;border:1.5px solid {{dim.edge}};background:{{dim.bg}};display:flex;align-items:center;padding:0 3px;justify-content:{{dim.side}}"><span style="width:14px;height:14px;border-radius:50%;background:{{dim.knob}}"></span></span></button></div>
+<div class="row"><div class="tx"><div class="tt">Lock the screen after</div><div class="st">After that, your PIN or password opens it</div></div><button class="dd" aria-label="Lock the screen after: 1 minute">1 minute</button></div>
+<a href="#" class="go"><div class="tx"><div class="tt">While the screen is off</div><div class="st">The phone sleeps 5 seconds after the screen goes off. Checks for messages: Normally</div></div><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" style="flex:none"><path d="M4.5 2.5L8 6l-3.5 3.5" fill="none" stroke="#5d5d5d" stroke-width="1.6" stroke-linecap="round"/></svg></a>
+</div>
+
+<div class="sec">Status bar and charging</div>
+<div class="card">
+<div class="row" style="border-top:none"><div class="tx"><div class="tt">Show battery percentage</div><div class="st">Beside the battery icon in the status bar</div></div><button class="sw" role="switch" aria-checked="{{pct.on}}" aria-label="Show battery percentage" onClick="{{pct.toggle}}"><span style="width:40px;height:22px;border-radius:11px;box-sizing:border-box;border:1.5px solid {{pct.edge}};background:{{pct.bg}};display:flex;align-items:center;padding:0 3px;justify-content:{{pct.side}}"><span style="width:14px;height:14px;border-radius:50%;background:{{pct.knob}}"></span></span></button></div>
+<div class="row"><div class="tx"><div class="tt">Stop charging at about 80 %</div><div class="st">The battery wears out more slowly. Switch it off before a day away from the charger.</div></div><button class="sw" role="switch" aria-checked="{{limit.on}}" aria-label="Stop charging at about 80 %" onClick="{{limit.toggle}}"><span style="width:40px;height:22px;border-radius:11px;box-sizing:border-box;border:1.5px solid {{limit.edge}};background:{{limit.bg}};display:flex;align-items:center;padding:0 3px;justify-content:{{limit.side}}"><span style="width:14px;height:14px;border-radius:50%;background:{{limit.knob}}"></span></span></button></div>
+</div>
+
+<div class="sec">Power button</div>
+<div class="card">
+<div class="row" style="flex-wrap:wrap"><div class="tx" style="flex-basis:100%"><div class="tt">When I press the power button</div><div class="st">“Ask me” shows Sleep, Shut down and Restart</div></div><button class="dd" style="flex:1;justify-content:space-between" aria-label="When I press the power button: Lock and switch the screen off">Lock and switch the screen off</button></div>
+<div class="row" style="flex-wrap:wrap"><div class="tx" style="flex-basis:100%"><div class="tt">When I hold it</div><div class="st">Held for 1.5 seconds</div></div><button class="dd" style="flex:1;justify-content:space-between" aria-label="When I hold it: Ask me">Ask me</button></div>
+</div>
+
+<div class="sec">Battery health</div>
+<div class="card">
+<div class="row"><div class="tx"><div class="tt">Health</div><div class="st">Holds 91 % of the charge it held when new</div></div><span class="v" style="display:flex;align-items:center;gap:8px">91 %<span style="padding:2px 8px;border-radius:10px;background:rgba(61,111,214,.14);color:#2c5cd0;font-size:12px;font-weight:600">Good</span></span></div>
+<div class="row"><div class="tx"><div class="tt">Full charge</div><div class="st">A full charge now, against when it was new</div></div><span class="v">4,095 mAh<br>of 4,500 mAh</span></div>
+<div class="row"><div class="tx"><div class="tt">Charge cycles</div><div class="st">A full battery’s worth of charge used, in one go or in parts</div></div><span class="v">214</span></div>
+<div class="row" style="min-height:52px"><div class="tx"><div class="tt">Type</div></div><span class="v">Lithium polymer</span></div>
+</div>
+
+<div class="card" style="margin-top:18px">
+<button onClick="{{what.toggle}}" aria-expanded="{{what.open}}" style="width:100%;min-height:56px;border:none;background:transparent;font:inherit;color:#1b1b1b;display:flex;align-items:center;gap:12px;padding:0 16px;text-align:left;cursor:pointer"><span class="tx"><span class="tt" style="display:block">What the power modes do</span><span class="st" style="display:block">Battery saver and Balanced, spelt out</span></span><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" style="transform:{{what.turn}}"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="#1b1b1b" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+<div style="display:{{what.show}};padding:4px 16px 16px;font-size:13px;line-height:19px;color:#2a2a2a;border-top:1px solid rgba(0,0,0,.06)">
+<div style="font-weight:600;font-size:14px;margin:10px 0 4px">Battery saver</div>
+<div>•  The processor keeps to its slower, thriftier cores where it can and prefers to save energy.</div>
+<div>•  The graphics chip's top speed is lowered; video still plays smoothly.</div>
+<div>•  Wi-Fi and idle devices sleep when not in use.</div>
+<div>•  Bluetooth is switched off when you unplug, if nothing is connected.</div>
+<div>•  Brave's energy saver runs: background tabs and video frame rates are throttled.</div>
+<div>•  The screen switches off and locks sooner when idle.</div>
+<div>•  Apps set to wake now and then check in once an hour instead of every 15 minutes.</div>
+<div style="font-weight:600;font-size:14px;margin:10px 0 4px">Balanced</div>
+<div>Balanced keeps the savings of the devices and the screen and leaves the processor and graphics at full speed. Choose it here; the charger never selects it.</div>
+</div>
+</div>
+</div>
+
+<div style="position:absolute;left:0;right:0;bottom:0;height:44px;background:linear-gradient(to bottom,rgba(243,243,243,0),#f3f3f3 70%);pointer-events:none"></div>
+<div style="position:absolute;bottom:9px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(27,27,27,.55)" aria-hidden="true"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { mode: 'balanced', pct: true, limit: true, dim: true, what: false };
+  }
+  renderVals() {
+    const until = 'Chosen: until you plug in or unplug the charger, or restart.';
+    const text = {
+      saver: ['Battery saver', 'On battery. Everything Battery saver does is in force.', '14 h'],
+      balanced: ['Balanced', until + ' The devices and the screen save power as in Battery saver; the processor and graphics run at full speed.', '9 h 40 min'],
+      full: ['Best performance', until, '6 h 10 min']
+    }[this.state.mode];
+    const mode = (id) => {
+      const on = this.state.mode === id;
+      return { on: on, ring: on ? '#3d6fd6' : '#8a8a8a', dot: on ? 'block' : 'none', pick: () => this.setState({ mode: id }) };
+    };
+    const sw = (id) => {
+      const on = !!this.state[id];
+      return { on: on, bg: on ? '#3d6fd6' : '#ffffff', edge: on ? '#3d6fd6' : '#8a8a8a', knob: on ? '#ffffff' : '#5d5d5d',
+        side: on ? 'flex-end' : 'flex-start', toggle: () => this.setState({ [id]: !on }) };
+    };
+    const open = this.state.what;
+    return {
+      modeTitle: text[0], modeLine: text[1], left: text[2],
+      saver: mode('saver'), balanced: mode('balanced'), full: mode('full'),
+      pct: sw('pct'), limit: sw('limit'), dim: sw('dim'),
+      what: { open: open, show: open ? 'block' : 'none', turn: open ? 'rotate(180deg)' : 'none', toggle: () => this.setState({ what: !open }) }
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+Description: A screen unplugged behind the lock screen does not end the session
+ When a screen went while the session was locked, the plugin forgot its lock
+ surface but left the surface's node in the scene and its listener on the
+ surface. The lock screen hears of the unplugged screen a moment later; if it
+ drew once more before that, the listener used the output that was freed. Now
+ both go with the screen, as they do when the lock screen takes its surface
+ away itself. The other screens' lock surfaces are not touched, and a screen
+ that comes back gets a new one.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-24
+
+--- a/plugins/protocols/session-lock.cpp
++++ b/plugins/protocols/session-lock.cpp
+@@ -327,6 +327,14 @@
+         void handle_output_removed(wf::output_t *output)
+         {
+             output->disconnect(&output_changed);
++            auto it = output_states.find(output);
++            if ((it != output_states.end()) && it->second->surface_node)
++            {
++                /* Its node and its commit listener go with the output: the client may commit once more before it
++                 * hears that the output is gone. */
++                it->second->surface_node->destroy();
++            }
++
+             output_states.erase(output);
+         }
+ 

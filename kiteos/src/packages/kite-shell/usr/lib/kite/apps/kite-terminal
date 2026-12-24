@@ -1,0 +1,606 @@
+#!/usr/bin/python3
+"""KiteOS Terminal: tabs, find, zoom, copy and paste, on VTE.
+
+    kite-terminal [--working-directory DIR] [--hold] [-T TITLE] [-e CMD ARGS...]
+"""
+import os
+import shlex
+import warnings
+import sys
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+
+from kiteapps import common, termargs  # noqa: E402
+
+APP_ID = "org.kiteos.Terminal"
+DROP_URIS, DROP_TEXT = 1, 2        # target info: files or text dropped on a terminal
+
+
+def _after_command(args):
+    """True when -h comes after -e/-x, so it belongs to the command."""
+    for i, a in enumerate(args):
+        if a in ("-e", "-x", "--command"):
+            return any(b in ("-h", "--help") for b in args[i + 1:])
+    return False
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]) and not _after_command(argv[1:]):
+        termargs.build_parser().print_help()
+        return 0
+    try:
+        termargs.parse_args(argv[1:])
+    except ValueError as e:
+        sys.stderr.write("kite-terminal: %s\n" % e)
+        return 2
+
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("Vte", "2.91")
+    from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte
+
+    common.use_toolkit()
+    import kiteui
+    import kitetabs
+
+    kiteui.init("kite-terminal", extra_css=common.APPS_CSS)
+    GLib.set_application_name("Terminal")
+    Gtk.Window.set_default_icon_name("kite-terminal")
+
+    URL_RE = r"(https?|ftp)://[^\s<>\"'`]+[^\s<>\"'`.,;:!?)\]]"
+    PCRE2_MULTILINE = 0x00000400
+    PCRE2_CASELESS = 0x00000008
+
+    state = {"prefs": termargs.load_prefs(), "windows": []}
+
+    def font_desc():
+        return Pango.FontDescription("JetBrains Mono, Monospace %d" % state["prefs"]["font_size"])
+
+    def rgba(s):
+        c = Gdk.RGBA()
+        c.parse(s)
+        return c
+
+    def apply_palette(term):
+        p = termargs.PALETTE_COLOURS[state["prefs"]["palette"]]
+        term.set_colors(rgba(p["fg"]), rgba(p["bg"]), [rgba(c) for c in p["colours"]])
+        term.set_color_cursor(rgba(p["cursor"]))
+
+    class ShrinkEntry(Gtk.SearchEntry):
+        """A search field NATURAL px wide where there is room that gives way
+        down to a few characters in a narrow window (kiteui.SMALLEST)."""
+
+        def __init__(self, placeholder, natural):
+            super().__init__(placeholder_text=placeholder)
+            self.natural = natural
+            kiteui.add_class(self, "kite-pill")
+            self.set_valign(Gtk.Align.CENTER)
+            self.set_width_chars(6)
+
+        def do_get_preferred_width(self):
+            smallest, natural = Gtk.SearchEntry.do_get_preferred_width(self)
+            return smallest, max(natural, self.natural)
+
+    class Tab(Gtk.Box):
+        """One terminal with its own find bar."""
+
+        def __init__(self, win, cwd, command, title=None):
+            super().__init__(orientation=Gtk.Orientation.VERTICAL)
+            self.win = win
+            self.id = kitetabs.new_id()
+            self.pid = None
+            self.fixed_title = title
+            self.term = term = Vte.Terminal()
+            term.set_scrollback_lines(10000)
+            term.set_audible_bell(False)
+            term.set_allow_hyperlink(True)
+            term.set_mouse_autohide(True)
+            term.set_scroll_on_output(False)
+            term.set_scroll_on_keystroke(True)
+            term.set_cursor_blink_mode(Vte.CursorBlinkMode.OFF)   # no idle wake-ups
+            term.set_font(font_desc())
+            apply_palette(term)
+            regex = Vte.Regex.new_for_match(URL_RE, -1, PCRE2_MULTILINE)
+            self.url_tag = term.match_add_regex(regex, 0)
+            term.match_set_cursor_name(self.url_tag, "pointer")
+            term.connect("child-exited", self._child_exited)
+            # self.win, not win: a tab can move to another window
+            term.connect("window-title-changed", lambda *_: self.win.tab_title_changed(self))
+            term.connect("button-press-event", self._button)
+            # Files dropped here are typed in as their paths, quoted for the
+            # shell (as Windows Terminal does); text dragged here is pasted.
+            term.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
+            targets = Gtk.TargetList.new([])
+            targets.add_uri_targets(DROP_URIS)
+            targets.add_text_targets(DROP_TEXT)
+            term.drag_dest_set_target_list(targets)
+            term.connect("drag-data-received", self._dropped)
+            scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+            kiteui.add_class(scroller, "kite-term-scroll")
+            scroller.add(term)
+            self.pack_start(scroller, True, True, 0)
+            self._build_find()
+            self.show_all()
+            env = ["%s=%s" % kv for kv in os.environ.items() if kv[0] not in ("TERM", "COLORTERM")]
+            env.append("COLORTERM=truecolor")
+            argv = command or [termargs.user_shell()]
+            term.spawn_async(Vte.PtyFlags.DEFAULT, cwd or os.path.expanduser("~"), argv, env,
+                             GLib.SpawnFlags.SEARCH_PATH, None, None, -1, None, self._spawned)
+
+        def _dropped(self, term, ctx, _x, _y, data, info, time):
+            if info == DROP_URIS:
+                paths = [Gio.File.new_for_uri(u).get_path() or u for u in data.get_uris() or []]
+                text = " ".join(shlex.quote(p) for p in paths) + " " if paths else ""
+            else:
+                text = data.get_text() or ""
+            Gtk.drag_finish(ctx, bool(text), False, time)
+            if text:
+                term.paste_text(text)
+                self.win.present()
+                term.grab_focus()
+
+        def _spawned(self, term, pid, error):
+            if error is not None:
+                term.feed(("Could not start the command: %s\r\n" % error.message).encode())
+                return
+            self.pid = pid
+
+        def _child_exited(self, _term, _status):
+            self.win.close_tab(self, ask=False)
+
+        def title(self):
+            t = self.fixed_title or self.term.get_window_title()
+            return t or os.path.basename(termargs.user_shell())
+
+        def tab_title(self):
+            return self.fixed_title or termargs.tab_title(self.title())
+
+        def running(self):
+            """True when something other than the shell runs in the foreground."""
+            pty = self.term.get_pty()
+            if self.pid is None or pty is None:
+                return False
+            try:
+                return os.tcgetpgrp(pty.get_fd()) != self.pid
+            except OSError:
+                return False
+
+        def cwd(self):
+            try:
+                return os.readlink("/proc/%d/cwd" % self.pid)
+            except (OSError, TypeError):
+                return None
+
+        def _button(self, term, event):
+            if event.type != Gdk.EventType.BUTTON_PRESS:
+                return False
+            if event.button == 1 and event.state & Gdk.ModifierType.CONTROL_MASK:
+                url, tag = term.match_check_event(event)
+                if url and tag == self.url_tag:
+                    try:
+                        Gio.AppInfo.launch_default_for_uri(url, None)
+                    except GLib.Error as e:
+                        print("kite-terminal: %s" % e.message)
+                    return True
+            if event.button == 3:
+                self.win.context_menu(self, event)
+                return True
+            return False
+
+        # ---- find ----
+        def _build_find(self):
+            bar = Gtk.Box(spacing=8)
+            kiteui.add_class(bar, "kite-find-bar")
+            self.find_bar = bar
+            self.find_entry = ShrinkEntry("Find in the terminal", 260)
+            self.find_entry.connect("search-changed", lambda *_: self.find(True))
+            self.find_entry.connect("activate", lambda *_: self.find(True))
+            self.find_entry.connect("stop-search", lambda *_: self.hide_find())
+            prev = kiteui.round_button("go-up-symbolic", "Previous match", compact=True)
+            nxt = kiteui.round_button("go-down-symbolic", "Next match", compact=True)
+            close = kiteui.round_button("window-close-symbolic", "Close find", compact=True)
+            prev.connect("clicked", lambda *_: self.find(False))
+            nxt.connect("clicked", lambda *_: self.find(True))
+            close.connect("clicked", lambda *_: self.hide_find())
+            bar.pack_start(self.find_entry, False, False, 0)
+            bar.pack_start(prev, False, False, 0)
+            bar.pack_start(nxt, False, False, 0)
+            bar.pack_end(close, False, False, 0)
+            bar.show_all()
+            bar.set_no_show_all(True)
+            bar.hide()
+            self.pack_end(bar, False, False, 0)
+
+        def show_find(self):
+            self.find_bar.show()
+            if self.term.get_has_selection():
+                sel = self.term.get_text_selected(Vte.Format.TEXT)
+                if sel and "\n" not in sel:
+                    self.find_entry.set_text(sel)
+            self.find_entry.grab_focus()
+            self.find_entry.select_region(0, -1)
+
+        def hide_find(self):
+            self.term.search_set_regex(None, 0)
+            self.term.grab_focus()
+
+        def find(self, forward):
+            text = self.find_entry.get_text()
+            if not text:
+                self.term.search_set_regex(None, 0)
+                return
+            regex = Vte.Regex.new_for_search(GLib.regex_escape_string(text, -1), -1,
+                                             PCRE2_MULTILINE | PCRE2_CASELESS)
+            self.term.search_set_regex(regex, 0)
+            self.term.search_set_wrap_around(True)
+            if forward:
+                self.term.search_find_next()
+            else:
+                self.term.search_find_previous()
+
+    class TermWindow(kiteui.Window):
+        def __init__(self, app, opts):
+            super().__init__(application=app, title="Terminal", default_size=(860, 520))
+            self.set_icon_name("kite-terminal")
+            self.scale = 1.0
+            self.opts = opts
+            # Tabs in the title bar, as Files and Text Editor have them
+            # (kiteui.TitleTabs); the chosen tab is the terminal's own
+            # background colour and runs into it, as in Windows Terminal.
+            self.model = kitetabs.TabList()
+            self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE)
+            self.add(self.pages)
+            self.strip = kiteui.TitleTabs(new_tooltip="New tab (Ctrl+Shift+T)",
+                                          close_tooltip="Close tab (Ctrl+Shift+W)")
+            self.strip.on_select = lambda tab: self.select_tab(tab)
+            self.strip.on_close = lambda tab: self.close_tab(tab)
+            self.strip.on_new = lambda: self.new_tab()
+            self.strip.on_reorder = self._tab_reordered
+            self.strip.on_take = self._tab_taken
+            self.strip.on_tear_out = self._tab_torn_out
+            self.strip.on_menu = self._tab_menu
+            self.menu_button = Gtk.MenuButton()
+            self.menu_button.add(kiteui.icon_image("open-menu-symbolic"))
+            kiteui.add_class(self.menu_button, "kite-round", "flat")
+            self.menu_button.set_tooltip_text("Preferences")
+            self.menu_button.set_margin_start(6)
+            self.menu_button.set_popover(self._build_prefs())
+            self.menu_button.get_popover().connect("closed", self._prefs_closed)
+            # The button follows the tabs in the title bar. In a narrow window
+            # (kiteui.SMALLEST) the tabs and the caption buttons fill the bar:
+            # it gives way (a Squeezer, in with the tabs so that no gap or
+            # separator is left for it) and the same settings open from the
+            # terminal's right-click menu.
+            tabs_and_menu = Gtk.Box()
+            tabs_and_menu.pack_start(self.strip, True, True, 0)
+            tabs_and_menu.pack_start(kiteui.Squeezer(self.menu_button, Gtk.Box()), False, False, 0)
+            self.set_title_tabs(tabs_and_menu)
+            self.apply_layer()
+            self.connect("key-press-event", self._key)
+
+            for name, func in (("new-tab", lambda *_: self.new_tab()),
+                               ("close-tab", lambda *_: self.close_tab(self.current())),
+                               ("copy", lambda *_: self.copy()),
+                               ("paste", lambda *_: self.paste()),
+                               ("find", lambda *_: self.current().show_find()),
+                               ("select-all", lambda *_: self.current().term.select_all()),
+                               ("zoom-in", lambda *_: self.zoom(1.1)),
+                               ("zoom-out", lambda *_: self.zoom(1 / 1.1)),
+                               ("zoom-reset", lambda *_: self.zoom(None)),
+                               ("next-tab", lambda *_: self.step_tab(1)),
+                               ("prev-tab", lambda *_: self.step_tab(-1))):
+                action = Gio.SimpleAction.new(name, None)
+                action.connect("activate", func)
+                self.add_action(action)
+            self.connect("delete-event", self._delete)
+            self.connect("destroy", lambda *_: state["windows"].remove(self) if self in state["windows"] else None)
+            state["windows"].append(self)
+
+        # ---- prefs popover ----
+        def _build_prefs(self):
+            pop = Gtk.Popover()
+            kiteui.add_class(pop, "kite-menu")
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            box.set_border_width(12)
+            box.pack_start(kiteui.section_label("Text size"), False, False, 0)
+            row = Gtk.Box(spacing=8)
+            minus = kiteui.round_button("list-remove-symbolic", "Smaller", flat=False)
+            plus = kiteui.round_button("list-add-symbolic", "Larger", flat=False)
+            self.size_label = kiteui.label("", xalign=0.5)
+            self.size_label.set_size_request(60, -1)
+            minus.connect("clicked", lambda *_: self.set_font_size(state["prefs"]["font_size"] - 1))
+            plus.connect("clicked", lambda *_: self.set_font_size(state["prefs"]["font_size"] + 1))
+            row.pack_start(minus, False, False, 0)
+            row.pack_start(self.size_label, True, True, 0)
+            row.pack_start(plus, False, False, 0)
+            box.pack_start(row, False, False, 0)
+            box.pack_start(kiteui.section_label("Colours"), False, False, 0)
+            self.palette_group = kiteui.pill_group([("dark", "Dark"), ("light", "Light")], self.set_palette,
+                                                   active=state["prefs"]["palette"])
+            box.pack_start(self.palette_group, False, False, 0)
+            box.show_all()
+            pop.add(box)
+            pop.connect("show", lambda *_: self.size_label.set_text("%d pt" % state["prefs"]["font_size"]))
+            return pop
+
+        def prefs_shown(self):
+            """The Preferences button is in the title bar (not squeezed out)."""
+            return self.menu_button.get_mapped() and self.menu_button.get_child_visible()
+
+        def show_prefs(self, widget=None, x=0, y=0):
+            """Text size and colours: from the title-bar button, or pointing
+            at X, Y in WIDGET (the right-click spot) when the button gave way."""
+            if widget is None or self.prefs_shown():
+                self.menu_button.set_active(True)
+                return
+            pop = self.menu_button.get_popover()
+            spot = Gdk.Rectangle()
+            spot.x, spot.y, spot.width, spot.height = int(x), int(y), 1, 1
+            pop.set_relative_to(widget)
+            pop.set_pointing_to(spot)
+            pop.popup()
+
+        def _prefs_closed(self, pop):
+            # back on the title-bar button, pointing at the whole of it
+            if pop.get_relative_to() is not self.menu_button:
+                pop.set_relative_to(self.menu_button)
+                whole = Gdk.Rectangle()
+                whole.width = self.menu_button.get_preferred_width()[1]
+                whole.height = self.menu_button.get_preferred_height()[1]
+                pop.set_pointing_to(whole)
+
+        def set_font_size(self, n):
+            state["prefs"]["font_size"] = termargs.clamp_size(n)
+            self.size_label.set_text("%d pt" % state["prefs"]["font_size"])
+            termargs.save_prefs(state["prefs"])
+            for w in state["windows"]:
+                w.each_term(lambda t: t.set_font(font_desc()))
+
+        def set_palette(self, name):
+            state["prefs"]["palette"] = name
+            termargs.save_prefs(state["prefs"])
+            for w in state["windows"]:
+                w.each_term(apply_palette)
+                w.apply_layer()
+                if w.palette_group.get_active_id() != name:
+                    w.palette_group.set_active_id(name)
+
+        # ---- tabs ----
+        def apply_layer(self):
+            p = termargs.PALETTE_COLOURS[state["prefs"]["palette"]]
+            self.strip.set_layer(p["bg"], p["fg"])
+
+        def tabs(self):
+            return list(self.model)
+
+        def each_term(self, func):
+            for t in self.tabs():
+                func(t.term)
+
+        def current(self):
+            return self.model.active
+
+        def new_tab(self, cwd=None, command=None, title=None):
+            if cwd is None:
+                cur = self.current()
+                cwd = (cur.cwd() if cur else None) or self.opts.get("working_directory")
+            tab = Tab(self, cwd, command, title)
+            tab.term.set_font_scale(self.scale)
+            self.pages.add(tab)
+            self.model.add(tab)
+            self.show_current()
+            return tab
+
+        def sync_strip(self):
+            self.strip.sync(self.model, lambda t: t.tab_title(), lambda _t: "utilities-terminal-symbolic",
+                            tooltip_of=lambda t: t.title())
+
+        def show_current(self):
+            tab = self.current()
+            if tab is None:
+                return
+            self.pages.set_visible_child(tab)
+            self.set_title(tab.title())
+            self.sync_strip()
+            GLib.idle_add(tab.term.grab_focus)
+
+        def select_tab(self, tab):
+            if tab is not None and tab is not self.current():
+                self.model.select(self.model.index(tab))
+                self.show_current()
+
+        def tab_title_changed(self, tab):
+            if tab in self.model.tabs:
+                self.sync_strip()
+                if tab is self.current():
+                    self.set_title(tab.title())
+
+        def step_tab(self, d):
+            if len(self.model) > 1:
+                self.model.select_next(d)
+                self.show_current()
+
+        def _tab_reordered(self, tab_id, onto):
+            tab = self.model.find(tab_id)
+            if tab is not None and onto in self.model.tabs:
+                self.model.move(self.model.index(tab), self.model.index(onto))
+                self.sync_strip()
+
+        # ---- tabs between windows (as Windows Terminal): the terminal and
+        # what runs in it move with the tab ----
+        def _give(self, tab):
+            self.model.close(self.model.index(tab))
+            self.pages.remove(tab)
+            if not len(self.model):
+                self.destroy()
+            else:
+                self.show_current()
+
+        def _adopt(self, tab, onto=None):
+            tab.win = self
+            tab.term.set_font_scale(self.scale)
+            self.pages.add(tab)
+            self.model.add(tab)
+            if onto is not None and onto in self.model.tabs:
+                self.model.move(self.model.index(tab), self.model.index(onto))
+            self.show_current()
+
+        def _tab_taken(self, src_strip, tab_id, onto):
+            src = src_strip.get_toplevel()
+            tab = src.model.find(tab_id) if isinstance(src, TermWindow) and src is not self else None
+            if tab is None:
+                return
+            src._give(tab)
+            self._adopt(tab, onto)
+            self.present()
+
+        def _tab_torn_out(self, tab):
+            if tab not in self.model.tabs or len(self.model) < 2:
+                return
+            self._give(tab)
+            win = TermWindow(self.get_application(), dict(self.opts, command=None, title=None))
+            win._adopt(tab)
+            win.show_all()
+            win.present()
+
+        def _tab_menu(self, tab, event):
+            others = [t for t in self.model if t is not tab]
+            self.strip.popup_menu(event, [("New tab", self.new_tab, True), None,
+                                          ("Close tab", lambda: self.close_tab(tab), True),
+                                          ("Close other tabs", lambda: [self.close_tab(t) for t in others],
+                                           bool(others))])
+
+        def _key(self, _w, event):
+            what = kiteui.tab_key(event, terminal=True)
+            if what is None:
+                return False
+            if what[0] == "new":
+                self.new_tab()
+            elif what[0] == "close":
+                self.close_tab(self.current())
+            elif what[0] == "step":
+                self.step_tab(what[1])
+            elif what[0] == "number" and self.model.select_number(what[1]) is not None:
+                self.show_current()
+            return True
+
+        def close_tab(self, tab, ask=True):
+            if tab is None or tab not in self.model.tabs:
+                return
+            if ask and tab.running():
+                if not kiteui.confirm(self, "Close this tab?",
+                                      "A program is still running in it. Closing the tab will stop it.",
+                                      ok="Close tab", destructive=True):
+                    return
+            self.model.close(self.model.index(tab))
+            self.pages.remove(tab)
+            tab.destroy()
+            if not len(self.model):
+                self.destroy()
+                return
+            self.show_current()
+
+        def _delete(self, *_):
+            if any(t.running() for t in self.tabs()):
+                return not kiteui.confirm(self, "Close this window?",
+                                          "A program is still running. Closing the window will stop it.",
+                                          ok="Close window", destructive=True)
+            return False
+
+        # ---- clipboard, zoom, menu ----
+        def copy(self):
+            t = self.current().term
+            if t.get_has_selection():
+                t.copy_clipboard_format(Vte.Format.TEXT)
+
+        def paste(self):
+            self.current().term.paste_clipboard()
+
+        def zoom(self, factor):
+            self.scale = 1.0 if factor is None else max(0.4, min(4.0, self.scale * factor))
+            self.each_term(lambda t: t.set_font_scale(self.scale))
+
+        def context_menu(self, tab, event):
+            # The items call the window directly instead of naming "win.*"
+            # actions: a popup menu is not inside the window, so it never found
+            # those actions and every item stayed greyed out; and an action
+            # name would also override "Copy" being greyed with no selection.
+            menu = Gtk.Menu()
+            menu.attach_to_widget(tab.term, None)
+            x, y = event.x, event.y
+            for text, func, enabled in (("Copy", self.copy, tab.term.get_has_selection()),
+                                        ("Paste", self.paste, True),
+                                        ("Select all", tab.term.select_all, True),
+                                        ("Find…", tab.show_find, True),
+                                        (None, None, True),
+                                        ("New tab", self.new_tab, True),
+                                        ("Text size and colours…",
+                                         lambda: self.show_prefs(tab.term, x, y), True)):
+                if text is None:
+                    menu.append(Gtk.SeparatorMenuItem())
+                    continue
+                item = Gtk.MenuItem(label=text)
+                item.connect("activate", lambda _i, f=func: f())
+                item.set_sensitive(enabled)
+                menu.append(item)
+            menu.connect("selection-done", lambda m: GLib.idle_add(m.destroy))
+            menu.show_all()
+            menu.popup_at_pointer(event)
+
+    class App(Gtk.Application):
+        def __init__(self):
+            super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+
+        def do_startup(self):
+            Gtk.Application.do_startup(self)
+            for action, keys in (("win.new-tab", ["<Primary><Shift>t"]),
+                                 ("win.close-tab", ["<Primary><Shift>w"]),
+                                 ("win.copy", ["<Primary><Shift>c"]),
+                                 ("win.paste", ["<Primary><Shift>v"]),
+                                 ("win.find", ["<Primary><Shift>f"]),
+                                 ("win.zoom-in", ["<Primary>plus", "<Primary>equal", "<Primary>KP_Add"]),
+                                 ("win.zoom-out", ["<Primary>minus", "<Primary>KP_Subtract"]),
+                                 ("win.zoom-reset", ["<Primary>0", "<Primary>KP_0"]),
+                                 ("win.next-tab", ["<Primary>Page_Down"]),
+                                 ("win.prev-tab", ["<Primary>Page_Up"]),
+                                 ("app.new-window", ["<Primary><Shift>n"])):
+                self.set_accels_for_action(action, keys)
+            new = Gio.SimpleAction.new("new-window", None)
+            new.connect("activate", self._new_window)
+            self.add_action(new)
+
+        def _new_window(self, *_):
+            win = self.get_active_window()
+            cwd = win.current().cwd() if win and win.current() else None
+            self.open_window({"working_directory": cwd, "hold": False, "title": None, "command": None})
+
+        def open_window(self, opts):
+            win = TermWindow(self, opts)
+            command = opts.get("command")
+            if command and opts.get("hold"):
+                command = termargs.hold_command(command)
+            win.new_tab(cwd=opts.get("working_directory"), command=command, title=opts.get("title"))
+            win.show_all()
+            win.present()
+
+        def do_command_line(self, cl):
+            try:
+                opts = termargs.parse_args(cl.get_arguments()[1:])
+            except ValueError as e:
+                cl.printerr("kite-terminal: %s\n" % e)
+                return 2
+            if not opts["working_directory"]:
+                opts["working_directory"] = cl.get_cwd()
+            self.open_window(opts)
+            return 0
+
+    app = App()
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, lambda: (app.quit(), False)[1])
+    return app.run(argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

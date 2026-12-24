@@ -1,0 +1,20 @@
+#!/bin/sh
+# The USB stick's boot menu (live/config/bootloaders/grub-pc/grub.cfg, one
+# file for the UEFI and the BIOS GRUB): check that the ISO carries it as
+# KiteOS wants it, and stop the build otherwise. Its entries are written
+# there directly (Try KiteOS, Install KiteOS, Try KiteOS (safe graphics),
+# Utilities...), so nothing is renamed here any more.
+set -e
+f=boot/grub/grub.cfg
+fail() { echo "kite: boot menu: $*" >&2; exit 1; }
+[ -f "$f" ] || fail "$f is missing"
+for entry in "Try KiteOS" "Install KiteOS" "Try KiteOS (safe graphics)"; do
+    grep -qF "menuentry \"$entry\"" "$f" || fail "no \"$entry\" entry"
+done
+# Install KiteOS starts the installer: kite.install on its kernel line.
+awk '/^menuentry "Install KiteOS"/,/^}/' "$f" | grep -qE '^[[:space:]]*linux[[:space:]].* kite\.install$' ||
+    fail "\"Install KiteOS\" has no kite.install on its kernel line"
+# Every name live-build was to fill in is filled in (GRUB would stop at one).
+if grep -nE '@[A-Z_]+@' "$f" >&2; then
+    fail "names left unfilled (above)"
+fi

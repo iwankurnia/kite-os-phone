@@ -1,0 +1,4 @@
+# KiteOS: the signed-in user may read switches (the tablet-mode switch of a
+# detachable, the lid), so that the shell hears SW_TABLET_MODE as an event
+# (kiteshell/tablet.py). A switch carries no typing; it only says "on" or "off".
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_SWITCH}=="1", TAG+="uaccess"

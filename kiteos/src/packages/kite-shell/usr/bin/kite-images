@@ -1,0 +1,4 @@
+#!/bin/sh
+# The Image Viewer became Preview (2.x): the old name is kept for scripts,
+# pinned launchers and muscle memory.
+exec /usr/lib/kite/apps/kite-preview "$@"

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Calculator
+GenericName=Calculator
+Comment=Work out sums
+Exec=kite-calc
+Icon=kite-calc
+Terminal=false
+StartupNotify=true
+StartupWMClass=kite-calc
+Categories=Utility;Calculator;
+Keywords=maths;sum;arithmetic;

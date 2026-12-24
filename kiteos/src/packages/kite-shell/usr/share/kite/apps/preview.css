@@ -1,0 +1,120 @@
+/* KiteOS Preview (kite-preview). Shapes and steps as kite-ui.css: the
+ * title bar is the toolkit's (36 px, its buttons 28 px); the markup and find
+ * bars under it use compact 32 px buttons with 4 px corners (the tool group a
+ * segmented control of 28 px ones), sidebar thumbnails 6 px, the Inspector's
+ * cards 8 px. Every colour is a theme or kite_* name, so dark mode turns
+ * it dark by itself; a PDF page stays white in every mode, and the
+ * slideshow is black. */
+
+/* The bars under the title bar: one job per row, no lines; a change of
+ * background separates them from the page. */
+.kite-preview-toolbar, .kite-preview-findbar {
+    padding: 4px 10px;
+    background-color: @theme_bg_color;
+    border-bottom: 1px solid @kite_line;
+}
+.kite-preview-toolbar button.kite-round, .kite-preview-findbar button.kite-round {
+    min-height: 32px;
+    min-width: 32px;
+    border-radius: 4px;
+    background-color: transparent;
+}
+.kite-preview-toolbar button.kite-round:hover, .kite-preview-findbar button.kite-round:hover {
+    background-color: @kite_fill_hover;
+}
+.kite-preview-toolbar button.kite-round.danger:hover { background-color: alpha(@kite_danger, 0.16); color: @kite_danger_text; }
+.kite-preview-toolbar .kite-pill-group.kite-preview-tools > button {
+    min-height: 28px;
+    min-width: 34px;
+    padding: 0;
+    border-radius: 4px;
+}
+.kite-preview-toolbar .kite-pill-group.kite-preview-tools { padding: 2px; border-radius: 6px; }
+/* the tools take the keyboard (Tab to the group, arrows along it): the ring
+ * sits inside the button, so the group's edge cannot clip it */
+.kite-preview-toolbar .kite-pill-group.kite-preview-tools > button:focus {
+    outline-offset: -2px;
+    -gtk-outline-radius: 3px;
+}
+separator.kite-preview-sep { min-width: 1px; margin: 8px 0; background-color: @kite_line; }
+.kite-preview-findbar label.kite-muted { font-feature-settings: "tnum"; }
+
+/* The zoom group in the title bar: −, the zoom, + as one quiet group. */
+.kite-preview-zoom button.kite-round { min-width: 28px; }
+button.kite-preview-zoom-label {
+    min-height: 28px;
+    min-width: 56px;
+    padding: 0 6px;
+    border-radius: 4px;
+    font-feature-settings: "tnum";
+    font-size: 9pt;
+    background-image: none;
+    background-color: transparent;
+    box-shadow: none;
+    border: none;
+}
+button.kite-preview-zoom-label:hover { background-color: @kite_fill_hover; }
+/* The zoom is information, drawn in the colour of the bar's own words: it
+ * takes whatever the title bar has (dark words on a light bar, light ones on
+ * the dark bar of the mixed mode), never a fixed colour (audit 4). */
+button.kite-preview-zoom-label label { color: inherit; }
+button.kite-preview-zoom-label:disabled { opacity: 0.45; }
+
+/* Picture and page area: the page colour; pages are drawn on it. */
+.kite-preview-canvas { background-color: @kite_page; }
+.kite-preview-slideshow .kite-preview-canvas,
+.kite-preview-slideshow .kite-canvas { background-color: #000000; }
+
+/* Sidebar: thumbnails on the theme's background, the chosen one in the
+ * accent's soft tint (no marker bar), page numbers small and muted. */
+.kite-preview-sidebar {
+    background-color: @theme_bg_color;
+    border-right: 1px solid @kite_line;
+}
+iconview.kite-preview-thumbs { background-color: transparent; font-size: 8.5pt; color: @kite_muted; }
+iconview.kite-preview-thumbs.view:hover { background-color: @kite_fill_hover; border-radius: 6px; }
+iconview.kite-preview-thumbs.view:selected,
+iconview.kite-preview-thumbs.view:selected:focus {
+    background-color: @kite_accent_soft;
+    color: @theme_fg_color;
+    border-radius: 6px;
+}
+
+/* Inspector: a column of cards on the theme's background. */
+.kite-preview-inspector {
+    background-color: @theme_bg_color;
+    border-left: 1px solid @kite_line;
+}
+
+/* The rows of the More and zoom menus: icon, words, and the key at the right. */
+button.kite-preview-menu-row { min-width: 220px; }
+button.kite-preview-menu-row label.kite-menu-key { font-size: 9pt; margin-left: 24px; }
+
+/* Colour swatches in the colour menu. */
+button.kite-preview-swatch { min-width: 30px; min-height: 30px; border-radius: 4px; }
+button.kite-preview-swatch.chosen { background-color: @kite_fill_active; box-shadow: inset 0 0 0 2px @kite_accent; }
+
+/* The short notes ("Paused", "Text copied") float over the page or picture,
+ * so they are a solid dark pill with white words whatever is under them. */
+label.kite-preview-toast {
+    background-color: rgba(28, 28, 30, 0.88);
+    color: #ffffff;
+    border-radius: 999px;
+    padding: 6px 16px;
+    font-weight: 600;
+}
+
+/* Full screen: the bar that stands in for the title bar (GTK 3 does not
+ * lay out a full-screen window's own), in the title bar's colours. */
+.kite-preview-fsbar {
+    background-color: @theme_bg_color;
+    border-bottom: 1px solid @kite_line;
+    padding: 4px 8px;
+    min-height: 28px;
+}
+label.kite-preview-fsbar-title { font-weight: 600; }
+
+/* A narrow window: the sidebar and the Inspector slide over the page rather
+ * than sit beside it, with a shadow at their inner edge (small windows). */
+.kite-preview-sidebar.kite-preview-over { box-shadow: 4px 0 12px alpha(black, 0.18); }
+.kite-preview-inspector.kite-preview-over { box-shadow: -4px 0 12px alpha(black, 0.18); }

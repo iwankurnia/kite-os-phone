@@ -1,0 +1,13 @@
+#!/bin/sh
+# kite-wifi-channels removed: KiteOS's copy of the Wi-Fi driver goes from
+# every kernel; the kernel's own driver is used from the next restart (or
+# the next time the driver loads).
+set -e
+case "$1" in
+    remove|deconfigure)
+        for v in $(dkms status -m kite-iwlwifi 2>/dev/null | sed -n 's#^[^/]*/\([^,:]*\)[,:].*#\1#p' | sort -u); do
+            dkms remove -m kite-iwlwifi -v "$v" --all >/dev/null 2>&1 || true
+        done
+        ;;
+esac
+exit 0

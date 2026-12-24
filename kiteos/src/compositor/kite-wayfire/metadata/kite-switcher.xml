@@ -1,0 +1,59 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-switcher">
+		<_short>KiteOS Alt+Tab</_short>
+		<_long>Alt+Tab as in Windows 11: one card (light, or dark in dark and mixed mode) with live previews of the windows, the chosen one framed in the accent colour. Use in place of switcher.</_long>
+		<category>Desktop</category>
+		<option name="next" type="key">
+			<_short>Next window</_short>
+			<_long>Opens the card on the previous window, or moves to the next one.</_long>
+			<default>&lt;alt&gt; KEY_TAB</default>
+		</option>
+		<option name="prev" type="key">
+			<_short>Previous window</_short>
+			<_long>Opens the card on the least recently used window, or moves back one.</_long>
+			<default>&lt;alt&gt; &lt;shift&gt; KEY_TAB</default>
+		</option>
+		<option name="accent_color" type="color">
+			<_short>Accent colour</_short>
+			<_long>The frame round the chosen window.</_long>
+			<default>#1A73E8FF</default>
+		</option>
+		<option name="card_color" type="color">
+			<_short>Card colour</_short>
+			<_long>The card behind the previews. Opaque: there is no blur, so a see-through card lets the titles of the windows behind it show.</_long>
+			<default>#F3F3F3FF</default>
+		</option>
+		<option name="text_color" type="color">
+			<_short>Title colour</_short>
+			<_long>The windows' titles.</_long>
+			<default>#1B1B1BFF</default>
+		</option>
+		<option name="font" type="string">
+			<_short>Title font</_short>
+			<_long>The font of the titles, as Pango writes it (family and size in points).</_long>
+			<default>Inter 10</default>
+		</option>
+		<option name="preview_max_width" type="int">
+			<_short>Largest preview width</_short>
+			<_long>Previews keep their window's shape inside this width and the height below; they shrink when the screen is too small for them.</_long>
+			<default>220</default>
+			<min>80</min>
+			<max>640</max>
+		</option>
+		<option name="preview_max_height" type="int">
+			<_short>Largest preview height</_short>
+			<_long>See the width.</_long>
+			<default>150</default>
+			<min>60</min>
+			<max>480</max>
+		</option>
+		<option name="show_delay" type="int">
+			<_short>Delay before the card shows</_short>
+			<_long>Milliseconds. Alt+Tab let go sooner than this switches to the previous window without showing the card.</_long>
+			<default>150</default>
+			<min>0</min>
+			<max>1000</max>
+		</option>
+	</plugin>
+</wayfire>

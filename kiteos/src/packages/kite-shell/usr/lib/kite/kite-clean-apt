@@ -1,0 +1,19 @@
+#!/bin/sh
+# kite-clean-apt: delete the app packages apt keeps after installs and
+# updates (/var/cache/apt/archives), as `apt-get clean` does. Settings >
+# Storage > Temporary files runs it through pkexec (polkit
+# org.kiteos.clean-apt) when the person ticks "Downloaded app packages".
+# It takes no arguments and does nothing else; apt-get waits for nobody:
+# while an install or update runs, it says the cache is locked and stops.
+set -eu
+if [ "$#" -ne 0 ]; then
+    echo "usage: kite-clean-apt (no arguments)" >&2
+    exit 2
+fi
+if [ "$(id -u)" -ne 0 ]; then
+    echo "kite-clean-apt: run it as root (pkexec)" >&2
+    exit 1
+fi
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+exec apt-get clean

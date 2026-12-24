@@ -1,0 +1,450 @@
+#!/usr/bin/python3
+"""kite-nvidia: NVIDIA's own graphics driver, on request.
+
+KiteOS drives NVIDIA chips with the open driver, nouveau. NVIDIA's own
+driver is faster in games and 3D programs, is not free software, and is
+never on a KiteOS system until someone asks for it in Settings > Graphics.
+It comes from Debian's own packages (the non-free section), built for the
+kernel on this computer by DKMS. Measured on Debian 13 (2026-12-01,
+nvidia-driver 550.163.01): 58 packages, a 194 MB download, about 0.7 GB of
+disk (a compiler and the kernel's headers are part of it), three minutes on
+a fast computer. Every kernel update builds it again (about a minute).
+
+  kite-nvidia            what is there: the chip, the driver in use, Secure Boot
+  kite-nvidia install    install the driver Debian names for this chip (root)
+  kite-nvidia enrol      Secure Boot: ask the firmware to accept the key the
+                         driver is signed with (root)
+  kite-nvidia remove     back to the open driver (root)
+
+Which driver: Debian's nvidia-detect decides from the chip's PCI ID. In
+Debian 13 that is nvidia-driver (series 550: GeForce GTX 745 and newer, up to
+the RTX 40 series) or nothing: older chips (their drivers left Debian) and
+chips newer than the series stay on the open driver, and nothing is installed.
+
+Secure Boot: the kernel then loads only signed drivers. DKMS signs what it
+builds with a key made on this computer (/var/lib/dkms/mok.pub), which the
+firmware does not know. "install" and "enrol" hand the key to the firmware
+together with a password you choose (mokutil --import; read from standard
+input, or asked for on a terminal). The rest cannot be done for you: at the
+next start a blue screen (MOK management) waits ten seconds for a key press;
+there you choose Enroll MOK, Continue, Yes, and type that password. Until
+then NVIDIA's driver does not load, and neither does the open one.
+
+Two graphics chips: the driver is told to switch the NVIDIA chip off while
+nothing uses it (NVreg_DynamicPowerManagement=0x02 and NVIDIA's udev rules,
+which Debian's packages do not carry); see kite-gpu for which apps use it.
+
+Settings > Graphics runs these through pkexec (polkit org.kiteos.graphics:
+an administrator's password every time).
+"""
+import glob
+import os
+import re
+import subprocess
+import sys
+
+SYS = os.environ.get("KITE_SYS", "/sys")
+PROC = os.environ.get("KITE_PROC", "/proc")
+ROOT = os.environ.get("KITE_ROOT", "")              # tests: a folder in place of /
+KERNEL = os.environ.get("KITE_KERNEL") or os.uname().release
+STATE = ROOT + "/var/lib/kite/nvidia-packages"
+SOURCES = ROOT + "/etc/apt/sources.list.d/kite-nvidia.sources"
+MODPROBE = ROOT + "/etc/modprobe.d/kite-nvidia.conf"
+UDEV = ROOT + "/etc/udev/rules.d/80-kite-nvidia-pm.rules"
+MOK = ROOT + "/var/lib/dkms/mok.pub"
+SECURE_BOOT_VAR = "firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+SECTIONS = ("contrib", "non-free", "non-free-firmware")     # helpers, the driver, its firmware
+DRIVER_NAME = r"nvidia(-tesla-\d+|-legacy-\d+xx)?-driver"
+# what "remove" takes away with the driver: everything built from these Debian sources
+DRIVER_SOURCES = r"nvidia-graphics-drivers(-.+)?|nvidia-support|nvidia-modprobe|nvidia-settings(-.+)?|nvidia-xconfig|nvidia-persistenced"
+ENV = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+MOK_STEPS = ("At the next start a blue screen, \"Perform MOK management\", waits ten seconds for a key: press one, "
+             "then choose Enroll MOK, Continue, Yes, type the password you chose here, and Reboot. Nobody can do "
+             "that step for you. If you miss it, NVIDIA's driver does not load and the screen is slow: run "
+             "\"sudo /usr/lib/kite/kite-nvidia enrol\" and restart again.")
+RULES = """# Written by kite-nvidia (removed again by "kite-nvidia remove").
+# NVIDIA's own rules for a laptop with two graphics chips: the chip and its
+# companions (sound for HDMI, USB-C) may power down while nothing uses them.
+ACTION=="bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x030000", TEST=="power/control", ATTR{power/control}="auto"
+ACTION=="bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x030200", TEST=="power/control", ATTR{power/control}="auto"
+ACTION=="unbind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x030000", TEST=="power/control", ATTR{power/control}="on"
+ACTION=="unbind", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x030200", TEST=="power/control", ATTR{power/control}="on"
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x040300", TEST=="power/control", ATTR{power/control}="auto"
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x0c0330", TEST=="power/control", ATTR{power/control}="auto"
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{class}=="0x0c8000", TEST=="power/control", ATTR{power/control}="auto"
+"""
+
+
+def out(*argv, timeout=120, feed=None):
+    try:
+        r = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout, env=ENV,
+                           input=feed, stdin=None if feed is not None else subprocess.DEVNULL)
+        return r.returncode, r.stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError) as e:
+        return 127, str(e)
+
+
+def say(text):
+    print(text, flush=True)
+
+
+def read(path, default=""):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text)
+
+
+def forget(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+# --- what the computer has --------------------------------------------------------------
+
+def display_chips():
+    """[(address, vendor, device, driver)] of the PCI display devices."""
+    found = []
+    for d in sorted(glob.glob(os.path.join(SYS, "bus/pci/devices/*"))):
+        if read(os.path.join(d, "class")).startswith("0x03"):
+            driver = os.path.join(d, "driver")
+            found.append((os.path.basename(d), read(os.path.join(d, "vendor")), read(os.path.join(d, "device")),
+                          os.path.basename(os.path.realpath(driver)) if os.path.exists(driver) else ""))
+    return found
+
+
+def nvidia_chips():
+    return [c for c in display_chips() if c[1] == "0x10de"]
+
+
+def two_chips():
+    return len(display_chips()) > 1
+
+
+def secure_boot():
+    """True when the kernel takes only signed drivers: its lockdown says so,
+    or (where that is not readable) the firmware's SecureBoot variable does."""
+    found = re.search(r"\[(\w+)\]", read(os.path.join(SYS, "kernel/security/lockdown")))
+    if found:
+        return found.group(1) != "none"
+    try:
+        with open(os.path.join(SYS, SECURE_BOOT_VAR), "rb") as f:
+            data = f.read()
+        return len(data) >= 5 and data[4] == 1      # four attribute bytes, then the value
+    except OSError:
+        return False
+
+
+def live_session():
+    return "boot=live" in read(os.path.join(PROC, "cmdline")).split()
+
+
+def packages():
+    """{package: its Debian source} of what is installed."""
+    status, text = out("dpkg-query", "-W", "-f", "${Package}\t${source:Package}\t${db:Status-Abbrev}\n")
+    found = {}
+    for line in text.splitlines():
+        part = line.split("\t")
+        if len(part) == 3 and part[2].startswith("ii"):
+            found[part[0]] = part[1]
+    return found
+
+
+def driver_package(installed=None):
+    """(package, version) of NVIDIA's driver if it is installed."""
+    for name in sorted(installed if installed is not None else packages()):
+        if re.fullmatch(DRIVER_NAME, name):
+            return name, out("dpkg-query", "-W", "-f", "${Version}", name)[1].strip()
+    return None
+
+
+def built_for():
+    """The kernels NVIDIA's module is built for."""
+    return sorted({p.split("/")[-4] for p in glob.glob(ROOT + "/lib/modules/*/updates/dkms/nvidia*.ko*")})
+
+
+def key_state():
+    """Is DKMS's signing key known to the firmware: enrolled, waiting, new, or unknown."""
+    if not os.path.exists(MOK):
+        return "none"
+    status, text = out("mokutil", "--test-key", MOK, timeout=30)
+    if "already enrolled" in text:
+        return "enrolled"
+    if "enrollment request" in text or "enrolment request" in text:
+        return "waiting"
+    return "new" if "not enrolled" in text else "unknown"
+
+
+def status():
+    chips = nvidia_chips()
+    if not chips:
+        say("NVIDIA chip: none")
+        return 0
+    address, _vendor, device, driver = chips[0]
+    say("NVIDIA chip: 10de:%s at %s" % (device[2:], address))
+    say("Second graphics chip: %s" % ("yes" if two_chips() else "no"))
+    version = read(os.path.join(SYS, "module/nvidia/version"))
+    say("Driver in use: %s" % ("nvidia %s (NVIDIA's own)" % version if driver == "nvidia" else
+                               "nouveau (the open driver)" if driver == "nouveau" else driver or "none"))
+    package = driver_package()
+    say("NVIDIA's own driver: %s" % ("installed (%s %s)" % package if package else "not installed"))
+    locked = secure_boot()
+    say("Secure Boot: %s" % ("on" if locked else "off"))
+    if package:
+        built = built_for()
+        say("Kernel module: %s" % ("built for this kernel" if KERNEL in built else
+                                   "built for %s, not for the kernel that is running (%s)" % (", ".join(built), KERNEL)
+                                   if built else "not built"))
+        if locked:
+            say("Signing key: %s" % {"enrolled": "enrolled", "waiting": "waiting for you at the next start",
+                                     "new": "not enrolled", "none": "none yet"}.get(key_state(), "not known"))
+    if live_session():
+        say("Live session: yes")
+    say("Restart needed: %s" % ("yes" if bool(package) != (driver == "nvidia") else "no"))
+    return 0
+
+
+# --- Debian's sections --------------------------------------------------------------------
+
+def targets():
+    """(set of (address, suite, section) apt reads packages from, the main Debian archive as (address, suite))."""
+    status, text = out("apt-get", "indextargets", "--format", "$(REPO_URI)|$(RELEASE)|$(COMPONENT)|$(IDENTIFIER)")
+    have, main = set(), None
+    for line in text.splitlines():
+        part = line.strip().split("|")
+        if len(part) != 4 or part[3] != "Packages":
+            continue
+        have.add(tuple(part[:3]))
+        if part[2] == "main" and "-" not in part[1] and "security" not in part[0] and main is None:
+            main = (part[0], part[1])
+    return have, main
+
+
+def enable_sections():
+    """Make sure apt reads Debian's contrib, non-free and non-free-firmware
+    sections; returns False when it cannot tell where Debian comes from."""
+    have, main = targets()
+    if not main:
+        return False
+    address, suite = main
+    missing = [s for s in SECTIONS if (address, suite, s) not in have]
+    if not missing:
+        return True
+    suites = [suite] + [s for (a, s, c) in sorted(have) if a == address and c == "main" and s == suite + "-updates"]
+    keyring = next((k for k in ("/usr/share/keyrings/debian-archive-keyring.pgp",
+                                "/usr/share/keyrings/debian-archive-keyring.gpg") if os.path.exists(k)), "")
+    write(SOURCES, "# Written by kite-nvidia: the sections of Debian that NVIDIA's driver is in.\n"
+                   "# Removed again by \"kite-nvidia remove\".\n"
+                   "Types: deb\nURIs: %s\nSuites: %s\nComponents: %s\n%s" % (
+                       address, " ".join(suites), " ".join(missing), "Signed-By: %s\n" % keyring if keyring else ""))
+    say("Debian's %s sections are now read too (%s)." % (", ".join(missing), SOURCES[len(ROOT):]))
+    return True
+
+
+def exists(package):
+    return out("apt-cache", "show", "--no-all-versions", package)[0] == 0
+
+
+# --- installing and removing ----------------------------------------------------------------
+
+def detect(chips):
+    """(package Debian recommends or None, Debian's own words about the chip)."""
+    status, text = out("nvidia-detect", *["10de:" + c[2][2:] for c in chips])
+    found = re.search(r"recommended to install the\s+(\S+)\s+package", text)
+    words = " ".join(line.strip() for line in text.splitlines()
+                     if line.strip() and not line.startswith(("Checking", "It is recommended", "    ", "package.")))
+    return (found.group(1) if found else None), words
+
+
+def power_files(module):
+    write(MODPROBE, "# Written by kite-nvidia (removed again by \"kite-nvidia remove\").\n"
+                    "# Two graphics chips: switch the NVIDIA chip off while nothing uses it.\n"
+                    "options %s NVreg_DynamicPowerManagement=0x02\n" % module)
+    write(UDEV, RULES)
+    out("udevadm", "control", "--reload")
+
+
+def enrol(password=None):
+    """Hand DKMS's key to the firmware with a one-time password. Returns 0
+    when the firmware will ask for it at the next start (or already has it)."""
+    state = key_state()
+    if state == "none":
+        say("There is no signing key yet: it is made when the driver is built.")
+        return 1
+    if state == "enrolled":
+        say("The signing key is already enrolled.")
+        return 0
+    if sys.stdin.isatty() and password is None:
+        say("Choose a password for the next start (mokutil asks twice):")
+        ok = subprocess.run(["mokutil", "--import", MOK]).returncode == 0
+    else:
+        if password is None:
+            password = sys.stdin.readline().rstrip("\n")
+        if not 8 <= len(password) <= 256:
+            say("Secure Boot is on, and no password of 8 characters or more was given for enrolling the signing "
+                "key: NVIDIA's driver will not load. Run \"sudo /usr/lib/kite/kite-nvidia enrol\".")
+            return 1
+        ok = out("mokutil", "--import", MOK, feed=("%s\n%s\n" % (password, password)).encode(), timeout=60)[0] == 0
+    if not ok:
+        say("The firmware did not take the request (mokutil --import failed). NVIDIA's driver will not load "
+            "while Secure Boot is on.")
+        return 1
+    say("The signing key waits to be enrolled. " + MOK_STEPS)
+    return 0
+
+
+def install():
+    chips = nvidia_chips()
+    if not chips:
+        say("This computer has no NVIDIA graphics chip. Nothing was installed.")
+        return 1
+    if live_session():
+        say("This is the live session (the USB stick). Install KiteOS on the computer first: a driver installed "
+            "here is gone at the next start.")
+        return 1
+    # with Secure Boot the password for enrolling the key comes first, on standard input
+    locked = secure_boot()
+    password = None
+    if locked and not sys.stdin.isatty():
+        password = sys.stdin.readline().rstrip("\n")
+    before = set(packages())
+    if not enable_sections():
+        say("Could not tell where this system gets Debian's packages from. Nothing was installed.")
+        return 1
+    if subprocess.run(["apt-get", "update", "-q"], env=ENV).returncode != 0:
+        say("Could not read Debian's package lists. Is the computer online?")
+        return 1
+    if subprocess.run(["apt-get", "install", "-y", "--no-install-recommends", "nvidia-detect"], env=ENV).returncode != 0:
+        say("Debian's tool that names the right driver (nvidia-detect) did not install. Nothing else was changed.")
+        return 1
+    package, words = detect(chips)
+    if not package or not exists(package):
+        say("Debian 13 has no NVIDIA driver for this chip, so the open driver stays. Debian's tool says: %s" % (words or "nothing"))
+        subprocess.run(["apt-get", "purge", "-y", "nvidia-detect"], env=ENV)
+        forget(SOURCES)
+        return 1
+    wanted = [package]
+    vulkan = package.replace("-driver", "-vulkan-icd")
+    if exists(vulkan):
+        wanted.append(vulkan)                               # most games draw with Vulkan
+    # the kernel's headers, for the kernel that is running and for those to come
+    headers = ["linux-headers-" + KERNEL] + ["linux-headers-" + name[len("linux-image-"):] for name in sorted(before)
+                                             if re.fullmatch(r"linux-image-(amd64|cloud-amd64|rt-amd64)", name)]
+    wanted += [h for h in headers if exists(h)]
+    say("Installing %s. The driver is built for this computer's kernel: a few minutes." % package)
+    done = subprocess.run(["apt-get", "install", "-y", "--no-install-recommends"] + wanted, env=ENV).returncode == 0
+    record(set(packages()) - before, set(wanted + ["nvidia-detect"]) - before)
+    built = built_for()
+    if not done or not built:
+        say("NVIDIA's driver did not install or could not be built for this kernel (DKMS keeps its log under "
+            "/var/lib/dkms/). Taking it off again, so the open driver stays.")
+        remove(quiet=True)
+        return 1
+    module = "nvidia-current" if package == "nvidia-driver" else package[:-len("-driver")]
+    if two_chips():
+        power_files(module)
+    say("NVIDIA's driver is installed (%s)." % package)
+    if KERNEL not in built:
+        say("It is built for kernel %s, not for the one running now (%s): it works after a restart into that kernel." % (
+            ", ".join(built), KERNEL))
+    if locked:
+        enrol(password)
+    say("Restart the computer to start using it.")
+    return 0
+
+
+def recorded():
+    """{package: asked for by name?} from the note "install" left."""
+    return {line.split()[0]: line.split()[1:] == ["asked"] for line in read(STATE).splitlines() if line.split()}
+
+
+def record(added, asked):
+    """Remember what this install brought ("asked": named on apt's command
+    line, so apt holds them as wanted), for "remove" to take away again."""
+    known = recorded()
+    for name in added | asked:
+        known[name] = known.get(name, False) or name in asked
+    if known:
+        write(STATE, "".join("%s%s\n" % (name, " asked" if known[name] else "") for name in sorted(known)))
+
+
+def would_remove(*command):
+    """The packages apt says this command would take away (a simulation)."""
+    return set(re.findall(r"^(?:Remv|Purg) (\S+)", out("apt-get", "-s", *command)[1], re.M))
+
+
+def remove(quiet=False):
+    installed = packages()
+    ours = sorted(name for name, source in installed.items()
+                  if re.fullmatch(DRIVER_SOURCES, source) or name == "glx-alternative-nvidia")
+    if not ours and not any(os.path.exists(p) for p in (STATE, MODPROBE, UDEV, SOURCES)):
+        if not quiet:
+            say("NVIDIA's own driver is not installed. Nothing was changed.")
+        return 0
+    rc = 0
+    if ours:
+        rc = subprocess.run(["apt-get", "purge", "-y"] + ours, env=ENV).returncode
+    # What came with it (the compiler, the kernel's headers, DKMS) and
+    # nothing needs any more: only packages this install brought, never one
+    # the owner has since asked apt for by name, and only what apt lets go.
+    installed = set(packages())
+    known = recorded()
+    asked = {name for name in known if known[name]} & installed
+    by_hand = set(out("apt-mark", "showmanual")[1].split())
+    brought = (set(known) & installed) - (by_hand - asked)
+    if asked:
+        subprocess.run(["apt-mark", "auto"] + sorted(asked), env=ENV, stdout=subprocess.DEVNULL)
+    for _round in range(4):                     # the headers first, then the compiler they held
+        mine = brought & set(packages())
+        # apt keeps a package another one only recommends (git recommends
+        # patch, which DKMS brought): not a reason to keep what this install brought
+        loose = mine & would_remove("-o", "APT::AutoRemove::RecommendsImportant=false", "autoremove")
+        # apt never lets a kernel's headers go by itself: by name then, if
+        # that takes nothing along that this install did not bring
+        headers = {name for name in mine if name.startswith("linux-headers-")}
+        if headers and would_remove("purge", *sorted(headers)) <= mine:
+            loose |= headers
+        if not loose:
+            break
+        subprocess.run(["apt-get", "purge", "-y"] + sorted(loose), env=ENV)
+    kept = sorted(asked & set(packages()))
+    if kept:
+        subprocess.run(["apt-mark", "manual"] + kept, env=ENV, stdout=subprocess.DEVNULL)
+    for path in (STATE, MODPROBE, UDEV, SOURCES):
+        forget(path)
+    out("udevadm", "control", "--reload")
+    # the open driver's start-up files (its blacklist left the initramfs with the packages)
+    subprocess.run(["update-initramfs", "-u"], env=ENV, stdout=subprocess.DEVNULL)
+    if not quiet:
+        say("NVIDIA's own driver is removed. Restart the computer: the open driver takes over again."
+            + (" The signing key stays enrolled in the firmware; it does no harm." if key_state() == "enrolled" else ""))
+    return rc
+
+
+def main(args):
+    if not args or args == ["status"]:
+        return status()
+    actions = {"install": install, "remove": remove, "enrol": enrol}
+    if len(args) != 1 or args[0] not in actions:
+        print(__doc__.split("\n\n")[2], file=sys.stderr)
+        return 2
+    if os.geteuid() != 0:
+        print("kite-nvidia: run it as root (sudo /usr/lib/kite/kite-nvidia %s)" % args[0], file=sys.stderr)
+        return 1
+    if args[0] == "enrol" and not secure_boot():
+        say("Secure Boot is off: nothing needs enrolling.")
+        return 0
+    return actions[args[0]]()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

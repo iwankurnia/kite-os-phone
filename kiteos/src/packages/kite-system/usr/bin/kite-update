@@ -1,0 +1,1630 @@
+#!/usr/bin/python3
+"""Update the KiteOS packages (kite-system, kite-shell, ...) from the newest
+KiteOS release of this computer's line on GitHub.
+
+  kite-update             install the newer kite-* packages (asks for sudo)
+  kite-update --check     only show what would be updated
+  kite-update --check --json   the same as one line of JSON, for programs
+                          (the desktop's "Updates are ready" notification):
+                          {"state": "updates", "tag": "v2.5.4", "packages":
+                          [[name, installed, new], ...], "message": ""};
+                          state is current, updates, building or error
+  kite-update --repair    finish an interrupted installation and reinstall
+                          any kite-* package whose files are damaged
+  kite-update --previous  go back to the KiteOS packages installed before
+                          the last update (or the release before this one)
+  kite-update --add PACKAGE     install an optional part of KiteOS (EXTRAS,
+                                e.g. kite-phone, kite-firewall) from the installed release
+  kite-update --remove PACKAGE  remove an optional part again
+
+KiteOS 2.x follows the newest full release of KiteOS 2 or later (a later
+major too, unless FOLLOW_MAJOR pins it) and installs the kite-* packages it
+has in a newer version; it never goes back to an older major, so v1.*
+releases are ignored. KiteOS 1.x stays on 1.x: moving from 1.x to 2.x is a
+new installation from the 2.0 ISO. Drafts and pre-releases are never offered.
+
+Each release carries the kite-*.deb files and kite-packages.sha256 (attached
+by the Build ISO workflow). Downloads are checked against that list; GitHub's
+HTTPS is the trust anchor (the packages are not separately signed).
+Debian, Brave, ONLYOFFICE and VS Code updates come from apt as usual:
+  sudo apt update && sudo apt upgrade
+
+Before and after installing, an installation left unfinished (a power cut,
+a closed window) is finished first: dpkg --configure -a, then apt-get -f
+install, but never when that would remove a package (it says what and stops).
+The release installed is written to /var/lib/kite/release (its tag, e.g.
+v2.1.7) by every update and --previous, and by the ISO for a new
+installation: Settings > About shows it (a release may change only some
+packages, so no package's version is KiteOS's own).
+
+Every update keeps what it replaces in /var/cache/kite-update/previous, so
+--previous works without the internet; the packages it installed stay in
+/var/cache/kite-update/current, for --repair. Both take a few MB.
+--repair and --previous are what Settings > Troubleshoot runs (pkexec); they
+print what they do, line by line, and exit 0 when it worked.
+
+Fixes for one kind of computer come as packages of their own
+(kite-quirks-<name>, see kite-quirks): an update installs the ones in the
+release that are for this computer, new ones too, and never offers the
+others. Whether a package is for this computer is in its control file
+(Modaliases), so kite-update downloads each such package it has not seen
+(a few kB, checked like every download) and asks kite-quirks; as root it
+remembers the answer per file in /var/cache/kite-update/quirks.json, so the
+twice-daily check downloads nothing again.
+"""
+import fnmatch
+import glob
+import gzip
+import hashlib
+import http.client
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+CONF = "/etc/kite/update.conf"
+DEFAULT_REPO = "iwankurnia/kite-os"
+DEB = re.compile(r"^(kite-[a-z0-9-]+)_([^_]+)_(all|amd64)\.deb$")
+# KiteOS packages that take the place of a Debian one (scripts/build-patched.sh
+# builds them patched under a kite-* name): offered when the Debian one is
+# installed, so a system installed before the switch gets them too.
+# kite-wayfire (kite-system 1.5.20): the compositor, with X11 apps drawn at the
+# screen's own resolution. kite-shell only Recommends it, for the reason given
+# at NEEDED_BY. (The three XFCE ones, kite-docklike, kite-screensaver and
+# kite-power-manager-plugins, left with the XFCE desktop in KiteOS 2.0.)
+TAKES_PLACE_OF = {"kite-wayfire": "wayfire", "kite-cage": "cage"}
+# What a retired part ran on: KiteOS's own builds of Debian packages that
+# came with it (KiteOS 2.4.0-2.4.2: kite-android's Waydroid, lxc, bindfs and
+# their libraries, each in the place of Debian's of that name), purged with it
+# (retire, --remove). Releases no longer carry them; the code is in git at tag
+# v2.4.2.
+HELD = {"kite-android": {
+    "kite-waydroid": "waydroid", "kite-python3-gbinder": "python3-gbinder",
+    "kite-libgbinder1": "libgbinder1", "kite-libglibutil1": "libglibutil1",
+    "kite-lxc": "lxc", "kite-liblxc1t64": "liblxc1t64", "kite-liblxc-common": "liblxc-common",
+    "kite-bindfs": "bindfs", "kite-libfuse2t64": "libfuse2t64",
+}}
+HELD_FOR = {held: part for part, names in HELD.items() for held in names}
+# New KiteOS packages that an installed one now needs (only the release has
+# them, not apt): offered when the package that needs them is installed or
+# is being updated. KiteOS 2.0: kite-desktop became an empty package that
+# depends on kite-shell, which depends on kite-wayfire-plugins. kite-qt-style
+# (2.3.23) is only Recommended by kite-shell: a kite-update from before it
+# would not fetch it, and a Depends would then stop that whole update; this
+# one, run again after updating itself, adds it.
+NEEDED_BY = {"kite-shell": "kite-desktop", "kite-wayfire-plugins": "kite-shell", "kite-qt-style": "kite-shell"}
+SUMS = "kite-packages.sha256"
+KITE_STORAGE = os.environ.get("KITE_STORAGE_BIN", "/usr/sbin/kite-storage")
+# The installed release's tag (see the top).
+RELEASE_FILE = os.environ.get("KITE_RELEASE_FILE", "/var/lib/kite/release")
+# Optional parts of KiteOS: on the releases, not on the ISO, installed by
+# choice (App Centre's KiteOS extras, --add) and then kept up to date like
+# every kite-* package.
+EXTRAS = ("kite-phone", "kite-wifi-channels", "kite-firewall", "kite-notes", "kite-machines",
+          "kite-git-credentials")
+# Debian packages an optional part needs that only Debian's backports have:
+# --add writes a backports source pinned so that ONLY these come from it;
+# --remove takes it away again. None since 2026-12-18: kite-android's Waydroid
+# and gbinder libraries come from KiteOS (HELD); the source and pin an earlier
+# --add wrote are taken away by the next update (drop_old_backports).
+BACKPORTS = {}
+# Parts KiteOS no longer has: an update takes them off a computer that still
+# has them (purged with what they ran on, then what --add brought for them,
+# their backports source, their leftovers and their cached files). The
+# Android Subsystem: dropped 2026-12-10 (2.1.25), back 2026-12-18 (2.4.0),
+# dropped again the same evening (owner: "also drop kite-android", 2.4.3).
+RETIRED = {"kite-android": "KiteOS Android Subsystem"}
+# What an optional part's Debian packages leave behind when they are purged
+# (seen 2026-12-18: Waydroid's Python cache written as root, an empty
+# AppArmor folder and two dnsmasq lease files of lxc's). Taken away after
+# --remove, only once the packages that made them are gone too.
+LEFTOVERS = {"kite-android": (
+    ("waydroid", "tree", "/usr/lib/waydroid"),
+    ("lxc", "empty-dir", "/etc/apparmor.d/local/lxc"),
+    ("lxc", "file", "/var/lib/misc/dnsmasq.lxcbr0.leases"),
+    ("waydroid", "file", "/var/lib/misc/dnsmasq.waydroid0.leases"),
+)}
+# Debian's name -> KiteOS's held package of it (a leftover's owner is either)
+HELD_AS = {debian: held for names in HELD.values() for held, debian in names.items()}
+LEFTOVER_ROOT = os.environ.get("KITE_LEFTOVER_ROOT", "/")
+APT_SOURCES = os.environ.get("KITE_APT_SOURCES", "/etc/apt/sources.list.d")
+APT_PREFERENCES = os.environ.get("KITE_APT_PREFERENCES", "/etc/apt/preferences.d")
+OS_RELEASE = os.environ.get("KITE_OS_RELEASE", "/etc/os-release")
+DEBIAN_KEYRING = "/usr/share/keyrings/debian-archive-keyring.gpg"
+# What --add brought in besides the part itself (the Debian packages it
+# depends on): --remove purges those that are still only there for it.
+ADDED_DIR = os.environ.get("KITE_EXTRAS_STATE", "/var/lib/kite/extras")
+# A dropped or refused connection while downloading. URLError, TimeoutError
+# and ssl.SSLError are all OSErrors; a body cut short is an HTTPException.
+NETWORK_ERRORS = (urllib.error.URLError, OSError, http.client.HTTPException)
+UNREACHABLE = "Could not reach the KiteOS releases on GitHub: %s"
+NO_RELEASE = "No KiteOS %d.x release on GitHub yet."
+TAG = re.compile(r"^v(\d+(?:\.\d+)*)$")
+# Which releases kite-update may move to. None: the newest full release of
+# the installed major or any later one (KiteOS 2.x: a v3 would come by
+# update), never an older major. A number N: only vN.* releases (KiteOS 1.x
+# is pinned to 1: 2.0 is a new installation from its ISO). A later major
+# that must not be reached by update pins the line before it the same way.
+FOLLOW_MAJOR = None
+# The packages whose version marks the KiteOS line (see line()).
+DESKTOP = ("kite-desktop", "kite-shell")
+NO_LINE = ("Cannot tell which KiteOS line this computer is on: neither kite-desktop "
+           "nor kite-shell is installed.")
+# The packages kite-update installed (current) and what the last update
+# replaced (previous), each with a kite-packages.sha256 of its own; previous
+# also has undo.json: {"release": tag updated to, "packages": {name: version}}
+# and, for a package that took the place of a Debian one in that update
+# (TAKES_PLACE_OF), "debian": {name: the Debian package's file, kept there too,
+# or "" when it could not be kept}.
+CACHE = "/var/cache/kite-update"
+UNDO = "undo.json"
+DPKG_LOCKS = ("/var/lib/dpkg/lock-frontend", "/var/lib/dpkg/lock")
+LOCK_WAIT = 120          # seconds to wait for another installation to finish
+DPKG_CFG = ["/etc/dpkg/dpkg.cfg"]
+DPKG_CFG_DIR = "/etc/dpkg/dpkg.cfg.d"
+KEEP_CONFIG = ["-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]
+REPAIR_HINT = "Run “kite-update --repair” (Settings > Troubleshoot > Repair updates) to finish it."
+REFUSED = 3              # install() status: it would have removed a package; nothing was changed
+
+
+class Failure(Exception):
+    """Something the user is told in one line; nothing more was changed."""
+
+
+def say(msg=""):
+    print(msg, flush=True)
+
+
+def warn(msg):
+    print(msg, file=sys.stderr, flush=True)
+
+
+def repo():
+    try:
+        with open(CONF) as f:
+            for line in f:
+                m = re.match(r"\s*REPO\s*=\s*([\w.-]+/[\w.-]+)", line)
+                if m:
+                    return m.group(1)
+    except OSError:
+        pass
+    return DEFAULT_REPO
+
+
+def fetch(url, binary=False):
+    headers = {"User-Agent": "kite-update", "Accept": "application/vnd.github+json"}
+    if not binary:
+        # GitHub's release list is about 2.9 MB as it is and 250 kB
+        # compressed (2026-12-19, 100 releases); the .deb files stay as they are.
+        headers["Accept-Encoding"] = "gzip"
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=60) as r:
+        data = r.read()
+        if not binary and (r.headers.get("Content-Encoding") or "").lower() == "gzip":
+            data = gzip.decompress(data)
+    return data if binary else data.decode()
+
+
+def installed_version(pkg):
+    try:
+        r = subprocess.run(["dpkg-query", "-W", "-f", "${db:Status-Abbrev} ${Version}", pkg],
+                           capture_output=True, text=True)
+    except OSError:
+        return None
+    status, _, version = r.stdout.partition(" ")
+    return version.strip() if r.returncode == 0 and status.startswith("ii") else None
+
+
+def present(pkg):
+    """Whether dpkg still knows PKG at all: installed, or left half-way or as
+    configuration files by a removal that failed. Such a package is purged
+    again by --remove rather than reported as not installed."""
+    if installed_version(pkg) is not None:
+        return True
+    try:
+        r = subprocess.run(["dpkg-query", "-W", "-f", "${db:Status-Abbrev}", pkg], capture_output=True, text=True)
+    except OSError:
+        return False
+    status = r.stdout.strip()
+    return r.returncode == 0 and len(status) >= 2 and status[1] != "n"
+
+
+def newer(a, b):
+    return subprocess.run(["dpkg", "--compare-versions", a, "gt", b]).returncode == 0
+
+
+def tag_key(tag):
+    """v2.0.10 -> (2, 0, 10); None for a tag that is not a plain version."""
+    m = TAG.match(tag or "")
+    return tuple(int(x) for x in m.group(1).split(".")) if m else None
+
+
+def line(installed=None):
+    """The major version of the KiteOS installed here (1 or 2), or None.
+
+    Read from the desktop packages, the one thing that marks a KiteOS line
+    on every installed system, old or new: KiteOS 1.x has kite-desktop 1.*
+    (the XFCE desktop) and no kite-shell; KiteOS 2.x has kite-shell 2.*
+    (kite-desktop there is an empty 2.* package that may have been removed).
+    The higher major of the two wins. Not used: kite-system's own version
+    (1.* on both lines), /etc/os-release (Debian's) and the installer's
+    branding (only on the ISO, never updated)."""
+    installed = installed or installed_version
+    majors = []
+    for pkg in DESKTOP:
+        m = re.match(r"(?:\d+:)?(\d+)", installed(pkg) or "")
+        if m:
+            majors.append(int(m.group(1)))
+    return max(majors) if majors else None
+
+
+def newest_of_line(releases, major):
+    """The release a computer on KiteOS <major>.x moves to: the newest full
+    release whose major is FOLLOW_MAJOR (when set) or, with FOLLOW_MAJOR None,
+    any major from <major> up, never an older one. Drafts and pre-releases
+    skipped, versions compared as numbers (v1.6.10 > v1.6.9), other tags
+    ignored. None when there is no such release."""
+    best = None
+    for rel in releases:
+        if rel.get("draft") or rel.get("prerelease"):
+            continue
+        key = tag_key(rel.get("tag_name"))
+        if not key or key[0] < major or (FOLLOW_MAJOR is not None and key[0] != FOLLOW_MAJOR):
+            continue
+        if best is None or key > best[0]:
+            best = (key, rel)
+    return best[1] if best else None
+
+
+def all_releases(get=None):
+    """GitHub's release list (one page of 100, newest first)."""
+    get = get or fetch
+    return json.loads(get("https://api.github.com/repos/%s/releases?per_page=100" % repo()))
+
+
+def find_release(major, get=None):
+    """The release this computer follows (see newest_of_line), from GitHub's
+    release list, not "latest", which may belong to another line."""
+    return newest_of_line(all_releases(get), major)
+
+
+def plan(release, installed=installed_version, is_newer=newer):
+    """[(package, installed version, new version, asset)] for installed kite-*
+    packages that the release has in a newer version."""
+    out, new = [], []
+    for asset in release.get("assets", []):
+        m = DEB.match(asset.get("name", ""))
+        if not m:
+            continue
+        pkg, version = m.group(1), m.group(2)
+        have = installed(pkg)
+        if (have is None and pkg in TAKES_PLACE_OF and installed(TAKES_PLACE_OF[pkg]) is not None
+                and (pkg not in HELD_FOR or installed(HELD_FOR[pkg]) is not None)):
+            out.append((pkg, "%s %s" % (TAKES_PLACE_OF[pkg], installed(TAKES_PLACE_OF[pkg])), version, asset))
+        elif have is not None and is_newer(version, file_version(have)):
+            out.append((pkg, have, version, asset))
+        elif have is None and pkg in NEEDED_BY:
+            new.append((pkg, version, asset))
+    # New packages, needed by one installed or in the update (chains too:
+    # kite-desktop -> kite-shell -> kite-wayfire-plugins).
+    added = True
+    while added:
+        added = False
+        names = {x[0] for x in out}
+        for pkg, version, asset in list(new):
+            needer = NEEDED_BY[pkg]
+            if needer in names or installed(needer) is not None:
+                out.append((pkg, "new, for %s" % needer, version, asset))
+                new.remove((pkg, version, asset))
+                added = True
+    return sorted(out, key=lambda x: x[0])
+
+
+def asset_name(name):
+    """A file's name as GitHub serves it: GitHub turns "~" into "." when a
+    file is attached to a release, so a held build of a Debian backport
+    (1.6.3+ds-3~bpo13+1+kite1) is served as ...-3.bpo13+1+kite1..."""
+    return name.replace("~", ".")
+
+
+def checksums(text):
+    """{file name as GitHub serves it: SHA-256}. kite-packages.sha256 lists the
+    names the build gave the files, which may still have "~" (KiteOS 2.4.0)."""
+    sums = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and re.fullmatch(r"[0-9a-f]{64}", parts[0]):
+            sums[asset_name(parts[1].lstrip("*"))] = parts[0]
+    return sums
+
+
+# ------------------------------------------------------- fixes per computer --
+
+QUIRKS_BIN = os.environ.get("KITE_QUIRKS_BIN", "/usr/bin/kite-quirks")
+QUIRK_PREFIX = "kite-quirks-"
+QUIRK_CACHE = "quirks.json"      # in CACHE: {file name: its Modaliases field}
+FOR_THIS_COMPUTER = "new, for this computer"
+
+
+def quirk_field(path):
+    """The Modaliases field of the .deb at PATH ("" when it has none), or
+    None when the file cannot be read."""
+    try:
+        r = subprocess.run(["dpkg-deb", "-f", path, "Modaliases"], capture_output=True, text=True)
+    except OSError:
+        return None
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def for_this_computer(field):
+    """kite-quirks' answer: is a package with this Modaliases for this computer?"""
+    try:
+        return subprocess.run([QUIRKS_BIN, "match", field], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL).returncode == 0
+    except OSError:
+        return False
+
+
+def new_quirks(release, installed=None, downloads=None, field_of=None, matches=None, cache_file=None):
+    """[(package, FOR_THIS_COMPUTER, version, asset)]: the fix packages in the
+    release that are for this computer and not installed yet. Installed ones
+    are updated by plan() like any kite-* package. A package that cannot be
+    downloaded or read is left out with a warning (the next update asks
+    again); nothing at all is done when the release has none or kite-quirks
+    is missing."""
+    installed = installed or installed_version
+    candidates = []
+    for asset in release.get("assets", []):
+        m = DEB.match(asset.get("name", ""))
+        if m and m.group(1).startswith(QUIRK_PREFIX) and installed(m.group(1)) is None:
+            candidates.append((m.group(1), m.group(2), asset))
+    if not candidates or (matches is None and not os.access(QUIRKS_BIN, os.X_OK)):
+        return []
+    downloads = downloads or Downloads()
+    field_of = field_of or quirk_field
+    matches = matches or for_this_computer
+    cache_file = cache_file or os.path.join(CACHE, QUIRK_CACHE)
+    try:
+        with open(cache_file) as f:
+            cache = {k: v for k, v in json.load(f).items() if isinstance(k, str) and isinstance(v, str)}
+    except (OSError, ValueError, AttributeError):
+        cache = {}
+    known, out = {}, []
+    for pkg, version, asset in candidates:
+        name = asset["name"]
+        field = cache.get(name)
+        if field is None:
+            try:
+                data, _digest = downloads.deb(release, asset)
+            except Failure as e:
+                warn("Could not check whether %s is for this computer: %s" % (pkg, e))
+                continue
+            with tempfile.TemporaryDirectory(prefix="kite-update.") as tmp:
+                path = os.path.join(tmp, name)
+                with open(path, "wb") as f:
+                    f.write(data)
+                field = field_of(path)
+            if field is None:
+                warn("Could not read %s; it is left out." % name)
+                continue
+        known[name] = field
+        if matches(field):
+            out.append((pkg, FOR_THIS_COMPUTER, version, asset))
+    if known != cache:
+        try:                         # only root can (the check as root, every update)
+            os.makedirs(os.path.dirname(cache_file), mode=0o755, exist_ok=True)
+            with open(cache_file + ".new", "w") as f:
+                json.dump(known, f, indent=1, sort_keys=True)
+            os.rename(cache_file + ".new", cache_file)
+        except OSError:
+            pass
+    return out
+
+
+# ---------------------------------------------------------------- packages --
+
+def file_version(version):
+    """The version as it appears in a release's .deb file name: no epoch, and
+    "~" as "." (see asset_name)."""
+    version = version.split(":", 1)[1] if re.match(r"^\d+:", version or "") else version
+    return asset_name(version) if version else version
+
+
+def installed_kite(query=None):
+    """{package: (dpkg status abbreviation, version)} of every kite-* package
+    dpkg knows, installed or left half done (not the removed ones)."""
+    if query is None:
+        try:
+            r = subprocess.run(["dpkg-query", "-W", "-f", "${Package} ${db:Status-Abbrev} ${Version}\n",
+                                "kite-*"], capture_output=True, text=True)
+            query = r.stdout
+        except OSError:
+            query = ""
+    out = {}
+    for row in query.splitlines():
+        parts = row.split()
+        if len(parts) == 3 and parts[1][:1] in ("i", "h") and parts[1][1:2] not in ("n", "c"):
+            out[parts[0]] = (parts[1], parts[2])
+    return out
+
+
+def find_deb(releases, pkg, version):
+    """(release, asset) of the newest release (drafts skipped) that carries
+    pkg at exactly this version, or None."""
+    want = file_version(version)
+    best = None
+    for rel in releases:
+        if rel.get("draft"):
+            continue
+        for asset in rel.get("assets", []):
+            m = DEB.match(asset.get("name", ""))
+            if m and m.group(1) == pkg and m.group(2) == want:
+                key = (not rel.get("prerelease"), tag_key(rel.get("tag_name")) or ())
+                if best is None or key > best[0]:
+                    best = (key, rel, asset)
+    return (best[1], best[2]) if best else None
+
+
+class Downloads:
+    """Release packages fetched once per run and checked against the
+    release's kite-packages.sha256."""
+
+    def __init__(self, get=None):
+        self.get = get
+        self.sums = {}
+
+    def release_sums(self, release):
+        tag = release.get("tag_name", "?")
+        if tag not in self.sums:
+            assets = {a.get("name"): a for a in release.get("assets", [])}
+            if SUMS not in assets:
+                raise Failure("KiteOS %s has no %s; not installing unchecked files." % (tag, SUMS))
+            try:
+                self.sums[tag] = checksums((self.get or fetch)(assets[SUMS]["browser_download_url"]))
+            except NETWORK_ERRORS as e:
+                raise Failure(UNREACHABLE % e)
+        return self.sums[tag]
+
+    def deb(self, release, asset):
+        sums = self.release_sums(release)
+        try:
+            data = (self.get or fetch)(asset["browser_download_url"], binary=True)
+        except NETWORK_ERRORS as e:
+            raise Failure(UNREACHABLE % e)
+        digest = hashlib.sha256(data).hexdigest()
+        if digest != sums.get(asset["name"]):
+            raise Failure("%s: checksum does not match %s; nothing installed." % (asset["name"], SUMS))
+        return data, digest
+
+
+# ------------------------------------------------------------------ cache --
+
+def cache_dir(name):
+    return os.path.join(CACHE, name)
+
+
+def cache_sums(folder):
+    try:
+        with open(os.path.join(folder, SUMS)) as f:
+            return checksums(f.read())
+    except OSError:
+        return {}
+
+
+def cached_deb(folder, pkg, version):
+    """Path of pkg at this version in a cache folder, if it is there and its
+    checksum still matches; else None."""
+    sums = cache_sums(folder)
+    for name, digest in sums.items():
+        m = DEB.match(name)
+        if not m or m.group(1) != pkg or m.group(2) != file_version(version):
+            continue
+        path = os.path.join(folder, name)
+        try:
+            with open(path, "rb") as f:
+                if hashlib.sha256(f.read()).hexdigest() == digest:
+                    return path
+        except OSError:
+            pass
+    return None
+
+
+def installed_release(path=None):
+    """The tag of the release installed (RELEASE_FILE), or None."""
+    try:
+        with open(path or RELEASE_FILE) as f:
+            tag = f.read().strip()
+    except OSError:
+        return None
+    return tag if tag_key(tag) else None
+
+
+def record_release(tag, path=None):
+    """Write TAG as the release installed; None forgets it (About then falls
+    back to kite-shell's version)."""
+    path = path or RELEASE_FILE
+    try:
+        if not tag:
+            if os.path.exists(path):
+                os.unlink(path)
+            return
+        os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
+        with open(path + ".new", "w") as f:
+            f.write(tag + "\n")
+        os.chmod(path + ".new", 0o644)
+        os.rename(path + ".new", path)
+    except OSError as e:
+        warn("Could not note the installed release in %s (%s)." % (path, e))
+
+
+def write_sums(folder, sums):
+    with open(os.path.join(folder, SUMS), "w") as f:
+        for name in sorted(sums):
+            f.write("%s  %s\n" % (sums[name], name))
+
+
+def forget_cached(pkg, folder=None):
+    """--remove: the files of PKG and what it runs on (HELD) leave the
+    current cache once dpkg no longer knows them; only --repair reads that
+    cache, and only for installed packages, so they would just take space.
+    Returns the file names taken away."""
+    folder = folder or cache_dir("current")
+    names = [n for n in [pkg] + list(HELD.get(pkg, ())) if not present(n)]
+    sums = cache_sums(folder)
+    gone = [f for f in sums if DEB.match(f) and DEB.match(f).group(1) in names]
+    try:
+        gone += [f for f in os.listdir(folder) if f not in sums and DEB.match(f) and DEB.match(f).group(1) in names]
+    except OSError:
+        return []
+    for name in gone:
+        sums.pop(name, None)
+        try:
+            os.unlink(os.path.join(folder, name))
+        except OSError:
+            pass
+    if gone:
+        try:
+            write_sums(folder, sums)
+        except OSError as e:
+            warn("Could not update %s (%s)." % (os.path.join(folder, SUMS), e))
+    return gone
+
+
+def whole(folder, name):
+    """Path of the file NAME in a cache folder while its checksum still
+    matches, else None (cached_deb for files that are not kite-* packages)."""
+    path, digest = os.path.join(folder, name), cache_sums(folder).get(name)
+    try:
+        with open(path, "rb") as f:
+            return path if digest and hashlib.sha256(f.read()).hexdigest() == digest else None
+    except OSError:
+        return None
+
+
+def remember_current(paths):
+    """Keep the packages just installed in the current cache, one version
+    per package (the one installed now)."""
+    folder = cache_dir("current")
+    try:
+        os.makedirs(folder, mode=0o755, exist_ok=True)
+        sums = cache_sums(folder)
+        for path in paths:
+            name = os.path.basename(path)
+            m = DEB.match(name)
+            if not m:
+                continue
+            for old in [n for n in sums if DEB.match(n) and DEB.match(n).group(1) == m.group(1)]:
+                sums.pop(old)
+                if old != name:
+                    try:
+                        os.unlink(os.path.join(folder, old))
+                    except OSError:
+                        pass
+            with open(path, "rb") as f:
+                data = f.read()
+            if os.path.realpath(path) != os.path.realpath(os.path.join(folder, name)):
+                with open(os.path.join(folder, name), "wb") as f:
+                    f.write(data)
+            sums[name] = hashlib.sha256(data).hexdigest()
+        write_sums(folder, sums)
+    except OSError as e:
+        warn("Could not keep the installed packages in %s (%s); --repair will download them." % (folder, e))
+
+
+def keep_previous(todo, releases, downloads, tag):
+    """Before an update: keep the packages it replaces (the versions installed
+    now) in the previous cache, from the current cache or from the release
+    that carried them, so --previous can put them back, also offline.
+
+    The same update run again (cut short and started anew, or the --again
+    run after kite-system was updated) finds some packages updated already:
+    the record of that release is added to, never replaced, and for each
+    package the version from before the first try is kept (with its file
+    from the previous cache), so --previous still puts everything back.
+
+    A Debian package whose place a kite-* one takes is kept as well (from
+    Debian, by apt), or going back would leave the kite-* one there."""
+    replaced = {pkg: have for pkg, have, _, _ in todo if have and re.match(r"^\d", have)}
+    debian = {pkg: have.split(" ", 1) for pkg, have, _, _ in todo
+              if pkg in TAKES_PLACE_OF and have and have.startswith(TAKES_PLACE_OF[pkg] + " ")}
+    if not replaced and not debian:
+        return
+    folder, new = cache_dir("previous"), cache_dir("previous.new")
+    kept = {}
+    rec = undo_record()
+    came_from = installed_release()
+    if rec and rec.get("release") == tag:
+        replaced.update(rec["packages"])          # the earlier try's versions win
+        # (the first try has written TAG as the release installed: not what was before)
+        came_from = rec.get("from") or (came_from if came_from != tag else None)
+        kept = dict(rec.get("debian") or {})
+    try:
+        shutil.rmtree(new, ignore_errors=True)
+        os.makedirs(new, mode=0o755)
+        sums, missing = {}, []
+        for pkg, have in sorted(replaced.items()):
+            path = cached_deb(folder, pkg, have) or cached_deb(cache_dir("current"), pkg, have)
+            try:
+                if path:
+                    with open(path, "rb") as f:
+                        data = f.read()
+                    digest = hashlib.sha256(data).hexdigest()
+                else:
+                    found = find_deb(releases, pkg, have)
+                    if found is None:
+                        raise Failure("no KiteOS release on GitHub has %s %s" % (pkg, have))
+                    data, digest = downloads.deb(*found)
+            except Failure as e:
+                missing.append("%s %s (%s)" % (pkg, have, e))
+                continue
+            name = os.path.basename(path) if path else found[1]["name"]
+            with open(os.path.join(new, name), "wb") as f:
+                f.write(data)
+            sums[name] = digest
+        for pkg, name in list(kept.items()):      # kept by an earlier try
+            path = whole(folder, name) if name else None
+            if path:
+                shutil.copyfile(path, os.path.join(new, name))
+                sums[name] = cache_sums(folder)[name]
+            else:
+                kept[pkg] = ""
+        for pkg, (deb, version) in sorted(debian.items()):
+            if kept.get(pkg):
+                continue
+            run(["apt-get", "download", "-q", "%s=%s" % (deb, version)], capture=True, cwd=new)
+            got = [n for n in os.listdir(new) if n.startswith(deb + "_") and n.endswith(".deb")]
+            if not got:
+                warn("Not kept for going back: Debian's %s %s. If KiteOS's (%s) ever has to go: "
+                     "“sudo apt-get install %s”." % (deb, version, pkg, deb))
+                kept[pkg] = ""
+                continue
+            kept[pkg] = got[0]
+            with open(os.path.join(new, got[0]), "rb") as f:
+                sums[got[0]] = hashlib.sha256(f.read()).hexdigest()
+        for pkg in kept:       # going back is to Debian's, not to an earlier build of KiteOS's
+            replaced.pop(pkg, None)
+        write_sums(new, sums)
+        record = {"release": tag, "from": came_from, "packages": replaced}
+        if kept:
+            record["debian"] = kept
+        with open(os.path.join(new, UNDO), "w") as f:
+            json.dump(record, f, indent=1, sort_keys=True)
+        shutil.rmtree(folder, ignore_errors=True)
+        os.rename(new, folder)
+        if missing:
+            warn("Not kept for going back (kite-update --previous downloads them then): %s"
+                 % "; ".join(missing))
+    except OSError as e:
+        warn("Could not keep the packages this update replaces (%s); "
+             "kite-update --previous will download them." % e)
+
+
+# ---------------------------------------------------------------- recovery --
+
+def dpkg_busy():
+    """True while another program (apt, App Centre, unattended upgrades)
+    holds dpkg's lock."""
+    import fcntl
+    for path in DPKG_LOCKS:
+        try:
+            fd = os.open(path, os.O_RDWR)
+        except OSError:
+            continue
+        try:
+            fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.lockf(fd, fcntl.LOCK_UN)
+        except OSError:
+            return True
+        finally:
+            os.close(fd)
+    return False
+
+
+def wait_for_dpkg(busy=None, sleep=time.sleep, limit=LOCK_WAIT):
+    busy = busy or dpkg_busy
+    waited = 0
+    while busy():
+        if waited == 0:
+            say("Waiting for another installation (App Centre or apt) to finish…")
+        if waited >= limit:
+            return False
+        sleep(3)
+        waited += 3
+    return True
+
+
+def env_noninteractive():
+    return dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+
+
+def run(cmd, capture=False, cwd=None):
+    """Run a command; its output goes straight to ours unless captured."""
+    try:
+        return subprocess.run(cmd, env=env_noninteractive(), text=True, cwd=cwd,
+                              stdout=subprocess.PIPE if capture else None,
+                              stderr=subprocess.STDOUT if capture else None)
+    except OSError as e:
+        return subprocess.CompletedProcess(cmd, 127, stdout="%s: %s" % (cmd[0], e))
+
+
+def removals(simulation):
+    """Packages an apt-get -s run would remove ("Remv name [version]")."""
+    return [row.split()[1] for row in simulation.splitlines() if row.startswith("Remv ") and len(row.split()) > 1]
+
+
+def changes(simulation):
+    return any(row.startswith(("Inst ", "Conf ", "Remv ")) for row in simulation.splitlines())
+
+
+def recover():
+    """Finish an installation left half done. True when dpkg and apt are in
+    order afterwards (also when there was nothing to do)."""
+    if not wait_for_dpkg():
+        warn("Another installation is still running. Try again when it has finished.")
+        return False
+    audit = run(["dpkg", "--audit"], capture=True)
+    if (audit.stdout or "").strip():
+        say("An earlier installation was not finished; finishing it now (dpkg --configure -a)…")
+        r = run(["dpkg", "--force-confdef", "--force-confold", "--configure", "-a"])
+        if r.returncode != 0:
+            warn("dpkg could not finish the earlier installation (status %d)." % r.returncode)
+            return False
+    sim = run(["apt-get", "-s", "-f", "install"], capture=True)
+    if sim.returncode != 0:
+        warn("apt cannot sort out the installed packages:\n" + (sim.stdout or "").strip())
+        return False
+    if not changes(sim.stdout or ""):
+        return True
+    gone = removals(sim.stdout or "")
+    if gone:
+        warn("Finishing the installation would remove %s. KiteOS does not do that by itself: "
+             "check with “sudo apt-get -f install” in a terminal." % ", ".join(gone))
+        return False
+    say("Installing what the installed packages are missing (apt-get -f install)…")
+    r = run(["apt-get", "-f", "install", "-y", "-q", "-o", "DPkg::Lock::Timeout=%d" % LOCK_WAIT] + KEEP_CONFIG)
+    if r.returncode != 0:
+        warn("apt-get -f install failed (status %d)." % r.returncode)
+        return False
+    return True
+
+
+def expected_removals(paths):
+    """The Debian packages the .deb files at PATHS take the place of
+    (TAKES_PLACE_OF), and the other way round when going back puts a Debian
+    one back: apt removes those on purpose."""
+    out = set()
+    for path in paths:
+        m = DEB.match(os.path.basename(path))
+        if m and m.group(1) in TAKES_PLACE_OF:
+            out.add(TAKES_PLACE_OF[m.group(1)])
+        out.update(kite for kite, debian in TAKES_PLACE_OF.items()
+                   if path == debian or os.path.basename(path).startswith(debian + "_"))
+    return out
+
+
+def install(paths, reinstall=False, downgrade=False):
+    """apt-get install of local .deb files (new Debian dependencies come in
+    with them; settings changed under /etc are kept). Simulated first: an
+    install that would remove a package (other than the Debian one a kite-*
+    package takes the place of) is refused (status REFUSED, nothing changed), as
+    recover() refuses one; apt-get -y would otherwise remove it without
+    asking."""
+    if not paths:
+        return 0
+    for p in {os.path.dirname(p) for p in paths}:
+        try:
+            os.chmod(p, 0o755)   # apt's sandbox user must be able to read the files
+        except OSError:
+            pass
+    run(["apt-get", "update", "-q"])
+    options = []
+    if reinstall:
+        options.append("--reinstall")
+    if downgrade:
+        options.append("--allow-downgrades")
+    sim = run(["apt-get", "-s", "-q", "install"] + options + list(paths), capture=True)
+    # A simulation that fails is left to the real run, which says why in
+    # apt's own words, as before.
+    if sim.returncode == 0:
+        gone = [pkg for pkg in removals(getattr(sim, "stdout", None) or "") if pkg not in expected_removals(paths)]
+        if gone:
+            warn("Installing would remove %s (apt says the new packages cannot be installed beside "
+                 "it). KiteOS does not remove packages by itself, so nothing was installed. If it "
+                 "is no longer needed, remove it (“sudo apt-get remove %s”) and try again."
+                 % (", ".join(gone), " ".join(gone)))
+            return REFUSED
+    cmd = ["apt-get", "install", "-y", "-q", "-o", "DPkg::Lock::Timeout=%d" % LOCK_WAIT] + KEEP_CONFIG
+    return run(cmd + options + list(paths)).returncode
+
+
+# ------------------------------------------------------------------ verify --
+
+def path_rules(files=None):
+    """dpkg's path-exclude / path-include options, in the order dpkg reads
+    them (KiteOS leaves out /usr/share/doc: such files are not "missing")."""
+    if files is None:
+        files = sorted(glob.glob(os.path.join(DPKG_CFG_DIR, "*"))) + DPKG_CFG
+    rules = []
+    for path in files:
+        try:
+            with open(path) as f:
+                for row in f:
+                    m = re.match(r"\s*(path-exclude|path-include)\s*[= ]\s*(\S+)", row)
+                    if m:
+                        rules.append((m.group(1) == "path-exclude", m.group(2)))
+        except OSError:
+            pass
+    return rules
+
+
+def left_out(path, rules):
+    out = False
+    for exclude, pattern in rules:
+        if fnmatch.fnmatchcase(path, pattern):
+            out = exclude
+    return out
+
+
+def damaged_files(text, rules):
+    """Files `dpkg --verify` reports as changed or missing, without the
+    configuration files (yours to change) and the paths dpkg leaves out."""
+    out = []
+    for row in text.splitlines():
+        m = re.match(r"^(missing|\S{9})\s+(?:(c)\s+)?(/.*)$", row.strip())
+        if not m or m.group(2) == "c" or left_out(m.group(3), rules):
+            continue
+        out.append(m.group(3))
+    return out
+
+
+def broken_packages(packages, verify=None, rules=None):
+    """{package: reason} of the installed kite-* packages that need
+    installing again: left half done, or with files changed or missing."""
+    if rules is None:
+        rules = path_rules()
+    verify = verify or (lambda pkg: run(["dpkg", "--verify", pkg], capture=True).stdout or "")
+    out = {}
+    for pkg, (status, _version) in sorted(packages.items()):
+        if status[1:2] != "i":
+            out[pkg] = "not completely installed"
+            continue
+        files = damaged_files(verify(pkg), rules)
+        if files:
+            out[pkg] = "%d damaged file%s (%s%s)" % (len(files), "" if len(files) == 1 else "s",
+                                                     files[0], ", …" if len(files) > 1 else "")
+    return out
+
+
+# ----------------------------------------------------------------- actions --
+
+def become_root(args):
+    if os.geteuid() != 0:
+        os.execvp("sudo", ["sudo", sys.executable, os.path.realpath(__file__)] + args)
+
+
+def repair(get=None):
+    """--repair: finish an interrupted installation, then reinstall the
+    installed kite-* packages that are damaged, at the version installed
+    (from the current cache, else from the release that has it)."""
+    say("Repairing the KiteOS packages.")
+    if not recover():
+        warn("The package system is not in order yet; not going on.")
+        return 1
+    say("Checking the installed KiteOS packages…")
+    packages = installed_kite()
+    if not packages:
+        warn("No KiteOS packages are installed.")
+        return 1
+    broken = broken_packages(packages)
+    if not broken:
+        say("All %d KiteOS packages are in order: %s." % (len(packages), ", ".join(
+            "%s %s" % (p, v) for p, (_s, v) in sorted(packages.items()))))
+        return 0
+    for pkg, why in broken.items():
+        say("  %s %s: %s" % (pkg, packages[pkg][1], why))
+    downloads, releases = Downloads(get), None
+    with tempfile.TemporaryDirectory(prefix="kite-update.") as tmp:
+        paths, failed = [], []
+        for pkg in broken:
+            version = packages[pkg][1]
+            path = cached_deb(cache_dir("current"), pkg, version)
+            if path is None:
+                try:
+                    if releases is None:
+                        say("Downloading the damaged packages from the KiteOS releases on GitHub…")
+                        releases = all_releases(get)
+                    found = find_deb(releases, pkg, version)
+                    if found is None:
+                        raise Failure("no KiteOS release on GitHub has %s %s" % (pkg, version))
+                    data, _digest = downloads.deb(*found)
+                except Failure as e:
+                    failed.append("%s: %s" % (pkg, e))
+                    continue
+                except Exception as e:   # the release list: network, rate limit
+                    failed.append("%s: %s" % (pkg, UNREACHABLE % e))
+                    continue
+                path = os.path.join(tmp, found[1]["name"])
+                with open(path, "wb") as f:
+                    f.write(data)
+            paths.append(path)
+        if paths:
+            say("Installing again: %s" % ", ".join(os.path.basename(p) for p in paths))
+            rc = install(paths, reinstall=True)
+            ok = recover()
+            if rc != 0 or not ok:
+                warn("Installing them again did not work (status %d)." % rc)
+                return 1
+            remember_current(paths)
+    for f in failed:
+        warn("Could not repair %s" % f)
+    if failed:
+        return 1
+    say("Repaired: %s." % ", ".join(broken))
+    return 0
+
+
+def undo_record():
+    try:
+        with open(os.path.join(cache_dir("previous"), UNDO)) as f:
+            rec = json.load(f)
+        pkgs = rec.get("packages")
+        if isinstance(pkgs, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in pkgs.items()):
+            return rec
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
+def release_before(releases, packages, major):
+    """The release before the one installed: (installed tag, previous
+    release), found by the desktop package's version (kite-shell on 2.x,
+    kite-desktop on 1.x). Only full releases of the installed major."""
+    marker = "kite-shell" if "kite-shell" in packages else "kite-desktop"
+    have = packages.get(marker, (None, None))[1]
+    if not have:
+        raise Failure(NO_LINE)
+    eligible = []
+    for rel in releases:
+        key = tag_key(rel.get("tag_name"))
+        if rel.get("draft") or rel.get("prerelease") or not key or key[0] != major:
+            continue
+        eligible.append((key, rel))
+    def carries(rel):
+        for asset in rel.get("assets", []):
+            m = DEB.match(asset.get("name", ""))
+            if m and m.group(1) == marker and m.group(2) == file_version(have):
+                return True
+        return False
+
+    now = [key for key, rel in eligible if carries(rel)]
+    if not now:
+        raise Failure("Cannot tell which KiteOS release is installed: no %d.x release on GitHub has "
+                      "%s %s." % (major, marker, have))
+    current = max(now)
+    older = [(key, rel) for key, rel in eligible if key < current]
+    if not older:
+        raise Failure("There is no KiteOS %d.x release before %s." % (major, "v" + ".".join(map(str, current))))
+    return "v" + ".".join(map(str, current)), max(older, key=lambda x: x[0])[1]
+
+
+def previous(get=None, is_newer=newer):
+    """--previous: put back what the last update replaced (the previous
+    cache, downloading what is missing from it); without a record of the
+    last update, the release before the installed one (GitHub)."""
+    if not recover():
+        warn("The package system is not in order yet; not going back.")
+        return 1
+    packages = installed_kite()
+    major = line(lambda p: packages[p][1] if p in packages and packages[p][0][1:2] == "i" else None)
+    if major is None:
+        warn(NO_LINE)
+        return 1
+    downloads, releases, rel = Downloads(get), None, None
+    targets = []     # (package, version installed, version to put back, cached path or None)
+    debian = []      # (package, version installed, the Debian one it took the place of, cached path or None)
+    rec = undo_record()
+    if rec:
+        for pkg, name in sorted((rec.get("debian") or {}).items()):
+            if pkg in packages and pkg in TAKES_PLACE_OF:
+                debian.append((pkg, packages[pkg][1], TAKES_PLACE_OF[pkg],
+                               whole(cache_dir("previous"), name) if name else None))
+        for pkg, version in sorted(rec["packages"].items()):
+            have = packages.get(pkg, (None, None))[1]
+            if have and have != version:
+                targets.append((pkg, have, version, cached_deb(cache_dir("previous"), pkg, version)))
+        if targets or debian:
+            say("Going back to the KiteOS packages installed before the update to %s:" % rec.get("release", "?"))
+    from_record = bool(targets or debian)
+    if not from_record:
+        try:
+            releases = all_releases(get)
+            tag, rel = release_before(releases, packages, major)
+        except Failure as e:
+            warn(str(e))
+            return 1
+        except Exception as e:   # network, rate limit
+            warn(UNREACHABLE % e)
+            return 1
+        for asset in rel.get("assets", []):
+            m = DEB.match(asset.get("name", ""))
+            if not m or m.group(1) not in packages:
+                continue
+            have = packages[m.group(1)][1]
+            if file_version(have) != m.group(2):
+                targets.append((m.group(1), have, m.group(2), None))
+        if not targets:
+            say("KiteOS %s has the same packages as the installed %s; nothing to do." % (rel.get("tag_name"), tag))
+            return 0
+        say("Going back from KiteOS %s to %s:" % (tag, rel.get("tag_name")))
+    for pkg, have, version, _ in targets:
+        say("  %-20s %s -> %s" % (pkg, have, version))
+    for pkg, have, name, _ in debian:
+        say("  %-20s %s -> Debian's %s" % (pkg, have, name))
+    with tempfile.TemporaryDirectory(prefix="kite-update.") as tmp:
+        paths = [path for _, _, _, path in debian if path]
+        for pkg, have, version, path in targets:
+            if path is None:
+                try:
+                    if releases is None:
+                        releases = all_releases(get)
+                    found = find_deb(releases, pkg, version)
+                    if found is None:
+                        raise Failure("no KiteOS release on GitHub has %s %s" % (pkg, version))
+                    data, _digest = downloads.deb(*found)
+                except Failure as e:
+                    warn("%s; nothing was changed." % e)
+                    return 1
+                except Exception as e:
+                    warn(UNREACHABLE % e)
+                    return 1
+                path = os.path.join(tmp, found[1]["name"])
+                with open(path, "wb") as f:
+                    f.write(data)
+            paths.append(path)
+        say("Installing the earlier packages…")
+        rc = install(paths, downgrade=True) if paths else 0
+        ok = recover()
+        if rc != 0 or not ok:
+            warn("Going back did not work (status %d). %s"
+                 % (rc, "Nothing was changed." if rc == REFUSED else REPAIR_HINT))
+            return 1
+        remember_current(paths)
+    # Debian packages that could not be kept come from Debian now, one by one
+    # and last, so that being offline does not stop the rest.
+    left = [(pkg, name) for pkg, _, name, path in debian
+            if not path and (install([name]) != 0 or not recover())]
+    if left:
+        warn("Everything else went back, but KiteOS's %s is still there: Debian's %s could not be fetched. "
+             "Connect to the internet and run “kite-update --previous” again."
+             % (", ".join(p for p, _ in left), ", ".join(n for _, n in left)))
+        return 1
+    # the release now installed: the one before the update (as the update
+    # noted it), or the release gone back to; unknown otherwise
+    record_release(rec.get("from") if from_record else (rel.get("tag_name") if rel else None))
+    if from_record:
+        # Done: a second --previous goes to the release before this one.
+        try:
+            os.rename(os.path.join(cache_dir("previous"), UNDO), os.path.join(cache_dir("previous"), UNDO + ".done"))
+        except OSError:
+            pass
+    say("KiteOS went back to the earlier packages. Restart (or sign out and in) to use them.")
+    say("kite-update would install the newer release again; wait for a fixed one.")
+    return 0
+
+
+def debian_codename(path=None):
+    try:
+        with open(path or OS_RELEASE, encoding="utf-8") as f:
+            for row in f:
+                if row.startswith("VERSION_CODENAME="):
+                    return row.split("=", 1)[1].strip().strip('"') or None
+    except OSError:
+        pass
+    return None
+
+
+def apt_source_texts(folder=None):
+    """The text of every apt source file but kite-update's own."""
+    folder = folder or APT_SOURCES
+    texts = []
+    for path in sorted(glob.glob(os.path.join(folder, "*.sources")) + glob.glob(os.path.join(folder, "*.list"))
+                       + [os.path.join(os.path.dirname(folder), "sources.list")]):
+        if os.path.basename(path).startswith("kite-backports"):
+            continue
+        try:
+            with open(path, encoding="utf-8") as f:
+                texts.append(f.read())
+        except OSError:
+            pass
+    return texts
+
+
+def has_suite(suite, folder=None):
+    """True when the person's own apt sources already have SUITE (Debian's
+    installer settings add trixie-backports to every installed KiteOS)."""
+    for text in apt_source_texts(folder):
+        for stanza in re.split(r"\n\s*\n", text):
+            for row in stanza.splitlines():
+                words = row.split()
+                if words[:1] == ["deb"] and suite in words:                  # one-line style
+                    return True
+                if words[:1] == ["Suites:"] and suite in words[1:] \
+                        and not re.search(r"^Enabled:\s*no\s*$", stanza, re.M | re.I):   # deb822
+                    return True
+    return False
+
+
+def debian_mirror(folder=None):
+    """The Debian mirror this computer already uses (deb822 or one-line
+    sources), else deb.debian.org."""
+    for text in apt_source_texts(folder):
+        for m in re.finditer(r"(?:^URIs:\s*|^deb\s+(?:\[[^\]]*\]\s+)?)(https?://\S+)", text, re.M):
+            uri = m.group(1).rstrip("/")
+            if "/debian" in uri and "security" not in uri and "/debian-security" not in uri:
+                return uri
+    return "http://deb.debian.org/debian"
+
+
+def backports_files(pkg):
+    return (os.path.join(APT_SOURCES, "kite-backports.sources"),
+            os.path.join(APT_PREFERENCES, "kite-backports"))
+
+
+def write_backports(pkg, codename=None, mirror=None):
+    """The backports source and its pin for PKG's packages. True when it
+    was written (or is there already).
+
+    When the computer already has backports (Debian's installer settings add
+    it), only the pin is written: PKG's packages come from there, and the
+    person's own use of backports is left as it was. Otherwise kite-update
+    adds the source itself, and nothing but PKG's packages may come from it."""
+    names = BACKPORTS.get(pkg)
+    if not names:
+        return True
+    codename = codename or debian_codename()
+    if not codename:
+        warn("Cannot tell which Debian release this is (no VERSION_CODENAME in %s)." % OS_RELEASE)
+        return False
+    suite = codename + "-backports"
+    source, prefs = backports_files(pkg)
+    own_source = not has_suite(suite)
+    os.makedirs(os.path.dirname(prefs), exist_ok=True)
+    if own_source:
+        os.makedirs(os.path.dirname(source), exist_ok=True)
+        with open(source, "w", encoding="utf-8") as f:
+            f.write("# Written by kite-update --add %s: only the packages pinned in\n"
+                    "# /etc/apt/preferences.d/kite-backports come from here.\n"
+                    "Types: deb\nURIs: %s\nSuites: %s\nComponents: main\nSigned-By: %s\n"
+                    % (pkg, mirror or debian_mirror(), suite, DEBIAN_KEYRING))
+    else:
+        try:
+            os.unlink(source)
+        except OSError:
+            pass
+    with open(prefs, "w", encoding="utf-8") as f:
+        f.write("# Written by kite-update --add %s.\n"
+                "Package: %s\nPin: release n=%s\nPin-Priority: 500\n" % (pkg, " ".join(names), suite))
+        if own_source:
+            f.write("\nPackage: *\nPin: release n=%s\nPin-Priority: -1\n" % suite)
+    return True
+
+
+def remove_backports(pkg):
+    """The backports source and pin --add wrote for PKG (now or before
+    BACKPORTS changed): only files kite-update wrote itself."""
+    for path in backports_files(pkg):
+        try:
+            with open(path, encoding="utf-8") as f:
+                ours = f.readline().startswith("# Written by kite-update --add %s" % pkg)
+        except OSError:
+            continue
+        if ours:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+
+def drop_old_backports():
+    """An earlier --add's backports source and pin, for a part that no longer
+    needs one (kite-android before 2026-12-18), once that part's held
+    packages are in. True when something was taken away."""
+    gone = False
+    for part in EXTRAS:
+        if part in BACKPORTS or not any(os.path.exists(p) for p in backports_files(part)):
+            continue
+        if part in HELD and any(installed_version(h) is None for h in HELD[part]) and present(part):
+            continue                 # its own packages not in yet: the next update
+        before = [os.path.exists(p) for p in backports_files(part)]
+        remove_backports(part)
+        if before != [os.path.exists(p) for p in backports_files(part)]:
+            say("Debian's backports are no longer used for %s." % part)
+            gone = True
+    return gone
+
+
+def installed_packages():
+    r = run(["dpkg-query", "-W", "-f", "${db:Status-Abbrev} ${Package}\n"], capture=True)
+    return {row.split()[1] for row in (r.stdout or "").splitlines()
+            if row.startswith("ii") and len(row.split()) > 1}
+
+
+def added_file(pkg):
+    return os.path.join(ADDED_DIR, pkg + ".added")
+
+
+def remember_added(pkg, before, after):
+    added = sorted(after - before - {pkg})
+    os.makedirs(ADDED_DIR, exist_ok=True)
+    with open(added_file(pkg), "w", encoding="utf-8") as f:
+        json.dump(added, f)
+    return added
+
+
+def purge_added(pkg):
+    """The Debian packages --add brought in for PKG that nothing else asked
+    for since (still marked automatically installed): purged, never one a
+    person installed by hand."""
+    try:
+        with open(added_file(pkg), encoding="utf-8") as f:
+            added = [p for p in json.load(f) if isinstance(p, str)]
+    except (OSError, ValueError):
+        return 0
+    if not added:
+        try:
+            os.unlink(added_file(pkg))
+        except OSError:
+            pass
+        return 0
+    auto = set((run(["apt-mark", "showauto"], capture=True).stdout or "").split())
+    have = installed_packages()
+    todo = [p for p in added if p in auto and p in have]
+    rc = 0
+    if todo:
+        sim = run(["apt-get", "-s", "-q", "purge"] + todo, capture=True)
+        extra_gone = [p for p in removals(sim.stdout or "") if p not in todo]
+        if extra_gone:
+            # one of them is needed by something else: leave them all
+            say("Keeping %s: other software uses %s." % (", ".join(todo), ", ".join(extra_gone)))
+        else:
+            say("Removing what was installed with %s: %s…" % (pkg, ", ".join(todo)))
+            rc = run(["apt-get", "purge", "-y", "-q", "-o", "DPkg::Lock::Timeout=%d" % LOCK_WAIT] + todo).returncode
+    try:
+        os.unlink(added_file(pkg))
+    except OSError:
+        pass
+    return rc
+
+
+def extra(pkg, add, get=None):
+    """--add / --remove: an optional part of KiteOS (EXTRAS). Added from the
+    installed release when it is known (so it matches the rest), else from
+    the newest of this computer's line; its file checked like every update,
+    kept in the current cache. Removed with its settings (apt purge)."""
+    if pkg not in EXTRAS and (add or pkg not in RETIRED):
+        warn("%s is not an optional part of KiteOS (those are: %s)." % (pkg, ", ".join(EXTRAS)))
+        return 2
+    have = installed_version(pkg)
+    if not add:
+        if not present(pkg):
+            # what an earlier removal that failed half-way left: the
+            # packages --add brought, and the backports source
+            purge_added(pkg)
+            remove_backports(pkg)
+            clear_leftovers(pkg)
+            forget_cached(pkg)
+            say("%s is not installed." % pkg)
+            return 0
+        say("Removing %s…" % pkg)
+        held = [h for h in HELD.get(pkg, ()) if present(h)]
+        rc = run(["apt-get", "purge", "-y", "-q", "-o", "DPkg::Lock::Timeout=%d" % LOCK_WAIT, pkg] + held).returncode
+        if rc != 0:
+            warn("Removing %s did not work (status %d)." % (pkg, rc))
+            return 1
+        purge_added(pkg)
+        remove_backports(pkg)
+        clear_leftovers(pkg)
+        forget_cached(pkg)
+        say("%s is removed." % pkg)
+        return 0
+    if have is not None:
+        say("%s %s is installed already; kite-update keeps it up to date." % (pkg, have))
+        return 0
+    major = line()
+    if major is None:
+        warn(NO_LINE)
+        return 1
+    try:
+        releases = all_releases(get)
+    except Exception as e:   # network, rate limit
+        warn(UNREACHABLE % e)
+        return 1
+    tag = installed_release()
+    release = next((r for r in releases if r.get("tag_name") == tag and not r.get("draft")), None) \
+        or newest_of_line(releases, major)
+    wanted = [pkg] + list(HELD.get(pkg, ()))       # the part and what it runs on
+    assets = {}
+    for a in (release or {}).get("assets", []):
+        m = DEB.match(a.get("name", ""))
+        if m and m.group(1) in wanted:
+            assets[m.group(1)] = a
+    missing = [w for w in wanted if w not in assets]
+    if pkg in missing:
+        warn("No KiteOS release on GitHub has %s for this computer yet." % pkg)
+        return 1
+    if missing:
+        warn("KiteOS %s has %s but not %s, which it needs." % (release.get("tag_name", "?"), pkg,
+                                                              ", ".join(missing)))
+        return 1
+    asset = assets[pkg]
+    say("Installing %s from KiteOS %s…" % (asset["name"], release.get("tag_name", "?")))
+    with tempfile.TemporaryDirectory(prefix="kite-update.") as tmp:
+        paths = []
+        downloads = Downloads(get)
+        for name in wanted:
+            try:
+                data, _digest = downloads.deb(release, assets[name])
+            except Failure as e:
+                warn(str(e))
+                return 1
+            path = os.path.join(tmp, assets[name]["name"])
+            with open(path, "wb") as f:
+                f.write(data)
+            paths.append(path)
+        if not recover():
+            warn("Not installing on top of an unfinished installation.")
+            return 1
+        if not write_backports(pkg):
+            return 1
+        before = installed_packages()
+        rc = install(paths)
+        ok = recover()
+        if rc == 0 and ok:
+            remember_current(paths)
+            remember_added(pkg, before, installed_packages())
+    if (rc != 0 or not ok) and installed_version(pkg) is None:
+        remove_backports(pkg)
+    if rc != 0 or not ok:
+        warn("Installing %s did not finish (status %d). %s"
+             % (pkg, rc, "Nothing was changed." if rc == REFUSED else REPAIR_HINT))
+        return 1
+    say("%s is installed." % pkg)
+    return 0
+
+
+def clear_leftovers(pkg, root=None):
+    """LEFTOVERS of PKG whose Debian package is no longer installed. A
+    "tree" goes only when nothing but folders and Python cache is in it, so a
+    person's own file there is never lost. Returns the paths taken away."""
+    root = root or LEFTOVER_ROOT
+    gone = []
+    for owner, kind, path in LEFTOVERS.get(pkg, ()):
+        if installed_version(owner) is not None or (
+                owner in HELD_AS and installed_version(HELD_AS[owner]) is not None):
+            continue
+        full = os.path.join(root, path.lstrip("/"))
+        if os.path.islink(full) or not os.path.lexists(full):
+            continue
+        try:
+            if kind == "file" and os.path.isfile(full):
+                os.unlink(full)
+            elif kind == "empty-dir" and os.path.isdir(full):
+                os.rmdir(full)
+            elif kind == "tree" and os.path.isdir(full):
+                files = [os.path.join(d, f) for d, _s, fs in os.walk(full) for f in fs]
+                if any(not f.endswith(".pyc") or os.path.islink(f) for f in files):
+                    continue
+                for d, _s, fs in os.walk(full, topdown=False):
+                    for f in fs:
+                        os.unlink(os.path.join(d, f))
+                    os.rmdir(d)
+            else:
+                continue
+        except OSError:
+            continue
+        gone.append(path)
+    return gone
+
+
+def retire():
+    """Parts KiteOS no longer has (RETIRED), taken off this computer: as
+    --remove does, with the reason said first. 0 when nothing failed."""
+    rc = 0
+    for pkg, name in RETIRED.items():
+        if not present(pkg):
+            forget_cached(pkg)           # removed before it retired: its cached files (kite-system 1.5.12)
+            continue
+        say("KiteOS no longer includes %s: removing %s and what came with it…" % (name, pkg))
+        held = [h for h in HELD.get(pkg, ()) if present(h)]
+        done = run(["apt-get", "purge", "-y", "-q", "-o", "DPkg::Lock::Timeout=%d" % LOCK_WAIT, pkg] + held).returncode
+        if done != 0:
+            warn("Removing %s did not work (status %d); the next update tries again." % (pkg, done))
+            rc = 1
+            continue
+        purge_added(pkg)
+        remove_backports(pkg)
+        clear_leftovers(pkg)
+        forget_cached(pkg)
+        say("%s is removed." % name)
+    return rc
+
+
+def purge_replaced():
+    """Debian's packages a held kite-* package took the place of stay behind
+    as "config files" (rc): purged once the kite-* package is in, so dpkg
+    no longer lists them (their settings files moved to the kite-* package
+    with Replaces and stay). Returns the names purged."""
+    gone = []
+    for held, debian in TAKES_PLACE_OF.items():
+        if held not in HELD_FOR or installed_version(held) is None:
+            continue
+        r = run(["dpkg-query", "-W", "-f", "${db:Status-Abbrev}", debian], capture=True)
+        if (r.stdout or "").startswith("rc"):
+            gone.append(debian)
+    if gone and run(["dpkg", "--purge"] + gone).returncode != 0:
+        warn("Could not purge %s; the next update tries again." % ", ".join(gone))
+        return []
+    return gone
+
+
+def finish():
+    """What is done once KiteOS is up to date: parts it no longer has taken
+    off, and for Qt apps the Debian packages Qt only recommends
+    (kite-storage qt-parts). A failure there is said, not counted: the next
+    update tries again."""
+    rc = retire()
+    drop_old_backports()
+    purge_replaced()
+    if os.access(KITE_STORAGE, os.X_OK) and any(
+            installed_version(p) is not None for p in ("libqt6gui6", "libqt5gui5t64")):
+        if run([KITE_STORAGE, "qt-parts"]).returncode != 0:
+            warn("Some parts for Qt apps could not be added; the next update tries again.")
+    return rc
+
+
+def main(args):
+    if args[:1] in (["--add"], ["--remove"]):
+        if len(args) != 2:
+            print(__doc__.split("\n\n")[1], file=sys.stderr)
+            return 2
+        become_root(args)
+        return extra(args[1], args[0] == "--add")
+    modes = ("--check", "--repair", "--previous")
+    if (any(a not in modes + ("--again", "--json") for a in args) or sum(a in modes for a in args) > 1
+            or ("--json" in args and "--check" not in args)):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    if "--repair" in args or "--previous" in args:
+        become_root(args)
+        try:
+            return repair() if "--repair" in args else previous()
+        except Failure as e:
+            warn(str(e))
+            return 1
+    check_only = "--check" in args
+    as_json = "--json" in args
+    again = "--again" in args   # our own re-run after kite-system was updated
+
+    def answer(state, text, tag="", todo=(), rc=0):
+        """--check's answer: TEXT for people (on stderr when it failed), or
+        with --json one line of JSON on stdout. Returns RC."""
+        if as_json:
+            print(json.dumps({"state": state, "tag": tag,
+                              "packages": [[pkg, have, version] for pkg, have, version, _ in todo],
+                              "message": text if state in ("error", "building") else ""}))
+        elif text:
+            print(text, file=sys.stderr if state == "error" else sys.stdout)
+        return rc
+
+    major = line()
+    if major is None:
+        return answer("error", NO_LINE, rc=1)
+    try:
+        releases = all_releases()
+        release = newest_of_line(releases, major)
+    except Exception as e:  # network, rate limit, no release yet
+        return answer("error", UNREACHABLE % e, rc=1)
+    if release is None:
+        return answer("error", NO_RELEASE % major, rc=1)
+    tag = release.get("tag_name", "?")
+    # A new release is published before its build has attached the packages.
+    if not any(a.get("name", "").startswith("kite-") and a.get("name", "").endswith(".deb")
+               for a in release.get("assets", [])):
+        return answer("building", "KiteOS %s is still being built: its packages are not on the release yet. "
+                      "Try again in about half an hour." % tag, tag)
+    downloads = Downloads()
+    try:
+        quirks = new_quirks(release, downloads=downloads)
+    except Exception as e:           # never let fixes for one computer stop everyone's update
+        warn("Could not look for fixes for this computer: %s" % e)
+        quirks = []
+    todo = sorted(plan(release) + quirks, key=lambda x: x[0])
+    if as_json:
+        return answer("updates" if todo else "current", "", tag, todo)
+    if not todo:
+        print("KiteOS is up to date (latest release %s)." % tag)
+        # Noted here too: the update that brought a kite-update that notes
+        # releases was installed by the one before it, and its own re-run
+        # (--again) finds nothing left to do (2.1.7 on the Fujitsu). Only
+        # as root (sudo, pkexec, App Centre), never by --check.
+        if not check_only and os.geteuid() == 0:
+            record_release(tag)
+            return finish()
+        return 0
+    print("Updates in KiteOS %s:" % tag)
+    for pkg, have, version, _ in todo:
+        print("  %-16s %s -> %s" % (pkg, have, version))
+    if check_only:
+        return 0
+    become_root(args)
+
+    with tempfile.TemporaryDirectory(prefix="kite-update.") as tmp:
+        files = []
+        try:
+            downloads.release_sums(release)
+            for pkg, _, _, asset in todo:
+                data, _digest = downloads.deb(release, asset)
+                path = os.path.join(tmp, asset["name"])
+                with open(path, "wb") as f:
+                    f.write(data)
+                files.append(path)
+        except Failure as e:
+            print(str(e), file=sys.stderr)
+            return 1
+        # An earlier installation left half done is finished first: never
+        # install on top of it.
+        if not recover():
+            print("Not updating on top of an unfinished installation.", file=sys.stderr)
+            return 1
+        keep_previous(todo, releases, downloads, tag)
+        say("Installing…")
+        rc = install(files)
+        # And again afterwards, in case this one was interrupted part way.
+        ok = recover()
+        if rc == 0 and ok:
+            remember_current(files)
+            record_release(tag)
+    if rc == REFUSED and ok:
+        print("KiteOS was not updated to %s; nothing was changed." % tag, file=sys.stderr)
+        return 1
+    if rc != 0 or not ok:
+        print("The update to %s did not finish (status %d). %s" % (tag, rc, REPAIR_HINT), file=sys.stderr)
+        return rc or 1
+    print("KiteOS updated to %s. Log out and in again to see desktop changes." % tag)
+    # A new kite-update may know packages this one did not (a new kite-*
+    # taking the place of a Debian one): run it once more.
+    if not again and any(pkg == "kite-system" for pkg, *_ in todo):
+        os.execv(sys.executable, [sys.executable, os.path.realpath(__file__), "--again"])
+    return finish()
+
+
+if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)   # progress shows as it happens (pkexec, a pipe)
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,311 @@
+Description: The first frame is the login screen's last picture, not black (KITE_COVER)
+ wlroots switches a screen on with an empty picture when it is given none, so
+ a session starts with a black screen until the plugins are loaded and the
+ first real frame is drawn. With KITE_COVER=/dir/name-%ux%u.cover in the
+ environment the picture of that name for the screen's size is drawn into the
+ very first commit (one plain colour when there is none). KiteOS's plug-in
+ kite-cover goes on showing the same picture and takes the variable out of
+ the environment. Without the variable nothing changes.
+ .
+ src/core/kite-cover-file.h is a copy of KiteOS's
+ compositor/kite-wayfire/src/kite-cover-file.h.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-22
+
+--- a/src/core/output-layout.cpp
++++ b/src/core/output-layout.cpp
+@@ -1,3 +1,4 @@
++#include "first-frame.hpp"
+ #include "wayfire/output.hpp"
+ #include "wayfire/core.hpp"
+ #include "wayfire/output-layout.hpp"
+@@ -684,6 +685,7 @@
+                 (current_bit_depth == current_state.depth))
+             {
+                 /* Commit the enabling of the output */
++                attach_first_frame(handle, &pending_state.pending, current_state.transform);
+                 pending_state.commit(handle);
+                 return;
+             }
+@@ -704,6 +706,7 @@
+             wlr_output_state_set_custom_mode(&pending_state.pending, mode.width, mode.height, mode.refresh);
+         }
+ 
++        attach_first_frame(handle, &pending_state.pending, current_state.transform);
+         pending_state.commit(handle);
+ 
+         const bool adaptive_sync_enabled = (handle->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED);
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -4,6 +4,7 @@
+                    'util.cpp',
+ 
+                    'core/window-manager.cpp',
++                   'core/first-frame.cpp',
+                    'core/output-layout.cpp',
+                    'core/plugin-loader.cpp',
+                    'core/matcher.cpp',
+--- a/src/core/first-frame.cpp
++++ b/src/core/first-frame.cpp
+@@ -0,0 +1,131 @@
++#include "first-frame.hpp"
++#include "kite-cover-file.h"
++
++#include <drm_fourcc.h>
++#include <wayfire/core.hpp>
++#include <wayfire/opengl.hpp>
++#include <wayfire/util.hpp>
++#include <wayfire/util/log.hpp>
++
++#include <cstdlib>
++#include <string>
++
++namespace
++{
++/** The pattern "/dir/name-%ux%u.cover" with the size in it; empty when it is not one. It comes from the
++ * environment, so it is never given to printf. */
++std::string cover_path(const std::string& pattern, int width, int height)
++{
++    static const std::string size = "%ux%u";
++    const auto at = pattern.find(size);
++    if (pattern.empty() || (pattern[0] != '/') || (at == std::string::npos))
++    {
++        return "";
++    }
++
++    return pattern.substr(0, at) + std::to_string(width) + "x" + std::to_string(height) +
++           pattern.substr(at + size.size());
++}
++
++void add_pixels(wlr_render_pass *pass, const uint8_t *pixels, uint32_t width, uint32_t height, int x, int y)
++{
++    auto texture = wlr_texture_from_pixels(wf::get_core().renderer, DRM_FORMAT_XRGB8888, width * 4, width, height,
++        pixels);
++    if (!texture)
++    {
++        return;
++    }
++
++    wlr_render_texture_options options{};
++    options.texture = texture;
++    options.dst_box = {x, y, (int)width, (int)height};
++    options.filter_mode = WLR_SCALE_FILTER_NEAREST;
++    options.blend_mode  = WLR_RENDER_BLEND_MODE_NONE;
++    wlr_render_pass_add_texture(pass, &options);
++    wlr_texture_destroy(texture);
++}
++}
++
++bool wf::attach_first_frame(wlr_output *output, wlr_output_state *state, wl_output_transform transform)
++{
++    /* Only at the start, and only the first picture we give a screen (the kernel has it switched on already, with
++     * the console on it): a screen that is plugged in or switched on again later shows the desktop at once. (The
++     * plugin which goes on showing the picture takes the variable out of the environment.) */
++    static const int64_t begun = wf::get_current_time();
++    const char *pattern = getenv("KITE_COVER");
++    if (!pattern || output->commit_seq || (wf::get_current_time() - begun > 5000))
++    {
++        return false;
++    }
++
++    int width = output->width, height = output->height;
++    if ((state->committed & WLR_OUTPUT_STATE_MODE) && (state->mode_type == WLR_OUTPUT_STATE_MODE_FIXED))
++    {
++        width  = state->mode->width;
++        height = state->mode->height;
++    } else if (state->committed & WLR_OUTPUT_STATE_MODE)
++    {
++        width  = state->custom_mode.width;
++        height = state->custom_mode.height;
++    }
++
++    if ((width <= 0) || (height <= 0))
++    {
++        return false;
++    }
++
++    auto pass = wlr_output_begin_render_pass(output, state, NULL, NULL);
++    if (!pass)
++    {
++        LOGW("no first frame for ", output->name, ": cannot draw");
++        return false;
++    }
++
++    kite_cover cover{};
++    if (transform == WL_OUTPUT_TRANSFORM_NORMAL)        /* the login screen does not turn its picture */
++    {
++        kite_cover_open(&cover, cover_path(pattern, width, height).c_str());
++    }
++
++    if (cover.head && (cover.head->width == (uint32_t)width) && (cover.head->height == (uint32_t)height))
++    {
++        const auto& head = *cover.head;
++        add_pixels(pass, cover.still, head.width, head.height, 0, 0);
++        if (head.spin_frames && head.spin_w && head.spin_h)
++        {
++            const size_t size = (size_t)head.spin_w * head.spin_h * 4;
++            add_pixels(pass, cover.spin + size * kite_cover_frame(&cover, wf::get_current_time()),
++                head.spin_w, head.spin_h, head.spin_x, head.spin_y);
++        }
++    } else
++    {
++        wlr_render_rect_options options{};
++        options.box   = {0, 0, width, height};
++        options.color = {0.106f, 0.165f, 0.227f, 1.0f};
++        wlr_render_pass_add_rect(pass, &options);
++    }
++
++    kite_cover_close(&cover);
++    wlr_render_pass_submit(pass);
++
++    /* Drawn by the processor, nothing else waits until the picture is finished before it is shown. */
++    OpenGL::render_begin();
++    GL_CALL(glFinish());
++    OpenGL::render_end();
++
++    /* Better black than no screen at all, should the driver not take it. */
++    if (!wlr_output_test_state(output, state))
++    {
++        LOGW("no first frame for ", output->name, ": the screen does not take it");
++        if (state->committed & WLR_OUTPUT_STATE_BUFFER)
++        {
++            wlr_buffer_unlock(state->buffer);
++            state->buffer     = NULL;
++            state->committed &= ~WLR_OUTPUT_STATE_BUFFER;
++        }
++
++        return false;
++    }
++
++    return true;
++}
+--- a/src/core/first-frame.hpp
++++ b/src/core/first-frame.hpp
+@@ -0,0 +1,19 @@
++#pragma once
++
++#include <wayfire/nonstd/wlroots-full.hpp>
++
++namespace wf
++{
++/**
++ * The first frame a screen shows when it is switched on at the start of the session. wlroots needs a picture to
++ * switch a screen on, and without one it takes an empty one: black until the plugins are loaded and the first
++ * real frame is drawn. When the session's start says so (the environment variable KITE_COVER), that first frame
++ * is the login screen's last picture for this screen's size, or one plain colour when there is none.
++ *
++ * Adds the picture to @state, which must say everything else about the screen's mode already. @transform is how
++ * the screen will be turned: a turned one starts with the plain colour.
++ *
++ * @return Whether it did. @state is as it was otherwise.
++ */
++bool attach_first_frame(wlr_output *output, wlr_output_state *state, wl_output_transform transform);
++}
+--- a/src/core/kite-cover-file.h
++++ b/src/core/kite-cover-file.h
+@@ -0,0 +1,104 @@
++/* kite-cover-file.h: the picture that stays on the screen between the login page and the desktop.
++ *
++ * One file is one still picture for one screen size and a small spinner on it. Written by KiteOS's Python side
++ * (kitelock/cover.py), shown by three programs that take turns on the screen: the login screen's compositor
++ * (kite-cage), kite-splash (straight into the console's framebuffer, while no compositor runs) and the desktop's
++ * compositor (the kite-cover plug-in). They all draw it 1:1, so that nothing moves when one takes over.
++ *
++ * All numbers are 32 bit, little endian; pixels are B, G, R, unused (cairo's RGB24, DRM's XRGB8888), rows without
++ * padding. After the header: width * height pixels, then spin_frames pictures of spin_w * spin_h pixels, each
++ * opaque and complete: copied over the still picture at spin_x, spin_y, not blended.
++ *
++ * Plain C, also included from C++. Header only.
++ */
++#ifndef KITE_COVER_FILE_H
++#define KITE_COVER_FILE_H
++
++#include <fcntl.h>
++#include <stdint.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++#define KITE_COVER_MAGIC "KITECOV1"
++#define KITE_COVER_MAX_SIDE 16384u
++
++struct kite_cover_header
++{
++	char magic[8];
++	uint32_t width, height;                    /* device pixels, as the picture stands on the screen (turned) */
++	uint32_t spin_x, spin_y, spin_w, spin_h;   /* where the spinner is */
++	uint32_t spin_frames, spin_ms;             /* how many pictures, and how long each stays */
++};
++
++struct kite_cover
++{
++	const struct kite_cover_header *head;      /* NULL: not open */
++	const uint8_t *still;                      /* width * height * 4 */
++	const uint8_t *spin;                       /* spin_frames * spin_w * spin_h * 4 */
++	size_t length;
++};
++
++static inline void kite_cover_close(struct kite_cover *cover)
++{
++	if (cover->head)
++	{
++		munmap((void*)cover->head, cover->length);
++	}
++
++	memset(cover, 0, sizeof(*cover));
++}
++
++/* 1 when PATH is a whole, sane cover file and COVER is filled in; 0 otherwise, and COVER is empty. The file is
++ * replaced by renaming, never written in place, so what is mapped does not change. */
++static inline int kite_cover_open(struct kite_cover *cover, const char *path)
++{
++	memset(cover, 0, sizeof(*cover));
++	const int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
++	if (fd < 0)
++	{
++		return 0;
++	}
++
++	struct stat st;
++	void *data = MAP_FAILED;
++	if ((fstat(fd, &st) == 0) && S_ISREG(st.st_mode) && ((uint64_t)st.st_size > sizeof(struct kite_cover_header)))
++	{
++		data = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
++	}
++
++	close(fd);
++	if (data == MAP_FAILED)
++	{
++		return 0;
++	}
++
++	const struct kite_cover_header *h = (const struct kite_cover_header*)data;
++	const int sane = !memcmp(h->magic, KITE_COVER_MAGIC, 8) &&
++		h->width && h->height && (h->width <= KITE_COVER_MAX_SIDE) && (h->height <= KITE_COVER_MAX_SIDE) &&
++		(h->spin_w <= h->width) && (h->spin_h <= h->height) &&
++		(h->spin_x <= h->width - h->spin_w) && (h->spin_y <= h->height - h->spin_h) &&
++		(h->spin_frames <= 240) && (!h->spin_frames || (h->spin_ms >= 10));
++	const uint64_t still = 4ull * h->width * h->height;
++	const uint64_t spin  = 4ull * h->spin_w * h->spin_h * h->spin_frames;
++	if (!sane || (sizeof(*h) + still + spin != (uint64_t)st.st_size))
++	{
++		munmap(data, (size_t)st.st_size);
++		return 0;
++	}
++
++	cover->head   = h;
++	cover->still  = (const uint8_t*)data + sizeof(*h);
++	cover->spin   = cover->still + still;
++	cover->length = (size_t)st.st_size;
++	return 1;
++}
++
++/* Which spinner picture is due MS milliseconds after some fixed moment. */
++static inline uint32_t kite_cover_frame(const struct kite_cover *cover, uint64_t ms)
++{
++	return cover->head->spin_frames ? (uint32_t)((ms / cover->head->spin_ms) % cover->head->spin_frames) : 0;
++}
++
++#endif

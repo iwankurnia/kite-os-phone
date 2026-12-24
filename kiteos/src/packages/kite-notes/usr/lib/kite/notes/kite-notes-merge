@@ -1,0 +1,113 @@
+#!/usr/bin/python3
+"""KiteOS Notes: the git merge driver for notebook files.
+
+    kite-notes-merge BASE OURS THEIRS [PATH]
+
+Git runs it (merge.kite-notes.driver, set by kitenotes.sync on the commands
+it runs, with PATH = %P, the file's place in the repository) for files named
+notebook.json or pages/*.json when both computers changed the same file.
+The gitattributes patterns also match other projects' files, so with PATH
+the driver first checks the file really is ours:
+
+    notebook.json   "kind": "kite-notes" in ours or theirs
+    pages/<id>.json "format", "id" and an "items" list, and the notebook
+                    beside it (../notebook.json) is a KiteOS Notes notebook
+
+The merged notebook or page is written over OURS and the driver exits 0.
+Anything else (another program's file, broken JSON) gets git's own line
+merge instead; when that leaves conflicts the driver exits 1 and git marks
+the file as conflicted. Encrypted page items are merged without a password
+(model.merge_texts never opens them).
+"""
+import json
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from kitenotes import model  # noqa: E402
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except FileNotFoundError:
+        return ""
+
+
+def as_dict(text):
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def is_page(data):
+    return bool(data) and "format" in data and "id" in data and isinstance(data.get("items"), list)
+
+
+def notebook_beside(repo_path):
+    """True when <folder of the page>/../notebook.json is one of ours: in
+    the work tree (git runs the driver at its top), or in HEAD when the work
+    tree does not have it."""
+    nb_path = os.path.normpath(os.path.join(os.path.dirname(repo_path), "..", "notebook.json"))
+    if nb_path.startswith(".."):
+        return False
+    text = read(nb_path)
+    if not text:
+        try:
+            text = subprocess.run(["git", "show", "HEAD:" + nb_path], stdin=subprocess.DEVNULL,
+                                  capture_output=True, text=True, timeout=20).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            text = ""
+    data = as_dict(text)
+    return bool(data) and data.get("kind") == model.KIND
+
+
+def ours_to_merge(repo_path, ours_text, theirs_text):
+    """Is this a KiteOS Notes file? (Only asked when git gave the path.)"""
+    ours, theirs = as_dict(ours_text), as_dict(theirs_text)
+    if os.path.basename(repo_path) == "notebook.json":
+        return any(d and d.get("kind") == model.KIND for d in (ours, theirs))
+    parts = repo_path.split("/")
+    if len(parts) >= 2 and parts[-2] == "pages" and repo_path.endswith(".json"):
+        return any(is_page(d) for d in (ours, theirs)) and notebook_beside(repo_path)
+    return False
+
+
+def line_merge(base, ours, theirs):
+    """git's own three-way line merge, result in OURS; 0 when clean."""
+    try:
+        rc = subprocess.run(["git", "merge-file", "-L", "ours", "-L", "base", "-L", "theirs", ours, base, theirs],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            timeout=60).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        return 1
+    return 0 if rc == 0 else 1
+
+
+def main(argv):
+    if len(argv) not in (4, 5):
+        sys.stderr.write("usage: kite-notes-merge BASE OURS THEIRS [PATH]\n")
+        return 2
+    base, ours, theirs = argv[1:4]
+    ours_text, theirs_text = read(ours), read(theirs)
+    if len(argv) == 5 and not ours_to_merge(argv[4], ours_text, theirs_text):
+        return line_merge(base, ours, theirs)
+    try:
+        merged = model.merge_texts(read(base), ours_text, theirs_text)
+    except (ValueError, AttributeError, TypeError, OSError):
+        # not one of ours (or broken): merge it the way git normally would
+        return line_merge(base, ours, theirs)
+    try:
+        model.write_text(os.path.abspath(ours), merged)
+    except OSError:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

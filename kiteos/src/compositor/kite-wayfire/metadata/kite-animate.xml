@@ -1,0 +1,62 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-animate">
+		<_short>KiteOS window animations</_short>
+		<_long>Windows 11's window motion: windows grow in and fade when they open, shrink and fade when they close, and fly to their taskbar button when minimised. Shell surfaces are left alone.</_long>
+		<category>Effects</category>
+		<option name="enabled" type="bool">
+			<_short>Animate windows</_short>
+			<_long>Turns every animation of this plug-in on or off.</_long>
+			<default>true</default>
+		</option>
+		<option name="reduce_motion" type="bool">
+			<_short>Reduce motion</_short>
+			<_long>Fades only: windows neither grow, shrink nor move. Battery saver may set this.</_long>
+			<default>false</default>
+		</option>
+		<option name="start_scale" type="double">
+			<_short>Start scale</_short>
+			<_long>The size an opening window grows from (and a closing one shrinks to), as a fraction of its own size.</_long>
+			<default>0.92</default>
+			<min>0.5</min>
+			<max>1.0</max>
+			<precision>0.01</precision>
+		</option>
+		<option name="minimize_scale" type="double">
+			<_short>Smallest minimise scale</_short>
+			<_long>A minimised window shrinks to the size of its taskbar button, but never below this fraction of its own size.</_long>
+			<default>0.2</default>
+			<min>0.05</min>
+			<max>1.0</max>
+			<precision>0.01</precision>
+		</option>
+		<option name="open_duration" type="int">
+			<_short>Open duration</_short>
+			<_long>How long a window takes to open, in milliseconds (0: no animation).</_long>
+			<default>180</default>
+			<min>0</min>
+			<max>5000</max>
+		</option>
+		<option name="close_duration" type="int">
+			<_short>Close duration</_short>
+			<_long>How long a window takes to close, in milliseconds (0: no animation).</_long>
+			<default>150</default>
+			<min>0</min>
+			<max>5000</max>
+		</option>
+		<option name="minimize_duration" type="int">
+			<_short>Minimise duration</_short>
+			<_long>How long minimising or restoring a window takes, in milliseconds (0: no animation).</_long>
+			<default>220</default>
+			<min>0</min>
+			<max>5000</max>
+		</option>
+		<option name="menu_duration" type="int">
+			<_short>Menu fade duration</_short>
+			<_long>How long menus, tooltips and other unmanaged surfaces fade in and out, in milliseconds (0: no animation).</_long>
+			<default>100</default>
+			<min>0</min>
+			<max>5000</max>
+		</option>
+	</plugin>
+</wayfire>

@@ -1,0 +1,39 @@
+// KiteOS: which updates install by themselves, and the count of waiting ones.
+//
+// Only Debian's security fixes install by themselves (owner, 2026-12-19),
+// with Debian's own timers (apt-daily: the package lists twice a day,
+// apt-daily-upgrade: the install once a day), only on mains power and never
+// on a metered connection, and never with a restart. Everything else (other
+// Debian updates, Brave, VS Code, ONLYOFFICE, any other repository, a new
+// KiteOS release) is only announced by the desktop's "Updates are ready"
+// notification, which opens App Centre's Updates page.
+//
+// This file is read after Debian's 20auto-upgrades and 50unattended-upgrades
+// (apt reads apt.conf.d in name order and a later value wins), so its values
+// are the ones used; "#clear" empties Debian's list of origins first.
+
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+
+#clear Unattended-Upgrade::Origins-Pattern;
+#clear Unattended-Upgrade::Allowed-Origins;
+Unattended-Upgrade::Origins-Pattern {
+        "origin=Debian,codename=${distro_codename},label=Debian-Security";
+        "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+};
+Unattended-Upgrade::OnlyOnACPower "true";
+Unattended-Upgrade::Skip-Updates-On-Metered-Connections "true";
+Unattended-Upgrade::Automatic-Reboot "false";
+// Never an autoremove on its own (one on 2026-12-13 took cryptsetup away).
+Unattended-Upgrade::Remove-Unused-Dependencies "false";
+Unattended-Upgrade::Remove-New-Unused-Dependencies "false";
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "false";
+Unattended-Upgrade::MinimalSteps "true";
+Unattended-Upgrade::InstallOnShutdown "false";
+
+// The count of waiting updates (/var/lib/kite/updates.json, read by the
+// desktop): after every package-list update and every installation. It only
+// reads apt's cache (no lock, no network) and never fails apt; this file
+// stays until purge, so it does nothing once kite-system is removed.
+APT::Update::Post-Invoke-Success { "if [ -x /usr/lib/kite/kite-updates-count ]; then /usr/lib/kite/kite-updates-count --after-update || true; fi"; };
+DPkg::Post-Invoke { "if [ -x /usr/lib/kite/kite-updates-count ]; then /usr/lib/kite/kite-updates-count || true; fi"; };

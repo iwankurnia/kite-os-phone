@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Phone agent
+Comment=Watches for the paired phone so its apps show in Start while it is connected
+Exec=phonectl start
+TryExec=phonectl
+OnlyShowIn=KiteOS;
+NoDisplay=true

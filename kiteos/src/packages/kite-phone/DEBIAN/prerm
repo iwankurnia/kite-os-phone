@@ -1,0 +1,17 @@
+#!/bin/sh
+# kite-phone removed: the phone agent of every signed-in user ends first
+# (owner, 2026-12-09: removed, it kept running from its deleted files).
+# Ending, it takes the phone's apps out of Start, tells the phone's companion
+# the computer let go and stops its adb. (An upgrade leaves it running; the
+# new version's postinst starts it again.) A user's pairing is kept
+# (~/.local/state/kite/phone) for a reinstall; Phone in Quick settings and the
+# taskbar hide while KiteOS Phone is not installed.
+set -e
+case "$1" in
+    remove|deconfigure)
+        for user in $(loginctl list-users --no-legend 2>/dev/null | awk '{print $2}'); do
+            systemctl --user --machine="$user@.host" stop kite-phoned.service >/dev/null 2>&1 || true
+        done
+        ;;
+esac
+exit 0

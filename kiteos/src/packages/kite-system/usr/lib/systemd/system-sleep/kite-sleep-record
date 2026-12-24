@@ -1,0 +1,9 @@
+#!/bin/sh
+# Before sleeping and after waking (suspend or hibernate): kite-power notes
+# the time and the battery's charge, so "kite-power sleep" and Settings >
+# Battery can say what a sleep with the lid closed costs. $2 is systemd's
+# word for the sleep (suspend, hibernate, suspend-then-hibernate...).
+case "$1" in
+    pre|post) /usr/sbin/kite-power sleep "$1" "${2:-suspend}" || true ;;
+esac
+exit 0

@@ -1,0 +1,1734 @@
+#!/usr/bin/python3
+"""KiteOS Camera: photos and videos with the computer's camera.
+
+    kite-camera
+
+Photos go to ~/Pictures/Camera (JPEG), videos to ~/Videos/Camera (MP4:
+H.264 and AAC), named "Photo 2026-12-03 14-05-33.jpg" and so on. The
+picture at the bottom left opens the last one in Preview or Video.
+
+Keys: Space or Enter take a photo, or start and stop a video; Esc cancels
+the timer; P photos, V videos; T timer (off, 3 s, 10 s); C next camera;
+M mirror the preview.
+
+The camera runs only while the window is in sight: it stops (and its light
+goes out) when the window is minimised, on another desktop, covered by the
+lock screen, when the screen is off and before sleep, and starts again when
+the window is back. A video being recorded is saved first.
+
+Runs as its own process, not in kite-apphost: a camera pipeline holds the
+device, decoders and encoders, and a crash there must not close other apps.
+Environment: KITE_CAMERA_HW=0 no hardware video encoder (VA-API);
+KITE_VIDEO_SINK=gl|cairo how the picture is drawn (as Video);
+KITE_CAMERA_TEST=videotestsrc[,2][,busy|denied|failed][,tone] a test picture
+in place of a camera, for a computer without one.
+"""
+import os
+import signal
+import sys
+import time
+import warnings
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+
+from kiteapps import cameradata as cd  # noqa: E402
+from kiteapps import common, videodata  # noqa: E402
+
+CAMERA_CSS = os.environ.get("KITE_CAMERA_CSS", "/usr/share/kite/apps/camera.css")
+SHELL_DIR = os.environ.get("KITE_SHELL_DIR", "/usr/lib/kite/shell")
+
+
+def shutter_feedback():
+    """A photo was taken: feedbackd's "camera-shutter" event, where a
+    computer has feedbackd (a shutter sound or buzz, as its profile says;
+    kiteshell/feedback.py). Without it nothing, as before: Camera itself
+    makes no sound."""
+    try:
+        if SHELL_DIR not in sys.path:
+            sys.path.append(SHELL_DIR)
+        from kiteshell import feedback
+    except ImportError:
+        return False
+    return feedback.trigger("camera-shutter", app_id="org.kiteos.Camera")
+SECOND = 1000000000
+STALL_TICKS = 2              # one-second looks with frames coming but none painted: out of sight
+FINISH_MS = 5000             # a recording that does not close in this time is given up (the file stays)
+THUMB = 44
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print(__doc__.strip())
+        return 0
+    app = make_app()
+    from gi.repository import GLib
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.quit(), False)[1])
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, lambda: (app.quit(), False)[1])
+    return app.run(argv)
+
+
+def make_app():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("GdkPixbuf", "2.0")
+    gi.require_version("Gst", "1.0")
+    gi.require_version("GstVideo", "1.0")
+    from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gst, GstVideo, Gtk, Pango
+
+    from kiteapps import awake
+
+    Gst.init(None)
+    common.use_toolkit()
+    import kiteui
+
+    kiteui.init("kite-camera", extra_css=CAMERA_CSS)
+    GLib.set_application_name("Camera")
+    Gtk.Window.set_default_icon_name("kite-camera")
+    TEST = cd.test_setup()
+
+    def make(factory, name=None):
+        el = Gst.ElementFactory.make(factory, name)
+        if el is None:
+            raise RuntimeError("GStreamer has no %s" % factory)
+        return el
+
+    def has(factory):
+        return Gst.ElementFactory.find(factory) is not None
+
+    # ------------------------------------------------------------ cameras --
+    class Camera:
+        """One camera: its name, modes and how to make its source element."""
+
+        def __init__(self, ident, name, caps_text, device=None, test=None):
+            self.id = ident
+            self.name = cd.clean_name(name)
+            self.caps_text = caps_text
+            self.modes = cd.parse_caps(caps_text)
+            self.choices = cd.sizes(self.modes)
+            self.device = device
+            self.test = test
+            self.facing = "front"
+
+        def source(self, mode):
+            if self.device is not None:
+                return self.device.create_element(None)
+            # A test picture: SMPTE bars (their colour order shows which way
+            # the preview and the files are mirrored), with the time on them
+            # when the pango plugin (gstreamer1.0-x) is there.
+            raw = "video/x-raw,format=YUY2,width=%d,height=%d,framerate=%s" % (mode.width, mode.height, mode.rate)
+            desc = "videotestsrc is-live=true pattern=%s" % ("smpte" if self.test == 1 else "ball")
+            if has("timeoverlay"):
+                desc += (" ! timeoverlay font-desc=\"Sans 36\" halignment=left valignment=top text=\"KiteOS %d\""
+                         % self.test)
+            desc += " ! videoconvert ! capsfilter caps=\"%s\"" % raw
+            if mode.kind == "jpeg":
+                desc += " ! jpegenc quality=85"
+            return Gst.parse_bin_from_description(desc, True)
+
+    def device_id(device):
+        props = device.get_properties()
+        for key in ("device.serial", "api.v4l2.cap.bus_info", "v4l2.device.bus_info", "api.v4l2.path",
+                    "device.path"):
+            if props is not None and props.has_field(key):
+                value = props.get_string(key)
+                if value:
+                    return "%s|%s" % (value, device.get_display_name())
+        return device.get_display_name()
+
+    def device_path(device):
+        props = device.get_properties()
+        for key in ("api.v4l2.path", "device.path"):
+            if props is not None and props.has_field(key):
+                return props.get_string(key) or ""
+        return ""
+
+    class Cameras:
+        """The computer's cameras through GStreamer's V4L2 device provider,
+        which hears plugging and unplugging from udev: no polling. Grey-only
+        (infrared, face sign-in) cameras are left out."""
+
+        def __init__(self, changed):
+            self.changed = changed
+            self.list = []
+            self.provider = None
+            if TEST is not None:
+                self.list = [Camera("test-%d" % i, "Test camera %d" % i if TEST["count"] > 1 else "Test camera",
+                                    cd.TEST_CAPS, test=i) for i in range(1, TEST["count"] + 1)]
+                return
+            self.provider = Gst.DeviceProviderFactory.get_by_name("v4l2deviceprovider")
+            if self.provider is None:
+                print("kite-camera: GStreamer's V4L2 plug-in is missing", file=sys.stderr)
+                return
+            bus = self.provider.get_bus()
+            bus.add_signal_watch()
+            self.bus_id = bus.connect("message", self._message)
+            self.provider.start()
+            for device in self.provider.get_devices():
+                self._add(device, notify=False)
+
+        def _usable(self, device):
+            caps = device.get_caps()
+            text = caps.to_string() if caps is not None else ""
+            if cd.is_infrared(text, device.get_display_name()):
+                return None
+            cam = Camera(device_id(device), device.get_display_name(), text, device=device)
+            cam.path = device_path(device)
+            return cam if cam.choices else None
+
+        def _add(self, device, notify=True):
+            cam = self._usable(device)
+            if cam is None or any(c.id == cam.id for c in self.list):
+                return
+            self.list.append(cam)
+            self.list.sort(key=lambda c: (getattr(c, "path", ""), c.name))
+            self.assign_facings()
+            if notify:
+                self.changed("added", cam)
+
+        def _message(self, _bus, msg):
+            if msg.type == Gst.MessageType.DEVICE_ADDED:
+                self._add(msg.parse_device_added())
+            elif msg.type == Gst.MessageType.DEVICE_REMOVED:
+                gone = device_id(msg.parse_device_removed())
+                for cam in list(self.list):
+                    if cam.id == gone:
+                        self.list.remove(cam)
+                        self.assign_facings()
+                        self.changed("removed", cam)
+
+        def assign_facings(self):
+            """Which way each camera faces (cameradata.facings: the sharpest of two
+            or more faces away), for turning its picture with the screen."""
+            pixels = [max([m.width * m.height for m in c.modes] or [0]) for c in self.list]
+            for cam, facing in zip(self.list, cd.facings(pixels)):
+                cam.facing = facing
+
+        def find(self, ident):
+            for c in self.list:
+                if c.id == ident:
+                    return c
+            return None
+
+        def stop(self):
+            if self.provider is not None:
+                self.provider.stop()
+                bus = self.provider.get_bus()
+                bus.disconnect(self.bus_id)
+                bus.remove_signal_watch()
+                self.provider = None
+
+    # ------------------------------------------------------------- sinks --
+    def make_sink(kind):
+        """The preview sink and its widget: GL (the GPU scales the picture)
+        or cairo (the processor does), as in Video."""
+        if kind == "gl":
+            gl = Gst.ElementFactory.make("gtkglsink", None)
+            binsink = Gst.ElementFactory.make("glsinkbin", None)
+            if gl is not None and binsink is not None:
+                binsink.set_property("sink", gl)
+                return binsink, gl, gl.get_property("widget"), "gl"
+        sink = Gst.ElementFactory.make("gtksink", None)
+        return sink, sink, sink.get_property("widget"), "cairo"
+
+    def microphone_present():
+        """A microphone (not a monitor of an output) through PulseAudio's
+        device provider (PipeWire answers it): asked once per recording."""
+        if TEST is not None and TEST["tone"]:
+            return True
+        provider = Gst.DeviceProviderFactory.get_by_name("pulsedeviceprovider")
+        if provider is None:
+            return has("pulsesrc")
+        try:
+            for dev in provider.get_devices():
+                if not dev.has_classes("Audio/Source"):
+                    continue
+                props = dev.get_properties()
+                klass = props.get_string("device.class") if props is not None and props.has_field(
+                    "device.class") else ""
+                if klass != "monitor":
+                    return True
+        except Exception:
+            return has("pulsesrc")
+        return False
+
+    def video_encoder(width, height, fps, use_hw):
+        kbps = cd.bitrate_kbps(width, height, fps)
+        if use_hw:
+            for name in ("vah264enc", "vah264lpenc"):
+                if has(name):
+                    enc = Gst.ElementFactory.make(name, "rec-venc")
+                    if enc.find_property("bitrate") is not None:
+                        enc.set_property("bitrate", kbps)
+                    return enc, True
+        if has("x264enc"):
+            enc = Gst.ElementFactory.make("x264enc", "rec-venc")
+            enc.set_property("bitrate", kbps)
+            Gst.util_set_object_arg(enc, "speed-preset",
+                                    "ultrafast" if (os.cpu_count() or 1) <= 4 or cd.power_saving() else "veryfast")
+            Gst.util_set_object_arg(enc, "tune", "zerolatency")
+            enc.set_property("key-int-max", int(max(1, round(fps)) * 2))
+            return enc, False
+        if has("openh264enc"):
+            enc = Gst.ElementFactory.make("openh264enc", "rec-venc")
+            enc.set_property("bitrate", kbps * 1000)
+            return enc, True
+        return None, False
+
+    def audio_encoder():
+        for name, props in (("avenc_aac", {"bitrate": 128000}), ("voaacenc", {"bitrate": 128000}),
+                            ("fdkaacenc", {}), ("opusenc", {})):
+            if has(name):
+                enc = Gst.ElementFactory.make(name, "aud-enc")
+                for k, v in props.items():
+                    if enc.find_property(k) is not None:
+                        enc.set_property(k, v)
+                return enc
+        return None
+
+    def can_record():
+        return has("mp4mux") and (has("x264enc") or has("openh264enc") or has("vah264enc") or has("vah264lpenc"))
+
+    # ------------------------------------------------------------ window --
+    class ShortLevel(Gtk.LevelBar):
+        """The sound level: 64 px while there is room, down to 20 px in a
+        narrow window (the bar under the picture then still fits 360 px with
+        the last capture, the shutter's group and the microphone)."""
+
+        def do_get_preferred_width(self):
+            low, high = Gtk.LevelBar.do_get_preferred_width(self)
+            return min(low, 20), max(high, 64)
+
+    class CameraWindow(kiteui.Window):
+        def __init__(self, app):
+            super().__init__(application=app, title="Camera", default_size=(880, 600))
+            self.app = app
+            self.prefs = cd.Prefs()
+            self.machine = cd.Machine()
+            self.vis = cd.Visibility()
+            self.cam = None
+            self.mode = None
+            self.pipeline = None
+            self.bus_id = 0
+            self.recording = None                 # {"path", "start", "sound", "thumb"} while one is made
+            self.finish_id = 0
+            self.watch_id = self.tick_id = self.count_id = self.note_id = 0
+            self.count_left = 0
+            self.last_rendered = self.last_frame = -1
+            self.stall = 0
+            self.paint_handler = 0
+            self.hw_failed = False
+            self.test_fail = TEST["fail"] if TEST else None
+            self.awake = awake.Awake(who="Camera", why="Recording a video")
+            self.last_path = None
+            self.last_pixbuf = None
+            self.sink, self.sink_el, widget, self.sink_kind = make_sink(
+                "gl" if videodata.gpu_drawing() else "cairo")
+            self.sink_widget = widget
+            self.ipc = None
+            self.sleep_sub = 0
+            self.power_monitor = None
+            # The screen's turn (owner, 2026-12-10: the camera's picture turns
+            # with the screen): read now and again whenever a screen changes.
+            self.screen_turn = self.read_screen_turn()
+            self.watch_screens()
+
+            self._build(widget)
+            self.cameras = Cameras(self._cameras_changed)
+            self._choose_camera(self.prefs.get("camera"))
+            self._find_last_capture()
+
+            self.connect("map-event", lambda *_: self._reason("unmapped", False))
+            self.connect("unmap-event", lambda *_: self._reason("unmapped", True))
+            self.connect("window-state-event", self._window_state)
+            self.connect("key-press-event", self._key)
+            self._watch_compositor()
+            self._watch_sleep()
+
+        # ----------------------------------------------------------- build --
+        def _build(self, widget):
+            self.status = Gtk.Box(spacing=6)
+            kiteui.add_class(self.status, "kite-tag", "kite-camera-status")
+            self.status.set_valign(Gtk.Align.CENTER)
+            dot = Gtk.Box()
+            kiteui.add_class(dot, "kite-camera-dot")
+            dot.set_valign(Gtk.Align.CENTER)
+            self.status_label = Gtk.Label(label="Camera off")
+            # in a narrow window the words are cut short with "…" (the time
+            # of a recording is on the picture as well: small windows)
+            self.status_label.set_ellipsize(Pango.EllipsizeMode.END)
+            self.status_label.set_width_chars(10)          # "Camera off" in full
+            self.status_label.set_max_width_chars(24)
+            self.status.pack_start(dot, False, False, 0)
+            self.status.pack_start(self.status_label, False, False, 0)
+            self.header.pack_start(self.status)
+            # in a narrow window the name gives way (whole, not cut short) and
+            # the status keeps its words (small windows, 2026-12-12)
+            self.set_centre(kiteui.Squeezer(kiteui.label("Camera", "title", xalign=0.5), Gtk.Box()))
+
+            self.settings_button = Gtk.MenuButton()
+            self.settings_button.add(kiteui.icon_image("emblem-system-symbolic"))
+            kiteui.add_class(self.settings_button, "kite-round", "flat")
+            self.settings_button.set_valign(Gtk.Align.CENTER)
+            self.settings_button.set_tooltip_text("Camera settings")
+            pop = Gtk.Popover()
+            kiteui.add_class(pop, "kite-menu", "kite-camera-menu")
+            pop.connect("show", self._fill_settings)
+            self.settings_button.set_popover(pop)
+            self.header.pack_end(self.settings_button)
+
+            # The picture, with what floats over it.
+            self.area = Gtk.EventBox()
+            kiteui.add_class(self.area, "kite-camera-area")
+            self.area.add(widget)
+            widget.show()
+            overlay = Gtk.Overlay()
+            overlay.add(self.area)
+
+            self.note_starting = kiteui.label("Starting the camera…", "kite-camera-note", xalign=0.5)
+            self.note_starting.set_halign(Gtk.Align.CENTER)
+            self.note_starting.set_valign(Gtk.Align.CENTER)
+            overlay.add_overlay(self.note_starting)
+            overlay.set_overlay_pass_through(self.note_starting, True)
+
+            self.flash = Gtk.Box()
+            kiteui.add_class(self.flash, "kite-camera-flash")
+            overlay.add_overlay(self.flash)
+            overlay.set_overlay_pass_through(self.flash, True)
+
+            self.count_label = kiteui.label("", "kite-camera-count", xalign=0.5)
+            self.count_label.set_halign(Gtk.Align.CENTER)
+            self.count_label.set_valign(Gtk.Align.CENTER)
+            overlay.add_overlay(self.count_label)
+            overlay.set_overlay_pass_through(self.count_label, True)
+
+            self.rec = Gtk.Box(spacing=8)
+            kiteui.add_class(self.rec, "kite-camera-rec")
+            self.rec.set_halign(Gtk.Align.CENTER)
+            self.rec.set_valign(Gtk.Align.START)
+            rdot = Gtk.Box()
+            kiteui.add_class(rdot, "kite-camera-rec-dot")
+            rdot.set_valign(Gtk.Align.CENTER)
+            self.rec_label = Gtk.Label(label="0:00")
+            self.rec.pack_start(rdot, False, False, 0)
+            self.rec.pack_start(self.rec_label, False, False, 0)
+            overlay.add_overlay(self.rec)
+            overlay.set_overlay_pass_through(self.rec, True)
+
+            # Photo or Video: the switch sits on the picture just above the
+            # shutter (as camera apps have it: it says what the shutter
+            # does), a dark see-through track with white words, the same
+            # 36 px group as elsewhere in KiteOS. Hidden while a video is
+            # recorded or the timer counts (it cannot change then).
+            self.modes = kiteui.pill_group([(cd.PHOTO, "Photo", "camera-photo-symbolic"),
+                                            (cd.VIDEO, "Video", "camera-video-symbolic")],
+                                           self._mode_chosen, active=self.prefs.get("mode"))
+            kiteui.add_class(self.modes, "kite-camera-modes")
+            for b, tip in zip(self.modes.get_children(), ("Photo (P)", "Video (V)")):
+                b.set_tooltip_text(tip)
+            self.modes.set_halign(Gtk.Align.CENTER)
+            self.modes.set_valign(Gtk.Align.END)
+            for b in self.modes.get_children():
+                b.set_can_focus(False)
+                b.show_all()
+            self.modes.set_no_show_all(True)
+            overlay.add_overlay(self.modes)
+
+            self.note = kiteui.label("", "kite-camera-chip", xalign=0.5, wrap=True)
+            self.note.set_halign(Gtk.Align.CENTER)
+            self.note.set_valign(Gtk.Align.END)
+            self.note.set_no_show_all(True)
+            overlay.add_overlay(self.note)
+            overlay.set_overlay_pass_through(self.note, True)
+
+            self.message = Gtk.Box()
+            kiteui.add_class(self.message, "kite-camera-message")
+            self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120)
+            self.stack.add_named(overlay, "live")
+            self.stack.add_named(self.message, "message")
+
+            # The bar under the picture: the last capture on the left edge,
+            # timer, shutter and camera switch in its true centre, the
+            # microphone on the right edge (video only).
+            bar = Gtk.Box()
+            kiteui.add_class(bar, "kite-camera-bar")
+            kiteui.mica_side(bar)           # the frosted wallpaper under it while focused (owner, 2026-12-12)
+            self.thumb = Gtk.Button()
+            kiteui.add_class(self.thumb, "kite-camera-thumb")
+            self.thumb.set_valign(Gtk.Align.CENTER)
+            self.thumb_area = Gtk.DrawingArea()
+            self.thumb_area.set_size_request(THUMB, THUMB)
+            self.thumb_area.connect("draw", self._draw_thumb)
+            self.thumb.add(self.thumb_area)
+            self.thumb.connect("clicked", lambda *_: self.open_last())
+            self.thumb.set_no_show_all(True)
+            self.thumb.set_can_focus(False)
+            bar.pack_start(self.thumb, False, False, 0)
+
+            centre = Gtk.Box(spacing=16)
+            self.centre = centre
+            self.timer_button = kiteui.round_button("kite-camera-timer-symbolic", "Timer (T)", flat=False)
+            self.timer_label = Gtk.Label()
+            kiteui.add_class(self.timer_label, "kite-camera-timer-value")
+            inner = Gtk.Box(spacing=2)
+            self.timer_button.remove(self.timer_button.get_child())
+            inner.pack_start(kiteui.icon_image("kite-camera-timer-symbolic", 20), False, False, 0)
+            inner.pack_start(self.timer_label, False, False, 0)
+            inner.set_halign(Gtk.Align.CENTER)
+            self.timer_button.add(inner)
+            self.timer_button.set_size_request(52, -1)
+            self.timer_button.connect("clicked", lambda *_: self.cycle_timer())
+            self.shutter = Gtk.Button()
+            kiteui.add_class(self.shutter, "kite-camera-shutter")
+            self.shutter_icon = kiteui.icon_image("camera-photo-symbolic", 20)
+            self.shutter.add(self.shutter_icon)
+            self.shutter.set_valign(Gtk.Align.CENTER)
+            self.shutter.connect("clicked", lambda *_: self.press())
+            self.switch_button = kiteui.round_button("kite-camera-switch-symbolic", "Switch camera (C)", flat=False)
+            self.switch_button.get_child().set_pixel_size(20)
+            self.switch_button.connect("clicked", lambda *_: self.next_camera())
+            self.switch_slot = Gtk.Stack()
+            self.switch_slot.set_size_request(52, -1)
+            self.switch_slot.add_named(self.switch_button, "button")
+            self.switch_slot.add_named(Gtk.Box(), "none")
+            for b in (self.timer_button, self.shutter, self.switch_button):
+                b.set_can_focus(False)
+            centre.pack_start(self.timer_button, False, False, 0)
+            centre.pack_start(self.shutter, False, False, 0)
+            centre.pack_start(self.switch_slot, False, False, 0)
+            bar.set_center_widget(centre)
+
+            self.mic_box = Gtk.Box(spacing=8)
+            self.mic_box.set_valign(Gtk.Align.CENTER)
+            self.level = ShortLevel()
+            kiteui.add_class(self.level, "kite-camera-level")
+            self.level.set_valign(Gtk.Align.CENTER)
+            self.level.set_min_value(0)
+            self.level.set_max_value(1)
+            for name in ("low", "high", "full"):
+                self.level.remove_offset_value(name)
+            self.level.set_no_show_all(True)
+            self.mic_button = kiteui.round_button("audio-input-microphone-symbolic", "Record sound", flat=True,
+                                                  toggle=True)
+            self.mic_button.set_can_focus(False)
+            self.mic_button.set_active(bool(self.prefs.get("sound")))
+            self.mic_button.connect("toggled", self._mic_toggled)
+            self.mic_box.pack_start(self.level, False, False, 0)
+            self.mic_box.pack_start(self.mic_button, False, False, 0)
+            self.mic_box.set_no_show_all(True)
+            bar.pack_end(self.mic_box, False, False, 0)
+
+            body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            body.pack_start(self.stack, True, True, 0)
+            body.pack_start(bar, False, False, 0)
+            self.add(body)
+            self._update_timer()
+            self._update_mic_icon()
+
+        # -------------------------------------------------------- cameras --
+        def _choose_camera(self, ident=None):
+            cams = self.cameras.list
+            cam = self.cameras.find(ident) if ident else None
+            cam = cam or (cams[0] if cams else None)
+            self.cam = cam
+            if cam is not None:
+                self.prefs.set("camera", cam.id)
+            self.switch_slot.show_all()
+            self.switch_slot.set_visible_child_name("button" if len(cams) > 1 else "none")
+            self._act(self.machine.set_camera(cam is not None))
+            self._refresh()
+
+        def _cameras_changed(self, what, cam):
+            if what == "removed" and self.cam is not None and cam.id == self.cam.id:
+                self._act(self.machine.set_camera(False))
+                if not self.cameras.list:
+                    self.cam = None
+                elif self.machine.state in (cd.NONE, cd.PAUSED):
+                    # Out of sight when it went: the next camera, quietly.
+                    self.cam = self.cameras.list[0]
+                    self._act(self.machine.set_camera(True))
+            elif what == "added":
+                remembered = self.prefs.get("camera")
+                if self.cam is None or self.cam.id == cam.id or (
+                        cam.id == remembered and self.machine.state in (cd.GONE, cd.NONE)):
+                    self.cam = cam
+                    self.machine.camera = False
+                    self._act(self.machine.set_camera(True))
+                    if self.machine.state == cd.GONE:
+                        self._act(self.machine.retry())
+            self.switch_slot.set_visible_child_name("button" if len(self.cameras.list) > 1 else "none")
+            self._refresh()
+
+        def next_camera(self):
+            cams = self.cameras.list
+            if len(cams) < 2 or self.recording or self.count_id or self.machine.state == cd.SAVING:
+                return
+            i = cams.index(self.cam) if self.cam in cams else -1
+            self.use_camera(cams[(i + 1) % len(cams)])
+
+        def use_camera(self, cam):
+            if cam is None or self.recording or self.count_id:
+                return
+            changed = self.cam is None or cam.id != self.cam.id
+            self.cam = cam
+            self.prefs.set("camera", cam.id)
+            self.machine.camera = True
+            self._act(self.machine.restart())
+            self._refresh()
+            if changed and len(self.cameras.list) > 1:
+                self._show_note(cam.name)
+
+        def choice(self):
+            """(width, height, Mode) for the camera in use."""
+            cam = self.cam
+            if cam is None:
+                return None
+            key = self.prefs.size_for(cam.id)
+            return cd.find_size(cam.choices, key) or cd.auto_size(cam.choices, cd.power_mode())
+
+        # -------------------------------------------------------- actions --
+        def _act(self, actions):
+            for a in actions:
+                if a == "start":
+                    self._start()
+                elif a == "stop":
+                    self._stop()
+                elif a == "record":
+                    self._start(record=True)
+                elif a == "finish":
+                    self._finish()
+            self._refresh()
+
+        def _reason(self, reason, on):
+            if not self.vis.set(reason, on):
+                return False
+            if self.vis.visible:
+                self._act(self.machine.show())
+            else:
+                self.cancel_timer()
+                self._act(self.machine.hide())
+            return False
+
+        # ------------------------------------------------------- pipeline --
+        def _start(self, record=False):
+            self._drop_pipeline()
+            choice = self.choice()
+            if self.cam is None or choice is None:
+                self._act(self.machine.error(cd.FAILED))
+                return
+            if self.test_fail:
+                kind, self.test_fail = self.test_fail, None
+                GLib.idle_add(lambda: (self._act(self.machine.error(kind)), False)[1])
+                return
+            self.mode = choice[2]
+            try:
+                self.pipeline = self._build_pipeline(self.mode, record)
+            except Exception as e:                      # a missing plug-in, a refused element
+                print("kite-camera: %s" % e, file=sys.stderr)
+                if record:
+                    self.recording = None
+                    self._show_note("Videos cannot be recorded: %s." % str(e).rstrip("."))
+                    self.machine.state = cd.STARTING
+                    self._start()
+                    return
+                self._act(self.machine.error(cd.FAILED))
+                return
+            bus = self.pipeline.get_bus()
+            bus.add_signal_watch()
+            self.bus_id = bus.connect("message", self._message)
+            if self.pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
+                # The error itself comes on the bus (busy, denied ...).
+                pass
+            self._arm_watch()
+            self._watch_power()
+
+        def _build_pipeline(self, mode, record):
+            pipe = Gst.Pipeline.new("kite-camera")
+            src = self.cam.source(mode)
+            src.set_name("cam-src")
+            capsf = make("capsfilter", "cam-caps")
+            capsf.set_property("caps", Gst.Caps.from_string(cd.caps_string(mode)))
+            chain = [src, capsf]
+            if mode.kind == "jpeg":
+                chain.append(make("jpegdec", "cam-dec"))
+            tee = make("tee", "cam-tee")
+            chain.append(tee)
+            for el in chain:
+                pipe.add(el)
+            for a, b in zip(chain, chain[1:]):
+                if not a.link(b):
+                    raise RuntimeError("cannot link %s to %s" % (a.get_name(), b.get_name()))
+
+            # The preview: a leaky queue (a slow screen never holds the camera
+            # or the recording back), mirrored like a looking glass if chosen.
+            pq = make("queue", "view-queue")
+            pq.set_property("leaky", 2)
+            pq.set_property("max-size-buffers", 2)
+            pq.set_property("max-size-bytes", 0)
+            pq.set_property("max-size-time", 0)
+            view = [pq]
+            method = self.view_method()
+            if self.sink_el.find_property("rotate-method") is not None:
+                Gst.util_set_object_arg(self.sink_el, "rotate-method", method)
+            else:
+                # Always there, so M and a turning screen change it while the
+                # picture runs (identity passes frames through untouched).
+                flip = make("videoflip", "view-flip")
+                Gst.util_set_object_arg(flip, "video-direction", method)
+                view.append(flip)
+            if self.sink_kind == "cairo":
+                view.append(make("videoconvert", "view-convert"))
+            parent = self.sink.get_parent()
+            if parent is not None:
+                parent.remove(self.sink)
+            view.append(self.sink)
+            for el in view:
+                pipe.add(el)
+            tee.link(pq)
+            for a, b in zip(view, view[1:]):
+                if not a.link(b):
+                    raise RuntimeError("cannot link %s to %s" % (a.get_name(), b.get_name()))
+            if record:
+                self._add_recorder(pipe, tee, mode)
+            return pipe
+
+        def _add_recorder(self, pipe, tee, mode):
+            rec = self.recording
+            venc, parse = video_encoder(mode.width, mode.height, mode.fps,
+                                        os.environ.get("KITE_CAMERA_HW", "1") != "0" and not self.hw_failed)
+            if venc is None:
+                raise RuntimeError("no H.264 encoder")
+            rec["hw"] = venc.get_factory().get_name().startswith("va")
+            rq = make("queue", "rec-queue")
+            rq.set_property("max-size-time", 3 * SECOND)
+            rq.set_property("max-size-buffers", 0)
+            rq.set_property("max-size-bytes", 0)
+            chain = [rq]
+            turns = self.turns()                 # a video keeps the turn it started with
+            mirror = self.mirrors("mirror_saved")
+            if turns or mirror:
+                flip = make("videoflip", "rec-flip")
+                Gst.util_set_object_arg(flip, "video-direction", cd.video_direction(turns, mirror))
+                chain.append(flip)
+            chain.append(make("videoconvert", "rec-convert"))
+            nv12 = make("capsfilter", "rec-format")
+            nv12.set_property("caps", Gst.Caps.from_string("video/x-raw,format=NV12"))
+            chain += [nv12, venc]
+            if parse and has("h264parse"):
+                chain.append(make("h264parse", "rec-parse"))
+            mux = make("mp4mux", "rec-mux")
+            # Fragments while recording (a crash leaves a playable file), one
+            # ordinary MP4 index written at the end.
+            if mux.find_property("fragment-mode") is not None:
+                mux.set_property("fragment-duration", 2000)
+                Gst.util_set_object_arg(mux, "fragment-mode", "first-moov-then-finalise")
+            sink = make("filesink", "rec-file")
+            sink.set_property("location", rec["path"])
+            for el in chain + [mux, sink]:
+                pipe.add(el)
+            tee.link(rq)
+            for a, b in zip(chain, chain[1:]):
+                if not a.link(b):
+                    raise RuntimeError("cannot link %s to %s" % (a.get_name(), b.get_name()))
+            if not chain[-1].link(mux) or not mux.link(sink):
+                raise RuntimeError("cannot link the recorder")
+            rec["sound"] = False
+            if rec.get("want_sound") and rec.get("mic"):
+                aenc = audio_encoder()
+                if aenc is not None and (has("pulsesrc") or (TEST and TEST["tone"])):
+                    if TEST is not None and TEST["tone"]:
+                        asrc = make("audiotestsrc", "aud-src")
+                        asrc.set_property("is-live", True)
+                        asrc.set_property("volume", 0.2)
+                    else:
+                        asrc = make("pulsesrc", "aud-src")
+                    aq = make("queue", "aud-queue")
+                    level = make("level", "aud-level")
+                    level.set_property("interval", 100 * 1000000)
+                    level.set_property("post-messages", True)
+                    achain = [asrc, aq, make("audioconvert", "aud-convert"), make("audioresample", "aud-resample"),
+                              level, make("audioconvert", "aud-convert2"), aenc]
+                    if aenc.get_factory().get_name() == "avenc_aac" and has("aacparse"):
+                        achain.append(make("aacparse", "aud-parse"))
+                    achain.append(make("queue", "aud-queue2"))
+                    for el in achain:
+                        pipe.add(el)
+                    for a, b in zip(achain, achain[1:]):
+                        if not a.link(b):
+                            raise RuntimeError("cannot link %s to %s" % (a.get_name(), b.get_name()))
+                    if not achain[-1].link(mux):
+                        raise RuntimeError("cannot link the sound to the recorder")
+                    rec["sound"] = True
+
+        def _drop_pipeline(self):
+            self._disarm_watch()
+            if self.pipeline is None:
+                return
+            pipe, self.pipeline = self.pipeline, None
+            pipe.set_state(Gst.State.NULL)
+            bus = pipe.get_bus()
+            if self.bus_id:
+                bus.disconnect(self.bus_id)
+                self.bus_id = 0
+            bus.remove_signal_watch()
+            if self.sink.get_parent() is pipe:
+                pipe.remove(self.sink)
+
+        def _stop(self):
+            self.cancel_timer()
+            self._drop_pipeline()
+            self._unwatch_power()
+
+        def _watch_power(self):
+            """While the camera runs: kite-power writes /run/kite/power when
+            the power mode changes; Automatic follows it (HD in Balanced and
+            Battery saver, Full HD in Best performance and on the charger)."""
+            if self.power_monitor is not None:
+                return
+            try:
+                self.power_monitor = Gio.File.new_for_path(cd.power_file()).monitor_file(
+                    Gio.FileMonitorFlags.NONE, None)
+            except GLib.Error:
+                self.power_monitor = None
+                return
+            self.power_monitor.connect("changed", self._power_changed)
+
+        def _unwatch_power(self):
+            if self.power_monitor is not None:
+                self.power_monitor.cancel()
+                self.power_monitor = None
+
+        def _power_changed(self, _monitor, _file, _other, event):
+            if event not in (Gio.FileMonitorEvent.CHANGES_DONE_HINT, Gio.FileMonitorEvent.CREATED,
+                             Gio.FileMonitorEvent.DELETED):
+                return
+            if self.recording or self.count_id or self.cam is None or self.mode is None:
+                return                  # the next start picks the new size
+            if cd.find_size(self.cam.choices, self.prefs.size_for(self.cam.id)) is not None:
+                return                  # a size was chosen by hand
+            want = self.choice()
+            if want is not None and want[2] != self.mode and self.machine.state == cd.LIVE:
+                self._act(self.machine.restart())
+
+        # ------------------------------------------------------ recording --
+        def _finish(self):
+            """Close the recording properly: end of stream into each branch
+            (behind the camera, so it works when the camera itself has
+            failed), then wait for the file sink to have it."""
+            if self.pipeline is None or not self.recording:
+                self._finished()
+                return
+            self._disarm_watch()
+            for name in ("view-queue", "rec-queue", "aud-queue"):
+                el = self.pipeline.get_by_name(name)
+                if el is not None:
+                    el.get_static_pad("sink").send_event(Gst.Event.new_eos())
+            if self.finish_id:
+                GLib.source_remove(self.finish_id)
+            self.finish_id = GLib.timeout_add(FINISH_MS, self._finish_late)
+
+        def _finish_late(self):
+            self.finish_id = 0
+            print("kite-camera: the recording did not close in time; the file is kept as it is", file=sys.stderr)
+            self._finished(ok=False)
+            return False
+
+        def _finished(self, ok=True):
+            if self.finish_id:
+                GLib.source_remove(self.finish_id)
+                self.finish_id = 0
+            rec, self.recording = self.recording, None
+            self._drop_pipeline()
+            self._stop_tick()
+            self.awake.release()
+            self.level.hide()
+            if rec:
+                path = rec["path"]
+                if os.path.exists(path) and os.path.getsize(path) > 0:
+                    self._set_last(path, rec.get("thumb"))
+                    self._write_thumbnail(path, rec.get("thumb"))
+                    if rec.get("want_sound") and not rec.get("sound"):
+                        self._show_note("Saved without sound: no microphone was found.")
+                    elif not ok:
+                        self._show_note("The video may be cut short at its end.")
+                else:
+                    try:
+                        os.unlink(path)
+                    except OSError:
+                        pass
+                    if rec.get("why"):
+                        self._show_note(rec["why"])
+            self._act(self.machine.finished())
+
+        def _write_thumbnail(self, path, pixbuf):
+            """A freedesktop thumbnail of the new video, so Files and Camera
+            show it at once."""
+            if pixbuf is None:
+                return
+            try:
+                uri = Gio.File.new_for_path(path).get_uri()
+                out = cd.thumbnail_path(uri)
+                os.makedirs(os.path.dirname(out), mode=0o700, exist_ok=True)
+                w, h = pixbuf.get_width(), pixbuf.get_height()
+                k = 128.0 / max(w, h)
+                small = pixbuf.scale_simple(max(1, int(w * k)), max(1, int(h * k)), GdkPixbuf.InterpType.BILINEAR)
+                tmp = out + ".kite-camera.tmp"
+                small.savev(tmp, "png", ["tEXt::Thumb::URI", "tEXt::Thumb::MTime"],
+                            [uri, str(int(os.stat(path).st_mtime))])
+                os.replace(tmp, out)
+            except (GLib.Error, OSError) as e:
+                print("kite-camera: thumbnail: %s" % e, file=sys.stderr)
+
+        def _recording_started(self):
+            rec = self.recording
+            if not rec or rec.get("start"):
+                return
+            rec["start"] = time.monotonic()
+            self.awake.hold(self.get_window())
+            if rec.get("sound"):
+                self.level.set_value(0)
+                self.level.show()
+            self._tick()
+            self.snapshot(lambda pixbuf, _err: rec.__setitem__("thumb", pixbuf) if pixbuf is not None else None)
+
+        def _tick(self):
+            self.tick_id = 0
+            rec = self.recording
+            if not rec or not rec.get("start"):
+                return False
+            elapsed = time.monotonic() - rec["start"]
+            self.rec_label.set_text(cd.format_elapsed(elapsed))
+            self.status_label.set_text("Recording %s" % cd.format_elapsed(elapsed))
+            self.tick_id = GLib.timeout_add(int(1000 - (elapsed * 1000) % 1000) + 5, self._tick)
+            return False
+
+        def _stop_tick(self):
+            if self.tick_id:
+                GLib.source_remove(self.tick_id)
+                self.tick_id = 0
+
+        # --------------------------------------------------------- photos --
+        def snapshot(self, done):
+            """The next frame from the camera (before any mirroring), as a
+            GdkPixbuf, given to DONE(pixbuf, error) in the main loop. One pad
+            probe for one frame: nothing runs per frame otherwise."""
+            tee = self.pipeline.get_by_name("cam-tee") if self.pipeline is not None else None
+            if tee is None:
+                done(None, "The camera is not running")
+                return
+            pad = tee.get_static_pad("sink")
+
+            def probe(pad, info):
+                buf = info.get_buffer()
+                caps = pad.get_current_caps()
+                if buf is None or caps is None:
+                    return Gst.PadProbeReturn.OK
+                sample = Gst.Sample.new(buf.copy(), caps, None, None)
+                GLib.idle_add(convert, sample)
+                return Gst.PadProbeReturn.REMOVE
+
+            def convert(sample):
+                kiteui.run_async(lambda: to_pixbuf(sample), lambda pb: done(pb, None),
+                                 lambda e: done(None, str(e)))
+                return False
+
+            pad.add_probe(Gst.PadProbeType.BUFFER, probe)
+
+        def take_photo(self):
+            if self.machine.state not in (cd.LIVE, cd.RECORDING):
+                return
+            self._flash()
+            folder = cd.special_dir(cd.PHOTO)
+            mirror = self.mirrors("mirror_saved")
+            turns = self.turns()
+
+            def got(pixbuf, err):
+                if pixbuf is None:
+                    self._show_note("The photo could not be taken: %s." % (err or "no picture"))
+                    return
+                shutter_feedback()
+                if turns:
+                    pixbuf = pixbuf.rotate_simple(cd.pixbuf_turn(turns))
+                if mirror:
+                    pixbuf = pixbuf.flip(True)
+
+                def save():
+                    os.makedirs(folder, exist_ok=True)
+                    path = cd.capture_path(folder, cd.PHOTO)
+                    pixbuf.savev(path, "jpeg", ["quality"], [str(cd.JPEG_QUALITY)])
+                    return path
+
+                def saved(path):
+                    self._set_last(path, pixbuf)
+
+                def failed(e):
+                    self._show_note("The photo could not be saved: %s." % (getattr(e, "message", None) or e))
+                kiteui.run_async(save, saved, failed)
+            self.snapshot(got)
+
+        def start_recording(self):
+            if self.machine.state != cd.LIVE or not can_record():
+                if not can_record():
+                    self._show_note("Videos cannot be recorded: an H.264 encoder or MP4 is missing.")
+                return
+            folder = cd.special_dir(cd.VIDEO)
+            try:
+                os.makedirs(folder, exist_ok=True)
+            except OSError as e:
+                self._show_note("Cannot save in %s: %s." % (folder, e.strerror or e))
+                return
+            want = bool(self.prefs.get("sound"))
+            self.recording = {"path": cd.capture_path(folder, cd.VIDEO), "start": 0, "thumb": None,
+                              "want_sound": want, "mic": want and microphone_present(), "sound": False}
+            self.rec_label.set_text("0:00")
+            self._act(self.machine.record())
+
+        def stop_recording(self):
+            self._act(self.machine.stop_recording())
+
+        # ------------------------------------------------------ the bus --
+        def _message(self, _bus, msg):
+            t = msg.type
+            if t == Gst.MessageType.STATE_CHANGED and msg.src == self.pipeline:
+                _old, new, _pending = msg.parse_state_changed()
+                if new == Gst.State.PLAYING:
+                    if self.machine.state == cd.STARTING:
+                        self._act(self.machine.started())
+                    elif self.machine.state == cd.RECORDING:
+                        self._recording_started()
+                    self._refresh()
+            elif t == Gst.MessageType.ELEMENT and msg.src is not None and msg.src.get_name() == "aud-level":
+                s = msg.get_structure()
+                if s is not None and s.get_name() == "level":
+                    self.level.set_value(cd.level_fraction(cd.parse_level(s.to_string())))
+            elif t == Gst.MessageType.EOS:
+                if self.recording is not None and self.machine.state != cd.RECORDING:
+                    self._finished()
+                elif self.recording is not None:
+                    self._act(self.machine.stop_recording())
+                else:                                    # the camera's stream ended by itself
+                    gone = self.cam is not None and getattr(self.cam, "path", "") and \
+                        not os.path.exists(self.cam.path)
+                    self._act(self.machine.error(cd.GONE if gone else cd.FAILED))
+            elif t == Gst.MessageType.ERROR:
+                err, debug = msg.parse_error()
+                src = msg.src.get_name() if msg.src is not None else ""
+                print("kite-camera: %s: %s (%s)" % (src, err.message, debug), file=sys.stderr)
+                self._error(src, err, debug or "")
+
+        def _from_sink(self, src_name):
+            el = self.pipeline.get_by_name(src_name) if self.pipeline is not None and src_name else None
+            while el is not None:
+                if el == self.sink:
+                    return True
+                el = el.get_parent()
+            return False
+
+        def _error(self, src, err, debug):
+            kind = cd.classify_error(err.domain if isinstance(err.domain, str) else GLib.quark_to_string(err.domain),
+                                     err.code, "%s %s" % (err.message, debug))
+            if self.sink_kind == "gl" and self._from_sink(src):
+                # GL could not draw here: the processor draws instead.
+                self._drop_pipeline()
+                self.sink, self.sink_el, widget, self.sink_kind = make_sink("cairo")
+                for child in self.area.get_children():
+                    self.area.remove(child)
+                self.area.add(widget)
+                widget.show()
+                self.sink_widget = widget
+                if self.machine.state in (cd.STARTING, cd.LIVE):
+                    self.machine.state = cd.STARTING
+                    self._start()
+                return
+            rec = self.recording
+            if rec is not None and not rec.get("start") and "not-negotiated" in debug:
+                src = src if src.startswith("rec-") or src.startswith("aud-") else "rec-negotiation"
+            if rec is not None and (src.startswith("rec-") or src.startswith("aud-")):
+                if not rec.get("start") and rec.get("hw") and not self.hw_failed:
+                    # A hardware encoder that does not work here: once more in software.
+                    self.hw_failed = True
+                    self._start(record=True)
+                    return
+                why = {"disk-full": "The disk is full: the video was saved up to here.",
+                       "cannot-save": "Camera cannot write to the Videos folder."}.get(kind)
+                if src.startswith("aud-"):
+                    why = "The microphone stopped: the video was saved up to here."
+                rec["why"] = why or "The video stopped: %s." % err.message.rstrip(".")
+                if rec.get("start"):
+                    self._show_note(rec["why"])
+                    self._act(self.machine.stop_recording())
+                else:                                        # nothing was recorded: back to the preview
+                    self.machine.state = cd.SAVING
+                    self._finished(ok=False)
+                return
+            if kind == cd.GONE or (self.cam is not None and getattr(self.cam, "path", "") and
+                                   not os.path.exists(self.cam.path)):
+                kind = cd.GONE
+            self._act(self.machine.error(kind))
+
+        # --------------------------------------------- out of sight --
+        def _arm_watch(self):
+            """While the camera runs: once a second, compare frames the sink
+            got with frames the window painted. Frames coming in and none
+            painted means the compositor stopped asking for them (another
+            desktop, screen off, locked, minimised): the camera stops."""
+            self._disarm_watch()
+            self.stall = 0
+            self.last_rendered = self.last_frame = -1
+            self.watch_id = GLib.timeout_add_seconds(1, self._watch)
+
+        def _disarm_watch(self):
+            if self.watch_id:
+                GLib.source_remove(self.watch_id)
+                self.watch_id = 0
+
+        def _watch(self):
+            clock = self.get_frame_clock()
+            stats = self.sink_el.get_property("stats") if self.sink_el.find_property("stats") else None
+            rendered = stats.get_uint64("rendered")[1] if stats is not None and stats.has_field("rendered") else -1
+            frame = clock.get_frame_counter() if clock is not None else -1
+            if rendered < 0 or frame < 0:
+                self.watch_id = 0
+                return False
+            came = self.last_rendered >= 0 and rendered - self.last_rendered >= 2
+            if came and frame == self.last_frame:
+                self.stall += 1
+            else:
+                self.stall = 0
+            self.last_rendered, self.last_frame = rendered, frame
+            if self.stall >= STALL_TICKS:
+                self.watch_id = 0
+                self._unpainted()
+                return False
+            return True
+
+        def _unpainted(self):
+            clock = self.get_frame_clock()
+            if clock is None:
+                return
+            if not self.paint_handler:
+                self.paint_handler = clock.connect("after-paint", self._painted_again)
+            self._reason("unpainted", True)
+            self.queue_draw()
+
+        def _painted_again(self, clock):
+            if self.paint_handler:
+                clock.disconnect(self.paint_handler)
+                self.paint_handler = 0
+            GLib.idle_add(lambda: self._reason("unpainted", False))
+
+        def _window_state(self, _w, event):
+            if event.changed_mask & Gdk.WindowState.ICONIFIED:
+                self._reason("minimised", bool(event.new_window_state & Gdk.WindowState.ICONIFIED))
+            return False
+
+        def _watch_compositor(self):
+            """Wayfire tells when a window is minimised (GTK 3 on Wayland does
+            not): one socket, events only."""
+            try:
+                if SHELL_DIR not in sys.path:
+                    sys.path.append(SHELL_DIR)
+                from kiteshell import wf
+            except ImportError:
+                return
+            pid = os.getpid()
+
+            def event(ev):
+                view = ev.get("view") or {}
+                if ev.get("event") == "view-minimized" and (view.get("pid") == pid or
+                                                            view.get("app-id") == cd.DESKTOP_ID):
+                    self._reason("minimised", bool(view.get("minimized")))
+            self.ipc = wf.Watch(event, ["view-minimized"])
+
+        def _watch_sleep(self):
+            try:
+                self.system_bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+            except GLib.Error:
+                return
+            self.sleep_sub = self.system_bus.signal_subscribe(
+                "org.freedesktop.login1", "org.freedesktop.login1.Manager", "PrepareForSleep",
+                "/org/freedesktop/login1", None, Gio.DBusSignalFlags.NONE,
+                lambda *a: self._reason("sleep", bool(a[5].unpack()[0])))
+
+        # ------------------------------------------------------------ UI --
+        def press(self):
+            """The shutter: a photo, or start / stop a video (after the timer)."""
+            if self.count_id:
+                self.cancel_timer()
+                return
+            if self.recording:
+                self.stop_recording()
+                return
+            if self.machine.state != cd.LIVE:
+                return
+            seconds = self.prefs.get("timer")
+            if seconds:
+                self.count_left = seconds
+                self._count()
+                return
+            self._fire()
+
+        def _fire(self):
+            if self.modes.get_active_id() == cd.VIDEO:
+                self.start_recording()
+            else:
+                self.take_photo()
+
+        def _count(self):
+            self.count_id = 0
+            if self.count_left <= 0 or self.machine.state != cd.LIVE:
+                self.count_label.set_text("")
+                if self.machine.state == cd.LIVE:
+                    self._fire()
+                self._refresh()
+                return False
+            self.count_label.set_text(str(self.count_left))
+            self.count_left -= 1
+            self.count_id = GLib.timeout_add(1000, self._count)
+            self._refresh()
+            return False
+
+        def cancel_timer(self):
+            if self.count_id:
+                GLib.source_remove(self.count_id)
+                self.count_id = 0
+            self.count_left = 0
+            self.count_label.set_text("")
+            self._refresh()
+
+        def cycle_timer(self):
+            self.prefs.set("timer", cd.next_timer(self.prefs.get("timer")))
+            self._update_timer()
+            self._menu_changed()
+
+        def _menu_changed(self):
+            button = getattr(self, "settings_button", None)
+            pop = button.get_popover() if button is not None else None
+            if pop is not None and pop.get_visible():
+                self._fill_settings(pop)
+
+        def _update_timer(self):
+            seconds = self.prefs.get("timer")
+            self.timer_label.set_text("%d s" % seconds if seconds else "")
+            self.timer_label.set_visible(bool(seconds))
+            self.timer_button.set_tooltip_text(cd.timer_label(seconds) + " (T)")
+            ctx = self.timer_button.get_style_context()
+            (ctx.add_class if seconds else ctx.remove_class)("kite-camera-on")
+
+        def _mode_chosen(self, mode):
+            self.prefs.set("mode", mode)
+            self._refresh()
+
+        def _mic_toggled(self, button):
+            if self.recording and button.get_active() != bool(self.prefs.get("sound")):
+                button.set_active(bool(self.prefs.get("sound")))       # not while recording
+                return
+            self.prefs.set("sound", button.get_active())
+            self._update_mic_icon()
+            self._menu_changed()
+
+        def _update_mic_icon(self):
+            on = bool(self.prefs.get("sound"))
+            ctx = self.mic_button.get_style_context()
+            (ctx.add_class if on else ctx.remove_class)("kite-camera-on")
+            self.mic_button.get_child().set_from_icon_name(
+                "audio-input-microphone-symbolic" if on else "microphone-disabled-symbolic", Gtk.IconSize.BUTTON)
+            self.mic_button.set_tooltip_text("Record sound: on" if on else "Record sound: off")
+
+        def toggle_mirror(self):
+            if self.count_id or self.recording:
+                return
+            self.prefs.set("mirror_preview", not self.prefs.get("mirror_preview"))
+            self.apply_view_method()
+            self._menu_changed()
+
+        # ---- the picture upright when the screen turns ----
+        def turns(self):
+            """Clockwise quarter turns that keep this camera's picture upright now."""
+            return cd.image_turn(self.screen_turn, self.facing())
+
+        def view_method(self):
+            return cd.video_direction(self.turns(), self.mirrors("mirror_preview"))
+
+        def facing(self):
+            return getattr(self.cam, "facing", "front") if self.cam is not None else "front"
+
+        def mirrors(self, key):
+            """A mirror setting applies to a camera that faces the person only, as
+            on a phone (owner, 2026-12-10: the back camera came out mirrored)."""
+            return bool(self.prefs.get(key)) and self.facing() == "front"
+
+        def apply_view_method(self):
+            method = self.view_method()
+            flip = self.pipeline.get_by_name("view-flip") if self.pipeline is not None else None
+            if self.sink_el.find_property("rotate-method") is not None:
+                Gst.util_set_object_arg(self.sink_el, "rotate-method", method)
+            elif flip is not None:
+                Gst.util_set_object_arg(flip, "video-direction", method)
+
+        @staticmethod
+        def read_screen_turn():
+            import subprocess
+            try:
+                out = subprocess.run(["wlr-randr", "--json"], capture_output=True, text=True, timeout=3).stdout
+            except (OSError, subprocess.SubprocessError):
+                return 0
+            return cd.screen_quarter(out)
+
+        def watch_screens(self):
+            """A screen that turns changes its size: GDK says so (no polling)."""
+            display = Gdk.Display.get_default()
+            if display is None:
+                return
+            for i in range(display.get_n_monitors()):
+                display.get_monitor(i).connect("notify::geometry", lambda *_a: self.screen_changed())
+            display.connect("monitor-added", lambda _d, m: (
+                m.connect("notify::geometry", lambda *_a: self.screen_changed()), self.screen_changed()))
+
+        def screen_changed(self):
+            def got(proc, res):
+                try:
+                    _ok, out, _err = proc.communicate_utf8_finish(res)
+                except GLib.Error:
+                    return
+                turn = cd.screen_quarter(out)
+                if turn != self.screen_turn:
+                    self.screen_turn = turn
+                    self.apply_view_method()     # the preview turns at once; a recording keeps its turn
+            try:
+                proc = Gio.Subprocess.new(["wlr-randr", "--json"], Gio.SubprocessFlags.STDOUT_PIPE
+                                          | Gio.SubprocessFlags.STDERR_SILENCE)
+            except GLib.Error:
+                return
+            proc.communicate_utf8_async(None, None, got)
+
+        def _flash(self):
+            ctx = self.flash.get_style_context()
+            ctx.add_class("on")
+            GLib.timeout_add(40, lambda: (ctx.remove_class("on"), False)[1])
+
+        def _show_note(self, text):
+            self.note.set_text(text)
+            self.note.show()
+            if self.note_id:
+                GLib.source_remove(self.note_id)
+            self.note_id = GLib.timeout_add_seconds(6, self._hide_note)
+
+        def _hide_note(self):
+            self.note_id = 0
+            self.note.hide()
+            return False
+
+        def _refresh(self):
+            state = self.machine.state
+            video = self.modes.get_active_id() == cd.VIDEO
+            running = state in (cd.STARTING, cd.LIVE, cd.RECORDING, cd.SAVING)
+            if state in cd.ERRORS or state == cd.NONE:
+                self._show_message(state)
+                self.stack.set_visible_child_name("message")
+            else:
+                self.stack.set_visible_child_name("live")
+            self.note_starting.set_visible(state in (cd.STARTING, cd.PAUSED, cd.SAVING))
+            self.note_starting.set_text("Saving the video…" if state == cd.SAVING else
+                                        "Camera paused" if state == cd.PAUSED else "Starting the camera…")
+            self.rec.set_visible(bool(self.recording) and state in (cd.RECORDING, cd.SAVING))
+            # The status tag says plainly whether the camera is on.
+            ctx = self.status.get_style_context()
+            for c in ("accent", "warning"):
+                ctx.remove_class(c)
+            if self.recording and state in (cd.RECORDING, cd.SAVING):
+                ctx.add_class("warning")
+                if not self.tick_id:
+                    self.status_label.set_text("Recording")
+            elif running:
+                ctx.add_class("accent")
+                self.status_label.set_text("Camera on")
+            else:
+                self.status_label.set_text("Camera off")
+            # The shutter: what it does now.
+            sctx = self.shutter.get_style_context()
+            for c in ("video", "recording", "counting"):
+                sctx.remove_class(c)
+            if self.count_id:
+                sctx.add_class("counting")
+                icon, tip = "window-close-symbolic", "Cancel the timer (Esc)"
+            elif self.recording:
+                sctx.add_class("recording")
+                icon, tip = "media-playback-stop-symbolic", "Stop recording (Space)"
+            elif video:
+                sctx.add_class("video")
+                icon, tip = "media-record-symbolic", "Start recording (Space)"
+            else:
+                icon, tip = "camera-photo-symbolic", "Take a photo (Space)"
+            self.shutter_icon.set_from_icon_name(icon, Gtk.IconSize.BUTTON)
+            self.shutter.set_tooltip_text(tip)
+            self.shutter.set_sensitive(state == cd.LIVE or (state == cd.RECORDING and bool(self.recording)))
+            busy = bool(self.recording) or state == cd.SAVING
+            # No picture (no camera, an error): no shutter, timer or switch.
+            self.centre.set_visible(not (state in cd.ERRORS or state == cd.NONE))
+            # While recording, the microphone cannot change.
+            self.mic_button.set_sensitive(not busy)
+            self.modes.set_visible(not busy and not self.count_id and state in (cd.STARTING, cd.LIVE, cd.PAUSED))
+            self.switch_button.set_sensitive(not busy)
+            self.mic_box.set_visible(video)
+            if video:
+                self.mic_button.show_all()
+            if not self.recording:
+                self.level.hide()
+
+        def _show_message(self, state):
+            others = [c for c in self.cameras.list if self.cam is None or c.id != self.cam.id]
+            other = others[0] if others and state == cd.GONE else None
+            fixed = state == cd.FAILED and self.cam is not None and \
+                cd.find_size(self.cam.choices, self.prefs.size_for(self.cam.id)) is not None
+            key = (state, self.cam.id if self.cam else None, other.id if other else None, fixed)
+            if getattr(self, "message_key", None) == key:
+                return
+            self.message_key = key
+            for child in self.message.get_children():
+                self.message.remove(child)
+            icon, title, text, label = cd.state_text(state, self.cam.name if self.cam else "the camera",
+                                                      other.name if other else None, fixed)
+            button = None
+            if label:
+                button = kiteui.pill_button(label, suggested=True)
+                if other is not None:
+                    button.connect("clicked", lambda *_: self.use_camera(other))
+                elif fixed:
+                    button.connect("clicked", lambda *_: self._use_automatic())
+                else:
+                    button.connect("clicked", lambda *_: self._act(self.machine.retry()))
+            page = kiteui.empty_state(icon, title, text, button)
+            self.message.pack_start(page, True, True, 0)
+            self.message.show_all()
+            if button is not None:
+                button.grab_focus()             # Enter or Space presses the page's one action
+
+        # ---------------------------------------------- the last capture --
+        def _find_last_capture(self):
+            path = cd.newest_capture([cd.special_dir(cd.PHOTO), cd.special_dir(cd.VIDEO)])
+            if not path:
+                return
+            pixbuf = None
+            try:
+                if cd.capture_kind(path) == cd.PHOTO:
+                    pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 96, 96, True)
+                else:
+                    thumb = cd.thumbnail_path(Gio.File.new_for_path(path).get_uri())
+                    if os.path.exists(thumb):
+                        pixbuf = GdkPixbuf.Pixbuf.new_from_file(thumb)
+            except GLib.Error:
+                pixbuf = None
+            self._set_last(path, pixbuf)
+
+        def _set_last(self, path, pixbuf):
+            self.last_path = path
+            if pixbuf is not None:
+                w, h = pixbuf.get_width(), pixbuf.get_height()
+                k = 96.0 / max(1, min(w, h))
+                if k < 1:
+                    pixbuf = pixbuf.scale_simple(max(1, int(w * k)), max(1, int(h * k)),
+                                                 GdkPixbuf.InterpType.BILINEAR)
+            self.last_pixbuf = pixbuf
+            video = cd.capture_kind(path) == cd.VIDEO
+            self.thumb.set_tooltip_text("Open the last video" if video else "Open the last photo")
+            self.thumb.show()
+            self.thumb_area.show()
+            self.thumb_area.queue_draw()
+
+        def _draw_thumb(self, area, cr):
+            w, h = area.get_allocated_width(), area.get_allocated_height()
+            r = 6.0
+            import math
+            cr.new_sub_path()
+            cr.arc(w - r, r, r, -math.pi / 2, 0)
+            cr.arc(w - r, h - r, r, 0, math.pi / 2)
+            cr.arc(r, h - r, r, math.pi / 2, math.pi)
+            cr.arc(r, r, r, math.pi, 1.5 * math.pi)
+            cr.close_path()
+            cr.clip()
+            pb = self.last_pixbuf
+            if pb is not None:
+                k = max(w / pb.get_width(), h / pb.get_height())
+                cr.save()
+                cr.translate((w - pb.get_width() * k) / 2, (h - pb.get_height() * k) / 2)
+                cr.scale(k, k)
+                Gdk.cairo_set_source_pixbuf(cr, pb, 0, 0)
+                cr.paint()
+                cr.restore()
+            else:
+                cr.set_source_rgba(0.5, 0.5, 0.5, 0.25)
+                cr.paint()
+            if self.last_path and cd.capture_kind(self.last_path) == cd.VIDEO:
+                cx, cy, s = w / 2, h / 2, 7
+                cr.set_source_rgba(0, 0, 0, 0.45)
+                cr.arc(cx, cy, 12, 0, 2 * math.pi)
+                cr.fill()
+                cr.set_source_rgb(1, 1, 1)
+                cr.move_to(cx - s / 2 + 1.5, cy - s)
+                cr.line_to(cx + s - 0.5, cy)
+                cr.line_to(cx - s / 2 + 1.5, cy + s)
+                cr.close_path()
+                cr.fill()
+            return False
+
+        def open_last(self):
+            path = self.last_path
+            if not path or not os.path.exists(path):
+                self._show_note("The last photo or video is no longer there.")
+                return
+            program = "kite-video" if cd.capture_kind(path) == cd.VIDEO else "kite-preview"
+            try:
+                GLib.spawn_async([program, path], flags=GLib.SpawnFlags.SEARCH_PATH |
+                                 GLib.SpawnFlags.STDOUT_TO_DEV_NULL | GLib.SpawnFlags.STDERR_TO_DEV_NULL)
+                return
+            except GLib.Error:
+                pass
+            try:
+                Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(path).get_uri(), None)
+            except GLib.Error as e:
+                self._show_note("Cannot open it: %s." % e.message.rstrip("."))
+
+        def open_folder(self):
+            video = self.modes.get_active_id() == cd.VIDEO
+            folder = cd.special_dir(cd.VIDEO if video else cd.PHOTO)
+            try:
+                os.makedirs(folder, exist_ok=True)
+                Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(folder).get_uri(), None)
+            except (OSError, GLib.Error) as e:
+                self._show_note("Cannot open the folder: %s." % (getattr(e, "message", None) or e))
+
+        # ------------------------------------------------------- settings --
+        def _fill_settings(self, pop):
+            old = pop.get_child()
+            if old:
+                pop.remove(old)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            box.set_border_width(6)
+            # the menu scrolls when it is taller than the window has room for
+            # (GTK 3 keeps a popover inside its window: small windows)
+            scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                          propagate_natural_width=True, propagate_natural_height=True)
+            body = self.get_child()
+            scroller.set_max_content_height(max(160, (body.get_allocated_height() if body else 400) - 48))
+            scroller.add(box)
+            pop.add(scroller)
+            busy = bool(self.recording) or bool(self.count_id)
+
+            def heading(text):
+                lab = kiteui.label(text, "kite-camera-menu-heading")
+                box.pack_start(lab, False, False, 0)
+
+            def item(text, role, active, handler, sensitive=True):
+                b = Gtk.ModelButton()
+                b.set_property("role", role)
+                b.set_property("text", text)
+                b.set_property("active", active)
+                b.set_sensitive(sensitive)
+                b.connect("clicked", lambda *_: (pop.popdown(), handler()))
+                box.pack_start(b, False, False, 0)
+
+            def sep():
+                box.pack_start(Gtk.Separator(margin_top=4, margin_bottom=4), False, False, 0)
+
+            cams = self.cameras.list
+            if len(cams) > 1:
+                heading("Camera")
+                for c in cams:
+                    item(c.name, Gtk.ButtonRole.RADIO, self.cam is not None and c.id == self.cam.id,
+                         lambda c=c: self.use_camera(c), not busy)
+                sep()
+            if self.cam is not None and self.cam.choices:
+                heading("Picture size")
+                key = self.prefs.size_for(self.cam.id)
+                chosen = cd.find_size(self.cam.choices, key)
+                auto = cd.auto_size(self.cam.choices, cd.power_mode())
+                item("Automatic (%s)" % cd.short_size(auto[0], auto[1]), Gtk.ButtonRole.RADIO, chosen is None,
+                     lambda: self._set_size("auto"), not busy)
+                for w, h, mode in self.cam.choices:
+                    item(cd.size_label(w, h, mode.fps), Gtk.ButtonRole.RADIO, chosen is not None and
+                         (w, h) == (chosen[0], chosen[1]), lambda k=cd.size_key(w, h): self._set_size(k), not busy)
+                sep()
+            heading("Timer")
+            current = self.prefs.get("timer")
+            for s in cd.TIMERS:
+                item("Off" if not s else "%d seconds" % s, Gtk.ButtonRole.RADIO, s == current,
+                     lambda s=s: (self.prefs.set("timer", s), self._update_timer()))
+            sep()
+            item("Mirror the front camera's preview", Gtk.ButtonRole.CHECK, bool(self.prefs.get("mirror_preview")),
+                 self.toggle_mirror, not busy)
+            item("Mirror the front camera's photos and videos", Gtk.ButtonRole.CHECK, bool(self.prefs.get("mirror_saved")),
+                 lambda: self.prefs.set("mirror_saved", not self.prefs.get("mirror_saved")), not busy)
+            item("Record sound with videos", Gtk.ButtonRole.CHECK, bool(self.prefs.get("sound")),
+                 lambda: self.mic_button.set_active(not self.prefs.get("sound")), not busy)
+            sep()
+            video = self.modes.get_active_id() == cd.VIDEO
+            item("Open the Videos folder" if video else "Open the Photos folder", Gtk.ButtonRole.NORMAL, False,
+                 self.open_folder)
+            scroller.show_all()
+
+        def _use_automatic(self):
+            if self.cam is not None:
+                self.prefs.set_size(self.cam.id, "auto")
+            self._act(self.machine.retry())
+
+        def _set_size(self, key):
+            if self.cam is None or self.count_id or self.recording:
+                return
+            self.prefs.set_size(self.cam.id, key)
+            self._act(self.machine.restart())
+
+        # ----------------------------------------------------------- keys --
+        def _key(self, _w, event):
+            key = Gdk.keyval_to_lower(event.keyval)
+            mods = event.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK |
+                                  Gdk.ModifierType.SUPER_MASK)
+            if mods == Gdk.ModifierType.CONTROL_MASK and key in (Gdk.KEY_w, Gdk.KEY_q):
+                self.close()
+                return True
+            if mods:
+                return False
+            # A menu, a page with a button, or a button reached with the
+            # keyboard takes the keys: Space and Enter press what has the focus
+            # (pressed here: GTK's own activation did not reach it under
+            # Wayfire), so the shutter never fires behind a menu or a page.
+            pop = self.settings_button.get_popover()
+            menu = pop is not None and pop.get_visible()
+            if menu:
+                return self._menu_key(pop, key)
+            page = self.stack.get_visible_child_name() == "message"
+            focus = self.get_focus()
+            if isinstance(focus, Gtk.Button) and (menu or page or self.get_focus_visible()):
+                if key in (Gdk.KEY_space, Gdk.KEY_Return, Gdk.KEY_KP_Enter) and focus.get_sensitive() \
+                        and focus.get_mapped():
+                    focus.clicked()
+                    return True
+                return False
+            if page:
+                return False
+            if key in (Gdk.KEY_space, Gdk.KEY_Return, Gdk.KEY_KP_Enter, getattr(Gdk, "KEY_WebCam", -1)):
+                self.press()
+            elif key == Gdk.KEY_Escape and self.count_id:
+                self.cancel_timer()
+            elif key in (Gdk.KEY_p, Gdk.KEY_v) and (self.recording or self.count_id):
+                pass                                    # not while recording or counting down
+            elif key == Gdk.KEY_p:
+                self.modes.set_active_id(cd.PHOTO)
+                self._mode_chosen(cd.PHOTO)
+            elif key == Gdk.KEY_v:
+                self.modes.set_active_id(cd.VIDEO)
+                self._mode_chosen(cd.VIDEO)
+            elif key == Gdk.KEY_t:
+                self.cycle_timer()
+            elif key == Gdk.KEY_c:
+                self.next_camera()
+            elif key == Gdk.KEY_m:
+                self.toggle_mirror()
+            else:
+                return False
+            return True
+
+        def _menu_key(self, pop, key):
+            """The settings menu by keyboard: Up and Down (and Tab) move along
+            its items, Space and Enter press one, Escape closes it. Done here
+            because the window does not move focus into an open popover under
+            Wayfire; nothing behind the menu sees these keys."""
+            box = pop.get_child()
+            items = [b for b in (box.get_children() if box else [])
+                     if isinstance(b, Gtk.ModelButton) and b.get_sensitive()]
+            if key == Gdk.KEY_Escape or not items:
+                return False
+            cur = next((i for i, b in enumerate(items) if b.has_focus()), None)
+            step = {Gdk.KEY_Down: 1, Gdk.KEY_Tab: 1, Gdk.KEY_Up: -1, Gdk.KEY_ISO_Left_Tab: -1}.get(key)
+            if step is not None:
+                nxt = (0 if step > 0 else len(items) - 1) if cur is None else (cur + step) % len(items)
+                items[nxt].grab_focus()
+                return True
+            if key in (Gdk.KEY_Home, Gdk.KEY_End):
+                items[0 if key == Gdk.KEY_Home else -1].grab_focus()
+                return True
+            if key in (Gdk.KEY_space, Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+                if cur is not None:
+                    items[cur].clicked()
+                return True
+            return True                         # no shortcut fires behind the menu
+
+        # ------------------------------------------------------- closing --
+        def shutdown(self):
+            """Everything off: a recording is closed properly first (waiting
+            here at most FINISH_MS), then the pipeline, the device provider,
+            the compositor watch and the sleep watch."""
+            self.cancel_timer()
+            self.vis.set("closing", True)
+            self.machine.visible = False
+            if self.recording and self.pipeline is not None:
+                self._finish()
+                bus = self.pipeline.get_bus()
+                bus.timed_pop_filtered(FINISH_MS * 1000000, Gst.MessageType.EOS | Gst.MessageType.ERROR)
+                self._finished()
+            self._drop_pipeline()
+            self._stop_tick()
+            self.awake.release()
+            self.cameras.stop()
+            self._unwatch_power()
+            if self.ipc is not None:
+                self.ipc.close()
+                self.ipc = None
+            if self.sleep_sub:
+                self.system_bus.signal_unsubscribe(self.sleep_sub)
+                self.sleep_sub = 0
+            for sid in (self.note_id, self.finish_id):
+                if sid:
+                    GLib.source_remove(sid)
+            self.note_id = self.finish_id = 0
+
+    def to_pixbuf(sample):
+        """A camera frame as a GdkPixbuf (RGB), in a worker thread."""
+        rgb = GstVideo.video_convert_sample(sample, Gst.Caps.from_string("video/x-raw,format=RGB"), 5 * SECOND)
+        caps = rgb.get_caps()
+        s = caps.get_structure(0)
+        w, h = s.get_value("width"), s.get_value("height")
+        buf = rgb.get_buffer()
+        ok, info = buf.map(Gst.MapFlags.READ)
+        if not ok:
+            raise RuntimeError("cannot read the picture")
+        try:
+            data = bytes(info.data)
+        finally:
+            buf.unmap(info)
+        stride = (w * 3 + 3) & ~3
+        try:
+            vinfo = GstVideo.VideoInfo.new_from_caps(caps)
+            stride = vinfo.stride[0]
+        except (AttributeError, TypeError):
+            pass
+        return GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(data), GdkPixbuf.Colorspace.RGB, False, 8, w, h, stride)
+
+    class App(kiteui.Application):
+        def __init__(self):
+            super().__init__(application_id=cd.APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+            self.window = None
+
+        def do_shutdown(self):
+            if self.window is not None:
+                self.window.shutdown()
+            Gtk.Application.do_shutdown(self)
+
+        def do_command_line(self, _cl):
+            win = self.window
+            if win is None:
+                win = self.window = CameraWindow(self)
+                win.connect("delete-event", lambda *_: (win.shutdown(), False)[1])
+                win.connect("destroy", lambda *_: setattr(self, "window", None))
+                win.show_all()
+                win._refresh()
+            win.present()
+            return 0
+
+    return App()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

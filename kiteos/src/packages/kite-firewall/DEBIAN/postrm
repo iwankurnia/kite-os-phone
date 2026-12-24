@@ -1,0 +1,12 @@
+#!/bin/sh
+# kite-firewall: "purge" also takes the settings (allowed apps, private
+# networks) and what was blocked lately.
+set -e
+if [ "$1" = purge ]; then
+    rm -f /etc/kite/firewall.json
+    rm -rf /run/kite/firewall
+fi
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+exit 0

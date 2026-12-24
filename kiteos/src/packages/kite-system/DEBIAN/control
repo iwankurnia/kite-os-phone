@@ -1,0 +1,23 @@
+Package: kite-system
+Version: 1.5.22
+Section: admin
+Priority: optional
+Architecture: all
+Maintainer: KiteOS builder <root@localhost>
+Depends: systemd, initramfs-tools, e2fsprogs, util-linux, plymouth, plymouth-themes, earlyoom, upower, debianutils, kmod, python3, apt, ca-certificates, tlp, unattended-upgrades, powermgmt-base,
+ printer-driver-hpcups, printer-driver-postscript-hp, printer-driver-pxljr, printer-driver-pnm2ppa, printer-driver-gutenprint, printer-driver-escpr, printer-driver-brlaser, printer-driver-ptouch,
+ printer-driver-splix, printer-driver-foo2zjs, printer-driver-min12xxw, printer-driver-c2esp, printer-driver-m2300w, printer-driver-sag-gdi, foomatic-db-compressed-ppds | foomatic-db, openprinting-ppds
+Recommends: grub-common
+Description: KiteOS system tuning for low-memory laptops
+ Hibernation setup (kite-hibernate-setup), zswap compressed swap cache,
+ memory/OOM tuning, small journal, quiet boot with the KiteOS splash,
+ kite-update to install newer KiteOS packages from the GitHub releases of
+ its own line (1.x or 2.x), and
+ power saving on battery: TLP with KiteOS settings, and kite-power for the
+ power modes (Battery saver, Balanced, Best performance), P/E cores, the
+ Intel GPU and screen, idle devices and what sleep costs. kite-drivers
+ keeps the firmware a computer needs and brings more from the KiteOS USB
+ stick; kite-hardware applies settings a few computers need at start.
+ Debian's security fixes install by themselves on mains power
+ (unattended-upgrades, security only, never a restart or an autoremove);
+ kite-updates-count counts the waiting updates for the desktop.

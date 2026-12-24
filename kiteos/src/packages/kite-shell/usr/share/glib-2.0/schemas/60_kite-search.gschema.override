@@ -1,0 +1,54 @@
+# Start's file search (owner, 2026-12-20: "full indexing like Windows"): what
+# the indexer (LocalSearch 3.8, Debian's tracker-extract) looks at by default.
+# Settings > Search changes these per account (the account's own values win).
+# Compiled by kite-shell's postinst; ignored where the indexer is not installed.
+#
+# Windows' default libraries: Desktop, Documents, Downloads, Music, Pictures
+# and Videos with everything in them, and the home folder's own files (not its
+# subfolders). Never USB sticks, memory cards or discs. Hidden files and
+# folders are always left out by the indexer itself.
+[org.freedesktop.Tracker3.Miner.Files]
+index-recursive-directories=['&DESKTOP', '&DOCUMENTS', '&DOWNLOAD', '&MUSIC', '&PICTURES', '&VIDEOS']
+index-single-directories=['$HOME']
+index-removable-devices=false
+index-optical-discs=false
+# The first full look through the folders waits for mains power; later
+# changes (a few files at a time, heard from inotify) are indexed on battery
+# too. In Battery saver kite-shell pauses the indexer (kiteshell/indexer.py).
+index-on-battery=true
+index-on-battery-first-time=false
+# No throttle (upstream's 0). The indexer already runs at the lowest
+# priority there is (SCHED_IDLE, nice 19), so it never slows what the person
+# is doing; a throttle only spreads the same work out and adds wake-ups.
+# Measured on LocalSearch 3.8.2, 5,000 text files: throttle 0 took 2.8 s and
+# 3.0 s of processor time, throttle 3 17 s and 4.1 s, throttle 10 44 s and
+# 4.0 s (a third more energy for the same index).
+throttle=0
+# Stop indexing when the disk is nearly full (5 % free; upstream: never).
+low-disk-space-limit=5
+# Upstream's list and editor swap files, compiled Python and Java.
+ignored-files=['*~', '*.o', '*.la', '*.lo', '*.loT', '*.in', '*.m4', '*.rej', '*.gmo', '*.orig', '*.pc', '*.omf', '*.aux', '*.tmp', '*.vmdk', '*.vm*', '*.nvram', '*.part', '*.crdownload', '*.rcore', '*.lzo', 'autom4te', 'conftest', 'confstat', 'Makefile', 'SCCS', 'ltmain.sh', 'libtool', 'config.status', 'confdefs.h', 'configure', '#*#', '~$*.doc?', '~$*.dot?', '~$*.xls?', '~$*.xlt?', '~$*.xlam', '~$*.ppt?', '~$*.pot?', '~$*.ppam', '~$*.ppsm', '~$*.ppsx', '~$*.vsd?', '~$*.vss?', '~$*.vst?', '*.directory', '*.swp', '*.pyc', '*.class']
+# Folders of downloaded code and build caches: thousands of files nobody
+# searches for, changing all the time.
+ignored-directories=['po', 'CVS', 'core-dumps', 'lost+found', 'node_modules', 'bower_components', '__pycache__', 'site-packages', 'venv', '.venv', '.tox', '.gradle', '.mypy_cache', '.pytest_cache']
+# A folder holding one of these is left out with everything in it: a folder
+# left out in Settings > Search (.trackerignore), media folders marked
+# .nomedia and caches marked with CACHEDIR.TAG. Not .git, .hg or .svn
+# (upstream's list has .git and .hg): as in Windows, a folder kept in git is
+# searched (Notes' synced folder, an Obsidian vault, a dotfiles repo at ~/.git
+# that would otherwise hide the whole home folder in Enhanced); the hidden
+# .git folder itself is left out like every hidden folder.
+ignored-directories-with-content=['.trackerignore', '.nomedia', 'CACHEDIR.TAG']
+
+# What is read inside files: the text of documents (PDF, office files, e-books)
+# and of these plain text files, up to 1 MiB of text per file (upstream's
+# limit), so a huge file costs no more than a big one. Settings > Search
+# "Search inside files" off sets max-bytes to 0.
+[org.freedesktop.Tracker3.Extract]
+max-bytes=1048576
+text-allowlist=['*.txt', '*.md', '*.mdwn', '*.markdown', '*.csv', '*.rst', '*.org', '*.tex']
+
+# Numbers are words too: an invoice or a year in a name or a text is found
+# (upstream leaves numbers out of the text index).
+[org.freedesktop.Tracker3.FTS]
+ignore-numbers=false

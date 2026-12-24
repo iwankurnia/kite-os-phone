@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-pen-dot">
+		<_short>KiteOS pen pointer</_short>
+		<_long>While a pen is in use the pointer is a small dot (the eraser end shows a ring) in every app and on the desktop, and no app can change it. When the pen leaves the screen the dot goes; the first mouse or touchpad movement brings the normal pointer back. Fingers change nothing. Nothing runs without a pen.</_long>
+		<category>Utility</category>
+		<option name="enabled" type="bool">
+			<_short>Dot for the pen</_short>
+			<_long>Show a dot instead of the pointer while a pen is in use. Off: the pen shows the normal pointer, as the apps set it. Applied at once.</_long>
+			<default>true</default>
+		</option>
+	</plugin>
+</wayfire>

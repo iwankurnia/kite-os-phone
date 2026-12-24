@@ -1,0 +1,120 @@
+/* Task view: the search field, the field for a desktop's name, the name when
+   switching (kiteshell/taskview.py), and the taskbar's desktops flyout
+   (deskflyout.py: .tv-strip). The search field and the name are white pills
+   with a soft shadow and dark text, like the titles the compositor draws
+   (kite-overview); the flyout is a floating card. */
+
+/* Named for dark mode (shell-dark.css): the pills are white with dark text
+ * on a light desktop, the dark palette's raised grey with white text in
+ * dark mode, as the compositor's own window labels. */
+@define-color tv_pill #ffffff;
+@define-color tv_pill_text #1b1b1b;
+@define-color tv_pill_shadow alpha(black, 0.18);
+@define-color tv_pill_edge alpha(black, 0.05);
+
+
+window.kite-taskview {
+    background: none;
+}
+
+/* ---- the search field (top centre) ---- */
+/* A standalone search, so a pill as Start's and kite-ui.css's
+ * entry.kite-search-bar: 36 px high, white, a 1 px line (A5-13); the shadow
+ * lifts it off the windows under it. */
+.tv-search {
+    min-height: 36px;
+    padding: 0 16px;
+    background-color: @tv_pill;
+    color: @tv_pill_text;
+    border-radius: 999px;
+    box-shadow: 0 2px 10px @tv_pill_shadow, 0 0 0 1px @tv_pill_edge;
+}
+.tv-search image {
+    color: alpha(@tv_pill_text, 0.7);
+}
+.tv-search .query {
+    font-size: 10pt;
+}
+.tv-search .query.placeholder {
+    color: alpha(@tv_pill_text, 0.55);
+}
+.tv-search .note {
+    font-size: 9pt;
+    color: alpha(@tv_pill_text, 0.55);
+}
+
+/* ---- the desktops flyout (above the taskbar's Task view button) ---- */
+.tv-strip {
+    padding: 10px 12px 8px 12px;
+    background-color: mix(@theme_bg_color, @theme_base_color, 0.5);
+    color: @theme_fg_color;
+    border-radius: 12px;
+    box-shadow: 0 3px 12px @tv_pill_shadow, 0 0 0 1px @tv_pill_edge;
+}
+.tv-card .tv-name {
+    font-size: 9pt;
+    color: alpha(@theme_fg_color, 0.85);
+}
+.tv-card.current .tv-name {
+    font-weight: 600;
+    color: @theme_fg_color;
+}
+.tv-new {
+    border-radius: 6px;
+    background-color: alpha(@theme_fg_color, 0.05);
+    color: alpha(@theme_fg_color, 0.7);
+}
+.tv-new.hover {
+    background-color: alpha(@theme_fg_color, 0.09);
+}
+
+/* the close button on the card under the pointer: Windows' close, small */
+button.tv-close {
+    min-width: 22px;
+    min-height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background-image: none;
+    background-color: @tv_pill;
+    color: @tv_pill_text;
+    box-shadow: 0 1px 3px alpha(black, 0.25);
+}
+button.tv-close:hover {
+    background-color: #c42b1c;
+    color: #ffffff;
+}
+
+/* ---- a desktop's name (a right click on its thumbnail) ---- */
+.tv-rename-card {
+    padding: 0 6px;
+    background-color: @tv_pill;
+    border-radius: 8px;
+    background-image: linear-gradient(to top, @theme_selected_bg_color 2px, transparent 2px);   /* as every field with the focus */
+    box-shadow: 0 3px 12px @tv_pill_shadow;
+}
+entry.tv-rename,
+entry.tv-rename:focus {
+    min-height: 32px;
+    padding: 0 6px;
+    margin: 0;
+    border: none;
+    box-shadow: none;
+    outline: none;
+    background: none;
+    color: @tv_pill_text;
+    font-size: 10pt;
+}
+
+/* ---- the desktop's name when switching by keys (middle of the screen) ---- */
+.tv-osd {
+    min-height: 44px;
+    min-width: 120px;
+    padding: 0 22px;
+    background-color: @tv_pill;
+    color: @tv_pill_text;
+    border-radius: 999px;
+    box-shadow: 0 2px 10px @tv_pill_shadow, 0 0 0 1px @tv_pill_edge;
+    font-size: 11pt;
+    font-weight: 600;
+}

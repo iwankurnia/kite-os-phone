@@ -1,0 +1,11 @@
+{
+  "BackgroundModeEnabled": false,
+  "BraveRewardsDisabled": true,
+  "BraveWalletDisabled": true,
+  "BraveVPNDisabled": true,
+  "TorDisabled": true,
+  "BraveP3AEnabled": false,
+  "BraveStatsPingEnabled": false,
+  "HighEfficiencyModeEnabled": true,
+  "BatterySaverModeAvailability": 2
+}

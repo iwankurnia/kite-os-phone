@@ -1,0 +1,8 @@
+# Live session (removed from the installed system by the installer's back end)
+live-boot
+live-config
+live-config-systemd
+# live-config makes the live account with it (its user-setup component)
+user-setup
+# the installer's back end copies the system with unsquashfs
+squashfs-tools

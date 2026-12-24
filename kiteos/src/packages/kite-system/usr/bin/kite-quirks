@@ -1,0 +1,184 @@
+#!/bin/sh
+# kite-quirks: KiteOS's fixes for one kind of computer, as packages.
+#
+#   kite-quirks list           the fix packages installed here, one a line:
+#                              "PACKAGE<TAB>this|other<TAB>summary" (this: for
+#                              this computer; other: for another computer, so
+#                              switched off here)
+#   kite-quirks match FIELD    exit 0 when FIELD (a package's Modaliases) is
+#                              for this computer, 1 when not
+#   kite-quirks patterns FIELD the patterns of FIELD that are used, lower case
+#   kite-quirks aliases        this computer's modaliases, lower case
+#   kite-quirks pick DEB...    the .deb files of fix packages that are for
+#                              this computer, one path a line
+#   kite-quirks install DIR    install the fix packages in DIR that are for
+#                              this computer (the installer, on a new system)
+#   kite-quirks mask           switch off the files of fix packages that are
+#                              installed but not for this computer (a disk
+#                              moved to another computer); kite-hardware runs
+#                              it early at every start
+#
+# A fix package is called kite-quirks-<name> (packages/kite-quirks-*/ in the
+# KiteOS sources) and says which computers it is for in its control file, as
+# Ubuntu's driver and OEM packages do (ubuntu-drivers reads the same field):
+#
+#   Modaliases: meta(dmi:*:svnLENOVO:pn83CV:*)
+#
+# Each pattern in the brackets (several with commas) is a shell pattern for
+# one of this computer's modaliases: the firmware's DMI one
+# (/sys/class/dmi/id/modalias: "dmi:bvn...:svn<maker>:pn<product>:...", the
+# kernel leaves spaces and colons out of the values) or a PCI device's
+# (/sys/bus/pci/devices/*/modalias: "pci:v<vendor>d<device>sv...").
+# Compared without regard to case: makers change the case of their names
+# between firmware versions. A pattern that names nothing in particular
+# (no maker, product, board or SKU for dmi:, no vendor for pci:) is ignored,
+# so a package can never be for every computer by mistake. The word in front
+# of the brackets is not used (ubuntu-drivers wants one; KiteOS writes meta).
+#
+# A fix package puts its files only where a file of the same name in /run
+# overrides it (/usr/lib/modprobe.d, /usr/lib/udev/rules.d): "mask" writes
+# an empty file of that name in /run/modprobe.d or /run/udev/rules.d for a
+# package that is installed but not for this computer, so its settings are
+# not used there (modprobe.d(5): the first file of a name wins, /run before
+# /usr/lib). Nothing else is ever changed.
+#
+# Costs: nothing runs in the background. "mask" at start reads one folder
+# listing and stops at once when no fix package is installed (most
+# computers); otherwise one dpkg-query and a few small files.
+set -u
+DMI_MODALIAS=${KITE_DMI_MODALIAS:-/sys/class/dmi/id/modalias}
+SYS=${KITE_SYS:-/sys}
+RUN_ROOT=${KITE_RUN_ROOT:-/run}
+LIB=${KITE_QUIRKS_LIB:-/usr/lib}
+DPKG_INFO=${KITE_DPKG_INFO:-/var/lib/dpkg/info}
+MARK="# kite-quirks: switched off, this computer is not one this fix is for"
+TAB=$(printf '\t')
+
+lower() { tr '[:upper:]' '[:lower:]'; }
+
+# This computer's modaliases, lower case, one a line.
+aliases() {
+    {
+        cat "$DMI_MODALIAS" 2>/dev/null; echo
+        for f in "$SYS"/bus/pci/devices/*/modalias; do
+            [ -r "$f" ] && cat "$f"; echo
+        done
+    } | lower | grep -E '^(dmi|pci):' || true
+}
+
+# The usable patterns of a Modaliases FIELD, lower case, one a line.
+patterns() {
+    printf '%s\n' "$1" | sed 's/[A-Za-z0-9_.+-]*(//g; s/)//g' | tr ',' '\n' |
+        sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | lower | while IFS= read -r p; do
+            case $p in
+                *[[:space:]]*) continue ;;
+                # a field that names a value, not only a wildcard
+                dmi:*) printf '%s\n' "$p" | grep -Eq ':(svn|pn|pvr|rvn|rn|sku|bvn|bvr)[^*?:[]' || continue ;;
+                pci:*) printf '%s\n' "$p" | grep -Eq '^pci:v[0-9a-f]{8}' || continue ;;
+                *) continue ;;
+            esac
+            printf '%s\n' "$p"
+        done
+}
+
+# Exit 0 when FIELD is for this computer.
+matches() {
+    pats=$(patterns "$1")
+    [ -n "$pats" ] || return 1
+    al=$(aliases)
+    [ -n "$al" ] || return 1
+    set -f
+    for a in $al; do
+        for p in $pats; do
+            # the patterns are shell patterns on purpose
+            # shellcheck disable=SC2254
+            case $a in $p) set +f; return 0 ;; esac
+        done
+    done
+    set +f
+    return 1
+}
+
+# The installed fix packages: "PACKAGE<TAB>summary<TAB>Modaliases", one a line.
+installed() {
+    set -- "$DPKG_INFO"/kite-quirks-*.list
+    [ -e "$1" ] || return 0                 # none: no dpkg-query at all
+    # dpkg-query's own ${field} format, not the shell's
+    # shellcheck disable=SC2016
+    dpkg-query -W -f '${Package}\t${db:Status-Abbrev}\t${binary:Summary}\t${Modaliases}\n' 'kite-quirks-*' \
+        2>/dev/null | while IFS=$TAB read -r pkg status summary field; do
+            case $status in ii*) printf '%s\t%s\t%s\n' "$pkg" "$summary" "$field" ;; esac
+        done
+}
+
+pick() {
+    for deb in "$@"; do
+        pkg=$(dpkg-deb -f "$deb" Package 2>/dev/null) || continue
+        case $pkg in kite-quirks-*) ;; *) continue ;; esac
+        field=$(dpkg-deb -f "$deb" Modaliases 2>/dev/null) || continue
+        if matches "$field"; then printf '%s\n' "$deb"; fi
+    done
+}
+
+# Where in /run a package file at PATH is overridden; empty when nowhere.
+mask_path() {
+    case $1 in
+        "$LIB"/modprobe.d/*) printf '%s/modprobe.d/%s\n' "$RUN_ROOT" "${1##*/}" ;;
+        "$LIB"/udev/rules.d/*) printf '%s/udev/rules.d/%s\n' "$RUN_ROOT" "${1##*/}" ;;
+    esac
+}
+
+mask() {
+    installed | while IFS=$TAB read -r pkg _summary field; do
+        if matches "$field"; then on=yes; else on=no; fi
+        [ -r "$DPKG_INFO/$pkg.list" ] || continue
+        while IFS= read -r path; do
+            # only files under /usr/lib can be switched off (LIB: that, or a test's)
+            case $path in /usr/lib/*) path=$LIB${path#/usr/lib} ;; *) continue ;; esac
+            [ -f "$path" ] || continue
+            m=$(mask_path "$path")
+            [ -n "$m" ] || continue
+            if [ "$on" = yes ]; then
+                if [ -f "$m" ] && [ "$(head -n1 "$m")" = "$MARK" ]; then rm -f "$m"; fi
+            elif [ ! -e "$m" ]; then
+                mkdir -p "${m%/*}"
+                printf '%s\n# (%s, package %s)\n' "$MARK" "${path##*/}" "$pkg" > "$m"
+                echo "kite-quirks: $pkg is not for this computer: ${path##*/} switched off"
+            fi
+        done < "$DPKG_INFO/$pkg.list"
+    done
+}
+
+case "${1:-}" in
+    list)
+        installed | while IFS=$TAB read -r pkg summary field; do
+            if matches "$field"; then which=this; else which=other; fi
+            printf '%s\t%s\t%s\n' "$pkg" "$which" "$summary"
+        done ;;
+    match)
+        [ $# -eq 2 ] || { echo "usage: kite-quirks match FIELD" >&2; exit 2; }
+        matches "$2" ;;
+    patterns)
+        [ $# -eq 2 ] || { echo "usage: kite-quirks patterns FIELD" >&2; exit 2; }
+        patterns "$2" ;;
+    aliases)
+        aliases ;;
+    pick)
+        shift; pick "$@" ;;
+    install)
+        [ $# -eq 2 ] || { echo "usage: kite-quirks install DIR" >&2; exit 2; }
+        set -- "$2"/kite-quirks-*.deb
+        [ -e "$1" ] || { echo "kite-quirks: no fix packages in ${1%/*}"; exit 0; }
+        debs=$(pick "$@")
+        [ -n "$debs" ] || { echo "kite-quirks: none of the fix packages is for this computer"; exit 0; }
+        # one .deb path a line, no spaces in the pool's names
+        # shellcheck disable=SC2086
+        echo "kite-quirks: installing the fixes for this computer:" $debs
+        # shellcheck disable=SC2086
+        DEBIAN_FRONTEND=noninteractive dpkg -i $debs ;;
+    mask)
+        mask ;;
+    *)
+        sed -n '2,17s/^# \{0,1\}//p' "$0" >&2
+        exit 2 ;;
+esac

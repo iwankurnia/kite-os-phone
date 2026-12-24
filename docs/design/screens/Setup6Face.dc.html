@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS phone: first start, Unlock with your face</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1b1b1b;text-decoration:none}
+.card{background:#fff;border:1px solid rgba(0,0,0,.06);border-radius:12px;overflow:hidden}
+.pri{position:absolute;left:24px;right:24px;bottom:34px;height:52px;border-radius:26px;background:#3d6fd6;color:#fff;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center}
+.skip{position:absolute;left:50%;bottom:98px;transform:translateX(-50%);height:44px;padding:0 20px;display:flex;align-items:center;white-space:nowrap;color:#2c5cd0;font-size:15px;font-weight:600}
+.ic{width:36px;height:36px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center}
+.nr{display:flex;gap:14px;padding:14px 16px;font-size:14px;line-height:20px;color:#2a2a2a}
+.nr+.nr{border-top:1px solid rgba(0,0,0,.06)}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;font-family:Inter,sans-serif;color:#1b1b1b;background:#f3f3f3">
+
+<div style="position:absolute;top:0;left:0;right:0;height:120px;overflow:hidden" aria-hidden="true">
+<img src="/_blob/fb2ad14a7c7b8b96f3214e577dc97019" alt="" style="position:absolute;left:-60px;top:-60px;width:510px;height:964px;object-fit:cover;filter:blur(40px) saturate(1.3)">
+<div style="position:absolute;inset:0;background:linear-gradient(to bottom,rgba(243,243,243,0),#f3f3f3)"></div>
+</div>
+
+<div style="position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;box-sizing:border-box;font-size:14px;font-weight:600">
+<span>10:24</span>
+<div style="position:absolute;left:50%;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#0b0b0b"></div>
+<div style="display:flex;align-items:center;gap:6px">
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h2v-2H2zM6 13h2V8H6zM10 13h2V5h-2zM14 13h1V2h-1z" fill="#1b1b1b"/></svg>
+<svg width="17" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#1b1b1b" stroke-width="1.7" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#1b1b1b"/></svg>
+<svg width="24" height="14" viewBox="0 0 24 14" aria-hidden="true"><rect x="1" y="1.5" width="19" height="11" rx="3" fill="none" stroke="#1b1b1b" stroke-width="1.4"/><rect x="3" y="3.5" width="12.5" height="7" rx="1.5" fill="#1b1b1b"/><rect x="21" y="5" width="2" height="4" rx="1" fill="#1b1b1b"/></svg>
+<span style="font-weight:500">82%</span>
+</div>
+</div>
+
+<div role="progressbar" aria-label="Step 6 of 10" aria-valuemin="1" aria-valuemax="10" aria-valuenow="6" style="position:absolute;top:44px;left:20px;right:20px;display:flex;gap:4px"><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:#3d6fd6"></span><span style="flex:1;height:4px;border-radius:2px;background:rgba(0,0,0,.12)"></span><span style="flex:1;height:4px;border-radius:2px;background:rgba(0,0,0,.12)"></span><span style="flex:1;height:4px;border-radius:2px;background:rgba(0,0,0,.12)"></span><span style="flex:1;height:4px;border-radius:2px;background:rgba(0,0,0,.12)"></span></div>
+
+<a href="Setup5Pin.dc.html" aria-label="Back to Choose a PIN" style="position:absolute;left:16px;top:56px;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.72);border:1px solid rgba(0,0,0,.06);box-sizing:border-box;display:flex;align-items:center;justify-content:center;z-index:2"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10H4M9 4.5L3.5 10 9 15.5" fill="none" stroke="#1b1b1b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+
+<div style="position:absolute;top:112px;left:24px;right:24px">
+<h1 style="margin:0;font-size:28px;font-weight:700;line-height:1.15;color:#1b1b1b">Unlock with your face</h1>
+<p style="margin:8px 0 0;font-size:15px;line-height:21px;color:#4a4a4a">Look at the phone to unlock it, instead of typing your PIN.</p>
+</div>
+
+<button onClick="{{scan}}" aria-label="{{scanLabel}}" style="position:absolute;top:200px;left:73px;width:244px;height:244px;border:none;padding:0;background:transparent;cursor:pointer">
+<span style="position:absolute;left:16px;top:16px;width:212px;height:212px;border-radius:50%;overflow:hidden;background:linear-gradient(160deg,#dfe5ef,#a9b5c9)">
+<span style="position:absolute;left:58px;top:34px;width:96px;height:122px;border-radius:50%;background:radial-gradient(circle at 45% 40%,#f0d6c2,#c79e83);filter:blur(7px)"></span>
+<span style="position:absolute;left:18px;top:162px;width:176px;height:110px;border-radius:50%;background:#7d8aa3;filter:blur(8px)"></span>
+<span style="position:absolute;inset:0;border-radius:50%;box-shadow:inset 0 0 30px rgba(20,30,60,.25)"></span>
+</span>
+<svg width="244" height="244" viewBox="0 0 244 244" aria-hidden="true" style="position:absolute;left:0;top:0">
+<circle cx="122" cy="122" r="116" fill="none" stroke="#9aa6bb" stroke-width="3" stroke-dasharray="3 7" stroke-linecap="round"/>
+<circle cx="122" cy="122" r="116" fill="none" stroke="#3d6fd6" stroke-width="6" stroke-linecap="round" stroke-dasharray="728.85" stroke-dashoffset="{{arc}}" transform="rotate(-90 122 122)"/>
+</svg>
+<span style="position:absolute;left:96px;top:96px;width:52px;height:52px;border-radius:50%;background:#128577;display:{{doneShow}};align-items:center;justify-content:center"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M7 13.5l4 4 8-9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+</button>
+
+<div aria-live="polite" style="position:absolute;top:460px;left:24px;right:24px;text-align:center">
+<div style="font-size:17px;line-height:24px;font-weight:600">{{headline}}</div>
+<div style="margin-top:4px;font-size:14px;line-height:20px;color:#4a4a4a">{{detail}}</div>
+</div>
+
+<div class="card" style="position:absolute;top:530px;left:24px;right:24px">
+<div class="nr"><span class="ic" style="background:#eaf0fb"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M14.5 12.2A6 6 0 0 1 7.8 5.5a6 6 0 1 0 6.7 6.7z" fill="none" stroke="#2c5cd0" stroke-width="1.6" stroke-linejoin="round"/></svg></span><span style="align-self:center">Works in the dark with the infrared camera, if your phone has one.</span></div>
+<div class="nr"><span class="ic" style="background:#e6f4ef"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="9" width="11" height="8" rx="2" fill="none" stroke="#128577" stroke-width="1.6"/><path d="M7 9V6.8a3 3 0 0 1 6 0V9" fill="none" stroke="#128577" stroke-width="1.6"/></svg></span><span style="align-self:center">Your face never leaves this phone. Your PIN always works too.</span></div>
+</div>
+
+<a href="Setup7Battery.dc.html" class="skip">Not now</a>
+<a href="Setup7Battery.dc.html" class="pri">Continue</a>
+<div style="position:absolute;bottom:9px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(27,27,27,.55)" aria-hidden="true"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { p: 60 };
+  }
+  renderVals() {
+    const p = this.state.p;
+    const done = p >= 100;
+    return {
+      arc: String(Math.round(728.85 * (1 - p / 100) * 100) / 100),
+      doneShow: done ? 'flex' : 'none',
+      headline: done ? 'Your face is set up' : 'Move your head slowly in a circle',
+      detail: done ? 'Next time, just look at the phone to unlock it.' : p + ' % done · keep the phone at arm’s length',
+      scanLabel: done ? 'Face set up. Start again' : 'Face scan, ' + p + ' % done',
+      scan: () => this.setState({ p: done ? 0 : p + 20 })
+    };
+  }
+}
+</script>
+</body>
+</html>

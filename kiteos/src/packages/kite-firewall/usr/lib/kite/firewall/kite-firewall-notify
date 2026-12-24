@@ -1,0 +1,204 @@
+#!/usr/bin/python3
+"""kite-firewall-notify: tell the person when the KiteOS firewall blocks an
+app, with a button to allow it.
+
+Started at sign-in (XDG autostart) and by the Firewall app when it is not
+running. It waits on /run/kite/firewall/blocked.json (inotify: no timer)
+and, for a new entry with a program listening behind it, shows a
+notification: "python3 was blocked", with "Allow on private networks" (or
+"Allow on all networks" when it came from a public network) and "Keep
+blocked". Allow runs kite-firewall-helper through pkexec (the password is
+asked); Keep blocked notes it in ~/.config/kite/firewall.json and that app
+on that port is not mentioned again. Clicking the notification opens the
+Firewall app's Blocked page. One notification per app and port in
+REPEAT_AFTER at most, and none while the firewall is off or its
+notifications are turned off (Firewall > Settings).
+
+Cost: an idle Python process (about 15 MB) that wakes only when something
+is blocked. It starts itself again when the package is updated, and ends
+when it is removed.
+"""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+import gi  # noqa: E402
+
+gi.require_version("Gio", "2.0")
+gi.require_version("GLib", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
+from kitefirewall import blocked, config  # noqa: E402
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+HELPER = os.path.join(HERE, "kite-firewall-helper")
+APP = os.path.join(HERE, "kite-firewall")
+SELF = os.path.realpath(__file__)
+REPEAT_AFTER = 10 * 60          # s before the same app and port is mentioned again
+BUS_NAME = "org.kiteos.FirewallNotify"   # one notifier per session
+NOTIFY = ("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+          "org.freedesktop.Notifications")
+
+
+def interface_info(device):
+    """(network name, profile) of DEVICE from what the helper last loaded."""
+    state = config.read_json(config.STATE, {}) or {}
+    for iface in state.get("interfaces") or []:
+        if iface.get("device") == device:
+            return iface.get("name") or device, iface.get("profile") or "public"
+    return device or "a network", "public"
+
+
+def message(entry):
+    """(summary, body, allow-label, where) for a notification about ENTRY."""
+    name = entry.get("label") or entry.get("app") or "An app"
+    network, profile = interface_info(entry.get("device", ""))
+    summary = "%s was blocked" % name
+    body = "It tried to accept connections on port %s from %s." % (entry.get("port"), network)
+    if profile == "private":
+        return summary, body, "Allow on private networks", "private"
+    return summary, body, "Allow on all networks", "all"
+
+
+class Notifier:
+    def __init__(self, bus):
+        self.bus = bus
+        self.last_seq = blocked.load().get("seq", 0)    # nothing old is announced
+        self.told = {}                  # quiet key -> time told
+        self.pending = {}               # notification id -> (entry, where)
+        self.reload_source = 0
+        self.monitors = []
+        self.self_mtime = self.mtime(SELF)
+        bus.signal_subscribe(NOTIFY[0], NOTIFY[2], "ActionInvoked", NOTIFY[1], None,
+                             Gio.DBusSignalFlags.NONE, self.on_action)
+        bus.signal_subscribe(NOTIFY[0], NOTIFY[2], "NotificationClosed", NOTIFY[1], None,
+                             Gio.DBusSignalFlags.NONE, self.on_closed)
+        self.watch(config.BLOCKED, self.on_blocked_changed)
+        self.watch(SELF, self.on_self_changed)
+
+    @staticmethod
+    def mtime(path):
+        try:
+            return os.stat(path).st_mtime
+        except OSError:
+            return None
+
+    def watch(self, path, callback):
+        monitor = Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.NONE, None)
+        monitor.connect("changed", lambda *_a: callback())
+        self.monitors.append(monitor)
+
+    # ------------------------------------------------------------ updates --
+    def on_self_changed(self):
+        """The package was updated (start again on the new code) or removed (end)."""
+        GLib.timeout_add_seconds(3, self.check_self)
+
+    def check_self(self):
+        now = self.mtime(SELF)
+        if now is None:
+            loop.quit()
+        elif now != self.self_mtime:
+            os.environ["KITE_FIREWALL_REEXEC"] = "1"
+            os.execv(sys.executable, [sys.executable, SELF])
+        return False
+
+    # ------------------------------------------------------------ blocked --
+    def on_blocked_changed(self):
+        if not self.reload_source:      # a rename shows as several events: read once
+            self.reload_source = GLib.timeout_add(300, self.read_blocked)
+
+    def read_blocked(self):
+        self.reload_source = 0
+        data = blocked.load()
+        new = [e for e in data["entries"] if e.get("seq", 0) > self.last_seq]
+        self.last_seq = max([self.last_seq] + [e.get("seq", 0) for e in data["entries"]])
+        if data.get("seq", 0) < self.last_seq and not data["entries"]:
+            self.last_seq = data.get("seq", 0)          # the list started again (a restart)
+        conf = config.load()
+        if not new or not conf["enabled"] or not conf["notify"]:
+            return False
+        prefs = config.load_prefs()
+        now = time.time()
+        for entry in sorted(new, key=lambda e: e.get("seq", 0)):
+            if not entry.get("app"):
+                continue                # nothing listening: a probe, not worth a word
+            key = config.quiet_key(entry["proto"], entry["port"], entry["app"])
+            if key in prefs["quiet"] or now - self.told.get(key, 0) < REPEAT_AFTER:
+                continue
+            if config.is_allowed(conf, entry["proto"], entry["port"],
+                                 interface_info(entry.get("device", ""))[1]):
+                continue                # allowed since (the list is a little behind)
+            self.told[key] = now
+            self.show(entry)
+        return False
+
+    def show(self, entry):
+        summary, body, allow, where = message(entry)
+        actions = ["default", "", "allow", allow, "keep", "Keep blocked"]
+        hints = {"desktop-entry": GLib.Variant("s", "org.kiteos.Firewall")}
+        try:
+            reply = self.bus.call_sync(
+                NOTIFY[0], NOTIFY[1], NOTIFY[2], "Notify",
+                GLib.Variant("(susssasa{sv}i)", ("Firewall", 0, "security-high", summary, body,
+                                                  actions, hints, -1)),
+                GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, 5000, None)
+        except GLib.Error as e:
+            print("kite-firewall-notify: %s" % e.message, file=sys.stderr)
+            return
+        self.pending[reply.unpack()[0]] = (entry, where)
+
+    # ------------------------------------------------------------ answers --
+    def on_closed(self, _bus, _sender, _path, _iface, _signal, params):
+        note_id = params.unpack()[0]
+        GLib.timeout_add_seconds(2, lambda: (self.pending.pop(note_id, None), False)[1])
+
+    def on_action(self, _bus, _sender, _path, _iface, _signal, params):
+        note_id, action = params.unpack()
+        if note_id not in self.pending:
+            return
+        entry, where = self.pending.pop(note_id)
+        if action == "allow":
+            name = entry.get("label") or entry.get("app") or "Port %s" % entry["port"]
+            Gio.Subprocess.new(["pkexec", HELPER, "allow", entry["proto"], str(entry["port"]),
+                                where, name], Gio.SubprocessFlags.NONE)
+        elif action == "keep":
+            prefs = config.load_prefs()
+            key = config.quiet_key(entry["proto"], entry["port"], entry["app"])
+            if key not in prefs["quiet"]:
+                prefs["quiet"].append(key)
+                config.save_prefs(prefs)
+        elif action == "default":
+            Gio.Subprocess.new([APP, "blocked"], Gio.SubprocessFlags.NONE)
+
+
+def main():
+    if not os.path.isdir(config.RUN_DIR):
+        return 0                        # the firewall is not installed (or not set up yet)
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    # Started again on a new version (execv): the bus may not have let the
+    # old connection's name go yet, so ask a few times.
+    tries = 10 if os.environ.pop("KITE_FIREWALL_REEXEC", "") else 1
+    for attempt in range(tries):
+        owner = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                              "RequestName", GLib.Variant("(su)", (BUS_NAME, 4)),   # DO_NOT_QUEUE
+                              GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, 5000, None)
+        if owner.unpack()[0] in (1, 4):     # primary owner, or already owner
+            break
+        if attempt + 1 < tries:
+            time.sleep(0.5)
+    else:
+        return 0                        # another notifier runs in this session
+    global notifier
+    notifier = Notifier(bus)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, lambda: (loop.quit(), False)[1])
+    loop.run()
+    return 0
+
+
+loop = GLib.MainLoop()
+notifier = None
+
+if __name__ == "__main__":
+    sys.exit(main())

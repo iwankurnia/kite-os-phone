@@ -1,0 +1,27 @@
+#!/bin/sh
+# TEST ONLY (KITE_FLAVOUR=vmtest): SSH, VMware Tools and no sleep for the test bed.
+# Copied into live/config only for that build. See docs/TESTING-VMWARE.md.
+set -e
+test -s /etc/ssh/kite-vmtest.keys
+chmod 0644 /etc/ssh/kite-vmtest.keys /etc/ssh/sshd_config.d/kite-vmtest.conf
+chmod 0755 /usr/local/bin/kite-vmtest
+# No host keys on the ISO: the ssh.service drop-in makes them at boot.
+rm -f /etc/ssh/ssh_host_*
+systemctl enable ssh.service
+systemctl enable open-vm-tools.service 2>/dev/null || true
+# The screen follows the VMware window: VMware Tools passes the window's size
+# to vmwgfx only with resolutionKMS on (unset = off on this Wayland desktop);
+# kite-vm-resize (kite-shell) then sets it in the compositor.
+mkdir -p /etc/vmware-tools
+printf '[resolutionKMS]\nenable=true\n' >> /etc/vmware-tools/tools.conf
+systemctl enable kite-vmtest-awake.service
+# Fail the build if sshd would refuse the config or still take passwords.
+mkdir -p /run/sshd
+k=$(mktemp -d)
+ssh-keygen -q -t ed25519 -N '' -f "$k/key"
+/usr/sbin/sshd -t -h "$k/key"
+eff=$(/usr/sbin/sshd -T -h "$k/key" -C user=root,host=test,addr=127.0.0.1)
+rm -rf "$k"
+echo "$eff" | grep -qx 'passwordauthentication no'
+echo "$eff" | grep -qx 'kbdinteractiveauthentication no'
+echo "$eff" | grep -qx 'permitrootlogin without-password'

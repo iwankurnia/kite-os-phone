@@ -1,0 +1,147 @@
+#!/bin/sh
+# KiteOS: Debian's housekeeping timers at one moment of the day, not six.
+#
+# A computer with KiteOS runs only Debian's own timers (KiteOS adds none):
+# the package lists (apt-daily, twice a day, each at a random time in a
+# 12-hour window), the security updates (apt-daily-upgrade, 6:00 plus up to
+# an hour), dpkg's database backup (midnight), logrotate (midnight plus up
+# to an hour), the temporary files clean-up (every 24 hours the computer is
+# awake, counted from the start), and once a week fstrim (Monday midnight
+# plus up to 100 minutes) and e2scrub_all (Sunday 3:10). Each one starts at
+# its own time: about six separate wake-ups a day, each waking the processor
+# and the disk again (the eMMC of a Chromebook too), and on a laptop that
+# sleeps at night all of them at once in the morning anyway.
+#
+# This generator gives them two shared moments instead, the same every day
+# for this computer:
+#   - the day moment, between 10:00 and 15:59: everything (the package lists,
+#     then the security updates straight after, with the freshest lists;
+#     dpkg's backup and logrotate after that, see the drop-ins in
+#     dpkg-db-backup.service.d and logrotate.service.d; the temporary files;
+#     and on Mondays fstrim and e2scrub_all);
+#   - the night moment, twelve hours later: the package lists and the
+#     security updates once more, for a day the computer was asleep, offline
+#     or on battery at the day moment (apt-daily and apt-daily-upgrade only
+#     run on mains power, ConditionACPower=true; on battery the moment is one
+#     check by systemd and nothing more).
+# apt's own stamps (/var/lib/apt/periodic) still let each of them do its work
+# once a calendar day, so the second moment never repeats a successful run.
+#
+# The minute comes from the machine ID (/etc/machine-id), so it stays the
+# same on this computer (no surprise from boot to boot) while computers
+# spread over six hours, as RandomizedDelaySec spread them before: Debian's
+# mirrors are not asked by every KiteOS computer in the same minute. A
+# random delay per timer (RandomizedDelaySec, FixedRandomDelay) cannot do
+# both: it is drawn separately for each timer (FixedRandomDelay mixes in the
+# timer's name), which is exactly what keeps them apart. So RandomizedDelaySec
+# is 0 here, the calendar times are the same, and AccuracySec is the same
+# 15 minutes for all, which lets systemd also fold them into any other timer
+# due within that quarter of an hour (systemd.timer(5): within the accuracy
+# window every timer elapses at one shared, per-boot point).
+#
+# Security updates are not later than before: the lists are fetched and the
+# updates installed back to back, twice a day, where before the install ran
+# once (6:00-7:00) with lists up to a day old.
+#
+# Timers that missed their moment while the computer was off still run soon
+# after the next start (Persistent=true, as Debian has it); while it was
+# asleep, at the wake-up. The temporary files clean-up keeps Debian's run 15
+# minutes after the start instead.
+#
+# Generators run at every start and `systemctl daemon-reload`, before any
+# unit; this one only writes drop-ins into systemd's generator folder in /run
+# (nothing on disk), for the timers that are installed. A drop-in of an
+# administrator in /etc/systemd/system/<timer>.d with a later name (for
+# example 90-local.conf) overrides it; masking a timer still stops it. Cost:
+# one short shell run at start (a few milliseconds), nothing after.
+#
+# Arguments (systemd): the normal, early and late generator folders. For the
+# tests: KITE_MACHINE_ID (the file with the machine ID) and KITE_UNIT_DIRS
+# (where unit files are looked for); systemd sets neither.
+set -u
+
+out=${1:-}
+[ -n "$out" ] || exit 0
+
+machine_id_file=${KITE_MACHINE_ID:-/etc/machine-id}
+unit_dirs=${KITE_UNIT_DIRS:-"/etc/systemd/system /usr/lib/systemd/system /lib/systemd/system"}
+
+DAY_START=10        # the day moment: from 10:00 ...
+SPREAD=360          # ... over six hours (minutes)
+ACCURACY=15min
+
+# The minute of the day moment after DAY_START:00, from the machine ID (32
+# hexadecimal digits); nothing (Debian's own times stay) without a usable one.
+offset_minutes() {
+    id=$(head -c 32 "$1" 2>/dev/null) || return 1
+    case $id in
+        *[!0-9a-f]*|'') return 1 ;;
+    esac
+    [ ${#id} -eq 32 ] || return 1
+    first=${id%"${id#????????}"}
+    echo $(( 0x$first % SPREAD ))
+}
+
+# HH:MM for START hours plus MINUTES, wrapped round midnight.
+clock() {
+    total=$(( ($1 * 60 + $2) % 1440 ))
+    printf '%02d:%02d' $((total / 60)) $((total % 60))
+}
+
+installed() {
+    for d in $unit_dirs; do
+        [ -e "$d/$1" ] && return 0
+    done
+    return 1
+}
+
+# write TIMER CALENDAR... : the drop-in for one installed timer. A
+# "boot:TIME" calendar is an OnBootSec= instead; a timer with one is not
+# Persistent (its run after the start already catches up).
+write() {
+    timer=$1; shift
+    installed "$timer" || return 0
+    mkdir -p "$out/$timer.d" || return 0
+    {
+        echo "# Written by /usr/lib/systemd/system-generators/kite-timers at start:"
+        echo "# KiteOS's shared housekeeping moments (see that file)."
+        echo "[Timer]"
+        echo "OnCalendar="
+        # A timer with a "boot:" time also loses its other monotonic times
+        # (systemd-tmpfiles-clean's OnUnitActiveSec=1d would otherwise keep
+        # a wake-up of its own, drifting by when it last ran).
+        case " $* " in
+            *" boot:"*) echo "OnBootSec="; echo "OnUnitActiveSec=" ;;
+        esac
+        for c in "$@"; do
+            case $c in
+                boot:*) echo "OnBootSec=${c#boot:}" ;;
+                *) echo "OnCalendar=$c" ;;
+            esac
+        done
+        echo "RandomizedDelaySec=0"
+        echo "AccuracySec=$ACCURACY"
+        case " $* " in
+            *" boot:"*) echo "Persistent=false" ;;
+            *) echo "Persistent=true" ;;
+        esac
+    } > "$out/$timer.d/60-kite-moment.conf"
+}
+
+off=$(offset_minutes "$machine_id_file") || exit 0
+day=$(clock "$DAY_START" "$off")
+night=$(clock $((DAY_START + 12)) "$off")
+
+write apt-daily.timer "*-*-* $day:00" "*-*-* $night:00"
+write apt-daily-upgrade.timer "*-*-* $day:00" "*-*-* $night:00"
+write dpkg-db-backup.timer "*-*-* $day:00"
+write logrotate.timer "*-*-* $day:00"
+# Debian's: 15 minutes after the start, then every 24 hours awake (a
+# monotonic timer, never at the same time as the calendar ones).
+write systemd-tmpfiles-clean.timer boot:15min "*-*-* $day:00"
+write fstrim.timer "Mon *-*-* $day:00"
+write e2scrub_all.timer "Mon *-*-* $day:00"
+# Daily timers of packages KiteOS does not install, should a computer have them.
+write man-db.timer "*-*-* $day:00"
+write plocate-updatedb.timer "*-*-* $day:00"
+exit 0

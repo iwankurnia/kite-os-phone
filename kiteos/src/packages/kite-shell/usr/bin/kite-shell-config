@@ -1,0 +1,957 @@
+#!/usr/bin/python3
+"""The compositor's settings for this account.
+
+  kite-shell-config build                  write ~/.config/kite/wayfire.ini
+  kite-shell-config get SECTION KEY        the value in force
+  kite-shell-config set SECTION KEY VALUE  choose a value (and build)
+  kite-shell-config unset SECTION KEY      back to KiteOS's value (and build)
+  kite-shell-config keys [chromebook|standard|auto]   window keys (and build)
+  kite-shell-config look ACCENT [SCALE]    the accent colour (#rrggbb) and the
+                                           text scale (1.0) the compositor's
+                                           cards and title bars follow (the
+                                           shell sets it when either changes)
+  kite-shell-config mode [light|dark|mixed]
+                                           choose the mode and apply it (without
+                                           one: apply the mode chosen): kite-shell
+                                           theme_mode, theme_shell, theme_last_dark,
+                                           the compositor's colours, then
+                                           kite-accent for the apps' theme and
+                                           colour scheme (`set kite-shell
+                                           theme_mode X` does the same)
+  kite-shell-config list                   the user's own choices
+  kite-shell-config shortcut list          your own keyboard shortcuts (JSON)
+  kite-shell-config shortcut add KEYS NAME COMMAND
+                                           a new one ("<super> KEY_B"); prints its id
+  kite-shell-config shortcut set ID KEYS NAME COMMAND
+  kite-shell-config shortcut remove ID
+  kite-shell-config reset-desktop          put the desktop back as KiteOS sets it up:
+                                           taskbar pins and its settings, desktop
+                                           icon places, Start's pins and folders,
+                                           the wallpaper (per screen and slideshow
+                                           too), the accent colour, theme and icons,
+                                           one desktop; then the shell starts again.
+                                           Your files, apps and their settings stay.
+  kite-shell-config set kite-shell touch_mode touchscreen|touchpad
+                                           Touch mode: the touch screen as a touch
+                                           screen (default; a long press is a right
+                                           click) or as a laptop touchpad (the
+                                           kite-touchpad plug-in is listed on a
+                                           computer with a touch screen)
+  kite-shell-config plugin list            Wayfire plug-ins switched on by choice
+                                           (until the first choice: DEFAULT_PLUGINS
+                                           that are installed, kite-a11y-keys)
+  kite-shell-config plugin on|off NAME     switch one on or off (zoom: the
+                                           magnifier) and build; one that is
+                                           not installed is left out of the file
+
+The file Wayfire reads is put together from, later ones winning:
+  1. /usr/share/kite/shell/wayfire.ini             KiteOS's settings
+  2. /usr/share/kite/shell/wayfire-KEYS.ini        the window keys in use
+  3. the keyboard layout of /etc/default/keyboard
+  4. ~/.config/kite/look.ini                       accent colour and text scale
+  5. ~/.config/kite/shortcuts.json                 your own shortcuts ([command]
+                                                   binding_own_N / command_own_N)
+     reduce motion and the mode's colours          (kite-shell reduce_motion, theme_mode:
+                                                   title bars, Alt+Tab, previews, Task view
+                                                   labels light or dark; kiteshell/thememode.py)
+  6. ~/.config/kite/shell.ini                      the user's choices
+  7. the live session (boot=live on the kernel's   the screen is never switched
+     command line)                                 off for being idle ([idle]
+                                                   dpms_timeout -1): someone
+                                                   watching an install should
+                                                   not find a black screen
+Wayfire watches the file and applies a change at once. Nothing else should
+edit ~/.config/kite/wayfire.ini: it is rewritten on every build.
+
+Sections named in SHELL_SECTIONS are the shell's own choices (kite-shell
+main_output: the main screen, chosen in Settings > Display): kept in
+shell.ini and answered by `get`, but left out of the file Wayfire reads.
+Some of them also change the compositor's settings: `kite-shell
+reduce_motion true` puts [kite-animate] reduce_motion on and shortens the
+compositor's other moves (Task view, desktop switch, snap), see motion_layer.
+"""
+import contextlib
+import fcntl
+import json
+import os
+import re
+import sys
+import tempfile
+import time
+
+DATA = os.environ.get("KITE_SHELL_DATA", "/usr/share/kite/shell")
+CONFIG = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "kite")
+CHOICES = os.path.join(CONFIG, "shell.ini")
+OUTPUT = os.path.join(CONFIG, "wayfire.ini")
+LOOK = os.path.join(CONFIG, "look.ini")             # written by `look`
+KEYS_STATE = os.path.join(CONFIG, "keys")          # shared with kite-layout (X11 session)
+SHORTCUTS = os.path.join(CONFIG, "shortcuts.json")  # your own shortcuts (Settings > Keyboard)
+DMI = os.environ.get("KITE_DMI_DIR", "/sys/class/dmi/id")
+KEYBOARD = os.environ.get("KITE_KEYBOARD_FILE", "/etc/default/keyboard")
+CMDLINE = os.environ.get("KITE_CMDLINE", "/proc/cmdline")      # as kite-powerd reads it
+KEY_STYLES = ("chromebook", "standard")
+SHELL_SECTIONS = ("kite-shell",)                   # the shell's, not the compositor's
+LOCK = os.path.join(CONFIG, ".shell-config.lock")
+LOCK_S = 2                                         # then without it: a setting must never wait for ever
+                                                   # (and kiteshell/lid.py gives up on us after 5)
+_depth = 0
+
+
+@contextlib.contextmanager
+def alone():
+    """One kite-shell-config at a time from reading the choices to writing
+    what comes of them: two at once lost a setting or left the compositor an
+    older file (the shell, Settings and Super+P all call it). May be nested."""
+    global _depth
+    fd = None
+    if not _depth:
+        try:
+            os.makedirs(CONFIG, exist_ok=True)
+            fd = os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+            end = time.monotonic() + LOCK_S
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() > end:
+                        break
+                    time.sleep(0.01)
+        except OSError:                            # a file system without locks, or one that is full
+            pass
+    _depth += 1
+    try:
+        yield
+    finally:
+        _depth -= 1
+        if fd is not None:
+            os.close(fd)                           # and with it the lock
+
+
+def parse(text):
+    """An ini text as {section: {key: value}}, order kept. Wayfire's format:
+    '[section]', 'key = value', '#' comments, a trailing backslash joins lines."""
+    out, section, pending = {}, None, ""
+    for raw in text.splitlines():
+        line = pending + raw.strip()
+        pending = ""
+        if line.endswith("\\"):
+            pending = line[:-1]
+            continue
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip()
+            out.setdefault(section, {})
+        elif "=" in line and section is not None:
+            key, value = line.split("=", 1)
+            out[section][key.strip()] = value.strip()
+    return out
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return parse(f.read())
+    except OSError:
+        return {}
+
+
+def merge(*layers):
+    out = {}
+    for layer in layers:
+        for section, keys in layer.items():
+            out.setdefault(section, {}).update(keys)
+    return out
+
+
+def render(config, header=""):
+    lines = [header] if header else []
+    for section, keys in config.items():
+        lines.append("[%s]" % section)
+        lines += ["%s = %s" % kv for kv in keys.items()]
+        lines.append("")
+    return "\n".join(lines)
+
+
+def write(path, text):
+    """Whole file or nothing: the compositor must never read half a file."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".kite-")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def is_chromebook():
+    """A Chromebook's keyboard has no F-keys row and a Search key: its board
+    vendor is Google whatever firmware it runs (the test kite-layout uses)."""
+    for name in ("sys_vendor", "board_vendor", "bios_vendor"):
+        try:
+            with open(os.path.join(DMI, name)) as f:
+                if f.read().strip().lower() in ("google", "coreboot"):
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def key_style():
+    try:
+        with open(KEYS_STATE) as f:
+            saved = f.read().strip()
+        if saved in KEY_STYLES:
+            return saved
+    except OSError:
+        pass
+    return "chromebook" if is_chromebook() else "standard"
+
+
+def keyboard_layer():
+    """The system keyboard layout (set by the installer) for the compositor."""
+    values = {}
+    try:
+        with open(KEYBOARD) as f:
+            for line in f:
+                line = line.strip()
+                if "=" in line and not line.startswith("#"):
+                    k, v = line.split("=", 1)
+                    values[k.strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        return {}
+    names = {"XKBLAYOUT": "xkb_layout", "XKBVARIANT": "xkb_variant",
+             "XKBOPTIONS": "xkb_options", "XKBMODEL": "xkb_model"}
+    layer = {dst: values[src] for src, dst in names.items() if values.get(src)}
+    return {"input": layer} if layer else {}
+
+
+# What the compositor draws with text of its own (Alt+Tab, hover previews,
+# Task view's labels, title bars): their fonts follow the text scale.
+FONT_SECTIONS = ("kite-switcher", "kite-peek", "kite-overview", "kite-decor")
+FONT_FAMILY = "Inter"
+FONT_SIZE = 10
+
+
+def parse_colour(text):
+    """"#rrggbb", "#rgb" or "#rrggbbaa" (any case, the # optional) as
+    "RRGGBB", or None."""
+    text = (text or "").strip().replace("\\", "").lstrip("#")
+    if len(text) == 3:
+        text = "".join(c * 2 for c in text)
+    if len(text) == 8:
+        text = text[:6]
+    if len(text) != 6 or any(c not in "0123456789abcdefABCDEF" for c in text):
+        return None
+    return text.upper()
+
+
+def thememode():
+    """kiteshell.thememode, from the shell's library beside this program
+    (/usr/bin/../lib/kite/shell; the same in the source tree)."""
+    lib = os.environ.get("KITE_SHELL_LIB") or os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib", "kite", "shell")
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    from kiteshell import thememode as module
+    return module
+
+
+LOOK_RAW = "kite-look"      # look.ini: the accent and scale as the shell sent them
+
+
+def look_layer(accent=None, scale=None, scheme="light"):
+    """The compositor's settings that follow the accent colour (Alt+Tab's
+    frame, the snap preview) and the text scale (its fonts), never a fixed
+    blue (A3-11, A3-12). SCHEME dark (the shell and the title bars dark:
+    dark and mixed mode): the accent on a dark base (thememode.dark_accent),
+    whatever accent the shell's own theme gave."""
+    layer = {}
+    rgb = parse_colour(accent) if accent else None
+    if rgb and scheme != "dark":
+        # the title bars kite-decor draws: the window's own colour
+        tm = thememode()
+        page = "\\#%sFF" % tm.hexc(tm.page(tm.parse(rgb)))[1:].upper()
+        layer["kite-decor"] = {"active_color": page, "inactive_color": page}
+        # and what Task view's cards lie on, a step darker
+        layer["kite-overview"] = {"backdrop_color": "\\#%sFF" % tm.hexc(tm.backdrop(tm.parse(rgb)))[1:].upper()}
+    if rgb and scheme == "dark":
+        tm = thememode()
+        rgb = tm.hexc(tm.dark_accent(tm.parse(rgb)))[1:].upper()
+    if rgb:
+        # Wayfire wants "#" written "\#" in a value.
+        layer["kite-switcher"] = {"accent_color": "\\#%sFF" % rgb}
+        layer["move"] = {"preview_base_color": "\\#%s40" % rgb,
+                         "preview_base_border": "\\#%sAA" % rgb}
+    try:
+        factor = float(scale) if scale is not None else None
+    except ValueError:
+        factor = None
+    if factor and 0.5 <= factor <= 3.0:
+        size = round(FONT_SIZE * factor * 2) / 2.0
+        text = "%s %s" % (FONT_FAMILY, ("%g" % size))
+        for section in FONT_SECTIONS:
+            layer.setdefault(section, {})["font"] = text
+    return layer
+
+
+# KiteOS's own plug-ins (package kite-wayfire-plugins) and the stock one
+# each replaces; the last field says whether it is added when the list has
+# neither (animations: yes; a missing decoration was the user's choice: no).
+OWN_PLUGINS = (("kite-animate", "animate", True),
+               ("kite-decor", "decoration", False),
+               # the windows of a screen that goes; the stock one keeps a real
+               # monitor's out of reach until it is back
+               ("kite-screens", "preserve-output", True),
+               ("kite-switcher", "switcher", False))      # Alt+Tab card
+# KiteOS's own plug-ins that work beside a stock one (they replace nothing):
+# added right after it when installed, taken out when not.
+OWN_ADDONS = (("kite-place", "place"),             # title bars never off screen
+              ("kite-overview", "scale"),          # Task view (scale stays for a shell without it)
+              ("kite-peek", "scale"),              # taskbar hover previews and peek
+              ("kite-keyboard", "ipc-rules"),      # the taskbar's keyboard layout
+              ("kite-drag-raise", "move"),         # a drag held over a window brings it up
+              ("kite-touch", "ipc"),               # a finger leaves no hover behind (after
+                                                   # kite-decor, before kite-hang: signal order)
+              ("kite-pen-dot", "kite-touch"),      # a dot for the pointer while a pen is in use (before
+                                                   # kite-edge's entry: it ends up after kite-edge, before kite-hang)
+              ("kite-edge", "kite-touch"),         # one-finger swipes in from the screen's edges
+              ("kite-hang", "ipc-rules"),          # apps that stop responding: dimmed, the dialog
+              ("kite-phone-keys", "ipc"),          # a phone app's window: Up/Down swipe, Space/Left/Right media
+              ("kite-damage", "ipc"),              # only what changed in a window is copied (DBeaver whole)
+              ("kite-rotate", "ipc"),              # the screen turns with an animation (tablet.py asks)
+              ("kite-power-key", "ipc"),           # the power button's press, hold, screen off (power.py)
+              ("kite-cover", "ipc"))               # a picture over the screen until what is behind it is
+                                                   # drawn: signing in and out, the lock screen (cover.py)
+
+
+TRUE = ("true", "1", "yes", "on")
+
+
+def motion_layer(choices):
+    """Reduce motion (`kite-shell reduce_motion true`): windows only fade
+    (kite-animate's reduce_motion, the stock plug-in's fade), Task view and
+    the snap preview are quick, and switching desktops is a cut. The user's
+    own compositor choices (shell.ini) still win over these."""
+    value = str(choices.get("kite-shell", {}).get("reduce_motion", "")).strip().lower()
+    if value not in TRUE:
+        return {}
+    return {"kite-animate": {"reduce_motion": "true"},
+            "animate": {"open_animation": "fade", "close_animation": "fade",
+                        "duration": "120", "fade_duration": "120"},
+            "scale": {"duration": "100"},
+            "grid": {"duration": "100", "type": "crossfade"},
+            "vswitch": {"duration": "1"}}
+
+
+def own_plugins(config):
+    """KiteOS's own window animations and title bars take the place of
+    Wayfire's `animate` and `decoration` when they are installed; without
+    them the stock ones stay, so a computer without that package still
+    animates and still has title bars. Never both: they would fight."""
+    import glob
+    core = config.setdefault("core", {})
+    plugins = core.get("plugins", "").split()
+    pattern = os.environ.get("KITE_WAYFIRE_PLUGINS", "/usr/lib/*/wayfire")
+    folders = glob.glob(pattern)
+    for ours, stock, add in OWN_PLUGINS:
+        have = any(os.path.isfile(os.path.join(d, "lib%s.so" % ours)) for d in folders)
+        want, drop = (ours, stock) if have else (stock, ours)
+        present = want in plugins or drop in plugins
+        plugins = [want if p == drop else p for p in plugins]
+        if not present and add:
+            plugins.insert(0, want)
+    for ours, after in OWN_ADDONS:
+        have = any(os.path.isfile(os.path.join(d, "lib%s.so" % ours)) for d in folders)
+        plugins = [p for p in plugins if p != ours]
+        if have:
+            where = plugins.index(after) + 1 if after in plugins else len(plugins)
+            plugins.insert(where, ours)
+    seen, unique = set(), []
+    for p in plugins:
+        if p not in seen:
+            seen.add(p)
+            unique.append(p)
+    core["plugins"] = " ".join(unique)
+    return config
+
+
+def until_sign_out(config):
+    """preserve-output may hold the windows of a monitor that is away, and
+    Wayfire cannot take it out then without losing them for good: a session
+    that began with it (the update came meanwhile) ends with it."""
+    if not (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("WAYFIRE_SOCKET")):
+        return config                       # kite-session: a new one begins
+    now = read(OUTPUT).get("core", {}).get("plugins", "").split()
+    if "preserve-output" in now:
+        core = config["core"]
+        core["plugins"] = " ".join("preserve-output" if p == "kite-screens" else p for p in core["plugins"].split())
+    return config
+
+
+# ------------------------------------------------------ your own shortcuts --
+KEYS_PATTERN = re.compile(r"^(<(super|ctrl|alt|shift)>\s+)*KEY_[A-Z0-9]+$")
+
+
+def read_shortcuts():
+    """[{"id", "name", "keys", "command"}] from shortcuts.json; broken
+    entries are left out."""
+    try:
+        with open(SHORTCUTS, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    out = []
+    for item in data if isinstance(data, list) else []:
+        if not isinstance(item, dict):
+            continue
+        sid, keys, command = str(item.get("id", "")), str(item.get("keys", "")), str(item.get("command", ""))
+        if re.match(r"^[0-9]+$", sid) and KEYS_PATTERN.match(keys) and command.strip():
+            out.append({"id": sid, "name": str(item.get("name") or command), "keys": keys, "command": command})
+    return out
+
+
+def write_shortcuts(items):
+    write(SHORTCUTS, json.dumps(items, indent=2, ensure_ascii=False) + "\n")
+
+
+def wayfire_value(text):
+    """A command as one line Wayfire reads back unchanged: "#" would start a
+    comment and a backslash at the end would join the next line."""
+    text = " ".join(text.split())
+    return text.replace("#", "\\#").rstrip("\\")
+
+
+def shortcuts_layer():
+    items = read_shortcuts()
+    if not items:
+        return {}
+    layer = {}
+    for item in items:
+        layer["binding_own_%s" % item["id"]] = item["keys"]
+        layer["command_own_%s" % item["id"]] = wayfire_value(item["command"])
+    return {"command": layer}
+
+
+def shortcut(rest):
+    """The `shortcut` subcommand; returns the exit status."""
+    items = read_shortcuts()
+    if rest == ["list"]:
+        print(json.dumps(items, ensure_ascii=False))
+        return 0
+    if rest[:1] == ["remove"] and len(rest) == 2:
+        left = [i for i in items if i["id"] != rest[1]]
+        if len(left) == len(items):
+            print("kite-shell-config: no shortcut %s" % rest[1], file=sys.stderr)
+            return 1
+        write_shortcuts(left)
+        build()
+        return 0
+    if rest[:1] == ["add"] and len(rest) == 4:
+        sid, keys, name, command = None, rest[1], rest[2], rest[3]
+    elif rest[:1] == ["set"] and len(rest) == 5:
+        sid, keys, name, command = rest[1], rest[2], rest[3], rest[4]
+    else:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    keys = " ".join(keys.split())
+    if not KEYS_PATTERN.match(keys):
+        print("kite-shell-config: keys are like \"<super> <ctrl> KEY_B\"", file=sys.stderr)
+        return 2
+    if not command.strip() or "\n" in command:
+        print("kite-shell-config: the command is one line", file=sys.stderr)
+        return 2
+    if sid is None:
+        sid = str(max([int(i["id"]) for i in items] + [0]) + 1)
+        items.append({"id": sid, "name": name, "keys": keys, "command": command})
+    else:
+        for item in items:
+            if item["id"] == sid:
+                item.update(name=name, keys=keys, command=command)
+                break
+        else:
+            print("kite-shell-config: no shortcut %s" % sid, file=sys.stderr)
+            return 1
+    write_shortcuts(items)
+    build()
+    print(sid)
+    return 0
+
+
+# ------------------------------------------------- plug-ins chosen by the user --
+PLUGIN_NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+PLUGINS_KEY = ("kite-shell", "extra_plugins")      # shell.ini: kept out of wayfire.ini
+# On until the user switches them off, when installed: kite-a11y-keys listens
+# for Shift five times (sticky keys), as Windows does from the first start.
+# Its cost with sticky and slow keys off is one handler per key (a comparison
+# or two), nothing while no key is pressed.
+DEFAULT_PLUGINS = ("kite-a11y-keys",)
+
+
+def chosen_plugins(choices=None):
+    """The plug-ins chosen in Settings. Before the first choice (no
+    `extra_plugins` key) that is DEFAULT_PLUGINS, those installed; once a
+    choice is made the key is always written, empty when all are off, so a
+    default switched off stays off."""
+    choices = read(CHOICES) if choices is None else choices
+    section = choices.get(PLUGINS_KEY[0], {})
+    if PLUGINS_KEY[1] in section:
+        names = section[PLUGINS_KEY[1]].split()
+    else:
+        names = [n for n in DEFAULT_PLUGINS if plugin_installed(n)]
+    return [n for n in names if PLUGIN_NAME.match(n)]
+
+
+def plugin_installed(name):
+    import glob
+    pattern = os.environ.get("KITE_WAYFIRE_PLUGINS", "/usr/lib/*/wayfire")
+    return any(os.path.isfile(os.path.join(d, "lib%s.so" % name)) for d in glob.glob(pattern))
+
+
+def extra_plugins(config):
+    """The plug-ins switched on in Settings (the magnifier: zoom) go at the
+    end of the list, when installed."""
+    core = config.setdefault("core", {})
+    plugins = core.get("plugins", "").split()
+    for name in chosen_plugins({k: v for k, v in config.items()}):
+        if name not in plugins and plugin_installed(name):
+            plugins.append(name)
+    core["plugins"] = " ".join(plugins)
+    return config
+
+
+OSK_PLUGIN = "input-method-v1"       # Wayfire's: tells the on-screen keyboard where the text focus is
+OSK_PROGRAM = os.environ.get("KITE_OSK_BIN", "/usr/lib/kite/shell/kite-osk")
+
+
+def osk_plugin(config, choices):
+    """Wayfire's stock input-method-v1 plug-in is in the list whenever the
+    on-screen keyboard (kite-osk) is installed, whether the Keyboard tile is
+    on or not. Why not only while the tile is on: a program binds the
+    compositor's text-input interface when it starts, and one that started
+    before the plug-in was loaded never sees it (GTK 3, GTK 4, Chromium), so
+    the keyboard would not appear in any window or in the Start menu that
+    was already open when the tile was switched on. The plug-in does nothing
+    until a program (kite-osk, which runs only while the tile is on) binds
+    the input method. It is stock Wayfire (the wayfire package)."""
+    core = config.setdefault("core", {})
+    plugins = [p for p in core.get("plugins", "").split() if p != OSK_PLUGIN]
+    if os.access(OSK_PROGRAM, os.X_OK) and plugin_installed(OSK_PLUGIN):
+        plugins.append(OSK_PLUGIN)
+    core["plugins"] = " ".join(plugins)
+    return config
+
+
+TOUCHPAD_PLUGIN = "kite-touchpad"
+
+
+def has_touch_screen():
+    """A touch screen is there: the same detection as the Touch mode tile
+    (kiteshell/touchmode.py)."""
+    lib = os.environ.get("KITE_SHELL_LIB") or os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "lib", "kite", "shell")
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    try:
+        from kiteshell import touchmode
+        return touchmode.has_touch_screen()
+    except Exception:
+        return False
+
+
+def touchpad_plugin(config, choices, touch=None):
+    """Touch mode (quick settings): on a computer with a touch screen (TOUCH,
+    detected when None) and with the plug-in installed, kite-touchpad is in
+    Wayfire's plug-in list in both modes: touchscreen (the default) passes
+    touches to the apps and turns a long press into a right click, touchpad
+    ([kite-shell] touch_mode = touchpad) makes the screen a laptop touchpad.
+    The mode goes to Wayfire as [kite-touchpad] mode. Without a touch screen
+    it is not loaded at all and costs nothing."""
+    core = config.setdefault("core", {})
+    plugins = [p for p in core.get("plugins", "").split() if p != TOUCHPAD_PLUGIN]
+    if (has_touch_screen() if touch is None else touch) and plugin_installed(TOUCHPAD_PLUGIN):
+        plugins.append(TOUCHPAD_PLUGIN)
+        mode = str(choices.get("kite-shell", {}).get("touch_mode", "")).strip().lower()
+        config.setdefault("kite-touchpad", {})["mode"] = "touchpad" if mode == "touchpad" else "touchscreen"
+    core["plugins"] = " ".join(plugins)
+    return config
+
+
+def plugin(rest):
+    """The `plugin` subcommand; returns the exit status."""
+    if rest == ["list"]:
+        for name in chosen_plugins():
+            print(name)
+        return 0
+    if len(rest) != 2 or rest[0] not in ("on", "off") or not PLUGIN_NAME.match(rest[1]):
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    choices = read(CHOICES)
+    names = chosen_plugins(choices)
+    if rest[0] == "on" and rest[1] not in names:
+        names.append(rest[1])
+    elif rest[0] == "off":
+        names = [n for n in names if n != rest[1]]
+    # kept even when empty: "none" is a choice, not "the defaults"
+    choices.setdefault(PLUGINS_KEY[0], {})[PLUGINS_KEY[1]] = " ".join(names)
+    write(CHOICES, render(choices))
+    build()
+    if rest[0] == "on" and not plugin_installed(rest[1]):
+        print("kite-shell-config: the plug-in %s is not installed" % rest[1], file=sys.stderr)
+        return 1
+    return 0
+
+
+def is_live():
+    """Running from the live stick (live-boot's boot=live)."""
+    try:
+        with open(CMDLINE) as f:
+            return "boot=live" in f.read().split()
+    except OSError:
+        return False
+
+
+def live_layer():
+    """The live session keeps its screen on: Wayfire's [idle] dpms_timeout
+    (300 s in KiteOS's settings) would switch it off in the middle of an
+    install, which looks like a crash. -1 is Wayfire's "never". Last, so a
+    screen-off time the shell sets for the power source cannot undo it; an
+    installed system (no boot=live) is left as it was."""
+    return {"idle": {"dpms_timeout": "-1"}} if is_live() else {}
+
+
+def theme_mode(choices):
+    """light, dark or mixed (kite-shell theme_mode)."""
+    return thememode().normalise(choices.get("kite-shell", {}).get("theme_mode"))
+
+
+def look_file(choices):
+    """look.ini's layer for the mode in force: rebuilt from the accent and
+    scale the shell sent ([kite-look]), so a change of mode alone gives the
+    compositor the accent for its new base."""
+    look = read(LOOK)
+    raw = look.pop(LOOK_RAW, None)
+    if not raw:
+        return look
+    return look_layer(raw.get("accent"), raw.get("scale"), thememode().shell_scheme(theme_mode(choices)))
+
+
+def theme_layer(choices):
+    """The compositor's own surfaces for the mode (title bars, Alt+Tab,
+    hover previews, Task view's labels): light or dark, from
+    thememode.COMPOSITOR. The user's own compositor choices still win."""
+    return thememode().compositor_layer(theme_mode(choices))
+
+
+def build():
+    with alone():
+        return build_now()
+
+
+def build_now():
+    choices = read(CHOICES)
+    config = own_plugins(merge(read(os.path.join(DATA, "wayfire.ini")),
+                               read(os.path.join(DATA, "wayfire-%s.ini" % key_style())),
+                               keyboard_layer(),
+                               theme_layer(choices),
+                               look_file(choices),          # after the mode's: a light title bar has the accent's tint
+                               shortcuts_layer(),
+                               motion_layer(choices),
+                               choices,
+                               live_layer()))
+    config = extra_plugins(until_sign_out(config))
+    config = osk_plugin(config, choices)
+    config = touchpad_plugin(config, choices)
+    # `get kite-shell theme_mode` / `theme_shell` answer even before a first choice
+    mode = theme_mode(choices)
+    shell = config.setdefault("kite-shell", {})
+    shell["theme_mode"] = mode
+    shell["theme_shell"] = thememode().shell_scheme(mode)
+    header = ("# Written by kite-shell-config: do not edit, it is replaced on every change.\n"
+              "# Your own choices go through `kite-shell-config set` (~/.config/kite/shell.ini).\n")
+    text = render({k: v for k, v in config.items() if k not in SHELL_SECTIONS}, header)
+    try:
+        with open(OUTPUT, encoding="utf-8") as f:
+            if f.read() == text:
+                return config
+    except OSError:
+        pass
+    write(OUTPUT, text)
+    return config
+
+
+# ------------------------------------------------------ reset the desktop --
+DEFAULT_WALLPAPER = "/usr/share/backgrounds/kite/bloom.jpg"
+DEFAULT_THEME = {"gtk-theme": "Fluent-Light", "icon-theme": "KiteOS"}
+SHELL_LIB = os.environ.get("KITE_SHELL_LIB", "/usr/lib/kite/shell")
+ACCENT = os.environ.get("KITE_ACCENT", "/usr/lib/kite/desktop/kite-accent")
+# The shell's choices that belong to the desktop's look and are put back;
+# main_output (the main screen), flight mode and reduce motion stay.
+RESET_SHELL_KEYS = ("taskbar_autohide", "taskbar_size", "taskbar_all_desktops", "battery_percentage",
+                    "slideshow_folder", "slideshow_minutes",
+                    "theme_mode", "theme_shell",           # back to light mode
+                    "dock_size", "dock_autohide",          # the tablet layout's dock
+                    "layout")                              # Desktop / Tablet / Auto: back to Auto
+RESET_SHELL_PREFIXES = ("wallpaper_",)
+# desktop.json keys put back (the others, removable drives for one, stay).
+RESET_DESKTOP_KEYS = ("taskbar_align", "desktops", "accent")   # accent: a colour chosen in Appearance
+RESET_FILES = ("taskbar.json", "start.json")
+
+
+def reset_choices(choices):
+    """shell.ini's choices with the desktop's look taken out: the per-screen
+    wallpapers, the slideshow, taskbar auto-hide, size and desktops, and the number of
+    desktops ([core] vwidth). Returns a new dict."""
+    out = {s: dict(k) for s, k in choices.items()}
+    shell = out.get("kite-shell", {})
+    for key in list(shell):
+        if key in RESET_SHELL_KEYS or key.startswith(RESET_SHELL_PREFIXES):
+            del shell[key]
+    core = out.get("core", {})
+    core.pop("vwidth", None)
+    return {s: k for s, k in out.items() if k}
+
+
+def reset_desktop_json(data, wallpaper=DEFAULT_WALLPAPER):
+    """desktop.json with KiteOS's wallpaper, the taskbar in the centre, one
+    desktop and the desktop icons in their first places (their size, sort
+    order and whether they show stay). Returns a new dict."""
+    out = dict(data) if isinstance(data, dict) else {}
+    for key in RESET_DESKTOP_KEYS:
+        out.pop(key, None)
+    out["wallpaper"] = wallpaper
+    icons = out.get("icons")
+    if isinstance(icons, dict):
+        icons = dict(icons)
+        icons.pop("positions", None)
+        out["icons"] = icons
+    return out
+
+
+def one_desktop():
+    """Every window onto the first desktop, every screen showing it, so
+    nothing is left on a desktop that goes away. Only while the compositor
+    runs; quiet otherwise."""
+    if SHELL_LIB not in sys.path:
+        sys.path.insert(0, SHELL_LIB)
+    try:
+        from kiteshell import wf
+    except ImportError:
+        return
+    try:
+        outputs = wf.call("window-rules/list-outputs")
+        views = wf.call("window-rules/list-views")
+    except wf.Error:
+        return
+    by_id = {o.get("id"): o for o in outputs if isinstance(o, dict)}
+    for v in views if isinstance(views, list) else []:
+        if v.get("role") != "toplevel" or v.get("sticky"):
+            continue
+        o = by_id.get(v.get("output-id")) or {}
+        width = (o.get("geometry") or {}).get("width", 0)
+        current = (o.get("workspace") or {}).get("x", 0)
+        g = dict(v.get("geometry") or {})
+        if not width:
+            continue
+        here = current + int((g.get("x", 0) + g.get("width", 0) / 2.0) // width)
+        if here != 0:
+            g["x"] = g.get("x", 0) - here * width
+            try:
+                wf.call("window-rules/configure-view", {"id": v["id"], "geometry": g})
+            except wf.Error:
+                pass
+    for o in by_id.values():
+        try:
+            wf.call("vswitch/set-workspace", {"x": 0, "y": 0, "output-id": o.get("id")})
+        except wf.Error:
+            pass
+
+
+def forget_desktops():
+    """Task view's plug-in has the row of desktops (kiteshell/desktops.py):
+    one, without a name. Last, when desktop.json is as it will be: the shell
+    hears of it and writes."""
+    if SHELL_LIB not in sys.path:
+        sys.path.insert(0, SHELL_LIB)
+    try:
+        from kiteshell import wf
+        wf.call("kite-overview/desktops", {"names": [None]})
+    except Exception:                          # no session, or a compositor without the plug-in
+        pass
+
+
+def gsettings_set(key, value):
+    import subprocess
+    try:
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", key, value],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def reset_desktop():
+    import subprocess
+    one_desktop()
+    # desktop.json: whole file, renamed into place (the shell watches it).
+    path = os.path.join(CONFIG, "desktop.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = {}
+    write(path, json.dumps(reset_desktop_json(data), indent=1, ensure_ascii=False) + "\n")
+    for name in RESET_FILES:
+        try:
+            os.remove(os.path.join(CONFIG, name))
+        except OSError:
+            pass
+    with alone():
+        write(CHOICES, render(reset_choices(read(CHOICES))))
+        build()
+    for key, value in DEFAULT_THEME.items():
+        gsettings_set(key, value)
+    # The accent from KiteOS's wallpaper again (in the background: it waits
+    # a few seconds before tidying the old theme copy away).
+    try:
+        os.remove(os.path.join(CONFIG, "accent"))
+    except OSError:
+        pass
+    if os.access(ACCENT, os.X_OK):
+        try:
+            subprocess.Popen([ACCENT], env=dict(os.environ, KITE_SESSION="wayland"),
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError:
+            pass
+    forget_desktops()
+    # The shell reads everything again from the files (quietly nothing when
+    # it does not run).
+    try:
+        subprocess.run(["kite-shell-action", "restart"], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return 0
+
+
+# ------------------------------------------------- light, dark, mixed mode --
+def run_accent():
+    """kite-accent in the background (it waits a few seconds before tidying
+    the old theme copy away): the apps' GTK theme and colour scheme."""
+    import subprocess
+    if not os.access(ACCENT, os.X_OK):
+        return False
+    try:
+        subprocess.Popen([ACCENT], env=dict(os.environ, KITE_SESSION="wayland"),
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return False
+    return True
+
+
+def mode(rest):
+    """The `mode` subcommand (and `set kite-shell theme_mode X`): write the
+    mode's keys to shell.ini (the shell's watch and the compositor follow at
+    once), build, then kite-accent. Returns the exit status."""
+    tm = thememode()
+    with alone():
+        choices = read(CHOICES)
+        shell = choices.setdefault("kite-shell", {})
+        if rest:
+            if len(rest) != 1 or rest[0] not in tm.MODES:
+                print("kite-shell-config: the mode is light, dark or mixed", file=sys.stderr)
+                return 2
+            keys = tm.choices_for(rest[0], shell)
+        else:
+            keys = tm.choices_for(shell.get(tm.KEY), shell)
+        if any(shell.get(k) != v for k, v in keys.items()):
+            shell.update(keys)
+            write(CHOICES, render(choices))
+        build()
+    run_accent()
+    return 0
+
+
+def main(args):
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    cmd, rest = args[0], args[1:]
+    if cmd == "build" and not rest:
+        build()
+    elif cmd == "get" and len(rest) == 2:
+        value = build().get(rest[0], {}).get(rest[1])
+        if value is None:
+            return 1
+        print(value)
+    elif cmd == "set" and len(rest) == 3 and rest[:2] == ["kite-shell", "theme_mode"]:
+        return mode(rest[2:])
+    elif cmd == "mode" and len(rest) <= 1:
+        return mode(rest)
+    elif cmd == "set" and len(rest) == 3:
+        with alone():
+            choices = read(CHOICES)
+            choices.setdefault(rest[0], {})[rest[1]] = rest[2]
+            write(CHOICES, render(choices))
+            build()
+    elif cmd == "unset" and len(rest) == 2:
+        with alone():
+            choices = read(CHOICES)
+            if rest[1] in choices.get(rest[0], {}):
+                del choices[rest[0]][rest[1]]
+                if not choices[rest[0]]:
+                    del choices[rest[0]]
+                write(CHOICES, render(choices))
+            build()
+    elif cmd == "keys" and len(rest) <= 1:
+        if rest:
+            if rest[0] == "auto":
+                try:
+                    os.remove(KEYS_STATE)
+                except OSError:
+                    pass
+            elif rest[0] in KEY_STYLES:
+                write(KEYS_STATE, rest[0] + "\n")
+            else:
+                print("kite-shell-config: keys are chromebook, standard or auto", file=sys.stderr)
+                return 2
+            build()
+        print("window keys: %s" % key_style())
+    elif cmd == "look" and 1 <= len(rest) <= 2:
+        if parse_colour(rest[0]) is None:
+            print("kite-shell-config: the accent is a colour like #2760f2", file=sys.stderr)
+            return 2
+        # what the shell sent, kept as it is ([kite-look], left out of
+        # wayfire.ini), and the layer it gives in light mode; build() makes
+        # the layer again for the mode in force (look_file)
+        raw = {"accent": "#" + parse_colour(rest[0])}
+        if len(rest) > 1:
+            raw["scale"] = rest[1]
+        layer = dict({LOOK_RAW: raw}, **look_layer(rest[0], rest[1] if len(rest) > 1 else None))
+        text = render(layer)
+        try:
+            with open(LOOK, encoding="utf-8") as f:
+                same = f.read() == text
+        except OSError:
+            same = False
+        if not same:
+            write(LOOK, text)
+            build()
+    elif cmd == "list" and not rest:
+        sys.stdout.write(render(read(CHOICES)))
+    elif cmd == "shortcut" and rest:
+        with alone():
+            return shortcut(rest)
+    elif cmd == "reset-desktop" and not rest:
+        return reset_desktop()
+    elif cmd == "plugin" and rest:
+        with alone():
+            return plugin(rest)
+    else:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

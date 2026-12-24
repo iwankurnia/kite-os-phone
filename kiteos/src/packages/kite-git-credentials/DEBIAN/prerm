@@ -1,0 +1,13 @@
+#!/bin/sh
+# kite-git-credentials removed: its line leaves /etc/gitconfig, and the file
+# goes too when nothing else is in it. Sign-ins already kept stay in the
+# person's keyring. An upgrade leaves everything as it is.
+set -e
+if [ "$1" = remove ]; then
+    git config --system --unset-all include.path '^/usr/share/kite/git-credentials/gitconfig$' 2>/dev/null || true
+    file=${GIT_CONFIG_SYSTEM:-/etc/gitconfig}
+    if [ -f "$file" ] && ! grep -q '[^[:space:]]' "$file"; then
+        rm -f "$file"
+    fi
+fi
+exit 0

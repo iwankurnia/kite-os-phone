@@ -1,0 +1,43 @@
+#!/usr/bin/python3
+"""kite-cast: show this computer's screen on a wireless display (Miracast).
+
+The shell starts it when the Cast page opens (or Super+K) and talks to it
+in JSON lines on stdin and stdout (see kiteshell/cast/engine.py); it ends
+when stdin closes.
+
+  kite-cast             run the engine
+  kite-cast --restore   undo what a cast that ended badly left behind (the
+                        extra screen, screens switched off, the sound
+                        output), from $XDG_RUNTIME_DIR/kite/cast.json; does
+                        nothing when there is nothing to undo or the engine
+                        that wrote it still runs (--force: even then)
+  kite-cast --help      this text and the protocol
+"""
+import os
+import sys
+
+LIB = "/usr/lib/kite/shell"
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print(__doc__.strip())
+        print()
+    here = os.path.dirname(os.path.realpath(__file__))
+    for path in (LIB, here):
+        if path in sys.path:
+            sys.path.remove(path)
+        sys.path.insert(0, path)
+    try:
+        from kiteshell import procname
+        procname.set_name("kite-cast")
+    except Exception:                           # noqa: BLE001 - called python3 then
+        pass
+    import gi
+    gi.require_version("GLib", "2.0")
+    from kiteshell.cast import engine
+    return engine.main(argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

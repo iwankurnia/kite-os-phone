@@ -1,0 +1,235 @@
+#!/usr/bin/python3
+"""phonectl: KiteOS Phone from the command line (and what phone-app
+launchers in Start and on the taskbar run).
+
+  phonectl                       paired phone, its state, open apps
+  phonectl pair                  QR pairing: prints the code to scan
+  phonectl pair-code ADDR CODE   "Pair device with pairing code" (Android 11+)
+  phonectl connect ADDR          connect to ip:port (Wireless debugging)
+  phonectl apps [PHONE]          the phone's apps
+  phonectl refresh [PHONE]       read the app list again
+  phonectl launch [PHONE] PKG    open an app in a window (or bring it forward)
+  phonectl close [PHONE] PKG     close that window
+  phonectl forget [PHONE]        forget the phone and everything kept for it
+  phonectl disconnect [PHONE]    close its windows and drop the Wi-Fi connection
+  phonectl reconnect [PHONE]     try to reach a phone that is away, now
+  phonectl screen [PHONE]        the phone's own screen in a window
+  phonectl volume [PHONE] LEVEL  the phone's media volume
+  phonectl fit APP-ID            switch an app between following its window and
+                                 the phone's own size (the title bar's switch;
+                                 APP-ID is its window's, phone.<phone>.<package>)
+  phonectl keys APP-ID           that window's mapped keys menu (the title
+                                 bar's keyboard button)
+  phonectl quality APP-ID        that window's picture quality menu (the title
+                                 bar's quality button; that window only)
+  phonectl set screen-off on|off the phone's own screen dark while its apps are open
+  phonectl set sound on|off      the phone's sound plays on this computer
+  phonectl start                 start the phone agent if a phone is paired
+                                 (run at login; does nothing otherwise)
+
+PHONE can be left out: the phone in use (several can be paired, one is used at a time).
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+import gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib  # noqa: E402
+
+NAME, PATH, IFACE = "org.kiteos.Phone1", "/org/kiteos/Phone1", "org.kiteos.Phone1"
+SETTINGS = {"screen-off": "screen_off", "sound": "sound"}
+
+
+def paired():
+    """A phone is paired: phones.json lists one (read without starting the agent)."""
+    base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    try:
+        with open(os.path.join(base, "kite", "phone", "phones.json"), encoding="utf-8") as f:
+            return bool(json.load(f).get("phones"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def proxy():
+    return Gio.DBusProxy.new_for_bus_sync(Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, None,
+                                          NAME, PATH, IFACE, None)
+
+
+def call(p, method, *args, sig=None):
+    params = GLib.Variant("(%s)" % ("s" * len(args)), args) if args else None
+    try:
+        res = p.call_sync(method, params, Gio.DBusCallFlags.NONE, 120000, None)
+    except GLib.Error as e:
+        Gio.DBusError.strip_remote_error(e)
+        raise SystemExit("phonectl: " + e.message)
+    return res.unpack()[0] if res and res.n_children() else None
+
+
+def notify(text):
+    if not sys.stdout.isatty():
+        subprocess.run(["notify-send", "-a", "Phone", "-i", "phone", "Phone", text], check=False)
+
+
+def pick(state, argv, need_pkg=False):
+    """[PHONE] [PKG] -> (phone, pkg)."""
+    phones = [p["id"] for p in state["phones"]]
+    args = list(argv)
+    if need_pkg:
+        if len(args) == 2:
+            return args[0], args[1]
+        if len(args) == 1 and phones:
+            return phones[0], args[0]           # the phone in use (the agent lists it first)
+        raise SystemExit("phonectl: say which app (and which phone)")
+    if args:
+        return args[0], None
+    if phones:
+        return phones[0], None                  # the phone in use
+    raise SystemExit("phonectl: no phone is paired" if not phones else "phonectl: say which phone")
+
+
+def show_qr(text):
+    try:
+        import qrcode
+    except ImportError:
+        print(text)
+        return
+    q = qrcode.QRCode(border=1)
+    q.add_data(text)
+    q.print_ascii(invert=True)
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "state"
+    rest = argv[2:]
+    if cmd in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return 0
+    if cmd == "start":
+        # login: nothing runs for phones on a computer that has none paired
+        if paired():
+            call(proxy(), "Ping")
+        return 0
+    p = proxy()
+    state = json.loads(call(p, "GetState"))
+    if cmd == "state":
+        if not state["installed"]:
+            print("The phone tools are missing: sudo apt install --reinstall kite-phone")
+        for ph in state["phones"]:
+            how = " (Wi-Fi)" if ph["wifi"] else ""
+            print("%s  %s  Android %s  %s%s" % (ph["id"], ph["name"], ph["android"] or "?", ph["state"], how))
+        if not state["phones"]:
+            print("No phone is paired: phonectl pair")
+        for o in state.get("other", []):
+            print("also connected: %s (%s)" % (o["serial"], o["why"]))
+        for s in state["sessions"]:
+            print("open: %s (%s)" % (s["label"], s["package"]))
+        conf = state.get("settings", {})
+        if state["phones"]:
+            print("screen-off %s, sound %s" % ("on" if conf.get("screen_off") else "off",
+                                              "on" if conf.get("sound", True) else "off"))
+        return 0
+    if cmd == "pair":
+        payload = call(p, "StartPairing")
+        print("On the phone: Settings > Developer options > Wireless debugging > Pair device with QR code")
+        show_qr(payload)
+        last = None
+        try:
+            while True:
+                pr = json.loads(call(p, "GetState")).get("pairing")
+                status = pr["status"] if pr else "done"
+                if status != last:
+                    print({"waiting": "Waiting for the phone...", "pairing": "Pairing...",
+                           "connecting": "Connecting...", "done": "Paired."}.get(status, status))
+                    last = status
+                if status == "failed":
+                    print(pr.get("error", ""))
+                    return 1
+                if status == "done":
+                    return 0
+                time.sleep(1)
+        except KeyboardInterrupt:
+            call(p, "CancelPairing")
+            return 130
+    if cmd == "pair-code":
+        if len(rest) != 2:
+            raise SystemExit("phonectl pair-code IP:PORT CODE")
+        call(p, "PairWithCode", rest[0], rest[1])
+        return 0
+    if cmd == "connect":
+        if len(rest) != 1:
+            raise SystemExit("phonectl connect IP:PORT")
+        call(p, "ConnectAddress", rest[0])
+        return 0
+    if cmd == "apps":
+        phone, _ = pick(state, rest)
+        for a in json.loads(call(p, "ListApps", phone)):
+            print("%-40s %s" % (a["package"], a["label"]))
+        return 0
+    if cmd == "refresh":
+        phone, _ = pick(state, rest)
+        call(p, "RefreshApps", phone)
+        return 0
+    if cmd in ("launch", "close"):
+        phone, pkg = pick(state, rest, need_pkg=True)
+        try:
+            call(p, "LaunchApp" if cmd == "launch" else "CloseApp", phone, pkg)
+        except SystemExit as e:
+            notify(str(e).replace("phonectl: ", ""))
+            raise
+        return 0
+    if cmd == "forget":
+        phone, _ = pick(state, rest)
+        call(p, "Forget", phone)
+        return 0
+    if cmd == "disconnect":
+        phone, _ = pick(state, rest)
+        call(p, "Disconnect", phone)
+        return 0
+    if cmd == "reconnect":
+        phone, _ = pick(state, rest)
+        call(p, "Reconnect", phone)
+        return 0
+    if cmd == "screen":
+        phone, _ = pick(state, rest)
+        try:
+            call(p, "MirrorScreen", phone)
+        except SystemExit as e:
+            notify(str(e).replace("phonectl: ", ""))
+            raise
+        return 0
+    if cmd == "volume" and rest and rest[-1].isdigit():
+        phone, _ = pick(state, rest[:-1])
+        call(p, "SetVolume", phone, rest[-1])
+        return 0
+    if cmd == "fit":
+        parts = rest[0].split(".", 2) if len(rest) == 1 else []
+        if len(parts) != 3 or parts[0] != "phone":
+            raise SystemExit("phonectl fit phone.<phone>.<package>")
+        print(call(p, "ToggleFit", parts[1], parts[2]))
+        return 0
+    if cmd == "keys":
+        parts = rest[0].split(".", 2) if len(rest) == 1 else []
+        if len(parts) != 3 or parts[0] != "phone":
+            raise SystemExit("phonectl keys phone.<phone>.<package>")
+        call(p, "KeysMenu", parts[1], parts[2])
+        return 0
+    if cmd == "quality":
+        parts = rest[0].split(".", 2) if len(rest) == 1 else []
+        if len(parts) != 3 or parts[0] != "phone":
+            raise SystemExit("phonectl quality phone.<phone>.<package>")
+        call(p, "QualityMenu", parts[1], parts[2])
+        return 0
+    if cmd == "set":
+        if len(rest) != 2 or rest[0] not in SETTINGS or rest[1] not in ("on", "off"):
+            raise SystemExit("phonectl set screen-off|sound on|off")
+        call(p, "SetSetting", SETTINGS[rest[0]], "true" if rest[1] == "on" else "false")
+        return 0
+    print(__doc__.strip(), file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

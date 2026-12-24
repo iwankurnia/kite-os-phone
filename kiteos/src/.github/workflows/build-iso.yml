@@ -1,0 +1,204 @@
+name: Build ISO
+
+# On a v* tag (owner, 2026-12-07: installed computers should not wait for the
+# ISO): once the tests pass, two jobs run side by side:
+#   debs          builds the KiteOS packages (scripts/build-debs.sh); then
+#   publish-debs  puts them and kite-packages.sha256 on the release and makes
+#                 it a full release, so kite-update offers it at once (it never
+#                 offers a pre-release);
+#   iso           builds the ISO (build.sh, which builds its own copy of the
+#                 packages to put on it) and attaches only the ISO and its
+#                 .sha256, so the release's packages and checksums stay the
+#                 ones publish-debs put there;
+#   vm-test       boots, installs and checks the release's ISO;
+#   latest        marks the release Latest once the VM test passed (never a
+#                 v1.* one). Until then the newest ISO on the releases page
+#                 stays the one before.
+# A manual run (no tag) builds both and the VM test checks that run's ISO;
+# nothing goes on a release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      encrypted:
+        description: VM test also installs with "Encrypt system" ticked (about 25 minutes more)
+        type: boolean
+        default: false
+  push:
+    tags: ['v*']
+
+jobs:
+  # In Debian 13 itself: the desktop's tests (tests/test-shell.sh) import the
+  # GTK, layer-shell and session-lock bindings KiteOS uses, which Ubuntu's
+  # runner image does not have in the same versions.
+  test:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    steps:
+      # tracker-extract: the indexer's own GSettings schemas, which Start's file
+      # search override is compiled against (tests/shell/test_settings_search.py);
+      # libglib2.0-bin: glib-compile-schemas for it.
+      # xorriso: a small ISO for the checksum list's tests (tests/test-bios.sh).
+      - name: Install test tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates curl \
+            shellcheck libxml2-utils python3-yaml plymouth-themes e2fsprogs dpkg-dev file \
+            python3-pytest python3-gi python3-gi-cairo python3-pampy python3-dbus python3-dbusmock \
+            gir1.2-gdkpixbuf-2.0 gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 gir1.2-gtksessionlock-0.1 \
+            gir1.2-libxfce4windowing-0.0 gir1.2-nm-1.0 gir1.2-upowerglib-1.0 gir1.2-dbusmenu-gtk3-0.4 \
+            gir1.2-accountsservice-1.0 gir1.2-vte-2.91 gir1.2-gtksource-4 librsvg2-common \
+            gir1.2-poppler-0.18 python3-cryptography rsync \
+            libglib2.0-bin tracker-extract xorriso
+      - uses: actions/checkout@v5
+      - name: Tests
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          tests/run-all.sh
+
+  # The packages for installed computers, beside the ISO (see the top).
+  debs:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    container:
+      image: debian:trixie
+    steps:
+      - name: Install git (for the checkout)
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v5
+      - name: Build the packages
+        run: bash scripts/build-debs.sh out/debs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kite-debs
+          path: out/debs/*.deb
+          if-no-files-found: error
+
+  publish-debs:
+    needs: debs
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kite-debs
+          path: debs
+      - name: Put the packages on the release and make it a full release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd debs
+          # GitHub serves a file with "~" in its name (a Debian backport's
+          # version, 3~bpo13) as "." (3.bpo13): name the files that way
+          # first, so kite-packages.sha256 lists the names kite-update gets.
+          for f in kite-*~*.deb; do [ -e "$f" ] && mv -v "$f" "${f//\~/.}"; done
+          sha256sum kite-*.deb | tee kite-packages.sha256
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --prerelease --latest=false \
+              --title "KiteOS ${TAG#v}" --generate-notes || true
+          fi
+          # Every file first, while it is still a pre-release (kite-update
+          # never looks at one), then the release goes full: kite-update on
+          # installed computers offers it from now on. "Latest" waits for
+          # the VM test (the latest job).
+          gh release upload "$TAG" kite-*.deb kite-packages.sha256 --clobber
+          gh release edit "$TAG" --prerelease=false --latest=false
+          gh release view "$TAG" --json isPrerelease,assets -q '"pre-release: \(.isPrerelease), files: \(.assets | length)"'
+
+  iso:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: write    # attach the ISO to the release on tag pushes
+    steps:
+      - uses: actions/checkout@v5
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
+      - name: Build
+        run: |
+          case "$GITHUB_REF" in refs/tags/v*) export KITE_VERSION="${GITHUB_REF_NAME#v}" ;; esac
+          sudo -E ./build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kiteos-iso
+          path: |
+            out/*.iso
+            out/*.sha256
+          compression-level: 0
+      # On a v* tag, the ISO goes straight onto the GitHub release from here, so
+      # it never has to be downloaded and uploaded again by hand. A release made
+      # beforehand (gh release create vX.Y --prerelease --notes-file ...) keeps
+      # its notes and gets the files.
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd out
+          name="kiteos-${TAG#v}-amd64.iso"
+          sudo mv kiteos-*-amd64.iso "$name"
+          sudo rm -f -- *.sha256
+          sha256sum "$name" | sudo tee "$name.sha256"
+          # GitHub takes release files up to 2 GiB. A bigger ISO goes up in
+          # parts (.part00, .part01, ...), joined after download with
+          # `cat name.part* > name` (Windows: copy /b part00 + part01 name);
+          # the .sha256 is always the whole ISO's.
+          if [ "$(stat -c %s "$name")" -gt $((2000 * 1024 * 1024)) ]; then
+            sudo split -b 1900M -d -a 2 "$name" "$name.part"
+            iso=$(ls "$name".part*)
+          else
+            iso=$name
+          fi
+          ls -l "$name"*
+          # The packages and kite-packages.sha256 come from publish-debs.
+          files="$(echo $iso) $name.sha256"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            # No release made beforehand (gh release create vX.Y
+            # --prerelease --notes-file ...), and publish-debs has not made
+            # one yet: a pre-release, which publish-debs makes a full one.
+            gh release create "$TAG" --verify-tag --prerelease --latest=false \
+              --title "KiteOS ${TAG#v}" --generate-notes || true
+          fi
+          gh release upload "$TAG" $files --clobber
+
+  # Once the ISO is built, boot it in QEMU, install it and check the
+  # installed system (tests/vm/ci-vm-test.sh, ~10 min): the release's ISO on a
+  # v* tag, this run's own ISO on a manual run (a test build, no release).
+  # A manual run with "encrypted" ticked adds an encrypted install.
+  # Screenshots and report.md are on the run page; a failed check fails this
+  # job, not the release.
+  vm-test:
+    needs: iso
+    uses: ./.github/workflows/vm-test.yml
+    with:
+      tag: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+      # The encrypted install only on a manual run that asks for it: a tag's
+      # release waits for this job before it becomes Latest.
+      encrypted: ${{ github.event_name == 'workflow_dispatch' && inputs.encrypted == true }}
+
+  # The VM test passed: the release becomes Latest (its ISO is the one the
+  # releases page offers). A v1.* release never does (1.x and 2.x are
+  # separate lines; since 2.0.2 "latest" is the newest 2.x).
+  latest:
+    needs: [vm-test, publish-debs]
+    if: startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/tags/v1.')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Mark the release Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release edit "$TAG" --latest

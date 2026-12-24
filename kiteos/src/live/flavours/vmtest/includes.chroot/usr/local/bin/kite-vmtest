@@ -1,0 +1,172 @@
+#!/bin/bash
+# kite-vmtest: drive the KiteOS desktop from SSH (TEST ONLY: the vmtest ISO
+# flavour, never on a release ISO). Run as root; it acts in the session of
+# whoever runs Wayfire (the live account "kite"). See docs/TESTING-VMWARE.md.
+#
+#   kite-vmtest shot [FILE]            screenshot of every screen (PNG, default /tmp/kite-vmtest.png)
+#   kite-vmtest click X Y [BUTTON]     move the pointer to X,Y and click (left, right or middle)
+#   kite-vmtest move X Y               move the pointer to X,Y
+#   kite-vmtest scroll DY [DX]         scroll (positive DY = down)
+#   kite-vmtest type TEXT              type text
+#   kite-vmtest key COMBO...           press keys: Return, Escape, super+space, ctrl+alt+t, ...
+#   kite-vmtest run CMD                run CMD (sh -c) as the session user, in the session's environment
+#   kite-vmtest env                    the session environment that run uses
+#   kite-vmtest wait [SECONDS]         wait for the desktop session (default 120 s)
+#
+# X,Y are in the compositor's layout (logical) pixels: the same as the
+# screenshot's pixels at display scale 1 (shot prints the scale otherwise).
+# Pointer and keys go through the Wayland virtual-pointer and virtual-keyboard
+# protocols (wlrctl, wtype), as in tests/rig.
+set -euo pipefail
+
+die() { echo "kite-vmtest: $*" >&2; exit 1; }
+
+# The session: the user running Wayfire, and the environment of a program it
+# started (kite-shell first), else the usual paths under /run/user/UID.
+session_env() {
+    local pid user uid p e
+    pid=$(pgrep -o -x wayfire) || return 1
+    user=$(ps -o user= -p "$pid" | tr -d ' ')
+    uid=$(id -u "$user")
+    SESSION_USER=$user
+    SESSION_PID=$pid
+    SESSION_HOME=$(getent passwd "$user" | cut -d: -f6)
+    SESSION_ENV=()
+    for p in $(pgrep -u "$user" -f kite-shell) $(pgrep -u "$user" -P "$pid"); do
+        e=$(tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null |
+            grep -E '^(WAYLAND_DISPLAY|DISPLAY|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS|WAYFIRE_SOCKET|XDG_SESSION_TYPE|XDG_CURRENT_DESKTOP|XDG_SESSION_DESKTOP|LANG)=' || true)
+        if grep -q '^WAYLAND_DISPLAY=' <<< "$e"; then
+            mapfile -t SESSION_ENV <<< "$e"
+            return 0
+        fi
+    done
+    local rt=/run/user/$uid sock
+    sock=$(find "$rt" -maxdepth 1 -name 'wayland-*' ! -name '*.lock' -type s -printf '%f\n' 2>/dev/null | sort | head -n1)
+    [ -n "$sock" ] || return 1
+    SESSION_ENV=("XDG_RUNTIME_DIR=$rt" "WAYLAND_DISPLAY=$sock" "DBUS_SESSION_BUS_ADDRESS=unix:path=$rt/bus" "XDG_SESSION_TYPE=wayland")
+    [ -S "$rt/kite-wayfire.socket" ] && SESSION_ENV+=("WAYFIRE_SOCKET=$rt/kite-wayfire.socket")
+    return 0
+}
+
+need_session() { session_env || die "no desktop session (Wayfire is not running yet)"; }
+
+# Run a command as the session user with the session's environment.
+as_user() {
+    need_session
+    (cd "$SESSION_HOME" 2>/dev/null || cd /
+     # Join the desktop's login session (its cgroup, session-N.scope), so
+     # logind and polkit see the command as part of that session: without
+     # this a shell restarted over SSH counts as root's SSH login and pkexec
+     # (the power mode tile, Settings) is refused.
+     cg=$(awk -F: '$1 == "0" { print $3 }' "/proc/$SESSION_PID/cgroup" 2>/dev/null || true)
+     if [ -n "$cg" ] && [ -w "/sys/fs/cgroup$cg/cgroup.procs" ]; then
+         echo "$BASHPID" > "/sys/fs/cgroup$cg/cgroup.procs" 2>/dev/null || true
+     fi
+     runuser -u "$SESSION_USER" -- env -i HOME="$SESSION_HOME" USER="$SESSION_USER" LOGNAME="$SESSION_USER" \
+         PATH=/usr/local/bin:/usr/bin:/bin SHELL=/bin/bash "${SESSION_ENV[@]}" "$@")
+}
+
+pointer_to() {
+    local x=$1 y=$2
+    [[ $x =~ ^[0-9]+$ && $y =~ ^[0-9]+$ ]] || die "X and Y must be whole numbers"
+    # To the top-left corner first (the pointer stops at the screen's edge),
+    # then relative from there: virtual-pointer motion is not accelerated.
+    as_user wlrctl pointer move -100000 -100000
+    as_user wlrctl pointer move "$x" "$y"
+}
+
+key_combo() {
+    local combo=$1 k mods=() args=() m
+    IFS=+ read -r -a parts <<< "$combo"
+    k=${parts[-1]}
+    for m in "${parts[@]:0:${#parts[@]}-1}"; do
+        case ${m,,} in
+            super|logo|win|meta) mods+=(logo) ;;
+            ctrl|control) mods+=(ctrl) ;;
+            alt) mods+=(alt) ;;
+            altgr) mods+=(altgr) ;;
+            shift) mods+=(shift) ;;
+            *) die "unknown modifier '$m' (super, ctrl, alt, altgr, shift)" ;;
+        esac
+    done
+    for m in "${mods[@]}"; do args+=(-M "$m"); done
+    # A lone modifier (e.g. "super") is pressed and released as a key.
+    case ${k,,} in
+        super|logo|win|meta) k=Super_L ;;
+        ctrl|control) k=Control_L ;;
+        alt) k=Alt_L ;;
+        shift) k=Shift_L ;;
+        enter) k=Return ;;
+        esc) k=Escape ;;
+    esac
+    args+=(-k "$k")
+    for ((i = ${#mods[@]} - 1; i >= 0; i--)); do args+=(-m "${mods[i]}"); done
+    as_user wtype "${args[@]}"
+}
+
+[ "$(id -u)" -eq 0 ] || die "run as root"
+cmd=${1:-}
+[ $# -gt 0 ] && shift
+case $cmd in
+    shot)
+        f=${1:-/tmp/kite-vmtest.png}
+        as_user grim -t png - > "$f.part"
+        mv "$f.part" "$f"
+        # The image's size, and the layout's (what click X Y is measured
+        # in); they differ only when a display is scaled.
+        size=$(python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(24); print("%dx%d" % struct.unpack(">II", d[16:24]))' "$f")
+        layout=$(as_user kite-wf call window-rules/list-outputs 2>/dev/null | python3 -c '
+import json, sys
+try:
+    o = json.load(sys.stdin)
+    o = o if isinstance(o, list) else o.get("outputs", [])
+    g = [x["geometry"] for x in o]
+    print("%dx%d" % (max(a["x"] + a["width"] for a in g), max(a["y"] + a["height"] for a in g)))
+except Exception:
+    print("?")' 2>/dev/null || echo '?')
+        echo "$f image=$size layout=$layout"
+        ;;
+    click)
+        [ $# -ge 2 ] || die "usage: click X Y [left|right|middle]"
+        pointer_to "$1" "$2"
+        sleep 0.1
+        as_user wlrctl pointer click "${3:-left}"
+        ;;
+    move)
+        [ $# -eq 2 ] || die "usage: move X Y"
+        pointer_to "$1" "$2"
+        ;;
+    scroll)
+        [ $# -ge 1 ] || die "usage: scroll DY [DX]"
+        as_user wlrctl pointer scroll "$1" "${2:-0}"
+        ;;
+    type)
+        [ $# -ge 1 ] || die "usage: type TEXT"
+        as_user wtype -- "$*"
+        ;;
+    key)
+        [ $# -ge 1 ] || die "usage: key COMBO..."
+        for c in "$@"; do key_combo "$c"; sleep 0.05; done
+        ;;
+    run)
+        [ $# -ge 1 ] || die "usage: run CMD"
+        as_user sh -c "$*"
+        ;;
+    env)
+        need_session
+        echo "SESSION_USER=$SESSION_USER"
+        printf '%s\n' "${SESSION_ENV[@]}"
+        ;;
+    wait)
+        t=${1:-120}
+        for ((i = 0; i < t; i++)); do
+            session_env && pgrep -u "$SESSION_USER" -f kite-shell >/dev/null && { echo "session of $SESSION_USER is up"; exit 0; }
+            sleep 1
+        done
+        die "no desktop session after $t s"
+        ;;
+    ''|-h|--help|help)
+        sed -n '2,20s/^# \{0,1\}//p' "$0"
+        ;;
+    *) die "unknown command '$cmd' (try: kite-vmtest help)" ;;
+esac

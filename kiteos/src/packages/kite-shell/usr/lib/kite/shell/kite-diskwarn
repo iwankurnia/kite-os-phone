@@ -1,0 +1,275 @@
+#!/usr/bin/python3
+"""Warn when the disk is nearly full (recovery audit, fix J).
+
+  kite-diskwarn            look once at / and the home folder; when one of
+                           them is nearly full, show a notification that
+                           opens Files on the drives (and the Trash)
+  kite-diskwarn --check    print what it finds, notify nobody: exit status 0
+                           when there is room, 1 when a disk is nearly full
+  kite-diskwarn --help
+
+Run once at sign-in (kite-autostart), and again by anything that has just
+failed with "No space left on device". No timer and no polling: it looks
+once (statvfs) and exits at once when there is room. When it warns, it
+stays only while its card is up, waiting for a click (D-Bus signals, no
+wake-ups), and exits when the card is closed or clicked.
+
+Nearly full means less free than the larger of 2 GiB and 5 % of the disk,
+but never more than 10 GiB: 2 GiB is what a KiteOS update needs to download
+and unpack, 5 % is where ext4 starts to slow down and fragment (and what it
+keeps back for root), and the 10 GiB cap keeps a large disk from being
+called full with 50 GB still free. Under 512 MiB the card is urgent and says
+that signing in can fail, because the session writes to the home folder.
+"""
+import os
+import subprocess
+import sys
+
+GIB = 1024 ** 3
+MIB = 1024 ** 2
+FLOOR = 2 * GIB
+SHARE = 0.05
+CAP = 10 * GIB
+URGENT = 512 * MIB
+
+APP_NAME = "Storage"
+ICON = "drive-harddisk-symbolic"
+TAG = "kite-diskwarn"
+BUS_NAME = "org.kiteos.DiskWarn"            # one warning at a time
+NOTIFY = "org.freedesktop.Notifications"
+NOTIFY_PATH = "/org/freedesktop/Notifications"
+WAIT_FOR_SERVER = 120                       # seconds, at sign-in only: then give up
+TRASH_WALK_LIMIT = 100000                   # files counted at most when sizing the Trash
+
+
+def log(text):
+    print("kite-diskwarn: %s" % text, file=sys.stderr, flush=True)
+
+
+# ------------------------------------------------------------------- facts --
+def threshold(size):
+    """Bytes free under which a disk of SIZE bytes is nearly full."""
+    return min(max(FLOOR, int(size * SHARE)), CAP)
+
+
+def measure(path, statvfs=os.statvfs):
+    """(size, free) in bytes; free is what an ordinary account can still
+    use (f_bavail: the root reserve left out). (0, 0) when unreadable."""
+    try:
+        st = statvfs(path)
+    except OSError:
+        return 0, 0
+    return st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize
+
+
+def is_low(size, free):
+    return size > 0 and free < threshold(size)
+
+
+def home_dir():
+    return os.environ.get("HOME") or os.path.expanduser("~")
+
+
+def check(home=None, statvfs=os.statvfs, device=None):
+    """The disks that are nearly full: [{"which": "home"|"system", "path",
+    "size", "free", "urgent"}]. / and the home folder are one entry when
+    they are on the same disk (the usual case): "home"."""
+    home = home or home_dir()
+    device = device or (lambda p: os.stat(p).st_dev)
+    try:
+        same = device("/") == device(home)
+    except OSError:
+        same = True
+    places = [("home", home)] if same else [("home", home), ("system", "/")]
+    found = []
+    for which, path in places:
+        size, free = measure(path, statvfs)
+        if is_low(size, free):
+            found.append({"which": which, "path": path, "size": size, "free": free, "urgent": free < URGENT})
+    return found
+
+
+def trash_bytes(home=None, limit=TRASH_WALK_LIMIT):
+    """Roughly how much the Trash holds (its files, not followed through
+    links); counted only when a disk is nearly full."""
+    data = os.environ.get("XDG_DATA_HOME") or os.path.join(home or home_dir(), ".local", "share")
+    total, seen = 0, 0
+    stack = [os.path.join(data, "Trash", "files")]
+    while stack and seen < limit:
+        try:
+            with os.scandir(stack.pop()) as entries:
+                for entry in entries:
+                    seen += 1
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(entry.path)
+                        else:
+                            total += entry.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return total
+
+
+def format_size(n):
+    """Bytes as Files shows them (1.5 GB, 12 MB): the same rule as
+    kiteui.format_size, kept here so this program needs no GTK."""
+    n = float(n or 0)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1000 or unit == "TB":
+            if unit == "B":
+                return "%d B" % n
+            return ("%.1f %s" % (n, unit)) if n < 10 else ("%d %s" % (round(n), unit))
+        n /= 1000.0
+    return "%d TB" % n
+
+
+def message(found, trash=0):
+    """(summary, body, urgency 1|2, actions [key, label, ...]) for the
+    disks in FOUND (from check())."""
+    home = next((d for d in found if d["which"] == "home"), None)
+    system = next((d for d in found if d["which"] == "system"), None)
+    urgent = any(d["urgent"] for d in found)
+    actions = ["default", "Open Files", "files", "Open Files"]
+    if trash > 0:
+        actions += ["trash", "Open the Trash"]
+    if home is not None:
+        summary = "Your disk is full" if urgent else "Your disk is almost full"
+        body = "Only %s is free." % format_size(home["free"])
+        if trash > 0:
+            body += " The Trash holds %s: empty it, and delete or move files you no longer need." \
+                % format_size(trash)
+        else:
+            body += " Delete or move files you no longer need, such as old downloads and videos."
+        if home["urgent"]:
+            body += " Apps may fail to save your work, and signing in can fail."
+        else:
+            body += " Apps may soon fail to save your work."
+        if system is not None:
+            body += " The system disk is nearly full too (%s free)." % format_size(system["free"])
+    else:
+        summary = "The system disk is full" if urgent else "The system disk is almost full"
+        body = ("Only %s is free for KiteOS itself. Remove apps you do not use in App Centre: "
+                "updates need about 2 GB." % format_size(system["free"]))
+    return summary, body, 2 if urgent else 1, actions
+
+
+# ---------------------------------------------------------------- actions --
+def open_files(key):
+    """Files on Computer (every drive with its free space) or the Trash,
+    where Empty Trash is. Files has no Clean up view of its own."""
+    target = "trash:///" if key == "trash" else "computer:///"
+    for argv in (["kite-files", target], ["gio", "open", target]):
+        try:
+            subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+            return True
+        except OSError:
+            continue
+    return False
+
+
+# ------------------------------------------------------------------ notify --
+def warn(found):
+    """Show the card and wait for it to be clicked or closed."""
+    from gi.repository import Gio, GLib
+
+    summary, body, urgency, actions = message(found, trash_bytes())
+    loop = GLib.MainLoop()
+    state = {"id": 0, "sent": False, "status": 0}
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    except GLib.Error as e:
+        log("no session bus: %s" % e.message)
+        print("%s: %s" % (summary, body))
+        return 1
+
+    def quit_(status=0):
+        state["status"] = status
+        loop.quit()
+        return False
+
+    def on_signal(_bus, _sender, _path, _iface, signal, params):
+        values = params.unpack()
+        if not state["id"] or values[0] != state["id"]:
+            return
+        if signal == "ActionInvoked":
+            open_files(values[1])
+        quit_()
+
+    def sent(_bus, result):
+        try:
+            state["id"] = bus.call_finish(result).unpack()[0]
+        except GLib.Error as e:
+            log("notification: %s" % e.message)
+            quit_(1)
+
+    def appeared(*_args):
+        if state["sent"]:
+            return
+        state["sent"] = True
+        GLib.source_remove(give_up)
+        hints = {"urgency": GLib.Variant("y", urgency), "category": GLib.Variant("s", "device"),
+                 "x-canonical-private-synchronous": GLib.Variant("s", TAG)}
+        # 0: the card stays up until it is closed or clicked (it comes once a sign-in)
+        bus.call(NOTIFY, NOTIFY_PATH, NOTIFY, "Notify",
+                 GLib.Variant("(susssasa{sv}i)", (APP_NAME, 0, ICON, summary, body, actions, hints, 0)),
+                 GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, -1, None, sent)
+        log("warned: %s" % summary)
+
+    def vanished(*_args):
+        if state["sent"]:             # the notification server went away with the card
+            quit_()
+
+    def name_lost(*_args):            # another kite-diskwarn already shows the warning
+        quit_()
+
+    def name_got(*_args):
+        bus.signal_subscribe(NOTIFY, NOTIFY, None, NOTIFY_PATH, None, Gio.DBusSignalFlags.NONE, on_signal)
+        Gio.bus_watch_name_on_connection(bus, NOTIFY, Gio.BusNameWatcherFlags.NONE, appeared, vanished)
+
+    # the shell (the notification server) may still be starting at sign-in
+    give_up = GLib.timeout_add_seconds(WAIT_FOR_SERVER, lambda: (log("no notification server"), quit_(1))[1])
+    Gio.bus_own_name_on_connection(bus, BUS_NAME, Gio.BusNameOwnerFlags.DO_NOT_QUEUE, name_got, name_lost)
+    loop.run()
+    return state["status"]
+
+
+def live_session(cmdline_path="/proc/cmdline"):
+    """The live system (boot=live, as kite-powerd checks): its writable room
+    is a small overlay by design, so "nearly full" means nothing there, and
+    a card left on screen covered the installer's Next button (the 2.1.1
+    VM test, 2026-12-08)."""
+    try:
+        with open(cmdline_path, encoding="utf-8", errors="replace") as f:
+            return "boot=live" in f.read().split()
+    except OSError:
+        return False
+
+
+def main(argv):
+    args = argv[1:]
+    if any(a in ("-h", "--help") for a in args):
+        print(__doc__.split("\n\n")[1])
+        return 0
+    if live_session() and "--check" not in args:
+        return 0
+    found = check()
+    if "--check" in args:
+        for d in found:
+            print("%s (%s): %s free of %s, under %s" % (d["which"], d["path"], format_size(d["free"]),
+                                                        format_size(d["size"]), format_size(threshold(d["size"]))))
+        if found:
+            summary, body, _urgency, _actions = message(found, trash_bytes())
+            print("%s\n%s" % (summary, body))
+        else:
+            print("There is room on every disk.")
+        return 1 if found else 0
+    if not found:
+        return 0
+    return warn(found)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

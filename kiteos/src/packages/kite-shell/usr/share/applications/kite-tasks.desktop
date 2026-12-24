@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Task Manager
+Comment=See and end running apps, watch CPU, memory, disk and Wi-Fi, choose start-up apps
+Exec=kite-tasks
+Icon=kite-tasks
+Categories=System;Monitor;
+Keywords=task;process;kill;end;cpu;memory;performance;startup;start-up;monitor;
+Terminal=false
+StartupNotify=true
+StartupWMClass=kite-tasks

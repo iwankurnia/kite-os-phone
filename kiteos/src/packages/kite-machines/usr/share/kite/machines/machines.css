@@ -1,0 +1,22 @@
+/* KiteOS Machines: the window, the side bar, the toast and the Overview.
+ * The containers half has containers.css, the virtual machines half vms.css;
+ * each is loaded by its own pages. Colours come from kite-ui.css and the
+ * theme, never fixed (dark mode). */
+
+.kite-machines-side { background-color: alpha(@kite_page, 0.90); }   /* over Mica while focused, as Settings */
+
+/* the toast at the window's foot (a short note after an action) */
+.kite-machines-toast {
+    padding: 8px 8px 8px 16px;
+    min-height: 36px;
+    border-radius: 8px;
+    background-color: @kite_surface;
+    border: 1px solid @kite_line;
+    box-shadow: 0 4px 16px alpha(black, 0.16);
+}
+
+/* Overview */
+.kite-machines-quick button { min-height: 32px; }
+.kite-machines-summary { min-height: 150px; }
+.kite-machines-card-title { font-weight: 600; font-size: 11pt; }
+.kite-machines-big { font-size: 15pt; font-weight: 600; margin-top: 4px; }

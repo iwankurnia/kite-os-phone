@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS phone: Drivers</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.ib{width:44px;height:44px;border:none;border-radius:50%;background:transparent;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.dr{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 14px;box-sizing:border-box}
+.fx{flex:1;min-width:0}.t{font-size:14px;font-weight:500;line-height:19px}
+.p{font-size:12px;line-height:17px;color:#5d5d5d}
+.chip{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;white-space:nowrap;flex:none}
+.use{background:rgba(61,111,214,.12);color:#2c5cd0}.miss{background:rgba(196,43,28,.1);color:#c42b1c}.none{background:rgba(0,0,0,.06);color:#4a4a4a}
+.sep{height:1px;background:rgba(0,0,0,.06);margin-left:46px}
+.pb{height:44px;padding:0 18px;border-radius:22px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;font-family:Inter,sans-serif;color:#1b1b1b;background:#f3f3f3">
+
+<div style="position:absolute;top:0;left:0;right:0;height:132px;overflow:hidden">
+<img src="/_blob/fb2ad14a7c7b8b96f3214e577dc97019" alt="" style="position:absolute;left:-60px;top:-60px;width:510px;height:964px;object-fit:cover;filter:blur(40px) saturate(1.3)">
+<div style="position:absolute;inset:0;background:rgba(243,243,243,.9)"></div>
+</div>
+
+<div style="position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;box-sizing:border-box;font-size:14px;font-weight:600">
+<span>10:24</span>
+<div style="position:absolute;left:50%;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#0b0b0b"></div>
+<div style="display:flex;align-items:center;gap:6px">
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h2v-2H2zM6 13h2V8H6zM10 13h2V5h-2zM14 13h1V2h-1z" fill="#1b1b1b"/></svg>
+<svg width="17" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#1b1b1b" stroke-width="1.7" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#1b1b1b"/></svg>
+<span style="font-weight:500">82%</span>
+</div>
+</div>
+
+<div style="position:absolute;top:56px;left:20px;right:12px;display:flex;align-items:center;gap:12px">
+<img src="/_blob/d1e6dc72dff5d223bf3e9db66acaca8e" alt="" style="width:32px;height:32px">
+<h1 style="margin:0;font-size:30px;font-weight:700;letter-spacing:-.5px">Drivers</h1>
+</div>
+
+<main style="position:absolute;top:132px;left:0;right:0;bottom:0;overflow-y:auto;padding:8px 12px 120px;box-sizing:border-box">
+<div style="background:#fff;border:1px solid rgba(0,0,0,.06);border-radius:12px;padding:16px" role="status">
+<div style="display:flex;align-items:center;gap:10px"><span style="display:{{s.warn}}"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5l8 14H2z" fill="none" stroke="#c42b1c" stroke-width="1.7" stroke-linejoin="round"/><path d="M10 8v4" stroke="#c42b1c" stroke-width="1.7" stroke-linecap="round"/><circle cx="10" cy="14.4" r="1" fill="#c42b1c"/></svg></span><span style="display:{{s.ok}}"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="#3d6fd6"/><path d="M6 10.2l2.7 2.6L14 7.6" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><h2 style="margin:0;font-size:17px;font-weight:700;line-height:22px">{{s.head}}</h2></div>
+<p style="margin:4px 0 0;font-size:13px;line-height:18px;color:#4a4a4a">{{s.line}}</p>
+<div style="display:flex;justify-content:flex-end;margin-top:12px">
+<button class="pb" style="background:#fff;color:#1b1b1b;border:1px solid rgba(0,0,0,.14)">Check again</button>
+</div>
+</div>
+
+<div style="font-size:13px;font-weight:600;color:#4a4a4a;margin:18px 6px 8px">Firmware</div>
+<div style="background:#fff;border:1px solid rgba(0,0,0,.06);border-radius:12px">
+<div class="dr"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="none" stroke="#3d6fd6" stroke-width="1.6"/><path d="M6.4 10.2l2.4 2.4 4.8-4.8" fill="none" stroke="#3d6fd6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="fx"><div class="t">Modem: calls, texts and data</div><div class="p">firmware-qcom-modem</div></div><span class="chip use">In use</span></div>
+<div class="sep"></div>
+<div class="dr"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="none" stroke="#3d6fd6" stroke-width="1.6"/><path d="M6.4 10.2l2.4 2.4 4.8-4.8" fill="none" stroke="#3d6fd6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="fx"><div class="t">Qualcomm Wi-Fi and Bluetooth</div><div class="p">firmware-atheros</div></div><span class="chip use">In use</span></div>
+<div class="sep"></div>
+<div class="dr"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="none" stroke="#3d6fd6" stroke-width="1.6"/><path d="M6.4 10.2l2.4 2.4 4.8-4.8" fill="none" stroke="#3d6fd6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="fx"><div class="t">Adreno graphics and video</div><div class="p">firmware-qcom-graphics</div></div><span class="chip use">In use</span></div>
+<div class="sep"></div>
+<div class="dr"><span style="display:{{s.camMiss}}"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5l8 14H2z" fill="none" stroke="#c42b1c" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 8v4" stroke="#c42b1c" stroke-width="1.6" stroke-linecap="round"/><circle cx="10" cy="14.4" r="1" fill="#c42b1c"/></svg></span><span style="display:{{s.camOk}}"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="none" stroke="#3d6fd6" stroke-width="1.6"/><path d="M6.4 10.2l2.4 2.4 4.8-4.8" fill="none" stroke="#3d6fd6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div class="fx"><div class="t">Cameras and image processor</div><div class="p">firmware-qcom-camera</div></div><span class="chip {{s.camCls}}">{{s.camState}}</span></div>
+<div class="sep"></div>
+<div class="dr"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="none" stroke="#3d6fd6" stroke-width="1.6"/><path d="M6.4 10.2l2.4 2.4 4.8-4.8" fill="none" stroke="#3d6fd6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><div class="fx"><div class="t">Sensors: motion, light, nearby</div><div class="p">firmware-qcom-sensors</div></div><span class="chip use">In use</span></div>
+<div class="sep"></div>
+<div class="dr"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" stroke="#8a8a8a" stroke-width="1.6" stroke-linecap="round"/></svg><div class="fx"><div class="t">MediaTek Wi-Fi and Bluetooth</div><div class="p">firmware-mediatek</div></div><span class="chip none">Not installed</span></div>
+</div>
+
+<p style="margin:12px 6px 0;font-size:12px;line-height:17px;color:#5d5d5d">New USB-C adapter? Go online (or plug in the KiteOS USB stick) and tap “Install what is missing”. Your password is asked for.</p>
+</main>
+
+<div style="display:{{s.btn}};position:absolute;left:0;right:0;bottom:0;height:120px;background:linear-gradient(to bottom,rgba(243,243,243,0),#f3f3f3 40%);pointer-events:none"></div>
+<button onClick="{{install}}" style="display:{{s.btn}};position:absolute;left:50%;bottom:34px;transform:translateX(-50%);height:52px;padding:0 24px;border:none;border-radius:26px;background:linear-gradient(135deg,#3D78D1,#5340D2);box-shadow:0 4px 14px rgba(61,90,210,.35);color:#fff;font:inherit;font-size:15px;font-weight:600;white-space:nowrap;cursor:pointer">Install what is missing</button>
+
+<div style="position:absolute;bottom:9px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(27,27,27,.55)" aria-hidden="true"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { installed: false };
+  }
+  renderVals() {
+    const done = this.state.installed;
+    return {
+      s: {
+        head: done ? 'This phone has the firmware it needs' : 'Some firmware is missing',
+        line: done ? 'Installed. Restart, or unplug the device and plug it in again.' : 'Parts marked Missing do not work fully until it is installed.',
+        warn: done ? 'none' : 'flex',
+        ok: done ? 'flex' : 'none',
+        btn: done ? 'none' : 'block',
+        camMiss: done ? 'none' : 'flex',
+        camOk: done ? 'flex' : 'none',
+        camCls: done ? 'use' : 'miss',
+        camState: done ? 'In use' : 'Missing'
+      },
+      install: () => this.setState({ installed: true })
+    };
+  }
+}
+</script>
+</body>
+</html>

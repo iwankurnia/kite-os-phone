@@ -1,0 +1,74 @@
+/* The desktop's own bits (kiteshell.desktop), loaded by that module after
+ * shell.css. The icons themselves are drawn by the module (white names
+ * with a soft shadow, see-through highlights with corners scaled to the
+ * cell: 8 px, the panel step of kite-ui.css); here are the menus'
+ * extras and the box for renaming in place.
+ *
+ * Menus are shell.css's menu.kite-menu (8 px card, 4 px items: kite-ui.css's
+ * panel and s steps; Windows 11's order); every row has a 16 px slot on the left for an icon, a check mark
+ * or the dot of the chosen option.
+ */
+
+/* the shell's one soft shadow, named in shell.css too (dark mode: shell-dark.css) */
+@define-color shell_shadow alpha(black, 0.14);
+@define-color shell_shadow_near alpha(black, 0.08);
+
+menu.kite-desktop-menu {
+    min-width: 220px;
+    font-size: 9.5pt;
+}
+menu.kite-desktop-menu menuitem { min-height: 32px; }
+menu.kite-desktop-menu menuitem image { color: alpha(@theme_fg_color, 0.78); }
+menu.kite-desktop-menu menuitem:disabled image { color: alpha(@theme_fg_color, 0.32); }
+menu.kite-desktop-menu menuitem .lead { min-width: 16px; min-height: 16px; }
+menu.kite-desktop-menu menuitem .dot {
+    min-width: 6px;
+    min-height: 6px;
+    border-radius: 3px;
+    background-color: @theme_fg_color;
+}
+/* The shell's pop-up shadow (shell.css's cards): soft and wide, on the
+ * menu's own pop-up window, so GTK draws it once when the menu opens. */
+window.kite-desktop-menu-window decoration {
+    border-radius: 8px;
+    box-shadow: 0 8px 24px @shell_shadow, 0 2px 6px @shell_shadow_near;
+}
+
+/* The submenu arrow: quiet. */
+menu.kite-desktop-menu menuitem arrow {
+    min-width: 12px;
+    min-height: 12px;
+    color: alpha(@theme_fg_color, 0.62);
+}
+
+/* Renaming in place: a light text box under the icon, as in Windows (a
+ * 22 px field: 3 px corners, by the radius-by-size rule). */
+.kite-desktop entry.desktop-rename {
+    min-height: 0;
+    padding: 2px 6px;
+    border-radius: 3px;
+    border: 1px solid alpha(@theme_fg_color, 0.30);
+    border-bottom-color: transparent;       /* the accent, as every field with the focus (it always has it) */
+    background-image: linear-gradient(to top, @theme_selected_bg_color 2px, transparent 2px);
+    background-origin: border-box;
+    background-clip: border-box;
+    box-shadow: 0 1px 4px alpha(black, 0.25);
+    background-color: @theme_base_color;
+    color: @theme_text_color;
+    font-family: Inter, sans-serif;
+    font-size: 9pt;
+}
+
+/* Selection mode (Select in the menus, for a finger): the floating pill
+ * above the taskbar that says how many icons are ticked, with Select all
+ * and Done. A card of the shell's (8 px corners, the soft shadow); the tick
+ * boxes on the icons are drawn by kiteshell.desktop (kitetouch.paint_tick). */
+.kite-desktop-selectpill {
+    padding: 6px 6px 6px 16px;
+    border-radius: 8px;
+    background-color: @theme_bg_color;
+    color: @theme_fg_color;
+    box-shadow: 0 8px 24px @shell_shadow, 0 2px 6px @shell_shadow_near;
+}
+.kite-desktop-selectpill label.count { font-weight: 600; margin-right: 8px; }
+.kite-desktop-selectpill button { min-height: 32px; padding: 0 14px; border-radius: 4px; }

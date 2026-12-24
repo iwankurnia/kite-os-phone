@@ -1,0 +1,35 @@
+name: Build compositor plug-ins
+
+# Compiles KiteOS's own Wayfire plug-ins (compositor/kite-wayfire) into
+# kite-wayfire-plugins_<version>_amd64.deb in a Debian 13 container, runs
+# their meson tests, and attaches the package to the run, so a plug-in change
+# can be compiled and tried on a computer without making a release. Also
+# kite-wayfire, Debian's Wayfire with KiteOS's patches.
+# Started by hand only (Actions > Build compositor plug-ins > Run workflow).
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: debian:trixie
+    steps:
+      - name: Install git (for the checkout)
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v5
+      - name: Build the plug-ins and run their tests
+        run: bash scripts/build-compositor.sh out
+      - name: Build the look for Qt apps
+        run: bash scripts/build-qt-style.sh out
+      - name: Build KiteOS's Wayfire (patches/wayfire)
+        run: bash scripts/build-patched.sh out
+      - name: Attach the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: kite-wayfire-plugins
+          path: out/*.deb
+          if-no-files-found: error

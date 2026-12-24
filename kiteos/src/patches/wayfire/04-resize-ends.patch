@@ -1,0 +1,55 @@
+Description: A resize is over when it ends, also with a pen near (session crash)
+ While a pen is near Wayfire keeps the pointer switched off, and then does not
+ take the pointer's focus away from the resize plugin when a resize ends. The
+ plugin goes on getting motion events, and used them: the window went on
+ following the pen after the finger had lifted, down to a few pixels, and
+ once the window had closed the plugin read a null view, which ended the
+ session. An app can bring that about by itself, asking for a resize and then
+ going away. Now the plugin forgets the window when the resize ends, and does
+ nothing without one, nor without the finger it follows. (The move plugin does
+ nothing without a window already.)
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-23
+
+--- a/plugins/single_plugins/resize.cpp
++++ b/plugins/single_plugins/resize.cpp
+@@ -257,6 +257,10 @@
+             return;
+         }
+ 
++        /* The resize is over from here on: taking the grab away can already bring one more motion event. */
++        auto view = this->view;
++        this->view = nullptr;
++
+         input_grab->ungrab_input();
+         output->deactivate_plugin(&grab_interface);
+ 
+@@ -265,7 +269,7 @@
+             end_wobbly(view);
+ 
+             wf::view_change_workspace_signal workspace_may_changed;
+-            workspace_may_changed.view = this->view;
++            workspace_may_changed.view = view;
+             workspace_may_changed.to   = output->wset()->get_current_workspace();
+             workspace_may_changed.old_workspace_valid = false;
+             output->emit(&workspace_may_changed);
+@@ -301,6 +305,18 @@
+ 
+     void input_motion()
+     {
++        if (!view)
++        {
++            /* No resize any more, but this is still the pointer's focus (a pen is near). */
++            return;
++        }
++
++        if (is_using_touch && std::isnan(wf::get_core().get_touch_position(0).x))
++        {
++            /* The finger is up: there is no place to resize to. */
++            return;
++        }
++
+         auto input = get_input_coords();
+         int dx     = input.x - grab_start.x;
+         int dy     = input.y - grab_start.y;

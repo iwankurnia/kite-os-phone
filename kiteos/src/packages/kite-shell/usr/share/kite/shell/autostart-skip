@@ -1,0 +1,31 @@
+# XDG autostart entries the KiteOS Wayland session does not start: helpers of
+# the X11 session (they need an X server or XFCE), or things the shell does
+# itself. One file name per line.
+kite-accent.desktop
+kite-compositor.desktop
+kite-start.desktop
+kite-switcher.desktop
+kite-vivid.desktop
+kite-window-guard.desktop
+picom.desktop
+xfsettingsd.desktop
+xfce4-notifyd.desktop
+xfce4-power-manager.desktop
+xfce4-screensaver.desktop
+xscreensaver.desktop
+light-locker.desktop
+xiccd.desktop
+xfce4-clipman-plugin-autostart.desktop
+pulseaudio.desktop
+# the quick-settings pill shows the network; Settings > Network connects and asks for passwords
+nm-applet.desktop
+# the shell is the polkit agent (kiteshell/polkitagent.py): other desktops'
+# agents would take the session's place first and show their own prompt
+polkit-mate-authentication-agent-1.desktop
+polkit-gnome-authentication-agent-1.desktop
+polkit-ukui-authentication-agent-1.desktop
+lxpolkit.desktop
+lxqt-policykit-agent.desktop
+xfce-polkit.desktop
+# Orca: the shell starts it when the screen reader is on (kiteshell/screenreader.py)
+orca-autostart.desktop

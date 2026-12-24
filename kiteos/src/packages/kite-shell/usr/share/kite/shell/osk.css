@@ -1,0 +1,12 @@
+/* The on-screen keyboard (kiteshell/oskview.py). Names only: the shell's own
+ * (shell.css, and shell-dark.css in dark and mixed mode) decide light or
+ * dark, so the keyboard follows the mode and the accent colour with them. */
+@define-color osk_key @shell_tile;
+@define-color osk_key_special mix(@shell_surface, @theme_fg_color, 0.13);
+@define-color osk_key_down mix(@shell_tile, @shell_accent, 0.40);
+@define-color osk_edge alpha(@theme_fg_color, 0.12);
+/* The strip's tint over its Mica (the wallpaper, frosted): 85 %, as the
+ * status bar's and the taskbar's (owner, 2026-12-13). */
+@define-color osk_glass alpha(@shell_surface, 0.85);
+
+window.kite-osk, window.kite-osk > * { background: transparent; }

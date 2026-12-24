@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Firewall
+Comment=Choose what may connect to this computer
+Keywords=firewall;security;ports;network;block;allow;
+Exec=/usr/lib/kite/firewall/kite-firewall %U
+Icon=kite-firewall
+StartupWMClass=org.kiteos.Firewall
+Categories=System;Security;
+Terminal=false

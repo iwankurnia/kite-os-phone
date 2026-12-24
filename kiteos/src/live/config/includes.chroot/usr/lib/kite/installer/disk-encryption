@@ -1,0 +1,63 @@
+#!/bin/sh
+# Runs inside the newly installed system (the installer's clean-up step,
+# kiteinstall), after the file system tables (/etc/fstab, /etc/crypttab)
+# are written and before that step removes the live packages and then
+# whatever nothing needs any more (apt-get autoremove).
+#
+# Encrypted ("Encrypt" switched on in the installer): /etc/crypttab has an
+# entry. The tools that open it at start-up (cryptsetup, and
+# cryptsetup-initramfs in the start-up image) are marked as installed by
+# hand, so no autoremove ever takes them; and the start-up image is written
+# readable by root only, because it carries the key file that opens the
+# system once GRUB has asked for the passphrase.
+#
+# Not encrypted: both are marked as installed automatically, so the clean-up
+# removes them as it did before KiteOS listed them, and the start-up image
+# stays as small as it was.
+#
+# Nothing here may stop the install: on any trouble it says so and ends well.
+set -u
+ROOT=${KITE_ROOT:-}
+CRYPTTAB=$ROOT/etc/crypttab
+UMASK_CONF=$ROOT/etc/initramfs-tools/conf.d/kite-encryption
+say() { echo "kite disk-encryption: $*"; }
+
+installed() { dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null | grep '^ii' >/dev/null; }
+
+# An entry that is not a comment or a blank line (the installer writes a
+# commented header on every install).
+encrypted() { grep -Eqv '^[[:space:]]*(#|$)' "$CRYPTTAB" 2>/dev/null; }
+
+# The two that are installed, as the positional parameters.
+set --
+for p in cryptsetup cryptsetup-initramfs; do
+    if installed "$p"; then set -- "$@" "$p"; fi
+done
+
+if encrypted; then
+    if [ $# = 0 ]; then
+        say "WARNING: the system is encrypted but cryptsetup is not installed: it may not start"
+    elif apt-mark manual "$@" >/dev/null 2>&1; then
+        say "encrypted: keeping $*"
+    else
+        say "encrypted: could not mark $* as installed by hand"
+    fi
+    if mkdir -p "${UMASK_CONF%/*}" && printf '%s\n' \
+            '# Written by the KiteOS installer: this system is encrypted, and the' \
+            '# start-up image carries the key file that opens it after GRUB asked' \
+            '# for the passphrase, so the image is readable by root only.' \
+            'UMASK=0077' > "$UMASK_CONF"; then
+        say "start-up image readable by root only"
+    else
+        say "could not write $UMASK_CONF"
+    fi
+elif [ $# -gt 0 ]; then
+    if apt-mark auto "$@" >/dev/null 2>&1; then
+        say "not encrypted: $* left to the installer's clean-up"
+    else
+        say "not encrypted: could not mark $* as installed automatically (they stay)"
+    fi
+else
+    say "not encrypted: nothing to do"
+fi
+exit 0

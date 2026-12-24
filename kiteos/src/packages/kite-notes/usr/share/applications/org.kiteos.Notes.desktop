@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Notes
+GenericName=Notebook
+Comment=Write notes with a pen, a finger or the keyboard
+Exec=kite-notes %F
+Icon=kite-notes
+Terminal=false
+Categories=Office;
+Keywords=notes;notebook;handwriting;pen;stylus;ink;pdf;annotate;
+MimeType=application/pdf;
+StartupWMClass=org.kiteos.Notes
+StartupNotify=true

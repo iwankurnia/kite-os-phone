@@ -1,0 +1,7 @@
+[Unit]
+Description=KiteOS Machines: pause or resume for Battery saver
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/kite/machines/kite-machines-power
+TimeoutStartSec=120

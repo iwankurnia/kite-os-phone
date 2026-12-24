@@ -1,0 +1,112 @@
+#!/bin/bash
+# Stand-ins for a fingerprint reader and a face camera, so the password
+# prompts' "finger or face first" can be tried in the rig (no fprintd, no
+# Howdy, no hardware here). Test rig only; never on a real KiteOS.
+#
+#   rig-fakebio install            build and put in place pam_fprintd.so and
+#                                  pam_howdy.so stand-ins (and the pam-configs
+#                                  profiles kite-signin looks for), then switch
+#                                  both on for administrator tasks with the
+#                                  real kite-signin
+#   rig-fakebio finger match|nomatch    what the "reader" answers next
+#   rig-fakebio face match|nomatch      what the "camera" answers next
+#                                  (no answer: it times out, as the real ones)
+#   rig-fakebio only finger|face   switch the other one off again
+#   rig-fakebio remove             switch both off and remove the stand-ins
+#
+# The stand-ins speak to PAM in the real modules' words: pam_fprintd's "Place
+# your right index finger on the fingerprint reader", "Failed to match
+# fingerprint", "Verification timed out" (timeout= from its line, 10 s);
+# Howdy's "Attempting facial authentication", "Unknown face", "Face detection
+# timeout reached" (4 s). They wait in the PAM module, as the real ones do,
+# so the prompt can only stop them by ending the conversation.
+set -eu
+[ "$(id -u)" = 0 ] || exec sudo -n "$0" "$@"
+SEC=/usr/lib/x86_64-linux-gnu/security
+HOWDY=/usr/local/lib/kite-rig/pam_howdy.so
+CTL=/tmp/kite-fakebio
+SIGNIN=/usr/lib/kite/kite-signin
+
+build() {   # build NAME OUT
+    if [ ! -f /usr/include/security/pam_modules.h ]; then
+        apt-get update -qq && apt-get install -y -qq --no-install-recommends libpam0g-dev >/dev/null
+    fi
+    mkdir -p "$(dirname "$2")" /tmp/rig
+    cat > "/tmp/rig/fake-$1.c" <<'EOF'
+#define _GNU_SOURCE
+#include <security/pam_modules.h>
+#include <security/pam_ext.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static int answer(const char *file) {       /* 1 match, 0 no match, -1 nothing yet */
+    char buf[32] = "";
+    FILE *f = fopen(file, "r");
+    if (!f) return -1;
+    if (!fgets(buf, sizeof buf, f)) buf[0] = 0;
+    fclose(f);
+    unlink(file);
+    return strncmp(buf, "match", 5) == 0 ? 1 : 0;
+}
+
+PAM_EXTERN int pam_sm_authenticate(pam_handle_t *pamh, int flags, int argc, const char **argv) {
+    int timeout = TIMEOUT;
+    for (int i = 0; i < argc; i++)
+        if (strncmp(argv[i], "timeout=", 8) == 0) timeout = atoi(argv[i] + 8);
+    unlink(CONTROL);                        /* only an answer given while it waits */
+    pam_info(pamh, "%s", ASK);
+    for (int t = 0; t < timeout * 10; t++) {
+        int a = answer(CONTROL);
+        if (a == 1) return PAM_SUCCESS;
+        if (a == 0) { pam_error(pamh, "%s", NOMATCH); return PAM_AUTH_ERR; }
+        usleep(100000);
+    }
+    pam_error(pamh, "%s", TIMEDOUT);
+    return PAM_AUTHINFO_UNAVAIL;
+}
+
+PAM_EXTERN int pam_sm_setcred(pam_handle_t *pamh, int flags, int argc, const char **argv) {
+    return PAM_SUCCESS;
+}
+EOF
+    case $1 in
+    fingerprint) set -- "$@" -DTIMEOUT=10 -DCONTROL="\"$CTL/fingerprint\"" \
+        -DASK='"Place your right index finger on the fingerprint reader"' \
+        -DNOMATCH='"Failed to match fingerprint"' -DTIMEDOUT='"Verification timed out"' ;;
+    face) set -- "$@" -DTIMEOUT=4 -DCONTROL="\"$CTL/face\"" \
+        -DASK='"Attempting facial authentication"' \
+        -DNOMATCH='"Unknown face"' -DTIMEDOUT='"Face detection timeout reached"' ;;
+    esac
+    name=$1 out=$2; shift 2
+    gcc -shared -fPIC -O2 "$@" -o "$out" "/tmp/rig/fake-$name.c" -lpam
+}
+
+case ${1:-} in
+install)
+    build fingerprint "$SEC/pam_fprintd.so"
+    build face "$HOWDY"
+    mkdir -p "$CTL"; chmod 755 "$CTL"
+    printf 'Name: Fingerprint authentication (rig stand-in)\nDefault: no\nPriority: 260\nAuth-Type: Primary\nAuth:\n\t[success=end default=ignore]\tpam_fprintd.so max-tries=1 timeout=10\n' \
+        > /usr/share/pam-configs/fprintd
+    printf 'Name: Howdy (rig stand-in)\nDefault: no\nPriority: 512\nAuth-Type: Primary\nAuth:\n\t[success=end default=ignore]\t%s\n' "$HOWDY" \
+        > /usr/share/pam-configs/howdy
+    "$SIGNIN" fingerprint admin on
+    "$SIGNIN" face admin on
+    "$SIGNIN" | grep admin ;;
+finger|fingerprint|face)
+    m=$1; [ "$m" = finger ] && m=fingerprint
+    case ${2:-} in match|nomatch) ;; *) echo "say match or nomatch" >&2; exit 2 ;; esac
+    mkdir -p "$CTL"; echo "$2" > "$CTL/$m" ;;
+only)
+    case ${2:-} in finger|fingerprint) "$SIGNIN" face admin off ;; face) "$SIGNIN" fingerprint admin off ;;
+        *) echo "say finger or face" >&2; exit 2 ;; esac
+    "$SIGNIN" | grep admin ;;
+remove)
+    "$SIGNIN" fingerprint all off 2>/dev/null || true
+    "$SIGNIN" face all off 2>/dev/null || true
+    rm -f "$SEC/pam_fprintd.so" "$HOWDY" /usr/share/pam-configs/fprintd /usr/share/pam-configs/howdy
+    rm -rf "$CTL" ;;
+*) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

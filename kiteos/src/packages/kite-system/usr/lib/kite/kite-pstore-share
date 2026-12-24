@@ -1,0 +1,16 @@
+#!/bin/sh
+# KiteOS: make the crash records that systemd-pstore archived readable by
+# administrators' accounts (group sudo), for Settings > Troubleshoot >
+# Report a problem. Run by systemd-pstore.service after it archived new
+# records (systemd-pstore.service.d/60-kite.conf) and once by kite-system's
+# postinst for records already there. Files only (never through a link),
+# read for the group, nothing for others; folders stay as systemd made them
+# (0755). Never fails.
+#   kite-pstore-share [FOLDER]     (default /var/lib/systemd/pstore)
+# KITE_PSTORE_GROUP: another group (for the tests).
+dir=${1:-/var/lib/systemd/pstore}
+group=${KITE_PSTORE_GROUP:-sudo}
+[ -d "$dir" ] || exit 0
+getent group "$group" >/dev/null 2>&1 || exit 0
+find "$dir" -mindepth 1 -type f -exec chgrp "$group" {} + -exec chmod 0640 {} + 2>/dev/null
+exit 0

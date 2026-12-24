@@ -1,0 +1,18 @@
+# KiteOS speaker enhancement: a PipeWire filter in front of a laptop's or
+# tablet's built-in speaker (see /usr/lib/kite/shell/kite-speaker). Starts
+# with PipeWire and ends with it; on a computer without a built-in speaker,
+# or when switched off in Settings > Sound, it exits at once and costs
+# nothing.
+[Unit]
+Description=KiteOS speaker enhancement
+After=pipewire.service wireplumber.service pipewire-pulse.service
+BindsTo=pipewire.service
+ConditionUser=!_greetd
+
+[Service]
+ExecStart=/usr/lib/kite/shell/kite-speaker run
+Restart=on-failure
+RestartSec=5
+
+# Started through the pipewire.service.wants link this package ships, so
+# there is nothing to enable (and nothing for "disable" to undo).

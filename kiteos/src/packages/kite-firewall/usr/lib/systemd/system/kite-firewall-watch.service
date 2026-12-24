@@ -1,0 +1,19 @@
+# KiteOS Firewall: note what is blocked (kite-firewall-watch). Not enabled
+# on its own: kite-firewall-helper starts it while the firewall is on and
+# stops it when it is turned off. It sleeps until the kernel logs a line.
+[Unit]
+Description=KiteOS Firewall blocked-connection watcher
+After=kite-firewall.service
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/kite/firewall/kite-firewall-watch
+Restart=on-failure
+RestartSec=5
+Nice=10
+CapabilityBoundingSet=CAP_SYSLOG CAP_SYS_PTRACE CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/run/kite/firewall
+PrivateTmp=yes

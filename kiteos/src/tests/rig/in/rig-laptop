@@ -1,0 +1,298 @@
+#!/bin/bash
+# Make the rig look like a laptop, by stand-ins (rig only, never on a real
+# computer). Run as root in a rig container, then (re)start the session:
+#
+#   rig-laptop          start the stand-ins (stops any old ones first, so
+#                       running it twice is fine), then `rig-session kite`
+#   rig-laptop stop     remove them all again
+#   rig-laptop status   what is running
+#
+# What the session then sees:
+#   NetworkManager  python3-dbusmock on the system bus: one Wi-Fi device,
+#                   connected to "Home" (80 %), "Corner Cafe" (open) and
+#                   "Neighbour-5G" (secured) in range
+#   UPower          dbusmock: a laptop battery at 76 %, discharging, about
+#                   4 h 12 min left, on battery, mains adapter unplugged
+#   BlueZ           dbusmock: adapter hci0 powered on, paired "Headphones"
+#   Sound           PipeWire + WirePlumber + pipewire-pulse for user kite,
+#                   a null sink "Speakers" at 60 %, a null "Microphone"
+#   Backlight       a fake /sys/class/backlight and power_supply under
+#                   $STATE/sys (KITE_BACKLIGHT_DIR, KITE_SYS)
+#   Power mode      /run/kite/power = saving; a stand-in kite-power (KITE_POWER)
+#                   that only writes the mode, polkit lets kite run it
+# The variables go to /etc/kite-rig/laptop.env, which rig-session reads.
+set -u
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+
+STATE=/run/kite-rig-laptop
+ENVFILE=/etc/kite-rig/laptop.env
+BUSCONF=/etc/dbus-1/system.d/kite-rig-laptop.conf
+POLKIT=/etc/polkit-1/rules.d/49-kite-rig-laptop.rules
+STANDIN=/usr/local/lib/kite-rig/kite-power
+RUNTIME=/run/user/1000
+MOCKS="networkmanager upower bluez5"
+
+as_kite() {
+    sudo -u kite -H env -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR=$RUNTIME PATH=/usr/bin:/bin "$@"
+}
+
+reload_bus() {
+    dbus-send --system --type=method_call --dest=org.freedesktop.DBus / \
+        org.freedesktop.DBus.ReloadConfig 2>/dev/null || true
+}
+
+has_owner() {
+    dbus-send --system --print-reply --dest=org.freedesktop.DBus / \
+        org.freedesktop.DBus.NameHasOwner "string:$1" 2>/dev/null | grep -q 'boolean true'
+}
+
+# (pgrep -r R,S,D: the container's PID 1 reaps nothing, so stopped stand-ins
+# stay behind as zombies; those do not count as running.)
+stop_all() {
+    pkill -f 'python3 -m dbusmock --system' 2>/dev/null
+    pkill -u kite -x 'pipewire-pulse|wireplumber|pipewire' 2>/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        pgrep -r R,S,D -f 'python3 -m dbusmock --system' >/dev/null || pgrep -r R,S,D -u kite -x 'pipewire|wireplumber' >/dev/null || break
+        sleep 0.2
+    done
+    pkill -9 -f 'python3 -m dbusmock --system' 2>/dev/null
+    pkill -9 -u kite -x 'pipewire-pulse|wireplumber|pipewire' 2>/dev/null
+    rm -f "$ENVFILE" "$BUSCONF" "$POLKIT" "$STANDIN"
+    rmdir /etc/kite-rig /usr/local/lib/kite-rig 2>/dev/null
+    rm -f /run/kite/power /run/kite/power-saver /run/kite/power-balanced /run/kite/power-full
+    rm -rf "$STATE" /home/kite/.local/state/wireplumber
+    rm -rf "$RUNTIME"/pipewire-0 "$RUNTIME"/pipewire-0.lock "$RUNTIME"/pipewire-0-manager \
+           "$RUNTIME"/pipewire-0-manager.lock "$RUNTIME"/pulse
+    reload_bus
+}
+
+status() {
+    for t in $MOCKS; do
+        printf '%-15s %s\n' "$t" "$(pgrep -r R,S,D -f "dbusmock --system --template $t" >/dev/null && echo running || echo -)"
+    done
+    for p in pipewire wireplumber pipewire-pulse; do
+        printf '%-15s %s\n' "$p" "$(pgrep -r R,S,D -u kite -x "$p" >/dev/null && echo running || echo -)"
+    done
+    [ -r "$ENVFILE" ] && sed 's/^/env            /' "$ENVFILE"
+    printf '%-15s %s\n' "power mode" "$(cat /run/kite/power 2>/dev/null || echo -)"
+}
+
+case ${1:-start} in
+    stop) stop_all; echo "laptop stand-ins removed"; exit 0 ;;
+    status) status; exit 0 ;;
+    start) ;;
+    *) sed -n '2,24p' "$0"; exit 2 ;;
+esac
+
+stop_all
+mkdir -p "$STATE" /etc/kite-rig /usr/local/lib/kite-rig /run/kite /run/dbus
+
+# The system bus must answer (after a restart of Docker the container keeps
+# a dead socket from before, and the entry script may be an older copy).
+if ! dbus-send --system --print-reply --dest=org.freedesktop.DBus / \
+        org.freedesktop.DBus.GetId >/dev/null 2>&1; then
+    rm -f /run/dbus/pid /run/dbus/system_bus_socket
+    dbus-daemon --system --fork 2>/dev/null || true
+fi
+
+# ---- system bus: let root own the three names, everyone talk to them -------
+cat > "$BUSCONF" <<'EOF'
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<!-- rig-laptop stand-ins (test rig only; removed by `rig-laptop stop`) -->
+<busconfig>
+  <policy user="root">
+    <allow own="org.freedesktop.NetworkManager"/>
+    <allow own="org.freedesktop.UPower"/>
+    <allow own="org.bluez"/>
+  </policy>
+  <policy context="default">
+    <allow send_destination="org.freedesktop.NetworkManager"/>
+    <allow send_destination="org.freedesktop.UPower"/>
+    <allow send_destination="org.bluez"/>
+  </policy>
+</busconfig>
+EOF
+reload_bus
+
+# The real upowerd (started by D-Bus activation) holds the UPower name and
+# knows no battery: stop it and take the name before anything wakes it again.
+start_mock() {   # TEMPLATE BUS-NAME PARAMETERS
+    for _ in 1 2 3 4 5; do
+        [ "$2" = org.freedesktop.UPower ] && pkill -x upowerd 2>/dev/null
+        setsid python3 -m dbusmock --system --template "$1" -p "$3" \
+            >"$STATE/$1.log" 2>&1 </dev/null &
+        for _ in $(seq 25); do
+            has_owner "$2" && pgrep -r R,S,D -f "dbusmock --system --template $1" >/dev/null && return 0
+            pgrep -r R,S,D -f "dbusmock --system --template $1" >/dev/null || break
+            sleep 0.2
+        done
+        pkill -f "dbusmock --system --template $1" 2>/dev/null
+        sleep 0.3
+    done
+    echo "rig-laptop: could not start the $1 stand-in; see $STATE/$1.log" >&2
+    return 1
+}
+start_mock networkmanager org.freedesktop.NetworkManager \
+    '{"Version": "1.52.1", "State": 70, "Connectivity": 4}' || exit 1
+start_mock upower org.freedesktop.UPower '{"DaemonVersion": "1.90.9", "OnBattery": true}' || exit 1
+start_mock bluez5 org.bluez '{}' || exit 1
+
+# ---- fill the stand-ins ---------------------------------------------------
+python3 - <<'PY' || { echo "rig-laptop: filling the stand-ins failed" >&2; exit 1; }
+import dbus
+
+bus = dbus.SystemBus()
+MOCK = "org.freedesktop.DBus.Mock"
+
+
+def mock(name, path, iface=MOCK):
+    return dbus.Interface(bus.get_object(name, path), iface)
+
+
+def put(name, path, iface, props):
+    """Set properties on a mock object, adding those it does not have yet."""
+    obj = mock(name, path)
+    for key, value in props.items():
+        try:
+            obj.UpdateProperties(iface, {key: value})
+        except dbus.exceptions.DBusException:
+            obj.AddProperty(iface, key, value)
+
+
+# NetworkManager: a Wi-Fi card connected to "Home", two more networks in range.
+NM = "org.freedesktop.NetworkManager"
+WIRELESS = NM + ".Device.Wireless"
+PSK = 0x100                                  # NM_802_11_AP_SEC_KEY_MGMT_PSK
+nm = mock(NM, "/org/freedesktop")
+dev = nm.AddWiFiDevice("wlp1s0", "wlp1s0", 100)
+home = nm.AddAccessPoint(dev, "home", "Home", "A4:2B:B0:10:20:30", 2, 5180, 866000, 80, PSK)
+nm.AddAccessPoint(dev, "cafe", "Corner Cafe", "A4:2B:B0:10:20:31", 2, 2437, 144000, 55, 0)
+nm.AddAccessPoint(dev, "neighbour", "Neighbour-5G", "A4:2B:B0:10:20:32", 2, 5500, 433000, 30, PSK)
+conn = nm.AddWiFiConnection(dev, "home", "Home", "wpa-psk")
+active = nm.AddActiveConnection([dev], conn, home, "home", 2)       # ACTIVATED
+put(NM, dev, WIRELESS, {"ActiveAccessPoint": dbus.ObjectPath(home)})
+ip4 = "/org/freedesktop/NetworkManager/IP4Config/1"
+nm.AddObject(ip4, NM + ".IP4Config", {
+    "AddressData": dbus.Array([{"address": "192.168.1.42", "prefix": dbus.UInt32(24)}], signature="a{sv}"),
+    "Addresses": dbus.Array([dbus.Array([dbus.UInt32(0x2a01a8c0), dbus.UInt32(24), dbus.UInt32(0x0101a8c0)],
+                                        signature="u")], signature="au"),
+    "Gateway": "192.168.1.1",
+    "NameserverData": dbus.Array([{"address": "192.168.1.1"}], signature="a{sv}"),
+    "Nameservers": dbus.Array([dbus.UInt32(0x0101a8c0)], signature="u"),
+    "Domains": dbus.Array([], signature="s"), "Searches": dbus.Array([], signature="s"),
+    "RouteData": dbus.Array([], signature="a{sv}")}, dbus.Array([], signature="(ssss)"))
+put(NM, dev, NM + ".Device", {"Ip4Config": dbus.ObjectPath(ip4)})
+put(NM, active, NM + ".Connection.Active", {"Ip4Config": dbus.ObjectPath(ip4)})
+put(NM, "/org/freedesktop/NetworkManager", NM, {
+    "PrimaryConnection": dbus.ObjectPath(active), "PrimaryConnectionType": "802-11-wireless",
+    "ActivatingConnection": dbus.ObjectPath("/"), "Metered": dbus.UInt32(4),     # GUESS_NO
+    "ConnectivityCheckAvailable": True, "ConnectivityCheckEnabled": True})
+nm.SetGlobalConnectionState(70)                                     # CONNECTED_GLOBAL
+nm.SetConnectivity(4)                                               # FULL
+
+# UPower: 76 %, discharging, 38 of 50 Wh at 9 W (about 4 h 12 min), unplugged.
+UP = "org.freedesktop.UPower"
+DEVICE = UP + ".Device"
+LEFT = 15120
+up = mock(UP, "/org/freedesktop/UPower")
+ac = up.AddAC("line_power_AC", "Mains")
+put(UP, ac, DEVICE, {"Online": False, "Type": dbus.UInt32(1), "NativePath": "AC"})
+bat = up.AddDischargingBattery("battery_BAT0", "Laptop battery", 76.0, LEFT)
+put(UP, bat, DEVICE, {
+    "NativePath": "BAT0", "Vendor": "KiteOS rig", "Energy": 38.0, "EnergyFull": 50.0,
+    "EnergyFullDesign": 56.0, "EnergyRate": 9.0, "Voltage": 11.4, "Capacity": 89.3,
+    "Technology": dbus.UInt32(1), "IsRechargeable": True, "IconName": "battery-good-symbolic",
+    "WarningLevel": dbus.UInt32(1), "Online": False})
+up.SetupDisplayDevice(2, 2, 76.0, 38.0, 50.0, 9.0, LEFT, 0, True, "battery-good-symbolic", 1)
+
+# BlueZ: adapter on, a pair of headphones paired (not connected).
+bz = mock("org.bluez", "/", "org.bluez.Mock")
+adapter = bz.AddAdapter("hci0", "kite-laptop")
+put("org.bluez", adapter, "org.bluez.Adapter1", {"Powered": True})
+phones = bz.AddDevice("hci0", "40:ED:98:1A:2B:3C", "Headphones")
+bz.PairDevice("hci0", "40:ED:98:1A:2B:3C")
+put("org.bluez", phones, "org.bluez.Device1", {
+    "Icon": "audio-headphones", "Class": dbus.UInt32(0x240418), "Trusted": True})
+PY
+
+# ---- fake sysfs: everything links to /sys except backlight and power_supply --
+FAKE=$STATE/sys
+mkdir -p "$FAKE/class"
+for e in /sys/*; do [ "${e##*/}" = class ] || ln -s "$e" "$FAKE/${e##*/}"; done
+for e in /sys/class/*; do
+    case ${e##*/} in backlight|power_supply) ;; *) ln -s "$e" "$FAKE/class/${e##*/}" ;; esac
+done
+bl=$FAKE/class/backlight/intel_backlight
+mkdir -p "$bl"
+echo 19200 > "$bl/max_brightness"; echo 13440 > "$bl/brightness"   # 70 %
+echo raw > "$bl/type"; echo 13440 > "$bl/actual_brightness"
+chown -R kite:kite "$FAKE/class/backlight"
+ps=$FAKE/class/power_supply
+mkdir -p "$ps/BAT0" "$ps/AC"
+printf '%s\n' Battery > "$ps/BAT0/type"; echo 76 > "$ps/BAT0/capacity"
+echo Discharging > "$ps/BAT0/status"; echo 1 > "$ps/BAT0/present"
+echo Mains > "$ps/AC/type"; echo 0 > "$ps/AC/online"
+
+# ---- power mode and a stand-in kite-power ------------------------------------
+echo saving > /run/kite/power
+cat > "$STANDIN" <<'EOF'
+#!/bin/bash
+# Stand-in kite-power for the rig (rig-laptop): switching only writes the
+# mode; every other question goes to the real kite-power.
+case ${1:-} in
+    saver|balanced|full)
+        mode=$1; [ "$mode" = saver ] && mode=saving
+        rm -f /run/kite/power-saver /run/kite/power-balanced /run/kite/power-full
+        : > "/run/kite/power-$1"
+        echo "$mode" > /run/kite/power.new && mv /run/kite/power.new /run/kite/power ;;
+    *) exec /usr/sbin/kite-power "$@" ;;
+esac
+EOF
+chmod 755 "$STANDIN"
+mkdir -p "$(dirname "$POLKIT")"
+cat > "$POLKIT" <<EOF
+// rig-laptop (test rig only): user kite may run the stand-in kite-power.
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.policykit.exec" && subject.user == "kite" &&
+        action.lookup("program") == "$STANDIN")
+        return polkit.Result.YES;
+});
+EOF
+
+cat > "$ENVFILE" <<EOF
+# Written by rig-laptop (removed by \`rig-laptop stop\`); read by rig-session.
+KITE_BACKLIGHT_DIR=$FAKE/class/backlight
+KITE_SYS=$FAKE
+KITE_POWER=$STANDIN
+EOF
+chmod 644 "$ENVFILE"
+
+# ---- sound: PipeWire for user kite, outside the desktop session -------------
+# It lives on when rig-session restarts the desktop (pactl reaches it through
+# $XDG_RUNTIME_DIR/pulse/native); it has no session bus of its own.
+mkdir -p "$RUNTIME"; chown kite:kite "$RUNTIME"; chmod 700 "$RUNTIME"
+as_kite setsid -f pipewire >"$STATE/pipewire.log" 2>&1 </dev/null
+sleep 0.5
+as_kite setsid -f wireplumber >"$STATE/wireplumber.log" 2>&1 </dev/null
+as_kite setsid -f pipewire-pulse >"$STATE/pipewire-pulse.log" 2>&1 </dev/null
+for _ in $(seq 40); do as_kite pactl info >/dev/null 2>&1 && break; sleep 0.25; done
+as_kite pactl load-module module-null-sink sink_name=speakers \
+    'sink_properties=device.description=Speakers' >/dev/null
+as_kite pactl load-module module-null-sink media.class=Audio/Source/Virtual sink_name=microphone \
+    'sink_properties=device.description=Microphone' >/dev/null
+for _ in $(seq 20); do as_kite pactl list short sinks 2>/dev/null | grep -q speakers && break; sleep 0.25; done
+# A null node ignores volume and mute until it has run once: play and record
+# a second of silence first.
+as_kite timeout 1.5 paplay --raw --format=s16le --rate=48000 --channels=2 -d speakers /dev/zero 2>/dev/null
+as_kite timeout 1.5 parec --raw -d microphone >/dev/null 2>&1
+as_kite pactl set-default-sink speakers
+as_kite pactl set-default-source microphone 2>/dev/null
+as_kite pactl set-sink-volume speakers 60%
+as_kite pactl set-sink-mute speakers 0
+as_kite pactl set-source-mute microphone 0 2>/dev/null
+as_kite pactl get-sink-volume speakers | grep -q ' 60% ' ||
+    echo "rig-laptop: the Speakers volume did not take (see $STATE/pipewire*.log)" >&2
+
+status
+echo "now (re)start the desktop: rig-session kite"

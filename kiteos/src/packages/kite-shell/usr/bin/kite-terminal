@@ -1,0 +1,4 @@
+#!/bin/sh
+# the session's own Wayfire's (kite-session): not for one started in a terminal
+unset _WAYFIRE_SOCKET
+exec /usr/lib/kite/apps/kite-terminal "$@"

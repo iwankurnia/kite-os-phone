@@ -1,0 +1,27 @@
+Description: A plugin's grab that has ended does not stay the pointer's focus while a pen is near
+ A plugin that takes all input (move, resize, a window switcher) becomes the
+ pointer's focus, also while the pointer is switched off because a pen or a
+ tablet's puck is near. When its grab ended nothing took the focus away again,
+ so the plugin's node went on getting motion events, also when the plugin's
+ screen had been unplugged or the plugin unloaded: a use after free. Now a
+ focus that has left the scene is dropped, as a grabbed one always was.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-23
+
+--- a/src/core/seat/pointer.cpp
++++ b/src/core/seat/pointer.cpp
+@@ -27,6 +27,13 @@
+         if (grabbed_node && !is_grabbed_node_alive(grabbed_node))
+         {
+             grab_surface(nullptr);
++        }
++
++        if (!focus_enabled() && cursor_focus && !is_grabbed_node_alive(cursor_focus))
++        {
++            /* A plugin's grab has ended. With the pointer switched off nothing else takes the focus from its node,
++             * which would get motion events for ever, also after the plugin is gone. */
++            update_cursor_focus(nullptr);
+         }
+ 
+         update_cursor_position(get_current_time());

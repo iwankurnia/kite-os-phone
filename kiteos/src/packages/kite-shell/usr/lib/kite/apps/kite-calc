@@ -1,0 +1,347 @@
+#!/usr/bin/python3
+"""KiteOS Calculator: type or click, the answer shows as you go.
+
+    kite-calc [EXPRESSION]
+"""
+import os
+import sys
+import warnings
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+
+from kiteapps import calcparse, common  # noqa: E402
+
+APP_ID = "org.kiteos.Calculator"
+HISTORY_MAX = 50
+# A small window (kiteui.SMALLEST, 360 x 400 with the title bar): the keys may
+# give way down to KEY_MIN px tall (apps.css asks for 52; their label stays
+# centred, so no padding is needed above and below it) and stay big enough for
+# a finger; the display line to DISPLAY_MIN. With room, both are as before.
+KEY_MIN = 32
+DISPLAY_MIN = 40
+DISPLAY_HEIGHT = 52             # apps.css: entry.kite-calc-entry
+SMALL_CSS = (b"button.kite-key { min-height: %dpx; padding-top: 0; padding-bottom: 0; }"   # + 1 px borders
+             b"entry.kite-calc-entry { min-height: %dpx; }" % (KEY_MIN - 2, DISPLAY_MIN))
+
+# (label, kind, text to insert or action name)
+KEYS = [
+    [("C", "fn", "clear"), ("⌫", "fn", "back"), ("(", "fn", "("), (")", "fn", ")")],
+    [("√", "fn", "√("), ("^", "fn", "^"), ("%", "fn", "%"), ("÷", "op", "÷")],
+    [("7", "num", "7"), ("8", "num", "8"), ("9", "num", "9"), ("×", "op", "×")],
+    [("4", "num", "4"), ("5", "num", "5"), ("6", "num", "6"), ("−", "op", "−")],
+    [("1", "num", "1"), ("2", "num", "2"), ("3", "num", "3"), ("+", "op", "+")],
+    [("ans", "fn", "ans"), ("0", "num", "0"), (".", "num", "."), ("=", "equals", "equals")],
+]
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print("usage: kite-calc [EXPRESSION]\n\nKiteOS Calculator. An EXPRESSION is put on the display.")
+        return 0
+
+    app = make_app()
+    from gi.repository import GLib
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, lambda: (app.quit(), False)[1])
+    return app.run(argv)
+
+
+def make_app():
+    """The Gtk.Application, not registered or run yet: main() runs it on its
+    own, kite-apphost registers it beside the other KiteOS apps."""
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, Gio, GLib, Gtk, Pango
+
+    common.use_toolkit()
+    import kiteui
+
+    kiteui.init("kite-calc", extra_css=common.APPS_CSS)
+    GLib.set_application_name("Calculator")
+    Gtk.Window.set_default_icon_name("kite-calc")
+
+    small = Gtk.CssProvider()
+    small.load_from_data(SMALL_CSS)
+
+    def smaller(widget):
+        widget.get_style_context().add_provider(small, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        return widget
+
+    class Display(Gtk.Entry):
+        """The display line: DISPLAY_HEIGHT tall where there is room, down to
+        DISPLAY_MIN in a small window."""
+
+        def do_get_preferred_height(self):
+            smallest, natural = Gtk.Entry.do_get_preferred_height(self)
+            return smallest, max(natural, DISPLAY_HEIGHT)
+
+        def do_get_preferred_height_for_width(self, width):
+            smallest, natural = Gtk.Entry.do_get_preferred_height_for_width(self, width)
+            return smallest, max(natural, DISPLAY_HEIGHT)
+
+    class Calc(kiteui.Window):
+        def __init__(self, app):
+            super().__init__(application=app, title="Calculator", default_size=(340, 560))
+            self.set_resizable(True)
+            self.set_icon_name("kite-calc")
+            self.ans = None
+            self.history = []
+            self.busy = False
+            self.last_value = None
+
+            outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            outer.set_border_width(14)
+
+            # display card: expression on top, live answer under it
+            display = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            self.entry = smaller(Display())
+            kiteui.add_class(self.entry, "kite-calc-entry")
+            self.entry.set_alignment(1.0)
+            self.entry.set_has_frame(False)
+            self.entry.set_placeholder_text("0")
+            self.entry.set_max_length(200)
+            self.entry.connect("changed", self.on_changed)
+            self.entry.connect("key-press-event", self.on_key)
+            self.entry.connect("size-allocate", lambda *_: self.fit_text())
+            self.preview = kiteui.label("", "kite-calc-preview", xalign=1.0)
+            self.preview.set_ellipsize(Pango.EllipsizeMode.START)
+            display.pack_start(self.entry, False, False, 0)
+            display.pack_start(self.preview, False, False, 0)
+            card = kiteui.card_box(display, padding=10)
+            outer.pack_start(card, False, False, 0)
+
+            grid = Gtk.Grid(row_spacing=8, column_spacing=8, row_homogeneous=True, column_homogeneous=True)
+            for r, row in enumerate(KEYS):
+                for c, (text, kind, value) in enumerate(row):
+                    b = Gtk.Button(label=text)
+                    kiteui.add_class(b, "kite-key", "kite-key-" + kind)
+                    b.set_can_focus(False)
+                    smaller(b)
+                    b.connect("clicked", self.on_key_click, kind, value)
+                    grid.attach(b, c, r, 1, 1)
+            outer.pack_start(grid, True, True, 0)
+            self.add(outer)
+
+            # header: history on the left edge, copy on the right edge (lone round buttons)
+            self.hist_button = Gtk.MenuButton()
+            self.hist_button.add(kiteui.icon_image("document-open-recent-symbolic"))
+            kiteui.add_class(self.hist_button, "kite-round", "flat")
+            self.hist_button.set_tooltip_text("History")
+            self.hist_pop = Gtk.Popover()
+            kiteui.add_class(self.hist_pop, "kite-menu")
+            self.hist_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            self.hist_box.set_border_width(10)
+            self.hist_pop.add(self.hist_box)
+            self.hist_button.set_popover(self.hist_pop)
+            self.hist_pop.connect("show", lambda *_: self.fill_history())
+            self.header.pack_start(self.hist_button)
+            self.copy_button = kiteui.round_button("edit-copy-symbolic", "Copy the result (Ctrl+Shift+C)")
+            self.copy_button.connect("clicked", lambda *_: self.copy())
+            self.copy_button.set_sensitive(False)
+            self.header.pack_end(self.copy_button)
+
+            for name, func in (("copy", self.copy), ("clear", self.clear)):
+                a = Gio.SimpleAction.new(name, None)
+                a.connect("activate", lambda _a, _p, f=func: f())
+                self.add_action(a)
+            self.entry.grab_focus()
+
+        # ---- input ----
+        def on_key(self, _w, event):
+            if event.keyval == Gdk.KEY_Escape:
+                self.clear()
+                return True
+            if event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+                self.equals()
+                return True
+            return False
+
+        def on_key_click(self, _b, kind, value):
+            if kind == "equals":
+                self.equals()
+            elif value == "clear":
+                self.clear()
+            elif value == "back":
+                pos = self.entry.get_position()
+                if self.entry.get_selection_bounds():
+                    a, b = self.entry.get_selection_bounds()
+                    self.entry.delete_text(a, b)
+                elif pos > 0:
+                    self.entry.delete_text(pos - 1, pos)
+            else:
+                self.type_text(value)
+            self.entry.grab_focus_without_selecting()
+
+        def type_text(self, text):
+            if self.entry.get_selection_bounds():
+                a, b = self.entry.get_selection_bounds()
+                self.entry.delete_text(a, b)
+            pos = self.entry.get_position()
+            self.entry.insert_text(text, pos)
+            self.entry.set_position(pos + len(text))
+
+        def on_changed(self, _entry):
+            if self.busy:
+                return
+            text = self.entry.get_text()
+            pretty = text.replace("*", "×").replace("/", "÷")
+            if pretty != text:
+                self.busy = True
+                pos = self.entry.get_position()
+                self.entry.set_text(pretty)
+                self.entry.set_position(pos)
+                self.busy = False
+            self.update_preview(pretty)
+            self.fit_text()
+
+        SIZES = ("", "kite-calc-s1", "kite-calc-s2", "kite-calc-s3")
+
+        def fit_text(self):
+            """A long number gets smaller type, step by step down to about 60 %,
+            before it has to scroll (A4-20), as Windows' Calculator does."""
+            ctx = self.entry.get_style_context()
+            room = self.entry.get_allocated_width() - 12
+            if room <= 0:
+                return
+            text = self.entry.get_text() or "0"
+            layout = self.entry.create_pango_layout(text)
+            desc = self.entry.get_pango_context().get_font_description().copy()
+            chosen = self.SIZES[-1]
+            fits = False
+            for size, points in zip(self.SIZES, (24, 20, 17, 14.5)):   # apps.css
+                desc.set_size(int(points * Pango.SCALE))
+                layout.set_font_description(desc)
+                if layout.get_pixel_size()[0] <= room:
+                    chosen = size
+                    fits = True
+                    break
+            # still too long at the smallest size: it scrolls, the whole of it in a tooltip
+            self.entry.set_tooltip_text(None if fits else text)
+            ctx = self.entry.get_style_context()
+            for other in self.SIZES[1:]:
+                if other != chosen:
+                    ctx.remove_class(other)
+            if chosen and not ctx.has_class(chosen):
+                ctx.add_class(chosen)
+
+        def update_preview(self, text, final_error=None):
+            self.preview.get_style_context().remove_class("error")
+            self.last_value = None
+            if final_error:
+                self.preview.set_text(final_error)
+                self.preview.get_style_context().add_class("error")
+            elif not text.strip():
+                self.preview.set_text("")
+            else:
+                try:
+                    value = calcparse.evaluate(text, ans=self.ans, lenient=True)
+                    self.last_value = calcparse.format_number(value)
+                    self.preview.set_text("= " + self.last_value if self._is_sum(text) else self.last_value)
+                except calcparse.CalcError:
+                    self.preview.set_text("")
+            self.copy_button.set_sensitive(self.last_value is not None)
+
+        @staticmethod
+        def _is_sum(text):
+            """False when the text is just a number (then no '= ' in front)."""
+            try:
+                float(text.replace(" ", ""))
+                return False
+            except ValueError:
+                return True
+
+        # ---- actions ----
+        def equals(self):
+            text = self.entry.get_text()
+            if not text.strip():
+                return
+            try:
+                value = calcparse.evaluate(text, ans=self.ans, lenient=True)
+            except calcparse.CalcError as e:
+                self.update_preview(text, final_error=str(e))
+                return
+            result = calcparse.format_number(value)
+            self.ans = value
+            self.history.insert(0, (text, result))
+            del self.history[HISTORY_MAX:]
+            self.busy = True
+            self.entry.set_text(result)
+            self.busy = False
+            self.entry.set_position(-1)
+            self.update_preview(result)
+            # After "=": the sum, small, above; the answer, big, once (A4-20)
+            self.preview.set_text(text.strip() + " =" if text.strip() != result else "")
+            self.last_value = result
+            self.copy_button.set_sensitive(True)
+            self.fit_text()
+
+        def clear(self):
+            self.entry.set_text("")
+            self.preview.set_text("")
+            self.entry.grab_focus()
+
+        def copy(self):
+            text = self.last_value or self.entry.get_text()
+            if text:
+                Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(text, -1)
+                self.preview.set_text("Copied %s" % text)
+
+        def fill_history(self):
+            for child in self.hist_box.get_children():
+                self.hist_box.remove(child)
+            if not self.history:
+                empty = kiteui.label("Nothing yet. Answers you work out are kept here.", "kite-muted", wrap=True)
+                empty.set_size_request(240, -1)
+                self.hist_box.pack_start(empty, False, False, 0)
+            else:
+                scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+                # up to 340 px of answers, less in a small window (a popover
+                # stays inside its window): the rest scrolls
+                room = self.get_child().get_allocated_height() - 110
+                scroll.set_min_content_height(max(120, min(340, room, 60 * len(self.history) + 2)))
+                scroll.set_min_content_width(300)
+                card = kiteui.Card()
+                for expr, result in self.history:
+                    row = kiteui.Row("= " + result, expr, on_activate=lambda r=result: self.use_history(r))
+                    card.add_row(row)
+                scroll.add(card)
+                self.hist_box.pack_start(scroll, True, True, 0)
+                clear = kiteui.pill_button("Clear history", flat=True, compact=True)
+                clear.connect("clicked", self.clear_history)
+                self.hist_box.pack_start(clear, False, False, 0)
+            self.hist_box.show_all()
+
+        def use_history(self, result):
+            self.hist_pop.popdown()
+            self.type_text(result)
+            self.entry.grab_focus_without_selecting()
+
+        def clear_history(self, *_):
+            self.history = []
+            self.hist_pop.popdown()
+
+    class App(kiteui.Application):
+        def __init__(self):
+            super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+
+        def do_startup(self):
+            Gtk.Application.do_startup(self)
+            self.set_accels_for_action("win.copy", ["<Primary><Shift>c"])
+
+        def do_command_line(self, cl):
+            win = self.get_active_window() or Calc(self)
+            args = [a for a in cl.get_arguments()[1:] if not a.startswith("-")]
+            if args:
+                win.entry.set_text(" ".join(args))
+                win.entry.set_position(-1)
+            win.show_all()
+            win.present()
+            return 0
+
+    return App()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

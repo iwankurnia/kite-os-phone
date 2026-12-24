@@ -1,0 +1,25 @@
+#!/usr/bin/python3
+"""KiteOS Settings.
+
+  kite-settings [PAGE]     open Settings (on PAGE: network, vpn, bluetooth,
+                           printers, display, graphics, sound,
+                           notifications, appearance, accessibility, battery, storage, keyboard,
+                           touchpad, datetime, region, users,
+                           signin, apps, search, backup, drivers, firmware, troubleshoot,
+                           about)
+  kite-settings --list     the page ids
+  kite-settings --help
+
+One window, one page per subject; the code is the package `kitesettings`
+beside this file (app.py is the window, pages/NAME.py the pages).
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, os.environ.get("KITE_UI_LIB", "/usr/lib/kite/ui"))
+
+from kitesettings.app import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

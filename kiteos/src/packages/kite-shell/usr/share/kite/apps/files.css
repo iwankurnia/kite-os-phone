@@ -1,0 +1,216 @@
+/* KiteOS Files: what the shared kite-ui.css does not cover. Colours come
+ * from the theme only (accent = @theme_selected_bg_color), so the accent
+ * from the wallpaper and a future dark theme both just work.
+ *
+ * Layout as Windows 11's File Explorer, three bands that differ by colour,
+ * never by a line (owner's checklist: no separator lines where a background
+ * change can do the job):
+ *   the title bar (tabs)       the page colour, as every KiteOS header bar
+ *   the chosen tab + toolbar   one lighter layer: the tab runs into it
+ *   side bar and files         white
+ * Shapes: the radius steps of kite-ui.css (about an eighth of the height):
+ * 3 px up to 27 px high (tab close, path parts, status toggles), 4 px for
+ * 28-35 px (idle tab, tool buttons, fields, side-bar rows, list items),
+ * 5 px for 36-43 px, 6 px for the tall grid tiles, 8 px on what floats or
+ * frames (menus, the chosen tab's top corners, the text preview). */
+
+@define-color kf_surface @theme_base_color;
+/* The toolbar layer is the colour every KiteOS header bar has; the tab row
+ * above it one step darker (Windows 11's darker Mica behind Explorer's
+ * tabs), so the three bands read without a line between them. */
+@define-color kf_layer mix(@theme_bg_color, @theme_base_color, 0.35);
+@define-color kf_line alpha(@theme_fg_color, 0.12);
+@define-color kf_muted alpha(@theme_fg_color, 0.62);
+@define-color kf_fill alpha(@theme_fg_color, 0.06);
+@define-color kf_fill_hover alpha(@theme_fg_color, 0.09);
+@define-color kf_accent @theme_selected_bg_color;
+@define-color kf_accent_soft alpha(@theme_selected_bg_color, 0.16);
+@define-color kf_accent_line alpha(@theme_selected_bg_color, 0.55);
+
+/* ---- title bar: tabs ----
+ * kiteui.TitleTabs, styled in kite-ui.css (the same tabs as Terminal and
+ * Text Editor); the chosen tab takes the toolbar's colour, @kite_page,
+ * which is kf_layer here. */
+
+/* ---- the toolbar: address row and command row ---- */
+.kite-files-toolbar { background-color: @kf_layer; }
+/* The first icon of each band lines up on one column with the chosen tab's
+ * icon above (owner, 2026-12-04): tab icon, Back, New and the side bar's
+ * icons all start 22 px in from the window's edge. */
+.kite-files-address-row { padding: 4px 8px 2px 14px; }
+.kite-files-command-row { padding: 2px 8px 6px 14px; }
+button.kite-files-tool { min-height: 32px; min-width: 32px; }
+button.kite-files-tool.labelled { padding: 0 8px; }
+button.kite-files-tool:disabled { opacity: 0.38; }
+.kite-files-tool .kite-files-chevron { color: @kf_muted; margin-left: -2px; }
+/* Groups of buttons are told apart by a gap, not a line (Explorer draws one). */
+.kite-files-tool-sep { min-width: 1px; min-height: 20px; margin: 0 7px; background: none; }
+
+/* Fields as Windows 11's: white, a hair border, 4 px corners, the accent
+ * under the text while typing. */
+.kite-files-address, entry.kite-files-address-entry, entry.kite-files-search {
+    min-height: 30px;
+    border-radius: 4px;
+    border: 1px solid @kf_line;
+    border-bottom-color: alpha(@theme_fg_color, 0.22);
+    background-color: @kf_surface;
+    background-image: none;
+    box-shadow: none;
+}
+.kite-files-address { padding: 0 4px 0 8px; }
+entry.kite-files-address-entry, entry.kite-files-search { padding: 0 10px; }
+entry.kite-files-address-entry:focus, entry.kite-files-search:focus {
+    border-color: @kf_line;
+    border-bottom-color: transparent;
+    box-shadow: none;
+    background-image: linear-gradient(to top, @kf_accent 2px, transparent 2px);
+    background-origin: border-box;
+    background-clip: border-box;
+}
+entry.kite-files-search image { color: @kf_muted; }
+.kite-files-address-place { margin-right: 2px; color: @kf_muted; }
+.kite-files-address-sep { color: @kf_muted; margin: 0 1px; }
+button.kite-files-crumb {
+    min-height: 24px; padding: 0 6px; margin: 0;
+    border: none; border-radius: 3px; box-shadow: none; background: none;
+    font-weight: 400; color: @theme_fg_color;
+}
+button.kite-files-crumb:hover { background-color: @kf_fill_hover; }
+button.kite-files-crumb.current { font-weight: 600; }
+
+/* ---- body ---- */
+.kite-files-content { background-color: @kf_surface; }
+/* the side bar: its colour at 90 % over kiteui's Mica (the frosted wallpaper, while focused) */
+.kite-files-side { background-color: alpha(@kf_surface, 0.90); }
+.kite-files-side { padding: 6px 4px 8px 8px; }
+.kite-files-side scrolledwindow, .kite-files-side viewport { background: transparent; border: none; }
+.kite-files-side list.kite-sidebar { padding-left: 2px; }   /* icons on the tab icon's column */
+/* the same 36 px, 5 px rows as every KiteOS side bar (A5-15) */
+.kite-files-side list.kite-sidebar > row { min-height: 36px; border-radius: 5px; }
+.kite-files-side list.kite-sidebar > row:drop(active) { box-shadow: inset 0 0 0 2px @kf_accent; }
+button.kite-files-eject { min-height: 26px; min-width: 26px; margin: 0 -6px 0 0; }
+.kite-files-content scrolledwindow, .kite-files-content viewport { background: transparent; border: none; }
+
+/* Grid and List: soft accent tile for the chosen ones, no hard blue block,
+ * no marker bar. */
+iconview.kite-files-grid { background-color: transparent; }
+iconview.kite-files-grid.view { font-size: 9.5pt; }
+iconview.kite-files-grid.view:hover { background-color: @kf_fill; border-radius: 6px; }
+iconview.kite-files-compact.view:hover { border-radius: 4px; }
+iconview.kite-files-grid.view:selected,
+iconview.kite-files-grid.view:selected:focus {
+    background-color: @kf_accent_soft;
+    color: @theme_fg_color;
+    border-radius: 6px;
+}
+iconview.kite-files-compact.view:selected,
+iconview.kite-files-compact.view:selected:focus { border-radius: 4px; }
+iconview.kite-files-grid.view.rubberband, .kite-files-list.view.rubberband, rubberband {
+    background-color: alpha(@kf_accent, 0.12);
+    border: 1px solid @kf_accent_line;
+    border-radius: 3px;
+}
+iconview.kite-files-grid:drop(active) { box-shadow: none; }
+/* The keyboard cursor in the grid: the tile's own shape, faint. */
+iconview.kite-files-grid.view {
+    outline-color: alpha(@kf_accent, 0.45);
+    outline-style: solid;
+    outline-width: 1px;
+    outline-offset: -1px;
+    -gtk-outline-radius: 6px;
+}
+iconview.kite-files-compact.view { -gtk-outline-radius: 4px; }
+/* Icons and Large icons: the highlight hugs the icon and its name, as in
+ * Windows 11's Explorer; view.py draws it (hug.py), so the view's own
+ * full-cell fills and its cursor outline are switched off here. */
+iconview.kite-files-icons.view:hover,
+iconview.kite-files-icons.view:selected,
+iconview.kite-files-icons.view:selected:focus {
+    background-color: transparent;
+    color: @theme_fg_color;
+}
+iconview.kite-files-icons.view { outline-style: none; outline-width: 0; }
+
+/* Details: roomy rows; the column titles are quiet text, no rule under them. */
+treeview.kite-files-list { background-color: transparent; }
+treeview.kite-files-list.view { padding: 2px 0; }
+treeview.kite-files-list.view:selected,
+treeview.kite-files-list.view:selected:focus {
+    background-color: @kf_accent_soft;
+    color: @theme_fg_color;
+}
+treeview.kite-files-list header button {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    color: @kf_muted;
+    font-size: 9pt;
+    font-weight: 600;
+    padding: 6px 8px;
+}
+treeview.kite-files-list header button:hover { color: @theme_fg_color; background-color: @kf_fill; }
+
+/* Preview pane: a soft layer at the right instead of a dividing line. */
+.kite-files-preview { padding: 16px; background-color: alpha(@kf_layer, 0.6); }
+.kite-files-preview-name { font-weight: 600; font-size: 11pt; }
+.kite-files-preview-text { font-size: 8.5pt; padding: 10px; border-radius: 8px; background-color: @kf_surface; }
+
+/* Bottom: job cards above a quiet status line (no rule above it). */
+.kite-files-dock { padding: 8px 12px 0 12px; }
+.kite-files-job { padding: 10px 12px; }
+.kite-files-job progressbar trough { min-height: 6px; }
+.kite-files-status { padding: 2px 8px 3px 14px; min-height: 26px; }
+button.kite-files-status-view {
+    min-height: 22px; min-width: 26px; padding: 0;
+    border: none; border-radius: 3px; box-shadow: none; background: none;
+}
+button.kite-files-status-view:hover { background-color: @kf_fill_hover; }
+button.kite-files-status-view:checked { background-color: @kf_accent_soft; color: @kf_accent; }
+.kite-files-banner { margin: 10px 12px 2px; }
+
+/* Menus: the family's rounded cards. */
+menu.kite-files-menu, .kite-files-menu menu {
+    border-radius: 8px;
+    padding: 6px;
+}
+menu.kite-files-menu menuitem { border-radius: 4px; min-height: 30px; padding: 0 10px; }
+menu.kite-files-menu separator { margin: 4px 6px; }
+/* The choices' dots, ticks and keys: files-menus.css (loaded above the account's gtk.css). */
+
+/* Dialogs */
+.kite-files-compare { padding: 12px 14px; }
+.kite-files-compare .kite-chip { margin-top: 2px; }
+.kite-files-dialog .kite-card scrolledwindow { border-radius: 7px; }
+.kite-files-chooser { padding: 2px; }
+list.kite-files-apps > row { padding: 0 10px; min-height: 36px; border-radius: 5px; }
+.kite-files-dialog .dialog-action-area button, .kite-files-conflict .dialog-action-area button {
+    border-radius: 4px;
+    min-height: 34px;
+    padding: 0 16px;
+}
+
+/* Computer (This PC, A4-29): tiles for the folders and drives; a drive's bar
+ * in the accent, in the danger colour past 90 % full. */
+.kite-files-computer, .kite-files-computer viewport { background: transparent; border: none; }
+flowbox.kite-files-tiles > flowboxchild { padding: 8px 10px; border-radius: 6px; }
+flowbox.kite-files-tiles > flowboxchild:hover { background-color: @kf_fill; }
+flowbox.kite-files-tiles > flowboxchild:selected {
+    background-color: @kf_accent_soft;
+    color: @theme_fg_color;
+    box-shadow: inset 0 0 0 1px @kf_accent_line;
+}
+flowbox.kite-files-tiles > flowboxchild:focus { outline: none; box-shadow: inset 0 0 0 1px @kf_accent_line; }
+levelbar.kite-files-drive-bar block { min-height: 6px; }
+levelbar.kite-files-drive-bar.kite-full block.filled { background-color: #c42b1c; }
+
+/* ---- selection mode (Select): for a touch screen ----
+ * The Select button stays pressed in the accent's soft fill while the mode
+ * is on; a bar over the files says how many are ticked, with Select all and
+ * Done (the tick boxes themselves are drawn by view.py, kitetouch.paint_tick). */
+button.kite-files-tool:checked { background-color: @kf_accent_soft; color: @kf_accent; box-shadow: none; }
+.kite-files-selectbar {
+    padding: 6px 12px 6px 16px;
+    min-height: 32px;
+    background-color: mix(@kf_surface, @kf_accent, 0.14);   /* solid: the same over any layer */
+}
+.kite-files-selectbar-count { font-weight: 600; }

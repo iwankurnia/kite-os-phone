@@ -1,0 +1,5 @@
+#!/bin/sh
+# KiteOS Font Viewer: kite-fonts [FILE...] | --family NAME.
+# Runs in the shared app host (kite-apphost) through kite-app; on its own as
+# root or when the host cannot start. See /usr/lib/kite/apps/kite-app.
+exec /usr/lib/kite/apps/kite-app fonts /usr/lib/kite/apps/kite-fonts "$@"

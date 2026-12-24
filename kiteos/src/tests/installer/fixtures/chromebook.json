@@ -1,0 +1,292 @@
+{
+ "firmware": "uefi",
+ "secure_boot": false,
+ "meminfo": "MemTotal:        3866212 kB\nMemFree:          100000 kB\n",
+ "findmnt": "",
+ "ntfsresize": {},
+ "dumpe2fs": {
+  "/dev/mmcblk0p2": "Filesystem features:      has_journal ext_attr needs_recovery extent 64bit flex_bg\nFilesystem state:         clean\nBlock count:              7562744\nFree blocks:              2000000\nBlock size:               4096\n"
+ },
+ "resize2fs": {
+  "/dev/mmcblk0p2": "Estimated minimum size of the filesystem: 5800000\n"
+ },
+ "inside": {
+  "/dev/mmcblk0p2": {
+   "os": "KiteOS 2.7.0",
+   "windows_boot": false,
+   "used": 22784999424,
+   "free": 8192000000
+  },
+  "/dev/mmcblk1p1": {
+   "os": null,
+   "windows_boot": false,
+   "used": 1048576,
+   "free": 300000000
+  }
+ },
+ "lsblk": {
+  "blockdevices": [
+   {
+    "path": "/dev/mmcblk0",
+    "pkname": null,
+    "name": "mmcblk0",
+    "type": "disk",
+    "size": 31293702144,
+    "model": null,
+    "tran": "mmc",
+    "rm": false,
+    "ro": false,
+    "rota": false,
+    "pttype": "gpt",
+    "fstype": null,
+    "label": null,
+    "uuid": null,
+    "parttype": null,
+    "partlabel": null,
+    "partn": null,
+    "log-sec": 512,
+    "mountpoint": null,
+    "start": null,
+    "children": [
+     {
+      "path": "/dev/mmcblk0p1",
+      "pkname": "mmcblk0",
+      "name": "mmcblk0p1",
+      "type": "part",
+      "size": 314572800,
+      "model": null,
+      "tran": "mmc",
+      "rm": false,
+      "ro": false,
+      "rota": false,
+      "pttype": "gpt",
+      "fstype": "vfat",
+      "label": null,
+      "uuid": "B051-1910",
+      "parttype": "c12a7328-f81f-11d2-ba4b-00a0c93ec93b",
+      "partlabel": "EFI",
+      "partn": 1,
+      "log-sec": 512,
+      "mountpoint": null,
+      "start": 4096
+     },
+     {
+      "path": "/dev/mmcblk0p2",
+      "pkname": "mmcblk0",
+      "name": "mmcblk0p2",
+      "type": "part",
+      "size": 30976999424,
+      "model": null,
+      "tran": "mmc",
+      "rm": false,
+      "ro": false,
+      "rota": false,
+      "pttype": "gpt",
+      "fstype": "ext4",
+      "label": null,
+      "uuid": "ae7a64d9-8f13-4881-9781-efe489a97132",
+      "parttype": "0fc63daf-8483-4772-8e79-3d69d8477de4",
+      "partlabel": "root",
+      "partn": 2,
+      "log-sec": 512,
+      "mountpoint": null,
+      "start": 618496
+     }
+    ]
+   },
+   {
+    "path": "/dev/mmcblk0boot0",
+    "pkname": null,
+    "name": "mmcblk0boot0",
+    "type": "disk",
+    "size": 4194304,
+    "model": null,
+    "tran": "mmc",
+    "rm": false,
+    "ro": true,
+    "rota": false,
+    "pttype": null,
+    "fstype": null,
+    "label": null,
+    "uuid": null,
+    "parttype": null,
+    "partlabel": null,
+    "partn": null,
+    "log-sec": 512,
+    "mountpoint": null,
+    "start": null,
+    "children": []
+   },
+   {
+    "path": "/dev/mmcblk0boot1",
+    "pkname": null,
+    "name": "mmcblk0boot1",
+    "type": "disk",
+    "size": 4194304,
+    "model": null,
+    "tran": "mmc",
+    "rm": false,
+    "ro": true,
+    "rota": false,
+    "pttype": null,
+    "fstype": null,
+    "label": null,
+    "uuid": null,
+    "parttype": null,
+    "partlabel": null,
+    "partn": null,
+    "log-sec": 512,
+    "mountpoint": null,
+    "start": null,
+    "children": []
+   },
+   {
+    "path": "/dev/mmcblk0rpmb",
+    "pkname": null,
+    "name": "mmcblk0rpmb",
+    "type": "disk",
+    "size": 4194304,
+    "model": null,
+    "tran": "mmc",
+    "rm": false,
+    "ro": false,
+    "rota": false,
+    "pttype": null,
+    "fstype": null,
+    "label": null,
+    "uuid": null,
+    "parttype": null,
+    "partlabel": null,
+    "partn": null,
+    "log-sec": 512,
+    "mountpoint": null,
+    "start": null,
+    "children": []
+   },
+   {
+    "path": "/dev/mmcblk1",
+    "pkname": null,
+    "name": "mmcblk1",
+    "type": "disk",
+    "size": 63864569856,
+    "model": null,
+    "tran": "mmc",
+    "rm": true,
+    "ro": false,
+    "rota": false,
+    "pttype": "gpt",
+    "fstype": null,
+    "label": null,
+    "uuid": null,
+    "parttype": null,
+    "partlabel": null,
+    "partn": null,
+    "log-sec": 512,
+    "mountpoint": null,
+    "start": null,
+    "children": [
+     {
+      "path": "/dev/mmcblk1p1",
+      "pkname": "mmcblk1",
+      "name": "mmcblk1p1",
+      "type": "part",
+      "size": 314572800,
+      "model": null,
+      "tran": "mmc",
+      "rm": true,
+      "ro": false,
+      "rota": false,
+      "pttype": "gpt",
+      "fstype": "vfat",
+      "label": null,
+      "uuid": "C0DE-0001",
+      "parttype": "c12a7328-f81f-11d2-ba4b-00a0c93ec93b",
+      "partlabel": "EFI",
+      "partn": 1,
+      "log-sec": 512,
+      "mountpoint": null,
+      "start": 2048
+     },
+     {
+      "path": "/dev/mmcblk1p2",
+      "pkname": "mmcblk1",
+      "name": "mmcblk1p2",
+      "type": "part",
+      "size": 10737418240,
+      "model": null,
+      "tran": "mmc",
+      "rm": true,
+      "ro": false,
+      "rota": false,
+      "pttype": "gpt",
+      "fstype": "exfat",
+      "label": "Photos",
+      "uuid": "C0DE-0002",
+      "parttype": "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7",
+      "partlabel": null,
+      "partn": 2,
+      "log-sec": 512,
+      "mountpoint": null,
+      "start": 616448
+     }
+    ]
+   }
+  ]
+ },
+ "sfdisk": {
+  "/dev/mmcblk0": {
+   "partitiontable": {
+    "label": "gpt",
+    "id": "D1E2F3A4-0000-4000-8000-000000000001",
+    "device": "/dev/mmcblk0",
+    "unit": "sectors",
+    "firstlba": 34,
+    "lastlba": 61120478,
+    "sectorsize": 512,
+    "partitions": [
+     {
+      "node": "/dev/mmcblk0p1",
+      "start": 4096,
+      "size": 614400,
+      "type": "C12A7328-F81F-11D2-BA4B-00A0C93EC93B",
+      "name": "EFI"
+     },
+     {
+      "node": "/dev/mmcblk0p2",
+      "start": 618496,
+      "size": 60501952,
+      "type": "0FC63DAF-8483-4772-8E79-3D69D8477DE4",
+      "name": "root"
+     }
+    ]
+   }
+  },
+  "/dev/mmcblk1": {
+   "partitiontable": {
+    "label": "gpt",
+    "id": "D1E2F3A4-0000-4000-8000-000000000002",
+    "device": "/dev/mmcblk1",
+    "unit": "sectors",
+    "firstlba": 34,
+    "lastlba": 124735454,
+    "sectorsize": 512,
+    "partitions": [
+     {
+      "node": "/dev/mmcblk1p1",
+      "start": 2048,
+      "size": 614400,
+      "type": "C12A7328-F81F-11D2-BA4B-00A0C93EC93B",
+      "name": "EFI"
+     },
+     {
+      "node": "/dev/mmcblk1p2",
+      "start": 616448,
+      "size": 20971520,
+      "type": "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
+     }
+    ]
+   }
+  }
+ },
+ "blkid": "DEVNAME=/dev/mmcblk0p1\nUUID=B051-1910\nTYPE=vfat\n\nDEVNAME=/dev/mmcblk0p2\nUUID=ae7a64d9-8f13-4881-9781-efe489a97132\nTYPE=ext4\n\nDEVNAME=/dev/mmcblk1p1\nUUID=C0DE-0001\nTYPE=vfat\n\nDEVNAME=/dev/mmcblk1p2\nUUID=C0DE-0002\nLABEL=Photos\nTYPE=exfat\n\n"
+}

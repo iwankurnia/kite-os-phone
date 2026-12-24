@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>KiteOS phone: Contacts</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1b1b1b;text-decoration:none}a:hover{color:#000}
+.row{display:flex;align-items:center;gap:12px;min-height:52px;padding:0 14px;font-size:15px;font-weight:500}
+.av{width:36px;height:36px;border-radius:50%;color:#fff;font-weight:600;font-size:14px;display:flex;align-items:center;justify-content:center;flex:none}
+.hd{font-size:13px;font-weight:600;color:#4a4a4a;margin:20px 0 8px 6px}
+.dv{height:1px;background:rgba(0,0,0,.06);margin-left:62px}
+.ix a{display:flex;align-items:center;justify-content:center;width:32px;height:16px;color:#2c5cd0}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;font-family:Inter,sans-serif;color:#1b1b1b;background:#f3f3f3">
+
+<div style="position:absolute;top:0;left:0;right:0;height:164px;overflow:hidden">
+<img src="/_blob/fb2ad14a7c7b8b96f3214e577dc97019" alt="" style="position:absolute;left:-60px;top:-60px;width:510px;height:964px;object-fit:cover;filter:blur(40px) saturate(1.3)">
+<div style="position:absolute;inset:0;background:rgba(243,243,243,.9)"></div>
+</div>
+
+<div style="position:absolute;top:0;left:0;right:0;height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;box-sizing:border-box;font-size:14px;font-weight:600">
+<span>10:24</span>
+<div style="position:absolute;left:50%;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#0b0b0b"></div>
+<div style="display:flex;align-items:center;gap:6px">
+<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h2v-2H2zM6 13h2V8H6zM10 13h2V5h-2zM14 13h1V2h-1z" fill="#1b1b1b"/></svg>
+<svg width="17" height="16" viewBox="0 0 17 16" aria-hidden="true"><path d="M1.5 6a10 10 0 0 1 14 0M4 8.6a6.4 6.4 0 0 1 9 0M6.5 11.2a2.8 2.8 0 0 1 4 0" fill="none" stroke="#1b1b1b" stroke-width="1.7" stroke-linecap="round"/><circle cx="8.5" cy="13.4" r="1.2" fill="#1b1b1b"/></svg>
+<span style="font-weight:500">82%</span>
+</div>
+</div>
+
+<div style="position:absolute;top:56px;left:20px;right:12px;display:flex;align-items:center;justify-content:space-between">
+<h1 style="margin:0;font-size:30px;font-weight:700;letter-spacing:-.5px">Contacts</h1>
+<button aria-label="More" style="width:44px;height:44px;border:none;border-radius:50%;background:transparent;display:flex;align-items:center;justify-content:center"><svg width="4" height="16" viewBox="0 0 4 16" aria-hidden="true"><circle cx="2" cy="2" r="1.6" fill="#1b1b1b"/><circle cx="2" cy="8" r="1.6" fill="#1b1b1b"/><circle cx="2" cy="14" r="1.6" fill="#1b1b1b"/></svg></button>
+</div>
+
+<div style="position:absolute;top:106px;left:16px;right:16px;height:44px;border-radius:22px;background:#fff;border:1px solid rgba(0,0,0,.08);box-sizing:border-box;display:flex;align-items:center;gap:10px;padding:0 16px">
+<svg width="17" height="17" viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.8" cy="7.8" r="5.6" fill="none" stroke="#5d5d5d" stroke-width="1.7"/><path d="M12 12l4 4" stroke="#5d5d5d" stroke-width="1.7" stroke-linecap="round"/></svg>
+<input placeholder="Search 214 contacts" aria-label="Search contacts" style="flex:1;min-width:0;border:none;outline:none;background:transparent;font:inherit;font-size:15px;color:#1b1b1b">
+</div>
+
+<div style="position:absolute;top:172px;left:12px;right:52px">
+<div style="font-size:13px;font-weight:600;color:#4a4a4a;margin:0 0 8px 6px">Favourites</div>
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));text-align:center;font-size:12px">
+<a href="#" style="display:flex;flex-direction:column;align-items:center;gap:6px"><span class="av" style="width:56px;height:56px;font-size:20px;background:linear-gradient(135deg,#E36FA9,#8C49CE)">R</span>Rina</a>
+<a href="#" style="display:flex;flex-direction:column;align-items:center;gap:6px"><span class="av" style="width:56px;height:56px;font-size:20px;background:linear-gradient(135deg,#27B9A4,#13759F)">D</span>Dad</a>
+<a href="#" style="display:flex;flex-direction:column;align-items:center;gap:6px"><span class="av" style="width:56px;height:56px;font-size:20px;background:linear-gradient(135deg,#F79D43,#DC5733)">M</span>Mum</a>
+<a href="#" style="display:flex;flex-direction:column;align-items:center;gap:6px"><span class="av" style="width:56px;height:56px;font-size:20px;background:linear-gradient(135deg,#3F97E6,#2C5CD0)">A</span>Ayu</a>
+</div>
+
+<div class="hd">A</div>
+<div style="background:#fff;border:1px solid rgba(0,0,0,.06);border-radius:12px">
+<a href="#" class="row"><span class="av" style="background:linear-gradient(135deg,#45BF74,#128577)">AP</span>Adi Pratama</a>
+<div class="dv"></div>
+<a href="#" class="row"><span class="av" style="background:linear-gradient(135deg,#FBC448,#EE9127)">AW</span>Agus Wibowo</a>
+<div class="dv"></div>
+<a href="#" class="row"><span class="av" style="background:linear-gradient(135deg,#3F97E6,#2C5CD0)">A</span>Ayu</a>
+</div>
+
+<div class="hd">B</div>
+<div style="background:#fff;border:1px solid rgba(0,0,0,.06);border-radius:12px">
+<a href="#" class="row"><span class="av" style="background:linear-gradient(135deg,#9B72EA,#5A3FCC)">BS</span>Bayu Santoso</a>
+<div class="dv"></div>
+<a href="#" class="row"><span class="av" style="background:#8e9bb0">BG</span><span style="flex:1;min-width:0">Bike repair, Gita</span><span style="font-size:12px;font-weight:500;color:#5d5d5d">Work</span></a>
+</div>
+
+<div class="hd">D</div>
+<div style="background:#fff;border:1px solid rgba(0,0,0,.06);border-radius:12px">
+<a href="#" class="row"><span class="av" style="background:linear-gradient(135deg,#27B9A4,#13759F)">D</span>Dad</a>
+<div class="dv"></div>
+<a href="#" class="row"><span class="av" style="background:linear-gradient(135deg,#F47E60,#D0416A)">DL</span>Dewi Lestari</a>
+<div class="dv"></div>
+<a href="#" class="row"><span class="av" style="background:linear-gradient(135deg,#3D78D1,#5340D2)">DH</span>Dimas Hakim</a>
+</div>
+</div>
+
+<nav class="ix" aria-label="Jump to letter: tap or slide along the letters" style="position:absolute;right:16px;top:176px;width:32px;border-radius:16px;background:rgba(61,111,214,.06);font-size:12px;font-weight:600">
+<a href="#" aria-label="Favourites"><svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z" fill="#2c5cd0"/></svg></a><a href="#">A</a><a href="#">B</a><a href="#">C</a><a href="#">D</a><a href="#">E</a><a href="#">F</a><a href="#">G</a><a href="#">H</a><a href="#">I</a><a href="#">J</a><a href="#">K</a><a href="#">L</a><a href="#">M</a><a href="#">N</a><a href="#">O</a><a href="#">P</a><a href="#">Q</a><a href="#">R</a><a href="#">S</a><a href="#">T</a><a href="#">U</a><a href="#">V</a><a href="#">W</a><a href="#">X</a><a href="#">Y</a><a href="#">Z</a><a href="#">#</a>
+</nav>
+
+<div style="position:absolute;left:0;right:0;bottom:0;height:150px;background:linear-gradient(to bottom,rgba(243,243,243,0),#f3f3f3 55%)"></div>
+
+<nav aria-label="Contacts sections" style="position:absolute;left:50%;bottom:34px;transform:translateX(-50%);height:52px;padding:4px;box-sizing:border-box;border-radius:26px;background:rgba(255,255,255,.92);border:1px solid rgba(0,0,0,.08);box-shadow:0 4px 16px rgba(0,0,0,.08);display:flex;gap:2px">
+<a href="#" aria-current="page" style="height:42px;padding:0 16px;border-radius:21px;background:rgba(61,111,214,.14);color:#2c5cd0;font-size:14px;font-weight:600;display:flex;align-items:center">Contacts</a>
+<a href="#" style="height:42px;padding:0 16px;border-radius:21px;font-size:14px;font-weight:500;display:flex;align-items:center">Groups</a>
+<a href="#" style="height:42px;padding:0 16px;border-radius:21px;font-size:14px;font-weight:500;display:flex;align-items:center">Manage</a>
+</nav>
+<a href="#" aria-label="Add a contact" style="position:absolute;right:16px;bottom:100px;width:56px;height:56px;border-radius:50%;background:linear-gradient(135deg,#3D78D1,#5340D2);box-shadow:0 4px 14px rgba(61,90,210,.35);display:flex;align-items:center;justify-content:center"><svg width="24" height="22" viewBox="0 0 24 22" aria-hidden="true"><circle cx="9" cy="7" r="4" fill="none" stroke="#fff" stroke-width="1.8"/><path d="M2 20c.6-4 3.4-6 7-6s6.4 2 7 6M19 6v8M15 10h8" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg></a>
+
+<div style="position:absolute;bottom:9px;left:50%;width:134px;height:5px;margin-left:-67px;border-radius:3px;background:rgba(27,27,27,.55)" aria-hidden="true"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
