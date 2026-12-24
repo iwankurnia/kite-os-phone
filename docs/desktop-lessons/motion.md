@@ -35,3 +35,13 @@ Sources named here are in KiteOS's `compositor/kite-wayfire`, checked at 2026.12
 - **In kite-os today:** `kite-animate.cpp` (`progress()`) takes the clock at each frame.
 - **Change:** kite-wayfire-plugins, small (`frame_clock_t`, 30 lines, tested). Risk: a screen that changes its rate; it falls back to the clock.
 - **Check:** by eye on a slow window opening, and with lesson 3.
+
+## 5. The lock screen's first picture
+- **What:** Wayfire puts the lock surface up while it is still empty. With `enable_opaque_region_damage_optimizations` what a surface draws is
+  repainted only where it was seen before, so its first picture is not repainted: the screen keeps what it showed until something else moves.
+- **Evidence:** filmed (`locked` in `tests/film/scenes.py`, Debian's Wayfire): the app stayed on the screen over five frames after the lock screen had
+  drawn, and the next damage anywhere cured it. `kite-mobile-motion` repaints the whole screen once when something changes under the lock.
+- **In kite-os today:** the same option is on (kite-shell). The curtain of `12-locked-until-drawn.patch` hides the desktop, so it would be a black
+  screen and not a leak; the login of `kite-cover` may hide that too. Not seen there: a suspicion with a cause.
+- **Change:** kite-wayfire, one line in `session-lock.cpp`: damage the output when the lock surface has got its size. Risk: none.
+- **Check:** lock with a program that draws once and never again; its picture must be there at once.

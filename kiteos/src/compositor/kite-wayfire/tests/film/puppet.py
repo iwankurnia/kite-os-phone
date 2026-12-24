@@ -233,7 +233,7 @@ class Window(Surface):
     def _configure(self, xs, serial):
         self.xs.ack_configure(serial)
         self.configured = True
-        if self.last and self.size in ((0, 0), self.drawn):
+        if self.last and self.size in ((0, 0), (self.drawn[0], 0), self.drawn):
             self.surface.commit()       # nothing new to draw: only the answer, as every toolkit does
 
     def _close(self, top):

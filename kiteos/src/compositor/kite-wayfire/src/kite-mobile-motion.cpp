@@ -58,7 +58,7 @@ class first_size_t
         {
             auto top = this->surface->toplevel;
             auto wo  = output();
-            if (top && wo && !top->parent)
+            if (top && wo)
             {
                 take(top, wo, protocol->find(this->surface->surface));
             }
@@ -108,6 +108,15 @@ class first_size_t
         const auto g = wo->get_relative_geometry();
         const int y  = knows_the_bars ? 0 : 36, h = knows_the_bars ? g.height : g.height - 36 - 24;
         auto& to = v->toplevel()->pending().geometry;
+        if (top->parent)
+        {
+            // A dialog stands at the bottom from the start, where it is seen,
+            // not where it is put once the app has answered.
+            to.x = 0;
+            to.y = std::max(0, g.height - box.height);
+            return;
+        }
+
         to.x = (g.width - box.width) / 2;
         to.y = y + (h - box.height) / 2;
         if ((box.width > g.width) || (box.height > g.height))

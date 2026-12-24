@@ -118,6 +118,7 @@ class phone_t
     double hold_lift = 0, hold_shift = 0, hold_in = 0;
     panel_t *hold_panel = nullptr;
     uint64_t hold_sheet = 0;
+    uint64_t behind = 0; // it came while its person was elsewhere: Wayfire asks at once to have it in front
     bool ticked = false;
     std::set<int> swallowed; // fingers whose touch nobody else has heard of
     back_t back;
@@ -145,7 +146,7 @@ class phone_t
     bool on = false, running = false, hooked = false, broken = false;
     bool saver = false;
     trace_t trace;
-    wf::wl_idle_call later;
+    wf::wl_idle_call later, on_lock;
     wf::wl_timer<false> alarm;
     wf::wl_listener_wrapper on_present, on_keyboard_commit;
 
@@ -183,6 +184,15 @@ class phone_t
             return list;
         }, [this] () { redraw(); });
         later.set_callback([this] () { settle(); });
+        on_lock.set_callback([this] ()
+        {
+            if (locked())
+            {
+                let_go();
+                this->output->render->damage_whole();
+            }
+        });
+        wf::get_core().scene()->connect(&on_scene);
         on_present.set_callback([this] (void *data)
         {
             auto ev = static_cast<wlr_output_event_present*>(data);
@@ -220,6 +230,8 @@ class phone_t
 
     ~phone_t()
     {
+        on_scene.disconnect();
+        on_lock.disconnect();
         later.disconnect();
         alarm.disconnect();
         on_present.disconnect();
@@ -674,6 +686,7 @@ class phone_t
      *  is now takes over from the pictures of it. */
     void settle()
     {
+        behind = 0;
         if (moving() && !broken)
         {
             return;
@@ -936,6 +949,19 @@ class phone_t
 
         auto who = wf::get_core().seat->get_active_view();
         return !who || (task_of(who) == t);
+    }
+
+    /** An X11 program says nothing of its text fields, so the keyboard cannot
+     *  open by itself there: the shell shows a button for it instead. */
+    static bool hides_fields(const task_t& t)
+    {
+#if WF_HAS_XWAYLAND
+        auto v = t.window();
+        auto s = v ? v->get_wlr_surface() : nullptr;
+        return s && wlr_xwayland_surface_try_from_wlr_surface(s);
+#else
+        return false;
+#endif
     }
 
     /** The part of the screen T's window should fill. */
@@ -1341,13 +1367,14 @@ class phone_t
         if (base == base_t::APP)
         {
             to_cards({});
-            leave_keyboard();
             if (auto c = card_of(front))
             {
                 c->use = card_t::UNDER;
                 c->s.to(s.whole(), tuning::MOVE, 1);
             }
         }
+
+        leave_keyboard(); // the app's before, or that of Start's search
 
         layer = layer_t::CARDS;
         card_t c;
@@ -2486,6 +2513,29 @@ class phone_t
         return 0.85 * ramp(lift, 0, 0.45 * screen().h);
     }
 
+    /** The lock screen's first picture. Wayfire puts its surface up while it is
+     *  still empty, and with enable_opaque_region_damage_optimizations what an
+     *  empty surface draws next is not repainted: the app stayed on the screen
+     *  until something else moved. */
+    wf::signal::connection_t<wf::scene::root_node_update_signal> on_scene = [this] (wf::scene::root_node_update_signal *ev)
+    {
+        constexpr uint32_t some = wf::scene::update_flag::CHILDREN_LIST | wf::scene::update_flag::GEOMETRY;
+        if ((ev->flags & some) && locked())
+        {
+            on_lock.run_once();
+        }
+    };
+
+    /** The phone was locked under the finger: what it held goes back. */
+    void let_go()
+    {
+        if (hold != hold_t::NOTHING)
+        {
+            finger.reset();
+            end_hold(0, true);
+        }
+    }
+
     bool locked() const
     {
         for (auto& c : output->node_for_layer(wf::scene::layer::LOCK)->get_children())
@@ -3454,8 +3504,7 @@ class phone_t
         const bool ours = swallowed.count(id);
         if ((hold != hold_t::NOTHING) && locked())
         {
-            finger.reset();
-            end_hold(ms, true);
+            let_go();
             return ours;
         }
 
@@ -4431,6 +4480,8 @@ class phone_t
             // finger is at work: it stays behind, and is there in Task view.
             place(*t);
             v->set_minimized(true);
+            behind = t->id;
+            later.run_once();
         }
 
         send_insets();
@@ -4813,7 +4864,7 @@ class phone_t
 
         ev->carried_out = true;
         auto t = task_of(ev->view);
-        if (!t || (hold != hold_t::NOTHING))
+        if (!t || (hold != hold_t::NOTHING) || (t->id == behind))
         {
             return;
         }
@@ -5139,6 +5190,7 @@ class phone_t
         j["app_id"] = app ? t->app_id : "";
         j["panel"]  = start.open ? "start" : (shade_left.open ? "shade_left" : (shade_right.open ? "shade_right" : ""));
         j["keyboard"]   = keyboard.up;
+        j["keyboard_button"] = app && hides_fields(*t);
         j["fullscreen"] = front_is_fullscreen();
         j["fitted"] = app && t->shrink;
         j["zoom"]   = app && t->shrink ? t->zoom : 1.0;

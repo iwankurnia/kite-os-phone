@@ -1322,9 +1322,87 @@ def unplugged(s):
     s.ok("an app opens on it", s.ipc.ask("kite-mobile/state")["app_id"] == "app.red")
 
 
+X11 = """
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, GLib, Gtk
+GLib.set_prgname("x.notes")
+Gdk.set_program_class("x.notes")
+w = Gtk.Window(title="An X11 program")
+w.set_default_size(300, 400)
+style = Gtk.CssProvider()
+style.load_from_data(b"window { background: #28a05a; } entry { margin: 60px 16px; }")
+Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), style, 800)
+box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+box.pack_start(Gtk.Entry(text="words"), False, False, 0)
+w.add(box)
+w.show_all()
+Gtk.main()
+"""
+
+
+def beside(a, b, by=1.1):
+    return all(abs(p - q) < by for p, q in zip(a, b))
+
+
+def x_program(s):
+    """An X11 program: it has the whole page, and the shell hears that the
+    keyboard cannot open there by itself."""
+    names = sorted(os.listdir("/tmp/.X11-unix"), key=lambda n: os.stat("/tmp/.X11-unix/" + n).st_mtime)
+    env = dict(os.environ, GDK_BACKEND="x11", DISPLAY=":" + names[-1][1:], GTK_A11Y="none", NO_AT_BRIDGE="1")
+    s.app("blue", BLUE)
+    s.ok("no button over a Wayland app", not s.ipc.ask("kite-mobile/state")["keyboard_button"])
+    log = open(os.path.join(s.out, "x11.log"), "w")
+    p = subprocess.Popen([sys.executable, "-c", X11], env=env, stdout=log, stderr=log)
+
+    def wait(until, n=300):
+        f = s.film("-")
+        for _ in range(n):
+            f.step(keep=False)
+            time.sleep(0.03)
+            if until(s.ipc.ask("kite-mobile/state")):
+                break
+        for _ in range(30):
+            f.step(keep=False)
+            time.sleep(0.03)
+
+    try:
+        wait(lambda st: len(st["tasks"]) == 2)
+        st = s.ipc.ask("kite-mobile/state")
+        if not s.ok("the program's window is in front", st["base"] == "app" and st["app_id"] == "x.notes", str(st)):
+            return
+        s.ok("the button for the keyboard", st["keyboard_button"] is True, str(st))
+        f = s.film("x11")
+        f.step()
+        green = bounds(f.frames[-1], (40, 160, 90), 6, 0.02)
+        s.ok("it has the page between the bars", green and beside(green, (0, 36, 360, 716)), str(green))
+        s.keys.motion.show()
+        s.c.sync()
+        for _ in range(50):
+            f.step()
+            time.sleep(0.02)
+        green = bounds(f.frames[-1], (40, 160, 90), 6, 0.02)
+        s.ok("and makes room for the keyboard", green and beside(green, (0, 36, 360, 740 - 260)), str(green))
+        s.keys.motion.hide()
+        s.c.sync()
+        for _ in range(50):
+            f.step()
+            time.sleep(0.02)
+        f.mark("Home")
+        f.drag(line((180, 736), (180, 300), 8))
+        f.until_still()
+        s.ok("Home", s.ipc.ask("kite-mobile/state")["base"] == "home")
+        f.sheet(every=4)
+    finally:
+        p.terminate()
+        p.wait()
+    wait(lambda st: len(st["tasks"]) == 1)
+    s.ok("it ends without a trace", len(s.ipc.ask("kite-mobile/state")["tasks"]) == 1, str(s.ipc.ask("kite-mobile/state")))
+
+
 SCENES = [home_and_back, flick_and_reverse, interrupted, task_view, switching, back, pages, panels, launching, typing,
           kept, typing_low, typing_in_shell, sheets, menus, too_wide, cards, full_screen, words, less_motion, nothing_moves, locked, turned,
-          things_go, kiteos,
+          things_go, x_program, kiteos,
           hostile, unplugged]
 
 
