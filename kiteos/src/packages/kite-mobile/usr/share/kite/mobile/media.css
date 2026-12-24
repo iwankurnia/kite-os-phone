@@ -149,3 +149,6 @@ button.kk-words { padding: 0 16px; }
 .kite-notes-canvas { background-color: mix(@kite_page, @theme_fg_color, 0.05); }
 textview.kite-notes-editor, textview.kite-notes-editor text { background-color: transparent; }
 textview.kite-notes-editor { border: none; border-radius: 0; padding: 0; }
+
+/* ---- Text Editor ---- */
+.kk-row { min-height: 48px; padding: 4px; }

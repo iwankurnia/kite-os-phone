@@ -1,0 +1,5 @@
+run = kite-text "$HOME/Documents/trip.md" "$HOME/Documents/recipes.txt"
+setup = python3 /repo/tests/mobile/data/media.py folders text
+settle = 500
+variants = light dark
+group = tools

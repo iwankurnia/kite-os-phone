@@ -318,6 +318,18 @@ def text():
 
 Budget: 1.8 million rupiah, fuel included.
 """)
+    at("Documents/recipes.txt", 3, text="Pancakes\n\n200 g flour, 2 eggs, 400 ml milk\nA pinch of salt\n")
+
+
+def drafts():
+    """Two texts that were not saved when the editor was ended."""
+    text()
+    folder = os.path.join(STATE, "kite", "phone", "text")
+    os.makedirs(folder, exist_ok=True)
+    trip = os.path.join(HOME, "Documents", "trip.md")
+    for n, (path, words) in enumerate(((trip, "# Weekend in Bandung\n\n- Leave at 06:00 already\n"), (None, "Ask about the kite string\n"))):
+        with open(os.path.join(folder, "%016x.json" % n), "w", encoding="utf-8") as f:
+            json.dump({"path": path, "text": words, "encoding": "utf-8", "newline": "\n", "cursor": 5}, f)
 
 
 def document():
