@@ -662,9 +662,10 @@ def _dialog_fits(dialog):
     parent = dialog.get_transient_for()
     if parent is not None and parent.get_allocated_width() > 1:
         width, height = parent.get_allocated_width(), parent.get_allocated_height()
+    dialog.set_resizable(True)                  # one that is not takes the width it would like
     dialog.set_size_request(width, -1)
-    if dialog.get_preferred_height()[1] > height - sheet.KEEP:
-        dialog.set_default_size(width, height - sheet.KEEP)
+    dialog.set_default_size(width, min(dialog.get_preferred_height_for_width(width)[1], height - sheet.KEEP))
+    dialog.resize(width, min(dialog.get_preferred_height_for_width(width)[1], height - sheet.KEEP))
 
 
 # -------------------------------------------------- GTK's own pop-ups --

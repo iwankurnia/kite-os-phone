@@ -24,7 +24,9 @@
 
 .km-window, .km-window.background { background-color: @kite_page; font-size: 12pt; }
 /* the ring of the keyboard's focus: GTK draws outlines only while keys are used */
-.km-window *:focus, .km-sheet *:focus { outline: 2px solid @kite_accent; outline-offset: -4px; -gtk-outline-radius: 22px; }
+spinbutton button:focus { outline: none; }
+.km-window button:focus, .km-window row:focus, .km-window switch:focus, .km-window scale:focus,
+.km-window flowboxchild:focus, .km-sheet button:focus { outline: 2px solid @kite_accent; outline-offset: -4px; -gtk-outline-radius: 22px; }
 .km-window button.km-big.suggested-action:focus, .km-window button.km-fab:focus,
 .km-window button.km-chip:checked:focus { outline-color: @kite_on_accent; }
 
@@ -283,6 +285,7 @@ button.km-bar-button:active, button.km-bar-button:checked { background-color: @k
 .km-places list > row:selected image { color: @theme_fg_color; }
 
 /* dialogs of an app's own */
+.km-dialog decoration { box-shadow: none; margin: 0; border-radius: 20px 20px 0 0; }
 .km-window.kite-dialog, dialog.km-window, messagedialog.km-window { border-radius: 20px 20px 0 0; }
 .km-window .dialog-action-area { padding: 8px 16px 24px 16px; }
 .km-window .dialog-action-area button {
