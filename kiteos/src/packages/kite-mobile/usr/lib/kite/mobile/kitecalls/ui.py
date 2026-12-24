@@ -252,7 +252,7 @@ class Halves(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL)
         self.lower, self.wide = lower, None
         self.pack_start(upper, True, True, 0)
-        self.pack_start(lower, False, False, 0)
+        self.pack_start(lower, False, True, 0)          # beside UPPER it has all of its half
         self.connect("size-allocate", lambda *_: is_wide(self) != self.wide and GLib.idle_add(self.turn))
         self.turn()
 

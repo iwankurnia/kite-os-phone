@@ -9,6 +9,7 @@ import sys
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 gi.require_version("GtkSessionLock", "0.1")
 from gi.repository import Gdk, GLib, Gtk, GtkSessionLock  # noqa: E402  (before anything has a window)
 
@@ -20,6 +21,7 @@ from kitecalls.callscreens import CallOverlay  # noqa: E402
 lock = GtkSessionLock.prepare_lock()
 lock.lock_lock()
 window, under = Gtk.Window(), Gtk.Overlay()
+window.set_decorated(False)                                     # as kite-lock: edge to edge, no shadow of its own
 under.add(Gtk.Label(label="Locked"))
 window.add(under)
 holder = []

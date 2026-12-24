@@ -12,3 +12,5 @@ step = tap Edit
 step = wait 500
 # the kind of number stands beside it
 allow = .km-field leaves at the right 128
+# the third line is under Save until the page is moved
+allow = Change' takes 104 x 56, needs 64

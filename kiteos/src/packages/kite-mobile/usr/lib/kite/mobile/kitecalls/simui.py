@@ -42,13 +42,27 @@ class SimPage(km.Page):
         box.pack_start(self.said, False, False, 0)
         for label in box.get_children()[1:]:
             label.set_justify(Gtk.Justification.CENTER)
-        box.pack_start(Gtk.Box(), ui.is_wide(self), True, 0)
+        last = Gtk.Box()
+        box.pack_start(last, False, True, 0)
         self.pin = pad.PinPad(self.entered, 8 if step == "puk" else 4, 8)
         keys.pack_start(self.pin, True, True, 0)
         halves = ui.Halves(box, keys)
         halves.set_margin_start(MARGIN)
         halves.set_margin_end(MARGIN)
         halves.set_margin_bottom(MARGIN)
+        halves.connect("notify::orientation", lambda *_: turned())
+
+        def turned():
+            """On its side the keys take all of the height, the dots go to the words."""
+            flat = halves.get_orientation() == Gtk.Orientation.HORIZONTAL
+            self.pin.pad.flat(flat)
+            box.set_child_packing(last, flat, True, 0, Gtk.PackType.START)
+            dots, wanted = self.pin.dots, box if flat else self.pin
+            if dots.get_parent() is not wanted:
+                dots.get_parent().remove(dots)
+                wanted.pack_start(dots, False, False, MARGIN if flat else 0)
+                wanted.reorder_child(dots, 4 if flat else 0)
+        turned()
         self.fill(halves)
         self.on_shown = self.pin.grab_focus
         self.pin.grab_focus()

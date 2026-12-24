@@ -352,10 +352,22 @@ class CallView(Gtk.Box):
         note.button.set_sensitive(not self.locked)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=self.gap)
         if self.wide:
-            return even(mute, keys, loud, self.end_button(call), more, hold, note, columns=4, gap=MARGIN)
+            return self.beside(even(mute, keys, loud, more, hold, note, gap=MARGIN), self.end_button(call))
         box.pack_start(even(mute, keys, loud, more, hold, note), False, False, 0)
         box.pack_start(self.end_button(call), False, False, 0)
         return box
+
+    @staticmethod
+    def beside(left, *rounds):
+        """On its side: what there is much of, and the large buttons in a column at its right."""
+        line = Gtk.Box(spacing=WIDE, halign=Gtk.Align.CENTER)
+        left.set_valign(Gtk.Align.CENTER)
+        line.pack_start(left, False, False, 0)
+        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=MARGIN, valign=Gtk.Align.CENTER)
+        for widget in rounds:
+            column.pack_start(widget, False, False, 0)
+        line.pack_start(column, False, False, 0)
+        return line
 
     def loud(self):
         audio = self.phone.Audio
@@ -381,13 +393,8 @@ class CallView(Gtk.Box):
         back = Round("go-down-symbolic", "Hide", lambda: self.turn("main"), "kc-glass", 72, "Hide the keypad")
         keys = pad.Pad(press, low=True)
         if self.wide:                                   # the keys take the height there is
-            line = Gtk.Box(spacing=WIDE, halign=Gtk.Align.CENTER)
-            line.pack_start(keys, False, False, 0)
-            column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=MARGIN, valign=Gtk.Align.CENTER)
-            column.pack_start(back, False, False, 0)
-            column.pack_start(self.end_button(call), False, False, 0)
-            line.pack_start(column, False, False, 0)
-            return line
+            keys.flat(True)
+            return self.beside(keys, back, self.end_button(call))
         box.pack_start(keys, False, False, 0)
         box.pack_start(even(back, self.end_button(call), Gtk.Box()), False, False, 0)
         return box

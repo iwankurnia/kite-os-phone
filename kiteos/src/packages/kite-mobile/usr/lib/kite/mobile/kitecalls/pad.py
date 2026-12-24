@@ -2,11 +2,15 @@
 distance between all of them and centred on the screen. PadPage is Phone's
 keypad with the number, who it is, and the call button."""
 from . import ui
-from .ui import GAP, Gdk, Gtk, HAIR, MARGIN, SMALL, WIDE, add_class, km
+from .ui import GAP, Gdk, Gtk, HAIR, MARGIN, PICTURE, SMALL, WIDE, add_class, km
 
 LETTERS = {"1": "", "2": "ABC", "3": "DEF", "4": "GHI", "5": "JKL", "6": "MNO", "7": "PQRS", "8": "TUV", "9": "WXYZ", "*": "", "0": "+", "#": ""}
 KEYS = "123456789*0#"
 SAID = {"*": "Star", "#": "Hash", "0": "0, hold for plus"}
+
+
+def drop_class(widget, name):
+    widget.get_style_context().remove_class(name)
 
 
 class Key(Gtk.Button):
@@ -15,13 +19,15 @@ class Key(Gtk.Button):
 
     def __init__(self, key, pressed, letters=True, held=None):
         super().__init__()
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box = self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         box.set_valign(Gtk.Align.CENTER)
+        box.set_halign(Gtk.Align.CENTER)
+        self.under = None
         digit = Gtk.Label(label={"*": "∗"}.get(key, key))
         km.pill_text(digit, "title")
         box.pack_start(digit, False, False, 0)
         if letters:
-            under = Gtk.Label(label=LETTERS[key])
+            under = self.under = Gtk.Label(label=LETTERS[key])
             add_class(under, "kc-letters")
             km.pill_text(under, "hint")
             box.pack_start(under, False, False, 0)
@@ -32,14 +38,26 @@ class Key(Gtk.Button):
         if held:
             km.on_long_press(self, held)
 
+    def flat(self, yes):
+        """The letters beside the digit instead of under it."""
+        self.box.set_orientation(Gtk.Orientation.HORIZONTAL if yes else Gtk.Orientation.VERTICAL)
+        self.box.set_spacing(HAIR if yes else 0)
+        if self.under is not None:
+            some = bool(self.under.get_text())
+            self.under.set_size_request(PICTURE if yes and some else -1, -1)    # digits under digits
+            self.under.set_xalign(0.0 if yes else 0.5)
+            self.under.set_no_show_all(yes and not some)
+            self.under.set_visible(some or not yes)
+
 
 class Pad(Gtk.Grid):
     """PRESSED(key). HELD: {key: callback} for a long press. LOW: a screen of 640 or
-    less, or a call's screen where there is less room."""
+    less, or a call's screen where there is less room. flat(True): the phone lies on its side."""
 
     def __init__(self, pressed, letters=True, held=None, keys=KEYS, low=False):
         super().__init__(column_homogeneous=True, row_homogeneous=True, column_spacing=SMALL if low else GAP, row_spacing=SMALL if low else GAP)
         self.set_halign(Gtk.Align.CENTER)
+        self.low = low
         add_class(self, "kc-pad", "kc-low" if low else None)
         self.keys = {}
         for i, key in enumerate(keys):
@@ -47,11 +65,21 @@ class Pad(Gtk.Grid):
                 self.keys[key] = Key(key, pressed, letters, (held or {}).get(key))
                 self.attach(self.keys[key], i % 3, i // 3, 1, 1)
 
+    def flat(self, yes):
+        for key in self.keys.values():
+            key.flat(yes)
+        (add_class if yes else drop_class)(self, "kc-flat")
+        self.set_row_spacing(SMALL if yes or self.low else GAP)
+        self.set_column_spacing(SMALL if yes or self.low else GAP)
+
 
 def low_screen():
     display = Gdk.Display.get_default()
     monitor = display.get_monitor(0) if display is not None else None
-    return monitor is not None and monitor.get_geometry().height < 700
+    if monitor is None:
+        return False
+    area = monitor.get_geometry()
+    return max(area.width, area.height) < 700       # whichever way it lies now
 
 
 class PadPage(km.Page):
@@ -110,7 +138,9 @@ class PadPage(km.Page):
 
     def turned(self):
         """On its side the keys take all of the height, the call button goes to the number."""
-        wanted = self.place if self.halves.wide or self.halves.get_orientation() == Gtk.Orientation.HORIZONTAL else self.keys
+        flat = self.halves.get_orientation() == Gtk.Orientation.HORIZONTAL
+        self.pad.flat(flat)
+        wanted = self.place if flat else self.keys
         if self.foot_line.get_parent() is not wanted:
             self.foot_line.get_parent().remove(self.foot_line)
             wanted.pack_start(self.foot_line, False, False, SMALL)
