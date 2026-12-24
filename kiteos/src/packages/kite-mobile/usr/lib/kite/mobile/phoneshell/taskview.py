@@ -147,7 +147,7 @@ class TaskView(Surface):
         button.get_accessible().set_name("Open %s%s" % (name, ", " + text if text and text != name else ""))
         button.connect("clicked", lambda *_a: call())
         row.pack_start(button, True, True, 0)
-        end = km.IconButton("window-close-symbolic", "Close %s" % name, close, edge=True, size=20)
+        end = km.IconButton("window-close-symbolic", "Close %s" % name, close, side="end", size=20)
         row.pack_end(end, False, False, 0)
         return row
 

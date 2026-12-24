@@ -290,12 +290,14 @@ class Home(Surface):
         self.head.set_halign(Gtk.Align.START)
         self.head.set_valign(Gtk.Align.START)
         self.fixed.add_overlay(self.head)
-        self.dock = Gtk.Box()
-        self.dock.get_style_context().add_class("ms-dock")
+        self.dock = Gtk.Box()                   # the group of icons, in the middle of the glass
         self.dock.set_halign(Gtk.Align.CENTER)
-        self.dock.set_valign(Gtk.Align.END)
-        self.dock.connect("draw", self._draw_dock)
-        self.fixed.add_overlay(self.dock)
+        self.dock_glass = Gtk.Box()
+        self.dock_glass.set_halign(Gtk.Align.CENTER)
+        self.dock_glass.set_valign(Gtk.Align.END)
+        self.dock_glass.set_center_widget(self.dock)
+        self.dock_glass.connect("draw", self._draw_dock)
+        self.fixed.add_overlay(self.dock_glass)
         self.bar = None                         # what editing puts at the foot
         self.over = Gtk.DrawingArea()           # an app under the finger
         self.over.set_no_show_all(True)
@@ -369,7 +371,9 @@ class Home(Surface):
         self.head.set_margin_top(top + (16 if not self.grid.land else 6))
         self.head.set_margin_start(16 + left)
         self.head.set_visible(not self.grid.land)
-        self.dock.set_margin_bottom(bottom + self.grid.DOCK_GAP)
+        self.dock_glass.set_margin_bottom(bottom + self.grid.DOCK_GAP)
+        self.dock_glass.set_size_request(self.grid.dock_w, self.grid.DOCK_H)
+        self.dock.set_spacing(self.grid.DOCK_ICON + self.grid.dock_gap - self.grid.dock_cell)
         self.fill()
         return False
 
@@ -385,12 +389,13 @@ class Home(Surface):
         self.pages.fill(screens)
         for child in self.dock.get_children():
             child.destroy()
-        start = StartButton()
+        start = StartButton(self.apps)
+        start.set_size_request(self.grid.dock_cell, -1)
         start.connect("clicked", lambda *_a: self.shell.start.bring())
         self.dock.pack_start(start, False, False, 0)
-        self.dock.pack_start(Divider(), False, False, 0)
         for item in self.layout["dock"]:
             cell = self._make(item, "dock")
+            cell.set_size_request(self.grid.dock_cell, -1)
             self.dock.pack_start(cell, False, False, 0)
         self.dock.show_all()
         self._inks()
@@ -613,7 +618,7 @@ class Home(Surface):
         if self.editing:
             return
         self.editing = True
-        self.dock.hide()
+        self.dock_glass.hide()
         bar = self.bar = Gtk.Box(spacing=12)
         bar.set_halign(Gtk.Align.CENTER)
         bar.set_valign(Gtk.Align.END)
@@ -639,7 +644,7 @@ class Home(Surface):
         self.editing = False
         self.bar.destroy()
         self.bar = None
-        self.dock.show()
+        self.dock_glass.show()
         self.kite_phone.back_changed()
         self.layout = arrange.tidy(self.layout)
         self._save()
@@ -662,10 +667,10 @@ class Home(Surface):
         if self.kite_phone.sheets or self.carrying:
             return
         cell = self.pages.cell_at(x, y)
-        dock = next((c for c in self.dock.get_children() if isinstance(c, cells.Cell) and self.dock.get_visible() and
+        dock = next((c for c in self.dock.get_children() if isinstance(c, cells.Cell) and self.dock_glass.get_visible() and
                      _holds(c, self, x, y)), None)
         found = cell or dock
-        if found is None and (self.bar is not None or _holds(self.dock, self, x, y)):
+        if found is None and (self.bar is not None or _holds(self.dock_glass, self, x, y)):
             return
         haptic("long-press")
         claim(gesture)
@@ -733,7 +738,7 @@ class Home(Surface):
             self._aim(("edge", -1 if x < EDGE else 1), HOLD_EDGE_MS)
             return
         if y > self.grid.dock_y - 10 and not arrange.is_folder(held["item"]):
-            self._aim(("dock", max(0, int((x - width / 2) / 56 + 2))), 0)
+            self._aim(("dock", self.grid.dock_place(x)), 0)
             return
         shown = self.pages.screens[i] if i < len(self.pages.screens) else []
         place, near = self.grid.place_at(x, y - held["dy"] + 36, len(shown))
@@ -910,32 +915,34 @@ class Head(Gtk.Button):
 
 
 class StartButton(Gtk.Button):
-    """KiteOS's Start sign, at the head of the dock."""
+    """KiteOS's Start sign: the first of the dock's five."""
+    NAMES = ("kite-launcher", "kite-start", "view-app-grid-symbolic")
 
-    def __init__(self):
+    def __init__(self, apps):
         super().__init__()
-        self.get_style_context().add_class("ms-dock-button")
+        self.apps = apps
+        self.get_style_context().add_class("ms-cell")
         self.set_focus_on_click(False)
-        self.set_size_request(60, 56)
         self.get_accessible().set_name("Start, all apps")
-        for name in ("kite-launcher", "kite-start", "kiteos", "view-app-grid-symbolic"):
-            if Gtk.IconTheme.get_default().has_icon(name):
-                image = Gtk.Image.new_from_icon_name(name, Gtk.IconSize.DND)
-                image.set_pixel_size(48)
-                self.add(image)
-                break
+        theme = Gtk.IconTheme.get_default()
+        self.sign = next((n for n in self.NAMES if theme.has_icon(n)), self.NAMES[0])
 
-
-class Divider(Gtk.DrawingArea):
-    def __init__(self):
-        super().__init__()
-        self.set_size_request(12, 32)
-        self.set_valign(Gtk.Align.CENTER)
+    def do_get_preferred_height(self):
+        return 72, 72
 
     def do_draw(self, cr):
-        cr.set_source_rgba(*(look.PAPER if look.dark() else look.INK), .16)
-        cr.rectangle(5.5, 0, 1, self.get_allocated_height())
-        cr.fill()
+        x, y = (self.get_allocated_width() - 40) / 2.0, 16
+        if self.get_state_flags() & Gtk.StateFlags.ACTIVE:
+            look.rounded(cr, x - 8, y - 8, 56, 56, 16)
+            cr.set_source_rgba(*(look.PAPER if look.dark() else look.INK), .08)
+            cr.fill()
+        cr.set_source_surface(self.apps.even(self.sign, 40, self.get_scale_factor()), x, y)
+        cr.paint()
+        if self.has_visible_focus():
+            look.rounded(cr, x - 6, y - 6, 52, 52, 16)
+            Gdk.cairo_set_source_rgba(cr, cells.accent(self))
+            cr.set_line_width(2)
+            cr.stroke()
         return False
 
 

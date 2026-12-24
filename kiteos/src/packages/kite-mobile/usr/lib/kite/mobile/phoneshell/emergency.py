@@ -81,7 +81,7 @@ class Pad(Gtk.Box):
         from .pinpad import Digits
         self.caller, self.number, self.busy = Caller(), "", False
         head = Gtk.Box()
-        head.pack_start(km.IconButton("go-previous-symbolic", "Back", on_done, edge=True), False, False, 0)
+        head.pack_start(km.IconButton("go-previous-symbolic", "Back", on_done, side="start"), False, False, 0)
         head.pack_start(km.Label("Emergency call", "ms-page-title"), True, True, 0)
         self.pack_start(head, False, False, 0)
         self.shown = km.Label("", "ms-number", xalign=0.5)

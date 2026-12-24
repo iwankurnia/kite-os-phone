@@ -20,10 +20,11 @@ def name_height():
 class Cell(Gtk.Button):
     """KIND "tile": an icon of 48 on glass of 64, its name straight on the
     wallpaper (Home). "plain": the same without the glass (Start, a folder),
-    so that both stand in the same four columns. "dock": the icon alone.
+    so that both stand in the same four columns. "dock": an icon of 40 alone,
+    64 x 72 for the finger (docs/PHONE-UX.md, "Glass bars that hold icons").
     MEMBERS are a folder's apps. Icon to name 8; the count sits on the corner."""
-    SIZES = {"tile": (64, 48), "plain": (48, 48), "dock": (56, 48)}
-    ABOVE = {"tile": 8, "plain": 8, "dock": 0}      # room for the count
+    SIZES = {"tile": (64, 48), "plain": (48, 48), "dock": (40, 40)}
+    ABOVE = {"tile": 8, "plain": 8, "dock": 16}     # room for the count; the dock's own 16
 
     def __init__(self, apps, item, name, kind="tile", members=None):
         super().__init__()
@@ -58,15 +59,15 @@ class Cell(Gtk.Button):
         if is_open != self.open:
             self.open = is_open
             self._say()
-            if self.kind == "dock":
-                self.queue_draw()
 
     def do_get_preferred_width(self):
-        return (60, 60) if self.kind == "dock" else (72, 88)
+        return (64, 64) if self.kind == "dock" else (72, 88)
 
     def do_get_preferred_height(self):
+        if self.kind == "dock":
+            return 72, 72
         tile, _icon = self.SIZES[self.kind]
-        height = self.ABOVE[self.kind] + tile + (0 if self.kind == "dock" else 8 + name_height())
+        height = self.ABOVE[self.kind] + tile + 8 + name_height()
         return max(56, height), max(56, height)
 
     def do_get_request_mode(self):
@@ -100,26 +101,25 @@ class Cell(Gtk.Button):
             at = self.home or (0, 0)
             look.glass(cr, "tile", x, y, tile, tile, 16, at)
         elif self.members is not None or (pressed and self.kind != "tile"):
-            look.rounded(cr, x, y, tile, tile, 14)
+            grow = 8 if self.kind == "dock" else 0
+            look.rounded(cr, x - grow, y - grow, tile + 2 * grow, tile + 2 * grow, 16)
             cr.set_source_rgba(*(look.PAPER if look.dark() else look.INK), .10 if self.members is not None else .08)
             cr.fill()
         if self.members is not None:
-            small, gap = (24, 4) if self.kind == "tile" else (16, 4)
+            small, gap = (16, 8) if self.kind == "tile" else (14, 4)     # 12 + 16 + 8 + 16 + 12 = 64
             edge = (tile - 2 * small - gap) / 2.0
             for i, app in enumerate(self.members[:4]):
                 cr.set_source_surface(self.apps.icon(app, small, scale), x + edge + (i % 2) * (small + gap),
                                       y + edge + (i // 2) * (small + gap))
                 cr.paint()
+        elif self.kind == "dock":
+            cr.set_source_surface(self.apps.even(self.item, icon, scale), x, y)
+            cr.paint()
         else:
             cr.set_source_surface(self.apps.icon(self.item, icon, scale), x + (tile - icon) / 2.0, y + (tile - icon) / 2.0)
             cr.paint()
-        if self.kind == "dock" and self.open:
-            look.rounded(cr, width / 2.0 - 8, tile - 5, 16, 3, 1.5)
-            Gdk.cairo_set_source_rgba(cr, accent(self))
-            cr.fill()
         if self.count:
-            look.badge(cr, x + tile + {"tile": 8, "plain": 8, "dock": 0}[self.kind], y - self.ABOVE[self.kind],
-                       badge_text(self.count), 20)
+            look.badge(cr, x + tile + 8, y - (8 if self.kind != "dock" else 10), badge_text(self.count), 20)
         if self.removable:
             look.rounded(cr, x - 8, y - 8, 24, 24, 12)
             cr.set_source_rgb(*(look.PAPER if look.dark() else look.INK))

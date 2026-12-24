@@ -8,6 +8,7 @@ import cairo
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
@@ -41,6 +42,42 @@ class App:
     def actions(self):
         """[(action, words)] of the launcher's own shortcuts."""
         return [(a, self.info.get_action_name(a)) for a in self.info.list_actions()]
+
+
+EVEN = .55                      # how much of its box an icon fills to the eye
+
+
+def balance(picture, small=40):
+    """(size, x, y) in parts of the box: how large PICTURE (a GdkPixbuf with
+    alpha) is drawn, and where its corner stands."""
+    if not picture.get_has_alpha():
+        return 1.0, 0.0, 0.0
+    p = picture.scale_simple(small, small, GdkPixbuf.InterpType.BILINEAR)
+    data, stride = p.get_pixels(), p.get_rowstride()
+    return balanced([[data[y * stride + x * 4 + 3] / 255.0 for x in range(small)] for y in range(small)])
+
+
+def balanced(alpha):
+    """The same from rows of alpha values. The eye goes by the area that is
+    filled and a little by the outline; the outline never leaves the box."""
+    n = float(len(alpha))
+    columns = [max(row[x] for row in alpha) > .25 for x in range(len(alpha[0]))]
+    rows = [max(row) > .25 for row in alpha]
+    area = sum(map(sum, alpha))
+    if not any(rows) or area <= 0:
+        return 1.0, 0.0, 0.0
+    left, right = columns.index(True), len(columns) - columns[::-1].index(True)
+    top, foot = rows.index(True), len(rows) - rows[::-1].index(True)
+    wide, high = (right - left) / n, (foot - top) / n
+    seen = (area / n / n) ** (2 / 3.0) * (wide * high) ** (1 / 3.0)
+    part = min((EVEN / seen) ** .5, 1.0 / max(wide, high), 1.3)
+    x = sum(sum(row[c] for row in alpha) * (c + .5) for c in range(len(columns))) / area / n
+    y = sum(sum(row) * (r + .5) for r, row in enumerate(alpha)) / area / n
+
+    def place(middle, low, up):
+        """Its weight in the middle, as far as the outline stays inside."""
+        return max(-low * part, min(1.0 - up * part, .5 - middle * part))
+    return part, place(x, left / n, right / n), place(y, top / n, foot / n)
 
 
 class Apps:
@@ -112,6 +149,33 @@ class Apps:
             picture = self.drawn(appicon.of(app.info) if app else None, size, scale)[0]
             found = Gdk.cairo_surface_create_from_pixbuf(picture, scale, None) if picture else \
                 cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1)
+            self.surfaces[key] = found
+        return found
+
+    def even(self, app_id, size, scale):
+        """The app's icon (or KiteOS's own sign, by its icon's NAME) as large
+        to the eye as its neighbours: a narrow one is drawn larger, a wide one
+        smaller, and it stands in its box of SIZE by its weight, not by its
+        outline. For the dock, where few icons stand side by side."""
+        key = (app_id, size, scale, "even")
+        found = self.surfaces.get(key)
+        if found is None:
+            app = self.all.get(app_id)
+            gicon = appicon.of(app.info) if app else Gio.ThemedIcon.new(app_id)
+            found = cairo.ImageSurface(cairo.FORMAT_ARGB32, size * scale, size * scale)
+            picture = self.drawn(gicon, size, scale)[0]
+            if picture is not None:
+                part, x, y = balance(picture)
+                own = max(1, int(round(size * part * scale)))
+                info = Gtk.IconTheme.get_default().lookup_by_gicon_for_scale(gicon, own, 1, Gtk.IconLookupFlags.FORCE_SIZE)
+                try:
+                    picture = info.load_icon()
+                except (AttributeError, GLib.Error):
+                    picture = picture.scale_simple(own, own, GdkPixbuf.InterpType.BILINEAR)
+                cr = cairo.Context(found)
+                Gdk.cairo_set_source_pixbuf(cr, picture, round(x * size * scale), round(y * size * scale))
+                cr.paint()
+            found.set_device_scale(scale, scale)
             self.surfaces[key] = found
         return found
 

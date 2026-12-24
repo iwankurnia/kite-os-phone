@@ -74,8 +74,24 @@ def picture_for(output_name):
     fallback = wallpaper.wallpaper_path()
     if not os.path.isfile(fallback):
         fallback = wallpaper.DEFAULT
-    return (wallpaper.screen_picture(choices, output_name, fallback),
+    return (dark_twin(wallpaper.screen_picture(choices, output_name, fallback)),
             wallpaper.fit_mode(choices, output_name))
+
+
+def dark_twin(path):
+    """On a phone KiteOS's own pictures follow the mode: bloom.jpg is shown as
+    bloom-dark.jpg where this program is dark. On a laptop PATH as it is."""
+    import sys
+    phone, theme = sys.modules.get("kitemobile"), sys.modules.get("kitetheme")
+    base, ext = os.path.splitext(path)
+    if phone is None or theme is None or os.path.dirname(path) != "/usr/share/backgrounds/kite" or not phone.active():
+        return path
+    light = base[:-5] if base.endswith("-dark") else base
+    try:
+        found = light + ("-dark" if theme.is_dark() else "") + ext
+    except Exception:
+        return path
+    return found if os.path.isfile(found) else path
 
 
 def picture_key(path, mode):

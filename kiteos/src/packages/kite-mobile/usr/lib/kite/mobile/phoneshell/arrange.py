@@ -351,12 +351,14 @@ class Grid:
         360 = 16 + 4 x 64 + 3 x 24 + 16     a tile of glass is 64, its icon 48 (8 all round)
         a cell is a tile and one gap wide (88), so that a name may be wider than its tile
         and stands centred under it
-        dock  328 = 8 + 5 x 60 + 12 (the line) + 8, 72 high: 8 all round, from margin to margin
+        dock  328 = 16 + 5 x 40 + 4 x 24 + 16, 72 high: 16 all round, from margin to margin
+        labels, 16, dots of 8, 16, dock, 12, gesture bar
 
     A wider screen gets wider gaps, never other margins. CELL_H is what one app
     with its name needs. The rows stand at the foot, where the thumb is."""
     SIDE, TILE, GAP_Y = 16, 64, 8
-    DOCK_H, DOCK_GAP, DOTS = 72, 8, 40
+    DOCK_H, DOCK_GAP, DOTS = 72, 12, 40
+    DOCK_ICON, DOCK_PAD, DOCK_ICONS = 40, 16, 5
 
     def __init__(self, width, height, top, bottom, cell_h=96, head=112, left=0, right=0):
         self.width, self.height = width, height
@@ -373,6 +375,22 @@ class Grid:
         self.pitch = self.TILE + (room - self.columns * self.TILE) / (self.columns - 1)
         self.cell_w = min(self.pitch, self.TILE + 24)
         self.left = left + self.SIDE - (self.cell_w - self.TILE) / 2
+
+        across = min(width - left - right, height) - 2 * self.SIDE          # turned, it keeps its width
+        icons = self.DOCK_ICON * self.DOCK_ICONS + 2 * self.DOCK_PAD
+        self.dock_gap = max(12, min(48, (across - icons) // (self.DOCK_ICONS - 1)))
+        self.dock_w = icons + self.dock_gap * (self.DOCK_ICONS - 1)
+
+    @property
+    def dock_cell(self):
+        """What a finger gets of the dock for one icon: up to the next one's,
+        and at the ends no further than the glass."""
+        return self.DOCK_ICON + min(self.dock_gap, 2 * self.DOCK_PAD)
+
+    def dock_place(self, x):
+        """Before which app of the dock a finger at X stands (Start is the first of the five)."""
+        first = (self.width - self.dock_w) / 2 + self.DOCK_PAD + self.DOCK_ICON / 2
+        return max(0, int((x - first) / (self.DOCK_ICON + self.dock_gap) + .5) - 1)
 
     @property
     def capacity(self):

@@ -53,7 +53,7 @@ class Setup:
         self.bar.set_ink(not look.dark())
         self.top.pack_start(self.bar, False, False, 0)
         self.top.pack_start(self.dashes, False, False, 0)
-        self.back_button = km.IconButton("go-previous-symbolic", "Back", self.back, edge=True, size=24)
+        self.back_button = km.IconButton("go-previous-symbolic", "Back", self.back, side="start")
         self.back_button.set_halign(Gtk.Align.START)
         line = Gtk.Overlay()
         line.add(self.back_button)

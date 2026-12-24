@@ -191,7 +191,7 @@ class QuickShade(Surface):
         self.modes = km.Segmented([("0", "Saving"), ("1", "Balanced"), ("2", "Full")],
                                   lambda mode: self.device.set_power(int(mode)), "1", "Power mode")
         for label in self.modes.labels.values():
-            km.pill_text(label, 14)
+            km.pill_text(label)
         self.power_box.pack_start(self.modes, False, False, 0)
         self.power_box.set_no_show_all(True)
         for child in self.power_box.get_children():
@@ -374,10 +374,10 @@ class ListPage(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.shade = shade
         head = self.head = Gtk.Box(spacing=0)
-        back = km.IconButton("go-previous-symbolic", "Back", shade.close_page, edge=True)
+        back = km.IconButton("go-previous-symbolic", "Back", shade.close_page, side="start")
         head.pack_start(back, False, False, 0)
         head.pack_start(words(self.title, "ms-page-title", "ms-on-ground"), True, True, 0)
-        self.search = km.IconButton("view-refresh-symbolic", "Search again", self.look_again, edge=True)
+        self.search = km.IconButton("view-refresh-symbolic", "Search again", self.look_again, side="end")
         head.pack_end(self.search, False, False, 0)
         head.get_style_context().add_class("ms-on-ground")
         self.pack_start(head, False, False, 0)

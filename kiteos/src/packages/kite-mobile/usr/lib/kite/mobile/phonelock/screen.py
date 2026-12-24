@@ -458,13 +458,13 @@ class Screen(Gtk.Overlay):
     def _build_sign(self):
         self.sign.set_margin_top(40)
         head = Gtk.Box()
-        self.back_button = km.IconButton("go-previous-symbolic", "Back to the lock screen", lambda: self.show_stage("clock"),
-                                         edge=True)
+        self.back_button = km.IconButton("go-previous-symbolic", "Back to the lock screen", lambda: self.show_stage("front"),
+                                         side="start")
         self.back_button.set_no_show_all(self.login)
         self.back_button.set_visible(not self.login)
         self.back_button.foreach(lambda w: w.show())
         head.pack_start(self.back_button, False, False, 0)
-        self.power_button = km.IconButton("system-shutdown-symbolic", "Power", self.show_power, edge=True)
+        self.power_button = km.IconButton("system-shutdown-symbolic", "Power", self.show_power, side="end")
         head.pack_end(self.power_button, False, False, 0)
         self.sign.pack_start(head, False, False, 0)
         for side in ("start", "end"):

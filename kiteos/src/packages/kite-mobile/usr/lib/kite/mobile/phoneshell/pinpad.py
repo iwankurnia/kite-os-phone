@@ -45,12 +45,12 @@ def Digits(on_digit, on_delete, size=72):               # noqa: N802  (used like
         box.set_valign(Gtk.Align.CENTER)
         number = Gtk.Label(label=digit)
         number.get_style_context().add_class("ms-key-digit")
-        pill_text(number, 28)                   # the key keeps its size: words grow to 130 %
+        pill_text(number, "title")                   # the key keeps its size: words grow to 130 %
         box.pack_start(number, False, False, 0)
         if digit in LETTERS and size >= 72:
             small = Gtk.Label(label=LETTERS[digit])
             small.get_style_context().add_class("ms-key-letters")
-            pill_text(small, 12)
+            pill_text(small, "hint")
             box.pack_start(small, False, False, 0)
         button.add(box)
         button.get_accessible().set_name(digit)

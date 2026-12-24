@@ -75,9 +75,8 @@ class StatusBar(Inked):
 
     def _text(self):
         """The bar is 36 high: its words grow to 130 % and no further."""
-        km.pill_text(self.time, 14)
-        km.pill_text(self.percent, 14)
-
+        km.pill_text(self.time)
+        km.pill_text(self.percent)
 
     def tick(self):
         now = datetime.datetime.now()
@@ -132,7 +131,7 @@ class BarRow(Gtk.Box):
         self.battery, self.network = Gtk.Image(), Gtk.Image()
         self.percent.get_style_context().add_class("ms-percent")
         for label in (self.time, self.percent):
-            km.pill_text(label, 14)
+            km.pill_text(label)
         self.time.set_margin_start(16)
         self.percent.set_margin_end(16)
         self.pack_start(self.time, False, False, 0)

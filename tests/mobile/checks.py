@@ -38,10 +38,13 @@ def inside(widgets, index, kinds):
 
 
 def look(tree, picture, scale, size, variant, allow, lines=None, front=None):
-    from PIL import Image
+    from PIL import Image, ImageStat
     findings, notes = [], []
     image = Image.open(picture).convert("RGB")
     normal = variant != "text160"
+    small = ImageStat.Stat(image.crop((0, 40 * scale, image.width, image.height)).resize((90, 185)).convert("L"))
+    if small.stddev[0] < 1.5:
+        findings.append("the picture is empty")
     phones = [w for w in tree["windows"] if w["type"] == "toplevel"]
     if front:                   # the shell has many surfaces at once: this one is judged
         phones = [w for w in phones if w["title"] == front]
@@ -50,6 +53,9 @@ def look(tree, picture, scale, size, variant, allow, lines=None, front=None):
     top = next((w for w in phones if w["active"]), phones[-1])
     if top["height"] >= size[1] * 0.95:
         phones = [top]                                      # a page over the app's window: that is what is seen
+    if not any(w.get("text") and w.get("opacity", 1) > .05 and visible(w) or w["type"] == "Cell" and visible(w)
+               for w in top["widgets"]):
+        findings.append("nothing to read on it")
     for window in phones:
         widgets, (ox, oy) = window["widgets"], window["at"]
         if window["width"] > size[0]:

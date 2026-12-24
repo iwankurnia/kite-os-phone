@@ -96,6 +96,11 @@ def test_the_grid_fits_every_screen():
             # equal margins of 16 and equal gaps, whatever the width
             tiles_at = [grid.rect(i, grid.columns)[0] + (grid.cell_w - 64) / 2 for i in range(grid.columns)]
             assert abs(tiles_at[0] - 16) < .01 and abs(width - tiles_at[-1] - 64 - 16) < .01
+            # the dock: from margin to margin, 16 inside, every icon a target of its own
+            assert width - 32 - 3 <= grid.dock_w <= width - 32 if width < height else grid.dock_w <= height - 32
+            assert grid.dock_y + 72 + 12 + 24 == height and grid.dock_cell >= 52
+            first = (width - grid.dock_w) / 2 + 16
+            assert [grid.dock_place(first + 20 + i * (40 + grid.dock_gap)) for i in range(5)] == [0, 0, 1, 2, 3]
             # the last row stands lowest, over the dock
             assert grid.rect(0, 1)[1] == grid.rect(grid.capacity - 1, grid.capacity)[1]
 
@@ -296,3 +301,16 @@ def test_kite_pin_guard(tmp_path):
     ask("right")
     assert ask("check") == 0
     assert ask("check", PAM_USER="../../etc") == 0 and ask("failed", PAM_USER="") == 0
+
+
+def test_icons_of_the_dock_look_equally_large():
+    from phoneshell import apps
+
+    def shape(left, top, right, foot):
+        return [[1.0 if left <= x < right and top <= y < foot else 0.0 for x in range(40)] for y in range(40)]
+    narrow, wide = apps.balanced(shape(8, 4, 24, 36)), apps.balanced(shape(1, 4, 39, 36))
+    assert narrow[0] > 1.1 > 1.0 > wide[0]
+    for (part, x, y), (left, top, right, foot) in ((narrow, (8, 4, 24, 36)), (wide, (1, 4, 39, 36))):
+        assert abs(x + part * (left + right) / 80 - .5) < .02 and abs(y + part * (top + foot) / 80 - .5) < .02
+        assert x + part * left / 40 >= -.001 and y + part * foot / 40 <= 1.001       # it stays in its box
+    assert apps.balanced([[0.0] * 4] * 4) == (1.0, 0.0, 0.0)
