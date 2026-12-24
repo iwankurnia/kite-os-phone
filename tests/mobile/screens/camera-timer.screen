@@ -8,3 +8,5 @@ step = wait 300
 group = media
 # as wide as its two words, in the middle over the shutter, as drawn
 allow = Segmented 'Photo or video'
+# on the test picture's green stripe; it has a shadow for bright places
+allow = Label '2' .km-t-number

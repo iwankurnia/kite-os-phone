@@ -8,3 +8,5 @@ step = wait 400
 group = tools
 # the field stands in a bar with its buttons, 8 inside it
 allow = .km-search
+# beside the keys: 48 is what a phone keyboard leaves
+allow = IconButton 'Find' .km-icon takes 48 x 48
