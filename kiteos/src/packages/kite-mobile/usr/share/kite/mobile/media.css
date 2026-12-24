@@ -163,3 +163,15 @@ textview.kite-notes-editor { border: none; border-radius: 0; padding: 0; }
 .km-window .kk-term-light button.kk-term-key:active { background-color: alpha(black, 0.16); }
 .km-window .kk-term-light button.kk-term-key:checked { background-color: @kite_accent; color: @kite_on_accent; }
 .kk-term vte-terminal { padding: 8px 16px; }
+
+/* ---- Sound Recorder ---- */
+.km-window button.kk-record {
+    min-width: 72px; min-height: 72px; padding: 0; border: none; border-radius: 36px; box-shadow: 0 2px 8px alpha(black, 0.12);
+    background-image: none; background-color: @kite_danger; transition: background-color 150ms cubic-bezier(.2, 0, 0, 1);
+}
+.km-window button.kk-record:active { background-color: shade(@kite_danger, 0.86); }
+.km-window button.kk-record:disabled { opacity: 0.5; }
+button.kk-record > box { min-width: 24px; min-height: 24px; border-radius: 12px; background-color: #ffffff; }
+button.kk-record.recording > box { border-radius: 4px; }
+.kk-player { padding: 16px; }
+.km-window button.kk-speed { min-width: 48px; padding: 0; }
