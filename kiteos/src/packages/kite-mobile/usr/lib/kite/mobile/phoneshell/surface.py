@@ -82,6 +82,7 @@ class Surface(Gtk.Window):
             GtkLayerShell.set_keyboard_mode(self, KEYS if keys else GtkLayerShell.KeyboardMode.NONE)
         if frame:
             self.kite_phone = ShellFrame(self)
+            self.set_default_size(-1, -1)       # the kit's own is an upright phone's: a turned one is wider
             self.motion = self.kite_phone.motion
         else:
             self.motion = motion.Motion(self)

@@ -467,11 +467,38 @@ class Home(Surface):
         if undo:
             self.kite_phone.snack(undo, undo=lambda: self.change(before))
 
+    # Written a moment later and off the main loop: the flash may take a tenth
+    # of a second, and a finger may be on its way already.
+    _save_due, _saving = 0, None
+
     def _save(self):
+        if not self._save_due:
+            self._save_due = GLib.timeout_add(400, self._save_now)
+
+    def _save_now(self):
+        if self._saving is not None and self._saving.is_alive():
+            return True                         # one after the other
+        import threading
+        self._save_due = 0
+        self._saving = threading.Thread(target=self._write, args=(self.layout,), name="home-json", daemon=True)
+        self._saving.start()
+        return False
+
+    @staticmethod
+    def _write(layout):
         try:
-            arrange.save(self.layout)
+            arrange.save(layout)
         except OSError as e:
             log("home.json: %s" % e)
+
+    def flush(self):
+        """The shell ends: what waits is written now."""
+        if self._saving is not None:
+            self._saving.join(3)
+        if self._save_due:
+            GLib.source_remove(self._save_due)
+            self._save_due = 0
+            self._write(self.layout)
 
     def tell_places(self):
         """The compositor needs to know where an app goes when it closes."""
@@ -628,8 +655,8 @@ class Home(Surface):
         paper = km.BigButton("Wallpaper", self.shell.choose_wallpaper, "preferences-desktop-wallpaper-symbolic", "plain")
         paper.get_style_context().add_class("ms-on-wallpaper")
         done = km.BigButton("Done", self.done)
-        bar.pack_start(paper, False, False, 0)
-        bar.pack_start(done, False, False, 0)
+        bar.pack_start(paper, True, True, 0)
+        bar.pack_start(done, True, True, 0)
         bar.set_margin_bottom(self.get_insets()[2] + self.grid.DOCK_GAP + 8)
         self.fixed.add_overlay(bar)
         bar.show_all()
@@ -827,7 +854,7 @@ class Home(Surface):
             self.layout = arrange.into(self.layout, held["item"], target[1])
         elif target and target[0] == "dock":
             self.layout = arrange.to_dock(self.layout, held["item"], target[1])
-        self.layout = arrange.tidy(self.layout)
+        self.layout = arrange.sync(self.layout, set(self.apps.all))     # tidy, and an app may have gone meanwhile
         haptic("tick")
         self._save()
         self.fill()

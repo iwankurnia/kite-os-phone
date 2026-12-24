@@ -228,6 +228,12 @@ def output():
     return name or "phone", max(1, area.width), max(1, area.height)
 
 
+def turned():
+    """The phone lies on its side."""
+    _name, width, height = output()
+    return width > height
+
+
 def tint(cr, kind, part=1.0):
     r, g, b, a = TINTS[kind][1 if dark() else 0]
     cr.set_source_rgba(r, g, b, a * part)

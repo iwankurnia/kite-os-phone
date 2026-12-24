@@ -1,3 +1,5 @@
 run = /repo/tests/mobile/shell/demo.py setup-sim.puk
 window = Set up KiteOS
 settle = 500
+# with large words the keys scroll under the soft edge: nothing there can be touched
+allow = are too close

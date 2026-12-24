@@ -1,4 +1,4 @@
-run = /repo/tests/mobile/shell/demo.py lock-pin
+run = /repo/tests/mobile/shell/demo.py lock
 window = kite-lock
 settle = 600
 size = 740x360

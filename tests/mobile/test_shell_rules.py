@@ -355,6 +355,14 @@ def Gdk_pixbuf(surface):                # noqa: N802
     return Gdk.pixbuf_get_from_surface(surface, 0, 0, 120, 120)
 
 
+def test_an_app_that_was_in_a_folder_comes_back():
+    home = {"version": 1, "pages": [[FILES, "folder:1"]], "dock": [], "folders": {"1": {"name": "Tools", "apps": [MUSIC, CLOCK]}},
+            "lost": {}}
+    without = arrange.sync(home, {FILES, CLOCK})
+    assert without["pages"] == [[FILES, CLOCK]] and not without["folders"]
+    assert MUSIC in arrange.sync(without, {FILES, CLOCK, MUSIC})["pages"][0]
+
+
 def test_a_month_on():
     import datetime
     from phonesetup import words

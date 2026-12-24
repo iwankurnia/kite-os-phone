@@ -232,6 +232,8 @@ class Shell(Gtk.Application):
         GLib.idle_add(lambda: self.quit() and False)
 
     def do_shutdown(self):
+        if hasattr(self, "home"):
+            self.home.flush()
         for name, module in list(sys.modules.items()):
             if name.startswith("kiteshell.") and name[10:] in self.parts and callable(getattr(module, "stop", None)):
                 try:

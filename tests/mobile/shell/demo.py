@@ -265,6 +265,18 @@ def count_calls():
         sys.setprofile(None)
         for name, count in calls.most_common(30):
             print("called: %4d %s" % (count, name), flush=True)
+        import ctypes
+        lib = ctypes.CDLL("libglib-2.0.so.0")
+        lib.g_main_context_find_source_by_id.restype = ctypes.c_void_p
+        lib.g_source_get_name.restype = ctypes.c_char_p
+        lib.g_source_get_ready_time.restype = ctypes.c_int64
+        for number in range(1, 60000):          # what waits for a time, by the names GTK gives its own
+            source = lib.g_main_context_find_source_by_id(None, number)
+            if source:
+                ready = lib.g_source_get_ready_time(ctypes.c_void_p(source))
+                if ready >= 0:
+                    print("called: timer %d %s in %.2f s" % (number, lib.g_source_get_name(ctypes.c_void_p(source)), (
+                        ready - GLib.get_monotonic_time()) / 1e6), flush=True)
         return True
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, begin)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, say)

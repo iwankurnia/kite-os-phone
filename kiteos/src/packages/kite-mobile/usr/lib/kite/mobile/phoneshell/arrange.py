@@ -209,8 +209,12 @@ def sync(layout, installed):
         if item not in installed:
             out["lost"][item] = [1000, i]
             out["dock"].remove(item)
-    for folder in out["folders"].values():
-        folder["apps"] = [a for a in folder["apps"] if a in installed]
+    for key, folder in out["folders"].items():
+        spot = where(out, FOLDER + key)
+        for app in [a for a in folder["apps"] if a not in installed]:
+            if spot is not None:                # it comes back beside the folder, which may be gone by then
+                out["lost"][app] = [spot[1], spot[2] + 1]
+            folder["apps"].remove(app)
     for item, (p, place) in list(out["lost"].items()):
         if item in installed:
             del out["lost"][item]

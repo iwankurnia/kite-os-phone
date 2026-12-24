@@ -18,6 +18,11 @@ from .noteshade import NoteBody, words  # noqa: E402
 from .surface import Edge, Layer, Surface  # noqa: E402
 
 
+def card_width():
+    """From margin to margin, and no wider than is good to read when the phone lies on its side."""
+    return min(look.output()[1] - 32, 440)
+
+
 class HeadsUp(Surface):
     """A notification over the app: one at a time, the newest. A tap opens it,
     up puts it away (it stays in the list), sideways clears it. Its time
@@ -26,9 +31,7 @@ class HeadsUp(Surface):
     place = (16, 44)
 
     def __init__(self, shell):
-        super().__init__(shell, "kite-heads-up", "card", layer=Layer.OVERLAY, edges="tlr", keys=True, frame=False)
-        for edge in (Edge.LEFT, Edge.RIGHT):
-            GtkLayerShell.set_margin(self, edge, 16)
+        super().__init__(shell, "kite-heads-up", "card", layer=Layer.OVERLAY, edges="t", keys=True, frame=False)
         GtkLayerShell.set_margin(self, Edge.TOP, 44)
         self.record, self.timer, self.held = None, 0, False
         self.glass = look.Glass("panel", 24)
@@ -52,12 +55,15 @@ class HeadsUp(Surface):
                                                                record.get("body")) if t))
         self.glass.pack_start(holder, True, True, 0)
         # as wide as it will stand, or its height is reckoned for narrower lines
-        self.glass.set_size_request(look.output()[1] - 32, -1)
+        self.glass.set_size_request(card_width(), -1)
+        self.place = ((look.output()[1] - card_width()) // 2, 44)
         self.glass.show_all()
         self.resize(1, 1)
         self.held = False
         self._count()
         self.bring()
+        # while it was away it kept the height of the note before
+        GLib.idle_add(lambda: self.resize(1, 1) and False)
 
     def _count(self):
         self._stop()
@@ -354,13 +360,12 @@ class PowerMenu(Surface):
         over.add_overlay(column)
         close = km.Label("Tap outside to close", "ms-quiet", xalign=0.5)
         column.pack_start(close, False, False, 0)
-        grid = Gtk.Grid(column_homogeneous=True, row_spacing=12, column_spacing=12)
+        grid = self.grid = Gtk.Grid(column_homogeneous=True, row_spacing=12, column_spacing=12)
         tiles = (("system-shutdown-symbolic", "Shut down", None, lambda: self.end("poweroff")),
                  ("system-reboot-symbolic", "Restart", None, lambda: self.end("reboot")),
                  ("system-lock-screen-symbolic", "Lock down", "Only your PIN opens it", self.lock_down),
                  ("applets-screenshooter-symbolic", "Screenshot", "Of what is behind", self.screenshot))
-        for i, tile in enumerate(tiles):
-            grid.attach(self.tile(*tile), i % 2, i // 2, 1, 1)
+        self.tiles, self.across = [self.tile(*tile) for tile in tiles], 0
         column.pack_start(grid, False, False, 0)
         call = Gtk.Button()
         call.get_style_context().add_class("ms-red")
@@ -382,8 +387,16 @@ class PowerMenu(Surface):
     def _fit(self):
         _top, right, bottom, left = self.kite_phone.get_insets()
         self.column.set_margin_bottom(bottom + 16)
-        self.column.set_margin_start(16 + left)
-        self.column.set_margin_end(16 + right)
+        beside = max(0, (look.output()[1] - 592) // 2)          # on its side: four in a row, in the middle
+        self.column.set_margin_start(16 + left + beside)
+        self.column.set_margin_end(16 + right + beside)
+        across = 4 if look.turned() else 2
+        if across != self.across:
+            for i, tile in enumerate(self.tiles):
+                if self.across:
+                    self.grid.remove(tile)
+                self.grid.attach(tile, i % across, i // across, 1, 1)
+            self.across = across
 
     def ground(self, cr):
         look.backdrop().paint(cr, 0, 0)
@@ -554,8 +567,8 @@ class PhoneDialog(Surface):
         over.add(catcher)
         self.holder = look.Glass("panel", 24)
         self.holder.set_valign(Gtk.Align.END)
-        for side in ("start", "end"):
-            getattr(self.holder, "set_margin_" + side)(16)
+        self.holder.set_halign(Gtk.Align.CENTER)
+        self.holder.set_size_request(card_width(), -1)
         self.holder.set_margin_bottom(24 + 12)     # where the dock ends
         self.card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.card.set_border_width(24)

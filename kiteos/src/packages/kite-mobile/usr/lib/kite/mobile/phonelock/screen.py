@@ -113,13 +113,15 @@ class Card(Gtk.Box):
         self.digits, self.length, self.busy = "", 0, False
         self.secret, self.asked = True, "Password"
         self._wait = 0
+        said = self.said = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.pack_start(said, False, False, 0)
         self.why = label("", "ms-quiet")
-        self.pack_start(self.why, False, False, 0)
+        said.pack_start(self.why, False, False, 0)
         self.title = label("Enter your PIN", "ms-lock-title", lines=2)
-        self.pack_start(self.title, False, False, 8)
+        said.pack_start(self.title, False, False, 8)
         self.message = label("", "ms-lock-error", lines=3)
-        self.message.set_size_request(-1, 22)
-        self.pack_start(self.message, False, False, 0)
+        self.message.set_size_request(-1, 24)
+        said.pack_start(self.message, False, False, 0)
         self.stack = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.pack_start(self.stack, True, True, 0)
         # a PIN
@@ -127,9 +129,8 @@ class Card(Gtk.Box):
         self.pin.set_valign(Gtk.Align.CENTER)
         self.dots = Dots()
         self.pin.pack_start(self.dots, False, False, 0)
-        pad = self.pad = pinpad.Digits(self.press, self.delete, 72)
-        pad.set_halign(Gtk.Align.CENTER)
-        self.pin.pack_start(pad, False, False, 0)
+        self.pad = None
+        self._pad(72, 16)
         self.stack.pack_start(self.pin, True, True, 0)
         # a password (the row is what kitelock shows and hides)
         self.row = Gtk.Box(spacing=12)
@@ -155,12 +156,34 @@ class Card(Gtk.Box):
         self.face.set_no_show_all(True)
         self.use(0)
 
+    def _pad(self, size, gap):
+        if self.pad is not None:
+            self.pad.destroy()
+        self.pad = pinpad.Digits(self.press, self.delete, size, gap)
+        self.pad.set_halign(Gtk.Align.CENTER)
+        self.pad.show_all()
+        self.pin.pack_start(self.pad, False, False, 0)
+
+    def lay(self, turned):
+        """On its side: what is asked and the dots at the left, the keys at the right."""
+        self.set_orientation(Gtk.Orientation.HORIZONTAL if turned else Gtk.Orientation.VERTICAL)
+        self.set_homogeneous(turned)
+        self.said.set_valign(Gtk.Align.CENTER if turned else Gtk.Align.START)
+        home = self.said if turned else self.pin
+        if self.dots.get_parent() is not home:
+            self.dots.get_parent().remove(self.dots)
+            home.pack_start(self.dots, False, False, 0)
+            self.pin.reorder_child(self.dots, 0) if home is self.pin else None
+        self._pad(*((56, 8) if turned else (72, 16)))
+        self.show_wait()
+
     # -- which kind
     def use(self, length):
         """LENGTH digits of a PIN; 0: a password."""
         self.length = length
         self.digits = ""
         self.pin.set_visible(length > 0)
+        self.dots.set_visible(length > 0)
         self.row.set_visible(length == 0)
         self.plain.hide()
         if length:
@@ -329,9 +352,10 @@ class Screen(Gtk.Overlay):
         look.backdrop().follow(self.ground)
         self.add(self.ground)
         self.front = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.sign = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.sign = Gtk.Overlay()
         self.other = None                       # the emergency pad, the power menu
         self.card = Card(self, on_submit)
+        self.keyboard, self.keyboard_on = None, False
         self._build_front()
         self._build_sign()
         for part in (self.front, self.sign):
@@ -346,8 +370,6 @@ class Screen(Gtk.Overlay):
         self.left, self.right = Gtk.Box(), Gtk.Box()        # the laptop's corners: not shown here
         self.battery = Gtk.Box()
         self.right.pack_start(self.battery, False, False, 0)
-        self.keyboard = None
-        self.keyboard_on = False
         self.player = None
         self.on_media_command = None
         self.drag = Gtk.GestureDrag.new(self)
@@ -393,7 +415,6 @@ class Screen(Gtk.Overlay):
     # -- the parts
     def _build_front(self):
         front = self.front
-        front.set_margin_top(52)
         words_on = add_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "ms-on-picture")
         locked = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
         image = Gtk.Image.new_from_icon_name("system-lock-screen-symbolic", Gtk.IconSize.MENU)
@@ -412,7 +433,10 @@ class Screen(Gtk.Overlay):
         self.power_line = label("", "ms-lock-line", lines=2)
         self.power_line.set_no_show_all(True)
         words_on.pack_start(self.power_line, False, False, 4)
-        front.pack_start(words_on, False, False, 0)
+        self.words_on = words_on
+        self.middle = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)      # side by side when the phone lies on its side
+        self.middle.pack_start(words_on, False, False, 0)
+        front.pack_start(self.middle, True, True, 0)
         self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.column.set_margin_start(16)
         self.column.set_margin_end(16)
@@ -422,7 +446,7 @@ class Screen(Gtk.Overlay):
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.column.pack_start(self.list, False, False, 0)
         scroller = km.Scroller(self.column)
-        front.pack_start(look.Fading(scroller), True, True, 16)
+        self.middle.pack_start(look.Fading(scroller), True, True, 16)
         foot = Gtk.Box()
         foot.set_margin_bottom(32)
         foot.set_margin_start(12)               # the rounds are 56 in a target of 64: they stand on the margin
@@ -460,20 +484,20 @@ class Screen(Gtk.Overlay):
         return button
 
     def _build_sign(self):
-        self.sign.set_margin_top(40)
-        head = Gtk.Box()
+        self.sign.add(self.card)
         self.back_button = km.IconButton("go-previous-symbolic", "Back to the lock screen", lambda: self.show_stage("front"),
                                          side="start")
         self.back_button.set_no_show_all(self.login)
         self.back_button.set_visible(not self.login)
         self.back_button.foreach(lambda w: w.show())
-        head.pack_start(self.back_button, False, False, 0)
         self.power_button = km.IconButton("system-shutdown-symbolic", "Power", self.show_power, side="end")
-        head.pack_end(self.power_button, False, False, 0)
-        self.sign.pack_start(head, False, False, 0)
+        for button, side in ((self.back_button, Gtk.Align.START), (self.power_button, Gtk.Align.END)):
+            button.set_halign(side)
+            button.set_valign(Gtk.Align.START)
+            button.set_margin_top(40)
+            self.sign.add_overlay(button)
         for side in ("start", "end"):
             getattr(self.card, "set_margin_" + side)(16)
-        self.sign.pack_start(self.card, True, True, 0)
         foot = self.foot = Gtk.Box()
         call = Gtk.Button()
         add_class(call, "km-text")
@@ -492,8 +516,32 @@ class Screen(Gtk.Overlay):
         foot.pack_end(self.keys, False, False, 0)
         self.keys.set_size_request(-1, 64)
         self.card.face.set_size_request(-1, 64)
-        foot.set_margin_bottom(24)              # words in a button of 16 start and end on the margin
-        self.sign.pack_start(foot, False, False, 0)
+        foot.set_valign(Gtk.Align.END)          # words in a button of 16 start and end on the margin
+        self.sign.add_overlay(foot)
+        self._lay()
+        self.connect("size-allocate", lambda *_a: look.turned() != self.turned and GLib.idle_add(self._lay))
+
+    turned = None
+
+    def _lay(self):
+        """Upright, or on its side."""
+        turned = look.turned()
+        if turned != self.turned:
+            self.turned = turned
+            self.middle.set_orientation(Gtk.Orientation.HORIZONTAL if turned else Gtk.Orientation.VERTICAL)
+            self.middle.set_homogeneous(turned)
+            self.words_on.set_valign(Gtk.Align.CENTER if turned else Gtk.Align.START)
+            self.front.set_margin_top(40 if turned else 52)
+            self.card.lay(turned)
+            self.foot.set_halign(Gtk.Align.START if turned else Gtk.Align.FILL)      # the keys need the other side
+        self._room()
+        return False
+
+    def _room(self):
+        foot = self.keyboard.keys_height() + 4 if self.keyboard_on else 24
+        self.foot.set_margin_bottom(foot)
+        self.card.set_margin_top(40 if self.turned else 104)
+        self.card.set_margin_bottom((foot if self.keyboard_on else 32) if self.turned else foot + 64)
 
     # -- stages
     def show_stage(self, stage, animate=True):
@@ -779,7 +827,7 @@ class Screen(Gtk.Overlay):
         self.keyboard_on = bool(on) and self.stage == "card" and not self.card.length
         self.keyboard.set_visible(self.keyboard_on)     # hidden it would still throw its shadow
         self.keyboard.set_reveal_child(self.keyboard_on)
-        self.foot.set_margin_bottom(self.keyboard.keys_height() + 4 if self.keyboard_on else 24)
+        self._room()
         self.card.focus()
 
     def hide_on_typing(self, event):

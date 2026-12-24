@@ -237,7 +237,7 @@ class NoteShade(Surface):
         self.foot_veil.cover(bottom)
         self.column.set_margin_bottom(bottom + 24)
         self.column.set_margin_start(16 + left)
-        self.column.set_margin_end(16 + right)
+        self.column.set_margin_end(max(16 + right, look.output()[1] - 456))     # on its side: the left part
 
     # -- the clock and the week
     def tick(self):

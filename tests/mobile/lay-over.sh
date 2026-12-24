@@ -15,6 +15,7 @@ gtk-update-icon-cache -q -f /usr/share/icons/KiteOS || true
 gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
 python3 -m compileall -q /usr/lib/kite/ui /usr/lib/kite/mobile /usr/lib/kite/apps /usr/lib/kite/shell || true
 chmod 755 /home/kite
+mkdir -p /run/kite /var/lib/kite          # a KiteOS has them; what waits for a missing folder looks every 4 s
 program=inside.py
 case ${1:-} in --together) program=together/together.py; shift ;; --perf) program=perf.py; shift ;; --touch) program=behave.py; shift ;; esac
 exec setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 \

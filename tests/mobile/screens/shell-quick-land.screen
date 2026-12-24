@@ -5,3 +5,5 @@ size = 740x360
 variants = light
 # at rest it stands in the middle of the side
 allow = IconButton 'Power'
+# in the corner only while it is scrolled there
+allow = IconButton 'Next'

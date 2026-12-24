@@ -157,11 +157,11 @@ class QuickShade(Surface):
 
     def _fit(self):
         top, right, bottom, left = self.get_insets()
-        self.column.set_margin_top(top + 8)
+        self.column.set_margin_top(top + 16)
         self.veil.cover(top)
         self.foot_veil.cover(bottom)
         self.column.set_margin_bottom(bottom + 16)
-        self.column.set_margin_start(16 + left)
+        self.column.set_margin_start(max(16 + left, look.output()[1] - 456))    # on its side: the right part
         self.column.set_margin_end(16 + right)
         if self.page is not None:
             self.page.fit(top, bottom)

@@ -18,12 +18,12 @@ from . import arrange, cells, log, look, people  # noqa: E402
 from .home import CellGrid  # noqa: E402
 from .surface import Surface  # noqa: E402
 
-COLUMNS = 4
 FILES_WAIT = 180                # ms after the last letter
 
 
 class Start(Surface):
     FADE = 40
+    columns = 4
     def __init__(self, shell):
         super().__init__(shell, "kite-start", "start", keys=True)
         self.apps = shell.apps
@@ -108,11 +108,12 @@ class Start(Surface):
         top, right, bottom, left = self.get_insets()
         self.entry.set_margin_top(self.FADE + 8)
         self.account.set_margin_bottom(bottom)
-        self.account.set_visible(not self.kite_phone.keyboard_up)
-        if self.kite_phone.keyboard_up:
-            self.entry.set_margin_bottom(bottom + 8)
-        else:
-            self.entry.set_margin_bottom(0)
+        self.account.set_visible(not self.kite_phone.keyboard_up and not look.turned())      # Quick settings has the same
+        self.entry.set_margin_bottom(0 if self.account.get_visible() else bottom + 8)
+        columns = 8 if look.output()[1] >= 640 else 4
+        if columns != self.columns:
+            self.columns = columns
+            self._apps_changed()
         self.sheet.set_margin_top(top + 16)
         self.veil.cover(top)
         self.sides = (16 + left, 16 + right)
@@ -171,7 +172,7 @@ class Start(Surface):
             self._fill_found()
             self.found_box.show_all()
             return
-        recent = self.apps.recents(COLUMNS)
+        recent = self.apps.recents(self.columns)
         if self.stale:
             for child in self.browse.get_children():
                 child.destroy()
@@ -181,7 +182,7 @@ class Start(Surface):
             self.browse.pack_start(self.recent_box, False, False, 0)
             self.shown_recent = None
             self.heading("All apps")
-            grid = CellGrid(COLUMNS)
+            grid = CellGrid(self.columns)
             for app in self.apps.sorted():
                 grid.put(self.cell(app.id, True))
             self.put(grid)
@@ -196,7 +197,7 @@ class Start(Surface):
             if recent:
                 self.column = self.recent_box
                 self.heading("Recent apps")
-                grid = CellGrid(COLUMNS)
+                grid = CellGrid(self.columns)
                 for app_id in recent:
                     grid.put(self.cell(app_id))
                 self.put(grid)
@@ -237,7 +238,7 @@ class Start(Surface):
         settings = self.shell.settings_found(self.words)[:3]
         if apps:
             self.heading("Apps")
-            grid = CellGrid(COLUMNS)
+            grid = CellGrid(self.columns)
             for app_id in apps:
                 grid.put(self.cell(app_id))
             self.put(grid)
@@ -316,7 +317,7 @@ class Start(Surface):
 
     # -- in and out
     def arriving(self):
-        if not self.words and (self.stale or self.apps.recents(COLUMNS) != self.shown_recent):
+        if not self.words and (self.stale or self.apps.recents(self.columns) != self.shown_recent):
             self.fill()
 
     def shown(self):
@@ -334,7 +335,7 @@ class Start(Surface):
         for sheet in list(self.kite_phone.sheets):
             sheet.dismissed("back")
         self.set_focus(None)
-        if self.stale or self.apps.recents(COLUMNS) != self.shown_recent:
+        if self.stale or self.apps.recents(self.columns) != self.shown_recent:
             self.fill()
 
     shown_recent = None
