@@ -320,11 +320,15 @@ def second_start(folder, out, r):
     vm.command("device_del", id="kbd")
     ok = vm.wait("pgrep -u %s -x wayfire && pgrep -u %s -f shell/kite-shell$" % (ACCOUNT, ACCOUNT), "the desktop", 180)
     r.check("signing in starts the desktop", ok)
-    for _i in range(60):
-        time.sleep(2)
-        if vm.look()[2] > 40:
+    # The login's picture stays for a while, then the compositor's plain colour
+    # shows until the desktop has drawn: it has when it is still there later.
+    time.sleep(20 * SLOW)
+    seen = 0
+    for _i in range(30):
+        seen = seen + 1 if vm.look()[2] > 40 else 0
+        if seen == 3:
             break
-    time.sleep(5 * SLOW)
+        time.sleep(5)
     _w, _h, colours = vm.shot("03-desktop")
     r.check("the desktop shows", ok and colours > 40, "%d colours" % colours)
     _code, text = vm.run(SESSION + "wlr-randr")
@@ -351,7 +355,8 @@ def second_start(folder, out, r):
            "--setenv=XDG_CURRENT_DESKTOP=KiteOS --setenv=GDK_BACKEND=wayland kite-settings" % (ACCOUNT, ACCOUNT, SOCKET))
     time.sleep(20 * SLOW)
     vm.shot("06-settings")
-    code, text = vm.run("pgrep -u %s -f kite-settings" % ACCOUNT)
+    code, _text = vm.run(SESSION + "_WAYFIRE_SOCKET=/run/user/$(id -u %s)/kite-wayfire.socket kite-wf call window-rules/list-views "
+                         "| grep -q '\"title\": *\"Settings\"'" % ACCOUNT)
     r.check("Settings opens", code == 0)
     _code, text = vm.run("systemctl --failed --no-legend --plain; echo; tail -n 60 /home/%s/.local/state/kite/session.log; echo; " % ACCOUNT
                          + JOURNAL + "-p err | tail -n 40", 60)

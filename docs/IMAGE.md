@@ -80,7 +80,30 @@ has one: what GitHub Actions makes can be downloaded by anyone.
 
 ## What is measured and proven
 
-RESULTS
+In QEMU, on every push (`tests/vm`: arm64, emulated, a made-up phone's storage, Debian's kernel instead of the phone's):
+
+| Proven there | How |
+|---|---|
+| Start-up image finds KiteOS, fills the partition once, survives a second start | file system 9.8 GB from an image of 2.7 GB |
+| Firmware and addresses are copied from SYSTEM, RECOVERY and EFS | made-up files, with a decoy beside the kernel's |
+| The Android partitions are the same byte for byte after two starts; root cannot write to them; a memory card can be written | checksum over all of them |
+| Setup, account, login page, desktop, app list, quick settings, Settings at 1080 x 2220, scale 2.5, tablet layout, on-screen keyboard | screenshots, looked at |
+| "KiteOS was not found" and the rescue screen, with the volume buttons | screenshots |
+| No port open to the network, no account and no password before the setup | `ss`, `/etc/shadow` |
+
+Also proven: the firmware search finds both files in Samsung's own BOOT and RECOVERY (A530FXXULCUK6) and in TWRP 3.6.2
+and 3.7.0; the backup and flash scripts do what they say on a phone made of files (`tests/test-flash.sh`).
+
+| Size | |
+|---|---|
+| `boot.img` | 18.8 MB of 33.6 (kernel 16.7, start-up image 1.9) |
+| root file system | 2.1 GiB, 906 packages; Brave is 480 MB of it |
+| Memory in use, desktop idle, emulated | 530 MB of 3 GB |
+| Running when idle | 18 system services, none of ours |
+
+**Not proven, because only the phone can tell:** that S-Boot starts this image, everything about the phone's own drivers,
+the memory for the kernel's last messages over a restart (its address worked on a twin tablet), the rescue shell over
+USB, the volume buttons in the start-up image, sizes on the real screen, and that TWRP writes as the scripts expect.
 
 ## Building from kiteos/src instead
 
