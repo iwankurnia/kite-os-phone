@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""Measure one browser with the pages of pages.py: bench.py ENGINE RESULT_DIR
+
+Memory is PSS (each shared page counted by its share), added up over every
+process the browser started, from /proc/PID/smaps_rollup.
+"""
+import collections
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import urllib.request
+
+import pages
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ENGINE, OUT = sys.argv[1], sys.argv[2]
+DATA = '/tmp/pages'
+SITES = [f'http://{kind}{n}.test:{pages.PORT}/' for n in (1, 2) for kind in pages.KINDS]
+CHROME = ['--ozone-platform=wayland', '--no-first-run', '--no-default-browser-check', '--password-store=basic',
+          '--remote-debugging-port=9222', '--remote-allow-origins=*', '--autoplay-policy=no-user-gesture-required']
+LOW = ['--enable-low-end-device-mode', '--process-per-site', '--renderer-process-limit=3', '--js-flags=--lite-mode',
+       '--disable-features=SpareRendererForSitePerProcess', '--disable-site-isolation-trials']
+ENV = dict(os.environ, HOME='/home/bench', XDG_RUNTIME_DIR='/tmp/run', WAYLAND_DISPLAY='wayland-1', GDK_BACKEND='wayland',
+           LANG='C.UTF-8', NO_AT_BRIDGE='1')
+
+
+def as_user(command, **more):
+    return subprocess.Popen(['setpriv', '--reuid=bench', '--regid=bench', '--clear-groups', 'dbus-run-session', '--'] + command,
+                            env=ENV, start_new_session=True, **more)
+
+
+def tree(root):
+    parents = collections.defaultdict(list)
+    for pid in filter(str.isdigit, os.listdir('/proc')):
+        try:
+            with open(f'/proc/{pid}/stat', encoding='ascii', errors='replace') as f:
+                parents[int(f.read().rsplit(')', 1)[1].split()[1])].append(int(pid))
+        except OSError:
+            pass
+    found, todo = [], [root]
+    while todo:
+        pid = todo.pop()
+        found.append(pid)
+        todo += parents[pid]
+    return found
+
+
+def measure(root):
+    total = collections.Counter()
+    names = collections.Counter()
+    for pid in tree(root):
+        try:
+            with open(f'/proc/{pid}/comm', encoding='utf-8') as f:
+                name = f.read().strip()
+            with open(f'/proc/{pid}/smaps_rollup', encoding='ascii') as f:
+                fields = {line.split(':')[0]: int(line.split()[1]) for line in f if ':' in line and 'kB' in line}
+            with open(f'/proc/{pid}/stat', encoding='ascii', errors='replace') as f:
+                stat = f.read().rsplit(')', 1)[1].split()
+            switches = 0
+            for task in os.listdir(f'/proc/{pid}/task'):
+                with open(f'/proc/{pid}/task/{task}/status', encoding='utf-8') as f:
+                    switches += sum(int(line.split()[1]) for line in f if line.startswith('voluntary'))
+        except OSError:
+            continue
+        for key, short in (('Pss', 'pss'), ('Pss_Anon', 'anon'), ('Pss_File', 'file'), ('Pss_Shmem', 'shmem'), ('SwapPss', 'swap')):
+            total[short] += fields.get(key, 0)
+        total['cpu'] += (int(stat[11]) + int(stat[12])) * 10
+        total['switches'] += switches
+        total['processes'] += 1
+        names[name] += fields.get('Pss', 0) // 1024
+    result = {k: (v // 1024 if k in ('pss', 'anon', 'file', 'shmem', 'swap') else v) for k, v in total.items()}
+    result['by_name'] = dict(names.most_common(8))
+    return result
+
+
+def requests():
+    try:
+        with open(f'{DATA}/requests.log', encoding='utf-8') as f:
+            return [json.loads(line) for line in f]
+    except OSError:
+        return []
+
+
+def wait_painted(host, count, limit=90):
+    end = time.time() + limit
+    while time.time() < end:
+        hits = [r for r in requests() if r['host'] == host and r['path'].startswith('/painted')]
+        if len(hits) > count:
+            return hits[-1]
+        time.sleep(0.05)
+    return None
+
+
+def painted(host):
+    return sum(r['host'] == host and r['path'].startswith('/painted') for r in requests())
+
+
+class Browser:
+    """One running browser; the engines differ only in how a tab is opened."""
+
+    def __init__(self, profile):
+        self.profile, self.ids = profile, []
+        os.makedirs(profile, exist_ok=True)
+        shutil.chown(profile, 'bench', 'bench')
+        self.log = open(f'{OUT}/{ENGINE}.log', 'a', encoding='utf-8')
+        self.webkit = ENGINE.startswith('webkit')
+        if self.webkit:
+            extra = [] if ENGINE == 'webkit' else ['--block', '/tmp/block.json']
+            if ENGINE in ('webkit-managed', 'webkit-light'):
+                extra += ['--live', '3']
+            if ENGINE == 'webkit-light':
+                extra += ['--light']
+            self.process = as_user(['python3', f'{HERE}/wk.py', '--profile', profile] + extra, stdin=subprocess.PIPE, text=True,
+                                   stdout=self.log, stderr=self.log)
+        else:
+            self.process = as_user(['brave-browser' if ENGINE == 'brave' else 'chromium', f'--user-data-dir={profile}'] + CHROME
+                                   + (LOW if ENGINE == 'chromium-low' else []) + ['about:blank'], stdout=self.log, stderr=self.log)
+            for _ in range(600):
+                try:
+                    self.call('version', 'GET')
+                    break
+                except OSError:
+                    time.sleep(0.1)
+
+    def call(self, what, method='PUT'):
+        with urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:9222/json/{what}', method=method), timeout=30) as f:
+            return f.read().decode()
+
+    def open(self, url):
+        if self.webkit:
+            self.process.stdin.write(f'open {url}\n')
+            self.process.stdin.flush()
+        else:
+            self.ids.append(json.loads(self.call('new?' + url))['id'])
+
+    def show(self, n):
+        if self.webkit:
+            self.process.stdin.write(f'show {n}\n')
+            self.process.stdin.flush()
+        else:
+            self.call('activate/' + self.ids[n], 'GET')
+
+    def stop(self):
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            for pid in tree(self.process.pid):
+                try:
+                    os.kill(pid, sig)
+                except OSError:
+                    pass
+            time.sleep(2)
+        self.process.wait()
+
+
+def shot(name):
+    subprocess.run(['setpriv', '--reuid=bench', '--regid=bench', '--clear-groups', 'grim', '-s', '1', f'/tmp/{name}.png'], env=ENV, check=False)
+    if os.path.exists(f'/tmp/{name}.png'):
+        shutil.copy(f'/tmp/{name}.png', f'{OUT}/{name}.png')
+
+
+def host(url):
+    return url.split('/')[2].split(':')[0]
+
+
+def available():
+    with open('/proc/meminfo', encoding='ascii') as f:
+        return {line.split(':')[0]: int(line.split()[1]) // 1024 for line in f}['MemAvailable']
+
+
+HOG = '''import ctypes,mmap,sys
+libc=ctypes.CDLL(None,use_errno=True);open("/proc/self/oom_score_adj","w").write("-900")
+keep=[]
+for line in sys.stdin:
+    n=int(line)<<20;m=mmap.mmap(-1,n);b=(ctypes.c_char*n).from_buffer(m)
+    print(libc.mlock(b,ctypes.c_size_t(n)),flush=True);keep.append((m,b))
+'''
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    os.makedirs(DATA, exist_ok=True)
+    os.makedirs('/tmp/run', mode=0o700, exist_ok=True)
+    shutil.chown('/tmp/run', 'bench', 'bench')
+    with open('/etc/hosts', 'a', encoding='ascii') as f:
+        for name in [host(s) for s in SITES] + pages.ADS + pages.TRACKERS + ['blank.test']:
+            f.write(f'127.0.0.1 {name}\n')
+    with open('/tmp/block.json', 'w', encoding='ascii') as f:
+        json.dump([{'trigger': {'url-filter': '^https?://' + h.replace('.', '\\.') + '[:/]'}, 'action': {'type': 'block'}}
+                   for h in pages.ADS + pages.TRACKERS], f)
+    subprocess.run([sys.executable, f'{HERE}/pages.py', 'make', DATA], check=True)
+    server = subprocess.Popen([sys.executable, f'{HERE}/pages.py', 'serve', DATA])
+    with open('/tmp/sway.conf', 'w', encoding='ascii') as f:
+        f.write('output HEADLESS-1 mode --custom 1080x2220@60Hz\noutput HEADLESS-1 scale 3\nxwayland disable\n'
+                'default_border none\nfor_window [app_id=".*"] fullscreen enable\n')
+    sway = subprocess.Popen(['setpriv', '--reuid=bench', '--regid=bench', '--clear-groups', 'sway', '-c', '/tmp/sway.conf'],
+                            env=dict(ENV, WLR_BACKENDS='headless', WLR_RENDERER='pixman', WLR_LIBINPUT_NO_DEVICES='1'),
+                            stdout=open(f'{OUT}/sway.log', 'w', encoding='utf-8'), stderr=subprocess.STDOUT)
+    time.sleep(3)
+    result = {'engine': ENGINE, 'tabs': {}, 'start_ms': []}
+
+    if ENGINE == 'brave':       # its filter lists come from Brave's servers after the first start
+        b = Browser('/tmp/profile-brave')
+        time.sleep(150)
+        b.stop()
+        subprocess.run('find /tmp/profile-brave -maxdepth 3 -name "*.txt" -o -name "list*" | head -20; du -sh /tmp/profile-brave', shell=True, check=False)
+    base = '/tmp/profile-brave' if ENGINE == 'brave' else None
+
+    def profile(n):
+        path = f'/tmp/profile-{n}'
+        shutil.rmtree(path, ignore_errors=True)
+        if base:
+            subprocess.run(['cp', '-a', base, path], check=True)
+        return path
+
+    # From the command to the first page drawn; files not in memory the first time.
+    for i in range(4):
+        path = profile('start')
+        if i < 2:
+            subprocess.run('sync; echo 3 > /proc/sys/vm/drop_caches', shell=True, check=False)
+        before = painted('search1.test')
+        t0 = time.time()
+        b = Browser(path)
+        b.open(SITES[4])
+        hit = wait_painted('search1.test', before)
+        result['start_ms'].append(round((hit['at'] - t0) * 1000) if hit else None)
+        b.stop()
+
+    for count in (1, 5, 10):
+        open(f'{DATA}/requests.log', 'w', encoding='utf-8').close()
+        b = Browser(profile('tabs'))
+        time.sleep(3)
+        load, size = {}, None
+        for url in SITES[:count]:
+            before, t0 = painted(host(url)), time.time()
+            b.open(url)
+            hit = wait_painted(host(url), before)
+            load[host(url)] = round((hit['at'] - t0) * 1000) if hit else None
+            size = hit and hit['path']
+            time.sleep(6)
+            if count == 5:
+                shot(f'{ENGINE}-{host(url)}')
+        time.sleep(20)
+        now = measure(b.process.pid)
+        ads = [r for r in requests() if r['host'] in pages.ADS + pages.TRACKERS]
+        result['tabs'][count] = {'now': now, 'load_ms': load, 'viewport': size, 'ad_requests': len(ads)}
+        print(ENGINE, count, json.dumps(result['tabs'][count]), flush=True)
+        if count == 10:
+            b.open('http://blank.test:8080/')
+            time.sleep(5)
+            first = measure(b.process.pid)
+            time.sleep(300)
+            last = measure(b.process.pid)
+            result['background'] = {'after': last, 'cpu_ms_per_min': (last['cpu'] - first['cpu']) / 5,
+                                    'switches_per_s': round((last['switches'] - first['switches']) / 300, 1)}
+            print(ENGINE, 'background', json.dumps(result['background']), flush=True)
+        b.stop()
+
+    # A phone with 4 GB: about 2300 MB left for apps, then another app takes most of it.
+    subprocess.run('swapoff -a; modprobe zram; echo zstd > /sys/block/zram0/comp_algorithm; echo 2G > /sys/block/zram0/disksize; '
+                   'mkswap /dev/zram0 && swapon /dev/zram0; cat /proc/swaps', shell=True, check=False)
+    hog = subprocess.Popen([sys.executable, '-c', HOG], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    def leave(target):
+        amount = available() - target
+        if amount > 0:
+            hog.stdin.write(f'{amount}\n')
+            hog.stdin.flush()
+            print('hog', amount, hog.stdout.readline().strip(), 'available', available(), flush=True)
+    leave(2300)
+    open(f'{DATA}/requests.log', 'w', encoding='utf-8').close()
+    b = Browser(profile('pressure'))
+    time.sleep(3)
+    for url in SITES:
+        b.open(url)
+        wait_painted(host(url), 0)
+        time.sleep(4)
+    time.sleep(10)
+    full = measure(b.process.pid)
+    left = available()
+    leave(250)
+    time.sleep(60)
+    squeezed = measure(b.process.pid)
+    counts = {url: painted(host(url)) for url in SITES}
+    back = {}
+    for n, url in enumerate(SITES):
+        t0 = time.time()
+        try:
+            b.show(n)
+        except OSError as why:
+            print('show', url, why)
+        time.sleep(4)
+        hits = [r for r in requests() if r['host'] == host(url) and r['path'].startswith('/painted')]
+        back[host(url)] = round((hits[-1]['at'] - t0) * 1000) if len(hits) > counts[url] else 'kept'
+    result['pressure'] = {'tabs10': full, 'available_after_tabs': left, 'squeezed': squeezed, 'available_squeezed': available(),
+                          'coming_back': back, 'hog_alive': hog.poll() is None}
+    print(ENGINE, 'pressure', json.dumps(result['pressure']), flush=True)
+    b.stop()
+    hog.kill()
+    with open(f'{OUT}/{ENGINE}.json', 'w', encoding='utf-8') as f:
+        json.dump(result, f, indent=1)
+    sway.terminate()
+    server.terminate()
+
+
+main()

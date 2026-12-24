@@ -1,0 +1,38 @@
+name: Browser measurements
+# Memory and speed of the browsers for the phone (docs/BROWSER.md). On demand and
+# when the measuring itself changes: it takes half an hour per engine.
+on:
+  push:
+    paths: ['tools/browser-bench/**', '.github/workflows/browser-bench.yml']
+  workflow_dispatch:
+concurrency:
+  group: browser-bench-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read}
+jobs:
+  measure:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [brave, chromium, chromium-low, webkit, webkit-block, webkit-managed, webkit-light]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Machine
+        run: |
+          uname -a; nproc; free -m; cat /proc/swaps
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo modprobe zram || sudo apt-get install -y -q "linux-modules-extra-$(uname -r)" || true
+          docker build -q -t bench tools/browser-bench
+      - name: Measure
+        run: |
+          mkdir -p out
+          docker run --rm --privileged --shm-size=1g -v /lib/modules:/lib/modules:ro -v "$PWD/out:/out" bench \
+            sh -c "apt-get install -y -q kmod >/dev/null; dpkg-query -W chromium brave-browser libwebkit2gtk-4.1-0; python3 -u /bench/bench.py ${{ matrix.engine }} /out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-${{ matrix.engine }}
+          path: out
+          retention-days: 14

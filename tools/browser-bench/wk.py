@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""The smallest browser on WebKitGTK that can be measured: a page per tab, no
+interface. Takes commands on standard input: "open URL", "show N", "blank".
+
+  --block FILE   compile this content filter and use it
+  --live N       at most N pages loaded; the longest unseen one is let go, its state kept
+  --light        no memory cache or pages kept for "back"
+"""
+import argparse
+import sys
+
+import gi
+
+gi.require_version('Gtk', '3.0')
+gi.require_version('WebKit2', '4.1')
+from gi.repository import Gio, GLib, Gtk, WebKit2  # noqa: E402
+
+args = argparse.ArgumentParser()
+args.add_argument('--block')
+args.add_argument('--live', type=int, default=0)
+args.add_argument('--light', action='store_true')
+args.add_argument('--profile', default='/tmp/wk')
+args = args.parse_args()
+
+data = WebKit2.WebsiteDataManager(base_data_directory=args.profile + '/data', base_cache_directory=args.profile + '/cache')
+context = WebKit2.WebContext(website_data_manager=data)
+context.set_sandbox_enabled(True)
+if args.light:
+    context.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
+content = WebKit2.UserContentManager()
+window = Gtk.Window(title='wk')
+stack = Gtk.Stack()
+window.add(stack)
+tabs, order = [], []
+
+
+class Tab:
+    def __init__(self, url):
+        self.url, self.view, self.state = url, None, None
+
+    def show(self):
+        if not self.view:
+            self.view = WebKit2.WebView(web_context=context, user_content_manager=content)
+            self.view.connect('web-process-terminated', lambda v, why: print('gone', self.url, why.value_nick, flush=True))
+            self.view.show()
+            stack.add(self.view)
+            if self.state:
+                self.view.restore_session_state(self.state)
+                self.view.go_to_back_forward_list_item(self.view.get_back_forward_list().get_current_item())
+            else:
+                self.view.load_uri(self.url)
+        stack.set_visible_child(self.view)
+        if self in order:
+            order.remove(self)
+        order.append(self)
+        loaded = [t for t in order if t.view]
+        while args.live and len(loaded) > args.live:
+            loaded.pop(0).drop()
+
+    def drop(self):
+        self.state = self.view.get_session_state()
+        self.view.destroy()
+        self.view = None
+        print('unloaded', self.url, flush=True)
+
+
+def command(channel, _condition):
+    line = channel.readline()
+    if not line:
+        Gtk.main_quit()
+        return False
+    word, _, rest = line.strip().partition(' ')
+    if word == 'open':
+        tabs.append(Tab(rest))
+        tabs[-1].show()
+    elif word == 'show':
+        tabs[int(rest)].show()
+    elif word == 'blank':
+        window.hide()
+    return True
+
+
+def start(*_):
+    window.show_all()
+    GLib.io_add_watch(GLib.IOChannel.unix_new(0), GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP,
+                      lambda c, cond: command(sys.stdin, cond))
+    print('ready', flush=True)
+
+
+window.connect('destroy', Gtk.main_quit)
+if args.block:
+    store = WebKit2.UserContentFilterStore.new(args.profile + '/filters')
+
+    def saved(_store, result):
+        content.add_filter(store.save_from_file_finish(result))
+        start()
+    store.save_from_file('ads', Gio.File.new_for_path(args.block), None, saved)
+else:
+    start()
+Gtk.main()
