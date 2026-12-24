@@ -225,6 +225,8 @@ def task_view(s):
     f = s.film("tasks")
     way = line((180, 736), (180, 480), 12)
     f.drag(way, up=False)
+    side = bounds(f.frames[-1], GREEN, 6, 0.01)
+    s.ok("the app before is at the left", side and side[2] < 180, str(side))
     f.mark("slow")
     for i in range(8):
         f.touch("move", 180, 480 - i * 0.5)
@@ -235,14 +237,16 @@ def task_view(s):
     f.mark("let go")
     f.touch("up")
     n = f.until_still()
+    s.ok("nobody changes sides", all((bounds(p, GREEN, 12, 0.02) or side)[2] <= 182 for p in f.frames[f.marks["slow"]:]))
     s.ok("Task view within 0.45 s", n <= 27, f"{n}")
     s.whole(f)
     st = s.ipc.ask("kite-mobile/state")
     s.ok("Task view is open", st["base"] == "tasks" and len(st["tasks"]) == 3, str(st))
     last = f.frames[-1]
     b, g, r = (bounds(last, c, 6, 0.02) for c in (BLUE, GREEN, RED))
-    s.ok("the latest first, two in a row", b and g and r and b[0] < g[0] and abs(b[1] - g[1]) < 1 and r[1] > b[1] + 100
-         and abs(r[0] - b[0]) < 1, f"{b} {g} {r}")
+    s.ok("each on its side: in front right, the one before left, older below", b and g and r and b[0] > g[2] and
+         abs(b[1] - g[1]) < 1 and r[1] > b[1] + 100 and abs(r[0] - b[0]) < 1, f"{b} {g} {r}")
+    s.ok("margins of 16, columns alike", abs(g[0] - 16) < 0.5 and abs(b[2] - 344) < 0.5 and abs(b[0] - g[2] - 16) < 0.7)
     f.sheet()
 
     f = s.film("tasks-open")
@@ -567,8 +571,8 @@ def typing(s):
     s.keys.motion.show()
     s.c.sync()
     f.step(2)
-    top = bounds(f.frames[-1], KEYS, 4)
-    s.ok("on its way within 2 frames", top is not None)
+    top = bounds(f.frames[0], tuple(c // 2 for c in KEYS), 4, 0.001)
+    s.ok("on its way in the first frame", top is not None and top[1] < 739, str(top))
     s.c.sync()
     s.ok("one new size", a.wanted == [(360, 480)], str(a.wanted))
     f.step(3)
@@ -785,8 +789,255 @@ def things_go(s):
     f.sheet(every=2)
 
 
+def typing_low(s):
+    """A field at the bottom: the page goes up with the keyboard, as one."""
+    a = s.app("red", RED)
+    s.c.sync()
+
+    def page(h, down):
+        p = P.app(360, h, RED)
+        return P.box(p, 16, down, 328, 48, SHEET)       # the field
+
+    a.draw(page(740, 660))
+    s.settle()
+    s.c.cursor_at(30, 672, 2, 24)
+    f = s.film("keyboard-low")
+    s.keys.motion.show()
+    s.c.sync()
+    f.step(4)
+    f.mark("the app's answer")
+    a.draw(page(480, 400))
+    f.until_still()
+    s.whole(f)
+    apart = []
+    for p in f.frames[1:]:
+        field, keys = bounds(p, SHEET, 3, 0.02), bounds(p, tuple(c // 2 for c in KEYS), 4, 0.02)
+        if field and keys and keys[1] > 480.5:
+            apart.append(round(keys[1] - field[3], 1))
+    s.ok("field and keyboard move as one", len(apart) > 5 and max(apart) - min(apart) < 2, str(apart))
+    s.ok("the field stands above the keyboard", bounds(f.frames[-1], SHEET, 3, 0.02)[1:4:2] == (400, 448),
+         str(bounds(f.frames[-1], SHEET, 3, 0.02)))
+    f.mark("down")
+    s.keys.motion.hide()
+    s.c.sync()
+    f.step(4)
+    a.draw(page(740, 660))
+    f.until_still()
+    s.whole(f)
+    s.c.no_cursor()
+    f.sheet()
+
+
+def cards(s):
+    """A small thing of the shell: grows in, and goes quicker."""
+    f = s.film("card")
+    c = P.Layer(s.c, "volume", "overlay", "card", size=(64, 240), anchor=8)
+    before = f.step()
+    c.draw(P.plain(64, 240, SHEET))
+    n = f.until_still()
+    s.ok("in 180 ms", 9 <= n <= 13, str(n))
+    b = bounds(f.frames[-1], SHEET, 3, 0.02)
+    s.ok("it stands at the right edge", b and b[2] == 360 and b[2] - b[0] == 64, str(b))
+    half = [bounds(p, SHEET, 90, 0.02) for p in f.frames[2:-4]]
+    s.ok("the edge stays", all(b is None or b[2] >= 359.6 for b in half), str(half[:4]))
+    f.mark("goes")
+    c.gone()
+    n = f.until_still()
+    s.ok("out 120 ms", 6 <= n <= 10, str(n))
+    s.ok("nothing is left", differs(f.frames[-1], before)[0] <= 2)
+    s.whole(f)
+    f.sheet()
+
+
+def less_motion(s):
+    """Reduced motion: every change is one short fade, fingers still lead."""
+    s.ipc.ask("wayfire/set-config-options", **{"kite-mobile-motion/reduce_motion": True})
+    try:
+        s.app("red", RED)
+        f = s.film("reduced")
+        f.drag(line((180, 736), (180, 500), 8), up=False)
+        b = bounds(f.frames[-1], RED)
+        s.ok("the finger still leads", b and abs(b[3] - 504) < 1, str(b))
+        f.mark("let go")
+        f.touch("up")
+        n = f.until_still()
+        s.ok("Home in 120 ms", 6 <= n <= 10, str(n))
+        inner = [bounds(p, RED, 60, 0.01) for p in f.frames[f.marks["let go"]:]]
+        s.ok("nothing moves on its own", all(i is None or abs(i[3] - b[3]) < 2 for i in inner), str(inner[:4]))
+        s.whole(f)
+        s.ipc.ask("kite-mobile/task-view")
+        f.until_still()
+        s.ipc.ask("kite-mobile/open", app_id="app.red")
+        f.until_still()
+        s.ok("and back in the app", bounds(f.frames[-1], RED) == (0, 60, 360, 740))
+        s.whole(f)
+        f.sheet()
+    finally:
+        s.ipc.ask("wayfire/set-config-options", **{"kite-mobile-motion/reduce_motion": False})
+
+
+def full_screen(s):
+    """A film or a game: no bars, and its own memory on the screen."""
+    a = s.app("red", RED)
+    a.top.set_fullscreen(None)
+    s.c.sync()
+    s.settle()
+    p = s.picture()
+    s.ok("the bar has gone", share(p[:36 * 3], BAR, 3) < 0.001)
+    s.ok("no insets", tuple(a.insets) == (0, 0, 0, 0), str(a.insets))
+    a.surface.damage_buffer(0, 0, 1080, 2220)
+    a.surface.commit()
+    s.c.sync()
+    s.ipc.ask("film/step", watch=False)
+    f = s.film("full-screen")
+    f.drag(line((180, 736), (180, 560), 6), up=False)
+    s.ok("the bar is there under a finger", share(f.frames[-1][:36 * 3], BAR, 3) > 0.002)
+    f.touch("move", 180, 736)
+    f.step(3)
+    f.touch("up")
+    f.until_still()
+    s.whole(f)
+    s.ok("and away again", share(s.picture()[:36 * 3], BAR, 3) < 0.001)
+    a.top.unset_fullscreen()
+    s.c.sync()
+    s.settle()
+    s.ok("back between the bars", share(s.picture()[:36 * 3], BAR, 3) > 0.002 and tuple(a.insets) == (36, 0, 24, 0),
+         str(a.insets))
+
+
+def words(s):
+    """Text while it shrinks: to look at (full size, kept as a picture)."""
+    a = s.app("red", (250, 250, 250))
+    p = P.plain(360, 740, (250, 250, 250))
+    P.text(p, 16, 60, 28, ["Settings"])
+    P.text(p, 16, 120, 16, [f"Row number {i}, with some words in it" for i in range(26)])
+    a.draw(p)
+    s.settle()
+    f = s.film("words")
+    f.drag(line((180, 736), (180, 470), 20))
+    f.until_still()
+    from PIL import Image
+    some = [f.frames[i][300:900, 100:980] for i in (0, 4, 8, 12, 16, 20, 23, 26)]
+    rows = [F.np.concatenate(some[i:i + 2], axis=1) for i in range(0, 8, 2)]
+    Image.fromarray(F.np.concatenate(rows)).save(os.path.join(s.out, "words-large.png"), optimize=True)
+
+
+def hostile(s):
+    """Fingers, windows and requests in no order at all: it stands, and
+    afterwards a phone that works is there."""
+    import random
+    for seed in range(int(os.environ.get("SEEDS", "6"))):
+        r = random.Random(seed)
+        f = s.film("-")
+        down, apps, sheets, n = {}, {}, [], 0
+        for turn in range(220):
+            what = r.random()
+            if what < 0.30:
+                i = r.randrange(3)
+                edge = r.choice([(r.randrange(360), 736), (3, r.randrange(740)), (357, r.randrange(740)),
+                                 (r.randrange(360), 5), (r.randrange(360), r.randrange(740))])
+                if i not in down:
+                    down[i] = edge
+                    f.touch("down", *edge, i)
+            elif what < 0.60:
+                for i, (x, y) in list(down.items()):
+                    down[i] = (min(359, max(0, x + r.randrange(-60, 61))), min(739, max(0, y + r.randrange(-90, 91))))
+                    f.touch("move", *down[i], i)
+            elif what < 0.68 and down:
+                i = r.choice(list(down))
+                del down[i]
+                f.touch("up", i=i)
+            elif what < 0.74 and len(apps) < 5:
+                n += 1
+                name = f"m{seed}.{n}"
+                wide = r.random() < 0.2
+                a = P.Window(s.c, name, role=r.choice(["app", "app", None]), least=(700, 300) if wide else None)
+                a.draw(P.plain(max(1, a.size[0] or 360), max(1, a.size[1] or 740), (r.randrange(256), 90, 90)))
+                apps[name] = a
+            elif what < 0.79 and apps:
+                name = r.choice(list(apps))
+                for d in [d for d in sheets if d.over == name]:
+                    sheets.remove(d)
+                    d.gone()
+                apps.pop(name).gone()
+            elif what < 0.83 and apps:
+                name = r.choice(list(apps))
+                d = P.Window(s.c, f"{name}.dialog{turn}", role=r.choice(["sheet", None]), parent=apps[name])
+                d.over = name
+                d.draw(P.plain(360, r.randrange(80, 700), SHEET))
+                sheets.append(d)
+            elif what < 0.86 and sheets:
+                sheets.pop(r.randrange(len(sheets))).gone()
+            elif what < 0.92 and apps:
+                a = apps[r.choice(list(apps))]
+                if a.motion:
+                    k = r.randrange(6)
+                    if k < 2:
+                        a.motion.page(turn, r.randrange(5))
+                    if k in (1, 2, 3):
+                        a.draw(P.plain(360, r.choice([740, 480]), (90, r.randrange(256), 90)))
+                    if k == 4:
+                        a.motion.set_back(r.randrange(3))
+                    if k == 5:
+                        if a.backs:
+                            a.motion.ack_back(a.backs[-1])
+                        a.motion.forget_pages()
+            elif what < 0.95:
+                m = r.choice([s.left, s.right, s.start, s.keys]).motion
+                r.choice([m.show, m.hide, m.follow_finger])()
+            else:
+                q = r.choice(["home", "task-view", "back", "launch", "state", "frames"])
+                if q == "launch":
+                    s.ipc.ask("kite-mobile/launch", app_id=r.choice(list(apps) or ["x"]) if r.random() < 0.5 else f"never{turn}",
+                              icon=dict(x=24, y=420, width=60, height=60))
+                else:
+                    s.ipc.ask("kite-mobile/" + q)
+            s.c.display.flush()
+            f.step(r.choice([0, 1, 1, 2, 5]), keep=False)
+            if turn % 10 == 0:
+                s.c.sync()
+                s.watch.take()
+        for i in down:
+            f.touch("up", i=i)
+        for d in sheets:
+            d.gone()
+        for a in apps.values():
+            a.gone()
+        s.c.sync()
+        s.keys.motion.hide()
+        f.step(30, keep=False)
+        s.ipc.ask("kite-mobile/home")
+        f.step(960, keep=False)         # until what was launched and never came is given up
+        s.settle()
+        s.ok(f"seed {seed}: Home at the end", s.ipc.ask("kite-mobile/state")["base"] == "home",
+             str(s.ipc.ask("kite-mobile/state")))
+        r2 = s.ipc.ask("kite-mobile/frames")
+        s.ok(f"seed {seed}: still at the end", not r2["moving"] and not r2["stage"], str({k: r2[k] for k in ("moving", "stage")}))
+        s.ok(f"seed {seed}: nothing where nothing should be", share(s.picture(), MAGENTA, 3) == 0)
+
+
+def unplugged(s):
+    """The screen goes in the middle of a movement, and another one comes."""
+    for n, c in (("red", RED), ("green", GREEN)):
+        s.app(n, c)
+    f = s.film("-")
+    f.drag(line((180, 736), (180, 500), 8), keep=False, up=False)
+    s.ipc.ask("film/unplug")
+    time.sleep(0.2)
+    s.c.sync()
+    s.ipc.ask("film/touch", phase="up", id=0, x=0, y=0)
+    s.ipc.ask("wayfire/create-headless-output", width=1080, height=2220)
+    time.sleep(0.3)
+    s.c.sync()
+    s.ok("a phone again", len(s.ipc.ask("kite-mobile/state")["tasks"]) == 2, str(s.ipc.ask("kite-mobile/state")))
+    s.settle()
+    s.ipc.ask("kite-mobile/open", app_id="app.red")
+    s.settle()
+    s.ok("an app opens on it", s.ipc.ask("kite-mobile/state")["app_id"] == "app.red")
+
+
 SCENES = [home_and_back, flick_and_reverse, interrupted, task_view, switching, back, pages, panels, launching, typing,
-          sheets, too_wide, nothing_moves, things_go]
+          typing_low, sheets, too_wide, cards, full_screen, words, less_motion, nothing_moves, things_go, hostile, unplugged]
 
 
 def quiet(e):

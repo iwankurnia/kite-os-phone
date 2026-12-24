@@ -213,34 +213,43 @@ struct card_spring_t
     }
 };
 
-/** Task view: two columns upright, more in landscape. */
+/** Task view: two columns upright, more in landscape. Every app is on the side
+ *  it was on along the bottom edge: the one in front at the right, the one
+ *  before it at its left, older ones below in the same order. */
 struct tasks_layout_t
 {
-    std::vector<rect_t> cards; // the picture alone; its name is HEADER above it
+    std::vector<rect_t> cards; // the latest first; the picture alone, its name is HEADER above it
     double full = 0;           // how far it can be scrolled (0: all of it is there)
-    static constexpr double HEADER = 32, GAP_X = 14, GAP_Y = 16, SIDE = 16, TOP = 92, BOTTOM = 104;
+    static constexpr double HEADER = 32, GAP = 16, SIDE = 16, TOP = 92, BOTTOM = 120;
 };
 
 inline tasks_layout_t tasks_layout(int count, screen_t s)
 {
     tasks_layout_t l;
-    const double room = s.w - 2 * l.SIDE;
-    const int columns = std::max(2, (int)std::floor((room + l.GAP_X) / (172 + l.GAP_X)));
-    const double w    = (room - (columns - 1) * l.GAP_X) / columns;
     const double tall = s.h - l.TOP - l.BOTTOM;
-    const double most = w * s.h / s.w;
-    double h = (tall - l.GAP_Y) / 2 - l.HEADER;
+    if (count == 1)
+    {
+        // Alone it is in the middle, and larger.
+        const double h = std::max(80.0, std::min(tall - l.HEADER, 0.6 * s.h));
+        const double w = std::min(h * s.w / s.h, s.w - 2 * l.SIDE);
+        l.cards.push_back({(s.w - w) / 2, l.TOP + l.HEADER + (tall - l.HEADER - h) / 2, w, h});
+        return l;
+    }
+
+    const double room = s.w - 2 * l.SIDE;
+    const int columns = std::max(2, (int)std::floor((room + l.GAP) / (172 + l.GAP)));
+    const double w    = (room - (columns - 1) * l.GAP) / columns;
+    double h = (tall - l.GAP) / 2 - l.HEADER;
     if (h < 140)
     {
         h = tall - l.HEADER; // landscape: one row
     }
 
-    h = std::max(80.0, std::min({h, 246.0, most}));
+    h = std::max(80.0, std::min({h, 248.0, w * s.h / s.w}));
     for (int i = 0; i < count; i++)
     {
-        const int row = i / columns, column = i % columns;
-        // A last row that is not full stays on the left, as reading goes.
-        l.cards.push_back({l.SIDE + column * (w + l.GAP_X), l.TOP + l.HEADER + row * (l.HEADER + h + l.GAP_Y), w, h});
+        const int row = i / columns, column = columns - 1 - i % columns;
+        l.cards.push_back({l.SIDE + column * (w + l.GAP), l.TOP + l.HEADER + row * (l.HEADER + h + l.GAP), w, h});
     }
 
     if (count)

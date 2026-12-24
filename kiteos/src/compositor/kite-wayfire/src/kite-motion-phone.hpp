@@ -25,6 +25,7 @@
 #pragma once
 
 #include "kite-motion-parts.hpp"
+#include "kite-motion-pops.hpp"
 #include "kite-motion-stage.hpp"
 #include "kite-motion-trace.hpp"
 #include "kite-touch-cancel.hpp"
@@ -91,6 +92,7 @@ class phone_t
     painter_t painter;
     std::shared_ptr<stage_t> stage;
     std::shared_ptr<page_node_t> backing;
+    std::unique_ptr<pops_t> pops;
     std::function<void(const json_t&)> tell;
 
     std::vector<std::unique_ptr<task_t>> tasks; // the oldest first
@@ -164,6 +166,10 @@ class phone_t
         wf::scene::add_back(output->node_for_layer(wf::scene::layer::OVERLAY), stage);
         backing = std::make_shared<page_node_t>(output);
         wf::scene::add_front(output->node_for_layer(wf::scene::layer::BOTTOM), backing);
+        pops = std::make_unique<pops_t>(output, &painter, [this] () { return time(); }, [this] ()
+        {
+            return (bool)reduce_motion;
+        });
         home = std::make_shared<live_t>(output, [output] ()
         {
             std::vector<wf::scene::node_ptr> list;
@@ -222,6 +228,7 @@ class phone_t
         on_minimize.disconnect();
         on_config.disconnect();
         unhook();
+        pops.reset();
         show_bars(true);
         for (auto p : all_panels())
         {
@@ -1025,7 +1032,10 @@ class phone_t
             return r;
         }
 
-        const auto p = rect_of(t.place);
+        // About the middle of the window where it is now: Wayfire's transformer
+        // does the same, also before a new place has been taken.
+        auto v = t.window();
+        const auto p = rect_of(v ? v->get_geometry() : t.place);
         return {p.cx() + (r.x - p.cx()) * t.zoom + t.pan_x, p.cy() + (r.y - p.cy()) * t.zoom + t.pan_y,
             r.w * t.zoom, r.h * t.zoom};
     }
@@ -1428,6 +1438,7 @@ class phone_t
 
             c->use      = card_t::PLACED;
             c->has_icon = false;
+            c->label    = places.cards[i].w;
             c->s.to(places.cards[i], tuning::MOVE, 1);
         }
 
@@ -2606,8 +2617,9 @@ class phone_t
                     c = &cards.front();
                 }
 
-                c->use = card_t::PLACED;
+                c->use      = card_t::PLACED;
                 c->has_icon = false;
+                c->label    = places.cards[i].w;
                 c->s.to(places.cards[i], tuning::MOVE, 1);
             }
 
@@ -3578,7 +3590,11 @@ class phone_t
                 const double out = reduce_motion || (kind == KITE_MOTION_SURFACE_V1_PAGE_REPLACE) ? 0 :
                     tuning::PAGE_SHIFT * s.w * e * t.page.side;
                 const auto page = at.at.moved(out, 0);
-                put_still(f, t.page.from, 3, in(page).cut(clip), at.radius * k, at.radius * k, alpha * (1 - e),
+                const double round = kind == KITE_MOTION_SURFACE_V1_PAGE_REPLACE ? at.radius :
+                    std::max(at.radius, tuning::CARD_RADIUS * ramp(e, 0, 0.15));
+                // The screen's edge cuts it by itself, and its corners stay round.
+                const auto seen = pose.at == s.whole() ? page : in(page).cut(clip);
+                put_still(f, t.page.from, 3, seen, round * k, round * k, alpha * (1 - e),
                     [&] (const rect_t& q) { return in(into(on_screen(t, q), page, s)); });
             }
 
@@ -3701,7 +3717,7 @@ class phone_t
         if (c.has_icon)
         {
             const double way = ramp(at.w, c.icon.w, s.w);
-            radius = mix(tuning::ICON_RADIUS * c.icon.w / 60, radius, ramp(way, 0, 0.3));
+            radius = mix(tuning::ICON_RADIUS * c.icon.w, radius, ramp(way, 0, 0.3));
             icon   = 1 - ramp(way, 0.06, 0.34);
             alpha *= c.use == card_t::ARRIVING ? ramp(way, -0.03, 0.05) : ramp(way, 0, 0.10);
         }
@@ -3877,6 +3893,23 @@ class phone_t
         }
     }
 
+    /** The wallpaper alone, when the shell has it as a surface of its own in the
+     *  background layer; else Home with its icons, which the blur melts. */
+    wf::texture_t wallpaper()
+    {
+        const auto views = wf::collect_views_from_output(output, {wf::scene::layer::BACKGROUND});
+        if ((views.size() == 1) && !wf::collect_views_from_output(output, {wf::scene::layer::BOTTOM}).empty())
+        {
+            auto node = dynamic_cast<wf::scene::zero_copy_texturable_node_t*>(views[0]->get_surface_root_node().get());
+            if (auto t = node ? node->to_texture() : std::nullopt)
+            {
+                return *t;
+            }
+        }
+
+        return home->texture();
+    }
+
     /** Home's wallpaper for behind Task view: once for each Home there is, not
      *  while anything moves. */
     void make_blur()
@@ -3888,7 +3921,7 @@ class phone_t
 
         const auto s = screen();
         auto b = std::make_shared<buffer_t>();
-        painter.blur(home->texture(), b->fb, std::ceil(s.w * scale() / tuning::BLUR_DOWN),
+        painter.blur(wallpaper(), b->fb, std::ceil(s.w * scale() / tuning::BLUR_DOWN),
             std::ceil(s.h * scale() / tuning::BLUR_DOWN));
         // Its dark tint too: one picture, painted once.
         b->fb.geometry = output->get_relative_geometry();
@@ -3976,8 +4009,12 @@ class phone_t
         }
 
         const auto at  = c.s.at();
-        const double w = tasks_layout(1, screen()).cards[0].w;
-        make_label(*t, w);
+        const double w = c.label;
+        if (w > 0)
+        {
+            make_label(*t, w);
+        }
+
         if (!t->label || (t->label->tex.width <= 0))
         {
             return;
@@ -4013,7 +4050,7 @@ class phone_t
         double x = 0, right = width;
         if (!t.chip.empty())
         {
-            auto text = kite::preview::text_layout(c.cr, (std::string)font + " Semi-Bold 8.25", t.chip, width / 2);
+            auto text = kite::preview::text_layout(c.cr, (std::string)font + " Medium 9", t.chip, width / 2);
             int w, h;
             pango_layout_get_pixel_size(text, &w, &h);
             right -= w + 14;
@@ -4029,10 +4066,10 @@ class phone_t
 
         if (kite::preview::draw_icon(c.cr, t.icon_file.empty() ? t.app_id : t.icon_file, 0, 2, 20, scale()))
         {
-            x = 27;
+            x = 28;
         }
 
-        kite::preview::draw_text(c.cr, (std::string)font + " Semi-Bold 9.75", t.title, x, 12,
+        kite::preview::draw_text(c.cr, (std::string)font + " Medium 9.75", t.title, x, 12,
             std::max(1.0, right - x), white, PANGO_ELLIPSIZE_END);
         c.upload(t.label->tex);
     }
@@ -4135,6 +4172,8 @@ class phone_t
             v->get_transformed_node()->rem_transformer(t.shrink);
         }
 
+        t.colour = t.page_colour();
+        t.place  = v ? v->get_geometry() : t.place;
         t.view.reset();
         t.motion = nullptr;
         t.gone   = true;
@@ -4339,6 +4378,10 @@ class phone_t
             {
                 settle_panel(*p);
             }
+        } else if (role == KITE_MOTION_SURFACE_V1_ROLE_CARD)
+        {
+            wf::scene::readd_front(over, v->get_root_node());
+            pops->comes(v);
         } else if (role == KITE_MOTION_SURFACE_V1_ROLE_HOME)
         {
             m->send_visibility(base == base_t::HOME ? KITE_MOTION_SURFACE_V1_VISIBILITY_SHOWN :
@@ -4367,6 +4410,12 @@ class phone_t
         if (auto k = keyboard.view.lock(); k && (k.get() == v.get()))
         {
             keyboard_goes(v);
+            return;
+        }
+
+        if (auto m = protocol.find(v->get_wlr_surface()); m && (m->role == KITE_MOTION_SURFACE_V1_ROLE_CARD))
+        {
+            pops->goes(v, scale());
             return;
         }
 

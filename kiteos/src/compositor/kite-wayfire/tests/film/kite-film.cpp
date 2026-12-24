@@ -7,6 +7,7 @@
 //                                      kept as DIR/00001.rgba when asked;
 //                                      {"force": true}: all of it, also when
 //                                      nothing has changed
+//   film/unplug                        the screen goes
 //     -> {"painted": it was, "frame": its number, "now": ms, "area": repainted}
 //
 // The screen's frame is asked for and painted inside film/step, so a film is
@@ -68,6 +69,7 @@ class film_t : public wf::plugin_interface_t
         ipc->register_method("film/start", on_start);
         ipc->register_method("film/touch", on_touch);
         ipc->register_method("film/step", on_step);
+        ipc->register_method("film/unplug", on_unplug);
     }
 
     bool is_unloadable() override
@@ -80,6 +82,7 @@ class film_t : public wf::plugin_interface_t
         ipc->unregister_method("film/start");
         ipc->unregister_method("film/touch");
         ipc->unregister_method("film/step");
+        ipc->unregister_method("film/unplug");
     }
 
   private:
@@ -194,6 +197,17 @@ class film_t : public wf::plugin_interface_t
         }
     };
 
+    wf::ipc::method_callback on_unplug = [] (json_t)
+    {
+        const auto outputs = wf::get_core().output_layout->get_outputs();
+        if (!outputs.empty())
+        {
+            wlr_output_destroy(outputs.front()->handle);
+        }
+
+        return wf::ipc::json_ok();
+    };
+
     wf::ipc::method_callback on_step = [this] (json_t j)
     {
         const auto outputs = wf::get_core().output_layout->get_outputs();
@@ -212,7 +226,14 @@ class film_t : public wf::plugin_interface_t
             output->render->damage_whole();
         }
 
-        output->render->add_effect(&camera, wf::OUTPUT_EFFECT_OVERLAY);
+        // Without the camera in its way a full-screen window can go to the
+        // screen as it is.
+        const bool watch = j.value("watch", true);
+        if (watch)
+        {
+            output->render->add_effect(&camera, wf::OUTPUT_EFFECT_OVERLAY);
+        }
+
         wlr_output_send_frame(output->handle);
         output->render->rem_effect(&camera);
         auto r = wf::ipc::json_ok();

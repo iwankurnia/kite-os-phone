@@ -142,11 +142,12 @@ int main()
 
     // Frames that are asked for unevenly are still whole refreshes apart.
     frame_clock_t f;
-    CHECK(f.next(1000, 16) == 0);
+    CHECK(f.next(1000, 16) == 16);
+    CHECK(f.next(1000, 16) == 0); // the same moment again
     CHECK((f.next(1014, 16) == 16) && (f.next(1034, 16) == 16) && (f.next(1047, 16) == 16));
     CHECK(f.next(1081, 16) == 32); // one was missed
     f.restart();
-    CHECK(f.next(5000, 16) == 0);
+    CHECK(f.next(5000, 16) == 16);
 
     std::printf("motion-spring: %s\n", failed ? "FAILED" : "ok");
     return failed ? 1 : 0;

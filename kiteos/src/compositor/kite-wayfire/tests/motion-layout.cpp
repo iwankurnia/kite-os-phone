@@ -72,6 +72,11 @@ int main()
         }
 
         CHECK((t.w > t.h) || (tasks_layout(4, t).full == 0)); // four apps without scrolling
+        const auto two = tasks_layout(2, t).cards;
+        CHECK((two[1].x < two[0].x) && (two[1].y == two[0].y)); // the one before at the left
+        CHECK(near(t.w - two[0].right(), t.w > t.h ? t.w - two[0].right() : 16) && near(two[0].w, two[1].w));
+        CHECK(near(two[0].x - two[1].right(), 16));
+        CHECK(near(tasks_layout(1, t).cards[0].cx(), t.w / 2)); // alone in the middle
         CHECK(tasks_layout(9, t).full > 0);
     }
 

@@ -45,16 +45,14 @@ enable_opaque_region_damage_optimizations = true
 [kite-mobile-motion]
 nothing_color = \\#FF00FFFF
 ${MOTION_OPTIONS:-}
-[output:HEADLESS-1]
-mode = 1080x2220@60000
-scale = 3
+$(for n in 1 2 3 4 5; do printf '[output:HEADLESS-%s]\nmode = 1080x2220@60000\nscale = 3\n' $n; done)
 INI
 preload=()
 [ -n "${ASAN:-}" ] && preload=(env "LD_PRELOAD=$(gcc -print-file-name=libasan.so)" \
     "ASAN_OPTIONS=detect_leaks=0:new_delete_type_mismatch=0:log_path=$OUT/asan")
 ulimit -c 0
 "${preload[@]}" gdb -q -batch -ex 'handle SIGPIPE nostop noprint' -ex 'handle SIGUSR1 nostop noprint' -ex run -ex 'bt 40' \
-    --args wayfire -c "$BUILD/wayfire.ini" >"$OUT/wayfire.log" 2>&1 &
+    --args wayfire -c "$BUILD/wayfire.ini" -d scanout >"$OUT/wayfire.log" 2>&1 &
 for _ in $(seq 150); do [ -S "$WAYFIRE_SOCKET" ] && break; sleep 0.2; done
 [ -S "$WAYFIRE_SOCKET" ] || { grep -vE 'extensions|Thread|MESA-LOADER' "$OUT/wayfire.log" | cut -c1-300 | tail -n 60
     echo "Wayfire did not start" >&2; exit 1; }
@@ -62,13 +60,15 @@ sleep 1
 WAYLAND_DISPLAY=$(basename "$(find "$XDG_RUNTIME_DIR" -name 'wayland-*' ! -name '*.lock' | head -n1)")
 export WAYLAND_DISPLAY
 status=$sums
-timeout "${LIMIT:-900}" python3 -B "$HERE/scenes.py" "$OUT" "$@" || status=1
+timeout "${LIMIT:-1200}" python3 -B "$HERE/scenes.py" "$OUT" "$@" || status=1
 rm -rf "$OUT/raw" "$OUT/proto"
 if ! pgrep -x wayfire >/dev/null; then
     echo "WAYFIRE HAS GONE"; status=1
     grep -n -E 'SIG|^#|kite' "$OUT/wayfire.log" | tail -n 60
 fi
-grep -E '^EE|kite-mobile|not found in program|Failed' "$OUT/wayfire.log" | sort | uniq -c | sort -rn | head -n 20 || true
+echo "full-screen windows shown from their own memory: $(grep -c 'Scanned out' "$OUT/wayfire.log" || true)"
+grep -vE '^DD' "$OUT/wayfire.log" >"$OUT/wayfire.short" && mv "$OUT/wayfire.short" "$OUT/wayfire.log"
+grep -E '^EE|kite-mobile|not found in program|Failed' "$OUT/wayfire.log" | sed 's/^\(..\) [0-9-]* [0-9:.]*/\1/; s/0x[0-9a-f]*//' | sort | uniq -c | sort -rn | head -n 20 || true
 cat "$OUT"/asan.* 2>/dev/null | head -n 120 && status=1
 pkill -x wayfire || true
 exit "$status"

@@ -23,14 +23,18 @@ def protocols(folder):
     root = os.path.join(HERE, "..", "..", "..", "protocols", "kite-motion-v1.xml")
     xdg = "/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml"
     layer = os.path.join(HERE, "protocols", "wlr-layer-shell-unstable-v1.xml")
+    method = os.path.join(HERE, "protocols", "input-method-unstable-v2.xml")
+    text = "/usr/share/wayland-protocols/unstable/text-input/text-input-unstable-v3.xml"
     out = os.path.join(folder, "proto")
     os.makedirs(out, exist_ok=True)
-    subprocess.run([sys.executable, "-m", "pywayland.scanner", "-i", "/usr/share/wayland/wayland.xml", xdg, layer,
-                    os.path.normpath(root), "-o", out], check=True)
+    subprocess.run([sys.executable, "-m", "pywayland.scanner", "-i", "/usr/share/wayland/wayland.xml", xdg, layer, method,
+                    text, os.path.normpath(root), "-o", out], check=True, stderr=subprocess.DEVNULL)
     open(os.path.join(out, "__init__.py"), "a").close()
     sys.path.insert(0, folder)
     return (importlib.import_module("proto.xdg_shell"), importlib.import_module("proto.wlr_layer_shell_unstable_v1"),
-            importlib.import_module("proto.kite_motion_v1"), importlib.import_module("proto.wayland"))
+            importlib.import_module("proto.kite_motion_v1"), importlib.import_module("proto.wayland"),
+            importlib.import_module("proto.input_method_unstable_v2"),
+            importlib.import_module("proto.text_input_unstable_v3"))
 
 
 ROLES = {"app": 0, "sheet": 1, "shade_left": 2, "shade_right": 3, "start": 4, "home": 5, "keyboard": 6, "card": 7,
@@ -42,7 +46,7 @@ LAYERS = {"background": 0, "bottom": 1, "top": 2, "overlay": 3}
 
 class Client:
     def __init__(self, folder):
-        self.xdg, self.layer, self.motion, self.wl = protocols(folder)
+        self.xdg, self.layer, self.motion, self.wl, self.im, self.ti = protocols(folder)
         self.names = {}
         self.display = Display()
         self.display.connect()
@@ -70,7 +74,23 @@ class Client:
         self.keyboard.dispatcher["enter"] = self._enter
         self.keyboard.dispatcher["leave"] = self._leave
         self.focus = None
+        # The keyboard's half of text input: with nobody there Wayfire tells no
+        # field that it has the focus.
+        self.method = self._bind(self.im.ZwpInputMethodManagerV2, 1).get_input_method(self.seat)
+        self.field = self._bind(self.ti.ZwpTextInputManagerV3, 1).get_text_input(self.seat)
         self.display.roundtrip()
+
+    def cursor_at(self, x, y, w, h):
+        """A text field of the window with the focus has its cursor here."""
+        self.field.enable()
+        self.field.set_cursor_rectangle(x, y, w, h)
+        self.field.commit()
+        self.sync()
+
+    def no_cursor(self):
+        self.field.disable()
+        self.field.commit()
+        self.sync()
 
     def _global(self, registry, name, interface, version):
         self.names[interface] = (name, version)
@@ -126,6 +146,7 @@ class Surface:
         self.pages_done, self.backs = [], []
         self.where = None
         self.insets = None
+        self.last = None
         client.surfaces[name] = self
         if role:
             self.motion = client.manager.get_surface(self.surface)
@@ -187,6 +208,8 @@ class Window(Surface):
     def _configure(self, xs, serial):
         self.xs.ack_configure(serial)
         self.configured = True
+        if self.last:
+            self.surface.commit()       # as every toolkit does, also when it has nothing new to draw
 
     def _close(self, top):
         self.closed = True
@@ -229,6 +252,19 @@ class Layer(Surface):
 
 
 # ------------------------------------------------------------- pictures --
+
+def text(p, x, y, size=16, lines=("The quick brown fox jumps over the lazy dog",), rgb=(20, 20, 20)):
+    """Words, to see how they look while they move."""
+    from PIL import Image, ImageDraw, ImageFont
+    font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", size * SCALE) \
+        if os.path.exists("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf") else ImageFont.load_default(size * SCALE)
+    i = Image.fromarray(p[..., [2, 1, 0]])
+    d = ImageDraw.Draw(i)
+    for n, one in enumerate(lines):
+        d.text((x * SCALE, (y + n * size * 1.4) * SCALE), one, font=font, fill=rgb)
+    p[..., [2, 1, 0]] = np.asarray(i)
+    return p
+
 
 def plain(w, h, rgb, alpha=255):
     p = np.empty((h * SCALE, w * SCALE, 4), np.uint8)

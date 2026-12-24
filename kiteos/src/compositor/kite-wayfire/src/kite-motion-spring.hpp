@@ -169,14 +169,15 @@ class frame_clock_t
         running = false;
     }
 
-    /** Milliseconds since the frame before (0 for the first). */
+    /** Milliseconds since the frame before. The first of a movement is seen
+     *  one refresh after it was asked for, and has moved by that much. */
     double next(double now_ms, double refresh_ms)
     {
         if (!running || (refresh_ms <= 0))
         {
             running = true;
             at = asked = now_ms;
-            return 0;
+            return std::max(0.0, refresh_ms);
         }
 
         if (now_ms == asked)

@@ -70,8 +70,8 @@ constexpr double DISMISS_RANGE = 0.60;  // of a sheet's own height
 // ------------------------------------------------------------ under a finger --
 constexpr double CARD_SHRINK = 1.15;  // scale lost for a finger that has gone the whole height
 constexpr double CARD_LEAST  = 0.30;
-constexpr double CARD_RADIUS = 20;
-constexpr double CARD_GAP    = 14;    // between an app and its neighbour
+constexpr double CARD_RADIUS = 24;
+constexpr double CARD_GAP    = 16;    // between an app and its neighbour
 constexpr double RUBBER      = 0.35;  // how much of a pull with nothing behind it is followed
 constexpr double BACK_SHRINK = 0.10;
 constexpr double BACK_SHIFT  = 10;
@@ -82,10 +82,10 @@ constexpr double BUBBLE      = 44;
 constexpr double HOME_NEAR  = 1.05;   // Home comes from a little nearer (no parallax: 1)
 constexpr double HOME_DIM   = 0.30;
 constexpr double SHEET_DIM  = 0.40;
-constexpr double SHEET_RADIUS = 20;
-constexpr double ICON_RADIUS  = 16;
+constexpr double SHEET_RADIUS = 24;
+constexpr double ICON_RADIUS  = 0.25; // of the icon's own width: 16 on Home's tiles of 64
 constexpr double TASKS_TINT   = 0.62; // the dark tint over the blurred wallpaper
-constexpr int BLUR_DOWN       = 10;   // the wallpaper is blurred at a tenth of its size
+constexpr int BLUR_DOWN       = 20;   // the wallpaper is blurred at a twentieth of its size
 
 // ---------------------------------------------------------------- waiting --
 constexpr int SPINNER_AFTER_MS = 1000;

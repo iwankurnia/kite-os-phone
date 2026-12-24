@@ -45,35 +45,38 @@ class first_size_t
         {
             auto top = this->surface->toplevel;
             auto wo  = output();
-            if (mapped || !top || !wo)
-            {
-                return;
-            }
-
-            if (this->surface->initial_commit)
+            if (this->surface->initial_commit && top && wo)
             {
                 tell(top, wo->get_relative_geometry(), protocol->find(this->surface->surface));
-            } else if (this->surface->surface->mapped)
+            }
+        });
+        // Heard before Wayfire's own listener, which comes after the signal
+        // this object is made in.
+        on_map.set_callback([this, output, protocol] (void*)
+        {
+            auto top = this->surface->toplevel;
+            auto wo  = output();
+            if (top && wo && !top->parent)
             {
-                mapped = true;
-                take(top, wo->get_relative_geometry());
+                take(top, wo, protocol->find(this->surface->surface));
             }
         });
         on_destroy.set_callback([gone] (void*) { gone(); });
         on_commit.connect(&surface->surface->events.commit);
+        on_map.connect(&surface->surface->events.map);
         on_destroy.connect(&surface->events.destroy);
     }
 
     void stop()
     {
         on_commit.disconnect();
+        on_map.disconnect();
         on_destroy.disconnect();
     }
 
   private:
     wlr_xdg_surface *surface;
-    bool mapped = false;
-    wf::wl_listener_wrapper on_commit, on_destroy;
+    wf::wl_listener_wrapper on_commit, on_map, on_destroy;
 
     static void tell(wlr_xdg_toplevel *top, const wf::geometry_t& g, bool knows_the_bars)
     {
@@ -90,7 +93,7 @@ class first_size_t
         wlr_xdg_toplevel_set_maximized(top, true);
     }
 
-    static void take(wlr_xdg_toplevel *top, const wf::geometry_t& g)
+    static void take(wlr_xdg_toplevel *top, wf::output_t *wo, bool knows_the_bars)
     {
         auto v = wf::toplevel_cast(wf::wl_surface_to_wayfire_view(top->base->surface->resource));
         if (!v || v->is_mapped())
@@ -100,8 +103,16 @@ class first_size_t
 
         wlr_box box;
         wlr_xdg_surface_get_geometry(top->base, &box);
-        v->toplevel()->pending().geometry = {(g.width - box.width) / 2, std::max(0, (g.height - box.height) / 2),
-            box.width, box.height};
+        const auto g = wo->get_relative_geometry();
+        const int y  = knows_the_bars ? 0 : 36, h = knows_the_bars ? g.height : g.height - 36 - 24;
+        auto& to = v->toplevel()->pending().geometry;
+        to.x = (g.width - box.width) / 2;
+        to.y = y + (h - box.height) / 2;
+        if ((box.width > g.width) || (box.height > g.height))
+        {
+            // Without a screen it is not cut to one; it gets the screen as it maps.
+            v->set_output(nullptr);
+        }
     }
 };
 

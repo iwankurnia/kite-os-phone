@@ -180,6 +180,7 @@ struct card_t
     rect_t icon;            // the icon it comes from or goes to
     bool has_icon = false;
     use_t use     = PLACED;
+    double label  = 0;      // the width its name has, in Task view
 };
 
 /** One of the shell's surfaces that is there all the time. */

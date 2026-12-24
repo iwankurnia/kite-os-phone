@@ -146,10 +146,11 @@ int main()
         !tasks_arm(150, 0, {0, 0}, W, H));
 
     // Sheets, shades, Start.
-    CHECK(sheet_opens(300, 0, H, false) && !sheet_opens(150, 0, H, false));
+    CHECK(sheet_opens(160, 0, H, false) && !sheet_opens(140, 0, H, false));
     CHECK(sheet_opens(90, 1200, H, false));
     CHECK(!sheet_opens(300, -1200, H, false));
-    CHECK(sheet_opens(H - 100, 0, H, true) && !sheet_opens(H - 300, 0, H, true) && !sheet_opens(H - 60, -1500, H, true));
+    CHECK(sheet_opens(56, 840, H, false)); // a short throw
+    CHECK(sheet_opens(H - 100, 0, H, true) && !sheet_opens(H - 160, 0, H, true) && !sheet_opens(H - 60, -1500, H, true));
 
     // Back.
     CHECK(back_goes(30, 0) && !back_goes(15, 0) && back_goes(15, 200) && !back_goes(40, -200));
