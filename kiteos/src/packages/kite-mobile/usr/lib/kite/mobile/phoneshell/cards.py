@@ -520,6 +520,11 @@ def phone_form(widget):
     row under each other, the one that says yes first, a link last."""
     if widget.get_size_request()[0] > 200:
         widget.set_size_request(-1, widget.get_size_request()[1])
+    if isinstance(widget, Gtk.Label) and widget.get_line_wrap():
+        from gi.repository import Pango
+        widget.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)     # a long name without a space breaks as well
+    if isinstance(widget, (Gtk.Revealer, Gtk.Stack)):
+        widget.foreach(phone_form)
     if not isinstance(widget, Gtk.Box):
         return
     if widget.get_orientation() == Gtk.Orientation.HORIZONTAL:
