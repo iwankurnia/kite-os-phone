@@ -76,11 +76,11 @@ Preview: its ribbon and tools would have needed a new app, which those two alrea
 - `tests/media` (workflow "Phone apps"): names, sums, copies cut off between any two steps, a card pulled out, no room,
   drafts, typed notes and merges, the lens search, layouts.
 - `tests/mobile/screens`, groups `files`, `media`, `tools`: every screen in light and dark, most at 160 % text, lying down, with
-  the keyboard where there is a field. Each was looked at beside its drawing.
+  the keyboard where there is a field. Each was looked at; the drawings gave parts, order and measures.
 - `tests/mobile/apps.py`: start, memory, idle; the table below.
 
-**Measured** (run 51666416927, 25 December 2026; a server's arm64 core drawing in software: to compare with each other, the
-A8's large cores need about four times as long, its small ones eight):
+**Measured** (run 51666416927, 25 December 2026; a server's arm64 core drawing in software: to compare with each other. Our
+guess for the A8: four times as long on its large cores, eight on the small ones):
 
 | App | First frame | Memory (own) | Processor in 10 s of rest |
 |---|---|---|---|

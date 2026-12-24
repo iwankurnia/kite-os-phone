@@ -1,0 +1,9 @@
+run = kite-preview
+setup = python3 /repo/tests/mobile/data/media.py folders photos
+settle = 1500
+variants = light
+step = tap IMG_
+step = wait 900
+step = drag 300 360 60 370
+step = wait 900
+group = media
