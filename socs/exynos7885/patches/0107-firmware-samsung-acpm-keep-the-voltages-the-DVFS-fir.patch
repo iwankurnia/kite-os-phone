@@ -8,15 +8,23 @@ speed bin, behind itself in SRAM. Read it once and offer it to others: the
 energy model of the CPUs is honest with it. Also write the last bytes of a
 plugin whose size is no multiple of four.
 ---
- drivers/firmware/samsung/exynos-acpm.c        | 85 +++++++++++++++++++
+ drivers/firmware/samsung/exynos-acpm.c        | 86 +++++++++++++++++++
  .../firmware/samsung/exynos-acpm-protocol.h   | 17 ++++
- 2 files changed, 102 insertions(+)
+ 2 files changed, 103 insertions(+)
 
 diff --git a/drivers/firmware/samsung/exynos-acpm.c b/drivers/firmware/samsung/exynos-acpm.c
-index 71a0e75..4e8e192 100644
+index 71a0e75..d624e83 100644
 --- a/drivers/firmware/samsung/exynos-acpm.c
 +++ b/drivers/firmware/samsung/exynos-acpm.c
-@@ -59,6 +59,8 @@
+@@ -27,6 +27,7 @@
+ #include <linux/of_address.h>
+ #include <linux/of_platform.h>
+ #include <linux/platform_device.h>
++#include <linux/sizes.h>
+ #include <linux/slab.h>
+ #include <linux/types.h>
+ #include <linux/unaligned.h>
+@@ -59,6 +60,8 @@
  #define ACPM_PLUGIN_STAY_ATTACHED	36
  #define ACPM_PLUGIN_FW_NAME		40
  #define ACPM_PLUGIN_FW_NAME_MAX		64
@@ -25,7 +33,7 @@ index 71a0e75..4e8e192 100644
  #define ACPM_PROTOCOL_PLUGIN_ID		GENMASK(28, 26)
  #define ACPM_PROTOCOL_DP_ATTACH		BIT(25)
  
-@@ -194,6 +196,7 @@ struct acpm_chan {
+@@ -194,6 +197,7 @@ struct acpm_chan {
  struct acpm_info {
  	struct acpm_shmem __iomem *shmem;
  	void __iomem *sram_base;
@@ -33,7 +41,7 @@ index 71a0e75..4e8e192 100644
  	struct acpm_chan *chans;
  	struct device *dev;
  	struct acpm_handle handle;
-@@ -782,6 +785,78 @@ static int acpm_plugins_available(struct acpm_info *acpm)
+@@ -782,6 +786,78 @@ static int acpm_plugins_available(struct acpm_info *acpm)
  	return 0;
  }
  
@@ -112,7 +120,7 @@ index 71a0e75..4e8e192 100644
  static int acpm_attach_plugins(struct acpm_info *acpm, unsigned int chan)
  {
  	struct device *dev = acpm->dev;
-@@ -818,6 +893,13 @@ static int acpm_attach_plugins(struct acpm_info *acpm, unsigned int chan)
+@@ -818,6 +894,13 @@ static int acpm_attach_plugins(struct acpm_info *acpm, unsigned int chan)
  		for (j = 0; j + 4 <= fw->size; j += 4)
  			writel(get_unaligned_le32(fw->data + j),
  			       acpm->sram_base + base + j);
@@ -126,7 +134,7 @@ index 71a0e75..4e8e192 100644
  		release_firmware(fw);
  
  		cmd[0] = FIELD_PREP(ACPM_PROTOCOL_PLUGIN_ID, id) |
-@@ -827,6 +909,8 @@ static int acpm_attach_plugins(struct acpm_info *acpm, unsigned int chan)
+@@ -827,6 +910,8 @@ static int acpm_attach_plugins(struct acpm_info *acpm, unsigned int chan)
  		if (ret)
  			return dev_err_probe(dev, ret, "plugin %u: attach failed\n", id);
  		dev_info(dev, "plugin %u (%s) attached\n", id, name);
@@ -135,7 +143,7 @@ index 71a0e75..4e8e192 100644
  	}
  
  	return 0;
-@@ -856,6 +940,7 @@ static int acpm_probe(struct platform_device *pdev)
+@@ -856,6 +941,7 @@ static int acpm_probe(struct platform_device *pdev)
  
  	size = resource_size(&res);
  	acpm->sram_base = devm_ioremap(dev, res.start, size);
