@@ -1,0 +1,143 @@
+"""The keyboard opens on a tap into a field, not because a page says so.
+
+WebKit tells its input method when a field gets the focus, whoever put it
+there. This stands between WebKit and GTK's input method: a focus that no
+finger caused is held back until the page is touched. Purpose and hints (the
+page's type, inputmode, autocapitalize) go through unchanged, and so does the
+text around the cursor.
+"""
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("WebKit2", "4.1")
+from gi.repository import Gdk, GLib, GObject, Gtk, WebKit2  # noqa: E402
+
+TOUCH_COUNTS_MS = 900       # a page may set the focus a moment after the tap (menus, search buttons)
+
+PURPOSE = {
+    WebKit2.InputPurpose.FREE_FORM: Gtk.InputPurpose.FREE_FORM, WebKit2.InputPurpose.DIGITS: Gtk.InputPurpose.DIGITS,
+    WebKit2.InputPurpose.NUMBER: Gtk.InputPurpose.NUMBER, WebKit2.InputPurpose.PHONE: Gtk.InputPurpose.PHONE,
+    WebKit2.InputPurpose.URL: Gtk.InputPurpose.URL, WebKit2.InputPurpose.EMAIL: Gtk.InputPurpose.EMAIL,
+    WebKit2.InputPurpose.PASSWORD: Gtk.InputPurpose.PASSWORD,
+}
+HINTS = ((WebKit2.InputHints.SPELLCHECK, Gtk.InputHints.SPELLCHECK), (WebKit2.InputHints.LOWERCASE, Gtk.InputHints.LOWERCASE),
+         (WebKit2.InputHints.UPPERCASE_CHARS, Gtk.InputHints.UPPERCASE_CHARS),
+         (WebKit2.InputHints.UPPERCASE_WORDS, Gtk.InputHints.UPPERCASE_WORDS),
+         (WebKit2.InputHints.UPPERCASE_SENTENCES, Gtk.InputHints.UPPERCASE_SENTENCES),
+         (WebKit2.InputHints.INHIBIT_OSK, Gtk.InputHints.INHIBIT_OSK))
+
+
+class InputMethod(WebKit2.InputMethodContext):
+    __gtype_name__ = "KiteBrowserInputMethod"
+
+    def __init__(self, view):
+        super().__init__()
+        self.im = Gtk.IMMulticontext()
+        self.wants = self.given = False         # a field has the focus; GTK knows
+        self.touched, self.place = 0, None
+        self.on_open = None                     # called when the keyboard is asked for
+        self.preedit = ("", None, 0)
+        self.im.connect("commit", lambda _c, text: self.emit("committed", text))
+        self.im.connect("preedit-start", lambda *_: self.emit("preedit-started"))
+        self.im.connect("preedit-changed", lambda *_: self.emit("preedit-changed"))
+        self.im.connect("preedit-end", lambda *_: self.emit("preedit-finished"))
+        self.im.connect("delete-surrounding", self._delete)
+        self.im.connect("retrieve-surrounding", self._retrieve)
+        self.around = ("", 0)
+        self.connect("notify::input-purpose", self._kind)
+        self.connect("notify::input-hints", self._kind)
+        view.connect("realize", lambda v: self.im.set_client_window(v.get_window()))
+        view.connect("unrealize", lambda *_: self.im.set_client_window(None))
+        view.connect("event", self._event)
+        view.set_input_method_context(self)
+
+    # -- fingers
+    def _event(self, _view, event):
+        now = GLib.get_monotonic_time() // 1000
+        if event.type in (Gdk.EventType.TOUCH_BEGIN, Gdk.EventType.BUTTON_PRESS, Gdk.EventType.KEY_PRESS):
+            self.touched = now
+            self.place = event.get_coords()[1:] if event.type != Gdk.EventType.KEY_PRESS else None
+        elif event.type in (Gdk.EventType.TOUCH_END, Gdk.EventType.BUTTON_RELEASE) and self.wants and self.place:
+            _ok, x, y = event.get_coords()
+            if abs(x - self.place[0]) < 12 and abs(y - self.place[1]) < 12 and now - self.touched < 600:
+                # The field may have the focus already, with the keyboard put away or held back: ask
+                # again, after WebKit has dealt with the tap (it may move the focus elsewhere).
+                GLib.timeout_add(120, self._again)
+        return False
+
+    def _again(self):
+        if self.wants:
+            if self.given:
+                self.im.focus_out()
+            self._give()
+        return False
+
+    def _by_hand(self):
+        return GLib.get_monotonic_time() // 1000 - self.touched <= TOUCH_COUNTS_MS
+
+    def _give(self):
+        self.given = True
+        self._kind()
+        self.im.focus_in()
+        if self.on_open:
+            self.on_open()
+
+    def _kind(self, *_):
+        hints = self.get_property("input-hints")
+        flags = Gtk.InputHints.NONE
+        for theirs, ours in HINTS:
+            if hints & theirs:
+                flags |= ours
+        self.im.set_property("input-purpose", PURPOSE.get(self.get_property("input-purpose"), Gtk.InputPurpose.FREE_FORM))
+        self.im.set_property("input-hints", flags)
+
+    # -- what WebKit asks of an input method
+    def do_notify_focus_in(self):
+        self.wants = True
+        if self._by_hand():
+            self._give()
+
+    def do_notify_focus_out(self):
+        self.wants = False
+        if self.given:
+            self.given = False
+            self.im.focus_out()
+
+    def do_set_enable_preedit(self, enabled):
+        self.im.set_use_preedit(enabled)
+
+    def do_filter_key_event(self, event):
+        return self.im.filter_keypress(event)
+
+    def do_notify_cursor_area(self, x, y, width, height):
+        rect = Gdk.Rectangle()
+        rect.x, rect.y, rect.width, rect.height = x, y, width, height
+        self.im.set_cursor_location(rect)
+
+    def do_notify_surrounding(self, text, _length, cursor, _selection):
+        self.around = (text or "", cursor)
+        self.im.set_surrounding(text or "", -1, cursor)
+
+    def do_reset(self):
+        self.im.reset()
+
+    def do_get_preedit(self):
+        text, attributes, cursor = self.im.get_preedit_string()
+        lines = []
+        length = len(text)
+        if text:
+            line = WebKit2.InputMethodUnderline.new(0, length)
+            lines.append(line)
+        return text or "", lines, cursor
+
+    def _delete(self, _im, offset, count):
+        self.emit("delete-surrounding", offset, count)
+        return True
+
+    def _retrieve(self, _im):
+        text, cursor = self.around
+        self.im.set_surrounding(text, -1, cursor)
+        return True
+
+
+GObject.type_register(InputMethod)

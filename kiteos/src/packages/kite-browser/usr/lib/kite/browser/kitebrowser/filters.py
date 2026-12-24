@@ -1,0 +1,324 @@
+"""The ad-blocking lists: from their makers, checked, turned into WebKit's
+rules by kite-browser-filters (Brave's adblock-rust) and compiled by WebKit.
+
+Compiled rules are a file every tab maps, so a hundred tabs share one copy.
+What is new only takes the place of the old when all of it has worked: with a
+damaged download, a full disk or a list WebKit cannot read, yesterday's rules
+stay.
+
+When: a look for new lists at most once a day, and only while the browser is
+being used, on a connection that is not paid by the megabyte. No timer.
+"""
+import hashlib
+import json
+import os
+import re
+import time
+
+import gi
+
+gi.require_version("WebKit2", "4.1")
+gi.require_version("Soup", "3.0")
+from gi.repository import Gio, GLib, Soup, WebKit2  # noqa: E402
+
+from . import LIB, SHARE, address  # noqa: E402
+
+DAY = 86400
+MOST_BYTES = 12 << 20
+# name: (address, title in its head, on unless switched off)
+LISTS = {
+    "easylist": ("https://easylist.to/easylist/easylist.txt", "EasyList", True),
+    "easyprivacy": ("https://easylist.to/easylist/easyprivacy.txt", "EasyPrivacy", True),
+    "abpindo": ("https://raw.githubusercontent.com/ABPindo/indonesianadblockrules/master/subscriptions/abpindo.txt", "ABPindo", True),
+    "cookies": ("https://secure.fanboy.co.nz/fanboy-cookiemonster.txt", "EasyList Cookie List", False),
+}
+HTTP_STAYS = ("^http://localhost[:/]", "^http://[^/]*\\.localhost[:/]", "^http://[^/]*\\.local[:/]", "^http://[^/]*\\.lan[:/]",
+              "^http://[^/]*\\.home\\.arpa[:/]", "^http://[^/]*\\.internal[:/]", "^http://[0-9.]+[:/]", "^http://\\[", "^http://[^./:]+[:/]")
+
+
+def check(text, title, old=None):
+    """What is wrong with a downloaded list, or None. OLD: the text it would replace."""
+    head = text[:4000]
+    if not head.lstrip("\ufeff").startswith("[Adblock"):
+        return "it is not a filter list"
+    if not re.search(r"^! Title: *%s\s*$" % re.escape(title), head, re.M):
+        return "it has another title"
+    rules = sum(1 for line in text.splitlines() if line and line[0] not in "![")
+    if rules < 100:
+        return "it is nearly empty"
+    if old:
+        before = sum(1 for line in old.splitlines() if line and line[0] not in "![")
+        if rules < before // 2:
+            return "more than half of it is gone"
+        if version(text) and version(old) and version(text) < version(old):
+            return "it is older than what is here"
+    return None
+
+
+def version(text):
+    found = re.search(r"^! Version: *(\d{8,14})\s*$", text[:4000], re.M)
+    return found[1] if found else ""
+
+
+def https_first(allowed=()):
+    """Rules that ask for the encrypted form of every page. ALLOWED: hosts the
+    person has agreed to visit without."""
+    rules = [{"trigger": {"url-filter": "^http://", "resource-type": ["document"], "load-context": ["top-frame"]},
+              "action": {"type": "make-https"}}]
+    stay = list(HTTP_STAYS) + ["^http://%s[:/]" % re.escape(h).replace("\\-", "-") for h in sorted(allowed)
+                               if re.fullmatch(r"[a-z0-9._-]+", h)]
+    return rules + [{"trigger": {"url-filter": p}, "action": {"type": "ignore-previous-rules"}} for p in stay]
+
+
+class Filters:
+    """`for_page(shields)` gives the rules for a tab; `on_change()` is called when there are others."""
+
+    def __init__(self, folder, settings=None, share=os.path.join(SHARE, "lists"), tool=os.path.join(LIB, "kite-browser-filters")):
+        self.folder, self.share, self.tool = folder, share, tool
+        self.settings = settings                        # .get(name, default), .set(name, value)
+        os.makedirs(os.path.join(folder, "lists"), mode=0o700, exist_ok=True)
+        self.store = WebKit2.UserContentFilterStore.new(os.path.join(folder, "compiled"))
+        self.main, self.https, self.counts = [], None, {}
+        self.allowed = set()
+        self.on_change = lambda: None
+        self.building = False
+        self.problem = None                             # words for the Shields page
+
+    # --- what a tab gets -------------------------------------------------------------
+    def for_page(self, shields=True):
+        return ([self.https] if self.https else []) + (self.main if shields else [])
+
+    # --- start --------------------------------------------------------------------------
+    def start(self, ready=None):
+        """Load what was compiled last time (a few ms); compile when there is nothing, when the lists
+        that came with an update are newer, or when WebKit has changed its format."""
+        self._https(lambda: self._load(ready))
+
+    def _state(self, state=None):
+        path = os.path.join(self.folder, "state.json")
+        if state is None:
+            try:
+                with open(path, encoding="utf-8") as f:
+                    found = json.load(f)
+                return found if isinstance(found, dict) else {}
+            except (OSError, ValueError):
+                return {}
+        with open(path + ".new", "w", encoding="utf-8") as f:
+            json.dump(state, f)
+        os.replace(path + ".new", path)
+        return state
+
+    def _load(self, ready):
+        state = self._state()
+        names = state.get("compiled") or []
+        if not names or state.get("lists") != self._fingerprint():
+            if names:                                   # the old ones serve until the new are there
+                self._load_each(names, lambda ok: (ready and ready(), self.build()))
+            else:
+                self.build(ready)
+            return
+        self.counts = state.get("counts", {})
+        self._load_each(names, lambda ok: (ready and ready()) if ok else self.build(ready))
+
+    def _load_each(self, names, done):
+        found = []
+
+        def one(store, result, name):
+            try:
+                found.append(store.load_finish(result))
+            except GLib.Error:                          # gone, or compiled by another WebKit
+                found.append(None)
+            if len(found) == len(names):
+                good = all(found)
+                if good:
+                    self.main = found
+                    self.on_change()
+                done(good)
+        for name in names:
+            self.store.load(name, None, one, name)
+
+    # --- the lists ------------------------------------------------------------------------
+    def wanted(self):
+        get = self.settings.get if self.settings else lambda name, default: default
+        return [name for name, (_, _, on) in LISTS.items() if get("list " + name, on)]
+
+    def path(self, name):
+        """The newer of the list fetched here and the one that came with the package."""
+        here, shipped = os.path.join(self.folder, "lists", name + ".txt"), os.path.join(self.share, name + ".txt")
+        found = [(version(self._read(p)), p == here, p) for p in (here, shipped) if os.path.exists(p)]
+        return max(found)[2] if found else None
+
+    @staticmethod
+    def _read(path, most=MOST_BYTES):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                return f.read(most)
+        except OSError:
+            return ""
+
+    def _sources(self):
+        own = os.path.join(SHARE, "kite.txt")
+        return [p for p in map(self.path, self.wanted()) if p] + ([own] if os.path.exists(own) else [])
+
+    def _fingerprint(self):
+        parts = []
+        for path in self._sources():
+            info = os.stat(path)
+            parts.append("%s %d %d" % (path, info.st_size, info.st_mtime))
+        return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
+
+    # --- compiling --------------------------------------------------------------------------
+    def build(self, ready=None):
+        if self.building:
+            return
+        self.building = True
+        mark = self._fingerprint()
+        out = os.path.join(self.folder, "build")
+
+        def failed(why):
+            self.building, self.problem = False, why
+            print("kite-browser: the filter lists could not be prepared:", why, flush=True)
+            if ready:
+                ready()
+
+        def converted(process, result):
+            try:
+                _, words, _ = process.communicate_utf8_finish(result)
+            except GLib.Error as why:
+                return failed(why.message)
+            if not process.get_successful():
+                return failed("the converter stopped")
+            try:
+                counts = json.loads(words)
+            except ValueError:
+                return failed("the converter said nothing useful")
+            names, made = [], []
+            for kind in ("network", "hide"):
+                with open(os.path.join(out, kind + ".json"), "rb") as f:
+                    names.append("%s-%s" % (kind, hashlib.sha256(f.read()).hexdigest()[:16]))
+
+            def compiled(store, result):
+                try:
+                    made.append(store.save_from_file_finish(result))
+                except GLib.Error as why:
+                    return failed(why.message)
+                if len(made) < 2:
+                    return self.store.save_from_file(names[1], Gio.File.new_for_path(os.path.join(out, "hide.json")), None, compiled)
+                old = [n for n in self._state().get("compiled") or [] if n not in names]
+                self._state({"compiled": names, "lists": mark, "counts": counts, "at": time.time()})
+                self.main, self.counts, self.building, self.problem = made, counts, False, None
+                for name in ("network.json", "hide.json", "counts.json"):
+                    os.unlink(os.path.join(out, name))
+                self.on_change()
+                for name in old:
+                    self.store.remove(name, None, None, None)
+                if ready:
+                    ready()
+            self.store.save_from_file(names[0], Gio.File.new_for_path(os.path.join(out, "network.json")), None, compiled)
+        try:
+            Gio.Subprocess.new(["nice", "-n", "10", self.tool, out] + self._sources(),
+                               Gio.SubprocessFlags.STDOUT_PIPE).communicate_utf8_async(None, None, converted)
+        except GLib.Error as why:
+            failed(why.message)
+
+    # --- https first ---------------------------------------------------------------------------
+    def _https(self, done):
+        mark = "https-" + hashlib.sha256(repr(sorted(self.allowed)).encode()).hexdigest()[:12]
+
+        def saved(store, result):
+            before = self.https
+            try:
+                self.https = store.save_finish(result)
+            except GLib.Error as why:
+                self.problem = why.message
+            if before is not self.https:
+                self.on_change()
+            done()
+        self.store.save(mark, GLib.Bytes.new(json.dumps(https_first(self.allowed)).encode()), None, saved)
+
+    def allow_http(self, host, done):
+        self.allowed.add(host)
+        self._https(done)
+
+    # --- new lists --------------------------------------------------------------------------------
+    def due(self, now=None):
+        last = self._state().get("asked", 0)
+        now = now or time.time()
+        return now - last > DAY or last > now + DAY         # (a clock that was wrong does not stop it for years)
+
+    def update(self, done=None, force=False):
+        """Ask for newer lists. Nothing is said about the person: no cookies, no name but "KiteOS"."""
+        monitor = Gio.NetworkMonitor.get_default()
+        if not force and (not self.due() or monitor.get_network_metered() or not monitor.get_network_available()):
+            return done and done(False)
+        self._state(dict(self._state(), asked=time.time()))
+        session = Soup.Session(timeout=30, user_agent="KiteOS", max_conns=2)
+        waiting, news = list(self.wanted()), []
+
+        def next_one():
+            if waiting:
+                self._fetch(session, waiting.pop(0), news, next_one)
+            elif news:
+                self.build(lambda: done and done(True))
+            elif done:
+                done(False)
+        next_one()
+
+    def _fetch(self, session, name, news, done):
+        url, title, _ = LISTS[name]
+        message = Soup.Message.new("GET", url)
+        message.set_flags(Soup.MessageFlags.NO_REDIRECT)            # from this place or not at all
+        current = self.path(name)
+        here = os.path.join(self.folder, "lists", name + ".txt")
+        if current == here:
+            message.get_request_headers().append("If-Modified-Since", Soup.date_time_to_string(
+                GLib.DateTime.new_from_unix_utc(int(os.stat(here).st_mtime)), Soup.DateFormat.HTTP))
+        chunks, size = [], [0]
+
+        def end(problem=None):
+            if problem:
+                self.problem = "%s: %s" % (title, problem)
+                print("kite-browser:", self.problem, flush=True)
+            done()
+
+        def read(stream, result):
+            try:
+                data = stream.read_bytes_finish(result).get_data()
+            except GLib.Error as why:
+                return end(why.message)
+            if data:
+                size[0] += len(data)
+                if size[0] > MOST_BYTES:
+                    stream.close_async(GLib.PRIORITY_LOW, None, None)
+                    return end("too large")
+                chunks.append(data)
+                return stream.read_bytes_async(1 << 18, GLib.PRIORITY_LOW, None, read)
+            text = b"".join(chunks).decode("utf-8", "replace")
+            old = self._read(current) if current else ""
+            wrong = check(text, title, old)
+            if wrong:
+                return end(wrong)
+            if text != old:
+                with open(here + ".new", "w", encoding="utf-8") as f:
+                    f.write(text)
+                os.replace(here + ".new", here)
+                news.append(name)
+            end()
+
+        def answered(session, result):
+            try:
+                stream = session.send_finish(result)
+            except GLib.Error as why:
+                return end(why.message)
+            status = message.get_status()
+            if status == Soup.Status.NOT_MODIFIED:
+                return end()
+            if status != Soup.Status.OK:
+                return end("the server answered %d" % int(status))
+            stream.read_bytes_async(1 << 18, GLib.PRIORITY_LOW, None, read)
+        session.send_async(message, GLib.PRIORITY_LOW, None, answered)
+
+
+def describe(url):
+    """One blocked address in few words for the Shields sheet: its host."""
+    return address.shown_host(address.host_of(url)) or address.safe_text(url)[:60]

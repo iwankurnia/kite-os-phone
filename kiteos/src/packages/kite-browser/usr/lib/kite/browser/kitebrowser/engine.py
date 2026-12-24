@@ -1,0 +1,745 @@
+"""WebKit, set up for a phone and for strangers' pages; and a tab.
+
+Nothing here draws: `Tab` tells its owner what happened through `on(name, ...)`
+callbacks and is given answers. ui.py makes the screens from that.
+
+The line that matters: pages are strangers. What they can reach of the browser
+is exactly nothing; there is no address (kite:, file:) they can open, no
+object in their scripts. What the parts inside the web process report is
+treated as a hint about comfort, never as permission.
+"""
+import json
+import os
+import time
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("WebKit2", "4.1")
+gi.require_version("Soup", "3.0")
+from gi.repository import Gio, GLib, Soup, WebKit2  # noqa: E402
+
+from . import LIB, SHARE, address, ime, memory  # noqa: E402
+
+VERSION = "%d.%d" % (WebKit2.get_major_version(), WebKit2.get_minor_version())
+AGENT = "Mozilla/5.0 (X11; Linux %s) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 %sSafari/605.1.15"
+MOBILE = AGENT % ("aarch64", "Mobile ")             # the same for every KiteOS phone
+DESKTOP = AGENT % ("x86_64", "")                    # and for every "desktop site"
+DESKTOP_WIDTH = 1000
+WORLD = "kite"
+BLOCKED_KEPT = 300                                  # addresses of blocked things kept for the Shields sheet
+
+# Switched off for everybody: they tell pages more about the phone than pages need. Names of WebKit's own
+# feature list; one that a later version drops is skipped.
+QUIET = ("BeaconAPIEnabled", "HyperlinkAuditingEnabled", "GamepadsEnabled", "WebXREnabled", "WebGPUEnabled",
+         "SpeechRecognitionEnabled", "WebRTCSocketsProxyingEnabled", "IdleDetectionEnabled")
+QUIET_SETTINGS = {"enable-hyperlink-auditing": False}
+
+
+def site_of(url_or_host):
+    """The registrable name (example.co.id), by libsoup's public suffix list;
+    for an address in the house the host itself."""
+    host = address.host_of(url_or_host) if "/" in (url_or_host or "") else (url_or_host or "")
+    if not host or ":" in host:
+        return host
+    try:
+        return Soup.tld_get_base_domain(host)
+    except GLib.Error:
+        return host
+
+
+class Engine:
+    """One browser process: its contexts, rules, memory. OWNER gets
+    `download(download, private)` and `memory_changed()`."""
+
+    def __init__(self, store, data_dir, cache_dir, filters=None):
+        self.store, self.filters = store, filters
+        self.tabs = []
+        self.on_download = None
+        self.hidden = False
+        self.budget = memory.budget_mb(memory.total_mb())
+        self._timer = 0
+        # No limit per page (memory-pressure-settings): measured, it saves a tenth and makes pages in the
+        # background tidy up four times as hard. Pausing and letting go do more for less.
+        os.makedirs(data_dir, mode=0o700, exist_ok=True)
+        self.data = WebKit2.WebsiteDataManager(base_data_directory=data_dir, base_cache_directory=cache_dir)
+        self.context = self._context(self.data)
+        cookies = self.data.get_cookie_manager()
+        cookies.set_persistent_storage(os.path.join(data_dir, "cookies.db"), WebKit2.CookiePersistentStorage.SQLITE)
+        self.context.set_favicon_database_directory(os.path.join(cache_dir, "icons"))
+        self._private = None
+        self.watcher = memory.Watcher(self.short_of_memory)
+
+    def _context(self, data):
+        context = WebKit2.WebContext(website_data_manager=data)
+        context.set_sandbox_enabled(True)                       # before the first page, or it has no effect
+        # Pages kept whole for "back" cost a page each: on a phone they are loaded again from the cache.
+        context.set_cache_model(WebKit2.CacheModel.DOCUMENT_BROWSER)
+        context.set_web_extensions_directory(os.path.join(LIB, "extension"))
+        context.set_web_extensions_initialization_user_data(GLib.Variant("(asasa(ssas))", (
+            sorted(address.TRACKING), list(address.TRACKING_START),
+            [(host, path, list(names)) for host, path, names in address.PASS_ON])))
+        languages = [n.split(".")[0].replace("_", "-") for n in GLib.get_language_names() if n != "C" and "." not in n]
+        context.set_preferred_languages(languages[:1] or ["en"])            # one: a list tells people apart
+        context.set_spell_checking_enabled(False)
+        data.set_itp_enabled(True)
+        data.set_tls_errors_policy(WebKit2.TLSErrorsPolicy.FAIL)
+        data.set_persistent_credential_storage_enabled(False)
+        data.get_cookie_manager().set_accept_policy(WebKit2.CookieAcceptPolicy.NO_THIRD_PARTY)
+        context.connect("download-started", lambda _c, d: self.on_download and self.on_download(d, data.is_ephemeral()))
+        return context
+
+    def private_context(self):
+        """For private tabs: nothing of it is ever written, and it is gone with the last of them."""
+        if self._private is None:
+            self._private = self._context(WebKit2.WebsiteDataManager.new_ephemeral())
+        return self._private
+
+    def private_done(self):
+        if self._private is not None and not any(t.private for t in self.tabs):
+            self._private = None
+
+    def settings(self):
+        s = WebKit2.Settings()
+        s.set_user_agent(MOBILE)
+        s.set_enable_developer_extras(False)
+        s.set_javascript_can_open_windows_automatically(False)
+        s.set_javascript_can_access_clipboard(False)
+        s.set_enable_write_console_messages_to_stdout(False)
+        s.set_enable_back_forward_navigation_gestures(False)        # the edges are the compositor's
+        s.set_enable_smooth_scrolling(True)
+        s.set_enable_media_stream(True)
+        s.set_enable_webrtc(True)
+        s.set_enable_encrypted_media(False)
+        s.set_enable_page_cache(False)
+        s.set_allow_top_navigation_to_data_urls(False)
+        s.set_allow_modal_dialogs(False)
+        if os.environ.get("KITE_BROWSER_SOFTWARE"):
+            s.set_hardware_acceleration_policy(WebKit2.HardwareAccelerationPolicy.NEVER)
+        s.set_default_font_family("Inter")
+        s.set_sans_serif_font_family("Inter")
+        s.set_minimum_font_size(9)
+        size = self.store.get("text size", 100) if self.store else 100
+        s.set_default_font_size(round(16 * size / 100))
+        features = s.get_all_features()
+        for name in QUIET:
+            feature = features.find(name)
+            if feature is not None:
+                s.set_feature_enabled(feature, False)
+        return s
+
+    # --- memory ---------------------------------------------------------------------
+    def facts(self):
+        """What the plan needs; reading the sizes costs a few ms per process, so this runs on events only."""
+        found = memory.processes()
+        out = []
+        for tab in self.tabs:
+            if tab.view is None:
+                continue
+            tab.pid = found.get(tab.view.get_page_id())
+            tab.mb = memory.used_mb(tab.pid) if tab.pid else 0
+            out.append(memory.Facts(key=id(tab), seen=tab.seen, mb=tab.mb, visible=tab.visible, paused=tab.paused,
+                                    sound=tab.has_sound(), capture=tab.captures(), unsent=tab.unsent, busy=tab.loading))
+        return out
+
+    def think(self, level=memory.CALM):
+        now = time.monotonic()
+        facts = self.facts()
+        pause, go = memory.plan(facts, self.budget, level, now, self.hidden)
+        for tab in list(self.tabs):
+            if id(tab) in go:
+                tab.let_go()
+            elif id(tab) in pause:
+                tab.pause()
+        # One more look when the tab just left has been out of sight long enough; then nothing runs.
+        waiting = [t for t in self.tabs if t.view is not None and not t.paused and not (t.visible and not self.hidden)
+                   and not t.has_sound() and not t.captures()]
+        if waiting and not self._timer:
+            self._timer = GLib.timeout_add_seconds(memory.PAUSE_AFTER + 1, self._look)
+
+    def _look(self):
+        self._timer = 0
+        self.think()
+        return False
+
+    def short_of_memory(self, level):
+        self.think(level)
+
+    def set_hidden(self, hidden):
+        """The browser went off screen (Home, another app, screen off) or came back."""
+        if hidden == self.hidden:
+            return
+        self.hidden = hidden
+        if hidden:
+            for tab in self.tabs:
+                if tab.visible:
+                    tab.seen = time.monotonic()
+            self.think()
+        else:
+            for tab in self.tabs:
+                if tab.visible:
+                    tab.wake()
+
+    def close(self):
+        if self._timer:
+            GLib.source_remove(self._timer)
+        self.watcher.close()
+        for tab in list(self.tabs):
+            tab.close()
+
+    # --- forgetting ------------------------------------------------------------------
+    def forget_site(self, site, done=None):
+        """Everything SITE has stored on the phone, sub-domains included."""
+        kinds = WebKit2.WebsiteDataTypes.ALL
+
+        def fetched(data, result):
+            try:
+                mine = [d for d in data.fetch_finish(result) if site_of(d.get_name()) == site or d.get_name() == site]
+            except GLib.Error:
+                mine = []
+            if not mine:
+                return done and done()
+            data.remove(kinds, mine, None, lambda d, r: done and done())
+        self.data.fetch(kinds, None, fetched)
+        for name in ("camera", "microphone", "place", "notifications"):
+            self.store.set_site(site, name, None)
+
+    def forget_all(self, since_seconds=0, done=None):
+        span = int(since_seconds * 1000000)
+        self.data.clear(WebKit2.WebsiteDataTypes.ALL, span, None, lambda *_: done and done())
+
+
+class Tab:
+    """One tab: its page when loaded, and what is kept of it when not."""
+
+    def __init__(self, engine, url="", private=False, related=None, title="", state=None, left=None, seen=0.0, on=None):
+        self.engine, self.private, self.related = engine, private, related
+        self.on = on or (lambda name, *args: None)
+        self.url, self.title = url, title
+        self.view = self.content = self.ime = None
+        self.state, self.left = state, left                 # history; scroll position and form text
+        self.picture = None                                 # its card's picture (JPEG)
+        self.seen = seen or time.monotonic()
+        self.visible = self.loading = self.paused = self.unsent = False
+        self.progress, self.pid, self.mb = 0.0, None, 0
+        self.trouble = None                                 # ("offline"|"failed"|"certificate"|"insecure"|"stopped", facts)
+        self.blocked, self.blocked_count = [], 0
+        self.desktop = False
+        self.shields = True
+        self.secure = None                                  # True, False, None (nothing loaded)
+        self.dialogs = 0
+        self.typed = url                                    # shown until the page answers, only for what a person typed
+        self.http_ok = set()                                # hosts allowed without encryption, for this run
+        engine.tabs.append(self)
+
+    # --- loading and letting go -----------------------------------------------------------
+    def show(self):
+        """It comes on screen. Returns its web view."""
+        self.visible, self.seen = True, time.monotonic()
+        self.wake()
+        if self.view is None:
+            self._make()
+            self._fill()
+        return self.view
+
+    def hide(self):
+        if self.visible:
+            self.visible, self.seen = False, time.monotonic()
+            self.engine.think()
+
+    def wake(self):
+        if self.paused:
+            self.paused = False
+            if self.pid:
+                memory.go_on(self.pid)
+
+    def pause(self):
+        if self.pid and not self.paused:
+            self.paused = memory.pause(self.pid)
+
+    def _make(self, related=None):
+        engine = self.engine
+        self.content = WebKit2.UserContentManager()
+        with open(os.path.join(SHARE, "page.js"), encoding="utf-8") as f:
+            self.content.add_script(WebKit2.UserScript.new_for_world(
+                f.read(), WebKit2.UserContentInjectedFrames.ALL_FRAMES, WebKit2.UserScriptInjectionTime.START, WORLD, None, None))
+        self.content.connect("script-message-received::kite", self._said)
+        self.content.register_script_message_handler_in_world("kite", WORLD)
+        self._apply_filters(self.url)
+        how = {"user_content_manager": self.content, "settings": engine.settings()}
+        if related is not None:
+            how["related_view"] = related
+        else:
+            how["web_context"] = engine.private_context() if self.private else engine.context
+        self.view = v = WebKit2.WebView(**how)
+        self.ime = ime.InputMethod(v)
+        self.ime.on_open = lambda: self.on("typing")
+        for signal, handler in (
+                ("load-changed", self._load_changed), ("load-failed", self._load_failed),
+                ("load-failed-with-tls-errors", self._tls_failed), ("decide-policy", self._decide),
+                ("create", self._create), ("web-process-terminated", self._gone), ("permission-request", self._permission),
+                ("query-permission-state", self._permission_state), ("user-message-received", self._told),
+                ("script-dialog", self._dialog), ("run-file-chooser", lambda _v, r: self.on("files", r)),
+                ("authenticate", lambda _v, r: self.on("password", r)), ("show-option-menu", self._option_menu),
+                ("run-color-chooser", lambda _v, r: self.on("colour", r)), ("context-menu", self._context_menu),
+                ("enter-fullscreen", lambda _v: self.on("fullscreen", True) and False),
+                ("leave-fullscreen", lambda _v: self.on("fullscreen", False) and False),
+                ("show-notification", lambda _v, n: self.on("notification", n)), ("print", lambda *_: True),
+                ("close", lambda _v: self.on("close"))):
+            v.connect(signal, handler)
+        v.connect("notify::title", self._titled)
+        v.connect("notify::estimated-load-progress", self._progressed)
+        v.connect("notify::favicon", lambda *_: self.on("changed"))
+        v.connect("notify::theme-color", lambda *_: self.on("changed"))
+        v.connect("notify::is-playing-audio", lambda *_: self.on("changed"))
+        v.connect("notify::camera-capture-state", lambda *_: self.on("changed"))
+        v.connect("notify::microphone-capture-state", lambda *_: self.on("changed"))
+        v.connect("notify::is-web-process-responsive", self._responsive)
+        v.set_zoom_level(self._zoom())
+        return v
+
+    def _fill(self):
+        if self.state:
+            state, self.state = self.state, None
+            self.view.restore_session_state(state if not isinstance(state, bytes)
+                                            else WebKit2.WebViewSessionState.new(GLib.Bytes.new(state)))
+            item = self.view.get_back_forward_list().get_current_item()
+            if item is not None:
+                self.view.go_to_back_forward_list_item(item)
+                return
+        if self.url:
+            self.view.load_uri(self.url)
+
+    def let_go(self):
+        """Its process ends; address, history, scroll position and form text stay. The page is asked
+        for them first (it answers in a few ms, or not at all when it hangs)."""
+        if self.view is None or self.visible and not self.engine.hidden:
+            return
+        self.wake()
+        view, over = self.view, []
+
+        def answered(_view, result):
+            if over:
+                return
+            over.append(True)
+            try:
+                self.left = json.loads(view.evaluate_javascript_finish(result).to_string())
+            except (GLib.Error, ValueError, TypeError):
+                pass
+            self._drop(view)
+        view.evaluate_javascript("kite.state()", -1, WORLD, None, None, answered)
+        GLib.timeout_add(1500, lambda: (not over and (over.append(True) or self._drop(view))) and False)
+
+    def _drop(self, view):
+        if self.view is not view or (self.visible and not self.engine.hidden):
+            return                              # opened again meanwhile
+        self.state = view.get_session_state()
+        self._end()
+        self.on("changed")
+
+    def _end(self):
+        view, self.view, self.content, self.ime = self.view, None, None, None
+        self.wake()
+        self.pid, self.mb, self.loading, self.unsent = None, 0, False, False
+        if view is not None:
+            parent = view.get_parent()
+            if parent is not None:
+                parent.remove(view)
+            view.destroy()
+
+    def close(self):
+        if self in self.engine.tabs:
+            self.engine.tabs.remove(self)
+        self._end()
+        self.engine.private_done()
+
+    def session_state(self):
+        """Its history for the next start, as bytes (never asked for a private tab)."""
+        state = self.view.get_session_state() if self.view is not None else self.state
+        return state if state is None or isinstance(state, bytes) else state.serialize().get_data()
+
+    # --- facts ----------------------------------------------------------------------------
+    def has_sound(self):
+        return self.view is not None and self.view.is_playing_audio() and not self.view.get_is_muted()
+
+    def captures(self):
+        active = WebKit2.MediaCaptureState.ACTIVE
+        return self.view is not None and active in (self.view.get_camera_capture_state(), self.view.get_microphone_capture_state(),
+                                                    self.view.get_display_capture_state())
+
+    @property
+    def site(self):
+        return site_of(self.url)
+
+    def shown(self):
+        return address.shown(self.url, self.site or None)
+
+    # --- going places -----------------------------------------------------------------------
+    def go(self, url):
+        """Where a person wants to go (typed, tapped in our own screens)."""
+        self.typed = self.url = address.cleaned(url)
+        self.trouble = None
+        self.dialogs = 0
+        if self.view is None:
+            self.state = self.left = None
+            if self.visible:
+                self._make()
+                self._fill()
+        else:
+            self.view.load_uri(self.url)
+        self.on("changed")
+
+    def reload(self):
+        self.trouble = None
+        if self.view is None:
+            return self.show()
+        if self.view.get_uri() and self.view.get_uri() == self.url:
+            self.view.reload()
+        else:
+            self.view.load_uri(self.url)
+        self.on("changed")
+
+    def stop(self):
+        if self.view is not None:
+            self.view.stop_loading()
+
+    def back(self):
+        if self.trouble and self.view is not None and self.view.get_uri():
+            self.trouble, self.url = None, self.view.get_uri()          # the page before is still there
+            self.on("changed")
+            return True
+        if self.view is not None and self.view.can_go_back():
+            self.trouble = None
+            self.view.go_back()
+            return True
+        return False
+
+    def forward(self):
+        if self.view is not None and self.view.can_go_forward():
+            self.view.go_forward()
+
+    def _zoom(self):
+        level = self.engine.store.site(self.site, "zoom", 1.0) if self.engine.store and self.site else 1.0
+        if self.desktop and self.view is not None:
+            width = self.view.get_allocated_width()
+            level *= (width if width > 100 else 360) / DESKTOP_WIDTH
+        return level
+
+    def set_zoom(self, level):
+        self.engine.store.set_site(self.site, "zoom", None if abs(level - 1) < 0.01 else level)
+        if self.view is not None:
+            self.view.set_zoom_level(self._zoom())
+
+    def set_desktop(self, on):
+        self.desktop = on
+        if self.view is not None:
+            self.view.set_zoom_level(self._zoom())
+        self.reload()
+
+    # --- blocking ------------------------------------------------------------------------------
+    def shields_for(self, url):
+        site = site_of(url)
+        return not site or not self.engine.store or self.engine.store.site(site, "shields", True)
+
+    def _apply_filters(self, url):
+        """The rules for the site being opened: all, or only "https first" where Shields are off."""
+        if self.content is None or self.engine.filters is None:
+            return
+        self.shields = self.shields_for(url)
+        wanted = self.engine.filters.for_page(self.shields)
+        if [id(f) for f in wanted] != getattr(self.content, "kite_filters", None):
+            self.content.remove_all_filters()
+            for one in wanted:
+                self.content.add_filter(one)
+            self.content.kite_filters = [id(f) for f in wanted]
+
+    def set_shields(self, on):
+        self.engine.store.set_site(self.site, "shields", None if on else False)
+        self._apply_filters(self.url)
+        self.reload()
+
+    def _told(self, _view, message):
+        """From our part in the web process: what was blocked. Counted and shown, nothing else."""
+        if message.get_name() != "blocked":
+            return False
+        found = message.get_parameters()
+        if found is not None and found.get_type_string() == "as":
+            urls = [u for u in found.unpack() if isinstance(u, str)][:200]
+            self.blocked_count += len(urls)
+            self.blocked += urls[:BLOCKED_KEPT - len(self.blocked)]
+            self.on("blocked", len(urls))
+        return True
+
+    def _said(self, _content, result):
+        """From page.js in its own world: comfort only."""
+        try:
+            kind, value = json.loads(result.get_js_value().to_string())
+        except (ValueError, TypeError):
+            return
+        if kind == "unsent":
+            self.unsent = value is True
+        elif kind == "bars" and self.visible:
+            self.on("bars", value is not False)
+
+    # --- what WebKit says ---------------------------------------------------------------------
+    def _load_changed(self, view, event):
+        uri = view.get_uri() or ""
+        if event == WebKit2.LoadEvent.STARTED:
+            self.loading, self.trouble = True, None
+            self._apply_filters(uri)
+        elif event == WebKit2.LoadEvent.REDIRECTED:
+            self._apply_filters(uri)
+        elif event == WebKit2.LoadEvent.COMMITTED:
+            self.url = self.typed = uri
+            self.blocked, self.blocked_count, self.unsent, self.dialogs = [], 0, False, 0
+            known, _certificate, errors = view.get_tls_info()
+            self.secure = bool(known) and not errors if uri.startswith("https:") else address.is_local(address.host_of(uri)) and None
+            view.set_zoom_level(self._zoom())
+            self._apply_filters(uri)
+            if not self.private and self.engine.store and uri.startswith(("http://", "https://")):
+                self.engine.store.visited(uri, "")
+            self.on("bars", True)
+            self.on("committed")
+        elif event == WebKit2.LoadEvent.FINISHED:
+            self.loading = False
+            if self.left:
+                left, self.left = self.left, None
+                view.evaluate_javascript("kite.restore(%s)" % json.dumps(json.dumps(left)), -1, WORLD, None, None, None)
+            if not self.visible:
+                self.engine.think()
+        self.on("changed")
+
+    def _titled(self, view, _spec):
+        self.title = address.safe_text(view.get_title() or "")[:300]
+        if self.title and not self.private and self.engine.store:
+            self.engine.store.titled(self.url, self.title)
+        self.on("changed")
+
+    def _progressed(self, view, _spec):
+        self.progress = view.get_estimated_load_progress()
+        self.on("progress")
+
+    def _responsive(self, view, _spec):
+        if not view.get_is_web_process_responsive() and not self.paused:
+            self.on("hangs")
+
+    def _load_failed(self, _view, _event, uri, error):
+        self.loading = False
+        quiet = (error.matches(WebKit2.network_error_quark(), WebKit2.NetworkError.CANCELLED)
+                 or error.matches(WebKit2.policy_error_quark(), WebKit2.PolicyError.FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE)
+                 or error.domain == "WebKitPluginError")
+        if quiet:
+            self.on("changed")
+            return True
+        self.url = uri
+        connected = Gio.NetworkMonitor.get_default().get_network_available()
+        # "https first" asked for the safe form of an address that was http: offer the other, with a warning.
+        parts = address.split(uri)
+        kind = "failed" if connected or address.is_local(address.host_of(uri)) else "offline"
+        if connected and parts and parts.scheme == "https" and self.asked_http == address.host_of(uri):
+            kind = "insecure"
+        self.trouble = (kind, {"uri": uri, "why": error.message})
+        self.on("changed")
+        return True
+
+    def _tls_failed(self, _view, uri, certificate, errors):
+        self.loading = False
+        self.url = uri
+        kind = "insecure" if self.asked_http == address.host_of(uri) else "certificate"
+        self.trouble = (kind, {"uri": uri, "certificate": certificate, "errors": errors})
+        self.on("changed")
+        return True
+
+    asked_http = None
+
+    def accept_insecure(self):
+        """The person has read the warning: this host without encryption, until the browser ends."""
+        kind, facts = self.trouble
+        host = address.host_of(facts["uri"])
+        if kind == "certificate":
+            context = self.engine.private_context() if self.private else self.engine.context
+            context.allow_tls_certificate_for_host(facts["certificate"], host)
+            url = facts["uri"]
+        else:
+            if self.engine.filters is not None:
+                self.engine.filters.allow_http(host, lambda: (self._apply_filters("http://" + host), self.go("http" + facts["uri"][5:])))
+                return
+            url = "http" + facts["uri"][5:]
+        self.trouble = None
+        self.view.load_uri(url)
+
+    def _gone(self, _view, reason):
+        """The page's process ended: a crash, or too large. Only this tab is touched."""
+        if reason == WebKit2.WebProcessTerminationReason.TERMINATED_BY_API:
+            return
+        self.pid, self.paused, self.loading, self.unsent = None, False, False, False
+        if not self.visible:                    # nobody saw it: it loads again when it is opened
+            view = self.view
+            GLib.idle_add(lambda: self._drop(view) and False)
+        else:
+            self.trouble = ("stopped", {"uri": self.url, "why": reason.value_nick})
+            self.on("bars", True)
+        self.on("changed")
+
+    def _decide(self, view, decision, kind):
+        if kind == WebKit2.PolicyDecisionType.RESPONSE:
+            return self._decide_response(decision)
+        action = decision.get_navigation_action()
+        uri = action.get_request().get_uri() or ""
+        scheme = uri.partition(":")[0].lower()
+        if scheme in ("http", "https", "about", "blob", "data"):
+            if kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
+                return False                    # "create" decides
+            if scheme == "http" and action.get_request().get_http_method() in (None, "GET"):
+                self.asked_http = address.host_of(uri) if address.secure(uri) else None
+            elif scheme == "https" and not action.is_redirect() and address.host_of(uri) != self.asked_http:
+                self.asked_http = None
+            policies = WebKit2.WebsitePolicies(
+                autoplay=WebKit2.AutoplayPolicy.ALLOW_WITHOUT_SOUND, custom_user_agent=DESKTOP if self.desktop else "")
+            decision.use_with_policies(policies)
+            return True
+        decision.ignore()                       # file:, javascript: and the like go nowhere; mailto: and tel: ask
+        if action.is_user_gesture() and scheme not in ("file", "javascript", "resource", "webkit", "inspector", "ftp", ""):
+            self.on("other-app", scheme, uri)
+        return True
+
+    def _decide_response(self, decision):
+        response = decision.get_response()
+        headers = response.get_http_headers()
+        attached = False
+        if headers is not None:
+            words = headers.get_one("Content-Disposition") or ""
+            attached = words.strip().lower().startswith("attachment")
+        if attached or not decision.is_mime_type_supported():
+            decision.download()
+            return True
+        return False
+
+    def _create(self, view, action):
+        """A page wants another tab: only on a tap. The new one shares its process, as the web expects."""
+        uri = action.get_request().get_uri() or ""
+        if not action.is_user_gesture():
+            self.on("popup", uri)
+            return None
+        tab = self.on("new-tab", uri)
+        if tab is None:
+            return None
+        tab._make(related=view)
+        return tab.view
+
+    # --- questions -------------------------------------------------------------------------------
+    PERMISSIONS = (
+        (WebKit2.GeolocationPermissionRequest, "place"), (WebKit2.NotificationPermissionRequest, "notifications"),
+        (WebKit2.PointerLockPermissionRequest, None), (WebKit2.InstallMissingMediaPluginsPermissionRequest, None),
+        (WebKit2.DeviceInfoPermissionRequest, "devices"), (WebKit2.MediaKeySystemPermissionRequest, None),
+        (WebKit2.ClipboardPermissionRequest, "clipboard"), (WebKit2.WebsiteDataAccessPermissionRequest, "other site's data"),
+        (WebKit2.XRPermissionRequest, None))
+
+    def _permission(self, _view, request):
+        what = None
+        if isinstance(request, WebKit2.UserMediaPermissionRequest):
+            if WebKit2.user_media_permission_is_for_display_device(request):
+                what = "screen"
+            else:
+                video = WebKit2.user_media_permission_is_for_video_device(request)
+                audio = WebKit2.user_media_permission_is_for_audio_device(request)
+                what = "camera and microphone" if video and audio else "camera" if video else "microphone"
+        else:
+            for kind, name in self.PERMISSIONS:
+                if isinstance(request, kind):
+                    what = name
+        if what is None or not self.visible or not (self.url.startswith("https:") or address.is_local(address.host_of(self.url))):
+            request.deny()
+            return True
+        if what == "devices":                   # names of cameras: given with the camera, not by themselves
+            (request.allow if self.answer_for("camera") or self.answer_for("microphone") else request.deny)()
+            return True
+        known = self.answer_for(what)
+        if known is not None:
+            (request.allow if known else request.deny)()
+            return True
+        host = self.url
+
+        def answer(allowed, always=False):
+            if self.url.partition("#")[0] != host.partition("#")[0]:
+                allowed = always = False        # the page changed while the question stood there
+            if always and not self.private:
+                for part in what.split(" and ") if what.startswith("camera") else [what]:
+                    self.engine.store.set_site(address.host_of(host), part, bool(allowed))
+            (request.allow if allowed else request.deny)()
+        self.on("permission", what, answer)
+        return True
+
+    def answer_for(self, what):
+        if self.private or not self.engine.store:
+            return None
+        parts = what.split(" and ") if what.startswith("camera") else [what]
+        answers = [self.engine.store.site(address.host_of(self.url), p) for p in parts]
+        return False if False in answers else True if all(answers) else None
+
+    def _permission_state(self, _view, query):
+        names = {"geolocation": "place", "notifications": "notifications", "camera": "camera", "microphone": "microphone"}
+        what = names.get(query.get_name())
+        known = self.answer_for(what) if what else None
+        query.finish({True: WebKit2.PermissionState.GRANTED, False: WebKit2.PermissionState.DENIED}.get(
+            known, WebKit2.PermissionState.PROMPT))
+        return True
+
+    def _dialog(self, _view, dialog):
+        """alert(), confirm(), prompt(): answered later, the page waits. After the third in a row the
+        rest are answered with "no": a page must not be able to hold the browser."""
+        self.dialogs += 1
+        if not self.visible or self.dialogs > 3 and self.on("enough-dialogs"):
+            return True
+        dialog.ref()
+        self.on("dialog", dialog)
+        return True
+
+    def _option_menu(self, _view, menu, _event, _rectangle):
+        return bool(self.on("options", menu))
+
+    def _context_menu(self, _view, _menu, _event, hit):
+        if hit.context_is_editable() or hit.context_is_selection():
+            return False                        # WebKit's own: cut, copy, paste
+        facts = {"link": hit.get_link_uri() if hit.context_is_link() else None,
+                 "words": hit.get_link_label() if hit.context_is_link() else None,
+                 "image": hit.get_image_uri() if hit.context_is_image() else None,
+                 "media": hit.get_media_uri() if hit.context_is_media() else None}
+        if any((facts["link"], facts["image"], facts["media"])):
+            self.on("held", facts)
+        return True
+
+    # --- pictures ------------------------------------------------------------------------------
+    def photograph(self, width=320, done=None):
+        """The picture for its card, small: 320 wide as JPEG is about 25 kB."""
+        if self.view is None or self.trouble or not self.view.get_mapped():
+            return done and done()
+
+        def ready(view, result):
+            try:
+                surface = view.get_snapshot_finish(result)
+                self.picture = _small_jpeg(surface, width)
+            except GLib.Error:
+                pass
+            if done:
+                done()
+        self.view.get_snapshot(WebKit2.SnapshotRegion.VISIBLE, WebKit2.SnapshotOptions.NONE, None, ready)
+
+
+def _small_jpeg(surface, width):
+    import cairo
+    from gi.repository import Gdk
+    scale = surface.get_device_scale()[0]
+    w, h = surface.get_width() / scale, surface.get_height() / scale
+    factor = width / max(1, w)
+    small = cairo.ImageSurface(cairo.FORMAT_RGB24, width, max(1, int(h * factor)))
+    c = cairo.Context(small)
+    c.set_source_rgb(1, 1, 1)
+    c.paint()
+    c.scale(factor, factor)
+    c.set_source_surface(surface, 0, 0)
+    c.get_source().set_filter(cairo.FILTER_GOOD)
+    c.paint()
+    pixels = Gdk.pixbuf_get_from_surface(small, 0, 0, small.get_width(), small.get_height())
+    ok, data = pixels.save_to_bufferv("jpeg", ["quality"], ["75"])
+    return bytes(data) if ok else None

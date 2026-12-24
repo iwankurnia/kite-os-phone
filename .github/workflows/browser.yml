@@ -1,0 +1,50 @@
+name: Browser
+# Builds and tests kite-browser (docs/BROWSER.md).
+on:
+  push:
+    paths: ['kiteos/src/packages/kite-browser/**', 'kiteos/src/browser/**', 'kiteos/src/scripts/build-browser.sh', 'tests/browser/**',
+            '.github/workflows/browser.yml']
+  workflow_dispatch:
+concurrency:
+  group: browser-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read}
+jobs:
+  browser:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scripts and plain tests
+        run: |
+          shellcheck kiteos/src/scripts/build-browser.sh
+          python3 tests/browser/test_address.py
+          node --check kiteos/src/packages/kite-browser/usr/share/kite/browser/page.js
+      - name: Machine
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo modprobe vgem || true; ls -l /dev/dri
+          docker build -q -t browser tests/browser
+          mkdir -p out && chmod 777 out
+          echo 'docker run --rm --privileged --shm-size=1g -v /dev/dri:/dev/dri -v "$PWD:/repo" -v "$PWD/out:/out" -w /repo browser "$@"' > run; chmod +x run
+      - uses: actions/cache@v4
+        with:
+          path: kiteos/src/browser/filters/target
+          key: browser-filters-${{ hashFiles('kiteos/src/browser/filters/**/*.rs', 'kiteos/src/browser/filters/Cargo.*') }}
+          restore-keys: browser-filters-
+      - name: Build
+        run: |
+          [ -f kiteos/src/browser/filters/Cargo.lock ] || { bash run cargo generate-lockfile --manifest-path kiteos/src/browser/filters/Cargo.toml; cp kiteos/src/browser/filters/Cargo.lock out/; }
+          bash run kiteos/src/scripts/build-browser.sh
+          sudo chown -R "$USER" kiteos/src/browser
+      - name: Engine
+        run: timeout 1700 bash run python3 tests/browser/engine_test.py /out
+      - name: Fields and the on-screen keyboard
+        if: always()
+        run: for engine in webkit; do bash run python3 -u tests/browser/ime.py $engine /out || true; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser
+          path: out
+          retention-days: 14

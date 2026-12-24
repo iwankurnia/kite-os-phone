@@ -51,7 +51,7 @@ def tree(root):
 
 
 def measure(root):
-    total = collections.Counter()
+    total = collections.Counter(pss=0, cpu=0, switches=0)
     names = collections.Counter()
     for pid in tree(root):
         try:
@@ -137,7 +137,7 @@ class Browser:
                 extra += ['--cpu']
             if 'limit' in ENGINE:
                 extra += ['--limit', '200']
-            if ENGINE in ('webkit-managed', 'webkit-light'):
+            if 'managed' in ENGINE or ENGINE == 'webkit-light':
                 extra += ['--live', '3']
             if ENGINE == 'webkit-light':
                 extra += ['--light']
@@ -173,13 +173,19 @@ class Browser:
             self.call('activate/' + self.ids[n], 'GET')
 
     def stop(self):
-        for sig in (signal.SIGTERM, signal.SIGKILL):
-            for pid in tree(self.process.pid):
+        pids = tree(self.process.pid)
+        for sig, seconds in ((signal.SIGTERM, 15), (signal.SIGKILL, 5)):
+            for pid in pids:
                 try:
                     os.kill(pid, sig)
                 except OSError:
                     pass
-            time.sleep(2)
+            for _ in range(seconds * 10):
+                self.process.poll()
+                pids = [p for p in pids if os.path.exists(f'/proc/{p}/fd') and os.path.exists(f'/proc/{p}/exe')]
+                if not pids:
+                    break
+                time.sleep(0.1)
         self.process.wait()
 
 
