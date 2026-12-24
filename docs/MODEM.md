@@ -38,9 +38,9 @@ from AT commands, so there is no PPP and no plugin of ours to rebuild with each 
 **After a crash** the daemon starts it again: after 2, 4, 8, 16 s; the third failure in a row goes back to the NV copy the
 modem last registered with, the fourth to the imported one, the fifth ends it (`systemctl status kite-modem`).
 
-**Cost.** The daemon is one static Rust program with one thread in `poll()` and no timer while nothing goes on. In
-user-mode Linux the test prints its wake-ups and memory (*Quiet* below). ModemManager itself asks for the signal every
-30 s while the phone is awake. The kernel part has no timer except while a data ring is full, and holds the shared
+**Cost.** The daemon is one static Rust program with one thread in `poll()` and no timer while nothing goes on:
+**no wake-up in 20 s, 2.6 MB** in the test in user-mode Linux (on a PC's processor; `modem/test/inside.sh` prints both at
+every run). ModemManager took 14.5 MB there, and itself asks for the signal every 30 s while the phone is awake. The kernel part has no timer except while a data ring is full, and holds the shared
 regulator 4 ms per message sent. 136 MB of memory belong to the modem and cannot be used otherwise.
 
 **Why Rust:** it parses what a radio brings in. No packages from elsewhere; all `unsafe` code is in `sys.rs`.
@@ -63,7 +63,8 @@ The J4 has the same control driver (`ss310ap`) one chip generation earlier. That
 | | |
 |---|---|
 | **Compiles** | driver, device tree, daemon (arm64): GitHub Actions |
-| **Tested in software** | `chips/samsung-sipc/sipc-test.c` (KUnit, KASAN, lock checking): start and every way it can fail, both directions, long and split messages, impossible lengths and pointers, full rings, crash and restart, packets. `modem/kite-modemd` tests: both message layouts, NV copy and power cuts, noise. `modem/test`: driver, daemon and the real ModemManager together in user-mode Linux |
+| **Tested in software** | `chips/samsung-sipc/sipc-test.c` (KUnit, KASAN, lock checking): start and every way it can fail, both directions, long and split messages, impossible lengths and pointers, full rings, crash and restart, packets. `modem/kite-modemd` tests: both message layouts, NV copy and power cuts, noise. `modem/test`: driver, daemon and the real ModemManager together in user-mode Linux: found by its Ericsson plugin, registered, 2,000 pings over `rmnet0` without a loss, a text each way, a call taken and ended, a crash of the modem and one of the daemon, the NV copy intact |
+| **What that is worth** | the simulated modem says what other people's notes say a Shannon says. It proves that our parts fit together and survive bad input, **not** that this modem speaks like that |
 | **Never tried** | everything the chip does: `exynos7885-cp.c` as a whole, the secure world's answers, the interrupts, sleep, and whether this modem's firmware agrees with the J4's or the S10's messages |
 
 Only the phone can tell: whether the image has a VSS part and how large NV is; which message layout fits (the daemon
@@ -210,7 +211,8 @@ two streams, **then** send back on the same socket `route handset|headset|headph
 libsamsung-ipc's for older Samsung phones). Keep the phone from sleeping from `call start` to `call end`. On `call end`
 undo it all in the opposite order.
 
-The driver finds `abox_modem.h` by itself (`__has_include`) once that track is merged. The voice area is the node
+The driver finds `abox_modem.h` by itself (`__has_include`). `abox_modem_online()` never comes after the
+`abox_modem_reset()` of a later crash: both run in one queue. The voice area is the node
 `modem_voice` in the device tree; both tracks define the same one. Other kernel drivers can use
 `sipc_register_notifier()` (`SIPC_EVENT_ONLINE`, `SIPC_EVENT_STOPPED`), and udev gets `SIPC_STATE=` with a change event.
 

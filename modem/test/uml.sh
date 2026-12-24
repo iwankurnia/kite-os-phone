@@ -32,12 +32,14 @@ with open(sys.argv[1] + '/nv_data.bin', 'wb') as f:
 P
 
 rm -f "$B/result"
-sudo timeout 900 "$B/linux" mem=768M root=/dev/root rootfstype=hostfs rootflags=/ rw quiet \
+sudo timeout 900 "$B/linux" mem=768M root=/dev/root rootfstype=hostfs rootflags=/ rw loglevel=5 \
 	con=null con0=null,fd:1 init="$T/inside.sh" kite_test="$T" kite_build="$B" kite_daemon="$D" \
 	< /dev/null | tee "$B/console.log" || true
 stty sane 2>/dev/null || true
-if grep -E 'BUG:|WARNING:|Oops|possible (circular|recursive) locking|inconsistent lock|sipc-sim: .*(wrong|refused|no message)' "$B/console.log"; then
+if grep -aE 'BUG:|WARNING:|Oops|possible (circular|recursive) locking|inconsistent lock|suspicious RCU|sipc-sim: .*(no message|not where)' "$B/console.log"; then
 	echo "the kernel complained"
 	exit 1
 fi
+# the console does show warnings, or the search above finds nothing for ever
+grep -aq 'kite-test: a warning' "$B/console.log"
 grep -q '^all of it works' "$B/result"

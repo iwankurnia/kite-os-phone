@@ -8,6 +8,7 @@ mount -t debugfs debugfs /sys/kernel/debug
 mount -t devtmpfs devtmpfs /dev
 for d in /run /tmp /var/lib /var/log; do mount -t tmpfs tmpfs $d; done
 exec > /dev/console 2>&1
+echo '<4>kite-test: a warning' > /dev/kmsg
 # shellcheck disable=SC2154
 S=$kite_test/../files
 # shellcheck disable=SC2154

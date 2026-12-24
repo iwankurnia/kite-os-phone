@@ -7,10 +7,10 @@ on one and a client on the other. The VM test could join a network, switch betwe
 hotspot and go through flight mode, at each release, without a radio. A laptop user notices fewer releases that break
 Wi-Fi, which is the fault that also cuts the way to the repair.
 
-**Evidence.** Here driver, daemon and ModemManager were never near a phone, and running them together against a modem in
-software (`modem/test`) found faults that reading and unit tests had not: see the commits after "tests of the whole
-chain". The module is in Debian 13's kernel (`drivers/net/wireless/virtual/mac80211_hwsim.ko`, `CONFIG_MAC80211_HWSIM=m`).
-Expected for Wi-Fi, measured for the modem.
+**Evidence.** Measured here for the modem: driver, daemon and the real ModemManager run together against a modem in software
+at each push (`modem/test`, 4 minutes with the kernel's build). Its first run found a race that switched a healthy modem off
+at its start; reading the code twice and ten kernel tests had not (commit "a quick modem is no failure"). For Wi-Fi
+it is expected, not measured. The module is in Debian 13's kernel (`drivers/net/wireless/virtual/mac80211_hwsim.ko`, `CONFIG_MAC80211_HWSIM=m`).
 
 **In kite-os today.** No test uses it (`grep -r hwsim` finds nothing). `tests/shell/test_hotspot.py` checks the decisions on
 made-up `iw` output, and `kiteshell/hotspot.py` says itself what is open: "Not proven on a device yet: NetworkManager
@@ -31,7 +31,8 @@ else pays more than the 7 MB on the disk.
 
 **Evidence.** The modem daemon here is wanted by its device, not by the boot (`WantedBy=dev-….device`, a udev rule with
 `TAG+="systemd"`); it does not run on a phone without the driver. Installed sizes from Debian 13's lists: modemmanager
-4.7 MB, libmbim 0.9 MB; libqmi and libmm-glib are on a KiteOS laptop already. Its memory in the test: MM_RSS.
+4.7 MB, libmbim 0.9 MB; libqmi and libmm-glib are on a KiteOS laptop already. ModemManager took 14.5 MB of memory in the test here: that is what
+it would cost every laptop without a modem if it ran always.
 
 **In kite-os today.** Not installed (`docs/notes/desktop-lessons-system.md`, *ModemManager*): left out because it would run
 everywhere, with a proposal to install it by hardware. Everything around it is there: flight mode
