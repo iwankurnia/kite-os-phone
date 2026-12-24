@@ -2,6 +2,8 @@
  * (kite-ui.css names them, kite-dark.css points the names at the dark palette).
  * Loaded over kite-ui.css and over KiteOS's rules for every GTK app
  * (gtk-apps.css, which GTK puts above an app's own), on a phone only.
+ * What lies on the wallpaper (a page's title, the tab pill, sheets) is drawn by
+ * kitemobile/glass.py and has no background here.
  * Sizes of words are in pt, so that Settings' text size moves them:
  * 9 pt = 12 px, 9.75 = 13, 10.5 = 14, 12 = 16, 15 = 20, 22.5 = 30.
  *
@@ -27,7 +29,7 @@
 
 /* ---- a page: title row, column, foot ---- */
 .km-page { background-color: @kite_page; }
-.km-head { background-color: @kite_page; }
+.km-head { background: none; }          /* Mica: kitemobile/glass.py */
 .km-window .km-title {
     font-size: 15pt; font-weight: 700; letter-spacing: -0.2px;
     transition: font-size 150ms cubic-bezier(.2, 0, 0, 1);
@@ -111,19 +113,19 @@ button.km-icon.km-edge {
 }
 button.km-fab {
     min-height: 56px; min-width: 56px; padding: 0;
-    border: none; border-radius: 28px;
+    border: 4px solid transparent; border-radius: 32px; background-clip: padding-box;
     background-image: linear-gradient(135deg, shade(@kite_accent, 1.06), shade(@kite_accent, 0.90));
     background-color: @kite_accent; color: @kite_on_accent;
-    box-shadow: 0 3px 10px alpha(black, 0.22);
+    box-shadow: 0 3px 10px alpha(black, 0.20);
 }
 button.km-fab:active { background-image: none; background-color: shade(@kite_accent, 0.86); }
 
 /* ---- tabs in a pill ---- */
 .km-tabs {
     min-height: 56px; padding: 0;
-    border-radius: 29px; border: 1px solid @kite_line;
-    background-color: @kite_surface;
-    box-shadow: 0 3px 12px alpha(black, 0.12);
+    border-radius: 29px; border: 1px solid transparent;
+    background: none;                   /* glass.py */
+    box-shadow: 0 3px 12px alpha(black, 0.14);
 }
 button.km-tab {
     min-height: 48px; min-width: 40px; padding: 0 10px;
@@ -185,20 +187,25 @@ button.km-chip:checked { background-color: @kite_accent; color: @kite_on_accent;
 .km-meter trough, .km-meter progress { min-height: 6px; border-radius: 3px; }
 
 /* ---- fields ---- */
-.km-window entry { min-height: 46px; font-size: 12pt; }
+.km-window entry { min-height: 48px; font-size: 12pt; }
 .km-window entry.km-search {
-    min-height: 46px; padding: 0 14px; border-radius: 24px;
-    border: 1px solid @kite_line; background-color: @kite_surface;
+    min-height: 48px; padding: 0 14px; border-radius: 24px; background-color: @kite_surface;
 }
-.km-window entry.km-field { min-height: 54px; padding: 0 14px; border-radius: 10px; }
-/* the whole outline takes the colour: with round corners this large the laptop's
- * coloured bottom edge would stop short of them */
+.km-window entry.km-field { min-height: 56px; padding: 0 14px; border-radius: 10px; }
+/* KiteOS's focus: the bottom edge in the accent. Here it is a shadow, not a strip
+ * of background, so that it follows the round corners up and thins out. */
+.km-window entry, .km-window .kite-field-lines {
+    border: none; box-shadow: inset 0 0 0 1px @kite_line; background-image: none;
+}
 .km-window entry:focus, .km-window .kite-field-lines.kite-has-focus {
-    background-image: none; border: 1px solid @kite_accent; box-shadow: inset 0 0 0 1px @kite_accent;
+    border: none; background-image: none;
+    box-shadow: inset 0 -2px 0 0 @kite_accent, inset 0 0 0 1px @kite_line;
 }
 .km-window entry.error, .km-window entry.error:focus {
-    background-image: none; border: 1px solid @kite_danger_text; box-shadow: inset 0 0 0 1px @kite_danger_text;
+    border: none; background-image: none;
+    box-shadow: inset 0 -2px 0 0 @kite_danger_text, inset 0 0 0 1px alpha(@kite_danger_text, 0.55);
 }
+.km-window entry.km-search:focus { box-shadow: inset 0 0 0 1.5px @kite_accent; }
 .km-window entry undershoot { background: none; box-shadow: none; }
 .km-window .km-field-name { font-size: 9.75pt; font-weight: 600; margin: 0 6px; }
 .km-window .km-problem { font-size: 9.75pt; margin: 0 6px; color: @kite_danger_text; }
@@ -208,7 +215,7 @@ button.km-chip:checked { background-color: @kite_accent; color: @kite_on_accent;
 /* ---- sheets ---- */
 .km-scrim { background-color: alpha(black, 0.45); }
 .km-sheet-window, .km-sheet-window.background { background-color: transparent; }
-.km-sheet { background-color: @kite_page; color: @theme_fg_color; border-radius: 20px 20px 0 0; font-size: 12pt; }
+.km-sheet { background: none; color: @theme_fg_color; border-radius: 20px 20px 0 0; font-size: 12pt; }
 .km-grabber { min-width: 36px; min-height: 4px; border-radius: 2px; margin: 8px 0 0 0; background-color: alpha(@theme_fg_color, 0.28); }
 .km-sheet .km-sheet-title { font-size: 15pt; font-weight: 700; margin: 4px 8px 4px 20px; }
 .km-large .km-sheet .km-sheet-title, .km-sheet.km-large .km-sheet-title { font-size: 12.5pt; }
@@ -219,7 +226,7 @@ button.km-chip:checked { background-color: @kite_accent; color: @kite_on_accent;
 /* ---- snackbar, states ---- */
 .km-snack {
     min-height: 56px; padding: 0 8px 0 18px; border-radius: 14px;
-    background-color: @km_snack; color: @km_on_snack;
+    background: none; color: @km_on_snack;
     box-shadow: 0 3px 12px alpha(black, 0.25);
 }
 .km-window .km-snack label { color: @km_on_snack; font-size: 10.5pt; }
@@ -234,3 +241,49 @@ button.km-chip:checked { background-color: @kite_accent; color: @kite_on_accent;
 /* thin, and only while the page moves */
 .km-window scrollbar, .km-window scrollbar trough { background: none; border: none; }
 .km-window scrollbar slider { min-width: 3px; min-height: 40px; border-radius: 2px; border: 2px solid transparent; }
+
+/* ==== apps written for a laptop (kitemobile/adapt.py) ==== */
+button.km-bar-button, .km-head button.kite-round, .km-head button.kite-pill {
+    min-height: 48px; min-width: 48px; padding: 0; margin: 0;
+    border: none; border-radius: 24px; box-shadow: none; background-image: none; background-color: transparent;
+}
+.km-head button.kite-pill.text-button, .km-head button.km-bar-button.text-button { padding: 0 14px; }
+button.km-bar-button:active, button.km-bar-button:checked { background-color: @kite_fill_active; }
+.km-window button.kite-pill, .km-window button.kite-round { min-height: 48px; border-radius: 24px; }
+.km-window button.kite-pill { padding: 0 20px; }
+.km-window button.kite-round { min-width: 48px; }
+.km-window button.kite-pill.compact { min-height: 48px; padding: 0 16px; }
+.km-window button.kite-round.compact { min-height: 48px; min-width: 48px; }
+.km-window combobox button.combo { min-height: 48px; border-radius: 10px; padding: 0 14px; }
+.km-window .kite-title { font-size: 15pt; }
+.km-window .kite-small, .km-window .kite-section { font-size: 9.75pt; }
+.km-window .kite-chip, .km-window .kite-tag { font-size: 9pt; }
+.km-window .kite-banner { border-radius: 12px; padding: 12px 16px; }
+.km-window .kite-empty .kite-empty-title { font-size: 15pt; }
+.km-window checkbutton, .km-window radiobutton { min-height: 48px; }
+.km-window checkbutton check, .km-window radiobutton radio { min-width: 22px; min-height: 22px; }
+
+/* a side bar as the first page: a list of ways, not a chosen one */
+.km-places, .km-places > * { background-color: transparent; }
+.km-places list, .km-places list.kite-sidebar { background-color: transparent; padding: 0 12px 16px 12px; }
+.km-places list > row {
+    min-height: 56px; padding: 0 16px; margin: 0; border-radius: 0;
+    background-color: @kite_surface; border: 1px solid @km_line; border-top-width: 0;
+}
+.km-places list > row:first-child { border-top-width: 1px; border-radius: 12px 12px 0 0; }
+.km-places list > row:last-child { border-radius: 0 0 12px 12px; }
+.km-places list > row:only-child { border-radius: 12px; }
+.km-places list > row:hover, .km-places list > row:selected {
+    background-color: @kite_surface; background-image: none; box-shadow: none; color: @theme_fg_color; font-weight: 400;
+}
+.km-places list > row:active { background-color: @km_press; }
+.km-places list > row:selected image { color: @theme_fg_color; }
+
+/* dialogs of an app's own */
+.km-window.kite-dialog, dialog.km-window, messagedialog.km-window { border-radius: 20px 20px 0 0; }
+.km-window .dialog-action-area { padding: 8px 16px 24px 16px; }
+.km-window .dialog-action-area button {
+    min-height: 56px; border-radius: 28px; padding: 0 12px; font-weight: 600; box-shadow: none; background-image: none;
+}
+messagedialog.km-window .message-area { padding: 20px 20px 8px 20px; }
+messagedialog.km-window .message-area label.title { font-size: 15pt; font-weight: 700; }

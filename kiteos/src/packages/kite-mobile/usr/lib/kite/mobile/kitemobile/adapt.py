@@ -1,0 +1,698 @@
+"""The phone form of the app toolkit: on a phone kiteui.py calls install() as
+its last act, and an app written for a laptop turns into one column with
+sheets, tabs in a pill and Back, without a change of its own.
+
+    kiteui.Window       a title row under the status bar, on Mica; its buttons
+                        at touch size, those that do not fit in a "More"
+                        sheet; a group of tabs in the title bar becomes the
+                        tab pill
+    kiteui.SideLayout   a side bar of up to five plain places: the tab pill.
+                        A longer or richer one: the first page, a list; a tap
+                        opens the page over it, Back returns
+    Row, Card, page, pill_group, search_entry      the kit's
+    confirm, message, ask_text, popup_menu         sheets
+    Gtk.Menu, Gtk.MenuButton, Gtk.Popover, Gtk.ComboBox      sheets
+    Gtk.FileChooserDialog, Gtk.FileChooserNative   the kit's own (chooser.py)
+    Gtk.ScrolledWindow, Gtk.Scale                  the kit's touch
+    Gtk.Dialog          full width, buttons 56 high; the compositor makes a
+                        sheet of it (docs/MOTION-CONTRACT.md)
+
+An app that is given its own phone screens (kitemobile.PhoneWindow) needs
+none of this. What a laptop shows is not touched: nothing here is imported
+there.
+"""
+import gi
+
+gi.require_version("Gtk", "3.0")
+import kiteui  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+
+from . import glass, look, metrics, sheet, widgets, window  # noqa: E402
+from .scroll import Kinetic, Scroller  # noqa: E402
+
+add_class = kiteui.add_class
+words_in = sheet.words_in
+Desktop = {name: getattr(kiteui, name) for name in ("dialog_look", "init")}
+
+
+# --------------------------------------------------------- the title row --
+class _Bar(Gtk.Container):
+    """Buttons, a title and buttons in one row that never gets wider than the
+    screen: the title keeps SMALLEST px, and buttons that then do not fit
+    are left out, the least important first (`left_out`, for "More")."""
+    __gtype_name__ = "KiteMobileBar"
+    SMALLEST = 104
+    title = more = None
+    starts = ends = ()
+
+    def __init__(self, title, more):
+        super().__init__()
+        self.set_has_window(False)
+        self.starts, self.ends = [], []
+        self.title, self.more = title, more
+        self.left_out = []
+        for child in (title, more):
+            child.set_parent(self)
+
+    def put(self, child, end, first=False):
+        group = self.ends if end else self.starts
+        group.insert(0, child) if first else group.append(child)
+        child.set_parent(self)
+        self.queue_resize()
+
+    def do_remove(self, child):
+        for group in (self.starts, self.ends):
+            if child in group:
+                group.remove(child)
+                child.unparent()
+                self.queue_resize()
+                return
+        for name in ("title", "more"):
+            if getattr(self, name) is child:
+                setattr(self, name, None)
+                child.unparent()
+
+    def do_forall(self, _internals, callback, *data):
+        for child in [*self.starts, self.title, *self.ends, self.more]:
+            if child is not None:
+                callback(child, *data)
+
+    def do_child_type(self):
+        return Gtk.Widget.__gtype__
+
+    def do_get_request_mode(self):
+        return Gtk.SizeRequestMode.CONSTANT_SIZE
+
+    def do_get_preferred_width(self):
+        return metrics.TARGET * 2, metrics.SCREEN[0]
+
+    def do_get_preferred_height(self):
+        heights = [c.get_preferred_height()[1] for c in [*self.starts, *self.ends, self.title] if c is not None]
+        return max([window.BAR, *heights]), max([window.BAR, *heights])
+
+    @staticmethod
+    def _wide(child):
+        return max(metrics.TARGET, child.get_preferred_width()[1])
+
+    def _choose(self, width):
+        """(shown at the start, shown at the end, left out)"""
+        starts = [c for c in self.starts if c.get_visible()]
+        ends = [c for c in self.ends if c.get_visible()]
+        room = width - (self.SMALLEST if self.title.get_visible() else 0)
+        # who goes first: what was packed last, but never the way back
+        order = [*ends[1:][::-1], *starts[1:][::-1], *ends[:1], *starts[:1]]
+        out = []
+
+        def need():
+            return sum(self._wide(c) for c in [*starts, *ends] if c not in out) + (metrics.EDGE if out else 0)
+        while need() > room and order:
+            out.append(order.pop(0))
+        return [c for c in starts if c not in out], [c for c in ends if c not in out], out
+
+    def do_size_allocate(self, allocation):
+        self.set_allocation(allocation)
+        starts, ends, out = self._choose(allocation.width)
+        self.left_out = out
+        left, right = allocation.x, allocation.x + allocation.width
+
+        def place(child, x, width):
+            rect = Gdk.Rectangle()
+            rect.x, rect.y, rect.width, rect.height = int(x), allocation.y, max(1, int(width)), allocation.height
+            child.set_child_visible(True)
+            child.size_allocate(rect)
+        for child in starts:
+            place(child, left, self._wide(child))
+            left += self._wide(child)
+        if out:
+            right -= metrics.EDGE
+            place(self.more, right, metrics.EDGE)
+        else:
+            self.more.set_child_visible(False)
+        for child in ends:                          # the first one packed is the outermost, as in GTK
+            right -= self._wide(child)
+            place(child, right, self._wide(child))
+        for child in out:
+            child.set_child_visible(False)
+        if not starts:
+            left += 16
+        if self.title.get_visible():
+            place(self.title, left + 4, right - left - 8)
+        self.queue_draw()
+
+
+class Header(Gtk.EventBox):
+    """What an app calls `window.header`: the calls of a Gtk.HeaderBar that
+    KiteOS's apps use, on a phone's title row."""
+
+    def __init__(self, frame, title):
+        super().__init__(visible_window=False)
+        self.frame = frame
+        self.set_valign(Gtk.Align.START)
+        add_class(self, "km-head", "km-header")
+        glass.behind(self, glass.Mica(window.FADE))
+        column = self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        column.set_margin_bottom(window.FADE)
+        super().add(column)
+        self.words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.words.set_valign(Gtk.Align.CENTER)
+        self.title_label = widgets.Label(title, "km-title", "km-small")
+        self.subtitle_label = widgets.Label("", "km-over-title")
+        self.subtitle_label.set_no_show_all(True)
+        self.words.pack_start(self.title_label, False, False, 0)
+        self.words.pack_start(self.subtitle_label, False, False, 0)
+        self.more = widgets.IconButton("view-more-symbolic", "More", self._more, edge=True)
+        self.bar = _Bar(self.words, self.more)
+        column.pack_start(self.bar, False, False, 0)
+        self.under = Gtk.Box()                      # what an app put in the middle and is no title
+        add_class(self.under, "km-top")
+        self.under.set_no_show_all(True)
+        column.pack_start(self.under, False, False, 0)
+        self.own_title, self.page_words = title, None
+        self.show_all()
+
+    def pack_start(self, child, *_fill):
+        self.bar.put(_touchable(child), False)
+
+    def pack_end(self, child, *_fill):
+        self.bar.put(_touchable(child), True)
+
+    def remove(self, child):
+        self.bar.remove(child)
+
+    def child_set_property(self, *_position):
+        """The order in the bar is the kit's."""
+
+    # -- words
+    def _show_words(self):
+        words = self.page_words or self.own_title or ""
+        self.title_label.set_text(words)
+        self.words.set_visible(bool(words))
+
+    def set_title(self, title):
+        self.own_title = title
+        self._show_words()
+
+    def get_title(self):
+        return self.own_title
+
+    def set_page(self, words):
+        """The page on the screen has a title of its own (None: the app's)."""
+        self.page_words = words
+        self._show_words()
+
+    def set_big(self, big):
+        ctx = self.title_label.get_style_context()
+        (ctx.remove_class if big else ctx.add_class)("km-small")
+
+    def set_subtitle(self, text):
+        self.subtitle_label.set_text(text or "")
+        self.subtitle_label.set_visible(bool(text))
+
+    def set_has_subtitle(self, _has):
+        """Room for a second line is made when there is one."""
+
+    def set_show_close_button(self, _show):
+        """No window buttons on a phone."""
+
+    set_decoration_layout = set_show_close_button
+
+    def set_custom_title(self, widget):
+        for child in self.under.get_children():
+            self.under.remove(child)
+        self.under.set_visible(widget is not None)
+        if widget is not None:
+            widget.set_hexpand(True)
+            widget.set_halign(Gtk.Align.FILL)
+            self.under.pack_start(widget, True, True, 0)
+
+    def get_custom_title(self):
+        kids = self.under.get_children()
+        return kids[0] if kids else None
+
+    # -- what did not fit
+    def _more(self):
+        actions = []
+        for child in self.bar.left_out:
+            for button in _buttons_in(child):
+                words = _words_of(button)
+                if words:
+                    actions.append((sheet.icon_in(button), words, lambda b=button: _press(b),
+                                    None if button.is_sensitive() else "off"))
+        if actions:
+            sheet.ActionSheet(self.frame.window, "More", actions).open()
+
+
+def _buttons_in(widget):
+    if isinstance(widget, Gtk.Button):
+        return [widget] if widget.get_visible() else []
+    found = []
+    if isinstance(widget, Gtk.Container):
+        widget.forall(lambda child: found.extend(_buttons_in(child)))
+    return found
+
+
+def _words_of(button):
+    name = button.get_accessible().get_name() or button.get_tooltip_text() or words_in(button)
+    return (name or "").split(" (")[0]              # without the key ("Undo (Ctrl+Z)")
+
+
+def _press(button):
+    if not (isinstance(button, Gtk.MenuButton) and _open_menu_button(button)):
+        button.clicked()
+
+
+def _touchable(widget):
+    """A laptop's small header button at a finger's size, with a name."""
+    for button in _buttons_in(widget):
+        add_class(button, "km-bar-button")
+        if not button.get_accessible().get_name() and button.get_tooltip_text():
+            widgets.set_name(button, button.get_tooltip_text().split(" (")[0])
+    return widget
+
+
+# --------------------------------------------------------------- window --
+class Window(Gtk.ApplicationWindow):
+    """kiteui.Window on a phone: the whole screen, `header` as a title row,
+    what is added under it. The names an app may use for its own things are
+    left free: ours are in `kite_phone` (window.Frame)."""
+
+    def __init__(self, title="", default_size=(900, 600), **kwargs):
+        super().__init__(**kwargs)
+        frame = window.Frame(self)
+        self._kite_body = Gtk.Box()
+        self._kite_body.show()
+        frame.base.pack_start(self._kite_body, True, True, 0)
+        self.header = Header(frame, title)
+        frame.layers.add_overlay(self.header)
+        self.header.connect("size-allocate", lambda *_: GLib.idle_add(self._kite_fit))
+        for signal in ("show", "hide"):
+            self.header.connect(signal, lambda *_: GLib.idle_add(self._kite_fit))
+        self.set_title(title)
+        self._mica_follow, self._mica_sides = None, []
+        frame.on_fit.append(self._kite_fit)
+        self._kite_fit()
+
+    def _kite_fit(self):
+        top, _right, bottom, _left = self.kite_phone.get_insets()
+        header, body = self.header, self._kite_body
+        header.bar.set_margin_top(top)
+        room = header.get_preferred_height()[1] - window.FADE if header.get_visible() else 0
+        for side, px in (("top", room), ("bottom", bottom + self.kite_phone.under())):
+            if getattr(body, "get_margin_" + side)() != px:
+                getattr(body, "set_margin_" + side)(px)
+        return False
+
+    # -- one child, under the header
+    def add(self, child):
+        self._kite_body.pack_start(child, True, True, 0)
+
+    def remove(self, child):
+        if child.get_parent() is self._kite_body:
+            self._kite_body.remove(child)
+
+    def get_child(self):
+        kids = self._kite_body.get_children()
+        return kids[0] if kids else None
+
+    def set_titlebar(self, _bar):
+        """There is one already."""
+
+    # -- the title bar's middle
+    def set_centre(self, widget):
+        frame = self.kite_phone
+        group = getattr(widget, "group", widget)
+        if isinstance(group, _Group) and len(group.items) <= 5:
+            group.pill = frame.set_tabs(group.items, active=group.get_active_id(),
+                                        on_change=lambda item: group.buttons[item].set_active(True))
+            self.header.set_custom_title(None)
+            return
+        if frame.tabs is not None:
+            frame.set_tabs([])
+        self.header.set_custom_title(widget)
+        if widget is not None:
+            widget.show_all()
+
+    def set_title_tabs(self, tabs):
+        self.set_centre(tabs)
+        add_class(self, "kite-title-tabbed")
+
+    # -- the kit's own Mica does not depend on where the window is
+    def mica_now(self):
+        return False
+
+    def mica_moved(self):
+        """A phone's windows do not move."""
+
+
+# ------------------------------------------------------------ side bar --
+def _all(widget, kinds):
+    found = []
+
+    def walk(w):
+        if isinstance(w, kinds):
+            found.append(w)
+        if isinstance(w, Gtk.Container):
+            w.forall(walk)
+    walk(widget)
+    return found
+
+
+class SideLayout(Gtk.Stack):
+    """kiteui.SideLayout on a phone. `narrow` is always True; open() shows the
+    list of places, close() the page."""
+
+    def __init__(self, win, side, page, room=0, tooltip="Menu"):
+        super().__init__(transition_type=Gtk.StackTransitionType.NONE, homogeneous=False)
+        self.window, self.side, self.page, self.room = win, side, page, room
+        self.frame = getattr(win, "kite_phone", None)
+        self.header = getattr(win, "header", None)
+        self.narrow, self.drawer = True, self
+        self.button = widgets.IconButton("go-previous-symbolic", "Back", self._back, edge=True)
+        self.button.get_child().show()
+        self.button.set_no_show_all(True)
+        self.slot = Gtk.Box()
+        self.slot.pack_start(side, True, True, 0)
+        add_class(self.slot, "km-places")
+        for child in (self.slot, page):
+            child.show()
+            self.add(child)
+        if isinstance(self.header, Header):
+            self.header.bar.put(self.button, False, first=True)
+        self.as_tabs, self.tab_items = False, None
+        self.lists = _all(side, Gtk.ListBox)
+        self.looking = 0
+        for box in self.lists:
+            box.connect("row-activated", lambda _b, row: GLib.idle_add(self._picked, row))
+            box.connect("add", self._look_soon)
+            box.connect("remove", self._look_soon)
+        if self.frame is not None:
+            self.frame.steps.append((self._deep, self.open))
+        add_class(win, "kite-narrow")
+        self._look()
+        self.open(first=True)
+
+    def connect_narrow(self, callback):
+        GLib.idle_add(lambda: callback(True) and False)
+
+    def set_narrow(self, _want):
+        """A phone is always narrow."""
+
+    def _deep(self):
+        return not self.as_tabs and self.get_visible_child() is not self.slot
+
+    # -- few and plain places are tabs
+    def _look_soon(self, *_):
+        if not self.looking:
+            self.looking = GLib.idle_add(self._look)
+
+    def _look(self):
+        self.looking = 0
+        rows = [r for box in self.lists for r in box.get_children()
+                if r.get_visible() and r.get_activatable() and words_in(r)]
+        rich = [w for w in _all(self.side, (Gtk.Entry, Gtk.Button)) if w.get_visible()]
+        want = self.frame is not None and 2 <= len(rows) <= 5 and not rich
+        if want:
+            items = [(i, words_in(r)) for i, r in enumerate(rows)]
+            if self.tab_items != items:
+                self.tab_items = items
+                self.frame.set_tabs(items, active=next((i for i, r in enumerate(rows) if r.is_selected()), 0),
+                                    on_change=lambda i: self._tab(rows[i]))
+        elif self.as_tabs:
+            self.frame.set_tabs([])
+            self.tab_items = None
+        if want != self.as_tabs:
+            self.as_tabs = want
+            if want:
+                self._show(self.page)
+        return False
+
+    @staticmethod
+    def _tab(row):
+        box = row.get_parent()
+        box.select_row(row)
+        box.emit("row-activated", row)
+
+    # -- list and page
+    def _title(self, words):
+        if isinstance(self.header, Header):
+            self.header.set_page(words)
+            self.header.set_big(words is None and not self.as_tabs)
+
+    def _picked(self, row):
+        if not self.as_tabs and row.get_parent() is not None:
+            self._title(words_in(row))
+            self.close()
+        return False
+
+    def _show(self, child, kind=None):
+        if self.get_visible_child() is child:
+            return
+        if kind and self.frame is not None and self.get_mapped():
+            self.frame.motion.page(kind)
+        self.set_visible_child(child)
+        self.button.set_visible(child is self.page and not self.as_tabs)
+        if self.frame is not None:
+            self.frame.pages_changed()
+
+    def is_open(self):
+        return False                                # nothing lies over the page
+
+    def open(self, first=False):
+        if not self.as_tabs:
+            self._title(None)
+            self._show(self.slot, None if first else "pop")
+
+    def close(self, at_once=False):
+        if not self.as_tabs:
+            self._show(self.page, "push")
+
+    def _back(self):
+        if self.frame is None or not self.frame.back():
+            self.open()
+
+
+# ---------------------------------------------------- pages and controls --
+class _PageTitle(Gtk.Box):
+    """A page's title goes up into the title row; its second line stays."""
+
+    def __init__(self, text, subtitle=None):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.first = kiteui.label(text, "kite-title")
+        self.first.set_no_show_all(True)
+        self.pack_start(self.first, False, False, 0)
+        if subtitle:
+            self.pack_start(widgets.Label(subtitle, "km-row-second", lines=6), False, False, 0)
+        self.connect("map", self._mapped)
+
+    def _mapped(self, *_):
+        header = getattr(self.get_toplevel(), "header", None)
+        if isinstance(header, Header):
+            header.set_page(self.first.get_text())
+        else:
+            self.first.show()
+
+
+def page(*children, width=720, margin=24, spacing=16, scroll=True):
+    """kiteui.page: a column as wide as the screen less the usual margin."""
+    column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=min(spacing, 12))
+    for side in ("start", "end"):
+        getattr(column, "set_margin_" + side)(metrics.MARGIN if margin else 0)
+    column.set_margin_top(4)
+    column.set_margin_bottom(16)
+    for child in children:
+        column.pack_start(child, False, False, 0)
+    if not scroll:
+        holder = Gtk.Box()
+        holder.pack_start(column, True, True, 0)
+        holder.column = column
+        return holder
+    scroller = Scroller(column)
+    scroller.column = column
+    return scroller
+
+
+class _Group(widgets.Segmented):
+    """kiteui.pill_group; a pill at the foot follows it when a window shows it
+    there (Window.set_centre)."""
+    pill = None
+
+    def set_active_id(self, item_id):
+        super().set_active_id(item_id)
+        if self.pill is not None and self.pill.get_active_id() != item_id:
+            self.pill.set_active_id(item_id)
+
+
+def pill_group(items, on_change=None, active=None):
+    group = _Group(items, on_change, active)
+    group.group, group.combo, group.shown_child = group, None, group
+    return group
+
+
+def choice_or_list(group, _items):
+    return group
+
+
+def popup_menu(widget, _event, items):
+    actions = [None if item is None else
+               (item[3] if len(item) > 3 else None, item[0], item[1], None if item[2] else "off") for item in items]
+    return sheet.ActionSheet(widget, sheet.menu_title(widget) or "Actions", actions).open()
+
+
+def confirm(parent, title, text=None, ok="OK", cancel="Cancel", destructive=False):
+    return sheet.confirm(parent, title, text, ok=ok, cancel=cancel, danger=destructive)
+
+
+def message(parent, title, text=None, error=False):
+    sheet.message(parent, title, text, error)
+
+
+def ask_text(parent, title, text=None, value="", ok="OK", placeholder=None, password=False, multiline=False):
+    return sheet.ask_text(parent, title, text, value, ok, placeholder, password, multiline)
+
+
+def dialog_look(dialog):
+    """A dialog of an app's own: as wide as the screen, big buttons side by
+    side; the compositor brings it up as a sheet."""
+    Desktop["dialog_look"](dialog)
+    if not dialog.get_realized():
+        dialog.set_default_size(metrics.SCREEN[0], -1)
+    area = dialog.get_action_area() if hasattr(dialog, "get_action_area") else None
+    if isinstance(area, Gtk.ButtonBox):
+        area.set_layout(Gtk.ButtonBoxStyle.EXPAND if len(area.get_children()) < 3 else Gtk.ButtonBoxStyle.END)
+        area.set_homogeneous(True)
+        area.set_spacing(12)
+    dialog.connect("show", _dialog_fits)
+    return dialog
+
+
+def _dialog_fits(dialog):
+    """As wide as the screen, and no higher than a sheet may be."""
+    width, height = metrics.SCREEN
+    parent = dialog.get_transient_for()
+    if parent is not None and parent.get_allocated_width() > 1:
+        width, height = parent.get_allocated_width(), parent.get_allocated_height()
+    dialog.set_size_request(width, -1)
+    if dialog.get_preferred_height()[1] > height - sheet.KEEP:
+        dialog.set_default_size(width, height - sheet.KEEP)
+
+
+# -------------------------------------------------- GTK's own pop-ups --
+def popover_sheet(popover, parent, title=None):
+    """The content of the Gtk.Popover POPOVER in a sheet; it goes back when
+    the sheet closes, and popover.popdown() closes the sheet."""
+    child = popover.get_child()
+    if child is None:
+        return None
+    one = sheet.Sheet(parent, title or sheet.menu_title(parent))
+    popover.remove(child)
+    one.add(child)
+    popover.kite_sheet = one
+    gone = one._gone
+
+    def put_back():
+        popover.kite_sheet = None
+        if child.get_parent() is one.column:
+            one.column.remove(child)
+            if popover.get_child() is None:
+                popover.add(child)
+        popover.emit("closed")
+        gone()
+    one._gone = put_back
+    for button in _all(child, Gtk.ModelButton):
+        button.connect("clicked", lambda *_: one.close())
+    child.show()
+    return one.open()
+
+
+def _open_menu_button(button):
+    menu, popover = button.get_popup(), button.get_popover()
+    if menu is not None:
+        sheet.menu_sheet(menu, button)
+    elif popover is not None:
+        popover_sheet(popover, button)
+    else:
+        return False
+    return True
+
+
+def _tap_opens(widget, opens):
+    """A tap on WIDGET runs OPENS() instead of what GTK does with the press."""
+    gesture = Gtk.GestureMultiPress.new(widget)
+    gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+
+    def released(_g, _count, x, y):
+        if 0 <= x <= widget.get_allocated_width() and 0 <= y <= widget.get_allocated_height() and widget.is_sensitive():
+            GLib.idle_add(lambda: opens() and False)
+    gesture.connect("pressed", lambda g, *_: g.set_state(Gtk.EventSequenceState.CLAIMED))
+    gesture.connect("released", released)
+    widget.kite_tap = gesture
+
+
+def _wrap(kind, after):
+    """Run AFTER(widget) at the end of every KIND(...) made in Python."""
+    made = kind.__init__
+
+    def init(self, *args, **kwargs):
+        made(self, *args, **kwargs)
+        after(self)
+    init.__doc__ = made.__doc__
+    kind.__init__ = init
+
+
+def _scrolled(sw):
+    if getattr(sw, "kite_kinetic", None) is None:
+        Kinetic(sw)
+
+
+def _combo(combo):
+    if getattr(combo, "kite_tap", None) is None and not combo.get_has_entry():
+        _tap_opens(combo, lambda: widgets.open_combo(combo, combo))
+
+
+def _menu_button(button):
+    if getattr(button, "kite_tap", None) is None:
+        _tap_opens(button, lambda: _open_menu_button(button))
+
+
+_done = [False]
+
+
+def install(ui):
+    """Give the module UI (kiteui) its phone form. Once."""
+    if _done[0]:
+        return
+    _done[0] = True
+    for name, new in (("Window", Window), ("SideLayout", SideLayout), ("Row", widgets.Row), ("Card", widgets.Card),
+                      ("page", page), ("page_title", _PageTitle), ("pill_group", pill_group),
+                      ("choice_or_list", choice_or_list), ("popup_menu", popup_menu), ("confirm", confirm),
+                      ("message", message), ("ask_text", ask_text), ("dialog_look", dialog_look)):
+        setattr(ui, name, new)
+    ui.section_label = lambda text: add_class(widgets.Section(text), "kite-section")
+
+    def init(name=None, extra_css=None):
+        Desktop["init"](name, extra_css)
+        look.load()
+    ui.init = init
+    ui.fit_to_screen = lambda width, height, widget=None: (width, height)
+
+    _wrap(Gtk.ScrolledWindow, _scrolled)
+    _wrap(Gtk.Scale, widgets.tame_slider)
+    _wrap(Gtk.ComboBox, _combo)
+    _wrap(Gtk.ComboBoxText, _combo)
+    _wrap(Gtk.MenuButton, _menu_button)
+    _wrap(Gtk.Dialog, lambda dialog: add_class(dialog, "km-window", "km-dialog"))
+    _wrap(Gtk.MessageDialog, lambda dialog: add_class(dialog, "km-window", "km-dialog"))
+    Gtk.Menu.popup_at_pointer = lambda menu, _event=None: sheet.menu_sheet(menu) and None
+    Gtk.Menu.popup_at_widget = lambda menu, widget, *_how: sheet.menu_sheet(menu, widget) and None
+    Gtk.Menu.popup_at_rect = lambda menu, *_how: sheet.menu_sheet(menu) and None
+    Gtk.Popover.popup = lambda popover: popover_sheet(popover, popover.get_relative_to()) and None
+
+    def popdown(popover, _own=Gtk.Popover.popdown):
+        one = getattr(popover, "kite_sheet", None)
+        if one is not None:
+            one.close()
+        else:
+            _own(popover)
+    Gtk.Popover.popdown = popdown
+    from . import chooser
+    chooser.install()

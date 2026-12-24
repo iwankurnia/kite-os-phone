@@ -41,7 +41,7 @@ def look(tree, picture, scale, size, variant, allow):
     from PIL import Image
     findings, notes = [], []
     image = Image.open(picture).convert("RGB")
-    normal = variant in ("light", "dark")
+    normal = variant != "text160"
     phones = [w for w in tree["windows"] if w["type"] == "toplevel"]
     if not phones:
         return ["no window"], notes

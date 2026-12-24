@@ -11,7 +11,7 @@ gi.require_version("Gtk", "3.0")
 import kiteui  # noqa: E402
 from gi.repository import Gdk, GLib, GObject, Gtk, Pango  # noqa: E402
 
-from . import curves, metrics  # noqa: E402
+from . import curves, glass, metrics  # noqa: E402
 from .haptics import haptic  # noqa: E402
 from .metrics import animate, text_scale  # noqa: E402
 
@@ -313,7 +313,7 @@ class Row(Gtk.ListBoxRow):
         choice = control if isinstance(control, Gtk.ComboBox) and not control.get_has_entry() else None
         if choice is not None:
             value = ""
-            self.on_activate = on_activate or (lambda: _open_combo(self, choice))
+            self.on_activate = on_activate or (lambda: open_combo(self, choice))
         elif isinstance(control, Gtk.Switch) and on_activate is None:
             self.on_activate = lambda: control.get_sensitive() and control.set_active(not control.get_active())
             control.connect("notify::active", lambda *_: haptic("switch"))
@@ -436,7 +436,7 @@ def _follow_combo(row, combo):
     sync()
 
 
-def _open_combo(widget, combo):
+def open_combo(widget, combo):
     from .sheet import choose
     model = combo.get_model()
     items, item = [], model.get_iter_first()
@@ -533,10 +533,13 @@ class IconButton(Gtk.Button):
 
 
 class Fab(IconButton):
-    """The one round button over a page's lower right corner (add, dial)."""
+    """The one round button over a page's lower right corner (add, dial): 56 in
+    the accent, in a ring of glass, 64 in all."""
 
     def __init__(self, icon, name, on_click=None):
         super().__init__(icon, name, on_click, size=24)
+        ring = glass.Glass(32, light=0.72, dark=0.62)
+        self.connect("draw", lambda w, cr: glass.paint(w, cr, ring))
         self.get_style_context().remove_class("km-icon")
         add_class(self, "km-fab")
 
@@ -702,6 +705,7 @@ class TabPill(Gtk.Box, _Choice):
         for item in self.items:
             self.pack_start(self._button(item, "km-tab"), False, False, 0)
         self.set_active_id(self.active)
+        glass.behind(self, glass.Glass(29))
         self._text()
         settings = Gtk.Settings.get_default()
         handler = settings.connect("notify::gtk-xft-dpi", lambda *_: self._text())
@@ -907,8 +911,10 @@ class Snackbar(Gtk.EventBox):
         self.on_gone = on_gone
         self.set_valign(Gtk.Align.END)
         self.set_halign(Gtk.Align.FILL)
+        self.set_visible_window(False)
         box = Gtk.Box(spacing=8)
         add_class(box, "km-snack")
+        glass.behind(box, glass.Glass(14, light=0.86, dark=0.80, colour="km_snack", edge=False))
         box.pack_start(Label(text, "km-snack-words", lines=3), True, True, 0)
         if action:
             box.pack_end(TextButton(action, lambda: (on_action and on_action(), self.gone(False))), False, False, 0)
