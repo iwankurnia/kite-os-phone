@@ -1,0 +1,18 @@
+#!/bin/sh
+# Galaxy A8 (2018): once the firmware and the addresses are there
+# (/usr/lib/kite/phone/firmware runs this at every start).
+set -eu
+FW=${KITE_ROOT:-}/usr/lib/firmware/kite/samsung-jackpotlte
+EFS=${KITE_ROOT:-}/var/lib/kite/device/efs
+P=${KITE_ROOT:-}/sys/module/scsc_bt/parameters
+
+# Bluetooth: its driver makes the adapter (hci0) when told that the firmware
+# can be read. It needs the address first: started with an address of zeros the
+# chip's firmware stops and takes Wi-Fi with it until the next restart.
+if [ -d "$P" ] && [ -s "$FW/mx140.bin" ] && [ -s "$EFS/bluetooth/bt_addr" ]; then
+    address=$(tr -d ':\n' < "$EFS/bluetooth/bt_addr")
+    case $address in
+        *[!0-9A-Fa-f]*|"") echo "after-firmware: no usable Bluetooth address" >&2 ;;
+        *) echo "0x$address" > "$P/bluetooth_address"; echo 1 > "$P/enable" ;;
+    esac
+fi

@@ -1,0 +1,19 @@
+#!/bin/sh
+# kite-dev-key: who may come in over the USB cable (ssh root@172.16.42.1).
+#   sudo kite-dev-key add "ssh-ed25519 AAAA... name"
+#   sudo kite-dev-key list
+#   sudo kite-dev-key clear
+set -eu
+KEYS=/etc/kite/dev-keys
+case ${1:-} in
+add)
+    [ $# -eq 2 ] || { echo "kite-dev-key: give the key in quotes" >&2; exit 2; }
+    printf '%s\n' "$2" | ssh-keygen -l -f - >/dev/null 2>&1 || { echo "kite-dev-key: that is not a public key" >&2; exit 1; }
+    mkdir -p /etc/kite
+    printf '%s\n' "$2" >> "$KEYS"
+    chmod 600 "$KEYS"
+    echo "added" ;;
+list)  [ ! -s "$KEYS" ] || ssh-keygen -l -f "$KEYS" ;;
+clear) rm -f "$KEYS"; echo "nobody can come in over the cable now" ;;
+*)     sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

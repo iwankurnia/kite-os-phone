@@ -1,0 +1,436 @@
+#!/usr/bin/python3 -I
+"""The phone's own firmware and network addresses, from its Android partitions.
+
+  firmware boot          what kite-phone-firmware.service runs at every start:
+                         copy what is missing, then let the drivers that
+                         waited for it look again
+  firmware status        what is there, where it came from, what is missing
+  firmware scan IMAGE    take the files that are inside Samsung's kernel from
+                         a backup of BOOT or RECOVERY instead of the phone's
+                         RECOVERY partition
+
+KiteOS may not hand out the firmware, but every phone has it: as files on the
+partition with Android's vendor files, and inside the kernel on RECOVERY. What
+to copy is in /usr/share/kite/device/firmware.conf (from the device package).
+
+A partition is only ever read: the kernel is told to refuse writes to it
+(blockdev --setro), it is mounted read-only without playing back its journal
+(ext4 writes to the disk for that even when mounted read-only), and nothing is
+mounted when the kernel does not confirm the first. Addresses are never
+printed. Nothing here can stop the start: what is missing is noted in
+/run/kite/device-problem and the phone starts without that part.
+"""
+import hashlib
+import json
+import os
+import re
+import secrets
+import struct
+import subprocess
+import sys
+import time
+import tomllib
+import zlib
+
+os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
+ROOT = os.environ.get("KITE_ROOT", "")                  # tests
+CONF = ROOT + "/usr/share/kite/device/firmware.conf"
+FIRMWARE = ROOT + "/usr/lib/firmware"
+STATE = ROOT + "/var/lib/kite/device"
+RECORD = STATE + "/firmware.json"
+EFS = STATE + "/efs"
+RUN = ROOT + "/run/kite"
+PROBLEM = RUN + "/device-problem"
+MOUNTS = RUN + "/android"
+SYS = ROOT + "/sys"
+DEV = ROOT + "/dev"
+HOOK = ROOT + "/usr/lib/kite/device/after-firmware"
+LIMIT = 16 * 1024 * 1024                                # no firmware file is larger
+MAC = re.compile(rb"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
+
+
+def say(text):
+    print(text, flush=True)
+
+
+class Problem(Exception):
+    """Something is missing or not as expected; the start goes on."""
+
+
+# ------------------------------------------------------------ partitions --
+def partition(name):
+    """/dev/mmcblk0pN of the partition called NAME on the built-in storage."""
+    base = SYS + "/class/block"
+    found = []
+    for entry in sorted(os.listdir(base)):
+        try:
+            with open(os.path.join(base, entry, "uevent"), encoding="utf-8", errors="replace") as f:
+                words = dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
+        except OSError:
+            continue
+        if words.get("DEVTYPE") == "partition" and words.get("PARTNAME", "").upper() == name.upper():
+            parent = os.path.dirname(os.path.realpath(os.path.join(base, entry)))
+            removable = read_small(os.path.join(parent, "removable")).strip() == b"1"
+            # A card in the slot may carry any name it likes.
+            if not removable and not is_sd(parent):
+                found.append(entry)
+    if not found:
+        raise Problem("this phone has no partition called %s" % name)
+    if len(found) > 1:
+        raise Problem("there is more than one partition called %s" % name)
+    return found[0]
+
+
+def is_sd(disk):
+    """The disk is a memory card (mmc type "SD"), not the built-in eMMC."""
+    return read_small(os.path.join(disk, "device", "type")).strip() == b"SD"
+
+
+def read_small(path, limit=4096):
+    try:
+        with open(path, "rb") as f:
+            return f.read(limit)
+    except OSError:
+        return b""
+
+
+def protect(entry):
+    """The kernel refuses writes to the partition from now on, or Problem."""
+    subprocess.run(["blockdev", "--setro", os.path.join(DEV, entry)], check=False,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if read_small(os.path.join(SYS, "class/block", entry, "ro")).strip() != b"1":
+        raise Problem("%s could not be made read-only, so it is left alone" % entry)
+
+
+class Mounted:
+    """The partition NAME, mounted read-only for the length of a `with`."""
+
+    def __init__(self, name):
+        self.name = name
+        self.where = os.path.join(MOUNTS, name)
+
+    def __enter__(self):
+        entry = partition(self.name)
+        protect(entry)
+        os.makedirs(self.where, mode=0o700, exist_ok=True)
+        done = subprocess.run(["mount", "-t", "ext4", "-o", "ro,noload,nosuid,nodev,noexec",
+                               os.path.join(DEV, entry), self.where],
+                              check=False, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        if done.returncode != 0:
+            raise Problem("%s cannot be read: %s" % (self.name, done.stderr.decode(errors="replace").strip()
+                                                     or "no ext4 file system"))
+        return self.where
+
+    def __exit__(self, *_exc):
+        subprocess.run(["umount", self.where], check=False, stderr=subprocess.DEVNULL)
+
+
+def inside(root, path):
+    """PATH below ROOT as a plain file, or None. A link may point anywhere
+    below ROOT and nowhere else."""
+    full = os.path.realpath(os.path.join(root, path))
+    if full.startswith(os.path.realpath(root) + os.sep) and os.path.isfile(full):
+        return full
+    return None
+
+
+# ----------------------------------------------------------------- files --
+def write(path, data, mode=0o644):
+    """The whole file or none of it, on the disk when this returns."""
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    temp = os.path.join(folder, ".%s.new" % os.path.basename(path))
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fchmod(f.fileno(), mode)
+        os.fsync(f.fileno())
+    os.replace(temp, path)
+    fd = os.open(folder, os.O_RDONLY)
+    os.fsync(fd)
+    os.close(fd)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def read_record():
+    try:
+        with open(RECORD, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def target(conf, entry):
+    return os.path.join(FIRMWARE, conf["folder"], entry["name"])
+
+
+def present(conf, entry, record):
+    """The file is there and is the one that was copied."""
+    try:
+        with open(target(conf, entry), "rb") as f:
+            data = f.read(LIMIT + 1)
+    except OSError:
+        return False
+    want = entry.get("sha256") or record.get(entry["name"], {}).get("sha256")
+    return bool(data) and (want is None or digest(data) == want)
+
+
+def link(conf, entry):
+    """Some drivers ask for the plain name: /usr/lib/firmware/NAME leads to
+    the file in the phone's own folder."""
+    path = os.path.join(FIRMWARE, entry["name"])
+    if entry.get("link") and not os.path.lexists(path):
+        os.symlink(os.path.join(conf["folder"], entry["name"]), path)
+
+
+def keep(conf, entry, data, source, record):
+    write(target(conf, entry), data)
+    link(conf, entry)
+    record[entry["name"]] = {"sha256": digest(data), "size": len(data), "from": source}
+    say("%s: %d bytes from %s" % (entry["name"], len(data), source))
+
+
+def sound(entry, data):
+    """DATA can be this file: a size in the range the device package gives."""
+    return entry.get("min", 1) <= len(data) <= min(entry.get("max", LIMIT), LIMIT)
+
+
+def copy_files(conf, wanted, record):
+    """The files on Android's partitions; returns what is still missing."""
+    for place in conf.get("partition", []):
+        if not wanted:
+            break
+        try:
+            with Mounted(place["name"]) as root:
+                for entry in list(wanted):
+                    for prefix in place["roots"]:
+                        found = None
+                        for path in entry["from"]:
+                            found = found or inside(root, os.path.join(prefix, path))
+                        if not found:
+                            continue
+                        with open(found, "rb") as f:
+                            data = f.read(LIMIT + 1)
+                        if not sound(entry, data):
+                            say("%s on %s has %d bytes, which cannot be right: left out"
+                                % (entry["name"], place["name"], len(data)))
+                            continue
+                        keep(conf, entry, data, place["name"], record)
+                        wanted.remove(entry)
+                        break
+        except Problem as e:
+            say(str(e))
+    return wanted
+
+
+def kernel_of(image):
+    """The kernel in an Android boot image (unpacked when it is gzip), or
+    IMAGE as it is when it is not one."""
+    if image[:8] != b"ANDROID!" or len(image) < 2048:
+        return image
+    size, page = struct.unpack_from("<I", image, 8)[0], struct.unpack_from("<I", image, 36)[0]
+    if page not in (2048, 4096, 8192, 16384) or not 0 < size <= len(image):
+        return image
+    kernel = image[page:page + size]
+    if kernel[:3] == b"\x1f\x8b\x08":
+        try:
+            return zlib.decompressobj(31).decompress(kernel, 128 * 1024 * 1024)
+        except zlib.error:
+            return image
+    return kernel
+
+
+def find_embedded(image, entry):
+    """The file ENTRY inside a kernel: known by its first bytes and its size,
+    accepted only with the right checksum."""
+    head = bytes.fromhex(entry["head"])
+    at = image.find(head)
+    while at >= 0:
+        data = image[at:at + entry["size"]]
+        if len(data) == entry["size"] and digest(data) == entry["sha256"]:
+            return data
+        at = image.find(head, at + 1)
+    return None
+
+
+def copy_embedded(conf, wanted, record, image, source):
+    kernel = kernel_of(image)
+    for entry in list(wanted):
+        data = find_embedded(kernel, entry)
+        if data is not None:
+            keep(conf, entry, data, source, record)
+            wanted.remove(entry)
+    return wanted
+
+
+def read_partition(name):
+    entry = partition(name)
+    protect(entry)
+    with open(os.path.join(DEV, entry), "rb") as f:
+        return f.read(256 * 1024 * 1024)
+
+
+# ------------------------------------------------------------- addresses --
+def copy_addresses(conf):
+    """The Wi-Fi and Bluetooth addresses, once, from EFS to a copy the drivers
+    read (/efs is a link to it). Without a good one, an address of our own is
+    made: the Wi-Fi chip's firmware stops when it is given none."""
+    wanted = [a for a in conf.get("address", []) if not os.path.isfile(os.path.join(EFS, a["path"]))]
+    if not wanted:
+        return
+    os.makedirs(EFS, mode=0o755, exist_ok=True)
+    found = {}
+    try:
+        with Mounted(conf["addresses"]) as root:
+            for a in wanted:
+                path = inside(root, a["path"])
+                text = read_small(path, 64).strip(b"\0 \r\n\t") if path else b""
+                if MAC.match(text[:17]) and text[:17].replace(b":", b"") not in (b"0" * 12, b"F" * 12, b"f" * 12):
+                    found[a["path"]] = text[:17]
+    except Problem as e:
+        say(str(e))
+    for a in wanted:
+        address = found.get(a["path"])
+        if address is None:
+            raw = bytearray(secrets.token_bytes(6))
+            raw[0] = (raw[0] | 2) & 0xFE                # of our own making, one device
+            address = b":".join(b"%02x" % b for b in raw)
+            say("%s: none on the phone, one was made" % a["what"])
+        else:
+            say("%s: copied" % a["what"])
+        write(os.path.join(EFS, a["path"]), address + b"\n", 0o600)
+
+
+# --------------------------------------------------------------- drivers --
+def look_again(conf):
+    """Drivers that found no firmware when the kernel started look again."""
+    for item in conf.get("reprobe", []):
+        base = os.path.join(SYS, "bus", item["bus"])
+        try:
+            devices = sorted(os.listdir(os.path.join(base, "devices")))
+        except OSError:
+            continue
+        for name in devices:
+            node = os.path.join(base, "devices", name)
+            words = read_small(os.path.join(node, "of_node", "compatible")).split(b"\0")
+            if item["compatible"].encode() not in words:
+                continue
+            for _try in range(item.get("tries", 1)):
+                if os.path.exists(os.path.join(node, "driver")):
+                    break
+                try:
+                    with open(os.path.join(base, "drivers_probe"), "w", encoding="ascii") as f:
+                        f.write(name)
+                except OSError as e:
+                    say("%s: %s" % (name, e.strerror))
+            say("%s: %s" % (name, "ready" if os.path.exists(os.path.join(node, "driver")) else "still waiting"))
+
+
+def wait_for(conf):
+    """What the login screen needs (the graphics chip), at most 10 s."""
+    end = time.monotonic() + 10
+    for path in conf.get("wait", []):
+        while not os.path.exists(ROOT + path):
+            if time.monotonic() > end:
+                raise Problem("%s did not appear" % path)
+            time.sleep(0.05)
+
+
+# -------------------------------------------------------------- commands --
+def missing(conf, record):
+    files = [e for e in conf.get("file", []) if not present(conf, e, record)]
+    embedded = [e for e in conf.get("embedded", []) if not present(conf, e, record)]
+    return files, embedded
+
+
+def note_problems(lines):
+    os.makedirs(RUN, exist_ok=True)
+    if lines:
+        write(PROBLEM, ("\n".join(lines) + "\n").encode())
+        for line in lines:
+            say("problem: " + line)
+    elif os.path.exists(PROBLEM):
+        os.unlink(PROBLEM)
+
+
+def boot(conf):
+    record = read_record()
+    files, embedded = missing(conf, record)
+    problems = []
+    # Optional files that this phone's Android does not have are asked for
+    # once, not at every start.
+    asked = set(record.get("asked", {}).get("names", []))
+    files = [e for e in files if e.get("required") or e["name"] not in asked]
+    if files:
+        files = copy_files(conf, files, record)
+        record["asked"] = {"names": sorted(asked | {e["name"] for e in files if not e.get("required")})}
+    for name in conf.get("kernels", []):
+        if embedded:
+            try:
+                embedded = copy_embedded(conf, embedded, record, read_partition(name), name)
+            except (Problem, OSError) as e:
+                say(str(e))
+    write(RECORD, (json.dumps(record, indent=1, sort_keys=True) + "\n").encode())
+    problems += ["%s: %s" % (e["name"], e["for"]) for e in files + embedded if e.get("required")]
+    try:
+        copy_addresses(conf)
+    except OSError as e:
+        problems.append("the Wi-Fi and Bluetooth addresses: %s" % e.strerror)
+    look_again(conf)
+    try:
+        wait_for(conf)
+    except Problem as e:
+        problems.append(str(e))
+    if os.access(HOOK, os.X_OK):
+        done = subprocess.run([HOOK], check=False)
+        if done.returncode:
+            problems.append("%s ended with %d" % (HOOK, done.returncode))
+    note_problems(problems)
+
+
+def status(conf):
+    record = read_record()
+    for entry in conf.get("file", []) + conf.get("embedded", []):
+        here = present(conf, entry, record)
+        print("%-8s %-28s %s" % ("ok" if here else "missing" if entry.get("required") else "-", entry["name"],
+                                 record.get(entry["name"], {}).get("from", "") if here else entry["for"]))
+    for a in conf.get("address", []):
+        print("%-8s %s" % ("ok" if os.path.isfile(os.path.join(EFS, a["path"])) else "missing", a["what"]))
+
+
+def scan(conf, path):
+    record = read_record()
+    with open(path, "rb") as f:
+        left = copy_embedded(conf, missing(conf, record)[1], record, f.read(256 * 1024 * 1024),
+                             os.path.basename(path))
+    write(RECORD, (json.dumps(record, indent=1, sort_keys=True) + "\n").encode())
+    for entry in left:
+        print("%s is not in there" % entry["name"])
+    return 1 if left else 0
+
+
+def main(args):
+    if args not in (["boot"], ["status"]) and not (len(args) == 2 and args[0] == "scan"):
+        print(__doc__.strip())
+        return 0 if args in (["-h"], ["--help"]) else 2
+    with open(CONF, "rb") as f:
+        conf = tomllib.load(f)
+    if args[0] == "status":
+        return status(conf)
+    if args[0] == "scan":
+        return scan(conf, args[1])
+    os.umask(0o022)
+    try:
+        boot(conf)
+    except Exception as e:                              # noqa: BLE001 - never in the way of the start
+        note_problems(["%s: %s" % (type(e).__name__, e)])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,12 @@
+Package: kite-device-phone-dev
+Version: 0.1.0
+Section: admin
+Priority: optional
+Architecture: all
+Maintainer: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Depends: kite-device-phone (>= 0.1.0), openssh-server, network-manager, dnsmasq-base
+Description: KiteOS on phones: a way in over the USB cable, for development
+ The phone is a network adapter for the computer at the other end of the USB
+ cable (172.16.42.1) and answers ssh there and nowhere else, with a key only.
+ Without a key in /etc/kite/dev-keys nobody gets in; there is no password.
+ Not on the normal image.

@@ -1,0 +1,18 @@
+[Unit]
+Description=KiteOS: the phone's own firmware and addresses
+Documentation=file:///usr/lib/kite/phone/firmware
+ConditionPathExists=/usr/share/kite/device/firmware.conf
+DefaultDependencies=no
+After=local-fs.target systemd-udevd.service systemd-tmpfiles-setup.service
+Before=sysinit.target greetd.service display-manager.service NetworkManager.service bluetooth.service
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/kite/phone/firmware boot
+TimeoutStartSec=90
+PrivateMounts=yes
+
+[Install]
+WantedBy=sysinit.target
