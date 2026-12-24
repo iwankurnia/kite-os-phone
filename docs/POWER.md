@@ -42,6 +42,8 @@ modem (its own driver). The headset jack shares the PMIC's line, so a plug may w
   filters let through and must go back to sleep by itself.
 - `systemctl suspend` does not look at kernel wake locks. Read `/sys/power/wakeup_count` before and write it back, or a
   message or call that arrives while falling asleep waits until the next wake-up.
+- Screen off but not asleep: write 1 to the touch screen's `/sys/class/input/inputN/inhibited`, else it goes on
+  scanning. The grip sensor measures only while a program has it open.
 - Sleep is refused with "busy" while charging. That is no fault; do not retry in a loop.
 
 ## Awake
@@ -108,4 +110,3 @@ The modem can hold the memory awake. If `deep` saves nothing, look at 0x00d4 fir
 ## Not solved
 - Full SLEEP: needs DECON, DSIM and the panel to be set up from nothing.
 - Camera runtime PM; temperature sensor interrupts; whether USB may use `power/control=auto`.
-- The grip sensor runs all the time.
