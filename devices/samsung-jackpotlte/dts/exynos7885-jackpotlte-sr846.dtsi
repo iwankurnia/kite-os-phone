@@ -55,7 +55,6 @@
 
 /* second front camera receiver */
 &csis2 {
-	samsung,csis-hs-settle = <19>;
 	status = "okay";
 
 	port {
