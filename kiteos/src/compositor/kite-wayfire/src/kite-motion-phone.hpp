@@ -41,7 +41,6 @@
 #include <wayfire/scene-operations.hpp>
 #include <wayfire/seat.hpp>
 #include <wayfire/signal-definitions.hpp>
-#include <wayfire/touch/touch.hpp>
 #include <wayfire/toplevel.hpp>
 #include <wayfire/util.hpp>
 #include <wayfire/view-helpers.hpp>
@@ -4605,7 +4604,7 @@ class phone_t
         auto& core = wf::get_core();
         auto view  = wf::wl_surface_to_wayfire_view(s->surface->resource);
         int id = -1;
-        for (auto& [f, _] : core.get_touch_state().fingers)
+        for (auto& [f, _] : pinch.at)
         {
             auto node = core.get_touch_focus(f);
             if (node && view && (wf::node_to_view(node) == view))
