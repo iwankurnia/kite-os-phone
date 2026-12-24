@@ -68,7 +68,8 @@ The J4 has the same control driver (`ss310ap`) one chip generation earlier. That
 | **What that is worth** | the simulated modem says what other people's notes say a Shannon says. It proves that our parts fit together and survive bad input, **not** that this modem speaks like that |
 | **Never tried** | everything the chip does: `exynos7885-cp.c` as a whole, the secure world's answers, the interrupts, sleep, and whether this modem's firmware agrees with the J4's or the S10's messages |
 
-Only the phone can tell: whether the image has a VSS part and how large NV is; which message layout fits (the daemon
+Known from the firmware of March 2026 (A530FXXUMCZC1): the image has a VSS part (2.2 MB, at offset 0x7900000) and 1 MiB of NV.
+Only the phone can tell: which message layout fits (the daemon
 tries the other one once by itself); whether unknown file commands matter; whether calls need more than `CALL_OUTGOING`;
 how often the modem wakes a sleeping phone; whether the second SIM slot answers on `umts_ipc1` only (it is not used).
 

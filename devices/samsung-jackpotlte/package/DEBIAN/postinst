@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    # The Wi-Fi and Bluetooth drivers read their addresses under /efs, as on
+    # Android. Here it is a link to the copy kite-phone-firmware makes, never
+    # the partition of that name.
+    if [ ! -e /efs ] && [ ! -L /efs ]; then ln -s /var/lib/kite/device/efs /efs; fi
+    if [ -d /run/systemd/system ]; then udevadm control --reload-rules >/dev/null 2>&1 || true; fi
+fi
+exit 0

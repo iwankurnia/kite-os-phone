@@ -1,0 +1,11 @@
+#!/bin/sh
+# Add a screen to the pictures CI takes: tests/mobile/add-screen NAME COMMAND [ARGUMENT ...]
+#   tests/mobile/add-screen clock-alarms kite-clock --tab alarms
+# Then edit tests/mobile/screens/NAME.screen for steps, a keyboard or test data (docs/MOBILE-KIT.md).
+set -eu
+[ $# -ge 2 ] || { sed -n '2,4s/^# //p' "$0"; exit 2; }
+file=$(dirname "$0")/screens/$1.screen
+[ ! -e "$file" ] || { echo "$file is there already" >&2; exit 1; }
+name=$1; shift
+printf 'run = %s\n' "$*" > "$file"
+echo "added $file ($name)"

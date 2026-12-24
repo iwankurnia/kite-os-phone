@@ -1,0 +1,126 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Iwan Kurnia <6760806+iwankurnia@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 23:10:34 +0700
+Subject: [PATCH] First-start setup on a phone's screen held upright
+
+The card was never narrower than 640 px. Below 688 px the page's title is
+above the page instead of beside it.
+---
+ .../usr/lib/kite/setup/kitesetup/view.py      | 45 ++++++++++++++++++-
+ .../kite-shell/usr/share/kite/shell/setup.css |  4 ++
+ 2 files changed, 47 insertions(+), 2 deletions(-)
+
+diff --git a/packages/kite-shell/usr/lib/kite/setup/kitesetup/view.py b/packages/kite-shell/usr/lib/kite/setup/kitesetup/view.py
+index a4efba13..42ffa614 100644
+--- a/packages/kite-shell/usr/lib/kite/setup/kitesetup/view.py
++++ b/packages/kite-shell/usr/lib/kite/setup/kitesetup/view.py
+@@ -19,6 +19,7 @@ import kiteui as ui  # noqa: E402
+ 
+ CARD = (1040, 600)          # px, the card where the screen has room
+ SIDE = 360                  # px, the card's left part
++NARROW = 688                # px, a screen narrower than this (a phone held upright) has the left part on top
+ DOTS = 8
+ CHUNK = 40                  # rows a list adds at a time while idle
+ CSS = os.environ.get("KITE_SETUP_CSS", "/usr/share/kite/shell/setup.css")
+@@ -274,6 +275,7 @@ class Frame(Gtk.Overlay):
+         inner.pack_end(self.dots, False, False, 0)
+         side.pack_start(inner, True, True, 0)
+         self.card.pack_start(side, False, False, 0)
++        self.side, self.inner, self.narrow = side, inner, False
+ 
+         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+         right.set_hexpand(True)
+@@ -313,7 +315,7 @@ class Frame(Gtk.Overlay):
+         bar.pack_start(inside, True, True, 0)
+         bar.set_no_show_all(True)
+         inside.show()
+-        self.bar = bar
++        self.bar, self.inside = bar, inside
+         right.pack_end(bar, False, False, 0)
+         self.card.pack_start(right, True, True, 0)
+         self.add_overlay(self.card)
+@@ -327,6 +329,7 @@ class Frame(Gtk.Overlay):
+         self.right.set_margin_bottom(16)
+         self.add_overlay(self.right)
+         self.keyboard = None
++        self.corner_words = []
+         self.connect("size-allocate", self.on_size)
+         self.size = (0, 0)
+         self.keys = 0
+@@ -348,11 +351,47 @@ class Frame(Gtk.Overlay):
+             return
+         keys = self.keys
+         room = height - (keys + 60 if keys else 0)
++        self.set_narrow(width < NARROW)
++        if self.narrow:
++            self.card.set_size_request(width - 16, max(320, room - (8 if keys else 76)))
++            self.card.set_margin_bottom(keys + 60 if keys else 60)
++            return
+         w = max(640, min(CARD[0], width - 48))
+         h = max(420, min(CARD[1], room - (24 if keys else 150)))
+         self.card.set_size_request(w, h)
+         self.card.set_margin_bottom(keys + 60 if keys else 0)
+ 
++    def set_narrow(self, on):
++        """The page's title and words above the page instead of beside it, with
++        smaller margins and the corners' pictures without their words."""
++        if on == self.narrow:
++            return
++        self.narrow = on
++        self.card.set_orientation(Gtk.Orientation.VERTICAL if on else Gtk.Orientation.HORIZONTAL)
++        self.side.set_size_request(-1 if on else SIDE, -1)
++        self.inner.set_spacing(6 if on else 14)
++        for sides, small, normal in ((("start",), 20, 36), (("end",), 20, 32), (("top",), 14, 36), (("bottom",), 12, 32)):
++            for name in sides:
++                getattr(self.inner, "set_margin_" + name)(small if on else normal)
++        self.big.set_visible(not on)
++        self.big.set_no_show_all(on)
++        self.title.set_max_width_chars(-1 if on else 15)
++        self.text.set_max_width_chars(-1 if on else 30)
++        for name, small, normal in (("start", 20, 36), ("end", 20, 36), ("top", 14, 36), ("bottom", 10, 20)):
++            getattr(self.stack, "set_margin_" + name)(small if on else normal)
++        for name, small, normal in (("start", 12, 24), ("end", 12, 24)):
++            getattr(self.bar, "set_margin_" + name)(small if on else normal)
++        for name, small, normal in (("top", 10, 16), ("bottom", 10, 18)):
++            getattr(self.inside, "set_margin_" + name)(small if on else normal)
++        for button in (self.primary, self.skip, self.back):
++            ui_class = button.get_style_context()
++            (ui_class.add_class if on else ui_class.remove_class)("kx-narrow")
++        context = self.card.get_style_context()
++        (context.add_class if on else context.remove_class)("kx-narrow")
++        for words in self.corner_words:
++            words.set_no_show_all(on)
++            words.set_visible(not on)
++
+     def show_page(self, page, widget, animate=True):
+         if self.stack.get_child_by_name(page.id) is None:
+             widget.show_all()
+@@ -424,7 +463,9 @@ class Frame(Gtk.Overlay):
+         box = Gtk.Box(spacing=6)
+         box.pack_start(ui.add_class(icon(icon_names, 16), "kx-corner"), False, False, 0)
+         if words:
+-            box.pack_start(label(words, "kx-corner"), False, False, 0)
++            said = label(words, "kx-corner")
++            box.pack_start(said, False, False, 0)
++            self.corner_words.append(said)
+             button.get_accessible().set_name(words)
+         button.add(box)
+         button.set_focus_on_click(False)
+diff --git a/packages/kite-shell/usr/share/kite/shell/setup.css b/packages/kite-shell/usr/share/kite/shell/setup.css
+index 9d4ed59d..7f57b897 100644
+--- a/packages/kite-shell/usr/share/kite/shell/setup.css
++++ b/packages/kite-shell/usr/share/kite/shell/setup.css
+@@ -13,6 +13,10 @@
+ .kx-dot.on { background-color: @kite_accent; min-width: 22px; }
+ .kx-bar { border-top: 1px solid @kite_line; }
+ .kx-big-btn { min-width: 120px; min-height: 36px; }
++/* a phone's screen held upright: the left part on top (view.py, set_narrow) */
++.kx-narrow .kx-side { border-radius: 12px 12px 0 0; }
++.kx-narrow .kx-title { font-size: 20px; }
++.kx-big-btn.kx-narrow { min-width: 72px; }
+ .kx-corner { color: white; font-size: 13px; }
+ .kx-corner-btn { color: white; background: alpha(black, 0.52); border-radius: 6px; padding: 6px 10px;
+                  border: none; box-shadow: none; text-shadow: none; -gtk-icon-shadow: none; }
+-- 
+2.47.3
+

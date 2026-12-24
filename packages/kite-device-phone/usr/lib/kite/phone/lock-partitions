@@ -1,0 +1,31 @@
+#!/bin/sh
+# lock-partitions [NAME...]: the kernel refuses writes to every partition of the
+# phone's own storage but the one KiteOS runs from: EFS with the IMEI, the
+# modem's firmware, Android's system, the boot loader's parts. With NAMEs
+# (mmcblk0p3), only those. Cards and USB sticks are left alone.
+#
+# A second line of defence: nothing in KiteOS writes there anyway. The start-up
+# image does the same before it mounts anything; the udev rule
+# 60-kite-lock-partitions.rules when a partition appears or somebody has opened
+# one for writing. To write BOOT, a kernel update calls `blockdev --setrw` on it
+# itself and has it only until it closes it.
+# (Root can still write to the whole disk, /dev/mmcblk0: the kernel can only
+# lock that together with every partition.)
+set -eu
+SYS=${KITE_SYS:-/sys}
+root=${KITE_ROOT_DEVICE:-$(awk '$5 == "/" { d = $3 } END { print d }' /proc/self/mountinfo)}
+root=$(readlink -f "$SYS/dev/block/$root") || exit 0
+disk=${root%/*}
+# KiteOS is not on a partition of a disk (a test from a loop device): nothing to do
+[ -f "$root/partition" ] && [ -d "$disk" ] || exit 0
+if [ $# = 0 ]; then
+    for p in "$disk"/*/partition; do p=${p%/partition}; set -- "$@" "${p##*/}"; done
+fi
+rc=0
+for name in "$@"; do
+    [ -f "$disk/$name/partition" ] || continue          # of another disk
+    [ "$disk/$name" != "$root" ] || continue
+    [ "$(cat "$disk/$name/ro")" = 0 ] || continue
+    blockdev --setro "/dev/$name" || { echo "lock-partitions: $name could not be locked" >&2; rc=1; }
+done
+exit $rc
