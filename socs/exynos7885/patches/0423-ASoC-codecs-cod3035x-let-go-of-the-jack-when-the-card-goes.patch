@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] ASoC: codecs: cod3035x: let go of the jack when the card goes
+
+The interrupt and the three works of the headset detection report to the jack
+of the sound card. Nothing told the codec when that card was taken down, or
+failed to come up after its jack had been set: the next plug, or one of the
+works, then wrote to freed memory, and a card that tried again was refused
+with -EBUSY and stayed without detection.
+
+---
+diff --git a/sound/soc/codecs/cod3035x.c b/sound/soc/codecs/cod3035x.c
+index 30da62d..62b5761 100644
+--- a/sound/soc/codecs/cod3035x.c
++++ b/sound/soc/codecs/cod3035x.c
+@@ -3286,6 +3286,8 @@ static void cod3035x_component_remove(struct snd_soc_component *codec)
+ {
+ 	struct cod3035x_priv *cod3035x = snd_soc_component_get_drvdata(codec);
+ 
++	/* the jack belongs to the card, which goes away after this */
++	cod3035x_set_jack(codec, NULL, NULL);
+ 	cancel_work_sync(&cod3035x->adc_mute_work);
+ 	abox_enable_mclk(false);
+ }
