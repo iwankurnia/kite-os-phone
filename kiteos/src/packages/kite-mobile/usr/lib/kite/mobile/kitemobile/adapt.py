@@ -90,9 +90,10 @@ class _Bar(Gtk.Container):
         heights = [c.get_preferred_height()[1] for c in [*self.starts, *self.ends, self.title] if c is not None]
         return max([window.BAR, *heights]), max([window.BAR, *heights])
 
-    @staticmethod
-    def _wide(child):
-        return max(metrics.TARGET, child.get_preferred_width()[1])
+    def _wide(self, child):
+        """48 at least; 64 in the two corners."""
+        corner = child in self.starts[:1] or child in self.ends[:1]
+        return max(metrics.EDGE if corner else metrics.TARGET, child.get_preferred_width()[1])
 
     def _choose(self, width):
         """(shown at the start, shown at the end, left out)"""
@@ -169,6 +170,7 @@ class Header(Gtk.EventBox):
         column.pack_start(self.under, False, False, 0)
         self.own_title, self.page_words = title, None
         self.show_all()
+        self.bar.connect("size-allocate", lambda *_: GLib.idle_add(self._size_title))
 
     def pack_start(self, child, *_fill):
         self.bar.put(_touchable(child), False)
@@ -199,10 +201,15 @@ class Header(Gtk.EventBox):
         """The page on the screen has a title of its own (None: the app's)."""
         self.page_words = words
         self._show_words()
+        self._size_title()
 
-    def set_big(self, big):
+    def _size_title(self):
+        """30 on an app's first page, 20 beside a button that leads back."""
+        big = self.page_words is None and not any(c.get_visible() for c in self.bar.starts)
         ctx = self.title_label.get_style_context()
-        (ctx.remove_class if big else ctx.add_class)("km-small")
+        if big == ctx.has_class("km-small"):
+            (ctx.remove_class if big else ctx.add_class)("km-small")
+        return False
 
     def set_subtitle(self, text):
         self.subtitle_label.set_text(text or "")
@@ -263,11 +270,83 @@ def _press(button):
 
 def _touchable(widget):
     """A laptop's small header button at a finger's size, with a name."""
+    widget.set_valign(Gtk.Align.FILL)
     for button in _buttons_in(widget):
         add_class(button, "km-bar-button")
-        if not button.get_accessible().get_name() and button.get_tooltip_text():
-            widgets.set_name(button, button.get_tooltip_text().split(" (")[0])
+        button.set_valign(Gtk.Align.FILL)
     return widget
+
+
+class _Body(Gtk.Container):
+    """An app's content, never wider than the screen: what cannot be made that
+    narrow keeps its width and is moved sideways under the finger, as the wide
+    apps of other people (docs/design/screens/TooWide.dc.html)."""
+    __gtype_name__ = "KiteMobileBody"
+    child = None
+
+    def __init__(self):
+        super().__init__()
+        self.set_has_window(False)
+        self.offset = self.over = 0
+        drag = self.drag = Gtk.GestureDrag.new(self)
+        drag.set_touch_only(True)
+        drag.connect("drag-begin", lambda *_: setattr(self, "start", self.offset))
+        drag.connect("drag-update", self._moved)
+
+    def _moved(self, gesture, dx, dy):
+        if not self.over or max(abs(dx), abs(dy)) < metrics.SLOP:
+            return
+        if abs(dx) > abs(dy):
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            offset = int(max(0, min(self.over, self.start - dx)))
+            if offset != self.offset:
+                self.offset = offset
+                self.queue_allocate()
+
+    def do_add(self, child):
+        if self.child is not None:
+            self.remove(self.child)
+        self.child = child
+        child.set_parent(self)
+        self.queue_resize()
+
+    def do_remove(self, child):
+        if child is self.child:
+            self.child = None
+            child.unparent()
+
+    def do_forall(self, _internals, callback, *data):
+        if self.child is not None:
+            callback(self.child, *data)
+
+    def do_child_type(self):
+        return Gtk.Widget.__gtype__
+
+    def do_get_request_mode(self):
+        return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
+
+    def do_get_preferred_width(self):
+        wide = self.child.get_preferred_width() if self.child is not None else (0, 0)
+        return min(wide[0], 200), max(min(wide[0], 200), wide[1])
+
+    def do_get_preferred_height(self):
+        return self.child.get_preferred_height() if self.child is not None else (0, 0)
+
+    def do_get_preferred_height_for_width(self, width):
+        if self.child is None:
+            return 0, 0
+        return self.child.get_preferred_height_for_width(max(width, self.child.get_preferred_width()[0]))
+
+    def do_size_allocate(self, allocation):
+        self.set_allocation(allocation)
+        if self.child is None or not self.child.get_visible():
+            return
+        width = max(allocation.width, self.child.get_preferred_width()[0])
+        self.over = width - allocation.width
+        self.offset = min(self.offset, self.over)
+        rect = Gdk.Rectangle()
+        rect.x, rect.y, rect.width, rect.height = allocation.x - self.offset, allocation.y, width, allocation.height
+        self.child.size_allocate(rect)
 
 
 # --------------------------------------------------------------- window --
@@ -279,7 +358,7 @@ class Window(Gtk.ApplicationWindow):
     def __init__(self, title="", default_size=(900, 600), **kwargs):
         super().__init__(**kwargs)
         frame = window.Frame(self)
-        self._kite_body = Gtk.Box()
+        self._kite_body = _Body()
         self._kite_body.show()
         frame.base.pack_start(self._kite_body, True, True, 0)
         frame.base.connect("draw", self._kite_mica)
@@ -312,15 +391,14 @@ class Window(Gtk.ApplicationWindow):
 
     # -- one child, under the header
     def add(self, child):
-        self._kite_body.pack_start(child, True, True, 0)
+        self._kite_body.add(child)
 
     def remove(self, child):
         if child.get_parent() is self._kite_body:
             self._kite_body.remove(child)
 
     def get_child(self):
-        kids = self._kite_body.get_children()
-        return kids[0] if kids else None
+        return self._kite_body.child
 
     def set_titlebar(self, _bar):
         """There is one already."""
@@ -330,7 +408,8 @@ class Window(Gtk.ApplicationWindow):
         frame = self.kite_phone
         group = getattr(widget, "group", widget)
         if isinstance(group, _Group) and len(group.items) <= 5:
-            group.pill = frame.set_tabs(group.items, active=group.get_active_id(),
+            items = group.items if len(group.items) < 4 else [item[:2] for item in group.items]
+            group.pill = frame.set_tabs(items, active=group.get_active_id(),
                                         on_change=lambda item: group.buttons[item].set_active(True))
             self.header.set_custom_title(None)
             return
@@ -378,9 +457,14 @@ class SideLayout(Gtk.Stack):
         self.button = widgets.IconButton("go-previous-symbolic", "Back", self._back, edge=True)
         self.button.get_child().show()
         self.button.set_no_show_all(True)
-        self.slot = Gtk.Box()
-        self.slot.pack_start(side, True, True, 0)
+        self.slot = Gtk.Overlay()
+        self.slot.add(side)
         add_class(self.slot, "km-places")
+        fade = add_class(Gtk.Box(valign=Gtk.Align.END), "km-fade")
+        fade.set_size_request(-1, 18)
+        fade.show()
+        self.slot.add_overlay(fade)
+        self.slot.set_overlay_pass_through(fade, True)
         for child in (self.slot, page):
             child.show()
             self.add(child)
@@ -444,7 +528,6 @@ class SideLayout(Gtk.Stack):
     def _title(self, words):
         if isinstance(self.header, Header):
             self.header.set_page(words)
-            self.header.set_big(words is None and not self.as_tabs)
 
     def _picked(self, row):
         if not self.as_tabs and row.get_parent() is not None:
@@ -702,5 +785,11 @@ def install(ui):
         else:
             _own(popover)
     Gtk.Popover.popdown = popdown
+
+    def set_tooltip_text(widget, text, _own=Gtk.Widget.set_tooltip_text):
+        _own(widget, text)
+        if text and isinstance(widget, (Gtk.Button, Gtk.Scale, Gtk.Entry)) and not words_in(widget):
+            widgets.set_name(widget, text.split(" (")[0])       # without its key
+    Gtk.Widget.set_tooltip_text = set_tooltip_text
     from . import chooser
     chooser.install()

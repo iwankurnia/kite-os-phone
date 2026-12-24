@@ -1,0 +1,4 @@
+run = kite-settings
+variants = light dark
+step = tap Sound
+step = tap Back

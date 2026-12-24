@@ -1,0 +1,3 @@
+run = kite-files
+variants = light text160
+step = tap Home
