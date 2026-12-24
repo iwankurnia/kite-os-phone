@@ -69,7 +69,7 @@ jobs:
         run: |
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates curl \
-            mmdebstrap apt-utils gpg dpkg-dev e2fsprogs busybox-static cpio zstd xz-utils openssh-client kmod fdisk mount \
+            mmdebstrap apt-utils gpg gpg-agent dpkg-dev e2fsprogs busybox-static cpio zstd xz-utils openssh-client kmod fdisk mount \
             python3 procps qemu-system-arm qemu-system-gui- \
             python3-pil gcc make bc libc6-dev mkbootimg device-tree-compiler patch
       - uses: actions/checkout@v4
