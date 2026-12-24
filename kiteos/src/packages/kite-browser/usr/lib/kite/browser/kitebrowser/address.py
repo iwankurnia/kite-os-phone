@@ -211,7 +211,7 @@ def cleaned(url):
     """The address without what follows people from site to site, and without
     the stop in between; the same string when there is nothing to do."""
     for _ in range(3):
-        passed = _passed_on(url)
+        passed = passed_on(url)
         if not passed:
             break
         url = passed
@@ -228,7 +228,8 @@ def _is_tracking(name):
     return name in TRACKING or name.startswith(TRACKING_START)
 
 
-def _passed_on(url):
+def passed_on(url):
+    """Where a page that only passes a visitor on leads to, or None."""
     parts = split(url)
     if not parts or parts.scheme not in ("http", "https") or not parts.query:
         return None

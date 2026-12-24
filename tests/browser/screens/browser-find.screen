@@ -2,6 +2,7 @@ setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
 run = kite-browser https://kitefestival.test/
 settle = 2500
 variants = light dark
+allow = leaves at the right
 step = tap Menu
 step = wait 500
 step = tap Find in page

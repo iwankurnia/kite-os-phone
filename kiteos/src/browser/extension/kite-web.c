@@ -5,8 +5,7 @@
  *   from WebKit's own messages (there is no other way to count them);
  * - sends "Sec-GPC: 1" (do not sell or share my data) with every request;
  * - takes what follows people from site to site out of the addresses of pages
- *   (utm_..., fbclid) and skips pages that only pass a visitor on, before
- *   anything is asked for. Which names and which pages: address.py;
+ *   (utm_..., fbclid) before anything is asked for. Which names: address.py;
  * - gives the process a name the browser finds in /proc ("tab-" and a random
  *   number) and tells each page's view that name, to pause it and to
  *   read its memory. Inside its sandbox it does not know its own number.
@@ -26,11 +25,9 @@
 #define MOST_AT_ONCE 200
 #define WAIT_MS 400
 
-/* From the browser at start: names, beginnings of names, and pages that pass on. */
+/* From the browser at start: names, and beginnings of names. */
 static GHashTable *tracking;
 static char **tracking_starts;
-typedef struct { GRegex *host; char *path; char **names; } PassOn;
-static GPtrArray *pass_on;
 
 typedef struct {
     GPtrArray *blocked;
@@ -124,30 +121,6 @@ static char *without_tracking(const char *uri)
     return g_string_free(out, !changed);
 }
 
-static char *passed_on(const char *uri)
-{
-    g_autoptr(GUri) parts = g_uri_parse(uri, G_URI_FLAGS_ENCODED | G_URI_FLAGS_PARSE_RELAXED, NULL);
-    const char *host = parts ? g_uri_get_host(parts) : NULL, *path = parts ? g_uri_get_path(parts) : NULL;
-    if (!host || !g_uri_get_query(parts))
-        return NULL;
-    for (guint i = 0; i < pass_on->len; i++) {
-        PassOn *one = g_ptr_array_index(pass_on, i);
-        g_autoptr(GHashTable) fields = NULL;
-        if (!g_regex_match(one->host, host, 0, NULL) || (*one->path && strcmp(one->path, path)))
-            continue;
-        fields = g_uri_parse_params(g_uri_get_query(parts), -1, "&", G_URI_PARAMS_WWW_FORM, NULL);
-        for (char **name = one->names; fields && *name; name++) {
-            const char *to = g_hash_table_lookup(fields, *name);
-            g_autoptr(GUri) target = to ? g_uri_parse(to, G_URI_FLAGS_ENCODED | G_URI_FLAGS_PARSE_RELAXED, NULL) : NULL;
-            const char *scheme = target ? g_uri_get_scheme(target) : NULL;
-            if (scheme && (!strcmp(scheme, "https") || !strcmp(scheme, "http")) && g_uri_get_host(target) &&
-                strchr(g_uri_get_host(target), '.'))
-                return g_strdup(to);
-        }
-    }
-    return NULL;
-}
-
 static gboolean send_request(WebKitWebPage *page, WebKitURIRequest *request, WebKitURIResponse *redirected, gpointer data)
 {
     SoupMessageHeaders *headers = webkit_uri_request_get_http_headers(request);
@@ -157,11 +130,11 @@ static gboolean send_request(WebKitWebPage *page, WebKitURIRequest *request, Web
     if (headers)
         soup_message_headers_replace(headers, "Sec-GPC", "1");
     /* Only pages and frames: a picture's or a script's address is left as it is. */
-    if (pass_on && accept && g_str_has_prefix(accept, "text/html") && (!method || !strcmp(method, "GET"))) {
-        g_autofree char *to = passed_on(webkit_uri_request_get_uri(request));
-        g_autofree char *clean = without_tracking(to ? to : webkit_uri_request_get_uri(request));
-        if (clean || to)
-            webkit_uri_request_set_uri(request, clean ? clean : to);
+    if (tracking && accept && g_str_has_prefix(accept, "text/html") && (!method || !strcmp(method, "GET"))) {
+        /* Always within the same site: WebKit has already chosen this process for it. */
+        g_autofree char *clean = without_tracking(webkit_uri_request_get_uri(request));
+        if (clean)
+            webkit_uri_request_set_uri(request, clean);
     }
     return FALSE;   /* go on */
 }
@@ -202,30 +175,19 @@ static void page_created(WebKitWebExtension *extension, WebKitWebPage *page, gpo
 
 static void read_lists(GVariant *lists)
 {
-    g_autoptr(GVariantIter) names = NULL, starts = NULL, pages = NULL;
+    g_autoptr(GVariantIter) names = NULL, starts = NULL;
     GPtrArray *found = g_ptr_array_new();
-    const char *word, *path;
-    char **fields;
-    if (!lists || !g_variant_is_of_type(lists, G_VARIANT_TYPE("(asasa(ssas))")))
+    const char *word;
+    if (!lists || !g_variant_is_of_type(lists, G_VARIANT_TYPE("(asas)")))
         return;
     tracking = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-    pass_on = g_ptr_array_new();
-    g_variant_get(lists, "(asasa(ssas))", &names, &starts, &pages);
+    g_variant_get(lists, "(asas)", &names, &starts);
     while (g_variant_iter_next(names, "&s", &word))
         g_hash_table_add(tracking, g_strdup(word));
     while (g_variant_iter_next(starts, "&s", &word))
         g_ptr_array_add(found, g_strdup(word));
     g_ptr_array_add(found, NULL);
     tracking_starts = (char **)g_ptr_array_free(found, FALSE);
-    while (g_variant_iter_next(pages, "(&s&s^as)", &word, &path, &fields)) {
-        g_autofree char *whole = g_strdup_printf("^(?:%s)$", word);
-        PassOn *one = g_new0(PassOn, 1);
-        one->host = g_regex_new(whole, G_REGEX_CASELESS | G_REGEX_OPTIMIZE, 0, NULL);
-        one->path = g_strdup(path);
-        one->names = fields;
-        if (one->host)
-            g_ptr_array_add(pass_on, one);
-    }
 }
 
 G_MODULE_EXPORT void webkit_web_extension_initialize_with_user_data(WebKitWebExtension *extension, GVariant *lists);

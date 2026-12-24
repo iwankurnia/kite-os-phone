@@ -565,7 +565,7 @@ class Browse(Gtk.Overlay):
                                 "Check the address. If it is right, the site may be down for a while.", icon="globe-symbolic",
                                 button=("Try again", tab.reload))
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL)
-        box.set_margin_bottom(SMALL)
+        box.set_margin_bottom(GAP)
         if kind == "insecure":
             state = km.StateView("failed", "%s has no secure connection" % host,
                                  "Others on this network could read or change what you see and type there.",

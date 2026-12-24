@@ -82,9 +82,8 @@ class Engine:
         # Pages kept whole for "back" cost a page each: on a phone they are loaded again from the cache.
         context.set_cache_model(WebKit2.CacheModel.DOCUMENT_BROWSER)
         context.set_web_extensions_directory(os.path.join(LIB, "extension"))
-        context.set_web_extensions_initialization_user_data(GLib.Variant("(asasa(ssas))", (
-            sorted(address.TRACKING), list(address.TRACKING_START),
-            [(host, path, list(names)) for host, path, names in address.PASS_ON])))
+        context.set_web_extensions_initialization_user_data(GLib.Variant("(asas)", (
+            sorted(address.TRACKING), list(address.TRACKING_START))))
         languages = [n.split(".")[0].replace("_", "-") for n in GLib.get_language_names() if n != "C" and "." not in n]
         context.set_preferred_languages(languages[:1] or ["en"])            # one: a list tells people apart
         context.set_spell_checking_enabled(False)
@@ -702,6 +701,13 @@ class Tab:
                 self.asked_http = address.host_of(uri) if address.secure(uri) else None
             elif scheme == "https" and not action.is_redirect() and address.host_of(uri) != self.asked_http:
                 self.asked_http = None
+            straight = address.passed_on(uri) if action.is_user_gesture() else None
+            if straight:
+                # A page that only passes one on (l.facebook.com, google.com/url): straight to where it leads. Only
+                # after a tap: this loads into the whole tab, which a frame could not bring about without one either.
+                decision.ignore()
+                GLib.idle_add(lambda: view.load_uri(address.cleaned(straight)) and False)
+                return True
             policies = WebKit2.WebsitePolicies(
                 autoplay=WebKit2.AutoplayPolicy.ALLOW_WITHOUT_SOUND, custom_user_agent=DESKTOP if self.desktop else "")
             decision.use_with_policies(policies)

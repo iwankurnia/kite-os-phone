@@ -1,0 +1,21 @@
+name: Browser probe
+# One question to the engine, without the rest of the tests (tests/browser/probe).
+on:
+  push:
+    paths: ['tests/browser/probe/**', '.github/workflows/browser-probe.yml']
+concurrency:
+  group: browser-probe-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read}
+jobs:
+  probe:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0; sudo modprobe vkms
+          cp kiteos/src/live/config/hooks/normal/0600-kite-layout-themes.hook.chroot tests/mobile/themes.hook
+          docker build -q -t kite-mobile-ci tests/mobile && docker build -q -t browser tests/browser
+          mkdir -p out && chmod 777 out
+      - run: docker run --rm --privileged --shm-size=1g -v /dev/dri:/dev/dri -v "$PWD:/repo" -v "$PWD/out:/out" -w /repo browser python3 -u tests/browser/probe/processes.py /out
