@@ -48,6 +48,7 @@ with open("/tmp/meminfo", "w", encoding="ascii") as f:
 session = Session(env={"KITE_MEMINFO": "/tmp/meminfo"})
 subprocess.run("mkdir -p $HOME/.cache && cp -a /tmp/profile/.cache/. $HOME/.cache/", shell=True, env=session.env, check=True)
 session.settings("light", 1.0)
+session.env["GDK_DEBUG"] = "frames"
 app = session.app("kite-browser https://kitefestival.test/")
 app.quiet(2000)
 for name in ("harbour", "weather", "recipes"):
@@ -90,9 +91,17 @@ def work():
     return out
 
 
+def turns(pid):
+    """How often the main loop of PID went to sleep and was woken."""
+    with open("/proc/%d/status" % pid, encoding="utf-8") as f:
+        return sum(int(line.split()[1]) for line in f if line.startswith("voluntary"))
+
+
 time.sleep(5)
-first = work()
+first, woken, drawn = work(), turns(app.child.pid), session.log_text().count("frame")
 time.sleep(30)
+print("     in 30 s the browser (%d) was woken %d times and drew %d frames; the other app is %d" % (
+    app.child.pid, turns(app.child.pid) - woken, session.log_text().count("frame") - drawn, other.child.pid))
 spent = {k: v - first[k] for k, v in work().items() if k in first and v > first[k]}
 check("left, it does next to nothing in 30 s", sum(v for k, v in spent.items() if "python3" not in k) <= 60, spent)
 os.killpg(app.child.pid, signal.SIGTERM)
