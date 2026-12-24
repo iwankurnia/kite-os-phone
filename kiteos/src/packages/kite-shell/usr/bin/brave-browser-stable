@@ -37,5 +37,9 @@ if [ -n "$files" ]; then
         }' $files)
 fi
 
+# On a phone the Brave that runs may be paused: a second start hands its page
+# over to it and would wait 20 seconds, then call it hung and end it.
+if [ -x /usr/bin/kite-life ]; then /usr/bin/kite-life wake brave-browser; fi
+
 # shellcheck disable=SC2086  # one flag per word, by design
 exec "$launcher" $flags "$@"

@@ -1,0 +1,86 @@
+name: Background apps
+# kitelife: pausing apps, check-ins, sleep, memory (docs/BACKGROUND.md). The rules
+# and parts first, then all of it in a virtual machine with Debian's own systemd,
+# kernel, Wayfire and PipeWire, and a clock chip that wakes it from sleep.
+on:
+  push:
+    paths: ['kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitelife/**', 'kiteos/src/packages/kite-mobile/usr/lib/systemd/**',
+            'kiteos/src/packages/kite-mobile/usr/bin/kite-life', 'kiteos/src/packages/kite-shell/usr/lib/kite/shell/kite-powerd',
+            'kiteos/src/packages/kite-shell/usr/lib/kite/shell/kiteshell/p*.py', 'kiteos/src/packages/kite-shell/usr/lib/kite/shell/kiteshell/appscope.py',
+            'kiteos/src/compositor/kite-wayfire/**', 'kiteos/src/tests/life/**', '.github/workflows/life.yml']
+  workflow_dispatch:
+    inputs:
+      only: {description: 'Tests in the machine, by name with commas (all when empty)'}
+concurrency:
+  group: life-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read}
+jobs:
+  parts:
+    runs-on: ubuntu-24.04
+    container: {image: 'debian:trixie'}
+    timeout-minutes: 20
+    steps:
+      - name: Tools
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git ca-certificates python3 python3-gi python3-pytest python3-pyflakes \
+            dbus-daemon procps shellcheck bash
+      - uses: actions/checkout@v4
+      - name: Checks
+        run: |
+          cd kiteos/src
+          python3 -m pyflakes packages/kite-mobile/usr/lib/kite/mobile/kitelife tests/life packages/kite-shell/usr/lib/kite/shell/kiteshell/powerd.py
+          shellcheck packages/kite-mobile/usr/bin/kite-life packages/kite-mobile/DEBIAN/postinst tests/life/vm/*.sh tests/life/vm/kite-lock
+      - name: Rules and parts
+        run: cd kiteos/src && python3 -m unittest discover -v -s tests/life
+      - name: What the laptop's KiteOS has of it still passes
+        run: |
+          cd kiteos/src
+          python3 -m pytest -q -p no:cacheprovider tests/shell/test_appscope.py tests/shell/test_powerpolicy.py tests/shell/test_keepalive.py \
+            tests/shell/test_checkin.py tests/shell/test_powerd_bus.py tests/shell/test_powerd_session.py tests/shell/test_lock_idle.py \
+            tests/shell/test_compositor_hang.py tests/shell/test_compositor_plugin.py tests/shell/test_recovery.py
+
+  plugins:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: out/*.deb
+          key: life-plugins-${{ hashFiles('kiteos/src/compositor/**', 'kiteos/src/scripts/build-compositor.sh') }}
+      - name: The compositor's plug-ins
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p out
+          docker run --rm -v "$PWD:/src" debian:trixie bash /src/kiteos/src/scripts/build-compositor.sh /src/out
+          sudo chown -R "$USER" out
+      - uses: actions/upload-artifact@v4
+        with: {name: plugins, path: out/*.deb, retention-days: 1}
+
+  machine:
+    needs: [parts, plugins]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: plugins, path: plugins}
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends mmdebstrap debian-archive-keyring qemu-system-x86 qemu-system-modules-opengl ipxe-qemu seabios
+          sudo chmod 666 /dev/kvm
+      - uses: actions/cache@v4
+        with:
+          path: rootfs.tar
+          key: life-rootfs-${{ hashFiles('kiteos/src/tests/life/vm/prepare.sh') }}
+      - name: Prepare
+        run: |
+          sudo kiteos/src/tests/life/vm/prepare.sh "$PWD/rootfs.tar" plugins/*.deb "$PWD/vm"
+          sudo chown -R "$USER" vm rootfs.tar
+      - name: Test
+        env: {ONLY: '${{ inputs.only }}'}
+        run: kiteos/src/tests/life/vm/run.py vm ${ONLY:+life="$ONLY"}

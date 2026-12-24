@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-rest">
+		<_short>KiteOS paused apps</_short>
+		<_long>For phones, where apps off the screen are paused: lets an app go on when its window gets the keyboard or somebody pastes what it copied, keeps messages for it, and tells kite-powerd whether the screen is on (kite-rest/watch, over IPC).</_long>
+		<category>Utility</category>
+	</plugin>
+</wayfire>

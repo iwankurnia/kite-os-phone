@@ -286,6 +286,7 @@ class Daemon:
         self.delay_backstop = 0
         self.sleep_gen = 0
         self.lock_waiters = []
+        self.locked_at = 0.0
         self.pending_watch = None
         self.stopping = False
         self.dimmer = Dimmer()
@@ -297,11 +298,38 @@ class Daemon:
         self.session_path = None
         self.machine = None
         self.block_weak = True
+        self.life = None                # on a phone: apps and sleep (kite-mobile's kitelife)
 
     # ------------------------------------------------------------ start --
     def plan(self):
         conf = idlepolicy.settings()
-        return powerpolicy.make_plan(conf, self.power_state, self.live, self.screen_default())
+        plan = powerpolicy.make_plan(conf, self.power_state, self.live, self.screen_default())
+        if self.life is not None:       # a phone sleeps when its screen is off, not after a time of idleness
+            plan.sleep_battery = plan.sleep_plugged = 0
+        return plan
+
+    def attach_life(self):
+        """A phone (kite-mobile is installed): apps off the screen pause, and the
+        phone sleeps (kitelife, docs/BACKGROUND.md there). In this process: it
+        needs the holds, the power mode and logind's sleep that are here, and
+        one daemon costs half of two."""
+        folder = os.environ.get("KITE_MOBILE", "/usr/lib/kite/mobile")
+        if self.live or not os.path.isdir(os.path.join(folder, "kitelife")):
+            return
+        try:
+            if folder not in sys.path:
+                sys.path.append(folder)
+            from kitelife import service
+            self.life = service.attach(self)
+        except Exception as e:                  # the lock and the dim must work without it
+            log("apps are not paused: %r" % e)
+            try:
+                from kitelife import cgroups
+                cgroups.thaw_all()
+            except Exception as again:
+                log("apps are not let go: %r" % again)
+        if self.life is not None:
+            self.feed(self.machine.set_plan(self.plan(), self.clock()))
 
     @staticmethod
     def screen_default():
@@ -378,8 +406,7 @@ class Daemon:
             self.watch_upower()
         self.watch_files()
         Gio.bus_watch_name_on_connection(self.session, LOCK_NAME, Gio.BusNameWatcherFlags.NONE,
-                                         lambda *_a: self.feed(self.machine.set_locked(True, self.clock()),
-                                                               lock_changed=True),
+                                         lambda *_a: self.feed(self.now_locked(), lock_changed=True),
                                          lambda *_a: self.feed(self.machine.set_locked(False, self.clock()),
                                                                lock_changed=True))
         # The timeline always starts at "active" (an idle stretch is never
@@ -393,7 +420,12 @@ class Daemon:
                                                    | GLib.IOCondition.ERR, self.on_wayland)
         log("running: %s%s" % (self.describe(plan), ", live session" if self.live else ""))
         self.feed(self.machine.start(self.clock()))
+        self.attach_life()
         return None
+
+    def now_locked(self):
+        self.locked_at = self.clock()
+        return self.machine.set_locked(True, self.locked_at)
 
     def on_name_lost(self, *_args):
         log("another kite-powerd took over (a new session): ending")
@@ -533,6 +565,8 @@ class Daemon:
 
     def on_prepare_sleep(self, _bus, _sender, _path, _iface, _signal, params, *_data):
         going = params.unpack()[0]
+        if self.life is not None:
+            self.life.sleeper.prepare_sleep(going)
         self.feed(self.machine.prepare_sleep(going, self.clock()))
         if not going and self.scheduler is not None:
             self.scheduler.check()                   # wake times that passed while asleep
@@ -544,6 +578,9 @@ class Daemon:
         again on waking: the release is tied to this sleep and this fd."""
         self.sleep_gen += 1
         gen, fd = self.sleep_gen, self.delay_fd
+        if self.life is not None and self.lock_drawn():
+            self.release_delay(gen, fd)         # a phone sleeps dozens of times under one lock screen
+            return
         if fd < 0:
             self.lock("before sleep")
             return
@@ -572,6 +609,10 @@ class Daemon:
             return
         self.delay_backstop = GLib.timeout_add(limit, backstop)
 
+    def lock_drawn(self):
+        """The lock screen has been up long enough to be on the screen."""
+        return self.machine.locked and self.lock_pid is None and self.clock() - self.locked_at > 3
+
     def watch_upower(self):
         Gio.DBusProxy.new(self.system, Gio.DBusProxyFlags.DO_NOT_AUTO_START, None, UPOWER[0], UPOWER[1], UPOWER[2],
                           None, self.on_upower)
@@ -596,6 +637,9 @@ class Daemon:
             self.feed(self.machine.set_battery(battery.unpack(), now, first=first))
             if was != self.machine.on_battery:
                 self.changed("OnBattery")
+                if self.life is not None:
+                    self.life.booked()
+                    self.life.sleeper.look()
         if lid is not None:
             self.feed(self.machine.set_lid(lid.unpack(), now))
 
@@ -625,6 +669,8 @@ class Daemon:
     def reload(self):
         self.reload_due = 0
         self.power_state = idlepolicy.read_power_state()
+        if self.life is not None:
+            self.life.sleeper.settings_changed()        # Battery saver spaces the check-ins out
         plan = self.plan()
         if plan.screen_default is not None:
             self.machine.dpms_applied = plan.screen_default     # Settings may have written it already
@@ -884,6 +930,8 @@ class Daemon:
         self.feed(self.machine.set_holds(self.registry.screen_on(), self.registry.stay_awake(), self.clock()))
         self.changed("Holders")
         self.save_holds()
+        if self.life is not None:
+            self.life.holds_changed()
 
     # ------------------------------------------- carried over a restart --
     @staticmethod
@@ -1197,6 +1245,8 @@ class Daemon:
             self.loop.quit()
 
     def stop(self):
+        if self.life is not None:
+            self.life.stop()
         if self.exit_status == GONE:
             # A clean end (signed out, stopped): nothing to carry over. Kept
             # for a restart after status 1 (HOLDS_MAX_AGE bounds it), and when

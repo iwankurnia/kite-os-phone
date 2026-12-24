@@ -1,0 +1,93 @@
+#!/usr/bin/python3
+"""An app to pause: a window with the app id NAME that writes a number to
+/tmp/life/NAME every 50 ms, so that anyone can see whether it runs.
+
+    app.py NAME [--bus org.x.Name] [--lock FILE] [--memory MB] [--child] [--term] [--quit-slowly]
+
+Keys: c copies "from NAME", v writes what is on the clipboard to /tmp/life/NAME.paste."""
+import argparse
+import fcntl
+import os
+import signal
+import subprocess
+import sys
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+
+parser = argparse.ArgumentParser()
+parser.add_argument("name")
+parser.add_argument("--bus")
+parser.add_argument("--lock")
+parser.add_argument("--memory", type=int, default=0)
+parser.add_argument("--child", action="store_true")
+args = parser.parse_args()
+os.makedirs("/tmp/life", exist_ok=True)
+GLib.set_prgname(args.name)
+count = [0]
+
+
+def tick():
+    count[0] += 1
+    with open("/tmp/life/%s.new" % args.name, "w") as f:
+        f.write("%d" % count[0])
+    os.replace("/tmp/life/%s.new" % args.name, "/tmp/life/" + args.name)
+    return True
+
+
+def told(signum, _frame):
+    with open("/tmp/life/%s.end" % args.name, "w") as f:
+        f.write("%d" % signum)
+    sys.exit(0)
+
+
+signal.signal(signal.SIGTERM, told)
+window = Gtk.Window(title=args.name)
+window.set_default_size(300, 200)
+window.add(Gtk.Entry())
+window.connect("destroy", lambda *_a: (open("/tmp/life/%s.closed" % args.name, "w").close(), Gtk.main_quit()))
+clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+
+
+def key(_window, event):
+    if event.keyval == Gdk.KEY_c:
+        clipboard.set_text("from " + args.name, -1)
+        return True
+    if event.keyval == Gdk.KEY_v:
+        def got(_clipboard, text):
+            with open("/tmp/life/%s.paste" % args.name, "w") as f:
+                f.write(text or "")
+        clipboard.request_text(got)
+        return True
+    return False
+
+
+window.connect("key-press-event", key)
+window.show_all()
+GLib.timeout_add(50, tick)
+# GLib looks at signals only between two rounds of its loop
+GLib.timeout_add(200, lambda: True)
+
+if args.lock:
+    held = open(args.lock, "w")
+    fcntl.lockf(held, fcntl.LOCK_EX)
+if args.child:
+    # like a browser: pages in processes of their own, the first to go
+    pages = [subprocess.Popen(["/usr/bin/python3", "-c", "import time; time.sleep(9999)"]) for _ in range(2)]
+    with open("/tmp/life/%s.pages" % args.name, "w") as f:
+        f.write(" ".join(str(p.pid) for p in pages))
+if args.memory:
+    block = bytearray(os.urandom(1 << 20) * args.memory)
+if args.bus:
+    XML = '<node><interface name="org.x.Test"><method name="Count"><arg type="i" direction="out"/></method></interface></node>'
+
+    def call(_bus, _sender, _path, _interface, _method, _params, invocation):
+        invocation.return_value(GLib.Variant("(i)", (count[0],)))
+
+    def ready(bus, _name):
+        bus.register_object("/x", Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], call, None, None)
+    Gio.bus_own_name(Gio.BusType.SESSION, args.bus, Gio.BusNameOwnerFlags.NONE, ready, None, None)
+Gtk.main()

@@ -1,5 +1,5 @@
 project('kite-wayfire', 'c', 'cpp',
-    version: '0.5.42',
+    version: '0.5.43',
     license: 'MIT',
     meson_version: '>=0.60.0',
     default_options: ['c_std=gnu11', 'cpp_std=c++17', 'warning_level=2', 'buildtype=release'])
@@ -175,8 +175,9 @@ if json.found()
     # shell, and the screen off on request (the shell asks over IPC).
     # kite-cover: a picture over the screen while what is behind it is made
     # ready: signing in and out, locking and unlocking (asked over IPC).
+    # kite-rest: what apps that a phone pauses need (kite-mobile).
     foreach name : ['kite-switcher', 'kite-peek', 'kite-keyboard', 'kite-a11y-keys', 'kite-edge', 'kite-rotate',
-                    'kite-power-key', 'kite-overview', 'kite-cover']
+                    'kite-power-key', 'kite-overview', 'kite-cover', 'kite-rest']
         shared_module(name, 'src/' + name + '.cpp',
             dependencies: preview_deps,
             cpp_args: preview_args,
@@ -229,6 +230,11 @@ test('pen-rules', pen_rules)
 cover_state = executable('cover-state', 'tests/cover-state.cpp',
     include_directories: include_directories('src'))
 test('cover-state', cover_state)
+
+# Which control group an app is in (kite-rest, kite-hang; meson test).
+thaw = executable('thaw', 'tests/thaw.cpp',
+    include_directories: include_directories('src'))
+test('thaw', thaw)
 
 # kite-splash: the picture on the screen while no compositor runs, between the
 # login screen and the desktop (started by kite-greeter and kite-greeter-cage).
