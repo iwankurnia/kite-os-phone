@@ -239,6 +239,17 @@ static void ssp2_on_callstack(void *ctx, const u8 *stack, unsigned int words)
 	/* little endian words; %ph prints 64 bytes at most, the top of it is enough */
 	dev_warn_ratelimited(hub->dev, "the hub has crashed (firmware %u): %*ph\n",
 			     hub->version, (int)min(4 * words, 64U), stack);
+	/*
+	 * Normally it restarts now and says so. If it does not, nobody would
+	 * notice before the next command, and "near" would stay near until then:
+	 * so send it one that changes nothing. No answer means a reset.
+	 */
+	scoped_guard(spinlock_irqsave, &hub->state_lock) {
+		if (hub->state != SSP2_RUNNING || hub->stopping)
+			return;
+		hub->need_resume = true;
+	}
+	queue_work(system_freezable_wq, &hub->work);
 }
 
 static const struct ssp2_sink ssp2_sink = {

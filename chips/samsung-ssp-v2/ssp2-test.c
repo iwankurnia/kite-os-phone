@@ -832,10 +832,13 @@ static void hub_sleep(struct kunit *test)
 	m->near = true;
 	EVENTUALLY(test, sim_switch(m), 500);
 
-	/* asleep while it is being reset, and that does not go well */
+	/*
+	 * It crashes and does not come back, which has to be noticed although
+	 * nobody asks it for anything. Then asleep while it is being reset
+	 */
 	m->no_start = true;
 	m->crash = true;
-	EVENTUALLY(test, READ_ONCE(m->hub.state) == SSP2_BOOTING, 1000);
+	EVENTUALLY(test, READ_ONCE(m->hub.state) == SSP2_BOOTING, 4000);
 	KUNIT_EXPECT_FALSE(test, ssp2_suspend(&m->hub, false));
 	KUNIT_EXPECT_EQ(test, m->line_reset, 0);
 	KUNIT_EXPECT_EQ(test, m->hub.state, SSP2_PARKED);

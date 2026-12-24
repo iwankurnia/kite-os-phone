@@ -87,7 +87,7 @@ It has never been run. Do not try it on a hub that works: the driver would refus
 ## Proven, and not
 **By tests** (workflow "Sensor hub": user-mode Linux with KASAN and lockdep, 17 tests): the parser with good, bad and random
 frames; on and off, rates, two readers at once; proximity; sleep with a hub that answers, is silent or is being reset;
-crash, crash loop, nonsense, a hub that never answers, one dead sensor; all of it at once.
+crash, a crash without a restart, crash loop, nonsense, a hub that never answers, one dead sensor; all of it at once.
 
 **By compiling only:** SPI and GPIO wiring, the interrupt, the flash path.
 
