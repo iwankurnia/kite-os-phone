@@ -56,6 +56,7 @@ def page(host, path, headers):
                  "<img src='https://pagead2.googlesyndication.com/pagead/x.gif'><script src='https://www.google-analytics.com/analytics.js'></script>"
                  "<ins class='adsbygoogle' data-ad-client='x' id=ad style='display:block;height:90px'>ad</ins><p id=text>Words</p>"
                  "<iframe src='https://other.test/set-cookie' style='width:50px;height:50px'></iframe>"
+                 "<img id=slot alt='Slot777 bonus' width=9 height=9><img id=kite alt='A kite' width=9 height=9>"
                  "<a id=out href='https://other.test/landed?utm_source=x&fbclid=1&keep=1'>out</a>"
                  "<a id=pass href='https://l.facebook.com/l.php?u=https%3A%2F%2Fother.test%2Fpassed%3Fa%3D1&h=x'>pass</a>")
     if host == "form.test":
@@ -252,6 +253,8 @@ def inside():
     check("advertisers and trackers are not asked", not ads, ads)
     check("what was blocked is counted", news.blocked_count >= 3, news.blocked_count, news.blocked)
     check("the empty place is hidden", js(news, "getComputedStyle(document.getElementById('ad')).display") == "none")
+    check("a picture is hidden by its words, another is not", js(news, "[...document.querySelectorAll('#slot,#kite')].map(e=>getComputedStyle(e).display).join()")
+          in ("none,inline", "none,block"), js(news, "[...document.querySelectorAll('#slot,#kite')].map(e=>getComputedStyle(e).display).join()"))
     check("the page itself stays", js(news, "getComputedStyle(document.getElementById('text')).display") == "block")
     rows = requests("news.test")
     check("Sec-GPC is sent", all(r["gpc"] == "1" for r in rows if r["path"] == "/"), rows[:1])

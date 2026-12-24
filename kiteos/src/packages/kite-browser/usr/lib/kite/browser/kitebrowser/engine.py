@@ -272,6 +272,7 @@ class Tab:
         self.process = None                                 # the name of its process, from the part inside it
         self.trouble = None                                 # ("offline"|"failed"|"certificate"|"insecure"|"stopped", facts)
         self.blocked, self.blocked_count = [], 0
+        self.links = None                                   # links.js, while it is in this tab's pages
         self.desktop = False
         self.shields = True
         self.secure = None                                  # True, False, None (nothing loaded)
@@ -416,7 +417,7 @@ class Tab:
         self.on("changed")
 
     def _end(self):
-        view, self.view, self.content, self.ime = self.view, None, None, None
+        view, self.view, self.content, self.ime, self.links = self.view, None, None, None, None
         self.wake()
         self.pid, self.mb, self.loading, self.process, self.there = None, 0, False, None, ""
         self.progress = 0.0
@@ -556,6 +557,11 @@ class Tab:
             for one in wanted:
                 self.content.add_filter(one)
             self.content.kite_filters = [id(f) for f in wanted]
+            if self.links is not None:
+                self.content.remove_script(self.links)
+            self.links = self.engine.filters.links if self.shields else None
+            if self.links is not None:
+                self.content.add_script(self.links)
 
     def set_shields(self, on):
         self.keep("shields", None if on else False)

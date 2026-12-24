@@ -19,7 +19,7 @@ jobs:
         run: |
           shellcheck kiteos/src/scripts/build-browser.sh kiteos/src/scripts/fetch-browser-lists.sh tests/browser/screens.sh
           python3 tests/browser/test_address.py
-          node --check kiteos/src/packages/kite-browser/usr/share/kite/browser/page.js
+          for f in page reader links; do node --check kiteos/src/packages/kite-browser/usr/share/kite/browser/$f.js; done
       - name: Machine
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0

@@ -3,7 +3,8 @@
 //!     kite-browser-filters OUT_DIR LIST...
 //!
 //! writes OUT_DIR/network.json (what is not loaded), OUT_DIR/hide.json (what is
-//! not shown) and OUT_DIR/counts.json. Brave's adblock-rust reads the lists and
+//! not shown), OUT_DIR/links.json (links and pictures not shown, by their words)
+//! and OUT_DIR/counts.json. Brave's adblock-rust reads the lists and
 //! translates single rules; three things it leaves open are done here:
 //!
 //! * "||t.co^" must not match t.com: the end of a host name is made explicit;
@@ -105,9 +106,8 @@ fn hiding_exception(line: &str) -> Option<(String, bool)> {
         .then(|| (format!("*{}", host.to_lowercase()), all))
 }
 
-/// "[href^=...]" is asked of every element of every page, "a[href^=...]" of links only, and only links have one that
-/// matters; "[title^=...]" stands on links and pictures. ABPindo has 2,900 of these: measured in WebKit, a page of
-/// 17,000 elements took 1.6 s with them as they are and 0.2 s without (tests/browser/probe/hiding.py).
+/// "[href$=...]" is asked of every element of every page, "a[href$=...]" of links only, and only links have one that
+/// matters; "[title...]" stands on links and pictures.
 fn cheap(selector: &str) -> Vec<String> {
     if selector.starts_with("[href") {
         vec![format!("a{selector}")]
@@ -116,6 +116,45 @@ fn cheap(selector: &str) -> Vec<String> {
     } else {
         vec![selector.to_owned()]
     }
+}
+
+/// `a[href^="https://x/"]`, `img[alt^="Slot777" i]`, with nothing else: (attribute, whole or beginning, words). The
+/// engine asks each link about every one of them; ABPindo has 3,900, a quarter of a millisecond a link on the test
+/// machine and a second for a page of links on the phone. links.js looks them up in a sorted list for next to
+/// nothing. Upper and lower case count as the same there: a little more is hidden, never something else.
+fn mark(selector: &str) -> Option<(&'static str, bool, String)> {
+    let inner = selector.strip_prefix('a').or(selector.strip_prefix("img"))?.strip_prefix('[')?.strip_suffix(']')?;
+    let inner = inner.strip_suffix(" i").unwrap_or(inner);
+    let attribute = ["href", "title", "alt"].into_iter().find(|a| inner.starts_with(a))?;
+    let rest = &inner[attribute.len()..];
+    let whole = !rest.starts_with('^');
+    let words = rest.trim_start_matches('^').strip_prefix("=\"")?.strip_suffix('"')?;
+    (words.len() >= 4 && words.is_ascii() && !words.contains(['"', '\\', '[', ']'])).then(|| (attribute, whole, words.to_lowercase()))
+}
+
+/// Taken out of the general rules without exceptions; beginnings that another one already covers are left out.
+fn marks(rules: &mut Rules) -> serde_json::Value {
+    let mut found: BTreeMap<&str, (BTreeSet<String>, BTreeSet<String>)> = BTreeMap::new();
+    rules.hide.retain(|selector, hide| {
+        if !hide.everywhere || !hide.not_on.is_empty() {
+            return true;
+        }
+        let Some((attribute, whole, words)) = mark(selector) else { return true };
+        let entry = found.entry(attribute).or_default();
+        if whole { &mut entry.0 } else { &mut entry.1 }.insert(words);
+        false
+    });
+    let mut out = serde_json::Map::new();
+    for (attribute, (whole, starts)) in found {
+        let mut kept: Vec<String> = vec![];
+        for start in starts {
+            if !kept.last().is_some_and(|k| start.starts_with(k.as_str())) {
+                kept.push(start);
+            }
+        }
+        out.insert(attribute.to_owned(), serde_json::json!({"whole": whole, "starts": kept}));
+    }
+    out.into()
 }
 
 fn read(line: &str, rules: &mut Rules) {
@@ -249,17 +288,19 @@ fn main() -> ExitCode {
             }
         }
     }
+    let links = marks(&mut rules);
     let hide = hiding(&rules);
     let block = network(&mut rules);
     if block.len() > MOST_RULES || hide.len() > MOST_RULES {
         eprintln!("too many rules for WebKit: {} and {}", block.len(), hide.len());
         return ExitCode::FAILURE;
     }
-    let counts = serde_json::json!({"network": block.len(), "hide": hide.len(), "selectors": rules.hide.len(), "skipped": rules.skipped});
+    let counts = serde_json::json!({"network": block.len(), "hide": hide.len(), "selectors": rules.hide.len(), "links": links.as_object().map_or(0, |o| o.values().map(|l| l["whole"].as_array().map_or(0, Vec::len) + l["starts"].as_array().map_or(0, Vec::len)).sum::<usize>()), "skipped": rules.skipped});
     let write = |name: &str, text: String| std::fs::write(format!("{folder}/{name}"), text);
     let done = std::fs::create_dir_all(&folder)
         .and_then(|()| write("network.json", serde_json::to_string(&block).unwrap_or_default()))
         .and_then(|()| write("hide.json", serde_json::to_string(&hide).unwrap_or_default()))
+        .and_then(|()| write("links.json", links.to_string()))
         .and_then(|()| write("counts.json", counts.to_string()));
     if let Err(why) = done {
         eprintln!("{folder}: {why}");
@@ -311,6 +352,22 @@ mod tests {
         let all = serde_json::to_string(&hide).unwrap();
         assert!(all.contains(r#"a[href$=\"/x\" i]"#) && all.contains("shop.example") && !all.contains(r#""[href"#), "{all}");
         assert!(all.contains(r#"img[title"#) && all.contains(r#"a[title"#), "{all}");
+    }
+
+    #[test]
+    fn words_on_links_and_pictures_go_into_a_list() {
+        let mut rules = Rules::default();
+        for line in [r#"##[href^="https://slot.example/a"]"#, r#"##[href^="https://slot.example/"]"#, r#"##img[alt^="Slot777" i]"#,
+                     r#"##a[title="Slot Gacor" i]"#, r#"shop.example##[href^="https://only.example/"]"#, r#"##a[href^="https://x.example/"] > img"#,
+                     r#"##[href^="https://not.example/"]"#, r#"shop.example#@#[href^="https://not.example/"]"#] {
+            read(line, &mut rules);
+        }
+        let links = marks(&mut rules);
+        assert_eq!(links["href"]["starts"], serde_json::json!(["https://slot.example/"]));
+        assert_eq!(links["alt"]["starts"], serde_json::json!(["slot777"]));
+        assert_eq!(links["title"]["whole"], serde_json::json!(["slot gacor"]));
+        let hide = serde_json::to_string(&hiding(&rules)).unwrap();
+        assert!(hide.contains("only.example") && hide.contains("not.example") && hide.contains("> img") && !hide.contains("slot"), "{hide}");
     }
 
     #[test]

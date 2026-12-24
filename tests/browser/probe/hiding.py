@@ -50,7 +50,7 @@ def main():
         save(name, [{"trigger": {"url-filter": ".*"}, "action": {"type": "css-display-none", "selector": ",".join(found[n:n + 100])}} for n in range(0, len(found), 100)])
     subprocess.run("chmod -R a+rX /tmp/rules", shell=True, check=True)
     screen = wayfire.Wayfire(sys.argv[1] + "/wayfire.log")
-    for variant in ("none", "network,hide", "network,hide many links", "none many links"):
+    for variant in ("none", "network,hide", "network,hide,links", "network,hide,links many links", "none many links"):
         subprocess.run(wayfire.USER + ["dbus-run-session", "--", sys.executable, __file__, "--inside", variant],
                        env=wayfire.env(WAYLAND_DISPLAY=screen.display), timeout=200, check=False)
 
@@ -75,7 +75,11 @@ def inside(variant):
     many = variant.endswith(" many links")
     variant = variant.removesuffix(" many links")
     if variant != "none":
-        for name in variant.split(","):
+        if "links" in variant:
+            with open("/tmp/rules/links.json", encoding="utf-8") as f, open(PACKAGE + "/share/kite/browser/links.js", encoding="utf-8") as g:
+                content.add_script(WebKit2.UserScript.new_for_world(g.read().replace("LISTS);", f.read() + ");"), WebKit2.UserContentInjectedFrames.ALL_FRAMES,
+                                                                    WebKit2.UserScriptInjectionTime.START, "kite", None, None))
+        for name in variant.removesuffix(",links").split(","):
             made = []
             store.save_from_file(name, Gio.File.new_for_path("/tmp/rules/%s.json" % name), None, lambda s, r: made.append(s.save_from_file_finish(r)))
             until(lambda: made)
@@ -96,6 +100,8 @@ def inside(variant):
         view.evaluate_javascript("document.body.offsetHeight+''", -1, None, None, None, lambda v, r: painted.append(1))
         until(lambda: painted)
         times.append(round((time.monotonic() - began) * 1000))
+        if n == 3:
+            until(lambda: False, 1)
         view.disconnect(handler)
         until(lambda: False, 0.5)
     pids = [p for p in memory._children(os.getpid()) if "WebKitWebProces" in open("/proc/%d/comm" % p, encoding="utf-8").read()]

@@ -79,6 +79,7 @@ class Filters:
         os.makedirs(os.path.join(folder, "lists"), mode=0o700, exist_ok=True)
         self.store = WebKit2.UserContentFilterStore.new(os.path.join(folder, "compiled"))
         self.main, self.https, self.counts = [], None, {}
+        self.links = None                               # the script that hides links by their words (links.js)
         self.allowed = set()
         self.on_change = lambda: None
         self.building = False
@@ -132,6 +133,7 @@ class Filters:
                 good = all(found)
                 if good:
                     self.main = found
+                    self.links = self._script()
                     self.on_change()
                 done(good)
         for name in names:
@@ -208,7 +210,9 @@ class Filters:
                     return self.store.save_from_file(names[1], Gio.File.new_for_path(os.path.join(out, "hide.json")), None, compiled)
                 old = [n for n in self._state().get("compiled") or [] if n not in names]
                 self._state({"compiled": names, "lists": mark, "counts": counts, "at": time.time()})
+                os.replace(os.path.join(out, "links.json"), os.path.join(self.folder, "links.json"))
                 self.main, self.counts, self.building, self.problem = made, counts, False, None
+                self.links = self._script()
                 for name in ("network.json", "hide.json", "counts.json"):
                     os.unlink(os.path.join(out, name))
                 self.on_change()
@@ -222,6 +226,17 @@ class Filters:
                                Gio.SubprocessFlags.STDOUT_PIPE).communicate_utf8_async(None, None, converted)
         except GLib.Error as why:
             failed(why.message)
+
+    def _script(self):
+        try:
+            with open(os.path.join(self.folder, "links.json"), encoding="utf-8") as f:
+                lists = json.dumps(json.load(f))
+            with open(os.path.join(SHARE, "links.js"), encoding="utf-8") as f:
+                text = f.read()
+        except (OSError, ValueError):
+            return None
+        return WebKit2.UserScript.new_for_world(text.replace("LISTS);", lists + ");"), WebKit2.UserContentInjectedFrames.ALL_FRAMES,
+                                                WebKit2.UserScriptInjectionTime.START, "kite", None, None)
 
     # --- https first ---------------------------------------------------------------------------
     def _https(self, done):
