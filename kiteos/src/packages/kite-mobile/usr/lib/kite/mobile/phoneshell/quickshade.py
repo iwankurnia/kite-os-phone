@@ -142,9 +142,6 @@ class QuickShade(Surface):
         look.backdrop().paint(cr, 0, 0)
         look.tint(cr, "shade")
 
-    def get_insets(self):
-        return self.kite_phone.get_insets()
-
     def _fit(self):
         top, right, bottom, left = self.get_insets()
         self.column.set_margin_top(top + 12)

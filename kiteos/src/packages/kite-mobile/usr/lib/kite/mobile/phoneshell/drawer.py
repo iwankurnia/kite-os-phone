@@ -118,9 +118,6 @@ class Start(Surface):
         if self.column.get_margin_bottom() != height:
             GLib.idle_add(lambda: self.column.set_margin_bottom(height) and False)
 
-    def get_insets(self):
-        return self.kite_phone.get_insets()
-
     # -- what is shown
     def _apps_changed(self):
         self.stale = True

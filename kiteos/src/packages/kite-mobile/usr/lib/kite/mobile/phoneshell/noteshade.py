@@ -231,9 +231,6 @@ class NoteShade(Surface):
         self.column.set_margin_start(12 + left)
         self.column.set_margin_end(12 + right)
 
-    def get_insets(self):
-        return self.kite_phone.get_insets()
-
     # -- the clock and the week
     def tick(self):
         now = datetime.datetime.now()
@@ -249,14 +246,11 @@ class NoteShade(Surface):
         for child in self.week.get_children():
             child.destroy()
         inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        inner.set_border_width(12)
+        inner.set_border_width(10)
         head = Gtk.Box()
         head.pack_start(words(today.strftime("%B %Y"), "ms-title"), True, True, 4)
         turn = km.IconButton("pan-up-symbolic" if self.month else "pan-down-symbolic",
                              "Show the week" if self.month else "Show the month", self._turn_month, size=16)
-        turn.set_margin_top(-8)
-        turn.set_margin_bottom(-8)
-        turn.set_margin_end(-6)
         head.pack_end(turn, False, False, 0)
         inner.pack_start(head, False, False, 0)
         grid = Gtk.Grid(column_homogeneous=True, row_spacing=2)

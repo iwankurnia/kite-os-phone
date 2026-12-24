@@ -1,4 +1,4 @@
-/* The phone's shell (phoneshell/*.py), over mobile.css. Glass is painted by
+/* The phone's shell (the files of phoneshell), over mobile.css. Glass is painted by
  * look.py from the frosted wallpaper; here are the sizes, the inks and what
  * lies on the glass. KiteOS's own colour names only, so light, dark and the
  * wallpaper's accent follow by themselves. */
@@ -153,3 +153,33 @@ scale.ms-fat slider, scale.ms-fat slider:hover, scale.ms-fat slider:active {
 .ms-dialog .kite-dialog-sub { font-size: 10.5pt; color: @kite_muted; }
 .ms-dialog button { min-height: 52px; border-radius: 26px; font-size: 11.25pt; font-weight: 600; }
 .ms-dialog entry { min-height: 52px; font-size: 12pt; }
+
+/* ---- lock screen, PIN pad ---- */
+.ms-lock .ms-lock-time { font-size: 66pt; font-weight: 200; letter-spacing: -2px; margin: 0; }
+.ms-lock .ms-lock-date { font-size: 12.75pt; font-weight: 500; }
+.ms-lock .ms-lock-line { font-size: 10.5pt; font-weight: 500; }
+.ms-lock .ms-low { color: #ffd2a8; }
+.ms-lock .ms-lock-title { font-size: 19.5pt; font-weight: 600; letter-spacing: -0.3px; }
+.ms-lock .ms-lock-error { font-size: 9.75pt; color: #ffc9c2; }
+.ms-lock .ms-lock-small { font-size: 9pt; color: alpha(white, 0.82); }
+.ms-lock .ms-lock-strong { font-size: 10.5pt; font-weight: 600; }
+.ms-lock .ms-lock-text { font-size: 9.75pt; color: alpha(white, 0.86); }
+.ms-lock .ms-small, .ms-lock .ms-media-artist { color: alpha(white, 0.82); }
+.ms-lock .ms-lock-way label { font-size: 9.75pt; font-weight: 500; color: #ffffff; }
+.ms-lock .ms-lock-round { border: 6px solid transparent; background-clip: padding-box; border-radius: 32px; background-color: rgba(32, 32, 32, 0.55); }
+.ms-lock .ms-lock-round.on { background-color: #ffffff; }
+.ms-lock .ms-lock-round.on image { color: #1b1b1b; }
+.ms-lock .ms-round { background-color: alpha(white, 0.18); color: #ffffff; }
+.ms-lock .ms-round.quiet { background-color: transparent; }
+.ms-lock entry.ms-lock-entry { background-color: rgba(255, 255, 255, 0.12); border-color: alpha(white, 0.24); color: #ffffff; caret-color: #ffffff; }
+button.ms-key { padding: 0; border: 1px solid alpha(white, 0.14); border-radius: 40px; background-image: none; background-color: alpha(white, 0.12); box-shadow: none; }
+button.ms-key:active { background-color: alpha(white, 0.32); }
+button.ms-key.bare { background-color: transparent; border-color: transparent; }
+button.ms-key:disabled { opacity: 0.45; }
+button.ms-key label.ms-key-digit { font-size: 21pt; font-weight: 400; margin-bottom: -4px; }
+button.ms-key label.ms-key-letters { font-size: 9pt; letter-spacing: 1.2px; color: alpha(white, 0.80); }
+.ms-night .ms-number { font-size: 27pt; font-weight: 300; }
+.ms-night button.km-text label, .ms-night button.km-icon { color: #ffffff; }
+.ms-question-title { font-size: 13.5pt; font-weight: 700; }
+.ms-question-text { font-size: 10.5pt; color: @kite_muted; }
+button.ms-floating { background-color: @kite_surface; border: 1px solid @kite_line; min-width: 54px; min-height: 54px; border-radius: 28px; }

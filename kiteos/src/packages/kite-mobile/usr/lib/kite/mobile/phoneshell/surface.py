@@ -79,6 +79,11 @@ class Surface(Gtk.Window):
         self.connect("delete-event", lambda *_a: True)
         self.connect("key-press-event", self._key)
 
+    def get_insets(self):
+        """(top, right, bottom, left): where controls must not be."""
+        frame = getattr(self, "kite_phone", None)
+        return frame.get_insets() if frame is not None else (0, 0, 0, 0)
+
     # -- drawing: what lies under the widgets
     def ground(self, cr):
         """Paint the surface's own ground (CR is clear before)."""

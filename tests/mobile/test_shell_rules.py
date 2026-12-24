@@ -177,3 +177,31 @@ def test_glance(tmp_path):
     for text in ("", "3", '{"text": 3}', '{"text": "x", "until": "soon"}'):
         (tmp_path / "event.json").write_text(text)
         assert glance.read("event", 0, str(tmp_path)) is None
+
+
+def test_wrong_pins_are_counted_across_a_restart(tmp_path):
+    from phonelock import tries
+    now, file = [100.0], str(tmp_path / "tries")
+    one = tries.Tries(file, lambda: now[0])
+    for _i in range(4):
+        one.failed()
+    assert one.left() == 0
+    one.failed()
+    assert one.left() == 30
+    now[0] += 10
+    again = tries.Tries(file, lambda: now[0])
+    assert again.wrong == 5 and again.left() == 20
+    now[0] += 30
+    assert again.left() == 0
+    again.right()
+    assert tries.Tries(file, lambda: now[0]).wrong == 0
+    (tmp_path / "tries").write_text('{"wrong": 6, "until": 9e99}')
+    assert tries.Tries(file, lambda: now[0]).left() == 60       # a file from before a restart never locks out for ever
+
+
+def test_pin_length(tmp_path):
+    from phonelock import tries
+    file = tmp_path / "pins"
+    file.write_text("sam 6\nayu 99\nbad\n")
+    assert tries.pin_length("sam", str(file)) == 6 and tries.pin_length("ayu", str(file)) == 0
+    assert tries.pin_length("rina", str(file)) == 0 and tries.pin_length("sam", "/nowhere") == 0

@@ -129,6 +129,64 @@ def fake_wifi():
     radios.Wifi.saved = lambda self, ssid: []
 
 
+def lock(what):
+    """The lock screen's face in an ordinary surface (kite-lock needs PAM and
+    a locked session)."""
+    import phoneshell                       # noqa: F401
+    from gi.repository import Gtk
+    from phonelock import screen, tries
+    from phoneshell import apps, notes
+    from phoneshell.surface import Layer, Surface
+    tries.path = lambda: os.path.join(os.environ["HOME"], "tries")
+    tries.pin_length = lambda name, file=None: 0 if what in ("lock-password", "login") else 6
+    if os.path.exists(tries.path()):
+        os.unlink(tries.path())
+    screen.load_css()
+    apps.Apps()
+    shell = type("Shell", (), {"surface_moved": lambda *a: None})()
+    window = Surface(shell, "kite-lock", layer=Layer.OVERLAY, keys=True, frame=False)
+    view = screen.Screen("", lambda text: None, start="card" if what == "login" else "clock", prompts=what == "login")
+    view.person_name = "sam"
+    view.card.ask("Password", True)
+    view.add_keyboard()
+    view.set_battery((9, False, "battery-level-10-symbolic") if what == "lock-low" else
+                     (82, what == "lock-charging", "battery-level-80%s-symbolic" % ("-charging" if what == "lock-charging" else "")))
+    view.set_network(("network-wireless-signal-good-symbolic", "Connected to Wi-Fi"))
+    view.led = "/x"
+    view.torch.show()
+    window.add(view)
+    records = [dict({"id": i, "app_name": n[0], "desktop_entry": n[1], "summary": n[2], "body": n[3], "read": False,
+                     "time": time.time() - n[4], "urgency": 1, "app_icon": "kite-settings" if not n[1] else ""})
+               for i, n in enumerate(NOTES, 1)]
+    if what not in ("login", "lock-empty"):
+        view.show_notes(notes.for_lock(records, "show" if what == "lock-open" else "hide"))
+        view.show_glance([["weather", {"text": "27° · light rain at 4 pm"}]])
+        view.set_media({"name": "x", "identity": "Music", "status": "Playing", "title": "Paper Sky", "artist": "The Long Afternoons",
+                        "art": "", "can_next": True}, lambda _m: None)
+    if what == "lock-pin":
+        view.card.tries.failed()
+        view.card.tries.failed()
+        view.show_stage("card", False)
+        for digit in "204":
+            view.card.press(digit)
+    elif what == "lock-wait":
+        for _i in range(5):
+            view.card.tries.failed()
+        view.show_stage("card", False)
+    elif what == "lock-password":
+        view.show_stage("card", False)
+    elif what == "lock-emergency":
+        view.show_emergency()
+        view.other.press("1")
+        view.other.press("1")
+        view.other.press("2")
+    elif what == "lock-power":
+        view.show_power()
+    window.bring()
+    window.show_all()
+    Gtk.main()
+
+
 def main():
     what = sys.argv[1] if len(sys.argv) > 1 else "home"
     if os.path.isdir(os.path.expanduser("~/.config/kite")) and os.path.exists(os.path.expanduser("~/.config/kite/home.json")):
@@ -137,6 +195,8 @@ def main():
     make_apps(150 if what == "many" else 0)
     if what != "bare":
         glance()
+    if what.startswith("lock") or what == "login":
+        return lock(what)
     import phoneshell                       # noqa: F401  (its paths)
     from gi.repository import GLib
     from phoneshell import app
