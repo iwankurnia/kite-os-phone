@@ -1,0 +1,134 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] wifi: scsc: keep the firmware's regulatory rules inside the
+ table
+
+The firmware answers a country's rules as one octet string: alpha2, the DFS
+region and seven bytes a rule. slsi_reg_mib_to_regd() wrote one entry of
+slsi_regdomain.reg_rules[] for each, up to the 50 the request leaves room for,
+and slsi_regdomain is a static object with room for 20. From the 21st rule on
+it wrote over whatever the linker put behind it. An answer that is not a
+multiple of seven long was read up to six bytes past its end, one shorter than
+three bytes without any check, and one of another type than an octet string
+had its number used as a pointer.
+
+Stop at the size of the table, which is a constant shared with its definition
+now, take whole rules only, and refuse the other answers.
+
+---
+diff --git a/drivers/net/wireless/scsc/cfg80211_ops.c b/drivers/net/wireless/scsc/cfg80211_ops.c
+index 200aaf9..6d3fdb0 100755
+--- a/drivers/net/wireless/scsc/cfg80211_ops.c
++++ b/drivers/net/wireless/scsc/cfg80211_ops.c
+@@ -3802,26 +3802,7 @@ static struct ieee80211_iface_limit       iface_limits[] = {
+ 
+ static struct ieee80211_regdomain         slsi_regdomain = {
+ 	.reg_rules = {
+-		REG_RULE(0, 0, 0, 0, 0, 0),
+-		REG_RULE(0, 0, 0, 0, 0, 0),
+-		REG_RULE(0, 0, 0, 0, 0, 0),
+-		REG_RULE(0, 0, 0, 0, 0, 0),
+-		REG_RULE(0, 0, 0, 0, 0, 0),
+-		REG_RULE(0, 0, 0, 0, 0, 0),
+-		REG_RULE(0, 0, 0, 0, 0, 0),
+-		REG_RULE(0, 0, 0, 0, 0, 0),
+-		REG_RULE(0, 0, 0, 0, 0, 0),
+-		REG_RULE(0, 0, 0, 0, 0, 0),
+-		REG_RULE(0, 0, 0, 0, 0, 0),
+-		REG_RULE(0, 0, 0, 0, 0, 0),
+-		REG_RULE(0, 0, 0, 0, 0, 0),
+-		REG_RULE(0, 0, 0, 0, 0, 0),
+-		REG_RULE(0, 0, 0, 0, 0, 0),
+-		REG_RULE(0, 0, 0, 0, 0, 0),
+-		REG_RULE(0, 0, 0, 0, 0, 0),
+-		REG_RULE(0, 0, 0, 0, 0, 0),
+-		REG_RULE(0, 0, 0, 0, 0, 0),
+-		REG_RULE(0, 0, 0, 0, 0, 0),
++		[SLSI_REGDOMAIN_RULES_MAX - 1] = REG_RULE(0, 0, 0, 0, 0, 0),
+ 	}
+ };
+ 
+diff --git a/drivers/net/wireless/scsc/dev.h b/drivers/net/wireless/scsc/dev.h
+index 16d8ebd..a02aa19 100755
+--- a/drivers/net/wireless/scsc/dev.h
++++ b/drivers/net/wireless/scsc/dev.h
+@@ -911,6 +911,9 @@ struct netdev_vif {
+ 	struct work_struct         set_multicast_filter_work;
+ };
+ 
++/* rules in slsi_regdomain, cfg80211_ops.c */
++#define SLSI_REGDOMAIN_RULES_MAX 20
++
+ struct slsi_802_11d_reg_domain {
+ 	u8                         *countrylist;
+ 	struct ieee80211_regdomain *regdomain;
+diff --git a/drivers/net/wireless/scsc/mgt.c b/drivers/net/wireless/scsc/mgt.c
+index 6d7b7d1..aed509f 100755
+--- a/drivers/net/wireless/scsc/mgt.c
++++ b/drivers/net/wireless/scsc/mgt.c
+@@ -46,6 +46,7 @@
+ #define SLSI_DEFAULT_HW_MAC_ADDR    "\x00\x00\x0F\x11\x22\x33"
+ #define MX_WLAN_FILE_PATH_LEN_MAX (128)
+ #define SLSI_MIB_REG_RULES_MAX (50)
++#define SLSI_MIB_REG_RULE_LEN  (7)
+ #define SLSI_MIB_MAX_CLIENT (10)
+ #define SLSI_REG_PARAM_START_INDEX (1)
+ 
+@@ -5173,7 +5174,7 @@ static u32 slsi_remap_reg_rule_flags(u8 flags)
+ 	return remapped_flags;
+ }
+ 
+-static void slsi_reg_mib_to_regd(struct slsi_mib_data *mib, struct slsi_802_11d_reg_domain *domain_info)
++static int slsi_reg_mib_to_regd(struct slsi_mib_data *mib, struct slsi_802_11d_reg_domain *domain_info)
+ {
+ 	int i = 0;
+ 	int num_rules = 0;
+@@ -5181,6 +5182,9 @@ static void slsi_reg_mib_to_regd(struct slsi_mib_data *mib, struct slsi_802_11d_
+ 	u8 byte_val;
+ 	struct ieee80211_reg_rule *reg_rule;
+ 
++	if (mib->dataLength < 3)
++		return -EINVAL;
++
+ 	domain_info->regdomain->alpha2[0] = *(u8 *)(&mib->data[i]);
+ 	i++;
+ 
+@@ -5190,7 +5194,8 @@ static void slsi_reg_mib_to_regd(struct slsi_mib_data *mib, struct slsi_802_11d_
+ 	domain_info->regdomain->dfs_region = *(u8 *)(&mib->data[i]);
+ 	i++;
+ 
+-	while (i < mib->dataLength) {
++	/* the firmware says how many rules there are, slsi_regdomain has room for so many */
++	while (i + SLSI_MIB_REG_RULE_LEN <= mib->dataLength && num_rules < SLSI_REGDOMAIN_RULES_MAX) {
+ 		reg_rule = &domain_info->regdomain->reg_rules[num_rules];
+ 
+ 		/* start freq 2 bytes */
+@@ -5215,12 +5220,13 @@ static void slsi_reg_mib_to_regd(struct slsi_mib_data *mib, struct slsi_802_11d_
+ 		/* Flags 1 byte */
+ 		reg_rule->flags = slsi_remap_reg_rule_flags(*(u8 *)(&mib->data[i + 6]));
+ 
+-		i += 7;
++		i += SLSI_MIB_REG_RULE_LEN;
+ 
+ 		num_rules++; /* Num of reg rules */
+ 	}
+ 
+ 	domain_info->regdomain->n_reg_rules = num_rules;
++	return 0;
+ }
+ 
+ void slsi_reset_channel_flags(struct slsi_dev *sdev)
+@@ -5292,7 +5298,12 @@ int slsi_read_regulatory_rules(struct slsi_dev *sdev, struct slsi_802_11d_reg_do
+ 			SLSI_ERR(sdev, "Mib decode error\n");
+ 			return -EINVAL;
+ 		}
+-		slsi_reg_mib_to_regd(&mib_val.value.u.octetValue, domain_info);
++		if (mib_val.value.type != SLSI_MIB_TYPE_OCTET ||
++		    slsi_reg_mib_to_regd(&mib_val.value.u.octetValue, domain_info)) {
++			kfree(mibrsp.data);
++			SLSI_ERR(sdev, "Bad regulatory rules\n");
++			return -EINVAL;
++		}
+ 	} else {
+ 		SLSI_ERR(sdev, "Mib read failed (error: %d)\n", r);
+ 	}

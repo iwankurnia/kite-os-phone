@@ -10,6 +10,7 @@ REPO=$(cd "$HERE/../.." && pwd)
 OUT=$(mkdir -p "$1" && cd "$1" && pwd)
 shift
 sudo chmod a+rw /dev/dri/* && chmod 777 "$OUT"
-node=$(ls /dev/dri/card* | head -n1)         # a card, not a render node: Wayfire allocates its screen there
-docker run --rm --shm-size=1g --cap-add SYS_NICE $(printf -- '--device %s ' /dev/dri/*) -e "WLR_RENDER_DRM_DEVICE=$node" -e JOBS \
+cards=(/dev/dri/card*); node=${cards[0]}         # a card, not a render node: Wayfire allocates its screen there
+devices=(); for d in /dev/dri/*; do devices+=(--device "$d"); done
+docker run --rm --shm-size=1g --cap-add SYS_NICE "${devices[@]}" -e "WLR_RENDER_DRM_DEVICE=$node" -e JOBS \
     -v "$REPO:/repo:ro" -v "$OUT:/out" kite-mobile-ci /repo/tests/mobile/lay-over.sh "$@"

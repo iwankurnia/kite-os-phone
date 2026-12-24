@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] wifi: scsc: check the country settings before using them
+
+The country list was copied with the length of the whole answer, its header
+included, instead of the length of the list, so a few bytes behind the
+answer's buffer were read and kept as countries. It and the default country
+were used without a look at their type: with an answer that is not an octet
+string the number in it was the address to copy from, and with an empty one
+the address was NULL.
+
+Take the length of the list, whole pairs of letters, and fail the start
+cleanly on anything that is not a list. Two reads of one byte too many go
+with it: the last half pair of the supported channels, and the Hotspot 2.0
+element of the access point, whose configuration byte may be left out.
+
+---
+diff --git a/drivers/net/wireless/scsc/mgt.c b/drivers/net/wireless/scsc/mgt.c
+index aed509f..785d568 100755
+--- a/drivers/net/wireless/scsc/mgt.c
++++ b/drivers/net/wireless/scsc/mgt.c
+@@ -1491,7 +1491,7 @@ static int slsi_mib_initial_get(struct slsi_dev *sdev)
+ 						break;
+ 					}
+ 				}
+-				for (i = 0; i < values[mib_index].u.octetValue.dataLength; i += 2) {
++				for (i = 0; i + 1 < values[mib_index].u.octetValue.dataLength; i += 2) {
+ 					chan_start = values[mib_index].u.octetValue.data[i];
+ 					chan_count = values[mib_index].u.octetValue.data[i + 1];
+ 					band = sdev->supported_5g_channels;
+@@ -2753,7 +2753,7 @@ int slsi_populate_bss_record(struct net_device *dev)
+ 	ie = cfg80211_find_vendor_ie(WLAN_OUI_WFA, SLSI_WLAN_OUI_TYPE_WFA_HS20_IND,
+ 				     ndev_vif->sta.sta_bss->ies->data, ndev_vif->sta.sta_bss->ies->len);
+ 	if (ie) {
+-		if ((ie[6] >> 4) == 0)
++		if (ie[1] < 5 || (ie[6] >> 4) == 0)
+ 			ndev_vif->sta.last_connected_bss.passpoint_version = 1;
+ 		else
+ 			ndev_vif->sta.last_connected_bss.passpoint_version = 2;
+@@ -5953,6 +5953,11 @@ int slsi_read_default_country(struct slsi_dev *sdev, u8 *alpha2, u16 index)
+ 			SLSI_ERR(sdev, "Mib decode error\n");
+ 			return -EINVAL;
+ 		}
++		if (mib_val.value.type != SLSI_MIB_TYPE_OCTET || mib_val.value.u.octetValue.dataLength < 2) {
++			kfree(mibrsp.data);
++			SLSI_ERR(sdev, "Bad default country\n");
++			return -EINVAL;
++		}
+ 		memcpy(alpha2, mib_val.value.u.octetValue.data, 2);
+ 	} else {
+ 		SLSI_ERR(sdev, "Mib read failed (error: %d)\n", r);
+@@ -6020,6 +6025,13 @@ int slsi_read_unifi_countrylist(struct slsi_dev *sdev, u16 psid)
+ 			kfree(mibrsp.data);
+ 			return -EINVAL;
+ 		}
++		if (mib_val.value.type != SLSI_MIB_TYPE_OCTET || mib_val.value.u.octetValue.dataLength < 2) {
++			kfree(mibrsp.data);
++			SLSI_ERR(sdev, "Bad country list\n");
++			return -EINVAL;
++		}
++		/* two letters a country; not len, that is the whole entry with its header */
++		len = mib_val.value.u.octetValue.dataLength & ~1;
+ 		ret = slsi_copy_country_table(sdev, &mib_val.value.u.octetValue, len);
+ 		if (ret < 0) {
+ 			kfree(mibrsp.data);

@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] wifi: scsc: hand a frame back whole when it cannot be sent
+
+EAPOL, DHCP and ARP frames go out through slsi_mlme_send_frame_data(). When
+the control queue is full it returns -ENOSPC and slsi_net_hw_xmit() has the
+stack send the frame again. By then the frame had the signal header in front:
+the second time that header was taken for the Ethernet header, and the frame
+was dropped or sent as garbage, just when a link comes up under load. If the
+frame had been copied for its headroom, each try leaked the copy, atomic
+memory in the packet path.
+
+Free the copy, or take the header off again.
+
+---
+diff --git a/drivers/net/wireless/scsc/mlme.c b/drivers/net/wireless/scsc/mlme.c
+index 6f5c131..cd60ebf 100755
+--- a/drivers/net/wireless/scsc/mlme.c
++++ b/drivers/net/wireless/scsc/mlme.c
+@@ -3219,10 +3219,15 @@ int slsi_mlme_send_frame_data(struct slsi_dev *sdev, struct net_device *dev, str
+ 	fapi_set_u32(skb, u.mlme_send_frame_req.period, period);
+ 
+ 	SLSI_DBG2(sdev, SLSI_MLME, "mlme_send_frame_req(vif:%d, message_type:%d, host_tag:%d)\n", ndev_vif->ifnum, msg_type, host_tag);
+-	/* slsi_tx_control frees the skb. Do not use it after this call. */
++	/* slsi_tx_control frees the skb if it can send it. Do not use it after that. */
+ 	ret = slsi_tx_control(sdev, dev, skb);
+ 	if (ret != 0) {
+ 		SLSI_WARN(sdev, "failed to send MLME signal(err=%d)\n", ret);
++		/* the caller frees its frame, or has the stack send it again: hand it back as it came */
++		if (original_skb)
++			slsi_kfree_skb(skb);
++		else
++			skb_pull(skb, fapi_sig_size(mlme_send_frame_req));
+ 		return ret;
+ 	}
+ 

@@ -1,0 +1,15 @@
+Package: kite-device-phone
+Version: 0.1.0
+Section: admin
+Priority: optional
+Architecture: all
+Maintainer: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Depends: kite-shell (>= 2.1.85), kite-system (>= 1.5.22), python3, systemd-zram-generator, network-manager, util-linux, e2fsprogs
+Provides: printer-driver-hpcups, printer-driver-postscript-hp, printer-driver-pxljr, printer-driver-pnm2ppa, printer-driver-gutenprint, printer-driver-escpr, printer-driver-brlaser, printer-driver-ptouch, printer-driver-splix, printer-driver-foo2zjs, printer-driver-min12xxw, printer-driver-c2esp, printer-driver-m2300w, printer-driver-sag-gdi, foomatic-db-compressed-ppds, openprinting-ppds
+Description: KiteOS on phones: what every phone needs
+ Copies the phone's own firmware and network addresses from its Android
+ partitions, which it only ever reads, at the first start; swap in
+ compressed memory; the power button locks and switches the screen off; and
+ no hibernation. The part for one model is in kite-device-<maker>-<codename>.
+ Stands in for the drivers of older printers that kite-system asks for
+ (driverless printers work without them; any of them can still be installed).

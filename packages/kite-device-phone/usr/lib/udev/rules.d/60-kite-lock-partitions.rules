@@ -1,0 +1,3 @@
+# The phone's own storage: only the partition KiteOS runs from can be written
+# (/usr/lib/kite/phone/lock-partitions).
+ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ATTR{ro}=="0", RUN+="/usr/lib/kite/phone/lock-partitions %k"

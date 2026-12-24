@@ -1,0 +1,13 @@
+# The start-up image counts starts that did not get this far and offers its
+# rescue mode after three of them (image/initramfs/init).
+[Unit]
+Description=KiteOS: this start got as far as the desktop's login
+After=graphical.target
+ConditionPathExists=/var/lib/kite/boot/attempts
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/rm -f /var/lib/kite/boot/attempts
+
+[Install]
+WantedBy=graphical.target

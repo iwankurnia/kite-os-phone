@@ -1,0 +1,12 @@
+Package: kite-device-samsung-jackpotlte
+Version: 0.1.0
+Section: admin
+Priority: optional
+Architecture: all
+Maintainer: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Depends: kite-device-phone (>= 0.1.0), alsa-ucm-conf, alsa-utils, wireplumber
+Description: KiteOS on the Samsung Galaxy A8 (2018), SM-A530F
+ What this phone needs beside the kernel: which firmware to copy from its
+ Android partitions and where from, the size of things on its screen, its
+ sound card's routes, and settings for its touch screen, graphics chip,
+ Wi-Fi and Bluetooth.

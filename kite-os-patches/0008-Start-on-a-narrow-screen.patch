@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Iwan Kurnia <6760806+iwankurnia@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 01:28:17 +0700
+Subject: [PATCH] Start on a narrow screen
+
+It was always 580 px wide and ran off a phone's screen. Now it is as wide as
+the screen there, with as many apps across as fit.
+---
+ .../usr/lib/kite/shell/kiteshell/start.py     | 33 ++++++++++++++++---
+ 1 file changed, 29 insertions(+), 4 deletions(-)
+
+diff --git a/packages/kite-shell/usr/lib/kite/shell/kiteshell/start.py b/packages/kite-shell/usr/lib/kite/shell/kiteshell/start.py
+index d7fdd346..5c1a48b3 100644
+--- a/packages/kite-shell/usr/lib/kite/shell/kiteshell/start.py
++++ b/packages/kite-shell/usr/lib/kite/shell/kiteshell/start.py
+@@ -63,6 +63,7 @@ BAR_NAMESPACE = "kite-panel"   # the taskbar's layer-shell namespace (docs/DESKT
+ COLUMNS = 5
+ WIDTH, HEIGHT = 580, 600
+ GAP = 8                  # px to the screen's left edge and to the taskbar
++TILE_ROOM = 112          # px an app needs across, on a screen too narrow for COLUMNS of them
+ BAR = 40                 # the taskbar's height as KiteOS sets it (autohide.HEIGHT says what it is now)
+ SLIDE = GAP              # px the drawer travels up while it fades in (from the bar)
+ OPEN_MS = 140
+@@ -555,6 +556,15 @@ def start_align():
+     return taskbar_align()
+ 
+ 
++def drawer_size(monitor_width, gap=GAP):
++    """(apps across, px wide): COLUMNS and WIDTH where the screen has room for
++    them, else the whole width of a narrow one (a phone held upright)."""
++    room = monitor_width - 2 * gap
++    if room >= WIDTH:
++        return COLUMNS, WIDTH
++    return max(3, min(COLUMNS, (room - 24) // TILE_ROOM)), room
++
++
+ def drawer_x(align, monitor_width, width=WIDTH, gap=GAP):
+     """The drawer's left edge: centred on the monitor, or GAP from the left
+     edge with a left-aligned taskbar; never off the monitor."""
+@@ -778,6 +788,7 @@ def _make_start(app):
+             self.is_open = False
+             self.closed_by_focus = 0.0   # when losing the focus last closed it (monotonic)
+             self.apps_dirty = False      # apps installed or removed since the list was read
++            self.columns, self.width = COLUMNS, WIDTH       # drawer_size() of the screen
+             self.prepare_id = 0
+             self.focus_id = 0
+             self.watch = None             # the compositor's events while open
+@@ -845,6 +856,18 @@ def _make_start(app):
+             elif time.monotonic() - self.closed_by_focus >= REOPEN_S:
+                 self.open()
+ 
++        def measure(self):
++            """Apps across and width for the screen as it is now (it may have
++            been turned); with another number the list is made again."""
++            from . import screens
++            monitor = screens.main_monitor()
++            if monitor is None:
++                return
++            columns, self.width = drawer_size(monitor.get_geometry().width)
++            if columns != self.columns:
++                self.columns = columns
++                self.apps_dirty = True
++
+         def open(self):
+             if self.is_open:
+                 return
+@@ -853,6 +876,7 @@ def _make_start(app):
+                 popup.close_all()
+             except Exception:
+                 pass
++            self.measure()
+             if self.prepare_id or self.apps_dirty:
+                 if self.prepare_id:
+                     GLib.source_remove(self.prepare_id)
+@@ -867,7 +891,7 @@ def _make_start(app):
+                 height = drawer_height(geometry.height, autohide.HEIGHT)
+                 # the tablet layout's dock is always centred: Start opens over
+                 # its middle, whatever the taskbar's alignment (owner, 2026-12-13)
+-                self.card.set_margin_start(drawer_x(start_align(), geometry.width))
++                self.card.set_margin_start(drawer_x(start_align(), geometry.width, self.width))
+             else:
+                 height = HEIGHT
+             from . import motion
+@@ -875,7 +899,7 @@ def _make_start(app):
+             # With auto-hide the bar has no exclusive zone: the drawer keeps
+             # its place free itself (the same height fits either way).
+             self.below = autohide.room()
+-            self.card.set_size_request(WIDTH, height)
++            self.card.set_size_request(self.width, height)
+             self.is_open = True
+             autohide.hold("start", True)
+             self.was_active = False
+@@ -1592,9 +1616,10 @@ def _make_start(app):
+             widget.connect("drag-leave", self.on_drag_leave)
+             widget.connect("drag-data-received", self.on_drop)
+ 
+-        def flow(self, items, where, live=None, columns=COLUMNS, spacing=(4, 4)):
++        def flow(self, items, where, live=None, columns=None, spacing=(4, 4)):
+             """A grid of tiles; with LIVE (a list of keys) it is kept sorted by
+             that list, so tiles move aside while something is dragged."""
++            columns = columns or self.columns
+             fb = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.SINGLE, homogeneous=True,
+                              min_children_per_line=columns, max_children_per_line=columns,
+                              activate_on_single_click=True, row_spacing=spacing[0], column_spacing=spacing[1],
+@@ -1763,7 +1788,7 @@ def _make_start(app):
+                 self.content.pack_start(self.files_box, False, False, 0)
+                 self.fill_files()
+             else:
+-                recent = recent_row(self.cfg, {a["id"] for a in self.shown})
++                recent = recent_row(self.cfg, {a["id"] for a in self.shown}, self.columns)
+                 if recent:
+                     self.add_heading("Recent apps")
+                     self.flows.append(self.flow([("app", i) for i in recent], "recent"))
+-- 
+2.47.3
+
