@@ -989,13 +989,11 @@ def window(Base):                           # noqa: N803 - a class
             nb = self.nb
             if not self.save_now():
                 return
-            folder = os.path.join(GLib.get_user_cache_dir(), "kite", "share")
-            target = os.path.join(folder, export.safe_name(nb.title) + ".pdf")
             own = model.Notebook(nb.path, copy.deepcopy(nb.data))
             own.codec, own.moved, own.damaged = nb.codec, dict(nb.moved), dict(nb.damaged)
 
             def work():
-                os.makedirs(folder, mode=0o700, exist_ok=True)
+                target = os.path.join(share.folder_for_now(), export.safe_name(nb.title) + ".pdf")
                 export.export_pdf(own, list(own.page_ids), target)
                 return target
             self.phone.snack("Making the PDF")

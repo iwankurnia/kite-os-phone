@@ -9,6 +9,7 @@ sheet of our own offers the apps that open the file, Copy and Send by Bluetooth.
 """
 import os
 import shutil
+import time
 
 from gi.repository import Gdk, Gio, GLib, Gtk
 
@@ -58,10 +59,44 @@ def files(window, paths):
     km.ActionSheet(window, "Share %s" % title, actions).open()
 
 
+def folder_for_now():
+    """Where a file is made that only exists to be shared; what is older than a
+    day is thrown away then."""
+    folder = os.path.join(GLib.get_user_cache_dir(), "kite", "share")
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    for name in os.listdir(folder):
+        path = os.path.join(folder, name)
+        try:
+            if time.time() - os.stat(path).st_mtime > 86400:
+                os.unlink(path)
+        except OSError:
+            pass
+    return folder
+
+
 def text(window, words):
-    if _shell(["--text", words], window):
+    """WORDS to another app: the shell's sheet takes files, so they go as one
+    (its program says when it takes words themselves: `--text`)."""
+    program = shutil.which(PROGRAM)
+    if program is None:
+        copy_text(window, words)
         return
-    copy_text(window, words)
+    try:
+        with open(program, "rb") as f:
+            takes_words = b"--text" in f.read(65536)
+    except OSError:
+        takes_words = False
+    if takes_words and _shell(["--text", words], window):
+        return
+    name = (words.strip().split("\n")[0].strip("#* ")[:40].replace("/", "-").strip() or "Text") + ".txt"
+    try:
+        path = os.path.join(folder_for_now(), name)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(words)
+    except OSError as e:
+        km.message(window, "It could not be shared", e.strerror or str(e))
+        return
+    files(window, [path])
 
 
 def copy_text(window, words):

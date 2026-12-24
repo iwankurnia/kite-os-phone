@@ -48,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [files, media, tools]
+        group: [files, media, tools, --apps]          # --apps: what they cost (tests/mobile/apps.py)
     env:
       IMAGE: kite-mobile-ci
     steps:
@@ -66,12 +66,12 @@ jobs:
       - name: Graphics node (a screen in software, drawn by llvmpipe)
         run: sudo modprobe vkms; ls /dev/dri
       - name: Pictures
-        run: tests/mobile/run.sh out ${{ inputs.only || matrix.group }}
+        run: tests/mobile/run.sh out ${{ matrix.group == '--apps' && '--apps' || inputs.only || matrix.group }}
         timeout-minutes: 16
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: screens-${{ matrix.group }}
           path: out
-          retention-days: 7
+          retention-days: 3
           if-no-files-found: ignore
