@@ -398,6 +398,10 @@ class Picture(Gtk.DrawingArea):
         """The sink knows where to draw. False: it cannot (not on the screen)."""
         if self.sink is None or not self._attach():
             return False
+        if self.get_allocated_height() < 2:     # mapped, and not yet laid out: the sink refuses a window without a size
+            self.get_toplevel().check_resize()
+            if self.get_allocated_height() < 2:
+                return False
         self.wayland.context(self.sink)
         self.sink.set_window_handle(self.under.surface)
         self.place()

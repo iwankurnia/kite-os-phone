@@ -71,6 +71,8 @@ kite-os read at v2026.12.16. "Seen" means in this repository's tests or pictures
 
 ## Smaller
 
+- **A film that does not start:** when GL cannot draw the first picture, Video goes over to drawing with the processor, but
+  opens the file again paused (`kite-video`, `_message`: `play=self.want_play` is still False then). One line, in our copy.
 - `kiteapps/videodata.py` knew the graphics drivers of Intel and AMD only; ARM computers got software decoding. Added here.
 - A file over 4 GB on a FAT stick fails with "File too large"; it now says why and what helps.
 - Music and films go on through the speakers when headphones are pulled out. The phone pauses (`kitemedia/plug.py`, one

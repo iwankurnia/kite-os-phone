@@ -35,7 +35,7 @@ from .parts import FootPage, OverTop, symbol_surface  # noqa: E402
 from .pictures import Pictures  # noqa: E402
 
 LEFT_AFTER = 400                # ms
-HIDE_AFTER = 3000               # ms
+HIDE_AFTER = int(os.environ.get("KITE_VIDEO_BARS_MS", "3000"))
 SKIP = 10                       # seconds, two taps
 WIDE = 90.0                     # seconds of film for a finger across the whole screen
 PLAY_VIDEO = 1                  # playbin's flag for the picture
@@ -350,6 +350,8 @@ def window(Base, videodata):                    # noqa: N803 - a class
             if self.waiting is not None and self.picture.get_mapped():
                 (path, how), self.waiting = self.waiting, None
                 self.open_path(path, **how)
+                if self.waiting is not None:    # there, but without a size yet
+                    GLib.timeout_add(40, self._mapped)
             return False
 
         def _ready(self):
@@ -463,7 +465,6 @@ def window(Base, videodata):                    # noqa: N803 - a class
             tap.connect("released", self._tapped)
 
         def _tapped(self, _gesture, count, x, _y):
-            print("Error-debug tapped", count, self.gesture, self.revealer.get_reveal_child(), self.want_play, flush=True)
             if self.gesture is not None:
                 return
             width = self.area.get_allocated_width()
