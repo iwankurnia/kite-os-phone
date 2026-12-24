@@ -198,7 +198,7 @@ class SettingsWindow(km.PhoneWindow):
         top = self.stack.top_page()
         if top is self.running:
             return
-        if self.running is not None:
+        if isinstance(self.running, host.Host):         # the list is a page of the kit's: nothing in it rests
             self.running.rest()
         came_back = isinstance(top, host.Host) and top.arrived or top is self.list and self.running is not None
         self.running = top

@@ -256,7 +256,8 @@ class Sleep(host.PhonePage):
         host.show(self.night_box, False)
         return host.body(km.Card(self.head), km.Section("Check for new messages"),
                          host.note("For apps set to “Wakes now and then”. They check together, so one wake serves all."),
-                         self.saver, card, km.Card(self.charging), self.night_box, km.Section("Keeps the phone awake now"), self.now)
+                         self.saver, card, km.Card(self.charging), self.night_box,
+                         km.Section("Keeps the phone awake now"), self.now)
 
     def shown(self):
         self.life = life.client(self.changed)

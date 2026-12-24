@@ -396,8 +396,10 @@ def firewall():
          "device": "wlan0", "count": 4, "last": NOW - 720},
         {"seq": 2, "proto": "tcp", "port": 23, "app": None, "source": "198.51.100.9", "device": "rmnet0", "count": 2,
          "last": NOW - 3700}]}))
-    program("nmcli", "printf '%s\\n' '{0}:802-11-wireless:{1}:Home Wi-Fi' '33333333-3333-4333-8333-333333333333:gsm:{1}:Mobile "
-            "data' '{2}:802-11-wireless:{1}:Office'".format(home, NOW, office))
+    known = ((home, "802-11-wireless", "Home Wi-Fi"), ("33333333-3333-4333-8333-333333333333", "gsm", "Mobile data"),
+             (office, "802-11-wireless", "Office"))
+    program("nmcli", "case \"$*\" in\n*UUID,NAME*) printf '%%s\\n' %s ;;\n*) printf '%%s\\n' %s ;;\nesac" % (
+        " ".join("'%s:%s'" % (u, n) for u, _t, n in known), " ".join("'%s:%s:%s'" % (u, t, NOW) for u, t, _n in known)))
 
 
 DEVICE = """%(kind)s #%(number)d

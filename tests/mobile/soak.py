@@ -27,6 +27,7 @@ IDLE = ("set-list", "set-page-network", "set-page-bluetooth", "set-page-battery"
 # ------------------------------------------------------ inside the program --
 def inside(out, part):
     import gc
+    import traceback
     import types
 
     sys.path[:0] = ["/usr/lib/kite/mobile", "/usr/lib/kite/ui", "/usr/lib/kite/shell"]
@@ -56,6 +57,8 @@ def inside(out, part):
     def once(page):
         settings.window.show_only(page)
         spin(260)
+        if settings.window.running is not settings.window.stack.top_page():
+            raise RuntimeError("%s is open and is not the page that listens" % page)
         settings.window.pop(settings.window.list)
         spin(60)
 
@@ -84,6 +87,7 @@ def inside(out, part):
                                "held_by": holders(left[0]) if left else []}
                 del left
         except Exception as e:
+            traceback.print_exc()
             found["error"] = repr(e)
         with open(out, "w", encoding="utf-8") as f:
             json.dump(found, f)
@@ -111,7 +115,9 @@ def left_behind(screens, part, out):
         with open(result, encoding="utf-8") as f:
             found = json.load(f)
         os.remove(result)
-        return found, [line for line in session.log_text().splitlines() if "Traceback" in line or "Error" in line][:20]
+        lines = session.log_text().splitlines()             # an exception in a callback is a fault of its own
+        first = next((i for i, line in enumerate(lines) if "Traceback" in line), None)
+        return found, lines[first:first + 14] if first is not None else []
     except Exception as e:
         return {"error": repr(e)}, session.log_text().splitlines()[-20:]
     finally:
@@ -119,7 +125,8 @@ def left_behind(screens, part, out):
 
 
 def wakeups(pid):
-    """Context switches of all threads of a process, and its processor time in ticks."""
+    """Context switches of the threads a process has now (one that ended meanwhile takes its own with it), and its
+    processor time in ticks."""
     switches = 0
     for thread in os.listdir("/proc/%d/task" % pid):
         try:
@@ -136,7 +143,7 @@ def rate(pid, seconds=6.0):
     a, t = wakeups(pid), time.monotonic()
     time.sleep(seconds)
     b, passed = wakeups(pid), time.monotonic() - t
-    return round((b[0] - a[0]) / passed, 2), round((b[1] - a[1]) * 1000.0 / os.sysconf("SC_CLK_TCK") / passed, 2)
+    return round(max(0, b[0] - a[0]) / passed, 2), round((b[1] - a[1]) * 1000.0 / os.sysconf("SC_CLK_TCK") / passed, 2)
 
 
 def at_rest(screen):
@@ -148,7 +155,7 @@ def at_rest(screen):
         app.quiet(int(screen.get("settle", 0)))
         for line in screen["steps"]:
             step(session, app, line)
-        time.sleep(3)
+        time.sleep(33 if "bluetooth" in screen["name"] else 3)      # it searches for half a minute
         front, busy = rate(app.child.pid)
         other = session.app("kite-mobile-gallery rows")
         other.quiet(300)
@@ -171,6 +178,7 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(PARTS) as pool:
         for pages, log in pool.map(lambda part: left_behind(screens, part, out), range(PARTS)):
             found["left behind"].update(pages)
+            bad += ["log"] * bool(log)
             for line in log:
                 print("   log", line)
         found["at rest"] = dict(zip(IDLE, pool.map(lambda name: at_rest(screens[name]), IDLE)))

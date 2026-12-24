@@ -38,6 +38,11 @@ def offline():
     return not Gio.NetworkMonitor.get_default().get_network_available()
 
 
+def costs():
+    """Does this connection cost money (the same source: at once, no program to run)?"""
+    return Gio.NetworkMonitor.get_default().get_network_metered()
+
+
 # ------------------------------------------------------------------ jobs --
 class Job:
     """STEPS: programs run one after another as root (kite-storage), as the laptop's run_task."""
@@ -750,7 +755,7 @@ class Store(km.PhoneWindow):
             actions = [("edit-delete-symbolic", "Erase it and set it up", lambda: ready(["--format"]), "danger")]
             if linux:
                 actions.insert(0, ("object-select-symbolic", "Use it as it is", lambda: ready([])))
-            km.ActionSheet(self, "%s, %s" % (named(part), part["size"]), actions,
+            km.ActionSheet(self, "%s, %s" % (named(part), card_size(part["size"])), actions,
                            text="Your files on it stay when you use it as it is." if linux else
                            "To hold apps it must be erased: EVERYTHING on it goes, also photos.").open()
 
@@ -760,7 +765,7 @@ class Store(km.PhoneWindow):
         if len(found) == 1:
             use(found[0]["name"])
         else:
-            km.choose(self, "Which one?", [(p["name"], named(p), "%s, %s" % (p["size"], os.path.basename(p["name"])))
+            km.choose(self, "Which one?", [(p["name"], named(p), "%s, %s" % (card_size(p["size"]), os.path.basename(p["name"])))
                                           for p in found], None, use)
 
     # -- Updates
@@ -835,7 +840,7 @@ class Store(km.PhoneWindow):
             words = ", ".join(r["name"] for r in rest[:6]) + (" and %d more" % (len(rest) - 6) if len(rest) > 6 else "")
             page.add(km.Section("System"), km.Card(km.Row(self.data.plural(len(rest), "package"), words,
                                                           icon="package-x-generic-symbolic", lines=4)))
-        if self.data.metered():
+        if costs():
             page.add(note("This connection costs money: large updates are better on Wi-Fi."))
 
     def update_row(self, key, name, icon, old, new, steps):
@@ -924,6 +929,15 @@ class Store(km.PhoneWindow):
             self.jobs.add(Job(name, "Installing %s" % name, "%s is installed" % name, "%s was not installed" % name, steps))
 
 
+def card_size(text):
+    """lsblk's "59.5G" as it stands on the card: "64 GB"."""
+    unit = {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}.get(text[-1:])
+    try:
+        return kiteui.format_size(float(text[:-1].replace(",", ".")) * unit) if unit else text
+    except ValueError:
+        return text
+
+
 def reason(log):
     """Why a step failed, as a sentence with what to do, from its own words."""
     low = log.lower()
@@ -999,18 +1013,23 @@ class AppPage(km.Page):
         self.name.set_text(row.get("title") or row.get("name") or row["pkg"])
         self.about.set_text(row.get("summary") or "")
         self.about.set_visible(bool(row.get("summary")))
+        self.show_tags()
+        self.follow()
+
+    def show_tags(self):
+        """Whether it fits is read with the rest (load): the catalogue takes a second or more to open."""
+        row = self.row
         for child in self.tags.get_children():
-            self.tags.remove(child)
-        self.fits = row.get("fit") or fit.marked(self.data, row)["fit"]
+            child.destroy()
+        self.fits = row.get("fit")
         arm = fit.runs_here(row)
         colour = {fit.FITS: "accent", fit.WIDE: "warning"}.get(self.fits)
-        for words, kind in ((fit.WORDS[self.fits], colour),
+        for words, kind in ((fit.WORDS.get(self.fits), colour),
                             ("Runs on ARM" if arm else "Not for this processor", None if arm else "warning"),
                             (self.data.source_label(row), None)):
-            tag = kiteui.label(words, "kite-chip", kind)
-            self.tags.pack_start(tag)
+            if words:
+                self.tags.pack_start(kiteui.label(words, "kite-chip", kind))
         self.tags.show_all()
-        self.follow()
 
     def follow(self, job=None):
         job = job or self.store.jobs.find(self.row["pkg"])
@@ -1032,6 +1051,7 @@ class AppPage(km.Page):
 
         def work():
             found = self.data.collect_app_page(row)
+            found["fit"] = row.get("fit") or fit.marked(self.data, row)["fit"]
             found["here"] = row["pkg"] in (self.data.installed_packages() if row.get("source") != "flathub" else
                                            self.data.flatpak_installed_ids())
             return found
@@ -1041,8 +1061,11 @@ class AppPage(km.Page):
         if turn != self.turn or self.get_parent() is None:
             return
         if isinstance(found, Exception):
-            found = {"detail": None, "sizes": {}, "here": self.row.get("installed")}
+            found = {"detail": None, "sizes": {}, "here": self.row.get("installed"), "fit": fit.UNKNOWN}
         self.row["installed"] = found["here"]
+        if self.row.get("fit") != found["fit"]:
+            self.row["fit"] = found["fit"]
+            self.show_tags()
         detail, sizes = found["detail"] or {}, found["sizes"]
         self.sizes = sizes
         download, disk, base = self.data.install_sizes(sizes)
@@ -1063,7 +1086,7 @@ class AppPage(km.Page):
         if base:
             name = self.data.runtime_name(sizes["runtime"])
             self.facts.add_row(km.Row("Brings a base", "%s%s, once for all apps that use it" % (name[:1].upper(), name[1:])))
-        if self.fits != fit.FITS:
+        if fit.LONG[self.fits]:
             self.facts.add_row(km.Row("On this screen", fit.LONG[self.fits], icon="smartphone-symbolic", lines=5))
         self.facts.show_all()
         self.fill_more()
@@ -1155,7 +1178,7 @@ class AppPage(km.Page):
                 self.store, "There may not be room", "%s needs about %s, and %s is free. KiteOS keeps 1 GB spare."
                 % (name, self.data.size_text(need), self.data.size_text(free)), ok="Install anyway"):
             return
-        if download > 50e6 and self.data.metered() and not km.confirm(
+        if download > 50e6 and costs() and not km.confirm(
                 self.store, "Use mobile data?", "%s downloads %s, and this connection costs money."
                 % (name, self.data.size_text(download)), ok="Download"):
             return

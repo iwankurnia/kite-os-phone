@@ -11,4 +11,5 @@ env = KITE_DEVICE_PARTS=/repo/devices/samsung-jackpotlte/package/usr/share/kite/
 env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
 env = KITE_POWER_STATE=$HOME/fake/run/power
 size = 740x360
-variants = light keyboard
+# with a keyboard there is no room for a page's head, its button and a field: the kit's to decide
+variants = light

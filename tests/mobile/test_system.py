@@ -219,6 +219,22 @@ def test_a_vpn_over_the_modem_is_mobile_data_too():
     assert "bad" not in rules.build(conf, [modem_, {"kind": "vpn", "device": 'bad" x'}])
 
 
+def test_the_name_of_a_network_is_not_read_as_a_connection(tmp_path, monkeypatch):
+    """An access point may be called "x", line end, and what nmcli would print for your trusted network."""
+    from kitefirewall import network
+    trusted = "11111111-1111-4111-8111-111111111111"
+    here = "22222222-2222-4222-8222-222222222222"
+    fake = tmp_path / "nmcli"
+    fake.write_text("#!/bin/sh\ncase \"$*\" in\n*TYPE*NAME*) printf '%%s:802-11-wireless:wlan0:x\\n%%s:802-11-wireless:wlan0:Home\\n' %s %s ;;\n"
+                    "*NAME*) printf '%%s:x\\n%%s:802-11-wireless:wlan0:Home\\n' %s %s ;;\n"
+                    "*--active*) echo %s:802-11-wireless:wlan0 ;;\nesac\n" % (here, trusted, here, trusted, here))
+    fake.chmod(0o755)
+    monkeypatch.setattr(network, "NMCLI", str(fake))
+    assert network.active() == [{"uuid": here, "name": "x", "kind": "wifi", "device": "wlan0"}]
+    used = network.with_profiles({"networks": {trusted: "private"}}, network.active())
+    assert [c["profile"] for c in used] == ["public"]
+
+
 def test_what_was_cleared_before_a_restart_says_nothing_after_it(tmp_path, monkeypatch):
     from kitefirewall import config
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
@@ -455,6 +471,11 @@ def test_why_an_installation_failed(monkeypatch, tmp_path):
     assert "full" in store.reason("dpkg: error: failed to write: No space left on device")
     assert "something else" in store.reason("E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 1")
     assert "Repair" in store.reason("E: dpkg was interrupted, you must manually run 'dpkg --configure -a'")
+
+
+def test_the_size_of_a_card_as_printed_on_it(monkeypatch, tmp_path):
+    store, *_rest = _jobs(monkeypatch, tmp_path)
+    assert [store.card_size(s) for s in ("59.5G", "119,1G", "29.8G", "?", "")] == ["64 GB", "128 GB", "32 GB", "?", ""]
 
 
 def _png(width, height):

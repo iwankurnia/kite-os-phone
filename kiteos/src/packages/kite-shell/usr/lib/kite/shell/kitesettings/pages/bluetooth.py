@@ -525,7 +525,7 @@ class Page(BasePage):
         elif method == "RequestPasskey":
             code = kiteui.ask_text(self.window, "Code for “%s”" % name, "Type the number the device shows.",
                                    ok="Pair")
-            if code and code.strip().isdigit():
+            if code and code.strip().isascii() and code.strip().isdigit():
                 invocation.return_value(GLib.Variant("(u)", (int(code.strip()),)))
             else:
                 reject()

@@ -2,13 +2,17 @@
 pairs it. BlueZ, pairing codes and files are the laptop's page's."""
 import kitemobile as km
 import kiteui
-from gi.repository import Gtk
+from gi.repository import GLib, Gtk
 
 from .. import desktop, host
 
 net = desktop.module("net")
 desk = desktop.module("pages.bluetooth")
 desktop.module("btfiles")
+obex = desktop.module("obex")
+
+
+SEARCH_S = 30
 
 
 class Page(desk.Page):
@@ -39,18 +43,106 @@ class Page(desk.Page):
                             "start Bluetooth again.", icon="bluetooth-disabled-symbolic",
                             button=("Troubleshoot", lambda: self.window.show_page("troubleshoot")))
 
+    # -- found by others, as the page says: BlueZ shows the phone only when it is told to, and then for
+    # three minutes. (The laptop's page says so too, and does not tell it.)
+    seen = asked = False
+
+    def be_seen(self, props):
+        if not props.get("Powered"):
+            self.seen = self.asked = False
+            return
+        seen = bool(props.get("Discoverable"))
+        if not seen and (self.seen or not self.asked):          # at first, and when BlueZ's time has run out
+            self.asked = True
+            self.set_visible(True)
+        self.seen = seen
+
+    # -- searching: half a minute, then on a tap. It keeps the radio and the screen's drawing busy.
+    pause = 0
+    enough = False
+
+    def discover(self, on):
+        if on and self.enough:
+            return
+        if on and not self.pause:
+            self.pause = GLib.timeout_add_seconds(SEARCH_S, self.searched)
+        super().discover(on)
+
+    def searched(self):
+        self.pause, self.enough = 0, True
+        super().discover(False)
+        self.searching.stop()
+        self.listed = None
+        self.queue_refresh()
+        return False
+
+    def search_again(self):
+        self.enough, self.listed = False, None
+        self.discover(True)
+        self.queue_refresh()
+
+    def hidden(self):
+        if self.asked:
+            self.set_visible(False)
+        self.seen = self.asked = self.enough = False
+        if self.pause:
+            GLib.source_remove(self.pause)
+            self.pause = 0
+        super().hidden()
+        self.searching.stop()                   # it would go on turning behind another app
+
+    listed = None
+
+    def queue_refresh(self, *_):
+        if not self.refresh_queued and self.on_screen:
+            self.refresh_queued = GLib.timeout_add(150, self.refresh)
+
+    def looks(self):
+        """All that the page shows. While it searches, BlueZ tells the strength of every device many times a second,
+        and a row that is replaced under a finger does not feel the tap."""
+        path, adapter = self.adapter()
+        if adapter is None:
+            return None
+        own = self.props(adapter)
+        return (tuple(own.get(k) for k in ("Powered", "Discovering", "Discoverable", "Alias", "Name")), tuple(sorted(
+            (where, net.bluetooth_name(p), p.get("Address"), p.get("Icon"), bool(p.get("Paired")), bool(p.get("Connected")),
+             p.get("BatteryPercentage"), self.busy.get(where)) for where, p, _proxy in self.devices(path))), obex.available())
+
+    def shown(self):
+        self.listed = None
+        super().shown()
+
     def refresh(self, *_):
+        if self.manager is not None and self.on_screen:
+            looks = self.looks()
+            if looks is not None and looks == self.listed:
+                self.refresh_queued = 0
+                return False
+            self.listed = looks
         result = super().refresh()
         if self.manager is not None and self.on_screen:
             _path, adapter = self.adapter()
             if adapter is not None:
                 self.host.set_state("ready")
                 props = self.props(adapter)
+                self.be_seen(props)
+                if self.enough and props.get("Powered"):
+                    self.search_row()
                 self.name_row.set_subtitle(props.get("Alias") or props.get("Name") or "")
                 self.power_row.set_subtitle("Others can find this phone while this page is open"
                                             if props.get("Powered") else "Off")
                 self.send_row.set_sensitive(bool(self.paired_devices))
         return result
+
+    def search_row(self):
+        """At the end of what was found; in place of "Looking for devices…", which is over."""
+        self.searching.stop()
+        path, _adapter = self.adapter()
+        if not any(not p.get("Paired") and (p.get("Name") or p.get("Alias")) and p.get("Alias") != p.get("Address", "").replace(
+                ":", "-") for _where, p, _proxy in self.devices(path)):
+            self.nearby.clear()
+        self.nearby.add_row(km.Row("Search again", icon="view-refresh-symbolic", on_activate=self.search_again,
+                                   chevron=False)).show_all()
 
     def device_row(self, adapter, path, props, proxy):
         name, busy = net.bluetooth_name(props), self.busy.get(path)
