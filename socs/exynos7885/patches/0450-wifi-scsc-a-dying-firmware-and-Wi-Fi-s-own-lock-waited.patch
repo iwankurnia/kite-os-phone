@@ -1,0 +1,149 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] wifi: scsc: a dying firmware and Wi-Fi's own lock waited for each other
+
+mxman_failure_work() deals with a firmware that died. It holds mxman_mutex and
+service_list_mutex while it tells the services, and wlan_stop_on_failure()
+takes slsi_start_mutex. The other way round, slsi_start_mutex was held
+
+- in slsi_sm_service_failed(), when the driver itself reports a failure, over
+  srvman_set_error(), which takes service_list_mutex;
+- in slsi_sm_wlan_service_close() over scsc_mx_service_close(), which takes
+  service_list_mutex and mxman_mutex. Worse than the instant in which both
+  meet: while a failure is dealt with the close is refused, and it was tried
+  again for half a minute with slsi_start_mutex held, which that dealing waited
+  for. Then it gave up, the service stayed open, and with it a chip that nobody
+  starts again;
+- over scsc_mx_service_start(), _stop() and _open(), which wait for
+  api_access_mutex, whose holder (Bluetooth being opened) can wait for
+  mxman_mutex.
+
+Wi-Fi and Bluetooth stayed dead until the phone was restarted.
+
+Let go of slsi_start_mutex for each call into the core. Opening, starting,
+stopping and closing are kept apart by sdev->start_stop_mutex, which all their
+callers hold; what slsi_start_mutex guards is the state against the failure and
+recovery callbacks, so start looks at the state again afterwards. Reporting a
+failure needs no mutex: srvman->error is one flag, and who waits for the
+firmware is woken by the failure work itself.
+
+A service that is open but not started (PROBED) is not made BLOCKED any more by
+a failure: slsi_sm_wlan_service_start() and _close() refused that state, so it
+could never be closed.
+
+
+---
+diff --git a/drivers/misc/samsung/scsc/scsc_service.c b/drivers/misc/samsung/scsc/scsc_service.c
+--- a/drivers/misc/samsung/scsc/scsc_service.c
++++ b/drivers/misc/samsung/scsc/scsc_service.c
+@@ -460,7 +460,11 @@
+ 
+ 	host_panic_code = (SCSC_PANIC_CODE_HOST << 15) | (service->id << SCSC_SYSERR_HOST_SERVICE_SHIFT);
+ 
+-	srvman_set_error(srvman);
++	/* No mutex here: the caller has locks of its own, which the failure work
++	 * wants while it holds service_list_mutex. That work, which mxman_fail()
++	 * starts below, also wakes who waits for the firmware.
++	 */
++	srvman->error = true;
+ 	switch (service->id) {
+ 	case SCSC_SERVICE_ID_WLAN:
+ 		SCSC_TAG_INFO(MXMAN, "WLAN: %s\n", ((reason != NULL) ? reason : ""));
+diff --git a/drivers/net/wireless/scsc/cm_if.c b/drivers/net/wireless/scsc/cm_if.c
+--- a/drivers/net/wireless/scsc/cm_if.c
++++ b/drivers/net/wireless/scsc/cm_if.c
+@@ -30,6 +30,11 @@
+ module_param(EnableRfTestMode, bool, S_IRUGO | S_IWUSR);
+ MODULE_PARM_DESC(EnableRfTestMode, "Enable RF test mode driver.");
+ 
++/* The core calls wlan_stop_on_failure() with its mutexes held, and that takes
++ * this one. So nobody calls the core with it held, but for
++ * scsc_mx_service_service_failed(), which takes no mutex. That open, start, stop
++ * and close do not meet is the business of sdev->start_stop_mutex.
++ */
+ static struct mutex slsi_start_mutex;
+ static int recovery_in_progress;
+ static u16 latest_scsc_panic_code;
+@@ -86,7 +91,9 @@
+ 	recovery_in_progress = 1;
+ 	sdev->recovery_status = 1;
+ 	state = atomic_read(&sdev->cm_if.cm_if_state);
+-	if (state != SCSC_WIFI_CM_IF_STATE_STOPPED) {
++	/* PROBED: opened perhaps, but not started. Blocked it could not be closed */
++	if (state != SCSC_WIFI_CM_IF_STATE_STOPPED &&
++	    state != SCSC_WIFI_CM_IF_STATE_PROBED) {
+ 		atomic_set(&sdev->cm_if.cm_if_state, SCSC_WIFI_CM_IF_STATE_BLOCKED);
+ 		sdev->fail_reported = true;
+ 
+@@ -460,7 +467,9 @@
+ 
+ 	/* Open service - will download FW - will set MBOX0 with Starting address */
+ 	SLSI_INFO(sdev, "Open WLAN service\n");
++	mutex_unlock(&slsi_start_mutex);
+ 	sdev->service = scsc_mx_service_open(sdev->maxwell_core, SCSC_SERVICE_ID_WLAN, &sdev->mx_wlan_client, &err);
++	mutex_lock(&slsi_start_mutex);
+ 	if (!sdev->service) {
+ 		atomic_set(&sdev->cm_if.cm_if_state, SCSC_WIFI_CM_IF_STATE_PROBED);
+ 		SLSI_WARN(sdev, "Service open failed\n");
+@@ -535,7 +544,12 @@
+ 	}
+ 
+ 	SLSI_INFO(sdev, "Starting WLAN service\n");
++	mutex_unlock(&slsi_start_mutex);
+ 	err = scsc_mx_service_start(sdev->service, ref);
++	mutex_lock(&slsi_start_mutex);
++	/* wlan_stop_on_failure() may have been here */
++	if (!err && atomic_read(&sdev->cm_if.cm_if_state) != SCSC_WIFI_CM_IF_STATE_STARTING)
++		err = -EIO;
+ 	if (err) {
+ 		SLSI_WARN(sdev, "scsc_mx_service_start failed err: %d\n", err);
+ 		atomic_set(&sdev->cm_if.cm_if_state, SCSC_WIFI_CM_IF_STATE_STOPPED);
+@@ -548,7 +562,9 @@
+ 		SLSI_WARN(sdev, "slsi_hip_setup failed err: %d\n", err);
+ 		atomic_set(&sdev->cm_if.cm_if_state, SCSC_WIFI_CM_IF_STATE_STOPPED);
+ 		SLSI_INFO_NODEV("Stopping WLAN service\n");
++		mutex_unlock(&slsi_start_mutex);
+ 		err2 = scsc_mx_service_stop(sdev->service);
++		mutex_lock(&slsi_start_mutex);
+ 		if (err2)
+ 			SLSI_INFO(sdev, "scsc_mx_service_stop failed err2: %d\n", err2);
+ 		slsi_hip_stop(sdev);
+@@ -561,7 +577,9 @@
+ 		SLSI_WARN(sdev, "slsi_hip_sap_setup failed err: %d\n", err);
+ 		atomic_set(&sdev->cm_if.cm_if_state, SCSC_WIFI_CM_IF_STATE_STOPPED);
+ 		SLSI_INFO_NODEV("Stopping WLAN service\n");
++		mutex_unlock(&slsi_start_mutex);
+ 		err2 = scsc_mx_service_stop(sdev->service);
++		mutex_lock(&slsi_start_mutex);
+ 		if (err2)
+ 			SLSI_INFO(sdev, "scsc_mx_service_stop failed err2: %d\n", err2);
+ 		slsi_hip_stop(sdev);
+@@ -636,7 +654,9 @@
+ 	atomic_set(&sdev->cm_if.cm_if_state, SCSC_WIFI_CM_IF_STATE_STOPPING);
+ skip_state_check:
+ 	SLSI_INFO_NODEV("Stopping WLAN service\n");
++	mutex_unlock(&slsi_start_mutex);
+ 	err = scsc_mx_service_stop(sdev->service);
++	mutex_lock(&slsi_start_mutex);
+ 	if (err == -EILSEQ) {
+ 		/* scsc_mx_service_stop failed since there's a recovery in
+ 		 * progress, so just wait for it to complete and try again.
+@@ -689,6 +709,10 @@
+ 	}
+ 
+ 	SLSI_INFO_NODEV("Closing WLAN service\n");
++	/* While it is refused below because of a failure, that failure has to be
++	 * dealt with, for which the core comes to wlan_stop_on_failure()
++	 */
++	mutex_unlock(&slsi_start_mutex);
+ 	scsc_mx_service_mifram_free(sdev->service, sdev->hip4_inst.hip_ref);
+ 	r = scsc_mx_service_close(sdev->service);
+ 	if (r == -EIO) {
+@@ -717,6 +741,7 @@
+ 	} else if (r == -EPERM) {
+ 		SLSI_ERR(sdev, "scsc_mx_service_close - recovery is disabled (%d)\n", r);
+ 	}
++	mutex_lock(&slsi_start_mutex);
+ 
+ 	if (recovery_in_progress)
+ 		complete_all(&sdev->recovery_stop_completion);
