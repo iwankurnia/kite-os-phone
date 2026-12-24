@@ -25,7 +25,7 @@ rules and sources in `PHONE-UX.md`, drawings in `design/`, our copy of KiteOS in
 | Browser: little memory, Brave's features (owner, 25 December) | `wip/mobile-browser` | running: measures engines first |
 | Shell: home, Start, shades, lock, Task view, volume, power menu, share, first start | `wip/mobile-shell` | running |
 | Phone, Messages, Contacts, Clock, calls | `wip/mobile-calls` | running |
-| Settings, App Centre, Task Manager, Firewall, Drivers | - | after the kit |
+| Settings, App Centre, Task Manager, Firewall, Drivers | `wip/mobile-system` | running |
 | Files, Camera, Music, Video, Preview, Notes, Text, Terminal, Calculator, Screenshot, Recorder, Paint, Fonts | - | after the kit |
 
 Each branch is read by the main session before it is merged; what could harm the phone is checked against Samsung's
