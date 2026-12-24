@@ -169,7 +169,8 @@
 };
 
 /*
- * AP and Wi-Fi thermistors on ADC channels 0 and 6. The lookup tables are
+ * AP, battery and Wi-Fi thermistors on ADC channels 0, 1 and 6. The charger
+ * decides by the battery's (battery_data_jackpotlte_common.dtsi). The tables are
  * the vendor ones (ADC code -> tenths of a degree Celsius); the driver
  * interpolates between the points the same way.
  */
@@ -188,6 +189,18 @@
 			      500 450 420 400 380 350 300 250 200 150
 			      120 100 80 50 0 (-50) (-100) (-150) (-200)>;
 		io-channels = <&adc 0>;
+	};
+
+	thermistor_battery: thermistor@1 {
+		compatible = "samsung,sec-battery-thermistor";
+		#io-channel-cells = <0>;
+		adc_array = <236 308 397 462 542 635 690 738 789 867
+			     1007 1178 1281 1357 1432 1551 1762 1983 2216 2460
+			     2594 2683 2763 2898 3098 3264 3410 3508 3636>;
+		temp_array = <900 850 800 750 700 650 620 600 580 550
+			      500 450 420 400 380 350 300 250 200 150
+			      120 100 80 50 0 (-50) (-100) (-150) (-200)>;
+		io-channels = <&adc 1>;
 	};
 
 	thermistor_wifi: thermistor@6 {
