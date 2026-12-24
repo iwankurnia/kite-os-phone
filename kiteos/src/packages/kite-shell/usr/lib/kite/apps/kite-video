@@ -104,12 +104,17 @@ def make_app():
     import kiteui
 
     kiteui.init("kite-video", extra_css=VIDEO_CSS)
+    phone = common.phone("video")               # a phone's screens (kite-mobile), else None
     GLib.set_application_name("Video")
     Gtk.Window.set_default_icon_name("kite-video")
 
     def make_sink(kind):
         """The video sink and its GTK widget: GL (gtkglsink: the GPU scales
         the picture) or cairo (gtksink: the processor does)."""
+        if phone and kind != "cairo":
+            made = phone.make_sink()
+            if made:
+                return made
         if kind == "gl":
             gl = Gst.ElementFactory.make("gtkglsink", None)
             binsink = Gst.ElementFactory.make("glsinkbin", None)
@@ -120,7 +125,7 @@ def make_app():
         return sink, sink.get_property("widget"), "cairo"
 
     def sink_kind():
-        return "gl" if videodata.gpu_drawing() else "cairo"
+        return "gl" if phone or videodata.gpu_drawing() else "cairo"
 
     def button(icon, tooltip, handler=None, suggested=False):
         b = kiteui.round_button(icon, tooltip, suggested=suggested, flat=not suggested)
@@ -153,6 +158,18 @@ def make_app():
             self.fullscreen_on = False
             self.awake = awake.Awake()
 
+            self._build()
+            self._build_pipeline(sink_kind())
+
+            self.connect("key-press-event", self._key)
+            self.connect("window-state-event", self._state)
+            self.connect("delete-event", lambda *_: (self.shutdown(), False)[1])
+            self.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
+            self.drag_dest_add_uri_targets()
+            self.connect("drag-data-received", self._dropped)
+
+        # ------------------------------------------------------------ build --
+        def _build(self):
             self.overlay = Gtk.Overlay()
             self.area = Gtk.EventBox()
             kiteui.add_class(self.area, "kite-video-area")
@@ -232,16 +249,10 @@ def make_app():
             op.connect("clicked", lambda *_: self.open_dialog())
             self.header.pack_start(op)
 
-            self._build_pipeline(sink_kind())
+        def show_start(self):
+            """What there is before a video is opened."""
+            self.stack.set_visible_child_name("empty")
 
-            self.connect("key-press-event", self._key)
-            self.connect("window-state-event", self._state)
-            self.connect("delete-event", lambda *_: (self.shutdown(), False)[1])
-            self.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
-            self.drag_dest_add_uri_targets()
-            self.connect("drag-data-received", self._dropped)
-
-        # ------------------------------------------------------------ build --
         def _build_controls(self):
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
             kiteui.add_class(card, "kite-video-controls")
@@ -808,7 +819,7 @@ def make_app():
             elif t == Gst.MessageType.ERROR:
                 err, debug = msg.parse_error()
                 print("kite-video: %s (%s)" % (err.message, debug), file=sys.stderr)
-                if self.sink_kind == "gl" and self._from_video_sink(msg.src):
+                if self.sink_kind != "cairo" and self._from_video_sink(msg.src):
                     # GL could not draw here: the processor draws instead.
                     path, at = self.path, self.position()
                     self._drop_pipeline()
@@ -1013,6 +1024,9 @@ def make_app():
                     self.open_path(p)
                     break
 
+    if phone:
+        Player = phone.window(Player, videodata)
+
     class Mpris:
         """org.mpris.MediaPlayer2.kitevideo on the session bus, so the shell's
         now-playing card shows the video and its buttons work. Answers calls
@@ -1166,7 +1180,7 @@ def make_app():
                 win = self.player = Player(self)
                 win.connect("destroy", lambda *_: setattr(self, "player", None))
                 win.show_all()
-                win.stack.set_visible_child_name("empty")
+                win.show_start()
             win.present()
             args = [a for a in cl.get_arguments()[1:] if not a.startswith("-")]
             for a in args[:1]:

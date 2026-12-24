@@ -1,0 +1,3 @@
+run = kite-video
+setup = python3 /repo/tests/mobile/data/media.py folders video
+settle = 2500

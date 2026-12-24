@@ -332,7 +332,7 @@ def make_app():
             self.last_path = None
             self.last_pixbuf = None
             self.sink, self.sink_el, widget, self.sink_kind = make_sink(
-                "gl" if videodata.gpu_drawing() else "cairo")
+                "gl" if phone or videodata.gpu_drawing() else "cairo")
             self.sink_widget = widget
             self.ipc = None
             self.sleep_sub = 0

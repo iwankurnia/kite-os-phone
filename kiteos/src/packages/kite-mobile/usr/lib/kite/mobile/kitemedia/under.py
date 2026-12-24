@@ -11,6 +11,9 @@ camera is not copied at all), and the graphics chip puts the window over it.
     picture.ready()                 before the pipeline starts, each time
     picture.set_turn("90r")         as videoflip's directions
 
+Photographs go the same way (Pixels, Sprite): the compositor gets the picture once
+and cuts, scales and moves it, so a pinch or a swipe draws nothing here.
+
 What lies over the hole (buttons, subtitles, the countdown) is ordinary GTK
 and is drawn only when it changes, not with each frame.
 
@@ -25,6 +28,7 @@ Without Wayland, waylandsink or the compositor's part, `sink` is None and the
 app takes the way it has on a laptop.
 """
 import ctypes
+import math
 import mmap
 import os
 
@@ -40,6 +44,16 @@ _state = {"wayland": None}
 _GLOBAL = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32)
 _REMOVE = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32)
 WANTED = {b"wl_compositor": 4, b"wl_subcompositor": 1, b"wl_shm": 1}
+VIEWPORTER = b"wp_viewporter"   # cuts and scales a surface's picture on the graphics chip
+
+
+class _Message(ctypes.Structure):
+    _fields_ = [("name", ctypes.c_char_p), ("signature", ctypes.c_char_p), ("types", ctypes.POINTER(ctypes.c_void_p))]
+
+
+class _Interface(ctypes.Structure):
+    _fields_ = [("name", ctypes.c_char_p), ("version", ctypes.c_int), ("method_count", ctypes.c_int),
+                ("methods", ctypes.POINTER(_Message)), ("event_count", ctypes.c_int), ("events", ctypes.POINTER(_Message))]
 
 
 class _Listener(ctypes.Structure):
@@ -73,12 +87,35 @@ class _Wayland:
         self.marshal.restype = ctypes.c_void_p
         self.display = gdk.gdk_wayland_display_get_wl_display(hash(display))
         self.globals = {}
+        self._viewport_interfaces()
         self._find()
-        if len(self.globals) < len(WANTED):
+        if not all(name in self.globals for name in WANTED):
             raise RuntimeError("the compositor has no subsurfaces")
         self.pixel = self._clear_pixel()
 
+    def _viewport_interfaces(self):
+        """wp_viewporter and wp_viewport (stable/viewporter.xml), as wayland-scanner
+        would write them: libwayland does not carry them."""
+        def table(*messages):
+            array = (_Message * len(messages))()
+            for i, (name, signature, types) in enumerate(messages):
+                kinds = (ctypes.c_void_p * max(1, len(types)))(*types)
+                self._keep.append(kinds)
+                array[i] = _Message(name, signature, ctypes.cast(kinds, ctypes.POINTER(ctypes.c_void_p)))
+            self._keep.append(array)
+            return len(messages), array
+        self._keep = []
+        none = [None] * 4
+        self.viewport_iface = _Interface(b"wp_viewport", 1, *table(
+            (b"destroy", b"", []), (b"set_source", b"ffff", none), (b"set_destination", b"ii", none[:2])), 0, None)
+        surface = ctypes.addressof(ctypes.c_void_p.in_dll(self.wl, "wl_surface_interface"))
+        self.viewporter_iface = _Interface(b"wp_viewporter", 1, *table(
+            (b"destroy", b"", []), (b"get_viewport", b"no", [ctypes.addressof(self.viewport_iface), surface])), 0, None)
+
     def iface(self, name):
+        own = {"wp_viewporter": "viewporter_iface", "wp_viewport": "viewport_iface"}.get(name)
+        if own:
+            return ctypes.c_void_p(ctypes.addressof(getattr(self, own)))
         return ctypes.c_void_p(ctypes.addressof(ctypes.c_void_p.in_dll(self.wl, name + "_interface")))
 
     def _find(self):
@@ -91,8 +128,8 @@ class _Wayland:
         registry = self.make(wrapper, 1, "wl_registry", ctypes.c_void_p(None))
 
         def added(_data, reg, name, interface, version):
-            if interface in WANTED and interface not in self.globals:
-                version = min(version, WANTED[interface])
+            if (interface in WANTED or interface == VIEWPORTER) and interface not in self.globals:
+                version = min(version, WANTED.get(interface, 1))
                 self.globals[interface] = self.marshal(
                     ctypes.c_void_p(reg), ctypes.c_uint32(0), self.iface(interface.decode()), ctypes.c_uint32(version),
                     ctypes.c_uint32(0), ctypes.c_uint32(name), ctypes.c_char_p(interface), ctypes.c_uint32(version),
@@ -139,6 +176,11 @@ class _Wayland:
             self.gst.gst_context_unref(context)
 
 
+def fixed(value):
+    """A wl_fixed_t: 24 bits, a point, 8 bits."""
+    return ctypes.c_int32(int(round(value * 256)))
+
+
 class _Under:
     """The surface below one window."""
 
@@ -158,10 +200,102 @@ class _Under:
         wayland.send(self.surface, 2, i(0), i(0), i(1), i(1))
         wayland.send(self.surface, 6)
 
+    def commit(self):
+        """What was asked of the pictures on this surface since the last time
+        appears, all of it in one frame."""
+        self.wayland.send(self.surface, 6)
+        self.wayland.wl.wl_display_flush(self.wayland.display)
+
     def close(self):
         self.wayland.send(self.sub, 0, destroy=True)
         self.wayland.send(self.surface, 0, destroy=True)
         self.wayland.wl.wl_display_flush(self.wayland.display)
+
+
+class Pixels:
+    """A picture in memory that the compositor reads: made on any thread (the
+    drawing into it is what takes time), shown by a Sprite."""
+
+    def __init__(self, width, height):
+        self.width, self.height, self.stride = width, height, width * 4
+        self.fd = os.memfd_create("kite-picture", os.MFD_CLOEXEC)
+        os.ftruncate(self.fd, self.stride * height)
+        self.map = mmap.mmap(self.fd, self.stride * height)
+
+    def surface(self):
+        """A cairo surface (no alpha) that draws straight into it."""
+        return cairo.ImageSurface.create_for_data(self.map, cairo.FORMAT_RGB24, self.width, self.height, self.stride)
+
+    def close(self):
+        if self.fd >= 0:
+            os.close(self.fd)
+            self.fd = -1
+            try:
+                self.map.close()
+            except BufferError:                 # a cairo surface still looks at it: it goes with that
+                pass
+
+
+class Sprite:
+    """One picture under the window, placed, cut and scaled by the graphics
+    chip: moving or zooming it draws nothing. UNDER.commit() shows what place()
+    asked for."""
+
+    def __init__(self, wayland_, under, pixels):
+        self.wayland, self.under, self.pixels = wayland_, under, pixels
+        w, none, i = wayland_, ctypes.c_void_p(None), ctypes.c_int32
+        self.surface = w.make(w.globals[b"wl_compositor"], 0, "wl_surface", none)
+        self.sub = w.make(w.globals[b"wl_subcompositor"], 1, "wl_subsurface", none, ctypes.c_void_p(self.surface),
+                          ctypes.c_void_p(under.surface))
+        self.viewport = w.make(w.globals[VIEWPORTER], 1, "wp_viewport", none, ctypes.c_void_p(self.surface))
+        pool = w.make(w.globals[b"wl_shm"], 0, "wl_shm_pool", none, i(pixels.fd), i(pixels.stride * pixels.height))
+        self.buffer = w.make(pool, 0, "wl_buffer", none, i(0), i(pixels.width), i(pixels.height), i(pixels.stride),
+                             ctypes.c_uint32(1))        # XRGB8888
+        w.send(pool, 1, destroy=True)
+        self.shown = False
+
+    def place(self, x, y, width, height, view):
+        """The whole picture would lie at X, Y, WIDTH x HEIGHT (any fraction);
+        only what is inside VIEW (x, y, w, h: whole units) is shown. The place
+        inside is exact to 1/256 of a pixel of the picture, so that a slow
+        finger moves it smoothly although surfaces stand on whole units."""
+        left, top = max(view[0], math.ceil(x - 1e-6)), max(view[1], math.ceil(y - 1e-6))
+        right = min(view[0] + view[2], math.floor(x + width + 1e-6))
+        bottom = min(view[1] + view[3], math.floor(y + height + 1e-6))
+        w = self.wayland
+        if right - left < 1 or bottom - top < 1:
+            self.hide()
+            return
+        kx, ky = self.pixels.width / float(width), self.pixels.height / float(height)
+        sx, sy = max(0.0, (left - x) * kx), max(0.0, (top - y) * ky)
+        # never a hair past the picture's edge: that would be a protocol error
+        sw = min((right - left) * kx, self.pixels.width - sx - 1 / 128.0)
+        sh = min((bottom - top) * ky, self.pixels.height - sy - 1 / 128.0)
+        if sw < 1 / 64.0 or sh < 1 / 64.0:
+            self.hide()
+            return
+        w.send(self.viewport, 1, fixed(sx), fixed(sy), fixed(sw), fixed(sh))
+        w.send(self.viewport, 2, ctypes.c_int32(right - left), ctypes.c_int32(bottom - top))
+        w.send(self.sub, 1, ctypes.c_int32(left), ctypes.c_int32(top))
+        if not self.shown:
+            self.shown = True
+            i = ctypes.c_int32
+            w.send(self.surface, 1, ctypes.c_void_p(self.buffer), i(0), i(0))
+            w.send(self.surface, 2, i(0), i(0), i(1 << 20), i(1 << 20))
+        w.send(self.surface, 6)
+
+    def hide(self):
+        if self.shown:
+            self.shown = False
+            i = ctypes.c_int32
+            self.wayland.send(self.surface, 1, ctypes.c_void_p(None), i(0), i(0))
+            self.wayland.send(self.surface, 6)
+
+    def close(self):
+        w = self.wayland
+        for proxy in (self.viewport, self.sub, self.surface, self.buffer):
+            w.send(proxy, 0, destroy=True)
+        self.pixels.close()
 
 
 def wayland():
