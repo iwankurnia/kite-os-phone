@@ -121,6 +121,6 @@ A fling through 10,000 files: 112 frames, median 3.1 ms, the longest 12.0 ms, no
 
 - A photo's or PDF's edits are in memory until saved. The phone ends such an app last, but an empty battery takes them.
 - A screen recording that a power cut ends cannot be played (wf-recorder writes its index at the end).
-- In one test picture (`text-find`, keyboard) the keyboard, started while the field already had the focus, covers the bar
-  instead of making room. Opened by a tap it makes room. Open, with the keyboard's track.
+- Now and then the keyboard covers a window's lower end instead of making room, when a program and not a tap gave a field the
+  focus (each run another screen; `kite-mobile/state` says `keyboard_height: 0`). With the keyboard's track.
 - Handwriting is not searched. No RAW, no portrait or night mode, no panorama.

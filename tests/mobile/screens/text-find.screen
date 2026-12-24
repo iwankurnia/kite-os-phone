@@ -10,6 +10,3 @@ group = tools
 allow = .km-search
 # beside the keys: 48 is what a phone keyboard leaves
 allow = IconButton 'Find' .km-icon takes 48 x 48
-# seen in two of two runs with the phone's plug-ins: the keyboard that starts while this field already has the focus
-# covers the window's foot; opened by a tap (text-replace, terminal-find) it makes room. For the keyboard's track.
-allow = the window did not make room for the keyboard
