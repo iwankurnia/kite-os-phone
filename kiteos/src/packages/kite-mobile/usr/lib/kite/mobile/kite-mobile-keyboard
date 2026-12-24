@@ -1,0 +1,14 @@
+#!/usr/bin/python3
+"""The phone's on-screen keyboard (kitemobile/osk.py). The shell starts it with
+the session and keeps it running; it is asleep and off the screen until a
+text field wants it."""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+os.environ.setdefault("KITE_MOBILE", "1")
+import kitemobile  # noqa: E402
+
+sys.exit(kitemobile._load("osk").main())

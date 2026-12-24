@@ -27,7 +27,7 @@ gi.require_version("Gtk", "3.0")
 import kiteui  # noqa: E402
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
-from . import glass, look, metrics, sheet, widgets, window  # noqa: E402
+from . import glass, look, metrics, oskclient, sheet, widgets, window  # noqa: E402
 from .scroll import Kinetic, Scroller  # noqa: E402
 from .touch import claim  # noqa: E402
 
@@ -755,7 +755,7 @@ def install(ui):
     for name, new in (("Window", Window), ("SideLayout", SideLayout), ("Row", widgets.Row), ("Card", widgets.Card),
                       ("page", page), ("page_title", _PageTitle), ("pill_group", pill_group),
                       ("choice_or_list", choice_or_list), ("popup_menu", popup_menu), ("confirm", confirm),
-                      ("message", message), ("ask_text", ask_text), ("dialog_look", dialog_look)):
+                      ("message", message), ("ask_text", ask_text), ("dialog_look", dialog_look), ("tap_types", oskclient.opens_for)):
         setattr(ui, name, new)
     ui.section_label = widgets.Section
     ui.card_box = lambda child, padding=0: widgets.Panel(child)

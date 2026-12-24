@@ -18,6 +18,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from . import glass, look, metrics  # noqa: E402
 from .motion import Motion  # noqa: E402
+from .oskclient import ask as ask_keyboard  # noqa: E402
 from .scroll import Scroller  # noqa: E402
 from .widgets import BigButton, Column, Fab, IconButton, Label, Snackbar, TabPill, icon_image, set_name  # noqa: E402
 
@@ -104,6 +105,7 @@ class Page(Gtk.Overlay):
         self.on_shown = self.on_left = self.on_back = None
         self.window = None
         self.quiet_back = False
+        self.typing = False                     # True: the page is for typing, the keyboard comes with it
         self.under_head = False
         self.state = None
         add_class(self, "km-page")
@@ -334,8 +336,11 @@ class PageStack(Gtk.Stack):
         self._take(page, first)
 
         def shown():
-            if page in self.pages and getattr(page, "on_shown", None):
-                page.on_shown()
+            if page in self.pages:
+                if getattr(page, "typing", False):
+                    ask_keyboard("Show")
+                if getattr(page, "on_shown", None):
+                    page.on_shown()
         if first:
             GLib.idle_add(lambda: shown() and False)
         else:
@@ -420,6 +425,7 @@ class Frame:
         self.motion.on_insets = self._set_insets
         self._size = None
         window.connect("size-allocate", self._sized)
+        window.connect("set-focus", self._focus_moved)
         window.connect("key-press-event", self._key)
         kiteui.kitetouch.watch_cancels()
         self._large()
@@ -483,6 +489,12 @@ class Frame:
         self.keyboard_up = allocation.height < self._screen_height() * 0.8
         GLib.idle_add(self._resized, priority=GLib.PRIORITY_HIGH_IDLE)
 
+    def _focus_moved(self, window, widget):
+        """From field to field (the keyboard's Next, a tap, Tab) the page
+        brings the new one into sight, clear of the keyboard's edge."""
+        if isinstance(widget, (Gtk.Entry, Gtk.TextView)) or (widget is not None and window.get_focus_visible()):
+            GLib.idle_add(lambda: widget.get_mapped() and widget.has_focus() and reveal(widget, smooth=True) and False)
+
     def _resized(self):
         self.fit()
         focus = self.window.get_focus()
@@ -539,6 +551,9 @@ class Frame:
         self.motion.back("quiet" if quiet else "page" if self._deeper() else "leave")
 
     def back(self):
+        if self.keyboard_up:                    # with the plug-in the compositor has done that already
+            ask_keyboard("Hide")
+            return True
         if self.sheets:
             self.sheets[-1].dismissed("back")
             return True
@@ -714,7 +729,7 @@ class PhoneWindow(Gtk.ApplicationWindow):
         return self.kite_phone.get_insets()
 
 
-def reveal(widget, air=metrics.MARGIN):
+def reveal(widget, air=metrics.MARGIN, smooth=False):
     """Scroll the page so that WIDGET is in sight, clear of what lies over the
     page's head and foot."""
     child, parent = widget, widget.get_parent()
@@ -739,7 +754,18 @@ def reveal(widget, air=metrics.MARGIN):
         value = high
     if value > low:
         value = low
-    adj.set_value(max(0, min(value, adj.get_upper() - adj.get_page_size())))
+    first, last = adj.get_value(), max(0, min(value, adj.get_upper() - adj.get_page_size()))
+    stop = getattr(parent, "kite_reveals", None)
+    if stop is not None:
+        stop()
+        parent.kite_reveals = None
+    if not smooth or abs(last - first) < 1:
+        adj.set_value(last)
+        return
+    kinetic = getattr(parent, "kite_kinetic", None) or getattr(parent, "kinetic", None)
+    if kinetic is not None:
+        kinetic.stop(settle=True)
+    parent.kite_reveals = metrics.animate(parent, metrics.QUICK, lambda t: adj.set_value(first + (last - first) * t))
 
 
 class Application(kiteui.Application):

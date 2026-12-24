@@ -108,7 +108,7 @@ def make_look(look):
 class Session:
     """One headless Wayfire with a home and a runtime folder of its own."""
 
-    def __init__(self, width=WIDTH, height=HEIGHT, env=None):
+    def __init__(self, width=WIDTH, height=HEIGHT, env=None, xwayland=False):
         self.dir = tempfile.mkdtemp(prefix="kite-")
         self.home, run = os.path.join(self.dir, "home"), os.path.join(self.dir, "run")
         os.makedirs(self.home)
@@ -124,11 +124,11 @@ class Session:
         self.env.pop("WAYLAND_DISPLAY", None)
         self.children = []
         config = os.path.join(self.dir, "wayfire.ini")
-        plugins = os.environ.get("WAYFIRE_PLUGINS", "place grid ipc ipc-rules stipc wm-actions input-method-v1")
+        plugins = os.environ.get("WAYFIRE_PLUGINS", "place grid ipc ipc-rules stipc wm-actions input-method-v1 kite-keyboard")
         with open(config, "w", encoding="utf-8") as f:
-            f.write("[core]\nplugins = %s\nxwayland = false\npreferred_decoration_mode = client\n"
+            f.write("[core]\nplugins = %s\nxwayland = %s\npreferred_decoration_mode = client\n"
                     "[input]\ncursor_theme = none\n[place]\nmode = maximize\n"
-                    "[output:HEADLESS-1]\nmode = %dx%d@60000\nscale = %d\n" % (plugins, width, height, SCALE))
+                    "[output:HEADLESS-1]\nmode = %dx%d@60000\nscale = %d\n" % (plugins, "true" if xwayland else "false", width, height, SCALE))
         self.log = open(os.path.join(self.dir, "log"), "w+", encoding="utf-8", errors="replace")
         bus = subprocess.run(["dbus-daemon", "--session", "--fork", "--print-address=1", "--print-pid=1"], env=self.env,
                              stdout=subprocess.PIPE, text=True, check=True).stdout.split()
@@ -139,6 +139,7 @@ class Session:
         self.env["WAYLAND_DISPLAY"] = "wayland-1"
         self.ipc = socket.socket(socket.AF_UNIX)
         self.ipc.connect(run + "/wayfire.sock")
+        self.ipc.settimeout(15)
         self.call("stipc/move_cursor", x=0.0, y=0.0)
         self.tap(1, 1)                          # after a finger the pointer is hidden, as on the phone
 
@@ -220,6 +221,25 @@ class Session:
             f.write(kept.replace("[org/gnome/desktop/interface]\n",
                                  "[org/gnome/desktop/interface]\ntext-scaling-factor=%.2f\n" % text))
 
+    def keyboard(self):
+        """The phone's own keyboard, running and out of sight."""
+        child = self.start(["python3", "/usr/lib/kite/mobile/kite-mobile-keyboard"])
+        self.wait(lambda: self.ask_keyboard("org.freedesktop.DBus.Peer.Ping") == 0, 12, "the keyboard did not start")
+        return child
+
+    def ask_keyboard(self, method, *words):
+        return subprocess.run(["gdbus", "call", "--session", "--dest", "org.kiteos.Keyboard", "--object-path", "/org/kiteos/Keyboard",
+                               "--method", method if "." in method else "org.kiteos.Keyboard." + method, *words], env=self.env,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30).returncode
+
+    def keyboard_top(self):
+        """Where the keyboard on the screen begins (y), or None."""
+        for view in self.call("window-rules/list-views"):
+            if view.get("app-id") == "kite-osk" and view.get("mapped"):
+                y = view["geometry"]["y"]
+                return y if y < HEIGHT // SCALE - 8 else None
+        return None
+
     def app(self, command):
         """Start COMMAND (a Python program is given the probe) -> App."""
         return App(self, command)
@@ -282,7 +302,7 @@ class App:
             except OSError:
                 return False
         session.wait(connected, 20, "the program did not start")
-        self.socket.settimeout(25)              # a program that spins in its main loop answers nobody
+        self.socket.settimeout(15)              # a program that hangs is a finding, not a test that hangs
         self.stream = self.socket.makefile("rwb")
 
     def ask(self, word, **data):
@@ -379,17 +399,17 @@ def shoot(screen, out):
                 if screen.get("setup"):
                     subprocess.run(screen["setup"], shell=True, check=True, env=session.env, cwd=session.home,
                                    stdout=session.log, stderr=session.log)
+                if keyboard:
+                    keys = session.keyboard()
                 app = session.app(screen["run"])
                 app.quiet(int(screen.get("settle", 0)))
                 for line in screen["steps"]:
                     step(session, app, line)
                 if keyboard:
-                    keys = session.start(["python3", os.path.join(HERE, "keys.py")])
-                    session.wait(lambda: any(v.get("layer") == "overlay" for v in
-                                             session.call("window-rules/list-views")), 10, "no keyboard")
-                    end = time.monotonic() + 1.5
-                    while time.monotonic() < end and max(w["height"] for w in app.tree()["windows"]) > size[1] // SCALE * 0.8:
-                        time.sleep(0.1)
+                    if session.keyboard_top() is None:          # the steps tapped no field
+                        session.ask_keyboard("Show")
+                    session.wait(session.keyboard_top, 4, "no keyboard")
+                    time.sleep(0.4)
                     app.quiet()
                 time.sleep(0.15)
                 session.picture(path)

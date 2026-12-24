@@ -236,7 +236,7 @@ button.km-chip:checked { background-color: @kite_accent; color: @kite_on_accent;
     box-shadow: 0 2px 8px alpha(black, 0.20);
 }
 .km-snack label { color: @km_on_snack; }
-.km-snack .km-snack-words { margin: 8px 16px 8px 0; }
+.km-snack .km-snack-words { margin: 12px 16px 12px 0; }
 .km-snack button.km-text:active { background-color: alpha(@km_on_snack, 0.20); }
 .km-state { padding: 24px 32px; }
 .km-state-icon { color: @km_second; }
