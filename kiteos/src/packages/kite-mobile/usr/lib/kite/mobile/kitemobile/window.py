@@ -508,6 +508,8 @@ class Frame:
             GLib.idle_add(lambda: widget.get_mapped() and widget.has_focus() and reveal(widget, smooth=True) and False)
 
     def _resized(self):
+        if self.tabs is not None and self.tabs.screen != self._size[0]:
+            self.tabs.fit(self._size[0])
         self.fit()
         focus = self.window.get_focus()
         if focus is not None:
@@ -605,6 +607,8 @@ class Frame:
         self.tab_makers = dict(pages or {})
         self.on_tab = on_change
         self.tabs = TabPill(items, self.show_tab, active, on_again=self._tab_again)
+        if self._size is not None:
+            self.tabs.fit(self._size[0])
         self.layers.add_overlay(self.tabs)
         for side in ("start", "end"):
             getattr(self.tabs, "set_margin_" + side)(metrics.MARGIN)

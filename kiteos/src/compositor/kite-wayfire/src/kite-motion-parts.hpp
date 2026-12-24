@@ -148,6 +148,7 @@ struct task_t
 
     // A window that cannot be as narrow as the phone.
     double least = 0;
+    int reminded = 0;      // how often it was asked again for the same place
     bool actual  = false;
     double zoom  = 1, pan_x = 0, pan_y = 0;
     wf::geometry_t place{0, 0, 0, 0};

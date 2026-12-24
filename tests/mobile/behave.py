@@ -80,6 +80,9 @@ def lists(session):
     s.rest()
     if not check("a slow drag moves the page with the finger, less the 8 px before it is one", 88 <= s.scroll() <= 94, s.scroll()):
         session.tell(s.app)
+    heard = s.app.ask("touches")["touches"]
+    print("     the app was busy (until, ms): %s" % s.app.ask("touches")["busy"])
+    print("     the first touch: %d ms to the next word of it" % ((heard[1][1] - heard[0][1]) * 1000 if len(heard) > 1 else -1))
     session.drag(180, 600, 180, 300, ms=120)
     time.sleep(0.25)
     a = s.scroll()
@@ -289,6 +292,9 @@ def main():
         finally:
             text = session.log_text()
             session.close()
+            stuck = [part for part in text.split("Timeout (")[1:]]
+            for part_of in stuck[:3]:
+                print("     no word for 0.3 s under a finger: " + " | ".join(part_of.split("\n")[2:9]))
             if "Traceback" in text:
                 check("%s: an exception in the app" % part.__name__, False, text[text.index("Traceback"):][:1500])
     print("%d checks, %d failed" % (len(results), results.count(False)))

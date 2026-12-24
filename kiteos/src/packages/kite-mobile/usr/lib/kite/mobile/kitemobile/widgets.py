@@ -5,6 +5,9 @@ in KiteOS's own colour names, so light, dark and the accent follow by
 themselves. What takes a touch may be larger than what is drawn: a button's
 transparent border counts as the button.
 """
+import math
+import re
+
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -36,8 +39,8 @@ def icon_image(icon, size=24):
 
 
 class Label(Gtk.Label):
-    """Words that wrap to LINES lines and then end with "…". USE is what they
-    are, and gives size, weight, colour and line height (metrics.WORDS):
+    """Words that wrap to LINES lines and then end with "…"; larger words get
+    as many lines more, so they say as much. USE is what they are, and gives size, weight, colour and line height (metrics.WORDS):
     "title", "number", "head", "body", "value", "tab", "second", "section",
     "hint"."""
 
@@ -47,9 +50,25 @@ class Label(Gtk.Label):
         if lines > 1:
             self.set_line_wrap(True)
             self.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            self.set_lines(lines)
+            self.set_lines(math.ceil(lines * max(1.0, text_scale())))
         add_class(self, "km-t-" + use, *classes)
         self.set_attributes(line_height(use))
+        if lines > 1:
+            self.connect("notify::label", _keep_together, use)
+            _keep_together(self, None, use)
+
+
+def _keep_together(label, _what, use):
+    """"Wi-Fi" is one word: no line ends after its hyphen."""
+    text, attrs = label.get_text(), None
+    for found in re.finditer("Wi-Fi", text):
+        attrs = attrs or line_height(use).copy()
+        whole = Pango.attr_allow_breaks_new(False)
+        whole.start_index, whole.end_index = (len(text[:i].encode()) for i in found.span())
+        attrs.insert(whole)
+    if attrs is not None or getattr(label, "kite_kept", False):
+        label.set_attributes(attrs or line_height(use))
+    label.kite_kept = attrs is not None
 
 
 _lines = {}
@@ -209,14 +228,20 @@ def Panel(child):                       # noqa: N802
 
 
 def pill_text(label, use="tab"):
-    """The words of a tab: they grow with the text size to 130 % and no
-    further (the audit's decision: the pill keeps its size)."""
-    px, line = metrics.WORDS[use]
-    attrs = Pango.AttrList()
-    attrs.insert(Pango.attr_size_new_absolute(int(px * min(text_scale(), metrics.CUT_SCALE) * Pango.SCALE)))
-    attrs.insert(Pango.attr_line_height_new(line / (px * metrics.FONT_LINE)))
-    label.set_attributes(attrs)
+    """The words in something that keeps its size (a pill, a key, the status
+    bar): they grow with the text size to 130 % and no further."""
+    label.kite_px = metrics.WORDS[use][0] * min(text_scale(), metrics.CUT_SCALE)
+    label.set_attributes(tab_words(label.kite_px, use))
     return label
+
+
+def tab_words(px, use="tab"):
+    """Pango attributes for words at PX, with the line height of USE."""
+    size, line = metrics.WORDS[use]
+    attrs = Pango.AttrList()
+    attrs.insert(Pango.attr_size_new_absolute(int(px * Pango.SCALE)))
+    attrs.insert(Pango.attr_line_height_new(line / (size * metrics.FONT_LINE)))
+    return attrs
 
 
 # ---------------------------------------------------------------- touch --
@@ -572,7 +597,8 @@ class Row(Gtk.ListBoxRow):
 
 class _Shared(Gtk.Box):
     """Words and a value side by side: the words get what they need up to
-    two thirds, the value the rest, each ends with "…" when it must."""
+    two thirds, the value the rest. A value too long for that goes under the
+    words, so large text and long names need no "…"."""
 
     def __init__(self, words, value):
         super().__init__(spacing=metrics.GAP)
@@ -580,9 +606,24 @@ class _Shared(Gtk.Box):
         self.pack_start(words, True, True, 0)
         self.pack_end(value, False, False, 0)
 
+    def _under(self, room):
+        want, value = self.words.get_preferred_width()[1], self.value.get_preferred_width()[1]
+        return self.value.get_visible() and want + value > room and value > room * 0.4
+
     def do_size_allocate(self, allocation):
         Gtk.Box.do_size_allocate(self, allocation)
         gap = self.get_spacing()
+        under = self._under(allocation.width - gap)
+        if self.value.get_xalign() != (0.0 if under else 1.0):
+            self.value.set_xalign(0.0 if under else 1.0)
+        if under:
+            high = self.value.get_preferred_height()[1]
+            a, b = Gdk.Rectangle(), Gdk.Rectangle()
+            a.x, a.y, a.width, a.height = allocation.x, allocation.y, allocation.width, max(1, allocation.height - high)
+            b.x, b.y, b.width, b.height = allocation.x, allocation.y + allocation.height - high, allocation.width, high
+            self.words.size_allocate(a)
+            self.value.size_allocate(b)
+            return
         want, value = self.words.get_preferred_width()[1], self.value.get_preferred_width()[1]
         room = allocation.width - gap
         if want + value > room:
@@ -598,6 +639,9 @@ class _Shared(Gtk.Box):
     def do_get_preferred_height_for_width(self, width):
         # as allocated: the words may have to wrap in what the value leaves
         gap = self.get_spacing()
+        if self._under(width - gap):
+            a, b = self.words.get_preferred_height_for_width(max(1, width)), self.value.get_preferred_height()
+            return a[0] + b[0], a[1] + b[1]
         want, value = self.words.get_preferred_width()[1], self.value.get_preferred_width()[1]
         room = width - gap
         words = max(min(want, int(room * 0.6)), room - value) if want + value > room else room - value
@@ -678,8 +722,9 @@ class Card(_DesktopCard):
     def __init__(self, *rows):
         super().__init__()
         add_class(self, "km-card")
-        self.lead = 0
+        self.lead, self.ends = 0, (None, None)
         self.connect("add", self._came)
+        self.connect("size-allocate", self._round)
         self.set_header_func(self._line)
         for row in rows:
             self.add_row(row)
@@ -696,6 +741,20 @@ class Card(_DesktopCard):
             self.invalidate_headers()
         else:
             row.set_lead(self.lead)
+
+    def _round(self, *_):
+        """The first and the last row in sight are round as the card is. (The style sheet's
+        :last-child does not find it: the lines between the rows count as children too.)"""
+        rows = [r for r in self.get_children() if r.get_visible() and r.get_child_visible()]
+        ends = (rows[0], rows[-1]) if rows else (None, None)
+        if ends != self.ends:
+            for row, name in zip(self.ends, ("km-first", "km-last")):
+                if row is not None:
+                    row.get_style_context().remove_class(name)
+            for row, name in zip(ends, ("km-first", "km-last")):
+                if row is not None:
+                    row.get_style_context().add_class(name)
+            self.ends = ends
 
     def _line(self, row, before):
         line = row.get_header()
@@ -987,12 +1046,18 @@ class _Choice:
 class TabPill(Gtk.Box, _Choice):
     """An app's places, up to five, in a pill floating over the page's foot,
     centred on the screen: TabPill([("alarms", "Alarms"), ...], on_change).
-    Names that do not fit shorten; the chosen one last. The screen reader
-    has them whole. The chosen tab fills the pill on purpose, 4 from its edge
-    all round and with a parallel corner, as KiteOS's segmented controls do on
-    the laptop: one shape in another. Its words, and those at the ends, have
-    16 of room; 12 round the fill itself would make the pill 72 high and
-    louder than what it leads to. A window puts it in place: window.set_tabs(...)."""
+    A window puts it in place: window.set_tabs(...).
+
+    The chosen tab is a pill in the pill: 4 from the edge all round with a
+    parallel corner, as KiteOS's segmented controls on the laptop, and 12
+    beside its words; the gaps between tabs are equal. When the names need more
+    than the pill's room, it takes the page's whole width (margins 16), then
+    the gaps close, then the words get smaller by the sizes of the type table,
+    12 at least. The same rule for large text: the words grow with it to 130 %,
+    but only as far as all of them stay whole, because "World ..." in 18 says
+    less than "World clock" in 13, and the page's title repeats the chosen one
+    large. Only when 12 is still too wide do names shorten, the chosen one
+    last. The screen reader has them whole."""
 
     def __init__(self, items, on_change=None, active=None, on_again=None):
         super().__init__()
@@ -1005,19 +1070,32 @@ class TabPill(Gtk.Box, _Choice):
             self.pack_start(self._button(item, "km-tab"), False, False, 0)
         self.set_active_id(self.active)
         glass.behind(self, glass.Glass(metrics.OFTEN // 2))
-        self._text()
+        self.screen = metrics.SCREEN[0]
+        self.fit()
         settings = Gtk.Settings.get_default()
-        handler = settings.connect("notify::gtk-xft-dpi", lambda *_: self._text())
+        handler = settings.connect("notify::gtk-xft-dpi", lambda *_: self.fit())
         self.connect("destroy", lambda *_: settings.disconnect(handler))
         self.get_accessible().set_role(_role("PAGE_TAB_LIST"))
         self.show_all()
 
-    def _text(self):
-        self.tight = len(self.items) > 3 or any(len(i) > 2 and i[2] for i in self.items) or metrics.text_scale() > 1.2
-        ctx = self.get_style_context()
-        (ctx.add_class if self.tight else ctx.remove_class)("km-tight")
+    def fit(self, screen=None):
+        """Choose the size of the words for a SCREEN so wide."""
+        self.screen = screen or self.screen
+        biggest = metrics.WORDS["tab"][0] * min(metrics.text_scale(), metrics.CUT_SCALE)
+        sizes = [biggest] + [px for px in (18, 16, 14, 13, 12) if px < biggest]
+        beside = [metrics.MINOR + metrics.SMALL if len(i) > 2 and i[2] else 0 for i in self.items]
+
+        def measure(px):
+            found = []
+            for (key, words, *_icon), more in zip(self.items, beside):
+                layout = self.labels[key].create_pango_layout(words)
+                layout.set_attributes(tab_words(px))
+                found.append(layout.get_pixel_size()[0] + 1 + more)
+            return found
+        px = curves.pill_size(sizes, measure, self.screen - 2 * metrics.MARGIN - 2)
         for label in self.labels.values():
-            pill_text(label)
+            label.set_attributes(tab_words(px))
+            label.kite_px = px                  # what the tests read
 
     def chosen_again(self):
         if self.on_again:
@@ -1029,31 +1107,29 @@ class TabPill(Gtk.Box, _Choice):
         p, b = ctx.get_padding(state), ctx.get_border(state)
         return p.left + b.left, p.right + b.right, p.top + b.top, p.bottom + b.bottom
 
+    def _words(self):
+        """What the names need. (A tab's button has them between 12 of room, and
+        4 clear all round, which lie over its neighbour's.)"""
+        around = 2 * (curves.PILL_BESIDE + curves.PILL_EDGE)
+        return [max(metrics.TARGET, k.get_preferred_width()[1]) - around for k in self.get_children()]
+
     def do_get_preferred_width(self):
         left, right, _t, _b = self._pad()
-        kids = self.get_children()
-        wish = sum(max(metrics.TARGET, k.get_preferred_width()[1]) for k in kids)
-        if self.tight:                          # as much room beside the words as the screen lets them have
-            wish += len(kids) * 2 * (metrics.GAP - metrics.HAIR)
-        return len(kids) * metrics.TARGET + left + right, wish + left + right
+        words = self._words()
+        wish = sum(words) + 2 * curves.PILL_BESIDE * len(words) + curves.PILL_EDGE * (len(words) + 1)
+        return len(words) * metrics.TARGET + left + right, wish + left + right
 
     def do_size_allocate(self, allocation):
         Gtk.Box.do_size_allocate(self, allocation)          # the pill itself
         left, right, top, bottom = self._pad()
         kids = self.get_children()
         first = next((i for i, k in enumerate(kids) if k.kite_item == self.active), None)
-        widths = curves.share_widths([max(metrics.TARGET, k.get_preferred_width()[1]) for k in kids],
-                                     allocation.width - left - right, first, metrics.TARGET)
-        spare = allocation.width - left - right - sum(widths)
-        if spare > 0:                           # shared out evenly
-            widths = [w + spare // len(widths) + (1 if i < spare % len(widths) else 0) for i, w in enumerate(widths)]
-        x = allocation.x + left
-        for kid, width in zip(kids, widths):
+        places = curves.pill_places(self._words(), allocation.width - left - right, first)
+        for kid, (x, width) in zip(kids, places):
             rect = Gdk.Rectangle()
-            rect.x, rect.y = int(x), allocation.y + top
-            rect.width, rect.height = max(1, int(width)), max(1, allocation.height - top - bottom)
+            rect.x, rect.y = int(allocation.x + left + x - curves.PILL_EDGE), allocation.y + top
+            rect.width, rect.height = max(1, int(width) + 2 * curves.PILL_EDGE), max(1, allocation.height - top - bottom)
             kid.size_allocate(rect)
-            x += int(width)
 
 
 def _role(name):

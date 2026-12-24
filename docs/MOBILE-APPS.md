@@ -65,7 +65,8 @@ Preview: its ribbon and tools would have needed a new app, which those two alrea
 
 **A field that appears with its bar gets the focus 80 ms later** (`form.focus_soon`). Focused in the same moment, the keyboard
 came while the window was being laid out, and the window kept its height under it: `text-find` in three runs of three,
-`preview-pdf-find` in one of three; with the pause in none of three each (run 51674263975). Why GTK does that was not looked into.
+`preview-pdf-find` in one of three; with the pause in none of three each (run 51674263975). The kit's track has since given slow
+apps more time for their new size (af74ee13), which is the other half.
 
 ## For the other tracks
 

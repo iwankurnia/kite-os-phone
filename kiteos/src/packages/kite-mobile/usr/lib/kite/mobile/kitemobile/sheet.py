@@ -134,6 +134,8 @@ class Sheet:
         """Open it and wait until it is closed; returns `result`."""
         self.open()
         self.loop = GLib.MainLoop()
+        if self.parent is not None:             # its window closed: nobody will answer, and the program could not end
+            self.parent.connect("destroy", lambda *_: self.loop.quit())
         self.loop.run()
         return self.result
 

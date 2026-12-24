@@ -12,7 +12,7 @@ RUN printf 'path-exclude=/usr/share/doc/*\npath-exclude=/usr/share/man/*\npath-e
     gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 gir1.2-gtklayershell-0.1 gir1.2-gtksessionlock-0.1 libgtk-session-lock0 \
     gir1.2-gtksource-4 gir1.2-vte-2.91 gir1.2-poppler-0.18 gir1.2-libxfce4windowing-0.0 gir1.2-dbusmenu-gtk3-0.4 \
     gir1.2-nm-1.0 gir1.2-upowerglib-1.0 gir1.2-accountsservice-1.0 gir1.2-polkit-1.0 gir1.2-gstreamer-1.0 \
-    gir1.2-gst-plugins-base-1.0 gstreamer1.0-plugins-base gstreamer1.0-gtk3 python3-mutagen librsvg2-common \
+    gir1.2-gst-plugins-base-1.0 gir1.2-appstream-1.0 gstreamer1.0-plugins-base gstreamer1.0-gtk3 python3-mutagen librsvg2-common \
     adwaita-icon-theme hicolor-icon-theme dmz-cursor-theme fonts-inter fonts-jetbrains-mono fonts-noto-color-emoji \
     gir1.2-gtk-4.0 python3-pyqt6 qt6-wayland xwayland \
     procps psmisc curl ca-certificates sassc gtk-update-icon-cache jq \

@@ -1001,6 +1001,11 @@ class phone_t
             g.y = room.y + (room.height - g.height) / 2;
         }
 
+        if (t.place != g)
+        {
+            t.reminded = 0;
+        }
+
         t.place = g;
         if (!pinch.on)
         {
@@ -4860,6 +4865,15 @@ class phone_t
         if ((g.width > t->place.width) && (g.width > t->least))
         {
             t->least = g.width; // it would not become as narrow as it was asked to
+            place(*t);
+        }
+
+        if ((g.height > t->place.height) && !t->shrink && (t->reminded < 3))
+        {
+            // It drew its old size once more after the time for the new one was
+            // up. Wayfire takes that for its wish; it is asked again. (Three
+            // times: one that cannot be lower stays as it is.)
+            t->reminded++;
             place(*t);
         }
 

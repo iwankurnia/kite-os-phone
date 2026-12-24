@@ -17,6 +17,8 @@ glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
 gtk-update-icon-cache -q -f /usr/share/icons/KiteOS || true
 python3 -m compileall -q /usr/lib/kite/ui /usr/lib/kite/mobile /usr/lib/kite/apps /usr/lib/kite/shell || true
 chmod 755 /home/kite
+usermod -c 'Alex Morgan' kite          # a made-up person
+mkdir -p /var/lib/kite && echo v2026.12.16 > /var/lib/kite/release
 program=inside.py
 case ${1:-} in --perf) program=perf.py; shift ;; --touch) program=behave.py; shift ;; --typing) program=typing_toolkits.py; shift ;; --apps) program=apps.py; shift ;; esac
 exec setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 \

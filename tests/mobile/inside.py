@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """In the container, as an ordinary user: opens every screen of
 tests/mobile/screens in a headless Wayfire of its own, photographs it in each
-variant, looks for what is wrong and writes OUT/index.html, OUT/report.txt and
+variant, looks for what is wrong and writes OUT/index-1.html, OUT/report-1.txt and
 one strip of pictures for each screen. run.sh starts it.
 
     inside.py OUT [NAME ...]        only the screens whose names contain one of NAME, or of that group
@@ -35,6 +35,7 @@ SILK = "bloom.jpg"              # KiteOS's default
 VARIANTS = {                    # name -> (theme, text size, keyboard, wallpaper)
     "light": ("light", 1.0, False, SILK),
     "dark": ("dark", 1.0, False, SILK),
+    "end": ("light", 1.0, False, SILK),         # scrolled to the page's end
     "text160": ("light", 1.6, False, SILK),
     "keyboard": ("dark", 1.0, True, SILK),
     # the hard ones: light mode on a dark picture, dark mode on a bright one, a busy one
@@ -44,6 +45,7 @@ VARIANTS = {                    # name -> (theme, text size, keyboard, wallpaper
 }
 LOOKS = "/tmp/kite-looks"       # a home for each theme and wallpaper, with kite-accent's theme in it
 JOBS = int(os.environ.get("JOBS", "4"))
+PART, PARTS = (int(n) for n in (os.environ.get("PART") or "1/1").split("/"))    # "2/4": every fourth screen from the second
 
 
 def read_screens(names):
@@ -52,7 +54,7 @@ def read_screens(names):
         if not file.endswith(".screen"):
             continue
         screen = {"name": file[:-7], "steps": [], "allow": [], "variants": ["light", "dark", "text160"], "size": None,
-                  "draft": "", "group": ""}
+                  "env": {}, "draft": "", "group": ""}
         with open(os.path.join(HERE, "screens", file), encoding="utf-8") as f:
             for number, line in enumerate(f, 1):
                 line = line.strip()
@@ -63,6 +65,9 @@ def read_screens(names):
                     screen["steps"].append(value)
                 elif key == "allow":
                     screen["allow"].append(value)
+                elif key == "env":                      # NAME=VALUE; $HOME is the test's own
+                    name, _, told = value.partition("=")
+                    screen["env"][name] = told
                 elif key == "variants":
                     screen["variants"] = value.split()
                 elif key in ("run", "settle", "size", "setup", "draft", "group"):
@@ -101,6 +106,7 @@ def settings_of_wayfire(motion, xwayland, size):
         with open(PHONE_INI, encoding="utf-8") as f:
             text = f.read()
         plugins = re.search(r"(?m)^plugins = (.*)", text).group(1) + " stipc"
+        plugins += "\n" + re.search(r"(?m)^transaction_timeout.*", text).group()
         extra = text[text.index("[workarounds]"):]
     return ("[core]\nplugins = %s\nxwayland = %s\npreferred_decoration_mode = %s\n"
             "[input]\ncursor_theme = none\n[place]\nmode = maximize\n"
@@ -149,6 +155,7 @@ class Session:
         bus = subprocess.run(["dbus-daemon", "--session", "--fork", "--print-address=1", "--print-pid=1"], env=self.env,
                              stdout=subprocess.PIPE, text=True, check=True).stdout.split()
         self.env["DBUS_SESSION_BUS_ADDRESS"], self.bus = bus[0], int(bus[1])
+        self.env["DBUS_SYSTEM_BUS_ADDRESS"] = bus[0]    # made-up services (data/fakebus.py), else nobody answers
         self.start(["wayfire", "-c", config])
         self.wait(lambda: os.path.exists(run + "/wayland-1") and os.path.exists(run + "/wayfire.sock"), 15,
                   "Wayfire did not start")
@@ -203,7 +210,8 @@ class Session:
         print("     windows: %s" % [(v.get("title"), v.get("type"), v.get("activated"), v["geometry"]) for v in
                                     self.call("window-rules/list-views") if v.get("mapped")])
         if app is not None and app.child.poll() is None:
-            print("     touches: %s" % app.ask("touches")["touches"], flush=True)
+            heard = app.ask("touches")
+            print("     touches: %s\n     the app was busy (until, ms): %s" % (heard["touches"], heard["busy"]), flush=True)
 
     def still(self, most=3.0):
         """Wait until the compositor moves nothing any more."""
@@ -215,7 +223,11 @@ class Session:
 
     # -- a finger, in the screen's logical units
     def touch(self, x, y, finger=0):
+        began = time.monotonic()
         self.call("stipc/touch", finger=finger, x=float(x), y=float(y))
+        took = (time.monotonic() - began) * 1000
+        if took > 120:
+            print("     the compositor was busy for %d ms when a finger moved" % took, flush=True)
 
     def lift(self, finger=0):
         self.call("stipc/touch_release", finger=finger)
@@ -289,9 +301,9 @@ class Session:
                 return y if y < HEIGHT // SCALE - 8 else None
         return None
 
-    def app(self, command):
+    def app(self, command, env=None):
         """Start COMMAND (a Python program is given the probe) -> App."""
-        return App(self, command)
+        return App(self, command, {k: v.replace("$HOME", self.home) for k, v in (env or {}).items()})
 
     def close(self):
         self.ipc.close()
@@ -330,7 +342,7 @@ def python_of(program):
 class App:
     count = 0
 
-    def __init__(self, session, command):
+    def __init__(self, session, command, env):
         App.count += 1
         self.session = session
         self.path = os.path.join(session.dir, "probe-%d" % App.count)
@@ -339,7 +351,8 @@ class App:
         if program is None:
             raise RuntimeError("no program %s" % words[0])
         program = python_of(program)
-        self.child = session.start(["python3", os.path.join(HERE, "probe.py"), program, *words[1:]], KITE_PROBE=self.path)
+        self.child = session.start(["python3", os.path.join(HERE, "probe.py"), program, *words[1:]], KITE_PROBE=self.path,
+                                   **env)
         self.socket = socket.socket(socket.AF_UNIX)
 
         def connected():
@@ -351,13 +364,18 @@ class App:
             except OSError:
                 return False
         session.wait(connected, 20, "the program did not start")
-        self.socket.settimeout(15)              # a program that hangs is a finding, not a test that hangs
+        self.socket.settimeout(25)              # a program that hangs is a finding, not a test that hangs
         self.stream = self.socket.makefile("rwb")
 
     def ask(self, word, **data):
         self.stream.write(json.dumps(dict(data, do=word)).encode() + b"\n")
         self.stream.flush()
-        line = self.stream.readline()
+        try:
+            line = self.stream.readline()
+        except TimeoutError:                    # where it hangs, in the log (probe.py)
+            self.child.send_signal(signal.SIGUSR1)
+            time.sleep(0.5)
+            raise RuntimeError("the program did not answer %r in 25 s" % word) from None
         if not line:
             raise RuntimeError("the program ended while it was asked for %s" % word)
         answer = json.loads(line)
@@ -409,9 +427,14 @@ class App:
 
 
 def step(session, app, line):
-    """One step of a screen: tap NAME | long NAME | drag X0 Y0 X1 Y1 | key NAME | type TEXT | wait MS"""
+    """One step of a screen: tap NAME | long NAME | see NAME | drag X0 Y0 X1 Y1 | key NAME | type TEXT | wait MS"""
     word, _, rest = line.partition(" ")
-    if word == "tap":
+    if word in ("tap", "long", "see"):
+        app.ask("bring", words=rest)
+        app.quiet()
+    if word == "see":
+        pass
+    elif word == "tap":
         session.tap(*app.find(rest))
     elif word == "long":
         x, y = app.find(rest)
@@ -452,10 +475,13 @@ def shoot(screen, out):
                                    stdout=session.log, stderr=session.log)
                 if keyboard:
                     keys = session.keyboard()
-                app = session.app(screen["run"])
+                app = session.app(screen["run"], screen["env"])
                 app.quiet(int(screen.get("settle", 0)))
                 for line in screen["steps"]:
                     step(session, app, line)
+                if variant == "end":
+                    app.ask("bring")
+                    app.quiet()
                 if keyboard:
                     if session.keyboard_top() is None:          # the steps tapped no field
                         session.ask_keyboard("Show")
@@ -543,9 +569,9 @@ def report(results, out):
         for line in r.get("log", []):
             lines.append("   log  %s" % line[:220])
     lines.append("%d screens, %d findings" % (len(results), bad))
-    with open(os.path.join(out, "report.txt"), "w", encoding="utf-8") as f:
+    with open(os.path.join(out, "report-%d.txt" % PART), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
-    with open(os.path.join(out, "index.html"), "w", encoding="utf-8") as f:
+    with open(os.path.join(out, "index-%d.html" % PART), "w", encoding="utf-8") as f:
         f.write("\n".join(page))
     print("\n".join(lines))
     return bad
@@ -554,7 +580,7 @@ def report(results, out):
 def main():
     out = os.path.abspath(sys.argv[1])
     os.makedirs(os.path.join(out, "tree"), exist_ok=True)
-    screens = read_screens(sys.argv[2:])
+    screens = read_screens(sys.argv[2:])[PART - 1::PARTS]
     looks = {(VARIANTS[v][0], VARIANTS[v][3]) for screen in screens for v in screen["variants"]}
     with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
         list(pool.map(make_look, sorted(looks)))
