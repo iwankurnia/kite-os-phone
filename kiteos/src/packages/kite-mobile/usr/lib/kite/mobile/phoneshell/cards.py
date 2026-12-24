@@ -167,8 +167,13 @@ class VolumePanel(Surface):
     def _build(self):
         for child in self.glass.get_children():
             child.destroy()
-        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
-        inner.set_border_width(16)
+        # 16 all round and between the parts, by what is drawn: the button at the
+        # top is 36 in a target of 64, the symbol at the foot 24 in one of 48
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        inner.set_margin_top(16 - 14)
+        inner.set_margin_bottom(16 - 12)
+        inner.set_margin_start(16)
+        inner.set_margin_end(16)
         mode = self.shell.ring_mode()
         _key, name, icon, _profile = next(m for m in MODES if m[0] == mode)
         top = Gtk.Box(spacing=8)
@@ -192,6 +197,8 @@ class VolumePanel(Surface):
             top.pack_end(out, False, False, 0)
         inner.pack_start(top, False, False, 0)
         row = Gtk.Box(spacing=12, homogeneous=True)
+        row.set_margin_top(16 - 14)
+        row.set_margin_bottom(16 - 12)
         self.bars = {}
         for key, label, symbol in (STREAMS if self.wide else STREAMS[:1]):
             row.pack_start(self._bar(key, label, symbol, mode), True, True, 0)

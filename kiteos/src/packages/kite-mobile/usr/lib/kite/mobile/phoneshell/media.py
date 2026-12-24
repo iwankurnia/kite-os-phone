@@ -72,7 +72,9 @@ class MediaCard(look.Glass):
         self.shell = shell
         self.shown = None
         row = Gtk.Box(spacing=16)
-        row.set_border_width(16)
+        for side in ("top", "bottom", "start"):
+            getattr(row, "set_margin_" + side)(16)
+        self.row = row
         self.cover = Cover()
         row.pack_start(self.cover, False, False, 0)
         both = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
@@ -118,3 +120,4 @@ class MediaCard(look.Glass):
         self.play.image.set_pixel_size(24)
         self.play.get_accessible().set_name("Pause" if playing else "Play")
         self.next.set_visible(bool(player["can_next"]))
+        self.row.set_margin_end(4 if player["can_next"] else 16)       # what is drawn last ends 16 from the edge

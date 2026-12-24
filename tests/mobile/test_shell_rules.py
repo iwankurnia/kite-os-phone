@@ -303,14 +303,53 @@ def test_kite_pin_guard(tmp_path):
     assert ask("check", PAM_USER="../../etc") == 0 and ask("failed", PAM_USER="") == 0
 
 
+ICONS = "/usr/share/icons/KiteOS" if os.path.isdir("/usr/share/icons/KiteOS") else os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(phoneshell.HERE))))),
+    "..", "..", "kite-shell/usr/share/icons/KiteOS")
+
+
+def test_no_icon_of_the_theme_is_cut_off():
+    """Every app's icon as the dock moves and scales it: nothing touches the
+    edge of its box. (On tiles and in folders the theme's own drawing is used,
+    and none of those goes beyond its box.)"""
+    import glob
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    from phoneshell import apps
+    files = sorted(glob.glob(os.path.join(ICONS, "42x42/apps/*.svg")))
+    assert len(files) > 40, ICONS
+    cut = []
+    for file in files:
+        def load(px, name=file):
+            return GdkPixbuf.Pixbuf.new_from_file_at_size(name, px, px)
+        surface = apps.even(load, 120)
+        data, stride = bytes(surface.get_data()), surface.get_stride()
+        edge = max(max(data[3:480:4]), max(data[119 * stride + 3:119 * stride + 480:4]), max(data[3::stride]), max(data[479::stride]))
+        if edge > 12:
+            cut.append("%s in the dock: %d" % (os.path.basename(file), edge))
+    assert not cut, cut
+
+
 def test_icons_of_the_dock_look_equally_large():
+    from gi.repository import GdkPixbuf
     from phoneshell import apps
 
-    def shape(left, top, right, foot):
-        return [[1.0 if left <= x < right and top <= y < foot else 0.0 for x in range(40)] for y in range(40)]
-    narrow, wide = apps.balanced(shape(8, 4, 24, 36)), apps.balanced(shape(1, 4, 39, 36))
-    assert narrow[0] > 1.1 > 1.0 > wide[0]
-    for (part, x, y), (left, top, right, foot) in ((narrow, (8, 4, 24, 36)), (wide, (1, 4, 39, 36))):
-        assert abs(x + part * (left + right) / 80 - .5) < .02 and abs(y + part * (top + foot) / 80 - .5) < .02
-        assert x + part * left / 40 >= -.001 and y + part * foot / 40 <= 1.001       # it stays in its box
-    assert apps.balanced([[0.0] * 4] * 4) == (1.0, 0.0, 0.0)
+    def load(name):
+        return lambda px: GdkPixbuf.Pixbuf.new_from_file_at_size(os.path.join(ICONS, "42x42/apps/%s.svg" % name), px, px)
+
+    def seen(name):
+        picture = Gdk_pixbuf(apps.even(load(name), 120))
+        left, top, right, foot = apps.outline(picture)
+        data, stride = picture.get_pixels(), picture.get_rowstride()
+        area = sum(sum(data[y * stride + 3:y * stride + 480:4]) for y in range(120)) / 255.0 / 14400
+        return (area * (right - left) * (foot - top) / 14400.0) ** .5
+    sizes = [seen(n) for n in ("kite-launcher", "kite-inbox", "brave-browser", "kite-camera", "kite-files", "kite-photos")]
+    assert max(sizes) / min(sizes) < 1.12, sizes
+
+
+def Gdk_pixbuf(surface):                # noqa: N802
+    import gi
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk
+    return Gdk.pixbuf_get_from_surface(surface, 0, 0, 120, 120)
