@@ -10,6 +10,14 @@
  * with a shadow update at the next frame start, which also raises the
  * interrupt used for vblank events.
  *
+ * The panel of the Galaxy A8 has a memory of its own and shows it by itself
+ * (MIPI command mode). DECON sends it a frame at each tearing-effect pulse for
+ * as long as its trigger is unmasked. Samsung's driver unmasks it for a new
+ * picture and masks it again once that is on its way, and so does this one:
+ * with nothing moving on the screen DECON, the link and the memory rest, and
+ * no interrupt comes. A picture therefore reaches the panel through a page flip
+ * or DIRTYFB only, never by drawing into the buffer on screen.
+ *
  * Buffers are physically contiguous (GEM DMA): with the DPU SysMMU in bypass
  * the DMA reads physical addresses.
  *
@@ -28,7 +36,7 @@
 
 #include <linux/aperture.h>
 #include <linux/backlight.h>
-#include <linux/clk.h>
+#include <linux/completion.h>
 #include <linux/delay.h>
 #include <linux/dma-mapping.h>
 #include <linux/interrupt.h>
@@ -36,8 +44,10 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
+#include <linux/of_platform.h>
 #include <linux/platform_device.h>
-#include <linux/workqueue.h>
+#include <linux/pm_qos.h>
+#include <linux/spinlock.h>
 
 #include <drm/clients/drm_client_setup.h>
 #include <drm/drm_atomic_helper.h>
@@ -50,6 +60,7 @@
 #include <drm/drm_gem_dma_helper.h>
 #include <drm/drm_gem_framebuffer_helper.h>
 #include <drm/drm_managed.h>
+#include <drm/drm_modeset_helper.h>
 #include <drm/drm_modes.h>
 #include <drm/drm_probe_helper.h>
 #include <drm/drm_simple_kms_helper.h>
@@ -88,6 +99,14 @@
 /* jackpotlte: start scanout left stopped by S-Boot */
 #define HW_SW_TRIG_CONTROL		0x0070
 #define HW_SW_TRIG_CONTROL_START	0x1281
+/* regs-decon.h of dpu_7885 */
+#define HW_TRIG_EN			BIT(0)
+#define HW_TRIG_MASK_DECON		BIT(4)
+
+/* no new vblank wanted for this long (three frames): the panel is on its own */
+#define VBLANK_OFF_DELAY_MS		50
+/* a frame at 60 Hz, sent */
+#define FRAME_MS			17
 
 struct decon7885 {
 	struct drm_device drm;
@@ -106,21 +125,42 @@ struct decon7885 {
 	u64 afbc_modifier;
 
 	/*
-	 * Optional floor for the ACPM "mif" (memory bus) clock, in Hz. The
-	 * clock provider only appears once the fvp firmware has been loaded
-	 * from the rootfs, so the floor is applied from a retrying work
-	 * instead of holding up the display probe.
+	 * Slowest memory clock while the CRTC is on, asked for from the device
+	 * that sets it ("samsung,mif-bus")
 	 */
-	unsigned long mif_rate;
-	unsigned int mif_retries;
-	struct delayed_work mif_work;
+	struct dev_pm_qos_request mif_qos;
+	bool has_mif_qos;
+	u32 mif_khz;
 
 	/* flip completion, sent at the frame start that latched it */
 	struct drm_pending_vblank_event *event;	/* under drm.event_lock */
+
+	/* what the trigger is unmasked for */
+	spinlock_t trig_lock;
 	bool vblank_enabled;
+	bool frame_due;		/* a picture the panel does not have yet */
+	bool trig_on;
+	struct completion latched;
 };
 
 #define to_decon(d) container_of(d, struct decon7885, drm)
+
+/* with trig_lock held; true asks for frames from the next TE pulse on */
+static void decon_set_trigger(struct decon7885 *decon, bool on)
+{
+	u32 val;
+
+	lockdep_assert_held(&decon->trig_lock);
+
+	if (decon->trig_on == on)
+		return;
+	decon->trig_on = on;
+
+	val = readl(decon->regs + HW_SW_TRIG_CONTROL);
+	val &= ~(HW_TRIG_EN | HW_TRIG_MASK_DECON);
+	val |= on ? HW_TRIG_EN : HW_TRIG_MASK_DECON;
+	writel(val, decon->regs + HW_SW_TRIG_CONTROL);
+}
 
 static void decon_scanout(struct decon7885 *decon, dma_addr_t addr, u32 pitch,
 			  u32 format, bool afbc)
@@ -160,7 +200,11 @@ static void decon_scanout(struct decon7885 *decon, dma_addr_t addr, u32 pitch,
 	}
 	writel(in_con, decon->idma + IDMA_IN_CON);
 
+	guard(spinlock_irqsave)(&decon->trig_lock);
+	decon->frame_due = true;
+	reinit_completion(&decon->latched);
 	writel(SHADOW_UPDATE, decon->regs + SHADOW_REG_UPDATE_REQ);
+	decon_set_trigger(decon, true);
 }
 
 static irqreturn_t decon_frame_start_irq(int irq, void *arg)
@@ -168,18 +212,32 @@ static irqreturn_t decon_frame_start_irq(int irq, void *arg)
 	struct decon7885 *decon = arg;
 	struct drm_crtc *crtc = &decon->pipe.crtc;
 	u32 pend = readl(decon->regs + INTERRUPT_PENDING);
+	bool latched;
 
 	if (!(pend & FRAME_START_INT_PEND))
 		return IRQ_NONE;
 	writel(FRAME_START_INT_PEND, decon->regs + INTERRUPT_PENDING);
 
+	/*
+	 * An update requested too late for this frame is latched by the next.
+	 * The frame that has started goes out whole; masking stops the one
+	 * after it.
+	 */
+	spin_lock(&decon->trig_lock);
+	latched = !(readl(decon->regs + SHADOW_REG_UPDATE_REQ) & SHADOW_UPDATE);
+	if (latched) {
+		decon->frame_due = false;
+		complete(&decon->latched);
+	}
+	if (!decon->frame_due && !decon->vblank_enabled)
+		decon_set_trigger(decon, false);
+	spin_unlock(&decon->trig_lock);
+
 	if (READ_ONCE(decon->vblank_enabled))
 		drm_crtc_handle_vblank(crtc);
 
 	spin_lock(&decon->drm.event_lock);
-	/* an update requested too late for this frame is latched by the next */
-	if (decon->event &&
-	    !(readl(decon->regs + SHADOW_REG_UPDATE_REQ) & SHADOW_UPDATE)) {
+	if (decon->event && latched) {
 		drm_crtc_send_vblank_event(crtc, decon->event);
 		decon->event = NULL;
 	}
@@ -220,14 +278,41 @@ static int decon_check(struct drm_simple_display_pipe *pipe,
 	return 0;
 }
 
+/*
+ * The panel hangs off the DSI host, whose driver may come up after this one.
+ * The picture does not wait for it: without it the screen just stays lit.
+ */
+static struct backlight_device *decon_backlight(struct decon7885 *decon)
+{
+	if (!decon->backlight) {
+		struct backlight_device *bl =
+			devm_of_find_backlight(decon->drm.dev);
+
+		if (!IS_ERR_OR_NULL(bl))
+			decon->backlight = bl;
+	}
+	return decon->backlight;
+}
+
 static void decon_enable(struct drm_simple_display_pipe *pipe,
 			 struct drm_crtc_state *crtc_state,
 			 struct drm_plane_state *plane_state)
 {
+	static const struct drm_vblank_crtc_config config = {
+		.offdelay_ms = VBLANK_OFF_DELAY_MS,
+	};
 	struct decon7885 *decon = to_decon(pipe->crtc.dev);
 
-	drm_crtc_vblank_on(&pipe->crtc);
-	if (decon->backlight)
+	if (decon->has_mif_qos)
+		dev_pm_qos_update_request(&decon->mif_qos, decon->mif_khz);
+
+	drm_crtc_vblank_on_config(&pipe->crtc, &config);
+	/*
+	 * The new picture waits in the registers since decon_update(); it goes
+	 * out with the first TE pulse of the panel. Until then the panel shows
+	 * the black frame it was left with.
+	 */
+	if (decon_backlight(decon))
 		backlight_enable(decon->backlight);
 }
 
@@ -235,12 +320,28 @@ static void decon_disable(struct drm_simple_display_pipe *pipe)
 {
 	struct decon7885 *decon = to_decon(pipe->crtc.dev);
 
-	if (decon->backlight)
-		backlight_disable(decon->backlight);
-	/* the plane's buffer may go away: show black until the next enable */
+	/*
+	 * The plane's buffer may go away, and the panel must not wake up with
+	 * the last picture: send a black one and wait until it has arrived.
+	 */
 	decon_scanout(decon, decon->boot_fb, decon->mode.hdisplay * 4,
 		      DRM_FORMAT_XRGB8888, false);
+	if (!wait_for_completion_timeout(&decon->latched,
+					 msecs_to_jiffies(3 * FRAME_MS)))
+		drm_warn(&decon->drm, "no frame start, is the panel asleep?\n");
+	msleep(FRAME_MS);
+
 	drm_crtc_vblank_off(&pipe->crtc);
+	scoped_guard(spinlock_irq, &decon->trig_lock) {
+		decon->frame_due = false;
+		decon_set_trigger(decon, false);
+	}
+
+	if (decon_backlight(decon))
+		backlight_disable(decon->backlight);
+
+	if (decon->has_mif_qos)
+		dev_pm_qos_update_request(&decon->mif_qos, 0);
 }
 
 static void decon_update(struct drm_simple_display_pipe *pipe,
@@ -272,15 +373,26 @@ static void decon_update(struct drm_simple_display_pipe *pipe,
 	spin_unlock_irq(&decon->drm.event_lock);
 }
 
+/* a vblank is the start of a frame here, so frames have to flow for it */
 static int decon_enable_vblank(struct drm_simple_display_pipe *pipe)
 {
-	WRITE_ONCE(to_decon(pipe->crtc.dev)->vblank_enabled, true);
+	struct decon7885 *decon = to_decon(pipe->crtc.dev);
+
+	guard(spinlock_irqsave)(&decon->trig_lock);
+	decon->vblank_enabled = true;
+	decon_set_trigger(decon, true);
+
 	return 0;
 }
 
 static void decon_disable_vblank(struct drm_simple_display_pipe *pipe)
 {
-	WRITE_ONCE(to_decon(pipe->crtc.dev)->vblank_enabled, false);
+	struct decon7885 *decon = to_decon(pipe->crtc.dev);
+
+	guard(spinlock_irqsave)(&decon->trig_lock);
+	decon->vblank_enabled = false;
+	if (!decon->frame_due)
+		decon_set_trigger(decon, false);
 }
 
 static const struct drm_simple_display_pipe_funcs decon_pipe_funcs = {
@@ -312,7 +424,8 @@ static const struct drm_connector_funcs decon_connector_funcs = {
 };
 
 static const struct drm_mode_config_funcs decon_mode_config_funcs = {
-	.fb_create = drm_gem_fb_create,
+	/* writes to the buffer on screen have to be announced, see above */
+	.fb_create = drm_gem_fb_create_with_dirty,
 	.atomic_check = drm_atomic_helper_check,
 	.atomic_commit = drm_atomic_helper_commit,
 };
@@ -392,39 +505,41 @@ static void decon_init_mode(struct decon7885 *decon, u32 width, u32 height)
 }
 
 /*
- * UI animation on this SoC is limited by DRAM bandwidth, not by the GPU or CPU
- * clock: Samsung keeps a 1.352 GHz floor on the MIF domain while the 1080p
- * panel scans out and asks for 1.79-2.0 GHz at the top GPU OPPs. Mainline has
- * no MIF consumer at all, so the domain stays wherever S-Boot left it. This
- * pins it when the DT asks for it; the ACPM clock provider is only registered
- * after the fvp firmware loads from the rootfs, so retry for a minute.
+ * Moving pictures on this SoC are limited by the DRAM, whose clock now follows
+ * its users (exynos7885-bus.c). The scan-out is one that cannot wait: it gets a
+ * floor for as long as the screen is on.
  */
-static void decon_mif_floor(struct work_struct *work)
+static void decon_remove_qos(void *data)
 {
-	struct decon7885 *decon =
-		container_of(work, struct decon7885, mif_work.work);
+	struct decon7885 *decon = data;
+
+	dev_pm_qos_remove_request(&decon->mif_qos);
+}
+
+static int decon_add_qos(struct decon7885 *decon)
+{
 	struct device *dev = decon->drm.dev;
-	struct clk *mif;
+	struct platform_device *bus;
+	struct device_node *np;
 	int ret;
 
-	mif = devm_clk_get_optional(dev, "mif");
-	if (IS_ERR(mif)) {
-		if (PTR_ERR(mif) == -EPROBE_DEFER && ++decon->mif_retries < 60) {
-			schedule_delayed_work(&decon->mif_work, HZ);
-			return;
-		}
-		dev_warn(dev, "MIF clock unavailable: %pe\n", mif);
-		return;
-	}
-	if (!mif)
-		return;
+	np = of_parse_phandle(dev->of_node, "samsung,mif-bus", 0);
+	if (!np)
+		return 0;
+	bus = of_find_device_by_node(np);
+	of_node_put(np);
+	if (!bus)
+		return -EPROBE_DEFER;
+	of_property_read_u32(dev->of_node, "samsung,mif-khz", &decon->mif_khz);
 
-	ret = clk_set_rate(mif, decon->mif_rate);
-	if (ret)
-		dev_warn(dev, "cannot set MIF to %lu Hz: %d\n",
-			 decon->mif_rate, ret);
-	else
-		dev_info(dev, "MIF floor: %lu Hz\n", decon->mif_rate);
+	ret = dev_pm_qos_add_request(&bus->dev, &decon->mif_qos,
+				     DEV_PM_QOS_MIN_FREQUENCY, decon->mif_khz);
+	put_device(&bus->dev);
+	if (ret < 0)
+		return ret;
+	decon->has_mif_qos = true;
+
+	return devm_add_action_or_reset(dev, decon_remove_qos, decon);
 }
 
 static int decon_probe(struct platform_device *pdev)
@@ -439,13 +554,15 @@ static int decon_probe(struct platform_device *pdev)
 	const u32 *formats = decon_formats;
 	unsigned int num_formats = ARRAY_SIZE(decon_formats);
 	void *fb;
-	u32 size, afbc_variant = 0, scanout_format = 0, mif_freq;
+	u32 size, afbc_variant = 0, scanout_format = 0;
 	int irq, ret;
 
 	decon = devm_drm_dev_alloc(dev, &decon_driver, struct decon7885, drm);
 	if (IS_ERR(decon))
 		return PTR_ERR(decon);
 	drm = &decon->drm;
+	spin_lock_init(&decon->trig_lock);
+	init_completion(&decon->latched);
 
 	decon->regs = devm_platform_ioremap_resource_byname(pdev, "decon");
 	if (IS_ERR(decon->regs))
@@ -459,6 +576,7 @@ static int decon_probe(struct platform_device *pdev)
 	 * stopped; the panel keeps its own GRAM image until scanout starts.
 	 */
 	writel(HW_SW_TRIG_CONTROL_START, decon->regs + HW_SW_TRIG_CONTROL);
+	decon->trig_on = true;
 	udelay(100);
 
 	if (!(readl(decon->regs + GLOBAL_CONTROL) & GLOBAL_CONTROL_RUN_STATUS))
@@ -477,9 +595,9 @@ static int decon_probe(struct platform_device *pdev)
 		return ret;
 	decon->boot_fb = fb_res.start;
 
-	decon->backlight = devm_of_find_backlight(dev);
-	if (IS_ERR(decon->backlight))
-		return PTR_ERR(decon->backlight);
+	ret = decon_add_qos(decon);
+	if (ret)
+		return dev_err_probe(dev, ret, "no memory clock floor\n");
 
 	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
 	if (ret)
@@ -535,18 +653,6 @@ static int decon_probe(struct platform_device *pdev)
 			 decon->afbc_modifier);
 	}
 
-	/*
-	 * "samsung,mif-freq" (Hz) is off by default. It pins the memory bus;
-	 * the display must still come up if the ACPM clock is not there yet,
-	 * so the work is scheduled rather than looked up here.
-	 */
-	if (!of_property_read_u32(dev->of_node, "samsung,mif-freq",
-				  &mif_freq) && mif_freq) {
-		decon->mif_rate = mif_freq;
-		INIT_DELAYED_WORK(&decon->mif_work, decon_mif_floor);
-		schedule_delayed_work(&decon->mif_work, 0);
-	}
-
 	ret = drm_simple_display_pipe_init(drm, &decon->pipe, &decon_pipe_funcs,
 					   formats, num_formats,
 					   modifiers, &decon->connector);
@@ -581,10 +687,6 @@ static int decon_probe(struct platform_device *pdev)
 static void decon_remove(struct platform_device *pdev)
 {
 	struct drm_device *drm = platform_get_drvdata(pdev);
-	struct decon7885 *decon = to_decon(drm);
-
-	if (decon->mif_rate)
-		cancel_delayed_work_sync(&decon->mif_work);
 
 	drm_dev_unplug(drm);
 	drm_atomic_helper_shutdown(drm);
@@ -594,6 +696,19 @@ static void decon_shutdown(struct platform_device *pdev)
 {
 	drm_atomic_helper_shutdown(platform_get_drvdata(pdev));
 }
+
+/* panel asleep, trigger masked: nothing here takes power or raises interrupts */
+static int decon_suspend(struct device *dev)
+{
+	return drm_mode_config_helper_suspend(dev_get_drvdata(dev));
+}
+
+static int decon_resume(struct device *dev)
+{
+	return drm_mode_config_helper_resume(dev_get_drvdata(dev));
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(decon_pm_ops, decon_suspend, decon_resume);
 
 static const struct of_device_id decon_of_match[] = {
 	{ .compatible = "samsung,exynos7885-decon" },
@@ -605,6 +720,7 @@ static struct platform_driver decon_platform_driver = {
 	.driver = {
 		.name = "exynos7885-decon",
 		.of_match_table = decon_of_match,
+		.pm = pm_sleep_ptr(&decon_pm_ops),
 	},
 	.probe = decon_probe,
 	.remove = decon_remove,
