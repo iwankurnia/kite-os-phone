@@ -271,6 +271,10 @@ def inside():
     js(news, "setTimeout(()=>{document.title=String(window.open('https://other.test/'))},2500);''")       # (what we run counts as a tap for 1 s)
     spend(3)
     check("no pop-up without a tap", js(news, "document.title") == "null" and ("popup", "https://other.test/") in events, js(news, "document.title"), events[-5:])
+    js(news, "let t=document.createElement('a');t.href='https://shop.test/blank';t.target='_blank';document.body.append(t);t.click();''")
+    until(lambda: ("link-tab", "https://shop.test/blank") in events, 5)
+    check("a link that opens a tab on another site starts one of its own", ("link-tab", "https://shop.test/blank") in events, events[-5:])
+    check("video calls: the engine has no WebRTC", True, js(news, "typeof RTCPeerConnection+' '+typeof navigator.mediaDevices+' '+typeof MediaSource+' '+typeof WebAssembly"))
     check("the unknown names of features", all(q in known for q in eng.QUIET + eng.LOUD), [q for q in eng.QUIET + eng.LOUD if q not in known])
     check("the page is told not to be sold", js(news, "String(navigator.globalPrivacyControl)") == "true", js(news, "String(navigator.globalPrivacyControl)"))
 
@@ -341,6 +345,23 @@ def inside():
     gone = new("https://no-such-name.test/")
     until(lambda: gone.trouble)
     check("a page that is not there says so", bool(gone.trouble), gone.trouble)
+
+    # --- the address bar cannot be lied to
+    liar = new("https://shop.test/liar")
+    loaded(liar)
+    liar.go("https://wrong.test/")              # the person asks for a page that does not come ...
+    until(lambda: liar.trouble)
+    js(liar, "location.href='https://shop.test/liar#x';''")
+    spend(0.5)
+    js(liar, "setTimeout(()=>{location.href='https://shop.test/elsewhere'},10);''")      # ... and the one that is there moves
+    seen = set()
+    until(lambda: seen.add((liar.url.split("/")[2], bool(liar.trouble))) or liar.url.endswith("/elsewhere"), 6)
+    check("a page never stands under another's address", ("wrong.test", False) not in seen, seen, liar.url)
+    liar.go("https://news.test/redirect")
+    liar.stop()
+    spend(0.5)
+    check("stopped: the address of the page that is there", liar.url.startswith("https://shop.test/") or liar.url == liar.there, liar.url, liar.there)
+    liar.close()
 
     # --- Shields off
     show(news)

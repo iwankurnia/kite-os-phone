@@ -247,8 +247,8 @@ class Engine:
 class Tab:
     """One tab: its page when loaded, and what is kept of it when not."""
 
-    def __init__(self, engine, url="", private=False, related=None, title="", state=None, left=None, seen=0.0, on=None):
-        self.engine, self.private, self.related = engine, private, related
+    def __init__(self, engine, url="", private=False, title="", state=None, left=None, seen=0.0, on=None):
+        self.engine, self.private = engine, private
         self.on = on or (lambda name, *args: None)
         self.url, self.title = url, title
         self.view = self.content = self.ime = None
@@ -266,8 +266,10 @@ class Tab:
         self.shields = True
         self.secure = None                                  # True, False, None (nothing loaded)
         self.dialogs = 0
-        self.typed = url                                    # shown until the page answers, only for what a person typed
-        self.http_ok = set()                                # hosts allowed without encryption, for this run
+        # Three addresses, and which one the bar shows (`url`) decides whether it can be lied to:
+        self.typed = url                                    # where a person has sent this tab
+        self.there = ""                                     # whose page is in the view: set when it arrives
+        self.asked = True                                   # the next load is a person's wish
         self.opener = None                                  # the tab that opened it: Back goes there, and it may close itself
         engine.tabs.append(self)
 
@@ -337,6 +339,7 @@ class Tab:
                 ("close", lambda _v: self.on("close"))):
             v.connect(signal, handler)
         v.connect("notify::title", self._titled)
+        v.connect("notify::uri", self._moved)
         v.connect("notify::estimated-load-progress", self._progressed)
         v.connect("notify::favicon", lambda *_: self.on("changed"))
         v.connect("notify::theme-color", lambda *_: self.on("changed"))
@@ -389,7 +392,7 @@ class Tab:
     def _end(self):
         view, self.view, self.content, self.ime = self.view, None, None, None
         self.wake()
-        self.pid, self.mb, self.loading, self.process = None, 0, False, None
+        self.pid, self.mb, self.loading, self.process, self.there = None, 0, False, None, ""
         self.typing_in.clear()
         if view is not None:
             parent = view.get_parent()
@@ -433,7 +436,8 @@ class Tab:
         """Where a person wants to go (typed, tapped in our own screens). GUESSED: only a name was typed and
         https is our guess; when nobody answers there, the page may be had without."""
         self.guessed = address.host_of(url) if guessed else None
-        self.typed = self.url = address.cleaned(url)
+        self.typed = self.url = address.cleaned(url)        # shown at once: a person has asked for it, no page
+        self.asked = True
         self.trouble = None
         self.dialogs = 0
         if self.view is None:
@@ -447,6 +451,7 @@ class Tab:
 
     def reload(self):
         self.trouble = None
+        self.asked = True
         if self.view is None:
             return self.show()
         if self.view.get_uri() and self.view.get_uri() == self.url:
@@ -460,8 +465,8 @@ class Tab:
             self.view.stop_loading()
 
     def back(self):
-        if self.trouble and self.view is not None and self.view.get_uri():
-            self.trouble, self.url = None, self.view.get_uri()          # the page before is still there
+        if self.trouble and self.view is not None and self.there:
+            self.trouble, self.url = None, self.there       # the page before is still there
             self.on("changed")
             return True
         if self.view is not None and self.view.can_go_back():
@@ -549,7 +554,7 @@ class Tab:
         except (ValueError, TypeError):
             return
         if kind == "unsent":
-            (self.typing_in.add if value is True else self.typing_in.discard)(str(frame)[:20])
+            (self.typing_in.add if value is True and len(self.typing_in) < 50 else self.typing_in.discard)(str(frame)[:20])
             self.on("unsent")
         elif kind == "bars" and self.visible:
             self.on("bars", value is not False)
@@ -565,11 +570,15 @@ class Tab:
         uri = view.get_uri() or ""
         if event == WebKit2.LoadEvent.STARTED:
             self.loading, self.trouble = True, None
+            if self.asked:
+                self.asked = False
+            else:
+                self.url = self.there           # the page itself is on its way somewhere: its own address until it has left
             self._apply_filters(uri)
         elif event == WebKit2.LoadEvent.REDIRECTED:
             self._apply_filters(uri)
         elif event == WebKit2.LoadEvent.COMMITTED:
-            self.url = self.typed = uri
+            self.url = self.typed = self.there = uri
             self.blocked, self.blocked_count, self.dialogs, self.saved = [], 0, 0, 0
             self.typing_in.clear()
             known, _certificate, errors = view.get_tls_info()
@@ -589,6 +598,16 @@ class Tab:
             if not self.visible:
                 self.engine.think()
         self.on("changed")
+
+    def _moved(self, view, _spec):
+        """The same page under another address (#part, history.pushState): only within its own site."""
+        uri = view.get_uri() or ""
+        if not self.loading and not self.trouble and self.there and uri != self.there \
+                and address.split(uri) and address.split(uri)[:2] == address.split(self.there)[:2]:
+            self.url = self.typed = self.there = uri
+            if not self.private and self.engine.store:
+                self.engine.store.visited(uri, self.title)
+            self.on("changed")
 
     def _titled(self, view, _spec):
         self.title = address.safe_text(view.get_title() or "")[:300]
@@ -610,7 +629,7 @@ class Tab:
                  or error.matches(WebKit2.policy_error_quark(), WebKit2.PolicyError.FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE)
                  or error.domain == "WebKitPluginError")
         if quiet:                               # stopped, or it became a download: we are still where we were
-            self.url = self.typed = self.view.get_uri() or "" if self.view is not None else self.url
+            self.url = self.typed = self.there
             self.on("changed")
             return True
         self.url = uri
@@ -648,7 +667,7 @@ class Tab:
                 self.engine.filters.allow_http(host, lambda: (self._apply_filters("http://" + host), self.go("http" + facts["uri"][5:])))
                 return
             url = "http" + facts["uri"][5:]
-        self.trouble = None
+        self.trouble, self.asked = None, True
         self.view.load_uri(url)
 
     def _gone(self, _view, reason):
@@ -709,6 +728,12 @@ class Tab:
             self.on("popup", uri)
             return None
         self.opened_at = now
+        # A link to another site gets a tab that knows nothing of this page (as browsers do for target=_blank)
+        # and so a process of its own. A script's window.open() keeps the tie: signing in with another site needs it.
+        if action.get_navigation_type() == WebKit2.NavigationType.LINK_CLICKED and site_of(uri) != site_of(self.there):
+            if address.split(uri) and uri.lower().startswith(("http:", "https:")):
+                self.on("link-tab", uri)
+            return None
         tab = self.on("new-tab", uri)
         if tab is None:
             return None
@@ -736,7 +761,7 @@ class Tab:
             for kind, name in self.PERMISSIONS:
                 if isinstance(request, kind):
                     what = name
-        if what is None or not self.visible or not (self.url.startswith("https:") or address.is_local(address.host_of(self.url))):
+        if what is None or not self.visible or not (self.there.startswith("https:") or address.is_local(address.host_of(self.there))):
             request.deny()
             return True
         if what == "devices":                   # names of cameras: given with the camera, not by themselves
@@ -746,10 +771,10 @@ class Tab:
         if known is not None:
             (request.allow if known else request.deny)()
             return True
-        host = self.url
+        host = self.there
 
         def answer(allowed, always=False):
-            if self.url.partition("#")[0] != host.partition("#")[0]:
+            if self.there.partition("#")[0] != host.partition("#")[0]:
                 allowed = always = False        # the page changed while the question stood there
             if always and not self.private:
                 for part in what.split(" and ") if what.startswith("camera") else [what]:
@@ -762,7 +787,7 @@ class Tab:
         if self.private or not self.engine.store:
             return None
         parts = what.split(" and ") if what.startswith("camera") else [what]
-        answers = [self.engine.store.site(address.host_of(self.url), p) for p in parts]
+        answers = [self.engine.store.site(address.host_of(self.there), p) for p in parts]
         return False if False in answers else True if all(answers) else None
 
     def _permission_state(self, _view, query):

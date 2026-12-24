@@ -21,7 +21,8 @@ TOO_SOON = 0.6
 
 
 def _host(tab):
-    return address.shown_host(address.host_of(tab.url)) or "This page"
+    """Who is speaking: the page that is there, not the one that was asked for."""
+    return address.shown_host(address.host_of(tab.there or tab.url)) or "This page"
 
 
 def _ask(window, title, text, yes, no, answer, extra=None, danger=False):
@@ -238,11 +239,11 @@ def password(window, tab, request):
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=metrics.GAP)
     box.pack_start(name, False, False, 0)
     box.pack_start(secret, False, False, 0)
-    if address.host_of(tab.url) != (request.get_host() or "").lower():
+    if (request.get_host() or "").lower() not in (address.host_of(tab.there), address.host_of(tab.view.get_uri() if tab.view else "")):
         request.cancel()                        # a picture or frame of another site asking: nobody could tell whom they answer
         return
     text = "The name or password was not right. " if request.is_retry() else ""
-    if tab.url.startswith("http:"):
+    if (tab.view.get_uri() or "").startswith("http:"):
         text += "The connection is not secure: others could read the password."
 
     def answered(yes):

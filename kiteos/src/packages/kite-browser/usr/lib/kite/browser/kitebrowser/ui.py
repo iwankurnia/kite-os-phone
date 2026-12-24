@@ -81,7 +81,7 @@ class AddressBar(Gtk.Box):
             self.words.set_markup('<span alpha="62%%">%s</span>%s' % (GLib.markup_escape_text(before), GLib.markup_escape_text(important)))
         else:
             self.words.set_markup('<span alpha="70%%">%s</span>' % ("Empty page" if tab.view is not None else "Search or type an address"))
-        insecure = bool(tab.url) and tab.secure is False and not tab.trouble
+        insecure = bool(tab.url) and tab.secure is False and not tab.trouble and tab.url == tab.there
         self.lock.set_visible(insecure)
         km.set_name(self.where, "%s%s. Search or type an address" % ("Not secure. " if insecure else "", before + important or "New tab"))
         self.shield.set_visible(bool(tab.url))
@@ -435,6 +435,9 @@ class Browse(Gtk.Overlay):
     def _on_new_tab(self, tab, _front, uri):
         return self.app.new_tab(uri, tab.private, opener=tab, related=True)
 
+    def _on_link_tab(self, tab, _front, uri):
+        GLib.idle_add(lambda: self.app.new_tab(uri, tab.private, opener=tab) and False)
+
     def _on_close(self, tab, _front):
         if tab.opener is not None:              # only what a page opened may close itself
             self.app.close_tab(tab)
@@ -446,7 +449,7 @@ class Browse(Gtk.Overlay):
         self.fit()
         self.app.keep_awake(on)
         if on:
-            _before, site, _after = tab.shown()
+            site = address.shown_host(address.host_of(tab.there))
             self.window_.snack("%s fills the screen. Back leaves it." % site)
 
     def _on_hangs(self, tab, front):
