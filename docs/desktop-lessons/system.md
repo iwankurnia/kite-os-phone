@@ -40,7 +40,8 @@ Read in kite-os's source as of 2026.12.16 (our copy, `kiteos/src`). Nothing here
 
 ## 6. Settings > Network keeps listening after it is closed
 - **What:** the page connects to signals of each network device when it opens and tries to let go of them when it closes. For a device, `disconnect()` is not the signal's: it is NetworkManager's
-  own `disconnect`, which refuses the number with a TypeError, and that error is swallowed. So every opening adds listeners that stay, and each change of signal strength runs them all.
+  own `disconnect`, which refuses the number with a TypeError, and that error is swallowed. So every opening adds listeners that stay. Each returns at once while the page is closed, so what it costs
+  is small; the listeners of a page that is gone keep the page in memory.
 - **Evidence:** `pages/network.py`, `hidden()`: `obj.disconnect(handler)` in `try/except TypeError`. The same call without the `except` raised in our pictures ("argument cancellable: Expected
   Gio.Cancellable, but got int").
 - **In our copy:** mended with `GObject.signal_handler_disconnect(obj, handler)`.
