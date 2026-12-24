@@ -285,12 +285,18 @@ class App:
             except OSError:
                 return False
         session.wait(connected, 20, "the program did not start")
+        self.socket.settimeout(25)
         self.stream = self.socket.makefile("rwb")
 
     def ask(self, word, **data):
         self.stream.write(json.dumps(dict(data, do=word)).encode() + b"\n")
         self.stream.flush()
-        line = self.stream.readline()
+        try:
+            line = self.stream.readline()
+        except TimeoutError:                    # where it hangs, in the log (probe.py)
+            self.child.send_signal(signal.SIGUSR1)
+            time.sleep(0.5)
+            raise RuntimeError("the program did not answer %r in 25 s" % word) from None
         if not line:
             raise RuntimeError("the program ended while it was asked for %s" % word)
         answer = json.loads(line)

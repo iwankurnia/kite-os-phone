@@ -6,9 +6,11 @@ One line of JSON each way: {"do": "tree"} -> every widget on the screen with
 its place, words and colours; "quiet" -> once the windows are drawn and
 nothing is waiting; "type", "stats", "count". The program itself knows nothing of this.
 """
+import faulthandler
 import json
 import os
 import runpy
+import signal
 import sys
 import time
 
@@ -346,5 +348,6 @@ def main():
 
 
 if __name__ == "__main__":
+    faulthandler.register(signal.SIGUSR1)
     Gdk.set_allowed_backends("wayland")
     main()
