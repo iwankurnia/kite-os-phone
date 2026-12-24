@@ -131,8 +131,8 @@ class Firewall(km.PhoneWindow):
         if self.mobile.offered():
             kept = [a for a in self.conf["wifi_only"]]
             words = "1 app waits for Wi-Fi" if len(kept) == 1 else "%d apps wait for Wi-Fi" % len(kept)
-            parts.append(km.Card(km.Row("Apps on mobile data", words if kept else "Every app may use it", icon="network-cellular-symbolic",
-                                        on_activate=self.open_mobile)))
+            parts.append(km.Card(km.Row("Apps on mobile data", words if kept else "Every app may use it",
+                                        icon="network-cellular-symbolic", on_activate=self.open_mobile)))
         recent = self.entries[:3]
         card = km.Card()
         for entry in recent:
