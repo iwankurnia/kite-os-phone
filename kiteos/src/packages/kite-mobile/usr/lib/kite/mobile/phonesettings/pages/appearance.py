@@ -52,6 +52,8 @@ class Page(desk.Page):
                          host.note("The size of text is in Display."))
 
     def add_thumbnail(self, path, name, pixbuf):
+        if path in self.children:               # the one in use is there before the others are read
+            self.children[path].destroy()
         child = super().add_thumbnail(path, name, pixbuf)
         km.set_name(child, name)
         return child

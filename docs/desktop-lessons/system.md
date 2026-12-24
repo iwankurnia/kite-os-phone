@@ -37,3 +37,17 @@ Read in kite-os's source as of 2026.12.16 (our copy, `kiteos/src`). Nothing here
 - **What:** the button asks KiteOS's releases and Flathub, but shows Debian's updates from the last run of apt's timer. A note under the list says so; the button promises more.
 - **Evidence:** `kite-app-centre`, `refresh_updates()` and `collect_system_updates()` (`apt list --upgradable`).
 - **Change:** `kite-storage`, small: `kite-storage refresh` (in our copy) from that button. It asks for the password, which may be why it was left out.
+
+## 6. Settings > Network keeps listening after it is closed
+- **What:** the page connects to signals of each network device when it opens and tries to let go of them when it closes. For a device, `disconnect()` is not the signal's: it is NetworkManager's
+  own `disconnect`, which refuses the number with a TypeError, and that error is swallowed. So every opening adds listeners that stay, and each change of signal strength runs them all.
+- **Evidence:** `pages/network.py`, `hidden()`: `obj.disconnect(handler)` in `try/except TypeError`. The same call without the `except` raised in our pictures ("argument cancellable: Expected
+  Gio.Cancellable, but got int").
+- **In our copy:** mended with `GObject.signal_handler_disconnect(obj, handler)`.
+- **Check:** open and close the page ten times, then count the calls of `queue_refresh` for one scan.
+
+## 7. Settings > Appearance shows the wallpaper in use twice
+- **What:** the picture in use stands first as "Your picture" and again among KiteOS's own, and both are framed as chosen.
+- **Evidence:** `pages/appearance.py`: `fill_state()` calls `mark_current()`, which adds the picture when it is not in the list yet; `load_thumbnails()` answers later and adds it again under the same name. Seen in
+  every picture of our page, which uses the same code; which answer comes first depends on the machine.
+- **Change:** `kite-shell`, small: `add_thumbnail()` takes away the one that is there (ours: `phonesettings/pages/appearance.py`).

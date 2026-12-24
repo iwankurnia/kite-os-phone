@@ -283,10 +283,10 @@ class Page(BasePage):
             GLib.source_remove(self.refresh_queued)
             self.refresh_queued = 0
         for obj, handler in self.handlers:
-            try:
+            if isinstance(obj, GObject.Object):         # NM.Device has a disconnect() of its own
+                GObject.signal_handler_disconnect(obj, handler)
+            else:
                 obj.disconnect(handler)
-            except TypeError:
-                pass
             if hasattr(obj, "kite_watched"):
                 obj.kite_watched = False
         self.handlers = []

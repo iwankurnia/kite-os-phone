@@ -418,7 +418,7 @@ class TaskManager(km.PhoneWindow):
             tile = Gtk.ToggleButton()
             kiteui.add_class(tile, "km-gauge")
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=km.HAIR)
-            value, spark = km.Label("", use="second"), Graph(small=True)
+            value, spark = km.Label("", lines=2, use="second"), Graph(small=True)
             box.pack_start(km.Label(title), False, False, 0)
             box.pack_start(value, False, False, 0)
             box.pack_start(spark, True, True, 0)
