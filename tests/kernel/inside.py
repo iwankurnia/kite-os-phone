@@ -77,12 +77,19 @@ def main():
     check("KiteOS's firewall", "nft", "-f", "-", text=rules.build(conf, [{"device": "wlan0", "profile": "private"},
                                                                           {"device": "usb0", "profile": "shared"}]))
     check("a shared connection (NetworkManager)", "nft", "-f", "-", text="""
-table ip nm-shared-t { chain nat_postrouting { type nat hook postrouting priority srcnat; policy accept;
- ip saddr 10.42.0.0/24 ip daddr != 10.42.0.0/24 masquerade }
- chain filter_forward { type filter hook forward priority filter; policy accept;
- ip daddr 10.42.0.0/24 oifname "wlan0" ct state { established, related } accept
- iifname "wlan0" oifname "wlan0" accept
- iifname "wlan0" reject } }""")
+table ip nm-shared-t {
+ chain nat_postrouting {
+  type nat hook postrouting priority srcnat; policy accept;
+  ip saddr 10.42.0.0/24 ip daddr != 10.42.0.0/24 masquerade
+ }
+ chain filter_forward {
+  type filter hook forward priority filter; policy accept;
+  ip daddr 10.42.0.0/24 oifname "wlan0" ct state { established, related } accept
+  iifname "wlan0" oifname "wlan0" accept
+  iifname "wlan0" reject
+ }
+}
+""")
     check("WireGuard", "ip", "link", "add", "wg0", "type", "wireguard")
     check("tun", "sh", "-c", "modprobe tun && ip tuntap add mode tun name t0")
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:

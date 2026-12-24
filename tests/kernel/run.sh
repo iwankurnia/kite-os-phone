@@ -36,6 +36,8 @@ TimeoutStartSec=20min
 WantedBy=multi-user.target
 U
 ln -s ../kernel-test.service "$R/etc/systemd/system/multi-user.target.wants/kernel-test.service"
+# its sign-in hangs up whoever writes to that line
+ln -s /dev/null "$R/etc/systemd/system/serial-getty@ttyAMA0.service"
 echo test > "$R/etc/hostname"
 truncate -s 2G "$D/root.img"
 mkfs.ext4 -q -F -d "$R" "$D/root.img"

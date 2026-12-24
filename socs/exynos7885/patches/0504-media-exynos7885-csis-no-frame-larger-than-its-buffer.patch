@@ -6,9 +6,10 @@ Subject: [PATCH] media: exynos7885-csis: no frame larger than its buffer, one re
   what it writes is what the sensor sends. That both agree on the size was
   looked at when the pipeline started. Then came the allocation of a buffer and
   the start of the receiver, some milliseconds, in which any program that may use
-  the cameras could set the sensor to 16 megapixels: up to 27 MB written behind a
-  buffer of 4 MB. Look again once the pipeline counts as streaming, from where on
-  the sensors' drivers refuse a new format.
+  the cameras could set the sensor to 16 megapixels: 24 MB behind a buffer of 8.
+  Whether the receiver stops at the size it was told nobody has written down.
+  Look again once the pipeline counts as streaming, from where on the sensors'
+  drivers refuse a new format.
 - All receivers share the SRAM of one DMA block, and each start divides it anew.
   Refuse the second one while the first is running.
 - Nothing stopped the camera for a system sleep. Stop sensor and receiver before
