@@ -11,6 +11,7 @@ and nobody has touched it yet.** Build scripts and CI work (about a minute with 
 | Modem | `wip/modem` | merged, not enabled until tried; `MODEM.md`. Calls need 2G: there is no free VoLTE for it |
 | Power, sleep, screen, small configuration | `wip/power` | merged, deep states off; `POWER.md`. Image 16.7 MB instead of 30.2 |
 | Independent review: damage, Wi-Fi and modem security | `wip/review` | two rounds merged, `SECURITY-REVIEW.md`: read "Before the first start" |
+| Independent review, third round: video codec, cameras, GNSS, ABOX, first start, configuration | `wip/review3` | ready to be read and merged; patches 0500 to 0506, a careful start after two failed ones, and workflow "Kernel boot": Debian starts on our own configuration in QEMU |
 | Sensors (rotation, light, proximity): a new driver for the hub; open points of the review | `wip/sensors` | ready to be read and merged; `SENSORS.md`, `SECURITY-REVIEW.md` |
 | Image, flashing tools, `PREPARE-PHONE.md` | `wip/image` | merged, 30 of 30 checks in QEMU; `IMAGE.md`. The image for the hardware test, in KiteOS's tablet layout |
 
@@ -20,12 +21,12 @@ rules and sources in `PHONE-UX.md`, drawings in `design/`, our copy of KiteOS in
 | Track | Branch | State |
 |---|---|---|
 | UI kit, test pictures of every screen | `wip/mobile-kit` | second version merged: KiteOS's look, spacing, balance, existing apps' phone form; next: the keyboard |
-| Gestures and animation in the compositor | `wip/mobile-motion` | running |
-| Pausing apps, check-ins, sleep, memory | `wip/mobile-background` | running |
+| Gestures and animation in the compositor | `wip/mobile-motion` | merged; `MOTION.md`, `MOTION-CONTRACT.md`. Frame times only the phone can tell |
+| Pausing apps, check-ins, sleep, memory | `wip/mobile-background` | merged; `BACKGROUND.md`; next: together with the motion plug-in |
 | Browser: little memory, Brave's features (owner, 25 December) | `wip/mobile-browser` | running: measures engines first |
 | Shell: home, Start, shades, lock, Task view, volume, power menu, share, first start | `wip/mobile-shell` | running |
 | Phone, Messages, Contacts, Clock, calls | `wip/mobile-calls` | running |
-| Settings, App Centre, Task Manager, Firewall, Drivers | `wip/mobile-system` | running |
+| Settings, App Centre, Task Manager, Firewall, Drivers | `wip/mobile-system` | merged; `MOBILE-SYSTEM.md` |
 | Files, Camera, Music, Video, Preview, Notes, Text, Terminal, Calculator, Screenshot, Recorder, Paint, Fonts | `wip/mobile-media` | running |
 
 Each branch is read by the main session before it is merged; what could harm the phone is checked against Samsung's
@@ -93,4 +94,7 @@ As a copy in `kiteos/src` (git subtree of release 2026.12.16), changed here for 
 4. First start on the phone, then the test plans in this order: battery temperature, first hour of charging (watched),
    screen, touch, Wi-Fi, sound, sleep, modem, cameras, video, GNSS.
 5. The best desktop lessons as one list for the owner.
-6. Open question to the owner: Samsung's closed GNSS program in its own folder, and may it fetch assistance data?
+6. Switching off with a charger in: Samsung's kernel then restarts with INFORM2 = 0, S-Boot starts it in its charging mode and it
+   shows a battery. Our start-up image knows no such mode, so the phone would start KiteOS again. Wanted: see on the phone what
+   S-Boot hands over, then a charging screen in the start-up image (battery level, screen off after 10 s, power button starts).
+7. Open question to the owner: Samsung's closed GNSS program in its own folder, and may it fetch assistance data?

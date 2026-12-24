@@ -391,8 +391,10 @@ def test_settings_starts_the_power_daemon_in_a_session_from_before_it(tmp_path, 
 def test_autostart_starts_the_power_daemon():
     autostart = load_script("kite_autostart_recovery", os.path.join(SHELL, "kite-autostart"))
     powerd = autostart.PARTS[1]
-    assert powerd[0] == (autostart.POWERD, [autostart.POWERD])
-    assert powerd[1][1] == ["/usr/bin/python3", autostart.POWERD]
+    # on a phone (the file is there with kite-mobile): a unit, else the program
+    assert powerd[0] == (autostart.POWERD_UNIT, ["/usr/bin/systemctl", "--user", "restart", "kite-powerd.service"])
+    assert powerd[1] == (autostart.POWERD, [autostart.POWERD])
+    assert powerd[2][1] == ["/usr/bin/python3", autostart.POWERD]
     assert os.access(POWERD, os.X_OK)
     assert not os.path.exists(os.path.join(SHELL, "kite-idle")) and not os.path.exists(os.path.join(SHELL,
                                                                                                     "kite-idle-guard"))

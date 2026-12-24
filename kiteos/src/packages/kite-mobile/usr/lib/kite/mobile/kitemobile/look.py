@@ -84,7 +84,8 @@ def follow():
     grounds = [page, card, *(kt.over(accent, 0.16, ground) for ground in (card, page, pane))]
     names = {"km_accent_words": kt.hexc(readable(accent, grounds)),
              "km_raised": "#4b4b4b" if dark else kt.hexc(card),
-             "km_snack": "#ededed" if dark else "#2e2e2e", "km_on_snack": "#1b1b1b" if dark else "#ffffff"}
+             "km_snack": "#ededed" if dark else "#2e2e2e", "km_on_snack": "#1b1b1b" if dark else "#ffffff",
+             "km_success": "#6ccb5f" if dark else "#0f7b0f"}
     if names != _state["colour"]:
         _state["colour"] = names
         _state["words"].load_from_data("".join("@define-color %s %s;\n" % n for n in names.items()).encode())

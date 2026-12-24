@@ -1,0 +1,7 @@
+/* Task Manager on a phone: the tiles of Performance, each with its little graph. */
+button.km-gauge {
+    padding: 12px 16px; border-radius: 12px; border: 1px solid @km_line; box-shadow: none;
+    background-image: none; background-color: @kite_surface; color: @theme_fg_color;
+}
+button.km-gauge:active { background-color: @kite_fill_active; }
+button.km-gauge:checked { background-color: @kite_accent_soft; border-color: @kite_accent; }

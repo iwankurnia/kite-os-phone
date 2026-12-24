@@ -416,6 +416,13 @@ def damaged(folder, out, r):
     time.sleep(2 * SLOW)
     vm.shot("10-three-times")
     r.check("and tries again by itself", vm.wait("true", "the root shell", 180))
+    ok = vm.wait("[ ! -e /var/lib/kite/boot/attempts ]", "kite-boot-ok", 240)
+    r.check("and it gets as far as the sign-in", ok)
+    # looked at now: the service that writes the notice comes after the root shell
+    code, text = vm.run("set -- /usr/lib/firmware/kite/*; echo \"firmware: $1\"; ls /run/kite /run/modprobe.d; cat /run/kite/device-problem; "
+                        "[ -e /run/kite/careful ] && [ -e /run/modprobe.d/kite-careful.conf ] && [ ! -e \"$1\" ] && "
+                        "grep -q 'leaves out' /run/kite/device-problem")
+    r.check("that start is a careful one: no firmware, no drivers it can do without", code == 0, "" if code == 0 else text.replace("\n", " | ")[:600])
     vm.off()
 
 
@@ -432,6 +439,16 @@ def faults(folder, out, r):
     with open(vm.log, encoding="utf-8", errors="replace") as f:
         log = f.read()
     r.check("volume up opens the rescue mode", "kite-init: KiteOS rescue mode" in log)
+
+    # the button pressed again and again on a phone that starts well
+    vm = VM(folder, out, "button", keyboard=True)
+    ok = False
+    end = time.time() + 90 * SLOW
+    while not ok and time.time() < end:
+        vm.key("volumeup")
+        ok = heard(vm, "KiteOS rescue mode", 0.2)
+    r.check("volume up pressed during the start opens the rescue mode", ok)
+    vm.kill()
 
 
 def main():

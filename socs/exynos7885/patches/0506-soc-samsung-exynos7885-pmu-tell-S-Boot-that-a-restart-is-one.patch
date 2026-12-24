@@ -1,0 +1,79 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] soc: samsung: exynos7885-pmu: tell S-Boot that a restart is one, and where to
+
+Samsung's kernel writes SEC_POWER_RESET into INFORM2 before each restart, against
+S-Boot's charging mode ("LPM mode prevention" in its sec_reboot.c), and the
+reason into INFORM3. The tablet this driver was written for has a boot wrapper
+that did the first at each start; the uniLoader of the Galaxy A8 does not. With a
+cable in, as on a phone that is being tried out, S-Boot would have taken each
+restart for a phone switched off on its charger.
+
+Do both, already at the start, as a panic restarts without asking the notifiers,
+and take "recovery" and "download" as reasons: `systemctl reboot
+--reboot-argument=recovery` leads to TWRP without catching the right moment with
+three buttons.
+
+
+---
+--- a/drivers/soc/samsung/exynos7885-pmu.c
++++ b/drivers/soc/samsung/exynos7885-pmu.c
+@@ -20,9 +20,11 @@
+  * in the power state, to clean the L2. The boot cluster always stays on. Off by
+  * default until it has been tried for hours: what goes wrong here is memory.
+  *
+- * INFORM2 tells S-Boot whether a reset is a reboot: the boot wrapper sets it
+- * to SEC_POWER_RESET on every boot, so a reboot starts the system again even
+- * with a charger in. "reboot charge" clears it, as Samsung's kernel does
++ * INFORM2 tells S-Boot whether a reset is a reboot. It is set to
++ * SEC_POWER_RESET here, at the start, so that every way to restart starts the
++ * system again even with a charger in, a panic among them. INFORM3 says where
++ * to: "reboot recovery" and "reboot download" as in Samsung's sec_reboot.c.
++ * "reboot charge" clears INFORM2, as Samsung's kernel does
+  * when it is told to power off on a charger: S-Boot then starts the kernel
+  * in its charging mode (androidboot.mode=charger), and the initramfs shows
+  * the charging screen instead of starting the system.
+@@ -68,6 +70,11 @@
+ 
+ #define EXYNOS7885_INFORM2			0x808
+ #define EXYNOS7885_SEC_POWER_OFF		0x0
++#define EXYNOS7885_SEC_POWER_RESET		0x12345678
++#define EXYNOS7885_INFORM3			0x80c
++#define EXYNOS7885_SEC_REASON_UNKNOWN		0x12345670
++#define EXYNOS7885_SEC_REASON_DOWNLOAD		0x12345671
++#define EXYNOS7885_SEC_REASON_RECOVERY		0x12345674
+ 
+ /*
+  * MPIDR Aff1 0: Cortex-A73 pair, 1: Cortex-A53 quad (CPUs 0-3, boots),
+@@ -302,8 +309,21 @@
+ static int exynos7885_reboot_notify(struct notifier_block *nb,
+ 				    unsigned long action, void *cmd)
+ {
+-	if (action == SYS_RESTART && cmd && !strcmp(cmd, "charge"))
++	u32 reason = EXYNOS7885_SEC_REASON_UNKNOWN;
++
++	if (action != SYS_RESTART)
++		return NOTIFY_DONE;
++
++	if (cmd && !strcmp(cmd, "charge")) {
+ 		pmu_raw_writel(EXYNOS7885_SEC_POWER_OFF, EXYNOS7885_INFORM2);
++		return NOTIFY_DONE;
++	}
++	if (cmd && !strcmp(cmd, "recovery"))
++		reason = EXYNOS7885_SEC_REASON_RECOVERY;
++	else if (cmd && !strcmp(cmd, "download"))
++		reason = EXYNOS7885_SEC_REASON_DOWNLOAD;
++	pmu_raw_writel(EXYNOS7885_SEC_POWER_RESET, EXYNOS7885_INFORM2);
++	pmu_raw_writel(reason, EXYNOS7885_INFORM3);
+ 
+ 	return NOTIFY_DONE;
+ }
+@@ -334,6 +354,8 @@
+ 	cpufreq_register_notifier(&exynos7885_cpufreq_nb,
+ 				  CPUFREQ_TRANSITION_NOTIFIER);
+ 	register_reboot_notifier(&exynos7885_reboot_nb);
++	pmu_raw_writel(EXYNOS7885_SEC_POWER_RESET, EXYNOS7885_INFORM2);
++	pmu_raw_writel(EXYNOS7885_SEC_REASON_UNKNOWN, EXYNOS7885_INFORM3);
+ }
+ 
+ const struct exynos_pmu_data exynos7885_pmu_data = {

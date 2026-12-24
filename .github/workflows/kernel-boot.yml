@@ -1,0 +1,49 @@
+name: Kernel boot
+# The phone's kernel configuration, with QEMU's drivers on top, starts a small
+# Debian: is everything there that systemd, Flatpak, the firewall and the rest
+# need, and does every module load? Not the phone's hardware: that is not in QEMU.
+on:
+  push:
+    paths: ['kernel/config/**', 'kernel/version.conf', 'socs/*/config', 'chips/*/config', 'devices/*/config', 'tests/kernel/**',
+            '.github/workflows/kernel-boot.yml']
+  workflow_dispatch:
+concurrency:
+  group: kernel-boot-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read}
+env:
+  DEVICE: samsung-jackpotlte
+jobs:
+  boot:
+    runs-on: ubuntu-24.04-arm
+    container: {image: 'debian:trixie', options: --privileged}
+    timeout-minutes: 90
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+      CCACHE_NOHASHDIR: 1
+      CCACHE_BASEDIR: ${{ github.workspace }}
+    steps:
+      - name: Tools
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates curl gcc libc6-dev make ccache \
+            bc bison flex libssl-dev libelf-dev cpio kmod xz-utils zstd patch python3 rsync mmdebstrap e2fsprogs qemu-system-arm qemu-system-gui- shellcheck
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-boot-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-boot-
+      - name: Kernel
+        env: {EXTRA_CONFIG: kernel/config/qemu.config}
+        run: CC="ccache aarch64-linux-gnu-gcc" kernel/build.sh "$DEVICE" 2> build.log || { tail -n 60 build.log; exit 1; }
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .ccache
+          key: ccache-boot-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Start Debian on it
+        run: |
+          shellcheck tests/kernel/run.sh
+          tests/kernel/run.sh "$DEVICE" work/kernel-test

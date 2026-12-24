@@ -60,7 +60,8 @@ def look(tree, picture, scale, size, variant, allow, lines=None):
             if (x < -1 or x + width > window["width"] + 1) and not sideways and not moved and w["parent"] >= 0 and height > 1:
                 parent = widgets[w["parent"]]["rect"]
                 if parent[0] >= -1 and parent[0] + parent[2] <= window["width"] + 1:       # the outermost one is enough
-                    findings.append("%s reaches from %d to %d of %d" % (say(w), x, x + width, window["width"]))
+                    findings.append("%s reaches from %d to %d of %d%s" % (say(w), x, x + width, window["width"],
+                                                                          widest(widgets, i)))
             if w.get("target"):
                 target(w, i, widgets, window, size, findings, notes)
             if w.get("text") and w.get("words"):
@@ -188,6 +189,17 @@ def children(widgets, i):
     return [w for j, w in enumerate(widgets) if j > i and descends(widgets, j, i)]
 
 
+def widest(widgets, i):
+    """What inside widget I will not be narrower: the way down to it."""
+    way = ""
+    while True:
+        inner = [j for j, w in enumerate(widgets) if w["parent"] == i]
+        if not inner:
+            return way
+        i = max(inner, key=lambda j: widgets[j].get("min", 0))
+        way += " > %s %d" % (widgets[i]["type"], widgets[i].get("min", 0))
+
+
 def rows(widgets, findings, marks, off):
     """In each card: the words of all rows on one line, 16 inside; what ends a
     row 16 from the edge; as much room above the words as below."""
@@ -206,7 +218,9 @@ def rows(widgets, findings, marks, off):
             title = titles[0]
             starts.append((title["rect"][0], title))
             words = [w for w in inside_ if has(w, "km-row-title", "km-row-second") and w.get("text")]
-            tall = any(w["type"] in ("Slider", "Scale") for w in inside_)
+            under = max(w["rect"][1] + w["rect"][3] for w in words) - 1         # a long value stands under the words
+            words += [w for w in inside_ if has(w, "km-row-value") and w.get("text") and w["rect"][1] >= under]
+            tall = any(w["type"] in ("Slider", "_Slider", "Scale", "ProgressBar") for w in inside_)
             top = min(w["rect"][1] for w in words) - row["rect"][1]
             foot = row["rect"][1] + row["rect"][3] - max(w["rect"][1] + w["rect"][3] for w in words)
             if not tall and not any(w["type"] == "KiteReflow" or w["type"] == "Reflow" for w in inside_):

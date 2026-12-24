@@ -43,6 +43,7 @@ import signal
 import subprocess
 import sys
 import time
+import types
 from collections import deque
 
 os.environ.pop("_WAYFIRE_SOCKET", None)     # for the session's own Wayfire only (kite-session)
@@ -2603,6 +2604,28 @@ def main_ui(gtk_settings=None):
     return TaskManager
 
 
+def phone_form():
+    """The module that draws Task Manager on a phone (package kite-mobile), or None
+    on a laptop. It uses the data code above."""
+    folder = os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile")
+    if not os.path.isdir(folder):
+        return None
+    for path in (UI_LIB, SHELL_LIB, folder):
+        if path not in sys.path:
+            sys.path.append(path)
+    try:
+        import kitemobile
+        if not kitemobile.active():
+            return None
+        kitemobile.Page                 # loads the toolkit in its phone form
+        import phonetasks
+        return phonetasks
+    except Exception:                   # the laptop's window still works
+        import traceback
+        traceback.print_exc()
+        return None
+
+
 def main(argv):
     if argv[:1] in (["-h"], ["--help"]):
         print(__doc__.strip())
@@ -2613,11 +2636,15 @@ def main(argv):
     if argv[:1] == ["--gpu"]:
         gpu_report()
         return 0
-    opts = parse_session_args(argv)
+    tab = argv if argv[:1] == ["--tab"] and len(argv) == 2 else []      # --tab processes|performance|startup
+    opts = {} if tab else parse_session_args(argv)
     if opts is None:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
     gtk_settings = adopt_session(opts) if opts else {}
+    phone = phone_form()
+    if phone is not None:
+        return phone.main(types.SimpleNamespace(**globals()), tab)
     TaskManager = main_ui(gtk_settings)
     from gi.repository import Gio, GLib, Gtk
     import signal as _signal
