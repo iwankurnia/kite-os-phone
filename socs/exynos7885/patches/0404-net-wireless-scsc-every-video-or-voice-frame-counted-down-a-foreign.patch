@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] net: wireless: scsc: every video or voice frame counted down
+ a foreign variable
+
+The class of a transmit buffer carries the access category of its frame in the
+two upper bits. mbulk_free_virt_host() used it unmasked as an index into the
+statistics usage[6] of the pool: for every frame the firmware gives back, an
+int 256, 512 or 768 bytes further on is counted down. For the background queue
+that is still an unused slot of the same array; for video and voice it is
+behind the array, whatever variable the linker put there.
+
+Mask the bits. While at it, do not let the firmware put anything but a segment
+of the pool on the free list: the list is in shared memory, and the next frame
+is written to where it points.
+
+---
+diff --git a/drivers/net/wireless/scsc/mbulk.c b/drivers/net/wireless/scsc/mbulk.c
+index 037c321..824af86 100644
+--- a/drivers/net/wireless/scsc/mbulk.c
++++ b/drivers/net/wireless/scsc/mbulk.c
+@@ -60,10 +60,26 @@ struct mbulk_pool {
+ #endif
+ };
+ 
++/*
++ * The free list lives in the memory shared with the firmware, and the firmware
++ * says which segment it gives back: only a segment of the pool may get on the
++ * list, or the next frame is written to wherever the list points.
++ */
++static bool mbulk_in_pool(const struct mbulk_pool *pool, const struct mbulk *m)
++{
++	uintptr_t offset = (uintptr_t)m - (uintptr_t)pool->base_addr;
++	size_t stride = sizeof(struct mbulk) + pool->seg_size;
++
++	return (uintptr_t)m >= (uintptr_t)pool->base_addr &&
++	       (uintptr_t)m + stride <= (uintptr_t)pool->end_addr &&
++	       offset % stride == 0;
++}
++
+ /* get a segment from a pool */
+ static inline struct mbulk *mbulk_pool_get(struct mbulk_pool *pool, enum mbulk_class clas)
+ {
+ 	struct mbulk *m;
++	scsc_mifram_ref next;
+ 	u8           guard = pool->guard;
+ 
+ 	spin_lock_bh(&mbulk_pool_lock);
+@@ -79,10 +95,15 @@ static inline struct mbulk *mbulk_pool_get(struct mbulk_pool *pool, enum mbulk_c
+ 
+ 	SCSC_HIP4_SAMPLER_MBULK(pool->minor, (pool->free_cnt & 0x100) >> 8, (pool->free_cnt & 0xff), clas);
+ 
+-	if (m->next_offset == 0)
++	next = m->next_offset;
++	barrier();
++	if (next == 0) {
+ 		pool->free_list = NULL;
+-	else
+-		pool->free_list = (struct mbulk *)((uintptr_t)pool->free_list + m->next_offset);
++	} else {
++		pool->free_list = (struct mbulk *)((uintptr_t)pool->free_list + next);
++		if (WARN_ON_ONCE(!mbulk_in_pool(pool, pool->free_list)))
++			pool->free_list = NULL;
++	}
+ 
+ 	memset(m, 0, sizeof(*m));
+ 	m->pid = pool->pid;
+@@ -95,11 +116,20 @@ static inline struct mbulk *mbulk_pool_get(struct mbulk_pool *pool, enum mbulk_c
+ /* put a segment to a pool */
+ static inline void mbulk_pool_put(struct mbulk_pool *pool, struct mbulk *m)
+ {
++	u8 clas;
++
++	if (WARN_ON_ONCE(!mbulk_in_pool(pool, m)))
++		return;
++
+ 	if (m->flag == MBULK_F_FREE)
+ 		return;
+ 
++	/* the queue of a frame is in the two upper bits */
++	clas = m->clas & 0x3f;
++
+ 	spin_lock_bh(&mbulk_pool_lock);
+-	pool->usage[m->clas]--;
++	if (clas < MBULK_CLASS_MAX)
++		pool->usage[clas]--;
+ 	pool->free_cnt++;
+ 
+ 	SCSC_HIP4_SAMPLER_MBULK(pool->minor, (pool->free_cnt & 0x100) >> 8, (pool->free_cnt & 0xff), m->clas);
