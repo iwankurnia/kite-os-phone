@@ -51,7 +51,7 @@
 .km-sheet button:focus { outline: 2px solid @kite_accent; outline-offset: -4px; -gtk-outline-radius: 24px; }
 .km-window button.km-big.suggested-action:focus, .km-window button.km-fab:focus,
 .km-window button.km-chip:checked:focus { outline-color: @kite_on_accent; }
-.km-window spinbutton button:focus, .km-sheet spinbutton button:focus { outline: none; }      /* the number has it */
+.km-window spinbutton button:focus, .km-sheet spinbutton button:focus { outline: none; box-shadow: none; }      /* the number has it */
 
 /* ---- a page: title row, column, foot ---- */
 .km-page, .km-head { background: none; }          /* Mica: kitemobile/glass.py */

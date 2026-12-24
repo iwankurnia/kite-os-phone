@@ -679,6 +679,9 @@ def popover_sheet(popover, parent, title=None):
     if child is None:
         return None
     one = sheet.Sheet(parent, title or sheet.menu_title(parent))
+    for label in _all(child, Gtk.Label):            # a pop-up is as wide as its words, a sheet as the screen
+        if not label.get_ellipsize() and label.get_ancestor(Gtk.Button) is None:
+            label.set_line_wrap(True)
     popover.remove(child)
     one.add(child)
     popover.kite_sheet = one

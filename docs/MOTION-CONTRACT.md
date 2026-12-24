@@ -118,7 +118,7 @@ tick) goes over Wayfire's IPC socket: [MOTION.md](MOTION.md), "For the shell".
 - Its height may change while it is up (another layout): the compositor follows the new size.
 - When it comes is the keyboard's own matter (`kitemobile/osk.py`, `keymodel.Wish`): it hears of fields from the input method and of
   taps from the plug-in `kite-keyboard` (`kite-keyboard/taps`). It needs `show`, `hide`, `follow_finger` and `dismissed`, nothing
-  else (without the compositor's half it maps and unmaps). Its surface is always 284 high, the gesture bar's 24 included; the picture of a pressed key stays inside it.
+  else (without the compositor's half it maps and unmaps). Its surface is always 280 high, the gesture bar's 24 included; the picture of a pressed key stays inside it.
 
 ## Insets
 `insets(top, right, bottom, left)`: 36, 0, 24, 0 upright. For Start, the shades and cards `bottom` is the

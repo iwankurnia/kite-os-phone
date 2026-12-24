@@ -216,6 +216,13 @@ class Session:
         time.sleep(rest / 1000.0)
         self.lift()
 
+    def back(self):
+        """The Back gesture; without the plug-in the key."""
+        if self.motion:
+            self.drag(1, 300, 130, 300, ms=160)
+        else:
+            self.key("KEY_BACK")
+
     def key(self, name):
         for down in (True, False):
             self.call("stipc/feed_key", key=name, state=down)

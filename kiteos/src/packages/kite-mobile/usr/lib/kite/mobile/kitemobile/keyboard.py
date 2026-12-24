@@ -21,6 +21,7 @@ change; a press copies that and draws one key and its picture above. Nothing
 runs while no finger is down.
 """
 import math
+import os
 import time
 
 import gi
@@ -33,6 +34,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 
 from . import glass, keymodel as K, metrics  # noqa: E402
 
+TELL = bool(os.environ.get("KITE_KEYBOARD_LOG"))        # for tests; never what is typed
 HOLD_MS, REPEAT_AFTER_MS, REPEAT_MS, FAST_MS = 380, 420, 60, 30
 AWAY_PX = 40                    # pulled down this far from a key it is no key any more
 CURSOR_PX = 10                  # along the space bar for one step of the cursor
@@ -206,6 +208,7 @@ class Keys(Gtk.DrawingArea):
             self._words(cr, key.label, box, 14, words, Pango.Weight.MEDIUM)
 
     def _make(self, height):
+        began = time.monotonic()
         scale = self.get_scale_factor()
         surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, self.wide * scale, height * scale)
         surface.set_device_scale(scale, scale)
@@ -220,6 +223,8 @@ class Keys(Gtk.DrawingArea):
                 self._paint_key(cr, key, x, y, w, h)
         surface.flush()
         self.picture = surface
+        if TELL:
+            print("kite-mobile-keyboard: drawn in %d ms" % ((time.monotonic() - began) * 1000), flush=True)
 
     def _draw(self, _widget, cr):
         width, height = self.get_allocated_width(), self.get_allocated_height()

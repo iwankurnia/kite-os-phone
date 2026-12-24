@@ -97,6 +97,7 @@ struct sheet_t
     motion_surface_t *motion = nullptr;
     spring_t in;           // how much of it is up
     double height = 0;
+    double wish   = 0;     // as high as it asked to be: the keyboard may leave it less
     bool leaving  = false; // on its way out
     bool gone     = false; // its window has closed
 };
