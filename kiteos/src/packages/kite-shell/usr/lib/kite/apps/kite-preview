@@ -997,6 +997,8 @@ def make_app():
             self._goal = None
 
         # -- layout --
+        BAR_ROOM, EDGE = 14, 2          # px for the scroll bar, and never one too wide (a phone has no bar)
+
         def page_dims(self, pos):
             src, idx, rot = self.win.pdf_pages()[pos]
             w, h = self.win.pdf_size(src, idx)
@@ -1022,14 +1024,14 @@ def make_app():
             # A zoom the person chose is one scale for every page.
             def fit(W, H):
                 if self.mode == "width":
-                    return max(0.05, (vw - 2 * gap - 14) / float(W))
+                    return max(0.05, (vw - 2 * gap - self.BAR_ROOM) / float(W))
                 if self.mode == "page":
                     return max(0.05, min((vw - 2 * gap) / float(W), (vh - 2 * gap) / float(H)))
                 return self.scale
             self.scales = [fit(W, H) for W, H in dims]
             focus = self.anchor[0] if self.anchor else (self.current_page() if self.layout else 0)
             self.scale = self.scales[max(0, min(len(dims) - 1, focus))]   # the zoom label's and Zoom in's base
-            total_w = max(vw - 2, int(max(W * k for (W, H), k in zip(dims, self.scales)) + 2 * gap))
+            total_w = max(vw - self.EDGE, int(max(W * k for (W, H), k in zip(dims, self.scales)) + 2 * gap))
             y = gap
             self.layout = []
             for (W, H), k in zip(dims, self.scales):

@@ -7,3 +7,5 @@ step = tap Replace
 step = type hour
 step = wait 400
 group = tools
+# the field stands in a bar with its buttons, 8 inside it
+allow = .km-search

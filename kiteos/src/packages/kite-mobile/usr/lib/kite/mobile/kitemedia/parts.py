@@ -2,7 +2,7 @@
 import cairo
 import kitemobile as km
 import kiteui
-from gi.repository import Gdk, Gio, Gtk
+from gi.repository import Gdk, Gio, Gtk, Pango
 
 from kitemobile import glass, metrics
 
@@ -64,6 +64,12 @@ def letter_surface(name, size=metrics.PICTURE, scale=3):
     return _icons[key]
 
 
+def _smaller(part):
+    marks = Pango.AttrList()
+    marks.insert(Pango.attr_scale_new(part))
+    return marks
+
+
 class FootPage(km.Page):
     """A page whose foot comes and goes: bars that float over its lower end
     (what is being copied, what can be done with the chosen things).
@@ -100,6 +106,20 @@ class FootPage(km.Page):
         self._layout()
 
 
+class OverTop(Gtk.Box):
+    """The upper bar over a picture: its shade begins at the screen's edge, what
+    is in `row` under the status bar (set_inset)."""
+
+    def __init__(self):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.START)
+        add_class(self, "kk-video-top")
+        self.row = Gtk.Box()
+        self.pack_start(self.row, False, False, 0)
+
+    def set_inset(self, top):
+        self.row.set_margin_top(top)
+
+
 class ToolBar(Gtk.Box):
     """Up to five things to do, on glass: (icon, words, callback[, "off"])."""
 
@@ -112,7 +132,10 @@ class ToolBar(Gtk.Box):
             button = self.buttons[item[1]] = Gtk.Button()
             column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, valign=Gtk.Align.CENTER)
             column.pack_start(kiteui.icon_image(item[0], 24), False, False, 0)
-            column.pack_start(km.Label(item[1], use="hint", xalign=0.5), False, False, 0)
+            words = km.Label(item[1], use="hint", xalign=0.5)
+            if metrics.text_scale() > metrics.CUT_SCALE:    # as the tab pill's: five stand side by side
+                words.set_attributes(_smaller(metrics.CUT_SCALE / metrics.text_scale()))
+            column.pack_start(words, False, False, 0)
             button.add(column)
             add_class(button, "kk-tool")
             km.set_name(button, item[1])

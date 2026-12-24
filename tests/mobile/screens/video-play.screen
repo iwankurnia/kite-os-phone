@@ -1,5 +1,7 @@
 run = kite-video "$HOME/Videos/Kite festival 2026.ogv"
 setup = python3 /repo/tests/mobile/data/media.py folders video
-settle = 2500
+settle = 4500
 variants = light dark text160
+step = drag 180 370 180 370
+step = wait 300
 group = media

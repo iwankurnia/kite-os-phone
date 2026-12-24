@@ -198,8 +198,7 @@ COVERS = (((61, 120, 209), (83, 64, 210)), ((39, 185, 164), (19, 117, 159)), ((2
 
 def music():
     import io
-    from mutagen.id3 import APIC, TALB, TDRC, TIT2, TPE1, TRCK
-    from mutagen.wave import WAVE
+    from mutagen.flac import FLAC, Picture
     from PIL import Image, ImageDraw
     for (album, artist, year, songs), (a, b) in zip(ALBUMS, COVERS):
         where = os.path.join(HOME, "Music", artist, album)
@@ -218,15 +217,17 @@ def music():
         data = io.BytesIO()
         cover.save(data, "JPEG", quality=85)
         for n, title in enumerate(songs):
-            path = os.path.join(where, "%02d %s.wav" % (n + 1, title.replace("!", "")))
-            tone(path, 3 + n, 220 * (1 + n * 0.25))
-            tags = WAVE(path)
-            tags.add_tags()
-            for frame in (TIT2(encoding=3, text=title), TALB(encoding=3, text=album), TPE1(encoding=3, text=artist),
-                          TDRC(encoding=3, text=str(year)), TRCK(encoding=3, text=str(n + 1)),
-                          APIC(encoding=3, mime="image/jpeg", type=3, desc="", data=data.getvalue())):
-                tags.tags.add(frame)
-            tags.save()
+            path = os.path.join(where, "%02d %s.flac" % (n + 1, title.replace("!", "")))
+            tone(path + ".wav", 3 + n, 220 * (1 + n * 0.25))
+            subprocess.run(["gst-launch-1.0", "-q", "filesrc", "location=" + path + ".wav", "!", "wavparse", "!", "audioconvert",
+                            "!", "flacenc", "!", "filesink", "location=" + path], check=True)
+            os.unlink(path + ".wav")
+            song = FLAC(path)
+            song.update(title=title, album=album, artist=artist, date=str(year), tracknumber=str(n + 1))
+            picture = Picture()
+            picture.type, picture.mime, picture.data = 3, "image/jpeg", data.getvalue()
+            song.add_picture(picture)
+            song.save()
             age(path, n)
 
 

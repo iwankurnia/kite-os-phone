@@ -532,7 +532,7 @@ class LongList(Gtk.Container):
         full = self.get_allocated_width()
         look = cell.look
         x = space.INSIDE
-        if look.picture is not None:
+        if look.picture is not None or look.symbol is not None:
             self._picture(cr, look, x, (height - PICTURE) / 2.0, PICTURE, PICTURE, metrics.ROUND_INNER)
         if self.pictures:                       # the words of all rows start on one line
             x += PICTURE + space.ICON_GAP

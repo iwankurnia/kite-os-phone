@@ -28,7 +28,7 @@ from . import photo, share, space, under  # noqa: E402
 from .files import data  # noqa: E402
 from .form import Form, Nothing, light  # noqa: E402
 from .longlist import PHOTOS, Look, LongList  # noqa: E402
-from .parts import FootPage, Note, ToolBar, symbol_surface  # noqa: E402
+from .parts import FootPage, Note, OverTop, ToolBar, symbol_surface  # noqa: E402
 from .pictures import Pictures  # noqa: E402
 
 ROOM = 1800                     # px a photo is read at first; its own size when zoomed further
@@ -127,6 +127,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
         def __init__(self, win):
             super().__init__(win)
             light(self, False, "kite-preview-canvas")
+            light(self, True, "kk-canvas")
             self.layer = photo.Layer(self)
             self.slide = 0.0                    # px the photos are moved aside
             self.speed = curves.Speed()
@@ -466,6 +467,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             return False
 
     class PagesView(PdfView):
+        BAR_ROOM = EDGE = 0                     # no scroll bar: the same margin on both sides
         """A PDF's pages. While two fingers zoom, a photo of what is in sight
         is moved and scaled by the compositor; the pages are drawn again
         when the fingers are gone."""
@@ -493,6 +495,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             if self.curtain is None or not self.curtain.layer.usable:
                 return
             k, w, h = self.get_scale_factor(), self.get_allocated_width(), self.get_allocated_height()
+            light(self.win, True, "kk-see-through")     # only while there is something under it
             made = under.Pixels(w * k, h * k)
             surface = made.surface()
             surface.set_device_scale(k, k)
@@ -546,6 +549,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
         def _curtain_off(self):
             if self.held is None and self.curtain is not None:
                 self.curtain.hide()
+                light(self.win, False, "kk-see-through")
                 self.curtain.layer.keep(())
             return False
 
@@ -587,7 +591,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
         def __init__(self):
             super().__init__()
             self.set_no_show_all(True)
-            self.layer = photo.Layer(self)
+            self.layer = photo.Layer(self, black=False)
             self.connect("draw", self._clear)
 
         def _clear(self, _w, cr):
@@ -669,8 +673,8 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             page.on_back = self._back
             page.quiet_back = False
             page.add(self.image_view)
-            top = self.top_row = Gtk.Box(valign=Gtk.Align.START)
-            kiteui.add_class(top, "kk-video-top")
+            self.top_row = OverTop()
+            top = self.top_row.row
             self.back_button = km.IconButton("go-previous-symbolic", "Back", self.phone.frame.back, side="start")
             words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
             self.name_words, self.fact_words = km.Label("", use="head"), km.Label("", use="second")
@@ -686,11 +690,14 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 button.show_all()
                 button.set_no_show_all(True)
                 top.pack_start(button, False, False, 0)
-            page.add_overlay(top)
+            page.add_overlay(self.top_row)
             foot = self.foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.HEAD_GAP, valign=Gtk.Align.END)
             for side in ("start", "end"):
                 getattr(foot, "set_margin_" + side)(space.MARGIN)
             page.add_overlay(foot)
+            for bar in (self.top_row, foot):
+                bar.connect("size-allocate", lambda *_: GLib.idle_add(self._make_room))
+            page.connect("draw", self._black)
             from kitemobile.window import StateView
             self.trouble = StateView("failed", "Cannot open this picture", "", "image-missing-symbolic")
             kiteui.add_class(self.trouble, "kk-on-black")
@@ -716,8 +723,24 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
         def _fit(self):
             top, _right, bottom, _left = self.phone.insets()
             if self.photo_page is not None:
-                self.top_row.set_margin_top(top)
+                self.top_row.set_inset(top)
                 self.foot.set_margin_bottom(bottom + space.HEAD_GAP)
+
+        def _make_room(self):
+            """While a photo is edited its tools cover nothing of it."""
+            view = self.image_view
+            top = self.top_row.get_allocated_height() if self.editing else 0
+            bottom = self.foot.get_allocated_height() + self.foot.get_margin_bottom() if self.editing else 0
+            if self.photo_page is not None and (view.get_margin_top(), view.get_margin_bottom()) != (top, bottom):
+                view.set_margin_top(top)
+                view.set_margin_bottom(bottom)
+            return False
+
+        def _black(self, _page, cr):
+            if self.editing or not self.image_view.glass:
+                cr.set_source_rgb(0, 0, 0)
+                cr.paint()
+            return False
 
         def _say_trouble(self):
             for label in self.trouble.get_children()[2:3]:
@@ -767,13 +790,15 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             scroller = km.Scroller(line, horizontal=True)
             self.colour_dot = Gtk.DrawingArea()
             self.colour_dot.set_size_request(metrics.ICON, metrics.ICON)
+            self.colour_dot.set_halign(Gtk.Align.CENTER)
+            self.colour_dot.set_valign(Gtk.Align.CENTER)
             self.colour_dot.connect("draw", self._draw_dot)
             colour = Gtk.Button()
             colour.add(self.colour_dot)
             kiteui.add_class(colour, "kk-tool", "kk-square")
             km.set_name(colour, "Colour and line")
             colour.connect("clicked", lambda *_: self.choose_colour())
-            row = self.tool_row = Gtk.Box(spacing=space.SMALL)
+            row = self.tool_row = Gtk.Box(spacing=space.HEAD_GAP)
             row.pack_start(scroller, True, True, 0)
             row.pack_start(colour, False, False, 0)
             from kitemobile import glass
@@ -783,11 +808,13 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             self.panel_box.set_no_show_all(True)
             self.edit_row = ToolBar([("kite-preview-crop-symbolic", "Crop", self.start_crop),
                                      ("object-rotate-right-symbolic", "Turn", lambda: self.rotate(90)),
-                                     ("rotation-allowed-symbolic", "Straighten", lambda: self.panel("straighten")),
+                                     ("rotation-allowed-symbolic", "Level", lambda: self.panel("straighten")),
                                      ("kite-preview-adjust-symbolic", "Adjust", lambda: self.panel("adjust")),
                                      ("applications-graphics-symbolic", "Filters", lambda: self.panel("filters"))])
             self.adjust_scales = [km.Slider(0, low, 100, 1, lambda _v: self._adjust_moved(), name)
                                   for name, low, _tip in self.ADJUST_SLIDERS]
+            for scale, (_name, low, _tip) in zip(self.adjust_scales, self.ADJUST_SLIDERS):
+                scale.set_has_origin(low == 0)      # less and more: nothing is "full"
             self.filter_buttons = {}
             for name, title, tip in pv.FILTERS:
                 button = Gtk.Button()
@@ -802,7 +829,8 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 button.connect("clicked", lambda _b, n=name: self._filter_chosen(n))
                 self.filter_buttons[name] = button
             most = pv.STRAIGHTEN_MAX
-            self.straighten_scale = km.Slider(0, -most, most, 0.1, lambda _v: self._straighten_moved(), "Straighten")
+            self.straighten_scale = km.Slider(0, -most, most, 0.1, lambda _v: self._straighten_moved(), "Level")
+            self.straighten_scale.set_has_origin(False)
             self.crop_button = self.delete_page_button = Nothing()
 
         def _draw_dot(self, area, cr):
@@ -827,6 +855,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             self.image_view.slide = 0.0
             self.image_view.fit = True
             self._bars()
+            self._make_room()
             self.image_view.refit()
             if on:
                 self.image_view.queue_draw()
@@ -893,10 +922,11 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 other = ("Reset", lambda: self.straighten_scale.set_value(0))
                 self._straighten_opened()
             elif name == "adjust":
+                names_ = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
                 for (words, _low, _tip), scale in zip(self.ADJUST_SLIDERS, self.adjust_scales):
                     line = Gtk.Box(spacing=space.CARD_GAP)
                     label = km.Label(words, use="second")
-                    label.set_size_request(80, -1)
+                    names_.add_widget(label)
                     line.pack_start(label, False, False, 0)
                     line.pack_start(scale, True, True, 0)
                     box.pack_start(line, False, False, 0)
@@ -912,7 +942,6 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             line = Gtk.Box(spacing=space.CARD_GAP, homogeneous=True)
             for words, callback, kind in ((*(other or ()), "plain"), (*done, "main")) if other else ((*done, "main"),):
                 button = km.BigButton(words, callback, kind=kind)
-                kiteui.add_class(button, "kk-low")
                 line.pack_start(button, True, True, 0)
             box.pack_start(line, False, False, 0)
             self.panel_box.pack_start(box, True, True, 0)
@@ -1109,10 +1138,19 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             page = km.Page("Details")
             for title, rows in self.inspector_sections():
                 if rows:
-                    page.add(km.Section(title), km.Card(*(km.Row(name, str(value), lines=3) for name, value in rows)))
+                    page.add(km.Section(title), km.Card(*(km.Row(name, self.place(value) if name == "Folder" else str(value),
+                                                                 lines=3) for name, value in rows)))
             light(self, False, "kk-see-through")
             page.on_left = lambda: light(self, self.photo_page is not None, "kk-see-through")
             self.phone.push(page)
+
+        @staticmethod
+        def place(folder):
+            """Where a file is, in the phone's words."""
+            inside = os.path.relpath(folder, data.HOME)
+            if inside == ".":
+                return "Phone storage"
+            return folder if inside.startswith("..") else " › ".join(["Phone storage", *inside.split(os.sep)])
 
         # ------------------------------------------------------------ PDF --
         def _enter_pdf(self):
@@ -1142,8 +1180,6 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             self.on_left = self._left
             self.on_back = self._back
             self.buttons = {}
-            light(win, True, "kk-see-through")
-            kiteui.add_class(self, "kk-page-colour")
 
         def say_page(self):
             win = self.win_
@@ -1158,7 +1194,6 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             self.over.remove(self.view)
             self.view.curtain = None
             win.pdf_page = None
-            light(win, False, "kk-see-through")
             win._reset_document()
             win.kind, win.path, win.sources, win.files = None, None, [], []
             self.view.drop_cache()
@@ -1196,7 +1231,8 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             kiteui.add_class(row, "kk-tools", "kk-find")
             from kitemobile import glass
             glass.behind(row, glass.Glass(metrics.ROUND))
-            win.find_count = km.Label("", use="value")
+            win.find_count = km.Label("", use="hint", xalign=0.5)
+            win.find_count.set_width_chars(7)
             row.pack_start(field, True, True, 0)
             row.pack_start(win.find_count, False, False, 0)
             row.pack_start(km.IconButton("go-up-symbolic", "The one before", lambda: win.step_search(-1)), False, False, 0)

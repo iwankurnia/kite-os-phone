@@ -436,7 +436,6 @@ def two_buttons(first, second):
     box = Gtk.Box(spacing=space.CARD_GAP, homogeneous=True)
     for icon, words, callback, kind in (first, second):
         button = km.BigButton(words, callback, icon=icon, kind=kind)
-        kiteui.add_class(button, "kk-low")
         box.pack_start(button, True, True, 0)
     return box
 

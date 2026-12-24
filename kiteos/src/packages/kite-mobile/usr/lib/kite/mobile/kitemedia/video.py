@@ -31,7 +31,7 @@ from . import share, space, under  # noqa: E402
 from .files import data  # noqa: E402
 from .form import Form, light  # noqa: E402
 from .longlist import Look, LongList  # noqa: E402
-from .parts import FootPage, symbol_surface  # noqa: E402
+from .parts import FootPage, OverTop, symbol_surface  # noqa: E402
 from .pictures import Pictures  # noqa: E402
 
 HIDE_AFTER = 3000               # ms
@@ -212,15 +212,13 @@ def window(Base, videodata):                    # noqa: N803 - a class
             over.add_overlay(self.word)
             over.set_overlay_pass_through(self.word, True)
 
-            self.top_row = Gtk.Box()
-            kiteui.add_class(self.top_row, "kk-video-top")
-            self.top_row.set_valign(Gtk.Align.START)
+            self.top_row = OverTop()
             back = km.IconButton("go-previous-symbolic", "Back", self.phone.frame.back, side="start")
             self.title_words = km.Label("", use="head")
             more = km.IconButton("view-more-symbolic", "More", self.more, side="end")
-            self.top_row.pack_start(back, False, False, 0)
-            self.top_row.pack_start(self.title_words, True, True, 0)
-            self.top_row.pack_start(more, False, False, 0)
+            self.top_row.row.pack_start(back, False, False, 0)
+            self.top_row.row.pack_start(self.title_words, True, True, 0)
+            self.top_row.row.pack_start(more, False, False, 0)
             over.add_overlay(self.top_row)
 
             self.revealer = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.NONE)
@@ -275,7 +273,7 @@ def window(Base, videodata):                    # noqa: N803 - a class
 
         def _fit(self):
             top, _right, bottom, _left = self.phone.insets()
-            self.top_row.set_margin_top(top)
+            self.top_row.set_inset(top)
             for side in ("start", "end"):
                 getattr(self.revealer, "set_margin_" + side)(space.MARGIN)
             self.revealer.set_margin_bottom(bottom + space.HEAD_GAP)

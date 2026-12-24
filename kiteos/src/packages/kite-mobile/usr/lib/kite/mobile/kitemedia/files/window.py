@@ -208,7 +208,6 @@ class FilesWindow(km.PhoneWindow):
     def _carry_note(self, can):
         op, paths = self.carried
         put = km.BigButton("Move here" if op == "move" else "Copy here", self.put_down)
-        kiteui.add_class(put, "kk-low")
         put.set_valign(Gtk.Align.CENTER)
         put.set_sensitive(can)
         return Note("folder-move-symbolic" if op == "move" else "edit-copy-symbolic", jobs.items(paths),

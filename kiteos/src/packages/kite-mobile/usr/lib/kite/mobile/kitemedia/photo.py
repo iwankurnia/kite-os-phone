@@ -35,8 +35,11 @@ def pixels(pixbuf, longest=LONGEST):
 
 
 class Layer:
-    def __init__(self, widget):
-        self.widget = widget
+    """BLACK: what no picture covers is black (else nothing is there)."""
+
+    def __init__(self, widget, black=True):
+        self.widget, self.black = widget, black
+        self.ground = None
         self.wayland = under.wayland()
         self.usable = self.wayland is not None and under.VIEWPORTER in self.wayland.globals
         self.under = None
@@ -48,6 +51,13 @@ class Layer:
             window = self.widget.get_toplevel().get_window()
             try:
                 self.under = under._Under(self.wayland, window)
+                if self.black:                  # made first: under all the others
+                    dot = under.Pixels(1, 1)
+                    cr = cairo.Context(dot.surface())
+                    cr.set_source_rgb(0, 0, 0)
+                    cr.paint()
+                    cr.get_target().flush()
+                    self.ground = under.Sprite(self.wayland, self.under, dot)
                 self.widget.get_toplevel().queue_draw()     # its place counts from the window's next frame
             except RuntimeError as e:
                 print("kitemedia: %s" % e, flush=True)
@@ -57,6 +67,9 @@ class Layer:
     def detach(self):
         for key in list(self.sprites):
             self.drop(key)
+        if self.ground is not None:
+            self.ground.close()
+            self.ground = None
         if self.under is not None:
             self.under.close()
             self.under = None
@@ -90,6 +103,8 @@ class Layer:
         spot = self.widget.translate_coordinates(self.widget.get_toplevel(), 0, 0) or (0, 0)
         view = (spot[0], spot[1], self.widget.get_allocated_width(), self.widget.get_allocated_height())
         shown = set()
+        if self.ground is not None:
+            self.ground.place(*view, view)
         for key, x, y, width, height in places:
             sprite = self.sprites.get(key)
             if sprite is not None:
