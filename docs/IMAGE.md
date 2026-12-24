@@ -96,8 +96,8 @@ and 3.7.0; the backup and flash scripts do what they say on a phone made of file
 
 | Size | |
 |---|---|
-| `boot.img` | 18.8 MB of 33.6 (kernel 16.7, start-up image 1.9) |
-| root file system | 2.1 GiB, 906 packages; Brave is 480 MB of it |
+| `boot.img` | 19.0 MB of 33.6 (kernel 16.9, start-up image 1.9) |
+| root file system | 2.1 GiB, 906 packages; Brave is 480 MB of it; 649 MB to download |
 | Memory in use, desktop idle, emulated | 530 MB of 3 GB |
 | Running when idle | 18 system services, none of ours |
 
