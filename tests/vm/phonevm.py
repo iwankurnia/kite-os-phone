@@ -21,7 +21,7 @@ import time
 
 WIDTH, HEIGHT = 1080, 2220
 KVM = os.access("/dev/kvm", os.R_OK | os.W_OK)
-SLOW = 1 if KVM else 6                      # emulated: allow this many times longer
+SLOW = 1 if KVM else 2                      # emulated: allow this many times longer
 ACCOUNT, PASSWORD = "sam", "kite"
 
 
