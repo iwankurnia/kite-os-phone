@@ -230,20 +230,21 @@ if ! check -p; then
 	done
 fi
 
+mount -t ext4 -o rw,noatime "$ROOT_DEV" /sysroot || stop "KiteOS cannot be opened" \
+	"$ROOT_NAME has a file system that does not mount."
+[ -x /sysroot/usr/lib/systemd/systemd ] || stop "KiteOS was not found" "$ROOT_NAME holds something else, or only a part of KiteOS."
+
+# While it is mounted: the kernel then makes it larger step by step through the
+# journal, and a battery that gives up in the middle leaves a sound file system
+# that the next start goes on with. When it fails, KiteOS starts all the same.
 if [ "$(room)" -gt 64 ]; then
 	title "Getting KiteOS ready"
 	say "  This is done once and takes about a minute."
 	say "  Leave the phone on."
-	if check -f -p; then
-		resize2fs "$ROOT_DEV" > /run/resize2fs.log 2>&1 || log "resize2fs: $(tail -n 1 /run/resize2fs.log)"
-	fi
+	resize2fs "$ROOT_DEV" > /run/resize2fs.log 2>&1 || log "resize2fs: $(tail -n 1 /run/resize2fs.log)"
+	sync
 	log "not used yet: $(room) MiB"
-	check -p || stop "The storage could not be made ready" "The report is in /run/resize2fs.log"
 fi
-
-mount -t ext4 -o rw,noatime "$ROOT_DEV" /sysroot || stop "KiteOS cannot be opened" \
-	"$ROOT_NAME has a file system that does not mount."
-[ -x /sysroot/usr/lib/systemd/systemd ] || stop "KiteOS was not found" "$ROOT_NAME holds something else, or only a part of KiteOS."
 
 # ---------------------------------------------------------- failed starts --
 # kite-boot-ok.service takes the count away once the login screen is there.
