@@ -15,7 +15,8 @@
 //                        {"event": "kite-keyboard/changed", "index", "layouts"}
 //                        whenever the layout in use or the keymap changes
 //   kite-keyboard/taps   {}: this connection then receives
-//                        {"event": "kite-keyboard/tap", "view", "x", "y"} when
+//                        {"event": "kite-keyboard/tap", "view", "x", "y",
+//                        "x11": the window is an X11 program's} when
 //                        one finger's tap on a window ends (under half a
 //                        second, not moved), before the app hears of it. The
 //                        phone's keyboard opens for a field that was tapped,
@@ -374,6 +375,8 @@ class kite_keyboard_t : public wf::plugin_interface_t
         event["view"]  = view->get_id();
         event["x"]     = from.x;
         event["y"]     = from.y;
+        auto surface   = view->get_wlr_surface();
+        event["x11"]   = surface && (wlr_xwayland_surface_try_from_wlr_surface(surface) != nullptr);
         for (auto c : tap_watchers)
         {
             c->send_json(event);

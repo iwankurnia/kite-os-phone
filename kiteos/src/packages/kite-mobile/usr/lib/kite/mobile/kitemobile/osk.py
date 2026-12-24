@@ -11,7 +11,11 @@ What it hears
                 field does not bring the keyboard up; a tap does, again and again
     windows     the window with the focus, to bring the keyboard back where it was up
     apps        org.kiteos.Keyboard on the session bus: Show, Hide, Toggle,
-                Action(what Enter does)
+                Action(what Enter does); the properties Shown and Deaf
+
+Deaf: the program in front cannot say when a text field has the focus (X11
+programs speak no text-input protocol). The shell then shows a keyboard button
+on the gesture bar (Toggle); what is typed arrives as key presses.
 
 Costs: about 45 MB (Python, GTK, the board's picture); asleep between events.
 """
@@ -33,6 +37,7 @@ INTERFACE = """<node><interface name="%s">
   <method name="Show"/><method name="Hide"/><method name="Toggle"/>
   <method name="Action"><arg name="words" type="s" direction="in"/></method>
   <property name="Shown" type="b" access="read"/>
+  <property name="Deaf" type="b" access="read"/>
 </interface></node>""" % NAME
 FIELD_GONE_MS = 120             # from field to field the focus is nowhere for a moment
 
@@ -70,6 +75,7 @@ class Keyboard:
         self.up = False
         self.gone = 0
         self.entered = 0.0
+        self.deaf = False
         self.action = ""
         self.connection = None
         window = self.window = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
@@ -112,9 +118,18 @@ class Keyboard:
             self.window.set_visible(up)
         if not up:
             self.keys.let_go()
+        self.changed("Shown", up)
+
+    def changed(self, name, value):
         if self.connection is not None:
             self.connection.emit_signal(None, PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
-                                        GLib.Variant("(sa{sv}as)", (NAME, {"Shown": GLib.Variant("b", up)}, [])))
+                                        GLib.Variant("(sa{sv}as)", (NAME, {name: GLib.Variant("b", value)}, [])))
+
+    def set_deaf(self, deaf):
+        if deaf != self.deaf:
+            self.deaf = deaf
+            tell("deaf" if deaf else "hears")
+            self.changed("Deaf", deaf)
 
     def put_away(self):
         self.show_or_hide(self.wish.put_away())
@@ -156,8 +171,9 @@ class Keyboard:
         self.show_or_hide(self.wish.leave())
         return False
 
-    def tapped(self):
+    def tapped(self, x11=False):
         tell("tap")
+        self.set_deaf(x11)
         now = time.monotonic()
         self.wish.tap(now)
         if self.wish.field and now - self.entered < 0.3:        # the field was quicker than the news of the tap
@@ -171,6 +187,8 @@ class Keyboard:
             elif method == "Hide":
                 self.put_away()
             elif method == "Toggle":
+                if not self.up and not self.wish.field:
+                    self.keys.set_field()               # nobody says what the field is for
                 self.show_or_hide(self.wish.ask(not self.up))
             elif method == "Action":
                 self.action = parameters.unpack()[0][:10]
@@ -180,7 +198,7 @@ class Keyboard:
         def got_bus(connection, _name):
             self.connection = connection
             connection.register_object(PATH, Gio.DBusNodeInfo.new_for_xml(INTERFACE).interfaces[0], call,
-                                       lambda *_: GLib.Variant("b", self.up), None)
+                                       lambda _c, _s, _p, _i, name: GLib.Variant("b", self.up if name == "Shown" else self.deaf), None)
         Gio.bus_own_name(Gio.BusType.SESSION, NAME, Gio.BusNameOwnerFlags.NONE, got_bus, None,
                          lambda *_: log("no name on the bus"))
 
@@ -236,7 +254,8 @@ def listen(board):
     keep = []
     try:
         wf.call("kite-keyboard/state")
-        keep.append(wf.Watch(lambda event: event.get("event") == "kite-keyboard/tap" and board.tapped(),
+        keep.append(wf.Watch(lambda event: event.get("event") == "kite-keyboard/tap" and
+                             board.tapped(event.get("x11", False)),
                              method="kite-keyboard/taps"))
         board.wish.taps = True
     except Exception as e:                              # a compositor without it: every field opens the keyboard
@@ -246,6 +265,7 @@ def listen(board):
         view = event.get("view") if isinstance(event, dict) else None
         if view and view.get("type") == "toplevel":
             board.wish.look_at(view.get("id"))
+            board.set_deaf(False)                       # until a tap says otherwise
     try:
         keep.append(wf.Watch(focused, ["view-focused"]))
     except Exception as e:

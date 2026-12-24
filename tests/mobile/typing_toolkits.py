@@ -121,6 +121,33 @@ def toolkit(out, name, *command, xwayland=False, **env):
     phone.end()
 
 
+def x11(out):
+    """An X11 program cannot say that a field has the focus: the shell offers a
+    button (Deaf, Toggle), and what is typed arrives as keys."""
+    phone = Phone(out, "X11", xwayland=True)
+    session = phone.session
+    try:
+        phone.program("python3", os.path.join(HERE, "typing", "fields.py"), "gtk3", GDK_BACKEND="x11")
+        phone.tap(180, 100, 0.8)
+        import subprocess
+        answer = subprocess.run(["gdbus", "call", "--session", "--dest", "org.kiteos.Keyboard", "--object-path", "/org/kiteos/Keyboard",
+                                 "--method", "org.freedesktop.DBus.Properties.Get", "org.kiteos.Keyboard", "Deaf"], env=session.env,
+                                stdout=subprocess.PIPE, text=True).stdout
+        check("X11: the keyboard knows that this program cannot tell", "true" in answer, answer)
+        session.ask_keyboard("Toggle")
+        came = phone.up()
+        check("X11: the button brings it", came)
+        if came:
+            phone.type("hallo")
+            check("X11: what is typed arrives as keys", phone.fields().get("first", "").lower() == "hallo", phone.fields())
+        phone.picture("typed")
+    except Exception as e:
+        check("X11: %s" % e, False)
+        traceback.print_exc()
+        phone.picture("error")
+    phone.end()
+
+
 def kit(out):
     phone = Phone(out, "kit")
     session = phone.session
@@ -196,7 +223,7 @@ def main():
     toolkit(out, "GTK 3", "python3", program, "gtk3")
     toolkit(out, "GTK 4", "python3", program, "gtk4", GSK_RENDERER="cairo")
     toolkit(out, "Qt 6", "python3", program, "qt6", QT_QPA_PLATFORM="wayland")
-    toolkit(out, "X11", "python3", program, "gtk3", GDK_BACKEND="x11", xwayland=True)
+    x11(out)
     terminal(out)
     print("%d checks, %d failed" % (len(results), results.count(False)))
     return 1 if False in results else 0

@@ -78,6 +78,11 @@ field is for:
 - Where there is no input method (lock screen, first start): `board = km.EntryKeyboard(entry)`, an overlay child with the calls of
   `kitelock.keyboard.Panel` (`set_reveal_child`, `keys_height`), and `board.type_into(other_entry)`.
 
+**For the shell:** it starts `/usr/lib/kite/mobile/kite-mobile-keyboard` with the session (not on the lock screen) and keeps it running.
+`org.kiteos.Keyboard` on the session bus has `Show`, `Hide`, `Toggle`, `Action(words)` and the properties `Shown` and `Deaf`. Deaf is
+true while an X11 program is in front, which cannot say when a field has the focus: show a keyboard button on the gesture bar
+then, which calls `Toggle`. The compositor needs the plug-ins `input-method-v1` and `kite-keyboard`.
+
 `tests/mobile/typing_toolkits.py` taps and types in GTK 3, GTK 4, Qt 6, X11, Terminal and the kit's own fields.
 
 ## One grid, few sizes
