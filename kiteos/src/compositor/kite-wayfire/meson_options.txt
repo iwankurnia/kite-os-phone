@@ -1,0 +1,1 @@
+option('film', type: 'boolean', value: false, description: 'also build the test plug-in kite-film')

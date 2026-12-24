@@ -1,0 +1,45 @@
+name: Motion
+# kite-mobile-motion, the phone's gestures and movements: built against Debian
+# 13's Wayfire, filmed in software frame by frame and checked by number
+# (docs/MOTION.md). The contact sheets are the artifact "films".
+on:
+  push:
+    paths:
+      - 'kiteos/src/compositor/**'
+      - 'kiteos/src/patches/wayfire/**'
+      - 'kiteos/src/scripts/build-compositor.sh'
+      - '.github/workflows/motion.yml'
+  workflow_dispatch:
+    inputs:
+      only: {description: 'Only scenes whose names contain (blank: all)', default: ''}
+concurrency:
+  group: motion-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read}
+env:
+  FILM: kiteos/src/compositor/kite-wayfire/tests/film
+jobs:
+  films:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/image.tar.zst
+          key: motion-image-${{ runner.arch }}-${{ hashFiles('kiteos/src/compositor/kite-wayfire/tests/film/Dockerfile') }}
+      - name: Image
+        run: |
+          if [ -s /tmp/image.tar.zst ]; then zstd -dc /tmp/image.tar.zst | docker load
+          else docker build -q -t kite-motion-ci $FILM && docker save kite-motion-ci | zstd -T0 -3 > /tmp/image.tar.zst; fi
+      - name: Graphics node (a screen in software, drawn by llvmpipe)
+        run: sudo modprobe vkms; sudo chmod a+rw /dev/dri/*; ls -l /dev/dri
+      - name: Films
+        run: |
+          node=$(ls /dev/dri/card* | head -n1)
+          docker run --rm --shm-size=2g --cap-add SYS_PTRACE $(printf -- '--device %s ' /dev/dri/*) \
+            -e WLR_RENDER_DRM_DEVICE=$node -v "$PWD:/repo:ro" -v "$PWD/out:/out" kite-motion-ci \
+            /repo/$FILM/run.sh /out ${{ inputs.only }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: films, path: out, retention-days: 7, if-no-files-found: ignore}

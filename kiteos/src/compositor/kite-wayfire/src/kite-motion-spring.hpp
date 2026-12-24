@@ -175,9 +175,16 @@ class frame_clock_t
         if (!running || (refresh_ms <= 0))
         {
             running = true;
-            at = now_ms;
+            at = asked = now_ms;
             return 0;
         }
+
+        if (now_ms == asked)
+        {
+            return 0; // the same moment painted twice (only a test's clock stands still)
+        }
+
+        asked = now_ms;
 
         const double n    = std::max(1.0, std::floor((now_ms - at) / refresh_ms + 0.5));
         const double step = n * refresh_ms;
@@ -191,7 +198,7 @@ class frame_clock_t
     }
 
   private:
-    double at = 0;
+    double at = 0, asked = 0;
     bool running = false;
 };
 

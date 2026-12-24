@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-mobile-motion">
+		<_short>KiteOS phone movement</_short>
+		<_long>Gestures and movement on a phone: Home, Task view, Back, Start and the shades follow the finger, apps open out of their icons. Only for phones.</_long>
+		<category>Effects</category>
+		<option name="reduce_motion" type="bool">
+			<_short>Reduce motion</_short>
+			<_long>Every movement that no finger makes becomes a short fade.</_long>
+			<default>false</default>
+		</option>
+		<option name="bars" type="string">
+			<_short>Bars</_short>
+			<_long>Layer-shell namespaces of the status bar and the gesture bar: over everything that moves, hidden while an app is full screen.</_long>
+			<default>kite-statusbar kite-gesturebar</default>
+		</option>
+		<option name="keyboard" type="string">
+			<_short>On-screen keyboard</_short>
+			<_long>Layer-shell namespace of a keyboard that does not say so itself.</_long>
+			<default>kite-osk</default>
+		</option>
+		<option name="font" type="string">
+			<_short>Font</_short>
+			<default>Inter</default>
+		</option>
+		<option name="nothing_color" type="color">
+			<_short>Colour where nothing is</_short>
+			<_long>Never seen while everything works; a test paints it bright.</_long>
+			<default>#000000FF</default>
+		</option>
+		<option name="bubble_color" type="color">
+			<_short>Back bubble</_short>
+			<default>#FFFFFFFF</default>
+		</option>
+		<option name="bubble_ink" type="color">
+			<_short>Back bubble's arrow</_short>
+			<default>#1B1B1BFF</default>
+		</option>
+	</plugin>
+</wayfire>
