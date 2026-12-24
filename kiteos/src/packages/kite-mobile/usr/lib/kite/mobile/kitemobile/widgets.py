@@ -5,6 +5,9 @@ in KiteOS's own colour names, so light, dark and the accent follow by
 themselves. What takes a touch may be larger than what is drawn: a button's
 transparent border counts as the button.
 """
+import math
+import re
+
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -35,8 +38,8 @@ def icon_image(icon, size=24):
 
 
 class Label(Gtk.Label):
-    """Words that wrap to LINES lines and then end with "…". USE is what they
-    are, and gives size, weight, colour and line height (metrics.WORDS):
+    """Words that wrap to LINES lines and then end with "…"; larger words get
+    as many lines more, so they say as much. USE is what they are, and gives size, weight, colour and line height (metrics.WORDS):
     "title", "number", "head", "body", "value", "tab", "second", "section",
     "hint"."""
 
@@ -46,9 +49,25 @@ class Label(Gtk.Label):
         if lines > 1:
             self.set_line_wrap(True)
             self.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-            self.set_lines(lines)
+            self.set_lines(math.ceil(lines * max(1.0, text_scale())))
         add_class(self, "km-t-" + use, *classes)
         self.set_attributes(line_height(use))
+        if lines > 1:
+            self.connect("notify::label", _keep_together, use)
+            _keep_together(self, None, use)
+
+
+def _keep_together(label, _what, use):
+    """"Wi-Fi" is one word: no line ends after its hyphen."""
+    text, attrs = label.get_text(), None
+    for found in re.finditer("Wi-Fi", text):
+        attrs = attrs or line_height(use).copy()
+        whole = Pango.attr_allow_breaks_new(False)
+        whole.start_index, whole.end_index = (len(text[:i].encode()) for i in found.span())
+        attrs.insert(whole)
+    if attrs is not None or getattr(label, "kite_kept", False):
+        label.set_attributes(attrs or line_height(use))
+    label.kite_kept = attrs is not None
 
 
 _lines = {}
@@ -504,7 +523,8 @@ class Row(Gtk.ListBoxRow):
 
 class _Shared(Gtk.Box):
     """Words and a value side by side: the words get what they need up to
-    two thirds, the value the rest, each ends with "…" when it must."""
+    two thirds, the value the rest. A value too long for that goes under the
+    words, so large text and long names need no "…"."""
 
     def __init__(self, words, value):
         super().__init__(spacing=metrics.GAP)
@@ -512,9 +532,24 @@ class _Shared(Gtk.Box):
         self.pack_start(words, True, True, 0)
         self.pack_end(value, False, False, 0)
 
+    def _under(self, room):
+        want, value = self.words.get_preferred_width()[1], self.value.get_preferred_width()[1]
+        return self.value.get_visible() and want + value > room and value > room * 0.4
+
     def do_size_allocate(self, allocation):
         Gtk.Box.do_size_allocate(self, allocation)
         gap = self.get_spacing()
+        under = self._under(allocation.width - gap)
+        if self.value.get_xalign() != (0.0 if under else 1.0):
+            self.value.set_xalign(0.0 if under else 1.0)
+        if under:
+            high = self.value.get_preferred_height()[1]
+            a, b = Gdk.Rectangle(), Gdk.Rectangle()
+            a.x, a.y, a.width, a.height = allocation.x, allocation.y, allocation.width, max(1, allocation.height - high)
+            b.x, b.y, b.width, b.height = allocation.x, allocation.y + allocation.height - high, allocation.width, high
+            self.words.size_allocate(a)
+            self.value.size_allocate(b)
+            return
         want, value = self.words.get_preferred_width()[1], self.value.get_preferred_width()[1]
         room = allocation.width - gap
         if want + value > room:
@@ -530,6 +565,9 @@ class _Shared(Gtk.Box):
     def do_get_preferred_height_for_width(self, width):
         # as allocated: the words may have to wrap in what the value leaves
         gap = self.get_spacing()
+        if self._under(width - gap):
+            a, b = self.words.get_preferred_height_for_width(max(1, width)), self.value.get_preferred_height()
+            return a[0] + b[0], a[1] + b[1]
         want, value = self.words.get_preferred_width()[1], self.value.get_preferred_width()[1]
         room = width - gap
         words = max(min(want, int(room * 0.6)), room - value) if want + value > room else room - value
@@ -610,8 +648,9 @@ class Card(_DesktopCard):
     def __init__(self, *rows):
         super().__init__()
         add_class(self, "km-card")
-        self.lead = 0
+        self.lead, self.ends = 0, (None, None)
         self.connect("add", self._came)
+        self.connect("size-allocate", self._round)
         self.set_header_func(self._line)
         for row in rows:
             self.add_row(row)
@@ -628,6 +667,20 @@ class Card(_DesktopCard):
             self.invalidate_headers()
         else:
             row.set_lead(self.lead)
+
+    def _round(self, *_):
+        """The first and the last row in sight are round as the card is. (The style sheet's
+        :last-child does not find it: the lines between the rows count as children too.)"""
+        rows = [r for r in self.get_children() if r.get_visible() and r.get_child_visible()]
+        ends = (rows[0], rows[-1]) if rows else (None, None)
+        if ends != self.ends:
+            for row, name in zip(self.ends, ("km-first", "km-last")):
+                if row is not None:
+                    row.get_style_context().remove_class(name)
+            for row, name in zip(ends, ("km-first", "km-last")):
+                if row is not None:
+                    row.get_style_context().add_class(name)
+            self.ends = ends
 
     def _line(self, row, before):
         line = row.get_header()

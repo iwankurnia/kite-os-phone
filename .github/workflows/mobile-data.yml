@@ -1,0 +1,17 @@
+name: Mobile data by app
+# The firewall's rule for apps that wait for Wi-Fi, with a real kernel, real control
+# groups and real connections (tests/mobile/mobile-data.sh).
+on:
+  push:
+    paths: ['kiteos/src/packages/kite-firewall/**', 'tests/mobile/mobile-data.sh', '.github/workflows/mobile-data.yml']
+  workflow_dispatch:
+concurrency: {group: "mobile-data-${{ github.ref }}", cancel-in-progress: true}
+permissions: {contents: read}
+jobs:
+  rule:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y -q nftables >/dev/null
+      - run: sudo tests/mobile/mobile-data.sh

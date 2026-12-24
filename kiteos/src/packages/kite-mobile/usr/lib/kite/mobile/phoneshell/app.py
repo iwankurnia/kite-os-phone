@@ -229,7 +229,7 @@ class Shell(Gtk.Application):
                 pass                                    # no such service
             self.volume.key(by)
         self.get_dbus_connection().call(
-            "org.kiteos.Phone1", "/org/kiteos/Phone1", "org.kiteos.Phone1", "Key", GLib.Variant("(s)", (name,)),
+            "org.kiteos.Calls1", "/org/kiteos/Calls1", "org.kiteos.Calls1", "Key", GLib.Variant("(s)", (name,)),
             GLib.VariantType("(b)"), Gio.DBusCallFlags.NO_AUTO_START, 400, None, answered)
 
     def do_activate(self):

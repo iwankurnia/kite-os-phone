@@ -10,3 +10,4 @@
 *.bin
 *.cnt
 efs*
+__pycache__/

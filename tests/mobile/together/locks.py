@@ -169,7 +169,7 @@ def first_start(out, check):
     greetd = Greetd(path)
     greetd.start()
     s.env.update(KITE_SETUP_NMCLI=nmcli, GREETD_SOCK=path, KITE_SETUP_STATE=s.home + "/state.json", KITE_SETUP_HELPER="python3 " + helper)
-    app = inside.App(s, "/usr/lib/kite/setup/kite-setup")
+    app = inside.App(s, "/usr/lib/kite/setup/kite-setup", {})
     number = [0]
 
     def go(line, wait=.7):

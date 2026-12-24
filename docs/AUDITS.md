@@ -34,6 +34,7 @@ Reading and tests in the cloud cannot replace the phone: "clean" here means read
 | 25 Dec 2026 | Phone's shell, lock, first start | track's own, first: every screen against PHONE-UX.md, looked at in light, dark, 160 %, 360 x 640 and on its side | corners under 64, words cut off at 160 %, SIM steps too tall, laptop dialogs too wide, everything on its side wrong, a phone's screens lit for 5 minutes | fixed |
 | 25 Dec 2026 | The same | track's own, second: crashes, races, waste, nothing there | half-second timer left by GTK's scroll bars; six-digit PINs would have been allowed on laptops; no list of compositor plug-ins for phones (no shell would have started); an app updated while in a folder lost its place; flash written 50 times a second while a volume is dragged; frosted wallpaper dark at the foot | fixed; tests for each but the flash writes |
 | | Kernel: video codec, cameras, GNSS, ABOX, all that is new since | independent, third | | to do, after `wip/sensors` |
+| 25 Dec 2026 | Settings, App Centre, Task Manager, Firewall, Drivers | track's own, two | pages that broke or hung when opened, controls that promised what a phone cannot do, words cut off at 160 % | fixed, `MOBILE-SYSTEM.md`; an independent round is still to do |
 
 ## Open, with the reason
 - Samsung's radio firmware gets no more updates: faults in it cannot be mended here.

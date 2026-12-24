@@ -16,6 +16,8 @@ gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
 python3 -m compileall -q /usr/lib/kite/ui /usr/lib/kite/mobile /usr/lib/kite/apps /usr/lib/kite/shell || true
 chmod 755 /home/kite
 mkdir -p /run/kite /var/lib/kite          # a KiteOS has them; what waits for a missing folder looks every 4 s
+usermod -c 'Alex Morgan' kite          # a made-up person
+echo v2026.12.16 > /var/lib/kite/release
 program=inside.py
 if [ "${1:-}" = --together ]; then echo kite:204118 | chpasswd; echo "kite 6" > /var/lib/kite/pins; fi
 case ${1:-} in --together) program=together/together.py; shift ;; --perf) program=perf.py; shift ;; --touch) program=behave.py; shift ;; esac
