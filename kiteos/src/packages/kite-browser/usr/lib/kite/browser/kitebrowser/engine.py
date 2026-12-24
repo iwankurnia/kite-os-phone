@@ -29,11 +29,12 @@ DESKTOP_WIDTH = 1000
 WORLD = "kite"
 BLOCKED_KEPT = 300                                  # addresses of blocked things kept for the Shields sheet
 
-# Switched off for everybody: they tell pages more about the phone than pages need. Names of WebKit's own
-# feature list; one that a later version drops is skipped.
-QUIET = ("BeaconAPIEnabled", "HyperlinkAuditingEnabled", "GamepadsEnabled", "WebXREnabled", "WebGPUEnabled",
-         "SpeechRecognitionEnabled", "WebRTCSocketsProxyingEnabled", "IdleDetectionEnabled")
-QUIET_SETTINGS = {"enable-hyperlink-auditing": False}
+# Switched off for everybody: what tells pages more about the phone than they need, measures clicks for
+# advertisers, or fetches pages nobody has opened. Names of WebKit's own feature list (2.54); one that a
+# later version drops is skipped, and the test in CI says so.
+QUIET = ("Gamepads", "PrivateClickMeasurement", "SpeechSynthesisAPI", "SpeculationRulesPrefetch", "WebGLTimerQueries",
+         "EnumeratingVisibleNetworkInterfaces", "GenericCueAPI", "SKAttribution")
+LOUD = ("GlobalPrivacyControl",)                    # and on: navigator.globalPrivacyControl
 
 
 def site_of(url_or_host):
@@ -122,10 +123,11 @@ class Engine:
         size = self.store.get("text size", 100) if self.store else 100
         s.set_default_font_size(round(16 * size / 100))
         features = s.get_all_features()
-        for name in QUIET:
-            feature = features.find(name)
-            if feature is not None:
-                s.set_feature_enabled(feature, False)
+        for names, on in ((QUIET, False), (LOUD, True)):
+            for name in names:
+                feature = features.find(name)
+                if feature is not None:
+                    s.set_feature_enabled(feature, on)
         return s
 
     # --- memory ---------------------------------------------------------------------
@@ -230,6 +232,7 @@ class Tab:
         self.dialogs = 0
         self.typed = url                                    # shown until the page answers, only for what a person typed
         self.http_ok = set()                                # hosts allowed without encryption, for this run
+        self.opener = None                                  # the tab that opened it: Back goes there, and it may close itself
         engine.tabs.append(self)
 
     # --- loading and letting go -----------------------------------------------------------

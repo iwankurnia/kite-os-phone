@@ -1,0 +1,30 @@
+/* The browser's own parts, in the kit's colours (mobile.css). Sizes of words in pt. */
+.kb-status { background-color: @kite_page; }
+.kb-foot { background-color: @kite_page; border-top: 1px solid @km_line; }
+.kb-bar { min-height: 56px; padding: 0 0 0 8px; }
+.kb-pill { background-color: @kite_fill_hover; border-radius: 24px; margin: 4px 0; }
+.km-window button.kb-where { min-height: 48px; padding: 0 2px; border: none; box-shadow: none; background: transparent; border-radius: 12px; }
+.km-window button.kb-where label { font-size: 11.25pt; font-weight: 500; }
+.km-window .kb-shield-up { color: @km_accent_words; }
+.kb-count { min-width: 20px; min-height: 20px; border: 2px solid @theme_fg_color; border-radius: 7px; font-size: 9pt; font-weight: 700; }
+.kb-count.kb-private { background-color: @theme_fg_color; color: @kite_page; }
+.km-window button.kb-strip { min-height: 20px; padding: 0; border: none; box-shadow: none; border-radius: 0; background: transparent; }
+.km-window .kb-strip-words { font-size: 9pt; color: @km_second; }
+.kb-found { font-size: 9.75pt; color: @km_second; }
+.kb-progress trough, .kb-progress progress { min-height: 3px; border: none; border-radius: 0; background-image: none; }
+.kb-progress trough { background-color: transparent; }
+.kb-progress progress { background-color: @kite_accent; }
+.kb-own { background-color: @kite_page; }
+.kb-start { padding: 16px 16px 24px 16px; }
+.km-window button.kb-site { padding: 8px 0; min-height: 80px; border: none; box-shadow: none; background: transparent; border-radius: 16px; }
+.km-window button.kb-site:active, .km-window button.kb-where:active, .km-window button.kb-quick:active { background-color: @km_press; }
+.km-window .kb-site-name { font-size: 9pt; }
+.kb-site-icon { background-color: @kite_surface; border-radius: 24px; box-shadow: inset 0 0 0 1px @kite_line; }
+.kb-card { background-color: @kite_surface; border-radius: 12px; border: 2px solid @km_line; }
+.kb-card.kb-front { border-color: @kite_accent; }
+.km-window .kb-card-name { font-size: 9.75pt; font-weight: 600; }
+.km-window button.kb-card-open { padding: 0; min-height: 48px; border: none; box-shadow: none; border-radius: 0 0 10px 10px; background-color: @kite_fill; }
+.km-window button.kb-quick { min-height: 64px; min-width: 48px; padding: 4px 0; border: none; box-shadow: none; background: transparent; border-radius: 12px; }
+.km-window .kb-quick-words { font-size: 9pt; }
+.km-window button.kb-quick:disabled { opacity: 0.45; }
+button.kb-colour { min-width: 56px; min-height: 56px; padding: 0; border-radius: 28px; border: 1px solid @kite_line; }

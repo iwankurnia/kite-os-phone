@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Scripts and plain tests
         run: |
-          shellcheck kiteos/src/scripts/build-browser.sh
+          shellcheck kiteos/src/scripts/build-browser.sh tests/browser/screens.sh
           python3 tests/browser/test_address.py
           node --check kiteos/src/packages/kite-browser/usr/share/kite/browser/page.js
       - name: Machine
@@ -27,7 +27,7 @@ jobs:
           cp kiteos/src/live/config/hooks/normal/0600-kite-layout-themes.hook.chroot tests/mobile/themes.hook
           docker build -q -t kite-mobile-ci tests/mobile && docker build -q -t browser tests/browser
           mkdir -p out && chmod 777 out
-          echo 'docker run --rm --privileged --shm-size=1g -v /dev/dri:/dev/dri -v "$PWD:/repo" -v "$PWD/out:/out" -w /repo browser "$@"' > run; chmod +x run
+          echo 'docker run --rm --privileged -e KITE_BROWSER_SOFTWARE -e WLR_RENDER_DRM_DEVICE --shm-size=1g -v /dev/dri:/dev/dri -v "$PWD:/repo" -v "$PWD/out:/out" -w /repo browser "$@"' > run; chmod +x run
       - uses: actions/cache@v4
         with:
           path: kiteos/src/browser/filters/target
@@ -38,7 +38,13 @@ jobs:
           bash run kiteos/src/scripts/build-browser.sh
           sudo chown -R "$USER" kiteos/src/browser
       - name: Engine
-        run: timeout 1700 bash run python3 tests/browser/engine_test.py /out
+        run: KITE_BROWSER_SOFTWARE=1 timeout 1700 bash run python3 tests/browser/engine_test.py /out
+      - name: Pictures of every screen
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p out/screens && chmod 777 out/screens
+          sudo chmod a+rw /dev/dri/*
+          KITE_BROWSER_SOFTWARE=1 WLR_RENDER_DRM_DEVICE=$(ls /dev/dri/card* | head -n1) bash run bash tests/browser/screens.sh /out/screens
       - name: Fields and the on-screen keyboard
         if: always()
         run: for engine in webkit; do bash run python3 -u tests/browser/ime.py $engine /out || true; done

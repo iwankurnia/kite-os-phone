@@ -1,0 +1,12 @@
+#!/usr/bin/python3 -I
+"""KiteOS's browser (see /usr/lib/kite/browser)."""
+import os
+import sys
+
+# Isolated (-I): nothing from the folder it is started in or from PYTHONPATH is
+# ever loaded into the program that holds the sign-ins.
+for folder in ("/usr/lib/kite/ui", "/usr/lib/kite/mobile", os.environ.get("KITE_BROWSER_LIB", "/usr/lib/kite/browser")):
+    sys.path.insert(0, folder)
+from kitebrowser.app import main  # noqa: E402
+
+sys.exit(main())

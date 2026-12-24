@@ -1,0 +1,402 @@
+"""The program: one process for all tabs and web apps, what is kept between
+starts, and the ways in (a link from another app, Start, a web app)."""
+import argparse
+import ctypes
+import os
+import sys
+import time
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("WebKit2", "4.1")
+import kitemobile as km  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
+
+from . import SHARE, address, downloads, engine, filters, pages, store, ui, webapps  # noqa: E402
+
+APP_ID = "org.kiteos.Browser"
+SAVE_AFTER = 5
+
+
+class App(km.Application):
+    def __init__(self):
+        super().__init__(APP_ID, None, name=APP_ID, css=os.path.join(SHARE, "browser.css"), flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.engine = self.browse = None
+        self.tabs = []                  # the browser's own, in their order; web apps have their own window
+        self.webapps = {}
+        self.downloads = downloads.Downloads(self._downloads_changed, self._download_done, self._download_started)
+        self.downloads_page = None
+        self._saving = self._blocked = 0
+        self._awake = None
+
+    # --- start --------------------------------------------------------------------------------
+    def _ready(self):
+        if self.engine is not None:
+            return
+        data = os.path.join(GLib.get_user_data_dir(), "kite-browser")
+        cache = os.path.join(GLib.get_user_cache_dir(), "kite-browser")
+        self.store = store.Store(data)
+        self.filters = filters.Filters(os.path.join(cache, "filters"), self.store)
+        self.engine = engine.Engine(self.store, os.path.join(data, "sites"), cache, self.filters)
+        self.engine.on_download = lambda d, private: self.downloads.add(d, private)
+        self.filters.on_change = self._filters_changed
+        self.filters.start()
+        GLib.timeout_add_seconds(20, self._later)
+
+    def _later(self):
+        """Once per start, when the first page is there: nothing else of ours runs by the clock."""
+        self.store.tidy()
+        self.filters.update()
+        return False
+
+    def _filters_changed(self):
+        for tab in self.engine.tabs:
+            tab._apply_filters(tab.url)
+
+    def do_command_line(self, line):
+        parser = argparse.ArgumentParser(prog="kite-browser", description="KiteOS's browser")
+        parser.add_argument("--private", action="store_true", help="open in a private tab")
+        parser.add_argument("--app", metavar="ID", help="open an installed web app")
+        parser.add_argument("--remove-app", metavar="ID", help="take an installed web app out of Start")
+        parser.add_argument("--new-tab", action="store_true", help="open a new tab")
+        parser.add_argument("address", nargs="*", help="web addresses or words to search for")
+        try:
+            args = parser.parse_args(line.get_arguments()[1:])
+        except SystemExit as stop:
+            return int(stop.code or 0)
+        if args.remove_app:
+            return 0 if webapps.remove(args.remove_app) else 1
+        if args.app and self._open_app(args.app):
+            return 0
+        self.activate()
+        for text in args.address:
+            url = self._from_outside(text, line)
+            if url:
+                self.new_tab(url, args.private)
+        if (args.new_tab or args.private) and not args.address:
+            self.new_tab("", args.private)
+        return 0
+
+    def _from_outside(self, text, line):
+        """An address another program hands over. Files of this phone open when a person gave them
+        (Files, a terminal); a web page has no way to call this program."""
+        parts = address.split(text)
+        if parts and parts.scheme in ("http", "https"):
+            return address.cleaned(text)
+        found = line.create_file_for_arg(text)
+        path = found.get_path()
+        if path and os.path.isfile(path) and path.lower().endswith((".html", ".htm", ".xhtml", ".svg", ".mhtml")):
+            return found.get_uri()
+        return address.from_typed(text, self.search_address())
+
+    def do_activate(self):
+        self._ready()
+        if self.window is None:
+            self.make = self._window
+        super().do_activate()
+
+    def _window(self, _app):
+        window = km.PhoneWindow(application=self, title="Browser")
+        self.browse = ui.Browse(self, window)
+        self.window = window
+        window.connect("window-state-event", self._state)
+        window.connect("destroy", self._ended)
+        front = None
+        for url, title, state, left, seen, was_front in (self.store.tabs() if self.store.get("keep tabs", True) else []):
+            tab = engine.Tab(self.engine, url, title=title, state=state, left=left)
+            tab.opener, tab.seen = None, time.monotonic() - max(0, time.time() - (seen or 0))
+            self.tabs.append(tab)
+            if was_front:
+                front = tab
+        if not self.tabs:
+            self.tabs.append(self._tab(""))
+        self.browse.tab = front or self.tabs[-1]            # (the page asks for it while it is put in place)
+        first, self.browse.tab = self.browse.tab, None
+        self.browse.show(first)
+        window.push(self.browse)
+        return window
+
+    def _state(self, _window, event):
+        """Off screen: every page rests. (KiteOS stops the whole program a little later.)"""
+        away = Gdk.WindowState.ICONIFIED | Gdk.WindowState.WITHDRAWN
+        if event.changed_mask & away:
+            hidden = bool(event.new_window_state & away)
+            if hidden:
+                self.save()
+            self.engine.set_hidden(hidden and not any(w.is_active() for w in self.webapps.values()))
+        return False
+
+    def _ended(self, *_):
+        self.save()
+        for tab in list(self.tabs):
+            tab.close()
+        self.tabs, self.browse = [], None
+
+    # --- tabs -----------------------------------------------------------------------------------
+    def _tab(self, url, private=False, opener=None):
+        tab = engine.Tab(self.engine, url, private=private)
+        tab.opener = opener
+        return tab
+
+    def count(self, private):
+        return sum(t.private == private for t in self.tabs)
+
+    def new_tab(self, url="", private=False, opener=None, related=False, front=True):
+        """RELATED: a page's own new window (it gets its view from the page that opened it)."""
+        if self.browse is None:
+            self.activate()
+        tab = self._tab(address.cleaned(url) if url and not related else url, private, opener)
+        at = self.tabs.index(opener) + 1 if opener in self.tabs else len(self.tabs)
+        self.tabs.insert(at, tab)
+        if not front:
+            tab.on = lambda *args: None
+            tab.show()                              # it loads, then rests like every tab out of sight
+            tab.hide()
+            self.browse.window_.snack("Opened in a new tab", action="Show", on_action=lambda: self.show_tab(tab))
+        elif related:
+            GLib.idle_add(lambda: tab in self.tabs and self.browse.show(tab) and False)
+        else:
+            self.browse.show(tab)
+            if not url:
+                GLib.idle_add(lambda: self.browse.tab is tab and not tab.url and self.browse.type_address("") and False)
+        self.browse.refresh()
+        self.save_soon()
+        return tab
+
+    def show_tab(self, tab):
+        if tab in self.tabs:
+            self.browse.window_.pop(self.browse)
+            self.browse.show(tab)
+
+    def close_tab(self, tab, stay=False):
+        """Returns what opens it again (not for private tabs). STAY: the page of all tabs is in front."""
+        if tab not in self.tabs:
+            if tab in self.engine.tabs:             # a web app's
+                tab.close()
+            return None
+        at, opener = self.tabs.index(tab), tab.opener
+        kept = None if tab.private or not tab.url else (tab.url, tab.title, tab.session_state(), tab.left, tab.picture)
+        front = self.browse.tab is tab
+        self.tabs.remove(tab)
+        for other in self.tabs:
+            if other.opener is tab:
+                other.opener = None
+        site = tab.site
+        tab.close()
+        if site and not tab.private and self.store.site(site, "forget", False) and not any(t.site == site for t in self.engine.tabs):
+            self.engine.forget_site(site)
+            for url, _title, _at in self.store.history(site, 1000):
+                if engine.site_of(url) == site:
+                    self.store.forget_history(url=url)
+            kept = None
+        if front:
+            same = [t for t in self.tabs if t.private == tab.private] or [t for t in self.tabs if not t.private]
+            following = opener if opener in self.tabs else max(same, key=lambda t: t.seen) if same else None
+            if following is None:
+                following = self._tab("")
+                self.tabs.append(following)
+            self.browse.tab = None
+            self.browse.show(following)
+        self.browse.refresh()
+        self.save_soon()
+
+        def back():
+            url, title, state, left, picture = kept
+            new = engine.Tab(self.engine, url, title=title, state=state, left=left)
+            new.opener, new.picture = None, picture
+            self.tabs.insert(min(at, len(self.tabs)), new)
+            self.browse.refresh()
+            self.save_soon()
+        return back if kept else None
+
+    # --- keeping ----------------------------------------------------------------------------------
+    def save_soon(self):
+        """Several changes, one write."""
+        if not self._saving:
+            self._saving = GLib.timeout_add_seconds(SAVE_AFTER, self._save_now)
+
+    def _save_now(self):
+        self._saving = 0
+        self.save()
+        return False
+
+    def save(self):
+        if self._saving:
+            GLib.source_remove(self._saving)
+            self._saving = 0
+        if self._blocked:
+            self.store.count_blocked(self._blocked)
+            self._blocked = 0
+        if self.browse is None:
+            return
+        now, clock = time.monotonic(), time.time()
+        forget = self.store.sites_with("forget")
+        self.store.save_tabs([] if not self.store.get("keep tabs", True) else [
+            (t.url, t.title, t.session_state(), t.left, clock - (now - t.seen), t is self.browse.tab)
+            for t in self.tabs if not t.private and t.url and not forget.get(t.site)])
+
+    def count_blocked(self, count):
+        self._blocked += count
+        self.save_soon()
+
+    # --- other screens ------------------------------------------------------------------------------
+    def show_history(self):
+        self.browse.window_.push(pages.History(self.browse))
+
+    def show_bookmarks(self):
+        self.browse.window_.push(pages.Bookmarks(self.browse))
+
+    def show_downloads(self):
+        self.browse.window_.push(pages.Downloads(self.browse))
+
+    def show_settings(self):
+        self.browse.window_.push(pages.Settings(self.browse))
+
+    def search_address(self):
+        return address.SEARCH.get(self.store.get("search", address.DEFAULT_SEARCH), address.SEARCH[address.DEFAULT_SEARCH])
+
+    def text_size_changed(self, percent):
+        for tab in self.engine.tabs:
+            if tab.view is not None:
+                tab.view.get_settings().set_default_font_size(round(16 * percent / 100))
+
+    def icon(self, url, size, done):
+        """The icon of a site that was visited (never asks the network)."""
+        database = self.engine.context.get_favicon_database()
+        if database is None:
+            return
+
+        def found(db, result):
+            try:
+                surface = db.get_favicon_finish(result)
+            except GLib.Error:
+                return
+            if surface is None:
+                return
+            window = self.window.get_window() if self.window else None
+            pixels = size * (window.get_scale_factor() if window else 1)
+            pixbuf = Gdk.pixbuf_get_from_surface(surface, 0, 0, surface.get_width(), surface.get_height())
+            if pixbuf is not None and pixbuf.get_width() >= 16:
+                done(pixbuf.scale_simple(pixels, pixels, GdkPixbuf.InterpType.BILINEAR))
+        database.get_favicon(url, None, found)
+
+    # --- downloads ------------------------------------------------------------------------------------
+    def _download_started(self, item):
+        if self.browse is not None:
+            self.browse.window_.snack("Saving %s" % item.name, action="Show", on_action=self.show_downloads)
+
+    def _downloads_changed(self):
+        if self.downloads_page is not None:
+            self.downloads_page.changed()
+
+    def _download_done(self, item):
+        if self.browse is not None and self.window is not None and self.window.is_active():
+            self.browse.window_.snack("%s is in Downloads" % item.name, action="Show", on_action=self.show_downloads)
+        elif not item.private:
+            note = Gio.Notification.new("Download finished")
+            note.set_body(item.name)
+            self.send_notification("download", note)
+
+    # --- the system -------------------------------------------------------------------------------------
+    def notify(self, tab, notification):
+        """A site's notification, under the site's name; it goes when the site takes it back."""
+        note = Gio.Notification.new(address.safe_text(notification.get_title() or "")[:200])
+        note.set_body("%s\n%s" % (address.safe_text(notification.get_body() or "")[:500], address.shown_host(address.host_of(tab.url))))
+        ident = "site-%d" % notification.get_id()
+        self.send_notification(ident, note)
+        notification.connect("closed", lambda *_: self.withdraw_notification(ident))
+
+    def keep_awake(self, on):
+        """A film that fills the screen keeps it lit; nothing else does."""
+        if self._awake:
+            self.uninhibit(self._awake)
+            self._awake = None
+        if on and self.window is not None:
+            self._awake = self.inhibit(self.window, Gtk.ApplicationInhibitFlags.IDLE, "A video fills the screen")
+
+    def share_with_shell(self, url, title):
+        """KiteOS's own share sheet, when the shell offers one."""
+        bus = self.get_dbus_connection()
+        if bus is None:
+            return False
+        try:
+            bus.call_sync("org.kiteos.Share1", "/org/kiteos/Share1", "org.kiteos.Share1", "ShareText", GLib.Variant("(ss)", (title or "", url)),
+                          None, Gio.DBusCallFlags.NO_AUTO_START, 500, None)
+            return True
+        except GLib.Error:
+            return False
+
+    def is_default(self):
+        info = Gio.AppInfo.get_default_for_uri_scheme("https")
+        return info is not None and info.get_id() == APP_ID + ".desktop"
+
+    def make_default(self):
+        try:
+            info = Gio.DesktopAppInfo.new(APP_ID + ".desktop")
+        except TypeError:                               # not installed
+            return False
+        for kind in ("x-scheme-handler/http", "x-scheme-handler/https", "text/html", "application/xhtml+xml"):
+            info.set_as_default_for_type(kind)
+        return True
+
+    # --- web apps ---------------------------------------------------------------------------------------
+    def install_site(self, browse, tab):
+        name = km.ask_text(browse.window_, "Install as an app", "It opens from Start, in a window of its own.", value=tab.title[:40] or tab.site,
+                           ok="Install")
+        if not name:
+            return
+        over = []
+
+        def made(pixbuf=None):
+            if not over:
+                over.append(True)
+                webapps.install(name, tab.url, tab.site, pixbuf)
+                browse.window_.snack("%s is in Start" % name)
+        GLib.timeout_add(800, lambda: made() and False)
+        self.icon(tab.url, 64, made)
+
+    def _open_app(self, ident):
+        found = webapps.read(ident)
+        if not found:
+            return False
+        self._ready()
+        window = self.webapps.get(ident)
+        if window is None:
+            self.style()
+            window = km.PhoneWindow(application=self, title=found["name"])
+            window.connect("realize", lambda w: _app_id(w, ident))
+            browse = ui.Browse(self, window, web_app=found)
+            tab = self._tab(found["url"])
+            browse.show(tab)
+            window.push(browse)
+            self.webapps[ident] = window
+
+            def ended(*_):
+                self.webapps.pop(ident, None)
+                tab.close()
+            window.connect("destroy", ended)
+        window.present()
+        return True
+
+    def style(self):
+        import kiteui
+        from kitemobile import look
+        kiteui.init()
+        look.load()
+        look.app_css(self.css)
+
+
+def _app_id(window, ident):
+    """Its own name for the compositor, so that Task view and Start know the web app by its icon."""
+    try:
+        gdk = ctypes.CDLL("libgdk-3.so.0")
+        gdk.gdk_wayland_window_set_application_id.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+        gdk.gdk_wayland_window_set_application_id(hash(window.get_window()), ident.encode())
+    except (OSError, AttributeError):
+        pass
+
+
+def main():
+    GLib.set_application_name("Browser")
+    return App().run(sys.argv)

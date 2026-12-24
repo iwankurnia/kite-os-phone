@@ -25,6 +25,10 @@ LIB = os.environ.get("KITE_BROWSER_LIB", REPO + "/kiteos/src/packages/kite-brows
 LOG = "/tmp/requests.jsonl"
 SITES = ["news.test", "www.news.test", "shop.test", "other.test", "form.test", "chat.test"] + ["s%d.test" % n for n in range(50)]
 ADS = ["securepubads.g.doubleclick.net", "pagead2.googlesyndication.com", "www.google-analytics.com", "connect.facebook.net", "l.facebook.com"]
+sys.path.insert(0, HERE)
+import demo  # noqa: E402
+
+SCREENS = ["kitefestival.test", "harbour.test", "weather.test", "recipes.test", "maps.test", "forms.test"]
 PAGE = "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width'><title>%s</title><body>%s"
 
 
@@ -40,11 +44,17 @@ def page(host, path, headers):
         return "", [("Location", "https://other.test/landed?utm_source=mail&keep=1")], 302
     if path.startswith("/file"):
         return "data", [("Content-Disposition", 'attachment; filename="../../.config/autostart/x\u202egnp.desktop"'.encode().decode("latin-1"))], 200
+    if host in SCREENS:
+        if path.startswith("/icon.svg"):
+            return demo.icon(host), [("Content-Type", "image/svg+xml")], 200
+        if path.startswith("/signin"):
+            return "", [("WWW-Authenticate", 'Basic realm="Members"')], 401
+        return demo.page(host, path), [], 200
     body = "<h1>%s</h1>" % host
     if host == "news.test":
         body += ("<script src='https://securepubads.g.doubleclick.net/tag/js/gpt.js'></script>"
                  "<img src='https://pagead2.googlesyndication.com/pagead/x.gif'><script src='https://www.google-analytics.com/analytics.js'></script>"
-                 "<ins class='adsbygoogle' id=ad style='display:block;height:90px'>ad</ins><p id=text>Words</p>"
+                 "<ins class='adsbygoogle' data-ad-client='x' id=ad style='display:block;height:90px'>ad</ins><p id=text>Words</p>"
                  "<iframe src='https://other.test/set-cookie' style='width:50px;height:50px'></iframe>"
                  "<a id=out href='https://other.test/landed?utm_source=x&fbclid=1&keep=1'>out</a>"
                  "<a id=pass href='https://l.facebook.com/l.php?u=https%3A%2F%2Fother.test%2Fpassed%3Fa%3D1&h=x'>pass</a>")
@@ -72,7 +82,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body, more, status = page(host, self.path, self.headers)
         data = body.encode()
         self.send_response(status)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
+        if not any(name == "Content-Type" for name, _ in more):
+            self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         for name, value in more:
             self.send_header(name, value)
@@ -88,7 +99,7 @@ class Server(http.server.ThreadingHTTPServer):
 
 
 def servers():
-    names = SITES + ADS
+    names = SITES + ADS + SCREENS
     with open("/etc/hosts", "a", encoding="ascii") as f:
         # plain.test has no encryption at all: its own address, with only port 80
         f.write("".join("127.0.0.1 %s\n" % n for n in names + ["wrong.test"]) + "127.0.0.2 plain.test\n")
@@ -193,12 +204,12 @@ def inside():
     until(lambda: again.main)
     check("the second start only loads them", len(again.main) == 2 and not again.building, "%.0f ms" % ((time.monotonic() - t0) * 1000))
 
+    memory.total_mb = lambda path=None: 3600                # as on the phone; this machine has more
     e = eng.Engine(remembered, home + "/data", home + "/cache", rules)
     names = [e.settings().get_all_features().get(n) for n in range(e.settings().get_all_features().get_length())]
     with open(os.environ["RESULT"] + "/features.txt", "w", encoding="utf-8") if os.access(os.environ["RESULT"], os.W_OK) else open(os.devnull, "w") as f:
         f.write("\n".join("%s %s %s" % (n.get_identifier(), n.get_default_value(), n.get_name()) for n in names))
     known = {n.get_identifier() for n in names}
-    print("     switched off:", [q for q in eng.QUIET if q in known], "| unknown here:", [q for q in eng.QUIET if q not in known])
 
     window = Gtk.Window()
     stack = Gtk.Stack()
@@ -257,7 +268,11 @@ def inside():
         js(news, "location.href=%s;''" % json.dumps(target))
         spend(0.4)
     check("no way to files or our own pages", news.url == "https://news.test/" and not news.trouble, news.url, news.trouble)
-    check("no pop-up without a tap", js(news, "String(window.open('https://other.test/'))") == "null" and ("popup", "https://other.test/") in events)
+    js(news, "setTimeout(()=>{document.title=String(window.open('https://other.test/'))},2500);''")       # (what we run counts as a tap for 1 s)
+    spend(3)
+    check("no pop-up without a tap", js(news, "document.title") == "null" and ("popup", "https://other.test/") in events, js(news, "document.title"), events[-5:])
+    check("the unknown names of features", all(q in known for q in eng.QUIET + eng.LOUD), [q for q in eng.QUIET + eng.LOUD if q not in known])
+    check("the page is told not to be sold", js(news, "String(navigator.globalPrivacyControl)") == "true", js(news, "String(navigator.globalPrivacyControl)"))
 
     # --- cookies of others
     until(lambda: requests("other.test", "/set-cookie"))
@@ -280,9 +295,17 @@ def inside():
 
     # --- addresses
     show(news)
+    events.clear()
+    js(news, "let p=document.createElement('a');p.href='https://other.test/plain';document.body.append(p);p.click();''")
+    until(lambda: news.url.startswith("https://other.test"), 5)
+    check("a link goes where it says", news.url == "https://other.test/plain", news.url, events[-12:], news.trouble)
+    news.back()
+    until(lambda: news.url == "https://news.test/", 5)
+    loaded(news)
+    events.clear()
     js(news, "document.getElementById('out').click();''")
     until(lambda: news.url.startswith("https://other.test"))
-    check("a link loses what follows people", news.url == "https://other.test/landed?keep=1", news.url)
+    check("a link loses what follows people", news.url == "https://other.test/landed?keep=1", news.url, events[-12:], news.trouble, requests("other.test")[-1])
     news.back()
     until(lambda: news.url == "https://news.test/")
     loaded(news)

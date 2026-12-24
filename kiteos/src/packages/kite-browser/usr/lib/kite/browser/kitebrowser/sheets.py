@@ -1,0 +1,404 @@
+"""What comes up from the foot: the menu, Shields, and a page's questions.
+
+A question always names the site that asks, in our own words, and "no" is as
+easy as "yes": closing a sheet in any way is a no.
+"""
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("WebKit2", "4.1")
+import kitemobile as km  # noqa: E402
+import kiteui  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2  # noqa: E402
+
+from . import address, engine, filters  # noqa: E402
+
+add_class = kiteui.add_class
+
+
+def _host(tab):
+    return address.shown_host(address.host_of(tab.url)) or "This page"
+
+
+def _ask(window, title, text, yes, no, answer, extra=None, danger=False):
+    """Yes or no; ANSWER(bool, extra's state) exactly once."""
+    over = []
+
+    def end(value):
+        if not over:
+            over.append(True)
+            answer(value)
+    sheet = km.Sheet(window, title, text=text, close_button=False, on_closed=lambda _why: end(False))
+    if extra is not None:
+        sheet.add(extra)
+    row = Gtk.Box(spacing=12, homogeneous=True)
+
+    def press(value):
+        end(value)
+        sheet.close()
+    row.pack_start(km.BigButton(no, lambda: press(False), kind="plain"), True, True, 0)
+    row.pack_start(km.BigButton(yes, lambda: press(True), kind="danger" if danger else "main"), True, True, 0)
+    sheet.set_foot(row)
+    return sheet.open()
+
+
+# --- the menu -----------------------------------------------------------------------------
+def menu(browse):
+    tab, app, window = browse.tab, browse.app, browse.window_
+    page = tab.view is not None and not tab.trouble
+    sheet = km.Sheet(window, tab.title or "Browser")
+    quick = Gtk.Box(homogeneous=True)
+    marked = app.store.is_bookmarked(tab.url) if tab.url else False
+
+    def button(icon, words, act, on=True):
+        b = add_class(Gtk.Button(), "kb-quick")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box.pack_start(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR), False, False, 0)
+        box.pack_start(km.Label(words, "kb-quick-words", xalign=0.5), False, False, 0)
+        b.add(box)
+        b.set_sensitive(on)
+        km.set_name(b, words)
+
+        def press(*_):
+            sheet.close()
+            GLib.idle_add(lambda: act() and False)
+        b.connect("clicked", press)
+        quick.pack_start(b, True, True, 0)
+
+    def mark():
+        if marked:
+            app.store.unbookmark(tab.url)
+            window.snack("Bookmark removed", undo=lambda: app.store.bookmark(tab.url, tab.title))
+        else:
+            app.store.bookmark(tab.url, tab.title)
+            window.snack("Bookmarked", action="Show", on_action=app.show_bookmarks)
+    button("go-next-symbolic", "Forward", tab.forward, bool(page and tab.view.can_go_forward()))
+    button("starred-symbolic" if marked else "non-starred-symbolic", "Bookmarked" if marked else "Bookmark", mark,
+           bool(tab.url) and not tab.private or marked)
+    button("emblem-shared-symbolic", "Share", lambda: share(browse, tab.url, tab.title), bool(tab.url))
+    button("document-save-symbolic", "Downloads", app.show_downloads)
+    sheet.add(quick)
+
+    def row(icon, words, act, on=True, second=None, value=None):
+        def go():
+            sheet.close()
+            GLib.idle_add(lambda: act() and False)
+        r = km.Row(words, second, icon=icon, on_activate=go, chevron=False, value=value)
+        r.set_sensitive(on)
+        return r
+    sheet.add(km.Card(row("tab-new-symbolic", "New tab", lambda: app.new_tab("")),
+                      row("private-browsing-symbolic", "New private tab", lambda: app.new_tab("", private=True))))
+    if page:
+        desktop = km.Switch(tab.desktop)
+        desktop.connect("notify::active", lambda s, _p: (sheet.close(), tab.set_desktop(s.get_active())))
+        zoom = round(100 * app.store.site(tab.site, "zoom", 1.0)) if tab.site else 100
+        sheet.add(km.Card(
+            row("edit-find-symbolic", "Find in page", browse.start_find),
+            row("kite-text-symbolic", "Reader view", browse.read),
+            row("kite-text-size-symbolic", "Zoom", lambda: zoom_sheet(browse), value="%d %%" % zoom),
+            km.Row("Desktop site", icon="computer-symbolic", control=desktop),
+            row("system-software-install-symbolic", "Install as an app", lambda: app.install_site(browse, tab), not tab.private)))
+    sheet.add(km.Card(row("user-bookmarks-symbolic", "Bookmarks", app.show_bookmarks),
+                      row("document-open-recent-symbolic", "History", app.show_history),
+                      row("preferences-system-symbolic", "Settings", app.show_settings)))
+    sheet.open()
+
+
+def zoom_sheet(browse):
+    tab = browse.tab
+    sheet = km.Sheet(browse.window_, "Zoom on %s" % _host(tab))
+    now = round(100 * browse.app.store.site(tab.site, "zoom", 1.0))
+    row = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
+    words = km.Label("%d %%" % now, "km-state-title", xalign=0.5)
+    words.set_size_request(96, -1)
+    state = [now]
+    steps = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300]
+
+    def change(direction):
+        near = [s for s in steps if (s > state[0] if direction > 0 else s < state[0])]
+        if near:
+            state[0] = near[0] if direction > 0 else near[-1]
+            words.set_text("%d %%" % state[0])
+            tab.set_zoom(state[0] / 100)
+    row.pack_start(km.IconButton("zoom-out-symbolic", "Smaller", lambda: change(-1), size=24), False, False, 0)
+    row.pack_start(words, False, False, 0)
+    row.pack_start(km.IconButton("zoom-in-symbolic", "Larger", lambda: change(1), size=24), False, False, 0)
+    sheet.add(row)
+    sheet.open()
+
+
+# --- Shields ----------------------------------------------------------------------------------
+def shields(browse):
+    tab, app = browse.tab, browse.app
+    host, site = _host(tab), tab.site
+    sheet = km.Sheet(browse.window_, address.shown_host(site) or host)
+    if tab.shields:
+        text = "%d ads, trackers and other things blocked on this page" % tab.blocked_count if tab.blocked_count else "Nothing to block on this page so far"
+    else:
+        text = "Ads and trackers are let through on this site"
+    sheet.add(km.Label(text, "km-sheet-text", lines=3))
+    up = km.Switch(tab.shields)
+    up.connect("notify::active", lambda s, _p: (sheet.close(), tab.set_shields(s.get_active())))
+    connection = {True: ("channel-secure-symbolic", "The connection is secure", "Nobody in between can read or change what you see"),
+                  False: ("channel-insecure-symbolic", "The connection is not secure", "Others on this network could read or change this page"),
+                  None: ("network-wired-symbolic", "On your own network", None)}[tab.secure]
+    card = km.Card(km.Row("Shields", "Block ads, trackers and what follows you", icon="security-high-symbolic", control=up),
+                   km.Row(connection[1], connection[2], icon=connection[0]))
+    if tab.blocked:
+        card.add_row(km.Row("What was blocked", icon="view-list-symbolic", value=str(tab.blocked_count),
+                            on_activate=lambda: (sheet.close(), GLib.idle_add(lambda: blocked(browse) and False))))
+    sheet.add(card)
+    if not tab.private:
+        forget = km.Switch(bool(app.store.site(site, "forget", False)))
+        forget.connect("notify::active", lambda s, _p: app.store.set_site(site, "forget", True if s.get_active() else None))
+        rows = [km.Row("Forget this site when I close it", "Cookies, sign-in and everything it has stored", icon="edit-clear-symbolic", control=forget)]
+        for what, words, icon in (("camera", "Camera", "camera-photo-symbolic"), ("microphone", "Microphone", "audio-input-microphone-symbolic"),
+                                  ("place", "Location", "mark-location-symbolic"), ("notifications", "Notifications", "preferences-system-notifications-symbolic")):
+            known = app.store.site(address.host_of(tab.url), what)
+            if known is not None:
+                allowed = km.Switch(known)
+                allowed.connect("notify::active", lambda s, _p, w=what: app.store.set_site(address.host_of(tab.url), w, s.get_active()))
+                rows.append(km.Row(words, "Allowed" if known else "Not allowed", icon=icon, control=allowed))
+        sheet.add(km.Card(*rows))
+    sheet.open()
+
+
+def blocked(browse):
+    counts = {}
+    for url in browse.tab.blocked:
+        name = filters.describe(url)
+        counts[name] = counts.get(name, 0) + 1
+    sheet = km.Sheet(browse.window_, "Blocked on this page")
+    sheet.add(km.Card(*(km.Row(name, value=str(n)) for name, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:60])))
+    sheet.open()
+
+
+# --- a page's questions --------------------------------------------------------------------------
+QUESTIONS = {
+    "place": ("know where you are", "mark-location-symbolic"), "notifications": ("send you notifications", "preferences-system-notifications-symbolic"),
+    "camera": ("use the camera", "camera-photo-symbolic"), "microphone": ("use the microphone", "audio-input-microphone-symbolic"),
+    "camera and microphone": ("use the camera and the microphone", "camera-video-symbolic"), "screen": ("see your screen", "screen-shared-symbolic"),
+    "clipboard": ("read what you have copied", "edit-copy-symbolic"),
+    "other site's data": ("use what another site has stored about you", "security-low-symbolic")}
+
+
+def permission(window, tab, what, answer):
+    words, _icon = QUESTIONS[what]
+    always = None
+    row = None
+    if not tab.private and what not in ("screen", "clipboard", "other site's data"):
+        always = km.Switch(what == "notifications")
+        row = km.Card(km.Row("Remember for this site", control=always))
+    _ask(window, "%s wants to %s" % (_host(tab), words), None, "Allow", "Don't allow",
+         lambda yes: answer(yes, always is not None and always.get_active()), extra=row)
+
+
+def dialog(window, tab, request):
+    """alert(), confirm(), prompt() of a page. Its words stand under a line that says whose they are."""
+    kind, text = request.get_dialog_type(), address.safe_text(request.get_message() or "")[:2000]
+    title = "%s says" % _host(tab)
+    kinds = WebKit2.ScriptDialogType
+
+    if kind == kinds.ALERT:
+        sheet = km.Sheet(window, title, text=text, close_button=False, on_closed=lambda _w: request.close())
+        sheet.set_foot(km.BigButton("OK", sheet.close))
+        sheet.open()
+    elif kind == kinds.PROMPT:
+        field = km.Field("Answer", address.safe_text(request.prompt_get_default_text() or ""))
+
+        def answered(yes):
+            request.prompt_set_text(field.get_text() if yes else None)
+            request.close()
+        _ask(window, title, text, "OK", "Cancel", answered, extra=field)
+    else:
+        leaving = kind == kinds.BEFORE_UNLOAD_CONFIRM
+
+        def chosen(yes):
+            request.confirm_set_confirmed(yes)
+            request.close()
+        _ask(window, "Leave this page?" if leaving else title, "What you have entered may be lost." if leaving else text,
+             "Leave" if leaving else "OK", "Stay" if leaving else "Cancel", chosen)
+
+
+def password(window, tab, request):
+    host = address.shown_host(request.get_host() or "")
+    whole = "%s:%d" % (host, request.get_port()) if request.get_port() not in (0, 80, 443) else host
+    if request.get_scheme() in (WebKit2.AuthenticationScheme.CLIENT_CERTIFICATE_REQUESTED, WebKit2.AuthenticationScheme.CLIENT_CERTIFICATE_PIN_REQUESTED,
+                                WebKit2.AuthenticationScheme.SERVER_TRUST_EVALUATION_REQUESTED):
+        request.cancel()
+        window.snack("%s asks for a certificate, which this browser has none of" % whole)
+        return
+    name, secret = km.Field("Name"), km.Field("Password", purpose="password")
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+    box.pack_start(name, False, False, 0)
+    box.pack_start(secret, False, False, 0)
+    text = "The name or password was not right. " if request.is_retry() else ""
+    if address.host_of(tab.url) != (request.get_host() or "").lower():
+        text += "This is not the site in the address bar. "
+    if tab.url.startswith("http:"):
+        text += "The connection is not secure: others could read the password."
+
+    def answered(yes):
+        if yes:
+            request.authenticate(WebKit2.Credential.new(name.get_text(), secret.get_text(), WebKit2.CredentialPersistence.FOR_SESSION))
+        else:
+            request.cancel()
+    _ask(window, "Sign in to %s" % whole, text or None, "Sign in", "Cancel", answered, extra=box)
+
+
+def options(window, menu):
+    """A <select> of the page as a list."""
+    sheet = km.Sheet(window, "Choose")
+    picked = []
+    card, cards = None, []
+    for n in range(min(menu.get_n_items(), 1000)):
+        item = menu.get_item(n)
+        words = address.safe_text(item.get_label() or "")
+        if item.is_group_label():
+            sheet.add(km.Section(words))
+            card = None
+            continue
+        if card is None:
+            card = km.Card()
+            cards.append(card)
+            sheet.add(card)
+
+        def pick(index=n):
+            picked.append(index)
+            menu.activate_item(index)
+            sheet.close()
+        row = km.Row(words, on_activate=pick, chevron=False)
+        if item.is_selected():
+            add_class(row, "km-chosen")
+        row.set_sensitive(item.is_enabled())
+        card.add_row(row)
+    sheet.on_closed = lambda _why: None if picked else menu.close()
+    sheet.open()
+    return True
+
+
+COLOURS = ("#000000", "#5c6880", "#ffffff", "#c42b1c", "#dc5733", "#ee9127", "#fbc448", "#45bf74", "#128577", "#27b9a4", "#3f97e6", "#2c5cd0",
+           "#5340d2", "#8c49ce", "#e36fa9", "#7a4b2a")
+
+
+def colour(window, request):
+    sheet = km.Sheet(window, "Choose a colour", on_closed=lambda _why: request.finish())
+    grid = Gtk.Grid(column_spacing=12, row_spacing=12, halign=Gtk.Align.CENTER)
+    for n, name in enumerate(COLOURS):
+        button = add_class(Gtk.Button(), "kb-colour")
+        css = Gtk.CssProvider()
+        css.load_from_data(("* { background: %s; }" % name).encode())
+        button.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 20)
+        km.set_name(button, name)
+
+        def pick(_button, value=name):
+            rgba = Gdk.RGBA()
+            rgba.parse(value)
+            request.set_rgba(rgba)
+            sheet.close()
+        button.connect("clicked", pick)
+        grid.attach(button, n % 4, n // 4, 1, 1)
+    sheet.add(grid)
+    sheet.open()
+    return True
+
+
+def files(window, request):
+    """A page wants files: the person picks them, the page gets those and learns no path."""
+    types = request.get_mime_types() or []
+    picker = getattr(km, "FileChooser", None)
+    chooser = None
+    if picker is None:
+        chooser = Gtk.FileChooserNative.new("Choose files" if request.get_select_multiple() else "Choose a file", window,
+                                            Gtk.FileChooserAction.OPEN, "Choose", "Cancel")
+        chooser.set_select_multiple(request.get_select_multiple())
+        if types:
+            chooser.set_filter(request.get_mime_types_filter())
+
+        def answered(c, response):
+            names = c.get_filenames() if response == Gtk.ResponseType.ACCEPT else []
+            request.select_files(names) if names else request.cancel()
+            c.destroy()
+        chooser.connect("response", answered)
+        window.file_chooser = chooser               # (kept: nothing else holds it while it is open)
+        chooser.show()
+        return
+    dialog_ = picker("Choose files" if request.get_select_multiple() else "Choose a file", parent=window, action="open",
+                     multiple=request.get_select_multiple(), mime_types=types)
+    dialog_.open(lambda names: request.select_files(names) if names else request.cancel())
+
+
+def hangs(window, tab):
+    _ask(window, "This page does not answer", "%s has been busy for a while. You can wait, or stop it." % _host(tab), "Stop it", "Wait",
+         lambda yes: yes and tab.view is not None and (tab.view.terminate_web_process(), _stopped(tab)), danger=True)
+
+
+def _stopped(tab):
+    tab.trouble = ("stopped", {"uri": tab.url, "why": "stopped by hand"})
+    tab.on("changed")
+
+
+def sure_certificate(window, tab, host):
+    _ask(window, "Open %s all the same?" % host, "Only do this for a device or site of your own. It counts until the browser is closed.",
+         "Open", "Cancel", lambda yes: yes and tab.accept_insecure(), danger=True)
+
+
+def other_app(window, tab, scheme, uri):
+    app = Gio.AppInfo.get_default_for_uri_scheme(scheme)
+    if app is None:
+        window.snack("No app on this phone opens %s: links" % address.safe_text(scheme)[:20])
+        return
+    _ask(window, "Open %s?" % app.get_name(), "%s wants to open: %s" % (_host(tab), address.safe_text(uri)[:200]), "Open", "Cancel",
+         lambda yes: yes and app.launch_uris([uri], None))
+
+
+# --- a link or picture held -------------------------------------------------------------------------
+def held(browse, tab, facts):
+    app, window = browse.app, browse.window_
+    link = address.cleaned(facts["link"]) if facts["link"] else None
+    picture = facts["image"] or facts["media"]
+    actions = []
+    web = link and link.startswith(("http://", "https://"))
+    if web:
+        actions += [("tab-new-symbolic", "Open in a new tab", lambda: app.new_tab(link, tab.private, opener=tab, front=False)),
+                    ("private-browsing-symbolic", "Open in a private tab", lambda: app.new_tab(link, True)),
+                    ("edit-copy-symbolic", "Copy the link", lambda: copy(window, link)),
+                    ("emblem-shared-symbolic", "Share the link", lambda: share(browse, link, facts["words"] or "")),
+                    ("folder-download-symbolic", "Save what it leads to", lambda: tab.view.download_uri(link))]
+    if picture and picture.startswith(("http://", "https://", "data:", "blob:")):
+        if actions:
+            actions.append(None)
+        words = "picture" if facts["image"] else "film or sound"
+        actions += [("image-x-generic-symbolic", "Open the %s in a new tab" % words, lambda: app.new_tab(picture, tab.private, opener=tab))
+                    if picture.startswith("http") else None,
+                    ("document-save-symbolic", "Save the %s" % words, lambda: tab.view.download_uri(picture))]
+    actions = [a for n, a in enumerate(actions) if a or (n and n < len(actions) - 1 and actions[n - 1])]
+    if actions:
+        title = address.safe_text(facts["words"] or "").strip()[:80] if web else ""
+        _before, site, after = address.shown(link, engine.site_of(link)) if web else ("", "", "")
+        km.ActionSheet(window, title or site or "Picture", actions, text=(_before + site + after)[:160] if web else None).open()
+
+
+def copy(window, text, words="Copied"):
+    clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+    clipboard.set_text(text, -1)
+    clipboard.store()
+    window.snack(words)
+
+
+def share(browse, url, title):
+    """KiteOS's share sheet when the shell has one, else what can be done from here."""
+    url, window = address.cleaned(url), browse.window_
+    if browse.app.share_with_shell(url, title):
+        return
+    from urllib.parse import quote
+    actions = [("edit-copy-symbolic", "Copy the address", lambda: copy(window, url))]
+    for scheme, words, icon, uri in (("mailto", "Send by mail", "mail-unread-symbolic", "mailto:?subject=%s&body=%s" % (quote(title), quote(url))),
+                                     ("sms", "Send as a message", "phone-symbolic", "sms:?body=%s" % quote(url))):
+        app = Gio.AppInfo.get_default_for_uri_scheme(scheme)
+        if app is not None:
+            actions.append((icon, words, lambda a=app, u=uri: a.launch_uris([u], None)))
+    for info in Gio.AppInfo.get_all_for_type("x-scheme-handler/https"):
+        if info.get_id() and not info.get_id().startswith("org.kiteos.Browser"):
+            actions.append(("web-browser-symbolic", "Open in %s" % info.get_name(), lambda i=info: i.launch_uris([url], None)))
+    km.ActionSheet(window, "Share", actions, text=address.safe_text(url)[:160]).open()
