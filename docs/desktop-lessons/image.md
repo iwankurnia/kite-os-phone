@@ -22,7 +22,7 @@ and `gh api`; nothing was changed on it. kite-os read at v2026.12.16.
   With only its own (`MODULES=dep`) starting is quicker, and so is every update that makes the image again.
 - **Evidence:** the size is measured (243 modules; amdgpu, nouveau, mellanox on an Intel laptop), as is the boot
   loader's 7.3 s, of which `GRUB_TIMEOUT` is 1 s. How much of the rest is this file is **not** measured. The phone's
-  image, with only a file system check and a rescue shell in it, is about 1.5 MB.
+  image, with only a file system check and a rescue shell in it, has 1.9 MB.
 - **In kite-os today:** Debian's default `MODULES=most`; kite-system only adds `i915`
   (`usr/share/initramfs-tools/modules.d/kite.conf`), and `kite-drivers` trims firmware packages, not this.
 - **Change:** kite-system, medium: `dep` for the newest kernel once a start has succeeded, and a second image with

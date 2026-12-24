@@ -43,7 +43,7 @@ class VM:
                 "-device", "virtio-blk-pci,drive=disk",
                 "-device", "virtio-gpu-pci,xres=%d,yres=%d" % (WIDTH, HEIGHT),
                 "-device", "virtio-multitouch-pci", "-device", "qemu-xhci,id=usb",
-                "-netdev", "user,id=net", "-device", "virtio-net-pci,netdev=net",
+                "-netdev", "user,id=net", "-device", "virtio-net-pci,netdev=net,romfile=",
                 "-device", "virtio-rng-pci",
                 "-serial", "file:" + self.log,
                 "-chardev", "socket,id=shell,server=on,wait=off,path=" + self.shell_path,
@@ -73,7 +73,8 @@ class VM:
                 if self.process.poll() is not None:
                     break
                 time.sleep(0.1)
-        raise SystemExit("QEMU did not start: see %s.qemu.log" % self.name)
+        with open(os.path.join(self.out, self.name + ".qemu.log"), encoding="utf-8", errors="replace") as f:
+            raise SystemExit("QEMU did not start: " + f.read())
 
     # --------------------------------------------------------------- QMP --
     def command(self, name, **arguments):

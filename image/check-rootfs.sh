@@ -47,6 +47,16 @@ foreign=$(chroot "$R" dpkg-query -W -f='${Architecture} ${Package}\n' | grep -Ev
 [ -z "$foreign" ] || fault "packages for another processor: $foreign"
 broken=$(chroot "$R" dpkg --audit)
 [ -z "$broken" ] || fault "dpkg --audit: $broken"
+# The sound card's routes, and the filter that keeps the loudspeaker whole
+D=$(cd "$(dirname "$0")/.." && pwd)/devices/$DEVICE
+while IFS= read -r f; do
+	[ -f "$R/usr/share/alsa/ucm2/${f#"$D"/ucm/}" ] || fault "not in the image: ${f#"$D"/}"
+done < <(find "$D/ucm" -type f 2>/dev/null)
+for f in "$D"/pipewire/*.conf; do
+	[ ! -e "$f" ] || cmp -s "$f" "$R/usr/share/pipewire/pipewire.conf.d/${f##*/}" || fault "not in the image: pipewire/${f##*/}"
+done
+switched=$(grep -rl 'kite-dt-switch\|kite_dt_switch' "$R/etc" "$R/usr/lib/modules-load.d" "$R/usr/lib/modprobe.d" "$R/usr/lib/systemd" "$R/usr/lib/udev" 2>/dev/null)
+[ -z "$switched" ] || fault "switches on parts that have not been tried: $switched"
 [ "$(readlink "$R/etc/systemd/system/kite-hibernate-firstboot.service")" = /dev/null ] || fault "hibernation is not masked"
 [ -L "$R/etc/systemd/system/sysinit.target.wants/kite-phone-firmware.service" ] || fault "kite-phone-firmware.service is not enabled"
 [ -f "$R/usr/share/themes/Fluent-Light/gtk-3.0/gtk.css" ] || fault "no Fluent theme"

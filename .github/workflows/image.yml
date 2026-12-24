@@ -38,6 +38,7 @@ jobs:
       - name: Tests
         run: |
           python3 tests/test-firmware.py
+          python3 tests/test-memory.py
           tests/test-flash.sh
 
   packages:
