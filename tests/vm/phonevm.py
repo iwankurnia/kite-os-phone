@@ -416,11 +416,13 @@ def damaged(folder, out, r):
     time.sleep(2 * SLOW)
     vm.shot("10-three-times")
     r.check("and tries again by itself", vm.wait("true", "the root shell", 180))
-    code, _text = vm.run("[ -e /run/kite/careful ] && [ -e /run/modprobe.d/kite-careful.conf ] && "
-                         "[ -z \"$(ls /usr/lib/firmware/kite)\" ] && grep -q 'leaves out' /run/kite/device-problem")
-    r.check("that start is a careful one: no firmware, no drivers it can do without", code == 0)
     ok = vm.wait("[ ! -e /var/lib/kite/boot/attempts ]", "kite-boot-ok", 240)
     r.check("and it gets as far as the sign-in", ok)
+    # looked at now: the service that writes the notice comes after the root shell
+    code, text = vm.run("set -- /usr/lib/firmware/kite/*; echo \"firmware: $1\"; ls /run/kite /run/modprobe.d; cat /run/kite/device-problem; "
+                        "[ -e /run/kite/careful ] && [ -e /run/modprobe.d/kite-careful.conf ] && [ ! -e \"$1\" ] && "
+                        "grep -q 'leaves out' /run/kite/device-problem")
+    r.check("that start is a careful one: no firmware, no drivers it can do without", code == 0, "" if code == 0 else text.replace("\n", " | ")[:600])
     vm.off()
 
 
