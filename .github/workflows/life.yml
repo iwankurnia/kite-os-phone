@@ -39,7 +39,7 @@ jobs:
           cd kiteos/src
           python3 -m pytest -q -p no:cacheprovider tests/shell/test_appscope.py tests/shell/test_powerpolicy.py tests/shell/test_keepalive.py \
             tests/shell/test_checkin.py tests/shell/test_powerd_bus.py tests/shell/test_powerd_session.py tests/shell/test_lock_idle.py \
-            tests/shell/test_compositor_hang.py tests/shell/test_compositor_plugin.py tests/shell/test_recovery.py
+            tests/shell/test_compositor_*.py tests/shell/test_recovery.py
 
   plugins:
     runs-on: ubuntu-24.04
