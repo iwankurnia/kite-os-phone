@@ -121,6 +121,8 @@ A fling through 10,000 files: 112 frames, median 3.1 ms, the longest 12.0 ms, no
 
 - A photo's or PDF's edits are in memory until saved. The phone ends such an app last, but an empty battery takes them.
 - A screen recording that a power cut ends cannot be played (wf-recorder writes its index at the end).
-- Now and then the keyboard covers a window's lower end instead of making room, when a program and not a tap gave a field the
-  focus (each run another screen; `kite-mobile/state` says `keyboard_height: 0`). With the keyboard's track.
+- In some pictures the keyboard covers a window's lower end instead of making room: `text-find` in runs 51670027394 and
+  51671762524, `preview-pdf-find` in 51672833094, while the same screens and others with a field were right in other runs. The
+  cause is not known. The harness prints more when the compositor's `keyboard_height` is 0; it printed nothing here. The check
+  stays red for it.
 - Handwriting is not searched. No RAW, no portrait or night mode, no panorama.

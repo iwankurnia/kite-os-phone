@@ -85,16 +85,16 @@ def light(widget, on, name):
 
 
 def focus_soon(widget):
-    """The keyboard for WIDGET, also when a sheet is just closing: that gives the
+    """The keyboard for WIDGET, a field that was only just put on the page. Once
+    the page is laid out, and once more when a sheet that was closing gave the
     focus back to what had it before."""
-    widget.grab_focus()
-
-    def again():
+    def grab():
         top = widget.get_toplevel()
         if widget.get_mapped() and isinstance(top, Gtk.Window) and top.get_focus() is not widget:
             widget.grab_focus()
         return False
-    GLib.timeout_add(240, again)
+    GLib.timeout_add(80, grab)
+    GLib.timeout_add(280, grab)
 
 
 def round_button(icon, name, on_click, size=24, kind=None, toggle=False):

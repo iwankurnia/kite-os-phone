@@ -1,6 +1,7 @@
 run = kite-files
 setup = python3 /repo/tests/mobile/data/media.py folders; cp "$HOME/Documents/Budget 2027.ods" "$HOME/Downloads/"; echo more >> "$HOME/Downloads/Budget 2027.ods"
 settle = 400
+variants = light dark
 step = tap Browse
 step = tap Documents
 step = wait 300
