@@ -38,9 +38,10 @@ from AT commands, so there is no PPP and no plugin of ours to rebuild with each 
 **After a crash** the daemon starts it again: after 2, 4, 8, 16 s; the third failure in a row goes back to the NV copy the
 modem last registered with, the fourth to the imported one, the fifth ends it (`systemctl status kite-modem`).
 
-**Cost.** The daemon is one static Rust program with one thread in `poll()` and no timer while nothing goes on:
-**no wake-up in 20 s, 2.6 MB** in the test in user-mode Linux (on a PC's processor; `modem/test/inside.sh` prints both at
-every run). ModemManager took 14.5 MB there, and itself asks for the signal every 30 s while the phone is awake. The kernel part has no timer except while a data ring is full, and holds the shared
+**Cost.** The daemon is one static Rust program with one thread in `poll()` and no timer of its own.
+Measured in user-mode Linux on a PC's processor (`modem/test/inside.sh` prints it at every run): 2.6 MB; no wake-up in
+20 s when nobody asks, 7 when ModemManager's check of the signal falls into them. ModemManager took 14.5 MB, and makes that
+check every 30 s while the phone is awake: the first thing to look at if the idle phone uses too much. The kernel part has no timer except while a data ring is full, and holds the shared
 regulator 4 ms per message sent. 136 MB of memory belong to the modem and cannot be used otherwise.
 
 **Why Rust:** it parses what a radio brings in. No packages from elsewhere; all `unsafe` code is in `sys.rs`.
