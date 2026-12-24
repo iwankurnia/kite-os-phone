@@ -61,7 +61,7 @@ if nobody asks: the service listens to `kite-power-key/watch` meanwhile.
 |---|---|
 | `Calls` aa{sv} | `id`, `number`, `shown` (for reading), `name`, `uid`, `label`, `photo`, `known`, `incoming`, `state` (dialling, ringing out, ringing, waiting, active, held, ended), `ringing`, `ignored`, `answered` (ms), `words` (how it ended), `emergency` |
 | `Audio` a{sv} | `route`, `routes`, `bluetooth` (its name), `muted`, `volume` |
-| `Line` a{sv} | `calls`, `texts`, `emergency` (b: can such a call be tried), `why` ("", no-sim, pin, puk, flight, no-network, ...), `words` (for a person, with what to do), `operator`, `technology`, `signal`, `roaming`, `pin_left`, `puk_left`, `region`, `can_hold` |
+| `Line` a{sv} | `calls`, `texts`, `emergency` (b: can such a call be tried), `why` ("", no-sim, pin, puk, flight, no-network, ...), `words` (for a person, with what to do), `operator`, `technology`, `signal`, `roaming`, `pin_left`, `puk_left`, `region`, `can_hold`, `urgent` (emergency numbers from the SIM card) |
 | `Unseen` a{sv} | `missed`, `texts`: for badges |
 | `Alarm` a{sv}, `Sounding` b, `Near` b, `RingMode` s (read and write), `Settings` a{sv} | |
 

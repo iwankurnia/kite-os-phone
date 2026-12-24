@@ -315,7 +315,7 @@ class Phone:
                 "technology": self.modem.technology(), "signal": (self.modem.get(mm.MODEM, "SignalQuality") or (0,))[0],
                 "roaming": self.modem.get(mm.GPP, "RegistrationState", 0) in (mm.ROAMING, 7, 10),
                 "pin_left": retries.get(mm.LOCK_PIN, -1), "puk_left": retries.get(mm.LOCK_PUK, -1),
-                "region": conf.region(self.settings), "can_hold": self.can_hold}))
+                "region": conf.region(self.settings), "can_hold": self.can_hold, "urgent": self.modem.emergency_numbers()}))
         if name == "Alarm":
             return GLib.Variant("a{sv}", table(self.alarm))
         if name == "Unseen":

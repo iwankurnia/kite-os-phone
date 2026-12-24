@@ -11,7 +11,7 @@ ARMED_AFTER = 700               # ms the last button is dead: two quick taps are
 
 def known():
     phone = ui.client.get()
-    return emergency.known(phone.region)
+    return emergency.known(phone.region, phone.Line.get("urgent") or ())
 
 
 class EmergencyView(Gtk.Stack):
@@ -77,7 +77,7 @@ class EmergencyView(Gtk.Stack):
 
         def press(key):
             shown.set_text((shown.get_text() + key)[-6:])
-            if emergency.is_one(shown.get_text(), self.phone.region):
+            if emergency.is_one(shown.get_text(), self.phone.region, self.phone.Line.get("urgent") or ()):
                 number = shown.get_text()
                 GLib.timeout_add(250, lambda: self.asking == "" and self.ask(number) and False)
             elif len(shown.get_text()) == 6:
