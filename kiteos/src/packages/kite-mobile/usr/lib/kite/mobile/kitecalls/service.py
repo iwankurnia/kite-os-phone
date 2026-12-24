@@ -633,7 +633,10 @@ class Phone:
         dark = self.near and not self.near_ignored and talking and self.audio.route == "earpiece"
         if dark != self.dark:
             self.dark = dark
-            (self.screen.off if dark else self.screen.on)()
+            if dark:
+                self.screen.off()
+            else:
+                self.screen.on(again=True)
         self.tell("Near")
 
     def power_key(self, watch):

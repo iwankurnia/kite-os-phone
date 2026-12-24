@@ -123,12 +123,13 @@ class Screen:
         self.worker = worker
         self.lit = False                    # we switched it on
 
-    def on(self):
+    def on(self, again=False):
+        """AGAIN: it was only dark because of the ear."""
         def work():
             state = call("kite-power-key/state")
             if state is not None and not state.get("screen_off"):
                 return
-            self.lit = self.lit or state is not None
+            self.lit = self.lit or state is not None and not again
             if call("kite-power-key/screen-on") is None:
                 switch_on()
         self.worker.run(work)
