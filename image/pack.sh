@@ -1,0 +1,29 @@
+#!/bin/bash
+# Put what the owner needs to install KiteOS into out/release: the boot image,
+# the packed root file system, their checksums, the scripts and the steps.
+# Usage: image/pack.sh <device> [dev]
+set -euo pipefail
+T=$(cd "$(dirname "$0")/.." && pwd)
+DEVICE=${1:?usage: pack.sh <device> [dev]}
+IN=$T/out/image/$DEVICE${2:+-dev}
+OUT=$T/out/release
+# shellcheck source=/dev/null
+. "$T/kiteos/version.conf"
+[ -f "$IN/boot.img" ] || { echo "pack: no boot image" >&2; exit 1; }
+mkdir -p "$OUT"
+cp "$IN/boot.img" "$IN/report.txt" "$IN/packages.txt" "$OUT/"
+zstd -q -T0 -12 -f "$IN/rootfs.img" -o "$OUT/rootfs.img.zst"
+sum() { sha256sum < "$1" | cut -d' ' -f1; }
+cat > "$OUT/kite-image.conf" <<EOF
+DEVICE=${DEVICE#*-}
+VERSION=$KITEOS_TAG-$(git -C "$T" rev-parse --short HEAD)${2:+-dev}
+BOOT_SIZE=$(stat -c %s "$OUT/boot.img")
+BOOT_SHA256=$(sum "$OUT/boot.img")
+ROOT_SIZE=$(stat -c %s "$IN/rootfs.img")
+ROOT_SHA256=$(sum "$IN/rootfs.img")
+ROOT_ZST_SIZE=$(stat -c %s "$OUT/rootfs.img.zst")
+ROOT_ZST_SHA256=$(sum "$OUT/rootfs.img.zst")
+EOF
+cp "$T"/tools/flash/*.sh "$T/docs/PREPARE-PHONE.md" "$OUT/"
+(cd "$OUT" && sha256sum -- * > SHA256SUMS)
+ls -l "$OUT"

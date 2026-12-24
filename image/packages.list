@@ -1,0 +1,63 @@
+# What the phone carries beside KiteOS's packages and what they depend on
+# (no Recommends). Shorter than the laptop's list: kite-os,
+# live/config/package-lists.
+
+# System
+systemd-sysv
+systemd-timesyncd
+libpam-systemd
+dbus-user-session
+sudo
+polkitd
+pkexec
+locales
+tzdata
+console-setup
+keyboard-configuration
+ca-certificates
+bash-completion
+less
+nano
+curl
+zstd
+unzip
+openssl
+
+# Graphics: Panfrost for the Mali
+libgl1-mesa-dri
+libglx-mesa0
+mesa-vulkan-drivers
+
+# Network, Bluetooth, sound
+network-manager
+wpasupplicant
+wireless-regdb
+bluez
+bluez-obexd
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+rtkit
+alsa-utils
+alsa-ucm-conf
+network-manager-openvpn
+network-manager-openvpn-gnome
+
+# The desktop
+greetd
+wlsunset
+yad
+fonts-dejavu-core
+fonts-roboto
+fonts-wqy-microhei
+xdg-user-dirs
+xdg-utils
+xdg-desktop-portal
+xdg-desktop-portal-gtk
+flatpak
+
+# Printing without drivers, started when something prints
+cups
+cups-filters
+avahi-daemon
