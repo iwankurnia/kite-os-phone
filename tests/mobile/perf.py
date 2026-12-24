@@ -10,7 +10,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from inside import Session  # noqa: E402
+from inside import SILK, Session, make_look  # noqa: E402
 
 IMPORTS = {
     "nothing": "pass",
@@ -36,6 +36,7 @@ def imports(session):
 
 def main():
     out = sys.argv[1]
+    make_look(("light", SILK))
     session = Session()
     found = {}
     try:

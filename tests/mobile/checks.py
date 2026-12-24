@@ -41,7 +41,7 @@ def look(tree, picture, scale, size, variant, allow):
     from PIL import Image
     findings, notes = [], []
     image = Image.open(picture).convert("RGB")
-    normal = variant in ("light", "dark")
+    normal = variant != "text160"
     phones = [w for w in tree["windows"] if w["type"] == "toplevel"]
     if not phones:
         return ["no window"], notes
@@ -64,7 +64,8 @@ def look(tree, picture, scale, size, variant, allow):
             if w.get("text") and w.get("words"):
                 text(w, i, widgets, window, normal, findings, notes)
                 # only what is on top can be judged by the picture
-                if window is top and (not layers or w["layer"] in layers or any(w["layer"].startswith(n) for n in layers)):
+                if window is top and (not layers or w["layer"] in layers or any(w["layer"].startswith(n) for n in layers)) \
+                        and not covered(w, widgets):
                     colours(w, (ox, oy), image, scale, size, findings, notes)
         overlaps(widgets, findings)
         neighbours(widgets, findings)
@@ -165,6 +166,18 @@ def neighbours(widgets, findings):
                 findings.append("%s and %s are too close" % (say(a), say(b)))
 
 
+def covered(w, widgets):
+    """Something that lies over the page hides a part of W."""
+    ax, ay, aw, ah = w["shown"]
+    for over in widgets:
+        if over["layer"] != w["layer"] and any(c in over["classes"] for c in ("km-snack", "km-tabs", "km-fab", "km-foot", "km-head")) \
+                and not w["layer"].startswith(over["layer"] + "/"):
+            bx, by, bw, bh = over["shown"]
+            if min(ax + aw, bx + bw) - max(ax, bx) > 0 and min(ay + ah, by + bh) - max(ay, by) > 0:
+                return True
+    return False
+
+
 def colours(w, origin, image, scale, size, findings, notes):
     """The words' contrast with what is really behind them."""
     if not w["on"] or w["opacity"] < 0.95 or "km-row-more" in w["classes"]:
@@ -180,8 +193,13 @@ def colours(w, origin, image, scale, size, findings, notes):
         return                                              # half under something, or scrolled half away
     part = image.crop((left, topmost, right, bottom))
     counted = part.getcolors(part.width * part.height)
-    counted.sort(reverse=True)
-    ground = counted[0][1]
+    # glass has a gradient: count alike colours together, then take their middle
+    bins = {}
+    for n, c in counted:
+        bins.setdefault(tuple(v >> 4 for v in c[:3]), []).append((n, c))
+    most = max(bins.values(), key=lambda group: sum(n for n, _c in group))
+    total = sum(n for n, _c in most)
+    ground = tuple(round(sum(n * c[i] for n, c in most) / total) for i in range(3))
     r, g, b, a = w["colour"]
     words = tuple(round((c * 255) * a + back * (1 - a)) for c, back in zip((r, g, b), ground))
     # is the colour there at all? (another widget may lie over it)
