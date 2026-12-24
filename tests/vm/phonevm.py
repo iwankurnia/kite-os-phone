@@ -126,9 +126,10 @@ class VM:
         os.unlink(path)
         return data
 
-    def shot(self, name, settle=4, limit=90):
-        """A screenshot once the picture has stood still for SETTLE seconds."""
-        end, last, since = time.time() + limit * SLOW, None, time.time()
+    def shot(self, name, settle=4, limit=45):
+        """A screenshot once the picture has stood still for SETTLE seconds,
+        or after LIMIT seconds: a text cursor blinks for ever."""
+        end, last, since = time.time() + limit, None, time.time()
         while time.time() < end:
             now = hashlib.sha256(self.picture()).digest()
             if now != last:
@@ -336,7 +337,7 @@ def second_start(folder, out, r):
     for name, command in (("04-start", "kite-shell-action start"), ("05-quick-settings", "kite-shell-action quick-settings")):
         code, text = vm.run(SESSION + command, 30)
         time.sleep(4 * SLOW)
-        vm.shot(name, limit=40)
+        vm.shot(name)
         r.check("%s opens" % name[3:], code == 0, text)
         vm.run(SESSION + "kite-shell-action close-popups", 20)
         if name == "04-start":
@@ -345,7 +346,7 @@ def second_start(folder, out, r):
     vm.run("systemd-run --quiet --uid=%s --setenv=XDG_RUNTIME_DIR=/run/user/$(id -u %s) --setenv=WAYLAND_DISPLAY=%s "
            "--setenv=XDG_CURRENT_DESKTOP=KiteOS --setenv=GDK_BACKEND=wayland kite-settings" % (ACCOUNT, ACCOUNT, SOCKET))
     time.sleep(12 * SLOW)
-    vm.shot("06-settings", limit=60)
+    vm.shot("06-settings")
     _code, text = vm.run("systemctl --failed --no-legend --plain; echo; tail -n 60 /home/%s/.local/state/kite/session.log; echo; " % ACCOUNT
                          + JOURNAL + "-p err | tail -n 40", 60)
     r.note("Failed units, the session's log and errors", text)
@@ -358,11 +359,11 @@ def faults(folder, out, r):
     """The start-up image's own screens."""
     vm = VM(folder, out, "no-kiteos", "kite.root=NOTHERE", keyboard=True)
     time.sleep(25 * SLOW)
-    _w, _h, colours = vm.shot("07-not-found", limit=60)
+    _w, _h, colours = vm.shot("07-not-found")
     r.check("without KiteOS the screen says so", 1 < colours, "%d colours" % colours)
     vm.key("volumeup")
     time.sleep(3 * SLOW)
-    vm.shot("08-rescue", limit=30)
+    vm.shot("08-rescue")
     vm.kill()
     with open(vm.log, encoding="utf-8", errors="replace") as f:
         log = f.read()
