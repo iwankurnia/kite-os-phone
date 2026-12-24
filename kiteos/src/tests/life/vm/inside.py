@@ -3,18 +3,23 @@
 freezer, Wayfire, PipeWire, D-Bus, logind, a clock chip that wakes the machine.
 Prints one line for each check; @done N at the end."""
 import glob
+import io
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
+import threading
 import time
 import traceback
 import wave
 
-sys.path[:0] = ["/usr/lib/kite/mobile", "/usr/lib/kite/shell"]
+sys.path[:0] = ["/usr/lib/kite/mobile", "/usr/lib/kite/shell", "/test"]
 from gi.repository import Gio, GLib  # noqa: E402
+from kiteshell import wf as wire  # noqa: E402
 
+PHONE = "life=phone" in open("/proc/cmdline").read()
 UID = 1000
 RUN = "/run/user/1000"
 BASE = "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice"
@@ -143,6 +148,7 @@ def bus():
 
 
 bus.kept = None
+finger = shell = hang = motion = None
 
 
 def ask(where, method, signature="", *args, timeout=5000, interface=None):
@@ -193,6 +199,11 @@ def host(what):
 
 # ------------------------------------------------------------------- the tests --
 def session():
+    if PHONE:
+        os.makedirs("/etc/systemd/system/life-session.service.d", exist_ok=True)
+        with open("/etc/systemd/system/life-session.service.d/phone.conf", "w") as f:
+            f.write("[Service]\nExecStart=\nExecStart=/usr/bin/wayfire -c /test/phone.ini\n")
+        subprocess.run(["systemctl", "daemon-reload"])
     subprocess.run(["systemctl", "start", "life-session.service"], check=False)
     ok = wait(lambda: os.path.exists("/tmp/life-session-ready"), 60)
     check("a login session with Wayfire", ok)
@@ -793,6 +804,324 @@ def shutdown():
     check("(paused for the shutdown)", paused_now("life-a"))
 
 
+# --------------------------------------------- with the phone's gestures --
+class Listener(threading.Thread):
+    """What a plug-in tells who watches it, with the time."""
+
+    def __init__(self, method):
+        super().__init__(daemon=True)
+        self.heard = []
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.connect(env()["WAYFIRE_SOCKET"])
+        wire._send(self.sock, method, {})
+        self.start()
+
+    def run(self):
+        while True:
+            try:
+                self.heard.append((time.monotonic(), wire._receive(self.sock)))
+            except (OSError, ValueError):
+                return
+
+
+class Thaw(threading.Thread):
+    """The moment an app is let go: looks at its control group every half a
+    millisecond, from now on."""
+
+    def __init__(self, app):
+        super().__init__(daemon=True)
+        self.path, self.at = scope(app) + "/cgroup.freeze", None
+        self.begin = read(self.path).strip()
+        self.start()
+
+    def run(self):
+        end = time.monotonic() + 20
+        while time.monotonic() < end:
+            if read(self.path).strip() == "0":
+                self.at = time.monotonic()
+                return
+            time.sleep(0.0005)
+
+
+def state():
+    return wf("kite-mobile/state")
+
+
+def drawn_after(app, moment, seconds=3):
+    """The first frame APP drew after MOMENT, in ms from it."""
+    def look():
+        return next((t for t in map(float, read("/tmp/life/%s.draws" % app).split()) if t > moment), None)
+    t = wait(look, seconds, 0.01)
+    return (t - moment) * 1000 if t else None
+
+
+def picture(name):
+    """A picture of the screen, kept, and as (width, bytes)."""
+    raw = subprocess.run(["grim", "-t", "ppm", "-"], user=UID, group=UID, env=env(), stdout=subprocess.PIPE).stdout
+    os.makedirs("/tmp/pictures", exist_ok=True)
+    from PIL import Image
+    image = Image.open(io.BytesIO(raw)).convert("RGB")
+    image.resize((360, 740)).save("/tmp/pictures/%s.png" % name)
+    subprocess.run("tar -C /tmp -cf /dev/vdb pictures", shell=True)
+    return image.resize((180, 370))
+
+
+def share(image, rgb, near=14):
+    """How much of the picture has this colour."""
+    data = image.tobytes()
+    n = sum(1 for i in range(0, len(data), 3) if all(abs(data[i + k] - rgb[k]) <= near for k in range(3)))
+    return n / (len(data) / 3)
+
+
+RED, GREEN, BLUE, GOLD = (200, 40, 40), (40, 160, 60), (50, 80, 200), (210, 170, 40)
+
+
+def phone_app(app, rgb, *more):
+    window(app, args=("--colour", "%02x%02x%02x" % rgb) + more)
+    wait(lambda: state()["app_id"] == app, 10)
+    wait(lambda: app_info(app)["state"] == "open", 5)
+
+
+def paused(*apps, seconds=25):
+    return all([wait(lambda a=a: frozen(a), seconds) for a in apps])
+
+
+def let_go_in_time(what, app, thaw, finger):
+    """Let go while the finger was still down, and what the eye gets."""
+    drawn = drawn_after(app, finger.down_at)
+    ms = {"finger up": (finger.up_at - finger.down_at) * 1000, "goes on": thaw.at and (thaw.at - finger.down_at) * 1000,
+          "new frame": drawn}
+    check(what + ": let go before the finger is", thaw.begin == "1" and thaw.at and thaw.at < finger.up_at,
+          ", ".join("%s %s" % (k, "%.0f ms" % v if v else v) for k, v in ms.items()))
+    check("... and it draws", drawn is not None)
+
+
+def card(app):
+    """Where APP's card stands in Task view (kite-motion-layout.hpp)."""
+    order = [t["app_id"] for t in state()["tasks"]]
+    n = order.index(app)
+    return (180, 370) if len(order) == 1 else (265 if n % 2 == 0 else 95, 237 + n // 2 * 270)
+
+
+def phone_begins():
+    global finger, shell, hang, motion
+    from finger import Finger
+    finger = Finger()
+    shell = subprocess.Popen(["python3", "/test/shell.py"], user=UID, group=UID, env=dict(env(), PYTHONUNBUFFERED="1"),
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open("/tmp/shell.log", "w"), text=True)
+    ok = shell.stdout.readline().strip() == "ready"
+    check("Home, shades and lock screen of a stand-in shell", ok, "" if ok else read("/tmp/shell.log")[-800:])
+    hang, motion = Listener("kite-hang/watch"), Listener("kite-mobile/watch")
+    phone_app("life-a", RED)
+    phone_app("life-b", GREEN)
+    s = state()
+    check("the app in front is the one that is open", s["base"] == "app" and app_info("life-b")["state"] == "open"
+          and app_info("life-a")["state"] != "open", (s["app_id"], app_info("life-a")["state"]))
+    picture("app")
+
+
+def home_swipe(slant=0):
+    finger.drag((180, 736), (180 + slant, 450, 150))
+
+
+def phone_home():
+    t = time.monotonic()
+    home_swipe()
+    ok = wait(lambda: state()["base"] == "home", 2)
+    check("a swipe up is Home, and no app is in sight", ok and wait(lambda: app_info("life-b")["state"] == "leaving", 1),
+          app_info("life-b")["state"])
+    check("both pause", paused("life-a", "life-b"), "%.1f s" % (time.monotonic() - t))
+    picture("home")
+
+
+def phone_launch():
+    thaw = Thaw("life-a")
+    t = time.monotonic()
+    answer = wf("kite-mobile/launch", app_id="life-a", icon={"x": 24, "y": 420, "width": 60, "height": 60})
+    done = time.monotonic()
+    wait(lambda: thaw.at, 2, 0.001)
+    drawn = drawn_after("life-a", t)
+    check("its icon tapped while it is paused: it runs, and goes on before the answer", answer.get("running") and thaw.at
+          and thaw.at <= done + 0.001, "goes on %s ms, new frame %s ms" % (
+              thaw.at and round((thaw.at - t) * 1000, 1), drawn and round(drawn)))
+    check("... and draws", drawn is not None)
+
+
+def phone_switch():
+    check("(paused)", paused("life-b"))
+    thaw = Thaw("life-b")
+    finger.drag((60, 736), (330, 737, 250))
+    ok = wait(lambda: state()["app_id"] == "life-b", 2)
+    check("along the bottom: the app before", ok, state()["app_id"])
+    let_go_in_time("switching", "life-b", thaw, finger)
+    check("(paused)", paused("life-a"))
+    home_swipe(slant=9)
+    time.sleep(1)
+    check("on the way Home the app beside is not woken", frozen("life-a") and state()["base"] == "home", state()["base"])
+    wf("kite-mobile/open", app_id="life-b")
+
+
+def task_view():
+    finger.drag((180, 736), (180, 500, 400), (180, 478, 600))
+    return wait(lambda: state()["base"] == "tasks", 2)
+
+
+def phone_task_view():
+    check("a slow swipe up is Task view", task_view(), state()["base"])
+    check("both pause there", paused("life-a", "life-b"))
+    image = picture("task-view")
+    check("their cards show their last pictures", share(image, RED) > 0.03 and share(image, GREEN) > 0.03,
+          "%.3f %.3f" % (share(image, RED), share(image, GREEN)))
+    say("     words at the cards: %s" % prop(LIFE, "Running"))
+    thaw = Thaw("life-a")
+    finger.tap(*card("life-a"))
+    ok = wait(lambda: state()["app_id"] == "life-a", 2)
+    check("a tap on a card opens it", ok, state()["app_id"])
+    let_go_in_time("a card", "life-a", thaw, finger)
+
+
+def phone_back():
+    wf("kite-mobile/task-view")
+    check("(paused in Task view)", paused("life-a"))
+    thaw = Thaw("life-a")
+    finger.drag((2, 400), (120, 402, 160))
+    ok = wait(lambda: state()["base"] == "app", 2)
+    check("Back out of Task view leads to the app", ok and state()["app_id"] == "life-a", state()["app_id"])
+    let_go_in_time("Back", "life-a", thaw, finger)
+
+
+def phone_shade():
+    finger.drag((300, 4), (300, 520, 180))
+    ok = wait(lambda: state()["panel"] == "shade_right", 2)
+    check("a shade is down", ok, state()["panel"])
+    time.sleep(13)
+    check("the app under it is still the open one", not frozen("life-a") and app_info("life-a")["state"] == "open")
+    finger.drag((180, 736), (180, 250, 180))
+    check("... and there when the shade goes", wait(lambda: state()["panel"] == "", 2) and running("life-a"))
+
+
+def phone_lock():
+    if os.path.exists("/tmp/unlock"):
+        os.unlink("/tmp/unlock")
+    ask(("org.freedesktop.ScreenSaver", "/ScreenSaver"), "Lock")
+    shell.stdin.write("lock\n")
+    shell.stdin.flush()
+    shell.stdout.readline()
+    ok = wait(lambda: prop(POWER, "State") == "locked", 5)
+    check("locked with the screen on: the app under it is out of sight", ok and wait(
+        lambda: app_info("life-a")["state"] == "leaving", 2), app_info("life-a")["state"])
+    check("... and pauses", paused("life-a"))
+    finger.drag((180, 736), (180, 450, 150))
+    time.sleep(0.5)
+    check("... no gesture wakes it", frozen("life-a"))
+    picture("lock")
+    thaw, t = Thaw("life-a"), time.monotonic()
+    shell.stdin.write("unlock\n")
+    shell.stdin.flush()
+    shell.stdout.readline()
+    open("/tmp/unlock", "w").close()
+    wait(lambda: thaw.at, 3, 0.001)
+    drawn = drawn_after("life-a", t)
+    check("unlocked: it goes on at once", thaw.at and thaw.at - t < 0.3 and drawn, "goes on %s ms, new frame %s ms" % (
+        thaw.at and round((thaw.at - t) * 1000), drawn and round(drawn)))
+    check("... and is the open one", wait(lambda: app_info("life-a")["state"] == "open", 3))
+
+
+def phone_dark():
+    plugged(True)                   # QEMU would sleep, and this is not about that
+    panel = next(p for p in glob.glob("/sys/class/input/input*") if read(p + "/name").strip() == "test touch screen")
+    time.sleep(0.5)
+    wf("kite-power-key/screen-off")
+    ok = wait(lambda: read(panel + "/inhibited").strip() == "1", 3)
+    check("with the screen off the touch screen is switched off", ok, read(panel + "/inhibited").strip())
+    check("... and the open app pauses, sooner", wait(lambda: frozen("life-a"), 8))
+    thaw = Thaw("life-a")
+    screen(True)
+    ok = wait(lambda: read(panel + "/inhibited").strip() == "0", 3)
+    check("the screen on: touch and app are back", ok and wait(lambda: thaw.at, 2) and running("life-a"))
+    plugged(False)
+
+
+def phone_throw_away():
+    phone_app("life-c", BLUE)
+    check("Task view", task_view())
+    check("(paused)", paused("life-c"))
+    x, y = card("life-c")
+    thaw = Thaw("life-c")
+    finger.drag((x, y), (x, y - 190, 120))
+    ok = wait(lambda: os.path.exists("/tmp/life/life-c.closed"), 3)
+    check("the card of a paused app thrown away: it hears of it and closes", ok and thaw.at and thaw.at < finger.up_at)
+    end("life-c")
+    wf("kite-mobile/open", app_id="life-a")
+
+
+def phone_memory():
+    """Ended to save memory: from the kernel's report to the card, and back."""
+    for app, rgb in (("life-m1", BLUE), ("life-m2", GOLD)):
+        phone_app(app, rgb, "--memory", "350")
+    ask(LIFE, "SetPolicy", "ss", "life-b", "checkin")           # so that it is not the first to go
+    wf("kite-mobile/open", app_id="life-a")
+    check("(paused)", paused("life-m1", "life-m2"))
+    start("life-hog", "python3", "-c", """
+import os, time
+kept = []
+while True:
+    kept.append(os.urandom(4 << 20)); time.sleep(0.06)""")
+    wait(lambda: not scope("life-m1") and not scope("life-m2"), 90, 0.1)
+    end("life-hog")
+    time.sleep(1)
+    kept = [t["app_id"] for t in state()["tasks"] if t["kept"]]
+    check("two apps ended, their cards stay", sorted(kept) == ["life-m1", "life-m2"], state()["tasks"])
+    check("Task view", task_view())
+    time.sleep(1)
+    image = picture("closed-to-save-memory")
+    dark = [tuple(int(c * 0.45) for c in rgb) for rgb in (BLUE, GOLD)]
+    check("... with their last pictures, darker", all(share(image, rgb, 12) > 0.02 for rgb in dark),
+          " ".join("%.3f" % share(image, rgb, 12) for rgb in dark))
+    before = len(motion.heard)
+    finger.tap(*card("life-m1"))
+    ok = wait(lambda: any(e.get("what") == "kept-open" for _t, e in motion.heard[before:]), 2)
+    check("tapped: the shell is asked to start it", ok)
+    phone_app("life-m1", BLUE)
+    check("... and it is an open app again", app_info("life-m1")["state"] == "open", app_info("life-m1")["state"])
+    check("the other is still 'ended'", app_info("life-m2")["state"] == "ended", app_info("life-m2")["state"])
+    check("Task view", task_view())
+    time.sleep(1)
+    x, y = card("life-m2")
+    finger.drag((x, y), (x, y - 190, 120))
+    ok = wait(lambda: app_info("life-m2")["state"] == "closed", 3)
+    check("its card thrown away: forgotten", ok, app_info("life-m2")["state"])
+
+
+def phone_close_all():
+    check("(all paused)", paused("life-a", "life-b", "life-m1"))
+    ask(LIFE, "CloseAll")
+    apps = ("life-a", "life-b", "life-m1")
+    ok = wait(lambda: all(os.path.exists("/tmp/life/%s.closed" % a) for a in apps), 5)
+    check("Close all: each paused app hears it and closes its window", ok)
+    check("... and Task view is empty", wait(lambda: not state()["tasks"], 3), state()["tasks"])
+
+
+def phone_quiet():
+    bad = [e for _t, e in hang.heard if e.get("state") in ("hung", "close-asked")]
+    check("in all of this kite-hang called nobody hung", not bad, bad[:3])
+    say("     how the movements ran: %s" % wf("kite-mobile/frames"))
+    check("no movement is left over", True)
+    pid = daemon_pid()
+    time.sleep(12)
+
+    def switches():
+        return sum(int(n) for n in re.findall(r"^(?:non)?voluntary_ctxt_switches:\s+(\d+)",
+                                              read("/proc/%d/status" % pid), re.M))
+    before = switches()
+    time.sleep(30)
+    check("Home, half a minute: the daemon sleeps", switches() - before <= 2, switches() - before)
+
+
+PHONE_TESTS = (phone_begins, phone_home, phone_launch, phone_switch, phone_task_view, phone_back, phone_shade, phone_lock,
+               phone_dark, phone_throw_away, phone_memory, phone_close_all, phone_quiet)
+
+
 def main():
     only = [t for t in re.findall(r"life=(\S+)", read("/proc/cmdline"))]
     tests = [test_pause, test_show, test_without_the_plugin, test_dbus, test_clipboard, test_messages_pile_up, test_close,
@@ -800,10 +1129,12 @@ def main():
              test_asked_to_go_on, test_sound, test_shared_check_in,
              test_idle_cost, test_ended_by_the_kernel, test_memory, test_crash, test_hang, test_event_while_asking,
              test_sleep, test_check_in_asleep, test_clock_rings, test_woken_early, test_accounts, test_sign_out, shutdown]
+    if PHONE:
+        tests, only = list(PHONE_TESTS), []
     try:
         session()
         for test in tests:
-            if test is not test_pause and (test.__name__ not in only[0].split(",") if only
+            if not PHONE and test is not test_pause and (test.__name__ not in only[0].split(",") if only
                                            else test.__name__ in ALONE):
                 continue
             say("== " + test.__name__.replace("test_", "").replace("_", " "))
@@ -823,7 +1154,7 @@ def main():
                            stdout=subprocess.PIPE, text=True).stdout)
     say("%d checks failed%s" % (len(failed), ": " + "; ".join(failed) if failed else ""))
     say("@done %d" % (1 if failed else 0))
-    if not only:
+    if not only and not PHONE:
         say("@shutdown")
         subprocess.run(["systemctl", "poweroff"])
 

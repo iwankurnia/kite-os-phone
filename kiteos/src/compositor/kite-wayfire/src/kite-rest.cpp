@@ -19,6 +19,7 @@
 // layout changes. Nothing runs in between.
 #include "kite-power-key-state.hpp"
 #include "kite-thaw.hpp"
+#include "kite-view-pid.hpp"
 
 #include <wayfire/core.hpp>
 #include <wayfire/nonstd/wlroots-full.hpp>
@@ -35,9 +36,6 @@
 #include <wayland-version.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_seat.h>
-#if WF_HAS_XWAYLAND
-    #include <wlr/xwayland.h>
-#endif
 
 #include <set>
 #include <vector>
@@ -47,30 +45,6 @@ namespace kite
 namespace
 {
 constexpr size_t MAX_BUFFER = 1 << 20;
-
-pid_t pid_of(wayfire_view view)
-{
-    pid_t pid = 0;
-    if (!view)
-    {
-        return 0;
-    }
-
-#if WF_HAS_XWAYLAND
-    auto surface = view->get_wlr_surface();
-    if (auto xw = surface ? wlr_xwayland_surface_try_from_wlr_surface(surface) : nullptr)
-    {
-        return xw->pid;
-    }
-#endif
-
-    if (auto client = view->get_client())
-    {
-        wl_client_get_credentials(client, &pid, nullptr, nullptr);
-    }
-
-    return pid;
-}
 
 // A client's clipboard offer with its "send" replaced by ours. wlroots 0.18 keeps
 // the functions of a client's source in the source itself, right behind the

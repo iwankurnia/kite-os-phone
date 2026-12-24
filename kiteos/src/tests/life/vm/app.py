@@ -3,6 +3,7 @@
 /tmp/life/NAME every 50 ms, so that anyone can see whether it runs.
 
     app.py NAME [--bus org.x.Name] [--lock FILE] [--memory MB] [--child] [--hold SECONDS]
+           [--colour RRGGBB]     fills the window, draws at every number and notes when in NAME.draws
 
 Keys: c copies "from NAME", v writes what is on the clipboard to /tmp/life/NAME.paste."""
 import argparse
@@ -11,6 +12,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 
 import gi
 
@@ -25,6 +27,7 @@ parser.add_argument("--lock")
 parser.add_argument("--memory", type=int, default=0)
 parser.add_argument("--child", action="store_true")
 parser.add_argument("--hold", type=int, default=0)
+parser.add_argument("--colour")
 args = parser.parse_args()
 os.makedirs("/tmp/life", exist_ok=True)
 GLib.set_prgname(args.name)
@@ -36,7 +39,20 @@ def tick():
     with open("/tmp/life/%s.new" % args.name, "w") as f:
         f.write("%d" % count[0])
     os.replace("/tmp/life/%s.new" % args.name, "/tmp/life/" + args.name)
+    if args.colour:
+        area.queue_draw()
     return True
+
+
+def draw(widget, cr):
+    r, g, b = (int(args.colour[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    cr.set_source_rgb(r, g, b)
+    cr.paint()
+    cr.set_source_rgb(1, 1, 1)
+    cr.rectangle(20 + count[0] % 200, 300, 20, 20)      # something that moves while it runs
+    cr.fill()
+    with open("/tmp/life/%s.draws" % args.name, "a") as f:
+        f.write("%.4f\n" % time.monotonic())
 
 
 def told(signum, _frame):
@@ -48,7 +64,12 @@ def told(signum, _frame):
 signal.signal(signal.SIGTERM, told)
 window = Gtk.Window(title=args.name)
 window.set_default_size(300, 200)
-window.add(Gtk.Entry())
+if args.colour:
+    area = Gtk.DrawingArea()
+    area.connect("draw", draw)
+    window.add(area)
+else:
+    window.add(Gtk.Entry())
 window.maximize()
 window.connect("destroy", lambda *_a: (open("/tmp/life/%s.closed" % args.name, "w").close(), Gtk.main_quit()))
 clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)

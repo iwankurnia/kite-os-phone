@@ -1233,6 +1233,8 @@ class Daemon:
 
     def lock_changed(self):
         locked = bool(self.machine.locked)
+        if self.life is not None:
+            self.life.set_shown()               # the lock screen covers the apps
         try:
             self.session.emit_signal(None, "/org/freedesktop/ScreenSaver", SCREENSAVER, "ActiveChanged",
                                      GLib.Variant("(b)", (locked,)))

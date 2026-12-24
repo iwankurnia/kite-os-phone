@@ -15,7 +15,8 @@ if [ ! -s "$tar" ]; then
         apt-get install -y -q --no-install-recommends systemd-sysv dbus dbus-user-session libpam-systemd polkitd udev \
             kmod procps iproute2 sudo curl ca-certificates linux-image-amd64 initramfs-tools zstd python3 python3-gi \
             gir1.2-gtk-3.0 pipewire pipewire-pulse pipewire-bin wireplumber pulseaudio-utils wayfire wlr-randr \
-            wl-clipboard wtype libgl1-mesa-dri fonts-dejavu-core adwaita-icon-theme systemd-zram-generator util-linux &&
+            wl-clipboard wtype grim python3-pywayland python3-cffi-backend python3-numpy python3-pil libwayland-dev wayland-protocols \
+            gir1.2-gdkpixbuf-2.0 libgl1-mesa-dri fonts-dejavu-core adwaita-icon-theme systemd-zram-generator util-linux &&
         apt-get clean && rm -f /usr/sbin/policy-rc.d'
     docker export life-rootfs > "$tar"
     docker rm life-rootfs >/dev/null
@@ -34,7 +35,16 @@ cp "$SRC"/packages/kite-shell/usr/bin/kite-shell-config "$root/usr/bin/"
 cp -r "$SRC"/packages/kite-mobile/usr "$root/"
 mkdir -p "$root/test" "$root/usr/lib/systemd/user/kite-powerd.service.d"
 printf '[Service]\nEnvironment=KITE_LIFE_DEBUG=1\n' > "$root/usr/lib/systemd/user/kite-powerd.service.d/test.conf"
-cp "$HERE"/* "$root/test/"
+find "$HERE" -maxdepth 1 -type f -exec cp {} "$root/test/" \;
+# The phone's own list of plug-ins, on a screen of its size.
+{
+    sed 's/^plugins = .*/& autostart/' "$SRC/compositor/kite-wayfire/phone.ini"
+    printf '[output]\nscale = 3\n'
+    sed -n '/^\[autostart\]/,$p' "$HERE/wayfire.ini"
+} > "$root/test/phone.ini"
+mkdir -p "$root/test/kw/tests"
+cp -r "$SRC/compositor/kite-wayfire/tests/film" "$root/test/kw/tests/"
+cp -r "$SRC/compositor/protocols" "$root/test/"
 install -m 755 "$HERE/kite-lock" "$root/usr/bin/kite-lock"
 find "$root/usr/lib/kite" "$root/test" -name __pycache__ -prune -exec rm -r {} +
 

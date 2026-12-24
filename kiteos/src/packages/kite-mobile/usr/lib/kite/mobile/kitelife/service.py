@@ -399,8 +399,8 @@ class Life:
             app = self.app_of_pid(view.get("pid"))
             if app is not None:                         # first of all, before anything else is looked at
                 self.thaw(app)
-        if kind == "view-geometry-changed" and self.view_timer:
-            return
+        if kind == "view-geometry-changed" and self.chips is not None:
+            return                                      # on a phone's screen no size hides or shows a window
         if not self.view_timer:
             self.view_timer = GLib.timeout_add(60, self.look_at_windows)
 
@@ -448,7 +448,8 @@ class Life:
             self.review(app)            # one that opened behind another was never in sight
 
     def set_shown(self):
-        visible = self.screen and not self.home
+        machine = getattr(self.daemon, "machine", None)
+        visible = self.screen and not self.home and not (machine is not None and machine.locked)
         moved = False
         self.moving = True                      # one booking at the end, for all of it
         try:
@@ -468,8 +469,6 @@ class Life:
                     self.set_reasons(app, {})
                 else:
                     app.left, app.left_cpu = self.clock(), (self.clock(), app.cg.cpu_seconds())
-                    if not self.screen:         # decided before the phone wants to sleep
-                        app.left -= policy.LEAVE - policy.SLEEP_AFTER
                 self.review(app)
                 self.changed(*self.members(app))
         finally:
@@ -496,6 +495,10 @@ class Life:
             self.ledger.screen_off(time.time(), level)
         self.set_touch()
         self.set_shown()
+        if not on:                              # decided by the time the phone wants to sleep
+            for app in list(self.apps.values()):
+                app.left = min(app.left, self.clock() - policy.LEAVE + policy.SLEEP_AFTER)
+                self.review(app)
         self.booked()
         self.sleeper.set_screen(on)
 
@@ -1173,25 +1176,29 @@ class Life:
             if len(self.members(app)) == 1:
                 self.end(app)
                 continue
-            self.thaw(app)              # it shares its process with others: only its windows go
-            for view, member in app.windows.items():
-                if member == name:
-                    try:
-                        self.wf.call("window-rules/close-view", {"id": view}, timeout=0.5)
-                    except self.wf.Error as e:
-                        log("%s: %s" % (name, e))
+            self.close_windows(app, name)       # it shares its process with others
         self.do_Forget(None, None, name)
+
+    def close_windows(self, app, name=None):
+        self.thaw(app)
+        for view, member in app.windows.items():
+            if name in (None, member):
+                try:
+                    self.wf.call("window-rules/close-view", {"id": view}, timeout=0.5)
+                except self.wf.Error as e:
+                    log("%s: %s" % (member, e))
 
     def do_Forget(self, _sender, _call, name):
         if self.closed.pop(name, None):
             self.changed(name)
 
     def do_CloseAll(self, _sender, _call):
+        """As if each window were closed by hand: one with unsaved work may ask."""
         self.changed(*self.closed)
         self.closed.clear()
         for app in list(self.apps.values()):
-            if app.had_window and self.policy_of(app) != policy.ALWAYS and not app.reasons:
-                self.end(app)
+            if app.windows and self.policy_of(app) != policy.ALWAYS and not app.reasons:
+                self.close_windows(app)
 
     def do_SetUnsaved(self, sender, call, unsaved):
         def known():
