@@ -725,8 +725,10 @@ class Application(kiteui.Application):
 
     def do_activate(self):
         if self.window is None:
-            kiteui.init(None, self.css)
+            kiteui.init()
             look.load()
+            if self.css:
+                look.app_css(self.css)
             self.window = self.make(self)
             self.window.connect("destroy", lambda *_: setattr(self, "window", None))
         self.window.present()

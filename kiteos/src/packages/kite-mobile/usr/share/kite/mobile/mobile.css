@@ -1,6 +1,7 @@
 /* KiteOS on a phone: sizes and shapes for a thumb, in KiteOS's own colours
  * (kite-ui.css names them, kite-dark.css points the names at the dark palette).
- * Loaded over kite-ui.css and over an app's own style sheet, on a phone only.
+ * Loaded over kite-ui.css and over KiteOS's rules for every GTK app
+ * (gtk-apps.css, which GTK puts above an app's own), on a phone only.
  * Sizes of words are in pt, so that Settings' text size moves them:
  * 9 pt = 12 px, 9.75 = 13, 10.5 = 14, 12 = 16, 15 = 20, 22.5 = 30.
  *
@@ -15,7 +16,6 @@
 @define-color km_press alpha(@theme_fg_color, 0.08);
 
 .km-window, .km-window.background { background-color: @kite_page; font-size: 12pt; }
-.km-window label { font-size: 12pt; }
 .km-window *:focus { outline-offset: -3px; }
 
 /* ---- a page: title row, column, foot ---- */
@@ -199,7 +199,6 @@ button.km-chip:checked:focus { box-shadow: inset 0 0 0 2px @kite_on_accent; }
 .km-scrim { background-color: alpha(black, 0.45); }
 .km-sheet-window, .km-sheet-window.background { background-color: transparent; }
 .km-sheet { background-color: @kite_page; color: @theme_fg_color; border-radius: 20px 20px 0 0; font-size: 12pt; }
-.km-sheet label { font-size: 12pt; }
 .km-grabber { min-width: 36px; min-height: 4px; border-radius: 2px; margin: 8px 0 0 0; background-color: alpha(@theme_fg_color, 0.28); }
 .km-sheet .km-sheet-title { font-size: 15pt; font-weight: 700; margin: 4px 8px 4px 20px; }
 .km-sheet .km-sheet-text { margin: 0 20px 12px 20px; color: @km_second; }

@@ -1,41 +1,59 @@
 name: Phone screens
+# Opens the screens of KiteOS's phone shell and apps in a headless Wayfire at
+# 1080 x 2220, scale 3, photographs them and looks for what is wrong
+# (docs/MOBILE-KIT.md). The pictures are the artifact "screens".
 on:
   push:
     paths:
       - 'tests/mobile/**'
+      - 'kiteos/src/packages/kite-mobile/**'
+      - 'kiteos/src/packages/kite-shell/**'
+      - 'kiteos/src/packages/kite-storage/**'
+      - 'kiteos/src/packages/kite-firewall/**'
+      - 'kiteos/src/packages/kite-notes/**'
       - '.github/workflows/mobile.yml'
   workflow_dispatch:
+    inputs:
+      only: {description: 'Only screens whose names contain (blank: all)', default: ''}
 concurrency:
   group: mobile-${{ github.ref }}
   cancel-in-progress: true
 permissions: {contents: read}
+env:
+  IMAGE: kite-mobile-ci
 jobs:
-  probe:
-    strategy:
-      fail-fast: false
-      matrix: {os: [ubuntu-24.04, ubuntu-24.04-arm]}
-    runs-on: ${{ matrix.os }}
+  screens:
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: What the runner has
-        run: |
-          nproc; free -m; uname -r; ls -laR /dev/dri || true
-          sudo modprobe vkms || true; sudo modprobe vgem || true; ls -la /dev/dri || true
-          find /lib/modules/$(uname -r) -name 'vkms*' -o -name 'vgem*' -o -name 'hyperv_drm*'
-          lsmod | grep -i drm || true
+      - name: Theme hook beside the Dockerfile
+        run: cp kiteos/src/live/config/hooks/normal/0600-kite-layout-themes.hook.chroot tests/mobile/themes.hook
+      - uses: actions/cache@v4
+        id: image
+        with:
+          path: /tmp/image.tar.zst
+          key: mobile-image-${{ runner.arch }}-${{ hashFiles('tests/mobile/Dockerfile', 'tests/mobile/themes.hook') }}
       - name: Image
         run: |
-          cp kiteos/src/live/config/hooks/normal/0600-kite-layout-themes.hook.chroot tests/mobile/themes.hook
-          time docker build -q -t kite-mobile-ci tests/mobile
-          time docker save kite-mobile-ci | zstd -T0 -3 > /tmp/image.tar.zst; ls -la /tmp/image.tar.zst
-      - name: Wayfire starts
-        run: |
-          for dev in $(ls /dev/dri/card* /dev/dri/renderD*); do echo "== $dev $(readlink -f /sys/class/drm/$(basename $dev)/device/driver)"
-          docker run --rm --privileged -v /dev/dri:/dev/dri -e WLR_RENDER_DRM_DEVICE=$dev kite-mobile-ci bash -c '
-          export XDG_RUNTIME_DIR=/tmp/run HOME=/tmp; mkdir -p -m 700 $XDG_RUNTIME_DIR
-          export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER_ALLOW_SOFTWARE=1 LIBGL_ALWAYS_SOFTWARE=1
-          printf "[core]\nplugins = ipc ipc-rules stipc\nxwayland = false\n[output:HEADLESS-1]\nmode = 1080x2220@60000\nscale = 3\n" > /tmp/wf.ini
-          (timeout 9 wayfire -c /tmp/wf.ini > /tmp/wf.log 2>&1 &) ; sleep 3
-          export WAYLAND_DISPLAY=wayland-1; ls $XDG_RUNTIME_DIR; wlr-randr; time grim /tmp/a.png; ls -la /tmp/a.png; grep -E "EE|GL_|renderer|WW" /tmp/wf.log | tail -12'
-          done
+          if [ -s /tmp/image.tar.zst ]; then zstd -dc /tmp/image.tar.zst | docker load
+          else docker build -q -t $IMAGE tests/mobile && docker save $IMAGE | zstd -T0 -3 > /tmp/image.tar.zst; fi
+      - name: Graphics node (vgem, drawn by llvmpipe)
+        run: sudo modprobe vgem; ls /dev/dri
+      - name: Sums and messages
+        run: docker run --rm -v "$PWD:/repo:ro" $IMAGE python3 -B -m pytest -q -p no:cacheprovider /repo/tests/mobile
+      - name: Pictures
+        id: pictures
+        run: tests/mobile/run.sh out ${{ inputs.only }}
+      - name: Measurements
+        if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' }}
+        run: tests/mobile/run.sh perf --perf
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: |
+            out
+            perf
+          retention-days: 7
+          if-no-files-found: ignore

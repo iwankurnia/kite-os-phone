@@ -9,6 +9,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 FLOOR = 4.7
+PRIORITY = Gtk.STYLE_PROVIDER_PRIORITY_USER + 5
 _state = {"done": False, "words": None, "colour": None}
 
 
@@ -38,10 +39,11 @@ def load():
     except GLib.Error as e:
         print("kitemobile: mobile.css: %s" % e.message, flush=True)
         return
-    base = Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-    Gtk.StyleContext.add_provider_for_screen(screen, provider, base + 2)
+    # above the account's gtk.css (KiteOS's rules for every GTK app) and the
+    # dark sheets of kitetheme.py
+    Gtk.StyleContext.add_provider_for_screen(screen, provider, PRIORITY)
     _state["words"] = Gtk.CssProvider()
-    Gtk.StyleContext.add_provider_for_screen(screen, _state["words"], base + 3)
+    Gtk.StyleContext.add_provider_for_screen(screen, _state["words"], PRIORITY + 1)
     follow()
     try:
         import kitetheme
@@ -49,6 +51,17 @@ def load():
     except ImportError:
         pass
     Gtk.Settings.get_default().connect("notify::gtk-theme-name", lambda *_: GLib.idle_add(follow))
+
+
+def app_css(path):
+    """An app's own style sheet, above the phone's."""
+    provider = Gtk.CssProvider()
+    try:
+        provider.load_from_path(path)
+    except GLib.Error as e:
+        print("kitemobile: %s: %s" % (path, e.message), flush=True)
+        return
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider, PRIORITY + 2)
 
 
 def follow():
