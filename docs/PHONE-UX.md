@@ -15,8 +15,8 @@ The owner, 25 December 2026: "don't forget about KiteOS's look and feel". Somebo
 a glance that this is KiteOS, and with the logo covered nobody should take it for Android or an iPhone. What makes it so:
 
 - **Mica: the wallpaper is in every window.** Behind the title of each page lies the wallpaper, frosted, under KiteOS's tint
-  (`#f3f3f3` at 90 % in light, `#202020` at 88 % in dark), from the top edge through the status bar to the bottom of the title and
-  its chips, fading into the page. It stays in place while the page scrolls over it. Use KiteOS's own picture
+  (`#f3f3f3` at about 78 % in light, `#202020` at about 76 % in dark: thinner than drawn, because Silk hardly showed), from the top edge through the status bar to the bottom of the title and
+  its chips, fading into the page. It stays in place while the page scrolls under the title; the soft edge appears only then. Use KiteOS's own picture
   (`kiteshell/mica.py`, made once and kept), never a live blur. A page with a plain grey top is not finished.
 - **Glass for what floats:** Home's icon tiles, dock, shades, Start, tab pill, sheets, volume panel, lock card: the frosted wallpaper
   under a light tint (62 to 92 % by what must be readable on it), a thin bright edge (white at 75 % in light, 14 % in dark) and one
@@ -41,6 +41,34 @@ before handing it over, with the default wallpaper and with a dark, a bright and
   360 x 640 to 430 x 932, and in landscape without anything out of reach.
 - System areas: status bar 36 at the top, gesture bar 24 at the bottom. Content scrolls under both; controls never sit there.
 - With the keyboard up the focused field and the main action stay visible.
+
+## Spacing: one grid, both sides equal
+The owner, 25 December 2026: "put attention on padding and margin, I want it looks right and symmetrical". The first pictures had
+left edges at 12, 16, 18 and 20 on one page. From now on:
+
+- **Grid of 4.** Every distance is 4, 8, 12, 16, 24, 32 or 48. Nothing in between, no number of its own in an app: the kit has names
+  for them, and apps use those.
+- **One margin: 16 on the left and 16 on the right**, for everything: page title, section names, cards, fields, chips (the first
+  one; the row may run out on the right), main button, round button, snackbar, tab pill's smallest distance. Glass that spans the
+  screen (sheets, shades) goes to both edges and has 16 inside.
+- **Inside a card: 16 left and right.** Icon 24, then 16, then the words; the words of all rows of a card start on one line, also
+  under rows without an icon if others have one. What stands at the right end (value, arrow, switch) ends 16 from the card's edge.
+  Lines between rows start where the words start and end at the card's edge.
+- **Top and bottom equal:** what is in a row, button, chip, pill or tile is centred by what the eye sees (cap height and symbol, not the
+  font's box). Two-line rows: the same room above the first and below the second line.
+- **Symbols end on the margin:** an icon button is 48 wide to touch, but its drawn symbol lines up with the 16 margin, left
+  (Back) and right (menu). Pairs of symbols have the same size and weight.
+- **Down the page:** title to first content 16, section name to its card 8, card to next section name 24, card to card 12, last
+  content to the bottom pill 24 and scrolled clear of it.
+- **Side by side:** columns have equal widths and equal gaps (tiles 12, keys 6). A row of buttons is centred as a group; two buttons
+  share the width evenly. Grids (Home, Start, Quick settings, Calculator, dial) have the same margin left, right and between.
+- **Truly centred** means measured on the screen, not between neighbours: tab pill, sheet grabber, dialog, empty state, clock.
+- **Corners fit into each other:** inner radius = outer radius minus the distance between them.
+- **Large text** may make things taller, never uneven; right-to-left languages mirror the whole page.
+
+**Measured, not guessed:** the harness reads every widget's place and fails when a left or right edge is off the margin or two sides
+differ by more than 1, when rows of a card do not start on one line, when gaps in a grid differ, or when something meant to be
+centred is not. After that a person looks, because the eye sees what numbers miss.
 
 ## Touch and layout
 - **Targets.** This screen has 17.4 pixels per millimetre: 48 units are 8.3 mm, 56 are 9.7, 69 are 12. People need 9 to 10 mm for
