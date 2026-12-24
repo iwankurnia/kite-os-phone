@@ -170,6 +170,13 @@ class Card(Gtk.Box):
         del picture
 
     person = ""
+    known = 0                               # digits of this person's PIN, 0: a password
+
+    def other_way(self):
+        """A PIN that was a password meanwhile (changed in a terminal) must not lock anybody out."""
+        self.clear()
+        self.use(0 if self.length else (self.known or 6))
+        self.screen.keys_wanted()
 
     # -- typing
     def press(self, digit):
@@ -260,7 +267,9 @@ class Card(Gtk.Box):
         self.entry.set_visibility(not secret)
         self.entry.set_placeholder_text(hint)
         name = self.screen.person_name
-        self.use(tries.pin_length(name) if secret and hint.lower().startswith("password") and name else 0)
+        home = None if self.screen.login else os.path.expanduser("~")
+        self.known = tries.pin_length(name, home=home) if secret and hint.lower().startswith("password") and name else 0
+        self.use(self.known)
         self.set_busy(False)
         self.screen.keys_wanted()
 
@@ -488,8 +497,9 @@ class Screen(Gtk.Overlay):
         call.set_size_request(-1, 56)
         foot.pack_start(call, False, False, 0)
         foot.pack_end(self.card.face, False, False, 0)
-        self.keys = km.TextButton("Keyboard", lambda: self.show_keyboard(not self.keyboard_on))
+        self.keys = km.TextButton("Use a password", self.card.other_way)
         self.keys.set_no_show_all(True)
+        self.keys.get_child().show()
         foot.pack_end(self.keys, False, False, 0)
         foot.set_margin_start(4)                # words in a button of 12: they start 16 from the edge
         foot.set_margin_end(4)
@@ -742,7 +752,10 @@ class Screen(Gtk.Overlay):
     # -- the keyboard, for a password
     def keys_wanted(self):
         password = self.stage == "card" and not self.card.length
-        self.keys.set_visible(password and self.keyboard is not None)
+        words = "Use a PIN" if password else "Use a password"
+        self.keys.get_child().set_text(words)
+        self.keys.get_accessible().set_name(words)
+        self.keys.set_visible(self.stage == "card" and self.card.secret and self.card.entry.get_text() == "")
         if self.keyboard is not None:
             self.show_keyboard(password)
 

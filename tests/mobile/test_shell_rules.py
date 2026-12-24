@@ -214,3 +214,40 @@ def test_rows_of_tiles():
     assert [[n for n, _w in row] for row in tiles.rows(tiles.DEFAULT)] == [
         ["wifi", "bluetooth"], ["data", "dnd", "torch"], ["rotate", "hotspot", "flight"]]
     assert [len(row) for row in tiles.rows(["data", "wifi", "dnd"], 2)] == [1, 1, 1]
+
+
+def test_the_steps_of_the_first_start():
+    from phonesetup import words as plan
+    ready = {"online": True, "clock_ok": True, "sim": "ready", "face": False}
+
+    def shown(**facts):
+        return [s for s in plan.STEPS if plan.wanted(s, dict(ready, **facts))]
+    assert shown() == ["hello", "wifi", "name", "pin", "battery", "apps", "safe", "gestures"]
+    assert "sim" in shown(sim="puk") and "sim" in shown(sim="missing") and "sim" not in shown(sim=None)
+    assert "sim" not in shown(sim="pin", sim_done=True)
+    assert "clock" in shown(clock_ok=False) and "apps" not in shown(online=False) and "face" in shown(finger=True)
+    assert [plan.number(s) for s in plan.STEPS if s != "clock"] == list(range(1, 11)) and plan.number("finish") == 10
+    assert not plan.clock_ok(1970) and plan.clock_ok(2026) and not plan.clock_ok(2099)
+    assert plan.zone_for("id_ID.UTF-8") == "Asia/Jakarta" and plan.zone_for("sv_SE.UTF-8") == ""
+
+
+def test_pins_that_are_too_easy():
+    from phonesetup import words as plan
+    assert plan.pin_problem("204118") == ""
+    for easy in ("000000", "123456", "654321", "345678", "121212", "204204", "12345", "abcdef", "112233"):
+        assert plan.pin_problem(easy), easy
+
+
+def test_a_pin_changed_in_settings_counts_first(tmp_path):
+    from phonelock import tries
+    system = tmp_path / "pins"
+    system.write_text("sam 6\n")
+    own = tmp_path / ".config" / "kite" / "pin"
+    own.parent.mkdir(parents=True)
+    assert tries.pin_length("sam", str(system), str(tmp_path)) == 6
+    own.write_text("0\n")
+    assert tries.pin_length("sam", str(system), str(tmp_path)) == 0
+    own.write_text("4\n")
+    assert tries.pin_length("sam", str(system), str(tmp_path)) == 4
+    own.write_text("rubbish")
+    assert tries.pin_length("sam", str(system), str(tmp_path)) == 6

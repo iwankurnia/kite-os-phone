@@ -370,7 +370,8 @@ class Grid:
         first = top + (head if not self.land else 0)
         self.rows = max(1, (self.dots_y - first + self.gap_y) // (cell_h + self.gap_y))
         self.top = self.dots_y - self.rows * (cell_h + self.gap_y) + self.gap_y
-        self.cell_w = self.TILE + (room - self.columns * self.TILE) / (self.columns - 1)
+        self.pitch = self.TILE + (room - self.columns * self.TILE) / (self.columns - 1)
+        self.cell_w = min(self.pitch, self.TILE + 24)
         self.left = left + self.SIDE - (self.cell_w - self.TILE) / 2
 
     @property
@@ -384,7 +385,7 @@ class Grid:
         """(x, y, w, h) of PLACE on a page of COUNT items: the last row
         stands lowest, so two rows are at the foot, not at the head."""
         row = place // self.columns + self.rows - min(self.rows, self.rows_of(count))
-        return (self.left + (place % self.columns) * self.cell_w, self.top + row * (self.cell_h + self.gap_y),
+        return (self.left + (place % self.columns) * self.pitch, self.top + row * (self.cell_h + self.gap_y),
                 self.cell_w, self.cell_h)
 
     def place_at(self, x, y, count):
@@ -393,7 +394,7 @@ class Grid:
         of another app means "into a folder with it"."""
         skipped = self.rows - min(self.rows, self.rows_of(count))
         row = int((y - self.top + self.gap_y / 2) // (self.cell_h + self.gap_y)) - skipped
-        column = int((x - self.left) // self.cell_w)
+        column = int((x - self.left + (self.pitch - self.cell_w) / 2) // self.pitch)
         row = max(0, min(self.rows_of(count) - 1 + (1 if skipped else 0), row))
         column = max(0, min(self.columns - 1, column))
         place = max(0, min(count, row * self.columns + column))

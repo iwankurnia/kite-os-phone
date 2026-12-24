@@ -121,6 +121,29 @@ class Shell(Gtk.Application):
         self.life = client.Life(self.on_life)
         self.take_running(self.life.value("Running") or [])
         self.life.get("ListApps", self.take_apps)
+        self.first_run()
+
+    def first_run(self):
+        """What was chosen at the first start and belongs to this session
+        (kite-setup-apply choices), taken over once."""
+        import json
+        base = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "kite")
+        mark = os.path.join(base, "first-run-done")
+        if os.path.exists(mark):
+            return
+        try:
+            with open("/var/lib/kite/first-run.json", encoding="utf-8") as f:
+                chosen = json.load(f)
+        except (OSError, ValueError):
+            return
+        if chosen.get("checkins") in ("often", "normal", "rare"):
+            self.life.do("SetSetting", "sv", "checkins", GLib.Variant("s", chosen["checkins"]))
+        if chosen.get("large-text") == "on":
+            source = Gio.SettingsSchemaSource.get_default()
+            if source is not None and source.lookup("org.gnome.desktop.interface", True) is not None:
+                Gio.Settings.new("org.gnome.desktop.interface").set_double("text-scaling-factor", 1.3)
+        with open(mark, "w", encoding="ascii"):
+            pass
 
     def start_service(self, name):
         if name == "power":

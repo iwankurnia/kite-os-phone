@@ -131,6 +131,46 @@ def fake_wifi():
     radios.Wifi.saved = lambda self, ssid: []
 
 
+def setup(what):
+    """The first start, at one of its steps."""
+    import phoneshell                       # noqa: F401
+    sys.path.insert(0, "/usr/lib/kite/setup")
+    from gi.repository import GLib, Gtk
+    from phonesetup import app
+    from phoneshell import radios
+    step, _, case = what.partition("-")[2].partition(".")
+    window = Gtk.Window(title="Set up KiteOS")
+    made = app.open_window(window, demo=True)
+    made.state = {"language": "en_GB.UTF-8", "full_name": "Sam", "zone": "Europe/London"}
+    nets = [{"ssid": "Home Wi-Fi", "signal": 84, "security": "wpa-psk", "in_use": True},
+            {"ssid": "Cafe Guest", "signal": 60, "security": "none", "in_use": False},
+            {"ssid": "Flat 3B", "signal": 52, "security": "wpa-psk", "in_use": False},
+            {"ssid": "Work", "signal": 40, "security": "enterprise", "in_use": False}]
+
+    def survey():
+        return ({"face": True, "fingerprint": False}, ({"wifi": True, "wifi_connected": "Home Wi-Fi"}, nets) if case != "none"
+                else ({"wifi": True, "wifi_connected": ""}, []))
+    made._surveyed(survey())
+    made._surveyed = lambda _found: None
+    made.modem.state = radios.read_modem({"/m": {radios.MODEM: {
+        "State": -1 if case == "missing" else 2, "StateFailedReason": 2, "Sim": "/s", "SignalQuality": (0, True),
+        "UnlockRequired": {"pin": 2, "puk": 4}.get(case, 1), "UnlockRetries": {2: 3, 4: 10}}}})
+    made.modem_changed()
+    window.show()
+
+    def go():
+        made.go(step)
+        if case == "again":
+            made.step.first = "204118"
+            made.step._words()
+            made.step.press("2")
+        if case == "password":
+            made.step.on_second()
+        return False
+    GLib.timeout_add(200, go)
+    Gtk.main()
+
+
 def lock(what):
     """The lock screen's face in an ordinary surface (kite-lock needs PAM and
     a locked session)."""
@@ -197,6 +237,8 @@ def main():
     make_apps(150 if what == "many" else 0)
     if what != "bare":
         glance()
+    if what.startswith("setup-"):
+        return setup(what)
     if what.startswith("lock") or what == "login":
         return lock(what)
     import phoneshell                       # noqa: F401  (its paths)

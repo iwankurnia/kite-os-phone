@@ -207,3 +207,12 @@ button.ms-key label.ms-key-letters { font-weight: 500; }
 .ms-lock.bright button.ms-red label, .ms-lock.bright button.ms-red image { color: #ffffff; }
 .ms-lock.bright button.ms-big-tile { background-color: alpha(white, 0.72); border-color: alpha(white, 0.75); }
 .ms-lock.bright .ms-disc { background-color: alpha(black, 0.06); }
+
+/* ---- first start ---- */
+.ms-setup .ms-setup-title { font-size: 21pt; font-weight: 600; letter-spacing: -0.3px; }
+.ms-setup .ms-setup-text { font-size: 12pt; color: @kite_muted; }
+.ms-setup .ms-small { font-size: 9.75pt; color: @kite_muted; }
+.ms-setup button.ms-key, .ms-setup button.ms-key:hover { border-color: @kite_line; background-color: @kite_surface; }
+.ms-setup button.ms-key:active { background-color: alpha(@theme_fg_color, 0.14); }
+.ms-setup button.ms-key.bare { border-color: transparent; background-color: transparent; }
+.ms-setup button.ms-key label.ms-key-letters { color: @kite_muted; }

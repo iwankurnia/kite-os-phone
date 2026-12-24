@@ -1,0 +1,5 @@
+run = /repo/tests/mobile/shell/demo.py home
+window = kite-home
+settle = 600
+size = 740x360
+variants = light

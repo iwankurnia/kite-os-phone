@@ -50,8 +50,19 @@ class Tries:
 PINS = "/var/lib/kite/pins"         # "sam 6": this person's password is a PIN of six digits (kite-setup-apply writes it)
 
 
-def pin_length(name, file=PINS):
-    """How many digits NAME's PIN has; 0 when it is a password."""
+OWN = ".config/kite/pin"            # the same number, written by Settings when somebody changes their own PIN or password
+
+
+def pin_length(name, file=PINS, home=None):
+    """How many digits NAME's PIN has; 0 when it is a password. HOME: that
+    person's home where it can be read (the lock screen): newer than FILE."""
+    if home:
+        try:
+            with open(os.path.join(home, OWN), encoding="ascii") as f:
+                own = int(f.read().strip() or 0)
+            return own if 4 <= own <= 12 else 0
+        except (OSError, ValueError):
+            pass
     try:
         with open(file, encoding="utf-8") as f:
             for line in f:

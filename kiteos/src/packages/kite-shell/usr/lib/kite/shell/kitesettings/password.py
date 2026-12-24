@@ -153,5 +153,22 @@ def change(old, new, program="passwd"):
     finally:
         os.close(master)
     if code == 0:
+        keep_pin(new)
         return True, ""
     return False, explain(said, code)
+
+
+def keep_pin(new, home=None):
+    """How many digits a PIN has (0: it is a password now), for the lock
+    screen of a phone, which shows a number pad for it (phonelock/tries.py).
+    Only where that file is there or this is a phone; never the digits."""
+    path = os.path.join(home or os.path.expanduser("~"), ".config", "kite", "pin")
+    pin = len(new) if new.isdigit() and 4 <= len(new) <= 12 else 0
+    if not pin and not os.path.exists(path) and not os.path.exists("/var/lib/kite/pins"):
+        return
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="ascii") as f:
+            f.write("%d\n" % pin)
+    except OSError:
+        pass
