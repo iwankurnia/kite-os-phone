@@ -111,6 +111,7 @@ class Jobs:
             self._end(job, "failed")
             return
         write_json(self.left, {"pid": child.pid, "start": began(child.pid), "title": job.title, "key": job.key, "done": job.done})
+        job.child = child               # kept: Python would else collect how it ended before we are told
         reader = _Reader(self.data, self.log)
         job.timer = GLib.timeout_add(500, self._look, job, reader)
 
@@ -119,7 +120,11 @@ class Jobs:
                 GLib.source_remove(job.timer)
                 job.timer = 0
             self._look(job, reader)
-            code = os.waitstatus_to_exitcode(status)
+            try:
+                code = os.waitstatus_to_exitcode(status)
+            except ValueError:                          # it ended, and nobody can say how
+                self._end(job, "over")
+                return
             if code == 0:
                 self._step(job, number + 1)
             else:

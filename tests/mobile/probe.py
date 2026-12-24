@@ -159,9 +159,10 @@ def too_wide(window, _allocation):
     """What makes a page wider than its window, said at the moment it is laid out: a while
     later nothing may be left of it."""
     def walk(widget):
+        if isinstance(widget, Gtk.ScrolledWindow) and widget.get_policy()[0] != Gtk.PolicyType.NEVER:
+            return                              # it is there to be wider
         for child in kids_of(widget):
-            if child.get_mapped() and child.get_allocated_width() > window.get_allocated_width() and \
-                    not isinstance(widget, Gtk.ScrolledWindow):
+            if child.get_mapped() and child.get_allocated_width() > window.get_allocated_width():
                 way, inner = [], child
                 while inner is not None:
                     way.append("%s %d" % (type(inner).__name__, inner.get_preferred_width()[0]))
