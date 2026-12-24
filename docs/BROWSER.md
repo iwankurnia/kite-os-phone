@@ -111,3 +111,28 @@ Passwords come with the "hidden, sensitive" hints. **Not there:** `enterkeyhint`
 ## Video and drawing
 GStreamer decodes; when the phone's decoder is switched on (`VIDEO.md`) `v4l2h264dec` is there for it, untried. Drawing goes to the graphics chip; `KITE_BROWSER_SOFTWARE=1` draws without.
 **No video calls:** Debian builds WebKitGTK without WebRTC.
+
+## Tests
+`.github/workflows/browser.yml`, arm64, on every push that touches the browser:
+
+| What | Where |
+|---|---|
+| Addresses, memory plan, store, a full disk | `tests/browser/test_address.py` (runs anywhere) |
+| The engine against servers with made-up sites and certificates: blocking, https, cookies, processes and sites, pausing, letting go, crashes, 50 tabs, sandbox, address bar | `tests/browser/engine_test.py` |
+| Fields and KiteOS's keyboard, with a finger | `tests/browser/ime.py` |
+| Every screen, light, dark, 160 % words, with the kit's measured checks | `tests/browser/screens`, `screens.sh` |
+| A finger dragging in a sheet and on the tabs | `tests/browser/drag_test.py` |
+
+`tools/browser-bench` has the memory measurements, `tests/browser/probe` single questions to the engine.
+
+## First day on the phone
+1. `python3 tools/browser-bench/phone.py`, about ten minutes, nothing else open. It prints what 1, 3, 6 and 10 tabs cost with and without the graphics chip, counted three ways, and the frames while
+   scrolling. **If a tab costs more with the chip than about 200 MB, or scrolling is slower with it, start the browser with `KITE_BROWSER_SOFTWARE=1`** and write the numbers into this file.
+2. Text fields, a video, a call to a neighbour's web server without https, a real bank page to look at, not to use.
+3. Leave the browser for a minute, come back; open 20 tabs of ordinary sites; `kite-life status`.
+
+## Not done
+- Camera as a source for a file upload (only files); printing; a password store or filling in passwords; real text selection with handles (a long press offers the word and the paragraph).
+- `kitelife/policy.py` does not know that the web apps `org.kiteos.Browser.app-...` belong to this browser: their background setting should follow it.
+- KiteOS's share sheet: asked for as `org.kiteos.Share1`, `ShareText(title, address)`; until the shell offers it, a sheet of our own.
+- A key of the owner's could sign lists that KiteOS itself collects. Not needed for safety as said above; it would hide from the lists' makers which phones ask.
