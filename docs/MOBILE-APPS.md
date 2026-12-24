@@ -79,7 +79,33 @@ Preview: its ribbon and tools would have needed a new app, which those two alrea
   the keyboard where there is a field. Each was looked at beside its drawing.
 - `tests/mobile/apps.py`: start, memory, idle; the table below.
 
-@@NUMBERS@@
+**Measured** (run 51666416927, 25 December 2026; a server's arm64 core drawing in software: to compare with each other, the
+A8's large cores need about four times as long, its small ones eight):
+
+| App | First frame | Memory (own) | Processor in 10 s of rest |
+|---|---|---|---|
+| Files | 125 ms | 72 MB (62) | 0 ms |
+| Camera (test picture) | 115 ms | 84 MB (73) | 370 ms |
+| Music | 138 ms | 96 MB (87) | 0 ms |
+| Video, list | 132 ms | 79 MB (69) | 0 ms |
+| Video, playing | 122 ms | 84 MB (74) | 80 ms |
+| Preview, photos | 151 ms | 88 MB (78) | 0 ms |
+| Preview, one photo | 149 ms | 84 MB (70) | 0 ms |
+| Preview, PDF | 154 ms | 103 MB (93) | 0 ms |
+| Notes | 149 ms | 87 MB (77) | 0 ms |
+| Calculator | 106 ms | 66 MB (57) | 10 ms |
+| Text Editor | 151 ms | 72 MB (62) | 0 ms |
+| Terminal | 124 ms | 74 MB (63) | 0 ms |
+| Screenshot | 171 ms | 67 MB (57) | 0 ms |
+| Sound Recorder | 117 ms | 68 MB (58) | 0 ms |
+| Font Viewer | 109 ms | 66 MB (56) | 0 ms |
+| Paint | 102 ms | 65 MB (56) | 0 ms |
+| Files, 10,000 files | 126 ms | 88 MB (78) | 0 ms |
+
+Most of each is Python, GTK and the kit: an empty page has 65 MB. Two apps in one process share that; KiteOS's `kite-apphost`
+does it for Files, Calculator, Text Editor, Screenshot, Recorder and Font Viewer, here each was started alone.
+
+A fling through 10,000 files: 112 frames, median 3.1 ms, the longest 12.0 ms, none late; 100 MB afterwards.
 
 ## Only the phone can tell
 

@@ -437,7 +437,7 @@ def shoot(screen, out):
                 break
         text = session.log_text()
         result["log"] = [line for line in text.splitlines()
-                         if re.search(r"Traceback|Error|CRITICAL|Gtk-WARNING|kitemobile:|^\s+File|^\w*Exception", line)][:30]
+                         if re.search(r"Traceback|Error|CRITICAL|Gtk-WARNING|kitemobile:|^\s+File|^\w*Exception|^kite-\w+: |^kitemedia: ", line)][:30]
     except Exception as e:
         result["error"] = "%s: %s" % (type(e).__name__, e)
         if session is not None:

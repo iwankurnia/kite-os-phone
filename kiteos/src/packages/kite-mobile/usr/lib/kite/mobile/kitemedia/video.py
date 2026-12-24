@@ -461,9 +461,9 @@ def window(Base, videodata):                    # noqa: N803 - a class
             drag.connect("drag-end", self._finger_up)
             tap = self.tap = Gtk.GestureMultiPress.new(self.area)
             tap.connect("released", self._tapped)
-            tap.group(drag)
 
         def _tapped(self, _gesture, count, x, _y):
+            print("Error-debug tapped", count, self.gesture, self.revealer.get_reveal_child(), self.want_play, flush=True)
             if self.gesture is not None:
                 return
             width = self.area.get_allocated_width()
@@ -589,14 +589,6 @@ def window(Base, videodata):                    # noqa: N803 - a class
                 self._front()
             self.leaving = 0
             return False
-
-        def pause(self):
-            import sys
-            import traceback
-            print("Error-debug pause active=%s unseen=%s at %s" % (self.is_active(), self.unseen, self.position()), flush=True)
-            traceback.print_stack(file=sys.stdout)
-            sys.stdout.flush()
-            super().pause()
 
         def has_sound(self):
             return self.playbin.get_property("n-audio") > 0

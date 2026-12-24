@@ -822,10 +822,11 @@ def make_app():
                 if self.sink_kind != "cairo" and self._from_video_sink(msg.src):
                     # GL could not draw here: the processor draws instead.
                     path, at = self.path, self.position()
+                    play = self.want_play or bool(self.pending and self.pending.get("play"))   # it was about to start
                     self._drop_pipeline()
                     self._build_pipeline("cairo")
                     if path:
-                        self.open_path(path, start=at, sub=self.ext_sub, play=self.want_play, rescan=False)
+                        self.open_path(path, start=at, sub=self.ext_sub, play=play, rescan=False)
                     return
                 self._failed(err.message)
 
