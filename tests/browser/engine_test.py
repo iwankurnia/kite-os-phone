@@ -371,6 +371,7 @@ def inside():
     news.set_shields(False)
     until(lambda: [r for r in requests() if r["host"] == ADS[0]])
     check("Shields off lets this site through", bool([r for r in requests() if r["host"] == ADS[0]]))
+    spend(1.5)                                  # (all of that page's)
     count = len([r for r in requests() if r["host"] in ADS])
     news.set_shields(True)
     loaded(news)

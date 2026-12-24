@@ -199,7 +199,12 @@ class Tabs(km.Page):
 
     def _down(self):
         adj = self.scroller.get_vadjustment()
-        GLib.idle_add(lambda: adj.set_value(adj.get_upper()) and False)
+
+        def placed():
+            self.column.queue_resize()          # (the room under the title was worked out after the first layout)
+            GLib.idle_add(lambda: adj.set_value(adj.get_upper()) and False)
+            return False
+        GLib.idle_add(placed)
 
     def open(self, tab):
         self.browse.window_.pop()

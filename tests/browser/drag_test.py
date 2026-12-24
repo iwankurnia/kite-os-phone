@@ -29,21 +29,18 @@ app.quiet()
 print("after", app.ask("scroll"), flush=True)
 session.picture(sys.argv[1] + "/drag-after.png")
 words = [w["text"] for win in app.tree()["windows"] for w in win["widgets"] if w.get("text")]
-print("pressed" if "It opens from Start, in a window of its own." in words else "ok, nothing pressed")
+pressed = "It opens from Start, in a window of its own." in words
+print("pressed" if pressed else "ok, nothing pressed")
 print(session.log_text()[-3000:])
 app.end()
-app = session.app("/repo/tests/browser/room_probe.py https://kitefestival.test/")
+app = session.app("kite-browser https://kitefestival.test/")
 app.quiet(2500)
 session.tap(*app.find("Tabs, "))
 time.sleep(1)
 app.quiet()
-print("tabs", app.ask("scroll"), flush=True)
-for w in app.tree()["windows"][0]["widgets"]:
-    if set(w.get("classes") or ()) & {"km-head", "km-column", "kb-card"}:
-        print("  ", w["type"], w["classes"], w["rect"])
-session.drag(180, 400, 180, 460, ms=300, rest=200)
-app.quiet()
-print("\n".join(line for line in session.log_text().splitlines() if "Tabs" in line)[-2500:])
-print("tabs dragged", app.ask("scroll"), flush=True)
+spots = {name: w["rect"] for w in app.tree()["windows"][0]["widgets"] for name in w.get("classes") or () if name in ("km-head", "kb-card")}
+clear = spots["kb-card"][1] >= spots["km-head"][3] - 16          # (it fades out over its last 16)
+print("ok, the cards start under the title" if clear else "the title lies over the cards", spots)
 app.end()
 session.close()
+sys.exit(1 if pressed or not clear else 0)

@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Measure one browser with the pages of pages.py: bench.py ENGINE RESULT_DIR
+"""Measure one browser with the pages of pages.py: bench.py ENGINE RESULT_DIR [quick]
+
+ENGINE: brave, brave-saver (its tabs but three discarded, as its Memory Saver does after hours), chromium,
+chromium-low, webkit... (wk.py with the switches the name says), kite (kite-browser as it is installed).
 
 Memory is PSS (each shared page counted by its share), added up over every
 process the browser started, from /proc/PID/smaps_rollup.

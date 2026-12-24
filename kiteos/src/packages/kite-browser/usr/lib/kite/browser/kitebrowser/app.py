@@ -87,7 +87,11 @@ class App(km.Application):
         self.activate()
         for text in args.address:
             url = self._from_outside(text, line)
-            if url:
+            front = self.browse.tab
+            if url and front.view is None and not front.url and front.private == args.private:
+                self.browse.window_.pop(self.browse)
+                self.browse.go(url)             # an empty tab is there already
+            elif url:
                 self.new_tab(url, args.private)
         if (args.new_tab or args.private) and not args.address:
             self.new_tab("", args.private)

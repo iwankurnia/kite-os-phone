@@ -42,7 +42,10 @@ def wait(what, seconds):
     return False
 
 
-session = Session()
+# A small phone, so that four plain pages are more than there is room for.
+with open("/tmp/meminfo", "w", encoding="ascii") as f:
+    f.write("MemTotal: 1228800 kB\nMemAvailable: 716800 kB\n")
+session = Session(env={"KITE_MEMINFO": "/tmp/meminfo"})
 subprocess.run("mkdir -p $HOME/.cache && cp -a /tmp/profile/.cache/. $HOME/.cache/", shell=True, env=session.env, check=True)
 session.settings("light", 1.0)
 app = session.app("kite-browser https://kitefestival.test/")
@@ -52,6 +55,7 @@ for name in ("harbour", "weather", "recipes"):
     time.sleep(2)
 app.quiet(500)
 check("links from other apps open as tabs", len(tabs()) == 4, tabs())
+check("no empty tab is left beside them", app.find("Tabs, 4 open") is not None)
 check("three out of sight stand still, the one in front does not", wait(lambda: sorted(tabs().values()).count("T") == 3, 50), tabs())
 session.tap(*app.find("Tabs, "))
 time.sleep(1.2)
@@ -62,7 +66,7 @@ time.sleep(0.5)
 before = len(tabs())
 other = session.app("kite-mobile-gallery rows")
 other.quiet(500)
-check("left for another app, it lets pages go", wait(lambda: len(tabs()) <= 2, 25), before, tabs())
+check("left for another app, it lets pages go", wait(lambda: len(tabs()) <= 2 < before, 25), before, tabs())
 os.killpg(app.child.pid, signal.SIGTERM)
 check("asked to end, it ends", wait(lambda: app.child.poll() is not None, 5), app.child.poll())
 again = session.app("kite-browser")
