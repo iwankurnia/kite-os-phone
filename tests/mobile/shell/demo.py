@@ -310,6 +310,11 @@ def main():
     return shell.run([])
 
 
+def GLib_variant(kind, value):
+    from gi.repository import GLib
+    return GLib.Variant(kind, value)
+
+
 def open_at(shell, what):
     if what in ("start", "many"):
         shell.start.bring()
@@ -354,6 +359,23 @@ def open_at(shell, what):
         from phoneshell import ask
         shell.life = type("Life", (), {"do": lambda self, *a: None})()
         ask.background(shell, shell.apps.all["whatsapp.desktop"], "whatsapp", "WhatsApp", "always")
+    elif what == "hang":
+        from kiteshell import hang, hangdialog
+        title, sub = hang.wording("Files")[:2]
+        hangdialog.HangDialog(shell, title, sub, icon="kite-files").present()
+    elif what == "password":
+        from kiteshell import polkitagent
+        polkitagent.Prompt.begin = lambda self: None
+        polkitagent.app_from_chain = lambda *_a: {"name": "App Centre", "icon": "kite-app-centre", "program": "/usr/bin/kite-apps"}
+        agent = polkitagent.Agent(shell)
+        agent.current = polkitagent.Request(None, "org.freedesktop.packagekit.package-install", "Authentication is required",
+                                            "", {"polkit.subject-pid": "1"}, "c", [("unix-user", {"uid": os.getuid()})])
+        agent.prompt = polkitagent.Prompt(agent, agent.current)
+        agent.prompt.show()
+    elif what == "access":
+        shell.access._call(None, None, None, None, None, GLib_variant("(osssssa{sv})", (
+            "/a", "whatsapp", "", "Allow WhatsApp to use the camera?", "Pictures and videos can be taken while it is open.",
+            "", {})), None)
     elif what == "share":
         path = os.path.join(os.environ["HOME"], "Kite festival.jpg")
         shutil.copy("/usr/share/backgrounds/kite/kites.jpg", path)

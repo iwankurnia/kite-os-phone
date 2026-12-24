@@ -116,9 +116,10 @@ class Access:
         app = self.shell.apps.by_key(app_id)
 
         def answer(code):
-            if invocation is not None and app_id in self.open:
+            if app_id in self.open:
                 self.open.pop(app_id)
-                invocation.return_value(GLib.Variant("(ua{sv})", (code, {})))
+                if invocation is not None:
+                    invocation.return_value(GLib.Variant("(ua{sv})", (code, {})))
         if app_id in self.open or self.shell.locked:
             invocation.return_value(GLib.Variant("(ua{sv})", (1, {})))
             return

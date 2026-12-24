@@ -476,6 +476,51 @@ class ShotCard(Surface):
 
 
 # --------------------------------------------------------------------- dialogs --
+def phone_form(widget):
+    """A laptop's card for a phone: no width of its own, and the buttons of a
+    row under each other, the one that says yes first, a link last."""
+    if widget.get_size_request()[0] > 200:
+        widget.set_size_request(-1, widget.get_size_request()[1])
+    if not isinstance(widget, Gtk.Box):
+        return
+    if widget.get_orientation() == Gtk.Orientation.HORIZONTAL:
+        buttons = _only_buttons(widget)
+        if len(buttons) > 1:
+            for button in buttons:
+                button.get_parent().remove(button)
+            for child in widget.get_children():
+                child.destroy()
+
+            def rank(button):
+                context = button.get_style_context()
+                return 0 if context.has_class("accent") else 2 if context.has_class("kite-dialog-link") else 1
+            widget.set_orientation(Gtk.Orientation.VERTICAL)
+            widget.set_homogeneous(False)
+            widget.set_spacing(metrics.GAP)
+            for button in sorted(buttons, key=rank):
+                widget.pack_start(button, False, False, 0)
+            return
+    for child in widget.get_children():
+        if isinstance(child, Gtk.Button) and child.get_style_context().has_class("kite-dialog-button"):
+            label = child.get_child()
+            if isinstance(label, Gtk.Label):
+                label.set_xalign(0.5)
+        phone_form(child)
+
+
+def _only_buttons(box):
+    """The dialog's own buttons in BOX and in boxes in it; [] when there is anything else."""
+    found = []
+    for child in box.get_children():
+        if isinstance(child, Gtk.Button) and child.get_style_context().has_class("kite-dialog-button"):
+            found.append(child)
+        elif isinstance(child, Gtk.Box) and _only_buttons(child):
+            found += _only_buttons(child)
+        else:
+            return []
+    return found
+
+
 class PhoneDialog(Surface):
     """kiteshell.sysdialog.Dialog in a phone's form: the same calls, a card at
     the foot of the screen over a dimmed app. So the password question, a
@@ -490,14 +535,14 @@ class PhoneDialog(Surface):
         self.window = self                      # what sysdialog's users look at
         catcher = Gtk.EventBox()
         catcher.set_visible_window(False)
-        catcher.connect("button-release-event", lambda *_a: self.cancel() or True)
+        catcher.connect("button-release-event", self._on_press)
         over = Gtk.Overlay()
         over.add(catcher)
         self.holder = look.Glass("panel", 24)
         self.holder.set_valign(Gtk.Align.END)
         for side in ("start", "end"):
             getattr(self.holder, "set_margin_" + side)(16)
-        self.holder.set_margin_bottom(40)
+        self.holder.set_margin_bottom(24 + 16)
         self.card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.card.set_border_width(24)
         for style in ("kite-dialog-card", "ms-dialog", name):
@@ -517,7 +562,16 @@ class PhoneDialog(Surface):
         sysdialog.load_style()
         for child in self.card.get_children():
             self.card.remove(child)
+        phone_form(widget)
         self.card.pack_start(widget, True, True, 0)
+
+    def insets_changed(self, _top, _right, bottom, _left):
+        self.holder.set_margin_bottom(bottom + 16)      # it stands on the keyboard
+
+    def _on_press(self, _widget, _event):
+        """Beside the card; the password question takes no answer from there."""
+        self.cancel()
+        return True
 
     def present(self, focus=None):
         self.show_all()

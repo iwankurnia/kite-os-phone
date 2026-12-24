@@ -116,7 +116,7 @@ class Start(Surface):
         self.account.set_margin_bottom(bottom)
         self.account.set_visible(not self.kite_phone.keyboard_up)
         if self.kite_phone.keyboard_up:
-            self.entry.set_margin_bottom(8)
+            self.entry.set_margin_bottom(bottom + 8)
         else:
             self.entry.set_margin_bottom(0)
         self.sheet.set_margin_top(top + 16)

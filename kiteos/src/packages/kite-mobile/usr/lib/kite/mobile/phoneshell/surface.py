@@ -35,6 +35,20 @@ class ShellFrame(kitwindow.Frame):
     def leave(self):
         self.window.put_away()
 
+    # A panel keeps its height when the keyboard comes; the compositor says
+    # instead how much of its foot is covered.
+    def _set_insets(self, *insets):
+        self.keyboard_up = insets[2] > 100
+        super()._set_insets(*insets)
+        focus = self.window.get_focus()
+        if self.keyboard_up and focus is not None:
+            GLib.idle_add(lambda: kitwindow.reveal(focus) and False)
+
+    def _sized(self, widget, allocation):
+        super()._sized(widget, allocation)
+        if self.insets is not None:
+            self.keyboard_up = self.insets[2] > 100
+
     def _deeper(self):
         return super()._deeper() or self.window.deeper()
 
@@ -71,6 +85,7 @@ class Surface(Gtk.Window):
             self.motion = self.kite_phone.motion
         else:
             self.motion = motion.Motion(self)
+            self.motion.on_insets = self.insets_changed
         if role:
             self.motion.role(role)
         if frame:
@@ -89,6 +104,9 @@ class Surface(Gtk.Window):
         """(top, right, bottom, left): where controls must not be."""
         frame = getattr(self, "kite_phone", None)
         return frame.get_insets() if frame is not None else (0, 0, 0, 0)
+
+    def insets_changed(self, top, right, bottom, left):
+        """Of a surface without the kit's frame: the keyboard came or went."""
 
     # -- drawing: what lies under the widgets
     def ground(self, cr):
