@@ -1,11 +1,13 @@
 """Settings > Appearance on a phone: mode, wallpaper, accent, icons, motion. The
 laptop's page without its taskbar, pointer, screens and second set of sizes."""
 import kitemobile as km
+import kiteui
 
 from .. import desktop, host
 
 desk = desktop.module("pages.appearance")
 widgets = desktop.module("widgets")
+util = desktop.module("util")
 desk.THUMB = (88, 132)           # upright, as the phone shows them
 LEFT_OUT = ("screen", "taskbar-align", "taskbar-size", "autohide", "dock-autohide", "dock-size", "taskbar-desktops",
             "cursor-theme", "cursor-size", "text-size", "document-font", "fonts", "fit")
@@ -31,6 +33,9 @@ class Page(desk.Page):
         own = km.Card(self.row("own-picture", "From your photos", title="Choose a picture", icon="folder-pictures-symbolic",
                                on_activate=lambda: self.on_choose(None)))
         sections = {row: self.anchors[row] for row in ("wallpaper", "accent", "icons", "font", "motion", "reset")}
+        reset = self.anchors["reset"]
+        reset.title.set_text("Reset the look")
+        reset.set_subtitle("Wallpaper, colours, icons and Start as KiteOS sets them up")
         look = km.Card()
         for key in ("icons", "font"):
             look.add_row(host.out(sections[key]))
@@ -49,3 +54,20 @@ class Page(desk.Page):
         child = super().add_thumbnail(path, name, pixbuf)
         km.set_name(child, name)
         return child
+
+    def on_reset(self, _button):
+        if not km.confirm(self.window, "Reset the look?", "The wallpaper, the colours, the icons and the apps pinned in Start "
+                          "go back to how KiteOS sets them up. Home, your files and your apps stay as they are. The screen "
+                          "starts again, which takes a moment.", ok="Reset", danger=True):
+            return
+
+        def done(ok):
+            if not ok:
+                self.snack("Not everything could be reset")
+            elif self.on_screen:
+                self.shown()
+        kiteui.run_async(lambda: util.run([util.shell_config(), "reset-desktop"], timeout=60)[0] == 0, done)
+
+    def snack(self, text):
+        if self.on_screen:
+            self.window.snack(text)
