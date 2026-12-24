@@ -85,6 +85,7 @@ def make_app():
     import kiteui
 
     kiteui.init("kite-camera", extra_css=CAMERA_CSS)
+    phone = common.phone("camera")              # a phone's screens (kite-mobile), else None
     GLib.set_application_name("Camera")
     Gtk.Window.set_default_icon_name("kite-camera")
     TEST = cd.test_setup()
@@ -158,7 +159,8 @@ def make_app():
                 self.list = [Camera("test-%d" % i, "Test camera %d" % i if TEST["count"] > 1 else "Test camera",
                                     cd.TEST_CAPS, test=i) for i in range(1, TEST["count"] + 1)]
                 return
-            self.provider = Gst.DeviceProviderFactory.get_by_name("v4l2deviceprovider")
+            self.provider = (phone.provider() if phone else None) or \
+                Gst.DeviceProviderFactory.get_by_name("v4l2deviceprovider")
             if self.provider is None:
                 print("kite-camera: GStreamer's V4L2 plug-in is missing", file=sys.stderr)
                 return
@@ -204,7 +206,7 @@ def make_app():
             or more faces away), for turning its picture with the screen."""
             pixels = [max([m.width * m.height for m in c.modes] or [0]) for c in self.list]
             for cam, facing in zip(self.list, cd.facings(pixels)):
-                cam.facing = facing
+                cam.facing = (phone.facing(cam) if phone else None) or facing
 
         def find(self, ident):
             for c in self.list:
@@ -224,6 +226,10 @@ def make_app():
     def make_sink(kind):
         """The preview sink and its widget: GL (the GPU scales the picture)
         or cairo (the processor does), as in Video."""
+        if phone and kind == "gl":
+            made = phone.make_sink()
+            if made:
+                return made
         if kind == "gl":
             gl = Gst.ElementFactory.make("gtkglsink", None)
             binsink = Gst.ElementFactory.make("glsinkbin", None)
@@ -257,7 +263,7 @@ def make_app():
     def video_encoder(width, height, fps, use_hw):
         kbps = cd.bitrate_kbps(width, height, fps)
         if use_hw:
-            for name in ("vah264enc", "vah264lpenc"):
+            for name in ("vah264enc", "vah264lpenc", *(phone.ENCODERS if phone else ())):
                 if has(name):
                     enc = Gst.ElementFactory.make(name, "rec-venc")
                     if enc.find_property("bitrate") is not None:
@@ -289,7 +295,8 @@ def make_app():
         return None
 
     def can_record():
-        return has("mp4mux") and (has("x264enc") or has("openh264enc") or has("vah264enc") or has("vah264lpenc"))
+        return has("mp4mux") and any(has(name) for name in ("x264enc", "openh264enc", "vah264enc", "vah264lpenc",
+                                                            *(phone.ENCODERS if phone else ())))
 
     # ------------------------------------------------------------ window --
     class ShortLevel(Gtk.LevelBar):
@@ -696,11 +703,11 @@ def make_app():
 
         def _add_recorder(self, pipe, tee, mode):
             rec = self.recording
-            venc, parse = video_encoder(mode.width, mode.height, mode.fps,
+            venc, parse = video_encoder(*self.record_size(mode), mode.fps,
                                         os.environ.get("KITE_CAMERA_HW", "1") != "0" and not self.hw_failed)
             if venc is None:
                 raise RuntimeError("no H.264 encoder")
-            rec["hw"] = venc.get_factory().get_name().startswith("va")
+            rec["hw"] = venc.get_factory().get_name().startswith(("va", "v4l2"))
             rq = make("queue", "rec-queue")
             rq.set_property("max-size-time", 3 * SECOND)
             rq.set_property("max-size-buffers", 0)
@@ -712,9 +719,9 @@ def make_app():
                 flip = make("videoflip", "rec-flip")
                 Gst.util_set_object_arg(flip, "video-direction", cd.video_direction(turns, mirror))
                 chain.append(flip)
-            chain.append(make("videoconvert", "rec-convert"))
+            chain.append(make("videoconvertscale" if has("videoconvertscale") else "videoconvert", "rec-convert"))
             nv12 = make("capsfilter", "rec-format")
-            nv12.set_property("caps", Gst.Caps.from_string("video/x-raw,format=NV12"))
+            nv12.set_property("caps", Gst.Caps.from_string(self.record_caps(mode)))
             chain += [nv12, venc]
             if parse and has("h264parse"):
                 chain.append(make("h264parse", "rec-parse"))
@@ -761,6 +768,14 @@ def make_app():
                     if not achain[-1].link(mux):
                         raise RuntimeError("cannot link the sound to the recorder")
                     rec["sound"] = True
+
+        def record_size(self, mode):
+            """(width, height) of a video from the camera's MODE: the same."""
+            return mode.width, mode.height
+
+        def record_caps(self, _mode):
+            """What the encoder is given."""
+            return "video/x-raw,format=NV12"
 
         def _drop_pipeline(self):
             self._disarm_watch()
@@ -1029,7 +1044,7 @@ def make_app():
         def _error(self, src, err, debug):
             kind = cd.classify_error(err.domain if isinstance(err.domain, str) else GLib.quark_to_string(err.domain),
                                      err.code, "%s %s" % (err.message, debug))
-            if self.sink_kind == "gl" and self._from_sink(src):
+            if self.sink_kind != "cairo" and self._from_sink(src):
                 # GL could not draw here: the processor draws instead.
                 self._drop_pipeline()
                 self.sink, self.sink_el, widget, self.sink_kind = make_sink("cairo")
@@ -1705,6 +1720,9 @@ def make_app():
         except (AttributeError, TypeError):
             pass
         return GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(data), GdkPixbuf.Colorspace.RGB, False, 8, w, h, stride)
+
+    if phone:
+        CameraWindow = phone.window(CameraWindow, cd, Gst)
 
     class App(kiteui.Application):
         def __init__(self):

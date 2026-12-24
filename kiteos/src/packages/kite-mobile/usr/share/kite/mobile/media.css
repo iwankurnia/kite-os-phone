@@ -59,3 +59,50 @@ button.kk-tile:active { background-image: none; background-color: @km_press; }
 .km-window button.kk-key.kite-key-fn label { font-size: 12.75pt; font-weight: 500; }
 .km-window button.kk-key.kite-key-op label { font-size: 18pt; font-weight: 500; color: @km_accent_words; }
 .km-window button.kk-key.kite-key-equals label { font-size: 18pt; font-weight: 700; }
+
+/* ---- a picture under the window (under.py): the window is glass there ---- */
+.km-window.kk-see-through, .km-window.kk-see-through.background { background-color: transparent; }
+
+/* ---- Camera ---- */
+.kk-cam-bar { padding: 16px 16px 40px 16px; background: none; }
+.kk-cam-bar.kk-across { padding: 16px 16px 16px 16px; }
+button.kk-cam-shutter {
+    min-width: 72px; min-height: 72px; margin: 4px; padding: 0; border: none; border-radius: 999px;
+    background-image: none; background-color: @kite_accent; color: @kite_on_accent;
+    box-shadow: inset 0 0 0 4px @kite_page, 0 0 0 3px @kite_accent;
+    transition: background-color 150ms cubic-bezier(.2, 0, 0, 1);
+}
+button.kk-cam-shutter:active { background-color: shade(@kite_accent, 0.86); }
+button.kk-cam-shutter.video, button.kk-cam-shutter.recording {
+    background-color: @kite_danger; color: #ffffff; box-shadow: inset 0 0 0 4px @kite_page, 0 0 0 3px @kite_danger;
+}
+button.kk-cam-shutter.recording { background-color: #ffffff; color: @kite_danger; }
+button.kk-cam-shutter.counting { background-color: @kite_fill_active; color: @theme_fg_color; box-shadow: inset 0 0 0 4px @kite_page, 0 0 0 3px @kite_fill_active; }
+button.kk-cam-button { min-width: 48px; min-height: 48px; border-radius: 24px; background-image: none; border: none; box-shadow: none;
+    background-color: @kite_fill_hover; color: @theme_fg_color; }
+button.kk-cam-button:active { background-color: @kite_fill_active; }
+button.kk-cam-button.on { background-color: @kite_accent_soft; color: @km_accent_words; }
+.km-window .kk-cam-seconds { font-size: 9pt; font-weight: 700; color: @km_accent_words; }
+button.kk-cam-thumb { border-radius: 8px; }
+.kk-cam-status {
+    min-height: 32px; padding: 0 12px; border-radius: 16px; background-color: alpha(black, 0.55); color: #ffffff;
+    box-shadow: inset 0 0 0 1px alpha(white, 0.14);
+}
+.km-window .kk-cam-status label, .km-window .kk-cam-rec label { color: #ffffff; font-size: 9.75pt; font-weight: 600; font-feature-settings: "tnum"; }
+.kk-cam-dot { min-width: 8px; min-height: 8px; border-radius: 4px; background-color: alpha(white, 0.5); }
+.kk-cam-status.on .kk-cam-dot { background-color: #8fb4ff; }
+.kk-cam-status.recording .kk-cam-dot { background-color: #ff6b70; }
+.kk-cam-rec { min-height: 32px; padding: 0 12px; border-radius: 16px; background-color: alpha(black, 0.6); }
+button.kk-over {
+    min-width: 40px; min-height: 40px; border: 4px solid transparent; border-radius: 24px; padding: 0; background-clip: padding-box;
+    background-image: none; background-color: alpha(black, 0.5); color: #ffffff; box-shadow: none;
+}
+button.kk-over:active { background-color: alpha(black, 0.75); }
+button.kk-over.on { background-color: alpha(white, 0.92); color: #1b1b1b; }
+.km-segments.kk-cam-modes { border-radius: 12px; background-color: alpha(black, 0.6); box-shadow: inset 0 0 0 1px alpha(white, 0.14); }
+.kk-cam-modes button.km-segment { min-width: 104px; color: #ffffff; border-radius: 12px; }
+.km-window .kk-cam-modes button.km-segment label { color: #ffffff; }
+.kk-cam-modes button.km-segment:checked { background-color: alpha(white, 0.92); color: #1b1b1b; }
+.km-window .kk-cam-modes button.km-segment:checked label { color: #1b1b1b; }
+.km-window .kk-cam-note { color: alpha(white, 0.8); }
+.km-window .kk-cam-count { font-size: 72pt; font-weight: 300; color: #ffffff; text-shadow: 0 0 2px alpha(black, 0.6), 0 2px 12px alpha(black, 0.5); }
