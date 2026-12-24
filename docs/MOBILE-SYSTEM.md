@@ -106,8 +106,9 @@ installation that outlives App Centre, a real memory card; how scrolling feels.
 ## Audits
 Two rounds of the track's own, 25 December 2026. **First** (does each control do what it says, also as an ordinary user and with nothing there?): D-Bus answers were lost to a wrong
 flag; pages took parts from a column that was thrown away; Notifications and App Centre's categories broke when opened, or opened a second time; leaving a network's page called
-the wrong `disconnect`; a window closed with a question open kept the program alive; pictures of an app came twice; "3G only" said that nobody can call; "Go back
-to the previous version" offered what a phone does not have. **Second** (`PHONE-UX.md` on every page): words cut off at 160 %, "Wi-" and "Fi" on two lines, pages wider than the screen, bars
+the wrong `disconnect`; a window closed with a question open kept the program alive; pictures of an app came twice; "3G only" said that nobody can call; how an installation ended could get lost, and the
+next one then never began (found by the test, in two of four runs); the Firewall said "protected" when its service did not run; "Go back to the previous version" offered
+what a phone does not have. **Second** (`PHONE-UX.md` on every page): words cut off at 160 %, "Wi-" and "Fi" on two lines, pages wider than the screen, bars
 of unequal length, chips that squeezed the words, values without room (they go under the words now), two pictures framed as chosen, sliders without names. All fixed; each
 has a picture or a test.
 
