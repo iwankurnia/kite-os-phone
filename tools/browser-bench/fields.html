@@ -1,0 +1,14 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>fields</title>
+<style>body{margin:0;font:16px sans-serif}input,textarea,div.e,iframe{position:absolute;left:20px;width:300px;height:36px;box-sizing:border-box;border:1px solid #888;font:16px sans-serif}</style>
+<input id=text value="hello world" style="top:20px"><input id=email type=email style="top:70px"><input id=tel type=tel style="top:120px">
+<input id=url type=url style="top:170px"><input id=number type=number style="top:220px"><input id=search type=search enterkeyhint=search style="top:270px">
+<input id=pin inputmode=numeric style="top:320px"><input id=password type=password style="top:370px"><textarea id=area style="top:420px"></textarea>
+<div class=e id=edit contenteditable style="top:470px"></div><iframe id=frame srcdoc="<input style='width:250px;height:30px'>" style="top:520px"></iframe>
+<input id=scripted style="top:640px"><input id=bottom style="top:1500px">
+<script>
+function say(w){fetch("/field?"+encodeURIComponent(w))}
+document.addEventListener("focusin",function(e){say("focus "+e.target.id)});
+document.addEventListener("input",function(e){say("input "+e.target.id+" "+(e.target.value||e.target.textContent))});
+if(location.hash=="#script")setTimeout(function(){document.getElementById("scripted").focus()},1500);
+requestAnimationFrame(function(){requestAnimationFrame(function(){say("ready")})})
+</script></html>

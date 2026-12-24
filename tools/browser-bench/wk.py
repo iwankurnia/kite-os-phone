@@ -19,11 +19,25 @@ args = argparse.ArgumentParser()
 args.add_argument('--block')
 args.add_argument('--live', type=int, default=0)
 args.add_argument('--light', action='store_true')
+args.add_argument('--cpu', action='store_true', help='draw without the graphics chip')
+args.add_argument('--limit', type=int, default=0, help='MB per web process at which it begins to tidy up')
 args.add_argument('--profile', default='/tmp/wk')
 args = args.parse_args()
 
 data = WebKit2.WebsiteDataManager(base_data_directory=args.profile + '/data', base_cache_directory=args.profile + '/cache')
-context = WebKit2.WebContext(website_data_manager=data)
+more = {}
+if args.limit:
+    limits = WebKit2.MemoryPressureSettings.new()
+    limits.set_memory_limit(args.limit)
+    limits.set_strict_threshold(0.75)
+    limits.set_conservative_threshold(0.5)
+    limits.set_kill_threshold(0)
+    limits.set_poll_interval(5)
+    more['memory_pressure_settings'] = limits
+context = WebKit2.WebContext(website_data_manager=data, **more)
+settings = WebKit2.Settings()
+if args.cpu:
+    settings.set_hardware_acceleration_policy(WebKit2.HardwareAccelerationPolicy.NEVER)
 context.set_sandbox_enabled(True)
 if args.light:
     context.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
@@ -40,7 +54,7 @@ class Tab:
 
     def show(self):
         if not self.view:
-            self.view = WebKit2.WebView(web_context=context, user_content_manager=content)
+            self.view = WebKit2.WebView(web_context=context, user_content_manager=content, settings=settings)
             self.view.connect('web-process-terminated', lambda v, why: print('gone', self.url, why.value_nick, flush=True))
             self.view.show()
             stack.add(self.view)

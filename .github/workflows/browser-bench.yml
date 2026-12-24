@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [brave, chromium, chromium-low, webkit, webkit-block, webkit-managed, webkit-light]
+        engine: [brave, chromium-block, chromium-low-block, webkit-block, webkit-cpu, webkit-limit, webkit-cpu-limit]
     steps:
       - uses: actions/checkout@v4
       - name: Machine
@@ -29,10 +29,30 @@ jobs:
         run: |
           mkdir -p out
           docker run --rm --privileged --shm-size=1g -v /lib/modules:/lib/modules:ro -v "$PWD/out:/out" bench \
-            sh -c "apt-get install -y -q kmod >/dev/null; dpkg-query -W chromium brave-browser libwebkit2gtk-4.1-0; python3 -u /bench/bench.py ${{ matrix.engine }} /out"
+            sh -c "apt-get install -y -q kmod >/dev/null; dpkg-query -W chromium brave-browser libwebkit2gtk-4.1-0; python3 -u /bench/bench.py ${{ matrix.engine }} /out ${{ matrix.engine != 'brave' && 'quick' || '' }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: bench-${{ matrix.engine }}
+          path: out
+          retention-days: 14
+  keyboard:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fields of a page and KiteOS's keyboard
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          docker build -q -t bench tools/browser-bench
+          mkdir -p out
+          for engine in webkit chromium; do
+            docker run --rm --privileged --shm-size=1g -v /dev/dri:/dev/dri -v "$PWD:/repo:ro" -v "$PWD/out:/out" bench \
+              python3 -u /bench/ime.py $engine /out || true
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: keyboard
           path: out
           retention-days: 14

@@ -18,6 +18,7 @@ import pages
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE, OUT = sys.argv[1], sys.argv[2]
+QUICK = len(sys.argv) > 3
 DATA = '/tmp/pages'
 SITES = [f'http://{kind}{n}.test:{pages.PORT}/' for n in (1, 2) for kind in pages.KINDS]
 CHROME = ['--ozone-platform=wayland', '--no-first-run', '--no-default-browser-check', '--password-store=basic',
@@ -25,7 +26,7 @@ CHROME = ['--ozone-platform=wayland', '--no-first-run', '--no-default-browser-ch
 LOW = ['--enable-low-end-device-mode', '--process-per-site', '--renderer-process-limit=3', '--js-flags=--lite-mode',
        '--disable-features=SpareRendererForSitePerProcess', '--disable-site-isolation-trials']
 ENV = dict(os.environ, HOME='/home/bench', XDG_RUNTIME_DIR='/tmp/run', WAYLAND_DISPLAY='wayland-1', GDK_BACKEND='wayland',
-           LANG='C.UTF-8', NO_AT_BRIDGE='1')
+           LANG='C.UTF-8', NO_AT_BRIDGE='1', LD_PRELOAD='/usr/lib/libram.so')
 
 
 def as_user(command, **more):
@@ -77,6 +78,28 @@ def measure(root):
     return result
 
 
+def detail(root):
+    """Where the memory of each process lies: its largest kinds of mapping."""
+    out = []
+    for pid in tree(root):
+        kinds, name = collections.Counter(), ''
+        try:
+            with open(f'/proc/{pid}/comm', encoding='utf-8') as f:
+                comm = f.read().strip()
+            with open(f'/proc/{pid}/smaps', encoding='utf-8', errors='replace') as f:
+                for line in f:
+                    words = line.split()
+                    if '-' in words[0] and not words[0].endswith(':'):
+                        name = (os.path.basename(words[5]) if len(words) > 5 else 'anon ' + words[1])[:40]
+                    elif words[0] == 'Pss:':
+                        kinds[name] += int(words[1])
+        except OSError:
+            continue
+        if sum(kinds.values()) > 20000:
+            out.append([comm, sum(kinds.values()) // 1024, {k: v // 1024 for k, v in kinds.most_common(9) if v > 2000}])
+    return out
+
+
 def requests():
     try:
         with open(f'{DATA}/requests.log', encoding='utf-8') as f:
@@ -110,6 +133,10 @@ class Browser:
         self.webkit = ENGINE.startswith('webkit')
         if self.webkit:
             extra = [] if ENGINE == 'webkit' else ['--block', '/tmp/block.json']
+            if 'cpu' in ENGINE:
+                extra += ['--cpu']
+            if 'limit' in ENGINE:
+                extra += ['--limit', '200']
             if ENGINE in ('webkit-managed', 'webkit-light'):
                 extra += ['--live', '3']
             if ENGINE == 'webkit-light':
@@ -118,7 +145,8 @@ class Browser:
                                    stdout=self.log, stderr=self.log)
         else:
             self.process = as_user(['brave-browser' if ENGINE == 'brave' else 'chromium', f'--user-data-dir={profile}'] + CHROME
-                                   + (LOW if ENGINE == 'chromium-low' else []) + ['about:blank'], stdout=self.log, stderr=self.log)
+                                   + (LOW if 'low' in ENGINE else [])
+                                   + (['--host-rules=' + ','.join(f'MAP {h} ~NOTFOUND' for h in pages.ADS + pages.TRACKERS)] if 'block' in ENGINE else []) + ['about:blank'], stdout=self.log, stderr=self.log)
             for _ in range(600):
                 try:
                     self.call('version', 'GET')
@@ -213,6 +241,7 @@ def main():
         shutil.rmtree(path, ignore_errors=True)
         if base:
             subprocess.run(['cp', '-a', base, path], check=True)
+            subprocess.run(f'rm -f {path}/Singleton*', shell=True, check=True)      # "in use on another computer"
         return path
 
     # From the command to the first page drawn; files not in memory the first time.
@@ -247,17 +276,24 @@ def main():
         ads = [r for r in requests() if r['host'] in pages.ADS + pages.TRACKERS]
         result['tabs'][count] = {'now': now, 'load_ms': load, 'viewport': size, 'ad_requests': len(ads)}
         print(ENGINE, count, json.dumps(result['tabs'][count]), flush=True)
+        if count == 5:
+            for line in detail(b.process.pid):
+                print('  detail', json.dumps(line), flush=True)
         if count == 10:
             b.open('http://blank.test:8080/')
             time.sleep(5)
             first = measure(b.process.pid)
-            time.sleep(300)
+            time.sleep(60 if QUICK else 300)
             last = measure(b.process.pid)
-            result['background'] = {'after': last, 'cpu_ms_per_min': (last['cpu'] - first['cpu']) / 5,
-                                    'switches_per_s': round((last['switches'] - first['switches']) / 300, 1)}
+            result['background'] = {'after': last, 'cpu_ms_per_min': (last['cpu'] - first['cpu']) / (1 if QUICK else 5),
+                                    'switches_per_s': round((last['switches'] - first['switches']) / (60 if QUICK else 300), 1)}
             print(ENGINE, 'background', json.dumps(result['background']), flush=True)
         b.stop()
 
+    if QUICK:
+        with open(f'{OUT}/{ENGINE}.json', 'w', encoding='utf-8') as f:
+            json.dump(result, f, indent=1)
+        return
     # A phone with 4 GB: about 2300 MB left for apps, then another app takes most of it.
     subprocess.run('swapoff -a; modprobe zram; echo zstd > /sys/block/zram0/comp_algorithm; echo 2G > /sys/block/zram0/disksize; '
                    'mkswap /dev/zram0 && swapon /dev/zram0; cat /proc/swaps', shell=True, check=False)
@@ -306,3 +342,4 @@ def main():
 
 
 main()
+os._exit(0)
