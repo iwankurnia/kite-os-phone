@@ -24,6 +24,9 @@ can tell. The model is the design's (`design/screens/Audit.dc.html`, "The backgr
 | compositor plug-in `kite-rest` | lets an app go on before its window gets the keyboard or its clipboard is read; tells whether the screen is on |
 | `kite-hang` (one line) | lets an app go on before it asks whether it still answers |
 
+**Only on a phone:** the package may be anywhere; it acts where the device package says `handset` (`/etc/machine-info` `CHASSIS=`, or
+`/usr/share/kite/device/chassis`, as kitemobile reads it). `KITE_LIFE=0` or `1` decides instead.
+
 **One process.** kite-powerd already had the holds of apps (`org.kiteos.Power1`), the power mode, logind and the lock
 before sleep. `powerd.py` loads kitelife when the package is installed; on a laptop nothing changes. On the phone it is a
 unit of the user's systemd, not guarded by a second process of its own: `ExecStopPost` lets every app go on even after a `kill -9`.
@@ -59,7 +62,7 @@ A paused program answers nothing. Each case found, and what is done:
 | pasting what it copied | wait for ever: the text is still in the app | kite-rest, on the request for the text |
 | the compositor's messages to it | after about 280 the socket is full, then 4 kB later libwayland throws the app out | kite-rest raises that to 1 MB |
 | a D-Bus call to it | wait 25 s | a monitor on the bus for calls to paused apps only; the first one lets it go on, and it answers |
-| PipeWire, a stream of its own kind | hold up the sound of all | never paused with a running stream; looked at once more 0.25 s after |
+| PipeWire | only the paused app's own stream stops, the others play on (seen, PipeWire 1.4) | never paused while a stream runs |
 | the same app started again (every Chromium hands over on a socket, waits 20 s, then kills the old one) | lose the browser | a new scope of the same app lets the old one go on; Brave's wrapper does it too |
 | a file lock it holds | wait | looked for in `/proc/locks` a second after another app comes up |
 | a server it started for others (adb, tmux) | hang | moved to a scope of its own |
@@ -94,8 +97,8 @@ with the phone and goes on afterwards. Navigation must ask with `StayAwake`.
 `/sys/power/wakeup_count` is read first, then everybody is asked, then it is written back: refused if anything came
 since, and from then on the kernel stops the sleep itself. The read waits while the modem's driver is still busy.
 The image's `systemd-suspend.service.d/60-kite-wakeup-count.conf` reads and writes the count right before the sleep,
-which would accept an event we have not seen: **that file must go when this is merged** (kitelife also covers Sleep
-from the power menu).
+which would accept an event we have not seen; `70-kite-mobile.conf` here switches it off (kitelife also covers Sleep
+from the power menu). It can go when this is merged.
 
 Woken by: power key, modem, network (if wake on WLAN is set), charger, and the clock chip for the next check-in,
 alarm of Clock (read from the user's systemd timers) or `WakeFor`. It goes back to sleep after 5 s for the modem or a key,
@@ -107,8 +110,8 @@ Under one lock screen the phone sleeps many times: kite-lock is started only for
 ## Memory
 - **Our own rule, not earlyoom or systemd-oomd.** Both look many times a second (earlyoom 1 to 10, systemd-oomd every second for pressure
   and 0.15 s for swap); neither can end the app that was used longest ago; and their `SIGTERM` does nothing to a
-  paused app. Here the kernel reports when work stood still for 150 ms in 2 s (`/proc/pressure/memory`); nothing runs
-  between two such reports.
+  paused app. Here the kernel reports when work stood still for 100 ms in 2 s (`/proc/pressure/memory`); nothing runs
+  between two such reports. While memory stays short, the next app ends as soon as the last one has gone.
 - Under 10 % available (or 20 % with the swap full): the first paused app is asked to end and has 2 s; under 5 %: at
   once. Order: left longest ago first; then apps that check for messages; last those with unsaved work. Never the open
   one, nor one that runs in the background.
@@ -130,7 +133,6 @@ Session bus, `/org/kiteos/Life1`. In Python use `kitelife.client.Life`. App ids 
 | `Stop(s app)` | the Stop button: ask it to end, make it end after 2 s. In a shared process: close its windows |
 | `Forget(s app)` | its "Closed to save memory" card was swiped away |
 | `CloseAll()` | Task view's button: all but what runs in the background |
-| `SetHome(b covered)` | the shell: Home covers the apps although their windows are not minimised. Counts until the caller leaves the bus |
 | `SetUnsaved(b)` | an app about itself: it has unsaved work |
 | `RequestBackground(s app, s policy) -> b` | an app (or the shell for it, at its first notification) wants `checkin` or `always`: true if the person will be asked. Once per app |
 | `SetSetting(s name, v value)` | `checkins`: often, normal, rarely, never; `charging`: stay awake while charging; `pause`: pausing at all |
@@ -167,9 +169,12 @@ an estimate). `LastNight`: `from`, `to`, `asleep`, `used`, `parts` (`from`, `to`
 **What a figure is worth.** Times and processor seconds are counted by the kernel. Per cent per app are an estimate: the battery's
 fall, shared by assumed watts for screen, processor and idle (`usage.py`). The total is the battery's.
 
+**With kite-mobile-motion** (`docs/MOTION.md` of that track) the service speaks to it itself: it hears when Home covers the apps and when a card is
+thrown away, writes "Paused", "Playing" or "Running" at the cards, and leaves an ended app's card with "Closed to save memory".
+
 ### What a screen has to do
 - Bring an app back: nothing. At the first pixel of a gesture `client.about_to_show(pid=...)` saves a few milliseconds.
-- Close a card: `client.close(view, pid)`, never the compositor's `close-view` alone.
+- Close a window from the shell: `client.close(view, pid)`, never the compositor's `close-view` alone.
 - Brave's card says "ended": start it with `--restore-last-session --hide-crash-restore-bubble`.
 - An app with a long job of its own: `Power1.StayAwake(app, reason)` until it is done (`kiteapps.awake.Work`, as Files does now). One with unsaved text:
   `client.unsaved(True)`.

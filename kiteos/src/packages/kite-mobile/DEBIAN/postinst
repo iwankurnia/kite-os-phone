@@ -2,7 +2,9 @@
 set -e
 if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
-    systemctl stop earlyoom.service 2>/dev/null || true         # kitelife does its work here
+    if kite-life active; then
+        systemctl stop earlyoom.service 2>/dev/null || true     # kitelife does its work here
+    fi
     systemd-tmpfiles --create kite-mobile.conf || true
     udevadm control --reload || true
     udevadm trigger --subsystem-match=rtc --subsystem-match=input || true

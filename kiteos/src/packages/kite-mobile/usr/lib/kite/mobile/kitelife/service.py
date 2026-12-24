@@ -41,7 +41,6 @@ XML = """
   <method name="Stop"><arg type="s" name="app" direction="in"/></method>
   <method name="Forget"><arg type="s" name="app" direction="in"/></method>
   <method name="CloseAll"/>
-  <method name="SetHome"><arg type="b" name="covered" direction="in"/></method>
   <method name="SetUnsaved"><arg type="b" name="unsaved" direction="in"/></method>
   <method name="RequestBackground"><arg type="s" name="app" direction="in"/><arg type="s" name="policy" direction="in"/>
     <arg type="b" name="asked" direction="out"/></method>
@@ -114,6 +113,7 @@ class App:
         self.name = cgroups.app_id(key) or os.path.basename(key)
         self.lead = self.name           # whose time and processor use this is: the one shown last
         self.windows = {}               # window id -> app id
+        self.titles = {}                # window id -> (what the window calls its app, title)
         self.had_window = False
         self.shown = False
         self.left = clock
@@ -148,8 +148,9 @@ class Life:
         self.closed = {}                # app id -> when it was ended to save memory
         self.policies, self.asked, self.settings = {}, set(), dict(SETTINGS)
         self.screen = True
-        self.home = None                # the bus connection that says Home covers the apps
+        self.home = False               # Home covers the apps
         self.views = frozenset()        # the windows in sight, if the screen is on and Home is not over them
+        self.chips = None               # what Task view was told; None: no kite-mobile-motion
         self.watches, self.sources = [], []
         self.monitor = None
         self.monitor_source = 0
@@ -298,7 +299,12 @@ class Life:
             wf.Watch(self.on_window, ["view-mapped", "view-unmapped", "view-focused", "view-minimized",
                                       "view-set-output", "view-workspace-changed", "view-app-id-changed",
                                       "view-geometry-changed", "wset-workspace-changed", "output-wset-changed"]),
-            wf.Watch(self.on_screen, method="kite-rest/watch"), wf.Watch(self.on_hang, method="kite-hang/watch")]
+            wf.Watch(self.on_screen, method="kite-rest/watch"), wf.Watch(self.on_hang, method="kite-hang/watch"),
+            wf.Watch(self.on_motion, method="kite-mobile/watch")]
+        try:
+            self.on_motion(dict(wf.call("kite-mobile/state", timeout=0.5), event="mobile", what="state"))
+        except (wf.Error, TypeError, ValueError):
+            pass                                # not the phone's compositor plug-in: nothing covers the apps
         self.look_at_windows()
 
     def watch_reader(self):
@@ -421,16 +427,17 @@ class Life:
     def set_windows(self, views, outputs):
         rows = windows.order(views)
         seen = windows.shown(rows, outputs)
-        found = {}
+        found, titles = {}, {}
         for view in rows:
             app = self.app_of_pid(view.get("pid"))
             if app is not None:
                 name = self.names.find(view.get("app-id")) or app.lead
                 found.setdefault(app.key, {})[view["id"]] = name
+                titles.setdefault(app.key, {})[view["id"]] = (view.get("app-id") or "", view.get("title") or "")
         self.views, fresh = seen, []
         for app in list(self.apps.values()):
             before = app.windows
-            app.windows = found.get(app.key, {})
+            app.windows, app.titles = found.get(app.key, {}), titles.get(app.key, {})
             if app.windows and not app.had_window:
                 app.had_window, app.left = True, self.clock()
                 fresh.append(app)
@@ -441,7 +448,7 @@ class Life:
             self.review(app)            # one that opened behind another was never in sight
 
     def set_shown(self):
-        visible = self.screen and self.home is None
+        visible = self.screen and not self.home
         moved = False
         self.moving = True                      # one booking at the end, for all of it
         try:
@@ -493,6 +500,43 @@ class Life:
 
     def set_touch(self):
         device.set_touch(self.screen)
+
+    def on_motion(self, event):
+        """The phone's gestures (kite-mobile-motion, docs/MOTION.md)."""
+        if not isinstance(event, dict) or event.get("event") != "mobile":
+            return
+        what, name = event.get("what"), self.names.find(event.get("app_id"))
+        if self.chips is None:
+            self.chips = {}
+        if what == "state":
+            home = event.get("base") == "home"
+            if home != self.home:
+                self.home = home
+                self.set_shown()
+        elif what == "closing":                 # its card was thrown away: it has to hear of it
+            for app in self.find(name):
+                self.thaw(app)
+        elif what == "kept-closed":
+            self.do_Forget(None, None, name)
+
+    def tell_task_view(self):
+        """One word at the card of each app."""
+        chips = {}
+        for app in self.apps.values():
+            word = ("" if app.shown else "Paused" if app.paused else "Playing" if "sound" in app.reasons
+                    else "Running" if app.reasons else "")
+            if word:
+                chips.update({said: word for said, _title in app.titles.values()})
+        if self.chips is not None and chips != self.chips:
+            self.chips = chips
+            self.ask_motion("chips", chips=chips)
+
+    def ask_motion(self, method, **data):
+        if self.chips is not None:
+            try:
+                self.wf.call("kite-mobile/" + method, data, timeout=0.5)
+            except self.wf.Error as e:
+                log("%s: %s" % (method, e))
 
     def on_hang(self, event):
         """The compositor found a program that does not answer. A paused one was
@@ -937,6 +981,8 @@ class Life:
             self.end(app, at_once=need == "very low")
 
     def note_ended(self, app):
+        for said, title in sorted(set(app.titles.values())):
+            self.ask_motion("keep", app_id=said, title=title, words="Closed to save memory")
         for name in self.members(app):
             self.closed[name] = int(time.time())
             self.bus.emit_signal(None, PATH, NAME, "Ended", GLib.Variant("(ss)", (name, "memory")))
@@ -1013,6 +1059,7 @@ class Life:
         if names:
             self.bus.emit_signal(None, PATH, NAME, "AppsChanged", GLib.Variant("(as)", (names,)))
         self.tell_properties("Running", "Awake", "SleepState", "NextCheckIn")
+        self.tell_task_view()
         return False
 
     def tell_properties(self, *names):
@@ -1145,14 +1192,6 @@ class Life:
             if app.had_window and self.policy_of(app) != policy.ALWAYS and not app.reasons:
                 self.end(app)
 
-    def do_SetHome(self, sender, _call, covered):
-        if covered:
-            self.home = sender
-            self.follow_name(sender)
-        elif self.home == sender:
-            self.home = None
-        self.set_shown()
-
     def do_SetUnsaved(self, sender, call, unsaved):
         def known():
             app = self.app_of_pid(self.pids_on_bus.get(sender), new=False)
@@ -1171,9 +1210,6 @@ class Life:
             self.sleeper.drop_wakes(sender)
             for app in self.apps.values():
                 app.unsaved.discard(sender)
-            if self.home == sender:
-                self.home = None
-                self.set_shown()
         if sender not in self.name_watch:
             self.name_watch[sender] = Gio.bus_watch_name_on_connection(self.bus, sender, Gio.BusNameWatcherFlags.NONE,
                                                                        None, left)

@@ -364,7 +364,7 @@ def own_plugins(config):
     for ours, after in OWN_ADDONS:
         have = any(os.path.isfile(os.path.join(d, "lib%s.so" % ours)) for d in folders)
         if ours == "kite-rest":
-            have = have and os.path.isdir(os.path.join(os.environ.get("KITE_MOBILE", "/usr/lib/kite/mobile"),
+            have = have and os.path.isdir(os.path.join(os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile"),
                                                        "kitelife"))
         plugins = [p for p in plugins if p != ours]
         if have:

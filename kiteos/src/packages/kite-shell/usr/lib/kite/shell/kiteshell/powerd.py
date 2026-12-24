@@ -309,16 +309,19 @@ class Daemon:
         return plan
 
     def attach_life(self):
-        """A phone (kite-mobile is installed): apps off the screen pause, and the
+        """A phone (package kite-mobile): apps off the screen pause, and the
         phone sleeps (kitelife, docs/BACKGROUND.md there). In this process: it
         needs the holds, the power mode and logind's sleep that are here, and
         one daemon costs half of two."""
-        folder = os.environ.get("KITE_MOBILE", "/usr/lib/kite/mobile")
+        folder = os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile")
         if self.live or not os.path.isdir(os.path.join(folder, "kitelife")):
             return
         try:
             if folder not in sys.path:
                 sys.path.append(folder)
+            import kitelife
+            if not kitelife.active():
+                return
             from kitelife import service
             self.life = service.attach(self)
         except Exception as e:                  # the lock and the dim must work without it

@@ -91,7 +91,8 @@ X
 ln -sf /usr/lib/systemd/system/graphical.target "$root/etc/systemd/system/default.target"
 chroot "$root" systemctl enable life-upower.service life-test.service
 chroot "$root" systemctl mask serial-getty@ttyS0.service getty@tty1.service
-mkdir -p "$out"
+mkdir -p "$root/usr/share/kite/device" "$out"
+echo handset > "$root/usr/share/kite/device/chassis"
 cp "$root"/boot/vmlinuz-* "$out/vmlinuz"
 cp "$root"/boot/initrd.img-* "$out/initrd"
 rm -f "$out/disk.img"

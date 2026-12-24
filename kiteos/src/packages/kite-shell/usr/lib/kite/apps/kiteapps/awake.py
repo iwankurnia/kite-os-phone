@@ -164,7 +164,7 @@ class Work:
     def __init__(self, who, why):
         self.cookie, self.over = 0, False
         self.bus = None
-        if not os.path.isdir(os.path.join(os.environ.get("KITE_MOBILE", "/usr/lib/kite/mobile"), "kitelife")):
+        if not os.path.isdir(os.path.join(os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile"), "kitelife")):
             return
         try:
             from gi.repository import Gio, GLib

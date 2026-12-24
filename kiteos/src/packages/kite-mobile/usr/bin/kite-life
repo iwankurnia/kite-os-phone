@@ -6,6 +6,7 @@
 #                           paused: before a program hands something to one that
 #                           runs already, outside D-Bus (Brave's wrapper)
 #   kite-life status        what the service says about every app
+#   kite-life active        is this a phone, where apps are paused at all?
 #
 # The first two need no service: they write to the control groups' own files,
 # which belong to the user (kitelife/cgroups.py says more).
@@ -45,9 +46,13 @@ status)
 sys.path.insert(0, "/usr/lib/kite/mobile")
 from kitelife import client
 client.print_status()' ;;
+active)
+    case ${KITE_LIFE:-} in 0) exit 1 ;; ?*) exit 0 ;; esac
+    exec grep -qixE '(CHASSIS=)?"?handset"?' /etc/machine-info /usr/share/kite/device/chassis 2>/dev/null
+    ;;
 -h|--help|'')
-    sed -n '2,12s/^# \{0,1\}//p' "$0" ;;
+    sed -n '2,13s/^# \{0,1\}//p' "$0" ;;
 *)
-    echo "kite-life: thaw-all, wake APP or status" >&2
+    echo "kite-life: thaw-all, wake APP, status or active" >&2
     exit 2 ;;
 esac

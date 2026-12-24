@@ -212,6 +212,20 @@ class Phone(unittest.TestCase):
         self.assertEqual(device.read("/class/input/input1/inhibited"), "0")
 
 
+class Where(unittest.TestCase):
+    def test_only_on_a_phone(self):
+        import kitelife
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        for text, yes in (("handset\n", True), ("# x\nCHASSIS=\"handset\"\n", True), ("CHASSIS=laptop\nICON_NAME=x\n", False),
+                          ("ICON_NAME=x\n", False), ("", False)):
+            put(root + "/a", text)
+            self.assertEqual(kitelife.active((root + "/none", root + "/a")), yes, text)
+        for value, code in (("1", 0), ("0", 1)):
+            self.assertEqual(subprocess.run(["sh", MOBILE + "/usr/bin/kite-life", "active"], env={
+                "PATH": os.environ["PATH"], "KITE_LIFE": value}).returncode, code)
+
+
 class Launchers(unittest.TestCase):
     def test_names(self):
         root = tempfile.mkdtemp()
