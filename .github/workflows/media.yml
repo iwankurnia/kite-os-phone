@@ -44,7 +44,7 @@ jobs:
           su tester -c "cd $PWD && PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -q -p no:cacheprovider tests/media"
   screens:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -65,6 +65,18 @@ jobs:
           else docker build -q -t $IMAGE tests/mobile && docker save $IMAGE | zstd -T0 -3 > /tmp/image.tar.zst; fi
       - name: Graphics node (a screen in software, drawn by llvmpipe)
         run: sudo modprobe vkms; ls /dev/dri
+      - uses: actions/cache/restore@v4
+        id: plugins
+        with:
+          path: plugins
+          key: plugins-${{ runner.arch }}-${{ hashFiles('kiteos/src/compositor/**', 'kiteos/src/scripts/build-compositor.sh') }}
+      - name: KiteOS's plug-ins for Wayfire
+        run: |
+          ls plugins/*.deb 2>/dev/null || docker run --rm -v "$PWD:/repo" -w /repo debian:trixie \
+            bash -c 'bash kiteos/src/scripts/build-compositor.sh /repo/plugins'
+      - uses: actions/cache/save@v4
+        if: steps.plugins.outputs.cache-hit != 'true'
+        with: {path: plugins, key: '${{ steps.plugins.outputs.cache-primary-key }}'}
       - name: Pictures
         run: tests/mobile/run.sh out ${{ matrix.group == '--apps' && '--apps' || inputs.only || matrix.group }}
         timeout-minutes: 16
