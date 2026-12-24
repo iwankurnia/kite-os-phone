@@ -12,6 +12,13 @@
  * firmware container to run. This driver keeps the DSP disabled and feeds
  * the TDM input straight to the amplifier, so the speaker protection
  * (excursion and thermal modelling) provided by the DSP is not available.
+ *
+ * What stands in for it here: the amplifier's boost converter stays off
+ * (DCA = 0, "follower mode"), so the output cannot swing further than the
+ * battery voltage, and the gain in front of the amplifier can be capped by
+ * the board ("nxp,max-speaker-gain"). Both hold for every source, call sound
+ * included, whatever user space does. A board that wants the boost needs the
+ * protection as well.
  */
 
 #include <linux/bitfield.h>
@@ -20,6 +27,7 @@
 #include <linux/i2c.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
+#include <linux/property.h>
 #include <linux/regmap.h>
 #include <sound/pcm_params.h>
 #include <sound/soc.h>
@@ -29,6 +37,7 @@
 #define TFA98XX_SYS_CTRL0_PWDN		0	/* power down */
 #define TFA98XX_SYS_CTRL0_CFE		2	/* enable CoolFlux DSP */
 #define TFA98XX_SYS_CTRL0_AMPE		3	/* enable amplifier */
+#define TFA98XX_SYS_CTRL0_DCA		4	/* boost converter active */
 #define TFA98XX_SYS_CTRL0_AMPC		6	/* amplifier enabled by DSP */
 
 #define TFA98XX_SYS_CTRL1		0x01
@@ -74,15 +83,17 @@ struct tfa98xx_chip {
 	const struct tfa98xx_rev *revs;
 	unsigned int num_revs;
 	struct reg_field fields[F_NUM];
-	const struct snd_kcontrol_new *controls;
-	unsigned int num_controls;
+	const struct snd_kcontrol_new *gain_control;
 };
 
 struct tfa98xx {
 	struct regmap *regmap;
 	const struct tfa98xx_chip *chip;
 	struct regmap_field *fields[F_NUM];
+	u32 max_gain;		/* TDMSPKG steps the speaker may get */
 };
+
+#define TFA98XX_SPKG_MAX	15
 
 /* TDMSPKG, the TDM to amplifier gain: 6 dB + 1 dB per step */
 static const DECLARE_TLV_DB_SCALE(tfa98xx_spkg_tlv, 600, 100, 0);
@@ -110,16 +121,11 @@ static int tfa98xx_spkg_put(struct snd_kcontrol *kcontrol,
 
 #define TFA98XX_SPKG(reg, shift) \
 	SOC_SINGLE_EXT_TLV("Speaker Driver Playback Volume", reg, shift, \
-			   15, 0, snd_soc_get_volsw, tfa98xx_spkg_put, \
+			   TFA98XX_SPKG_MAX, 0, snd_soc_get_volsw, tfa98xx_spkg_put, \
 			   tfa98xx_spkg_tlv)
 
-static const struct snd_kcontrol_new tfa9872_controls[] = {
-	TFA98XX_SPKG(0x61, 6),
-};
-
-static const struct snd_kcontrol_new tfa9894_controls[] = {
-	TFA98XX_SPKG(0x57, 4),
-};
+static const struct snd_kcontrol_new tfa9872_gain = TFA98XX_SPKG(0x61, 6);
+static const struct snd_kcontrol_new tfa9894_gain = TFA98XX_SPKG(0x57, 4);
 
 /*
  * Correction of the power-on defaults, taken verbatim from the vendor
@@ -154,8 +160,7 @@ static const struct tfa98xx_chip tfa9872_chip = {
 	.id		= TFA9872_REVISION,
 	.revs		= tfa9872_revs,
 	.num_revs	= ARRAY_SIZE(tfa9872_revs),
-	.controls	= tfa9872_controls,
-	.num_controls	= ARRAY_SIZE(tfa9872_controls),
+	.gain_control	= &tfa9872_gain,
 	.fields		= {
 		[F_TDME]	= REG_FIELD(0x20, 4, 4),
 		[F_NBCK]	= REG_FIELD(0x20, 12, 15),
@@ -201,8 +206,7 @@ static const struct tfa98xx_chip tfa9894_chip = {
 	.has_dsp	= true,
 	.revs		= tfa9894_revs,
 	.num_revs	= ARRAY_SIZE(tfa9894_revs),
-	.controls	= tfa9894_controls,
-	.num_controls	= ARRAY_SIZE(tfa9894_controls),
+	.gain_control	= &tfa9894_gain,
 	.fields		= {
 		[F_TDME]	= REG_FIELD(0x20, 0, 0),
 		[F_SPKE]	= REG_FIELD(0x20, 1, 1),
@@ -252,10 +256,21 @@ static const struct snd_soc_dapm_route tfa98xx_dapm_routes[] = {
 static int tfa98xx_component_probe(struct snd_soc_component *component)
 {
 	struct tfa98xx *tfa98xx = snd_soc_component_get_drvdata(component);
+	struct snd_kcontrol_new control = *tfa98xx->chip->gain_control;
+	struct soc_mixer_control *mc;
 
-	return snd_soc_add_component_controls(component,
-					      tfa98xx->chip->controls,
-					      tfa98xx->chip->num_controls);
+	/* no choice, no control */
+	if (!tfa98xx->max_gain)
+		return 0;
+
+	mc = devm_kmemdup(component->dev, (void *)control.private_value,
+			  sizeof(*mc), GFP_KERNEL);
+	if (!mc)
+		return -ENOMEM;
+	mc->max = tfa98xx->max_gain;
+	control.private_value = (unsigned long)mc;
+
+	return snd_soc_add_component_controls(component, &control, 1);
 }
 
 static const struct snd_soc_component_driver tfa98xx_component = {
@@ -382,7 +397,10 @@ static int tfa98xx_init(struct tfa98xx *tfa98xx,
 			const struct tfa98xx_chip *chip,
 			const struct tfa98xx_rev *rev)
 {
+	const struct soc_mixer_control *mc =
+		(const void *)chip->gain_control->private_value;
 	struct regmap *regmap = tfa98xx->regmap;
+	unsigned int gain, field = TFA98XX_SPKG_MAX << mc->shift;
 	int ret;
 
 	/* The correction sequences touch registers behind the hide key */
@@ -394,7 +412,22 @@ static int tfa98xx_init(struct tfa98xx *tfa98xx,
 	if (ret)
 		return ret;
 
+	/* The sequences set 12 dB, more than a board without boost may want */
+	ret = regmap_read(regmap, mc->reg, &gain);
+	if (ret)
+		return ret;
+	gain = min((gain & field) >> mc->shift, tfa98xx->max_gain);
+	ret = regmap_update_bits(regmap, mc->reg, field, gain << mc->shift);
+	if (ret)
+		return ret;
+
 	ret = regmap_write(regmap, TFA98XX_KEY1, 0);
+	if (ret)
+		return ret;
+
+	/* Boost off, see the top; not every revision's sequence writes this */
+	ret = regmap_clear_bits(regmap, TFA98XX_SYS_CTRL0,
+				BIT(TFA98XX_SYS_CTRL0_DCA));
 	if (ret)
 		return ret;
 
@@ -455,6 +488,9 @@ static int tfa98xx_i2c_probe(struct i2c_client *i2c)
 		return -ENOMEM;
 
 	tfa98xx->chip = chip;
+	tfa98xx->max_gain = TFA98XX_SPKG_MAX;
+	device_property_read_u32(dev, "nxp,max-speaker-gain", &tfa98xx->max_gain);
+	tfa98xx->max_gain = min(tfa98xx->max_gain, TFA98XX_SPKG_MAX);
 
 	tfa98xx->regmap = devm_regmap_init_i2c(i2c, &tfa98xx_regmap);
 	if (IS_ERR(tfa98xx->regmap))
