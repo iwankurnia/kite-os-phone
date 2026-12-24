@@ -491,12 +491,16 @@ class Store(km.PhoneWindow):
             show(widget, bool(wanted))
 
     def open_category(self, cat, title):
-        page = km.Page(title)
+        page, filled = km.Page(title), []
         self.push(page)
         page.set_state("loading")
 
         def fill(groups):
             self.categories = groups if isinstance(groups, dict) else None
+            if self.categories and filled and filled[0] is self.categories:       # back from an app: as it was left
+                return
+            filled[:] = [self.categories]
+            page.clear()
             rows = [r for r in (self.categories or {}).get(cat, ()) if not self.only_fit or r["fit"] == fit.FITS]
             if not rows:
                 page.set_state("offline" if offline() else "empty", None if offline() else "Nothing here for a phone",
