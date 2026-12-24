@@ -17,6 +17,8 @@ Read [docs/HANDOFF.md](docs/HANDOFF.md) first: state, owner's decisions, facts, 
 - Commit and push without asking here, with author as configured and the Co-Authored-By line. kite-os is read-only
   from here: its changes need the owner's review.
 - Nothing is flashed and no release is published without the owner. Physical steps are written down for them.
+- **Learn for the desktop** (owner, 24 December 2026): note what would also help KiteOS on laptops in
+  `docs/desktop-lessons/<track>.md`, see the README there. Only what is worth doing, checked against kite-os's source.
 
 ## Commands
 ```bash
