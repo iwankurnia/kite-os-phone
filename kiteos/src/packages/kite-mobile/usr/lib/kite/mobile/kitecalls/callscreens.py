@@ -693,7 +693,7 @@ class CallOverlay(Gtk.Overlay):
         self.guard.set_above_child(True)
         self.guard.add_events(Gdk.EventMask.ALL_EVENTS_MASK)
         for signal in ("button-press-event", "button-release-event", "touch-event", "motion-notify-event"):
-            self.guard.connect(signal, lambda *_: True)
+            self.guard.connect(signal, self.covered)
         self.add_overlay(self.guard)
         self.guard_timer = self.said_timer = 0
         self.last = None
@@ -745,7 +745,7 @@ class CallOverlay(Gtk.Overlay):
         what = "calls" if calls else "alarm" if alarm else None
         ringing = next((c["id"] for c in self.phone.Calls if c["ringing"]), None)
         new = (what, ringing)
-        if new != self.last and (what == "alarm" or ringing):       # it came up under a finger that wanted something else
+        if new != self.last and what:           # it changed under a finger that wanted something else
             self.cover(QUIET_START, black=False)
         self.last = new
         shown = what is not None
@@ -756,6 +756,12 @@ class CallOverlay(Gtk.Overlay):
                 self.tell_shown(shown)
 
     # -- touches that do not count
+    def covered(self, *_):
+        """In a pocket nobody reads this; with a dirty sensor somebody must."""
+        if self.phone.Near and any(c["ringing"] for c in self.phone.Calls) and not self.said_timer:
+            self.say("Something covers the sensor over the screen. If nothing does, press the power key.")
+        return True
+
     def near(self):
         if self.phone.Near:
             self.cover(None, black=not any(c["ringing"] for c in self.phone.Calls))
