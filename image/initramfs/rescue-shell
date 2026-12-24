@@ -1,0 +1,23 @@
+#!/bin/sh
+# What `telnet 172.16.42.1` opens in the rescue mode
+cat <<'T'
+
+  KiteOS rescue mode. The storage is not mounted yet.
+
+    mount /dev/disk/kite /sysroot     KiteOS's files (e2fsck /dev/disk/kite first)
+    ls /sysroot/var/lib/kite/boot/logs    what the kernel said last
+    dmesg                             this start
+    umount /sysroot; reboot -f        start the phone again
+
+T
+export HOME=/tmp PS1='rescue:\w# ' TERM=linux
+mkdir -p /dev/disk
+if [ ! -e /dev/disk/kite ]; then
+	for b in /sys/class/block/*; do
+		# never a memory card, whatever its partitions are called
+		[ "$(cat "$(dirname "$(readlink -f "$b")")/device/type" 2>/dev/null)" != SD ] || continue
+		if grep -qx PARTNAME=USERDATA "$b/uevent"; then ln -sf "/dev/${b##*/}" /dev/disk/kite; fi
+	done
+fi
+cd /tmp || exit 1
+exec /bin/sh

@@ -1,0 +1,325 @@
+"""Scrolling with a finger.
+
+`Kinetic` takes a Gtk.ScrolledWindow's touch scrolling over from GTK 3: the
+page starts to follow after 8 px, without a jump; a second flick adds to the
+first; it glides longer and then really stops (curves.Fling); past its end it
+gives a little and comes back; a finger on a gliding page stops it and
+presses nothing. The mouse, a touchpad and a pen keep GTK's own ways.
+
+`Scroller` is a ready one for a page: downwards only, with pull to refresh.
+
+What a frame costs: GTK keeps the page's picture a little larger than the
+view and moves it; rows are not drawn again (measured in tests/mobile). The
+picture past the end is moved the same way, no layout happens while a finger
+moves.
+"""
+import gi
+
+gi.require_version("Gtk", "3.0")
+import kiteui  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+
+from . import curves, metrics  # noqa: E402
+from .touch import SecondFinger, claim  # noqa: E402
+
+fling_curve = curves.Fling
+VERTICAL, HORIZONTAL = Gtk.Orientation.VERTICAL, Gtk.Orientation.HORIZONTAL
+
+
+def _room(adj):
+    return adj.get_upper() - adj.get_page_size() - adj.get_lower()
+
+
+def _can_move(adj, step):
+    """ADJ can go further in the direction of STEP."""
+    if _room(adj) < 1:
+        return False
+    return adj.get_value() < adj.get_upper() - adj.get_page_size() - 0.5 if step > 0 \
+        else adj.get_value() > adj.get_lower() + 0.5
+
+
+class Kinetic:
+    """Touch scrolling for the Gtk.ScrolledWindow SW. PULL: called when the
+    page was pulled down past PULL_AT and let go; True keeps it a little
+    lower until hold(0). SHEET: called instead of
+    pulling past the top (a sheet that wants the finger: Sheet)."""
+    PULL_AT = 72                    # px of finger; the page shows about half
+
+    def __init__(self, sw, pull=None, sheet=None):
+        self.sw = sw
+        self.pull, self.sheet = pull, sheet
+        self.on_pull_move = None                # (px shown, armed): the refresh sign
+        self.over = 0.0                         # px past the end, as shown
+        self.axis = None
+        self.speed = curves.Speed()
+        self.tick = 0
+        self.motion = None                      # ("fling" | "spring", what, started)
+        self.target = None
+        self.carried = 0.0
+        sw.set_kinetic_scrolling(False)
+        sw.set_capture_button_press(False)
+        sw.kite_kinetic = self
+        drag = self.drag = Gtk.GestureDrag.new(sw)
+        drag.set_touch_only(True)
+        drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        drag.connect("drag-begin", self._begin)
+        drag.connect("drag-update", self._update)
+        drag.connect("drag-end", self._end)
+        drag.connect("cancel", self._cancelled)
+        self.second = SecondFinger(sw, lambda: self.axis is not None and drag.is_active())
+        sw.connect("unmap", lambda *_: self.stop(settle=True))
+        sw.connect_after("size-allocate", self._laid_out)
+
+    # -- which way, and whose finger it is
+    def _adj(self, axis=None):
+        return self.sw.get_vadjustment() if (axis or self.axis) == VERTICAL else self.sw.get_hadjustment()
+
+    def _policy(self, axis):
+        h, v = self.sw.get_policy()
+        return (v if axis == VERTICAL else h) != Gtk.PolicyType.NEVER
+
+    def _wants(self, axis, step):
+        """Whether this scroller has use for a move of STEP px along AXIS
+        (positive: the content goes on)."""
+        if not self._policy(axis):
+            return False
+        if _can_move(self._adj(axis), step):
+            return True
+        if axis == VERTICAL and step < 0 and (self.pull or self.sheet):
+            return True
+        # at its end: it gives (only a page that can move at all does)
+        return axis == VERTICAL and _room(self._adj(axis)) >= 1 and self._gives()
+
+    def _gives(self):
+        return isinstance(self.sw.get_child(), Gtk.Viewport)
+
+    def _inner(self, axis, step):
+        """A scroller inside this one, under the finger, that can still go."""
+        event = self.drag.get_last_event(self.drag.get_last_updated_sequence())
+        widget = Gtk.get_event_widget(event) if event is not None else None
+        while widget is not None and widget is not self.sw:
+            inner = getattr(widget, "kite_kinetic", None)
+            if inner is not None and inner._policy(axis) and _can_move(inner._adj(axis), step):
+                return True
+            if getattr(widget, "kite_takes_drag", None) == axis:      # a slider, a swipe row
+                return True
+            widget = widget.get_parent()
+        return False
+
+    # -- the finger
+    def _begin(self, gesture, _x, _y):
+        self.axis = None
+        self.speed = curves.Speed()
+        moving = self.motion is not None
+        self.carried = 0.0
+        if moving:
+            kind, what, started = self.motion
+            if kind == "fling":
+                self.carried = what.velocity(self._now() - started)
+        fast = moving and (abs(self.carried) > 40 or abs(self.over) > 1)
+        self.stop()
+        if fast:                                # this touch only stops the page
+            self.axis = VERTICAL if self._policy(VERTICAL) else HORIZONTAL
+            self._grab(0.0)
+            self._claim(gesture)
+
+    def _claim(self, gesture):
+        claim(gesture)
+        self.second.free()
+
+    def _grab(self, at):
+        self.origin = at
+        self.start = self._adj().get_value()
+        self.start_over = curves.unrubber(self.over, self._view())
+        self.speed.add(self._time(), 0.0)
+
+    def _view(self):
+        size = self.sw.get_allocation()
+        return size.height if self.axis == VERTICAL else size.width
+
+    def _update(self, gesture, dx, dy):
+        if self.axis is None:
+            if max(abs(dx), abs(dy)) < metrics.SLOP:
+                return
+            axis = VERTICAL if abs(dy) >= abs(dx) else HORIZONTAL
+            along = dy if axis == VERTICAL else dx
+            if self._inner(axis, -along) or not self._wants(axis, -along):
+                gesture.set_state(Gtk.EventSequenceState.DENIED)
+                return
+            if axis == VERTICAL and along > 0 and self.sheet and not _can_move(self._adj(axis), -along):
+                gesture.set_state(Gtk.EventSequenceState.DENIED)
+                self.sheet()
+                return
+            self.axis = axis
+            self._grab(along)
+            self._claim(gesture)
+        along = (dy if self.axis == VERTICAL else dx) - self.origin
+        self.speed.add(self._time(), -along)
+        self._want(self.start + self.start_over - along)
+
+    def _want(self, value):
+        """Show VALUE with the next frame: finger events come more often than
+        frames, and only the last of them is worth moving for."""
+        self.target = value
+        if not self.tick:
+            self.tick = self.sw.add_tick_callback(self._frame)
+
+    def _show(self, value):
+        adj = self._adj()
+        low, high = adj.get_lower(), adj.get_lower() + max(0.0, _room(adj))
+        inside = min(high, max(low, value))
+        past = value - inside
+        if abs(adj.get_value() - inside) > 0.01:
+            adj.set_value(inside)
+        if not (self.axis == VERTICAL and self._gives()) or (past < 0 and self.sheet and not self.pull):
+            past = 0.0
+        self._shift(curves.rubber(past, self._view()))
+
+    def _shift(self, over):
+        """Move the page's picture OVER px past its end (negative: down)."""
+        if round(over) == round(self.over):
+            self.over = over
+            return
+        self.over = over
+        viewport = self.sw.get_child()
+        window = viewport.get_bin_window() if isinstance(viewport, Gtk.Viewport) else None
+        if window is not None:
+            adj = self._adj(VERTICAL)
+            window.move(window.get_position()[0], int(-adj.get_value() - round(over)))
+        if self.on_pull_move:
+            self.on_pull_move(max(0.0, -over), -over >= self.PULL_AT * 0.45)
+
+    def _laid_out(self, *_):
+        if round(self.over):                    # a layout put the page's picture back in place
+            over, self.over = self.over, 0.0
+            self._shift(over)
+
+    def _end(self, gesture, _dx, _dy):
+        if self.axis is None:
+            return
+        if gesture.get_sequence_state(gesture.get_last_updated_sequence()) == Gtk.EventSequenceState.DENIED:
+            self.axis = None
+            return
+        if self.target is not None:
+            self._show(self.target)
+            self.target = None
+        velocity = self.speed.value(self._time())
+        if self.over:
+            if self.pull and self.over < 0 and -self.over >= self.PULL_AT * 0.45 and self.pull():
+                self.hold(56)
+            else:
+                self._go("spring", curves.Spring(self.over))
+            return
+        if abs(velocity) < curves.FLING_MIN:
+            self.stop()
+            return
+        if velocity * self.carried > 0:         # another flick the same way
+            velocity += self.carried
+        self.start = self._adj().get_value()
+        self._go("fling", curves.Fling(velocity))
+
+    def _cancelled(self, _gesture, _sequence):
+        if self.axis is not None:
+            self.target = None
+            if self.over:
+                self._go("spring", curves.Spring(self.over))
+            else:
+                self.stop()
+
+    # -- frames
+    def _now(self):
+        return GLib.get_monotonic_time() / 1e6
+
+    def _time(self):
+        event = self.drag.get_last_event(self.drag.get_last_updated_sequence())
+        ms = event.get_time() if event is not None else 0
+        return ms / 1000.0 if ms else self._now()
+
+    def _go(self, kind, what):
+        self.motion = (kind, what, self._now())
+        if not self.tick:
+            self.tick = self.sw.add_tick_callback(self._frame)
+
+    def _frame(self, _sw, clock):
+        if self.target is not None:
+            value, self.target = self.target, None
+            self._show(value)
+            if self.motion is None:
+                self.tick = 0
+                return False
+            return True
+        if self.motion is None:
+            self.tick = 0
+            return False
+        kind, what, started = self.motion
+        t = max(0.0, clock.get_frame_time() / 1e6 - started)
+        if metrics.reduced_motion() and kind == "spring":
+            self.stop(settle=True)
+            return False
+        if kind == "fling":
+            adj = self._adj()
+            value = self.start + what.position(t)
+            low, high = adj.get_lower(), adj.get_lower() + max(0.0, _room(adj))
+            if value < low or value > high:     # it reached the end: a small bounce
+                adj.set_value(min(high, max(low, value)))
+                speed = what.velocity(t)
+                if self.axis == VERTICAL and self._gives() and abs(speed) > 200:
+                    self.motion = ("spring", curves.Spring(0.0, max(-2500.0, min(2500.0, speed))), started + t)
+                    return True
+                self.motion, self.tick = None, 0
+                return False
+            adj.set_value(value)
+            if t >= what.duration:
+                self.motion, self.tick = None, 0
+                return False
+            return True
+        if what.settled(t):
+            self._shift(what.end)
+            self.motion, self.tick = None, 0
+            return False
+        self._shift(what.position(t))
+        return True
+
+    def stop(self, settle=False):
+        """Hold the page where it is; SETTLE also puts it back within its ends."""
+        self.motion = self.target = None
+        if self.tick:
+            self.sw.remove_tick_callback(self.tick)
+            self.tick = 0
+        if settle and self.over:
+            self._shift(0.0)
+
+    def hold(self, px):
+        """Keep the page PX lower than its top (while it refreshes), or 0."""
+        self.axis = VERTICAL
+        self._go("spring", curves.Spring(self.over, 0.0, end=-float(px)))
+
+
+class Scroller(Gtk.ScrolledWindow):
+    """A page's scroller. ON_REFRESH: pulled down and let go, it is called
+    and a spinner shows until `refreshed()`."""
+
+    def __init__(self, child=None, on_refresh=None, horizontal=False):
+        never, auto = Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC
+        super().__init__(hscrollbar_policy=Gtk.PolicyType.EXTERNAL if horizontal else never,
+                         vscrollbar_policy=never if horizontal else auto)
+        self.set_shadow_type(Gtk.ShadowType.NONE)
+        self.on_refresh = on_refresh
+        self.refreshing = False
+        if getattr(self, "kite_kinetic", None) is None:
+            Kinetic(self)
+        self.kinetic = self.kite_kinetic
+        if on_refresh is not None:
+            self.kinetic.pull = self._refresh
+        if child is not None:
+            self.add(child)
+
+    def _refresh(self):
+        if not self.refreshing:
+            self.refreshing = True
+            self.on_refresh()
+        return self.refreshing                  # hold the page a little lower
+
+    def refreshed(self):
+        self.refreshing = False
+        self.kinetic.hold(0)

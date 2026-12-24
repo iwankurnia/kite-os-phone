@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    # Hibernation writes a swap file as large as the memory and sets up GRUB: neither fits a phone.
+    systemctl mask kite-hibernate-firstboot.service >/dev/null 2>&1 || true
+    systemctl enable kite-phone-firmware.service kite-boot-ok.service >/dev/null 2>&1 || true
+    if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+fi
+exit 0

@@ -1,0 +1,131 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] wifi: scsc: leave Samsung's private ioctls out of the build
+
+ioctl.c is four thousand lines of string commands for Samsung's Android
+framework: power tables, country, MAC address, roaming, all parsed from a
+buffer of user space. Only .ndo_do_ioctl leads there, and Linux has not called
+that for a private ioctl since 5.15 (net/core/dev_ioctl.c knows
+ndo_siocdevprivate only), so the code could never run. Nothing else uses it,
+apart from two functions that this configuration does not build and one file
+in /proc.
+
+That file, big_data, goes too. It exists for the same framework, went on with
+a NULL device when there was none, and gave snprintf()'s untruncated length
+to simple_read_from_buffer(), so a long line would have brought the stack
+behind its 100 bytes to the reader.
+
+---
+diff --git a/drivers/net/wireless/scsc/Makefile b/drivers/net/wireless/scsc/Makefile
+index 0b0a4d7..05acca4 100755
+--- a/drivers/net/wireless/scsc/Makefile
++++ b/drivers/net/wireless/scsc/Makefile
+@@ -16,7 +16,7 @@ scsc_wlan-y += sap_mlme.o sap_ma.o sap_dbg.o sap_test.o
+ # common
+ scsc_wlan-y += mib.o mib_text_convert.o debug.o debug_frame.o procfs.o mgt.o \
+ 	       mlme.o udi.o log_clients.o src_sink.o fw_test.o cac.o \
+-	       scsc_wifi_fcq.o ioctl.o wakelock.o
++	       scsc_wifi_fcq.o wakelock.o
+ # hardware
+ scsc_wlan-y += hip.o cm_if.o
+ 
+diff --git a/drivers/net/wireless/scsc/netif.c b/drivers/net/wireless/scsc/netif.c
+index 6a926a6..368f87c 100755
+--- a/drivers/net/wireless/scsc/netif.c
++++ b/drivers/net/wireless/scsc/netif.c
+@@ -15,7 +15,6 @@
+ #include "dev.h"
+ #include "mgt.h"
+ #include "scsc_wifi_fcq.h"
+-#include "ioctl.h"
+ #include "mib.h"
+ 
+ #define IP4_OFFSET_TO_TOS_FIELD		1
+@@ -291,16 +290,6 @@ static int slsi_net_stop(struct net_device *dev)
+ 	return 0;
+ }
+ 
+-/* This is called after the WE handlers */
+-static int slsi_net_ioctl(struct net_device *dev, struct ifreq *rq, int cmd)
+-{
+-	if (cmd == SIOCDEVPRIVATE + 2) { /* 0x89f0 + 2 from wpa_supplicant */
+-		return slsi_ioctl(dev, rq, cmd);
+-	}
+-
+-	return -EOPNOTSUPP;
+-}
+-
+ static struct net_device_stats *slsi_net_get_stats(struct net_device *dev)
+ {
+ 	struct netdev_vif *ndev_vif = netdev_priv(dev);
+@@ -1110,7 +1099,6 @@ static const struct net_device_ops slsi_netdev_ops = {
+ 	.ndo_open         = slsi_net_open,
+ 	.ndo_stop         = slsi_net_stop,
+ 	.ndo_start_xmit   = slsi_net_hw_xmit,
+-	.ndo_do_ioctl     = slsi_net_ioctl,
+ 	.ndo_get_stats    = slsi_net_get_stats,
+ 	.ndo_select_queue = slsi_net_select_queue,
+ 	.ndo_fix_features = slsi_net_fix_features,
+diff --git a/drivers/net/wireless/scsc/procfs.c b/drivers/net/wireless/scsc/procfs.c
+index 4be8ca4..a61a0b6 100755
+--- a/drivers/net/wireless/scsc/procfs.c
++++ b/drivers/net/wireless/scsc/procfs.c
+@@ -13,7 +13,6 @@
+ #include "cac.h"
+ #include "hip.h"
+ #include "netif.h"
+-#include "ioctl.h"
+ #include "nl80211_vendor.h"
+ 
+ #include "mib.h"
+@@ -216,26 +215,6 @@ exit:
+ 	return simple_read_from_buffer(user_buf, count, ppos, buf, pos);
+ }
+ 
+-static ssize_t slsi_procfs_big_data_read(struct file *file,  char __user *user_buf, size_t count, loff_t *ppos)
+-{
+-	char              buf[100];
+-	int               pos;
+-	const size_t      bufsz = sizeof(buf);
+-	struct slsi_dev   *sdev = (struct slsi_dev *)file->private_data;
+-	struct net_device *dev;
+-
+-	SLSI_UNUSED_PARAMETER(file);
+-	dev = slsi_get_netdev(sdev, 1);
+-	if (!dev)
+-		goto exit;
+-
+-exit:
+-	pos = slsi_get_sta_info(dev, buf, bufsz);
+-	if (pos >= 0)
+-		return simple_read_from_buffer(user_buf, count, ppos, buf, pos);
+-	return 0;
+-}
+-
+ static int slsi_procfs_status_show(struct seq_file *m, void *v)
+ {
+ 	struct slsi_dev *sdev = (struct slsi_dev *)m->private;
+@@ -1177,7 +1156,6 @@ SLSI_PROCFS_SEQ_FILE_OPS(offline_dbg_dump_klog);
+ SLSI_PROCFS_READ_FILE_OPS(mutex_stats);
+ #endif
+ SLSI_PROCFS_READ_FILE_OPS(sta_bss);
+-SLSI_PROCFS_READ_FILE_OPS(big_data);
+ SLSI_PROCFS_READ_FILE_OPS(throughput_stats);
+ SLSI_PROCFS_SEQ_FILE_OPS(tcp_ack_suppression);
+ SLSI_PROCFS_READ_FILE_OPS(nan_mac_addr);
+@@ -1223,7 +1201,6 @@ int slsi_create_proc_dir(struct slsi_dev *sdev)
+ 		SLSI_PROCFS_ADD_FILE(sdev, mutex_stats, parent, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP);
+ #endif
+ 		SLSI_PROCFS_ADD_FILE(sdev, sta_bss, parent, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP);
+-		SLSI_PROCFS_ADD_FILE(sdev, big_data, parent, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP);
+ 		SLSI_PROCFS_ADD_FILE(sdev, throughput_stats, parent, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP);
+ 		SLSI_PROCFS_SEQ_ADD_FILE(sdev, tcp_ack_suppression, sdev->procfs_dir, S_IRUSR | S_IRGRP);
+ 		SLSI_PROCFS_ADD_FILE(sdev, nan_mac_addr, parent, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP);
+@@ -1267,7 +1244,6 @@ void slsi_remove_proc_dir(struct slsi_dev *sdev)
+ 		SLSI_PROCFS_REMOVE_FILE(mutex_stats, sdev->procfs_dir);
+ #endif
+ 		SLSI_PROCFS_REMOVE_FILE(sta_bss, sdev->procfs_dir);
+-		SLSI_PROCFS_REMOVE_FILE(big_data, sdev->procfs_dir);
+ 		SLSI_PROCFS_REMOVE_FILE(throughput_stats, sdev->procfs_dir);
+ 		SLSI_PROCFS_REMOVE_FILE(tcp_ack_suppression, sdev->procfs_dir);
+ 		SLSI_PROCFS_REMOVE_FILE(nan_mac_addr, sdev->procfs_dir);

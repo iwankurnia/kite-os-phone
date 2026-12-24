@@ -1,0 +1,120 @@
+#!/bin/bash
+# Make the disk, kernel and start-up image of the test VM: a phone's storage
+# with KiteOS on USERDATA and, on the other partitions, made-up files in the
+# places where the phone's own firmware and addresses are. Run as root on
+# Debian 13 for arm64. Debian's own kernel starts it: the phone's has no
+# drivers for a virtual machine.
+# Usage: tests/vm/prepare.sh <rootfs.img> <folder>
+set -euo pipefail
+T=$(cd "$(dirname "$0")/../.." && pwd)
+IMAGE=$(realpath "${1:?usage: prepare.sh <rootfs.img> <folder>}")
+D=$(realpath -m "${2:?no folder}")
+mkdir -p "$D"
+W=$(mktemp -d -p /var/tmp)
+MNT=$W/mnt
+mkdir "$MNT"
+trap 'umount "$MNT" 2>/dev/null || true; rm -rf "${W:?}"' EXIT
+
+echo "==> Debian's kernel"
+package=$(apt-cache depends linux-image-arm64 | sed -n 's/^ *Depends: \(linux-image-[0-9].*\)/\1/p' | head -n 1)
+(cd "$W" && apt-get download -q "$package")
+dpkg-deb -x "$W"/linux-image-*.deb "$W/kernel"
+cp "$W"/kernel/boot/vmlinuz-* "$D/kernel"
+LIB=$W/kernel/usr/lib/modules
+[ -d "$LIB" ] || LIB=$W/kernel/lib/modules
+release=$(ls "$LIB")
+mkdir -p "$W/base/lib" "$W/load"
+ln -s "$LIB" "$W/base/lib/modules"
+depmod -b "$W/base" "$release"
+for m in virtio_pci virtio_blk ext4 virtio_gpu virtio_input evdev xhci_pci usbhid hid_generic; do
+	modprobe -d "$W/base" -S "$release" --show-depends "$m" | sed -n 's/^insmod \([^ ]*\).*/\1/p'
+done | awk '!seen[$0]++' | while read -r ko; do
+	name=$(basename "${ko%.xz}")
+	case $ko in *.xz) xz -dc "$ko" > "$W/load/$name" ;; *) cp "$ko" "$W/load/$name" ;; esac
+	echo "$name" >> "$W/load/load"
+done
+"$T/image/build-initramfs.sh" "$D/initramfs" "$W/load"
+
+echo "==> KiteOS with what the test needs"
+cp --sparse=always "$IMAGE" "$W/root.img"
+mount -o loop "$W/root.img" "$MNT"
+mkdir -p "$MNT/usr/lib/modules"
+cp -r "$LIB/$release" "$MNT/usr/lib/modules/"
+# Nothing is touched for minutes at a time here
+echo LOCK_AFTER=0 > "$MNT/etc/skel/.config/kite/idle.conf"
+# A root shell on the VM's second console, for the test only
+cat > "$MNT/etc/systemd/system/kite-test-shell.service" <<'EOF'
+[Unit]
+DefaultDependencies=no
+After=systemd-udev-trigger.service local-fs.target
+[Service]
+TimeoutStartSec=infinity
+ExecStartPre=/bin/sh -c 'until [ -c /dev/hvc0 ]; do sleep 0.2; done'
+# (kept open: the console forgets its settings when the last one closes it)
+ExecStart=/bin/sh -c 'exec 3<>/dev/hvc0; stty raw -echo <&3; cat <&3 | /bin/bash >&3 2>&1'
+Restart=always
+[Install]
+WantedBy=sysinit.target
+EOF
+mkdir -p "$MNT/etc/systemd/system/sysinit.target.wants" "$MNT/etc/modules-load.d"
+ln -s ../kite-test-shell.service "$MNT/etc/systemd/system/sysinit.target.wants/"
+ln -s /dev/null "$MNT/etc/systemd/system/serial-getty@hvc0.service"
+echo virtio_console > "$MNT/etc/modules-load.d/kite-test.conf"
+# The phone's device tree says "handset"; the VM's says nothing
+echo CHASSIS=handset > "$MNT/etc/machine-info"
+echo "Virtual-1 2.5" >> "$MNT/usr/share/kite/hardware/screen-scales"
+
+echo "==> made-up firmware, where the phone has its own"
+mkdir -p "$W"/{efs/wifi,efs/bluetooth,system/vendor/etc/wifi,system/vendor/firmware}
+echo "02:4B:49:54:45:01" > "$W/efs/wifi/.mac.info"
+echo "02:4b:49:54:45:02" > "$W/efs/bluetooth/bt_addr"
+python3 - "$W" "$MNT/usr/share/kite/device/firmware.conf" <<'EOF'
+import hashlib, os, random, struct, sys, tomllib
+w, path = sys.argv[1:]
+text = open(path).read()
+conf = tomllib.loads(text)
+rnd = random.Random(1)
+for e in conf["file"]:
+    p = os.path.join(w, "system/vendor", e["from"][0])
+    with open(p, "wb") as f:
+        f.write(rnd.randbytes(e["min"] + 1000))
+kernel = bytearray(rnd.randbytes(20 * 1024 * 1024))
+at = 5 * 1024 * 1024 + 8
+for e in conf["embedded"]:
+    data = rnd.randbytes(e["size"])
+    kernel[at:at + len(data)] = data
+    # a decoy with the same beginning before the real one
+    kernel[at - 4096:at - 4096 + 16] = data[:16]
+    text = text.replace(e["head"], data[:16].hex()).replace(e["sha256"], hashlib.sha256(data).hexdigest())
+    at += len(data) + 8192
+page = 2048
+head = b"ANDROID!" + struct.pack("<10I", len(kernel), 0x10008000, 0, 0, 0, 0, 0, page, 1, 0)
+open(os.path.join(w, "recovery.img"), "wb").write(head.ljust(page, b"\0") + kernel)
+open(path, "w").write(text)
+EOF
+umount "$MNT"
+
+echo "==> disk"
+mke2fs -q -t ext4 -d "$W/efs" "$W/efs.img" 16M
+mke2fs -q -t ext4 -d "$W/system" "$W/system.img" 64M
+disk=$D/disk.img
+rm -f "$disk"
+truncate -s 10G "$disk"
+# start (MiB), size (MiB), name: the names a Galaxy A8 has
+layout="1 16 EFS
+17 40 RECOVERY
+57 64 SYSTEM
+121 10000 USERDATA"
+{ echo "label: gpt"; while read -r start size name; do echo "start=${start}MiB, size=${size}MiB, name=\"$name\""; done <<< "$layout"; } | sfdisk -q "$disk"
+put() { dd if="$1" of="$disk" bs=1M seek="$2" conv=notrunc,sparse status=none; }
+put "$W/efs.img" 1
+put "$W/recovery.img" 17
+put "$W/system.img" 57
+put "$W/root.img" 121
+# A memory card with one partition: that must stay writable
+rm -f "$D/card.img"
+truncate -s 64M "$D/card.img"
+echo 'start=1MiB, name="PHOTOS"' | sfdisk -q -X gpt "$D/card.img"
+# The partitions KiteOS must never change
+dd if="$disk" bs=1M skip=1 count=120 status=none | sha256sum | cut -d' ' -f1 > "$D/android.sha256"
+echo "$D: $(du -sh "$disk" | cut -f1) on the disk"

@@ -1,0 +1,763 @@
+"""A phone app's window and its pages.
+
+    PhoneWindow     the whole screen; pages, tabs, one round button, sheets
+                    and snackbars over them; Back; room for the system's bars
+                    and the keyboard
+    PageStack       pages one over the other: push, pop
+    Page            a title (28, 18 once the page has scrolled), up to two
+                    buttons beside it, a column that scrolls under both bars
+    StateView       what a page says while it has nothing to show
+
+A page change is drawn once; the compositor moves it (motion.py).
+"""
+import gi
+
+gi.require_version("Gtk", "3.0")
+import kiteui  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+
+from . import glass, look, metrics  # noqa: E402
+from .motion import Motion  # noqa: E402
+from .scroll import Scroller  # noqa: E402
+from .widgets import BigButton, Column, Fab, IconButton, Label, Snackbar, TabPill, icon_image, set_name  # noqa: E402
+
+add_class = kiteui.add_class
+BAR = metrics.EDGE                        # a page's title row, under the status bar
+PILL = metrics.OFTEN            # the tab pill, as high as a main button
+PILL_GAP = metrics.SMALL        # between the pill and the gesture bar
+FADE = 16                       # over so many px what scrolls goes out under the title row
+GLOW = 72                       # ... and over so many the Mica under the page
+
+
+class StateView(Gtk.Box):
+    """A page without content, in plain words with one next step. KIND:
+    "loading", "empty", "offline" or "failed"; ICON, TITLE and TEXT say more
+    than the ready ones do; BUTTON is (words, callback)."""
+    READY = {
+        "loading": (None, "Loading", None),
+        "empty": ("folder-open-symbolic", "Nothing here yet", None),
+        "offline": ("network-offline-symbolic", "No connection", "Check Wi-Fi or mobile data, then try again."),
+        "failed": ("dialog-warning-symbolic", "That did not work", "Try again in a moment."),
+    }
+
+    def __init__(self, kind, title=None, text=None, icon=None, button=None):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=metrics.SMALL)
+        ready = self.READY[kind]
+        icon, title = icon or ready[0], title or ready[1]
+        text = text if text is not None else ready[2]
+        self.kind = kind
+        add_class(self, "km-state")
+        self.set_valign(Gtk.Align.CENTER)        # a third from the top, where the eye rests
+        self.set_halign(Gtk.Align.CENTER)
+        self.set_margin_bottom(3 * metrics.VAST)
+        self._timer = 0
+        if kind == "loading":
+            self.spinner = Gtk.Spinner()
+            self.spinner.set_size_request(metrics.FAR, metrics.FAR)
+            self.pack_start(self.spinner, False, False, 0)
+            # what is there within a third of a second never shows a spinner
+            self.set_opacity(0.0)
+            self._timer = GLib.timeout_add(300, self._slow)
+            self.connect("destroy", lambda *_: self._timer and GLib.source_remove(self._timer))
+        else:
+            self.pack_start(add_class(icon_image(icon, metrics.TILE), "km-state-icon"), False, False, 0)
+        self.pack_start(Label(title, "km-state-title", lines=3, xalign=0.5, use="head"), False, False, 0)
+        if text:
+            self.pack_start(Label(text, "km-state-text", lines=8, xalign=0.5), False, False, 0)
+        for label in self.get_children():
+            if isinstance(label, Gtk.Label):
+                label.set_justify(Gtk.Justification.CENTER)
+        if button:
+            step = BigButton(button[0], button[1])
+            step.set_halign(Gtk.Align.CENTER)
+            step.set_margin_top(metrics.MARGIN)
+            self.pack_start(step, False, False, 0)
+        set_name(self, title)
+        self.show_all()
+
+    def _slow(self):
+        self._timer = 0
+        self.set_opacity(1.0)
+        self.spinner.start()
+        return False
+
+
+_UNDER, _HEAD = glass.Mica(GLOW), glass.Mica(FADE)
+
+
+class Page(Gtk.Overlay):
+    """One screen of an app.
+
+    ACTIONS   up to two IconButtons beside the title: rare things
+    TOP       a widget that stays under the title (chips, a search field)
+    FOOT      a widget that stays at the foot, over the gesture bar and the
+              keyboard: the page's main button
+    ON_REFRESH  pulled down (call page.refreshed() when it is done)
+    SCROLL    False: `body` fills the page and looks after itself
+
+    page.add(widget, ...) puts widgets one under the other. Hooks to set:
+    on_shown() once the page is in place (load what is heavy here), on_left()
+    when it goes for good, on_back() -> True when Back was used up."""
+
+    def __init__(self, title="", actions=(), top=None, foot=None, on_refresh=None, scroll=True, subtitle=None):
+        super().__init__()
+        self.on_shown = self.on_left = self.on_back = None
+        self.window = None
+        self.quiet_back = False
+        self.under_head = False
+        self.state = None
+        add_class(self, "km-page")
+        self.column = Column(margin=metrics.MARGIN if scroll else 0)
+        add_class(self.column, "km-column")
+        self.scroller = None
+        if scroll:
+            self.scroller = Scroller(self.column, on_refresh)
+            self.scroller.get_vadjustment().connect("value-changed", self._scrolled)
+            super().add(self.scroller)
+        else:
+            super().add(self.column)
+
+        # the title row lies over the page, so that a smaller title moves nothing
+        self.head = Gtk.EventBox()
+        self.head.set_visible_window(False)
+        self.head.set_valign(Gtk.Align.START)
+        add_class(self.head, "km-head")
+        self.head.set_app_paintable(True)
+        self.head.connect("draw", lambda w, cr: self.under_head and glass.paint(w, cr, _HEAD))
+        rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        bar = self.bar = Gtk.Box()
+        bar.set_size_request(-1, BAR)
+        self.back_button = IconButton("go-previous-symbolic", "Back", self._back_pressed, side="start")
+        self.back_button.set_no_show_all(True)
+        self.back_button.foreach(lambda w: w.show())
+        bar.pack_start(self.back_button, False, False, 0)
+        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        words.set_valign(Gtk.Align.CENTER)
+        self.over_label = Label(subtitle or "", "km-over-title", use="second")
+        self.over_label.set_no_show_all(not subtitle)
+        words.pack_start(self.over_label, False, False, 0)
+        self.title_label = Label(title, "km-title", use="title")
+        words.pack_start(self.title_label, False, False, 0)
+        bar.pack_start(words, True, True, 0)
+        self.words = words
+        self.actions = Gtk.Box()
+        for action in actions:
+            self.add_action(action)
+        bar.pack_end(self.actions, False, False, 0)
+        rows.pack_start(bar, False, False, 0)
+        self.top = top
+        if top is not None:
+            holder = Gtk.Box()
+            holder.set_margin_bottom(metrics.SMALL)
+            if not getattr(top, "kite_bleeds", False):
+                holder.set_margin_start(metrics.MARGIN)
+                holder.set_margin_end(metrics.MARGIN)
+            holder.pack_start(top, True, True, 0)
+            rows.pack_start(holder, False, False, 0)
+        rows.set_margin_bottom(FADE)
+        self.head.add(rows)
+        self.add_overlay(self.head)
+        self.head.connect("size-allocate", self._head_sized)
+        self.head_height = 0
+
+        self.fade = Gtk.Box()                    # the page runs out softly under pill and gesture bar
+        self.fade.set_valign(Gtk.Align.END)
+        add_class(self.fade, "km-fade")
+        self.add_overlay(self.fade)
+        self.set_overlay_pass_through(self.fade, True)
+        self.foot = foot
+        if foot is not None:
+            holder = self.foot_holder = Gtk.Box()
+            holder.set_valign(Gtk.Align.END)
+            add_class(holder, "km-foot")
+            holder.pack_start(foot, True, True, 0)
+            self.add_overlay(holder)
+            holder.connect("size-allocate", lambda *_: self._room())
+        self._insets = (metrics.STATUS_BAR, metrics.GESTURE_BAR)
+        self._under = 0
+        self.connect("draw", self._draw_mica)
+        self.set_big_title(True)
+        self._layout()
+
+    def _draw_mica(self, _page, cr):
+        """KiteOS's Mica from the screen's edge to under the title row; it
+        stays where it is while the page scrolls over it."""
+        glass.paint(self, cr, _UNDER, height=(self.head_height or BAR) + GLOW)
+        return False
+
+    # -- content
+    def add(self, *widgets):
+        self.column.put(*widgets)
+        for widget in widgets:
+            widget.show_all()
+        return self
+
+    def fill(self, widget):
+        """WIDGET takes all the room there is (a page with SCROLL False)."""
+        self.column.put(widget, expand=True)
+        widget.show_all()
+        return self
+
+    def clear(self):
+        self.column.clear()
+
+    def set_title(self, text):
+        self.title_label.set_text(text)
+
+    def set_subtitle(self, text):
+        self.over_label.set_text(text or "")
+        self.over_label.set_visible(bool(text))
+
+    def add_action(self, button):
+        self.actions.pack_start(button, False, False, 0)
+        button.show_all()
+        kids = self.actions.get_children()
+        for kid in kids:                        # the last one is in the corner
+            if hasattr(kid, "at_side"):
+                kid.at_side("end" if kid is kids[-1] else None)
+
+    def set_state(self, kind, title=None, text=None, icon=None, button=None):
+        """Show a StateView in place of the content; "ready" shows the content."""
+        if self.state is not None:
+            self.state.destroy()
+            self.state = None
+        ready = kind == "ready"
+        (self.scroller or self.column).set_opacity(1.0 if ready else 0.0)
+        if not ready:
+            self.state = StateView(kind, title, text, icon, button)
+            self.add_overlay(self.state)
+            self.state.set_margin_top(self.head_height)
+        return self
+
+    def refreshed(self):
+        if self.scroller is not None:
+            self.scroller.refreshed()
+
+    def to_top(self):
+        if self.scroller is not None:
+            self.scroller.kinetic.stop(settle=True)
+            self.scroller.get_vadjustment().set_value(0)
+
+    # -- the title
+    def set_big_title(self, big):
+        """28 on an app's first pages, 18 beside a Back button."""
+        self.big = big
+        self._scrolled()
+
+    def _scrolled(self, *_):
+        value = self.scroller.get_vadjustment().get_value() if self.scroller is not None else 0
+        ctx, small = self.title_label.get_style_context(), not self.big or value > 12
+        if small != ctx.has_class("km-small"):
+            (ctx.add_class if small else ctx.remove_class)("km-small")
+        if (value > 0) != self.under_head:      # nothing goes out under the title of a page at rest
+            self.under_head = value > 0
+            self.head.queue_draw()
+
+    def show_back(self, shown):
+        self.back_button.set_visible(shown)
+        ctx = self.words.get_style_context()
+        (ctx.remove_class if shown else ctx.add_class)("km-title-alone")
+        self.set_big_title(not shown)
+
+    def _back_pressed(self):
+        if self.window is not None:
+            self.window.back()
+
+    # -- room for what lies over the page
+    def set_insets(self, top, bottom, under):
+        """TOP and BOTTOM are the system's; UNDER is what the window's pill
+        or button covers above that."""
+        if (top, bottom) != self._insets or under != self._under:
+            self._insets, self._under = (top, bottom), under
+            self._layout()
+
+    def _layout(self):
+        top, bottom = self._insets
+        self.bar.set_margin_top(top)
+        if self.foot is not None:
+            self.foot_holder.set_margin_bottom(0)
+            self.foot.set_margin_bottom(bottom + (self._under or 0) + metrics.SMALL)
+        self.fade.set_size_request(-1, bottom + self._under + metrics.WIDE if self._under else bottom + metrics.MARGIN)
+        self._room()
+
+    def _head_sized(self, _head, allocation):
+        if allocation.height - FADE != self.head_height:
+            self.head_height = allocation.height - FADE
+            GLib.idle_add(self._room)
+
+    def _room(self, *_):
+        """The column starts under the title row and ends above the foot."""
+        if self.column is None:
+            return False
+        height = self.head_height or self._insets[0] + BAR
+        if self.column.get_margin_top() != height + metrics.SMALL:      # 16 under the row's buttons
+            self.column.set_margin_top(height + metrics.SMALL)
+        if self.state is not None:
+            self.state.set_margin_top(height)
+        foot = self.foot_holder.get_preferred_height()[1] if self.foot is not None else \
+            self._insets[1] + self._under
+        if self.scroller is not None:
+            foot += metrics.WIDE
+        elif self.foot is None:
+            foot = self._insets[1] + self._under
+        if self.column.get_margin_bottom() != foot:
+            self.column.set_margin_bottom(foot)
+        return False
+
+
+class PageStack(Gtk.Stack):
+    """Pages, the last one on top. The frame owns one; see PhoneWindow.push."""
+
+    def __init__(self, frame):
+        super().__init__(transition_type=Gtk.StackTransitionType.NONE, homogeneous=False)
+        self.frame = frame
+        self.pages = []
+        self.focus = []                         # what had the focus on each page below
+
+    def top_page(self):
+        return self.pages[-1] if self.pages else None
+
+    def _take(self, page, first):
+        page.window = self.frame.window
+        if hasattr(page, "show_back"):
+            page.show_back(not first)
+        self.frame.fit_page(page)
+        page.show_all()
+        if page.get_parent() is None:
+            self.add(page)
+
+    def push(self, page):
+        window, first = self.frame.window, not self.pages
+        self.focus.append(None if first else window.get_focus())
+        self.pages.append(page)
+        self._take(page, first)
+
+        def shown():
+            if page in self.pages and getattr(page, "on_shown", None):
+                page.on_shown()
+        if first:
+            GLib.idle_add(lambda: shown() and False)
+        else:
+            self.frame.motion.page("push", shown)
+        self.set_visible_child(page)
+        if not first:
+            window.set_focus(None)
+        self.frame.pages_changed()
+        return page
+
+    def pop(self, to=None):
+        """Back to the page before, or down to the page TO."""
+        if len(self.pages) < 2 or to is self.pages[-1]:
+            return False
+        gone, focus = [self.pages.pop()], self.focus.pop()
+        while to is not None and len(self.pages) > 1 and self.pages[-1] is not to:
+            gone.append(self.pages.pop())
+            focus = self.focus.pop()
+        self.frame.motion.page("reset" if len(gone) > 1 and len(self.pages) == 1 else "pop")
+        below = self.pages[-1]
+        self.frame.fit_page(below)
+        self.set_visible_child(below)
+        if focus is not None and focus.get_toplevel() is self.frame.window:
+            focus.grab_focus()
+        for page in gone:
+            if getattr(page, "on_left", None):
+                page.on_left()
+            page.destroy()
+        self.frame.pages_changed()
+        return True
+
+    def replace_all(self, page):
+        """PAGE alone, at depth 0 (another tab): nothing moves. The pages it
+        takes the place of are kept by whoever holds them (tabs keep theirs)."""
+        old, self.pages, self.focus = self.pages, [page], [None]
+        self._take(page, True)
+        self.frame.motion.page("cut")
+        self.set_visible_child(page)
+        for other in old:
+            if other is not page:
+                self.remove(other)
+        self.frame.pages_changed()
+        return page
+
+
+class _Base(Gtk.Box):
+    """What lies under the sheets: Tab does not go there while one is open."""
+    covered = False
+
+    def do_focus(self, direction):
+        return False if self.covered else Gtk.Box.do_focus(self, direction)
+
+
+class Frame:
+    """What makes the Gtk.Window WINDOW a phone's: `window.kite_phone`. Apart
+    from the window's own class, so that a laptop app's window can have it
+    too without a clash of names (adapt.py)."""
+
+    def __init__(self, window):
+        self.window = window
+        window.kite_phone = self
+        look.load()
+        add_class(window, "kite-window", "km-window")
+        window.set_decorated(False)
+        window.set_default_size(*metrics.SCREEN)
+        window.maximize()
+        self.layers = Gtk.Overlay()
+        self.base = _Base(orientation=Gtk.Orientation.VERTICAL)
+        self.layers.add(self.base)
+        Gtk.Window.add(window, self.layers)
+        self.layers.show()
+        self.base.show()
+        self.insets = None                      # (top, right, bottom, left) from the compositor
+        self.keyboard_up = False
+        self.sheets = []                        # open ones, the topmost last (sheet.py)
+        self.tabs = self.fab = self.snackbar = self.stack = None
+        self.tab_pages, self.tab_makers, self.on_tab = {}, {}, None
+        self.steps = []                         # (can, go) of parts that have a Back of their own
+        self.on_fit = []                        # called when there is more or less room
+        self.motion = Motion(window)
+        self.motion.on_back = self.back
+        self.motion.on_insets = self._set_insets
+        self._size = None
+        window.connect("size-allocate", self._sized)
+        window.connect("key-press-event", self._key)
+        kiteui.kitetouch.watch_cancels()
+        self._large()
+        settings = Gtk.Settings.get_default()
+        handler = settings.connect("notify::gtk-xft-dpi", lambda *_: self._large())
+        window.connect("destroy", lambda *_: settings.disconnect(handler))
+        self._page_colour()
+        import kitetheme
+        kitetheme.connect(self._mode_changed)
+        window.connect("destroy", self._gone)
+
+    def _gone(self, *_):
+        import kitetheme
+        follower = kitetheme.follower()
+        if follower is not None and self._mode_changed in follower.callbacks:
+            follower.callbacks.remove(self._mode_changed)
+
+    def with_pages(self):
+        """Give the window a PageStack."""
+        self.stack = PageStack(self)
+        self.base.pack_start(self.stack, True, True, 0)
+        self.stack.show()
+        return self.stack
+
+    # -- looks
+    def _large(self):
+        ctx = self.window.get_style_context()
+        (ctx.add_class if metrics.text_scale() > metrics.CUT_SCALE + 0.01 else ctx.remove_class)("km-large")
+
+    def _page_colour(self):
+        found, c = self.window.get_style_context().lookup_color("kite_page")
+        if found:
+            self.motion.page_colour((int(c.red * 255) << 16) | (int(c.green * 255) << 8) | int(c.blue * 255))
+
+    def _mode_changed(self, *_):
+        self.motion.forget_pages()              # kept pictures of the pages below are in the old colours
+        self._page_colour()
+
+    # -- room
+    def get_insets(self):
+        """(top, right, bottom, left): where controls must not be."""
+        if self.insets is not None:
+            return self.insets
+        return (metrics.STATUS_BAR, 0, 0 if self.keyboard_up else metrics.GESTURE_BAR, 0)
+
+    def _set_insets(self, *insets):
+        self.insets = insets
+        self.fit()
+
+    def _screen_height(self):
+        display, window = self.window.get_display(), self.window.get_window()
+        monitor = display.get_monitor_at_window(window) if window is not None else display.get_monitor(0)
+        return monitor.get_geometry().height if monitor is not None else metrics.SCREEN[1]
+
+    def _sized(self, _w, allocation):
+        size = (allocation.width, allocation.height)
+        if size == self._size:
+            return
+        self._size = size
+        # a keyboard takes a quarter of the screen or more; nothing else does
+        self.keyboard_up = allocation.height < self._screen_height() * 0.8
+        GLib.idle_add(self._resized, priority=GLib.PRIORITY_HIGH_IDLE)
+
+    def _resized(self):
+        self.fit()
+        focus = self.window.get_focus()
+        if focus is not None:
+            reveal(focus)
+        return False
+
+    def depth(self):
+        return len(self.stack.pages) if self.stack is not None else 0
+
+    def _deeper(self):
+        """Something has gone a step into the app: tabs and the round button
+        belong to the first page."""
+        return self.depth() > 1 or any(can() for can, _go in self.steps)
+
+    def _tabs_wanted(self):
+        return self.tabs is not None and not self._deeper() and not self.keyboard_up
+
+    def under(self):
+        """What the pill covers above the gesture bar."""
+        return PILL + PILL_GAP if self._tabs_wanted() else 0
+
+    def fit_page(self, page):
+        top, _right, bottom, _left = self.get_insets()
+        if hasattr(page, "set_insets"):
+            page.set_insets(top, bottom, self.under())
+
+    def fit(self):
+        bottom = self.get_insets()[2]
+        if self.tabs is not None:
+            self.tabs.set_visible(self._tabs_wanted())
+            self.tabs.set_margin_bottom(bottom + PILL_GAP)
+        if self.fab is not None:
+            self.fab.set_visible(not self._deeper() and not self.keyboard_up)
+            self.fab.set_margin_bottom(bottom + (PILL_GAP + PILL + metrics.SMALL if self.tabs is not None else metrics.GAP))
+        if self.snackbar is not None:
+            self.snackbar.set_margin_bottom(self._snack_height())
+        if self.stack is not None:
+            for page in self.stack.pages:
+                self.fit_page(page)
+        for callback in self.on_fit:
+            callback()
+        for sheet in self.sheets:
+            sheet.fit()
+
+    # -- Back
+    def pages_changed(self):
+        self.fit()
+        self.back_changed()
+
+    def back_changed(self):
+        page = self.stack.top_page() if self.stack is not None else None
+        quiet = getattr(page, "quiet_back", False)
+        self.motion.back("quiet" if quiet else "page" if self._deeper() else "leave")
+
+    def back(self):
+        if self.sheets:
+            self.sheets[-1].dismissed("back")
+            return True
+        for can, go in reversed(self.steps):
+            if can():
+                go()
+                self.pages_changed()
+                return True
+        if self.stack is None:
+            return False
+        page = self.stack.top_page()
+        if page is not None and getattr(page, "on_back", None) and page.on_back():
+            return True
+        return self.stack.pop()
+
+    def leave(self):
+        self.window.iconify()
+
+    def _key(self, _w, event):
+        if event.keyval == Gdk.KEY_Back or (event.keyval == Gdk.KEY_Escape and not event.state &
+                                            Gtk.accelerator_get_default_mod_mask()):
+            if self.back():
+                return True
+            if event.keyval == Gdk.KEY_Back:
+                self.leave()
+                return True
+        return False
+
+    # -- tabs, the round button
+    def set_tabs(self, items, pages=None, active=None, on_change=None):
+        if self.tabs is not None:
+            self.tabs.destroy()
+            self.tabs = None
+        if not items:
+            self.fit()
+            return None
+        self.tab_makers = dict(pages or {})
+        self.on_tab = on_change
+        self.tabs = TabPill(items, self.show_tab, active, on_again=self._tab_again)
+        self.layers.add_overlay(self.tabs)
+        for side in ("start", "end"):
+            getattr(self.tabs, "set_margin_" + side)(metrics.MARGIN)
+        if self.tab_makers:
+            self.show_tab(self.tabs.get_active_id())
+        self.fit()
+        return self.tabs
+
+    def show_tab(self, item_id):
+        if self.tabs.get_active_id() != item_id:
+            self.tabs.set_active_id(item_id)
+        page = self.tab_pages.get(item_id)
+        if page is None and item_id in self.tab_makers:
+            maker = self.tab_makers[item_id]
+            page = self.tab_pages[item_id] = maker() if callable(maker) else maker
+            GLib.idle_add(lambda: page.on_shown and page.on_shown() and False)
+        if page is not None:
+            self.stack.replace_all(page)
+        if self.on_tab:
+            self.on_tab(item_id)
+
+    def _tab_again(self):
+        page = self.stack.top_page() if self.stack is not None else None
+        if hasattr(page, "to_top"):
+            page.to_top()
+
+    def set_fab(self, icon, name, on_click):
+        if self.fab is not None:
+            self.fab.destroy()
+            self.fab = None
+        if icon:
+            self.fab = Fab(icon, name, on_click)
+            self.fab.set_halign(Gtk.Align.END)
+            self.fab.set_valign(Gtk.Align.END)
+            self.fab.set_margin_end(metrics.GAP)         # it takes touches 4 wider than it is drawn: 16 to the eye
+            self.layers.add_overlay(self.fab)
+            self.fab.show_all()
+            self.fit()
+        return self.fab
+
+    # -- short words
+    def _snack_height(self):
+        return self.get_insets()[2] + self.under() + metrics.GAP
+
+    def snack(self, text, undo=None, action=None, on_action=None, on_final=None):
+        if self.snackbar is not None:
+            self.snackbar.gone()
+        if undo:
+            action, on_action = "Undo", undo
+
+        def gone(finished):
+            if self.snackbar is bar:
+                self.snackbar = None
+            if finished and on_final:
+                on_final()
+        bar = self.snackbar = Snackbar(text, action, on_action, gone)
+        bar.set_margin_start(metrics.MARGIN)
+        beside = self.fab is not None and self.fab.get_visible()
+        bar.set_margin_end(metrics.MARGIN + (metrics.OFTEN + metrics.GAP if beside else 0))
+        bar.set_margin_bottom(self._snack_height())
+        self.layers.add_overlay(bar)
+        bar.show()
+        return bar
+
+
+class PhoneWindow(Gtk.ApplicationWindow):
+    """An app's window: the whole screen, nothing of a laptop's title bar.
+
+        win = PhoneWindow(application=app, title="Clock")
+        win.set_tabs([("alarms", "Alarms"), ("timer", "Timer")], {"alarms": make_alarms, "timer": make_timer})
+        win.set_fab("list-add-symbolic", "Add an alarm", win.add_alarm)
+        win.push(page)          # over what is there; Back pops it
+        win.snack("Alarm deleted", undo=win.put_back)
+
+    Back (the edge, the key XF86Back, Escape): the topmost sheet, then the
+    page's own on_back, then the page; at the first page the app is left."""
+
+    def __init__(self, title="", **kwargs):
+        super().__init__(**kwargs)
+        self.set_title(title)
+        self.stack = Frame(self).with_pages()
+
+    def do_show(self):
+        # GTK gives a new window's first field the focus, and the keyboard would
+        # come up by itself: only where somebody asked for it
+        asked = self.get_focus()
+        Gtk.ApplicationWindow.do_show(self)
+        if asked is None:
+            self.set_focus(None)
+
+    def push(self, page):
+        """PAGE over what is there: a Page, or any widget."""
+        return self.stack.push(page)
+
+    def pop(self, to=None):
+        """Back to the page before, or down to the page TO."""
+        return self.stack.pop(to)
+
+    def back(self):
+        """One step back. False when there is none: the app would be left."""
+        return self.kite_phone.back()
+
+    def back_changed(self):
+        """Call it after a page's `quiet_back` was changed (a selection
+        began, a form was filled in: Back then asks the page's on_back and
+        nothing is previewed)."""
+        self.kite_phone.back_changed()
+
+    def leave(self):
+        """To Home, still running (what Back does at the first page)."""
+        self.kite_phone.leave()
+
+    def set_tabs(self, items, pages=None, active=None, on_change=None):
+        """The app's places: ITEMS as for TabPill (up to five), PAGES
+        {id: a Page or a function that makes it}. A page is made when its tab
+        is first opened and kept, with its place in the list; a tap on the
+        chosen tab goes to its top."""
+        return self.kite_phone.set_tabs(items, pages, active, on_change)
+
+    def show_tab(self, item_id):
+        self.kite_phone.show_tab(item_id)
+
+    def set_fab(self, icon, name, on_click):
+        """The round button at the lower right of the first pages (ICON None: no more)."""
+        return self.kite_phone.set_fab(icon, name, on_click)
+
+    def snack(self, text, undo=None, action=None, on_action=None, on_final=None):
+        """Say TEXT over the page's foot. UNDO() is offered as "Undo"; ON_FINAL()
+        runs when it can no longer be undone. One at a time."""
+        return self.kite_phone.snack(text, undo, action, on_action, on_final)
+
+    def get_insets(self):
+        """(top, right, bottom, left): where controls must not be."""
+        return self.kite_phone.get_insets()
+
+
+def reveal(widget, air=metrics.MARGIN):
+    """Scroll the page so that WIDGET is in sight, clear of what lies over the
+    page's head and foot."""
+    child, parent = widget, widget.get_parent()
+    while parent is not None and not isinstance(parent, Gtk.ScrolledWindow):
+        parent = parent.get_parent()
+    if parent is None:
+        return
+    adj = parent.get_vadjustment()
+    inner = parent.get_child()
+    inner = inner.get_child() if isinstance(inner, Gtk.Viewport) else inner
+    spot = child.translate_coordinates(inner, 0, 0) if inner is not None else None
+    if spot is None:
+        return
+    height = parent.get_allocated_height()
+    page = parent.get_parent()
+    over = page.head_height if isinstance(page, Page) else 0
+    under = inner.get_margin_bottom() if isinstance(page, Page) else 0
+    y = spot[1] + (inner.get_margin_top() if isinstance(page, Page) else 0)
+    low, high = y - over - air, y + widget.get_allocated_height() + under + air - height
+    value = adj.get_value()
+    if value < high:
+        value = high
+    if value > low:
+        value = low
+    adj.set_value(max(0, min(value, adj.get_upper() - adj.get_page_size())))
+
+
+class Application(kiteui.Application):
+    """One app, one window: Application("org.kiteos.Clock", make, name="kite-clock").run(sys.argv).
+    MAKE(app) returns the window; NAME is the launcher's file name (the
+    window's app id); CSS a style sheet of the app's own."""
+
+    def __init__(self, app_id, make, name=None, css=None, flags=Gio.ApplicationFlags.FLAGS_NONE):
+        super().__init__(application_id=app_id, flags=flags)
+        self.make, self.css, self.window = make, css, None
+        if name:
+            GLib.set_prgname(name)
+
+    def do_activate(self):
+        if self.window is None:
+            kiteui.init()
+            look.load()
+            if self.css:
+                look.app_css(self.css)
+            self.window = self.make(self)
+            self.window.connect("destroy", lambda *_: setattr(self, "window", None))
+        self.window.present()

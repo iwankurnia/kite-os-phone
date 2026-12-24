@@ -1,0 +1,6 @@
+# The gadget's end of the cable keeps the name kite-usb.nmconnection knows.
+[Match]
+OriginalName=usb0
+
+[Link]
+NamePolicy=keep kernel

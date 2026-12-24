@@ -4,9 +4,16 @@ Section: x11
 Priority: optional
 Architecture: all
 Maintainer: KiteOS builder <root@localhost>
-Depends: kite-shell (>= 2.1.85), python3, python3-gi, pipewire-bin, pulseaudio-utils, systemd (>= 254)
-Description: KiteOS on a phone
- What KiteOS needs on a phone and a laptop does not: apps that pause when they
- are off the screen, shared check-ins for messages, sleep with the screen
- off (kitelife, run by kite-powerd). Installed only on phones: its presence
- is what tells KiteOS that this is one.
+Depends: kite-shell (>= 2.1.85), python3, python3-gi, python3-gi-cairo, gir1.2-gtk-3.0, pipewire-bin, pulseaudio-utils, systemd (>= 254)
+Description: KiteOS on a phone: the kit for screens under a thumb, and app life
+ Pages, sheets, tabs, rows and buttons at touch size for KiteOS's shell and apps
+ on a phone (kitemobile), in KiteOS's own colours, and the phone form of the app
+ toolkit kiteui: an app written for a laptop turns into one column with sheets
+ for its menus and dialogs by itself. The compositor moves pages and sheets
+ (kite-mobile-motion); without it everything works, with less movement.
+ .
+ Apps that are off the screen pause, check for messages together, and end when
+ memory runs short; the phone sleeps with its screen off (kitelife, run by
+ kite-powerd).
+ .
+ On a computer that is not a phone it changes nothing.

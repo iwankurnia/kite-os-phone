@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] wifi: scsc: /proc/driver/unifi* is for root
+
+mac_addr, status and fcq in there could be read by everybody on the phone, "so
+that android settings can access it": the Wi-Fi hardware address, which stays
+the same when NetworkManager shows a random one to the network, and those of
+the devices in the network. The rest belonged to Android's user 1010, which is
+nobody or anybody here, and he could write into the firmware's configuration.
+
+Give the directories to root alone. Nothing in KiteOS reads them.
+
+The kernel tells the hardware address in another place too: as the "permanent
+address" of the interface (ip -d link), as for every network card. That is not
+changed.
+
+
+---
+diff --git a/drivers/net/wireless/scsc/procfs.c b/drivers/net/wireless/scsc/procfs.c
+--- a/drivers/net/wireless/scsc/procfs.c
++++ b/drivers/net/wireless/scsc/procfs.c
+@@ -1171,7 +1171,10 @@
+ 	struct proc_dir_entry *parent;
+ 
+ 	(void)snprintf(dir, sizeof(dir), "driver/unifi%d", sdev->procfs_instance);
+-	parent = proc_mkdir(dir, NULL);
++	/* addresses of this phone and of others, and switches of the firmware:
++	 * for root alone, whatever the files say
++	 */
++	parent = proc_mkdir_mode(dir, 0500, NULL);
+ 	if (parent) {
+ #if (LINUX_VERSION_CODE <= KERNEL_VERSION(3, 4, 0))
+ 		parent->data = sdev;
+diff --git a/drivers/net/wireless/scsc/hip4.c b/drivers/net/wireless/scsc/hip4.c
+--- a/drivers/net/wireless/scsc/hip4.c
++++ b/drivers/net/wireless/scsc/hip4.c
+@@ -1278,7 +1278,7 @@
+ #ifdef CONFIG_SCSC_WLAN_DEBUG
+ 	memset(&hip->hip_priv->stats, 0, sizeof(hip->hip_priv->stats));
+ 	hip->hip_priv->stats.start = ktime_get();
+-	hip->hip_priv->stats.procfs_dir = proc_mkdir("driver/hip4", NULL);
++	hip->hip_priv->stats.procfs_dir = proc_mkdir_mode("driver/hip4", 0500, NULL);
+ 	if (NULL != hip->hip_priv->stats.procfs_dir) {
+ 		proc_create_data("info", S_IRUSR | S_IRGRP,
+ 				 hip->hip_priv->stats.procfs_dir, &hip4_procfs_stats_fops, hip);

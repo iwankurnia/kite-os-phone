@@ -70,8 +70,8 @@ never streams without it, and set file A for older sensors (`fimc-is-cis-2p6.c` 
 ## Looked at, nothing found
 
 `a96t3x6`, `s6sy761` (apart from power), `exynos7885_tmu` and its trip points, the SPEEDY bus, SD card voltages, ADC v3,
-the flash LED. `ssp` flashes the sensor hub when its firmware is missing or another revision, as Samsung does; it only
-does that if the file is there, and the hub's ROM loader can always be reached again.
+the flash LED. `ssp` was here too and is not any more: it does not speak the protocol of this phone's hub and would have
+erased and written its flash at every start. It has been replaced (`SENSORS.md`).
 **Not read:** the SCSC Wi-Fi driver and core (95,000 lines, Samsung's), most of ABOX, the USB PHY.
 
 ## Tests on the phone, in this order
