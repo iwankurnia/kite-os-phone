@@ -105,11 +105,17 @@ fn hiding_exception(line: &str) -> Option<(String, bool)> {
         .then(|| (format!("*{}", host.to_lowercase()), all))
 }
 
-/// "[href$=...]" is asked of every element of every page, "a[href$=...]" of links only, and only links have one that
-/// matters. ABPindo has 3,900 of the first kind: measured in WebKit, a page of 17,000 elements took 1.6 s with them
-/// and 0.2 s without (tests/browser/probe/hiding.py).
-fn cheap(selector: String) -> String {
-    if selector.starts_with("[href") { format!("a{selector}") } else { selector }
+/// "[href^=...]" is asked of every element of every page, "a[href^=...]" of links only, and only links have one that
+/// matters; "[title^=...]" stands on links and pictures. ABPindo has 2,900 of these: measured in WebKit, a page of
+/// 17,000 elements took 1.6 s with them as they are and 0.2 s without (tests/browser/probe/hiding.py).
+fn cheap(selector: &str) -> Vec<String> {
+    if selector.starts_with("[href") {
+        vec![format!("a{selector}")]
+    } else if selector.starts_with("[title") {
+        vec![format!("a{selector}"), format!("img{selector}")]
+    } else {
+        vec![selector.to_owned()]
+    }
 }
 
 fn read(line: &str, rules: &mut Rules) {
@@ -127,16 +133,19 @@ fn read(line: &str, rules: &mut Rules) {
         };
         for rule in rule {
             let Some(selector) = rule.action.selector else { continue };
-            let entry = rules.hide.entry(cheap(selector)).or_default();
             let (on, not_on) = (rule.trigger.if_domain, rule.trigger.unless_domain);
-            if unhide {
-                // (the translation has turned "not here" into "everywhere but here")
-                entry.not_on.extend(not_on.into_iter().flatten());
-            } else if let Some(on) = on {
-                entry.on.extend(on);
-            } else {
-                entry.everywhere = true;
-                entry.not_on.extend(not_on.into_iter().flatten());
+            for selector in cheap(&selector) {
+                let entry = rules.hide.entry(selector).or_default();
+                let (on, not_on) = (on.clone(), not_on.clone());
+                if unhide {
+                    // (the translation has turned "not here" into "everywhere but here")
+                    entry.not_on.extend(not_on.into_iter().flatten());
+                } else if let Some(on) = on {
+                    entry.on.extend(on);
+                } else {
+                    entry.everywhere = true;
+                    entry.not_on.extend(not_on.into_iter().flatten());
+                }
             }
         }
         return;
@@ -298,9 +307,10 @@ mod tests {
 
     #[test]
     fn links_are_looked_for_among_links() {
-        let (_, hide) = run(&[r#"##[href$="/x" i]"#, r#"shop.example#@#[href$="/x" i]"#, r#"##[data-ad]"#]);
+        let (_, hide) = run(&[r#"##[href$="/x" i]"#, r#"shop.example#@#[href$="/x" i]"#, r#"##[data-ad]"#, r#"##[title="x"]"#]);
         let all = serde_json::to_string(&hide).unwrap();
         assert!(all.contains(r#"a[href$=\"/x\" i]"#) && all.contains("shop.example") && !all.contains(r#""[href"#), "{all}");
+        assert!(all.contains(r#"img[title"#) && all.contains(r#"a[title"#), "{all}");
     }
 
     #[test]
