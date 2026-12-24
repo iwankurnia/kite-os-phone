@@ -34,7 +34,7 @@ export _WAYFIRE_SOCKET=$BUILD/run/wayfire.socket WAYFIRE_SOCKET=$BUILD/run/wayfi
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER_ALLOW_SOFTWARE=1 LIBGL_ALWAYS_SOFTWARE=1
 export WLR_RENDER_DRM_DEVICE=${WLR_RENDER_DRM_DEVICE:-$(find /dev/dri -name 'card*' | sort | head -n1)}
 {
-    sed "s/^plugins = .*/& kite-film/; s/^xwayland = .*/xwayland = false/" "$SRC/phone.ini"
+    sed "s/^plugins = .*/& kite-film/" "$SRC/phone.ini"
     printf '[input]\ncursor_theme = none\n[kite-mobile-motion]\nnothing_color = \\#FF00FFFF\n'
     for n in 1 2 3 4 5; do printf '[output:HEADLESS-%s]\nmode = 1080x2220@60000\nscale = 3\n' "$n"; done
 } >"$BUILD/wayfire.ini"
@@ -50,6 +50,7 @@ for _ in $(seq 150); do [ -S "$WAYFIRE_SOCKET" ] && break; sleep 0.2; done
 sleep 1
 WAYLAND_DISPLAY=$(basename "$(find "$XDG_RUNTIME_DIR" -name 'wayland-*' ! -name '*.lock' | head -n1)")
 export WAYLAND_DISPLAY
+[ -z "${ASAN:-}" ] || grep -q libasan "/proc/$(pgrep -x wayfire)/maps" || { echo "the sanitiser is not there" >&2; exit 1; }
 status=$sums
 timeout "${LIMIT:-1200}" python3 -B "$HERE/scenes.py" "$OUT" "$@" || status=1
 rm -rf "$OUT/raw" "$OUT/proto"

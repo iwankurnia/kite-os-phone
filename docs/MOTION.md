@@ -83,7 +83,7 @@ gone while an app is full screen), `keyboard`, `bubble_color`, `bubble_ink`. Bat
 
 | `what` | |
 |---|---|
-| `state` | `base` home, app or tasks; `app_id`, `task` in front; `panel` start, shade_left, shade_right or empty; `keyboard`, `fullscreen`, `fitted`, `zoom`, `actual`; `tasks`: `task`, `app_id`, `title`, `view`, `starting`, `kept`, the latest first |
+| `state` | `base` home, app or tasks; `app_id`, `task` in front; `panel` start, shade_left, shade_right or empty; `keyboard`, `keyboard_button` (an X11 program is in front, whose text fields nobody hears of: the gesture bar shows the button that opens the keyboard), `fullscreen`, `fitted`, `zoom`, `actual`; `tasks`: `task`, `app_id`, `title`, `view`, `starting`, `kept`, the latest first |
 | `tick` | a gesture passed its point of no return: the haptic |
 | `closing` | a card was thrown away: wake the app if it is paused, it is being asked to close |
 | `kept-open`, `kept-closed` | the card of an app that was ended was tapped (start it: the page is there already), or thrown away |
@@ -118,7 +118,8 @@ drag and drop.
 - touches: a tap or scroll in a strip reaches the app, a gesture cancels it, what a gesture takes the app never acts on.
 
 `hostile` plays fingers, windows, dialogs, pages and requests in random order and expects a phone that works at the end; a second job runs it with
-the address sanitiser, where a use of freed memory stops the test. The contact sheets (`films`) are to be **looked at**.
+the address sanitiser, where a use of freed memory stops the test, a third plays the main scenes on KiteOS's own Wayfire (`patches/wayfire`), which
+the phone runs. The contact sheets (`films`) are to be **looked at**.
 
 **Only the phone can tell:** whether a frame is ready in 16.6 ms on the Mali-G71 (`kite-mobile/frames`), how the springs feel under a real finger,
 whether the strips are too wide or narrow at this screen's edges, touch latency, and whether Panfrost takes the shaders.

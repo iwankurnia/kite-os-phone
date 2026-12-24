@@ -11,6 +11,9 @@ for name in kite-system kite-shell kite-mobile; do
         [ -d "$name/$part" ] && cp -a --no-preserve=ownership "$name/$part/." "/$part/"
     done
 done
+for deb in /debs/kite-wayfire_*.deb; do
+    [ -f "$deb" ] && dpkg --force-all -i "$deb" >/dev/null && wayfire --version
+done
 glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
 gtk-update-icon-cache -q -f /usr/share/icons/KiteOS || true
 exec setpriv --reuid="$uid" --regid="$gid" --clear-groups /repo/kiteos/src/compositor/kite-wayfire/tests/film/run.sh "$@"

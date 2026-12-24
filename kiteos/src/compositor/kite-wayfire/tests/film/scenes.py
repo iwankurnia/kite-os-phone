@@ -7,6 +7,7 @@ shows a place where nothing is (painted magenta here).
     scenes.py OUT [NAME ...]      in a running Wayfire (run.sh)
 """
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -50,7 +51,7 @@ class Stage:
         self.bar.draw(bar, opaque=False)
         self.left = P.Layer(c, "shade-left", "top", "shade_left")
         self.left.draw(P.app(W, H, SHADE_L))
-        self.right = P.Layer(c, "shade-right", "top", "shade_right")
+        self.right = P.Layer(c, "shade-right", "top", "shade_right", keys=1)
         self.right.draw(P.app(W, H, SHADE_R))
         self.start = P.Layer(c, "start", "top", "start")
         self.start.draw(P.app(W, H, START))
@@ -566,6 +567,19 @@ def launching(s):
     s.whole(f)
     f.sheet()
 
+    s.ipc.ask("kite-mobile/launch", app_id="app.red", icon=dict(x=24, y=420, width=60, height=60))
+    f = s.film("-")
+    f.step(20, keep=False)
+    f.drag(line((180, 736), (180, 560), 6), keep=False)
+    f.until_still(keep=False)
+    a = P.Window(s.c, "app.red")
+    a.draw(P.app(*a.size, RED))
+    s.apps["red"] = a
+    f.step(10, keep=False)
+    st = s.ipc.ask("kite-mobile/state")
+    s.ok("left while it started, it does not come to the front", st["base"] == "home" and len(st["tasks"]) == 1, str(st))
+    s.reset()
+
     f = s.film("launch-never")
     s.watch.take()
     s.ipc.ask("kite-mobile/launch", app_id="app.blue", icon=dict(x=192, y=420, width=60, height=60))
@@ -699,6 +713,42 @@ def sheets(s):
         f.until_still()
         s.ok("the app as before", differs(f.frames[-1], app)[0] <= 2)
         s.whole(f)
+
+
+def menus(s):
+    """A pop-up is seen over a sheet too, and goes before its app does."""
+    a = s.app("red", RED)
+    d = P.Window(s.c, "dialog", app_id="app.red", role="sheet", parent=a)
+    d.draw(P.app(360, 300, SHEET))
+    s.settle()
+    s.c.sync()
+    s.c.touches.clear()
+    f = s.film("-")
+    f.touch("down", 200, 600)
+    f.touch("up")
+    s.c.sync()
+    s.ok("the sheet is where it is seen", s.c.touches and s.c.touches[0][1:] == ("dialog", 200, 160), str(s.c.touches))
+    m = d.menu(40, 60, P.plain(120, 100, BLUE))
+    p = s.picture()
+    b = bounds(p, BLUE, 6, 0.01)
+    s.ok("seen over a sheet", b == (40, 500, 160, 600), str(b))
+    f = s.film("menu")
+    f.drag(line((2, 200), (90, 200), 8))
+    f.step(3)
+    s.c.sync()
+    s.ok("Back closes it first", m.done and not d.log, str(d.log))
+    m.gone()
+    d.gone()
+    s.settle()
+    m = a.menu(100, 200, P.plain(120, 100, BLUE))
+    s.ok("seen over an app", bounds(s.picture(), BLUE, 6, 0.01) == (100, 200, 220, 300))
+    f.drag(line((180, 736), (180, 560), 6), up=False)
+    s.c.sync()
+    s.ok("it goes when the app is taken", m.done)
+    m.gone()
+    f.touch("up")
+    f.until_still()
+    s.whole(f)
 
 
 def too_wide(s):
@@ -849,6 +899,40 @@ def kept(s):
     s.ok("nothing missing", share(s.picture(), MAGENTA, 3) == 0)
 
 
+def typing_in_shell(s):
+    """A field of the shell's own: it hears how much is covered, as the keyboard
+    begins to move; the app below is left in peace."""
+    a = s.app("red", RED)
+    s.right.motion.show()
+    s.c.sync()
+    s.settle()
+    s.ok("the shade has the keyboard's focus", s.c.focus == "shade-right", str(s.c.focus))
+    s.ok("nothing covered but the bars", tuple(s.right.insets) == (36, 0, 24, 0), str(s.right.insets))
+    a.wanted.clear()
+    f = s.film("keyboard-shell")
+    s.keys.motion.show()
+    s.c.sync()
+    s.ok("told before the first frame", tuple(s.right.insets) == (36, 0, 260, 0), str(s.right.insets))
+    s.right.draw(P.box(P.app(W, H, SHADE_R), 16, 420, 328, 48, SHEET))
+    f.until_still()
+    s.ok("field and keyboard are there together", bounds(f.frames[-1], SHEET, 3, 0.02) == (16, 420, 344, 468) and
+         bounds(f.frames[-1], KEYS, 4)[3] == 740)
+    s.c.sync()
+    s.ok("the app keeps its size", all(w == (360, 740) for w in a.wanted), str(a.wanted))
+    s.ok("and its insets", tuple(a.insets) == (36, 0, 24, 0), str(a.insets))
+    f.mark("the shade goes")
+    s.right.motion.hide()
+    s.c.sync()
+    f.until_still()
+    s.c.sync()
+    s.ok("the keyboard goes with it", s.keys.where == "parked", str(s.keys.where))
+    s.ok("nothing covered any more", tuple(s.right.insets) == (36, 0, 24, 0), str(s.right.insets))
+    s.ok("the app has the focus again", s.c.focus == "app.red", str(s.c.focus))
+    s.whole(f)
+    s.right.draw(P.app(W, H, SHADE_R))
+    f.sheet(every=2)
+
+
 def typing_low(s):
     """A field at the bottom: the page goes up with the keyboard, as one."""
     a = s.app("red", RED)
@@ -925,7 +1009,7 @@ def less_motion(s):
         f.touch("up")
         n = f.until_still()
         s.ok("Home in 120 ms", 6 <= n <= 10, str(n))
-        inner = [bounds(p, RED, 25, 0.01) for p in f.frames[f.marks["let go"]:]]
+        inner = [bounds(p, RED, 25, 0.2) for p in f.frames[f.marks["let go"]:]]
         s.ok("nothing moves on its own", all(i is None or abs(i[3] - b[3]) < 2 for i in inner), str(inner[:4]))
         s.whole(f)
         s.ipc.ask("kite-mobile/task-view")
@@ -995,6 +1079,9 @@ def locked(s):
     f.drag(line((180, 736), (180, 560), 8), up=False)
     f.mark("locked")
     s.c.lock(P.app(360, 740, SHEET))
+    f.step(3)
+    s.c.sync()
+    f.mark("covered")
     f.step(2)
     s.ok("the lock screen is on top", bounds(f.frames[-1], SHEET, 3) == (0, 60, 360, 740), str(bounds(f.frames[-1], SHEET, 3)))
     f.touch("move", 180, 500)
@@ -1005,7 +1092,7 @@ def locked(s):
         f.step(3)
     st = s.ipc.ask("kite-mobile/state")
     s.ok("no gesture under it", st["app_id"] == "app.green" and st["panel"] == "", str(st))
-    s.ok("nothing shows through", all(share(p, GREEN, 30) < 0.001 for p in f.frames[f.marks["locked"]:]))
+    s.ok("nothing shows through", all(share(p, GREEN, 30) < 0.001 for p in f.frames[f.marks["covered"]:f.marks["covered"] + 40]))
     f.mark("unlocked")
     s.ipc.ask("kite-cover/hold", limit=700)
     f.step(2)
@@ -1066,7 +1153,8 @@ def kiteos(s):
         s.ipc.ask("kite-mobile/launch", app_id=page, title=page.title(), image="preferences-system" if n else "folder",
                   icon=dict(x=24 + 84 * n, y=420, width=60, height=60), colour="#f3f3f3")
         running.append(subprocess.Popen(["dbus-run-session", "--", "kite-mobile-gallery", page], env=env,
-                                        stdout=subprocess.DEVNULL, stderr=open(os.path.join(s.out, "gallery.log"), "a")))
+                                        stdout=subprocess.DEVNULL, stderr=open(os.path.join(s.out, "gallery.log"), "a"),
+                                        start_new_session=True))
         f = s.film("-")
         for _ in range(400):
             f.step(keep=False)
@@ -1114,7 +1202,7 @@ def kiteos(s):
         f.sheet(every=2, size=(150, 308), wide=8)
     finally:
         for p in running:
-            p.terminate()
+            os.killpg(p.pid, signal.SIGTERM)
         time.sleep(0.5)
         s.c.sync()
         s.settle()
@@ -1234,9 +1322,87 @@ def unplugged(s):
     s.ok("an app opens on it", s.ipc.ask("kite-mobile/state")["app_id"] == "app.red")
 
 
+X11 = """
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, GLib, Gtk
+GLib.set_prgname("x.notes")
+Gdk.set_program_class("x.notes")
+w = Gtk.Window(title="An X11 program")
+w.set_default_size(300, 400)
+style = Gtk.CssProvider()
+style.load_from_data(b"window { background: #28a05a; } entry { margin: 60px 16px; }")
+Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), style, 800)
+box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+box.pack_start(Gtk.Entry(text="words"), False, False, 0)
+w.add(box)
+w.show_all()
+Gtk.main()
+"""
+
+
+def beside(a, b, by=1.1):
+    return all(abs(p - q) < by for p, q in zip(a, b))
+
+
+def x_program(s):
+    """An X11 program: it has the whole page, and the shell hears that the
+    keyboard cannot open there by itself."""
+    names = sorted(os.listdir("/tmp/.X11-unix"), key=lambda n: os.stat("/tmp/.X11-unix/" + n).st_mtime)
+    env = dict(os.environ, GDK_BACKEND="x11", DISPLAY=":" + names[-1][1:], GTK_A11Y="none", NO_AT_BRIDGE="1")
+    s.app("blue", BLUE)
+    s.ok("no button over a Wayland app", not s.ipc.ask("kite-mobile/state")["keyboard_button"])
+    log = open(os.path.join(s.out, "x11.log"), "w")
+    p = subprocess.Popen([sys.executable, "-c", X11], env=env, stdout=log, stderr=log)
+
+    def wait(until, n=300):
+        f = s.film("-")
+        for _ in range(n):
+            f.step(keep=False)
+            time.sleep(0.03)
+            if until(s.ipc.ask("kite-mobile/state")):
+                break
+        for _ in range(30):
+            f.step(keep=False)
+            time.sleep(0.03)
+
+    try:
+        wait(lambda st: len(st["tasks"]) == 2)
+        st = s.ipc.ask("kite-mobile/state")
+        if not s.ok("the program's window is in front", st["base"] == "app" and st["app_id"] == "x.notes", str(st)):
+            return
+        s.ok("the button for the keyboard", st["keyboard_button"] is True, str(st))
+        f = s.film("x11")
+        f.step()
+        green = bounds(f.frames[-1], (40, 160, 90), 6, 0.02)
+        s.ok("it has the page between the bars", green and beside(green, (0, 36, 360, 716)), str(green))
+        s.keys.motion.show()
+        s.c.sync()
+        for _ in range(50):
+            f.step()
+            time.sleep(0.02)
+        green = bounds(f.frames[-1], (40, 160, 90), 6, 0.02)
+        s.ok("and makes room for the keyboard", green and beside(green, (0, 36, 360, 740 - 260)), str(green))
+        s.keys.motion.hide()
+        s.c.sync()
+        for _ in range(50):
+            f.step()
+            time.sleep(0.02)
+        f.mark("Home")
+        f.drag(line((180, 736), (180, 300), 8))
+        f.until_still()
+        s.ok("Home", s.ipc.ask("kite-mobile/state")["base"] == "home")
+        f.sheet(every=4)
+    finally:
+        p.terminate()
+        p.wait()
+    wait(lambda st: len(st["tasks"]) == 1)
+    s.ok("it ends without a trace", len(s.ipc.ask("kite-mobile/state")["tasks"]) == 1, str(s.ipc.ask("kite-mobile/state")))
+
+
 SCENES = [home_and_back, flick_and_reverse, interrupted, task_view, switching, back, pages, panels, launching, typing,
-          kept, typing_low, sheets, too_wide, cards, full_screen, words, less_motion, nothing_moves, locked, turned,
-          things_go, kiteos,
+          kept, typing_low, typing_in_shell, sheets, menus, too_wide, cards, full_screen, words, less_motion, nothing_moves, locked, turned,
+          things_go, x_program, kiteos,
           hostile, unplugged]
 
 

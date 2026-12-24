@@ -118,6 +118,7 @@ class phone_t
     double hold_lift = 0, hold_shift = 0, hold_in = 0;
     panel_t *hold_panel = nullptr;
     uint64_t hold_sheet = 0;
+    uint64_t behind = 0; // it came while its person was elsewhere: Wayfire asks at once to have it in front
     bool ticked = false;
     std::set<int> swallowed; // fingers whose touch nobody else has heard of
     back_t back;
@@ -145,7 +146,7 @@ class phone_t
     bool on = false, running = false, hooked = false, broken = false;
     bool saver = false;
     trace_t trace;
-    wf::wl_idle_call later;
+    wf::wl_idle_call later, on_lock;
     wf::wl_timer<false> alarm;
     wf::wl_listener_wrapper on_present, on_keyboard_commit;
 
@@ -183,6 +184,15 @@ class phone_t
             return list;
         }, [this] () { redraw(); });
         later.set_callback([this] () { settle(); });
+        on_lock.set_callback([this] ()
+        {
+            if (locked())
+            {
+                let_go();
+                this->output->render->damage_whole();
+            }
+        });
+        wf::get_core().scene()->connect(&on_scene);
         on_present.set_callback([this] (void *data)
         {
             auto ev = static_cast<wlr_output_event_present*>(data);
@@ -220,6 +230,8 @@ class phone_t
 
     ~phone_t()
     {
+        on_scene.disconnect();
+        on_lock.disconnect();
         later.disconnect();
         alarm.disconnect();
         on_present.disconnect();
@@ -611,9 +623,9 @@ class phone_t
             keyboard.fade.stop();
         }
 
-        if (keyboard.before && !keyboard.fresh && (now >= keyboard.until))
+        if (keyboard.before && !keyboard.fresh && ((now >= keyboard.until) || app_has_answered()))
         {
-            keyboard_answered(); // it does not answer: as it is
+            keyboard_answered(); // or it does not answer: as it is
         }
 
         if (melt.running() && melt.over(now))
@@ -674,6 +686,7 @@ class phone_t
      *  is now takes over from the pictures of it. */
     void settle()
     {
+        behind = 0;
         if (moving() && !broken)
         {
             return;
@@ -922,7 +935,33 @@ class phone_t
 
     double keyboard_height() const
     {
-        return keyboard.up ? keyboard.height : 0;
+        return keyboard.up && keyboard.for_app ? keyboard.height : 0;
+    }
+
+    /** Whose words the keyboard is for: only then the app has to make room. */
+    bool app_types() const
+    {
+        auto t = find(front);
+        if (!t || (base != base_t::APP) || start.open || shade_left.open || shade_right.open)
+        {
+            return false;
+        }
+
+        auto who = wf::get_core().seat->get_active_view();
+        return !who || (task_of(who) == t);
+    }
+
+    /** An X11 program says nothing of its text fields, so the keyboard cannot
+     *  open by itself there: the shell shows a button for it instead. */
+    static bool hides_fields(const task_t& t)
+    {
+#if WF_HAS_XWAYLAND
+        auto v = t.window();
+        auto s = v ? v->get_wlr_surface() : nullptr;
+        return s && wlr_xwayland_surface_try_from_wlr_surface(s);
+#else
+        return false;
+#endif
     }
 
     /** The part of the screen T's window should fill. */
@@ -1087,19 +1126,32 @@ class phone_t
                     return {0, 0, 0, 0};
                 }
 
-                return {36, 0, (t->id == front) && keyboard.up ? 0 : 24, 0};
+                return {36, 0, (t->id == front) && (keyboard_height() > 0) ? 0 : 24, 0};
             }
 
             for (auto& d : t->sheets)
             {
                 if (d->motion == s)
                 {
-                    return {0, 0, keyboard.up ? 0 : 24, 0};
+                    return {0, 0, keyboard_height() > 0 ? 0 : 24, 0};
                 }
             }
         }
 
-        return {36, 0, 24, 0};
+        // The shell's own surfaces keep their size; they are told how much of
+        // them the keyboard covers, as it begins to move.
+        const int covered = std::max(24.0, keyboard.up ? keyboard.height : 0.0);
+        switch (s->role)
+        {
+          case KITE_MOTION_SURFACE_V1_ROLE_START:
+          case KITE_MOTION_SURFACE_V1_ROLE_SHADE_LEFT:
+          case KITE_MOTION_SURFACE_V1_ROLE_SHADE_RIGHT:
+          case KITE_MOTION_SURFACE_V1_ROLE_CARD:
+            return {36, 0, covered, 0};
+
+          default:
+            return {36, 0, 24, 0};
+        }
     }
 
     void send_insets()
@@ -1229,6 +1281,7 @@ class phone_t
     {
         const auto s = screen();
         begin_change();
+        close_menus();
         const uint64_t was  = front;
         const bool from_app = base == base_t::APP;
         to_cards(speed);
@@ -1307,19 +1360,21 @@ class phone_t
         }
 
         begin_change();
+        close_menus();
         drop_hold();
         bake_scroll();
         const bool from_tasks = base == base_t::TASKS;
         if (base == base_t::APP)
         {
             to_cards({});
-            leave_keyboard();
             if (auto c = card_of(front))
             {
                 c->use = card_t::UNDER;
                 c->s.to(s.whole(), tuning::MOVE, 1);
             }
         }
+
+        leave_keyboard(); // the app's before, or that of Start's search
 
         layer = layer_t::CARDS;
         card_t c;
@@ -1365,7 +1420,15 @@ class phone_t
 
         close_panels(KITE_MOTION_SURFACE_V1_REASON_OTHER);
         place(t);
-        focus(t);
+        if (t.window())
+        {
+            t.kept = false;
+            focus(t);
+        } else if (!locked())
+        {
+            wf::get_core().seat->focus_view(nullptr); // what is typed now is for nobody
+        }
+
         reveal.to(0, tuning::MOVE);
         tasks_in.to(0, tuning::FADE);
         send_insets();
@@ -1662,6 +1725,11 @@ class phone_t
     {
         const bool was = p.open;
         p.open = false;
+        if (was && keyboard.up && !keyboard.for_app)
+        {
+            leave_keyboard(); // it typed in this
+        }
+
         park_input(p);
         p.in.to(0, tuning::SHEET, speed);
         if (was)
@@ -1892,6 +1960,7 @@ class phone_t
                     place(*t);
                 }
 
+                send_insets();
                 go("keyboard");
             }
         });
@@ -1966,7 +2035,12 @@ class phone_t
 
         const bool same = keyboard.up == up; // dragged down a little, and back
         auto t = find(front);
-        const bool app = t && (base == base_t::APP) && t->window();
+        if (up && !same)
+        {
+            keyboard.for_app = app_types();
+        }
+
+        const bool app = t && (base == base_t::APP) && t->window() && keyboard.for_app;
         if (!same && app && t->picture && (layer == layer_t::STILL))
         {
             const bool is_short = keyboard.up && !(keyboard.before && !keyboard.fresh);
@@ -2020,6 +2094,16 @@ class phone_t
 
         send_insets();
         go(up ? "keyboard-in" : "keyboard-out");
+    }
+
+    /** By the picture it has drawn. (Wayfire gives a window its new place after
+     *  a tenth of a second also when the app has not drawn for it yet.) */
+    bool app_has_answered() const
+    {
+        auto t = find(keyboard.before_of);
+        auto v = t ? t->window() : nullptr;
+        auto s = v ? v->get_wlr_surface() : nullptr;
+        return s && (std::abs(s->current.height - t->place.height) < 2);
     }
 
     /** The app has drawn itself in the size it was asked for. */
@@ -2161,10 +2245,41 @@ class phone_t
         go(kind == KITE_MOTION_SURFACE_V1_PAGE_PUSH ? "page-in" : "page-out");
     }
 
+    // ================================================================= menus ==
+
+    /** The pop-ups that are open: menus, and what an X11 app opens like one. */
+    std::vector<std::shared_ptr<wf::view_interface_t>> menus() const
+    {
+        std::vector<std::shared_ptr<wf::view_interface_t>> list;
+        for (auto& v : wf::get_core().get_all_views())
+        {
+            if (v->is_mapped() && (v->role == wf::VIEW_ROLE_UNMANAGED) && (v->get_output() == output))
+            {
+                list.push_back(v->shared_from_this());
+            }
+        }
+
+        return list;
+    }
+
+    /** They stand still while their app moves: they go. */
+    void close_menus()
+    {
+        for (auto& v : menus())
+        {
+            v->close();
+        }
+    }
+
     // ================================================================== Back ==
 
     back_t::kind_t back_would()
     {
+        if (!menus().empty())
+        {
+            return back_t::MENU;
+        }
+
         if (keyboard.up && keyboard.motion)
         {
             return back_t::KEYBOARD;
@@ -2216,7 +2331,8 @@ class phone_t
 
     bool back_possible()
     {
-        return (base != base_t::HOME) || start.open || shade_left.open || shade_right.open || keyboard.up;
+        return (base != base_t::HOME) || start.open || shade_left.open || shade_right.open || keyboard.up ||
+               !menus().empty();
     }
 
     void do_back()
@@ -2229,6 +2345,10 @@ class phone_t
 
         switch (back.kind)
         {
+          case back_t::MENU:
+            close_menus();
+            break;
+
           case back_t::KEYBOARD:
             hide_keyboard(KITE_MOTION_SURFACE_V1_REASON_BACK);
             break;
@@ -2391,6 +2511,29 @@ class phone_t
     double home_seen(double lift) const
     {
         return 0.85 * ramp(lift, 0, 0.45 * screen().h);
+    }
+
+    /** The lock screen's first picture. Wayfire puts its surface up while it is
+     *  still empty, and with enable_opaque_region_damage_optimizations what an
+     *  empty surface draws next is not repainted: the app stayed on the screen
+     *  until something else moved. */
+    wf::signal::connection_t<wf::scene::root_node_update_signal> on_scene = [this] (wf::scene::root_node_update_signal *ev)
+    {
+        constexpr uint32_t some = wf::scene::update_flag::CHILDREN_LIST | wf::scene::update_flag::GEOMETRY;
+        if ((ev->flags & some) && locked())
+        {
+            on_lock.run_once();
+        }
+    };
+
+    /** The phone was locked under the finger: what it held goes back. */
+    void let_go()
+    {
+        if (hold != hold_t::NOTHING)
+        {
+            finger.reset();
+            end_hold(0, true);
+        }
     }
 
     bool locked() const
@@ -2557,6 +2700,7 @@ class phone_t
         }
 
         leave_keyboard();
+        close_menus();
         back.on = false;
         back.in.set(0);
         hold_lift  = std::max(0.0, s.h - pose.at.bottom());
@@ -3229,7 +3373,7 @@ class phone_t
         int more = 0;
         for (size_t i = tasks.size(); i-- > 0;)
         {
-            if (tasks[i]->kept && (++more > 10))
+            if (tasks[i]->kept && !tasks[i]->window() && (++more > 10))
             {
                 tasks[i]->gone = true;
             }
@@ -3360,8 +3504,7 @@ class phone_t
         const bool ours = swallowed.count(id);
         if ((hold != hold_t::NOTHING) && locked())
         {
-            finger.reset();
-            end_hold(ms, true);
+            let_go();
             return ours;
         }
 
@@ -4310,6 +4453,7 @@ class phone_t
             t->app_id = name;
         }
 
+        const bool left = (t->started > 0) && !((t->id == front) && (base == base_t::APP));
         t->view    = v->weak_from_this();
         t->motion  = m;
         t->picture = live_of(v->get_surface_root_node());
@@ -4327,14 +4471,17 @@ class phone_t
             place(*t);
             focus(*t);
             go("first-frame");
-        } else if (hold == hold_t::NOTHING)
+        } else if ((hold == hold_t::NOTHING) && !left)
         {
             open(*t);
         } else
         {
-            // A finger is at work: it stays behind, and is there in Task view.
+            // The person has gone on to something else while it started, or a
+            // finger is at work: it stays behind, and is there in Task view.
             place(*t);
             v->set_minimized(true);
+            behind = t->id;
+            later.run_once();
         }
 
         send_insets();
@@ -4547,6 +4694,14 @@ class phone_t
             return;
         }
 
+        if (v->role == wf::VIEW_ROLE_UNMANAGED)
+        {
+            // Wayfire puts a menu right over the windows, which is under the
+            // stage: one of a sheet or of Start would not be seen.
+            wf::scene::readd_front(output->node_for_layer(wf::scene::layer::OVERLAY), v->get_root_node());
+            return;
+        }
+
         if (v->role != wf::VIEW_ROLE_DESKTOP_ENVIRONMENT)
         {
             return;
@@ -4664,9 +4819,9 @@ class phone_t
         const auto g = v->get_geometry();
         if (auto s = sheet_of(v))
         {
+            place_sheet(*s); // Wayfire puts a dialog in the middle of its window after it has mapped
             if ((g.height != s->height) && !s->leaving)
             {
-                place_sheet(*s);
                 if (hold_sheet != s->id)
                 {
                     s->in.to(s->height, tuning::SHEET);
@@ -4696,13 +4851,6 @@ class phone_t
             t->below.assign(t->below.size(), nullptr); // pictures of another width
         }
 
-        if ((keyboard.before_of == t->id) && keyboard.before && !keyboard.fresh && (g.height != old.height) &&
-            (std::abs(g.height - t->place.height) < 2))
-        {
-            keyboard_answered();
-            go(keyboard.up ? "keyboard-in" : "keyboard-out");
-        }
-
         redraw();
     }
 
@@ -4716,7 +4864,7 @@ class phone_t
 
         ev->carried_out = true;
         auto t = task_of(ev->view);
-        if (!t || (hold != hold_t::NOTHING))
+        if (!t || (hold != hold_t::NOTHING) || (t->id == behind))
         {
             return;
         }
@@ -4820,6 +4968,8 @@ class phone_t
         auto t = task_by(s);
         if (!t || (s->page_kind == KITE_MOTION_SURFACE_V1_PAGE_CUT))
         {
+            s->page_waits = false; // nothing will move: go on at once
+            s->send_page_done(s->page_serial);
             return;
         }
 
@@ -5040,6 +5190,7 @@ class phone_t
         j["app_id"] = app ? t->app_id : "";
         j["panel"]  = start.open ? "start" : (shade_left.open ? "shade_left" : (shade_right.open ? "shade_right" : ""));
         j["keyboard"]   = keyboard.up;
+        j["keyboard_button"] = app && hides_fields(*t);
         j["fullscreen"] = front_is_fullscreen();
         j["fitted"] = app && t->shrink;
         j["zoom"]   = app && t->shrink ? t->zoom : 1.0;
