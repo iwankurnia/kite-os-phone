@@ -21,8 +21,9 @@ gi.require_version("Gtk", "3.0")
 import kiteui  # noqa: E402
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
-from . import curves, metrics, motion, window as win  # noqa: E402
+from . import curves, glass, metrics, motion, widgets, window as win  # noqa: E402
 from .scroll import Scroller  # noqa: E402
+from .touch import claim  # noqa: E402
 from .widgets import BigButton, Card, IconButton, Label, Row, _role, icon_image, set_name  # noqa: E402
 
 add_class = kiteui.add_class
@@ -54,7 +55,8 @@ class Sheet:
         self.loop = None
         self.host = None
         body = self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        add_class(body, "km-sheet", "kite-window")
+        add_class(body, "km-sheet")
+        glass.behind(body, glass.Glass(metrics.ROUND_SHEET, 0, light=0.90, dark=0.86, colour="kite_page"))
         head = self.head = Gtk.EventBox()
         head.set_visible_window(False)
         head.set_above_child(False)
@@ -63,16 +65,15 @@ class Sheet:
         self.grabber.set_halign(Gtk.Align.CENTER)
         rows.pack_start(self.grabber, False, False, 0)
         line = Gtk.Box()
-        self.title_label = Label(title, "km-sheet-title", lines=3)
+        self.title_label = Label(title, "km-sheet-title", lines=3, use="head")
         self.title_label.set_valign(Gtk.Align.CENTER)
         line.pack_start(self.title_label, True, True, 0)
         self.close_button = None
         if close_button and dismiss:
-            self.close_button = IconButton("window-close-symbolic", "Close", lambda: self.dismissed("client"), edge=True,
-                                           size=18)
+            self.close_button = IconButton("window-close-symbolic", "Close", lambda: self.dismissed("client"), side="end")
             line.pack_end(self.close_button, False, False, 0)
         else:
-            line.set_size_request(-1, 48)
+            line.set_size_request(-1, metrics.TARGET)
         rows.pack_start(line, False, False, 0)
         head.add(rows)
         body.pack_start(head, False, False, 0)
@@ -82,7 +83,7 @@ class Sheet:
         self.scroller = Scroller()
         self.scroller.set_propagate_natural_height(True)
         self.scroller.kinetic.sheet = self._pull if dismiss else None
-        self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.column = widgets.Column()
         add_class(self.column, "km-sheet-column")
         self.scroller.add(self.column)
         body.pack_start(self.scroller, True, True, 0)
@@ -99,7 +100,7 @@ class Sheet:
 
     def add(self, *widgets):
         for widget in widgets:
-            self.column.pack_start(widget, False, False, 0)
+            self.column.put(widget)
         return self
 
     def set_foot(self, widget):
@@ -166,7 +167,7 @@ class Sheet:
         """The sheet's height: its content's, at most the screen less KEEP."""
         bottom = self.frame.get_insets()[2] if self.frame is not None else metrics.GESTURE_BAR
         height = (self.parent.get_allocated_height() if self.parent is not None else 0) or metrics.SCREEN[1]
-        self.foot.set_margin_bottom(bottom + (8 if self.foot.get_children() else 0))
+        self.foot.set_margin_bottom(bottom + (metrics.SMALL if self.foot.get_children() else 0))
         others = sum(w.get_preferred_height()[1] for w in self.body.get_children() if w is not self.scroller)
         room = max(96, height - KEEP - others)
         if self.scroller.get_max_content_height() != room:
@@ -177,7 +178,7 @@ class Sheet:
     # -- the finger
     def _head_dragged(self, gesture, dx, dy):
         if self.dismiss and dy > metrics.SLOP and dy > abs(dx):
-            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            claim(gesture)
             self.host.follow(gesture, dy)
 
     def _pull(self):
@@ -196,7 +197,8 @@ class _OwnWindow:
         visual = w.get_screen().get_rgba_visual()
         if visual is not None:
             w.set_visual(visual)
-        add_class(w, "km-sheet-window")
+        add_class(w, "km-sheet-window", "km-window")
+        w.kite_at_foot = True
         if sheet.parent is not None:
             w.set_transient_for(sheet.parent)
             w.set_modal(True)
@@ -237,7 +239,7 @@ class _OwnWindow:
 
 class _InWindow:
     """The sheet in the app's own window, over a dimmed page (no plug-in)."""
-    RISE = 24
+    RISE = metrics.WIDE
 
     def __init__(self, sheet):
         self.sheet = sheet
@@ -287,7 +289,7 @@ class _InWindow:
         self.scrim.show()
         self.holder.show()
         self.sheet.body.child_focus(Gtk.DirectionType.TAB_FORWARD)
-        self._run(self.RISE, 0, 0.0, 1.0, metrics.SMALL)
+        self._run(self.RISE, 0, 0.0, 1.0, metrics.QUICK)
 
     def _run(self, start, end, faint, full, ms, done=None):
         if self.stop:
@@ -387,7 +389,7 @@ def choose(parent, title, items, active=None, on_choice=None):
     chosen = None
     for item in items:
         on = item[0] == active
-        tick = icon_image("object-select-symbolic", 20)
+        tick = icon_image("object-select-symbolic")
         add_class(tick, "km-tick")
         tick.set_opacity(1.0 if on else 0.0)
         row = Row(item[1], item[2] if len(item) > 2 else None, control=tick,
@@ -407,10 +409,10 @@ def choose(parent, title, items, active=None, on_choice=None):
 def _buttons(*buttons):
     """Two buttons side by side when their words fit, else one over the other
     with the main one first."""
-    half = (metrics.SCREEN[0] - 2 * 16 - 12) // 2
+    half = (metrics.SCREEN[0] - 2 * metrics.MARGIN - metrics.GAP) // 2
     beside = all(b.get_preferred_width()[1] <= half and b.words.get_layout().get_pixel_size()[0] < half - 40
                  for b in buttons)
-    box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL if beside else Gtk.Orientation.VERTICAL, spacing=12,
+    box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL if beside else Gtk.Orientation.VERTICAL, spacing=metrics.GAP,
                   homogeneous=beside)
     for button in buttons if beside else reversed(buttons):
         box.pack_start(button, True, True, 0)
@@ -440,7 +442,7 @@ def ask_text(parent, title, text=None, value="", ok="OK", placeholder=None, pass
     if multiline:
         view = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=False)
         for side in ("left", "right", "top", "bottom"):
-            getattr(view, "set_%s_margin" % side)(12)
+            getattr(view, "set_%s_margin" % side)(metrics.MARGIN)
         view.get_buffer().set_text(value or "")
         entry = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         entry.set_size_request(-1, 144)
@@ -469,33 +471,35 @@ def ask_text(parent, title, text=None, value="", ok="OK", placeholder=None, pass
 
 
 # ------------------------------------------------------- menus of GTK's --
-def _item_words(item):
-    """(words, key hint) of a Gtk.MenuItem, whatever it is built from."""
-    if item.get_label():
-        return item.get_label().replace("_", "", 1) if item.get_use_underline() else item.get_label()
+def _walk(widget, visit):
+    visit(widget)
+    if isinstance(widget, Gtk.Container):
+        widget.forall(lambda child: _walk(child, visit))
+
+
+def words_in(widget):
+    """The first words in a row, an entry or a button."""
+    if isinstance(widget, Gtk.MenuItem) and widget.get_label():
+        return widget.get_label().replace("_", "", 1) if widget.get_use_underline() else widget.get_label()
     found = []
 
-    def walk(widget):
-        if isinstance(widget, Gtk.Label) and not widget.get_style_context().has_class("kite-menu-key"):
-            found.append(widget.get_text())
-        elif isinstance(widget, Gtk.Container):
-            widget.forall(walk)
-    item.forall(walk)
-    return next((t for t in found if t), "")
+    def visit(w):
+        if isinstance(w, Gtk.Label) and w.get_visible() and w.get_text() and \
+                not w.get_style_context().has_class("kite-menu-key"):
+            found.append(w.get_text())
+    _walk(widget, visit)
+    return found[0] if found else ""
 
 
-def _item_icon(item):
+def icon_in(widget):
+    """The name of the first icon in WIDGET, or None."""
     found = []
 
-    def walk(widget):
-        if isinstance(widget, Gtk.Image):
-            kind = widget.get_storage_type()
-            if kind == Gtk.ImageType.ICON_NAME:
-                found.append(widget.get_icon_name()[0])
-        elif isinstance(widget, Gtk.Container):
-            widget.forall(walk)
-    item.forall(walk)
-    return next((n for n in found if n), None)
+    def visit(w):
+        if isinstance(w, Gtk.Image) and w.get_storage_type() == Gtk.ImageType.ICON_NAME and w.get_icon_name()[0]:
+            found.append(w.get_icon_name()[0])
+    _walk(widget, visit)
+    return found[0] if found else None
 
 
 def menu_sheet(menu, parent=None, title=None):
@@ -504,29 +508,29 @@ def menu_sheet(menu, parent=None, title=None):
     attached = menu.get_attach_widget()
     parent = parent or attached
     parts = [item for item in menu.get_children() if item.get_visible() or not item.get_no_show_all()]
-    sheet = Sheet(parent, title or _menu_title(attached))
+    sheet = Sheet(parent, title or menu_title(attached))
     menu.emit("show")
     card = None
 
     def pick(item):
         sheet.close(True)
         if item.get_submenu() is not None:
-            GLib.idle_add(lambda: menu_sheet(item.get_submenu(), parent, _item_words(item)) and False)
+            GLib.idle_add(lambda: menu_sheet(item.get_submenu(), parent, words_in(item)) and False)
         else:
             GLib.idle_add(lambda: item.activate() and False)
     for item in parts:
         if isinstance(item, Gtk.SeparatorMenuItem):
             card = None
             continue
-        words = _item_words(item)
+        words = words_in(item)
         if not words:
             continue
         if card is None:
             card = Card()
             sheet.add(card)
-        icon, tick = _item_icon(item), None
+        icon, tick = icon_in(item), None
         if isinstance(item, Gtk.CheckMenuItem):
-            tick = add_class(icon_image("object-select-symbolic", 20), "km-tick")
+            tick = add_class(icon_image("object-select-symbolic"), "km-tick")
             tick.set_opacity(1.0 if item.get_active() else 0.0)
         row = Row(words, icon=icon, control=tick, on_activate=lambda i=item: pick(i),
                   chevron=item.get_submenu() is not None)
@@ -536,7 +540,7 @@ def menu_sheet(menu, parent=None, title=None):
     return sheet.open()
 
 
-def _menu_title(widget):
+def menu_title(widget):
     if widget is None:
         return ""
     title = widget.get_accessible().get_name() or widget.get_tooltip_text() or ""

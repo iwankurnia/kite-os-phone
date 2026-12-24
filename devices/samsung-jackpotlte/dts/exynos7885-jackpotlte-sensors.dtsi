@@ -9,14 +9,10 @@
  * (STM32F@0, "ssp,STM32F"). The hub multiplexes them; the AP only talks the
  * SSP protocol to the hub.
  *
- * Mainline's ssp_sensors driver (drivers/iio/common/ssp_sensors/) is bound to it
- * below, but speaks the protocol of the older hubs: 9-byte commands. The
- * firmware Samsung made for this hub (revisions 18061200, 18120500, 19010800;
- * drivers/sensorhub/stm_v2/ssp_comm.c of its 4.4 kernel) takes 64-byte frames
- * with command, type, subcommand and length, and numbers the sensors
- * differently. Until a driver speaks that, expect no accelerometer, gyroscope,
- * light or proximity sensor. The flash of the hub is written only with
- * sensorhub.flash_firmware=1 (patch 0421).
+ * Its driver is chips/samsung-ssp-v2 (docs/SENSORS.md); mainline's ssp_sensors
+ * speaks the protocol of the hubs before this one. Behind the hub: LSM6DSL
+ * (accelerometer, gyroscope), AK09918C (magnetometer), TMD3725 (light,
+ * proximity), LPS22HB (pressure).
  *
  * The one hall/cover switch is a plain GPIO (gpa0-3) and is exposed through
  * gpio-keys as an input switch, which mainline supports directly.
@@ -135,14 +131,14 @@
 			/* the vendor driver runs the hub at 4.8 MHz, not the 8 MHz
 			 * its DT node claims */
 			spi-max-frequency = <4800000>;
-			/* the hub's SSP application runs in SPI mode 1 (CPHA only);
-			 * the downloader switches to mode 0 for the bootloader */
+			/* the hub's program runs in SPI mode 1 (CPHA only) */
 			spi-cpha;
 
 			interrupt-parent = <&gpa1>;
 			interrupts = <2 IRQ_TYPE_EDGE_FALLING>;
 
-			/* active-high as in the vendor DT; SSP compares ap-mcu/mcu-ap */
+			/* the levels themselves, as in the vendor DT */
+			mcu-int-gpios = <&gpa1 2 GPIO_ACTIVE_HIGH>;
 			ap-mcu-gpios = <&gpg1 6 GPIO_ACTIVE_HIGH>;
 			mcu-ap-gpios = <&gpa1 3 GPIO_ACTIVE_HIGH>;
 			mcu-reset-gpios = <&gpg3 5 GPIO_ACTIVE_HIGH>;
@@ -151,6 +147,31 @@
 			pinctrl-names = "default";
 			pinctrl-0 = <&ssp_int &ssp_mcu_ap &ssp_ap_mcu
 				     &ssp_boot0 &ssp_rst>;
+
+			/*
+			 * exynos7885-jackpotlte_eur_open_03.dts to _07.dts, all
+			 * the same: ssp,acc-position, ssp,mag-position,
+			 * ssp,prox-hi_thresh, -low_thresh, -detect_hi_thresh,
+			 * -detect_low_thresh, ssp-mag-array
+			 */
+			samsung,accel-position = <7>;
+			samsung,magn-position = <5>;
+			samsung,proximity-thresholds = <55 40 250 130>;
+			samsung,magn-matrix = /bits/ 8 <207 82 201 4 218 137 254 197 213
+							55 35 84 243 129 255 167 2 43
+							230 232 191 252 243 208 9 197 21>;
+			/* jackpot_project in ssp_dev.c (ssp-project-type 1) */
+			samsung,light-coefficients = <(-830) 1100 (-1180) 1000 842 3521 2095>;
+
+			/*
+			 * For the accelerometer: from Android's frame, into which
+			 * the hub turns its values (upright: y is +g), to that of
+			 * iio-sensor-proxy (upright: y is -g, left side up: x is
+			 * +g, face up: z is +g; its orientation.c).
+			 */
+			mount-matrix = "-1", "0", "0",
+				       "0", "-1", "0",
+				       "0", "0", "1";
 		};
 	};
 };

@@ -1,0 +1,33 @@
+name: KiteOS tests
+# KiteOS's own tests on our copy of it (kiteos/src): what is changed there for the
+# phone must leave the laptop's shell and apps as they were.
+on:
+  push:
+    paths: ['kiteos/src/packages/**', 'kiteos/src/tests/**', '.github/workflows/kiteos-tests.yml']
+  workflow_dispatch:
+concurrency:
+  group: kiteos-tests-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read}
+jobs:
+  tests:
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    timeout-minutes: 20
+    steps:
+      - name: Tools (the list of kiteos/src/.github/workflows/build-iso.yml)
+        run: |
+          printf 'path-exclude=/usr/share/doc/*\npath-exclude=/usr/share/man/*\n' > /etc/dpkg/dpkg.cfg.d/slim
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates curl \
+            shellcheck libxml2-utils python3-yaml plymouth-themes e2fsprogs dpkg-dev file \
+            python3-pytest python3-gi python3-gi-cairo python3-pampy python3-dbus python3-dbusmock \
+            gir1.2-gdkpixbuf-2.0 gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 gir1.2-gtksessionlock-0.1 \
+            gir1.2-libxfce4windowing-0.0 gir1.2-nm-1.0 gir1.2-upowerglib-1.0 gir1.2-dbusmenu-gtk3-0.4 \
+            gir1.2-accountsservice-1.0 gir1.2-vte-2.91 gir1.2-gtksource-4 librsvg2-common \
+            gir1.2-poppler-0.18 python3-cryptography rsync libglib2.0-bin tracker-extract xorriso >/dev/null
+      - uses: actions/checkout@v4
+      - name: Tests
+        run: |
+          git config --global --add safe.directory '*'
+          cd kiteos/src && tests/run-all.sh

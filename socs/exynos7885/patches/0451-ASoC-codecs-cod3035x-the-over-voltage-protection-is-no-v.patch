@@ -1,0 +1,93 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] ASoC: codecs: cod3035x: the over-voltage protection is no volume control
+
+"OVP Tuning Value" let every program with access to the sound card write any
+number into OVP_1, the thresholds of the headphone output's over-voltage
+protection. Samsung has it for its mixer_paths.xml, which sets it once, to 245.
+
+Our UCM profile did the same and did not get what it asked for: the control
+says that its values end at 100, alsa-lib cuts to that, and the register would
+have got 0x64 where Samsung's has 0xf5.
+
+Take the number from the device tree ("samsung,ovp-tuning") and remove the
+control.
+
+
+---
+diff --git a/sound/soc/codecs/cod3035x.c b/sound/soc/codecs/cod3035x.c
+--- a/sound/soc/codecs/cod3035x.c
++++ b/sound/soc/codecs/cod3035x.c
+@@ -549,32 +549,6 @@
+ 	return 0;
+ }
+ 
+-static int ovp_value_get(struct snd_kcontrol *kcontrol,
+-		struct snd_ctl_elem_value *ucontrol)
+-{
+-	struct snd_soc_component *codec = snd_kcontrol_chip(kcontrol);
+-	unsigned long ovp_control;
+-
+-	ovp_control = snd_soc_component_read(codec, COD3035X_3D_OVP_1);
+-
+-	ucontrol->value.integer.value[0] = ovp_control;
+-
+-	return 0;
+-}
+-
+-static int ovp_value_put(struct snd_kcontrol *kcontrol,
+-		struct snd_ctl_elem_value *ucontrol)
+-{
+-	struct snd_soc_component *codec = snd_kcontrol_chip(kcontrol);
+-	int value = ucontrol->value.integer.value[0];
+-
+-	snd_soc_component_write(codec, 0x3D, value);
+-
+-	dev_info(codec->dev, "%s: ovp_tuning_value: 0x%x.\n",
+-			__func__, value);
+-	return 0;
+-}
+-
+ static int det_thr_value_get(struct snd_kcontrol *kcontrol,
+ 		struct snd_ctl_elem_value *ucontrol)
+ {
+@@ -718,9 +692,6 @@
+ 	SOC_SINGLE_EXT("AVC Mute Enable", SND_SOC_NOPM, 0, 100, 0,
+ 			avc_mute_get, avc_mute_put),
+ 
+-	SOC_SINGLE_EXT("OVP Tuning Value", SND_SOC_NOPM, 0, 100, 0,
+-			ovp_value_get, ovp_value_put),
+-
+ 	SOC_SINGLE_EXT("Detect Threshold", SND_SOC_NOPM, 0, 100, 0,
+ 			det_thr_value_get, det_thr_value_put),
+ 
+@@ -3111,6 +3082,9 @@
+ 		snd_soc_component_write(codec, COD3035X_3D_OVP_1, 0xD7);
+ 		snd_soc_component_write(codec, COD3035X_84_CTR_POP1, 0xBE);
+ 	}
++	/* over-voltage protection of the headphone output, tuned for a board */
++	if (cod3035x->ovp_tuning)
++		snd_soc_component_write(codec, COD3035X_3D_OVP_1, cod3035x->ovp_tuning);
+ 
+ 	snd_soc_component_write(codec, COD3035X_A6_IMP_CNT11, 0x42);
+ 	snd_soc_component_write(codec, COD3035X_93_CTR_DLY6, 0x00);
+@@ -3374,6 +3348,8 @@
+ 
+ 	cod3035x->dis_ovp_det_mode =
+ 		of_property_read_bool(np, "samsung,dis-ovp-det-mode");
++	if (!of_property_read_u32(np, "samsung,ovp-tuning", &val) && val <= U8_MAX)
++		cod3035x->ovp_tuning = val;
+ 	cod3035x->is_lassenA = of_property_read_bool(np, "samsung,lassen-a");
+ }
+ 
+diff --git a/sound/soc/codecs/cod3035x.h b/sound/soc/codecs/cod3035x.h
+--- a/sound/soc/codecs/cod3035x.h
++++ b/sound/soc/codecs/cod3035x.h
+@@ -53,6 +53,7 @@
+ 	unsigned int jackout_dbnc_time;
+ 	unsigned int jackin_dbnc_time;
+ 	bool dis_ovp_det_mode;
++	u8 ovp_tuning;		/* 0: the one of the code */
+ 	struct mutex adc_mute_lock;
+ 	struct workqueue_struct *adc_mute_wq;
+ 	struct work_struct adc_mute_work;

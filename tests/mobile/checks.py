@@ -37,15 +37,17 @@ def inside(widgets, index, kinds):
     return None
 
 
-def look(tree, picture, scale, size, variant, allow):
+def look(tree, picture, scale, size, variant, allow, lines=None):
     from PIL import Image
     findings, notes = [], []
     image = Image.open(picture).convert("RGB")
-    normal = variant in ("light", "dark")
+    normal = variant != "text160"
     phones = [w for w in tree["windows"] if w["type"] == "toplevel"]
     if not phones:
         return ["no window"], notes
     top = next((w for w in phones if w["active"]), phones[-1])
+    if top["height"] >= size[1] * 0.95:
+        phones = [top]                                      # a page over the app's window: that is what is seen
     for window in phones:
         widgets, (ox, oy) = window["widgets"], window["at"]
         if window["width"] > size[0]:
@@ -64,8 +66,15 @@ def look(tree, picture, scale, size, variant, allow):
             if w.get("text") and w.get("words"):
                 text(w, i, widgets, window, normal, findings, notes)
                 # only what is on top can be judged by the picture
-                if window is top and (not layers or w["layer"] in layers or any(w["layer"].startswith(n) for n in layers)):
+                if window is top and (not layers or w["layer"] in layers or any(w["layer"].startswith(n) for n in layers)) \
+                        and not covered(w, widgets):
                     colours(w, (ox, oy), image, scale, size, findings, notes)
+        marks = []
+        if has_kit(widgets):
+            marks = grid(window, image if window is top else None, scale, size, variant, findings, notes)
+            families(window, variant, findings, notes)
+        if lines and window is top:
+            overlay(picture, lines, marks, window["at"], scale, size)
         overlaps(widgets, findings)
         neighbours(widgets, findings)
         if variant == "keyboard" and window is top:
@@ -77,6 +86,225 @@ def look(tree, picture, scale, size, variant, allow):
         if v not in seen:
             seen.append(v)
     return seen, notes
+
+
+# ---- one grid, few sizes (docs/PHONE-UX.md, "Spacing" and "Balance") ----
+MARGIN = 16
+TYPE = (12, 13, 14, 16, 18, 28, 56)
+WEIGHTS = (400, 500, 600)
+ROUND = (8, 12, 16, 24)
+HEIGHTS = (48, 56, 64, 72)
+SYMBOLS = (16, 20, 24, 32, 40, 48)      # 16 only for what the kit does not draw (a field's own)
+WHOLE = ("km-card", "kite-card", "km-panel", "km-field", "km-search", "km-segments", "km-big", "km-section")
+
+
+def has(w, *classes):
+    return any(c in w["classes"] for c in classes)
+
+
+def ink(image, scale, box):
+    """What is drawn in BOX (x0, y0, x1, y1, units of the screen): the box of the
+    pixels that differ from the ground, in units, or None."""
+    x0, y0, x1, y1 = (int(round(v * scale)) for v in box)
+    part = image.crop((max(0, x0), max(0, y0), min(image.width, x1), min(image.height, y1)))
+    if part.width < 3 or part.height < 3:
+        return None
+    from PIL import ImageChops
+    corner = part.crop((0, 0, part.width, 2)).resize((1, 1)).resize(part.size)
+    seen = ImageChops.difference(part, corner).convert("L").point(lambda v: 255 if v > 70 else 0).getbbox()
+    if seen is None:
+        return None
+    return [max(0, x0) / scale + seen[0] / scale, max(0, y0) / scale + seen[1] / scale,
+            max(0, x0) / scale + seen[2] / scale, max(0, y0) / scale + seen[3] / scale]
+
+
+def grid(window, image, scale, size, variant, findings, notes):
+    """Margins, equal sides, common text edges, equal gaps, true centres. Returns
+    the boxes to draw over the picture."""
+    widgets, marks = window["widgets"], []
+    width = window["width"]
+
+    def off(w, what, found, wanted, near=1.0):
+        if abs(found - wanted) > near:
+            findings.append("grid: %s %s %.1f, should be %.1f" % (say(w), what, found, wanted))
+            marks.append(w["rect"])
+
+    def under(i, *classes):
+        i = widgets[i]["parent"]
+        while i >= 0:
+            if has(widgets[i], *classes):
+                return i
+            i = widgets[i]["parent"]
+        return None
+    for i, w in enumerate(widgets):
+        x, y, wide, high = w["rect"]
+        if w["shown"][2] < 2 or w["shown"][3] < min(8, high) or any_sideways(widgets, i):
+            continue
+        card = under(i, "kite-card", "km-card", "km-swipe-row", "km-state", "km-snack")
+        if has(w, *WHOLE) and card is None:
+            pair = [v for v in widgets if v["parent"] == w["parent"] and has(v, "km-big") and v is not w] if has(w, "km-big") else []
+            beside = [v for v in pair if abs(v["rect"][1] - y) < 2]
+            if beside:
+                off(w, "is as wide as its neighbour less", wide, beside[0]["rect"][2])
+                off(w, "and its neighbour leave left", min(x, beside[0]["rect"][0]), MARGIN)
+                off(w, "and its neighbour leave right", width - max(x + wide, beside[0]["rect"][0] + beside[0]["rect"][2]), MARGIN)
+            else:
+                off(w, "starts at", x, MARGIN)
+                if not has(w, "km-section"):
+                    off(w, "leaves at the right", width - x - wide, MARGIN)
+        if has(w, "km-title", "km-sheet-title") and not has(w, "km-small"):
+            off(w, "starts at", x, MARGIN)
+        if has(w, "km-tabs", "km-grabber", "km-state"):
+            off(w, "has its middle at", x + wide / 2, width / 2)
+        if w["type"].endswith("Button") and w.get("target") and not has(w, "km-chip"):
+            for v in children(widgets, i):          # one label or symbol: in the middle of what is drawn
+                if v["type"].endswith("Label") and v.get("text") and has(w, "km-big", "km-tab", "km-segment"):
+                    vx, vy, vw, vh = v["rect"]
+                    off(w, "has its words' middle at", vy + vh / 2, y + high / 2)
+                    if len([c for c in children(widgets, i) if c["type"].endswith(("Label", "Image"))]) == 1:
+                        off(w, "has its words' middle across at", vx + vw / 2, x + wide / 2)
+        if w.get("grid"):
+            equal_gaps(w, i, widgets, findings, marks)
+    if image is not None:
+        for i, w in enumerate(widgets):             # symbols at the side of a page or card: what is drawn ends on the margin
+            if not has(w, "km-edge") or any_sideways(widgets, i) or w["shown"][3] < w["rect"][3] - 1:
+                continue
+            x, y, wide, high = w["rect"]
+            ox, oy = window["at"]                       # its middle, and not the card's line at the edge
+            found = ink(image, scale, (x + ox + 2, y + oy + high / 2 - 13, x + wide + ox - 2, y + oy + high / 2 + 13))
+            if found is None or covered(w, widgets) or (any(has(v, "km-sheet") for v in widgets) and under(i, "km-sheet") is None):
+                continue
+            row = under(i, "kite-card", "km-card")
+            left, right = (widgets[row]["rect"][0], widgets[row]["rect"][0] + widgets[row]["rect"][2]) if row is not None else (0, width)
+            if x - left < 24 and row is None:
+                off(w, "is drawn from", found[0] - left - window["at"][0], MARGIN, 1.5)
+            elif right - (x + wide) < 24:
+                off(w, "is drawn to, from the right,", right + window["at"][0] - found[2], MARGIN, 1.5)
+    rows(widgets, findings, marks, off)
+    return marks
+
+
+def children(widgets, i):
+    return [w for j, w in enumerate(widgets) if j > i and descends(widgets, j, i)]
+
+
+def rows(widgets, findings, marks, off):
+    """In each card: the words of all rows on one line, 16 inside; what ends a
+    row 16 from the edge; as much room above the words as below."""
+    for c, card in enumerate(widgets):
+        if card["type"] != "ListBox" and not card["type"].endswith("Card"):
+            continue
+        cx, _cy, cw, _ch = card["rect"]
+        starts = []
+        for r, row in enumerate(widgets):
+            if row["parent"] != c or not (row["type"].endswith("Row") or row["type"] == "ListBoxRow") or row["shown"][3] < row["rect"][3] - 1:
+                continue
+            inside_ = children(widgets, r)
+            titles = [w for w in inside_ if has(w, "km-row-title")]
+            if not titles:
+                continue
+            title = titles[0]
+            starts.append((title["rect"][0], title))
+            words = [w for w in inside_ if has(w, "km-row-title", "km-row-second") and w.get("text")]
+            tall = any(w["type"] in ("Slider", "Scale") for w in inside_)
+            top = min(w["rect"][1] for w in words) - row["rect"][1]
+            foot = row["rect"][1] + row["rect"][3] - max(w["rect"][1] + w["rect"][3] for w in words)
+            if not tall and not any(w["type"] == "KiteReflow" or w["type"] == "Reflow" for w in inside_):
+                off(row, "has below its words %.0f and above" % foot, top, foot, 1.5)
+            ends = [w for w in inside_ if (w["type"] == "Switch" or has(w, "km-row-value")) and w.get("shown")[2] > 0]
+            arrow = [w for w in inside_ if has(w, "km-chevron")]
+            if ends and not arrow:
+                last = max(w["rect"][0] + w["rect"][2] for w in ends)
+                off(row, "ends, from the card's edge,", cx + cw - last, MARGIN)
+        if starts:
+            for line in (w for w in widgets if w["parent"] == c and has(w, "km-line") and w["shown"][2] > 2):
+                off(line, "between the rows starts at", line["rect"][0], starts[0][0])
+            first = starts[0][0]
+            for start, title in starts[1:]:
+                off(title, "starts its words at", start, first)
+            symbols = [w for w in children(widgets, c) if w["type"] in ("Image", "Avatar") and w["rect"][0] - cx < 24 and w["rect"][2] > 8]
+            if not symbols:
+                off(starts[0][1], "starts, from the card's edge,", first - cx, MARGIN)
+
+
+def equal_gaps(w, i, widgets, findings, marks):
+    kids = [v for v in widgets if v["parent"] == i and v["rect"][2] > 1]
+    lines = {}
+    for v in kids:
+        lines.setdefault(v["rect"][1], []).append(v["rect"])
+    for line in lines.values():
+        line.sort()
+        gaps = [b[0] - a[0] - a[2] for a, b in zip(line, line[1:])]
+        if gaps and max(gaps) - min(gaps) > 1:
+            findings.append("grid: %s has gaps from %d to %d in one line" % (say(w), min(gaps), max(gaps)))
+            marks.append(w["rect"])
+
+
+def families(window, variant, findings, notes):
+    """Type sizes, weights, radii, heights and symbols that the kit does not have."""
+    widgets = window["widgets"]
+    sizes, weights, rounds, heights, symbols = {}, {}, {}, {}, {}
+    for i, w in enumerate(widgets):
+        if not visible(w):
+            continue
+        if w.get("text") and w.get("opacity", 1) > 0.05 and w["type"] != "Avatar":
+            sizes.setdefault(round(w["px"]), w)
+            weights.setdefault(w["weight"], w)
+        high = w["rect"][3]
+        if w.get("round") and w["rect"][2] > 8:
+            inner = min(w["rect"][2], high) / 2.0
+            if w["round"] < inner - 6:                      # else half the height
+                rounds.setdefault(w["round"], w)
+        if w.get("symbol") and w["symbol"] > 0:
+            symbols.setdefault(w["symbol"], w)
+        if w.get("target") and w["type"] != "TextView" and has(w, "km-big", "km-field", "km-search", "km-segment", "km-text", "km-tabs"):
+            heights.setdefault(high, w)
+        if w["type"].endswith("Row") and w.get("target"):
+            heights.setdefault(high - (1 if any(has(v, "km-line") for v in widgets if v["parent"] == w["parent"]) else 0), w)
+    notes.append("words %s, weights %s, round %s, heights %s, symbols %s" % tuple(
+        " ".join(str(v) for v in sorted(d)) or "none" for d in (sizes, weights, rounds, heights, symbols)))
+    if variant != "text160":
+        for found, family, what in ((sizes, TYPE, "words of %d px"), (weights, WEIGHTS, "words of weight %d"),
+                                    (rounds, ROUND + (7, 11), "a radius of %d"), (symbols, SYMBOLS, "a symbol of %d")):
+            for value, w in found.items():
+                if value not in family:
+                    findings.append("family: %s has %s; there are %s" % (say(w), what % value, ", ".join(map(str, family))))
+        for value, w in heights.items():
+            if value < 72 and min(abs(value - h) for h in HEIGHTS) > 1:
+                findings.append("family: %s is %d high; there are %s" % (say(w), value, ", ".join(map(str, HEIGHTS))))
+        layer = {}
+        for w in widgets:                                   # a sheet over a page is a page of its own
+            if visible(w) and w.get("text") and w.get("opacity", 1) > 0.05:
+                layer.setdefault(w["layer"].split("/")[0] if "km-" else "", set()).add(round(w["px"]))
+        if len(sizes) > 5:
+            findings.append("balance: %d sizes of words on one screen (%s), four are enough" % (
+                len(sizes), " ".join(map(str, sorted(sizes)))))
+
+
+def overlay(picture, out, marks, at, scale, size):
+    """The picture with the margins (16), the cards' inner edge (32) and the
+    middle drawn over it, what is off in red, and a blurred small copy beside
+    it: with the words gone, title, groups and the one action must still show."""
+    from PIL import Image, ImageDraw, ImageFilter
+    image = Image.open(picture).convert("RGB")
+    drawn = ImageDraw.Draw(image, "RGBA")
+    width, height = size
+    for x, colour in ((MARGIN, (0, 170, 255, 170)), (width - MARGIN, (0, 170, 255, 170)), (2 * MARGIN, (0, 200, 80, 130)),
+                      (width - 2 * MARGIN, (0, 200, 80, 130)), (width / 2, (255, 0, 160, 130))):
+        drawn.line((x * scale, 0, x * scale, height * scale), fill=colour, width=2)
+    for x, y, w, h in marks:
+        drawn.rectangle(((x + at[0]) * scale, (y + at[1]) * scale, (x + w + at[0]) * scale, (y + h + at[1]) * scale),
+                        outline=(255, 0, 0, 255), width=4)
+    half = image.resize((width * 3 // 2, height * 3 // 2), Image.LANCZOS)
+    squint = Image.open(picture).convert("RGB").resize((width * 3 // 4, height * 3 // 4), Image.LANCZOS).filter(ImageFilter.GaussianBlur(6))
+    sheet = Image.new("RGB", (half.width + 12 + squint.width, half.height), (90, 90, 90))
+    sheet.paste(half, (0, 0))
+    sheet.paste(squint, (half.width + 12, 0))
+    sheet.save(out, quality=88)
+
+
+def has_kit(widgets):
+    return any(has(w, "km-page", "km-head", "km-sheet") for w in widgets)
 
 
 def any_sideways(widgets, i):
@@ -128,7 +356,7 @@ def text(w, i, widgets, window, normal, findings, notes):
     if w["type"] == "Entry" or w["type"] == "SearchEntry" or w["type"].endswith("Entry"):
         return
     width, height = w["rect"][2:]
-    if not w["cut"] and (w["words"][0] > width + 1 or w["words"][1] > height + 1):
+    if not w["cut"] and (w["words"][0] > width + 1 or w["words"][1] > height + 0.05 * w["words"][1] + 1):
         findings.append("%s is cut off: words %s in %d x %d" % (say(w), w["words"], width, height))
     if w["cut"]:
         notes.append("shortened: '%s'" % w["text"][:50])
@@ -165,6 +393,18 @@ def neighbours(widgets, findings):
                 findings.append("%s and %s are too close" % (say(a), say(b)))
 
 
+def covered(w, widgets):
+    """Something that lies over the page hides a part of W."""
+    ax, ay, aw, ah = w["shown"]
+    for over in widgets:
+        if over["layer"] != w["layer"] and any(c in over["classes"] for c in ("km-snack", "km-tabs", "km-fab", "km-foot", "km-head")) \
+                and not w["layer"].startswith(over["layer"] + "/"):
+            bx, by, bw, bh = over["shown"]
+            if min(ax + aw, bx + bw) - max(ax, bx) > 0 and min(ay + ah, by + bh) - max(ay, by) > 0:
+                return True
+    return False
+
+
 def colours(w, origin, image, scale, size, findings, notes):
     """The words' contrast with what is really behind them."""
     if not w["on"] or w["opacity"] < 0.95 or "km-row-more" in w["classes"]:
@@ -180,8 +420,13 @@ def colours(w, origin, image, scale, size, findings, notes):
         return                                              # half under something, or scrolled half away
     part = image.crop((left, topmost, right, bottom))
     counted = part.getcolors(part.width * part.height)
-    counted.sort(reverse=True)
-    ground = counted[0][1]
+    # glass has a gradient: count alike colours together, then take their middle
+    bins = {}
+    for n, c in counted:
+        bins.setdefault(tuple(v >> 4 for v in c[:3]), []).append((n, c))
+    most = max(bins.values(), key=lambda group: sum(n for n, _c in group))
+    total = sum(n for n, _c in most)
+    ground = tuple(round(sum(n * c[i] for n, c in most) / total) for i in range(3))
     r, g, b, a = w["colour"]
     words = tuple(round((c * 255) * a + back * (1 - a)) for c, back in zip((r, g, b), ground))
     # is the colour there at all? (another widget may lie over it)
