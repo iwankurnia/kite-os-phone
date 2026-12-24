@@ -77,7 +77,7 @@ class FootPage(km.Page):
         self.foot_holder.set_no_show_all(True)
         self._show_foot()
 
-    def bar(self, name, widget):
+    def foot_bar(self, name, widget):
         old = self.bars.pop(name, None)
         if old is widget and widget is not None:
             self.bars[name] = widget

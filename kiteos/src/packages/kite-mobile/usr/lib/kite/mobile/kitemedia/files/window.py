@@ -186,13 +186,13 @@ class FilesWindow(km.PhoneWindow):
         note = getattr(page, "job_note", None)
         if job is None:
             page.job_note = None
-            page.bar("job", None)
+            page.foot_bar("job", None)
         else:
             if note is None or note.job is not job:
                 note = page.job_note = Note(job.icon, job.title, buttons=[
                     km.IconButton("process-stop-symbolic", "Stop", job.cancel.set)])
                 note.job = job
-                page.bar("job", note)
+                page.foot_bar("job", note)
             others = len([j for j in self.jobs.jobs if j.shown]) - 1
             note.set_words(job.title, job.words() + (" · and %d more" % others if others else ""))
             note.set_part(job.fraction())
@@ -200,10 +200,10 @@ class FilesWindow(km.PhoneWindow):
             key = (self.carried[0], tuple(self.carried[1]), page.can_write())
             if getattr(page, "carry_key", None) != key:
                 page.carry_key = key
-                page.bar("carry", self._carry_note(key[2]))
+                page.foot_bar("carry", self._carry_note(key[2]))
         elif getattr(page, "carry_key", None) is not None:
             page.carry_key = None
-            page.bar("carry", None)
+            page.foot_bar("carry", None)
 
     def _carry_note(self, can):
         op, paths = self.carried
@@ -566,7 +566,7 @@ class ListPage(FootPage):
                 self.add_action(action)
             self.set_title(self.plain[0])
             self.set_subtitle(self.plain[1])
-            self.bar("choose", None)
+            self.foot_bar("choose", None)
             self.tools = None
         self.files.kite_phone.pages_changed()
         self.files.feet()
@@ -584,7 +584,7 @@ class ListPage(FootPage):
         self.set_subtitle(names.format_size(size) if size and not any(i.is_dir for i in chosen) else "")
         if self.tools is None:
             self.tools = ToolBar(self.choice_tools())
-            self.bar("choose", self.tools)
+            self.foot_bar("choose", self.tools)
         self.tools.set_sensitive(bool(chosen))
 
     def choice_tools(self):

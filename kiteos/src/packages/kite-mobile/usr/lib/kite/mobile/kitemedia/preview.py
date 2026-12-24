@@ -102,10 +102,10 @@ class PhotosPage(FootPage):
             paths = lambda: [i.path for i in self.longs.items() if i in self.longs.selected]       # noqa: E731
             self.tools = ToolBar([("send-to-symbolic", "Share", lambda: share.files(self.viewer, paths())),
                                   ("edit-delete-symbolic", "Delete", lambda: self.throw_away(paths()))])
-            self.bar("choose", self.tools)
+            self.foot_bar("choose", self.tools)
             self._words()
         else:
-            self.bar("choose", None)
+            self.foot_bar("choose", None)
             self.set_title("Photos")
         self.viewer.phone.frame.pages_changed()
 
@@ -959,7 +959,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 self.more_button.set_visible(not self.editing)
                 self.edit_row.set_sensitive(usable)
             elif self.pdf_page is not None and self.kind == "pdf":
-                self.pdf_page.words()
+                self.pdf_page.say_page()
             self.set_title(os.path.basename(self.path) if self.path else "Preview")
 
         def zoom_changed(self):
@@ -1145,7 +1145,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             light(win, True, "kk-see-through")
             kiteui.add_class(self, "kk-page-colour")
 
-        def words(self):
+        def say_page(self):
             win = self.win_
             n = len(win.pdf_pages())
             self.set_title(names.without_extension(os.path.basename(win.path)))
@@ -1175,7 +1175,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             return False
 
         def _close(self, name):
-            self.bar(name, None)
+            self.foot_bar(name, None)
             if name == "find":
                 win = self.win_
                 win.search_token += 1
@@ -1201,17 +1201,17 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             row.pack_start(win.find_count, False, False, 0)
             row.pack_start(km.IconButton("go-up-symbolic", "The one before", lambda: win.step_search(-1)), False, False, 0)
             row.pack_start(km.IconButton("go-down-symbolic", "The next one", lambda: win.step_search(1)), False, False, 0)
-            self.bar("find", row)
+            self.foot_bar("find", row)
             field.grab_focus()
 
         # -- words that were chosen
         def chosen(self):
             win = self.win_
             if win.text_selection is None or win.tool in ("highlight", "underline", "strike"):
-                self.bar("text", None)
+                self.foot_bar("text", None)
                 return
             text = win.text_selection["text"]
-            self.bar("text", Note(None, "“%s”" % " ".join(text.split())[:80], buttons=[
+            self.foot_bar("text", Note(None, "“%s”" % " ".join(text.split())[:80], buttons=[
                 km.IconButton("edit-copy-symbolic", "Copy", self._copy),
                 km.IconButton("kite-preview-highlight-symbolic", "Highlight", lambda: self._mark("highlight")),
                 km.IconButton("window-close-symbolic", "Do nothing", self._drop)]))
@@ -1222,11 +1222,11 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
 
         def _mark(self, kind):
             self.win_.mark_selection(kind)
-            self.bar("text", None)
+            self.foot_bar("text", None)
 
         def _drop(self):
             self.win_.set_text_selection(None)
-            self.bar("text", None)
+            self.foot_bar("text", None)
 
         # -- marks
         def marks(self):
@@ -1252,7 +1252,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 km.set_name(button, name)
                 button.connect("clicked", lambda _b, c=callback: c())
                 row.pack_start(button, True, True, 0)
-            self.bar("marks", row)
+            self.foot_bar("marks", row)
 
         def _tool(self, button, tool):
             if button.get_active():

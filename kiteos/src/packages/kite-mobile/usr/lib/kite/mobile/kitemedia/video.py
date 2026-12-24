@@ -29,7 +29,7 @@ from kitemobile import metrics  # noqa: E402
 
 from . import share, space, under  # noqa: E402
 from .files import data  # noqa: E402
-from .form import Form, light, round_button  # noqa: E402
+from .form import Form, light  # noqa: E402
 from .longlist import Look, LongList  # noqa: E402
 from .parts import FootPage, symbol_surface  # noqa: E402
 from .pictures import Pictures  # noqa: E402

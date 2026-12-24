@@ -171,14 +171,14 @@ class MusicWindow(km.PhoneWindow):
         """The small player over PAGE's foot."""
         note = page.bars.get("player")
         if self.track is None:
-            page.bar("player", None)
+            page.foot_bar("player", None)
             return
         if note is None:
             play = km.IconButton("media-playback-start-symbolic", "Play", self.app.play_pause)
             note = Note(Art(self, metrics.PICTURE, metrics.ROUND_INNER), "", on_tap=self.open_player, buttons=[
                 play, km.IconButton("media-skip-forward-symbolic", "Next", self.app.next)])
             note.play = play
-            page.bar("player", note)
+            page.foot_bar("player", note)
         t = self.track
         note.set_words(t.get("title") or "", artist_of(t))
         note.image.show_art(t.get("art"))

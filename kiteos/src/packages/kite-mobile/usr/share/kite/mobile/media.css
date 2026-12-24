@@ -55,6 +55,7 @@ label.kk-answer.error { color: @kite_danger_text; }
 .km-window button.kk-key.kite-key-equals label { font-size: 21pt; font-weight: 400; }
 .km-window button.kk-key.kite-key-fn label { font-size: 13.5pt; font-weight: 400; }
 .km-window button.kk-key.kite-key-op label { color: @km_accent_words; }
+.km-window button.kk-key.kite-key-equals label { color: @kite_on_accent; }
 
 /* ---- a picture under the window (under.py): the window is glass there ---- */
 .km-window.kk-see-through, .km-window.kk-see-through.background { background-color: transparent; }

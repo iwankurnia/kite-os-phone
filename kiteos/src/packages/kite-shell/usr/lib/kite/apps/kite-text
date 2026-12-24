@@ -49,7 +49,8 @@ def make_app():
     GObject.type_ensure(GtkSource.View)
 
     PREFS_PATH = os.path.join(common.config_dir(), "text.json")
-    prefs = {"wrap": False, "numbers": True, "tab_width": 4, "spaces": True, "zoom": 100}
+    phone = common.phone("text")            # a phone's screens over the same documents
+    prefs = {"wrap": bool(phone), "numbers": True, "tab_width": 4, "spaces": True, "zoom": 100}
     prefs.update({k: v for k, v in common.load_json(PREFS_PATH).items() if k in prefs})
     state = {"windows": []}
     css = Gtk.CssProvider()
@@ -341,25 +342,8 @@ def make_app():
             # Notepad. The chosen tab runs into the command row under it.
             self.model = kitetabs.TabList()
             self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE)
-            self.strip = kiteui.TitleTabs()
-            self.strip.on_select = lambda doc: self.select_doc(doc)
-            self.strip.on_close = lambda doc: self.close_doc(doc)
-            self.strip.on_new = lambda: self.new_doc()
-            self.strip.on_reorder = self._tab_reordered
-            self.strip.on_take = self._tab_taken
-            self.strip.on_tear_out = self._tab_torn_out
-            self.strip.on_menu = self._tab_menu
-            self.set_title_tabs(self.strip)
             self.connect("key-press-event", self._key)
-
-            body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            body.pack_start(self._build_commands(), False, False, 0)
-            body.pack_start(self.pages, True, True, 0)
-            self._build_find(body)
-            self._build_goto(body)
-            self._build_status(body)
-            self.add(body)
-
+            self._build()
             actions = {"new": lambda: self.new_doc(), "open": self.open_dialog, "save": self.save,
                        "save-as": self.save_as, "close-tab": lambda: self.close_doc(self.current()),
                        "find": lambda: self.show_find(False), "replace": lambda: self.show_find(True),
@@ -376,6 +360,26 @@ def make_app():
             self.connect("delete-event", lambda *_: not self.close_all())
             self.connect("destroy", lambda *_: state["windows"].remove(self) if self in state["windows"] else None)
             state["windows"].append(self)
+
+        def _build(self):
+            """What is on the screen (a phone builds its own: kitemedia/text.py)."""
+            self.strip = kiteui.TitleTabs()
+            self.strip.on_select = lambda doc: self.select_doc(doc)
+            self.strip.on_close = lambda doc: self.close_doc(doc)
+            self.strip.on_new = lambda: self.new_doc()
+            self.strip.on_reorder = self._tab_reordered
+            self.strip.on_take = self._tab_taken
+            self.strip.on_tear_out = self._tab_torn_out
+            self.strip.on_menu = self._tab_menu
+            self.set_title_tabs(self.strip)
+
+            body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            body.pack_start(self._build_commands(), False, False, 0)
+            body.pack_start(self.pages, True, True, 0)
+            self._build_find(body)
+            self._build_goto(body)
+            self._build_status(body)
+            self.add(body)
 
         def _build_commands(self):
             """The command row under the tabs, as Notepad's and File
@@ -772,6 +776,10 @@ def make_app():
         def new_doc(self):
             return self.add_doc(Doc(self))
 
+        def start(self):
+            """Opened without a file (a phone: what was open last)."""
+            self.new_doc()
+
         def open_path(self, path):
             path = os.path.abspath(path)
             for d in self.docs():
@@ -925,6 +933,9 @@ def make_app():
             col = doc.view.get_visual_column(it) + 1
             self.status_pos.set_text("Ln %d, Col %d" % (it.get_line() + 1, col))
 
+    if phone:
+        Editor = phone.window(Editor, Doc, prefs, save_prefs, apply_zoom)
+
     class App(kiteui.Application):
         def __init__(self):
             super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
@@ -955,7 +966,7 @@ def make_app():
                 for p in paths:
                     win.open_path(p)
             elif fresh or not win.docs():
-                win.new_doc()
+                win.start()
             win.show_all()
             win.find_bar.hide()
             win.goto_bar.hide()
