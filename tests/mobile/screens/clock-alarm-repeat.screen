@@ -1,0 +1,6 @@
+run = /usr/lib/kite/apps/kite-clock
+setup = sh /repo/tests/mobile/data/phone-clock.sh
+step = tap 06:30
+step = wait 400
+step = tap Repeat
+step = wait 300

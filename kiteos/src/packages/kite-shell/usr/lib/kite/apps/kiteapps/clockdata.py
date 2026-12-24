@@ -32,12 +32,20 @@ time left is kept as a deadline in the settings, so Clock shows it again
 whenever it is opened.
 
 Settings: ~/.config/kite/clock.json (alarms, timers, stopwatch, cities).
+
+On a phone (on_phone(); a laptop sees nothing of this): the timers have
+WakeSystem=true, so that the clock chip wakes the phone for them, and are made
+again without it should systemd not be allowed to; what comes up to ten
+minutes late still rings; alarms may have "silent" (ring in silent mode too),
+"vibrate" and kind "bedtime". The phone's screens and its ring are in
+kite-mobile (kiteclock).
 """
 import datetime
 import os
 import re
 import shutil
 import subprocess
+import sys
 import queue
 import threading
 import time
@@ -57,6 +65,9 @@ EARLY_S = 5             # a timer that fires this much early still rings
 RING_S = 5 * 60         # an alarm rings this long, then it is missed
 ZONEINFO = os.environ.get("KITE_ZONEINFO", "/usr/share/zoneinfo")
 
+PHONE_LATE_S = 600      # ... on a phone: a restart, a slow start must not cost anybody the alarm
+WAKE = "WakeSystem=true\n"
+
 DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")         # systemd's, Monday = 0
 DAY_LETTERS = ("M", "T", "W", "T", "F", "S", "S")
 DAY_LONG = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -70,6 +81,20 @@ SNOOZES = ((0, "Off"), (5, "5 minutes"), (10, "10 minutes"), (20, "20 minutes"),
            (60, "1 hour"))
 DEFAULT_SNOOZE = 10
 DEFAULT_TIMERS = ((60, "1 min"), (180, "3 min"), (300, "5 min"), (600, "10 min"))
+
+
+def on_phone():
+    """kitemobile.active(), where the phone's package is installed."""
+    folder = os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile")
+    if not os.path.isdir(folder):
+        return False
+    if folder not in sys.path:
+        sys.path.append(folder)
+    try:
+        import kitemobile
+        return kitemobile.active()
+    except ImportError:
+        return False
 
 
 # ---------------------------------------------------------------- places --
@@ -182,9 +207,13 @@ def clean_alarm(a):
     ident = str(a.get("id") or new_id())
     if not re.fullmatch(r"[0-9a-f]{1,32}", ident):
         ident = new_id()
-    return {"id": ident, "hour": min(23, max(0, int(a.get("hour") or 0))),            # ValueError: left out
-            "minute": min(59, max(0, int(a.get("minute") or 0))), "name": str(a.get("name") or "Alarm"),
-            "days": days, "sound": sound, "snooze": snooze, "on": bool(a.get("on"))}
+    out = {"id": ident, "hour": min(23, max(0, int(a.get("hour") or 0))),            # ValueError: left out
+           "minute": min(59, max(0, int(a.get("minute") or 0))), "name": str(a.get("name") or "Alarm"),
+           "days": days, "sound": sound, "snooze": snooze, "on": bool(a.get("on"))}
+    out.update({k: a[k] for k in ("silent", "vibrate", "quiet") if isinstance(a.get(k), bool)})        # a phone's
+    if a.get("kind") == "bedtime":
+        out["kind"] = "bedtime"
+    return out
 
 
 def clean_timer(t):
@@ -278,7 +307,7 @@ def ring_or_missed(due, now):
     late = now - due
     if late < -EARLY_S:
         return "early"
-    return "ring" if late < LATE_S else "missed"
+    return "ring" if late < (PHONE_LATE_S if on_phone() else LATE_S) else "missed"
 
 
 def alarm_due(alarm, now, tz, snoozed=None):
@@ -340,10 +369,10 @@ def _quote(text):
 def timer_text(alarm):
     return ("# Written by KiteOS Clock: change it in Clock, not here.\n"
             "[Unit]\nDescription=KiteOS Clock: alarm %s at %s\n\n"
-            "[Timer]\nOnCalendar=%s\nAccuracySec=1s\nPersistent=true\nUnit=%s.service\n\n"
+            "[Timer]\nOnCalendar=%s\nAccuracySec=1s\nPersistent=true\n%sUnit=%s.service\n\n"
             "[Install]\nWantedBy=timers.target\n"
             % (_quote(alarm["name"]), clock_text(alarm["hour"], alarm["minute"]), on_calendar(alarm),
-               unit_base(alarm["id"])))
+               WAKE if on_phone() else "", unit_base(alarm["id"])))
 
 
 def unit_word(text):
@@ -427,7 +456,7 @@ def sync_units(alarms, run=subprocess.run, env=None):
     # in timers.target.wants, or no stamp (systemd makes a Persistent=
     # timer's stamp when it starts it). Checked on disk, no systemctl.
     changed = sorted(n for n, (t, s) in want.items()
-                     if _read(os.path.join(folder, n + ".timer")) != t
+                     if _read(os.path.join(folder, n + ".timer")) not in (t, t.replace(WAKE, ""))
                      or _read(os.path.join(folder, n + ".service")) != s
                      or not os.path.lexists(os.path.join(folder, "timers.target.wants", n + ".timer"))
                      or not os.path.exists(os.path.join(stamps, "stamp-%s.timer" % n)))
@@ -452,7 +481,13 @@ def sync_units(alarms, run=subprocess.run, env=None):
     if changed:
         names = [n + ".timer" for n in changed]
         ok = systemctl(["enable"] + names, run) and ok
-        ok = systemctl(["restart"] + names, run) and ok
+        started = systemctl(["restart"] + names, run)
+        if not started and any(WAKE in want[n][0] for n in changed):
+            # not allowed to set the clock chip: kite-powerd wakes the phone for these, and awake they ring anyway
+            for n in changed:
+                _write(os.path.join(folder, n + ".timer"), want[n][0].replace(WAKE, ""))
+            started = systemctl(["daemon-reload"], run) and systemctl(["restart"] + names, run)
+        ok = started and ok
     return changed, removed, ok
 
 
@@ -462,7 +497,7 @@ def utc_calendar(epoch):
     return time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(int(round(epoch))))
 
 
-def run_at_command(unit, epoch, kind, item_id, description, env=None):
+def run_at_command(unit, epoch, kind, item_id, description, env=None, wake=False):
     """systemd-run's argv for a one-off ring at EPOCH (seconds): a
     transient timer and service named UNIT that run `kite-clock --ring KIND
     ID --due EPOCH`, gone once it has run (RemainAfterElapse=no, --collect)."""
@@ -471,18 +506,23 @@ def run_at_command(unit, epoch, kind, item_id, description, env=None):
             "--description=" + _quote(description),
             "--on-calendar=" + utc_calendar(epoch),
             "--timer-property=AccuracySec=1s", "--timer-property=RemainAfterElapse=no",
-            "--property=Type=exec"]
+            "--property=Type=exec"] + (["--timer-property=" + WAKE.strip()] if wake else [])
     if env.get("XDG_CONFIG_HOME"):
         argv.append("--setenv=XDG_CONFIG_HOME=" + env["XDG_CONFIG_HOME"])
     return argv + [PROGRAM, "--ring", kind, item_id, "--due", str(int(round(epoch)))]
 
 
 def schedule(unit, epoch, kind, item_id, description, run=subprocess.run, env=None):
-    try:
-        return run(run_at_command(unit, epoch, kind, item_id, description, env),
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
+    for wake in ((True, False) if on_phone() else (False,)):
+        try:
+            if run(run_at_command(unit, epoch, kind, item_id, description, env, wake),
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20).returncode == 0:
+                return True
+            if wake:
+                systemctl(["reset-failed", unit + ".timer"], run)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return False
 
 
 def cancel(unit, run=subprocess.run):

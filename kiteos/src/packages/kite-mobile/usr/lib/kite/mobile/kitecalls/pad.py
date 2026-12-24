@@ -10,7 +10,7 @@ SAID = {"*": "Star", "#": "Hash", "0": "0, hold for plus"}
 
 
 class Key(Gtk.Button):
-    """A key 80 wide. Its digit and letters grow with the text size to 130 %: the pad
+    """A key 88 wide and 64 high. Its digit and letters grow with the text size to 130 %: the pad
     keeps its shape."""
 
     def __init__(self, key, pressed, letters=True, held=None):
@@ -18,12 +18,12 @@ class Key(Gtk.Button):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         box.set_valign(Gtk.Align.CENTER)
         digit = Gtk.Label(label={"*": "∗"}.get(key, key))
-        km.pill_text(digit, 28)
+        km.pill_text(digit, "title")
         box.pack_start(digit, False, False, 0)
         if letters:
             under = Gtk.Label(label=LETTERS[key])
             add_class(under, "kc-letters")
-            km.pill_text(under, 12)
+            km.pill_text(under, "hint")
             box.pack_start(under, False, False, 0)
         self.add(box)
         add_class(self, "kc-key")
@@ -38,7 +38,7 @@ class Pad(Gtk.Grid):
     less, or a call's screen where there is less room."""
 
     def __init__(self, pressed, letters=True, held=None, keys=KEYS, low=False):
-        super().__init__(column_homogeneous=True, row_homogeneous=True, column_spacing=D16, row_spacing=D12 if not low else D8)
+        super().__init__(column_homogeneous=True, row_homogeneous=True, column_spacing=D8 if low else D12, row_spacing=D8 if low else D12)
         self.set_halign(Gtk.Align.CENTER)
         add_class(self, "kc-pad", "kc-low" if low else None)
         self.keys = {}
@@ -62,10 +62,12 @@ class PadPage(km.Page):
         self.of, self.number = window, ""
         phone = ui.client.get()
         self.place = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.place.set_margin_start(D16)
+        self.place.set_margin_end(D16)
         self.banner = Gtk.Box()
         self.place.pack_start(self.banner, False, False, 0)
         self.place.pack_start(Gtk.Box(), True, True, 0)
-        self.shown = km.Label("", "kc-number", xalign=0.5)
+        self.shown = km.Label("", "kc-number", xalign=0.5, use="title")
         self.shown.set_ellipsize(ui.Pango.EllipsizeMode.START)
         self.shown.set_justify(Gtk.Justification.CENTER)
         holder = Gtk.EventBox()
@@ -80,17 +82,17 @@ class PadPage(km.Page):
         self.place.pack_start(self.match, False, False, D4)
         self.pad = Pad(self.press, held={"0": lambda: self.press("+"), "1": lambda: window.voicemail()}, low=low_screen())
         self.place.pack_start(self.pad, False, False, 0)
-        foot = Gtk.Grid(column_homogeneous=True, column_spacing=D16)
+        foot = Gtk.Grid(column_homogeneous=True, column_spacing=D8 if low_screen() else D12)
         foot.set_halign(Gtk.Align.CENTER)
         add_class(foot, "kc-pad")
-        self.save = km.IconButton("contact-new-symbolic", "Add to contacts", lambda: window.add_number(self.number), size=24)
-        self.go = add_class(km.IconButton("call-start-symbolic", "Call", self.call, size=28), "kc-call")
-        self.wipe = km.IconButton("edit-clear-symbolic", "Delete the last digit", self.back_space, size=24)
+        self.save = km.IconButton("contact-new-symbolic", "Add to contacts", lambda: window.add_number(self.number))
+        self.go = add_class(km.IconButton("call-start-symbolic", "Call", self.call), "kc-call")
+        self.wipe = km.IconButton("kite-osk-backspace-symbolic", "Delete the last digit", self.back_space)
         km.on_long_press(self.wipe, lambda: self.set(""))
         for i, button in enumerate((self.save, self.go, self.wipe)):
             button.set_halign(Gtk.Align.CENTER)
             slot = Gtk.Box()
-            slot.set_size_request(80, 72)
+            slot.set_size_request(88, 72)
             slot.set_center_widget(button)
             foot.attach(slot, i, 0, 1, 1)
         self.place.pack_start(foot, False, False, D16 if not low_screen() else D8)
@@ -143,7 +145,7 @@ class PadPage(km.Page):
             chip = Gtk.Button()
             box = Gtk.Box(spacing=D8)
             box.pack_start(ui.Face(first["name"], 32, first["uid"], bool(first["photo"])), False, False, 0)
-            box.pack_start(km.Label(words, "kc-match"), True, True, 0)
+            box.pack_start(km.Label(words, use="tab"), True, True, 0)
             chip.add(box)
             add_class(chip, "kc-chip")
             km.set_name(chip, "%s, %s" % (first["name"], phone.pretty(first["number"])))
@@ -156,7 +158,7 @@ class PadPage(km.Page):
         elif len(number) >= 3 and ui.numbers.canonical(number, phone.region).startswith("+"):
             country = ui.numbers.country(ui.numbers.canonical(number, phone.region))
             if country and not number.startswith("0"):
-                self.match.pack_start(km.Label(country, "km-row-second"), False, False, 0)
+                self.match.pack_start(km.Label(country, use="second"), False, False, 0)
         self.match.show_all()
 
     def paste(self):
@@ -212,9 +214,9 @@ class PinPad(Gtk.Box):
         self.pack_start(self.dots, False, False, 0)
         low = low_screen()
         self.pad = Pad(self.press, letters=False, keys="123456789 0 ", low=low)
-        wipe = km.IconButton("edit-clear-symbolic", "Delete the last digit", lambda: self.set(self.digits[:-1]), size=24)
+        wipe = km.IconButton("kite-osk-backspace-symbolic", "Delete the last digit", lambda: self.set(self.digits[:-1]))
         wipe.set_halign(Gtk.Align.CENTER)
-        self.ok = add_class(km.IconButton("object-select-symbolic", "OK", lambda: self.done(self.digits), size=24), "kc-ok")
+        self.ok = add_class(km.IconButton("object-select-symbolic", "OK", lambda: self.done(self.digits)), "kc-ok")
         self.ok.set_halign(Gtk.Align.CENTER)
         self.pad.attach(wipe, 0, 3, 1, 1)
         self.pad.attach(self.ok, 2, 3, 1, 1)

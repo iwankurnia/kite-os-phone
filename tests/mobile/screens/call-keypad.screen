@@ -2,4 +2,4 @@ run = /usr/lib/kite/mobile/kite-call-screen
 setup = python3 /repo/kiteos/src/tests/calls/scene.py talking
 settle = 700
 step = tap Keypad
-step = tap 5, J K L
+step = tap 5, JKL

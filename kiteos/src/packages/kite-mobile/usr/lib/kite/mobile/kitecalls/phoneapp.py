@@ -129,7 +129,7 @@ def call_row(window, row, count, times=True):
                         button=("call-start-symbolic", ("Call %s" if person else "Call back %s") % name, lambda: ui.call(window, row["number"]))
                         if row["number"] else None,
                         on_activate=(lambda: ui.open_person(window, person["uid"] if person else None, row["number"])) if row["number"] else None,
-                        menu=menu)
+                        menu=menu, second_lines=2 if km.text_scale() > 1.3 else 1)
 
 
 def delete(window, ids):
@@ -175,15 +175,15 @@ class RecentsPage(km.Page):
         words = pad.line_card(self.of)
         if words is not None:
             self.add(words)
-        favourites = self.phone.people().rows(favourites=True)[:8]
-        if favourites and not self.missed:
-            self.add(Favourites(self.of, favourites))
+        starred = self.phone.people().rows(favourites=True)[:8]
+        if starred and not self.missed:
+            self.add(favourites(self.of, starred))
         rows = self.phone.store().calls(self.limit, missed=self.missed)
         self.more_there = len(rows) == self.limit
         if not rows:
             title = "No missed calls" if self.missed else "No calls yet"
-            if favourites or words is not None:
-                self.add(km.Label(title, "km-state-title", "kc-nothing", xalign=0.5))
+            if starred or words is not None:
+                self.add(km.Label(title, "kc-nothing", use="head", xalign=0.5))
             else:
                 self.set_state("empty", title, "Calls you make and get are listed here.", icon="call-start-symbolic",
                                button=("Open the keypad", self.of.keypad))
@@ -202,10 +202,7 @@ class RecentsPage(km.Page):
             if row["heading"] != day:
                 day = row["heading"]
                 card = km.Card()
-                group = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D8)
-                group.pack_start(add_class(km.Section(day), "kc-section"), False, False, 0)
-                group.pack_start(card, False, False, 0)
-                self.add(add_class(group, "kc-group"))
+                self.add(km.Section(day), card)
             card.add_row(call_row(self.of, row, len(row["ids"])))
             card.show_all()
 
@@ -238,24 +235,18 @@ class RecentsPage(km.Page):
             ("edit-delete-symbolic", "Delete the whole list", wipe, "danger" if self.phone.store().calls(1) else "off")]).open()
 
 
-class Favourites(Gtk.Grid):
+def favourites(window, people):
     """Four in a row, in equal columns. A tap calls (or asks which number)."""
-
-    def __init__(self, window, people):
-        super().__init__(column_homogeneous=True, column_spacing=D8, row_spacing=D16)
-        for i, person in enumerate(people):
-            button = Gtk.Button()
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D8)
-            box.pack_start(ui.Face(person["name"], 56, person["uid"], bool(person["photo"]), letters=1), False, False, 0)
-            box.pack_start(km.Label(person["name"], "kc-under", xalign=0.5), False, False, 0)
-            button.add(box)
-            add_class(button, "kc-favourite")
-            km.set_name(button, "Call %s" % person["name"])
-            button.connect("clicked", lambda _b, u=person["uid"]: contactsui.call_person(window, u))
-            km.on_long_press(button, lambda u=person["uid"]: ui.open_person(window, u))
-            self.attach(button, i % 4, i // 4, 1, 1)
-        for i in range(len(people), 4):                     # fewer than four keep their place and size
-            self.attach(Gtk.Box(), i, 0, 1, 1)
+    tiles = km.Tiles()
+    for person in people:
+        tile = km.Tile(ui.Face(person["name"], km.OFTEN, person["uid"], bool(person["photo"]), letters=1), person["name"],
+                       lambda u=person["uid"]: contactsui.call_person(window, u))
+        km.set_name(tile, "Call %s" % person["name"])
+        km.on_long_press(tile, lambda u=person["uid"]: ui.open_person(window, u))
+        tiles.put(tile)
+    for _missing in range(len(people), 4):                  # fewer than four keep their place and size
+        tiles.put(Gtk.Box())
+    return tiles
 
 
 class VoicemailPage(km.Page):
@@ -281,7 +272,7 @@ class VoicemailPage(km.Page):
                                       on_activate=lambda: ui.call(self.of, number))),
                  km.Card(km.Row("Change the number", icon="document-edit-symbolic", on_activate=lambda: self.ask_number(self.of))),
                  km.Label("Your operator sends a text when somebody has left a message. Holding 1 on the keypad calls voicemail too.",
-                          "km-row-second", lines=4))
+                          use="second", lines=4))
 
     @staticmethod
     def ask_number(window):
@@ -314,7 +305,7 @@ class BlockedPage(km.Page):
                                                   lambda n=row["number"]: block(self.of, n, False))))
             self.add(card)
         self.add(km.Label("Blocked callers hear that the call is refused. Their texts are kept, but do not ring and are not announced.",
-                          "km-row-second", lines=4))
+                          use="second", lines=4))
 
     def ask(self):
         number = km.ask_text(self.of, "Block a number", ok="Block", purpose="phone", placeholder="0812 …")
@@ -373,7 +364,7 @@ class SettingsPage(km.Page):
                            on_activate=lambda: (VoicemailPage.ask_number(self.of), self.build())),
                     km.Row("SIM card", value=self.phone.Line.get("operator") or "", icon="auth-sim-symbolic",
                            on_activate=lambda: self.of.push(simui.SimPage(self.of)))),
-            km.Label("Calls use the 2G network. Where there is none, this phone has texts and data but no calls.", "km-row-second", lines=4))
+            km.Label("Calls use the 2G network. Where there is none, this phone has texts and data but no calls.", use="second", lines=4))
 
     def mode(self, mode):
         self.phone.set("ring_mode", mode)
@@ -412,7 +403,7 @@ class RepliesPage(km.Page):
                          for i, words in enumerate(replies)])
         if replies:
             self.add(card)
-        self.add(km.Label("Offered when somebody calls and you cannot answer. At most eight.", "km-row-second", lines=3))
+        self.add(km.Label("Offered when somebody calls and you cannot answer. At most eight.", use="second", lines=3))
 
     def put(self, replies):
         self.phone.set("replies", replies)

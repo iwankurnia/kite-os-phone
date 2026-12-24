@@ -19,8 +19,8 @@ from . import client, numbers  # noqa: E402
 CSS = os.path.normpath(os.path.join(HERE, "..", "..", "..", "..", "share", "kite", "mobile", "calls.css"))
 add_class = kiteui.add_class
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
-# PHONE-UX.md, "Spacing": every distance is one of these
-D4, D8, D12, D16, D24, D32, D48 = 4, 8, 12, 16, 24, 32, 48
+from kitemobile.metrics import DISTANCES, MARGIN  # noqa: E402,F401
+D4, D8, D12, D16, D24, D32, D48 = DISTANCES             # PHONE-UX.md, "Spacing"
 
 
 # ------------------------------------------------------------------ times --
@@ -105,7 +105,7 @@ class Face(km.Avatar):
     """A person's photo, or their initials on their colour; a grey figure for
     somebody unknown."""
 
-    def __init__(self, name, size=40, uid="", photo=False, known=True, letters=2):
+    def __init__(self, name, size=km.PICTURE, uid="", photo=False, known=True, letters=2):
         super().__init__(name if known else "?", size)
         self.uid, self.photo, self.known = uid, photo, known
         words = [w for w in (name or "").split() if w[:1].isalpha()]
@@ -163,62 +163,63 @@ class Face(km.Avatar):
 
 
 # ------------------------------------------------------------------- rows --
-class PersonRow(Gtk.ListBoxRow):
-    """Somebody, what about them, and at the end up to one button.
-
-    MARK is a symbol before the second line, END a word at the row's end (a
-    time), BUTTON (icon, name, callback), BADGE a number in the accent."""
+class PersonRow(km.Row):
+    """Somebody, what about them, and at the end up to one button: the kit's Row with
+    MARK, a symbol before the second line, END, a word at the end of the first (a
+    time), BUTTON (icon, name, callback), and BADGE, a number in the accent."""
 
     def __init__(self, face, title, second=None, mark=None, end=None, button=None, on_activate=None, menu=None, badge=0, bold=False,
                  danger=False, second_lines=1):
-        super().__init__()
-        self.set_selectable(False)
-        self.on_activate = on_activate
-        box = Gtk.Box(spacing=D16)
-        add_class(box, "km-row", "kc-row")
-        if face is not None:
-            box.pack_start(face, False, False, 0)
-        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        words.set_valign(Gtk.Align.CENTER)
-        first = Gtk.Box(spacing=D8)
-        self.title = km.Label(title, "km-row-title", "kc-name", "kc-danger" if danger else None)
-        first.pack_start(self.title, True, True, 0)
+        super().__init__(title, second or (" " if badge else None), icon=face, on_activate=on_activate, chevron=False, lines=1,
+                         control=km.IconButton(*button) if button else None)
+        self.subtitle.set_line_wrap(second_lines > 1)
+        self.subtitle.set_lines(second_lines)
+        if danger:
+            add_class(self.title, "kc-danger")
+        if bold:
+            add_class(self.title, "kc-unread")
+            add_class(self.subtitle, "kc-unread")
+        if button:
+            add_class(self.control, "kc-act")
+        words = self.title.get_parent()
         if end:
-            stamp = km.Label(end, "km-row-second", "kc-stamp")
+            stamp = km.Label(end, use="hint")
             stamp.set_ellipsize(Pango.EllipsizeMode.NONE)
-            stamp.set_valign(Gtk.Align.CENTER)
-            first.pack_end(stamp, False, False, 0)
-        words.pack_start(first, False, False, 0)
-        if second is not None or badge:
-            under = Gtk.Box(spacing=D4)
-            if mark:
-                image = kiteui.icon_image(mark, 16)
+            self._beside(words, self.title, None, stamp, D8)
+        if mark or badge:
+            image = kiteui.icon_image(mark, 16) if mark else None
+            if image is not None:
                 add_class(image, "kc-mark", "kc-danger" if danger else None)
-                under.pack_start(image, False, False, 0)
-            self.second = km.Label(second or "", "km-row-second", "kc-unread" if bold else None, lines=second_lines)
-            under.pack_start(self.second, True, True, 0)
+                image.set_valign(Gtk.Align.START if second_lines > 1 else Gtk.Align.CENTER)
+            count = None
             if badge:
                 count = Gtk.Label(label=str(min(badge, 99)))
                 add_class(count, "kc-badge")
-                count.set_valign(Gtk.Align.CENTER)
-                under.pack_end(count, False, False, 0)
-            words.pack_start(under, False, False, 0)
-        box.pack_start(words, True, True, 0)
-        if button is not None:
-            act = km.IconButton(button[0], button[1], button[2])
-            add_class(act, "kc-act")
-            box.pack_end(act, False, False, 0)
+            self._beside(words, self.subtitle, image, count, D4)
         if menu is not None:
-            km.on_long_press(self, menu)
+            box = self.get_child()                          # a list row has no window to feel a finger with
+            self.remove(box)
+            holder = Gtk.EventBox(visible_window=False)
+            holder.add(box)
+            km.on_long_press(holder, menu)
+            self.add(holder)
             self.connect("popup-menu", lambda *_: menu() or True)
-        if second is not None:
-            add_class(self, "km-two")
-        if bold:
-            add_class(self.title, "kc-unread")
-        self.set_activatable(on_activate is not None)
-        self.set_can_focus(on_activate is not None)
         km.set_name(self, ", ".join(t for t in (title, second, end, "%d new" % badge if badge else None) if t))
-        self.add(box)
+
+    @staticmethod
+    def _beside(words, label, before, after, gap):
+        """LABEL in WORDS gets something on its line."""
+        at = words.get_children().index(label)
+        words.remove(label)
+        line = Gtk.Box(spacing=gap)
+        if before is not None:
+            line.pack_start(before, False, False, 0)
+        line.pack_start(label, True, True, 0)
+        if after is not None:
+            after.set_valign(Gtk.Align.CENTER)
+            line.pack_end(after, False, False, 0)
+        words.pack_start(line, False, False, 0)
+        words.reorder_child(line, at)
 
 
 class Lazy(Gtk.Box):
@@ -244,7 +245,7 @@ class Lazy(Gtk.Box):
         for heading, items in parts:
             holder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D8)
             if heading:
-                holder.pack_start(add_class(km.Section(heading), "kc-section"), False, False, 0)
+                holder.pack_start(km.Section(heading), False, False, 0)
             self.heads[heading] = holder
             column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             for start in range(0, len(items), self.PIECE):
@@ -394,7 +395,7 @@ def send_code(window, code):
     spinner = Gtk.Spinner(active=True)
     spinner.set_size_request(36, 36)
     busy.pack_start(spinner, False, False, D16)
-    busy.pack_start(km.Label("Asking the network", "km-state-text", xalign=0.5), False, False, 0)
+    busy.pack_start(km.Label("Asking the network", xalign=0.5), False, False, 0)
     sheet.add(busy)
     sheet.going = True
     sheet.on_closed = lambda _r: phone.do("CancelCode") if sheet.going else None

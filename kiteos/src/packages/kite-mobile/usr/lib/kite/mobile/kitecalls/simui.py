@@ -35,10 +35,12 @@ class SimPage(km.Page):
             "puk": ("The SIM card is blocked", "The PIN was wrong three times. Enter the PUK, eight digits: your operator has it."),
             "new": ("Choose a new PIN", "Four to eight digits."), "again": ("The new PIN once more", "To be sure it is right.")}[step]
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.set_margin_start(D16)
+        box.set_margin_end(D16)
         box.pack_start(Gtk.Box(), True, True, 0)
-        box.pack_start(km.Label(title, "km-state-title", lines=2, xalign=0.5), False, False, 0)
-        box.pack_start(km.Label(text, "km-state-text", lines=4, xalign=0.5), False, False, D8)
-        self.said = km.Label(self.tries(step, left), "kc-tries", "kc-danger" if 0 <= left <= 1 else None, lines=2, xalign=0.5)
+        box.pack_start(km.Label(title, use="head", lines=2, xalign=0.5), False, False, 0)
+        box.pack_start(km.Label(text, use="body", lines=4, xalign=0.5), False, False, D8)
+        self.said = km.Label(self.tries(step, left), "kc-danger" if 0 <= left <= 1 else None, lines=2, xalign=0.5, use="tab")
         box.pack_start(self.said, False, False, 0)
         for label in box.get_children()[1:]:
             label.set_justify(Gtk.Justification.CENTER)

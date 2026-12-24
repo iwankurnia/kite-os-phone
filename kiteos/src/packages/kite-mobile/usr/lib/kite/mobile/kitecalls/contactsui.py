@@ -36,8 +36,10 @@ class ContactsApp(ui.Window):
                 GLib.idle_add(lambda p=path: take_in(self, p) and False)
 
 
-def person_row(window, person, choose=None):
-    return ui.PersonRow(ui.Face(person["name"], 40, person["uid"], bool(person["photo"])), person["name"], end=person["second"] or None,
+def person_row(window, person, choose=None, plain=False):
+    """PLAIN: the letters of the index lie over the row's end."""
+    return ui.PersonRow(ui.Face(person["name"], 40, person["uid"], bool(person["photo"])), person["name"],
+                        end=person["second"] or None if not plain else None,
                         on_activate=lambda: choose(person) if choose else open_person(window, person["uid"]))
 
 
@@ -54,7 +56,7 @@ class PeoplePage(km.Page):
         self.index = Letters(self.jump)
         self.add_overlay(self.index)
         self.index.set_halign(Gtk.Align.END)
-        self.index.set_valign(Gtk.Align.CENTER)
+        self.index.set_margin_end(D16)
         self.phone.follow(self.heard, self)
         self.build()
 
@@ -102,22 +104,18 @@ class PeoplePage(km.Page):
         parts, letters = [], []
         favourites = [r for r in rows if r["favourite"]]
         if favourites and self.choose is None:
-            from .phoneapp import Favourites
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D8)
-            box.pack_start(add_class(km.Section("Favourites"), "kc-section"), False, False, 0)
-            box.pack_start(Favourites(self.of, favourites[:8]), False, False, 0)
-            self.add(box)
+            from .phoneapp import favourites as tiles
+            self.add(km.Section("Favourites"), tiles(self.of, favourites[:8]))
         for row in rows:
             letter = contacts.letter(row["name"])
             if not parts or parts[-1][0] != letter:
                 parts.append((letter, []))
                 letters.append(letter)
             parts[-1][1].append(row)
-        self.lazy = ui.Lazy(self, lambda p: person_row(self.of, p, self.choose))
+        self.lazy = ui.Lazy(self, lambda p: person_row(self.of, p, self.choose, plain=len(rows) > 12))
         self.add(self.lazy)
         self.lazy.fill(parts)
         self.index.show_letters(letters if len(rows) > 12 else [])
-        self.lazy.set_margin_end(D16 if self.index.get_visible() else 0)
 
     def jump(self, letter):
         if self.lazy is not None:
@@ -132,9 +130,7 @@ class Letters(Gtk.DrawingArea):
         super().__init__()
         self.jump, self.letters, self.at = jump, [], None
         self.set_no_show_all(True)
-        self.set_size_request(32, -1)
-        self.set_vexpand(True)
-        self.set_margin_end(0)
+        self.set_size_request(D32, -1)
         self.set_can_focus(True)
         add_class(self, "kc-letters-index")
         km.set_name(self, "Jump to a letter")
@@ -245,7 +241,7 @@ class ManagePage(km.Page):
                  km.Section("SIM card"),
                  km.Card(km.Row("Contacts on the SIM card", "KiteOS cannot read them on this phone yet. Copy them to the old phone's own "
                                 "contacts there, then save a .vcf file.", icon="auth-sim-symbolic", lines=6)),
-                 km.Label("Contacts stay on this phone. Nothing is sent anywhere.", "km-row-second", lines=2))
+                 km.Label("Contacts stay on this phone. Nothing is sent anywhere.", use="second", lines=2))
 
     def export(self):
         folder = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOCUMENTS) or os.path.expanduser("~")
@@ -336,10 +332,7 @@ class DoublesPage(km.Page):
                 card.add_row(ui.PersonRow(ui.Face(person.shown(), 40, uid, bool(person.photo)), person.shown(),
                                           ", ".join([self.phone.pretty(n) for _l, n in person.phones] + [m for _l, m in person.emails]) or "No number",
                                           on_activate=lambda u=uid: open_person(self.of, u), second_lines=2))
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D12)
-            box.pack_start(card, False, False, 0)
-            box.pack_start(km.BigButton("Make one of them", lambda g=group: self.merge(g), kind="plain"), False, False, 0)
-            self.add(box)
+            self.add(card, km.BigButton("Merge into one", lambda g=group: self.merge(g), kind="plain"))
 
     def merge(self, group):
         people = self.phone.people()
@@ -420,13 +413,13 @@ class PersonPage(km.Page):
             km.set_name(self.star, "No favourite any more" if person.favourite else "Make a favourite")
         head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D8)
         head.pack_start(ui.Face(name, 104, self.uid or "", bool(person and person.photo), known=person is not None), False, False, 0)
-        title = km.Label(name, "kc-title", lines=3, xalign=0.5)
+        title = km.Label(name, lines=3, xalign=0.5, use="title")
         title.set_justify(Gtk.Justification.CENTER)
         head.pack_start(title, False, False, 0)
         under = ", ".join(w for w in (person.title, person.org) if w and w != name) if person else ui.numbers.country(
             ui.numbers.canonical(self.number, self.phone.region))
         if under:
-            second = km.Label(under, "km-row-second", lines=2, xalign=0.5)
+            second = km.Label(under, use="second", lines=2, xalign=0.5)
             second.set_justify(Gtk.Justification.CENTER)
             head.pack_start(second, False, False, 0)
         self.add(head)
@@ -482,10 +475,7 @@ class PersonPage(km.Page):
             card.add_row(ui.PersonRow(None, words, "%s, %s%s" % (ui.day(row["start"]), ui.clock(row["start"]), long), danger=row["result"] == "missed",
                                       mark="call-missed-symbolic" if row["result"] in ("missed", "declined") else
                                       "call-incoming-symbolic" if row["incoming"] else "call-outgoing-symbolic"))
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D8)
-        box.pack_start(add_class(km.Section("Calls"), "kc-section"), False, False, 0)
-        box.pack_start(card, False, False, 0)
-        self.add(add_class(box, "kc-group"))
+        self.add(km.Section("Calls"), card)
 
     def favourite(self):
         self.phone.people().set_favourite(self.uid, not self.person.favourite)
@@ -729,10 +719,11 @@ class Lines(Gtk.Box):
     def line(self, label, value):
         field = km.Field(self.name, value, purpose=self.purpose)
         kind = Gtk.Button()
-        words = km.Label(label, "kc-kind")
+        words = km.Label(label, use="tab", xalign=0.5)
         kind.add(words)
         add_class(kind, "kc-kind-button")
-        kind.set_valign(Gtk.Align.END)
+        kind.set_valign(Gtk.Align.START)
+        kind.set_margin_top(18 + D8)                    # beside the field, under the line of its name
         km.set_name(kind, "%s: %s. Change" % (self.name, label))
         line = [words, field]
 

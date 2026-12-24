@@ -21,13 +21,15 @@ class EmergencyView(Gtk.Stack):
     def __init__(self, done, number=None):
         super().__init__(transition_type=Gtk.StackTransitionType.NONE, homogeneous=False)
         self.done, self.phone = done, ui.client.get()
-        self.asking = None
+        self.asking = self.on_step = None
         self.phone.follow(lambda what: what == "Line" and self.asking is None and self.show_list(), self)
         self.ask(number) if number else self.show_list()
 
     def _show(self, widget):
         for child in self.get_children():
             child.destroy()
+        if self.on_step:
+            self.on_step(bool(self.asking))
         self.add(widget)
         widget.show_all()
 
@@ -57,12 +59,12 @@ class EmergencyView(Gtk.Stack):
         card = km.Card()
         for number, what in known():
             row = ui.PersonRow(None, number, what, on_activate=lambda n=number: self.ask(n))
-            add_class(row, "kc-urgent")
+            add_class(row, "kc-urgent", "km-picture")
             card.add_row(row)
         box.pack_start(card, False, False, 0)
         box.pack_start(km.BigButton("Another emergency number", self.show_pad, kind="plain"), False, False, 0)
         box.pack_start(km.Label("Emergency calls work without credit. Without 2G coverage this phone may not be able to call.",
-                                "km-row-second", lines=4), False, False, 0)
+                                use="second", lines=4), False, False, 0)
         self._show(box)
 
     def show_pad(self):
@@ -70,7 +72,7 @@ class EmergencyView(Gtk.Stack):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D16)
         shown = km.Label("", "kc-number", xalign=0.5)
         shown.set_size_request(-1, 48)
-        said = km.Label("Only emergency numbers can be called here.", "km-row-second", lines=2, xalign=0.5)
+        said = km.Label("Only emergency numbers can be called here.", use="second", lines=2, xalign=0.5)
         said.set_justify(Gtk.Justification.CENTER)
 
         def press(key):
@@ -93,15 +95,15 @@ class EmergencyView(Gtk.Stack):
         if warning is not None:
             box.pack_start(warning, False, False, 0)
         box.pack_start(Gtk.Box(), True, True, 0)
-        box.pack_start(km.Label(number, "kc-urgent-number", xalign=0.5), False, False, 0)
-        box.pack_start(km.Label(what, "km-state-title", xalign=0.5), False, False, 0)
+        box.pack_start(km.Number(number), False, False, 0)
+        box.pack_start(km.Label(what, use="head", xalign=0.5), False, False, 0)
         box.pack_start(Gtk.Box(), False, False, D8)
         go = add_class(km.BigButton("Call %s now" % number, lambda: self.go(number, go), icon="call-start-symbolic", kind="danger"), "kc-urgent-go")
         go.set_sensitive(False)
         GLib.timeout_add(ARMED_AFTER, lambda: go.get_parent() is not None and go.set_sensitive(True) and False)
         box.pack_start(go, False, False, 0)
         box.pack_start(km.BigButton("Not now", lambda: self.back(), kind="plain"), False, False, 0)
-        self.said = km.Label("", "km-row-second", lines=4, xalign=0.5)
+        self.said = km.Label("", use="second", lines=4, xalign=0.5)
         self.said.set_justify(Gtk.Justification.CENTER)
         box.pack_start(self.said, False, False, 0)
         box.pack_start(Gtk.Box(), True, True, 0)
@@ -124,11 +126,19 @@ class EmergencyView(Gtk.Stack):
 
 class EmergencyPage(km.Page):
     def __init__(self, window, number=None):
-        super().__init__("Emergency call", scroll=number is None)
+        self.of = window
+        super().__init__("Emergency call")
         self.view = EmergencyView(window.pop, number)
         self.quiet_back = True
         self.on_back = lambda: number is None and self.view.back()
-        self.fill(self.view) if number else self.add(self.view)
+        self.add(self.view)
+        self.view.on_step = self.step
+        self.step(bool(number))
+
+    def step(self, asking):
+        """The question stands in the middle of what is free."""
+        room = (self.of.get_allocated_height() if self.of.get_allocated_height() > 1 else km.SCREEN[1]) - 200
+        self.view.set_size_request(-1, room if asking else -1)
 
 
 def ask(window, number):
