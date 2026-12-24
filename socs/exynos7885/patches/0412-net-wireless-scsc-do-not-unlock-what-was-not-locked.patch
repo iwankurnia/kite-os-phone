@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] net: wireless: scsc: do not unlock what was not locked
+
+slsi_mgmt_tx() with the chip not started released vif_mutex without having
+taken it: somebody else's lock is opened, or the mutex is damaged.
+
+---
+diff --git a/drivers/net/wireless/scsc/cfg80211_ops.c b/drivers/net/wireless/scsc/cfg80211_ops.c
+index 9f0e997..0fe7a7e 100755
+--- a/drivers/net/wireless/scsc/cfg80211_ops.c
++++ b/drivers/net/wireless/scsc/cfg80211_ops.c
+@@ -3095,8 +3095,8 @@ int slsi_mgmt_tx(struct wiphy *wiphy, struct net_device *dev,
+ 	SLSI_MUTEX_LOCK(sdev->start_stop_mutex);
+ 	if (sdev->device_state != SLSI_DEVICE_STATE_STARTED) {
+ 		SLSI_WARN(sdev, "device not started yet (device_state:%d)\n", sdev->device_state);
+-		r = -EINVAL;
+-		goto exit;
++		SLSI_MUTEX_UNLOCK(sdev->start_stop_mutex);
++		return -EINVAL;
+ 	}
+ 
+ 	SLSI_MUTEX_LOCK(ndev_vif->vif_mutex);

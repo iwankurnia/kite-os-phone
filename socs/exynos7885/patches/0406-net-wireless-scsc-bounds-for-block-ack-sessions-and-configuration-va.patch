@@ -1,0 +1,97 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] net: wireless: scsc: bounds for block-ack sessions and
+ configuration values
+
+- A block-ack request with an impossible window for a session that is already
+  running gave its reorder buffer back to the pool while the session's timer
+  and frames were still in it. The next session, maybe of another interface,
+  got the buffer with them. Stop the session first.
+- The extended capabilities of wpa_supplicant were or-ed into nine bytes by the
+  length of its element, which grows with each release.
+- Channel lists, capabilities and octet strings the firmware reports at start
+  were copied by its lengths.
+
+---
+diff --git a/drivers/net/wireless/scsc/ba.c b/drivers/net/wireless/scsc/ba.c
+index 9cf9d22..1382207 100755
+--- a/drivers/net/wireless/scsc/ba.c
++++ b/drivers/net/wireless/scsc/ba.c
+@@ -573,8 +573,12 @@ void slsi_handle_blockack(struct net_device *dev, struct slsi_peer *peer,
+ 				peer->ba_session_rx[user_priority] = slsi_rx_ba_alloc_buffer(dev);
+ 
+ 			if (peer->ba_session_rx[user_priority])
+-				if (slsi_rx_ba_start(dev, peer->ba_session_rx[user_priority], user_priority, buffer_size, sequence_number) != 0)
++				if (slsi_rx_ba_start(dev, peer->ba_session_rx[user_priority], user_priority, buffer_size, sequence_number) != 0) {
++					/* refused while an older session runs: its timer and frames go first */
++					if (peer->ba_session_rx[user_priority]->active)
++						slsi_rx_ba_stop_lock_unheld(dev, peer->ba_session_rx[user_priority]);
+ 					slsi_rx_ba_free_buffer(dev, peer, user_priority);
++				}
+ 			break;
+ 		case FAPI_REASONCODE_END:
+ 			if (ba_session_rx) {
+diff --git a/drivers/net/wireless/scsc/mgt.c b/drivers/net/wireless/scsc/mgt.c
+index 5c9b7f4..6d7b7d1 100755
+--- a/drivers/net/wireless/scsc/mgt.c
++++ b/drivers/net/wireless/scsc/mgt.c
+@@ -1517,6 +1517,10 @@ static int slsi_mib_initial_get(struct slsi_dev *sdev)
+ 					}
+ 
+ 					for (j = 0; j < chan_count; j++) {
++						if (index < 0 || index + j >= (chan_start < 15 ?
++						    ARRAY_SIZE(sdev->supported_2g_channels) :
++						    ARRAY_SIZE(sdev->supported_5g_channels)))
++							break;
+ 						band[index + j] = 1;
+ #ifdef CONFIG_SCSC_WLAN_DEBUG
+ 						buf_pos += snprintf(supported_channels_buffer + buf_pos,
+@@ -1639,8 +1643,9 @@ static int slsi_mib_initial_get(struct slsi_dev *sdev)
+ 			sdev->fw_SoftAp_2g_40mhz_enabled = values[mib_index].u.boolValue;
+ 		else
+ 			SLSI_DBG2(sdev, SLSI_MLME, "40MHz for Soft AP is disabled!\n");
+-		if (values[++mib_index].type != SLSI_MIB_TYPE_NONE) {
+-			sdev->fw_ext_cap_ie_len = values[mib_index].u.octetValue.dataLength;
++		if (values[++mib_index].type == SLSI_MIB_TYPE_OCTET) {
++			sdev->fw_ext_cap_ie_len = min_t(u32, values[mib_index].u.octetValue.dataLength,
++							sizeof(sdev->fw_ext_cap_ie));
+ 			memset(sdev->fw_ext_cap_ie, 0, sizeof(sdev->fw_ext_cap_ie));
+ 			memcpy(sdev->fw_ext_cap_ie, values[mib_index].u.octetValue.data,
+ 					sdev->fw_ext_cap_ie_len);
+@@ -2224,6 +2229,9 @@ int slsi_set_ext_cap(struct slsi_dev *sdev, struct net_device *dev, const u8 *ie
+ 		int i = 0;
+ 		bool set_ext_cap = false;
+ 
++		/* wpa_supplicant may know more capabilities than the nine bytes here */
++		ext_cap_ie_len = min_t(u8, ext_cap_ie_len, sizeof(sdev->fw_ext_cap_ie));
++
+ 		ext_capab_ie += 2; /* skip the EID and length*/
+ 		for (i = 0; i < ext_cap_ie_len; i++) {
+ 			/* Checking Supplicant's extended capability BITS with driver advertised mask.
+diff --git a/drivers/net/wireless/scsc/mib.c b/drivers/net/wireless/scsc/mib.c
+index 912e779..08f091a 100755
+--- a/drivers/net/wireless/scsc/mib.c
++++ b/drivers/net/wireless/scsc/mib.c
+@@ -257,7 +257,11 @@ static u8 slsi_mib_decode_type_length(u8 *buffer, size_t *length)
+ 			oid_length_value = (oid_length_value << 8);
+ 			oid_length_value |= buffer[1 + i];
+ 		}
+-		*length += oid_length_value;
++		/* four bytes at most: more do not fit, and the sum could wrap */
++		if (*length > 4 || oid_length_value > INT_MAX)
++			*length = INT_MAX;
++		else
++			*length += oid_length_value;
+ 		return SLSI_MIB_TYPE_OCTET;
+ 	}
+ 	return SLSI_MIB_TYPE_UINT;
+@@ -505,6 +509,9 @@ u8 *slsi_mib_find(struct slsi_mib_data *buffer, const struct slsi_mib_get_entry
+ 			 */
+ 			length++;
+ 
++		if (length > buffer_length)
++			return NULL;
++
+ 		buff += length;
+ 		buffer_length -= length;
+ 	}

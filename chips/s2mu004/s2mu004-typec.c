@@ -47,6 +47,7 @@
 
 #define S2MU004_PMIC_MUIC_INT1M		0x08
 #define S2MU004_PMIC_MUIC_INT2M		0x09
+#define S2MU004_PMIC_CHG_STATUS0	0x0a
 #define S2MU004_PMIC_CHG_CTRL4		0x14
 #define S2MU004_PMIC_CHG_CTRL7		0x17
 #define S2MU004_PMIC_CHG_CTRL15		0x1f
@@ -55,6 +56,8 @@
 #define S2MU004_PMIC_MUIC_SW_CTRL	0xca
 #define S2MU004_PMIC_MUIC_RID_CTRL	0xcc
 
+/* S2MU004_PMIC_CHG_STATUS0: wired input too high (2) or good (3, 5) */
+#define S2MU004_PMIC_CHGIN_MASK		GENMASK(7, 5)
 /* S2MU004_PMIC_CHG_CTRL4: OTG over-current limit, 1.5 A */
 #define S2MU004_PMIC_OTG_OCP_MASK	GENMASK(3, 2)
 #define S2MU004_PMIC_OTG_OCP_1500MA	0x3
@@ -83,13 +86,33 @@
  * mode to boost, and finally VBYP back up. Off returns to feeding the phone;
  * whether the battery is charged is the charger driver's decision.
  */
+static bool s2mu004_vbus_is_fed(unsigned int status)
+{
+	unsigned int chgin = FIELD_GET(S2MU004_PMIC_CHGIN_MASK, status);
+
+	return chgin == 2 || chgin == 3 || chgin == 5;
+}
+
 static int s2mu004_otg_vbus_enable(struct regulator_dev *rdev)
 {
 	struct s2mu004_muic *muic = rdev_get_drvdata(rdev);
 	struct regmap *map = rdev_get_regmap(rdev);
+	unsigned int status;
 	int ret;
 
 	guard(mutex)(&muic->mode_lock);
+
+	/*
+	 * Never against a charger or a computer: the CC block's word for "the
+	 * other side is a sink" is partly a guess (S2MU004_CC_PR_SOURCE_ALT).
+	 * Half a second is for our own voltage of a moment ago to go away.
+	 */
+	ret = regmap_read_poll_timeout(map, S2MU004_PMIC_CHG_STATUS0, status,
+				       !s2mu004_vbus_is_fed(status), 50000, 500000);
+	if (ret) {
+		dev_warn(&rdev->dev, "OTG VBUS stays off: input status %#x\n", status);
+		return ret == -ETIMEDOUT ? -EBUSY : ret;
+	}
 
 	ret = regmap_update_bits(map, S2MU004_PMIC_CHG_CTRL7,
 				 S2MU004_PMIC_VF_VBYP_MASK, 0) ?:
@@ -117,10 +140,15 @@ static int s2mu004_otg_vbus_enable(struct regulator_dev *rdev)
 	ret = regmap_update_bits(map, S2MU004_PMIC_CHG_CTRL7,
 				 S2MU004_PMIC_VF_VBYP_MASK,
 				 S2MU004_PMIC_VF_VBYP);
-	if (!ret)
-		dev_info(&rdev->dev, "OTG VBUS on\n");
+	if (ret) {
+		/* to the regulator core it is off now, and nobody would do it */
+		regmap_update_bits(map, S2MU004_CHG_CTRL0,
+				   S2MU004_CHG_MODE_MASK, S2MU004_CHG_MODE_BUCK);
+		return ret;
+	}
+	dev_info(&rdev->dev, "OTG VBUS on\n");
 
-	return ret;
+	return 0;
 }
 
 static int s2mu004_otg_vbus_disable(struct regulator_dev *rdev)

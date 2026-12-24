@@ -10,7 +10,7 @@ and nobody has touched it yet.** Build scripts and CI work (about a minute with 
 | Video decoding, GNSS transport | `wip/video` | merged, off until tried; `VIDEO.md`, `GPS.md` |
 | Modem | `wip/modem` | merged, not enabled until tried; `MODEM.md`. Calls need 2G: there is no free VoLTE for it |
 | Power, sleep, screen, small configuration | `wip/power` | merged, deep states off; `POWER.md`. Image 16.7 MB instead of 30.2 |
-| Independent review: damage, Wi-Fi and modem security | `wip/review` | running |
+| Independent review: damage, Wi-Fi and modem security | `wip/review` | first round merged, `SECURITY-REVIEW.md`: read "Before the first start". Second round on what was not read |
 | Image, flashing tools, `PREPARE-PHONE.md` | `wip/image` | packages and root file system build; QEMU test open |
 
 Each branch is read by the main session before it is merged; what could harm the phone is checked against Samsung's
@@ -60,6 +60,10 @@ because it changes daily (about 90 commits in the four days to 2026.12.16).
   dump of A530FXXULCUK6). Where a document here says "VENDOR partition", look there too. LineageOS 18.1 lays the
   partitions out differently.
 - Samsung's reserved memory areas that the port had left to Linux are in `exynos7885-jackpotlte-memory.dtsi`.
+
+- **A newer firmware than the dump exists:** `A530FXXUMCWA1`, Android 9, bootloader generation M (the dump is generation
+  L). A phone on M cannot go back to `...ULCUK6` or older. Files, sizes and the modem's image may differ from the dump:
+  not compared, no copy of it was read.
 
 ## To do after the merges
 1. Independent review of the merged tree (also not read by anyone yet: the SCSC Wi-Fi code, e.g. the array on the stack

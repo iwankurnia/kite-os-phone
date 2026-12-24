@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] net: wireless: scsc: four access categories, whatever the
+ access point says
+
+The WMM parameter element of an association response was copied into
+sta.wmm_ac[4] record by record until the element ended. An element can be 255
+bytes long, that is 61 records: an access point could write 228 bytes of its
+choice behind the array, over the rest of the interface's data. Joining its
+network, or roaming to it, was enough.
+
+Stop after four. The U-APSD byte was read without looking at the length of the
+element, too.
+
+---
+diff --git a/drivers/net/wireless/scsc/rx.c b/drivers/net/wireless/scsc/rx.c
+index a0cfbdb..1a4b87e 100755
+--- a/drivers/net/wireless/scsc/rx.c
++++ b/drivers/net/wireless/scsc/rx.c
+@@ -1732,7 +1732,7 @@ static bool sta_wmm_update_uapsd(struct slsi_dev *sdev, struct net_device *dev,
+ 	}
+ 
+ 	wmm_information_ie = cfg80211_find_vendor_ie(WLAN_OUI_MICROSOFT, WLAN_OUI_TYPE_MICROSOFT_WMM, assoc_req_ie, assoc_req_ie_len);
+-	if (!wmm_information_ie) {
++	if (!wmm_information_ie || wmm_information_ie[1] < 7) {
+ 		SLSI_NET_DBG1(dev, SLSI_MLME, "no WMM IE\n");
+ 		return false;
+ 	}
+@@ -1765,7 +1765,9 @@ static bool sta_wmm_update_wmm_ac_ies(struct slsi_dev *sdev, struct net_device *
+ 	pos = wmm_elem + 10;
+ 	left = wmm_elem_len - 10;
+ 
+-	for (; left >= 4; left -= 4, pos += 4) {
++	/* the element may be 255 bytes long; there are four access categories */
++	for (; left >= 4 && wmm_ac < &ndev_vif->sta.wmm_ac[ARRAY_SIZE(ndev_vif->sta.wmm_ac)];
++	     left -= 4, pos += 4) {
+ 		int aci = (pos[0] >> 5) & 0x03;
+ 		int acm = (pos[0] >> 4) & 0x01;
+ 
