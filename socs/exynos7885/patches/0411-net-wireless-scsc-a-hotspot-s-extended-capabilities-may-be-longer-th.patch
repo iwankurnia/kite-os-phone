@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] net: wireless: scsc: a hotspot's extended capabilities may be
+ longer than 10 bytes
+
+On an 80 MHz hotspot the element hostapd or wpa_supplicant made is copied into
+a 12 byte buffer on the stack, with its own length. Current versions write 11
+bytes and more as soon as an option far back in the element is on: stack
+overflow, which the stack protector turns into a crash of the phone. Keep what
+fits; the bits behind it concern nothing this firmware does.
+
+---
+diff --git a/drivers/net/wireless/scsc/mlme.c b/drivers/net/wireless/scsc/mlme.c
+index 387d8d6..6f5c131 100755
+--- a/drivers/net/wireless/scsc/mlme.c
++++ b/drivers/net/wireless/scsc/mlme.c
+@@ -1602,17 +1602,15 @@ int slsi_mlme_del_scan(struct slsi_dev *sdev, struct net_device *dev, u16 scan_i
+ static void slsi_ap_add_ext_capab_ie(struct sk_buff *req, struct netdev_vif *ndev_vif, const u8 *prev_ext)
+ {
+ 	u8  ext_capa_ie[SLSI_AP_EXT_CAPAB_IE_LEN_MAX];
+-	int ie_len = 8;
+-
+-	if (prev_ext && prev_ext[1] > ie_len)
+-		ie_len = prev_ext[1];
++	int prev_len = prev_ext ? min_t(int, prev_ext[1], sizeof(ext_capa_ie) - 2) : 0;
++	int ie_len = max(prev_len, 8);
+ 
+ 	ext_capa_ie[0] = WLAN_EID_EXT_CAPABILITY;
+ 	ext_capa_ie[1] = ie_len;
+ 	memset(&ext_capa_ie[2], 0, ie_len);
+ 
+ 	if (prev_ext)
+-		memcpy(&ext_capa_ie[2], &prev_ext[2], prev_ext[1]);
++		memcpy(&ext_capa_ie[2], &prev_ext[2], prev_len);
+ 
+ 	SLSI_DBG3(ndev_vif->sdev, SLSI_MLME, "New Ext capab Added\n");
+ 	/* Set the Operating Mode Notification field - Bit 62 (8th Octet)*/
