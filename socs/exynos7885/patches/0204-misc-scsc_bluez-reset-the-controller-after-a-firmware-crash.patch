@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] misc: scsc_bluez: reset the controller after a firmware crash
+
+When reading fails because the Bluetooth service was torn down, the driver
+stopped reading and left hci0 up: dead until the next reboot. hci_reset_dev()
+makes the HCI core close and open it. If the core is still being recovered,
+open() fails and hci0 stays down; it can be powered on again afterwards.
+---
+--- a/drivers/misc/samsung/scsc_bt/scsc_bluez.c
++++ b/drivers/misc/samsung/scsc_bt/scsc_bluez.c
+@@ -129,7 +129,14 @@
+ 		if (READ_ONCE(bz.stopping))
+ 			break;
+ 		if (n < 0) {
++			/*
++			 * The firmware has crashed. Have the HCI core close
++			 * and open the controller again: open() starts the
++			 * service anew. Without this every command timed out
++			 * until a reboot.
++			 */
+ 			bt_dev_err(hdev, "H4 read failed (%zd)", n);
++			hci_reset_dev(hdev);
+ 			break;
+ 		}
+ 		scsc_bluez_recv(hdev, bz.rx_buf, n);

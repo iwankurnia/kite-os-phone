@@ -134,6 +134,7 @@ struct decon7885 {
 
 	/* flip completion, sent at the frame start that latched it */
 	struct drm_pending_vblank_event *event;	/* under drm.event_lock */
+	bool event_vblank;	/* it holds a vblank reference */
 
 	/* what the trigger is unmasked for */
 	spinlock_t trig_lock;
@@ -207,6 +208,21 @@ static void decon_scanout(struct decon7885 *decon, dma_addr_t addr, u32 pitch,
 	decon_set_trigger(decon, true);
 }
 
+static void decon_send_event(struct decon7885 *decon)
+{
+	struct drm_crtc *crtc = &decon->pipe.crtc;
+
+	lockdep_assert_held(&decon->drm.event_lock);
+
+	if (!decon->event)
+		return;
+	drm_crtc_send_vblank_event(crtc, decon->event);
+	decon->event = NULL;
+	if (decon->event_vblank)
+		drm_crtc_vblank_put(crtc);
+	decon->event_vblank = false;
+}
+
 static irqreturn_t decon_frame_start_irq(int irq, void *arg)
 {
 	struct decon7885 *decon = arg;
@@ -218,11 +234,20 @@ static irqreturn_t decon_frame_start_irq(int irq, void *arg)
 		return IRQ_NONE;
 	writel(FRAME_START_INT_PEND, decon->regs + INTERRUPT_PENDING);
 
+	/* counts the frame, so that the event below carries its time */
+	if (READ_ONCE(decon->vblank_enabled))
+		drm_crtc_handle_vblank(crtc);
+
 	/*
+	 * event_lock is held over both looks at the hardware and at the event:
+	 * decon_update() writes the picture and leaves its event under it too,
+	 * so an event never meets the frame before its own.
+	 *
 	 * An update requested too late for this frame is latched by the next.
 	 * The frame that has started goes out whole; masking stops the one
 	 * after it.
 	 */
+	spin_lock(&decon->drm.event_lock);
 	spin_lock(&decon->trig_lock);
 	latched = !(readl(decon->regs + SHADOW_REG_UPDATE_REQ) & SHADOW_UPDATE);
 	if (latched) {
@@ -233,14 +258,8 @@ static irqreturn_t decon_frame_start_irq(int irq, void *arg)
 		decon_set_trigger(decon, false);
 	spin_unlock(&decon->trig_lock);
 
-	if (READ_ONCE(decon->vblank_enabled))
-		drm_crtc_handle_vblank(crtc);
-
-	spin_lock(&decon->drm.event_lock);
-	if (decon->event && latched) {
-		drm_crtc_send_vblank_event(crtc, decon->event);
-		decon->event = NULL;
-	}
+	if (latched)
+		decon_send_event(decon);
 	spin_unlock(&decon->drm.event_lock);
 
 	return IRQ_HANDLED;
@@ -352,24 +371,32 @@ static void decon_update(struct drm_simple_display_pipe *pipe,
 	struct drm_plane_state *state = pipe->plane.state;
 	struct drm_pending_vblank_event *event = crtc->state->event;
 	bool active = crtc->state->active;
+	bool vblank = false;
 
+	/*
+	 * Frames are counted while the event is out. Not possible when the
+	 * screen is just being switched on: decon_enable() comes after this.
+	 */
+	if (event && active)
+		vblank = !drm_crtc_vblank_get(crtc);
+
+	spin_lock_irq(&decon->drm.event_lock);
 	if (active && state->fb)
 		decon_scanout(decon, drm_fb_dma_get_gem_addr(state->fb, state, 0),
 			      state->fb->pitches[0], state->fb->format->format,
 			      state->fb->modifier != DRM_FORMAT_MOD_LINEAR);
 
-	if (!event)
-		return;
-	crtc->state->event = NULL;
-
-	spin_lock_irq(&decon->drm.event_lock);
-	if (decon->event)
-		drm_crtc_send_vblank_event(crtc, decon->event);
-	decon->event = NULL;
-	if (active)
-		decon->event = event;
-	else
-		drm_crtc_send_vblank_event(crtc, event);
+	if (event) {
+		crtc->state->event = NULL;
+		/* the one before, should its frame never have come */
+		decon_send_event(decon);
+		if (active) {
+			decon->event = event;
+			decon->event_vblank = vblank;
+		} else {
+			drm_crtc_send_vblank_event(crtc, event);
+		}
+	}
 	spin_unlock_irq(&decon->drm.event_lock);
 }
 

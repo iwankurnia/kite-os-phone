@@ -1,0 +1,494 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] ASoC: codecs: cod3035x: headset jack, buttons and moisture
+
+The port had no jack detection. After Samsung's cod3035x.c: the codec
+reports over the PMIC's interrupt line (gpa2-0 on the Galaxy A8), the SoC's
+ADC measures how the plug sits and what is on the microphone contact.
+Reports to the card through snd_soc_component_set_jack().
+---
+--- a/sound/soc/codecs/Kconfig
++++ b/sound/soc/codecs/Kconfig
+@@ -765,12 +765,12 @@
+ 
+ config SND_SOC_COD3035X
+ 	tristate "Samsung COD3035X codec (S2MPU08 PMIC)"
+-	depends on I2C && SND_SOC_SAMSUNG_ABOX
++	depends on I2C && SND_SOC_SAMSUNG_ABOX && IIO
+ 	select REGMAP_I2C
+ 	help
+ 	  The audio codec inside the Samsung S2MPU08 PMIC, on the SPEEDY
+-	  bus of Exynos 7885/7904 boards: microphones, headphones and
+-	  earpiece. Jack detection is not supported.
++	  bus of Exynos 7885/7904 boards: microphones, headphones,
++	  earpiece and the headset jack with its buttons.
+ 
+ config SND_SOC_CPCAP
+ 	tristate "Motorola CPCAP codec"
+--- a/sound/soc/codecs/Makefile
++++ b/sound/soc/codecs/Makefile
+@@ -59,7 +59,7 @@
+ snd-soc-bd28623-y := bd28623.o
+ snd-soc-bt-sco-y := bt-sco.o
+ snd-soc-chv3-codec-y := chv3-codec.o
+-snd-soc-cod3035x-y := cod3035x.o
++snd-soc-cod3035x-y := cod3035x.o cod3035x-jack.o
+ snd-soc-cpcap-y := cpcap.o
+ snd-soc-cq93vc-y := cq93vc.o
+ snd-soc-cros-ec-codec-y := cros_ec_codec.o
+--- a/sound/soc/codecs/cod3035x-jack.c
++++ b/sound/soc/codecs/cod3035x-jack.c
+@@ -0,0 +1,404 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Headset jack of the Samsung COD3035X: plug, type, buttons and moisture.
++ *
++ * After Samsung's 4.4 driver (sound/soc/codecs/cod3035x.c: gdet_adc_work,
++ * jack_det_work, buttons_work, notifier_handler), without its external
++ * antenna, impedance calibration and factory parts.
++ *
++ * The codec reports events over the interrupt line of the S2MPU08 PMIC. How
++ * well the plug sits (or whether there is water in the jack) and what is on
++ * the microphone contact is measured with two channels of the SoC's ADC. The
++ * chip's own detection runs without the audio clock, so an idle jack costs
++ * nothing: no interrupt, no work.
++ *
++ * Copyright (c) 2014 Samsung Electronics Co. Ltd.
++ */
++
++#include <linux/delay.h>
++#include <linux/i2c.h>
++#include <linux/iio/consumer.h>
++#include <linux/interrupt.h>
++#include <linux/of.h>
++#include <linux/pm_wakeup.h>
++#include <linux/property.h>
++#include <linux/regmap.h>
++#include <linux/workqueue.h>
++#include <sound/jack.h>
++#include <sound/soc.h>
++
++#include "cod3035x.h"
++
++/* top block of the PMIC, SPEEDY device 0: which block raises the line */
++#define S2MPU08_SPEEDY_TOP		0x00
++#define S2MPU08_TOP_INTSRC_MASK		0x02
++#define S2MPU08_INTSRC_PMIC		BIT(0)
++#define S2MPU08_INTSRC_CODEC		BIT(1)
++
++/* ground detection ADC, COD3035X_FAKE_JACK_INSERT_ADC and _WATER_DET_... */
++#define GDET_PLUGGED_BELOW		15
++#define GDET_WATER_FROM			120
++#define GDET_EMPTY_FROM			3280
++
++#define ADC_SAMPLES			5
++#define TYPE_DELAY_MS			300	/* COD3035X_MIC_DET_DELAY */
++#define RECHECK_MS			1000
++#define DEBOUNCE_MS			10
++#define NUM_BUTTONS			4
++#define JACK_BUTTONS			(SND_JACK_BTN_0 | SND_JACK_BTN_1 | \
++					 SND_JACK_BTN_2 | SND_JACK_BTN_3)
++
++enum gdet_state { GDET_ERROR, GDET_PLUGGED, GDET_PARTLY, GDET_WATER, GDET_EMPTY };
++
++struct cod3035x_jack {
++	struct device *dev;
++	struct regmap *regmap;
++	struct i2c_client *i2c;
++	int irq;
++	struct iio_channel *ear, *gdet;
++	u32 mic_from;			/* ear ADC above this: a microphone */
++	u32 buttons[NUM_BUTTONS];	/* highest ear ADC value of each button */
++
++	struct mutex lock;		/* the state below and its registers */
++	struct snd_soc_jack *jack;
++	bool plugged, mic, surge;
++	struct delayed_work gdet_work, type_work, button_work;
++};
++
++static int cod3035x_jack_adc(struct iio_channel *chan)
++{
++	int i, val, ret, lo = INT_MAX, hi = 0, sum = 0;
++
++	for (i = 0; i < ADC_SAMPLES; i++) {
++		ret = iio_read_channel_raw(chan, &val);
++		if (ret < 0)
++			return ret;
++		lo = min(lo, val);
++		hi = max(hi, val);
++		sum += val;
++	}
++	return (sum - lo - hi) / (ADC_SAMPLES - 2);
++}
++
++static enum gdet_state cod3035x_jack_gdet(struct cod3035x_jack *j)
++{
++	int adc = cod3035x_jack_adc(j->gdet);
++
++	dev_dbg(j->dev, "ground detection %d\n", adc);
++	if (adc < 0)
++		return GDET_ERROR;
++	if (adc < GDET_PLUGGED_BELOW)
++		return GDET_PLUGGED;
++	if (adc < GDET_WATER_FROM)
++		return GDET_PARTLY;
++	return adc < GDET_EMPTY_FROM ? GDET_WATER : GDET_EMPTY;
++}
++
++/* what the codec's own state machine is to do next; the clock is stopped for it */
++static void cod3035x_jack_state(struct cod3035x_jack *j, u8 state)
++{
++	regmap_clear_bits(j->regmap, COD3035X_80_PDB_ACC1, PDB_JD_CLK_EN_MASK);
++	regmap_write(j->regmap, COD3035X_93_CTR_DLY6, state);
++	regmap_set_bits(j->regmap, COD3035X_80_PDB_ACC1, PDB_JD_CLK_EN_MASK);
++}
++
++static void cod3035x_jack_unmask(struct cod3035x_jack *j, bool on)
++{
++	regmap_write(j->regmap, COD3035X_05_IRQ1M, on ? 0x00 : 0x01);
++	regmap_write(j->regmap, COD3035X_06_IRQ2M, on ? 0x00 : 0x01);
++}
++
++static void cod3035x_jack_gdet_work(struct work_struct *work)
++{
++	struct cod3035x_jack *j = container_of(to_delayed_work(work),
++					       struct cod3035x_jack, gdet_work);
++	enum gdet_state state;
++	int i;
++
++	mutex_lock(&j->lock);
++
++	regmap_set_bits(j->regmap, COD3035X_80_PDB_ACC1, PDB_JD_MASK);
++	regmap_write(j->regmap, COD3035X_85_CTR_POP2, 0xc0);
++	state = cod3035x_jack_gdet(j);
++	/* empty: the contact has to say so three times */
++	for (i = 0; i < 3 && state == GDET_EMPTY; i++) {
++		msleep(50);
++		state = cod3035x_jack_gdet(j);
++	}
++	regmap_write(j->regmap, COD3035X_85_CTR_POP2, 0x50);
++
++	switch (state) {
++	case GDET_PLUGGED:
++		j->plugged = true;
++		cod3035x_jack_unmask(j, true);
++		regmap_write(j->regmap, COD3035X_93_CTR_DLY6, 0x20);
++		mod_delayed_work(system_wq, &j->type_work,
++				 msecs_to_jiffies(TYPE_DELAY_MS));
++		break;
++	case GDET_WATER:
++		dev_warn(j->dev, "moisture in the headset jack\n");
++		cod3035x_jack_unmask(j, false);
++		cod3035x_jack_state(j, 0x40);
++		regmap_write(j->regmap, COD3035X_85_CTR_POP2, 0xc0);
++		break;
++	case GDET_EMPTY:
++		cod3035x_jack_unmask(j, true);
++		regmap_write(j->regmap, COD3035X_93_CTR_DLY6, 0x10);
++		if (j->plugged) {
++			regmap_write(j->regmap, COD3035X_99_TEST2, 0x40);
++			regmap_write(j->regmap, COD3035X_99_TEST2, 0x00);
++		}
++		regmap_write(j->regmap, COD3035X_93_CTR_DLY6, 0x00);
++		j->plugged = false;
++		mod_delayed_work(system_wq, &j->type_work, 0);
++		break;
++	default:
++		/* half in, or the ADC did not answer: look again */
++		mod_delayed_work(system_wq, &j->gdet_work,
++				 msecs_to_jiffies(RECHECK_MS));
++		break;
++	}
++
++	mutex_unlock(&j->lock);
++}
++
++/* plugged in or out for certain: which kind, and tell the card */
++static void cod3035x_jack_type_work(struct work_struct *work)
++{
++	struct cod3035x_jack *j = container_of(to_delayed_work(work),
++					       struct cod3035x_jack, type_work);
++	unsigned int status = 0;
++	int adc = 0, report = 0;
++
++	mutex_lock(&j->lock);
++
++	if (j->plugged) {
++		regmap_read(j->regmap, COD3035X_09_STATUS1, &status);
++		if (!(status & STATUS1_JACK_DET_MASK)) {
++			/* out again, or never quite in */
++			mod_delayed_work(system_wq, &j->gdet_work,
++					 msecs_to_jiffies(RECHECK_MS));
++			goto out;
++		}
++		adc = cod3035x_jack_adc(j->ear);
++		j->mic = adc > (int)j->mic_from;
++		report = j->mic ? SND_JACK_HEADSET : SND_JACK_HEADPHONE;
++	} else {
++		j->mic = false;
++	}
++	dev_info(j->dev, "headset jack: %s (%d)\n", !j->plugged ? "empty" :
++		 j->mic ? "headset" : "headphones", adc);
++
++	regmap_write(j->regmap, COD3035X_93_CTR_DLY6, 0x00);
++	regmap_write(j->regmap, COD3035X_94_JACK_CTR,
++		     j->mic ? 0x30 : j->plugged ? 0x20 : 0x00);
++	if (j->mic) {
++		/* reset of the headset microphone's booster */
++		msleep(40);
++		regmap_clear_bits(j->regmap, COD3035X_13_PD_AD3, RESETB_BST3_MASK);
++		msleep(40);
++		regmap_set_bits(j->regmap, COD3035X_13_PD_AD3, RESETB_BST3_MASK);
++	}
++	snd_soc_jack_report(j->jack, report, SND_JACK_HEADSET | JACK_BUTTONS);
++out:
++	mutex_unlock(&j->lock);
++}
++
++static void cod3035x_jack_button_work(struct work_struct *work)
++{
++	struct cod3035x_jack *j = container_of(to_delayed_work(work),
++					       struct cod3035x_jack, button_work);
++	static const int key[NUM_BUTTONS] = { SND_JACK_BTN_0, SND_JACK_BTN_1,
++					      SND_JACK_BTN_2, SND_JACK_BTN_3 };
++	int adc, i, pressed = 0;
++
++	mutex_lock(&j->lock);
++	if (!j->plugged || !j->mic)
++		goto out;
++
++	/* the higher of two: a contact that still closes reads too low */
++	adc = cod3035x_jack_adc(j->ear);
++	usleep_range(1000, 1500);
++	adc = max(adc, cod3035x_jack_adc(j->ear));
++	if (adc < 0)
++		goto out;
++
++	if (adc <= (int)j->mic_from)
++		for (i = 0; i < NUM_BUTTONS && !pressed; i++)
++			if (adc <= (int)j->buttons[i])
++				pressed = key[i];
++	dev_dbg(j->dev, "button %#x (%d)\n", pressed, adc);
++	snd_soc_jack_report(j->jack, pressed, JACK_BUTTONS);
++out:
++	mutex_unlock(&j->lock);
++}
++
++static irqreturn_t cod3035x_jack_irq(int irq, void *data)
++{
++	struct cod3035x_jack *j = data;
++	unsigned int pend[4] = {};
++	int i;
++
++	/* read one by one: SPEEDY has no bulk read; reading clears */
++	for (i = 0; i < ARRAY_SIZE(pend); i++)
++		if (regmap_read(j->regmap, COD3035X_01_IRQ1PEND + i, &pend[i]))
++			return IRQ_NONE;
++	if (!(pend[0] | pend[1] | pend[2] | pend[3]))
++		return IRQ_NONE;
++
++	pm_wakeup_event(j->dev, 2 * RECHECK_MS);
++	dev_dbg(j->dev, "events %02x %02x %02x %02x\n",
++		pend[0], pend[1], pend[2], pend[3]);
++
++	mutex_lock(&j->lock);
++
++	/* over-voltage at the contacts: wait until it is gone */
++	if (pend[3] & (IRQ4_OVPR_MONI_F | IRQ4_OVPL_MONI_F)) {
++		j->surge = false;
++	} else if (j->surge) {
++		;
++	} else if (pend[2] & (IRQ3_OVPR_MONI_R | IRQ3_OVPL_MONI_R)) {
++		j->surge = true;
++		regmap_write(j->regmap, COD3035X_93_CTR_DLY6, 0x20);
++	} else if ((pend[0] & IRQ1_ST_APCHECK_R) || (pend[3] & IRQ4_ST_MOIST_F)) {
++		/* something is in the jack: the codec asks us what */
++		regmap_write(j->regmap, COD3035X_93_CTR_DLY6, 0x00);
++		regmap_write(j->regmap, COD3035X_99_TEST2, 0x00);
++		mod_delayed_work(system_wq, &j->gdet_work, 0);
++	} else if (pend[0] & (IRQ1_ST_WTJACKIN_R | IRQ1_ST_WTJACKOUT_R)) {
++		cod3035x_jack_state(j, 0x00);
++	} else if (pend[0] & IRQ1_ST_JACKOUT_R) {
++		j->plugged = false;
++		cod3035x_jack_unmask(j, true);
++		regmap_clear_bits(j->regmap, COD3035X_3E_OVP_2, OVP_APON_MASK);
++		regmap_write(j->regmap, COD3035X_93_CTR_DLY6, 0x00);
++		regmap_write(j->regmap, COD3035X_A6_IMP_CNT11, 0x42);
++		/* at once: whatever plays must not go on over the speaker */
++		mod_delayed_work(system_wq, &j->type_work, 0);
++	} else if ((pend[0] & IRQ1_BTN_DET_R) || (pend[1] & IRQ2_BTN_DET_F)) {
++		mod_delayed_work(system_wq, &j->button_work,
++				 msecs_to_jiffies(DEBOUNCE_MS));
++	}
++
++	mutex_unlock(&j->lock);
++	return IRQ_HANDLED;
++}
++
++/*
++ * Let the codec raise the PMIC's interrupt line. The PMIC's own interrupts
++ * stay masked unless its driver has an interrupt as well: nobody would clear
++ * them and the line would stay active.
++ */
++static int cod3035x_jack_route_irq(struct cod3035x_jack *j)
++{
++	struct device_node *pmic;
++	u8 reg = S2MPU08_TOP_INTSRC_MASK, buf[2] = { S2MPU08_TOP_INTSRC_MASK };
++	struct i2c_msg rd[] = {
++		{ .addr = S2MPU08_SPEEDY_TOP, .len = 1, .buf = &reg },
++		{ .addr = S2MPU08_SPEEDY_TOP, .flags = I2C_M_RD, .len = 1, .buf = &buf[1] },
++	};
++	struct i2c_msg wr = { .addr = S2MPU08_SPEEDY_TOP, .len = 2, .buf = buf };
++
++	if (i2c_transfer(j->i2c->adapter, rd, ARRAY_SIZE(rd)) != ARRAY_SIZE(rd))
++		return -EIO;
++
++	pmic = of_find_compatible_node(NULL, NULL, "samsung,s2mpu08-pmic");
++	if (!of_property_present(pmic, "interrupts") &&
++	    !of_property_present(pmic, "interrupts-extended"))
++		buf[1] |= S2MPU08_INTSRC_PMIC;
++	of_node_put(pmic);
++	buf[1] &= ~S2MPU08_INTSRC_CODEC;
++
++	return i2c_transfer(j->i2c->adapter, &wr, 1) == 1 ? 0 : -EIO;
++}
++
++static void cod3035x_jack_stop(struct cod3035x_jack *j)
++{
++	free_irq(j->irq, j);
++	cancel_delayed_work_sync(&j->gdet_work);
++	cancel_delayed_work_sync(&j->type_work);
++	/* these two may queue each other once more */
++	cancel_delayed_work_sync(&j->gdet_work);
++	cancel_delayed_work_sync(&j->button_work);
++}
++
++/* snd_soc_component_set_jack(): the card is ready for events */
++int cod3035x_set_jack(struct snd_soc_component *component,
++		      struct snd_soc_jack *jack, void *data)
++{
++	struct cod3035x_priv *cod3035x = snd_soc_component_get_drvdata(component);
++	struct cod3035x_jack *j = cod3035x->jack;
++	int ret;
++
++	if (!j)
++		return -EOPNOTSUPP;
++
++	if (!jack) {
++		if (j->jack)
++			cod3035x_jack_stop(j);
++		j->jack = NULL;
++		return 0;
++	}
++	if (j->jack)
++		return -EBUSY;
++
++	ret = cod3035x_jack_route_irq(j);
++	if (ret) {
++		dev_err(j->dev, "cannot route the jack interrupt: %d\n", ret);
++		return ret;
++	}
++	j->jack = jack;
++	/* shared: the line is the PMIC's */
++	ret = request_threaded_irq(j->irq, NULL, cod3035x_jack_irq,
++				   IRQF_ONESHOT | IRQF_SHARED, "cod3035x-jack", j);
++	if (ret) {
++		dev_err(j->dev, "cannot request the jack interrupt: %d\n", ret);
++		j->jack = NULL;
++		return ret;
++	}
++	/* a plug that was in before has raised its event already */
++	mod_delayed_work(system_wq, &j->gdet_work, 0);
++	return 0;
++}
++
++int cod3035x_jack_init(struct cod3035x_priv *cod3035x, struct i2c_client *i2c)
++{
++	struct device *dev = &i2c->dev;
++	struct cod3035x_jack *j;
++	int ret;
++
++	if (i2c->irq <= 0) {
++		dev_info(dev, "no interrupt: no headset detection\n");
++		return 0;
++	}
++
++	j = devm_kzalloc(dev, sizeof(*j), GFP_KERNEL);
++	if (!j)
++		return -ENOMEM;
++	j->dev = dev;
++	j->i2c = i2c;
++	j->irq = i2c->irq;
++	j->regmap = cod3035x->regmap;
++	ret = devm_mutex_init(dev, &j->lock);
++	if (ret)
++		return ret;
++	INIT_DELAYED_WORK(&j->gdet_work, cod3035x_jack_gdet_work);
++	INIT_DELAYED_WORK(&j->type_work, cod3035x_jack_type_work);
++	INIT_DELAYED_WORK(&j->button_work, cod3035x_jack_button_work);
++
++	ret = device_property_read_u32(dev, "samsung,mic-adc-min", &j->mic_from) ?:
++	      device_property_read_u32_array(dev, "samsung,button-adc-max",
++					     j->buttons, NUM_BUTTONS);
++	if (ret)
++		return dev_err_probe(dev, ret, "no headset ADC limits\n");
++
++	j->ear = devm_iio_channel_get(dev, "ear");
++	if (IS_ERR(j->ear))
++		return dev_err_probe(dev, PTR_ERR(j->ear), "ADC channel ear\n");
++	j->gdet = devm_iio_channel_get(dev, "gdet");
++	if (IS_ERR(j->gdet))
++		return dev_err_probe(dev, PTR_ERR(j->gdet), "ADC channel gdet\n");
++
++	cod3035x->jack = j;
++	return 0;
++}
+--- a/sound/soc/codecs/cod3035x.c
++++ b/sound/soc/codecs/cod3035x.c
+@@ -6,7 +6,7 @@
+  * The digital block is SPEEDY device 3, the analog block device 7; both are
+  * I2C clients on the SPEEDY bus driver. Microphones, headphone and earpiece
+  * paths are ported from the Samsung 4.4 driver; jack, button and water
+- * detection (PMIC interrupt, GPADC) are not.
++ * detection are in cod3035x-jack.c.
+  *
+  * Copyright (c) 2014 Samsung Electronics Co. Ltd.
+  */
+@@ -3293,6 +3293,7 @@
+ static const struct snd_soc_component_driver soc_component_dev_cod3035x = {
+ 	.probe			= cod3035x_component_probe,
+ 	.remove			= cod3035x_component_remove,
++	.set_jack		= cod3035x_set_jack,
+ 	.controls		= cod3035x_snd_controls,
+ 	.num_controls		= ARRAY_SIZE(cod3035x_snd_controls),
+ 	.dapm_widgets		= cod3035x_dapm_widgets,
+@@ -3424,6 +3425,10 @@
+ 
+ 	i2c_set_clientdata(i2c, cod3035x);
+ 
++	ret = cod3035x_jack_init(cod3035x, i2c);
++	if (ret)
++		return ret;
++
+ 	return devm_snd_soc_register_component(dev, &soc_component_dev_cod3035x,
+ 			cod3035x_dai, ARRAY_SIZE(cod3035x_dai));
+ }
+--- a/sound/soc/codecs/cod3035x.h
++++ b/sound/soc/codecs/cod3035x.h
+@@ -64,8 +64,16 @@
+ 	unsigned int rcv_drv_current;
+ 	unsigned int model_feature_flag;
+ 	bool uhqa_rec_mode;
++	struct cod3035x_jack *jack;
+ };
+ 
++/* cod3035x-jack.c */
++struct i2c_client;
++struct snd_soc_jack;
++int cod3035x_jack_init(struct cod3035x_priv *cod3035x, struct i2c_client *i2c);
++int cod3035x_set_jack(struct snd_soc_component *component,
++		      struct snd_soc_jack *jack, void *data);
++
+ #define MASK(width, shift)	(((0x1 << (width)) - 1) << shift)
+ 
+ 
