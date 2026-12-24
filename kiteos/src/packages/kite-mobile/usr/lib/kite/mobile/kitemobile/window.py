@@ -23,7 +23,7 @@ from .widgets import BigButton, Fab, IconButton, Label, Snackbar, TabPill, icon_
 
 add_class = kiteui.add_class
 BAR = 64                        # a page's title row, under the status bar
-PILL = 56                       # the tab pill
+PILL = 58                       # the tab pill with its line
 PILL_GAP = 10                   # between the pill and the gesture bar
 
 

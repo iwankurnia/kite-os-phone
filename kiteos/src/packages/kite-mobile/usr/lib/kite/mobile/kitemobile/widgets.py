@@ -129,6 +129,8 @@ class _Slide(Gtk.Container):
         if offset != self.offset:
             self.offset = offset
             self.back.set_child_visible(offset != 0)
+            ctx = self.front.get_style_context()
+            (ctx.add_class if offset else ctx.remove_class)("km-moving")
             self.queue_allocate()
 
     def do_size_allocate(self, allocation):
@@ -143,9 +145,23 @@ class _Slide(Gtk.Container):
             self.front.size_allocate(rect)
         self.queue_draw()
 
+    def _outline(self, cr, width, height, radius=11):
+        """The row's part of its card: round where the card is."""
+        row = self.get_parent()
+        rows = [r for r in row.get_parent().get_children() if r.get_visible()] if isinstance(row, Gtk.ListBoxRow) and \
+            row.get_parent() is not None else [row]
+        top = radius if row is rows[0] else 0
+        foot = radius if row is rows[-1] else 0
+        cr.new_sub_path()
+        cr.arc(top, top, top, 3.1416, 4.7124)
+        cr.arc(width - top, top, top, 4.7124, 6.2832)
+        cr.arc(width - foot, height - foot, foot, 0, 1.5708)
+        cr.arc(foot, height - foot, foot, 1.5708, 3.1416)
+        cr.close_path()
+
     def do_draw(self, cr):
         cr.save()
-        cr.rectangle(0, 0, self.get_allocated_width(), self.get_allocated_height())
+        self._outline(cr, self.get_allocated_width(), self.get_allocated_height())
         cr.clip()
         if self.offset and self.back is not None:
             self.propagate_draw(self.back, cr)

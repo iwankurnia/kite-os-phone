@@ -64,7 +64,8 @@ def look(tree, picture, scale, size, variant, allow):
             if w.get("text") and w.get("words"):
                 text(w, i, widgets, window, normal, findings, notes)
                 # only what is on top can be judged by the picture
-                if window is top and (not layers or w["layer"] in layers or any(w["layer"].startswith(n) for n in layers)):
+                if window is top and (not layers or w["layer"] in layers or any(w["layer"].startswith(n) for n in layers)) \
+                        and not covered(w, widgets):
                     colours(w, (ox, oy), image, scale, size, findings, notes)
         overlaps(widgets, findings)
         neighbours(widgets, findings)
@@ -163,6 +164,18 @@ def neighbours(widgets, findings):
             bx, by = b["at"][0] + b["touch"][0] / 2, b["at"][1] + b["touch"][1] / 2
             if abs(ax - bx) < 47.5 and abs(ay - by) < 47.5:
                 findings.append("%s and %s are too close" % (say(a), say(b)))
+
+
+def covered(w, widgets):
+    """Something that lies over the page hides a part of W."""
+    ax, ay, aw, ah = w["shown"]
+    for over in widgets:
+        if over["layer"] != w["layer"] and any(c in over["classes"] for c in ("km-snack", "km-tabs", "km-fab", "km-foot", "km-head")) \
+                and not w["layer"].startswith(over["layer"] + "/"):
+            bx, by, bw, bh = over["shown"]
+            if min(ax + aw, bx + bw) - max(ax, bx) > 0 and min(ay + ah, by + bh) - max(ay, by) > 0:
+                return True
+    return False
 
 
 def colours(w, origin, image, scale, size, findings, notes):

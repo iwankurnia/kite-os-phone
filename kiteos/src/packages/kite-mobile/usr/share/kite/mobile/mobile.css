@@ -74,7 +74,7 @@
 .km-window row.km-chosen .km-row-title { color: @km_accent_words; font-weight: 600; }
 button.km-row-more { margin: -8px -14px -8px -4px; }
 
-.km-swipe-front { background-color: @kite_surface; }
+.km-swipe-front.km-moving { background-color: @kite_surface; }
 .km-swipe-back { background-color: @kite_accent; color: @kite_on_accent; }
 .km-swipe-back.km-danger { background-color: @kite_danger; color: #ffffff; }
 .km-window .km-swipe-words { font-weight: 600; font-size: 10.5pt; }
@@ -190,8 +190,16 @@ button.km-chip:checked { background-color: @kite_accent; color: @kite_on_accent;
     min-height: 46px; padding: 0 14px; border-radius: 24px;
     border: 1px solid @kite_line; background-color: @kite_surface;
 }
-.km-window entry.km-search:focus { background-image: none; border-color: @kite_accent; box-shadow: inset 0 0 0 1px @kite_accent; }
 .km-window entry.km-field { min-height: 54px; padding: 0 14px; border-radius: 10px; }
+/* the whole outline takes the colour: with round corners this large the laptop's
+ * coloured bottom edge would stop short of them */
+.km-window entry:focus, .km-window .kite-field-lines.kite-has-focus {
+    background-image: none; border: 1px solid @kite_accent; box-shadow: inset 0 0 0 1px @kite_accent;
+}
+.km-window entry.error, .km-window entry.error:focus {
+    background-image: none; border: 1px solid @kite_danger_text; box-shadow: inset 0 0 0 1px @kite_danger_text;
+}
+.km-window entry undershoot { background: none; box-shadow: none; }
 .km-window .km-field-name { font-size: 9.75pt; font-weight: 600; margin: 0 6px; }
 .km-window .km-problem { font-size: 9.75pt; margin: 0 6px; color: @kite_danger_text; }
 .km-window .kite-field-lines { border-radius: 10px; }
