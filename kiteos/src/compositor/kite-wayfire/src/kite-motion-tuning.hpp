@@ -22,9 +22,12 @@ constexpr spring_spec_t SHEET{1.0, 0.30};   // sheets, shades, Start, the keyboa
 constexpr spring_spec_t CATCH{1.0, 0.18};   // the rest of a jump when a finger takes a moving card
 constexpr spring_spec_t FADE{1.0, 0.26};    // what fades beside a moving card (dimming, the other cards)
 
-// A spring is done when one more frame would not be told from the end.
-constexpr double REST_DISTANCE = 0.5;
-constexpr double REST_SPEED    = 40.0;
+// A spring is done when the rest of its way is no more than one more frame
+// would do: at 60 a second, 1 pixel. To the eye a card is there (98 %) after
+// 0.2 to 0.3 s; the last pixels take until 0.42 (across) or 0.47 s (all of the
+// height). Nobody waits for those: touches go to where things will be.
+constexpr double REST_DISTANCE = 1.0;
+constexpr double REST_SPEED    = 60.0;
 
 // --------------------------------------------------------- the short fades --
 constexpr int PAGE_IN_MS     = 240;

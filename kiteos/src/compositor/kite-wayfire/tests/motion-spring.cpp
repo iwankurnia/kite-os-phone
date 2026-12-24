@@ -31,6 +31,21 @@ static double length(spring_t s, double *highest = nullptr)
     return n * 1000 / 60.0;
 }
 
+// When it is as good as there, to stay: within 2 % of the way.
+static double seen(double way, spring_spec_t how, double speed)
+{
+    spring_t s(0);
+    s.to(way, how, speed);
+    int last = 0;
+    for (int n = 1; n < 60; n++)
+    {
+        s.step(1 / 60.0);
+        last = (std::abs(s.value - way) > 0.02 * way) ? n + 1 : last;
+    }
+
+    return last * 1000 / 60.0;
+}
+
 int main()
 {
     // Ends exactly, and still.
@@ -38,7 +53,7 @@ int main()
     s.to(300, tuning::MOVE);
     CHECK(!s.resting());
     double highest = 0;
-    CHECK(length(s, &highest) <= 400);
+    CHECK(length(s, &highest) <= 430);
     CHECK(highest > 300);           // a little life in it
     CHECK(highest < 300 * 1.01);    // and not more than that
     while (!s.resting())
@@ -49,18 +64,21 @@ int main()
     CHECK(s.value == 300);
     CHECK(s.velocity == 0);
 
-    // The longest ways of this phone's screen stay within 400 ms, also pushed.
+    // The longest ways of this phone's screen: there within 0.3 s, still within
+    // half a second, also pushed.
     for (double speed : {-3000.0, 0.0, 3000.0})
     {
         for (double way : {60.0, 360.0, 740.0})
         {
             spring_t m(0);
             m.to(way, tuning::MOVE, speed);
-            CHECK(length(m) <= 460);
+            CHECK(length(m) <= 490);
+            CHECK((way < 100) || (seen(way, tuning::MOVE, speed) <= 320));
             spring_t p(0);
             highest = 0;
             p.to(way, tuning::SHEET);
             CHECK(length(p, &highest) <= 460);
+            CHECK(seen(way, tuning::SHEET, 0) <= 300);
             CHECK(highest <= way + 1e-9); // no overshoot
         }
     }

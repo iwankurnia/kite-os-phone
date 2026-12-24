@@ -222,7 +222,7 @@ class motion_protocol_t
         return one;
     }
 
-    static void bind(wl_client *client, void *data, uint32_t version, uint32_t id)
+    static void bind(wl_client *client, void*, uint32_t version, uint32_t id)
     {
         auto r = wl_resource_create(client, &kite_motion_manager_v1_interface, version, id);
         if (!r)
