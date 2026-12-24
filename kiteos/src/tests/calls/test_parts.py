@@ -252,7 +252,7 @@ def test_two_programs_at_once(book):
     assert len(book.threads()) == 20 == len(other.threads())
 
 
-def test_fifty_thousand_texts(tmp_path):
+def test_fifty_thousand_texts(tmp_path, capsys):
     """Sizes a phone has after years: every question a screen asks stays far under a frame here, and uses an index."""
     book = store.Store(str(tmp_path / "phone.db"))
     with book:
@@ -267,7 +267,8 @@ def test_fifty_thousand_texts(tmp_path):
         began = time.perf_counter()
         ask()
         took = time.perf_counter() - began
-        print("%s: %.1f ms" % (name, took * 1000))
+        with capsys.disabled():
+            print("50,000 texts, %s: %.1f ms" % (name, took * 1000))
         assert took < 0.1, name
     for sql in ("SELECT * FROM texts WHERE thread = 7 AND deleted IS NULL AND (time < 9 OR (time = 9 AND id < 9)) ORDER BY time DESC, id DESC LIMIT 5",
                 "SELECT count(*) FROM texts WHERE thread = 7 AND read = 0 AND deleted IS NULL"):

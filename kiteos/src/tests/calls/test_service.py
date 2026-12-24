@@ -890,7 +890,7 @@ def test_a_second_service_steps_back(rig):
     assert len(rig.get("Calls")) == 1
 
 
-def test_idle_costs_nothing(rig):
+def test_idle_costs_nothing(rig, capsys):
     """No wake-up while nothing happens (the threads of GLib and the timer of the start left out)."""
     rig.spin(6)
     def switches():
@@ -899,5 +899,5 @@ def test_idle_costs_nothing(rig):
     before = switches()
     time.sleep(5)
     assert switches() - before <= 2
-    with open("/proc/%d/status" % rig.service.pid) as f:
-        print([line.strip() for line in f if "VmRSS" in line])
+    with open("/proc/%d/smaps_rollup" % rig.service.pid) as f, capsys.disabled():
+        print("\nthe service at rest:", ", ".join(" ".join(line.split()) for line in f if line.startswith(("Rss", "Pss:", "Private_Dirty"))))
