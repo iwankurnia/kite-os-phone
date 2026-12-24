@@ -10,6 +10,8 @@ import socket
 import struct
 import subprocess
 
+from gi.repository import GLib
+
 RUNTIME = "XDG_RUNTIME_DIR"
 
 
@@ -60,6 +62,60 @@ def call(method, **data):
     except (OSError, ValueError):
         return None
     return None if isinstance(found, dict) and found.get("error") else found
+
+
+class Watch:
+    """The events of a plug-in of the compositor: TOLD(event) on the main loop."""
+
+    def __init__(self, method, told):
+        self.told, self.source, self.socket, self.buffer = told, 0, None, b""
+        path = socket_path()
+        if path is None:
+            return
+        message = json.dumps({"method": method, "data": {}}).encode()
+        try:
+            self.socket = socket.socket(socket.AF_UNIX)
+            self.socket.settimeout(1)
+            self.socket.connect(path)
+            self.socket.sendall(struct.pack("<I", len(message)) + message)
+            self.socket.setblocking(False)
+        except OSError:
+            self.close()
+            return
+        self.source = GLib.io_add_watch(self.socket.fileno(), GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP, self._read)
+
+    def _read(self, *_):
+        try:
+            part = self.socket.recv(65536)
+        except BlockingIOError:
+            return True
+        except OSError:
+            part = b""
+        if not part:
+            self.source = 0
+            self.close()
+            return False
+        self.buffer += part
+        while len(self.buffer) >= 4:
+            size = 4 + struct.unpack("<I", self.buffer[:4])[0]
+            if len(self.buffer) < size:
+                break
+            message, self.buffer = self.buffer[4:size], self.buffer[size:]
+            try:
+                event = json.loads(message)
+            except ValueError:
+                continue
+            if isinstance(event, dict):
+                self.told(event)
+        return True
+
+    def close(self):
+        if self.source:
+            GLib.source_remove(self.source)
+            self.source = 0
+        if self.socket is not None:
+            self.socket.close()
+            self.socket = None
 
 
 class Screen:

@@ -286,7 +286,7 @@ class Ringer:
             return
         Buzz(self.bus, "message-new-sms", once=True)
         if mode == "ring" and settings["text_sound"] and not self.sounding:
-            self.once = Player(os.path.join(SOUNDS, "text.wav"), "event", settings["text_volume"] / 100.0, loop=False)
+            self.once = Player(os.path.join(SOUNDS, "text.wav"), "event", 0.8, loop=False)
 
     # -- music waits
     def _players(self, done):

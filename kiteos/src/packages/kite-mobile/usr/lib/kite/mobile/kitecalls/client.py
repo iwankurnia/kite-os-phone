@@ -11,7 +11,7 @@ from gi.repository import Gio, GLib
 
 from . import conf, contacts, numbers, store as stores
 
-NAME, PATH = "org.kiteos.Calls1", "/org/kiteos/Calls1"
+NAME, PATH = "org.kiteos.Phone1", "/org/kiteos/Phone1"
 PEOPLE, PEOPLE_PATH = "org.kiteos.Contacts1", "/org/kiteos/Contacts1"
 PROPERTIES = "org.freedesktop.DBus.Properties"
 DEFAULTS = {"Calls": [], "Audio": {"route": "earpiece", "routes": ["earpiece", "speaker"], "muted": False, "volume": 70, "bluetooth": ""},
@@ -117,6 +117,8 @@ class Client:
                       Gio.DBusCallFlags.NONE, timeout, None, finished)
 
     def set(self, setting, value):
+        if setting == "ring_mode":
+            self.RingMode = value
         kinds = {bool: "b", int: "x", str: "s", list: "as"}
         self.Settings = dict(self.Settings, **{setting: value})
         self.do("Set", "(sv)", setting, GLib.Variant(kinds[type(value)], value))

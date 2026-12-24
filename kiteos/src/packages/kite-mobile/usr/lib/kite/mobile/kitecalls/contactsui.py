@@ -29,6 +29,8 @@ class ContactsApp(ui.Window):
         elif ui.option(arguments, "--tab"):
             self.show_tab(ui.option(arguments, "--tab"))
         for word in arguments:
+            if word.startswith("kite-contact:"):
+                open_person(self, word[13:])
             path = urllib.parse.unquote(word[7:]) if word.startswith("file://") else word
             if path.lower().endswith((".vcf", ".vcard")):
                 GLib.idle_add(lambda p=path: take_in(self, p) and False)

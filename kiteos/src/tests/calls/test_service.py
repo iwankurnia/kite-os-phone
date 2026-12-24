@@ -385,7 +385,7 @@ def test_the_service_dies_in_a_call(rig):
     rig.wait(lambda: "set-card-profile alsa_card.a8 Voice Call" in rig.sound(), "the profile")
     rig.service.send_signal(signal.SIGKILL)
     rig.service.wait()
-    rig.wait(lambda: not rig.owned("session", "org.kiteos.Calls1"), "gone")
+    rig.wait(lambda: not rig.owned("session", "org.kiteos.Phone1"), "gone")
     rig.start_service()
     again = rig.wait(lambda: rig.talk(state="active"), "the same call")
     assert again["id"] == t["id"] and again["answered"] == rig.talk()["answered"]
@@ -487,7 +487,7 @@ def test_a_text_the_modem_does_not_forget_comes_once(rig):
     for _ in range(2):
         rig.service.send_signal(signal.SIGKILL)
         rig.service.wait()
-        rig.wait(lambda: not rig.owned("session", "org.kiteos.Calls1"), "gone")
+        rig.wait(lambda: not rig.owned("session", "org.kiteos.Phone1"), "gone")
         rig.start_service()
         rig.spin(0.4)
     assert len(book(rig).texts(1)) == 1
@@ -513,12 +513,12 @@ def test_no_room(rig):
     rig.wait(lambda: rig.get("Unseen")["missed"] == 1, "a call in the log")
     rig.service.terminate()
     rig.service.wait()
-    rig.wait(lambda: not rig.owned("session", "org.kiteos.Calls1"), "gone")
+    rig.wait(lambda: not rig.owned("session", "org.kiteos.Phone1"), "gone")
     # no file may grow past what the log needs: SQLite gets EFBIG as it would ENOSPC
     limit = os.path.getsize(folder + "/phone.db") // 512 + 8
     service = rig.service.args
     rig.service = rig.start(["bash", "-c", "ulimit -f %d; trap '' XFSZ; exec python3 %s" % (limit, service[1])])
-    rig.wait(lambda: rig.owned("session", "org.kiteos.Calls1"), "the service")
+    rig.wait(lambda: rig.owned("session", "org.kiteos.Phone1"), "the service")
     for i in range(40):
         rig.world("text", text="secret %d " % i + "x" * 900)
     rig.wait(lambda: rig.world("kept") and [n for n in rig.notes() if n["title"] == "No room for new texts"], "it says so", 20)
@@ -527,7 +527,7 @@ def test_no_room(rig):
     rig.spin(0.5)
     rig.service.kill()
     rig.service.wait()
-    rig.wait(lambda: not rig.owned("session", "org.kiteos.Calls1"), "gone")
+    rig.wait(lambda: not rig.owned("session", "org.kiteos.Phone1"), "gone")
     rig.start_service()                                                 # there is room again
     rig.wait(lambda: rig.world("kept") == [], "all taken over")
     found = sorted(int(t["text"].split()[1]) for t in book(rig).texts(1, 100))
@@ -655,7 +655,7 @@ def test_alarm(rig):
                                                  "snooze": GLib.Variant("i", 10)})
     assert rig.get("Alarm")["title"] == "Work"
     answers = []
-    rig.buses["session"].signal_subscribe("org.kiteos.Calls1", "org.kiteos.Calls1", "AlarmAnswered", None, None, 0,
+    rig.buses["session"].signal_subscribe("org.kiteos.Phone1", "org.kiteos.Phone1", "AlarmAnswered", None, None, 0,
                                           lambda *a: answers.append(a[5].unpack()))
     assert rig.calls("Key", "(s)", "volume-up") == (True,)
     rig.wait(lambda: answers == [(number, "snooze")], "snoozed by the key")

@@ -107,7 +107,7 @@ def call_row(window, row, count, times=True):
         words.append({"missed": "Missed", "blocked": "Blocked", "declined": "Declined", "failed": "Not connected",
                       "noanswer": "No answer"}.get(row["result"], ""))
     if not person and row["number"] and ui.numbers.country(row["key"]) and not row["key"].startswith(
-            ui.numbers.canonical("0", phone.region)[:1] + ui.numbers.COUNTRIES.get(phone.region, ("62",))[0]):
+            "+" + ui.numbers.COUNTRIES.get(phone.region, ("62",))[0]):
         words.insert(0, ui.numbers.country(row["key"]))
     mark = MARKS.get(row["result"]) or ("call-incoming-symbolic" if row["incoming"] else "call-outgoing-symbolic")
     ids = row["ids"] if "ids" in row.keys() else [row["id"]]
@@ -337,7 +337,7 @@ class SettingsPage(km.Page):
         self.clear()
         s, put = self.phone.Settings, self.phone.set
         ringing = s.get("ring_mode") == "ring"
-        volume = km.SliderRow("Loudness", s.get("ring_volume", 80), 0, 100, 5, icon="audio-volume-high-symbolic")
+        volume = km.SliderRow("Loudness", s.get("ring_volume", 60), 0, 100, 5, icon="audio-volume-high-symbolic")
         self.timer = 0
 
         def loud(slider):

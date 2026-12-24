@@ -1,4 +1,4 @@
-"""The resident part of the phone's own functions: org.kiteos.Calls1 (calls, texts,
+"""The resident part of the phone's own functions: org.kiteos.Phone1 (calls, texts,
 what rings) and org.kiteos.Contacts1, on the session bus. No GTK, no window: the
 screens are started when there is something to show (kite-call-screen) or are the
 shell's and the lock screen's (docs/MOBILE-CALLS.md, "Whoever shows calls").
@@ -18,7 +18,7 @@ from gi.repository import Gio, GLib
 
 from . import conf, contacts, emergency, mm, notes, numbers, screen, sensors, sound, store, texts
 
-NAME, PATH = "org.kiteos.Calls1", "/org/kiteos/Calls1"
+NAME, PATH = "org.kiteos.Phone1", "/org/kiteos/Phone1"
 PEOPLE, PEOPLE_PATH = "org.kiteos.Contacts1", "/org/kiteos/Contacts1"
 ERROR = NAME + ".Error."
 UNIT = "kite-call-screen.service"
@@ -35,7 +35,7 @@ AGAIN_WITHIN = 180              # s: a second call of the same person within thi
 
 XML = """
 <node>
- <interface name="org.kiteos.Calls1">
+ <interface name="org.kiteos.Phone1">
   <method name="Dial"><arg type="s" name="number" direction="in"/><arg type="a{sv}" name="options" direction="in"/>
    <arg type="u" name="call" direction="out"/></method>
   <method name="Answer"><arg type="u" name="call" direction="in"/><arg type="s" name="how" direction="in"/></method>
@@ -234,6 +234,7 @@ class Phone:
         self.sending, self.send_timer, self.tries = 0, 0, {}
         self.parts, self.full, self.room_timer = {}, False, 0
         self.near, self.near_ignored, self.dark = False, False, False
+        self.key_watch = None
         self.code_done = None
         self.reminder_timer, self.wake = 0, None
         self.follow_names = {}
@@ -250,6 +251,12 @@ class Phone:
                               for p, i in ((PATH, NODE.interfaces[0]), (PEOPLE_PATH, NODE.interfaces[1]))]
         self.modem = mm.Modem(system, self)
         self.follow_flight()
+        self.monitors = []
+        self.settings_timer = 0
+        for name in ("shell.ini", "sound-levels.json"):
+            watch = Gio.File.new_for_path(os.path.join(conf.folder(), name)).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+            watch.connect("changed", self.files_changed)
+            self.monitors.append(watch)
         if self.store.broken:
             log("the file of calls and texts could not be read: put aside, a new one begun")
         if self.store.temporary:
@@ -383,6 +390,14 @@ class Phone:
             self.region_changed()
         self.send_next()
 
+    def files_changed(self, *_):
+        if not self.settings_timer:
+            def read():
+                self.settings_timer = 0
+                self.read_settings()
+                return False
+            self.settings_timer = GLib.timeout_add(100, read)
+
     def region_changed(self):
         region = conf.region(self.settings)
         self.store.region = region
@@ -397,7 +412,7 @@ class Phone:
             self.missed(self.store.call(row))
         if not self.audio.on:
             self.worker.run(self.audio.restore)
-        if not self.ringer.sounding:
+        if not self.ringer.sounding and not self.alarm:
             self.worker.run(self.ringer.loud.restore)
         self.tell("Unseen")
         self.emit("LogChanged")
@@ -533,6 +548,7 @@ class Phone:
         if not live:
             self.ringer.resume_music()
             self.near_ignored = False
+        self.power_key(bool(live))
         self.sensors.want(proximity=bool(live), lie=ringing is not None and self.settings["flip_silences"])
         self.settle_holds(live, ringing)
         self.settle_near()
@@ -595,6 +611,16 @@ class Phone:
             (self.screen.off if dark else self.screen.on)()
         self.tell("Near")
 
+    def power_key(self, watch):
+        """During a call the power key is heard from the compositor itself: that it gives
+        light must not depend on the shell being well."""
+        if watch and self.key_watch is None:
+            self.key_watch = screen.Watch("kite-power-key/watch", lambda event: event.get("event") == "kite-power-key/press" and
+                                          (self.near or self.dark) and self.do_Key(None, None, "power"))
+        elif not watch and self.key_watch is not None:
+            self.key_watch.close()
+            self.key_watch = None
+
     def face_down(self):
         if self.ringer.sounding:
             self.do_Silence()
@@ -609,7 +635,14 @@ class Phone:
     def do_Key(self, _sender, _call, key):
         """A key of the phone, before anything else gets it. True: used up."""
         used = False
-        if self.ringer.sounding and key in ("volume-up", "volume-down", "volume-mute", "power"):
+        if key == "power" and self.near and not self.near_ignored:
+            # a sensor may be dirty, or have died with "near" as its last word (docs/SENSORS.md):
+            # this key always gives light and touches back
+            self.near_ignored = True
+            used = self.dark or self.ringer.sounding
+            self.do_Silence()
+            self.settle_near()
+        elif self.ringer.sounding and key in ("volume-up", "volume-down", "volume-mute", "power"):
             self.do_Silence()
             used = True
         elif self.alarm and key.startswith("volume"):
@@ -618,10 +651,6 @@ class Phone:
                 used = True
         elif self.audio.on and key in ("volume-up", "volume-down"):
             self.do_Volume(None, None, min(100, max(0, self.audio.volume + (10 if key == "volume-up" else -10))))
-            used = True
-        elif self.dark and key == "power":              # a dirty sensor must not lock anybody out
-            self.near_ignored = True
-            self.settle_near()
             used = True
         if self.dark:
             self.screen.off()                           # the key has woken the screen: dark again
@@ -769,7 +798,7 @@ class Phone:
     def do_Volume(self, _sender, _call, percent):
         self.audio.set_volume(percent)
         self.settings["call_volume"] = self.audio.volume
-        conf.save(self.settings)
+        conf.set_level("call", self.audio.volume)
         self.tell("Audio")
 
     def missed(self, row):
@@ -1208,14 +1237,27 @@ class Phone:
 
     # ---------------------------------------------------------- settings --
     def do_Set(self, _sender, _call, setting, value):
-        if setting not in conf.DEFAULTS or type(value) is not type(conf.DEFAULTS[setting]):
+        level = setting[:-7] if setting.endswith("_volume") else ""
+        if setting == "ring_mode" and value in conf.MODES:
+            conf.set_ring_mode(value)
+        elif level in conf.LEVELS and type(value) is int:
+            conf.set_level(level, min(100, max(0, value)))
+        elif setting in conf.DEFAULTS and type(value) is type(conf.DEFAULTS[setting]):
+            self.settings[setting] = value
+            conf.save(self.settings)
+        else:
             raise Refused("Setting", "There is no such setting.")
-        self.settings[setting] = value
-        conf.save(self.settings)
-        self.settings = conf.load()
+        self.read_settings(setting)
+
+    def read_settings(self, setting=""):
+        """Ours, or the volume panel's: something in the files has changed."""
+        before, self.settings = self.settings, conf.load()
+        if self.settings["call_volume"] != self.audio.volume and self.audio.on:
+            self.audio.set_volume(self.settings["call_volume"])
+            self.tell("Audio")
         if setting == "region":
             self.region_changed()
-        if setting == "ring_mode" and self.ringer.sounding:
+        if self.settings["ring_mode"] != before["ring_mode"] and self.ringer.sounding:
             self.ringer.stop()
             self.refresh()
         self.tell("Settings", "RingMode")

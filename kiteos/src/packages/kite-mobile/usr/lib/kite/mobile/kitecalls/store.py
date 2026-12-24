@@ -1,6 +1,6 @@
 """Calls and texts, in one SQLite file only the owner can read
 (~/.local/share/kite/phone/phone.db). The service and the screens open it side by
-side (WAL); whoever changes something says so over org.kiteos.Calls1.
+side (WAL); whoever changes something says so over org.kiteos.Phone1.
 
 A text is written and synced to the flash before the modem is told to forget it.
 What is deleted can be undone for a while: it is marked first, and wiped (secure

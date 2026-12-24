@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""The phone's calls, texts and ringing: org.kiteos.Calls1. systemd runs it for the
+"""The phone's calls, texts and ringing: org.kiteos.Phone1. systemd runs it for the
 owner of the phone (kite-calls.service); docs/MOBILE-CALLS.md."""
 import os
 import sys

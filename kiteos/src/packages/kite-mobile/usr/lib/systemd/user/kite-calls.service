@@ -9,7 +9,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=dbus
-BusName=org.kiteos.Calls1
+BusName=org.kiteos.Phone1
 ExecStart=/usr/lib/kite/mobile/kite-callsd
 Restart=always
 RestartSec=200ms

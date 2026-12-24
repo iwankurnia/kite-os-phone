@@ -745,14 +745,14 @@ class CallScreen(km.PhoneWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Call")
         self.leaving = 0
-        self.over = CallOverlay(self.shown)
+        self.over = CallOverlay(self.come)
         self.over.quiet_back = True
         # what rings is answered, not swept away; a call that goes on may be left
         self.over.on_back = lambda: bool(ui.client.get().Alarm) or any(c["ringing"] for c in ui.client.get().Calls)
         self.push(self.over)
         ui.client.get().follow(lambda what: what == "show" and self.present(), self)
 
-    def shown(self, yes):
+    def come(self, yes):
         if yes:
             if self.leaving:
                 GLib.source_remove(self.leaving)
@@ -772,7 +772,7 @@ class Program(km.Application):
             self.window = CallScreen(self)
             self.window.connect("destroy", lambda *_: setattr(self, "window", None))
             if not self.window.over.is_shown:
-                self.window.shown(False)
+                self.window.come(False)
 
 
 def main(argv):

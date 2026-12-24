@@ -66,7 +66,7 @@ class Rig:
 
     def start_service(self, **env):
         self.service = self.start([sys.executable, SERVICE], **env)
-        self.wait(lambda: self.owned("session", "org.kiteos.Calls1"), "the service")
+        self.wait(lambda: self.owned("session", "org.kiteos.Phone1"), "the service")
         return self.service
 
     @staticmethod
@@ -125,14 +125,14 @@ class Rig:
         return list(out.values())
 
     # -- the service
-    def calls(self, method, signature=None, *args, name="org.kiteos.Calls1", path="/org/kiteos/Calls1", timeout=8000):
+    def calls(self, method, signature=None, *args, name="org.kiteos.Phone1", path="/org/kiteos/Phone1", timeout=8000):
         answer = self.buses["session"].call_sync(name, path, name, method, GLib.Variant(signature, args) if signature else None, None, 0,
                                                  timeout, None)
         return answer.unpack() if answer is not None else None
 
     def get(self, name):
-        return self.buses["session"].call_sync("org.kiteos.Calls1", "/org/kiteos/Calls1", "org.freedesktop.DBus.Properties", "Get",
-                                               GLib.Variant("(ss)", ("org.kiteos.Calls1", name)), None, 0, 5000, None).unpack()[0]
+        return self.buses["session"].call_sync("org.kiteos.Phone1", "/org/kiteos/Phone1", "org.freedesktop.DBus.Properties", "Get",
+                                               GLib.Variant("(ss)", ("org.kiteos.Phone1", name)), None, 0, 5000, None).unpack()[0]
 
     def talk(self, **like):
         return next((t for t in self.get("Calls") if all(t.get(k) == v for k, v in like.items())), None)
