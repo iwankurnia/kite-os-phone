@@ -103,6 +103,8 @@ again. Nothing below writes to EFS, and step 6 makes a copy.
 
 ## 6. Back up — nothing else happens before this is done
 
+<!-- docs/MODEM.md refers to this step by its number -->
+
 1. In TWRP connect the cable. On the laptop, in the folder of this repository or of the KiteOS image:
 
    ```bash

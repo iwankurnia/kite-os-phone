@@ -56,6 +56,13 @@ A partition is set read-only in the kernel (`blockdev --setro`) and that is chec
 `ro,noload`: ext4 otherwise writes its journal back even when mounted read-only. `/efs`, where the drivers look, is a
 link to the copy. `sudo /usr/lib/kite/phone/firmware status` shows what is there.
 
+## What can be written
+
+The kernel refuses writes to every partition of the built-in storage except KiteOS's own (USERDATA): the start-up image
+sets that before it checks or mounts anything, and a udev rule sets it again when one appears or was opened for writing
+(`/usr/lib/kite/phone/lock-partitions`). A kernel update has to unlock BOOT for itself. Memory cards and USB sticks are
+left alone. What this cannot stop is root writing to the whole disk, `/dev/mmcblk0`, by its place.
+
 ## The development image
 
 `KITE_DEV=1` adds `kite-device-phone-dev`: the phone is a network adapter on the USB cable, and ssh listens on
