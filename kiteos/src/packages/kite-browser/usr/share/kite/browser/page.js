@@ -36,6 +36,52 @@
   addEventListener("keyup", (event) => { if (typed.size && event.key === "Enter") setTimeout(tell, 300); }, { capture: true, passive: true });
   addEventListener("click", () => { if (typed.size) setTimeout(tell, 300); }, { capture: true, passive: true });
 
+  // --- a finger that stays: the link, the picture or the words under it ---
+  let hold = 0, from = null;
+  const drop = () => { clearTimeout(hold); hold = 0; };
+  const swallow = (event) => { event.preventDefault(); event.stopImmediatePropagation(); };
+  const under = (x, y) => {
+    const e = document.elementFromPoint(x, y);
+    if (!e || editable(e)) return null;
+    const link = e.closest("a[href]"), image = e.closest("img, picture, video");
+    const media = image && image.tagName === "VIDEO" ? image.currentSrc : "";
+    const img = image && image.tagName !== "VIDEO" ? (image.tagName === "IMG" ? image : image.querySelector("img")) : null;
+    const found = { link: link ? String(link.href.baseVal || link.href) : "", words: link ? link.textContent.trim().slice(0, 200) : "",
+                    image: img ? img.currentSrc || img.src : "", media: media.startsWith("blob:") ? "" : media };
+    if (found.link || found.image || found.media) return found;
+    const place = document.caretRangeFromPoint && document.caretRangeFromPoint(x, y);
+    if (!place || place.startContainer.nodeType !== 3) return null;
+    const text = place.startContainer.data, at = place.startOffset;
+    const start = text.slice(0, at).search(/[^\s.,;:!?()"'\u201c\u201d]+$/), rest = text.slice(at).search(/[\s.,;:!?()"'\u201c\u201d]|$/);
+    const word = text.slice(start < 0 ? at : start, at + rest);
+    let block = place.startContainer.parentElement;
+    while (block && getComputedStyle(block).display.startsWith("inline")) block = block.parentElement;
+    if (!word || !block) return null;
+    const range = document.createRange();
+    range.setStart(place.startContainer, start < 0 ? at : start);
+    range.setEnd(place.startContainer, at + rest);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    return { word: word.slice(0, 200), block: block.innerText.trim().slice(0, 20000) };
+  };
+  addEventListener("touchstart", (event) => {
+    drop();
+    if (!event.isTrusted || event.touches.length !== 1) return;
+    const { clientX: x, clientY: y } = event.touches[0];
+    from = [x, y];
+    hold = setTimeout(() => {
+      hold = 0;
+      const found = under(x, y);
+      if (!found) return;
+      addEventListener("touchend", swallow, { capture: true, once: true, passive: false });
+      say("held", found);
+    }, 500);
+  }, { capture: true, passive: true });
+  addEventListener("touchmove", (event) => {
+    if (hold && Math.hypot(event.touches[0].clientX - from[0], event.touches[0].clientY - from[1]) > 10) drop();
+  }, { capture: true, passive: true });
+  for (const kind of ["touchend", "touchcancel", "scroll"]) addEventListener(kind, drop, { capture: true, passive: true });
+
   // --- the bars give way while one reads on ---
   if (top) {
     let last = scrollY, turn = scrollY, shown = true, waiting = false;

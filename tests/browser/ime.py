@@ -95,6 +95,10 @@ def main():
     time.sleep(2)
     result['script sets the focus'] = {'said': list(said), 'keyboard': list(events)}
     screen.picture(f'{OUT}/ime-{ENGINE}.png')
+    p.kill()
+    subprocess.run('pkill -KILL -u kite -f "wk.py|kite-browser|WebKit"', shell=True, check=False)
+    time.sleep(2)
+    p = run('http://127.0.0.1:8081/')            # (the script's focus had scrolled the page)
     for name, y in FIELDS.items():
         events.clear()
         said.clear()

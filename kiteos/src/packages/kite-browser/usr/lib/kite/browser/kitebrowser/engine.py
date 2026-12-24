@@ -207,7 +207,17 @@ class Engine:
             if not mine:
                 return done and done()
             data.remove(kinds, mine, None, lambda d, r: done and done())
-        self.data.fetch(kinds, None, fetched)
+
+        def cookies(jar, result):
+            """By name and one by one: the list by site above has been seen to leave some."""
+            try:
+                for cookie in jar.get_all_cookies_finish(result):
+                    if site_of((cookie.get_domain() or "").lstrip(".")) == site:
+                        jar.delete_cookie(cookie, None, None)
+            except GLib.Error:
+                pass
+            self.data.fetch(kinds, None, fetched)
+        self.data.get_cookie_manager().get_all_cookies(None, cookies)
         self.store.forget_site(site)
 
     def forget_all(self, since_seconds=0, done=None):
@@ -508,6 +518,10 @@ class Tab:
             self.on("unsent")
         elif kind == "bars" and self.visible:
             self.on("bars", value is not False)
+        elif kind == "held" and self.visible and isinstance(value, dict):
+            facts = {k: v if isinstance(v, str) and v else None for k, v in value.items() if k in (
+                "link", "words", "image", "media", "word", "block")}
+            self.on("held", {**dict.fromkeys(("link", "words", "image", "media", "word", "block")), **facts})
         elif kind == "there":
             self.on("there")
 
@@ -737,7 +751,7 @@ class Tab:
     def _context_menu(self, _view, _menu, _event, hit):
         if hit.context_is_editable() or hit.context_is_selection():
             return False                        # WebKit's own: cut, copy, paste
-        facts = {"link": hit.get_link_uri() if hit.context_is_link() else None,
+        facts = {"word": None, "block": None, "link": hit.get_link_uri() if hit.context_is_link() else None,
                  "words": hit.get_link_label() if hit.context_is_link() else None,
                  "image": hit.get_image_uri() if hit.context_is_image() else None,
                  "media": hit.get_media_uri() if hit.context_is_media() else None}

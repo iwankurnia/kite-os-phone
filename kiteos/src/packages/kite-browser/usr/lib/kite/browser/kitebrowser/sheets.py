@@ -361,6 +361,14 @@ def other_app(window, tab, scheme, uri):
 # --- a link or picture held -------------------------------------------------------------------------
 def held(browse, tab, facts):
     app, window = browse.app, browse.window_
+    if facts["word"]:
+        word, block = address.safe_text(facts["word"]), facts["block"] or facts["word"]
+        km.ActionSheet(window, word, [
+            ("edit-copy-symbolic", "Copy this word", lambda: copy(window, facts["word"])),
+            ("format-text-plaintext-symbolic", "Copy the whole paragraph", lambda: copy(window, block)),
+            ("edit-find-symbolic", "Search for it", lambda: app.new_tab(app.search_address().replace("%s", address.up.quote_plus(facts["word"])),
+                                                                        tab.private, opener=tab))], text=address.safe_text(block)[:140]).open()
+        return
     link = address.cleaned(facts["link"]) if facts["link"] else None
     picture = facts["image"] or facts["media"]
     actions = []
