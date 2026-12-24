@@ -76,6 +76,7 @@ Third round (video codec, cameras, GNSS, ABOX, codec, what is new since; the fir
 | Medium | A probe of ABOX that failed half way left a pointer to freed memory for Bluetooth and the modem | memory damage on a phone whose sound does not start, as may be on a first day | 576dae5 (0501) |
 | Medium | The firewall's rules use `log`, whose target was not in the configuration; `nft` loads all or nothing | no firewall at all once it is installed | 8503267 |
 | Medium | Calls: the lower microphone on both sides, where Samsung's voice software gets two different ones | noise suppression without anything to go by; at worst it takes the voice away | dcd3beb |
+| Medium | S-Boot was not told that a restart is one (`INFORM2`), as Samsung's kernel does each time | with a cable in, a restart taken for a phone switched off on its charger | 04a77ec (0506) |
 | Low | Bluetooth call streams: up to 128 KiB in a ring of 8 KiB | the DSP stops, and with it all sound | f734fe2 (0505) |
 | Low | Cameras: a control refused while the sensor was still awake kept the link rate of the last mode | no picture when a photo follows the preview within a second (`sr846`) | a72d0f8 |
 | Low | A second camera took the first one's DMA memory; nothing stopped a camera for a system sleep | broken pictures; full power through the night | a72d0f8 (0504) |
