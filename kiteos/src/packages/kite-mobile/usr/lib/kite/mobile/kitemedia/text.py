@@ -21,7 +21,7 @@ from kiteapps import common, textio  # noqa: E402
 from kitemobile import glass, metrics  # noqa: E402
 
 from . import kept, share, space  # noqa: E402
-from .form import Form, Nothing  # noqa: E402
+from .form import Form, Nothing, focus_soon  # noqa: E402
 from .parts import FootPage  # noqa: E402
 
 DRAFT_MS = 2000
@@ -185,7 +185,7 @@ def window(Base, Doc, prefs, save_prefs, apply_zoom):       # noqa: N803 - class
                 text = doc.buffer.get_text(a, b, False)
                 if text and "\n" not in text:
                     self.find_entry.set_text(text)
-            self.find_entry.grab_focus()
+            focus_soon(self.find_entry)
             self.find_changed()
             self.phone.back_changed()
 
@@ -197,6 +197,7 @@ def window(Base, Doc, prefs, save_prefs, apply_zoom):       # noqa: N803 - class
             old = entry.get_parent()
             if old is not None:
                 old.remove(entry)
+            entry.set_width_chars(4)
             row.pack_start(entry, True, True, 0)
             for icon, name, callback in buttons:
                 row.pack_start(km.IconButton(icon, name, callback), False, False, 0)
@@ -282,7 +283,8 @@ def window(Base, Doc, prefs, save_prefs, apply_zoom):       # noqa: N803 - class
             doc.buffer.connect("modified-changed", lambda *_: doc.modified() or self._no_draft(doc))
             for side in ("left", "right"):
                 getattr(doc.view, "set_%s_margin" % side)(space.MARGIN if side == "right" else space.HEAD_GAP)
-            kiteui.add_class(doc.scroller, "kk-page-colour")
+            kiteui.add_class(doc.scroller, "kk-editor")
+            km.set_name(doc.view, "The text")
             return super().add_doc(doc)
 
         def page_switched(self, doc):

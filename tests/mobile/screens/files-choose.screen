@@ -4,6 +4,6 @@ settle = 400
 step = tap Browse
 step = tap Documents
 step = wait 300
-step = long Weekend plans.md
+step = long Budget 2027.ods
 step = tap Receipts
 group = files

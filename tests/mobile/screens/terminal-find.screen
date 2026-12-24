@@ -8,3 +8,5 @@ step = wait 300
 group = tools
 # the field stands in a bar with its buttons, 8 inside it
 allow = .km-search
+# unseen: it takes the letter that Ctrl or Alt is held for
+allow = 'The next letter'

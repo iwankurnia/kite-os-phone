@@ -6,6 +6,7 @@ import json
 import math
 import os
 import random
+import shutil
 import struct
 import subprocess
 import sys
@@ -252,7 +253,9 @@ def notes():
     sys.path.insert(0, "/usr/lib/kite/notes")
     from kitenotes import model
     folder = os.path.join(HOME, "Documents", "Notes")
-    os.makedirs(folder, exist_ok=True)
+    if os.path.isdir(folder):                   # each variant sets up again
+        shutil.rmtree(folder)
+    os.makedirs(folder)
 
     def stroke(points, colour="#1d3a8a", width=45, tool="pen", **more):
         flat = [int(v) for x, y in points for v in (x * 100, y * 100, 128)]

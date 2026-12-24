@@ -3,3 +3,5 @@ settle = 800
 variants = light
 size = 740x360
 group = tools
+# unseen: it takes the letter that Ctrl or Alt is held for
+allow = 'The next letter'

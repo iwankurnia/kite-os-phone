@@ -310,7 +310,7 @@ class Jobs:
         sheet.add(km.Card(side("There now", clash.dst_is_dir, clash.dst_size, clash.dst_mtime, newer == "dst"),
                           side("Moving in" if clash.op == "move" else "Copying in", clash.src_is_dir, clash.src_size,
                                clash.src_mtime, newer == "src")))
-        every = km.SwitchRow("Same answer for all the others")
+        every = km.SwitchRow("Do this for all of them")
 
         def pick(answer):
             state["answer"] = (answer, every.switch.get_active())

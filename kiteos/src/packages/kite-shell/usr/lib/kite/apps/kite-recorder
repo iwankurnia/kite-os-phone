@@ -236,8 +236,6 @@ def make_app():
             self.monitor = None
             self.refresh_id = 0
             self.recovered = rd.recover()
-            self.get_child().show_all()
-            self.header.show_all()
             self.show_record_page()
             self.refresh_list()
             self.watch_folder()
@@ -374,6 +372,8 @@ def make_app():
             # at the left of the title bar, sliding over (as Music and Files)
             self.layout = kiteui.SideLayout(self, self.side, self.main, tooltip="Recordings")
             self.add(self.layout)
+            self.get_child().show_all()
+            self.header.show_all()
 
         # ---- layout ----
         def _empty(self):

@@ -97,13 +97,14 @@ class LongList(Gtk.Container):
     cells = heads = spare = spare_more = None
 
     def __init__(self, scroller, describe, on_tap, on_long=None, on_more=None, kind=ROWS, columns=3,
-                 more_name="More for %s", pictures=True, ratio=0.72):
+                 more_name="More for %s", pictures=True, ratio=0.72, second=True):
         super().__init__()
         self.set_has_window(False)
         self.describe, self.on_tap, self.on_long, self.on_more = describe, on_tap, on_long, on_more
         self.kind, self.columns, self.more_name = kind, columns, more_name
         if kind == ROWS:
             add_class(self, "km-card")              # what it draws, for whoever looks (tests/mobile/checks.py)
+        self.second_line = second                   # tiles have two lines of words, or one
         self.ratio = ratio                          # a tile's picture: its height to its width; 1: an album
         self.pictures = pictures                    # rows have a picture before their words
         self.cells, self.heads = {}, {}             # (section, index) -> cell, section -> label
@@ -137,7 +138,7 @@ class LongList(Gtk.Container):
         self.row_h = int(max(metrics.WITH_PICTURE if self.pictures else metrics.TWO_LINES,
                              2 * space.HEAD_GAP + body * self.lines + second))
         self.head_h = int(math.ceil(metrics.WORDS["section"][1] * scale)) + space.HEAD_GAP
-        self.words_h = int(math.ceil(2 * space.SMALL + 2 * second))
+        self.words_h = int(math.ceil(2 * space.SMALL + (2 if self.second_line else 1) * second))
 
     def _restyle(self):
         self._sizes()

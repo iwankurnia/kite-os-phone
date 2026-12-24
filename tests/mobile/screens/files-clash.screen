@@ -1,10 +1,10 @@
 run = kite-files
-setup = python3 /repo/tests/mobile/data/media.py folders; cp "$HOME/Documents/Weekend plans.md" "$HOME/Downloads/"; echo more >> "$HOME/Downloads/Weekend plans.md"
+setup = python3 /repo/tests/mobile/data/media.py folders; cp "$HOME/Documents/Budget 2027.ods" "$HOME/Downloads/"; echo more >> "$HOME/Downloads/Budget 2027.ods"
 settle = 400
 step = tap Browse
 step = tap Documents
 step = wait 300
-step = tap More for Weekend plans.md
+step = tap More for Budget 2027.ods
 step = tap Move
 step = key KEY_BACK
 step = tap Downloads
@@ -12,3 +12,7 @@ step = wait 300
 step = tap Move here
 step = wait 300
 group = files
+# a button inside the bar that carries files
+allow = BigButton 'Copy here'
+allow = BigButton 'Here'
+allow = 'Do not'

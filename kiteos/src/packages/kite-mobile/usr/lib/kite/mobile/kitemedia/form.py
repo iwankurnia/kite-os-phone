@@ -13,6 +13,7 @@ Base is a kiteui.Window, which on a phone has a title row and one child
 (kitemobile/adapt.py). A Form puts both away and gives the window pages.
 """
 import kitemobile as km
+from gi.repository import GLib, Gtk
 
 from . import look
 
@@ -81,6 +82,19 @@ def light(widget, on, name):
     """Add or take the style class NAME."""
     ctx = widget.get_style_context()
     (ctx.add_class if on else ctx.remove_class)(name)
+
+
+def focus_soon(widget):
+    """The keyboard for WIDGET, also when a sheet is just closing: that gives the
+    focus back to what had it before."""
+    widget.grab_focus()
+
+    def again():
+        top = widget.get_toplevel()
+        if widget.get_mapped() and isinstance(top, Gtk.Window) and top.get_focus() is not widget:
+            widget.grab_focus()
+        return False
+    GLib.timeout_add(240, again)
 
 
 def round_button(icon, name, on_click, size=24, kind=None, toggle=False):

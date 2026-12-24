@@ -30,7 +30,7 @@ class PaintNote(km.PhoneWindow):
         both = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.CARD_GAP)
         both.pack_start(km.BigButton("Edit this picture in Preview" if files else "Draw in Notes",
                                      lambda: launch.open_files(files, self) if files else run(self, "kite-notes")), False, False, 0)
-        both.pack_start(km.BigButton("Draw in Notes" if files else "Draw on a photo in Preview",
+        both.pack_start(km.BigButton("Draw in Notes" if files else "Draw on a photo",
                                      lambda: run(self, "kite-notes" if files else "kite-preview"), kind="plain"), False, False, 0)
         page = km.Page("Paint", foot=both)
         page.set_state("empty", "Made for a bigger screen", "Paint has more tools than fit beside a picture here. On this phone, "

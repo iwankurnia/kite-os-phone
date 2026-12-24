@@ -9,6 +9,9 @@ ROOT = os.path.join(os.path.dirname(__file__), "..", "..", "kiteos", "src", "pac
 OURS = sorted(glob.glob(ROOT + "/kitemedia/*.py") + glob.glob(ROOT + "/kitemedia/files/*.py"))
 
 
+HOOKS = {"on_shown", "on_left", "on_back", "quiet_back"}      # these are there to be set
+
+
 def classes(path):
     """name -> (names of the bases, methods, attributes set on self)"""
     with open(path, encoding="utf-8") as f:
@@ -45,6 +48,8 @@ def test_no_page_of_ours_has_a_method_the_kit_hides():
             for kind in set(kinds(name)):
                 looked += 1
                 found += ["%s.%s() is hidden by the kit's %s.%s" % (name, m, kind, m) for m in mine & fields[kind]]
+                found += ["%s.%s = replaces the kit's %s.%s" % (name, f, kind, f) for f in (set_here & fields[kind]) - HOOKS
+                          if name != "FootPage"]
                 found += ["%s.%s = hides the kit's %s.%s()" % (name, f, kind, f) for f in set_here & methods[kind]]
     assert looked > 15 and not found, "\n".join(found)
 

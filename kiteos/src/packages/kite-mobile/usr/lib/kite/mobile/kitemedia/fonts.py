@@ -7,7 +7,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
-from gi.repository import GLib, Gtk  # noqa: E402
+from gi.repository import Gtk  # noqa: E402
 
 from . import plural, space  # noqa: E402
 from .form import Form, Nothing  # noqa: E402
@@ -38,6 +38,7 @@ def window(Base, Sample, fonts):            # noqa: N803 - classes
             self.state_box = Gtk.Box()
             self.state_box.pack_start(self.state, True, True, 0)
             self.sample = Sample()
+            self.sample.set_size_request(-1, 200)       # it finds its height while it draws: something to draw on
             self.install = Act("Install", lambda: self.on_install(False))
             self.install_all = Nothing()    # one person uses a phone
             self.uninstall = Act("Uninstall", self.on_uninstall, kind="plain")
@@ -60,11 +61,12 @@ def window(Base, Sample, fonts):            # noqa: N803 - classes
                 if widget.get_parent() is not None:
                     widget.get_parent().remove(widget)
                 foot.pack_start(widget, False, False, 0)
-            self.styles = Gtk.Box()
-            self.styles.kite_bleeds = True
-            self.page = km.Page("Font", foot=foot, top=self.styles)
-            self.styles.get_parent().set_no_show_all(True)
-            self.styles.get_parent().hide()
+            self.page = km.Page("Font", foot=foot)
+            self.style_row = km.Row("Style", value="", on_activate=self.choose_style)
+            self.style_card = km.Card(self.style_row)
+            self.style_card.show_all()
+            self.style_card.set_no_show_all(True)
+            self.style_card.hide()
             words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.SMALL)
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             kiteui.add_class(card, "kite-card", "km-card", "kk-player")
@@ -73,7 +75,7 @@ def window(Base, Sample, fonts):            # noqa: N803 - classes
                     if widget.get_parent() is not None:
                         widget.get_parent().remove(widget)
                     box.pack_start(widget, False, False, 0)
-            self.page.add(words, card)
+            self.page.add(self.style_card, card, words)
             self.page.on_left = lambda: setattr(self, "page", None)
             self.phone.push(self.page)
 
@@ -117,7 +119,13 @@ def window(Base, Sample, fonts):            # noqa: N803 - classes
 
         # -- the choice between a file's fonts, as the laptop's code uses its box
         def remove_all(self):
-            self.names = []
+            self.names, self.fresh = [], True
+
+        def style(self, index):
+            return self.faces[index].style or self.names[index]
+
+        def choose_style(self):
+            km.choose(self, "Style", [(n, self.style(n)) for n in range(len(self.names))], self.chosen, self.set_active)
 
         def append_text(self, text):
             self.names.append(text)
@@ -126,19 +134,17 @@ def window(Base, Sample, fonts):            # noqa: N803 - classes
             return self.chosen
 
         def set_active(self, index):        # noqa: D102 - (Gtk.ComboBox's word)
+            if self.fresh:                      # a family begins with its plain style, not with "Black Italic"
+                self.fresh = False
+                index = next((n for n, face in enumerate(self.faces) if face.style == "Regular"), index)
             self.chosen = index
+            if self.page is not None:
+                self.style_row.set_value(self.style(index))
             self.show_face()
 
         def set_centre(self, widget):
-            for child in self.styles.get_children() if self.page is not None else ():
-                child.destroy()
-            if widget is not None and self.page is not None:
-                chips = km.Chips([(n, name) for n, name in enumerate(self.names)],
-                                 lambda n: GLib.idle_add(lambda: self.set_active(n) and False), 0, name="Styles")
-                self.styles.pack_start(chips, True, True, 0)
-                self.styles.show_all()
             if self.page is not None:
-                self.styles.get_parent().set_visible(widget is not None)
+                self.style_card.set_visible(widget is not None)
 
         def set_title(self, title):
             super().set_title(title)

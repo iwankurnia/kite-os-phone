@@ -26,7 +26,7 @@ from kitemobile import curves, metrics  # noqa: E402
 
 from . import photo, share, space, under  # noqa: E402
 from .files import data  # noqa: E402
-from .form import Form, Nothing, light  # noqa: E402
+from .form import Form, Nothing, focus_soon, light  # noqa: E402
 from .kept import unsaved  # noqa: E402
 from .longlist import PHOTOS, Look, LongList  # noqa: E402
 from .parts import FootPage, Note, OverTop, ToolBar, symbol_surface  # noqa: E402
@@ -768,6 +768,8 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 self.foot.pack_start(self.tool_row, False, False, 0)
                 self.foot.pack_start(self.edit_row, False, False, 0)
             self.foot.show_all()
+            for row in (self.tool_row, self.edit_row):
+                row.set_visible(not self.panel_name)
             self.panel_box.set_visible(bool(self.panel_box.get_children()))
 
         def toggle_bars(self):
@@ -799,7 +801,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             kiteui.add_class(colour, "kk-tool", "kk-square")
             km.set_name(colour, "Colour and line")
             colour.connect("clicked", lambda *_: self.choose_colour())
-            row = self.tool_row = Gtk.Box(spacing=space.HEAD_GAP)
+            row = self.tool_row = Gtk.Box(spacing=space.CARD_GAP)
             row.pack_start(scroller, True, True, 0)
             row.pack_start(colour, False, False, 0)
             from kitemobile import glass
@@ -905,6 +907,8 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                     if held.get_parent() is not None and held.is_ancestor(child):
                         held.get_parent().remove(held)
                 child.destroy()
+            for row in (self.tool_row, self.edit_row):      # a panel stands in their place: the photo keeps its room
+                row.set_visible(name is None or name == before)
             if name is None or name == before:
                 self.panel_box.hide()
                 return
@@ -1228,6 +1232,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 return
             win = self.win_
             field = win.find_entry = km.SearchField("Find in the document", win.search)
+            field.set_width_chars(4)
             field.connect("activate", lambda *_: win.step_search(1))
             row = Gtk.Box(spacing=space.SMALL)
             kiteui.add_class(row, "kk-tools", "kk-find")
@@ -1240,7 +1245,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             row.pack_start(km.IconButton("go-up-symbolic", "The one before", lambda: win.step_search(-1)), False, False, 0)
             row.pack_start(km.IconButton("go-down-symbolic", "The next one", lambda: win.step_search(1)), False, False, 0)
             self.foot_bar("find", row)
-            field.grab_focus()
+            focus_soon(field)
 
         # -- words that were chosen
         def chosen(self):

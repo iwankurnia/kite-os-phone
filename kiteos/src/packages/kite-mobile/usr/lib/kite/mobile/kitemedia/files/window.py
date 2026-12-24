@@ -207,10 +207,11 @@ class FilesWindow(km.PhoneWindow):
 
     def _carry_note(self, can):
         op, paths = self.carried
-        put = km.BigButton("Move here" if op == "move" else "Copy here", self.put_down)
+        large = metrics.text_scale() > metrics.CUT_SCALE
+        put = km.BigButton("Here" if large else "Move here" if op == "move" else "Copy here", self.put_down)
         put.set_valign(Gtk.Align.CENTER)
         put.set_sensitive(can)
-        return Note("folder-move-symbolic" if op == "move" else "edit-copy-symbolic", jobs.items(paths),
+        return Note(None, jobs.items(paths),        # the button says what: the room is for the name
                     "" if can else "Nothing can be put in this folder",
                     buttons=[put, km.IconButton("window-close-symbolic", "Do not", self.drop)])
 
@@ -759,10 +760,12 @@ class FolderPage(ListPage):
         def direction():
             made = km.Segmented([(False, ORDERS[s["sort"]][0]), (True, ORDERS[s["sort"]][1])],
                                 lambda down: self.set_view(descending=down), s["descending"], name="Order")
-            sheet.column.pack_start(made, False, False, 0)
-            sheet.column.reorder_child(made, sheet.column.get_children().index(by) + 1)
+            both.pack_start(made, False, False, 0)
+            made.show_all()
             return made
-        sheet.add(by)
+        both = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.HEAD_GAP)
+        both.pack_start(by, False, False, 0)
+        sheet.add(both)
         order[0] = direction()
         sheet.add(km.Section("Show as"),
                   km.Segmented([(False, "List"), (True, "Pictures")], lambda on: self.set_view(grid=on), s["grid"], name="Show as"),
@@ -867,7 +870,7 @@ class SearchPage(ListPage):
     EMPTY = ("Nothing found", "No file or folder here has these words in its name.", "edit-find-symbolic")
 
     def __init__(self, window, folder, name):
-        self.words = ""
+        self.query = ""
         self.field = km.SearchField("Search %s" % name, self._typed)
         super().__init__(window, "Search", top=self.field)
         self.root = folder
@@ -877,8 +880,8 @@ class SearchPage(ListPage):
 
     def _typed(self, text):
         text = text.strip()
-        if text != self.words:
-            self.words = text
+        if text != self.query:
+            self.query = text
             if text:
                 self.loaded = False
                 self.reload()
@@ -886,7 +889,7 @@ class SearchPage(ListPage):
     def gather(self, cancel):
         from kitefiles import places, search
         found = []
-        for paths in search.walk(self.root, self.words, cancel, skip=places.system_pseudo(), limit=2000):
+        for paths in search.walk(self.root, self.query, cancel, skip=places.system_pseudo(), limit=2000):
             for path in paths:
                 item = data.item_of(path)
                 if item is not None:
@@ -904,6 +907,7 @@ class TrashPage(ListPage):
 
     def __init__(self, window):
         self.all_gone = km.TextButton("Empty", self.empty)
+        self.all_gone.set_size_request(metrics.EDGE, metrics.EDGE)      # it stands in a corner
         super().__init__(window, "Trash", actions=[self.all_gone])
         self.all_gone.set_no_show_all(True)
         self.longs.on_more = self.menu

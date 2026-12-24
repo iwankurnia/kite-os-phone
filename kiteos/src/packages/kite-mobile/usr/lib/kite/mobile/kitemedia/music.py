@@ -437,7 +437,8 @@ def two_buttons(first, second):
     """Side by side, sharing the width."""
     box = Gtk.Box(spacing=space.CARD_GAP, homogeneous=True)
     for icon, words, callback, kind in (first, second):
-        button = km.BigButton(words, callback, icon=icon, kind=kind)
+        # with large type the words alone: "Shuffle" says it, half of it does not
+        button = km.BigButton(words, callback, icon=icon if metrics.text_scale() <= metrics.CUT_SCALE else None, kind=kind)
         box.pack_start(button, True, True, 0)
     return box
 
@@ -581,20 +582,20 @@ class GroupPage(MusicPage):
 class SearchPage(MusicPage):
     def __init__(self, window):
         self.field = km.SearchField("Songs, albums, artists", self.typed)
-        self.words = ""
+        self.query = ""
         super().__init__(window, "Search", top=self.field)
         self.on_shown = lambda: self.field.grab_focus()
         self.field.connect("stop-search", lambda *_: window.back())
 
     def typed(self, text):
-        self.words = text
+        self.query = text
         self.fill_in()
 
     def sections(self):
-        if not self.words.strip():
+        if not self.query.strip():
             return []
-        found = music.search(self.app.tracks(), self.words)
-        words = self.words.casefold().split()
+        found = music.search(self.app.tracks(), self.query)
+        words = self.query.casefold().split()
 
         def named(text):
             return all(w in (text or "").casefold() for w in words)
@@ -611,7 +612,7 @@ class SearchPage(MusicPage):
                     symbol=symbol_surface(self, "audio-x-generic-symbolic", metrics.ICON))
 
     def nothing(self):
-        if self.words.strip():
+        if self.query.strip():
             self.set_state("empty", "Nothing found", "No song, album or artist has these words.", "edit-find-symbolic")
         else:
             self.set_state("empty", "Search your music", "By song, album, artist or kind of music.", "edit-find-symbolic")

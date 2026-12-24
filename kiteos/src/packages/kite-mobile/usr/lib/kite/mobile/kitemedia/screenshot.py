@@ -90,6 +90,9 @@ def window(Base, shots, screenrec):         # noqa: N803 - a class
         def get_visible_child_name(self):       # what the laptop's code asks its stack
             return self.now
 
+        def set_centre(self, _widget):
+            """A phone's title row has no middle."""
+
         # ------------------------------------------------------ choosing --
         def _capture_page(self):
             both = Gtk.Box()

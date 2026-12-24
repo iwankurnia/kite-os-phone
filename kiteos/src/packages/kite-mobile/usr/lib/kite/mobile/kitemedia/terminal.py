@@ -27,7 +27,7 @@ from kiteapps import awake  # noqa: E402
 from kitemobile import glass, metrics  # noqa: E402
 
 from . import share, space  # noqa: E402
-from .form import Form, Nothing, light  # noqa: E402
+from .form import Form, Nothing, focus_soon, light  # noqa: E402
 from .parts import FootPage  # noqa: E402
 
 FONT_SIZE = 9                   # pt: 12 px, 47 letters across at 360
@@ -134,6 +134,7 @@ def tab(Base):                              # noqa: N803 - a class
         def __init__(self, win, *args, **how):
             super().__init__(win, *args, **how)
             self.term.set_scrollback_lines(3000)
+            km.set_name(self.term, "The terminal")
             self.term.connect("contents-changed", lambda *_: win.busy.wrote(self))
             km.on_long_press(self.term, lambda: win.menu(self))
 
@@ -184,6 +185,8 @@ def window(Base, state, termargs):          # noqa: N803 - a class
             body.pack_start(self.pages, True, True, 0)
             body.pack_start(self._key_rows(), False, False, 0)
             page.fill(body)
+            page.fade.set_no_show_all(True)     # (it would be a light veil over the dark keys)
+            page.fade.hide()
             page._room_was, page._room = page._room, self._room
             self.phone.push(page)
             self.phone.step(lambda: "find" in page.bars and self.phone.top() is page, self.hide_find)
@@ -341,6 +344,7 @@ def window(Base, state, termargs):          # noqa: N803 - a class
                 old = self.find_entry.get_parent()
                 if old is not None:
                     old.remove(self.find_entry)
+                self.find_entry.set_width_chars(4)
                 row.pack_start(self.find_entry, True, True, 0)
                 for icon, name, callback in (("go-up-symbolic", "The one before", lambda: self.current().find(False)),
                                              ("go-down-symbolic", "The next one", lambda: self.current().find(True)),
@@ -348,7 +352,7 @@ def window(Base, state, termargs):          # noqa: N803 - a class
                     row.pack_start(km.IconButton(icon, name, callback), False, False, 0)
                 self.page.foot_bar("find", row)
                 self.key_box.hide()
-            self.find_entry.grab_focus()
+            focus_soon(self.find_entry)
             self.phone.back_changed()
 
         def hide_find(self):

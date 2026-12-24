@@ -4,3 +4,5 @@ variants = light dark
 step = tap More
 step = wait 300
 group = tools
+# unseen: it takes the letter that Ctrl or Alt is held for
+allow = 'The next letter'

@@ -13,6 +13,7 @@ words 2.5 s after the last letter, as on a laptop; besides at once when another
 app comes in front (this one is paused a moment later), and a stroke that is
 being written then stays.
 """
+import json
 import math
 import os
 
@@ -37,7 +38,8 @@ from .pictures import Pictures  # noqa: E402
 TOOLS = (("pen", "Pen", "kite-notes-pen-symbolic"), ("highlighter", "Highlighter", "kite-notes-highlighter-symbolic"),
          ("eraser", "Eraser", "kite-notes-eraser-symbolic"), ("lasso", "Lasso", "kite-notes-lasso-symbolic"),
          ("shape", "Shapes", "kite-notes-shapes-symbolic"), ("text", "Text", "kite-notes-text-symbolic"))
-SIZES = ((110, "Normal"), (140, "Large"), (200, "Heading"), (280, "Title"))
+SIZES = ((110, "S"), (140, "M"), (200, "L"), (280, "XL"))
+FINGER_WIDTH = 45               # hundredths of a millimetre on the paper
 HOLD_MS = 500                   # GTK's own long press
 TYPING_PX = 16                  # typed words are at least this large while they are typed
 SHEET = 1.42                    # a page's height to its width (A4, A5): the pictures' shape
@@ -240,6 +242,9 @@ class Canvas(canvas_mod.Canvas):
             self.set_zoom(self.zoom * TYPING_PX / px, x, y)
             x, _y = self.to_view(pid, item["x"], item["y"])
             self.scroll_by(x - space.MARGIN, 0)
+        if new:                                 # no wider than what one sees: it wraps in sight
+            seen = (self.area.get_allocated_width() - 2 * space.MARGIN) * model.UNIT / self.scale
+            item = dict(item, w=int(min(item["w"], seen)))
         super().start_text(pid, item, new)
         self.win.typing(True)
         GLib.idle_add(self.show_editor)
@@ -414,7 +419,7 @@ class PagesPage(km.Page):
         self.win = win
         self.pics = Drawn(Gdk.Display.get_default().get_monitor(0).get_scale_factor())
         self.longs = LongList(self.scroller, self.describe, self.go, lambda s: win.page_held(s.pid), kind=TILES, columns=3,
-                              ratio=SHEET)
+                              ratio=SHEET, second=False)
         self.add(self.longs)
         self.fill_pages()
         self.on_shown = lambda: [self.longs.reveal(s) for s in self.longs.items() if s.pid == win.canvas.current]
@@ -465,6 +470,8 @@ class NotebookPage(km.Page):
         for side in ("start", "end"):
             getattr(self.floating, "set_margin_" + side)(space.MARGIN)
         self.fill(over)
+        self.fade.set_no_show_all(True)         # the paper needs no veil at its lower end
+        self.fade.hide()
         self.on_back, self.on_left = win._notebook_back, win._notebook_left
 
     def _room(self, *_):
@@ -488,6 +495,7 @@ def window(Base):                           # noqa: N803 - a class
                 setattr(self, name, Nothing())
             self.nb_title, self.sync_line = km.Label(""), km.Label("")
             self.options = None
+            self._finger_width()
             self.canvas = Canvas(self, self.prefs, on_changed=self._page_edited, on_page=self._page_in_view,
                                  on_state=self._update_state, on_menu=None, on_pen=self._pen_found)
             self.canvas.area.set_name("page")
@@ -495,6 +503,17 @@ def window(Base):                           # noqa: N803 - a class
             self.library = LibraryPage(self)
             self.phone.push(self.library)
             self.connect("notify::is-active", self._seen)
+
+        def _finger_width(self):
+            """The pen of a laptop starts at a hair's width; a finger's line has
+            to be seen under the finger. Only until somebody chose a width."""
+            try:
+                with open(prefs_mod.path(), encoding="utf-8") as f:
+                    chosen = "pen" in json.load(f)
+            except (OSError, ValueError, TypeError):
+                chosen = False
+            if not chosen:
+                self.prefs["pen"]["width"] = FINGER_WIDTH
 
         # ------------------------------------------------------- leaving --
         def _seen(self, *_):
@@ -552,6 +571,7 @@ def window(Base):                           # noqa: N803 - a class
             self._words()
             self.canvas.writing = False
             self._foot()
+            self._update_state()
             self.canvas.show_all()
             self.phone.push(self.page)
 
@@ -584,19 +604,19 @@ def window(Base):                           # noqa: N803 - a class
         def new_notebook(self):
             sheet = km.Sheet(self, "New notebook")
             field = km.Field("Name", placeholder="Untitled", on_done=lambda *_: make())
-            chosen = {"pattern": "lined", "size": "A5", "cover": model.COVERS[len(self.notebooks) % len(model.COVERS)]}
+            chosen = {"pattern": "lined", "size": "A5", "cover": COVERS[len(self.notebooks) % len(COVERS)]}
             sheet.add(field, km.Section("Paper"),
                       km.Segmented([(k, n) for k, n in dialogs.PATTERN_NAMES], lambda v: chosen.update(pattern=v), "lined",
                                    name="Paper"),
                       km.Section("Size"),
-                      km.Segmented([("A5", "A5, for a phone"), ("A4", "A4")], lambda v: chosen.update(size=v), "A5", name="Size"),
+                      km.Segmented([("A5", "A5"), ("A4", "A4")], lambda v: chosen.update(size=v), "A5", name="Size"),
                       km.Section("Cover"))
             covers = Gtk.Box(homogeneous=True)
 
             def fill():
                 for child in covers.get_children():
                     child.destroy()
-                for colour in model.COVERS:
+                for colour in COVERS:
                     covers.pack_start(Dot(colour, COVER_NAMES.get(colour, "Colour"), colour == chosen["cover"],
                                           lambda c=colour: (chosen.update(cover=c), fill())), True, True, 0)
                 covers.show_all()
@@ -844,7 +864,7 @@ def window(Base):                           # noqa: N803 - a class
                 kinds, key = (prefs_mod.PEN_STYLES, "style") if tool == "pen" else (prefs_mod.SHAPE_KINDS, "kind")
                 buttons = [self._toggle(icon, name, conf.get(key) == kind, lambda k=kind: self._choose_kind(tool, key, k))
                            for kind, name, icon in kinds]
-                if tool == "pen" and self.canvas.pen_available:
+                if tool == "pen" and self.canvas.pen_available and metrics.text_scale() <= metrics.CUT_SCALE:
                     only = Gtk.ToggleButton(label="Pen only", active=self.prefs["mode"] == "pen", hexpand=True,
                                             valign=Gtk.Align.CENTER)
                     kiteui.add_class(only, "kk-tool", "kk-round", "kk-words")
@@ -852,6 +872,9 @@ def window(Base):                           # noqa: N803 - a class
                     box.pack_start(line(*buttons, only), False, False, 0)
                 else:
                     box.pack_start(line(*(self._centred(b) for b in buttons), even=True), False, False, 0)
+                    if tool == "pen" and self.canvas.pen_available:
+                        box.pack_start(km.SwitchRow("Pen only", active=self.prefs["mode"] == "pen",
+                                                    on_change=lambda _on: self._toggle_mode()), False, False, 0)
             if tool == "eraser":
                 modes = km.Segmented([("stroke", "Whole strokes"), ("partial", "Part of a stroke")],
                                      lambda m: self._set_conf("eraser", mode=m), conf["mode"], name="What it erases")
@@ -1033,4 +1056,5 @@ def window(Base):                           # noqa: N803 - a class
     return PhoneNotes
 
 
+COVERS = model.COVERS[:6]       # so many stand side by side, 48 each
 COVER_NAMES = dict(zip(model.COVERS, ("Blue", "Orange", "Green", "Purple", "Pink", "Teal", "Grey")))

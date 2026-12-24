@@ -34,6 +34,7 @@ from .longlist import Look, LongList  # noqa: E402
 from .parts import FootPage, OverTop, symbol_surface  # noqa: E402
 from .pictures import Pictures  # noqa: E402
 
+LEFT_AFTER = 400                # ms
 HIDE_AFTER = 3000               # ms
 SKIP = 10                       # seconds, two taps
 WIDE = 90.0                     # seconds of film for a finger across the whole screen
@@ -187,6 +188,7 @@ def window(Base, videodata):                    # noqa: N803 - a class
             self.loudness = None
             self.shown = False                  # the player is the page on top
             self.unseen = False
+            self.leaving = 0                    # the timer of a window that is being left
             self.turned = False
             self.waiting = None
             self.gesture = None
@@ -550,6 +552,12 @@ def window(Base, videodata):                    # noqa: N803 - a class
             seen = self.is_active() or bool(self.phone.frame.sheets)
             if seen != self.unseen:
                 return
+            if not seen and not self.leaving:   # a shade that was only touched is no leaving
+                self.leaving = GLib.timeout_add(LEFT_AFTER, self._left_now)
+                return
+            if self.leaving and seen:
+                GLib.source_remove(self.leaving)
+            self.leaving = 0
             self.unseen = not seen
             if not self.path:
                 return
@@ -569,6 +577,12 @@ def window(Base, videodata):                    # noqa: N803 - a class
                 if self.want_play:
                     self.awake.hold(self.get_window())
                 self._poke()
+
+        def _left_now(self):
+            if not self.is_active():
+                self._front()
+            self.leaving = 0
+            return False
 
         def has_sound(self):
             return self.playbin.get_property("n-audio") > 0

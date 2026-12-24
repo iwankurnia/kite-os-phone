@@ -7,3 +7,5 @@ step = drag 100 500 100 500
 step = type Hold the line
 step = wait 500
 group = tools
+# it stands in the tool's panel, 8 inside it
+allow = 'Size'
