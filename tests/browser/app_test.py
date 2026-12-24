@@ -48,8 +48,7 @@ with open("/tmp/meminfo", "w", encoding="ascii") as f:
 session = Session(env={"KITE_MEMINFO": "/tmp/meminfo"})
 subprocess.run("mkdir -p $HOME/.cache && cp -a /tmp/profile/.cache/. $HOME/.cache/", shell=True, env=session.env, check=True)
 session.settings("light", 1.0)
-session.env["GDK_DEBUG"] = "frames"
-app = session.app("kite-browser https://kitefestival.test/")
+app = session.app("/repo/tests/browser/watched.py https://kitefestival.test/")
 app.quiet(2000)
 for name in ("harbour", "weather", "recipes"):
     subprocess.run(["kite-browser", "https://%s.test/" % name], env=session.env, check=False, timeout=20)
@@ -98,10 +97,17 @@ def turns(pid):
 
 
 time.sleep(5)
-first, woken, drawn = work(), turns(app.child.pid), session.log_text().count("frame")
+os.kill(app.child.pid, signal.SIGUSR2)
+time.sleep(1)
+others = turns(other.child.pid)
+first, woken = work(), turns(app.child.pid)
 time.sleep(30)
-print("     in 30 s the browser (%d) was woken %d times and drew %d frames; the other app is %d" % (
-    app.child.pid, turns(app.child.pid) - woken, session.log_text().count("frame") - drawn, other.child.pid))
+print("     in 30 s the browser (%d) was woken %d times; the other app is %d" % (
+    app.child.pid, turns(app.child.pid) - woken, other.child.pid))
+print("     the other app was woken", turns(other.child.pid) - others, "times")
+os.kill(app.child.pid, signal.SIGUSR2)
+time.sleep(1)
+print("\n".join("     " + line for line in session.log_text().splitlines() if line.startswith(("SOURCE", "CLOCK")))[-4000:])
 spent = {k: v - first[k] for k, v in work().items() if k in first and v > first[k]}
 check("left, it does next to nothing in 30 s", sum(v for k, v in spent.items() if "python3" not in k) <= 60, spent)
 os.killpg(app.child.pid, signal.SIGTERM)
