@@ -6,6 +6,7 @@ One line of JSON each way: {"do": "tree"} -> every widget on the screen with
 its place, words and colours; "quiet" -> once the windows are drawn and
 nothing is waiting; "type", "stats", "count". The program itself knows nothing of this.
 """
+import faulthandler
 import json
 import os
 import runpy
@@ -216,6 +217,10 @@ def trace(event, *_data):
             sequence = event.get_event_sequence()
             events.append([kind, round(time.monotonic() % 1000, 3), round(x), round(y), hash(sequence) % 10000 if sequence else 0])
             del events[:-30]
+        # stuck for longer than that under a finger: say where
+        faulthandler.cancel_dump_traceback_later()
+        if event.type in (Gdk.EventType.TOUCH_BEGIN, Gdk.EventType.TOUCH_UPDATE):
+            faulthandler.dump_traceback_later(0.3, file=sys.stderr)
     Gtk.main_do_event(event)
 
 

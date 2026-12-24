@@ -291,6 +291,9 @@ def main():
         finally:
             text = session.log_text()
             session.close()
+            stuck = [part for part in text.split("Timeout (")[1:]]
+            for part_of in stuck[:3]:
+                print("     no word for 0.3 s under a finger: " + " | ".join(part_of.split("\n")[2:9]))
             if "Traceback" in text:
                 check("%s: an exception in the app" % part.__name__, False, text[text.index("Traceback"):][:1500])
     print("%d checks, %d failed" % (len(results), results.count(False)))
