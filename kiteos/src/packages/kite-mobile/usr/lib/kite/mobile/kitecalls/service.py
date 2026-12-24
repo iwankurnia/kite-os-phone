@@ -1092,7 +1092,10 @@ class Phone:
     def text_told(self, thread, quiet=False):
         self.emit("TextsChanged", GLib.Variant("(x)", (thread,)))
         self.tell("Unseen")
-        if quiet or thread in self.viewing.values():
+        if thread in self.viewing.values():         # somebody is reading it as it comes
+            self.do_ReadThread(None, None, thread)
+            return
+        if quiet:
             return
         self.text_note(thread)
         self.ringer.text(self.settings, quiet=do_not_disturb() or bool(self.talks))

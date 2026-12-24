@@ -647,6 +647,20 @@ def test_a_text_comes(rig):
     rig.wait(lambda: rig.get("Unseen")["texts"] == 0 and not rig.notes(), "read")
 
 
+def test_a_text_somebody_is_looking_at(rig):
+    rig.world("text", text="One")
+    rig.wait(lambda: rig.notes(), "the notification")
+    rig.calls("Viewing", "(x)", 1)
+    rig.wait(lambda: not rig.notes() and rig.get("Unseen")["texts"] == 0, "read")
+    rig.world("text", text="Two")
+    rig.wait(lambda: len(book(rig).texts(1)) == 2, "the second")
+    rig.wait(lambda: rig.get("Unseen")["texts"] == 0, "read as it came")
+    assert not rig.notes()
+    rig.calls("Viewing", "(x)", 0)
+    rig.world("text", text="Three")
+    rig.wait(lambda: rig.notes(), "announced again")
+
+
 def test_reply_from_the_notification(rig):
     rig.world("text", text="Lunch?")
     note = rig.wait(lambda: rig.notes(), "the notification")[0]
