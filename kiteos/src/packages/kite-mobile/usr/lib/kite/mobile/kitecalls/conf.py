@@ -1,6 +1,6 @@
 """Where things are, and the phone's settings. Three files in ~/.config/kite:
 
-    phone.json          what only calls and texts have
+    calls.json          what only calls and texts have
     shell.ini           [kite-shell] ring_mode = ring, vibrate or silent: the shell's volume
                         panel and Quick settings change it as well
     sound-levels.json   {"call", "ring", "alarm"} in per cent: the volume panel's sliders"""
@@ -32,7 +32,7 @@ def _base(variable, default):
 
 def data_dir():
     """Only the owner of the phone may look in here."""
-    folder = os.path.join(_base("XDG_DATA_HOME", ".local/share"), "kite", "phone")
+    folder = os.path.join(_base("XDG_DATA_HOME", ".local/share"), "kite", "calls")
     os.makedirs(folder, mode=0o700, exist_ok=True)
     os.chmod(folder, 0o700)
     return folder
@@ -49,7 +49,7 @@ def folder():
 
 
 def path():
-    return os.path.join(folder(), "phone.json")
+    return os.path.join(folder(), "calls.json")
 
 
 def _read(file):

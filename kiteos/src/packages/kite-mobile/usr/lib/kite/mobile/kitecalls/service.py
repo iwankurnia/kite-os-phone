@@ -1,4 +1,4 @@
-"""The resident part of the phone's own functions: org.kiteos.Phone1 (calls, texts,
+"""The resident part of the phone's own functions: org.kiteos.Calls1 (calls, texts,
 what rings) and org.kiteos.Contacts1, on the session bus. No GTK, no window: the
 screens are started when there is something to show (kite-call-screen) or are the
 shell's and the lock screen's (docs/MOBILE-CALLS.md, "Whoever shows calls").
@@ -18,7 +18,7 @@ from gi.repository import Gio, GLib
 
 from . import conf, contacts, emergency, mm, notes, numbers, screen, sensors, sound, store, texts
 
-NAME, PATH = "org.kiteos.Phone1", "/org/kiteos/Phone1"
+NAME, PATH = "org.kiteos.Calls1", "/org/kiteos/Calls1"
 PEOPLE, PEOPLE_PATH = "org.kiteos.Contacts1", "/org/kiteos/Contacts1"
 ERROR = NAME + ".Error."
 UNIT = "kite-call-screen.service"
@@ -38,7 +38,7 @@ AGAIN_WITHIN = 180              # s: a second call of the same person within thi
 
 XML = """
 <node>
- <interface name="org.kiteos.Phone1">
+ <interface name="org.kiteos.Calls1">
   <method name="Dial"><arg type="s" name="number" direction="in"/><arg type="a{sv}" name="options" direction="in"/>
    <arg type="u" name="call" direction="out"/></method>
   <method name="Answer"><arg type="u" name="call" direction="in"/><arg type="s" name="how" direction="in"/></method>

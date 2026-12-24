@@ -1,5 +1,5 @@
 """The people one knows: vCards in a SQLite file only the owner can read
-(~/.local/share/kite/phone/contacts.db). Each row holds the whole card, so that an
+(~/.local/share/kite/calls/contacts.db). Each row holds the whole card, so that an
 export loses nothing and a later CardDAV sync has what it needs; the columns
 beside it are what lists, search and the caller's name need, without reading
 cards. Photos are kept apart, small."""

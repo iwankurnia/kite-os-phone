@@ -2,7 +2,8 @@
 
 KiteOS's own table, inet kite_firewall, with one base chain on the input
 hook: it only looks at connections coming IN to this computer. Nothing
-going out is touched, and nothing passing through (the forward hook: the
+going out is touched (but what apps the person keeps off mobile data send
+over it: mobile.py, only when there are such apps), and nothing passing through (the forward hook: the
 mobile hotspot's shared connection, Docker, virtual machines) either.
 
 What is always let in, on every network:
@@ -31,7 +32,7 @@ it leaves the rules that were there before.
 """
 import re
 
-from . import config
+from . import config, mobile
 
 TABLE = "kite_firewall"
 LOG_PREFIX = "kite-firewall: "
@@ -79,7 +80,8 @@ def build(conf, interfaces):
     """The nft script for CONF and INTERFACES ([{"device", "profile"}],
     profile one of private, public, shared)."""
     if not conf["enabled"]:
-        return disable_script()
+        own = mobile.lines(conf)                # who may use mobile data has nothing to do with who may come in
+        return disable_script() + ("table inet %s {\n%s\n}\n" % (TABLE, "\n".join(own)) if own else "")
     private, shared = [], [HOTSPOT_IFACE]
     for iface in interfaces:
         device = iface.get("device")
@@ -125,5 +127,6 @@ def build(conf, interfaces):
     out.append("\tchain everywhere {")
     out += _allowed(conf, "all")
     out.append("\t}")
+    out += mobile.lines(conf)
     out.append("}")
     return "\n".join(out) + "\n"

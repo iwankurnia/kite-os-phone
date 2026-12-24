@@ -11,7 +11,7 @@ from gi.repository import Gio, GLib
 
 from . import conf, contacts, numbers, store as stores
 
-NAME, PATH = "org.kiteos.Phone1", "/org/kiteos/Phone1"
+NAME, PATH = "org.kiteos.Calls1", "/org/kiteos/Calls1"
 PEOPLE, PEOPLE_PATH = "org.kiteos.Contacts1", "/org/kiteos/Contacts1"
 PROPERTIES = "org.freedesktop.DBus.Properties"
 DEFAULTS = {"Calls": [], "Audio": {"route": "earpiece", "routes": ["earpiece", "speaker"], "muted": False, "volume": 70, "bluetooth": ""},

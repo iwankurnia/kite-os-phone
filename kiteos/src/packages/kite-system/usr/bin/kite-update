@@ -1330,10 +1330,6 @@ def extra(pkg, add, get=None):
     if pkg not in EXTRAS and (add or pkg not in RETIRED):
         warn("%s is not an optional part of KiteOS (those are: %s)." % (pkg, ", ".join(EXTRAS)))
         return 2
-    if add and pkg == "kite-phone" and present("kite-mobile"):
-        # both are org.kiteos.Phone1: one shows a phone on a computer, the other is the phone
-        warn("KiteOS Phone shows a phone's apps on a computer: this is a phone.")
-        return 2
     have = installed_version(pkg)
     if not add:
         if not present(pkg):

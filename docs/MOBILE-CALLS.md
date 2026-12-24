@@ -4,11 +4,11 @@ Phone, Messages, Contacts, Clock and the screens of a call, for KiteOS on a phon
 tested against a modem, sensors, a sound card and a desktop made of software (below); how far that goes is said there.
 
 ```
-ModemManager --D-Bus--> kite-callsd (org.kiteos.Phone1, org.kiteos.Contacts1) <---- Phone, Messages, Contacts
+ModemManager --D-Bus--> kite-callsd (org.kiteos.Calls1, org.kiteos.Contacts1) <---- Phone, Messages, Contacts
 iio-sensor-proxy ------>   |   |   \--> notifications, feedbackd, kite-powerd           |
 kite-modemd <--route, volume, mute--/   \--starts--> kite-call-screen                    |
                      phone.db, contacts.db <---- read directly ------------------------- /
-systemd timer --> kite-clock --ring ----> org.kiteos.Phone1.AlarmBegin --> whoever shows calls
+systemd timer --> kite-clock --ring ----> org.kiteos.Calls1.AlarmBegin --> whoever shows calls
 ```
 
 | Part | Where (`packages/kite-mobile/usr/lib/kite/mobile`) |
@@ -44,7 +44,7 @@ Before you act on them, ask: `Key("power")`, `Key("volume-up")`, `Key("volume-do
 silenced the ringing, snoozed an alarm, changed the call's volume, gave light back at the ear). The power key gives light during a call even
 if nobody asks: the service listens to `kite-power-key/watch` meanwhile.
 
-### org.kiteos.Phone1, session bus, /org/kiteos/Phone1
+### org.kiteos.Calls1, session bus, /org/kiteos/Calls1
 | Method | |
 |---|---|
 | `Dial(s number, a{sv} options) -> u` | options `confirmed` (b): an emergency number was confirmed by a person. Errors below |
@@ -66,7 +66,7 @@ if nobody asks: the service listens to `kite-power-key/watch` meanwhile.
 | `Alarm` a{sv}, `Sounding` b, `Near` b, `RingMode` s (read and write), `Settings` a{sv} | |
 
 Signals: `PropertiesChanged`, `Show`, `Said(s)`, `LogChanged()`, `TextsChanged(x thread)`, `AlarmAnswered(u, s)`.
-Errors are `org.kiteos.Phone1.Error.*` with words to show as they are: `Line` (see `Line.why`), `Confirm` (an emergency number: ask
+Errors are `org.kiteos.Calls1.Error.*` with words to show as they are: `Line` (see `Line.why`), `Confirm` (an emergency number: ask
 first), `Emergency` (this phone cannot call for help now), `Code` (a network code: use `Code()`), `Number`, `Room`.
 
 From Python: `kitecalls.client.get()` has all of it as attributes, `do(method, signature, ...)` and `follow(callback)`.
@@ -129,13 +129,10 @@ there is voicemail (it is a number to call); video calls; VoLTE, so **no call wi
 `kite-modemd` does not pass them on yet; two SIM cards; CardDAV (the store is ready for it: whole vCards with their UIDs).
 
 ### Privacy
-`~/.local/share/kite/phone` is 0700, its files 0600, deleted texts are overwritten (`secure_delete`, and the search index tidied) an hour after they can no longer
+`~/.local/share/kite/calls` is 0700, its files 0600, deleted texts are overwritten (`secure_delete`, and the search index tidied) an hour after they can no longer
 be put back. No number, name, text, code or PIN goes to a log; the tests fail if one does. Links open only after a question that names the
 place; pictures in vCards are never fetched. The storage of the phone itself is not encrypted yet (`IMAGE.md`).
-The name is also the desktop's KiteOS Phone (kite-phone, which shows a phone on a computer): the two packages exclude each other, and
-`kite-update --add kite-phone` says so on a phone.
-
-Any program in the session can use `org.kiteos.Phone1`, as any program on a laptop can use the notifications: Flatpaks cannot unless told so.
+Any program in the session can use `org.kiteos.Calls1`, as any program on a laptop can use the notifications: Flatpaks cannot unless told so.
 
 ### Paused apps, sleep and short memory
 ([BACKGROUND.md](BACKGROUND.md).) The service, the call's screen and Clock's ring are units in `session.slice`: never paused, among the last to end for memory. They ask
@@ -169,7 +166,7 @@ No test dials: the stand-in refuses the world's emergency numbers with an error,
 After `MODEM.md` up to step 8, `AUDIO.md` up to step 5 and `SENSORS.md` step 4. **Do not dial emergency numbers to try them.** Help from a second phone.
 `journalctl --user -u kite-calls -f` in a second connection; send it with each failure (there is no number in it).
 
-1. **It runs.** `systemctl --user status kite-calls`; `busctl --user get-property org.kiteos.Phone1 /org/kiteos/Phone1 org.kiteos.Phone1 Line`: `calls` true, the operator's name.
+1. **It runs.** `systemctl --user status kite-calls`; `busctl --user get-property org.kiteos.Calls1 /org/kiteos/Calls1 org.kiteos.Calls1 Line`: `calls` true, the operator's name.
    Memory (`systemctl --user show -p MemoryCurrent kite-calls`) and, after ten minutes at rest, `voluntary_ctxt_switches` in its `/proc/…/status`.
 2. **SIM.** With a PIN set in another phone: Phone says it is locked, opens the PIN page; one wrong PIN, then the right one. Not the PUK: it is not passed on yet.
 3. **Texts** in and out; one of 400 characters both ways; one with emoji; five in a row; one while the phone sleeps (it must buzz within seconds); answer one from its

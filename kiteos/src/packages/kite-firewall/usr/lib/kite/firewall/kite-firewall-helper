@@ -14,6 +14,7 @@ goes (NetworkManager's dispatcher, 90-kite-firewall).
                                                  1714-1764); an entry for them changes
     kite-firewall-helper remove tcp|udp PORTS    take PORTS off the allowed list
     kite-firewall-helper option notify|discovery|ping on|off
+    kite-firewall-helper mobile APP on|off       may an app use mobile data (kite-firewall-mobile)
     kite-firewall-helper reset                   the settings as when installed
 
 Every change is saved to /etc/kite/firewall.json and the rules are loaded
@@ -31,7 +32,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
-from kitefirewall import config, network, rules  # noqa: E402
+from kitefirewall import config, mobile, network, rules  # noqa: E402
 
 NFT = os.environ.get("KITE_NFT", "/usr/sbin/nft") if config._TESTING else "/usr/sbin/nft"
 WATCH_UNIT = "kite-firewall-watch.service"
@@ -66,17 +67,20 @@ def load_rules(script):
     return None if res.returncode == 0 else (res.stderr.strip() or "nft failed")
 
 
-def watcher(conf):
-    """The blocked-connection watcher runs only while there is something to
-    watch: the firewall on. (It sleeps until the kernel logs a drop.)"""
+def watcher(conf, fresh=False):
+    """The watcher runs only while there is something to watch: the firewall
+    on, or apps kept off mobile data. (It sleeps until the kernel logs a drop
+    or such an app may have started.)"""
     if config._TESTING or not os.path.isdir("/run/systemd/system"):
         return
-    verb = "start" if conf["enabled"] else "stop"
+    verb = "start" if conf["enabled"] or conf["wifi_only"] else "stop"
+    if verb == "start" and fresh:
+        verb = "restart"                        # it reads the list of apps once, when it starts
     subprocess.run(["systemctl", "--no-block", verb, WATCH_UNIT],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def apply(conf):
+def apply(conf, fresh=False):
     """Load the rules for CONF and the networks in use; write what was
     loaded to state.json for the app. Returns the exit status."""
     connections = network.with_profiles(conf, network.active() or [])
@@ -91,8 +95,10 @@ def apply(conf):
         old = config.read_json(config.STATE, {}) or {}
         state["enabled"] = old.get("enabled", False)      # what is really loaded
         print("kite-firewall-helper: the rules could not be loaded: %s" % error, file=sys.stderr)
+    else:
+        mobile.fill(NFT, conf)
     config.write_json(config.STATE, state)
-    watcher(conf)
+    watcher(conf, fresh)
     return 1 if error else 0
 
 
@@ -139,6 +145,11 @@ def main(argv):
         if key not in config.OPTIONS or value not in ("on", "off"):
             return usage("option %s on|off" % "|".join(config.OPTIONS))
         conf[key] = value == "on"
+    elif cmd == "mobile" and len(args) == 2:
+        app, may = args
+        if not config.valid_app(app) or may not in ("on", "off"):
+            return usage("mobile APP on|off")
+        conf["wifi_only"] = sorted(set(conf["wifi_only"]) - {app} | ({app} if may == "off" else set()))
     elif cmd == "reset" and not args:
         conf = config.clean(None)
     else:
@@ -148,7 +159,7 @@ def main(argv):
     try:
         if cmd != "apply":
             config.save(conf)
-        return apply(conf)
+        return apply(conf, fresh=cmd in ("mobile", "reset"))
     finally:
         os.close(fd)
 

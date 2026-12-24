@@ -10,7 +10,7 @@ import time
 
 from gi.repository import Gio, GLib
 
-NAME, PATH = "org.kiteos.Phone1", "/org/kiteos/Phone1"
+NAME, PATH = "org.kiteos.Calls1", "/org/kiteos/Calls1"
 DO = "/sys/module/samsung_sipc/parameters/sim"
 bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 
@@ -48,7 +48,7 @@ def modem_does(what):
 
 
 def texts():
-    db = sqlite3.connect("file:/run/home/.local/share/kite/phone/phone.db?mode=ro", uri=True)
+    db = sqlite3.connect("file:/run/home/.local/share/kite/calls/phone.db?mode=ro", uri=True)
     return db.execute("SELECT out, text, state, modem FROM texts ORDER BY id").fetchall()
 
 
@@ -72,7 +72,7 @@ if sys.argv[1] == "first":
 else:
     modem_does("end")                                   # the other side
 until("and is over", lambda: all(c["state"] == "ended" for c in get("Calls")))
-db = sqlite3.connect("file:/run/home/.local/share/kite/phone/phone.db?mode=ro", uri=True)
+db = sqlite3.connect("file:/run/home/.local/share/kite/calls/phone.db?mode=ro", uri=True)
 result = db.execute("SELECT result FROM calls ORDER BY id DESC LIMIT 1").fetchone()[0]
 if result != "answered":
     sys.exit("the log says %s" % result)

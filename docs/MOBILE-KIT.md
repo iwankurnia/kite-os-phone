@@ -101,13 +101,13 @@ size = 360x640                              # another screen than 360x740
 allow = 'World clock' takes 40 x 48         # a finding that is right as it is: say why in a comment
 draft = the reason                          # findings are listed as "todo" and do not fail the run
 ```
-The workflow **Phone screens** (two to three minutes, on every push that touches the packages) opens each in a headless Wayfire at
+The workflow **Phone screens** (two to three minutes for a few, about ten for all on four machines, on every push that touches the packages) opens each in a headless Wayfire at
 1080 x 2220, scale 3, and fails when something reaches past the screen, a target is under 48 x 48 (56 for rows and main
 buttons, 64 in a corner), words are cut off or lie over others, contrast is under 4.5:1 (measured in the picture), a button has
 no name for the screen reader, a field hides behind the keyboard, an edge is off the grid, two sides differ, rows of a card do not
 start on one line, something is not in the middle, or a size, weight, radius or height is not of the families. Shortened words ("…") are listed as notes: read them.
 
-**Look at the pictures**: artifact `screens`, `out/strip-NAME.webp` has the variants side by side, `out/index.html` all of
+**Look at the pictures**: artifact `screens`, `out/strip-NAME.webp` has the variants side by side, `out/index-1.html` all of
 them, `out/report.txt` the findings, `out/grid-NAME.webp` the margins (blue 16, green 32) and the middle drawn over the picture,
 what is off in red, and a small blurred copy: with the words gone, title, groups and the one action must still show. The checks see mistakes, not ugliness.
 ```bash

@@ -109,7 +109,7 @@ def main():
         systemctl("daemon-reload")
         systemctl("restart", "kite-calls.service")
         if not check("the service for calls runs as its unit, in session.slice", timed(
-                lambda: rig.owned("session", "org.kiteos.Phone1") and rig.get("Line")["calls"], "the network")[0]
+                lambda: rig.owned("session", "org.kiteos.Calls1") and rig.get("Line")["calls"], "the network")[0]
                 and systemctl("show", "-p", "Slice", "--value", "kite-calls") == "session.slice"):
             print(systemctl("status", "-n", "40", "kite-calls"))
             return

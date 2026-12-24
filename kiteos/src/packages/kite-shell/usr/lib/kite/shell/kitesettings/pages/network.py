@@ -28,7 +28,7 @@ import shutil
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Gio, GLib, GObject, Gtk  # noqa: E402
 
 import kiteui  # noqa: E402
 
@@ -283,10 +283,10 @@ class Page(BasePage):
             GLib.source_remove(self.refresh_queued)
             self.refresh_queued = 0
         for obj, handler in self.handlers:
-            try:
+            if isinstance(obj, GObject.Object):         # NM.Device has a disconnect() of its own
+                GObject.signal_handler_disconnect(obj, handler)
+            else:
                 obj.disconnect(handler)
-            except TypeError:
-                pass
             if hasattr(obj, "kite_watched"):
                 obj.kite_watched = False
         self.handlers = []

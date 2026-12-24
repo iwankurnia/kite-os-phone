@@ -126,7 +126,7 @@ def main():
         assert "Snooze, 10 minutes" in found, found
         session.picture(os.path.join(out, "lock-alarm.png"))
         answers = []
-        rig.buses["session"].signal_subscribe(None, "org.kiteos.Phone1", "AlarmAnswered", None, None, 0, lambda *a: answers.append(a[5].unpack()[1]))
+        rig.buses["session"].signal_subscribe(None, "org.kiteos.Calls1", "AlarmAnswered", None, None, 0, lambda *a: answers.append(a[5].unpack()[1]))
         session.drag(40, 660, 320, 660, ms=400)                     # slide to stop
         rig.wait(lambda: answers == ["dismiss"], "the slide stops it: %s" % answers)
         print("ok: an alarm over the lock, stopped by the slide")

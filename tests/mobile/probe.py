@@ -6,9 +6,11 @@ One line of JSON each way: {"do": "tree"} -> every widget on the screen with
 its place, words and colours; "quiet" -> once the windows are drawn and
 nothing is waiting; "type", "stats", "count". The program itself knows nothing of this.
 """
+import faulthandler
 import json
 import os
 import runpy
+import signal
 import sys
 import time
 
@@ -56,7 +58,7 @@ def describe(widget, window, clip, out, parent, overlay):
     shown = [max(clip[0], box[0]), max(clip[1], box[1]), min(clip[2], box[2]), min(clip[3], box[3])]
     entry = {"type": type(widget).__name__, "rect": [x, y, width, height], "parent": parent, "layer": overlay,
              "shown": [shown[0], shown[1], shown[2] - shown[0], shown[3] - shown[1]],
-             "classes": context.list_classes(), "on": widget.is_sensitive()}
+             "classes": context.list_classes(), "on": widget.is_sensitive(), "min": widget.get_preferred_width()[0]}
     accessible = widget.get_accessible()
     if accessible is not None:
         entry["name"] = accessible.get_name() or ""
@@ -147,6 +149,31 @@ def on_draw(widget, _cr):
 
 def watch(window):
     window.connect("draw", on_draw)
+    window.connect_after("size-allocate", too_wide)
+
+
+told = set()
+
+
+def too_wide(window, _allocation):
+    """What makes a page wider than its window, said at the moment it is laid out: a while
+    later nothing may be left of it."""
+    def walk(widget):
+        if isinstance(widget, Gtk.ScrolledWindow) and widget.get_policy()[0] != Gtk.PolicyType.NEVER:
+            return                              # it is there to be wider
+        for child in kids_of(widget):
+            if child.get_mapped() and child.get_allocated_width() > window.get_allocated_width():
+                way, inner = [], child
+                while inner is not None:
+                    way.append("%s %d" % (type(inner).__name__, inner.get_preferred_width()[0]))
+                    inner = max((k for k in kids_of(inner) if k.get_visible()), key=lambda k: k.get_preferred_width()[0], default=None)
+                words = " > ".join(way)
+                if words not in told:
+                    told.add(words)
+                    print("kitemobile: wider than the window (%d): %s" % (child.get_allocated_width(), words), file=sys.stderr, flush=True)
+                return
+            walk(child)
+    walk(window)
 
 
 def memory():
@@ -202,10 +229,43 @@ class Counter:
 counter = [None]
 
 
+def bring(words, exact=True):
+    """As a finger would scroll: the control named WORDS into the middle of its page, when it is not
+    wholly in sight; without WORDS every page to its end."""
+    def up(widget):
+        while widget is not None and not isinstance(widget, Gtk.ScrolledWindow):
+            widget = widget.get_parent()
+        return widget
+
+    def walk(widget):
+        if not widget.get_mapped():
+            return False
+        if not words:
+            if isinstance(widget, Gtk.ScrolledWindow):
+                adj = widget.get_vadjustment()
+                adj.set_value(adj.get_upper() - adj.get_page_size())
+        elif words in (widget.get_accessible().get_name(), widget.get_text() if isinstance(widget, Gtk.Label) else None) or \
+                not exact and acts(widget) and words.lower() in (widget.get_accessible().get_name() or "").lower():
+            page = up(widget)
+            if page is not None:
+                adj, (_x, y) = page.get_vadjustment(), widget.translate_coordinates(page, 0, 0)
+                height, room = widget.get_allocated_height(), page.get_allocated_height()
+                if y < 0 or y + height > room - 72:                     # 72: the page's button lies over its end
+                    adj.set_value(adj.get_value() + y + height / 2 - room / 2)
+            return True
+        return any([walk(child) for child in kids_of(widget)]) if not words else any(walk(c) for c in kids_of(widget))
+    found = [walk(window) for window in Gtk.Window.list_toplevels() if window.get_mapped()]
+    if words and exact and not any(found):
+        bring(words, False)
+    return {}
+
+
 def answer(request):
     do = request["do"]
     if do == "tree":
         return tree()
+    if do == "bring":
+        return bring(request.get("words", ""))
     if do == "stats":
         return dict(memory(), first_frame_ms=round((state["mapped"] - STARTED) * 1000))
     if do == "type":
@@ -313,5 +373,6 @@ def main():
 
 
 if __name__ == "__main__":
+    faulthandler.register(signal.SIGUSR1)
     Gdk.set_allowed_backends("wayland")
     main()

@@ -3,7 +3,7 @@ started by systemd at its time, which has also woken the phone (WakeSystem, and
 kite-powerd, which reads the same timers).
 
 This process makes the sound and does what is answered; the screen over the lock is
-whoever shows calls (org.kiteos.Phone1.AlarmBegin). It rings whatever else is
+whoever shows calls (org.kiteos.Calls1.AlarmBegin). It rings whatever else is
 broken: without the phone's service it says so with a notification, without the sound
 server through ALSA, and it always vibrates.
 
@@ -20,7 +20,7 @@ from gi.repository import Gio, GLib
 
 from kitecalls import conf, sound, texts
 
-NAME, PATH = "org.kiteos.Phone1", "/org/kiteos/Phone1"
+NAME, PATH = "org.kiteos.Calls1", "/org/kiteos/Calls1"
 AGAIN = 3                       # times it snoozes by itself
 SERVICE_WAIT = 2500             # ms for the phone's service, then a notification
 EVENTS = {"alarm": "alarm-clock-elapsed", "timer": "timeout-completed"}

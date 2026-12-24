@@ -1,0 +1,222 @@
+"""Settings > Network on a phone: flight mode, Wi-Fi, a cable in an adapter, the
+proxy. All of it is the laptop's page; here a network is a row to tap, and what
+can be changed about the one in use is a page of its own."""
+import kitemobile as km
+import kiteui
+from gi.repository import GObject, Gtk
+
+from .. import desktop, host
+
+net = desktop.module("net")
+widgets = desktop.module("widgets")
+netdialogs = desktop.module("netdialogs")
+desk = desktop.module("pages.network")
+FIRST = 6                       # networks shown before "Show all"
+
+
+class Page(desk.Page):
+    rows = tuple(r for r in desk.Page.rows if not r[0].startswith("hotspot") and r[0] not in ("advanced", "details")
+                 and r[0] != "wifi-channels")
+    all_shown = False
+
+    def build(self):
+        self.laptop = super().build()       # what is not taken out of it lives on in it
+        add = km.Card()
+        add.add_row(self.row("hidden", "A network that does not show its name", icon="list-add-symbolic",
+                             on_activate=lambda: self.on_hidden(None)))
+        host.out(self.hidden_card)
+        self.networks_section.set_spacing(0)
+        self.networks_section.pack_start(add, False, False, 0)
+        self.proxy_row = self.row("proxy", "Only where your network's owner asks for one", on_activate=self.edit_proxy,
+                                  icon="preferences-system-network-symbolic")
+        proxy = km.Card(self.proxy_row)
+        self.proxy_section = proxy
+        widgets.show(proxy, desk.proxy_schema() is not None)
+        return host.body(self.message, self.flight_card, self.empty, self.wifi_section, self.networks_section,
+                         self.wired_section, proxy)
+
+    def edit_proxy(self):
+        self.on_proxy(None)
+
+    def show_proxy(self):
+        super().show_proxy()
+        self.proxy_row.set_subtitle(self.proxy_value.get_text())
+
+    # -- the hotspot, the details and the editor are elsewhere, or not on a phone
+    def show_hotspot(self, wifi, wired):
+        """On the page Mobile hotspot."""
+
+    def show_details(self, wifi, wired):
+        """On the page of the network."""
+
+    # -- one row for each network
+    def show_wifi(self, wifi):
+        super().show_wifi(wifi)
+        rows = self.networks.get_children()
+        if len(rows) > FIRST + 1 and not self.all_shown:
+            for row in rows[FIRST:]:
+                self.networks.remove(row)
+            self.networks.add_row(km.Row("Show all %d networks" % len(rows), icon="pan-down-symbolic",
+                                         on_activate=self.show_all, chevron=False))
+        self.networks.show_all()
+
+    def show_all(self):
+        self.all_shown = True
+        self.queue_refresh()
+
+    def network_row(self, wifi, point):
+        ssid, ap = point["ssid"], point["ap"]
+        busy = self.busy_ssid == ssid
+        if point["active"]:
+            words, act = "Connected", lambda: self.open_network(wifi, ssid)
+        elif busy:
+            words, act = "Connecting…", lambda: self.disconnect(wifi)
+        else:
+            words = ", ".join(w for w in ("Saved" if point["saved"] else "" if point["secure"] else "Open",
+                                          net.strength_words(point["strength"])) if w)
+            words = words[:1].upper() + words[1:].lower()
+            act = lambda: self.connect_to(wifi, ap, ssid)              # noqa: E731
+        end = None
+        if busy:
+            end = Gtk.Spinner()
+            end.start()
+        elif point["secure"] and not point["active"]:
+            end = kiteui.add_class(kiteui.icon_image("network-wireless-encrypted-symbolic", km.MINOR), "km-quiet")
+        more = (lambda: self.network_menu(wifi, ssid)) if point["saved"] and not point["active"] else None
+        row = km.Row(ssid, words, icon=net.strength_icon(point["strength"]), control=end, on_activate=act, menu=more,
+                     chevron=point["active"] and more is None)
+        km.set_name(row, "%s, %s%s" % (ssid, words, ", needs a password" if point["secure"] else ""))
+        return kiteui.add_class(row, "km-on") if point["active"] else row
+
+    def network_menu(self, wifi, ssid):
+        km.ActionSheet(self.window, ssid, [
+            ("user-trash-symbolic", "Forget this network", lambda: self.forget(wifi, ssid), "danger")]).open()
+
+    def open_network(self, wifi, ssid):
+        self.window.open(Network(self, wifi, ssid))
+
+
+class Network(host.PhonePage):
+    """The network the phone is on: addresses, how they are given, forgetting it."""
+    id = "network/one"
+    icon = "network-wireless-symbolic"
+
+    def __init__(self, parent, wifi, ssid):
+        super().__init__(parent.window)
+        self.parent_page, self.wifi, self.ssid = parent, wifi, ssid
+        self.client, self.title = parent.client, ssid
+        self.handlers = []
+
+    def build(self):
+        self.state = km.Row(self.ssid, "", icon="network-wireless-signal-excellent-symbolic")
+        self.settings = km.Card()
+        self.details = km.Card()
+        leave = km.Card(km.Row("Disconnect", icon="network-wireless-disabled-symbolic", on_activate=self.disconnect,
+                               chevron=False),
+                        km.Row("Forget this network", icon="user-trash-symbolic", on_activate=self.forget,
+                               chevron=False, destructive=True))
+        return host.body(km.Card(self.state), self.settings, km.Section("Connection"), self.details,
+                         host.note("Tap a line to copy it."), leave)
+
+    def shown(self):
+        for signal in ("notify::ip4-config", "notify::active-access-point"):
+            self.handlers.append(self.wifi.connect(signal, lambda *_: self.fill()))
+        self.fill()
+
+    def hidden(self):
+        for handler in self.handlers:
+            GObject.signal_handler_disconnect(self.wifi, handler)       # .disconnect() of a device leaves its network
+        self.handlers = []
+
+    def connection(self):
+        active = self.wifi.get_active_connection()
+        return active.get_connection() if active is not None else None
+
+    def fill(self):
+        ap, conn = self.wifi.get_active_access_point(), self.connection()
+        if ap is not None:
+            strength = ap.get_strength()
+            band = "5 GHz" if ap.get_frequency() > 4000 else "2.4 GHz"
+            self.state.set_subtitle("Connected, %s, %s" % (net.strength_words(strength).lower(), band))
+        self.settings.clear()
+        if conn is not None:
+            form = desk.nmconn.ip_form(conn)
+            words = "Automatic" if form["ip4"] == "auto" else "Fixed address"
+            if form["dns_mode"] == "manual" and form["ip4"] == "auto":
+                words += ", your own DNS"
+            self.settings.add_row(km.SwitchRow("Save data here", "Apps are told that data costs money on this network",
+                                               bool(form["metered"]), lambda on: self.set_metered(conn, on)))
+            self.settings.add_row(km.Row("Address and DNS", words, on_activate=lambda: self.edit(conn)))
+        self.settings.show_all()
+        self.details.clear()
+        rows = []
+        for config, name in ((self.wifi.get_ip4_config(), "IP address"), (self.wifi.get_ip6_config(), "IPv6 address")):
+            if config is not None:
+                found = [a.get_address() for a in config.get_addresses()][:3]
+                if found:
+                    rows.append((name, "\n".join(found)))
+                if name == "IP address" and config.get_gateway():
+                    rows.append(("Router", config.get_gateway()))
+                if name == "IP address" and config.get_nameservers():
+                    rows.append(("DNS", "\n".join(config.get_nameservers())))
+        if self.wifi.get_hw_address():
+            rows.append(("Hardware address", self.wifi.get_hw_address()))
+        for title, value in rows or [("IP address", "Not given yet")]:
+            self.details.add_row(copy_row(self, title, value))
+        self.details.show_all()
+
+    def set_metered(self, conn, on):
+        values = desk.nmconn.ip_form(conn)
+        values["metered"] = on
+        self.save(conn, values)
+
+    def edit(self, conn):
+        values = netdialogs.ask_ip(self.window, self.ssid, desk.nmconn.ip_form(conn))
+        if values is not None:
+            self.save(conn, values)
+
+    def save(self, conn, values):
+        from gi.repository import GLib
+
+        def reapplied(device, result, _data):
+            try:
+                device.reapply_finish(result)
+            except GLib.Error:
+                self.client.activate_connection_async(conn, device, None, None, None, None)
+
+        def saved(which, result, _data):
+            try:
+                which.commit_changes_finish(result)
+            except GLib.Error as e:
+                self.snack("Not saved: %s" % e.message)
+                return
+            self.wifi.reapply_async(conn, 0, 0, None, reapplied, None)
+            self.fill()
+        try:
+            desk.nmconn.apply_ip_form(conn, values)
+        except (GLib.Error, TypeError, ValueError) as e:
+            self.snack("These settings cannot be used: %s" % e)
+            return
+        conn.commit_changes_async(True, None, saved, None)
+
+    def disconnect(self):
+        self.window.back()
+        self.parent_page.disconnect(self.wifi)
+
+    def forget(self):
+        if km.confirm(self.window, "Forget “%s”?" % self.ssid,
+                      "Its password goes, and the phone no longer joins it by itself.", ok="Forget", danger=True):
+            for conn in [c for c in self.client.get_connections() if desk.connection_ssid(c) == self.ssid]:
+                conn.delete_async(None, None, None)
+            self.window.back()
+
+
+def copy_row(page, title, value):
+    """A value that a tap copies."""
+    def copy():
+        from gi.repository import Gdk
+        Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(value, -1)
+        page.window.snack("%s copied" % title)
+    row = km.Row(title, value, lines=3, on_activate=copy, chevron=False)
+    km.set_name(row, "%s, %s, tap to copy it" % (title, value))
+    return row

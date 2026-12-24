@@ -58,7 +58,7 @@ def ringing(rig, **how):
 
 
 def book(rig):
-    return store.Store(os.path.join(rig.env["XDG_DATA_HOME"], "kite", "phone", "phone.db"))
+    return store.Store(os.path.join(rig.env["XDG_DATA_HOME"], "kite", "calls", "phone.db"))
 
 
 def test_somebody_calls_and_is_answered(rig):
@@ -507,7 +507,7 @@ def test_the_service_dies_in_a_call(rig):
     rig.wait(lambda: "set-card-profile alsa_card.a8 Voice Call" in rig.sound(), "the profile")
     rig.service.send_signal(signal.SIGKILL)
     rig.service.wait()
-    rig.wait(lambda: not rig.owned("session", "org.kiteos.Phone1"), "gone")
+    rig.wait(lambda: not rig.owned("session", "org.kiteos.Calls1"), "gone")
     rig.start_service()
     again = rig.wait(lambda: rig.talk(state="active"), "the same call")
     assert again["id"] == t["id"] and again["answered"] == rig.talk()["answered"]
@@ -586,7 +586,7 @@ def test_help_during_another_call(rig):
 
 
 def test_contacts_that_cannot_be_read(rig):
-    folder = os.path.join(rig.env["XDG_DATA_HOME"], "kite", "phone")
+    folder = os.path.join(rig.env["XDG_DATA_HOME"], "kite", "calls")
     import sqlite3
     db = sqlite3.connect(folder + "/contacts.db")
     db.execute("DROP TABLE numbers")
@@ -607,7 +607,7 @@ def test_the_screen_dies(rig):
     rig.env["KITE_CALL_SCREEN"] = str(script)
     rig.start_service()
     host = "import sys; from gi.repository import Gio, GLib; b = Gio.bus_get_sync(Gio.BusType.SESSION, None); " \
-           "b.call_sync('org.kiteos.Phone1', '/org/kiteos/Phone1', 'org.kiteos.Phone1', 'Host', GLib.Variant('(s)', ('app',)), None, 0, 5000, None); " \
+           "b.call_sync('org.kiteos.Calls1', '/org/kiteos/Calls1', 'org.kiteos.Calls1', 'Host', GLib.Variant('(s)', ('app',)), None, 0, 5000, None); " \
            "print('hosting', flush=True); GLib.MainLoop().run()"
     child = rig.start(["python3", "-c", host])
     rig.wait(lambda: "hosting" in rig.log_text(), "a host")
@@ -695,7 +695,7 @@ def test_a_text_the_modem_does_not_forget_comes_once(rig):
     for _ in range(2):
         rig.service.send_signal(signal.SIGKILL)
         rig.service.wait()
-        rig.wait(lambda: not rig.owned("session", "org.kiteos.Phone1"), "gone")
+        rig.wait(lambda: not rig.owned("session", "org.kiteos.Calls1"), "gone")
         rig.start_service()
         rig.spin(0.4)
     assert len(book(rig).texts(1)) == 1
@@ -715,18 +715,18 @@ def test_a_long_text_in_parts(rig):
 
 def test_no_room(rig):
     """A full disk: the phone still rings, and texts stay with the modem until there is room."""
-    folder = os.path.join(rig.env["XDG_DATA_HOME"], "kite", "phone")
+    folder = os.path.join(rig.env["XDG_DATA_HOME"], "kite", "calls")
     ringing(rig)
     rig.world("hang_up")
     rig.wait(lambda: rig.get("Unseen")["missed"] == 1, "a call in the log")
     rig.service.terminate()
     rig.service.wait()
-    rig.wait(lambda: not rig.owned("session", "org.kiteos.Phone1"), "gone")
+    rig.wait(lambda: not rig.owned("session", "org.kiteos.Calls1"), "gone")
     # no file may grow past what the log needs: SQLite gets EFBIG as it would ENOSPC
     limit = os.path.getsize(folder + "/phone.db") // 512 + 8
     service = rig.service.args
     rig.service = rig.start(["bash", "-c", "ulimit -f %d; trap '' XFSZ; exec python3 %s" % (limit, service[1])])
-    rig.wait(lambda: rig.owned("session", "org.kiteos.Phone1"), "the service")
+    rig.wait(lambda: rig.owned("session", "org.kiteos.Calls1"), "the service")
     for i in range(40):
         rig.world("text", text="secret %d " % i + "x" * 900)
     rig.wait(lambda: rig.world("kept") and [n for n in rig.notes() if n["title"] == "No room for new texts"], "it says so", 20)
@@ -735,7 +735,7 @@ def test_no_room(rig):
     rig.spin(0.5)
     rig.service.kill()
     rig.service.wait()
-    rig.wait(lambda: not rig.owned("session", "org.kiteos.Phone1"), "gone")
+    rig.wait(lambda: not rig.owned("session", "org.kiteos.Calls1"), "gone")
     rig.start_service()                                                 # there is room again
     rig.wait(lambda: rig.world("kept") == [], "all taken over")
     found = sorted(int(t["text"].split()[1]) for t in book(rig).texts(1, 100))
@@ -745,7 +745,7 @@ def test_no_room(rig):
 def test_no_file_at_all(rig):
     rig.service.terminate()
     rig.service.wait()
-    folder = os.path.join(rig.env["XDG_DATA_HOME"], "kite", "phone")
+    folder = os.path.join(rig.env["XDG_DATA_HOME"], "kite", "calls")
     for name in os.listdir(folder):
         os.unlink(os.path.join(folder, name))
     os.mkdir(folder + "/phone.db")                                      # cannot be opened
@@ -863,7 +863,7 @@ def test_alarm(rig):
                                                  "snooze": GLib.Variant("i", 10)})
     assert rig.get("Alarm")["title"] == "Work"
     answers = []
-    rig.buses["session"].signal_subscribe("org.kiteos.Phone1", "org.kiteos.Phone1", "AlarmAnswered", None, None, 0,
+    rig.buses["session"].signal_subscribe("org.kiteos.Calls1", "org.kiteos.Calls1", "AlarmAnswered", None, None, 0,
                                           lambda *a: answers.append(a[5].unpack()))
     assert rig.calls("Key", "(s)", "volume-up") == (True,)
     rig.wait(lambda: answers == [(number, "snooze")], "snoozed by the key")
@@ -883,7 +883,7 @@ def test_two_alarms_at_once(rig):
 
 def test_people(rig):
     from kitecalls import contacts, vcard
-    people = contacts.Contacts(os.path.join(rig.env["XDG_DATA_HOME"], "kite", "phone", "contacts.db"))
+    people = contacts.Contacts(os.path.join(rig.env["XDG_DATA_HOME"], "kite", "calls", "contacts.db"))
     people.save(vcard.Person("Rina", [["Mobile", "0812-0000-4417"]]))
     args = dict(name="org.kiteos.Contacts1", path="/org/kiteos/Contacts1")
     rig.calls("Touch", **args)
@@ -896,7 +896,7 @@ def test_people(rig):
 def test_only_the_owner_reads_the_files(rig):
     rig.world("text", text="Private")
     rig.wait(lambda: rig.notes(), "the text")
-    folder = os.path.join(rig.env["XDG_DATA_HOME"], "kite", "phone")
+    folder = os.path.join(rig.env["XDG_DATA_HOME"], "kite", "calls")
     assert stat.S_IMODE(os.stat(folder).st_mode) == 0o700
     assert {stat.S_IMODE(os.stat(os.path.join(folder, f)).st_mode) for f in os.listdir(folder)} == {0o600}
 

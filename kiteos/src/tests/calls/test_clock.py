@@ -130,7 +130,7 @@ def test_the_service_starts_anew_while_it_rings(desk):
     desk.wait(lambda: desk.get("Alarm"), "the screen")
     desk.service.kill()
     desk.service.wait()
-    desk.wait(lambda: not desk.owned("session", "org.kiteos.Phone1"), "gone")
+    desk.wait(lambda: not desk.owned("session", "org.kiteos.Calls1"), "gone")
     desk.start_service()
     shown = desk.wait(lambda: desk.get("Alarm"), "the screen again")
     desk.calls("AlarmAnswer", "(us)", shown["id"], "dismiss")
