@@ -33,58 +33,87 @@ namespace motion
 {
 /** A window that has not drawn yet is told its size with its very first
  *  configure: an app that draws once for nothing takes a tenth of a second
- *  longer to appear. */
+ *  longer to appear. And when it maps with that size it is taken as it is:
+ *  Wayfire would make it fit its idea of the screen first, and wait for that. */
 class first_size_t
 {
   public:
-    first_size_t(wlr_xdg_surface *surface, std::function<wf::output_t*()> output, motion_protocol_t *protocol) :
-        surface(surface)
+    first_size_t(wlr_xdg_surface *surface, std::function<wf::output_t*()> output, motion_protocol_t *protocol,
+        std::function<void()> gone) : surface(surface)
     {
         on_commit.set_callback([this, output, protocol] (void*)
         {
             auto top = this->surface->toplevel;
             auto wo  = output();
-            if (!this->surface->initial_commit || !top || !wo)
+            if (mapped || !top || !wo)
             {
                 return;
             }
 
-            const auto g = wo->get_relative_geometry();
-            if (top->parent)
+            if (this->surface->initial_commit)
             {
-                wlr_xdg_toplevel_set_size(top, g.width, 0);
-                return;
+                tell(top, wo->get_relative_geometry(), protocol->find(this->surface->surface));
+            } else if (this->surface->surface->mapped)
+            {
+                mapped = true;
+                take(top, wo->get_relative_geometry());
             }
-
-            const int h = protocol->find(this->surface->surface) ? g.height : g.height - 36 - 24;
-            const int w = std::max(g.width, top->current.min_width);
-            wlr_xdg_toplevel_set_size(top, w, (int)std::round(double(h) * w / g.width));
-            wlr_xdg_toplevel_set_tiled(top, WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT | WLR_EDGE_RIGHT);
-            wlr_xdg_toplevel_set_maximized(top, true);
         });
+        on_destroy.set_callback([gone] (void*) { gone(); });
         on_commit.connect(&surface->surface->events.commit);
+        on_destroy.connect(&surface->events.destroy);
+    }
+
+    void stop()
+    {
+        on_commit.disconnect();
+        on_destroy.disconnect();
     }
 
   private:
     wlr_xdg_surface *surface;
-    wf::wl_listener_wrapper on_commit;
+    bool mapped = false;
+    wf::wl_listener_wrapper on_commit, on_destroy;
+
+    static void tell(wlr_xdg_toplevel *top, const wf::geometry_t& g, bool knows_the_bars)
+    {
+        if (top->parent)
+        {
+            wlr_xdg_toplevel_set_size(top, g.width, 0); // a sheet: as high as it likes
+            return;
+        }
+
+        const int h = knows_the_bars ? g.height : g.height - 36 - 24;
+        const int w = std::max(g.width, top->current.min_width);
+        wlr_xdg_toplevel_set_size(top, w, (int)std::round(double(h) * w / g.width));
+        wlr_xdg_toplevel_set_tiled(top, WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT | WLR_EDGE_RIGHT);
+        wlr_xdg_toplevel_set_maximized(top, true);
+    }
+
+    static void take(wlr_xdg_toplevel *top, const wf::geometry_t& g)
+    {
+        auto v = wf::toplevel_cast(wf::wl_surface_to_wayfire_view(top->base->surface->resource));
+        if (!v || v->is_mapped())
+        {
+            return;
+        }
+
+        wlr_box box;
+        wlr_xdg_surface_get_geometry(top->base, &box);
+        v->toplevel()->pending().geometry = {(g.width - box.width) / 2, std::max(0, (g.height - box.height) / 2),
+            box.width, box.height};
+    }
 };
 
 class plugin_t : public wf::plugin_interface_t, public motion_listener_t
 {
-    struct waiting_t
-    {
-        std::unique_ptr<first_size_t> size;
-        wf::wl_listener_wrapper on_map, on_destroy;
-    };
-
     wf::shared_data::ref_ptr_t<wf::ipc::method_repository_t> ipc;
     std::unique_ptr<motion_protocol_t> protocol;
     std::unique_ptr<phone_t> phone;
     wf::output_t *output = nullptr;
     std::set<wf::ipc::client_interface_t*> watchers;
-    std::map<wlr_xdg_surface*, std::unique_ptr<waiting_t>> waiting;
-    std::vector<std::unique_ptr<waiting_t>> done;
+    std::map<wlr_xdg_surface*, std::unique_ptr<first_size_t>> windows;
+    std::vector<std::unique_ptr<first_size_t>> done;
     wf::wl_idle_call sweep;
     double virtual_now = -1;
 
@@ -143,7 +172,7 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
         watchers.clear();
         phone.reset();
         protocol.reset();
-        waiting.clear();
+        windows.clear();
         sweep.disconnect();
         done.clear();
     }
@@ -256,31 +285,23 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
     wf::signal::connection_t<wf::new_xdg_surface_signal> on_new_window = [this] (wf::new_xdg_surface_signal *ev)
     {
         auto s = ev->surface;
-        if (!s || !s->surface || waiting.count(s))
+        if (!s || !s->surface || windows.count(s))
         {
             return;
         }
 
-        auto w  = std::make_unique<waiting_t>();
-        w->size = std::make_unique<first_size_t>(s, [this] () { return phone ? output : nullptr; }, protocol.get());
-        auto gone = [this, s] (void*)
+        windows[s] = std::make_unique<first_size_t>(s, [this] () { return phone ? output : nullptr; }, protocol.get(),
+            [this, s] ()
         {
-            auto it = waiting.find(s);
-            if (it != waiting.end())
+            auto it = windows.find(s);
+            if (it != windows.end())
             {
-                it->second->on_map.disconnect();
-                it->second->on_destroy.disconnect();
-                it->second->size.reset();
-                done.push_back(std::move(it->second)); // this very listener is part of it
-                waiting.erase(it);
+                it->second->stop();
+                done.push_back(std::move(it->second)); // this very call comes from it
+                windows.erase(it);
                 sweep.run_once();
             }
-        };
-        w->on_map.set_callback(gone);
-        w->on_destroy.set_callback(gone);
-        w->on_map.connect(&s->surface->events.map);
-        w->on_destroy.connect(&s->events.destroy);
-        waiting[s] = std::move(w);
+        });
     };
 
     wf::signal::connection_t<wf::view_mapped_signal> on_mapped = [this] (wf::view_mapped_signal *ev)

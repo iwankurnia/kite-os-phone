@@ -65,6 +65,7 @@ class motion_surface_t
     uint32_t dismiss = KITE_MOTION_SURFACE_V1_DISMISS_DRAG | KITE_MOTION_SURFACE_V1_DISMISS_OUTSIDE |
         KITE_MOTION_SURFACE_V1_DISMISS_BACK;
     uint32_t colour = 0xf3f3f3;
+    bool colour_said = false;
 
     // page(), until the commit it belongs to.
     bool page_waits = false;
@@ -382,6 +383,7 @@ class motion_protocol_t
                 if (auto s = of(r))
                 {
                     s->colour = rgb & 0xffffff;
+                    s->colour_said = true;
                 }
             };
             t.set_dismiss = [] (wl_client*, wl_resource *r, uint32_t ways)

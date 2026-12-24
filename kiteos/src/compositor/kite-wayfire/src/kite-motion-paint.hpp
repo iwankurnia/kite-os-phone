@@ -176,7 +176,7 @@ class painter_t
                 for (const auto& b : middle)
                 {
                     scissor(b);
-                    OpenGL::clear({i.r, i.g, i.b, 1.0}, GL_COLOR_BUFFER_BIT);
+                    OpenGL::clear({i.r * i.shade, i.g * i.shade, i.b * i.shade, 1.0}, GL_COLOR_BUFFER_BIT);
                 }
             }
 
@@ -255,7 +255,8 @@ class painter_t
         // Shrunk by more than a third: four readings, or small text glitters.
         const bool four = i.turn > 1.34; // turn: the picture's pixels to one of the screen's
         const float e   = four ? 0.25f * i.turn * px : 0.0f;
-        p.uniform2f("spread", e / i.dst.w * 1.0f, e / i.dst.h * 1.0f);
+        p.uniform2f("spread", e / i.dst.w, e / i.dst.h);
+        p.uniform1f("shade", i.shade);
         if (&p == &shaped)
         {
             p.uniform1f("strength", i.alpha);
@@ -283,8 +284,8 @@ class painter_t
         GL_CALL(glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA));
         shapes.use(wf::TEXTURE_TYPE_RGBA);
         shapes.uniformMatrix4f("mvp", matrix);
-        const float a = i.alpha;
-        shapes.uniform4f("ink", {i.r * a, i.g * a, i.b * a, a});
+        const float a = i.alpha, c = a * i.shade;
+        shapes.uniform4f("ink", {i.r * c, i.g * c, i.b * c, a});
         item_t e = i;
         if (i.kind == item_t::SHADOW)
         {
@@ -342,7 +343,8 @@ varying highp vec2 at;
 @builtin@
 uniform highp vec4 place;
 uniform highp vec2 spread;
-vec4 seen() {
+uniform highp float shade;
+vec4 read_it() {
     vec2 uv = (at - place.xy) * place.zw;
     uv.y = 1.0 - uv.y;
     if (spread.x == 0.0) {
@@ -350,6 +352,10 @@ vec4 seen() {
     }
     return 0.25 * (get_pixel(uv + spread) + get_pixel(uv - spread) +
         get_pixel(uv + vec2(spread.x, -spread.y)) + get_pixel(uv + vec2(-spread.x, spread.y)));
+}
+vec4 seen() {
+    vec4 c = read_it();
+    return vec4(c.rgb * shade, c.a);
 }
 )";
         static const std::string corners = R"(

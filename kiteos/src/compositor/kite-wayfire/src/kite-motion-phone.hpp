@@ -145,7 +145,7 @@ class phone_t
     trace_t trace;
     wf::wl_idle_call later;
     wf::wl_timer<false> alarm;
-    wf::wl_listener_wrapper on_present;
+    wf::wl_listener_wrapper on_present, on_keyboard_commit;
 
     wf::option_wrapper_t<bool> reduce_motion{"kite-mobile-motion/reduce_motion"};
     wf::option_wrapper_t<std::string> bar_names{"kite-mobile-motion/bars"};
@@ -216,6 +216,7 @@ class phone_t
         later.disconnect();
         alarm.disconnect();
         on_present.disconnect();
+        on_keyboard_commit.disconnect();
         on_tile.disconnect();
         on_fullscreen.disconnect();
         on_minimize.disconnect();
@@ -254,6 +255,11 @@ class phone_t
     void use_clock(double ms)
     {
         virtual_now = ms;
+        if (!on && (ms >= 0))
+        {
+            now = ms; // no alarm rings on a test's clock
+            deadlines();
+        }
     }
 
     json_t report(bool clear)
@@ -1858,8 +1864,26 @@ class phone_t
         keyboard.view   = v->weak_from_this();
         keyboard.motion = m;
         keyboard.parked = false;
-        keyboard.height = v->get_surface_root_node()->get_bounding_box().height;
         keyboard.picture.reset();
+        measure_keyboard();
+        on_keyboard_commit.set_callback([this] (void*)
+        {
+            // Another layout, higher or lower, while it is up.
+            const double was = keyboard.height;
+            measure_keyboard();
+            if ((keyboard.height != was) && keyboard.up && (hold != hold_t::KEYBOARD))
+            {
+                keyboard.in.to(keyboard.height, tuning::SHEET);
+                if (auto t = find(front); t && (base == base_t::APP))
+                {
+                    place(*t);
+                }
+
+                go("keyboard");
+            }
+        });
+        on_keyboard_commit.disconnect();
+        on_keyboard_commit.connect(&v->get_wlr_surface()->events.commit);
         if (m)
         {
             // It stays mapped, and says when it is wanted (show, hide).
@@ -1869,6 +1893,16 @@ class phone_t
         } else
         {
             keyboard_moves(true);
+        }
+    }
+
+    /** From the surface itself: its node hears of its size a moment later. */
+    void measure_keyboard()
+    {
+        auto v = keyboard.view.lock();
+        if (auto s = v ? v->get_wlr_surface() : nullptr)
+        {
+            keyboard.height = s->current.height;
         }
     }
 
@@ -3158,7 +3192,7 @@ class phone_t
         auto t = find(front);
         if (t && (base == base_t::APP) && (layer == layer_t::STILL) && !open_shade() && !start.open)
         {
-            if (switched)
+            if (switched && !finger.owns(id))
             {
                 switched = false; // it is used: now it is the last one
                 commit_order();
@@ -3343,10 +3377,7 @@ class phone_t
     enum : uint64_t
     {
         K_NOTHING = 1,
-        K_HOME_DIM,
         K_TINT,
-        K_SHADE_DIM,
-        K_START_DIM,
     };
 
     static uint64_t key(uint64_t id, int use = 0)
@@ -3401,6 +3432,16 @@ class phone_t
         i.alpha  = alpha;
         ink(i, rgb);
         f.items.push_back(i);
+    }
+
+    /** All that is there from the item FIRST on, darker by ALPHA: the same as
+     *  black over it, without painting anything twice. */
+    static void dim(frame_t& f, size_t first, double alpha)
+    {
+        for (size_t i = first; i < f.items.size(); i++)
+        {
+            f.items[i].shade *= 1 - std::clamp(alpha, 0.0, 1.0);
+        }
     }
 
     void shadow(frame_t& f, uint64_t key, const rect_t& r, double radius, double reach, double alpha)
@@ -3460,6 +3501,7 @@ class phone_t
         const double k = pose.at.w / s.w;
         const auto clip = pose.at;
         const double r  = pose.radius;
+        const size_t first = f.items.size();
         auto in = [&] (const rect_t& q) { return into(q, pose.at, s); };
         fill(f, key(t.id, 0), clip, t.page_colour(), alpha, r, r);
 
@@ -3548,7 +3590,7 @@ class phone_t
 
         for (auto& d : t.sheets)
         {
-            put_sheet(f, t, *d, pose, alpha);
+            put_sheet(f, t, *d, pose, alpha, first);
         }
     }
 
@@ -3557,13 +3599,14 @@ class phone_t
     {
         const auto s = screen();
         const auto p = back_preview(back.in.value, back.left, s);
+        const size_t first = f.items.size();
         fill(f, key(t.id, 2), s.whole(), t.page_colour(), 1);
         if (!t.below.empty())
         {
             put_still(f, t.below.back(), 4, s.whole(), 0, 0, 1, [&] (const rect_t& q) { return on_screen(t, q); });
         }
 
-        fill(f, key(t.id, 3), s.whole(), 0, 0.12 * (1 - ramp(back.in.value, 0, s.w * tuning::BACK_FULL)));
+        dim(f, first, 0.12 * (1 - ramp(back.in.value, 0, s.w * tuning::BACK_FULL)));
         shadow(f, key(t.id, 4), p.at, p.radius, 16, 0.18 * ramp(back.in.value, 0, 30));
         fill(f, key(t.id, 5), p.at, t.page_colour(), 1, p.radius, p.radius);
         put_live(f, t.picture, p.at, p.radius, p.radius, 1, [&] (const rect_t& q)
@@ -3603,7 +3646,7 @@ class phone_t
         }
     }
 
-    void put_sheet(frame_t& f, task_t& t, sheet_t& d, const card_pose_t& pose, double alpha)
+    void put_sheet(frame_t& f, task_t& t, sheet_t& d, const card_pose_t& pose, double alpha, size_t first)
     {
         if ((d.height <= 0) || (d.in.value <= 0) || !d.picture)
         {
@@ -3618,7 +3661,7 @@ class phone_t
             1 - std::clamp(upper.in.value / upper.height, 0.0, 1.0) : 1;
         auto in = [&] (const rect_t& q) { return into(q, pose.at, s); };
         const double part = std::clamp(d.in.value / d.height, 0.0, 1.0);
-        fill(f, key(d.id, 0), pose.at, 0, tuning::SHEET_DIM * part * alpha * under, pose.radius, pose.radius);
+        dim(f, first, tuning::SHEET_DIM * part * under);
         use(d.picture);
         const double top = sheet_top(d), dy = top - d.picture->box.y;
         if (d.in.value > d.height)
@@ -3694,7 +3737,7 @@ class phone_t
             const double a    = 1 - ramp(rise, 0, 0.5 * s.h);
             if (p.above)
             {
-                fill(f, K_START_DIM, s.whole(), 0, tuning::HOME_DIM * in / s.h * a);
+                dim(f, 0, tuning::HOME_DIM * in / s.h * a);
             }
 
             put_live(f, p.picture, rect_t{0, off, s.w, in}.moved(0, -rise), round, 0, a,
@@ -3705,7 +3748,7 @@ class phone_t
         // A shade is uncovered by its lower edge; what is on it comes along a
         // little, so that its first line is there from the start.
         const double along = saver || reduce_motion ? 0 : off * 0.12;
-        fill(f, K_SHADE_DIM, s.whole(), 0, tuning::SHEET_DIM * in / s.h);
+        dim(f, 0, tuning::SHEET_DIM * in / s.h);
         put_live(f, p.picture, {0, 0, s.w, in}, 0, round, 1, [&] (const rect_t& q) { return q.moved(0, -along); });
     }
 
@@ -3727,8 +3770,7 @@ class phone_t
             {
                 return rect_t{s.w / 2 + (q.x - s.w / 2) * k, s.h / 2 + (q.y - s.h / 2) * k, q.w * k, q.h * k};
             });
-            fill(f, K_HOME_DIM, s.whole(), 0, tuning::HOME_DIM * std::clamp(1 - reveal.value, 0.0, 1.0) *
-                (1 - std::clamp(tasks_in.value, 0.0, 1.0)));
+            dim(f, 0, tuning::HOME_DIM * std::clamp(1 - reveal.value, 0.0, 1.0));
         }
 
         if (!start.above)
@@ -3739,28 +3781,25 @@ class phone_t
         const double tv = std::clamp(tasks_in.value, 0.0, 1.0);
         if (tv > 0.002)
         {
-            if (!saver)
+            make_blur();
+            if (blurred && !saver)
             {
-                make_blur();
-                if (blurred)
-                {
-                    auto b = blurred;
-                    put(f, key(blurred_id), [b] () { return wf::texture_t{b->fb.tex}; }, s.whole(), s.whole(), 0, 0, tv,
-                        true, 0, 1);
-                }
+                auto b = blurred;
+                put(f, key(blurred_id), [b] () { return wf::texture_t{b->fb.tex}; }, s.whole(), s.whole(), 0, 0, tv,
+                    true, 0, 1);
+            } else
+            {
+                fill(f, K_TINT, s.whole(), 0x181c28, 0.88 * tv);
             }
-
-            fill(f, K_TINT, s.whole(), 0x181c28, (saver ? 0.88 : tuning::TASKS_TINT) * tv);
         }
 
         for (auto& c : cards)
         {
             put_card(f, c);
-        }
-
-        if (tv > 0.002)
-        {
-            put_labels(f, tv);
+            if (tv > 0.002)
+            {
+                put_label(f, c, tv);
+            }
         }
 
         if (t && (base == base_t::APP) && (layer != layer_t::CARDS))
@@ -3842,7 +3881,7 @@ class phone_t
      *  while anything moves. */
     void make_blur()
     {
-        if (!home->ready() || (blurred && ((blurred_of == home->version) || running)))
+        if (saver || !home->ready() || (blurred && ((blurred_of == home->version) || running)))
         {
             return;
         }
@@ -3851,6 +3890,14 @@ class phone_t
         auto b = std::make_shared<buffer_t>();
         painter.blur(home->texture(), b->fb, std::ceil(s.w * scale() / tuning::BLUR_DOWN),
             std::ceil(s.h * scale() / tuning::BLUR_DOWN));
+        // Its dark tint too: one picture, painted once.
+        b->fb.geometry = output->get_relative_geometry();
+        b->fb.scale    = b->fb.viewport_width / s.w;
+        b->fb.wl_transform = WL_OUTPUT_TRANSFORM_NORMAL;
+        b->fb.transform    = glm::mat4(1.0);
+        frame_t tint;
+        fill(tint, K_TINT, s.whole(), 0x181c28, tuning::TASKS_TINT);
+        painter.paint(b->fb, wf::region_t{b->fb.geometry}, tint.items, [&] (const item_t& i) { return tint.texture(i); });
         blurred    = b;
         blurred_id = next_id();
         blurred_of = home->version;
@@ -3919,39 +3966,36 @@ class phone_t
         return t.badge->tex.width > 0 ? t.badge : nullptr;
     }
 
-    /** Name and icon above each card, and what the app is up to. */
-    void put_labels(frame_t& f, double tv)
+    /** Name and icon above a card, and what the app is up to. */
+    void put_label(frame_t& f, const card_t& c, double tv)
     {
-        for (auto& c : cards)
+        auto t = find(c.task);
+        if (!t || ((c.use != card_t::PLACED) && (c.use != card_t::LEAVING)))
         {
-            auto t = find(c.task);
-            if (!t || ((c.use != card_t::PLACED) && (c.use != card_t::LEAVING)))
-            {
-                continue;
-            }
-
-            const auto at  = c.s.at();
-            const double w = tasks_layout(1, screen()).cards[0].w;
-            make_label(*t, w);
-            if (!t->label || (t->label->tex.width <= 0))
-            {
-                continue;
-            }
-
-            auto l = t->label;
-            const double px = 1 / scale();
-            double x = at.cx() - w / 2;
-            double y = at.y - tasks_layout_t::HEADER - (c.use == card_t::PLACED ? scroll.value : 0);
-            if (c.s.resting())
-            {
-                x = std::round(x / px) * px; // whole pixels: sharp letters
-                y = std::round(y / px) * px;
-            }
-
-            const rect_t place{x, y, l->tex.width * px, l->tex.height * px};
-            put(f, key(l->id), [l] () { return l->texture(); }, place, place, 0, 0,
-                tv * std::clamp(c.s.alpha.value, 0.0, 1.0), false, scale(), place.w);
+            return;
         }
+
+        const auto at  = c.s.at();
+        const double w = tasks_layout(1, screen()).cards[0].w;
+        make_label(*t, w);
+        if (!t->label || (t->label->tex.width <= 0))
+        {
+            return;
+        }
+
+        auto l = t->label;
+        const double px = 1 / scale();
+        double x = at.cx() - w / 2;
+        double y = at.y - tasks_layout_t::HEADER - (c.use == card_t::PLACED ? scroll.value : 0);
+        if (c.s.resting())
+        {
+            x = std::round(x / px) * px; // whole pixels: sharp letters
+            y = std::round(y / px) * px;
+        }
+
+        const rect_t place{x, y, l->tex.width * px, l->tex.height * px};
+        put(f, key(l->id), [l] () { return l->texture(); }, place, place, 0, 0,
+            tv * std::clamp(c.s.alpha.value, 0.0, 1.0), false, scale(), place.w);
     }
 
     void make_label(task_t& t, double width)
@@ -4218,6 +4262,7 @@ class phone_t
             keyboard.picture->freeze(scale());
         }
 
+        on_keyboard_commit.disconnect();
         park_keyboard(false); // Wayfire counts how often a node was switched off
         drop_slide(v.get());
         keyboard.view.reset();

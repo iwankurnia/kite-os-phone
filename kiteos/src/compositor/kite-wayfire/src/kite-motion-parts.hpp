@@ -160,7 +160,8 @@ struct task_t
 
     uint32_t page_colour() const
     {
-        return motion ? motion->colour : colour;
+        // While its window fades in, the page it was started with stays.
+        return motion && motion->colour_said && !first.running() ? motion->colour : colour;
     }
 };
 

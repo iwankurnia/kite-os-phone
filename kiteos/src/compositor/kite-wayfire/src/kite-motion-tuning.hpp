@@ -58,7 +58,7 @@ constexpr double PROJECT      = 0.15; // where it would have come to rest
 
 // -------------------------------------------------------------- decisions --
 constexpr double HOME_RANGE    = 0.40;  // of the height; past its middle it completes
-constexpr double SHEET_RANGE   = 0.60;  // the same for Start and the shades
+constexpr double SHEET_RANGE   = 0.40;  // the same for Start and the shades: a short throw is enough
 constexpr double TASKS_AT      = 0.25;  // of the height: a slow finger past it opens Task view
 constexpr double TASKS_SLOW    = 140;
 constexpr double TASKS_LEAVE   = 0.15;  // back below it: not Task view after all

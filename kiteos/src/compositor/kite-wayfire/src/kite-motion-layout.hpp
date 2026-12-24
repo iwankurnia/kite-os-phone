@@ -282,6 +282,7 @@ struct item_t
     rect_t clip;      // what of it shows
     double top = 0, bottom = 0; // the clip's corner radii
     float alpha = 1;
+    float shade = 1; // darker by this: what dims the screen costs no pass of its own
     float r = 0, g = 0, b = 0;
     bool opaque = false; // the picture itself has no holes
     double turn = 0;     // ARC: how far round; PICTURE: its pixels to one of the screen's
@@ -290,7 +291,7 @@ struct item_t
     bool like(const item_t& o) const
     {
         return (kind == o.kind) && (key == o.key) && (dst == o.dst) && (clip == o.clip) && (top == o.top) &&
-               (bottom == o.bottom) && (alpha == o.alpha) && (r == o.r) && (g == o.g) && (b == o.b) &&
+               (bottom == o.bottom) && (alpha == o.alpha) && (shade == o.shade) && (r == o.r) && (g == o.g) && (b == o.b) &&
                (opaque == o.opaque) && (turn == o.turn);
     }
 
