@@ -34,6 +34,7 @@ class Stage:
         self.path = os.environ["WAYFIRE_SOCKET"]
         self.ipc = F.Ipc(self.path)
         self.watch = F.Watcher(self.path)
+        self.ipc.ask("film/start", dir="")      # makes the finger, before a client looks for it
         self.c = P.Client(out)
         self.checks, self.bad = 0, []
         self.scene = ""
@@ -805,14 +806,14 @@ def main():
             break
         except Exception:
             s.bad.append(f"{s.scene}: stopped")
-            traceback.print_exc()
+            traceback.print_exc(limit=-3)
             try:
                 for i in range(10):
                     s.ipc.ask("film/touch", phase="up", id=i, x=0, y=0)
                 if "dialog" in s.c.surfaces:
                     s.c.surfaces["dialog"].gone()
             except Exception:
-                traceback.print_exc()
+                traceback.print_exc(limit=-1)
         print(f"{'ok  ' if len(s.bad) == before else 'BAD '} {s.scene} ({time.time() - began:.1f} s)", flush=True)
     print(f"{s.checks} checks, {len(s.bad)} failed", flush=True)
     sys.exit(1 if s.bad else 0)

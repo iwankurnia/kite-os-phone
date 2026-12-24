@@ -95,7 +95,8 @@ class Client:
         self.focus = None
 
     def sync(self):
-        self.display.roundtrip()
+        if self.display.roundtrip() < 0:
+            raise EOFError("the compositor has ended the connection")
 
     def buffer(self, picture):
         """PICTURE: height x width x 4 (BGRA, premultiplied)."""

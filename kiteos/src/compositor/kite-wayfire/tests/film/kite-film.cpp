@@ -25,6 +25,7 @@
 extern "C" {
 #include <wlr/backend/headless.h>
 #include <wlr/backend/multi.h>
+#include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/interfaces/wlr_output.h>
 #include <wlr/interfaces/wlr_touch.h>
 }
@@ -38,6 +39,12 @@ namespace
 const wlr_touch_impl touch_impl = {
     .name = "kite-film",
 };
+
+// Nobody presses it; without one no window is told that it has the focus.
+const wlr_keyboard_impl keyboard_impl = {
+    .name = "kite-film",
+    .led_update = nullptr,
+};
 }
 
 class film_t : public wf::plugin_interface_t
@@ -45,6 +52,7 @@ class film_t : public wf::plugin_interface_t
     wf::shared_data::ref_ptr_t<wf::ipc::method_repository_t> ipc;
     wlr_backend *backend = nullptr;
     wlr_touch touch{};
+    wlr_keyboard keyboard{};
     double now = 0;
     std::string dir;
     int number   = 0;
@@ -86,7 +94,9 @@ class film_t : public wf::plugin_interface_t
         backend    = wlr_headless_backend_create(core.ev_loop);
         wlr_multi_backend_add(core.backend, backend);
         wlr_touch_init(&touch, &touch_impl, "kite-film");
+        wlr_keyboard_init(&keyboard, &keyboard_impl, "kite-film");
         wl_signal_emit_mutable(&backend->events.new_input, &touch.base);
+        wl_signal_emit_mutable(&backend->events.new_input, &keyboard.base);
         wlr_backend_start(backend);
     }
 
