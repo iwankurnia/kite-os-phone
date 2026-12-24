@@ -118,9 +118,9 @@ class App(km.Application):
         window.connect("window-state-event", self._state)
         window.connect("destroy", self._ended)
         front = None
-        for url, title, state, left, seen, was_front, picture in (self.store.tabs() if self.store.get("keep tabs", True) else []):
+        for key, url, title, state, left, seen, was_front, picture in (self.store.tabs() if self.store.get("keep tabs", True) else []):
             tab = engine.Tab(self.engine, url, title=title, state=state, left=left)
-            tab.picture, tab.seen = picture, time.monotonic() - max(0, time.time() - (seen or 0))
+            tab.key, tab.picture, tab.seen = key, picture, time.monotonic() - max(0, time.time() - (seen or 0))
             self.tabs.append(tab)
             if was_front:
                 front = tab
@@ -316,7 +316,7 @@ class App(km.Application):
         now, clock = time.monotonic(), time.time()
         forget = self.store.sites_with("forget")
         self.store.save_tabs([] if not self.store.get("keep tabs", True) else [
-            (t.url, t.title, t.session_state(), t.left, clock - (now - t.seen), t is self.browse.tab, t.picture)
+            (t.key, t.url, t.title, t.session_state(), t.left, clock - (now - t.seen), t is self.browse.tab, t.picture)
             for t in self.tabs if not t.private and t.url and not forget.get(t.site)])
 
     def count_blocked(self, count):

@@ -149,13 +149,25 @@ class Remembered(unittest.TestCase):
         self.assertEqual([r[1:] for r in other.bookmarks()], [r[1:] for r in s.bookmarks()])
 
     def test_tabs(self):
-        self.store.save_tabs([("https://a.example/", "A", b"\0x", {"y": 5}, 1.0, True, b"p"),
-                              ("https://b.example/", "B", None, None, 2.0, False, None)])
-        self.assertEqual(self.store.tabs()[0], ("https://a.example/", "A", b"\0x", {"y": 5}, 1.0, True, b"p"))
+        one = (1, "https://a.example/", "A", b"\0x", {"y": 5}, 1.0, True, b"p")
+        two = (2, "https://b.example/", "B", None, None, 2.0, False, None)
+        self.store.save_tabs([one, two])
+        self.assertEqual(self.store.tabs(), [one, two])
+        writes = []
+        self.store.db.set_trace_callback(lambda sql: writes.append(sql.split()[0]) if sql.split()[0] in ("INSERT", "UPDATE", "DELETE") else None)
+        self.store.save_tabs([two, one])                                # (the first time after reading: all of it)
+        writes.clear()
+        self.store.save_tabs([two, one])
+        self.assertEqual(writes, [])                                    # nothing new, nothing written
+        self.store.save_tabs([one, two])
+        self.assertEqual(writes, ["UPDATE", "UPDATE"])                  # another order: no pictures
+        self.store.save_tabs([one[:2] + ("New",) + one[3:]])
+        self.assertEqual(writes[2:], ["DELETE", "INSERT"])
+        self.assertEqual(self.store.tabs(), [one[:2] + ("New",) + one[3:]])
 
     def test_a_full_disk(self):
         self.store.visited("https://a.example/", "A")
-        self.store.save_tabs([("https://a.example/", "A", None, None, 1.0, True, None)])
+        self.store.save_tabs([(1, "https://a.example/", "A", None, None, 1.0, True, None)])
         self.store.db.execute("PRAGMA query_only=ON")                   # every write fails, as on a full disk
         self.store.visited("https://b.example/", "B")
         self.store.set("search", "x")

@@ -24,9 +24,9 @@ s.bookmark("https://kitefestival.test/", "Kite Festival 2027")
 s.bookmark("https://weather.test/", "Weather for the coast")
 s.bookmark("https://recipes.test/soup", "Soup after the beach", "Cooking")
 s.count_blocked(1284)
-s.save_tabs([("https://weather.test/", "Weather for the coast", None, None, now - 900, False, None),
-             ("https://harbour.test/", "How a town learnt to fly", None, None, now - 600, False, None),
-             ("https://recipes.test/soup", "Soup after the beach", None, None, now - 300, False, None)])
+s.save_tabs([(1, "https://weather.test/", "Weather for the coast", None, None, now - 900, False, None),
+             (2, "https://harbour.test/", "How a town learnt to fly", None, None, now - 600, False, None),
+             (3, "https://recipes.test/soup", "Soup after the beach", None, None, now - 300, False, None)])
 s.close()
 f = filters.Filters(home + "/.cache/kite-browser/filters")
 loop = GLib.MainLoop()

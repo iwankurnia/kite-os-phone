@@ -10,6 +10,7 @@ treated as a hint about comfort, never as permission.
 """
 import json
 import os
+import random
 import time
 
 import gi
@@ -260,6 +261,8 @@ class Tab:
         self.view = self.content = self.ime = None
         self.state, self.left = state, left                 # history; scroll position and form text
         self.picture = None                                 # its card's picture (JPEG)
+        self.key = random.getrandbits(48)                   # its row in the store
+        self.told = 0                                       # titles and addresses this page has had written down
         self.seen = seen or time.monotonic()
         self.visible = self.loading = self.paused = False
         self.typing_in = set()                              # frames with text that is not sent
@@ -601,7 +604,7 @@ class Tab:
             self._apply_filters(uri)
         elif event == WebKit2.LoadEvent.COMMITTED:
             self.url = self.typed = self.there = uri
-            self.blocked, self.blocked_count, self.dialogs, self.saved = [], 0, 0, 0
+            self.blocked, self.blocked_count, self.dialogs, self.saved, self.told = [], 0, 0, 0, 0
             self.typing_in.clear()
             known, _certificate, errors = view.get_tls_info()
             self.secure = bool(known) and not errors if uri.startswith("https:") else address.is_local(address.host_of(uri)) and None
@@ -627,14 +630,19 @@ class Tab:
         if not self.loading and not self.trouble and self.there and uri != self.there \
                 and address.split(uri) and address.split(uri)[:2] == address.split(self.there)[:2]:
             self.url = self.typed = self.there = uri
-            if not self.private and self.engine.store:
+            if not self.private and self.engine.store and self._may_tell():
                 self.engine.store.visited(uri, self.title)
             self.on("changed")
 
+    def _may_tell(self):
+        """A page can change its title or address a thousand times a second; the flash hears of 30 at most."""
+        self.told += 1
+        return self.told <= 30
+
     def _titled(self, view, _spec):
         self.title = address.safe_text(view.get_title() or "")[:300]
-        if self.title and not self.private and self.engine.store:
-            self.engine.store.titled(self.url, self.title)
+        if self.title and not self.private and self.engine.store and self._may_tell():
+            self.engine.store.titled(self.there, self.title)
         self.on("changed")
 
     def _progressed(self, view, _spec):
@@ -676,10 +684,13 @@ class Tab:
     asked_http = guessed = None
     opened_at = -10.0
 
-    def accept_insecure(self):
-        """The person has read the warning: this host without encryption, until the browser ends."""
-        kind, facts = self.trouble
+    def accept_insecure(self, asked=None):
+        """The person has read the warning: this host without encryption, until the browser ends. ASKED: the
+        host the question named; when something else stands there by now, the answer counts for nothing."""
+        kind, facts = self.trouble or (None, {"uri": ""})
         host = address.host_of(facts["uri"])
+        if kind not in ("certificate", "insecure") or not host or asked not in (None, host):
+            return
         if kind == "certificate":
             context = self.engine.private_context() if self.private else self.engine.context
             context.allow_tls_certificate_for_host(facts["certificate"], host)

@@ -346,8 +346,9 @@ def _stopped(tab):
 
 
 def sure_certificate(window, tab, host):
+    asked = address.host_of(tab.trouble[1]["uri"])
     _ask(window, "Open %s all the same?" % host, "Only do this for a device or site of your own. It counts until the browser is closed.",
-         "Open", "Cancel", lambda yes: yes and tab.accept_insecure(), danger=True)
+         "Open", "Cancel", lambda yes: yes and tab.accept_insecure(asked), danger=True)
 
 
 def other_app(window, tab, scheme, uri):

@@ -35,6 +35,7 @@ class Store:
         os.makedirs(folder, mode=0o700, exist_ok=True)
         os.chmod(folder, 0o700)
         self.folder = folder
+        self._saved = {}                # what is written of each open tab, in short
         path = os.path.join(folder, "browser.db")
         try:
             self._open(path)
@@ -52,7 +53,8 @@ class Store:
             CREATE INDEX IF NOT EXISTS history_at ON history(at);
             CREATE TABLE IF NOT EXISTS bookmarks(id INTEGER PRIMARY KEY, url TEXT, title TEXT, folder TEXT DEFAULT '', at REAL);
             CREATE TABLE IF NOT EXISTS sites(site TEXT, what TEXT, value TEXT, PRIMARY KEY(site, what));
-            CREATE TABLE IF NOT EXISTS tabs(place INTEGER PRIMARY KEY, url TEXT, title TEXT, state BLOB, scroll TEXT, seen REAL, front INTEGER, picture BLOB);
+            CREATE TABLE IF NOT EXISTS open_tabs(key INTEGER PRIMARY KEY, place INTEGER, seen REAL, front INTEGER, url TEXT, title TEXT, state BLOB,
+                scroll TEXT, picture BLOB);
             CREATE TABLE IF NOT EXISTS settings(name TEXT PRIMARY KEY, value TEXT);
             CREATE TABLE IF NOT EXISTS counts(day TEXT PRIMARY KEY, blocked INTEGER);
         """)
@@ -188,22 +190,38 @@ class Store:
 
     # --- the open tabs -------------------------------------------------------------
     def save_tabs(self, tabs):
-        """tabs: [(url, title, state bytes, scroll and form text, seen, front, picture)]. All of them or, when
-        that does not work, still those from before."""
+        """tabs: [(key, url, title, state bytes, scroll and form text, seen, front, picture)]. Only what is
+        different from the last time is written: a picture is 50 kB, and this runs after every page. All of it
+        or, when that does not work, still what was there before."""
+        now, large, small = {}, [], []
+        for place, (key, url, title, state, scroll, seen, front, picture) in enumerate(tabs):
+            content = (url, title, state, json.dumps(scroll), picture)
+            now[key] = (hash(content), place, round(seen), int(front))
+            before = self._saved.get(key)
+            if before is None or before[0] != now[key][0]:
+                large.append((key, place, seen, int(front), *content))
+            elif before != now[key]:
+                small.append((place, seen, int(front), key))
+        gone = [(key,) for key in self._saved if key not in now]
+        if not (large or small or gone):
+            return
         self.db.execute("BEGIN")
         try:
-            self.db.execute("DELETE FROM tabs")
-            self.db.executemany("INSERT INTO tabs VALUES(?,?,?,?,?,?,?,?)",
-                                [(n, url, title, state, json.dumps(scroll), seen, int(front), picture)
-                                 for n, (url, title, state, scroll, seen, front, picture) in enumerate(tabs)])
+            self.db.executemany("DELETE FROM open_tabs WHERE key=?", gone)
+            self.db.executemany("INSERT OR REPLACE INTO open_tabs VALUES(?,?,?,?,?,?,?,?,?)", large)
+            self.db.executemany("UPDATE open_tabs SET place=?, seen=?, front=? WHERE key=?", small)
             self.db.commit()
+            self._saved = now
         except sqlite3.Error as why:
             self.db.rollback()
             print("kite-browser: the open tabs could not be written down:", why, flush=True)
 
     def tabs(self):
-        return [(url, title, state, json.loads(scroll) if scroll else None, seen, bool(front), picture) for url, title, state, scroll, seen, front, picture
-                in self.db.execute("SELECT url, title, state, scroll, seen, front, picture FROM tabs ORDER BY place")]
+        """[(key, url, title, state, scroll and form text, seen, front, picture)] in their order."""
+        rows = self.db.execute("SELECT key, url, title, state, scroll, seen, front, picture FROM open_tabs ORDER BY place").fetchall()
+        self._saved = {row[0]: (None, None, None, None) for row in rows}           # (written anew the first time)
+        return [(key, url, title, state, json.loads(scroll) if scroll else None, seen, bool(front), picture)
+                for key, url, title, state, scroll, seen, front, picture in rows]
 
     def close(self):
         self.db.close()
