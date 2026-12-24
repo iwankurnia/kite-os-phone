@@ -269,26 +269,26 @@ class ManagePage(km.Page):
                             lambda e: ui.tell(self.of, "Not saved", "There may be no room left on the phone."))
 
 
-def choose_file(window):
-    try:
-        chooser = km.FileChooser
-    except (AttributeError, ImportError, ModuleNotFoundError):
-        chooser = None
-    if chooser is None:
-        dialog = Gtk.FileChooserDialog(title="Contacts file", transient_for=window, action=Gtk.FileChooserAction.OPEN)
-        dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Open", Gtk.ResponseType.ACCEPT)
-    else:
-        dialog = chooser(title="Contacts file", parent=window, action=Gtk.FileChooserAction.OPEN)
-        dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Open", Gtk.ResponseType.ACCEPT)
+def ask_file(window, title, kind, patterns=(), mime=None):
+    """A file's path from the kit's chooser, or None."""
+    dialog = km.FileChooser(title=title, parent=window, action=Gtk.FileChooserAction.OPEN)
+    dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Open", Gtk.ResponseType.ACCEPT)
     kinds = Gtk.FileFilter()
-    kinds.set_name("Contacts (.vcf)")
-    for pattern in ("*.vcf", "*.VCF", "*.vcard"):
+    kinds.set_name(kind)
+    for pattern in patterns:
         kinds.add_pattern(pattern)
+    if mime:
+        kinds.add_mime_type(mime)
     dialog.add_filter(kinds)
-    if dialog.run() == Gtk.ResponseType.ACCEPT:
-        path = dialog.get_filename()
-        GLib.idle_add(lambda: take_in(window, path) and False)
+    path = dialog.get_filename() if dialog.run() == Gtk.ResponseType.ACCEPT else None
     dialog.destroy()
+    return path
+
+
+def choose_file(window):
+    path = ask_file(window, "Contacts file", "Contacts (.vcf)", ("*.vcf", "*.VCF", "*.vcard"))
+    if path:
+        GLib.idle_add(lambda: take_in(window, path) and False)
 
 
 def take_in(window, path):
@@ -618,14 +618,7 @@ class EditPage(km.Page):
         km.ActionSheet(self.of, "Photo", actions).open()
 
     def choose_photo(self):
-        dialog = Gtk.FileChooserDialog(title="Photo", transient_for=self.of, action=Gtk.FileChooserAction.OPEN)
-        dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Open", Gtk.ResponseType.ACCEPT)
-        kinds = Gtk.FileFilter()
-        kinds.set_name("Photos")
-        kinds.add_mime_type("image/*")
-        dialog.add_filter(kinds)
-        path = dialog.get_filename() if dialog.run() == Gtk.ResponseType.ACCEPT else None
-        dialog.destroy()
+        path = ask_file(self.of, "Photo", "Photos", mime="image/*")
         if path:
             def work():
                 with open(path, "rb") as f:
