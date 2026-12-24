@@ -49,6 +49,9 @@ jobs:
       - name: Touch
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' }}
         run: tests/mobile/run.sh touch --touch
+      - name: A call and an alarm over the lock
+        if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' }}
+        run: tests/mobile/run.sh lock --lock
       - name: Measurements
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' }}
         run: tests/mobile/run.sh perf --perf
@@ -59,6 +62,7 @@ jobs:
           path: |
             out
             touch
+            lock
             perf
           retention-days: 7
           if-no-files-found: ignore

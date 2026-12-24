@@ -1,0 +1,112 @@
+#!/usr/bin/python3
+"""A call and an alarm while the phone is locked and its screen dark: does it light up, show the
+call over the lock, take the answer from a finger, and go back to the lock?
+try.py OUT, in the container of run.sh; pictures lock-*.png."""
+import json
+import os
+import signal
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.dirname(HERE), "/repo/kiteos/src/tests/calls"]
+os.environ["WAYFIRE_PLUGINS"] = "place ipc ipc-rules stipc wm-actions idle session-lock"
+import conftest  # noqa: E402,F401
+import inside  # noqa: E402
+from gi.repository import GLib  # noqa: E402
+from rig import Rig  # noqa: E402
+
+out = sys.argv[1]
+
+
+def lit(session):
+    """Is any screen on? (grim fails for one that is off)"""
+    try:
+        session.picture(os.path.join(out, "lock-now.png"))
+        return True
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
+def buttons(host, path):
+    before = os.stat(path).st_mtime_ns if os.path.exists(path) else 0
+    os.kill(host.pid, signal.SIGUSR1)
+    inside.Session.wait(lambda: os.path.exists(path) and os.stat(path).st_mtime_ns != before, 5, "the lock screen answers nothing")
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def main():
+    os.makedirs(out, exist_ok=True)
+    session = inside.Session()
+    try:
+        config = os.path.join(session.dir, "wayfire.ini")
+        session.settings("dark", 1.0)
+        rig = Rig(session=session.env["DBUS_SESSION_BUS_ADDRESS"], env=session.env)
+        rig.wait(lambda: rig.get("Line")["calls"], "the network")
+        spots = os.path.join(session.dir, "spots")
+        host = session.start(["python3", os.path.join(HERE, "host.py"), spots])
+        session.wait(lambda: os.path.exists(spots), 20, "no lock screen")
+        time.sleep(1)
+        with open(config, "a", encoding="utf-8") as f:              # dark after a second without a touch
+            f.write("[idle]\ndpms_timeout = 1\nscreensaver_timeout = -1\n")
+        session.wait(lambda: not lit(session), 20, "the screen does not go dark")
+        print("ok: locked and dark")
+        with open(config, encoding="utf-8") as f:                   # and stays on from now on, as KeepScreenOn has it
+            text = f.read()
+        rig.world("ring", number="+6281200004417")
+        rig.wait(lambda: rig.talk(ringing=True), "ringing")
+        with open(config, "w", encoding="utf-8") as f:
+            f.write(text.replace("dpms_timeout = 1", "dpms_timeout = -1"))
+        session.wait(lambda: lit(session), 10, "the screen stays dark while it rings")
+        print("ok: the screen lights up by itself")
+        time.sleep(1.2)
+        found = buttons(host, spots)
+        assert "Answer" in found and "Decline" in found, "no call over the lock: %s" % found
+        session.picture(os.path.join(out, "lock-ringing.png"))
+        session.tap(*found["Answer"])
+        rig.wait(lambda: rig.talk(state="active"), "a finger answers over the lock")
+        print("ok: answered over the lock")
+        time.sleep(0.8)
+        session.picture(os.path.join(out, "lock-talking.png"))
+        rig.world("near", near=True)
+        rig.wait(lambda: rig.get("Near"), "near")
+        time.sleep(0.4)
+        found = buttons(host, spots)
+        session.tap(*found["End call"])                             # a cheek
+        time.sleep(0.5)
+        assert rig.talk(state="active"), "a cheek has ended the call"
+        print("ok: no touch counts at the ear")
+        rig.world("near", near=False)
+        time.sleep(0.8)
+        session.tap(*found["End call"])
+        rig.wait(lambda: not rig.talk(state="active"), "a finger ends it")
+        rig.wait(lambda: not rig.get("Calls"), "the end", 10)
+        time.sleep(0.4)
+        assert not buttons(host, spots), "something is left over the lock"
+        assert host.poll() is None, "the lock is gone"
+        session.picture(os.path.join(out, "lock-after.png"))
+        print("ok: back at the lock")
+        rig.calls("AlarmBegin", "(a{sv})", {"kind": GLib.Variant("s", "alarm"), "title": GLib.Variant("s", "Work"),
+                                           "time": GLib.Variant("s", "06:30"), "snooze": GLib.Variant("i", 10)})
+        time.sleep(1.2)
+        found = buttons(host, spots)
+        assert "Snooze, 10 minutes" in found, found
+        session.picture(os.path.join(out, "lock-alarm.png"))
+        answers = []
+        rig.buses["session"].signal_subscribe(None, "org.kiteos.Phone1", "AlarmAnswered", None, None, 0, lambda *a: answers.append(a[5].unpack()[1]))
+        session.drag(40, 660, 320, 660, ms=400)                     # slide to stop
+        rig.wait(lambda: answers == ["dismiss"], "the slide stops it: %s" % answers)
+        print("ok: an alarm over the lock, stopped by the slide")
+        log = session.log_text()
+        assert "Traceback" not in log, log[-3000:]
+        rig.close()
+    except BaseException:
+        print(session.log_text()[-4000:])
+        raise
+    finally:
+        session.close()
+
+
+if __name__ == "__main__":
+    main()
