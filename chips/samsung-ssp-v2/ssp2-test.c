@@ -299,6 +299,7 @@ struct sim {
 	u64 scan;
 	bool near;
 	bool no_start, mute, no_answer, crash, long_report;
+	bool crashes;			/* it has crashed in this test */
 	u8 silent;			/* this sensor gives nothing */
 	unsigned int garbage;		/* so many headers are nonsense */
 };
@@ -336,6 +337,10 @@ static bool sim_send(struct sim *m, u8 cmd, u8 type, u8 sub, const void *data, s
 	if (m->garbage) {
 		m->garbage--;
 		memset(m->frame, 0xa5, SSP2_HEADER_SIZE);
+	}
+	if (m->long_report && cmd == SSP2_CMD_REPORT) {
+		m->long_report = false;
+		put_unaligned_le16(0xffff, m->frame + 3);
 	}
 	for (tries = 0; tries < 3 && !taken; tries++) {
 		scoped_guard(spinlock_irq, &m->lock) {
@@ -389,7 +394,11 @@ static void sim_command(struct sim *m, const u8 *c)
 		m->rates++;
 		break;
 	case SSP2_CMD_REMOVE:
-		KUNIT_EXPECT_GT(m->test, m->count[type], 0);
+		/* it may have restarted a moment before */
+		if (!m->count[type]) {
+			KUNIT_EXPECT_TRUE(m->test, m->crashes);
+			break;
+		}
 		m->count[type]--;
 		m->removes++;
 		break;
@@ -490,14 +499,10 @@ static int sim_thread(void *data)
 		}
 		if (m->crash) {
 			m->crash = false;
+			m->crashes = true;
 			sim_send(m, SSP2_CMD_REPORT, 0, 0, crash, sizeof(crash));
 			m->up = false;
 			continue;
-		}
-		if (m->long_report) {
-			m->long_report = false;
-			/* a length that cannot be: the rest is never fetched */
-			sim_send(m, SSP2_CMD_REPORT, 0, 0, greeting, SSP2_FRAME_MAX);
 		}
 		if (!READ_ONCE(m->line_request) && !m->mute) {
 			sim_listen(m);
@@ -654,10 +659,11 @@ static struct sim *sim_run(struct kunit *test)
 static int sim_value(struct sim *m, int sensor, int channel, int *val)
 {
 	struct iio_dev *d = m->hub.sensors[sensor].indio_dev;
-	int val2;
+	int val2, ret;
 
-	return d->info->read_raw(d, &d->channels[channel], val, &val2,
-				 sensor == SSP2_LIGHT ? IIO_CHAN_INFO_PROCESSED : IIO_CHAN_INFO_RAW);
+	ret = d->info->read_raw(d, &d->channels[channel], val, &val2,
+				sensor == SSP2_LIGHT ? IIO_CHAN_INFO_PROCESSED : IIO_CHAN_INFO_RAW);
+	return ret == IIO_VAL_INT ? 0 : ret;
 }
 
 static bool sim_switch(struct sim *m)
@@ -852,12 +858,16 @@ static void hub_nonsense(struct kunit *test)
 
 	KUNIT_EXPECT_EQ(test, input->open(input), 0);
 	EVENTUALLY(test, m->count[SSP2_TYPE_PROX] == 1, 500);
+	/* a length that cannot be: the rest is never fetched */
+	m->crashes = true;
 	m->long_report = true;
+	m->near = true;
 	EVENTUALLY(test, m->starts >= 2, 5000);
 	EVENTUALLY(test, m->count[SSP2_TYPE_PROX] == 1, 3000);
+	EVENTUALLY(test, sim_switch(m), 1000);
 	m->garbage = 2;
-	m->near = true;
-	EVENTUALLY(test, sim_switch(m), 5000);
+	m->near = false;
+	EVENTUALLY(test, !sim_switch(m), 5000);
 	input->close(input);
 }
 

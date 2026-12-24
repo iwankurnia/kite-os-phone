@@ -348,8 +348,10 @@ static void ssp2_set_running(struct ssp2_sensor *s, u16 ms)
 	/* of those that only change their rate it is the gyroscope alone */
 	if (ms && (!s->running || s->type == SSP2_TYPE_GYRO))
 		ssp2_expect_old(s, ms);
-	if (!ms || !s->running)
+	if (!ms || !s->running) {
 		s->fresh = false;
+		s->on_since = jiffies;
+	}
 	s->running = ms;
 }
 
@@ -412,6 +414,26 @@ static void ssp2_raw_idle(struct work_struct *work)
 	ssp2_update(s);
 }
 
+/* Nothing came. Is that the sensor's fault, or was it off for a part of the time? */
+static void ssp2_judge_silence(struct ssp2_sensor *s)
+{
+	struct ssp2_hub *hub = s->hub;
+	unsigned int silent;
+
+	guard(mutex)(&hub->lock);
+	if (!s->told_ms || time_before(jiffies, s->on_since + msecs_to_jiffies(SSP2_SAMPLE_MS)))
+		return;
+	scoped_guard(spinlock_irqsave, &s->sample_lock) {
+		if (s->fresh || s->silent >= 2)
+			return;
+		silent = ++s->silent;
+	}
+	dev_warn(hub->dev, "sensor %u is on and silent\n", s->type);
+	/* a reset once; for one broken chip not all shall suffer */
+	if (silent == 1)
+		ssp2_schedule_reset(hub);
+}
+
 /*
  * A sample for somebody who reads from sysfs. The sensor goes on at the first
  * read and off some seconds after the last one; in between, reading costs
@@ -450,14 +472,8 @@ int ssp2_read_values(struct ssp2_sensor *s, u8 *values)
 		if (s->raw)
 			ssp2_update(s);
 	}
-	if (ret == -ETIMEDOUT && silent < 2) {
-		/* a reset once; for one broken chip not all shall suffer */
-		dev_warn(hub->dev, "sensor %u is on and silent\n", s->type);
-		scoped_guard(spinlock_irqsave, &s->sample_lock)
-			s->silent = silent + 1;
-		if (!silent)
-			ssp2_schedule_reset(hub);
-	}
+	if (ret == -ETIMEDOUT)
+		ssp2_judge_silence(s);
 	if (ret)
 		return ret;
 

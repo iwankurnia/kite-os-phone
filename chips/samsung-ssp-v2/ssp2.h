@@ -164,6 +164,7 @@ struct ssp2_sensor {
 	u8 silent;			/* times somebody waited for nothing */
 	u8 drop;			/* so many samples are still old ones */
 	ktime_t settled;
+	unsigned long on_since;
 	u8 values[SSP2_VALUES_MAX];
 	wait_queue_head_t wait;
 

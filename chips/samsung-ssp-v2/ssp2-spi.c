@@ -3,11 +3,11 @@
  * Samsung sensor hub, second protocol: the hub on SPI, and its place in the
  * device tree.
  */
+#include <linux/device.h>
 #include <linux/interrupt.h>
 #include <linux/module.h>
 #include <linux/mod_devicetable.h>
 #include <linux/pm.h>
-#include <linux/pm_wakeup.h>
 #include <linux/property.h>
 #include <linux/spi/spi.h>
 #include <linux/timekeeping.h>
