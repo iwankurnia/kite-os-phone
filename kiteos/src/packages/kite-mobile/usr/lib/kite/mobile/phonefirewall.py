@@ -91,15 +91,16 @@ class Firewall(km.PhoneWindow):
 
     # -- Overview
     def fill_overview(self, page):
-        on = self.on
+        on = self.on and bool(self.state)       # without its state the service has not started: nothing is blocked
         mark = kiteui.icon_image("security-high-symbolic" if on else "security-low-symbolic", km.ICON)
         mark.set_size_request(km.TARGET, km.TARGET)
         mark.set_valign(Gtk.Align.CENTER)
         kiteui.add_class(mark, "km-shield", None if on else "off")
         words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=km.HAIR)
         words.set_valign(Gtk.Align.CENTER)
-        words.pack_start(km.Label("You're protected" if on else "The firewall is off", lines=2, use="head"), False, False, 0)
-        switch = km.Switch(on, "Firewall")
+        title = "You're protected" if on else "The firewall does not run" if self.on else "The firewall is off"
+        words.pack_start(km.Label(title, lines=2, use="head"), False, False, 0)
+        switch = km.Switch(self.on, "Firewall")
         switch.connect("state-set", self.on_switch)
         head = Gtk.Box(spacing=km.MARGIN)
         head.pack_start(mark, False, False, 0)
@@ -109,7 +110,8 @@ class Firewall(km.PhoneWindow):
         line = ("Connections coming in are blocked unless you allow them. %s, %s." % (
             "%d app%s allowed" % (allowed, "" if allowed == 1 else "s") if allowed else "No apps allowed",
             "%d blocked since the phone started" % tried if tried else "nothing blocked since the phone started")
-            if on else "Anything on the networks you join can connect to the apps on this phone.")
+            if on else "It is switched on, but its service has not started, so nothing is blocked. Restart the phone."
+            if self.on else "Anything on the networks you join can connect to the apps on this phone.")
         hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=km.GAP)
         hero.pack_start(head, False, False, 0)
         hero.pack_start(km.Label(line, lines=6, use="second"), False, False, 0)
@@ -117,7 +119,7 @@ class Firewall(km.PhoneWindow):
         whole = Gtk.ListBoxRow(selectable=False)        # all of it is the switch, as in every other row
         whole.on_activate = lambda: switch.get_sensitive() and switch.set_active(not switch.get_active())
         whole.add(hero)
-        km.set_name(whole, "Firewall, %s" % ("on" if on else "off"))
+        km.set_name(whole, "Firewall, %s" % ("on" if on else "on, but it does not run" if self.on else "off"))
         parts = [km.Card(whole)]
         if self.state.get("error"):
             parts.append(km.Card(km.Row("The rules could not be loaded", "The ones before are still in use: %s"

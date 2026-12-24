@@ -648,8 +648,9 @@ class Card(_DesktopCard):
     def __init__(self, *rows):
         super().__init__()
         add_class(self, "km-card")
-        self.lead = 0
+        self.lead, self.ends = 0, (None, None)
         self.connect("add", self._came)
+        self.connect("size-allocate", self._round)
         self.set_header_func(self._line)
         for row in rows:
             self.add_row(row)
@@ -666,6 +667,20 @@ class Card(_DesktopCard):
             self.invalidate_headers()
         else:
             row.set_lead(self.lead)
+
+    def _round(self, *_):
+        """The first and the last row in sight are round as the card is. (The style sheet's
+        :last-child does not find it: the lines between the rows count as children too.)"""
+        rows = [r for r in self.get_children() if r.get_visible() and r.get_child_visible()]
+        ends = (rows[0], rows[-1]) if rows else (None, None)
+        if ends != self.ends:
+            for row, name in zip(self.ends, ("km-first", "km-last")):
+                if row is not None:
+                    row.get_style_context().remove_class(name)
+            for row, name in zip(ends, ("km-first", "km-last")):
+                if row is not None:
+                    row.get_style_context().add_class(name)
+            self.ends = ends
 
     def _line(self, row, before):
         line = row.get_header()

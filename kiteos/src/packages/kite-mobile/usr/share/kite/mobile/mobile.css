@@ -68,9 +68,9 @@ spinbutton button:focus { outline: none; }
 .km-window list.kite-card > row { min-height: 56px; border: none; transition: background-color 180ms ease-out; }
 .km-window list.kite-card > row.km-two { min-height: 64px; }
 .km-window list.kite-card > row.km-picture { min-height: 72px; }
-.km-window list.kite-card > row:first-child { border-radius: 11px 11px 0 0; }
-.km-window list.kite-card > row:last-child { border-radius: 0 0 11px 11px; }
-.km-window list.kite-card > row:only-child { border-radius: 11px; }
+.km-window list.kite-card > row.km-first { border-radius: 11px 11px 0 0; }
+.km-window list.kite-card > row.km-last { border-radius: 0 0 11px 11px; }
+.km-window list.kite-card > row.km-first.km-last { border-radius: 11px; }
 .km-window list.kite-card > row:hover.activatable { background-color: transparent; background-image: none; }
 .km-window list.kite-card > row:active.activatable { background-color: @km_press; transition: none; }
 .km-window list.kite-card > row:focus { outline: 2px solid @kite_accent; outline-offset: -4px; -gtk-outline-radius: 8px; }
@@ -226,9 +226,9 @@ button.km-chip:checked { background-color: @kite_accent; color: @kite_on_accent;
 .km-sheet-column { padding: 0 0 16px 0; }
 .km-sheet-foot { padding: 0 16px; }
 .km-window .km-sheet list.kite-card, .km-window .km-sheet .kite-card, .km-window .km-sheet entry { border-radius: 8px; }
-.km-window .km-sheet list.kite-card > row:first-child { border-radius: 7px 7px 0 0; }
-.km-window .km-sheet list.kite-card > row:last-child { border-radius: 0 0 7px 7px; }
-.km-window .km-sheet list.kite-card > row:only-child { border-radius: 7px; }
+.km-window .km-sheet list.kite-card > row.km-first { border-radius: 7px 7px 0 0; }
+.km-window .km-sheet list.kite-card > row.km-last { border-radius: 0 0 7px 7px; }
+.km-window .km-sheet list.kite-card > row.km-first.km-last { border-radius: 7px; }
 
 /* ---- snackbar, states ---- */
 .km-snack {
