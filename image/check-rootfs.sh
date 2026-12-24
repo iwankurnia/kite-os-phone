@@ -35,6 +35,20 @@ else
 fi
 keys=$(find "$R/root" "$R/etc/skel" -name authorized_keys 2>/dev/null)
 [ -z "$keys" ] || fault "ssh keys: $keys"
+# What a system makes for itself and nobody else may have, and what the machine
+# that built this leaves behind
+secret=$(grep -rIlE -e '-----BEGIN [A-Z ]*PRIVATE KEY' "$R/etc" "$R/var" "$R/root" "$R/home" 2>/dev/null)
+[ -z "$secret" ] || fault "private keys: $secret"
+for f in var/lib/systemd/random-seed var/lib/systemd/credential.secret var/lib/NetworkManager/secret_key root/.bash_history \
+	root/.gnupg root/.gitconfig etc/apt/auth.conf; do
+	[ ! -e "$R/$f" ] || fault "$f is in the image"
+done
+ssh=$(find "$R/root/.ssh" -mindepth 1 2>/dev/null)	# Debian ships the empty folder
+[ -z "$ssh" ] || fault "ssh files of root: $ssh"
+networks=$(find "$R/etc/NetworkManager/system-connections" -type f 2>/dev/null)
+[ -z "$networks" ] || fault "a saved network: $networks"
+traces=$(grep -rIlE -e '/__w/|/home/runner|/github/' "$R/etc" "$R/var/lib" "$R/root" 2>/dev/null)
+[ -z "$traces" ] || fault "traces of the computer that built it: $traces"
 
 for p in kite-shell kite-system kite-storage kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style \
 	kite-device-phone "kite-device-$DEVICE" brave-browser; do

@@ -66,9 +66,11 @@ cat > "$R/usr/share/doc/kite-kernel-$DEVICE/copyright" <<EOF
 Linux $KERNEL_VERSION (https://www.kernel.org, GPL-2.0) with the patches and drivers of
 https://github.com/iwankurnia/kite-os-phone (GPL-2.0).
 EOF
+# The kernel's own date, not that of this checkout: it may come from the cache
+date=$(sed -n 's/^DATE=//p' "$K/source.txt" 2>/dev/null || true)
 cat > "$R/DEBIAN/control" <<EOF
 Package: kite-kernel-$DEVICE
-Version: $KERNEL_VERSION+$(git -C "$T" log -1 --format=%cd --date=format:%Y%m%d.%H%M)
+Version: $KERNEL_VERSION+${date:-0.unknown}
 Section: kernel
 Priority: optional
 Architecture: arm64
