@@ -8,7 +8,7 @@ and nobody has touched it yet.** Build scripts and CI work (about a minute with 
 |---|---|---|
 | Sound, charging safety, driver review | `wip/audio` | merged; `AUDIO.md`, `DRIVER-REVIEW.md` |
 | Video decoding, GNSS transport | `wip/video` | merged, off until tried; `VIDEO.md`, `GPS.md` |
-| Modem | `wip/modem` | driver and daemon written, being finished |
+| Modem | `wip/modem` | merged, not enabled until tried; `MODEM.md`. Calls need 2G: there is no free VoLTE for it |
 | Power, sleep, screen, small configuration | `wip/power` | being finished |
 | Image, flashing tools, `PREPARE-PHONE.md` | `wip/image` | packages and root file system build; QEMU test open |
 
