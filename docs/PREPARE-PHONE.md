@@ -29,10 +29,11 @@ again. Nothing below writes to EFS, and step 6 makes a copy.
 ## 1. Look first (changes nothing)
 
 1. Settings > About phone > Software information. Write down the build number (it begins with `A530F`), the baseband
-   version and the CSC. The last firmware was `A530FXXULCUK6`, Android 9 *(checked: a copy of that firmware)*.
-2. The fifth character from the end of the build number is the bootloader's generation (`L` in `A530FXXULCUK6`).
-   Generations count 1 to 9, then A, B, C and on. Samsung's loader never goes back to an older one: whatever firmware you
-   put back later must have the same or a later one *(one source; how the build number is read: not verified)*.
+   version and the CSC (three letters under "Service provider software version").
+2. The fifth character from the end of the build number is the bootloader's generation: `M` in `A530FXXUMCWA1`, `L` in
+   `A530FXXULCUK6`. They count 1 to 9, then A, B, C and on. Samsung's loader refuses anything older than what the phone
+   has *(one source; how the number is read: not verified)*. **A phone with generation M can only be given M or later:
+   the `...ULCUK6` files that most regions and websites offer will not go on it.** Write the letter down.
 3. Take out the memory card.
 
 ## 2. Sign out of your accounts
@@ -45,12 +46,11 @@ again. Nothing below writes to EFS, and step 6 makes a copy.
 
 1. Insert a SIM card and connect to Wi-Fi.
 2. Settings > About phone > Software information: tap **Build number** seven times.
-3. Settings > Developer options: is there **OEM unlocking**?
-   - **Yes:** switch it on. The phone may ask to delete everything; agree. *(LineageOS says so for other phones with
-     this processor; on this model not verified. If it erases nothing now, take it that step 5 will.)*
-   - **No:** the phone is in Samsung's waiting time ("Prenormal"). Leave it switched on, with the SIM card in and
-     connected, for **7 days (168 hours) without a restart**. Settings > About phone > Status shows how long it has
-     been on. Then look again *(two sources; some people report waiting longer)*. Do not try to get round it.
+3. Settings > Developer options: switch **OEM unlocking** on. The phone may ask to delete everything; agree.
+   *(LineageOS says so for other phones with this processor; on this model not verified. If it erases nothing now, take
+   it that step 5 will.)*
+   - **No such switch?** The phone is in Samsung's waiting time: leave it on, SIM card in, connected, for 7 days (168
+     hours) without a restart, then look again *(two sources)*. Do not try to get round it.
 4. After an erase: go through Android's setup, skip every account, connect to Wi-Fi, open Developer options again and
    see that **OEM unlocking is still there and on**. Switch on **USB debugging** too.
 
@@ -61,7 +61,7 @@ again. Nothing below writes to EFS, and step 6 makes a copy.
    down + Power, so try that if nothing happens)*. Press **Volume up** once to go on.
 3. Read the small text at the top left:
    - `FRP LOCK: OFF` and `OEM LOCK: OFF` — good.
-   - `RMM STATE: Prenormal` or `KG STATE: Prenormal` — **stop**: back to step 3, the 7 days.
+   - `RMM STATE: Prenormal` or `KG STATE: Prenormal` — **stop**: the 7 days of step 3.
    - `KG STATE: Locked` — **stop** and ask.
 4. Connect the cable and type on the laptop:
 
@@ -75,6 +75,13 @@ again. Nothing below writes to EFS, and step 6 makes a copy.
 5. To leave: hold **Volume down + Power** for about 8 seconds.
 
 ## 5. TWRP into RECOVERY — **point of no return: trips Knox**
+
+**First have the way back ready.** Do "All of Samsung's firmware" under [Going back](#going-back), points 1 and 2, and
+keep the files. It is several gigabytes, and you want them before you need them.
+
+*Does TWRP 3.6.2 start on a phone with generation M? Not known: no report for this model with that generation was found,
+neither good nor bad. It is official TWRP for exactly this model, and people have used TWRP with generation L (a repair
+shop's listing, not a test). If it does not start, see the end of this step.*
 
 1. Download `twrp-3.6.2_9-0-jackpotlte.img` from TWRP's own page, <https://dl.twrp.me/jackpotlte/>.
 
@@ -98,7 +105,15 @@ again. Nothing below writes to EFS, and step 6 makes a copy.
    Take the cable out. Hold **Volume down + Power**; the moment the screen goes black, let go and at once hold
    **Volume up + Power** until TWRP shows *(one source)*.
    - Android started after all? Switch it off, then repeat this step from point 3.
-6. TWRP asks about the system partition: choose **Keep Read Only**. Do not "swipe to allow modifications", do not
+6. **If TWRP does not start** (the Samsung logo stays, the phone restarts again and again, or a line says that the
+   recovery is not allowed): only RECOVERY has changed, and Android does not need it.
+   - Hold **Volume down + Power** for 8 seconds and let the phone start without holding anything. Android should come up
+     and usually puts Samsung's recovery back by itself *(not verified)*. Nothing is lost; stop here and report what
+     the screen said.
+   - If Android does not start either, go to Download mode (step 4) and put all of Samsung's firmware on again
+     ("Going back", from point 3).
+   - Do not try other recoveries or older firmware.
+7. TWRP asks about the system partition: choose **Keep Read Only**. Do not "swipe to allow modifications", do not
    install anything offered in guides on the web (RMM bypass, no-verity, Magisk): KiteOS needs none of it.
 
 ## 6. Back up — nothing else happens before this is done
@@ -143,12 +158,34 @@ Android may refuse to start while TWRP is in RECOVERY; then do the next part)*.
 
 **All of Samsung's firmware:**
 
-1. Get the full firmware for the SM-A530F and **your own CSC** (step 1). Samsung offers no download; programs such as
-   `samloader` take it from Samsung's update servers *(not verified for this model)*. Files from other sites are at
-   your own risk. The bootloader's generation must be the same or later than the one you wrote down.
-2. Samsung's tool, Odin, needs Windows. Put the files in `BL`, `AP`, `CP` and **`CSC`** (not `HOME_CSC`) and leave
-   every option as it is. **Never tick "Nand Erase" or "Re-Partition"**: they can destroy EFS.
-3. Knox stays tripped. Leave OEM unlocking on until Android runs well; switching it off with anything not Samsung's on
+1. Samsung gives it to its own update programs. `samloader` (<https://github.com/topjohnwu/samloader-rs/releases>, for
+   Linux too; LineageOS's instructions use it) downloads from there. See what your region (CSC, step 1) has:
+
+   ```bash
+   samloader check-update -m SM-A530F -r <CSC>
+   ```
+
+   On 24 December 2026, of 72 regions asked, 71 had a generation L or older as their newest. Only **NEE** (Nordic
+   countries) had generation M: `A530FXXUMCZC1` of March 2026, Android 9 *(checked: Samsung's own version list)*.
+   **`A530FXXUMCWA1` was in none of the lists**, so do not count on getting exactly that one; people report that Samsung
+   only hands out the newest. NEE's is of the multi-country kind (OXM), like most of Europe's and Asia's.
+2. For a phone with generation M:
+
+   ```bash
+   samloader download -m SM-A530F -r NEE -d ~/a8-samsung     # it must say ...UMCZC1 or a later M
+   ```
+
+   *(not tried; the program's own help says so)*. Files from other websites are at your own risk.
+3. In Download mode, cable in:
+
+   ```bash
+   samloader flash --BL BL_*.tar.md5 --AP AP_*.tar.md5 --CP CP_*.tar.md5 --CSC CSC_*.tar.md5
+   ```
+
+   `CSC`, not `HOME_CSC`. It erases the phone. **Never** use `--pit` or `--erase`, nor in Odin "Re-Partition" or "Nand
+   Erase": they can destroy EFS. *(Not tried. Odin on Windows with the same four files is the well-known way.)*
+4. With NEE's files the phone may show another region's settings and logos *(not verified)*.
+5. Knox stays tripped. Leave OEM unlocking on until Android runs well; switching it off with anything not Samsung's on
    the phone locks it.
 
 **If the phone shows no IMEI or no network afterwards:** do nothing more and ask. The backup's `EFS.img` is what is
@@ -160,4 +197,5 @@ needed then, and writing it back is a step of its own, not in these scripts on p
 - Buttons, and starting TWRP at once: <https://www.thecustomdroid.com/root-samsung-galaxy-a8-a8-plus-2018-guide/>
 - The 7 days: <https://www.thecustomdroid.com/prenormal-rmm-state-on-samsung-galaxy-guide/>
 - OEM unlocking erases, on phones with the related Exynos 7904: LineageOS's wiki, `before_recovery_install_samsung_universal7904.md`
+- Newest firmware per region: Samsung's `version.xml` on its update server, asked for 72 regions
 - Partition names: TWRP's and Samsung's own `recovery.fstab` for this phone; sizes: `exynos7885-dev/device_samsung_jackpotlte`

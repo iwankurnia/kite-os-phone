@@ -78,7 +78,7 @@ title() { # clears the screen
 
 # ------------------------------------------------------------------- rescue --
 usb_network() {
-	mountpoint -q /sys/kernel/config || mount -t configfs configfs /sys/kernel/config || return 1
+	grep -q " /sys/kernel/config " /proc/mounts || mount -t configfs configfs /sys/kernel/config || return 1
 	g=/sys/kernel/config/usb_gadget/kite
 	if [ ! -d "$g" ]; then
 		mkdir "$g" || return 1

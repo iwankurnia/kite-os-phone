@@ -320,7 +320,11 @@ def second_start(folder, out, r):
     vm.command("device_del", id="kbd")
     ok = vm.wait("pgrep -u %s -x wayfire && pgrep -u %s -f shell/kite-shell$" % (ACCOUNT, ACCOUNT), "the desktop", 180)
     r.check("signing in starts the desktop", ok)
-    time.sleep(15 * SLOW)
+    for _i in range(60):
+        time.sleep(2)
+        if vm.look()[2] > 40:
+            break
+    time.sleep(5 * SLOW)
     _w, _h, colours = vm.shot("03-desktop")
     r.check("the desktop shows", ok and colours > 40, "%d colours" % colours)
     _code, text = vm.run(SESSION + "wlr-randr")
@@ -345,8 +349,10 @@ def second_start(folder, out, r):
         time.sleep(2 * SLOW)
     vm.run("systemd-run --quiet --uid=%s --setenv=XDG_RUNTIME_DIR=/run/user/$(id -u %s) --setenv=WAYLAND_DISPLAY=%s "
            "--setenv=XDG_CURRENT_DESKTOP=KiteOS --setenv=GDK_BACKEND=wayland kite-settings" % (ACCOUNT, ACCOUNT, SOCKET))
-    time.sleep(12 * SLOW)
+    time.sleep(20 * SLOW)
     vm.shot("06-settings")
+    code, text = vm.run("pgrep -u %s -f kite-settings" % ACCOUNT)
+    r.check("Settings opens", code == 0)
     _code, text = vm.run("systemctl --failed --no-legend --plain; echo; tail -n 60 /home/%s/.local/state/kite/session.log; echo; " % ACCOUNT
                          + JOURNAL + "-p err | tail -n 40", 60)
     r.note("Failed units, the session's log and errors", text)

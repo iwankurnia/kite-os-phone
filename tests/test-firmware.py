@@ -88,6 +88,17 @@ def main(images):
         assert open(os.path.join(root, "usr/lib/firmware/a"), "rb").read() == data
         put(fw.target(conf, entry), data[:-1])      # a damaged copy is taken again
         assert not fw.present(conf, entry, record)
+        # a file of a size that cannot be right is named, with what it is for
+        class Here:
+            def __init__(self, _name):
+                pass
+            __enter__ = lambda self: android        # noqa: E731
+            __exit__ = lambda self, *_e: None       # noqa: E731
+        fw.Mounted = Here
+        odd = []
+        want = {"name": "mx140.bin", "from": ["etc/wifi/mx140.bin"], "min": 100, "max": 200, "required": True, "for": "no Wi-Fi"}
+        left = fw.copy_files(dict(conf, partition=[{"name": "SYSTEM", "roots": ["vendor"]}]), [want], {}, odd)
+        assert left == [want] and odd == ["mx140.bin on SYSTEM has 1 bytes, not between 100 and 200, and was left out: no Wi-Fi"], odd
         for path in images:
             with open(path, "rb") as f:
                 image = f.read()

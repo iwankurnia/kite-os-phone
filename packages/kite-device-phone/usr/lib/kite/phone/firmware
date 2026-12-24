@@ -200,8 +200,9 @@ def sound(entry, data):
     return entry.get("min", 1) <= len(data) <= min(entry.get("max", LIMIT), LIMIT)
 
 
-def copy_files(conf, wanted, record):
-    """The files on Android's partitions; returns what is still missing."""
+def copy_files(conf, wanted, record, odd):
+    """The files on Android's partitions; returns what is still missing. ODD
+    gets a line for each file that is there but cannot be the right one."""
     for place in conf.get("partition", []):
         if not wanted:
             break
@@ -217,8 +218,9 @@ def copy_files(conf, wanted, record):
                         with open(found, "rb") as f:
                             data = f.read(LIMIT + 1)
                         if not sound(entry, data):
-                            say("%s on %s has %d bytes, which cannot be right: left out"
-                                % (entry["name"], place["name"], len(data)))
+                            odd.append("%s on %s has %d bytes, not between %d and %d, and was left out: %s"
+                                       % (entry["name"], place["name"], len(data), entry.get("min", 1),
+                                          entry.get("max", LIMIT), entry["for"]))
                             continue
                         keep(conf, entry, data, place["name"], record)
                         wanted.remove(entry)
@@ -367,7 +369,7 @@ def boot(conf):
     asked = set(record.get("asked", {}).get("names", []))
     files = [e for e in files if e.get("required") or e["name"] not in asked]
     if files:
-        files = copy_files(conf, files, record)
+        files = copy_files(conf, files, record, problems)
         record["asked"] = {"names": sorted(asked | {e["name"] for e in files if not e.get("required")})}
     for name in conf.get("kernels", []):
         if embedded:
@@ -376,7 +378,8 @@ def boot(conf):
             except (Problem, OSError) as e:
                 say(str(e))
     write(RECORD, (json.dumps(record, indent=1, sort_keys=True) + "\n").encode())
-    problems += ["%s: %s" % (e["name"], e["for"]) for e in files + embedded if e.get("required")]
+    problems += ["%s was not found: %s" % (e["name"], e["for"]) for e in files + embedded if e.get("required")
+                 and not any(line.startswith(e["name"] + " ") for line in problems)]
     try:
         copy_addresses(conf)
     except OSError as e:
