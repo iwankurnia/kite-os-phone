@@ -1039,7 +1039,7 @@ apps/office-calendar apps/utilities-terminal apps/accessories-text-editor apps/a
 apps/system-software-install mimetypes/package-x-generic mimetypes/application-x-executable actions/format-text-bold actions/format-text-italic
 actions/format-text-underline actions/format-text-strikethrough actions/radio actions/appointment-new actions/window-new actions/kite-camera-switch
 actions/kite-camera-timer actions/kite-text-size actions/document-export actions/system-shutdown actions/system-suspend actions/system-lock-screen actions/kite-osk-shift actions/kite-osk-shift-lock
-actions/kite-osk-backspace actions/kite-osk-enter actions/kite-osk-split actions/kite-osk-join devices/computer""".split())
+actions/kite-osk-backspace actions/kite-osk-enter actions/kite-osk-split actions/kite-osk-join devices/computer actions/non-starred places/user-bookmarks actions/format-text-plaintext actions/document-import""".split())
 # ... and these one for 24: the power tiles, the on-screen keyboard's keys, and what a few places show large.
 AT_24 = set("""actions/list-add status/avatar-default mimetypes/audio-x-generic status/network-wireless status/network-wired
 mimetypes/application-x-executable devices/input-keyboard actions/system-shutdown actions/system-reboot actions/system-suspend actions/system-hibernate
