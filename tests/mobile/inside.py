@@ -172,11 +172,11 @@ class Session:
         return answer
 
     # -- a finger, in the screen's logical units
-    def touch(self, x, y):
-        self.call("stipc/touch", finger=0, x=float(x), y=float(y))
+    def touch(self, x, y, finger=0):
+        self.call("stipc/touch", finger=finger, x=float(x), y=float(y))
 
-    def lift(self):
-        self.call("stipc/touch_release", finger=0)
+    def lift(self, finger=0):
+        self.call("stipc/touch_release", finger=finger)
 
     def tap(self, x, y):
         self.touch(x, y)
@@ -392,7 +392,10 @@ def shoot(screen, out):
                 with open(os.path.join(out, "tree", "%s-%s.json" % (screen["name"], variant)), "w", encoding="utf-8") as f:
                     json.dump(tree, f)
                 entry["findings"], entry["notes"] = checks.look(tree, path, SCALE, [v // SCALE for v in size], variant,
-                                                                screen["allow"], screen.get("window"))
+                                                                screen["allow"], os.path.join(
+                                                                    out, "grid-%s.webp" % screen["name"])
+                                                                if variant == screen["variants"][0] else None,
+                                                                screen.get("window"))
             except Exception as e:                  # the next variant may still tell something
                 entry["error"] = "%s: %s" % (type(e).__name__, e)
                 try:

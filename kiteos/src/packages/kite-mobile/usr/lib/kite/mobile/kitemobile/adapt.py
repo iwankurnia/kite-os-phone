@@ -29,6 +29,7 @@ from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from . import glass, look, metrics, sheet, widgets, window  # noqa: E402
 from .scroll import Kinetic, Scroller  # noqa: E402
+from .touch import claim  # noqa: E402
 
 add_class = kiteui.add_class
 words_in = sheet.words_in
@@ -135,9 +136,9 @@ class _Bar(Gtk.Container):
         for child in out:
             child.set_child_visible(False)
         if not starts:
-            left += 16
+            left += metrics.MARGIN
         if self.title.get_visible():
-            place(self.title, left + 4, right - left - 8)
+            place(self.title, left, right - left - metrics.SMALL)
         self.queue_draw()
 
 
@@ -156,16 +157,18 @@ class Header(Gtk.EventBox):
         super().add(column)
         self.words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.words.set_valign(Gtk.Align.CENTER)
-        self.title_label = widgets.Label(title, "km-title", "km-small")
-        self.subtitle_label = widgets.Label("", "km-over-title")
+        self.title_label = widgets.Label(title, "km-title", "km-small", use="title")
+        self.subtitle_label = widgets.Label("", "km-over-title", use="second")
         self.subtitle_label.set_no_show_all(True)
         self.words.pack_start(self.title_label, False, False, 0)
         self.words.pack_start(self.subtitle_label, False, False, 0)
-        self.more = widgets.IconButton("view-more-symbolic", "More", self._more, edge=True)
+        self.more = widgets.IconButton("view-more-symbolic", "More", self._more, side="end")
         self.bar = _Bar(self.words, self.more)
         column.pack_start(self.bar, False, False, 0)
         self.under = Gtk.Box()                      # what an app put in the middle and is no title
-        add_class(self.under, "km-top")
+        self.under.set_margin_start(metrics.MARGIN)
+        self.under.set_margin_end(metrics.MARGIN)
+        self.under.set_margin_bottom(metrics.SMALL)
         self.under.set_no_show_all(True)
         column.pack_start(self.under, False, False, 0)
         self.own_title, self.page_words = title, None
@@ -204,7 +207,7 @@ class Header(Gtk.EventBox):
         self._size_title()
 
     def _size_title(self):
-        """30 on an app's first page, 20 beside a button that leads back."""
+        """28 on an app's first page, 18 beside a button that leads back."""
         big = self.page_words is None and not any(c.get_visible() for c in self.bar.starts)
         ctx = self.title_label.get_style_context()
         if big == ctx.has_class("km-small"):
@@ -297,7 +300,7 @@ class _Body(Gtk.Container):
         if not self.over or max(abs(dx), abs(dy)) < metrics.SLOP:
             return
         if abs(dx) > abs(dy):
-            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            claim(gesture)
             offset = int(max(0, min(self.over, self.start - dx)))
             if offset != self.offset:
                 self.offset = offset
@@ -377,7 +380,7 @@ class Window(Gtk.ApplicationWindow):
         header, body = self.header, self._kite_body
         header.bar.set_margin_top(top)
         room = header.get_preferred_height()[1] - window.FADE if header.get_visible() else 0
-        for side, px in (("top", room + (6 if room else 0)), ("bottom", bottom + self.kite_phone.under())):
+        for side, px in (("top", room + (metrics.SMALL if room else 0)), ("bottom", bottom + self.kite_phone.under())):
             if getattr(body, "get_margin_" + side)() != px:
                 getattr(body, "set_margin_" + side)(px)
         return False
@@ -454,14 +457,14 @@ class SideLayout(Gtk.Stack):
         self.frame = getattr(win, "kite_phone", None)
         self.header = getattr(win, "header", None)
         self.narrow, self.drawer = True, self
-        self.button = widgets.IconButton("go-previous-symbolic", "Back", self._back, edge=True)
+        self.button = widgets.IconButton("go-previous-symbolic", "Back", self._back, side="start")
         self.button.get_child().show()
         self.button.set_no_show_all(True)
         self.slot = Gtk.Overlay()
         self.slot.add(side)
         add_class(self.slot, "km-places")
         fade = add_class(Gtk.Box(valign=Gtk.Align.END), "km-fade")
-        fade.set_size_request(-1, 18)
+        fade.set_size_request(-1, metrics.MARGIN)
         fade.show()
         self.slot.add_overlay(fade)
         self.slot.set_overlay_pass_through(fade, True)
@@ -572,7 +575,7 @@ class _PageTitle(Gtk.Box):
         self.first.set_no_show_all(True)
         self.pack_start(self.first, False, False, 0)
         if subtitle:
-            self.pack_start(widgets.Label(subtitle, "km-row-second", lines=6), False, False, 0)
+            self.pack_start(widgets.Label(subtitle, lines=6, use="second"), False, False, 0)
         self.connect("map", self._mapped)
 
     def _mapped(self, *_):
@@ -584,14 +587,9 @@ class _PageTitle(Gtk.Box):
 
 
 def page(*children, width=720, margin=24, spacing=16, scroll=True):
-    """kiteui.page: a column as wide as the screen less the usual margin."""
-    column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=min(spacing, 12))
-    for side in ("start", "end"):
-        getattr(column, "set_margin_" + side)(metrics.MARGIN if margin else 0)
-    column.set_margin_top(4)
-    column.set_margin_bottom(16)
-    for child in children:
-        column.pack_start(child, False, False, 0)
+    """kiteui.page: a column with the phone's margins and distances."""
+    column = widgets.Column(*children, margin=metrics.MARGIN if margin else 0)
+    column.set_margin_bottom(metrics.WIDE)
     if not scroll:
         holder = Gtk.Box()
         holder.pack_start(column, True, True, 0)
@@ -651,7 +649,7 @@ def dialog_look(dialog):
     if isinstance(area, Gtk.ButtonBox):
         area.set_layout(Gtk.ButtonBoxStyle.EXPAND if len(area.get_children()) < 3 else Gtk.ButtonBoxStyle.END)
         area.set_homogeneous(True)
-        area.set_spacing(12)
+        area.set_spacing(metrics.GAP)
     dialog.connect("show", _dialog_fits)
     return dialog
 
@@ -759,7 +757,8 @@ def install(ui):
                       ("choice_or_list", choice_or_list), ("popup_menu", popup_menu), ("confirm", confirm),
                       ("message", message), ("ask_text", ask_text), ("dialog_look", dialog_look)):
         setattr(ui, name, new)
-    ui.section_label = lambda text: add_class(widgets.Section(text), "kite-section")
+    ui.section_label = widgets.Section
+    ui.card_box = lambda child, padding=0: widgets.Panel(child)
 
     def init(name=None, extra_css=None):
         Desktop["init"](name, extra_css)
