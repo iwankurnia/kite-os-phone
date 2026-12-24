@@ -28,6 +28,15 @@ mkdir "$DIR"
 # Nothing may write to them while they are read
 for m in /efs /cpefs /sec_efs; do phone "if grep -q ' $m ' /proc/mounts; then umount $m; fi" >/dev/null || die "$m cannot be unmounted. In TWRP: Mount, untick everything."; done
 { echo "serial=$SERIAL"; echo "codename=$CODENAME"; echo "date=$(date -Is)"; } > "$DIR/phone.txt"
+# What the kernel knows and the list of names does not would be left out unseen
+table=$(phone "for p in /sys/class/block/mmcblk0p*; do echo \$(cat \$p/start \$p/size) \${p##*/} \$(sed -n s/^PARTNAME=//p \$p/uevent); done") ||
+	die "the table of partitions cannot be read."
+while read -r _ _ short name; do
+	grep -qxF -- "$name" <<< "$names" || die "$short (\"$name\") is not in the phone's list of partitions."
+done <<< "$table"
+# Where each one is (first block and length, 512 bytes each): a copy of EFS is
+# of little use without its place
+printf '%s\n' "$table" > "$DIR/partitions.txt"
 for name in $names; do
 	[[ $name =~ ^[A-Za-z0-9_-]+$ ]] || die "a partition has a strange name: $name"
 	if [[ $SKIP == *" $name "* ]]; then echo "  $name: left out"; continue; fi
@@ -42,7 +51,11 @@ for name in $names; do
 	echo "  $name: $size bytes, good"
 done
 for name in $MUST; do [ -f "$DIR/$name.img" ] || die "$name is not in the backup. Do not go on."; done
+(cd "$DIR" && sha256sum partitions.txt >> SHA256SUMS)
+sync
 (cd "$DIR" && sha256sum -c --quiet SHA256SUMS) || die "the backup does not read back."
+# flash.sh asks for this line: a backup that stopped on the way has none
+echo "complete=yes" >> "$DIR/phone.txt"
 echo
 echo "Done: $DIR"
 echo "Now copy that folder to a second place (a USB stick), and only then go on."
