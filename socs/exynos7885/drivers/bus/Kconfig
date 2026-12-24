@@ -1,7 +1,6 @@
 config EXYNOS7885_BUS
 	bool "Exynos 7885 memory bus scaling"
-	depends on ARM64 && CPU_FREQ && PM_OPP
-	select PM_DEVFREQ
+	depends on ARM64 && CPU_FREQ && PM_DEVFREQ
 	help
 	  Sets the DRAM clock through the ACPM firmware from the clocks of the
 	  CPU clusters and the GPU, instead of leaving it at the top.

@@ -28,10 +28,10 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends gcc-aarch64-linux-gnu ccache \
             bc bison flex libssl-dev libelf-dev cpio kmod xz-utils shellcheck mkbootimg
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: ccache-${{ env.DEVICE }}-${{ github.run_id }}
+          key: ccache-${{ env.DEVICE }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ccache-${{ env.DEVICE }}-
       - uses: actions/cache@v4
         with:
@@ -39,6 +39,12 @@ jobs:
           key: linux-${{ hashFiles('kernel/version.conf') }}
       - name: Kernel
         run: CC="ccache aarch64-linux-gnu-gcc" kernel/build.sh "$DEVICE" && ccache -s
+      # kept after a failed build too: the next one compiles only what changed
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .ccache
+          key: ccache-${{ env.DEVICE }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Boot image with an empty initramfs (size check only)
         run: |
           : | cpio -o -H newc 2>/dev/null | gzip -9 > /tmp/empty.cpio.gz
@@ -46,9 +52,23 @@ jobs:
       - name: Scripts
         if: always()
         run: shellcheck kernel/*.sh
+      - name: Summary
+        if: always()
+        run: |
+          cd "out/$DEVICE" 2>/dev/null || exit 0
+          { echo '```'; cat size.txt config-check.txt; ls -l Image device.dtb ./*.img; du -sh modules; echo '```'; } \
+            >> "$GITHUB_STEP_SUMMARY" 2>&1 || true
+          xz -T0 -k Image || true
+      # The storage for artifacts is small and shared by all of the account's
+      # repositories: few files, few days, and a full storage fails no build
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: kernel-${{ env.DEVICE }}
-          path: out/
-          retention-days: 14
+          path: |
+            out/*/config*
+            out/*/*.txt
+            out/*/device.dtb
+            out/*/Image.xz
+          retention-days: 3
