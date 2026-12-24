@@ -249,6 +249,39 @@ SESSION = ("runuser -u %s -- env XDG_RUNTIME_DIR=/run/user/$(id -u %s) WAYLAND_D
 JOURNAL = "journalctl -b --no-pager -q "
 
 
+def heard(vm, words, seconds):
+    """Until the start-up image or the kernel has said WORDS on the console."""
+    end = time.time() + seconds * SLOW
+    while time.time() < end and vm.process.poll() is None:
+        with open(vm.log, encoding="utf-8", errors="replace") as f:
+            if words in f.read():
+                return True
+        time.sleep(0.1)
+    return False
+
+
+def in_the_image(folder, *commands):
+    """debugfs COMMANDS on KiteOS's partition of the disk, which starts at 121 MiB (prepare.sh)."""
+    for c in commands:
+        subprocess.run(["debugfs", "-w", "-R", c, "%s/disk.img?offset=%d" % (folder, 121 << 20)], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def power_cut(folder, out, r):
+    """The battery gives up while the file system is made larger, twice. The
+    first start, which follows, has to go on as if nothing had been."""
+    for i, wait in enumerate((0.3, 1.5)):
+        vm = VM(folder, out, "power-cut-%d" % (i + 1))
+        ok = heard(vm, "kite-init: Getting KiteOS ready", 90)
+        time.sleep(wait)
+        vm.kill()
+        with open(vm.log, encoding="utf-8", errors="replace") as f:
+            done = "kite-init: not used yet" in f.read()
+        r.check("power cut %d while the partition is filled" % (i + 1), ok, "it had finished" if done else "in the middle")
+        if done:
+            break
+
+
 def first_start(folder, out, r):
     began = time.time()
     vm = VM(folder, out, "first-start")
@@ -366,6 +399,30 @@ def second_start(folder, out, r):
     vm.off()
 
 
+def damaged(folder, out, r):
+    """Damage that needs an answer, and three starts that got nowhere."""
+    in_the_image(folder, "clri /usr/share/doc", "set_super_value state 2")
+    vm = VM(folder, out, "damaged", keyboard=True)
+    ok = heard(vm, "The phone's storage has damaged files", 90)
+    r.check("damaged files are noticed before anything is started", ok)
+    time.sleep(2 * SLOW)
+    vm.shot("09-damaged")
+    vm.key("volumeup")
+    r.check("repaired after a press, KiteOS starts", vm.wait("true", "the root shell", 180))
+    vm.off()
+    count = os.path.join(folder, "three")
+    with open(count, "w", encoding="ascii") as f:
+        f.write("3\n")
+    in_the_image(folder, "rm /var/lib/kite/boot/attempts", "write %s /var/lib/kite/boot/attempts" % count)
+    vm = VM(folder, out, "three-times", keyboard=True)
+    ok = heard(vm, "KiteOS did not start 3 times in a row", 90)
+    r.check("after three failed starts the phone offers the rescue mode", ok)
+    time.sleep(2 * SLOW)
+    vm.shot("10-three-times")
+    r.check("and tries again by itself", vm.wait("true", "the root shell", 180))
+    vm.off()
+
+
 def faults(folder, out, r):
     """The start-up image's own screens."""
     vm = VM(folder, out, "no-kiteos", "kite.root=NOTHERE", keyboard=True)
@@ -385,15 +442,15 @@ def main():
     folder, out = os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])
     os.makedirs(out, exist_ok=True)
     r = Report(os.path.join(out, "report.md"))
-    for part in (first_start, second_start, faults):
+    for part in (power_cut, first_start, second_start, damaged, faults):
         try:
             part(folder, out, r)
         except Exception as e:                      # noqa: BLE001 - the other parts still tell something
             r.check(part.__name__, False, "%s: %s" % (type(e).__name__, e))
         if VM.running.process.poll() is None:
             VM.running.kill()
-        if part is second_start:
-            r.check("the Android partitions are the same, byte for byte, after two starts", android_unchanged(folder))
+        if part is damaged:
+            r.check("the Android partitions are the same, byte for byte, after all starts", android_unchanged(folder))
     print("%d check(s) failed" % r.failed)
     return 1 if r.failed else 0
 
