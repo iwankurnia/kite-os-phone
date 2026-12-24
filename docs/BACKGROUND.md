@@ -206,7 +206,7 @@ app ended and the app alive; the daemon killed and every app running again after
 apps without a wait; sleep refused when masked, on the charger, when held; asleep and woken by the clock chip for a reminder, a check-in and Clock's alarm; an event during
 the questions stops the sleep.
 
-(Run 51664801870. QEMU sleeps properly once a start, so each way to wake up has a machine of its own.)
+(Run 51668932500. QEMU sleeps properly once a start, so each way to wake up has a machine of its own.)
 
 **Not seen together yet:** kitelife with kite-mobile-motion (its events and answers are stand-ins in `tests/life/test_service.py`), with NetworkManager,
 ModemManager and a hotspot, with a real browser, with X11 apps.
