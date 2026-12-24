@@ -7,13 +7,14 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
 import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
-from kitemobile import glass  # noqa: E402
+from kitemobile import glass, metrics  # noqa: E402
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, WebKit2  # noqa: E402
 
 from . import address, engine, reader, sheets  # noqa: E402
 
 add_class = kiteui.add_class
 BAR = 56
+MARGIN = metrics.MARGIN
 STRIP = 24
 
 
@@ -25,10 +26,11 @@ class TabsButton(km.IconButton):
     """How many tabs are open, in a square."""
 
     def __init__(self, on_click):
-        super().__init__("view-app-grid-symbolic", "Tabs", on_click, edge=True)
+        super().__init__("view-app-grid-symbolic", "Tabs", on_click)
         self.remove(self.image)
+        add_class(self, "kb-end")
         self.number = add_class(Gtk.Label(label="1"), "kb-count")
-        self.number.set_halign(Gtk.Align.CENTER)
+        self.number.set_halign(Gtk.Align.START)
         self.number.set_valign(Gtk.Align.CENTER)
         self.add(self.number)
 
@@ -40,33 +42,36 @@ class TabsButton(km.IconButton):
 
 
 class AddressBar(Gtk.Box):
-    """Shields, where one is, tabs and menu: one row at the foot, in reach of the thumb."""
+    """Tabs, where one is, menu: one row at the foot, in reach of the thumb. A button at each side with its
+    symbol on the page's margin, the address between them in the middle of the screen; in it Shields and
+    Reload, one at each end, and the site's name in the middle."""
 
     def __init__(self, browse):
         super().__init__()
         add_class(self, "kb-bar")
         self.browse = browse
+        self.tabs = TabsButton(browse.show_tabs)
+        self.pack_start(self.tabs, False, False, 0)
         self.pill = Gtk.Box()
         add_class(self.pill, "kb-pill")
         self.shield = km.IconButton("security-high-symbolic", "Shields", browse.shields_sheet, size=18)
         self.pill.pack_start(self.shield, False, False, 0)
         self.where = Gtk.Button()
         add_class(self.where, "kb-where")
-        line = Gtk.Box(spacing=6)
+        line = Gtk.Box(spacing=4, halign=Gtk.Align.CENTER)
         self.lock = Gtk.Image.new_from_icon_name("channel-insecure-symbolic", Gtk.IconSize.MENU)
         self.lock.set_no_show_all(True)
         line.pack_start(self.lock, False, False, 0)
-        self.words = Gtk.Label(xalign=0.0, ellipsize=Pango.EllipsizeMode.START)
+        self.words = Gtk.Label(xalign=0.5, ellipsize=Pango.EllipsizeMode.START)
         line.pack_start(self.words, True, True, 0)
         self.where.add(line)
         self.where.connect("clicked", lambda *_: browse.type_address())
         self.pill.pack_start(self.where, True, True, 0)
-        self.again = km.IconButton("view-refresh-symbolic", "Reload", browse.reload_or_stop, size=16)
+        self.again = km.IconButton("view-refresh-symbolic", "Reload", browse.reload_or_stop, size=18)
         self.pill.pack_start(self.again, False, False, 0)
         self.pack_start(self.pill, True, True, 0)
-        self.tabs = TabsButton(browse.show_tabs)
-        self.pack_start(self.tabs, False, False, 0)
-        self.menu = km.IconButton("view-more-symbolic", "Menu", browse.menu, edge=True)
+        self.menu = add_class(km.IconButton("view-more-horizontal-symbolic", "Menu", browse.menu, size=24), "kb-end")
+        self.menu.image.set_halign(Gtk.Align.END)
         self.pack_start(self.menu, False, False, 0)
 
     def refresh(self, tab, count):
@@ -80,7 +85,6 @@ class AddressBar(Gtk.Box):
         self.lock.set_visible(insecure)
         km.set_name(self.where, "%s%s. Search or type an address" % ("Not secure. " if insecure else "", before + important or "New tab"))
         self.shield.set_visible(bool(tab.url))
-        self.where.set_margin_start(0 if tab.url else 14)
         self.shield.image.set_from_icon_name("security-high-symbolic" if tab.shields else "security-low-symbolic", Gtk.IconSize.MENU)
         ctx = self.shield.get_style_context()
         (ctx.add_class if tab.shields else ctx.remove_class)("kb-shield-up")
@@ -101,7 +105,8 @@ class FindBar(Gtk.Box):
         self.entry = km.SearchField("Find in page", self.search)
         self.entry.set_width_chars(4)
         self.entry.connect("activate", lambda *_: self.step(True))
-        self.pack_start(self.entry, True, True, 8)
+        self.entry.set_margin_start(MARGIN)
+        self.pack_start(self.entry, True, True, 0)
         self.count = label("", "kb-found")
         self.pack_start(self.count, False, False, 4)
         for icon, name, forward in (("go-up-symbolic", "Previous", False), ("go-down-symbolic", "Next", True)):
@@ -142,7 +147,7 @@ class NewTab(Gtk.Box):
     or link to it."""
 
     def __init__(self, browse, private):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=20)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         add_class(self, "kb-start")
         self.set_valign(Gtk.Align.END)
         store = browse.app.store
@@ -153,9 +158,12 @@ class NewTab(Gtk.Box):
             return
         often = store.often(8)
         if often:
-            grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, min_children_per_line=4, max_children_per_line=4, homogeneous=True)
-            for url, title in often:
-                grid.add(self._site(browse, url, title))
+            grid = Gtk.Grid(column_homogeneous=True, row_homogeneous=True, column_spacing=MARGIN, row_spacing=8)
+            for n in range(4):                  # four columns, also with fewer sites
+                grid.attach(Gtk.Box(), n, 0, 1, 1)
+            for n, (url, title) in enumerate(often):
+                grid.attach(self._site(browse, url, title), n % 4, 1 + n // 4, 1, 1)
+            grid.set_row_homogeneous(False)
             self.pack_start(km.Section("Often visited"), False, False, 0)
             self.pack_start(grid, False, False, 0)
         else:
@@ -164,6 +172,7 @@ class NewTab(Gtk.Box):
         blocked = store.blocked(30)
         if blocked:
             line = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
+            line.set_margin_top(16)
             line.pack_start(add_class(Gtk.Image.new_from_icon_name("security-high-symbolic", Gtk.IconSize.MENU), "kb-shield-up"), False, False, 0)
             line.pack_start(label("%s ads and trackers blocked in 30 days" % f"{blocked:,}", "km-row-second"), False, False, 0)
             self.pack_start(line, False, False, 0)

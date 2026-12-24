@@ -202,6 +202,7 @@ class Engine:
     # --- forgetting ------------------------------------------------------------------
     def forget_site(self, site, done=None):
         """Everything SITE has stored on the phone, sub-domains included."""
+        done = self._all_awake(done)
         kinds = WebKit2.WebsiteDataTypes.ALL
 
         def fetched(data, result):
@@ -210,8 +211,8 @@ class Engine:
             except GLib.Error:
                 mine = []
             if not mine:
-                return done and done()
-            data.remove(kinds, mine, None, lambda d, r: done and done())
+                return done()
+            data.remove(kinds, mine, None, lambda d, r: done())
 
         def cookies(jar, result):
             """By name and one by one: the list by site above has been seen to leave some."""
@@ -226,8 +227,21 @@ class Engine:
         self.store.forget_site(site)
 
     def forget_all(self, since_seconds=0, done=None):
+        done = self._all_awake(done)
         span = int(since_seconds * 1000000)
-        self.data.clear(WebKit2.WebsiteDataTypes.ALL, span, None, lambda *_: done and done())
+        self.data.clear(WebKit2.WebsiteDataTypes.ALL, span, None, lambda *_: done())
+
+    def _all_awake(self, done):
+        """WebKit asks every page's process when it lists or deletes what sites have stored, and waits for
+        all answers: one that stands still would hold it up for ever. They rest again afterwards."""
+        for tab in self.tabs:
+            tab.wake()
+
+        def then():
+            self.think()
+            if done:
+                done()
+        return then
 
 
 class Tab:

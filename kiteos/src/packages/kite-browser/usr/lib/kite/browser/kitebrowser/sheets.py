@@ -137,12 +137,11 @@ def zoom_sheet(browse):
 def shields(browse):
     tab, app = browse.tab, browse.app
     host, site = _host(tab), tab.site
-    sheet = km.Sheet(browse.window_, address.shown_host(site) or host)
     if tab.shields:
         text = "%d ads, trackers and other things blocked on this page" % tab.blocked_count if tab.blocked_count else "Nothing to block on this page so far"
     else:
         text = "Ads and trackers are let through on this site"
-    sheet.add(km.Label(text, "km-sheet-text", lines=3))
+    sheet = km.Sheet(browse.window_, address.shown_host(site) or host, text=text)
     up = km.Switch(tab.shields)
     up.connect("notify::active", lambda s, _p: (sheet.close(), tab.set_shields(s.get_active())))
     connection = {True: ("channel-secure-symbolic", "The connection is secure", "Nobody in between can read or change what you see"),

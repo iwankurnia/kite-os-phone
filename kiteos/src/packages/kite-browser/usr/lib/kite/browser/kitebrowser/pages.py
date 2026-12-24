@@ -7,6 +7,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("WebKit2", "4.1")
 import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
+from kitemobile import metrics  # noqa: E402
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
 from . import address, engine, reader, webapps  # noqa: E402
@@ -101,7 +102,7 @@ class TabCard(Gtk.EventBox):
         box = add_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "kb-card", "kb-front" if front else None, "kb-private" if tab.private else None)
         head = Gtk.Box()
         words = km.Label(name, "kb-card-name", lines=1)
-        words.set_margin_start(8)
+        words.set_margin_start(12)
         head.pack_start(words, True, True, 0)
         close = km.IconButton("window-close-symbolic", "Close %s" % name, lambda: page.close(tab), size=14)
         head.pack_end(close, False, False, 0)
@@ -160,8 +161,8 @@ class Tabs(km.Page):
         more = km.IconButton("view-more-symbolic", "More", self.more, edge=True)
         self.kinds = km.Segmented([("open", "Tabs"), ("private", "Private")], self._kind, "private" if self.private else "open")
         super().__init__("Tabs", actions=(more,), top=self.kinds, foot=foot)
-        self.grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, min_children_per_line=2, max_children_per_line=2, homogeneous=True,
-                                column_spacing=12, row_spacing=12)
+        # Two equal columns, with the page's own margin between them too.
+        self.grid = Gtk.Grid(column_homogeneous=True, column_spacing=metrics.MARGIN, row_spacing=metrics.MARGIN)
         self.add(self.grid)
         self.on_shown = self._down
         self.fill_grid()
@@ -177,10 +178,10 @@ class Tabs(km.Page):
         for child in self.grid.get_children():
             child.destroy()
         tabs = self.tabs()
-        for tab in tabs:
-            self.grid.add(TabCard(self, tab, tab is self.browse.tab))
-        for child in self.grid.get_children():
-            child.set_can_focus(False)
+        for n, tab in enumerate(tabs):
+            self.grid.attach(TabCard(self, tab, tab is self.browse.tab), n % 2, n // 2, 1, 1)
+        if len(tabs) == 1:
+            self.grid.attach(Gtk.Box(), 1, 0, 1, 1)
         self.grid.show_all()
         self.set_title("%d tab%s" % (len(tabs), "" if len(tabs) == 1 else "s") if tabs else "Tabs")
         if tabs:
