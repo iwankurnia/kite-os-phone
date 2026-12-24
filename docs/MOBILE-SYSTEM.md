@@ -86,3 +86,27 @@ is measured only on a tap (the laptop does it all the time on Sound). Task Manag
 ## What the image must carry
 `kite-mobile`, `kite-firewall`, `mobile-broadband-provider-info` (access points by provider), `gir1.2-nm-1.0`, `iio-sensor-proxy`, `feedbackd`; the device package's
 `parts.conf`. The kernel has `NFT_SOCKET`.
+
+## Proven, and not
+In CI (GitHub Actions, a headless Wayfire at the phone's size, a made-up phone from `tests/mobile/data/phone.py`):
+- **Every page opens** in light, dark, with text at 160 %, at its end (`end`) and, where something is typed, with a keyboard; also without any service, SIM card,
+  sensors or network (`set-bare-*`, `bare-*`). Margins, rows, targets and contrast are measured; the pictures were looked at, the main pages beside
+  their drawings.
+- **"Apps that wait for Wi-Fi"**: the rule with a real kernel, real control groups and real connections (`mobile-data.yml`), also for an app that starts later.
+- The laptop's own tests (`kiteos-tests.yml`) pass on the changed programs.
+- **Start, warm:** 0.3 s from nothing to the first picture on the test machine (Settings: Python and GTK 0.12 s, its own part 0.18 s; a page opened directly 0.20 s). The
+  phone's fast cores are perhaps a third as quick (an estimate), so about 1 s: near the goal, not proven. Memory of its own: 40 MB (App Centre 54 MB).
+
+Only the phone can tell: everything that talks to its real modem, Wi-Fi, Bluetooth, sensors, light and sound; `passwd` with a PIN and the polkit questions; a real
+installation that outlives App Centre, a real memory card; how scrolling feels.
+
+## Audits
+Two rounds of the track's own, 25 December 2026. **First** (does each control do what it says, also as an ordinary user and with nothing there?): D-Bus answers were lost to a wrong
+flag; pages took parts from a column that was thrown away; Notifications and App Centre's categories broke when opened, or opened a second time; leaving a network's page called
+the wrong `disconnect`; a window closed with a question open kept the program alive; pictures of an app came twice; "3G only" said that nobody can call; "Go back
+to the previous version" offered what a phone does not have. **Second** (`PHONE-UX.md` on every page): words cut off at 160 %, "Wi-" and "Fi" on two lines, pages wider than the screen, bars
+of unequal length, chips that squeezed the words, values without room (they go under the words now), two pictures framed as chosen, sliders without names. All fixed; each
+has a picture or a test.
+
+Known and left: the tab pill shortens its words at 160 % (the kit's decision); the switch for haptics is not offered (nothing reads it yet); access points by provider need
+`mobile-broadband-provider-info` in the image.
