@@ -697,7 +697,7 @@ class TabPill(Gtk.Box, _Choice):
         super().__init__()
         self._setup(items, active, on_change)
         self.on_again = on_again
-        add_class(self, "km-tabs", "km-tight" if len(self.items) > 3 else None)
+        add_class(self, "km-tabs", "km-tight" if len(self.items) > 3 or any(len(i) > 2 and i[2] for i in self.items) else None)
         self.set_halign(Gtk.Align.CENTER)
         self.set_valign(Gtk.Align.END)
         for item in self.items:

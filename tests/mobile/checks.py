@@ -46,6 +46,8 @@ def look(tree, picture, scale, size, variant, allow):
     if not phones:
         return ["no window"], notes
     top = next((w for w in phones if w["active"]), phones[-1])
+    if top["height"] >= size[1] * 0.95:
+        phones = [top]                                      # a page over the app's window: that is what is seen
     for window in phones:
         widgets, (ox, oy) = window["widgets"], window["at"]
         if window["width"] > size[0]:
