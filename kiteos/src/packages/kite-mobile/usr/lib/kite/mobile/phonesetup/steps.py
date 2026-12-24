@@ -31,7 +31,7 @@ def column(*widgets, spacing=16, scroll=True):
     for side in ("start", "end"):
         getattr(box, "set_margin_" + side)(16)
     box.set_margin_bottom(16)
-    return km.Scroller(box) if scroll else box
+    return look.Fading(km.Scroller(box)) if scroll else box
 
 
 class Step:
@@ -286,28 +286,29 @@ class Clock(Step):
     def build(self, body):
         card = km.Card()
         self.shown = {}
-        for name, title, step in (("day", "Date", datetime.timedelta(days=1)), ("hour", "Hour", datetime.timedelta(hours=1)),
+        for name, title, step in (("day", "Day", datetime.timedelta(days=1)), ("month", "Month", None), ("hour", "Hour", datetime.timedelta(hours=1)),
                                   ("minute", "Minute", datetime.timedelta(minutes=1))):
             box = Gtk.Box(spacing=0)
-            box.pack_start(km.IconButton("list-remove-symbolic", "%s back" % title, lambda s=step: self.turn(-s), size=24),
-                           False, False, 0)
-            box.pack_start(km.IconButton("list-add-symbolic", "%s forward" % title, lambda s=step: self.turn(s), size=24),
-                           False, False, 0)
+            for icon, way, sign in (("list-remove-symbolic", "back", -1), ("list-add-symbolic", "forward", 1)):
+                box.pack_start(km.IconButton(icon, "%s %s" % (title, way),
+                                             lambda s=step, n=sign: self.turn(s * n) if s else self.turn_month(n)), False, False, 0)
             row = km.Row(title, " ", control=box)
             self.shown[name] = row
             card.add_row(row)
-        month = Gtk.Box(spacing=12, homogeneous=True)
-        for words_, days in (("Month back", -30), ("Month forward", 30)):
-            month.pack_start(km.BigButton(words_, lambda d=days: self.turn(datetime.timedelta(days=d)), kind="plain"), True, True, 0)
-        body.pack_start(column(card, month), True, True, 0)
+        body.pack_start(column(card), True, True, 0)
         self.show()
 
     def turn(self, by):
         self.when += by
         self.show()
 
+    def turn_month(self, by):
+        self.when = words.month_on(self.when, by)
+        self.show()
+
     def show(self):
-        self.shown["day"].set_subtitle("%s %d %s" % (self.when.strftime("%A"), self.when.day, self.when.strftime("%B %Y")))
+        self.shown["day"].set_subtitle("%s %d" % (self.when.strftime("%A"), self.when.day))
+        self.shown["month"].set_subtitle(self.when.strftime("%B %Y"))
         self.shown["hour"].set_subtitle(self.when.strftime("%H"))
         self.shown["minute"].set_subtitle(self.when.strftime("%M"))
 
@@ -324,6 +325,7 @@ class Clock(Step):
 class Digits(Step):
     """A step with dots and a number pad."""
     count, least = 6, 6
+    wordy = False                               # much to say above the pad: smaller keys
 
     def build(self, body):
         from phonelock.screen import Dots
@@ -335,13 +337,15 @@ class Digits(Step):
         self.line.set_justify(Gtk.Justification.CENTER)
         box.pack_start(self.dots, False, False, 0)
         box.pack_start(self.line, False, False, 0)
-        self.pad = pinpad.Digits(self.press, self.delete, 64 if look.output()[2] < 800 else 72)
+        height = look.output()[2]
+        size, gap = (72, 16) if height >= 800 else (64, 16) if height >= 700 and not self.wordy else (56, 8)
+        self.pad = pinpad.Digits(self.press, self.delete, size, gap)
         self.pad.set_halign(Gtk.Align.CENTER)
         box.pack_start(self.pad, True, False, 0)
         for side in ("start", "end"):
             getattr(box, "set_margin_" + side)(16)
-        self.holder = Gtk.Box()
-        self.holder.pack_start(box, True, True, 0)
+        self.holder = Gtk.Box()                 # on a low screen with large words it scrolls; the button stays
+        self.holder.pack_start(look.Fading(km.Scroller(box)), True, True, 0)
         body.pack_start(self.holder, True, True, 0)
 
     def press(self, digit):
@@ -375,6 +379,7 @@ class Digits(Step):
 class Sim(Digits):
     """The SIM's PIN, or its PUK and a new PIN, or what to do without a card."""
     count, least = 8, 4
+    wordy = True
 
     def __init__(self, setup):
         super().__init__(setup)
@@ -383,12 +388,12 @@ class Sim(Digits):
 
     def words_for(self, sim):
         self.phase = sim if sim in ("pin", "puk", "missing", "failed") else "ready"
-        self.primary, self.second = "Unlock", "Skip: no calls or mobile data until later"
+        self.primary, self.second = "Unlock", "Skip for now"
         if self.phase == "pin":
             self.title, self.text = "Unlock your SIM card", "Your SIM card has a PIN. It came with the card."
         elif self.phase == "puk":
             if not self.puk:
-                self.title = "Your SIM card is blocked"
+                self.title = "SIM card is blocked"
                 self.text = "Type its PUK code: 8 digits, on the card's papers or from your mobile provider."
             elif not self.new:
                 self.title, self.text = "Choose a new SIM PIN", "4 to 8 digits. You need it each time the phone starts."

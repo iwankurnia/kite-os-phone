@@ -353,3 +353,11 @@ def Gdk_pixbuf(surface):                # noqa: N802
     gi.require_version("Gdk", "3.0")
     from gi.repository import Gdk
     return Gdk.pixbuf_get_from_surface(surface, 0, 0, 120, 120)
+
+
+def test_a_month_on():
+    import datetime
+    from phonesetup import words
+    assert words.month_on(datetime.datetime(2026, 1, 31, 9, 5), 1) == datetime.datetime(2026, 2, 28, 9, 5)
+    assert words.month_on(datetime.datetime(2026, 1, 15), -1) == datetime.datetime(2025, 12, 15)
+    assert words.month_on(datetime.datetime(2026, 12, 1), 1) == datetime.datetime(2027, 1, 1)

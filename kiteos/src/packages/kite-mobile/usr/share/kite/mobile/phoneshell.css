@@ -14,7 +14,7 @@
 
 button.ms-cell, button.ms-cell:hover, button.ms-cell:active {
     padding: 0; border: none; background: none; box-shadow: none; min-width: 0; min-height: 0;
-    color: @theme_fg_color; outline: none;
+    color: @theme_fg_color; outline: none; border-radius: 16px;
 }
 
 button.km-big.ms-on-wallpaper { background-color: alpha(@kite_surface, 0.78); }
@@ -43,8 +43,6 @@ button.km-big.ms-on-wallpaper { background-color: alpha(@kite_surface, 0.78); }
     border-color: @kite_line; background-image: none; box-shadow: inset 0 -2px 0 0 @kite_accent, 0 2px 8px alpha(black, 0.08);
 }
 .ms-start entry.ms-search image { color: @kite_accent; }
-.ms-surface .km-sheet-column.ms-grid-sheet { padding-left: 4px; padding-right: 4px; }
-.ms-surface .ms-grid-sheet .kite-card { margin: 0 12px; }
 button.ms-plain {
     min-width: 48px; min-height: 48px; padding: 0; border: none; border-radius: 24px; box-shadow: none;
     background: none; color: @theme_fg_color;
@@ -208,6 +206,7 @@ button.ms-key:disabled { opacity: 0.45; }
 button.ms-key label.ms-key-digit { font-weight: 400; }
 button.ms-key label.ms-key-letters { font-weight: 500; }
 .ms-lock.bright button.km-text label, .ms-lock.bright button.km-icon { color: #1b1b1b; }
+.ms-lock button.km-big.destructive-action label, .ms-lock button.km-big.destructive-action image { color: #ffffff; }
 .ms-lock.bright button.ms-red label, .ms-lock.bright button.ms-red image { color: #ffffff; }
 .ms-lock.bright button.ms-big-tile { background-color: alpha(white, 0.72); border-color: alpha(white, 0.75); }
 .ms-lock.bright .ms-disc { background-color: alpha(black, 0.06); }
@@ -220,3 +219,8 @@ button.ms-key label.ms-key-letters { font-weight: 500; }
 .ms-setup button.ms-key:active { background-color: alpha(@theme_fg_color, 0.14); }
 .ms-setup button.ms-key.bare { border-color: transparent; background-color: transparent; }
 .ms-setup button.ms-key label.ms-key-letters { color: @kite_muted; }
+
+/* large text: what is large already grows to 130 % and no further, as in the kit */
+.km-large.ms-lock .ms-lock-time, .ms-surface.km-large .ms-time, .km-large.ms-night label.ms-number, .km-large label.ms-number { font-size: 34pt; }
+.km-large.ms-lock .ms-lock-title { font-size: 17pt; }
+.ms-glass button.km-segment:checked { background-color: alpha(@km_raised, 0.8); }

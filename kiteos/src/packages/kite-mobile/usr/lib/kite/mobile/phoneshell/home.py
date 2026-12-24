@@ -548,7 +548,8 @@ class Home(Surface):
             cell.connect("clicked", lambda *_a: sheet.close())
             km.on_long_press(cell, lambda a=app: (sheet.close(), GLib.idle_add(lambda: self.menu(a) and False)))
             grid.put(cell)
-        sheet.column.get_style_context().add_class("ms-grid-sheet")
+        grid.set_margin_start(4)
+        grid.set_margin_end(4)
         sheet.add(grid)
         rename = km.TextButton("Rename", lambda: (sheet.close(), GLib.idle_add(lambda: self.rename(item) and False)),
                                "main")
@@ -619,8 +620,9 @@ class Home(Surface):
             return
         self.editing = True
         self.dock_glass.hide()
-        bar = self.bar = Gtk.Box(spacing=12)
+        bar = self.bar = Gtk.Box(spacing=12, homogeneous=True)
         bar.set_halign(Gtk.Align.CENTER)
+        bar.set_size_request(self.grid.dock_w, -1)      # two halves, from margin to margin
         bar.set_valign(Gtk.Align.END)
         bar.get_style_context().add_class("ms-edit-bar")
         paper = km.BigButton("Wallpaper", self.shell.choose_wallpaper, "preferences-desktop-wallpaper-symbolic", "plain")
@@ -628,7 +630,7 @@ class Home(Surface):
         done = km.BigButton("Done", self.done)
         bar.pack_start(paper, False, False, 0)
         bar.pack_start(done, False, False, 0)
-        bar.set_margin_bottom(self.get_insets()[2] + 16)
+        bar.set_margin_bottom(self.get_insets()[2] + self.grid.DOCK_GAP + 8)
         self.fixed.add_overlay(bar)
         bar.show_all()
         self._marks()
@@ -954,6 +956,7 @@ class CellGrid(Gtk.Grid):
         super().__init__(column_homogeneous=True, row_spacing=8)
         self.columns, self.count = columns, 0
         self.set_hexpand(True)
+        self.kite_bleeds = True                 # in a sheet: its names may stand over the margin of 16
         for column in range(columns):           # one app stands where the first of four would
             room = Gtk.Box()
             room.set_hexpand(True)

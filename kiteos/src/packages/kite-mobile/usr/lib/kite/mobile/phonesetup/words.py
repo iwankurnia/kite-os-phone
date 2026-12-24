@@ -66,3 +66,11 @@ def pin_problem(pin):
     if pin[:3] == pin[3:] or pin in ("112233", "121212", "131313", "102030"):
         return "That one is too easy to guess. Choose another."
     return ""
+
+
+def month_on(when, by):
+    """The same day BY months on, or that month's last."""
+    import calendar
+    months = when.year * 12 + when.month - 1 + by
+    year, month = months // 12, months % 12 + 1
+    return when.replace(year=year, month=month, day=min(when.day, calendar.monthrange(year, month)[1]))

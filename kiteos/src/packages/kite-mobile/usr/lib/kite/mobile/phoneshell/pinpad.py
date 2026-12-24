@@ -26,14 +26,16 @@ def wrong_words(wrong, left=0):
 LETTERS = {"2": "ABC", "3": "DEF", "4": "GHI", "5": "JKL", "6": "MNO", "7": "PQRS", "8": "TUV", "9": "WXYZ"}
 
 
-def Digits(on_digit, on_delete, size=72):               # noqa: N802  (used like a widget)
+def Digits(on_digit, on_delete, size=72, gap=16):       # noqa: N802  (used like a widget)
     """Three columns of round keys; Delete at the lower right (long press: all)."""
     import gi
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gtk
 
     from kitemobile import pill_text
-    grid = Gtk.Grid(column_spacing=24, row_spacing=16)
+
+    from . import look
+    grid = Gtk.Grid(column_spacing=24, row_spacing=gap)
     grid.get_accessible().set_name("Number pad")
 
     def key(digit, column, row):
@@ -47,7 +49,7 @@ def Digits(on_digit, on_delete, size=72):               # noqa: N802  (used like
         number.get_style_context().add_class("ms-key-digit")
         pill_text(number, "title")                   # the key keeps its size: words grow to 130 %
         box.pack_start(number, False, False, 0)
-        if digit in LETTERS and size >= 72:
+        if digit in LETTERS and size >= 72 and look.text_scale() < 1.2:     # two lines of large ones do not fit in the round
             small = Gtk.Label(label=LETTERS[digit])
             small.get_style_context().add_class("ms-key-letters")
             pill_text(small, "hint")

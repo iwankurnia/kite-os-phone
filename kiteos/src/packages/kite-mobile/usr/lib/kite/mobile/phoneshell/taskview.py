@@ -168,7 +168,7 @@ class TooWide(Surface):
     def __init__(self, shell):
         super().__init__(shell, "kite-zoom", "card", layer=Layer.TOP, edges="blr", frame=False)
         import gi.repository.GtkLayerShell as L
-        L.set_margin(self, L.Edge.BOTTOM, 32)
+        L.set_margin(self, L.Edge.BOTTOM, 36)
         self.told = set()
         self.app_id = None
         self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -179,7 +179,7 @@ class TooWide(Surface):
         self.note.set_no_show_all(True)
         self.column.pack_start(self.note, False, False, 0)
         row = Gtk.Box(spacing=12)
-        self.ways = km.TabPill([("fit", "Fit to screen"), ("actual", "Actual size")], self._way, "fit")
+        self.ways = km.TabPill([("fit", "Fit"), ("actual", "Actual size")], self._way, "fit")
         self.ways.set_valign(Gtk.Align.CENTER)
         row.set_center_widget(self.ways)
         turn = km.IconButton("object-rotate-right-symbolic", "Turn sideways", shell.turn, size=24)
@@ -219,8 +219,7 @@ class TooWide(Surface):
         app = self.shell.apps.by_key(app_id)
         if app is not None:
             row.pack_start(Gtk.Image.new_from_surface(self.shell.apps.icon(app.id, 32, self.get_scale_factor())), False, False, 0)
-        row.pack_start(km.Label("Made for bigger screens. Pinch to zoom, or turn the phone sideways for more room.",
-                                "ms-body", lines=4), True, True, 0)
+        row.pack_start(km.Label("Made for bigger screens. Pinch to zoom, or turn the phone.", lines=4), True, True, 0)
 
         def away():
             self.note.hide()

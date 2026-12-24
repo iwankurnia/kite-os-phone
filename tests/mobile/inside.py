@@ -66,7 +66,8 @@ def read_screens(names):
                     sys.exit("%s:%d: unknown word %r" % (file, number, key))
         if "run" not in screen:
             sys.exit("%s: no run =" % file)
-        if not names or any(n in screen["name"] for n in names):
+        wanted, others = [n for n in names if n[0] != "-"], [n[1:] for n in names if n[0] == "-"]
+        if (not wanted or any(n in screen["name"] for n in wanted)) and not any(n in screen["name"] for n in others):
             screens.append(screen)
     return screens
 

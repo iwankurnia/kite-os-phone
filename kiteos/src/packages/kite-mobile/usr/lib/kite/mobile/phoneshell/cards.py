@@ -507,6 +507,9 @@ def phone_form(widget):
             widget.set_homogeneous(False)
             widget.set_spacing(metrics.GAP)
             for button in sorted(buttons, key=rank):
+                if isinstance(button.get_child(), Gtk.Label):
+                    button.get_child().set_line_wrap(True)
+                    button.get_child().set_justify(Gtk.Justification.CENTER)
                 widget.pack_start(button, False, False, 0)
             return
     for child in widget.get_children():
@@ -514,6 +517,8 @@ def phone_form(widget):
             label = child.get_child()
             if isinstance(label, Gtk.Label):
                 label.set_xalign(0.5)
+                label.set_line_wrap(True)
+                label.set_justify(Gtk.Justification.CENTER)
         phone_form(child)
 
 
@@ -551,7 +556,7 @@ class PhoneDialog(Surface):
         self.holder.set_valign(Gtk.Align.END)
         for side in ("start", "end"):
             getattr(self.holder, "set_margin_" + side)(16)
-        self.holder.set_margin_bottom(24 + 16)
+        self.holder.set_margin_bottom(24 + 12)     # where the dock ends
         self.card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.card.set_border_width(24)
         for style in ("kite-dialog-card", "ms-dialog", name):
@@ -575,7 +580,7 @@ class PhoneDialog(Surface):
         self.card.pack_start(widget, True, True, 0)
 
     def insets_changed(self, _top, _right, bottom, _left):
-        self.holder.set_margin_bottom(bottom + 16)      # it stands on the keyboard
+        self.holder.set_margin_bottom(bottom + 12)      # it stands on the keyboard
 
     def _on_press(self, _widget, _event):
         """Beside the card; the password question takes no answer from there."""

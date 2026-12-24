@@ -72,15 +72,14 @@ class ShareSheet(Surface):
         both.pack_start(km.Label(name, "ms-media-title"), False, False, 0)
         both.pack_start(km.Label(about, "ms-small"), False, False, 0)
         head.pack_start(both, True, True, 0)
-        head.set_margin_start(12)
-        head.set_margin_end(12)
-        sheet.column.get_style_context().add_class("ms-grid-sheet")
         sheet.add(head)
         grid = CellGrid(4)
         for app_id in targets(self.shell.apps, self.paths)[:8]:
             cell = cells.Cell(self.shell.apps, app_id, self.shell.apps.all[app_id].name, "plain")
             cell.connect("clicked", lambda _c, a=app_id: (sheet.close(), self.send(a)))
             grid.put(cell)
+        grid.set_margin_start(4)
+        grid.set_margin_end(4)
         if grid.count:
             sheet.add(grid)
         else:

@@ -132,7 +132,7 @@ class Card(Gtk.Box):
         self.pin.pack_start(pad, False, False, 0)
         self.stack.pack_start(self.pin, True, True, 0)
         # a password (the row is what kitelock shows and hides)
-        self.row = Gtk.Box(spacing=8)
+        self.row = Gtk.Box(spacing=12)
         self.row.set_valign(Gtk.Align.START)
         self.row.set_margin_top(16)
         self.entry = add_class(Gtk.Entry(visibility=False, placeholder_text="Password"), "km-field", "ms-lock-entry")
@@ -322,6 +322,8 @@ class Screen(Gtk.Overlay):
         if picture and prompts:
             _fixed_picture(picture)
         add_class(self, "ms-surface", "ms-night", "ms-lock", "km-window")
+        if metrics.text_scale() > metrics.CUT_SCALE + .01:
+            add_class(self, "km-large")
         self.ground = Gtk.DrawingArea()
         self.ground.connect("draw", self._draw_ground)
         look.backdrop().follow(self.ground)
@@ -420,15 +422,16 @@ class Screen(Gtk.Overlay):
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.column.pack_start(self.list, False, False, 0)
         scroller = km.Scroller(self.column)
-        front.pack_start(scroller, True, True, 16)
+        front.pack_start(look.Fading(scroller), True, True, 16)
         foot = Gtk.Box()
         foot.set_margin_bottom(32)
-        foot.set_margin_start(16)
-        foot.set_margin_end(16)
+        foot.set_margin_start(12)               # the rounds are 56 in a target of 64: they stand on the margin
+        foot.set_margin_end(12)
         from phoneshell import tiles
         self.led = tiles.torch_led()
         self.torch = self._round("kite-torch-symbolic", "Torch", self._torch)
         self.torch.set_no_show_all(self.led is None)
+        self.torch.foreach(lambda w: w.show())
         self.torch.set_visible(self.led is not None)
         foot.pack_start(self.torch, False, False, 0)
         way = Gtk.Button()
@@ -480,16 +483,16 @@ class Screen(Gtk.Overlay):
         call.add(inside)
         call.get_accessible().set_name("Emergency call")
         call.connect("clicked", lambda *_a: self.show_emergency())
-        call.set_size_request(-1, 56)
+        call.set_size_request(-1, 64)           # they stand in the corners
         foot.pack_start(call, False, False, 0)
         foot.pack_end(self.card.face, False, False, 0)
         self.keys = km.TextButton("Use a password", self.card.other_way)
         self.keys.set_no_show_all(True)
         self.keys.get_child().show()
         foot.pack_end(self.keys, False, False, 0)
-        foot.set_margin_start(4)                # words in a button of 12: they start 16 from the edge
-        foot.set_margin_end(4)
-        foot.set_margin_bottom(32)
+        self.keys.set_size_request(-1, 64)
+        self.card.face.set_size_request(-1, 64)
+        foot.set_margin_bottom(24)              # words in a button of 16 start and end on the margin
         self.sign.pack_start(foot, False, False, 0)
 
     # -- stages
@@ -755,7 +758,7 @@ class Screen(Gtk.Overlay):
     def keys_wanted(self):
         password = self.stage == "card" and not self.card.length
         words = "Use a PIN" if password else "Use a password"
-        self.keys.get_child().set_text(words)
+        self.keys.get_child().set_text(words if look.text_scale() < 1.3 else "PIN" if password else "Password")
         self.keys.get_accessible().set_name(words)
         self.keys.set_visible(self.stage == "card" and self.card.secret and self.card.entry.get_text() == "")
         if self.keyboard is not None:
@@ -765,7 +768,8 @@ class Screen(Gtk.Overlay):
         from kitelock import keyboard
         self.keyboard = keyboard.Panel(self.card.entry, person)
         self.add_overlay(self.keyboard)
-        self.keyboard.show()
+        self.keyboard.set_no_show_all(True)
+        self.keyboard.fit(*look.output()[1:])           # it may be wanted before the first layout
         self.connect("size-allocate", lambda _w, rect: self.keyboard.fit(rect.width, rect.height))
         return self.keyboard
 
@@ -773,8 +777,9 @@ class Screen(Gtk.Overlay):
         if self.keyboard is None:
             return
         self.keyboard_on = bool(on) and self.stage == "card" and not self.card.length
+        self.keyboard.set_visible(self.keyboard_on)     # hidden it would still throw its shadow
         self.keyboard.set_reveal_child(self.keyboard_on)
-        self.foot.set_margin_bottom(self.keyboard.keys_height() + 4 if self.keyboard_on else 32)
+        self.foot.set_margin_bottom(self.keyboard.keys_height() + 4 if self.keyboard_on else 24)
         self.card.focus()
 
     def hide_on_typing(self, event):

@@ -21,7 +21,7 @@ from .surface import Surface  # noqa: E402
 
 class Level(Gtk.Box):
     """A symbol, a slider and what belongs to it, in a line from margin to
-    margin: 24, 8, the slider, 8, the button's symbol. SOURCE is
+    margin: 24, 8, the knob's way, 8, the button's symbol. SOURCE is
     kiteshell.media's volume() or brightness()."""
 
     def __init__(self, name, source, icon, end=None, least=0):
@@ -31,6 +31,8 @@ class Level(Gtk.Box):
         self.image.set_pixel_size(24)
         self.pack_start(self.image, False, False, 0)
         self.slider = km.Slider(0, least, 100, 1, self._moved, name)
+        self.slider.set_margin_start(20)        # the knob stands out 12 over the line's ends
+        self.slider.set_margin_end(12)
         self.pack_start(self.slider, True, True, 0)
         if end is not None:
             self.pack_end(end, False, False, 0)
@@ -93,6 +95,7 @@ class Tile(Gtk.Box):
         self.label = km.Label("", "ms-tile-name", xalign=0.5, lines=1)
         self.label.set_max_width_chars(1)       # a long name never makes its column wider
         self.label.set_hexpand(True)
+        self.label.set_attributes(None)         # one line: its own height, not that of a line in a text
         self.pack_start(self.label, False, False, 0)
         self.refresh()
 
@@ -154,7 +157,7 @@ class QuickShade(Surface):
 
     def _fit(self):
         top, right, bottom, left = self.get_insets()
-        self.column.set_margin_top(top + 16)
+        self.column.set_margin_top(top + 8)
         self.veil.cover(top)
         self.foot_veil.cover(bottom)
         self.column.set_margin_bottom(bottom + 16)
@@ -184,7 +187,7 @@ class QuickShade(Surface):
         self.grid = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         self.grid.set_margin_start(16)
         self.grid.set_margin_end(16)
-        self.grid.set_margin_bottom(24)
+        self.grid.set_margin_bottom(16)
         self.card.pack_start(self.grid, False, False, 0)
         self._fill_tiles()
 

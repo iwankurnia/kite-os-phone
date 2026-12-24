@@ -49,7 +49,7 @@ class Start(Surface):
         over.add_overlay(self.veil)
         over.set_overlay_pass_through(self.veil, True)
 
-        foot = self.foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        foot = self.foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         foot.set_valign(Gtk.Align.END)
         foot.connect("draw", self._draw_foot)
         self.entry = Gtk.SearchEntry(placeholder_text="Search")
@@ -84,7 +84,7 @@ class Start(Surface):
 
     def _account_row(self):
         row = Gtk.Box()
-        row.set_margin_start(16)                # the last symbol (24 in a button of 56) ends 16 from the edge as well
+        row.set_margin_start(16)
         self.account = row
         name = people.my_name()
         person = Gtk.Button()
@@ -99,8 +99,8 @@ class Start(Surface):
         row.pack_start(person, False, False, 0)
         for icon, words, call in (("system-shutdown-symbolic", "Power", lambda: self.shell.power_menu()),
                                   ("preferences-system-symbolic", "Settings", lambda: self.shell.settings(""))):
-            button = km.IconButton(icon, words, call, size=24)
-            button.set_size_request(56, 56)
+            button = km.IconButton(icon, words, call, side="end" if icon == "system-shutdown-symbolic" else None)
+            button.set_size_request(64 if icon == "system-shutdown-symbolic" else 56, 64)
             row.pack_end(button, False, False, 0)
         return row
 

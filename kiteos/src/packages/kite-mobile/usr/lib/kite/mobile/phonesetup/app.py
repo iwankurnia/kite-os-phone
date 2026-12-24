@@ -216,7 +216,8 @@ class Setup:
         step = self.step
         self.title.set_text(step.title)
         self.text.set_text(step.text)
-        self.text.set_visible(bool(step.text))
+        low = look.output()[2] < 700 and getattr(step, "wordy", None) is False      # then the keys come first
+        self.text.set_visible(bool(step.text) and not low)
         self.second.set_visible(bool(step.second))
         if step.second:
             self.second.get_child().set_text(step.second)

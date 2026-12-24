@@ -1,3 +1,5 @@
 run = /repo/tests/mobile/shell/demo.py notes
 window = kite-notifications
 settle = 600
+# in the corner only while the list is where it is in the picture
+allow = Button 'Clear all'

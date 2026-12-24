@@ -321,7 +321,8 @@ class Veil(Gtk.DrawingArea):
 
     def _moved(self, adjustment):
         value = adjustment.get_value()
-        on = value < adjustment.get_upper() - adjustment.get_page_size() - 4 if self.foot else value > 4
+        # the last 24 of a page are empty anyway
+        on = value < adjustment.get_upper() - adjustment.get_page_size() - 24 if self.foot else value > 4
         if on != self.on:
             self.on = on
             self.queue_draw()
@@ -331,6 +332,36 @@ class Veil(Gtk.DrawingArea):
             height, width = self.get_allocated_height(), self.get_allocated_width()
             at = self.translate_coordinates(self.get_toplevel(), 0, 0) or (0, 0)
             veil(cr, self.kind, at, height, width, height - self.SOFT, not self.foot)
+        return False
+
+
+class Fading(Gtk.Box):
+    """SCROLLER with soft ends where there is more: on the sharp wallpaper
+    nothing can be painted over it, so it is drawn thinner there."""
+    __gtype_name__ = "KitePhoneFading"
+    SOFT = 32
+
+    def __init__(self, scroller):
+        super().__init__()
+        self.pack_start(scroller, True, True, 0)
+        self.adjustment = scroller.get_vadjustment()
+        self.adjustment.connect("value-changed", lambda *_a: self.queue_draw())
+
+    def do_draw(self, cr):
+        value, height = self.adjustment.get_value(), float(self.get_allocated_height())
+        above = value > 1
+        below = value < self.adjustment.get_upper() - self.adjustment.get_page_size() - 1
+        if height < 3 * self.SOFT or not (above or below):
+            return Gtk.Box.do_draw(self, cr)
+        cr.push_group()
+        Gtk.Box.do_draw(self, cr)
+        cr.pop_group_to_source()
+        soft = cairo.LinearGradient(0, 0, 0, height)
+        soft.add_color_stop_rgba(0, 0, 0, 0, 0 if above else 1)
+        soft.add_color_stop_rgba(self.SOFT / height, 0, 0, 0, 1)
+        soft.add_color_stop_rgba(1 - self.SOFT / height, 0, 0, 0, 1)
+        soft.add_color_stop_rgba(1, 0, 0, 0, 0 if below else 1)
+        cr.mask(soft)
         return False
 
 
