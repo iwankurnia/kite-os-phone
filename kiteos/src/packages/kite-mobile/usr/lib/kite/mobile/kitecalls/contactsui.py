@@ -76,7 +76,8 @@ class PeoplePage(km.Page):
     def fit_index(self):
         if getattr(self, "index", None) is not None:
             self.index.set_margin_top(self.head_height)
-            self.index.set_margin_bottom(self._insets[1] + self._under)
+            # clear of the round button in the corner
+            self.index.set_margin_bottom(self._insets[1] + self._under + (km.EDGE + D16 if self._under else 0))
 
     def build(self):
         words = self.field.get_text().strip()
@@ -104,8 +105,8 @@ class PeoplePage(km.Page):
         parts, letters = [], []
         favourites = [r for r in rows if r["favourite"]]
         if favourites and self.choose is None:
-            from .phoneapp import favourites as tiles
-            self.add(km.Section("Favourites"), tiles(self.of, favourites[:8]))
+            parts.append(("Favourites", favourites))
+            letters.append("Favourites")
         for row in rows:
             letter = contacts.letter(row["name"])
             if not parts or parts[-1][0] != letter:
@@ -182,7 +183,14 @@ class Letters(Gtk.DrawingArea):
         step, y = self.step(), self.top()
         every = 1 if step >= 12 else 2                      # a low screen: every second letter
         for i, letter in enumerate(self.letters):
-            if i % every == 0:
+            if len(letter) > 1:                             # the favourites: a star
+                found = Gtk.IconTheme.get_default().lookup_icon_for_scale("starred-symbolic", 12, self.get_scale_factor(), 0)
+                picture = found.load_symbolic(ink, None, None, None)[0] if found is not None else None
+                if picture is not None:
+                    surface = ui.Gdk.cairo_surface_create_from_pixbuf(picture, self.get_scale_factor(), None)
+                    cr.set_source_surface(surface, (self.get_allocated_width() - 12) / 2, y + (step - 12) / 2)
+                    cr.paint()
+            elif i % every == 0:
                 layout = self.create_pango_layout(letter)
                 font = ui.Pango.FontDescription("Inter")
                 font.set_weight(ui.Pango.Weight.BOLD if i == self.at else ui.Pango.Weight.SEMIBOLD)
@@ -723,7 +731,8 @@ class Lines(Gtk.Box):
         kind.add(words)
         add_class(kind, "kc-kind-button")
         kind.set_valign(Gtk.Align.START)
-        kind.set_margin_top(18 + D8)                    # beside the field, under the line of its name
+        field.name_label.show()
+        kind.set_margin_top(field.name_label.get_preferred_height()[1] + D8)    # beside the field, under its name
         km.set_name(kind, "%s: %s. Change" % (self.name, label))
         line = [words, field]
 

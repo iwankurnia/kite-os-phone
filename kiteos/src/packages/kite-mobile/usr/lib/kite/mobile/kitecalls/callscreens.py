@@ -86,29 +86,30 @@ class Backdrop(Gtk.DrawingArea):
 
 
 class Round(Gtk.Box):
-    """A round button with its word under it, in a column as wide as its neighbours."""
+    """A round button with its word under it, in a column as wide as its neighbours. The
+    word belongs to the button: a finger may hit either."""
 
     def __init__(self, icon, words, pressed, kind="", size=64, name=None, toggle=False):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=D8)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.button = Gtk.ToggleButton() if toggle else Gtk.Button()
-        self.image = ui.kiteui.icon_image(icon, 24)
-        self.button.add(self.image)
-        self.button.set_size_request(size, size)
-        self.button.set_halign(Gtk.Align.CENTER)
-        add_class(self.button, "kc-round", "kc-size-%d" % size, *kind.split())
-        self.words = km.Label(words, "kc-round-words", xalign=0.5, use="second")
+        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=D8)
+        circle = add_class(Gtk.Box(), "kc-round", "kc-size-%d" % size, *kind.split())
+        circle.set_size_request(size, size)
+        circle.set_halign(Gtk.Align.CENTER)
+        circle.set_center_widget(ui.kiteui.icon_image(icon, 24))
+        column.pack_start(circle, False, False, 0)
+        column.pack_start(km.Label(words, xalign=0.5, use="second"), False, False, 0)
+        self.button.add(column)
+        add_class(self.button, "kc-press")
         km.set_name(self.button, name or words)
         self.busy = False
         self.button.connect("clicked", lambda *_: None if self.busy else pressed())
         self.pack_start(self.button, False, False, 0)
-        self.pack_start(self.words, False, False, 0)
 
-    def set(self, on, name=None):
+    def set(self, on):
         self.busy = True
         self.button.set_active(on)
         self.busy = False
-        if name:
-            km.set_name(self.button, name)
 
 
 def even(*widgets, gap=D24):
@@ -594,7 +595,7 @@ class AlarmView(Gtk.Box):
         def answer(key):
             self.phone.do("AlarmAnswer", "(us)", alarm["id"], key)
         timer = alarm.get("kind") == "timer"
-        self.pack_start(Gtk.Box(), False, False, D24)
+        self.pack_start(Gtk.Box(), False, False, D8)
         self.pack_start(words("Timer" if timer else "Alarm", "kc-clock"), False, False, 0)
         self.pack_start(Gtk.Box(), True, True, 0)
         self.pack_start(km.Number(alarm.get("time", "")), False, False, 0)

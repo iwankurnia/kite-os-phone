@@ -4,7 +4,6 @@
 # to go when memory runs out.
 [Unit]
 Description=KiteOS calls and texts
-Documentation=file:///usr/share/doc/kite-mobile/MOBILE-CALLS.md
 StartLimitIntervalSec=0
 
 [Service]

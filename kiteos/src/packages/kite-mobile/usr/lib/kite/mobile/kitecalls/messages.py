@@ -4,7 +4,7 @@
 import urllib.parse
 
 from . import texts, ui
-from .ui import D4, D8, D12, D16, Gdk, GLib, Gtk, add_class, km
+from .ui import D4, D8, D12, D16, D48, Gdk, GLib, Gtk, add_class, km
 
 PAGE = 40
 GAP = 5 * 60 * 1000             # ms: texts closer than this stand together
@@ -338,7 +338,7 @@ class ThreadPage(km.Page):
             if last is None or ui.day(row["time"]) != ui.day(last["time"]) or row["time"] - last["time"] > 60 * 60 * 1000:
                 stamp = km.Label("%s %s" % (ui.day(row["time"]), ui.clock(row["time"])), "kc-day", use="hint", xalign=0.5)
                 stamp.set_halign(Gtk.Align.CENTER)
-                stamp.set_margin_top(D16 if last is not None else 0)
+                stamp.set_margin_top(D16 if self.column.get_children() else 0)
                 stamp.set_margin_bottom(D12)
                 self.put(stamp)
                 last = None
@@ -355,8 +355,9 @@ class ThreadPage(km.Page):
             GLib.timeout_add(120, lambda: self.reveal(aim) and False)
 
     def put(self, widget):
-        widget.set_margin_start(D16)
-        widget.set_margin_end(D16)
+        out = isinstance(widget, Bubble) and widget.out
+        widget.set_margin_start(D48 if out else D16)            # whose it is shows from afar
+        widget.set_margin_end(D48 if isinstance(widget, Bubble) and not out else D16)
         self.column.pack_start(widget, False, False, 0)
         widget.show_all()
 
@@ -468,7 +469,7 @@ class Bubble(Gtk.Box):
 
     def __init__(self, page, row, last_out=False):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=D4)
-        out = bool(row["out"])
+        out = self.out = bool(row["out"])
         side = Gtk.Align.END if out else Gtk.Align.START
         self.box = Gtk.Button()
         words = Gtk.Label(label=row["text"], xalign=0.0)

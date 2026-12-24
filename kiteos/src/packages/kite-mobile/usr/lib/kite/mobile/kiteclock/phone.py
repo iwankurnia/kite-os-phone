@@ -31,7 +31,14 @@ def screens():
     from kitemobile import curves, metrics
 
     TZ = cd.local_zone()
-    FULL_DAYS = (("Every day", list(range(7))), ("Weekdays", [0, 1, 2, 3, 4]), ("Weekends", [5, 6]), ("Only once", []))
+
+    def days_text(days):
+        """As cd.repeat_text, and "Sun to Thu" for days in a row, over the weekend too."""
+        for first in range(7):
+            run = [(first + n) % 7 for n in range(len(days))]
+            if len(days) in (3, 4, 5, 6) and sorted(run) == sorted(days) and tuple(sorted(days)) != cd.WEEKDAYS:
+                return "%s to %s" % (cd.DAY_NAMES[run[0]], cd.DAY_NAMES[run[-1]])
+        return cd.repeat_text(days)
 
     class Store:
         """The file, saved with every change and read again when a ring has changed it;
@@ -278,7 +285,7 @@ def screens():
         def row(self, alarm):
             snoozed = self.store.data["snoozed"].get(alarm["id"])
             night = alarm.get("kind") == "bedtime"
-            second = cd.repeat_text(alarm["days"]) + (" · Bedtime" if night else " · " + alarm["name"] if alarm["name"] not in ("", "Alarm") else "")
+            second = days_text(alarm["days"]) + (" · Bedtime" if night else " · " + alarm["name"] if alarm["name"] not in ("", "Alarm") else "")
             if snoozed and snoozed["until"] > time.time():
                 until = datetime.datetime.fromtimestamp(snoozed["until"], TZ)
                 second = "Snoozed until %s" % self.store.clock(until.hour, until.minute)
@@ -372,7 +379,7 @@ def screens():
             for child in self.rest.get_children():
                 child.destroy()
             a = self.alarm
-            repeat = km.Row("Repeat", value=cd.repeat_text(a["days"]), icon="media-playlist-repeat-symbolic", on_activate=self.repeat)
+            repeat = km.Row("Repeat", value=days_text(a["days"]), icon="media-playlist-repeat-symbolic", on_activate=self.repeat)
             if self.night:
                 self.rest.pack_start(km.Card(repeat, km.SwitchRow("Do not disturb until the alarm", "Calls and texts stay quiet; favourites get through",
                                                                   a.get("quiet", True), lambda on: a.update(quiet=on),
@@ -472,6 +479,8 @@ def screens():
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             box.pack_start(self.here, False, False, 0)
             box.pack_start(self.place, False, False, 0)
+            box.set_margin_top(D16)
+            box.set_margin_bottom(D12)
             self.add(box)
             self.clocks = []
             cities = self.store.data["cities"]
@@ -602,7 +611,7 @@ def screens():
             self.of, self.store, self.timer = window, window.store, timer
             super().__init__("Timer" if timer else "New timer", foot=km.BigButton("Start", self.start))
             total = timer["total"] if timer else 300
-            self.parts = [Wheel("Hours", 24, total // 3600, "%d", self.look), Wheel("Minutes", 60, total // 60 % 60, "%02d", self.look),
+            self.parts = [Wheel("Hours", 24, total // 3600, "%02d", self.look), Wheel("Minutes", 60, total // 60 % 60, "%02d", self.look),
                           Wheel("Seconds", 60, total % 60, "%02d", self.look)]
             self.add(wheels(self.parts[0], ":", self.parts[1], ":", self.parts[2]),
                      km.Label("Hours, minutes, seconds", use="second", xalign=0.5))
@@ -656,7 +665,7 @@ def screens():
             sw = self.store.data["stopwatch"]
             running = bool(sw.get("started"))
             some = running or sw["elapsed"] > 0
-            self.main.set_text("Stop" if running else "Go on" if some else "Start")
+            self.main.set_text("Stop" if running else "Resume" if some else "Start")
             self.second.set_text("Lap" if running or not some else "Reset")
             self.second.set_sensitive(some)
             for child in self.laps.get_children():
