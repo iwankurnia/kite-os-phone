@@ -1,0 +1,6 @@
+# KiteOS: a Thunderbolt / USB4 dock or device is authorised when it is plugged
+# in, on computers whose firmware protects memory from such devices (IOMMU
+# DMA protection, every recent laptop). XFCE has no prompt for this; without
+# the rule a dock's screens and ports would stay dead. On an older computer
+# without that protection nothing is authorised here: use "boltctl enroll".
+ACTION=="add", SUBSYSTEM=="thunderbolt", ENV{DEVTYPE}=="thunderbolt_device", ATTR{authorized}=="0", ATTRS{iommu_dma_protection}=="1", ATTR{authorized}="1"

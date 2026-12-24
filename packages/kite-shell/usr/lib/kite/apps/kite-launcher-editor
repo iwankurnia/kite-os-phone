@@ -1,0 +1,352 @@
+#!/usr/bin/python3
+"""Edit launcher: an app's name, icon, command and the rest of its .desktop
+file, as a form or as text.
+
+    kite-launcher-editor APP        APP: its desktop id (brave-browser.desktop)
+
+Start opens it (right-click an app, Edit launcher). What is saved and where:
+kiteapps/launcher.py. Nothing stays running."""
+import os
+import sys
+import warnings
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+
+from kiteapps import common, launcher  # noqa: E402
+
+APP_ID = "org.kiteos.LauncherEditor"
+NAME = "kite-launcher-editor"
+FILES_CSS = os.path.join(os.path.dirname(common.APPS_CSS), "files.css")     # the icon picker's look
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print(__doc__.strip())
+        return 0
+    app = make_app()
+    from gi.repository import GLib
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, lambda: (app.quit(), False)[1])
+    return app.run(argv)
+
+
+def make_app():
+    """The Gtk.Application, not registered or run yet: main() runs it on its
+    own, kite-apphost registers it beside the other KiteOS apps."""
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, Gio, GLib, Gtk
+
+    common.use_toolkit()
+    import kiteui
+
+    kiteui.init(NAME, extra_css=common.APPS_CSS)
+    GLib.set_application_name("Edit launcher")
+
+    class Editor(kiteui.Window):
+        def __init__(self, app, entry):
+            super().__init__(application=app, title="Edit launcher", default_size=(540, 620))
+            self.set_icon_name("application-x-desktop")
+            self.entry = entry
+            self.picture = None             # the icon chosen from a file, until it is saved
+            self.filling = False
+            self.shown = {}                 # what the form was filled with
+            self.views = kiteui.pill_group([("form", "Form"), ("text", "Text")], self.show_view)
+            self.set_centre(self.views)
+
+            self.stack = Gtk.Stack()
+            self.stack.add_named(self.build_form(), "form")
+            self.stack.add_named(self.build_text(), "text")
+            outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            outer.pack_start(self.stack, True, True, 0)
+            outer.pack_start(Gtk.Separator(), False, False, 0)
+            outer.pack_start(self.build_foot(), False, False, 0)
+            self.add(outer)
+            self.connect("key-press-event", self.on_key)
+            self.load()
+
+        # ---- what is on screen ----
+        def build_form(self):
+            self.boxes = {}
+            self.banner = kiteui.banner("You changed this launcher.", button=self.button(
+                "Restore the original", self.restore))
+            self.banner.show_all()
+            self.banner.set_no_show_all(True)
+
+            self.image = Gtk.Image()
+            self.image.set_size_request(64, 64)
+            self.image.set_valign(Gtk.Align.START)
+            side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            side.pack_start(self.field("Name", "Name"), False, False, 0)
+            change = self.button("Change icon…", self.change_icon)
+            change.set_halign(Gtk.Align.START)
+            change.set_margin_top(4)
+            side.pack_start(change, False, False, 0)
+            head = Gtk.Box(spacing=16)
+            head.pack_start(self.image, False, False, 0)
+            head.pack_start(side, True, True, 0)
+
+            self.terminal = Gtk.Switch()
+            self.terminal.connect("notify::active", self.edited)
+            terminal = kiteui.Card()
+            terminal.add_row(kiteui.Row("Run in a terminal", "For programs that work with text only",
+                                        control=self.terminal))
+            self.note = kiteui.label("Your changes are for your account only. Updates to the app do not undo them.",
+                                     "kite-muted", "kite-small", wrap=True)
+            self.note.set_no_show_all(True)
+            return kiteui.page(
+                self.banner, head,
+                self.field("Comment", "Description"),
+                self.field("Exec", "Command", browse=self.browse_program,
+                           hint="Codes such as %U and %F stand for the files and links the app is asked to open."),
+                self.field("Path", "Start in", browse=self.browse_folder, placeholder="Your home folder"),
+                self.field("Keywords", "Search words", placeholder="Other words that find it in Start, "
+                                                                   "with commas between"),
+                terminal, self.note, spacing=14)
+
+        def button(self, text, action):
+            b = kiteui.pill_button(text, compact=True)
+            b.connect("clicked", lambda *_: action())
+            return b
+
+        def field(self, key, title, browse=None, placeholder=None, hint=None):
+            """A label over an entry, with Browse beside it where one helps."""
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            name = kiteui.label(title, "kite-field-label")
+            box.pack_start(name, False, False, 0)
+            entry = Gtk.Entry(placeholder_text=placeholder or "")
+            entry.set_width_chars(10)
+            name.set_mnemonic_widget(entry)
+            kiteui.add_class(entry, "kite-field")
+            entry.connect("changed", self.edited)
+            entry.connect("activate", lambda *_: self.save_button.get_sensitive() and self.save())
+            self.boxes[key] = entry
+            row = Gtk.Box(spacing=8)
+            row.pack_start(entry, True, True, 0)
+            if browse is not None:
+                row.pack_start(self.button("Browse…", browse), False, False, 0)
+            box.pack_start(row, False, False, 0)
+            if hint:
+                box.pack_start(kiteui.label(hint, "kite-muted", "kite-small", wrap=True), False, False, 0)
+            return box
+
+        def build_text(self):
+            view = Gtk.TextView(accepts_tab=False, monospace=True)
+            kiteui.add_class(view, "kite-mono")
+            for side in ("left", "right", "top", "bottom"):
+                getattr(view, "set_%s_margin" % side)(10)
+            self.buffer = view.get_buffer()
+            self.buffer.connect("changed", self.edited)
+            scroll = Gtk.ScrolledWindow()
+            kiteui.lines_field(scroll, view)
+            for side in ("top", "bottom", "start", "end"):
+                getattr(scroll, "set_margin_" + side)(16)
+            scroll.add(view)
+            return scroll
+
+        def build_foot(self):
+            foot = Gtk.Box(spacing=8)
+            foot.set_border_width(12)
+            self.error = kiteui.label("", "kite-error-text", wrap=True)
+            self.error.set_valign(Gtk.Align.CENTER)
+            foot.pack_start(self.error, True, True, 0)
+            self.save_button = kiteui.pill_button("Save", suggested=True)
+            self.save_button.connect("clicked", lambda *_: self.save())
+            cancel = kiteui.pill_button("Cancel")
+            cancel.connect("clicked", lambda *_: self.destroy())
+            foot.pack_end(self.save_button, False, False, 0)
+            foot.pack_end(cancel, False, False, 0)
+            return foot
+
+        # ---- the launcher <-> the screen ----
+        def load(self):
+            """Show the launcher as it is saved."""
+            self.picture = None
+            self.banner.set_visible(self.entry.changed)
+            self.note.set_visible(self.entry.system is not None)
+            try:
+                self.fill(self.entry.text)
+            except launcher.Problem as e:           # broken already: to be put right as text
+                self.fill_text(self.entry.text)
+                self.views.set_active_id("text")
+                self.stack.set_visible_child_name("text")
+                self.say(e)
+            self.update()
+
+        def fill(self, text):
+            values = launcher.fields(text)
+            self.base = text                        # the form's changes go on top of this
+            self.filling = True
+            for key, entry in self.boxes.items():
+                entry.set_text(values[key])
+            self.terminal.set_active(values["Terminal"])
+            self.icon = values["Icon"]
+            self.filling = False
+            self.shown = self.form()
+            self.show_icon()
+
+        def fill_text(self, text):
+            self.filling = True
+            self.buffer.set_text(text)
+            self.filling = False
+
+        def form(self):
+            values = {key: entry.get_text() for key, entry in self.boxes.items()}
+            return dict(values, Terminal=self.terminal.get_active(), Icon=self.icon)
+
+        def text(self):
+            """The launcher as the screen has it now."""
+            if self.views.get_active_id() == "text":
+                return self.buffer.get_text(self.buffer.get_start_iter(), self.buffer.get_end_iter(), True)
+            now = self.form()
+            return launcher.put(self.base, {k: v for k, v in now.items() if v != self.shown[k]})
+
+        def show_view(self, view):
+            """Form or text: the other one is filled with what this one has."""
+            self.say(None)
+            if view == "text":
+                self.views.set_active_id("form")        # text() reads the form still
+                text = self.text()
+                self.views.set_active_id("text")
+                self.fill_text(text)
+            else:
+                self.views.set_active_id("text")
+                try:
+                    self.fill(self.text())
+                except launcher.Problem as e:
+                    self.say(e)                         # stay with the text until it can be read
+                    return
+                self.views.set_active_id("form")
+            self.stack.set_visible_child_name(view)
+
+        def show_icon(self):
+            icon = self.icon
+            if icon.startswith("/"):
+                gicon = Gio.FileIcon.new(Gio.File.new_for_path(icon))
+            else:
+                gicon = Gio.ThemedIcon.new_from_names([icon or "application-x-executable",
+                                                       "application-x-executable"])
+            self.image.set_from_gicon(gicon, Gtk.IconSize.DIALOG)
+            self.image.set_pixel_size(64)
+
+        def edited(self, *_):
+            if not self.filling:
+                self.say(None)
+                self.update()
+
+        def update(self):
+            self.save_button.set_sensitive(self.text() != self.entry.text)
+
+        def say(self, problem):
+            self.error.set_text(str(problem) if problem else "")
+            field = self.boxes.get(getattr(problem, "field", None))
+            if field is not None and self.views.get_active_id() == "form":
+                field.grab_focus()
+
+        # ---- choosing ----
+        def change_icon(self):
+            from kitefiles.properties import pick_icon
+            kiteui.init(None, extra_css=FILES_CSS)
+            choice = pick_icon(self, "Applications", self.icon)
+            if choice is None:
+                return
+            kind, what = choice
+            if kind == "file":
+                what = self.picture = Gio.File.new_for_uri(what).get_path()
+            if what:
+                self.icon = what
+                self.show_icon()
+                self.edited()
+
+        def choose(self, title, action, folder):
+            chooser = Gtk.FileChooserNative.new(title, self, action, "Choose", "Cancel")
+            if folder and os.path.isdir(folder):
+                chooser.set_current_folder(folder)
+            path = chooser.get_filename() if chooser.run() == Gtk.ResponseType.ACCEPT else None
+            chooser.destroy()
+            return path
+
+        def browse_program(self):
+            now = GLib.find_program_in_path(launcher.program(self.boxes["Exec"].get_text()) or "-")
+            path = self.choose("Choose a program", Gtk.FileChooserAction.OPEN,
+                               os.path.dirname(now) if now else "/usr/bin")
+            if path:
+                if not path.replace("/", "").replace("-", "").replace("_", "").replace(".", "").isalnum():
+                    path = '"%s"' % "".join("\\" + c if c in '"`$\\' else c for c in path)
+                self.boxes["Exec"].set_text(path.replace("%", "%%"))
+
+        def browse_folder(self):
+            path = self.choose("Choose a folder", Gtk.FileChooserAction.SELECT_FOLDER,
+                               self.boxes["Path"].get_text() or os.path.expanduser("~"))
+            if path:
+                self.boxes["Path"].set_text(path)
+
+        # ---- doing ----
+        def save(self):
+            text = self.text()
+            try:
+                launcher.check(text, self.entry.text)
+            except launcher.Problem as e:
+                self.say(e)
+                return
+            if launcher.hides(text) and not launcher.hides(self.entry.text) and not kiteui.confirm(
+                    self, "Hide this app from Start?",
+                    "NoDisplay or Hidden is true in the text. To open this window for the app again, run "
+                    "“%s %s” in Terminal." % (NAME, self.entry.id), ok="Hide it"):
+                return
+            try:
+                self.entry.save(text, self.picture)
+            except OSError as e:
+                self.say("It could not be saved: %s." % (e.strerror or e))
+                return
+            self.destroy()
+
+        def restore(self):
+            if not kiteui.confirm(self, "Restore the original launcher?",
+                                  "Your changes to it are deleted.", ok="Restore"):
+                return
+            try:
+                self.entry.restore()
+            except OSError as e:
+                self.say("It could not be restored: %s." % (e.strerror or e))
+                return
+            self.load()
+
+        def on_key(self, _w, event):
+            if event.keyval == Gdk.KEY_Escape and not self.save_button.get_sensitive():
+                self.destroy()                      # with changes, only Cancel and × throw them away
+                return True
+            if event.keyval in (Gdk.KEY_s, Gdk.KEY_S) and event.state & Gdk.ModifierType.CONTROL_MASK:
+                if self.save_button.get_sensitive():
+                    self.save()
+                return True
+            return False
+
+    class App(kiteui.Application):
+        def __init__(self):
+            super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+
+        def do_command_line(self, cl):
+            ids = [a for a in cl.get_arguments()[1:] if not a.startswith("-")]
+            if not ids:
+                cl.printerr_literal("usage: %s APP (its desktop id, such as brave-browser.desktop)\n" % NAME)
+                return 2
+            try:
+                entry = launcher.Launcher(ids[0])
+            except (launcher.Problem, OSError) as e:
+                cl.printerr_literal("%s: %s\n" % (NAME, e))
+                return 1
+            win = next((w for w in self.get_windows() if isinstance(w, Editor) and w.entry.id == entry.id), None)
+            if win is None:
+                win = Editor(self, entry)
+                win.show_all()
+            win.present()
+            return 0
+
+    return App()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

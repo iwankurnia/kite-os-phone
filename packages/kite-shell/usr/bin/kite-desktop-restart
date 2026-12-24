@@ -1,0 +1,467 @@
+#!/usr/bin/python3
+"""kite-desktop-restart: start the KiteOS desktop (the shell: taskbar, Start,
+notifications, quick settings) again, also when it is stuck. Open apps stay
+open.
+
+  kite-desktop-restart            restart it
+  kite-desktop-restart --status   say what was found (the guard, the shell,
+                                  who answers on the session bus); change nothing
+  kite-desktop-restart --help     this text
+
+What it does, in order:
+  1. Ask the running shell to restart itself (the `restart` action, as
+     `kite-shell-action restart`), waiting at most 2 seconds for the answer
+     and 5 for it to let go of its bus name. A shell that answers restarts
+     cleanly in its own process.
+  2. A shell that does not answer is stuck: it is ended with SIGKILL and
+     kite-shell-guard starts it again at once (the mark
+     $XDG_RUNTIME_DIR/kite/shell-restart says the restart was asked for, so
+     it is not counted as a crash and nothing is announced). The process is
+     found safely: a kite-shell child of a kite-shell-guard of this account
+     in this session (same session and Wayland display), and its start time
+     is checked again just before the signal, so another process that got
+     the same number is never hit. Nothing is killed by name.
+  3. No shell at all: a guard waiting out its back-off is told to try now
+     (SIGUSR1), but only a guard that catches that signal (SigCgt in
+     /proc/PID/status): SIGUSR1 ends a process that does not catch it, as
+     a guard from before the update (files installed without signing out)
+     does not. Such an older guard is ended with SIGTERM, which it catches
+     and quits on cleanly, and, as when there is no guard at all (an older
+     session lost it), a new one is started, as a part of the desktop
+     (`kite-run-app --desktop`: not in the calling app's scope, with the
+     desktop's out-of-memory score).
+
+Used by the Ctrl+Alt+Delete screen (kite-safety), Task Manager's
+"Restart the desktop" and Settings > Troubleshoot.
+
+Exit status: 0 the shell is back or its restart is under way, 1 nothing
+could be done (not in a KiteOS session, or the shell could not be ended),
+2 wrong use.
+
+Costs nothing: it runs only when asked and exits.
+"""
+import os
+import signal
+import subprocess
+import sys
+import time
+
+PROC = os.environ.get("KITE_PROC", "/proc")
+SHELL_LIB = os.environ.get("KITE_SHELL_LIB", "/usr/lib/kite/shell")
+GUARD = os.path.join(SHELL_LIB, "kite-shell-guard")
+RUN_APP = os.path.join(SHELL_LIB, "kite-run-app")
+GUARD_NAME = "kite-shell-guard"
+SHELL_NAME = "kite-shell"
+BUS_NAME = "org.kiteos.Shell"
+BUS_PATH = "/org/kiteos/Shell"
+ASK_MS = 2000                 # the shell's answer to `restart`
+GONE_S = 5.0                  # ... and letting go of its name (a stuck quit is ended)
+STARTING_S = 10               # a shell younger than this without a bus name is still starting
+NO_SESSION = "4294967295"     # /proc/PID/sessionid outside a login session
+
+
+def log(text):
+    print("kite-desktop-restart: %s" % text, file=sys.stderr, flush=True)
+
+
+# ------------------------------------------------------------ processes --
+def _read(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def ticks_per_second():
+    try:
+        return os.sysconf("SC_CLK_TCK")
+    except (ValueError, OSError):
+        return 100
+
+
+def read_proc(pid):
+    """{pid, ppid, uid, start, comm, argv, session, wayland} of a process, or None."""
+    base = os.path.join(PROC, str(pid))
+    stat = _read(os.path.join(base, "stat"))
+    if not stat:
+        return None
+    stat = stat.decode("utf-8", "replace")
+    left, right = stat.find("("), stat.rfind(")")
+    if left < 0 or right < 0:
+        return None
+    rest = stat[right + 2:].split()
+    try:
+        ppid, start = int(rest[1]), int(rest[19])
+    except (IndexError, ValueError):
+        return None
+    uid = None
+    for line in (_read(os.path.join(base, "status")) or b"").decode("utf-8", "replace").splitlines():
+        if line.startswith("Uid:"):
+            try:
+                uid = int(line.split()[1])
+            except (IndexError, ValueError):
+                pass
+            break
+    if uid is None:
+        try:
+            uid = os.stat(base).st_uid
+        except OSError:
+            return None
+    argv = [a.decode("utf-8", "replace") for a in (_read(os.path.join(base, "cmdline")) or b"").split(b"\0") if a]
+    session = (_read(os.path.join(base, "sessionid")) or b"").decode().strip() or None
+    wayland = None
+    environ = _read(os.path.join(base, "environ"))
+    if environ:
+        for item in environ.split(b"\0"):
+            if item.startswith(b"WAYLAND_DISPLAY="):
+                wayland = item.split(b"=", 1)[1].decode("utf-8", "replace")
+                break
+    return {"pid": int(pid), "ppid": ppid, "uid": uid, "start": start, "comm": stat[left + 1:right],
+            "argv": argv, "session": session, "wayland": wayland}
+
+
+def me():
+    """This process's account, login session and Wayland display."""
+    session = (_read("/proc/self/sessionid") or b"").decode().strip() or None
+    return {"uid": os.getuid(), "session": session, "wayland": os.environ.get("WAYLAND_DISPLAY") or None}
+
+
+def runs(p, name):
+    """Is P the program NAME (a script run by its interpreter included)?"""
+    if p["comm"] == name[:15]:
+        return True
+    return any(os.path.basename(a) == name for a in p["argv"][:2])
+
+
+def same_session(p, mine):
+    """P belongs to this account and, as far as can be told, this session."""
+    if p["uid"] != mine["uid"]:
+        return False
+    if mine["session"] not in (None, NO_SESSION) and p["session"] not in (None, NO_SESSION) \
+            and p["session"] != mine["session"]:
+        return False
+    if mine["wayland"] and p["wayland"] and p["wayland"] != mine["wayland"]:
+        return False
+    return True
+
+
+def processes():
+    out = {}
+    try:
+        names = os.listdir(PROC)
+    except OSError:
+        return out
+    for name in names:
+        if name.isdigit():
+            p = read_proc(name)
+            if p is not None:
+                out[p["pid"]] = p
+    return out
+
+
+def find(procs=None, mine=None):
+    """(guard, shell) of this session: the kite-shell-guard and its
+    kite-shell child, either None."""
+    procs = processes() if procs is None else procs
+    mine = me() if mine is None else mine
+    guards = [p for p in procs.values() if runs(p, GUARD_NAME) and same_session(p, mine)]
+    # A guard's own short-lived subshells (its notice) look like the guard:
+    # only the one whose parent is not a guard counts, the oldest first.
+    pids = {g["pid"] for g in guards}
+    guards = sorted((g for g in guards if g["ppid"] not in pids), key=lambda g: g["start"])
+    for guard in guards:
+        for p in procs.values():
+            if p["ppid"] == guard["pid"] and runs(p, SHELL_NAME) and not runs(p, GUARD_NAME) \
+                    and same_session(p, mine):
+                return guard, p
+    return (guards[0] if guards else None), None
+
+
+def owner_process(pid, procs=None, mine=None):
+    """The process that owns the shell's bus name, if it is a kite-shell of ours."""
+    if not pid:
+        return None
+    p = (procs or {}).get(pid) or read_proc(pid)
+    mine = me() if mine is None else mine
+    if p and runs(p, SHELL_NAME) and same_session(p, mine):
+        return p
+    return None
+
+
+def uptime():
+    try:
+        with open(os.path.join(PROC, "uptime")) as f:
+            return float(f.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def age(p):
+    """Seconds since P started, or None."""
+    up = uptime()
+    if up is None:
+        return None
+    return up - p["start"] / float(ticks_per_second())
+
+
+def marks_dir():
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid()
+    return os.path.join(runtime, "kite")
+
+
+def mark_restart():
+    """Tell kite-shell-guard that the next end of the shell was asked for."""
+    path = os.path.join(marks_dir(), "shell-restart")
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write("%d\n" % os.getpid())
+    except OSError as e:
+        log("restart mark: %s" % e)
+
+
+def unmark_restart():
+    try:
+        os.unlink(os.path.join(marks_dir(), "shell-restart"))
+    except OSError:
+        pass
+
+
+def catches(p, sig):
+    """Does process P catch signal SIG (its SigCgt mask in /proc/PID/status)?
+    False when it cannot be told."""
+    status = _read(os.path.join(PROC, str(p["pid"]), "status")) or b""
+    for line in status.decode("utf-8", "replace").splitlines():
+        if line.startswith("SigCgt:"):
+            try:
+                return bool(int(line.split()[1], 16) >> (int(sig) - 1) & 1)
+            except (IndexError, ValueError):
+                return False
+    return False
+
+
+def end(p, sig=signal.SIGKILL):
+    """Send SIG to P if it is still the same process (pid and start time)."""
+    now = read_proc(p["pid"])
+    if now is None or now["start"] != p["start"] or now["uid"] != p["uid"]:
+        return False
+    try:
+        os.kill(p["pid"], sig)
+        return True
+    except OSError as e:
+        log("cannot end process %d: %s" % (p["pid"], e))
+        return False
+
+
+def compositor_there():
+    """The compositor's socket is there and someone holds its lock file
+    (libwayland leaves the socket behind when the compositor crashes; the
+    kernel lets the lock go)."""
+    display = os.environ.get("WAYLAND_DISPLAY")
+    if not display:
+        return False
+    path = display if display.startswith("/") else os.path.join(
+        os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid(), display)
+    if not os.path.exists(path):
+        return False
+    try:
+        fd = os.open(path + ".lock", os.O_RDONLY | os.O_CLOEXEC)
+    except OSError:
+        return True                           # no lock file: the socket has to do
+    try:
+        import fcntl
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        return False                          # nobody holds it: a crashed compositor's leftovers
+    except OSError:
+        return True
+    finally:
+        os.close(fd)
+
+
+def guard_command():
+    """The guard as a part of the desktop: started from Settings or Task
+    Manager it must not stay in their app scope with their score of 200
+    (kite-run-app --desktop); without kite-run-app, the score at least goes
+    back to 0 (as far as the kernel lets an unprivileged process lower it)."""
+    if os.access(RUN_APP, os.X_OK):
+        return [RUN_APP, "--desktop", "--id", "kite-shell-guard", "--", "/bin/sh", GUARD]
+    return ["/bin/sh", "-c", 'echo 0 2>/dev/null >/proc/self/oom_score_adj; exec /bin/sh "$0"', GUARD]
+
+
+def start_guard():
+    if not compositor_there() or not os.path.isfile(GUARD):
+        log("not in a KiteOS session: nothing to start")
+        return False
+    try:
+        subprocess.Popen(guard_command(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+        return True
+    except OSError as e:
+        log("cannot start the shell: %s" % e)
+        return False
+
+
+# --------------------------------------------------------- session bus --
+class Bus:
+    """The few session-bus questions needed; every one has a time limit and
+    the answer None when the bus does not answer."""
+
+    def __init__(self):
+        self.bus = None
+        try:
+            from gi.repository import Gio
+            self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        except Exception as e:
+            log("no session bus (%s)" % e)
+
+    def _daemon(self, method, args, reply):
+        from gi.repository import Gio, GLib
+        return self.bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                                  method, GLib.Variant(*args), GLib.VariantType.new(reply),
+                                  Gio.DBusCallFlags.NONE, 1000, None).unpack()[0]
+
+    def owner(self):
+        """(unique name, pid) of the shell on the bus, or (None, None)."""
+        if self.bus is None:
+            return None, None
+        try:
+            name = self._daemon("GetNameOwner", ("(s)", (BUS_NAME,)), "(s)")
+        except Exception:
+            return None, None
+        try:
+            pid = int(self._daemon("GetConnectionUnixProcessID", ("(s)", (name,)), "(u)"))
+        except Exception:
+            pid = None
+        return name, pid
+
+    def ask_restart(self):
+        """The shell's `restart` action; True when the shell answered in time."""
+        if self.bus is None:
+            return False
+        from gi.repository import Gio, GLib
+        try:
+            self.bus.call_sync(BUS_NAME, BUS_PATH, "org.gtk.Actions", "Activate",
+                               GLib.Variant("(sava{sv})", ("restart", [], {})), None,
+                               Gio.DBusCallFlags.NO_AUTO_START, ASK_MS, None)
+            return True
+        except Exception as e:
+            log("the shell did not answer (%s)" % getattr(e, "message", e))
+            return False
+
+    def wait_gone(self, unique, seconds=GONE_S):
+        """Wait for UNIQUE to let go of the shell's name (it quit to start
+        again). Event-driven: NameOwnerChanged, with a time limit."""
+        if self.bus is None:
+            return False
+        from gi.repository import Gio, GLib
+        loop = GLib.MainLoop()
+        seen = {"gone": False, "timer": 0}
+
+        def changed(_conn, _sender, _path, _iface, _signal, params):
+            _name, old, new = params.unpack()
+            if old == unique and new != unique:
+                seen["gone"] = True
+                loop.quit()
+
+        def too_long():
+            seen["timer"] = 0
+            loop.quit()
+            return False
+
+        sub = self.bus.signal_subscribe("org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged",
+                                        "/org/freedesktop/DBus", BUS_NAME, Gio.DBusSignalFlags.NONE, changed)
+        if self.owner()[0] == unique:          # it may have gone before we listened
+            seen["timer"] = GLib.timeout_add(int(seconds * 1000), too_long)
+            loop.run()
+            if seen["timer"]:
+                GLib.source_remove(seen["timer"])
+        else:
+            seen["gone"] = True
+        self.bus.signal_unsubscribe(sub)
+        return seen["gone"]
+
+
+# ------------------------------------------------------------- the work --
+def restart(bus=None, procs=None, mine=None):
+    """0 when the shell is back or its restart is under way, 1 when not."""
+    bus = Bus() if bus is None else bus
+    procs = processes() if procs is None else procs
+    mine = me() if mine is None else mine
+    guard, shell = find(procs, mine)
+    unique, owner_pid = bus.owner()
+    if shell is None:
+        shell = owner_process(owner_pid, procs, mine)
+
+    if unique is not None:
+        if bus.ask_restart() and bus.wait_gone(unique):
+            log("the shell is starting again")
+            return 0
+        if shell is None:
+            log("the shell does not answer and its process cannot be found")
+            return 1
+        log("the shell is stuck: ending process %d" % shell["pid"])
+    elif shell is not None:
+        a = age(shell)
+        if a is not None and a < STARTING_S:
+            log("the shell is starting")
+            return 0
+        log("the shell has no name on the bus: ending process %d" % shell["pid"])
+
+    if shell is not None:
+        guarded = guard is not None and shell["ppid"] == guard["pid"]
+        if guarded:
+            mark_restart()
+        if not end(shell):
+            if guarded:
+                unmark_restart()
+            return 1
+        if not guarded:
+            return 0 if start_guard() else 1
+        return 0
+
+    if guard is not None and catches(guard, signal.SIGUSR1):
+        log("no shell is running: telling kite-shell-guard to start it now")
+        if end(guard, signal.SIGUSR1):        # same process (start time) as found
+            return 0
+        return 1
+    if guard is not None:
+        # A guard from before the update: SIGUSR1 would end it without a
+        # word, and it would go on starting shells beside the new guard's.
+        # It has no shell now, so SIGTERM, which it catches, ends just it
+        # (cleanly, its back-off sleep with it); a new guard takes over.
+        log("kite-shell-guard %d is an older one: replacing it" % guard["pid"])
+        if catches(guard, signal.SIGTERM):
+            end(guard, signal.SIGTERM)
+    else:
+        log("no shell and no guard: starting them")
+    return 0 if start_guard() else 1
+
+
+def status(bus=None):
+    bus = Bus() if bus is None else bus
+    guard, shell = find()
+    unique, pid = bus.owner()
+    print("guard: %s" % (guard["pid"] if guard else "none"))
+    print("shell: %s" % (shell["pid"] if shell else "none"))
+    print("bus:   %s" % ("%s (process %s)" % (unique, pid) if unique else "nobody"))
+    return 0
+
+
+def main(args):
+    if args and args[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    if args and args[0] == "--status":
+        return status()
+    if args:
+        log("unknown option %s (see --help)" % args[0])
+        return 2
+    if os.geteuid() == 0:
+        log("run it as the person signed in, not as root")
+        return 1
+    return restart()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

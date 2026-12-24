@@ -1,0 +1,5 @@
+#!/bin/sh
+# KiteOS Settings: kite-settings [PAGE]. See /usr/lib/kite/shell/kite-settings.
+# Runs in the shared app host (kite-apphost) through kite-app; on its own as
+# root or when the host cannot start. See /usr/lib/kite/apps/kite-app.
+exec /usr/lib/kite/apps/kite-app settings /usr/lib/kite/shell/kite-settings "$@"

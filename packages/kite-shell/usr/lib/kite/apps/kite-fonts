@@ -1,0 +1,416 @@
+#!/usr/bin/python3
+"""Font Viewer: see a font file and install it, as Windows' font viewer.
+
+    kite-fonts FILE...           show the font files (.ttf .otf .ttc .otc
+                                 .woff .woff2) with Install and Install for
+                                 all users; several files install together
+    kite-fonts --family NAME     an installed font family (Settings >
+                                 Appearance > Fonts opens it), with
+                                 Uninstall when it is one you installed
+    kite-fonts                   choose font files to open
+
+Double-clicking a font file in Files opens it here. What a font is and where
+it is installed: kiteapps/fonts.py; drawing a file that is not installed:
+kiteapps/fontmap.py. Nothing stays running when the window is closed.
+"""
+import os
+import sys
+import warnings
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+
+from kiteapps import common, fonts  # noqa: E402
+
+APP_ID = "org.kiteos.Fonts"
+NAME = "kite-fonts"
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print(__doc__.strip())
+        return 0
+    app = make_app()
+    from gi.repository import GLib
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, 15, lambda: (app.quit(), False)[1])
+    return app.run(argv)
+
+
+def parse_args(args):
+    """(files, family) from the command line (the program name left out)."""
+    files, family, i = [], None, 0
+    while i < len(args):
+        a = args[i]
+        if a == "--family" and i + 1 < len(args):
+            family = args[i + 1]
+            i += 2
+            continue
+        if a.startswith("--family="):
+            family = a.split("=", 1)[1]
+        elif not a.startswith("-"):
+            files.append(a)
+        i += 1
+    return files, family
+
+
+def make_app():
+    """The Gtk.Application, not registered or run yet: main() runs it on its
+    own, kite-apphost registers it beside the other KiteOS apps."""
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("PangoCairo", "1.0")
+    from gi.repository import Gdk, Gio, GLib, Gtk, Pango, PangoCairo
+
+    common.use_toolkit()
+    import kiteui
+    from kiteapps import fontmap
+
+    kiteui.init(NAME, extra_css=common.APPS_CSS)
+    GLib.set_application_name("Font Viewer")
+
+    class Sample(Gtk.DrawingArea):
+        """The font itself: its letters, then the sample sentence at each
+        size (12 to 72 points, as Windows' viewer). Lines longer than the
+        window are cut at its edge, as there; the height follows the text."""
+
+        def __init__(self):
+            super().__init__()
+            self.face = None
+            self.file_fonts = None
+            self.text = fonts.SAMPLE
+            self.height = 0
+            self.connect("draw", self.on_draw)
+
+        def show_face(self, face, file_fonts):
+            self.face, self.file_fonts = face, file_fonts
+            self.text = fonts.sample_text(fonts.charset_ranges(face.charset)) if face else fonts.SAMPLE
+            self.queue_draw()
+
+        def on_draw(self, widget, cr):
+            if self.face is None:
+                return False
+            own = self.get_pango_context()
+            ctx = self.file_fonts.context(self) if self.file_fonts else own
+            PangoCairo.update_context(cr, ctx)
+            colour = self.get_style_context().get_color(self.get_state_flags())
+            muted = Gdk.RGBA(colour.red, colour.green, colour.blue, 0.6)
+            width = self.get_allocated_width()
+            y = 0
+
+            def line(text, size, context, x=0, rgba=colour, family=None):
+                layout = Pango.Layout.new(context)
+                if family is None:
+                    layout.set_font_description(fontmap.description(self.face.family, self.face.style, size))
+                else:
+                    desc = own.get_font_description().copy()
+                    layout.set_font_description(desc)
+                layout.set_text(text, -1)
+                cr.set_source_rgba(rgba.red, rgba.green, rgba.blue, rgba.alpha)
+                cr.move_to(x, y)
+                PangoCairo.show_layout(cr, layout)
+                return layout.get_pixel_size()[1]
+
+            cr.save()
+            cr.rectangle(0, 0, width, 1 << 20)
+            cr.clip()
+            for text in fonts.CHARSET_LINES if self.text == fonts.SAMPLE else ():
+                y += line(text, 18, ctx) + 4
+            y += 12
+            cr.set_source_rgba(muted.red, muted.green, muted.blue, 0.25)
+            cr.rectangle(0, y, width, 1)
+            cr.fill()
+            y += 16
+            label_width = 0
+            for size in fonts.SIZES:
+                probe = Pango.Layout.new(own)
+                probe.set_text(str(size), -1)
+                label_width = max(label_width, probe.get_pixel_size()[0])
+            for size in fonts.SIZES:
+                h = line(self.text, size, ctx, x=label_width + 16)
+                line(str(size), None, own, rgba=muted, family="ui")
+                y += h + 8
+            cr.restore()
+            if y != self.height:
+                self.height = y
+                GLib.idle_add(lambda: (self.set_size_request(-1, self.height), False)[1])
+            return False
+
+    class FontWindow(kiteui.Window):
+        def __init__(self, app, files=(), family=None):
+            super().__init__(application=app, title="Font Viewer", default_size=(760, 680))
+            self.set_icon_name("kite-fonts")
+            self.files = [os.path.abspath(f) for f in files]
+            self.family = family
+            self.faces = []
+            self.known = []
+            self.file_fonts = {}            # file -> fontmap.FileFonts
+            self.busy = False
+
+            self.choice = Gtk.ComboBoxText()
+            self.choice.connect("changed", lambda *_: self.show_face())
+
+            self.install = kiteui.pill_button("Install", suggested=True)
+            self.install.connect("clicked", lambda *_: self.on_install(False))
+            self.install_all = kiteui.pill_button("Install for all users", icon="system-users-symbolic")
+            self.install_all.connect("clicked", lambda *_: self.on_install(True))
+            self.uninstall = kiteui.pill_button("Uninstall")
+            self.uninstall.connect("clicked", lambda *_: self.on_uninstall())
+            self.state = kiteui.label("", "kite-muted")
+            self.state_icon = kiteui.icon_image("emblem-ok-symbolic", 16)
+            state = Gtk.Box(spacing=6)
+            state.pack_start(self.state_icon, False, False, 0)
+            state.pack_start(self.state, False, False, 0)
+            state.set_valign(Gtk.Align.CENTER)
+            self.state_box = state
+            actions = kiteui.Wrap()
+            for w in (state, self.install, self.install_all, self.uninstall):
+                w.show_all()                    # its icon and label: the button itself shows when it applies
+                w.set_no_show_all(True)
+                w.hide()
+                actions.pack_start(w)
+
+            self.title_label = kiteui.label("", "kite-font-title", wrap=True, selectable=True)
+            self.facts = kiteui.label("", "kite-muted", wrap=True, selectable=True)
+            self.about = kiteui.label("", "kite-muted", "kite-small", wrap=True, selectable=True)
+            self.about.set_no_show_all(True)
+            self.sample = Sample()
+            self.problem = kiteui.label("", "kite-muted", wrap=True)
+            self.problem.set_no_show_all(True)
+
+            column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            for side in ("top", "bottom", "start", "end"):
+                getattr(column, "set_margin_" + side)(24 if side != "top" else 18)
+            column.pack_start(actions, False, False, 0)
+            column.pack_start(self.title_label, False, False, 6)
+            column.pack_start(self.facts, False, False, 0)
+            column.pack_start(self.about, False, False, 0)
+            column.pack_start(self.problem, False, False, 0)
+            column.pack_start(self.sample, False, False, 12)
+            scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+            kiteui.add_class(scroller, "kite-font-page")
+            scroller.add(column)
+            self.add(scroller)
+            self.connect("key-press-event", self.on_key)
+            self.load()
+
+        # ---- what is shown ----
+        def load(self):
+            files, family = list(self.files), self.family
+
+            def work():
+                known = fonts.installed()
+                if family:
+                    chosen = [i for i in known if i.family.lower() == family.lower()]
+                    paths = []
+                    for i in chosen:
+                        if i.file not in paths:
+                            paths.append(i.file)
+                    faces = [f for f in fonts.scan(paths) if f.family.lower() == family.lower()] or fonts.scan(paths)
+                else:
+                    faces = fonts.scan(files)
+                return faces, known
+
+            kiteui.run_async(work, self.loaded, lambda e: self.loaded(([], [])))
+
+        def loaded(self, result):
+            self.faces, self.known = result
+            self.choice.remove_all()
+            for face in self.faces:
+                self.choice.append_text(("%s %s" % (face.family, face.style)).strip())
+            # several fonts: a choice in the title bar's centre; one: its name
+            self.set_centre(self.choice if len(self.faces) > 1 else None)
+            if not self.faces:
+                self.title_label.set_text(self.family or (os.path.basename(self.files[0]) if self.files else
+                                                          "No font"))
+                self.problem.set_text("This is not a font file KiteOS can read." if self.files else
+                                      "That font is not installed.")
+                self.problem.show()
+                for w in (self.install, self.install_all, self.uninstall, self.state_box):
+                    w.hide()
+                return
+            self.problem.hide()
+            self.choice.set_active(0)
+            self.show_state()
+
+        def show_face(self):
+            index = self.choice.get_active()
+            if not self.faces:
+                return
+            face = self.faces[max(0, index)]
+            fonts_of_file = self.file_fonts.get(face.file)
+            if fonts_of_file is None:
+                fonts_of_file = self.file_fonts[face.file] = fontmap.FileFonts(face.file)
+            name = face.fullname or ("%s %s" % (face.family, face.style)).strip()
+            kind = {"CFF": "OpenType", "TrueType": "TrueType", "CFF2": "OpenType"}.get(face.format, face.format)
+            self.set_title("%s (%s)" % (name, kind) if kind else name)
+            self.title_label.set_text(name)
+            words = fonts.name_table(face.file, face.index)
+            version = words.get("version") or (("Version " + face.version) if face.version else "")
+            facts = [kind + (" variable font" if face.variable else " font") if kind else "",
+                     version.replace("\n", " ")]
+            self.facts.set_text(" · ".join(f for f in facts if f))
+            about = []
+            for key, title in (("designer", "Designer"), ("manufacturer", "Maker"), ("copyright", "Copyright"),
+                               ("licence", "Licence")):
+                text = (words.get(key) or "").replace("\n", " ").strip()
+                if key == "copyright" and text.lower().startswith("copyright"):
+                    text = text[len("copyright"):].lstrip(" :")
+                if key == "licence" and text[:40] == (words.get("copyright") or "")[:40]:
+                    continue                    # some fonts repeat the copyright as their licence
+                if text and not (key == "manufacturer" and text == words.get("designer")):
+                    if key == "licence" and len(text) > 240:
+                        text = text[:240].rsplit(" ", 1)[0] + "…"
+                    about.append("%s: %s" % (title, text))
+            self.about.set_text("\n".join(about))
+            self.about.set_visible(bool(about))
+            self.sample.show_face(face, fonts_of_file if fonts_of_file.map else None)
+
+        def show_state(self):
+            state, files = fonts.state_of(self.faces, self.known)
+            if self.files and all(fonts.where(f) != "os" for f in self.files) and \
+                    any(f in files for f in self.files):
+                state = "installed"
+            removable = fonts.removable_files(files)
+            installed = state == "installed"
+            self.install.set_visible(not installed)
+            self.install_all.set_visible(not installed)
+            self.install.set_label("Install all" if len(self.files) > 1 else "Install")
+            self.uninstall.set_visible(installed and bool(removable))
+            self.state_box.set_visible(installed or state == "some")
+            if installed:
+                where = {fonts.where(f) for f in removable}
+                self.state.set_text("Installed for everyone" if where == {"system"} else
+                                    "Installed for you" if where == {"user"} else
+                                    "Installed" if removable else "Installed with KiteOS")
+            else:
+                self.state.set_text("Some of these are installed")
+            for w in (self.install, self.install_all, self.uninstall):
+                w.set_sensitive(not self.busy)
+            self.removable = removable
+
+        # ---- changes ----
+        def paths_to_install(self):
+            return [f for f in self.files if fonts.looks_like_font(f)] or \
+                sorted({face.file for face in self.faces})
+
+        def on_install(self, everyone):
+            paths = self.paths_to_install()
+            self.set_busy(True)
+
+            def work():
+                if everyone:
+                    ok, words = fonts.install_system(paths)
+                    problems = [] if ok else [words or "The fonts were not installed."]
+                else:
+                    _done, failed = fonts.install_user(paths)
+                    problems = ["%s: %s" % (os.path.basename(p), why) for p, why in failed]
+                return problems, fonts.installed()
+
+            kiteui.run_async(work, self.changed, self.failed)
+
+        def on_uninstall(self):
+            files = list(getattr(self, "removable", []))
+            if not files:
+                return
+            name = self.faces[0].family if self.faces else "this font"
+            if not kiteui.confirm(self, "Uninstall %s?" % name,
+                                  "Apps that use it will show another font in its place.",
+                                  ok="Uninstall", destructive=True):
+                return
+            self.set_busy(True)
+
+            def work():
+                problems = []
+                mine = [f for f in files if fonts.where(f) == "user"]
+                theirs = [f for f in files if fonts.where(f) == "system"]
+                if mine:
+                    _done, failed = fonts.uninstall_user(mine)
+                    problems += ["%s: %s" % (os.path.basename(p), why) for p, why in failed]
+                if theirs:
+                    ok, words = fonts.uninstall_system(theirs)
+                    if not ok:
+                        problems.append(words or "The fonts were not removed.")
+                return problems, fonts.installed()
+
+            kiteui.run_async(work, self.changed, self.failed)
+
+        def changed(self, result):
+            problems, known = result
+            self.known = known
+            self.set_busy(False)
+            if self.family and not any(i.family.lower() == self.family.lower() for i in known):
+                self.faces_gone()
+            self.show_state()
+            if problems:
+                kiteui.message(self, "That did not work", "\n".join(problems[:8]), error=True)
+
+        def faces_gone(self):
+            """An installed family was uninstalled: its files are gone, so
+            what is on screen is kept, with Install no longer possible."""
+            self.files = []
+            self.state.set_text("Uninstalled")
+
+        def failed(self, error):
+            self.set_busy(False)
+            kiteui.message(self, "That did not work", str(error), error=True)
+
+        def set_busy(self, on):
+            self.busy = on
+            for w in (self.install, self.install_all, self.uninstall):
+                w.set_sensitive(not on)
+
+        def on_key(self, _w, event):
+            ctrl = event.state & Gdk.ModifierType.CONTROL_MASK
+            if ctrl and event.keyval in (Gdk.KEY_w, Gdk.KEY_q):
+                self.close()
+                return True
+            if event.keyval == Gdk.KEY_Escape:
+                self.close()
+                return True
+            return False
+
+    def choose_files(parent=None):
+        dialog = Gtk.FileChooserNative(title="Open fonts", transient_for=parent, action=Gtk.FileChooserAction.OPEN,
+                                       accept_label="Open")
+        dialog.set_select_multiple(True)
+        only = Gtk.FileFilter()
+        only.set_name("Fonts")
+        for mime in fonts.MIME_TYPES:
+            only.add_mime_type(mime)
+        for ext in fonts.EXTENSIONS:
+            only.add_pattern("*" + ext)
+            only.add_pattern("*" + ext.upper())
+        dialog.add_filter(only)
+        files = dialog.get_filenames() if dialog.run() == Gtk.ResponseType.ACCEPT else []
+        dialog.destroy()
+        return files
+
+    class App(kiteui.Application):
+        def __init__(self):
+            super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+
+        def do_command_line(self, cl):
+            files, family = parse_args(cl.get_arguments()[1:])
+            files = [cl.create_file_for_arg(f).get_path() or f for f in files]
+            if not files and not family:
+                self.hold()
+                try:
+                    files = choose_files()
+                finally:
+                    self.release()
+                if not files:
+                    return 0
+            same = next((w for w in self.get_windows() if isinstance(w, FontWindow) and w.files == files
+                         and w.family == family), None)
+            win = same or FontWindow(self, files, family)
+            win.show_all()
+            win.present()
+            return 0
+
+    return App()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

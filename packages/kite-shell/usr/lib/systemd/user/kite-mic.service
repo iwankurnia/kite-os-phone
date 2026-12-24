@@ -1,0 +1,18 @@
+# KiteOS microphone noise reduction: WebRTC noise suppression in front of
+# the built-in microphone (see /usr/lib/kite/shell/kite-mic). Starts
+# with PipeWire and ends with it; on a computer without a built-in microphone,
+# or when switched off in Settings > Sound, it exits at once and costs
+# nothing.
+[Unit]
+Description=KiteOS microphone noise reduction
+After=pipewire.service wireplumber.service pipewire-pulse.service
+BindsTo=pipewire.service
+ConditionUser=!_greetd
+
+[Service]
+ExecStart=/usr/lib/kite/shell/kite-mic run
+Restart=on-failure
+RestartSec=5
+
+# Started through the pipewire.service.wants link this package ships, so
+# there is nothing to enable (and nothing for "disable" to undo).

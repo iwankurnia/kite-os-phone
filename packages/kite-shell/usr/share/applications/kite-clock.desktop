@@ -1,0 +1,25 @@
+[Desktop Entry]
+Type=Application
+Name=Clock
+GenericName=Alarms and clock
+Comment=Alarms, timers, a stopwatch and the time around the world
+Exec=kite-clock
+Icon=kite-clock
+Terminal=false
+StartupNotify=true
+StartupWMClass=kite-clock
+Categories=Utility;Clock;
+Keywords=alarm;timer;stopwatch;world clock;time zone;countdown;
+Actions=timer;alarm;stopwatch;
+
+[Desktop Action timer]
+Name=Timer
+Exec=kite-clock --tab timer
+
+[Desktop Action alarm]
+Name=Alarm
+Exec=kite-clock --tab alarm
+
+[Desktop Action stopwatch]
+Name=Stopwatch
+Exec=kite-clock --tab stopwatch

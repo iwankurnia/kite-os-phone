@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-keyboard">
+		<_short>KiteOS keyboard layout</_short>
+		<_long>Tells the taskbar which keyboard layout is in use and lets it switch to another, over IPC (kite-keyboard/state, set, next, watch).</_long>
+		<category>Utility</category>
+	</plugin>
+</wayfire>

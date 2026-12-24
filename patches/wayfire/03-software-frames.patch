@@ -1,0 +1,52 @@
+Description: Frames drawn by the processor are finished before they are shown
+ With Mesa's llvmpipe (a virtual machine without 3D, a graphics chip without a
+ driver) glFlush() returns while the picture is still being drawn, and DRM's
+ dumb buffers have no fence, so a half-drawn frame went to the screen. When
+ nothing changed afterwards it stayed there: a taskbar cut in two, the lock
+ screen over part of the desktop. glFinish() before the commit, only with
+ llvmpipe or softpipe; a real graphics chip is not waited for.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-22
+
+--- a/src/output/render-manager.cpp
++++ b/src/output/render-manager.cpp
+@@ -339,6 +339,27 @@
+         return next_frame;
+     }
+ 
++    /**
++     * A graphics chip draws on its own, and the kernel shows a frame only when it is finished. Drawn by the
++     * processor instead (Mesa llvmpipe: a virtual machine without 3D, a chip without a driver) nothing knows
++     * when that is, and a half-drawn frame is shown; as nothing changes afterwards, it also stays.
++     */
++    static void finish_in_software()
++    {
++        static const bool software = [] ()
++        {
++            const char *name = (const char*)glGetString(GL_RENDERER);
++            const std::string renderer = name ? name : "";
++            return (renderer.find("llvmpipe") != std::string::npos) ||
++                   (renderer.find("softpipe") != std::string::npos);
++        } ();
++
++        if (software)
++        {
++            GL_CALL(glFinish());
++        }
++    }
++
+     void swap_buffers(std::unique_ptr<frame_object_t> next_frame, const wf::region_t& swap_damage)
+     {
+         frame_damage.clear();
+@@ -350,6 +371,10 @@
+             return;
+         }
+ 
++        OpenGL::render_begin();
++        finish_in_software();
++        OpenGL::render_end();
++
+         wlr_output_state_set_buffer(&next_frame->state, next_frame->buffer);
+         wlr_buffer_unlock(next_frame->buffer);
+ 

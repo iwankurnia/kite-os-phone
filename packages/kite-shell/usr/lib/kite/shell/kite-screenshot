@@ -1,0 +1,92 @@
+#!/bin/sh
+# kite-screenshot: take a picture of the screen (the Print Screen key).
+#
+#   kite-screenshot           the whole screen
+#   kite-screenshot --area    a rectangle you pick with the mouse (Escape stops)
+#   kite-screenshot --help    this text
+#
+# The picture is saved as ~/Pictures/Screenshots/Screenshot YYYY-MM-DD HH-MM-SS.png
+# (the folder of XDG_PICTURES_DIR when it is set), copied to the clipboard,
+# and a notification names the file, with "Open" and "Show in folder" (a
+# click on it opens the picture; the shell carries these out itself through
+# the x-kite-file hint, so they work from the notification list later too).
+# Needs grim; slurp for --area; wl-copy for the clipboard. Exit status: 0
+# saved, 1 failed or cancelled, 2 wrong use.
+set -u
+
+area=0
+case "${1:-}" in
+    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --area) area=1 ;;
+    "") ;;
+    *) echo "kite-screenshot: unknown option: $1 (see kite-screenshot --help)" >&2; exit 2 ;;
+esac
+
+say() {
+    # $1 summary, $2 body; quietly nothing when no notification server runs
+    command -v notify-send >/dev/null 2>&1 &&
+        notify-send -a Screenshot -i applets-screenshooter -h string:x-canonical-private-synchronous:kite-screenshot \
+            "$1" "$2" >/dev/null 2>&1 &
+}
+
+# The saved picture's notification, with its actions (A1-25). Straight to
+# the notification server (notify-send would wait for the answer).
+saved() {
+    # $1 body, $2 the file
+    quoted=$(printf '%s' "$2" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g")
+    body=$(printf '%s' "$1" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g")
+    if command -v gdbus >/dev/null 2>&1 && gdbus call --session --dest org.freedesktop.Notifications \
+            --object-path /org/freedesktop/Notifications --method org.freedesktop.Notifications.Notify \
+            Screenshot 0 applets-screenshooter "Screenshot saved" "$body" \
+            "['default', 'Open', 'open', 'Open', 'folder', 'Show in folder']" \
+            "{'x-kite-file': <'$quoted'>, 'x-canonical-private-synchronous': <'kite-screenshot'>}" \
+            "int32 -1" >/dev/null 2>&1; then
+        return 0
+    fi
+    say "Screenshot saved" "$1"
+}
+
+if ! command -v grim >/dev/null 2>&1; then
+    echo "kite-screenshot: grim is not installed" >&2
+    say "Screenshot failed" "The program grim is not installed."
+    exit 1
+fi
+
+pictures=${XDG_PICTURES_DIR:-}
+if [ -z "$pictures" ] && command -v xdg-user-dir >/dev/null 2>&1; then
+    pictures=$(xdg-user-dir PICTURES 2>/dev/null)
+    [ "$pictures" = "$HOME" ] && pictures=
+fi
+dir=${pictures:-$HOME/Pictures}/Screenshots
+mkdir -p "$dir" || exit 1
+file="$dir/Screenshot $(date '+%Y-%m-%d %H-%M-%S').png"
+n=2
+while [ -e "$file" ]; do            # two in the same second
+    file="$dir/Screenshot $(date '+%Y-%m-%d %H-%M-%S') ($n).png"
+    n=$((n + 1))
+done
+
+if [ "$area" = 1 ]; then
+    command -v slurp >/dev/null 2>&1 || { echo "kite-screenshot: slurp is not installed" >&2; exit 1; }
+    geometry=$(slurp 2>/dev/null) || exit 1     # Escape: no picture, no notice
+    [ -n "$geometry" ] || exit 1
+    grim -g "$geometry" "$file" || { say "Screenshot failed" "The picture could not be taken."; exit 1; }
+else
+    grim "$file" || { say "Screenshot failed" "The picture could not be taken."; exit 1; }
+fi
+
+# Where a computer has feedbackd (phones; not installed by KiteOS): its
+# "screen-capture" event, a sound or buzz as its profile says. Without it:
+# one look for its D-Bus service file, nothing started.
+if [ -e "${KITE_FEEDBACK_SERVICE:-/usr/share/dbus-1/services/org.sigxcpu.Feedback.service}" ] &&
+        command -v gdbus >/dev/null 2>&1; then
+    gdbus call --session --dest org.sigxcpu.Feedback --object-path /org/sigxcpu/Feedback \
+        --method org.sigxcpu.Feedback.TriggerFeedback org.kiteos.Screenshot screen-capture "@a{sv} {}" "int32 -1" >/dev/null 2>&1 &
+fi
+
+copied=""
+if command -v wl-copy >/dev/null 2>&1 && wl-copy --type image/png < "$file" 2>/dev/null; then
+    copied=" It is on the clipboard too."
+fi
+saved "$(basename "$file") in Pictures/Screenshots.$copied" "$file"
+echo "$file"

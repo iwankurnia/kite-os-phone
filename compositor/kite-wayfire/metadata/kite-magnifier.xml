@@ -1,0 +1,54 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-magnifier">
+		<_short>KiteOS magnifier</_short>
+		<_long>The screen magnifier with Windows' keys: Super+Plus and Super+Minus zoom in and out, Super+Esc goes back to 100 %, Super+scroll zooms smoothly. Use in place of zoom. Redraws only while the level changes, the pointer moves or the screen changes.</_long>
+		<category>Accessibility</category>
+		<option name="zoom_in" type="activator">
+			<_short>Zoom in</_short>
+			<_long>Zooms in by one step.</_long>
+			<default>&lt;super&gt; KEY_EQUAL | &lt;super&gt; &lt;shift&gt; KEY_EQUAL | &lt;super&gt; KEY_KPPLUS</default>
+		</option>
+		<option name="zoom_out" type="activator">
+			<_short>Zoom out</_short>
+			<_long>Zooms out by one step.</_long>
+			<default>&lt;super&gt; KEY_MINUS | &lt;super&gt; KEY_KPMINUS</default>
+		</option>
+		<option name="reset" type="activator">
+			<_short>Back to 100 %</_short>
+			<_long>Ends magnifying.</_long>
+			<default>&lt;super&gt; KEY_ESC</default>
+		</option>
+		<option name="scroll_modifier" type="key">
+			<_short>Scroll to zoom with</_short>
+			<_long>Scrolling with this held zooms in and out smoothly.</_long>
+			<default>&lt;super&gt;</default>
+		</option>
+		<option name="step" type="double">
+			<_short>Step</_short>
+			<_long>How much one key press zooms: 1.0 is 100 % (as Windows).</_long>
+			<default>1.0</default>
+			<min>0.1</min>
+			<max>4.0</max>
+			<precision>0.05</precision>
+		</option>
+		<option name="max_level" type="double">
+			<_short>Largest zoom</_short>
+			<_long>The most the screen is magnified.</_long>
+			<default>8.0</default>
+			<min>1.0</min>
+			<max>32.0</max>
+		</option>
+		<option name="scroll_speed" type="double">
+			<_short>Scroll speed</_short>
+			<_long>How fast scrolling zooms.</_long>
+			<default>0.01</default>
+			<precision>0.001</precision>
+		</option>
+		<option name="duration" type="animation">
+			<_short>Duration</_short>
+			<_long>How long a change of level takes.</_long>
+			<default>200ms linear</default>
+		</option>
+	</plugin>
+</wayfire>

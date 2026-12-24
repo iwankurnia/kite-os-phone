@@ -1,0 +1,10 @@
+# KiteOS: while the screen goes from one compositor to the next, kite-splash
+# keeps the text console from drawing over its picture (the framebuffer's own
+# "state", which the kernel sets around sleep). It draws as the login screen's
+# user or the person who signs out: both are in the group video, which may
+# write the framebuffer itself already.
+# So any member of that group, also one signed in from elsewhere, can keep the
+# text consoles from drawing until the next compositor starts, as it could draw
+# over them before. Nothing narrower is simple: files in /sys have one owner and
+# one group and no access lists, and a privileged helper would be a larger risk.
+SUBSYSTEM=="graphics", KERNEL=="fb[0-9]*", ACTION=="add|change", RUN+="/bin/chgrp video /sys%p/state", RUN+="/bin/chmod g+w /sys%p/state"

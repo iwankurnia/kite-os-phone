@@ -1,0 +1,309 @@
+/* KiteOS's touches for every GTK 3 app in the Wayland session (imported from
+ * each account's ~/.config/gtk-3.0/gtk.css by kite-shell-init).
+ *
+ * Title bars stay low: most laptops are 1366 x 768 and every pixel of height
+ * counts (owner, 2026-12-01). Apps draw their own title bar here (client-side
+ * decorations), so this is where its height is set.
+ */
+headerbar { min-height: 36px; padding-top: 0; padding-bottom: 0; }
+headerbar.default-decoration { min-height: 30px; padding: 0 6px; }
+headerbar.default-decoration .title { font-size: 10pt; }
+/* (not the buttons of the title-bar tabs: the close button inside a tab,
+ * the "+" and the scroll arrows. kite-ui.css sizes them, and this file, a
+ * user style sheet, would win: these 3 px margins made the tabs, and so the
+ * whole bar, 4 px too tall, leaving a strip above and below the caption
+ * buttons, and pushed the "+" and the arrows out of line with the tabs) */
+headerbar entry,
+headerbar button:not(.titlebutton):not(.kite-title-tab-close):not(.kite-title-tab-new):not(.kite-title-tab-scroll) {
+    min-height: 26px; margin-top: 3px; margin-bottom: 3px;
+}
+/* ...but not the parts of a segmented control (Clock's tabs): the 2 px
+ * track round them is the pill, so they keep no margin of their own, or the
+ * pill grows to the bar's full height (owner, 2026-12-22: "compact and rounded
+ * like one in the notes app") */
+headerbar box.kite-pill-group > button.toggle:not(.titlebutton):not(.kite-title-tab-close):not(.kite-title-tab-new):not(.kite-title-tab-scroll) {
+    margin-top: 0; margin-bottom: 0;          /* as specific as the rule above, and later */
+}
+
+/* Caption buttons (minimise, maximise, close) as in Windows 11 (owner,
+ * 2026-12-01): 46 px wide, the full height of the bar, flat, a square hover
+ * fill across the whole button, close turns red with a white glyph. The last
+ * one runs to the window's edge (the bar's 6 px padding is taken back), and
+ * the theme's line between them and the app's buttons is gone; the gap it
+ * leaves keeps them a little apart from the app's own buttons. */
+headerbar button.titlebutton,
+headerbar button.titlebutton:backdrop {
+    min-height: 36px;
+    min-width: 46px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    outline: none;
+    background-image: none;
+    background-color: transparent;
+    transition: background-color 80ms ease-out;
+}
+headerbar.default-decoration button.titlebutton { min-height: 30px; }
+/* the same two tints as every flat thing in KiteOS: 6 % under the pointer,
+ * 10 % pressed (A5-24) */
+headerbar button.titlebutton:hover { background-color: alpha(@theme_fg_color, 0.06); box-shadow: none; }
+headerbar button.titlebutton:active { background-color: alpha(@theme_fg_color, 0.10); box-shadow: none; }
+/* The glyphs (the KiteOS icon theme's: 10 px, 1 px lines, centred) are the
+ * text colour whether the pointer is on them or not, as Windows 11 draws
+ * them; greyed in a window in the background until hovered. */
+headerbar button.titlebutton, headerbar button.titlebutton:hover,
+headerbar button.titlebutton:active { color: @theme_fg_color; }
+headerbar button.titlebutton:backdrop { color: alpha(@theme_fg_color, 0.45); }
+headerbar button.titlebutton:backdrop:hover { color: @theme_fg_color; }
+headerbar button.titlebutton.close { margin-right: -6px; border-top-right-radius: 8px; }
+/* Edge to edge, as in Windows 11: the header bar puts its 6 px spacing
+ * between the caption buttons too, so each one after the first takes it
+ * back (GTK 3 has no CSS for a box's spacing; the hover fill and the
+ * pointer area follow the margin). KiteOS apps also make them the bar's full
+ * height when the bar grows (kiteui.Window); CSS cannot. */
+headerbar button.titlebutton + button.titlebutton { margin-left: -6px; }
+.maximized headerbar button.titlebutton.close, .fullscreen headerbar button.titlebutton.close,
+.tiled headerbar button.titlebutton.close, .tiled-top headerbar button.titlebutton.close,
+.tiled-right headerbar button.titlebutton.close { border-radius: 0; }
+headerbar button.titlebutton.close:hover,
+headerbar button.titlebutton.close:active { background-color: #c42b1c; color: #ffffff; }
+headerbar button.titlebutton.close:active { background-color: shade(#c42b1c, 0.9); }
+headerbar button.titlebutton.close:hover image,
+headerbar button.titlebutton.close:active image { color: #ffffff; -gtk-icon-shadow: none; }
+headerbar separator.titlebutton {
+    min-width: 0;
+    margin: 0 0 0 4px;
+    background: none;
+    border: none;
+    box-shadow: none;
+}
+
+/* Windows have Windows 11's 8 px corners at the top (the theme's are 3 px;
+ * GTK 3 cannot clip a window's content, so the bottom corners stay square);
+ * square when maximised, full screen or tiled. The close button follows the
+ * corner (see the caption buttons above). */
+decoration { border-radius: 8px 8px 0 0; }
+/* A dialog is rounded all round (A5-18): nothing in it runs to its edge.
+ * GTK 3 paints a window's body below its title bar, with the window's
+ * corners, so a dialog that keeps a title bar (a file chooser, a colour or
+ * app picker, Properties) has its body rounded at the bottom only: rounded
+ * at the top too, it cut notches under the bar that showed black (owner,
+ * 2026-12-15). A message dialog always has a bar, an empty strip. A KiteOS
+ * dialog (kiteui.dialog_look) has none: all round. */
+messagedialog decoration, dialog decoration { border-radius: 8px; }
+messagedialog.csd, dialog.csd { border-radius: 0 0 8px 8px; }
+dialog.csd.kite-dialog { border-radius: 8px; }
+/* So is a menu's own pop-up window (a right-click menu, a combo box's list,
+ * the taskbar's and the tray's menus): its outline and shadow follow the
+ * menu's 8 px corners. The rule above is for windows, and from this user
+ * style sheet it would square them at the bottom of every menu, the shell's
+ * own included (they looked cut off; owner, 2026-12-15). */
+window.popup decoration { border-radius: 8px; }
+/* A menu with more entries than room scrolls, with an arrow at each end. The
+ * arrows take the menu's own background and corners, so a scrolling menu
+ * keeps its round ends (the theme draws them as square white strips). */
+menu > arrow, .menu > arrow, .context-menu > arrow { background-color: transparent; }
+menu > arrow.top, .menu > arrow.top, .context-menu > arrow.top { border-radius: 7px 7px 0 0; }
+menu > arrow.bottom, .menu > arrow.bottom, .context-menu > arrow.bottom { border-radius: 0 0 7px 7px; }
+.titlebar { border-radius: 8px 8px 0 0; }
+.maximized decoration, .fullscreen decoration, .tiled decoration, .tiled-top decoration,
+.tiled-right decoration, .tiled-bottom decoration, .tiled-left decoration,
+.maximized .titlebar, .fullscreen .titlebar, .tiled .titlebar, .tiled-top .titlebar,
+.tiled-right .titlebar, .tiled-bottom .titlebar, .tiled-left .titlebar { border-radius: 0; }
+/* Corners follow the size (docs/DESKTOP2.md, "radius by size"; the steps are
+ * listed in kite-ui.css). A tooltip is a line or two of text, 26 to 40 px
+ * high: 5 px. */
+tooltip, tooltip.background.csd, tooltip.csd decoration { border-radius: 5px; }
+/* Light tooltips on a light desktop, as Windows 11 draws them (A5-21): the
+ * page colour, the text colour, a hair line. The line is a solid colour, not
+ * alpha(): GTK 3 tells the compositor that the whole tooltip is opaque, so
+ * nothing is repainted under a see-through line, and while the tooltip fades
+ * in (kite-animate) it went black or picked up stray pixels (2026-12-17). */
+tooltip, tooltip.background, tooltip.background.csd {
+    background-color: @theme_base_color;
+    color: @theme_fg_color;
+    border: 1px solid mix(@theme_base_color, @theme_fg_color, 0.14);
+    box-shadow: none;
+    text-shadow: none;
+}
+tooltip label { color: @theme_fg_color; text-shadow: none; }
+/* About 400 px wide at most, as Windows 11's (A2-23, A5-21). GTK 3 wraps a
+ * tooltip at 70 characters and its CSS has no max-width, so the text is set
+ * at Windows' tooltip size, 9 pt, which brings those 70 characters to about
+ * 400 px (measured at text scale 1.0); shell and apps alike, as both read
+ * this file. */
+tooltip label { font-size: 9pt; }
+
+/* The theme draws a few buttons as pills (button.circular, button.close):
+ * they are buttons, so rounded rectangles here (24 to 32 px: 4 px), like
+ * every KiteOS control. Pills only where Windows 11 has them: toggle
+ * switches, slider tracks and round thumbs, progress bars and scroll-bar
+ * thumbs; radio buttons stay round. */
+button.circular, button.close:not(.titlebutton) { border-radius: 4px; }
+scrollbar slider { border-radius: 999px; }
+switch, switch slider, progressbar trough, progressbar progress { border-radius: 999px; }
+
+/* No line under the title bar (owner, 2026-12-01: "i dont like the line
+ * below title bar"): the header runs straight into the window, as in
+ * Windows 11. Fluent-Light draws the line as `.titlebar { box-shadow: inset
+ * 0 -1px ... }` on every header bar set as a window's title bar; the rest
+ * are cleared in case another theme draws it as a border. */
+.titlebar, .titlebar:backdrop,
+headerbar, headerbar:backdrop,
+headerbar.titlebar, headerbar.titlebar:backdrop,
+headerbar.default-decoration, headerbar.default-decoration:backdrop,
+.titlebar .titlebar, .titlebar .titlebar:backdrop {
+    border-bottom: none;
+    box-shadow: none;
+}
+/* A menu bar under the title bar (Mousepad, Thunar) is part of the same
+ * header: Fluent's line under it goes too; the white page below is the edge. */
+menubar, .menubar { box-shadow: none; border-bottom: none; }
+
+/* Check boxes and radio buttons (owner, 2026-12-01, with a reference
+ * picture: tests/rig/out/ref-checkbox-radio.png). 20 px. A check box is a
+ * rounded square with 4 px corners: white with a 1 px grey line when clear,
+ * solid accent with a bold white tick when ticked. A radio button is a
+ * circle: a flat light grey disc when clear, solid accent with a white dot
+ * (40 % of it) when chosen. Hover a little darker, pressed darker still;
+ * switched off at about 45 %. The tick and the dot are white SVGs next to
+ * kite-ui.css (ui/assets/), drawn at the box's size, so they stay crisp. The
+ * same rules are in kite-ui.css for the KiteOS apps. */
+check, radio,
+checkbutton check, radiobutton radio,
+menuitem check, menuitem radio,
+treeview.view check, treeview.view radio,
+list row check, list row radio {
+    min-width: 18px;
+    min-height: 18px;
+    padding: 0;
+    border: 1px solid alpha(@theme_fg_color, 0.45);
+    border-radius: 4px;
+    box-shadow: none;
+    outline: none;
+    background-image: none;
+    background-color: @theme_base_color;
+    color: #ffffff;
+    -gtk-icon-source: none;
+    -gtk-icon-shadow: none;
+    transition: background-color 100ms ease-out, border-color 100ms ease-out;
+}
+checkbutton check, radiobutton radio { margin: 0 8px 0 0; }
+checkbutton check:dir(rtl), radiobutton radio:dir(rtl) { margin: 0 0 0 8px; }
+menuitem check, menuitem radio { margin: 0 8px 0 0; }
+check:hover { background-color: shade(@theme_base_color, 0.96); border-color: alpha(@theme_fg_color, 0.55); }
+check:active { background-color: shade(@theme_base_color, 0.91); }
+check:checked, check:indeterminate {
+    border-color: @theme_selected_bg_color;
+    background-color: @theme_selected_bg_color;
+    -gtk-icon-source: url("../ui/assets/kite-check.svg");
+}
+check:indeterminate { -gtk-icon-source: url("../ui/assets/kite-dash.svg"); }
+check:checked:hover, check:indeterminate:hover { border-color: shade(@theme_selected_bg_color, 0.92); background-color: shade(@theme_selected_bg_color, 0.92); }
+check:checked:active, check:indeterminate:active { border-color: shade(@theme_selected_bg_color, 0.84); background-color: shade(@theme_selected_bg_color, 0.84); }
+/* Radio: the clear one is a flat filled disc (no separate ring), its line the
+ * same colour as its fill so both states are the same size. */
+radio, checkbutton radio, radiobutton radio, menuitem radio, treeview.view radio, list row radio {
+    border-radius: 999px;
+    border-color: shade(@theme_base_color, 0.83);
+    background-color: shade(@theme_base_color, 0.83);
+}
+radio:hover { border-color: shade(@theme_base_color, 0.77); background-color: shade(@theme_base_color, 0.77); }
+radio:active { border-color: shade(@theme_base_color, 0.70); background-color: shade(@theme_base_color, 0.70); }
+radio:checked {
+    border-color: @theme_selected_bg_color;
+    background-color: @theme_selected_bg_color;
+    -gtk-icon-source: url("../ui/assets/kite-dot.svg");
+}
+radio:checked:hover { border-color: shade(@theme_selected_bg_color, 0.92); background-color: shade(@theme_selected_bg_color, 0.92); }
+radio:checked:active { border-color: shade(@theme_selected_bg_color, 0.84); background-color: shade(@theme_selected_bg_color, 0.84); }
+/* Switched off: the same shapes, faded to about 45 %. */
+check:disabled { border-color: alpha(@theme_fg_color, 0.20); background-color: @theme_base_color; }
+radio:disabled { border-color: alpha(@theme_fg_color, 0.08); background-color: alpha(@theme_fg_color, 0.08); }
+check:checked:disabled, check:indeterminate:disabled, radio:checked:disabled {
+    border-color: alpha(@theme_selected_bg_color, 0.45);
+    background-color: alpha(@theme_selected_bg_color, 0.45);
+}
+checkbutton:disabled label, radiobutton:disabled label { color: alpha(@theme_fg_color, 0.45); }
+/* In a menu the highlighted row must not hide the box. */
+menuitem:hover check:not(:checked) { background-color: @theme_base_color; }
+menuitem:hover radio:not(:checked) { background-color: shade(@theme_base_color, 0.83); }
+
+/* ---- apps that are not KiteOS's own (kitetheme.mark_own) ----
+ * A menu's switches and choices as in KiteOS's Files: an accent tick or dot,
+ * nothing in front of what is off. Here and not with the rest in the theme
+ * copy (gtk-plain.css), since the boxes above are drawn at this priority. */
+window:not(.kite-own) menuitem check, window:not(.kite-own) menuitem radio,
+window:not(.kite-own) menuitem:hover check:not(:checked), window:not(.kite-own) menuitem:hover radio:not(:checked) {
+    min-width: 16px;
+    min-height: 16px;
+    margin: 0 6px 0 0;
+    border: none;
+    background-color: transparent;
+    color: @theme_selected_bg_color;
+    -gtk-icon-source: none;
+}
+window:not(.kite-own) menuitem check:checked { -gtk-icon-source: -gtk-icontheme("object-select-symbolic"); }
+window:not(.kite-own) menuitem radio:checked { -gtk-icon-source: -gtk-icontheme("kite-files-menu-dot-symbolic"); }
+/* In dark mode the shades of the base colour above go darker still: what is
+ * clear is told by the text's colour instead (KiteOS's apps have their own
+ * rules for it in kite-dark.css). On white the two are the same grey. */
+window:not(.kite-own) checkbutton radio:not(:checked):not(:disabled),
+dialog:not(.kite-own) checkbutton radio:not(:checked):not(:disabled),
+messagedialog:not(.kite-own) checkbutton radio:not(:checked):not(:disabled),
+window:not(.kite-own) radiobutton radio:not(:checked):not(:disabled),
+dialog:not(.kite-own) radiobutton radio:not(:checked):not(:disabled),
+messagedialog:not(.kite-own) radiobutton radio:not(:checked):not(:disabled),
+window:not(.kite-own) treeview.view radio:not(:checked):not(:disabled),
+dialog:not(.kite-own) treeview.view radio:not(:checked):not(:disabled),
+messagedialog:not(.kite-own) treeview.view radio:not(:checked):not(:disabled) {
+    border-color: alpha(@theme_fg_color, 0.195);
+    background-color: alpha(@theme_fg_color, 0.195);
+}
+/* The caption buttons in the title bar's own text colour: in mixed mode the
+ * bar is dark over a light window, and the theme's text colour (above) could
+ * not be seen on it. */
+window:not(.kite-own) headerbar button.titlebutton:not(.close),
+window:not(.kite-own) headerbar button.titlebutton.close:not(:hover):not(:active) { color: inherit; }
+window:not(.kite-own) headerbar button.titlebutton:backdrop:not(:hover) { color: alpha(currentColor, 0.45); }
+window:not(.kite-own) headerbar button.titlebutton:not(.close):hover { background-color: alpha(currentColor, 0.06); }
+window:not(.kite-own) headerbar button.titlebutton:not(.close):active { background-color: alpha(currentColor, 0.10); }
+
+/* What an app puts in its title bar (file choosers' Open and Cancel too) is
+ * 28 px high, 34 with the 3 px of air above: it fits in the bar's 36 px.
+ * With the theme's 4 px of padding it stretched the bar to 40, and the
+ * caption buttons, 36 px, stood 2 px clear of the window's top edge. */
+window:not(.kite-own) headerbar button:not(.titlebutton),
+dialog:not(.kite-own) headerbar button:not(.titlebutton) { padding-top: 1px; padding-bottom: 1px; }
+window:not(.kite-own) headerbar entry, dialog:not(.kite-own) headerbar entry { padding-top: 0; padding-bottom: 0; }
+
+/* ---- Brave, Chromium and Electron apps in the GTK theme ----
+ * They draw the caption buttons from a bare "headerbar.header-bar" (an old
+ * class today's GTK does not set, so this reaches nothing else) and read the
+ * sizes one by one: no box round the buttons, no neighbours ("+" above never
+ * matches) and nothing pulled over the bar's padding. So: no padding, the
+ * close button without its own pull, each other one 6 px nearer to the next
+ * (they add GTK's spacing), and as tall as their tab strip, 40 px, which
+ * they scale down where the bar is lower. */
+headerbar.header-bar { padding: 0; }
+headerbar.header-bar button.titlebutton { min-height: 40px; margin: 0 0 0 -6px; }
+headerbar.header-bar button.titlebutton.close { margin: 0; }
+/* The window's shadow, 1 px wider and 1 px lower than the theme's (owner,
+ * 2026-12-20: Brave's maximise glyph lost its left side after a resize).
+ * Brave and Chromium measure their frame from this shadow: the theme's
+ * 0 11px 23px layer gave 46 px at the sides, 35 above and 57 below. At 125 %
+ * only a multiple of 4 is a whole number of screen pixels, and kite-place
+ * rounds the whole surface, shadow included, to one after every resize, so
+ * the window itself, and the caption buttons Chromium pastes from its right
+ * edge as finished pictures, sat half a pixel off and were resampled: a
+ * 1 px line could fade to nothing. 0 12px 24px gives 48, 36, 48 and 60.
+ * Other GTK 3 windows keep their size (the theme's transparent 30 px ring
+ * sets it) and KiteOS's own windows, maximised, tiled, solid and pop-up ones
+ * are left as the theme has them; the 1 px ring takes the text colour, which
+ * is the theme's black in light mode and white in dark. */
+window.csd:not(.popup):not(.maximized):not(.fullscreen):not(.tiled):not(.tiled-top):not(.tiled-right):not(.tiled-bottom):not(.tiled-left):not(.solid-csd):not(.unified):not(.kite-own) > decoration:not(:backdrop) {
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1), 0 16px 18px rgba(0, 0, 0, 0.15), 0 12px 24px rgba(0, 0, 0, 0.13),
+                0 0 0 1px alpha(@theme_fg_color, 0.12), 0 15px 30px transparent;
+}

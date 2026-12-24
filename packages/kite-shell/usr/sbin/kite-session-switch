@@ -1,0 +1,229 @@
+#!/usr/bin/python3
+"""kite-session-switch: choose the login screen KiteOS starts with.
+
+  sudo kite-session-switch wayland   greetd with the KiteOS login screen
+  sudo kite-session-switch x11       LightDM (when it is installed)
+  kite-session-switch status         which one is chosen
+  kite-session-switch --root DIR ... work on a system mounted at DIR (the
+                                     installer, tests)
+  kite-session-switch --help
+
+`wayland` writes a drop-in for greetd.service that starts greetd with
+/etc/kite/greetd.toml when that file exists, else
+/usr/share/kite/shell/greetd.toml (greetd's own /etc/greetd/config.toml is
+not touched), names greetd in /etc/X11/default-display-manager, disables
+LightDM and enables greetd. `x11` undoes that. Everything is checked
+first; when a step fails, what was already changed is put back. The change
+is seen at the next start of the computer.
+
+Only a person or the installer runs this; no package script does.
+"""
+import os
+import subprocess
+import sys
+
+DROPIN = "etc/systemd/system/greetd.service.d/kite.conf"
+DEFAULT_DM = "etc/X11/default-display-manager"
+OUR_CONF = ("etc/kite/greetd.toml", "usr/share/kite/shell/greetd.toml")
+GREETD, CAGE, LIGHTDM = "usr/sbin/greetd", "usr/bin/cage", "usr/sbin/lightdm"
+GREETER = "usr/lib/kite/shell/kite-greeter"
+UNIT_DIRS = ("etc/systemd/system", "usr/lib/systemd/system", "lib/systemd/system")
+
+
+class Refused(Exception):
+    """Something is missing: nothing was changed."""
+
+
+class System:
+    def __init__(self, root="/"):
+        self.root = root
+        self.done = []          # undo steps, newest last
+
+    def path(self, rel):
+        return os.path.join(self.root, rel)
+
+    def exists(self, rel):
+        return os.path.exists(self.path(rel))
+
+    def read(self, rel):
+        try:
+            with open(self.path(rel), encoding="utf-8") as f:
+                return f.read()
+        except OSError:
+            return None
+
+    def has_unit(self, name):
+        return any(self.exists(os.path.join(d, name)) for d in UNIT_DIRS)
+
+    # -- systemctl --
+    def systemctl(self, *args):
+        argv = ["systemctl"]
+        if os.path.realpath(self.root) != "/":
+            argv.append("--root=" + self.root)
+        argv += list(args)
+        return subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              universal_newlines=True)
+
+    def enabled(self, unit):
+        result = self.systemctl("is-enabled", unit)
+        return result.stdout.strip().splitlines()[-1:] == ["enabled"]
+
+    def set_enabled(self, unit, on):
+        was = self.enabled(unit)
+        if was == on:
+            return
+        result = self.systemctl("enable" if on else "disable", unit)
+        if result.returncode != 0:
+            raise RuntimeError("systemctl %s %s: %s" % ("enable" if on else "disable", unit,
+                                                        result.stdout.strip()))
+        self.done.append(lambda: self.systemctl("enable" if was else "disable", unit))
+        print("  %s %s" % ("enabled" if on else "disabled", unit))
+
+    # -- files --
+    def write(self, rel, text):
+        old = self.read(rel)
+        if old == text:
+            return
+        path = self.path(rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".kite-new", "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(path + ".kite-new", 0o644)
+        os.replace(path + ".kite-new", path)
+        self.done.append(lambda: self._restore(rel, old))
+        print("  wrote /%s" % rel)
+
+    def remove(self, rel):
+        old = self.read(rel)
+        if old is None:
+            return
+        os.remove(self.path(rel))
+        self.done.append(lambda: self._restore(rel, old))
+        print("  removed /%s" % rel)
+
+    def _restore(self, rel, old):
+        path = self.path(rel)
+        if old is None:
+            if os.path.exists(path):
+                os.remove(path)
+        else:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(old)
+
+    def undo(self):
+        while self.done:
+            try:
+                self.done.pop()()
+            except Exception as e:      # keep undoing the rest
+                print("kite-session-switch: could not undo a step: %s" % e, file=sys.stderr)
+
+
+def greetd_conf(system):
+    for rel in OUR_CONF:
+        if system.exists(rel):
+            return "/" + rel
+    return None
+
+
+def dropin_text(conf):
+    return ("# Written by kite-session-switch: greetd with the KiteOS login screen.\n"
+            "# `sudo kite-session-switch x11` removes it.\n"
+            "[Service]\nExecStart=\nExecStart=/usr/sbin/greetd --config %s\n" % conf)
+
+
+def status(system):
+    """'wayland', 'x11', or 'other: ...'."""
+    dm = (system.read(DEFAULT_DM) or "").strip()
+    has_dropin = system.exists(DROPIN)
+    if os.path.basename(dm) == "greetd" and has_dropin:
+        return "wayland"
+    if os.path.basename(dm) == "lightdm" and not has_dropin:
+        return "x11"
+    return "other: %s%s" % (dm or "no display manager named",
+                            ", with the KiteOS greetd drop-in" if has_dropin else "")
+
+
+def to_wayland(system):
+    missing = [p for p in (GREETD, CAGE, GREETER) if not system.exists(p)]
+    conf = greetd_conf(system)
+    if conf is None:
+        missing.append(OUR_CONF[1])
+    if not system.has_unit("greetd.service"):
+        missing.append("greetd.service")
+    if missing:
+        raise Refused("missing: " + ", ".join("/" + m if "/" in m else m for m in missing))
+    print("Making greetd with the KiteOS login screen the login screen:")
+    system.write(DROPIN, dropin_text(conf))
+    system.write(DEFAULT_DM, "/usr/sbin/greetd\n")
+    if system.has_unit("lightdm.service"):
+        system.set_enabled("lightdm.service", False)
+    system.set_enabled("greetd.service", True)
+
+
+def to_x11(system):
+    missing = [p for p in (LIGHTDM,) if not system.exists(p)]
+    if not system.has_unit("lightdm.service"):
+        missing.append("lightdm.service")
+    if missing:
+        raise Refused("LightDM is not installed (missing: %s)" % ", ".join(
+            "/" + m if "/" in m else m for m in missing))
+    print("Making LightDM the login screen:")
+    if system.has_unit("greetd.service"):
+        system.set_enabled("greetd.service", False)
+    system.remove(DROPIN)
+    system.write(DEFAULT_DM, "/usr/sbin/lightdm\n")
+    system.set_enabled("lightdm.service", True)
+
+
+def main(args):
+    root = "/"
+    if args[:1] == ["--root"]:
+        if len(args) < 2:
+            print("kite-session-switch: --root needs a folder", file=sys.stderr)
+            return 2
+        root, args = args[1], args[2:]
+        if not os.path.isdir(root):
+            print("kite-session-switch: %s is not a folder" % root, file=sys.stderr)
+            return 2
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0 if args else 2
+    what = args[0]
+    if what not in ("wayland", "x11", "status") or len(args) > 1:
+        print("kite-session-switch: say wayland, x11 or status (see --help)", file=sys.stderr)
+        return 2
+    system = System(root)
+    if what == "status":
+        state = status(system)
+        names = {"wayland": "wayland: greetd with the KiteOS login screen",
+                 "x11": "x11: LightDM"}
+        print(names.get(state, state))
+        return 0
+    if os.path.realpath(root) == "/" and os.geteuid() != 0:
+        print("kite-session-switch: run it as root: sudo kite-session-switch %s" % what, file=sys.stderr)
+        return 1
+    before = status(system)
+    if before == what:
+        print("The %s login screen is chosen already; nothing changed." % what)
+        return 0
+    try:
+        (to_wayland if what == "wayland" else to_x11)(system)
+    except Refused as e:
+        print("kite-session-switch: nothing changed, %s" % e, file=sys.stderr)
+        return 1
+    except Exception as e:
+        print("kite-session-switch: %s; putting back what was changed" % e, file=sys.stderr)
+        system.undo()
+        return 1
+    back = "x11" if what == "wayland" else "wayland"
+    print("Done. It is used from the next start of the computer.")
+    # Only where the other login screen is still installed (a fresh KiteOS 2
+    # has no LightDM, so "go back to x11" would be advice that fails).
+    if system.has_unit("lightdm.service" if back == "x11" else "greetd.service"):
+        print("To go back: sudo kite-session-switch %s" % back)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

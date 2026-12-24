@@ -1,0 +1,24 @@
+[Unit]
+Description=KiteOS Machines: virtual machine service (libvirt, this account)
+Documentation=man:libvirtd(8)
+Requires=kite-machines-libvirtd.socket
+After=kite-machines-libvirtd.socket
+
+[Service]
+Type=notify
+# Leaves 120 s after its last client and machine (libvirtd --timeout): no
+# process while no virtual machine is used.
+ExecStart=/usr/sbin/libvirtd --timeout 120 --config /usr/share/kite/machines/libvirtd.conf
+# libvirt raises QEMU's core-dump limit to unlimited, which fails when the hard
+# limit is 0: the soft limit stays 0 (no dumps), the hard one may be raised.
+LimitCORE=0:infinity
+# Before this account's session ends (sign-out, shutdown), every running
+# machine is suspended to disk (libvirt managed save) and resumes where it
+# was at its next start, instead of being switched off mid-work.
+ExecStop=/usr/lib/kite/machines/kite-machines-save
+TimeoutStopSec=240
+# Only libvirtd is stopped by a plain stop or restart: the machines (QEMU in
+# this unit's cgroup) keep running, and a new libvirtd finds them again. The
+# session's end still suspends them first (ExecStop above).
+KillMode=process
+Restart=no

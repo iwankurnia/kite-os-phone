@@ -1,0 +1,42 @@
+Package: kite-shell
+Version: 2.1.85
+Section: x11
+Priority: optional
+Architecture: all
+Maintainer: KiteOS builder <root@localhost>
+Provides: kite-desktop, polkit-1-auth-agent
+Replaces: kite-desktop (<< 2.0~)
+Breaks: kite-desktop (<< 2.0~)
+Depends: kite-system (>= 1.5.22), kite-wayfire-plugins (>= 0.5.42), dmz-cursor-theme, libglx-mesa0, mesa-vulkan-drivers, rtkit, at-spi2-core, wayfire, xwayland, greetd, cage, swayidle,
+ python3, python3-gi, python3-gi-cairo, python3-pampy, gir1.2-gtk-3.0, gir1.2-gdkpixbuf-2.0,
+ gir1.2-gtklayershell-0.1, gir1.2-gtksessionlock-0.1, libgtk-session-lock0, gir1.2-libxfce4windowing-0.0,
+ gir1.2-nm-1.0, gir1.2-upowerglib-1.0, gir1.2-dbusmenu-gtk3-0.4, gir1.2-accountsservice-1.0, accountsservice,
+ gir1.2-vte-2.91, gir1.2-gtksource-4, gsettings-desktop-schemas, dconf-gsettings-backend, libglib2.0-bin,
+ wlr-randr, brightnessctl, grim, slurp, wf-recorder, wl-clipboard, pulseaudio-utils, libnotify-bin, libinput-tools,
+ libarchive-tools, gvfs, gvfs-fuse, gvfs-backends, udisks2, dosfstools, exfatprogs, e2fsprogs, ntfs-3g, libblockdev-tools, polkitd, pkexec, gir1.2-polkit-1.0, procps,
+ gnome-keyring, libpam-gnome-keyring, libspa-0.2-bluetooth, libxcb-shape0,
+ xdg-desktop-portal-wlr,
+ iio-sensor-proxy, wireless-regdb, iw, dnsmasq-base, swh-plugins, libspa-0.2-modules, libpipewire-0.3-modules,
+ librsvg2-common, adwaita-icon-theme, hicolor-icon-theme, fonts-inter, fonts-jetbrains-mono, fonts-noto-color-emoji,
+ gir1.2-gstreamer-1.0, gir1.2-gst-plugins-base-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad,
+ gstreamer1.0-plugins-ugly, gstreamer1.0-libav, gstreamer1.0-gtk3, gstreamer1.0-gl,
+ gir1.2-poppler-0.18, python3-mutagen, webp-pixbuf-loader, qpdf,
+ rsync,
+ tracker-extract (>= 3.8) | localsearch, tinysparql, gir1.2-tsparql-3.0
+Recommends: kite-qt-style, kite-wayfire, kite-cage, fonts-roboto | fonts-dejavu-core, brave-browser, onlyoffice-desktopeditors
+Description: KiteOS desktop
+ The KiteOS desktop on Wayland: the Wayfire compositor with KiteOS's
+ settings and its own window animations (kite-wayfire-plugins), and KiteOS's
+ own shell (taskbar, Start, tray, clock and calendar, quick settings,
+ notifications), lock screen, login screen (greetd), the first-start setup
+ (country, keyboard, network, updates, account, sign-in, extras, before the
+ first login on a newly installed computer), Settings, and the apps
+ Files, Terminal, Text Editor, Preview (pictures and PDFs), Video, Music, Camera,
+ Calculator, Screenshot and Task Manager, written in Python and GTK 3. Also the wallpapers, account
+ pictures, the KiteOS icon theme and the Brave wrapper with KiteOS's flags.
+ Speaker enhancement: a PipeWire filter (EQ, compressor, limiter, virtual
+ bass, widening) that makes the built-in speakers of laptops and tablets
+ fuller and clearer, with Music, Movie and Voice modes and a volume leveller;
+ noise reduction (WebRTC) on the built-in microphone; and headphone
+ correction from the AutoEq list (about 4,000 models, MIT licence).
+ Takes the place of the XFCE desktop of kite-desktop 1.x.

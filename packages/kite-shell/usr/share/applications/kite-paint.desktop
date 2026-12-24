@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Paint
+GenericName=Drawing
+Comment=Draw, paint and edit pictures
+Exec=kite-paint %F
+Icon=kite-paint
+Terminal=false
+StartupNotify=true
+StartupWMClass=kite-paint
+Categories=Graphics;2DGraphics;RasterGraphics;
+Keywords=paint;draw;drawing;mspaint;picture;image;edit;brush;pencil;crop;resize;
+MimeType=image/png;image/jpeg;image/bmp;image/gif;image/webp;image/tiff;image/x-icon;image/x-portable-pixmap;

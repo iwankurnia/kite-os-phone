@@ -1,0 +1,23 @@
+# greetd with the KiteOS login screen. Used through a drop-in for
+# greetd.service that `kite-session-switch wayland` writes; greetd's own
+# /etc/greetd/config.toml is left as Debian ships it.
+#
+# A computer that needs something else (the live system logs in without a
+# password) puts its own copy in /etc/kite/greetd.toml, which
+# kite-session-switch prefers. For the live system add:
+#
+#   [initial_session]
+#   command = "/usr/lib/kite/shell/kite-session"
+#   user = "user"
+#
+# greetd runs [initial_session] once, at boot, without asking for anything;
+# after that person logs out, the login screen below is shown.
+
+[terminal]
+vt = 7
+
+[default_session]
+# cage shows the login screen full screen; the wrapper hands it the keyboard
+# layout of /etc/default/keyboard.
+command = "/usr/lib/kite/shell/kite-greeter-cage"
+user = "_greetd"

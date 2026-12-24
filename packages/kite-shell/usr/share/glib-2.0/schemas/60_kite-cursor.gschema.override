@@ -1,0 +1,7 @@
+# KiteOS's pointer: DMZ-White, white like Windows' (dmz-cursor-theme; owner,
+# 2026-12-02). The default for every account until it chooses its own
+# (Settings > Appearance), and for the login screen's account (_greetd), which
+# keeps no settings of its own. kite-shell-init also sets it per account
+# (Adwaita where DMZ-White is not installed). Compiled by kite-shell's postinst.
+[org.gnome.desktop.interface]
+cursor-theme='DMZ-White'

@@ -1,0 +1,6 @@
+#!/bin/sh
+# KiteOS Camera: kite-camera.
+# Its own process, not the shared app host (kite-apphost): a camera pipeline
+# holds the device, decoders and encoders, and a crash there must not close
+# other apps.
+exec /usr/lib/kite/apps/kite-camera "$@"

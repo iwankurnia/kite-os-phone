@@ -1,0 +1,75 @@
+#!/bin/bash
+# Start (or restart) a desktop session for user "kite" on a headless output and
+# show it through wayvnc + noVNC on port 6080.
+#
+#   rig-session [kite|wayfire|labwc] [WIDTHxHEIGHT]
+#     kite     the KiteOS session script (/usr/lib/kite/shell/kite-session)
+#     wayfire  a bare Wayfire with its stock settings
+#     labwc    a bare labwc
+#   rig-session stop
+# Before the session starts, rig-logind writes a stand-in for logind's session
+# files (session 1, active on seat0), so polkit prompts reach the shell's agent.
+set -u
+what=${1:-kite}
+res=${2:-1366x768}
+
+if [ "$(id -u)" = 0 ]; then exec sudo -u kite -H env PATH="$PATH" "$0" "$@"; fi
+
+export XDG_RUNTIME_DIR=/run/user/1000
+LOG=/tmp/rig; mkdir -p "$LOG"
+
+stop() {
+    for p in websockify wayvnc wayfire labwc kite-session; do pkill -u kite -x "$p" 2>/dev/null; done
+    pkill -u kite -f '/usr/lib/kite/shell/' 2>/dev/null
+    pkill -u kite -f 'dbus-daemon --session' 2>/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        pgrep -u kite -x 'wayfire|labwc' >/dev/null || break
+        sleep 0.3
+    done
+    pkill -9 -u kite -x 'wayfire|labwc' 2>/dev/null
+    # whatever the old session left behind (apps, the shell's parts)
+    pkill -u kite -f 'kite-shell|kite-start|kite-settings|kite-lock|swayidle|thunar|xfce4-terminal|mousepad|nm-applet' 2>/dev/null
+    sleep 0.5
+    rm -f "$XDG_RUNTIME_DIR"/wayland-* "$XDG_RUNTIME_DIR"/wayvncctl 2>/dev/null
+}
+stop
+if [ "$what" = stop ]; then sudo -n /rig/rig-logind stop 2>/dev/null; exit 0; fi
+sudo -n /rig/rig-logind >/dev/null 2>&1 || echo "rig-logind failed: polkit prompts will not work" >&2
+
+export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER_ALLOW_SOFTWARE=1
+export WLR_HEADLESS_OUTPUTS=1 WLR_RENDER_DRM_DEVICE=/dev/dri/card0
+export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KiteOS
+export KITE_RIG=1 KITE_RIG_RES=$res
+export XDG_SESSION_ID=1 XDG_SEAT=seat0 XDG_VTNR=1 XDG_SESSION_CLASS=user
+export LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=wayland NO_AT_BRIDGE=1
+# Laptop stand-ins: rig-laptop writes the variables that point the session at
+# them (fake backlight and sysfs, stand-in kite-power); absent otherwise.
+if [ -r /etc/kite-rig/laptop.env ]; then set -a; . /etc/kite-rig/laptop.env; set +a; fi
+cd "$HOME" || exit 1
+
+case $what in
+    kite)    cmd=/usr/lib/kite/shell/kite-session ;;
+    wayfire) cmd=wayfire ;;
+    labwc)   cmd=labwc ;;
+    *) echo "unknown session: $what" >&2; exit 2 ;;
+esac
+
+setsid -f dbus-run-session -- $cmd >"$LOG/session.log" 2>&1
+
+# Wait for the compositor's socket, then size the output and attach the viewer.
+for _ in $(seq 50); do
+    sock=
+    for s in "$XDG_RUNTIME_DIR"/wayland-[0-9]*; do
+        case ${s##*/} in *.lock) ;; *) [ -S "$s" ] && { sock=${s##*/}; break; } ;; esac
+    done
+    [ -n "$sock" ] && break
+    sleep 0.2
+done
+if [ -z "${sock:-}" ]; then echo "no Wayland socket; see $LOG/session.log" >&2; tail -20 "$LOG/session.log" >&2; exit 1; fi
+export WAYLAND_DISPLAY=$sock
+echo "$sock" > "$LOG/display"
+sleep 0.5
+wlr-randr --output HEADLESS-1 --custom-mode "${res}@60" >/dev/null 2>&1 || true
+setsid -f wayvnc --output=HEADLESS-1 127.0.0.1 5900 >"$LOG/wayvnc.log" 2>&1
+setsid -f websockify --web=/usr/share/novnc 0.0.0.0:6080 127.0.0.1:5900 >"$LOG/novnc.log" 2>&1
+echo "session '$what' on $sock at $res; noVNC on container port 6080 (vnc.html?autoconnect=1&resize=scale)"

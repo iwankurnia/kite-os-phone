@@ -1,0 +1,5 @@
+#!/bin/sh
+# KiteOS Sound Recorder: kite-recorder.
+# Runs in the shared app host (kite-apphost) through kite-app; on its own as
+# root or when the host cannot start. See /usr/lib/kite/apps/kite-app.
+exec /usr/lib/kite/apps/kite-app recorder /usr/lib/kite/apps/kite-recorder "$@"

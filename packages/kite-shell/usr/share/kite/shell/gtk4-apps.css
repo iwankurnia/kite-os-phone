@@ -1,0 +1,303 @@
+/* KiteOS's touches for every GTK 4 app in the Wayland session, libadwaita
+ * apps included (imported from each account's ~/.config/gtk-4.0/gtk.css by
+ * kite-shell-init). The GTK 4 twin of gtk-apps.css: the same low title bars,
+ * Windows 11 caption buttons, corners, tooltips and check boxes.
+ *
+ * Colours are not set here: plain GTK 4 apps (pavucontrol) take them from
+ * the theme copy kite-accent writes (light, dark, or light with dark title
+ * bars in mixed mode; it switches live), libadwaita apps, which never read
+ * the GTK theme, from kite-colours.css beside the account's gtk.css (also
+ * kite-accent's). Everything below draws with currentColor or the theme's
+ * own colours, so it fits whichever of the two is in use.
+ */
+
+/* Title bars stay low (most laptops are 1366 x 768): 36 px for an app's own
+ * header bar, 30 px for the plain one GTK draws for apps without one. No
+ * padding above, below or at the right: the caption buttons fill the bar's
+ * height and the last one runs to the window's edge. */
+headerbar,
+headerbar:backdrop {
+    min-height: 36px;
+    padding-top: 0;
+    padding-bottom: 0;
+    padding-right: 0;
+}
+headerbar > windowhandle > box {
+    min-height: 36px;
+    padding-top: 0;
+    padding-bottom: 0;
+    padding-right: 0;
+}
+/* libadwaita puts 3 px above its top bars (AdwToolbarView): the header bar
+ * starts at the window's top edge, as the caption buttons must */
+toolbarview > .top-bar .collapse-spacing { padding-top: 0; }
+headerbar.default-decoration { min-height: 30px; padding: 0 0 0 6px; }
+headerbar.default-decoration > windowhandle > box { min-height: 30px; padding: 0; }
+headerbar.default-decoration .title { font-size: 10pt; }
+/* the app's own buttons and entries in the bar: 26 px, centred */
+headerbar > windowhandle > box button:not(.titlebutton),
+headerbar > windowhandle > box menubutton > button,
+headerbar > windowhandle > box entry {
+    min-height: 26px;
+}
+headerbar windowcontrols > button,
+headerbar windowcontrols > menubutton > button { min-height: 0; }
+
+/* Caption buttons (minimise, maximise, close) as in Windows 11 (owner,
+ * 2026-12-01): 46 px wide, the bar's full height, edge to edge with no
+ * space between them, flat, a square hover fill over the whole button,
+ * close turns red (#c42b1c) with a white glyph. GTK 4 boxes take their
+ * spacing from CSS (border-spacing), so none is left between them. */
+headerbar windowcontrols {
+    border-spacing: 0;
+    margin: 0;
+    padding: 0;
+}
+headerbar windowcontrols.end:not(.empty) { margin-left: 4px; }
+headerbar windowcontrols.start:not(.empty) { margin-right: 4px; }
+headerbar windowcontrols > button,
+headerbar windowcontrols > button:hover,
+headerbar windowcontrols > button:active,
+headerbar windowcontrols > button:backdrop {
+    min-width: 46px;
+    min-height: 36px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    outline: none;
+    background-image: none;
+    background-color: transparent;
+    color: inherit;
+    transition: background-color 80ms ease-out;
+}
+headerbar.default-decoration windowcontrols > button { min-height: 30px; }
+/* the themes draw the hover as a round patch on the glyph: none here */
+headerbar windowcontrols > button > image,
+headerbar windowcontrols > button:hover > image,
+headerbar windowcontrols > button:active > image,
+headerbar windowcontrols > button:backdrop > image {
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    background-image: none;
+    background-color: transparent;
+    color: inherit;
+    -gtk-icon-shadow: none;
+    opacity: 1;
+}
+/* the same two tints as every flat thing in KiteOS: 6 % under the pointer,
+ * 10 % pressed; the glyph greyed in a window in the background until
+ * hovered, as Windows 11 draws it */
+headerbar windowcontrols > button:hover { background-color: alpha(currentColor, 0.06); }
+headerbar windowcontrols > button:active { background-color: alpha(currentColor, 0.10); }
+headerbar windowcontrols > button:backdrop > image { opacity: 0.45; }
+headerbar windowcontrols > button:backdrop:hover > image { opacity: 1; }
+headerbar windowcontrols > button.close:hover,
+headerbar windowcontrols > button.close:active,
+headerbar windowcontrols > button.close:backdrop:hover { background-color: #c42b1c; color: #ffffff; }
+headerbar windowcontrols > button.close:active { background-color: shade(#c42b1c, 0.9); }
+headerbar windowcontrols > button.close:hover > image,
+headerbar windowcontrols > button.close:active > image { color: #ffffff; opacity: 1; }
+/* the last one follows the window's corner */
+headerbar windowcontrols.end > button:last-child { border-top-right-radius: 8px; }
+headerbar windowcontrols.start > button:first-child { border-top-left-radius: 8px; }
+.maximized headerbar windowcontrols > button, .fullscreen headerbar windowcontrols > button,
+.tiled headerbar windowcontrols > button, .tiled-top headerbar windowcontrols > button,
+.tiled-right headerbar windowcontrols > button, .tiled-left headerbar windowcontrols > button,
+.tiled-bottom headerbar windowcontrols > button { border-radius: 0; }
+
+/* Windows have Windows 11's 8 px corners (GTK 4 clips a window's content, so
+ * all four, unlike GTK 3); square when maximised, full screen or tiled. */
+window.csd, window.csd:backdrop { border-radius: 8px; }
+window.csd > .titlebar, window.csd > headerbar.titlebar,
+window.csd > windowhandle > headerbar { border-top-left-radius: 8px; border-top-right-radius: 8px; }
+window.csd.maximized, window.csd.fullscreen, window.csd.tiled, window.csd.tiled-top,
+window.csd.tiled-right, window.csd.tiled-bottom, window.csd.tiled-left,
+.maximized .titlebar, .fullscreen .titlebar, .tiled .titlebar, .tiled-top .titlebar,
+.tiled-right .titlebar, .tiled-bottom .titlebar, .tiled-left .titlebar { border-radius: 0; }
+
+/* No line under the title bar (owner, 2026-12-01): the header runs straight
+ * into the window, as in Windows 11. */
+.titlebar, .titlebar:backdrop,
+headerbar, headerbar:backdrop,
+headerbar.titlebar, headerbar.default-decoration,
+headerbar.default-decoration:backdrop {
+    border-bottom: none;
+    box-shadow: none;
+}
+
+/* Tabs. GtkNotebook keeps the theme's tabs (the same Fluent tabs GTK 3 apps
+ * have, the chosen one marked with the accent). libadwaita's AdwTabBar is
+ * drawn like the KiteOS apps' title-bar tabs: the chosen tab is a piece of
+ * the page (its colour, 8 px corners at the top, standing on the bar's
+ * bottom edge), the others flat until hovered. */
+tabbar tab { border-radius: 8px 8px 0 0; margin-bottom: 0; }
+tabbar tab:selected, tabbar tab:selected:hover {
+    background-color: @theme_base_color;
+    color: @theme_text_color;
+    box-shadow: none;
+}
+tabbar > revealer > box { padding-bottom: 0; }
+
+/* Light tooltips, as Windows 11 draws them: the page colour, the text
+ * colour, a hair line, 5 px corners, 9 pt. */
+tooltip, tooltip.background {
+    border-radius: 5px;
+    background-color: @theme_base_color;
+    color: @theme_fg_color;
+    border: 1px solid mix(@theme_base_color, @theme_fg_color, 0.14);    /* solid: see gtk-apps.css */
+    box-shadow: none;
+    text-shadow: none;
+}
+tooltip label { color: @theme_fg_color; font-size: 9pt; }
+
+/* Buttons the themes draw as pills are rounded rectangles (4 px), like
+ * every KiteOS control; pills only where Windows 11 has them. */
+button.circular:not(.titlebutton), button.close:not(.titlebutton) { border-radius: 4px; }
+/* libadwaita's corners in KiteOS's steps (kite-ui.css, "radius by size"):
+ * its buttons and fields have 9 px, its cards and menus 12 to 15. Plain GTK 4
+ * apps have these from the theme copy already (gtk4-plain.css). */
+button:not(.titlebutton):not(.pill), menubutton > button, dropdown > button, splitbutton, entry, spinbutton,
+modelbutton, .navigation-sidebar > row { border-radius: 5px; }
+.linked:not(.vertical) > button:not(:last-child):not(:only-child), .linked:not(.vertical) > entry:not(.combo):not(:last-child):not(:only-child),
+splitbutton > button, splitbutton:dir(rtl) > menubutton > button { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.linked:not(.vertical) > button:not(.combo):not(:first-child):not(:only-child), .linked:not(.vertical) > entry:not(:first-child):not(:only-child),
+splitbutton > menubutton > button { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+headerbar windowcontrols > button { border-radius: 0; }
+columnview > header > button, treeview.view > header > button { border-radius: 0; }
+.card, list.boxed-list, list.boxed-list-separate > row, popover > contents { border-radius: 8px; }
+list.boxed-list > row:first-child { border-top-left-radius: 8px; border-top-right-radius: 8px; }
+list.boxed-list > row:last-child { border-bottom-left-radius: 8px; border-bottom-right-radius: 8px; }
+scrollbar slider { border-radius: 999px; }
+progressbar trough, progressbar progress { border-radius: 999px; }
+
+/* Toggle switches as GTK 3 apps and the shell show them (the Fluent theme
+ * with kite-ui.css's pills; owner, 2026-12-03: "why switches looks weird?"):
+ * a 44 x 22 px pill track with a 12 px round thumb 5 px in from its end;
+ * off, a hair-line track and a grey thumb in the text colour, on, the
+ * accent with a thumb in the accent's text colour (white on a dark accent,
+ * black on dark mode's light one). libadwaita draws a big white thumb that
+ * fills the track instead, and GTK 4 stretches a switch to the height of its
+ * row (34 px beside a button in libadwaita): the track and the thumb's box
+ * grow with it, so a pill radius turned the thumb into a tall oval. Both are
+ * therefore drawn as fixed-size pictures centred in their boxes (gradients:
+ * two half circles and a band for the track, a circle for the thumb), so
+ * they stay a 44 x 22 pill and a circle however tall the switch is made. */
+switch {
+    min-width: 22px;
+    min-height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    box-shadow: none;
+    background-color: transparent;
+    background-repeat: no-repeat;
+    background-size: 11px 22px, 11px 22px, calc(100% - 22px) 22px;
+    background-position: left center, right center, center;
+    background-image:
+        radial-gradient(circle 11px at 100% 50%, transparent 9.6px, alpha(@theme_fg_color, 0.5) 10px, alpha(@theme_fg_color, 0.5) 10.6px, transparent 11px),
+        radial-gradient(circle 11px at 0 50%, transparent 9.6px, alpha(@theme_fg_color, 0.5) 10px, alpha(@theme_fg_color, 0.5) 10.6px, transparent 11px),
+        linear-gradient(to bottom, alpha(@theme_fg_color, 0.5) 1px, transparent 1px, transparent 21px, alpha(@theme_fg_color, 0.5) 21px);
+}
+switch:hover, switch:active {
+    background-image:
+        radial-gradient(circle 11px at 100% 50%, transparent 9.6px, alpha(@theme_fg_color, 0.7) 10px, alpha(@theme_fg_color, 0.7) 10.6px, transparent 11px),
+        radial-gradient(circle 11px at 0 50%, transparent 9.6px, alpha(@theme_fg_color, 0.7) 10px, alpha(@theme_fg_color, 0.7) 10.6px, transparent 11px),
+        linear-gradient(to bottom, alpha(@theme_fg_color, 0.7) 1px, transparent 1px, transparent 21px, alpha(@theme_fg_color, 0.7) 21px);
+}
+switch:checked {
+    background-image:
+        radial-gradient(circle 11px at 100% 50%, @theme_selected_bg_color 10.6px, transparent 11px),
+        radial-gradient(circle 11px at 0 50%, @theme_selected_bg_color 10.6px, transparent 11px),
+        linear-gradient(@theme_selected_bg_color, @theme_selected_bg_color);
+}
+switch:checked:hover, switch:checked:active {
+    background-image:
+        radial-gradient(circle 11px at 100% 50%, alpha(@theme_selected_bg_color, 0.9) 10.6px, transparent 11px),
+        radial-gradient(circle 11px at 0 50%, alpha(@theme_selected_bg_color, 0.9) 10.6px, transparent 11px),
+        linear-gradient(alpha(@theme_selected_bg_color, 0.9), alpha(@theme_selected_bg_color, 0.9));
+}
+/* the thumb's box is half the switch wide and the switch's full height */
+switch > slider {
+    min-width: 12px;
+    min-height: 12px;
+    margin: 5px;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    box-shadow: none;
+    outline: none;
+    background-color: transparent;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: 12px 12px;
+    background-image: radial-gradient(circle 6px at center, alpha(@theme_fg_color, 0.7) 5.4px, transparent 6px);
+}
+switch:checked > slider {
+    background-image: radial-gradient(circle 6px at center, @theme_selected_fg_color 5.4px, transparent 6px);
+}
+/* the on and off marks libadwaita and the themes may show stay hidden;
+ * no negative margins (Fluent's -8 px made GTK warn about baselines) */
+switch > image { color: transparent; margin: 0; }
+
+/* Check boxes and radio buttons, as gtk-apps.css draws them for GTK 3 (owner,
+ * 2026-12-01; tests/rig/out/ref-checkbox-radio.png): 20 px, a rounded square
+ * (4 px) or a circle, the accent with a white tick or dot when chosen. */
+check, radio {
+    min-width: 18px;
+    min-height: 18px;
+    padding: 0;
+    border: 1px solid alpha(@theme_fg_color, 0.45);
+    border-radius: 4px;
+    box-shadow: none;
+    outline: none;
+    background-image: none;
+    background-color: @theme_base_color;
+    color: #ffffff;
+    -gtk-icon-source: none;
+    -gtk-icon-shadow: none;
+    -gtk-icon-size: 18px;
+    transition: background-color 100ms ease-out, border-color 100ms ease-out;
+}
+checkbutton > check, checkbutton > radio { margin: 0 8px 0 0; }
+checkbutton > check:dir(rtl), checkbutton > radio:dir(rtl) { margin: 0 0 0 8px; }
+check:hover { background-color: shade(@theme_base_color, 0.96); border-color: alpha(@theme_fg_color, 0.55); }
+check:active { background-color: shade(@theme_base_color, 0.91); }
+check:checked, check:indeterminate {
+    border-color: @theme_selected_bg_color;
+    background-color: @theme_selected_bg_color;
+    -gtk-icon-source: url("../ui/assets/kite-check.svg");
+}
+check:indeterminate { -gtk-icon-source: url("../ui/assets/kite-dash.svg"); }
+check:checked:hover, check:indeterminate:hover { border-color: shade(@theme_selected_bg_color, 0.92); background-color: shade(@theme_selected_bg_color, 0.92); }
+check:checked:active, check:indeterminate:active { border-color: shade(@theme_selected_bg_color, 0.84); background-color: shade(@theme_selected_bg_color, 0.84); }
+radio {
+    border-radius: 999px;
+    border-color: alpha(@theme_fg_color, 0.17);
+    background-color: alpha(@theme_fg_color, 0.17);
+}
+radio:hover { border-color: alpha(@theme_fg_color, 0.23); background-color: alpha(@theme_fg_color, 0.23); }
+radio:active { border-color: alpha(@theme_fg_color, 0.30); background-color: alpha(@theme_fg_color, 0.30); }
+radio:checked {
+    border-color: @theme_selected_bg_color;
+    background-color: @theme_selected_bg_color;
+    -gtk-icon-source: url("../ui/assets/kite-dot.svg");
+}
+radio:checked:hover { border-color: shade(@theme_selected_bg_color, 0.92); background-color: shade(@theme_selected_bg_color, 0.92); }
+radio:checked:active { border-color: shade(@theme_selected_bg_color, 0.84); background-color: shade(@theme_selected_bg_color, 0.84); }
+check:disabled { border-color: alpha(@theme_fg_color, 0.20); background-color: @theme_base_color; }
+radio:disabled { border-color: alpha(@theme_fg_color, 0.08); background-color: alpha(@theme_fg_color, 0.08); }
+check:checked:disabled, check:indeterminate:disabled, radio:checked:disabled {
+    border-color: alpha(@theme_selected_bg_color, 0.45);
+    background-color: alpha(@theme_selected_bg_color, 0.45);
+}
+
+/* Brave, Chromium and Electron apps when they use GTK 4: as in gtk-apps.css,
+ * caption buttons as tall as their tab strip (scaled down in a lower bar). */
+headerbar.header-bar windowcontrols > button, headerbar.header-bar windowcontrols > button:hover,
+headerbar.header-bar windowcontrols > button:active, headerbar.header-bar windowcontrols > button:backdrop,
+headerbar.header-bar button.titlebutton { min-height: 40px; }

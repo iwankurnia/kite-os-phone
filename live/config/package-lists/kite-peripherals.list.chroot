@@ -1,0 +1,61 @@
+# Peripherals beyond what the kernel drives by itself (owner's choice,
+# 2026-12-01). Battery first: none of these runs all the time; see
+# hooks/normal/0700-kite-peripherals.hook.chroot.
+
+# Printers and scanners, driverless (IPP Everywhere / AirPrint, eSCL / WSD):
+# cupsd starts when something prints and stops when idle; avahi finds
+# network printers and is started on request.
+cups
+cups-filters
+ipp-usb
+avahi-daemon
+system-config-printer
+sane-airscan
+simple-scan
+
+# Drivers for printers from before driverless printing (about 2013 and older,
+# and many cheap lasers): kite-system depends on them, so an updated computer
+# has them too. Only files, read when a printer is added and while it prints:
+# 30 MB installed, 10 MB to download. HP; Epson, Canon and other inkjets
+# (Gutenprint, ESC/P-R); Brother; Samsung and Xerox lasers (splix);
+# Konica Minolta, Kodak, Ricoh; PPDs from OpenPrinting.
+printer-driver-hpcups
+printer-driver-postscript-hp
+printer-driver-pxljr
+printer-driver-pnm2ppa
+printer-driver-gutenprint
+printer-driver-escpr
+printer-driver-brlaser
+printer-driver-ptouch
+printer-driver-splix
+printer-driver-foo2zjs
+printer-driver-min12xxw
+printer-driver-c2esp
+printer-driver-m2300w
+printer-driver-sag-gdi
+foomatic-db-compressed-ppds
+openprinting-ppds
+
+# Thunderbolt / USB4 docks: authorised when plugged in (boltd starts on
+# request; /usr/lib/udev/rules.d/90-kite-thunderbolt.rules)
+bolt
+
+# Firmware updates from the makers (BIOS, SSD, docks): "fwupdmgr refresh",
+# then "fwupdmgr update". Its daily check is switched off.
+fwupd
+
+# Fingerprint readers: enrol with "fprintd-enroll", then the login screen,
+# the lock screen and sudo take a finger
+fprintd
+libpam-fprintd
+
+# Cameras: tells an infrared camera (face sign-in) from an ordinary one
+v4l-utils
+
+# Face sign-in with an infrared camera: Howdy, which Debian does not have,
+# as KiteOS's own package (scripts/build-howdy.sh builds it with the ISO; it
+# comes from config/packages.chroot). The installer takes it off a computer
+# without such a camera ("kite-face trim"), with what only it needs
+# (python3-numpy; its small OpenCV is inside it). Switched on nowhere until the owner
+# ticks a place in Settings > Face Sign-in.
+kite-howdy

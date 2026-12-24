@@ -1,0 +1,67 @@
+#!/usr/bin/python3
+"""kite-shell: the KiteOS desktop shell (Wayland session).
+
+One process draws the wallpaper, the taskbar with its tray, clock, calendar
+and quick settings, the notifications, the volume and brightness pop-up and
+Start. It is started by the session (kite-autostart) and stays in memory;
+a second copy only wakes the first one and exits.
+
+  kite-shell            start the shell
+  kite-shell --help     this text
+
+Other programs talk to it through its actions:
+
+  kite-shell-action quick-settings     open or close quick settings
+  kite-shell-action calendar           open or close the calendar
+  kite-shell-action close-popups       close whatever pop-up is open
+
+Set KITE_SHELL_DEBUG=1 for a traceback when a part fails to start. A crash
+leaves the Python and native stack in ~/.cache/kite/shell-crash.log, and
+kite-shell-guard (what the session starts) starts the shell again.
+"""
+import faulthandler
+import os
+import sys
+
+LIB = "/usr/lib/kite/shell"
+_crash_file = None
+
+
+def crash_log():
+    """On a fatal signal (segmentation fault, abort) faulthandler writes
+    every thread's stack to ~/.cache/kite/shell-crash.log; the file is only
+    opened here, written to only then."""
+    global _crash_file
+    folder = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "kite")
+    try:
+        os.makedirs(folder, exist_ok=True)
+        _crash_file = open(os.path.join(folder, "shell-crash.log"), "a")
+        faulthandler.enable(file=_crash_file, all_threads=True)
+    except OSError:
+        faulthandler.enable()
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print(__doc__.strip())
+        return 0
+    crash_log()
+    # The installed modules, and the ones beside this file first when it is
+    # run from a checkout.
+    here = os.path.dirname(os.path.realpath(__file__))
+    for path in (LIB, here):
+        if path in sys.path:
+            sys.path.remove(path)
+        sys.path.insert(0, path)
+    # Its own process name, not python3: earlyoom's --avoid list, Task Manager and pgrep -x match it.
+    try:
+        from kiteshell import procname
+        procname.set_name("kite-shell")
+    except Exception:                           # noqa: BLE001 - called python3 then
+        pass
+    from kiteshell import app
+    return app.main(argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

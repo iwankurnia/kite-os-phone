@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Install KiteOS
+Comment=Install KiteOS on this computer's internal disk
+Exec=kite-install
+Icon=kiteos-install
+Categories=System;
+Terminal=false
+# The installer's Wayland app id, so the taskbar puts its window on this button
+StartupWMClass=kite-install

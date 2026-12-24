@@ -1,0 +1,13 @@
+# TEST ONLY (KITE_FLAVOUR=vmtest): the test VM never sleeps or suspends when
+# idle, so a test session is still there when the owner comes back to it.
+# logind's block inhibitor also keeps kite-powerd from sleeping it.
+[Unit]
+Description=Keep the KiteOS test VM awake
+After=systemd-logind.service
+
+[Service]
+ExecStart=/usr/bin/systemd-inhibit --what=idle:sleep:handle-lid-switch --mode=block --who="KiteOS test VM" --why="Keep the test VM awake for testing" /bin/sleep infinity
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

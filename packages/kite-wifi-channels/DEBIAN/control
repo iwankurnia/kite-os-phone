@@ -1,0 +1,15 @@
+Package: kite-wifi-channels
+Version: 1.0.1
+Section: kernel
+Priority: optional
+Architecture: amd64
+Maintainer: KiteOS builder <root@localhost>
+Depends: dkms, linux-headers-amd64, linux-source-6.12, gcc, make, patch, xz-utils, iw, kmod, mokutil
+Description: KiteOS Wi-Fi channels: choose the country an Intel Wi-Fi card follows
+ Intel Wi-Fi cards choose their channels themselves, from their firmware's
+ table for the country they work out from nearby access points; some
+ countries' tables leave most 5 GHz channels off. This builds a copy of
+ Intel's driver (iwlwifi, with iwlmvm and iwldvm) from the kernel's own
+ source with one change: the country set with kite-wifi-channels replaces
+ the card's own choice. DKMS builds it again for every kernel update.
+ Using another country's channels may not be allowed where you are.

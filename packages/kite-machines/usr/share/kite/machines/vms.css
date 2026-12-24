@@ -1,0 +1,58 @@
+/* KiteOS Machines: the virtual machines half (the Virtual machines page, a
+ * machine's detail and settings, New virtual machine, the screen window).
+ * Loaded by ui_vms.load_css() beside machines.css. Colours from the theme
+ * and kite-ui.css only (dark mode). */
+
+/* a machine's tile: its screen, its name and state, one action */
+flowbox.kite-machines-tiles, .kite-machines-vms flowbox { padding: 0; }
+.kite-machines-tile {
+    padding: 8px 8px 10px 8px;
+    border-radius: 12px;
+}
+.kite-machines-tile:hover { background-color: @kite_fill; }
+.kite-machines-tile:active { background-color: @kite_fill_hover; }
+.kite-machines-tile-name { font-weight: 600; }
+
+/* the screen itself is drawn (rounded, letter-boxed); this frames it */
+.kite-machines-thumb { border-radius: 8px; }
+
+/* state dots, as the containers' */
+.kite-machines-dot {
+    min-width: 8px;
+    min-height: 8px;
+    border-radius: 999px;
+    background-color: alpha(@theme_fg_color, 0.30);
+}
+.kite-machines-dot.running { background-color: #0f7b0f; }
+.kite-machines-dot.paused { background-color: @kite_warning_text; }
+.kite-machines-dot.saved { background-color: @kite_accent; }
+.kite-machines-dot.busy { background-color: @kite_accent; }
+.kite-machines-dot.failed { background-color: @kite_danger; }
+
+/* the detail view's facts beside the screen */
+.kite-machines-facts label { min-height: 20px; }
+
+/* a long job (copy, import, download) */
+.kite-machines-task-title { font-size: 13pt; font-weight: 600; }
+
+/* the OS picker's list in its pop-over */
+.kite-machines-os-list { background-color: transparent; }
+.kite-machines-os-list row { border-radius: 5px; }
+
+/* the screen window */
+.kite-machines-screen { background-color: #000000; }
+.kite-machines-console-state { padding: 24px; }
+.kite-machines-big-button { min-height: 40px; padding: 0 28px; font-weight: 600; }
+.kite-machines-paused-card {
+    padding: 10px 10px 10px 16px;
+    border-radius: 8px;
+    background-color: @kite_surface;
+    border: 1px solid @kite_line;
+    box-shadow: 0 6px 24px alpha(black, 0.30);
+}
+.kite-machines-console-note {
+    padding: 6px 14px;
+    border-radius: 999px;
+    color: white;
+    background-color: alpha(black, 0.72);
+}

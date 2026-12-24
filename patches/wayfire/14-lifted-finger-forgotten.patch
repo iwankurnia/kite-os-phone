@@ -1,0 +1,41 @@
+Description: A finger that has lifted is not counted for ever
+ When a finger's lift made something give its grab away (a tap on Alt+Tab's
+ card chooses a window, and the card closes), Wayfire looked the finger up to
+ tell its node where it had lifted, on a list it had just been taken off, and
+ so put it back. From then on a finger was down that no lift would ever end:
+ moves went by it instead of by the mouse, and one begun by a finger did not
+ end. Now only fingers on the list hear of a grab that changes hands, and a
+ movement alone does not put one on the list either.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-24
+
+--- a/src/core/seat/touch.cpp
++++ b/src/core/seat/touch.cpp
+@@ -186,6 +186,13 @@
+     auto new_focus = grab_node->wants_raw_input() ? grab_node : nullptr;
+     for (auto& [id, focused_node] : this->focus)
+     {
++        if (!finger_state.fingers.count(id))
++        {
++            /* Not on the screen, or being lifted at this moment: its node is hearing of the lift, and that is where the
++             * grab changes hands. Looking the finger up would put it back on the list, for ever. */
++            continue;
++        }
++
+         if (focused_node && (focused_node != new_focus) && !focused_node->wants_raw_input())
+         {
+             const auto lift_off_position = finger_state.fingers[id].current;
+@@ -262,6 +269,12 @@
+     // updating.
+     if (is_real_event)
+     {
++        if (!finger_state.fingers.count(id))
++        {
++            /* A plugin has taken its touch-down: it is not one of ours. */
++            return;
++        }
++
+         const wf::touch::gesture_event_t gesture_event = {
+             .type   = wf::touch::EVENT_TYPE_MOTION,
+             .time   = time,

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- The mobile hotspot (quick settings, Settings > Network) runs kite-hotspot
+     through pkexec to make or remove kiteap0, the second Wi-Fi interface
+     the hotspot uses while the computer stays on its own Wi-Fi network. The
+     person at the computer may do so without a password, as NetworkManager
+     lets them start a hotspot; anyone else (a remote or inactive session)
+     needs an administrator's. kite-hotspot can touch only kiteap0. -->
+<policyconfig>
+  <vendor>KiteOS</vendor>
+  <action id="org.kiteos.hotspot">
+    <description>Turn the mobile hotspot on or off</description>
+    <message>Turning the mobile hotspot on or off needs your password</message>
+    <icon_name>network-wireless-hotspot</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/kite/kite-hotspot</annotate>
+  </action>
+</policyconfig>

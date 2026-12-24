@@ -1,0 +1,12 @@
+[Unit]
+Description=KiteOS Machines: follow Battery saver
+# Enabled by Machines' Settings only while "Pause virtual machines" or "Stop
+# containers" in Battery saver is on. systemd watches the file (inotify):
+# no process of ours runs until kite-power writes a new mode.
+
+[Path]
+PathChanged=/run/kite/power
+Unit=kite-machines-power.service
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.kiteos.Phone1
+Exec=/usr/lib/kite/phone/kite-phoned
+SystemdService=kite-phoned.service

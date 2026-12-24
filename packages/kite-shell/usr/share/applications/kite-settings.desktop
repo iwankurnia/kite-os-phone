@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Comment=Network, Bluetooth, display, sound, appearance, battery, keyboard and more
+Exec=kite-settings
+Icon=preferences-system
+Categories=Settings;System;
+Keywords=settings;preferences;control;display;wifi;network;advanced network configuration;connection editor;ethernet;proxy;vpn;bluetooth;sound;keyboard;touchpad;wallpaper;battery;
+StartupNotify=true
+StartupWMClass=kite-settings
+Terminal=false

@@ -1,0 +1,107 @@
+#!/bin/sh
+# Choose the login screen background (the KiteOS login screen, kite-greeter).
+#   kite-login-theme                    show the current one and the choices
+#   sudo kite-login-theme frosted|aurora|dusk|haze|tide|ember|prism
+#                       (haze, tide, ember and prism also as NAME-dark)
+#   sudo kite-login-theme /path/to/picture.jpg     your own picture
+#   sudo kite-login-theme accent        the accent colour again, for the current one
+# The choice is one line, background=PICTURE, in /etc/kite/login.conf, which
+# the login screen reads (kitelock/loginconf.py). The login screen's accent
+# colour (its main button, the password line) comes from the background:
+# written to /var/lib/kite/login-accent.css. Your own picture is copied to
+# /var/lib/kite, because the login screen cannot read home folders. A choice
+# made for LightDM's greeter before KiteOS 2.0 is still shown (and read by the
+# login screen) until a new one is made. Settings > Users runs this through
+# pkexec.
+set -eu
+conf=${KITE_LOGIN_CONF:-/etc/kite/login.conf}
+legacy=${KITE_LEGACY_GREETER_CONF:-/etc/lightdm/lightdm-gtk-greeter.conf.d/90-kite-login-background.conf}
+store=${KITE_LOGIN_STORE:-/var/lib/kite}
+dir=/usr/share/backgrounds/kite
+
+need_root() {
+    if [ "$(id -u)" != 0 ] && [ -z "${KITE_LOGIN_CONF:-}" ]; then
+        echo "Run it with sudo: sudo kite-login-theme $1" >&2
+        exit 1
+    fi
+}
+
+chosen() {       # the background someone chose ("" for the default)
+    bg=$(sed -n 's/^[[:space:]]*background[[:space:]]*=[[:space:]]*//p' "$conf" 2>/dev/null | tail -n1 || true)
+    if [ -z "$bg" ] && [ ! -e "$conf" ]; then
+        bg=$(sed -n 's/^background=//p' "$legacy" 2>/dev/null | tail -n1 || true)
+    fi
+    echo "$bg"
+}
+
+current() {      # the background the login screen shows now
+    bg=$(chosen)
+    echo "${bg:-$dir/login-frosted.jpg}"
+}
+
+write_accent() { # write_accent PICTURE
+    mkdir -p "$store"
+    chmod 755 "$store"
+    tmp="$store/login-accent.css.kite-tmp"
+    if ! "${KITE_ACCENT:-/usr/lib/kite/desktop/kite-accent}" --css "$1" > "$tmp" 2>/dev/null || [ ! -s "$tmp" ]; then
+        printf '/* Written by kite-login-theme (Fluent blue: no colour found) */\n@define-color theme_selected_bg_color #1A73E8;\n' > "$tmp"
+    fi
+    chmod 644 "$tmp"
+    mv "$tmp" "$store/login-accent.css"
+}
+
+write_conf() {   # write_conf PICTURE
+    mkdir -p "$(dirname "$conf")"
+    tmp="$conf.kite-tmp"
+    printf '# Written by kite-login-theme (removed when kite-shell is purged)\nbackground=%s\n' "$1" > "$tmp"
+    chmod 644 "$tmp"
+    mv "$tmp" "$conf"
+    write_accent "$1"
+}
+
+case "${1:-}" in
+    "")
+        bg=$(chosen)
+        case "$bg" in
+            "") echo "login screen: frosted (default)" ;;
+            "$dir"/login-*.jpg) n=${bg#"$dir"/login-}; echo "login screen: ${n%.jpg}" ;;
+            *) echo "login screen: own picture ($bg)" ;;
+        esac
+        echo "choices: frosted (light), aurora (dark), dusk (evening), haze, tide, ember, prism (each also NAME-dark), or a picture file"
+        ;;
+    frosted|aurora|dusk|haze|haze-dark|tide|tide-dark|ember|ember-dark|prism|prism-dark)
+        need_root "$1"
+        write_conf "$dir/login-$1.jpg"
+        rm -f "$store"/login-background.*
+        echo "The login screen now uses '$1' (from the next time it appears)."
+        ;;
+    accent)
+        need_root accent
+        write_accent "$(current)"
+        ;;
+    -*)
+        echo "usage: kite-login-theme [frosted|aurora|dusk|haze|tide|ember|prism[-dark]|PICTURE|accent]" >&2
+        exit 2
+        ;;
+    */*|*.jpg|*.jpeg|*.png|*.JPG|*.JPEG|*.PNG)
+        need_root "$1"
+        [ -f "$1" ] && [ -r "$1" ] || { echo "kite-login-theme: cannot read '$1'" >&2; exit 1; }
+        # A picture, by its first bytes, not by its name
+        case "$(head -c 4 -- "$1" | od -An -tx1 | tr -d ' \n')" in
+            ffd8ff*) ext=jpg ;;
+            89504e47) ext=png ;;
+            *) echo "kite-login-theme: '$1' is not a JPEG or PNG picture" >&2; exit 1 ;;
+        esac
+        mkdir -p "$store"
+        chmod 755 "$store"
+        rm -f "$store"/login-background.*
+        cp -- "$1" "$store/login-background.$ext"
+        chmod 644 "$store/login-background.$ext"
+        write_conf "$store/login-background.$ext"
+        echo "The login screen now uses your picture (from the next time it appears)."
+        ;;
+    *)
+        echo "usage: kite-login-theme [frosted|aurora|dusk|haze|tide|ember|prism[-dark]|PICTURE|accent]" >&2
+        exit 2
+        ;;
+esac

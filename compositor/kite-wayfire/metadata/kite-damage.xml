@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-damage">
+		<_short>KiteOS copies only what changed</_short>
+		<_long>When a window changes, only the part the app reports as changed is copied to the graphics chip, not the whole window. Saves power, and keeps DBeaver and Eclipse whole: they paint outside the part they report.</_long>
+		<category>Utility</category>
+	</plugin>
+</wayfire>

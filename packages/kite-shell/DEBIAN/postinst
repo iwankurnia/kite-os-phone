@@ -1,0 +1,117 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    command -v glib-compile-schemas >/dev/null && glib-compile-schemas /usr/share/glib-2.0/schemas || true
+    # Every icon theme gets its cache (KiteOS's own, hicolor, and
+    # Adwaita, which the ISO build sets up before the cache tool is there).
+    # Without one, every GTK app scans the theme's files when it starts.
+    if command -v gtk-update-icon-cache >/dev/null; then
+        for t in /usr/share/icons/*/; do
+            [ -f "$t/index.theme" ] && gtk-update-icon-cache -q -f "$t" || true
+        done
+    fi
+    # The backlight rule applies to a screen already there (not only at boot).
+    if [ -d /run/systemd/system ]; then
+        udevadm control --reload-rules >/dev/null 2>&1 || true
+        udevadm trigger --subsystem-match=backlight --action=add >/dev/null 2>&1 || true
+        # So may kite-splash keep the text console quiet, from the next sign-out on (74-kite-splash.rules).
+        udevadm trigger --subsystem-match=graphics --action=change >/dev/null 2>&1 || true
+    fi
+    # A camera already left on manual exposure (dark in every app) gets its
+    # default mode back now, not only at the next boot (73-kite-camera.rules).
+    for node in /sys/class/video4linux/video*; do
+        [ "$(cat "$node/index" 2>/dev/null)" = 0 ] || continue
+        python3 /usr/lib/kite/shell/kiteshell/camlight.py --unstick "/dev/${node##*/}" || true
+    done
+    # A login screen background chosen for LightDM's greeter (KiteOS 1.x)
+    # becomes the KiteOS login screen's choice.
+    legacy=/etc/lightdm/lightdm-gtk-greeter.conf.d/90-kite-login-background.conf
+    if [ ! -e /etc/kite/login.conf ] && [ -f "$legacy" ]; then
+        bg=$(sed -n 's/^background=//p' "$legacy" | tail -n1)
+        if [ -n "$bg" ]; then
+            mkdir -p /etc/kite
+            printf '# Written by kite-login-theme (removed when kite-shell is purged)\nbackground=%s\n' "$bg" > /etc/kite/login.conf
+        fi
+    fi
+    # The login screen's accent colour, from its current background.
+    if [ ! -s /var/lib/kite/login-accent.css ] || [ -n "${2:-}" ]; then
+        kite-login-theme accent >/dev/null 2>&1 || true
+    fi
+    # /usr/bin/brave-browser-stable is our wrapper and always exists; look
+    # for Brave itself (its launcher, diverted by preinst, or the binary).
+    if [ -x /usr/bin/brave-browser-stable.distrib ] || [ -x /opt/brave.com/brave/brave ]; then
+        update-alternatives --set x-www-browser /usr/bin/brave-browser-stable >/dev/null 2>&1 || true
+    fi
+    # KiteOS Terminal answers x-terminal-emulator (apps that open a terminal,
+    # "-e COMMAND" included).
+    update-alternatives --install /usr/bin/x-terminal-emulator x-terminal-emulator /usr/bin/kite-terminal 40 >/dev/null 2>&1 || true
+    # The white pointer (owner, 2026-12-02) is the system's default too, so the
+    # login screen, cage and XWayland apps show it (also on an upgrade from 1.x).
+    if [ -e /usr/share/icons/DMZ-White/cursor.theme ]; then
+        update-alternatives --set x-cursor-theme /usr/share/icons/DMZ-White/cursor.theme >/dev/null 2>&1 || true
+    fi
+    # Fingerprint or face for administrator tasks, switched on before the
+    # password prompt could leave them out ("Use your password instead"):
+    # the block in polkit-1 is written again with its skip lines, for the
+    # methods already on. Nothing on: nothing changes; the password stays.
+    pk=/etc/pam.d/polkit-1
+    if [ -f "$pk" ] && grep -q '^# KiteOS sign-in (kite-signin): begin' "$pk" \
+            && ! grep -q 'kite-auth-notice skip-' "$pk" && [ -x /usr/lib/kite/kite-signin ]; then
+        /usr/lib/kite/kite-signin --refresh || \
+            echo "kite-shell: the password prompt's fingerprint/face lines were not updated; switch them off and on in Settings > Sign-in options" >&2
+    fi
+    # Face sign-in switched on before KiteOS knew that this computer's camera
+    # must be told to light up: every place ticked gets the line for it.
+    # Nothing on, another camera, or the line there already: nothing changes.
+    if [ -x /usr/lib/kite/kite-ir-light ] && [ -x /usr/lib/kite/kite-signin ] && /usr/lib/kite/kite-ir-light --needed 2>/dev/null; then
+        for f in greetd kite-lock-signin sudo sudo-i polkit-1; do
+            if grep -qs 'pam_howdy\.so' "/etc/pam.d/$f" && ! grep -qs 'kite-ir-light' "/etc/pam.d/$f"; then
+                /usr/lib/kite/kite-signin --refresh || \
+                    echo "kite-shell: face sign-in was not told to switch the camera's light on; switch it off and on in Settings > Sign-in options" >&2
+                break
+            fi
+        done
+    fi
+    # The pictures between the login page and the desktop: the login screen's
+    # user keeps them in /var/cache/kite-cover (tmpfiles.d) and, while no
+    # compositor has the screen, draws them into the console's framebuffer
+    # (kite-splash), which belongs to the group video.
+    if getent passwd _greetd >/dev/null && getent group video >/dev/null \
+            && ! id -nG _greetd | tr ' ' '\n' | grep -qx video; then
+        usermod -aG video _greetd >/dev/null 2>&1 || \
+            echo "kite-shell: the login screen's user could not be added to the group video; the screen is black for a moment when signing in" >&2
+    fi
+    if getent passwd _greetd >/dev/null; then       # tmpfiles.d makes it again at every start
+        install -d -m 0755 -o _greetd -g "$(id -gn _greetd)" /var/cache/kite-cover || true
+    fi
+    systemctl set-default graphical.target >/dev/null 2>&1 || true
+    # kite-gestures.service read the touchpad for three-finger swipes; the
+    # compositor's plug-ins do that now, and the unit is no longer shipped.
+    # A session from before the update may still need the running one (a
+    # compositor started by KiteOS 2026.12.10 or older): it is not stopped, it
+    # ends with the next restart. The reload is what keeps systemd from
+    # starting the missing program again and again should it end before that.
+    # libinput-tools stays in Depends only so that `kite-update --previous`
+    # works offline (the older kite-shell needs it); a later release can drop it.
+    rm -f /etc/systemd/system/graphical.target.wants/kite-gestures.service || true
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload >/dev/null 2>&1 || true
+    fi
+    # The login screen: greetd with the KiteOS one, once, when KiteOS 2.0
+    # arrives (a new system, or one coming from the XFCE desktop and LightDM).
+    # Later upgrades leave the choice alone. Seen from the next start.
+    if [ -z "${2:-}" ] || dpkg --compare-versions "$2" lt 2.0~; then
+        if [ -x /usr/sbin/kite-session-switch ]; then
+            /usr/sbin/kite-session-switch wayland || \
+                echo "kite-shell: the login screen was not switched to greetd; run: sudo kite-session-switch wayland" >&2
+        fi
+        # Sign-in with a finger or a face ticked for LightDM and the XFCE
+        # lock screen: ticked for the KiteOS login and lock screens too
+        # (nothing is ticked that was not before).
+        if [ -x /usr/lib/kite/kite-signin ]; then
+            /usr/lib/kite/kite-signin --migrate || \
+                echo "kite-shell: sign-in choices not carried over; tick them again in Settings > Sign-in options" >&2
+        fi
+    fi
+fi
+exit 0

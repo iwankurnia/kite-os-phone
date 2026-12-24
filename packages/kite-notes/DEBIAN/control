@@ -1,0 +1,19 @@
+Package: kite-notes
+Version: 1.1.3
+Section: editors
+Priority: optional
+Architecture: all
+Maintainer: KiteOS builder <root@localhost>
+Depends: kite-shell (>= 2.1.48), python3, python3-gi, python3-gi-cairo, python3-cairo, gir1.2-gtk-3.0,
+ gir1.2-glib-2.0, gir1.2-pango-1.0, gir1.2-poppler-0.18, git, python3-cryptography
+Description: KiteOS Notes: notebooks for the pen, a finger and the keyboard
+ Notebooks of pages in the paper size you choose (A4, A5, B5, Letter, Legal
+ or your own), lined, squared, dotted or blank. Write with a pen (pressure
+ and its eraser end), a finger or the mouse; Pen only turns a finger into a
+ way of moving the page. Highlighter, eraser, lasso to move, resize and
+ recolour, typed text boxes, pictures, shapes that straighten when the pen
+ is held still, and PDFs to write on. Exports a page, chosen pages or the
+ whole notebook as a PDF or PNG pictures. When the notes folder is a git
+ repository, every save is committed and pushed, and pages edited on two
+ computers are merged stroke by stroke. A notebook can be encrypted with a
+ password (AES-256-GCM), and still merges without it.

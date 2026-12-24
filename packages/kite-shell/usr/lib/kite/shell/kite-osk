@@ -1,0 +1,38 @@
+#!/usr/bin/python3
+"""kite-osk: the KiteOS on-screen keyboard (see kiteshell/oskview.py).
+
+Started by the shell while the Keyboard tile in quick settings is on, and
+stopped when it is switched off; it appears when a text field gets the focus
+and slides away when the focus leaves it. It ends with the shell.
+
+  kite-osk          run it
+"""
+import ctypes
+import os
+import signal
+import sys
+
+LIB = "/usr/lib/kite/shell"
+
+
+def die_with_parent():
+    """Ask the kernel for SIGTERM when the shell that started this ends."""
+    try:
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, int(signal.SIGTERM))   # PR_SET_PDEATHSIG
+    except OSError:
+        pass
+
+
+def main(argv):
+    die_with_parent()
+    here = os.path.dirname(os.path.realpath(__file__))
+    for path in (LIB, here):
+        if path in sys.path:
+            sys.path.remove(path)
+        sys.path.insert(0, path)
+    from kiteshell import oskview
+    return oskview.main(argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

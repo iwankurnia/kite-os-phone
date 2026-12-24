@@ -1,0 +1,168 @@
+/* KiteOS's controls for plain GTK 4 apps (the volume control, ...), the GTK 4
+ * twin of gtk-plain.css: kite-accent adds it to the theme copy after
+ * Fluent's rules. Apps built on libadwaita never read a GTK theme: what they
+ * get is in gtk4-apps.css. KiteOS has no GTK 4 apps of its own to leave out.
+ */
+
+/* ---- the window ---- */
+/*TITLEBAR*/
+window.background:not(.popup), .toolbar, toolbar, menubar, statusbar, notebook > header, actionbar > revealer > box {
+    background-color: @kite_plain_page;
+    background-image: none;
+}
+.toolbar { padding: 4px; border-spacing: 2px; }
+
+/* ---- buttons ---- */
+button {
+    min-height: 24px; min-width: 24px; padding: 4px 12px;
+    border: none; border-radius: 4px; box-shadow: none;
+    background-color: alpha(@theme_fg_color, 0.06);
+    background-image: linear-gradient(to bottom, @kite_plain_sheen_top, @kite_plain_sheen_bottom);
+    background-clip: border-box;
+    color: @theme_fg_color;
+    font-weight: 500;
+    outline: 0 solid transparent; outline-offset: 0;
+    transition: background-color 120ms ease-out;
+}
+button.image-button, menubutton.image-button > button { padding: 4px; }
+button.image-button.text-button { padding: 4px 12px; }
+button:hover { background-color: alpha(@theme_fg_color, 0.10); box-shadow: none; }
+button:active, button:checked, button:checked:hover { background-color: alpha(@theme_fg_color, 0.15); color: @theme_fg_color; border-color: transparent; box-shadow: none; }
+button:disabled, button:disabled:checked { background-color: alpha(@theme_fg_color, 0.04); background-image: none; color: alpha(@theme_fg_color, 0.40); }
+button:focus, button:focus:not(:focus-visible) { box-shadow: none; }
+button:focus-visible { outline: 2px solid @theme_selected_bg_color; outline-offset: 1px; }
+button.flat, .toolbar button, headerbar button:not(.suggested-action):not(.destructive-action) { background-color: transparent; background-image: none; }
+headerbar button:not(.suggested-action):not(.destructive-action) { color: inherit; }
+button.flat, .toolbar button { padding: 4px 8px; }
+button.flat.image-button, .toolbar button.image-button { padding: 4px; }
+button.flat:hover, .toolbar button:hover { background-color: alpha(@theme_fg_color, 0.08); }
+button.flat:active, button.flat:checked, .toolbar button:active, .toolbar button:checked { background-color: alpha(@theme_fg_color, 0.15); }
+headerbar button:not(.suggested-action):not(.destructive-action):hover { background-color: alpha(currentColor, 0.08); }
+headerbar button:not(.suggested-action):not(.destructive-action):active,
+headerbar button:not(.suggested-action):not(.destructive-action):checked { background-color: alpha(currentColor, 0.15); }
+headerbar button:not(.titlebutton) { padding-top: 1px; padding-bottom: 1px; }      /* 28 px: see gtk-plain.css */
+button.suggested-action, button.default:not(.flat):not(.destructive-action) {
+    background-color: @theme_selected_bg_color;
+    background-image: linear-gradient(to bottom, shade(@theme_selected_bg_color, 1.06), @theme_selected_bg_color);
+    color: @theme_selected_fg_color;
+}
+button.suggested-action:hover { background-image: linear-gradient(to bottom, @theme_selected_bg_color, shade(@theme_selected_bg_color, 0.95)); }
+button.suggested-action:active { background-image: linear-gradient(to bottom, shade(@theme_selected_bg_color, 0.94), shade(@theme_selected_bg_color, 0.90)); }
+button.destructive-action { background-color: #c42b1c; background-image: linear-gradient(to bottom, shade(#c42b1c, 1.06), #c42b1c); color: #ffffff; }
+button.suggested-action:disabled, button.destructive-action:disabled { background-color: alpha(@theme_fg_color, 0.06); background-image: none; color: alpha(@theme_fg_color, 0.40); }
+button.link, button.link:hover { background: none; color: @theme_selected_bg_color; padding: 0 4px; }
+.linked:not(.vertical) > button:not(:last-child):not(:only-child), .linked:not(.vertical) > entry:not(.combo):not(:last-child):not(:only-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.linked:not(.vertical) > button:not(:first-child):not(:only-child), .linked:not(.vertical) > entry:not(:first-child):not(:only-child) { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+
+/* ---- fields and combo boxes ---- */
+entry, spinbutton:not(.vertical), editablelabel.editing {
+    min-height: 30px; padding: 0 10px;
+    border: 1px solid alpha(@theme_fg_color, 0.12); border-radius: 4px; box-shadow: none;
+    background-color: @theme_base_color; background-clip: border-box;
+    outline: none;
+}
+entry:hover, spinbutton:not(.vertical):hover { border-color: alpha(@theme_fg_color, 0.26); box-shadow: none; }
+entry:focus-within, spinbutton:not(.vertical):focus-within, editablelabel.editing {
+    border-color: alpha(@theme_fg_color, 0.12);
+    border-bottom-color: transparent;
+    box-shadow: none;
+    background-image: linear-gradient(to top, @theme_selected_bg_color 2px, transparent 2px);
+    background-origin: border-box;
+    background-clip: border-box;
+    outline: none;
+}
+entry > text > placeholder { color: alpha(@theme_fg_color, 0.60); opacity: 1; }
+entry:disabled, spinbutton:not(.vertical):disabled { background-color: alpha(@theme_base_color, 0.5); border-color: alpha(@theme_fg_color, 0.08); }
+spinbutton:not(.vertical) { padding: 0; }
+spinbutton:not(.vertical) > text { padding-left: 10px; min-height: 28px; }
+spinbutton:not(.vertical) > button {
+    min-height: 24px; min-width: 22px; padding: 0; margin: 0;
+    border: 3px solid transparent; border-radius: 7px;
+    background-color: transparent; background-image: none; background-clip: padding-box;
+    color: alpha(@theme_fg_color, 0.70);
+}
+spinbutton:not(.vertical) > button:hover { background-color: alpha(@theme_fg_color, 0.08); }
+spinbutton:not(.vertical) > button:active { background-color: alpha(@theme_fg_color, 0.14); }
+combobox button.combo, dropdown > button { padding: 4px 8px 4px 12px; }
+combobox arrow, dropdown arrow { min-width: 14px; min-height: 14px; color: alpha(@theme_fg_color, 0.75); }
+combobox > .linked > entry.combo { border-radius: 4px; }
+/* (Fluent lays the arrow over the field's end) */
+combobox > .linked > entry.combo ~ button.combo,
+combobox > .linked > entry.combo ~ button.combo:hover {
+    padding: 3px 8px; border: none; border-radius: 3px;
+    background-color: transparent; background-image: none; box-shadow: none;
+}
+combobox > .linked > entry.combo ~ button.combo:hover { background-color: alpha(@theme_fg_color, 0.06); }
+
+/* ---- tabs ---- */
+notebook, notebook.frame { border: none; background-color: transparent; }
+notebook > stack:not(:only-child) { background-color: @theme_base_color; border: 1px solid alpha(@theme_fg_color, 0.12); }
+notebook.frame > stack:not(:only-child) { border-radius: 0 8px 8px 8px; }
+notebook > header { border: none; box-shadow: none; padding: 0; }
+notebook > header.top { margin-bottom: -1px; }
+notebook > header.bottom { margin-top: -1px; }
+notebook > header.left { margin-right: -1px; }
+notebook > header.right { margin-left: -1px; }
+notebook > header > tabs { margin: 0; }
+notebook > header > tabs > tab { min-height: 24px; padding: 3px 12px; margin: 0; border: 1px solid transparent; background-color: transparent; background-image: none; box-shadow: none; color: @theme_fg_color; }
+notebook > header.top > tabs > tab { border-bottom: none; border-radius: 8px 8px 0 0; }
+notebook > header.bottom > tabs > tab { border-top: none; border-radius: 0 0 8px 8px; }
+notebook > header.left > tabs > tab { border-right: none; border-radius: 8px 0 0 8px; }
+notebook > header.right > tabs > tab { border-left: none; border-radius: 0 8px 8px 0; }
+notebook > header > tabs > tab:hover { background-color: alpha(@theme_fg_color, 0.05); }
+notebook > header > tabs > tab:checked, notebook > header > tabs > tab:checked:hover { background-color: @theme_base_color; border-color: alpha(@theme_fg_color, 0.12); color: @theme_fg_color; }
+
+/* ---- frames, lists, headings ---- */
+frame { border: 1px solid alpha(@theme_fg_color, 0.12); border-radius: 8px; }
+frame > label { font-weight: 600; margin: 4px 2px; }
+scrolledwindow.frame { border: 1px solid alpha(@theme_fg_color, 0.12); border-radius: 4px; }
+treeview.view:selected, treeview.view:selected:focus, .view:selected, iconview:selected, gridview > child:selected,
+row:selected, row:selected:hover, popover.background listview > row:selected,
+.navigation-sidebar > row:selected, .navigation-sidebar > row:selected:hover {
+    background-color: mix(@theme_base_color, @theme_selected_bg_color, @KITE_SOFT@);
+    background-image: none;
+    color: @theme_fg_color;
+}
+treeview.view > header > button, columnview > header > button {
+    min-height: 20px; padding: 3px 8px;
+    border: none; border-image: none; border-bottom: 1px solid alpha(@theme_fg_color, 0.12); border-radius: 0;
+    background-color: @theme_base_color; background-image: none;
+    color: alpha(@theme_fg_color, 0.68);
+    font-weight: normal;
+}
+treeview.view > header > button:not(:last-child), columnview > header > button:not(:last-child) { border-right: 1px solid alpha(@theme_fg_color, 0.08); }
+
+/* ---- scroll bars, sliders, progress ---- */
+scrollbar, scrollbar.vertical, scrollbar.horizontal { background-color: transparent; border: none; box-shadow: none; padding: 0; }
+scrollbar > range > trough > slider { min-width: 6px; min-height: 6px; margin: 2px; border: none; border-radius: 999px; background-color: alpha(@theme_fg_color, 0.30); background-clip: border-box; }
+scrollbar.vertical > range > trough > slider { min-height: 32px; }
+scrollbar.horizontal > range > trough > slider { min-width: 32px; }
+scrollbar > range > trough > slider:hover { background-color: alpha(@theme_fg_color, 0.42); }
+scrollbar > range > trough > slider:active { background-color: alpha(@theme_fg_color, 0.52); }
+scale > trough { border-radius: 999px; border: none; background-color: alpha(@theme_fg_color, 0.22); }
+scale.horizontal > trough, scale.horizontal > trough > highlight { min-height: 4px; }
+scale.vertical > trough, scale.vertical > trough > highlight { min-width: 4px; }
+scale > trough > highlight { border-radius: 999px; border: none; background-color: @theme_selected_bg_color; }
+scale > trough > slider {
+    min-width: 12px; min-height: 12px; margin: -8px;
+    border: 4px solid @kite_plain_thumb; border-radius: 999px;
+    box-shadow: 0 0 0 1px alpha(@theme_fg_color, 0.16), 0 1px 2px alpha(black, 0.10);
+    background-image: none; background-color: @theme_selected_bg_color;
+}
+scale > trough > slider:hover { min-width: 14px; min-height: 14px; border-width: 3px; background-image: none; }
+scale > trough > slider:active { min-width: 16px; min-height: 16px; border-width: 2px; background-image: none; }
+scale:disabled > trough > slider, scale:disabled > trough > highlight { background-image: none; background-color: alpha(@theme_fg_color, 0.30); }
+progressbar.horizontal > trough, progressbar.horizontal > trough > progress { min-height: 6px; border-radius: 999px; border: none; }
+progressbar.vertical > trough, progressbar.vertical > trough > progress { min-width: 6px; border-radius: 999px; border: none; }
+progressbar > trough { background-color: alpha(@theme_fg_color, 0.14); }
+progressbar > trough > progress { background-color: @theme_selected_bg_color; background-image: none; }
+
+/* ---- menus ---- */
+menubar > item { min-height: 20px; padding: 4px 9px; border-radius: 4px; color: @theme_fg_color; }
+menubar > item:hover, menubar > item:selected { background-color: alpha(@theme_fg_color, 0.07); color: @theme_fg_color; }
+popover > contents { border-radius: 8px; background-color: @kite_plain_raised; border: 1px solid @kite_plain_edge; }
+popover.menu > contents { padding: 4px; }
+popover.menu modelbutton { min-height: 24px; padding: 3px 10px; border-radius: 4px; }
+popover.menu modelbutton:hover, popover.menu modelbutton:selected { background-color: alpha(@theme_fg_color, 0.08); color: @theme_fg_color; }
+popover.menu accelerator { color: alpha(@theme_fg_color, 0.62); margin-left: 24px; }
+popover.menu separator { margin: 4px 6px; background-color: alpha(@theme_fg_color, 0.12); }

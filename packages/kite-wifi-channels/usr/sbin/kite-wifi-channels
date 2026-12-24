@@ -1,0 +1,148 @@
+#!/bin/bash
+# kite-wifi-channels: which country's channel rules the Intel Wi-Fi card uses.
+#
+#   kite-wifi-channels [status]     what the card uses now, and why
+#   kite-wifi-channels status --keys  the same as key=value lines (for Settings)
+#   kite-wifi-channels set XX       use country XX's rules (two letters, e.g. US)
+#   kite-wifi-channels set off      let the card choose again (Intel's own way)
+#   kite-wifi-channels apply        load the driver again to use the setting now
+#
+# Intel cards choose their channels themselves, from a table in the card's
+# firmware for the country they work out from nearby access points. KiteOS's
+# copy of the driver (kite-iwlwifi, built by DKMS for every kernel) replaces
+# that country with the one set here. set and apply drop Wi-Fi for a few
+# seconds while the driver loads again.
+set -uo pipefail
+
+CONF=${KITE_WIFI_CONF:-/etc/modprobe.d/kite-wifi-channels.conf}
+PARAM=/sys/module/iwlmvm/parameters/kite_country
+MODULE=kite-iwlwifi
+export PATH="$PATH:/usr/sbin:/sbin"
+
+say() { printf '%s\n' "$*"; }
+warn() { printf 'kite-wifi-channels: %s\n' "$*" >&2; }
+
+chosen() {
+    sed -n 's/^options iwlmvm kite_country=\([A-Z][A-Z]\)$/\1/p' "$CONF" 2>/dev/null | tail -n1
+}
+
+need_root() {
+    [ "$(id -u)" -eq 0 ] || { warn "run it with sudo."; exit 1; }
+}
+
+write_conf() {   # $1 = XX, or empty for the card's own choice
+    local tmp
+    tmp=$(mktemp "$CONF.XXXXXX") || exit 1
+    {
+        echo "# KiteOS Wi-Fi channels (kite-wifi-channels): the country whose channel"
+        echo "# rules the Intel Wi-Fi card uses instead of the one it works out itself."
+        echo "# Change it with: sudo kite-wifi-channels set XX   (or: set off)"
+        if [ -n "$1" ]; then
+            echo "options iwlmvm kite_country=$1"
+        else
+            echo "# off: the card chooses, as without KiteOS's driver"
+        fi
+    } > "$tmp"
+    chmod 644 "$tmp"
+    mv "$tmp" "$CONF"
+}
+
+apply() {
+    need_root
+    if [ ! -d /sys/module/iwlwifi ]; then
+        say "No Intel Wi-Fi driver is loaded; nothing to apply."
+        return 0
+    fi
+    say "Loading the Wi-Fi driver again (Wi-Fi drops for a few seconds)…"
+    modprobe -r iwlmvm iwldvm iwlwifi 2>/dev/null || modprobe -r iwlmvm iwlwifi || {
+        warn "the driver is in use and could not be unloaded; restart the computer instead."
+        return 1
+    }
+    modprobe iwlwifi || { warn "loading iwlwifi failed: see 'journalctl -k'."; return 1; }
+    # the card needs a moment to read its firmware and set its rules
+    for _ in $(seq 20); do
+        [ -e "$PARAM" ] || [ -d /sys/module/iwlmvm ] && break
+        sleep 0.5
+    done
+    sleep 2
+    status
+}
+
+five_ghz() {   # the 5 GHz channels the card may use now
+    iw list 2>/dev/null | awk '
+        /Band 2:/ { b = 1; next } /Band [0-9]+:/ { b = 0 }
+        b && /MHz \[[0-9]+\]/ && !/disabled/ { gsub(/[\[\]]/, "", $4); printf "%s ", $4 }'
+}
+
+status() {
+    local want active ch sb
+    want=$(chosen)
+    say "Setting:        ${want:-off (the card chooses)}"
+    if [ ! -d /sys/module/iwlmvm ]; then
+        say "Driver:         no Intel Wi-Fi card that uses iwlmvm is in use"
+    elif [ -e "$PARAM" ]; then
+        say "Driver:         KiteOS's (kite-iwlwifi), country $(tr -d '\n' 2>/dev/null < "$PARAM" | sed 's/^$/not set/')"
+    else
+        say "Driver:         the kernel's own (Intel's channel rules); see Built below"
+    fi
+    active=$(iw reg get 2>/dev/null | awk '/^phy#/ { p = 1 } p && /^country/ { print $2; exit }' | tr -d ':')
+    [ -n "$active" ] && say "Card's rules:   $active"
+    ch=$(five_ghz)
+    [ -n "$ch" ] && say "5 GHz channels: $ch"
+    say "Built for:      $(dkms status "$MODULE" 2>/dev/null | sed -n 's/^[^,]*, \([^,]*\), .*: \(.*\)$/\1 (\2)/p' | paste -sd ' ' | sed 's/^$/no kernel yet/')"
+    if [ ! -e "/lib/modules/$(uname -r)/updates/dkms/iwlmvm.ko.xz" ] && \
+       [ ! -e "/lib/modules/$(uname -r)/updates/dkms/iwlmvm.ko" ]; then
+        say "                not built for the running kernel $(uname -r): see /var/lib/dkms/$MODULE/*/build/make.log"
+    fi
+    sb=$(mokutil --sb-state 2>/dev/null)
+    if echo "$sb" | grep -q 'SecureBoot enabled' && \
+       ! mokutil --test-key /var/lib/dkms/mok.pub 2>/dev/null | grep -q 'already enrolled'; then
+        say "Secure Boot:    on, and DKMS's key is not enrolled, so KiteOS's driver is not built."
+        say "                Enrol it: sudo mokutil --import /var/lib/dkms/mok.pub, restart,"
+        say "                choose Enroll MOK, then: sudo dkms autoinstall"
+    fi
+    [ -n "$want" ] && [ -e "$PARAM" ] && [ "$(cat "$PARAM")" != "$want" ] && \
+        say "The setting changed: 'sudo kite-wifi-channels apply' or a restart uses it."
+    return 0
+}
+
+keys() {   # status for Settings > Wi-Fi channels: one key=value a line
+    local driver=none param="" key=n/a sb=off built="" k st
+    if [ -e "$PARAM" ]; then driver=kite; param=$(tr -d '\n' < "$PARAM")
+    elif [ -d /sys/module/iwlmvm ]; then driver=stock; fi
+    if mokutil --sb-state 2>/dev/null | grep -q 'SecureBoot enabled'; then
+        sb=on
+        if mokutil --test-key /var/lib/dkms/mok.pub 2>/dev/null | grep -q 'already enrolled'; then key=yes; else key=no; fi
+    fi
+    while IFS= read -r line; do
+        k=$(echo "$line" | sed -n 's/^[^,]*, \([^,]*\), [^:]*: \(.*\)$/\1/p')
+        st=$(echo "$line" | sed -n 's/^[^,]*, \([^,]*\), [^:]*: \([a-z]*\).*$/\2/p')
+        [ -n "$k" ] && built="$built $k:$st"
+    done < <(dkms status "$MODULE" 2>/dev/null)
+    echo "setting=$(chosen)"
+    echo "driver=$driver"
+    echo "param=$param"
+    echo "rules=$(iw reg get 2>/dev/null | awk '/^phy#/ { p = 1 } p && /^country/ { print $2; exit }' | tr -d ':')"
+    echo "channels5=$(five_ghz | sed 's/ $//')"
+    echo "kernel=$(uname -r)"
+    echo "built=${built# }"
+    echo "secureboot=$sb"
+    echo "key=$key"
+}
+
+case "${1:-status}" in
+    status) if [ "${2:-}" = "--keys" ]; then keys; else status; fi ;;
+    set)
+        need_root
+        cc=$(echo "${2:-}" | tr '[:lower:]' '[:upper:]')
+        case "$cc" in
+            OFF) write_conf "" ;;
+            [A-Z][A-Z]) write_conf "$cc" ;;
+            *) warn "say a two-letter country code (e.g. US) or off."; exit 2 ;;
+        esac
+        apply
+        ;;
+    apply) apply ;;
+    -h|--help|help) sed -n '2,14s/^# \{0,1\}//p' "$0" ;;
+    *) warn "unknown command '$1' (status, set, apply)."; exit 2 ;;
+esac

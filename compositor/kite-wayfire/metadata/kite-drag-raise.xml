@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-drag-raise">
+		<_short>KiteOS raise the window under a drag</_short>
+		<_long>Hold a drag over the part of a window that shows from behind others and the window comes to the front, so the drop can land in it. The window the drag started in, the desktop and the panels are left alone. Nothing runs while nothing is dragged.</_long>
+		<category>Window Management</category>
+		<option name="delay" type="int">
+			<_short>Delay</_short>
+			<_long>How long a drag stays over a window before the window comes to the front, in milliseconds (as long as over a taskbar button).</_long>
+			<default>700</default>
+			<min>100</min>
+			<max>3000</max>
+		</option>
+	</plugin>
+</wayfire>

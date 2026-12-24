@@ -1,0 +1,6 @@
+# KiteOS: the screen's brightness file may be written by the "video" group,
+# for every kind of backlight (firmware, platform and raw, for example the
+# Fujitsu ARROWS Tab's intel_backlight), when the device appears at boot, is
+# plugged in later, or is changed. The shell sets brightness through logind
+# first; this is its fallback and what other programs use.
+SUBSYSTEM=="backlight", ACTION=="add|change", RUN+="/bin/chgrp video /sys%p/brightness", RUN+="/bin/chmod g+w /sys%p/brightness"

@@ -1,0 +1,44 @@
+/* KiteOS Sound Recorder, loaded after kite-ui.css and apps.css. Theme
+ * colours only, so light, dark and mixed modes follow by themselves; the
+ * Record button is red in all of them, as Windows' is. Corners by size:
+ * list rows 5 px, 40 px buttons 5 px, the Record button round. */
+
+.kite-recorder-side { background-color: alpha(@kite_page, 0.90); padding: 12px 8px 8px 8px; }   /* over kiteui's Mica while focused */
+.kite-side-drawer .kite-recorder-side { background-color: @kite_page; }
+.kite-recorder-side-title { margin: 0 8px 6px 8px; }
+.kite-recorder-side scrolledwindow, list.kite-recorder-list { background-color: transparent; }
+list.kite-recorder-list > row { border-radius: 5px; margin: 1px 0; padding: 0; transition: background-color 120ms ease-out; }
+list.kite-recorder-list > row:hover { background-color: @kite_fill; }
+list.kite-recorder-list > row:selected, list.kite-recorder-list > row:selected:focus {
+    background-color: @kite_accent_soft; background-image: none; box-shadow: none; color: @theme_fg_color; }
+.kite-recorder-row { padding: 8px 12px; }
+.kite-recorder-main { background-color: @kite_surface; }
+.kite-recorder-pane { padding: 24px 32px; }
+.kite-narrow .kite-recorder-pane { padding: 12px 16px; }
+.kite-narrow .kite-recorder-bar { padding: 8px 12px 12px 12px; }
+
+.kite-recorder-time, .kite-recorder-num { font-feature-settings: "tnum"; }
+.kite-recorder-time { font-size: 40pt; font-weight: 600; letter-spacing: -0.5px; }
+.kite-narrow .kite-recorder-time { font-size: 30pt; }
+.kite-recorder-time.paused { color: @kite_muted; }
+.kite-recorder-title { font-size: 16pt; font-weight: 600; }
+
+/* the bar at the foot: microphone, Record (and Pause), format */
+.kite-recorder-bar { padding: 10px 16px 14px 16px; }
+button.kite-recorder-record {
+    min-width: 60px; min-height: 60px; padding: 0; border-radius: 999px; border: none;
+    background-image: none; box-shadow: 0 1px 3px alpha(black, 0.25);
+    background-color: #c42b1c; transition: background-color 120ms ease-out;
+}
+button.kite-recorder-record:hover { background-color: #d13b2c; }
+button.kite-recorder-record:active { background-color: #a82316; }
+button.kite-recorder-record > box {
+    min-width: 22px; min-height: 22px; margin: 19px; border-radius: 999px; background-color: #ffffff;
+    transition: border-radius 150ms ease-out;
+}
+button.kite-recorder-record.recording > box { border-radius: 4px; }
+button.kite-round.kite-recorder-pause, button.kite-round.kite-recorder-play { min-width: 44px; min-height: 44px; border-radius: 5px; }
+.kite-recorder-pause image { color: @theme_fg_color; }
+button.kite-recorder-speed { min-width: 52px; }
+combobox.kite-recorder-mic { min-width: 0; }
+.kite-recorder-pause.paused image { color: #c42b1c; }       /* Resume: the record dot, red */

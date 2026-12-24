@@ -1,0 +1,60 @@
+Description: An app that is cut off with the pen on it does not end the session later
+ An app's own object for the pen can go before its window does: a lock screen
+ that the compositor ends for a protocol error, for one, when all screens go
+ while the computer is locked. wlroots then forgets the app but leaves its
+ listener for the end of the surface in place, and the surface is freed with it.
+ The next time the pen was over an app it took that listener out of a list in
+ freed memory. The session went on, and was gone some seconds later in quite
+ another place. Now Wayfire listens for the end of that surface too, and clears
+ what wlroots left there, so that a new surface at the same address is not taken
+ for the old one either.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-24
+
+--- a/src/core/seat/tablet.cpp
++++ b/src/core/seat/tablet.cpp
+@@ -93,6 +93,20 @@
+         wf::get_core_impl().seat->priv->cursor->set_cursor(&pev, false);
+     });
+     on_set_cursor.connect(&tool_v2->events.set_cursor);
++
++    /* wlroots listens for the end of the surface as well, and has heard of it by now. But when the app's own object for
++     * the tool went first (the app was cut off, for one), it leaves its listener in the list of a surface that is about
++     * to be freed, and takes it out at the next surface: a write into freed memory. */
++    on_focus_destroyed.set_callback([=] (void*)
++    {
++        on_focus_destroyed.disconnect();
++        if (!tool_v2->current_client)
++        {
++            wl_list_remove(&tool_v2->surface_destroy.link);
++            wl_list_init(&tool_v2->surface_destroy.link);
++            tool_v2->focused_surface = nullptr;
++        }
++    });
+ }
+ 
+ wf::tablet_tool_t::~tablet_tool_t()
+@@ -173,6 +187,11 @@
+     {
+         this->proximity_surface = surface;
+         wlr_tablet_v2_tablet_tool_notify_proximity_in(tool_v2, tablet_v2, next_focus);
++        if (tool_v2->focused_surface == next_focus)
++        {
++            on_focus_destroyed.disconnect();
++            on_focus_destroyed.connect(&next_focus->events.destroy);
++        }
+     }
+ 
+     if (!next_focus)
+--- a/src/core/seat/tablet.hpp
++++ b/src/core/seat/tablet.hpp
+@@ -52,6 +52,8 @@
+ 
+   private:
+     wf::wl_listener_wrapper on_destroy, on_set_cursor;
++    /** The surface that wlroots has the tool on is gone. */
++    wf::wl_listener_wrapper on_focus_destroyed;
+     wf::wl_listener_wrapper on_tool_v2_destroy;
+ 
+     wf::signal::connection_t<wf::scene::root_node_update_signal>

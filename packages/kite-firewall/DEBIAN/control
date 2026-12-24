@@ -1,0 +1,17 @@
+Package: kite-firewall
+Version: 1.0.1
+Section: net
+Priority: optional
+Architecture: all
+Maintainer: KiteOS builder <root@localhost>
+Depends: kite-shell (>= 2.1.37), nftables, network-manager, python3, python3-gi, gir1.2-gtk-3.0,
+ gir1.2-glib-2.0, pkexec
+Description: KiteOS Firewall: block connections coming in to this computer
+ Blocks connections that other computers start towards this one, unless
+ you allow them, the way Windows' firewall does. Each network is public
+ (nothing comes in) or private (devices nearby can find this computer and
+ the apps you allow on private networks can be reached). Shows what was
+ blocked lately and tells you when an app you run was blocked, with a
+ button to allow it. Nothing going out is ever blocked. Uses KiteOS's own
+ nftables table and no daemon of its own beyond a small watcher that sleeps
+ until something is blocked.

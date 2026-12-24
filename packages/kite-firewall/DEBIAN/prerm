@@ -1,0 +1,17 @@
+#!/bin/sh
+# kite-firewall removed: its rules go with it (the computer is as it was
+# before: nothing blocked), the watcher stops, and the start-up unit is
+# turned off. An upgrade leaves everything running.
+set -e
+case "$1" in
+    remove|deconfigure)
+        if [ -d /run/systemd/system ]; then
+            systemctl stop kite-firewall-watch.service >/dev/null 2>&1 || true
+            systemctl stop kite-firewall.service >/dev/null 2>&1 || true
+        fi
+        systemctl disable kite-firewall.service >/dev/null 2>&1 || true
+        /usr/sbin/nft delete table inet kite_firewall >/dev/null 2>&1 || true
+        pkill -f /usr/lib/kite/firewall/kite-firewall-notify >/dev/null 2>&1 || true
+        ;;
+esac
+exit 0

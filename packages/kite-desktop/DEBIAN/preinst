@@ -1,0 +1,26 @@
+#!/bin/sh
+set -e
+# kite-desktop 2.0 is empty: the settings files of the XFCE desktop it
+# shipped (KiteOS 1.x) are removed with it (kept as .dpkg-bak where they
+# were changed). Those that moved to kite-shell are not listed here.
+dpkg-maintscript-helper rm_conffile /etc/X11/Xsession.d/45kite-user-init 2.0~ -- "$@"
+dpkg-maintscript-helper rm_conffile /etc/X11/Xsession.d/46kite-compositor 2.0~ -- "$@"
+dpkg-maintscript-helper rm_conffile /etc/X11/xorg.conf.d/50-kite-touchpad.conf 2.0~ -- "$@"
+dpkg-maintscript-helper rm_conffile /etc/fonts/conf.d/45-kite-plain.conf 2.0~ -- "$@"
+dpkg-maintscript-helper rm_conffile /etc/kite/picom.conf 2.0~ -- "$@"
+dpkg-maintscript-helper rm_conffile /etc/lightdm/lightdm.conf.d/50-kite.conf 2.0~ -- "$@"
+dpkg-maintscript-helper rm_conffile /etc/skel/.config/autostart/nm-applet.desktop 2.0~ -- "$@"
+dpkg-maintscript-helper rm_conffile /etc/skel/.config/xfce4/helpers.rc 2.0~ -- "$@"
+dpkg-maintscript-helper rm_conffile /etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml 2.0~ -- "$@"
+dpkg-maintscript-helper rm_conffile /etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-notifyd.xml 2.0~ -- "$@"
+dpkg-maintscript-helper rm_conffile /etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-power-manager.xml 2.0~ -- "$@"
+dpkg-maintscript-helper rm_conffile /etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-screensaver.xml 2.0~ -- "$@"
+dpkg-maintscript-helper rm_conffile /etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-session.xml 2.0~ -- "$@"
+dpkg-maintscript-helper rm_conffile /etc/xdg/autostart/kite-accent.desktop 2.0~ -- "$@"
+dpkg-maintscript-helper rm_conffile /etc/xdg/autostart/kite-compositor.desktop 2.0~ -- "$@"
+dpkg-maintscript-helper rm_conffile /etc/xdg/autostart/kite-refresh.desktop 2.0~ -- "$@"
+dpkg-maintscript-helper rm_conffile /etc/xdg/autostart/kite-start.desktop 2.0~ -- "$@"
+dpkg-maintscript-helper rm_conffile /etc/xdg/autostart/kite-switcher.desktop 2.0~ -- "$@"
+dpkg-maintscript-helper rm_conffile /etc/xdg/autostart/kite-vivid.desktop 2.0~ -- "$@"
+dpkg-maintscript-helper rm_conffile /etc/xdg/autostart/kite-window-guard.desktop 2.0~ -- "$@"
+exit 0

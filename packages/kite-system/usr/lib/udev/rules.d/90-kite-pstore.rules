@@ -1,0 +1,10 @@
+# KiteOS: crash records in memory on Chromebooks whose firmware set a piece
+# aside for them (ramoops). chromeos_pstore loads by itself on such a
+# Chromebook (ACPI GOOG9999, or Google's own firmware) and describes the
+# memory as the platform device "ramoops", but the ramoops module that
+# keeps the records has no alias for it and would never load. Elsewhere the
+# device does not exist and this does nothing. Only one place keeps records
+# at a time: where the computer also starts with UEFI, efi_pstore may have
+# taken the place first, and ramoops then stays unused (records are kept
+# either way).
+ACTION=="add", SUBSYSTEM=="platform", KERNEL=="ramoops", RUN{builtin}+="kmod load ramoops"

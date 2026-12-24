@@ -1,0 +1,36 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-phone-keys">
+		<_short>KiteOS phone keys</_short>
+		<_long>In a KiteOS Phone window (an app of the paired Android phone) the Up and Down keys turn into one mouse-wheel step: the next or previous video in TikTok, Reels or Shorts, and scrolling in lists. Only Up and Down, only without Shift, Ctrl, Alt or Super, and only while a phone window has the keyboard; every other window keeps its arrow keys. The Back button on a phone window's title bar (kite-decor) sends Android's Back through it too.</_long>
+		<category>Utility</category>
+		<option name="scroll_speed" type="double">
+			<_short>Touchpad scrolling speed</_short>
+			<_long>How far two fingers on the touchpad scroll a phone window: 1 moves the page as far as the fingers (as on a Mac), 2 twice as far.</_long>
+			<default>2.5</default>
+			<min>0.1</min>
+			<max>20</max>
+		</option>
+		<option name="glide" type="double">
+			<_short>Touchpad scrolling glide</_short>
+			<_long>The share of the fingers' speed a phone window goes on scrolling at after they lift (0: no glide; the Mac's is 0.4).</_long>
+			<default>0.5</default>
+			<min>0</min>
+			<max>1</max>
+		</option>
+		<option name="glide_from" type="double">
+			<_short>Touchpad flick speed for a glide</_short>
+			<_long>How fast two fingers must move as they lift (points a second) for a phone window to go on scrolling: slower, it stops where the fingers left it.</_long>
+			<default>2200</default>
+			<min>0</min>
+			<max>10000</max>
+		</option>
+		<option name="glide_time" type="double">
+			<_short>Touchpad glide length</_short>
+			<_long>How quickly a phone window's glide after a flick dies away: the milliseconds its speed takes to fall to a third (iOS and macOS: about 500).</_long>
+			<default>500</default>
+			<min>20</min>
+			<max>3000</max>
+		</option>
+	</plugin>
+</wayfire>

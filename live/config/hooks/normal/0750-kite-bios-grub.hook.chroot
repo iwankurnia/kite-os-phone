@@ -1,0 +1,19 @@
+#!/bin/sh
+# Computers without UEFI (legacy BIOS): the installer swaps Debian's UEFI
+# boot loader package for the BIOS one there (grub-pc; it and grub-efi-amd64
+# cannot be installed together, so it cannot simply be on the package list).
+# The image carries that one small package (about 130 kB), in exactly the
+# version of the GRUB files installed here, so the swap works without the
+# internet: /usr/lib/kite/installer/bios-grub installs it, finish-install
+# removes the copy.
+set -e
+d=${KITE_BIOS_DEBS:-/usr/share/kite/bios}
+v=$(dpkg-query -W -f='${Version}' grub-pc-bin)
+[ -n "$v" ] || { echo "kite: grub-pc-bin is not installed (kite-base.list.chroot)" >&2; exit 1; }
+mkdir -p "$d"
+cd "$d"
+rm -f grub-pc_*.deb
+apt-get download "grub-pc=$v"
+set -- grub-pc_*.deb
+[ -f "$1" ] || { echo "kite: grub-pc $v was not downloaded" >&2; exit 1; }
+chmod 644 grub-pc_*.deb

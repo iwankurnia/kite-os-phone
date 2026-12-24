@@ -1,0 +1,5 @@
+#!/bin/sh
+# KiteOS Preview: kite-preview [FILE ...] (pictures and PDFs).
+# Its own process (not the shared app host): PDFs are read by Poppler, and a
+# damaged file that crashes it must not take Files or the Text Editor with it.
+exec /usr/lib/kite/apps/kite-preview "$@"

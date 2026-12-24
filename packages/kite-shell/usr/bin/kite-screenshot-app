@@ -1,0 +1,5 @@
+#!/bin/sh
+# KiteOS Screenshot (the window with choices).
+# Runs in the shared app host (kite-apphost) through kite-app; on its own as
+# root or when the host cannot start. See /usr/lib/kite/apps/kite-app.
+exec /usr/lib/kite/apps/kite-app screenshot /usr/lib/kite/apps/kite-screenshot-app "$@"

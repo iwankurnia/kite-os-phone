@@ -1,0 +1,157 @@
+#!/usr/bin/python3
+"""kite-firewall-helper: change the KiteOS firewall's settings and load its
+rules. Runs as root: from the Firewall app and its notifications through
+pkexec (polkit org.kiteos.firewall: an administrator's password, kept a few
+minutes), at start-up (kite-firewall.service) and when a network comes or
+goes (NetworkManager's dispatcher, 90-kite-firewall).
+
+    kite-firewall-helper apply                   load the rules for the networks in use
+    kite-firewall-helper enable | disable        turn the firewall on or off
+    kite-firewall-helper network UUID private|public
+                                                 a saved network's profile
+    kite-firewall-helper allow tcp|udp PORTS private|all NAME
+                                                 let connections to PORTS in (8000 or
+                                                 1714-1764); an entry for them changes
+    kite-firewall-helper remove tcp|udp PORTS    take PORTS off the allowed list
+    kite-firewall-helper option notify|discovery|ping on|off
+    kite-firewall-helper reset                   the settings as when installed
+
+Every change is saved to /etc/kite/firewall.json and the rules are loaded
+again at once. Every argument is checked before anything is written: this
+is the only way in, so it never puts text it was given into the rules.
+
+Exit status: 0 done, 1 the rules could not be loaded (the ones before stay),
+2 wrong use, 4 not run as root.
+"""
+import fcntl
+import os
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+from kitefirewall import config, network, rules  # noqa: E402
+
+NFT = os.environ.get("KITE_NFT", "/usr/sbin/nft") if config._TESTING else "/usr/sbin/nft"
+WATCH_UNIT = "kite-firewall-watch.service"
+
+
+def usage(message=None):
+    if message:
+        print("kite-firewall-helper: %s" % message, file=sys.stderr)
+    print(__doc__.split("\n\n")[1], file=sys.stderr)
+    return 2
+
+
+def need_root():
+    if os.geteuid() != 0 and not config._TESTING:
+        print("kite-firewall-helper: run as root (pkexec)", file=sys.stderr)
+        sys.exit(4)
+
+
+def lock():
+    """One change at a time (the app and a network coming up together)."""
+    os.makedirs(config.RUN_DIR, exist_ok=True)
+    fd = os.open(os.path.join(config.RUN_DIR, "lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    return fd
+
+
+def load_rules(script):
+    try:
+        res = subprocess.run([NFT, "-f", "-"], input=script, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        return str(e)
+    return None if res.returncode == 0 else (res.stderr.strip() or "nft failed")
+
+
+def watcher(conf):
+    """The blocked-connection watcher runs only while there is something to
+    watch: the firewall on. (It sleeps until the kernel logs a drop.)"""
+    if config._TESTING or not os.path.isdir("/run/systemd/system"):
+        return
+    verb = "start" if conf["enabled"] else "stop"
+    subprocess.run(["systemctl", "--no-block", verb, WATCH_UNIT],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def apply(conf):
+    """Load the rules for CONF and the networks in use; write what was
+    loaded to state.json for the app. Returns the exit status."""
+    connections = network.with_profiles(conf, network.active() or [])
+    error = load_rules(rules.build(conf, connections))
+    state = {
+        "enabled": conf["enabled"],
+        "interfaces": connections,
+        "applied": int(time.time()),
+        "error": error,
+    }
+    if error:
+        old = config.read_json(config.STATE, {}) or {}
+        state["enabled"] = old.get("enabled", False)      # what is really loaded
+        print("kite-firewall-helper: the rules could not be loaded: %s" % error, file=sys.stderr)
+    config.write_json(config.STATE, state)
+    watcher(conf)
+    return 1 if error else 0
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        return usage()
+    need_root()
+    cmd, args = argv[0], argv[1:]
+    conf = config.load()
+
+    if cmd == "apply" and not args:
+        pass
+    elif cmd in ("enable", "disable") and not args:
+        conf["enabled"] = cmd == "enable"
+    elif cmd == "network" and len(args) == 2:
+        uuid, profile = args
+        if not config.valid_uuid(uuid) or profile not in config.PROFILES:
+            return usage("network UUID private|public")
+        # kept even when public (the default): the app then knows the
+        # person has chosen, and does not ask "Do you trust ...?" again
+        conf["networks"][uuid] = profile
+    elif cmd == "allow" and len(args) == 4:
+        proto, ports, where, name = args
+        span = config.parse_ports(ports)
+        name = config.clean_name(name)
+        if proto not in config.PROTOS or span is None or where not in config.WHERE or not name:
+            return usage("allow tcp|udp PORTS private|all NAME")
+        item = config.find_allowed(conf, proto, ports)
+        if item is None:
+            if len(conf["allowed"]) >= config.ALLOWED_MAX:
+                return usage("the allowed list is full (%d)" % config.ALLOWED_MAX)
+            item = {}
+            conf["allowed"].append(item)
+        item.update(name=name, proto=proto, ports=config.ports_text(*span), where=where)
+    elif cmd == "remove" and len(args) == 2:
+        proto, ports = args
+        if proto not in config.PROTOS or config.parse_ports(ports) is None:
+            return usage("remove tcp|udp PORTS")
+        item = config.find_allowed(conf, proto, ports)
+        if item is not None:
+            conf["allowed"].remove(item)
+    elif cmd == "option" and len(args) == 2:
+        key, value = args
+        if key not in config.OPTIONS or value not in ("on", "off"):
+            return usage("option %s on|off" % "|".join(config.OPTIONS))
+        conf[key] = value == "on"
+    elif cmd == "reset" and not args:
+        conf = config.clean(None)
+    else:
+        return usage("unknown command or wrong arguments: %s" % " ".join(argv))
+
+    fd = lock()
+    try:
+        if cmd != "apply":
+            config.save(conf)
+        return apply(conf)
+    finally:
+        os.close(fd)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

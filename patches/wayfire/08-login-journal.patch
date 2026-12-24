@@ -1,0 +1,104 @@
+Description: Says in the journal how long the first picture took (KITE_COVER)
+ On top of 02-first-frame.patch. The commit that switches a screen on at the
+ start of a session takes long where the screen is set anew and is black
+ meanwhile, and no time where it only gets another picture. One line per
+ screen with the time it took, under the name that everything between the boot
+ splash and the desktop writes: journalctl -t kite-login. Nothing without
+ KITE_COVER, and nothing later.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-24
+
+--- a/src/core/first-frame.cpp
++++ b/src/core/first-frame.cpp
+@@ -7,6 +7,12 @@
+ #include <wayfire/util.hpp>
+ #include <wayfire/util/log.hpp>
+ 
++#include <sys/socket.h>
++#include <sys/un.h>
++#include <unistd.h>
++
++#include <algorithm>
++#include <cstdio>
+ #include <cstdlib>
+ #include <string>
+ 
+@@ -129,3 +135,31 @@ bool wf::attach_first_frame(wlr_output *output, wlr_output_state *state, wl_outp
+ 
+     return true;
+ }
++
++wf::first_commit_t::first_commit_t(wlr_output *output) : output(output),
++    begun((getenv("KITE_COVER") && !output->commit_seq) ? wf::get_current_time() : -1)
++{}
++
++void wf::first_commit_t::done()
++{
++    if (begun < 0)
++    {
++        return;
++    }
++
++    /* As syslog() does it, whose name for us is not to be changed for the whole program. */
++    char line[256];
++    const int length = snprintf(line, sizeof(line), "<14>kite-login: wayfire: the first picture is on %s, %dx%d, "
++                                                    "it took %d ms", output->name, output->width, output->height,
++        (int)(wf::get_current_time() - begun));
++    sockaddr_un to{};
++    to.sun_family = AF_UNIX;
++    snprintf(to.sun_path, sizeof(to.sun_path), "/dev/log");
++    const int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
++    if (fd >= 0)
++    {
++        (void)!sendto(fd, line, std::min<size_t>(length, sizeof(line) - 1), MSG_NOSIGNAL, (const sockaddr*)&to,
++            sizeof(to));
++        close(fd);
++    }
++}
+--- a/src/core/first-frame.hpp
++++ b/src/core/first-frame.hpp
+@@ -16,4 +16,19 @@ namespace wf
+  * @return Whether it did. @state is as it was otherwise.
+  */
+ bool attach_first_frame(wlr_output *output, wlr_output_state *state, wl_output_transform transform);
++
++/**
++ * Says in the journal (journalctl -t kite-login) how long the commit that switches a screen on took: long is a
++ * screen that is set anew, and black meanwhile. Only the first one of each screen, at the start of a session.
++ */
++class first_commit_t
++{
++  public:
++    first_commit_t(wlr_output *output);
++    void done();
++
++  private:
++    wlr_output *output;
++    int64_t begun;
++};
+ }
+--- a/src/core/output-layout.cpp
++++ b/src/core/output-layout.cpp
+@@ -685,8 +685,10 @@ struct output_layout_output_t
+                 (current_bit_depth == current_state.depth))
+             {
+                 /* Commit the enabling of the output */
++                first_commit_t first{handle};
+                 attach_first_frame(handle, &pending_state.pending, current_state.transform);
+                 pending_state.commit(handle);
++                first.done();
+                 return;
+             }
+         }
+@@ -706,8 +708,10 @@ struct output_layout_output_t
+             wlr_output_state_set_custom_mode(&pending_state.pending, mode.width, mode.height, mode.refresh);
+         }
+ 
++        first_commit_t first{handle};
+         attach_first_frame(handle, &pending_state.pending, current_state.transform);
+         pending_state.commit(handle);
++        first.done();
+ 
+         const bool adaptive_sync_enabled = (handle->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED);
+ 

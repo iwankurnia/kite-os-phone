@@ -1,0 +1,50 @@
+#!/bin/sh
+set -e
+case "$1" in
+    remove|purge)
+        update-alternatives --remove default.plymouth /usr/share/plymouth/themes/kite/kite.plymouth >/dev/null 2>&1 || true
+        rm -rf /usr/share/plymouth/themes/kite
+        # kite-power's boost drop-in for low-end CPUs (written at boot)
+        rm -f /etc/tlp.d/61-kite-boost.conf
+        # and its drop-in for the Balanced power mode (there while it is chosen)
+        rm -f /etc/tlp.d/62-kite-balanced.conf
+        # and its drop-in that lets a second graphics chip sleep (by detection)
+        rm -f /etc/tlp.d/63-kite-gpu.conf
+        # Ctrl+Alt+Delete on a text console back to Debian's (postinst masked
+        # it once): only our own mask, never one an administrator set.
+        if [ -e /var/lib/kite/ctrl-alt-del-masked ]; then
+            if [ "$(readlink /etc/systemd/system/ctrl-alt-del.target 2>/dev/null)" = /dev/null ]; then
+                systemctl unmask ctrl-alt-del.target >/dev/null 2>&1 || true
+            fi
+            rm -f /var/lib/kite/ctrl-alt-del-masked
+        fi
+        ;;
+esac
+# The generator (kite-timers) has gone with the package: Debian's own timer
+# times come back with the next reload instead of the next start.
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+if [ "$1" = purge ]; then
+    # kite-power's record of what each sleep cost
+    rm -f /var/lib/kite/sleep-log /var/lib/kite/sleep-pre
+    # and the chosen charge limit (the laptop keeps its last setting)
+    rm -f /var/lib/kite/charge-limit /var/lib/kite/charge-type-before
+    # and the count of waiting updates (kite-updates-count)
+    rm -f /var/lib/kite/updates.json
+    grub_dropin=/etc/default/grub.d/kite-resume.cfg
+    had_dropin=
+    [ -e "$grub_dropin" ] && had_dropin=1
+    # grub.cfg still marks each boot for the failed-boot menu (the script
+    # itself, a conffile, has gone with the purge): rebuild it too.
+    grep -q 'kite-failed-boot 1' /boot/grub/grub.cfg 2>/dev/null && had_dropin=1
+    rm -f "$grub_dropin" \
+          /etc/systemd/logind.conf.d/70-kite-hibernate.conf \
+          /etc/systemd/sleep.conf.d/70-kite-hibernate.conf
+    # The GRUB drop-in only takes effect through grub.cfg: rebuild it so the
+    # resume= parameters (and the failed-boot mark) go too.
+    if [ -n "$had_dropin" ] && command -v update-grub >/dev/null 2>&1; then
+        update-grub || true
+    fi
+fi
+exit 0

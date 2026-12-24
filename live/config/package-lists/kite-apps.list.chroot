@@ -1,0 +1,19 @@
+# Browser, office suite and code editor, from their vendors' APT repositories
+# (added by scripts/fetch-vendor-keys.sh into config/archives/).
+brave-browser
+onlyoffice-desktopeditors
+code
+# ONLYOFFICE needs it but does not depend on it ("libxcb-shape.so.0: cannot
+# open shared object file"); kite-shell depends on it too, for kite-update.
+libxcb-shape0
+# Version control (Debian)
+git
+# Formats for KiteOS Video and Music (GStreamer; kite-shell depends on the
+# base, good, ugly (WMA, ASF/WMV) and libav plug-ins). "bad" has the MPEG transport and program
+# stream demuxers (.ts, .mts, .m2ts, .mpg, .vob), AV1 (aom) and the va
+# plug-in: hardware decoding through VA-API (intel-media-va-driver and
+# mesa-va-drivers, in kite-base) for H.264, H.265, VP9, AV1 and MPEG-2.
+# Kept off kite-shell's Depends (it pulls about 160 MB, ONNX Runtime and
+# oneDNN among it) so it can be removed; the player then names what it
+# cannot read.
+gstreamer1.0-plugins-bad

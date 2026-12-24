@@ -1,0 +1,18 @@
+#!/bin/sh
+# kite-setup: KiteOS's first-start setup, from a terminal.
+#
+#   sudo kite-setup --reset   prepare the computer for a new owner: the setup
+#                             shows at the next start and the accounts it made
+#                             are removed then (asks first)
+#   kite-setup --help
+#
+# The setup itself runs by itself at the first start after installing, in
+# place of the login screen (/usr/lib/kite/setup/kite-setup).
+HELPER=/usr/lib/kite/setup/kite-setup-apply
+case ${1:-} in
+    --reset)
+        if [ "$(id -u)" -eq 0 ]; then exec "$HELPER" reset; fi
+        exec sudo "$HELPER" reset ;;
+    -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "kite-setup: say --reset (see --help)" >&2; exit 2 ;;
+esac

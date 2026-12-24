@@ -1,0 +1,1182 @@
+#!/usr/bin/python3
+"""KiteOS Video: plays video files.
+
+    kite-video [FILE]
+
+Formats: whatever GStreamer has decoders for (MP4, MKV, WebM, AVI, MOV,
+MPEG-TS, Ogg; H.264, H.265, VP8, VP9, MPEG-2/4, Theora ...), with hardware
+decoding through VA-API where the computer has it (gstreamer1.0-vaapi) and
+software decoding (gstreamer1.0-libav) otherwise.
+
+Keys: Space play or pause; Left/Right 5 s; Ctrl+Left/Right 60 s; Up/Down
+volume; M mute; F or F11 or a double-click full screen, Esc leaves it;
+Ctrl+O open; Home back to the start.
+
+Runs as its own process, not in kite-apphost: a video pipeline holds
+decoders, GL and audio, and a crash in one of them must not close Files or
+the Text Editor. Environment: KITE_VIDEO_HW=0 software decoding only;
+KITE_VIDEO_SINK=gl|cairo how the picture is drawn (default: GL when an
+Intel, AMD or NVIDIA driver has a render node, cairo otherwise).
+"""
+import os
+import signal
+import sys
+import warnings
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+
+from kiteapps import common, videodata  # noqa: E402
+
+VIDEO_CSS = os.environ.get("KITE_VIDEO_CSS", "/usr/share/kite/apps/video.css")
+SECOND = 1000000000
+HIDE_AFTER_MS = 2500                 # controls and pointer go when the pointer is still this long
+TICK_MS = 250                        # seek bar while it is on screen and playing (no timer otherwise)
+DECODER_THREADS = max(1, min(4, os.cpu_count() or 1))
+FLAGS = 1 | 2 | 4 | 16 | 512         # playbin: video, audio, text, soft volume, deinterlace (no visualisation)
+
+MPRIS_XML = """<node>
+<interface name="org.mpris.MediaPlayer2">
+  <method name="Raise"/><method name="Quit"/>
+  <property name="CanQuit" type="b" access="read"/><property name="CanRaise" type="b" access="read"/>
+  <property name="HasTrackList" type="b" access="read"/><property name="Identity" type="s" access="read"/>
+  <property name="DesktopEntry" type="s" access="read"/>
+  <property name="SupportedUriSchemes" type="as" access="read"/>
+  <property name="SupportedMimeTypes" type="as" access="read"/>
+</interface>
+<interface name="org.mpris.MediaPlayer2.Player">
+  <method name="Next"/><method name="Previous"/><method name="Pause"/><method name="PlayPause"/>
+  <method name="Stop"/><method name="Play"/>
+  <method name="Seek"><arg direction="in" name="Offset" type="x"/></method>
+  <method name="SetPosition"><arg direction="in" name="TrackId" type="o"/><arg direction="in" name="Position" type="x"/></method>
+  <method name="OpenUri"><arg direction="in" name="Uri" type="s"/></method>
+  <signal name="Seeked"><arg name="Position" type="x"/></signal>
+  <property name="PlaybackStatus" type="s" access="read"/><property name="Rate" type="d" access="readwrite"/>
+  <property name="Metadata" type="a{sv}" access="read"/><property name="Volume" type="d" access="readwrite"/>
+  <property name="Position" type="x" access="read"/><property name="MinimumRate" type="d" access="read"/>
+  <property name="MaximumRate" type="d" access="read"/><property name="CanGoNext" type="b" access="read"/>
+  <property name="CanGoPrevious" type="b" access="read"/><property name="CanPlay" type="b" access="read"/>
+  <property name="CanPause" type="b" access="read"/><property name="CanSeek" type="b" access="read"/>
+  <property name="CanControl" type="b" access="read"/>
+</interface>
+</node>"""
+MIME_TYPES = ["video/mp4", "video/x-matroska", "video/webm", "video/quicktime", "video/x-msvideo",
+              "video/mpeg", "video/mp2t", "video/ogg", "video/3gpp", "video/x-flv", "video/x-ms-wmv"]
+
+
+def main(argv):
+    if any(a in ("-h", "--help") for a in argv[1:]):
+        print(__doc__.strip())
+        return 0
+    app = make_app()
+    from gi.repository import GLib
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: (app.quit(), False)[1])
+    return app.run(argv)
+
+
+def prefer_hardware(Gst):
+    """VA-API decoders first when the computer has them (they only register
+    when a VA driver answers); none at all with KITE_VIDEO_HW=0."""
+    hw = os.environ.get("KITE_VIDEO_HW", "1") != "0"
+    registry = Gst.Registry.get()
+    for feature in registry.get_feature_list(Gst.ElementFactory):
+        name = feature.get_name()
+        if not (name.startswith("vaapi") or name.startswith("va")) or "Decoder" not in (
+                feature.get_metadata("klass") or ""):
+            continue
+        feature.set_rank(Gst.Rank.PRIMARY + 10 if hw else Gst.Rank.NONE)
+
+
+def make_app():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("Gst", "1.0")
+    gi.require_version("GstPbutils", "1.0")
+    from gi.repository import Gdk, Gio, GLib, Gst, GstPbutils, Gtk, Pango
+
+    from kiteapps import awake
+
+    Gst.init(None)
+    prefer_hardware(Gst)
+    common.use_toolkit()
+    import kiteui
+
+    kiteui.init("kite-video", extra_css=VIDEO_CSS)
+    GLib.set_application_name("Video")
+    Gtk.Window.set_default_icon_name("kite-video")
+
+    def make_sink(kind):
+        """The video sink and its GTK widget: GL (gtkglsink: the GPU scales
+        the picture) or cairo (gtksink: the processor does)."""
+        if kind == "gl":
+            gl = Gst.ElementFactory.make("gtkglsink", None)
+            binsink = Gst.ElementFactory.make("glsinkbin", None)
+            if gl is not None and binsink is not None:
+                binsink.set_property("sink", gl)
+                return binsink, gl.get_property("widget"), "gl"
+        sink = Gst.ElementFactory.make("gtksink", None)
+        return sink, sink.get_property("widget"), "cairo"
+
+    def sink_kind():
+        return "gl" if videodata.gpu_drawing() else "cairo"
+
+    def button(icon, tooltip, handler=None, suggested=False):
+        b = kiteui.round_button(icon, tooltip, suggested=suggested, flat=not suggested)
+        b.set_can_focus(False)
+        if handler:
+            b.connect("clicked", lambda *_: handler())
+        return b
+
+    class Player(kiteui.Window):
+        def __init__(self, app):
+            super().__init__(application=app, title="Video", default_size=(960, 600))
+            self.app = app
+            self.store = app.store
+            self.path = None
+            self.duration = 0.0
+            self.want_play = False
+            self.prerolled = False
+            self.pending = None            # what to do once the file is ready: {"start", "text", "play"}
+            self.ext_sub = None            # the subtitle file loaded beside the video
+            self.subs = []                 # subtitle files found beside it (and opened)
+            self.subs_on = bool(self.store.get("subtitles", True))
+            self.volume = videodata.clamp_volume(self.store.get("volume", 1.0))
+            self.missing = []
+            self.tick_id = self.hide_id = self.sub_clear_id = self.chip_id = 0
+            self.sub_end = 0
+            self.sub_px = 0
+            self.dragging = False
+            self.over_controls = False
+            self.last_xy = None
+            self.fullscreen_on = False
+            self.awake = awake.Awake()
+
+            self.overlay = Gtk.Overlay()
+            self.area = Gtk.EventBox()
+            kiteui.add_class(self.area, "kite-video-area")
+            self.area.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.BUTTON_PRESS_MASK)
+            self.area.connect("button-press-event", self._area_pressed)
+            self.overlay.add(self.area)
+            self.overlay.add_events(Gdk.EventMask.POINTER_MOTION_MASK)
+            self.overlay.connect("motion-notify-event", self._moved)
+            self.overlay.connect("size-allocate", self._sized)
+
+            self.sub_label = Gtk.Label()
+            kiteui.add_class(self.sub_label, "kite-subtitle")
+            self.sub_label.set_line_wrap(True)
+            self.sub_label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            self.sub_label.set_justify(Gtk.Justification.CENTER)
+            self.sub_label.set_halign(Gtk.Align.CENTER)
+            self.sub_label.set_valign(Gtk.Align.END)
+            self.sub_label.set_margin_start(48)
+            self.sub_label.set_margin_end(48)
+            self.sub_css = Gtk.CssProvider()
+            self.sub_label.get_style_context().add_provider(self.sub_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+            self.overlay.add_overlay(self.sub_label)
+            self.overlay.set_overlay_pass_through(self.sub_label, True)
+
+            self.revealer = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.CROSSFADE,
+                                         transition_duration=120)
+            self.revealer.set_valign(Gtk.Align.END)
+            self.revealer.set_halign(Gtk.Align.CENTER)       # width set by _sized (controls_width)
+            self.controls_w = 0
+            # The hidden card's place still takes the pointer: a move there
+            # must bring the controls back too.
+            self.revealer.add_events(Gdk.EventMask.POINTER_MOTION_MASK)
+            self.revealer.add(self._build_controls())
+            self.revealer.set_reveal_child(True)
+            self.overlay.add_overlay(self.revealer)
+
+            self.chip = Gtk.Box(spacing=8)
+            kiteui.add_class(self.chip, "kite-video-chip")
+            self.chip.set_halign(Gtk.Align.CENTER)
+            self.chip.set_valign(Gtk.Align.START)
+            self.chip_label = kiteui.label("")
+            self.chip.pack_start(self.chip_label, False, False, 0)
+            again = kiteui.pill_button("Start over", flat=True, compact=True)
+            again.connect("clicked", lambda *_: (self.seek_to(0, accurate=True), self._hide_chip()))
+            self.chip.pack_start(again, False, False, 0)
+            self.chip.show_all()
+            self.chip.set_no_show_all(True)
+            self.chip.hide()
+            self.overlay.add_overlay(self.chip)
+
+            open_button = kiteui.pill_button("Open a video…", suggested=True)
+            open_button.connect("clicked", lambda *_: self.open_dialog())
+            self.empty = kiteui.empty_state("video-x-generic-symbolic", "Open a video",
+                                            "Or drop a video file on this window.", open_button)
+            empty_page = Gtk.Box()
+            kiteui.add_class(empty_page, "kite-video-empty")
+            empty_page.pack_start(self.empty, True, True, 0)
+            self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120)
+            self.stack.add_named(empty_page, "empty")
+            self.stack.add_named(self.overlay, "video")
+            other = kiteui.pill_button("Open another video…")
+            other.connect("clicked", lambda *_: self.open_dialog())
+            self.error_page = kiteui.empty_state("dialog-warning-symbolic", "-", "-", other)
+            error_box = Gtk.Box()
+            kiteui.add_class(error_box, "kite-video-empty")
+            error_box.pack_start(self.error_page, True, True, 0)
+            self.stack.add_named(error_box, "error")
+            self.add(self.stack)
+            # The window is never narrower than the narrow control card, so
+            # every button stays on screen (the card floats over the picture
+            # and would not widen the window by itself).
+            self.set_controls_narrow(True)
+            self.overlay.set_size_request(self.revealer.get_child().get_preferred_width()[0], -1)
+            self.set_controls_narrow(False)
+
+            op = kiteui.round_button("document-open-symbolic", "Open a video (Ctrl+O)")
+            op.connect("clicked", lambda *_: self.open_dialog())
+            self.header.pack_start(op)
+
+            self._build_pipeline(sink_kind())
+
+            self.connect("key-press-event", self._key)
+            self.connect("window-state-event", self._state)
+            self.connect("delete-event", lambda *_: (self.shutdown(), False)[1])
+            self.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
+            self.drag_dest_add_uri_targets()
+            self.connect("drag-data-received", self._dropped)
+
+        # ------------------------------------------------------------ build --
+        def _build_controls(self):
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            kiteui.add_class(card, "kite-video-controls")
+            card.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+            box = Gtk.EventBox()
+            box.add(card)
+            box.connect("enter-notify-event", lambda *_: setattr(self, "over_controls", True))
+            box.connect("leave-notify-event", self._left_controls)
+
+            row = Gtk.Box(spacing=6)
+            self.elapsed = kiteui.label("0:00", "kite-video-time", xalign=1.0)
+            self.total = kiteui.label("0:00", "kite-video-time", xalign=0.0)
+            self.seek = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, 1)
+            kiteui.add_class(self.seek, "kite-video-seek")
+            self.seek.set_draw_value(False)
+            self.seek.set_can_focus(False)
+            self.seek.connect("change-value", self._seek_moved)
+            self.seek.connect("button-press-event", lambda *_: setattr(self, "dragging", True))
+            self.seek.connect("button-release-event", self._seek_released)
+            row.pack_start(self.elapsed, False, False, 0)
+            row.pack_start(self.seek, True, True, 0)
+            row.pack_start(self.total, False, False, 0)
+            card.pack_start(row, False, False, 0)
+
+            bar = Gtk.Box(spacing=2)
+            left = Gtk.Box(spacing=2)
+            self.mute_button = button("audio-volume-high-symbolic", "Mute (M)", self.toggle_mute)
+            self.vol = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, 0.05)
+            kiteui.add_class(self.vol, "kite-video-volume")
+            self.vol.set_draw_value(False)
+            self.vol.set_can_focus(False)
+            self.vol.set_value(self.volume)
+            self.vol.connect("value-changed", lambda s: self.set_volume(s.get_value(), from_slider=True))
+            left.pack_start(self.mute_button, False, False, 0)
+            left.pack_start(self.vol, False, False, 0)
+            # a narrow card: the mute button and the slider go into this one's pop-over
+            self.vol_button = self._menu_button("audio-volume-high-symbolic", "Volume", lambda _p: None)
+            self.vol_box = Gtk.Box(spacing=2)
+            for m in ("top", "bottom", "start", "end"):
+                getattr(self.vol_box, "set_margin_" + m)(4)
+            self.vol_box.show()
+            self.vol_button.get_popover().add(self.vol_box)
+            self.vol_button.get_child().show()
+            self.vol_button.set_no_show_all(True)
+            left.pack_start(self.vol_button, False, False, 0)
+            self.ctl_bar, self.ctl_left = bar, left
+            self.controls_narrow = False
+
+            centre = Gtk.Box(spacing=8)
+            centre.pack_start(button("media-seek-backward-symbolic", "Back 10 s", lambda: self.skip(-10)),
+                              False, False, 0)
+            self.play_button = button("media-playback-start-symbolic", "Play (Space)", self.toggle_play,
+                                      suggested=True)
+            centre.pack_start(self.play_button, False, False, 0)
+            centre.pack_start(button("media-seek-forward-symbolic", "Forward 30 s", lambda: self.skip(30)),
+                              False, False, 0)
+
+            right = Gtk.Box(spacing=2)
+            self.sub_button = self._menu_button("media-view-subtitles-symbolic", "Subtitles", self._fill_subs)
+            self.audio_button = self._menu_button("audio-x-generic-symbolic", "Audio track", self._fill_audio)
+            self.fs_button = button("view-fullscreen-symbolic", "Full screen (F)", self.toggle_fullscreen)
+            for b in (self.sub_button, self.audio_button, self.fs_button):
+                right.pack_start(b, False, False, 0)
+
+            bar.pack_start(left, False, False, 0)
+            bar.set_center_widget(centre)
+            centre.set_halign(Gtk.Align.CENTER)     # in the middle of what is left, on a narrow card
+            self.ctl_centre = centre
+            bar.pack_end(right, False, False, 0)
+            card.pack_start(bar, False, False, 0)
+            box.show_all()
+            return box
+
+        def set_controls_narrow(self, narrow):
+            """Fold the volume slider into the volume button's pop-over and
+            let the buttons share the line (True), or put them back."""
+            if narrow == self.controls_narrow:
+                return
+            self.controls_narrow = narrow
+            mute, vol, left, bar, centre = self.mute_button, self.vol, self.ctl_left, self.ctl_bar, self.ctl_centre
+            for w in (mute, vol):
+                w.get_parent().remove(w)
+            home = self.vol_box if narrow else left
+            home.pack_start(mute, False, False, 0)
+            home.pack_start(vol, narrow, True, 0)
+            vol.set_size_request(140 if narrow else -1, -1)   # the card's CSS width does not reach the pop-over
+            if not narrow:
+                left.reorder_child(mute, 0)
+                left.reorder_child(vol, 1)
+                self.vol_button.get_popover().popdown()
+            self.vol_button.set_visible(narrow)
+            if narrow:
+                bar.set_center_widget(None)
+                bar.pack_start(centre, True, False, 0)
+            else:
+                bar.remove(centre)
+                bar.set_center_widget(centre)
+
+        def _menu_button(self, icon, tooltip, fill):
+            b = Gtk.MenuButton()
+            b.add(kiteui.icon_image(icon))
+            kiteui.add_class(b, "kite-round", "flat")
+            b.set_valign(Gtk.Align.CENTER)
+            b.set_tooltip_text(tooltip)
+            b.set_can_focus(False)
+            pop = Gtk.Popover()
+            kiteui.add_class(pop, "kite-menu", "kite-video-menu")
+            pop.set_position(Gtk.PositionType.TOP)
+            pop.connect("show", lambda p: fill(p))
+            pop.connect("closed", lambda *_: self._poke())
+            b.set_popover(pop)
+            return b
+
+        def _build_pipeline(self, kind):
+            self.playbin = Gst.ElementFactory.make("playbin", None)
+            self.playbin.set_property("flags", FLAGS)
+            self.playbin.connect("deep-element-added", self._element_added)
+            sink, widget, self.sink_kind = make_sink(kind)
+            self.playbin.set_property("video-sink", sink)
+            for child in self.area.get_children():
+                self.area.remove(child)
+            self.area.add(widget)
+            widget.show()
+            text = Gst.ElementFactory.make("appsink", None)
+            # Any caps: picture subtitles (DVD, Blu-ray) reach this sink too
+            # and are skipped there, rather than failing to link and stopping
+            # the video.
+            text.set_property("emit-signals", True)
+            text.set_property("sync", True)
+            text.connect("new-sample", self._text_sample)
+            self.playbin.set_property("text-sink", text)
+            self.apply_volume()
+            bus = self.playbin.get_bus()
+            bus.add_signal_watch()
+            self.bus_handler = bus.connect("message", self._message)
+
+        @staticmethod
+        def _element_added(_bin, _sub, element):
+            """Software decoders: at most DECODER_THREADS threads. One per
+            core (the default) holds a frame set per thread, hundreds of MB
+            at 1080p on a many-core computer, for no gain at video speed."""
+            factory = element.get_factory()
+            if factory is not None and factory.get_name().startswith("avdec_") and                     element.find_property("max-threads") is not None:
+                element.set_property("max-threads", DECODER_THREADS)
+
+        def _drop_pipeline(self):
+            self.playbin.set_state(Gst.State.NULL)
+            bus = self.playbin.get_bus()
+            bus.disconnect(self.bus_handler)
+            bus.remove_signal_watch()
+
+        # ---------------------------------------------------------- opening --
+        def open_dialog(self):
+            dialog = Gtk.FileChooserDialog(title="Open a video", transient_for=self,
+                                           action=Gtk.FileChooserAction.OPEN)
+            dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+            kiteui.add_class(dialog.add_button("Open", Gtk.ResponseType.OK), "suggested-action")
+            flt = Gtk.FileFilter()
+            flt.set_name("Videos")
+            flt.add_mime_type("video/*")
+            for ext in videodata.VIDEO_EXTS:
+                flt.add_pattern("*" + ext)
+            dialog.add_filter(flt)
+            folder = os.path.dirname(self.path) if self.path else GLib.get_user_special_dir(
+                GLib.UserDirectory.DIRECTORY_VIDEOS)
+            if folder and os.path.isdir(folder):
+                dialog.set_current_folder(folder)
+            if dialog.run() == Gtk.ResponseType.OK:
+                path = dialog.get_filename()
+                dialog.destroy()
+                self.open_path(path)
+            else:
+                dialog.destroy()
+
+        def open_subtitle_dialog(self):
+            dialog = Gtk.FileChooserDialog(title="Open a subtitle file", transient_for=self,
+                                           action=Gtk.FileChooserAction.OPEN)
+            dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+            kiteui.add_class(dialog.add_button("Open", Gtk.ResponseType.OK), "suggested-action")
+            flt = Gtk.FileFilter()
+            flt.set_name("Subtitles")
+            for ext in videodata.SUBTITLE_EXTS:
+                flt.add_pattern("*" + ext)
+                flt.add_pattern("*" + ext.upper())
+            dialog.add_filter(flt)
+            if self.path:
+                dialog.set_current_folder(os.path.dirname(self.path))
+            if dialog.run() == Gtk.ResponseType.OK:
+                path = dialog.get_filename()
+                dialog.destroy()
+                self.use_subtitle_file(path)
+            else:
+                dialog.destroy()
+
+        def open_path(self, path, start=None, sub=None, text=None, play=True, rescan=True):
+            if self.path and self.path != path:
+                self.remember()
+            self._drop_texts()
+            self.playbin.set_state(Gst.State.NULL)
+            self._release()
+            if rescan or self.path != path:
+                self.subs = videodata.find_subtitles(path)
+                sub = sub if sub is not None else (self.subs[0] if self.subs else None)
+            self.path = path
+            self.ext_sub = sub
+            self.duration = 0.0
+            self.prerolled = False
+            self.missing = []
+            self.pending = {"start": start, "text": text, "external": bool(sub) and text is None, "play": play}
+            self.playbin.set_property("uri", Gst.filename_to_uri(path))
+            self.playbin.set_property("suburi", Gst.filename_to_uri(sub) if sub else None)
+            self.set_title(os.path.basename(path))
+            self.header.set_title(os.path.basename(path))
+            self.stack.set_visible_child_name("video")
+            self.playbin.set_state(Gst.State.PAUSED)
+            self.app.mpris.changed(Metadata=True, PlaybackStatus=True)
+
+        def _ready(self):
+            """The file is prerolled: duration, resume, tracks, then play."""
+            pending, self.pending = self.pending, None
+            self.prerolled = True
+            self._read_duration()
+            start = pending.get("start")
+            resumed = False
+            if start is None:
+                start = self.store.position(self.path, self.duration)
+                resumed = start > 0
+            if start:
+                self.seek_to(start, accurate=True)
+            if pending.get("text") is not None:
+                self.playbin.set_property("current-text", pending["text"])
+            elif pending.get("external"):
+                idx = [i for i, ext, _ in self.text_streams() if ext]
+                if idx:
+                    self.playbin.set_property("current-text", idx[0])
+            if resumed:
+                self._show_chip("Resumed at %s" % videodata.format_time(start))
+            self.update_controls()
+            self.app.mpris.changed(Metadata=True)
+            if pending.get("play", True):
+                self.play()
+            else:
+                self.pause()
+
+        def use_subtitle_file(self, sub):
+            if not self.path:
+                return
+            if sub not in self.subs:
+                self.subs.append(sub)
+            self.subs_on = True
+            if sub == self.ext_sub:
+                idx = [i for i, ext, _ in self.text_streams() if ext]
+                if idx:
+                    self._choose_text(idx[0])
+                return
+            # A new external file needs the pipeline rebuilt at this place.
+            self.open_path(self.path, start=self.position(), sub=sub, play=self.want_play, rescan=False)
+
+        # ---------------------------------------------------------- tracks --
+        def text_streams(self):
+            """[(playbin index, external?, tags)] for every subtitle stream."""
+            main = None
+            for signal_name in ("get-video-pad", "get-audio-pad"):
+                pad = self.playbin.emit(signal_name, 0)
+                peer = pad.get_peer() if pad else None
+                if peer is not None:
+                    main = peer.get_parent()
+                    break
+            out = []
+            for i in range(self.playbin.get_property("n-text")):
+                pad = self.playbin.emit("get-text-pad", i)
+                peer = pad.get_peer() if pad else None
+                ext = bool(self.ext_sub) and peer is not None and main is not None and peer.get_parent() != main
+                out.append((i, ext, self._tags(self.playbin.emit("get-text-tags", i))))
+            return out
+
+        @staticmethod
+        def _tags(taglist):
+            tags = {}
+            if taglist is None:
+                return tags
+            for key, name in (("language", "language-code"), ("title", "title"), ("codec", "audio-codec")):
+                ok, value = taglist.get_string(name)
+                if ok:
+                    tags[key] = value
+            return tags
+
+        def _radio(self, box, text, active, handler):
+            b = Gtk.ModelButton()
+            b.set_property("role", Gtk.ButtonRole.RADIO)
+            b.set_property("text", text)
+            b.set_property("active", active)
+            b.connect("clicked", lambda w: (w.get_ancestor(Gtk.Popover).popdown(), handler()))
+            box.pack_start(b, False, False, 0)
+
+        def _menu_box(self, pop):
+            old = pop.get_child()
+            if old:
+                pop.remove(old)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            box.set_border_width(6)
+            pop.add(box)
+            return box
+
+        def _fill_subs(self, pop):
+            box = self._menu_box(pop)
+            streams = self.text_streams() if self.prerolled else []
+            current = self.playbin.get_property("current-text")
+            self._radio(box, "Off", not self.subs_on or not streams, lambda: self.set_subtitles(None))
+            n = 0
+            for idx, ext, tags in streams:
+                if ext:
+                    continue
+                n += 1
+                self._radio(box, videodata.track_label("subtitle", n, tags), self.subs_on and idx == current,
+                            lambda i=idx: self.set_subtitles(i))
+            ext_idx = [idx for idx, ext, _ in streams if ext]
+            for sub in self.subs:
+                on = self.subs_on and sub == self.ext_sub and bool(ext_idx) and ext_idx[0] == current
+                self._radio(box, videodata.subtitle_label(self.path, sub), on,
+                            lambda s=sub: self.use_subtitle_file(s))
+            box.pack_start(Gtk.Separator(margin_top=4, margin_bottom=4), False, False, 0)
+            more = Gtk.ModelButton(text="Open a subtitle file…")
+            more.connect("clicked", lambda *_: (pop.popdown(), GLib.idle_add(
+                lambda: (self.open_subtitle_dialog(), False)[1])))
+            box.pack_start(more, False, False, 0)
+            box.show_all()
+
+        def _fill_audio(self, pop):
+            box = self._menu_box(pop)
+            n = self.playbin.get_property("n-audio") if self.prerolled else 0
+            current = self.playbin.get_property("current-audio")
+            if not n:
+                box.pack_start(kiteui.label("No sound in this video", "kite-muted"), False, False, 6)
+            for i in range(n):
+                tags = self._tags(self.playbin.emit("get-audio-tags", i))
+                self._radio(box, videodata.track_label("audio", i + 1, tags), i == current,
+                            lambda i=i: self.playbin.set_property("current-audio", i))
+            box.show_all()
+
+        def set_subtitles(self, idx):
+            if idx is None:
+                self.subs_on = False
+                self._drop_texts()
+            else:
+                self.subs_on = True
+                self._choose_text(idx)
+            self.store.set("subtitles", self.subs_on)
+
+        def _choose_text(self, idx):
+            """Another subtitle track: a seek to where we are, so its line
+            for this moment shows now rather than at its next line."""
+            self._drop_texts()
+            if idx != self.playbin.get_property("current-text"):
+                self.playbin.set_property("current-text", idx)
+                self.seek_to(self.position(), accurate=True, quiet=True)
+
+        # ------------------------------------------------------- subtitles --
+        def _text_sample(self, sink):
+            """Streaming thread: hand the text over to the main loop."""
+            sample = sink.emit("pull-sample")
+            if sample is None:
+                return Gst.FlowReturn.OK
+            caps = sample.get_caps()
+            if caps is None or not caps.get_structure(0).get_name().startswith("text/"):
+                return Gst.FlowReturn.OK
+            buf = sample.get_buffer()
+            ok, info = buf.map(Gst.MapFlags.READ)
+            if not ok:
+                return Gst.FlowReturn.OK
+            try:
+                text = bytes(info.data).decode("utf-8", "replace").strip("\x00").strip()
+            finally:
+                buf.unmap(info)
+            segment = sample.get_segment()
+            start = segment.to_stream_time(Gst.Format.TIME, buf.pts) if buf.pts != Gst.CLOCK_TIME_NONE else -1
+            dur = buf.duration if 0 < buf.duration < 600 * SECOND else 4 * SECOND
+            # A line outside the segment (after a seek) has no stream time:
+            # it is shown from now.
+            GLib.idle_add(self._show_text, text, start + dur if 0 <= start < 2 ** 62 else -dur)
+            return Gst.FlowReturn.OK
+
+        def _show_text(self, text, end):
+            if not self.subs_on or not text:
+                return False
+            try:
+                Pango.parse_markup(text, -1, "\0")
+                self.sub_label.set_markup(text)
+            except GLib.Error:
+                self.sub_label.set_text(text)
+            self.sub_label.show()
+            self.sub_end = end if end >= 0 else self.position(ns=True) - end
+            self._arm_text_clear()
+            return False
+
+        def _arm_text_clear(self):
+            if self.sub_clear_id:
+                GLib.source_remove(self.sub_clear_id)
+                self.sub_clear_id = 0
+            if not self.sub_label.get_visible() or not self.want_play:
+                return
+            left = min((self.sub_end - self.position(ns=True)) / 1e6, 600000)
+            if left <= 0:
+                self._drop_texts()
+            else:
+                self.sub_clear_id = GLib.timeout_add(int(left) + 1, self._text_due)
+
+        def _text_due(self):
+            self.sub_clear_id = 0
+            self._drop_texts()
+            return False
+
+        def _drop_texts(self):
+            if self.sub_clear_id:
+                GLib.source_remove(self.sub_clear_id)
+                self.sub_clear_id = 0
+            self.sub_label.hide()
+            self.sub_label.set_text("")
+
+        def _sized(self, _w, alloc):
+            px = max(16, min(52, alloc.height // 17))
+            if px != self.sub_px:
+                self.sub_px = px
+                self.sub_css.load_from_data(("label { font-size: %dpx; }" % px).encode())
+            width = videodata.controls_width(alloc.width)
+            if width != self.controls_w:
+                self.controls_w = width
+                GLib.idle_add(lambda: (self.revealer.set_size_request(self.controls_w, -1),
+                                       self.set_controls_narrow(videodata.controls_narrow(self.controls_w)),
+                                       False)[2])
+            self._place_texts()
+
+        def _place_texts(self):
+            lift = 24
+            if self.revealer.get_reveal_child():
+                lift += self.revealer.get_allocated_height()
+            if self.sub_label.get_margin_bottom() != lift:
+                self.sub_label.set_margin_bottom(lift)
+
+        # --------------------------------------------------------- playing --
+        def position(self, ns=False):
+            ok, pos = self.playbin.query_position(Gst.Format.TIME)
+            pos = pos if ok and pos >= 0 else 0
+            return pos if ns else pos / SECOND
+
+        def _read_duration(self):
+            ok, dur = self.playbin.query_duration(Gst.Format.TIME)
+            if ok and dur > 0:
+                self.duration = dur / SECOND
+                self.seek.set_range(0, max(1.0, self.duration))
+                self.total.set_text(videodata.format_time(self.duration))
+
+        def has_video(self):
+            return self.playbin.get_property("n-video") > 0
+
+        def play(self):
+            if not self.path:
+                return
+            self.want_play = True
+            self.playbin.set_state(Gst.State.PLAYING)
+            if self.has_video():
+                self.awake.hold(self.get_window())
+            self._update_play()
+            self._poke()
+            self._arm_text_clear()
+
+        def pause(self):
+            self.want_play = False
+            if self.path:
+                self.playbin.set_state(Gst.State.PAUSED)
+            self._release()
+            self._update_play()
+            self._show_controls()
+            self._arm_text_clear()
+            self.remember(save=True)
+
+        def toggle_play(self):
+            if not self.path:
+                self.open_dialog()
+            elif self.want_play:
+                self.pause()
+            else:
+                self.play()
+
+        def _release(self):
+            self.awake.release()
+
+        def seek_to(self, seconds, accurate=False, quiet=False):
+            if not self.path:
+                return
+            flags = Gst.SeekFlags.FLUSH | (Gst.SeekFlags.ACCURATE if accurate else
+                                           Gst.SeekFlags.KEY_UNIT | Gst.SeekFlags.SNAP_NEAREST)
+            self._drop_texts()
+            self.playbin.seek_simple(Gst.Format.TIME, flags, int(max(0, seconds) * SECOND))
+            self._update_time(seconds)
+            if not quiet:
+                self.app.mpris.seeked(int(seconds * 1000000))
+
+        def skip(self, delta):
+            self.seek_to(videodata.seek_target(self.position(), delta, self.duration), accurate=True)
+            self._poke()
+
+        def apply_volume(self):
+            self.playbin.set_property("volume", self.volume ** 3)      # cubic: even steps to the ear
+            muted = bool(self.store.get("muted", False))
+            self.playbin.set_property("mute", muted)
+            v = self.volume
+            icon = ("audio-volume-muted-symbolic" if muted or v <= 0 else
+                    "audio-volume-low-symbolic" if v < 0.34 else
+                    "audio-volume-medium-symbolic" if v < 0.67 else "audio-volume-high-symbolic")
+            self.mute_button.get_child().set_from_icon_name(icon, Gtk.IconSize.BUTTON)
+            self.vol_button.get_child().set_from_icon_name(icon, Gtk.IconSize.BUTTON)
+            self.mute_button.set_tooltip_text("Unmute (M)" if muted else "Mute (M)")
+
+        def set_volume(self, v, from_slider=False):
+            self.volume = videodata.clamp_volume(v)
+            self.store.set("volume", round(self.volume, 2))
+            if self.store.get("muted") and self.volume > 0 and not from_slider:
+                self.store.set("muted", False)
+            if not from_slider:
+                self.vol.set_value(self.volume)
+            self.apply_volume()
+            self.app.mpris.changed(Volume=True)
+
+        def toggle_mute(self):
+            self.store.set("muted", not self.store.get("muted", False))
+            self.apply_volume()
+
+        def remember(self, save=False):
+            if self.path and self.prerolled:
+                if self.store.remember(self.path, self.position(), self.duration) and save:
+                    self.store.save()
+
+        def shutdown(self):
+            self.remember()
+            self.store.set("subtitles", self.subs_on)
+            self.store.save()
+            self._release()
+            self._stop_tick()
+            self.playbin.set_state(Gst.State.NULL)
+
+        # -------------------------------------------------------- messages --
+        def _message(self, _bus, msg):
+            t = msg.type
+            if t == Gst.MessageType.ASYNC_DONE and self.pending is not None:
+                self._ready()
+            elif t == Gst.MessageType.DURATION_CHANGED:
+                self._read_duration()
+            elif t == Gst.MessageType.EOS:
+                self.want_play = False
+                self.playbin.set_state(Gst.State.PAUSED)
+                self._release()
+                self.store.remember(self.path, self.duration, self.duration)
+                self.store.save()
+                self.seek_to(0, accurate=True)
+                self._update_play()
+                self._show_controls()
+            elif t == Gst.MessageType.ELEMENT and GstPbutils.is_missing_plugin_message(msg):
+                desc = GstPbutils.missing_plugin_message_get_description(msg)
+                if desc and desc not in self.missing:
+                    self.missing.append(desc)
+            elif t == Gst.MessageType.STATE_CHANGED and msg.src == self.playbin:
+                self.app.mpris.changed(PlaybackStatus=True)
+            elif t == Gst.MessageType.ERROR:
+                err, debug = msg.parse_error()
+                print("kite-video: %s (%s)" % (err.message, debug), file=sys.stderr)
+                if self.sink_kind == "gl" and self._from_video_sink(msg.src):
+                    # GL could not draw here: the processor draws instead.
+                    path, at = self.path, self.position()
+                    self._drop_pipeline()
+                    self._build_pipeline("cairo")
+                    if path:
+                        self.open_path(path, start=at, sub=self.ext_sub, play=self.want_play, rescan=False)
+                    return
+                self._failed(err.message)
+
+        def _from_video_sink(self, src):
+            sink = self.playbin.get_property("video-sink")
+            while src is not None:
+                if src == sink:
+                    return True
+                src = src.get_parent()
+            return False
+
+        def _failed(self, message):
+            """Say why on the window itself (no dialog: the next file can be
+            opened straight away)."""
+            self.playbin.set_state(Gst.State.NULL)
+            self.want_play = False
+            self.pending = None
+            self._release()
+            self._update_play()
+            name = os.path.basename(self.path or "") or "The video"
+            if self.missing:
+                what = " and ".join(m.replace(" decoder", "").replace(" demuxer", "") for m in self.missing)
+                text = "KiteOS cannot read this file's %s." % what
+            else:
+                text = message.rstrip(".") + "."
+            kids = self.error_page.get_children()
+            kids[1].set_text("%s cannot be played" % name)
+            kids[2].set_text(text)
+            self.stack.set_visible_child_name("error")
+            self.app.mpris.changed(Metadata=True, PlaybackStatus=True)
+
+        # ------------------------------------------------------------- UI --
+        def update_controls(self):
+            self._update_play()
+            self._update_time(self.position())
+
+        def _update_play(self):
+            icon = "media-playback-pause-symbolic" if self.want_play else "media-playback-start-symbolic"
+            self.play_button.get_child().set_from_icon_name(icon, Gtk.IconSize.BUTTON)
+            self.play_button.set_tooltip_text("Pause (Space)" if self.want_play else "Play (Space)")
+            self.app.mpris.changed(PlaybackStatus=True)
+            self._sync_tick()
+
+        def _update_time(self, pos):
+            if not self.dragging:
+                self.seek.set_value(pos)
+            self.elapsed.set_text(videodata.format_time(pos))
+
+        def _sync_tick(self):
+            want = self.want_play and self.revealer.get_reveal_child() and self.get_mapped()
+            if want and not self.tick_id:
+                self.tick_id = GLib.timeout_add(TICK_MS, self._tick)
+            elif not want:
+                self._stop_tick()
+
+        def _stop_tick(self):
+            if self.tick_id:
+                GLib.source_remove(self.tick_id)
+                self.tick_id = 0
+
+        def _tick(self):
+            if not self.duration:
+                self._read_duration()
+            self._update_time(self.position())
+            return True
+
+        def _seek_moved(self, _scale, _scroll, value):
+            self.seek_to(value, accurate=False)
+            return False
+
+        def _seek_released(self, scale, _event):
+            self.dragging = False
+            self.seek_to(scale.get_value(), accurate=True)
+            return False
+
+        def _moved(self, _w, event):
+            xy = (int(event.x_root), int(event.y_root))
+            if xy == self.last_xy:
+                return False
+            self.last_xy = xy
+            self._poke()
+            return False
+
+        def _left_controls(self, _w, event):
+            if event.detail != Gdk.NotifyType.INFERIOR:
+                self.over_controls = False
+                self._poke()
+
+        def _poke(self):
+            """The pointer moved: controls and pointer back, gone again after
+            HIDE_AFTER_MS of stillness while the video plays (one timer)."""
+            self._show_controls()
+            if self.hide_id:
+                GLib.source_remove(self.hide_id)
+                self.hide_id = 0
+            if self.want_play and self.path:
+                self.hide_id = GLib.timeout_add(HIDE_AFTER_MS, self._hide_controls)
+
+        def _show_controls(self):
+            if not self.revealer.get_reveal_child():
+                self.revealer.set_reveal_child(True)
+                self._set_cursor(True)
+                GLib.idle_add(lambda: (self._place_texts(), False)[1])
+            self._sync_tick()
+
+        def _hide_controls(self):
+            self.hide_id = 0
+            menus_open = any(b.get_popover().get_visible()
+                             for b in (self.sub_button, self.audio_button, self.vol_button))
+            if not self.want_play or self.over_controls or menus_open:
+                return False
+            self.revealer.set_reveal_child(False)
+            self._set_cursor(False)
+            self._place_texts()
+            self._sync_tick()
+            return False
+
+        def _set_cursor(self, visible):
+            win = self.get_window()                  # the whole window: also over the card's empty place
+            if win is not None:
+                win.set_cursor(None if visible else Gdk.Cursor.new_from_name(win.get_display(), "none"))
+
+        def _show_chip(self, text):
+            self.chip_label.set_text(text)
+            self.chip.show()
+            if self.chip_id:
+                GLib.source_remove(self.chip_id)
+            self.chip_id = GLib.timeout_add(6000, self._hide_chip)
+
+        def _hide_chip(self):
+            if self.chip_id:
+                GLib.source_remove(self.chip_id)
+            self.chip_id = 0
+            self.chip.hide()
+            return False
+
+        def _area_pressed(self, _w, event):
+            if event.type == Gdk.EventType._2BUTTON_PRESS and event.button == 1:
+                self.toggle_fullscreen()
+                return True
+            if event.type == Gdk.EventType.BUTTON_PRESS and event.button == 1:
+                self._poke()
+            return False
+
+        def toggle_fullscreen(self):
+            if self.fullscreen_on:
+                self.unfullscreen()
+            else:
+                self.fullscreen()
+
+        def _state(self, _w, event):
+            on = bool(event.new_window_state & Gdk.WindowState.FULLSCREEN)
+            if on != self.fullscreen_on:
+                self.fullscreen_on = on
+                self.fs_button.get_child().set_from_icon_name(
+                    "view-restore-symbolic" if on else "view-fullscreen-symbolic", Gtk.IconSize.BUTTON)
+                self.fs_button.set_tooltip_text("Leave full screen (Esc)" if on else "Full screen (F)")
+                self._poke()
+            return False
+
+        def _key(self, _w, event):
+            key = Gdk.keyval_to_lower(event.keyval)
+            if key != Gdk.KEY_Escape:
+                self._poke()                         # a key brings the controls back, as a move does
+            ctrl = bool(event.state & Gdk.ModifierType.CONTROL_MASK)
+            if ctrl and key == Gdk.KEY_o:
+                self.open_dialog()
+            elif key in (Gdk.KEY_space, Gdk.KEY_k, Gdk.KEY_AudioPlay, Gdk.KEY_AudioPause):
+                self.toggle_play()
+            elif key in (Gdk.KEY_Left, Gdk.KEY_Right):
+                self.skip((60 if ctrl else 5) * (-1 if key == Gdk.KEY_Left else 1))
+            elif key == Gdk.KEY_Home:
+                self.seek_to(0, accurate=True)
+            elif key in (Gdk.KEY_Up, Gdk.KEY_Down):
+                self.set_volume(self.volume + (0.05 if key == Gdk.KEY_Up else -0.05))
+                self._poke()
+            elif key == Gdk.KEY_m:
+                self.toggle_mute()
+                self._poke()
+            elif key in (Gdk.KEY_f, Gdk.KEY_F11):
+                self.toggle_fullscreen()
+            elif key == Gdk.KEY_Escape and self.fullscreen_on:
+                self.unfullscreen()
+            else:
+                return False
+            return True
+
+        def _dropped(self, _w, ctx, _x, _y, data, _info, time):
+            paths = [Gio.File.new_for_uri(u).get_path() for u in data.get_uris() or []]
+            paths = [p for p in paths if p]
+            Gtk.drag_finish(ctx, bool(paths), False, time)
+            for p in paths:
+                if videodata.is_subtitle(p) and self.path:
+                    self.use_subtitle_file(p)
+                else:
+                    self.open_path(p)
+                    break
+
+    class Mpris:
+        """org.mpris.MediaPlayer2.kitevideo on the session bus, so the shell's
+        now-playing card shows the video and its buttons work. Answers calls
+        and sends PropertiesChanged when something changes; never polls."""
+        PATH = "/org/mpris/MediaPlayer2"
+
+        def __init__(self, app):
+            self.app = app
+            self.conn = None
+            self.ids = []
+            self.last = {}
+
+        def start(self, conn):
+            self.conn = conn
+            info = Gio.DBusNodeInfo.new_for_xml(MPRIS_XML)
+            for iface in info.interfaces:
+                self.ids.append(conn.register_object(self.PATH, iface, self._call, self._get, self._set))
+            self.owner = Gio.bus_own_name_on_connection(conn, videodata.MPRIS_NAME,
+                                                        Gio.BusNameOwnerFlags.NONE, None, None)
+
+        def stop(self):
+            if self.conn is None:
+                return
+            for i in self.ids:
+                self.conn.unregister_object(i)
+            Gio.bus_unown_name(self.owner)
+            self.conn = None
+
+        def win(self):
+            return self.app.player
+
+        def status(self):
+            w = self.win()
+            if not w or not w.path:
+                return "Stopped"
+            return "Playing" if w.want_play else "Paused"
+
+        def value(self, name):
+            w = self.win()
+            if name == "PlaybackStatus":
+                return GLib.Variant("s", self.status())
+            if name == "Metadata":
+                meta = videodata.mpris_metadata(w.path if w else None, w.duration if w else None)
+                out = {}
+                for k, v in meta.items():
+                    out[k] = GLib.Variant("o" if k == "mpris:trackid" else "x" if k == "mpris:length" else "s", v)
+                return GLib.Variant("a{sv}", out)
+            if name == "Volume":
+                return GLib.Variant("d", w.volume if w else 1.0)
+            if name == "Position":
+                return GLib.Variant("x", int(w.position() * 1000000) if w and w.path else 0)
+            fixed = {"CanQuit": True, "CanRaise": True, "HasTrackList": False, "CanGoNext": False,
+                     "CanGoPrevious": False, "CanControl": True}
+            if name in fixed:
+                return GLib.Variant("b", fixed[name])
+            if name in ("CanPlay", "CanPause", "CanSeek"):
+                return GLib.Variant("b", bool(w and w.path))
+            if name in ("Rate", "MinimumRate", "MaximumRate"):
+                return GLib.Variant("d", 1.0)
+            if name == "Identity":
+                return GLib.Variant("s", videodata.MPRIS_IDENTITY)
+            if name == "DesktopEntry":
+                return GLib.Variant("s", videodata.DESKTOP_ID)
+            if name == "SupportedUriSchemes":
+                return GLib.Variant("as", ["file"])
+            if name == "SupportedMimeTypes":
+                return GLib.Variant("as", MIME_TYPES)
+            return None
+
+        def _get(self, _conn, _sender, _path, _iface, name):
+            return self.value(name)
+
+        def _set(self, _conn, _sender, _path, _iface, name, value):
+            w = self.win()
+            if name == "Volume" and w:
+                w.set_volume(value.unpack())
+                return True
+            return name == "Rate"
+
+        def _call(self, _conn, _sender, _path, _iface, method, params, invocation):
+            w = self.win()
+            args = params.unpack()
+            if method == "Raise" and w:
+                w.present()
+            elif method == "Quit":
+                self.app.quit()
+            elif w and method in ("PlayPause", "Play", "Pause", "Stop"):
+                if method == "PlayPause":
+                    w.toggle_play()
+                elif method == "Play":
+                    w.play()
+                else:
+                    w.pause()
+            elif w and method == "Seek":
+                w.skip(args[0] / 1000000)
+            elif w and method == "SetPosition":
+                w.seek_to(args[1] / 1000000, accurate=True)
+            elif w and method == "OpenUri":
+                path = Gio.File.new_for_uri(args[0]).get_path()
+                if path:
+                    w.open_path(path)
+            invocation.return_value(None)
+
+        def changed(self, **names):
+            if self.conn is None:
+                return
+            props = {}
+            for name in names:
+                v = self.value(name)
+                key = (name, v.print_(False))
+                if self.last.get(name) != key[1]:
+                    self.last[name] = key[1]
+                    props[name] = v
+            if "Metadata" in names or "PlaybackStatus" in names:
+                for extra in ("CanPlay", "CanPause", "CanSeek"):
+                    props[extra] = self.value(extra)
+            if props:
+                self.conn.emit_signal(None, self.PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                                      GLib.Variant("(sa{sv}as)", ("org.mpris.MediaPlayer2.Player", props, [])))
+
+        def seeked(self, us):
+            if self.conn is not None:
+                self.conn.emit_signal(None, self.PATH, "org.mpris.MediaPlayer2.Player", "Seeked",
+                                      GLib.Variant("(x)", (us,)))
+
+    class App(kiteui.Application):
+        def __init__(self):
+            super().__init__(application_id=videodata.APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+            self.player = None
+            self.store = videodata.Resume()
+            self.mpris = Mpris(self)
+
+        def do_startup(self):
+            Gtk.Application.do_startup(self)
+            conn = self.get_dbus_connection()
+            if conn is not None:
+                try:
+                    self.mpris.start(conn)
+                except GLib.Error as e:
+                    print("kite-video: MPRIS: %s" % e.message, file=sys.stderr)
+
+        def do_shutdown(self):
+            if self.player is not None:
+                self.player.shutdown()
+            self.mpris.stop()
+            Gtk.Application.do_shutdown(self)
+
+        def do_command_line(self, cl):
+            win = self.player
+            if win is None:
+                win = self.player = Player(self)
+                win.connect("destroy", lambda *_: setattr(self, "player", None))
+                win.show_all()
+                win.stack.set_visible_child_name("empty")
+            win.present()
+            args = [a for a in cl.get_arguments()[1:] if not a.startswith("-")]
+            for a in args[:1]:
+                path = cl.create_file_for_arg(a).get_path()
+                if path:
+                    win.open_path(path)
+            return 0
+
+    return App()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

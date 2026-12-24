@@ -1,0 +1,64 @@
+# What KiteOS's backup (Settings > Backup, kite-backup) leaves out of the home
+# folder: caches, the Trash and other things that are made again or
+# downloaded again. rsync exclude patterns: a leading / is the home folder,
+# a trailing / means a folder, ** reaches into any folder below.
+# Your own additions go in ~/.config/kite/backup-exclude (the same format).
+
+# Caches and the Trash
+/.cache/
+/.thumbnails/
+/.local/share/Trash/
+/.local/share/recently-used.xbel.*
+
+# Brave, Chromium, Chrome and Electron apps (VS Code, Claude, chat apps):
+# the caches they keep beside their settings
+/.config/**/Cache/
+/.config/**/Code Cache/
+/.config/**/GPUCache/
+/.config/**/DawnCache/
+/.config/**/DawnGraphiteCache/
+/.config/**/DawnWebGPUCache/
+/.config/**/GrShaderCache/
+/.config/**/GraphiteDawnCache/
+/.config/**/ShaderCache/
+/.config/**/Service Worker/CacheStorage/
+/.config/**/Service Worker/ScriptCache/
+/.config/**/component_crx_cache/
+/.config/**/Crashpad/
+
+# VS Code
+/.config/Code/CachedData/
+/.config/Code/CachedExtensionVSIXs/
+/.config/Code/CachedProfilesData/
+/.config/Code/logs/
+/.vscode/extensions/.obsolete
+
+# Containers: their images and layers are downloaded or built again. Their
+# volumes (storage/volumes, docker/volumes) hold what people kept in them, a
+# database for one, and are backed up: "all that does not begin with v", then
+# what else does.
+/.local/share/containers/cache/
+/.local/share/containers/podman/
+/.local/share/containers/storage/[!v]*
+/.local/share/containers/storage/vfs*
+/.local/share/docker/[!v]*
+/.local/share/docker/vfs*
+# App bundles that are downloaded again
+/.var/app/*/cache/
+/.local/share/flatpak/repo/tmp/
+/.local/share/Steam/appcache/
+/.local/share/Steam/depotcache/
+/.local/share/Steam/steamapps/shadercache/
+/.local/share/Steam/steamapps/downloading/
+/.local/share/Steam/steamapps/temp/
+
+# Programmers' download caches
+/.npm/_cacache/
+/.gradle/caches/
+/.cargo/registry/cache/
+/go/pkg/mod/
+/.m2/repository/
+
+# Sockets of running programs
+/.dbus/
+/.gnupg/S.*

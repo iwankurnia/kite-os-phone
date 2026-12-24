@@ -1,0 +1,8 @@
+#!/bin/sh
+# kite-howdy: after the files are gone. "purge" also forgets the faces that
+# were added and the pictures Howdy may have kept of sign-in attempts.
+set -e
+if [ "$1" = purge ]; then
+    rm -rf /etc/howdy /var/log/howdy
+fi
+exit 0

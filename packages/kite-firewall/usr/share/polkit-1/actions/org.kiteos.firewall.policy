@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- The Firewall app and its notifications run kite-firewall-helper through
+     pkexec to change what the firewall lets in (turn it off, make a network
+     private, allow an app). Each of those opens this computer to others, so
+     it needs an administrator's password, kept for a few minutes as Windows
+     asks before letting an app through its firewall. -->
+<policyconfig>
+  <vendor>KiteOS</vendor>
+  <action id="org.kiteos.firewall">
+    <description>Change what the firewall lets in</description>
+    <message>Changing the firewall needs your password</message>
+    <icon_name>security-high</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/kite/firewall/kite-firewall-helper</annotate>
+  </action>
+</policyconfig>

@@ -1,0 +1,26 @@
+#!/bin/sh
+# kite-share-sign on|off: the taskbar's "Your screen is being shared" sign.
+#
+# Run by xdg-desktop-portal-wlr (/etc/xdg/xdg-desktop-portal-wlr/KiteOS):
+# exec_before ("on") before the first screen share, exec_after ("off") when
+# the last one has ended; xdpw does the counting. "on" makes
+# $XDG_RUNTIME_DIR/kite/screen-share, "off" removes it; the shell
+# (kiteshell/screenshare.py) watches the file with inotify and shows the sign
+# while it is there. Nothing keeps running.
+set -u
+dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kite"
+file="$dir/screen-share"
+case "${1:-}" in
+    on)
+        mkdir -p "$dir" || exit 1
+        # written beside it and moved in, so the shell never sees half a file
+        date +%s > "$file.new" && mv -f "$file.new" "$file"
+        ;;
+    off)
+        rm -f "$file"
+        ;;
+    *)
+        echo "usage: kite-share-sign on|off" >&2
+        exit 2
+        ;;
+esac

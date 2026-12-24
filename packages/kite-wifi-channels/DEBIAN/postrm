@@ -1,0 +1,11 @@
+#!/bin/sh
+# kite-wifi-channels removed: the country setting goes with it (the
+# kernel's own driver does not know it).
+set -e
+case "$1" in
+    remove|purge)
+        rm -f /etc/modprobe.d/kite-wifi-channels.conf
+        echo "kite-wifi-channels: the card's own channel rules are back from the next restart."
+        ;;
+esac
+exit 0

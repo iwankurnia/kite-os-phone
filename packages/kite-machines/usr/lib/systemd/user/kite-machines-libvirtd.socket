@@ -1,0 +1,15 @@
+[Unit]
+Description=KiteOS Machines: virtual machine service socket (libvirt, this account)
+Documentation=man:libvirtd(8)
+# Debian's libvirtd in session mode, started when an app first connects to
+# qemu:///session. Nothing runs until then (a passive socket).
+
+[Socket]
+ListenStream=%t/libvirt/libvirt-sock
+SocketMode=0600
+DirectoryMode=0700
+FileDescriptorName=libvirtd.socket
+Service=kite-machines-libvirtd.service
+
+[Install]
+WantedBy=sockets.target

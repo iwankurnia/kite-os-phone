@@ -1,0 +1,10 @@
+#!/bin/sh
+# KiteOS Clock: kite-clock [--tab timer|alarm|stopwatch|world].
+# Runs in the shared app host (kite-apphost) through kite-app; on its own as
+# root or when the host cannot start. See /usr/lib/kite/apps/kite-app.
+# A ring (`kite-clock --ring ...`, what the alarms' systemd timers run) never
+# goes to the host: it needs no window and no GTK.
+case ${1:-} in
+    --ring) exec /usr/lib/kite/apps/kite-clock "$@" ;;
+esac
+exec /usr/lib/kite/apps/kite-app clock /usr/lib/kite/apps/kite-clock "$@"

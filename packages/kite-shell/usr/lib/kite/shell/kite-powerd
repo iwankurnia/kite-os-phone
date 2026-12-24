@@ -1,0 +1,297 @@
+#!/usr/bin/python3
+"""kite-powerd: the session's power policy (dim, lock, screen off and sleep
+when nobody is there; lock before sleep; who keeps the computer awake).
+kite-autostart starts it with the session; the work is kiteshell/powerd.py.
+
+  kite-powerd              run it, and start it again after a crash
+  kite-powerd --no-guard   run it once, in the foreground
+  kite-powerd --print      print the times it would use, start nothing
+  kite-powerd --status     ask the running one what it is doing
+  kite-powerd --help
+
+The guard (this process) runs the daemon as its child and starts it again
+when it crashes (a signal such as SIGSEGV or the out-of-memory killer's
+SIGKILL, or a status other than 0): at once the first three times in a
+minute, then after 10, 20, 40 and at most 60 seconds. One that cannot run
+at all (eight starts in a row that end within a minute) is left stopped.
+Each crash is written to ~/.cache/kite/shell-crash.log (with the daemon's
+own Python stack, from faulthandler). Nothing is started again when the
+daemon was stopped on purpose (SIGTERM, SIGINT, SIGHUP), ended with status 0
+(the compositor has gone: the session is over) or 3 (another kite-powerd
+runs), or when the compositor has gone (nobody holds its lock file).
+
+A daemon that crashes ten times within an hour, however long each run, is
+left stopped too, and a screen it had dimmed is put back. Before each restart
+the guard waits PAUSE (1.5 s) and looks at the compositor again: a session
+that is ending holds the compositor's lock file for a moment.
+
+The guard belongs to the compositor it started with (its socket's inode and
+change time): when that socket is gone or is another one (a new session),
+nothing is started again. Status 4 (the compositor did not answer) is not a
+crash: tried again after 10, 20, 40, at most 60 s, for as long as it is the
+same compositor. When the guard gives up it also removes the holds kept for a
+restart.
+
+Costs while idle: the guard sleeps in waitpid(2); it imports nothing beyond
+Python's own modules, and shares its memory with the daemon it forked.
+"""
+import os
+import signal
+import sys
+import time
+
+LIB = "/usr/lib/kite/shell"
+ALREADY = 3
+NOT_ANSWERING = 4               # the compositor is there but did not answer: waited for, not a crash
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+FIRST_WAIT = int(os.environ.get("KITE_GUARD_BACKOFF", "10"))
+GIVE_UP = int(os.environ.get("KITE_POWERD_GIVE_UP", "8"))
+CRASHES_AN_HOUR = 10            # ...or this many crashes within an hour, however long each ran
+PAUSE = float(os.environ.get("KITE_POWERD_PAUSE", "1.5"))     # before a restart: is the compositor still there?
+
+
+def setup_path():
+    here = os.path.dirname(os.path.realpath(__file__))
+    for path in (LIB, here):
+        if path in sys.path:
+            sys.path.remove(path)
+        sys.path.insert(0, path)
+
+
+def crash_log():
+    folder = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "kite")
+    return os.path.join(folder, "shell-crash.log")
+
+
+def note(text):
+    path = crash_log()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if os.path.exists(path) and os.path.getsize(path) > 262144:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                kept = f.readlines()[-400:]
+            with open(path, "w", encoding="utf-8") as f:
+                f.writelines(kept)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("%s kite-powerd: %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), text))
+    except OSError:
+        pass
+    print("kite-powerd: %s" % text, file=sys.stderr, flush=True)
+
+
+class Backoff:
+    """When to start the daemon again (pure: tests feed it times)."""
+
+    def __init__(self, first_wait=FIRST_WAIT, give_up=GIVE_UP, crashes_an_hour=CRASHES_AN_HOUR):
+        self.first_wait, self.give_up, self.crashes_an_hour = first_wait, give_up, crashes_an_hour
+        self.starts = []
+        self.crashes = []
+        self.delay = 0
+        self.short = 0
+        self.waits = 0
+
+    def not_answering_wait(self):
+        """Seconds before trying a compositor that did not answer again:
+        FIRST_WAIT, doubling, at most 60 (its own count, not a crash's)."""
+        return min(60, self.first_wait * 2 ** max(0, self.waits - 1))
+
+    def wait_before_start(self, now):
+        """Seconds to wait before this start (0: now)."""
+        self.starts = [t for t in self.starts if now - t < 60]
+        if len(self.starts) >= 3:
+            self.delay = self.first_wait if self.delay == 0 else min(60, self.delay * 2)
+        else:
+            self.delay = 0
+        self.starts.append(now)
+        return self.delay
+
+    def ended(self, status, began, now):
+        """STATUS as a shell gives it (128 + signal for a signal). "stop",
+        "give-up", "again" or "wait" (the compositor did not answer: try again
+        after not_answering_wait(), for as long as it is the same one)."""
+        if status in (0, ALREADY) or status in (128 + s for s in STOP_SIGNALS):
+            return "stop"
+        if status == NOT_ANSWERING:
+            self.waits += 1
+            return "wait"
+        self.waits = 0
+        self.short = self.short + 1 if now - began < 60 else 0
+        # A daemon that crashes at the same moment of every idle stretch runs
+        # longer than a minute each time: count its crashes over an hour too.
+        self.crashes = [t for t in self.crashes if now - t < 3600] + [now]
+        if self.short >= self.give_up or len(self.crashes) >= self.crashes_an_hour:
+            return "give-up"
+        return "again"
+
+
+def exit_status(wait_status):
+    if os.WIFSIGNALED(wait_status):
+        return 128 + os.WTERMSIG(wait_status)
+    return os.WEXITSTATUS(wait_status) if os.WIFEXITED(wait_status) else 1
+
+
+def run_daemon():
+    """The daemon itself (in the guard's child, or with --no-guard)."""
+    for sig in STOP_SIGNALS:
+        signal.signal(sig, signal.SIG_DFL)
+    stand_in = os.environ.get("KITE_POWERD_CHILD")         # tests: a stand-in daemon
+    if stand_in:
+        os.execv("/bin/sh", ["sh", stand_in])
+    setup_path()
+    try:
+        import faulthandler
+        path = crash_log()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        faulthandler.enable(open(path, "a"))
+    except (OSError, ImportError):
+        pass
+    from kiteshell import procname
+    procname.set_name("kite-powerd")
+    from kiteshell import powerd
+    return powerd.Daemon().run()
+
+
+def holds_file():
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "kite", "powerd-holds.json")
+
+
+def guard():
+    setup_path()
+    from kiteshell import procname
+    procname.set_name("kite-powerd")
+    from kiteshell import idlepolicy
+    # The guard belongs to the compositor it started with: a socket that is
+    # gone or another one (a new session) means its session is over. The
+    # daemon checks the same id (KITE_POWERD_COMPOSITOR).
+    mine = idlepolicy.compositor_id()
+    os.environ["KITE_POWERD_COMPOSITOR"] = mine
+
+    def compositor_there():
+        return idlepolicy.compositor_there() and idlepolicy.compositor_id() == mine
+
+    state = {"child": None, "stopping": False}
+
+    def stop(signum, _frame):
+        state["stopping"] = True
+        if state["child"]:
+            try:
+                os.kill(state["child"], signum)
+            except OSError:
+                pass
+
+    for sig in STOP_SIGNALS:
+        signal.signal(sig, stop)
+    backoff = Backoff()
+    while True:
+        wait = backoff.wait_before_start(time.monotonic())
+        if wait:
+            note("the daemon keeps ending; next start in %d s" % wait)
+            end = time.monotonic() + wait
+            while time.monotonic() < end and not state["stopping"]:
+                time.sleep(min(1.0, end - time.monotonic()))
+            if state["stopping"] or not compositor_there():
+                return 0
+        began = time.monotonic()
+        pid = os.fork()
+        if pid == 0:
+            try:
+                code = run_daemon()
+            except BaseException:
+                import traceback
+                traceback.print_exc()
+                code = 1
+            os._exit(code if isinstance(code, int) else 1)
+        state["child"] = pid
+        while True:
+            try:
+                _pid, status = os.waitpid(pid, 0)
+                break
+            except ChildProcessError:
+                status = 0
+                break
+        state["child"] = None
+        if state["stopping"] or not compositor_there():
+            return 0
+        code = exit_status(status)
+        what = backoff.ended(code, began, time.monotonic())
+        if what == "stop":
+            return 0
+        if what == "wait":
+            wait = backoff.not_answering_wait()
+            note("the compositor did not answer; trying again in %d s" % wait)
+            end = time.monotonic() + wait
+            while time.monotonic() < end and not state["stopping"]:
+                time.sleep(min(0.5, max(0.0, end - time.monotonic())))
+            if state["stopping"] or not compositor_there():
+                return 0
+            backoff.starts = []                            # waited already: no extra back-off
+            continue
+        if what == "give-up":
+            note("the daemon cannot run here (status %d, %d times in a row, %d in the last hour); left stopped"
+                 % (code, backoff.short, len(backoff.crashes)))
+            idlepolicy.undim_file()                        # a dimmed screen must not stay dim
+            try:
+                os.unlink(holds_file())                    # nobody will carry those holds over now
+            except OSError:
+                pass
+            return 1
+        how = "was killed by signal %d" % (code - 128) if code > 128 else "ended with status %d" % code
+        # A session that is ending still holds the compositor's lock for a
+        # moment: wait, and look again before starting a new daemon.
+        end = time.monotonic() + PAUSE
+        while time.monotonic() < end and not state["stopping"]:
+            time.sleep(min(0.25, max(0.0, end - time.monotonic())))
+        if state["stopping"] or not compositor_there():
+            return 0
+        note("the daemon %s; starting it again" % how)
+
+
+def print_plan(out=sys.stdout):
+    """What the daemon would do with the settings on disk (no GLib, no bus)."""
+    setup_path()
+    from kiteshell import idlepolicy, powerpolicy
+    live = idlepolicy.is_live(idlepolicy.read_cmdline())
+    plan = powerpolicy.make_plan(idlepolicy.settings(), idlepolicy.read_power_state(), live)
+    out.write("lock=%d dim=%d sleep_battery=%d sleep_plugged=%d lock_before_sleep=%s live=%s\n" % (
+        plan.lock, plan.dim, plan.sleep_battery, plan.sleep_plugged, "no" if live else "yes",
+        "yes" if live else "no"))
+    return 0
+
+
+def status():
+    setup_path()
+    from gi.repository import Gio, GLib
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        out = []
+        for prop in ("State", "OnBattery", "Plan", "Holders"):
+            value = bus.call_sync("org.kiteos.Power1", "/org/kiteos/Power1", "org.freedesktop.DBus.Properties",
+                                  "Get", GLib.Variant("(ss)", ("org.kiteos.Power1", prop)),
+                                  GLib.VariantType.new("(v)"), Gio.DBusCallFlags.NO_AUTO_START, 2000,
+                                  None).unpack()[0]
+            out.append("%s: %s" % (prop, value))
+    except GLib.Error as e:
+        print("kite-powerd is not running (%s)" % e.message, file=sys.stderr)
+        return 1
+    print("\n".join(out))
+    return 0
+
+
+def main(args):
+    if args and args[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    if args and args[0] == "--print":
+        return print_plan()
+    if args and args[0] == "--status":
+        return status()
+    if args and args[0] == "--no-guard":
+        return run_daemon()
+    if args:
+        print("kite-powerd: unknown option %s (see --help)" % args[0], file=sys.stderr)
+        return 2
+    return guard()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

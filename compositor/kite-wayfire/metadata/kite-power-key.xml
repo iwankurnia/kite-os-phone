@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-power-key">
+		<_short>KiteOS power button</_short>
+		<_long>Tells the shell when the power button goes down and up, how long it was held and whether the screen was off, and switches the screen off on request until the next input, over IPC (kite-power-key/watch, screen-off, state).</_long>
+		<category>Utility</category>
+	</plugin>
+</wayfire>

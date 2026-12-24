@@ -1,0 +1,44 @@
+# Firmware for the hardware KiteOS may meet: Intel and AMD processors and
+# graphics, the common Wi-Fi, Bluetooth and sound chips. All of it is in the
+# live system, so any computer starts with working parts. The installer then
+# removes the big sets a computer does not use (kite-drivers trim), and
+# scripts/fetch-firmware.sh puts the same packages on the stick as .deb
+# files so "kite-drivers install" can bring one back later, offline.
+# One package per line; this list is also what fetch-firmware.sh reads.
+
+# Processor updates (the installer keeps the one for the processor's maker)
+intel-microcode
+amd64-microcode
+# what intel-microcode needs to be installed (on the stick with it, so
+# "kite-drivers install" works without the internet)
+iucode-tool
+
+# Graphics
+firmware-intel-graphics
+firmware-amd-graphics
+firmware-nvidia-graphics
+
+# Wi-Fi, Bluetooth and network
+firmware-iwlwifi
+firmware-realtek
+firmware-atheros
+firmware-mediatek
+firmware-brcm80211
+firmware-libertas
+firmware-ti-connectivity
+firmware-ath9k-htc
+firmware-zd1211
+# Not here: firmware-ipw2x00 (Intel Wi-Fi of 2003-2006) and firmware-ivtv ask
+# for a licence agreement while installing, which an unattended build and
+# "kite-drivers install" cannot answer; those chips are older than any
+# computer this 64-bit UEFI system starts on.
+
+# Sound
+firmware-sof-signed
+firmware-intel-sound
+firmware-cirrus
+
+# Everything else
+firmware-linux-free
+firmware-intel-misc
+firmware-misc-nonfree

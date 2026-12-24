@@ -1,0 +1,21 @@
+#!/bin/sh
+# kite-machines: before the package goes, stop following Battery saver and
+# take the global socket links away (podman.socket stays Podman's own when
+# podman stays installed; the person's containers and machines are kept).
+set -e
+case "$1" in
+remove)
+    if command -v systemctl >/dev/null; then
+        systemctl --global disable kite-machines-libvirtd.socket kite-machines-power.path >/dev/null 2>&1 || true
+        for d in /run/user/*; do
+            uid=${d##*/}
+            [ -S "$d/bus" ] || continue
+            user=$(getent passwd "$uid" | cut -d: -f1)
+            [ -n "$user" ] || continue
+            runuser -u "$user" -- env XDG_RUNTIME_DIR="$d" DBUS_SESSION_BUS_ADDRESS="unix:path=$d/bus" \
+                systemctl --user stop kite-machines-power.path kite-machines-libvirtd.socket >/dev/null 2>&1 || true
+        done
+    fi
+    ;;
+esac
+exit 0

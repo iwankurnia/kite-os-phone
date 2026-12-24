@@ -1,0 +1,15 @@
+# Infrared cameras that keep their light off until they are sent one setting
+# of their own (kite-ir-light sends it before a face is looked for). Five
+# fields with ONE TAB between them:
+#   1. the camera's USB vendor:product, lower case (lsusb)
+#   2. the part of it that is the infrared camera: its interface number, two
+#      digits, as in /sys/class/video4linux/videoN/device/bInterfaceNumber
+#   3. the extension unit   4. the selector   5. the value, in hex
+# A line may only be added for a setting that was seen to work on that very
+# camera (found with linux-enable-ir-emitter, whose makers warn that the
+# search itself can upset a camera): say where and when in a comment.
+
+# Chicony camera of the Lenovo Yoga Slim 7 14IMH9 (83CV): found there on
+# 2026-11-15 with linux-enable-ir-emitter 7.0.0 under Ubuntu 26.10. Without it
+# the light only flashes a few times when the camera starts.
+04f2:b7f5	02	14	6	010302000000000000

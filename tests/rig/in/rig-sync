@@ -1,0 +1,30 @@
+#!/bin/bash
+# Copy the KiteOS package trees from the mounted checkout (/src, read-only)
+# onto /, the way the .deb files would land. A Windows checkout may carry CRLF
+# line endings and no executable bits, so text files are cleaned on the way and
+# anything with a "#!" first line is made executable.
+#
+#   rig-sync [package ...]      default: kite-system kite-desktop kite-shell
+set -eu
+SRC=${RIG_SRC:-/src}
+pkgs=${*:-kite-system kite-desktop kite-shell}
+for p in $pkgs; do
+    d=$SRC/packages/$p
+    [ -d "$d" ] || continue
+    (cd "$d" && find . -path ./DEBIAN -prune -o -type f -print) | while read -r f; do
+        f=${f#./}
+        mkdir -p "/$(dirname "$f")"
+        if file -b --mime "$d/$f" | grep -q '^text/\|json\|xml\|x-empty'; then
+            sed 's/\r$//' "$d/$f" > "/$f"
+        else
+            cp "$d/$f" "/$f"
+        fi
+        chmod 644 "/$f"
+        if head -c 2 "/$f" | grep -q '^#!'; then chmod 755 "/$f"; fi
+    done
+    echo "synced $p"
+done
+# Things a postinst would do.
+glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
+gtk-update-icon-cache -q -f /usr/share/icons/hicolor 2>/dev/null || true
+[ -f /usr/share/icons/KiteOS/index.theme ] && gtk-update-icon-cache -q -f /usr/share/icons/KiteOS 2>/dev/null || true

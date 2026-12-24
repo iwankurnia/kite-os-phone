@@ -1,0 +1,7 @@
+# KiteOS Notes: which files git merges with kite-notes-merge.
+# Used only on the git commands Notes runs (git -c core.attributesFile=...);
+# nothing is written into the notes repository or its settings.
+# A pattern with a slash is anchored to the top of the repository, so
+# "**/" lets pages/ sit at any depth (also at the top).
+notebook.json merge=kite-notes
+**/pages/*.json merge=kite-notes

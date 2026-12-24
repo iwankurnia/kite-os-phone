@@ -1,0 +1,5 @@
+#!/bin/sh
+# KiteOS Video: kite-video [FILE].
+# Its own process, not the shared app host (kite-apphost): a video pipeline
+# holds decoders, GL and audio, and a crash there must not close other apps.
+exec /usr/lib/kite/apps/kite-video "$@"

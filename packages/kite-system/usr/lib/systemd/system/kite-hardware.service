@@ -1,0 +1,13 @@
+[Unit]
+Description=KiteOS hardware settings (before the drivers load)
+DefaultDependencies=no
+Before=systemd-udev-trigger.service sysinit.target
+ConditionPathExists=/usr/share/kite/hardware/quirks
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/kite/kite-hardware
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,752 @@
+#!/usr/bin/python3
+"""kite-greeter: the KiteOS login screen, for greetd.
+
+  kite-greeter           run as greetd's greeter (inside `cage -s`), talking
+                         to greetd on $GREETD_SOCK
+  kite-greeter --window  the same in an ordinary window (for looking at it)
+  kite-greeter --help
+
+It looks like the lock screen (kitelock.ui): the login background, frosted
+(kitelock/wallpaper.py; kept in this user's ~/.cache when it can be), with
+its accent colour (/etc/kite/login.conf, /var/lib/kite/login-accent.css; see
+kitelock/loginconf.py), a small clock, the sign-in (the chosen person's
+picture and name, a box for what PAM asks: a password, then maybe a code),
+the other people at the bottom left as on Windows 11, above Accessibility
+(larger text, high contrast; kept), and at the bottom
+right a session chooser when there is more than one session, the network,
+the battery, and Power: Sleep, Restart and Shut down (logind).
+
+A wrong password gives a message and a fresh attempt. Once someone is
+logged in, greetd is told which session to start, kite-cage fades the page
+into its "Welcome" picture (kitelock/cover.py) and this program exits; the
+picture stays until the desktop is drawn: kite-splash shows it until the
+desktop's compositor does, which fades it away.
+
+The page appears once, complete: kite-cage shows the picture before it (the
+boot splash's look, or "Signing out") until everything on the page has
+answered, READY_LIMIT at most, and fades it into the page.
+
+While shown: the clock wakes once a minute, on the minute; everything else
+waits for a key, a click or greetd's answer.
+"""
+import json
+import os
+import signal
+import subprocess
+import sys
+import threading
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+STATE = "kite-greeter.json"     # last person and session, in greetd's home
+SCALE = os.environ.get("KITE_SCALE", "/usr/bin/kite-scale")
+SPLASH = os.environ.get("KITE_SPLASH", "/usr/lib/kite/compositor/kite-splash")
+COVER_SETTLE = 700              # ms after a person is chosen, their pictures are made
+COVER_LIMIT = 900               # ms kite-cage gets to turn the page into its picture
+READY_LIMIT = 1200              # ms: the page is shown then, whatever has not answered
+FROST_LIMIT = 4000              # ms, where its background has to be made first (once per picture and screen)
+# What the Power button offers (each only where logind allows it).
+POWER = (("sleep", "weather-clear-night-symbolic", "Sleep"),
+         ("restart", "view-refresh-symbolic", "Restart"),
+         ("shutdown", "system-shutdown-symbolic", "Shut down"))
+POWER_FAILED = {"sleep": "The computer could not go to sleep.",
+                "restart": "The computer could not restart.",
+                "shutdown": "The computer could not shut down."}
+
+
+def state_file():
+    folder = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(folder, STATE)
+
+
+def say(text):
+    """A line for the journal beside those of the other programs that have the screen in turn (-t kite-login)."""
+    try:
+        import socket
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as journal:
+            journal.setblocking(False)          # a journal that does not take it must not hold up the page
+            journal.sendto(("<14>kite-login: login page: " + text).encode(), "/dev/log")
+    except Exception:                           # noqa: BLE001 - only a note
+        pass
+
+
+def load_state():
+    try:
+        with open(state_file(), encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(data):
+    path = state_file()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".new", "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.replace(path + ".new", path)
+    except OSError:
+        pass                    # a greeter without a writable home forgets
+
+
+def screens():
+    """[(width, height, scale)] of the screens, in pixels, as a picture stands on them (wlr-randr); [] when it
+    cannot say."""
+    try:
+        r = subprocess.run(["wlr-randr", "--json"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
+        out = []
+        for screen in json.loads(r.stdout.decode() or "[]"):
+            mode = next((m for m in screen.get("modes") or [] if m.get("current")), None)
+            if not screen.get("enabled", True) or not mode:
+                continue
+            width, height = mode["width"], mode["height"]
+            if str(screen.get("transform", "normal")).split("-")[-1] in ("90", "270"):
+                width, height = height, width
+            out.append((width, height, float(screen.get("scale") or 1)))
+        return sorted(set(out))
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+
+
+def run(windowed):
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, GLib, Gtk, Pango
+    from kitelock import clock, cover, greetd, keyboard, loginconf, people, sessions, signin, system, ui
+    from kitelock import wallpaper
+
+    if not Gtk.init_check(sys.argv)[0]:
+        print("kite-greeter: no display", file=sys.stderr)
+        return 1
+
+    if not windowed:
+        # The screen's scale, as a new account on this screen gets it
+        # (kite-scale: a sharp laptop screen 1.25, a plain one 1). cage has
+        # no settings file; it takes the scale over the output protocol.
+        if os.access(SCALE, os.X_OK):
+            try:
+                subprocess.run([SCALE, "--greeter"], timeout=10, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        # The greeter's user has no settings of its own: the KiteOS look,
+        # with the desktop's and the lock screen's icons (KiteOS inherits
+        # Adwaita and hicolor).
+        settings = Gtk.Settings.get_default()
+        icons = "KiteOS" if os.path.isfile("/usr/share/icons/KiteOS/index.theme") else "Adwaita"
+        settings.set_property("gtk-icon-theme-name", icons)
+        settings.set_property("gtk-font-name", "Inter 10")
+
+    def twelve_hour():
+        return os.environ.get("KITE_CLOCK_FORMAT") == "12h"
+
+    class Greeter:
+        def __init__(self):
+            self.client = greetd.Client()
+            self.login = greetd.Login(self.client,
+                                      on_note=lambda text, error: GLib.idle_add(self.note, text, error))
+            self.signin_kind = None     # a finger or a face is being tried in this attempt
+            self.people = people.people()
+            self.sessions = sessions.load()
+            self.state = load_state()
+            self.person = None          # the name being logged in
+            self.asking_name = False    # the box asks for a user name
+            self.busy = False
+            self.timer = 0
+            self.toggles = {}
+            self.broken = False         # greetd went away: the card offers Restart
+            self.cover_timer = 0        # the chosen person's pictures are still to be made
+            self.cover_for = None       # whose are there
+            self.cover_tried = set()    # the frosted backgrounds that were started
+            self.session = self.pick_session(self.state.get("session"))
+            self.begun = GLib.get_monotonic_time()
+            self.waiting = set()        # what the page still waits for before it is shown
+            self.shown = False
+            self.leave_timer = 0
+
+        def pick_session(self, ident):
+            for s in self.sessions:
+                if s.id == ident:
+                    return s
+            return self.sessions[0] if self.sessions else None
+
+        # -- building --
+        def build(self):
+            ui.load_css(loginconf.accent_css())
+            self.window = Gtk.Window(title="KiteOS sign-in")
+            self.window.set_decorated(False)
+            ui.add_class(self.window, "kl-window")
+            self.view = ui.Screen(loginconf.background(), self.submit, start="card",
+                                  twelve_hour=twelve_hour(), prompts=True)
+            self.window.add(self.view)
+            self.window.connect("key-press-event", self.on_key)
+            self.window.connect("delete-event", lambda *_a: True)   # nothing closes the login screen
+            card = self.view.card
+            card.expect_signin(signin.lock_methods(service="greetd"))
+            card.go.set_tooltip_text("Sign in")
+            card.go.get_accessible().set_name("Sign in")
+            card.on_retry = self.retry_signin
+
+            if len(self.people) > 1:
+                # The people at the bottom left, one under the other, as on
+                # Windows 11: reached with Tab, a long name cut short with an
+                # ellipsis (the whole name shows while it is cut).
+                column = ui.add_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2,
+                                              valign=Gtk.Align.END), "kl-people", "kl-tray")
+                same = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
+                for person in self.people[:9]:
+                    button = self.person_button(person)
+                    same.add_widget(button)
+                    column.pack_start(button, False, False, 0)
+                self.view.left.pack_start(column, False, False, 0)
+            self.build_accessibility()
+            self.build_session_chooser()
+            # The on-screen keyboard (kitelock/keyboard.py), owner 2026-12-10: shown
+            # by itself when the device is in tablet mode or a touch screen has no
+            # keyboard (no person yet: the device alone decides), and it follows
+            # the tablet-mode switch; the Keyboard button opens and closes it.
+            self.view.add_keyboard(person=False)   # no one signed in yet: key sounds on
+            self.keyboard_mode = keyboard.Mode()
+            self.view.show_keyboard(self.keyboard_mode.start(self.view.show_keyboard))
+            self.power_buttons = {}
+            if not windowed:
+                self.waiting = {"who", "background"}
+                if system.system_bus() is not None:
+                    self.waiting |= {"network", "battery"} | {action for action, _i, _l in POWER}
+            self.network = system.Network(lambda state: (self.view.set_network(state), self.answered("network")))
+            self.network.start()
+            self.battery = system.Battery(lambda state: (self.view.set_battery(state), self.answered("battery")))
+            self.battery.start()
+            for action, _icon, _label in POWER:
+                system.can(action, lambda ok, a=action: (ok and self.add_power(a), self.answered(a)))
+            self.view.show_all()
+            if windowed:
+                self.window.set_default_size(1366, 768)
+            else:
+                self.window.fullscreen()
+                self.view.backdrop.prepare_for_screen(lambda: self.answered("background"))
+            self.view.show_stage("card", animate=False)
+            self.arm_clock()
+
+            first = self.state.get("person")
+            names = [p.name for p in self.people]
+            if first not in names:
+                first = names[0] if names else None
+            if first:
+                self.choose(first)
+            else:
+                self.ask_name()
+            GLib.timeout_add(READY_LIMIT, self.on_ready_limit)
+            GLib.timeout_add(FROST_LIMIT, self.on_ready_limit, True)
+            self.answered(None)
+
+        # -- shown once, complete --
+        def answered(self, what):
+            self.waiting.discard(what)
+            if not self.waiting:
+                self.show_page()
+
+        def on_ready_limit(self, last=False):
+            if last or "background" not in self.waiting:
+                self.show_page()
+            else:                       # everything else has had its time
+                self.waiting = {"background"}
+            return GLib.SOURCE_REMOVE
+
+        def show_page(self):
+            if self.shown:
+                return
+            self.shown = True
+            say("the page is ready after %d ms%s" % ((GLib.get_monotonic_time() - self.begun) // 1000,
+                                                    ", without: " + ", ".join(sorted(self.waiting))
+                                                    if self.waiting else ""))
+            self.waiting = set()
+            self.window.show_all()
+            self.view.show_stage("card", animate=False)
+            self.cover_soon()
+
+        def add_power(self, action):
+            """What logind allows, in the Power button's menu; logind's answers come in any order, the menu keeps
+            POWER's (Sleep, Restart, Shut down). The button (owner, 2026-12-24: one, not three) comes with the first
+            of them, after the battery."""
+            names = [a for a, _i, _l in POWER]
+            _a, icon, words = POWER[names.index(action)]
+            if not self.power_buttons:
+                button = Gtk.MenuButton()
+                ui.add_class(button, "kl-pill")
+                button.set_focus_on_click(False)
+                button.set_direction(Gtk.ArrowType.UP)
+                box = Gtk.Box(spacing=6)
+                box.pack_start(Gtk.Image.new_from_icon_name("system-shutdown-symbolic", Gtk.IconSize.BUTTON), False, False, 0)
+                box.pack_start(Gtk.Label(label="Power"), False, False, 0)
+                button.add(box)
+                button.get_accessible().set_name("Power")
+                self.power_menu = Gtk.Popover()
+                ui.add_class(self.power_menu, "kl-menu")
+                self.power_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                self.power_menu.add(self.power_rows)
+                self.power_rows.show()
+                button.set_popover(self.power_menu)
+                button.show_all()
+                self.view.right.pack_start(button, False, False, 0)
+                self.view.right.reorder_child(button, self.view.right.get_children().index(self.view.battery) + 1)
+                self.view.mark_corners()
+            item = Gtk.Button()
+            line = Gtk.Box(spacing=10)
+            line.pack_start(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON), False, False, 0)
+            line.pack_start(Gtk.Label(label=words, xalign=0), True, True, 0)
+            item.add(line)
+            item.get_accessible().set_name(words)
+            item.connect("clicked", lambda _b: (self.power_menu.popdown(), self.power(action)))
+            item.show_all()
+            self.power_buttons[action] = item
+            self.power_rows.pack_start(item, False, False, 0)
+            for place, name in enumerate(n for n in names if n in self.power_buttons):
+                self.power_rows.reorder_child(self.power_buttons[name], place)
+
+        def person_button(self, person):
+            button = Gtk.ToggleButton()
+            ui.add_class(button, "kl-person")
+            box = Gtk.Box(spacing=8)
+            avatar = ui.Avatar(32)
+            avatar.set_file(people.picture(person))
+            box.pack_start(avatar, False, False, 0)
+            label = Gtk.Label(label=person.full_name, xalign=0)
+            label.set_ellipsize(Pango.EllipsizeMode.END)
+            label.set_max_width_chars(20)
+            box.pack_start(label, True, True, 0)
+            button.add(box)
+            # Reached with Tab or the arrow keys (the focus ring shows);
+            # Space or Enter picks the person and the box takes the keyboard.
+            button.set_focus_on_click(False)
+            from kiteshell import tips
+            tips.when_cut(button, label)             # the whole name only while it is cut
+            button.get_accessible().set_name(person.full_name)
+            button.connect("toggled", self.on_person_toggled, person.name)
+            self.toggles[person.name] = button
+            return button
+
+        def build_accessibility(self):
+            """Bottom left, what first-start setup has there, too: a tray of its own in the bottom row; the people
+            float above it in theirs (owner, 2026-12-24)."""
+            self.view.left.set_orientation(Gtk.Orientation.VERTICAL)
+            self.view.left.set_spacing(10)
+            ui.add_class(self.view.left, "kl-stack")
+            button = Gtk.MenuButton()
+            ui.add_class(button, "kl-pill")
+            button.set_focus_on_click(False)
+            button.set_direction(Gtk.ArrowType.UP)
+            box = Gtk.Box(spacing=6)
+            box.pack_start(Gtk.Image.new_from_icon_name("preferences-desktop-accessibility-symbolic",
+                                                        Gtk.IconSize.BUTTON), False, False, 0)
+            box.pack_start(Gtk.Label(label="Accessibility"), False, False, 0)
+            button.add(box)
+            menu = Gtk.Popover()
+            ui.add_class(menu, "kl-menu")
+            rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, border_width=8)
+            state = load_state()
+            for key, words, use in (("larger_text", "Larger text", self.use_larger_text),
+                                    ("high_contrast", "High contrast", self.use_high_contrast)):
+                row = Gtk.Box(spacing=28)
+                label = Gtk.Label(label=words, xalign=0)
+                switch = Gtk.Switch(active=bool(state.get(key)), valign=Gtk.Align.CENTER)
+                switch.get_accessible().set_name(words)
+                row.pack_start(label, True, True, 0)
+                row.pack_end(switch, False, False, 0)
+                rows.pack_start(row, False, False, 6)
+                switch.connect("notify::active", lambda s, _p, k=key, u=use: (
+                    u(s.get_active()), save_state(dict(load_state(), **{k: s.get_active()}))))
+                if switch.get_active():
+                    use(True)
+            rows.show_all()
+            menu.add(rows)
+            button.set_popover(menu)
+            button.get_accessible().set_name("Accessibility")
+            tray = ui.add_class(Gtk.Box(halign=Gtk.Align.START), "kl-tray")
+            tray.pack_start(button, False, False, 0)
+            self.view.left.pack_start(tray, False, False, 0)
+
+        def use_larger_text(self, on):
+            settings = Gtk.Settings.get_default()
+            if not hasattr(self, "dpi"):
+                self.dpi = settings.get_property("gtk-xft-dpi")
+                self.dpi = self.dpi if self.dpi > 0 else 96 * 1024
+            settings.set_property("gtk-xft-dpi", round(self.dpi * 1.25) if on else self.dpi)
+            self.cover_for = None
+            self.cover_soon()
+
+        def use_high_contrast(self, on):
+            context = self.view.get_style_context()
+            (context.add_class if on else context.remove_class)("kl-contrast")
+            self.cover_for = None
+            self.cover_soon()
+
+        def build_session_chooser(self):
+            self.session_button = None
+            if len(self.sessions) < 2:
+                return
+            button = Gtk.MenuButton()
+            ui.add_class(button, "kl-pill")
+            button.set_focus_on_click(False)
+            box = Gtk.Box(spacing=6)
+            box.pack_start(Gtk.Image.new_from_icon_name("preferences-desktop-display-symbolic",
+                                                        Gtk.IconSize.BUTTON), False, False, 0)
+            self.session_label = Gtk.Label()
+            box.pack_start(self.session_label, False, False, 0)
+            box.pack_start(Gtk.Image.new_from_icon_name("pan-up-symbolic", Gtk.IconSize.BUTTON), False, False, 0)
+            button.add(box)
+            popover = Gtk.Popover()
+            ui.add_class(popover, "kl-menu")
+            column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            self.session_toggles = {}
+            for s in self.sessions:
+                item = Gtk.ToggleButton(label=s.name)
+                item.get_child().set_halign(Gtk.Align.START)
+                item.connect("toggled", self.on_session_toggled, s, popover)
+                self.session_toggles[s.id] = item
+                column.pack_start(item, False, False, 0)
+            column.show_all()
+            popover.add(column)
+            button.set_popover(popover)
+            button.get_accessible().set_name("Session")
+            self.session_button = button
+            self.view.right.pack_start(button, False, False, 0)
+            self.view.right.reorder_child(button, 0)
+            self.show_session()
+
+        def show_session(self):
+            if self.session_button is None or self.session is None:
+                return
+            self.session_label.set_text(self.session.name)
+            for ident, item in self.session_toggles.items():
+                if item.get_active() != (ident == self.session.id):
+                    item.set_active(ident == self.session.id)
+
+        def on_session_toggled(self, item, session, popover):
+            if not item.get_active():
+                if self.session is session:
+                    item.set_active(True)       # one is always chosen
+                return
+            if self.session is not session:
+                self.session = session
+                self.show_session()
+            popover.popdown()
+
+        # -- who --
+        def on_person_toggled(self, button, name):
+            if not button.get_active():
+                if self.person == name:
+                    button.set_active(True)
+                return
+            if self.person != name and not self.busy:
+                self.choose(name)
+            elif self.busy and self.person != name:
+                button.set_active(False)
+
+        def choose(self, name):
+            self.person = name
+            self.asking_name = False
+            for other, button in self.toggles.items():
+                if button.get_active() != (other == name):
+                    button.set_active(other == name)
+            person = next((p for p in self.people if p.name == name), None)
+            if person is not None:
+                self.view.card.set_person(person.full_name, people.picture(person))
+            else:
+                self.view.card.set_person(name, None)
+            self.view.card.say("")
+            self.cover_soon()
+            self.work(lambda: self.login.begin(name))
+
+        def ask_name(self):
+            self.person = None
+            self.asking_name = True
+            self.waiting.discard("who")
+            self.view.card.set_person("", None)
+            self.view.card.ask("User name", secret=False)
+
+        # -- greetd --
+        def work(self, call, message=None):
+            """Run one greetd exchange in a worker thread; the answer comes
+            back to show() in the main loop."""
+            self.busy = True
+            self.view.card.set_busy(True)
+
+            def worker():
+                try:
+                    step = call()
+                except greetd.GreetdError as e:
+                    step = greetd.Step("broken", str(e), False, [])
+                GLib.idle_add(self.show, step, message)
+            threading.Thread(target=worker, daemon=True).start()
+
+        # -- a finger or a face (Settings > Sign-in options, place "login") --
+        # greetd asks PAM in turn: the reader or the camera first (its
+        # module says "Place your finger..." and then waits up to ten
+        # seconds), then the password box. The card shows which, with the
+        # method's picture; a miss leaves the picture as a button that
+        # starts the attempt again.
+        def note(self, text, _error):
+            kind = signin.kind_of(text)
+            if kind is None or self.busy is False:
+                return GLib.SOURCE_REMOVE
+            self.signin_kind = kind
+            self.answered("who")        # the reader or the camera waits for somebody who sees the page
+            if not signin.is_failure(text):
+                self.view.card.set_signin(signin.ICONS[kind], "waiting", signin.prompt_words(kind))
+            return GLib.SOURCE_REMOVE
+
+        def retry_signin(self):
+            if not self.busy and self.person:
+                self.choose(self.person)
+
+        def show(self, step, message):
+            self.busy = False
+            GLib.idle_add(self.answered, "who")
+            card = self.view.card
+            tried, self.signin_kind = self.signin_kind, None
+            # the reader's and the camera's own notes are shown as the
+            # picture's state, not as text
+            plain = [(text, error) for text, error in step.notes if signin.kind_of(text) is None]
+            notes = "\n".join(text for text, _error in plain)
+            note_error = any(error for _text, error in plain)
+            if step.kind != "ask" or not tried:
+                card.set_signin(None, text=None)
+            if step.kind == "ask":
+                card.ask(greetd.prompt_label(step.text), step.secret)
+                if message:
+                    card.set_signin(None, text=None)
+                    card.say(message, error=True)
+                elif tried:
+                    card.set_signin(signin.ICONS[tried], "failed", signin.failed_words(tried),
+                                    signin.retry_hint())
+                else:
+                    card.say(notes, error=note_error)
+            elif step.kind == "ready":
+                card.say(notes, error=note_error)
+                if self.login.asked or tried:
+                    self.start_session()        # the password, or a finger or a face, was the last step
+                else:
+                    card.offer("Sign in")       # nothing to type for this account
+            elif step.kind == "started":
+                save_state(dict(load_state(), person=self.person,       # Accessibility's switches stay
+                                session=self.session.id if self.session else None))
+                self.leave()
+            elif step.kind == "failed":
+                # A fresh attempt straight away, with the reason shown.
+                text = step.text if not notes else "%s\n%s" % (notes, step.text)
+                if self.person:
+                    self.work(lambda name=self.person: self.login.begin(name), message=text)
+                else:
+                    self.ask_name()
+                    card.say(text, error=True)
+            else:               # the connection to greetd is gone
+                print("kite-greeter: greetd: %s" % step.text, file=sys.stderr)
+                self.broken = True
+                card.set_signin(None, text=None)
+                card.offer("Restart")
+                card.say("Signing in has stopped working. Restart the computer to try again.", error=True)
+            return GLib.SOURCE_REMOVE
+
+        def submit(self, text):
+            if self.busy:
+                return
+            card = self.view.card
+            card.clear()
+            if self.asking_name:
+                name = (text or "").strip()
+                if name:
+                    self.choose(name)
+                return
+            if text is None and self.broken:
+                self.power("restart")
+                return
+            if text is None:            # "Sign in": nothing was asked, start the session
+                self.start_session()
+                return
+            card.say("")
+            self.work(lambda: self.login.answer(text))
+
+        def start_session(self):
+            if self.session is None:
+                self.view.card.say("There is no session to start on this computer.", error=True)
+                return
+            command, env = self.session.command, sessions.environment(self.session)
+            if self.make_covers(now=True):
+                env = env + ["KITE_COVER=" + cover.pattern("welcome")]      # the desktop's compositor goes on with it
+            self.work(lambda: self.login.start(command, env))
+
+        # -- the picture that stays until the desktop is there (kitelock/cover.py) --
+        def cover_soon(self):
+            if self.cover_timer:
+                GLib.source_remove(self.cover_timer)
+            self.cover_timer = 0 if windowed else GLib.timeout_add(COVER_SETTLE, self.make_covers)
+
+        def make_covers(self, now=False):
+            """Make the chosen person's pictures for every screen, where they are not there yet. True: all there.
+            NOW: someone is signing in, so nothing that takes long (the frosted background) is started."""
+            if self.cover_timer:
+                GLib.source_remove(self.cover_timer)
+                self.cover_timer = 0
+            if windowed or self.asking_name or not self.person or not os.access(cover.FOLDER, os.W_OK):
+                return False
+            if not self.shown:                  # nothing to draw it from yet; show_page() asks again
+                return False
+            try:
+                return self.write_covers(now)
+            except Exception as e:              # signing in goes on without them
+                print("kite-greeter: the welcome picture: %s: %s" % (type(e).__name__, e), file=sys.stderr)
+                return False
+
+        def write_covers(self, now):
+            if self.cover_for == self.person:
+                return True
+            background = loginconf.background()
+            person = next((p for p in self.people if p.name == self.person), None)
+            face = people.picture(person) if person else None
+            index, keep, whole = cover.load_index(), {"index.json"}, True
+            found = screens()
+            for width, height, scale in found:
+                # picture_key: the file, and how it is frosted (a new recipe makes new pictures)
+                mark = cover.stamp(wallpaper.picture_key(background) if background else "", self.person,
+                                   person.full_name if person else "", face, scale, Gtk.Settings.get_default().get_property("gtk-xft-dpi"),
+                                   self.view.get_style_context().has_class("kl-contrast"),
+                                   self.view.get_allocated_width(), self.view.get_allocated_height())
+                names = [os.path.basename(cover.path(kind, width, height)) for kind in ("login", "welcome")]
+                names += ["tone", "person"]
+                keep.update(names + [os.path.basename(cover.path("boot", width, height))])
+                key = "%dx%d" % (width, height)
+                if index.get(key) == mark and all(os.path.isfile(os.path.join(cover.FOLDER, n)) for n in names) \
+                        and all(cover.sane(cover.path(kind, width, height), width, height)
+                                for kind in ("login", "welcome")):
+                    continue
+                frosted = wallpaper.load_cached(background, width, height) if background else None
+                if background and frosted is None:
+                    whole = False
+                    if not now and (background, width, height) not in self.cover_tried:
+                        # A second or two in a thread, once: a picture that cannot be read or kept is not tried again.
+                        self.cover_tried.add((background, width, height))
+                        wallpaper.make_async(background, width, height, lambda _s: self.cover_soon())
+                    continue
+                still, spin = cover.compose(self.view, frosted, width, height, scale)
+                frames = cover.ring_frames(still, spin, scale)
+                good = cover.write(cover.path("login", width, height), width, height, still, spin, frames)
+                cover.words(still, spin, scale, "Welcome")
+                good = cover.write(cover.path("welcome", width, height), width, height, still, spin, frames) and good
+                if good:
+                    cover.save_tone(still)
+                    cover.save_person(self.person)
+                    index[key] = mark
+                    cover.save_index(index)
+                whole = whole and good
+            cover.tidy(keep)
+            if whole and found:
+                self.cover_for = self.person
+            return whole and bool(found)
+
+        def leave(self):
+            """Signed in. kite-cage fades the page into its picture (KITE_COVER_LEAVE) and says when it is there;
+            then kite-splash takes it over, and this program goes. Without kite-cage: at once."""
+            if not os.environ.get("KITE_CAGE") or self.cover_for != self.person or not self.person:
+                self.gone()
+                return
+            gdk_window = self.window.get_window()
+            if gdk_window is not None:
+                gdk_window.set_cursor(Gdk.Cursor.new_for_display(gdk_window.get_display(), Gdk.CursorType.BLANK_CURSOR))
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, self.gone)
+            self.leave_timer = GLib.timeout_add(COVER_LIMIT, self.gone)
+            try:
+                os.kill(os.getppid(), signal.SIGUSR1)
+            except OSError:
+                self.gone()
+
+        def gone(self):
+            if self.leave_timer is None:
+                return GLib.SOURCE_REMOVE       # both the signal and the timer came
+            if self.leave_timer:
+                GLib.source_remove(self.leave_timer)
+            self.leave_timer = None
+            say("signed in, the page goes")
+            if self.cover_for == self.person and os.access(SPLASH, os.X_OK):    # goes into the background by itself
+                try:
+                    subprocess.run([SPLASH, cover.pattern("welcome")], timeout=2, stdin=subprocess.DEVNULL)
+                except (OSError, subprocess.SubprocessError) as e:
+                    print("kite-greeter: kite-splash: %s" % e, file=sys.stderr)
+            Gtk.main_quit()
+            return GLib.SOURCE_REMOVE
+
+        # -- keys, clock, power --
+        def on_key(self, window, event):
+            self.view.hide_on_typing(event)     # a physical key: the on-screen keyboard goes
+            self.view.card.take_typing(window, event)
+            if event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_ISO_Enter):
+                card = self.view.card
+                focus = self.window.get_focus()
+                if focus is not None and focus is not card.entry and focus is not card.plain:
+                    return False        # a person, a button or a link reached with Tab
+                if card.row.get_visible():
+                    card.submit()
+                elif card.plain.get_visible() and not self.busy:
+                    self.submit(None)
+                return True
+            if event.keyval == Gdk.KEY_Escape and not self.busy and self.person and not self.broken:
+                self.choose(self.person)        # start this person's attempt again
+                return True
+            return False
+
+        def arm_clock(self):
+            if self.timer:
+                GLib.source_remove(self.timer)
+            self.view.tick()
+            self.timer = GLib.timeout_add_seconds(clock.seconds_to_next_minute(), self.on_minute)
+
+        def on_minute(self):
+            self.timer = 0
+            self.arm_clock()
+            return GLib.SOURCE_REMOVE
+
+        def power(self, action):
+            def done(error):
+                if error:
+                    print("kite-greeter: %s: %s" % (action, error), file=sys.stderr)
+                    self.view.card.say(POWER_FAILED.get(action, "That did not work."), error=True)
+            system.do(action, done)
+
+        def quit(self):
+            self.login.cancel()
+            self.client.close()
+            Gtk.main_quit()
+            return GLib.SOURCE_REMOVE
+
+    greeter = Greeter()
+    greeter.build()
+    # PRIORITY_DEFAULT, never HIGH: with PyGObject 3.50's Gtk.main(), a
+    # Gtk.main_quit() from a source of higher priority leaves Gtk.main()
+    # waiting for ever, so systemd's SIGTERM at Shut down or Restart did not
+    # end the login screen and the shutdown waited 90 s to kill it.
+    for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signum, greeter.quit)
+    Gtk.main()
+    return 0
+
+
+def main(args):
+    if args and args[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    if args and args[0] not in ("--window",):
+        print("kite-greeter: unknown option %s (see --help)" % args[0], file=sys.stderr)
+        return 2
+    # Its own process name, not python3: earlyoom's --avoid list, Task Manager and pgrep -x match it.
+    try:
+        from kiteshell import procname
+        procname.set_name("kite-greeter")
+    except Exception:                           # noqa: BLE001 - called python3 then
+        pass
+    return run(windowed=bool(args))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

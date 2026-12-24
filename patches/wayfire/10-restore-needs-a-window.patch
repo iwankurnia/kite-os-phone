@@ -1,0 +1,21 @@
+Description: The restore keys with the Start menu open do not end the session
+ Super+Shift+Down (grid's "restore") goes to whatever has the keyboard. The
+ grid plugin looked whether there is a view at all, not whether it is a window:
+ with the Start menu, a notification or another layer of the shell focused it
+ went on with a null window, and the session was gone. Now the keys do nothing
+ there, as the other keys of the plugin already did.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-24
+
+--- a/plugins/grid/grid.cpp
++++ b/plugins/grid/grid.cpp
+@@ -69,7 +69,7 @@
+         }
+ 
+         auto toplevel = toplevel_cast(view);
+-        if (!view)
++        if (!toplevel)
+         {
+             return false;
+         }

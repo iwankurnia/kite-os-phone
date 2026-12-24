@@ -1,0 +1,60 @@
+#!/bin/sh
+# kite-clipboard-hook: keep one copy in the clipboard history (Super+V).
+#
+# Run by `wl-paste --watch` (started by the shell while Settings > Keyboard >
+# Clipboard history is on, kiteshell/cliphist.py) once for every new
+# clipboard: the data is on standard input and CLIPBOARD_STATE says what it
+# is (wl-clipboard 2.2): data, nil, clear, or sensitive (a password
+# manager's hint). Only "data" is kept; a password never is.
+#
+# Kept: text (text/plain offered, up to 1 MB) and pictures (image/png
+# offered and no text, up to 5 MB), in $XDG_RUNTIME_DIR/kite/clipboard/items
+# (memory only: gone at sign-out), one file per content named by its
+# SHA-256 (ITEM.txt or ITEM.png), so the same thing copied again is the
+# same file, renamed into place again: its time puts it at the top. The
+# newest 25 stay.
+#
+# Costs: a few short processes per copy (this shell, wl-paste --list-types,
+# head, sha256sum); nothing between copies.
+set -u
+
+DIR=${KITE_CLIPBOARD_DIR:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kite/clipboard}
+TEXT_MAX=${KITE_CLIPBOARD_TEXT_MAX:-1048576}
+IMAGE_MAX=${KITE_CLIPBOARD_IMAGE_MAX:-5242880}
+KEEP=${KITE_CLIPBOARD_KEEP:-25}
+
+[ "${CLIPBOARD_STATE:-}" = data ] || exit 0      # nil, clear, sensitive: nothing to keep
+
+types=$(wl-paste --list-types 2>/dev/null) || types=
+if printf '%s\n' "$types" | grep -q '^text/plain'; then
+    kind=txt limit=$TEXT_MAX
+elif printf '%s\n' "$types" | grep -qx 'image/png'; then
+    kind=png limit=$IMAGE_MAX
+else
+    exit 0                                       # files, rich text only, other pictures: not kept
+fi
+
+umask 077
+mkdir -p "$DIR/items" || exit 0
+tmp=$DIR/.incoming.$$
+trap 'rm -f "$tmp"' EXIT
+if [ "$kind" = png ]; then
+    # standard input holds the type wl-paste picked: ask for the picture itself
+    wl-paste --no-newline --type image/png 2>/dev/null | head -c "$((limit + 1))" >"$tmp"
+else
+    head -c "$((limit + 1))" >"$tmp"             # wl-paste picks text/plain when it is offered
+fi
+size=$(wc -c <"$tmp")
+if [ "$size" -eq 0 ] || [ "$size" -gt "$limit" ]; then
+    exit 0                                       # empty or too big: not kept
+fi
+
+hash=$(sha256sum <"$tmp" | cut -c1-32)
+mv -f "$tmp" "$DIR/items/$hash.$kind"
+
+# The newest KEEP stay (by time, newest first).
+# shellcheck disable=SC2012
+ls -t "$DIR/items" | tail -n +"$((KEEP + 1))" | while IFS= read -r old; do
+    rm -f "$DIR/items/$old"
+done
+exit 0

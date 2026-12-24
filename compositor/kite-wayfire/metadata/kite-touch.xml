@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<wayfire>
+	<plugin name="kite-touch">
+		<_short>KiteOS no hover from touch</_short>
+		<_long>A finger on the touch screen leaves no hover behind: after a touch the mouse pointer's focus is taken off every window and panel, so nothing stays highlighted, no tooltip or taskbar preview appears and the hidden cursor does not act where the finger was. The first mouse, touchpad or pen movement brings everything back as before. Touchpad mode is left alone. Nothing runs without a touch screen.</_long>
+		<category>Utility</category>
+	</plugin>
+</wayfire>

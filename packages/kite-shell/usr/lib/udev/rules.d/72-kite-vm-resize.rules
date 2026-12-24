@@ -1,0 +1,7 @@
+# KiteOS in a virtual machine: when the VM's window is resized, the host's
+# guest tools give the virtual screen a new preferred size and the kernel
+# sends a hotplug event, but wlroots reads the list of sizes only when a
+# screen first appears. kite-vm-resize sets the new size in every Wayland
+# session (the desktop and the login screen). Virtual graphics only
+# (VMware, VirtualBox, QEMU/virtio, SPICE): a real screen never matches.
+ACTION=="change", SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ENV{HOTPLUG}=="1", DRIVERS=="vmwgfx|virtio_gpu|qxl|vboxvideo", RUN+="/usr/bin/systemd-run --no-block --quiet --collect /usr/lib/kite/shell/kite-vm-resize %k"

@@ -1,0 +1,4 @@
+#!/bin/sh
+# kite-apps: the old "Apps & Storage" command, kept for old launchers, pins
+# and habits. It opens App Centre (kite-app-centre) with the same arguments.
+exec /usr/bin/kite-app-centre "$@"
