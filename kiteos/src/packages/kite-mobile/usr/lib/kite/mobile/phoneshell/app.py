@@ -5,7 +5,6 @@ on the screen, and ties the surfaces to them.
 
 Idle cost: the clock's wake once a minute while something with a clock can be
 seen; everything else waits for signals."""
-import datetime
 import os
 import signal
 import sys
