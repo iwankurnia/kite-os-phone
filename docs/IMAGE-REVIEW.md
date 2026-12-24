@@ -58,6 +58,13 @@ nothing of that kind for the disk the system is on. The backup is the answer to 
 - **The image** holds no firmware, account, password, host key or machine-id. The development image is refused for passing on when a key is in it.
 - `heimdall` 2.1 in Debian 13 and `samloader` know the commands in the guide (read in their own documents, not run).
 
+## Proof so far
+
+Image run 51657108797: 35 checks, all good, in QEMU, among them the VM killed in the middle of filling the partition (the next start finished it),
+damaged files repaired after a press, the offer after three failed starts, and every Android partition the same byte for byte after all of
+it; 33 checks of the scripts on a phone made of files. Kernel run 51657013606. The rescue shell over the USB cable has not been tried
+anywhere: the VM has no such port.
+
 ## Open, with the risk
 
 - **The rescue mode is a root shell for whoever holds the phone**: three starts broken off and a press are enough. As long as the storage
