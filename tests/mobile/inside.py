@@ -97,6 +97,7 @@ def settings_of_wayfire(motion, xwayland, size):
         with open(PHONE_INI, encoding="utf-8") as f:
             text = f.read()
         plugins = re.search(r"(?m)^plugins = (.*)", text).group(1) + " stipc"
+        plugins += "\n" + re.search(r"(?m)^transaction_timeout.*", text).group()
         extra = text[text.index("[workarounds]"):]
     return ("[core]\nplugins = %s\nxwayland = %s\npreferred_decoration_mode = %s\n"
             "[input]\ncursor_theme = none\n[place]\nmode = maximize\n"
