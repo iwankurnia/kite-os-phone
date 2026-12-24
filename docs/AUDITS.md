@@ -1,0 +1,35 @@
+# Audits
+
+The owner wants several audits, every finding fixed, until there is good reason to trust the result.
+
+## How
+1. The track checks its own work before it hands over.
+2. The main session reads it before the merge. What could harm the phone is compared with Samsung's sources again.
+3. **Independent rounds** on main, by an agent that did not write the code, with one question each:
+
+| Round | Question |
+|---|---|
+| Harm | Can it damage the phone, the battery, the IMEI, or lose data? |
+| Security | What can a stranger do: over the air, with a file or web page, with the phone in hand? |
+| Reliability | Races, crashes, what happens after 30 days, a full disk, a power cut, no network, a changed clock |
+| Use | Every screen against PHONE-UX.md, looked at: light, dark, large text, landscape, screen reader; every motion |
+| Speed and power | Start time, memory, wake-ups, frames, what runs when nothing happens |
+| Whole | Do the parts fit: documents, packages, updates, first start, going back |
+
+4. Findings are fixed, each with a test where one is possible. What is not fixed is listed below with its risk.
+5. The round is repeated on what changed. **An area is done when a round finds nothing critical, high or medium**, and at least two
+   rounds have looked at it.
+
+Reading and tests in the cloud cannot replace the phone: "clean" here means ready to be tried, not proven.
+
+## Record
+| Date | Area | Round | Found | State |
+|---|---|---|---|---|
+| 25 Dec 2026 | Imported drivers, charging | track's own | port charged too hard, no temperature; 15 more | fixed, `DRIVER-REVIEW.md` |
+| 25 Dec 2026 | Charging, PMIC, IMEI protection, flash scripts | main session | battery age; secure memory left open to Linux | fixed |
+| 25 Dec 2026 | Kernel: harm, security | independent, first | 2 critical, 4 high, 7 medium, low ones | fixed, `SECURITY-REVIEW.md` |
+| | Kernel: the rest of the Wi-Fi code, what is new | independent, second | | running |
+
+## Open, with the reason
+- Samsung's radio firmware gets no more updates: faults in it cannot be mended here.
+- The storage is not encrypted yet (`IMAGE.md`).
