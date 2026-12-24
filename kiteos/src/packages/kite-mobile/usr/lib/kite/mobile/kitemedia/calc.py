@@ -18,7 +18,7 @@ from . import look, share, space  # noqa: E402
 from .kept import Kept  # noqa: E402
 
 HISTORY = 50
-SIZES = (24, 20, 17, 14.5)      # pt, as on the laptop: a long sum gets smaller type before it scrolls
+SIZES = (42, 21, 13.5)          # pt (56, 28, 18 px): a long sum gets smaller type before it scrolls
 NAMES = {"C": "Clear", "⌫": "Delete", "(": "Open bracket", ")": "Close bracket", "√": "Square root", "^": "Power",
          "%": "Per cent", "÷": "Divide", "×": "Multiply", "−": "Minus", "+": "Plus", "ans": "Previous answer",
          ".": "Decimal point", "=": "Equals"}
@@ -34,11 +34,12 @@ class Calculator(km.PhoneWindow):
         self.busy = False
         self.across = None
         self.last = None
-        page = self.page = km.Page("Calculator", scroll=False, margin=space.MARGIN, actions=[
+        page = self.page = km.Page("Calculator", scroll=False, actions=[
             km.IconButton("document-open-recent-symbolic", "History", self.show_history),
             km.IconButton("edit-copy-symbolic", "Copy the answer", self.copy)])
         column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.CARD_GAP)
-        column.set_margin_bottom(space.MARGIN)          # the keys keep one distance to all three edges
+        for side in ("start", "end", "bottom"):         # the keys keep one distance to all three edges
+            getattr(column, "set_margin_" + side)(space.MARGIN)
         display = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
         entry = self.entry = Gtk.Entry(xalign=1.0, has_frame=False, max_length=200, placeholder_text="0")
         entry.set_property("im-module", "gtk-im-context-simple")        # no keyboard: the keys are here
@@ -47,7 +48,7 @@ class Calculator(km.PhoneWindow):
         entry.connect("changed", self.changed)
         entry.connect("activate", lambda *_: self.equals())
         entry.connect("size-allocate", lambda *_: self.fit())
-        self.answer = km.Label("", "kk-answer", xalign=1.0)
+        self.answer = km.Label("", "kk-answer", xalign=1.0, use="head")
         self.answer.set_ellipsize(Pango.EllipsizeMode.START)
         display.pack_start(entry, False, False, 0)
         display.pack_start(self.answer, False, False, 0)
@@ -96,7 +97,7 @@ class Calculator(km.PhoneWindow):
             for column, name in enumerate(names.split()):
                 self.keys.attach(self.buttons[name], column, row, 1, 1)
         ctx = self.card.get_style_context()
-        (ctx.add_class if across else ctx.remove_class)("kk-low")
+        (ctx.add_class if across else ctx.remove_class)("kk-lying")
         self.answer.set_visible(not across)
         self.keys.show_all()
         return False

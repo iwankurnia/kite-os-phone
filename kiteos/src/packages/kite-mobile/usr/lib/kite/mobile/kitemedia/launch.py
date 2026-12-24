@@ -113,9 +113,9 @@ def open_with(paths, window, content_type=None):
             sheet.add(more)
     elif others:
         sheet.add(km.Label("No app here says that it opens %s. Try one of these." %
-                           Gio.content_type_get_description(kind), "km-sheet-text", lines=4), rows(others), km.Card(always))
+                           Gio.content_type_get_description(kind), use="second", lines=4), rows(others), km.Card(always))
     else:
-        sheet.add(km.Label("There is no app for this kind of file yet.", "km-sheet-text", lines=3))
+        sheet.add(km.Label("There is no app for this kind of file yet.", use="second", lines=3))
     sheet.open()
     return True
 

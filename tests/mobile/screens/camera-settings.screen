@@ -1,0 +1,3 @@
+run = /repo/tests/mobile/data/with.py KITE_CAMERA_TEST=1 kite-camera
+settle = 1500
+step = tap Camera settings

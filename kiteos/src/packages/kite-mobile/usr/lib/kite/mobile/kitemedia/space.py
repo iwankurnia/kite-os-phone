@@ -1,25 +1,15 @@
-"""The distances these screens use (docs/PHONE-UX.md, "Spacing"), under one name
-each. The kit's own names are used where it has them; no screen writes a number."""
+"""The distances these screens use: the kit's own (kitemobile.metrics,
+docs/PHONE-UX.md "Spacing"), under the name of what they are for here. No
+screen writes a number."""
 from kitemobile import metrics
 
-
-def _of(name, value):
-    return getattr(metrics, name, value)
-
-
-MARGIN = 16                     # to the screen's edge, and inside a card, left and right alike
-INSIDE = 16
-ICON_GAP = 16                   # between a row's picture and its words
-HEAD_GAP = 8                    # a section's name to its card
-SECTION_GAP = 24                # a card to the next section's name
-CARD_GAP = 12                   # a card to the next card
-TILE_GAP = 12                   # tiles side by side and one under the other
-PHOTO_GAP = 4                   # photos, which touch almost
-KEY_GAP = 8                     # Calculator: with margins of 16 four keys are exactly 76 wide at 360
-PAGE_GAP = 16                   # a title to what follows
-SMALL = 4
-TOUCH = _of("TARGET", 48)
-OFTEN = _of("OFTEN", 56)
+INSIDE = MARGIN = metrics.MARGIN        # to the screen's edge, and inside a card, left and right alike
+ICON_GAP = metrics.MARGIN               # between a row's picture and its words
+HEAD_GAP = metrics.SMALL                # a section's name to its card; what belongs together
+SECTION_GAP = metrics.WIDE              # a card to the next section's name
+CARD_GAP = TILE_GAP = metrics.GAP       # card to card, tile to tile
+PHOTO_GAP = SMALL = metrics.HAIR        # photos, which touch almost; words in a tile
+KEY_GAP = metrics.SMALL                 # Calculator's keys: with margins of 16 four of them are exactly 76 wide at 360
 
 
 def even(width, columns, gap):

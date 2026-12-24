@@ -34,9 +34,9 @@ from . import space  # noqa: E402
 
 add_class = kiteui.add_class
 ROWS, PHOTOS, TILES = "rows", "photos", "tiles"
-RADIUS = 12                     # a card's corners
-PICTURE = 40                    # a row's picture
-SYMBOL = 4                      # the width of the three dots themselves
+RADIUS = metrics.ROUND          # a card's corners
+PICTURE = metrics.PICTURE       # a row's picture
+MORE = 56                       # the "..." at a row's end, as the kit's rows have it
 
 
 class Look:
@@ -125,11 +125,11 @@ class LongList(Gtk.Container):
     def _sizes(self):
         scale = metrics.text_scale()
         self.lines = 2 if scale > metrics.CUT_SCALE + 0.01 else 1
-        line = 16 * 1.24 * scale
-        self.second_h = 13 * 1.24 * scale
-        self.row_h = int(max(64, 18 + line * self.lines + 1 + self.second_h))
-        self.head_h = int(math.ceil(13 * 1.3 * scale)) + space.HEAD_GAP
-        self.words_h = int(8 + 13 * 1.24 * scale * 2)
+        body, second = (metrics.WORDS[use][1] * scale for use in ("body", "second"))
+        self.row_h = int(max(metrics.WITH_PICTURE if self.pictures else metrics.TWO_LINES,
+                             2 * space.HEAD_GAP + body * self.lines + second))
+        self.head_h = int(math.ceil(metrics.WORDS["section"][1] * scale)) + space.HEAD_GAP
+        self.words_h = int(math.ceil(2 * space.SMALL + 2 * second))
 
     def _restyle(self):
         self._sizes()
@@ -283,7 +283,7 @@ class LongList(Gtk.Container):
             cell.set_parent(self)
             cell.show()
             if self.on_more and self.kind == ROWS:
-                more = km.IconButton("view-more-symbolic", "More", lambda c=cell: self.on_more(c.item))
+                more = km.IconButton("view-more-symbolic", "More", lambda c=cell: self.on_more(c.item), side="end")
                 add_class(more, "km-row-more")
                 more.show_all()
                 more.set_parent(self)
@@ -326,14 +326,12 @@ class LongList(Gtk.Container):
             more.set_child_visible(show)
             if show:
                 end = Gdk.Rectangle()
-                end.width, end.height = 48, 48
-                # the three dots, not the button, end where the card's inside does
-                end.x = rect.x + rect.width - space.INSIDE - (48 + SYMBOL) // 2
-                end.y = rect.y + (rect.height - 48) // 2
+                end.width, end.height = MORE, rect.height
+                end.x, end.y = rect.x + rect.width - MORE, rect.y
                 more.get_preferred_size()
                 more.size_allocate(end)
                 more.queue_draw()
-                cell.size_allocate(self._narrower(rect, rect.x + rect.width - end.x))
+                cell.size_allocate(self._narrower(rect, MORE))
             else:
                 cell.size_allocate(rect)
         else:
@@ -350,17 +348,14 @@ class LongList(Gtk.Container):
         label = self.heads.get(n)
         title = self.sections[n][0]
         if label is None:
-            label = self.heads[n] = km.Label(title, "km-section")
-            for side in ("start", "end", "top", "bottom"):
-                getattr(label, "set_margin_" + side)(0)
-            add_class(label, "kk-head")
+            label = self.heads[n] = km.Label(title, "km-section", use="section")
             label.set_parent(self)
             label.show()
         elif label.get_text() != title:
             label.set_text(title)
         area, rect = self.get_allocation(), Gdk.Rectangle()
         rect.x, rect.y = area.x, area.y + int(self.tops[n][0])
-        rect.width, rect.height = max(1, area.width), self.head_h
+        rect.width, rect.height = max(1, area.width), self.head_h - space.HEAD_GAP
         label.get_preferred_size()
         label.size_allocate(rect)
 
@@ -461,7 +456,7 @@ class LongList(Gtk.Container):
             made = []
             font = self.get_toplevel().get_style_context().get_font(Gtk.StateFlags.NORMAL)
             small = self.kind != ROWS
-            for size, weight in (((9.75 if small else 12), Pango.Weight.MEDIUM), (9.75, Pango.Weight.NORMAL)):
+            for size, weight in (((9.75 if small else 12), Pango.Weight.NORMAL), (9.75, Pango.Weight.NORMAL)):
                 layout = cell.create_pango_layout("")
                 desc = font.copy()
                 desc.set_size(int(size * Pango.SCALE))
@@ -508,7 +503,7 @@ class LongList(Gtk.Container):
         look = cell.look
         x = space.INSIDE
         if look.picture is not None:
-            self._picture(cr, look, x, (height - PICTURE) / 2.0, PICTURE, PICTURE, 8)
+            self._picture(cr, look, x, (height - PICTURE) / 2.0, PICTURE, PICTURE, metrics.ROUND_INNER)
         if self.pictures:                       # the words of all rows start on one line
             x += PICTURE + space.ICON_GAP
         room = width - x - (space.INSIDE + 22 + space.CARD_GAP if self.selecting else 0 if self.on_more else space.INSIDE)
@@ -517,14 +512,14 @@ class LongList(Gtk.Container):
             layout.set_width(int(max(24, room) * Pango.SCALE))
         th = title.get_pixel_size()[1]
         sh = second.get_pixel_size()[1] if look.second else 0
-        y = (height - th - sh - (1 if sh else 0)) / 2.0
+        y = (height - th - sh) / 2.0
         r, g, b, a = self._colour("theme_fg_color")
         cr.set_source_rgba(r, g, b, a * (0.55 if look.faint else 1))
         cr.move_to(x, y)
         PangoCairo.show_layout(cr, title)
         if sh:
             cr.set_source_rgba(*self._colour("km_second"))
-            cr.move_to(x, y + th + 1)
+            cr.move_to(x, y + th)
             PangoCairo.show_layout(cr, second)
         if self.selecting:
             self._tick(cr, width - space.INSIDE - 11, height / 2.0, chosen)
@@ -534,16 +529,16 @@ class LongList(Gtk.Container):
         look = cell.look
         photo = self.kind == PHOTOS
         high = height if photo else height - self.words_h
-        inset = 8 if chosen and photo else 0
+        inset = space.HEAD_GAP if chosen and photo else 0
         if photo or look.full:
-            self._picture(cr, look, inset, inset, width - 2 * inset, high - 2 * inset, 6 if photo else 10)
+            self._picture(cr, look, inset, inset, width - 2 * inset, high - 2 * inset, metrics.ROUND_INNER)
         else:
             if chosen or state & Gtk.StateFlags.ACTIVE:
-                _round(cr, 0, 0, width, height, 10, 10)
+                _round(cr, 0, 0, width, height, metrics.ROUND_INNER, metrics.ROUND_INNER)
                 cr.set_source_rgba(*self._colour("kite_accent_soft" if chosen else "km_press"))
                 cr.fill()
             if look.picture is not None:
-                side = min(56, high - 2 * space.SMALL)
+                side = min(metrics.TILE, high - 2 * space.SMALL)
                 self._picture(cr, look, (width - side) / 2.0, (high - side) / 2.0, side, side, 0)
         if not photo:
             title, _second = self._layouts(cell)
@@ -595,11 +590,11 @@ class LongList(Gtk.Container):
         desc.set_absolute_size(12 * Pango.SCALE)
         layout.set_font_description(desc)
         w, h = layout.get_pixel_size()
-        _round(cr, width - w - 16, height - h - 10, w + 12, h + 6, 6, 6)
+        _round(cr, width - w - 12, height - h - 8, w + 8, h + 4, 4, 4)
         cr.set_source_rgba(0, 0, 0, 0.6)
         cr.fill()
         cr.set_source_rgb(1, 1, 1)
-        cr.move_to(width - w - 10, height - h - 7)
+        cr.move_to(width - w - 8, height - h - 6)
         PangoCairo.show_layout(cr, layout)
 
     def _tick(self, cr, x, y, on, over=False):

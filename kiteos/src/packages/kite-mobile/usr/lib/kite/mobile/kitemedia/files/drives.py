@@ -15,6 +15,8 @@ from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
 from kitefiles import drivetools, names, sidebar, udisks  # noqa: E402
 
+from kitemobile import metrics  # noqa: E402
+
 from . import data  # noqa: E402
 
 PHONE, CARD, STICK, CAMERA, NETWORK = "phone", "card", "stick", "camera", "network"
@@ -251,7 +253,7 @@ class Asker(Gio.MountOperation):
         wants = Gio.AskPasswordFlags
         sheet = km.Sheet(self.where, self.title, on_closed=lambda _r: self._closed(sheet))
         sheet.add(km.Label("Sign in to open it." if flags & wants.NEED_USERNAME else "It is locked with a password.",
-                           "km-row-second", lines=3))
+                           lines=3, use="second"))
         name = password = realm = None
         if flags & wants.NEED_USERNAME:
             name = km.Field("Name", user or "", purpose="name")
@@ -280,7 +282,7 @@ class Asker(Gio.MountOperation):
             sheet.result = True
             sheet.close()
             self.reply(Gio.MountOperationResult.HANDLED)
-        foot = Gtk.Box(spacing=12, homogeneous=True)
+        foot = Gtk.Box(spacing=metrics.GAP, homogeneous=True)
         if flags & wants.ANONYMOUS_SUPPORTED:
             foot.pack_start(km.BigButton("As a guest", lambda: answer(True), kind="plain"), True, True, 0)
         foot.pack_start(km.BigButton("Open", answer), True, True, 0)

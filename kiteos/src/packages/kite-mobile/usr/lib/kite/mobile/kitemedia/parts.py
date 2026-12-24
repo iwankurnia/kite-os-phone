@@ -3,7 +3,7 @@ import kitemobile as km
 import kiteui
 from gi.repository import Gdk, Gio, Gtk
 
-from kitemobile import glass
+from kitemobile import glass, metrics
 
 from . import space
 
@@ -42,7 +42,7 @@ class FootPage(km.Page):
 
     def __init__(self, title="", order=("job", "carry", "choose"), **how):
         self.bars, self.order = {}, order
-        box = self.bar_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box = self.bar_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.HEAD_GAP)
         super().__init__(title, foot=box, **how)
         add_class(self.foot_holder, "kk-floating")
         self.foot_holder.set_no_show_all(True)
@@ -77,13 +77,13 @@ class ToolBar(Gtk.Box):
     def __init__(self, items):
         super().__init__(homogeneous=True)
         add_class(self, "kk-tools")
-        glass.behind(self, glass.Glass(20))
+        glass.behind(self, glass.Glass(metrics.ROUND))
         self.buttons = {}
         for item in items:
             button = self.buttons[item[1]] = Gtk.Button()
             column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, valign=Gtk.Align.CENTER)
             column.pack_start(kiteui.icon_image(item[0], 24), False, False, 0)
-            column.pack_start(km.Label(item[1], "kk-tool-words", xalign=0.5), False, False, 0)
+            column.pack_start(km.Label(item[1], use="hint", xalign=0.5), False, False, 0)
             button.add(column)
             add_class(button, "kk-tool")
             km.set_name(button, item[1])
@@ -101,15 +101,15 @@ class Note(Gtk.Box):
         super().__init__(spacing=0)
         self.part, self.shown_part = None, False
         add_class(self, "kk-note")
-        glass.behind(self, glass.Glass(16))
+        glass.behind(self, glass.Glass(metrics.ROUND))
         self.connect_after("draw", self._draw_part)
         words = Gtk.Box(spacing=space.ICON_GAP)
         self.image = kiteui.icon_image(icon, icon_size) if isinstance(icon, str) else icon
         if self.image is not None:
             words.pack_start(self.image, False, False, 0)
         column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
-        self.title = km.Label(title, "kk-note-title")
-        self.second = km.Label(second, "km-row-second")
+        self.title = km.Label(title)
+        self.second = km.Label(second, use="second")
         self.second.set_no_show_all(True)
         self.second.set_visible(bool(second))
         column.pack_start(self.title, False, False, 0)
@@ -126,6 +126,8 @@ class Note(Gtk.Box):
             add_class(words, "kk-note-words")
         self.pack_start(self.words, True, True, 0)
         for button in buttons:
+            if button is buttons[-1] and hasattr(button, "at_side"):
+                button.at_side("end")           # its symbol ends 16 from the edge, as the words begin
             self.pack_start(button, False, False, 0)
 
     def set_words(self, title, second=""):
@@ -145,7 +147,7 @@ class Note(Gtk.Box):
             return False
         width, height = self.get_allocated_width(), self.get_allocated_height()
         found, c = self.get_style_context().lookup_color("kite_accent")
-        glass.outline(cr, 0, 0, width, height, 16, 16)
+        glass.outline(cr, 0, 0, width, height, metrics.ROUND, metrics.ROUND)
         cr.clip()
         if found:
             cr.set_source_rgba(c.red, c.green, c.blue, 0.22)
@@ -160,7 +162,7 @@ class Note(Gtk.Box):
 class Tile(Gtk.Button):
     """A place on glass: KiteOS's large coloured icon over its name."""
 
-    def __init__(self, icon, name, on_click, size=40, second=None):
+    def __init__(self, icon, name, on_click, size=metrics.TILE, second=None):
         super().__init__()
         column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, valign=Gtk.Align.CENTER)
         image = icon if isinstance(icon, Gtk.Widget) else Gtk.Image.new_from_gicon(
@@ -168,9 +170,9 @@ class Tile(Gtk.Button):
         if isinstance(image, Gtk.Image):
             image.set_pixel_size(size)
         column.pack_start(image, False, False, 0)
-        column.pack_start(km.Label(name, "kk-tile-words", xalign=0.5), False, False, 0)
+        column.pack_start(km.Label(name, use="second", xalign=0.5), False, False, 0)
         if second:
-            column.pack_start(km.Label(second, "km-row-second", xalign=0.5), False, False, 0)
+            column.pack_start(km.Label(second, use="hint", xalign=0.5), False, False, 0)
         self.add(column)
         add_class(self, "kk-tile")
         km.set_name(self, ", ".join(t for t in (name, second) if t))

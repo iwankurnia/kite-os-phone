@@ -1,0 +1,2 @@
+run = /repo/tests/mobile/data/with.py KITE_CAMERA_TEST=none kite-camera
+settle = 500

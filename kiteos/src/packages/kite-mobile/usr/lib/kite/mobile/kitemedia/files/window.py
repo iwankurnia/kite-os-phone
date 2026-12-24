@@ -22,7 +22,10 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 from kiteapps import common  # noqa: E402
 from kitefiles import archive, attrs, engine, names, sidebar, thumbs, trash, undo  # noqa: E402
 
-from .. import launch, look, plural, share  # noqa: E402
+from kitemobile import metrics  # noqa: E402
+from kitemobile.widgets import Column  # noqa: E402
+
+from .. import launch, look, plural, share, space  # noqa: E402
 from ..longlist import PHOTOS, ROWS, TILES, Look, LongList  # noqa: E402
 from ..parts import FootPage, Note, Tile, ToolBar, grid, icon_surface  # noqa: E402
 from ..pictures import Later, Pictures  # noqa: E402
@@ -205,12 +208,12 @@ class FilesWindow(km.PhoneWindow):
     def _carry_note(self, can):
         op, paths = self.carried
         put = km.BigButton("Move here" if op == "move" else "Copy here", self.put_down)
-        kiteui.add_class(put, "kk-note-button")
+        kiteui.add_class(put, "kk-low")
         put.set_valign(Gtk.Align.CENTER)
         put.set_sensitive(can)
         return Note("folder-move-symbolic" if op == "move" else "edit-copy-symbolic", jobs.items(paths),
                     "" if can else "Nothing can be put in this folder",
-                    buttons=[put, km.IconButton("window-close-symbolic", "Do not", self.drop, size=18)])
+                    buttons=[put, km.IconButton("window-close-symbolic", "Do not", self.drop)])
 
     def carry(self, op, paths):
         self.carried = (op, list(paths))
@@ -415,10 +418,16 @@ class ListPage(FootPage):
         self.cancel = None
         self.sections = []
         self.loaded = False
-        self.longs = LongList(self.scroller, self.describe, self.tapped, self.held, self.menu, kind=self.kind)
-        self.add(self.longs)
+        self.longs = None
+        self.new_list()
         self.on_shown = self.reload
         self.on_left = self.left
+
+    def new_list(self):
+        """Rows, photos or tiles, as `kind` says."""
+        self.clear()
+        self.longs = LongList(self.scroller, self.describe, self.tapped, self.held, self.menu, kind=self.kind)
+        self.add(self.longs)
 
     def left(self):
         if self.cancel is not None:
@@ -484,10 +493,10 @@ class ListPage(FootPage):
 
     # -- one row
     def describe(self, item):
-        shared_, size = self.shared, 40
+        shared_, size = self.shared, metrics.PICTURE
         picture, full = None, False
         if item.is_picture and not item.is_dir and item.trashed is None:
-            side = size if self.kind == ROWS else 120
+            side = size if self.kind == ROWS else 112
             picture = shared_.pics.get((item.path, item.mtime, side), lambda: square(item.path, side * shared_.scale),
                                        lambda _k: self.longs.update(item), lambda _k: item in self.longs.near)
             full = picture is not None or self.kind == PHOTOS
@@ -498,7 +507,7 @@ class ListPage(FootPage):
             count, icon = fact if fact else (None, None)
         if picture is None and not full:
             special = self.files_icon(item)
-            picture = icon_surface(icon or special or item.gicon(), size if self.kind == ROWS else 64, shared_.scale)
+            picture = icon_surface(icon or special or item.gicon(), size if self.kind == ROWS else metrics.TILE, shared_.scale)
         faint = item.hidden or (self.files.carried is not None and self.files.carried[0] == "move" and
                                 item.path in self.files.carried[1])
         return Look(names.ltr_name(item.name), data.second_line(item, count) if self.kind == ROWS else "", picture, full,
@@ -550,7 +559,7 @@ class ListPage(FootPage):
             self.actions.remove(child)
         if on:
             self.add_action(km.IconButton("edit-select-all-symbolic", "Choose all", self._all))
-            self.add_action(km.IconButton("window-close-symbolic", "Stop choosing", lambda: self.choose(False), size=18))
+            self.add_action(km.IconButton("window-close-symbolic", "Stop choosing", lambda: self.choose(False)))
             self._choice_words()
         else:
             for action in self.plain[2]:
@@ -765,9 +774,7 @@ class FolderPage(ListPage):
         self.shared.save(**changed)
         if "grid" in changed:
             self.kind = self.longs.kind = TILES if changed["grid"] else ROWS
-            self.longs.destroy()
-            self.longs = LongList(self.scroller, self.describe, self.tapped, self.held, self.menu, kind=self.kind)
-            self.add(self.longs)
+            self.new_list()
         for page in self.files.every_page():
             if isinstance(page, FolderPage):
                 page.reload(quiet=True)
@@ -819,10 +826,8 @@ class BrowsePage(FolderPage):
                       "photos": ("No photos yet", "What you take with Camera shows up here.", "camera-photo-symbolic"),
                       "downloads": ("No downloads yet", "What you save from the browser goes here.",
                                     "folder-download-symbolic")}.get(source, FolderPage.EMPTY)
-        self.longs.destroy()
         self.kind = kind
-        self.longs = LongList(self.scroller, self.describe, self.tapped, self.held, self.menu, kind=kind)
-        self.add(self.longs)
+        self.new_list()
         self.to_top()
         self.loaded = False
         if self.monitor:
@@ -1011,11 +1016,10 @@ class DetailsPage(km.Page):
             return
         item = items[0]
         special = ListPage.files_icon(item)
-        head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        head.pack_start(Gtk.Image.new_from_surface(icon_surface(special or item.gicon(), 72)), False, False, 0)
-        words = km.Label(item.name, "kk-big-name", lines=4, xalign=0.5)
+        head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.CARD_GAP)
+        head.pack_start(Gtk.Image.new_from_surface(icon_surface(special or item.gicon(), metrics.TILE)), False, False, 0)
+        words = km.Label(item.name, lines=4, xalign=0.5, use="head")
         words.set_justify(Gtk.Justification.CENTER)
-        words.set_selectable(False)
         head.pack_start(words, False, False, 0)
         self.add(head)
         self.size_row = km.Row("Size", "Counting…" if item.is_dir else names.format_bytes_exact(item.size))
@@ -1025,7 +1029,7 @@ class DetailsPage(km.Page):
                               lines=3),
                        km.Row("Changed", names.format_date_long(item.mtime)))
         self.add(card)
-        self.more = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.more = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.add(self.more)
         try:
             mode = os.stat(item.path).st_mode
@@ -1053,9 +1057,10 @@ class DetailsPage(km.Page):
         def found(sections):
             if self.cancel.is_set():
                 return
+            column = Column(margin=0)
             for title, rows in sections:
-                self.more.pack_start(km.Section(title), False, False, 0)
-                self.more.pack_start(km.Card(*(km.Row(label, value=str(text)) for label, text in rows[:12])), False, False, 0)
+                column.put(km.Section(title), km.Card(*(km.Row(label, value=str(text)) for label, text in rows[:12])))
+            self.more.pack_start(column, False, False, 0)
             self.more.show_all()
         kiteui.run_async(lambda: mediainfo.read(paths[0], self.items[0].kind), found)
 
@@ -1111,13 +1116,13 @@ class HomePage(FootPage):
         if recent:
             card = km.Card()
             for item in recent:
-                card.add_row(km.Row(item.name, item.note, icon=Gtk.Image.new_from_surface(icon_surface(item.gicon(), 32)),
-                                    icon_size=32, chevron=False, on_activate=lambda i=item: self.files.open_item(i)))
+                card.add_row(km.Row(item.name, item.note, icon=Gtk.Image.new_from_surface(icon_surface(item.gicon(), metrics.PICTURE)),
+                                    icon_size=metrics.PICTURE, chevron=False, on_activate=lambda i=item: self.files.open_item(i)))
             card.add_row(km.Row("All recent files", on_activate=self.all_recent))
             self.add(km.Section("Recent"), card)
         thrown = data.trash_count()
-        self.add(km.Card(km.Row("Trash", plural(thrown, "item") if thrown else "Empty", icon_size=32,
-                                icon=Gtk.Image.new_from_surface(icon_surface("user-trash-full" if thrown else "user-trash", 32)),
+        self.add(km.Card(km.Row("Trash", plural(thrown, "item") if thrown else "Empty", icon_size=metrics.PICTURE,
+                                icon=Gtk.Image.new_from_surface(icon_surface("user-trash-full" if thrown else "user-trash", metrics.PICTURE)),
                                 on_activate=lambda: self.files.pushed(TrashPage(self.files)))))
         self.files.feet() if self.files.shared.window is self.files else None
 
@@ -1132,7 +1137,7 @@ class HomePage(FootPage):
         room = data.space(drive.path) if drive.path else None
         second = "%s of %s used" % (names.format_size(room[1] - room[0]), names.format_size(room[1])) if room else \
             drive.why or "Not open"
-        picture = Gtk.Image.new_from_surface(icon_surface(drive.icon, 36))
+        picture = Gtk.Image.new_from_surface(icon_surface(drive.icon, metrics.PICTURE))
 
         def go():
             if drive.kind == drives.PHONE:
@@ -1140,7 +1145,7 @@ class HomePage(FootPage):
             else:
                 self.shared.drives.open(drive, self.files, self.open)
         menu = None if drive.kind == drives.PHONE else lambda: self._drive_menu(drive)
-        row = km.Row(drive.name, second, icon=picture, icon_size=36, on_activate=go, menu=menu,
+        row = km.Row(drive.name, second, icon=picture, icon_size=metrics.PICTURE, on_activate=go, menu=menu,
                      control=meter(1.0 - room[0] / float(room[1])) if room else None, chevron=False)
         return row
 
@@ -1169,13 +1174,13 @@ class HomePage(FootPage):
         text = "The phone or Files was switched off meanwhile. Everything that was not finished is still where it was."
         if not there:
             text = "“%s” is not there now. Put the card or stick back in to go on." % (os.path.basename(entry.dest) or entry.dest)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        kiteui.add_class(box, "kite-card", "kk-news")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.HEAD_GAP)
+        kiteui.add_class(box, "kite-card", "km-panel")
         box.pack_start(km.Label("%s %s to %s was not finished" % (
-            verb, jobs.items(entry.sources), os.path.basename(entry.dest.rstrip("/")) or "/"), "kk-news-title", lines=4),
+            verb, jobs.items(entry.sources), os.path.basename(entry.dest.rstrip("/")) or "/"), lines=4),
             False, False, 0)
-        box.pack_start(km.Label(text, "km-row-second", lines=6), False, False, 0)
-        line = Gtk.Box(spacing=8, homogeneous=True)
+        box.pack_start(km.Label(text, use="second", lines=6), False, False, 0)
+        line = Gtk.Box(spacing=space.CARD_GAP, homogeneous=True)
 
         def leave():
             journal.clean(entry)
@@ -1196,8 +1201,8 @@ class HomePage(FootPage):
 def meter(part):
     bar = km.Meter(part, "%d %% full" % round(part * 100))
     bar.set_hexpand(True)
-    bar.set_margin_top(6)
-    bar.set_margin_bottom(8)
+    bar.set_margin_top(space.HEAD_GAP)
+    bar.set_margin_bottom(space.HEAD_GAP)
     return bar
 
 
@@ -1225,7 +1230,7 @@ class SharesPage(FootPage):
         card = km.Card()
         for drive in found:
             card.add_row(km.Row(drive.name, drives.host_of(drive.uri) + (" · Connected" if drive.path else ""),
-                                icon=Gtk.Image.new_from_surface(icon_surface(drive.icon, 36)), icon_size=36,
+                                icon=Gtk.Image.new_from_surface(icon_surface(drive.icon, metrics.PICTURE)), icon_size=metrics.PICTURE,
                                 on_activate=lambda d=drive: self.shared.drives.open(d, self.files, self.open),
                                 menu=lambda d=drive: self.menu(d)))
         self.add(card)
@@ -1268,7 +1273,7 @@ class ConnectPage(km.Page):
                               on_done=lambda _t: self.go())
         self.add(self.field, km.Label("A folder shared by a Windows computer or a NAS: \\\\computer\\folder. For a server with "
                                       "SSH: sftp://computer/folder. Both must be in the same network as this phone.",
-                                      "km-row-second", lines=8))
+                                      use="second", lines=8))
         self.on_shown = self.field.entry.grab_focus
         self.on_left = lambda: self.running and self.running.cancel()
         self.button.set_sensitive(False)

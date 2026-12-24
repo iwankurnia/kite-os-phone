@@ -16,6 +16,10 @@ RUN printf 'path-exclude=/usr/share/doc/*\npath-exclude=/usr/share/man/*\npath-e
     adwaita-icon-theme hicolor-icon-theme dmz-cursor-theme fonts-inter fonts-jetbrains-mono fonts-noto-color-emoji \
     procps psmisc curl ca-certificates sassc gtk-update-icon-cache jq \
  && rm -rf /var/lib/apt/lists/*
+# the media apps: the sink that draws under a window, the test camera, an H.264 encoder, archives, GtkSourceView's styles
+RUN apt-get update -q && apt-get install -y -q --no-install-recommends gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
+    gstreamer1.0-plugins-ugly gstreamer1.0-tools libarchive-tools shared-mime-info qpdf git python3-cryptography \
+ && rm -rf /var/lib/apt/lists/*
 COPY themes.hook /tmp/themes.hook
 RUN sh /tmp/themes.hook && rm /tmp/themes.hook
 RUN useradd -m -u 1001 kite

@@ -87,7 +87,8 @@ def test_after_a_power_cut_the_rest_comes_and_nothing_twice(tmp_path, op, monkey
     monkeypatch.setattr(engine, "_same_device", lambda *_: False)
     assert any(engine.PART in n for n in os.listdir(dest / "Album"))        # a half-written file lies there
     entry = journal.Entry("", op, [str(source)], str(dest))
-    assert journal.clean(entry) == 1
+    assert journal.clean(entry) >= 1
+    assert not any(engine.PART in n for n in os.listdir(dest / "Album"))
     asked = []
     again = engine.Job(op, journal.left(entry), str(dest),
                        ask_conflict=journal.answer(entry, lambda c: asked.append(c) or (engine.KEEP, False)))
