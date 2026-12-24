@@ -1,0 +1,12 @@
+#!/bin/sh
+# Stands in for the lock screen: owns its name until /tmp/unlock appears.
+echo "$$" >> /tmp/locks
+busctl --user status org.kiteos.Lock >/dev/null 2>&1 && exit 0
+systemd-run --user --quiet --collect python3 -c '
+import os
+from gi.repository import Gio, GLib
+loop = GLib.MainLoop()
+Gio.bus_own_name(Gio.BusType.SESSION, "org.kiteos.Lock", 0, None, None, None)
+GLib.timeout_add(500, lambda: loop.quit() if os.path.exists("/tmp/unlock") else True)
+loop.run()'
+sleep 0.5

@@ -320,8 +320,9 @@ OWN_ADDONS = (("kite-place", "place"),             # title bars never off screen
               ("kite-damage", "ipc"),              # only what changed in a window is copied (DBeaver whole)
               ("kite-rotate", "ipc"),              # the screen turns with an animation (tablet.py asks)
               ("kite-power-key", "ipc"),           # the power button's press, hold, screen off (power.py)
-              ("kite-cover", "ipc"))               # a picture over the screen until what is behind it is
+              ("kite-cover", "ipc"),               # a picture over the screen until what is behind it is
                                                    # drawn: signing in and out, the lock screen (cover.py)
+              ("kite-rest", "ipc"))                # what paused apps need (phones only: package kite-mobile)
 
 
 TRUE = ("true", "1", "yes", "on")
@@ -362,6 +363,9 @@ def own_plugins(config):
             plugins.insert(0, want)
     for ours, after in OWN_ADDONS:
         have = any(os.path.isfile(os.path.join(d, "lib%s.so" % ours)) for d in folders)
+        if ours == "kite-rest":
+            have = have and os.path.isdir(os.path.join(os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile"),
+                                                       "kitelife"))
         plugins = [p for p in plugins if p != ours]
         if have:
             where = plugins.index(after) + 1 if after in plugins else len(plugins)
