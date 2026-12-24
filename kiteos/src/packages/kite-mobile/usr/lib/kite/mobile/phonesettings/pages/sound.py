@@ -73,6 +73,12 @@ class Ringing:
         km.choose(self.page.window, "Ringtone", RINGTONES, self.values.get("ringtone"), pick)
 
 
+def one_speaker(name, devices):
+    """Does it play on the phone's own speaker or earpiece? There is one of each: no left and no right."""
+    words = (devices.get_active_text() or "").lower()
+    return (name or "").startswith("alsa_output.") and ("speaker" in words or "earpiece" in words)
+
+
 class Page(desk.Page):
     rows = (("ring", "Ring, vibrate or silent", "ringer mute quiet mode"),
             ("ringtone", "Ringtone", "ring tone melody call"),
@@ -135,5 +141,7 @@ class Page(desk.Page):
         super().fill(state)
         for side in (self.output, self.input):
             widgets.show(side.device_row, len(side.devices.get_model()) > 1)
+        if one_speaker(self.output.device, self.output.devices):
+            widgets.show(self.output.balance_row, False)
         widgets.show(self.devices.section, False)           # the choice is in each side's first row
         widgets.show(self.devices.cards_box, False)

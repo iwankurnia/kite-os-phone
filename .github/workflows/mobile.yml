@@ -54,6 +54,9 @@ jobs:
       - name: Measurements
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' && startsWith(matrix.part, '1/') }}
         run: tests/mobile/run.sh perf --perf
+      - name: What stays behind, and what runs at rest
+        if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' && startsWith(matrix.part, '4/') }}
+        run: tests/mobile/run.sh soak --soak
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -62,6 +65,7 @@ jobs:
             out
             touch
             perf
+            soak
           retention-days: 7
           if-no-files-found: ignore
   together:                         # one artifact and one report, whatever the number of machines

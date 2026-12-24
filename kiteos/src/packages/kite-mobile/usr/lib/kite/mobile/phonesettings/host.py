@@ -13,6 +13,7 @@ import importlib
 import traceback
 
 import kitemobile as km
+import kiteui
 from gi.repository import GLib
 
 from kitesettings.page import BasePage
@@ -48,6 +49,13 @@ class PhonePage(BasePage):
     def keep(self, key, row):
         """ROW is what the search jumps to for KEY."""
         return self.anchor(key, row)
+
+
+def store(page, key, value):
+    """One of the shell's settings (kite-shell-config), off the main loop; said when it did not take it."""
+    from kitesettings import util
+    kiteui.run_async(lambda: util.wf_set("kite-shell", key, value),
+                     lambda fine: fine or page.on_screen and page.window.snack("Not saved: the shell did not take it"))
 
 
 def gsettings(schema):
@@ -95,7 +103,9 @@ class Host(km.Page):
         self.page, self.wanted_row = page, row
         self.running = self.arrived = False
         error = widget = None
+        self.window_of_page = window
         page.window = window
+        page.later = self.later         # in place of the laptop's, which waits for ever when its work fails
         try:
             widget = page.build()
         except Exception:
@@ -135,8 +145,34 @@ class Host(km.Page):
     def _call(self, method):
         try:
             method()
-        except Exception:
-            log("%s:\n%s" % (self.page.id, traceback.format_exc()))
+        except Exception as e:
+            self.broke(e)
+
+    def later(self, work, done):
+        """kitesettings.page.BasePage.later(), and when it fails the page says so and offers to try again."""
+        def finished(result):
+            if not self.page.on_screen:
+                return
+            try:
+                done(result)
+            except Exception as e:
+                self.broke(e)
+                return
+            GLib.idle_add(lambda: self.window_of_page.refit() and False)
+
+        kiteui.run_async(work, finished, lambda e: self.page.on_screen and self.broke(e) and False)
+
+    def broke(self, error):
+        """What it was going to show could not be read or shown: in words, not an empty page or a spinner."""
+        log("%s:\n%s" % (self.page.id, "".join(traceback.format_exception(error))))
+        if self.page.on_screen:
+            self.set_state("failed", "This page could not be read", str(error)[:200] or type(error).__name__,
+                           button=("Try again", self.again))
+
+    def again(self):
+        self.set_state("ready")
+        self.rest()
+        self.run()
 
     def jump(self, key):
         """Bring a row into sight and mark it for a moment."""

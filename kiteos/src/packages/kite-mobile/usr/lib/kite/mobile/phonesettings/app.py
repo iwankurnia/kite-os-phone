@@ -221,13 +221,17 @@ class SettingsWindow(km.PhoneWindow):
         if self.is_active():
             if isinstance(self.running, host.Host):
                 self.running.run()
+            elif self.running is self.list:             # the battery's level is of before by now
+                self.refresh_values()
         else:
             self.rest_timer = GLib.timeout_add_seconds(REST_AFTER, self.rest)
 
     def rest(self):
         self.rest_timer = 0
         ours = any(w.is_active() for w in Gtk.Window.list_toplevels() if isinstance(w, Gtk.Window))
-        if not ours and not self.kite_phone.sheets and isinstance(self.running, host.Host):
+        if ours:                        # a sheet of ours: look again, for nobody tells when another app covers it
+            self.rest_timer = GLib.timeout_add_seconds(REST_AFTER, self.rest)
+        elif isinstance(self.running, host.Host):
             self.running.rest()
         return False
 

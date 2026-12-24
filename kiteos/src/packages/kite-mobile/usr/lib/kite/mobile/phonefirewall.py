@@ -15,6 +15,7 @@ import kiteui  # noqa: E402
 from gi.repository import Gio, GLib, Gtk  # noqa: E402
 
 from phoneparts import body, field_name, note, pair  # noqa: E402
+from phonesettings.appinfo import own_process  # noqa: E402
 
 PAGES = ("overview", "networks", "allowed", "blocked", "settings", "mobile")
 WHAT = {"private": "Private", "public": "Public", "shared": "Hotspot"}
@@ -29,6 +30,8 @@ class Firewall(km.PhoneWindow):
         self.set_icon_name("kite-firewall")
         self.saved, self.monitors, self.queued, self.fillers = None, [], 0, {}
         self.pictures = {}
+        self.gone = False
+        self.choices = {}                       # app -> what was chosen while the last choice was being made
         self.read()
         self.set_tabs([("overview", "Overview"), ("networks", "Networks"), ("allowed", "Allowed"), ("blocked", "Blocked")],
                       {"overview": lambda: self.page("overview", "Firewall", self.fill_overview, gear=True),
@@ -39,8 +42,18 @@ class Firewall(km.PhoneWindow):
             monitor = Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.NONE, None)
             monitor.connect("changed", lambda *_: self.soon())
             self.monitors.append(monitor)
-        kiteui.run_async(network.saved, self.on_saved, lambda _e: self.on_saved([]))
-        self.connect("destroy", lambda *_: [m.cancel() for m in self.monitors])
+        self.asking = False
+        self.ask_saved()
+        self.connect("destroy", self.on_gone)
+
+    def on_gone(self, *_):
+        self.gone = True
+        for monitor in self.monitors:
+            monitor.cancel()
+        if self.queued:
+            GLib.source_remove(self.queued)
+            self.queued = 0
+        self.fillers.clear()
 
     # -- what is known
     def read(self):
@@ -56,28 +69,35 @@ class Firewall(km.PhoneWindow):
     def profile_of(self, entry):
         return self.interfaces.get(entry.get("device"), {}).get("profile", "public")
 
+    def ask_saved(self):
+        if not self.asking:
+            self.asking = True
+            kiteui.run_async(self.network.saved, self.on_saved, lambda _e: self.on_saved([]))
+
     def on_saved(self, saved):
+        self.asking = False
         self.saved = saved if saved is not None else []
         self.soon()
 
     def soon(self):
-        if not self.queued:
+        if not self.queued and not self.gone:
             self.queued = GLib.timeout_add(200, self.again)
 
     def again(self):
         self.queued = 0
+        before = set(self.interfaces)
         self.read()
-        shown = {self.stack.top_page()} | set(self.kite_phone.tab_pages.values())
-        for page, fill in list(self.fillers.items()):
-            if page in shown or page in self.stack.pages:
-                fill(page)
+        if set(self.interfaces) != before:      # a network joined since: is it saved now?
+            self.ask_saved()
+        for fill, page in list(self.fillers.items()):
+            fill(page)
         return False
 
     def page(self, _name, title, fill, gear=False):
         actions = [km.IconButton("emblem-system-symbolic", "Firewall settings", self.open_settings)] if gear else []
         page = km.Page(title, actions=actions)
-        page.kite_parts = []
-        self.fillers[page] = fill
+        self.fillers[fill] = page               # one page of each kind; a former one goes from here with it
+        page.connect("destroy", lambda gone: self.fillers.get(fill) is gone and self.fillers.pop(fill))
         fill(page)
         return page
 
@@ -378,17 +398,30 @@ class Firewall(km.PhoneWindow):
             row.switch.connect("notify::active", self.on_mobile, app, name)
             card.add_row(row)
         self.put(page, note("An app that is off waits for Wi-Fi: over mobile data it reaches nothing. Web apps belong to the "
-                            "browser they run in."), card)
+                            "browser they run in, and KiteOS's own small apps are not listed."), card)
 
     def on_mobile(self, switch, _what, app, name):
+        """One change of an app after the other: tapped twice quickly, the last tap counts."""
         if getattr(switch, "kite_quiet", False):
             return
-        on = switch.get_active()
+        busy = app in self.choices
+        self.choices[app] = switch.get_active()
+        if not busy:
+            self.choose(switch, app, name)
+
+    def choose(self, switch, app, name):
+        on = self.choices[app]
 
         def done(problem):
+            if self.gone:
+                return
+            if not problem and self.choices[app] != on:
+                self.choose(switch, app, name)
+                return
+            del self.choices[app]
             if problem:
                 switch.kite_quiet = True
-                switch.set_active(not on)
+                switch.set_active(self.mobile.allowed(app))
                 switch.kite_quiet = False
                 self.snack("%s: %s" % (name, problem))
         kiteui.run_async(lambda: self.mobile.ask(app, on), done, lambda e: done(str(e)))
@@ -409,6 +442,8 @@ class Firewall(km.PhoneWindow):
             except GLib.Error as e:
                 err = e.message
             status = process.get_exit_status() if process.get_if_exited() else 1
+            if self.gone:
+                return
             if status == 0:
                 if done:
                     done()
@@ -416,17 +451,6 @@ class Firewall(km.PhoneWindow):
                 km.message(self, "The firewall could not be changed", (err or "").strip()[-300:] or "The helper failed.")
             self.soon()
         child.communicate_utf8_async(None, None, finished)
-
-
-def own_process(app):
-    """Does APP run in a scope of its own? KiteOS's small apps share one, web apps a browser's."""
-    if app.startswith(("kite-", "org.kiteos.")):
-        return app == "kite-browser"
-    try:
-        from phonesettings.appinfo import WEB_APP
-        return not WEB_APP.match(app)
-    except ImportError:
-        return True
 
 
 class AddPort(km.Page):

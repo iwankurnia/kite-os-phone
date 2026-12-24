@@ -71,7 +71,8 @@ def unit_of(pid, proc="/proc"):
 
 
 def words_for(group, lives):
-    """The line under a process's name. LIVES: {unit: org.kiteos.Life1's app}."""
+    """The line under a process's name. LIVES: {unit: org.kiteos.Life1's app}. "Part of KiteOS" is only what
+    Task Manager protects or starts again: a program without a picture may be anybody's."""
     app = lives.get(group.get("unit"))
     if group["hung"]:
         return "Does not answer"
@@ -81,7 +82,7 @@ def words_for(group, lives):
                  "running": "In the background" + (": " + why[:1].lower() + why[1:] if why else "")}.get(state)
         if words:
             return words + (", wakes now and then" if state == "paused" and app.get("policy") == "checkin" else "")
-    if group["restart"] or group["kind"] == "background" and not group["icon"]:
+    if group["restart"] or group["kind"] == "background" and not group["endable"]:
         return "Part of KiteOS"
     return {"app": "Open", "background": "In the background", "system": "System"}[group["kind"]]
 
@@ -171,10 +172,15 @@ class TaskManager(km.PhoneWindow):
         self.connect("notify::is-active", lambda *_: self.follow())
         self.connect("map", lambda *_: self.follow())
         self.connect("destroy", lambda *_: self.rest())
+        self.gone = False
 
     # -- measuring, only while somebody looks
+    def looked_at(self):
+        """One of our windows is in front (a sheet is one of its own, with the compositor's help)."""
+        return any(w.is_active() for w in Gtk.Window.list_toplevels() if isinstance(w, Gtk.Window))
+
     def follow(self):
-        ours = self.is_active() or bool(self.kite_phone.sheets)
+        ours = self.looked_at()
         want = {"processes": PROCESSES_S, "performance": PERFORMANCE_S}.get(self.tab, 0) if ours and self.get_mapped() else 0
         if self.timer:
             GLib.source_remove(self.timer)
@@ -184,6 +190,7 @@ class TaskManager(km.PhoneWindow):
             self.timer = GLib.timeout_add_seconds(want, self.measure)
 
     def rest(self):
+        self.gone = True
         if self.timer:
             GLib.source_remove(self.timer)
             self.timer = 0
@@ -196,6 +203,11 @@ class TaskManager(km.PhoneWindow):
         self.follow()
 
     def measure(self):
+        if self.gone:
+            return False
+        if not self.looked_at():                        # a sheet was open as another app came in front
+            self.timer = 0
+            return False
         if self.tab == "performance":
             self.tick()
         elif self.tab == "processes" and not self.looking:
@@ -242,11 +254,15 @@ class TaskManager(km.PhoneWindow):
 
     def no_groups(self, error):
         self.looking = False
+        if self.gone:
+            return
         self.processes.set_state("failed", "The processes could not be read", str(error)[:160],
                                  button=("Try again", self.measure))
 
     def show_groups(self, groups):
         self.looking = False
+        if self.gone:
+            return
         if self.processes.state is not None:
             self.processes.set_state("ready")
         self.groups = {g["key"]: g for g in groups}
@@ -353,20 +369,28 @@ class TaskManager(km.PhoneWindow):
         sheet.open()
 
     def end_task(self, group):
-        """Ask it to end, make it end after 3 s (the same process only). A paused program hears
-        nothing: the background service lets it go on first."""
+        """Ask it to end, make it end after 3 s: the same processes only, for the sheet may have been open
+        for long and the number belong to another by now. A paused program hears nothing: the background
+        service lets it go on first."""
+        def same(pid):
+            p = self.data.read_proc(pid)
+            return p is not None and p.start == group["starts"].get(pid)
         if self.life is not None and group["unit"] in self.lives:
             self.life.do("Thaw", "s", self.lives[group["unit"]]["id"])
-        for pid in group["pids"]:
+        there = [pid for pid in group["pids"] if same(pid)]
+        for pid in there:
             try:
                 os.kill(pid, signal.SIGTERM)
             except OSError:
                 pass
+        if not there:
+            self.snack("%s has ended already" % group["name"])
+            self.measure()
+            return
 
         def force():
-            for pid, start in group["starts"].items():
-                p = self.data.read_proc(pid)
-                if p and p.start == start:
+            for pid in there:
+                if same(pid):
                     try:
                         os.kill(pid, signal.SIGKILL)
                     except OSError:
@@ -539,7 +563,7 @@ class TaskManager(km.PhoneWindow):
     # -- start-up apps
     def make_startup(self):
         page = km.Page("Start-up apps")
-        entries = self.data.startup_entries()
+        entries = [e for e in self.data.startup_entries() if not plumbing(e)]
         if not entries:
             return page.set_state("empty", "Nothing starts by itself", "Only KiteOS does.", icon="media-playback-start-symbolic")
         own, needed = km.Card(), km.Card()
@@ -548,8 +572,9 @@ class TaskManager(km.PhoneWindow):
             if entry["essential"]:
                 needed.add_row(km.Row(entry["name"], entry["comment"] or None, icon=icon, value="Needed"))
             else:
-                own.add_row(km.SwitchRow(entry["name"], entry["comment"] or None, entry["enabled"],
-                                         lambda on, f=entry["file"]: self.data.set_startup(f, on), icon=icon))
+                row = km.SwitchRow(entry["name"], entry["comment"] or None, entry["enabled"], icon=icon, lines=4)
+                row.switch.connect("notify::active", self.on_startup, entry["file"])
+                own.add_row(row)
         page.add(note("They start with the phone and then pause. Fewer leaves more memory free."))
         if own.get_children():
             own.set_sensitive(not self.admin)
@@ -557,6 +582,25 @@ class TaskManager(km.PhoneWindow):
         if needed.get_children():
             page.add(km.Section("KiteOS needs these"), needed)
         return page
+
+
+    def on_startup(self, switch, _what, file):
+        try:
+            self.data.set_startup(file, switch.get_active())
+        except OSError as e:
+            self.snack("Not saved: %s" % (e.strerror or e))
+            switch.handler_block_by_func(self.on_startup)
+            switch.set_active(not switch.get_active())
+            switch.handler_unblock_by_func(self.on_startup)
+
+
+def plumbing(entry):
+    """Not an app somebody would switch off, as Settings > Apps sees it (the night light has its own switch)."""
+    try:
+        from kitesettings import autostart
+        return not entry["essential"] and autostart.is_plumbing(entry["file"], {"Name": entry["name"]})
+    except ImportError:
+        return False
 
 
 def open_settings(address):

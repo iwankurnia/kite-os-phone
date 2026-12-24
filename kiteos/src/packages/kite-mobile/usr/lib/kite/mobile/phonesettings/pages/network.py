@@ -171,8 +171,10 @@ class Network(host.PhonePage):
         self.save(conn, values)
 
     def edit(self, conn):
-        values = netdialogs.ask_ip(self.window, self.ssid, desk.nmconn.ip_form(conn))
+        now = desk.nmconn.ip_form(conn)
+        values = netdialogs.ask_ip(self.window, self.ssid, now)
         if values is not None:
+            values["metered"] = now.get("metered", False)       # "Save data here", on the page before
             self.save(conn, values)
 
     def save(self, conn, values):

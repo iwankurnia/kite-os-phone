@@ -6,7 +6,7 @@ import kitemobile as km
 import kiteui
 from gi.repository import Gio, GLib, Gtk
 
-from .. import desktop, host
+from .. import desktop, host, parts
 
 desk = desktop.module("pages.storage")
 storage = desktop.module("storage")
@@ -120,7 +120,7 @@ class Page(desk.Page):
             if mount is not None:
                 mount.get_root().query_filesystem_info_async("filesystem::*", GLib.PRIORITY_DEFAULT, None, self.sized, row)
         if not found:
-            self.cards.add_row(km.Row("No memory card", "Its place is in the tray beside the SIM card",
+            self.cards.add_row(km.Row("No memory card", parts.about("card", "One that you put in shows here"),
                                       icon="media-flash-symbolic"))
         self.cards.show_all()
 

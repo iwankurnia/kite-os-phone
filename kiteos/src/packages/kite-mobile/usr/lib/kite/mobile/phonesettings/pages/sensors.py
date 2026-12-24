@@ -5,7 +5,6 @@ iio-sensor-proxy (net.hadess.SensorProxy) says which sensors there are. A sensor
 measures only while somebody has claimed it: here the light and the nearby sensor
 are claimed for the test, while it is open, and at no other time."""
 import kitemobile as km
-import kiteui
 from gi.repository import GLib
 
 from .. import bus, desktop, host
@@ -26,7 +25,7 @@ class Page(host.PhonePage):
 
     def build(self):
         self.proxy = bus.Service(PROXY, PATH, start=True)
-        self.quiet = False
+        self.quiet, self.chosen = False, (False, False)
         self.rotate = self.keep("rotate", km.SwitchRow("Turn the screen with the phone", "Off: it stays as it is",
                                                        icon="rotation-allowed-symbolic", on_change=self.on_rotate))
         self.light = self.keep("light", km.SwitchRow("Adjust brightness by itself", "Follows the light around you",
@@ -48,9 +47,15 @@ class Page(host.PhonePage):
         self.proxy.quiet()
 
     def fill(self, values):
+        self.chosen = values
+        self.show_choices()
+
+    def show_choices(self):
+        """A switch without its sensor is off: that is what the phone does."""
+        rotate, light = self.chosen
         self.quiet = True
-        self.rotate.switch.set_active(values[0])
-        self.light.switch.set_active(values[1])
+        self.rotate.switch.set_active(rotate and self.rotate.get_sensitive())
+        self.light.switch.set_active(light and self.light.get_sensitive())
         self.quiet = False
 
     def on_there(self, _there):
@@ -70,6 +75,7 @@ class Page(host.PhonePage):
         self.light.set_subtitle("Follows the light around you" if found.get("HasAmbientLight") else
                                 "The light sensor does not answer")
         host.show(self.test, any(found.get(k) for k, *_r in KINDS[:3]))
+        self.show_choices()
 
     def show_compass(self, found):
         here = bool((found or {}).get("HasCompass"))
@@ -78,11 +84,13 @@ class Page(host.PhonePage):
 
     def on_rotate(self, on):
         if not self.quiet:
-            kiteui.run_async(lambda: util.wf_set("kite-shell", "rotation_unlocked", "true" if on else "false"))
+            self.chosen = (on, self.chosen[1])
+            host.store(self, "rotation_unlocked", "true" if on else "false")
 
     def on_light(self, on):
         if not self.quiet:
-            kiteui.run_async(lambda: util.wf_set("kite-shell", "auto_brightness", "true" if on else "false"))
+            self.chosen = (self.chosen[0], on)
+            host.store(self, "auto_brightness", "true" if on else "false")
 
     def on_test(self):
         self.push(Test(self.window))

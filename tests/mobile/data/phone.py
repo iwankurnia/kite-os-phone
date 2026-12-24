@@ -4,6 +4,8 @@ battery's day, apps that pause. `setup = python3 /repo/tests/mobile/data/phone.p
 
     no-sim, pin, puk, roaming       the SIM card
     offline                         no Wi-Fi
+    saver                           Battery saver is on
+    card                            a memory card that holds no apps yet
     no-sensors                      the sensor service has none
     new-network, fw-off             the firewall's question about a network; the firewall off
 
@@ -345,8 +347,15 @@ def files():
         "checked": NOW - 5400, "count": 4, "security": 1, "packages": [
             {"name": n, "version": "1.2", "security": False} for n in ("Browser", "Text Editor", "libexample", "Maps")],
         "flatpak": {"checked": NOW - 5400, "packages": [{"name": "Drive", "runtime": False}]}}))
-    write("fake/run/power", "balanced\n")
+    write("fake/run/power", "saving\n" if "saver" in WORDS else "balanced\n")
     write("fake/run/power-balanced", "")
+    if "card" in WORDS:
+        def disk(name, kind, parent=None, **more):
+            return dict({"name": "/dev/" + name, "type": kind, "pkname": parent, "size": "59.5G", "fstype": None, "label": None,
+                         "tran": "usb", "rm": True, "hotplug": True}, **more)
+        write("fake/lsblk.json", json.dumps({"blockdevices": [disk("sdy", "disk"), disk("sdy1", "part", "/dev/sdy",
+                                                                                      fstype="vfat")]}))
+        program("lsblk", 'case "$*" in *-J*) cat "$HOME/fake/lsblk.json" ;; esac')
     write("fake/update.conf", "REPO=example/kite-os-phone\n")
     for name, value in (("type", "Battery"), ("capacity", "82"), ("status", "Discharging"), ("present", "1"),
                         ("cycle_count", "214"), ("charge_full", "2730000"), ("charge_full_design", "3000000"),
@@ -483,7 +492,7 @@ def catalogue():
     newer = "org.example.Tides\t2.2\tstable\tflathub\tapp/org.example.Tides/%s/stable" % machine
     program("flatpak", "case \"$1\" in\nlist) cat <<'L'\n%s\nL\n;;\nremote-ls) cat <<'L'\n%s\nL\n;;\nremote-info) printf "
             "'Download: 12.3 MB\\nInstalled: 31.0 MB\\nVersion: 3.4\\nLicense: GPL-3.0-or-later\\n' ;;\ninfo) printf "
-            "'[Context]\\nshared=network;ipc;\\nfilesystems=home;\\ndevices=all;\\n' ;;\nesac" % (listed, newer))
+            "'[Context]\\nshared=network;ipc;\\nsockets=wayland;pulseaudio;\\nfilesystems=home;\\ndevices=all;\\n' ;;\nesac" % (listed, newer))
     program("apt", "printf 'Listing...\\nkite-example/trixie 2.0-1 all [upgradable from: 1.9-1]\\nlibexample/trixie-security "
             "1.2-3 arm64 [upgradable from: 1.2-2]\\n'")
 
