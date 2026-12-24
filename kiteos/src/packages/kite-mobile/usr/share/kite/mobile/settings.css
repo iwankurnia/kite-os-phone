@@ -2,6 +2,9 @@
 .km-window .km-form-intro { color: @km_second; }
 .km-window flowbox.kite-pictures { padding: 8px; }
 .km-window flowbox.kite-pictures > flowboxchild { padding: 4px; border-radius: 10px; }
+/* the first picture has the focus when the page opens: with a finger that says nothing, only the chosen one is framed */
+.km-window flowbox.kite-pictures > flowboxchild:focus:not(.kite-chosen) { border-color: transparent; }
+.km-window flowbox.kite-pictures > flowboxchild:focus { outline: 2px solid @kite_accent; outline-offset: -2px; }
 .km-window image.km-quiet { color: @km_second; }
 /* what is connected or in use: its symbol in the accent */
 .km-window list.kite-card > row.km-on image { color: @km_accent_words; }
