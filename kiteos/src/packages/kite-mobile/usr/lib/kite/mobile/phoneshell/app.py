@@ -39,8 +39,6 @@ class Shell(Gtk.Application):
         self.running, self.chips, self.closed_apps = [], {}, []
         self.free = 0
         self.locked = False
-        self._clock = 0
-        self.unlocked_at = 0.0
 
     # -- coming up
     def do_startup(self):
@@ -64,7 +62,7 @@ class Shell(Gtk.Application):
             GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, self.on_signal, int(sig))
         self.actions()
         self.inks()
-        self.arm_clock()
+        self.follow_clock()
         log("Home after %d ms" % ((time.monotonic() - self.began) * 1000))
         self.steps = [self.start_notes, self.start_shades, self.start_cards, self.start_life, self.start_lock_watch] + \
                      [lambda n=name: self.start_service(n) for name in self.services]
@@ -228,33 +226,30 @@ class Shell(Gtk.Application):
         Gtk.Application.do_shutdown(self)
 
     # -- time
-    @staticmethod
-    def twelve():
+    def follow_clock(self):
+        """12 or 24 hours, and the minutes themselves."""
+        from .minutes import Minutes
         source = Gio.SettingsSchemaSource.get_default()
-        if source is None or source.lookup("org.gnome.desktop.interface", True) is None:
-            return False
-        return Gio.Settings.new("org.gnome.desktop.interface").get_string("clock-format") == "12h"
+        if source is not None and source.lookup("org.gnome.desktop.interface", True) is not None:
+            self.interface = Gio.Settings.new("org.gnome.desktop.interface")
+
+            def changed(*_a):
+                self.bar.twelve = self.interface.get_string("clock-format") == "12h"
+                self.minute()
+            self.interface.connect("changed::clock-format", changed)
+            changed()
+        self.minutes = Minutes(self.minute)
+        self.minutes.start()
 
     def time_text(self, now):
         return "%d:%02d" % (now.hour % 12 or 12, now.minute) if self.bar.twelve else now.strftime("%H:%M")
 
-    def arm_clock(self):
-        """The next wake is the next minute's first moment."""
-        if self._clock:
-            GLib.source_remove(self._clock)
-        now = datetime.datetime.now()
-        self._clock = GLib.timeout_add(int((60 - now.second) * 1000 - now.microsecond / 1000) + 40, self.minute)
-
     def minute(self):
-        self._clock = 0
-        self.bar.twelve = self.twelve()
         self.bar.tick()
         self.home.say()
         shade = getattr(self, "shade", None)
         if shade is not None and shade.where != "parked":
             shade.tick()
-        self.arm_clock()
-        return False
 
     # -- what changed
     def on_device(self):
@@ -489,7 +484,7 @@ class Shell(Gtk.Application):
                 surface.put_away()
 
     def go_home(self):
-        if self.mover.state["base"] == "home" and not self.mover.plugin:
+        if self.mover.state["base"] == "home":
             self.home.put_away()
         self.mover.home()
         self.close_panels_later()
@@ -620,8 +615,10 @@ class Shell(Gtk.Application):
             self.close_panels()
             if self.heads.get_visible():
                 self.heads.put_away()
+            self.minutes.stop()                         # the lock screen has its own clock
         else:
-            self.unlocked_at = time.time()
+            self.minutes.start()
+            self.minute()
 
     def tell_lock(self, action):
         self.get_dbus_connection().call("org.kiteos.Lock", "/org/kiteos/Lock", "org.gtk.Actions", "Activate",

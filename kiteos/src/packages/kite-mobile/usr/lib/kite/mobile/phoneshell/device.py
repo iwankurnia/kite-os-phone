@@ -35,6 +35,10 @@ class Device:
         self.listeners = [on_change]
         self.notes = notes
         self.status = quick.status()
+        if self.status.level is not None and self.status.level_handler:
+            # the taskbar shows the volume, a phone's bar does not: no process that listens for it all day
+            self.status.level.disconnect(self.status.level_handler)
+            self.status.level_handler = 0
         self.status.listen(self.tell)
         self.bluetooth = quick.Bluetooth(self.tell)
         self.bluetooth.start()

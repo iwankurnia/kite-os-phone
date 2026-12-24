@@ -24,7 +24,6 @@ from kitemobile import window as kitwindow  # noqa: E402
 
 from . import log, look  # noqa: E402
 
-motion.ROLES.setdefault("task_view", 9)
 Layer, Edge = GtkLayerShell.Layer, GtkLayerShell.Edge
 KEYS = getattr(GtkLayerShell.KeyboardMode, "ON_DEMAND", GtkLayerShell.KeyboardMode.EXCLUSIVE)
 
@@ -71,6 +70,8 @@ class Surface(Gtk.Window):
             self.motion = motion.Motion(self)
         if role:
             self.motion.role(role)
+        if frame:
+            self.motion.on_back = lambda: self.kite_phone.back() or self.back()
         self.motion.on_visibility = self._visibility
         self.motion.on_dismissed = self._dismissed
         for name in ("km-window", "ms-surface"):        # the kit's rows and buttons look the same here

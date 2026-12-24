@@ -1,0 +1,99 @@
+# The phone's shell
+
+Home, the bars, Start, both shades, Task view's frame, volume, power menu, share sheet, the shell's questions, the lock
+screen, the sign-in after a restart and the first start. Rules for looks and behaviour: [PHONE-UX.md](PHONE-UX.md). Who
+moves what: [MOTION-CONTRACT.md](MOTION-CONTRACT.md). **Everything here ran in CI only, never on the phone.**
+
+## Programs
+| Program | Runs | Code (`kiteos/src/packages/kite-mobile/usr/lib/kite/mobile`) |
+|---|---|---|
+| `kite-mobile-shell` | as `org.kiteos.Shell`, in kite-shell's place: `kite-shell` starts it where `kitemobile.active()`, so `kite-shell-guard` looks after it | `phoneshell/` |
+| `kite-lock` | unchanged: PAM, the watcher, "covered" before sleep. On a phone it takes its screen from `phonelock` | `phonelock/` |
+| `kite-greeter` | unchanged: greetd. The same screen, after a restart | `phonelock/` |
+| `kite-setup` | the first start; root's part stays in `kite-setup-apply` | `phonesetup/` |
+
+kite-shell's **services are used as modules, not its views**: `notify` (server, list on disk, Do not disturb), `quick.Status`
+and `Bluetooth`, `mpris`, `media`, `flight`, `hotspot`, `power`, `battery`, `polkitagent`, `secrets`, `hang`, `tablet` (rotation),
+`autobright`, `thememode`, `mica`. Their dialogs all go through `sysdialog.Dialog`, which the shell replaces with
+`cards.PhoneDialog`: a card at the thumb.
+
+## Files of `phoneshell`
+| Without GTK, tested in `tests/mobile/test_shell_rules.py` | |
+|---|---|
+| `arrange.py` | Home's pages, folders, dock; the grid's numbers |
+| `notes.py` | what comes up, groups, what the lock may show |
+| `tiles.py`, `words.py`, `pinpad.py` (rules), `radios.read_modem`, `glance.py` | |
+
+| Surfaces | Role | |
+|---|---|---|
+| `home.py`, `cells.py` | home | wallpaper and Home are one surface |
+| `drawer.py` | start | |
+| `noteshade.py`, `quickshade.py` | shade_left, shade_right | |
+| `taskview.py` | task_view | count, memory, Close all; the compositor draws the cards. `TooWide`: Fit / Actual size |
+| `cards.py`, `share.py`, `ask.py`, `emergency.py` | card | come and go: mapped only while they show |
+| `statusbar.py` | none (found by name) | `kite-statusbar`, `kite-gesturebar` |
+
+`surface.py` is one surface (role, parked or mapped, the kit's pages and sheets inside); `mover.py` speaks to the plug-in over
+Wayfire's socket; `device.py` is the state of the phone for bars and tiles; `look.py` glass and inks; `app.py` ties it together.
+Without the plug-in everything still opens and closes, without movement.
+
+## The numbers of Home, Start and Quick settings
+    Home, Start, folders   360 = 16 + 4 x 64 + 3 x 24 + 16     icons 48; a cell is 88 wide, its name centred under it
+    dock                   328 = 8 + 5 x 60 + 12 + 8           72 high, 8 all round, radius 24 (16 inside)
+    Quick settings         328 = 16 + 3 x 88 + 2 x 16 + 16     and 16 + 140 + 16 + 140 + 16 for the two with halves
+    power menu             328 = 158 + 12 + 158
+    PIN pad                264 = 3 x 72 + 2 x 24, centred
+A wider screen gets wider gaps, never other margins.
+
+## Who can talk to it
+**Actions** of `org.kiteos.Shell` (`kite-shell-action NAME`): `home`, `start`, `start-search`, `notifications` (also `calendar`),
+`quick-settings`, `task-view`, `back`, `close-popups`, `volume-up`, `volume-down`, `volume-mute`, `mic-mute`, `brightness-up`,
+`brightness-down`, `power-menu`, `screenshot`, `torch`, `flight-mode`, `theme-mode`, `restart`, `share` (paths; or `kite-share FILE...`).
+
+**Files other programs write or read**
+| | |
+|---|---|
+| `~/.cache/kite/glance/weather.json`, `event.json` | `{"text", "icon", "app", "until"}`: a line on Home and on the lock screen |
+| `~/.config/kite/sound-levels.json` | `{"call", "ring", "alarm"}` in percent, for who makes the sound |
+| `shell.ini [kite-shell]` | `ring_mode` ring, vibrate, silent; `phone_tiles`; `lock_notifications` show, hide (default), none; `lock_private` apps that never show words; `rotation_unlocked` |
+| `~/.config/kite/pin` | digits of the PIN, 0 for a password (0600); for the sign-in after a restart `/var/lib/kite/pins` |
+| `~/.config/kite/home.json` | Home's arrangement |
+| `kitecontacts.search(words, count)` | people in Start's search, if that module is there |
+
+**`org.kiteos.Phone1`** (session bus, `/org/kiteos/Phone1`) is all the lock screen gets to know: `Notes()`, `Glance()`,
+`Unlocked(note)`, signal `NotesChanged`. The shell leaves hidden words out before it answers.
+
+**From `org.kiteos.Life1`**: `Running` (the shade's list with Stop), `ListApps` (chips on the cards), `AskBackground` (a question once for
+each app), `Ended` (Closed to save memory). Without it the shell shows less and works.
+
+## Notifications
+- A notification stays alive for its sender until it is read or put away (the laptop ends it when its card goes), so that Reply and
+  buttons still work an hour later. `inline-reply` answers with the signal `NotificationReplied`, as KDE does it.
+- One card over the app, the newest: 5 s, 8 s with buttons. Not for the app in front, not in Do not disturb or over full screen,
+  unless it is urgent.
+- As decided for the laptop (16 December 2026) nothing leaves the list but by the person's hand; what its sender takes back is
+  marked as read.
+
+## PIN
+- Six digits or more, or a password. Too easy ones (`123456`, `121212`) are refused at the first start.
+- **Guessing is slowed down in the login stack itself**: `kite-pin-guard` around the password check of everything (PAM profiles
+  `kite-phone-guard`, `-count`, `-right`). Five wrong ones are free, then 30 s, 1, 5, 15, 30 min, 1 h for each. The count survives a
+  restart (`/var/lib/kite/tries`); root's programs keep their own, which the person's programs cannot reset. The screen only reads it.
+- Debian's PAM refuses six digits as "too simple"; `kite-phone-pin` allows them, on phones only.
+- Emergency call is there on the lock screen, the PIN pad, the power menu and the first start, and calls nothing but emergency
+  numbers (the SIM's, the network's, the known ones), straight through ModemManager.
+
+## Costs
+- Idle: one wake a minute for the clock, more only when something changes. Bluetooth, battery, network and players arrive as signals;
+  volume is followed only while Quick settings or the volume card shows.
+- Drawing: glass is the frosted wallpaper (a few kB, made once) under a tint; Home's pages are drawn once and shifted as pictures;
+  the frosted ground is scaled up only where something is redrawn.
+- Measured numbers are in the log of the workflow **Shell and motion** (memory with everything ready, after 200 notifications, wake-ups).
+
+## Tests
+```bash
+tests/mobile/shell/demo.py home|start|notes|quick|lock-pin|setup-sim.puk|...   # the real shell with made-up data
+tests/mobile/screens/shell-*.screen          # a picture of each, light, dark, 160 %; small and landscape
+tests/mobile/together/together.py            # with the plug-in: a finger opens and closes everything
+tests/mobile/pin/real.sh                     # a real account and real PAM
+```

@@ -36,8 +36,13 @@ class Start(Surface):
         over = Gtk.Overlay()
         self.kite_phone.base.pack_start(over, True, True, 0)
         self.sides = (16, 16)
-        self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.scroller = km.Scroller(self.column)
+        self.sheet = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.browse = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.found_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        for part in (self.browse, self.found_box):
+            self.sheet.pack_start(part, False, False, 0)
+        self.column = self.browse
+        self.scroller = km.Scroller(self.sheet)
         over.add(self.scroller)
 
         foot = self.foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
@@ -111,12 +116,12 @@ class Start(Surface):
             self.entry.set_margin_bottom(8)
         else:
             self.entry.set_margin_bottom(0)
-        self.column.set_margin_top(top + 16)
+        self.sheet.set_margin_top(top + 16)
         self.sides = (16 + left, 16 + right)
 
     def _room(self, height):
-        if self.column.get_margin_bottom() != height:
-            GLib.idle_add(lambda: self.column.set_margin_bottom(height) and False)
+        if self.sheet.get_margin_bottom() != height:
+            GLib.idle_add(lambda: self.sheet.set_margin_bottom(height) and False)
 
     # -- what is shown
     def _apps_changed(self):
@@ -127,11 +132,12 @@ class Start(Surface):
     def set_counts(self, counts):
         if counts != self.counts:
             self.counts = counts
-            for cell in self.cells:
+            for cell in list(self.cells):
                 cell.set_count(counts.get(cell.item, 0))
 
-    def cell(self, app_id):
+    def cell(self, app_id, kept=False):
         cell = cells.Cell(self.apps, app_id, self.apps.all[app_id].name, "plain")
+        cell.kept = kept                        # of the whole list, not of a search or the recent ones
         cell.set_count(self.counts.get(app_id, 0))
         cell.connect("clicked", lambda c: self.launch(c))
         km.on_long_press(cell, lambda: self.menu(app_id))
@@ -154,30 +160,49 @@ class Start(Surface):
         self.put(label)
 
     def fill(self):
-        """The whole list, or what was found for the words."""
-        self.cells = []
-        for child in self.column.get_children():
+        """What was found for the words, or every app; the apps are only
+        built again when they changed (150 of them take a while)."""
+        for child in self.found_box.get_children():
             child.destroy()
-        if self.words:
+        searching = bool(self.words)
+        self.browse.set_visible(not searching)
+        self.found_box.set_visible(searching)
+        if searching:
+            self.cells = [c for c in self.cells if c.kept]
+            self.column = self.found_box
             self._fill_found()
+            self.found_box.show_all()
             return
-        self.stale = False
         recent = self.apps.recents(COLUMNS)
-        self.shown_recent = recent
-        if recent:
-            self.heading("Recent apps")
+        if self.stale:
+            for child in self.browse.get_children():
+                child.destroy()
+            self.cells = []
+            self.column = self.browse
+            self.recent_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            self.browse.pack_start(self.recent_box, False, False, 0)
+            self.shown_recent = None
+            self.heading("All apps")
             grid = CellGrid(COLUMNS)
-            for app_id in recent:
-                grid.put(self.cell(app_id))
+            for app in self.apps.sorted():
+                grid.put(self.cell(app.id, True))
             self.put(grid)
-        self.heading("All apps")
-        grid = CellGrid(COLUMNS)
-        for app in self.apps.sorted():
-            grid.put(self.cell(app.id))
-        self.put(grid)
-        if not self.apps.all:
-            self.column.pack_start(km.StateView("empty", "No apps yet", "App Centre has what you need."), True, True, 0)
-        self.column.show_all()
+            if not self.apps.all:
+                self.browse.pack_start(km.StateView("empty", "No apps yet", "App Centre has what you need."), True, True, 0)
+            self.stale = False
+        if recent != self.shown_recent:
+            self.shown_recent = recent
+            for child in self.recent_box.get_children():
+                child.destroy()
+            self.cells = [c for c in self.cells if c.kept]
+            if recent:
+                self.column = self.recent_box
+                self.heading("Recent apps")
+                grid = CellGrid(COLUMNS)
+                for app_id in recent:
+                    grid.put(self.cell(app_id))
+                self.put(grid)
+        self.browse.show_all()
 
     # -- searching
     def _typed(self, entry):
@@ -239,7 +264,6 @@ class Start(Surface):
                                  on_activate=self.search_web))
             web.set_margin_top(16)
             self.put(web)
-        self.column.show_all()
 
     def _person_row(self, person):
         return km.Row(person["name"], person.get("number") or person.get("mail"), icon=km.Avatar(person["name"], 40),
@@ -293,9 +317,8 @@ class Start(Surface):
 
     # -- in and out
     def arriving(self):
-        if self.stale or self.apps.recents(COLUMNS) != self.shown_recent:
-            if not self.words:
-                self.fill()
+        if not self.words and (self.stale or self.apps.recents(COLUMNS) != self.shown_recent):
+            self.fill()
 
     def shown(self):
         # the search waits for a tap; it only has the focus when it was asked for

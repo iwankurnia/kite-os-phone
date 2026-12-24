@@ -54,8 +54,20 @@ def Digits(on_digit, on_delete, size=72):               # noqa: N802  (used like
             box.pack_start(small, False, False, 0)
         button.add(box)
         button.get_accessible().set_name(digit)
-        # on the press, not the lift: fast typing with two thumbs loses none
-        button.connect("pressed", lambda *_a: on_digit(digit))
+        # on the press, not the lift: fast typing with two thumbs loses none.
+        # A keyboard or a screen reader gives a click without a press.
+        pressed = []
+
+        def press(_button):
+            pressed.append(True)
+            on_digit(digit)
+
+        def click(_button):
+            if not pressed:
+                on_digit(digit)
+            pressed.clear()
+        button.connect("pressed", press)
+        button.connect("clicked", click)
         grid.attach(button, column, row, 1, 1)
     for i in range(9):
         key(str(i + 1), i % 3, i // 3)

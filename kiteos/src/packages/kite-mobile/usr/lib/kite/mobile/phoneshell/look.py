@@ -115,8 +115,10 @@ class Backdrop:
 
     def follow(self, widget):
         """Redraw WIDGET when the wallpaper changed or its frosted picture is there."""
-        self.listeners.append(widget.queue_draw)
-        widget.connect("destroy", lambda w: w.queue_draw in self.listeners and self.listeners.remove(w.queue_draw))
+        def draw():
+            widget.queue_draw()
+        self.listeners.append(draw)
+        widget.connect("destroy", lambda _w: draw in self.listeners and self.listeners.remove(draw))
 
     # -- frosted
     def small(self):

@@ -46,6 +46,7 @@ jobs:
         run: docker run --rm -v "$PWD:/repo:ro" $IMAGE /repo/tests/mobile/pin/real.sh
       - name: Pictures
         id: pictures
+        if: ${{ !cancelled() }}
         run: tests/mobile/run.sh out ${{ inputs.only }}
       - name: Touch
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' }}

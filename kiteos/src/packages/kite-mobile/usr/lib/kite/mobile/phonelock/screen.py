@@ -27,18 +27,20 @@ from phoneshell.statusbar import BarRow  # noqa: E402
 from . import tries  # noqa: E402
 
 NOTE_ROWS = 4
+# "Lock down" in the power menu: no face and no finger until the PIN was typed
+DOWN = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid(), "kite", "lock-down")
 _loaded = []
 
 
 def load_css(extra=None):
-    """The shell's sheets; EXTRA: the login screen's accent."""
+    """The shell's sheets; EXTRA: a file with the login screen's accent."""
     if not _loaded:
         _loaded.append(True)
         look.load()
         if extra:
             provider = Gtk.CssProvider()
             try:
-                provider.load_from_data(extra if isinstance(extra, bytes) else extra.encode())
+                provider.load_from_path(extra)
                 Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider, 900)
             except GLib.Error as e:
                 phoneshell.log("lock: %s" % e.message)
@@ -517,7 +519,7 @@ class Screen(Gtk.Overlay):
     def open_card(self, after=None):
         self.after = after
         self.show_stage("card")
-        if self.wants is not None:
+        if self.wants is not None and not os.path.exists(DOWN):
             self.wants()
 
     def _dragged(self, gesture, dx, dy):
@@ -621,6 +623,10 @@ class Screen(Gtk.Overlay):
     def leaving(self):
         """Unlocked: the way to what was tapped."""
         self.card.tries.right()
+        try:
+            os.unlink(DOWN)
+        except OSError:
+            pass
         if isinstance(self.after, int) and self.bus is not None:
             self.bus.call("org.kiteos.Shell", "/org/kiteos/Phone1", "org.kiteos.Phone1", "Unlocked",
                           GLib.Variant("(u)", (self.after,)), None, Gio.DBusCallFlags.NO_AUTO_START, 2000, None, None)
