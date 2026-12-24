@@ -73,5 +73,6 @@ kite-os read at v2026.12.16. "Seen" means in this repository's tests or pictures
 
 - `kiteapps/videodata.py` knew the graphics drivers of Intel and AMD only; ARM computers got software decoding. Added here.
 - A file over 4 GB on a FAT stick fails with "File too large"; it now says why and what helps.
-- Music goes on through the speakers when headphones are pulled out. Phones pause; laptops usually do not: owner's taste.
+- Music and films go on through the speakers when headphones are pulled out. The phone pauses (`kitemedia/plug.py`, one
+  waiting `pactl` while something plays); laptops usually do not: owner's taste.
 - Music's clock ticks once a second while its window cannot be seen. `hidden()` can look at that.

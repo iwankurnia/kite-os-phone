@@ -22,7 +22,7 @@ from kiteapps import music  # noqa: E402
 from kitefiles import trash as bin_  # noqa: E402
 from kitemobile import metrics  # noqa: E402
 
-from . import look, plural, share, space  # noqa: E402
+from . import look, plug, plural, share, space  # noqa: E402
 from .longlist import ROWS, TILES, Look, LongList  # noqa: E402
 from .parts import FootPage, Note, letter_surface, symbol_surface  # noqa: E402
 from .pictures import Pictures  # noqa: E402
@@ -74,6 +74,7 @@ class MusicWindow(km.PhoneWindow):
         self.can = (False, False)
         self.sleep = (0, 0)                     # (minutes or -1, the timer)
         self.volume = _Volume(app)
+        self.plug = plug.Plug(app.pause)        # headphones pulled out
         app.settings.setdefault("background", True)     # closed while playing: it plays on, as phones do
         app.volume = 1.0                        # one loudness on a phone, its own
         app.engine.set_volume(1.0)
@@ -130,6 +131,7 @@ class MusicWindow(km.PhoneWindow):
 
     def show_playing(self, playing):
         self.playing = playing
+        self.plug.watch(playing)
         for page in self.every_page():
             if isinstance(page, FootPage):
                 self.mini(page)

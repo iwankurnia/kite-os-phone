@@ -27,7 +27,7 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gst, Gtk  # noqa: E402
 from kitefiles import names, sidebar  # noqa: E402
 from kitemobile import metrics  # noqa: E402
 
-from . import share, space, under  # noqa: E402
+from . import plug, share, space, under  # noqa: E402
 from .files import data  # noqa: E402
 from .form import Form, light  # noqa: E402
 from .longlist import Look, LongList  # noqa: E402
@@ -190,6 +190,7 @@ def window(Base, videodata):                    # noqa: N803 - a class
             self.turned = False
             self.waiting = None
             self.gesture = None
+            self.plug = plug.Plug(lambda: self.want_play and self.toggle_play())    # headphones pulled out
 
             over = self.overlay = Gtk.Overlay()
             self.area = Gtk.EventBox(visible_window=False)
@@ -314,6 +315,7 @@ def window(Base, videodata):                    # noqa: N803 - a class
             self.playbin.set_state(Gst.State.NULL)
             self.want_play = self.prerolled = self.shown = False
             self.path = self.pending = self.waiting = None
+            self.plug.watch(False)
             self._release()
             self._stop_tick()
             self._light_back()
@@ -408,6 +410,7 @@ def window(Base, videodata):                    # noqa: N803 - a class
             set_symbol(self.play_button, *(("media-playback-pause-symbolic", "Pause") if self.want_play else
                                            ("media-playback-start-symbolic", "Play")))
             self.app.mpris.changed(PlaybackStatus=True)
+            self.plug.watch(self.want_play)
             self._sync_tick()
 
         def _update_time(self, pos):

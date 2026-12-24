@@ -8,7 +8,7 @@ import types
 import pytest
 
 from kitefiles import engine
-from kitemedia import camera, lens, space, terminal, text
+from kitemedia import camera, lens, plug, space, terminal, text
 from kitemedia.files import jobs
 from kitemedia.longlist import PHOTOS, ROWS, TILES, LongList
 from kitenotes import canvas as notes_canvas
@@ -252,3 +252,11 @@ def test_a_box_that_was_opened_only_stays_as_it_was(typing):
     page.words = "before"
     page.finish_text()
     assert on_disk(page.nb, pid) == ["before"] and page.undo == []
+
+
+# --------------------------------------------------- headphones pulled out --
+def test_where_the_sound_comes_out():
+    sinks = [{"name": "a8", "active_port": "[Out] Speaker"}, {"name": "bluez_output.1", "active_port": "headset-output"}]
+    assert plug.own_speaker(sinks, "a8") is True and plug.own_speaker(sinks, "bluez_output.1") is False
+    assert plug.own_speaker([dict(sinks[0], active_port="[Out] Headphones")], "a8") is False
+    assert plug.own_speaker([{"name": "x", "active_port": None}], "x") is None and plug.own_speaker([], "x") is None
