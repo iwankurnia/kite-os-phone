@@ -1,0 +1,242 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] pmdomain: samsung: add the Exynos 7885 power-down sequence
+
+Before a block goes down, the vendor kernel tells the PMU what that means:
+eight SYS_PWR_REGs per block. Without them the values are whatever the boot
+loader or the last sleep left. Add samsung,exynos7885-pd, which writes them,
+sets the two OPTION registers as the vendor kernel does at boot, and runs the
+block's CMU_TOP clocks while it is on: a block whose bus clock is off does
+not answer, neither the PMU's clock-stop request nor a register read.
+
+If a block does not go down in time, take the request back. It would stay
+pending in the PMU otherwise, and the block could vanish later under a
+domain that genpd thinks is on.
+
+Values: pmucal_local_exynos7885.h and pmucal_system_exynos7885.h of the
+SM-A530F kernel (exynos7885-dev/kernel_samsung_exynos7885, lineage-18.1).
+---
+ drivers/pmdomain/samsung/exynos-pm-domains.c | 163 +++++++++++++++++++
+ 1 file changed, 163 insertions(+)
+
+diff --git a/drivers/pmdomain/samsung/exynos-pm-domains.c b/drivers/pmdomain/samsung/exynos-pm-domains.c
+index f5137f6..2791999 100644
+--- a/drivers/pmdomain/samsung/exynos-pm-domains.c
++++ b/drivers/pmdomain/samsung/exynos-pm-domains.c
+@@ -9,7 +9,9 @@
+ // conjunction with runtime-pm. Support for both device-tree and non-device-tree
+ // based power domain support is included.
+ 
++#include <linux/clk.h>
+ #include <linux/io.h>
++#include <linux/mfd/syscon.h>
+ #include <linux/err.h>
+ #include <linux/platform_device.h>
+ #include <linux/slab.h>
+@@ -18,10 +20,13 @@
+ #include <linux/of.h>
+ #include <linux/of_address.h>
+ #include <linux/pm_runtime.h>
++#include <linux/regmap.h>
+ 
+ struct exynos_pm_domain_config {
+ 	/* Value for LOCAL_PWR_CFG and STATUS fields for each domain */
+ 	u32 local_pwr_cfg;
++	/* The PMU needs its SYS_PWR_REGs set before a block goes down */
++	bool sys_pwr_regs;
+ };
+ 
+ /*
+@@ -31,6 +36,12 @@ struct exynos_pm_domain {
+ 	void __iomem *base;
+ 	struct generic_pm_domain pd;
+ 	u32 local_pwr_cfg;
++
++	/* Exynos7885 */
++	struct regmap *pmu;
++	unsigned int index;
++	struct clk_bulk_data *clks;
++	int num_clks;
+ };
+ 
+ static int exynos_pd_power(struct generic_pm_domain *domain, bool power_on)
+@@ -73,6 +84,144 @@ static int exynos_pd_power_off(struct generic_pm_domain *domain)
+ 	return exynos_pd_power(domain, false);
+ }
+ 
++/*
++ * Exynos7885. The blocks sit 0x20 apart from PMU + 0x4000, and each has one
++ * word in every SYS_PWR_REG bank, which tells the PMU what a power-down does.
++ * The vendor kernel writes them before every power-down
++ * (pmucal_local_exynos7885.h, *_off[]), and the two OPTION registers once at
++ * boot (pmucal_system_exynos7885.h, pmucal_lpm_init[]).
++ */
++#define EXYNOS7885_PMU_SIZE		0x10000
++#define EXYNOS7885_BLOCKS		0x4000
++#define EXYNOS7885_BLOCK_SIZE		0x20
++#define EXYNOS7885_BLOCK_OPTION		0x8
++#define EXYNOS7885_MEMORY_OPTION	0xa08
++#define EXYNOS7885_OPTION_MASK		0x3
++
++static const struct {
++	u16 bank;
++	u8 mask;
++	u8 val;
++} exynos7885_down[] = {
++	{ 0x13c0, 0x3, 0x3 },	/* CLKSTOP_OPEN_CMU */
++	{ 0x1440, 0x1, 0x0 },	/* FORCE_AUTOCLKGATE_CMU */
++	{ 0x1480, 0x1, 0x0 },	/* CLKSTOP_CMU */
++	{ 0x14c0, 0x1, 0x0 },	/* DISABLE_PLL_CMU */
++	{ 0x1500, 0x3, 0x0 },	/* RESET_LOGIC */
++	{ 0x1540, 0x3, 0x0 },	/* MEMORY */
++	{ 0x1580, 0x3, 0x0 },	/* RESET_CMU */
++	{ 0x1600, 0x1, 0x0 },	/* LPI_RESIDUAL_CMU */
++};
++
++static int exynos7885_pd_power_on(struct generic_pm_domain *domain)
++{
++	struct exynos_pm_domain *pd = container_of(domain, struct exynos_pm_domain, pd);
++	int ret;
++
++	/* The block is reset and its CMU answers only while these run */
++	ret = clk_bulk_enable(pd->num_clks, pd->clks);
++	if (ret)
++		return ret;
++
++	ret = exynos_pd_power(domain, true);
++	if (ret)
++		clk_bulk_disable(pd->num_clks, pd->clks);
++	return ret;
++}
++
++static int exynos7885_pd_power_off(struct generic_pm_domain *domain)
++{
++	struct exynos_pm_domain *pd = container_of(domain, struct exynos_pm_domain, pd);
++	unsigned int i;
++	int ret;
++
++	for (i = 0; i < ARRAY_SIZE(exynos7885_down); i++) {
++		ret = regmap_update_bits(pd->pmu,
++					 exynos7885_down[i].bank + pd->index * 4,
++					 exynos7885_down[i].mask,
++					 exynos7885_down[i].val);
++		if (ret)
++			return ret;
++	}
++
++	ret = exynos_pd_power(domain, false);
++	if (ret) {
++		/*
++		 * Something in the block is still busy. The request stays
++		 * pending in the PMU: take it back, or the block could go
++		 * down later while genpd believes that it is on.
++		 */
++		if (exynos_pd_power(domain, true))
++			pr_err("Power domain %s is in an unknown state\n",
++			       domain->name);
++		return -EBUSY;
++	}
++
++	clk_bulk_disable(pd->num_clks, pd->clks);
++	return 0;
++}
++
++static int exynos7885_pd_init(struct device *dev, struct exynos_pm_domain *pd,
++			      bool on)
++{
++	/* OPTION of each block, by index */
++	static const u8 option[] = { 0, 1, 1, 2, 2, 1 };
++	struct resource res;
++	unsigned int offs;
++	int ret;
++
++	ret = of_address_to_resource(dev->of_node, 0, &res);
++	if (ret)
++		return ret;
++	offs = res.start & (EXYNOS7885_PMU_SIZE - 1);
++	pd->index = (offs - EXYNOS7885_BLOCKS) / EXYNOS7885_BLOCK_SIZE;
++	if (offs < EXYNOS7885_BLOCKS || offs % EXYNOS7885_BLOCK_SIZE ||
++	    !pd->index || pd->index >= ARRAY_SIZE(option))
++		return dev_err_probe(dev, -EINVAL, "not a power domain of this PMU\n");
++
++	pd->pmu = syscon_regmap_lookup_by_phandle(dev->of_node, "samsung,pmu-syscon");
++	if (IS_ERR(pd->pmu))
++		return dev_err_probe(dev, PTR_ERR(pd->pmu), "no PMU\n");
++
++	/*
++	 * Prepared for good: preparing takes the clock framework's lock, whose
++	 * holder may be waiting for this domain to come up.
++	 */
++	ret = devm_clk_bulk_get_all(dev, &pd->clks);
++	if (ret < 0)
++		return dev_err_probe(dev, ret, "no clocks\n");
++	pd->num_clks = ret;
++	ret = clk_bulk_prepare(pd->num_clks, pd->clks);
++	if (ret)
++		return ret;
++	/* genpd takes over a running domain without calling power_on() */
++	if (on) {
++		ret = clk_bulk_enable(pd->num_clks, pd->clks);
++		if (ret)
++			goto unprepare;
++	}
++
++	ret = regmap_update_bits(pd->pmu, offs + EXYNOS7885_BLOCK_OPTION,
++				 EXYNOS7885_OPTION_MASK, option[pd->index]);
++	if (!ret)
++		ret = regmap_update_bits(pd->pmu, offs + EXYNOS7885_MEMORY_OPTION,
++					 EXYNOS7885_OPTION_MASK, 2);
++	if (ret)
++		goto disable;
++
++	pd->pd.power_on = exynos7885_pd_power_on;
++	pd->pd.power_off = exynos7885_pd_power_off;
++	dev_info(dev, "%s: %s at boot\n", pd->pd.name, on ? "on" : "off");
++	return 0;
++
++disable:
++	if (on)
++		clk_bulk_disable(pd->num_clks, pd->clks);
++unprepare:
++	clk_bulk_unprepare(pd->num_clks, pd->clks);
++	return ret;
++}
++
+ static const struct exynos_pm_domain_config exynos4210_cfg = {
+ 	.local_pwr_cfg		= 0x7,
+ };
+@@ -81,6 +230,11 @@ static const struct exynos_pm_domain_config exynos5433_cfg = {
+ 	.local_pwr_cfg		= 0xf,
+ };
+ 
++static const struct exynos_pm_domain_config exynos7885_cfg = {
++	.local_pwr_cfg		= 0xf,
++	.sys_pwr_regs		= true,
++};
++
+ static const struct of_device_id exynos_pm_domain_of_match[] = {
+ 	{
+ 		.compatible = "samsung,exynos4210-pd",
+@@ -88,6 +242,9 @@ static const struct of_device_id exynos_pm_domain_of_match[] = {
+ 	}, {
+ 		.compatible = "samsung,exynos5433-pd",
+ 		.data = &exynos5433_cfg,
++	}, {
++		.compatible = "samsung,exynos7885-pd",
++		.data = &exynos7885_cfg,
+ 	},
+ 	{ },
+ };
+@@ -139,6 +296,12 @@ static int exynos_pd_probe(struct platform_device *pdev)
+ 
+ 	on = readl_relaxed(pd->base + 0x4) & pd->local_pwr_cfg;
+ 
++	if (pm_domain_cfg->sys_pwr_regs) {
++		ret = exynos7885_pd_init(dev, pd, on);
++		if (ret)
++			goto unmap;
++	}
++
+ 	ret = pm_genpd_init(&pd->pd, NULL, !on);
+ 	if (ret)
+ 		goto unmap;
