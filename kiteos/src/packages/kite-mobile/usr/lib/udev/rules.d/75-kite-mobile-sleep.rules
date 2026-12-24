@@ -1,0 +1,6 @@
+# KiteOS on a phone: the owner's kite-powerd sets the clock chip's alarm before the
+# phone sleeps, and switches the touch screen's scanning off while the screen
+# is dark (as 70-kite-backlight.rules does for the brightness). The third
+# file, /sys/power/wakeup_count, belongs to no device: tmpfiles.d/kite-mobile.conf.
+SUBSYSTEM=="rtc", ACTION=="add|change", TEST=="wakealarm", RUN+="/bin/chgrp video /sys%p/wakealarm", RUN+="/bin/chmod g+w /sys%p/wakealarm"
+SUBSYSTEM=="input", KERNEL=="input[0-9]*", ACTION=="add|change", ENV{ID_INPUT_TOUCHSCREEN}=="1", TEST=="inhibited", RUN+="/bin/chgrp video /sys%p/inhibited", RUN+="/bin/chmod g+w /sys%p/inhibited"

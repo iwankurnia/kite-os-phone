@@ -38,13 +38,17 @@ SESSION_VARS = ("WAYLAND_DISPLAY", "DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSIO
 # be there, what to run), the first one that is there is started.
 GUARD = SHELL_DIR + "/kite-shell-guard"
 POWERD = SHELL_DIR + "/kite-powerd"
+# On a phone kite-powerd is a unit of the user's systemd (package kite-mobile),
+# which lets paused apps go on however the daemon ends.
+POWERD_UNIT = os.environ.get("KITE_POWERD_UNIT", "/usr/lib/systemd/user/kite-powerd.service")
 PARTS = (
     # bar, Start, notifications: one process, started again after a crash
     ((GUARD, ["/bin/sh", GUARD]), (SHELL_DIR + "/kite-shell", [SHELL_DIR + "/kite-shell"])),
     # dim, lock, sleep when idle, lock before sleep, keep-awake requests:
     # one daemon that guards itself (run directly, so Task Manager sees it
     # by its own name; the interpreter where it is not executable)
-    ((POWERD, [POWERD]), (POWERD, ["/usr/bin/python3", POWERD])),
+    ((POWERD_UNIT, ["/usr/bin/systemctl", "--user", "restart", "kite-powerd.service"]),
+     (POWERD, [POWERD]), (POWERD, ["/usr/bin/python3", POWERD])),
     # warn once when the disk is nearly full (waits for the shell's notifications)
     ((SHELL_DIR + "/kite-diskwarn", [SHELL_DIR + "/kite-diskwarn"]),),
 )

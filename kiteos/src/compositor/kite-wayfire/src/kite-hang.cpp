@@ -51,6 +51,7 @@
 // drawn anyway.
 #include "kite-hang-mark.hpp"
 #include "kite-hang-state.hpp"
+#include "kite-thaw.hpp"
 #include "kite-touch-mark.hpp"
 #include "kite-preview.hpp"
 
@@ -723,6 +724,7 @@ class kite_hang_t : public wf::plugin_interface_t
         }
 
         tune_timeout(ref);
+        thaw(ref.pid); // a paused app would not answer
         view->ping();
         state.pinged(ref.key, view->get_id(), now);
         return true;
@@ -887,6 +889,7 @@ class kite_hang_t : public wf::plugin_interface_t
             {
               case hang_state_t::recheck_t::ping:
                 tune_timeout(ref);
+                thaw(ref.pid);
                 view->ping();
                 state.pinged(client, view->get_id(), now_ms());
                 break;

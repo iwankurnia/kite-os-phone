@@ -1,0 +1,3 @@
+run = kite-settings apps
+variants = light
+settle = 500
