@@ -36,8 +36,40 @@ def buttons(host, path):
         return json.load(f)
 
 
+def how_long():
+    """First pictures, on this machine: for comparing, not for the phone."""
+    session = inside.Session()
+    try:
+        session.settings("light", 1.0)
+        rig = Rig(session=session.env["DBUS_SESSION_BUS_ADDRESS"], env=session.env, service=False)
+        os.environ["XDG_DATA_HOME"] = session.env["XDG_DATA_HOME"]
+        from kitecalls import contacts, vcard
+        people = contacts.Contacts()
+        people.save_all([vcard.Person("%s Number %d" % (chr(65 + i % 26), i), [["Mobile", "0855%08d" % i]]) for i in range(2000)])
+        began = time.perf_counter()
+        found = len(people.search("number 19", 20)) + (people.who("+6285500000007") is not None)
+        print("2,000 contacts: a search and a caller's name %.1f ms (%d found)" % ((time.perf_counter() - began) * 1000, found))
+        rig.start_service()
+        rig.wait(lambda: rig.get("Line")["calls"], "the network")
+        rig.world("ring", number="+6285500000007")
+        rig.wait(lambda: rig.talk(ringing=True), "ringing")
+        for name in ("/usr/lib/kite/mobile/kite-call-screen", "kite-contacts", "kite-calls", "kite-messages"):
+            began = time.perf_counter()
+            app = session.app(name)
+            app.quiet()
+            stats = app.ask("stats")
+            print("%s: first frame %d ms after GTK, quiet after %d ms in all, %d MB of its own" % (
+                os.path.basename(name), stats["first_frame_ms"], (time.perf_counter() - began) * 1000,
+                (stats["Private_Dirty"] + stats["Private_Clean"]) // 1024), flush=True)
+            app.end()
+        rig.close()
+    finally:
+        session.close()
+
+
 def main():
     os.makedirs(out, exist_ok=True)
+    how_long()
     session = inside.Session()
     try:
         config = os.path.join(session.dir, "wayfire.ini")
