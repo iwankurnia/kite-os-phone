@@ -47,7 +47,7 @@ button.kc-chip {
 }
 .km-window button.kc-chip label { color: @km_accent_words; }
 button.kc-chip:active { background-color: @kite_fill_active; }
-button.kc-chip.kc-failed { background-color: alpha(@kite_danger, 0.10); }
+button.kc-chip.kc-failed { background-color: alpha(@kite_danger, 0.06); }
 button.kc-chip.kc-failed image, .km-window button.kc-chip.kc-failed label { color: @kite_danger_text; }
 
 /* ---- what must not be overlooked ---- */
@@ -129,4 +129,4 @@ button.kc-send:active { background-color: shade(@kite_accent, 0.88); }
 .km-window button.kc-go.kc-running { background-color: @kite_accent; }
 .km-window button.kc-go.kc-running image { color: @kite_on_accent; }
 .km-window .kc-left { font-weight: 400; font-feature-settings: "tnum"; }
-.km-window .kc-city .km-row-value { font-size: 13.5pt; color: @theme_fg_color; font-feature-settings: "tnum"; }
+.km-window .kc-city .km-row-value { font-size: 12pt; color: @theme_fg_color; font-feature-settings: "tnum"; }

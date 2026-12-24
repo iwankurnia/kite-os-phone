@@ -1,4 +1,4 @@
 run = kite-calls
 setup = python3 /repo/kiteos/src/tests/calls/scene.py
-step = tap +65 912
+step = tap +65 912 34567, 
 step = wait 400

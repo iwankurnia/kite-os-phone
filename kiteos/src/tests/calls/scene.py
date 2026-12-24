@@ -137,8 +137,27 @@ def play(rig, what):
         rig.wait(lambda: any(e["title"] == "Text not sent" for e in rig.notes()), "it fails")
 
 
+def end_the_last():
+    """Each variant of a picture begins anew: the scene of the one before goes."""
+    note = os.path.join(os.environ["XDG_RUNTIME_DIR"], "scene.pid")
+    if os.path.exists(note):
+        with open(note, encoding="ascii") as f:
+            pid = int(f.read())
+        try:
+            os.kill(pid, 15)
+            for _ in range(200):
+                os.kill(pid, 0)
+                time.sleep(0.05)
+        except ProcessLookupError:
+            pass
+    import shutil
+    shutil.rmtree(os.path.dirname(store.path()), ignore_errors=True)
+    return note
+
+
 def main():
     what = sys.argv[1:]
+    note = end_the_last()
     read, write = os.pipe()
     if os.fork():
         os.close(write)
@@ -146,6 +165,8 @@ def main():
         return 0 if ok else 1
     os.close(read)
     os.setsid()
+    with open(note, "w", encoding="ascii") as f:
+        f.write(str(os.getpid()))
     env = {"KITE_TEST_SPEED": "0.01", "KITE_CALL_SCREEN": "/bin/true"}
     if "headset" in what:
         env["KITE_PACTL"] = os.path.join(HERE, "pactl-headset")
@@ -161,6 +182,7 @@ def main():
     os.write(write, b"ready")
     os.close(write)
     loop = GLib.MainLoop()
+    GLib.unix_signal_add(GLib.PRIORITY_HIGH, 15, lambda: loop.quit() or False)
     rig.buses["session"].connect("closed", lambda *_: loop.quit())
     if not rig.buses["session"].is_closed():
         loop.run()

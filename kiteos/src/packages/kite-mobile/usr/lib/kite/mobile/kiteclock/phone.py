@@ -283,7 +283,7 @@ def screens():
                 until = datetime.datetime.fromtimestamp(snoozed["until"], TZ)
                 second = "Snoozed until %s" % self.store.clock(until.hour, until.minute)
             clock = self.store.clock(alarm["hour"], alarm["minute"])
-            switch = km.Switch(alarm["on"], "%s alarm %s" % ("Bedtime," if night else "", clock))
+            switch = km.Switch(alarm["on"], ("Bedtime %s" if night else "Alarm %s") % clock)
 
             def turned(*_):
                 now = cd.find(self.store.data["alarms"], alarm["id"])

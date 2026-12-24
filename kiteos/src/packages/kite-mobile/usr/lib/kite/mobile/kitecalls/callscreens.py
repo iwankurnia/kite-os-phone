@@ -636,7 +636,7 @@ class CallOverlay(Gtk.Overlay):
 
     def __init__(self, shown=None, locked=False, host=True):
         super().__init__()
-        self.phone, self.on_shown, self.is_shown = ui.client.get(), shown, None
+        self.phone, self.tell_shown, self.is_shown = ui.client.get(), shown, None
         self.kind = "lock" if locked else "app"
         add_class(self, "kc-over")
         from kitemobile import look, metrics
@@ -726,8 +726,8 @@ class CallOverlay(Gtk.Overlay):
         if shown != self.is_shown:
             self.is_shown = shown
             self.used = False
-            if self.on_shown:
-                self.on_shown(shown)
+            if self.tell_shown:
+                self.tell_shown(shown)
 
     # -- touches that do not count
     def near(self):

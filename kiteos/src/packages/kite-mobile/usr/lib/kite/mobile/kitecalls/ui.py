@@ -162,6 +162,9 @@ class Face(km.Avatar):
         return False
 
 
+Face.__name__ = "Avatar"                # which it is, for whoever asks a widget what it is (tests/mobile)
+
+
 # ------------------------------------------------------------------- rows --
 class PersonRow(km.Row):
     """Somebody, what about them, and at the end up to one button: the kit's Row with
