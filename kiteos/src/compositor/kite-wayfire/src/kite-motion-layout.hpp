@@ -220,7 +220,7 @@ struct tasks_layout_t
 {
     std::vector<rect_t> cards; // the latest first; the picture alone, its name is HEADER above it
     double full = 0;           // how far it can be scrolled (0: all of it is there)
-    static constexpr double HEADER = 32, GAP = 16, SIDE = 16, TOP = 92, BOTTOM = 120;
+    static constexpr double HEADER = 32, GAP = 12, SIDE = 16, TOP = 92, BOTTOM = 120;
 };
 
 inline tasks_layout_t tasks_layout(int count, screen_t s)
@@ -237,7 +237,7 @@ inline tasks_layout_t tasks_layout(int count, screen_t s)
     }
 
     const double room = s.w - 2 * l.SIDE;
-    const int columns = std::max(2, (int)std::floor((room + l.GAP) / (172 + l.GAP)));
+    const int columns = std::max(2, (int)std::floor((room + l.GAP) / (158 + l.GAP)));
     const double w    = (room - (columns - 1) * l.GAP) / columns;
     double h = (tall - l.GAP) / 2 - l.HEADER;
     if (h < 140)

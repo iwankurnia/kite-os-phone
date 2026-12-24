@@ -146,7 +146,7 @@ class Surface:
         self.pages_done, self.backs = [], []
         self.where = None
         self.insets = None
-        self.last = None
+        self.last, self.drawn = None, (0, 0)
         client.surfaces[name] = self
         if role:
             self.motion = client.manager.get_surface(self.surface)
@@ -174,7 +174,7 @@ class Surface:
             region.destroy()
         else:
             self.surface.set_opaque_region(None)
-        self.last = self.client.buffer(picture)
+        self.last, self.drawn = self.client.buffer(picture), (w, h)
         self.surface.attach(self.last, 0, 0)
         self.surface.damage_buffer(0, 0, w * SCALE, h * SCALE)
         self.surface.commit()
@@ -208,8 +208,8 @@ class Window(Surface):
     def _configure(self, xs, serial):
         self.xs.ack_configure(serial)
         self.configured = True
-        if self.last:
-            self.surface.commit()       # as every toolkit does, also when it has nothing new to draw
+        if self.last and self.size in ((0, 0), self.drawn):
+            self.surface.commit()       # nothing new to draw: only the answer, as every toolkit does
 
     def _close(self, top):
         self.closed = True

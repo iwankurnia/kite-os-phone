@@ -23,6 +23,11 @@
 			<_short>Font</_short>
 			<default>Inter</default>
 		</option>
+		<option name="text_scale" type="double">
+			<_short>Text size</_short>
+			<_long>How much larger the person wants words: 1.3 is 130 %.</_long>
+			<default>1.0</default>
+		</option>
 		<option name="nothing_color" type="color">
 			<_short>Colour where nothing is</_short>
 			<_long>Never seen while everything works; a test paints it bright.</_long>
