@@ -124,6 +124,5 @@ its pages and the shades move at 60 pictures a second, the power key, the torch,
 ## Not there
 - An on-screen keyboard outside the lock screen, sign-in and first start (the kit's track; the panels already make room for it).
 - Double tap to wake: the touch controller's firmware would have to offer it.
-- App Centre has no way in for one app: the menu's Uninstall opens its list of installed apps.
 - The weather and the next event need an app that writes them (table above).
 - The desktop layout on an external screen: nothing here stands in its way (surfaces are made for the first screen, sizes come from it).

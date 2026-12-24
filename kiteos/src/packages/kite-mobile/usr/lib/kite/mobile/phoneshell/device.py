@@ -175,8 +175,9 @@ class Device:
     def _face_data(self):
         state, on = self.modem.state, self._data_on()
         ready = state is not None and state["sim"] == "ready"
+        locked = state is not None and state["sim"] in ("pin", "puk")
         return {"on": on and ready, "words": radios.data_words(state, on) if not (on and ready) or not state["operator"]
-                else state["operator"], "icon": "network-transmit-receive-symbolic", "here": ready,
+                else state["operator"], "icon": "network-transmit-receive-symbolic", "here": ready or locked, "locked": locked,
                 "why": radios.data_words(state, on)}
 
     def _press_data(self):

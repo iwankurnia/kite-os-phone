@@ -582,15 +582,11 @@ class Shell(Gtk.Application):
         return words.settings_found(text)
 
     def app_info(self, app_id):
-        self.settings("apps")
+        self.settings("apps/" + app_id.replace(".desktop", ""))
 
     def uninstall(self, app_id):
-        app = self.apps.all[app_id]
-        from .device import run
-        self.close_panels_later()
-        # App Centre has no way to one app yet: its list of installed ones, where Remove is
-        if not run(["kite-app-centre", "--page", "installed"]):
-            self.home.kite_phone.snack("App Centre did not open to uninstall %s" % app.name)
+        """On its page in Settings, which knows where the app came from and asks."""
+        self.app_info(app_id)
 
     def open_uri(self, uri):
         from kiteshell import appscope

@@ -264,13 +264,16 @@ class QuickShade(Surface):
     # -- doing
     def press(self, name):
         haptic("switch")
+        if self.device.face(name).get("locked"):        # the SIM card wants its PIN: its page asks for it
+            self.shell.settings("mobile")
+            return
         question = self.device.press(name)
         if question and km.confirm(self, "Turn on the hotspot?", question, ok="Turn on"):
             self.device.status.hotspot.toggle(True)
         GLib.idle_add(lambda: self.refresh() and False)
 
     def settings_of(self, name):
-        page = {"wifi": "network", "data": "network", "hotspot": "network", "flight": "network", "bluetooth": "bluetooth",
+        page = {"wifi": "network", "data": "mobile", "hotspot": "hotspot", "flight": "network", "bluetooth": "bluetooth",
                 "dnd": "notifications", "rotate": "display", "dark": "appearance"}.get(name)
         if page:
             self.shell.settings(page)

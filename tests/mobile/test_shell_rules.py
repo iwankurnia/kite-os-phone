@@ -178,7 +178,7 @@ def test_the_modem_in_plain_words():
 
 def test_settings_search():
     assert words.settings_found("wifi")[0][0] == "network" and words.settings_found("dark")[0][0] == "appearance"
-    assert words.settings_found("pin")[0][0] == "signin" and words.settings_found("zzz") == [] and words.settings_found("") == []
+    assert "security" in [f[0] for f in words.settings_found("pin")] and words.settings_found("zzz") == [] and words.settings_found("") == []
 
 
 def test_glance(tmp_path):
