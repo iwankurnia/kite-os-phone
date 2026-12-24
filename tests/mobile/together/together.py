@@ -229,6 +229,32 @@ def go(r):
     r.check("under 120 MB", r.memory()["Pss"] < 120, str(r.memory()))
 
 
+def real(out):
+    """The shell as a phone starts it, with all of KiteOS's services: none may
+    be left out for a reason of ours (there is no battery, Wi-Fi or sound here)."""
+    s = inside.Session()
+    s.settings("light", 1.0)
+    s.env["KITE_SHELL_DEBUG"] = "1"
+    shell = s.start(["python3", "/repo/tests/mobile/shell/demo.py", "real"])
+    try:
+        s.wait(lambda: "demo: ready" in s.log_text(), 40, "the shell with its services did not come up")
+        time.sleep(3)
+        s.picture(os.path.join(out, "real.png"))
+        if shell.poll() is not None:
+            failed.append("the shell with its services ended")
+    except Exception as e:
+        failed.append("real: %s" % e)
+    text = s.log_text()
+    with open(os.path.join(out, "real.txt"), "w", encoding="utf-8") as f:
+        f.write(text)
+    lines = [v for v in text.splitlines() if "kite-shell" in v or "left out" in v or "ready after" in v or "Home after" in v]
+    print("with all services:", "\n".join(lines[:40]), flush=True)
+    if "Traceback" in text or "left out" in text:
+        failed.append("a service was left out")
+        print("FAIL a service was left out", flush=True)
+    s.close()
+
+
 def main():
     out = os.path.abspath(sys.argv[1])
     r = Run(out)
@@ -255,6 +281,7 @@ def main():
         sheet.paste(picture, ((i % columns) * 278, (i // columns) * 563))
     sheet.save(os.path.join(out, "sheet.webp"), quality=88)
     r.s.close()
+    real(out)
     print("%d failed" % len(failed))
     return 1 if failed else 0
 

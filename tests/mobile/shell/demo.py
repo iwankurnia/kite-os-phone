@@ -287,13 +287,14 @@ def main():
     import phoneshell                       # noqa: F401  (its paths)
     from gi.repository import GLib
     from phoneshell import app
-    shell = app.Shell(services=())
+    shell = app.Shell() if what == "real" else app.Shell(services=())
     fake_wifi()
 
     def ready():
         if getattr(shell, "steps", True):
             return True
-        pretend(shell, what)
+        if what != "real":
+            pretend(shell, what)
         shell.apps.recent = [a for a in ("kite-browser.desktop", "kite-files.desktop", "org.kiteos.Notes.desktop",
                                          "kite-music.desktop") if a in shell.apps.all]
         if what in ("home", "notes", "start", "heads", "power", "volume", "levels", "edit", "folder", "menu", "many", "together"):
