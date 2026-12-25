@@ -656,7 +656,7 @@ class Store(km.PhoneWindow):
 
     def usage_card(self, title, icon, usage, text=None):
         if usage:                                       # in the units of Settings > Storage: one phone, one size
-            text = "%s of %s" % (kiteui.format_size(usage[1]), kiteui.format_size(usage[0]))
+            text = "%s used of %s" % (kiteui.format_size(usage[1]), kiteui.format_size(usage[0]))
         row = km.Row(title, text or "Not known", icon=icon)
         if usage:
             used = self.data.used_fraction(usage)

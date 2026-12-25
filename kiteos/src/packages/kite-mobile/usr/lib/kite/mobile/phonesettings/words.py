@@ -27,6 +27,7 @@ _WORDS = (
     (re.compile(r"\bClick(?=,? (?:the|then|a|an|it|on|here)\b)"), "Tap"),
     (re.compile(r"\bclick(?=,? (?:the|then|a|an|it|on|here)\b)"), "tap"),
     (re.compile(r"\bon your desktop\b"), "in your folder Desktop"),
+    (re.compile(r"NetworkManager has to be running to change network settings\."), "Restarting the phone starts it again."),
     (re.compile(r"\b1:00 pm\b"), "1:00\u00a0pm"),
     (re.compile(r"\bsign in to KiteOS\b"), "unlock the phone"),
     (re.compile(r"\bstarts with the desktop except the desktop itself\b"), "starts with the phone except KiteOS itself"),

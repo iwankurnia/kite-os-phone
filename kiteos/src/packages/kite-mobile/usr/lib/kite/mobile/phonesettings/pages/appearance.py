@@ -10,7 +10,8 @@ widgets = desktop.module("widgets")
 util = desktop.module("util")
 desk.THUMB = (88, 132)           # upright, as the phone shows them
 LEFT_OUT = ("screen", "taskbar-align", "taskbar-size", "autohide", "dock-autohide", "dock-size", "taskbar-desktops",
-            "cursor-theme", "cursor-size", "text-size", "document-font", "fonts", "fit")
+            "cursor-theme", "cursor-size", "text-size", "document-font", "fonts", "fit",
+            "slideshow")                # Home shows one picture; nothing on a phone changes it
 
 
 class Page(desk.Page):
@@ -44,11 +45,9 @@ class Page(desk.Page):
             look.add_row(host.out(sections[key]))
         accent = sections["accent"].get_parent()
         host.out(accent)
-        show = self.anchors["slideshow"].get_parent()
-        show.remove(self.anchors["fit"])
-        for part in (sections["wallpaper"], show, sections["motion"].get_parent(), sections["reset"].get_parent()):
+        for part in (sections["wallpaper"], sections["motion"].get_parent(), sections["reset"].get_parent()):
             host.out(part)
-        return host.body(self.anchor("mode", self.mode_group), words, km.Section("Wallpaper"), sections["wallpaper"], own, show,
+        return host.body(self.anchor("mode", self.mode_group), words, km.Section("Wallpaper"), sections["wallpaper"], own,
                          km.Section("Colour"), accent, km.Section("Icons and letters"), look, km.Section("Movement"),
                          sections["motion"].get_parent(), sections["reset"].get_parent(),
                          host.note("The size of text is in Display."))

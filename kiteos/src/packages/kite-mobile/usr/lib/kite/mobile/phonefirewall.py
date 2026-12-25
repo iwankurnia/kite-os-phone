@@ -203,7 +203,7 @@ class Firewall(km.PhoneWindow):
         box.pack_start(km.Label("Private at home or at work: your printer and your computers can find this phone. Public in "
                                 "cafés, hotels and airports.", lines=6, use="second"), False, False, 0)
         buttons = pair(km.BigButton("Public", lambda: self.set_network(conn["uuid"], "public"), kind="plain"),
-                       km.BigButton("Private", lambda: self.set_network(conn["uuid"], "private")))
+                       km.BigButton("Private", lambda: self.set_network(conn["uuid"], "private"), kind="plain"))      # no push
         buttons.set_margin_top(km.SMALL)
         box.pack_start(buttons, False, False, 0)
         return kiteui.add_class(kiteui.card_box(box, padding=km.MARGIN), "km-ask")

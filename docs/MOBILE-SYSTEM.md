@@ -48,7 +48,8 @@ login screen's picture (one person); Graphics (one chip); Firmware (fwupd knows 
 | Brightness by itself, rotation | `shell.ini`: `auto_brightness`, `rotation_unlocked` | the shell |
 | Screen off, lock | `idle.conf` | kite-powerd |
 
-**No switch that does nothing.** App info offers only what is enforced: pausing (the kernel), notifications (the shell), mobile data (the firewall,
+**No switch that does nothing.** Four of the laptop's switches are not here because the phone's shell and keyboard do not follow them: the clipboard's history, the sound of keys, the battery's percentage
+(always shown) and the wallpaper's slideshow. "Index files" and "Back up automatically" need the shell to start kite-shell's services `indexer` and `backup` (`phoneshell/app.py`, `SERVICES`). App info offers only what is enforced: pausing (the kernel), notifications (the shell), mobile data (the firewall,
 only for apps with a process of their own), and for apps from Flathub network, files, devices, and sound with the microphone (Flatpak's box). Folders an
 app may use without a switch are named; where an app can start programs outside its box, or write to its own rights, the page says that the switches hold back
 only an honest one. An app from Debian runs with the rights of its user; the page says so and shows no camera switch. Encryption, fingerprint reader and KiteOS updates say what is true today: not yet.
@@ -124,6 +125,9 @@ Over what the first round changed, and what it had not looked at.
 - **Power.** Each blocked connection made all pages of the Firewall anew, also behind another app; now the one in sight, the others when they are opened.
 - **Truth.** On a connection that costs money App Centre asked nothing when Install was tapped before the size was known, nor before "Update all". Ringing had other words than in the Phone app, a ringtone
   of one's own had no name, and one that was tried went on after the page was left.
+  Four switches did nothing on a phone (see "What decides what"). The question whether a network is trusted no longer pushes towards Private.
+- **Use.** All pictures looked at, 100 screens in light, dark, at 160 % and on their side: "Installed" and sizes squeezed an app's words at 160 %, an update's row did not look as if a tap did something, hours in the
+  battery's chart nearly touched, capitals for emphasis, a title over the margin.
 - **Security.** `kite-storage` and `kite-firewall-helper` read again, line by line: nothing found. One thing is known: while Wi-Fi is connected but has no internet, a VPN may move to mobile data, and an app that waits for Wi-Fi moves with it.
 
 ### Independent, 25 December 2026

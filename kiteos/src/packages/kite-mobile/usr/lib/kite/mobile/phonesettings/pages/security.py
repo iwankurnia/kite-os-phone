@@ -76,7 +76,7 @@ class Page(desk.Page):
 def change_secret(window):
     """The new PIN or password. `passwd` changes it, and the keyring's with it (kite-mobile lets it take
     six digits on a phone)."""
-    form = forms.Form(window, "Change PIN or password", "Six digits or more are a PIN. A password has at least eight "
+    form = forms.Form(window, "New PIN or password", "Six digits or more are a PIN. A password has at least eight "
                       "characters.", ok="Change")
     form.entry("old", "The one now", password=True)
     form.entry("new", "The new one", password=True)

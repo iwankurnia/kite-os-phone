@@ -48,7 +48,6 @@ class Page(desk.Page):
             ("mode", "Power mode", "battery saver balanced best performance"),
             ("screen-off", "Screen off on battery", "timeout idle display"),
             ("sleep", "While the screen is off", "sleep standby check messages wake night"),
-            ("percentage", "Show battery percentage", "percent number status bar icon"),
             ("charge-limit", "Stop charging at about 80 %", "battery health limit wear"),
             ("power-button", "When I press the power button", "key lock shut down"),
             ("health", "Battery health", "condition wear capacity cycles"))
@@ -87,11 +86,10 @@ class Page(desk.Page):
         self.awake_section = host.section("Keeping the phone awake", self.awake_card)
         host.show(self.awake_section, False)
 
-        self.percentage_switch = widgets.switch(False, self.on_percentage)
         self.limit_switch = widgets.switch(False, self.on_limit)
-        self.percentage_row = self.row("percentage", "Beside the battery at the top of the screen", self.percentage_switch)
         self.limit_row = self.row("charge-limit", "The battery wears out more slowly. Switch it off before a day away from "
                                   "the charger.", self.limit_switch)
+        self.limit_section = host.section("Charging", km.Card(self.limit_row))      # the status bar always has the percentage
         self.press = self.row("power-button", "", on_activate=lambda: self.pick_button("POWER_BUTTON"))
         self.health_box = self.anchor("health", host.body())
         self.health_section = host.section("Battery health", self.health_box)
@@ -104,7 +102,7 @@ class Page(desk.Page):
         return host.body(self.battery_section, km.Section("Power mode"), self.mode_section, self.mode_line,
                          km.Section("Screen and sleep"),
                          km.Card(self.screen_battery, self.screen_plugged, self.lock_row, self.sleep), self.awake_section,
-                         km.Section("Status bar and charging"), km.Card(self.percentage_row, self.limit_row),
+                         self.limit_section,
                          km.Section("Power button"), km.Card(self.press), self.health_section, what)
 
     def part(self, name):
@@ -163,9 +161,8 @@ class Page(desk.Page):
         self.show_mode()
         self.show_health(info["health"])
         offered, on = info["limit"]
-        host.show(self.limit_row, offered)
+        host.show(self.limit_section, offered)
         self.limit_switch.set_quietly(on)
-        self.percentage_switch.set_quietly(info["percentage"])
         self.on_battery = info["on_battery"]
         self.idle = dict(info["idle"])
         screen = info["screen"]
