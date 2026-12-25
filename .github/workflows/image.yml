@@ -8,7 +8,8 @@ on:
   push:
     # Not on the branches of the shell and the apps: they have workflows of their own
     branches: [main, 'wip/image*']
-    paths: ['kiteos/**', 'packages/**', 'image/**', 'devices/*/package/**', 'devices/*/ucm/**', 'devices/*/pipewire/**', 'modem/**', 'tests/**',
+    paths: ['kiteos/**', '!kiteos/src/tests/**', '!kiteos/src/docs/**', 'packages/**', 'image/**', 'devices/*/package/**', 'devices/*/ucm/**',
+            'devices/*/pipewire/**', 'modem/**', 'tests/vm/**', 'tests/test-*',
             'tools/**', '.github/workflows/image.yml']
   workflow_dispatch:
     inputs:
@@ -153,6 +154,7 @@ jobs:
           fi
       - name: Test in QEMU
         id: vm
+        timeout-minutes: 45   # 10 to 25 are usual
         run: |
           df -h /var/tmp .
           tests/vm/prepare.sh out/image/"$DEVICE"*/rootfs.img work/vm

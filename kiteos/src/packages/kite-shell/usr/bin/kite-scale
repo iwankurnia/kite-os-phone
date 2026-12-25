@@ -11,7 +11,7 @@ changed.
   kite-scale --list       "CONNECTOR SCALE" per screen, the suited scale
   kite-scale auto         every screen at the scale that suits it
   kite-scale 1.25         the built-in (or first) screen at this scale:
-                          1, 1.25, 1.5, 1.75 or 2
+                          1, 1.25, 1.5, 1.75, 2, 2.5 or 3
 
 Wayland scales a whole screen (Wayfire's [output:NAME] scale, written with
 kite-shell-config: the change shows at once; Settings > Display offers the
