@@ -52,7 +52,15 @@ turn() { # [quick]: a place, then room for it. What takes seconds has a small pl
 }
 # --cpuset-cpus and not only --cpus: programs that count the processors (ninja, llvmpipe) start as many jobs as they see
 LIMITS=(--cpuset-cpus="2-$(($(nproc) - 1))" --cpu-shares=128 --memory-swap=2200m --pids-limit=1500 --cgroup-parent=user.slice --log-driver=none)
-box() { nice -n 19 ionice -c 3 podman run --rm --name "kite-local-$$-$RANDOM" --memory="$MEMORY" "${LIMITS[@]}" "$@"; }
+box() { # ends with this script: a container left behind would hold memory without holding a place
+	local name="kite-local-$$-$RANDOM" code=0
+	nice -n 19 ionice -c 3 podman run --rm --name "$name" --memory="$MEMORY" "${LIMITS[@]}" "$@" &
+	# shellcheck disable=SC2064	# the name as it is now
+	trap "podman stop -t 2 $name >/dev/null 2>&1; exit 143" TERM INT HUP
+	wait $! || code=$?
+	trap - TERM INT HUP
+	return $code
+}
 
 what=${1:-}; shift || true
 case $what in
