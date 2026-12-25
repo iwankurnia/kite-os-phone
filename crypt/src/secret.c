@@ -185,7 +185,7 @@ void recovery_show(const char *key, char out[RECOVERY_LEN + RECOVERY_LEN / 4])
 	*out = 0;
 }
 
-int master_from(const char *recovery, uint8_t master[MASTER_LEN])
+static int derive(const char *recovery, const char *what, uint8_t *out, size_t n)
 {
 	EVP_KDF *kdf = EVP_KDF_fetch(NULL, "HKDF", NULL);
 	EVP_KDF_CTX *ctx = kdf ? EVP_KDF_CTX_new(kdf) : NULL;
@@ -196,14 +196,37 @@ int master_from(const char *recovery, uint8_t master[MASTER_LEN])
 			OSSL_PARAM_construct_utf8_string(OSSL_KDF_PARAM_DIGEST, "SHA512", 0),
 			OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_KEY, (void *)recovery, RECOVERY_CHARS),
 			OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_SALT, "KiteOS", 6),
-			OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_INFO, "home folder, 1", 14),
+			OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_INFO, (void *)what, strlen(what)),
 			OSSL_PARAM_construct_end(),
 		};
 
-		if (EVP_KDF_derive(ctx, master, MASTER_LEN, params) == 1)
+		if (EVP_KDF_derive(ctx, out, n, params) == 1)
 			rc = OK;
 	}
 	EVP_KDF_CTX_free(ctx);
 	EVP_KDF_free(kdf);
 	return rc;
+}
+
+int master_from(const char *recovery, uint8_t master[MASTER_LEN])
+{
+	return derive(recovery, "home folder, 1", master, MASTER_LEN);
+}
+
+/* The password of the login keyring (gnome-keyring: the browser's saved passwords
+ * hang on it). It never changes: with the PIN itself, a new one that came with the
+ * recovery key would have shut the keyring for good. */
+int keyring_from(const char *recovery, char out[KEYRING_LEN + 1])
+{
+	uint8_t raw[KEYRING_LEN / 2];
+
+	if (derive(recovery, "login keyring, 1", raw, sizeof(raw)))
+		return FAILED;
+	for (size_t i = 0; i < sizeof(raw); i++) {
+		out[2 * i] = "0123456789abcdef"[raw[i] >> 4];
+		out[2 * i + 1] = "0123456789abcdef"[raw[i] & 15];
+	}
+	out[KEYRING_LEN] = 0;
+	wipe(raw, sizeof(raw));
+	return OK;
 }

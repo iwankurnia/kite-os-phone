@@ -25,6 +25,7 @@ enum {
 #define RECOVERY_LEN (RECOVERY_CHARS + RECOVERY_CHECK)
 #define MASTER_LEN 64
 #define ID_LEN 16
+#define KEYRING_LEN 64
 
 struct cost { uint32_t kib, passes, lanes; };
 
@@ -53,6 +54,7 @@ int recovery_new(char out[RECOVERY_LEN + 1]);
 int recovery_read(const char *typed, char out[RECOVERY_LEN + 1]);	/* OK, or WRONG: a slip of the pen */
 void recovery_show(const char *key, char out[RECOVERY_LEN + RECOVERY_LEN / 4]);
 int master_from(const char *recovery, uint8_t master[MASTER_LEN]);
+int keyring_from(const char *recovery, char out[KEYRING_LEN + 1]);
 
 /* ---- keyfile.c ---- */
 struct keyfile {
@@ -64,6 +66,7 @@ struct keyfile {
 int keyfile_make(struct keyfile *k, uid_t uid, uint64_t number, const uint8_t id[ID_LEN], struct cost cost,
 		 const char *secret, const char *recovery);
 int keyfile_open(const struct keyfile *k, const char *secret, char recovery[RECOVERY_LEN + 1]);
+bool keyfile_there(const char *name);
 int keyfile_find(const char *name, uid_t uid, const uint8_t id[ID_LEN], struct keyfile *k, int *good);
 int keyfile_write(const char *name, const struct keyfile *k, bool next, const char *secret, const char *recovery);
 int keyfile_promote(const char *name);
@@ -93,7 +96,7 @@ void waiting_folder(const struct person *p);
 
 /* ---- ops.c ---- */
 int op_create(const char *name, const char *secret, bool fresh);
-int op_auth(const char *name, const char *secret);
+int op_auth(const char *name, const char *secret, char keyring[KEYRING_LEN + 1]);
 int op_change(const char *name, const char *old, const char *new);
 int op_recover(const char *name, const char *typed, const char *new);
 int op_recovery(const char *name, const char *secret, char shown[RECOVERY_LEN + RECOVERY_LEN / 4]);

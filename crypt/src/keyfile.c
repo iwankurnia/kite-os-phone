@@ -162,6 +162,18 @@ int keyfile_find(const char *name, uid_t uid, const uint8_t id[ID_LEN], struct k
 	return found ? OK : DAMAGED;
 }
 
+bool keyfile_there(const char *name)
+{
+	char path[640];
+	bool there = false;
+
+	for (int copy = 0; copy < 2; copy++) {
+		path_of(path, copy, name, "");
+		there = there || !access(path, F_OK);
+	}
+	return there;
+}
+
 /* Beside its place, down to the storage, and read back from there */
 static int write_beside(int copy, const char *name, const struct keyfile *k, struct keyfile *back)
 {

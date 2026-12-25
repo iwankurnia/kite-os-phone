@@ -47,8 +47,9 @@ static int send_all(int fd, const char *text)
 	return 0;
 }
 
-/* kite-crypt VERB NAME with up to two secrets; what it ended with */
-static int ask_tool(const char *verb, const char *name, const char *one, const char *two)
+/* kite-crypt VERB NAME with up to two secrets; what it ended with. ANSWER: room for the
+ * KEYRING_LEN signs it prints, or NULL */
+static int ask_tool(const char *verb, const char *name, const char *one, const char *two, char *answer)
 {
 	struct sigaction usual = { .sa_handler = SIG_DFL }, before;
 	int pair[2], status = -1;
@@ -66,7 +67,7 @@ static int ask_tool(const char *verb, const char *name, const char *one, const c
 		char *env[] = { "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C", NULL };
 		int null = open("/dev/null", O_WRONLY);
 
-		if (dup2(pair[1], 0) < 0 || (null >= 0 && dup2(null, 1) < 0))
+		if (dup2(pair[1], 0) < 0 || dup2(answer ? pair[1] : null, 1) < 0)
 			_exit(FAILED);
 		if (null >= 0)
 			dup2(null, 2);
@@ -87,6 +88,16 @@ static int ask_tool(const char *verb, const char *name, const char *one, const c
 			send_all(pair[0], two);
 			send_all(pair[0], "\n");
 		}
+		shutdown(pair[0], SHUT_WR);
+	}
+	for (size_t have = 0; pid > 0 && answer && have < KEYRING_LEN;) {
+		ssize_t got = read(pair[0], answer + have, KEYRING_LEN - have);
+
+		if (got < 0 && errno == EINTR)
+			continue;
+		if (got <= 0)
+			break;
+		have += got;
 	}
 	close(pair[0]);
 	while (pid > 0 && waitpid(pid, &status, 0) < 0)
@@ -138,23 +149,29 @@ static int name_of(pam_handle_t *pam, const char **name)
 /* Without a PIN: is this somebody whose home is encrypted? */
 static int is_encrypted(const char *name)
 {
-	return ask_tool("status", name, "", NULL) == OK;
+	return ask_tool("status", name, "", NULL, NULL) == OK;
 }
 
 static int check(pam_handle_t *pam, const char *name, const char *secret, int flags)
 {
+	char keyring[KEYRING_LEN + 1] = "";
 	int rc = PLAIN;
 
 	if (strlen(secret) >= SECRET_MAX || strchr(secret, '\n'))
 		return PAM_IGNORE;	/* it may be somebody else's; ours are shorter */
 	if (geteuid() == 0)
-		rc = ask_tool("auth", name, secret, NULL);
+		rc = ask_tool("auth", name, secret, NULL, keyring);
 	/* also for root's programs in a sandbox, which do not see /home (polkit's) */
 	if (rc == PLAIN)
 		rc = ask_socket(name, secret);
 
 	switch (rc) {
 	case OK:
+		/* what comes after us (pam_gnome_keyring) gets the keyring's own password:
+		 * the PIN may change, that one never does */
+		if (strlen(keyring) == KEYRING_LEN)
+			pam_set_item(pam, PAM_AUTHTOK, keyring);
+		explicit_bzero(keyring, sizeof(keyring));
 		return PAM_SUCCESS;
 	case PLAIN:
 		return PAM_IGNORE;
@@ -232,7 +249,7 @@ PAM_EXTERN int pam_sm_chauthtok(pam_handle_t *pam, int flags, int argc, const ch
 		rc = pam_get_authtok(pam, PAM_OLDAUTHTOK, &old, "Current password: ");
 		if (rc != PAM_SUCCESS || !old)
 			return PAM_AUTHTOK_RECOVERY_ERR;
-		rc = ask_tool("auth", name, old, NULL);
+		rc = ask_tool("auth", name, old, NULL, NULL);
 		if (rc == OK)
 			return PAM_SUCCESS;
 		if (rc == WRONG) {
@@ -264,9 +281,19 @@ PAM_EXTERN int pam_sm_chauthtok(pam_handle_t *pam, int flags, int argc, const ch
 		pam_error(pam, "BAD PASSWORD: it is the same as the old one");
 		return PAM_AUTHTOK_ERR;
 	}
-	rc = ask_tool("change", name, old, new);
-	if (rc == OK)
+	rc = ask_tool("change", name, old, new, NULL);
+	if (rc == OK) {
+		char keyring[KEYRING_LEN + 1] = "";
+
+		/* pam_gnome_keyring comes next and would change the keyring's from old to new:
+		 * its password is another and stays */
+		if (ask_tool("auth", name, new, NULL, keyring) == OK && strlen(keyring) == KEYRING_LEN) {
+			pam_set_item(pam, PAM_OLDAUTHTOK, keyring);
+			pam_set_item(pam, PAM_AUTHTOK, keyring);
+		}
+		explicit_bzero(keyring, sizeof(keyring));
 		return PAM_SUCCESS;
+	}
 	pam_error(pam, rc == WRONG ? "The current password is not right." : "The new PIN could not be kept. The old one is still right.");
 	return PAM_AUTHTOK_ERR;
 }

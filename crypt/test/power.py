@@ -46,7 +46,7 @@ class Phone:
             f.truncate(self.size << 20)
         sh("mke2fs", "-q", "-t", "ext4", "-O", features, "-b", "4096", "-m", "1", self.image)
         self.on(boot=False)
-        for folder in ("home/sam/.config/kite", "etc/skel/.config", "var/lib/kite", "run"):
+        for folder in ("home/sam/.config/kite", "etc/skel/.config", "var/lib/kite/setup", "run"):
             os.makedirs(os.path.join(self.root, folder))
         with open(self.path("home/sam/.config/kite/shell.ini"), "w") as f:
             f.write("[kite-shell]\nring_mode = vibrate\n")
@@ -274,8 +274,11 @@ def main():
          not os.path.exists(waiting + "/written-while-waiting"))
     note("then the quick check says yes and no", [phone.tool("auth", NAME, secret=s) for s in (OLD, NEW)] == [0, 1])
     phone.write_letter()
+    phone.tool("auth", NAME, secret=OLD)
+    keyring = phone.out
     phone.tool("recovery", NAME, secret=OLD)
     key = phone.out
+    note("the keyring's password is not the key", len(keyring) == 64 and keyring not in key)
     note("the recovery key has eight groups of four", [len(g) for g in key.split("-")] == [4] * 8, "")
     note("a wrong PIN does not show it", phone.tool("recovery", NAME, secret=NEW) == 1 and not phone.out)
     note("it is not marked as written down", phone.status()["saved"] == "no")
@@ -296,6 +299,8 @@ def main():
     changed = cut("change", used, change, (OLD, NEW), True, key)
     phone = Phone(changed)
     phone.on()
+    note("the keyring's password outlives the PIN", phone.tool("auth", NAME, secret=NEW) == 0 and phone.out == keyring and
+         phone.tool("auth", NAME, secret=NEW) == 0 and phone.out == keyring)
     note("a change with a wrong old PIN is refused", phone.tool("change", NAME, secret=OLD + "\n000111") == 1 and
          phone.tool("auth", NAME, secret=NEW) == 0)
     phone.off()
@@ -311,6 +316,9 @@ def main():
     begun.on()
     sh("cp", "-aT", begun.path("home/sam"), begun.path("etc/skel"))
     begun.tool("create", NAME, secret=OLD)
+    note("an encrypted home is thrown away only by the first start", begun.tool("create", NAME, "--fresh", secret=NEW) == 4 and
+         begun.tool("auth", NAME, secret=OLD) == 0, begun.said)
+    open(begun.path("var/lib/kite/setup/pending"), "w").close()
     begun.off()
     cut("fresh", begun.image, again, (OLD, NEW), False)
 

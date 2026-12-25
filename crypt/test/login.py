@@ -133,6 +133,27 @@ for _ in range(7):
 note("for whom nothing is encrypted nothing is counted", as_ann == ["plain"] and open("/var/lib/kite/tries/ann.root").read() == counted, as_ann)
 note("sudo", as_sam(lambda: subprocess.run(["sudo", "-S", "-p", "", "id", "-u"], input=PIN + "\n", capture_output=True, text=True).stdout) == "0\n")
 
+# ------------------------------------------- what the keyring is given --
+KEEP = """#!/usr/bin/python3
+import sys
+open("/tmp/token", "w").write(sys.stdin.read().rstrip("\\0"))
+"""
+
+
+def token(secret):
+    pam("kite-test-keyring", secret)
+    with open("/tmp/token") as f:
+        return f.read()
+
+
+with open("/usr/local/bin/keep-token", "w") as f:
+    f.write(KEEP)
+os.chmod("/usr/local/bin/keep-token", 0o755)
+with open("/etc/pam.d/kite-test-keyring", "w") as f:
+    f.write("@include common-auth\nauth optional pam_exec.so expose_authtok quiet /usr/local/bin/keep-token\n@include common-account\n")
+ring = token(PIN)
+note("the login keyring gets a password of its own, not the PIN", len(ring) == 64 and PIN not in ring, len(ring))
+
 # ------------------------------------------------- questions without PAM --
 note("status is told to everybody", ask("status", "sam")[:3] == ["ok", "encrypted=yes", "open=yes"])
 note("the recovery key for sam and the PIN", as_sam(lambda: ask("recovery", "sam", PIN)) == ["ok", key])
@@ -165,6 +186,8 @@ for old, new, wanted in ((PIN, SECOND, True), (SECOND, "12345", False), (SECOND,
     note("%s to %s: %s" % (old, new, "yes" if wanted else "no"), ok == wanted, why)
 no_waiting()
 note("still no hash anywhere", shadow() == "*")
+note("the keyring's password is the same with another PIN", token(SECOND) == ring)
+no_waiting()
 note("the new one is the one", pam("other", SECOND)[0] and not pam("other", PIN)[0])
 no_waiting()
 r = subprocess.run(["chpasswd"], input="sam:777123\n", capture_output=True, text=True)
@@ -196,6 +219,7 @@ note("the sign-in screen brings the right one and a new PIN",
 note("which opens it from now on", pam("other", PIN)[0] and open("/home/sam/diary").read() == "dear diary")
 restart()
 note("after a restart, too", pam("other", PIN)[0])
+note("the keyring opens as before the PIN was forgotten", token(PIN) == ring)
 for folder in ("crypt", "crypt.second"):
     with open("/var/lib/kite/%s/sam.key" % folder, "r+b") as f:
         f.write(b"xx")

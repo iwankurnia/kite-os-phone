@@ -85,6 +85,7 @@ static int serve(void)
 	socklen_t size = sizeof(who);
 	struct passwd *pw;
 	char *line[4], shown[RECOVERY_LEN + RECOVERY_LEN / 4], name[64];
+	char keyring[KEYRING_LEN + 1];	/* not for whoever asks here */
 	struct timeval patience = { .tv_sec = 10 };
 	int rc = FAILED;
 	bool own;
@@ -120,13 +121,14 @@ static int serve(void)
 		} else if (may && may != 127) {
 			rc = FAILED;	/* a guard that cannot say is no "go on"; 127: not a phone, no guard */
 		} else {
-			rc = line[0][0] == 'c' ? op_auth(name, line[2]) : op_recovery(name, line[2], shown);
+			rc = line[0][0] == 'c' ? op_auth(name, line[2], keyring) : op_recovery(name, line[2], shown);
 			if (rc == OK)
 				guard(name, "right");
 			else if (rc == WRONG && guard(name, "failed"))
 				sleep(2);	/* nobody counts here */
 		}
 	}
+	wipe(keyring, sizeof(keyring));
 	wipe(input, sizeof(input));
 	dprintf(1, "%s\n%s%s", word(rc), shown, shown[0] ? "\n" : "");
 	wipe(shown, sizeof(shown));
@@ -167,7 +169,12 @@ int main(int argc, char **argv)
 		return op_saved(name);
 	read_lines(line);
 	if (!strcmp(what, "auth")) {
-		rc = op_auth(name, line[0]);
+		char keyring[KEYRING_LEN + 1];
+
+		rc = op_auth(name, line[0], keyring);
+		if (!rc)
+			puts(keyring);		/* for the PAM module: the login keyring's password */
+		wipe(keyring, sizeof(keyring));
 	} else if (!strcmp(what, "create") && line[0][0]) {
 		rc = op_create(name, line[0], argc > 3 && !strcmp(argv[3], "--fresh"));
 	} else if (!strcmp(what, "change") && line[1][0]) {

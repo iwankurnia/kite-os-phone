@@ -2,6 +2,7 @@
 /* What can be asked of kite-crypt, each from beginning to end. */
 #define _GNU_SOURCE
 #include "kite-crypt.h"
+#include <dirent.h>
 #include <fcntl.h>
 #include <pwd.h>
 #include <shadow.h>
@@ -51,7 +52,7 @@ int op_ask(const char *name)
 /* --------------------------------------------------------- the quick check --
  * In memory only, from the first sign-in to the switch-off: whoever can read it
  * can read the key itself. */
-struct quick { uint8_t salt[16], hash[32]; };
+struct quick { uint8_t salt[16], hash[32]; char keyring[KEYRING_LEN + 1]; };
 static const struct cost QUICK = { 16 * 1024, 2, 1 };
 
 static void quick_path(const char *name, char out[640])
@@ -59,7 +60,7 @@ static void quick_path(const char *name, char out[640])
 	snprintf(out, 640, "%s/%s.quick", at(PRIVATE), name);
 }
 
-static void quick_keep(const char *name, const char *secret)
+static void quick_keep(const char *name, const char *secret, const char *recovery)
 {
 	struct quick q;
 	char path[640];
@@ -67,7 +68,8 @@ static void quick_keep(const char *name, const char *secret)
 
 	quick_path(name, path);
 	unlink(path);
-	if (random_bytes(q.salt, sizeof(q.salt)) || stretch(secret, q.salt, sizeof(q.salt), QUICK, q.hash, sizeof(q.hash)))
+	if (random_bytes(q.salt, sizeof(q.salt)) || stretch(secret, q.salt, sizeof(q.salt), QUICK, q.hash, sizeof(q.hash)) ||
+	    keyring_from(recovery, q.keyring))
 		return;
 	fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
 	if (fd < 0)
@@ -75,10 +77,11 @@ static void quick_keep(const char *name, const char *secret)
 	if (write_whole(fd, &q, sizeof(q)))
 		unlink(path);
 	close(fd);
+	wipe(&q, sizeof(q));
 }
 
 /* PLAIN: there is none */
-static int quick_check(const char *name, const char *secret)
+static int quick_check(const char *name, const char *secret, char keyring[KEYRING_LEN + 1])
 {
 	uint8_t hash[32], other = 0;
 	struct quick q;
@@ -97,6 +100,9 @@ static int quick_check(const char *name, const char *secret)
 	for (size_t i = 0; i < sizeof(hash); i++)
 		other |= hash[i] ^ q.hash[i];
 	wipe(hash, sizeof(hash));
+	if (!other)
+		memcpy(keyring, q.keyring, KEYRING_LEN);
+	wipe(&q, sizeof(q));
 	return other ? WRONG : OK;
 }
 
@@ -153,7 +159,7 @@ static int open_with(const struct person *p, const char *recovery, const uint8_t
 	return OK;
 }
 
-int op_auth(const char *name, const char *secret)
+int op_auth(const char *name, const char *secret, char keyring[KEYRING_LEN + 1])
 {
 	char recovery[RECOVERY_LEN + 1];
 	uint8_t id[ID_LEN];
@@ -161,16 +167,21 @@ int op_auth(const char *name, const char *secret)
 	struct person p;
 	int rc = person_find(name, &p), look, lock;
 
+	memset(keyring, 0, KEYRING_LEN + 1);
 	if (rc)
 		return PLAIN;
 	look = home_look(&p, id);
-	if (look != HOME_LOCKED && look != HOME_OPEN)
+	if (look == HOME_NONE && keyfile_there(name)) {
+		say("the home of %s cannot be looked at", name);
+		return FAILED;		/* not "wrong PIN" */
+	}
+	if (look < HOME_LOCKED)
 		return PLAIN;
 	lock = hold(name);
 	if (lock < 0)
 		return FAILED;
 	look = home_look(&p, id);
-	rc = look == HOME_OPEN ? quick_check(name, secret) : PLAIN;
+	rc = look == HOME_OPEN ? quick_check(name, secret, keyring) : PLAIN;
 	if (rc == PLAIN) {
 		rc = keyfile_find(name, p.uid, id, &k, NULL);
 		if (rc)
@@ -179,12 +190,14 @@ int op_auth(const char *name, const char *secret)
 			rc = keyfile_open(&k, secret, recovery);
 		if (!rc) {
 			rc = open_with(&p, recovery, id);
-			wipe(recovery, sizeof(recovery));
 			if (rc == WRONG)
 				rc = DAMAGED;	/* the PIN was right, the key is not: cannot be */
+			if (!rc) {
+				quick_keep(name, secret, recovery);
+				keyring_from(recovery, keyring);
+			}
+			wipe(recovery, sizeof(recovery));
 		}
-		if (!rc)
-			quick_keep(name, secret);
 	}
 	if (!rc)
 		waiting_end(&p, true);
@@ -205,6 +218,23 @@ static void no_hash(const char *name)
 	s = getspnam(name);
 	if (s && strcmp(s->sp_pwdp, "*") && run(argv, 0))
 		say("the hash of the PIN is still in /etc/shadow");
+}
+
+static bool somebody_runs(uid_t uid)
+{
+	DIR *folder = opendir("/proc");
+	struct dirent *entry;
+	bool found = false;
+
+	while (folder && !found && (entry = readdir(folder))) {
+		struct stat st;
+
+		found = entry->d_name[0] >= '1' && entry->d_name[0] <= '9' && !fstatat(dirfd(folder), entry->d_name, &st, 0) &&
+			st.st_uid == uid;
+	}
+	if (folder)
+		closedir(folder);
+	return found || !folder;
 }
 
 int op_create(const char *name, const char *secret, bool fresh)
@@ -231,6 +261,13 @@ int op_create(const char *name, const char *secret, bool fresh)
 	/* The first start goes back to "choose a PIN": the home that was made for the
 	 * first one has nothing in it yet, and nobody may know that PIN any more */
 	skeleton = look != HOME_PLAIN;
+	if (skeleton ? access(at("/var/lib/kite/setup/pending"), F_OK) != 0 : somebody_runs(p.uid)) {
+		/* throwing a home away is for the first start only, and what a program writes
+		 * while the home is copied would be lost */
+		say(skeleton ? "the first start is over: the home of %s stays" : "%s is signed in", name);
+		close(lock);
+		return FAILED;
+	}
 	if (skeleton)
 		waiting_end(&p, false);
 	rc = home_tidy(&p);
@@ -259,7 +296,6 @@ int op_create(const char *name, const char *secret, bool fresh)
 		if (rc)
 			say("the new home does not open again; it is not used");
 	}
-	wipe(recovery, sizeof(recovery));
 	step("all is ready for the exchange");
 	if (!rc)
 		rc = home_exchange(&p);
@@ -268,6 +304,7 @@ int op_create(const char *name, const char *secret, bool fresh)
 			home_remove_key(&p, id);
 		home_tidy(&p);
 		keyfile_drop_next(name);
+		wipe(recovery, sizeof(recovery));
 		close(lock);
 		return FAILED;
 	}
@@ -285,7 +322,8 @@ int op_create(const char *name, const char *secret, bool fresh)
 		snprintf(saved, sizeof(saved), "%s/%s.saved", at(SAVED), name);
 		unlink(saved);
 	}
-	quick_keep(name, secret);
+	quick_keep(name, secret, recovery);
+	wipe(recovery, sizeof(recovery));
 	pins_keep(name, secret);
 	waiting_folder(&p);
 	step("done");
@@ -314,9 +352,9 @@ int op_change(const char *name, const char *old, const char *new)
 	if (!rc) {
 		rc = keyfile_make(&next, p.uid, k.number + 1, id, k.cost, new, recovery) ||
 		     keyfile_write(name, &next, false, new, recovery) ? FAILED : OK;
-		wipe(recovery, sizeof(recovery));
 		if (!rc && home_look(&p, id) == HOME_OPEN)
-			quick_keep(name, new);
+			quick_keep(name, new, recovery);
+		wipe(recovery, sizeof(recovery));
 		if (!rc)
 			pins_keep(name, new);
 	}
@@ -351,7 +389,7 @@ int op_recover(const char *name, const char *typed, const char *new)
 		if (keyfile_make(&next, p.uid, files ? k.number + 1 : 1, id, files ? k.cost : measure(), new, recovery) ||
 		    keyfile_write(name, &next, false, new, recovery))
 			rc = KEPT;	/* open all the same: somebody has to make room */
-		quick_keep(name, new);
+		quick_keep(name, new, recovery);
 		if (!rc)
 			pins_keep(name, new);
 		waiting_end(&p, true);
