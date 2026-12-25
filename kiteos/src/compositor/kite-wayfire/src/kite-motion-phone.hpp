@@ -4841,7 +4841,7 @@ class phone_t
         if (auto s = sheet_of(v))
         {
             place_sheet(*s); // Wayfire puts a dialog in the middle of its window after it has mapped
-            if ((g.height != s->height) && !s->leaving)
+            if ((s->in.target != s->height) && !s->leaving)     // as much of it is up as there is now
             {
                 if (hold_sheet != s->id)
                 {

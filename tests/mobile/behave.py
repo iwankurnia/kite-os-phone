@@ -26,6 +26,7 @@ class Screen:
         self.session = session
         self.app = session.app("kite-mobile-gallery " + name)
         self.app.quiet(200)
+        session.caught_up()
 
     def rest(self, seconds=0.0):
         time.sleep(seconds)
@@ -55,6 +56,7 @@ class Screen:
 def early(session):
     """A finger that is quicker than the app's way onto the screen."""
     for wait in (0.0, 0.06, 0.15, 0.3):
+        session.stalled = 0
         app = session.app("kite-mobile-gallery long")
         session.wait(lambda: any(v.get("title") == "Widgets" and v.get("mapped") for v in session.call("window-rules/list-views")), 9,
                      "it did not open")
@@ -67,6 +69,11 @@ def early(session):
         session.drag(180, 600, 180, 480, ms=200, rest=150)
         s.rest(0.2)
         after = s.scroll()
+        if session.stalled > 250:               # so slow that it was a long press
+            print("--   not counted: the compositor painted for %d ms meanwhile" % session.stalled)
+            app.end()
+            time.sleep(0.3)
+            continue
         good = check("touched %d ms after it mapped, it scrolls the next time" % (wait * 1000), after > before + 60, (before, after))
         if not good:
             session.tell(app)

@@ -6,7 +6,9 @@ name: Image
 # goes into a development image here (kite-dev-key adds one on the phone).
 on:
   push:
-    paths: ['kiteos/**', 'kite-os-patches/**', 'packages/**', 'image/**', 'devices/*/package/**', 'devices/*/ucm/**', 'devices/*/pipewire/**', 'modem/**', 'tests/**',
+    # Not on the branches of the shell and the apps: they have workflows of their own
+    branches: [main, 'wip/image*']
+    paths: ['kiteos/**', 'packages/**', 'image/**', 'devices/*/package/**', 'devices/*/ucm/**', 'devices/*/pipewire/**', 'modem/**', 'tests/**',
             'tools/**', '.github/workflows/image.yml']
   workflow_dispatch:
     inputs:
@@ -52,13 +54,21 @@ jobs:
         run: apt-get update -q && apt-get install -y -q --no-install-recommends git ca-certificates curl python3 dpkg-dev zstd
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
-        id: cache
+        id: native
+        with:
+          path: out/kiteos-native
+          key: kiteos-native-arm64-${{ hashFiles('kiteos/build.sh', 'kiteos/src/scripts/**', 'kiteos/src/compositor/**', 'kiteos/src/qt/**', 'kiteos/src/patches/**') }}
+      - name: What is compiled, for arm64
+        if: steps.native.outputs.cache-hit != 'true'
+        run: bash kiteos/build.sh native out/kiteos-native
+      - uses: actions/cache@v4
+        id: apps
         with:
           path: out/kiteos
-          key: kiteos-arm64-${{ hashFiles('kiteos/**', 'kite-os-patches/*.patch') }}
-      - name: KiteOS's packages for arm64
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: bash kiteos/build.sh
+          key: kiteos-apps-arm64-${{ hashFiles('kiteos/build.sh', 'kiteos/version.conf', 'kiteos/src/scripts/**', 'kiteos/src/packages/**', 'kiteos/src/artwork/**') }}
+      - name: The programs
+        if: steps.apps.outputs.cache-hit != 'true'
+        run: bash kiteos/build.sh apps out/kiteos
 
   modem:
     needs: scripts
@@ -92,8 +102,13 @@ jobs:
         with: {fetch-depth: 50}
       - uses: actions/cache/restore@v4
         with:
+          path: out/kiteos-native
+          key: kiteos-native-arm64-${{ hashFiles('kiteos/build.sh', 'kiteos/src/scripts/**', 'kiteos/src/compositor/**', 'kiteos/src/qt/**', 'kiteos/src/patches/**') }}
+          fail-on-cache-miss: true
+      - uses: actions/cache/restore@v4
+        with:
           path: out/kiteos
-          key: kiteos-arm64-${{ hashFiles('kiteos/**', 'kite-os-patches/*.patch') }}
+          key: kiteos-apps-arm64-${{ hashFiles('kiteos/build.sh', 'kiteos/version.conf', 'kiteos/src/scripts/**', 'kiteos/src/packages/**', 'kiteos/src/artwork/**') }}
           fail-on-cache-miss: true
       - uses: actions/cache/restore@v4
         with:
