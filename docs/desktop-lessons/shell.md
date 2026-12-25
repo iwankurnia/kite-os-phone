@@ -52,3 +52,35 @@ kite-os read at v2026.12.16. Best first. The code named here is in `kiteos/src/p
 - **Change:** kite-wayfire-plugins and kite-shell, small: `kite-keyboard/field` answers with the purpose, the keyboard asks once for each new field. Or one
   line in a kite-wayfire patch: `handle_text_input_v3_commit()` right after the context is made.
 - **How to check:** tablet mode, tap a field of a dialog that takes numbers only.
+
+## 7. An order to the compositor is lost when it is busy
+- **What:** a click in the taskbar, Task view or "screen off" that does nothing now and then, on a slow or busy computer.
+- **Evidence:** `wf.call` hangs up when no answer has come in time, and Wayfire then never reads what was asked. In the emulator "Home" was lost 20 times of 20
+  (run 51788498818, 25 December 2026); a test shows it with a compositor that is busy for 0.6 s (`test_wf_line.py`).
+- **In kite-os today:** the same `kiteshell/wf.py`; `taskbar.py`, `taskview.py`, `desktops.py`, `power.py` and `lid.py` give orders with `wf.call`. Its limit is 2 s there, not the phone's 0.7,
+  so it is rarer; and the shell stands still while it waits.
+- **Change:** kite-shell: `wf.Line` (one connection that stays; an order waits its turn, nobody waits for it) for orders, `wf.call` for questions.
+- **How to check:** `kiteos/src/tests/shell/test_wf_line.py`; stop Wayfire with SIGSTOP for three seconds and click in the taskbar.
+
+## 8. A short tap counts as a long press when something is busy
+- **What:** a tap opens a menu instead of the app, a key its accents; Backspace takes more than was asked.
+- **Evidence:** the program's own timer runs out before the lift is heard. On the phone's image the lift of a tap of 156 ms was heard 977 ms late; with the
+  compositor stopped for 700 ms 0 of 3 taps were taps, after the change 20 of 20 (`tests/mobile/together/slow.py`).
+- **In kite-os today:** every `Gtk.GestureLongPress` and the on-screen keyboard's hold timer work this way; seen on the phone only.
+- **Change:** kite-shell and kiteui, small: `kitemobile/hold.py` asks the compositor for all it has (two round trips) before a long press counts.
+- **How to check:** tablet mode, SIGSTOP Wayfire between touch and lift.
+
+## 9. The words of a system question
+- **What:** "An app wants to run id as an administrator" does not read like a sentence.
+- **Evidence:** seen in the phone's picture of 25 December 2026.
+- **In kite-os today:** the same line in `kiteshell/polkitagent.py`, `phrase()`.
+- **Change:** kite-shell, one line: a program without an app's name is "the program “id”". `said()` lets a dialog use its own words (a phone's "this phone", "PIN").
+- **How to check:** `pkexec id` in a terminal.
+
+## 10. An alarm's screen waits for its sound, and a sign-in screen that never goes dark
+- **What:** (a) after a start of the computer the first alarm shows only when GStreamer has looked at all its parts; (b) a laptop that restarts by itself stays bright at the sign-in.
+- **Evidence:** (a) ten seconds in the emulator, measured by the image test; (b) `kite-cage` has no idle time, nothing else darkens it. Whether a laptop's lid or logind does was not looked at.
+- **In kite-os today:** (a) the laptop's own ring (`clockring.py`) was not measured; (b) the same `kite-greeter` and `kite-cage`.
+- **Change:** (a) window first, sound a quarter of a second later; (b) `phonelock/dark.py`: black over the page after a minute, a touch or a key ends it. On a panel with a backlight black
+  saves little: there the backlight should go as well.
+- **How to check:** (a) the first alarm after a restart; (b) leave the sign-in alone for a minute.
