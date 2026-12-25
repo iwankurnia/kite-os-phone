@@ -143,3 +143,21 @@ There: panel sleep in and out with Samsung's commands, brightness 0 to 255, fram
 ## Not solved
 - Full SLEEP: needs DECON, DSIM and the panel to be set up from nothing.
 - Camera runtime PM; temperature sensor interrupts; whether USB may use `power/control=auto`.
+
+## What `pmu_init` leaves out while it is off
+Samsung runs the whole table at each start (`pmucal_lpm_init[]`, lines 3 to 97 of `pmucal_system_exynos7885.h`). Looked through on
+25 December 2026 for what matters without deep sleep. The names are Samsung's; what a register does is read from its name and
+use, not from a manual.
+
+| Lines | What | Without it |
+|---|---|---|
+| 52, 53 | `PS_HOLD_CONTROL`: hardware shutdown, hold the power | **safety**: bit 31 is set by the sensor's driver now (0508). Bit 8 is set already, or the phone would not stay on |
+| 59, 60 | `RESET_LPI_TIMEOUT`: how long a reset waits for blocks that do not answer | **a restart out of a hang** may hang itself: set by the PMU driver now (0507) |
+| 97 | `WDTRESET_LPI`: the same for a reset by the watchdog | nothing: this kernel has no watchdog driver |
+| 58 | `UP_SCHEDULER`: the cores' power comes up one after another | the port runs without; the first suspect if the phone crashes when many cores wake at once |
+| 3 to 35 | how cores, clusters and L2 go down and come back | as 58; C2 works without it in the port, clusters stay on |
+| 36 to 51 | feedback of the power domains and their memories | nothing while the domains stay on (`allow_off` is off) |
+| 54 to 57, 72, 73 | how long regulators and the crystal need after deep sleep | a crash on waking from `shallow` or `deep`; `states` runs the table first |
+| 61, 62 | modem: time limit for its memory dump | no dump of a crashed modem, which we do not take |
+| 63 | `APM_MASK_PMU_IF`: what the power firmware is told | not known; nothing seen in the port |
+| 64 to 71, 74 to 96 | clocks of idle buses stop by themselves | a little more current. This is the part that can hang the phone at once |

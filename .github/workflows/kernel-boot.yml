@@ -4,6 +4,8 @@ name: Kernel boot
 # need, and does every module load? Not the phone's hardware: that is not in QEMU.
 on:
   push:
+    # elsewhere a merge of main would start it: gh workflow run kernel-boot.yml --ref BRANCH
+    branches: [main, 'wip/review*', 'wip/kernel*']
     paths: ['kernel/config/**', 'kernel/version.conf', 'socs/*/config', 'chips/*/config', 'devices/*/config', 'tests/kernel/**',
             '.github/workflows/kernel-boot.yml']
   workflow_dispatch:
