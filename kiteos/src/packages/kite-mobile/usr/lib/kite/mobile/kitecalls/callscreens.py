@@ -839,6 +839,7 @@ class CallScreen(km.PhoneWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Call")
         self.leaving = 0
+        self.left, self.watch = False, None             # before `over`: it calls come() at once when it rings already
         self.front = Front()
         self.over = CallOverlay(self.come)
         self.over.quiet_back = True
@@ -846,7 +847,6 @@ class CallScreen(km.PhoneWindow):
         self.over.on_back = lambda: bool(ui.client.get().Alarm) or any(c["ringing"] for c in ui.client.get().Calls)
         self.push(self.over)
         ui.client.get().follow(self.heard, self)
-        self.left, self.watch = False, None
         self.connect("destroy", lambda *_: self.watch_out(False))
 
     def heard(self, what):

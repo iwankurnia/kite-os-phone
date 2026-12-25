@@ -184,7 +184,7 @@ class ThreadsPage(km.Page):
         swipe.set_activatable(True)
         swipe.set_can_focus(True)
         km.set_name(swipe, content.get_accessible().get_name())
-        km.on_long_press(swipe, lambda: self.menu(row, name, person))
+        km.on_long_press(swipe.get_child(), lambda: self.menu(row, name, person))       # the row itself feels no finger
         swipe.connect("popup-menu", lambda *_: self.menu(row, name, person) or True)
         return swipe
 

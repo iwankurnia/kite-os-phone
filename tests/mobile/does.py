@@ -94,8 +94,9 @@ def case(what):
     try:
         source = SCREENS[screen]
         env = dict(prepared(session, source), **ENV.get(name, {}))
-        log = os.path.join(session.home, "fake", "asked.log")
         fake = os.path.join(session.home, "fake")
+        os.makedirs(fake, exist_ok=True)
+        log = os.path.join(fake, "asked.log")
         for key, value in (("PATH", fake + "/bin:/usr/sbin:/usr/bin:/sbin:/bin"), ("KITE_FIREWALL_RUN", fake + "/firewall"),
                            ("KITE_NMCLI", fake + "/nmcli")):
             env.setdefault(key, value)
