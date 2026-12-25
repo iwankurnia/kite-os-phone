@@ -15,7 +15,7 @@ on:
       - '.github/workflows/mobile.yml'
   workflow_dispatch:
     inputs:
-      only: {description: 'Only screens whose names contain (blank: all), or perf: only the measurements', default: ''}
+      only: {description: 'Only screens whose names contain (blank: all), or perf: only the measurements, or why: where the time of a frame goes', default: ''}
 concurrency:
   group: mobile-${{ github.ref }}-${{ inputs.only }}     # asked for by name: beside each other
   cancel-in-progress: true
@@ -28,9 +28,10 @@ jobs:
       fail-fast: false
       matrix: {part: "${{ fromJSON(inputs.only && '[\"1/1\"]' || '[\"1/4\", \"2/4\", \"3/4\", \"4/4\"]') }}"}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+    timeout-minutes: ${{ inputs.only == 'why' && 50 || 20 }}
     steps:
       - uses: actions/checkout@v4
+        with: {fetch-depth: "${{ inputs.only == 'why' && '0' || '1' }}"}
       - name: Theme hook beside the Dockerfile
         run: cp kiteos/src/live/config/hooks/normal/0600-kite-layout-themes.hook.chroot tests/mobile/themes.hook
       - uses: actions/cache/restore@v4
@@ -63,7 +64,7 @@ jobs:
         run: docker run --rm -v "$PWD:/repo:ro" $IMAGE python3 -B -m pytest -q -p no:cacheprovider /repo/tests/mobile
       - name: Pictures
         id: pictures
-        if: ${{ inputs.only != 'perf' }}
+        if: ${{ inputs.only != 'perf' && inputs.only != 'why' }}
         run: PART=${{ matrix.part }} tests/mobile/run.sh out ${{ inputs.only }}
       - name: Touch
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' && startsWith(matrix.part, '1/') }}
@@ -76,6 +77,9 @@ jobs:
       - name: Measurements
         if: ${{ !cancelled() && (inputs.only == 'perf' || steps.pictures.conclusion != 'skipped' && startsWith(matrix.part, '1/')) }}
         run: tests/mobile/run.sh perf --perf
+      - name: Where the time of a frame goes
+        if: ${{ inputs.only == 'why' }}
+        run: tests/mobile/why.sh f32e909d a5fd7dc1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -85,6 +89,7 @@ jobs:
             touch
             typing
             perf
+            why
           retention-days: 7
           if-no-files-found: ignore
   together:                         # one artifact and one report, whatever the number of machines

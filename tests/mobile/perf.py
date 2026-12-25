@@ -116,6 +116,39 @@ def glides():
     return out
 
 
+# The same list and compositor, the app told to do something in another way.
+WAYS = (("as it is", {}), ("memory kept", {"GLIBC_TUNABLES": "glibc.malloc.trim_threshold=268435456:glibc.malloc.mmap_threshold=33554432"}),
+        ("large pages", {"GLIBC_TUNABLES": "glibc.malloc.hugetlb=1"}), ("no pixel cache", {"GTK_DEBUG": "no-pixel-cache"}))
+
+
+def why(out):
+    """Where the time of a gliding frame goes (tests/mobile/why.sh)."""
+    make_look(("light", SILK))
+    session = Session(env={"KITE_PROBE_TOUCH": ""})
+    session.settings("light", 1.0)
+    glide(session, {})
+    for name, env in WAYS:
+        print("%-16s %s" % (name, json.dumps(glide(session, env))), flush=True)
+    for graph in ("fp", "dwarf,16384"):
+        app = session.app("kite-mobile-gallery long")
+        app.quiet(200)
+        session.caught_up()
+        data = os.path.join(session.dir, "perf.data")
+        taking = subprocess.Popen(["perf", "record", "-q", "-F", "1500", "--call-graph", graph, "-p", str(app.child.pid), "-o", data])
+        time.sleep(0.7)
+        session.drag(180, 600, 180, 260, ms=160)
+        time.sleep(1.2)
+        taking.send_signal(2)
+        taking.wait()
+        app.end()
+        for title, words in (("own", ["--no-children"]), ("with what it calls", ["--children"])):
+            text = subprocess.run(["perf", "report", "--stdio", "-i", data, "-g", "none", "--percent-limit", "0.7", *words],
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
+            print("==== %s, %s" % (graph, title))
+            print("\n".join(line.rstrip() for line in text.splitlines() if line.strip() and line[0] != "#")[:9000], flush=True)
+    session.close()
+
+
 def threads(pid):
     """{thread: (name, state, ms of processor time)}"""
     out = {}
@@ -173,6 +206,8 @@ def opening():
 
 def main():
     out = sys.argv[1]
+    if sys.argv[2:] == ["why"]:
+        return why(out)
     make_look(("light", SILK))
     session = Session(env={"KITE_PROBE_TOUCH": ""})
     found = {"glide": glides(), "opening": opening()}

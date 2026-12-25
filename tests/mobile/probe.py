@@ -9,6 +9,7 @@ nothing is waiting; "type", "stats", "count". The program itself knows nothing o
 import faulthandler
 import json
 import os
+import resource
 import runpy
 import signal
 import sys
@@ -192,6 +193,7 @@ class Counter:
         self.clock = self.window.get_window().get_frame_clock()
         self.frames, self.starts, self.drawn, self.links = [], [], 0, []
         self.work, self.painted, self.cpu = [], [], time.process_time()
+        self.kernel, self.faults, self.r = [], [], None
         self.links.append((self.window, self.window.connect("draw", self.area)))
         self.links.append((self.clock, self.clock.connect("before-paint", self.before)))
         self.links.append((self.clock, self.clock.connect("after-paint", self.after)))
@@ -215,12 +217,15 @@ class Counter:
         return False
 
     def before(self, _clock):
-        self.t, self.w = time.perf_counter(), time.thread_time()
+        self.t, self.w, self.r = time.perf_counter(), time.thread_time(), resource.getrusage(resource.RUSAGE_THREAD)
         self.starts.append(self.t)
 
     def after(self, _clock):
         self.frames.append((time.perf_counter() - self.t) * 1000.0)
         self.work.append((time.thread_time() - self.w) * 1000.0)
+        now = resource.getrusage(resource.RUSAGE_THREAD)
+        self.kernel.append((now.ru_stime - self.r.ru_stime) * 1000.0)
+        self.faults.append(now.ru_minflt - self.r.ru_minflt)
 
     def stop(self):
         for thing, link in self.links:
@@ -235,6 +240,8 @@ class Counter:
             return round(times[min(len(times) - 1, int(len(times) * part))], 2) if times else 0
         return {"frames": len(times), "median_ms": at(0.5), "p95_ms": at(0.95), "worst_ms": at(1.0), "draws": self.drawn,
                 "work_ms": round(work[len(work) // 2], 2) if work else 0,       # the processor's own time in a frame
+                "kernel_ms": round(sum(self.kernel) / max(1, len(self.kernel)), 2),     # of that in the kernel, on average
+                "new_pages": sorted(self.faults)[len(self.faults) // 2] if self.faults else 0,  # memory asked for again in a frame
                 "painted": round(painted[len(painted) // 2], 3) if painted else 0,
                 "cpu_ms": round((time.process_time() - self.cpu) * 1000),       # all of the program's, for all of the time
                 "gaps_over_34ms": sum(1 for g in gaps if 34 < g < 500)}
