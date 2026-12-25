@@ -59,6 +59,7 @@ class VM:
                                         stderr=open(os.path.join(out, name + ".qemu.log"), "wb"))
         VM.running = self
         self.qmp = self.connect(self.qmp_path)
+        self.qmp.settimeout(120)                    # QEMU that does not answer is a fault, not a long test
         self.qmp_file = self.qmp.makefile("rb")
         self.qmp_file.readline()
         self.command("qmp_capabilities")
