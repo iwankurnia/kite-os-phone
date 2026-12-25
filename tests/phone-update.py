@@ -398,6 +398,24 @@ sh("dpkg", "--unpack", "--force-depends", "%s/kite-boot-%s_7.3.2_arm64.deb" % (P
 done = sh(sys.executable, "-B", os.path.realpath(__file__), "run", "offline", "--finish")
 check("  the same by the phone itself, at its next start", done.returncode == 0 and have() == TWO and not os.path.exists(PENDING) and
       open("/var/lib/kite/release", encoding="ascii").read() == "v2026.12.20\n", (done.stdout + done.stderr, have()))
+fresh()
+os.makedirs(PENDING)
+for name in os.listdir(HUB + "/v2026.12.20"):
+    shutil.copy(HUB + "/v2026.12.20/" + name, PENDING)
+with open(PENDING + "/release", "w", encoding="ascii") as f:
+    f.write("v2026.12.20\n")
+must("dpkg", "-i", PENDING + "/kite-wayfire_0.9.2_arm64.deb")
+check("cut between two packages: dpkg finds nothing wrong", sound() and have() != TWO)
+done = sh(sys.executable, "-B", os.path.realpath(__file__), "run", "offline", "--finish")
+check("  the rest is installed all the same", done.returncode == 0 and have() == TWO and not os.path.exists(PENDING) and
+      open("/var/lib/kite/release", encoding="ascii").read() == "v2026.12.20\n", (done.stdout + done.stderr, have()))
+fresh()
+os.makedirs(PENDING)
+for name in os.listdir(HUB + "/v2026.12.20"):
+    shutil.copy(HUB + "/v2026.12.20/" + name, PENDING)
+done = sh(sys.executable, "-B", os.path.realpath(__file__), "run", "offline", "--finish")
+check("  one that had not begun is not begun by a start", done.returncode == 0 and have() == ONE and not os.path.exists(PENDING), (done.stdout, have()))
+must("dpkg", "-i", *sorted(HUB + "/v2026.12.20/" + n for n in os.listdir(HUB + "/v2026.12.20") if n.endswith(".deb")))
 os.makedirs(PENDING)
 for name in os.listdir(W + "/one"):
     shutil.copy(W + "/one/" + name, PENDING)

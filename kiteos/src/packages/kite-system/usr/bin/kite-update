@@ -924,8 +924,30 @@ def complete():
     shell of which half is new may not come up, and Settings with it, where a person would find "Repair updates"."""
     if not recover():
         return 1
+    the_rest()
     forget_pending()
     return 0
+
+
+def the_rest():
+    """An update that was cut off between two packages: dpkg is content with it, but one half of KiteOS is new and the
+    other is not. The rest is installed from what had been fetched, without the internet, or nothing is changed (apt
+    looks first): the next update does it then. One that had not begun is not begun here."""
+    paths = pending()
+    names = [m for m in (DEB.match(os.path.basename(p)) for p in paths) if m]
+    there = [file_version(installed_version(m.group(1)) or "") == m.group(2) for m in names]
+    if any(there) and not all(there):
+        say("Installing the rest of the update that was cut off…")
+        rc = run(["apt-get", "install", "-y", "-q", "--no-download", "--no-remove", "-o", "DPkg::Lock::Timeout=%d" % LOCK_WAIT]
+                 + KEEP_CONFIG + paths).returncode
+        if rc != 0 or not recover():
+            warn("That was not possible now (status %d). The next update of KiteOS does it." % rc)
+            return
+    if any(there):
+        remember_current(paths)
+        tag = installed_release(os.path.join(cache_dir("pending"), "release"))
+        if tag:
+            record_release(tag)
 
 
 def recover():
@@ -1119,6 +1141,7 @@ def repair(get=None):
     if not recover():
         warn("The package system is not in order yet; not going on.")
         return 1
+    the_rest()
     forget_pending()
     say("Checking the installed KiteOS packages…")
     packages = installed_kite()
