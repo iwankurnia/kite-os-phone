@@ -365,13 +365,19 @@ def bedtime(alarm, data, now, tz):
     text = "Nothing wakes you tomorrow."
     if nexts:
         first = min(nexts)
-        text = "The alarm rings at %s, %s." % (cd.clock_text(first.hour, first.minute, clockring.twelve_hours()), cd.until_text((min(nexts) - moment).total_seconds()))
+        text = "The alarm rings at %s, %s." % (cd.clock_text(first.hour, first.minute, clockring.twelve_hours()),
+                                               cd.until_text((first - moment).total_seconds()))
     if alarm.get("quiet") and nexts and not _quiet_already():
-        set_quiet(True)
-        tidy(lambda: conf.write_json(_flag(), {"until": int(min(nexts).timestamp()) + 60}))
-        text += " Nothing disturbs until then."
-        # also when that alarm is taken away meanwhile
-        cd.schedule("kite-clock-morning", min(nexts).timestamp() + 60, "alarm", "morning", "KiteOS Clock: the night is over")
+        until = first.timestamp() + 60
+        try:
+            conf.write_json(_flag(), {"until": int(until)})
+        except OSError as e:                    # no room: nobody would remember to end it
+            log("bedtime: %s" % type(e).__name__)
+        else:
+            set_quiet(True)
+            text += " Nothing disturbs until then."
+            # also when that alarm is taken away meanwhile
+            cd.schedule("kite-clock-morning", until, "alarm", "morning", "KiteOS Clock: the night is over")
     clockring.notify_once("Time to sleep", text, quiet=False)
 
 

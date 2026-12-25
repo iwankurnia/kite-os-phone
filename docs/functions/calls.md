@@ -105,6 +105,7 @@ its end. **pictures** = `tests/mobile/screens`. The numbers of a finding (H1, M2
 | Search | words, people; the found text is shown | read, picture | | ok |
 | Settings for calls and texts | Phone's page | read | | ok |
 | Notification | Reply, also from the shade; Copy code; Mark as read; tap | service test_reply_from_the_notification, test_a_text_comes, test_an_answer_that_cannot_be_kept... | send, wl-copy, phone.db | mended (M9: with a full storage the answer was gone without a word) |
+| Notification | the same after a restart of the phone, of the shell or of the service | service test_notifications_from_before_a_restart | send | mended (H6: every button and a tap did nothing, a written answer was gone) |
 | Notification, locked | "Unlock to read"; after the PIN the conversation | read phoneshell/lockfeed.py | | ok: nothing is answered over the lock, and nothing offers it |
 | Not sent | Try again | service test_sending_fails... | send | ok |
 | Links sms:, smsto: | number and words in the field, never sent | read MessagesApp.arrive | | mended (L5: the forms "sms:N&body=" and "SMSTO:N:words" made a conversation nobody could answer) |

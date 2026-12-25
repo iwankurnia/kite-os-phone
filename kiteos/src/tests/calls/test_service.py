@@ -962,6 +962,29 @@ def test_reply_from_the_notification(rig):
     rig.wait(lambda: [t["state"] for t in book(rig).texts(1)] == ["in", "sent"], "sent")
 
 
+def test_notifications_from_before_a_restart(rig):
+    """The shell keeps its list over a restart of the phone: the buttons in it must still do what they say."""
+    rig.world("text", text="Lunch?")
+    note = rig.wait(lambda: rig.notes(), "the notification")[0]
+    rig.service.kill()
+    rig.service.wait()
+    rig.start_service()
+    rig.wait(lambda: rig.get("Line")["calls"], "the network")
+    rig.desk("reply", id=note["id"], text="Yes, 12:30")
+    assert rig.wait(lambda: rig.seen("send"), "the reply")[0]["text"] == "Yes, 12:30"
+    rig.wait(lambda: rig.get("Unseen")["texts"] == 0 and not rig.notes(), "read")
+
+
+def test_the_service_dies_in_a_call_and_its_card_goes_with_it(rig):
+    talking(rig)
+    rig.wait(lambda: [n for n in rig.notes() if n["category"] == "call.ongoing"], "the way back to the call")
+    rig.service.kill()
+    rig.service.wait()
+    rig.world("hang_up")
+    rig.start_service()
+    rig.wait(lambda: not [n for n in rig.notes() if n["category"] == "call.ongoing"], "gone", 15)
+
+
 def test_texts_that_waited_in_the_modem(rig):
     rig.service.terminate()
     rig.service.wait()

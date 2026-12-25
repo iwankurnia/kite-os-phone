@@ -1,16 +1,27 @@
 """Notifications of the service: missed calls, texts (with a reply field), a call
 that goes on. The shell may start later than the service, or anew: what was not
-delivered waits for it."""
+delivered waits for it. And either may start anew, with the whole phone too, while the shell's list
+keeps what was sent: which is whose stands in a file, or its buttons would reach nobody."""
+import json
+import os
+
 from gi.repository import Gio, GLib
 
+from . import conf
+
 NAME, PATH = "org.freedesktop.Notifications", "/org/freedesktop/Notifications"
+
+
+KEPT = 60                       # the shell's list is not longer
 
 
 class Notes:
     def __init__(self, bus, acted):
         """ACTED(tag, action, words): a button, or words typed into the reply."""
         self.bus, self.acted = bus, acted
-        self.ids, self.waiting, self.turns, self.busy = {}, {}, {}, set()
+        self.file = os.path.join(conf.data_dir(), "notes.json")
+        self.ids, self.waiting, self.busy = self._read(), {}, set()
+        self.turns = dict.fromkeys(self.ids, True)
         self.there, self.reply = False, False
         bus.signal_subscribe(NAME, NAME, None, PATH, None, Gio.DBusSignalFlags.NONE, self._signal)
         Gio.bus_watch_name_on_connection(bus, NAME, Gio.BusNameWatcherFlags.NONE, self._came, self._went)
@@ -30,7 +41,24 @@ class Notes:
 
     def _went(self, *_):
         self.there = False
-        self.ids, self.busy = {}, set()
+        self.busy = set()
+
+    def _read(self):
+        try:
+            with open(self.file, encoding="utf-8") as f:
+                return {str(tag): int(number) for tag, number in json.load(f).items()}
+        except (OSError, ValueError, TypeError, AttributeError):
+            return {}
+
+    def _keep(self):
+        while len(self.ids) > KEPT:
+            self.ids.pop(next(iter(self.ids)))
+        try:
+            with open(self.file + ".new", "w", encoding="utf-8") as f:
+                json.dump(self.ids, f)
+            os.replace(self.file + ".new", self.file)
+        except OSError:                             # no room: they work as long as this service runs
+            pass
 
     def show(self, tag, title, body, icon, actions=(), desktop="kite-calls", category="", urgency=1, quiet=False,
              resident=False, reply=None, private=True):
@@ -65,8 +93,9 @@ class Notes:
                 if number:
                     self._close(number)
                 return
-            if number:
+            if number and self.ids.get(tag) != number:
                 self.ids[tag] = number
+                self._keep()
             if newer is not None:
                 self.show(tag, **newer)
         self.busy.add(tag)
@@ -79,6 +108,7 @@ class Notes:
         self.turns.pop(tag, None)
         number = self.ids.pop(tag, None)
         if number:
+            self._keep()
             self._close(number)
 
     def _close(self, number):

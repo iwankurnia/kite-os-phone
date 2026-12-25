@@ -478,6 +478,9 @@ class Phone:
             self.worker.run(self.audio.restore)
         if not self.ringer.sounding and not self.alarm:
             self.worker.run(self.ringer.loud.restore)
+        for tag, over in (("ringing", not self.talks), ("call", not self.talks), ("alarm", not self.alarm), ("sim", not self.card)):
+            if over:                                # from before a crash of ours
+                self.notes.drop(tag)
         self.wipe_later()
         self.tell("Unseen")
         self.emit("LogChanged")
