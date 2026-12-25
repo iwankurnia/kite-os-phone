@@ -909,10 +909,13 @@ def reveal(widget, air=metrics.MARGIN, smooth=False):
     if stop is not None:
         stop()
         parent.kite_reveals = None
+    kinetic = getattr(parent, "kite_kinetic", None) or getattr(parent, "kinetic", None)
+    if kinetic is not None and kinetic.motion is not None and kinetic.motion[0] == "way":
+        kinetic.stop()                          # on its way to where the field had to be before the keyboard came
+        first = adj.get_value()
     if not smooth or abs(last - first) < 1:
         adj.set_value(last)
         return
-    kinetic = getattr(parent, "kite_kinetic", None) or getattr(parent, "kinetic", None)
     if kinetic is not None:
         kinetic.stop(settle=True)
         if kinetic.strips is not None:
