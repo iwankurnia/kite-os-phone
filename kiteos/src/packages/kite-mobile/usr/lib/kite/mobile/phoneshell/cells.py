@@ -13,8 +13,8 @@ from . import look  # noqa: E402
 NAME_PX = 12
 
 
-def name_height(lines=1):
-    return int(round(NAME_PX * 1.3 * look.text_scale())) * lines
+def name_height():
+    return int(round(NAME_PX * 1.3 * look.text_scale()))
 
 
 class Cell(Gtk.Button):
