@@ -207,7 +207,16 @@ cable and it switches off after a few seconds, up to fifteen. *(Not seen on a ph
 S-Boot does not say what we expect: harmless, write it down, and pull the cable before you switch off.)*
 
 **Later.** KiteOS's updates come in App Centre once there is a release. A new kernel can then be written from the phone itself;
-[UPDATES.md](UPDATES.md) says how to come back from one that does not start. **Keep TWRP on the phone for that.**
+this is how to come back from one that does not start, the easiest first; all of it, step by step, is in [UPDATES.md](UPDATES.md). *(None of it has been done on a phone.)*
+
+| What you see | Do |
+|---|---|
+| It starts again and again, or asks something | Wait: after three starts the former kernel is put back by itself |
+| Nothing, or it stands still | Hold Volume down + Power for ten seconds; when it goes dark, let go of Power only, until "former kernel" is on the screen (from the second release on) |
+| That does not help | TWRP (hold Volume down + Power for 8 seconds, then at once Volume up + Power): Install > Install Image, folder `/data/boot`, `kiteos-former.img`, tick **Boot and nothing else**, swipe; then Reboot > System |
+| TWRP cannot open that folder | At the laptop, as in step 8: `bash flash.sh kernel . ~/a8-backup-1` in the folder of a KiteOS image. Your files stay |
+
+**Keep TWRP on the phone for that**: KiteOS writes no kernel without it.
 
 ## Going back
 

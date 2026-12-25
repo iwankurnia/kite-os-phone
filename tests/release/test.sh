@@ -79,6 +79,13 @@ echo true > "$W/isdraft"
 sums v2026.1.1
 is "the list of another release" 1 "not that of v2027.1.1" sign
 sums
+printf '%064d\tkite-shell_2.1.85+phone4_all.deb\n' 7 >> "$W/draft/kite-packages.sha256"
+is "a line that sha256sum skips and a phone would read" 1 "none of a checksum list" sign
+sums
+sed 1d "$W/draft/kite-packages.sha256" > "$W/twice"
+cat "$W/twice" >> "$W/draft/kite-packages.sha256"
+is "a file twice in the list" 1 "a file twice" sign
+sums
 echo x >> "$W/draft/kite-shell_2.1.85+phone4_all.deb"
 is "a file that was exchanged" 1 "not what the list says" sign
 sums

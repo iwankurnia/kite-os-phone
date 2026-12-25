@@ -48,7 +48,10 @@ sign)
 	cd "$W/files"
 	rm -f "$SUMS.sig"
 	[ "$(head -n 1 "$SUMS")" = "# $REPO $TAG" ] || die "the checksum list is not that of $TAG"
-	sha256sum -c --quiet <(sed 1d "$SUMS") || die "a file is not what the list says"
+	# nothing in it that sha256sum skips with a warning and a phone may read otherwise
+	! sed 1d "$SUMS" | LC_ALL=C grep -qvE '^[0-9a-f]{64}  [A-Za-z0-9][A-Za-z0-9.+_-]*$' || die "the list has a line that is none of a checksum list"
+	[ -z "$(sed 1d "$SUMS" | cut -c67- | sort | uniq -d)" ] || die "the list has a file twice"
+	sha256sum -c --quiet --strict <(sed 1d "$SUMS") || die "a file is not what the list says"
 	# and none that the list does not know: a phone would refuse it, and you should know of it
 	for f in *; do
 		[ "$f" = "$SUMS" ] || cut -c67- "$SUMS" | grep -qxF -- "$f" || die "$f is not in the list"

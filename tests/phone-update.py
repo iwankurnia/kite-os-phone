@@ -35,7 +35,7 @@ def load(fault=None):
     ku.DEB = ku.deb_names("arm64")
     ku.repo = lambda: "iwankurnia/kite-os-phone"
     ku.KEYS, ku.KITE_KERNEL = W + "/keys", W + "/kite-kernel"
-    ku.LOCK_WAIT = 5
+    ku.LOCK_WAIT, ku.RETRY = 5, (0.1, 0.1)
 
     def fetch(url, binary=False):
         if url.startswith("https://api."):
@@ -263,6 +263,17 @@ def cut(url, data):
 
 
 nothing_changed("the connection breaks off", "Could not reach the KiteOS releases", fault=cut)
+times = []
+
+
+def once(url, data):
+    times.append(url)
+    return cut(url, data) if times.count(url) < 3 else data
+
+
+code, said = run(fault=once)
+check("it breaks off twice, and then does not", code == 0 and have() == TWO, (code, said))
+fresh()
 nothing_changed("the checksum list knows nothing of a file", "checksum does not match",
                 fault=lambda url, d: b"\n".join(r for r in d.split(b"\n") if b"kite-boot" not in r) if url.endswith("sha256") else d)
 
@@ -291,6 +302,26 @@ publish("v2026.12.20", key=W + "/key")
 nothing_changed("a good one, and the list changed afterwards", "not good", fault=lambda url, d: d + b"\n" if url.endswith("sha256") else d)
 code, said = run()
 check("a good one", code == 0 and have() == TWO, said)
+
+fresh()
+os.makedirs(W + "/keys")
+must("openssl", "pkey", "-in", W + "/key", "-pubout", "-out", W + "/keys/owner.pem")
+publish("v2026.12.20", key=W + "/key", said="v2026.12.19\n# iwankurnia/kite-os-phone v2026.12.20")
+nothing_changed("the name of the release anywhere but in the first line", "not good")
+
+print("== two at once")
+fresh()
+must("mkdir", "-p", PENDING)
+open(PENDING + "/somebody's", "w", encoding="ascii").close()
+holder = subprocess.Popen(["flock", "/run/kite-update.lock", "sleep", "3"])
+time.sleep(0.5)
+code, said = run()
+check("the second one leaves the first alone", code == 1 and "being updated already" in said and have() == ONE and os.path.exists(PENDING + "/somebody's"), (code, said))
+code, said = run("--check")
+check("looking is allowed meanwhile", code == 0 and "Updates in KiteOS" in said, said)
+holder.wait()
+code, said = run()
+check("afterwards it goes", code == 0 and have() == TWO, said)
 
 print("== a full disk")
 fresh()
@@ -356,6 +387,26 @@ check("cut between a kernel's file and its modules, which no apt source has", no
 done = sh(sys.executable, "-B", os.path.realpath(__file__), "run", "offline", "--repair")
 check("  finished from what had been fetched, without the internet", done.returncode == 0 and have() == TWO, (done.stdout + done.stderr, have()))
 check("  and nothing is left of it", not os.path.exists(PENDING))
+
+fresh()
+os.makedirs(PENDING)
+for name in os.listdir(HUB + "/v2026.12.20"):
+    shutil.copy(HUB + "/v2026.12.20/" + name, PENDING)
+with open(PENDING + "/release", "w", encoding="ascii") as f:
+    f.write("v2026.12.20\n")
+sh("dpkg", "--unpack", "--force-depends", "%s/kite-boot-%s_7.3.2_arm64.deb" % (PENDING, PHONE))
+done = sh(sys.executable, "-B", os.path.realpath(__file__), "run", "offline", "--finish")
+check("  the same by the phone itself, at its next start", done.returncode == 0 and have() == TWO and not os.path.exists(PENDING) and
+      open("/var/lib/kite/release", encoding="ascii").read() == "v2026.12.20\n", (done.stdout + done.stderr, have()))
+os.makedirs(PENDING)
+for name in os.listdir(W + "/one"):
+    shutil.copy(W + "/one/" + name, PENDING)
+with open(PENDING + "/kite-packages.sha256", "w", encoding="ascii") as f:
+    f.write(must("sh", "-c", "cd %s && sha256sum *.deb" % PENDING))
+sh("dpkg", "--unpack", "--force-depends", deb(W + "/mine", "kite-half", "1", depends="kite-nowhere"))
+sh(sys.executable, "-B", os.path.realpath(__file__), "run", "offline", "--finish")
+check("  older leftovers are never put over newer packages", {k: v for k, v in have().items() if k in TWO} == TWO, have())
+must("dpkg", "--purge", "--force-depends", "kite-half")
 
 fresh()
 os.makedirs(PENDING)

@@ -65,13 +65,14 @@ class Page(host.PhonePage):
             km.Row("What it needs", "A few seconds in which the phone must not go off: 40 % in the battery, or a charger.", lines=4)))
         self.held = km.Row("Nothing on the screen", "Hold Volume down and the power button for ten seconds. When the screen goes dark, let go "
                            "of the power button only, until “former kernel” is on the screen: that one starts.", lines=8)
-        self.wait = km.Row("Wait", "After three starts that get nowhere the former kernel comes back by itself.", lines=4)
+        self.wait = km.Row("Wait", "If it starts again and again, or asks something: after three starts that get nowhere the former "
+                           "kernel comes back by itself.", lines=6)
         self.ways = host.section("If the phone does not start afterwards", km.Card(
             self.wait,
             self.held,
             km.Row("With TWRP", "Start TWRP: hold Volume up and the power button. Tap Install, then Install Image. In the folder "
-                   "/data/boot choose kiteos-former.img, then Boot, and swipe. Then Reboot, System. No computer is needed, and nothing "
-                   "on the phone is lost.", lines=10)),
+                   "/data/boot choose kiteos-former.img, then Boot and nothing else, and swipe. Then Reboot, System. No computer is "
+                   "needed, and nothing on the phone is lost.", lines=10)),
             host.note("You cannot read this page on a phone that does not start: photograph it with another one, or open %s "
                       "there." % GUIDE))
         self.back = km.Row("Go back to the former kernel", "", icon="edit-undo-symbolic", lines=4, on_activate=self.on_back_kernel)

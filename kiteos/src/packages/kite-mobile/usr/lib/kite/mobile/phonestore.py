@@ -986,7 +986,7 @@ def reason(log):
         return "The download arrived damaged, so nothing of it was installed. Try again."
     if "not enough room on the disk" in low or "no space left" in low or "not enough internal space" in low or "enough free space" in low:
         return "The phone is full: make room first, in Settings › Storage."
-    if "could not get lock" in low or "is another process using it" in low:
+    if "could not get lock" in low or "is another process using it" in low or "is being updated already" in low:
         return "The phone is installing something else just now. Try again in a few minutes."
     if "dpkg was interrupted" in low:
         return "An installation was cut short before. Settings › Troubleshoot › Repair updates mends it."

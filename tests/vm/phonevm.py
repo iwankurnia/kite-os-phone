@@ -744,6 +744,11 @@ def kernel_update(folder, out, r):
     r.check("the packages with a new kernel install", code == 0, text[-300:])
     r.check("which writes nothing", boot_holds(folder, "boot-old.img") and kernel_state(vm) == "ready", kernel_state(vm))
 
+    # An update of KiteOS that is cut off by the same power cut: unpacked, not set up
+    code, text = vm.run("mkdir -p /var/cache/kite-update/pending && cd /var/cache/kite-update/pending && cp /usr/share/kite-test-cut/*.deb . && "
+                        "sha256sum *.deb > kite-packages.sha256 && cd / && dpkg --unpack /usr/share/kite-test-cut/*.deb && sync", 60)
+    r.check("an update that is broken off", code == 0, text[-300:])
+
     # The battery ends while it writes. The disk is made slow, or that would be over before anybody saw it
     vm.command("block_set_io_throttle", device="disk", bps=0, bps_rd=0, bps_wr=4 << 20, iops=0, iops_rd=0, iops_wr=0)
     vm.run("systemd-run --quiet --no-block --unit=kite-test-install kite-kernel install")
@@ -768,6 +773,9 @@ def kernel_update(folder, out, r):
     vm = VM(folder, out, "kernel-again", initramfs="initramfs-battery")
     vm.wait("true", "the root shell", 180)
     signed_in_or_near(vm)
+    code, text = vm.run("dpkg-query -W -f '${db:Status-Abbrev}' kite-test-cut; [ -e /var/cache/kite-update/pending ] || echo and nothing left; "
+                        "journalctl -b -u kite-update-finish --no-pager | tail -n 5")
+    r.check("the update was finished before the sign-in, by itself", text.startswith("ii") and "and nothing left" in text, text)
     r.check("written back, the phone knows its kernel, and the new one waits again", kernel_state(vm) == "ready", kernel_state(vm))
     code, text = vm.run("kite-kernel install", 180)
     r.check("the new kernel is written, and read back", code == 0 and boot_holds(folder, "boot-new.img"), text[-400:])

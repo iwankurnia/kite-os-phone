@@ -11,6 +11,8 @@ KiteOS release of this computer's line on GitHub.
                           state is current, updates, building or error
   kite-update --repair    finish an interrupted installation and reinstall
                           any kite-* package whose files are damaged
+  kite-update --finish    only finish an interrupted installation, with what it
+                          had fetched (a phone does it by itself at its next start)
   kite-update --previous  go back to the KiteOS packages installed before
                           the last update (or the release before this one)
   kite-update --add PACKAGE     install an optional part of KiteOS (EXTRAS,
@@ -55,7 +57,7 @@ twice-daily check downloads nothing again.
 What is being installed lies in /var/cache/kite-update/pending until it is
 done: after a power cut the next run (or --repair) goes on with it, also
 without the internet, and also when a package of KiteOS's own is missing
-that no apt source has.
+that no apt source has. One kite-update at a time changes anything (LOCK).
 
 On a phone (kite-device-<maker>-<name> is installed; docs/UPDATES.md of
 kite-os-phone): releases that have packages for other phones only are passed
@@ -67,6 +69,7 @@ Where /usr/share/kite/keys/releases holds public keys, the checksum list has
 to be signed with one of them (kite-packages.sha256.sig, Ed25519), and to be
 that of this very release.
 """
+import fcntl
 import fnmatch
 import glob
 import gzip
@@ -195,6 +198,9 @@ NO_LINE = ("Cannot tell which KiteOS line this computer is on: neither kite-desk
 # (TAKES_PLACE_OF), "debian": {name: the Debian package's file, kept there too,
 # or "" when it could not be kept}.
 CACHE = "/var/cache/kite-update"
+LOCK = os.environ.get("KITE_UPDATE_LOCK", "/run/kite-update.lock")
+BUSY = "KiteOS is being updated already. Try again when that has finished."
+RETRY = (2, 5)           # seconds before a download that broke off is tried again
 UNDO = "undo.json"
 DPKG_LOCKS = ("/var/lib/dpkg/lock-frontend", "/var/lib/dpkg/lock")
 LOCK_WAIT = 120          # seconds to wait for another installation to finish
@@ -208,6 +214,10 @@ REFUSED = 3              # install() status: it would have removed a package; no
 
 class Failure(Exception):
     """Something the user is told in one line; nothing more was changed."""
+
+
+class Busy(Failure):
+    """Another kite-update is at work."""
 
 
 def say(msg=""):
@@ -578,17 +588,22 @@ class Downloads:
             except NETWORK_ERRORS as e:
                 raise Failure(unreachable(e))
             # The release's name is in what is signed: an old list, once good, is not good for a new release
-            if keys and (not signature_good(text, signature, keys) or "# %s %s" % (repo(), tag) not in text.splitlines()):
+            if keys and (not signature_good(text, signature, keys) or text.split("\n", 1)[0] != "# %s %s" % (repo(), tag)):
                 raise Failure("KiteOS %s has a signature that is not good; nothing installed." % tag)
             self.sums[tag] = checksums(text)
         return self.sums[tag]
 
     def deb(self, release, asset):
         sums = self.release_sums(release)
-        try:
-            data = (self.get or fetch)(asset["browser_download_url"], binary=True)
-        except NETWORK_ERRORS as e:
-            raise Failure(unreachable(e))
+        for pause in RETRY + (None,):
+            try:
+                data = (self.get or fetch)(asset["browser_download_url"], binary=True)
+                break
+            except NETWORK_ERRORS as e:
+                # (what GitHub refuses it refuses again; a poor network is another one a moment later)
+                if pause is None or isinstance(e, urllib.error.HTTPError):
+                    raise Failure(unreachable(e))
+                time.sleep(pause)
         digest = hashlib.sha256(data).hexdigest()
         if digest != sums.get(asset["name"]):
             raise Failure("%s: checksum does not match %s; nothing installed." % (asset["name"], SUMS))
@@ -822,7 +837,6 @@ def keep_previous(todo, releases, downloads, tag):
 def dpkg_busy():
     """True while another program (apt, App Centre, unattended upgrades)
     holds dpkg's lock."""
-    import fcntl
     for path in DPKG_LOCKS:
         try:
             fd = os.open(path, os.O_RDWR)
@@ -890,10 +904,28 @@ def go_on():
     if not paths:
         return False
     say("Going on with the update that was cut off…")
-    if run(["dpkg", "--force-confdef", "--force-confold", "-i"] + paths).returncode == 0:
+    if run(["dpkg", "--force-confdef", "--force-confold", "--refuse-downgrade", "-i"] + paths).returncode == 0:
         remember_current(paths)
-        shutil.rmtree(cache_dir("pending"), ignore_errors=True)
+        tag = installed_release(os.path.join(cache_dir("pending"), "release"))
+        if tag:
+            record_release(tag)
+        forget_pending()
     return True
+
+
+def forget_pending():
+    """Once dpkg and apt are in order, what an update had fetched is of no use any more: it was installed, or that never
+    began. Left there, it would be put over other versions the next time something is broken."""
+    shutil.rmtree(cache_dir("pending"), ignore_errors=True)
+
+
+def complete():
+    """--finish: what a power cut left, and nothing else. The phone's kite-update-finish.service, before the sign-in: a
+    shell of which half is new may not come up, and Settings with it, where a person would find "Repair updates"."""
+    if not recover():
+        return 1
+    forget_pending()
+    return 0
 
 
 def recover():
@@ -1056,6 +1088,27 @@ def broken_packages(packages, verify=None, rules=None):
 def become_root(args):
     if os.geteuid() != 0:
         os.execvp("sudo", ["sudo", sys.executable, os.path.realpath(__file__)] + args)
+    only_one()
+
+
+LOCKED = None
+
+
+def only_one():
+    """Two at once would take each other's files away: App Centre, a terminal, and the start that finishes an update."""
+    global LOCKED
+    if LOCKED is not None:
+        return
+    try:
+        fd = os.open(LOCK, os.O_RDWR | os.O_CREAT, 0o600)       # goes with this process, however that ends
+    except OSError:
+        return
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        raise Busy(BUSY)
+    LOCKED = fd
 
 
 def repair(get=None):
@@ -1066,6 +1119,7 @@ def repair(get=None):
     if not recover():
         warn("The package system is not in order yet; not going on.")
         return 1
+    forget_pending()
     say("Checking the installed KiteOS packages…")
     packages = installed_kite()
     if not packages:
@@ -1170,6 +1224,7 @@ def previous(get=None, is_newer=newer):
     if not recover():
         warn("The package system is not in order yet; not going back.")
         return 1
+    forget_pending()
     packages = installed_kite()
     major = line(lambda p: packages[p][1] if p in packages and packages[p][0][1:2] == "i" else None)
     if major is None:
@@ -1659,21 +1714,35 @@ def finish():
 
 
 def main(args):
+    global LOCKED
+    mine = LOCKED is None
+    try:
+        return do(args)
+    except Busy as e:
+        warn(str(e))
+        return 1
+    finally:
+        if mine and LOCKED is not None:
+            os.close(LOCKED)
+            LOCKED = None
+
+
+def do(args):
     if args[:1] in (["--add"], ["--remove"]):
         if len(args) != 2:
             print(__doc__.split("\n\n")[1], file=sys.stderr)
             return 2
         become_root(args)
         return extra(args[1], args[0] == "--add")
-    modes = ("--check", "--repair", "--previous")
+    modes = ("--check", "--repair", "--previous", "--finish")
     if (any(a not in modes + ("--again", "--json") for a in args) or sum(a in modes for a in args) > 1
             or ("--json" in args and "--check" not in args)):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
-    if "--repair" in args or "--previous" in args:
+    if "--repair" in args or "--previous" in args or "--finish" in args:
         become_root(args)
         try:
-            return repair() if "--repair" in args else previous()
+            return repair() if "--repair" in args else previous() if "--previous" in args else complete()
         except Failure as e:
             warn(str(e))
             return 1
@@ -1756,6 +1825,8 @@ def main(args):
         need, free = room_needed(files), shutil.disk_usage(tmp).free
         if free < need:
             raise Failure(FULL % (need // 1000000, free // 1000000))
+        with open(os.path.join(tmp, "release"), "w") as f:
+            f.write(tag + "\n")
         write_sums(tmp, sums)                # last: from here on they are worth going on with
         os.sync()
     except (Failure, OSError) as e:

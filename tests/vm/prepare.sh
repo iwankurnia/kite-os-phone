@@ -111,7 +111,7 @@ def image(seed, size):
     head = (b"ANDROID!" + bytes(28) + (2048).to_bytes(4, "little")).ljust(2112, b"\0")
     head += ("KiteOS boot image: " + device).encode().ljust(64, b"\0")
     return (head + b"".join(hashlib.sha256(b"%d %d" % (seed, i)).digest() * 128 for i in range(size // 4096 + 1)))[:size]
-def deb(name, files):
+def deb(name, files, folder="kite-test"):
     root = os.path.join(w, name)
     for path, data in files.items():
         os.makedirs(os.path.dirname(root + path), exist_ok=True)
@@ -119,12 +119,14 @@ def deb(name, files):
     os.makedirs(root + "/DEBIAN")
     open(root + "/DEBIAN/control", "w").write("Package: %s\nVersion: 9.0.0+20270101.0000\nArchitecture: arm64\n"
         "Maintainer: Nobody <nobody@example.org>\nDescription: made up for a test\n" % name)
-    out = w + "/mnt/usr/share/kite-test"
+    out = w + "/mnt/usr/share/" + folder
     os.makedirs(out, exist_ok=True)
     subprocess.run(["dpkg-deb", "-Znone", "--root-owner-group", "-b", root, out], check=True, stdout=subprocess.DEVNULL)
 open(d + "/boot-old.img", "wb").write(image(1, int(conf["SIZE"])))
 new = image(2, 20 * 1024 * 1024 + 512)
 open(d + "/boot-new.img", "wb").write(new)
+# one that is left half installed
+deb("kite-test-cut", {"/usr/share/kite-test-cut/file": b"there\n"}, "kite-test-cut")
 modules = "/usr/lib/modules/%s/modules.dep" % release
 deb("kite-kernel-%s-20270101-0000" % device, {modules: open(w + "/mnt" + modules, "rb").read()})
 deb("kite-boot-" + device, {"/usr/lib/kite/boot/boot.img": new, "/usr/lib/kite/boot/boot.conf": (

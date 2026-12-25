@@ -20,13 +20,16 @@ Read this before the first one. Settings > Updates > Kernel says the same; a pho
    "The new kernel did not start KiteOS" and puts the former one back by itself after 30 seconds (Volume up: at once).
 2. **Nothing on the screen, or it stands still.** Hold **Volume down + Power** for ten seconds. When the screen goes dark let go of Power only and
    **keep Volume down** until "former kernel" is on the screen. KiteOS then asks whether that one shall stay.
-   *(Only when the release has a second kernel in it; the page in Settings says so.)*
-3. **That does not help either.** Start TWRP: Volume up + Power, from switched off. **Install > Install Image**, folder `/data/boot`,
-   `kiteos-former.img`, choose **Boot**, swipe. Then Reboot > System. No computer needed.
+   *(Only when the release has a second kernel in it; the page in Settings says so.)* A blue warning screen instead is Samsung's
+   Download mode: let go of everything, press Volume down once, and it starts again *(not verified)*. Nothing has changed then.
+3. **That does not help either.** Start TWRP: Volume up + Power, from switched off (one that stands still: hold Volume down + Power for 8 seconds first, then at once these). **Install > Install Image**, folder `/data/boot`,
+   `kiteos-former.img`, choose **Boot**, swipe. Then Reboot > System. No computer needed. TWRP opens in another folder: tap `..` until you see
+   `data`. **Boot and nothing else**: "Recovery" would replace TWRP itself, "System Image" Samsung's Android.
 4. **TWRP cannot open `/data`** (damaged; encrypting the owner's home does not matter here, `/boot` lies outside it): from a computer, with the folder of any KiteOS image and the phone in TWRP,
    `bash flash.sh kernel . ~/a8-backup-1` ([PREPARE-PHONE.md](PREPARE-PHONE.md), step 8). Files and settings stay.
 
-Nothing of this touches RECOVERY (TWRP), EFS or your files. **Without TWRP in RECOVERY do not write a kernel from the phone**: ways 3 and 4 need it.
+Nothing of this touches RECOVERY (TWRP), EFS or your files. **Without TWRP in RECOVERY no kernel is written from the phone**: ways 3 and 4 need it.
+KiteOS looks for it each time (`--without-twrp` in a terminal, for somebody with a computer and Samsung's firmware beside the phone).
 
 If the battery ends during the one or two seconds of writing, BOOT holds half a kernel: neither 1 nor 2 can work then, but 3 does. That is
 why 40 % are asked for, or a charger and 15 %.
@@ -38,15 +41,16 @@ partition other than its own. The start-up image has the same file, to put the f
 
 **Before anything is written:** the package is for this phone and completely installed; size and checksum are right; the image itself says that it is one of
 KiteOS for this phone (a line 64 bytes behind its beginning); its modules are installed, whole and unchanged; it is not older; the kernel in BOOT is the one
-that runs, and byte for byte what KiteOS knows of it; no other new one is on trial; the battery; room on the disk. Then BOOT is copied to
+that runs, and byte for byte what KiteOS knows of it; no other new one is on trial; TWRP is in RECOVERY; the battery; not close to the heat at which the phone
+switches itself off; room on the disk. Then BOOT is copied to
 `/boot/kiteos-former.img`, 32 MiB, and the copy compared.
 
 **Another target is impossible** because none can be named. All of this must agree: name BOOT (any other is refused, whatever the file with the name says), 33,554,432 bytes
-(RECOVERY has 39,845,888), the only one of that name, on the built-in disk that KiteOS is on, not mounted, at the number and first sector noted at the first good start, and
+(RECOVERY has 39,845,888), sharing no sector with another partition, the only one of that name, on the built-in disk that KiteOS is on, not mounted, at the number and first sector noted at the first good start, and
 holding an image of KiteOS for this phone. Every other partition of that disk must be locked at that moment, or nothing is written.
 
 **While:** the image is in memory, checked there; only BOOT is unlocked, and locked again before it is read back from the storage and compared. A write that failed is
-repeated twice, then the former kernel is written. Nobody can switch off or put the phone to sleep through the system meanwhile, udev waits, and closing Settings does not stop it.
+repeated twice, then the former kernel is written; so it is when the program that writes was ended by somebody, after a look at what BOOT holds. Nobody can switch off or put the phone to sleep through the system meanwhile, udev waits, and closing Settings does not stop it.
 
 **After:** the kernel is on trial until a start gets as far as the sign-in. Then it stays, and at the next update of KiteOS the modules of kernels that nothing starts any more go.
 
@@ -75,7 +79,7 @@ S-Boot looks at nothing but the partition, and uniLoader cannot write to the sto
 
 `kite-update`, KiteOS's own, with this for a phone: releases that have packages for other phones only are passed over; arm64 and "all" only; with a new kernel file come its modules; it
 looks whether there is room; what it has fetched stays in `/var/cache/kite-update/pending` until it is installed, so that a power cut can be mended without the internet (Settings > Troubleshoot >
-Repair updates); a wrong clock is named as the reason when no secure connection is possible. It simulates first and never removes a package, but modules of old kernels. `--previous` goes
+Repair updates), and the next start does that by itself, before the sign-in (`kite-update-finish.service`); only one runs at a time; a wrong clock is named as the reason when no secure connection is possible. It simulates first and never removes a package, but modules of old kernels. `--previous` goes
 back one update (not the kernel: `kite-kernel back`).
 
 A phone takes only what has a higher version. Raise `PHONE_REVISION` in `kiteos/version.conf` for every release.
