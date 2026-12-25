@@ -26,7 +26,7 @@ release=$(ls "$LIB")
 mkdir -p "$W/base/lib" "$W/load"
 ln -s "$LIB" "$W/base/lib/modules"
 depmod -b "$W/base" "$release"
-for m in virtio_pci virtio_blk ext4 virtio_gpu virtio_input evdev xhci_pci usbhid hid_generic; do
+for m in virtio_pci virtio_blk ext4 virtio_gpu virtio_input evdev xhci_pci usbhid hid_generic virtio_console; do
 	modprobe -d "$W/base" -S "$release" --show-depends "$m" | sed -n 's/^insmod \([^ ]*\).*/\1/p'
 done | awk '!seen[$0]++' | while read -r ko; do
 	name=$(basename "${ko%.xz}")
@@ -34,6 +34,34 @@ done | awk '!seen[$0]++' | while read -r ko; do
 	echo "$name" >> "$W/load/load"
 done
 "$T/image/build-initramfs.sh" "$D/initramfs" "$W/load"
+
+echo "==> one more start-up image, with a battery and a charger made of files"
+# The charging screen needs some, and QEMU has none. A few lines run before the
+# real /init, which is the same, and put a folder over /sys/class/power_supply;
+# the test changes the files over the second console.
+mkdir "$W/charging"
+(cd "$W/charging" && zstd -dc "$D/initramfs" | cpio -id --quiet)
+mv "$W/charging/init" "$W/charging/init.kite"
+cat > "$W/charging/init" <<'EOF'
+#!/bin/busybox sh
+/bin/busybox sh /supply &
+exec /init.kite
+EOF
+cat > "$W/charging/supply" <<'EOF'
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+until /bin/busybox grep -q ' /run tmpfs' /proc/mounts 2>/dev/null; do /bin/busybox usleep 50000; done
+mkdir -p /run/supply/gauge /run/supply/charger
+cd /run/supply
+echo Battery > gauge/type; echo 57 > gauge/capacity; echo Charging > gauge/status
+echo USB > charger/type; echo 1 > charger/online; echo Charging > charger/status; echo Good > charger/health
+mount --bind /run/supply /sys/class/power_supply
+until [ -c /dev/hvc0 ]; do sleep 0.2; done
+exec 3<>/dev/hvc0
+stty raw -echo <&3
+cat <&3 | sh >&3 2>&1
+EOF
+chmod 755 "$W/charging/init"
+(cd "$W/charging" && find . -print0 | cpio -0o -H newc --quiet | zstd -q -f -o "$D/initramfs-charging")
 
 echo "==> KiteOS with what the test needs"
 cp --sparse=always "$IMAGE" "$W/root.img"

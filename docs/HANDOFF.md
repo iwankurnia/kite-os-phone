@@ -1,14 +1,13 @@
 # Hand-off
 
-## Start here: paused on 25 December 2026, midday
+## Start here: going on since 25 December 2026, 12:20
 
-The owner stopped all agents to move to another app. The agents are gone; what they knew is in `docs/handover/<track>.md` **on their
-own branches** (`git show origin/wip/mobile-shell:docs/handover/shell.md`). Everything is pushed. Work folders on the owner's Linux
-laptop: `~/Project/Personal/kite-os-phone-wt/<track>`; on another computer, clone and check the branch out.
+Paused at midday for a move to another app, then started again with new agents, one for each branch below. What the former ones knew is in
+`docs/handover/<track>.md` on the branches. Work folders on the owner's Linux laptop: `~/Project/Personal/kite-os-phone-wt/<track>`.
 
 | Branch, last commit | Hand-over | State and next step |
 |---|---|---|
-| `wip/review4` 6c152558 | `review4.md` | **First.** The hardware shutdown at 115 C had perhaps no effect (0508), and the phone could not be switched off with a charger in (0507): both compared with Samsung's sources by the main session at 0d7a66b4, right. After that commit 0507 got a time limit and `s2mu004-typec.c` a change that switches the USB port's 5 V off: **read those two again**, then the runs Kernel 51730160955 and Image 51730191379. The charging screen has never run in QEMU |
+| merged | `review4.md` | 0507, 0508, uniLoader's patch, the start-up image and `s2mu004-typec.c` read by the main session on 25 December. The charging screen's run in QEMU comes with main's next Image run |
 | `wip/mobile-media` ad6b3657 | `media.md` | nothing half done: merge main, one push, three workflows green, look at the pictures, merge. Wants `kite-torch-symbolic`, three packages in the image, the shell's volume key for the shutter |
 | `wip/mobile-calls` d373a1d0 | `calls.md` | main merged; the runs since then have not been read (see the note), then look at the pictures and merge |
 | `wip/mobile-background` c673e408 | `background.md` | the joint test with the gestures is unfinished: read Background apps 51729541204 and Motion 51729541168 |
@@ -128,7 +127,6 @@ As a copy in `kiteos/src` (git subtree of release 2026.12.16), changed here for 
 4. First start on the phone, then the test plans in this order: battery temperature, first hour of charging (watched),
    screen, touch, Wi-Fi, sound, sleep, modem, cameras, video, GNSS.
 5. The best desktop lessons as one list for the owner.
-6. Switching off with a charger in: Samsung's kernel then restarts with INFORM2 = 0, S-Boot starts it in its charging mode and it
-   shows a battery. Our start-up image knows no such mode, so the phone would start KiteOS again. Wanted: see on the phone what
-   S-Boot hands over, then a charging screen in the start-up image (battery level, screen off after 10 s, power button starts).
+6. Switching off with a charger in, and the charging screen: built on `wip/review4` (0507, `uniLoader-start-mode.patch`,
+   `charging()` in the start-up image; `IMAGE.md`). To see on the phone: what S-Boot hands over (`kite.start=` on the command line).
 7. Open question to the owner: Samsung's closed GNSS program in its own folder, and may it fetch assistance data?
