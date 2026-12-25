@@ -385,13 +385,33 @@ def suggested_layouts(country, current, names):
     return out[:5]
 
 
+def chassis_by_name(root="/"):
+    """The same for a computer without SMBIOS (phones, ARM boards): what
+    /etc/machine-info or the device tree calls it."""
+    word = ""
+    try:
+        with open(os.path.join(root, "etc/machine-info")) as f:
+            for line in f:
+                if line.startswith("CHASSIS="):
+                    word = line.split("=", 1)[1].strip().strip("\"'")
+    except OSError:
+        pass
+    if not word:
+        try:
+            with open(os.path.join(root, "sys/firmware/devicetree/base/chassis-type")) as f:
+                word = f.read().strip("\0 \n")
+        except (OSError, ValueError):
+            pass
+    return {"handset": "phone", "tablet": "tablet", "desktop": "desktop", "server": "desktop"}.get(word, "laptop")
+
+
 def chassis(root="/"):
-    """"laptop", "tablet" or "desktop" from the firmware's chassis type."""
+    """"laptop", "tablet", "phone" or "desktop" from the firmware's chassis type."""
     try:
         with open(os.path.join(root, "sys/class/dmi/id/chassis_type")) as f:
             kind = int(f.read().strip() or 0)
     except (OSError, ValueError):
-        return "laptop"
+        return chassis_by_name(root)
     if kind in (8, 9, 10, 14, 31, 32):
         return "laptop"
     if kind == 30:

@@ -48,6 +48,8 @@ network-manager
 wpasupplicant
 # calls, texts and mobile data, with kite-modem (docs/MODEM.md)
 modemmanager
+# access points by provider, for Settings
+mobile-broadband-provider-info
 wireless-regdb
 bluez
 bluez-obexd
