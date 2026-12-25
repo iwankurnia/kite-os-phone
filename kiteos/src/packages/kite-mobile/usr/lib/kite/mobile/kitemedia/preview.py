@@ -24,6 +24,7 @@ from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 from kiteapps import textio  # noqa: E402
 from kitefiles import names, sidebar, trash  # noqa: E402
 from kitemobile import curves, metrics  # noqa: E402
+from kitemobile.touch import lead, when  # noqa: E402
 
 from . import called, photo, share, space, under  # noqa: E402
 from .files import data  # noqa: E402
@@ -287,6 +288,8 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 return
             self._halt()
             self.way, self.speed, self.across = None, curves.Speed(), curves.Speed()
+            for speed in (self.speed, self.across):
+                speed.add(when(gesture), 0.0)
             self.begun = (self.ox, self.oy, self.slide)
 
         def _update(self, gesture, dx, dy):
@@ -299,8 +302,8 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 if max(abs(dx), abs(dy)) < metrics.SLOP:
                     return
                 self.way = "pan" if self.zoom > self.fit_value() * 1.02 else "slide"
-                self.lead = (dx, dy)
-            now = GLib.get_monotonic_time() / 1e6
+                self.lead = (lead(dx), lead(dy))
+            now = when(gesture)
             self.speed.add(now, dx)
             self.across.add(now, dy)
             dx, dy = dx - self.lead[0], dy - self.lead[1]
@@ -330,7 +333,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 super()._end(gesture, dx, dy)
                 return
             way, self.way = self.way, None
-            now = GLib.get_monotonic_time() / 1e6
+            now = when(gesture)
             if self.pinched or way is None:
                 if self.slide:
                     self._slide_to(0)

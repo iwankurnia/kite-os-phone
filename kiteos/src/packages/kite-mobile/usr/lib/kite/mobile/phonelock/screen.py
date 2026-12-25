@@ -20,7 +20,7 @@ import kiteui  # noqa: E402, F401  (before the kit's own files)
 import kitemobile as km  # noqa: E402
 from kitelock import clock  # noqa: E402
 from kitemobile import curves, metrics  # noqa: E402
-from kitemobile.touch import claim  # noqa: E402
+from kitemobile.touch import claim, when  # noqa: E402
 from phoneshell import emergency, look, notes, pinpad, radios  # noqa: E402
 from phoneshell.media import MediaCard  # noqa: E402
 from phoneshell.noteshade import app_image  # noqa: E402
@@ -397,7 +397,7 @@ class Screen(Gtk.Overlay):
         self.on_media_command = None
         self.drag = Gtk.GestureDrag.new(self)
         self.drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        self.drag.connect("drag-begin", lambda *_a: setattr(self, "speed", curves.Speed()))
+        self.drag.connect("drag-begin", self._touched)
         self.drag.connect("drag-update", self._dragged)
         self.drag.connect("drag-end", self._let_go)
         look.backdrop().listeners.append(self.ink)
@@ -655,10 +655,14 @@ class Screen(Gtk.Overlay):
         if self.wants is not None and not os.path.exists(DOWN):
             self.wants()
 
+    def _touched(self, gesture, *_a):
+        self.speed = curves.Speed()
+        self.speed.add(when(gesture), 0.0)
+
     def _dragged(self, gesture, dx, dy):
         if self.stage != "front" or abs(dy) < metrics.SLOP or abs(dx) > abs(dy):
             return
-        self.speed.add(GLib.get_monotonic_time() / 1e6, dy)
+        self.speed.add(when(gesture), dy)
         if dy < 0 and not self._list_scrolls():
             claim(gesture)
 
@@ -677,7 +681,7 @@ class Screen(Gtk.Overlay):
 
     def _let_go(self, gesture, _dx, dy):
         if self.stage == "front" and self.speed is not None and dy < 0:
-            aim = curves.projected(dy, self.speed.value(GLib.get_monotonic_time() / 1e6))
+            aim = curves.projected(dy, self.speed.value(when(gesture)))
             if aim < -90 and gesture.get_sequence_state(gesture.get_last_updated_sequence()) == \
                     Gtk.EventSequenceState.CLAIMED:
                 self.open_card()
