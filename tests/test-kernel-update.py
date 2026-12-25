@@ -170,6 +170,9 @@ loader = importlib.machinery.SourceFileLoader("kk", PACKAGE + "/usr/sbin/kite-ke
 kk = importlib.util.module_from_spec(importlib.util.spec_from_loader("kk", loader))
 loader.exec_module(kk)
 kk.POWER, kk.CMDLINE = W + "/power", W + "/cmdline"
+BOOT = W + "/boot"                              # not /boot itself: that is the test machine's, and systemd looks after it
+os.makedirs(BOOT)
+kk.FORMER = BOOT + "/kiteos-former.img"
 now = {"kernel": OLD}
 kk.running = lambda: now["kernel"]
 os.makedirs(W + "/bin")
@@ -230,7 +233,7 @@ def fresh(boot=None, **how):
     sh("dpkg", "--force-depends", "--purge", "kite-boot-" + DEVICE, *[p for p in must(
         "dpkg-query", "-W", "-f", "${Package}\n").splitlines() if p.startswith("kite-kernel-")])
     shutil.rmtree("/var/lib/kite/boot", ignore_errors=True)
-    for left in ("/boot/kiteos-former.img", "/boot/kiteos-former.img.new"):
+    for left in (kk.FORMER, kk.FORMER + ".new"):
         if os.path.exists(left):
             os.unlink(left)
     faulty("dd", "")
@@ -355,11 +358,11 @@ with phone() as p:
 
 print("== a full disk")
 with phone() as p:
-    must("mount", "-t", "tmpfs", "-o", "size=60m", "none", "/boot")
+    must("mount", "-t", "tmpfs", "-o", "size=60m", "none", BOOT)
     refused(p, "no room to keep the present kernel", "full")
-    must("mount", "-o", "remount,size=120m", "/boot")
+    must("mount", "-o", "remount,size=120m", BOOT)
     check("with room it goes on", run("install")[0] == 0 and p.holds(new))
-    must("umount", "/boot")
+    must("umount", BOOT)
 
 print("== the wrong place")
 find = kk.WRITER, "find"
@@ -450,9 +453,9 @@ KILL = "kill -9 $(ps -o ppid= $PPID) $PPID"           # kite-kernel and boot-par
 SCRIPT = """
 import importlib.machinery, importlib.util, sys
 loader = importlib.machinery.SourceFileLoader("kk", %r); kk = importlib.util.module_from_spec(importlib.util.spec_from_loader("kk", loader))
-loader.exec_module(kk); kk.POWER, kk.CMDLINE = %r, %r; kk.running = lambda: %r
+loader.exec_module(kk); kk.POWER, kk.CMDLINE, kk.FORMER = %r, %r, %r; kk.running = lambda: %r
 sys.exit(kk.main(["install"]))
-""" % (PACKAGE + "/usr/sbin/kite-kernel", kk.POWER, kk.CMDLINE, OLD)
+""" % (PACKAGE + "/usr/sbin/kite-kernel", kk.POWER, kk.CMDLINE, kk.FORMER, OLD)
 
 
 def cut(program, text):

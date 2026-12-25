@@ -23,7 +23,7 @@ Read this before the first one. Settings > Updates > Kernel says the same; a pho
    *(Only when the release has a second kernel in it; the page in Settings says so.)*
 3. **That does not help either.** Start TWRP: Volume up + Power, from switched off. **Install > Install Image**, folder `/data/boot`,
    `kiteos-former.img`, choose **Boot**, swipe. Then Reboot > System. No computer needed.
-4. **TWRP cannot open `/data`** (once the storage is encrypted, or it is damaged): from a computer, with the folder of any KiteOS image and the phone in TWRP,
+4. **TWRP cannot open `/data`** (damaged; encrypting the owner's home does not matter here, `/boot` lies outside it): from a computer, with the folder of any KiteOS image and the phone in TWRP,
    `bash flash.sh kernel . ~/a8-backup-1` ([PREPARE-PHONE.md](PREPARE-PHONE.md), step 8). Files and settings stay.
 
 Nothing of this touches RECOVERY (TWRP), EFS or your files. **Without TWRP in RECOVERY do not write a kernel from the phone**: ways 3 and 4 need it.
@@ -108,7 +108,7 @@ A signature by a key that is **not** on GitHub closes that. It is built and test
    only what one of these keys has signed. The signature covers the tag: an old list is not good for a new release.
 3. Sign each release as above. The script checks every file of the draft against the list first and shows what is in it.
 
-What it does not do: prove that the files were built from the source (GitHub builds them, the owner signs what GitHub built), or tell a phone that somebody keeps new releases from it.
+What a signature does not do: prove that the files were built from the source (GitHub builds them, the owner signs what GitHub built), or tell a phone that somebody keeps new releases from it.
 The first update on a phone whose image has no key still rests on TLS; an image made after step 2 does not. **Losing both keys** means that phones have to be told by hand.
 
 ## Tests
