@@ -5,6 +5,8 @@ name: Phone screens
 # are taken by shell.yml.
 on:
   push:
+    # Branches are tested on the laptop (tools/local); by hand: gh workflow run mobile.yml --ref BRANCH
+    branches: [main]
     paths:
       - 'tests/mobile/**'
       - 'kiteos/src/packages/kite-mobile/**'

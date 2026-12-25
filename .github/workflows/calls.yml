@@ -4,6 +4,8 @@ name: Calls and texts
 # (kiteos/src/tests/calls). No test dials: the stand-in refuses real numbers.
 on:
   push:
+    # Branches are tested on the laptop (tools/local); by hand: gh workflow run calls.yml --ref BRANCH
+    branches: [main]
     paths: ['kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitecalls/**', 'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kiteclock/**',
             'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kite-*', 'kiteos/src/packages/kite-mobile/usr/lib/systemd/**',
             'kiteos/src/packages/kite-shell/usr/lib/kite/apps/**clock*', 'kiteos/src/tests/calls/**', 'kiteos/src/tests/shell/test_apps_clock.py', '.github/workflows/calls.yml']
