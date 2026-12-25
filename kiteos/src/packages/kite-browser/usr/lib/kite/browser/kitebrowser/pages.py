@@ -95,7 +95,7 @@ class TabCard(Gtk.Box):
     """One tab as a card: its picture, its name, Close. As in the design, the picture is what one knows it by."""
     WIDTH = 130                 # at least; the grid gives it half the page
 
-    def __init__(self, page, tab, front):
+    def __init__(self, page, tab, front, height=176):
         super().__init__()
         self.tab = tab
         site = address.shown_host(engine.site_of(tab.url)) if tab.url else ""
@@ -113,7 +113,7 @@ class TabCard(Gtk.Box):
         km.set_name(open_, "%s%s" % (name, ", " + site if site and site != name else ""))
         area = Gtk.DrawingArea()
         area.set_has_window(False)              # drawn with the page, so that the title row covers it
-        area.set_size_request(self.WIDTH, 176)
+        area.set_size_request(self.WIDTH, height)
         area.pixbuf = picture(tab.picture)
         area.connect("draw", self._draw, site or name)
         open_.add(area)
@@ -166,12 +166,34 @@ class Tabs(km.Page):
         foot.pack_start(km.BigButton("New tab", self.new, icon="tab-new-symbolic"), True, True, 0)
         more = km.IconButton("view-more-symbolic", "More", self.more, side="end")
         self.kinds = km.Segmented([("open", "Tabs"), ("private", "Private")], self._kind, "private" if self.private else "open")
-        super().__init__("Tabs", actions=(more,), top=self.kinds, foot=foot)
-        # Two equal columns, with the page's own margin between them too.
+        # Across there is no room for a button of its own at the foot: it stands in the title row, and the cards are lower.
+        self.plus = km.IconButton("tab-new-symbolic", "New tab", self.new)
+        self.plus.set_no_show_all(True)
+        self.plus.foreach(lambda w: w.show())
+        self.across, self.flat = 2, False
+        super().__init__("Tabs", actions=(self.plus, more), top=self.kinds, foot=foot)
+        self.plus.hide()
+        self.connect("size-allocate", self._sized)
+        # Two equal columns, with the page's own margin between them too; four across.
         self.grid = Gtk.Grid(column_homogeneous=True, column_spacing=metrics.MARGIN, row_spacing=metrics.MARGIN)
         self.add(self.grid)
         self.on_shown = self._down
         self.fill_grid()
+
+    def _sized(self, _page, room):
+        across, flat = max(2, room.width // 176), room.height < 480
+        if (across, flat) != (self.across, self.flat):
+            self.across, self.flat = across, flat
+            GLib.idle_add(self._turned)
+
+    def _turned(self):
+        if self.get_parent() is not None:
+            self.plus.set_visible(self.flat)
+            self.foot_holder.set_visible(not self.flat)
+            self.fill_grid()
+            self._room()
+            self._down()
+        return False
 
     def _kind(self, kind):
         self.private = kind == "private"
@@ -185,9 +207,9 @@ class Tabs(km.Page):
             child.destroy()
         tabs = self.tabs()
         for n, tab in enumerate(tabs):
-            self.grid.attach(TabCard(self, tab, tab is self.browse.tab), n % 2, n // 2, 1, 1)
-        if len(tabs) == 1:
-            self.grid.attach(Gtk.Box(), 1, 0, 1, 1)
+            self.grid.attach(TabCard(self, tab, tab is self.browse.tab, 104 if self.flat else 176), n % self.across, n // self.across, 1, 1)
+        for n in range(len(tabs), self.across):         # as many columns also with fewer tabs
+            self.grid.attach(Gtk.Box(), n, 0, 1, 1)
         self.grid.show_all()
         self.set_title("%d tab%s" % (len(tabs), "" if len(tabs) == 1 else "s") if tabs else "Tabs")
         if tabs:
