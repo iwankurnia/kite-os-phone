@@ -4,7 +4,7 @@ The owner, 25 December 2026: not KiteOS's shell and apps as they are, but a shel
 app adapted to it, as designed (`docs/design`), with good UX and good animation. This page is the rule for all of it.
 
 ## Where things live
-- `kiteos/src` is KiteOS 2026.12.16, imported with git subtree. It is ours to change here; kite-os itself is not touched.
+- `kiteos/src` is KiteOS 2026.12.18, imported with git subtree. It is ours to change here; kite-os itself is not touched.
 - New phone code goes into **new files and packages** (`kiteos/src/packages/kite-mobile`: shell, phone apps, the phone
   half of kiteui). Existing apps are changed **in place, in small steps, behind `kitemobile.active()`**: on a laptop they
   must look and work as before, and a later KiteOS release must still merge.

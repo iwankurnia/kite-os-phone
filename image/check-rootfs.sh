@@ -3,6 +3,7 @@
 # Usage: image/check-rootfs.sh <root folder> <device> [dev]
 set -uo pipefail
 R=${1:?usage: check-rootfs.sh <root folder> <device> [dev]}
+T=$(cd "$(dirname "$0")/.." && pwd)
 DEVICE=${2:?no device}
 DEV=${3:-}
 faults=0
@@ -51,9 +52,14 @@ traces=$(grep -rIlE -e '/__w/|/home/runner|/github/' "$R/etc" "$R/var/lib" "$R/r
 [ -z "$traces" ] || fault "traces of the computer that built it: $traces"
 
 for p in kite-shell kite-system kite-storage kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style kite-mobile kite-firewall \
-	kite-device-phone "kite-device-$DEVICE" brave-browser; do
+	kite-device-phone "kite-device-$DEVICE" kite-browser; do
 	has "$p" || fault "$p is not installed"
 done
+if sed 's/#.*//' "$T/image/packages.list" | grep -qw brave-browser; then
+	has brave-browser || fault "brave-browser is in packages.list and not installed"
+else
+	has brave-browser && fault "brave-browser is installed and not in packages.list"
+fi
 for p in kite-git-credentials kite-phone kite-wifi-channels kite-howdy kite-chromebook seatd grub-common; do
 	has "$p" && fault "$p is installed"
 done
@@ -70,7 +76,7 @@ foreign=$(chroot "$R" dpkg-query -W -f='${Architecture} ${Package}\n' | grep -Ev
 broken=$(chroot "$R" dpkg --audit)
 [ -z "$broken" ] || fault "dpkg --audit: $broken"
 # The sound card's routes, and the filter that keeps the loudspeaker whole
-D=$(cd "$(dirname "$0")/.." && pwd)/devices/$DEVICE
+D=$T/devices/$DEVICE
 while IFS= read -r f; do
 	[ -f "$R/usr/share/alsa/ucm2/${f#"$D"/ucm/}" ] || fault "not in the image: ${f#"$D"/}"
 done < <(find "$D/ucm" -type f 2>/dev/null)
@@ -91,6 +97,15 @@ for f in "$R"/etc/pam.d/*; do
 		if [ "$word" = @include ] && [ ! -f "$R/etc/pam.d/$file" ]; then fault "${f#"$R"} includes $file, which is not there"; fi
 	done < "$f"
 done
+for f in kite-browser-filters extension/kite-web.so; do
+	[ -s "$R/usr/lib/kite/browser/$f" ] || fault "the browser has no $f"
+done
+[ -s "$R/usr/share/kite/browser/lists/easylist.txt" ] || fault "the browser has no ad-blocking lists"
+for kind in x-scheme-handler/https x-scheme-handler/http text/html; do
+	default=$(chroot "$R" /usr/bin/env -i PATH=/usr/bin HOME=/nonexistent XDG_CURRENT_DESKTOP=KiteOS LC_ALL=C gio mime "$kind" | head -n 1)
+	[[ $default == *org.kiteos.Browser.desktop* ]] || fault "$kind does not open in the browser: $default"
+done
+[ "$(chroot "$R" readlink -f /usr/bin/x-www-browser)" = /usr/bin/kite-browser ] || fault "x-www-browser is not the phone's browser"
 [ -f "$R/usr/share/themes/Fluent-Light/gtk-3.0/gtk.css" ] || fault "no Fluent theme"
 
 if [ "$faults" = 0 ]; then echo "check-rootfs: good"; exit 0; fi

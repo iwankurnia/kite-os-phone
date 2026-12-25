@@ -82,6 +82,14 @@ def test_between_two_keys_the_likelier_letter_counts():
     assert board[0][m.key_at(board, r[1] + r[3] / 2, y, "s")[1]][0].text == "r"       # the middle of a key is that key
 
 
+def test_a_password_is_typed_as_it_is_touched():
+    board = m.places(m.layout(m.LETTERS), 360)
+    r, w = board[0][3], board[0][4]
+    assert board[0][m.key_at(board, w[1] - m.GAP / 2 - 2, r[2] + 20, None)[1]][0].text == "r"     # no guess
+    assert m.secret(m.PASSWORD) and m.secret(m.PIN) and m.secret(m.NORMAL, m.HINT_HIDDEN) and m.secret(m.NORMAL, m.HINT_SENSITIVE)
+    assert not m.secret(m.NORMAL, m.HINT_CAPS) and not m.secret(m.EMAIL)
+
+
 def test_capitals():
     caps = m.HINT_CAPS
     assert m.starts_sentence("", m.NORMAL, caps) and m.starts_sentence("It is. ", m.NORMAL, caps)

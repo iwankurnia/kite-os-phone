@@ -1,0 +1,4 @@
+setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
+run = kite-browser 
+settle = 1500
+variants = light

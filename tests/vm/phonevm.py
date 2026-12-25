@@ -605,6 +605,27 @@ def second_start(folder, out, r):
     code, _text = vm.run(SESSION + "_WAYFIRE_SOCKET=/run/user/$(id -u %s)/kite-wayfire.socket kite-wf call window-rules/list-views "
                          "| grep -q '\"title\": *\"Settings\"'" % ACCOUNT)
     r.check("Settings opens", code == 0)
+    # In emulation the next steps take longer than the screen stays on by itself
+    vm.run("systemd-run --quiet --unit=kite-test-lit --uid=%s --setenv=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u %s)/bus python3 -c \""
+           "from gi.repository import Gio, GLib; b = Gio.bus_get_sync(Gio.BusType.SESSION, None); b.call_sync('org.kiteos.Power1', '/org/kiteos/Power1', "
+           "'org.kiteos.Power1', 'KeepScreenOn', GLib.Variant('(ss)', ('kite-settings', 'A test')), None, 0, -1, None); GLib.MainLoop().run()\""
+           % (ACCOUNT, ACCOUNT))
+    # The browser, as the default program for a page, with its tab in a sandbox
+    vm.run("printf '<!doctype html><title>A page</title><body style=\"font:40px sans-serif;background:#cfe8ff\">"
+           "<h1>A page</h1><p>From the phone itself.' > /home/%s/page.html; chown %s: /home/%s/page.html" % (ACCOUNT, ACCOUNT, ACCOUNT))
+    vm.run("systemd-run --quiet --uid=%s --setenv=XDG_RUNTIME_DIR=/run/user/$(id -u %s) --setenv=WAYLAND_DISPLAY=%s "
+           "--setenv=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u %s)/bus --setenv=XDG_CURRENT_DESKTOP=KiteOS "
+           "--setenv=GDK_BACKEND=wayland xdg-open /home/%s/page.html" % (ACCOUNT, ACCOUNT, SOCKET, ACCOUNT, ACCOUNT))
+    ok = vm.wait("pgrep -u %s -f usr/bin/kite-browser && pgrep -u %s ^tab-" % (ACCOUNT, ACCOUNT), "the browser", 120)
+    time.sleep(20 * SLOW)
+    _w, _h, colours = vm.shot("06-browser")
+    r.check("a page opens in the browser", ok and lit(vm), "%d colours" % colours)
+    vm.run("systemctl stop kite-test-lit")
+    code, _text = vm.run("a=$(readlink /proc/$(pgrep -u %s ^tab- | head -n 1)/ns/pid); "
+                         "[ -n \"$a\" ] && [ \"$a\" != \"$(readlink /proc/self/ns/pid)\" ]" % ACCOUNT)
+    r.check("and its tab is in a sandbox of its own", code == 0)
+    _code, text = vm.run("ps -eo rss,user,comm --sort=-rss | head -n 12; journalctl -b --no-pager | grep -i 'kite-browser\\|bwrap\\|webkit' | tail -n 20", 60)
+    r.note("The browser's memory and messages", text)
     vm.run(SESSION + "kite-shell-action task-view", 20)
     time.sleep(3 * SLOW)
     vm.shot("06-task-view")

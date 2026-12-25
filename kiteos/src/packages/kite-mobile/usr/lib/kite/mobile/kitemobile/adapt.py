@@ -121,7 +121,7 @@ class _Bar(Gtk.Container):
             rect = Gdk.Rectangle()
             rect.x, rect.y, rect.width, rect.height = int(x), allocation.y, max(1, int(width)), allocation.height
             child.set_child_visible(True)
-            child.size_allocate(rect)
+            child.size_allocate(widgets.mirrored(allocation, rect) if widgets.rtl(self) else rect)
         for child in starts:
             place(child, left, self._wide(child))
             left += self._wide(child)

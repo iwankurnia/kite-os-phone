@@ -147,7 +147,7 @@ and 3.7.0; the backup and flash scripts do what they say on a phone made of file
 | Size | |
 |---|---|
 | `boot.img` | 19.0 MB of 33.6 (kernel 16.9, start-up image 1.9) |
-| root file system | 2.1 GiB, 906 packages; Brave is 480 MB of it; 649 MB to download |
+| root file system | 2.25 GiB of files, 943 packages, `rootfs.img` 2876 MiB (Image 51771379069), with kite-browser and Brave (480 MB, one line in `image/packages.list`) |
 | Memory in use, desktop idle, emulated | 530 MB of 3 GB |
 | Running when idle | 18 system services, none of ours |
 
@@ -157,7 +157,7 @@ USB, the volume buttons in the start-up image, sizes on the real screen, and tha
 
 ## Where KiteOS comes from
 
-From our own copy, `kiteos/src`: KiteOS 2026.12.16 (git subtree) with the eight patches of `kite-os-patches/` in it and the
+From our own copy, `kiteos/src`: KiteOS 2026.12.18 (git subtree) with the eight patches of `kite-os-patches/` in it and the
 phone's shell and apps in `packages/kite-mobile`. `kiteos/build.sh native` builds what is compiled (the compositor, its
 plug-ins, Qt's look), `kiteos/build.sh apps` the programs; the workflow keeps the two apart, so a changed page does not
 compile the compositor again. Both work on a copy in `work/`, because they delete packages and raise versions.

@@ -82,3 +82,21 @@ def test_helpers(tmp_path):
     a = tmp_path / "a"
     a.write_text("")
     assert textio.same_file(str(a), str(tmp_path / "." / "a"))
+
+
+@pytest.mark.skipif(os.getuid() == 0, reason="root may write everything")
+def test_a_read_only_file_is_not_written_over(tmp_path):
+    p = tmp_path / "a.txt"
+    p.write_bytes(b"mine")
+    os.chmod(p, 0o444)
+    with pytest.raises(PermissionError):
+        textio.write_text(str(p), "yours")
+    assert p.read_bytes() == b"mine" and os.listdir(tmp_path) == ["a.txt"]
+    (tmp_path / "link").symlink_to("a.txt")
+    with pytest.raises(PermissionError):
+        textio.write_text(str(tmp_path / "link"), "yours")
+
+
+def test_a_name_that_is_no_utf8_is_shown():
+    textio.display_name("/m/caf\udce9.txt").encode("utf-8")
+    assert textio.display_name(None) == "Untitled"

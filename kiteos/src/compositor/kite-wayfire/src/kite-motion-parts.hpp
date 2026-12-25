@@ -100,6 +100,8 @@ struct sheet_t
     double wish   = 0;     // as high as it asked to be: the keyboard may leave it less
     bool leaving  = false; // on its way out
     bool gone     = false; // its window has closed
+    double leave_until = 0; // put away: its window has to close by then
+    bool off = false;      // its window takes no touches (it is on its way out)
 };
 
 /** A page on its way in or out. */
@@ -289,5 +291,12 @@ struct pinch_t
     double apart = 0, zoom = 1, pan_x = 0, pan_y = 0;
     point_t mid;
 };
+
+/** An app says itself what it is called, and a file's place is no name: the
+ *  compositor would open whatever lies there, and wait for ever at a pipe. */
+inline std::string icon_name(const task_t& t)
+{
+    return !t.icon_file.empty() ? t.icon_file : (t.app_id.find('/') == std::string::npos ? t.app_id : "");
+}
 }
 }

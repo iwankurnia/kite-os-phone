@@ -75,7 +75,7 @@ class PreviewPane(Gtk.Box):
             if e.mtime:
                 rows.append(("Modified", names.format_date_long(e.mtime)))
             if e.is_link and e.link_target:
-                rows.append(("Link to", e.link_target))
+                rows.append(("Link to", names.shown(e.link_target)))
             if entries and e.is_picture:
                 px = PICTURE * kitepic.scale_of(self.picture)
                 kiteui.run_async(lambda p=e.path: thumbs.load(p, px) if thumbs.wanted(

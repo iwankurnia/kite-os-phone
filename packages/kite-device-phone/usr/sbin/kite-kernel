@@ -133,7 +133,7 @@ def boot_is(device, image):
     subprocess.run(["blockdev", "--flushbufs", device], check=False)
     try:
         return bool(image) and sha256(device, int(image["SIZE"])) == image["SHA256"]
-    except (KeyError, ValueError):              # half a record: nobody knows
+    except (KeyError, ValueError, OSError):     # half a record, or a storage that does not answer: nobody knows
         return False
 
 

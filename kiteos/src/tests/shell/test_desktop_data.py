@@ -288,3 +288,10 @@ def test_is_picture():
     assert d.is_picture("image/jpeg") and d.is_picture("image/png")
     assert not d.is_picture("text/plain")
     assert d.is_picture("", "photo.JPG") and not d.is_picture("", "notes.txt")
+
+
+def test_a_name_that_is_no_utf8_is_drawn():
+    """GTK refuses such a name, and with it the whole desktop was not drawn."""
+    with open(os.path.join(SHELL, "kiteshell", "desktop.py"), encoding="utf-8") as f:
+        source = f.read()
+    assert "return names.shown(self.name)" in source and "set_text(names.shown(item.entry.name))" in source

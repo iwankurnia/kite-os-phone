@@ -330,7 +330,7 @@ class FilesWindow(km.PhoneWindow):
 
     def compress(self, paths):
         self.stop_choosing()
-        name = km.ask_text(self, "Make an archive", value=archive.default_archive_name(paths), ok="Make")
+        name = km.ask_text(self, "Make an archive", value=names.shown(archive.default_archive_name(paths)), ok="Make")
         if not name or not name.strip():
             return
         why = names.valid_name(name.strip())
@@ -354,8 +354,9 @@ class FilesWindow(km.PhoneWindow):
             if made:
                 self.snack("Unpacked “%s”" % called(made))
             self.changed(folder)
+        leave = 0 if jobs.Guard([path], folder).outside else jobs.RESERVE       # as a copy does
         self.jobs.start("Unpacking %s" % jobs.items([path]), "package-x-generic-symbolic", "extract",
-                        lambda job: archive.extract(path, folder, None, job.cancel), done=done)
+                        lambda job: archive.extract(path, folder, None, job.cancel, leave), done=done)
 
     def open_item(self, item):
         if item.is_dir:

@@ -52,7 +52,7 @@ class Sheet:
         self.frame = getattr(self.parent, "kite_phone", None)
         self.on_closed, self.dismiss = on_closed, dismiss
         self.result = None
-        self.is_open = False
+        self.is_open = self.closed = False
         self.loop = None
         self.host = None
         body = self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -110,7 +110,10 @@ class Sheet:
 
     # -- open, close
     def open(self):
-        if self.is_open:
+        if self.is_open or metrics.elsewhere(self.open):
+            return self
+        if self.body.in_destruction() or self.closed:
+            metrics.misuse("a sheet is opened once: make a new one")
             return self
         self.is_open = True
         self.body.show_all()
@@ -134,6 +137,8 @@ class Sheet:
     def run(self):
         """Open it and wait until it is closed; returns `result`."""
         self.open()
+        if not self.is_open:                    # wrongly used: there is nobody who would answer
+            return self.result
         self.loop = GLib.MainLoop()
         ended = None
         if self.parent is not None:             # its window closed: nobody will answer, and the program could not end
@@ -152,7 +157,7 @@ class Sheet:
         """The person, Back or the app puts it away."""
         if not self.is_open or (not self.dismiss and reason in ("drag", "outside")):
             return
-        self.is_open = False
+        self.is_open, self.closed = False, True
         self.host.hide(self._gone, reason)
         frame = self.frame
         if frame is not None and self in frame.sheets:

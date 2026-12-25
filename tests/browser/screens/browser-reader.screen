@@ -1,0 +1,7 @@
+setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
+run = kite-browser https://harbour.test/
+settle = 2500
+step = tap Menu
+step = wait 500
+step = tap Reader view
+step = wait 1500

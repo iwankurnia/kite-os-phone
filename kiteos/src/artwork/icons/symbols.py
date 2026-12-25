@@ -1016,7 +1016,7 @@ AT_20 = set("""actions/view-paged actions/media-playlist-consecutive devices/aut
 actions/call-start actions/call-stop actions/call-incoming actions/call-outgoing actions/call-missed actions/chat-message-new
 actions/contact-new actions/document-import actions/go-top actions/non-starred emblems/emblem-important
 devices/input-dialpad actions/go-jump places/folder-remote places/folder-publicshare devices/input-tablet devices/multimedia-player devices/camera-web
-actions/kite-paint-marker actions/go-next actions/go-previous actions/pan-up actions/pan-end actions/pan-down places/folder-download places/user-home actions/list-add
+actions/kite-paint-marker actions/go-next actions/go-previous actions/pan-up actions/pan-start actions/pan-end actions/pan-down places/folder-download places/user-home actions/list-add
 actions/list-remove actions/window-close actions/kite-taskview actions/edit-copy actions/edit-cut actions/edit-paste actions/edit-delete
 actions/edit-find-replace actions/edit-select-all actions/edit-undo actions/edit-redo actions/document-new actions/document-save
 actions/document-save-as actions/document-send actions/document-edit actions/edit-rename actions/folder-new actions/folder-move actions/folder-copy
@@ -1042,7 +1042,7 @@ apps/office-calendar apps/utilities-terminal apps/accessories-text-editor apps/a
 apps/system-software-install mimetypes/package-x-generic mimetypes/application-x-executable actions/format-text-bold actions/format-text-italic
 actions/format-text-underline actions/format-text-strikethrough actions/radio actions/appointment-new actions/window-new actions/kite-camera-switch
 actions/kite-camera-timer actions/kite-text-size actions/document-export actions/system-shutdown actions/system-suspend actions/system-lock-screen actions/kite-osk-shift actions/kite-osk-shift-lock
-actions/kite-osk-backspace actions/kite-osk-enter actions/kite-osk-split actions/kite-osk-join devices/computer""".split())
+actions/kite-osk-backspace actions/kite-osk-enter actions/kite-osk-split actions/kite-osk-join devices/computer actions/non-starred places/user-bookmarks actions/format-text-plaintext actions/document-import""".split())
 # ... and these one for 24: the power tiles, the on-screen keyboard's keys, and what a few places show large.
 AT_24 = set("""actions/list-add status/avatar-default mimetypes/audio-x-generic status/network-wireless status/network-wired
 mimetypes/application-x-executable devices/input-keyboard actions/system-shutdown actions/system-reboot actions/system-suspend actions/system-hibernate

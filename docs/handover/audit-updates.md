@@ -45,5 +45,5 @@ What it cannot stop: root writing to the whole disk by itself.
 ## Next
 1. The Updates run of the last commit; mend what it shows.
 2. Look at the screens; second round over these changes, until nothing above low is found.
-3. Merge main, `tools/local round`, then one Kernel run and after it one Image run (`kernel_update` has new checks: a cut-off update, a forged disk).
+3. (Main of 3c90f9b5 is merged.) `tools/local round`, then one Kernel run and after it one Image run (`kernel_update` has new checks: a cut-off update, a forged disk).
 4. The record in `docs/AUDITS.md`, the report.

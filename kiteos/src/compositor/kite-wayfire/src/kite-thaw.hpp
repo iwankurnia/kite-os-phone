@@ -55,24 +55,25 @@ inline std::string freeze_file(const std::string& cgroup, const std::string& roo
     return "";
 }
 
-// True when the app of process PID was paused and goes on now.
-inline bool thaw(pid_t pid)
+// The control groups of process PID, as the kernel says them; "" when it has gone.
+inline std::string cgroup_of(pid_t pid)
 {
-    if (pid <= 1)
-    {
-        return false;
-    }
-
     char buffer[4096];
-    const int proc = open(("/proc/" + std::to_string(pid) + "/cgroup").c_str(), O_RDONLY | O_CLOEXEC);
+    const int proc = pid > 1 ? open(("/proc/" + std::to_string(pid) + "/cgroup").c_str(), O_RDONLY | O_CLOEXEC) : -1;
     if (proc < 0)
     {
-        return false;
+        return "";
     }
 
     const auto size = read(proc, buffer, sizeof(buffer));
     close(proc);
-    const std::string file = size > 0 ? freeze_file(std::string(buffer, size)) : "";
+    return size > 0 ? std::string(buffer, size) : "";
+}
+
+// True when the app of process PID was paused and goes on now.
+inline bool thaw(pid_t pid)
+{
+    const std::string file = freeze_file(cgroup_of(pid));
     const int fd = file.empty() ? -1 : open(file.c_str(), O_RDWR | O_CLOEXEC);
     if (fd < 0)
     {

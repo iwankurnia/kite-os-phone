@@ -4,7 +4,7 @@ Put together on 25 December 2026 from the files beside this one, for the owner t
 security, then battery, then comfort and tests. **Size:** S up to half a day, M a few days. Each names its file and number; there is what was seen, where the
 code is, and how to check it. Nothing here was changed in kite-os unless it says so.
 
-**Owner, 25 December 2026:** laptops come later, the phone first. Start nothing of this list unasked; when laptops have their turn, begin with 1, 2, 3 and 7.
+**Owner, 25 December 2026:** the phone first. When the phone is done, the session "Kite OS desktop audit and fixes" is asked "to implement all desktop-lesson ... unattended until release".
 
 **Done:** the fifteen faults of `apps.md` 8 (moves to a card, half photos, read-only files and the like): KiteOS 2026.12.17 and 2026.12.18.
 

@@ -19,7 +19,7 @@ on:
       - '.github/workflows/mobile.yml'
   workflow_dispatch:
     inputs:
-      only: {description: 'Only screens whose names contain (blank: all), or perf: only the measurements, or why: where the time of a frame goes', default: ''}
+      only: {description: 'Only screens whose names contain (blank: all), or perf: only the measurements, or why: where the time of a frame goes, or soak: what grows when a page is opened very often, or touch: the sheets 25 times', default: ''}
 concurrency:
   group: mobile-${{ github.ref }}-${{ inputs.only }}     # asked for by name: beside each other
   cancel-in-progress: true
@@ -68,7 +68,7 @@ jobs:
         run: docker run --rm -v "$PWD:/repo:ro" $IMAGE python3 -B -m pytest -q -p no:cacheprovider /repo/tests/mobile
       - name: Pictures
         id: pictures
-        if: ${{ inputs.only != 'perf' && inputs.only != 'why' }}
+        if: ${{ inputs.only != 'perf' && inputs.only != 'why' && inputs.only != 'soak' && inputs.only != 'touch' }}
         run: PART=${{ matrix.part }} tests/mobile/run.sh out ${{ inputs.only || '-shell-' }}
       - name: Touch
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' && startsWith(matrix.part, '1/') }}
@@ -94,6 +94,13 @@ jobs:
       - name: What stays behind, and what runs at rest
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' && startsWith(matrix.part, '4/') }}
         run: tests/mobile/run.sh soak --soak
+      - name: One part of the touch tests, many times
+        if: ${{ inputs.only == 'touch' }}
+        run: tests/mobile/run.sh touch --touch 'sheets*25'
+      - name: What grows when a page is opened very often
+        if: ${{ inputs.only == 'soak' }}
+        run: >-
+          tests/mobile/run.sh series --soak appearance troubleshoot mobile appearance,KITE_STRIPS=0 && tests/mobile/run.sh soak --soak
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -106,6 +113,7 @@ jobs:
             perf
             why
             soak
+            series
             does
           retention-days: 7
           if-no-files-found: ignore

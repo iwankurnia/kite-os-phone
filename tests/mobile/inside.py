@@ -43,6 +43,7 @@ VARIANTS = {                    # name -> (theme, text size, keyboard, wallpaper
     "on-dark": ("light", 1.0, False, "nightfall.jpg"),
     "on-bright": ("dark", 1.0, False, "dunes.jpg"),
     "on-busy": ("light", 1.0, False, "kites.jpg"),
+    "rtl": ("light", 1.0, False, SILK),         # as with a language that is written from right to left
 }
 LOOKS = "/tmp/kite-looks"       # a home for each theme and wallpaper, with kite-accent's theme in it
 JOBS = int(os.environ.get("JOBS", "4"))
@@ -148,7 +149,7 @@ class Session:
                         WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1", WLR_RENDERER_ALLOW_SOFTWARE="1",
                         LIBGL_ALWAYS_SOFTWARE="1", LP_NUM_THREADS="2", GSETTINGS_BACKEND="keyfile",
                         XDG_CURRENT_DESKTOP="KiteOS", XDG_SESSION_TYPE="wayland", GDK_BACKEND="wayland",
-                        KITE_PROBE_TOUCH="1", KITE_MOBILE="1", KITE_APPHOST="0", NO_AT_BRIDGE="1", LANG="C.UTF-8", TZ="Asia/Jakarta",
+                        KITE_PROBE_TOUCH="1", KITE_MOBILE="1", KITE_KIT_STRICT="1", KITE_APPHOST="0", NO_AT_BRIDGE="1", LANG="C.UTF-8", TZ="Asia/Jakarta",
                         _WAYFIRE_SOCKET=run + "/wayfire.sock", WAYFIRE_SOCKET=run + "/wayfire.sock")
         if os.environ.get("KITE_TEST_GPU"):     # tools/local with GPU=1: a real graphics chip, for real times
             for name in ("LIBGL_ALWAYS_SOFTWARE", "WLR_RENDERER_ALLOW_SOFTWARE", "LP_NUM_THREADS"):
@@ -515,7 +516,7 @@ def shoot(screen, out):
                                    stdout=session.log, stderr=session.log)
                 if keyboard:
                     keys = session.keyboard()
-                app = session.app(screen["run"], screen["env"])
+                app = session.app(screen["run"], dict(screen["env"], KITE_PROBE_RTL="1") if variant == "rtl" else screen["env"])
                 app.front = screen.get("window")
                 app.quiet(int(screen.get("settle", 0)))
                 for line in screen["steps"]:
@@ -530,7 +531,7 @@ def shoot(screen, out):
                     session.wait(session.keyboard_top, 4, "no keyboard")
                     time.sleep(0.4)
                     app.quiet()
-                    if session.call("kite-mobile/state").get("keyboard_height") == 0:
+                    if session.motion and session.call("kite-mobile/state").get("keyboard_height") == 0:
                         print("%s:" % screen["name"])
                         session.tell(app)
                 time.sleep(0.15)
@@ -538,7 +539,10 @@ def shoot(screen, out):
                 tree = app.tree()
                 with open(os.path.join(out, "tree", "%s-%s.json" % (screen["name"], variant)), "w", encoding="utf-8") as f:
                     json.dump(tree, f)
-                entry["findings"], entry["notes"] = checks.look(tree, path, SCALE, [v // SCALE for v in size], variant,
+                seen = path
+                if variant == "rtl":            # the rules are written from left to right: they get the mirrored picture
+                    seen = mirror(tree, path)
+                entry["findings"], entry["notes"] = checks.look(tree, seen, SCALE, [v // SCALE for v in size], variant,
                                                                 screen["allow"], os.path.join(
                                                                     out, "grid-%s.webp" % screen["name"])
                                                                 if variant == screen["variants"][0] else None,
@@ -571,6 +575,26 @@ def shoot(screen, out):
     strip(screen, out)
     result["seconds"] = round(time.monotonic() - began, 1)
     return result
+
+
+def mirror(tree, path):
+    """TREE as in a mirror, in place, and the picture at PATH too -> its file."""
+    from PIL import Image, ImageOps
+    for window in tree["windows"]:
+        wide = window["width"]
+        for w in window["widgets"]:
+            for box in ("rect", "shown"):
+                w[box][0] = wide - w[box][0] - w[box][2]
+            if "at" in w:
+                w["at"][0] = wide - w["at"][0] - w["touch"][0]
+            if "ink" in w:
+                w["ink"][0] = wide - w["ink"][0] - w["words"][0]
+        if window["focus"]:
+            window["focus"][0] = wide - window["focus"][0] - window["focus"][2]
+    seen = path[:-4] + "-mirrored.png"
+    with Image.open(path) as image:
+        ImageOps.mirror(image.convert("RGB")).save(seen)
+    return seen
 
 
 def strip(screen, out):

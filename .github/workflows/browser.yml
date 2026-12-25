@@ -1,0 +1,64 @@
+name: Browser
+# Builds and tests kite-browser (docs/BROWSER.md).
+on:
+  push:
+    branches: [main]            # branches: tools/local browser OUT
+    paths: ['kiteos/src/packages/kite-browser/**', 'kiteos/src/browser/**', 'kiteos/src/scripts/build-browser.sh', 'tests/browser/**',
+            '.github/workflows/browser.yml']
+  workflow_dispatch:
+concurrency:
+  group: browser-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read}
+jobs:
+  browser:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scripts and plain tests
+        run: |
+          shellcheck kiteos/src/scripts/build-browser.sh kiteos/src/scripts/fetch-browser-lists.sh tests/browser/screens.sh tests/browser/all.sh
+          python3 tests/browser/test_address.py
+          for f in page reader links; do node --check kiteos/src/packages/kite-browser/usr/share/kite/browser/$f.js; done
+      - name: Machine
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo modprobe vkms; ls -l /dev/dri
+          cp kiteos/src/live/config/hooks/normal/0600-kite-layout-themes.hook.chroot tests/mobile/themes.hook
+          docker build -q -t kite-mobile-ci tests/mobile && docker build -q -t browser tests/browser
+          mkdir -p out && chmod 777 out
+          echo 'docker run --rm --privileged -e KITE_BROWSER_SOFTWARE -e WLR_RENDER_DRM_DEVICE --shm-size=1g -v /dev/dri:/dev/dri -v "$PWD:/repo" -v "$PWD/out:/out" -w /repo browser "$@"' > run; chmod +x run
+      - uses: actions/cache@v4
+        with:
+          path: kiteos/src/browser/filters/target
+          key: browser-filters-${{ hashFiles('kiteos/src/browser/filters/**/*.rs', 'kiteos/src/browser/filters/Cargo.*') }}
+          restore-keys: browser-filters-
+      - name: Build
+        run: |
+          bash run kiteos/src/scripts/build-browser.sh
+          kiteos/src/scripts/fetch-browser-lists.sh
+          sudo chown -R "$USER" kiteos/src/browser
+      - name: Engine
+        run: KITE_BROWSER_SOFTWARE=1 timeout 1700 bash run python3 tests/browser/engine_test.py /out
+      - name: Pictures of every screen
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p out/screens && chmod 777 out/screens
+          sudo chmod a+rw /dev/dri/*
+          KITE_BROWSER_SOFTWARE=1 WLR_RENDER_DRM_DEVICE=$(ls /dev/dri/card* | head -n1) bash run bash tests/browser/screens.sh /out/screens
+      - name: Fields and the on-screen keyboard
+        if: always()
+        run: bash run bash -c 'for p in kite-shell kite-mobile kite-browser; do cp -a kiteos/src/packages/$p/usr/. /usr/; done; exec python3 -u tests/browser/ime.py kite /out'
+      - name: The package
+        if: ${{ !cancelled() }}
+        run: |
+          bash run bash -c 'mkdir -p /tmp/k/packages /out/debs && cp -a kiteos/src/packages/kite-browser /tmp/k/packages/ && cp -a kiteos/src/scripts /tmp/k/ &&
+            KITE_NO_DOWNLOADS=1 /tmp/k/scripts/build-packages.sh /out/debs && dpkg-deb -c /out/debs/*.deb && dpkg-deb -I /out/debs/*.deb &&
+            desktop-file-validate kiteos/src/packages/kite-browser/usr/share/applications/*.desktop'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser
+          path: out
+          retention-days: 14
