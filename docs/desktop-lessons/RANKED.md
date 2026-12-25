@@ -15,6 +15,7 @@ A test never runs: `tests/shell/test_phone_client.py` defines `test_start_app` t
 | | What somebody notices | Size | Where |
 |---|---|---|---|
 | 1 | A tab that runs out of memory ends all of Brave, with every tab | S, one property | `background.md` 1 |
+| 1a | A dark screen that no key lights: a video (or any full-screen window) that begins while the screen is off; and one that ends at night lights the screen, which then stays on | S, a patch that is there (`patches/wayfire/17`) | `shell.md` 11 |
 | 2 | An installation breaks off in the middle when App Centre crashes or is ended | S | `system.md` 1 |
 | 3 | An alarm stays silent when the disk is full, when the shell is not well, or in the hour summer time skips | S | `calls.md` 1, 3, 4 |
 | 4 | Accessibility, Power and Keyboard on the login screen lie under the on-screen keyboard | S, patch ready | `image.md` 1, `kite-os-patches/0007` |
