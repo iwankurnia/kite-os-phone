@@ -19,7 +19,7 @@ on:
       - '.github/workflows/mobile.yml'
   workflow_dispatch:
     inputs:
-      only: {description: 'Only screens whose names contain (blank: all), or perf: only the measurements, or why: where the time of a frame goes, or soak: what grows when a page is opened very often, or touch: the sheets 25 times', default: ''}
+      only: {description: 'Only screens whose names contain (blank: all), or perf: only the measurements, or why: where the time of a frame goes, or soak: what grows when a page is opened very often, or touch: the sheets 25 times, and all of it without strips', default: ''}
 concurrency:
   group: mobile-${{ github.ref }}-${{ inputs.only }}     # asked for by name: beside each other
   cancel-in-progress: true
@@ -96,7 +96,7 @@ jobs:
         run: tests/mobile/run.sh soak --soak
       - name: One part of the touch tests, many times
         if: ${{ inputs.only == 'touch' }}
-        run: tests/mobile/run.sh touch --touch 'sheets*25'
+        run: tests/mobile/run.sh touch --touch 'sheets*25' && tests/mobile/run.sh touch0 --touch KITE_STRIPS=0
       - name: What grows when a page is opened very often
         if: ${{ inputs.only == 'soak' }}
         run: >-
@@ -108,6 +108,7 @@ jobs:
           path: |
             out
             touch
+            touch0
             lock
             typing
             perf
