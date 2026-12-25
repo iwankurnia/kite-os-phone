@@ -27,6 +27,11 @@
 // (output_layout_configuration_changed_signal, and after its own
 // screen-off and wake).
 //
+// A press on a dark screen lights it here and now, whoever darkened it and
+// whatever else has crashed. (Wayfire's idle plug-in does so with any input,
+// but it listens to none while a program keeps the screen awake: a video that
+// began in the dark left a screen that no button lit.)
+//
 // While a watcher is connected the power key goes to the watchers only
 // (IGNOREd for Wayfire's bindings and the apps). Without one it is left as it
 // was, so the shell's older key binding and logind work as before.
@@ -37,6 +42,8 @@
 //                              {"event": "kite-power-key/press", "screen_was_off": bool}
 //                              {"event": "kite-power-key/release", "held_ms": int (-1: no press seen)}
 //   kite-power-key/screen-off  {}: every screen off until the next input
+//   kite-power-key/screen-on   {}: every screen that is off for that reason or
+//                              by the idle timer shows again
 //   kite-power-key/state       {}: {"screen_off": bool (any screen in DPMS), "down": bool}
 //
 // Cost: one comparison per key event; a handler for seat activity only while
@@ -67,6 +74,7 @@ class kite_power_key_t : public wf::plugin_interface_t
     {
         ipc->register_method("kite-power-key/watch", on_watch);
         ipc->register_method("kite-power-key/screen-off", on_screen_off);
+        ipc->register_method("kite-power-key/screen-on", on_screen_on);
         ipc->register_method("kite-power-key/state", on_state);
         ipc->connect(&on_client_gone);
         wf::get_core().connect(&on_key);
@@ -90,6 +98,7 @@ class kite_power_key_t : public wf::plugin_interface_t
         touch_back_on();
         ipc->unregister_method("kite-power-key/watch");
         ipc->unregister_method("kite-power-key/screen-off");
+        ipc->unregister_method("kite-power-key/screen-on");
         ipc->unregister_method("kite-power-key/state");
         watchers.clear();
     }
@@ -249,6 +258,7 @@ class kite_power_key_t : public wf::plugin_interface_t
             event["event"] = "kite-power-key/press";
             event["screen_was_off"] = any_off();
             state.press(ev->event->time_msec);
+            light();
         } else
         {
             event["event"]   = "kite-power-key/release";
@@ -263,6 +273,17 @@ class kite_power_key_t : public wf::plugin_interface_t
     };
 
     // ------------------------------------------------------ the screen off --
+
+    void light()
+    {
+        if (any_off())
+        {
+            set_source(wf::OUTPUT_IMAGE_SOURCE_DPMS, wf::OUTPUT_IMAGE_SOURCE_SELF);
+            state.woke();
+            on_activity.disconnect();
+            follow_screens();
+        }
+    }
 
     wf::signal::connection_t<wf::seat_activity_signal> on_activity = [this] (wf::seat_activity_signal*)
     {
@@ -308,6 +329,12 @@ class kite_power_key_t : public wf::plugin_interface_t
 
         follow_screens();
 
+        return state_json();
+    };
+
+    wf::ipc::method_callback on_screen_on = [this] (nlohmann::json)
+    {
+        light();
         return state_json();
     };
 
