@@ -16,6 +16,7 @@ export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
 install -Dm755 "$T/kite-modemd/target/$TARGET/release/kite-modemd" "$P/usr/libexec/kite-modemd"
 install -Dm755 "$T/files/kite-modem-import" "$P/usr/sbin/kite-modem-import"
 install -Dm644 "$T/files/kite-modem.service" "$P/usr/lib/systemd/system/kite-modem.service"
+install -Dm644 "$T/files/ModemManager.conf" "$P/usr/lib/systemd/system/ModemManager.service.d/60-kite-modem.conf"
 install -Dm644 "$T/files/78-kite-modem.rules" "$P/usr/lib/udev/rules.d/78-kite-modem.rules"
 install -Dm644 "$T/files/modem.conf" "$P/etc/kite/modem.conf"
 install -Dm644 "$T/../docs/MODEM.md" "$P/usr/share/doc/kite-modem/MODEM.md"

@@ -24,6 +24,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "../../kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitemobile"))
 import keymodel as K  # noqa: E402  (where the phone's keyboard has its keys)
 import encryption  # noqa: E402
+import nap  # noqa: E402
 
 WIDTH, HEIGHT, SCALE = 1080, 2220, 3
 KVM = os.access("/dev/kvm", os.R_OK | os.W_OK)
@@ -640,6 +641,10 @@ def second_start(folder, out, r):
     clock = "/home/%s/.config/kite/clock.json" % ACCOUNT
     vm.run("cp -p %s /run/clock.kept" % clock)
     before_the_sign_in(vm, r)
+    try:
+        nap.at_the_sign_in(vm, r, ACCOUNT, AT_REST)
+    except Exception as e:                      # noqa: BLE001 - what comes after it does not need it
+        r.check("the sleep before the sign-in", False, "%s: %s" % (type(e).__name__, e))
     vm.run("cp -p /run/clock.kept %s" % clock)
     vm.run("touch /run/kite/touch-log")         # the compositor keeps a log of touches only while a test asks for it
     vm.touch(180, 60)

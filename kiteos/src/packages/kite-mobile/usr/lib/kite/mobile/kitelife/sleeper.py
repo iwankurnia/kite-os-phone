@@ -12,6 +12,12 @@ Falling asleep, in this order, so that no call is lost:
     the moment the phone sleeps the kernel itself gives up when one comes.
  5. The clock chip gets the next alarm or check-in, and logind the order.
 
+Two things are worse than an empty battery, a missed alarm and a missed call. So
+the phone does not sleep while it cannot be told when the next alarm is, nor
+when the clock chip does not take it.
+
+The same rules hold while nobody is signed in (front.py).
+
 logind, not /sys/power/state, because the mask in sleep.conf.d then holds, the
 lock screen gets its moment and NetworkManager and the others are told."""
 import os
@@ -25,6 +31,7 @@ from . import activity, device, policy
 LOGIND = ("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager")
 MODEM = "org.freedesktop.ModemManager1"
 VOICE, CALL, TERMINATED = MODEM + ".Modem.Voice", MODEM + ".Call", 7
+RADIO = os.environ.get("KITE_MODEM_EVENTS", "/run/kite-modem/events")       # there while kite-modemd runs
 NM = ("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager")
 SYSTEMD = ("org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager")
 PROPERTIES = "org.freedesktop.DBus.Properties"
@@ -35,6 +42,9 @@ RIDE_MS = 2000                  # after the screen came on: first the app one lo
 RECHECK = 60                    # nobody tells when the hotspot or another program's hold ends
 UNDECIDED = 60                  # an app that is called again and again is never paused: sleep all the same
 NO_SLEEP = 90                   # s: logind took the order to sleep, and nothing came of it
+RINGS = 120                     # s: a timer of Clock that came due so shortly ago and is not started yet
+CLOCK_UNITS = (["kite-clock-*.timer", "kite-clock-*.service"],)
+NEXT = ("org.freedesktop.systemd1.Timer", "NextElapseUSecRealtime")
 
 
 def log(text):
@@ -49,7 +59,8 @@ class Sleeper:
         self.asleep = False
         self.sound = False              # something plays that belongs to no app
         self.calls = set()
-        self.found = []                 # holders that were asked for: sound of no app, inhibitors, hotspot
+        self.found = []                 # holders that were asked for: sound of no app, inhibitors, hotspot, Clock, the modem
+        self.radio_since = None         # the modem has been starting since
         self.last_checkin = time.time()
         self.dark_checks = 0
         self.refused_plugged = False
@@ -103,6 +114,8 @@ class Sleeper:
         self.listen(MODEM, "org.freedesktop.DBus.ObjectManager", "InterfacesRemoved", None, lambda *_a: self.ask_calls())
         self.listen("org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged", "/org/freedesktop/DBus",
                     lambda *_a: self.ask_calls(), about=MODEM)
+        self.listen(MODEM, MODEM + ".Modem", "StateChanged", None, lambda *_a: self.found_changed("radio"))
+        self.listen(LOGIND[0], PROPERTIES, "PropertiesChanged", LOGIND[1], self.logind_changed, about=LOGIND[2])
         self.ask_calls()
         self.ask_allowed()
         self.plan_checkin()
@@ -130,6 +143,25 @@ class Sleeper:
                 self.look()
         self.call(self.life.system, *LOGIND, "CanSuspend", None, "(s)", answered)
 
+    def inhibitors(self, done):
+        """done(logind's list in a tuple) or done(None)."""
+        self.call(self.life.system, *LOGIND, "ListInhibitors", None, "(a(ssssuu))", done)
+
+    def logind_changed(self, *args):
+        """Somebody began or ended to block something: it need not be looked for once a minute."""
+        _interface, changed, dropped = args[5].unpack()
+        if "BlockInhibited" in changed or "BlockInhibited" in dropped:
+            if self.life.front is not None:
+                self.life.front.ask()
+            self.found_changed("hold", "alarm")         # Clock's ring blocks as well, and lets go as it ends
+
+    def found_changed(self, *kinds):
+        """What was found, of these KINDS, may be over: ask again."""
+        if any(k in kinds for k, _a, _t in self.found) and not self.rule.screen:
+            self.found, self.sound = [], False
+            self.rule.not_before = max(self.rule.not_before, self.clock() + policy.SETTLE)
+            self.look()
+
     def told(self):
         self.life.tell_properties("SleepState", "Awake", "NextCheckIn")
 
@@ -145,8 +177,11 @@ class Sleeper:
                     self.call(self.life.system, MODEM, path, PROPERTIES, "Get", GLib.Variant("(ss)", (CALL, "State")), "(v)",
                               lambda state, path=path: self.call_changed(path, bool(state) and state[0] != TERMINATED))
             self.look()
+        self.modems(modems)
+
+    def modems(self, done):
         self.call(self.life.system, MODEM, "/org/freedesktop/ModemManager1", "org.freedesktop.DBus.ObjectManager",
-                  "GetManagedObjects", None, "(a{oa{sa{sv}}})", modems)
+                  "GetManagedObjects", None, "(a{oa{sa{sv}}})", done)
 
     def call_changed(self, path, there):
         (self.calls.add if there else self.calls.discard)(path)
@@ -176,7 +211,7 @@ class Sleeper:
 
     def gather(self, done):
         """Ask those who tell nothing by themselves; done() when all have answered."""
-        life, found, left = self.life, [], [3]
+        life, found, left = self.life, [], [4]
 
         def one():
             left[0] -= 1
@@ -195,6 +230,8 @@ class Sleeper:
             one()
 
         def inhibitors(answer):
+            if life.front is not None:                  # the last word on whether the sign-in screen is dark
+                life.front.told(answer[0] if answer else None)
             for what, who, why, mode, _uid, pid in (answer[0] if answer else ()):
                 # not "idle": that is over when somebody has switched the screen off
                 if mode == "block" and "sleep" in what.split(":") and pid != os.getpid():
@@ -216,8 +253,23 @@ class Sleeper:
             for path in wanted:
                 self.call(life.system, NM[0], path, PROPERTIES, "Get", GLib.Variant(
                     "(ss)", (NM[0] + ".Device.Wireless", "Mode")), "(v)", mode)
+
+        def radio(answer):
+            """A phone that sleeps while its modem starts is in no network, and nobody can call it."""
+            states = [i[MODEM + ".Modem"].get("State", 0) for i in (answer[0] if answer else {}).values() if MODEM + ".Modem" in i]
+            if not policy.radio_busy(states, os.path.exists(RADIO)):
+                self.radio_since = None
+            else:
+                self.radio_since = self.clock() if self.radio_since is None else self.radio_since
+                if self.clock() - self.radio_since < policy.RADIO_STARTS:
+                    found.append(("radio", "", "The mobile radio starts"))
+            one()
+        if life.front is not None and device.clock_unsure() and device.boot_clock() < policy.CLOCK_WAIT:
+            # asleep it would not hear the right time, and an alarm would ring by the wrong one
+            found.append(("clock", "", "The network has not told the time yet"))
         life.ask_streams(streams)
-        self.call(life.system, *LOGIND, "ListInhibitors", None, "(a(ssssuu))", inhibitors)
+        self.inhibitors(inhibitors)
+        self.modems(radio)
         self.call(life.system, NM[0], NM[1], NM[0], "GetDevices", None, "(ao)", devices)
 
     # -------------------------------------------------------- the rule --
@@ -225,10 +277,10 @@ class Sleeper:
         self.dark_checks = 0
         self.awake_since = self.clock()
         self.rule.set_screen(on, self.clock())
+        self.found, self.sound = [], False
         if on:
             self.cancel()
             self.rule.going = False
-            self.found, self.sound = [], False
             self.life.follow_sound()
             self.ride_timer = self.ride_timer or GLib.timeout_add(RIDE_MS, self.ride_now)
         else:
@@ -322,7 +374,11 @@ class Sleeper:
         threading.Thread(target=lambda: GLib.idle_add(counted, device.read_count()), daemon=True).start()
 
     def going(self, count):
-        self.arm()
+        if not self.arm():
+            self.trying = 0
+            self.found = [("alarm", "", "The phone would not wake for an alarm")]       # tried again after RECHECK
+            self.look()
+            return
         if not device.write_count(count):
             log("something came while falling asleep: awake")
             self.trying = 0
@@ -356,17 +412,21 @@ class Sleeper:
         self.guard_timer = GLib.timeout_add_seconds(NO_SLEEP, late)
 
     def arm(self):
-        """Remember how things stood, and set the clock chip."""
+        """Remember how things stood, and set the clock chip. False: an alarm would be missed."""
         self.before = {"wall": time.time(), "slept": device.asleep_so_far(), "sources": device.sources()}
-        self.alarm = self.next_event()
-        if not device.set_alarm(self.alarm[0]):
-            log("the clock chip takes no alarm: nothing would wake the phone at %s" % self.alarm[0])
+        events = self.events()
+        self.alarm = policy.wake_at(events)
+        if device.set_alarm(self.alarm[0]):
+            return True
+        log("the clock chip takes no alarm: nothing would wake the phone at %s" % self.alarm[0])
+        return not any(kind == "alarm" for _when, kind in events)
 
     def prepare_sleep(self, going):
         """logind: the phone falls asleep, or is awake again. Also when somebody
         chose Sleep in the power menu."""
         if going:
             if self.before is None or not self.rule.going:      # somebody chose Sleep
+                self.read_clock_alarm()
                 self.arm()
                 self.rule.going = True
                 self.guard()
@@ -411,6 +471,9 @@ class Sleeper:
     # ------------------------------------------------------- what is due --
     def next_event(self):
         """(unix time, kind) of the first thing the phone must be awake for."""
+        return min(self.events(), default=(None, ""))
+
+    def events(self):
         now = time.time()
         due = [(when, "alarm") for _s, _a, when, _r in self.wakes.values()]
         checkin = self.next_checkin()
@@ -421,34 +484,76 @@ class Sleeper:
         scheduler = getattr(self.life.daemon, "scheduler", None)
         if scheduler is not None and scheduler.timer_due:
             due.append((scheduler.timer_due, "check-in"))       # Power1.WakeAt and KiteOS's own jobs
-        return min(due) if due else (None, "")
+        return due
+
+    @staticmethod
+    def clock_units(rows):
+        """(the objects of Clock's timers that run, does one ring or start to, or are timers from before the restart
+        still to be set) from systemd's list."""
+        return ([row[6] for row in rows if row[0].endswith(".timer") and row[3] == "active"],
+                any(row[0].endswith(".service") and (row[3] in ("active", "activating", "reloading") or row[7]) for row in rows))
+
+    def clock_said(self, times, rings, whole=True):
+        """TIMES: when Clock's timers are due next. What keeps the phone awake for them now is in .found:
+        an alarm that rings, or starts to (that takes a small processor seconds, and only then it says so itself);
+        one that has just come due; and an answer that never came (not WHOLE)."""
+        now = time.time()
+        self.clock_alarm = min((t for t in times if t > now), default=None)
+        if rings or any(now - RINGS < t <= now for t in times):
+            self.found = sorted(set(self.found) | {("alarm", "", "An alarm rings")})
+        elif not whole:
+            log("nobody says when the next alarm is: awake")
+            self.found = sorted(set(self.found) | {("alarm", "", "The next alarm is not known")})
 
     def next_clock_alarm(self, done):
         """Clock's alarms and timers are timers of the user's systemd, which
         cannot wake a phone: ask it when the first is due. It rings by itself."""
         times = []
 
-        def end():
-            self.clock_alarm = min(times) if times else None
-            done()
-
         def listed(answer):
-            paths = [row[6] for row in (answer[0] if answer else ()) if row[3] == "active"]
-            left = [len(paths)]
+            # no systemd at all has no timers either
+            missing = answer is None and ("ServiceUnknown" in self.error or "NameHasNoOwner" in self.error)
+            paths, rings = self.clock_units(answer[0] if answer else ())
+            left, whole = [len(paths)], [answer is not None or missing]
 
             def one(value):
-                if value and 0 < value[0] < 1 << 63:
+                if value is None:
+                    whole[0] = whole[0] and "UnknownObject" in self.error       # it has gone meanwhile
+                elif 0 < value[0] < 1 << 63:
                     times.append(value[0] / 1e6)
                 left[0] -= 1
                 if left[0] == 0:
                     end()
+
+            def end():
+                self.clock_said(times, rings, whole[0])
+                done()
             for path in paths:
-                self.call(self.life.bus, SYSTEMD[0], path, PROPERTIES, "Get", GLib.Variant(
-                    "(ss)", ("org.freedesktop.systemd1.Timer", "NextElapseUSecRealtime")), "(v)", one)
+                self.call(self.life.bus, SYSTEMD[0], path, PROPERTIES, "Get", GLib.Variant("(ss)", NEXT), "(v)", one)
             if not paths:
                 end()
-        self.call(self.life.bus, *SYSTEMD, "ListUnitsByPatterns", GLib.Variant(
-            "(asas)", ([], ["kite-clock-*.timer"])), "(a(ssssssouso))", listed)
+        self.call(self.life.bus, *SYSTEMD, "ListUnitsByPatterns", GLib.Variant("(asas)", ([],) + CLOCK_UNITS),
+                  "(a(ssssssouso))", listed)
+
+    def read_clock_alarm(self):
+        """The same, waiting for the answer: the phone falls asleep because somebody said so, and logind waits for
+        us half a second and more (kite-powerd's delay)."""
+        times = []
+
+        def ask(path, interface, method, args, kind):
+            return self.life.bus.call_sync(SYSTEMD[0], path, interface, method, args, GLib.VariantType.new(kind),
+                                           Gio.DBusCallFlags.NO_AUTO_START, 700, None).unpack()[0]
+        try:
+            paths, _rings = self.clock_units(ask(SYSTEMD[1], SYSTEMD[2], "ListUnitsByPatterns", GLib.Variant(
+                "(asas)", ([],) + CLOCK_UNITS), "(a(ssssssouso))"))
+            for path in paths:
+                value = ask(path, PROPERTIES, "Get", GLib.Variant("(ss)", NEXT), "(v)")
+                if time.time() * 1e6 < value < 1 << 63:
+                    times.append(value / 1e6)
+        except (GLib.Error, AttributeError, TypeError) as e:
+            log("the next alarm: %s" % e)
+            return                              # as it was known last
+        self.clock_alarm = min(times, default=None)
 
     def wake_for(self, sender, app, when, reason):
         """An app wants the phone awake at WHEN: a reminder, not a check-in."""

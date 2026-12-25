@@ -18,6 +18,7 @@ import time
 from gi.repository import Gio, GLib
 
 from . import activity, buswatch, cgroups, device, policy, windows
+from .front import Front
 from .names import Names
 from .sleeper import Sleeper
 from .usage import SYSTEM, Ledger
@@ -189,6 +190,7 @@ class Life:
         self.all_cpu = device.cpu_seconds()
         self.saved_at = self.kept_at = self.clock()
         self.sleeper = Sleeper(self)
+        self.front = None               # nobody is signed in: what the sign-in screen says (front.py)
         self.reader = None
         self.stopped = False
         self.registration = 0
@@ -276,12 +278,16 @@ class Life:
             self.watcher = None
             return
         self.look_at_units()
-        self.watch_compositor()
-        self.watch_memory()
-        self.watch_reader()
+        waiting = getattr(self.daemon, "waiting", False)
+        if not waiting:                 # else there is neither a compositor nor an app
+            self.watch_compositor()
+            self.watch_memory()
+            self.watch_reader()
         self.watch_clock()
         self.sleeper.start()
         self.set_touch()
+        if waiting:
+            self.front = Front(self)
         self.holds_changed()            # those carried over from before a crash
         self.booked()
         log("running: %d app(s)" % len(self.apps))
@@ -308,6 +314,8 @@ class Life:
         for watch in self.watches.values():
             watch.close()
         self.close_monitor()
+        if self.front is not None:
+            self.front.stop()
         if self.sound is not None:
             self.sound.force_exit()
         self.sleeper.stop()
@@ -640,7 +648,8 @@ class Life:
         self.sleeper.set_screen(on)
 
     def set_touch(self):
-        device.set_touch(self.screen)
+        """The dark sign-in screen comes back with a touch, as long as the phone is awake."""
+        device.set_touch(self.screen or self.front is not None)
 
     def on_motion(self, event):
         """The phone's gestures (kite-mobile-motion, docs/MOTION.md)."""

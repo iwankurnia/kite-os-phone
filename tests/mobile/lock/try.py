@@ -16,6 +16,7 @@ from gi.repository import GLib  # noqa: E402
 from rig import Rig  # noqa: E402
 
 out = sys.argv[1]
+LOGIND = ("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager")
 
 
 def lit(session):
@@ -204,8 +205,9 @@ def other_ways(session, said):
     print("ok: a volume key snoozes on the sign-in screen, and the PIN can be typed while an alarm rings")
 
 
-def by_itself_dark(session):
-    """Nobody touches the sign-in screen: it goes black, and a touch only brings it back."""
+def by_itself_dark(session, rig, sources):
+    """Nobody touches the sign-in screen: it goes black, tells logind so (that is what kite-powerd waits for before the
+    phone may sleep, kitelife/front.py), and a touch only brings it back. What wakes the phone lights nothing, but the button."""
     from PIL import Image
     path = os.path.join(out, "signin-dark.png")
 
@@ -221,17 +223,57 @@ def by_itself_dark(session):
     session.picture(os.path.join(out, "signin-light-again.png"))
     print("ok: the sign-in screen goes dark, and comes back with a touch")
 
+    def says_dark():
+        rows = rig.buses["system"].call_sync(*LOGIND, "ListInhibitors", None, None, 0, 3000, None).unpack()[0]
+        return any(row[0] == "handle-power-key" and row[3] == "block" for row in rows)
+    assert not says_dark(), "lit, it still says that it is dark"
+    session.key("KEY_POWER")
+    session.wait(lambda: light() == 0, 5, "the button does not darken it")
+    session.wait(says_dark, 5, "dark, it does not say so")
+
+    def sleep(source=None):
+        rig.buses["system"].call_sync(*LOGIND, "Suspend", GLib.Variant("(b)", (False,)), None, 0, 3000, None)
+        time.sleep(0.5)
+        if source:
+            with open(os.path.join(sources, "class/wakeup", source, "event_count"), "w", encoding="ascii") as f:
+                f.write("%d" % time.time())
+        rig.world("wake")
+        time.sleep(1)
+        session.caught_up()
+    count = len(rig.seen("asleep")) + 2
+    sleep("modem")
+    assert light() == 0 and says_dark(), "a text lights the sign-in screen"
+    sleep("button")
+    assert light() > 200 and not says_dark(), "woken by the button it stays dark"
+    session.key("KEY_POWER")                    # the press itself comes a moment later
+    time.sleep(0.6)
+    assert light() > 200, "the press that woke the phone darkens the page"
+    time.sleep(2)
+    session.key("KEY_POWER")
+    session.wait(lambda: light() == 0, 5, "the next press does not darken it")
+    session.key("KEY_POWER")
+    session.wait(lambda: light() > 200, 5, "nor does one more light it")
+    session.wait(lambda: light() == 0, 20, "lit by the button, it stays bright")
+    assert len(rig.seen("asleep")) == count, "the page itself puts the phone to sleep"
+    print("ok: dark it says so, a text lights nothing, the button does, and sleep is left to kite-powerd")
+
 
 def at_sign_in():
     """After a restart, before anybody has signed in: the owner's service rings, and the sign-in screen, which can only
     ask ModemManager (phonelock/ringing.py), answers and declines."""
-    session = inside.Session()
+    session = inside.Session(without=("kite-power-key",))       # it runs in cage, where the button is a key as others
     try:
         session.settings("dark", 1.0)
         rig = Rig(session=session.env["DBUS_SESSION_BUS_ADDRESS"], env=session.env)
         rig.wait(lambda: rig.get("Line")["calls"], "the network")
+        sources = os.path.join(session.dir, "sys")
+        for folder, name in (("modem", "modem"), ("button", "s2mps18-power-keys")):
+            os.makedirs(os.path.join(sources, "class/wakeup", folder))
+            for file, text in (("name", name), ("event_count", "0")):
+                with open(os.path.join(sources, "class/wakeup", folder, file), "w", encoding="ascii") as f:
+                    f.write(text)
         page = session.start(["python3", "/repo/tests/mobile/shell/demo.py", "login"], DBUS_SYSTEM_BUS_ADDRESS=rig.addresses["system"],
-                             KITE_ALARM_DOORS=doors(session), KITE_SIGN_IN_DARK_S="7",
+                             KITE_ALARM_DOORS=doors(session), KITE_SIGN_IN_DARK_S="7", KITE_SYS=sources,
                              KITE_DEMO_SAID=os.path.join(session.dir, "said"))
         time.sleep(4)
         session.caught_up()
@@ -254,7 +296,7 @@ def at_sign_in():
         session.picture(os.path.join(out, "signin-after.png"))
         an_alarm(session, rig)
         other_ways(session, os.path.join(session.dir, "said"))
-        by_itself_dark(session)
+        by_itself_dark(session, rig, sources)
         assert page.poll() is None, "the sign-in screen is gone"
         log = session.log_text()
         assert "Traceback" not in log, log[-3000:]

@@ -236,6 +236,8 @@ The driver finds `abox_modem.h` by itself (`__has_include`). `abox_modem_online(
 - Before sleep the modem is told that the AP sleeps (mailbox word 2, bit 5) and what time it is; Android does the same.
 - After a message the driver holds the phone awake for 0.5 s (0.1 s for a packet): time for the daemon and
   ModemManager to act on it. During a start of the modem, and while the modem asks for it, sleep is held off as well.
+- ModemManager would forget the modem at each sleep and look for it anew after it (its "full suspend/resume", Debian's default): `ModemManager.service.d/60-kite-modem.conf`
+  starts it with `--test-no-suspend-resume`. The port and the daemon lose nothing while the phone sleeps. Read in its source, not yet seen with a call.
 - The vote for the shared regulator (PMU `0x3648`, bit 2) has one owner now: `exynos7885-shared-reg.c`. Wi-Fi uses it, too.
 - The modem asks for a memory clock (mailbox word 6: a level of the clock table, counted from 1, 0 for none). The driver
   passes it on to the memory bus (`exynos7885-bus.c`) as a floor; a level it does not know becomes the highest. Look at

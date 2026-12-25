@@ -1,6 +1,6 @@
 # Apps in the background, and sleep
 
-How apps live, pause and end on the phone, and when the phone itself sleeps. State of 25 December 2026.
+How apps live, pause and end on the phone, and when the phone itself sleeps. State of 26 December 2026.
 
 **Nothing here has run on the phone.** "Proven" at the end says what ran in a virtual machine and what only the phone
 can tell. The model is the design's (`design/screens/Audit.dc.html`, "The background model"); this page is the rule for the code.
@@ -19,7 +19,7 @@ can tell. The model is the design's (`design/screens/Audit.dc.html`, "The backgr
 | Part | What |
 |---|---|
 | `kite-mobile`: `usr/lib/kite/mobile/kitelife` | the service (`service.py`, `sleeper.py`), the rules without any clock or bus (`policy.py`, `usage.py`, `windows.py`), what an app is doing (`activity.py`), control groups (`cgroups.py`), the ear on the bus (`buswatch.py`), files of the phone (`device.py`), **`client.py` for the screens** |
-| `kite-powerd.service` (user unit) | runs all of it, inside kite-powerd |
+| `kite-powerd.service` (user unit) | runs all of it, inside kite-powerd; also while nobody is signed in (`front.py`) |
 | `/usr/bin/kite-life` | `status`; `wake APP`; `thaw-all` (needs no service) |
 | compositor plug-in `kite-rest` | lets an app go on before its window gets the keyboard or its clipboard is read; tells whether the screen is on; who keeps the screen on counts only while it is seen; the touch screen is on again with the screen |
 | `kite-hang` (one line) | lets an app go on before it asks whether it still answers |
@@ -114,6 +114,15 @@ with the phone and goes on afterwards. Navigation must ask with `StayAwake`.
 since, and from then on the kernel stops the sleep itself. The read waits while the modem's driver is still busy.
 It holds for Sleep in the power menu, too. (Nothing else may write the count: a copy in the image, now gone, accepted events nobody had seen.)
 
+**No alarm either.** The clock chip wakes the phone ten seconds before an alarm (`ALARM_LEAD`), and it stays up until the alarm has rung and
+ended: systemd says that the ring's service runs or is about to, long before that program can ask for anything itself. When systemd does not say when
+the next alarm is, or the clock chip does not take it, the phone stays awake and tries again after a minute. That costs battery, and an
+alarm is worth more. Who says "sleep" from outside (`systemctl suspend`) gets the alarm read and set before logind goes on.
+
+**The modem is not forgotten.** ModemManager by itself takes every modem out when the computer sleeps, and looks for it anew when it wakes: a call would have
+rung half a minute late, mostly not at all. `kite-modem` tells it to leave the modem alone (`ModemManager.service.d/60-kite-modem.conf`). While the modem starts, up to three
+minutes, the phone does not sleep: in no network nobody could call it.
+
 **What cannot hold it for ever.** An app that is called so often that it is never paused holds the phone for a minute; a sound server that does not
 answer, three times. An order to sleep of which nothing comes in 90 s is forgotten. A call counts until ModemManager says it is over, not until somebody
 deletes it. When the clock is set, everything planned by it is planned again.
@@ -124,6 +133,31 @@ alarm of Clock (read from the user's systemd timers) or `WakeFor`. It goes back 
 is tried again after 5, 10, 20 s up to 10 min. With the screen off the touch screen is `inhibited`.
 
 Under one lock screen the phone sleeps many times: kite-lock is started only for the first.
+
+### Before the first sign-in
+After a restart, until the PIN has been typed, and after signing out, the same daemon with the same rules decides: `kite-powerd.service` of the owner's
+lingering systemd, which also runs the alarms and the calls then (ENCRYPTION.md, "Before the first sign-in"). It has no compositor there; the rest of
+kitelife rests. The session starts it anew. No second set of rules and no process that did not exist: the session's one runs earlier.
+
+**When:** the page goes dark a minute after the last touch, or 15 s after the button, a call or an alarm lit it and nobody has touched it; the phone sleeps
+5 s later, as in a session, where the screen's time and the sleep's are the same two. The minute is for the person before the page (a session's screen has
+a minute, too); once it is dark nobody needs more time than there.
+
+**How it knows that the page is dark:** the page takes the power button from logind while it is dark, so that a press lights it. That inhibitor of the
+sign-in's account is the word; logind tells of each that comes or goes. Anything else means "awake": a lit page, a PIN that is checked, the first
+start, the way into the session, a page that has crashed.
+
+| | wakes the phone | lights the page | then |
+|---|---|---|---|
+| alarm, timer, snooze | the clock chip, 10 s before | when it rings | awake while it rings; sleeps a few seconds after |
+| call | the modem | when it rings | awake until it is over |
+| text | the modem | no | sounds; 5 s |
+| power button | yes | yes, also when its press was lost on the way | dark after 15 s without a touch |
+| charger | yes | no, as in a session | awake while it charges |
+| touch | no, the panel sleeps with the phone; dark but awake a touch lights the page | | |
+
+Awake besides the list above: while the modem starts, and for up to five minutes after the start as long as the network has not told the time (after an empty battery
+the clock may be wrong, and the alarm with it). An update that was cut off is finished before the page comes.
 
 ## Memory
 - **Our own rule, not earlyoom or systemd-oomd.** Both look many times a second (earlyoom 1 to 10, systemd-oomd every second for pressure
@@ -250,6 +284,10 @@ shades and a lock screen. Everything in the table of "With the phone's gestures"
 | Back out of Task view | 17 | 23 to 57 | 164 to 167 |
 | Unlocked (from the unlock) | 1 | 3 to 6 | |
 
+**Before the first sign-in** (`test_before_the_sign_in`, real logind, polkit and clock chip, a sign-in screen of another account played by `greeter.py`): awake while the page is lit
+and on the charger, asleep when dark, awake 9.6 s before an alarm that then rang on time, not asleep while it rang, asleep again 3 s later; the session's daemon takes over, and signed out it
+waits again. With played buses and the real daemon and calls service: `tests/calls/test_sign_in.py`. On the image: `tests/vm/nap.py`, where the last step of the sleep is played.
+
 Also there: the app under a shade stays open; under the lock screen it pauses and no gesture wakes it; the touch screen goes off and on with the screen; a thrown away
 card of a paused app is heard; two apps ended for memory leave darker cards, one was opened again from its card, one thrown away; Close all reaches every paused app; a film
 keeps the screen on in front and not from behind; kite-hang called nobody hung.
@@ -266,6 +304,7 @@ the clock set an hour ahead; the compositor's news missed; a call, a text and a 
 - sleep itself (masked in the image until step 4 of `POWER.md`): here it was S3 of a PC, there `s2idle`; how long falling
   asleep and waking takes; what woke it (the names in `device.py` come from our drivers' sources);
 - whether 5 s after a modem wake-up are enough for ModemManager and the phone app to start ringing;
+- how early the phone has to wake for an alarm (10 s is a guess with room);
 - Brave: that it takes the freezer well, keeps its web apps' connections or makes them anew within a check-in of 8 to 30 s;
 - memory: the limits of 10 and 5 % with 4 GB and this flash; whether apps come back quickly from zram;
 - what any of it saves.
@@ -286,4 +325,5 @@ the clock set an hour ahead; the compositor's news missed; a call, a text and a 
    asleep after 5 s. Woken by key, a text, a call (it must ring; twenty times), Clock's alarm, a check-in. After each `busctl --user call
    org.kiteos.Life1 /org/kiteos/Life1 org.kiteos.Life1 LastNight`: is the reason right?
 8. **The race:** call the phone at the moment the screen goes off, again and again, 3 to 7 s after. No call may be missed.
-9. **A night** with WhatsApp set to "Wakes now and then": about 11 check-ins, per cent used, messages there in the morning.
+9. **Before the first sign-in**, unplugged: `handover/signin-sleep.md`, "On the phone".
+10. **A night** with WhatsApp set to "Wakes now and then": about 11 check-ins, per cent used, messages there in the morning.

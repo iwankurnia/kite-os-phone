@@ -115,6 +115,8 @@ have a shorter name for both, the one its window has: `X-KiteOS-Short-Name=Recor
 - The foot has Torch at the left and Camera at the right; on a phone without a torch Phone is at the left, so that the row does not lean.
 - **The sign-in goes dark by itself** (`phonelock/dark.py`) after a minute without a touch: nobody's idle times count before the first sign-in, and after a restart in the
   night it would be bright until the morning. Black over everything, which is off on such a display; a touch, a key, the power button, a call or an alarm bring it back, and that touch presses nothing.
+  The button on a lit page darkens it. Lit by something else than a touch it stays for 15 s; the recovery key's page, read from paper, for five minutes. While it is dark the phone may sleep,
+  which is kite-powerd's to decide (BACKGROUND.md, "Before the first sign-in"); what wakes it for a moment lights nothing.
 
 ## Notifications
 - A notification stays alive for its sender until it is read or put away (the laptop ends it when its card goes), so that Reply and
