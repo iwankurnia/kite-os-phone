@@ -18,6 +18,7 @@ card and the media keys control it.
 import os
 import sys
 import threading
+import time
 import warnings
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
@@ -37,6 +38,7 @@ DETAIL_SMALL = 96               # album cover on its page in a narrow window
 ALBUM_COLUMN_ROOM = 560         # px a song list needs before it shows the album column
 PAUSED_HIDDEN_EXIT = 15 * 60    # with no window and paused this long, it ends
 RESCAN_DELAY = 3                # seconds after a change in a music folder
+SCAN_STEP = 8                   # seconds: how often a long look through the folders shows what it has
 
 MPRIS_XML = """
 <node>
@@ -161,11 +163,17 @@ def make_app():
         track = music.make_track(path, tags, duration, stat=st)
         art = music.find_cover(os.path.dirname(path))
         if art is None and image:
-            art = music.art_cache_path(music.album_key(track), music.image_ext(image))
+            # songs without an album's name are not one album: each has its own picture
+            whose = music.album_key(track) if track["album"] != music.UNKNOWN_ALBUM else path
+            art = music.art_cache_path(whose, music.image_ext(image))
             if not os.path.exists(art):
-                os.makedirs(os.path.dirname(art), exist_ok=True)
-                with open(art, "wb") as f:
-                    f.write(image)
+                try:
+                    os.makedirs(os.path.dirname(art), exist_ok=True)
+                    with open(art + ".new", "wb") as f:
+                        f.write(image)
+                    os.replace(art + ".new", art)
+                except OSError:                 # a full disk: the song without its picture
+                    art = None
         track["art"] = art or ""
         return track
 
@@ -1462,13 +1470,29 @@ def make_app():
                 to_read, keep = music.plan_scan(paths, cached)
                 if to_read:
                     discoverer = GstPbutils.Discoverer.new(5 * Gst.SECOND)
+                    told = time.monotonic()
                     for path in to_read:
                         try:
                             keep[path] = read_file(path, discoverer)
                         except OSError:
                             pass
+                        if time.monotonic() - told > SCAN_STEP:
+                            # thousands of songs take many minutes on a slow computer: those that are read can be
+                            # played, and a Music that is ended meanwhile goes on there next time
+                            told = time.monotonic()
+                            GLib.idle_add(part, dict(keep))
                 music.share_album_art(keep.values())
                 return keep, music.folders_of(folders), bool(to_read) or len(keep) != len(cached)
+
+            def part(library):
+                if self.scanning:
+                    self.library = {p: t for p, t in library.items() if self._in_folders(p)}
+                    try:
+                        music.save_library(self.library)
+                    except OSError:
+                        pass
+                    self.window.refresh()
+                return False
 
             def done(result):
                 library, dirs, changed = result

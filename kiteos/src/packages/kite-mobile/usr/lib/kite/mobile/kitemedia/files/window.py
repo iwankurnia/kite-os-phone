@@ -25,7 +25,7 @@ from kitefiles import archive, attrs, engine, names, sidebar, thumbs, trash, und
 from kitemobile import metrics  # noqa: E402
 from kitemobile.widgets import Column  # noqa: E402
 
-from .. import launch, look, plural, share, space  # noqa: E402
+from .. import called, launch, look, plural, share, space  # noqa: E402
 from ..longlist import PHOTOS, ROWS, TILES, Look, LongList  # noqa: E402
 from ..parts import FootPage, Note, Tile, ToolBar, grid, icon_surface  # noqa: E402
 from ..pictures import Later, Pictures  # noqa: E402
@@ -259,7 +259,7 @@ class FilesWindow(km.PhoneWindow):
             _back, failed = result or ([], [])
             if failed:
                 km.message(self, "Some things could not be put back",
-                           "\n".join("%s: %s" % (os.path.basename(p), words) for p, words in failed[:6]))
+                           "\n".join("%s: %s" % (called(p), words) for p, words in failed[:6]))
             else:
                 self.snack("Undone")
             self.changed()
@@ -340,7 +340,7 @@ class FilesWindow(km.PhoneWindow):
 
         def done(made, _error):
             if made:
-                self.snack("Made “%s”" % os.path.basename(made))
+                self.snack("Made “%s”" % called(made))
             self.changed(folder)
         self.jobs.start("Packing %s" % jobs.items(paths), "package-x-generic-symbolic", "make the archive",
                         lambda job: archive.compress(paths, os.path.join(folder, name), "zip", job.cancel), done=done)
@@ -350,7 +350,7 @@ class FilesWindow(km.PhoneWindow):
 
         def done(made, _error):
             if made:
-                self.snack("Unpacked “%s”" % os.path.basename(made))
+                self.snack("Unpacked “%s”" % called(made))
             self.changed(folder)
         self.jobs.start("Unpacking %s" % jobs.items([path]), "package-x-generic-symbolic", "extract",
                         lambda job: archive.extract(path, folder, None, job.cancel), done=done)
@@ -1184,11 +1184,11 @@ class HomePage(FootPage):
         verb = "Moving" if entry.op == "move" else "Copying"
         text = "The phone or Files was switched off meanwhile. Everything that was not finished is still where it was."
         if not there:
-            text = "“%s” is not there now. Put the card or stick back in to go on." % (os.path.basename(entry.dest) or entry.dest)
+            text = "“%s” is not there now. Put the card or stick back in to go on." % called(entry.dest)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.HEAD_GAP)
         kiteui.add_class(box, "kite-card", "km-panel")
         box.pack_start(km.Label("%s %s to %s was not finished" % (
-            verb, jobs.items(entry.sources), os.path.basename(entry.dest.rstrip("/")) or "/"), lines=4),
+            verb, jobs.items(entry.sources), called(entry.dest)), lines=4),
             False, False, 0)
         box.pack_start(km.Label(text, use="second", lines=6), False, False, 0)
         line = Gtk.Box(spacing=space.CARD_GAP, homogeneous=True)

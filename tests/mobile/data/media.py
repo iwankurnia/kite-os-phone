@@ -375,6 +375,22 @@ def broken():
     at("Pictures/Not a picture.jpg", 1, text="These are words, not a picture.")
 
 
+def odd_names():
+    """What a card from another computer, or a stranger, may bring."""
+    folder = os.path.join(HOME, "Documents", "Odd names")
+    os.makedirs(folder, exist_ok=True)
+    for name in (b"caf\xe9 menu.txt", b"two\nlines.txt", "invoice\u202egpj.exe".encode(), b"<b>bold<%2Fb> & more.txt",
+                 b"@first.txt", b"100% done", "a very long name that goes on and on ".encode() * 5 + b".txt", b"-rf"):
+        with open(os.path.join(os.fsencode(folder), name), "wb") as f:
+            f.write(b"x")
+    os.makedirs(os.path.join(os.fsencode(folder), b"caf\xe9"), exist_ok=True)
+
+
+def leds():
+    """A flash, as the kernel shows one (KITE_LEDS)."""
+    at("leds/white:flash/max_brightness", text="7\n")
+
+
 def recordings():
     where = os.path.join(HOME, "Music", "Recordings")
     os.makedirs(where, exist_ok=True)

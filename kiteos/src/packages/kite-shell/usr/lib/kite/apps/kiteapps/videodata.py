@@ -237,8 +237,9 @@ def mpris_metadata(path, duration_s=None, title=None):
     """The Metadata the shell's now-playing card reads (kiteshell/mpris.py)."""
     meta = {"mpris:trackid": TRACK_ID}
     if path:
-        meta["xesam:title"] = title or os.path.splitext(os.path.basename(path))[0]
-        meta["xesam:url"] = "file://" + quote(os.path.abspath(path))
+        from kitefiles import names
+        meta["xesam:title"] = title or names.shown(os.path.splitext(os.path.basename(path))[0])
+        meta["xesam:url"] = "file://" + quote(os.fsencode(os.path.abspath(path)))
     if duration_s:
         meta["mpris:length"] = int(duration_s * 1000000)
     return meta

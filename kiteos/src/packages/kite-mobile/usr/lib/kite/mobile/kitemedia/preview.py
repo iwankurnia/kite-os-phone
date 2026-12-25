@@ -24,22 +24,24 @@ from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 from kitefiles import names, sidebar, trash  # noqa: E402
 from kitemobile import curves, metrics  # noqa: E402
 
-from . import photo, share, space, under  # noqa: E402
+from . import called, photo, share, space, under  # noqa: E402
 from .files import data  # noqa: E402
 from .form import Form, Nothing, focus_soon, light  # noqa: E402
 from .kept import unsaved  # noqa: E402
 from .longlist import PHOTOS, Look, LongList  # noqa: E402
-from .parts import FootPage, Note, OverTop, ToolBar, symbol_surface  # noqa: E402
+from .parts import FootPage, Note, OverTop, ToolBar, fit_words, on_night, symbol_surface  # noqa: E402
 from .pictures import Pictures  # noqa: E402
 
 ROOM = 1800                     # px a photo is read at first; its own size when zoomed further
 APART = 16                      # between two photos while one follows the other
 ZOOM_TAP = 2.5                  # what two taps zoom to, times the whole picture
 TOUCH = 28                      # how near a finger has to be to a corner of the selection
-TOOLS = [("pen", "Draw", "kite-preview-pen-symbolic"), ("line", "Line", "kite-preview-line-symbolic"),
-         ("arrow", "Arrow", "kite-preview-arrow-symbolic"), ("rect", "Rectangle", "kite-preview-rect-symbolic"),
-         ("ellipse", "Oval", "kite-preview-ellipse-symbolic"), ("text", "Text", "insert-text-symbolic"),
-         ("blur", "Blur an area", "view-conceal-symbolic"), ("pixelate", "Pixelate an area", "view-app-grid-symbolic")]
+# four places over the five of the other bar, the fifth is the colour; a place with several tools asks which
+TOOLS = [("Draw", [("pen", "Draw", "kite-preview-pen-symbolic")]),
+         ("Shapes", [("rect", "Rectangle", "kite-preview-rect-symbolic"), ("ellipse", "Oval", "kite-preview-ellipse-symbolic"),
+                     ("line", "Line", "kite-preview-line-symbolic"), ("arrow", "Arrow", "kite-preview-arrow-symbolic")]),
+         ("Text", [("text", "Text", "insert-text-symbolic")]),
+         ("Hide", [("blur", "Blur an area", "view-conceal-symbolic"), ("pixelate", "Pixelate an area", "view-app-grid-symbolic")])]
 MARKS = [("highlight", "Highlight", "kite-preview-highlight-symbolic"),
          ("underline", "Underline", "format-text-underline-symbolic"),
          ("strike", "Strike out", "format-text-strikethrough-symbolic"), ("note", "Note", "kite-preview-note-symbolic")]
@@ -713,6 +715,8 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
 
         def _left_photo(self):
             self.photo_page.remove(self.image_view)
+            for child in self.foot.get_children():      # the editing tools are used again for the next photo
+                self.foot.remove(child)
             self.photo_page = None
             self.phone.frame.on_fit.remove(self._fit)
             self.editing = False
@@ -762,7 +766,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                     ("send-to-symbolic", "Share", lambda: self._saved_first(lambda: share.files(self, [self.path]))),
                     ("document-edit-symbolic", "Edit", lambda: self.edit(True)),
                     ("dialog-information-symbolic", "Details", self.details),
-                    ("edit-delete-symbolic", "Delete", self.trash_current)]), False, False, 0)
+                    ("edit-delete-symbolic", "Delete", self.trash_current)], night=True), False, False, 0)
             else:
                 self.foot.pack_start(self.panel_box, False, False, 0)
                 self.foot.pack_start(self.tool_row, False, False, 0)
@@ -781,39 +785,42 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
         def _build_colours(self):
             """The editing tools: made once, used for each photo."""
             self.tool_buttons = {}
-            line = Gtk.Box(spacing=space.SMALL)
-            for tool, name, icon in TOOLS:
-                button = Gtk.ToggleButton()
-                button.add(kiteui.icon_image(icon, metrics.ICON))
-                kiteui.add_class(button, "kk-tool", "kk-square")
+            row = self.tool_row = Gtk.Box(homogeneous=True)
+            kiteui.add_class(row, "kk-tools")
+            on_night(row)
+
+            def place(button, image, words):
+                column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.SMALL, valign=Gtk.Align.CENTER)
+                column.pack_start(image, False, False, 0)
+                button.words = km.Label(words, use="hint", xalign=0.5)
+                fit_words(button.words)
+                column.pack_start(button.words, False, False, 0)
+                button.add(column)
+                kiteui.add_class(button, "kk-tool")
+                row.pack_start(button, True, True, 0)
+                return button
+            for name, tools in TOOLS:
+                image = kiteui.icon_image(tools[0][2], metrics.ICON)
+                button = place(Gtk.ToggleButton(), image, name)
+                button.image, button.tools = image, tools
                 km.set_name(button, name)
-                button.connect("toggled", self._tool_tapped, tool)
-                self.tool_buttons[tool] = button
-                line.pack_start(button, False, False, 0)
-            scroller = km.Scroller(line, horizontal=True)
+                button.connect("toggled", self._tool_tapped)
+                self.tool_buttons[name] = button
             self.colour_dot = Gtk.DrawingArea()
             self.colour_dot.set_size_request(metrics.ICON, metrics.ICON)
             self.colour_dot.set_halign(Gtk.Align.CENTER)
             self.colour_dot.set_valign(Gtk.Align.CENTER)
             self.colour_dot.connect("draw", self._draw_dot)
-            colour = Gtk.Button()
-            colour.add(self.colour_dot)
-            kiteui.add_class(colour, "kk-tool", "kk-square")
+            colour = place(Gtk.Button(), self.colour_dot, "Colour")
             km.set_name(colour, "Colour and line")
             colour.connect("clicked", lambda *_: self.choose_colour())
-            row = self.tool_row = Gtk.Box(spacing=space.CARD_GAP)
-            row.pack_start(scroller, True, True, 0)
-            row.pack_start(colour, False, False, 0)
-            from kitemobile import glass
-            kiteui.add_class(row, "kk-tools")
-            glass.behind(row, glass.Glass(metrics.ROUND))
             self.panel_box = Gtk.Box()
             self.panel_box.set_no_show_all(True)
             self.edit_row = ToolBar([("kite-preview-crop-symbolic", "Crop", self.start_crop),
                                      ("object-rotate-right-symbolic", "Turn", lambda: self.rotate(90)),
                                      ("rotation-allowed-symbolic", "Level", lambda: self.panel("straighten")),
                                      ("kite-preview-adjust-symbolic", "Adjust", lambda: self.panel("adjust")),
-                                     ("applications-graphics-symbolic", "Filters", lambda: self.panel("filters"))])
+                                     ("applications-graphics-symbolic", "Filters", lambda: self.panel("filters"))], night=True)
             self.adjust_scales = [km.Slider(0, low, 100, 1, lambda _v: self._adjust_moved(), name)
                                   for name, low, _tip in self.ADJUST_SLIDERS]
             for scale, (_name, low, _tip) in zip(self.adjust_scales, self.ADJUST_SLIDERS):
@@ -867,17 +874,40 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             self.phone.back_changed()
             self.update_ui()
 
-        def _tool_tapped(self, button, tool):
+        def _tool_tapped(self, button):
+            """Into the hand, or out of it; a place with several tools asks for one."""
             if getattr(self, "_tools_busy", False):
                 return
             self.panel(None)
-            self.set_tool(tool if button.get_active() else None)
+            if not button.get_active():
+                self.set_tool(None)
+            elif len(button.tools) == 1:
+                self.set_tool(button.tools[0][0])
+            else:
+                picked = []
+
+                def pick(tool):
+                    picked.append(tool)
+                    self.set_tool(tool)
+                sheet = km.ActionSheet(self, button.words.get_text(), [(icon, name, lambda t=tool: pick(t))
+                                                                       for tool, name, icon in button.tools])
+
+                def nothing():
+                    if not picked:
+                        self.set_tool(None)
+                    return False
+                sheet.on_closed = lambda _r: GLib.timeout_add(60, nothing) and None     # (what was picked is told after this)
+                sheet.open()
 
         def set_tool(self, tool):
             super().set_tool(tool)
             self._tools_busy = True
-            for name, button in self.tool_buttons.items():
-                button.set_active(name == tool)
+            for button in self.tool_buttons.values():
+                mine = next((t for t in button.tools if t[0] == tool), None)
+                button.set_active(mine is not None)
+                if mine is not None:
+                    button.image.set_from_icon_name(mine[2], Gtk.IconSize.BUTTON)
+                    button.image.set_pixel_size(metrics.ICON)
             self._tools_busy = False
             self.pdf_view.tool_changed(tool)
 
@@ -915,8 +945,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             self.panel_name = name
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.HEAD_GAP)
             kiteui.add_class(box, "kk-panel")
-            from kitemobile import glass
-            glass.behind(box, glass.Glass(metrics.ROUND))
+            on_night(box)
             done = ("Done", lambda: self.panel(None))
             other = None
             if name == "crop":
@@ -976,7 +1005,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
         def update_ui(self):
             unsaved(self.dirty())
             if self.photo_page is not None and self.kind == "image" and self.path:
-                self.name_words.set_text("Edit" if self.editing else names.without_extension(os.path.basename(self.path)))
+                self.name_words.set_text("Edit" if self.editing else names.without_extension(called(self.path)))
                 facts = ["%d of %d" % (self.index + 1, len(self.files))] if len(self.files) > 1 else []
                 w, h = self.image_size()
                 if w and not self.failed_picture():
@@ -995,7 +1024,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 self.edit_row.set_sensitive(usable)
             elif self.pdf_page is not None and self.kind == "pdf":
                 self.pdf_page.say_page()
-            self.set_title(os.path.basename(self.path) if self.path else "Preview")
+            self.set_title(called(self.path) if self.path else "Preview")
 
         def zoom_changed(self):
             """Nothing says how far it is zoomed: one sees it."""
@@ -1040,7 +1069,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
 
         def ask_save(self):
             answer = {"what": "cancel"}
-            sheet = km.Sheet(self, "Keep the changes to “%s”?" % names.without_extension(os.path.basename(self.path or "")))
+            sheet = km.Sheet(self, "Keep the changes to “%s”?" % names.without_extension(called(self.path or "Photo")))
 
             def row(icon, title, second, what, danger=False):
                 def pick():
@@ -1068,7 +1097,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             except (GLib.Error, OSError) as e:
                 km.message(self, "Could not save the copy", getattr(e, "message", None) or str(e))
                 return False
-            self.say("Saved as “%s”" % os.path.basename(target))
+            self.say("Saved as “%s”" % called(target))
             return True
 
         def _saved_first(self, then):
@@ -1138,7 +1167,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                        ("kite-preview-resize-symbolic", "Resize", self.resize_dialog),
                        ("preferences-desktop-wallpaper-symbolic", "Use as wallpaper", self.set_wallpaper),
                        ("object-flip-horizontal-symbolic", "Flip left to right", lambda: self.flip("h"))]
-            km.ActionSheet(self, os.path.basename(self.path or ""), actions).open()
+            km.ActionSheet(self, called(self.path or "Photo"), actions).open()
 
         def _open_with(self):
             from . import launch
@@ -1148,7 +1177,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             page = km.Page("Details")
             for title, rows in self.inspector_sections():
                 if rows:
-                    page.add(km.Section(title), km.Card(*(km.Row(name, self.place(value) if name == "Folder" else str(value),
+                    page.add(km.Section(title), km.Card(*(km.Row(name, names.shown(self.place(value) if name == "Folder" else str(value)),
                                                                  lines=3) for name, value in rows)))
             light(self, False, "kk-see-through")
             page.on_left = lambda: light(self, self.photo_page is not None, "kk-see-through")
@@ -1194,7 +1223,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
         def say_page(self):
             win = self.win_
             n = len(win.pdf_pages())
-            self.set_title(names.without_extension(os.path.basename(win.path)))
+            self.set_title(names.without_extension(called(win.path)))
             self.set_subtitle("Page %d of %d%s" % (min(self.view.current_page(), n - 1) + 1, n, " · Edited" if win.dirty() else "")
                               if n else "")
             self.quiet_back = win.dirty()
@@ -1313,7 +1342,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
         def menu(self):
             win = self.win_
             page = self.view.current_page()
-            km.ActionSheet(win, os.path.basename(win.path), [
+            km.ActionSheet(win, called(win.path), [
                 ("document-save-symbolic", "Save", win.save, None if win.dirty() else "off"),
                 ("send-to-symbolic", "Share", lambda: win._saved_first(lambda: share.files(win, [win.path]))),
                 ("kite-preview-highlight-symbolic", "Mark words", self.marks),

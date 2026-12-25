@@ -541,6 +541,44 @@ class Session:
         return kept
 
 
+def rescue(folder, busy=()):
+    """Recordings whose app was ended in the middle (no memory left, a crash):
+    wf-recorder finished its piece by itself, but in a hidden folder that
+    nobody looks into. One piece becomes the video, several a folder that can
+    be seen; what no player can open goes. BUSY: folders of a recording that
+    runs. Returns what was found again."""
+    out = []
+    try:
+        listed = sorted(os.listdir(folder))
+    except OSError:
+        return out
+    for name in listed:
+        parts = os.path.join(folder, name)
+        if not (name.startswith("." + WORD) and name.endswith(".parts")) or parts in busy or not os.path.isdir(parts):
+            continue
+        target = os.path.join(folder, name[1:-len(".parts")] + EXT)
+        try:
+            for piece in os.listdir(parts):
+                path = os.path.join(parts, piece)
+                if piece == JOINED or not mp4_complete(path):
+                    if time.time() - os.stat(path).st_mtime < 60:
+                        raise OSError("still being written")
+                    os.unlink(path)
+            pieces = sorted(os.listdir(parts))
+            if not pieces:
+                os.rmdir(parts)
+            elif len(pieces) == 1 and not os.path.exists(target):
+                os.rename(os.path.join(parts, pieces[0]), target)
+                os.rmdir(parts)
+                out.append(target)
+            elif not os.path.exists(kept_dir(target)):
+                os.rename(parts, kept_dir(target))
+                out.append(kept_dir(target))
+        except OSError:
+            continue                    # next time
+    return out
+
+
 # ------------------------------------------------------------- joining --
 def gst_quote(text):
     """TEXT as a quoted value in a gst-launch description."""

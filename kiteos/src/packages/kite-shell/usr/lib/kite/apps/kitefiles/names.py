@@ -355,6 +355,9 @@ def network_uri(text):
     it is. None when it names no computer."""
     text = (text or "").strip()
     if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://[^/]", text):
+        # a password in the address is left out: it would stand in the list and in the bookmarks file for all to
+        # read; GVfs asks for it and keeps it in the key ring
+        text = re.sub(r"^([^/]*://[^/:@]*):[^/]*@", r"\1@", text)
         # a space is written %20 (the bookmarks file ends an address at a space)
         return None if text.lower().startswith("file:") else quote(text, safe="/%:@?#[]!$&'()*+,;=~")
     if "://" in text or re.match(r"[A-Za-z]:|[/\\]([^/\\]|$)", text):     # a folder of a computer: C:\Users, /home
@@ -430,13 +433,13 @@ def parse_bookmarks(text):
         if not line or line.startswith("#"):
             continue
         uri, _, name = line.partition(" ")
-        name = name.strip()
+        name = shown(name.strip())
         if not name:
             path = uri_to_path(uri)
             if path is not None:
-                name = os.path.basename(path.rstrip("/")) or path
+                name = shown(os.path.basename(path.rstrip("/")) or path)
             else:
-                name = unquote(uri.rstrip("/").rsplit("/", 1)[-1]) or uri
+                name = shown(unquote(uri.rstrip("/").rsplit("/", 1)[-1])) or uri
         out.append((uri, name))
     return out
 

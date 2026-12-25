@@ -144,6 +144,7 @@ def make_app():
             self.loading = False
             self.saving = False
             self.monitor = None
+            self.seen = None            # the file as it was when it was read or written here (textio.stamp)
             self.buffer = GtkSource.Buffer()
             self.buffer.set_highlight_matching_brackets(True)
             scheme = current_scheme()
@@ -234,10 +235,11 @@ def make_app():
             path = self.path
 
             def work():
-                return textio.read_text(path)
+                seen = textio.stamp(path)
+                return textio.read_text(path), seen
 
             def finished(result):
-                text, enc, nl = result
+                (text, enc, nl), self.seen = result
                 self.encoding, self.newline = enc, nl
                 self.buffer.begin_not_undoable_action()
                 self.buffer.set_highlight_syntax(len(text) < BIG_FILE)
@@ -276,6 +278,8 @@ def make_app():
                 if ok:
                     it = self.buffer.get_iter_at_offset(min(offset, self.buffer.get_char_count()))
                     self.buffer.place_cursor(it)
+                else:                           # it could not be read again: what is here is all there is
+                    self.buffer.set_modified(True)
             self.load(after)
 
         def save(self, path=None):
@@ -294,6 +298,7 @@ def make_app():
                                getattr(e, "strerror", None) or str(e), error=True)
                 return False
             self.path = target
+            self.seen = textio.stamp(target)
             self.buffer.set_modified(False)
             self.set_language()
             self.watch()

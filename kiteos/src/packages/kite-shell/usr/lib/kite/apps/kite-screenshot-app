@@ -634,8 +634,9 @@ def make_app():
                 if target is None:
                     folder = shots.pictures_dir()
                     os.makedirs(folder, exist_ok=True)
-                    target = shots.unique_name(folder)
-                shutil.copyfile(self.temp, target)
+                    target = common.write_new(lambda: shots.unique_name(folder), lambda tmp: shutil.copyfile(self.temp, tmp))
+                else:
+                    shutil.copyfile(self.temp, target)
             except OSError as e:
                 kiteui.message(self, "Could not save the screenshot", e.strerror or str(e), error=True)
                 return None

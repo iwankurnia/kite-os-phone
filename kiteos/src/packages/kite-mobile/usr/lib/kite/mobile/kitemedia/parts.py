@@ -131,21 +131,57 @@ class OverTop(Gtk.Box):
         self.row.set_margin_top(top)
 
 
-class ToolBar(Gtk.Box):
-    """Up to five things to do, on glass: (icon, words, callback[, "off"])."""
+class _Night:
+    """KiteOS's dark tint in the light look too: a photo, a film and the
+    viewfinder are black round about, and so is what lies over them."""
 
-    def __init__(self, items):
+    def tint(self, _dark):
+        return "kk_night", 0.80
+
+
+class NightGlass(_Night, glass.Glass):
+    def __init__(self, radius=metrics.ROUND):
+        glass.Glass.__init__(self, radius, edge=False)      # its edge is media.css's, the same in both looks
+        self.key = ("night", radius)
+
+
+class NightMica(_Night, glass.Mica):
+    def __init__(self):
+        glass.Mica.__init__(self, 0)
+        self.key = ("night-mica",)
+
+
+def on_night(widget, radius=metrics.ROUND):
+    """Dark glass under WIDGET and white words and symbols on it."""
+    add_class(widget, "kk-night")
+    return glass.behind(widget, NightGlass(radius) if radius is not None else NightMica())
+
+
+def fit_words(label):
+    """Words under a symbol: with large type no larger than the tab pill's, for
+    five stand side by side."""
+    if metrics.text_scale() > metrics.CUT_SCALE:
+        label.set_attributes(_smaller(metrics.CUT_SCALE / metrics.text_scale()))
+
+
+class ToolBar(Gtk.Box):
+    """Up to five things to do, on glass: (icon, words, callback[, "off"]).
+    NIGHT: over a picture."""
+
+    def __init__(self, items, night=False):
         super().__init__(homogeneous=True)
         add_class(self, "kk-tools")
-        glass.behind(self, glass.Glass(metrics.ROUND))
+        if night:
+            on_night(self)
+        else:
+            glass.behind(self, glass.Glass(metrics.ROUND))
         self.buttons = {}
         for item in items:
             button = self.buttons[item[1]] = Gtk.Button()
             column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, valign=Gtk.Align.CENTER)
             column.pack_start(kiteui.icon_image(item[0], 24), False, False, 0)
             words = km.Label(item[1], use="hint", xalign=0.5)
-            if metrics.text_scale() > metrics.CUT_SCALE:    # as the tab pill's: five stand side by side
-                words.set_attributes(_smaller(metrics.CUT_SCALE / metrics.text_scale()))
+            fit_words(words)
             column.pack_start(words, False, False, 0)
             button.add(column)
             add_class(button, "kk-tool")

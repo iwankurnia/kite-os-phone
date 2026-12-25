@@ -19,9 +19,10 @@ from kitefiles import trash  # noqa: E402
 from kitemobile import metrics  # noqa: E402
 
 from . import launch, plural, share, space  # noqa: E402
-from .form import Form, Nothing, light  # noqa: E402
+from .form import Form, Nothing, Sight, light  # noqa: E402
 from .longlist import Look, LongList  # noqa: E402
 from .parts import ToolBar, symbol_surface  # noqa: E402
+from .shade import Line  # noqa: E402
 
 SKIP = 10                       # s
 
@@ -58,6 +59,10 @@ def window(Base, Wave, rd):                 # noqa: N803 - classes
             kiteui.add_class(self.pause_button, "kk-round")
             self.home = self._home()
             self.recording_page = self.play_page = None
+            # a microphone that is open while something else is in front: the shade says so and can stop it
+            self.line = Line("Sound Recorder", "kite-recorder", on_open=self.present)
+            self.sight = Sight(self, lambda _seen: self._tell_shade())
+            self.connect("destroy", lambda *_: self.line.close())
             self.phone.push(self.home)
 
         # -- what the laptop's code asks of things a phone has not
@@ -155,6 +160,14 @@ def window(Base, Wave, rd):                 # noqa: N803 - classes
                 self.phone.pop(self.home)
                 self.phone.push(self.play_page)
 
+        def _tell_shade(self):
+            state = self.state()
+            if self.sight.seen or state not in (rd.RECORDING, rd.PAUSED):
+                self.line.close()
+                return
+            self.line.show("Recording is paused" if state == rd.PAUSED else "Recording sound", "Tap to go back to it.",
+                           quiet=True, actions=[("stop", "Stop and save", self.stop_recording)])
+
         def _player_page(self):
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.SECTION_GAP, valign=Gtk.Align.CENTER)
             words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.SMALL)
@@ -200,6 +213,8 @@ def window(Base, Wave, rd):                 # noqa: N803 - classes
                 widget.get_parent().remove(widget)
 
         def _player_left(self):
+            for widget in (self.play_title, self.play_date, self.pos_label, self.seek, self.len_label, self.play_button):
+                self._free(widget)              # they are used again; what is left on the page goes with it
             self.play_page = None
             if self.player is not None:
                 self.player.stop()
@@ -271,6 +286,8 @@ def window(Base, Wave, rd):                 # noqa: N803 - classes
         def _off(self):
             if self.recording_page is not None:
                 page, self.recording_page = self.recording_page, None
+                for widget in (self.time_label, self.wave, self.status, self.pause_button):
+                    self._free(widget)
                 page.quiet_back = False
                 if page in self.phone.stack.pages:
                     self.phone.pop(self.home)
@@ -311,6 +328,7 @@ def window(Base, Wave, rd):                 # noqa: N803 - classes
             self.clock.set_running(state == rd.RECORDING)
             if paused:
                 self._tick()
+            self._tell_shade()
 
         def _delete(self, *_):
             """Swiped away: what was recorded so far is saved, then the app goes."""

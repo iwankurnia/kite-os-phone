@@ -1,0 +1,10 @@
+# every file is listed, each on one line
+run = kite-files
+setup = python3 /repo/tests/mobile/data/media.py folders odd_names
+settle = 400
+variants = light
+step = tap Browse
+step = tap Documents
+step = tap Odd names
+step = wait 500
+group = files

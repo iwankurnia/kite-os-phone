@@ -1,0 +1,16 @@
+# Find comes a third time
+run = kite-text "$HOME/Documents/trip.md" "$HOME/Documents/recipes.txt"
+setup = python3 /repo/tests/mobile/data/media.py folders text
+settle = 900
+variants = light
+step = tap Find
+step = wait 400
+step = tap Close Find
+step = tap Find
+step = wait 300
+step = turn
+step = turn
+step = tap Close Find
+step = tap Find
+step = wait 400
+group = tools

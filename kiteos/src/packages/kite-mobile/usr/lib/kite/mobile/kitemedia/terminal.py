@@ -391,7 +391,10 @@ def window(Base, state, termargs):          # noqa: N803 - a class
             if not text:
                 self.phone.snack("There is nothing to paste")
                 return
-            if "\n" in text.strip() and not km.confirm(self, "Paste %d lines?" % len(text.strip().split("\n")),
+            lines = text.replace("\r\n", "\n").replace("\r", "\n").strip("\n").split("\n")
+            if len(lines) == 1:                 # a line end after the only line would run it unasked
+                text = lines[0]
+            elif not km.confirm(self, "Paste %d lines?" % len(lines),
                                                        "Each line runs as a command as soon as it is pasted.", ok="Paste"):
                 return
             self.current().term.paste_text(text)

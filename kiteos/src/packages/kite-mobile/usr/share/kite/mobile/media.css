@@ -5,6 +5,10 @@
  * Everything is of the kit's families (mobile.css, at the top): distances 4 8 12
  * 16 24, round 8 12 16 24 or half the height, words by the kit's classes. */
 
+/* on black (camera, photo, film): the dark look's colours in both looks (parts.on_night) */
+@define-color kk_night #202020;
+@define-color kk_on_night #f2f2f2;
+
 /* ---- a long list's cells draw themselves (longlist.py) ---- */
 .km-window button.kk-cell, .km-window button.kk-cell:active, .km-window button.kk-cell:focus {
     border-radius: 12px;
@@ -69,29 +73,49 @@ label.kk-answer.error { color: @kite_danger_text; }
 .kk-over-chip { min-height: 32px; padding: 0 12px; border-radius: 16px; background-color: alpha(black, 0.55); }
 .kk-over-chip label { color: #ffffff; font-feature-settings: "tnum"; }
 
+.kk-night { background: none; box-shadow: inset 0 0 0 1px alpha(white, 0.14); }
+.km-window .kk-night label, .km-window .kk-night button, .km-window .kk-night button.kk-tool label { color: @kk_on_night; }
+.km-window .kk-night button.kk-tool, .km-window .kk-night button.kk-filter { background-color: transparent; color: @kk_on_night; }
+.km-window .kk-night button.kk-round { background-color: alpha(white, 0.14); }
+.km-window .kk-night button.kk-tool:active, .km-window .kk-night button.kk-round:active,
+.km-window .kk-night button.kk-filter:active { background-color: alpha(white, 0.28); }
+.km-window .kk-night button.kk-tool:checked, .km-window .kk-night button.kk-round.on, .km-window .kk-night button.kk-round:checked,
+.km-window .kk-night button.kk-filter.chosen { background-color: alpha(white, 0.92); color: #1b1b1b; }
+.km-window .kk-night button.kk-tool:checked label, .km-window .kk-night button.kk-round.on label,
+.km-window .kk-night button.kk-filter.chosen label { color: #1b1b1b; }
+.km-window .kk-night button:disabled { opacity: 0.4; }
+.km-window .kk-night scale trough { background-color: alpha(white, 0.26); }
+.km-window .kk-night button.km-big:not(.suggested-action) { background-color: alpha(white, 0.14); }
+.km-window .kk-night button.km-big:not(.suggested-action):active { background-color: alpha(white, 0.28); }
+.km-window .kk-night button.km-big.suggested-action label { color: @kite_on_accent; }
+
 /* ---- Camera ---- */
-.kk-cam-bar { padding: 16px 16px 40px 16px; background: none; }
+.kk-cam-bar { padding: 16px 16px 40px 16px; box-shadow: none; }
 .kk-cam-bar.kk-across { padding: 16px; }
 button.kk-cam-shutter {
     min-width: 72px; min-height: 72px; margin: 4px; padding: 0; border: none; border-radius: 40px;
     background-image: none; background-color: @kite_accent; color: @kite_on_accent;
-    box-shadow: inset 0 0 0 4px @kite_page, 0 0 0 3px @kite_accent;
+    box-shadow: inset 0 0 0 4px @kk_night, 0 0 0 3px @kite_accent;
     transition: background-color 150ms cubic-bezier(.2, 0, 0, 1);
 }
+.km-window .kk-night button.kk-cam-shutter { color: @kite_on_accent; }
+.km-window .kk-night button.kk-cam-shutter.video { color: #ffffff; }
+.km-window .kk-night button.kk-cam-shutter.recording { color: @kite_danger; }
+.km-window .kk-night button.kk-cam-shutter.counting { color: @kk_on_night; }
+.km-window .kk-night button.kk-cam-sound:checked { background-color: alpha(white, 0.14); color: @kk_on_night; }
 button.kk-cam-shutter:active { background-color: shade(@kite_accent, 0.86); }
 button.kk-cam-shutter.video, button.kk-cam-shutter.recording {
-    background-color: @kite_danger; color: #ffffff; box-shadow: inset 0 0 0 4px @kite_page, 0 0 0 3px @kite_danger;
+    background-color: @kite_danger; color: #ffffff; box-shadow: inset 0 0 0 4px @kk_night, 0 0 0 3px @kite_danger;
 }
 button.kk-cam-shutter.recording { background-color: #ffffff; color: @kite_danger; }
 button.kk-cam-shutter.counting {
-    background-color: @kite_fill_active; color: @theme_fg_color; box-shadow: inset 0 0 0 4px @kite_page, 0 0 0 3px @kite_fill_active;
+    background-color: @kite_fill_active; color: @kk_on_night; box-shadow: inset 0 0 0 4px @kk_night, 0 0 0 3px alpha(white, 0.5);
 }
 button.kk-round { min-width: 48px; min-height: 48px; border-radius: 24px; background-image: none; border: none; box-shadow: none;
     padding: 0; background-color: @kite_fill_hover; color: @theme_fg_color; }
 button.kk-round:active { background-color: @kite_fill_active; }
 button.kk-round.on, button.kk-round:checked { background-color: @kite_accent_soft; color: @km_accent_words; }
-label.kk-cam-seconds { color: @km_accent_words; }
-button.kk-cam-thumb { border-radius: 8px; }
+.km-window .kk-night button.kk-cam-thumb { border-radius: 12px; min-width: 48px; min-height: 48px; padding: 0; border: none; box-shadow: none; background: none; }
 .kk-dot { min-width: 8px; min-height: 8px; border-radius: 4px; background-color: alpha(white, 0.5); }
 .on > .kk-dot { background-color: #8fb4ff; }
 .recording > .kk-dot { background-color: #ff6b70; }

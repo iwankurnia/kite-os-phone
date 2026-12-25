@@ -64,6 +64,69 @@ class Form:
         return self.window.get_allocated_width() > self.window.get_allocated_height()
 
 
+class Sight:
+    """Is this app what the person looks at? CALLBACK(yes) when that changes.
+    A window that lost the focus to a sheet or a file chooser of its own is
+    still in front; those are windows too, and when one of them loses the focus
+    to Home the app is gone, although its first window hears nothing of it."""
+    WAIT = 400                              # ms: from one of its windows to the other nobody has the focus
+
+    def __init__(self, window, callback):
+        self.window, self.callback = window, callback
+        self.seen = True
+        self.heard = {}                     # a window of ours -> its handler
+        self.timer = 0
+        self._hear(window)
+        window.connect("destroy", self._gone)
+
+    def _hear(self, window):
+        if window not in self.heard:
+            self.heard[window] = window.connect("notify::is-active", self._look)
+            if window is not self.window:
+                window.connect("destroy", lambda w: self.heard.pop(w, None) and self._look())
+
+    def _any(self):
+        found = False
+        for window in Gtk.Window.list_toplevels():
+            if self._ours(window):
+                self._hear(window)
+                found = found or window.is_active()
+        return found
+
+    def _ours(self, window):                # (kite-apphost has windows of other apps too)
+        while window is not None and window is not self.window:
+            window = window.get_transient_for()
+        return window is not None
+
+    def _look(self, *_):
+        if self._any():
+            if self.timer:
+                GLib.source_remove(self.timer)
+                self.timer = 0
+            self._say(True)
+        elif not self.timer:
+            self.timer = GLib.timeout_add(self.WAIT, self._late)
+
+    def _late(self):
+        self.timer = 0
+        self._say(self._any())
+        return False
+
+    def _say(self, seen):
+        if seen != self.seen:
+            self.seen = seen
+            self.callback(seen)
+
+    def _gone(self, *_):
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+        for window, handler in self.heard.items():
+            if window is not self.window and window.handler_is_connected(handler):
+                window.disconnect(handler)
+        self.heard = {self.window: 0}
+
+
 class Nothing:
     """Stands for the laptop's side columns and bars, which a phone has not:
     whatever is asked of it is done and answers False."""

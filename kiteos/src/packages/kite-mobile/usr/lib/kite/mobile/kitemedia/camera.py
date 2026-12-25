@@ -21,10 +21,12 @@ import kiteui  # noqa: E402
 from gi.repository import Gdk, Gio, GLib, Gst, Gtk  # noqa: E402
 
 from kiteapps import awake  # noqa: E402
-from kitemobile import glass, metrics  # noqa: E402
+from kitemobile import metrics  # noqa: E402
 
 from . import lens, space, torch, under  # noqa: E402
-from .form import Form, light, round_button  # noqa: E402
+from .form import Form, Sight, light, round_button  # noqa: E402
+from .parts import on_night  # noqa: E402
+from .shade import Line  # noqa: E402
 
 ENCODERS = ("v4l2h264enc",)     # the phone's codec block, where its driver can encode
 SHUTTER = 80
@@ -33,7 +35,7 @@ FLASH_LEAD = 550                # ms the light is on before the photo: the expos
 SIZES = ((2304, 1728), (1920, 1080), (1600, 1200), (1280, 960), (1280, 720), (640, 480))
 PHOTO_PIXELS = 4200000          # the largest picture asked for all the time (2304 x 1728)
 VIDEO_LONG = 1280               # a video's longer side: what the processor encodes without the chip's help
-COVERED_AFTER = 2500            # ms without the focus: another app or Home is in front
+COVERED_AFTER = 2100            # ms (with Sight's own) without the focus: another app or Home is in front
 
 
 def provider():
@@ -109,12 +111,32 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             self.hold = None                    # the phone stays awake for a video, with another app in front too
             self.covered_id = 0
             self.phone = None
+            # while a video goes on behind another app, the shade says so and can stop it
+            self.line = Line("Camera", "kite-camera", on_open=self.present)
             super().__init__(app)
             app_action = Gio.SimpleAction.new("shutter", None)
             app_action.connect("activate", lambda *_: self.press())
             app.add_action(app_action)
-            self.connect("notify::is-active", self._front)
+            self.sight = Sight(self, self._front)
             GLib.idle_add(self._find_lens)
+            GLib.idle_add(lambda: self.screen_changed() and False)
+
+        # what the laptop does before the window is there comes after it: it took half a second of the start
+        @staticmethod
+        def read_screen_turn():
+            return 0
+
+        def _find_last_capture(self):
+            """The last photo or video, looked for off the main loop."""
+            from kitefiles import thumbs
+            from .video import still
+
+            def work():
+                path = cd.newest_capture([cd.special_dir(cd.PHOTO), cd.special_dir(cd.VIDEO)])
+                if path is None:
+                    return None
+                return path, thumbs.load(path, 160) if cd.capture_kind(path) == cd.PHOTO else still(path, 160)
+            kiteui.run_async(work, lambda found: found and self.last_path is None and self._set_last(*found))
 
         def _find_lens(self):
             self.lens = lens.Lens.found()
@@ -164,10 +186,12 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             top.pack_start(self.status, False, False, 0)
             self.settings_button = km.IconButton("emblem-system-symbolic", "Camera settings", self.show_settings, side="end")
             kiteui.add_class(self.settings_button, "kk-over")
-            self.light_button = round_button("kite-torch-symbolic" if self._has("kite-torch-symbolic") else
-                                             "weather-clear-symbolic", "Light: off", self.toggle_light, kind="kk-over")
-            self.light_button.set_no_show_all(True)
-            self.light_button.get_child().show()
+            self.torch_icon = "kite-torch-symbolic" if self._has("kite-torch-symbolic") else "weather-clear-symbolic"
+            self.light_button = round_button(self.torch_icon, "Light: off", self.toggle_light, kind="kk-over")
+            for button in (self.light_button, self.settings_button):
+                button.set_no_show_all(True)
+                button.get_child().show()
+            self.settings_button.show()
             top.pack_end(self.settings_button, False, False, 0)
             top.pack_end(self.light_button, False, False, 0)
             lay(top, fill, start, through=True)
@@ -195,7 +219,7 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             body = self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             body.pack_start(self.stack, True, True, 0)
             self.bar = Gtk.Box()
-            glass.behind(self.bar, glass.Mica(0))
+            on_night(self.bar, None)
             kiteui.add_class(self.bar, "kk-cam-bar")
             body.pack_start(self.bar, False, False, 0)
             self._controls()
@@ -212,8 +236,10 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             return Gtk.IconTheme.get_default().has_icon(icon)
 
         def _controls(self):
-            """[last picture] [timer] (shutter) [switch] [sound]: the shutter in the
-            middle of the screen, the others at equal distances on both sides."""
+            """[last picture] [timer] (shutter) [switch] [light or sound]: five places
+            at equal distances from edge to edge, the shutter in the middle of the
+            screen. They stay where they are, whatever is chosen: the last one has
+            the light for a photo and the microphone for a video."""
             self.thumb = Gtk.Button()
             kiteui.add_class(self.thumb, "kite-camera-thumb", "kk-cam-thumb")
             km.set_name(self.thumb, "Open the last photo")
@@ -222,7 +248,6 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             self.thumb_area.connect("draw", self._draw_thumb)
             self.thumb.add(self.thumb_area)
             self.thumb.connect("clicked", lambda *_: self.open_last())
-            self.thumb.set_no_show_all(True)
             self.timer_button = round_button("kite-camera-timer-symbolic", "Timer: off", self.cycle_timer, kind="kk-round")
             self.timer_label = km.Label("", "kk-cam-seconds", use="hint")
             image = self.timer_button.get_child()
@@ -246,7 +271,7 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             self.switch_slot.add_named(Gtk.Box(), "none")
             self.mic_button = Gtk.ToggleButton()
             self.mic_button.add(kiteui.icon_image("audio-input-microphone-symbolic", 24))
-            kiteui.add_class(self.mic_button, "km-icon", "kk-round")
+            kiteui.add_class(self.mic_button, "km-icon", "kk-round", "kk-cam-sound")     # its symbol says on or off
             self.mic_button.set_active(bool(self.prefs.get("sound")))
             self.mic_button.connect("toggled", self._mic_toggled)
             self.level = Gtk.LevelBar(min_value=0, max_value=1, valign=Gtk.Align.END, halign=Gtk.Align.FILL)
@@ -257,23 +282,26 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             self.mic_box = Gtk.Overlay()
             self.mic_box.add(self.mic_button)
             self.mic_box.add_overlay(self.level)
-            self.mic_box.set_no_show_all(True)
+            self.light_low = round_button(self.torch_icon, "Light: off", self.toggle_light, kind="kk-round")
+            self.last = Gtk.Stack()
+            for name, child in (("sound", self.mic_box), ("light", self.light_low), ("settings", round_button(
+                    "emblem-system-symbolic", "Camera settings", self.show_settings, kind="kk-round"))):
+                child.show_all()
+                self.last.add_named(child, name)
 
-            self.slots = []
+            self.slots, self.gaps = [], []
             for child, size in ((self.thumb, THUMB), (self.timer_button, 48), (self.shutter, SHUTTER), (self.switch_slot, 48),
-                                (self.mic_box, 48)):
+                                (self.last, 48)):
+                if self.slots:
+                    self.gaps.append(Gtk.Box())
+                    self.bar.pack_start(self.gaps[-1], True, True, 0)
                 slot = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
                 slot.set_size_request(size, size)
                 child.set_halign(Gtk.Align.CENTER)
                 child.set_valign(Gtk.Align.CENTER)
                 slot.pack_start(child, True, True, 0)
                 self.slots.append(slot)
-            self.centre = Gtk.Box(spacing=space.MARGIN)     # what goes when there is no camera
-            for slot in self.slots[1:4]:
-                self.centre.pack_start(slot, False, False, 0)
-            self.bar.pack_start(self.slots[0], False, False, 0)
-            self.bar.set_center_widget(self.centre)
-            self.bar.pack_end(self.slots[4], False, False, 0)
+                self.bar.pack_start(slot, False, False, 0)
 
         def _turned(self, _w, area):
             across = area.width > area.height
@@ -286,8 +314,7 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             shutter in the middle of the screen's height."""
             way = Gtk.Orientation
             self.body.set_orientation(way.HORIZONTAL if self._across else way.VERTICAL)
-            for box in (self.bar, self.centre):
-                box.set_orientation(way.VERTICAL if self._across else way.HORIZONTAL)
+            self.bar.set_orientation(way.VERTICAL if self._across else way.HORIZONTAL)
             light(self.bar, self._across, "kk-across")
             self._fit()
             return False
@@ -330,6 +357,8 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             elif not busy and self.hold is not None:
                 self.hold.done()
                 self.hold = None
+            if not busy:
+                self.line.close()
             running = state in (cd.STARTING, cd.LIVE, cd.RECORDING, cd.SAVING)
             light(self.status, running and not busy, "on")
             light(self.status, busy, "recording")
@@ -347,17 +376,20 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             self.shutter_icon.set_pixel_size(metrics.APP)
             km.set_name(self.shutter, words)
             self.shutter.set_sensitive(state == cd.LIVE or (state == cd.RECORDING and bool(self.recording)))
-            self.centre.set_opacity(0.0 if broken else 1.0)         # its room stays: nothing jumps
-            self.centre.set_sensitive(not broken)
+            for slot in self.slots[1:4]:                            # without a camera: their room stays, nothing jumps
+                slot.set_opacity(0.0 if broken else 1.0)
+                slot.set_sensitive(not broken)
             self.mic_button.set_sensitive(not busy)
             self.modes.set_visible(not busy and not self.count_id and state in (cd.STARTING, cd.LIVE, cd.PAUSED))
-            self.switch_button.set_sensitive(not busy)
-            self.mic_box.set_visible(video and not broken)
-            if video:
-                self.mic_button.show_all()
+            self.switch_slot.set_visible_child_name("button")       # with one camera it is grey: the place is not empty
+            self.switch_button.set_sensitive(not busy and len(getattr(getattr(self, "cameras", None), "list", ())) > 1)
             if not self.recording:
                 self.level.hide()
-            self.light_button.set_visible(self.torch is not None and self.facing() == "back" and not broken)
+            has_light = self.torch is not None and self.facing() == "back" and not broken
+            place = "settings" if broken else "sound" if video else "light" if has_light else "settings"
+            self.last.set_visible_child_name(place)
+            self.light_button.set_visible(has_light and video)
+            self.settings_button.set_visible(place != "settings")
             if self.light_on and (not running or self.facing() != "back"):
                 self._light(False)
 
@@ -395,7 +427,6 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
 
         def _update_mic_icon(self):
             on = bool(self.prefs.get("sound"))
-            light(self.mic_button, on, "on")
             self.mic_button.get_child().set_from_icon_name(
                 "audio-input-microphone-symbolic" if on else "microphone-disabled-symbolic", Gtk.IconSize.BUTTON)
             self.mic_button.get_child().set_pixel_size(24)
@@ -433,15 +464,68 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             pass                                # no menu stays open here
 
         def open_last(self):
-            path = self.last_path
-            if not path or not os.path.exists(path):
-                self._show_note("The last photo or video is no longer there")
-                self.thumb.hide()
-                return
             from . import launch
-            launch.open_files([path], self)
+            path = self.last_path
+            if path and os.path.exists(path):
+                launch.open_files([path], self)
+                return
+            if path:
+                self._show_note("The last photo or video is no longer there")
+                self.last_path = self.last_pixbuf = None
+                self._name_thumb()
+                return
+            app = Gio.DesktopAppInfo.new("kite-preview.desktop")
+            if app is not None:
+                launch.start(app, [], self)
+
+        def _set_last(self, path, pixbuf):
+            super()._set_last(path, pixbuf)
+            self._name_thumb()
+
+        def _name_thumb(self):
+            kind = cd.capture_kind(self.last_path) if self.last_path else None
+            km.set_name(self.thumb, "Photos" if kind is None else "Open the last video" if kind == cd.VIDEO else
+                        "Open the last photo")
+            self.thumb_area.queue_draw()
+
+        def _draw_thumb(self, area, cr):
+            """The last photo or video, round as other pictures are; a symbol until there is one."""
+            from kitemobile import glass
+            from .parts import symbol_surface
+            side, pixbuf = area.get_allocated_width(), self.last_pixbuf
+            glass.outline(cr, 0, 0, side, side, metrics.ROUND, metrics.ROUND)
+            cr.clip()
+            cr.set_source_rgba(1, 1, 1, 0.14)
+            cr.paint()
+            if pixbuf is not None:
+                w, h = pixbuf.get_width(), pixbuf.get_height()
+                k = max(side / float(w), side / float(h))
+                cr.save()
+                cr.translate((side - w * k) / 2, (side - h * k) / 2)
+                cr.scale(k, k)
+                Gdk.cairo_set_source_pixbuf(cr, pixbuf, 0, 0)
+                cr.paint()
+                cr.restore()
+            video = self.last_path and cd.capture_kind(self.last_path) == cd.VIDEO
+            if pixbuf is None or video:
+                if video and pixbuf is not None:
+                    cr.set_source_rgba(0, 0, 0, 0.35)
+                    cr.paint()
+                symbol = symbol_surface(area, "media-playback-start-symbolic" if video else "image-x-generic-symbolic",
+                                        metrics.ICON, "kk_on_night")
+                if symbol is not None:
+                    cr.set_source_surface(symbol, (side - metrics.ICON) / 2.0, (side - metrics.ICON) / 2.0)
+                    cr.paint()
+            return False
 
         # -------------------------------------------------------- camera --
+        def _choose_camera(self, ident=None):
+            """The one of last time, else the one at the back."""
+            if not (ident and self.cameras.find(ident)):
+                back = next((c for c in self.cameras.list if c.facing == "back"), None)
+                ident = back.id if back is not None else None
+            super()._choose_camera(ident)
+
         def choice(self):
             if self.cam is None:
                 return None
@@ -451,6 +535,7 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
         def _mode_chosen(self, mode):
             before = self.choice()
             super()._mode_chosen(mode)
+            self._light(self.light_on)          # a light that was chosen: on now for a video, not before a photo
             if self.choice() != before and self.machine.state == cd.LIVE:
                 self._act(self.machine.restart())
 
@@ -486,22 +571,39 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             self.queue_draw_area(0, 0, 1, 1)
             return True
 
-        def _front(self, *_):
+        def _front(self, seen):
             """Another app, Home or the lock is in front: the camera goes off soon.
-            A video goes on until the person or the lock ends it."""
+            A video goes on until the person or the lock ends it: the shade says
+            that it does and has a Stop button, and the screen may go off, which
+            ends it too."""
             if self.covered_id:
                 GLib.source_remove(self.covered_id)
                 self.covered_id = 0
-            if self.is_active():
+            if seen:
+                self.line.close()
+                if self.recording and self.recording.get("start"):
+                    self.awake.hold(self.get_window())
                 self._reason("covered", False)
-            elif not self.phone.frame.sheets:
+            else:
+                if self.recording:
+                    self.awake.release()
+                    self._tell_shade()
                 self.covered_id = GLib.timeout_add(COVERED_AFTER, self._covered)
+
+        def _tell_shade(self):
+            self.line.show("Camera is recording a video", "Tap to go back to it.", quiet=True,
+                           actions=[("stop", "Stop and save", self.stop_recording)])
 
         def _covered(self):
             self.covered_id = 0
             if not self.recording:
                 self._reason("covered", True)
             return False
+
+        def _finished(self, ok=True):
+            super()._finished(ok)
+            if not self.sight.seen:             # stopped from the shade: nobody looks at the camera
+                self._reason("covered", True)
 
         # ---------------------------------------------------------- light --
         def toggle_light(self):
@@ -510,8 +612,9 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
 
         def _light(self, on):
             self.light_on = on
-            light(self.light_button, on, "on")
-            km.set_name(self.light_button, "Light: on" if on else "Light: off")
+            for button in (self.light_button, self.light_low):
+                light(button, on, "on")
+                km.set_name(button, "Light: on" if on else "Light: off")
             if self.torch is not None:
                 self.torch.set(on and self.modes.get_active_id() == cd.VIDEO, 0.5)
 
@@ -637,6 +740,7 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
                 self.torch.set(False)
             if self.lens is not None:
                 self.lens.close()
+            self.line.close()
             if self.covered_id:
                 GLib.source_remove(self.covered_id)
                 self.covered_id = 0

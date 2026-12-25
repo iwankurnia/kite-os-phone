@@ -76,8 +76,15 @@ def window(Base, Sample, fonts):            # noqa: N803 - classes
                         widget.get_parent().remove(widget)
                     box.pack_start(widget, False, False, 0)
             self.page.add(self.style_card, card, words)
-            self.page.on_left = lambda: setattr(self, "page", None)
+            self.page.on_left = self._left
             self.phone.push(self.page)
+
+        def _left(self):
+            """What is used again for the next font is taken out: the page goes with all that is on it."""
+            for widget in (self.state_box, self.install, self.uninstall, self.facts, self.about, self.problem, self.sample):
+                if widget.get_parent() is not None:
+                    widget.get_parent().remove(widget)
+            self.page = None
 
         def show_family(self, item):
             self.files, self.family = [], item.name

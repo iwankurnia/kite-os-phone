@@ -1,0 +1,12 @@
+# the second font has its letters
+run = kite-fonts
+setup = python3 /repo/tests/mobile/data/media.py folders
+settle = 1500
+variants = light
+step = tap Inter
+step = wait 700
+step = key KEY_BACK
+step = wait 300
+step = tap JetBrains Mono
+step = wait 900
+group = tools
