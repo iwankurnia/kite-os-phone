@@ -541,6 +541,69 @@ def before_the_sign_in(vm, r):
     vm.run("rm -f /run/ring.py; runuser -u %s -- rm -f /home/%s/.config/kite/clock.json" % (ACCOUNT, ACCOUNT))
 
 
+def reaches(vm, true, limit=30):
+    """(how it is, after how many seconds) once TRUE(state), or after LIMIT: emulated, a frame may take a second, and
+    the compositor hears and answers between two."""
+    began = time.time()
+    while True:
+        state = motion(vm)
+        took = time.time() - began
+        if state and true(state) or took > limit * SLOW:
+            return state, took
+        time.sleep(1)
+
+
+def last_touches(vm, count=3):
+    """When each finger came by the touch screen's clock, how late the compositor heard of it, and who got it."""
+    return vm.run(SESSION + "kite-wf call kite-mobile/touches | python3 -c \"import json, sys; print(json.dumps(json.load(sys.stdin)['touches'][-%d:]))\"" % count,
+                  30)[1]
+
+
+def three_touches(vm, r, many):
+    """The touches that failed now and then, MANY times each: the search in Start, an app out of the dock, the swipe Home."""
+    def home(state):
+        return state.get("base") == "home" and not state.get("panel") and not state.get("keyboard")
+    count = {"search": 0, "app": 0, "home": 0}
+    for i in range(many):
+        vm.drag(180, 734, 180, 300)
+        if reaches(vm, lambda st: st.get("panel") == "start")[0].get("panel") != "start":
+            r.note("Start did not open, time %d" % i, last_touches(vm))
+        still(vm)
+        vm.touch(180, 619)
+        state, took = reaches(vm, lambda st: st.get("keyboard"))
+        if state.get("keyboard"):
+            count["search"] += 1
+        else:
+            vm.shot("20-search-%d" % i, 1, 4)
+            r.note("No keyboard, time %d" % i, "%s\n%s" % (state, last_touches(vm)))
+        vm.run(SESSION + "kite-shell-action home", 20)
+        reaches(vm, home)
+        still(vm)
+        vm.touch(180, 668)
+        state, took = reaches(vm, lambda st: st.get("base") == "app")
+        if state.get("base") == "app":
+            count["app"] += 1
+        else:
+            vm.shot("20-app-%d" % i, 1, 4)
+            r.note("The app did not open, time %d" % i, "%s\n%s" % (state, last_touches(vm)))
+            vm.run(SESSION + "kite-shell-action close-popups", 20)
+            vm.run(SESSION + "kite-shell-action home", 20)
+            continue
+        still(vm)
+        vm.drag(180, 734, 180, 300)
+        state, took = reaches(vm, home)
+        if home(state):
+            count["home"] += 1
+        else:
+            r.note("The swipe did not lead Home, time %d" % i, "%s\n%s" % (state, last_touches(vm)))
+            vm.run(SESSION + "kite-shell-action home", 20)
+            reaches(vm, home)
+        print("the three touches, %d: %s, the last after %.0f s" % (i + 1, count, took), flush=True)
+    for what, good in count.items():
+        r.check("%s: %d times of %d" % (what, good, many), good == many)
+    r.note("The last touches", last_touches(vm, 12))
+
+
 def second_start(folder, out, r):
     vm = VM(folder, out, "desktop")
     began = time.time()
@@ -625,8 +688,10 @@ def second_start(folder, out, r):
             before.get("base"), before.get("panel"), state.get("base"), state.get("panel"))):
         r.note("What moved", moved[-3000:])
         vm.shot("04-no-start", 1, 4)
-    vm.touch(180, 619, 3 * SLOW)
-    r.check("a tap into its search opens the keyboard", motion(vm).get("keyboard") is True)
+    still(vm)
+    vm.touch(180, 619, 1)
+    state, took = reaches(vm, lambda st: st.get("keyboard"))
+    r.check("a tap into its search opens the keyboard", state.get("keyboard") is True, "after %.0f s; %s" % (took, last_touches(vm)))
     vm.type("cal")
     time.sleep(2 * SLOW)
     vm.shot("04-search", 2, 12)
@@ -635,11 +700,15 @@ def second_start(folder, out, r):
     for name, x, app_id in (("06-phone", 116, "kite-calls"), ("06-messages", 180, "kite-messages")):
         vm.touch(x, 668, 12 * SLOW)                 # out of the dock
         vm.shot(name, 2, 20)
-        state = motion(vm)
+        state = reaches(vm, lambda st: st.get("base") == "app")[0]
         r.check("a tap in the dock opens %s" % name[3:], state.get("base") == "app" and app_id in state.get("app_id", ""),
-                str(state)[:200])
+                "%s; %s" % (str(state)[:200], last_touches(vm)))
         vm.drag(180, 734, 180, 300)
-        r.check("and a swipe up leads Home again", motion(vm).get("base") == "home")
+        state, took = reaches(vm, lambda st: st.get("base") == "home")
+        r.check("and a swipe up leads Home again", state.get("base") == "home", "after %.0f s; %s" % (took, last_touches(vm)))
+        still(vm)
+    if os.environ.get("TOUCHES"):
+        three_touches(vm, r, int(os.environ["TOUCHES"]))
     vm.run("systemd-run --quiet --uid=%s --setenv=XDG_RUNTIME_DIR=/run/user/$(id -u %s) --setenv=WAYLAND_DISPLAY=%s "
            "--setenv=XDG_CURRENT_DESKTOP=KiteOS --setenv=GDK_BACKEND=wayland kite-settings" % (ACCOUNT, ACCOUNT, SOCKET))
     time.sleep(20 * SLOW)
