@@ -13,6 +13,11 @@
   const editable = (e) => e instanceof Element && (e.isContentEditable || e.matches("textarea, input:not([type=button],[type=submit],[type=reset],[type=image],[type=hidden],[type=file],[type=range],[type=color],[type=checkbox],[type=radio])"));
   const words = (e) => (e.isContentEditable ? e.textContent : e.value) || "";
 
+  // --- something of the page is on the screen ---
+  if (top && window.PerformanceObserver) {
+    new PerformanceObserver((_list, me_) => { me_.disconnect(); say("drawn", true); }).observe({ type: "paint", buffered: true });
+  }
+
   // --- text that is typed and not sent ---
   let unsent = false;
   const typed = new Set();

@@ -225,6 +225,8 @@ class Store:
             self.db.executemany("UPDATE open_tabs SET place=?, seen=?, front=? WHERE key=?", small)
             self.db.commit()
             self._saved = now
+            if gone:
+                self.gone()                                 # (a closed tab had its picture and form text here)
         except sqlite3.Error as why:
             self.db.rollback()
             print("kite-browser: the open tabs could not be written down:", why, flush=True)

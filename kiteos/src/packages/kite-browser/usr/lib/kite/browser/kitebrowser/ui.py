@@ -341,7 +341,7 @@ class Browse(Gtk.Overlay):
             self.bar.refresh(tab, self.app.count(tab.private))
             return
         if tab.url or tab.view is not None:
-            if tab.view is None and tab.picture and not tab.trouble:
+            if tab.view is None and not tab.trouble:
                 self._look(tab)
             view = tab.show()
             self._stage(view)
@@ -352,15 +352,22 @@ class Browse(Gtk.Overlay):
         self.refresh()
 
     def _look(self, tab):
-        """A tab that was let go: how it was left stands there at once, until the page is back in its place."""
+        """A tab that was let go: how it was left stands there at once, until the page is back in its place. Without a
+        picture, in dark mode: our own dark ground, until something of the page is drawn. An empty view is white."""
         from . import pages
+        import kitetheme
         picture = pages.picture(tab.picture) if tab.picture else None
         self._look_gone()
-        if picture is None:
+        if picture is None and not kitetheme.is_dark():
             return
         area = self.last_look = Gtk.DrawingArea()
+        area.picture = picture
 
         def draw(_area, cr):
+            if picture is None:
+                found, ground = area.get_style_context().lookup_color("kite_page")
+                Gdk.cairo_set_source_rgba(cr, ground) if found else cr.set_source_rgb(0.11, 0.11, 0.11)
+                return cr.paint()
             scale = area.get_allocated_width() / picture.get_width()
             cr.scale(scale, scale)
             Gdk.cairo_set_source_pixbuf(cr, picture, 0, 0)
@@ -383,6 +390,10 @@ class Browse(Gtk.Overlay):
 
     def _on_there(self, _tab, front):
         if front:
+            self._look_gone()
+
+    def _on_drawn(self, _tab, front):
+        if front and self.last_look is not None and self.last_look.picture is None:
             self._look_gone()
 
     def _stage(self, widget):

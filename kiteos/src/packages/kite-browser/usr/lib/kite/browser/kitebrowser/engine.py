@@ -751,8 +751,8 @@ class Tab:
         elif kind == "chosen" and self.visible:
             good = isinstance(value, list) and len(value) == 6 and all(isinstance(v, (int, float)) and abs(v) < 1e6 for v in value)
             self.on("chosen", value if good else None)
-        elif kind == "there":
-            self.on("there")
+        elif kind in ("there", "drawn"):
+            self.on(kind)
 
     # --- what WebKit says ---------------------------------------------------------------------
     def _load_changed(self, view, event):

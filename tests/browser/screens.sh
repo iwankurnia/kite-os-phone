@@ -30,6 +30,8 @@ engine_test.servers()
 import time
 time.sleep(100000)
 P
+server=$!
+trap 'kill $server 2>/dev/null' EXIT
 for _ in $(seq 100); do curl -s -o /dev/null https://news.test/ && break; sleep 0.2; done
 # one profile with the lists compiled, a history and tabs, copied for every screen
 mkdir -p /tmp/profile && chown kite /tmp/profile

@@ -115,6 +115,11 @@ case $what in
 				| nice -n 19 ionice -c 3 podman build -q --cpu-quota=300000 --memory=2g -t "$IMAGE-browser:$want" -
 		fi
 		mkdir -p "$CACHE/browser-target" "$CACHE/browser-lists"
+		more=()                                  # with the phone's own plug-ins the compositor keeps no picture of each frame
+		for p in "$MINE" "$CACHE/plugins-kite-os-phone"; do
+			compgen -G "$p/*.deb" > /dev/null || continue
+			more+=(-v "$p:/plugins:ro"); echo "tools/local: plug-ins from $p" >&2; break
+		done
 		# The checkout with a layer over it that is thrown away: building writes into it. The rest is what a page's
 		# sandbox (bubblewrap) needs to make namespaces inside a container; no privileges on the laptop come with it.
 		# One screen at a time: two browsers do not fit into the memory. And drawn by the processor (GPU=1 for the chip): the
@@ -123,7 +128,7 @@ case $what in
 			--security-opt seccomp=unconfined --security-opt unmask=ALL -e CARGO_BUILD_JOBS=2 -e KITE_LOCAL=1 \
 			-e WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128 -e KITE_TEST_GPU="${GPU:+1}" -e JOBS=1 \
 			-v "$REPO:/repo:O" -v "$CACHE/browser-target:/repo/kiteos/src/browser/filters/target" \
-			-v "$CACHE/browser-lists:/repo/kiteos/src/packages/kite-browser/usr/share/kite/browser/lists" -v "$out:/out" \
+			-v "$CACHE/browser-lists:/repo/kiteos/src/packages/kite-browser/usr/share/kite/browser/lists" "${more[@]}" -v "$out:/out" \
 			"$IMAGE-browser:$want" bash /repo/tests/browser/all.sh /out "$@"
 		;;
 	unit)
