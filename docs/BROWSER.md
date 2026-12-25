@@ -246,7 +246,7 @@ for the list of tabs. **Left over:** a password in a page's text, such as a mail
 
 ### On the battery
 Nothing runs. The keyring is asked when a sign-in field is tapped or a sign-in has worked (some 15 ms on a laptop), the file read then and written when something changes, and once a day for each password that is used, to
-know the order.
+know the order. From the first use on the browser is about 6 MB larger (the encryption's library, measured on a laptop); who has no passwords never loads it.
 
 ## Words of a page
 A finger that stays on a word marks it; two handles take more or less, the page follows at the edges, and Copy, Paragraph, Search and Share stand in the bar's place (`choose.py`; the page cannot see or
