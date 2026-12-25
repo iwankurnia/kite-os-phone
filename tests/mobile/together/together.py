@@ -152,7 +152,8 @@ def go(r):
     r.check("Back closes Start", r.state()["panel"] == "", r.state()["panel"])
 
     s.drag(180, 736, 180, 300, 160)             # the search field, with the shell's keyboard
-    time.sleep(.9)
+    time.sleep(.5)
+    s.caught_up()                               # in software the tap else waits behind the last frames, and is a long press
     s.tap(180, 619)
     time.sleep(1.2)
     r.shot("search-keyboard")
