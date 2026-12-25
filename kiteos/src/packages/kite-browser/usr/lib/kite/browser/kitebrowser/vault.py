@@ -90,11 +90,14 @@ class Vault:
         names = [n for n in map(key_name, files) if n]
         if files and not names:                 # nothing in them that says which key
             return self._opened(DAMAGED)
-        return self.keys.get(names[0] if names else None, lambda state, ident, key: self._got(files, state, ident, key))
+        names = list(dict.fromkeys(names)) or [None]
+        return self.keys.get(names[0], lambda *answer: self._got(files, names[1:], *answer))
 
-    def _got(self, files, state, ident, key):
+    def _got(self, files, names, state, ident, key):
         if state != OPEN:
             return self._opened(state)
+        if key is None and names:               # the name itself may be what is damaged: the other file's
+            return self.keys.get(names[0], lambda *answer: self._got(files, names[1:], *answer))
         if key is None:                         # the keyring is open and has no such key
             return self._opened(LOST if files else OPEN, {"v": 1, "logins": [], "never": []})
         for n, data in enumerate(files):
@@ -318,6 +321,7 @@ def strong(longest=0):
         return None
     while True:
         text = "-".join("".join(chance.choice(signs) for _ in range(PART)) for _ in range(PARTS))
-        text = text[:longest] if longest and longest < len(text) else text
-        if all(any(c in kind for c in text) for kind in (string.ascii_lowercase, string.ascii_uppercase, string.digits)) and text[-1] != "-":
+        if longest and longest < len(text):
+            text = text[:longest - 1] + chance.choice(signs)            # (never a hyphen at the end)
+        if all(any(c in kind for c in text) for kind in (string.ascii_lowercase, string.ascii_uppercase, string.digits)):
             return text
