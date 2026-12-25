@@ -15,6 +15,16 @@ SEARCH = "https://find.example/?q=%s"
 
 
 class Typed(unittest.TestCase):
+    def test_who_is_behind_it(self):
+        self.assertEqual(address.host_of("blob:https://shop.test/0a-1b"), "shop.test")
+        self.assertEqual(address.shown("blob:https://www.shop.test/0a-1b", "shop.test"), ("www.", "shop.test", ""))
+        self.assertEqual(address.place_of("https://shop.test/x"), "shop.test")
+        self.assertEqual(address.place_of("https://shop.test:443/x"), "shop.test")
+        self.assertEqual(address.place_of("https://shop.test:8443/x"), "shop.test:8443")
+        self.assertEqual(address.place_of("about:blank"), "")
+        self.assertEqual(address.without_login("https://me:secret@shop.test:8443/a?b#c"), "https://shop.test:8443/a?b#c")
+        self.assertEqual(address.without_login("https://shop.test/@me"), "https://shop.test/@me")
+
     def test_sites(self):
         for text, want in {
                 "example.com": "https://example.com", "example.com/a?b#c": "https://example.com/a?b#c",

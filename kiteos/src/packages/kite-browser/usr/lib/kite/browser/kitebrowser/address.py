@@ -57,8 +57,27 @@ def split(url):
 
 
 def host_of(url):
-    parts = split(url or "")
+    """The host behind an address; of a blob: (a page's own making) the site that made it."""
+    parts = split((url or "").removeprefix("blob:"))
     return (parts.hostname or "").lower() if parts else ""
+
+
+def place_of(url):
+    """What an answer such as "may use the camera" is kept for: the host, and its port when that is not the usual
+    one. Another port can be another server."""
+    parts = split((url or "").removeprefix("blob:"))
+    if not parts or not parts.hostname:
+        return ""
+    usual = {"https": 443, "http": 80}.get(parts.scheme)
+    return parts.hostname.lower() + (":%d" % parts.port if parts.port and parts.port != usual else "")
+
+
+def without_login(url):
+    """The address without a name and password in it, as it is written down."""
+    parts = split(url)
+    if not parts or "@" not in parts.netloc:
+        return url
+    return up.urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
 
 
 def is_local(host):
@@ -179,8 +198,10 @@ def shown(url, site=None):
     parts = split(url or "")
     if not parts or not parts.scheme:
         return "", "", url or ""
+    if parts.scheme == "blob" and host_of(url):
+        return shown(url[5:], site)[:2] + ("",)
     if parts.scheme not in ("http", "https"):
-        return "", parts.scheme + ":", up.unquote(url[len(parts.scheme) + 1:])[:200] if parts.scheme != "blob" else ""
+        return "", parts.scheme + ":", safe_text(up.unquote(url[len(parts.scheme) + 1:]))[:200] if parts.scheme != "blob" else ""
     host = parts.hostname or ""
     full = shown_host(host) if ":" not in host else "[%s]" % host
     try:

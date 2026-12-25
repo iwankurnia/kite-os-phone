@@ -113,6 +113,8 @@ class InputMethod(WebKit2.InputMethodContext):
         self.im.set_cursor_location(rect)
 
     def do_notify_surrounding(self, text, _length, cursor, _selection):
+        if self.get_property("input-purpose") == WebKit2.InputPurpose.PASSWORD:
+            text, cursor = "", 0                        # the keyboard has no use for what a password is so far
         self.around = (text or "", cursor)
         self.im.set_surrounding(text or "", -1, cursor)
 

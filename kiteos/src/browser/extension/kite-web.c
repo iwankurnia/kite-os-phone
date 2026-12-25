@@ -67,8 +67,11 @@ static void console_message(WebKitWebPage *page, WebKitConsoleMessage *message, 
     if (!text || !g_str_has_prefix(text, BLOCKED_START) || !(middle = g_strrstr(text, BLOCKED_MIDDLE)))
         return;
     middle += strlen(BLOCKED_MIDDLE);
-    if (self->blocked->len < MOST_AT_ONCE && g_utf8_validate(middle, -1, NULL))
-        g_ptr_array_add(self->blocked, g_strndup(middle, 300));
+    if (self->blocked->len < MOST_AT_ONCE) {
+        /* cut first, then made whole: a cut can go through a letter, and GVariant takes no broken ones */
+        g_autofree char *cut = g_strndup(middle, 300);
+        g_ptr_array_add(self->blocked, g_utf8_make_valid(cut, -1));
+    }
     if (!self->timer)
         self->timer = g_timeout_add(WAIT_MS, tell, self);
 }

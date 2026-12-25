@@ -10,7 +10,7 @@ import gi  # noqa: E402
 
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib  # noqa: E402
-from kitebrowser import filters, store  # noqa: E402
+from kitebrowser import filters, store, webapps  # noqa: E402
 
 s = store.Store(home + "/.local/share/kite-browser")
 now = time.time()
@@ -28,6 +28,8 @@ s.save_tabs([(1, "https://weather.test/", "Weather for the coast", None, None, n
              (2, "https://harbour.test/", "How a town learnt to fly", None, None, now - 600, False, None),
              (3, "https://recipes.test/soup", "Soup after the beach", None, None, now - 300, False, None)])
 s.close()
+webapps.install("Weather", "https://weather.test/", "weather.test")
+webapps.install("Club", "https://news.test/redirect", "news.test")      # leads to another site at once
 f = filters.Filters(home + "/.cache/kite-browser/filters")
 loop = GLib.MainLoop()
 f.start(loop.quit)

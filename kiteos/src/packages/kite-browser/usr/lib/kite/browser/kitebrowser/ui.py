@@ -275,8 +275,9 @@ class Browse(Gtk.Overlay):
         self.status.set_size_request(-1, top)
         self.status.set_visible(not self.full)
         self.foot.set_visible(not self.full)
-        self.bar.set_visible(self.bars and not self.finding and not (self.web_app and self.at_home()))
-        self.strip.set_visible(not self.bars and not self.finding and not self.web_app)
+        home = bool(self.web_app) and self.at_home()
+        self.bar.set_visible(self.bars and not self.finding and not home)
+        self.strip.set_visible(not self.bars and not self.finding and not home)
         self.foot.set_margin_bottom(0)
         add = bottom if not self.window_.kite_phone.keyboard_up else 0
         self.bar.set_margin_bottom(add)
@@ -291,8 +292,13 @@ class Browse(Gtk.Overlay):
             self.fit()
 
     def at_home(self):
-        """In a web app: still on the site it was made from."""
-        return self.tab is not None and engine.site_of(self.tab.url) == engine.site_of(self.web_app["scope"])
+        """In a web app: still on the site it was made from, and as safe as it was then. Anywhere else the window
+        shows where one is, like the browser."""
+        if self.tab is None or self.tab.trouble and self.tab.trouble[0] in ("certificate", "insecure"):
+            return False
+        made = address.split(self.web_app["url"])
+        return engine.site_of(self.tab.url) == engine.site_of(self.web_app["scope"]) and (
+            made.scheme == "http" or not self.tab.url.startswith("http:") and self.tab.secure is not False)
 
     def _mica(self, _widget, cr):
         own = self.stage.get_visible_child() is self.stage.get_child_by_name("own")
@@ -474,8 +480,8 @@ class Browse(Gtk.Overlay):
         if front:
             sheets.other_app(self.window_, tab, scheme, uri)
 
-    def _on_permission(self, tab, front, what, answer):
-        sheets.permission(self.window_, tab, what, answer) if front else answer(False)
+    def _on_permission(self, tab, front, what, answer, asker=None):
+        sheets.permission(self.window_, tab, what, answer, asker) if front else answer(False)
 
     def _on_dialog(self, tab, _front, dialog):
         sheets.dialog(self.window_, tab, dialog)
@@ -543,7 +549,8 @@ class Browse(Gtk.Overlay):
             self._look(tab)
             self._stage(tab.show())
         self._colour(tab)
-        self.window_.set_title(tab.title or site or "Browser")
+        # (the title is what Task view and everybody who may list the windows can read)
+        self.window_.set_title("Private tab" if tab.private else tab.title or site or "Browser")
         ctx = self.get_style_context()
         (ctx.add_class if tab.private else ctx.remove_class)("kb-private")
         quiet = self.can_step_back()
@@ -593,12 +600,14 @@ class Browse(Gtk.Overlay):
             more, action = "Open it all the same", tab.accept_insecure
         else:
             state = km.StateView("failed", "This may not be %s" % host, certificate_words(facts["errors"]) +
-                                 " Somebody could be reading along. Do not enter anything there.",
+                                 (" This site has asked for a good one always, so it is not opened." if facts.get("strict") else
+                                  " Somebody could be reading along. Do not enter anything there."),
                                  icon="security-low-symbolic", button=("Go back", self.leave_trouble))
             more, action = "Open it all the same", lambda: sheets.sure_certificate(self.window_, tab, host)
         state.set_margin_bottom(MARGIN)
         box.pack_start(state, True, True, 0)
-        box.pack_start(km.TextButton(more, action), False, False, 0)
+        if not facts.get("strict"):
+            box.pack_start(km.TextButton(more, action), False, False, 0)
         return box
 
     def leave_trouble(self):
@@ -685,7 +694,7 @@ class Browse(Gtk.Overlay):
                 self.window_.snack("There is no article on this page")
                 return
             from . import pages
-            self.window_.push(pages.Reader(self, tab, markup, self.app.filters.for_page(tab.shields)))
+            self.window_.push(pages.Reader(self, tab, markup, self.app.filters.for_page(tab.shields, tab.private)))
         tab.view.evaluate_javascript(reader.script(), -1, engine.WORLD, None, None, found)
 
 

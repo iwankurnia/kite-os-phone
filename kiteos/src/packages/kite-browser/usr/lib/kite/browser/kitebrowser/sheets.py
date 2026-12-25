@@ -22,7 +22,9 @@ TOO_SOON = 0.6
 
 def _host(tab):
     """Who is speaking: the page that is there, not the one that was asked for."""
-    return address.shown_host(address.host_of(tab.there or tab.url)) or "This page"
+    url = tab.there or tab.url
+    host, place = address.host_of(url), address.place_of(url)
+    return address.shown_host(host) + place[len(host):] if host else "This page"
 
 
 def _ask(window, title, text, yes, no, answer, extra=None, danger=False):
@@ -145,7 +147,13 @@ def shields(browse):
         text = "Ads and trackers are let through on this site"
     sheet = km.Sheet(browse.window_, address.shown_host(site) or host, text=text)
     up = km.Switch(tab.shields)
-    up.connect("notify::active", lambda s, _p: (sheet.close(), tab.set_shields(s.get_active())))
+
+    def switched(control, _spec):
+        sheet.close()
+        if tab.site == site:                    # the page can go elsewhere under the open sheet: this was said of SITE
+            tab.set_shields(control.get_active())
+    up.connect("notify::active", switched)
+    place = address.place_of(tab.there or tab.url)
     connection = {True: ("channel-secure-symbolic", "The connection is secure", "Nobody in between can read or change what you see"),
                   False: ("channel-insecure-symbolic", "The connection is not secure", "Others on this network could read or change this page"),
                   None: ("network-wired-symbolic", "On your own network", None)}[tab.secure]
@@ -161,10 +169,10 @@ def shields(browse):
         rows = [km.Row("Forget this site when I close it", "Cookies, sign-in and everything it has stored", icon="edit-clear-symbolic", control=forget)]
         for what, words, icon in (("camera", "Camera", "camera-photo-symbolic"), ("microphone", "Microphone", "audio-input-microphone-symbolic"),
                                   ("place", "Location", "mark-location-symbolic"), ("notifications", "Notifications", "preferences-system-notifications-symbolic")):
-            known = app.store.site(address.host_of(tab.url), what)
+            known = app.store.site(place, what)
             if known is not None:
                 allowed = km.Switch(known)
-                allowed.connect("notify::active", lambda s, _p, w=what: app.store.set_site(address.host_of(tab.url), w, s.get_active()))
+                allowed.connect("notify::active", lambda s, _p, w=what: app.store.set_site(place, w, s.get_active()))
                 rows.append(km.Row(words, "Allowed" if known else "Not allowed", icon=icon, control=allowed))
         sheet.add(km.Card(*rows))
     sheet.open()
@@ -186,17 +194,18 @@ QUESTIONS = {
     "camera": ("use the camera", "camera-photo-symbolic"), "microphone": ("use the microphone", "audio-input-microphone-symbolic"),
     "camera and microphone": ("use the camera and the microphone", "camera-video-symbolic"), "screen": ("see your screen", "screen-shared-symbolic"),
     "clipboard": ("read what you have copied", "edit-copy-symbolic"),
-    "other site's data": ("use what another site has stored about you", "security-low-symbolic")}
+    "other site's data": ("know you by what it has stored", "security-low-symbolic")}
 
 
-def permission(window, tab, what, answer):
+def permission(window, tab, what, answer, asker=None):
+    """ASKER: when it is not the page itself but a frame of another site in it."""
     words, _icon = QUESTIONS[what]
     always = None
     row = None
     if not tab.private and what not in ("screen", "clipboard", "other site's data"):
         always = km.Switch(what == "notifications")
         row = km.Card(km.Row("Remember for this site", control=always))
-    _ask(window, "%s wants to %s" % (_host(tab), words), None, "Allow", "Don't allow",
+    _ask(window, "%s wants to %s" % (asker or _host(tab), words), "It is a part of the page %s." % _host(tab) if asker else None, "Allow", "Don't allow",
          lambda yes: answer(yes, always is not None and always.get_active()), extra=row)
 
 

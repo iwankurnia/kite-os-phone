@@ -110,6 +110,8 @@ class Engine:
         if self._private is not None and not any(t.private for t in self.tabs):
             self._private = None
             self.private_sites.clear()
+            if self.filters is not None:
+                self.filters.private_done()
 
     def settings(self):
         s = WebKit2.Settings()
@@ -219,7 +221,26 @@ class Engine:
         for tab in list(self.tabs):
             tab.close()
 
+    def is_strict(self, host, private, answer):
+        """ANSWER(True) when HOST has told this phone, on an earlier visit, to accept nothing but a good connection
+        (HSTS). Then a wrong certificate is somebody in between, and there is no "all the same"."""
+        data = (self.private_context() if private else self.context).get_website_data_manager()
+
+        def fetched(data, result):
+            try:
+                answer(any((d.get_name() or "").rstrip(".") == host for d in data.fetch_finish(result)))
+            except GLib.Error:
+                answer(False)
+        data.fetch(WebKit2.WebsiteDataTypes.HSTS_CACHE, None, fetched)
+
     # --- forgetting ------------------------------------------------------------------
+    def forget_icons(self):
+        """The icons' database has the address of every page beside its icon: a second history. They come back
+        with the next visits."""
+        database = self.context.get_favicon_database()
+        if database is not None:
+            database.clear()
+
     def forget_site(self, site, done=None):
         """Everything SITE has stored on the phone, sub-domains included."""
         done = self._all_awake(done)
@@ -243,6 +264,7 @@ class Engine:
             except GLib.Error:
                 pass
             self.data.fetch(kinds, None, fetched)
+        self.forget_icons()
         self.data.get_cookie_manager().get_all_cookies(None, cookies)
         self.store.forget_site(site)
 
@@ -380,7 +402,7 @@ class Tab:
                 ("run-color-chooser", lambda _v, r: self.on("colour", r)), ("context-menu", self._context_menu),
                 ("enter-fullscreen", lambda _v: self.on("fullscreen", True) and False),
                 ("leave-fullscreen", lambda _v: self.on("fullscreen", False) and False),
-                ("show-notification", lambda _v, n: self.on("notification", n)), ("print", lambda *_: True),
+                ("insecure-content-detected", self._mixed), ("show-notification", lambda _v, n: self.on("notification", n)), ("print", lambda *_: True),
                 ("close", lambda _v: self.on("close"))):
             v.connect(signal, handler)
         v.connect("notify::title", self._titled)
@@ -575,7 +597,7 @@ class Tab:
         if self.content is None or self.engine.filters is None:
             return
         self.shields = self.shields_for(url)
-        wanted = self.engine.filters.for_page(self.shields)
+        wanted = self.engine.filters.for_page(self.shields, self.private)
         if [id(f) for f in wanted] != getattr(self.content, "kite_filters", None):
             self.content.remove_all_filters()
             for one in wanted:
@@ -642,14 +664,15 @@ class Tab:
             self.blocked, self.blocked_count, self.dialogs, self.saved, self.told, self.refused = [], 0, 0, 0, 0, 0
             self.typing_in.clear()
             known, _certificate, errors = view.get_tls_info()
-            self.secure = bool(known) and not errors if uri.startswith("https:") else address.is_local(address.host_of(uri)) and None
+            if not uri.startswith("blob:"):     # (made by the page before: as secure as that was)
+                self.secure = bool(known) and not errors if uri.startswith("https:") else address.is_local(address.host_of(uri)) and None
             view.set_zoom_level(self._zoom())
             self._apply_filters(uri)
             if self.left:                       # to its place while it still loads, not after
                 left, self.left = self.left, None
                 view.evaluate_javascript("kite.restore(%s)" % json.dumps(json.dumps(left)), -1, WORLD, None, None, None)
             if not self.private and self.engine.store and uri.startswith(("http://", "https://")):
-                self.engine.store.visited(uri, "")
+                self.engine.store.visited(address.without_login(uri), "")
             self.on("bars", True)
             self.on("committed")
         elif event == WebKit2.LoadEvent.FINISHED:
@@ -666,7 +689,7 @@ class Tab:
                 and address.split(uri) and address.split(uri)[:2] == address.split(self.there)[:2]:
             self.url = self.typed = self.there = uri
             if not self.private and self.engine.store and self._may_tell():
-                self.engine.store.visited(uri, self.title)
+                self.engine.store.visited(address.without_login(uri), self.title)
             self.on("changed")
 
     def _may_tell(self):
@@ -677,7 +700,12 @@ class Tab:
     def _titled(self, view, _spec):
         self.title = address.safe_text(view.get_title() or "")[:300]
         if self.title and not self.private and self.engine.store and self._may_tell():
-            self.engine.store.titled(self.there, self.title)
+            self.engine.store.titled(address.without_login(self.there), self.title)
+        self.on("changed")
+
+    def _mixed(self, *_):
+        """Something on this https page came without encryption."""
+        self.secure = False
         self.on("changed")
 
     def _progressed(self, view, _spec):
@@ -712,8 +740,15 @@ class Tab:
         self.loading = False
         self.url = uri
         kind = "insecure" if self.asked_http == address.host_of(uri) else "certificate"
-        self.trouble = (kind, {"uri": uri, "certificate": certificate, "errors": errors})
+        facts = {"uri": uri, "certificate": certificate, "errors": errors}
+        self.trouble = trouble = (kind, facts)
         self.on("changed")
+
+        def strict(yes):
+            if yes and self.trouble is trouble:
+                self.trouble = ("certificate", dict(facts, strict=True))
+                self.on("changed")
+        self.engine.is_strict(address.host_of(uri), self.private, strict)
         return True
 
     asked_http = guessed = None
@@ -724,7 +759,7 @@ class Tab:
         host the question named; when something else stands there by now, the answer counts for nothing."""
         kind, facts = self.trouble or (None, {"uri": ""})
         host = address.host_of(facts["uri"])
-        if kind not in ("certificate", "insecure") or not host or asked not in (None, host):
+        if kind not in ("certificate", "insecure") or not host or asked not in (None, host) or facts.get("strict"):
             return
         if kind == "certificate":
             context = self.engine.private_context() if self.private else self.engine.context
@@ -732,7 +767,8 @@ class Tab:
             url = facts["uri"]
         else:
             if self.engine.filters is not None:
-                self.engine.filters.allow_http(host, lambda: (self._apply_filters("http://" + host), self.go("http" + facts["uri"][5:])))
+                self.engine.filters.allow_http(host, lambda: (self._apply_filters("http://" + host), self.go("http" + facts["uri"][5:])),
+                                               self.private)
                 return
             url = "http" + facts["uri"][5:]
         self.trouble, self.asked = None, True
@@ -838,7 +874,8 @@ class Tab:
             for kind, name in self.PERMISSIONS:
                 if isinstance(request, kind):
                     what = name
-        if what is None or not self.visible or not (self.there.startswith("https:") or address.is_local(address.host_of(self.there))):
+        if what is None or not self.visible or not (self.there.startswith("https:") or address.is_local(address.host_of(self.there))) \
+                or (self.private and what == "notifications"):      # they would stay in the shade, with the site's name
             request.deny()
             return True
         if what == "devices":                   # names of cameras: given with the camera, not by themselves
@@ -855,8 +892,10 @@ class Tab:
                 allowed = always = False        # the page changed while the question stood there
             if always and not self.private:
                 for part in what.split(" and ") if what.startswith("camera") else [what]:
-                    self.engine.store.set_site(address.host_of(host), part, bool(allowed))
+                    self.engine.store.set_site(address.place_of(host), part, bool(allowed))
             (request.allow if allowed else request.deny)()
+        if what == "other site's data":         # here the one that asks is a frame, not the page
+            return self.on("permission", what, answer, address.shown_host(request.get_requesting_domain() or "")) or True
         self.on("permission", what, answer)
         return True
 
@@ -864,13 +903,19 @@ class Tab:
         if self.private or not self.engine.store:
             return None
         parts = what.split(" and ") if what.startswith("camera") else [what]
-        answers = [self.engine.store.site(address.host_of(self.there), p) for p in parts]
+        answers = [self.engine.store.site(address.place_of(self.there), p) for p in parts]
         return False if False in answers else True if all(answers) else None
 
     def _permission_state(self, _view, query):
         names = {"geolocation": "place", "notifications": "notifications", "camera": "camera", "microphone": "microphone"}
         what = names.get(query.get_name())
-        known = self.answer_for(what) if what else None
+        origin = query.get_security_origin()
+        port = origin.get_port() if origin is not None else 0
+        asks = (origin.get_host() or "") + (":%d" % port if port else "") if origin is not None else ""
+        # A frame of another site is not told what the page around it may do.
+        known = self.answer_for(what) if what and asks == address.place_of(self.there) else None
+        if known is None and self.private and what == "notifications":
+            known = False
         query.finish({True: WebKit2.PermissionState.GRANTED, False: WebKit2.PermissionState.DENIED}.get(
             known, WebKit2.PermissionState.PROMPT))
         return True
@@ -880,6 +925,8 @@ class Tab:
         rest are answered with "no": a page must not be able to hold the browser."""
         self.dialogs += 1
         if not self.visible or self.dialogs > 3 and self.on("enough-dialogs"):
+            if dialog.get_dialog_type() == WebKit2.ScriptDialogType.BEFORE_UNLOAD_CONFIRM:
+                dialog.confirm_set_confirmed(True)      # "no" would mean: nobody may leave this page
             return True
         dialog.ref()
         self.on("dialog", dialog)

@@ -11,7 +11,14 @@ from gi.repository import Gio, GLib, WebKit2  # noqa: E402
 from . import address  # noqa: E402
 
 # Named so in the sheet that offers to open the file: they can do things.
-RISKY = (".desktop", ".sh", ".run", ".deb", ".appimage", ".py", ".jar", ".exe", ".msi", ".bat", ".apk", ".flatpakref")
+RISKY = (".desktop", ".directory", ".service", ".sh", ".bash", ".run", ".bin", ".deb", ".rpm", ".snap", ".appimage", ".py", ".pyz", ".pl", ".rb",
+         ".jar", ".jnlp", ".exe", ".msi", ".bat", ".cmd", ".com", ".scr", ".ps1", ".apk", ".flatpak", ".flatpakref", ".flatpakrepo", ".ovpn", ".xpi")
+# ... whatever it is called: what the file itself is.
+RISKY_TYPES = ("application/x-desktop", "application/x-executable", "application/x-pie-executable", "application/x-sharedlib",
+               "application/x-shellscript", "application/vnd.debian.binary-package", "application/vnd.appimage", "application/x-iso9660-appimage",
+               "application/vnd.flatpak", "application/vnd.flatpak.ref", "application/vnd.flatpak.repo", "application/x-ms-dos-executable",
+               "application/vnd.microsoft.portable-executable", "application/x-java-archive", "application/java-archive", "text/x-python", "text/x-python3",
+               "application/x-perl")
 
 
 def folder():
@@ -37,7 +44,17 @@ class Item:
 
     @property
     def risky(self):
-        return self.name.lower().endswith(RISKY)
+        if self.name.lower().endswith(RISKY):
+            return True
+        if self.state != "done" or not self.path:
+            return False
+        try:
+            info = Gio.File.new_for_path(self.path).query_info("standard::content-type", Gio.FileQueryInfoFlags.NONE, None)
+            with open(self.path, "rb") as f:
+                start = f.read(256)
+        except (GLib.Error, OSError):
+            return True
+        return info.get_content_type() in RISKY_TYPES or start.startswith((b"\x7fELF", b"#!", b"[Desktop Entry]", b"MZ"))
 
     def part(self):
         return self.download.get_estimated_progress() if self.state == "running" else 1.0
@@ -108,16 +125,35 @@ class Downloads:
         item.state = "done"
         try:
             os.chmod(item.path, 0o600 if item.private else 0o644)
-            # Where it came from, as Files and other programs expect it (not for private tabs).
-            if not item.private:
-                Gio.File.new_for_path(item.path).set_attribute_string(
-                    "xattr::xdg.origin.url", "https://%s/" % item.host, Gio.FileQueryInfoFlags.NONE, None)
-        except (OSError, GLib.Error):
+        except OSError:
             pass
+        # WebKit writes the whole address it came from onto the file, private tabs or not, and may do so a moment
+        # after it has told us: so once now and once when it surely has.
+        self._origin(item)
+        GLib.timeout_add(1500, lambda: self._origin(item) and False)
         if self.on_done:
             self.on_done(item)
         if self.on_change:
             self.on_change()
+
+    @staticmethod
+    def _origin(item):
+        """On the file, for Files and other programs: the site it is from, not the address (which can hold a key to
+        it); nothing at all when it is from a private tab."""
+        for name in ("user.xdg.origin.url", "user.xdg.referrer.url"):
+            try:
+                os.removexattr(item.path, name)
+            except OSError:
+                pass
+        try:
+            Gio.File.new_for_path(item.path).set_attribute("metadata::download-uri", Gio.FileAttributeType.INVALID, None, Gio.FileQueryInfoFlags.NONE, None)
+        except (GLib.Error, TypeError):
+            pass                                        # (nothing here keeps such notes)
+        if not item.private and item.host:
+            try:
+                os.setxattr(item.path, "user.xdg.origin.url", ("https://%s/" % item.host).encode())
+            except OSError:
+                pass
 
     def stop(self, item):
         item.download.cancel()

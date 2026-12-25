@@ -50,6 +50,10 @@ def page(host, path, headers):
         if path.startswith("/signin"):
             return "", [("WWW-Authenticate", 'Basic realm="Members"')], 401
         return demo.page(host, path), [], 200
+    if host == "shop.test" and path == "/strict":
+        return PAGE % ("strict", "ok"), [("Strict-Transport-Security", "max-age=9999")], 200
+    if path == "/state":
+        return PAGE % ("state", "<script>navigator.permissions.query({name:'geolocation'}).then(s=>fetch('/report?state='+s.state))</script>"), [], 200
     body = "<h1>%s</h1>" % host
     if host == "news.test":
         body += ("<script src='https://securepubads.g.doubleclick.net/tag/js/gpt.js'></script>"
@@ -103,7 +107,7 @@ def servers():
     names = SITES + ADS + SCREENS
     with open("/etc/hosts", "a", encoding="ascii") as f:
         # plain.test has no encryption at all: its own address, with only port 80
-        f.write("".join("127.0.0.1 %s\n" % n for n in names + ["wrong.test"]) + "127.0.0.2 plain.test\n")
+        f.write("".join("127.0.0.1 %s\n" % n for n in names + ["wrong.test"]) + "127.0.0.2 plain.test\n127.0.0.2 bare.test\n")
     os.makedirs("/tmp/ca", exist_ok=True)
     run = lambda c: subprocess.run(c, shell=True, check=True, cwd="/tmp/ca", stderr=subprocess.DEVNULL)  # noqa: E731
     run("openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -days 3 -subj '/CN=Kite test' "
@@ -333,6 +337,57 @@ def inside():
         spend(1)
         check("and opens when the person agrees", requests("plain.test") and not plain.trouble, plain.trouble, plain.url)
         check("marked as not secure", plain.secure is False, plain.secure)
+    # Which hosts somebody visits without encryption must not stand in the rules on the disk.
+    kept = [n for n in os.listdir(home + "/cache/filters/compiled") if "https-" in n]
+    in_memory = os.path.join(GLib.get_user_runtime_dir(), "kite-browser-rules")
+    until(lambda: not os.listdir(in_memory), 3)
+    check("allowed hosts are nowhere on the disk", len(kept) == 1 and not os.listdir(in_memory), kept, os.listdir(in_memory))
+    bare = new("http://bare.test/", private=True)
+    until(lambda: bare.trouble, 30)
+    bare.accept_insecure()
+    until(lambda: requests("bare.test"))
+    loaded(bare)
+    check("in a private tab, too", requests("bare.test") and not bare.trouble, bare.trouble)
+    again = new("http://bare.test/again")
+    until(lambda: again.trouble, 30)
+    check("which allows it to no other tab", again.trouble and again.trouble[0] == "insecure" and not requests("bare.test", "/again"), again.trouble)
+    again.close()
+    bare.close()
+    check("and is forgotten with the last private tab", rules.https_private is None and not rules.allowed_private)
+
+    # --- a site that wants nothing but a good certificate
+    strict = new("https://shop.test/strict")
+    loaded(strict)
+    said = []
+    e.is_strict("shop.test", False, said.append)
+    until(lambda: said)
+    e.is_strict("news.test", False, said.append)
+    until(lambda: len(said) == 2)
+    check("a site's wish for a good certificate is known", said == [True, False], said)
+    strict.trouble = ("certificate", {"uri": "https://shop.test/", "certificate": None, "errors": 0, "strict": True})
+    strict.accept_insecure("shop.test")         # (with a certificate of None this would raise)
+    check("and there is no way round it", strict.trouble and strict.trouble[0] == "certificate")
+    strict.close()
+
+    # --- who may what
+    show(news)
+    remembered.set_site("news.test", "place", True)
+    js(news, "navigator.permissions.query({name:'geolocation'}).then(s=>fetch('/report?state='+s.state));''")
+    js(news, "let f=document.createElement('iframe');f.allow='geolocation *';f.src='https://other.test/state';document.body.append(f);''")
+    until(lambda: requests("news.test", "/report?state") and requests("other.test", "/report?state"))
+    check("a frame is not told what the page around it may do", [r["path"] for r in requests("news.test", "/report?state")] == ["/report?state=granted"]
+          and [r["path"] for r in requests("other.test", "/report?state")] == ["/report?state=prompt"],
+          requests("news.test", "/report?state"), requests("other.test", "/report?state"))
+    remembered.set_site("news.test", "place", None)
+    hush = new("https://chat.test/quiet", private=True)
+    loaded(hush)
+    events.clear()
+    js(hush, "Notification.requestPermission().then(s=>{document.title='tell '+s});''")
+    until(lambda: hush.title.startswith("tell"), 5)
+    check("a private tab cannot ask to send notifications", not [v for v in events if v[0] == "permission"] and hush.title != "tell granted", hush.title, events[-3:])
+    hush.close()
+    show(news)
+
     typed = new("https://news.test/typed")
     loaded(typed)
     typed.go("https://plain.test/x", guessed=True)
@@ -392,6 +447,30 @@ def inside():
     from kitebrowser import address
     name = address.file_name(downloads[0]) if downloads else ""
     check("a download's name is harmless", bool(name) and "/" not in name and not name.startswith(".") and "\u202e" not in name, downloads, name)
+    from kitebrowser import downloads as dl
+    for private in (False, True):
+        tab = new("https://news.test/from", private=private)
+        loaded(tab)
+        saved = []
+        files = dl.Downloads(on_done=saved.append)
+        e.on_download = files.add
+        js(tab, "location.href='/file?key=secret';''")
+        until(lambda: saved)
+        spend(2.5)
+        path = saved[0].path if saved else ""
+        marks = {n: os.getxattr(path, n).decode() for n in os.listxattr(path)} if path else None
+        check("a file says %s" % ("nothing of where it is from in a private tab" if private else "only which site it is from"),
+              marks == ({} if private else {"user.xdg.origin.url": "https://news.test/"}), marks, path)
+        check("what is a program by its name is known as one", bool(saved) and saved[0].risky)
+        if path:
+            os.rename(path, path + ".pdf")
+            saved[0].path, saved[0].name = path + ".pdf", "bill.pdf"
+            with open(saved[0].path, "wb") as f:
+                f.write(b"#!/bin/sh\necho\n")
+            check("and by what is in it", saved[0].risky)
+            os.unlink(saved[0].path)
+        tab.close()
+    show(news)
     e.on_download = None
 
     # --- the sandbox

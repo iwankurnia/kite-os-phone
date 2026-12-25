@@ -111,7 +111,8 @@
   }
 
   // --- how the tab was left, for when it loads again ---
-  const private_ = (e) => e.type === "password" || /password|cc-|one-time-code/.test(e.autocomplete || "");
+  const private_ = (e) => e.type === "password" || /password|cc-|one-time-code/.test(e.autocomplete || "")
+    || /passw|pwd|\bpin\b|\botp\b|cvc|cvv|card.?n|cardno|iban|secret|one.?time/i.test(`${e.name || ""} ${e.id || ""}`);
   const fields = () => [...document.querySelectorAll("input:not([type=hidden],[type=file],[type=password]), textarea, select")].slice(0, 500);
   globalThis.kite = Object.freeze({
     state() {

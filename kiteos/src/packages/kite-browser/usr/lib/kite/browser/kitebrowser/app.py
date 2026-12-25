@@ -430,8 +430,10 @@ class App(km.Application):
     # --- the system -------------------------------------------------------------------------------------
     def notify(self, tab, notification):
         """A site's notification, under the site's name; it goes when the site takes it back."""
+        if tab.private:                                 # (it is not allowed to ask: this would stay in the shade)
+            return
         note = Gio.Notification.new(address.safe_text(notification.get_title() or "")[:200])
-        note.set_body("%s\n%s" % (address.safe_text(notification.get_body() or "")[:500], address.shown_host(address.host_of(tab.url))))
+        note.set_body("%s\n%s" % (address.safe_text(notification.get_body() or "")[:500], address.shown_host(address.host_of(tab.there))))
         ident = "site-%d" % notification.get_id()
         self.send_notification(ident, note)
         notification.connect("closed", lambda *_: self.withdraw_notification(ident))

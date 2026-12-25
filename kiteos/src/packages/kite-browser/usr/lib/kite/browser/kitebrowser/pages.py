@@ -311,6 +311,7 @@ def clear_sheet(browse, done=None):
         seconds = int(span.get_active_id())
         if history.get_active():
             app.store.forget_history(time.time() - seconds if seconds else 0)
+            app.engine.forget_icons()
         if sites.get_active():
             app.engine.forget_all(seconds)
         sheet.close()

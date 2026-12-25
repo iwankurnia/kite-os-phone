@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import tempfile
 import time
 
 import gi
@@ -78,16 +79,24 @@ class Filters:
         self.settings = settings                        # .get(name, default), .set(name, value)
         os.makedirs(os.path.join(folder, "lists"), mode=0o700, exist_ok=True)
         self.store = WebKit2.UserContentFilterStore.new(os.path.join(folder, "compiled"))
+        self.memory = None                              # a store in memory: rules that name a site somebody visits
         self.main, self.https, self.counts = [], None, {}
+        self.https_private = None                       # the same with what was allowed in private tabs
         self.links = None                               # the script that hides links by their words (links.js)
-        self.allowed = set()
+        self.allowed, self.allowed_private = set(), set()
         self.on_change = lambda: None
         self.building = False
         self.problem = None                             # words for the Shields page
 
     # --- what a tab gets -------------------------------------------------------------
-    def for_page(self, shields=True):
-        return ([self.https] if self.https else []) + (self.main if shields else [])
+    def for_page(self, shields=True, private=False):
+        https = private and self.https_private or self.https
+        return ([https] if https else []) + (self.main if shields else [])
+
+    def private_done(self):
+        """The last private tab is closed: what was allowed there counts no more."""
+        self.https_private = None
+        self.allowed_private.clear()
 
     # --- start --------------------------------------------------------------------------
     def start(self, ready=None):
@@ -239,23 +248,44 @@ class Filters:
                                                 WebKit2.UserScriptInjectionTime.START, "kite", None, None)
 
     # --- https first ---------------------------------------------------------------------------
-    def _https(self, done):
-        mark = "https-" + hashlib.sha256(repr(sorted(self.allowed)).encode()).hexdigest()[:12]
+    def _https(self, done, private=False):
+        """The rule that asks for https. With hosts that were allowed without, it names them: such a one goes into
+        memory (the folder of this sign-in is no disk) and is taken away as soon as WebKit has it."""
+        allowed = self.allowed | (self.allowed_private if private else set())
+        where = self._in_memory() if allowed else self.store
+        mark = "https-" + hashlib.sha256(repr(sorted(allowed)).encode()).hexdigest()[:12]
 
         def saved(store, result):
-            before = self.https
+            before = self.https, self.https_private
             try:
-                self.https = store.save_finish(result)
+                found = store.save_finish(result)
+                if private:
+                    self.https_private = found
+                else:
+                    self.https = found
             except GLib.Error as why:
                 self.problem = why.message
-            if before is not self.https:
+            if allowed:
+                store.remove(mark, None, lambda *_: None)
+            if before != (self.https, self.https_private):
                 self.on_change()
             done()
-        self.store.save(mark, GLib.Bytes.new(json.dumps(https_first(self.allowed)).encode()), None, saved)
+        where.save(mark, GLib.Bytes.new(json.dumps(https_first(allowed)).encode()), None, saved)
 
-    def allow_http(self, host, done):
-        self.allowed.add(host)
-        self._https(done)
+    def _in_memory(self):
+        if self.memory is None:
+            folder = GLib.get_user_runtime_dir()
+            if folder == GLib.get_user_cache_dir() or not os.access(folder, os.W_OK):
+                folder = tempfile.mkdtemp(prefix="kite-browser-")
+            self.memory = WebKit2.UserContentFilterStore.new(os.path.join(folder, "kite-browser-rules"))
+        return self.memory
+
+    def allow_http(self, host, done, private=False):
+        """Until the browser ends; when it was a private tab that asked, until the last of those is closed."""
+        (self.allowed_private if private else self.allowed).add(host)
+        if private or not self.allowed_private:
+            return self._https(done, private)
+        self._https(lambda: self._https(done, True))
 
     # --- new lists --------------------------------------------------------------------------------
     def due(self, now=None):
