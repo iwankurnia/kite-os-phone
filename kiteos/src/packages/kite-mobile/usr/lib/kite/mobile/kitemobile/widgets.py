@@ -72,6 +72,8 @@ class Label(Gtk.Label):
             self.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
             self.set_lines(math.ceil(lines * max(1.0, text_scale())))
         add_class(self, "km-t-" + use, *classes)
+        if "km-section" in classes:             # by these a screen reader finds its way down the page
+            self.get_accessible().set_role(_role("HEADING"))
         self.set_attributes(line_height(use))
         if lines > 1:
             self.connect("notify::label", _keep_together, use)
@@ -797,12 +799,7 @@ class Card(_DesktopCard):
 
 
 class _SectionName(Label):
-    """A Label that Column gives more room above than below, and by which a
-    screen reader finds its way down the page."""
-
-    def __init__(self, *args, **how):
-        super().__init__(*args, **how)
-        self.get_accessible().set_role(_role("HEADING"))
+    """A Label that Column gives more room above than below."""
 
 
 def Section(text):                      # noqa: N802
