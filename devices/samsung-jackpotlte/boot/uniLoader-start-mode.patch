@@ -1,0 +1,204 @@
+uniLoader: tell Linux when S-Boot wants the charging screen
+
+S-Boot's device tree, whose address it passes in x0, was dropped at the first
+instruction. Look into it for "androidboot.mode=charger" and add the answer to
+our own command line: kite.start=charger, normal, or unknown when there is no tree
+that can be read. See main/start-mode.c; tests/boot tries it with trees good and bad.
+
+diff --git a/arch/aarch64/start.S b/arch/aarch64/start.S
+index cc990c8..7333141 100644
+--- a/arch/aarch64/start.S
++++ b/arch/aarch64/start.S
+@@ -23,6 +23,9 @@ _stack_size:
+ .align 4
+ #endif
+ ENTRY(_start)
++	/* Like any arm64 kernel we get the address of a device tree in x0 */
++	mov	x19, x0
++
+ 	/* Set up the base address for the stack */
+ 	adrp    x0, _stack_end      /* Load page of the _stack_end symbol */
+ 	add     x0, x0, #:lo12:_stack_end  /* Add the offset within the page */
+@@ -42,6 +45,11 @@ ENTRY(_start)
+ 	b       1b
+ 2:
+ 
++#ifdef CONFIG_LIBFDT
++	adrp	x1, sboot_dt
++	str	x19, [x1, #:lo12:sboot_dt]
++#endif
++
+ 	/* Enable FPU */
+ 	mrs x0, cpacr_el1
+ 	orr x0, x0, #(3 << 20)
+diff --git a/include/main/start-mode.h b/include/main/start-mode.h
+new file mode 100644
+index 0000000..041c30d
+--- /dev/null
++++ b/include/main/start-mode.h
+@@ -0,0 +1,17 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef START_MODE_H_
++#define START_MODE_H_
++
++/* The device tree S-Boot passed in x0, kept by start.S. 0 when there was none */
++extern void *sboot_dt;
++
++/* "charger", "normal", or "unknown" when FDT does not say */
++const char *start_mode(const void *fdt);
++
++/* Adds "kite.start=MODE" to the command line of the tree Linux gets. 0, or not */
++int start_mode_tell(void *fdt, const char *mode);
++
++/* Both of them, with S-Boot's tree */
++void start_mode_pass_on(void *fdt);
++
++#endif // START_MODE_H_
+diff --git a/main/Makefile b/main/Makefile
+index cfc56cf..878a1e2 100644
+--- a/main/Makefile
++++ b/main/Makefile
+@@ -1,2 +1,2 @@
+ obj-y := boot.o main.o
+-obj-$(CONFIG_LIBFDT) += boot-fdt.o
++obj-$(CONFIG_LIBFDT) += boot-fdt.o start-mode.o
+diff --git a/main/boot.c b/main/boot.c
+index 9fa3010..d5bb074 100644
+--- a/main/boot.c
++++ b/main/boot.c
+@@ -7,12 +7,14 @@
+ #include <lib/debug.h>
+ #include <main/boot.h>
+ #include <main/boot-fdt.h>
++#include <main/start-mode.h>
+ #include <string.h>
+ 
+ void boot_kernel(void* dt, void* kernel, void* ramdisk)
+ {
+ #ifdef CONFIG_LIBFDT
+ 	patch_dtb(&dt);
++	start_mode_pass_on(dt);
+ #endif
+ 
+ 	printk(KERN_INFO, "Booting kernel...\n");
+diff --git a/main/start-mode.c b/main/start-mode.c
+new file mode 100644
+index 0000000..4f3b181
+--- /dev/null
++++ b/main/start-mode.c
+@@ -0,0 +1,115 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Why S-Boot started the phone.
++ *
++ * A charger plugged into a phone that is switched off starts it, and so does
++ * switching off with a charger in. S-Boot then has "androidboot.mode=charger" on
++ * the command line, by which Samsung's kernel knows (sec_bat_is_lpm_check() in
++ * drivers/staging/samsung/sec_batt.c). Linux gets our own device tree and command
++ * line from here, so S-Boot's would be lost: pass that one word on, as
++ * "kite.start=charger".
++ *
++ * Nothing else is passed on: the rest has the phone's serial number in it.
++ *
++ * What cannot be read is "unknown", and KiteOS starts as always. S-Boot's tree is
++ * in memory that nobody has promised us, so everything about it is looked at first.
++ */
++#include <lib/debug.h>
++#include <lib/libfdt/libfdt.h>
++#include <main/start-mode.h>
++
++#define CHARGER		"androidboot.mode=charger"
++#define TREE_MAX	0x200000	/* Linux takes no larger one */
++#define LINE_MAX	2048		/* COMMAND_LINE_SIZE of arm64 */
++
++void *sboot_dt;
++
++static int length(const char *s)
++{
++	int n = 0;
++
++	while (s[n])
++		n++;
++	return n;
++}
++
++/* is WORD, between spaces, in the LEN bytes at LINE? They may end without a 0 */
++static int has_word(const char *line, int len, const char *word)
++{
++	int n = length(word), i, j;
++
++	for (i = 0; i + n <= len; i++) {
++		if (i && line[i - 1] != ' ')
++			continue;
++		for (j = 0; j < n && line[i + j] == word[j]; j++)
++			;
++		if (j == n && (i + n == len || line[i + n] == ' ' || line[i + n] == '\0'))
++			return 1;
++	}
++	return 0;
++}
++
++const char *start_mode(const void *fdt)
++{
++	const char *line;
++	int node, len;
++
++	if (fdt_check_header(fdt) || fdt_totalsize(fdt) > TREE_MAX)
++		return "unknown";
++	node = fdt_path_offset(fdt, "/chosen");
++	if (node < 0)
++		return "unknown";
++	line = fdt_getprop(fdt, node, "bootargs", &len);
++	if (!line || len <= 0)
++		return "unknown";
++	return has_word(line, len, CHARGER) ? "charger" : "normal";
++}
++
++int start_mode_tell(void *fdt, const char *mode)
++{
++	static const char key[] = " kite.start=";
++	static char new[LINE_MAX];
++	const char *line;
++	int node, len, n = 0, i;
++
++	node = fdt_path_offset(fdt, "/chosen");
++	if (node < 0)
++		return node;
++	line = fdt_getprop(fdt, node, "bootargs", &len);
++	if (!line)
++		len = 0;
++	if (len + (int)sizeof(key) + length(mode) + 1 > LINE_MAX)
++		return -FDT_ERR_NOSPACE;
++	while (n < len && line[n]) {
++		new[n] = line[n];
++		n++;
++	}
++	for (i = 0; key[i]; i++)
++		new[n++] = key[i];
++	for (i = 0; mode[i]; i++)
++		new[n++] = mode[i];
++	new[n++] = '\0';
++	return fdt_setprop(fdt, node, "bootargs", new, n);
++}
++
++/*
++ * The first two gigabytes of the Galaxy A8's memory, without the piece at
++ * 0xbda00000 that is not Linux's: a read from nowhere would stop the phone here.
++ */
++static int in_memory(const void *p)
++{
++	unsigned long a = (unsigned long)p;
++
++	return !(a & 7) &&
++	       ((a >= 0x80000000UL && a <= 0xbda00000UL - TREE_MAX) ||
++		(a >= 0xc0000000UL && a <= 0x100000000UL - TREE_MAX));
++}
++
++void start_mode_pass_on(void *fdt)
++{
++	const char *mode = in_memory(sboot_dt) ? start_mode(sboot_dt) : "unknown";
++
++	printk(KERN_INFO, "S-Boot's reason to start: %s\n", mode);
++	if (start_mode_tell(fdt, mode))
++		printk(KERN_ERR, "could not tell Linux about it\n");
++}

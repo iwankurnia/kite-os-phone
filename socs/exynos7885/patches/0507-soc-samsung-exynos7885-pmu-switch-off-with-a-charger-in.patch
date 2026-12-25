@@ -1,0 +1,215 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] soc: samsung: exynos7885-pmu: switch off with a charger in, too
+
+Dropping PS_HOLD does not switch the phone off while a charger feeds it. Samsung
+knows (sec_power_off() in sec_reboot.c): it clears INFORM2 and restarts, and
+S-Boot starts the kernel in its charging mode. Here syscon-poweroff waited for a
+second, said "Unable to poweroff system" and returned. The first process then
+ended, which is a panic, and ten seconds later the phone restarted, with INFORM2
+set to "a restart" since 0506: KiteOS again. It could not be switched off.
+
+- With a charger in, restart into the charging mode without trying PS_HOLD, as
+  Samsung does. Asked when the switch-off begins, while the drivers still answer.
+- When PS_HOLD does not help within that second, for whatever reason, the same.
+  Samsung tries five times; a register that was written stays written.
+- Clear INFORM2 before each switch-off. Samsung's kernel only ever sets it for a
+  restart; if the charger brings the PMIC straight back, S-Boot would have read
+  what 0506 wrote there and taken it for one.
+- Wait until the power key is let go, up to ten seconds, as the PMIC starts again
+  when it is told to go off with the key down.
+- Clear only bit 8 of PS_HOLD_CONTROL, as Samsung does, not write the reset value
+  of other Exynos chips over all of it.
+- Say in the log what S-Boot left in RST_STAT, INFORM2 and INFORM3, and keep INFORM2
+  readable (/sys/module/exynos7885_pmu/parameters/start_inform2): the start-up
+  image looks at it before it believes that it should only show a battery.
+
+
+---
+--- a/drivers/soc/samsung/exynos7885-pmu.c
++++ b/drivers/soc/samsung/exynos7885-pmu.c
+@@ -28,6 +28,10 @@
+  * when it is told to power off on a charger: S-Boot then starts the kernel
+  * in its charging mode (androidboot.mode=charger), and the initramfs shows
+  * the charging screen instead of starting the system.
++ *
++ * Switching off does the same when a charger is in, or when the PMIC does not
++ * let go: with 5 V on the port, dropping PS_HOLD (syscon-poweroff) does not
++ * switch the phone off. See exynos7885_off_first() and _last().
+  */
+ 
+ #include <linux/array_size.h>
+@@ -36,10 +40,16 @@
+ #include <linux/cpufreq.h>
+ #include <linux/cpuhotplug.h>
+ #include <linux/cpumask.h>
++#include <linux/delay.h>
++#include <linux/err.h>
++#include <linux/gpio/consumer.h>
++#include <linux/input-event-codes.h>
+ #include <linux/iopoll.h>
+ #include <linux/ktime.h>
+ #include <linux/moduleparam.h>
+ #include <linux/notifier.h>
++#include <linux/of.h>
++#include <linux/power_supply.h>
+ #include <linux/psci.h>
+ #include <linux/reboot.h>
+ #include <linux/smp.h>
+@@ -68,10 +78,12 @@
+ /* cpd_residency in exynos7885.dtsi */
+ #define EXYNOS7885_CPD_RESIDENCY_US		3000
+ 
++#define EXYNOS7885_RST_STAT			0x404	/* s3c2410_wdt.c: EXYNOS5_RST_STAT_REG_OFFSET */
+ #define EXYNOS7885_INFORM2			0x808
+ #define EXYNOS7885_SEC_POWER_OFF		0x0
+ #define EXYNOS7885_SEC_POWER_RESET		0x12345678
+ #define EXYNOS7885_INFORM3			0x80c
++#define EXYNOS7885_PS_HOLD_CONTROL		0x330c
+ #define EXYNOS7885_SEC_REASON_UNKNOWN		0x12345670
+ #define EXYNOS7885_SEC_REASON_DOWNLOAD		0x12345671
+ #define EXYNOS7885_SEC_REASON_RECOVERY		0x12345674
+@@ -137,6 +149,10 @@
+ module_param(cpd, bool, 0644);
+ MODULE_PARM_DESC(cpd, "Power the A73 and the small A53 cluster down when idle (default off)");
+ 
++static unsigned int start_inform2;
++module_param(start_inform2, uint, 0444);
++MODULE_PARM_DESC(start_inform2, "INFORM2 as S-Boot left it: 0x12345678 after a restart that was meant as one");
++
+ static DEFINE_RAW_SPINLOCK(cpd_lock);
+ static struct cpumask cpd_idle;		/* CPUs in C2; under cpd_lock */
+ static bool cpd_armed[ARRAY_SIZE(exynos7885_cluster_cfg)];
+@@ -306,11 +322,96 @@
+ 	.priority = INT_MIN,
+ };
+ 
++static bool exynos7885_on_charger;	/* when the switch-off began */
++
++/* power_supply_is_system_supplied() says yes, too, when there is no driver */
++static int exynos7885_is_charger(struct power_supply *psy, void *data)
++{
++	union power_supply_propval online = {};
++
++	if (psy->desc->type == POWER_SUPPLY_TYPE_BATTERY)
++		return 0;
++	return !power_supply_get_property(psy, POWER_SUPPLY_PROP_ONLINE, &online) &&
++	       online.intval > 0;
++}
++
++/*
++ * Samsung's sec_power_off() waits until the power key is let go: a PMIC that is
++ * told to switch off while the key asks it to switch on starts again. It waits
++ * for ever; a key that is stuck should not keep the phone on. The line is
++ * gpio-keys', which has it still, so all that is wanted is its descriptor.
++ */
++static int exynos7885_off_prepare(struct sys_off_data *data)
++{
++	struct device_node *keys __free(device_node) =
++		of_find_compatible_node(NULL, NULL, "gpio-keys");
++	struct gpio_desc *key;
++	u32 code;
++	int i;
++
++	if (!keys || exynos7885_on_charger)
++		return NOTIFY_DONE;
++
++	for_each_child_of_node_scoped(keys, np) {
++		if (of_property_read_u32(np, "linux,code", &code) || code != KEY_POWER)
++			continue;
++		key = fwnode_gpiod_get_index(of_fwnode_handle(np), NULL, 0,
++					     (enum gpiod_flags)GPIOD_FLAGS_BIT_NONEXCLUSIVE,
++					     "switch-off");
++		if (IS_ERR(key))
++			break;
++		for (i = 0; i < 100 && gpiod_get_value_cansleep(key) > 0; i++)
++			msleep(100);
++		if (i)
++			pr_info("exynos7885-pmu: the power key was held for %d ms\n", i * 100);
++		break;
++	}
++
++	return NOTIFY_DONE;
++}
++
++/*
++ * To S-Boot, and its charging mode. For the sys-off handlers: interrupts are
++ * off and the other CPUs stopped, as Samsung restarts from sec_power_off().
++ */
++static void exynos7885_restart_to_charge(const char *why)
++{
++	pr_emerg("exynos7885-pmu: %s, restarting into the charging mode\n", why);
++	pmu_raw_writel(EXYNOS7885_SEC_POWER_OFF, EXYNOS7885_INFORM2);
++	do_kernel_restart(NULL);
++}
++
++/*
++ * Before PS_HOLD is dropped. INFORM2 has to be clear in any case: if a charger
++ * brings the PMIC straight back, S-Boot must not take that for a restart. With
++ * one in, Samsung does not even try PS_HOLD.
++ */
++static int exynos7885_off_first(struct sys_off_data *data)
++{
++	pmu_raw_writel(EXYNOS7885_SEC_POWER_OFF, EXYNOS7885_INFORM2);
++	if (exynos7885_on_charger)
++		exynos7885_restart_to_charge("a charger is in");
++
++	return NOTIFY_DONE;
++}
++
++/* after syscon-poweroff has waited for a second */
++static int exynos7885_off_last(struct sys_off_data *data)
++{
++	exynos7885_restart_to_charge("still on");
++
++	return NOTIFY_DONE;
++}
++
+ static int exynos7885_reboot_notify(struct notifier_block *nb,
+ 				    unsigned long action, void *cmd)
+ {
+ 	u32 reason = EXYNOS7885_SEC_REASON_UNKNOWN;
+ 
++	/* the last moment to ask: the devices are shut down next */
++	if (action == SYS_POWER_OFF)
++		exynos7885_on_charger =
++			power_supply_for_each_psy(NULL, exynos7885_is_charger) > 0;
+ 	if (action != SYS_RESTART)
+ 		return NOTIFY_DONE;
+ 
+@@ -354,6 +455,19 @@
+ 	cpufreq_register_notifier(&exynos7885_cpufreq_nb,
+ 				  CPUFREQ_TRANSITION_NOTIFIER);
+ 	register_reboot_notifier(&exynos7885_reboot_nb);
++	if (IS_ERR(register_sys_off_handler(SYS_OFF_MODE_POWER_OFF_PREPARE, SYS_OFF_PRIO_DEFAULT,
++					    exynos7885_off_prepare, NULL)) ||
++	    IS_ERR(register_sys_off_handler(SYS_OFF_MODE_POWER_OFF, SYS_OFF_PRIO_HIGH,
++					    exynos7885_off_first, NULL)) ||
++	    IS_ERR(register_sys_off_handler(SYS_OFF_MODE_POWER_OFF, SYS_OFF_PRIO_LOW,
++					    exynos7885_off_last, NULL)))
++		pr_warn("exynos7885-pmu: switching off with a charger in will not work\n");
++
++	start_inform2 = pmu_raw_readl(EXYNOS7885_INFORM2);
++	pr_info("exynos7885-pmu: from S-Boot: RST_STAT %#x, INFORM2 %#x, INFORM3 %#x, PS_HOLD_CONTROL %#x\n",
++		pmu_raw_readl(EXYNOS7885_RST_STAT), start_inform2,
++		pmu_raw_readl(EXYNOS7885_INFORM3),
++		pmu_raw_readl(EXYNOS7885_PS_HOLD_CONTROL));
+ 	pmu_raw_writel(EXYNOS7885_SEC_POWER_RESET, EXYNOS7885_INFORM2);
+ 	pmu_raw_writel(EXYNOS7885_SEC_REASON_UNKNOWN, EXYNOS7885_INFORM3);
+ }
+--- a/arch/arm64/boot/dts/exynos/exynos7885.dtsi
++++ b/arch/arm64/boot/dts/exynos/exynos7885.dtsi
+@@ -1224,3 +1224,13 @@
+ 
+ #include "exynos7885-pinctrl.dtsi"
+ #include "arm/samsung/exynos-syscon-restart.dtsi"
++
++/*
++ * PS_HOLD is bit 8, and Samsung's kernel clears that one alone (sec_reboot.c,
++ * exynos-reboot.c). The shared file writes the whole register as it is after
++ * a reset of older Exynos chips; here bit 31 is in use, too.
++ */
++&poweroff {
++	mask = <0x100>;
++	value = <0x0>;
++};

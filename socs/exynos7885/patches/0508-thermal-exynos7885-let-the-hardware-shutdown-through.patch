@@ -1,0 +1,200 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] thermal: exynos7885: let the hardware shutdown through, and arm it later when hot
+
+The TMU's trip at 115 C ends at the PMU, which drops PS_HOLD if bit 31 of
+PS_HOLD_CONTROL allows it. Samsung's kernel sets that bit at each start, in the
+table that this kernel runs only when asked to (exynos7885_suspend.pmu_init, off).
+Without it "hardware shutdown on" may have been said of a shutdown that goes
+nowhere, unless S-Boot set the bit; nobody knows. Set it once the TMU is armed.
+
+A phone that starts at 100 C or more, as after a shutdown for that very reason,
+went without the hardware shutdown until its next restart. Try again when it has
+cooled down to 85 C.
+
+And if there is no reading at all with Samsung's settings where S-Boot's gave
+one, go back to S-Boot's: without one nothing is throttled, either.
+
+
+---
+--- a/drivers/thermal/samsung/exynos7885_tmu.c
++++ b/drivers/thermal/samsung/exynos7885_tmu.c
+@@ -10,6 +10,9 @@
+  * Above 115 C the chip cuts its own power, whatever the software does. That is
+  * the only threshold set here: throttling and an orderly shutdown are left to
+  * the thermal framework (polled thermal zones, no interrupts).
++ *
++ * The TMU only raises the alarm; what cuts the power is the PMU, which drops
++ * PS_HOLD when bit 31 of PS_HOLD_CONTROL lets it.
+  */
+ 
+ #include <linux/bitfield.h>
+@@ -19,6 +22,8 @@
+ #include <linux/mod_devicetable.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
++#include <linux/regmap.h>
++#include <linux/soc/samsung/exynos-pmu.h>
+ #include <linux/thermal.h>
+ 
+ #define TMU_REG_TRIMINFO(n)		(0x0 + 4 * (n))
+@@ -56,18 +61,35 @@
+ #define TMU_SENSOR_TYPE			2	/* TEM1455X, thermal_exynos.h */
+ #define TMU_TRIP_TEMP			115
+ #define TMU_TRIP_MARGIN			15
++#define TMU_REARM_TEMP			85
+ #define TMU_MAX_SENSORS			2
++/*
++ * Samsung's kernel sets the bit at each start (pmucal_system_init of
++ * pmucal_system_exynos7885.h) and calls it ENABLE_HW_TRIP where it has names
++ * for them (S5E8890-syspwr.c, the same register of a sister chip).
++ */
++#define PMU_PS_HOLD_CONTROL		0x330c
++#define PMU_ENABLE_HW_TRIP		BIT(31)
++
++struct exynos7885_tmu {
++	void __iomem *base;
++	bool hot;	/* too hot to arm the shutdown, for now */
++};
+ 
+ struct exynos7885_tmu_sensor {
++	struct device *dev;
+ 	void __iomem *base;
+ 	unsigned int id;
+ 	int trim25;
+ 	int trim85;	/* 0: one point only */
+ };
+ 
++static void exynos7885_tmu_arm(struct device *dev);
++
+ static int exynos7885_tmu_get_temp(struct thermal_zone_device *tz, int *temp)
+ {
+ 	struct exynos7885_tmu_sensor *s = thermal_zone_device_priv(tz);
++	struct exynos7885_tmu *tmu = dev_get_drvdata(s->dev);
+ 	int code;
+ 
+ 	code = (readl(s->base + TMU_REG_CURRENT_TEMP1_0) >>
+@@ -80,6 +102,10 @@
+ 		*temp = *temp * (TMU_SECOND_POINT_TRIM - TMU_FIRST_POINT_TRIM) /
+ 			(s->trim85 - s->trim25);
+ 	*temp += TMU_FIRST_POINT_TRIM * 1000;
++
++	/* started hot, as after a shutdown for that reason */
++	if (unlikely(tmu->hot) && *temp < TMU_REARM_TEMP * 1000)
++		exynos7885_tmu_arm(s->dev);
+ 	return 0;
+ }
+ 
+@@ -101,10 +127,13 @@
+  * and stay off. That of level 7 is on as in Samsung's, in case the trip hangs on
+  * it; nobody has asked the GIC for it, so it reaches no CPU.
+  */
+-static void exynos7885_tmu_arm(struct device *dev, void __iomem *base)
++static void exynos7885_tmu_arm(struct device *dev)
+ {
++	struct exynos7885_tmu *tmu = dev_get_drvdata(dev);
++	void __iomem *base = tmu->base;
+ 	struct exynos7885_tmu_sensor s = { .base = base };
+-	u32 con, con1, was, was1, rise, now;
++	u32 con, con1, was, was1, rise, before, now;
++	struct regmap *pmu;
+ 	int code, i;
+ 
+ 	exynos7885_tmu_trim(&s);
+@@ -115,10 +144,12 @@
+ 
+ 	was = readl(base + TMU_REG_CONTROL);
+ 	was1 = readl(base + TMU_REG_CONTROL1);
+-	now = readl(base + TMU_REG_CURRENT_TEMP1_0) & TMU_TEMP_MASK;
+-	if (code <= 0 || code > TMU_TEMP_MASK || now >= code) {
++	before = readl(base + TMU_REG_CURRENT_TEMP1_0) & TMU_TEMP_MASK;
++	/* hot already with S-Boot's settings: later. If only ours say so, never */
++	tmu->hot = code > 0 && code <= TMU_TEMP_MASK && before + TMU_TRIP_MARGIN >= code;
++	if (code <= 0 || code > TMU_TEMP_MASK || before >= code) {
+ 		/* it would switch off at once, and again at each start */
+-		dev_err(dev, "temperature code %u, limit %d: hardware shutdown left %s\n", now, code,
++		dev_err(dev, "temperature code %u, limit %d: hardware shutdown left %s\n", before, code,
+ 			was & TMU_CONTROL_THERM_TRIP_EN ? "on" : "off");
+ 		return;
+ 	}
+@@ -156,8 +187,11 @@
+ 		now = max(now, readl(base + TMU_REG_CURRENT_TEMP1_0) & TMU_TEMP_MASK);
+ 		usleep_range(1000, 1500);
+ 	}
+-	/* one code is about one degree; from 110 C on Linux switches off, too */
+-	if (now >= code - TMU_TRIP_MARGIN) {
++	/*
++	 * One code is about one degree; from 110 C on Linux switches off, too.
++	 * No reading at all is worse than S-Boot's: nothing would be throttled.
++	 */
++	if (now + TMU_TRIP_MARGIN >= code || (!now && before)) {
+ 		dev_err(dev, "temperature code %u with Samsung's settings (%#x %#x), limit %d: hardware shutdown off\n",
+ 			now, con, con1, code);
+ 		writel(con, base + TMU_REG_CONTROL);
+@@ -171,6 +205,11 @@
+ 	writel(readl(base + TMU_REG_INTPEND0), base + TMU_REG_INTPEND0);
+ 	writel(TMU_INTEN_RISE7, base + TMU_REG_INTEN0);
+ 	writel(con | TMU_CONTROL_CORE_EN | TMU_CONTROL_THERM_TRIP_EN, base + TMU_REG_CONTROL);
++	tmu->hot = false;
++
++	pmu = exynos_get_pmu_regmap();
++	if (IS_ERR(pmu) || regmap_set_bits(pmu, PMU_PS_HOLD_CONTROL, PMU_ENABLE_HW_TRIP))
++		dev_err(dev, "the PMU may not let the shutdown through\n");
+ 
+ 	con = readl(base + TMU_REG_CONTROL);
+ 	dev_info(dev, "hardware shutdown %s at %d C (code %d, now %u), control %#x %#x, was %#x %#x\n",
+@@ -185,16 +224,19 @@
+ static int exynos7885_tmu_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+-	void __iomem *base;
++	struct exynos7885_tmu *tmu;
+ 	unsigned int id;
+ 	int registered = 0;
+ 
+-	base = devm_platform_ioremap_resource(pdev, 0);
+-	if (IS_ERR(base))
+-		return PTR_ERR(base);
++	tmu = devm_kzalloc(dev, sizeof(*tmu), GFP_KERNEL);
++	if (!tmu)
++		return -ENOMEM;
++	tmu->base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(tmu->base))
++		return PTR_ERR(tmu->base);
++	platform_set_drvdata(pdev, tmu);
+ 
+-	exynos7885_tmu_arm(dev, base);
+-	platform_set_drvdata(pdev, (__force void *)base);
++	exynos7885_tmu_arm(dev);
+ 
+ 	for (id = 0; id < TMU_MAX_SENSORS; id++) {
+ 		struct exynos7885_tmu_sensor *s;
+@@ -203,7 +245,8 @@
+ 		s = devm_kzalloc(dev, sizeof(*s), GFP_KERNEL);
+ 		if (!s)
+ 			return -ENOMEM;
+-		s->base = base;
++		s->dev = dev;
++		s->base = tmu->base;
+ 		s->id = id;
+ 		exynos7885_tmu_trim(s);
+ 
+@@ -224,7 +267,8 @@
+ /* As Samsung: off in a system sleep, and all of it again afterwards */
+ static int exynos7885_tmu_suspend(struct device *dev)
+ {
+-	void __iomem *base = (__force void __iomem *)dev_get_drvdata(dev);
++	struct exynos7885_tmu *tmu = dev_get_drvdata(dev);
++	void __iomem *base = tmu->base;
+ 
+ 	writel(readl(base + TMU_REG_CONTROL) & ~(TMU_CONTROL_CORE_EN | TMU_CONTROL_THERM_TRIP_EN),
+ 	       base + TMU_REG_CONTROL);
+@@ -233,7 +277,7 @@
+ 
+ static int exynos7885_tmu_resume(struct device *dev)
+ {
+-	exynos7885_tmu_arm(dev, (__force void __iomem *)dev_get_drvdata(dev));
++	exynos7885_tmu_arm(dev);
+ 	return 0;
+ }
+ 
