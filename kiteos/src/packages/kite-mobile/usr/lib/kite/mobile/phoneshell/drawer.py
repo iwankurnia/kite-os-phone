@@ -126,6 +126,7 @@ class Start(Surface):
     # -- what is shown
     def _apps_changed(self):
         self.stale = True
+        self.version += 1
         if self.is_open():
             self.fill()
 
@@ -162,17 +163,15 @@ class Start(Surface):
     def fill(self):
         """What was found for the words, or every app; the apps are only
         built again when they changed (150 of them take a while)."""
-        for child in self.found_box.get_children():
-            child.destroy()
         searching = bool(self.words)
         self.browse.set_visible(not searching)
         self.found_box.set_visible(searching)
         if searching:
-            self.cells = [c for c in self.cells if c.kept]
-            self.column = self.found_box
             self._fill_found()
-            self.found_box.show_all()
             return
+        for _what, box in self.shown_groups:
+            box.destroy()
+        self.shown_groups = []
         recent = self.apps.recents(self.columns)
         if self.stale:
             for child in self.browse.get_children():
@@ -209,10 +208,12 @@ class Start(Surface):
         words = " ".join(entry.get_text().split())
         if words == self.words:
             return
-        self.words = words
+        if not words or not self.words:
+            self.found = {"people": None, "files": None}
+        self.words = words                      # (people and files of the letters before stay until the new ones are known)
         self.kite_phone.back_changed()
         self.asked += 1
-        self.found = {"people": None, "files": None}
+        self.answered = set()
         self.scroller.get_vadjustment().set_value(0)
         self.fill()
         if self._wait:
@@ -228,43 +229,72 @@ class Start(Surface):
             def take(rows):
                 if number == self.asked and self.words:
                     self.found[kind] = rows
+                    self.answered.add(kind)
                     self.fill()
             return take
         kiteui.run_async(lambda: people.search(words, 4), came("people"), lambda _e: came("people")([]))
         kiteui.run_async(lambda: find_files(words, 6), came("files"), lambda _e: came("files")([]))
         return False
 
-    def _fill_found(self):
+    def _groups(self):
+        """[(name, what is in it, what makes it)] for the words."""
         apps = self.apps.search(self.words)[:8]
         settings = self.shell.settings_found(self.words)[:3]
-        if apps:
-            self.heading("Apps")
+        people_, files = self.found["people"], self.found["files"]
+        groups = []
+
+        def apps_grid():
             grid = CellGrid(self.columns)
             for app_id in apps:
                 grid.put(self.cell(app_id))
-            self.put(grid)
-        if self.found["people"]:
-            self.heading("People")
-            self.put(km.Card(*[self._person_row(p) for p in self.found["people"]]))
+            return grid
+
+        def web():
+            words = self.words
+            return km.Card(km.Row("Search the web for “%s”" % words, icon="system-search-symbolic", on_activate=self.search_web))
+
+        def nothing():
+            return km.StateView("empty", "Nothing found", "No app, person, setting or file is called “%s”." % self.words,
+                                icon="system-search-symbolic", button=("Search the web", self.search_web))
+        if apps:
+            groups.append(("Apps", apps, apps_grid))
+        if people_:
+            groups.append(("People", people_, lambda: km.Card(*[self._person_row(p) for p in people_])))
         if settings:
-            self.heading("Settings")
-            self.put(km.Card(*[km.Row(words, icon=icon, on_activate=lambda p=page: self.settings(p))
-                               for page, words, icon in settings]))
-        if self.found["files"]:
-            self.heading("Files")
-            self.put(km.Card(*[km.Row(f["name"], f["where"], icon=f["icon"], lines=1,
-                                      on_activate=lambda p=f["path"]: self.open_file(p)) for f in self.found["files"]]))
-        waiting = self.found["people"] is None or self.found["files"] is None
-        if not apps and not settings and not self.found["people"] and not self.found["files"] and not waiting:
-            state = km.StateView("empty", "Nothing found", "No app, person, setting or file is called “%s”." % self.words,
-                                 icon="system-search-symbolic", button=("Search the web", self.search_web))
-            state.set_margin_top(48)
-            self.put(state)
-        elif not waiting:
-            web = km.Card(km.Row("Search the web for “%s”" % self.words, icon="system-search-symbolic",
-                                 on_activate=self.search_web))
-            web.set_margin_top(16)
-            self.put(web)
+            groups.append(("Settings", settings, lambda: km.Card(*[
+                km.Row(words, icon=icon, on_activate=lambda p=page: self.settings(p)) for page, words, icon in settings])))
+        if files:
+            groups.append(("Files", files, lambda: km.Card(*[
+                km.Row(f["name"], f["where"], icon=f["icon"], lines=1, on_activate=lambda p=f["path"]: self.open_file(p))
+                for f in files])))
+        if len(self.answered) == 2:
+            groups.append(("", self.words, web if groups else nothing))
+        return groups
+
+    def _fill_found(self):
+        """A letter more often changes one group of four, and people and files come later than apps: what is the same stays.
+        (All of it was built three times for each letter.)"""
+        old, self.shown_groups = self.shown_groups, []
+        for place, (name, what, make) in enumerate(self._groups()):
+            what = (name, place == 0, repr(what), self.columns, self.sides, self.version)
+            box = next((b for w, b in old if w == what), None)
+            if box is None:
+                box = self.column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+                box.cells, before, self.cells = [], self.cells, []
+                if name:
+                    self.heading(name)
+                widget = make()
+                self.put(widget)
+                box.cells, self.cells = self.cells, before
+                box.set_margin_top(16 if place else 48 if isinstance(widget, km.StateView) else 0)     # 24 between groups
+                self.found_box.pack_start(box, False, False, 0)
+                box.show_all()
+            self.found_box.reorder_child(box, place)
+            self.shown_groups.append((what, box))
+        for _what, box in old:
+            if all(box is not b for _w, b in self.shown_groups):
+                box.destroy()
+        self.cells = [c for c in self.cells if c.kept] + [c for _w, b in self.shown_groups for c in b.cells]
 
     def _person_row(self, person):
         return km.Row(person["name"], person.get("number") or person.get("mail"), icon=km.Avatar(person["name"], 40),
@@ -275,12 +305,13 @@ class Start(Surface):
         apps = self.apps.search(self.words) if self.words else []
         if apps:
             self.launch(next((c for c in self.cells if c.item == apps[0]), None), apps[0])
-        elif self.found.get("files"):
+        elif "files" in self.answered and self.found["files"]:
             self.open_file(self.found["files"][0]["path"])
         elif self.words:
             self.search_web()
 
     found = {"people": None, "files": None}
+    answered = frozenset()
 
     def launch(self, cell, app_id=None):
         self.shell.launch(app_id or cell.item, cell.on_screen() if cell else None)
@@ -340,6 +371,8 @@ class Start(Surface):
             self.fill()
 
     shown_recent = None
+    shown_groups = ()           # (what is in it, its box) of what was found
+    version = 0                 # of the apps, their names and their pictures
     cells = ()
 
     def back(self):

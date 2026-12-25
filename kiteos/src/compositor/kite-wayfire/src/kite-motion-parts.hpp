@@ -235,6 +235,7 @@ struct typing_t
     double was = -1, is = -1;               // the middle of the cursor, before and since
     double from = 0;                        // the keyboard's part when that was
     double until = 0;
+    double top = 0;             // and where its line was as it said so
 };
 
 struct keyboard_t

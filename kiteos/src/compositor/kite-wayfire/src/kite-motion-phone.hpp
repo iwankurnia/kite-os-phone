@@ -5057,19 +5057,29 @@ class phone_t
     {
         const auto s = screen();
         const where_t still = [] (const rect_t& q) { return q; };
-        if (!typing.fresh)
-        {
-            put_still(f, typing.before, 1, s.whole(), 0, 0, 1, still);
-            return;
-        }
-
         // The field's line, from 32 above its middle down to the keyboard's place, in the picture that was laid out
         // above the keyboard (low: the one that was laid out without).
         constexpr double OVER = 32;
+        if (!typing.fresh)
+        {
+            // Start has not answered yet: the keyboard pushes the line up as it is, it does not come over it.
+            put_still(f, typing.before, 1, s.whole(), 0, 0, 1, still);
+            const double line = typing.was - OVER, pushed = s.h - keyboard.in.value - 2 * OVER;
+            typing.top = line;
+            if (typing.up && (typing.was > 0) && (pushed < line))
+            {
+                typing.top = pushed;
+                put_still(f, typing.before, 4, {0, pushed, s.w, 2 * OVER}, 0, 0, 1,
+                    [&] (const rect_t& r) { return r.moved(0, pushed - line); });
+            }
+
+            return;
+        }
+
         const double low  = std::max(typing.was, typing.is) - OVER, high = std::max(0.0, std::min(typing.was, typing.is) - OVER);
         const double band = std::max(0.0, s.h - keyboard.height - high);
         const double q    = typing.up ? 1 - ramp(keyboard.part(), typing.from, 1) : 1 - ramp(keyboard.part(), 0, std::max(0.01, typing.from));
-        const double top  = high + (low - high) * q; // where the line is now
+        const double top  = high + ((typing.up && (typing.top > 0) ? typing.top : low) - high) * q; // where the line is now
         auto part = [&] (bool above, const rect_t& clip, double alpha, const where_t& where, int use)
         {
             if (above == typing.up)

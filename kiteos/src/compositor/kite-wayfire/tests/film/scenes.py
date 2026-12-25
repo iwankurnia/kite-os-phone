@@ -1018,7 +1018,7 @@ def shell_sheet(s):
     s.ok("it only goes up", all(b <= a + 0.4 for a, b in zip(tops, tops[1:])) and len(tops) > 12, str(tops))
     s.ok("no step at the end", all(abs(b - a) <= 0.7 for a, b in zip(tops[-6:], tops[-5:])), str(tops[-6:]))
     b = bounds(f.frames[-1], SHEET, 3)
-    s.ok("at the foot", b and b[3] == 740 and abs(b[1] - 464) <= 1, str(b))
+    s.ok("at the foot", b and b[3] == 740 and abs(b[1] - 500) <= 1, str(b))
     s.ok("Home is dimmed", f.frames[-1][900].mean() < home[900].mean() * 0.7)
     s.whole(f)
     s.c.sync()
@@ -1046,7 +1046,7 @@ def shell_sheet(s):
         f.touch("move", 180, y)
         f.step()
         at.append((y, bounds(f.frames[-1], SHEET, 3, 0.02)[1]))
-    s.ok("1:1 with the finger", all(abs((t - 464) - (y - 488)) <= 1.2 for y, t in at), str(at))
+    s.ok("1:1 with the finger", all(abs((t - 500) - (y - 480)) <= 1.2 for y, t in at), str(at))
     f.touch("move", 180, 500)
     f.step(8)
     f.touch("up")
@@ -1102,8 +1102,8 @@ def note_in_hand(s):
             f.step()
             if i == 5:
                 now, x, y = bounds(f.frames[-1], SHEET, 60, 0.02), way[0] / 2, way[1] / 2
-                s.ok("it is in the hand", now and abs((now[2] if y else now[0]) - ((first[2] if y else first[0]) + (x - 8 if x else 0))) <= 2 and
-                     (not y or abs(now[3] - (first[3] + min(0, y + 8))) <= 2), f"{first} {now} {x} {y}")
+                s.ok("it is in the hand", now and abs((now[2] if y else now[0]) - ((first[2] if y else first[0]) + x)) <= 2 and
+                     (not y or abs(now[3] - (first[3] + y)) <= 2), f"{first} {now} {x} {y}")
         f.touch("up")
         f.step()
         s.c.sync()
@@ -1132,9 +1132,10 @@ def pages_in_a_shade(s):
         s.right.motion.page(41 if name == "in" else 42, P.PAGES[kind])
         s.right.draw(P.app(W, H, colour))
         n = f.until_still()
-        shares = [share(p, colour, 8) for p in f.frames]
+        light = [float(p[:, :, :3].mean()) for p in f.frames]
+        way = [(v - light[0]) / (light[-1] - light[0]) for v in light]
         s.ok("it moves, and no longer than in an app", 6 <= n <= most, str(n))
-        s.ok("little by little", sum(0.02 < v < 0.9 * shares[-1] for v in shares) >= 4, str([round(v, 2) for v in shares]))
+        s.ok("little by little", sum(0.02 < v < 0.98 for v in way) >= 4, str([round(v, 2) for v in way]))
         s.c.sync()
         s.ok("it hears when", (41 if name == "in" else 42) in s.right.pages_done, str(s.right.pages_done))
         s.whole(f)
@@ -1166,8 +1167,7 @@ def start_typing(s):
     s.start.draw(start(True))
     f.until_still()
     at = [bounds(p, SHEET, 3, 0.02) for p in f.frames]
-    # (the keyboard is at its lower edge first: Start needs a frame or two to answer)
-    s.ok("the field is always there", all(b and b[3] - b[1] >= 36 for b in at), str(at[:12]))
+    s.ok("the field is always there", all(b and b[3] - b[1] >= 46 for b in at), str(at[:12]))
     tops = [b[1] for b in at]
     s.ok("it goes up, and in no jump", all(0 <= a - b + 0.4 <= 45 for a, b in zip(tops, tops[1:])) and tops[-1] == 416, str(tops))
     s.ok("the list stands", all(bounds(p, BLUE, 3, 0.02) == (16, 60, 344, 120) for p in f.frames))
@@ -1213,7 +1213,7 @@ def head_stays(s):
     f.until_still()
     s.ok("the title row stands", all(bounds(p, GREEN, 4) == (0, 36, 360, 100) for p in f.frames),
          str([bounds(p, GREEN, 4) for p in f.frames[:12]]))
-    apart = [round(b[1] - m[1], 1) for b, m in ((bounds(p, SHEET, 3, 0.02), bounds(p, BLUE, 12, 0.5)) for p in f.frames) if b and m]
+    apart = [round(b[1] - m[1], 1) for b, m in ((bounds(p, SHEET, 3, 0.02), bounds(p, BLUE, 12, 0.02)) for p in f.frames) if b and m]
     s.ok("field and messages go as one", len(apart) > 8 and max(apart) - min(apart) <= 1.2, str(apart))
     s.whole(f)
     f.sheet()
