@@ -31,6 +31,14 @@ def start(theme="light"):
     return s
 
 
+def seen(path, x, y, width, height):
+    """Something is written there: light and dark in one place (logical units)."""
+    from PIL import Image
+    with Image.open(path) as picture:
+        low, high = picture.convert("L").crop([v * 3 for v in (x, y, x + width, y + height)]).getextrema()
+    return high - low > 90
+
+
 def keep_log(s, out, name):
     text = s.log_text()
     with open(os.path.join(out, name + ".txt"), "w", encoding="utf-8") as f:
@@ -50,9 +58,11 @@ def lock(out, check):
         time.sleep(4)
         check("the lock screen stands", lock.poll() is None, str(lock.poll()))
         shot("1-front")
+        check("its clock can be seen, nothing lies over it", seen(out + "/lock-1-front.png", 100, 85, 160, 55))
         s.drag(180, 560, 180, 200, 180)
         time.sleep(.8)
         shot("2-pin")
+        check("and the keys for the PIN", seen(out + "/lock-2-pin.png", 60, 290, 240, 60))
         type_pin(s, "000000")
         time.sleep(3.5)                         # PAM takes its two seconds
         shot("3-wrong")

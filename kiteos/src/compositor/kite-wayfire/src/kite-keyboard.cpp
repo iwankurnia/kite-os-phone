@@ -367,6 +367,14 @@ class kite_keyboard_t : public wf::plugin_interface_t
             return;
         }
 
+        if (ev->mode == wf::input_event_processing_mode_t::IGNORE)
+        {
+            // The compositor kept this finger for itself (Home, Back, a card in
+            // Task view). Its way is not told to us either, so it looks still.
+            finger = -1;
+            return;
+        }
+
         finger = -1;
         if (ev->event->time_msec - since > TAP_MS)
         {

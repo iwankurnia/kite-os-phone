@@ -58,7 +58,7 @@ class TaskView(Surface):
         foot = self.foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         foot.set_valign(Gtk.Align.END)
         foot.set_halign(Gtk.Align.CENTER)
-        self.hint = km.Label("Paused apps use no battery. Swipe a card up to close it.", "ms-quiet", lines=2, xalign=0.5)
+        self.hint = km.Label("Paused apps use no battery. Swipe up to close.", "ms-quiet", lines=2, xalign=0.5)
         self.hint.set_justify(Gtk.Justification.CENTER)
         self.all = Gtk.Button()
         self.all.get_style_context().add_class("ms-glassy")

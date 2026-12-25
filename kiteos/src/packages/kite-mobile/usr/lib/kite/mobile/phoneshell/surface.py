@@ -136,6 +136,7 @@ class Surface(Gtk.Window):
         compositor parks it)."""
         if self.motion.available and self.parks:
             self.show()
+            self.set_focus(None)                # GTK gave it to the first field: that waits for a tap
 
     def bring(self):
         if self.motion.available and self.parks:

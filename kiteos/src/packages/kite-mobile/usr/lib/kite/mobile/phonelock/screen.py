@@ -805,6 +805,7 @@ class Screen(Gtk.Overlay):
         except Exception as e:                  # not installed, or its service is away
             phoneshell.log("no calls on the lock screen: %s" % e)
             return
+        self.calls.set_no_show_all(True)        # the window's show_all() would lay its empty ground over the lock for good
         self.add_overlay(self.calls)
         self._call_shown(bool(self.calls.is_shown))
 

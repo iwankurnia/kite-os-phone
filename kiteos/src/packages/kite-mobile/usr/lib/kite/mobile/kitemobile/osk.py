@@ -41,6 +41,7 @@ INTERFACE = """<node><interface name="%s">
 </interface></node>""" % NAME
 TAP_LASTS = 0.6                 # a field may take the focus when the finger comes down; the tap ends when it lifts
 FIELD_GONE_MS = 120             # from field to field the focus is nowhere for a moment
+FIELD_SOON_MS = 250             # asked for before the field has the focus: its keys come with it, not the last field's
 
 
 TELL = bool(os.environ.get("KITE_KEYBOARD_LOG"))        # what it hears, for tests; never what is typed
@@ -76,6 +77,7 @@ class Keyboard:
         self.relay = Relay()
         self.up = False
         self.gone = 0
+        self.soon = 0
         self.entered = 0.0
         self.deaf = False
         self.action = ""
@@ -134,6 +136,9 @@ class Keyboard:
             self.changed("Deaf", deaf)
 
     def put_away(self):
+        if self.soon:
+            GLib.source_remove(self.soon)
+            self.soon = 0
         self.show_or_hide(self.wish.put_away())
 
     def dismissed(self):
@@ -156,7 +161,12 @@ class Keyboard:
             self.action = ""
         self.keys.set_field(purpose, hints, self.action, fresh)
         self.entered = time.monotonic()
-        self.show_or_hide(self.wish.enter(self.entered))
+        up = self.wish.enter(self.entered)
+        if self.soon:
+            GLib.source_remove(self.soon)
+            self.soon = 0
+            up = self.wish.ask(True)
+        self.show_or_hide(up)
 
     def _stay(self):
         if self.gone:
@@ -171,6 +181,18 @@ class Keyboard:
         self.gone = 0
         tell("no field")
         self.show_or_hide(self.wish.leave())
+        return False
+
+    def asked(self):
+        """Show, from a page whose one purpose is typing. Its field may be on the way."""
+        if self.wish.field or self.up:
+            self.show_or_hide(self.wish.ask(True))
+        elif not self.soon:
+            self.soon = GLib.timeout_add(FIELD_SOON_MS, self._without_field)
+
+    def _without_field(self):
+        self.soon = 0
+        self.show_or_hide(self.wish.ask(True))
         return False
 
     def tapped(self, x11=False, when=None, layer=False):
@@ -197,7 +219,7 @@ class Keyboard:
     def serve(self):
         def call(_connection, _sender, _path, _interface, method, parameters, invocation):
             if method == "Show":
-                self.show_or_hide(self.wish.ask(True))
+                self.asked()
             elif method == "Hide":
                 self.put_away()
             elif method == "Toggle":
