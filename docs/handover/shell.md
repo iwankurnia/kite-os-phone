@@ -1,6 +1,6 @@
 # Hand-over: the phone's shell (branch `wip/mobile-shell`, 25 December 2026)
 
-Read `docs/MOBILE-SHELL.md` first (what there is, how it is built, "Proven, and not"), then this page. Main is merged up to 9af9fdd3.
+Read `docs/MOBILE-SHELL.md` first (what there is, how it is built, "Proven, and not"), then this page. Main is merged up to the divided tests (tools/local with two places).
 
 ## State
 The shell, lock screen, sign-in and first start work together with the gestures plug-in, the phone's keyboard, calls and media in the CI's compositor.
@@ -28,6 +28,9 @@ question that takes the PIN. No unit has failed. The one red check of that run i
 - Image 51768489490 (427e428e): see "State". "Shell screens" 51767357441, "Shell and motion" 51767353215, "KiteOS tests" 51767366503 green at d3a149e0.
 - "Phone screens" 51767362407: 0 findings in all pictures; red for the memory of Settings > Troubleshoot, which main has too.
 - The sign-in screen's call: `tools/local run OUT --lock signin`, green on the laptop.
+- **Not run since d3a149e0 / 427e428e:** the sign-in card's margin, the keyboard after a call (`Screen._call_shown`), the merges of main after 427e428e, and `tools/local`'s new
+  `--together` and `pin`. The compositor's plug-ins have not changed on this branch since then. To run: `tools/local plugins`, then `pin`, `run OUT --together`, `screens OUT shell-`,
+  `run OUT --lock`, or `round OUT` for everything.
 - At rest on the image: shell 85 MB, keyboard 47 MB, Wayfire 203 MB (software drawing); the shell is not among the 22 that wake up most.
 - Pictures of an Image run: `gh run download ID -n image-report`, folder `vm`; or `gh run view ID --log | python3 tests/vm/pictures-from-log.py FOLDER`.
 
