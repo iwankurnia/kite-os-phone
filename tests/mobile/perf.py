@@ -4,6 +4,7 @@ server core drawing in software: compare the numbers with each other and over
 time, not with the phone): perf.py OUT"""
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -53,11 +54,73 @@ def starts(session):
     return out
 
 
+# What a gliding list costs, and which part of the compositor makes it dearer.
+SETS = (("without plug-ins", dict(motion=False)), ("phone", {}),
+        ("less kite-damage", dict(without=("kite-damage",))), ("less rest, hang", dict(without=("kite-rest", "kite-hang"))),
+        ("less touch", dict(without=("kite-touch",))),
+        ("less opaque regions", dict(without=("enable_opaque_region_damage_optimizations",))),
+        ("less motion", dict(without=("kite-mobile-motion",))))
+
+
+def messages(text):
+    """From WAYLAND_DEBUG: buffers made, frames sent, and the part of the window sent again with each."""
+    commits = damage = 0
+    areas = []
+    for line in text.splitlines():
+        if ".damage" in line and "->" in line:
+            x, y, w, h = [min(4000, int(v)) for v in re.search(r"\((.*)\)", line).group(1).split(", ")]
+            damage += min(w, 360) * min(h, 740)
+        elif re.search(r"-> wl_surface#\d+\.commit", line):
+            commits += 1
+            if damage:
+                areas.append(damage / (360 * 740.0))
+            damage = 0
+    areas.sort()
+    return {"commits": commits, "buffers_made": len(re.findall(r"-> wl_shm_pool#\d+\.create_buffer", text)),
+            "released": len(re.findall(r"wl_buffer#\d+\.release", text)), "sent": round(areas[len(areas) // 2], 3) if areas else 0}
+
+
+def glide(session, more):
+    app = session.app("kite-mobile-gallery long", more)
+    app.quiet(200)
+    session.caught_up()
+    session.log.flush()
+    begin = os.path.getsize(session.log.name)
+    app.ask("count", kind="Row")
+    used, began = session.used(), time.monotonic()
+    session.drag(180, 600, 180, 260, ms=160)
+    time.sleep(1.5)
+    found = app.ask("counted")
+    found["compositor_ms"], found["for_s"] = session.used() - used, round(time.monotonic() - began, 2)
+    found["went"] = app.ask("scroll")["values"][0]
+    if more:
+        found = messages(session.log_text()[begin:])
+    app.end()
+    return found
+
+
+def glides():
+    out = {}
+    for name, how in SETS:
+        session = Session(env={"KITE_PROBE_TOUCH": ""}, **how)
+        try:
+            session.settings("light", 1.0)
+            glide(session, {})                  # warm
+            out[name] = glide(session, {})
+            out[name].update(glide(session, {"WAYLAND_DEBUG": "client"}))
+        except Exception as e:
+            out[name] = "%s: %s" % (type(e).__name__, e)
+        finally:
+            session.close()
+        print("%-22s %s" % (name, json.dumps(out[name])), flush=True)
+    return out
+
+
 def main():
     out = sys.argv[1]
     make_look(("light", SILK))
     session = Session(env={"KITE_PROBE_TOUCH": ""})
-    found = {}
+    found = {"glide": glides()}
     try:
         session.settings("light", 1.0)
         found["import_ms"] = imports(session)

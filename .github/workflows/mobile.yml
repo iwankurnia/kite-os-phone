@@ -15,7 +15,7 @@ on:
       - '.github/workflows/mobile.yml'
   workflow_dispatch:
     inputs:
-      only: {description: 'Only screens whose names contain (blank: all)', default: ''}
+      only: {description: 'Only screens whose names contain (blank: all), or perf: only the measurements', default: ''}
 concurrency:
   group: mobile-${{ github.ref }}-${{ inputs.only }}     # asked for by name: beside each other
   cancel-in-progress: true
@@ -63,6 +63,7 @@ jobs:
         run: docker run --rm -v "$PWD:/repo:ro" $IMAGE python3 -B -m pytest -q -p no:cacheprovider /repo/tests/mobile
       - name: Pictures
         id: pictures
+        if: ${{ inputs.only != 'perf' }}
         run: PART=${{ matrix.part }} tests/mobile/run.sh out ${{ inputs.only }}
       - name: Touch
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' && startsWith(matrix.part, '1/') }}
@@ -73,7 +74,7 @@ jobs:
         timeout-minutes: 8
         run: tests/mobile/run.sh typing --typing
       - name: Measurements
-        if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' && startsWith(matrix.part, '1/') }}
+        if: ${{ !cancelled() && (inputs.only == 'perf' || steps.pictures.conclusion != 'skipped' && startsWith(matrix.part, '1/')) }}
         run: tests/mobile/run.sh perf --perf
       - uses: actions/upload-artifact@v4
         if: always()
@@ -95,7 +96,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: {pattern: part-*, path: all, merge-multiple: true}
       - run: |
-          cat all/out/report-*.txt > all/out/report.txt
+          mkdir -p all/out; cat all/out/report-*.txt > all/out/report.txt || true
           grep -E '^==|FAIL|screens, ' all/out/report.txt | grep -B1 -E 'FAIL|screens, ' || true
       - uses: actions/upload-artifact@v4
         with: {name: screens, path: all, retention-days: 7}
