@@ -134,9 +134,12 @@ class Sheet:
         """Open it and wait until it is closed; returns `result`."""
         self.open()
         self.loop = GLib.MainLoop()
+        ended = None
         if self.parent is not None:             # its window closed: nobody will answer, and the program could not end
-            self.parent.connect("destroy", lambda *_: self.loop.quit())
+            ended = self.parent.connect("destroy", lambda *_: self.loop.quit())
         self.loop.run()
+        if ended and self.parent.handler_is_connected(ended):
+            self.parent.disconnect(ended)       # it holds the sheet, with what was typed in it
         return self.result
 
     def close(self, result=None):
