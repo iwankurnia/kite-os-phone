@@ -5,6 +5,10 @@
 Paused at midday for a move to another app, then started again with new agents, one for each branch below. What the former ones knew is in
 `docs/handover/<track>.md` on the branches. Work folders on the owner's Linux laptop: `~/Project/Personal/kite-os-phone-wt/<track>`.
 
+**14:45, limit nearly used (resets 17:00).** main: everything green at 4dfa1d73 but the Image run 51747330445, still going then. Pushed since without a test run:
+Files' write-out for FAT and NTFS, the audit of the system apps, Balanced as a phone's usual mode: start `image.yml`, `mobile.yml`, `media.yml` and `kiteos-tests.yml`
+on main by hand. The kit (scrolling), the shell, the browser and the calls audit go on by their agents.
+
 | Branch, last commit | Hand-over | State and next step |
 |---|---|---|
 | merged | `review4.md` | 0507, 0508, uniLoader's patch, the start-up image and `s2mu004-typec.c` read by the main session on 25 December. The charging screen's run in QEMU comes with main's next Image run |
