@@ -83,7 +83,21 @@ def gather():
             "timers": [{k: t[k] for k in TIMER} for t in clock["timers"] if t["deadline"]],
             "snoozed": {k: {"until": v["until"], "round": v.get("round", 0)} for k, v in clock["snoozed"].items()},
             "rung": {k: v for k, v in rung.items() if any(a["id"] == k and a["on"] for a in clock["alarms"])},
-            "calls": {k: settings[k] for k in CALLS}, "ring_mode": settings["ring_mode"], "levels": conf.levels()}
+            "calls": {k: settings[k] for k in CALLS}, "ring_mode": settings["ring_mode"], "levels": conf.levels(),
+            "quiet": bool(read_json(quiet_file(conf)).get("do-not-disturb"))}
+
+
+def quiet_file(conf):
+    return os.path.join(conf.folder(), "notifications.json")
+
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            found = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
 
 
 def keep():
@@ -130,6 +144,7 @@ def fill():
     with open(os.path.join(conf.folder(), "shell.ini"), "w", encoding="utf-8") as f:
         f.write("[kite-shell]\nring_mode = %s\n" % (kept["ring_mode"] if kept["ring_mode"] in conf.MODES else "ring"))
     write(os.path.join(conf.folder(), "sound-levels.json"), kept["levels"])
+    write(quiet_file(conf), {"do-not-disturb": bool(kept.get("quiet"))})
 
 
 # ------------------------------------- after the sign-in: what was written --

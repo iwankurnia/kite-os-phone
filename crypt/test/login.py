@@ -69,6 +69,17 @@ def ask(*lines):
             out += some
 
 
+def at_once():
+    import threading
+    said = []
+    all_ = [threading.Thread(target=lambda i=i: said.append(ask("check", "sam", "%06d" % i)[0])) for i in range(10)]
+    for one in all_:
+        one.start()
+    for one in all_:
+        one.join()
+    return said
+
+
 def restart():
     """The keys go and the waiting home comes, as over a restart"""
     tool("lock")
@@ -116,6 +127,10 @@ note("somebody whose home is not encrypted signs in as before", pamconv.authenti
      not pamconv.authenticate("other", "ann", None, lambda *_a: "602216")[0])
 no_waiting()
 subprocess.run(["sh", "-c", "echo 'sam ALL=(ALL) ALL' > /etc/sudoers.d/sam; chmod 440 /etc/sudoers.d/sam"], check=True)
+for _ in range(7):
+    as_ann = (os.setresuid(1001, 1001, 0), ask("check", "ann", "602215"), os.setresuid(0, 0, 0))[1]
+note("for whom nothing is encrypted nothing is counted", as_ann == ["plain"] and not os.path.exists("/var/lib/kite/tries/ann.root") or
+     open("/var/lib/kite/tries/ann.root").read().startswith("0"), as_ann)
 note("sudo", as_sam(lambda: subprocess.run(["sudo", "-S", "-p", "", "id", "-u"], input=PIN + "\n", capture_output=True, text=True).stdout) == "0\n")
 
 # ------------------------------------------------- questions without PAM --
@@ -125,8 +140,11 @@ note("not for somebody else, with the PIN", (os.setresuid(1001, 1001, 0), ask("r
 no_waiting()
 answers = as_sam(lambda: [ask("check", "sam", "%06d" % i)[0] for i in range(7)])
 note("a program of sam's that guesses past PAM has to wait as well", answers == ["wrong"] * 5 + ["wait"] * 2, answers)
+no_waiting()
+note("ten at once have no more tries than one after the other", sorted(as_sam(at_once))[:6] == ["wait"] * 5 + ["wrong"], "")
 note("also with the right one", as_sam(lambda: ask("check", "sam", PIN)) == ["wait"])
-note("and cannot set that back", isinstance(as_sam(lambda: open("/var/lib/kite/tries/sam.root", "w").write("0 0\n")), str))
+as_sam(lambda: open("/var/lib/kite/tries/sam.root", "w").write("0 0\n"))
+note("and cannot set that back", not open("/var/lib/kite/tries/sam.root").read().startswith("0"))
 no_waiting()
 for junk in (b"", b"\n\n\n", b"check\nsam\n" + b"9" * 5000 + b"\n", b"\0" * 100, b"recover\nsam\n\n\n", b"status\n../../etc\n"):
     with socket.socket(socket.AF_UNIX) as s:

@@ -143,8 +143,15 @@ static int is_encrypted(const char *name)
 
 static int check(pam_handle_t *pam, const char *name, const char *secret, int flags)
 {
-	int rc = strlen(secret) >= SECRET_MAX || strchr(secret, '\n') ? WRONG :
-		 geteuid() == 0 ? ask_tool("auth", name, secret, NULL) : ask_socket(name, secret);
+	int rc = PLAIN;
+
+	if (strlen(secret) >= SECRET_MAX || strchr(secret, '\n'))
+		return PAM_IGNORE;	/* it may be somebody else's; ours are shorter */
+	if (geteuid() == 0)
+		rc = ask_tool("auth", name, secret, NULL);
+	/* also for root's programs in a sandbox, which do not see /home (polkit's) */
+	if (rc == PLAIN)
+		rc = ask_socket(name, secret);
 
 	switch (rc) {
 	case OK:

@@ -98,6 +98,7 @@ int op_change(const char *name, const char *old, const char *new);
 int op_recover(const char *name, const char *typed, const char *new);
 int op_recovery(const char *name, const char *secret, char shown[RECOVERY_LEN + RECOVERY_LEN / 4]);
 int op_saved(const char *name);
+int op_ask(const char *name);
 int op_status(const char *name, int out);
 int op_forget(const char *name);
 int op_boot(void);

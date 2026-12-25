@@ -9,6 +9,7 @@ PathChanged=%h/.config/kite/clock.json
 PathChanged=%h/.config/kite/calls.json
 PathChanged=%h/.config/kite/shell.ini
 PathChanged=%h/.config/kite/sound-levels.json
+PathChanged=%h/.config/kite/notifications.json
 
 [Install]
 WantedBy=default.target

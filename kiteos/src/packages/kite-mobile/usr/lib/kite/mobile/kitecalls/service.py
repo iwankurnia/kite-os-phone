@@ -1171,7 +1171,7 @@ class Phone:
         name = "%s|%s" % (self.modem.run, sms.path)
         if self.shut:                                           # it stays where it is until the owner has signed in
             if sms.state != mm.SMS_RECEIVING and name not in self.heard and time.monotonic() - self.began > 5:
-                self.ringer.text(self.settings, quiet=bool(self.talks))
+                self.ringer.text(self.settings, quiet=do_not_disturb() or bool(self.talks))
             self.heard.add(name)
             return
         if sms.state == mm.SMS_RECEIVING:

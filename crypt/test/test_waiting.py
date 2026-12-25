@@ -73,6 +73,7 @@ def phone(tmp_path, monkeypatch):
     conf.save(dict(conf.DEFAULTS, ringtone="tide", replies=[SECRET], voicemail="+44123"))
     conf.set_level("alarm", 95)
     (pathlib.Path(conf.folder()) / "shell.ini").write_text("[kite-shell]\nring_mode = vibrate\n")
+    (pathlib.Path(conf.folder()) / "notifications.json").write_text('{"do-not-disturb": true}')
     assert waiting.main(["keep"]) == 0
     return p
 
@@ -121,6 +122,7 @@ def test_the_waiting_home_rings(phone):
     settings = conf.load()
     assert settings["ringtone"] == "tide" and settings["ring_mode"] == "vibrate" and settings["alarm_volume"] == 95
     assert settings["replies"] == conf.DEFAULTS["replies"]
+    assert json.loads((pathlib.Path(conf.folder()) / "notifications.json").read_text()) == {"do-not-disturb": True}
 
 
 def test_what_is_kept_is_not_touched_while_waiting(phone):

@@ -16,20 +16,36 @@
 #define SAVED "/var/lib/kite/crypt"
 
 /* One at a time for each person: a sign-in and a change of the PIN must not meet */
-static int hold(const char *name)
+static int hold_as(const char *name, const char *what)
 {
 	char path[640];
 	int fd;
 
 	if (make_folder(at("/run/kite-crypt"), 0755) || make_folder(at(PRIVATE), 0700))
 		return -1;
-	snprintf(path, sizeof(path), "%s/%s.lock", at(PRIVATE), name);
+	snprintf(path, sizeof(path), "%s/%s.%s", at(PRIVATE), name, what);
 	fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
 	if (fd >= 0 && flock(fd, LOCK_EX)) {
 		close(fd);
 		fd = -1;
 	}
 	return fd;
+}
+
+static int hold(const char *name)
+{
+	return hold_as(name, "lock");
+}
+
+/* For whoever counts wrong tries: looking at the count, trying and counting are one
+ * step, or eight programs at once would have eight tries. -1: nothing is encrypted
+ * here, so there is nothing to try. */
+int op_ask(const char *name)
+{
+	uint8_t id[ID_LEN];
+	struct person p;
+
+	return person_find(name, &p) || home_look(&p, id) < HOME_LOCKED ? -1 : hold_as(name, "ask");
 }
 
 /* --------------------------------------------------------- the quick check --

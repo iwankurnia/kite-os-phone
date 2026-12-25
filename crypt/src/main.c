@@ -111,16 +111,17 @@ static int serve(void)
 	} else if (own && !strcmp(line[0], "saved")) {
 		rc = op_saved(name);
 	} else if (own && (!strcmp(line[0], "check") || !strcmp(line[0], "recovery"))) {
-		if (guard(name, "check") == 1) {
+		int one = op_ask(name);
+
+		if (one < 0) {
+			rc = PLAIN;
+		} else if (guard(name, "check") == 1) {
 			rc = WAIT;
 		} else {
-			/* counted before it is tried: whoever hangs up has tried all the same */
-			int counts = guard(name, "failed");
-
 			rc = line[0][0] == 'c' ? op_auth(name, line[2]) : op_recovery(name, line[2], shown);
 			if (rc == OK)
 				guard(name, "right");
-			else if (rc == WRONG && counts)
+			else if (rc == WRONG && guard(name, "failed"))
 				sleep(2);	/* nobody counts here */
 		}
 	}

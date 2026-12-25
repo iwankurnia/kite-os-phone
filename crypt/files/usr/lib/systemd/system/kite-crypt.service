@@ -4,7 +4,7 @@
 [Unit]
 Description=KiteOS: encrypted homes
 RequiresMountsFor=/home /var/lib/kite
-Before=systemd-user-sessions.service systemd-logind.service greetd.service
+Before=systemd-user-sessions.service systemd-logind.service greetd.service kite-setup-cleanup.service
 
 [Service]
 Type=oneshot
