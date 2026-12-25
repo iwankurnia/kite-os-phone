@@ -43,14 +43,15 @@ The media branch has them in Terminal itself. The kit's half is taken out again.
 - `tests/mobile/why.sh GOOD BAD` looks for the commit between two that made a glide dearer (not used yet: the older commits need the older container).
 - The test machine's compositor paints in software: compare counts and the app's own time, never frames a second.
 
-## Open right now
-- Mended, waiting for its run: a row stayed grey while a finger held a scrolled page (the press was in an event box inside the row, the row itself was never told), and the
-  strips of pages that were gone stayed in Python (`_windows` is weak now). Look at "Touch" ("... and looks the same") and at `soak` (KB each) of the newest Phone screens run.
-- `soak`'s KB were red now and then with strips (53 and 80, at most 48 allowed) although no memory grew over 68 openings; with strips a program holds 9 MB less than without.
-
 ## Runs
-On 998e4f93, all but the two points above: KiteOS tests 51743961006, Phone apps 51743960886, Motion 51743960907, Calls and texts 51743960889 green; Phone screens 51743960865
-red in parts 1 (point 1) and 4 (point 2), no finding in 199 screens. The strips themselves have run in all of them.
+All green on f093ad05: Phone screens 51749594835 (199 screens, Touch 92 checks, Typing 52, the limits, `soak`), KiteOS tests 51749594815, Phone apps 51749594804. Motion 51743960907 and
+Calls and texts 51743960889 on 998e4f93, two small corrections earlier.
+
+On the way there: a row stayed grey while a finger held a scrolled page (the press was in an event box inside the row, which was never told), and strips of pages that were gone
+stayed in Python. With strips a program holds 10 MB less than without (86 MB against 97, gallery with 200 rows).
+
+Worth knowing: in the newest runs the flick of the measurement goes 370 px with strips and 1,220 without. The test's finger waits for the compositor, which paints in software; the
+numbers in the guide are from run 51738454794, where both went the same way.
 
 ## Next
 1. The phone: glide through Settings' list with `kite-mobile/frames`, with and without `KITE_STRIPS=0`.
