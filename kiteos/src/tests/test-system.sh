@@ -1648,7 +1648,11 @@ assert [x["name"] for x in r] == ["/dev/mmcblk1p1", "/dev/sda1", "/dev/sdb1", "/
 assert r[3] == {"name": "/dev/sdd", "size": "4G", "fstype": "none", "label": "blank disk"}, r
 assert r[1] == {"name": "/dev/sda1", "size": "58G", "fstype": "none", "label": "-"}, r
 assert [x["name"] for x in ac.external_partitions(j, "", "", ())] == ["/dev/sda1", "/dev/sdb1", "/dev/sdc2", "/dev/sdd"]
-assert ac.external_partitions("not json", "") == []'
+assert ac.external_partitions("not json", "") == []
+# whatever lsblk calls hot-pluggable: the built-in eMMC and its boot areas are never offered, also with the root elsewhere
+j = json.dumps({"blockdevices": [{"name": "/dev/" + n, "size": "4M", "fstype": None, "label": None, "type": t, "pkname": p, "tran": "mmc", "rm": True, "hotplug": True}
+    for n, t, p in (("mmcblk0", "disk", None), ("mmcblk0p1", "part", "/dev/mmcblk0"), ("mmcblk0boot0", "disk", None), ("mmcblk0rpmb", "disk", None), ("mmcblk1", "disk", None))]})
+assert [x["name"] for x in ac.external_partitions(j, "sda", "", {"mmcblk1"})] == ["/dev/mmcblk1"]'
 check "root steps match the kite-storage commands" ac_py '
 KS = "/usr/sbin/kite-storage"
 assert ac.install_steps("gimp", "iwan", True, False) == [[KS, "install", "--app-ext", "--user", "iwan", "gimp"]]

@@ -4,6 +4,8 @@ battery's day, apps that pause. `setup = python3 /repo/tests/mobile/data/phone.p
 
     no-sim, pin, puk, roaming       the SIM card
     offline                         no Wi-Fi
+    saver                           Battery saver is on
+    card                            a memory card that holds no apps yet
     no-sensors                      the sensor service has none
     new-network, fw-off             the firewall's question about a network; the firewall off
 
@@ -129,6 +131,8 @@ def network_manager():
         "Capabilities": V("au", []), "State": V("u", 70 if on else 20), "Connectivity": V("u", 4 if on else 1)}},
         {base: {"GetPermissions": ("", "a{ss}", V("(a{ss})", ({},))),
                 "ActivateConnection": ("ooo", "o", V("(o)", (active,))),
+                "AddAndActivateConnection": (full + "oo", "oo", V("(oo)", (connections["home"], active))),
+                "AddAndActivateConnection2": (full + "ooa{sv}", "ooa{sv}", V("(ooa{sv})", (connections["home"], active, {}))),
                 "DeactivateConnection": ("o", "", OK),
                 "CheckConnectivity": ("", "u", V("(u)", (4,)))}})
     nm.object(root + "/Settings", {base + ".Settings": {
@@ -181,7 +185,7 @@ def bluez():
     adapter = "/org/bluez/hci0"
     bz.object(adapter, {"org.bluez.Adapter1": {
         "Address": V("s", "02:00:00:00:00:20"), "Name": V("s", "kite-phone"), "Alias": V("s", "Alex's phone"),
-        "Powered": V("b", True), "Discovering": V("b", True), "Discoverable": V("b", True), "Pairable": V("b", True)}},
+        "Powered": V("b", True), "Discovering": V("b", True), "Discoverable": V("b", False), "Pairable": V("b", True)}},
         {"org.bluez.Adapter1": {"StartDiscovery": ("", "", OK), "StopDiscovery": ("", "", OK), "RemoveDevice": ("o", "", OK)}})
     for i, (name, icon, paired, connected, battery) in enumerate((
             ("Buds Pro", "audio-headphones", True, True, 70), ("Kitchen speaker", "audio-card", True, False, None),
@@ -345,8 +349,15 @@ def files():
         "checked": NOW - 5400, "count": 4, "security": 1, "packages": [
             {"name": n, "version": "1.2", "security": False} for n in ("Browser", "Text Editor", "libexample", "Maps")],
         "flatpak": {"checked": NOW - 5400, "packages": [{"name": "Drive", "runtime": False}]}}))
-    write("fake/run/power", "balanced\n")
+    write("fake/run/power", "saving\n" if "saver" in WORDS else "balanced\n")
     write("fake/run/power-balanced", "")
+    if "card" in WORDS:
+        def disk(name, kind, parent=None, **more):
+            return dict({"name": "/dev/" + name, "type": kind, "pkname": parent, "size": "59.5G", "fstype": None, "label": None,
+                         "tran": "usb", "rm": True, "hotplug": True}, **more)
+        write("fake/lsblk.json", json.dumps({"blockdevices": [disk("sdy", "disk"), disk("sdy1", "part", "/dev/sdy",
+                                                                                      fstype="vfat")]}))
+        program("lsblk", 'case "$*" in *-J*) cat "$HOME/fake/lsblk.json" ;; esac')
     write("fake/update.conf", "REPO=example/kite-os-phone\n")
     for name, value in (("type", "Battery"), ("capacity", "82"), ("status", "Discharging"), ("present", "1"),
                         ("cycle_count", "214"), ("charge_full", "2730000"), ("charge_full_design", "3000000"),
@@ -387,8 +398,26 @@ def firewall():
          "device": "wlan0", "count": 4, "last": NOW - 720},
         {"seq": 2, "proto": "tcp", "port": 23, "app": None, "source": "198.51.100.9", "device": "rmnet0", "count": 2,
          "last": NOW - 3700}]}))
-    program("nmcli", "printf '%s\\n' '{0}:802-11-wireless:{1}:Home Wi-Fi' '33333333-3333-4333-8333-333333333333:gsm:{1}:Mobile "
-            "data' '{2}:802-11-wireless:{1}:Office'".format(home, NOW, office))
+    known = ((home, "802-11-wireless", "Home Wi-Fi"), ("33333333-3333-4333-8333-333333333333", "gsm", "Mobile data"),
+             (office, "802-11-wireless", "Office"))
+    program("nmcli", "case \"$*\" in\n*UUID,NAME*) printf '%%s\\n' %s ;;\n*--active*) printf '%%s\\n' "
+            "'11111111-1111-4111-8111-111111111111:802-11-wireless:wlan0' '33333333-3333-4333-8333-333333333333:gsm:rmnet0' ;;\n*) printf '%%s\\n' %s ;;\nesac" % (
+        " ".join("'%s:%s'" % (u, n) for u, _t, n in known), " ".join("'%s:%s:%s'" % (u, t, NOW) for u, t, _n in known)))
+
+
+def helpers():
+    """Root's side, for does.py: what would run through pkexec is written down; the firewall's helper really runs, on
+    the made-up settings. And a program that somebody may want to end."""
+    program("pkexec", '''log="$HOME/fake/asked.log"
+echo "pkexec $*" >> "$log"
+case "$1" in
+*/kite-firewall-helper|*/kite-firewall-mobile)
+	KITE_NFT=/bin/true "$@"; status=$?
+	echo "firewall.json $(tr -d '\\n' < "$HOME/fake/firewall.json")" >> "$log"
+	exit $status ;;
+esac''')
+    program("nightjob", '''trap 'echo "nightjob was asked to end" >> "$HOME/fake/asked.log"; kill $!; exit 0' TERM
+sleep 600 & wait''')
 
 
 DEVICE = """%(kind)s #%(number)d
@@ -482,8 +511,9 @@ def catalogue():
         i, name, version, size, i, machine) for i, name, version, size in rows)
     newer = "org.example.Tides\t2.2\tstable\tflathub\tapp/org.example.Tides/%s/stable" % machine
     program("flatpak", "case \"$1\" in\nlist) cat <<'L'\n%s\nL\n;;\nremote-ls) cat <<'L'\n%s\nL\n;;\nremote-info) printf "
-            "'Download: 12.3 MB\\nInstalled: 31.0 MB\\nVersion: 3.4\\nLicense: GPL-3.0-or-later\\n' ;;\ninfo) printf "
-            "'[Context]\\nshared=network;ipc;\\nfilesystems=home;\\ndevices=all;\\n' ;;\nesac" % (listed, newer))
+            "'Download: 12.3 MB\\nInstalled: 31.0 MB\\nVersion: 3.4\\nLicense: GPL-3.0-or-later\\n' ;;\noverride) echo \"flatpak $*\" "
+            ">> \"$HOME/fake/asked.log\" ;;\ninfo) printf "
+            "'[Context]\\nshared=network;ipc;\\nsockets=wayland;pulseaudio;\\nfilesystems=home;\\ndevices=all;\\n' ;;\nesac" % (listed, newer))
     program("apt", "printf 'Listing...\\nkite-example/trixie 2.0-1 all [upgradable from: 1.9-1]\\nlibexample/trixie-security "
             "1.2-3 arm64 [upgradable from: 1.2-2]\\n'")
 
@@ -493,4 +523,5 @@ if __name__ == "__main__":
     firewall()
     sound()
     catalogue()
+    helpers()
     run(lambda: [network_manager(), modem_manager(), bluez(), upower(), sensors(), timedated(), life(), calls()])

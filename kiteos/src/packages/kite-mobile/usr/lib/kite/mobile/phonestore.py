@@ -14,6 +14,7 @@ import os
 import signal
 import subprocess
 import sys
+import traceback
 
 import gi
 
@@ -24,15 +25,22 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
 import phonefit as fit  # noqa: E402
 from phoneparts import Head, body, note, show  # noqa: E402
+from phonesettings import parts  # noqa: E402
 
 TABS = {"discover": "home", "categories": "home", "installed": "installed", "storage": "storage", "updates": "updates"}
 FIRST = 24                      # rows of a long list made at once
 SHOT_HEIGHT = 320
+MOST_PIXELS = 16_000_000
 
 
 def offline():
     """No way to the internet (NetworkManager's word, through GLib)."""
     return not Gio.NetworkMonitor.get_default().get_network_available()
+
+
+def costs():
+    """Does this connection cost money (the same source: at once, no program to run)?"""
+    return Gio.NetworkMonitor.get_default().get_network_metered()
 
 
 # ------------------------------------------------------------------ jobs --
@@ -53,13 +61,21 @@ class Jobs:
     the phone kept awake (org.kiteos.Power1); a paused or closed window changes nothing."""
 
     def __init__(self, data, app, changed):
-        self.data, self.app, self.changed = data, app, changed
+        self.data, self.app, self.tell = data, app, changed
         self.waiting, self.now, self.last = [], None, None
-        self.cookie = 0
-        folder = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "kite")
+        self.cookie = self.turn = 0
+        # without a session's folder GLib names the person's cache: never one others can write to
+        folder = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or GLib.get_user_runtime_dir(), "kite")
         os.makedirs(folder, mode=0o700, exist_ok=True)
         self.log = os.path.join(folder, "app-centre.log")
         self.left = os.path.join(folder, "app-centre.json")
+
+    def changed(self, job):
+        """What the screen makes of it never stops the work."""
+        try:
+            self.tell(job)
+        except Exception:
+            traceback.print_exc()
 
     def find(self, key):
         return next((j for j in ([self.now] if self.now else []) + self.waiting if j.key == key), None)
@@ -87,7 +103,12 @@ class Jobs:
         job.state = "running"
         self._hold(True)
         self.changed(job)
-        open(self.log, "w", encoding="utf-8").close()
+        try:
+            open(self.log, "w", encoding="utf-8").close()
+        except OSError as e:                            # the job would else "run" for ever and hold up the others
+            print("kite-app-centre: %s" % e, file=sys.stderr, flush=True)
+            self._end(job, "failed")
+            return
         if job.ping:                                    # the PIN first, once for all steps
             kiteui.run_async(lambda: self.data.run(["pkexec", self.data.KS, "ping"], timeout=None)[0],
                              lambda rc: self._end(job, "stopped") if rc in (126, 127) else self._step(job, 0),
@@ -102,17 +123,24 @@ class Jobs:
         argv = job.steps[number]
         argv = argv[1:] if argv[:1] == [self.data.AS_USER] else ["pkexec", *argv]
         try:
+            reader = _Reader(self.data, self.log)
             with open(self.log, "ab") as out:
                 child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
                                          start_new_session=True)
         except OSError as e:
-            with open(self.log, "a", encoding="utf-8") as out:
-                out.write("%s\n" % e)
+            try:
+                with open(self.log, "a", encoding="utf-8") as out:
+                    out.write("%s\n" % e)
+            except OSError:
+                pass
             self._end(job, "failed")
             return
-        write_json(self.left, {"pid": child.pid, "start": began(child.pid), "title": job.title, "key": job.key, "done": job.done})
+        try:
+            write_json(self.left, {"pid": child.pid, "start": began(child.pid), "title": job.title, "key": job.key,
+                                   "done": job.done})
+        except OSError as e:                            # only the next start of App Centre would have read it
+            print("kite-app-centre: %s" % e, file=sys.stderr, flush=True)
         job.child = child               # kept: Python would else collect how it ended before we are told
-        reader = _Reader(self.data, self.log)
         job.timer = GLib.timeout_add(500, self._look, job, reader)
 
         def ended(_pid, status):
@@ -163,11 +191,17 @@ class Jobs:
             self.app.hold()
             self.cookie = -1
 
+            turn = self.turn = self.turn + 1
+
             def told(source, result):
                 try:
-                    self.cookie = source.call_finish(result).unpack()[0] or -1
+                    cookie = source.call_finish(result).unpack()[0]
                 except GLib.Error:
-                    pass
+                    return
+                if self.cookie and turn == self.turn:
+                    self.cookie = cookie or -1
+                elif cookie:                    # the work was over before the answer: the phone would never sleep again
+                    call("Release", GLib.Variant("(u)", (cookie,)))
             call("StayAwake", GLib.Variant("(ss)", ("kite-apps", "Installing apps")), told)
         else:
             if self.cookie > 0:
@@ -255,11 +289,11 @@ class Store(km.PhoneWindow):
         self.jobs = app.jobs
         self.home = self.overview = self.categories = self.updates = None
         self.only_fit = True
-        self.updates_asked = 0
+        self.stale = set()                              # tabs whose content is of before the last job
         self.rows = {}                                  # key -> [functions to call when its job moves]
         self.set_tabs([("home", "Home"), ("installed", "Installed"), ("storage", "Storage"), ("updates", "Updates")],
                       {"home": self.make_home, "installed": self.make_installed, "storage": self.make_storage,
-                       "updates": self.make_updates})
+                       "updates": self.make_updates}, on_change=self.on_tab)
         self.kite_phone.on_fit.append(self.forget_rows)
         if self.jobs.now is not None:
             GLib.idle_add(lambda: self.snack("Still working: %s" % self.jobs.now.title) and False)
@@ -293,7 +327,7 @@ class Store(km.PhoneWindow):
     def failed(self, job):
         """Why it did not work: a sentence, and the program's own words for who wants them."""
         log = self.jobs.words()
-        why = "The phone is offline." if offline() else "Try again in a moment."
+        why = reason(log)
         sheet = km.Sheet(self, job.failed, text=why)
         if log:
             words = km.Label(log[-1500:], "kite-mono", lines=40, use="second")
@@ -304,17 +338,25 @@ class Store(km.PhoneWindow):
         sheet.open()
 
     def refresh(self):
-        """Something was installed or removed: what is shown is read again."""
-        self.home = self.overview = self.updates = None
+        """Something was installed or removed: what is shown is read again now, the other tabs when they are opened."""
         self.categories = None
+        self.stale = set(self.kite_phone.tab_pages)
         for name, page in self.kite_phone.tab_pages.items():
-            load = {"home": self.load_home, "installed": self.load_overview, "storage": self.load_overview,
-                    "updates": self.load_updates}[name]
             if page is self.stack.pages[0]:
-                load()
+                self.load_tab(name)
         top = self.stack.top_page()
         if isinstance(top, AppPage):
             top.load()
+
+    def load_tab(self, name):
+        if name in self.stale:
+            both = {"installed", "storage"}             # one answer fills these two
+            self.stale -= both if name in both else {name}
+            {"home": self.load_home, "installed": self.load_overview, "storage": self.load_overview,
+             "updates": self.load_updates}[name]()
+
+    def on_tab(self, name):
+        self.load_tab(name)
 
     # -- a row for an app
     def picture(self, icon, size):
@@ -340,15 +382,18 @@ class Store(km.PhoneWindow):
         made = km.Row(row.get("title") or row.get("name") or row["pkg"], words, icon=self.picture(row.get("icon"), km.APP),
                       value="", on_activate=lambda: self.push(AppPage(self, row)))
 
+        if row.get("fit") == fit.FITS and not self.only_fit:        # else all of them do
+            words = "Fits a phone. " + words if words else "Fits a phone"
+        large = km.text_scale() > 1.3                               # beside large words is no room for one more
+
         def follow(job=None):
             job = job or self.jobs.find(row["pkg"])
-            if job is not None and job.state in ("running", "waiting"):
-                made.set_value("Waiting" if job.state == "waiting" else "%d %%" % (job.part * 100) if job.part else "…")
-            else:
-                made.set_value("Installed" if row.get("installed") else "")
+            busy = job is not None and job.state in ("running", "waiting")
+            here = "" if busy or not row.get("installed") else "Installed"
+            made.set_value(("Waiting" if job.state == "waiting" else "%d %%" % (job.part * 100) if job.part else "…") if busy else
+                           "" if large else here)
+            made.set_subtitle("%s. %s" % (here, words) if large and here else words)
         follow()
-        if row.get("fit") == fit.FITS and not self.only_fit:        # else all of them do
-            made.set_subtitle("Fits a phone. " + words if words else "Fits a phone")
         self.rows.setdefault(row["pkg"], []).append((made, follow))
         return made
 
@@ -403,6 +448,7 @@ class Store(km.PhoneWindow):
 
     def show_home(self, found):
         if isinstance(found, Exception) or not found["rows"]:
+            self.home = None
             if offline():
                 self.home_page.set_state("offline", "You are offline", "Installed apps still open. To find new ones, connect to "
                                          "Wi-Fi or mobile data.", button=("Try again", self.load_home))
@@ -432,13 +478,13 @@ class Store(km.PhoneWindow):
         self.extras.show_all()
 
     def extra_row(self, pkg, name, text, icon, opener):
-        have = pkg in self.home["extras"]
+        have, offered = pkg in self.home["extras"], self.home["extras_offered"]
         text = text.replace("this computer", "this phone")
 
         def act():
             if have:
-                subprocess.Popen(opener, stdin=subprocess.DEVNULL, start_new_session=True)
-            elif not self.home["extras_offered"]:
+                spawn(opener)
+            elif not offered:
                 km.message(self, name, "It comes with KiteOS's releases, and there is none for phones yet.")
             else:
                 self.jobs.add(Job(pkg, "Installing %s" % name, "%s is installed" % name, "%s was not installed" % name,
@@ -449,10 +495,19 @@ class Store(km.PhoneWindow):
         self.home_page.set_state("loading", "Fetching the list of apps", "About 10 MB, from Debian and Flathub.")
 
         def work():
-            self.data.run(["pkexec", self.data.KS, "refresh"], timeout=600)
-            self.data.refresh_flathub_catalogue(force=True)
+            code, out, err = self.data.run(["pkexec", self.data.KS, "refresh"], timeout=600)
+            flathub = self.data.refresh_flathub_catalogue(force=True)
             self.data.reset_pool()
-        self.later(work, lambda _r: self.load_home())
+            return code, flathub, out + err
+
+        def back(found):
+            code, flathub, words = found if isinstance(found, tuple) else (1, False, str(found))
+            if code in (126, 127):                      # the PIN was not given
+                self.snack("Debian's list was not fetched: that needs your PIN")
+            elif code or not (flathub or not self.data.flathub_configured()):
+                self.snack("Not all of the list came. " + reason(words))
+            self.load_home()
+        self.later(work, back)
 
     def on_filter(self, which):
         self.only_fit = which == "fit"
@@ -581,8 +636,10 @@ class Store(km.PhoneWindow):
 
         def make(app):
             where = " On the memory card." if app["moved"] else ""
-            row = km.Row(app["name"], (app.get("summary") or app["pkg"]) + where, icon=self.picture(app.get("icon"), km.APP),
-                         value=self.data.size_text(app["size"]), on_activate=lambda: self.push(AppPage(self, app)))
+            size, words = self.data.size_text(app["size"]), (app.get("summary") or app["pkg"]) + where
+            large = km.text_scale() > 1.3                       # beside large words is no room for it
+            row = km.Row(app["name"], "%s. %s" % (size, words) if large and size else words,
+                         icon=self.picture(app.get("icon"), km.APP), value=None if large else size, on_activate=lambda: self.push(AppPage(self, app)))
             return row
         self.fill_list(self.inst_list, rows, make)
 
@@ -590,16 +647,19 @@ class Store(km.PhoneWindow):
     def make_storage(self):
         page = self.storage_page = km.Page("Storage")
         page.set_state("loading")
-        if self.overview is None:
+        if self.overview is None or "installed" in self.stale:
+            self.stale.discard("installed")
             self.load_overview()
         else:
             GLib.idle_add(lambda: self.show_storage() and False)
         return page
 
     def usage_card(self, title, icon, usage, text=None):
-        used = self.data.used_fraction(usage)
-        row = km.Row(title, self.data.usage_text(usage) if usage else text, icon=icon)
+        if usage:                                       # in the units of Settings > Storage: one phone, one size
+            text = "%s used of %s" % (kiteui.format_size(usage[1]), kiteui.format_size(usage[0]))
+        row = km.Row(title, text or "Not known", icon=icon)
         if usage:
+            used = self.data.used_fraction(usage)
             meter = km.Meter(used, "%s, %d per cent full" % (title, used * 100))
             meter.set_margin_top(km.SMALL)
             meter.set_margin_bottom(km.HAIR)
@@ -681,28 +741,37 @@ class Store(km.PhoneWindow):
 
     def set_up_card(self):
         """A card that holds apps needs a Linux file system; one that has it can keep its files."""
-        parts = self.data.find_partitions()
-        if not parts:
-            km.message(self, "No memory card", "Put one in the tray beside the SIM card, then try again.")
+        self.later(self.data.find_partitions, self.pick_card)
+
+    def pick_card(self, found):
+        if isinstance(found, Exception):
+            found = []
+
+        def named(part):
+            return part["label"] if part["label"] not in ("", "-") else "Memory card"
+        if not found:
+            km.message(self, "No memory card", "Put one in, then try again. %s." % parts.about(
+                "card", "It must be a card, not the phone's own storage"))
             return
 
         def use(name):
-            part = next(p for p in parts if p["name"] == name)
+            part = next(p for p in found if p["name"] == name)
             linux = part["fstype"] in self.data.LINUX_FS
             actions = [("edit-delete-symbolic", "Erase it and set it up", lambda: ready(["--format"]), "danger")]
             if linux:
                 actions.insert(0, ("object-select-symbolic", "Use it as it is", lambda: ready([])))
-            km.ActionSheet(self, part["label"] or "Memory card, %s" % part["size"], actions,
+            km.ActionSheet(self, "%s, %s" % (named(part), card_size(part["size"])), actions,
                            text="Your files on it stay when you use it as it is." if linux else
-                           "To hold apps it must be erased: EVERYTHING on it goes, also photos.").open()
+                           "To hold apps it must be erased: everything on it goes, photos too.").open()
 
             def ready(how):
                 self.jobs.add(Job("card", "Setting up the card", "The card is ready", "The card was not set up",
                                   [[self.data.KS, "setup", name, *how]]))
-        if len(parts) == 1:
-            use(parts[0]["name"])
+        if len(found) == 1:
+            use(found[0]["name"])
         else:
-            km.choose(self, "Which one?", [(p["name"], p["label"] or p["name"], p["size"]) for p in parts], None, use)
+            km.choose(self, "Which one?", [(p["name"], named(p), "%s, %s" % (card_size(p["size"]), os.path.basename(p["name"])))
+                                          for p in found], None, use)
 
     # -- Updates
     def make_updates(self):
@@ -747,6 +816,9 @@ class Store(km.PhoneWindow):
                               icon="system-software-update-symbolic"))
 
         def everything():
+            if costs() and not km.confirm(self, "Use mobile data?", "How much the updates download is not known before, and this "
+                                          "connection costs money.", ok="Update all"):
+                return
             self.jobs.add(Job("everything", "Updating everything", "Everything is up to date", "The update did not finish",
                               [[self.data.KS, "update"]]))
         button = km.BigButton("Update all", everything)
@@ -776,7 +848,7 @@ class Store(km.PhoneWindow):
             words = ", ".join(r["name"] for r in rest[:6]) + (" and %d more" % (len(rest) - 6) if len(rest) > 6 else "")
             page.add(km.Section("System"), km.Card(km.Row(self.data.plural(len(rest), "package"), words,
                                                           icon="package-x-generic-symbolic", lines=4)))
-        if self.data.metered():
+        if costs():
             page.add(note("This connection costs money: large updates are better on Wi-Fi."))
 
     def update_row(self, key, name, icon, old, new, steps):
@@ -788,6 +860,8 @@ class Store(km.PhoneWindow):
         def follow(job=None):
             job = job or self.jobs.find(key)
             busy = job is not None and job.state in ("running", "waiting")
+            context = row.value.get_style_context()
+            (context.remove_class if busy or job is not None and job.state == "done" else context.add_class)("km-store-act")
             row.set_value("Waiting" if busy and job.state == "waiting" else "%d %%" % (job.part * 100) if busy and job.part else
                           "…" if busy else "Updated" if job is not None and job.state == "done" else "Update")
         follow()
@@ -814,6 +888,7 @@ class Store(km.PhoneWindow):
         def work():
             if data.is_flatpak_file(path):
                 return {"flatpak": data.flatpak_file_info(path)}
+            total = data.file_sum(path)         # before it is read: kite-storage installs only this very file
             rc, out, err = data.run(["dpkg-deb", "-f", path, *data.DEB_FIELDS], env=data.C_ENV)
             if rc != 0 or "Package:" not in out:
                 raise RuntimeError(err.strip()[-160:] or "It is not a package.")
@@ -832,7 +907,7 @@ class Store(km.PhoneWindow):
             if own:
                 raise RuntimeError("It would remove a part of KiteOS (%s)." % ", ".join(own))
             return {"deb": info, "action": data.deb_action(there, info.get("Version", ""), data.dpkg_newer),
-                    "extra": extra, "removes": removes}
+                    "extra": extra, "removes": removes, "sum": total}
 
         def ask(found):
             if isinstance(found, Exception):
@@ -850,10 +925,11 @@ class Store(km.PhoneWindow):
                 if found["extra"]:
                     words.append("It also installs %s." % ", ".join(found["extra"][:6]))
                 if found["removes"]:
-                    words.append("It REMOVES %s." % ", ".join(found["removes"][:6]))
+                    words.append("It removes %s." % ", ".join(found["removes"][:6]))
                 if action == "downgrade":
                     words.append("It is older than the one installed.")
                 flags = {"reinstall": ["--reinstall"], "downgrade": ["--allow-downgrades"]}.get(action, [])
+                flags = flags + ["--expect-sha256", found["sum"]]
                 self.ask_file(info["Package"], " ".join(words), True,
                               data.install_steps(path, self.user, False, False, extra=flags))
         self.later(work, ask)
@@ -861,6 +937,27 @@ class Store(km.PhoneWindow):
     def ask_file(self, name, words, danger, steps):
         if km.confirm(self, "Install %s?" % name, words, ok="Install", danger=danger):
             self.jobs.add(Job(name, "Installing %s" % name, "%s is installed" % name, "%s was not installed" % name, steps))
+
+
+def card_size(text):
+    """lsblk's "59.5G" as it stands on the card: "64 GB"."""
+    unit = {"K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}.get(text[-1:])
+    try:
+        return kiteui.format_size(float(text[:-1].replace(",", ".")) * unit) if unit else text
+    except ValueError:
+        return text
+
+
+def reason(log):
+    """Why a step failed, as a sentence with what to do, from its own words."""
+    low = log.lower()
+    if "no space left" in low or "not enough internal space" in low or "enough free space" in low:
+        return "The phone is full: make room first, in Settings › Storage."
+    if "could not get lock" in low or "is another process using it" in low:
+        return "The phone is installing something else just now. Try again in a few minutes."
+    if "dpkg was interrupted" in low:
+        return "An installation was cut short before. Settings › Troubleshoot › Repair updates mends it."
+    return "The phone is offline." if offline() else "Try again in a moment."
 
 
 def spawn(argv):
@@ -873,6 +970,29 @@ def spawn(argv):
         return False
 
 
+def read_shot(data, height):
+    """The picture in DATA at most HEIGHT px high, or None. Off the main loop. It comes from the internet: a
+    small file can say that it is 30,000 px wide and high, and unpacked it would fill the memory."""
+    if not isinstance(data, bytes):
+        return None
+    loader = GdkPixbuf.PixbufLoader()
+
+    def fits(which, wide, high):
+        if wide * high > MOST_PIXELS:
+            which.set_size(0, 0)                    # the loaders give up
+            return
+        high = max(1, high)
+        part = min(1.0, height / high, 4.0 * height / max(1, wide))
+        which.set_size(max(1, int(wide * part)), max(1, int(high * part)))
+    loader.connect("size-prepared", fits)
+    try:
+        loader.write(data)
+        loader.close()
+        return loader.get_pixbuf()
+    except GLib.Error:
+        return None
+
+
 # ------------------------------------------------------------ one app's page --
 class AppPage(km.Page):
     def __init__(self, store, row):
@@ -880,7 +1000,7 @@ class AppPage(km.Page):
         self.main = km.BigButton("Install", self.act)
         super().__init__("", foot=self.main)
         self.choices = [self.row] + ([dict(row["alt"])] if row.get("alt") else [])
-        self.sizes, self.turn = {}, 0
+        self.sizes, self.turn, self.asking = {}, 0, False
         head = self.head_part = Head(None, "", "")
         self.name, self.about = head.name, head.lines[0]
         self.tags = kiteui.Wrap()
@@ -903,18 +1023,23 @@ class AppPage(km.Page):
         self.name.set_text(row.get("title") or row.get("name") or row["pkg"])
         self.about.set_text(row.get("summary") or "")
         self.about.set_visible(bool(row.get("summary")))
+        self.show_tags()
+        self.follow()
+
+    def show_tags(self):
+        """Whether it fits is read with the rest (load): the catalogue takes a second or more to open."""
+        row = self.row
         for child in self.tags.get_children():
-            self.tags.remove(child)
-        self.fits = row.get("fit") or fit.marked(self.data, row)["fit"]
+            child.destroy()
+        self.fits = row.get("fit")
         arm = fit.runs_here(row)
         colour = {fit.FITS: "accent", fit.WIDE: "warning"}.get(self.fits)
-        for words, kind in ((fit.WORDS[self.fits], colour),
+        for words, kind in ((fit.WORDS.get(self.fits), colour),
                             ("Runs on ARM" if arm else "Not for this processor", None if arm else "warning"),
                             (self.data.source_label(row), None)):
-            tag = kiteui.label(words, "kite-chip", kind)
-            self.tags.pack_start(tag)
+            if words:
+                self.tags.pack_start(kiteui.label(words, "kite-chip", kind))
         self.tags.show_all()
-        self.follow()
 
     def follow(self, job=None):
         job = job or self.store.jobs.find(self.row["pkg"])
@@ -936,6 +1061,7 @@ class AppPage(km.Page):
 
         def work():
             found = self.data.collect_app_page(row)
+            found["fit"] = row.get("fit") or fit.marked(self.data, row)["fit"]
             found["here"] = row["pkg"] in (self.data.installed_packages() if row.get("source") != "flathub" else
                                            self.data.flatpak_installed_ids())
             return found
@@ -945,8 +1071,11 @@ class AppPage(km.Page):
         if turn != self.turn or self.get_parent() is None:
             return
         if isinstance(found, Exception):
-            found = {"detail": None, "sizes": {}, "here": self.row.get("installed")}
+            found = {"detail": None, "sizes": {}, "here": self.row.get("installed"), "fit": fit.UNKNOWN}
         self.row["installed"] = found["here"]
+        if self.row.get("fit") != found["fit"]:
+            self.row["fit"] = found["fit"]
+            self.show_tags()
         detail, sizes = found["detail"] or {}, found["sizes"]
         self.sizes = sizes
         download, disk, base = self.data.install_sizes(sizes)
@@ -967,7 +1096,7 @@ class AppPage(km.Page):
         if base:
             name = self.data.runtime_name(sizes["runtime"])
             self.facts.add_row(km.Row("Brings a base", "%s%s, once for all apps that use it" % (name[:1].upper(), name[1:])))
-        if self.fits != fit.FITS:
+        if fit.LONG[self.fits]:
             self.facts.add_row(km.Row("On this screen", fit.LONG[self.fits], icon="smartphone-symbolic", lines=5))
         self.facts.show_all()
         self.fill_more()
@@ -975,9 +1104,10 @@ class AppPage(km.Page):
         for shot in self.shots_box.get_children():      # read a second time, after an installation
             shot.destroy()
         self.shots.set_visible(False)
-        for url in detail.get("shots") or ():
-            if not self.row["installed"]:
-                self.store.later(lambda u=url: self.data._try_fetch(u), self.add_shot, turn)
+        if not self.row["installed"]:
+            scale = self.get_scale_factor()
+            for url in detail.get("shots") or ():
+                self.store.later(lambda u=url: read_shot(self.data._try_fetch(u), SHOT_HEIGHT * scale), self.add_shot, turn)
 
     def fill_more(self):
         self.more.clear()
@@ -997,21 +1127,10 @@ class AppPage(km.Page):
         self.more.show_all()
         self.more.set_visible(self.row["installed"])
 
-    def add_shot(self, data, turn):
-        if turn != self.turn or self.get_parent() is None or not data or isinstance(data, Exception):
+    def add_shot(self, pixbuf, turn):
+        if turn != self.turn or self.get_parent() is None or not isinstance(pixbuf, GdkPixbuf.Pixbuf):
             return
-        try:
-            loader = GdkPixbuf.PixbufLoader()
-            loader.write(data)
-            loader.close()
-            pixbuf = loader.get_pixbuf()
-        except GLib.Error:
-            return
-        scale = self.get_scale_factor()
-        high = min(pixbuf.get_height(), SHOT_HEIGHT * scale)
-        wide = max(1, pixbuf.get_width() * high // pixbuf.get_height())
-        pixbuf = pixbuf.scale_simple(wide, high, GdkPixbuf.InterpType.BILINEAR)
-        image = Gtk.Image.new_from_surface(Gdk.cairo_surface_create_from_pixbuf(pixbuf, scale, None))
+        image = Gtk.Image.new_from_surface(Gdk.cairo_surface_create_from_pixbuf(pixbuf, self.get_scale_factor(), None))
         km.set_name(image, "Picture of %s" % self.name.get_text())
         self.shots_box.pack_start(image, False, False, 0)
         self.shots_box.show_all()
@@ -1069,9 +1188,9 @@ class AppPage(km.Page):
                 self.store, "There may not be room", "%s needs about %s, and %s is free. KiteOS keeps 1 GB spare."
                 % (name, self.data.size_text(need), self.data.size_text(free)), ok="Install anyway"):
             return
-        if download > 50e6 and self.data.metered() and not km.confirm(
+        if (download > 50e6 or not download) and costs() and not km.confirm(        # tapped before it was read, or nobody says
                 self.store, "Use mobile data?", "%s downloads %s, and this connection costs money."
-                % (name, self.data.size_text(download)), ok="Download"):
+                % (name, self.data.size_text(download) or "an unknown amount"), ok="Download"):
             return
         flathub = self.row.get("source") == "flathub"
         steps = self.data.flatpak_install_steps(self.row) if flathub else \
@@ -1081,8 +1200,12 @@ class AppPage(km.Page):
 
     def uninstall(self):
         row, name, data = self.row, self.name.get_text(), self.data
+        if self.asking:
+            return
+        self.asking = True                              # tapped twice: one question
 
         def ask(removed):
+            self.asking = False
             removed = removed if isinstance(removed, list) else []
             own = [p for p in removed if p.startswith("kite-")]
             if own:

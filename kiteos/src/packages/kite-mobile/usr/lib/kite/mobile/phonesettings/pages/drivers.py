@@ -94,8 +94,10 @@ class Page(host.PhonePage):
             self.title_words.set_text("Some firmware is missing")
             self.line.set_text("What is marked Missing does not work fully until it is installed.")
         else:
-            self.title_words.set_text("This phone has the firmware it needs")
-            self.line.set_text(after or "Every part KiteOS has a driver for answers.")
+            self.title_words.set_text("Nothing is missing")
+            waits = sum(p["state"] == "none" for p in mine)
+            self.line.set_text(after or ("KiteOS is not ready for %s yet; the others answer." % (
+                "one part" if waits == 1 else "%d parts" % waits) if waits else "Every part answers."))
 
     def on_install(self):
         self.working = True

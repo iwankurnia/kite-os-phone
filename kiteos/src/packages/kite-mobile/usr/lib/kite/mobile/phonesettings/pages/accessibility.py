@@ -14,7 +14,7 @@ class Page(desk.Page):
         self.laptop = super().build()       # what is not taken out of it lives on in it
         vision = self.anchors["contrast"].get_parent()
         vision.remove(self.anchors["a11y-pointer"])
-        vision.remove(self.anchors["a11y-text"])
+        self.anchors["a11y-text"].destroy()         # this one takes its place and its name
         text = km.Row("Text size", "Larger words in every app", icon="kite-text-size-symbolic",
                       on_activate=lambda: self.window.show_page("display", "text"))
         self.anchor("a11y-text", text)
