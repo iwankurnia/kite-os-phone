@@ -71,14 +71,17 @@ buttons() { # the input device with the volume buttons
 pressed() { # seconds -> "up", "down" or "" when nobody pressed one in time
 	device=$(buttons) || { sleep "$1"; return; }
 	end=$(($(cut -d. -f1 /proc/uptime) + $1))
+	# opened once: the kernel keeps what comes between two reads for an open file only,
+	# and each press is four of them
 	while left=$((end - $(cut -d. -f1 /proc/uptime))); [ "$left" -gt 0 ]; do
 		# one struct input_event: time (16 bytes), type, code, value
-		event=$(timeout "$left" dd if="$device" bs=24 count=1 2>/dev/null | xxd -p -c 24)
+		event=$(timeout "$left" dd bs=24 count=1 <&4 2>/dev/null | xxd -p -c 24)
 		case $event in
 			????????????????????????????????0100730001000000) echo up; return ;;
 			????????????????????????????????0100720001000000) echo down; return ;;
 		esac
-	done
+		[ -n "$event" ] || sleep 0.1	# time is up, or the device has gone: no race through this loop
+	done 4< "$device"
 }
 
 # Volume up during the start. Listened to beside everything else, so that it costs no
