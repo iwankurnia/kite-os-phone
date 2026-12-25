@@ -1,0 +1,10 @@
+run = kite-preview "$HOME/Documents/Kite making.pdf"
+setup = python3 /repo/tests/mobile/data/media.py folders photos document broken
+settle = 1000
+variants = light keyboard
+step = tap Find
+step = type kite
+step = wait 900
+group = media
+# the field stands in a bar with its buttons, 8 inside it
+allow = .km-search

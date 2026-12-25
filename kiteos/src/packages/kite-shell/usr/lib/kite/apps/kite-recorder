@@ -223,7 +223,27 @@ def make_app():
             self.lengths = {}               # (path, mtime, size) -> seconds
             self.close_after = False
             self.dragging = False
+            self._build()
+            self.clock = ticker.Ticker(self, self._tick, period=1.0, align=False, next_delay=self._next_second)
+            self.play_tick = ticker.Ticker(self, self._play_tick, period=0.25, align=False)
+            self.seen = ticker.Seen(self.wave, self._seen_changed)
+            self.connect("delete-event", self._delete)
+            self.connect("destroy", self._destroyed)
+            self.connect("key-press-event", self._key)
+            # a microphone plugged in while the window was in the background shows up when it comes back
+            self.connect("notify::is-active", lambda *_: self.is_active() and self.engine is None
+                         and not self.mic.get_property("popup-shown") and self.load_mics())
+            self.monitor = None
+            self.refresh_id = 0
+            self.recovered = rd.recover()
+            self.show_record_page()
+            self.refresh_list()
+            self.watch_folder()
+            self.record_button.grab_focus()           # as Windows: Enter or Space records
 
+        def _build(self):
+            """What is on the screen (a phone builds its own:
+            kitemedia/recorder.py)."""
             # ---- the list ----
             self.list = Gtk.ListBox()
             self.list.set_selection_mode(Gtk.SelectionMode.SINGLE)
@@ -352,25 +372,8 @@ def make_app():
             # at the left of the title bar, sliding over (as Music and Files)
             self.layout = kiteui.SideLayout(self, self.side, self.main, tooltip="Recordings")
             self.add(self.layout)
-
-            self.clock = ticker.Ticker(self, self._tick, period=1.0, align=False, next_delay=self._next_second)
-            self.play_tick = ticker.Ticker(self, self._play_tick, period=0.25, align=False)
-            self.seen = ticker.Seen(self.wave, self._seen_changed)
-            self.connect("delete-event", self._delete)
-            self.connect("destroy", self._destroyed)
-            self.connect("key-press-event", self._key)
-            # a microphone plugged in while the window was in the background shows up when it comes back
-            self.connect("notify::is-active", lambda *_: self.is_active() and self.engine is None
-                         and not self.mic.get_property("popup-shown") and self.load_mics())
-            self.monitor = None
-            self.refresh_id = 0
-            self.recovered = rd.recover()
             self.get_child().show_all()
             self.header.show_all()
-            self.show_record_page()
-            self.refresh_list()
-            self.watch_folder()
-            self.record_button.grab_focus()           # as Windows: Enter or Space records
 
         # ---- layout ----
         def _empty(self):
@@ -892,6 +895,10 @@ def make_app():
                 engine.finish_now()
             if self.monitor is not None:
                 self.monitor.cancel()
+
+    phone = common.phone("recorder")        # a phone's screens over the same recorder
+    if phone:
+        RecorderWindow = phone.window(RecorderWindow, Wave, rd)
 
     class App(kiteui.Application):
         def __init__(self):

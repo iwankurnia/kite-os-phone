@@ -1,0 +1,8 @@
+run = kite-text "$HOME/Documents/trip.md"
+setup = python3 /repo/tests/mobile/data/media.py folders text
+settle = 500
+variants = light dark text160
+step = tap More
+step = tap View
+step = wait 500
+group = tools

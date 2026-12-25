@@ -1,0 +1,7 @@
+run = kite-recorder
+setup = python3 /repo/tests/mobile/data/media.py folders recordings
+settle = 600
+variants = light
+step = tap Format
+step = wait 300
+group = tools

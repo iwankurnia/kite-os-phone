@@ -1,0 +1,8 @@
+run = /repo/tests/mobile/data/with.py patch=card kite-files
+setup = python3 /repo/tests/mobile/data/media.py folders
+settle = 500
+variants = light
+step = tap More for SD card
+group = files
+# the meter stands under its words
+allow = has below its words 24 and above 8.0

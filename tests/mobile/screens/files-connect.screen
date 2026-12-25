@@ -1,0 +1,7 @@
+run = kite-files
+setup = python3 /repo/tests/mobile/data/media.py folders
+variants = light keyboard
+settle = 400
+step = tap Shares
+step = tap Add a network folder
+group = files

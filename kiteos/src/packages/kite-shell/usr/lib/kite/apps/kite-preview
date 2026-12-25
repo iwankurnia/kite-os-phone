@@ -997,6 +997,8 @@ def make_app():
             self._goal = None
 
         # -- layout --
+        BAR_ROOM, EDGE = 14, 2          # px for the scroll bar, and never one too wide (a phone has no bar)
+
         def page_dims(self, pos):
             src, idx, rot = self.win.pdf_pages()[pos]
             w, h = self.win.pdf_size(src, idx)
@@ -1022,14 +1024,14 @@ def make_app():
             # A zoom the person chose is one scale for every page.
             def fit(W, H):
                 if self.mode == "width":
-                    return max(0.05, (vw - 2 * gap - 14) / float(W))
+                    return max(0.05, (vw - 2 * gap - self.BAR_ROOM) / float(W))
                 if self.mode == "page":
                     return max(0.05, min((vw - 2 * gap) / float(W), (vh - 2 * gap) / float(H)))
                 return self.scale
             self.scales = [fit(W, H) for W, H in dims]
             focus = self.anchor[0] if self.anchor else (self.current_page() if self.layout else 0)
             self.scale = self.scales[max(0, min(len(dims) - 1, focus))]   # the zoom label's and Zoom in's base
-            total_w = max(vw - 2, int(max(W * k for (W, H), k in zip(dims, self.scales)) + 2 * gap))
+            total_w = max(vw - self.EDGE, int(max(W * k for (W, H), k in zip(dims, self.scales)) + 2 * gap))
             y = gap
             self.layout = []
             for (W, H), k in zip(dims, self.scales):
@@ -2543,7 +2545,7 @@ def make_app():
             self.stack.set_visible_child_name("image")
             self.sidebar.select(idx)
             self.update_ui()
-            sw, sh = screen_size()
+            room = self.decode_room()
             path = self.path
 
             def done(result):
@@ -2571,7 +2573,12 @@ def make_app():
                 self.update_ui()
                 self.refresh_inspector()
 
-            kiteui.run_async(lambda: load_picture(path, int(sw * 1.2), int(sh * 1.2)), done, failed)
+            kiteui.run_async(lambda: load_picture(path, *room), done, failed)
+
+        def decode_room(self):
+            """The size a large picture is read at first, in its pixels."""
+            sw, sh = screen_size()
+            return int(sw * 1.2), int(sh * 1.2)
 
         def need_sharp(self, zoom):
             """Decode the whole picture when it is zoomed past the preview."""
@@ -4457,6 +4464,11 @@ def make_app():
                 self.toast_source = 0
             self.image_view.stop_animation()
 
+    phone = common.phone("preview")             # a phone's screens (kite-mobile), else None
+    if phone:
+        PreviewWindow = phone.window(PreviewWindow, ImageView, PdfView, pv, load_picture=load_picture,
+                                     write_picture=write_picture, writable=writable)
+
     class App(kiteui.Application):
         def __init__(self):
             super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
@@ -4486,6 +4498,11 @@ def make_app():
             args = [a for a in cl.get_arguments()[1:] if not a.startswith("-")]
             paths = [a if os.path.isabs(a) else os.path.join(cwd, a) for a in args]
             empty = self.empty_window() if paths else None
+            if phone and self.get_windows():    # one window there: Back leads through what is open
+                empty = self.get_windows()[0]
+                if not paths:
+                    empty.present()
+                    return 0
             if empty is not None:
                 empty.present()
                 empty.open_paths(paths)

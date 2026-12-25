@@ -1,0 +1,6 @@
+run = kite-notes
+setup = python3 /repo/tests/mobile/data/media.py folders notes notes_open
+settle = 900
+variants = light
+size = 740x360
+group = tools

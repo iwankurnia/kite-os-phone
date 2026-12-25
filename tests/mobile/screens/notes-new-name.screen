@@ -1,0 +1,9 @@
+run = kite-notes
+setup = python3 /repo/tests/mobile/data/media.py folders notes
+settle = 600
+variants = keyboard
+step = tap New notebook
+step = wait 400
+step = tap Name
+step = wait 500
+group = tools

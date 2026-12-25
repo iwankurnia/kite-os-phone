@@ -59,7 +59,24 @@ class NotesWindow(kiteui.Window):
         self.filter = "all"
         self.syncer = None
         self.sync_status = {"state": "local"}
+        self._build()
+        self.connect("delete-event", self._closing)
+        self._show_mode()
+        self._watch_devices()
+        self._build_toolbar()
+        self._start_sync()
+        self.show_library()
+        last = self.prefs.get("last")
+        if last and os.path.isfile(os.path.join(self.folder, last, "notebook.json")):
+            try:
+                last_nb = model.open_notebook(os.path.join(self.folder, last))
+                if not last_nb.encrypted:       # an encrypted one waits in the library for its password
+                    self.open_notebook(last_nb)
+            except (OSError, ValueError):
+                pass
 
+    def _build(self):
+        """What is on the screen (a phone builds its own: kitemedia/notes.py)."""
         # ---- side column ----
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         kiteui.add_class(side, "kite-notes-side")
@@ -159,24 +176,10 @@ class NotesWindow(kiteui.Window):
             widget.set_no_show_all(True)
 
         self.connect("key-press-event", self._key)
-        self.connect("delete-event", self._closing)
         self.connect("size-allocate", lambda *_: self._fit_header())
         self.tools_squeezer.connect("size-allocate", lambda *_: GLib.idle_add(self._rail_check))
         self.layout.show_all()
         self.header.show_all()
-        self._show_mode()
-        self._watch_devices()
-        self._build_toolbar()
-        self._start_sync()
-        self.show_library()
-        last = self.prefs.get("last")
-        if last and os.path.isfile(os.path.join(self.folder, last, "notebook.json")):
-            try:
-                last_nb = model.open_notebook(os.path.join(self.folder, last))
-                if not last_nb.encrypted:       # an encrypted one waits in the library for its password
-                    self.open_notebook(last_nb)
-            except (OSError, ValueError):
-                pass
 
     # ================================================================ library
     def _library_side(self):
@@ -354,17 +357,18 @@ class NotesWindow(kiteui.Window):
 
     def _cover_press(self, _child, event, nb):
         if event.type == Gdk.EventType.BUTTON_PRESS and event.button == 3:
-            kiteui.popup_menu(self, event, [
-                ("Open", lambda: self.open_notebook(nb), True, "document-open-symbolic"),
+            kiteui.popup_menu(self, event, self._cover_items(nb))
+            return True
+        return False
+
+    def _cover_items(self, nb):
+        return [("Open", lambda: self.open_notebook(nb), True, "document-open-symbolic"),
                 ("Rename…", lambda: self.rename_notebook(nb), True, "document-edit-symbolic"),
                 ("Paper and cover…", lambda: self.notebook_settings(nb), True, "kite-notes-paper-symbolic"),
                 ("Export…", lambda: self.export(nb), True, "document-export-symbolic"),
                 None] + self._encryption_items(nb) + [
                 None,
-                ("Delete…", lambda: self.delete_notebook(nb), True, "user-trash-symbolic"),
-            ])
-            return True
-        return False
+                ("Delete…", lambda: self.delete_notebook(nb), True, "user-trash-symbolic")]
 
     def _encryption_items(self, nb):
         if not nb.encrypted:
