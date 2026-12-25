@@ -55,7 +55,7 @@ class TaskView(Surface):
         self.empty.set_valign(Gtk.Align.CENTER)
         self.empty.set_no_show_all(True)
         over.add_overlay(self.empty)
-        foot = self.foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        foot = self.foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)      # with the words 82 high: under the cards
         foot.set_valign(Gtk.Align.END)
         foot.set_halign(Gtk.Align.CENTER)
         self.hint = km.Label("Paused apps use no battery. Swipe up to close.", "ms-quiet", lines=2, xalign=0.5)

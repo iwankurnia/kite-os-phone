@@ -299,6 +299,8 @@ def listen(board):
                 board.tapped(event.get("x11", False), event["time"] / 1000.0 if "time" in event else None, event.get("layer", False))
             elif event.get("event") == "kite-keyboard/field-tap":
                 board.field_tapped()
+            else:
+                tell("no tap: %s", event.get("why"))
         keep.append(wf.Watch(heard, method="kite-keyboard/taps"))
         board.wish.taps = True
     except Exception as e:                              # a compositor without it: every field opens the keyboard

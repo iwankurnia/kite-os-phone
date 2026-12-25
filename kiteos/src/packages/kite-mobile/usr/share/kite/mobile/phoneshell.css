@@ -148,7 +148,7 @@ button.km-icon.ms-floating { background-color: @kite_surface; border: 1px solid 
 .ms-night, .ms-night label, .ms-night image { color: #ffffff; }
 .ms-night label.ms-pill { border-radius: 16px; min-height: 32px; padding: 0 16px; background-color: alpha(black, 0.22); font-size: 9.75pt; }
 .ms-night button.ms-glassy {
-    min-height: 56px; padding: 0 32px; border-radius: 28px; border: 1px solid alpha(white, 0.20);
+    min-height: 48px; padding: 0 32px; border-radius: 25px; border: 1px solid alpha(white, 0.20);
     background-image: none; background-color: alpha(white, 0.14); box-shadow: none; color: #ffffff;
 }
 .ms-night button.ms-glassy label { font-size: 12pt; font-weight: 500; }

@@ -367,19 +367,18 @@ class kite_keyboard_t : public wf::plugin_interface_t
         down.erase(ev->event->touch_id);
         if ((finger < 0) || (ev->event->touch_id != finger))
         {
-            return;
-        }
-
-        if (ev->mode == wf::input_event_processing_mode_t::IGNORE)
-        {
-            finger = -1; // the compositor kept it for itself
-            return;
+            return no_tap("moved, or a second finger");
         }
 
         finger = -1;
+        if (ev->mode == wf::input_event_processing_mode_t::IGNORE)
+        {
+            return no_tap("the compositor's own");
+        }
+
         if (ev->event->time_msec - since > TAP_MS)
         {
-            return;
+            return no_tap("held for " + std::to_string(ev->event->time_msec - since) + " ms");
         }
 
         // (kite-touch's shield may lie over everything)
@@ -387,7 +386,7 @@ class kite_keyboard_t : public wf::plugin_interface_t
         auto view = hit ? wf::node_to_view(hit->node->shared_from_this()) : nullptr;
         if (view && (view->get_app_id() == "kite-osk"))
         {
-            return;
+            return no_tap("on the keyboard");
         }
 
         nlohmann::json event;
@@ -411,6 +410,15 @@ class kite_keyboard_t : public wf::plugin_interface_t
             }
         });
     };
+
+    /** For tests: why the keyboard was not told of a tap. */
+    void no_tap(const std::string& why)
+    {
+        nlohmann::json event;
+        event["event"] = "kite-keyboard/no-tap";
+        event["why"]   = why;
+        tell_taps(event);
+    }
 
     void tell_taps(const nlohmann::json& event)
     {
