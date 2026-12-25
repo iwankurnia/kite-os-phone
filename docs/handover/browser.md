@@ -1,51 +1,44 @@
 # Hand-over: the browser (branch `wip/mobile-browser`, 25 December 2026)
 
-Read `docs/BROWSER.md` first (what it is, why WebKit, memory, security, tests), then `docs/desktop-lessons/browser.md`.
-Nothing of it has run on the phone. main was merged in at b05db1f0.
+Read `docs/BROWSER.md` first (what it is, why WebKit, memory, security, numbers, tests), then `docs/desktop-lessons/browser.md`.
+Nothing of it has run on the phone.
 
-## Done and seen green (Browser run 51676361175, 7193c9b0)
-`kite-browser` 0.1.0: interface, Shields, tabs paused and let go, sandbox, a process for each site, downloads, web apps, reader, private tabs, keyboard; 33 screens without a finding.
-
-## Half done: pushed in 32115d18, **no result yet when this was written**
-| What | Files |
+## Where it stands
+| Goal | State |
 |---|---|
-| The image carries kite-browser instead of Brave. Brave's key and repository stay in the image, and the build tries a (simulated) installation | `kiteos/build.sh`, `kiteos/src/scripts/build-browser.sh` (installs its tools; Rust 1.101 pinned), `image/build-rootfs.sh`, `image/check-rootfs.sh`, cache keys in `image.yml` |
-| Default browser | `kite-browser/etc/xdg/kiteos-mimeapps.list`, `DEBIAN/postinst`, `prerm`, first favourite in `kiteshell/start.py` |
-| A page opened in QEMU, its tab in a sandbox | `tests/vm/phonevm.py` |
-| Web apps follow the browser's background setting | `kitelife/policy.py`, `phonesettings/appinfo.py`, `tests/life/test_rules.py` |
-| **Battery:** a browser left for another app was woken 58 times a second (the kit's gallery: once in 30 s). Suspected: the spinner of the hidden "getting ready" screen. It is now destroyed; **not proven to be the cause** | `ui.py` `_stage`; `tests/browser/app_test.py` now fails above 60 in 30 s and prints the main loop's sources |
-| Load time by the page's own clock (`page_ms`), kite and brave three times each; never run | `tools/browser-bench/bench.py`, `browser-bench.yml` |
+| Battery in the background | reached: **13 wake-ups in 60 s** for the browser and everything it has started, 10 ms of processor time (Browser 51732043344). It was 58 a second |
+| Image with kite-browser as the default and Brave beside it | IMAGE_STATE |
+| Numbers again | BENCH_STATE |
+| Audit of security by somebody new | done, `BROWSER.md`, Audits, round 3; each finding with a test where the engine can be asked |
 
-## Numbers beside Brave's (MB, median of three, all drawn in software, GitHub's arm64)
-| | 1 tab | 5 | 10 | after 5 min | processor in the background, ms a minute | woken a second |
-|---|---|---|---|---|---|---|
-| Brave | 586 | 859 | 1146 | 1046 | 458 | 19-23 |
-| Brave, all but 3 tabs discarded | 585 | 734 | 754 | 699 | 100 | 10-14 |
-| kite-browser (3 of 10 loaded) | 408 | 606 | 608 | 607 | 332 | 49 |
+## What ticked
+1. The spinner of the hidden "Getting the Shields ready" screen: 60 a second, in our own process. The predecessor's change (the screen is destroyed) mended it: Browser 51730077262 counted 603 wake-ups in 30 s ...
+2. ... of which 600 were the test's own: `tests/mobile/probe.py` asks every 50 ms whether the app is busy, in every app it looks at (the gallery beside it: 600). `app_test.py` now switches that off.
+3. The page in front went on drawing and running its scripts after one had left the browser: Wayland does not tell a program that it is out of sight. Now it stands still 4 s after the browser has lost the focus.
+4. What is left: WebKit's own look at the free memory, every 5 s, and one of its receiving threads.
 
-Runs 51655570589 (Brave) and 51665232512 (kite-browser, before the battery change).
-- **Not as good as Brave:** a loaded tab costs more (about 105 MB against 63); a tab let go loads again; more wake-ups, and more processor time than Brave with discarded tabs.
-- **Load time is open:** 1299 ms against 373, but ours includes starting a Python program for each address and was taken before the hiding rules were made faster. Cold start 1.5 s for both.
-- **What the owner loses without Brave:** Netflix, Disney+, Spotify (Widevine); video calls (no WebRTC in Debian's WebKitGTK); extensions; sync; saved passwords; frames of other sites kept in their own process; some adverts in YouTube videos; sites made for Chromium only.
+**Do not trust the older wake-up numbers** (49, 19-23, 10-14 a second): they were differences of two sums over threads, and a thread that ends takes its count with it (one run came out at -7 a second). `bench.py` now
+follows each thread.
 
-## Open faults
-- "Phone screens" 51676361201, part 2: "the window did not make room for the keyboard (740 high)", the kit's gallery, screen `keyboard`. Not the browser's; also seen in 51665232396. Pictures not looked at.
-- "KiteOS tests" 51730077317 (32115d18) red: five `kite-update` tests. main at b05db1f0 was red too; 61a463d8 on main is about these tests. Not compared line by line; merge main.
-- The kit: a page with `top`, pushed, whose content fits, lays its cards under the title. Worked around in `pages.Tabs._down` (`queue_resize`).
+## The switch for Brave
+`brave-browser` in `image/packages.list`, one line. With it both are in the image, without it kite-browser alone (about 480 MB less). Links open in kite-browser either way; `check-rootfs.sh` looks at that, and the build
+asks apt whether App Centre could install Brave either way.
+
+## Open
+- Red on main too, not ours: "KiteOS tests" (`kiteos/src/tests/test-hardware.sh:573`, an apostrophe in a comment inside a quoted script, since d4177acf), "Phone screens" part 2 (Task Manager's chip 'Memory' takes 87 x 48).
+- `cdn.segment.com` and `connect.facebook.net`: two of 14 advertising hosts in the measurement's news page are asked where Brave asks none. EasyList and EasyPrivacy name their scripts by path, and the test's paths are others.
+- A web app may go on in the background when its site may send notifications **and** Settings > Apps lets the browser wake or run. That chain (KiteOS thaws the browser, the page fetches, a notification comes) is not tested together.
 - `application/pdf` and the like go to KiteOS's own apps; whether every handler exists on the phone was not checked.
+- The kit: a page with `top`, pushed, whose content fits, lays its cards under the title. Worked around in `pages.Tabs._down` (`queue_resize`).
 
 ## Found out, not written elsewhere
 - `kiteos/build.sh apps` needs the folder of `native` beside it (`<folder>-native/browser`) or `KITE_BROWSER_PARTS`. Both build scripts of the browser come before `build-packages.sh`.
-- The ad-blocking lists are those of the day the apps were built; the workflow's cache keeps them until a source file changes.
-- Adding `kiteos/src/browser/**` to the cache key of what is compiled means that a change there builds the compositor again.
-- If the simulated installation of Brave fails, look first at the image's package sources: it is the first time the build asks them.
+- The ad-blocking lists are those of the day the apps were built; the workflow's cache keeps them until a source file changes. A change in `kiteos/src/browser/**` builds the compositor again (cache key).
 - The phone's kernel config has what the sandbox needs (`USER_NS`, `PID_NS`, `SECCOMP_FILTER`); only read, not tried.
-- A second start hands over by D-Bus, which should let a paused browser go on (`docs/BACKGROUND.md`); not tried with this browser.
+- A link from another app is handed over by a small messenger (`usr/bin/kite-browser`, IS_LAUNCHER): 113 ms in CI in place of starting GTK and WebKit first. It lets a browser that KiteOS has paused go on through the bus (`BACKGROUND.md`); not tried with this browser.
+- WebKit writes `user.xdg.origin.url` onto a download from its network process, perhaps after it has said "finished": `downloads.py` clears it at once and 1.5 s later.
 
-## Runs
-Last green: Browser 51676361175. Last red: KiteOS tests 51730077317. Not finished: Browser 51730077262, Image 51730087753, Phone screens 51730077281, Background apps 51730077257, Motion 51730077263.
-
-## Next three steps
-1. Read Browser 51730077262. If the wake-up check is red, its `SOURCE` and `CLOCK` lines say what still ticks. Then Image 51730087753: look at `06-browser`, and put the image's new size into `docs/IMAGE.md`.
-2. `gh workflow run browser-bench.yml --ref wip/mobile-browser`; put memory, processor time, wake-ups and `page_ms` into `docs/BROWSER.md`, worse ones included. Merge main.
-3. The owner decides whether Brave leaves the image (the list above). Then an audit by somebody else (`docs/AUDITS.md`), and `tools/browser-bench/phone.py` on the phone: what a tab costs with the real graphics chip decides whether the memory numbers hold.
+## Next steps
+1. The owner decides about Brave (what he loses without it: Netflix, Disney+, Spotify; video calls; extensions; sync; saved passwords; frames of other sites in their own process; adverts inside YouTube's videos; sites made for Chromium only).
+2. On the phone: `python3 tools/browser-bench/phone.py`. What a tab costs with the real graphics chip decides whether the memory numbers hold.
+3. A second look by somebody else at what audit round 3 changed (`docs/AUDITS.md`).
