@@ -18,11 +18,12 @@ def ask(method, words=None):
         pass
 
 
-def opens_for(widget):
+def opens_for(widget, keys=None):
     """A tap anywhere on WIDGET opens the keyboard: a terminal, a page to write
     on, whose text cursor is not where the finger is. (In a field it is, and
     the compositor's plug-in tells the keyboard.) A tap that ends a scroll or
-    leaves words marked does not."""
+    leaves words marked does not. KEYS "terminal": with a row of Esc, Tab, Ctrl,
+    arrows, / and -."""
     down = [None]
 
     def pressed(_widget, event):
@@ -32,10 +33,14 @@ def opens_for(widget):
     def released(_widget, event):
         first, down[0] = down[0], None
         if first and event.button == 1 and abs(event.x - first[0]) < 12 and abs(event.y - first[1]) < 12 and event.time - first[2] < 500:
+            if keys:
+                ask("Keys", keys)
             ask("Show")
         return False
     widget.connect("button-press-event", pressed)
     widget.connect("button-release-event", released)
+    if keys:
+        widget.connect_after("focus-in-event", lambda *_: ask("Keys", keys) and False)
 
 
 def enter_does(entry, words):

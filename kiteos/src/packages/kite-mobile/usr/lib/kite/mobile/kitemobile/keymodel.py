@@ -9,6 +9,7 @@ lower), and between two keys the letter that is likelier after the last one.
 """
 
 CHAR, SPACE, SHIFT, BACK, ENTER, PAGE, WORD = "char", "space", "shift", "back", "enter", "page", "word"
+TOOL, CTRL = "tool", "ctrl"     # a terminal's: a key by its name, and what the next letter goes with
 
 # zwp_text_input_v3's content purposes. (v1 has date 9, time 10; a field of the
 # old protocol asking for a date gets a digits pad, which serves as well.)
@@ -65,6 +66,23 @@ def _foot(first, page, purpose):
     return [*head, middle[0], Key(SPACE, width=10.0 - used), middle[1], *tail]
 
 
+def tools(purpose):
+    """The row over the keys for a terminal; None: the strip with Paste and the arrows."""
+    if purpose != TERMINAL:
+        return None
+    return [Key(TOOL, "Escape", "Esc"), Key(TOOL, "Tab", "Tab"), Key(CTRL, "", "Ctrl"), Key(CHAR, "/"), Key(CHAR, "-"),
+            Key(TOOL, "Left"), Key(TOOL, "Down"), Key(TOOL, "Up"), Key(TOOL, "Right"), Key(TOOL, "away")]
+
+
+def control(text):
+    """What a terminal gets for Ctrl and TEXT: the control character, or TEXT
+    itself where there is none."""
+    letter = text.upper()
+    if len(text) == 1 and ("@" <= letter <= "_"):
+        return chr(ord(letter) & 0x1f)
+    return {" ": "\0", "?": "\x7f", "/": "\x1f", "-": "\x1f"}.get(text, text)
+
+
 def is_pad(purpose):
     return purpose in (DIGITS, NUMBER, PHONE, PIN, DATE, TIME, DATETIME)
 
@@ -107,12 +125,25 @@ STRIP = 48                      # over the keys: paste, the arrows, away with it
 FOOT = 24                       # the gesture bar
 
 
-def height(key=KEY):
-    return STRIP + 4 * (key + ROW_GAP) + FOOT
+TOOLS_TOP, TOOLS_KEY = 8, 40    # a terminal's row in the strip's place, 8 higher than that
 
 
-def places(rows, width, key=KEY):
-    """[[(key, x, y, w, h)]]: where each key of ROWS is drawn on a board WIDTH wide."""
+def strip(purpose=NORMAL):
+    return TOOLS_TOP + TOOLS_KEY + ROW_GAP if tools(purpose) else STRIP
+
+
+def height(purpose=NORMAL, key=KEY):
+    return strip(purpose) + 4 * (key + ROW_GAP) + FOOT
+
+
+def places(rows, width, key=KEY, purpose=NORMAL):
+    """[[(key, x, y, w, h)]]: where each key of ROWS is drawn on a board WIDTH
+    wide; for a terminal its own row comes first."""
+    over = tools(purpose)
+    if over:
+        pitch = (width - GAP) / len(over)
+        first = [(k, GAP + i * pitch, TOOLS_TOP, pitch - GAP, TOOLS_KEY) for i, k in enumerate(over)]
+        return [first] + [[(k, x, y - STRIP + strip(purpose), w, h) for k, x, y, w, h in row] for row in places(rows, width, key)]
     units = max(sum(k.width for k in row) for row in rows)
     pitch = (width - GAP) / units                           # one key and the gap after it
     out = []
@@ -139,7 +170,7 @@ def key_at(board, x, y, last=""):
     """(row, column) of the key a touch at X, Y means, or None for the strip.
     LAST is the letter typed before."""
     y -= LOWER_BY
-    if y < STRIP - ROW_GAP:
+    if y < board[0][0][2] - ROW_GAP:
         return None
     r = min(range(len(board)), key=lambda i: abs(board[i][0][2] + board[i][0][4] / 2.0 - y))
     row = board[r]

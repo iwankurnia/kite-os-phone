@@ -116,11 +116,66 @@ def glides():
     return out
 
 
+def threads(pid):
+    """{thread: (name, state, ms of processor time)}"""
+    out = {}
+    for tid in os.listdir("/proc/%d/task" % pid):
+        try:
+            with open("/proc/%d/task/%s/stat" % (pid, tid), encoding="ascii") as f:
+                head, rest = f.read().rsplit(")", 1)
+        except OSError:
+            continue
+        rest = rest.split()
+        out[tid] = (head.split("(", 1)[1], rest[0], (int(rest[11]) + int(rest[12])) * 1000 // os.sysconf("SC_CLK_TCK"))
+    return out
+
+
+def opening():
+    """What the compositor does while an app opens and after: when its last frame of the movement is
+    asked for, how long the painting threads go on, and what its own thread does in that time."""
+    out = {}
+    for name, size, env in (("whole screen", None, {}), ("a quarter of the pixels", (540, 1110), {}),
+                            ("whole screen, four threads", None, {"LP_NUM_THREADS": "4"})):
+        session = Session(*(size or (1080, 2220)), env=dict(env, KITE_PROBE_TOUCH=""))
+        try:
+            session.settings("light", 1.0)
+            for turn in range(2):                   # the first one compiles its shaders
+                before = threads(session.wayfire.pid)
+                app = session.app("kite-mobile-gallery long")
+                began, moving, painting, last, rows = time.monotonic(), 0, 0, before, []
+                while time.monotonic() - began < 4:
+                    time.sleep(0.02)
+                    now = threads(session.wayfire.pid)
+                    t = (time.monotonic() - began) * 1000
+                    busy = sum(v[2] - last.get(k, v)[2] for k, v in now.items() if "llvmpipe" in v[0])
+                    if busy:
+                        painting = t
+                    main = now[str(session.wayfire.pid)]
+                    rows.append((round(t), busy, main[1], main[2] - last[str(session.wayfire.pid)][2]))
+                    last = now
+                frames = session.call("kite-mobile/frames")
+                spent = {}
+                for k, v in last.items():
+                    kind = "painting threads" if "llvmpipe" in v[0] else ("own thread" if k == str(session.wayfire.pid) else "others")
+                    spent[kind] = spent.get(kind, 0) + v[2] - before.get(k, (0, 0, 0))[2]
+                out[name] = {"painted until ms": round(painting), "processor ms": spent,
+                             "movement": {k: v for k, v in frames["runs"][-1].items() if not isinstance(v, (list, dict))},
+                             "screens painted in a frame": frames.get("painted")}
+                app.end()
+                time.sleep(1.5)
+        except Exception as e:
+            out[name] = "%s: %s" % (type(e).__name__, e)
+        finally:
+            session.close()
+        print("%-28s %s" % (name, json.dumps(out[name])), flush=True)
+    return out
+
+
 def main():
     out = sys.argv[1]
     make_look(("light", SILK))
     session = Session(env={"KITE_PROBE_TOUCH": ""})
-    found = {"glide": glides()}
+    found = {"glide": glides(), "opening": opening()}
     try:
         session.settings("light", 1.0)
         found["import_ms"] = imports(session)

@@ -11,7 +11,7 @@ What it hears
                 field does not bring the keyboard up; a tap does, again and again
     windows     the window with the focus, to bring the keyboard back where it was up
     apps        org.kiteos.Keyboard on the session bus: Show, Hide, Toggle,
-                Action(what Enter does); the properties Shown and Deaf
+                Action(what Enter does), Keys("terminal"); the properties Shown and Deaf
 
 Deaf: the program in front cannot say when a text field has the focus (X11
 programs speak no text-input protocol). The shell then shows a keyboard button
@@ -36,6 +36,7 @@ NAME, PATH = "org.kiteos.Keyboard", "/org/kiteos/Keyboard"
 INTERFACE = """<node><interface name="%s">
   <method name="Show"/><method name="Hide"/><method name="Toggle"/>
   <method name="Action"><arg name="words" type="s" direction="in"/></method>
+  <method name="Keys"><arg name="kind" type="s" direction="in"/></method>
   <property name="Shown" type="b" access="read"/>
   <property name="Deaf" type="b" access="read"/>
 </interface></node>""" % NAME
@@ -79,6 +80,7 @@ class Keyboard:
         self.entered = 0.0
         self.deaf = False
         self.action = ""
+        self.terminal = -9.0                    # when the app said that this field is a terminal
         self.connection = None
         window = self.window = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
         window.set_title("Keyboard")
@@ -154,9 +156,20 @@ class Keyboard:
              time.monotonic() - self.wish.tapped)
         if fresh:
             self.action = ""
-        self.keys.set_field(purpose, hints, self.action, fresh)
+            if time.monotonic() - self.terminal > 0.5:              # else the app's word was quicker than the focus
+                self.terminal = -9.0
+        self.set_field(purpose, hints, fresh)
         self.entered = time.monotonic()
         self.show_or_hide(self.wish.enter(self.entered))
+
+    def set_field(self, purpose, hints, fresh):
+        """VTE does not say that it is a terminal: the app does (Keys)."""
+        self.keys.set_field(K.TERMINAL if self.terminal > 0 else purpose, hints, self.action, fresh)
+        height = K.height(self.keys.purpose)
+        if self.window.get_size()[1] != height:
+            self.window.resize(self.window.get_size()[0], height)
+            if not self.motion.available:
+                self.L.set_exclusive_zone(self.window, height)
 
     def _stay(self):
         if self.gone:
@@ -206,6 +219,9 @@ class Keyboard:
             elif method == "Action":
                 self.action = parameters.unpack()[0][:10]
                 self.keys.set_field(self.keys.purpose, self.keys.hints, self.action, False)
+            elif method == "Keys":
+                self.terminal = time.monotonic() if parameters.unpack()[0] == "terminal" else -9.0
+                self.set_field(self.keys.purpose if self.terminal > 0 else K.NORMAL, self.keys.hints, False)
             invocation.return_value(None)
 
         def got_bus(connection, _name):
@@ -256,7 +272,7 @@ def make_client(oskwl, board):
 
     def content(_hint, _purpose):
         if not fresh[0]:
-            GLib.idle_add(lambda: client.ctx and board.keys.set_field(client.purpose, client.hint, board.action, False) and False)
+            GLib.idle_add(lambda: client.ctx and board.set_field(client.purpose, client.hint, False) and False)
     client = Client(activated, lambda: GLib.idle_add(lambda: board.no_field() and False))
     client.on_content = content
     client.on_physical_key = lambda: GLib.idle_add(lambda: board.show_or_hide(board.wish.real_keys()) and False)

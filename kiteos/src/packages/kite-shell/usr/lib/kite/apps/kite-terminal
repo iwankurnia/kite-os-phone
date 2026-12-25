@@ -110,7 +110,7 @@ def main(argv):
             # self.win, not win: a tab can move to another window
             term.connect("window-title-changed", lambda *_: self.win.tab_title_changed(self))
             term.connect("button-press-event", self._button)
-            kiteui.tap_types(term)
+            kiteui.tap_types(term, "terminal")
             # Files dropped here are typed in as their paths, quoted for the
             # shell (as Windows Terminal does); text dragged here is pasted.
             term.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)

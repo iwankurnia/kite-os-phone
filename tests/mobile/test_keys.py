@@ -21,14 +21,14 @@ def words(rows):
 def test_every_board_is_even_and_inside(width):
     for purpose in range(14):
         for page in (m.PAD, m.LETTERS, m.NUMBERS, m.SYMBOLS):
-            board = m.places(m.layout(page, purpose), width)
-            assert len(board) == 4
+            board = m.places(m.layout(page, purpose), width, purpose=purpose)
+            assert len(board) == (5 if purpose == m.TERMINAL else 4)
             for line in board:
                 left, right = line[0][1], width - line[-1][1] - line[-1][3]
                 assert abs(left - right) < 0.01 and left >= m.GAP - 0.01      # both sides equal
                 gaps = [b[1] - a[1] - a[3] for a, b in zip(line, line[1:])]
                 assert all(abs(g - m.GAP) < 0.01 for g in gaps)
-            assert board[-1][0][2] + m.KEY + m.ROW_GAP + m.FOOT == m.height()
+            assert board[-1][0][2] + m.KEY + m.ROW_GAP + m.FOOT == m.height(purpose)
 
 
 def test_the_keys_fit_the_field():
@@ -112,3 +112,12 @@ def test_when_it_comes_and_goes():
     assert m.Wish(taps=False).enter(1.0)                    # nobody tells about taps: every field
     wish.leave()
     assert wish.ask(True)                                   # a page whose one purpose is typing
+
+
+def test_a_terminal_has_its_own_row():
+    board = m.places(m.layout(m.LETTERS, m.TERMINAL), 360, purpose=m.TERMINAL)
+    assert [k.label or k.text for k, *_ in board[0]] == ["Esc", "Tab", "Ctrl", "/", "-", "Left", "Down", "Up", "Right", "away"]
+    assert board[-1][0][2] + board[-1][0][4] + m.ROW_GAP + m.FOOT == m.height(m.TERMINAL) == m.height() + 8
+    assert m.key_at(board, 20, 10) == (0, 0) and m.key_at(board, 20, 80) == (1, 0)
+    assert m.key_at(m.places(m.layout(m.LETTERS), 360), 20, 10) is None
+    assert m.control("c") == m.control("C") == "\x03" and m.control("[") == "\x1b" and m.control("5") == "5"
