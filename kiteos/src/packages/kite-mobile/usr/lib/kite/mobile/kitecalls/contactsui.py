@@ -135,6 +135,8 @@ class Letters(Gtk.DrawingArea):
         self.set_can_focus(True)
         add_class(self, "kc-letters-index")
         km.set_name(self, "Jump to a letter")
+        from kitemobile.widgets import _role
+        self.get_accessible().set_role(_role("SLIDER"))
         self.add_events(ui.Gdk.EventMask.BUTTON_PRESS_MASK | ui.Gdk.EventMask.TOUCH_MASK | ui.Gdk.EventMask.BUTTON_MOTION_MASK)
         drag = self.drag = Gtk.GestureDrag.new(self)
         drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)

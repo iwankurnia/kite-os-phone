@@ -14,10 +14,10 @@ APPS = os.path.normpath(os.path.join(MOBILE, "..", "..", "..", "..", "..", "kite
 CLOCK = os.path.join(APPS, "kite-clock")
 SHIM = """#!/bin/sh
 echo "$(basename "$0") $*" >> "$KITE_LOG"
+[ "$(basename "$0")" = systemd-run ] && [ -e "$KITE_LOG.norun" ] && exit 1
 case "$*" in
     *WakeSystem*) [ -e "$KITE_LOG.nowake" ] && exit 1 ;;
     *is-active*) exit 3 ;;
-    *--on-calendar*) [ -e "$KITE_LOG.norun" ] && exit 1 ;;
     *restart*) [ -e "$KITE_LOG.nowake" ] && grep -q WakeSystem "$XDG_CONFIG_HOME"/systemd/user/kite-clock-alarm-*.timer && exit 1 ;;
 esac
 exit 0
@@ -294,6 +294,7 @@ def test_a_file_that_cannot_be_read(desk):
     assert shown["title"] == "Alarm"
     desk.calls("AlarmAnswer", "(us)", shown["id"], "dismiss")
     assert child.wait(10) == 0
+    assert open(desk.file).read().startswith('{"alarms": [{"id": "a1", "ho')         # not written over
     # one that was deleted, and whose timer comes once more, does not
     json.dump({"alarms": [], "timers": []}, open(desk.file, "w"))
     assert ring(desk, "alarm", "a1").wait(10) == 0 and desk.get("Alarm") == {}
@@ -324,11 +325,14 @@ def test_the_service_dies_in_a_call_that_kept_it_quiet(desk):
     desk.env["KITE_PHONE_SINK"] = "filesink location=%s" % heard
     child = ring(desk, "alarm", "a1", KITE_CLOCK_RING_S="60")
     desk.wait(lambda: desk.get("Alarm"), "the alarm")
+    desk.spin(0.8)
+    if heard.exists():                                              # it began before it had heard of the call
+        heard.unlink()
     desk.spin(0.5)
-    before = heard.stat().st_size if heard.exists() else 0
+    assert not heard.exists()
     desk.service.kill()
     desk.service.wait()
-    desk.wait(lambda: heard.exists() and heard.stat().st_size > before, "it rings aloud", 10)
+    desk.wait(lambda: heard.exists(), "it rings aloud", 10)
     child.kill()
 
 

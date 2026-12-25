@@ -586,6 +586,7 @@ fn a_second_call_is_refused() {
 fn a_second_call_goes_on_when_the_first_has_ended() {
     let mut p = with_a_second_one();
     assert_eq!(p.modem_says(CALL_STATUS, &[0, 1, 0, 4, 0, 5]), "");
+    assert_eq!(p.at("AT+CLCC"), format!("{}|OK", SECOND.replace("2,1,5,", "2,1,4,")));
     // it rings now; ModemManager reads that in the list, "RING" would be a new call to it
     assert_eq!(list(&mut p, &[listed(0x81, true, 5, b"99900000002")]), "");
     assert_eq!(p.at("AT+CLCC"), format!("{}|OK", SECOND.replace("2,1,5,", "2,1,4,")));

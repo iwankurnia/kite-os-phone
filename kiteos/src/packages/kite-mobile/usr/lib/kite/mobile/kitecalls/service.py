@@ -550,7 +550,8 @@ class Phone:
             self.store.number_call(t.id, call.number)
             self.name_it(t)
             self.check_block(t)
-        t.state = call.state
+        # an object that is not started yet: it is on its way all the same, and a second tap no second call
+        t.state = "dialling" if call.state == "unknown" and not t.incoming and t.state == "dialling" else call.state
         if call.state == "active" and not t.answered:
             t.answered, t.since = store.now_ms(), mono_ms()
             self.store.answer_call(t.id)
@@ -620,6 +621,8 @@ class Phone:
         if ringing is not None and ringing.nameless:
             pass
         elif ringing is not None and not ringing.silenced:
+            if self.ringer.sounding and self.ringer.soft and not talking:
+                self.ringer.stop()                  # the first call has ended: no knock any more, it rings
             if not self.ringer.sounding:
                 if self.passes(ringing):
                     self.ringer.ring(self.settings, soft=bool(talking))

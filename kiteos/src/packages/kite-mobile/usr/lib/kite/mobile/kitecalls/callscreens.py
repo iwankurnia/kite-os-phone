@@ -519,6 +519,8 @@ class Slide(Gtk.DrawingArea):
         self.set_can_focus(True)
         add_class(self, "kc-slide")
         km.set_name(self, text)
+        from kitemobile.widgets import _role
+        self.get_accessible().set_role(_role("PUSH_BUTTON"))        # Enter and space do what the slide does
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.BUTTON_MOTION_MASK |
                         Gdk.EventMask.TOUCH_MASK)
         drag = self.drag = Gtk.GestureDrag.new(self)

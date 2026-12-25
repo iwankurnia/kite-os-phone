@@ -923,6 +923,12 @@ impl Modem {
     /// Whoever listens hears once that a call is answered; ModemManager hears the
     /// ringing.
     fn calls_changed(&mut self) {
+        // nothing goes on that it could wait for: it rings, or nobody could take it
+        if !self.calls.values().any(|c| c.leaving.is_none() && c.stat < 4) {
+            for c in self.calls.values_mut().filter(|c| c.stat == 5) {
+                c.stat = 4;
+            }
+        }
         let new: Vec<u8> = self.calls.iter().filter(|(n, c)| c.stat == 0 && !self.active.contains(n)).map(|(n, _)| *n).collect();
         for n in new {
             self.active.insert(n);
@@ -940,14 +946,16 @@ impl Modem {
             self.event(format!("call busy {n}"));
         }
         self.event(format!("call end {n}"));
-        self.ring_or_not();
+        self.calls_changed();
         // ModemManager takes "NO CARRIER" for the end of the first call it knows. With
         // another one left it finds out by itself: it asks for the list every 2 s
         // while one is held or waits.
         if self.live() == 0 && self.dialled.is_empty() {
             self.at_call_over(busy);
         }
-        if self.calls.is_empty() {
+        if !self.calls.is_empty() {
+            self.set_timer(Timer::CallCheck, 800);
+        } else {
             self.stop_timer(Timer::CallCheck);
             if self.radio_borrowed {
                 self.set_timer(Timer::RadioOff, 5_000);

@@ -241,13 +241,14 @@ def main(args):
         quiet_until_now(None)
         return 0
     tz, twelve, now = cd.local_zone(), clockring.twelve_hours(), time.time()
-    data = cd.load()
+    data, whole = cd.load(), cd.readable()
     alarm = dict(cd.find(data["alarms"], item) or {}) if kind == "alarm" else {}
     round_ = (data["snoozed"].get(item) or {}).get("round", 0) if kind == "alarm" else 0
     timer = dict(cd.find(data["timers"], item) or {}) if kind == "timer" else {}
     plan = clockring.prepare(kind, item, due, now, tz, data, twelve)
-    keep(data)
-    if plan is None and kind == "alarm" and cd.find(data["alarms"], item) is None and not cd.readable():
+    if whole:                                   # else the alarms that cannot be read would be written over
+        keep(data)
+    if plan is None and kind == "alarm" and not whole:
         # systemd knows of an alarm and its file cannot be read: better one ring too many
         alarm = cd.new_alarm(name="Alarm")
         clock = datetime.datetime.fromtimestamp(now, tz)

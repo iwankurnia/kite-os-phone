@@ -129,6 +129,8 @@ def screens():
             self.connect("draw", self.paint)
             self.connect("key-press-event", self.key)
             self.connect("scroll-event", self.scroll)
+            from kitemobile.widgets import _role
+            self.get_accessible().set_role(_role("SPIN_BUTTON"))    # the arrow keys change it
             self.said()
 
         def value(self):

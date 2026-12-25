@@ -276,6 +276,9 @@ class System(World):
         for one in [path] if path else [p for p, s in self._states().items() if s != 7]:
             self._state(one, 7, reason)
 
+    def do_state(self, path, state):
+        self._state(path, state)
+
     def do_pick_up(self):
         for path, state in self._states().items():
             if state in (1, 2):

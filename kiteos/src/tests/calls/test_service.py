@@ -317,6 +317,23 @@ def test_waiting_call_held_and_back(rig):
     assert not rig.get("Sounding")
 
 
+def test_the_first_ends_while_the_second_waits(rig):
+    """It knocked softly beside the first call; now it rings as any other."""
+    path, t = ringing(rig)
+    rig.calls("Answer", "(us)", t["id"], "")
+    rig.wait(lambda: rig.talk(state="active"), "the first")
+    before = len(rig.seen("buzz", "session"))
+    second = rig.world("ring", number="+6281100002222")
+    rig.wait(lambda: rig.talk(state="waiting") and rig.get("Sounding"), "a knock")
+    rig.spin(0.3)
+    assert len(rig.seen("buzz", "session")) == before
+    rig.world("hang_up", path=path)
+    rig.world("state", path=second, state=3)
+    rig.wait(lambda: len(rig.seen("buzz", "session")) > before, "it rings")
+    rig.calls("Answer", "(us)", rig.talk(ringing=True)["id"], "")
+    rig.wait(lambda: rig.talk(state="active", number="+6281100002222"), "and is taken")
+
+
 def test_waiting_call_without_the_networks_help(rig):
     """This phone's modem has no hold (docs/MODEM.md): nothing is ended behind anybody's back."""
     rig.world("rule", name="hold", value=False)

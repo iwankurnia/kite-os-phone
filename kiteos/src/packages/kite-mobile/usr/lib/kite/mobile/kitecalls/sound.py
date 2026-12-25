@@ -302,14 +302,14 @@ class Ringer:
         self.bus, self.worker = bus, worker
         self.loud = Loud(worker)
         self.player = self.buzz = self.beside = None
-        self.sounding = False
+        self.sounding = self.soft = False
         self.paused = []
 
     def ring(self, settings, soft=False):
         """An incoming call. SOFT: another call is going on; a knock, no more."""
         if self.sounding:
             return
-        self.sounding = True
+        self.sounding, self.soft = True, soft
         if soft:
             self.player = Player(os.path.join(SOUNDS, "waiting.wav"), "phone", 0.25)
             return
