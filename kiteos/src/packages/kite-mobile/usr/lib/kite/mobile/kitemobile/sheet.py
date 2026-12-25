@@ -203,9 +203,9 @@ class Sheet:
             claim(gesture)
             self.host.follow(gesture, metrics.SLOP, dy)
 
-    def _pull(self):
+    def _pull(self, dy):
         """The content is at its top and is pulled further down."""
-        self.host.follow(self.scroller.kinetic.drag, 0, 0)
+        self.host.follow(self.scroller.kinetic.drag, metrics.SLOP, dy)
 
 
 class _OwnWindow:
@@ -233,7 +233,7 @@ class _OwnWindow:
         self.motion.on_dismissed = sheet.dismissed
         w.connect("delete-event", lambda *_: sheet.dismissed("back") or True)
         w.connect("key-press-event", self._key)
-        self.size = None
+        self.size, self.links = None, []
         w.connect_after("check-resize", lambda *_: self._fit())
         self._fit()
 
@@ -261,7 +261,28 @@ class _OwnWindow:
     def cover(self, _covered):
         """The compositor hides a sheet under a sheet by itself."""
 
-    def follow(self, _gesture, _already, _dy):
+    def follow(self, gesture, already, dy):
+        """The compositor takes the finger, and the touch is cancelled. An app that stalled asks too late: the finger has
+        lifted already, nobody takes it, and it is for us to say what becomes of the sheet."""
+        if self.links:
+            return
+        speed = curves.Speed()
+
+        def moved(_gesture, _dx, way):
+            speed.add(GLib.get_monotonic_time() / 1e6, way)
+
+        def over(*_):
+            for link in self.links:
+                gesture.disconnect(link)
+            self.links = []
+
+        def lifted(_gesture, _dx, way):
+            over()
+            end = curves.projected(way - already, speed.value(GLib.get_monotonic_time() / 1e6))
+            if end > self.window.get_allocated_height() / 2:
+                self.sheet.dismissed("drag")
+        moved(gesture, 0, dy)
+        self.links = [gesture.connect("drag-update", moved), gesture.connect("drag-end", lifted), gesture.connect("cancel", over)]
         self.motion.follow_finger()
 
     def hide(self, gone, _reason):

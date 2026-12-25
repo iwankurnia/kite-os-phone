@@ -33,9 +33,12 @@ class App:
         self.info = info
         self.id = info.get_id()
         self.name = info.get_display_name() or info.get_name() or self.id
+        self.full_name = self.name                      # what it is found by, and what its notifications say
         if self.name.endswith(" Web Browser"):          # "Brave": the rest would be cut under the icon
             self.name = self.name[:-len(" Web Browser")]
-        self.data = {"id": self.id, "name": self.name, "generic": info.get_generic_name() or "",
+        # the name an app has on its own window, where the launcher's is longer than an icon is wide
+        self.name = info.get_string("X-KiteOS-Short-Name") or self.name
+        self.data = {"id": self.id, "name": self.full_name, "generic": info.get_generic_name() or "",
                      "keywords": list(info.get_keywords() or []),
                      "categories": [c for c in (info.get_categories() or "").split(";") if c],
                      "exec": info.get_executable() or ""}
@@ -306,4 +309,4 @@ class Apps:
                 if laptop.note_key(app.id) == entry:
                     return app
         name = (record.get("app_name") or "").strip().casefold()
-        return next((a for a in self.all.values() if name and a.name.casefold() == name), None)
+        return next((a for a in self.all.values() if name and name in (a.name.casefold(), a.full_name.casefold())), None)

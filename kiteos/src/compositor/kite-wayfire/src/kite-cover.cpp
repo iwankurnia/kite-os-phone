@@ -63,6 +63,7 @@ namespace kite
 {
 static constexpr int64_t START_LIMIT = 12000;                     // ms: a desktop that is not ready by then is shown
 static constexpr int64_t LONGEST     = 20000;                     // ms: what anyone may ask for
+static constexpr int64_t START_MOST  = 60000;                     // ms: KITE_COVER_LIMIT, a phone's start is longer
 static const wf::color_t PLAIN = {0.106, 0.165, 0.227, 1.0};      // the compositor's background colour
 
 __attribute__((format(printf, 1, 2))) static void note(const char *format, ...)
@@ -221,7 +222,7 @@ class cover_output_t : public wf::per_output_plugin_instance_t
         state = {};
         state.begun   = now;
         state.fade_in = std::clamp<int64_t>(fade, 0, 2000);
-        state.limit   = now + std::clamp<int64_t>(limit, 100, LONGEST);
+        state.limit   = now + std::clamp<int64_t>(limit, 100, START_MOST);
         if (!hooked)
         {
             hooked = true;
@@ -495,8 +496,11 @@ class kite_cover_t : public wf::plugin_interface_t, private wf::per_output_track
         if (const char *pattern = getenv("KITE_COVER"))
         {
             start     = pattern;
-            start_end = wf::get_current_time() + START_LIMIT;
+            const char *limit = getenv("KITE_COVER_LIMIT");
+            start_end = wf::get_current_time() +
+                (limit ? std::clamp<int64_t>(atoll(limit), START_LIMIT, START_MOST) : START_LIMIT);
             unsetenv("KITE_COVER");        // once: not when the plug-in list changes, not for the apps
+            unsetenv("KITE_COVER_LIMIT");
             hide_cursor(true);
         }
 

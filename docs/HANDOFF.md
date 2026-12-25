@@ -13,8 +13,7 @@ stay outside the encrypted home. (4) No separate long password after a restart.
 (the lost touches, the lock, then merged first), `wip/audit-kit` (the two above, the lock's texture; the graphics memory does not grow with the phone's own plug-ins),
 `wip/encryption` (independent third round), `wip/audit-browser` (independent). Then the two final
 audits on the full image, then the step for the laptops.
-**First of all open: Wayfire keeps about 20 MB of graphics memory for each redrawn frame of apps that draw in memory (`browser.md`, `GPU=1 tools/local browser OUT textures`): only the
-Intel driver's cache, or real on the phone too?** Running: `wip/audit-kit` (gestures, kit,
+**Settled:** the pull "in one jump", `x_menu` and the graphics memory that grew without end (`docs/handover/audit-kit.md`). Running: `wip/audit-kit` (gestures, kit,
 keyboard; open: a lock picture that stayed, one frame of an app over the lock), `wip/encryption`, `wip/updates`. Tests are divided between
 the laptop and GitHub (`CLAUDE.md`).
 

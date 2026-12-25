@@ -25,6 +25,7 @@ class Mover:
         self.plugin = False
         self._due = 0
         self._tries = 0
+        self.line = wf.Line(log)
         self.connect()
 
     def connect(self):
@@ -51,6 +52,11 @@ class Mover:
         except wf.Error as e:
             log("%s: %s" % (method, e))
             return None
+
+    def _order(self, method, **data):
+        """Not lost and not waited for, however busy the compositor is."""
+        if not self.line.order(method, data or None):
+            log("%s: no compositor" % method)
 
     def _event(self, event):
         what = event.get("what") if isinstance(event, dict) else None
@@ -87,20 +93,20 @@ class Mover:
     # -- asking
     def home(self):
         if self.plugin:
-            self._call("kite-mobile/home")
+            self._order("kite-mobile/home")
             return
         for task in self.state["tasks"]:
-            self._call("wm-actions/set-minimized", view_id=task["view"], state=True)
+            self._order("wm-actions/set-minimized", view_id=task["view"], state=True)
 
     def task_view(self):
         """True when the compositor shows it (it draws the cards)."""
         if self.plugin:
-            self._call("kite-mobile/task-view")
+            self._order("kite-mobile/task-view")
         return self.plugin
 
     def back(self):
         if self.plugin:
-            self._call("kite-mobile/back")
+            self._order("kite-mobile/back")
 
     def launch(self, app_id, title, icon=None, image=None, colour=None):
         """The app's window comes out of ICON (x, y, w, h on the screen): the
@@ -113,38 +119,40 @@ class Mover:
                 data["image"] = image
             if colour:
                 data["colour"] = colour
-            answer = self._call("kite-mobile/launch", **data)
-            return bool(answer and answer.get("running"))
+            answer = self.line.ask("kite-mobile/launch", data)
+            if answer is None:                  # it will be done; whether the app runs, the list of windows says as well
+                return any(t.get("app_id") == app_id and t.get("view") and not t.get("kept") for t in self.state["tasks"])
+            return bool(answer.get("running"))
         for task in self.state["tasks"]:
             if task["app_id"] == app_id:
-                self._call("window-rules/focus-view", id=task["view"])
+                self._order("window-rules/focus-view", id=task["view"])
                 return True
         return False
 
     def launch_failed(self, app_id):
         if self.plugin:
-            self._call("kite-mobile/launch-cancel", app_id=app_id)
+            self._order("kite-mobile/launch-cancel", app_id=app_id)
 
     def close(self, app_id):
         for task in self.state["tasks"]:
             if task["app_id"] == app_id:
                 if self.plugin:
-                    self._call("kite-mobile/close", task=task["task"])
+                    self._order("kite-mobile/close", task=task["task"])
                 else:
-                    self._call("window-rules/close-view", id=task["view"])
+                    self._order("window-rules/close-view", id=task["view"])
 
     def open(self, task):
         if self.plugin:
-            self._call("kite-mobile/open", task=task["task"])
+            self._order("kite-mobile/open", task=task["task"])
         else:
-            self._call("window-rules/focus-view", id=task["view"])
+            self._order("window-rules/focus-view", id=task["view"])
 
     def icons(self, places):
         """Where Home shows what: {app id: (x, y, w, h)}."""
         if self.plugin:
-            self._call("kite-mobile/icons", icons={
+            self._order("kite-mobile/icons", icons={
                 k: dict(zip(("x", "y", "width", "height"), (int(v) for v in rect))) for k, rect in places.items()})
 
     def zoom(self, actual):
         if self.plugin:
-            self._call("kite-mobile/zoom", mode="actual" if actual else "fit")
+            self._order("kite-mobile/zoom", mode="actual" if actual else "fit")

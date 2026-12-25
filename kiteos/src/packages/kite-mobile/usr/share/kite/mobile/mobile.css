@@ -72,8 +72,11 @@
 .km-window list.kite-card > row.km-first { border-radius: 11px 11px 0 0; }
 .km-window list.kite-card > row.km-last { border-radius: 0 0 11px 11px; }
 .km-window list.kite-card > row.km-first.km-last { border-radius: 11px; }
+/* The theme shows hover and press as a shadow over the whole row. Hover comes to a phone, too: a page that GTK moves slides its
+   rows under the resting finger, and to GTK that is a pointer that came in. */
+.km-window row:hover { box-shadow: none; }
 .km-window list.kite-card > row:hover.activatable { background-color: transparent; background-image: none; }
-.km-window list.kite-card > row:active.activatable { background-color: @km_press; transition: none; }
+.km-window list.kite-card > row:active.activatable { background-color: @km_press; box-shadow: none; transition: none; }
 .km-window list.kite-card > row:focus { outline: 2px solid @kite_accent; outline-offset: -4px; -gtk-outline-radius: 8px; }
 .km-window list.kite-card > row:disabled image { opacity: 0.45; }
 .km-window list.kite-card > row:disabled label { color: alpha(@theme_fg_color, 0.45); }
@@ -289,7 +292,7 @@ button.km-bar-button:active, button.km-bar-button:checked { background-color: @k
 .km-places list > row:hover, .km-places list > row:selected {
     background-color: @kite_surface; background-image: none; box-shadow: none; color: @theme_fg_color; font-weight: 400;
 }
-.km-places list > row:active { background-color: @km_press; }
+.km-places list > row:active { background-color: @km_press; box-shadow: none; }
 .km-places list > row:selected image { color: @theme_fg_color; }
 
 /* dialogs of an app's own */

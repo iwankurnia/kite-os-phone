@@ -18,6 +18,7 @@ on:
       device: {description: Device folder, default: samsung-jackpotlte}
       dev: {description: 'Development image (ssh over the USB cable)', type: boolean, default: false}
       upload: {description: Keep the images for a day, type: boolean, default: false}
+      touches: {description: 'Repeat the three touches so many times (tests/vm/phonevm.py; a minute each)', default: ''}
       only: {description: 'Only this part of the test in QEMU, e.g. kernel_update (blank: all)', default: ''}
 concurrency:
   group: image-${{ github.ref }}-${{ github.event_name }}  # a push does not cancel a build asked for
@@ -96,7 +97,7 @@ jobs:
     needs: [packages, modem]
     runs-on: ubuntu-24.04-arm
     container: {image: 'debian:trixie', options: --privileged}
-    timeout-minutes: 90
+    timeout-minutes: ${{ inputs.touches && 170 || 90 }}
     steps:
       - name: Tools
         run: |
@@ -164,7 +165,8 @@ jobs:
           cat out/image/*/report.txt | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Test in QEMU
         id: vm
-        timeout-minutes: 60   # 15 to 35 are usual
+        timeout-minutes: ${{ inputs.touches && 110 || 60 }}   # 15 to 35 are usual
+        env: {TOUCHES: '${{ inputs.touches }}'}
         run: |
           df -h /var/tmp .
           tests/vm/prepare.sh out/image/"$DEVICE"*/rootfs.img work/vm

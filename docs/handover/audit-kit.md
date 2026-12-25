@@ -26,14 +26,42 @@ and proves itself on a made-up leak.
 
 The lock's picture that stayed once in forty films: the film's camera did not see a frame that Wayfire painted by itself. With one that sees all, 160 of 160 (51774223622).
 
-## State, 25 December 2026, evening
-- **86bfb70 is the last state that is green everywhere:** Motion 51783346748, Shell and motion 51783350048, KiteOS tests 51783353460, Phone screens 51783357414 (201 pictures, touch,
-  typing, soak), Phone screens `only=touch` 51783360518. Background apps 51776986723 is from an earlier state (70315ede).
-- **Open, low:** a page that GTK moves (`KITE_STRIPS=0`, and every scroller that is no kit `Page`, such as a conversation) shows the row under the finger grey as long as it is
-  held. Test: `behave.py KITE_STRIPS=0 pictures*2`, 4 of 14 checks red (51784165232, 51785447241); all else without strips is good (88 of 92). Whether it was so before this
-  branch has not been tried. Known: neither the row's state nor its style says "pressed", its background is worked out as clear, and it is painted grey all the same.
-  Tried without effect: `queue_draw`, `invalidate_rect` of the list, a class without colour and fade (`km-passed`, still in the code after 86bfb70, to be taken out if it
-  does not help). Next: does a redraw of the whole window while the finger is down change it? If yes, GTK's picture of the page is stale; if not, look for who else paints there.
+## Graphics memory (the browser's 1.2 GB)
+Two things, both measured on the laptop's Intel chip with `tests/mobile/chip.py` (`tools/local run OUT --chip [all]`), a window that repaints ten times a second:
+1. **The driver collects copies until a frame is submitted.** A headless screen takes every opaque window that fills it (direct scan-out), Wayfire draws no frame, and nothing is ever submitted. Wayfire
+   without our plug-ins: 28 to 2524 MB in 13 s, and it did not survive the next screenshot; 68 MB, steady, with scan-out off. With the phone's plug-ins only the lock screen did it: 1110 MB after 8 s,
+   of which 1062 were free as soon as a screenshot made the driver submit. `kite-damage` now flushes every eighth commit.
+2. **A texture is used again only when nobody else holds it.** Wayfire does; `kite-damage` mends that for windows (a caret costs 0.33 ms of processor time instead of 1.0). The lock screen is no view
+   and was not watched: every frame of it was copied whole, 9.6 MB. Mended.
+
+**The real lock screen** (`tools/local run OUT --locks`, shared memory of the container, which has the chip's buffers in it), one checkout, only the plug-ins changed:
+
+| | came up | PIN page | after a wrong PIN | most | opens with the right PIN |
+|---|---|---|---|---|---|
+| before, 3 times | 39 to 59 MB | 159 to 179 | 839 to 1418 | 1487, the container full | 2 of 3 |
+| after, 5 times | 41 to 59 | 109 at most | 58 | 109 | 5 of 5 |
+
+Limits: `locks.py` (200 MB more than at the beginning), `chip.py` (150 MB), both with direct scan-out on. They need the laptop: GitHub's machines have no chip.
+
+On the phone: a real screen refuses windows drawn in memory, so 1 needs a full-screen film with another program drawing behind it. Panfrost copies with the processor and has no such collection, and
+gives freed memory back after one to two seconds, or at once when the kernel asks (read in Mesa 25.0.7, not measured). 2 is real there.
+`SOFT=1` of `tools/local` is gone: it never drew in software. Numbers "in software" in our documents are GitHub's and right.
+
+## Since main c55ad7b9
+- **A pull on a sheet or the keyboard** counted from where the finger was when the app's request came; what it had moved while the app was busy was lost. Now from where it landed, less 8. A flick that was
+  over before the app heard of it: the kit decides itself. Without the plug-ins, a pull that began on the sheet's content got stuck.
+- **X11 windows that draw before they are announced** are shown (`patches/wayfire/16`, kite-wayfire +kite3): a race in wlroots 0.18, laptops have it too.
+
+- **The log of touches** (`kite-mobile/touches`, from the shell) keeps no place on the lock screen and on the keyboard, and `kite-keyboard/tap` tells none on the lock screen: any program of the
+  person's could have read the PIN out of them. The shell's line of orders (`wf.Line`) and the long press by the compositor's word were read: nothing found.
+
+## State
+- With `wip/mobile-shell` merged in, all green. Laptop: touch 102, typing 52, together, slow, locks, chip, lint. GitHub: Motion 51809213920 (films, sanitiser, KiteOS's Wayfire, plain), KiteOS tests
+  51809210327, Shell and motion 51809365848, Phone screens 51809206911 (part 1 on its second run) and 51813094681 (`only=touch`: 225 checks, and 99 with `KITE_STRIPS=0`, which had never been all good).
+- Part 1's first run: "a row of tiles goes sideways", without the plug-ins, once; not seen again in 12 repetitions of that part on the laptop and two runs on GitHub. The cause is not known.
+- `tools/local unit kiteos/src/tests/shell` shows five failures that are the small image's (paths, process 1); `tools/local kiteos` and GitHub have the right one.
+- The row that stayed grey under a held finger on pages that GTK moves (`KITE_STRIPS=0`, conversations) is mended: GTK takes the resting finger for a pointer that came in when the page slides
+  under it, and the theme shows hover as a shadow over the whole row, which `mobile.css` had not cleared. The pressed look had the same shadow on top of ours and was three times as dark as meant.
 
 ## Changed for others
 - `phone_t` takes a `sandbox_t&`. The film's camera stays on between steps (`between`).

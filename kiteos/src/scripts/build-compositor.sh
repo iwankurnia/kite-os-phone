@@ -5,6 +5,7 @@
 #   scripts/build-compositor.sh [OUT_DIR]
 # The plug-ins are built against Debian's Wayfire 0.9 and only load into a
 # Wayfire of the same ABI, hence the exact Depends below.
+# KITE_FILM=1: beside it libkite-reel.so, the camera of tests/mobile/together/film_lock.py.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:-$REPO/out/debs}
@@ -31,10 +32,11 @@ version=$(sed -n "s/^ *version: '\([^']*\)'.*/\1/p" "$WORK/src/meson.build" | he
 [ -n "$version" ] || { echo "no version in meson.build" >&2; exit 1; }
 arch=$(dpkg --print-architecture)
 
-meson setup "$WORK/build" "$WORK/src" --prefix=/usr --buildtype=release >"$WORK/meson.log" 2>&1 \
+meson setup "$WORK/build" "$WORK/src" --prefix=/usr --buildtype=release ${KITE_FILM:+-Dfilm=true} >"$WORK/meson.log" 2>&1 \
     || { tail -n 40 "$WORK/meson.log" >&2; exit 1; }
 ninja -C "$WORK/build" >"$WORK/ninja.log" 2>&1 || { tail -n 40 "$WORK/ninja.log" >&2; exit 1; }
 meson test -C "$WORK/build" --print-errorlogs
+[ -z "${KITE_FILM:-}" ] || cp "$WORK/build/libkite-reel.so" "$OUT/"
 root=$WORK/root
 DESTDIR=$root meson install -C "$WORK/build" --no-rebuild >/dev/null
 # The test programs are not shipped.

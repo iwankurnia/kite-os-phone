@@ -22,7 +22,7 @@ APPS = (("kite-calendar", "Calendar", "kite-calendar", ""), ("kite-photos", "Pho
         ("kite-calls", "Phone", "kite-calls", ""), ("kite-messages", "Messages", "kite-inbox", ""),
         ("kite-browser", "Browser", "brave-browser", "New tab;Private window"), ("kite-maps", "Maps", "kite-maps", ""),
         ("whatsapp", "WhatsApp", "whatsapp", ""), ("telegram", "Telegram", "telegram", ""),
-        ("kite-mail", "Mail", "thunderbird", ""), ("kite-podcasts", "Podcasts and radio plays", "kite-podcasts", ""))
+        ("office", "LibreOffice Calc", "kite-generic", ""), ("kite-mail", "Mail", "thunderbird", ""), ("kite-podcasts", "Podcasts and radio plays", "kite-podcasts", ""))
 NOW = datetime.datetime(2026, 12, 20, 10, 24, 5)
 
 
@@ -213,7 +213,8 @@ def lock(what):
     view.set_network(("network-wireless-signal-good-symbolic", "Connected to Wi-Fi"))
     view.bar.set_modem({"sim": "ready", "registered": True, "operator": "Nusantara", "strength": 80, "off": False})
     view.led = "/x"
-    view.torch.show()
+    view.torch.set_visible(what != "lock-no-torch")
+    view.phone.set_visible(what == "lock-no-torch")
     window.add(view)
     records = [dict({"id": i, "app_name": n[0], "desktop_entry": n[1], "summary": n[2], "body": n[3], "read": False,
                      "time": time.time() - n[4], "urgency": 1, "app_icon": "kite-settings" if not n[1] else ""})
@@ -246,6 +247,9 @@ def lock(what):
         call = mm.Call("/c")
         call.incoming, call.number, call.state = True, "+62 855 0000 0007", "active" if what == "login-talking" else "ringing"
         view.calls.call_changed(call)
+    elif what in ("login-alarm", "login-timer"):
+        view.calls.door.open.append({"about": {"id": 1, "kind": what[6:], "hour": 6, "minute": 30, "snooze": -1 if what == "login-alarm" else 0}})
+        view.calls.door.changed()
     elif what == "lock-power":
         view.show_power()
     if what == "login":                         # the picture that stays until Home has drawn is made from this page
@@ -440,15 +444,24 @@ def open_at(shell, what):
         from kiteshell import hang, hangdialog
         title, sub = hang.wording("Files")[:2]
         hangdialog.HangDialog(shell, title, sub, icon="kite-files").present()
-    elif what == "password":
+    elif what in ("password", "password-pin", "password-wrong"):
         from kiteshell import polkitagent
         polkitagent.Prompt.begin = lambda self: None
         polkitagent.app_from_chain = lambda *_a: {"name": "App Centre", "icon": "kite-app-centre", "program": "/usr/bin/kite-apps"}
+        if what != "password":                  # the password is a PIN; and a program that nobody knows by its name
+            from phonelock import tries
+            tries.pin_length = lambda name, home=None: 6
+            polkitagent.app_from_chain = lambda *_a: {"name": "", "icon": "", "program": "/usr/bin/id"}
         agent = polkitagent.Agent(shell)
         agent.current = polkitagent.Request(None, "org.freedesktop.packagekit.package-install", "Authentication is required",
                                             "", {"polkit.subject-pid": "1"}, "c", [("unix-user", {"uid": os.getuid()})])
+        if what != "password":
+            agent.current = polkitagent.Request(None, "org.freedesktop.policykit.exec", "Authentication is needed to run `/usr/bin/id' as the super user",
+                                                "", {"polkit.subject-pid": "1", "program": "/usr/bin/id"}, "c", [("unix-user", {"uid": os.getuid()})])
         agent.prompt = polkitagent.Prompt(agent, agent.current)
         agent.prompt.show()
+        if what == "password-wrong":
+            agent.prompt.say_error(agent.prompt.said(polkitagent.WRONG))
 
         def fields(widget):
             if isinstance(widget, Gtk.Entry):

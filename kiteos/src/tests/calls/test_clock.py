@@ -94,6 +94,31 @@ def test_snooze_and_the_ring_after_it(desk):
     assert desk.wait(lambda: desk.get("Alarm"), "it rings again")["text"].startswith("Snoozed from")
 
 
+def visit(desk, folder):
+    """The sign-in screen's side of the door (phonelock/ringing.py), as another process has it."""
+    code = ("import sys; sys.path[:0] = [%r]\nfrom gi.repository import GLib\nfrom kiteclock import door\n"
+            "loop = GLib.MainLoop()\n"
+            "def told():\n    about = seen.Alarm\n    print('there' if about else 'gone', sorted((about or {}).items()), flush=True)\n"
+            "    seen.do('AlarmAnswer', '(us)', 1, sys.argv[1]) if about else loop.quit()\n"
+            "seen = door.Visitor(told)\nGLib.timeout_add(8000, loop.quit)\nloop.run()\n" % MOBILE)
+    return lambda word: subprocess.Popen([sys.executable, "-c", code, word], env=dict(desk.env, KITE_ALARM_DOORS=folder), stdout=subprocess.PIPE, text=True)
+
+
+@pytest.mark.parametrize("snooze, says, answer", [(10, "dismiss", "stop"), (10, "snooze", "snooze"), (0, "snooze", None)])
+def test_the_sign_in_screen_stops_it(desk, tmp_path, snooze, says, answer):
+    """Before the first sign-in: a door in /run, only while it rings, with no name on it."""
+    own = tmp_path / "doors" / str(os.getuid())
+    own.mkdir(parents=True)
+    alarm(desk, snooze=snooze, days=[0, 1, 2, 3, 4, 5, 6])
+    child = ring(desk, "alarm", "a1", KITE_CLOCK_RING_S="4" if answer is None else "60", KITE_ALARM_DOORS=str(tmp_path / "doors"))
+    door = desk.wait(lambda: [p for p in own.iterdir() if p.name.isdigit()], "the door")[0]
+    assert door.is_socket() and door.stat().st_mode & 0o777 == 0o660
+    heard = visit(desk, str(tmp_path / "doors"))(says).communicate(timeout=20)[0]
+    assert "Work" not in heard and "('kind', 'alarm')" in heard and "gone" in heard, heard
+    assert child.wait(10) == 0 and not list(own.iterdir()), "the door stays"
+    assert ("a1" in (data(desk).get("snoozed") or {})) == (answer == "snooze")
+
+
 def test_nobody_answers(desk):
     """It snoozes by itself three times before it gives up."""
     alarm(desk)

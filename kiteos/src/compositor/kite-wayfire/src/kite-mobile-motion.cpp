@@ -17,6 +17,7 @@
 // kite-edge, kite-overview or grid.
 
 #include "kite-motion-phone.hpp"
+#include "kite-touch-log.hpp"
 #include "kite-motion-test.hpp"
 #include "kite-sandbox.hpp"
 
@@ -219,6 +220,7 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
         ipc->connect(&on_client_gone);
         ipc->register_method("kite-mobile/watch", on_watch);
         ipc->register_method("kite-mobile/frames", on_frames);
+        ipc->register_method("kite-mobile/touches", on_touches);
         for (const auto& name : phone_t::methods())
         {
             wf::ipc::method_callback one = [this, name] (json_t j)
@@ -250,6 +252,7 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
 
         ipc->unregister_method("kite-mobile/watch");
         ipc->unregister_method("kite-mobile/frames");
+        ipc->unregister_method("kite-mobile/touches");
         watchers.clear();
         cancels.reset();
         phone.reset();
@@ -460,6 +463,14 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
         {
             ev->mode = wf::input_event_processing_mode_t::IGNORE;
         }
+
+        if (phone && ev->event && ev->event->touch)
+        {
+            const auto at = kite::touch::point(ev->event->touch, ev->event->x, ev->event->y);
+            const bool secret = phone->secret(at);
+            touches.down(ev->event->touch_id, ev->event->time_msec, wf::get_current_time(), secret ? -1 : at.x, secret ? -1 : at.y,
+                ev->mode == wf::input_event_processing_mode_t::IGNORE, phone->in_front());
+        }
     };
 
     wf::signal::connection_t<wf::input_event_signal<wlr_touch_motion_event>> on_motion =
@@ -471,6 +482,11 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
         {
             ev->mode = wf::input_event_processing_mode_t::IGNORE;
         }
+
+        if (ev->event)
+        {
+            touches.motion(ev->event->touch_id, ev->mode == wf::input_event_processing_mode_t::IGNORE);
+        }
     };
 
     wf::signal::connection_t<wf::input_event_signal<wlr_touch_up_event>> on_up =
@@ -479,6 +495,11 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
         if (phone && ev->event && phone->touch_up(ev->event->touch_id, ev->event->time_msec))
         {
             ev->mode = wf::input_event_processing_mode_t::IGNORE;
+        }
+
+        if (ev->event)
+        {
+            touches.up(ev->event->touch_id, ev->event->time_msec, wf::get_current_time());
         }
     };
 
@@ -527,6 +548,16 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
         }
 
         return phone ? phone->state() : wf::ipc::json_ok();
+    };
+
+    /** What became of the last touches (kite-touch-log.hpp). */
+    kite::touch_log_t touches;
+    wf::ipc::method_callback on_touches = [this] (json_t)
+    {
+        auto j = wf::ipc::json_ok();
+        j["now"]     = wf::get_current_time();
+        j["touches"] = touches.json();
+        return j;
     };
 
     wf::ipc::method_callback on_frames = [this] (json_t j)

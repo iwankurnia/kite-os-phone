@@ -1,6 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Sound Recorder
+X-KiteOS-Short-Name=Recorder
 GenericName=Voice recorder
 Comment=Record sound from a microphone
 Exec=kite-recorder
