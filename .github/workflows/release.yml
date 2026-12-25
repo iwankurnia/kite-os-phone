@@ -60,7 +60,7 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
-        with: {path: last, key: "release-last-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true}
+        with: {path: last, key: "release-last-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "release-last-${{ github.run_id }}-", fail-on-cache-miss: true}
       # What the Image and Kernel runs of this commit have built: without them this stops here
       - uses: actions/cache/restore@v4
         with:
@@ -108,7 +108,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
-        with: {path: out/release, key: "release-files-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true}
+        with: {path: out/release, key: "release-files-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "release-files-${{ github.run_id }}-", fail-on-cache-miss: true}
       - name: A draft, for the owner to look at, sign and publish
         run: |
           gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "KiteOS for phones ${TAG#v}" \
