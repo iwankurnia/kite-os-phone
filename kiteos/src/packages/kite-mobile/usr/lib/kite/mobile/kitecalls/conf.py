@@ -19,6 +19,7 @@ DEFAULTS = {
     "last_region": "",              # what the SIM said last
     "voicemail": "",
     "replies": ["I'll call you back.", "In a meeting. What's up?", "On my way.", "Can't talk now, please write."],
+    "bluetooth_first": False,       # calls go to a Bluetooth headset by themselves; learnt from what is chosen in a call
     "block_hidden": False,
     "delivery_reports": False,
 }

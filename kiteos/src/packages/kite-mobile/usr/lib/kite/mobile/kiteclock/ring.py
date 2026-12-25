@@ -301,6 +301,7 @@ def main(args):
 
 def keep(data):
     """Write it down. It rings whether there is room for that or not."""
+    from kiteapps import clockdata as cd
     tidy(lambda: cd.save(data))
 
 

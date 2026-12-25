@@ -629,6 +629,7 @@ class Phone:
                     ringing.silenced = True
         elif self.ringer.sounding:
             self.ringer.stop()
+        self.audio.blue_first = self.settings["bluetooth_first"]
         if ringing is not None and not self.looked_at:
             self.audio.look()
         self.looked_at = ringing is not None
@@ -971,6 +972,9 @@ class Phone:
     def do_Route(self, _sender, _call, route):
         if route not in sound.ROUTES:
             raise Refused("Route", "There is no such way.")
+        if "bluetooth" in self.audio.routes and (route == "bluetooth") != self.settings["bluetooth_first"]:
+            self.settings["bluetooth_first"] = self.audio.blue_first = route == "bluetooth"     # so the next call goes there, too
+            conf.save(self.settings)
         self.audio.route = route
         self.audio.set_route(route)
         self.tell("Audio")
@@ -1204,12 +1208,9 @@ class Phone:
 
     def part_came(self, name, sms):
         """A long text that is not whole yet. The parts have a place each in the modem, and
-        what never becomes whole would keep it for ever."""
+        what never becomes whole would keep it for ever. (Its age is not read from its time stamp:
+        with a wrong clock the first half would go while the second is on its way.)"""
         if name in self.parts:
-            return
-        age = (store.now_ms() - (stamp(sms.stamp) or store.now_ms())) / 1000
-        if age > PART_KEEP:
-            self.forget_half(name, sms.path)
             return
         self.parts[name] = GLib.timeout_add_seconds(PART_WAIT, self.part_missing, name, sms)
         self.halves.append((name, sms.path))

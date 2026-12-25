@@ -422,6 +422,7 @@ class CallAudio:
         self.routes, self.bluetooth = ["earpiece", "speaker"], ""
         self.streams = self.link = self.follow = None
         self.watched = None
+        self.blue_first = False         # until it was chosen once: nobody has heard a call there yet (docs/AUDIO.md)
         self.restarts = 0
         self.card = None
 
@@ -583,19 +584,23 @@ class CallAudio:
                 there.append(route)
         if not self.on:
             self.routes = there or ["earpiece"]
-            self.route = self.routes[0]
+            self.route = self._usual()
         return mine, blue, there
+
+    def _usual(self):
+        """Where a call goes that nobody has sent anywhere."""
+        return next((r for r in self.routes if r != "bluetooth" or self.blue_first), self.routes[0])
 
     def _choose(self):
         """See what there is, and send the sound to it."""
         if not self.on:
             return
         mine, blue, there = self._look()
-        new = [r for r in there if r not in self.routes and r in ("bluetooth", "headset")]
+        new = [r for r in there if r not in self.routes and (r == "headset" or r == "bluetooth" and self.blue_first)]
         if new or self.chosen not in there:
             self.chosen = None                              # what was just connected is what is wanted
         self.routes = there or ["earpiece"]
-        self.route = self.chosen or self.routes[0]
+        self.route = self.chosen or self._usual()
         if mine is not None:
             self._profile(mine)
         elif blue is not None and self.route == "bluetooth":

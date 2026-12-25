@@ -99,7 +99,9 @@ class Round(Gtk.Box):
         circle.set_halign(Gtk.Align.CENTER)
         circle.set_center_widget(ui.kiteui.icon_image(icon, 24))
         column.pack_start(circle, False, False, 0)
-        column.pack_start(km.Label(words, xalign=0.5, use="second"), False, False, 0)
+        under = km.Label(words, xalign=0.5, use="second", lines=2)       # large words take a second line, none is cut
+        under.set_justify(Gtk.Justification.CENTER)
+        column.pack_start(under, False, False, 0)
         self.button.add(column)
         add_class(self.button, "kc-press")
         km.set_name(self.button, name or words)
@@ -244,9 +246,9 @@ class CallView(Gtk.Box):
 
     def goes_to(self):
         audio = self.phone.Audio
-        if "bluetooth" in audio["routes"]:
+        if audio["route"] == "bluetooth":
             return "Answers go to %s" % (audio["bluetooth"] or "the headset")
-        return "Answers go to the headphones" if "headset" in audio["routes"] else ""
+        return "Answers go to the headphones" if audio["route"] == "headset" else ""
 
     def other(self, call):
         """A second call, in one line at the top."""
@@ -271,6 +273,7 @@ class CallView(Gtk.Box):
         add_class(frame, "kc-glass", "kc-other")
         frame.set_margin_start(MARGIN)
         frame.set_margin_end(MARGIN)
+        frame.set_margin_bottom(SMALL)
         frame.pack_start(box, True, True, 0)
         return frame
 
@@ -300,7 +303,9 @@ class CallView(Gtk.Box):
 
     def lower_ringing(self, call, other):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=self.gap)
-        soft = Gtk.Box(spacing=GAP, homogeneous=True)
+        # beside each other as long as both fit whole
+        soft = Gtk.Box(spacing=GAP, homogeneous=True, orientation=Gtk.Orientation.VERTICAL if km.text_scale() > 1.31 and not self.wide else
+                       Gtk.Orientation.HORIZONTAL)
         soft.set_halign(Gtk.Align.CENTER)
         if call["number"]:
             for icon, name, lower in (("chat-message-new-symbolic", "Message", "answers"), ("alarm-symbolic", "Remind me", "remind")):
@@ -401,11 +406,14 @@ class CallView(Gtk.Box):
         return box
 
     def choices(self, items, title):
-        """Large glass rows in place of the buttons; the last one goes back."""
+        """Large glass rows in place of the buttons; what does not fit is scrolled to. The
+        last one goes back and is always there."""
+        whole = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL)
+        whole.set_margin_start(MARGIN)
+        whole.set_margin_end(MARGIN)
+        head = words(title, "kc-clock")
+        whole.pack_start(head, False, False, SMALL)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL)
-        box.set_margin_start(MARGIN)
-        box.set_margin_end(MARGIN)
-        box.pack_start(words(title, "kc-clock"), False, False, SMALL)
         for icon, text, pressed, on in items:
             button = Gtk.Button()
             inner = Gtk.Box(spacing=MARGIN)
@@ -423,13 +431,18 @@ class CallView(Gtk.Box):
         back.add(km.Label("Back", xalign=0.5))
         add_class(back, "kc-choice", "kc-back")
         back.connect("clicked", lambda *_: self.turn("main"))
-        box.pack_start(back, False, False, 0)
-        if self.wide:
+        rest = sum(w.get_preferred_height()[1] for w in (head, back)) + 4 * SMALL + 2 * MARGIN
+        # upright, the upper part keeps the name of who calls in sight
+        most = self.room() - rest if self.wide else int(self.room() * 0.72) - rest
+        if box.get_preferred_height()[1] > most:
             scroll = km.Scroller(box)
             scroll.set_propagate_natural_height(True)
-            scroll.set_max_content_height(self.room() - WIDE)
-            return scroll
-        return box
+            scroll.set_max_content_height(max(112, most))
+            whole.pack_start(scroll, False, False, 0)
+        else:
+            whole.pack_start(box, False, False, 0)
+        whole.pack_start(back, False, False, 0)
+        return whole
 
     def lower_routes(self, _call, _other):
         audio = self.phone.Audio

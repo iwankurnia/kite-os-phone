@@ -65,7 +65,7 @@ class EmergencyView(Gtk.Stack):
             add_class(row, "kc-urgent", "km-picture")
             card.add_row(row)
         box.pack_start(card, False, False, 0)
-        box.pack_start(km.BigButton("Another emergency number", self.show_pad, kind="plain"), False, False, 0)
+        box.pack_start(km.BigButton("Another number", self.show_pad, kind="plain"), False, False, 0)
         box.pack_start(km.Label("Emergency calls work without credit. Without 2G coverage this phone may not be able to call.",
                                 use="second", lines=4), False, False, 0)
         self._show(box)

@@ -23,7 +23,8 @@ case "$*" in
     *"list cards"*) cat <<X
 [{"name":"alsa_card.a8","active_profile":"$(cat "$state")","properties":{"alsa.card":"0"},"profiles":{"off":{},"HiFi":{},"Voice Call":{}},
  "ports":{"[Out] Earpiece":{"availability":"availability unknown"},"[Out] Speaker":{"availability":"availability unknown"},
- "[Out] Headphones":{"availability":"$(cat "$KITE_LOG.jack" 2>/dev/null || echo not available)"},"[In] Mic1":{}}}]
+ "[Out] Headphones":{"availability":"$(cat "$KITE_LOG.jack" 2>/dev/null || echo not available)"},"[In] Mic1":{}}}
+ $([ -e "$KITE_LOG.blue" ] && echo ',{"name":"bluez_card.1","active_profile":"a2dp-sink","properties":{"device.description":"Buds"},"profiles":{"headset-head-unit":{}}}')]
 X
     ;;
     *"list sinks"*) echo '[{"name":"sink.a8","mute":true,"volume":{"front-left":{"value_percent":"13%"}},"properties":{"device.name":"alsa_card.a8"},
@@ -519,6 +520,25 @@ def test_sound_of_a_call(rig):
     server.close()
 
 
+def test_a_bluetooth_headset(rig):
+    """Nobody has heard a call on one yet: it is offered, and used by itself once it was chosen."""
+    (rig.tmp / "sound.blue").write_text("")
+    def call():
+        _p, t = ringing(rig)
+        rig.calls("Answer", "(us)", t["id"], "")
+        rig.wait(lambda: rig.talk(state="active") and "bluetooth" in rig.get("Audio")["routes"], "the call")
+        rig.spin(0.3)
+        return rig.get("Audio")["route"]
+    assert call() == "earpiece" and rig.get("Audio")["bluetooth"] == "Buds"
+    rig.calls("Route", "(s)", "bluetooth")
+    rig.wait(lambda: "set-card-profile bluez_card.1 headset-head-unit" in rig.sound(), "sent there")
+    rig.world("hang_up")
+    rig.wait(lambda: not rig.get("Calls"), "over", 10)
+    assert call() == "bluetooth"
+    rig.calls("Route", "(s)", "earpiece")
+    assert rig.get("Settings")["bluetooth_first"] is False
+
+
 def test_the_service_dies_in_a_call(rig):
     _p, t = ringing(rig)
     rig.calls("Answer", "(us)", t["id"], "")
@@ -827,12 +847,13 @@ def test_a_long_text_in_parts(rig):
 
 def test_halves_do_not_fill_the_modem(rig):
     """Anybody can send first parts of texts that never go on; the modem has few places."""
-    old = rig.world("text", text="", state=2, ago=4 * 86400)
-    rig.wait(lambda: [e["path"] for e in rig.seen("forget text")] == [old], "an old one goes at once")
-    first = rig.world("text", text="", state=2)
-    for _ in range(20):
+    first = rig.world("text", text="", state=2, ago=4 * 86400)
+    for _ in range(19):
         rig.world("text", text="", state=2)
-    rig.wait(lambda: [e["path"] for e in rig.seen("forget text")] == [old, first], "the oldest makes room")
+    rig.spin(0.5)
+    assert not rig.seen("forget text")
+    rig.world("text", text="", state=2)
+    rig.wait(lambda: [e["path"] for e in rig.seen("forget text")] == [first], "the oldest makes room")
     assert len(rig.world("kept")) == 20 and not rig.notes()
 
 
@@ -972,10 +993,12 @@ def test_codes(rig):
 def test_pin_and_puk(rig):
     rig.world("modem", state=2, lock=2, voice=False)
     rig.wait(lambda: rig.get("Line")["why"] == "pin", "locked")
-    for left in (2, 1, 0):
+    for left in (2, 1):
         assert "Error.Wrong" in refused(rig, "Unlock", "(s)", "9999")
         rig.wait(lambda n=left: rig.get("Line")["pin_left"] == n, "tries left")
-    rig.wait(lambda: rig.get("Line")["why"] == "puk", "blocked")
+        assert rig.get("Line")["puk_left"] == -1                    # nobody has asked for that
+    assert "Error.Wrong" in refused(rig, "Unlock", "(s)", "9999")
+    rig.wait(lambda: rig.get("Line")["why"] == "puk" and rig.get("Line")["puk_left"] == 10, "blocked")
     assert "Error.Wrong" in refused(rig, "Unblock", "(ss)", "0", "4321")
     rig.calls("Unblock", "(ss)", "12345678", "4321")
     rig.wait(lambda: rig.get("Line")["calls"], "open")

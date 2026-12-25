@@ -178,6 +178,7 @@ class Page(Gtk.Overlay):
             holder.connect("size-allocate", lambda *_: GLib.idle_add(self._room) and None)
         self._insets = (metrics.STATUS_BAR, metrics.GESTURE_BAR)
         self._under = 0
+        self.clear_of = 0                       # so high over the gesture bar the window's round button reaches
         self.connect("draw", self._draw_mica)
         self.set_big_title(True)
         self._layout()
@@ -300,7 +301,8 @@ class Page(Gtk.Overlay):
         foot = self.foot_holder.get_preferred_height()[1] if self.foot is not None else \
             self._insets[1] + self._under
         if self.scroller is not None:
-            foot += metrics.WIDE
+            # the round button floats over the end of the first page: what stands last ends above it
+            foot = max(foot + metrics.WIDE, self._insets[1] + self.clear_of + metrics.GAP if self.clear_of else 0)
         elif self.foot is None:
             foot = self._insets[1] + self._under
         if self.column.get_margin_bottom() != foot:
@@ -533,6 +535,13 @@ class Frame:
 
     def fit_page(self, page):
         top, _right, bottom, _left = self.get_insets()
+        if hasattr(page, "clear_of"):
+            # also while the button is away for a page on top: coming back, nothing has moved
+            first = self.fab is not None and self.stack is not None and page is self.stack.pages[0]
+            reach = metrics.EDGE + (PILL_GAP + PILL + metrics.SMALL if self.tabs is not None else metrics.GAP) if first else 0
+            if page.clear_of != reach:
+                page.clear_of = reach
+                page._room()
         if hasattr(page, "set_insets"):
             page.set_insets(top, bottom, self.under())
 
