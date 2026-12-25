@@ -114,6 +114,9 @@ class Phone:
             if os.path.exists(self.boot):
                 break
             time.sleep(0.1)
+        # udev has the partitions of a new disk read again, and that forgets which were locked. (On the phone the kernel
+        # refuses it, because one of them is mounted.)
+        sh("udevadm", "settle")
         for n in "123":
             must("blockdev", "--setro", self.loop + "p" + n)
 
@@ -258,6 +261,12 @@ def refused(p, what, words):
     check("  and nothing is left of it", not os.path.exists(kk.STATE + "/trial"), os.listdir(kk.STATE))
 
 
+def installed():
+    code, said = run("install")
+    if code:
+        check("installing, to begin with", False, said)
+
+
 def state():
     return json.loads(run("--json")[1])["state"]
 
@@ -399,6 +408,7 @@ with open(T + "/devices/%s/device.conf" % DEVICE, encoding="utf-8") as f:
 
 # ---------------------------------------------------------- while it writes --
 print("== a write that fails")
+GARBAGE = 'for a; do case $a in of=*) exec "$real" if=/dev/urandom "$a" bs=1048576 count=4 conv=notrunc,fsync ;; esac; done'
 TARGET = '[[ " $* " == *" of=/dev/loop"* ]] || exec "$real" "$@"\n'
 with phone() as p:
     faulty("dd", TARGET + '[ -e %s/once ] && exec "$real" "$@"; touch %s/once; "$real" "$@" count=3' % (W, W))
@@ -413,7 +423,7 @@ with phone() as p:
     check("never: the former one is written again at once", code == 1 and p.holds(old) and "former one is in its place again" in said, said)
     check("  and the phone goes on as before", state() == "ready", state())
 with phone() as p:
-    faulty("dd", TARGET + 'exec "$real" "$@" count=3')
+    faulty("dd", TARGET + GARBAGE)
     code, said = run("install")
     check("nothing can be written: it says so, loudly", code == 3 and "DAMAGED" in said and state() == "damaged", (code, said))
     faulty("dd", "")
@@ -422,8 +432,8 @@ with phone() as p:
     start(OLD)
     check("  and all is well", state() in ("ready", "refused"), state())
 with phone() as p:
-    faulty("dd", TARGET + 'exec "$real" "$@" count=3')
-    run("install")
+    faulty("dd", TARGET + GARBAGE)
+    check("the same again", run("install")[0] == 3)
     faulty("dd", "")
     power(20)
     code, said = run("install")
@@ -477,26 +487,26 @@ for when, text, there in (
 
 print("== the new kernel does not start")
 with phone() as p:
-    run("install")
+    installed()
     with open(kk.FORMER, "rb") as f:
         p.flash(f.read())
     start(OLD)
     check("put back with TWRP: it is not offered again", state() == "refused" and kk.record("holds")["KERNEL"] == OLD, state())
 with phone() as p:
-    run("install")
+    installed()
     start(OLD, second=True)
     check("started with volume down: both are known, the new one stays on trial", state() == "second", state())
     code, said = run("back")
     check("  and back is possible from there", code == 0 and p.holds(old), said)
 with phone() as p:
-    run("install")
+    installed()
     p.flash(later)
     start(NEXT)
     check("another one written from a computer is taken as it is",
           kk.record("holds").get("KERNEL") == NEXT and kk.record("holds")["VERSION"] == version(NEXT) and state() == "current",
           (kk.record("holds"), state()))
 with phone() as p:
-    run("install")
+    installed()
     p.flash(new[:9 * MIB] + os.urandom(MIB) + new[10 * MIB:])
     start(NEW)
     check("BOOT is torn although KiteOS runs: said, and mended", state() == "damaged" and run("install")[0] == 0 and p.holds(new), state())
