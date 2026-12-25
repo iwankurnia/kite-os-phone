@@ -103,87 +103,93 @@ def video():
     Gtk.main()
 
 
+def everywhere(run, b, times):
+    s = run.s
+    b.many("Home", times)
+    run.check("and the shell heard it", s.log_text().count("the screen comes on") >= 2 * times, str(s.log_text().count("the screen comes on")))
+    s.drag(180, 736, 180, 300, 160)
+    time.sleep(1)
+    s.tap(180, 619)
+    s.wait(lambda: run.state()["keyboard"], 8, "no keyboard")
+    b.many("the keyboard up", times)
+    run.action("home")
+    time.sleep(.6)
+    s.tap(48, 540)
+    s.wait(lambda: any(t["view"] for t in run.state()["tasks"]), 15, "the app did not open")
+    time.sleep(1)
+    b.many("an app in front", times)
+    film = s.start(["python3", os.path.abspath(__file__), "--video"])
+    s.wait(lambda: len([t for t in run.state()["tasks"] if t["view"]]) > 1, 15, "the video did not open")
+    time.sleep(1)
+
+    def full(on):
+        film.send_signal(signal.SIGUSR1 if on else signal.SIGUSR2)
+        s.wait(lambda: run.state()["fullscreen"] == on, 5, "it does not %s the screen" % ("fill" if on else "leave"))
+        time.sleep(.1)
+    # as a video that begins, or a call that fills the screen: from then on Wayfire's idle timer hears nothing
+    b.many("an app fills the screen in the dark", times, meanwhile=lambda: full(True), before=lambda: full(False))
+    full(False)
+    # and when it lets go again: a dark screen stays dark (nobody is there), and a lit one goes dark in its time
+    self_lit = stays_lit = 0
+    for _i in range(times):
+        b.idle(2)
+        s.wait(b.dark, 8, "it does not go dark by itself")
+        full(True)
+        full(False)
+        self_lit += b.until(False, .6) is not None
+        if b.dark():
+            full(True)
+            b.press()
+            full(False)
+            stays_lit += b.until(True, 4) is None
+        b.idle(-1)
+        s.call("kite-power-key/screen-on")
+        time.sleep(.3)
+    run.check("the end of a video does not light a dark screen", not self_lit, "%d times of %d" % (self_lit, times))
+    run.check("and a screen lit during one goes dark after it", not stays_lit, "%d times of %d not" % (stays_lit, times))
+    film.terminate()
+
+    from rig import Rig
+    rig = Rig(session=s.env["DBUS_SESSION_BUS_ADDRESS"], env=dict(s.env, KITE_CALL_SCREEN="/usr/lib/kite/mobile/kite-call-screen"))
+    rig.wait(lambda: rig.get("Line")["calls"], "the network")
+    rig.world("ring", number="+6281200004417")
+    rig.wait(lambda: rig.talk(ringing=True), "ringing")
+    rig.calls("Answer", "(us)", rig.talk(ringing=True)["id"], "")
+    rig.wait(lambda: rig.talk(state="active"), "the call")
+    time.sleep(1)
+    b.many("during a call", times)
+    rig.calls("HangUp", "(u)", rig.talk(state="active")["id"])
+    time.sleep(1)
+    rig.close()
+
+    lock = s.start(["/usr/lib/kite/shell/kite-lock", "--foreground"])
+    time.sleep(3)
+    b.many("locked", times)
+    # the other way round: the shell is there and does what the button is for
+    good = 0
+    for _i in range(times):
+        if b.dark():
+            b.press()
+            b.until(False, 1)
+        time.sleep(.7)                      # not the second of two presses
+        b.press()
+        good += b.until(True, 1.5) is not None and b.until(False, .8) is None
+    run.check("locked and lit: a press darkens it, and it stays dark, %d times of %d" % (good, times), good == times)
+    s.call("kite-power-key/screen-on")
+    lock.send_signal(signal.SIGTERM)
+
+
 def main():
     if sys.argv[1:] == ["--video"]:
         return video()
     out = sys.argv[1]
     times = int(sys.argv[2]) if len(sys.argv) > 2 else 20
+    shell_only = sys.argv[3:] == ["shell"]      # only with the shell dead, and just back: --power 20 shell
     run = together.Run(out)
     s, b = run.s, Button(run)
     try:
-        b.many("Home", times)
-        run.check("and the shell heard it", s.log_text().count("the screen comes on") >= 2 * times, str(s.log_text().count("the screen comes on")))
-        s.drag(180, 736, 180, 300, 160)
-        time.sleep(1)
-        s.tap(180, 619)
-        s.wait(lambda: run.state()["keyboard"], 8, "no keyboard")
-        b.many("the keyboard up", times)
-        run.action("home")
-        time.sleep(.6)
-        s.tap(48, 540)
-        s.wait(lambda: any(t["view"] for t in run.state()["tasks"]), 15, "the app did not open")
-        time.sleep(1)
-        b.many("an app in front", times)
-        film = s.start(["python3", os.path.abspath(__file__), "--video"])
-        s.wait(lambda: len([t for t in run.state()["tasks"] if t["view"]]) > 1, 15, "the video did not open")
-        time.sleep(1)
-
-        def full(on):
-            film.send_signal(signal.SIGUSR1 if on else signal.SIGUSR2)
-            s.wait(lambda: run.state()["fullscreen"] == on, 5, "it does not %s the screen" % ("fill" if on else "leave"))
-            time.sleep(.1)
-        # as a video that begins, or a call that fills the screen: from then on Wayfire's idle timer hears nothing
-        b.many("an app fills the screen in the dark", times, meanwhile=lambda: full(True), before=lambda: full(False))
-        full(False)
-        # and when it lets go again: a dark screen stays dark (nobody is there), and a lit one goes dark in its time
-        self_lit = stays_lit = 0
-        for _i in range(times):
-            b.idle(2)
-            s.wait(b.dark, 8, "it does not go dark by itself")
-            full(True)
-            full(False)
-            self_lit += b.until(False, .6) is not None
-            if b.dark():
-                full(True)
-                b.press()
-                full(False)
-                stays_lit += b.until(True, 4) is None
-            b.idle(-1)
-            s.call("kite-power-key/screen-on")
-            time.sleep(.3)
-        run.check("the end of a video does not light a dark screen", not self_lit, "%d times of %d" % (self_lit, times))
-        run.check("and a screen lit during one goes dark after it", not stays_lit, "%d times of %d not" % (stays_lit, times))
-        film.terminate()
-
-        from rig import Rig
-        rig = Rig(session=s.env["DBUS_SESSION_BUS_ADDRESS"], env=dict(s.env, KITE_CALL_SCREEN="/usr/lib/kite/mobile/kite-call-screen"))
-        rig.wait(lambda: rig.get("Line")["calls"], "the network")
-        rig.world("ring", number="+6281200004417")
-        rig.wait(lambda: rig.talk(ringing=True), "ringing")
-        rig.calls("Answer", "(us)", rig.talk(ringing=True)["id"], "")
-        rig.wait(lambda: rig.talk(state="active"), "the call")
-        time.sleep(1)
-        b.many("during a call", times)
-        rig.calls("HangUp", "(u)", rig.talk(state="active")["id"])
-        time.sleep(1)
-        rig.close()
-
-        lock = s.start(["/usr/lib/kite/shell/kite-lock", "--foreground"])
-        time.sleep(3)
-        b.many("locked", times)
-        # the other way round: the shell is there and does what the button is for
-        good = 0
-        for _i in range(times):
-            if b.dark():
-                b.press()
-                b.until(False, 1)
-            time.sleep(.7)                      # not the second of two presses
-            b.press()
-            good += b.until(True, 1.5) is not None and b.until(False, .8) is None
-        run.check("locked and lit: a press darkens it, and it stays dark, %d times of %d" % (good, times), good == times)
-        s.call("kite-power-key/screen-on")
-        lock.send_signal(signal.SIGTERM)
-
+        if not shell_only:
+            everywhere(run, b, times)
         shell = run.shell
         os.kill(shell.pid, signal.SIGKILL)
         shell.wait()
@@ -199,7 +205,7 @@ def main():
             back.shell = s.start(["python3", "/repo/tests/mobile/shell/demo.py", "together"])
             s.wait(lambda: s.log_text().count("demo: ready") > said, 30, "the shell did not come up")
         back.shell = None
-        b.many("the shell has just come back", max(2, times // 5), before=back)
+        b.many("the shell has just come back", times if shell_only else max(2, times // 5), before=back)
         text = s.log_text()
         with open(os.path.join(out, "log.txt"), "w", encoding="utf-8") as f:
             f.write(text)
