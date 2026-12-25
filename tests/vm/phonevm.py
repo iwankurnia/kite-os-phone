@@ -565,6 +565,7 @@ def second_start(folder, out, r):
     r.check("Task view opens", motion(vm).get("base") == "tasks")
     vm.run(SESSION + "kite-shell-action home", 20)
     time.sleep(2 * SLOW)
+    crashes(vm, r)
     questions(vm, r)
     _code, text = vm.run("systemctl --failed --no-legend --plain; echo; tail -n 60 /home/%s/.local/state/kite/session.log; echo; " % ACCOUNT
                          + JOURNAL + "-p err | tail -n 40", 60)
@@ -572,6 +573,22 @@ def second_start(folder, out, r):
     code, text = vm.run("systemctl --failed --no-legend --plain")
     r.check("no unit has failed", text == "", text)
     vm.off()
+
+
+def crashes(vm, r):
+    """The shell and the keyboard come back by themselves, each once."""
+    shell = "pgrep -u %s -f %s$" % (ACCOUNT, SHELL)
+    keyboard = "pgrep -u %s -f kite-mobile-keyboard$" % ACCOUNT
+    for name, find in (("the shell", shell), ("the keyboard", keyboard)):
+        _code, old = vm.run(find)
+        vm.run("kill -9 %s" % " ".join(old.split()))
+        back = vm.wait("now=$(%s) && [ \"$now\" != \"%s\" ]" % (find, old), name + " again", 60)
+        time.sleep(8 * SLOW)
+        _code, now = vm.run(find)
+        r.check("%s comes back after a crash" % name, back and len(now.split()) == 1, "%s, then %s" % (old, " ".join(now.split())))
+    _code, text = vm.run(keyboard)
+    vm.shot("07-after-crashes")
+    r.check("with one keyboard and Home in front", len(text.split()) == 1 and motion(vm).get("base") == "home", text)
 
 
 def questions(vm, r):

@@ -65,10 +65,16 @@ A wider screen gets wider gaps, never other margins.
 `Unlocked(note)`, signal `NotesChanged`. The shell leaves hidden words out before it answers.
 
 **Calls and alarms** are kitecalls' (MOBILE-CALLS.md): the lock screen lays its `CallOverlay` over itself, volume keys ask it first,
-and Emergency call opens its page. Where it is not installed, and on the sign-in screen, the shell's own plain pad is used.
+and Emergency call opens its page. **The overlay must not take part in the window's `show_all()`**: shown without a call it is an empty ground over the
+keys, and the phone could not be unlocked (found on 25 December 2026, `locks.py` looks for it). Where it is not installed, and on the sign-in screen, the shell's own plain pad is used.
 
 **From `org.kiteos.Life1`**: `Running` (the shade's list with Stop), `ListApps` (chips on the cards), `AskBackground` (a question once for
 each app), `Ended` (Closed to save memory). Without it the shell shows less and works.
+
+**Volume keys take the photo** in an app whose launcher has `X-KiteOS-Shutter=<its name on the bus>` and which has an action `shutter` (Camera). A key that is
+held down counts once.
+
+**After a sign-in** its picture ("Welcome") lies over the screen until Home has drawn (`kiteshell.cover`, `Shell.lift_cover`); the shell's other parts start after that.
 
 ## The compositor's settings
 `kite-shell-config build` writes `~/.config/kite/wayfire.ini` at every sign-in and change. On a phone it takes the laptop's settings, replaces the
@@ -76,8 +82,17 @@ list of plug-ins by the one of `kite-mobile/usr/share/kite/mobile/wayfire.ini` (
 and sets reduced motion, text size and the Back bubble's colours for `kite-mobile-motion`. Of the laptop's plug-ins only those stay that move no
 windows (`WITH_PHONE`), `autostart` among them: it starts the session, and so this shell.
 
-The keyboard speaks to Wayfire with input-method-v2 there. KiteOS's `kite-osk` speaks version 1: **until the phone's keyboard is merged there is none**
-outside the lock screen, which has its own.
+## Keyboard
+`phoneshell/keys.py` starts `kite-mobile-keyboard` ([MOBILE-KIT.md](MOBILE-KIT.md)) and starts it again when it ends, three times a minute at most. The
+gesture bar gets a keyboard button over a program that does not say when a text field has the focus, or when "Open it by itself" is off.
+- On the shell's own surfaces (Start's search, a password question) it opens by a tap as in an app: the plug-in `kite-keyboard` tells of taps there
+  too (`"layer": true`), but not of a finger that the compositor kept for a gesture.
+- The lock screen, the sign-in and the first start have it inside their own window (`EntryKeyboard`): nothing of the session may lie over the lock.
+
+## Questions
+A card as large as the screen (a password question, "not responding", the power menu, the share sheet) is asked before anything else goes on: no
+shade comes over it, the keyboard stands on top of it, Back closes the keyboard first and then the card, and a swipe up or Home
+puts the card away as unanswered. Volume, a notification and a screenshot are smaller cards and stop nothing.
 
 ## Notifications
 - A notification stays alive for its sender until it is read or put away (the laptop ends it when its card goes), so that Reply and
@@ -122,7 +137,8 @@ In CI, in a compositor without a screen: everything under Tests. Memory with eve
 its pages and the shades move at 60 pictures a second, the power key, the torch, haptics, the modem's words, a real greetd start.
 
 ## Not there
-- An on-screen keyboard outside the lock screen, sign-in and first start (the kit's track; the panels already make room for it).
-- Double tap to wake: the touch controller's firmware would have to offer it.
+- Double tap to wake. Samsung's driver has a low power mode with gestures (`TO_LOWPOWER_MODE` in `sec_ts.c`), but the port's `s6sy761.c` found that the
+  controller raises no interrupt when it sleeps, and in suspend its supplies are off. It would need the chip awake, its power on and a
+  wake-up line for each touch in a pocket; what that costs can only be measured on the phone. The power key wakes it meanwhile.
 - The weather and the next event need an app that writes them (table above).
 - The desktop layout on an external screen: nothing here stands in its way (surfaces are made for the first screen, sizes come from it).

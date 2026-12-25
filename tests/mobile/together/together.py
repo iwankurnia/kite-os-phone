@@ -306,6 +306,14 @@ def go(r):
             print("no strace:", e)
     r.check("the shell still runs", r.shell.poll() is None)
     r.check("under 120 MB", r.memory()["Pss"] < 120, str(r.memory()))
+    r.shell.kill()                              # a crash: the next shell starts a keyboard of its own
+    try:
+        s.wait(lambda: s.ask_keyboard("org.freedesktop.DBus.Peer.Ping") != 0, 4, "")
+        gone = True
+    except RuntimeError:
+        gone = False
+    r.check("the keyboard ends with a shell that crashed", gone)
+    r.check("and the compositor goes on", r.state()["base"] == "home", str(r.state()))
 
 
 def real(out):

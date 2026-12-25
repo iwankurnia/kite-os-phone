@@ -316,8 +316,21 @@ def listen(board):
     return keep
 
 
+def end_with_parent():
+    """A shell that crashed starts a keyboard of its own again, and the compositor takes one input method only."""
+    import ctypes
+    parent = os.getppid()
+    try:
+        ctypes.CDLL(None).prctl(1, signal.SIGTERM, 0, 0, 0)     # PR_SET_PDEATHSIG
+    except (OSError, AttributeError):
+        return
+    if os.getppid() != parent:
+        sys.exit(0)                             # it was quicker
+
+
 def main():
     GLib.set_prgname("kite-mobile-keyboard")
+    end_with_parent()
     kiteui.init()
     look.load()
     glass._watch()
