@@ -185,6 +185,7 @@ class Studio:
             values = sorted(told[key][i] for i in moved)
             found[key] = [round(values[len(values) // 2], 2), round(values[-1], 2)]
         found["sent"] = round(sum(told["sent"]), 2)
+        found["back"] = round(differs(frames[0], frames[-1])[0], 2)      # how far from where it began
         found["each"] = {k: [round(v, 2) for v in told[k]] for k in ("work", "area", "sent", "camera")}
         return found
 

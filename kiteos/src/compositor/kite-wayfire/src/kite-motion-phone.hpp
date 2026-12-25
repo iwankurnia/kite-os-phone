@@ -5064,7 +5064,7 @@ class phone_t
         {
             // Start has not answered yet: the keyboard pushes the line up as it is, it does not come over it.
             put_still(f, typing.before, 1, s.whole(), 0, 0, 1, still);
-            const double line = typing.was - OVER, pushed = s.h - keyboard.in.value - 2 * OVER;
+            const double line = typing.was - OVER, pushed = s.h - keyboard.in.value - 2 * OVER; // (28 of it are the field's lower half)
             typing.top = line;
             if (typing.up && (typing.was > 0) && (pushed < line))
             {
@@ -5079,7 +5079,12 @@ class phone_t
         const double low  = std::max(typing.was, typing.is) - OVER, high = std::max(0.0, std::min(typing.was, typing.is) - OVER);
         const double band = std::max(0.0, s.h - keyboard.height - high);
         const double q    = typing.up ? 1 - ramp(keyboard.part(), typing.from, 1) : 1 - ramp(keyboard.part(), 0, std::max(0.01, typing.from));
-        const double top  = high + ((typing.up && (typing.top > 0) ? typing.top : low) - high) * q; // where the line is now
+        double top = high + ((typing.up && (typing.top > 0) ? typing.top : low) - high) * q; // where the line is now
+        if (typing.up)
+        {
+            top = std::max(high, std::min(top, s.h - keyboard.in.value - 2 * OVER)); // the keyboard goes on pushing it
+        }
+
         auto part = [&] (bool above, const rect_t& clip, double alpha, const where_t& where, int use)
         {
             if (above == typing.up)

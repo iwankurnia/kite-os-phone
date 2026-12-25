@@ -399,6 +399,9 @@ class Screen(Gtk.Overlay):
         self.right.pack_start(self.battery, False, False, 0)
         self.player = None
         self.on_media_command = None
+        # From the start: put in with the first swipe it did not know what that swipe had pressed, and a pull that began on a
+        # notification and was taken back opened it (kitemobile/touch.py)
+        kiteui.kitetouch.watch_cancels()
         self.drag = Gtk.GestureDrag.new(self)
         self.drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         self.drag.connect("drag-begin", self._touched)
@@ -496,13 +499,13 @@ class Screen(Gtk.Overlay):
     def _flatten(self, part):
         """What PART (the front, the pad) shows now, as a picture that the ground paints; itself it is not drawn meanwhile."""
         import cairo
-        if self.flat is not None or not part.get_mapped():
+        if self.flat is not None or not part.get_mapped() or not part.get_parent():
             return
-        scale, all_, own = self.get_scale_factor(), self.get_allocation(), part.get_allocation()
+        scale, all_, at = self.get_scale_factor(), self.get_allocation(), part.translate_coordinates(self, 0, 0)
         flat = cairo.ImageSurface(cairo.FORMAT_ARGB32, all_.width * scale, all_.height * scale)
         flat.set_device_scale(scale, scale)
         cr = cairo.Context(flat)
-        cr.translate(own.x - all_.x, own.y - all_.y)
+        cr.translate(*at)                       # (its allocation counts from a window of the overlay's)
         part.draw(cr)
         flat.flush()
         self.flat, self.risen = flat, 0.0

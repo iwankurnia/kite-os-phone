@@ -26,6 +26,23 @@ FAKE = {"KITE_SYS": "fake/sys", "KITE_BACKLIGHT_DIR": "fake/sys/class/backlight"
         "KITE_FLATPAK_DIR": "fake/flatpak-dir", "KITE_POWER_STATE": "fake/run/power"}
 
 
+# What no film may go beyond, a half more than was measured (2026-12-26): "sent" are screens copied to the graphics chip, which nothing
+# but the programs' drawing decides; "back": it ends where it began. Late frames are printed and not judged: other programs run here.
+LIMITS = {
+    "start-up": {"sent": 3.5}, "start-fling": {"sent": 7}, "start-fling-back": {"sent": 5}, "start-back": {"sent": .5},
+    "start-half-and-down": {"back": .1}, "start-search": {"sent": 6}, "search-type": {"sent": 10}, "home-page-half": {"back": .1},
+    "home-folder": {"sent": 2.2}, "home-folder-back": {"sent": .5}, "home-menu": {"sent": 3.2}, "home-menu-close": {"sent": .5},
+    "shade": {"sent": 2}, "shade-fling": {"sent": 10}, "shade-half": {"back": .1}, "quick-page": {"sent": 1.8},
+    "app-home": {"sent": 3.2}, "app-home-slow": {"sent": 2}, "switch": {"sent": 3.6}, "switch-half": {"back": .1}, "tasks": {"sent": 3.2},
+    "back-taken-back": {"back": .1}, "page-push": {"sent": 4.8}, "page-back-swipe": {"sent": 1.8}, "list-fling": {"sent": 9},
+    "long-fling": {"sent": 17}, "sheet-pull-back": {"back": .1}, "sheet-outside": {"sent": .5}, "field-low": {"sent": 5},
+    "set-fling": {"sent": 9.5}, "store-fling": {"sent": 14}, "files-folder": {"sent": 4.8}, "files-fling": {"sent": 9.5}, "photos-fling": {"sent": 9},
+    "photo-half": {"back": .1, "sent": .5}, "photo-zoom": {"sent": .5}, "music-fling": {"sent": 13}, "note": {"sent": .5}, "note-away": {"sent": .5},
+    "volume": {"sent": .5}, "password": {"sent": 6.5}, "lock-pull-half": {"back": .1}, "home-turned-round": {"back": .1}, "ten-scroll": {"sent": .5},
+    "call-answer": {"sent": 3.2},
+}
+
+
 def group(work):
     GROUPS[work.__name__] = work
     return work
@@ -49,7 +66,9 @@ class Phone:
         s.env.update({k: os.path.join(s.home, v) for k, v in FAKE.items()}, KITE_FIREWALL_TEST="1",
                      PATH=s.home + "/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin")
         self.studio = film.Studio(s, out)
-        self.film = self.studio.film
+
+    def film(self, name, work, **how):
+        return self.studio.film(name, work, limit=LIMITS.get(name), **how)
 
     def fill(self, *what):
         """Made-up files, people, texts, networks."""
@@ -518,6 +537,7 @@ def lock(p):
     held = []
     f("lock", lambda: held.append(s.start(["/usr/lib/kite/shell/kite-lock", "--foreground"])), after=3)
     f("lock-pull-half", lambda: p.swipe((180, 560), (180, 440), (180, 560), ms=500))
+    time.sleep(.3)
     f("lock-pin", lambda: p.swipe((180, 560), (180, 200), ms=180), after=1.2)
     f("lock-pin-back", lambda: p.swipe((2, 400), (130, 404), ms=200))
     p.swipe((180, 560), (180, 200), ms=180)
