@@ -43,8 +43,18 @@ The media branch has them in Terminal itself. The kit's half is taken out again.
 - `tests/mobile/why.sh GOOD BAD` looks for the commit between two that made a glide dearer (not used yet: the older commits need the older container).
 - The test machine's compositor paints in software: compare counts and the app's own time, never frames a second.
 
+## Open right now
+1. **A row stays pressed (grey) while a finger holds a scrolled page**, until the lift. Its state really is ACTIVE; `touch._stay_up` does not take it off, so
+   either no target is known or another row is meant. Perhaps older than the strips. Red in "Touch": "... and looks the same", the only 6 failures of 92.
+2. **`soak.py` is red now and then** ("KB each" over 48: Troubleshoot 53, Appearance 80; 10 and 1 on main). Measured over 68 openings: no memory grows, and with strips
+   the program holds 9 MB less than without. But one `strips.Picture` object an opening stays in Python: find who holds it.
+3. The answers to both should be in run 51747994742 (`only=why`, lines with GROW).
+4. **Take out again when they are answered:** `tests/mobile/grow.py`, `--grow` in `lay-over.sh`, the "told" and "lit" parts of `probe.py` ("strips"), the extra
+   `ask("strips")` in `behave.pictures`; in `mobile.yml` the step for `why` has to run `tests/mobile/why.sh` again.
+
 ## Runs
-Green on 2bec4d7a: KiteOS tests 51742211480, Phone apps 51742211464. The newest state: see the last lines of the log on this branch.
+On 998e4f93, all but the two points above: KiteOS tests 51743961006, Phone apps 51743960886, Motion 51743960907, Calls and texts 51743960889 green; Phone screens 51743960865
+red in parts 1 (point 1) and 4 (point 2), no finding in 199 screens. The strips themselves have run in all of them.
 
 ## Next
 1. The phone: glide through Settings' list with `kite-mobile/frames`, with and without `KITE_STRIPS=0`.
