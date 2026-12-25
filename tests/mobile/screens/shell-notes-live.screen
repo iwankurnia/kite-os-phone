@@ -6,3 +6,4 @@ env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
 settle = 900
 variants = light
 group = does
+draft = nothing to see until does.py sends a notification
