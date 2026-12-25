@@ -459,8 +459,10 @@ def walk(vm, r):
 
 
 def settled(vm):
-    """The login's picture stays for a while, then the compositor's plain colour shows until Home has drawn."""
-    time.sleep(12 * SLOW)
+    """The sign-in's picture lies over the screen until Home has drawn (kite-cover); then colours, three times running."""
+    began = time.time()
+    vm.wait(SESSION + "kite-wf call kite-cover/state | grep -q '\"active\": *false'", "the sign-in's picture gone", 40)
+    print("the sign-in's picture went after %d s" % (time.time() - began), flush=True)
     seen = 0
     for _i in range(30):
         seen = seen + 1 if vm.look()[2] > 40 else 0
@@ -494,9 +496,14 @@ def second_start(folder, out, r):
     code, _text = vm.run("pgrep -u %s -x wayfire" % ACCOUNT)
     r.check("a wrong PIN does not sign in", code != 0)
     vm.pin(PIN, (84, 180, 276), (319, 407, 495, 583))
+    began = time.time()
+    time.sleep(1.5 * SLOW)
+    vm.command("screendump", filename=os.path.join(out, "02-login-welcome.png"), format="png")
     ok = vm.wait("pgrep -u %s -x wayfire && pgrep -u %s -f %s$" % (ACCOUNT, ACCOUNT, SHELL), "the phone's shell", 180)
     r.check("the PIN signs in and starts the phone's shell", ok)
     settled(vm)
+    _code, text = vm.run("journalctl -b --no-pager -o short-monotonic -t kite-login | tail -n 30; tail -n 80 /home/%s/.local/state/kite/session.log" % ACCOUNT)
+    r.note("From the PIN to Home: %d s" % (time.time() - began), text)
     _w, _h, colours = vm.shot("03-home")
     r.check("Home shows", ok and colours > 40, "%d colours" % colours)
     state = motion(vm)

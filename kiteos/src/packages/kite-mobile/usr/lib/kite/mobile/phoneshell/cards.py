@@ -414,6 +414,12 @@ class PowerMenu(Surface):
                     self.grid.remove(tile)
                 self.grid.attach(tile, i % across, i // across, 1, 1)
             self.across = across
+            for i, tile in enumerate(self.tiles):       # the symbols of one row stand on one line, with a second line below or not
+                row = self.tiles[i // across * across:][:across]
+                mixed = any(t.kite_box.kite_lines for t in row)
+                tile.kite_box.set_valign(Gtk.Align.START if mixed else Gtk.Align.CENTER)
+                tile.kite_box.set_margin_top(12 if mixed else 0)
+                tile.kite_box.set_margin_bottom(12 if mixed else 0)
 
     def ground(self, cr):
         look.backdrop().paint(cr, 0, 0)
@@ -423,7 +429,8 @@ class PowerMenu(Surface):
     def tile(icon, title, text, call):
         button = Gtk.Button()
         button.get_style_context().add_class("ms-big-tile")
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box = button.kite_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.kite_lines = bool(text)
         box.set_valign(Gtk.Align.CENTER)
         disc = Gtk.Box()
         disc.get_style_context().add_class("ms-disc")

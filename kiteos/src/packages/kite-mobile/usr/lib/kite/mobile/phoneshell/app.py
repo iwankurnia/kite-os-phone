@@ -68,7 +68,22 @@ class Shell(Gtk.Application):
         self.steps = [self.start_notes, self.start_shades, self.start_cards, self.start_keys, self.start_life, self.start_lock_watch,
                       self.phone_times] + \
                      [lambda n=name: self.start_service(n) for name in self.services]
-        GLib.idle_add(self.next_step, priority=GLib.PRIORITY_LOW)
+        GLib.idle_add(self.lift_cover)
+
+    def lift_cover(self):
+        """After a sign-in its picture lies over the screen (kiteshell.cover): it fades into Home once that has
+        drawn, and only then comes the rest, so that nothing holds it up."""
+        def rest():
+            GLib.idle_add(self.next_step, priority=GLib.PRIORITY_LOW)
+        try:
+            from kiteshell import cover
+            self.settling = cover.ready(rest)
+        except Exception as e:
+            log("cover: %s: %s" % (type(e).__name__, e))
+            self.settling = None
+        if self.settling is None:
+            rest()
+        return False
 
     def next_step(self):
         """One part for each turn of the main loop: a finger is answered in between."""
