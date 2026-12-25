@@ -379,8 +379,9 @@ class Service(unittest.TestCase):
         heard = {}
 
         class System(Bus):
-            def signal_subscribe(self, _name, _interface, member, _path, _about, _flags, callback):
-                heard[member] = callback
+            def signal_subscribe(self, _name, interface, member, _path, _about, _flags, callback):
+                if interface != sleeper.MODEM + ".Modem":       # the modem's own StateChanged
+                    heard[member] = callback
 
             def signal_unsubscribe(self, _signal):
                 pass
