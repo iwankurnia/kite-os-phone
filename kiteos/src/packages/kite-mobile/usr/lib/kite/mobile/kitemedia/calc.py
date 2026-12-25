@@ -8,9 +8,10 @@ history survive the app being ended.
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("PangoCairo", "1.0")
 import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
-from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Gio, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 
 from kiteapps import calcparse, common  # noqa: E402
 
@@ -31,6 +32,19 @@ ACROSS = ("7 8 9 ÷ ( )", "4 5 6 × √ ^", "1 2 3 − % ⌫", "ans 0 . + C =")
 
 
 class Calculator(km.PhoneWindow):
+    def _nought(self, entry, cr):
+        """GTK takes the placeholder away from a field that has the focus: the "0" went out as the app came to the front."""
+        if entry.get_text() or not entry.has_focus():
+            return False
+        layout = entry.create_pango_layout("0")
+        ctx = entry.get_style_context()
+        colour, room = ctx.get_color(ctx.get_state()), ctx.get_padding(ctx.get_state()).right
+        wide, high = layout.get_pixel_size()
+        cr.move_to(entry.get_allocated_width() - room - wide - 2, (entry.get_allocated_height() - high) / 2.0)
+        cr.set_source_rgba(colour.red, colour.green, colour.blue, 0.55)
+        PangoCairo.show_layout(cr, layout)
+        return False
+
     def __init__(self, app):
         super().__init__(application=app, title="Calculator")
         self.kept = Kept("calc", {"text": "", "ans": None, "history": []})
@@ -48,6 +62,7 @@ class Calculator(km.PhoneWindow):
         entry = self.entry = Gtk.Entry(xalign=1.0, has_frame=False, max_length=200, placeholder_text="0")
         entry.set_property("im-module", "gtk-im-context-simple")        # no keyboard: the keys are here
         kiteui.add_class(entry, "kk-sum")
+        entry.connect_after("draw", self._nought)
         km.set_name(entry, "The sum")
         entry.connect("changed", self.changed)
         entry.connect("activate", lambda *_: self.equals())

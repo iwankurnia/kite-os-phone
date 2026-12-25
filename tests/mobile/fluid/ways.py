@@ -481,7 +481,8 @@ def turn(p):
     p.shell()
 
     def turned(how):
-        s.call("kite-rotate/prepare") if how != "plain" else None
+        s.call("kite-rotate/prepare")
+        time.sleep(.06)                         # as the shell does (kiteshell/tablet.py)
         subprocess.run(["wlr-randr", "--output", "HEADLESS-1", "--transform", "90" if how == "90" else "normal"], env=s.env, check=True)
     p.open(*tile(CALC))
     f("turn-app", lambda: turned("90"), after=1.6, last=True)

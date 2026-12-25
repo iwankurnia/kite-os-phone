@@ -256,9 +256,10 @@ struct keyboard_t
     bool before_short  = false; // BEFORE was drawn for the room above the keyboard
     bool fresh = false;         // the app has answered
     double room = 0;            // how far the page has moved up when the keyboard is up
-    double room_drawn = 0;      // the same, as the app has drawn it itself
     double caret_y = -1;        // where its cursor was before
     double from = 0;            // the part that was up when it said so: the way begins there
+    double gone = 0;            // and so far the page had come by then
+    double head = 0;            // BEFORE's title row, which does not move
     double until = 0;
     tween_t fade;
 
@@ -272,6 +273,23 @@ struct keyboard_t
     double rest() const
     {
         return from < 0.99 ? std::clamp((part() - from) / (1 - from), 0.0, 1.0) : 1;
+    }
+
+    /** How far the page is up now, in both its pictures: the field is one, not two on their way past each other. */
+    double went() const
+    {
+        if (up)
+        {
+            return gone + (room - gone) * rest();
+        }
+
+        if (before_short)
+        {
+            // Down: it stands until the app has drawn the longer page, whose upper part comes to sight.
+            return fresh ? room * (from > 0.01 ? std::clamp(part() / from, 0.0, 1.0) : 0) : room;
+        }
+
+        return room * part();
     }
 };
 

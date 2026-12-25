@@ -46,6 +46,7 @@ STRIP = 96                      # px: two rows at most are painted at once
 SPARE = 2                       # strips ready beyond the edge the page moves to, one less beyond the other
 MORE = 1                        # px of the next strip that each has below: between two whole px it shows a part of them
 BEHIND = 5                      # s after another window came in front their memory goes
+HANDFUL = 3                     # strips laid at once for a finger that has only just landed
 COOL = 5                        # s after the last finger they are taken from under the window: it is one picture again
 ARGB32 = 0
 _P, _U, _I = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int32
@@ -410,10 +411,12 @@ class Strips:
     def warm(self):
         """A finger has landed on the page, and may move it in a moment."""
         self._cool_later()
-        if self.laid or self.kinetic.held is False or self._floor() is None:
+        if self.gliding or self.kinetic.held is False or self._floor() is None:
             return False
-        self._lay(self.fine())
+        left = self._lay(self.fine(), HANDFUL)[2]
         self.sw.queue_draw_area(0, 0, 1, 1)     # what lies under the window comes with a frame of the window's
+        if left:
+            GLib.timeout_add(12, self.warm)
         return False
 
     def glide(self):
@@ -471,7 +474,7 @@ class Strips:
         if not self.gliding or not self._ready():
             return
         value = self.fine()
-        painted, now = self._lay(value)
+        painted, now, _left = self._lay(value)
         self._tidy(math.floor(value), self.sw.get_allocated_height())
         if self.dirty.keys() & now:
             self.moved()
@@ -479,8 +482,9 @@ class Strips:
             self._ahead(now, value - self.last)
         self.last = value
 
-    def _lay(self, value):
-        """The strips for VALUE in their places -> whether any had to be painted, and which they are."""
+    def _lay(self, value, most=99):
+        """The strips for VALUE in their places, MOST new ones -> whether any had to be painted, which they are, and
+        whether some are left."""
         wanted = spans(value, self.sw.get_allocated_height(), self._high())
         while len(self.layers) < len(wanted):
             self.layers.append(Layer(wayland(), self.surface))
@@ -494,6 +498,10 @@ class Strips:
         free, painted = [layer for layer in self.layers if layer.shown is None], False
         for index, y, top, high in wanted:
             picture = self.kept.get(index)
+            if index not in have:
+                most -= 1
+                if most < 0:                    # each is a megabyte for the compositor to take over
+                    return painted, now, True
             if picture is not None and not picture.read and index in self.dirty and index in have:
                 fresh = False                   # the compositor still reads it: with the next frame
             else:
@@ -504,7 +512,7 @@ class Strips:
                 layer.index = index
             layer.show(picture, y, top, high)
             painted = painted or fresh
-        return painted, now
+        return painted, now, False
 
     def _ahead(self, now, step):
         """A frame that needed no new strip paints the next one: one with two in it would be late."""

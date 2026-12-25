@@ -31,6 +31,7 @@ KEYS = getattr(GtkLayerShell.KeyboardMode, "ON_DEMAND", GtkLayerShell.KeyboardMo
 class ShellFrame(kitwindow.Frame):
     """The kit's pages, sheets and snackbars in a surface of the shell."""
     inline_sheets = True            # a layer surface cannot be the parent of a window
+    drops = False                   # in a search or a PIN nobody moves the cursor by it
 
     def sheet_host(self, content):
         return SheetSurface(content)
@@ -179,6 +180,9 @@ class Surface(Gtk.Window):
         """Paint the surface's own ground (CR is clear before)."""
 
     def _ground(self, _widget, cr):
+        window = self.get_window()
+        if window is not None and not Gtk.cairo_should_draw_window(cr, window):
+            return False                        # something small of GTK's own over it (the drop under a text cursor)
         cr.save()
         cr.set_operator(cairo.OPERATOR_SOURCE)
         cr.set_source_rgba(0, 0, 0, 0)

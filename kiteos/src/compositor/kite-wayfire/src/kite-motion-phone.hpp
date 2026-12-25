@@ -1984,6 +1984,11 @@ class phone_t
 
     void close_chrome()
     {
+        if (chrome.open && chrome.motion)
+        {
+            chrome.motion->send_visibility(KITE_MOTION_SURFACE_V1_VISIBILITY_LEAVING); // the bar's ink is Home's from now on
+        }
+
         chrome.open = false;
         park_input(chrome);
     }
@@ -2330,6 +2335,7 @@ class phone_t
         if (auto c = caret(t))
         {
             keyboard.caret_y = c->y;
+            keyboard.gone    = keyboard.went();
             keyboard.from    = keyboard.part();
             keyboard.room    = std::clamp(c->bottom() + 16 - (screen().h - keyboard.height), 0.0, keyboard.height);
         }
@@ -2408,11 +2414,19 @@ class phone_t
             const bool is_short = keyboard.up && !(keyboard.before && !keyboard.fresh);
             if (up)
             {
-                keyboard.room    = 0;
+                keyboard.up      = true;
+                keyboard.room    = keyboard.gone = 0;
                 keyboard.caret_y = -1;
                 keyboard.from    = 0;
                 look_for_caret(*t);
+            } else if (is_short)
+            {
+                const auto c = caret(*t);
+                keyboard.caret_y = c ? c->y : -1;
             }
+
+            auto m = protocol.find(t->window()->get_wlr_surface());
+            keyboard.head = m ? std::min(m->head, screen().h / 2) : 0;
 
             keyboard.before       = t->picture->still(scale());
             keyboard.before_of    = t->id;
@@ -2479,14 +2493,18 @@ class phone_t
     {
         keyboard.fresh = true;
         keyboard.fade.start(now, tuning::PAGE_SWAP_MS);
-        keyboard.room_drawn = keyboard.room;
         auto t = find(keyboard.before_of);
-        auto c = t && keyboard.up && (keyboard.caret_y >= 0) ? caret(*t) : std::nullopt;
-        if (c && (c->bottom() <= screen().h - keyboard.height) && (c->y <= keyboard.caret_y))
+        auto c = t && (keyboard.caret_y >= 0) ? caret(*t) : std::nullopt;
+        if (keyboard.up && c && (c->bottom() <= screen().h - keyboard.height) && (c->y <= keyboard.caret_y))
         {
-            // It says where its field is now: the new picture goes there with
-            // the keyboard, and stands exactly.
-            keyboard.room_drawn = std::min(keyboard.caret_y - c->y, keyboard.height);
+            // It says where its field is now: the page goes there with the keyboard, and stands exactly.
+            keyboard.gone = keyboard.went();
+            keyboard.from = keyboard.part();
+            keyboard.room = std::min(keyboard.caret_y - c->y, keyboard.height);
+        } else if (!keyboard.up && keyboard.before_short)
+        {
+            keyboard.from = keyboard.part();
+            keyboard.room = c ? std::clamp(c->y - keyboard.caret_y, 0.0, keyboard.height) : keyboard.room;
         }
     }
 
@@ -3443,6 +3461,11 @@ class phone_t
             const auto pose = front_pose();
             const auto before = neighbour(-1);
             tasks_in.to(1, tuning::FADE);
+            if (chrome.there())
+            {
+                arriving(chrome); // it is seen already: its words are to be there
+            }
+
             switched = false;
             commit_order();
             for (auto& t : tasks)
@@ -4695,20 +4718,22 @@ class phone_t
             // The page and the keyboard as one: the picture drawn for all of
             // the screen goes up by what the field needs, the one drawn for
             // the room above the keyboard comes to its place with it.
-            const double went = keyboard.room * (keyboard.up ? keyboard.rest() : keyboard.part());
+            const double went = keyboard.went();
             const double fade = keyboard.fresh ? (keyboard.fade.running() ? keyboard.fade.eased(now) : 1) : 0;
             const where_t before_at = [&] (const rect_t& q)
             {
-                return in(on_screen(t, q).moved(0, keyboard.before_short ? 0 : -went));
+                return in(on_screen(t, q).moved(0, keyboard.before_short && !keyboard.up ? keyboard.room - went : -went));
             };
             // The title row stays; what is below it moves.
             const double head = typing && t.motion && (pose.at == s.whole()) ? std::min(t.motion->head, s.h / 2) : 0;
-            const rect_t top{0, 0, s.w, head}, body = head > 0 ? rect_t{0, head, s.w, s.h - head} : clip;
+            const double was  = head > 0 ? keyboard.head : 0; // it may be lower now: a large title gets small
+            auto from = [&] (double top) { return top > 0 ? rect_t{0, top, s.w, s.h - top} : clip; };
             if (typing && !keyboard.before_short)
             {
-                put_still(f, keyboard.before, 8, top, 0, 0, alpha, still_there);
-                put_still(f, keyboard.before, 1, body, r, r, alpha, before_at);
-                y = keyboard.room_drawn * (1 - keyboard.rest());
+                put_still(f, keyboard.before, 1, from(std::min(head, was)), r, r, alpha, before_at);
+                put_still(f, keyboard.before, 8, {0, 0, s.w, std::min(head, was)}, 0, 0, alpha, still_there);
+                put_still(f, keyboard.before, 7, {0, head, s.w, was - head}, 0, 0, alpha * (1 - fade), still_there);
+                y = keyboard.room - went;
                 a = fade;
             } else if (typing)
             {
@@ -4719,14 +4744,15 @@ class phone_t
             const where_t moved = [&] (const rect_t& q) { return in(on_screen(t, q).moved(x, y)); };
             if (!t.covered || t.cover_off.running())
             {
-                put_live(f, t.picture, body, r, r, alpha * shown * a, moved);
-                put_live(f, t.picture, top, 0, 0, alpha * shown * a, still_there, 9);
+                // (lower down as long as it is on its way: its own title row is in this picture too)
+                put_live(f, t.picture, from(head > 0 ? head + std::max(0.0, y) : 0), r, r, alpha * shown * a, moved);
+                put_live(f, t.picture, {0, 0, s.w, head}, 0, 0, alpha * shown * a, still_there, 9);
             }
 
             if (typing && keyboard.before_short)
             {
-                put_still(f, keyboard.before, 1, body, r, r, alpha * (1 - fade), before_at);
-                put_still(f, keyboard.before, 8, top, 0, 0, alpha * (1 - fade), still_there);
+                put_still(f, keyboard.before, 1, from(was > 0 ? was + keyboard.room - went : 0), r, r, alpha * (1 - fade), before_at);
+                put_still(f, keyboard.before, 8, {0, 0, s.w, was}, 0, 0, alpha * (1 - fade), still_there);
             }
 
             if (t.covered)
@@ -5102,6 +5128,21 @@ class phone_t
             }
         }
 
+        // The count above the cards and Close all: a card on its way passes over them, one that is scrolled under them.
+        auto around = [&] ()
+        {
+            if (chrome.there() && (tv > 0.002))
+            {
+                use(chrome.picture);
+                put_live(f, chrome.picture, s.whole(), 0, 0, tv, [] (const rect_t& q) { return q; });
+            }
+        };
+        const bool scrolled = scroll.value > 0.5;
+        if (!scrolled)
+        {
+            around();
+        }
+
         for (auto& c : cards)
         {
             put_card(f, c);
@@ -5131,10 +5172,9 @@ class phone_t
             put_app(f, *t, pose, 1);
         }
 
-        if (chrome.there() && (tv > 0.002))
+        if (scrolled)
         {
-            use(chrome.picture);
-            put_live(f, chrome.picture, s.whole(), 0, 0, tv, [] (const rect_t& q) { return q; });
+            around();
         }
 
         if (start.above)
@@ -5326,7 +5366,7 @@ class phone_t
 
         const rect_t place{x, y, l->tex.width * px, l->tex.height * px};
         put(f, key(l->id), [l] () { return l->texture(); }, place, place, 0, 0,
-            tv * std::clamp(c.s.alpha.value, 0.0, 1.0), false, scale(), place.w);
+            tv * std::clamp(c.s.alpha.value, 0.0, 1.0) * ramp(y, 24, 44), false, scale(), place.w);     // not over the bar
     }
 
     void make_label(task_t& t, double width)

@@ -18,6 +18,7 @@
 
 #include "kite-motion-paint.hpp"
 
+#include <wayfire/unstable/wlr-surface-node.hpp>
 #include <wayfire/core.hpp>
 #include <wayfire/opengl.hpp>
 #include <wayfire/output.hpp>
@@ -400,10 +401,47 @@ class live_t
 
         if (auto node = dynamic_cast<wf::scene::zero_copy_texturable_node_t*>(list.front().get()))
         {
-            return node->to_texture();
+            if (auto t = node->to_texture())
+            {
+                return t;
+            }
         }
 
-        return {};
+        // A window with others under it that cannot be seen: a page at rest keeps its strips there for the next
+        // glide (kitemobile/strips.py). Copying all of them for a card would cost a frame, just as a finger takes it.
+        std::vector<wf::scene::wlr_surface_node_t*> surfaces;
+        gather(list.front(), surfaces);
+        auto first = surfaces.empty() ? nullptr : surfaces.front();
+        auto top   = first ? first->get_surface() : nullptr;
+        if (!top)
+        {
+            return {};
+        }
+
+        const pixman_box32_t all{0, 0, top->current.width, top->current.height};
+        const auto box = list.front()->get_bounding_box();
+        const bool hides = (pixman_region32_contains_rectangle(&top->opaque_region, &all) == PIXMAN_REGION_IN) &&
+            (box.width == top->current.width) && (box.height == top->current.height);
+        return hides ? first->to_texture() : std::nullopt;
+    }
+
+    /** The surfaces in NODE that are there, the front one first. */
+    static void gather(const wf::scene::node_ptr& node, std::vector<wf::scene::wlr_surface_node_t*>& out)
+    {
+        if (!node->is_enabled())
+        {
+            return;
+        }
+
+        if (auto surface = dynamic_cast<wf::scene::wlr_surface_node_t*>(node.get()))
+        {
+            out.push_back(surface);
+        }
+
+        for (auto& child : node->get_children())
+        {
+            gather(child, out);
+        }
     }
 
     static bool covered(const std::vector<wf::scene::node_ptr>& list, const wf::geometry_t& area)

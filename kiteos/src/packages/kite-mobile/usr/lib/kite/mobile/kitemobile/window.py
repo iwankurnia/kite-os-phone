@@ -432,14 +432,31 @@ class PageStack(Gtk.Stack):
         return page
 
 
-def tell_field(window, motion):
-    """With each frame the compositor hears where the words stand that are typed, if that has changed."""
+def no_drop(window):
+    """Takes away the drop under a text cursor that was touched. GTK leaves it where it was when the page moves under it (a
+    conversation whose keyboard goes), and there it takes the touches."""
+    drops = []
+
+    def look(widget):
+        if isinstance(widget, Gtk.EventBox) and widget.get_mapped() and "cursor-handle" in widget.get_path().to_string():
+            drops.append(widget)
+    window.forall(look)
+    for drop in drops:
+        drop.hide()
+    return False
+
+
+def tell_field(window, motion, drops=True):
+    """With each frame the compositor hears where the words stand that are typed, if that has changed. DROPS: whether a
+    touched text cursor has GTK's drop to pull it by."""
     def told(_window, _cr):
         frame = getattr(window, "kite_phone", None)
         motion.head(max(0, frame.head_height()) if frame is not None else 0)
         widget = window.get_focus()
         spot = widget.translate_coordinates(window, 0, 0) if isinstance(widget, (Gtk.Entry, Gtk.TextView)) and \
             widget.get_mapped() and widget.get_editable() else None
+        if spot is not None and not drops:
+            GLib.idle_add(no_drop, window)
         if spot is None:
             motion.field(0, 0, 0, 0)
         elif isinstance(widget, Gtk.TextView):
@@ -478,6 +495,8 @@ class Frame:
     from the window's own class, so that a laptop app's window can have it
     too without a clash of names (adapt.py)."""
 
+    drops = True                    # a text cursor that is touched has GTK's drop to pull it by
+
     def __init__(self, window):
         self.window = window
         window.kite_phone = self
@@ -505,7 +524,7 @@ class Frame:
         self._size = None
         window.connect("size-allocate", self._sized)
         window.connect("set-focus", self._focus_moved)
-        tell_field(window, self.motion)
+        tell_field(window, self.motion, self.drops)
         never_pale(window)
         window.connect("key-press-event", self._key)
         kiteui.kitetouch.watch_cancels()
@@ -557,7 +576,9 @@ class Frame:
         if self.motion.available and insets[0] > 0:
             # Known before the window has its new size: tabs and the round button are there, or not, with the first frame
             # of that size. (They came one frame later, which was after the movement: they popped in.)
-            self.keyboard_up = self.covered_by_keyboard(insets[2])
+            before, self.keyboard_up = self.keyboard_up, self.covered_by_keyboard(insets[2])
+            if before and not self.keyboard_up:
+                no_drop(self.window)
         self.fit()
 
     @staticmethod

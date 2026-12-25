@@ -464,6 +464,9 @@ class Kinetic:
             self.tick = 0
         if settle and self.over:
             self._shift(0.0)
+        if self.strips is not None and self.strips.gliding:
+            adj = self.sw.get_vadjustment()     # on a whole px now, as it stops: at rest GTK knows no other place for it
+            adj.set_value(round(adj.get_value()))
         self._stopped()
 
     def hold(self, px):

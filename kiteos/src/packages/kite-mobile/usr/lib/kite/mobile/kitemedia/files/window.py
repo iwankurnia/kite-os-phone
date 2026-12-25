@@ -37,6 +37,8 @@ SORTS = [("name", "Name"), ("date", "Date"), ("size", "Size"), ("type", "Kind")]
 ORDERS = {"name": ("A to Z", "Z to A"), "date": ("Old first", "New first"), "size": ("Small first", "Large first"),
           "type": ("A to Z", "Z to A")}
 
+FIRST_WAIT = 0.04               # s a page waits for its folder before it shows itself without
+
 
 class Shared:
     """What all pages use, one for the app."""
@@ -465,7 +467,24 @@ class ListPage(FootPage):
                 self.failed(error)
                 return
             self.show_sections(sections)
-        kiteui.run_async(work, done)
+        if self.loaded:
+            kiteui.run_async(work, done)
+            return
+        # A folder is mostly read within a few ms: then the page comes with what is in it, not empty for one frame.
+        found, ready = [], threading.Event()
+
+        def first():
+            found.append(work())
+            ready.set()
+            GLib.idle_add(late)
+
+        def late():
+            if found:
+                done(found.pop())
+            return False
+        threading.Thread(target=first, daemon=True).start()
+        if ready.wait(FIRST_WAIT):
+            late()
 
     def show_sections(self, sections):
         self.loaded = True
