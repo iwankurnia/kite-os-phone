@@ -1,11 +1,12 @@
 name: Mobile data by app
 # The firewall's rule for apps that wait for Wi-Fi, with a real kernel, real control
-# groups and real connections (tests/mobile/mobile-data.sh).
+# groups and real connections (tests/mobile/mobile-data.sh). And App Centre's root part.
 on:
   push:
     # elsewhere a merge of main would start it: gh workflow run mobile-data.yml --ref BRANCH
     branches: [main, wip/audit-system]
-    paths: ['kiteos/src/packages/kite-firewall/**', 'tests/mobile/mobile-data.sh', '.github/workflows/mobile-data.yml']
+    paths: ['kiteos/src/packages/kite-firewall/**', 'kiteos/src/packages/kite-storage/usr/sbin/**', 'tests/mobile/mobile-data.sh',
+            'tests/mobile/install.sh', '.github/workflows/mobile-data.yml']
   workflow_dispatch:
 concurrency: {group: "mobile-data-${{ github.ref }}", cancel-in-progress: true}
 permissions: {contents: read}
@@ -17,3 +18,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get install -y -q nftables >/dev/null
       - run: sudo tests/mobile/mobile-data.sh
+  install:                          # App Centre's root part: a power cut, a full disk, an exchanged file (tests/mobile/install.sh)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: tests/mobile/install.sh --in-container

@@ -8,6 +8,8 @@ for the answer must still be there when it comes."""
 import concurrent.futures
 import os
 import re
+import signal
+import subprocess
 import sys
 import time
 
@@ -63,6 +65,16 @@ CASES = (                       # (name, screen whose data and program it has, s
      [r"kite-firewall-helper allow udp 8080 private Garden camera", r'firewall.json .*"8080"']),
     ("ping is answered no more", "fw-settings", ["tap Answer ping"], [r"kite-firewall-helper option ping off"]),
     ("a task is ended", "tasks-processes", ["wait 3500", "tap nightjob", "wait 500", "tap End task"], [r"nightjob was asked to end"]),
+    ("the mobile network page lives through a restart of its service", "set-page-mobile",
+     ["services stop", "wait 900", "services start", "wait 2500", "tap Network type", "wait 500", "tap 2G only"],
+     [r"SetCurrentModes \(\(2, 0\),\)"]),
+    ("the network page, too", "set-page-network",
+     ["services stop", "wait 900", "services start", "wait 3500", "tap Lantern", "wait 600", "type maple-harbour", "tap Connect"],
+     [r"AddAndActivateConnection2? .*maple-harbour"]),
+    ("and Bluetooth", "set-page-bluetooth", ["services stop", "wait 900", "services start", "wait 2500"],
+     [r"set Discoverable True", r"set Discoverable True"]),
+    ("and what decides about sleep", "set-battery-sleep", ["services stop", "wait 900", "services start", "wait 2500", "tap Rarely"],
+     [r"SetSetting \('checkins', 'rarely'\)"]),
 )
 RUNS = {"a task is ended": ["fake/bin/nightjob"]}            # what runs beside the app
 
@@ -87,7 +99,14 @@ def case(what):
             step(session, app, line)
         begun = os.path.getsize(log) if os.path.exists(log) and "Discoverable" not in wanted[0] and "Claim" not in wanted[0] else 0
         for line in steps:
-            step(session, app, line)
+            if line == "services stop":         # as when they crash
+                with open(os.path.join(fake, "services.pid"), encoding="ascii") as f:
+                    os.kill(int(f.read()), signal.SIGKILL)
+            elif line == "services start":
+                subprocess.run(source["setup"], shell=True, check=True, env=session.env, cwd=session.home, stdout=session.log,
+                               stderr=session.log)
+            else:
+                step(session, app, line)
         end = time.monotonic() + 6
         while True:
             with open(log, encoding="utf-8") as f:

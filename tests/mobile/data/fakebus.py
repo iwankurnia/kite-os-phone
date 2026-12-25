@@ -101,6 +101,9 @@ def run(make):
     def acquired(_bus, name):
         left.discard(name)
         if not left:
+            if os.path.isdir(os.path.join(os.environ.get("HOME", ""), "fake")):
+                with open(os.path.join(os.environ["HOME"], "fake", "services.pid"), "w", encoding="ascii") as f:
+                    f.write(str(os.getpid()))           # for does.py, which ends them as a crash would
             os.write(done, b"y")
     for service in services:
         Gio.bus_own_name_on_connection(service.bus, service.name, Gio.BusNameOwnerFlags.REPLACE
