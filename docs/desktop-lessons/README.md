@@ -15,5 +15,7 @@ less work to maintain. Write for each:
 Already taken over in KiteOS 2026.12.4, do not repeat: shared timer moments, the keep-alive API, one power daemon,
 fix packages per computer, standard D-Bus APIs, crash logs kept from the last boot, graphics settings per driver.
 
+**The list for the owner, in order: [RANKED.md](RANKED.md).**
+
 Nothing here changes kite-os. The main session puts the best ones together for the owner, who chooses; the work is
 then done in kite-os under its own rules (review before commit, shipped in a kite-* package).

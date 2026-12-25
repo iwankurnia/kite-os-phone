@@ -1,0 +1,55 @@
+# What to bring to KiteOS on laptops, in order
+
+Put together on 25 December 2026 from the files beside this one, for the owner to choose from. Order: what can lose work or lock somebody out first, then
+security, then battery, then comfort and tests. **Size:** S up to half a day, M a few days. Each names its file and number; there is what was seen, where the
+code is, and how to check it. Nothing here was changed in kite-os unless it says so.
+
+**Done:** the fifteen faults of `apps.md` 8 (moves to a card, half photos, read-only files and the like): KiteOS 2026.12.17 and 2026.12.18.
+
+## Do these first
+| | What somebody notices | Size | Where |
+|---|---|---|---|
+| 1 | A tab that runs out of memory ends all of Brave, with every tab | S, one property | `background.md` 1 |
+| 2 | An installation breaks off in the middle when App Centre crashes or is ended | S | `system.md` 1 |
+| 3 | An alarm stays silent when the disk is full, when the shell is not well, or in the hour summer time skips | S | `calls.md` 1, 3, 4 |
+| 4 | Accessibility, Power and Keyboard on the login screen lie under the on-screen keyboard | S, patch ready | `image.md` 1, `kite-os-patches/0007` |
+| 5 | A long copy on battery stops because the computer falls asleep | S | `background.md` 2 |
+| 6 | A power cut costs what was typed in Notes and Text Editor; a copy it cut off is never mentioned again | M | `apps.md` 1, 3, 4 |
+
+## Security
+| | What | Size | Where |
+|---|---|---|---|
+| 7 | A .deb can be exchanged between your yes and the installation | S | `system.md` 11 |
+| 8 | A network's name can write a line into what the firewall reads, and pass for a trusted network | S | `system.md` 9 |
+| 9 | Two changes at once can leave the firewall with the older rules | S | `system.md` 8 |
+| 10 | A disk set up for apps may bring programs with root's rights | S | `system.md` 15 |
+
+## Battery
+All of these are expected, not measured on a laptop. Measure 11 to 13 together, before and after.
+| | What | Size | Where |
+|---|---|---|---|
+| 11 | The kernel's small work waits and is done together: `rcu_nocbs=all`, `workqueue.power_efficient=1`, and no lockup detector on battery | S | `power.md` 1, 3, 4 |
+| 12 | A minimised video keeps the screen on | S | `background.md` 6 |
+| 13 | Scroll bars wake a hidden window twice a second; Settings > Sound records the microphone while it is open | S | `mobile-kit.md` 8, `system.md` 2 |
+| 14 | `kite-resource-report` shows what wakes the computer, `kite-power sleep` what woke it from sleep | S | `audio.md` 1, `power.md` 2 |
+| 15 | Video and Camera hand their pictures over instead of copying them | M | `video.md` 1, 2, `apps.md` 6 |
+
+## Smoother
+| | What | Size | Where |
+|---|---|---|---|
+| 16 | The first picture of the lock screen can be missing until something else moves | S | `motion.md` 5 |
+| 17 | A colour asked for in the wrong state restyles a whole window at each drawing | S | `mobile-kit.md` 6 |
+| 18 | Pages of Settings and Files' Properties stay in the memory after they are closed | S | `system.md` 6, 16 |
+| 19 | 0.6 s less until the login with the Firewall installed | S | `image.md` 4 |
+| 20 | Task view without a full-size copy of every window | M | `motion.md` 2 |
+
+## Work less, find more
+| | What | Size | Where |
+|---|---|---|---|
+| 21 | Build artifacts are kept for two days instead of 90: 77 GB so far, and the account's storage was full | S, four lines | `image.md` 2 |
+| 22 | Pictures of every window in light, dark and large text at each push, measured by a script | M | `mobile-kit.md` 1 |
+| 23 | Films of the compositor with a finger and a clock of their own; a random test with the address sanitiser | M | `motion.md` 1 |
+| 24 | Wi-Fi, hotspot and flight mode tried with a card made of software | M | `modem.md` 1 |
+
+The rest is worth a look when its file is open anyway. Put aside with a reason: pausing apps on laptops (`background.md` 3: measure Brave first), a start-up image for
+one computer only (`image.md` 3: a disk moved to another computer needs a way out).
