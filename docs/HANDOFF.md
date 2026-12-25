@@ -14,7 +14,8 @@ home** (core read by the main session, three audit rounds). Running: main's Imag
 independent audit), `wip/audit-fluid` (the final audit of fluidity). Then: the phone sleeps before the first sign-in after a restart (`phonelock/dark.py` only goes black; the
 processor stays awake), the final audit of function on the full image, the image for the owner, the step for the laptops. Tests: the laptop first, then GitHub (`CLAUDE.md`).
 **State 03:15: main 3c2b859f is green in all 14 workflows, Image 51835650318 with 120 of 120 checks; the kernel with encryption is built (51835650544); the release trial with `kite-crypt` is
-green (51838766589).** Running: the two final audits (`wip/audit-fluid`, `wip/audit-function`), `wip/passwords` (independent audit). Merged at 04:05: the sleep before the first sign-in, with four high faults of sleep in general mended
+green (51838766589).** Merged at 05:25: the final audit of fluidity (its open points are in `audit-fluid.md`: Notes paints its whole window each frame). Running: the final audit of function
+(`wip/audit-function`), `wip/passwords` (independent audit). Merged at 04:05: the sleep before the first sign-in, with four high faults of sleep in general mended
 (ModemManager lost the modem at every sleep). The image still masks sleep until the steps 1 to 4 of `POWER.md` are done on the phone.
 **Back from the laptops, to take over before the image** (their session, 05:10; readable in `~/Project/Personal/kite-os`, branch `claude/interrupted-copies`, never changed from here):
 (1) `kitemedia/files/journal.py`: Continue merges into a folder that was there before without asking, asks about links it made itself, can run twice, loses its offer when there is
