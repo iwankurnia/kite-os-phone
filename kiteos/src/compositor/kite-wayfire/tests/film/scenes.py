@@ -1105,10 +1105,7 @@ def locked(s):
         f.step()
         time.sleep(0.017)       # its fade runs on the real clock
     f.until_still()
-    # The cover's end is on the real clock: Wayfire may paint the frame after it between two of the film's, unseen by
-    # the camera (once in forty). So what the screen shows is asked for anew.
-    now = s.picture()
-    s.ok("the app as it was", differs(now, app)[0] <= 2, str(differs(now, app)))
+    s.ok("the app as it was", differs(f.frames[-1], app)[0] <= 2, str(differs(f.frames[-1], app)))
     s.whole(f)
     f.sheet()
 

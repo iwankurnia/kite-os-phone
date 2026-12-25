@@ -240,11 +240,13 @@ class Surface:
             region.destroy()
         else:
             self.surface.set_opaque_region(None)
-        self.last, self.drawn = self.client.buffer(picture), (w, h)
+        before, self.last, self.drawn = self.last, self.client.buffer(picture), (w, h)
         self.surface.attach(self.last, 0, 0)
         self.surface.damage_buffer(0, 0, w * SCALE, h * SCALE)
         self.surface.commit()
         self.client.sync()
+        if before:                  # the compositor has its own copy; kept, ten million bytes a picture stay mapped there
+            before.destroy()
 
 
 class Part:
@@ -339,6 +341,8 @@ class Window(Surface):
 
     def gone(self):
         """The client closes its window."""
+        if self.last:
+            self.last.destroy()
         self.top.destroy()
         self.xs.destroy()
         if self.motion:
