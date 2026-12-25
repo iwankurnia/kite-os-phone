@@ -71,7 +71,8 @@ Flathub cannot reach the switch.
 - **"Runs on ARM":** Debian's and Flathub's lists hold only what is built for this processor; the page says it, and refuses a file that is not.
 - **Installing goes on without the app.** Jobs run one after another; a step writes to a file, not to a pipe, so it ends properly even if App Centre is
   closed; the process stays while one runs, the phone is kept awake, a notification tells the end, and the next start of App Centre finds it.
-- Large downloads ask on a connection that costs money; before installing it looks whether there is room.
+- On a connection that costs money it asks before a download of more than 50 MB, before one whose size nobody says, and before "Update all"; before installing it
+  looks whether there is room.
 - **A file** (.deb) is installed only if it is still the one the question was about: its SHA-256 goes along and `kite-storage` checks its own copy.
 - **A memory card** is what says that it is one (`SD`). The built-in storage and its boot areas are never offered, and refused by `kite-storage` too.
 - Four tabs, not the drawing's five: with five, two names do not fit at 360. Categories are on Home.
@@ -89,8 +90,8 @@ Flathub cannot reach the switch.
 Nothing while closed. Settings' list asks each service once when it comes into sight. Wi-Fi looks for networks every 20 s while Network is open; Bluetooth
 searches for half a minute, then on a tap; the microphone is measured only on a tap (the laptop does it all the time on Sound). Task Manager is the one that
 works while open, by its nature, and stops when another app is in front. Measured in CI (`tests/mobile/soak.py`): at rest no page of Settings wakes up at all, Task Manager
-2 to 3 times a second, and behind another app all of them once in six seconds. **What is not good yet: a page that was opened stays in the memory after it is left**
-(0.01 to 3 MB each time), see `handover/audit-system.md`.
+2 to 3 times a second, and behind another app all of them once in six seconds. A page that is
+left goes out of the memory with everything in it: `soak.py` opens and leaves every page twenty times, and every part of the kit.
 
 ## What the image must carry
 `kite-mobile`, `kite-firewall`, `mobile-broadband-provider-info` (access points by provider), `gir1.2-nm-1.0`, `iio-sensor-proxy`, `feedbackd`; the device package's
@@ -102,6 +103,10 @@ In CI (GitHub Actions, a headless Wayfire at the phone's size, a made-up phone f
   sensors or network (`set-bare-*`, `bare-*`). Margins, rows, targets and contrast are measured; the pictures were looked at, the main pages beside
   their drawings.
 - **"Apps that wait for Wi-Fi"**: the rule with a real kernel, real control groups and real connections (`mobile-data.yml`), also for an app that starts later.
+- **Controls do what they say** (`does.py`): some thirty of Settings, App Centre, the Firewall and Task Manager are tapped, and what reaches the services, or would run as
+  root, is compared; the firewall's helper really runs, on made-up settings. Four pages go on after the service behind them has crashed and come back.
+- **App Centre's root part when something goes wrong** (`install.sh`, a real dpkg in a container): a power cut while a package is set up and its repair, a full disk, a file
+  exchanged after the question.
 - **App Centre's jobs** one after another, a failed step, and a step a former App Centre left running (`test_system.py`, with real processes).
 - The laptop's own tests (`kiteos-tests.yml`) pass on the changed programs.
 - **Start, warm:** 0.3 s from nothing to the first picture on the test machine (Settings: Python and GTK 0.12 s, its own part 0.18 s; a page opened directly 0.20 s). The
@@ -111,6 +116,16 @@ Only the phone can tell: everything that talks to its real modem, Wi-Fi, Bluetoo
 installation that outlives App Centre, a real memory card; how scrolling feels.
 
 ## Audits
+### Independent, second round, 25 December 2026
+Over what the first round changed, and what it had not looked at.
+- **Memory.** Every page that was opened stayed in the memory (up to 3 MB each time). GTK 3 destroys what a window holds, but the content of a scroller is only taken out of it: `gtk_scrolled_window_remove` empties the
+  viewport it made itself first. With one attribute or callback that leads back to the page, which nearly every page has, neither GTK nor Python can free it. A card held itself through a method given to `set_header_func`; a
+  sheet that had asked something stayed with its window, with the text typed in it. Mended in the kit for every app.
+- **Power.** Each blocked connection made all pages of the Firewall anew, also behind another app; now the one in sight, the others when they are opened.
+- **Truth.** On a connection that costs money App Centre asked nothing when Install was tapped before the size was known, nor before "Update all". Ringing had other words than in the Phone app, a ringtone
+  of one's own had no name, and one that was tried went on after the page was left.
+- **Security.** `kite-storage` and `kite-firewall-helper` read again, line by line: nothing found. One thing is known: while Wi-Fi is connected but has no internet, a VPN may move to mobile data, and an app that waits for Wi-Fi moves with it.
+
 ### Independent, 25 December 2026
 By somebody who did not write it; pictures looked at, every finding fixed (`wip/audit-system`), the important ones each with a test.
 - **Security.** The firewall read its settings before it took its lock: two changes at once lost one, or loaded the rules of before "off" and "on". An access point's
