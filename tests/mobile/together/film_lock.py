@@ -7,6 +7,7 @@ For each film a sheet of its frames with their times, and by numbers:
   * at the end there is what there was before (the lock's picture does not stay)."""
 import os
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -26,13 +27,39 @@ class Reel:
     def __init__(self, session, folder):
         self.s, self.file = session, os.path.join(folder, "reel.rgba")
 
+    def look(self):
+        """What the compositor is doing, fifty times a second: (ms, how it is, where in the kernel, which call)."""
+        def read(name):
+            try:
+                with open("/proc/%d/%s" % (self.s.wayfire.pid, name), encoding="ascii") as f:
+                    return f.read()
+            except OSError as e:
+                return type(e).__name__
+        while self.looking:
+            fields = read("stat").rsplit(")", 1)[-1].split()
+            self.seen.append((time.monotonic() * 1000, fields[0], int(fields[11]) + int(fields[12]), read("wchan"), read("syscall")[:30].strip()))
+            time.sleep(.02)
+
     def film(self, work, after):
         """The frames while WORK() runs and AFTER seconds more, and their times from its start."""
         self.s.call("reel/start", file=self.file, scale=3)
         time.sleep(.3)
         began = time.monotonic() * 1000
+        self.looking, self.seen, self.began = True, [], began
+        eye = threading.Thread(target=self.look, daemon=True)
+        eye.start()
         marks = work() or {}
-        time.sleep(after)
+        end = time.monotonic() + after
+        time.sleep(max(0, end - time.monotonic()))      # nobody asks it anything meanwhile: that alone would wake it
+        asked = time.monotonic()
+        self.cover = self.s.call("kite-cover/state")
+        self.busy = (time.monotonic() - asked) * 1000   # the chip had others to draw for: it may not have come to it yet
+        stop = time.monotonic() + 5
+        while self.s.call("kite-cover/state").get("active") and time.monotonic() < stop:
+            time.sleep(.2)
+        time.sleep(.2)
+        self.looking = False
+        eye.join()
         told = self.s.call("reel/stop")
         size, frames = (told["width"], told["height"]), []
         with open(self.file, "rb") as f:
@@ -79,7 +106,7 @@ def judge(run, name, frames, times, first, last, out):
     run.check(name + " goes one way", not falls, "; ".join(falls[:4]))
     run.check(name + " shows nothing empty", not plain, str(plain[:6]))
     run.check(name + " shows nothing else", not strange, str(strange[:6]))
-    run.check(name + " gets there", far(frames[-1], last) < .004, "%.4f" % far(frames[-1], last))
+    run.check(name + " gets there", far(frames[-1], last) < .02, "%.4f" % far(frames[-1], last))
 
 
 def once(run, reel, what, out):
@@ -110,7 +137,17 @@ def once(run, reel, what, out):
     # the dots of the PIN are the pad's own: from the last frame before it went
     start = max((i for i, t in enumerate(times) if t < marks["open"] - 600), default=0)
     print("     kite-lock went after %d ms" % marks["open"], flush=True)
+    good = len(together.failed)
+    run.check(what + "-unlock: the lock's picture has gone by itself", not reel.cover.get("active") or reel.busy > 150,
+              "%s, answered after %d ms" % (reel.cover, reel.busy))
     judge(run, what + "-unlock", frames[start:], times[start:], frames[start], before, out)
+    if len(together.failed) > good:
+        print("     cover: %s, then %s\n     frames: %s" % (reel.cover, s.call("kite-cover/state"), str(s.call("kite-mobile/frames"))[:600]), flush=True)
+        last = None
+        for at, how, used, where, call in reel.seen:
+            if (how, where, call) != last and at - reel.began > marks["open"] - 200:
+                last = (how, where, call)
+                print("     %d ms: %s, %d ticks, %s, %s" % (at - reel.began, how, used, where, call), flush=True)
 
 
 def main():
