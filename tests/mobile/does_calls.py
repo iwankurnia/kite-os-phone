@@ -83,6 +83,10 @@ CALLS = (
     ("or one more of somebody", "phone-stranger", ["tap Add to a contact", "wait 700", "tap Ayu", "wait 700", "tap Save"],
      [r"\npeople 27\n", r"person Ayu .*\+6591234567"]),
     ("a favourite no more", "phone-person", ["tap No favourite"], [r"person Rina \| 0"]),
+    ("holding a favourite's picture leads to the page", "phone-recents", ["long Call Ayu", "wait 700", "tap No favourite"], [r"person Ayu \| 0"]),
+    ("holding a number copies it", "phone-person", ["long 0812 0000 4417", "wait 500", "tap Copy", "wait 500", "see Number copied"], [""]),
+    ("holding an answer deletes it", "phone-settings", ["tap Answers for", "wait 600", "long On my way.", "wait 500", "tap Delete"],
+     [r'calls.json .*"replies": \["I\'ll call you back.", "In a meeting. What\'s up\?", "Can\'t']),
     ("aeroplane mode off from Phone", "phone-recents-flight", ["tap Aeroplane mode is on"], [r"flight_mode *= *false"]),
     ("the PIN opens the card", "sim-pin", ["tap 1", "tap 2", "tap 3", "tap 4", "tap OK"], [r"pin 1234"]),
     ("the PUK and a new PIN", "sim-puk", ["tap %d" % d for d in range(1, 9)] + ["tap OK", "wait 500"] + ["tap 5", "tap 6", "tap 7", "tap 8", "tap OK", "wait 500"] * 2,
@@ -100,7 +104,7 @@ CALLS = (
     ("End and answer", "call-waiting", ["wait 600", "tap End the first"], [r"hang up and accept"]),
     ("Call again", "call-failed", ["wait 600", "tap Call again"], [r"dial " + RINA]),
     # -- Messages
-    ("a text to a number", "messages-new", ["key BACKSPACE", "type 0819 777 7777", "wait 400", "tap Text to", "wait 900", "tap Message to", "type Hello there", "tap Send"],
+    ("a text to a number", "messages-new", ["key KEY_BACKSPACE", "type 0819 777 7777", "wait 400", "tap Text to", "wait 900", "tap Message to", "type Hello there", "tap Send"],
      [r"send 08197777777 Hello there", r"text Hello there \| sent"]),
     ("a text to a person", "messages-new", ["tap Ayu", "wait 600", "tap Message to", "type Tomorrow!", "tap Send"], [r"send \+?\d*81300001111 .*Tomorrow!"]),
     ("one that failed is sent again", "messages-failed", ["tap Not sent. Send again"], [r"send " + RINA + " I am on my way"]),
@@ -111,6 +115,8 @@ CALLS = (
     ("a stranger is blocked", "messages-stranger", ["tap Block"], [r"blocked \+?\d*81900005050"]),
     ("a conversation goes, and comes back", "messages-list", ["long Dad", "wait 400", "tap Delete the conversation", "wait 700", "tap Undo"],
      [r"conversation \+?\d*81100002222"]),
+    ("a swipe deletes a conversation", "messages-list", ["drag 300 281 60 281"], [r"\A(?!.*\nconversation \+?\d*81100002222)"]),
+    ("a swipe the other way: read", "messages-list", ["drag 60 156 300 156"], [r"conversation KITEBANK \| 0"]),
     ("unread again", "messages-list", ["long Dad", "wait 400", "tap Mark as unread"], [r"conversation \+?\d*81100002222 \| 1"]),
     ("all read", "messages-list", ["tap More", "wait 400", "tap Mark all as read"], [r"conversation KITEBANK \| 0"]),
     # -- Contacts

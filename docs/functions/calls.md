@@ -64,6 +64,7 @@ its end. **pictures** = `tests/mobile/screens`. The numbers of a finding (H1, M2
 ## The screen of a call
 | Where | What it offers and promises | How it was tried | Where its effect was seen | Result |
 |---|---|---|---|---|
+| Incoming | its page comes | does, all cases on this page | | mended (K1) |
 | Incoming | Answer, Decline | does | Accept, Hangup, log | ok |
 | Incoming | Message: a ready answer | does "an answer by text" | Hangup, send | mended (M5) |
 | Incoming | Remind me: 10, 30 minutes, 1, 3 hours | does; service test_reminder | reminders; notification, wakes the phone (WakeFor) | ok |
@@ -94,7 +95,7 @@ its end. **pictures** = `tests/mobile/screens`. The numbers of a finding (H1, M2
 ## Messages
 | Where | What it offers and promises | How it was tried | Where its effect was seen | Result |
 |---|---|---|---|---|
-| List | open; swipe: Delete, Read; menu: Call, Add, Read, Unread, Block, Delete, Undo | does (three); read ThreadsPage.row | phone.db | mended (L3: "Mark as unread" where nobody had written did nothing) |
+| List | open; swipe: Delete, Read; long press: Call, Add, Read, Unread, Block, Delete, Undo | does (five); read ThreadsPage.row | phone.db | mended (H7: the menu; L3: "Mark as unread" where nobody had written did nothing) |
 | List, menu | Mark all as read; From blocked numbers; Settings | does | phone.db | mended (M7: blocked ones older than the 40 newest conversations were "Nothing from blocked numbers") |
 | List | draft, not sent, time, badge | pictures | | mended (M1) |
 | New | by name, number, recent ones; which number, if several | does (two) | send | ok |
@@ -137,3 +138,29 @@ its end. **pictures** = `tests/mobile/screens`. The numbers of a finding (H1, M2
 | Stopwatch | Start, Stop, Resume, Lap, Reset, Undo | does (two); read | clock.json | ok |
 | all | a full storage | clock test_settings_without_room | memory until the restart | mended (L11: it said "Restart the phone", which would lose it) |
 
+## Findings
+K critical, H high, M medium, L low; the tables have the details.
+
+| | What a person met | Cause | Now |
+|---|---|---|---|
+| K1 | a call or an alarm on the unlocked phone had no page, after 3 s a card | `CallScreen` used `self.watch` before it had one; `CallOverlay` tells at once that it rings. Since 3864ccd6 | set first |
+| H1 | the power key locked and darkened the phone, which rang on | the shell never asked the calls service, and the service listened only at the ear | both |
+| H2 | "Refuse hidden numbers" refused everybody | the modem says RING first, the number a moment later | waits 0.7 s for it |
+| H3 | after one ring that was left, each later call had a card over its own page; after locking and opening the phone an alarm that was left had none | one flag for all programs that show it, never taken back | counted for each, gone with the ring |
+| H4 | contacts added after the file was damaged were gone with the next start, for ever | the file stayed, the app worked in memory | put aside, a new one, and it says so |
+| H5 | Do not disturb stayed on after a night with a restart: no call rang until somebody saw it. It also switched off in the morning what somebody had switched on | the note about it was in memory | on the disk, looked at with each start |
+| H6 | notifications from before a restart of the phone, the shell or the service: every button and the tap did nothing, a written answer was gone | the service forgot which number was whose | kept in a file |
+| H7 | the menu of a conversation (Call, Add, Unread, Block, Delete) did not open | long press on a widget without a window | on what lies in it |
+| M1 | 24-hour times in Phone, Messages, missed calls, bedtime, and the wheels of an alarm, whatever Settings says | | 12 hours where wanted |
+| M2, M3, M4 | a star for a number without a name; an email address; delivery reports: nothing happened | | gone; copied; taken out |
+| M5 | answers by text: five of eight offered, a ninth lost, a button for none | | all; the + rests at eight |
+| M6 | emergency numbers of 32 countries were missing; the sign-in's pad knew nine numbers for the whole world, and never the SIM card's | | listed; by the network's country and the card |
+| M7, M8 | old blocked conversations not found; a text begun was gone when the app was put away | | |
+| M9, M10 | full storage: an answer from a notification, Save in Contacts, star, delete, block: nothing happened and nothing was said | exceptions nobody showed | said in one place for all |
+| M11 | a snoozed alarm that rings once could not be stopped | its switch is off already | "Do not ring again" |
+| M12 | Clock showed the old time zone until it was started anew | read once | looked at each time it comes to the front |
+| M13 | a locked SIM card after a restart: nobody could call, nothing said so | | a notification |
+| L1 to L11 | in the tables | | |
+
+**Left.** L6: on the sign-in screen no key silences a call (that screen may not speak to the owner's service; Decline and Answer work). L7: the pad there calls only through ModemManager, not past it when there is no SIM card
+(`_greetd` may not open the modem daemon's socket): it says so, and after the sign-in, on the lock and in Phone the other way is there. The stopwatch runs by the clock on the wall and jumps when that is set.
