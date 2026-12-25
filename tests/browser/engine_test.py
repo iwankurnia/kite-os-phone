@@ -856,11 +856,22 @@ def inside():
           [t.url for t in many if t.view is not None])
 
     # --- forgetting a site
+    def stored(name):
+        """How many of WebKit's stored pages say NAME."""
+        found = 0
+        for folder, _, names in os.walk(home + "/cache/WebKitCache"):
+            for one in names:
+                with open(os.path.join(folder, one), "rb") as f:
+                    found += name.encode() in f.read()
+        return found
     done = []
     first = new("https://other.test/")
     loaded(first)
+    until(lambda: stored("other.test"), 5)
+    before = stored("other.test")
     e.forget_site("other.test", lambda: done.append(1))
-    until(lambda: done)
+    until(lambda: done and not stored("other.test"), 5)
+    check("a forgotten site has no stored pages left", before and not stored("other.test"), before, stored("other.test"))
     first.go("https://other.test/after")
     until(lambda: requests("other.test", "/after"))
     check("a forgotten site has no cookies left", bool(done) and not requests("other.test", "/after")[-1]["cookie"], requests("other.test", "/after"))
@@ -877,8 +888,11 @@ def inside():
     spend(1)
     remembered.db.execute("UPDATE history SET at=at-90000 WHERE url LIKE '%shop.test%'")
     done.clear()
+    until(lambda: stored("other.test"), 5)
+    before = stored("other.test")
     e.forget_all(3600, lambda: done.append(1))
-    until(lambda: done)
+    until(lambda: done and not stored("other.test"), 5)
+    check("nor does the last hour leave any", before and not stored("other.test"), before, stored("other.test"))
     first.go("https://other.test/hour")
     old = new("https://shop.test/hour")
     until(lambda: requests("other.test", "/hour") and requests("shop.test", "/hour"))

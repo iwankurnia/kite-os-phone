@@ -183,7 +183,7 @@ class Engine:
 
     def __init__(self, store, data_dir, cache_dir, filters=None):
         self.store, self.filters = store, filters
-        self.to_sweep, self.sweeping = 0.0, 0               # since when an address with a password in it may be stored, see sweep()
+        self.to_sweep, self.sweeping = False, 0             # an address with a password in it may be stored, see sweep()
         self.tabs = []
         self.on_download = None
         self.hidden = False
@@ -391,19 +391,19 @@ class Engine:
 
     def sweep_later(self):
         """WebKit writes a stored page a second or two after it has come."""
-        self.to_sweep = self.to_sweep or time.time() - 10
+        self.to_sweep = True
         if not self.sweeping:
             self.sweeping = GLib.timeout_add_seconds(SWEEP_AFTER, self.sweep)
 
     def sweep(self):
-        """An address with a password in it was asked for: what WebKit has stored since goes, and the list of icons. (By the
-        time and not by the site: asked for one site's it says it has done so and leaves most of it.)"""
+        """An address with a password in it was asked for: the stored pages go, and the list of icons. (All of them: asked
+        for those of one site, or of the last hour, WebKit says it has done so and leaves them where they are.)"""
         if self.sweeping:
             GLib.source_remove(self.sweeping)
             self.sweeping = 0
-        since, self.to_sweep = self.to_sweep, 0.0
-        if since:
-            self.data.clear(WebKit2.WebsiteDataTypes.DISK_CACHE, int((time.time() - since) * 1000000), None, None)
+        if self.to_sweep:
+            self.to_sweep = False
+            self.data.clear(WebKit2.WebsiteDataTypes.DISK_CACHE, 0, None, None)
             self.forget_icons()
         return False
 
@@ -431,6 +431,7 @@ class Engine:
                 pass
             self.data.fetch(kinds, None, fetched)
         self.forget_icons()
+        self.data.clear(WebKit2.WebsiteDataTypes.DISK_CACHE, 0, None, None)     # (stored pages: all or none, see sweep)
         self.data.get_cookie_manager().get_all_cookies(None, cookies)
         self.store.forget_site(site)
 
@@ -452,6 +453,8 @@ class Engine:
             except GLib.Error:
                 pass
             kinds = WebKit2.WebsiteDataTypes
+            # (with a time WebKit leaves the stored pages alone, addresses and all, and says nothing: they all go)
+            self.data.clear(kinds.DISK_CACHE, 0, None, None)
             self.data.clear(kinds(int(kinds.ALL) & ~int(kinds.COOKIES)), int(since_seconds * 1000000), None, lambda *_: done())
         self.data.get_cookie_manager().get_all_cookies(None, cookies)
 

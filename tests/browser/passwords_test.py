@@ -397,6 +397,19 @@ def inside():
         check("one tap fills both", values() == ["anna", RIGHT], values())
         check("and the page hears of it as if somebody had typed", {"input user", "change user", "input pass", "change pass"} <= set(json.loads(js("JSON.stringify(seen)"))))
         check("the bar is back", browse.filling is None and browse.bar.get_visible())
+        dpi = Gtk.Settings.get_default().get_property("gtk-xft-dpi")
+        Gtk.Settings.get_default().set_property("gtk-xft-dpi", int(96 * 1024 * 1.6))
+        spend(0.5)
+        go(B + "/login")
+        height = js("String(innerHeight)")
+        at("user")
+        until(lambda: browse.filling is not None, 4)
+        spend(0.4)
+        check("nor is it another height with words of 160 %", browse.filling is not None and km.metrics.text_scale() > 1.5 and js("String(innerHeight)") == height,
+              km.metrics.text_scale(), height, js("String(innerHeight)"))
+        browse.end_filling()
+        Gtk.Settings.get_default().set_property("gtk-xft-dpi", dpi)
+        spend(0.5)
         start()
         go(B + "/login")
         at("user")
@@ -502,10 +515,15 @@ def inside():
         for s in list(window.kite_phone.sheets):
             s.close()
         spend(0.5)
-        go(B + "/sent-open")
+        for path, what in (("/sent-open", "without encryption"), ("/sent-mail", "by mail")):
+            go(B + path)
+            at("user")
+            spend(1)
+            check("one that sends it %s is offered nothing" % what, browse.filling is None, words(browse.foot))
+        go(B + "/fakes")
         at("user")
-        spend(1)
-        check("one that sends it without encryption is offered nothing", browse.filling is None, words(browse.foot))
+        spend(1.5)
+        check("events a page has made up do not put the row away", browse.filling is not None, words(browse.foot))
         told = []
         for logins in ((), (MINE,), ()):
             start(*logins)

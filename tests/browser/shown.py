@@ -36,6 +36,7 @@ def save(how):
     now = time.time()
     for n, login in enumerate(LOGINS):
         store.add(*login, now=now - 86400 * n * 9)
+    store.change(store.logins()[0]["id"], secret="Kite-over-the-sea-8")       # (so that there is one before it)
     store.set_never("news.test")
     store.set_never("bank.example.org")
     if how == "shut":
