@@ -286,6 +286,42 @@ SESSION = ("runuser -u %s -- env XDG_RUNTIME_DIR=/run/user/$(id -u %s) WAYLAND_D
            "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u %s)/bus HOME=/home/%s "
            % (ACCOUNT, ACCOUNT, SOCKET, ACCOUNT, ACCOUNT))
 JOURNAL = "journalctl -b --no-pager -q "
+# Who wakes up while nothing happens: each program's voluntary switches in a minute, and its share of memory.
+AT_REST = """python3 - <<'EOF'
+import glob, re, time
+def look():
+    out = {}
+    for path in glob.glob("/proc/[0-9]*/task/[0-9]*/status"):
+        try:
+            text = open(path).read()
+        except OSError:
+            continue
+        pid = path.split("/")[2]
+        out[pid] = out.get(pid, 0) + int(re.search(r"^voluntary_ctxt_switches:\\s+(\\d+)", text, re.M)[1])
+    return out
+def name(pid):
+    try:
+        words = open("/proc/%s/cmdline" % pid).read().split("\\0")
+        if "python" in words[0] and len(words) > 1:
+            words = words[1:]
+        return words[0].split(" ")[0].split("/")[-1][:40] or open("/proc/%s/comm" % pid).read().strip() + " (kernel)"
+    except OSError:
+        return "gone"
+def pss(pid):
+    try:
+        return int(re.search(r"^Pss:\\s+(\\d+)", open("/proc/%s/smaps_rollup" % pid).read(), re.M)[1]) / 1024
+    except (OSError, TypeError):
+        return 0
+before = look()
+time.sleep(60)
+found = sorted(((n - before[p], p) for p, n in look().items() if p in before), reverse=True)
+print("wake-ups in a minute: %d in all" % sum(n for n, _p in found))
+for n, p in found[:22]:
+    print("%6d  %s" % (n, name(p)))
+print("memory of its own and its share of what is common (MB):")
+for size, p in sorted(((pss(p), p) for p in before), reverse=True)[:22]:
+    print("%6.1f  %s" % (size, name(p)))
+EOF"""
 
 
 def heard(vm, words, seconds):
@@ -478,6 +514,8 @@ def second_start(folder, out, r):
     _code, text = vm.run("free -m; echo; swapon --show; echo; systemctl list-units --type=service --state=running --no-legend --plain; echo; "
                          "systemctl list-timers --no-legend --all --no-pager; echo; ps -eo rss,comm --sort=-rss | head -n 25", 60)
     r.note("Memory, running services, timers and the largest programs, desktop idle", text)
+    _code, text = vm.run(AT_REST, 150)
+    r.note("At rest, Home in front", text)
     code, _text = vm.run("swapon --show=NAME --noheadings | grep -q zram")
     r.check("swap is compressed memory", code == 0)
     for name, command, panel in (("04-start", "start", "start"), ("05-quick-settings", "quick-settings", "shade_right"),
@@ -499,6 +537,14 @@ def second_start(folder, out, r):
     vm.shot("04-search", 2, 12)
     vm.run(SESSION + "kite-shell-action home", 20)
     time.sleep(3 * SLOW)
+    for name, x, app_id in (("06-phone", 116, "kite-calls"), ("06-messages", 180, "kite-messages")):
+        vm.touch(x, 668, 12 * SLOW)                 # out of the dock
+        vm.shot(name, 2, 20)
+        state = motion(vm)
+        r.check("a tap in the dock opens %s" % name[3:], state.get("base") == "app" and app_id in state.get("app_id", ""),
+                str(state)[:200])
+        vm.drag(180, 734, 180, 300)
+        r.check("and a swipe up leads Home again", motion(vm).get("base") == "home")
     vm.run("systemd-run --quiet --uid=%s --setenv=XDG_RUNTIME_DIR=/run/user/$(id -u %s) --setenv=WAYLAND_DISPLAY=%s "
            "--setenv=XDG_CURRENT_DESKTOP=KiteOS --setenv=GDK_BACKEND=wayland kite-settings" % (ACCOUNT, ACCOUNT, SOCKET))
     time.sleep(20 * SLOW)

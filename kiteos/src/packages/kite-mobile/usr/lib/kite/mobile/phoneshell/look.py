@@ -450,4 +450,3 @@ def load():
     from kitemobile import look as kit
     kit.load()
     kit.app_css(os.path.join(SHARE, "phoneshell.css"))
-    Gtk.IconTheme.get_default().append_search_path(os.path.join(SHARE, "icons"))      # torch, vibrate

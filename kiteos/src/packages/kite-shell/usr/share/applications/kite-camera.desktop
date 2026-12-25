@@ -10,3 +10,4 @@ StartupNotify=true
 StartupWMClass=kite-camera
 Categories=AudioVideo;Video;Recorder;
 Keywords=webcam;photo;picture;selfie;video;record;
+X-KiteOS-Shutter=org.kiteos.Camera

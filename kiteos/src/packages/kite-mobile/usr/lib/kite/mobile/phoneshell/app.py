@@ -239,10 +239,38 @@ class Shell(Gtk.Application):
                     return
             except GLib.Error:
                 pass                                    # no such service
-            self.volume.key(by)
+            if not by or not self.shutter(lambda: self.volume.key(by)):
+                self.volume.key(by)
         self.get_dbus_connection().call(
             "org.kiteos.Calls1", "/org/kiteos/Calls1", "org.kiteos.Calls1", "Key", GLib.Variant("(s)", (name,)),
             GLib.VariantType("(b)"), Gio.DBusCallFlags.NO_AUTO_START, 400, None, answered)
+
+    pressed = 0.0               # a volume key held down comes again and again: one photo
+
+    def shutter(self, otherwise):
+        """The app in front takes photos with the volume keys: its launcher says
+        X-KiteOS-Shutter=<its name on the bus>, and it has an action "shutter".
+        -> the press is used up; OTHERWISE() when the app does not answer."""
+        state = self.mover.state
+        app = self.apps.by_key(state["app_id"]) if state["base"] == "app" and not state["panel"] and not self.locked else None
+        name = app.info.get_string("X-KiteOS-Shutter") if app is not None else None
+        if not name or not Gio.dbus_is_name(name):
+            return False
+        now, before = time.monotonic(), self.pressed
+        self.pressed = now
+        if now - before < .5:
+            return True
+
+        def answered(bus, result):
+            try:
+                bus.call_finish(result)
+            except GLib.Error as e:
+                log("shutter: %s" % e.message)
+                otherwise()
+        self.get_dbus_connection().call(
+            name, "/" + name.replace(".", "/").replace("-", "_"), "org.gtk.Actions", "Activate",
+            GLib.Variant("(sava{sv})", ("shutter", [], {})), None, Gio.DBusCallFlags.NO_AUTO_START, 1000, None, answered)
+        return True
 
     def do_activate(self):
         pass
