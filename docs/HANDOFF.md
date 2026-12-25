@@ -94,7 +94,6 @@ As a copy in `kiteos/src` (git subtree of release 2026.12.16), changed here for 
 4. First start on the phone, then the test plans in this order: battery temperature, first hour of charging (watched),
    screen, touch, Wi-Fi, sound, sleep, modem, cameras, video, GNSS.
 5. The best desktop lessons as one list for the owner.
-6. Switching off with a charger in: Samsung's kernel then restarts with INFORM2 = 0, S-Boot starts it in its charging mode and it
-   shows a battery. Our start-up image knows no such mode, so the phone would start KiteOS again. Wanted: see on the phone what
-   S-Boot hands over, then a charging screen in the start-up image (battery level, screen off after 10 s, power button starts).
+6. Switching off with a charger in, and the charging screen: built on `wip/review4` (0507, `uniLoader-start-mode.patch`,
+   `charging()` in the start-up image; `IMAGE.md`). To see on the phone: what S-Boot hands over (`kite.start=` on the command line).
 7. Open question to the owner: Samsung's closed GNSS program in its own folder, and may it fetch assistance data?

@@ -45,7 +45,7 @@ one, go back to S-Boot's: without one nothing is throttled, either.
 +#define TMU_REARM_TEMP			85
  #define TMU_MAX_SENSORS			2
 +/*
-+ * Samsung's kernel sets the bit at each start (pmucal_system_init of
++ * Samsung's kernel sets the bit at each start (pmucal_lpm_init[], line 52 of
 + * pmucal_system_exynos7885.h) and calls it ENABLE_HW_TRIP where it has names
 + * for them (S5E8890-syspwr.c, the same register of a sister chip).
 + */
