@@ -22,8 +22,8 @@ Design, decision and what it is worth: [../ENCRYPTION.md](../ENCRYPTION.md). `wi
 | screens `set-encryption-*`, `shell-setup-recovery`, `shell-login-forgot`, `shell-login-recover` | `tools/local screens OUT encryption recover` |
 
 ## Going on from here (25 December 2026, 20:00)
-1. Encryption run 51786856476 (second round's fixes): read it; `login.py` has new checks ("takes its files away", "another account"). The last green one is 51783208226, before that round.
-2. **Then start Image on this branch's head** (`gh workflow run image.yml --ref wip/encryption`, 45 minutes). Run 51786443654 is one round of fixes older. Run 51772914971 showed the whole way:
+1. Encryption is green with the second round's fixes: run 51786856476, 115 checks.
+2. **Read Image run 51787400294**, on the final code (45 minutes from 20:05). Run 51772914971 showed the whole way before the audit:
    encrypted by the first start, an alarm before the sign-in, the PIN, the storage searched after switch-off. 51780078696 showed the real alarm stopped on the sign-in screen.
    Never seen green yet: "a forgotten PIN" in the virtual phone (`forgotten()`: it tapped too early, mended), and touch after ten minutes at Home (the screen went off; `prepare.sh` mended).
 3. Pictures of `shell-setup-recovery` with its new words, `shell-login-forgot`; `tools/local round`; then tell the main session that it can be merged.
