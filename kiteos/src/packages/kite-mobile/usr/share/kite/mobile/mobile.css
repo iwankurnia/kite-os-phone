@@ -74,6 +74,7 @@
 .km-window list.kite-card > row.km-first.km-last { border-radius: 11px; }
 .km-window list.kite-card > row:hover.activatable { background-color: transparent; background-image: none; }
 .km-window list.kite-card > row:active.activatable { background-color: @km_press; transition: none; }
+.km-window list.kite-card > row.km-passed, .km-window list.kite-card > row.km-passed:active.activatable { background-color: transparent; transition: none; }
 .km-window list.kite-card > row:focus { outline: 2px solid @kite_accent; outline-offset: -4px; -gtk-outline-radius: 8px; }
 .km-window list.kite-card > row:disabled image { opacity: 0.45; }
 .km-window list.kite-card > row:disabled label { color: alpha(@theme_fg_color, 0.45); }

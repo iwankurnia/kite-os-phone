@@ -76,6 +76,8 @@ def describe(widget, window, clip, out, parent, overlay):
         entry["scroll"] = [round(adj.get_value()), round(adj.get_upper()), round(adj.get_page_size())]
     if isinstance(widget, Gtk.ListBoxRow) and widget.get_state_flags() & Gtk.StateFlags.ACTIVE:
         entry["pressed"] = True
+    if isinstance(widget, Gtk.ListBoxRow) and context.get_state() & Gtk.StateFlags.ACTIVE:
+        entry["pressed"] = "its look"
     if isinstance(widget, (Gtk.ToggleButton, Gtk.Switch)):
         entry["active"] = widget.get_active()
     if isinstance(widget, (Gtk.Label, Gtk.Entry)):

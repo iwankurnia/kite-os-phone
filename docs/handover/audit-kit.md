@@ -26,6 +26,15 @@ and proves itself on a made-up leak.
 
 The lock's picture that stayed once in forty films: the film's camera did not see a frame that Wayfire painted by itself. With one that sees all, 160 of 160 (51774223622).
 
+## State, 25 December 2026, evening
+- **86bfb70 is the last state that is green everywhere:** Motion 51783346748, Shell and motion 51783350048, KiteOS tests 51783353460, Phone screens 51783357414 (201 pictures, touch,
+  typing, soak), Phone screens `only=touch` 51783360518. Background apps 51776986723 is from an earlier state (70315ede).
+- **Open, low:** a page that GTK moves (`KITE_STRIPS=0`, and every scroller that is no kit `Page`, such as a conversation) shows the row under the finger grey as long as it is
+  held. Test: `behave.py KITE_STRIPS=0 pictures*2`, 4 of 14 checks red (51784165232, 51785447241); all else without strips is good (88 of 92). Whether it was so before this
+  branch has not been tried. Known: neither the row's state nor its style says "pressed", its background is worked out as clear, and it is painted grey all the same.
+  Tried without effect: `queue_draw`, `invalidate_rect` of the list, a class without colour and fade (`km-passed`, still in the code after 86bfb70, to be taken out if it
+  does not help). Next: does a redraw of the whole window while the finger is down change it? If yes, GTK's picture of the page is stale; if not, look for who else paints there.
+
 ## Changed for others
 - `phone_t` takes a `sandbox_t&`. The film's camera stays on between steps (`between`).
 - The tests set `KITE_KIT_STRICT=1`: wrong use of `kitemobile` is an exception there.
