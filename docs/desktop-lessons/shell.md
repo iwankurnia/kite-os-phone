@@ -66,7 +66,7 @@ kite-os read at v2026.12.16. Best first. The code named here is in `kiteos/src/p
 - **What:** a tap opens a menu instead of the app, a key its accents; Backspace takes more than was asked.
 - **Evidence:** the program's own timer runs out before the lift is heard. On the phone's image the lift of a tap of 156 ms was heard 977 ms late; with the
   compositor stopped for 700 ms 0 of 3 taps were taps, after the change 20 of 20 (`tests/mobile/together/slow.py`).
-- **In kite-os today:** every `Gtk.GestureLongPress` and the on-screen keyboard's hold timer work this way; seen on the phone only.
+- **In kite-os today:** one `Gtk.GestureLongPress` (`kiteshell/quick.py`) and the timers of the touch rules and the on-screen keyboard; read in the code, not seen on a laptop.
 - **Change:** kite-shell and kiteui, small: `kitemobile/hold.py` asks the compositor for all it has (two round trips) before a long press counts.
 - **How to check:** tablet mode, SIGSTOP Wayfire between touch and lift.
 
