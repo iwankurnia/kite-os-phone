@@ -38,6 +38,19 @@ def _can_move(adj, step):
         else adj.get_value() > adj.get_lower() + 0.5
 
 
+def _destroy_content(sw):
+    """GTK 3 destroys what a container holds, but not what is in a scroller:
+    gtk_scrolled_window_remove takes the content out of the viewport it made
+    itself before that is destroyed. Such content is only unparented, and
+    everything that a callback or an attribute ties to it stays in the memory
+    for good, as Python's collector cannot see references that GTK holds."""
+    inner = sw.get_child()
+    if isinstance(inner, Gtk.Viewport):
+        inner = inner.get_child()
+    if inner is not None:
+        inner.destroy()
+
+
 class Kinetic:
     """Touch scrolling for the Gtk.ScrolledWindow SW. PULL: called when the
     page was pulled down past PULL_AT and let go; True keeps it a little
@@ -68,6 +81,7 @@ class Kinetic:
         drag.connect("cancel", self._cancelled)
         self.second = SecondFinger(sw, lambda: self.axis is not None and drag.is_active())
         sw.connect("unmap", lambda *_: self.stop(settle=True))
+        sw.connect("destroy", _destroy_content)
         sw.connect_after("size-allocate", self._laid_out)
 
     # -- which way, and whose finger it is

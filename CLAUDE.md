@@ -19,6 +19,9 @@ Read [docs/HANDOFF.md](docs/HANDOFF.md) first: state, owner's decisions, facts, 
   from here: its changes need the owner's review.
 - **GitHub's 5,000 requests an hour are shared** by all sessions and agents: wait with `tools/ci-wait` in the background, fetch
   logs and pictures once, and do something else meanwhile.
+- **Scratch files on the disk, one folder for each track:** `~/.cache/kite-os-phone/agents/<track>/`, also for downloads (`TMPDIR=` that folder for
+  `gh run download`, which leaves its zip behind when it is cut off). `/tmp` is in the laptop's memory and shared: on 25 December it was 97 % full, and one
+  agent ran another's script of the same name. Delete your own when done.
 - **Twenty jobs run at once for the whole account.** Kernel, Kernel boot, Image, Motion, Background apps and Mobile data start by themselves only on
   main and the branches that change them; elsewhere `gh workflow run FILE.yml --ref BRANCH`. Batch pushes; `[skip ci]` for documents.
 - Nothing is flashed and no release is published without the owner. Physical steps are written down for them.
