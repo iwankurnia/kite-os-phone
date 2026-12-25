@@ -60,6 +60,7 @@ XML = """
   <method name="Remind"><arg type="s" name="number" direction="in"/><arg type="u" name="minutes" direction="in"/></method>
   <method name="Host"><arg type="s" name="kind" direction="in"/></method>
   <method name="Unhost"/>
+  <method name="Away"><arg type="b" name="away" direction="in"/></method>
   <method name="ShowCalls"/>
   <method name="Touched"/>
   <method name="SeeCalls"/>
@@ -243,7 +244,7 @@ class Phone:
         self.people = contacts.Contacts(region=region, patience=PATIENCE)
         self.talks = []
         self.hosts, self.viewing = {}, {}           # bus names -> what they show
-        self.host_tries, self.host_timer, self.falls = 0, 0, 0
+        self.host_tries, self.host_timer, self.falls, self.away = 0, 0, 0, False
         self.alarms, self.alarm_count = [], 0
         self.flight = False
         self.can_hold = True
@@ -663,8 +664,9 @@ class Phone:
             if self.host_timer:
                 GLib.source_remove(self.host_timer)
                 self.host_timer = 0
-            self.notes.drop("ringing")
             self.screen.off_again()
+        if self.away or not live or ringing is None:
+            self.ring_note()
         self.call_note(talking)
         self.tell("Calls", "Audio", "Sounding")
 
@@ -1060,8 +1062,9 @@ class Phone:
     # ------------------------------------------------- whoever shows calls --
     def do_Host(self, sender, _call, kind):
         self.hosts[sender] = kind
+        self.away = False
         self.follow(sender, self.host_gone)
-        self.notes.drop("ringing")
+        self.ring_note()
         if self.host_timer:
             GLib.source_remove(self.host_timer)
             self.host_timer = 0
@@ -1078,6 +1081,32 @@ class Phone:
             else:                                       # it falls each time: the notification has to do
                 self.host_tries = 4
                 self.no_host()
+
+    def do_Away(self, sender, _call, away):
+        """Whoever shows what rings is not in front any more (somebody went Home, or to another app), or is again. It goes on
+        ringing, so a card has to say so and lead back."""
+        if sender in self.hosts:
+            self.away = away
+            self.ring_note()
+
+    def ring_note(self):
+        """The card for what rings and nobody sees: no program shows it, or it was left."""
+        there = self.hosts and not self.away
+        ringing = next((t for t in self.talks if t.ringing()), None)
+        if ringing is None or there:
+            self.notes.drop("ringing")
+        else:
+            self.notes.show("ringing", ringing.name or numbers.pretty(ringing.number, self.store.region) or "Hidden number",
+                            "Incoming call", "call-incoming-symbolic", (("answer", "Answer"), ("decline", "Decline")),
+                            category="call.incoming", urgency=2, resident=True)
+        alarm = self.alarm
+        if not alarm or there:
+            self.notes.drop("alarm")
+        else:
+            again = [("snooze", "Snooze")] if alarm.get("snooze") else [("restart", "Start again")] if alarm.get("kind") == "timer" else []
+            self.notes.show("alarm", alarm.get("title") or "Alarm", " · ".join(
+                w for w in ("Timer" if alarm.get("kind") == "timer" else "Alarm", alarm.get("time")) if w), "kite-clock",
+                again + [("dismiss", "Stop")], desktop="kite-clock", category="x-kite.clock", urgency=2, resident=True)
 
     def do_ShowCalls(self, *_):
         """The call's screen in front again (from the notification, the shell)."""
@@ -1121,10 +1150,7 @@ class Phone:
         ringing = next((t for t in self.talks if t.ringing()), None)
         if self.hosts or not (ringing or self.alarm or self.talks):
             return False
-        if ringing is not None:
-            self.notes.show("ringing", ringing.name or numbers.pretty(ringing.number, self.store.region) or "Hidden number",
-                            "Incoming call", "call-incoming-symbolic", (("answer", "Answer"), ("decline", "Decline")),
-                            category="call.incoming", urgency=2, resident=True)
+        self.ring_note()
         if self.host_tries < 4:
             self.host_timer = GLib.timeout_add_seconds(5 * self.host_tries, lambda: (setattr(self, "host_timer", 0),
                                                                                     self.hosts or self.start_screen())[0])
@@ -1139,6 +1165,13 @@ class Phone:
                 t = next((t for t in self.talks if t.ringing()), None)
                 if t is not None and action in ("answer", "decline"):
                     self.do_Answer(None, None, t.id, "") if action == "answer" else self.do_Decline(None, None, t.id, "")
+                elif t is not None:
+                    self.do_ShowCalls()
+            elif tag == "alarm":
+                if self.alarm and action in ("snooze", "restart", "dismiss"):
+                    self.do_AlarmAnswer(None, None, self.alarm["id"], action)
+                elif self.alarm:
+                    self.do_ShowCalls()
             elif tag == "call":
                 live = [t for t in self.talks if t.state != "ended"]
                 if action == "hangup" and live:
@@ -1564,6 +1597,8 @@ class Phone:
 
     def alarm_changed(self):
         self.settle_holds()
+        if self.away or not self.alarm:
+            self.ring_note()
         self.tell("Alarm", "Sounding")
 
     def alarm_gone(self, sender):

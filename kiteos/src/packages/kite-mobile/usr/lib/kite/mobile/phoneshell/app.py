@@ -166,7 +166,7 @@ class Shell(Gtk.Application):
                 chosen = json.load(f)
         except (OSError, ValueError):
             return
-        if chosen.get("checkins") in ("often", "normal", "rare"):
+        if chosen.get("checkins") in ("often", "normal", "rarely"):
             self.life.do("SetSetting", "sv", "checkins", GLib.Variant("s", chosen["checkins"]))
         if chosen.get("large-text") == "on":
             source = Gio.SettingsSchemaSource.get_default()
@@ -382,6 +382,8 @@ class Shell(Gtk.Application):
         self.keyboard_button()
         if state["base"] == "tasks" and hasattr(self, "heads") and self.heads.get_visible():
             self.heads.put_away()
+        elif state["base"] != "tasks":
+            self.ring_card()
         if hasattr(self, "zoom"):
             self.zoom.follow(state)
         if hasattr(self, "tasks") and self.tasks.is_open():
@@ -413,6 +415,7 @@ class Shell(Gtk.Application):
                         card.put_away()
             elif state == "parked":
                 give_back_memory()
+                self.ring_card()
 
     def new_theme(self):
         look.backdrop().tell()
@@ -467,6 +470,9 @@ class Shell(Gtk.Application):
             return
         if not hasattr(self, "heads"):
             return
+        if self.heads.get_visible() and self.heads.record["id"] != note.id and self.notes.is_ringing(self.heads.record["id"]) \
+                and not note.ringing:
+            return                                      # it is in the list; what rings is not covered
         front = self.apps.by_key(self.mover.state["app_id"]) if self.mover.state["base"] == "app" else None
         sender = self.apps.for_note(record)
         if notes.comes_up(note.urgency, self.notes.dnd(), self.locked, self.shade.is_open(),
@@ -474,6 +480,18 @@ class Shell(Gtk.Application):
             self.heads.show_note(record)
         elif self.heads.get_visible() and self.heads.record["id"] == record["id"]:
             self.heads.show_note(record)
+
+    def ring_card(self):
+        """What rings and has no page in front has its card, until its sender takes it back: it may have been swept away, or made
+        way for a panel."""
+        heads = getattr(self, "heads", None)
+        if heads is None or heads.get_visible() or self.locked or self.mover.state["base"] == "tasks" or \
+                any(s is not None and s.is_open() for s in (getattr(self, n, None) for n in ("start", "shade", "quick"))):
+            return False
+        record = self.notes.rings()
+        if record is not None:
+            heads.show_note(record)
+        return False
 
     def on_notes(self):
         history = self.notes.history()
@@ -492,6 +510,8 @@ class Shell(Gtk.Application):
 
     def show_app_of(self, record):
         """The app a notification is from comes to the front."""
+        if (record.get("category") or "").startswith(("call.incoming", "call.ongoing", "x-kite.clock")):
+            return                                      # the page of the call or the alarm comes, not the app
         app = self.apps.for_note(record)
         if app is not None and any(t["app_id"] == app.key for t in self.mover.state["tasks"]):
             self.about_to_show(app.key)
@@ -772,6 +792,7 @@ class Shell(Gtk.Application):
         else:
             self.minutes.start()
             self.minute()
+            self.ring_card()
             waiting, self.to_ask = self.to_ask, []
             for app_id, policy in waiting[:3]:
                 self.ask_background(app_id, policy)

@@ -226,14 +226,14 @@ def test_rows_of_tiles():
 
 def test_the_steps_of_the_first_start():
     from phonesetup import words as plan
-    ready = {"online": True, "clock_ok": True, "sim": "ready", "face": False}
+    ready = {"online": True, "clock_ok": True, "sim": "ready", "face": False, "extras": ["kite-notes"]}
 
     def shown(**facts):
         return [s for s in plan.STEPS if plan.wanted(s, dict(ready, **facts))]
     assert shown() == ["hello", "wifi", "name", "pin", "battery", "apps", "safe", "gestures"]
     assert "sim" in shown(sim="puk") and "sim" in shown(sim="missing") and "sim" not in shown(sim=None)
     assert "sim" not in shown(sim="pin", sim_done=True)
-    assert "clock" in shown(clock_ok=False) and "apps" not in shown(online=False) and "face" in shown(finger=True)
+    assert "apps" not in shown(extras=[]) and "clock" in shown(clock_ok=False) and "apps" not in shown(online=False) and "face" in shown(finger=True)
     assert [plan.number(s) for s in plan.STEPS if s not in ("clock", "recovery")] == list(range(1, 11))
     assert shown(crypt=True)[3:5] == ["pin", "recovery"] and plan.number("recovery") == plan.number("pin")
     assert plan.number("finish") == 10

@@ -1764,6 +1764,7 @@ class FolderView(Gtk.Box):
 
     def _dnd(self, widget):
         actions = Gdk.DragAction.COPY | Gdk.DragAction.MOVE | Gdk.DragAction.LINK
+        kitetouch.safe_drag(widget)
         widget.enable_model_drag_source(Gdk.ModifierType.BUTTON1_MASK, self.TARGETS, actions)
         widget.connect("drag-data-get", self._drag_get)
         widget.connect("drag-begin", self._drag_begin)

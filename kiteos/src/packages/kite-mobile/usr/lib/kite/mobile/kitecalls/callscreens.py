@@ -15,7 +15,7 @@ import sys
 import time
 
 from . import pad, ui
-from .screen import Front
+from .screen import Front, Watch
 from .ui import FAR, GAP, GLib, Gdk, Gtk, HAIR, MARGIN, PICTURE, SMALL, WIDE, add_class, claim, km
 
 QUIET_START = 500               # ms no touch counts after something new appears under a finger
@@ -844,17 +844,44 @@ class CallScreen(km.PhoneWindow):
         # what rings is answered, not swept away; a call that goes on may be left
         self.over.on_back = lambda: bool(ui.client.get().Alarm) or any(c["ringing"] for c in ui.client.get().Calls)
         self.push(self.over)
-        ui.client.get().follow(lambda what: what == "show" and self.present(), self)
+        ui.client.get().follow(self.heard, self)
+        self.left, self.watch = False, None
+        self.connect("destroy", lambda *_: self.watch_out(False))
+
+    def heard(self, what):
+        if what == "show" and self.over.is_shown:       # a present() alone stays behind the app in front
+            self.show()
+            self.present()
+            self.front.ask()
+
+    def watch_out(self, on):
+        """Somebody goes Home or to another app while it rings, or comes back: whoever rings has to know, a card leads back."""
+        if on and self.watch is None:
+            self.watch = Watch("kite-mobile/watch", self.moved)
+        elif not on and self.watch is not None:
+            self.watch.close()
+            self.watch = None
+
+    def moved(self, state):
+        if state.get("what") != "state" or not self.get_visible() or not self.front.arrived(state):
+            return
+        away = self.front.away(state)
+        if away != self.left:
+            self.left = away
+            ui.client.get().do("Away", "(b)", away)
 
     def come(self, yes):
         if yes:
             if self.leaving:
                 GLib.source_remove(self.leaving)
                 self.leaving = 0
+            self.left = False
             self.front.comes()
+            self.watch_out(True)
             self.show()
             self.present()
         else:
+            self.watch_out(False)
             if self.get_visible():
                 self.front.goes()
             self.hide()

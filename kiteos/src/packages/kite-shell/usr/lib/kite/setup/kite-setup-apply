@@ -28,7 +28,7 @@ shell. Secrets (passwords) come on stdin, never on a command line.
   kite-setup-apply extras PACKAGE...        kite-update --add each
   kite-setup-apply clock 2026-12-25T10:24   the clock, when no network can set it
   kite-setup-apply choices KEY=VALUE...     what the first session of a phone takes over
-        (/var/lib/kite/first-run.json): checkins=often|normal|rare, updates=on|off,
+        (/var/lib/kite/first-run.json): checkins=often|normal|rarely, updates=on|off,
         large-text=on|off
   kite-setup-apply finish NAME              the normal login screen from now
         on, setup switched off (the app then logs NAME in through greetd
@@ -664,7 +664,7 @@ def cmd_clock(args):
     say("The clock is set")
 
 
-CHOICES = {"checkins": ("often", "normal", "rare"), "updates": ("on", "off"), "large-text": ("on", "off")}
+CHOICES = {"checkins": ("often", "normal", "rarely"), "updates": ("on", "off"), "large-text": ("on", "off")}
 
 
 def cmd_choices(args):
@@ -673,7 +673,7 @@ def cmd_choices(args):
     for arg in args:
         key, _, value = arg.partition("=")
         if value not in CHOICES.get(key, ()):
-            raise Refused("say: choices checkins=often|normal|rare updates=on|off large-text=on|off")
+            raise Refused("say: choices checkins=often|normal|rarely updates=on|off large-text=on|off")
         out[key] = value
     write("var/lib/kite/first-run.json", json.dumps(out, sort_keys=True) + "\n")
 

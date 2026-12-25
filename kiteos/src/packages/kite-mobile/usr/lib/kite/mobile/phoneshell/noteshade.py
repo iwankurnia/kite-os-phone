@@ -9,6 +9,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GdkPixbuf, GLib, Gtk, Pango  # noqa: E402
 
 import kitemobile as km  # noqa: E402
+from kiteshell import clock as laptop_clock  # noqa: E402
 
 from . import glance, look, notes  # noqa: E402
 from .surface import Surface  # noqa: E402
@@ -265,11 +266,13 @@ class NoteShade(Surface):
         head.pack_end(turn, False, False, 0)
         inner.pack_start(head, False, False, 0)
         grid = Gtk.Grid(column_homogeneous=True, row_spacing=0)
-        first = today - datetime.timedelta(days=today.weekday())
+        def begins(day):                        # Monday, or Sunday where the region has it so
+            return day - datetime.timedelta(days=(day.weekday() - laptop_clock.first_weekday()) % 7)
+        first = begins(today)
         weeks = 1
         if self.month:
             start = today.replace(day=1)
-            first = start - datetime.timedelta(days=start.weekday())
+            first = begins(start)
             end = (start + datetime.timedelta(days=32)).replace(day=1)
             weeks = ((end - first).days + 6) // 7
         for i in range(7):
@@ -363,7 +366,9 @@ class NoteShade(Surface):
         self.update()
 
     def clear(self, ids):
-        gone = [r for r in self.shell.notes.history() if r["id"] in set(ids)]
+        gone = [r for r in self.shell.notes.history() if r["id"] in set(ids) and not self.shell.notes.is_ringing(r["id"])]
+        if not gone:                                    # what rings stays until it is answered
+            return
         self.shell.notes.dismiss(ids)
         self.kite_phone.snack("Cleared" if len(gone) == 1 else "%d cleared" % len(gone),
                               undo=lambda: self.shell.notes.restore(gone))

@@ -52,7 +52,7 @@ traces=$(grep -rIlE -e '/__w/|/home/runner|/github/' "$R/etc" "$R/var/lib" "$R/r
 [ -z "$traces" ] || fault "traces of the computer that built it: $traces"
 
 for p in kite-shell kite-system kite-storage kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style kite-mobile kite-firewall \
-	kite-device-phone "kite-device-$DEVICE" kite-crypt kite-browser; do
+	kite-device-phone "kite-device-$DEVICE" kite-crypt kite-browser kite-notes; do
 	has "$p" || fault "$p is not installed"
 done
 if sed 's/#.*//' "$T/image/packages.list" | grep -qw brave-browser; then

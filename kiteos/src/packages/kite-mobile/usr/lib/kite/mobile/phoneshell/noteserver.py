@@ -50,6 +50,9 @@ class NoteServer:
             action.change_state(GLib.Variant.new_boolean(bool(on)))
 
     def invoke(self, note_id, key="default"):
+        note = self.server.store.find(note_id)
+        if key == "default" and note is not None and note.ringing and "default" not in note.actions[::2]:
+            return                                      # nothing to open: the tap must not take away the only way to stop it
         self.server.invoke(note_id, key)
 
     def reply(self, note_id, text):
@@ -58,8 +61,16 @@ class NoteServer:
         self.server.emit_dbus("NotificationReplied", GLib.Variant("(us)", (note_id, text)))
         self.server.mark_read([note_id])
 
+    def rings(self):
+        """The newest that rings (an alarm, a call), or None. It goes when its sender takes it back, by no other way."""
+        return next((n.record() for n in reversed(self.server.store.shown) if n.ringing), None)
+
+    def is_ringing(self, note_id):
+        note = self.server.store.find(note_id)
+        return note is not None and note.ringing
+
     def dismiss(self, ids):
-        self.server.dismiss_many(list(ids))
+        self.server.dismiss_many([n for n in ids if not self.is_ringing(n)])
 
     def restore(self, records):
         """Undo of dismiss: back into the list (their senders have been told

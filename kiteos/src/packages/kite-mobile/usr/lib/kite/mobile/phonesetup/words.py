@@ -1,5 +1,6 @@
 """The first page's words in the languages it offers, and the plan of the
 steps. No GTK."""
+import os
 
 LANGUAGES = (("en_GB.UTF-8", "English (United Kingdom)"), ("en_US.UTF-8", "English (US)"),
              ("id_ID.UTF-8", "Bahasa Indonesia"), ("de_DE.UTF-8", "Deutsch"), ("fr_FR.UTF-8", "Français"))
@@ -33,7 +34,7 @@ SHOWN = 10                      # the clock is asked only when nothing else can 
 
 def wanted(step, facts):
     """Is STEP shown? FACTS: {"online", "clock_ok", "sim", "sim_done", "face",
-    "finger"}. Nothing that cannot be done here is asked."""
+    "finger", "extras"}. Nothing that cannot be done here is asked."""
     if step == "clock":
         return not facts.get("clock_ok")
     if step == "sim":
@@ -43,8 +44,17 @@ def wanted(step, facts):
     if step == "recovery":                      # the home is encrypted with the PIN (kitecrypt); not where that is not installed
         return bool(facts.get("crypt"))
     if step == "apps":
-        return bool(facts.get("online"))
+        return bool(facts.get("online") and facts.get("extras"))
     return True
+
+
+# Parts of KiteOS that a phone may lack: package -> the program that shows it is here
+EXTRAS = {"kite-notes": "usr/lib/kite/notes/kite-notes", "kite-firewall": "usr/lib/kite/firewall/kite-firewall"}
+
+
+def missing_extras(root="/"):
+    """What the step "Get some apps" can offer: an image has them all, and then nobody is asked."""
+    return [p for p, path in EXTRAS.items() if not os.path.exists(os.path.join(root, path))]
 
 
 def number(step):

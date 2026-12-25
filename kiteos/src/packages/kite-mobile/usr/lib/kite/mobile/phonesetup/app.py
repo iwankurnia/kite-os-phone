@@ -36,7 +36,8 @@ class Setup:
         self.window, self.demo = window, demo
         self.state = state.load()
         self.secret = ""                        # the PIN or password: in memory only
-        self.facts = {"crypt": demo or os.path.exists("/usr/sbin/kite-crypt"), "online": False, "clock_ok": words.clock_ok(datetime.date.today().year), "sim": None}
+        self.facts = {"crypt": demo or os.path.exists("/usr/sbin/kite-crypt"), "online": False, "clock_ok": words.clock_ok(datetime.date.today().year), "sim": None,
+                      "extras": list(words.EXTRAS) if demo else words.missing_extras()}
         self.frame = kitwindow.Frame(window)
         self.frame.inline_sheets = True         # one window in cage: a second would lie over the keyboard
         window.get_style_context().add_class("ms-setup")

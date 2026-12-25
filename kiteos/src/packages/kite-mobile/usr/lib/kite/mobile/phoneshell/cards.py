@@ -103,7 +103,7 @@ class HeadsUp(Surface):
             self.shell.notes.dismiss([self.record["id"]])
             self.put_away()
         elif outcome == "away":
-            self.put_away()
+            self.put_away()                             # what rings comes again (Shell.ring_card)
         elif not self.held:
             self._count()
 
@@ -116,6 +116,7 @@ class HeadsUp(Surface):
 
     def parked(self):
         self._stop()
+        GLib.timeout_add(700, self.shell.ring_card)
 
 
 # ---------------------------------------------------------------------- volume --

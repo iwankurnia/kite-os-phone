@@ -741,7 +741,7 @@ class Battery(Step):
         self.card = km.Card()
         self.rows = {}
         for key, title, second in (("often", "Often", "Every 15 minutes"), ("normal", "Normally", "15 minutes to 1 hour"),
-                                   ("rare", "Rarely", "Every 2 hours")):
+                                   ("rarely", "Rarely", "Every 2 hours")):
             row = km.Row(title, second, chevron=False, control=Hello._tick(), on_activate=lambda k=key: self.pick(k))
             self.rows[key] = row
             self.card.add_row(row)
@@ -768,6 +768,8 @@ class Apps(Step):
         self.switches = {}
         card = km.Card()
         for package, name, about, icon in self.CHOICES:
+            if package not in self.setup.facts["extras"]:
+                continue
             image = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.DND)
             image.set_pixel_size(32)
             row = km.SwitchRow(name, about, chosen is not None and package in chosen, icon=image)

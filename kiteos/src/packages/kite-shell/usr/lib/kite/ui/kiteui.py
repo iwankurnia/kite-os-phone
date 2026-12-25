@@ -1731,6 +1731,7 @@ class TitleTab(Gtk.EventBox):
                             is_selected=lambda _i: self.is_active(),
                             select=lambda _i: self._touch_select(),
                             on_stray=lambda _i, press, event: self._move_window(press, event))
+        kitetouch.safe_drag(self)
         self.drag_source_set(Gdk.ModifierType.BUTTON1_MASK,
                              [Gtk.TargetEntry.new(TAB_TARGET, Gtk.TargetFlags.SAME_APP, 1)],
                              Gdk.DragAction.MOVE)
