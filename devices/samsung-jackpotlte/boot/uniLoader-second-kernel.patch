@@ -87,7 +87,7 @@ index 300fa75..fac6f95 100644
 +CONFIG_KITE_KEYS=0x11cb0064
 diff --git a/include/main/second.h b/include/main/second.h
 new file mode 100644
-index 0000000..78aab94
+index 0000000..fb8cae7
 --- /dev/null
 +++ b/include/main/second.h
 @@ -0,0 +1,36 @@
@@ -107,7 +107,7 @@ index 0000000..78aab94
 +	unsigned int dtb;
 +	unsigned int ramdisk;
 +	unsigned int sum;	/* second_sum() of all that follows this head */
-+	char name[36];		/* its release, ends with a 0 */
++	char name[68];		/* its release, ends with a 0 */
 +};
 +
 +/* Is there one whose sizes make sense? ROOM: bytes from S to the end of what was loaded */

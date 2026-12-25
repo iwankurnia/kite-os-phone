@@ -883,20 +883,16 @@ def pending():
 
 
 def go_on():
-    """Install what an update that was cut off had fetched. dpkg and apt alone cannot finish it when a package of
-    KiteOS's own is missing: no apt source has that. True when it worked."""
+    """Unpack again what an update that was cut off had fetched. dpkg and apt alone cannot finish it when a package of
+    KiteOS's own is missing: no apt source has that. dpkg itself does it, which needs no internet and works on half
+    installed packages, where apt refuses. False when nothing was waiting; what Debian has to add recover() sees after it."""
     paths = pending()
     if not paths:
         return False
     say("Going on with the update that was cut off…")
-    command = ["apt-get", "install", "-y", "-q", "-o", "DPkg::Lock::Timeout=%d" % LOCK_WAIT] + KEEP_CONFIG + paths
-    sim = run(["apt-get", "-s"] + command[1:], capture=True)
-    if sim.returncode != 0 or [p for p in removals(sim.stdout or "") if p not in expected_removals(paths)]:
-        return False
-    if run(command).returncode != 0:
-        return False
-    remember_current(paths)
-    shutil.rmtree(cache_dir("pending"), ignore_errors=True)
+    if run(["dpkg", "--force-confdef", "--force-confold", "-i"] + paths).returncode == 0:
+        remember_current(paths)
+        shutil.rmtree(cache_dir("pending"), ignore_errors=True)
     return True
 
 
@@ -906,16 +902,18 @@ def recover():
     if not wait_for_dpkg():
         warn("Another installation is still running. Try again when it has finished.")
         return False
+    went_on = False
     audit = run(["dpkg", "--audit"], capture=True)
     if (audit.stdout or "").strip():
         say("An earlier installation was not finished; finishing it now (dpkg --configure -a)…")
         r = run(["dpkg", "--force-confdef", "--force-confold", "--configure", "-a"])
-        if r.returncode != 0 and not go_on():
+        went_on = r.returncode != 0 and go_on()
+        if r.returncode != 0 and not went_on:
             warn("dpkg could not finish the earlier installation (status %d)." % r.returncode)
             return False
     sim = run(["apt-get", "-s", "-f", "install"], capture=True)
-    if (sim.returncode != 0 or removals(sim.stdout or "")) and go_on():
-        return True
+    if (sim.returncode != 0 or removals(sim.stdout or "")) and not went_on and go_on():
+        sim = run(["apt-get", "-s", "-f", "install"], capture=True)
     if sim.returncode != 0:
         warn("apt cannot sort out the installed packages:\n" + (sim.stdout or "").strip())
         return False

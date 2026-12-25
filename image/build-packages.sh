@@ -10,6 +10,8 @@ OUT=$(realpath -m "${2:-$T/out/packages}")
 K=$T/out/$DEVICE
 # shellcheck source=/dev/null
 . "$T/kernel/version.conf"
+# shellcheck source=/dev/null
+. "$T/kiteos/version.conf"
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 mkdir -p "$OUT"
@@ -46,6 +48,8 @@ for p in "$T"/packages/*/ "$T/devices/$DEVICE/package/"; do
 			cp "$T/devices/$DEVICE"/pipewire/*.conf "$W/tree/usr/share/pipewire/pipewire.conf.d/"
 		fi
 	fi
+	# as KiteOS's own (kiteos/build.sh): a phone takes only what has a higher version
+	sed -i "s/^Version: .*/&+phone$PHONE_REVISION/" "$W/tree/DEBIAN/control"
 	pack "$W/tree"
 	rm -rf "$W/tree"
 done
@@ -60,7 +64,7 @@ release=$(ls "$K/modules/lib/modules")
 [ -n "$release" ] && [ "$(wc -w <<< "$release")" = 1 ] || { echo "build-packages: not one kernel release: $release" >&2; exit 1; }
 # The kernel's own date, not that of this checkout: it may come from the cache
 date=$(sed -n 's/^DATE=//p' "$K/source.txt" 2>/dev/null || true)
-[ -n "$date" ] && [ "$release" = "$KERNEL_VERSION-kite$date" ] ||
+[ -n "$date" ] && [[ $release == "$KERNEL_VERSION"*"-kite$date" ]] ||
 	{ echo "build-packages: the kernel $release is not that of its source.txt ($KERNEL_VERSION, $date)" >&2; exit 1; }
 # The modules of every kernel are a package of their own, with the date in its NAME: a new
 # one lies beside the old one, whose modules a phone needs until the new kernel has started,
@@ -92,6 +96,10 @@ pack "$R"
 BOOT=${KITE_BOOT_IMAGE:-}
 [ -n "$BOOT" ] || { echo "build-packages: no KITE_BOOT_IMAGE, so no kite-boot package"; exit 0; }
 [ -f "$BOOT" ] || { echo "build-packages: $BOOT is missing" >&2; exit 1; }
+# What it is made of, for the release after this one: the same means that nobody has to write it
+inputs=$({ "$T/kernel/inputs.sh" "$DEVICE"; git -C "$T" ls-files -s -- image/initramfs image/build-initramfs.sh \
+	packages/kite-device-phone/usr/lib/kite/phone/boot-partition "devices/$DEVICE/package/usr/share/kite/device/boot.conf"; } |
+	sha256sum | cut -d' ' -f1)
 second=$(sed -n 's/^KERNEL=//p' "$BOOT.second" 2>/dev/null || true)
 boot_date=$(TZ=UTC git -C "$T" log -1 --format=%cd --date=format-local:%Y%m%d.%H%M)
 B=$W/boot
@@ -104,6 +112,7 @@ KERNEL=$release
 SECOND=$second
 SIZE=$(stat -c %s "$BOOT")
 SHA256=$(sha256sum < "$BOOT" | cut -d' ' -f1)
+INPUTS=$inputs
 EOF
 cat > "$B/DEBIAN/control" <<EOF
 Package: kite-boot-$DEVICE

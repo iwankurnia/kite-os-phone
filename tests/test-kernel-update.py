@@ -26,7 +26,7 @@ T = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 W = tempfile.mkdtemp(prefix="kite-kernel-test.")
 DEVICE, MIB = "samsung-jackpotlte", 1 << 20
 PACKAGE = T + "/packages/kite-device-phone"
-OLD, NEW, NEXT = "7.3.11-kite20261225.0900", "7.3.12-kite20261226.0900", "7.3.13-kite20261227.0900"
+OLD, NEW, NEXT = "7.3.11-jackpotlte-kite20261225.0900", "7.3.12-jackpotlte-kite20261226.0900", "7.3.13-jackpotlte-kite20261227.0900"
 failed = 0
 
 
@@ -58,7 +58,7 @@ def boot_image(kernel, megabytes, device=DEVICE, seed=0):
 
 
 def version(kernel):
-    return kernel.replace("-kite", "+")
+    return kernel.replace("-jackpotlte-kite", "+")
 
 
 def deb(name, ver, files, folder=None):
@@ -78,7 +78,7 @@ def deb(name, ver, files, folder=None):
 
 
 def kernel_deb(kernel):
-    return deb("kite-kernel-%s-%s" % (DEVICE, kernel.split("kite")[1].replace(".", "-")), version(kernel),
+    return deb("kite-kernel-%s-%s" % (DEVICE, kernel.split("-kite")[1].replace(".", "-")), version(kernel),
                {"/usr/lib/modules/%s/modules.dep" % kernel: b"a.ko:\n", "/usr/lib/modules/%s/a.ko" % kernel: kernel.encode()})
 
 
@@ -491,7 +491,8 @@ with phone() as p:
     run("install")
     p.flash(later)
     start(NEXT)
-    check("another one written from a computer is taken as it is", kk.record("holds").get("KERNEL") == NEXT and state() == "current",
+    check("another one written from a computer is taken as it is",
+          kk.record("holds").get("KERNEL") == NEXT and kk.record("holds")["VERSION"] == version(NEXT) and state() == "current",
           (kk.record("holds"), state()))
 with phone() as p:
     run("install")

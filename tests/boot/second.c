@@ -44,11 +44,11 @@ int main(int argc, char **argv)
 	raw = load(argv[2], &want, 8);
 	s = (struct second *)blob;
 	ok("a good one", second_good(s, size));
-	ok("its name", !strcmp(s->name, "7.3.11-kite20261225.1404"));
+	ok("its name", !strcmp(s->name, "7.3.11-jackpotlte-kite20261225.1404"));
 	ok("shorter than it says", !second_good(s, size - 16));
-	ok("nothing but a head", !second_good(s, 64) && !second_good(s, 0));
+	ok("nothing but a head", !second_good(s, sizeof(*s)) && !second_good(s, 0));
 	memset(&copy, 0, sizeof(copy));
-	ok("64 zeros: none", !second_good(&copy, 64));
+	ok("64 zeros: none", !second_good(&copy, 64) && !second_good(&copy, size));
 	copy = *s;
 	memset(copy.name, 'x', sizeof(copy.name));
 	ok("a name without an end", !second_good(&copy, size));

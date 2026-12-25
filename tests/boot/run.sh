@@ -24,6 +24,6 @@ gcc -D__HOSTED__ -O1 -Wall -Wextra -Wno-sign-compare -g -fsanitize=address,undef
 { cat /bin/bash; head -c 300000 /dev/zero; head -c 100000 /dev/urandom; cat /bin/bash /usr/share/common-licenses/GPL-3; } > "$W/raw"
 head -c 5000 /dev/urandom > "$W/dtb"
 head -c 100003 /dev/urandom > "$W/ramdisk"
-"$REPO/kernel/second-kernel.py" pack 7.3.11-kite20261225.1404 "$W/raw" "$W/dtb" "$W/ramdisk" "$W/blob"
-[ "$("$REPO/kernel/second-kernel.py" name "$W/blob")" = 7.3.11-kite20261225.1404 ]
+"$REPO/kernel/second-kernel.py" pack 7.3.11-jackpotlte-kite20261225.1404 "$W/raw" "$W/dtb" "$W/ramdisk" "$W/blob"
+[ "$("$REPO/kernel/second-kernel.py" name "$W/blob")" = 7.3.11-jackpotlte-kite20261225.1404 ]
 ASAN_OPTIONS=detect_leaks=0 "$W/test2" "$W/blob" "$W/raw"

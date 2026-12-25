@@ -792,8 +792,26 @@ class Store(km.PhoneWindow):
                 flatpak = self.data.installed_flatpak_rows(), self.data.collect_flatpak_updates()
             except RuntimeError:
                 flatpak = [], None
-            return {"system": self.data.collect_system_updates(), "flatpak": flatpak, "apps": self.data.installed_apps()}
+            return {"system": self.data.collect_system_updates(), "flatpak": flatpak, "apps": self.data.installed_apps(),
+                    "kiteos": self.kiteos_waiting(fresh and not offline())}
         self.later(work, self.show_updates)
+
+    def kiteos_waiting(self, ask):
+        """(version installed, version waiting or ""): KiteOS's own packages, as the last look found them, or asked for now."""
+        def word(path):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    return f.read()
+            except OSError:
+                return ""
+        try:
+            found = self.data.collect_kiteos_updates() if ask else json.loads(
+                word(os.environ.get("KITE_UPDATES_STATE", "/var/lib/kite/updates.json")))["kiteos"]
+            tag = str(found["tag"]).lstrip("v") if found["state"] == "updates" else ""
+        except (ValueError, KeyError, TypeError):
+            tag = ""
+        mine = word("/var/lib/kite/release").strip().lstrip("v")
+        return mine, "" if tag == mine else tag
 
     def show_updates(self, found):
         page = self.updates_page
@@ -803,7 +821,8 @@ class Store(km.PhoneWindow):
         system, (flatpaks, waiting) = found["system"], found["flatpak"]
         apps = {a["pkg"]: a for a in found["apps"]}
         mine = [r for r in waiting or () if not r["runtime"]]
-        total = len(system) + len(mine)
+        installed, newer = found["kiteos"]
+        total = len(system) + len(mine) + bool(newer)
         if not total:
             page.set_state("offline" if offline() else "empty", None if offline() else "Everything is up to date",
                            None if offline() else "KiteOS looks twice a day while the phone charges.",
@@ -820,7 +839,7 @@ class Store(km.PhoneWindow):
                                           "connection costs money.", ok="Update all"):
                 return
             self.jobs.add(Job("everything", "Updating everything", "Everything is up to date", "The update did not finish",
-                              [[self.data.KS, "update"]]))
+                              [[self.data.KS, "update"]] + ([[self.data.KITE_UPDATE]] if newer else [])))
         button = km.BigButton("Update all", everything)
 
         def follow(job=None):
@@ -831,6 +850,11 @@ class Store(km.PhoneWindow):
         follow()
         self.rows.setdefault("everything", []).append((button, follow))
         page.add(head, button)
+        if newer:
+            page.add(km.Section("KiteOS for phones"), km.Card(self.update_row("kiteos", "KiteOS", "distributor-logo-kite", installed, newer,
+                                                                   [[self.data.KITE_UPDATE]])),
+                     note("The phone's own shell, apps and drivers. Restart the phone afterwards. A new kernel is only put on the phone; "
+                          "Settings › Updates writes it when you say so."))
         names = {a["pkg"]: a for a in flatpaks}
         known = [(apps[r["name"]]["name"], apps[r["name"]].get("icon"), r) for r in system if r["name"] in apps]
         rest = [r for r in system if r["name"] not in apps]
@@ -951,7 +975,13 @@ def card_size(text):
 def reason(log):
     """Why a step failed, as a sentence with what to do, from its own words."""
     low = log.lower()
-    if "no space left" in low or "not enough internal space" in low or "enough free space" in low:
+    if "the clock says" in low:
+        return "The phone has a wrong date, and no secure connection can be made with it. Set it in Settings › Date and time."
+    if "is not signed" in low or "has a signature that is not good" in low:
+        return "This update is not signed by the maker of KiteOS, so nothing of it was installed."
+    if "checksum does not match" in low:
+        return "The download arrived damaged, so nothing of it was installed. Try again."
+    if "not enough room on the disk" in low or "no space left" in low or "not enough internal space" in low or "enough free space" in low:
         return "The phone is full: make room first, in Settings › Storage."
     if "could not get lock" in low or "is another process using it" in low:
         return "The phone is installing something else just now. Try again in a few minutes."

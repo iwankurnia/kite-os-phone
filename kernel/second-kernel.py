@@ -7,7 +7,7 @@
 import struct
 import sys
 
-HEAD = struct.Struct("<8s5I36s")
+HEAD = struct.Struct("<8s5I68s")
 MAGIC = b"KITE2ND1"
 
 
@@ -21,7 +21,7 @@ def checksum(data):
 
 def pack(name, image, dtb, ramdisk):
     import lz4.block
-    if not name or len(name) > 35 or not name.isascii() or not name.isprintable():
+    if not name or len(name) > 67 or not name.isascii() or not name.isprintable():
         raise SystemExit("second-kernel: %r is no name for a kernel" % name)
     packed = lz4.block.compress(image, mode="high_compression", compression=12, store_size=False)
     if lz4.block.decompress(packed, uncompressed_size=len(image)) != image:

@@ -12,7 +12,7 @@ export ARCH=arm64 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
 export KBUILD_BUILD_USER=kiteos KBUILD_BUILD_HOST=build
 KBUILD_BUILD_TIMESTAMP="$(git -C "$T" log -1 --format=%cd --date=format:'%Y-%m-%d %H:%M:%S' 2>/dev/null || date '+%F %T')"
 export KBUILD_BUILD_TIMESTAMP
-# Every build has a name of its own ("7.3.11-kite20261225.1404"): the modules of two
+# Every build has a name of its own ("7.3.11-jackpotlte-kite20261225.1404"): the modules of two
 # kernels then lie beside each other, and the phone never loads those of another one,
 # which would fit by name and not by what is in them. The former kernel needs its own
 # as long as it may have to come back (/usr/sbin/kite-kernel).

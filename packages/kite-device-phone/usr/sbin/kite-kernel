@@ -35,6 +35,7 @@ import os
 import re
 import select
 import shutil
+import signal
 import subprocess
 import sys
 
@@ -62,8 +63,12 @@ class Damaged(Exception):
     """BOOT holds neither the new kernel nor the former one."""
 
 
-def say(text):
-    print(text, flush=True)
+def say(text, where=None):
+    """In words, for whoever listens. That Settings or a terminal has gone must not stop what is being written."""
+    try:
+        print(text, file=where or sys.stdout, flush=True)
+    except OSError:
+        pass
 
 
 # --------------------------------------------------------------- records --
@@ -144,9 +149,11 @@ def status():
     second    the former kernel runs, and a new one is on trial: volume down was held
     refused   the newer one did not start and the former one is back
     damaged   BOOT is broken: do not restart, write again
-    unknown   not looked at yet: that is done at the end of a start"""
+    unknown   not looked at yet: that is done at the end of a start
+    "second" is the kernel that volume down starts, "former" the one that can be written back."""
     package, holds, trial, refused = brought(), record("holds"), record("trial"), record("refused")
     out = {"state": "current", "version": holds.get("VERSION", ""), "kernel": running(), "new": package.get("VERSION", ""),
+           "second": package.get("SECOND", ""),
            "former": record("former").get("VERSION", "") if os.path.exists(FORMER) else "", "guide": GUIDE}
     if trial.get("STATE") == "damaged":
         out["state"] = "damaged"
@@ -351,7 +358,7 @@ class Undisturbed:
 def write(how, image):
     done = subprocess.run([WRITER, how, image["FILE"], str(image["SIZE"]), image["SHA256"]], text=True, stdin=subprocess.DEVNULL,
                           stderr=subprocess.PIPE, check=False)
-    sys.stderr.write(done.stderr)
+    say(done.stderr.strip(), sys.stderr)
     return done.returncode, (done.stderr.strip().splitlines() or [""])[-1].split(": ", 1)[-1]
 
 
@@ -367,6 +374,8 @@ def former_image():
 
 def exchange(image, holds_then, trial_then, device, damaged):
     """Write IMAGE. Afterwards the records are HOLDS_THEN and TRIAL_THEN."""
+    for number in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM, signal.SIGQUIT, signal.SIGTSTP):
+        signal.signal(number, signal.SIG_IGN)           # from here on it goes to its end, also without a window or a terminal
     before = record("trial") or None
     note("trial", {"VERSION": image["VERSION"], "KERNEL": image["KERNEL"], "SHA256": image["SHA256"], "SIZE": image["SIZE"],
                    "STATE": "damaged" if damaged else "writing"})
@@ -471,7 +480,7 @@ def started():
     if not found and not second() and (not trial or running() not in (plain["KERNEL"], holds.get("KERNEL"), former.get("KERNEL"))):
         # From a computer, and from no package here: what runs came out of BOOT, so the whole of BOOT is it
         size = record("boot.conf", os.path.dirname(DEVICE_CONF))["SIZE"]
-        found = {"VERSION": running().replace("-kite", "+", 1), "KERNEL": running(), "SIZE": size, "SHA256": sha256(device, int(size))}
+        found = {"VERSION": re.sub(r"^([0-9.]+).*-kite(\d{8}\.\d{4})$", r"\1+\2", running()), "KERNEL": running(), "SIZE": size, "SHA256": sha256(device, int(size))}
     if found:
         note("holds", {k: found[k] for k in ("VERSION", "KERNEL", "SIZE", "SHA256")})
         sys_block = "/sys/class/block/" + os.path.basename(device)
@@ -531,14 +540,13 @@ def main(args):
         else:
             started()
     except Refused as e:
-        print(str(e), file=sys.stderr)
+        say(str(e), sys.stderr)
         return 1
     except Damaged as e:
-        print("%s.\n%s\nWithout a kernel the phone starts TWRP only (Volume up + Power): %s" % (e, WORDS["damaged"], GUIDE),
-              file=sys.stderr)
+        say("%s.\n%s\nWithout a kernel the phone starts TWRP only (Volume up + Power): %s" % (e, WORDS["damaged"], GUIDE), sys.stderr)
         return 3
     except OSError as e:                                # a full or failing disk, before anything was written: see exchange()
-        print("%s: %s" % (e.strerror, e.filename or "the phone's storage"), file=sys.stderr)
+        say("%s: %s" % (e.strerror, e.filename or "the phone's storage"), sys.stderr)
         return 3 if record("trial").get("STATE") == "damaged" else 1
     return 0
 

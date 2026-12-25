@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Scripts
-        run: shellcheck -s dash packages/kite-device-phone/usr/lib/kite/phone/{boot,lock}-partition* && shellcheck tests/test-phone-update.sh
+        run: shellcheck -s dash -e SC2015 packages/kite-device-phone/usr/lib/kite/phone/{boot,lock}-partition* && shellcheck tests/test-phone-update.sh
       - name: A new kernel into BOOT (loop devices, real packages)
         run: sudo KITE_TEST_MACHINE=1 python3 -B tests/test-kernel-update.py
       # the start-up image runs it with busybox
@@ -33,3 +33,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: KiteOS's updates (a container, real packages)
         run: tests/test-phone-update.sh --in-container
+      - name: A release beside the last one, and signing
+        run: shellcheck tools/release/*.sh tests/release/test.sh && tests/release/test.sh
