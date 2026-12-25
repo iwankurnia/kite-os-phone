@@ -4,6 +4,8 @@ name: Background apps
 # kernel, Wayfire and PipeWire, and a clock chip that wakes it from sleep.
 on:
   push:
+    # elsewhere a merge of main would start it: gh workflow run life.yml --ref BRANCH
+    branches: [main, wip/mobile-background, wip/mobile-calls]
     paths: ['kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitelife/**', 'kiteos/src/packages/kite-mobile/usr/lib/systemd/**',
             'kiteos/src/packages/kite-mobile/usr/bin/kite-life', 'kiteos/src/packages/kite-shell/usr/lib/kite/shell/kite-powerd',
             'kiteos/src/packages/kite-shell/usr/lib/kite/shell/kiteshell/p*.py', 'kiteos/src/packages/kite-shell/usr/lib/kite/shell/kiteshell/appscope.py',

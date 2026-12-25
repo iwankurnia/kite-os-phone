@@ -4,6 +4,8 @@ name: Motion
 # (docs/MOTION.md). The contact sheets are the artifact "films".
 on:
   push:
+    # elsewhere a merge of main would start it: gh workflow run motion.yml --ref BRANCH
+    branches: [main, wip/mobile-motion, wip/mobile-kit, wip/mobile-background]
     paths:
       - 'kiteos/src/compositor/**'
       - 'kiteos/src/patches/wayfire/**'

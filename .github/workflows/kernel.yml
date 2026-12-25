@@ -1,6 +1,8 @@
 name: Kernel
 on:
   push:
+    # elsewhere a merge of main would start it: gh workflow run kernel.yml --ref BRANCH
+    branches: [main, 'wip/review*', 'wip/kernel*']
     paths: ['kernel/**', 'socs/**', 'chips/**', 'devices/**', '!devices/*/package/**', '.github/workflows/kernel.yml']
   workflow_dispatch:
     inputs:
