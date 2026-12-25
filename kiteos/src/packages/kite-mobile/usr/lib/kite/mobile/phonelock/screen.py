@@ -106,6 +106,10 @@ class Dots(Gtk.DrawingArea):
         return False
 
 
+# what pam_kite_crypt and kitelock.auth say when a PIN was not looked at
+UNCHECKED = ("The key on this phone is damaged", "Your PIN could not be checked", "The password cannot be checked", "The password could not be checked")
+
+
 class Card(Gtk.Box):
     """The way in: a PIN, a password, a face. Every name kite-lock and
     kite-greeter use on kitelock.ui.Card is here."""
@@ -157,6 +161,11 @@ class Card(Gtk.Box):
             widget.set_no_show_all(True)
             for child in widget.get_children():
                 child.show_all()
+        self.forgot = km.TextButton("Forgot your PIN?", lambda: self.screen.show_recover())
+        self.forgot.set_halign(Gtk.Align.CENTER)
+        self.forgot.set_no_show_all(True)
+        self.forgot.get_child().show()
+        said.pack_start(self.forgot, False, False, 0)
         self.face = km.TextButton("Use your face again", lambda: self.on_retry and self.on_retry())
         self.face.set_no_show_all(True)
         self.use(0)
@@ -251,6 +260,13 @@ class Card(Gtk.Box):
 
     # -- what happened
     def say(self, text="", error=False):
+        if error and self.sent and text.startswith(UNCHECKED):
+            # nobody's mistake: no shaking, no count, and said as it is
+            self.sent = False
+            self.clear()
+            self.message.set_text(text.splitlines()[0].replace("The password", "Your PIN" if self.length else "Your password"))
+            self.show_forgot(self.screen.can_recover())
+            return
         if error and self.sent:
             self.sent = False
             self.tries.failed()
@@ -272,11 +288,16 @@ class Card(Gtk.Box):
         if before and not left:
             text = before
         self.message.set_text(text)
+        self.show_forgot(bool(self.tries.wrong) and self.screen.can_recover())
         self.pad.set_sensitive(left == 0)
         self.row.set_sensitive(left == 0)
         if left and not self._wait:
             self._wait = GLib.timeout_add_seconds(1, self._tick_wait)
         return left
+
+    def show_forgot(self, yes):
+        self.forgot.set_visible(yes)
+        self.title.set_visible(not yes or look.text_scale() < 1.3)      # large words: there is room for one of them over the keys
 
     def _tick_wait(self):
         """Once a second, only while a wait can be seen."""
@@ -1018,6 +1039,45 @@ class Screen(Gtk.Overlay):
 
     def show_emergency(self):
         self._cover(emergency.view(lambda: self.show_stage("card", animate=False), own=self.login))
+
+    # -- the recovery key, after a restart (kitecrypt)
+    shut = None
+
+    def can_recover(self):
+        """Is this the sign-in, and the home still shut? Asked once, after a wrong PIN, beside
+        the drawing: the dots are shaking just then. The button comes with the answer."""
+        if not self.login or not self.person_name:
+            return False
+        if self.shut is None:
+            self.shut = False
+
+            def told(state):
+                self.shut = state["encrypted"] and not state["open"]
+                self.card.show_forgot(self.shut and (bool(self.card.tries.wrong) or bool(self.card.message.get_text())))
+            try:
+                import kiteui
+                from kitecrypt import client
+                name = self.person_name
+                kiteui.run_async(lambda: client.state(name), told, lambda e: phoneshell.log("no recovery key here: %s" % e))
+            except ImportError as e:            # not installed whole
+                phoneshell.log("no recovery key here: %s" % e)
+        return self.shut
+
+    def show_recover(self):
+        from kitecrypt.recover import Recover
+
+        def done(digits, full):
+            self.show_stage("card", animate=False)
+            if digits is not None:
+                self.shut = False
+                self.card.known = digits
+                self.card.tries.wrong, self.card.tries.until = 0, 0.0
+                self.card.use(digits)
+                self.card.message.set_text(
+                    "Open, but the phone is full: this holds until you restart. Make room, then use the recovery key once more." if full else
+                    "Open again. Enter your new PIN." if digits else "Open again. Enter your new password.")
+                self.keys_wanted()
+        self._cover(Recover(self.person_name, done))
 
     def show_power(self):
         from phoneshell.cards import PowerMenu

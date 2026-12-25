@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ]; then
+	# Without this program nobody could sign in to an encrypted home again
+	if [ -n "$(find /var/lib/kite/crypt /var/lib/kite/crypt.second -name '*.key' 2>/dev/null | head -n 1)" ]; then
+		echo "kite-crypt: homes on this device are encrypted; without this package they cannot be opened. Not removed." >&2
+		exit 1
+	fi
+	pam-auth-update --package --remove kite-crypt
+fi

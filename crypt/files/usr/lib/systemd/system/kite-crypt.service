@@ -1,0 +1,17 @@
+# Encrypted homes. At the start: look at the key files, finish what a power cut left,
+# lay a waiting home over each that is shut. At the end, after the owner's last
+# program: take the keys out of the kernel's memory.
+[Unit]
+Description=KiteOS: encrypted homes
+RequiresMountsFor=/home /var/lib/kite
+Before=systemd-user-sessions.service systemd-logind.service greetd.service kite-setup-cleanup.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/kite-crypt boot
+ExecStop=/usr/sbin/kite-crypt lock
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

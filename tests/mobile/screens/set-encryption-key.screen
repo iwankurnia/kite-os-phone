@@ -1,0 +1,4 @@
+run = /repo/tests/mobile/crypt_demo.py key
+window = Encryption
+settle = 600
+variants = light dark text160

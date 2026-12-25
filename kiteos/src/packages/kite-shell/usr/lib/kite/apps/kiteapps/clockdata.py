@@ -416,6 +416,12 @@ def unit_base(alarm_id):
     return UNIT_PREFIX + alarm_id
 
 
+def _unit_name(alarm):
+    """What systemd's log calls an alarm. On a phone the home is encrypted and the log is not:
+    there no name, which may say what somebody takes or whom they meet."""
+    return alarm["id"] if on_phone() else _quote(alarm["name"])
+
+
 def _quote(text):
     """A word for a unit file's Description= (no line breaks, no %)."""
     return " ".join(str(text).split()).replace("%", "%%")
@@ -426,7 +432,7 @@ def timer_text(alarm):
             "[Unit]\nDescription=KiteOS Clock: alarm %s at %s\n\n"
             "[Timer]\nOnCalendar=%s\n%sAccuracySec=1s\nPersistent=true\n%sUnit=%s.service\n\n"
             "[Install]\nWantedBy=timers.target\n"
-            % (_quote(alarm["name"]), clock_text(alarm["hour"], alarm["minute"]), on_calendar(alarm),
+            % (_unit_name(alarm), clock_text(alarm["hour"], alarm["minute"]), on_calendar(alarm),
                "".join("OnCalendar=%s\n" % d for d in skipped(alarm, datetime.datetime.now(datetime.timezone.utc), local_zone()))
                if on_phone() else "", WAKE if on_phone() else "", unit_base(alarm["id"])))
 
@@ -452,7 +458,7 @@ def service_text(alarm, env=None):
     return ("# Written by KiteOS Clock: change it in Clock, not here.\n"
             "[Unit]\nDescription=KiteOS Clock: ring the alarm %s\n\n"
             "[Service]\nType=exec\n%sExecStart=%s --ring alarm %s\n"
-            % (_quote(alarm["name"]), extra, unit_word(PROGRAM), alarm["id"]))
+            % (_unit_name(alarm), extra, unit_word(PROGRAM), alarm["id"]))
 
 
 def wanted_units(alarms, env=None):
@@ -561,7 +567,7 @@ def run_at_command(unit, epoch, kind, item_id, description, env=None, wake=False
     ID --due EPOCH`, gone once it has run (RemainAfterElapse=no, --collect)."""
     env = os.environ if env is None else env
     argv = ["systemd-run", "--user", "--quiet", "--collect", "--unit=" + unit,
-            "--description=" + _quote(description),
+            "--description=" + ("KiteOS Clock: %s" % kind if on_phone() else _quote(description)),      # see _unit_name
             "--on-calendar=" + utc_calendar(epoch),
             "--timer-property=AccuracySec=1s", "--timer-property=RemainAfterElapse=no",
             "--property=Type=exec"] + (["--timer-property=" + WAKE.strip()] if wake else [])

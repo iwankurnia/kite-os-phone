@@ -44,8 +44,8 @@ kernel (from the *Kernel* workflow) come from the cache when nothing in them cha
    as a failed start.
    A new kernel with which three starts failed is replaced by the former one ([UPDATES.md](UPDATES.md)).
 4. The rescue mode is a root shell over the USB cable (`telnet 172.16.42.1`). It opens only after a press on the phone
-   (by itself on the development image). Whoever holds the phone and presses the button gets in: the storage is **not
-   encrypted**, so this gives nobody more than TWRP does.
+   (by itself on the development image). Whoever holds the phone and presses the button gets in: the owner's home is
+   encrypted and shut then (`ENCRYPTION.md`), so this gives nobody more than TWRP does.
    On a phone that starts, but shows nothing useful: press Volume up again and again, from uniLoader's letters on.
    From a running KiteOS, `sudo systemctl reboot --reboot-argument=recovery` starts TWRP, `=download` Download mode (0506).
 5. `kite-phone-firmware.service` copies the phone's own firmware (below) and lets the drivers that waited for it look
@@ -167,6 +167,5 @@ faults there. The first image made for the test of the hardware (49f8167) was st
 
 ## Not done
 
-- Encrypting the storage. Everything on a lost phone can be read. It needs a way to type the password in the start-up
-  image and a look at the speed on this processor.
+- The system itself is not encrypted, only the owner's home: [ENCRYPTION.md](ENCRYPTION.md) lists what stays readable.
 - The notification light, and sleep (off until the kernel's part is ready: `sleep.conf.d` in the device package).

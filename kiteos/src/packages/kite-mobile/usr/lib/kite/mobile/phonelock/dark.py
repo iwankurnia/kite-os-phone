@@ -3,8 +3,9 @@ first sign-in nobody has one, and after a restart in the night the screen would 
 bright until the morning.
 
 Dark is black over the whole screen: on such a display that is off. A touch, a key, the power
-button, a call or an alarm brings the page back. While it is dark this screen
-has the power button (logind's inhibitor); otherwise it puts the phone to sleep, as ever."""
+button, a call or an alarm brings the page back. The button on a lit page puts the
+phone to sleep. (On a phone logind leaves it to us, 70-kite-phone.conf; elsewhere it is
+taken from logind while it is dark, and logind sleeps otherwise.)"""
 import os
 import time
 
@@ -60,10 +61,14 @@ class Dark:
         self.last = time.monotonic()
         gesture.set_state(Gtk.EventSequenceState.DENIED)
 
-    def _key(self, *_a):
+    def _key(self, _window, event):
         """Any key; the one that ends the dark is for nothing else."""
         was = self.cloth.get_visible()
         self.light()
+        if not was and event.keyval == Gdk.KEY_PowerOff and self.bus is not None:
+            if not self.busy():                 # while it rings the button is not for sleep
+                self.bus.call(*LOGIN, "Suspend", GLib.Variant("(b)", (False,)), None, Gio.DBusCallFlags.NONE, 5000, None, None)
+            return True
         return was
 
     def _look(self):

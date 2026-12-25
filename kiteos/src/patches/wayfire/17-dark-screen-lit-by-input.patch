@@ -1,0 +1,101 @@
+Description: A dark screen is lit by input, always and by nothing else
+ While a program keeps the screen awake (an idle inhibitor: a video, a full
+ screen window) the idle plugin heard no input at all. One that began when the
+ screen was dark already left a screen that no key and no touch lit. And when
+ the inhibitor ended, or the time was changed, a dark screen was lit though
+ nobody was there, and stayed on until the next input but one, for the timer
+ was not started. Now input is heard at any time, and nothing else lights it.
+Author: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Forwarded: not-needed
+Last-Update: 2026-12-26
+
+--- a/plugins/single_plugins/idle.cpp
++++ b/plugins/single_plugins/idle.cpp
+@@ -43,6 +43,7 @@
+     wf::signal::connection_t<wf::seat_activity_signal> on_seat_activity;
+     std::optional<wf::idle_inhibitor_t> hotkey_inhibitor;
+     wf::wl_timer<false> timeout_dpms;
++    bool inhibited = false;
+ 
+     wayfire_idle()
+     {
+@@ -53,29 +54,29 @@
+ 
+         on_seat_activity = [=] (void*)
+         {
++            if (is_idle)
++            {
++                is_idle = false;
++                set_state(wf::OUTPUT_IMAGE_SOURCE_DPMS, wf::OUTPUT_IMAGE_SOURCE_SELF);
++            }
++
+             create_dpms_timeout();
+         };
+         create_dpms_timeout();
+         wf::get_core().connect(&on_seat_activity);
+     }
+ 
++    // A dark screen is lit by input alone: not because a program lets go of its
++    // inhibitor, nor because the time was changed.
+     void create_dpms_timeout()
+     {
+-        if (dpms_timeout <= 0)
+-        {
+-            timeout_dpms.disconnect();
+-            return;
+-        }
+-
+-        if (!timeout_dpms.is_connected() && is_idle)
++        timeout_dpms.disconnect();
++        is_idle = is_idle && any_dark(); // somebody else may have lit it
++        if ((dpms_timeout <= 0) || inhibited || is_idle)
+         {
+-            is_idle = false;
+-            set_state(wf::OUTPUT_IMAGE_SOURCE_DPMS, wf::OUTPUT_IMAGE_SOURCE_SELF);
+-
+             return;
+         }
+ 
+-        timeout_dpms.disconnect();
+         timeout_dpms.set_timeout(1000 * dpms_timeout, [=] ()
+         {
+             is_idle = true;
+@@ -89,6 +90,19 @@
+         wf::get_core().disconnect(&on_seat_activity);
+     }
+ 
++    static bool any_dark()
++    {
++        for (auto& entry : wf::get_core().output_layout->get_current_configuration())
++        {
++            if (entry.second.source == wf::OUTPUT_IMAGE_SOURCE_DPMS)
++            {
++                return true;
++            }
++        }
++
++        return false;
++    }
++
+     /* Change all outputs with state from to state to */
+     void set_state(wf::output_image_source_t from, wf::output_image_source_t to)
+     {
+@@ -159,14 +173,15 @@
+ 
+         if (ev->inhibit)
+         {
+-            wf::get_core().disconnect(&global_idle->on_seat_activity);
++            // Input is heard all the same: the screen may be dark already.
+             wf::get_core().disconnect(&on_seat_activity);
+-            global_idle->timeout_dpms.disconnect();
++            global_idle->inhibited = true;
++            global_idle->create_dpms_timeout();
+             timeout_screensaver.disconnect();
+         } else
+         {
+-            wf::get_core().connect(&global_idle->on_seat_activity);
+             wf::get_core().connect(&on_seat_activity);
++            global_idle->inhibited = false;
+             global_idle->create_dpms_timeout();
+             create_screensaver_timeout();
+         }

@@ -1,0 +1,260 @@
+#!/usr/bin/python3
+"""kite-waiting: alarms and calls between a restart and the first sign-in
+(docs/ENCRYPTION.md). The home is encrypted and shut then; a folder in memory
+lies over it. Run as the owner:
+
+  kite-waiting keep     (kite-waiting.path, whenever the clock's or the sound's
+        settings change) writes what waiting needs in the clear to
+        /var/lib/kite/waiting/UID/waiting.json: when alarms and running timers are
+        due, how the phone rings. No names, nobody's number.
+  kite-waiting before   (user@.service, before the owner's services start) puts
+        that into the waiting home; or, after the sign-in, takes over what was
+        written there: calls, an alarm that has rung, a snooze.
+
+Whatever goes wrong here must not keep the phone from starting or signing in: it
+says so in the journal and ends well."""
+import json
+import os
+import pwd
+import sqlite3
+import sys
+
+APPS = os.environ.get("KITE_APPS_DIR", "/usr/lib/kite/apps")
+MOBILE = os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile")
+sys.path[:0] = [APPS, MOBILE]
+CLEAR = os.environ.get("KITE_WAITING_DIR", "/var/lib/kite/waiting")
+RUN = os.environ.get("KITE_CRYPT_RUN", "/run/kite-crypt")
+CALLS = ("ringtone", "vibrate", "rising", "flip_silences", "text_sound", "region", "last_region", "block_hidden")
+ALARM = ("id", "hour", "minute", "days", "sound", "snooze", "on", "silent", "vibrate", "quiet", "kind")
+TIMER = ("id", "total", "left", "deadline")
+
+
+def log(text):
+    print("kite-waiting: %s" % text, file=sys.stderr, flush=True)
+
+
+def me():
+    return pwd.getpwuid(os.getuid()).pw_name
+
+
+def clear_file():
+    return os.path.join(CLEAR, str(os.getuid()), "waiting.json")
+
+
+def shut(name=None):
+    """Has nobody signed in since the start?"""
+    return os.path.exists(os.path.join(RUN, "locked", name or me()))
+
+
+def stamp(cd, alarm):
+    return os.path.join(cd.stamp_dir(), "stamp-%s.timer" % cd.unit_base(alarm))
+
+
+def write(path, data):
+    """Whole or not at all, also when the power goes; not when nothing is new."""
+    text = json.dumps(data, sort_keys=True)
+    try:
+        with open(path, encoding="utf-8") as f:
+            if f.read() == text:
+                return False
+    except (OSError, UnicodeDecodeError):
+        pass
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with os.fdopen(os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(path + ".new", path)
+    return True
+
+
+# ------------------------------------------------------- signed in: keep --
+def gather():
+    from kiteapps import clockdata as cd
+    from kitecalls import conf
+    clock, settings = cd.load(), conf.load()
+    rung = {}
+    for alarm in clock["alarms"]:
+        try:
+            rung[alarm["id"]] = int(os.stat(stamp(cd, alarm["id"])).st_mtime)
+        except OSError:
+            pass
+    return {"alarms": [{k: a[k] for k in ALARM if k in a} for a in clock["alarms"] if a["on"]],
+            "timers": [{k: t[k] for k in TIMER} for t in clock["timers"] if t["deadline"]],
+            "snoozed": {k: {"until": v["until"], "round": v.get("round", 0)} for k, v in clock["snoozed"].items()},
+            "rung": {k: v for k, v in rung.items() if any(a["id"] == k and a["on"] for a in clock["alarms"])},
+            "calls": {k: settings[k] for k in CALLS}, "ring_mode": settings["ring_mode"], "levels": conf.levels(),
+            "quiet": bool(read_json(quiet_file(conf)).get("do-not-disturb"))}
+
+
+def quiet_file(conf):
+    return os.path.join(conf.folder(), "notifications.json")
+
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            found = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def keep():
+    from kiteapps import clockdata as cd
+    if shut() or not os.path.isdir(os.path.dirname(clear_file())):
+        return
+    if not cd.readable():
+        return                                  # half a file is no reason to forget the alarms
+    write(clear_file(), gather())
+
+
+# --------------------------------------------- at the start: a waiting home --
+class Done:
+    returncode = 0
+
+
+def fill():
+    from kiteapps import clockdata as cd
+    from kitecalls import conf
+    try:
+        with open(clear_file(), encoding="utf-8") as f:
+            kept = json.load(f)
+    except FileNotFoundError:
+        return
+    alarms = [dict(a, name="Alarm") for a in kept["alarms"]]
+    timers = [dict(t, name="Timer", unit="") for t in kept["timers"]]
+    write(cd.settings_path(), {"alarms": alarms, "timers": timers, "snoozed": kept["snoozed"]})
+    alarms = cd.load()["alarms"]                # as the clock itself reads them
+    os.makedirs(cd.stamp_dir(), exist_ok=True)
+    wants = os.path.join(cd.unit_dir(), "timers.target.wants")
+    os.makedirs(wants, exist_ok=True)
+    cd.sync_units(alarms, run=lambda *_a, **_k: Done)       # the files; systemd is not there yet and reads them then
+    for alarm in alarms:
+        unit = cd.unit_base(alarm["id"]) + ".timer"
+        if alarm["on"] and not os.path.lexists(os.path.join(wants, unit)):
+            os.symlink(os.path.join(cd.unit_dir(), unit), os.path.join(wants, unit))
+        # when it rang last: one that came due while the phone was starting still rings
+        if alarm["id"] in kept["rung"]:
+            with open(stamp(cd, alarm["id"]), "w", encoding="ascii"):
+                pass
+            os.utime(stamp(cd, alarm["id"]), (kept["rung"][alarm["id"]],) * 2)
+    conf.save(dict(conf.DEFAULTS, **kept["calls"]))
+    os.makedirs(conf.folder(), exist_ok=True)
+    with open(os.path.join(conf.folder(), "shell.ini"), "w", encoding="utf-8") as f:
+        f.write("[kite-shell]\nring_mode = %s\n" % (kept["ring_mode"] if kept["ring_mode"] in conf.MODES else "ring"))
+    write(os.path.join(conf.folder(), "sound-levels.json"), kept["levels"])
+    write(quiet_file(conf), {"do-not-disturb": bool(kept.get("quiet"))})
+
+
+# ------------------------------------- after the sign-in: what was written --
+def take(came):
+    for work, file in ((take_clock, ".config/kite/clock.json"), (take_calls, ".local/share/kite/calls/phone.db")):
+        path = os.path.join(came, file)
+        if not os.path.exists(path):
+            continue
+        try:
+            work(path, came)
+        except Exception as e:                  # noqa: BLE001 - one must not cost the other, nor the sign-in
+            log("%s: %s" % (work.__name__, type(e).__name__))
+            continue
+        os.replace(path, path + ".taken")       # the user's manager may start more than once
+
+
+def pin_length():
+    """The lock screen reads how many digits the PIN has from the home; a new PIN that came
+    with the recovery key was told to root's list only."""
+    try:
+        with open(os.environ.get("KITE_PINS", "/var/lib/kite/pins"), encoding="utf-8") as f:
+            pins = dict(line.split()[:2] for line in f if len(line.split()) == 2)
+        own = os.path.expanduser("~/.config/kite/pin")
+        if os.path.exists(own):
+            with open(own, "w", encoding="ascii") as f:
+                f.write("%d\n" % int(pins.get(me(), 0)))
+    except (OSError, ValueError) as e:
+        log("how many digits the PIN has: %s" % type(e).__name__)
+
+
+def take_clock(path, came):
+    """What an alarm changes when it rings. Nobody can have changed one by hand."""
+    from kiteapps import clockdata as cd
+    if not cd.readable():
+        return
+    new, mine = cd.load(path), cd.load()
+    before = json.dumps(mine, sort_keys=True)
+    for alarm in new["alarms"]:
+        own = cd.find(mine["alarms"], alarm["id"])
+        if own is None:
+            continue
+        if not alarm["on"]:                     # it rang once. Never the other way: what lay in the clear may be older
+            own["on"] = False
+        try:                                    # it has rung: neither again nor "missed"
+            rang = os.stat(os.path.join(came, ".local/share/systemd/timers", "stamp-%s.timer" % cd.unit_base(alarm["id"]))).st_mtime
+            if rang > os.stat(stamp(cd, alarm["id"])).st_mtime:
+                os.utime(stamp(cd, alarm["id"]), (rang, rang))
+        except OSError:
+            pass
+    known = {a["id"] for a in new["alarms"]}
+    mine["snoozed"] = {k: v for k, v in mine["snoozed"].items() if k not in known}
+    mine["snoozed"].update({k: dict(v, unit="") for k, v in new["snoozed"].items() if k in known})
+    for timer in new["timers"]:
+        own = cd.find(mine["timers"], timer["id"])
+        if own is not None and own["deadline"]:
+            own.update({k: timer[k] for k in ("left", "deadline")}, unit="")
+    if json.dumps(mine, sort_keys=True) != before:
+        cd.save(mine)
+
+
+def take_calls(path, _came):
+    from kitecalls import conf, store
+    fields = ("number", "incoming", "start", "answered", "ended", "result", "seen", "reason")
+    old = sqlite3.connect(path)
+    try:
+        rows = [dict(zip(fields, row)) for row in old.execute(
+            "SELECT %s FROM calls WHERE deleted IS NULL ORDER BY start, id" % ", ".join(fields))]
+    finally:
+        old.close()
+    if not rows:
+        return
+    mine = store.Store(region=conf.region(conf.load()))
+    try:
+        if mine.temporary:
+            raise OSError("no room")
+        with mine:
+            for row in rows:
+                if row["result"] == "live" and row["answered"]:     # the service ended with the sign-in
+                    row.update(result="answered", ended=row["ended"] or row["answered"], reason="interrupted")
+                elif row["result"] in ("live", "missed") and row["incoming"]:
+                    # nobody has been told: the service, which starts next, finds it as after a crash of
+                    # its own and says "Missed call", with the name this time (Phone.settled)
+                    row.update(result="live", ended=None, seen=1)
+                key = mine.key(row["number"])
+                if not mine.db.execute("SELECT 1 FROM calls WHERE key = ? AND start = ?", (key, row["start"])).fetchone():
+                    mine.db.execute("INSERT INTO calls(key, %s) VALUES (?%s)" % (", ".join(fields), ", ?" * len(fields)),
+                                    (key,) + tuple(row[f] for f in fields))
+    finally:
+        mine.close()
+
+
+def main(args):
+    os.umask(0o077)
+    try:
+        if args == ["keep"]:
+            keep()
+        elif args == ["before"]:
+            came = os.path.join(RUN, "came", str(os.getuid()))
+            if shut():
+                fill()
+            elif os.path.isdir(came):
+                take(came)
+                pin_length()
+        else:
+            print(__doc__)
+            return 2
+    except Exception as e:                      # noqa: BLE001 - see above
+        log("%s: %s: %s" % (" ".join(args), type(e).__name__, e if isinstance(e, (OSError, ImportError)) else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

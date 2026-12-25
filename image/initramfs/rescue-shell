@@ -6,6 +6,7 @@ cat <<'T'
 
     mount /dev/disk/kite /sysroot     KiteOS's files (e2fsck /dev/disk/kite first)
     ls /sysroot/var/lib/kite/boot/logs    what the kernel said last
+    open-home                         somebody's encrypted files, with their PIN or recovery key
     dmesg                             this start
     umount /sysroot; reboot -f        start the phone again
 

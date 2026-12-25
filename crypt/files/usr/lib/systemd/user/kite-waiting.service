@@ -1,0 +1,13 @@
+[Unit]
+Description=KiteOS: keep the alarms for the time before the sign-in
+ConditionPathExists=/var/lib/kite/waiting/%U
+ConditionPathExists=!/run/kite-crypt/locked/%u
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/kite/crypt/kite-waiting keep
+Slice=session.slice
+
+[Install]
+WantedBy=default.target

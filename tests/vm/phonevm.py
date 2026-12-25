@@ -23,6 +23,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "../../kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitemobile"))
 import keymodel as K  # noqa: E402  (where the phone's keyboard has its keys)
+import encryption  # noqa: E402
 
 WIDTH, HEIGHT, SCALE = 1080, 2220, 3
 KVM = os.access("/dev/kvm", os.R_OK | os.W_OK)
@@ -423,6 +424,7 @@ def first_start(folder, out, r):
         # by its own helper, so that the second start has something to show
         vm.run("printf '%s\n' | /usr/lib/kite/setup/kite-setup-apply user %s 'Sam' && /usr/lib/kite/setup/kite-setup-apply finish %s"
                % (PIN, ACCOUNT, ACCOUNT), 120)
+    encryption.after_setup(vm, r, ACCOUNT)
     code, text = vm.run("grep -rls -e %s /var/lib/kite /home /etc /var/log 2>/dev/null; %s | grep -c -e %s" % (PIN, JOURNAL, PIN))
     r.check("the PIN is written down nowhere", text == "0", text)
     vm.wait("[ ! -e /var/lib/kite/boot/attempts ]", "kite-boot-ok", 60)
@@ -537,9 +539,9 @@ def before_the_sign_in(vm, r):
     _code, text = vm.run("stat -c '%%U %%G %%a' %s; ls -A %s" % (door, door))
     r.check("only the person and the sign-in may enter the alarm's door", text == "%s _greetd 2750" % ACCOUNT, text)
     for time_, again in ((1, ""), (2, ", and a second time")):     # a slide worked once in each program and never again
-        code, text = vm.run("cat > /run/ring.py <<'END'\n%s\nEND\nid=$(runuser -u %s -- env HOME=/home/%s python3 /run/ring.py) && [ -n \"$id\" ] && "
-                            "systemd-run -q --machine=%s@ --user --unit=kite-test-ring-%d /usr/bin/kite-clock --ring alarm $id"
-                            % (RING, ACCOUNT, ACCOUNT, ACCOUNT, time_), 120)
+        code, text = vm.run("cat > /run/ring.py <<'END'\n%s\nEND\nid=$(runuser -u %s -- env HOME=/home/%s python3 /run/ring.py) && [ -n \"$id\" ] && %s"
+                            % (RING, ACCOUNT, ACCOUNT, encryption.as_owner(     # not --machine=: that signs in, and the home is shut
+                                ACCOUNT, "systemd-run -q --user --unit=kite-test-ring-%d /usr/bin/kite-clock --ring alarm $id" % time_)), 120)
         r.check("an alarm rings before the first sign-in%s" % again, code == 0, text)
         there = vm.wait("ls %s | grep -q ." % door, "the alarm's door", 60)
         end = time.time() + 45 * SLOW           # the card: Snooze is white, and nothing of the page under it is
@@ -554,7 +556,7 @@ def before_the_sign_in(vm, r):
         r.check("the slide on the sign-in screen stops it%s" % again, there and vm.wait("! ls %s | grep -q ." % door, "the alarm's end", 30),
                 vm.run("journalctl -b --no-pager -t kite-clock -t kite-greeter -t kite-login -n 30; journalctl -b --no-pager -n 20 _UID=" + uid)[1])
         # else nobody could sign in under it, and everything after this would fail as well
-        vm.run("systemctl --machine=%s@ --user stop kite-test-ring-%d" % (ACCOUNT, time_), 30)
+        vm.run(encryption.as_owner(ACCOUNT, "systemctl --user stop kite-test-ring-%d" % time_), 30)
     vm.run("rm -f /run/ring.py; runuser -u %s -- rm -f /home/%s/.config/kite/clock.json" % (ACCOUNT, ACCOUNT))
 
 
@@ -622,7 +624,7 @@ def three_touches(vm, r, many):
 
 
 def second_start(folder, out, r):
-    vm = VM(folder, out, "desktop")
+    vm = VM(folder, out, "desktop", keyboard=True)       # its power key is the phone's button
     began = time.time()
     ok = vm.wait("pgrep -f shell/kite-greeter$", "the login page", 240)
     r.check("the login page runs", ok, "%d s after the start" % (time.time() - began))
@@ -633,7 +635,12 @@ def second_start(folder, out, r):
     time.sleep(5 * SLOW)
     _w, _h, colours = vm.shot("02-login")
     r.check("the login page shows", colours > 40, "%d colours" % colours)
+    encryption.before_the_pin(vm, r, ACCOUNT)
+    # the next one writes a clock of its own; what the real alarm changed is to be taken over by the sign-in
+    clock = "/home/%s/.config/kite/clock.json" % ACCOUNT
+    vm.run("cp -p %s /run/clock.kept" % clock)
     before_the_sign_in(vm, r)
+    vm.run("cp -p /run/clock.kept %s" % clock)
     vm.run("touch /run/kite/touch-log")         # the compositor keeps a log of touches only while a test asks for it
     vm.touch(180, 60)
     vm.pin("111111", (84, 180, 276), (319, 407, 495, 583))
@@ -645,9 +652,12 @@ def second_start(folder, out, r):
     while vm.look()[2] > 1 and time.time() < end:
         time.sleep(3)
     r.check("the sign-in screen goes dark by itself", vm.look()[2] == 1)
-    vm.touch(180, 407, 2 * SLOW)                # where the 5 is
+    vm.key("power")
+    time.sleep(3 * SLOW)
     _w, _h, colours = vm.shot("02-login-again", 2, 12)
-    r.check("and comes back with a touch", colours > 40, "%d colours" % colours)
+    r.check("and the button brings it back", colours > 40, "%d colours" % colours)
+    time.sleep(4 * SLOW)
+    r.check("which does not put the phone to sleep", vm.run("systemctl is-active suspend.target sleep.target; true", 30)[1].split() == ["inactive"] * 2)
     vm.touch(180, 60)                           # it may be dark: nothing there to press
     vm.pin(PIN, (84, 180, 276), (319, 407, 495, 583))
     began = time.time()
@@ -665,6 +675,7 @@ def second_start(folder, out, r):
     ok = vm.wait("pgrep -u %s -x wayfire && pgrep -u %s -f %s$" % (ACCOUNT, ACCOUNT, SHELL), "the phone's shell", 180)
     r.check("the PIN signs in and starts the phone's shell", ok)
     settled(vm)
+    encryption.after_the_pin(vm, r, ACCOUNT)
     _code, text = vm.run("journalctl -b --no-pager -o short-monotonic -t kite-login -t kite-greeter | tail -n 40; tail -n 40 /home/%s/.cache/kite/shell.log" % ACCOUNT)
     r.note("From the PIN to Home: %d s" % (time.time() - began), text)
     _w, _h, colours = vm.shot("03-home")
@@ -793,17 +804,29 @@ def crashes(vm, r):
     r.check("with one keyboard and Home in front", len(text.split()) == 1 and motion(vm).get("base") == "home", text)
 
 
+def lit_up(vm, r):
+    """Nobody has touched it for a minute: it is dark, and deaf to a finger. The button lights it; if it does not, that
+    is what is wrong, and not the PIN that nobody could type."""
+    if lit(vm):
+        return True
+    vm.key("power")
+    end = time.time() + 15 * SLOW
+    while not lit(vm) and time.time() < end:
+        time.sleep(.5)
+    now = lit(vm)
+    r.check("the power button lights the dark screen", now, "" if now else "the screen is dark: %s" % vm.run(
+        SESSION + "kite-wf call kite-power-key/state; ls /dev/input; grep -c . /proc/bus/input/devices", 20)[1])
+    return now
+
+
 def questions(vm, r):
     """The lock screen and the question for the password take the PIN by touch."""
-    if not lit(vm):                             # nobody has touched it for a minute: dark, and deaf to a finger
-        vm.key("power")
-        time.sleep(3 * SLOW)
+    lit_up(vm, r)
     vm.run(SESSION + "kite-shell-action lock", 20)
     ok = vm.wait("pgrep -u %s -f kite-lock" % ACCOUNT, "the lock screen", 30)
     time.sleep(6 * SLOW)
-    if not lit(vm):
-        vm.key("power")
-        time.sleep(3 * SLOW)
+    if not lit_up(vm, r):
+        return
     vm.shot("07-lock")
     vm.drag(180, 560, 180, 200)
     vm.shot("07-lock-pin", 2, 12)
@@ -811,6 +834,8 @@ def questions(vm, r):
     vm.pin(PIN, (84, 180, 276), (319, 407, 495, 583))
     gone = vm.wait("! pgrep -u %s -f kite-lock" % ACCOUNT, "the phone unlocked", 40)
     r.check("the lock screen comes and opens with the PIN", ok and gone, "" if ok else "it did not come")
+    if not lit_up(vm, r):
+        return
     # as an app of the session, so that polkit knows who is asked
     vm.run(SESSION + "systemd-run --user --quiet sh -c 'pkexec --user root /usr/bin/id -u > /home/%s/asked 2>&1'" % ACCOUNT, 20)
     time.sleep(8 * SLOW)
@@ -853,6 +878,7 @@ def damaged(folder, out, r):
                         "[ -e /run/kite/careful ] && [ -e /run/modprobe.d/kite-careful.conf ] && [ ! -e \"$1\" ] && "
                         "grep -q 'leaves out' /run/kite/device-problem")
     r.check("that start is a careful one: no firmware, no drivers it can do without", code == 0, "" if code == 0 else text.replace("\n", " | ")[:600])
+    encryption.forgotten(vm, r, ACCOUNT, PIN)
     vm.off()
     # nobody is there: not for ever, with the screen on
     with open(count, "w", encoding="ascii") as f:
@@ -1004,10 +1030,16 @@ def faults(folder, out, r):
     vm = VM(folder, out, "button", keyboard=True)
     ok = False
     end = time.time() + 90 * SLOW
+    pressed = 0
     while not ok and time.time() < end:
-        vm.key("volumeup")
-        ok = heard(vm, "KiteOS rescue mode", 0.2)
-    r.check("volume up pressed during the start opens the rescue mode", ok)
+        # as somebody does it: four times a second. On a fast machine the start-up image listens for no longer
+        # than half a second (run 51787400294: from 2.1 to 2.6 s after the kernel's start, between two presses)
+        for _i in range(4):
+            vm.command("send-key", keys=[{"type": "qcode", "data": "volumeup"}])
+            time.sleep(0.25)
+        pressed += 4
+        ok = heard(vm, "KiteOS rescue mode", 0.05)
+    r.check("volume up pressed during the start opens the rescue mode", ok, "" if ok else "pressed %d times" % pressed)
     vm.kill()
 
 
@@ -1094,6 +1126,8 @@ def main():
             r.check(part.__name__, False, "%s: %s" % (type(e).__name__, e))
         if VM.running.process.poll() is None:
             VM.running.kill()
+        if part is second_start:
+            encryption.switched_off(folder, r)
         if part is damaged:
             r.check("the Android partitions are the same, byte for byte, after all starts", android_unchanged(folder))
     print("%d check(s) failed" % r.failed)
