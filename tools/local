@@ -96,10 +96,11 @@ case $what in
 		mkdir -p "$CACHE/browser-target" "$CACHE/browser-lists"
 		# The checkout with a layer over it that is thrown away: building writes into it. The rest is what a page's
 		# sandbox (bubblewrap) needs to make namespaces inside a container; no privileges on the laptop come with it.
-		# One screen at a time: two browsers do not fit into the memory
+		# One screen at a time: two browsers do not fit into the memory. And drawn by the processor (GPU=1 for the chip): the
+		# compositor held 920 MB of the chip's memory here while a page came up, a new texture for each frame of its window
 		box --userns=keep-id:uid=1001,gid=1001 --user 0 --shm-size=1g --device /dev/dri/renderD128 --cap-add SYS_ADMIN,NET_ADMIN \
 			--security-opt seccomp=unconfined --security-opt unmask=ALL -e CARGO_BUILD_JOBS=2 -e KITE_LOCAL=1 \
-			-e WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128 -e KITE_TEST_GPU="$([ -n "${SOFT:-}" ] || echo 1)" -e JOBS=1 \
+			-e WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128 -e KITE_TEST_GPU="${GPU:+1}" -e JOBS=1 \
 			-v "$REPO:/repo:O" -v "$CACHE/browser-target:/repo/kiteos/src/browser/filters/target" \
 			-v "$CACHE/browser-lists:/repo/kiteos/src/packages/kite-browser/usr/share/kite/browser/lists" -v "$out:/out" \
 			"$IMAGE-browser:$want" bash /repo/tests/browser/all.sh /out "$@"
