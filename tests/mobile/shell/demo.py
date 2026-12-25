@@ -330,7 +330,7 @@ def main():
     import phoneshell                       # noqa: F401  (its paths)
     from gi.repository import GLib
     from phoneshell import app
-    shell = app.Shell() if what == "real" else app.Shell(services=())
+    shell = app.Shell() if what == "real" else app.Shell(services=tuple(os.environ.get("KITE_DEMO_SERVICES", "").split()))
     if what not in ("real", "together"):        # the harness starts one where a picture wants it
         from phoneshell import keys
         keys.Keys.start = lambda self: False

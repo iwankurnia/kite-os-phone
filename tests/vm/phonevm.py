@@ -645,9 +645,12 @@ def second_start(folder, out, r):
     while vm.look()[2] > 1 and time.time() < end:
         time.sleep(3)
     r.check("the sign-in screen goes dark by itself", vm.look()[2] == 1)
-    vm.touch(180, 407, 2 * SLOW)                # where the 5 is
+    vm.key("power")
+    time.sleep(3 * SLOW)
     _w, _h, colours = vm.shot("02-login-again", 2, 12)
-    r.check("and comes back with a touch", colours > 40, "%d colours" % colours)
+    r.check("and the button brings it back", colours > 40, "%d colours" % colours)
+    time.sleep(4 * SLOW)
+    r.check("which does not put the phone to sleep", vm.run("systemctl is-active suspend.target sleep.target; true", 30)[1].split() == ["inactive"] * 2)
     vm.touch(180, 60)                           # it may be dark: nothing there to press
     vm.pin(PIN, (84, 180, 276), (319, 407, 495, 583))
     began = time.time()

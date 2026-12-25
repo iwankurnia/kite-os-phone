@@ -14,6 +14,7 @@ sys.path.insert(1, HERE)
 sys.path.insert(2, "/repo/kiteos/src/tests/calls")
 import together  # noqa: E402
 
+os.environ["KITE_DEMO_SERVICES"] = "power"      # the shell listens to the button, as on a phone
 SOON = 300                      # ms
 
 
@@ -111,6 +112,7 @@ def main():
     s, b = run.s, Button(run)
     try:
         b.many("Home", times)
+        run.check("and the shell heard it", s.log_text().count("the screen comes on") >= 2 * times, str(s.log_text().count("the screen comes on")))
         s.drag(180, 736, 180, 300, 160)
         time.sleep(1)
         s.tap(180, 619)
@@ -133,6 +135,24 @@ def main():
         # as a video that begins, or a call that fills the screen: from then on Wayfire's idle timer hears nothing
         b.many("an app fills the screen in the dark", times, meanwhile=lambda: full(True), before=lambda: full(False))
         full(False)
+        # and when it lets go again: a dark screen stays dark (nobody is there), and a lit one goes dark in its time
+        self_lit = stays_lit = 0
+        for _i in range(times):
+            b.idle(2)
+            s.wait(b.dark, 8, "it does not go dark by itself")
+            full(True)
+            full(False)
+            self_lit += b.until(False, .6) is not None
+            if b.dark():
+                full(True)
+                b.press()
+                full(False)
+                stays_lit += b.until(True, 4) is None
+            b.idle(-1)
+            s.call("kite-power-key/screen-on")
+            time.sleep(.3)
+        run.check("the end of a video does not light a dark screen", not self_lit, "%d times of %d" % (self_lit, times))
+        run.check("and a screen lit during one goes dark after it", not stays_lit, "%d times of %d not" % (stays_lit, times))
         film.terminate()
 
         from rig import Rig
