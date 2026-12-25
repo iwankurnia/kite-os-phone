@@ -504,15 +504,21 @@ class Canvas(Gtk.Overlay):
         if not self.nb:
             return False
         clip = cr.clip_extents()
+        # On the screen's own pixels: the page's picture is then copied. Between two of them each pixel was mixed from
+        # four, which took 30 ms for a phone's screen, in each frame of a scroll (2026-12-26).
+        fine = area.get_scale_factor()
         for pid, y, w, h in self.layout:
-            x, top = self.page_x(w), y - self.sy
+            x, top = round(self.page_x(w) * fine) / fine, round((y - self.sy) * fine) / fine
             if top > clip[3] or top + h < clip[1]:
                 continue
             cr.save()
             # a soft edge round the paper
             cr.set_source_rgba(0, 0, 0, 0.08)
             cr.rectangle(x - 1, top - 1, w + 2, h + 3)
+            cr.rectangle(x, top, w, h)          # (not under the paper too: a page of pixels in each frame for nothing)
+            cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
             cr.fill()
+            cr.set_fill_rule(cairo.FILL_RULE_WINDING)
             skip = self._skip_ids(pid)
             # with items lifted (moved, typed in), the page under them is kept as a
             # picture too: a PDF page is not drawn again for every move
@@ -521,6 +527,7 @@ class Canvas(Gtk.Overlay):
             cr.translate(x, top)
             if abs(pic_scale - self.scale) < 1e-6:
                 cr.set_source_surface(surface, 0, 0)
+                cr.get_source().set_filter(cairo.FILTER_NEAREST)
                 cr.paint()
             elif moving or sharp_coming:    # zooming, moving, or the sharp one still being drawn: stretched
                 cr.save()

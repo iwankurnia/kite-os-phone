@@ -53,7 +53,7 @@ int main()
     s.to(300, tuning::MOVE);
     CHECK(!s.resting());
     double highest = 0;
-    CHECK(length(s, &highest) <= 430);
+    CHECK(length(s, &highest) <= 470);
     CHECK(highest >= 300 - 1e-9);
     CHECK(highest < 300 * 1.01);    // a little life in it, no bouncing
     while (!s.resting())
@@ -72,14 +72,37 @@ int main()
         {
             spring_t m(0);
             m.to(way, tuning::MOVE, speed);
-            CHECK(length(m) <= 490);
+            CHECK(length(m) <= 540);
             CHECK((way < 100) || (seen(way, tuning::MOVE, speed) <= 320));
             spring_t p(0);
             highest = 0;
             p.to(way, tuning::SHEET);
-            CHECK(length(p, &highest) <= 460);
+            CHECK(length(p, &highest) <= 510);
             CHECK(seen(way, tuning::SHEET, 0) <= 300);
             CHECK(highest <= way + 1e-9); // no overshoot
+        }
+    }
+
+    // The end is no jump: the last steps are a third of a pixel, one of the
+    // screen's, also from the top of its swing.
+    for (auto spec : {tuning::MOVE, tuning::SHEET})
+    {
+        for (double way : {-740.0, -90.0, 24.0, 60.0, 360.0, 740.0})
+        {
+            for (double speed : {-2000.0, 0.0, 2500.0})
+            {
+                spring_t e(0);
+                e.to(way, spec, speed);
+                double last = 0;
+                while (!e.resting())
+                {
+                    const double was = e.value;
+                    e.step(1 / 60.0);
+                    last = std::abs(e.value - was);
+                }
+
+                CHECK((e.value == way) && (last < 0.35));
+            }
         }
     }
 
@@ -119,7 +142,7 @@ int main()
     // From 0 to 1, with a unit: the same rules.
     spring_t o(0, 1.0 / 740);
     o.to(1, tuning::SHEET);
-    CHECK(length(o) <= 460);
+    CHECK(length(o) <= 510);
     spring_t already(1, 1.0 / 740);
     already.to(1, tuning::SHEET);
     CHECK(already.resting());

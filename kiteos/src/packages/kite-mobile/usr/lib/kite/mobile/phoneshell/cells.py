@@ -101,6 +101,8 @@ class Cell(Gtk.Button):
         """The icon's tile on the screen: where the app's window comes from."""
         x, y, w, h = self.icon_rect()
         at = self.home or self.translate_coordinates(self.get_toplevel(), 0, 0) or (0, 0)
+        if self.home is None:                   # in a sheet, which stands at the screen's foot
+            at = [a + b for a, b in zip(at, getattr(self.get_toplevel(), "place", (0, 0)))]
         return at[0] + x, at[1] + y, w, h
 
     def do_draw(self, cr):

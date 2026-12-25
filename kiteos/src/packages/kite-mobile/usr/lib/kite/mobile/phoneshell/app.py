@@ -685,9 +685,18 @@ class Shell(Gtk.Application):
     def turn(self):
         """Turn the picture by hand (the zoom card's button)."""
         import subprocess
+
+        from kiteshell import tablet
         name, width, height = look.output()
-        subprocess.Popen(["wlr-randr", "--output", name, "--transform", "90" if height > width else "normal"],
-                         stdin=subprocess.DEVNULL, start_new_session=True)
+
+        def now():
+            subprocess.Popen(["wlr-randr", "--output", name, "--transform", "90" if height > width else "normal"],
+                             stdin=subprocess.DEVNULL, start_new_session=True)
+            return False
+        if tablet.Screen.prepare_turn(name):    # the plug-in keeps the next frame: the old picture of the movement
+            GLib.timeout_add(tablet.TURN_WAIT_MS, now)
+        else:
+            now()
 
     def ring_mode(self):
         from kiteshell import shellconf

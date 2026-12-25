@@ -230,8 +230,10 @@ class Kinetic:
         return False
 
     # -- the finger
+    led = False         # the page goes somewhere by itself while a finger is down that has not moved it (a tap into a field)
+
     def _begin(self, gesture, _x, _y):
-        self.axis, self.held, self.given = None, True, False
+        self.axis, self.held, self.given, self.led = None, True, False, False
         self.speed, self.began = curves.Speed(), when(gesture)
         moving = self.motion is not None
         self.carried = 0.0
@@ -241,6 +243,8 @@ class Kinetic:
                 self.carried = what.velocity(self._now() - started)
         fast = moving and (abs(self.carried) > 40 or abs(self.over) > 1)
         self.stop()
+        if self.strips is not None and (self.pull or _room(self.sw.get_vadjustment()) >= 1):
+            GLib.idle_add(self.strips.warm)     # after the pressed look of what lies under the finger
         if fast:                                # this touch only stops the page
             self.axis = VERTICAL if self._policy(VERTICAL) else HORIZONTAL
             self._grab(0.0)
@@ -263,6 +267,11 @@ class Kinetic:
     def _update(self, gesture, dx, dy):
         if self.given:
             return
+        if self.led:
+            if max(abs(dx), abs(dy)) < metrics.SLOP:
+                return
+            self.stop()                         # the finger wants something else
+            self.axis, self.led = None, False
         if self.axis is None:
             if max(abs(dx), abs(dy)) < metrics.SLOP:
                 return
@@ -317,11 +326,12 @@ class Kinetic:
 
     def _shift(self, over):
         """Move the page's picture OVER px past its end (negative: down)."""
-        if round(over) == round(self.over):
+        fine = self.sw.get_scale_factor() if self.strips is not None and self.strips.gliding else 1
+        if round(over * fine) == round(self.over * fine):
             self.over = over
             return
         self.over = over
-        if self.strips is not None and self.strips.gliding:
+        if fine > 1 or (self.strips is not None and self.strips.gliding):
             self.strips.moved()
             if self.on_pull_move:
                 self.on_pull_move(max(0.0, -over), -over >= self.PULL_AT * 0.45)
@@ -349,7 +359,8 @@ class Kinetic:
         self._stopped()
 
     def _let_go(self, gesture):
-        if self.axis is None:
+        if self.axis is None or self.led:       # (what it was led to it still goes to)
+            self.led = False
             return
         if gesture.get_sequence_state(gesture.get_last_updated_sequence()) == Gtk.EventSequenceState.DENIED:
             self.axis = None
@@ -370,17 +381,25 @@ class Kinetic:
         if velocity * self.carried > 0:         # another flick the same way
             velocity += self.carried
         self.start = self._adj().get_value()
-        self._go("fling", curves.Fling(velocity))
+        self._go("fling", curves.Fling(velocity).to_whole(self.start))
 
     def _cancelled(self, _gesture, _sequence):
         self.held = False
-        if self.axis is not None:
+        if self.axis is not None and not self.led:
             self.target = None
             if self.over:
                 self._go("spring", curves.Spring(self.over))
             else:
                 self.stop()
         self._stopped()
+
+    def go_to(self, value):
+        """The page glides to VALUE by itself (a field that has to be seen), in step with the keyboard."""
+        self.led = self.held and self.axis is None
+        self.axis = VERTICAL
+        if self.strips is not None:
+            self.strips.glide()
+        self._go("way", curves.Spring(self._adj().get_value(), 0.0, end=float(round(value))))
 
     # -- frames
     def _now(self):
@@ -413,6 +432,12 @@ class Kinetic:
             return False
         kind, what, started = self.motion
         t = max(0.0, clock.get_frame_time() / 1e6 - started)
+        if kind == "way":
+            there = metrics.reduced_motion() or what.settled(t)
+            self._adj().set_value(what.end if there else what.position(t))
+            if there:
+                self.motion, self.tick = None, 0
+            return not there
         if metrics.reduced_motion() and kind == "spring":
             self.stop(settle=True)
             return False
@@ -448,6 +473,9 @@ class Kinetic:
             self.tick = 0
         if settle and self.over:
             self._shift(0.0)
+        if self.strips is not None and self.strips.gliding:
+            adj = self.sw.get_vadjustment()     # on a whole px now, as it stops: at rest GTK knows no other place for it
+            adj.set_value(round(adj.get_value()))
         self._stopped()
 
     def hold(self, px):

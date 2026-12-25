@@ -45,6 +45,8 @@ All of these are expected, not measured on a laptop. Measure 11 to 13 together, 
 | | What | Size | Where |
 |---|---|---|---|
 | 16 | The first picture of the lock screen can be missing until something else moves | S | `motion.md` 5 |
+| 16a | Turning a tablet: the movement is upside down, goes through the dark, begins before the windows are ready and jumps into place | S, patch ready | `audit-fluid.md` 1 |
+| 16b | Notes scrolls a full page at half the cost | S, two lines | `audit-fluid.md` 2 |
 | 17 | A colour asked for in the wrong state restyles a whole window at each drawing | S | `mobile-kit.md` 6 |
 | 17a | A laptop left at its login screen on battery never dims or sleeps | S | `signin-sleep.md` |
 | 18 | Pages of Settings and Files' Properties stay in the memory after they are closed | S | `system.md` 6, 16 |

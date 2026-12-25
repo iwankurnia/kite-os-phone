@@ -67,6 +67,8 @@ class motion_surface_t
         KITE_MOTION_SURFACE_V1_DISMISS_BACK;
     uint32_t colour = 0xf3f3f3;
     bool colour_said = false;
+    double head = 0;          // the title row, which stays when the page moves
+    int field[4]{0, 0, 0, 0}; // the cursor's line: x, y, width, height (0: not said)
 
     // page(), until the commit it belongs to.
     bool page_waits = false;
@@ -171,7 +173,7 @@ class motion_protocol_t
     motion_protocol_t(wl_display *display, motion_listener_t *who) : who(who)
     {
         instance() = this;
-        global = wl_global_create(display, &kite_motion_manager_v1_interface, 1, this, bind);
+        global = wl_global_create(display, &kite_motion_manager_v1_interface, 2, this, bind);
     }
 
     ~motion_protocol_t()
@@ -415,6 +417,23 @@ class motion_protocol_t
                 if (auto s = of(r))
                 {
                     s->who->on_show(s, false);
+                }
+            };
+            t.set_field = [] (wl_client*, wl_resource *r, int32_t x, int32_t y, int32_t width, int32_t height)
+            {
+                if (auto s = of(r))
+                {
+                    s->field[0] = x;
+                    s->field[1] = y;
+                    s->field[2] = width;
+                    s->field[3] = std::max(0, height);
+                }
+            };
+            t.set_head = [] (wl_client*, wl_resource *r, uint32_t height)
+            {
+                if (auto s = of(r))
+                {
+                    s->head = std::min(height, 4096u);
                 }
             };
             return t;

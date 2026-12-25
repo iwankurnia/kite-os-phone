@@ -11,7 +11,7 @@
     kite-mobile-motion. Changes are additions at the end only, with since=.
   </description>
 
-  <interface name="kite_motion_manager_v1" version="1">
+  <interface name="kite_motion_manager_v1" version="2">
     <request name="destroy" type="destructor">
       <description summary="motion objects made from it stay alive"/>
     </request>
@@ -31,7 +31,7 @@
     </enum>
   </interface>
 
-  <interface name="kite_motion_surface_v1" version="1">
+  <interface name="kite_motion_surface_v1" version="2">
     <enum name="error">
       <entry name="invalid_argument" value="0" summary="a value that no enum here has"/>
     </enum>
@@ -45,7 +45,7 @@
 
     <enum name="role">
       <entry name="app" value="0" summary="an app's window (what a toplevel is without this protocol)"/>
-      <entry name="sheet" value="1" summary="comes up from the bottom, over its parent, with a dimmed background"/>
+      <entry name="sheet" value="1" summary="comes up from the bottom, over its parent, with a dimmed background; on a layer surface of the shell, held to the foot: over everything"/>
       <entry name="shade_left" value="2" summary="notifications: down from the top's left half"/>
       <entry name="shade_right" value="3" summary="Quick settings: down from the top's right half"/>
       <entry name="start" value="4" summary="all apps: up from the bottom, over Home"/>
@@ -150,6 +150,28 @@
       <description summary="put a surface away with its movement: dismissed(client) follows"/>
     </request>
 
+    <request name="set_field" since="2">
+      <description summary="where the words that are typed will stand">
+        The line of the text cursor in surface units, before the commit of the
+        frame in which it stands there; a height of 0: no field has the focus.
+        With it the page and the keyboard move as one. Text-input tells the
+        same, but toolkits tell it late, and not again when the field was
+        moved by a new layout (GTK 3).
+      </description>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </request>
+
+    <request name="set_head" since="2">
+      <description summary="so much at the top stays where it is">
+        A page's title row, the status bar's room included. When the page
+        makes room for the keyboard what is below it moves, and this does not.
+      </description>
+      <arg name="height" type="uint"/>
+    </request>
+
     <event name="page_done">
       <description summary="the page is in place">
         Sent when the movement of page(serial) has ended, was skipped (reduced
@@ -175,6 +197,7 @@
       <entry name="back" value="2"/>
       <entry name="client" value="3" summary="hide was asked"/>
       <entry name="other" value="4" summary="the app was left, the phone was locked"/>
+      <entry name="aside" value="5" summary="a card, thrown to the left or right (drag: upwards)"/>
     </enum>
     <event name="dismissed">
       <description summary="put away: unmap it, or leave it parked">

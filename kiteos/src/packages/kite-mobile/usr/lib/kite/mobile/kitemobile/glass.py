@@ -156,13 +156,14 @@ def _make(widget, shape, width, height, spot, scale):
         cr.reset_clip()
         cr.set_source_rgba(*EDGE[dark])
         cr.set_line_width(1)
-        outline(cr, 0.5, 0.5, width - 1, height - 1 + (shape.foot == 0 and 2), shape.top - 0.5, max(0, shape.foot - 0.5))
+        out = 1 if shape.foot == 0 else 0       # a sheet goes from side to side: its lines there are the screen's edge
+        outline(cr, 0.5 - out, 0.5, width - 1 + 2 * out, height - 1 + 2 * out, shape.top - 0.5, max(0, shape.foot - 0.5))
         cr.stroke()
         if not dark:                            # the edge of a light glass on a light page
             cr.set_source_rgba(0, 0, 0, 0.07)
             cr.set_line_width(1.0 / scale)
             half = 0.5 / scale
-            outline(cr, half, half, width - 2 * half, height - 2 * half + (shape.foot == 0 and 2), shape.top, shape.foot)
+            outline(cr, half - out, half, width - 2 * half + 2 * out, height - 2 * half + 2 * out, shape.top, shape.foot)
             cr.stroke()
     if isinstance(shape, Mica) and shape.fade:
         out = cairo.LinearGradient(0, height - shape.fade, 0, height)

@@ -71,6 +71,13 @@ While a page of the kit scrolls, its content lies in up to eleven subsurfaces **
 moves them, in the window's own frame. They are cut at the window's edges, so the window's box stays what it was. A picture taken meanwhile
 (Task view, a page kept) has to take the subsurfaces with it. At rest the window is one surface again.
 
+- **It is laid there before it moves** (`warm()`): when a finger lands on the page, three strips a time, so that the first frame of the glide only
+  moves them. They stay five seconds after it. The compositor then takes the window's own picture for a card or a page, if that is opaque and hides
+  them all: a gesture that begins just then copies nothing.
+- **On the screen's own pixels:** the window is made of whole units of three pixels, so the part of one is cut from the strips' pictures
+  (`wp_viewport`, 1/256 exact). A glide ends on a whole unit (`Fling.to_whole`): GTK keeps no other, and the page shifted as it came to rest.
+- Start and the notifications glide the same way (`Surface.glides`), over the wallpaper's glass as the floor.
+
 ### Other apps
 A toplevel that never made a motion object (Brave, Qt, plain GTK) gets the key `XF86Back` (evdev 158) on completion, with
 the bubble only. How such an app is left: Home. **Never both** the key and the event. The kit handles that key as well, so that a
@@ -89,6 +96,9 @@ keyboard or an older compositor works.
   downwards in content that is at its top. When the finger has lifted before the compositor hears of it, the touch ends without a
   cancel and the client decides.
 - With the keyboard up the sheet stands on the keyboard.
+- **The shell's own sheets** (a folder, an app's menu, a password) are layer surfaces of their own with the role `sheet`: as large as the card, at the
+  screen's foot. The compositor dims what is below, moves them, stands them on the keyboard and sends the same `dismissed`. (They were painted inside Home's
+  surface: two or three frames of 50 ms each.)
 
 ## Shades, Start, Home and cards (the shell)
 - Mapped once, when the shell starts, and kept: they are drawn before a finger needs them. The compositor parks them (off the
@@ -99,7 +109,10 @@ keyboard or an older compositor works.
   start value) puts it away with `dismissed(back)`.
 - They fill the whole screen and are opaque (Mica painted by the shell): the compositor puts nothing behind them.
 - `card` is for small things that come and go: grows from 92 % with a fade (180 ms, going 120 ms); the edge nearest to it stays
-  where it is. Unmapping it is enough.
+  where it is. Unmapping it is enough. One as large as the screen only fades. `page(replace)` before it draws something else in the same place (a call
+  that is answered) fades from the one to the other.
+- **A card under a finger** (a notification): `follow_finger`, and it goes with it: up is `dismissed(drag)`, to the side `dismissed(aside)`, a little is nothing.
+- **Pages inside a shade** (Wi-Fi's list behind its tile): `page(push)` and `page(pop)`, as in an app.
 - `task_view` is the shell's own frame around Task view (the count, Close all): the whole screen, clear where the cards are, its input
   region on its own controls only. The compositor draws the cards and their names, fades this surface with them and sends every
   touch that is not on its controls to the cards. Free for it: the top 92 less the status bar's 36, and the bottom 120.
@@ -117,8 +130,14 @@ tick) goes over Wayfire's IPC socket: [MOTION.md](MOTION.md), "For the shell".
 - Page and keyboard move as one: the last frame goes up by what the text cursor (`cursor_rectangle` of text-input-v3) needs to
   stand 16 above the keyboard, and the app's new frame fades in on the way, 120 ms. If the app says the cursor's new place before
   it commits that frame, the two pictures fit exactly. A page whose cursor is not covered does not move.
+- GTK 3 tells the compositor's text input nothing of its cursor in time, so the kit says it with **`set_field(x, y, width, height)`** (version 2, all 0:
+  none), in the commit in which it stands there. Both pictures of the page move by one and the same way; if the app drew the field elsewhere than was
+  reckoned, the difference is made up for on the rest of the way. Start's search does the same over a list that stands still; until Start has
+  answered the keyboard pushes the field's line up in front of it.
+- **`set_head(height)`** (version 2): the title row down to there stays where it is, only what is below it moves.
 - The client scrolls its focused field into view in that same frame.
-- Going down: the larger size is asked for at once, the strip below shows the page colour until the app's frame is there.
+- Going down: the larger size is asked for at once, the strip below shows the page colour until the app's frame is there; the page stands until then, and
+  goes by as much as its field does in the new frame.
 - It is for whoever has the keyboard's focus: with a shade, Start or a card typing, the app below keeps its size. It goes with them.
 - **Put away by the person:** Back (`dismissed(back)`), or a drag: the keyboard sends `follow_finger` when a finger on it moves
   down and is not typing. It is on its way already when `dismissed` comes; it stays mapped.

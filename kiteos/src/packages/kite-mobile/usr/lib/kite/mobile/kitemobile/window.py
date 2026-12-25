@@ -21,7 +21,7 @@ from .motion import Motion  # noqa: E402
 from .oskclient import ask as ask_keyboard  # noqa: E402
 from .scroll import Scroller  # noqa: E402
 from .strips import Strips  # noqa: E402
-from .widgets import BigButton, Column, Fab, IconButton, Label, Snackbar, TabPill, _role, icon_image, set_name  # noqa: E402
+from .widgets import BigButton, Column, Fab, IconButton, Label, Snackbar, TabPill, Title, _role, icon_image, set_name  # noqa: E402
 
 add_class = kiteui.add_class
 BAR = metrics.EDGE                        # a page's title row, under the status bar
@@ -144,7 +144,7 @@ class Page(Gtk.Overlay):
         self.over_label = Label(subtitle or "", "km-over-title", use="second")
         self.over_label.set_no_show_all(not subtitle)
         words.pack_start(self.over_label, False, False, 0)
-        self.title_label = Label(title, "km-title", use="title")
+        self.title_label = Title(title)
         self.title_label.get_accessible().set_role(_role("HEADING"))
         words.pack_start(self.title_label, False, False, 0)
         bar.pack_start(words, True, True, 0)
@@ -258,9 +258,7 @@ class Page(Gtk.Overlay):
 
     def _scrolled(self, *_):
         value = self.scroller.get_vadjustment().get_value() if self.scroller is not None else 0
-        ctx, small = self.title_label.get_style_context(), not self.big or value > 12
-        if small != ctx.has_class("km-small"):
-            (ctx.add_class if small else ctx.remove_class)("km-small")
+        self.title_label.look_as(self.big, value > 12)
         if (value > 0) != self.under_head:      # nothing goes out under the title of a page at rest
             self.under_head = value > 0
             self.head.queue_draw()
@@ -434,6 +432,45 @@ class PageStack(Gtk.Stack):
         return page
 
 
+def no_drop(window):
+    """Takes away the drop under a text cursor that was touched. GTK leaves it where it was when the page moves under it (a
+    conversation whose keyboard goes), and there it takes the touches."""
+    drops = []
+
+    def look(widget):
+        if isinstance(widget, Gtk.EventBox) and widget.get_mapped() and "cursor-handle" in widget.get_path().to_string():
+            drops.append(widget)
+    window.forall(look)
+    for drop in drops:
+        drop.hide()
+    return False
+
+
+def tell_field(window, motion, drops=True):
+    """With each frame the compositor hears where the words stand that are typed, if that has changed. DROPS: whether a
+    touched text cursor has GTK's drop to pull it by."""
+    def told(_window, _cr):
+        frame = getattr(window, "kite_phone", None)
+        motion.head(max(0, frame.head_height()) if frame is not None else 0)
+        widget = window.get_focus()
+        spot = widget.translate_coordinates(window, 0, 0) if isinstance(widget, (Gtk.Entry, Gtk.TextView)) and \
+            widget.get_mapped() and widget.get_editable() else None
+        if spot is not None and not drops:
+            GLib.idle_add(no_drop, window)
+        if spot is None:
+            motion.field(0, 0, 0, 0)
+        elif isinstance(widget, Gtk.TextView):
+            line = widget.get_cursor_locations(None)[0]
+            x, y = widget.buffer_to_window_coords(Gtk.TextWindowType.WIDGET, line.x, line.y)
+            motion.field(spot[0] + x, spot[1] + y, 1, max(1, line.height))
+        else:
+            height = widget.get_allocated_height()
+            motion.field(spot[0], spot[1] + max(0, height // 2 - 10), widget.get_allocated_width(), min(20, height))
+        return False
+    if motion.available:
+        window.connect("draw", told)
+
+
 def never_pale(window):
     """GTK gives a window without the keyboard's focus the state :backdrop,
     which themes paint paler. On a phone that is a page held by a finger or
@@ -457,6 +494,8 @@ class Frame:
     """What makes the Gtk.Window WINDOW a phone's: `window.kite_phone`. Apart
     from the window's own class, so that a laptop app's window can have it
     too without a clash of names (adapt.py)."""
+
+    drops = True                    # a text cursor that is touched has GTK's drop to pull it by
 
     def __init__(self, window):
         self.window = window
@@ -485,6 +524,7 @@ class Frame:
         self._size = None
         window.connect("size-allocate", self._sized)
         window.connect("set-focus", self._focus_moved)
+        tell_field(window, self.motion, self.drops)
         never_pale(window)
         window.connect("key-press-event", self._key)
         kiteui.kitetouch.watch_cancels()
@@ -533,7 +573,17 @@ class Frame:
 
     def _set_insets(self, *insets):
         self.insets = insets
+        if self.motion.available and insets[0] > 0:
+            # Known before the window has its new size: tabs and the round button are there, or not, with the first frame
+            # of that size. (They came one frame later, which was after the movement: they popped in.)
+            before, self.keyboard_up = self.keyboard_up, self.covered_by_keyboard(insets[2])
+            if before and not self.keyboard_up:
+                no_drop(self.window)
         self.fit()
+
+    @staticmethod
+    def covered_by_keyboard(foot):
+        return foot == 0
 
     def _screen_height(self):
         display, window = self.window.get_display(), self.window.get_window()
@@ -547,7 +597,7 @@ class Frame:
         self._size = size
         # a keyboard takes a quarter of the screen or more; nothing else does
         self.keyboard_up = allocation.height < self._screen_height() * 0.8
-        GLib.idle_add(self._resized, priority=GLib.PRIORITY_HIGH_IDLE)
+        metrics.after_layout(self.window, self._resized)
 
     def _focus_moved(self, window, widget):
         """From field to field (the keyboard's Next, a tap, Tab) the page
@@ -565,6 +615,11 @@ class Frame:
         if focus is not None:
             reveal(focus)
         return False
+
+    def head_height(self):
+        """What stands at the top of the page on the screen, down to where it scrolls."""
+        page = self.stack.top_page() if self.stack is not None else None
+        return page.head_height if isinstance(page, Page) and page.get_mapped() and not page.kite_low else 0
 
     def depth(self):
         return len(self.stack.pages) if self.stack is not None else 0
@@ -698,7 +753,7 @@ class Frame:
         if page is None and item_id in self.tab_makers:
             maker = self.tab_makers[item_id]
             page = self.tab_pages[item_id] = maker() if callable(maker) else maker
-            GLib.idle_add(lambda: page.on_shown and page.on_shown() and False)
+            GLib.idle_add(lambda: page.on_shown and page.on_shown() and False, priority=GLib.PRIORITY_HIGH_IDLE)    # before it is drawn
         if page is not None:
             self.stack.replace_all(page)
         if self.on_tab:
@@ -839,7 +894,10 @@ def reveal(widget, air=metrics.MARGIN, smooth=False):
     page = parent.get_parent()
     over = page.head_height if isinstance(page, Page) else 0
     under = inner.get_margin_bottom() if isinstance(page, Page) else 0
-    y = spot[1] + (inner.get_margin_top() if isinstance(page, Page) else 0)
+    beyond = getattr(getattr(parent.get_toplevel(), "kite_phone", None), "beyond", None)
+    if beyond is not None and height >= parent.get_toplevel().get_allocated_height():
+        over, under = beyond()                  # a surface of the shell
+    y = spot[1] + inner.get_margin_top()
     low, high = y - over - air, y + widget.get_allocated_height() + under + air - height
     value = adj.get_value()
     if value < high:
@@ -851,12 +909,18 @@ def reveal(widget, air=metrics.MARGIN, smooth=False):
     if stop is not None:
         stop()
         parent.kite_reveals = None
+    kinetic = getattr(parent, "kite_kinetic", None) or getattr(parent, "kinetic", None)
+    if kinetic is not None and kinetic.motion is not None and kinetic.motion[0] == "way":
+        kinetic.stop()                          # on its way to where the field had to be before the keyboard came
+        first = adj.get_value()
     if not smooth or abs(last - first) < 1:
         adj.set_value(last)
         return
-    kinetic = getattr(parent, "kite_kinetic", None) or getattr(parent, "kinetic", None)
     if kinetic is not None:
         kinetic.stop(settle=True)
+        if kinetic.strips is not None:
+            kinetic.go_to(last)
+            return
     parent.kite_reveals = metrics.animate(parent, metrics.QUICK, lambda t: adj.set_value(first + (last - first) * t))
 
 

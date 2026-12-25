@@ -4,7 +4,7 @@ import threading
 import traceback
 
 import kiteui
-from gi.repository import GLib, Gtk
+from gi.repository import Gdk, GLib, Gtk
 
 STRICT = os.environ.get("KITE_KIT_STRICT") == "1"       # the tests: a fault in an app's use of the kit is an exception
 _told = set()
@@ -70,6 +70,23 @@ def text_scale():
 
 def reduced_motion():
     return kiteui.kitetouch.reduce_motion()
+
+
+def after_layout(window, call):
+    """CALL() once the window has been laid out, before that is painted: what it changes is in the same frame. (From an
+    idle it is in the next one, and a field that had to be brought into sight jumped there.)"""
+    gdk = window.get_window()
+    if gdk is None:
+        GLib.idle_add(lambda: call() and False, priority=GLib.PRIORITY_HIGH_IDLE)
+        return
+    clock, link = gdk.get_frame_clock(), []
+
+    def now(_clock):
+        if link:
+            clock.disconnect(link.pop())
+            call()
+    link.append(clock.connect_after("layout", now))
+    clock.request_phase(Gdk.FrameClockPhase.LAYOUT)
 
 
 def animate(widget, duration, step, done=None):

@@ -34,6 +34,9 @@ DIM_MS = 400                    # a check that takes longer than this shows
 DOWN = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid(), "kite", "lock-down")
 _loaded = []
 
+RISE = 260                      # so far up, and the front page is gone
+EDGE = 16                       # a finger that comes from the left edge means Back, as everywhere
+
 
 def load_css(extra=None):
     """The shell's sheets; EXTRA: a file with the login screen's accent."""
@@ -403,6 +406,7 @@ class Screen(Gtk.Overlay):
         self._build_sign()
         for part in (self.front, self.sign):
             part.set_no_show_all(True)
+            part.connect("draw", self._is_flat)
             self.add_overlay(part)
             for child in part.get_children():
                 child.show_all()
@@ -416,11 +420,15 @@ class Screen(Gtk.Overlay):
         self.right.pack_start(self.battery, False, False, 0)
         self.player = None
         self.on_media_command = None
+        # From the start: put in with the first swipe it did not know what that swipe had pressed, and a pull that began on a
+        # notification and was taken back opened it (kitemobile/touch.py)
+        kiteui.kitetouch.watch_cancels()
         self.drag = Gtk.GestureDrag.new(self)
         self.drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         self.drag.connect("drag-begin", self._touched)
         self.drag.connect("drag-update", self._dragged)
         self.drag.connect("drag-end", self._let_go)
+        self.drag.connect("cancel", lambda *_a: self.flat is not None and self.halt is None and self._fall_back())
         look.backdrop().listeners.append(self.ink)
         self.ink()
         self.watch_shell()
@@ -432,6 +440,9 @@ class Screen(Gtk.Overlay):
         self.show_stage(self.stage, animate=False)
 
     speed = None
+
+    def _is_flat(self, part, _cr):
+        return self.flat is not None and part is (self.front if (self.stage == "front") == (self.passed is None) else self.sign)
 
     def ink(self):
         """Dark words on a bright picture, light ones on a dark: the glass and
@@ -469,18 +480,73 @@ class Screen(Gtk.Overlay):
     # -- the ground
     def _draw_ground(self, _area, cr):
         import cairo
-        if self.stage == "front":
+
+        def sharp(alpha=1.0):
             cr.set_source_surface(look.backdrop().sharp(self.get_scale_factor()), 0, 0)
             cr.get_source().set_filter(cairo.FILTER_NEAREST)
-            cr.paint()
+            cr.paint() if alpha >= 1 else cr.paint_with_alpha(alpha)
+        if self.passed is not None and not self.themed:
+            # from the one page to the other: the blurred ground, and as much of the sharp one as is left of it
+            self._blurred(cr)
+            sharp(1 - self.passed if self.stage == "card" else self.passed)
+        elif self.stage == "front":
+            sharp()
         elif self.themed:
             look.backdrop().paint(cr, 0, 0)
             look.tint(cr, "start")
         else:
-            look.backdrop().paint(cr, 0, 0)
-            cr.set_source_rgba(*((1, 1, 1, .30) if self.bright else (.04, .05, .12, .42)))
-            cr.paint()
+            self._blurred(cr)
+        if self.flat is not None:
+            left = max(0.0, 1 - self.risen / RISE) * (1 - (self.passed or 0.0))
+            if left > 0.01:
+                scale = self.get_scale_factor()
+                cr.set_source_surface(self.flat, 0, -round(self.risen * scale) / scale)
+                cr.get_source().set_filter(cairo.FILTER_NEAREST)
+                cr.paint_with_alpha(left)
         return False
+
+    def _blurred(self, cr):
+        look.backdrop().paint(cr, 0, 0)
+        cr.set_source_rgba(*((1, 1, 1, .30) if self.bright else (.04, .05, .12, .42)))
+        cr.paint()
+
+    # -- a page in the hand. No compositor moves what is on a lock screen, so its words are kept as one picture, which is
+    # painted higher and paler: nothing is laid out or drawn again.
+    flat = None                 # that picture
+    risen = 0.0                 # how far it has gone up
+    passed = None               # 0 to 1, from one page to the other
+    halt = None
+
+    def _flatten(self, part):
+        """What PART (the front, the pad) shows now, as a picture that the ground paints; itself it is not drawn meanwhile."""
+        import cairo
+        if self.flat is not None or not part.get_mapped() or not part.get_parent():
+            return
+        scale, all_, at = self.get_scale_factor(), self.get_allocation(), part.translate_coordinates(self, 0, 0)
+        flat = cairo.ImageSurface(cairo.FORMAT_ARGB32, all_.width * scale, all_.height * scale)
+        flat.set_device_scale(scale, scale)
+        cr = cairo.Context(flat)
+        cr.translate(*at)                       # (its allocation counts from a window of the overlay's)
+        part.draw(cr)
+        flat.flush()
+        self.flat, self.risen = flat, 0.0
+        self.queue_draw()
+
+    def _rise(self, far):
+        self.risen = max(0.0, far)
+        self.ground.queue_draw()
+
+    def _unflatten(self):
+        if self.halt is not None:
+            self.halt()
+        self.flat, self.risen, self.passed, self.halt = None, 0.0, None, None
+        self.queue_draw()
+
+    def _fall_back(self):
+        """Let go too early: down again."""
+        far = self.risen
+        stop = metrics.animate(self, 220, lambda t: self._rise(far * (1 - t)), self._unflatten)
+        self.halt = stop if self.flat is not None else None
 
     def compose_cover(self, width, height, scale, ring):
         """kitelock.cover.compose() for this page: its ground, and where the spinner turns, in the middle. It stays
@@ -649,6 +715,13 @@ class Screen(Gtk.Overlay):
         if self.login and stage == "front":
             stage = "card"
         changed = stage != self.stage
+        moves = animate and changed and stage != "other" and self.stage != "other" and self.get_mapped()
+        if moves:
+            if self.halt is not None:           # it was on its way elsewhere
+                self._unflatten()
+            self._flatten(self.front if stage == "card" else self.sign)
+        else:
+            self._unflatten()
         self.stage = stage
         self.front.set_visible(stage == "front")
         self.sign.set_visible(stage == "card")
@@ -665,8 +738,16 @@ class Screen(Gtk.Overlay):
             self.show_keyboard(False)
             self.card.clear()
         shown = self.front if stage == "front" else self.sign
-        if animate and changed and stage != "other":
-            metrics.animate(shown, 200, shown.set_opacity)
+        if moves:
+            from_, self.passed = self.risen, 0.0
+            shown.set_opacity(0.0)
+
+            def step(t):
+                self.passed = t
+                shown.set_opacity(max(0.0, (t - .25) / .75))        # the old words are going first
+                self._rise(from_ + 48 * t if stage == "card" else 0.0)
+            stop = metrics.animate(self, 200, step, self._unflatten)
+            self.halt = stop if self.passed is not None else None       # with reduced motion it is there already
         else:
             shown.set_opacity(1.0)
 
@@ -681,11 +762,22 @@ class Screen(Gtk.Overlay):
         self.speed.add(when(gesture), 0.0)
 
     def _dragged(self, gesture, dx, dy):
-        if self.stage != "front" or abs(dy) < metrics.SLOP or abs(dx) > abs(dy):
+        if self.stage == "card" and self._from_the_edge() and dx > metrics.SLOP and dx > abs(dy):
+            claim(gesture)                      # Back
+        if self.stage != "front":
+            return
+        if self.flat is None and (abs(dy) < metrics.SLOP or abs(dx) > abs(dy)):
             return
         self.speed.add(when(gesture), dy)
-        if dy < 0 and not self._list_scrolls():
+        if self.flat is None and dy < 0 and not self._list_scrolls() and self.halt is None:
             claim(gesture)
+            self._flatten(self.front)
+        if self.flat is not None and self.halt is None:
+            self._rise(-dy)
+
+    def _from_the_edge(self):
+        ok, x, _y = self.drag.get_start_point()
+        return ok and x < EDGE and not self.login
 
     def _list_scrolls(self):
         """More notifications than fit: a drag on them scrolls first."""
@@ -700,12 +792,17 @@ class Screen(Gtk.Overlay):
         return adj.get_upper() > adj.get_page_size() + 2 and at is not None and \
             at[1] <= y < at[1] + parent.get_allocated_height()
 
-    def _let_go(self, gesture, _dx, dy):
+    def _let_go(self, gesture, dx, dy):
+        claimed = gesture.get_sequence_state(gesture.get_last_updated_sequence()) == Gtk.EventSequenceState.CLAIMED
         if self.stage == "front" and self.speed is not None and dy < 0:
             aim = curves.projected(dy, self.speed.value(when(gesture)))
-            if aim < -90 and gesture.get_sequence_state(gesture.get_last_updated_sequence()) == \
-                    Gtk.EventSequenceState.CLAIMED:
+            if aim < -90 and claimed:
                 self.open_card()
+                return
+        if self.stage == "card" and claimed and self._from_the_edge() and dx > 48:
+            self.show_stage("front")
+        elif self.flat is not None and self.halt is None:
+            self._fall_back()
 
     # -- the clock and what the shell knows
     def _when(self, hour, minute):

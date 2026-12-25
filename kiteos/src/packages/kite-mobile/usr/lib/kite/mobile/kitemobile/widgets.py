@@ -11,8 +11,9 @@ import re
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("PangoCairo", "1.0")
 import kiteui  # noqa: E402
-from gi.repository import Gdk, GLib, GObject, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, GLib, GObject, Gtk, Pango, PangoCairo  # noqa: E402
 
 from . import curves, glass, hold, metrics  # noqa: E402
 from .haptics import haptic  # noqa: E402
@@ -78,6 +79,54 @@ class Label(Gtk.Label):
         if lines > 1:
             self.connect("notify::label", _keep_together, use)
             _keep_together(self, None, use)
+
+
+class Title(Label):
+    """A page's title: 28, and 18 beside a Back button or once the page has scrolled. For the second it is drawn
+    smaller, by and by, and keeps its place: as a change of the font's size it laid the whole window out again in
+    each of nine frames, 20 ms each with a long list, just as the list began to move (audit of 26 December 2026)."""
+
+    def __init__(self, text="", *classes):
+        super().__init__(text, "km-title", *classes, use="title")
+        self.part, self.scrolled, self.stop = 0.0, False, None
+
+    def look_as(self, big, scrolled=False):
+        """BIG: of a first page; else 18 for good."""
+        ctx = self.get_style_context()
+        if big == ctx.has_class("km-small"):
+            (ctx.remove_class if big else ctx.add_class)("km-small")
+        scrolled = big and scrolled
+        if scrolled == self.scrolled:
+            return
+        self.scrolled = scrolled
+        if self.stop:
+            self.stop()
+        first, last = self.part, 1.0 if scrolled else 0.0
+
+        def step(t):
+            self.part = first + (last - first) * t
+            self.queue_draw()
+        self.stop = metrics.animate(self, metrics.QUICK if big else 0, step)
+
+    def do_draw(self, cr):
+        if self.part <= 0:
+            return Gtk.Label.do_draw(self, cr)
+        small, large = metrics.WORDS["small"][0], metrics.WORDS["title"][0]
+        size = 1.0 + (small / float(large) - 1.0) * self.part
+        width, height = self.get_allocated_width(), self.get_allocated_height()
+        layout, color = self.get_layout(), self.get_style_context().get_color(self.get_state_flags())
+        if layout.is_ellipsized():              # smaller, more of it can be read
+            layout = layout.copy()
+            layout.set_width(int(width / size * Pango.SCALE))
+        cr.save()
+        cr.translate(0, height / 2.0)
+        cr.scale(size, size)
+        right = self.get_direction() == Gtk.TextDirection.RTL
+        cr.translate(width / size - layout.get_pixel_size()[0] if right else 0, -layout.get_pixel_size()[1] / 2.0)
+        Gdk.cairo_set_source_rgba(cr, color)
+        PangoCairo.show_layout(cr, layout)
+        cr.restore()
+        return False
 
 
 def _keep_together(label, _what, use):
@@ -367,8 +416,13 @@ class _Slide(Gtk.Container):
         cr.save()
         self._outline(cr, self.get_allocated_width(), self.get_allocated_height())
         cr.clip()
-        if self.offset and self.back is not None:
+        if self.offset and self.back is not None:       # only where the row has gone: its margins are clear
+            width = self.get_allocated_width()
+            cr.save()
+            cr.rectangle(0 if self.offset > 0 else width + self.offset, 0, abs(self.offset), self.get_allocated_height())
+            cr.clip()
             self.propagate_draw(self.back, cr)
+            cr.restore()
         if self.front is not None:
             self.propagate_draw(self.front, cr)
         cr.restore()
@@ -470,14 +524,20 @@ class SwipeRow(Gtk.ListBoxRow):
         width = self.get_allocated_width()
         end = curves.projected(self.slide.offset, self.speed.value(when(gesture)))
         if self.slide.offset and abs(end) > width / 3.0 and end * self.sign > 0:
-            callback = self.actions[self.sign][2]
-            self._settle(self.sign * width, callback)
+            self._settle(self.sign * width, lambda c=self.actions[self.sign][2]: self._done(c))
         else:
             self._settle(0)
 
     def _settle(self, target, done=None):
         start = self.slide.offset
         self._stop = animate(self, 180, lambda t: self.slide.move(start + (target - start) * t), done)
+
+    def _done(self, callback):
+        """What the swipe was for. The row goes, most of the time: the list closes the gap in one soft step."""
+        frame = getattr(self.get_toplevel(), "kite_phone", None)
+        if frame is not None:
+            frame.motion.page("replace")
+        callback()
 
     def reset(self):
         """Back in place (the action was undone, or did nothing)."""
@@ -1333,7 +1393,6 @@ class Avatar(Gtk.DrawingArea):
         font.set_absolute_size(size * 0.42 * Pango.SCALE)
         layout.set_font_description(font)
         width, height = layout.get_pixel_size()
-        from gi.repository import PangoCairo
         cr.set_source_rgb(1, 1, 1)
         cr.move_to((size - width) / 2, (size - height) / 2)
         PangoCairo.show_layout(cr, layout)

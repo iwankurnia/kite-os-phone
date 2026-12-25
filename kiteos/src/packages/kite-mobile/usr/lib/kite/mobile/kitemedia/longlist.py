@@ -26,7 +26,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("PangoCairo", "1.0")
 import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
-from gi.repository import Gdk, Gtk, Pango, PangoCairo  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 
 from kitemobile import metrics  # noqa: E402
 
@@ -36,6 +36,7 @@ add_class = kiteui.add_class
 ROWS, PHOTOS, TILES = "rows", "photos", "tiles"
 RADIUS = metrics.ROUND          # a card's corners
 PICTURE = metrics.PICTURE       # a row's picture
+PREPARE, TITLES = 250, 12       # ms after a list has been laid out; so many sections' titles
 MORE = 56                       # the "..." at a row's end, as the kit's rows have it
 
 
@@ -95,6 +96,7 @@ class LongList(Gtk.Container):
     __gtype_name__ = "KiteMediaLongList"
     OVER = 220                  # px made ready past each end of the screen
     cells = heads = spare = spare_more = None
+    preparing = 0
 
     def __init__(self, scroller, describe, on_tap, on_long=None, on_more=None, kind=ROWS, columns=3,
                  more_name="More for %s", pictures=True, ratio=0.72, second=True):
@@ -129,6 +131,9 @@ class LongList(Gtk.Container):
         for thing, link in self.links:
             thing.disconnect(link)
         self.links = []
+        if self.preparing:
+            GLib.source_remove(self.preparing)
+            self.preparing = 0
 
     # -- sizes
     def _sizes(self):
@@ -226,6 +231,8 @@ class LongList(Gtk.Container):
         if allocation.width != self.width:
             self._lay_out(allocation.width)
         self._fill(everything=True)
+        if not self.preparing and self.cells:
+            self.preparing = GLib.timeout_add(PREPARE, self._prepare)
 
     # -- what is shown
     def set_sections(self, sections):
@@ -235,6 +242,8 @@ class LongList(Gtk.Container):
         self.selected = {i for i in self.selected if id(i) in there} if self.selected else set()
         for key in list(self.cells):
             self._free(key)
+        for n in [n for n in self.heads if n >= len(self.sections) or not self.sections[n][0]]:
+            self.heads.pop(n).unparent()
         self._lay_out(self.width or 336)
         self.queue_resize()
 
@@ -288,24 +297,44 @@ class LongList(Gtk.Container):
                 self._put(key)
             elif everything:
                 self._place(key, cell)
-        for n in [n for n in self.heads if n not in heads]:
-            self.heads.pop(n).unparent()
+        for n, label in self.heads.items():
+            if n not in heads:
+                label.set_child_visible(False)
         for n in heads:
             self._head(n)
 
+    def _make(self):
+        cell = _Cell(self)
+        cell.set_parent(self)
+        cell.show()
+        if self.on_more and self.kind == ROWS:
+            more = km.IconButton("view-more-symbolic", "More", lambda c=cell: self.on_more(c.item), side="end")
+            add_class(more, "km-row-more")
+            more.show_all()
+            more.set_parent(self)
+            self.more[cell] = more
+        return cell
+
+    def _prepare(self):
+        """Once the page stands: as many cells as any place in the list needs, and its first titles. Each new widget lays
+        out and paints the whole window again, and in a fling's first quarter of a second there was one in every frame."""
+        self.preparing = 0
+        columns, _w, _h, _across, down = self._cell_size(self.width or 336)
+        rows = int((self.adj.get_page_size() + 2 * self.OVER) // down) + 2
+        want = min(rows * columns, sum(len(items) for _t, items in self.sections)) - len(self.cells) - len(self.spare)
+        for _n in range(want):
+            cell = self._make()
+            cell.set_child_visible(False)
+            if cell in self.more:
+                self.more[cell].set_child_visible(False)
+            self.spare.append(cell)
+        for n, (title, _items) in enumerate(self.sections[:TITLES]):
+            if title and n not in self.heads:
+                self._title(n).set_child_visible(False)
+        return False
+
     def _put(self, key):
-        if self.spare:
-            cell = self.spare.pop()
-        else:
-            cell = _Cell(self)
-            cell.set_parent(self)
-            cell.show()
-            if self.on_more and self.kind == ROWS:
-                more = km.IconButton("view-more-symbolic", "More", lambda c=cell: self.on_more(c.item), side="end")
-                add_class(more, "km-row-more")
-                more.show_all()
-                more.set_parent(self)
-                self.more[cell] = more
+        cell = self.spare.pop() if self.spare else self._make()
         self.cells[key] = cell
         cell.item = self.sections[key[0]][1][key[1]]
         self._ask(cell)
@@ -362,15 +391,18 @@ class LongList(Gtk.Container):
         out.x, out.y, out.width, out.height = rect.x, rect.y, rect.width - by, rect.height
         return out
 
+    def _title(self, n):
+        label = self.heads[n] = km.Label(self.sections[n][0], "km-section", use="section")
+        label.set_parent(self)
+        label.show()
+        return label
+
     def _head(self, n):
-        label = self.heads.get(n)
+        label = self.heads.get(n) or self._title(n)
         title = self.sections[n][0]
-        if label is None:
-            label = self.heads[n] = km.Label(title, "km-section", use="section")
-            label.set_parent(self)
-            label.show()
-        elif label.get_text() != title:
+        if label.get_text() != title:
             label.set_text(title)
+        label.set_child_visible(True)
         area, rect = self.get_allocation(), Gdk.Rectangle()
         rect.x, rect.y = area.x, area.y + int(self.tops[n][0])
         rect.width, rect.height = max(1, area.width), self.head_h - space.HEAD_GAP

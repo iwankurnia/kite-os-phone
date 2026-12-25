@@ -54,8 +54,9 @@ All in `kite-motion-tuning.hpp`. The ones to try first on the phone:
 | `BACK_COMMIT` | 24 | |
 | `CARD_SHRINK` | 1.15 | the card gets smaller sooner under the finger |
 
-A card is where it goes (98 %) after 0.2 to 0.3 s; the last pixels take up to 0.47 s on the longest way. PHONE-UX says nothing over
-400 ms: to the eye that holds, by the clock those last pixels do not.
+A card is where it goes (98 %) after 0.2 to 0.3 s; the last pixels take up to 0.5 s on the longest way. PHONE-UX says nothing over
+400 ms: to the eye that holds, by the clock those last pixels do not. A spring that is slower than 20 a second within its last pixel goes on at one of the
+screen's own pixels a frame (`landing`): it was put to its end from up to three of them away, and everything on the screen took a small step as it came to rest.
 
 ## For the shell
 **In the phone's `wayfire.ini`** (`kiteos/src/compositor/kite-wayfire/phone.ini` is the list the films run with): `kite-mobile-motion`; never beside it
@@ -95,8 +96,8 @@ bottom; one app alone in the middle and larger. The app in front is at the right
 Up closes a card; with more than four apps up and down scrolls, and sideways closes. A touch beside the cards is Home.
 
 **Lock and rotation** are KiteOS's own plug-ins, as on the laptop: `kite-cover/hold` before locking and unlocking and `kite-cover/release {"fade":
-200}` after; `kite-rotate/prepare` before turning (`[kite-rotate] duration = 250`). When the screen turns everything that moves is at its end,
-and windows get their new size.
+200}` after; `kite-rotate/prepare` 60 ms before turning (`[kite-rotate] duration = 250`). When the screen turns everything that moves is at its end,
+and windows get their new size; the old picture stands until all of them have drawn themselves in it, 0.6 s at most, and turns away over the new one.
 
 **Dragging out of Start:** a touch the shell gives away with `follow_finger` cannot come back. For a drag between surfaces use Wayland's own
 drag and drop.
@@ -134,6 +135,10 @@ are there at once, every gesture works, and Task view is Home. Before, no gestur
 `hostile` plays fingers, windows, dialogs, pages and requests in random order and expects a phone that works at the end; a second job runs it with
 the address sanitiser, where a use of freed memory stops the test, a third plays the main scenes on KiteOS's own Wayfire (`patches/wayfire`), which
 the phone runs. The contact sheets (`films`) are to be **looked at**.
+
+**On a chip, with the real programs:** `tools/local run OUT --fluid [GROUP...] [dark 1.3 1.6 saver reduced]` films the shell, the kit, KiteOS's apps, the lock,
+calls, hurried hands and ten apps on the laptop (`tests/mobile/fluid`): a contact sheet for each movement and, for each frame, the compositor's work, what was
+repainted and how many screens' worth programs had copied to the chip. That last number is the same everywhere and has limits (`LIMITS` in `ways.py`).
 
 **Only the phone can tell:** whether a frame is ready in 16.6 ms on the Mali-G71 (`kite-mobile/frames`), how the springs feel under a real finger,
 whether the strips are too wide or narrow at this screen's edges, touch latency, and whether Panfrost takes the shaders.
