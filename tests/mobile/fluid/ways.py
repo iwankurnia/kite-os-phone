@@ -550,9 +550,8 @@ def lock(p):
 
 @group
 def first(p):
-    """The first start: from page to page (in cage on the phone, without our compositor's movements: here with them)."""
+    """The first start: from page to page (in cage on the phone, without our compositor's movements; with a keyboard of its own)."""
     s, f = p.s, p.film
-    s.keyboard()
     nmcli = os.path.join(s.dir, "nmcli")
     with open(nmcli, "w", encoding="utf-8") as out:
         out.write("#!/bin/sh\ncase \"$*\" in *SSID*) echo ':80:WPA2:Home Wi-Fi' ;; *) echo 'wlan0:wifi::' ;; esac\n")
@@ -566,7 +565,6 @@ def first(p):
     f("first-wifi", lambda: s.tap(*spot), after=1.4)
     f("first-wifi-back", lambda: p.swipe((2, 200), (130, 204), ms=200), after=1.0)
     f("first-back", lambda: p.swipe((2, 200), (130, 204), ms=200), after=1.0)
-    a.end()
 
 
 def right(p, name):

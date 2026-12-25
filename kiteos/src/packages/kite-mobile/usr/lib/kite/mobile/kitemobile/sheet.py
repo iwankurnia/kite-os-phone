@@ -369,7 +369,8 @@ class _InWindow:
             self.stop()
 
         def step(t):
-            self.holder.set_opacity(faint + (full - faint) * t)
+            for part in (self.scrim, self.holder):      # the page darkens with it, not in one step before it
+                part.set_opacity(faint + (full - faint) * t)
             self._move(start + (end - start) * t)
         self.stop = metrics.animate(self.window, ms, step, done)
 
@@ -421,7 +422,7 @@ class _InWindow:
                 self.frame.base.covered = False
             if self.focus is not None and self.focus.get_mapped():
                 self.focus.grab_focus()
-        self.scrim.hide()
+        self.scrim.set_sensitive(False)         # it goes with the sheet, and is not asked again
         further = self.holder.get_allocated_height() if reason == "drag" else self.offset + self.RISE
         self._run(self.offset, further, 1.0, 0.0, 120, done)
 
