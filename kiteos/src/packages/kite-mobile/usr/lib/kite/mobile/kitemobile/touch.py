@@ -39,6 +39,13 @@ def _stay_up(row, gesture):
     def lit(_row, _before):
         if row.get_state_flags() & Gtk.StateFlags.ACTIVE:
             row.unset_state_flags(Gtk.StateFlags.ACTIVE)
+            GLib.idle_add(dark, priority=GLib.PRIORITY_HIGH)    # GTK may be in the middle of painting the other look
+
+    def dark():
+        if row.get_mapped():
+            row.unset_state_flags(Gtk.StateFlags.ACTIVE)
+            row.queue_draw()
+        return False
 
     def over(*_):
         while links:

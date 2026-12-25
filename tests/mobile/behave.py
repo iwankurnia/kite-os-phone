@@ -300,6 +300,7 @@ def pictures(session, out):
         time.sleep(1.4)                                         # as long as the bar at the side needs to go
         gliding, names = s.app.ask("strips"), [os.path.join(out, "strips-%d-%s.png" % (turn, what)) for what in ("held", "rest")]
         session.picture(names[0])
+        pressed = [w["name"] for window in s.app.tree()["windows"] for w in window["widgets"] if w.get("pressed")]
         session.lift()
         time.sleep(0.4)
         after = s.app.ask("strips")
@@ -309,7 +310,7 @@ def pictures(session, out):
               (gliding, after))
         with Image.open(names[0]) as a, Image.open(names[1]) as b:
             off = ImageChops.difference(a.convert("RGB"), b.convert("RGB")).convert("L").point(lambda v: 255 if v > 6 else 0)
-        check("... and looks the same", off.getbbox() is None, off.getbbox())
+        check("... and looks the same", off.getbbox() is None, (off.getbbox(), "pressed while held:", pressed))
     session.touch(180, 200)                                     # past the end: it gives, and springs back
     for i in range(1, 40):
         time.sleep(0.01)
