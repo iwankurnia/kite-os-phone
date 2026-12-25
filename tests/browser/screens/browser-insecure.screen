@@ -1,0 +1,3 @@
+setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
+run = kite-browser http://plain.test/
+settle = 2500

@@ -1,0 +1,5 @@
+setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
+run = kite-browser --private
+settle = 1500
+step = key KEY_ESC
+step = wait 500

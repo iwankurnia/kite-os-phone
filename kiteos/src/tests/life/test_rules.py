@@ -29,7 +29,8 @@ class Pausing(unittest.TestCase):
         self.assertEqual(verdict(Facts(left=0, had_window=False, policy="paused"), 1000)[0], "pause")
 
     def test_web_apps_follow_their_browser(self):
-        for app, owner in (("brave-hnpfjngllnobngcgfapefoaidbinmjnm-Default", "brave-browser"),
+        for app, owner in (("org.kiteos.Browser.app-mail.test", "org.kiteos.Browser"), ("org.kiteos.Browser", "org.kiteos.Browser"),
+                           ("brave-hnpfjngllnobngcgfapefoaidbinmjnm-Default", "brave-browser"),
                            ("brave-web.whatsapp.com__-Default", "brave-browser"), ("brave-browser", "brave-browser"),
                            ("chrome-agimnkijcaahngcdmfeangaknmldooml-Profile_1", "google-chrome"),
                            ("google-chrome-stable", "google-chrome-stable"), ("kite-files", "kite-files"),

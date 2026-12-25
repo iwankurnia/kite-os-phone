@@ -1,0 +1,8 @@
+setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
+run = kite-browser https://kitefestival.test/
+settle = 2500
+step = tap Tabs, 
+step = wait 900
+variants = light
+step = drag 180 400 180 460
+step = wait 300

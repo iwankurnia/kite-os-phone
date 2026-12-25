@@ -530,7 +530,7 @@ def shoot(screen, out):
                     session.wait(session.keyboard_top, 4, "no keyboard")
                     time.sleep(0.4)
                     app.quiet()
-                    if session.call("kite-mobile/state").get("keyboard_height") == 0:
+                    if session.motion and session.call("kite-mobile/state").get("keyboard_height") == 0:
                         print("%s:" % screen["name"])
                         session.tell(app)
                 time.sleep(0.15)

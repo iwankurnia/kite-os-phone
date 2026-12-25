@@ -98,7 +98,7 @@ SETTINGS_EXEC = {"kite-bluetooth"}         # system-category apps that are reall
 # replaces while ours is not there).
 DEFAULT_FAVOURITES = (
     ("kite-install",),
-    ("brave-browser",),
+    ("org.kiteos.Browser", "brave-browser"),                   # the phone's own browser, or Brave
     ("onlyoffice-desktopeditors",),
     ("code",),
     ("kite-files", "thunar"),

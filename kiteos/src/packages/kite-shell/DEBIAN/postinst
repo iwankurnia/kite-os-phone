@@ -39,7 +39,10 @@ if [ "$1" = configure ]; then
     fi
     # /usr/bin/brave-browser-stable is our wrapper and always exists; look
     # for Brave itself (its launcher, diverted by preinst, or the binary).
-    if [ -x /usr/bin/brave-browser-stable.distrib ] || [ -x /opt/brave.com/brave/brave ]; then
+    # Not on a phone, whose own browser it is (kite-browser).
+    if [ -x /usr/bin/kite-browser ]; then
+        :
+    elif [ -x /usr/bin/brave-browser-stable.distrib ] || [ -x /opt/brave.com/brave/brave ]; then
         update-alternatives --set x-www-browser /usr/bin/brave-browser-stable >/dev/null 2>&1 || true
     fi
     # KiteOS Terminal answers x-terminal-emulator (apps that open a terminal,
