@@ -44,7 +44,8 @@ fn open_dev(name: &str) -> io::Result<File> {
 }
 
 /// Programs that want to know about calls, first of all the sound service.
-/// They get a line per event and may say `route`, `volume` or `mute`.
+/// They get a line per event and may say `route`, `volume` or `mute`; and `emergency
+/// 112` and `hangup` when there is no SIM card ModemManager could call with.
 struct Events {
     listener: UnixListener,
     clients: Vec<(UnixStream, Vec<u8>)>,
@@ -62,9 +63,11 @@ impl Events {
         Ok(Events { listener, clients: Vec::new() })
     }
 
-    fn accept(&mut self) {
-        if let Ok((c, _)) = self.listener.accept() {
-            if self.clients.len() < 8 && c.set_nonblocking(true).is_ok() {
+    /// It hears at once how things are.
+    fn accept(&mut self, online: bool) {
+        if let Ok((mut c, _)) = self.listener.accept() {
+            let hello = if online { "modem online\n" } else { "modem offline\n" };
+            if self.clients.len() < 8 && c.set_nonblocking(true).is_ok() && c.write_all(hello.as_bytes()).is_ok() {
                 self.clients.push((c, Vec::new()));
             }
         }
@@ -236,7 +239,7 @@ impl Daemon {
                 }
             }
             if has(4) {
-                self.events.accept();
+                self.events.accept(self.at.is_some());
             }
             let out = self.modem.tick(now);
             self.act(out);

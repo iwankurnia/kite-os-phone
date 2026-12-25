@@ -17,6 +17,10 @@ struct Cp {
     pin: bool,
     data: bool,
     mute: Vec<u16>,
+    refuse: Vec<u16>,
+    /// the PIN was wrong too often
+    puk: bool,
+    tries: u8,
     seen: Vec<(u16, u8, Vec<u8>)>,
 }
 
@@ -47,7 +51,13 @@ impl Cp {
                 let n = if new { 2 } else { 3 };
                 usize::from(d[n]) == d.len() - n - 1 && d[n + 1] <= 11
             }
+            _ if self.refuse.contains(&m.cmd) => false,
             (CALL_OUTGOING, EXEC) => d.len() == 92,
+            (SS_MANAGE_CALL, SET) => d.len() == 85 && (1..=4).contains(&d[0]) && (d[0] == 3) == (d[1] != 0xff),
+            (SEC_PIN_STATUS, SET) if self.puk => {
+                // the new PIN, then the PUK
+                d.len() == 19 && d[..3] == [3, 4, 8] && d[3..11] == *b"4321\0\0\0\0" && d[11..] == *b"12345678"
+            }
             (SMS_DELIVER_REPORT, EXEC) => d.len() == 5 && d[4] == 0,
             (SEC_PIN_STATUS, SET) => d.len() == 19 && d.starts_with(&[3, 4, 0, b'1', b'2', b'3', b'4', 0]),
             _ => true,
@@ -59,6 +69,9 @@ impl Cp {
             let [lo, hi] = code.to_le_bytes();
             out.push(self.say(m.mseq, GEN_PHONE_RES, RESP, &[group, index, m.kind, lo, hi]));
             if !fits {
+                if m.cmd == SEC_PIN_STATUS {
+                    self.tries -= 1;
+                }
                 return out;
             }
         }
@@ -76,12 +89,21 @@ impl Cp {
             }
             (PWR_PHONE_STATE, GET) => out.push(self.say(q, m.cmd, RESP, &[radio(self.radio)])),
             (SEC_PIN_STATUS, GET) => {
-                let s = if self.pin { [1, 1] } else { [0x82, 0] };
+                let s = if self.puk {
+                    [1, 2]
+                } else if self.pin {
+                    [1, 1]
+                } else {
+                    [0x82, 0]
+                };
                 out.push(self.say(q, m.cmd, RESP, &s));
             }
             (SEC_PIN_STATUS, SET) => {
-                self.pin = false;
+                (self.pin, self.puk) = (false, false);
                 out.push(self.say(0, m.cmd, NOTI, &[0x82, 0]));
+            }
+            (SEC_LOCK_INFORMATION, GET) => {
+                out.push(self.say(q, m.cmd, RESP, &[1, 3, if self.puk { 2 } else { 1 }, self.tries]));
             }
             (PWR_PHONE_STATE, EXEC) => {
                 self.radio = d[0] == 2;
@@ -145,7 +167,7 @@ impl Phone {
         };
         Phone {
             m: Modem::new(cfg, Texts::open(dir).unwrap()),
-            cp: Cp { layout, mseq: 0, radio: false, pin: false, data: false, mute: vec![], seen: vec![] },
+            cp: Cp { layout, mseq: 0, radio: false, pin: false, data: false, mute: vec![], refuse: vec![], puk: false, tries: 3, seen: vec![] },
             now: 0,
             events: vec![],
             good: 0,
@@ -474,6 +496,255 @@ fn two_calls_in_a_list_of_either_kind() {
     }
 }
 
+/// An answered call to +99900000001, the modem's number 0
+fn talking() -> Phone {
+    let mut p = Phone::registered(Layout::J4);
+    p.at("ATD+99900000001;");
+    p.modem_says(CALL_STATUS, &[0, 1, 0, 1, 0, 0]);
+    p.modem_says(CALL_STATUS, &[0, 1, 0, 3, 0, 0]);
+    p
+}
+
+fn list(p: &mut Phone, calls: &[Vec<u8>]) -> String {
+    let all = [vec![calls.len() as u8], calls.concat()].concat();
+    let b = p.cp.say(0, CALL_LIST, RESP, &all);
+    p.message(&b)
+}
+
+const FIRST: &str = "+CLCC: 1,0,0,0,0,\"+99900000001\",145";
+const SECOND: &str = "+CLCC: 2,1,5,0,0,\"99900000002\",129";
+
+fn with_a_second_one() -> Phone {
+    let mut p = talking();
+    // not a word before its number is known: ModemManager does not take that later
+    assert_eq!(p.modem_says(CALL_INCOMING, &[0, 1, 0x81, 1]), "");
+    let calls = [listed(0, false, 1, b"99900000001"), listed(0x81, true, 6, b"99900000002")];
+    assert_eq!(list(&mut p, &calls), "+CCWA: \"99900000002\",129,1");
+    assert_eq!(list(&mut p, &calls), "");
+    assert_eq!(p.at("AT+CLCC"), format!("{FIRST}|{SECOND}|OK"));
+    p
+}
+
+fn managed(p: &Phone) -> Vec<[u8; 2]> {
+    p.sent(SS_MANAGE_CALL).iter().map(|s| [s.2[0], s.2[1]]).collect()
+}
+
+#[test]
+fn a_second_call_is_taken_and_the_first_held() {
+    let mut p = with_a_second_one();
+    assert_eq!(p.at("AT+CHLD=2"), "OK");
+    let held = FIRST.replace("1,0,0,0,0", "1,0,1,0,0");
+    let taken = SECOND.replace("2,1,5,", "2,1,0,");
+    assert_eq!(p.at("AT+CLCC"), format!("{held}|{taken}|OK"));
+    // the modem is asked whether it is so
+    let asked = p.sent(CALL_LIST).len();
+    p.later(800);
+    assert_eq!(p.sent(CALL_LIST).len(), asked + 1);
+    // change, and change back
+    assert_eq!(p.at("AT+CHLD=2"), "OK");
+    assert_eq!(p.at("AT+CLCC"), format!("{FIRST}|{}|OK", SECOND.replace("2,1,5,", "2,1,1,")));
+    assert_eq!(p.at("AT+CHLD=2"), "OK");
+    // the second one hangs up: "NO CARRIER" would end the first for ModemManager
+    assert_eq!(p.modem_says(CALL_STATUS, &[0, 1, 0x81, 4, 0, 5]), "");
+    assert_eq!(p.at("AT+CLCC"), format!("{held}|OK"));
+    assert_eq!(p.at("AT+CHLD=2"), "OK");
+    assert_eq!(p.at("AT+CLCC"), format!("{FIRST}|OK"));
+    assert_eq!(p.at("AT+CHLD=11"), "OK");
+    assert_eq!(p.sent(CALL_RELEASE).len(), 1);
+    assert_eq!(p.at("AT+CLCC"), "OK"); // at once, not when the network has confirmed it
+    assert_eq!(p.modem_says(CALL_STATUS, &[0, 1, 0, 4, 0, 5]), "NO CARRIER");
+    assert_eq!(managed(&p), [[4, 0xff]; 4]);
+    assert_eq!(p.events, ["call start 1 out", "call active 1", "call start 2 in", "call active 2", "call end 2", "call end 1"]);
+    assert_eq!(p.m.next_timer(), None);
+}
+
+#[test]
+fn a_second_call_is_refused() {
+    for how in ["AT+CHLD=12", "AT+CHLD=0", "AT+CHUP"] {
+        let mut p = with_a_second_one();
+        assert_eq!(p.at(how), "OK");
+        assert_eq!(managed(&p), [[1, 0xff]], "{how}");
+        assert_eq!(p.at("AT+CLCC"), format!("{FIRST}|OK"));
+        assert_eq!(p.modem_says(CALL_STATUS, &[0, 1, 0x81, 4, 0, 5]), "");
+        // ModemManager is late: nothing else ends in its place
+        assert_eq!(p.at("AT+CHLD=12"), "OK");
+        assert_eq!((managed(&p).len(), p.sent(CALL_RELEASE).len()), (1, 0));
+    }
+    // taken, and the first one ended
+    let mut p = with_a_second_one();
+    assert_eq!(p.at("AT+CHLD=1"), "OK");
+    assert_eq!(managed(&p), [[2, 0xff]]);
+    assert_eq!(p.at("AT+CLCC"), format!("{}|OK", SECOND.replace("2,1,5,", "2,1,0,")));
+    // the network did not do it
+    p.later(800);
+    p.later(3000);
+    list(&mut p, &[listed(0, false, 1, b"99900000001"), listed(0x81, true, 6, b"99900000002")]);
+    assert_eq!(p.at("AT+CLCC"), format!("{FIRST}|{SECOND}|OK"));
+}
+
+#[test]
+fn a_second_call_goes_on_when_the_first_has_ended() {
+    let mut p = with_a_second_one();
+    assert_eq!(p.modem_says(CALL_STATUS, &[0, 1, 0, 4, 0, 5]), "");
+    // it rings now; ModemManager reads that in the list, "RING" would be a new call to it
+    assert_eq!(list(&mut p, &[listed(0x81, true, 5, b"99900000002")]), "");
+    assert_eq!(p.at("AT+CLCC"), format!("{}|OK", SECOND.replace("2,1,5,", "2,1,4,")));
+    assert_eq!(p.at("ATA"), "OK");
+}
+
+#[test]
+fn a_modem_that_does_not_hold() {
+    let mut p = with_a_second_one();
+    p.cp.refuse.push(SS_MANAGE_CALL);
+    assert_eq!(p.at("AT+CHLD=2"), "+CME ERROR: 3");
+    // what ModemManager falls back to after AT+CHLD=1x would hit the wrong one
+    assert_eq!(p.at("AT+CHUP"), "+CME ERROR: 3");
+    assert_eq!(p.at("AT+CLCC"), format!("{FIRST}|{SECOND}|OK"));
+    p.later(6000);
+    // the first one ends the old way
+    assert_eq!(p.at("AT+CHLD=11"), "OK");
+    assert_eq!((managed(&p), p.sent(CALL_RELEASE).len()), (vec![[4, 0xff], [3, 0]], 1));
+    for bad in ["AT+CHLD=3", "AT+CHLD=4", "AT+CHLD=", "AT+CHLD=1a", "AT+CHLD=21"] {
+        assert_eq!(p.at(bad), "+CME ERROR: 4", "{bad}");
+    }
+}
+
+#[test]
+fn a_second_call_goes_out() {
+    let mut p = talking();
+    assert_eq!(p.at("ATD99900000003;"), "OK");
+    assert_eq!(managed(&p), [[4, 0xff]]);
+    assert_eq!(p.sent(CALL_OUTGOING).len(), 2);
+    let held = FIRST.replace("1,0,0,0,0", "1,0,1,0,0");
+    assert_eq!(p.at("AT+CLCC"), format!("{held}|+CLCC: 2,0,2,0,0,\"99900000003\",129|OK"));
+    p.modem_says(CALL_STATUS, &[0, 1, 1, 3, 0, 0]);
+    // a third one there cannot be
+    assert_eq!(p.at("ATD99900000004;"), "+CME ERROR: 3");
+    // one that cannot be held is not disturbed
+    let mut p = talking();
+    p.cp.refuse.push(SS_MANAGE_CALL);
+    assert_eq!(p.at("ATD99900000003;"), "+CME ERROR: 3");
+    assert_eq!(p.sent(CALL_OUTGOING).len(), 1);
+    assert_eq!(p.at("AT+CLCC"), format!("{FIRST}|OK"));
+}
+
+#[test]
+fn a_call_ended_before_it_began() {
+    let mut p = Phone::registered(Layout::J4);
+    assert_eq!(p.at("ATD99900000001;"), "OK");
+    // the modem is still on its way to 2G; without this ModemManager takes the call for ended
+    assert_eq!(p.at("AT+CLCC"), "+CLCC: 1,0,2,0,0,\"99900000001\",129|OK");
+    assert_eq!(p.at("AT+CHLD=11"), "OK");
+    assert_eq!(p.sent(CALL_RELEASE).len(), 1);
+    assert_eq!(p.at("AT+CLCC"), "OK");
+    // it had not heard that
+    assert_eq!(p.modem_says(CALL_STATUS, &[0, 1, 0, 1, 0, 0]), "");
+    assert_eq!(p.sent(CALL_RELEASE).len(), 2);
+    assert_eq!(p.at("AT+CLCC"), "OK");
+    p.modem_says(CALL_STATUS, &[0, 1, 0, 4, 0, 5]);
+    // a new one is not touched by it
+    assert_eq!(p.at("ATD99900000001;"), "OK");
+    p.modem_says(CALL_STATUS, &[0, 1, 0, 3, 0, 0]);
+    assert_eq!(p.at("AT+CLCC"), "+CLCC: 1,0,0,0,0,\"99900000001\",129|OK");
+    // one the modem never speaks of again
+    let mut p = Phone::registered(Layout::J4);
+    p.at("ATD99900000001;");
+    assert_eq!(p.later(40_000), "NO CARRIER");
+    assert_eq!(p.at("AT+CLCC"), "OK");
+    assert_eq!(p.m.next_timer(), None);
+}
+
+#[test]
+fn emergency() {
+    // made-up country: 77 is the network's
+    let mut p = Phone::registered(Layout::J4);
+    p.modem_says(CALL_ECC_LIST, &[0, 0, 0, 0, 0, 0, 2, 1, 2, b'7', b'7', 1, 9]);
+    for (number, kind) in [("112", 7), ("77", 7), ("118", 1), ("1121", 1), ("99900000001", 1)] {
+        p.at(&format!("ATD{number};"));
+        assert_eq!(p.sent(CALL_OUTGOING).last().unwrap().2[1], kind, "{number}");
+        p.at("AT+CHUP");
+    }
+    // without a network of its own the phone takes any, and more numbers count
+    p.modem_says(NET_REGIST, &[0x21, 2, 7, 0, 0x34, 0x12, 0x78, 0x56, 0x34, 0x02, 0, 0xcd, 0xab]);
+    p.at("ATD118;");
+    assert_eq!(p.sent(CALL_OUTGOING).last().unwrap().2[1], 7);
+}
+
+fn tell(p: &mut Phone, line: &str) {
+    let o = p.m.command(p.now, line);
+    p.settle(o);
+}
+
+#[test]
+fn emergency_without_a_sim() {
+    let mut p = Phone::started(Layout::J4);
+    p.modem_says(SEC_PIN_STATUS, &[0x80, 0]);
+    for bad in ["emergency", "emergency 1", "emergency 1234567", "emergency 11a", "emergency +12"] {
+        tell(&mut p, bad);
+    }
+    assert!(!p.cp.radio && p.sent(CALL_OUTGOING).is_empty());
+    tell(&mut p, "emergency 112");
+    // the radio comes on, and it is dialled as soon as some network is seen
+    assert!(p.cp.radio);
+    let first = p.sent(CALL_OUTGOING)[0].2.clone();
+    assert_eq!((p.sent(CALL_OUTGOING).len(), &first[..8]), (1, &[0, 7, 0, 3, 0x21, b'1', b'1', b'2'][..]));
+    p.modem_says(CALL_STATUS, &[0, 7, 0, 1, 0, 0]);
+    p.modem_says(CALL_STATUS, &[0, 7, 0, 3, 0, 0]);
+    p.later(60_000);
+    assert_eq!(p.sent(CALL_OUTGOING).len(), 1);
+    tell(&mut p, "hangup");
+    assert_eq!(p.sent(CALL_RELEASE).len(), 1);
+    p.modem_says(CALL_STATUS, &[0, 7, 0, 4, 0, 5]);
+    assert_eq!(p.events, ["call start 1 out", "call active 1", "call end 1"]);
+    p.later(5000);
+    assert!(!p.cp.radio);
+    assert_eq!(p.m.next_timer(), None);
+
+    // no network takes it: tried again, then the person hears so
+    p.events.clear();
+    p.cp.refuse.push(CALL_OUTGOING);
+    tell(&mut p, "emergency 112");
+    for _ in 0..20 {
+        p.later(3000);
+    }
+    assert_eq!(p.events, ["emergency no"]);
+    assert!(p.sent(CALL_OUTGOING).len() > 5 && !p.cp.radio);
+    // given up by the person
+    p.cp.refuse.clear();
+    p.cp.mute.push(CALL_OUTGOING);
+    tell(&mut p, "emergency 112");
+    let tried = p.sent(CALL_OUTGOING).len();
+    tell(&mut p, "hangup");
+    p.later(60_000);
+    assert_eq!(p.sent(CALL_OUTGOING).len(), tried);
+    assert!(!p.cp.radio);
+    // ModemManager switches it on meanwhile: it stays on
+    p.cp.mute.clear();
+    tell(&mut p, "emergency 112");
+    assert_eq!(p.at("AT+CFUN=1"), "OK");
+    tell(&mut p, "hangup");
+    p.later(60_000);
+    assert!(p.cp.radio);
+}
+
+#[test]
+fn puk() {
+    let mut p = Phone::with(Layout::J4);
+    (p.cp.puk, p.cp.tries) = (true, 10);
+    p.modem_says(PWR_PHONE_PWR_UP, &[]);
+    assert_eq!(p.at("AT+CPIN?"), "+CPIN: SIM PUK|OK");
+    assert_eq!(p.at("AT*EPIN?"), "*EPIN: 0,10,0,0|OK");
+    // nothing that cannot be right costs a try
+    for bad in ["\"1234\"", "\"1234567\",\"4321\"", "\"12345678\",\"43\"", "\"12345678\",\"432a\"", "\"12345678\""] {
+        assert_eq!(p.at(&format!("AT+CPIN={bad}")), "+CME ERROR: 3", "{bad}");
+    }
+    assert_eq!(p.sent(SEC_PIN_STATUS).iter().filter(|s| s.1 == SET).count(), 0);
+    assert_eq!(p.at("AT+CPIN=\"87654321\",\"4321\""), "+CME ERROR: 16");
+    assert_eq!(p.at("AT*EPIN?"), "*EPIN: 0,9,0,0|OK"); // known before the answer went out
+    assert_eq!(p.at("AT+CPIN=\"12345678\",\"4321\""), "OK");
+    assert_eq!(p.at("AT+CPIN?"), "+CPIN: READY|OK");
+}
+
 #[test]
 fn pin() {
     let mut p = Phone::with(Layout::J4);
@@ -484,6 +755,14 @@ fn pin() {
         assert_eq!(p.at(bad), "+CME ERROR: 3");
     }
     assert_eq!(p.sent(SEC_PIN_STATUS).iter().filter(|s| s.1 == SET).count(), 0);
+    assert_eq!(p.at("AT*EPIN?"), "*EPIN: 3,0,0,0|OK");
+    assert_eq!(p.at("AT+CPIN=\"1111\""), "+CME ERROR: 16");
+    assert_eq!(p.at("AT*EPIN?"), "*EPIN: 2,0,0,0|OK");
+    // a modem that does not say how many tries are left
+    p.cp.mute.push(SEC_LOCK_INFORMATION);
+    assert_eq!(p.at("AT+CPIN=\"1111\""), "");
+    assert_eq!(p.later(10_000), "+CME ERROR: 31");
+    p.cp.mute.clear();
     assert_eq!(p.at("AT+CPIN=\"1234\""), "OK");
     assert_eq!(p.at("AT+CPIN?"), "+CPIN: READY|OK");
     // never a second time by accident
@@ -546,6 +825,8 @@ fn noise() {
         CALL_INCOMING,
         CALL_STATUS,
         CALL_LIST,
+        CALL_ECC_LIST,
+        SEC_LOCK_INFORMATION,
         SMS_SEND_MSG,
         SMS_INCOMING_MSG,
         SMS_DEVICE_READY,
@@ -569,6 +850,11 @@ fn noise() {
         "ATD123;",
         "ATA",
         "AT+CHUP",
+        "AT+CHLD=0",
+        "AT+CHLD=1",
+        "AT+CHLD=11",
+        "AT+CHLD=2",
+        "AT*EPIN?",
         "AT*ENAP=1,1",
         "AT*ENAP=0",
         "AT+CLCC",
@@ -581,6 +867,7 @@ fn noise() {
         "AT+CSCS=\"UCS2\"",
         "AT+CMGD=1,4",
         "AT+CPIN=\"1234\"",
+        "AT+CPIN=\"12345678\",\"1234\"",
         "AT*E2IPCFG?",
     ];
     let mut p = Phone::started(Layout::J4);
@@ -590,7 +877,8 @@ fn noise() {
         let small = r & 64 != 0;
         let bytes: Vec<u8> = (0..len).map(|_| (rnd() % if small { 8 } else { 256 }) as u8).collect();
         let now = p.now;
-        let _ = match r % 6 {
+        let _ = match r % 7 {
+            6 => p.m.command(now, ["emergency 112", "hangup", "route speaker", "emergency"][(rnd() % 4) as usize]),
             0 | 1 => {
                 let cmd = cmds[(rnd() % cmds.len() as u64) as usize];
                 let (aseq, kind) = ((rnd() % 256) as u8, (rnd() % 3) as u8 + 1);
