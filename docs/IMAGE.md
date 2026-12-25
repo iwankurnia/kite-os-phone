@@ -144,7 +144,7 @@ and 3.7.0; the backup and flash scripts do what they say on a phone made of file
 | Size | |
 |---|---|
 | `boot.img` | 19.0 MB of 33.6 (kernel 16.9, start-up image 1.9) |
-| root file system | 2.25 GiB of files, 943 packages, `rootfs.img` 2876 MiB (Image 51767454885), with kite-browser and Brave (480 MB, one line in `image/packages.list`) |
+| root file system | 2.25 GiB of files, 943 packages, `rootfs.img` 2876 MiB (Image 51771379069), with kite-browser and Brave (480 MB, one line in `image/packages.list`) |
 | Memory in use, desktop idle, emulated | 530 MB of 3 GB |
 | Running when idle | 18 system services, none of ours |
 

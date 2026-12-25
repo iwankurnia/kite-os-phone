@@ -46,7 +46,8 @@ def wait(what, seconds):
 with open("/tmp/meminfo", "w", encoding="ascii") as f:
     f.write("MemTotal: 1228800 kB\nMemAvailable: 716800 kB\n")
 # Without the harness's own watch for a busy program (KITE_PROBE_TOUCH): it wakes every app 20 times a second.
-session = Session(env={"KITE_MEMINFO": "/tmp/meminfo", "KITE_PROBE_TOUCH": ""})
+# And without the machine's own shortage of memory, which on the laptop is somebody else's.
+session = Session(env={"KITE_MEMINFO": "/tmp/meminfo", "KITE_PROBE_TOUCH": "", "MEMORY_PRESSURE_WATCH": "/dev/null"})
 subprocess.run("mkdir -p $HOME/.cache && cp -a /tmp/profile/.cache/. $HOME/.cache/", shell=True, env=session.env, check=True)
 session.settings("light", 1.0)
 app = session.app("/repo/tests/browser/watched.py https://kitefestival.test/")

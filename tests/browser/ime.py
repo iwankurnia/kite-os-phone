@@ -106,7 +106,10 @@ def main():
         time.sleep(0.8)
         first = list(events)
         keyboard.commit_text('7')
-        time.sleep(0.5)
+        for _ in range(40):                     # half a second is enough on a machine that is free
+            time.sleep(0.1)
+            if any(w.startswith('input') and '7' in w for w in said):
+                break
         result[name] = {'keyboard': first, 'said': list(said), 'touch': answer}
         if name == 'area':      # the same field again
             events.clear()
