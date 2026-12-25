@@ -137,7 +137,6 @@ GStreamer decodes; when the phone's decoder is switched on (`VIDEO.md`) `v4l2h26
 
 ## Not done
 - Camera as a source for a file upload (only files); printing; a password store or filling in passwords; real text selection with handles (a long press offers the word and the paragraph).
-- `kitelife/policy.py` does not know that the web apps `org.kiteos.Browser.app-...` belong to this browser: their background setting should follow it.
 - KiteOS's share sheet: asked for as `org.kiteos.Share1`, `ShareText(title, address)`; until the shell offers it, a sheet of our own.
 - A key of the owner's could sign lists that KiteOS itself collects. Not needed for safety as said above; it would hide from the lists' makers which phones ask.
 

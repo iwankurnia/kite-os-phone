@@ -345,13 +345,14 @@ def main():
         open(f'{DATA}/requests.log', 'w', encoding='utf-8').close()
         b = Browser(profile('tabs'))
         time.sleep(3)
-        load, size = {}, None
+        load, by_page, size = {}, {}, None      # from the command, and by the page's own clock
         for url in SITES[:count]:
             before, t0 = painted(host(url)), time.time()
             b.open(url)
             hit = wait_painted(host(url), before)
             load[host(url)] = round((hit['at'] - t0) * 1000) if hit else None
             size = hit and hit['path']
+            by_page[host(url)] = int(size.rsplit('t=', 1)[1]) if hit else None
             time.sleep(6)
             if count == 5:
                 shot(f'{ENGINE}-{host(url)}')
@@ -360,7 +361,7 @@ def main():
             b.discard([host(u) for u in SITES[:count][-3:]])
         now = measure(b.process.pid)
         ads = [r for r in requests() if r['host'] in pages.ADS + pages.TRACKERS]
-        result['tabs'][count] = {'now': now, 'load_ms': load, 'viewport': size, 'ad_requests': len(ads)}
+        result['tabs'][count] = {'now': now, 'load_ms': load, 'page_ms': by_page, 'viewport': size, 'ad_requests': len(ads)}
         print(ENGINE, count, json.dumps(result['tabs'][count]), flush=True)
         if count == 5:
             for line in detail(b.process.pid):
