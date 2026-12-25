@@ -200,6 +200,12 @@ What does not work yet and is known: sleep, the video codec, and calls until [MO
 for the sensors (turning the picture with the phone) is new and has never met the real ones. **Everything on the phone can be read by whoever has it in the hand**: it is not
 encrypted, also with a PIN. Do not sign in to anything that matters before that has changed.
 
+**Switching it off.** Take the cable out first, the computer's too, then switch off: the phone goes dark and stays dark. With a
+cable in it cannot really switch off, Samsung's own system neither: it starts again and shows how full the battery is, in large
+white figures, then a dark screen that is still "on" behind it. Press the power button twice to start KiteOS from there; pull the
+cable and it switches off after a few seconds, up to fifteen. *(Not seen on a phone yet. If KiteOS starts again by itself instead,
+S-Boot does not say what we expect: harmless, write it down, and pull the cable before you switch off.)*
+
 ## Going back
 
 **To Samsung's kernel only** (TWRP, step 6's backup): `bash flash.sh restore-boot ~/a8-backup-1`.

@@ -20,6 +20,8 @@ set to "a restart" since 0506: KiteOS again. It could not be switched off.
   when it is told to go off with the key down.
 - Clear only bit 8 of PS_HOLD_CONTROL, as Samsung does, not write the reset value
   of other Exynos chips over all of it.
+- Let a reset wait for blocks that do not answer for a limited time only, as
+  Samsung's kernel does (RESET_LPI_TIMEOUT). All of this hangs on a restart.
 - Say in the log what S-Boot left in RST_STAT, INFORM2 and INFORM3, and keep INFORM2
   readable (/sys/module/exynos7885_pmu/parameters/start_inform2): the start-up
   image looks at it before it believes that it should only show a battery.
@@ -28,7 +30,7 @@ set to "a restart" since 0506: KiteOS again. It could not be switched off.
 ---
 --- a/drivers/soc/samsung/exynos7885-pmu.c
 +++ b/drivers/soc/samsung/exynos7885-pmu.c
-@@ -28,6 +28,10 @@
+@@ -28,18 +28,29 @@
   * when it is told to power off on a charger: S-Boot then starts the kernel
   * in its charging mode (androidboot.mode=charger), and the initramfs shows
   * the charging screen instead of starting the system.
@@ -39,7 +41,9 @@ set to "a restart" since 0506: KiteOS again. It could not be switched off.
   */
  
  #include <linux/array_size.h>
-@@ -36,10 +40,16 @@
++#include <linux/bitfield.h>
+ #include <linux/bits.h>
+ #include <linux/cpu_pm.h>
  #include <linux/cpufreq.h>
  #include <linux/cpuhotplug.h>
  #include <linux/cpumask.h>
@@ -56,11 +60,16 @@ set to "a restart" since 0506: KiteOS again. It could not be switched off.
  #include <linux/psci.h>
  #include <linux/reboot.h>
  #include <linux/smp.h>
-@@ -68,10 +78,12 @@
+@@ -68,10 +79,17 @@
  /* cpd_residency in exynos7885.dtsi */
  #define EXYNOS7885_CPD_RESIDENCY_US		3000
  
 +#define EXYNOS7885_RST_STAT			0x404	/* s3c2410_wdt.c: EXYNOS5_RST_STAT_REG_OFFSET */
++/* how long a reset waits for blocks that do not answer; pmucal_lpm_init[] of
++ * pmucal_system_exynos7885.h, lines 59 and 60 */
++#define EXYNOS7885_RESET_LPI_TIMEOUT		0x420
++#define EXYNOS7885_RESET_LPI_TIMEOUT_EN		BIT(0)
++#define EXYNOS7885_RESET_LPI_TIMEOUT_TIME	GENMASK(31, 16)
  #define EXYNOS7885_INFORM2			0x808
  #define EXYNOS7885_SEC_POWER_OFF		0x0
  #define EXYNOS7885_SEC_POWER_RESET		0x12345678
@@ -69,7 +78,7 @@ set to "a restart" since 0506: KiteOS again. It could not be switched off.
  #define EXYNOS7885_SEC_REASON_UNKNOWN		0x12345670
  #define EXYNOS7885_SEC_REASON_DOWNLOAD		0x12345671
  #define EXYNOS7885_SEC_REASON_RECOVERY		0x12345674
-@@ -137,6 +149,10 @@
+@@ -137,6 +155,10 @@
  module_param(cpd, bool, 0644);
  MODULE_PARM_DESC(cpd, "Power the A73 and the small A53 cluster down when idle (default off)");
  
@@ -80,7 +89,7 @@ set to "a restart" since 0506: KiteOS again. It could not be switched off.
  static DEFINE_RAW_SPINLOCK(cpd_lock);
  static struct cpumask cpd_idle;		/* CPUs in C2; under cpd_lock */
  static bool cpd_armed[ARRAY_SIZE(exynos7885_cluster_cfg)];
-@@ -306,11 +322,96 @@
+@@ -306,11 +328,96 @@
  	.priority = INT_MIN,
  };
  
@@ -177,7 +186,7 @@ set to "a restart" since 0506: KiteOS again. It could not be switched off.
  	if (action != SYS_RESTART)
  		return NOTIFY_DONE;
  
-@@ -354,6 +455,19 @@
+@@ -354,6 +461,30 @@
  	cpufreq_register_notifier(&exynos7885_cpufreq_nb,
  				  CPUFREQ_TRANSITION_NOTIFIER);
  	register_reboot_notifier(&exynos7885_reboot_nb);
@@ -188,6 +197,17 @@ set to "a restart" since 0506: KiteOS again. It could not be switched off.
 +	    IS_ERR(register_sys_off_handler(SYS_OFF_MODE_POWER_OFF, SYS_OFF_PRIO_LOW,
 +					    exynos7885_off_last, NULL)))
 +		pr_warn("exynos7885-pmu: switching off with a charger in will not work\n");
++
++	/*
++	 * So that a restart gets through with a block that hangs, as after a panic
++	 * for that very reason. Samsung sets it at each start, with much that is
++	 * only wanted for deep sleep (exynos7885-suspend's pmu_init).
++	 */
++	val = pmu_raw_readl(EXYNOS7885_RESET_LPI_TIMEOUT);
++	val &= ~EXYNOS7885_RESET_LPI_TIMEOUT_TIME;
++	val |= FIELD_PREP(EXYNOS7885_RESET_LPI_TIMEOUT_TIME, 0x20) |
++	       EXYNOS7885_RESET_LPI_TIMEOUT_EN;
++	pmu_raw_writel(val, EXYNOS7885_RESET_LPI_TIMEOUT);
 +
 +	start_inform2 = pmu_raw_readl(EXYNOS7885_INFORM2);
 +	pr_info("exynos7885-pmu: from S-Boot: RST_STAT %#x, INFORM2 %#x, INFORM3 %#x, PS_HOLD_CONTROL %#x\n",

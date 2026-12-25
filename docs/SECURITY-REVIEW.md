@@ -94,6 +94,8 @@ Fourth round (0500 to 0506, the careful start, switching off):
 |---|---|---|---|
 | High | The shutdown at 115 C is raised by the temperature sensor and carried out by the power controller, if bit 31 of `PS_HOLD_CONTROL` lets it. Samsung sets that bit at each start; our kernel has it in a table that is off by default | the last protection against overheating announced as on and possibly without effect, unless S-Boot sets the bit | 0508 |
 | High | Switching off with a charger in did not work: a second's wait, a panic, KiteOS again after ten seconds | the phone could not be switched off while it charges. With 0506 S-Boot was even told that it was a restart | 0507 |
+| Medium | The port's 5 V for USB devices stayed on when the phone was switched off: the chip runs from the battery | a memory stick left in it empties the battery; a charger plugged in instead meets our 5 V | `s2mu004-typec.c` |
+| Medium | A reset waits for blocks that hang, without the time limit Samsung sets | a restart after a hang may hang, too | 0507 |
 | Medium | Started at 100 C or more, the hardware shutdown stayed off until the next restart | no last protection just when the phone comes back from an overheating | 0508 |
 | Medium | A start that fails for good was repeated for ever, and a fault screen stayed lit for ever | an empty battery overnight | `init` |
 | Low | The rescue mode ended every `dd` once an hour and at each press of a button | a copy of a partition cut off without a word | `init` |
@@ -107,6 +109,12 @@ no usable limit: nothing is changed and bit 31 is not touched. (2) With Samsung'
 degrees below the limit: S-Boot's settings come back, the shutdown stays off, bit 31 is not touched, and the log says so. If it was
 S-Boot's reading too that was high, it is tried again below 85 C. (3) Only when both are plausible is the shutdown armed, and then
 bit 31 set. Samsung sets the bit without any such look, before its sensor driver starts.
+
+Does anything but a charger count as one when the phone is switched off? No. Only the S2MU004 says "online" in this kernel, and not while it
+feeds the port itself (USB devices); a keyboard's or mouse's battery is of the type "battery" and is not asked; a hotspot has none. For a
+second after a USB device is pulled out the old answer may still stand: the phone then restarts, sees no charger, and starts KiteOS.
+
+The rest of Samsung's start-up table for the power controller, which we leave out, was looked through group by group: `POWER.md`, last part.
 
 Read again without a finding: the patches 0500, 0502, 0504 to 0506 and the sensors' drivers do what their text says, also when they fail half
 way (a second probe of the sound card, a camera that does not start again after sleep, a format changed in the middle). The names in
