@@ -85,7 +85,7 @@ Short paths: `set/` = `kite-mobile/.../phonesettings/pages/`, `desk/` = `kite-sh
 | Where | What it offers and promises | How it was tried | Where its effect was seen | Result |
 |---|---|---|---|---|
 | Battery | level, time left; Battery use, day's chart, each app | pictures `set-battery-use*`; read | UPower, `org.kiteos.Life1 Usage` | mended: hours in the 24-hour form for those who read 12 |
-| Battery | Battery saver, Balanced, Best performance | read kite-power, 62-kite-phone.conf, kitelife, look | `/run/kite/power`, TLP | mended: nothing said what Best performance does here (Wi-Fi and idle parts stay awake; the processor is no quicker) |
+| Battery | Battery saver, Balanced, Best performance | read kite-power, 62-kite-phone.conf, kitelife, look | `/run/kite/power`, TLP | mended: nothing said what Best performance does here (Wi-Fi and idle parts stay awake; the processor is no quicker), and Battery saver promised less blur where there is none |
 | Battery | Screen off on battery, plugged in; Lock the screen after | does: the screen goes off sooner; read | `idle.conf` | ok. Known: "after" counts from the last touch, also while somebody reads |
 | Battery | Show battery percentage | does | `shell.ini` | ok |
 | Battery | Stop charging at 80 % | shows only where the kernel has the limit; the A8's has none | | ok |

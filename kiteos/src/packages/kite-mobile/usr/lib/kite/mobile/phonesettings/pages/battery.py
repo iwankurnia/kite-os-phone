@@ -25,7 +25,7 @@ BUTTON = {"lock": "Lock and switch the screen off", "ask": "Ask me", "sleep": "S
 # What each mode does on a phone. kite-power's limits for the processor and the graphics are for Intel's and
 # AMD's chips and touch nothing here, so neither is promised; the screen's times follow the charger, not the mode.
 SAVES = ("Wi-Fi and idle parts of the phone sleep when not in use.",
-         "Blur behind sheets and shades is left out.",
+         "The blur behind the open apps is left out, and reading your files for the search pauses.",
          "Apps that wake now and then do so once an hour at most.")
 BALANCED = ("Idle parts save power as in Battery saver. Blur stays, and apps check for messages as often as you chose. The phone "
             "goes back to it by itself.")
