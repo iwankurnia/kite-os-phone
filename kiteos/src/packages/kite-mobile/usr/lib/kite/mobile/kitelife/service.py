@@ -31,6 +31,10 @@ HOST = "apphost"                # kiteshell's scope for the apps that share one 
 STALL = b"some 100000 2000000\0"        # memory: work stood still for 100 ms within 2 s (no rights needed for 2 s)
 END_GRACE_MS = 2000
 SAVE_EVERY, KEEP_EVERY = 1800, 60
+STALLED = 300                   # a download that is not finished and stands still: a tunnel, a lift
+AIR_AFTER, AIR_FOR = 3 * 3600, 2        # paused this long: goes on for a moment, to read what was said to all
+DEAF = 3                        # the sound server did not answer this often: then nothing plays
+ENDING_MS = 10000               # one that does not even die after this keeps no other from ending
 
 XML = """
 <node><interface name="org.kiteos.Life1">
@@ -38,6 +42,7 @@ XML = """
   <method name="GetApp"><arg type="s" name="app" direction="in"/><arg type="a{sv}" name="info" direction="out"/></method>
   <method name="SetPolicy"><arg type="s" name="app" direction="in"/><arg type="s" name="policy" direction="in"/></method>
   <method name="Thaw"><arg type="s" name="app" direction="in"/></method>
+  <method name="ThawSender"><arg type="s" name="bus_name" direction="in"/></method>
   <method name="Stop"><arg type="s" name="app" direction="in"/></method>
   <method name="Forget"><arg type="s" name="app" direction="in"/></method>
   <method name="CloseAll"/>
@@ -105,7 +110,8 @@ def variant(value):
 
 class App:
     """One systemd scope and what runs in it: mostly one app, but KiteOS's own
-    small apps share one, and so do a browser and its web apps."""
+    small apps share one, and so do a browser and its web apps. A program that
+    moved to a scope of its own has two (cgroups.same_app)."""
 
     def __init__(self, key, base, clock):
         self.cg = cgroups.Group(key, base)
@@ -120,20 +126,29 @@ class App:
         self.left_cpu = None            # (when, processor seconds used) as it went off the screen
         self.grace = 0.0
         self.paused = False
+        self.since = clock              # it was paused then
+        self.moved = clock              # when a transfer was last seen
         self.checking = False
         self.ending = False
+        self.kills = 0                  # Life.kills when it was paused
+        self.noted = False              # "closed to save memory" has been said
         self.reasons = {}               # why it runs in the background -> pids that end it, or []
         self.stuck = False              # could not be paused: not worth staying awake for
         self.unsaved = set()            # bus connections with unsaved work
         self.sample = None
         self.share = 0.0                # of a processor, in the seconds before it was paused
         self.scores = {}                # pid -> its own out-of-memory score
+        self.pids = set()               # the processes behind its windows
         self.turn = 0                   # goes up when a decision under way no longer counts
         self.timer = 0
         self.sources = []
         self.cpu = self.cg.cpu_seconds()
         self.booked_to = self.lead
         self.oom_kills = 0
+
+    def names(self):
+        """What it is called by its scopes: brave-browser, org.chromium.Chromium."""
+        return {n for n in map(cgroups.app_id, self.cg.keys) if n} | {self.name, self.lead}
 
 
 class Life:
@@ -144,14 +159,19 @@ class Life:
         self.base = base or cgroups.app_slice()
         self.clock = time.monotonic
         self.names = Names()
-        self.apps = {}                  # unit key -> App
+        self.apps = {}                  # unit key -> App (its first one)
+        self.kills = 0                  # processes the kernel has ended for want of memory, of all apps
+        self.hidden = None              # what the compositor was told cannot be seen
+        self.x_clipboard = 0            # the X11 program that has the clipboard
+        self.deaf = 0                   # the sound server has not answered so many times
+        self.lost = set()               # what the compositor no longer tells us
         self.closed = {}                # app id -> when it was ended to save memory
         self.policies, self.asked, self.settings = {}, set(), dict(SETTINGS)
         self.screen = True
         self.home = False               # Home covers the apps
         self.views = frozenset()        # the windows in sight, if the screen is on and Home is not over them
         self.chips = None               # what Task view was told; None: no kite-mobile-motion
-        self.watches, self.sources = [], []
+        self.watches, self.sources = {}, []
         self.monitor = None
         self.monitor_source = 0
         self.listen_due = 0
@@ -258,8 +278,10 @@ class Life:
         self.watch_compositor()
         self.watch_memory()
         self.watch_reader()
+        self.watch_clock()
         self.sleeper.start()
         self.set_touch()
+        self.holds_changed()            # those carried over from before a crash
         self.booked()
         log("running: %d app(s)" % len(self.apps))
 
@@ -282,7 +304,7 @@ class Life:
         for source in self.sources:
             GLib.source_remove(source)
         self.sources = []
-        for watch in self.watches:
+        for watch in self.watches.values():
             watch.close()
         self.close_monitor()
         if self.sound is not None:
@@ -295,12 +317,54 @@ class Life:
         except ImportError:
             return
         self.wf = wf
-        self.watches = [
-            wf.Watch(self.on_window, ["view-mapped", "view-unmapped", "view-focused", "view-minimized",
-                                      "view-set-output", "view-workspace-changed", "view-app-id-changed",
-                                      "view-geometry-changed", "wset-workspace-changed", "output-wset-changed"]),
-            wf.Watch(self.on_screen, method="kite-rest/watch"), wf.Watch(self.on_hang, method="kite-hang/watch"),
-            wf.Watch(self.on_motion, method="kite-mobile/watch")]
+        self.watches = {}
+        for what in (("view-mapped", "view-unmapped", "view-focused", "view-minimized", "view-set-output",
+                      "view-workspace-changed", "view-app-id-changed", "view-geometry-changed",
+                      "wset-workspace-changed", "output-wset-changed"),
+                     "kite-rest/watch", "kite-hang/watch", "kite-mobile/watch"):
+            self.listen_to(what)
+        self.look_again()
+
+    def listen_to(self, what):
+        """One connection for each kind of news. Who reads too slowly, on a phone
+        that is short of memory for one, is cut off by the compositor: without
+        news an app could be paused while somebody looks at it, so all go on
+        until it is heard again."""
+        def closed(wait=1000):
+            if self.stopped:
+                return
+            if what not in self.lost:
+                log("the compositor tells nothing any more (%s): asking again" % (what if isinstance(what, str) else "windows"))
+                self.lost.add(what)
+                self.pausing_changed()
+            GLib.timeout_add(wait, again)
+
+        def again():
+            if not self.stopped:
+                self.watches[what] = open_()
+                if self.watches[what].sock is None:
+                    closed(10000)
+                else:
+                    self.lost.discard(what)
+                    if not self.lost:
+                        self.hidden = None
+                        self.look_again()
+                        self.pausing_changed()
+            return False
+
+        def open_():
+            if isinstance(what, str):
+                callback = {"kite-rest/watch": self.on_screen, "kite-hang/watch": self.on_hang,
+                            "kite-mobile/watch": self.on_motion}[what]
+                return self.wf.Watch(callback, method=what, on_close=closed)
+            return self.wf.Watch(self.on_window, list(what), on_close=closed)
+        self.watches[what] = open_()
+        if self.watches[what].sock is None:
+            closed()
+
+    def look_again(self):
+        """How things stand, not only what changes."""
+        wf = self.wf
         try:
             self.on_motion(dict(wf.call("kite-mobile/state", timeout=0.5), event="mobile", what="state"))
         except (wf.Error, TypeError, ValueError):
@@ -317,7 +381,7 @@ class Life:
             self.reader.connect("changed::screen-reader-enabled", lambda *_a: self.pausing_changed())
 
     def pausing(self):
-        return self.settings["pause"] and not (self.reader and self.reader.get_boolean("screen-reader-enabled"))
+        return self.settings["pause"] and not self.lost and not (self.reader and self.reader.get_boolean("screen-reader-enabled"))
 
     def pausing_changed(self):
         for app in list(self.apps.values()):
@@ -329,20 +393,57 @@ class Life:
     def look_at_units(self):
         """Scopes came or went."""
         keys = set(cgroups.units(self.base))
-        for key in sorted(keys - set(self.apps)):
+        for key in sorted(keys - self.known()):
             if not (key.rsplit("/", 1)[-1].startswith("app-") and key.endswith(".scope")):
                 continue                # services: only once one of them shows a window
-            app = self.add(key)
+            app = self.enter(key)
             # The same app started again: many hand over to the one that runs
             # and wait for its answer (every Chromium does, on a socket of its own).
+            mine = set(map(policy.owner, app.names()))
             for other in list(self.apps.values()):
-                if other is not app and policy.owner(other.name) == policy.owner(app.name) and other.paused:
+                if other is not app and other.paused and mine & set(map(policy.owner, other.names() | set(self.members(other)))):
                     self.thaw(other)
-        for key in [k for k in self.apps if k not in keys]:
-            self.gone(self.apps[key])
+        for app in list(self.apps.values()):
+            left = [k for k in app.cg.keys if k in keys]
+            if not left:
+                self.gone(app)
+            elif len(left) < len(app.cg.keys):
+                for key in set(app.cg.keys) - set(left):
+                    self.watcher and self.watcher.forget(key)
+                app.cg.keys = left
         if self.watcher:
             for folder in {os.path.dirname(k) for k in keys if "/" in k}:
                 self.watcher.watch_folder(os.path.join(self.base, folder))
+
+    def known(self):
+        return {k for a in self.apps.values() for k in a.cg.keys}
+
+    def app_of(self, key):
+        return self.apps.get(key) or next((a for a in self.apps.values() if key in a.cg.keys), None)
+
+    @staticmethod
+    def may_rest(key):
+        """An app's unit: a scope, or a service that is one. Not a part of the
+        desktop that shows a window now and then: the portal with its file
+        chooser serves every other app, and tells them of light and dark."""
+        unit = key.rsplit("/", 1)[-1]
+        return unit.endswith(".scope") or unit.startswith(("app-", "dbus-")) and "portal" not in unit
+
+    def enter(self, key):
+        """A unit that is new here: an app, or another part of one."""
+        known = self.known()
+        mate = cgroups.same_app(key, known) or next((k for k in known if cgroups.same_app(k, [key])), None)
+        app = self.app_of(mate) if mate else None
+        if app is None:
+            return self.add(key)
+        debug("%s belongs to %s" % (key, app.key))
+        app.cg.keys.append(key)
+        if self.watcher:
+            self.watcher.follow(key)
+        if app.paused:
+            self.thaw(app)
+        self.changed(app.lead)
+        return app
 
     def add(self, key):
         app = self.apps[key] = App(key, self.base, self.clock())
@@ -356,6 +457,10 @@ class Life:
         return app
 
     def gone(self, app):
+        kills = cgroups.Group("", self.base).oom_kills()
+        if app.paused and not app.ending and not app.noted and kills > max(self.kills, app.kills):
+            self.note_ended(app)        # nothing else ends one that is paused; its own count went with it
+        self.kills = kills
         self.drop_timers(app)
         app.turn += 1
         self.apps.pop(app.key, None)
@@ -363,7 +468,8 @@ class Life:
         if self.short:
             self.make_room()
         if self.watcher:
-            self.watcher.forget(app.key)
+            for key in app.cg.keys:
+                self.watcher.forget(key)
         self.changed(*self.members(app))
         self.sleeper.look()
 
@@ -381,11 +487,12 @@ class Life:
 
     def on_cgroup(self, key):
         """The kernel: a group stopped, was let go, or is empty."""
-        app = self.apps.get(key)
-        if app is None:
-            return
+        app = self.app_of(key)
+        if app is None or not app.cg.there():
+            return                      # it has just gone: look_at_units() is next
         events = app.cg.events()
         if app.paused and not app.cg.asked_to_freeze():
+            app.cg.thaw()               # the rest of it, too
             self.let_go(app, "from outside")
         if events.get("populated") is False and app.cg.oom_kills() > app.oom_kills:
             self.note_ended(app)
@@ -408,9 +515,10 @@ class Life:
         key = cgroups.key_of_pid(pid, self.base) if isinstance(pid, int) and pid > 1 else None
         if key is None or key == cgroups.key_of_pid(os.getpid(), self.base):
             return None
-        if key not in self.apps and new and os.path.isdir(os.path.join(self.base, key)):
-            return self.add(key)
-        return self.apps.get(key)
+        app = self.app_of(key)
+        if app is None and new and self.may_rest(key) and os.path.isdir(os.path.join(self.base, key)):
+            return self.enter(key)
+        return app
 
     def look_at_windows(self):
         self.view_timer = 0
@@ -427,17 +535,19 @@ class Life:
     def set_windows(self, views, outputs):
         rows = windows.order(views)
         seen = windows.shown(rows, outputs)
-        found, titles = {}, {}
+        found, titles, pids = {}, {}, {}
         for view in rows:
             app = self.app_of_pid(view.get("pid"))
             if app is not None:
                 name = self.names.find(view.get("app-id")) or app.lead
                 found.setdefault(app.key, {})[view["id"]] = name
                 titles.setdefault(app.key, {})[view["id"]] = (view.get("app-id") or "", view.get("title") or "")
+                pids.setdefault(app.key, set()).add(view["pid"])
         self.views, fresh = seen, []
         for app in list(self.apps.values()):
             before = app.windows
             app.windows, app.titles = found.get(app.key, {}), titles.get(app.key, {})
+            app.pids = pids.get(app.key, set())
             if app.windows and not app.had_window:
                 app.had_window, app.left = True, self.clock()
                 fresh.append(app)
@@ -473,6 +583,7 @@ class Life:
                 self.changed(*self.members(app))
         finally:
             self.moving = False
+        self.tell_hidden()
         if moved:
             self.booked()
             self.rescore()
@@ -480,9 +591,33 @@ class Life:
                 self.make_room()                # before it is short: an app has just been opened
                 GLib.timeout_add(1000, self.look_for_locks)
 
+    def tell_hidden(self):
+        """Who keeps the screen on without being seen does not count: neither in
+        the compositor nor in kite-powerd."""
+        hidden = sorted({p for a in self.apps.values() if not a.shown for p in a.pids})
+        if hidden == self.hidden or "kite-rest/watch" not in self.watches or self.lost:
+            return
+        self.hidden = hidden
+        try:
+            self.wf.call("kite-rest/hidden", {"pids": hidden}, timeout=0.5)
+        except self.wf.Error as e:
+            log("kite-rest/hidden: %s" % e)
+        if self.daemon is not None:
+            self.daemon.feed_holds()
+
+    def keeps_screen_on(self, hold):
+        """Does this KeepScreenOn count: is its app in sight (or is it no app)?"""
+        app = self.hold_app(hold)
+        return app is None or app.shown or not app.windows
+
     def on_screen(self, event):
-        if isinstance(event, dict) and event.get("event") == "kite-rest/screen":
+        kind = event.get("event") if isinstance(event, dict) else None
+        if kind == "kite-rest/screen":
             self.set_screen(bool(event.get("on")))
+        elif kind == "kite-rest/clipboard" and event.get("pid") != self.x_clipboard:
+            before, self.x_clipboard = self.app_of_pid(self.x_clipboard, new=False), event.get("pid") or 0
+            if before is not None:
+                self.review(before)
 
     def set_screen(self, on):
         if on == self.screen:
@@ -490,9 +625,9 @@ class Life:
         self.screen = on
         level = device.battery()[0]
         if on:
-            self.ledger.screen_on(time.time(), level)
+            self.ledger.screen_on(time.time(), level, device.boot_clock())
         else:
-            self.ledger.screen_off(time.time(), level)
+            self.ledger.screen_off(time.time(), level, device.boot_clock())
         self.set_touch()
         self.set_shown()
         if not on:                              # decided by the time the phone wants to sleep
@@ -528,7 +663,7 @@ class Life:
         chips = {}
         for app in self.apps.values():
             word = ("" if app.shown else "Paused" if app.paused else "Playing" if "sound" in app.reasons
-                    else "Running" if app.reasons else "")
+                    else "Running" if set(app.reasons) - {"clipboard"} else "")
             if word:
                 chips.update({said: word for said, _title in app.titles.values()})
         if self.chips is not None and chips != self.chips:
@@ -553,7 +688,7 @@ class Life:
         if app is not None and app.paused:
             log("%s was used while paused: let go" % app.name)
             self.thaw(app)
-        elif event["state"] == "hung" and any(a.paused for a in self.apps.values()):
+        elif event.get("state") == "hung" and any(a.paused for a in self.apps.values()):
             log("%s does not answer: every paused app goes on for a while" % view.get("app-id"))
             for other in list(self.apps.values()):
                 self.thaw(other)
@@ -618,10 +753,18 @@ class Life:
         turn, now = app.turn, self.clock()
         pids = app.cg.pids()
         found, servers = activity.look(pids)
+        for shell in cgroups.terminal_scopes(set(pids), self.base):
+            for why, those in activity.look(shell.pids())[0].items():
+                found.setdefault(why, []).extend(those)
         reading = (now, activity.moved(pids))
-        if app.sample and now - app.sample[0] >= 1 and "command" not in found \
-                and activity.transferring(app.sample[1], reading[1], now - app.sample[0]):
-            found["transfer"] = []
+        if app.sample and now - app.sample[0] >= 1 and "command" not in found:
+            unfinished = activity.unfinished(pids)
+            if activity.transferring(app.sample[1], reading[1], now - app.sample[0], slowly=unfinished):
+                found["transfer"], app.moved = [], now
+            elif unfinished and "transfer" in app.reasons and now - app.moved < STALLED:
+                found["transfer"] = []
+        if self.x_clipboard and self.app_of_pid(self.x_clipboard, new=False) is app:
+            found["clipboard"] = []
         app.sample = reading
         for hold in self.holds():
             if self.hold_app(hold) is app:
@@ -704,7 +847,10 @@ class Life:
                 _ok, out, _err = process.communicate_utf8_finish(result)
             except GLib.Error:
                 out = None
-            if not process.get_if_exited():
+            self.deaf = 0 if process.get_if_exited() else self.deaf + 1
+            if self.deaf >= DEAF:       # it hangs: nothing plays, and nobody waits for it for ever
+                answer([])
+            elif self.deaf:
                 answer(None)
             else:
                 answer(activity.streams(out or "") if process.get_exit_status() == 0 else [])
@@ -763,8 +909,10 @@ class Life:
 
     # ------------------------------------------------- who asked to go on --
     def holds(self):
+        """Who wants to go on unseen. Not who only keeps the screen on
+        (KeepScreenOn): with the screen off or the app away that is over."""
         registry = getattr(self.daemon, "registry", None)
-        return [h for h in registry.holds.values() if h.kind != "wake"] if registry else []
+        return [h for h in registry.holds.values() if h.kind not in ("wake", "screen")] if registry else []
 
     def hold_app(self, hold):
         app = self.app_of_pid(self.pids_on_bus.get(hold.sender), new=False)
@@ -774,27 +922,50 @@ class Life:
 
     def holds_changed(self):
         """kite-powerd's list of holds changed."""
-        for hold in self.holds():
-            if hold.sender and hold.sender not in self.pids_on_bus:
-                self.ask_pid(hold.sender, self.holds_changed)
+        registry = getattr(self.daemon, "registry", None)
+        senders = {h.sender for h in registry.holds.values() if h.sender} if registry else set()
+
+        def known():
+            if self.stopped:
                 return
-        for app in list(self.apps.values()):
-            if any(r.startswith("hold:") for r in app.reasons) or any(self.hold_app(h) is app for h in self.holds()):
-                if app.paused:
-                    self.thaw(app, 0)
-                self.review(app)
-        self.sleeper.look()
+            for app in list(self.apps.values()):
+                if any(r.startswith("hold:") for r in app.reasons) or any(self.hold_app(h) is app for h in self.holds()):
+                    if app.paused:
+                        self.thaw(app, 0)
+                    self.review(app)
+            if self.daemon is not None:
+                self.daemon.feed_holds()
+            self.sleeper.look()
+        self.with_pids(senders, known)
 
     def ask_pid(self, name, then):
+        """Whose connection NAME is; 0 when it has gone. Without an answer it is
+        asked again the next time."""
         def answered(bus, result):
             try:
                 self.pids_on_bus[name] = bus.call_finish(result).unpack()[0]
-            except GLib.Error:
-                self.pids_on_bus[name] = 0
+            except GLib.Error as e:
+                self.pids_on_bus.pop(name, None)
+                if (Gio.DBusError.get_remote_error(e) or "").endswith("NameHasNoOwner"):
+                    self.pids_on_bus[name] = 0
             then()
         self.bus.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
                       "GetConnectionUnixProcessID", GLib.Variant("(s)", (name,)), GLib.VariantType.new("(u)"),
                       Gio.DBusCallFlags.NONE, 3000, None, answered)
+
+    def with_pids(self, names, then):
+        """then() once it is known whose connections NAMES are."""
+        missing = [n for n in names if not self.pids_on_bus.get(n)]
+        left = [len(missing)]
+        if not missing:
+            then()
+
+        def one():
+            left[0] -= 1
+            if left[0] == 0:
+                then()
+        for name in missing:
+            self.ask_pid(name, one)
 
     def move_servers(self, pids):
         """A server that an app left behind for others gets a scope of its own."""
@@ -822,7 +993,8 @@ class Life:
             now = self.clock()
             if app.left_cpu is not None and now > app.left_cpu[0]:
                 app.share = max(0.0, app.cg.cpu_seconds() - app.left_cpu[1]) / (now - app.left_cpu[0])
-            app.paused, app.stuck = True, False
+            app.paused, app.stuck, app.since = True, False, now
+            app.kills = cgroups.Group("", self.base).oom_kills()
             app.sample = None
             if not app.cg.freeze():
                 app.paused, app.stuck = False, True
@@ -838,8 +1010,7 @@ class Life:
     def thaw(self, app, grace=policy.GRACE):
         """Let APP go on at once; it is not paused again for GRACE seconds."""
         app.grace = max(app.grace, self.clock() + grace)
-        if app.cg.asked_to_freeze():
-            app.cg.thaw()
+        app.cg.thaw()
         if app.paused:
             self.let_go(app)
 
@@ -857,6 +1028,16 @@ class Life:
         self.review(app)
         if self.monitor is not None and not self.listen_due and not self.stopped:
             self.listen_due = GLib.timeout_add(1000, self.listen_to_fewer)
+
+    def air(self):
+        """The screen has just come on: apps that have been paused for hours go on
+        for a moment, one after the other. What was said to everybody on the bus
+        (a new network, the volume) lies in the bus's memory until they read it."""
+        app = next((a for a in self.apps.values() if a.paused and self.clock() - a.since > AIR_AFTER), None)
+        if app is not None and self.screen and not self.stopped:
+            self.thaw(app, AIR_FOR)
+            GLib.timeout_add_seconds(AIR_FOR + 1, self.air)
+        return False
 
     def listen_to_fewer(self):
         """An open app is called often: do not wake up for it."""
@@ -881,18 +1062,7 @@ class Life:
                 return
             for old in [n for n in self.pids_on_bus if n not in names]:
                 del self.pids_on_bus[old]
-            missing = [n for n in names if n not in self.pids_on_bus]
-            if not missing:
-                finish()
-                return
-            left = [len(missing)]
-
-            def one():
-                left[0] -= 1
-                if left[0] == 0:
-                    finish()
-            for name in missing:
-                self.ask_pid(name, one)
+            self.with_pids(names, finish)
         self.bus.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames", None,
                       GLib.VariantType.new("(as)"), Gio.DBusCallFlags.NONE, 3000, None, listed)
 
@@ -947,6 +1117,23 @@ class Life:
         if app is not None and not app.shown:
             self.thaw(app)
 
+    # ------------------------------------------------------------ clock --
+    def watch_clock(self):
+        """The clock was set (by the network after a start with an empty battery,
+        by hand): everything planned by it is planned again."""
+        fd = device.clock_changes()
+        if fd is not None:
+            self.add_source(fd, GLib.IOCondition.IN, self.clock_changed)
+
+    def clock_changed(self, fd, _condition):
+        if device.clock_was_set(fd):
+            debug("the clock was set")
+            scheduler = getattr(self.daemon, "scheduler", None)
+            if scheduler is not None:
+                scheduler.check()
+            self.sleeper.clock_changed()
+        return True
+
     # ----------------------------------------------------------- memory --
     def watch_memory(self):
         """The kernel says when work stands still for want of memory; between
@@ -975,7 +1162,7 @@ class Life:
         need = policy.shortage(mem.get("MemTotal", 0), mem.get("MemAvailable", 0), mem.get("SwapTotal", 0),
                                mem.get("SwapFree", 0))
         self.short = need is not None           # then asked again as soon as this one has gone
-        if need is None or any(a.ending for a in self.apps.values()):
+        if need is None or any(a.ending is True for a in self.apps.values()):
             return
         order = self.resting()
         if order:
@@ -985,6 +1172,7 @@ class Life:
             self.end(app, at_once=need == "very low")
 
     def note_ended(self, app):
+        app.noted = True
         for view, (said, title) in sorted(app.titles.items()):
             self.ask_motion("keep", app_id=said, title=title, words="Closed to save memory",
                             image=self.names.icon(app.windows.get(view, "")))
@@ -996,6 +1184,13 @@ class Life:
         """End an app: asked first, so that a browser keeps its tabs, then made to."""
         app.ending = True
         app.turn += 1
+
+        def slow():
+            app.ending = "slow"         # in the middle of a read that does not come back
+            if app.key in self.apps and self.short:
+                self.make_room()
+            return False
+        GLib.timeout_add(ENDING_MS, slow)
         if at_once:
             app.cg.kill()
             return
@@ -1088,11 +1283,11 @@ class Life:
         out = []
         for app in self.apps.values():
             if not app.shown and not app.paused:
-                out += [(app.lead, r.split(":")[0], self.words(r)) for r in list(app.reasons)[:1]]
+                out += [(app.lead, r.split(":")[0], self.words(r)) for r in app.reasons if r != "clipboard"][:1]
         return sorted(out)
 
     def info(self, name):
-        app = next((a for a in self.apps.values() if name in self.members(a) or name in (a.name, a.lead)), None)
+        app = next((a for a in self.apps.values() if name in self.members(a) or name in a.names()), None)
         setting = self.policies.get(policy.owner(name))
         out = {"id": name, "policy": setting or policy.PAUSED, "chosen": setting is not None,
                "shared-with": policy.browser_of(name) or "", "state": "closed", "reasons": [], "memory": 0}
@@ -1141,7 +1336,7 @@ class Life:
 
     def find(self, name):
         return [a for a in self.apps.values() if policy.owner(name) in [policy.owner(m) for m in self.members(a)]
-                or name in (a.name, a.lead)]
+                or name in a.names()]
 
     def do_ListApps(self, _sender, _call):
         names = {m for a in self.apps.values() for m in self.members(a) if m != HOST} | set(self.closed)
@@ -1171,6 +1366,12 @@ class Life:
     def do_Thaw(self, _sender, _call, name):
         for app in self.find(name):
             self.thaw(app)
+
+    def do_ThawSender(self, _sender, _call, name):
+        """The button of its notification was pressed: that is said to everybody,
+        not to it, so nothing else would let it go on."""
+        if name.startswith(":"):
+            self.with_pids([name], lambda: self.thaw_pid(self.pids_on_bus.get(name, 0)))
 
     def do_Stop(self, _sender, _call, name):
         for app in self.find(name):

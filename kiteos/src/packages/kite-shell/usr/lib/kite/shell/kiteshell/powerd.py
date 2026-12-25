@@ -333,6 +333,7 @@ class Daemon:
                 log("apps are not let go: %r" % again)
         if self.life is not None:
             self.feed(self.machine.set_plan(self.plan(), self.clock()))
+            self.feed_holds()
 
     @staticmethod
     def screen_default():
@@ -929,8 +930,14 @@ class Daemon:
         self.system.call_with_unix_fd_list(LOGIND[0], LOGIND[1], LOGIND[2], "Inhibit", GLib.Variant("(ssss)", spec),
                                            GLib.VariantType.new("(h)"), Gio.DBusCallFlags.NONE, -1, None, None, taken)
 
+    def feed_holds(self):
+        """On a phone an app keeps the screen on while it can be seen."""
+        screen = self.registry.screen_on() if self.life is None else any(
+            h.kind == "screen" and self.life.keeps_screen_on(h) for h in self.registry.holds.values())
+        self.feed(self.machine.set_holds(screen, self.registry.stay_awake(), self.clock()))
+
     def holds_changed(self):
-        self.feed(self.machine.set_holds(self.registry.screen_on(), self.registry.stay_awake(), self.clock()))
+        self.feed_holds()
         self.changed("Holders")
         self.save_holds()
         if self.life is not None:

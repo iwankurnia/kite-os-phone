@@ -61,15 +61,77 @@ class Tree(unittest.TestCase):
         g = self.unit(FILES, **{"cgroup.procs": "3\n4\n", "cpu.stat": "usage_usec 2500000\nuser_usec 1\n",
                                 "memory.stat": "anon 100\nfile 5000\nkernel 7\nshmem 3\n", "memory.swap.current": "40\n",
                                 "memory.events": "low 0\noom 2\noom_kill 1\n"})
-        put(os.path.join(g.path, "inner/cgroup.procs"), "5\n")
+        put(os.path.join(g.paths[0], "inner/cgroup.procs"), "5\n")
         self.assertEqual((sorted(g.pids()), g.cpu_seconds(), g.memory(), g.oom_kills()), ([3, 4, 5], 2.5, 150, 1))
 
+    def process(self, pid, name, above=1, **files):
+        put("%s/proc/%d/status" % (self.root, pid), "Name:\t%s\nPPid:\t%d\nUid:\t%d\t%d\t0\t0\n" % (
+            name, above, files.get("uid", 1000), files.get("uid", 1000)))
+        put("%s/proc/%d/stat" % (self.root, pid), "%d (%s) S %d %d %d %d -1" % (
+            pid, name, above, pid, files.get("session", pid), files.get("tty", 0)))
+
+    def test_one_app_in_two_scopes(self):
+        """What Brave (a shell script starts it) and every Electron app do."""
+        brave, chromium = "app-kite-brave\\x2dbrowser-3788.scope", "app-org.chromium.Chromium-3797.scope"
+        self.process(3788, "brave-browser-s", 1)
+        self.process(3797, "brave", 3788)
+        self.assertIsNone(cgroups.same_app(chromium, [brave]))              # not a shell: some other program's child
+        self.process(3788, "bash", 1)
+        self.assertEqual(cgroups.same_app(chromium, [FILES, brave]), brave)
+        self.assertIsNone(cgroups.same_app(brave, [chromium]))
+        self.assertEqual(cgroups.same_app("app-com.x.Y-309.scope", [FILES, "app-kite-com.x.Y-309.scope"]), "app-kite-com.x.Y-309.scope")
+        self.assertIsNone(cgroups.same_app("dconf.service", [FILES]))
+
+    def test_a_group_of_two(self):
+        a, b = self.unit(FILES, **{"cgroup.procs": "3\n", "cpu.stat": "usage_usec 2000000\n"}), self.unit(
+            "app-x-13.scope", **{"cgroup.procs": "4\n", "cpu.stat": "usage_usec 1000000\n"})
+        both = cgroups.Group(FILES, self.base)
+        both.keys.append("app-x-13.scope")
+        self.assertTrue(both.freeze())
+        self.assertEqual((a.asked_to_freeze(), b.asked_to_freeze(), both.asked_to_freeze()), (True, True, True))
+        b.thaw()                                                            # as the compositor does, for the window's process
+        self.assertFalse(both.asked_to_freeze())
+        both.thaw()
+        self.assertFalse(a.asked_to_freeze())
+        self.assertEqual((sorted(both.pids()), both.cpu_seconds()), ([3, 4], 3.0))
+        shutil.rmtree(b.paths[0])
+        self.assertTrue(both.freeze() and both.asked_to_freeze())
+
+    def test_what_runs_in_a_terminal(self):
+        """VTE gives each shell a scope of its own."""
+        self.unit("vte-spawn-a.scope", **{"cgroup.procs": "50\n51\n"})
+        self.unit("vte-spawn-b.scope", **{"cgroup.procs": "60\n"})
+        self.process(50, "bash", 12, session=50, tty=1)
+        self.process(51, "sleep", 50, session=50, tty=1)
+        self.process(60, "bash", 13, session=60, tty=2)
+        found = cgroups.terminal_scopes({12}, self.base)
+        self.assertEqual([g.keys for g in found], [["vte-spawn-a.scope"]])
+        self.assertEqual(activity.look(found[0].pids(), 1000), ({"command": [51]}, []))
+
+    def test_a_root_shell_left_open_is_no_installation(self):
+        self.process(70, "sudo", 50, session=50, tty=1, uid=0)
+        self.process(71, "apt", 70, session=71, tty=3, uid=0)
+        self.process(72, "dpkg", 1, uid=0)
+        self.assertEqual(activity.look([70], 1000)[0], {"command": [70]})
+        self.assertEqual(activity.look([71], 1000)[0], {"system": [71]})
+        self.assertEqual(activity.look([72], 1000)[0], {"system": [72]})
+
+    def test_a_slow_download(self):
+        folder = self.root + "/proc/80/fd"
+        os.makedirs(folder)
+        os.symlink("/home/x/Downloads/big.iso.crdownload", folder + "/5")
+        self.assertTrue(activity.unfinished([79, 80]))
+        self.assertFalse(activity.unfinished([79]))
+        self.assertFalse(activity.transferring((0, 0), (0, 9000), 3))
+        self.assertTrue(activity.transferring((0, 0), (0, 9000), 3, slowly=True))
+        self.assertFalse(activity.transferring((0, 0), (0, 900), 3, slowly=True))
+
     def test_thaw_all_by_python_and_by_shell(self):
-        units = [FILES, "app-a.slice/app-a-1.scope", "x.service"]
+        units = [FILES, "app-a.slice/app-a-1.scope", "x.service", "a.slice/a-b.slice/a-b-1.scope"]
         for how in ("python", "shell"):
             groups = [self.unit(u, **{"cgroup.freeze": "1\n"}) for u in units]
             if how == "python":
-                self.assertEqual(cgroups.thaw_all(self.base), 3)
+                self.assertEqual(cgroups.thaw_all(self.base), 4)
             else:
                 subprocess.run(["sh", MOBILE + "/usr/bin/kite-life", "thaw-all"], check=True,
                                env={"PATH": os.environ["PATH"], "KITE_CGROUP": self.root + "/cg", "KITE_LIFE_UID": "1000"})
@@ -81,6 +143,10 @@ class Tree(unittest.TestCase):
         subprocess.run(["sh", MOBILE + "/usr/bin/kite-life", "wake", "kite-files"], check=True,
                        env={"PATH": os.environ["PATH"], "KITE_CGROUP": self.root + "/cg", "KITE_LIFE_UID": "1000"})
         self.assertEqual((files.asked_to_freeze(), other.asked_to_freeze()), (False, True))
+        brave = self.unit("app-org.chromium.Chromium-3797.scope", **{"cgroup.freeze": "1\n"})
+        subprocess.run(["sh", MOBILE + "/usr/bin/kite-life", "wake", "brave-browser"], check=True,
+                       env={"PATH": os.environ["PATH"], "KITE_CGROUP": self.root + "/cg", "KITE_LIFE_UID": "1000"})
+        self.assertEqual((brave.asked_to_freeze(), other.asked_to_freeze()), (False, True))
 
     def test_watcher(self):
         os.makedirs(self.base)
@@ -91,7 +157,7 @@ class Tree(unittest.TestCase):
         w.ready()
         self.assertEqual((units, events), ([1], []))
         w.follow(FILES)
-        put(g.path + "/cgroup.events", "populated 0\nfrozen 0\n")
+        put(g.paths[0] + "/cgroup.events", "populated 0\nfrozen 0\n")
         w.ready()
         self.assertEqual(events, [FILES])
         w.ready()

@@ -100,10 +100,13 @@ def methods():
 
 
 class Watch:
-    """Events from the compositor, delivered in the GLib main loop."""
+    """Events from the compositor, delivered in the GLib main loop. ON_CLOSE() is
+    called when no more come: the compositor has gone, or it cut off a reader
+    that was too slow (it never waits for one)."""
 
-    def __init__(self, callback, events=None, method="window-rules/events/watch"):
+    def __init__(self, callback, events=None, method="window-rules/events/watch", on_close=None):
         self.callback = callback
+        self.on_close = on_close
         self.sock = None
         self.source = None
         path = socket_path()
@@ -123,15 +126,17 @@ class Watch:
 
     def _ready(self, _fd, condition):
         from gi.repository import GLib
-        if condition & (GLib.IO_HUP | GLib.IO_ERR):
+        event = None
+        if not condition & (GLib.IO_HUP | GLib.IO_ERR):
+            try:
+                event = _receive(self.sock)
+            except (OSError, ValueError):
+                pass
+        if event is None:
             self.source = None
             self.close()
-            return False
-        try:
-            event = _receive(self.sock)
-        except (OSError, ValueError):
-            self.source = None
-            self.close()
+            if self.on_close is not None:
+                self.on_close()
             return False
         try:
             self.callback(event)
