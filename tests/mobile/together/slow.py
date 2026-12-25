@@ -70,6 +70,26 @@ class Slow:
         self.tap(48, 540, who, ms)
         return self.until(lambda st: st["base"] == "app", 5)
 
+    def long_press(self):
+        """A finger that does rest opens the menu, not the app."""
+        from PIL import Image, ImageChops, ImageStat
+        path = os.path.join(self.s.dir, "rest.png")
+
+        def look():
+            self.s.picture(path)
+            with Image.open(path) as picture:
+                return picture.convert("RGB").resize((90, 185))
+        before = look()
+        self.s.touch(48, 540)
+        time.sleep(.9)
+        self.s.lift()
+        time.sleep(.6)
+        changed = sum(ImageStat.Stat(ImageChops.difference(before, look())).mean) / 3
+        good = self.run.state()["base"] == "home" and changed > 8
+        self.run.action("close-popups")
+        time.sleep(.4)
+        return 0 if good else None
+
     def swipe(self):
         self.s.tap(48, 540)
         if self.until(lambda st: st["base"] == "app" and any(t["view"] for t in st["tasks"]), 10) is None:
@@ -88,7 +108,7 @@ def main():
     cases += [("the search, the %s stopped for %d ms" % (who, ms), slow.search, {"who": who, "ms": ms}) for who in ("shell",) for ms in STOPS]
     cases += [("an app", slow.open, {})]
     cases += [("an app, the %s stopped for %d ms" % (who, ms), slow.open, {"who": who, "ms": ms}) for who in ("shell", "compositor") for ms in STOPS]
-    cases += [("Home", slow.swipe, {})]
+    cases += [("a finger that rests", slow.long_press, {}), ("Home", slow.swipe, {})]
     shot = 0
     try:
         for name, work, how in cases:
