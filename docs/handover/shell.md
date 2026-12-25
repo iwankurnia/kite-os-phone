@@ -89,7 +89,7 @@ fresh plug-ins (26 December). Lit within 10 ms of the press. The other way round
 - Double tap to wake: left out, the reason is in `MOBILE-SHELL.md`, "Not there". Nobody writes the weather and event lines on Home yet.
 - `indexer`, `backup` and the battery percentage's switch (Settings, on `wip/audit-system`) have not been seen together on a screen.
 - `plymouth-start.service` failed in one Image run (51788932069), cause not known; the report has the journal of every failed unit now.
-- At the sign-in the processor stays awake while the page is dark (black is off on this display); only the button or an alarm's end changes that. Whether the phone should sleep there by itself is the background track's.
+- The sleep at the sign-in: done on `wip/signin-sleep` ([signin-sleep.md](signin-sleep.md)); the button only darkens the page there.
 - **Only the phone can tell:** whether the button, the torch, vibration and the volume keys arrive at all; whether a wake from real sleep lights the screen as quickly; whether black costs as little as said; how
   long "Welcome" stands; whether anything is busy for half a second in daily use (`touch /run/kite/touch-log` as root, then `kite-wf call kite-mobile/touches` says how late each touch was heard); 60 pictures a
   second; a SIM card's words; an alarm after a night of sleep.

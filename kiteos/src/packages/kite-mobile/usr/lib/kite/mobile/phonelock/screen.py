@@ -302,7 +302,7 @@ class Card(Gtk.Box):
     def _tick_wait(self):
         """Once a second, only while a wait can be seen."""
         self._wait = 0
-        if self.get_mapped():
+        if self.get_mapped() and not self.screen.is_dark():
             self.show_wait()
         return False
 
@@ -435,7 +435,7 @@ class Screen(Gtk.Overlay):
         self._calls()
         if self.login:
             from . import dark
-            self.dark = dark.Dark(self, lambda: self.stage == "other" or self.calls is not None and self.calls.get_visible())
+            self.dark = dark.Dark(self, self._must_be_seen, lambda: self.stage == "other" or self.card.busy, self._lit)
         self.tick()
         self.show_stage(self.stage, animate=False)
 
@@ -809,6 +809,8 @@ class Screen(Gtk.Overlay):
         return clock.time_text(time.mktime(time.localtime()[:3] + (hour, minute, 0, 0, 0, -1)), self.twelve_hour)
 
     def tick(self, now=None):
+        if self.is_dark():
+            return
         text = clock.time_text(now, self.twelve_hour)
         self.time.set_text(text)
         self.small.set_text(text)
@@ -1008,16 +1010,32 @@ class Screen(Gtk.Overlay):
     typing = False
     dark = None                                 # the sign-in's own (dark.py)
 
+    def is_dark(self):
+        return self.dark is not None and self.dark.dark
+
+    def _must_be_seen(self):
+        """A call, an alarm (also when somebody has gone from its page to the PIN), an emergency call."""
+        if self.calls is not None and (self.calls.get_visible() or self.calls.Alarm):
+            return True
+        return bool(self.stage == "other" and getattr(self.other, "busy", False))
+
+    def _lit(self):
+        """The sign-in can be seen again, or a minute has begun: what stood still in the dark, and while the phone slept."""
+        self.tick()
+        if not self.card.pad.get_sensitive():
+            self.card.show_wait()
+
     def _call_shown(self, yes):
         """Over everything while there is one; then the lock is as it was."""
         if self.calls is None:                  # told while it is being made
             return
-        if yes and not self.calls.get_visible():
+        was = self.calls.get_visible()
+        if yes and not was:
             self.typing = self.keyboard_on
         self.calls.set_visible(yes)
         for part in (self.front, self.sign):    # nothing of the page is under it for a finger or a screen reader
             part.set_child_visible(not yes)
-        if yes and self.dark is not None:
+        if (yes or was) and self.dark is not None:      # at its end for a moment more
             self.dark.light()
         if self.keyboard is not None:           # it comes back if it was there when the call came
             self.show_keyboard(not yes and self.typing)

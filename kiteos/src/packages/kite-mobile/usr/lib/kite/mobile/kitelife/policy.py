@@ -12,9 +12,12 @@ LEAVE = 10              # an app off the screen this long is paused
 GRACE = 10              # one let run again for a call or a reply gets this long
 SLEEP_AFTER = 5         # the screen has been off this long
 SETTLE = 2              # after the last thing that kept the phone awake ended
-AFTER_WAKE = {"power key": 5, "modem": 5, "network": 2, "check-in": 1, "alarm": 15, "charger": 3}
-AFTER_WAKE_OTHER = 3
-SOON = 20               # no sleep when something is due this soon
+ALARM_LEAD = 10         # the clock chip wakes the phone so long before an alarm: storage, sound and screen are there in time
+AFTER_WAKE = {"power key": 5, "modem": 5, "network": 2, "check-in": 1, "alarm": ALARM_LEAD + 15, "charger": 3}
+AFTER_WAKE_OTHER = 5    # nobody knows what for: perhaps a call
+SOON = 20               # no sleep when something is due this soon (more than ALARM_LEAD, or it would sleep again before the alarm)
+CLOCK_WAIT = 300        # s after a start without anybody who knows the time (the battery was empty, the clock chip has forgotten it)
+RADIO_STARTS = 180      # s that a modem may take to start; then there is none
 
 PAUSED, CHECKIN, ALWAYS = "paused", "checkin", "always"
 POLICIES = (PAUSED, CHECKIN, ALWAYS)
@@ -128,6 +131,18 @@ def rides_along(now, last, due, mode, saver=False, person=False):
 
 
 # -------------------------------------------------------------------- sleep --
+def wake_at(events):
+    """(unix time, kind) the clock chip is set to for EVENTS, [(unix time, kind)]; (None, "") for none."""
+    return min(((when - ALARM_LEAD if kind == "alarm" else when, kind) for when, kind in events), default=(None, ""))
+
+
+def radio_busy(states, daemon):
+    """Is the modem on its way to where calls come in? STATES: ModemManager's (MMModemState) of each modem;
+    DAEMON: does a program run that is to give it one. Not while it only looks for a network: that may take for
+    ever, and the modem wakes the phone when it has found one."""
+    return any(s in (0, 1, 3, 4, 5) for s in states) or daemon and not states
+
+
 class Sleep:
     """When the phone may sleep. Methods return the seconds until it wants to
     look again, 0 for "sleep now", None for "nothing to do until something

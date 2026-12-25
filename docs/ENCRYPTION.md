@@ -82,6 +82,7 @@ The home is shut, so a **waiting home** lies over it: a small folder in memory (
   as nobody knows them yet, but who calls twice does. "Remind me" waits for the sign-in.
 - **An app that writes then** writes into memory. What calls and the clock wrote is taken over; anything else is lost at the sign-in, by design: it can neither
   damage the real files nor put anything on the storage. No app is started before the sign-in. A battery that dies while waiting loses the list of calls missed since the restart.
+- **The phone sleeps** there by the rules of a session and wakes for all of this (BACKGROUND.md, "Before the first sign-in").
 - Face and finger do not sign in after a restart: only the PIN has the key.
 
 ## What stays in the clear

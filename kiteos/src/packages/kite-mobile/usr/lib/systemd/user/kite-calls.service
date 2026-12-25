@@ -5,6 +5,9 @@
 [Unit]
 Description=KiteOS calls and texts
 StartLimitIntervalSec=0
+# the sign-in screen's own account has a systemd, too: a second service there would ring
+# as well, and take the texts out of the modem before their owner has read them
+ConditionUser=!@system
 
 [Service]
 Type=dbus
