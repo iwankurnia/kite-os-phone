@@ -184,14 +184,16 @@ again() {
 	umount /sysroot 2>/dev/null
 	sync
 	reboot -f
+	while :; do sleep 3600; done	# nobody who calls this expects it back
 }
 
 switch_off() {
 	title "Switching off"
 	umount /sysroot 2>/dev/null
 	sync
-	poweroff -f
-	sleep 60	# with a charger in it takes a moment, and is a restart
+	poweroff -f	# with a charger in the kernel makes a restart of it
+	sleep 60
+	again
 }
 
 # stop TITLE LINE...: nothing goes on from here
