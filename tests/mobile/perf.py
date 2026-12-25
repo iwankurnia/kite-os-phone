@@ -55,8 +55,17 @@ def starts(session):
     return out
 
 
-# What a gliding list costs, with the phone's plug-ins and without (more to leave out: Session(without=...)).
-SETS = (("without plug-ins", dict(motion=False)), ("phone", {}), ("moved by GTK", dict(env={"KITE_STRIPS": "0"})))
+# What a gliding list costs: as pages of the kit are, moved by the compositor (kitemobile/strips.py), and as any
+# other scroller is. In the kernel the numbers are of the app alone; the compositor paints in software here.
+SETS = (("phone", {}), ("moved by GTK", {"KITE_STRIPS": "0"}))
+# More than this, and somebody has to look (the numbers of 25 December 2026 beside it). "copies": of the whole
+# screen in memory on the same machine, which makes a slower one count for less.
+LIMITS = {"phone": {"painted": 0.06,            # 0.025  part of the window GTK paints in a frame
+                    "sent": 0.4,                # 0.22   screens of pixels for the compositor in a frame, new strips and all
+                    "copies": 24,               # 10     processor time of a frame, nearly each with a new strip in it
+                    "layouts": 30,              # 12     in the whole glide
+                    "wakes_in_4s": 2},          # 0      once it rests
+          "moved by GTK": {"copies": 24, "layouts": 40, "wakes_in_4s": 2}}      # 12, 20, 0
 
 
 def messages(text):
@@ -120,21 +129,32 @@ def glide(session, more, words=False):
     return found
 
 
-def glides():
+def glides(copy):
     out = {}
-    for name, how in SETS:
-        how = dict(how, env=dict(how.get("env", {}), KITE_PROBE_TOUCH=""))
-        session = Session(**how)
+    for name, env in SETS:
+        session = Session(env=dict(env, KITE_PROBE_TOUCH=""))
         try:
             session.settings("light", 1.0)
             glide(session, {})                  # warm
             out[name] = glide(session, {})
             out[name].update(glide(session, {}, words=True))
+            out[name]["copies"] = round(out[name]["work_ms"] / copy, 1)
         except Exception as e:
-            out[name] = "%s: %s" % (type(e).__name__, e)
+            out[name] = {"error": "%s: %s" % (type(e).__name__, e)}
         finally:
             session.close()
         print("%-22s %s" % (name, json.dumps(out[name])), flush=True)
+    return out
+
+
+def beyond(found):
+    """What costs more than LIMITS allows."""
+    out = []
+    for name, limits in LIMITS.items():
+        for what, most in limits.items():
+            value = found[name].get(what)
+            if value is None or value > most:
+                out.append("%s: %s is %s, at most %s (%s)" % (name, what, value, most, found[name].get("error", "")))
     return out
 
 
@@ -170,6 +190,7 @@ def why(out):
             print("==== %s, %s" % (graph, title))
             print("\n".join(line.rstrip() for line in text.splitlines() if line.strip() and line[0] != "#")[:9000], flush=True)
     session.close()
+    opening()
 
 
 def threads(pid):
@@ -190,8 +211,7 @@ def opening():
     """What the compositor does while an app opens and after: when its last frame of the movement is
     asked for, how long the painting threads go on, and what its own thread does in that time."""
     out = {}
-    for name, size, env in (("whole screen", None, {}), ("a quarter of the pixels", (540, 1110), {}),
-                            ("whole screen, four threads", None, {"LP_NUM_THREADS": "4"})):
+    for name, size, env in (("whole screen", None, {}), ("a quarter of the pixels", (540, 1110), {})):
         session = Session(*(size or (1080, 2220)), env=dict(env, KITE_PROBE_TOUCH=""))
         try:
             session.settings("light", 1.0)
@@ -233,7 +253,8 @@ def main():
         return why(out)
     make_look(("light", SILK))
     session = Session(env={"KITE_PROBE_TOUCH": ""})
-    found = {"copy_ms": round(copy_ms(), 2), "glide": glides(), "opening": opening()}
+    copy = copy_ms()
+    found = {"copy_ms": round(copy, 2), "glide": glides(copy)}
     try:
         session.settings("light", 1.0)
         found["import_ms"] = imports(session)
@@ -275,7 +296,10 @@ def main():
     with open(os.path.join(out, "perf.json"), "w", encoding="utf-8") as f:
         json.dump(found, f, indent=1)
     print(json.dumps(found, indent=1))
+    dear = beyond(found["glide"])
+    print("\n".join("FAIL " + words for words in dear) or "within the limits")
+    return 1 if dear else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

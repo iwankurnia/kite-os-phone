@@ -34,6 +34,7 @@ from . import motion  # noqa: E402
 
 STRIP = 96                      # px: two rows at most are painted at once
 SPARE = 1                       # strips kept beyond the window's edges
+BEHIND = 5                      # s after another window came in front their memory goes
 ARGB32 = 0
 _P, _U, _I = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int32
 _INVALID = ctypes.CFUNCTYPE(None, _P, _P)
@@ -234,9 +235,12 @@ class Strips:
         self.floor_for = None
         self.gliding = False
         self.clock = self.adj = self.surface = self.size = None
-        self.links = []
+        self.link = 0
         sw = self.sw
+        self.watch = None                       # (window, handler): is it the one in front?
+        self.timer = 0
         sw.connect("draw", self._draw)
+        sw.connect("map", self._mapped)
         sw.connect("unmap", lambda *_: self.forget())
         sw.connect("destroy", self._gone)
         sw.connect("size-allocate", self._sized)
@@ -322,6 +326,7 @@ class Strips:
         if not self._ready():
             return False                        # GTK's own way
         if self.gliding:
+            self._see_through()
             cr.set_operator(cairo.OPERATOR_CLEAR)
             cr.paint()
             cr.set_operator(cairo.OPERATOR_OVER)
@@ -363,18 +368,22 @@ class Strips:
         Gtk.render_background(top.get_style_context(), cr, 0, 0, *size)
         self.ground(cr)
         self.floor.surface.flush()
+        solid = wayland().make(wayland().found[b"wl_compositor"], 1, b"wl_region")
+        wayland().send(solid, 1, _I(0), _I(0), _I(size[0]), _I(size[1]))
+        wayland().send(self.under.surface, 4, _P(solid))        # Home and whatever else is behind need no painting
+        wayland().send(solid, 0, last=True)
         self.under.show(self.floor, 0, 0, size[1], True)
-        self._see_through()
         # the viewport stays where it is until the page has stopped: moving it paints the whole window
         self.adj = self.sw.get_vadjustment()
         _gdk()["gobject"].g_signal_handlers_block_matched(hash(self.adj), MATCH_DATA, 0, 0, None, None, hash(self.port))
         self.clock = top.get_window().get_frame_clock()
-        self.links = [self.clock.connect("layout", self._see_through), self.clock.connect("paint", self._step)]
+        self.link = self.clock.connect("paint", self._step)
         self.surface = surface
         self.sw.queue_draw()
 
-    def _see_through(self, *_clock):
-        """GTK tells the compositor that nothing can be seen through the window, each time it lays it out."""
+    def _see_through(self):
+        """GTK tells the compositor that nothing can be seen through the window, again each time it lays
+        something out. GDK passes on what holds at the end of the painting: so from the painting."""
         window = self.sw.get_toplevel().get_window()
         if window is not None:
             window.set_opaque_region(cairo.Region())
@@ -420,14 +429,15 @@ class Strips:
         if not self.gliding:
             return
         self.gliding = False
-        for link in self.links:
-            self.clock.disconnect(link)
+        self.clock.disconnect(self.link)
         for layer in self.layers:
             layer.hide()
         self.under.hide()
         gobject = _gdk()["gobject"]
         gobject.g_signal_handlers_unblock_matched(hash(self.adj), MATCH_DATA, 0, 0, None, None, hash(self.port))
+        self.kinetic.bar.quiet = True
         self.adj.value_changed()                # the viewport follows
+        self.kinetic.bar.quiet = False
         self.kinetic.settle_picture()
         top = self.sw.get_toplevel()
         if top.get_window() is not None and not top.get_app_paintable() and \
@@ -440,7 +450,26 @@ class Strips:
         if self.gliding and (allocation.width, allocation.height) != self.size:
             self.rest()                         # the keyboard, another way up
 
-    # -- memory
+    # -- memory: 14 MB for a page as long as the screen or longer
+    def _mapped(self, *_):
+        top = self.sw.get_toplevel()
+        if isinstance(top, Gtk.Window) and self.watch is None:
+            self.watch = (top, top.connect("notify::is-active", self._in_front))
+
+    def _in_front(self, top, _what):
+        """Behind another app, or Home, the window's own picture is enough."""
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+        if not top.is_active():
+            self.timer = GLib.timeout_add_seconds(BEHIND, self._behind)
+
+    def _behind(self):
+        self.timer = 0
+        if not self.gliding:
+            self._drop()
+        return False
+
     def _drop(self):
         for picture in self.kept.values():
             picture.close()
@@ -449,6 +478,12 @@ class Strips:
 
     def forget(self):
         """The page is not on the screen: nothing of it is kept."""
+        if self.watch is not None:
+            self.watch[0].disconnect(self.watch[1])
+            self.watch = None
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
         if self.gliding:
             self.rest()
         self._drop()

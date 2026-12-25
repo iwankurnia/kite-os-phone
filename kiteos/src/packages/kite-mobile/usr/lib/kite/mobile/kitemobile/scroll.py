@@ -68,6 +68,7 @@ class Bar:
         self.sw = sw
         self.room = (metrics.SMALL, metrics.SMALL)      # what lies over the page's head and foot
         self.seen, self.last, self.timer = 0.0, 0.0, 0
+        self.quiet = False                              # the value is told once more, nothing moved
         self.fade = self.adj = None
         self.link = 0
         _overlay(sw, False)
@@ -87,7 +88,7 @@ class Bar:
             self.adj, self.link = adj, adj.connect("value-changed", self._moved)
 
     def _moved(self, adj):
-        if not self.sw.get_mapped() or _room(adj) < 1 or \
+        if self.quiet or not self.sw.get_mapped() or _room(adj) < 1 or \
                 self.sw.get_policy()[1] in (Gtk.PolicyType.NEVER, Gtk.PolicyType.EXTERNAL):
             return
         if self.fade:
