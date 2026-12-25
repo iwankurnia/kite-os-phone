@@ -1104,8 +1104,10 @@ def note_in_hand(s):
             f.step()
             if i == 5:
                 now, x, y = bounds(f.frames[-1], SHEET, 60, 0.02), way[0] / 2, way[1] / 2
-                s.ok("it is in the hand", now and abs((now[2] if y else now[0]) - ((first[2] if y else first[0]) + x)) <= 2 and
-                     (not y or abs(now[3] - (first[3] + y)) <= 2), f"{first} {now} {x} {y}")
+                if x:                           # to the side it keeps its height
+                    s.ok("it is in the hand", now and abs(now[0] - (first[0] + x)) <= 2 and abs(now[3] - first[3]) <= 2, f"{first} {now} {x}")
+                else:
+                    s.ok("it is in the hand", now and now[0] == first[0] and abs(now[3] - (first[3] + y)) <= 2, f"{first} {now} {y}")
         f.touch("up")
         f.step()
         s.c.sync()
