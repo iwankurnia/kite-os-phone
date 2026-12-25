@@ -1,4 +1,4 @@
-"""A call on the sign-in screen: after a restart, before the owner has signed in.
+"""A call or an alarm on the sign-in screen: after a restart, before the owner has signed in.
 
 The owner's calls service runs by then and rings (docs/MOBILE-CALLS.md), but it is
 theirs, and this screen is another account's: it cannot be asked. Both hear of
@@ -6,11 +6,14 @@ the call from ModemManager, and that is where Answer and Decline go; the
 service sees that the call is taken, stops ringing and sees to the sound.
 
 The number shows and no name: who is in the contacts is for later. Nothing runs
-while nobody calls."""
+while nobody calls. An alarm comes through the door that who rings it keeps open meanwhile
+(kiteclock/door.py): the time, Snooze and the slide to stop, no name."""
 from gi.repository import Gio, GLib, Gtk
 
 import kitemobile as km
+import phoneshell
 from kitecalls import callscreens, mm, ui
+from kiteclock import door
 from kitemobile import look as kit
 
 SETTLE_MS = 400                 # a blocked caller is gone by then: the service hangs up
@@ -33,10 +36,12 @@ class Line(mm.Modem):
 
 
 class SignInCall(Gtk.Overlay):
-    """Over the whole sign-in while there is a call that came in. SHOWN(yes) when it comes and goes."""
+    """Over the whole sign-in while there is a call that came in, or while an alarm rings; the call comes
+    first. SHOWN(yes) when it comes and goes. TIME(hour, minute): as the screen's clock writes it."""
 
-    def __init__(self, bus, shown):
+    def __init__(self, shown, time):
         super().__init__()
+        self.time = time
         self.shown, self.call, self.waits, self.clock, self.since = shown, None, 0, 0, 0
         kit.load()
         kit.app_css(ui.CSS)
@@ -57,9 +62,37 @@ class SignInCall(Gtk.Overlay):
         self.buttons = Gtk.Box()
         self.buttons.set_halign(Gtk.Align.CENTER)
         column.pack_end(self.buttons, False, False, 0)
+        self.column = column
         self.add_overlay(column)
+        self.door = door.Visitor(self._show)
+        self.alarm = callscreens.AlarmView(self)
+        self.alarm.set_margin_top(km.STATUS_BAR)
+        self.alarm.set_margin_bottom(km.GESTURE_BAR)
+        self.add_overlay(self.alarm)
         self.show_all()
-        self.modem = Line(bus, self)
+        try:
+            self.modem = Line(Gio.bus_get_sync(Gio.BusType.SYSTEM, None), self)
+        except GLib.Error as e:                 # no bus, no calls; an alarm still rings
+            self.modem = None
+            phoneshell.log("no calls on the sign-in screen: %s" % e.message)
+        self._show()
+
+    # -- the alarm, as AlarmView asks for it
+    @property
+    def Alarm(self):
+        alarm = self.door.Alarm
+        return alarm and dict(alarm, time=self.time(alarm["hour"], alarm["minute"]), restart=False)
+
+    def do(self, *asked):
+        self.door.do(*asked)
+
+    def _show(self):
+        """What there is: a call, an alarm, or nothing."""
+        calls = self.call is not None and not self.waits
+        rings = self.alarm.update()
+        self.column.set_visible(calls)
+        self.alarm.set_visible(rings and not calls)
+        self.shown(calls or rings)
 
     # -- what the modem says
     def modem_changed(self):
@@ -95,7 +128,7 @@ class SignInCall(Gtk.Overlay):
                 GLib.source_remove(getattr(self, name))
                 setattr(self, name, 0)
         self.call = None
-        self.shown(False)
+        self._show()
 
     # -- what stands there
     def _say(self):
@@ -116,7 +149,7 @@ class SignInCall(Gtk.Overlay):
                      callscreens.Round("call-start-symbolic", "Answer", self.answer, "kc-green", 72)]
         self.buttons.add(callscreens.even(*found))
         self.buttons.show_all()
-        self.shown(True)
+        self._show()
 
     def _tick(self):
         seconds = (GLib.get_monotonic_time() - self.since) // 1000000
@@ -139,6 +172,3 @@ class SignInCall(Gtk.Overlay):
                 self.note.show()
         self.modem.call(self.call.path, mm.CALL, method, None, None, done)
 
-
-def bus():
-    return Gio.bus_get_sync(Gio.BusType.SYSTEM, None)

@@ -120,6 +120,58 @@ def among_apps():
         session.close()
 
 
+def doors(session):
+    folder = os.path.join(session.dir, "doors")
+    os.makedirs(os.path.join(folder, str(os.getuid())), exist_ok=True)
+    return folder
+
+
+def an_alarm(session, rig):
+    """A real one rings (kite-clock --ring), and the sign-in screen, which may not ask its owner's service, snoozes it
+    and stops the next."""
+    file = os.path.join(session.home, ".config/kite/clock.json")
+    os.makedirs(os.path.dirname(file), exist_ok=True)
+    now = time.localtime()
+    for what in ("snooze", "stop"):
+        with open(file, "w", encoding="utf-8") as f:
+            json.dump({"alarms": [{"id": "a1", "hour": now.tm_hour, "minute": now.tm_min, "name": "Nobody may see this", "days": list(range(7)),
+                                   "sound": "chimes", "snooze": 10, "on": True}], "timers": [], "snoozed": {}}, f)
+        child = session.start(["/usr/bin/kite-clock", "--ring", "alarm", "a1"], KITE_ALARM_DOORS=doors(session), KITE_MOBILE="1")
+        folder = os.path.join(doors(session), str(os.getuid()))
+        session.wait(lambda: any(n.isdigit() for n in os.listdir(folder)), 15, "no door")
+        time.sleep(1.5)
+        session.caught_up()
+        session.picture(os.path.join(out, "signin-alarm.png"))
+        if what == "snooze":
+            session.tap(180, 560)
+        else:
+            session.drag(40, 660, 320, 660, ms=400)
+        session.wait(lambda: child.poll() is not None or not os.listdir(folder), 10, "the sign-in screen does not %s it" % what)
+        with open(file, encoding="utf-8") as f:
+            saved = json.load(f)
+        assert ("a1" in saved["snoozed"]) == (what == "snooze"), saved
+        time.sleep(0.8)
+    print("ok: an alarm snoozed and stopped on the sign-in screen")
+
+
+def by_itself_dark(session):
+    """Nobody touches the sign-in screen: it goes black, and a touch only brings it back."""
+    from PIL import Image
+    path = os.path.join(out, "signin-dark.png")
+
+    def light():
+        session.picture(path)
+        with Image.open(path) as picture:
+            return max(high for _low, high in picture.convert("RGB").getextrema())
+    session.wait(lambda: light() == 0, 20, "the sign-in screen stays bright")
+    session.tap(180, 407)                       # where the 5 is
+    time.sleep(1)
+    session.caught_up()
+    assert light() > 200, "a touch does not bring the sign-in screen back"
+    session.picture(os.path.join(out, "signin-light-again.png"))
+    print("ok: the sign-in screen goes dark, and comes back with a touch")
+
+
 def at_sign_in():
     """After a restart, before anybody has signed in: the owner's service rings, and the sign-in screen, which can only
     ask ModemManager (phonelock/ringing.py), answers and declines."""
@@ -128,7 +180,8 @@ def at_sign_in():
         session.settings("dark", 1.0)
         rig = Rig(session=session.env["DBUS_SESSION_BUS_ADDRESS"], env=session.env)
         rig.wait(lambda: rig.get("Line")["calls"], "the network")
-        page = session.start(["python3", "/repo/tests/mobile/shell/demo.py", "login"], DBUS_SYSTEM_BUS_ADDRESS=rig.addresses["system"])
+        page = session.start(["python3", "/repo/tests/mobile/shell/demo.py", "login"], DBUS_SYSTEM_BUS_ADDRESS=rig.addresses["system"],
+                             KITE_ALARM_DOORS=doors(session), KITE_SIGN_IN_DARK_S="7")
         time.sleep(4)
         session.caught_up()
         session.picture(os.path.join(out, "signin-before.png"))
@@ -148,6 +201,8 @@ def at_sign_in():
             rig.wait(lambda: not rig.get("Calls"), "the end", 15)
             time.sleep(0.8)
         session.picture(os.path.join(out, "signin-after.png"))
+        an_alarm(session, rig)
+        by_itself_dark(session)
         assert page.poll() is None, "the sign-in screen is gone"
         log = session.log_text()
         assert "Traceback" not in log, log[-3000:]

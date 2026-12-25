@@ -15,6 +15,7 @@ from kitemobile.touch import claim  # noqa: E402
 
 from . import device, log, look, notes  # noqa: E402
 from .noteshade import NoteBody, words  # noqa: E402
+from .words import in_phone_words  # noqa: E402
 from .surface import Edge, Layer, Surface  # noqa: E402
 
 
@@ -522,18 +523,10 @@ class ShotCard(Surface):
 
 
 # --------------------------------------------------------------------- dialogs --
-def ask_for_pin(entry):
-    """The question for the account's password, where that is a PIN: it says so, and the keyboard is the number pad."""
+def has_pin():
+    """Whether the password of who is signed in is a PIN."""
     from phonelock import tries
-    if not tries.pin_length(GLib.get_user_name(), home=os.path.expanduser("~")):
-        return
-    entry.set_input_purpose(Gtk.InputPurpose.PIN)
-
-    def words(*_a):
-        if entry.get_placeholder_text() == "Password":
-            entry.set_placeholder_text("PIN")
-    entry.connect("notify::placeholder-text", words)
-    words()
+    return bool(tries.pin_length(GLib.get_user_name(), home=os.path.expanduser("~")))
 
 
 def phone_form(widget):
@@ -647,12 +640,18 @@ class PhoneDialog(Surface):
         self.show_all()
         self.bring()
         if self.card.get_style_context().has_class("kite-polkit-dialog") and isinstance(focus, Gtk.Entry):
-            ask_for_pin(focus)
+            if has_pin():
+                focus.set_input_purpose(Gtk.InputPurpose.PIN)       # the number pad
         if focus is not None:
             focus.grab_focus()
         if isinstance(focus, Gtk.Entry):        # a question to type an answer to: no tap into its field first
             from kitemobile import oskclient
             oskclient.ask("Show")
+
+    @staticmethod
+    def said(text, own=False):
+        """The words of a system question (kiteshell.polkitagent); OWN: it is for the password of who is signed in."""
+        return in_phone_words(text, own and has_pin())
 
     def is_open(self):
         return self.get_visible()

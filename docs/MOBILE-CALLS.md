@@ -113,7 +113,7 @@ as read), `im.error` (Try again), `x-kite.reminder`. The hint `x-kite-private` s
 | A headset is connected and lies in a bag | Calls and alarms ring on the phone's own loudspeaker too |
 | Nobody answers an alarm | After 5 minutes it snoozes by itself, three times, then "Missed alarm" |
 | The phone restarts | Alarms are enabled units; snoozes and running timers are set again (`kite-clock-restore.service`). What is up to 10 minutes late still rings |
-| Nobody has signed in yet after a restart | The owner's services run all the same (`kite-mobile-linger.service`): alarms and calls ring, and a call can be answered or declined on the sign-in screen, through ModemManager, with the number and no name (`phonelock/ringing.py`; seen in pictures only). An alarm goes quiet after its time |
+| Nobody has signed in yet after a restart | The owner's services run all the same (`kite-mobile-linger.service`): alarms and calls ring, and a call can be answered or declined on the sign-in screen, through ModemManager, with the number and no name (`phonelock/ringing.py`). An alarm is snoozed or stopped there, through a small door that its ringer keeps open meanwhile (`kiteclock/door.py`) |
 | The phone is switched off or its battery empty | It cannot ring. "Missed alarm" at the next start |
 
 ### Calls

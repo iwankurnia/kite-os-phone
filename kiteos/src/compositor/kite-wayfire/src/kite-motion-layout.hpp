@@ -215,7 +215,9 @@ struct card_spring_t
 
 /** Task view: two columns upright, more in landscape. Every app is on the side
  *  it was on along the bottom edge: the one in front at the right, the one
- *  before it at its left, older ones below in the same order. */
+ *  before it at its left, older ones below in the same order. An odd number
+ *  leaves the last place at the left empty: the oldest app is on the right,
+ *  as every other first one of a row. */
 struct tasks_layout_t
 {
     std::vector<rect_t> cards; // the latest first; the picture alone, its name is HEADER above it

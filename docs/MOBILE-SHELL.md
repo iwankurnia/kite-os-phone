@@ -69,6 +69,10 @@ A wider screen gets wider gaps, never other margins.
 and Emergency call opens its page. **The overlay must not take part in the window's `show_all()`**: shown without a call it is an empty ground over the
 keys, and the phone could not be unlocked (found on 25 December 2026, `locks.py` looks for it). Where it is not installed, and on the sign-in screen, the shell's own plain pad is used.
 A call before the first sign-in: `phonelock/ringing.py` shows its number with Answer and Decline and asks ModemManager, because the owner's service cannot be reached from there.
+An **alarm** before the first sign-in is on the same screen, with Snooze and the slide to stop: `kiteclock/door.py`. While something rings, and only then, who rings it keeps a
+socket in `/run/kite-alarm/UID/` that says `alarm 06:30 snooze stop` (no name) and takes one of those two words. The folder is made before the person's
+services start (`user@.service.d/kite-alarm-door.conf`, 2750, the person and `_greetd`), and both ends look at who the other is (SO_PEERCRED).
+The same way with an encrypted home: the ringer is the same one.
 
 **From `org.kiteos.Life1`**: `Running` (the shade's list with Stop), `ListApps` (chips on the cards), `AskBackground` (a question once for
 each app), `Ended` (Closed to save memory). Without it the shell shows less and works.
@@ -76,13 +80,19 @@ each app), `Ended` (Closed to save memory). Without it the shell shows less and 
 **Volume keys take the photo** in an app whose launcher has `X-KiteOS-Shutter=<its name on the bus>` and which has an action `shutter` (Camera). A key that is
 held down counts once.
 
-**After a sign-in** its picture ("Welcome") lies over the screen until Home has drawn (`kiteshell.cover`, `Shell.lift_cover`); the shell's other parts start after that.
+**After a sign-in** its picture ("Welcome") lies over the screen until Home has drawn (`kiteshell.cover`, `Shell.lift_cover`); the shell's other parts start after that. On a phone it may stay for a minute (`KITE_COVER_LIMIT` in `kite-session`, `--limit` for kite-splash before it);
+on a laptop for 12 s. When the shell keeps stopping, `kite-safety` takes it away for its card.
 
 ## The compositor's settings
 `kite-shell-config build` writes `~/.config/kite/wayfire.ini` at every sign-in and change. On a phone it takes the laptop's settings, replaces the
 list of plug-ins by the one of `kite-mobile/usr/share/kite/mobile/wayfire.ini` (the same as the compositor's `phone.ini`, a test compares them)
 and sets reduced motion, text size and the Back bubble's colours for `kite-mobile-motion`. Of the laptop's plug-ins only those stay that move no
 windows (`WITH_PHONE`), `autostart` among them: it starts the session, and so this shell.
+
+## Task view's order
+The app in front has the first place, **top right**; the one before it is at its left, and older ones follow below in the same order, from right to left, as they
+lie along the bottom edge. With an odd number of apps the last place, at the left of the last row, stays empty: that is meant so. It belongs to the next older
+app, and filling the row from the left would change the side of an app each time one is opened or closed (`tasks_layout`, `kite-motion-layout.hpp`).
 
 ## Keyboard
 `phoneshell/keys.py` starts `kite-mobile-keyboard` ([MOBILE-KIT.md](MOBILE-KIT.md)) and starts it again when it ends, three times a minute at most. The
@@ -95,6 +105,16 @@ gesture bar gets a keyboard button over a program that does not say when a text 
 A card as large as the screen (a password question, "not responding", the power menu, the share sheet) is asked before anything else goes on: no
 shade comes over it, the keyboard stands on top of it, Back closes the keyboard first and then the card, and a swipe up or Home
 puts the card away as unanswered. Volume, a notification and a screenshot are smaller cards and stop nothing.
+A system question has a phone's words (`PhoneDialog.said`): "this phone", and "PIN" where the password is one. A program without a name of its own is "the program “id”".
+
+## Names
+A name under an icon has 84. In Start a longer one takes a second line and its row is that much higher; on Home it ends in "…". A launcher may
+have a shorter name for both, the one its window has: `X-KiteOS-Short-Name=Recorder`. Search finds the long one too.
+
+## The lock screen and the sign-in
+- The foot has Torch at the left and Camera at the right; on a phone without a torch Phone is at the left, so that the row does not lean.
+- **The sign-in goes dark by itself** (`phonelock/dark.py`) after a minute without a touch: nobody's idle times count before the first sign-in, and after a restart in the
+  night it would be bright until the morning. Black over everything, which is off on such a display; a touch, a key, the power button, a call or an alarm bring it back, and that touch presses nothing.
 
 ## Notifications
 - A notification stays alive for its sender until it is read or put away (the laptop ends it when its card goes), so that Reply and
@@ -132,6 +152,8 @@ tests/mobile/screens/shell-*.screen          # a picture of each, light, dark, 1
 tests/mobile/test_shell_rules.py             # arrangement, notification rules, counts, icons, PIN guard
 tests/mobile/together/together.py            # with the plug-in: a finger opens and closes everything; memory; wake-ups; all services
 tests/mobile/together/locks.py               # the real kite-lock with PAM, the real sign-in, the first start to its end
+tests/mobile/together/film_lock.py           # every frame of the real lock screen coming and going (tools/local run OUT --film)
+tests/mobile/lock/try.py                     # calls and alarms over the lock and on the sign-in screen, and its dark
 tests/mobile/pin/real.sh                     # a real account and real PAM
 ```
 Workflows: **Shell screens** (artifacts `shell-home`, `shell-lock`, `shell-setup`), **Shell and motion** (`together`).

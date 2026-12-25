@@ -69,7 +69,7 @@ def test_unknown_action_uses_the_message_then_a_general_line():
 def test_pkexec_names_the_program():
     msg = "Authentication is needed to run `/usr/bin/gparted' as the super user"
     assert pa.program_of(msg) == "/usr/bin/gparted"
-    assert pa.phrase("org.freedesktop.policykit.exec", msg) == "run gparted as an administrator"
+    assert pa.phrase("org.freedesktop.policykit.exec", msg) == "run the program “gparted” as an administrator"
     named = pa.phrase("org.freedesktop.policykit.exec", msg, name_of=lambda p: "GParted")
     assert pa.heading("Terminal", named) == "Terminal wants to run GParted as an administrator"
     assert pa.program_of("", {"program": "/usr/bin/x"}) == "/usr/bin/x"

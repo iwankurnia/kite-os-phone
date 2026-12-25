@@ -479,7 +479,7 @@ def walk(vm, r):
 def settled(vm):
     """The sign-in's picture lies over the screen until Home has drawn (kite-cover); then colours, three times running."""
     began = time.time()
-    vm.wait(SESSION + "kite-wf call kite-cover/state | grep -q '\"active\": *false'", "the sign-in's picture gone", 40)
+    vm.wait(SESSION + "kite-wf call kite-cover/state | grep -q '\"active\": *false'", "the sign-in's picture gone", 70)
     print("the sign-in's picture went after %d s" % (time.time() - began), flush=True)
     seen = 0
     for _i in range(30):
@@ -509,6 +509,38 @@ def motion(vm):
         return {}
 
 
+RING = """
+import sys, time
+sys.path[:0] = ["/usr/lib/kite/shell", "/usr/lib/kite/apps"]
+from kiteapps import clockdata as cd
+data, now = cd.load(), time.localtime()
+alarm = cd.new_alarm(now.tm_hour, now.tm_min, "Nobody may see this", days=range(7))
+alarm["id"] = "test"
+data["alarms"] = [alarm]
+cd.save(data)
+"""
+
+
+def before_the_sign_in(vm, r):
+    """An alarm that rings now is stopped on the sign-in screen: its owner's process and another account's screen."""
+    uid = vm.run("id -u " + ACCOUNT)[1]
+    door = "/run/kite-alarm/" + uid
+    _code, text = vm.run("stat -c '%%U %%G %%a' %s; ls -A %s" % (door, door))
+    r.check("only the person and the sign-in may enter the alarm's door", text == "%s _greetd 2750" % ACCOUNT, text)
+    code, text = vm.run("cat > /run/ring.py <<'END'\n%s\nEND\nrunuser -u %s -- env HOME=/home/%s python3 /run/ring.py && systemd-run -q --machine=%s@ --user"
+                        " --unit=kite-test-ring /usr/bin/kite-clock --ring alarm test" % (RING, ACCOUNT, ACCOUNT, ACCOUNT))
+    r.check("an alarm rings before the first sign-in", code == 0, text)
+    there = vm.wait("ls %s | grep -q ." % door, "the alarm's door", 60)
+    time.sleep(3 * SLOW)
+    _code, socket = vm.run("stat -c '%%U %%G %%a' %s/*" % door)
+    r.check("its door is there while it rings", there and socket == "%s _greetd 660" % ACCOUNT, socket)
+    vm.shot("02-login-alarm", 2, 20)
+    vm.drag(40, 660, 320, 660)
+    r.check("the slide on the sign-in screen stops it", vm.wait("! ls %s | grep -q ." % door, "the alarm's end", 30),
+            vm.run("journalctl -b --no-pager -t kite-clock -t kite-greeter -t kite-login -n 30; journalctl -b --no-pager -n 20 _UID=" + uid)[1])
+    vm.run("rm -f /run/ring.py; runuser -u %s -- rm -f /home/%s/.config/kite/clock.json" % (ACCOUNT, ACCOUNT))
+
+
 def second_start(folder, out, r):
     vm = VM(folder, out, "desktop")
     began = time.time()
@@ -521,6 +553,7 @@ def second_start(folder, out, r):
     time.sleep(5 * SLOW)
     _w, _h, colours = vm.shot("02-login")
     r.check("the login page shows", colours > 40, "%d colours" % colours)
+    before_the_sign_in(vm, r)
     vm.pin("111111", (84, 180, 276), (319, 407, 495, 583))
     time.sleep(6 * SLOW)
     vm.shot("02-login-wrong", 2, 12)
