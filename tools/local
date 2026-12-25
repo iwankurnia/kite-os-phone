@@ -9,7 +9,7 @@
 #   tools/local plugins               our compositor plug-ins from this checkout (three minutes)
 #   tools/local unit [FOLDER...]      pytest, tests/mobile and tests/media unless told otherwise (seconds)
 #   tools/local screens OUT [NAME...] pictures of the screens whose names contain NAME (five seconds each); all without a name
-#   tools/local run OUT --touch|--typing|--perf|--does|--soak|--chip|--lock|--apps|--together|--film|--slow [...]
+#   tools/local run OUT --touch|--typing|--perf|--does|--soak|--chip|--lock|--apps|--together|--film|--slow|--power [...]
 #                                     (--together: the shell with the gestures plug-in, the real lock, sign-in and first start;
 #                                     --film: every frame of the real lock screen coming and going;
 #                                     --slow: a tap, a swipe and the search, twenty times each, on a phone that is slow for a moment)

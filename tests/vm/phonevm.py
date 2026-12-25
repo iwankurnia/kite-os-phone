@@ -622,7 +622,7 @@ def three_touches(vm, r, many):
 
 
 def second_start(folder, out, r):
-    vm = VM(folder, out, "desktop")
+    vm = VM(folder, out, "desktop", keyboard=True)       # its power key is the phone's button
     began = time.time()
     ok = vm.wait("pgrep -f shell/kite-greeter$", "the login page", 240)
     r.check("the login page runs", ok, "%d s after the start" % (time.time() - began))
@@ -645,9 +645,12 @@ def second_start(folder, out, r):
     while vm.look()[2] > 1 and time.time() < end:
         time.sleep(3)
     r.check("the sign-in screen goes dark by itself", vm.look()[2] == 1)
-    vm.touch(180, 407, 2 * SLOW)                # where the 5 is
+    vm.key("power")
+    time.sleep(3 * SLOW)
     _w, _h, colours = vm.shot("02-login-again", 2, 12)
-    r.check("and comes back with a touch", colours > 40, "%d colours" % colours)
+    r.check("and the button brings it back", colours > 40, "%d colours" % colours)
+    time.sleep(4 * SLOW)
+    r.check("which does not put the phone to sleep", vm.run("systemctl is-active suspend.target sleep.target; true", 30)[1].split() == ["inactive"] * 2)
     vm.touch(180, 60)                           # it may be dark: nothing there to press
     vm.pin(PIN, (84, 180, 276), (319, 407, 495, 583))
     began = time.time()
@@ -793,17 +796,29 @@ def crashes(vm, r):
     r.check("with one keyboard and Home in front", len(text.split()) == 1 and motion(vm).get("base") == "home", text)
 
 
+def lit_up(vm, r):
+    """Nobody has touched it for a minute: it is dark, and deaf to a finger. The button lights it; if it does not, that
+    is what is wrong, and not the PIN that nobody could type."""
+    if lit(vm):
+        return True
+    vm.key("power")
+    end = time.time() + 15 * SLOW
+    while not lit(vm) and time.time() < end:
+        time.sleep(.5)
+    now = lit(vm)
+    r.check("the power button lights the dark screen", now, "" if now else "the screen is dark: %s" % vm.run(
+        SESSION + "kite-wf call kite-power-key/state; ls /dev/input; grep -c . /proc/bus/input/devices", 20)[1])
+    return now
+
+
 def questions(vm, r):
     """The lock screen and the question for the password take the PIN by touch."""
-    if not lit(vm):                             # nobody has touched it for a minute: dark, and deaf to a finger
-        vm.key("power")
-        time.sleep(3 * SLOW)
+    lit_up(vm, r)
     vm.run(SESSION + "kite-shell-action lock", 20)
     ok = vm.wait("pgrep -u %s -f kite-lock" % ACCOUNT, "the lock screen", 30)
     time.sleep(6 * SLOW)
-    if not lit(vm):
-        vm.key("power")
-        time.sleep(3 * SLOW)
+    if not lit_up(vm, r):
+        return
     vm.shot("07-lock")
     vm.drag(180, 560, 180, 200)
     vm.shot("07-lock-pin", 2, 12)
@@ -811,6 +826,8 @@ def questions(vm, r):
     vm.pin(PIN, (84, 180, 276), (319, 407, 495, 583))
     gone = vm.wait("! pgrep -u %s -f kite-lock" % ACCOUNT, "the phone unlocked", 40)
     r.check("the lock screen comes and opens with the PIN", ok and gone, "" if ok else "it did not come")
+    if not lit_up(vm, r):
+        return
     # as an app of the session, so that polkit knows who is asked
     vm.run(SESSION + "systemd-run --user --quiet sh -c 'pkexec --user root /usr/bin/id -u > /home/%s/asked 2>&1'" % ACCOUNT, 20)
     time.sleep(8 * SLOW)

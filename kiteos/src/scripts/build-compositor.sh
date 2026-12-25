@@ -5,7 +5,7 @@
 #   scripts/build-compositor.sh [OUT_DIR]
 # The plug-ins are built against Debian's Wayfire 0.9 and only load into a
 # Wayfire of the same ABI, hence the exact Depends below.
-# KITE_FILM=1: beside it libkite-reel.so, the camera of tests/mobile/together/film_lock.py.
+# KITE_FILM=1: beside it libkite-reel.so (the camera of tests/mobile/together/film_lock.py) and libidle.so.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:-$REPO/out/debs}
@@ -36,7 +36,17 @@ meson setup "$WORK/build" "$WORK/src" --prefix=/usr --buildtype=release ${KITE_F
     || { tail -n 40 "$WORK/meson.log" >&2; exit 1; }
 ninja -C "$WORK/build" >"$WORK/ninja.log" 2>&1 || { tail -n 40 "$WORK/ninja.log" >&2; exit 1; }
 meson test -C "$WORK/build" --print-errorlogs
-[ -z "${KITE_FILM:-}" ] || cp "$WORK/build/libkite-reel.so" "$OUT/"
+# For the tests, which run Debian's Wayfire: the camera, and Wayfire's own idle plug-in with KiteOS's patch
+if [ -n "${KITE_FILM:-}" ]; then
+    cp "$WORK/build/libkite-reel.so" "$OUT/"
+    sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources
+    apt-get update -q
+    (cd "$WORK" && apt-get source -q --only-source wayfire=0.9.0-5 >/dev/null 2>&1 && cd wayfire-0.9.0 \
+        && patch -p1 < "$REPO/patches/wayfire/17-dark-screen-lit-by-input.patch")
+    # shellcheck disable=SC2046  # several words on purpose
+    g++ -shared -fPIC -O2 -std=c++17 -DWLR_USE_UNSTABLE -DWAYFIRE_PLUGIN $(pkg-config --cflags wayfire wlroots-0.18 pixman-1) \
+        -o "$OUT/libidle.so" "$WORK/wayfire-0.9.0/plugins/single_plugins/idle.cpp"
+fi
 root=$WORK/root
 DESTDIR=$root meson install -C "$WORK/build" --no-rebuild >/dev/null
 # The test programs are not shipped.
