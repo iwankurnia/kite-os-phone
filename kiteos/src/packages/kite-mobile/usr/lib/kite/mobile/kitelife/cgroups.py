@@ -258,7 +258,7 @@ def meminfo():
 
 
 # ------------------------------------------------------------------ watching --
-IN_MODIFY, IN_CREATE, IN_DELETE, IN_ISDIR, IN_IGNORED = 0x2, 0x100, 0x200, 0x40000000, 0x8000
+IN_MODIFY, IN_CREATE, IN_DELETE, IN_ISDIR, IN_Q_OVERFLOW = 0x2, 0x100, 0x200, 0x40000000, 0x4000
 
 
 class Watcher:
@@ -306,7 +306,9 @@ class Watcher:
         while at + 16 <= len(data):
             wd, mask, _cookie, size = struct.unpack_from("iIII", data, at)
             at += 16 + size
-            if wd in self.folders and mask & IN_ISDIR:
+            if mask & IN_Q_OVERFLOW:            # too much at once, some of it was dropped: look at all
+                changed, keys = True, list(self.wanted)
+            elif wd in self.folders and mask & IN_ISDIR:
                 changed = True
             elif wd in self.files and mask & IN_MODIFY and self.files[wd] not in keys:
                 keys.append(self.files[wd])

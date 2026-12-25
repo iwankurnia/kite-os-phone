@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -162,6 +163,14 @@ class Tree(unittest.TestCase):
         self.assertEqual(events, [FILES])
         w.ready()
         self.assertEqual(events, [FILES])
+        lost, there = os.pipe()                         # the kernel's queue was full
+        self.addCleanup(os.close, there)
+        os.write(there, struct.pack("iIII", -1, 0x4000, 0, 0))
+        real, w.fd = w.fd, lost
+        w.ready()
+        os.close(lost)
+        w.fd = real
+        self.assertEqual((units, events), ([1, 1], [FILES, FILES]))
 
     def test_who_waits_for_a_lock(self):
         put(self.root + "/proc/locks", "1: POSIX  ADVISORY  WRITE 812 fe:01:393 0 EOF\n"

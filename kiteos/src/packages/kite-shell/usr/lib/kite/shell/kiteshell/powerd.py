@@ -425,7 +425,27 @@ class Daemon:
         log("running: %s%s" % (self.describe(plan), ", live session" if self.live else ""))
         self.feed(self.machine.start(self.clock()))
         self.attach_life()
+        self.watchdog()
         return None
+
+    @staticmethod
+    def watchdog():
+        """As a unit of systemd with WatchdogSec (on a phone): say now and then that
+        the main loop still turns."""
+        where, limit = os.environ.get("NOTIFY_SOCKET"), os.environ.get("WATCHDOG_USEC", "")
+        if not where or not limit.isdigit():
+            return
+
+        def alive():
+            import socket
+            try:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM | socket.SOCK_CLOEXEC) as s:
+                    s.sendto(b"WATCHDOG=1", "\0" + where[1:] if where[0] == "@" else where)
+            except OSError as e:
+                log("watchdog: %s" % e)
+            return True
+        alive()
+        GLib.timeout_add_seconds(max(1, int(limit) // 2000000), alive)
 
     def now_locked(self):
         self.locked_at = self.clock()

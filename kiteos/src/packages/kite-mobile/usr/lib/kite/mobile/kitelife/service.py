@@ -31,6 +31,7 @@ HOST = "apphost"                # kiteshell's scope for the apps that share one 
 STALL = b"some 100000 2000000\0"        # memory: work stood still for 100 ms within 2 s (no rights needed for 2 s)
 END_GRACE_MS = 2000
 SAVE_EVERY, KEEP_EVERY = 1800, 60
+ENDLESS = 2 * 3600              # in the dark: a page that loads something for ever is no download
 STALLED = 300                   # a download that is not finished and stands still: a tunnel, a lift
 AIR_AFTER, AIR_FOR = 3 * 3600, 2        # paused this long: goes on for a moment, to read what was said to all
 DEAF = 3                        # the sound server did not answer this often: then nothing plays
@@ -127,7 +128,7 @@ class App:
         self.grace = 0.0
         self.paused = False
         self.since = clock              # it was paused then
-        self.moved = clock              # when a transfer was last seen
+        self.moved = self.moving = clock        # when a transfer was last seen, and since when without a break
         self.checking = False
         self.ending = False
         self.kills = 0                  # Life.kills when it was paused
@@ -759,8 +760,13 @@ class Life:
         reading = (now, activity.moved(pids))
         if app.sample and now - app.sample[0] >= 1 and "command" not in found:
             unfinished = activity.unfinished(pids)
-            if activity.transferring(app.sample[1], reading[1], now - app.sample[0], slowly=unfinished):
-                found["transfer"], app.moved = [], now
+            moves = activity.transferring(app.sample[1], reading[1], now - app.sample[0], slowly=unfinished)
+            if self.screen or not moves:
+                app.moving = now
+            if moves:
+                app.moved = now
+                if unfinished or now - app.moving < ENDLESS:
+                    found["transfer"] = []
             elif unfinished and "transfer" in app.reasons and now - app.moved < STALLED:
                 found["transfer"] = []
         if self.x_clipboard and self.app_of_pid(self.x_clipboard, new=False) is app:

@@ -276,6 +276,28 @@ class Service(unittest.TestCase):
         self.life.make_room()
         self.assertEqual([name for name, _once in self.ended], ["two", "three"])
 
+    def test_a_page_that_loads_for_ever(self):
+        """In the dark it is paused after two hours; a file on its way is not."""
+        self.show("one", "two")
+        two, now = self.app("two"), [1000.0]
+        self.life.clock = lambda: now[0]
+        self.life.ask_streams = lambda answer: answer([])
+        self.life.pause = lambda app: paused.append(app.name)
+        self.keep(service.activity, "moved", lambda _pids: (now[0] * 1e6, 0))
+        for unfinished, expected in ((False, ["two"]), (True, [])):
+            self.keep(service.activity, "unfinished", lambda _pids, yes=unfinished: yes)
+            paused = []
+            self.life.screen = False
+            two.reasons, two.sample, two.grace = {}, (now[0], (now[0] * 1e6, 0)), 0
+            for _ in range(service.ENDLESS // 15 + 4):
+                now[0] += 15
+                if paused:
+                    break
+                self.life.inspect(two)
+                two.grace = 0
+            self.assertEqual(paused[:1], expected)
+        self.life.drop_timers(two)
+
     def test_a_bus_that_does_not_answer(self):
         """Somebody whose number is not known is asked for again."""
         asked = []

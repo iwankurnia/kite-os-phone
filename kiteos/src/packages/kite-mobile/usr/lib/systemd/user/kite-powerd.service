@@ -22,3 +22,7 @@ Slice=session.slice
 OOMScoreAdjust=100
 MemoryLow=32M
 TimeoutStopSec=5
+# One that hangs is ended and started anew, too: it says every five minutes (of
+# the phone being awake) that it lives.
+NotifyAccess=main
+WatchdogSec=600
