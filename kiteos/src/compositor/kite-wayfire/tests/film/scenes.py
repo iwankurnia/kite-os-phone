@@ -1450,10 +1450,10 @@ def in_sandbox(s):
     info = os.path.join(s.out, "flatpak-info")
     with open(info, "w") as f:
         f.write("[Application]\nname=org.example.App\n")
-    run = os.environ["XDG_RUNTIME_DIR"]
+    run, ours = os.environ["XDG_RUNTIME_DIR"], os.path.normpath(os.path.join(HERE, "..", "..", ".."))
     return ["bwrap", "--unshare-user", "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
             "--symlink", "usr/bin", "/bin", "--ro-bind", "/etc", "/etc", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
-            "--ro-bind", run, run, "--bind", s.out, s.out, "--ro-bind", HERE, HERE, "--ro-bind", info, "/.flatpak-info"]
+            "--ro-bind", run, run, "--bind", s.out, s.out, "--ro-bind", ours, ours, "--ro-bind", info, "/.flatpak-info"]
 
 
 class Stranger:
@@ -1464,7 +1464,9 @@ class Stranger:
                                   [sys.executable, "-B", os.path.join(HERE, "stranger.py"), os.path.join(s.out, "stranger")],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.p.stdout.readline()
-        self.do("c = P.Client(out)")
+        said = self.do("c = P.Client(out)")
+        if said or not self.do("len(c.names)"):
+            raise RuntimeError(f"the other program has no connection: {said}")
 
     def do(self, line):
         self.p.stdin.write(line + "\n")
@@ -2076,6 +2078,8 @@ def x_sharp(s):
 def lock_dies(s):
     """The lock screen is killed: the plain colour (19), and no finger and no key reaches an app or the shell until the next one
     is there and unlocks."""
+    if not OWN:                 # (Debian's shows the app while one lock screen is gone and the next not drawn: 12)
+        return
     s.app("red", RED)
     before = s.picture()
     p = subprocess.Popen([sys.executable, "-B", os.path.join(HERE, "locker.py"), os.path.join(s.out, "stranger")],
@@ -2092,8 +2096,7 @@ def lock_dies(s):
         f.step()
         time.sleep(0.02)
     s.ok("no frame of the app", all(share(i, RED, 30) < 0.0005 for i in f.frames))
-    if OWN:
-        s.ok("the plain colour alone", share(f.frames[-1], PLAIN, 3) > 0.999, str(share(f.frames[-1], PLAIN, 3)))
+    s.ok("the plain colour alone", share(f.frames[-1], PLAIN, 3) > 0.999, str(share(f.frames[-1], PLAIN, 3)))
     s.c.sync()
     s.c.touches.clear()
     s.c.keys.clear()
