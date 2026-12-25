@@ -31,6 +31,7 @@ Runs 51775175869 (search opens no keyboard) and 51779104986 (swipe Home, tap in 
 - **The swipe, and the search on the image:** probably only late; the test asked once ("compositor did not answer: timed out" is in both logs). To do: `phonevm.py` waits for the state and prints
   `kite-mobile/touches`, the new log of the last touches (when each came by the touch screen's clock, how late it was heard, who got it).
 - To repeat: `tools/local run OUT --slow 20` (`tests/mobile/together/slow.py`).
+- After mending: 20 of 20 each on the laptop, also with shell or compositor stopped for up to 1.5 s (0 of 3 before). The sign-in's alarm and dark: green. Image run 51788498818 repeats the three 20 times.
 
 **Open now, in this order:** plug-ins built with all this (`tools/local plugins`), `--slow 20`, `--lock signin` (its alarm part has not been green yet: a ringer told to go lost its snooze, mended in `ring.py`, not run
 again), `--film 2` with an app in front and the PIN's dots staying, `--together`, `kiteos shell`, `unit kiteos/src/tests/calls/test_clock.py`; then the waiting in `phonevm.py` with the three touches 20 times each on
