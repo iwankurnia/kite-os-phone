@@ -541,35 +541,52 @@ class Session:
         return kept
 
 
-def rescue(folder, busy=()):
+def in_use(paths, proc="/proc"):
+    """Does a program of this person have one of PATHS open?"""
+    paths = set(paths)
+    for pid in os.listdir(proc):
+        if not pid.isdecimal():
+            continue
+        folder = os.path.join(proc, pid, "fd")
+        try:
+            for fd in os.listdir(folder):
+                if os.readlink(os.path.join(folder, fd)) in paths:
+                    return True
+        except OSError:
+            continue                    # somebody else's, or it has just ended
+    return False
+
+
+def rescue(folder):
     """Recordings whose app was ended in the middle (no memory left, a crash):
     wf-recorder finished its piece by itself, but in a hidden folder that
     nobody looks into. One piece becomes the video, several a folder that can
-    be seen; what no player can open goes. BUSY: folders of a recording that
-    runs. Returns what was found again."""
+    be seen; what no player can open goes, as when a recording ends (ended()).
+    One that still runs is left alone. Returns what was found again."""
     out = []
     try:
+        folder = os.path.realpath(folder)       # as /proc names what is open
         listed = sorted(os.listdir(folder))
     except OSError:
         return out
     for name in listed:
         parts = os.path.join(folder, name)
-        if not (name.startswith("." + WORD) and name.endswith(".parts")) or parts in busy or not os.path.isdir(parts):
+        if not (name.startswith("." + WORD) and name.endswith(".parts")) or not os.path.isdir(parts):
             continue
         target = os.path.join(folder, name[1:-len(".parts")] + EXT)
         try:
-            for piece in os.listdir(parts):
-                path = os.path.join(parts, piece)
-                if piece == JOINED or not mp4_complete(path):
-                    if time.time() - os.stat(path).st_mtime < 60:
-                        raise OSError("still being written")
+            pieces = [os.path.join(parts, p) for p in sorted(os.listdir(parts))]
+            newest = max(os.stat(p).st_mtime for p in [parts] + pieces)
+            if time.time() - newest < 60 or in_use(pieces):
+                continue
+            for path in list(pieces):
+                if os.path.basename(path) == JOINED or not mp4_complete(path):
                     os.unlink(path)
-            pieces = sorted(os.listdir(parts))
+                    pieces.remove(path)
             if not pieces:
-                if time.time() - os.stat(parts).st_mtime > 60:      # (else one that begins just now)
-                    os.rmdir(parts)
+                os.rmdir(parts)
             elif len(pieces) == 1 and not os.path.exists(target):
-                os.rename(os.path.join(parts, pieces[0]), target)
+                os.rename(pieces[0], target)
                 os.rmdir(parts)
                 out.append(target)
             elif not os.path.exists(kept_dir(target)):

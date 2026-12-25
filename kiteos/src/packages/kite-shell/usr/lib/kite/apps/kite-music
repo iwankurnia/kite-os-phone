@@ -38,7 +38,7 @@ DETAIL_SMALL = 96               # album cover on its page in a narrow window
 ALBUM_COLUMN_ROOM = 560         # px a song list needs before it shows the album column
 PAUSED_HIDDEN_EXIT = 15 * 60    # with no window and paused this long, it ends
 RESCAN_DELAY = 3                # seconds after a change in a music folder
-SCAN_STEP = 8                   # seconds: how often a long look through the folders shows what it has
+SCAN_STEP = 15                  # seconds: how often a long look through the folders shows and keeps what it has
 
 MPRIS_XML = """
 <node>
@@ -1478,7 +1478,7 @@ def make_app():
                             pass
                         if time.monotonic() - told > SCAN_STEP:
                             # thousands of songs take many minutes on a slow computer: those that are read can be
-                            # played, and a Music that is ended meanwhile goes on there next time
+                            # played, and a Music that is closed meanwhile goes on there next time
                             told = time.monotonic()
                             GLib.idle_add(part, dict(keep))
                 music.share_album_art(keep.values())
@@ -1489,8 +1489,8 @@ def make_app():
                     self.library = {p: t for p, t in library.items() if self._in_folders(p)}
                     try:
                         music.save_library(self.library)
-                    except OSError:
-                        pass
+                    except OSError as e:
+                        print("kite-music: %s" % e, file=sys.stderr)
                     self.window.refresh()
                 return False
 

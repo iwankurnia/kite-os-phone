@@ -808,3 +808,52 @@ def test_app_has_pause_and_tray():
     assert "screenrec.join_now" in code and "kiteui.run_async(lambda: screenrec.join_now" in code
     stop = code[code.index("def stop_recording"):code.index("def _watch_overdue")]
     assert "self.hide_tray()" in stop
+
+
+# ------------------------------------------- recordings that were cut off --
+WHOLE = b"\0\0\0\x08ftyp\0\0\0\x08moov"
+
+
+def cut_off(folder, name, pieces, when=1000000000):
+    parts = folder / (".Screen recording %s.parts" % name)
+    parts.mkdir(parents=True)
+    for n, data in enumerate(pieces, 1):
+        path = parts / ("piece-%03d.mp4" % n)
+        path.write_bytes(data)
+        if when:
+            os.utime(path, (when, when))
+    if when:
+        os.utime(parts, (when, when))
+    return parts
+
+
+def test_a_recording_whose_app_died_is_found_again(tmp_path):
+    cut_off(tmp_path, "1", [WHOLE])
+    cut_off(tmp_path, "2", [WHOLE, WHOLE])
+    cut_off(tmp_path, "3", [WHOLE, b"cut off"])
+    cut_off(tmp_path, "4", [b"cut off"])
+    cut_off(tmp_path, "5", [])
+    cut_off(tmp_path, "6", [WHOLE], when=None)                  # it begins just now
+    (tmp_path / "Screen recording 7.mp4").write_bytes(b"there")
+    cut_off(tmp_path, "7", [WHOLE])                             # its name is taken: nothing is written over
+    (tmp_path / ".hidden.parts").mkdir()                        # not ours
+    found = [os.path.basename(p) for p in screenrec.rescue(str(tmp_path))]
+    assert found == ["Screen recording 1.mp4", "Screen recording 2 (pieces)", "Screen recording 3.mp4",
+                     "Screen recording 7 (pieces)"]
+    assert sorted(os.listdir(tmp_path)) == sorted(found + [".Screen recording 6.parts", "Screen recording 7.mp4",
+                                                           ".hidden.parts"])
+    assert (tmp_path / "Screen recording 7.mp4").read_bytes() == b"there"
+    assert screenrec.rescue(str(tmp_path / "missing")) == []
+
+
+def test_a_recording_that_still_runs_is_left_alone(tmp_path):
+    """wf-recorder writes only when the picture changes: old is not dead."""
+    parts = cut_off(tmp_path, "1", [WHOLE, b"half"])
+    with open(parts / "piece-002.mp4", "rb"):
+        assert screenrec.rescue(str(tmp_path)) == []
+        assert sorted(os.listdir(parts)) == ["piece-001.mp4", "piece-002.mp4"]
+
+
+def test_screenshot_looks_for_them():
+    with open(os.path.join(APPS, "kite-screenshot-app"), encoding="utf-8") as f:
+        assert "screenrec.rescue(screenrec.videos_dir())" in f.read()

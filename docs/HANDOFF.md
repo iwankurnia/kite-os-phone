@@ -86,7 +86,7 @@ steps with the phone. Lessons for laptops: `desktop-lessons/`.
 - Use several sub-agents (Opus or lower) and fix every bug found on the way.
 
 ## How KiteOS comes in
-As a copy in `kiteos/src` (git subtree of release 2026.12.16), changed here for the phone; later releases are merged with
+As a copy in `kiteos/src` (git subtree of release 2026.12.18), changed here for the phone; later releases are merged with
 `git subtree pull`. The image is built from it (`IMAGE.md`); only the first one, for the test of the hardware, came from the pinned release.
 
 ## Facts, read from sources and not tried on the phone

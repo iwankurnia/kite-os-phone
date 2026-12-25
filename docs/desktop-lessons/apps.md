@@ -71,7 +71,19 @@ kite-os read at v2026.12.16. "Seen" means in this repository's tests or pictures
 
 ## 8. What the independent audit found in the shared code (25 December 2026)
 
-Checked in KiteOS 2026.12.16, from which our copy is; each is mended here in the file named, with a test in `tests/media/test_audit.py`.
+**Taken over in KiteOS 2026.12.17 and 2026.12.18** (kite-shell 2.1.87, kite-notes 1.1.4), partly in a better way, which our copy has since
+its update to that release. The list stays as what was found in 2026.12.16. Still open there:
+
+| What a laptop's owner would meet | File in kite-shell or kite-notes | Size |
+|---|---|---|
+| Words on a web page can look like Files' own list of cut files: "Paste" in Files then moves (not copies) the files they name | `kitefiles/clipboard.py`, `got_text` | one line |
+| Preview puts a changed picture or PDF in the place of the only one before it is on the disk: a power cut can leave an empty file | `kite-preview`, `write_atomic` | two lines |
+| Notes the same: page, notebook and attached picture without `fsync` | `kitenotes/model.py` | four lines |
+| A screenshot is written straight under its name: a full disk leaves half of it | `kite-screenshot-app`, `save` | one line |
+| One song whose file name is no UTF-8 ends Music's look through the folders (`file_uri` raises UnicodeEncodeError, only OSError is caught): the library is never complete. Such a name also stands as a title that GTK refuses | `kiteapps/music.py`, `file_uri`, `path_of_uri`, `title_from_name`, `make_track` | small |
+| "Invalid argument" and "File too large" of a FAT card are not explained | `kitefiles/engine.py`, `_message` | two lines |
+| Files does not keep the computer awake while it copies (background.md, 2) | `kitefiles/jobs.py` | three lines |
+| GitHub's tests leave out all of Files' archives: bsdtar (`libarchive-tools`) is not among their tools | `.github/workflows/build-iso.yml` | one word |
 
 | What a laptop's owner would meet | File in kite-shell | Size |
 |---|---|---|

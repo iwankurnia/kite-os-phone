@@ -368,7 +368,8 @@ def make_app():
 
     def write_atomic(path, write):
         """WRITE(tmp) a file next to PATH, then rename it over PATH (keeping
-        PATH's permissions), so a failed write never leaves half a file."""
+        PATH's permissions), so a failed write never leaves half a file. A file
+        marked read-only stays as it is: the rename would not have asked."""
         if os.path.exists(path) and not os.access(path, os.W_OK):
             raise PermissionError(errno.EACCES, "The file is protected (read-only). Save it as a copy, or take the "
                                   "protection off in Files.", path)

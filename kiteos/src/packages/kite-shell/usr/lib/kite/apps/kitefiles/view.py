@@ -94,13 +94,13 @@ class Entry:
         if info is None:
             info = query(path)
         if info is None:
-            self.name = os.path.basename(path)
+            self.name = names.base(path)
             self.is_dir, self.size, self.mtime, self.ctime = False, 0, 0, 0
             self.content_type, self.type_name = "application/octet-stream", "File"
             self.gicon = Gio.ThemedIcon.new("text-x-generic")
             self.hidden, self.is_link, self.link_target = names.is_hidden(self.name), False, None
             return
-        self.name = info.get_display_name() or info.get_name() or os.path.basename(path)
+        self.name = info.get_display_name() or names.base(path)
         ftype = info.get_file_type()
         self.is_dir = ftype == Gio.FileType.DIRECTORY or ftype == Gio.FileType.MOUNTABLE
         self.size = info.get_size()
@@ -1033,7 +1033,8 @@ class FolderView(Gtk.Box):
         size = "" if e.is_dir else names.format_size(e.size)
         type_text = e.subtitle if e.subtitle is not None else e.type_name
         shown = e.name if self.show_extensions or e.is_dir else names.without_extension(e.name)
-        return [e.name, names.ltr_name(shown), e.path, ic.get(e.gicon, self.grid_icon, scale), ic.get(e.gicon, LIST_ICON, scale),
+        return [e.name, names.ltr_name(shown), names.row_path(e.path),
+                ic.get(e.gicon, self.grid_icon, scale), ic.get(e.gicon, LIST_ICON, scale),
                 size, type_text, names.format_date(e.mtime), e.is_dir, e.path not in self.cut_paths]
 
     def _append(self, e, position=None):
@@ -1277,7 +1278,7 @@ class FolderView(Gtk.Box):
         out = []
         for p in tree_paths:
             try:
-                out.append(model[p][COL_PATH])
+                out.append(names.path_of_row(model[p][COL_PATH]))
             except (ValueError, IndexError):
                 continue
         return out
@@ -1301,7 +1302,7 @@ class FolderView(Gtk.Box):
         """Select PATHS in the view on screen. One "selection-changed" at the
         end, not one per row: with 5,000 rows chosen, a signal per row made
         the window re-read the whole selection 5,000 times (minutes)."""
-        wanted = set(paths)
+        wanted = {names.row_path(p) for p in paths}
         w = self.widget
         tree_sel = self.tree.get_selection()
         self._quiet = True
@@ -1346,7 +1347,8 @@ class FolderView(Gtk.Box):
 
     def invert_selection(self):
         chosen = set(self.selected_paths())
-        self.select_paths([row[COL_PATH] for row in self.filter if row[COL_PATH] not in chosen], scroll=False)
+        every = (names.path_of_row(row[COL_PATH]) for row in self.filter)
+        self.select_paths([p for p in every if p not in chosen], scroll=False)
 
     def count(self):
         return len(self.filter)
@@ -1748,7 +1750,7 @@ class FolderView(Gtk.Box):
         wanted = search.fold(self._typeahead)
         for row in self.filter:
             if search.fold(row[COL_NAME]).startswith(wanted):
-                self.select_paths([row[COL_PATH]])
+                self.select_paths([names.path_of_row(row[COL_PATH])])
                 break
         return True
 
