@@ -309,12 +309,15 @@ sys.path.insert(0, "/usr/lib/kite/browser")
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib
-from kitebrowser import filters, store
+from kitebrowser import engine, filters, store
 s = store.Store("/tmp/kite-home/.local/share/kite-browser"); s.set("keep tabs", False)
 for host in sys.argv[1:]: s.set_site(host, "shields", False)
 s.close()
 f = filters.Filters("/tmp/kite-home/.cache/kite-browser/filters"); loop = GLib.MainLoop(); f.start(loop.quit); loop.run()
-print("lists", f.counts, f.problem, flush=True); os._exit(0 if f.main else 1)
+cache = "/tmp/kite-home/.cache/kite-browser"; os.makedirs(cache + "/media", exist_ok=True)
+os.environ["GST_REGISTRY"] = cache + "/media/registry.bin"          # as the browser makes it 20 s after its first start
+engine.media_register(cache, loop.quit); loop.run()
+print("lists", f.counts, f.problem, os.listdir(cache + "/media"), flush=True); os._exit(0 if f.main else 1)
 '''
 HOG = '''import ctypes,mmap,sys
 libc=ctypes.CDLL(None,use_errno=True);open("/proc/self/oom_score_adj","w").write("-900")

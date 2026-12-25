@@ -11,6 +11,7 @@ treated as a hint about comfort, never as permission.
 import json
 import os
 import random
+import sys
 import time
 
 import gi
@@ -39,6 +40,38 @@ BLOCKED_KEPT = 300                                  # addresses of blocked thing
 QUIET = ("Gamepads", "PrivateClickMeasurement", "SpeechSynthesisAPI", "SpeculationRulesPrefetch", "WebGLTimerQueries",
          "EnumeratingVisibleNetworkInterfaces", "GenericCueAPI", "SKAttribution")
 LOUD = ("GlobalPrivacyControl",)                    # and on: navigator.globalPrivacyControl
+
+
+def media_folder(cache_dir):
+    return os.path.join(cache_dir, "media")
+
+
+def media_register(cache_dir, done=None):
+    """GStreamer's list of what can play what: made here, again after an update of its plug-ins, and only read by
+    pages. A page's process has no place to keep one, so each page with a film looked through all plug-ins anew."""
+    path = os.path.join(media_folder(cache_dir), "registry.bin")
+    newest = max((os.stat(folder).st_mtime for folder in _plugin_folders("/usr/lib")), default=0)
+    if os.path.exists(path) and os.stat(path).st_mtime > newest:
+        return done and done()
+
+    def made(*_):
+        if os.path.exists(path):
+            os.utime(path)                      # (GStreamer leaves a list alone that is still right)
+        if done:
+            done()
+    code = "import gi; gi.require_version('Gst', '1.0'); from gi.repository import Gst; Gst.init(None)"
+    try:
+        Gio.Subprocess.new(["nice", "-n", "15", sys.executable, "-I", "-c", code], Gio.SubprocessFlags.NONE).wait_async(
+            None, made)
+    except GLib.Error:
+        return done and done()
+
+
+def _plugin_folders(top):
+    for entry in os.scandir(top):
+        folder = os.path.join(entry.path, "gstreamer-1.0")
+        if entry.is_dir() and os.path.isdir(folder):
+            yield folder
 
 
 def site_of(url_or_host):
@@ -70,6 +103,9 @@ class Engine:
         for folder in (data_dir, cache_dir):
             os.makedirs(folder, mode=0o700, exist_ok=True)
             os.chmod(folder, 0o700)
+        self.media = media_folder(cache_dir)
+        os.makedirs(self.media, mode=0o700, exist_ok=True)
+        os.environ["GST_REGISTRY"] = os.path.join(self.media, "registry.bin")
         self.data = WebKit2.WebsiteDataManager(base_data_directory=data_dir, base_cache_directory=cache_dir)
         # WebKit reads the cache model when it makes a context, and one can only be set on a context: so the first
         # is thrown away. Without this it keeps the processes of up to 30 pages one has left, measured: ten sites
@@ -87,6 +123,13 @@ class Engine:
         # it is asked for, and without it one process would see page after page of every site.
         context = WebKit2.WebContext(website_data_manager=data, process_swap_on_cross_site_navigation_enabled=True)
         context.set_sandbox_enabled(True)                       # before the first page, or it has no effect
+        # What a page may see beside the system: the list of codecs, to read. WebKit shares the user's own list of them
+        # (~/.cache/gstreamer-1.0) for writing, and that names files which Music and Camera then load as programs: a
+        # taken-over page could get out of its sandbox that way. The same place again, to read only.
+        shared = os.path.join(GLib.get_user_cache_dir(), "gstreamer-1.0")
+        os.makedirs(shared, exist_ok=True)
+        for folder in (self.media, shared):
+            context.add_path_to_sandbox(folder, True)
         # Pages kept whole for "back" cost a page each: on a phone they are loaded again from the cache.
         context.set_cache_model(CACHE)
         context.set_web_extensions_directory(os.path.join(LIB, "extension"))
