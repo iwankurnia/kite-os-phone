@@ -16,5 +16,5 @@ shift
 sudo chmod a+rw /dev/dri/* && chmod 777 "$OUT"
 cards=(/dev/dri/card*); node=${cards[0]}         # a card, not a render node: Wayfire allocates its screen there
 devices=(); for d in /dev/dri/*; do devices+=(--device "$d"); done
-docker run --rm --shm-size=1g --cap-add SYS_NICE "${devices[@]}" -e "WLR_RENDER_DRM_DEVICE=$node" -e JOBS -e PART \
-    -v "$REPO:/repo:ro" -v "$OUT:/out" kite-mobile-ci /repo/tests/mobile/lay-over.sh "$@"
+docker run --rm --shm-size=1g --cap-add SYS_NICE ${MOBILE_DOCKER:-} "${devices[@]}" -e "WLR_RENDER_DRM_DEVICE=$node" -e JOBS -e PART \
+    -v "$REPO:/repo:ro" -v "$OUT:/out" "${MOBILE_IMAGE:-kite-mobile-ci}" /repo/tests/mobile/lay-over.sh "$@"

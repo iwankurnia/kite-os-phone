@@ -495,7 +495,7 @@ class LongList(Gtk.Container):
     def _layouts(self, cell):
         if cell.layouts is None:
             made = []
-            font = self.get_toplevel().get_style_context().get_font(Gtk.StateFlags.NORMAL)
+            font = self.get_toplevel().get_style_context().get_font(self.get_toplevel().get_state_flags())
             small = self.kind != ROWS
             words = small and bool(cell.look.second)        # an album: its name as a tab's words, the artist under it
             for size, weight in ((10.5 if words else 9.75 if small else 12, Pango.Weight.MEDIUM if words else

@@ -66,6 +66,11 @@ that changes:
 - **Order:** the keyboard goes first (the client is not asked), then a sheet (`dismissed(back)`), then this table.
 - A second Back may come before the first is answered. The compositor sends it at once; the client may answer only the last.
 
+### A page that glides
+While a page of the kit scrolls, its content lies in up to eleven subsurfaces **under** the window, which is clear there (`kitemobile/strips.py`): a step
+moves them, in the window's own frame. They are cut at the window's edges, so the window's box stays what it was. A picture taken meanwhile
+(Task view, a page kept) has to take the subsurfaces with it. At rest the window is one surface again.
+
 ### Other apps
 A toplevel that never made a motion object (Brave, Qt, plain GTK) gets the key `XF86Back` (evdev 158) on completion, with
 the bubble only. How such an app is left: Home. **Never both** the key and the event. The kit handles that key as well, so that a
@@ -118,7 +123,8 @@ tick) goes over Wayfire's IPC socket: [MOTION.md](MOTION.md), "For the shell".
 - Its height may change while it is up (another layout): the compositor follows the new size.
 - When it comes is the keyboard's own matter (`kitemobile/osk.py`, `keymodel.Wish`): it hears of fields from the input method and of
   taps from the plug-in `kite-keyboard` (`kite-keyboard/taps`). It needs `show`, `hide`, `follow_finger` and `dismissed`, nothing
-  else (without the compositor's half it maps and unmaps). Its surface is always 280 high, the gesture bar's 24 included; the picture of a pressed key stays inside it.
+  else (without the compositor's half it maps and unmaps). Its surface is 280 high, on a screen that lies on its side 192, the gesture bar's 24 included;
+  the picture of a pressed key stays inside it.
 
 ## Insets
 `insets(top, right, bottom, left)`: 36, 0, 24, 0 upright. For Start, the shades and cards `bottom` is the

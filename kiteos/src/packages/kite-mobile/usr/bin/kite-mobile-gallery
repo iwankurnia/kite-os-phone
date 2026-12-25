@@ -3,7 +3,7 @@
 (names and data are made up). For looking and for tests/mobile.
 
     kite-mobile-gallery [SCREEN]     rows, controls, fields, long, empty, offline, failed, loading, page,
-                                     sheet, choose, confirm, ask, snack, swipe, clock, files, settings, calls, press, press-sheet, board, board-pin, board-phone
+                                     sheet, choose, long-words, confirm, ask, snack, swipe, clock, files, settings, calls, press, press-sheet, board, board-pin, board-phone
 """
 import os
 import sys
@@ -167,6 +167,13 @@ class Gallery(km.PhoneWindow):
         self.later(lambda: km.choose(self, "Sort by", [
             ("name", "Name"), ("date", "Date changed", "The newest first"), ("size", "Size"), ("kind", "Kind")],
             "date", nothing))
+
+    def show_long_words(self):
+        """A sheet as high as its words are once they wrap."""
+        self.later(lambda: km.choose(self, "What the button does while a call comes in", [
+            ("a", "Stops the ringing", "The call goes on and can still be answered on the screen"),
+            ("b", "Turns the call away", "The caller hears that you are busy, and it stands under Missed"),
+            ("c", "Nothing", "As before")], "a", nothing))
 
     def show_confirm(self):
         self.later(lambda: km.confirm(self, "Delete everything?", "All 1,204 pictures go for good. There is no way back.",

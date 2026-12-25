@@ -606,7 +606,7 @@ class Slide(Gtk.DrawingArea):
         cr.set_line_width(1)
         cr.stroke()
         layout = self.create_pango_layout(self.text)
-        font = self.get_style_context().get_font(Gtk.StateFlags.NORMAL).copy()
+        font = self.get_style_context().get_font(self.get_state_flags()).copy()
         font.set_absolute_size(16 * min(1.3, km.text_scale()) * ui.Pango.SCALE)
         font.set_weight(ui.Pango.Weight.SEMIBOLD)
         layout.set_font_description(font)

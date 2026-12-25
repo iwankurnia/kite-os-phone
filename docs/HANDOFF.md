@@ -17,7 +17,7 @@ on main by hand. The kit (scrolling), the shell, the browser and the calls audit
 | merged | `background.md` | second audit done and read by the main session; on the phone start with a link from Messages while Brave is paused |
 | `wip/mobile-browser` 89aa452d | `browser.md` | works in CI. **The owner decides whether Brave leaves the image** (the branch takes it out): numbers and what would be lost are in the note. Read Browser 51730077262 and Image 51730087753; then an independent audit |
 | `wip/mobile-shell` 2738a261 | `shell.md` | the last day's work has not run in CI. Wanted: Image 51730367128 green, which goes through first start, sign-in, home, shades, Task view and lock by touch. Merge last |
-| `wip/mobile-kit` fd12b433 | `kit.md` | **do not merge yet** (main has the finished kit). Slow scrolling (17.7 ms a frame, 3.3 earlier) and the stall after an app opens are **not explained**: start with the numbers of run 51730128764. Terminal's keys are written, untried |
+| merged | `kit.md` | scrolling solved: a glide paints 2.5 % of the window a frame. On the phone compare `kite-mobile/frames` with and without `KITE_STRIPS=0` (the way back) |
 | merged | `audit-system.md` | both rounds; nothing open |
 
 Five red `kite-update` checks in "KiteOS tests" on any branch: merge main (61a463d8).
