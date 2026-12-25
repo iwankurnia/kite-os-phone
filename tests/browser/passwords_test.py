@@ -30,10 +30,15 @@ def main():
     engine_test.servers()
     screen = wayfire.Wayfire(out + "/wayfire.log")
     env = wayfire.env(WAYLAND_DISPLAY=screen.display, PYTHONUNBUFFERED="1", KITE_MOBILE="1", KITE_BROWSER_SOFTWARE="1", KITE_KIT_STRICT="1", RESULT=out)
-    done = subprocess.run(wayfire.USER + ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__), "--inside", *sys.argv[2:]],
-                          env=env, timeout=1700, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
-    text = done.stdout.decode("utf-8", "replace")
-    print(text)
+    done = subprocess.Popen(["timeout", "-k", "5", "1700"] + wayfire.USER + ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__), "--inside", *sys.argv[2:]],
+                            env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    text = ""
+    for line in done.stdout:                    # (as it comes: one that stands still says where)
+        text += line.decode("utf-8", "replace")
+        print(text.splitlines()[-1], flush=True)
+        if text.startswith("passwords: ") or "\npasswords: " in text:
+            break                               # (what it has started may live on and keep the line open)
+    done.wait(30)
     with open(out + "/passwords.log", "w", encoding="utf-8") as f:
         f.write(text)
     screen.picture(out + "/passwords.png")
@@ -56,7 +61,10 @@ def inside():
     loop = GLib.MainContext.default()
     bad = []
 
+    import faulthandler
+
     def until(condition, seconds=12):
+        faulthandler.dump_traceback_later(120, exit=True)       # (a question somebody waits an answer to runs a loop of its own, for ever)
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             while loop.pending():
