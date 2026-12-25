@@ -29,6 +29,7 @@ if [ "${1:-}" = --together ] || [ "${1:-}" = --film ]; then echo kite:204118 | c
 case ${1:-} in
     --together) program=together/together.py; shift ;;
     --film) program=together/film_lock.py; shift ;;
+    --search) program=together/search.py; shift ;;
     --perf) program=perf.py; shift ;;
     --touch) program=behave.py; shift ;;
     --typing) program=typing_toolkits.py; shift ;;

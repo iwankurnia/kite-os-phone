@@ -147,9 +147,14 @@ def an_alarm(session, rig):
         else:
             session.drag(40, 660, 320, 660, ms=400)
         session.wait(lambda: child.poll() is not None or not os.listdir(folder), 10, "the sign-in screen does not %s it" % what)
-        with open(file, encoding="utf-8") as f:
-            saved = json.load(f)
-        assert ("a1" in saved["snoozed"]) == (what == "snooze"), saved
+        def saved():                            # the door closes first, then it is written down
+            with open(file, encoding="utf-8") as f:
+                return "a1" in (json.load(f).get("snoozed") or {})
+        if what == "snooze":
+            session.wait(saved, 5, "it is not snoozed")
+            child.terminate()                   # without systemd it waits for the ten minutes itself
+        child.wait(10)
+        assert saved() == (what == "snooze")
         time.sleep(0.8)
     print("ok: an alarm snoozed and stopped on the sign-in screen")
 

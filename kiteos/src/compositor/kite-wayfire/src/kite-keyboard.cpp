@@ -27,6 +27,10 @@
 //                        the text cursor stands where the tap was: the field
 //                        that was tapped had the focus before, so the input
 //                        method hears nothing new, and the keyboard comes again.
+//                        An app that is busy when it is tapped gives the field
+//                        the focus late: it is asked again for five seconds,
+//                        until the next touch. (The keyboard itself forgets a tap
+//                        after 0.6 s: a page may focus a field by itself.)
 //
 //   kite-keyboard/field  {}: {"purpose", "hint"} (text-input-v3's numbers) of the
 //                        text field with the focus, 0 and 0 without one. Wayfire's
@@ -55,6 +59,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include <cmath>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <set>
@@ -95,6 +100,7 @@ class kite_keyboard_t : public wf::plugin_interface_t
         watchers.clear();
         tap_watchers.clear();
         after.disconnect();
+        again.disconnect();
         listen_for_taps();
     }
 
@@ -314,10 +320,12 @@ class kite_keyboard_t : public wf::plugin_interface_t
     static constexpr uint32_t TAP_MS = 500;
     static constexpr double TAP_PX   = 12;
     std::set<wf::ipc::client_interface_t*> tap_watchers;
-    static constexpr int AFTER_MS     = 90;  // the app has moved its text cursor by then
+    // after a tap: the app has moved its text cursor by then, or was busy; each after the one before
+    static constexpr int AFTER_MS[] = {90, 160, 250, 500, 1000, 1000, 2000};
     static constexpr double CURSOR_PX = 20;
     std::set<int> down;
     wf::wl_timer<false> after;
+    wf::wl_idle_call again;
     int finger = -1;            // the one that may be a tap, -1: none
     uint32_t since = 0;
     wf::pointf_t from{0, 0};
@@ -350,6 +358,8 @@ class kite_keyboard_t : public wf::plugin_interface_t
         [this] (wf::post_input_event_signal<wlr_touch_down_event> *ev)
     {
         down.insert(ev->event->touch_id);
+        after.disconnect();
+        again.disconnect();
         finger = (down.size() == 1) ? ev->event->touch_id : -1;     // a second finger: no tap
         since  = ev->event->time_msec;
         from   = kite::touch::point(ev->event->touch, ev->event->x, ev->event->y);
@@ -408,16 +418,30 @@ class kite_keyboard_t : public wf::plugin_interface_t
         event["layer"] = !view || (wf::toplevel_cast(view) == nullptr);
         event["x11"]   = surface && (wlr_xwayland_surface_try_from_wlr_surface(surface) != nullptr);
         tell_taps(event);
-        after.set_timeout(AFTER_MS, [this, at = from] ()
+        look_for_field(from, 0);
+    };
+
+    void look_for_field(wf::pointf_t at, size_t time)
+    {
+        if (time >= std::size(AFTER_MS))
+        {
+            return;
+        }
+
+        after.set_timeout(AFTER_MS[time], [this, at, time] ()
         {
             if (cursor_at(at))
             {
                 nlohmann::json event;
                 event["event"] = "kite-keyboard/field-tap";
                 tell_taps(event);
+                return;
             }
+
+            // not from inside its own call
+            again.run_once([this, at, time] () { look_for_field(at, time + 1); });
         });
-    };
+    }
 
     /** For tests: why the keyboard was not told of a tap. */
     void no_tap(const std::string& why)
