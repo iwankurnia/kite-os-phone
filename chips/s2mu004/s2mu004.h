@@ -24,6 +24,7 @@ struct s2mu004_muic {
 	struct regulator_dev *rdev;
 	/* held from looking at the mode in CHG_CTRL0 until it is changed */
 	struct mutex mode_lock;
+	bool shut_down;			/* no 5 V for the port any more */
 };
 
 /* voltage and current of the USB PD contract; false: there is none */

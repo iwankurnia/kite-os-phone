@@ -1,7 +1,7 @@
 # Independent review: safety and what comes over the air
 
-25 December 2026, two rounds on branch `wip/review` and a third by another reviewer on `wip/review3`. Neither wrote any of the
-reviewed code.
+25 December 2026, two rounds on branch `wip/review`, a third by another reviewer on `wip/review3` and a fourth on `wip/review4`, over
+what the third had changed. None of them wrote any of the reviewed code.
 **Everything here comes from reading.** The fixes compile; nothing has been tried on a phone, and no fault was
 reproduced with a real frame or a real modem. "Samsung" means the 4.4 kernel for this phone.
 
@@ -20,6 +20,9 @@ reproduced with a real frame or a real modem. "Samsung" means the 4.4 kernel for
 - The sensors have a new driver that no phone has seen (`SENSORS.md`). If they are silent, that is the driver, not a broken phone;
   leave `samsung_ssp_v2.flash_firmware` alone.
 - Try USB adapters late, and watch `dmesg` for "OTG VBUS" when a charger or a computer is plugged in.
+- **Do not start without 0508**, or keep the phone in sight under load: before it, "hardware shutdown on" may have been said of
+  a shutdown that the power controller does not let through. The line `from S-Boot: ... PS_HOLD_CONTROL 0x8...` tells whether S-Boot
+  had set that bit itself.
 - **Use the development image for the first start** (`IMAGE.md`): the kernel's messages are on the screen then. In the normal
   image a kernel that stops early shows nothing. Take 0500 and 0503 first (below): without them a panic can end in a phone
   that stands still, and a wrong fuse in one that switches itself off a second after the logo.
@@ -85,6 +88,40 @@ Third round (video codec, cameras, GNSS, ABOX, codec, what is new since; the fir
 Start-up (4ffc193): a start that fails twice is followed by a careful one, the rescue mode can be asked for with Volume up, and
 the development image shows the kernel's messages. Before, a driver that stops the phone would have done so for ever.
 
+Fourth round (0500 to 0506, the careful start, switching off):
+
+| | Fault | What it did | Fixed in |
+|---|---|---|---|
+| High | The shutdown at 115 C is raised by the temperature sensor and carried out by the power controller, if bit 31 of `PS_HOLD_CONTROL` lets it. Samsung sets that bit at each start; our kernel has it in a table that is off by default | the last protection against overheating announced as on and possibly without effect, unless S-Boot sets the bit | 0508 |
+| High | Switching off with a charger in did not work: a second's wait, a panic, KiteOS again after ten seconds | the phone could not be switched off while it charges. With 0506 S-Boot was even told that it was a restart | 0507 |
+| Medium | The port's 5 V for USB devices stayed on when the phone was switched off: the chip runs from the battery | a memory stick left in it empties the battery; a charger plugged in instead meets our 5 V | `s2mu004-typec.c` |
+| Medium | A reset waits for blocks that hang, without the time limit Samsung sets | a restart after a hang may hang, too | 0507 |
+| Medium | Started at 100 C or more, the hardware shutdown stayed off until the next restart | no last protection just when the phone comes back from an overheating | 0508 |
+| Medium | A start that fails for good was repeated for ever, and a fault screen stayed lit for ever | an empty battery overnight | `init` |
+| Low | The rescue mode ended every `dd` once an hour and at each press of a button | a copy of a partition cut off without a word | `init` |
+| Low | Asking for the rescue mode counted as a failed start | a careful start nobody needed | `init` |
+| Low | A process that listens to the buttons could outlive the start-up image | the input device open in KiteOS, for 20 seconds at most | `init` |
+| Low | No reading with Samsung's settings of the sensor passed as "cool" | no throttling at all | 0508 |
+| Low | The switch-off wrote the reset value of other Exynos chips over all of `PS_HOLD_CONTROL` and did not wait for the power key | the phone may start again when the key is held | 0507 |
+
+What 0508 does when a reading makes no sense, in this order: (1) S-Boot's own settings already show the limit or more, or the fuses give
+no usable limit: nothing is changed and bit 31 is not touched. (2) With Samsung's settings the sensor shows nothing, or less than 15
+degrees below the limit: S-Boot's settings come back, the shutdown stays off, bit 31 is not touched, and the log says so. If it was
+S-Boot's reading too that was high, it is tried again below 85 C. (3) Only when both are plausible is the shutdown armed, and then
+bit 31 set. Samsung sets the bit without any such look, before its sensor driver starts.
+
+Does anything but a charger count as one when the phone is switched off? No. Only the S2MU004 says "online" in this kernel, and not while it
+feeds the port itself (USB devices); a keyboard's or mouse's battery is of the type "battery" and is not asked; a hotspot has none. For a
+second after a USB device is pulled out the old answer may still stand: the phone then restarts, sees no charger, and starts KiteOS.
+
+The rest of Samsung's start-up table for the power controller, which we leave out, was looked through group by group: `POWER.md`, last part.
+
+Read again without a finding: the patches 0500, 0502, 0504 to 0506 and the sensors' drivers do what their text says, also when they fail half
+way (a second probe of the sound card, a camera that does not start again after sleep, a format changed in the middle). The names in
+`careful.conf` are those of the modules. `alsa-restore` without its end, and the microphones of a call, are as described.
+`loglevel=7` costs the development image an estimated 5 to 10 seconds, as each line is drawn, and shows the names and addresses of the
+Wi-Fi networks around on the screen: not a photograph to publish.
+
 Samsung's private ioctls, 4,000 lines that this kernel can never call, are no longer built, nor is `/proc/driver/unifi*/big_data`,
 which went on with a NULL device and could show 100 bytes and more of the stack (16dcc1d, 0419).
 
@@ -146,6 +183,9 @@ CVE-2019-20541 and -20531 no public description names the code, so nothing can b
   sent are still read from shared memory, and Bluetooth loops can be made to spin.
 - **USB host detection** wants a test with real adapters and chargers. If an adapter is not found, the line "PLUG_MON1 ...
   PLUG_MON2 ..." in `dmesg` says what the pins saw.
+- **Switching off with a charger in** rests on S-Boot doing for us what it does for Samsung's kernel. If it does not, KiteOS starts again.
+  Samsung also stops the power controller's own processor (`exynos_acpm_reboot()`) before each restart and switch-off; we do not, as the
+  port restarted well without.
 - **Hardware shutdown** is armed by our driver, but that the chip really switches off at 115 C is not something to try out.
 - **Sound DSP:** a DSP that changes a description after it was checked is not caught.
 - **Sensors:** any program can read them, as on every Linux computer, and so switch them on (`SENSORS.md`).

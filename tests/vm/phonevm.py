@@ -28,7 +28,7 @@ ACCOUNT, PASSWORD = "sam", "kite"
 class VM:
     running = None
 
-    def __init__(self, folder, out, name, extra="", keyboard=False):
+    def __init__(self, folder, out, name, extra="", keyboard=False, initramfs="initramfs"):
         self.out, self.name = out, name
         self.qmp_path = os.path.join(folder, name + ".qmp")
         self.shell_path = os.path.join(folder, name + ".shell")
@@ -39,7 +39,7 @@ class VM:
         args = ["qemu-system-aarch64", "-M", "virt,gic-version=3" if not KVM else "virt,gic-version=host",
                 "-accel", "kvm" if KVM else "tcg,thread=multi", "-cpu", "host" if KVM else "cortex-a72",
                 "-smp", "4", "-m", "3072", "-display", "none", "-no-user-config", "-nodefaults",
-                "-kernel", os.path.join(folder, "kernel"), "-initrd", os.path.join(folder, "initramfs"),
+                "-kernel", os.path.join(folder, "kernel"), "-initrd", os.path.join(folder, initramfs),
                 "-append", "console=ttyAMA0 console=tty0 loglevel=7 vt.global_cursor_default=0 " + extra,
                 "-drive", "if=none,id=disk,format=raw,cache=unsafe,discard=unmap,file=" + os.path.join(folder, "disk.img"),
                 "-device", "virtio-blk-pci,drive=disk",
@@ -100,6 +100,9 @@ class VM:
     def key(self, *codes):
         self.command("send-key", keys=[{"type": "qcode", "data": c} for c in codes])
         time.sleep(0.25)
+
+    def hold(self, code, seconds):
+        self.command("send-key", keys=[{"type": "qcode", "data": code}], **{"hold-time": int(seconds * 1000)})
 
     def words(self, text):
         for c in text:
@@ -314,6 +317,8 @@ def first_start(folder, out, r):
     time.sleep(5 * SLOW)
     w, h, colours = vm.shot("01-setup")
     r.check("the setup shows on a 1080 x 2220 screen", (w, h) == (WIDTH, HEIGHT) and colours > 40, "%d colours" % colours)
+    code, text = vm.run("ls -l /proc/[0-9]*/exe 2>/dev/null | grep -c busybox")
+    r.check("nothing of the start-up image runs on", text == "0", text)
     _code, text = vm.run("ss -Hltunp; getent shadow root | cut -d: -f2; ls /home")
     r.note("What listens, root's password, accounts before the setup", text)
     code, _text = vm.run("ss -Hltn | grep -v '127\\.0\\.0\\.\\|\\[::1\\]'")
@@ -439,6 +444,14 @@ def damaged(folder, out, r):
                         "grep -q 'leaves out' /run/kite/device-problem")
     r.check("that start is a careful one: no firmware, no drivers it can do without", code == 0, "" if code == 0 else text.replace("\n", " | ")[:600])
     vm.off()
+    # nobody is there: not for ever, with the screen on
+    with open(count, "w", encoding="ascii") as f:
+        f.write("8\n")
+    in_the_image(folder, "write %s /var/lib/kite/boot/attempts" % count)
+    vm = VM(folder, out, "eight-times")
+    heard(vm, "KiteOS did not start 8 times in a row", 90)
+    r.check("after eight failed starts the phone switches itself off", switches_off(vm, 100))
+    in_the_image(folder, "rm /var/lib/kite/boot/attempts")
 
 
 def faults(folder, out, r):
@@ -466,11 +479,68 @@ def faults(folder, out, r):
     vm.kill()
 
 
+def lit(vm):
+    """A screen that is switched off is black, or a note of QEMU's own in another size."""
+    w, h, colours = vm.look()
+    return (w, h) == (WIDTH, HEIGHT) and colours > 1
+
+
+def dark(vm, seconds):
+    end = time.time() + seconds * SLOW
+    while time.time() < end:
+        if not lit(vm):
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def switches_off(vm, seconds):
+    try:
+        vm.process.wait(seconds * SLOW)
+        return True
+    except subprocess.TimeoutExpired:
+        vm.kill()
+        return False
+
+
+def charging(folder, out, r):
+    """A charger plugged into a phone that is switched off (prepare.sh: initramfs-charging)."""
+    vm = VM(folder, out, "charging", "kite.start=charger", keyboard=True, initramfs="initramfs-charging")
+    ok = heard(vm, "kite-init: charging screen: 57% Charging", 90)
+    r.check("S-Boot's word and a charger: the charging screen", ok)
+    time.sleep(3)
+    vm.command("screendump", filename=os.path.join(out, "11-charging.png"), format="png")
+    r.check("it shows something", lit(vm))
+    r.check("and goes dark", dark(vm, 30))
+    code, text = vm.run("grep -c sysroot /proc/mounts; cat /sys/class/graphics/fb0/blank; ps | grep -c '[d]d bs'", 20)
+    r.check("KiteOS's partition is not mounted meanwhile, one program waits for the button",
+            text.split()[:1] == ["0"] and text.split()[-1:] == ["1"], " ".join(text.split()))
+    vm.run("echo 'Not charging' > /run/supply/charger/status; echo Overheat > /run/supply/charger/health", 20)
+    vm.key("power")
+    time.sleep(3)
+    vm.command("screendump", filename=os.path.join(out, "12-too-warm.png"), format="png")
+    r.check("the power button shows it again", lit(vm))
+    r.check("which starts nothing yet", not heard(vm, "Starting KiteOS", 0.2) and dark(vm, 30))
+    vm.hold("power", 4)
+    r.check("held down, it starts KiteOS", heard(vm, "kite-init: Starting KiteOS", 20) and heard(vm, "EXT4-fs (vda4): mounted", 60))
+    vm.kill()
+
+    vm = VM(folder, out, "unplugged", "kite.start=charger", keyboard=True, initramfs="initramfs-charging")
+    heard(vm, "kite-init: charging screen", 90)
+    vm.run("echo 0 > /run/supply/charger/online", 20)
+    r.check("unplugged, the phone switches off", switches_off(vm, 40))
+
+    # S-Boot says "charger", and Linux sees none: never a phone that only shows a battery
+    vm = VM(folder, out, "no-charger", "kite.start=charger", keyboard=True)
+    r.check("without a charger to be seen KiteOS starts", heard(vm, "no charger is seen", 90) and heard(vm, "EXT4-fs (vda4): mounted", 60))
+    vm.kill()
+
+
 def main():
     folder, out = os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])
     os.makedirs(out, exist_ok=True)
     r = Report(os.path.join(out, "report.md"))
-    for part in (power_cut, first_start, second_start, damaged, faults):
+    for part in (power_cut, first_start, second_start, damaged, faults, charging):
         try:
             part(folder, out, r)
         except Exception as e:                      # noqa: BLE001 - the other parts still tell something
