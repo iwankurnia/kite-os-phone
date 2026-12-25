@@ -430,7 +430,10 @@ class CallView(Gtk.Box):
         back = Gtk.Button()
         back.add(km.Label("Back", xalign=0.5))
         add_class(back, "kc-choice", "kc-back")
+        back.set_size_request(-1, 64)                   # it stands at the screen's edge
         back.connect("clicked", lambda *_: self.turn("main"))
+        for widget in (head, box, back):
+            widget.show_all()                           # what is not shown has no height
         rest = sum(w.get_preferred_height()[1] for w in (head, back)) + 4 * SMALL + 2 * MARGIN
         # upright, the upper part keeps the name of who calls in sight
         most = self.room() - rest if self.wide else int(self.room() * 0.72) - rest
@@ -491,6 +494,8 @@ class CallView(Gtk.Box):
             state = {"dialling": "Calling", "ringing out": "Ringing", "held": "On hold", "waiting": "Waiting"}.get(call["state"], "")
             # a clock nobody sets: networks tell the time just when a call begins
             time_ = ui.running(GLib.get_monotonic_time() // 1000 - call["since"]) if call.get("since") else ""
+            if label is self.second and state and km.text_scale() > 1.31:
+                time_ = ""                              # beside "Change" there is room for one of them
             label.set_text(" · ".join(w for w in (state, time_) if w) or "Connecting")
             ctx = label.get_style_context()
             (ctx.add_class if call["state"] == "held" else ctx.remove_class)("kc-held")

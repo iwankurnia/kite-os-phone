@@ -64,6 +64,8 @@ def look(tree, picture, scale, size, variant, allow, lines=None):
                                                                           widest(widgets, i)))
             if w.get("target"):
                 target(w, i, widgets, window, size, findings, notes)
+                if y + oy + height > size[1] + 1 and height > 1 and w["on"] and not scrolls(widgets, i):
+                    findings.append("%s ends at %d of %d and nothing scrolls there" % (say(w), y + oy + height, size[1]))
             if w.get("text") and w.get("words"):
                 text(w, i, widgets, window, normal, findings, notes)
                 # only what is on top can be judged by the picture
@@ -384,6 +386,15 @@ def has_kit(widgets):
 def any_sideways(widgets, i):
     while i >= 0:
         if widgets[i].get("sideways"):
+            return True
+        i = widgets[i]["parent"]
+    return False
+
+
+def scrolls(widgets, i):
+    """W lies in something a finger can scroll."""
+    while i >= 0:
+        if any(n in widgets[i]["type"] for n in ("Scrolle", "Viewport", "TreeView", "TextView")):
             return True
         i = widgets[i]["parent"]
     return False

@@ -488,8 +488,9 @@ def shoot(screen, out):
                 for line in screen["steps"]:
                     step(session, app, line)
                 if variant == "end":
-                    app.ask("bring")
-                    app.quiet()
+                    for _twice in range(2):         # a list that builds its rows as they come near grows once more
+                        app.ask("bring")
+                        app.quiet()
                 if keyboard:
                     if session.keyboard_top() is None:          # the steps tapped no field
                         session.ask_keyboard("Show")
