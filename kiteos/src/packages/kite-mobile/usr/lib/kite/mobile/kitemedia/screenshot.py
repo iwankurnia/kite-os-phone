@@ -23,7 +23,7 @@ from kiteapps import awake  # noqa: E402
 from kitefiles import trash  # noqa: E402
 from kitemobile import glass, metrics  # noqa: E402
 
-from . import launch, share, space  # noqa: E402
+from . import called, launch, share, space  # noqa: E402
 from .form import Form, Nothing  # noqa: E402
 from .parts import ToolBar  # noqa: E402
 
@@ -72,6 +72,10 @@ def window(Base, shots, screenrec):         # noqa: N803 - a class
     screenrec.SMALL = VIDEO
 
     class PhoneShooter(Base):
+        # a phone's windows shrink away, on slow cores for longer than the laptop's 350 ms: the picture had this
+        # window in it then, half faded
+        GONE_AFTER = 900
+
         def _build(self):
             self.phone = Form(self)
             self.mode, self.now, self.hold, self.leaving = "screen", "capture", None, False
@@ -86,6 +90,8 @@ def window(Base, shots, screenrec):         # noqa: N803 - a class
             self.record_button = km.BigButton("Start recording", self.record, icon="media-record-symbolic")
             self.pages = {}
             self.phone.push(self._capture_page())
+            kiteui.run_async(lambda: screenrec.rescue(screenrec.videos_dir()), lambda found: found and self.phone.snack(
+                "A recording that was cut off is in Videos: %s" % called(found[0])))
 
         def get_visible_child_name(self):       # what the laptop's code asks its stack
             return self.now
@@ -154,7 +160,11 @@ def window(Base, shots, screenrec):         # noqa: N803 - a class
 
         def _over(self, page):
             """Back, or the page is left: to the first page."""
-            page.on_left = lambda: self.now == page.state_name and self.show_capture()
+            def left():
+                self._apart(self.preview, self.caption, self.video_caption)     # used again on the next page
+                if self.now == page.state_name:
+                    self.show_capture()
+            page.on_left = left
             return page
 
         # -- a picture

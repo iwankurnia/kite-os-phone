@@ -64,7 +64,10 @@ def is_audio(path):
 
 
 def natural_key(text):
-    return [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", (text or "").casefold())]
+    """Every second part is a number. (Not asked with isdigit(): "²" says yes
+    and is none, and int() refuses what is thousands of figures long: a song's
+    title comes from anybody, and one of them would leave no list at all.)"""
+    return [(int(p[:18]) if n % 2 else p) for n, p in enumerate(re.split(r"(\d+)", (text or "").casefold()))]
 
 
 def walk(folders):
@@ -144,6 +147,8 @@ def title_from_name(path):
     """The title a song without tags gets: its file name, a leading track
     number and separators taken off ("03 - Blue Song.mp3" -> "Blue Song")."""
     stem = os.path.splitext(os.path.basename(path))[0]
+    from kitefiles import names
+    stem = names.shown(stem)
     cleaned = re.sub(r"^\s*\d{1,3}(?:\s*[-._)]\s*|\s+)(?=\S)", "", stem).replace("_", " ").strip()
     return cleaned or stem
 
@@ -151,13 +156,15 @@ def title_from_name(path):
 def make_track(path, tags, duration=0.0, art=None, stat=None):
     """A library entry from TAGS (GStreamer tag names -> values, as the
     discoverer gives them) and the file's size and time."""
-    def text(*names):
-        for n in names:
+    from kitefiles import names
+
+    def text(*tag_names):
+        for n in tag_names:
             v = tags.get(n)
             if isinstance(v, (list, tuple)):
                 v = ", ".join(str(x) for x in v if str(x).strip())
             if v is not None and str(v).strip():
-                return str(v).strip()
+                return names.shown(str(v).strip())
         return ""
     artist = text("artist")
     album_artist = text("album-artist") or artist
@@ -184,14 +191,15 @@ def album_key(track):
 
 def share_album_art(tracks):
     """A song with no cover of its own takes its album's (the first song with
-    one), so that every song of the album shows it in Quick settings too."""
+    one), so that every song of the album shows it in Quick settings too. Songs
+    that do not say what album they are of have none in common."""
     tracks = list(tracks)
     art = {}
     for t in tracks:
-        if t.get("art"):
+        if t.get("art") and t.get("album") != UNKNOWN_ALBUM:
             art.setdefault(album_key(t), t["art"])
     for t in tracks:
-        if not t.get("art") and album_key(t) in art:
+        if not t.get("art") and album_key(t) in art and t.get("album") != UNKNOWN_ALBUM:
             t["art"] = art[album_key(t)]
     return tracks
 
@@ -490,12 +498,12 @@ REPEAT_OF_LOOP = {v: k for k, v in LOOP_OF_REPEAT.items()}
 
 
 def file_uri(path):
-    return "file://" + urllib.parse.quote(os.path.abspath(path), safe="/")
+    return "file://" + urllib.parse.quote(os.fsencode(os.path.abspath(path)), safe="/")     # (bytes: any name)
 
 
 def path_of_uri(uri):
     if uri.startswith("file://"):
-        return urllib.parse.unquote(urllib.parse.urlparse(uri).path)
+        return os.fsdecode(urllib.parse.unquote_to_bytes(urllib.parse.urlparse(uri).path))
     return uri
 
 

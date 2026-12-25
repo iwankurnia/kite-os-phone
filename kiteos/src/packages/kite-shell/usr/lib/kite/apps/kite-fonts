@@ -75,6 +75,8 @@ def make_app():
         size (12 to 72 points, as Windows' viewer). Lines longer than the
         window are cut at its edge, as there; the height follows the text."""
 
+        wrapped = False             # a phone: every letter is seen, long lines go on in the next
+
         def __init__(self):
             super().__init__()
             self.face = None
@@ -107,6 +109,9 @@ def make_app():
                     desc = own.get_font_description().copy()
                     layout.set_font_description(desc)
                 layout.set_text(text, -1)
+                if self.wrapped and family is None:
+                    layout.set_width(max(1, width - x) * Pango.SCALE)
+                    layout.set_wrap(Pango.WrapMode.WORD_CHAR)
                 cr.set_source_rgba(rgba.red, rgba.green, rgba.blue, rgba.alpha)
                 cr.move_to(x, y)
                 PangoCairo.show_layout(cr, layout)

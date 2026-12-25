@@ -52,6 +52,30 @@ def symbol_surface(widget, name, size, colour="km_second"):
     return _icons[key]
 
 
+def number_surface(widget, number, size=metrics.ICON):
+    """A song's place on its album, where others have a symbol."""
+    from gi.repository import PangoCairo
+    scale = widget.get_scale_factor()
+    top = widget.get_toplevel()
+    found, rgba = (top if isinstance(top, Gtk.Window) else widget).get_style_context().lookup_color("km_second")
+    key = ("number", number, size, scale, rgba.to_string() if found else "")
+    if key not in _icons:
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 2 * size * scale, size * scale)
+        surface.set_device_scale(scale, scale)
+        cr = cairo.Context(surface)
+        layout = widget.create_pango_layout(str(number))
+        font = Pango.FontDescription.from_string("Inter Medium")
+        font.set_absolute_size(16 * Pango.SCALE)
+        layout.set_font_description(font)
+        wide, high = layout.get_pixel_size()
+        cr.set_source_rgba(*((rgba.red, rgba.green, rgba.blue, rgba.alpha) if found else (0.5, 0.5, 0.5, 1)))
+        cr.move_to(size - wide / 2.0, (size - high) / 2.0)
+        PangoCairo.show_layout(cr, layout)
+        surface.flush()
+        _icons[key] = surface
+    return _icons[key]
+
+
 def letter_surface(name, size=metrics.PICTURE, scale=3):
     """A person's or band's first letter on their colour, as the kit's Avatar."""
     key = ("letter", name, size, scale)
@@ -131,21 +155,57 @@ class OverTop(Gtk.Box):
         self.row.set_margin_top(top)
 
 
-class ToolBar(Gtk.Box):
-    """Up to five things to do, on glass: (icon, words, callback[, "off"])."""
+class _Night:
+    """KiteOS's dark tint in the light look too: a photo, a film and the
+    viewfinder are black round about, and so is what lies over them."""
 
-    def __init__(self, items):
+    def tint(self, _dark):
+        return "kk_night", 0.80
+
+
+class NightGlass(_Night, glass.Glass):
+    def __init__(self, radius=metrics.ROUND):
+        glass.Glass.__init__(self, radius, edge=False)      # its edge is media.css's, the same in both looks
+        self.key = ("night", radius)
+
+
+class NightMica(_Night, glass.Mica):
+    def __init__(self):
+        glass.Mica.__init__(self, 0)
+        self.key = ("night-mica",)
+
+
+def on_night(widget, radius=metrics.ROUND):
+    """Dark glass under WIDGET and white words and symbols on it."""
+    add_class(widget, "kk-night")
+    return glass.behind(widget, NightGlass(radius) if radius is not None else NightMica())
+
+
+def fit_words(label):
+    """Words under a symbol: with large type no larger than the tab pill's, for
+    five stand side by side."""
+    if metrics.text_scale() > metrics.CUT_SCALE:
+        label.set_attributes(_smaller(metrics.CUT_SCALE / metrics.text_scale()))
+
+
+class ToolBar(Gtk.Box):
+    """Up to five things to do, on glass: (icon, words, callback[, "off"]).
+    NIGHT: over a picture."""
+
+    def __init__(self, items, night=False):
         super().__init__(homogeneous=True)
         add_class(self, "kk-tools")
-        glass.behind(self, glass.Glass(metrics.ROUND))
+        if night:
+            on_night(self)
+        else:
+            glass.behind(self, glass.Glass(metrics.ROUND))
         self.buttons = {}
         for item in items:
             button = self.buttons[item[1]] = Gtk.Button()
             column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, valign=Gtk.Align.CENTER)
             column.pack_start(kiteui.icon_image(item[0], 24), False, False, 0)
             words = km.Label(item[1], use="hint", xalign=0.5)
-            if metrics.text_scale() > metrics.CUT_SCALE:    # as the tab pill's: five stand side by side
-                words.set_attributes(_smaller(metrics.CUT_SCALE / metrics.text_scale()))
+            fit_words(words)
             column.pack_start(words, False, False, 0)
             button.add(column)
             add_class(button, "kk-tool")

@@ -1,0 +1,10 @@
+# the five places: the light for a photo, the microphone for a video, and nothing moves
+run = /repo/tests/mobile/data/with.py KITE_CAMERA_TEST=2 KITE_LEDS=$HOME/leds kite-camera
+setup = python3 /repo/tests/mobile/data/media.py folders leds
+settle = 1500
+variants = light dark
+step = tap Light: off
+step = wait 300
+group = media
+# as wide as its two words, in the middle over the shutter, as drawn
+allow = Segmented 'Photo or video'

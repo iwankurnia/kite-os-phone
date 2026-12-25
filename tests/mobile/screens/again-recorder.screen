@@ -1,0 +1,18 @@
+# the page of the third recording shows all its parts
+run = kite-recorder
+setup = python3 /repo/tests/mobile/data/media.py folders recordings
+settle = 600
+variants = light
+step = tap Kite workshop
+step = wait 600
+step = key KEY_BACK
+step = wait 300
+step = tap Recording 3
+step = wait 500
+step = turn
+step = turn
+step = key KEY_BACK
+step = wait 300
+step = tap Rehearsal, second half
+step = wait 700
+group = tools

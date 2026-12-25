@@ -1,0 +1,12 @@
+# the second recording has its clock, its wave and its buttons
+run = /repo/tests/mobile/data/with.py patch=mic kite-recorder
+setup = python3 /repo/tests/mobile/data/media.py folders
+settle = 600
+variants = light
+step = tap Record
+step = wait 900
+step = tap Throw it away
+step = wait 900
+step = tap Record
+step = wait 1200
+group = tools

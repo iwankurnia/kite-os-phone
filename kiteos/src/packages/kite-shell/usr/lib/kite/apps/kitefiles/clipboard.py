@@ -60,7 +60,7 @@ class Clipboard:
         elif info == URIS:
             data.set_uris([names.path_to_uri(p) for p in self.paths])
         else:
-            data.set_text("\n".join(self.paths), -1)
+            data.set_text("\n".join(names.shown(p) for p in self.paths), -1)
 
     def _cleared(self, *_):
         if self.paths:
@@ -97,7 +97,8 @@ class Clipboard:
             clip.request_text(got_text)
 
         def got_text(_c, text):
+            # plain words come from anywhere, a web page too: such a list is copied, never moved
             op, paths = names.parse_clipboard(text or "")
-            callback(op, paths)
+            callback("copy" if paths else op, paths)
 
         clip.request_contents(Gdk.Atom.intern(names.GNOME_TARGET, False), got_gnome)
