@@ -2,7 +2,8 @@
 // kite-mobile-motion, over Wayfire's IPC socket. Never installed.
 //
 //   film/start {"dir": "/folder"}      from now on time stands still
-//   film/touch {"id", "phase": "down"|"move"|"up", "x", "y"}   now
+//   film/touch {"id", "phase": "down"|"move"|"up"|"cancel", "x", "y"}   now
+//   film/sandbox {"pid"}               that process is as if in a Flatpak
 //   film/step  {"keep": true}          one refresh on, one frame painted;
 //                                      kept as DIR/00001.rgba when asked;
 //                                      {"force": true}: all of it, also when
@@ -70,6 +71,7 @@ class film_t : public wf::plugin_interface_t
         ipc->register_method("film/touch", on_touch);
         ipc->register_method("film/step", on_step);
         ipc->register_method("film/unplug", on_unplug);
+        ipc->register_method("film/sandbox", on_sandbox);
     }
 
     bool is_unloadable() override
@@ -83,6 +85,7 @@ class film_t : public wf::plugin_interface_t
         ipc->unregister_method("film/touch");
         ipc->unregister_method("film/step");
         ipc->unregister_method("film/unplug");
+        ipc->unregister_method("film/sandbox");
     }
 
   private:
@@ -151,6 +154,13 @@ class film_t : public wf::plugin_interface_t
             ev.x = x;
             ev.y = y;
             wl_signal_emit_mutable(&touch.events.motion, &ev);
+        } else if (phase == "cancel")
+        {
+            wlr_touch_cancel_event ev{};
+            ev.touch     = &touch;
+            ev.time_msec = (uint32_t)(int64_t)now;
+            ev.touch_id  = id;
+            wl_signal_emit_mutable(&touch.events.cancel, &ev);
         } else
         {
             wlr_touch_up_event ev{};
@@ -195,6 +205,14 @@ class film_t : public wf::plugin_interface_t
             std::fwrite(pixels.data(), 1, pixels.size(), f);
             std::fclose(f);
         }
+    };
+
+    wf::ipc::method_callback on_sandbox = [] (json_t j)
+    {
+        kite::motion::test_sandbox_signal ev;
+        ev.pid = j.value("pid", 0);
+        wf::get_core().emit(&ev);
+        return wf::ipc::json_ok();
     };
 
     wf::ipc::method_callback on_unplug = [] (json_t)

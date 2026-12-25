@@ -8,6 +8,7 @@
 // inert, and the client's later requests do nothing).
 #pragma once
 
+#include "kite-motion-tuning.hpp"
 #include "kite-motion-v1-protocol.h"
 
 #include <wayfire/core.hpp>
@@ -345,7 +346,8 @@ class motion_protocol_t
                 }
 
                 const bool push = kind == KITE_MOTION_SURFACE_V1_PAGE_PUSH;
-                s->page_levels = push ? ((again && (s->page_kind == (int)kind)) ? s->page_levels + 1 : 1) : 0;
+                s->page_levels = push ? ((again && (s->page_kind == (int)kind)) ?
+                    std::min(s->page_levels + 1, tuning::MOST_PAGES) : 1) : 0;
                 s->page_kind   = kind;
                 s->page_serial = serial;
                 s->page_waits  = true;
