@@ -34,7 +34,8 @@ export _WAYFIRE_SOCKET=$BUILD/run/wayfire.socket WAYFIRE_SOCKET=$BUILD/run/wayfi
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER_ALLOW_SOFTWARE=1 LIBGL_ALWAYS_SOFTWARE=1
 export WLR_RENDER_DRM_DEVICE=${WLR_RENDER_DRM_DEVICE:-$(find /dev/dri -name 'card*' | sort | head -n1)}
 {
-    sed "s/^plugins = .*/& kite-film/" "$SRC/phone.ini"
+    # the films' keyboard is a puppet that speaks input-method-v2; the real one, on v1, is tested by tests/mobile
+    sed "s/^plugins = .*/& kite-film/; s/ input-method-v1//; s/^\[workarounds\]/&\nenable_input_method_v2 = true/" "$SRC/phone.ini"
     printf '[input]\ncursor_theme = none\n[kite-mobile-motion]\nnothing_color = \\#FF00FFFF\n'
     for n in 1 2 3 4 5; do printf '[output:HEADLESS-%s]\nmode = 1080x2220@60000\nscale = 3\n' "$n"; done
 } >"$BUILD/wayfire.ini"

@@ -66,6 +66,30 @@ def test_the_tab_pill_shares_its_room():
         assert sum(widths) <= 328 and all(48 <= w <= n for w, n in zip(widths, naturals))
 
 
+def test_the_highlight_of_a_tab_has_room():
+    rng = random.Random(5)
+    for _ in range(300):
+        words = [rng.randint(24, 80) for _ in range(rng.randint(2, 5))]
+        need = sum(words) + 24 * len(words) + 8
+        room = need + rng.randint(0, 40)
+        places = curves.pill_places(words, room)
+        gaps = [b[0] - a[0] - a[1] for a, b in zip(places, places[1:])]
+        assert places[0][0] == 4 and places[-1][0] + places[-1][1] == room - 4     # the same at both ends
+        assert max(gaps) == min(gaps) and 0 <= gaps[0] <= 4
+        assert all(cell >= w + 24 for w, (_x, cell) in zip(words, places))
+    short = curves.pill_places([90, 160, 90, 130], 326, first=1)
+    assert short[-1][0] + short[-1][1] <= 322 and short[1][1] == 184               # too much: the chosen one stays whole
+
+
+def test_a_tab_is_smaller_before_it_is_cut():
+    def words(px):
+        return [46 * px / 14, 78 * px / 14, 38 * px / 14, 73 * px / 14]             # Alarms, World clock, Timer, Stopwatch
+    assert curves.pill_size([14, 13, 12], words, 326) == 13
+    assert curves.pill_size([18.2, 18, 16, 14, 13, 12], words, 326) == 13
+    assert curves.pill_size([14, 13, 12], words, 420) == 14
+    assert curves.pill_size([14, 13, 12], words, 200) == 12
+
+
 def test_a_phone_is_told_by_its_device_package(tmp_path, monkeypatch):
     info = tmp_path / "machine-info"
     info.write_text('PRETTY_HOSTNAME="A8"\nCHASSIS="handset"\n')

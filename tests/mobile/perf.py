@@ -34,17 +34,38 @@ def imports(session):
     return out
 
 
+STARTS = ("kite-settings", "kite-settings battery", "kite-app-centre", "kite-tasks", "kite-firewall")
+
+
+def starts(session):
+    """KiteOS's own apps, warm: the middle of five starts, from the program's first line to its first
+    picture ("gtk" of the imports comes before that), and what they hold."""
+    out = {}
+    for command in STARTS:
+        times = []
+        for _ in range(5):
+            app = session.app(command)
+            app.quiet(200)
+            stats = app.ask("stats")
+            times.append(stats["first_frame_ms"])
+            app.end()
+        out[command] = dict(stats, first_frame_ms=sorted(times)[2])
+    return out
+
+
 def main():
     out = sys.argv[1]
     make_look(("light", SILK))
-    session = Session()
+    session = Session(env={"KITE_PROBE_TOUCH": ""})
     found = {}
     try:
         session.settings("light", 1.0)
         found["import_ms"] = imports(session)
+        found["starts"] = starts(session)
         for screen in ("rows", "long"):
             app = session.app("kite-mobile-gallery " + screen)
             app.quiet(200)
+            session.caught_up()
             found[screen] = app.ask("stats")
             if screen == "long":
                 app.ask("count", kind="Row")
@@ -68,7 +89,7 @@ def main():
                 app.ask("count", kind="Row")
                 session.tap(*app.find("More"))
                 time.sleep(0.8)
-                found["sheet opens (no plug-in)"] = app.ask("counted")
+                found["sheet opens"] = app.ask("counted")
             app.end()
     finally:
         text = session.log_text()

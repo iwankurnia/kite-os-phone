@@ -97,6 +97,7 @@ struct sheet_t
     motion_surface_t *motion = nullptr;
     spring_t in;           // how much of it is up
     double height = 0;
+    double wish   = 0;     // as high as it asked to be: the keyboard may leave it less
     bool leaving  = false; // on its way out
     bool gone     = false; // its window has closed
 };
@@ -147,6 +148,7 @@ struct task_t
 
     // A window that cannot be as narrow as the phone.
     double least = 0;
+    int reminded = 0;      // how often it was asked again for the same place
     bool actual  = false;
     double zoom  = 1, pan_x = 0, pan_y = 0;
     wf::geometry_t place{0, 0, 0, 0};

@@ -485,6 +485,24 @@ class Settings(kiteui.Application):
         self.window = None
 
 
+def _phone_form():
+    """On a phone the app is another one (package kite-mobile, phonesettings/):
+    a list and pages over it. It uses this package's pages and code; the names
+    below are what kite-settings and kite-apphost ask for."""
+    try:
+        import kitemobile
+    except ImportError:
+        return
+    if not kitemobile.active():
+        return
+    try:
+        from phonesettings import app
+    except Exception:                       # the laptop's form still works, in one column
+        log("no phone form:\n%s" % traceback.format_exc())
+        return
+    globals().update(Settings=app.Settings, main=app.main)
+
+
 def main(argv):
     args = argv[1:]
     if any(a in ("-h", "--help") for a in args):
@@ -499,3 +517,6 @@ def main(argv):
     for sig in (signal.SIGTERM, signal.SIGINT):
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, app.on_signal)
     return app.run(argv)
+
+
+_phone_form()

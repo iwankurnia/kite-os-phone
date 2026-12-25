@@ -17,7 +17,7 @@ gi.require_version("Gtk", "3.0")
 import kiteui  # noqa: E402
 from gi.repository import Gio, GLib, GObject, Gtk  # noqa: E402
 
-from . import metrics, sheet, widgets, window  # noqa: E402
+from . import metrics, motion, sheet, widgets, window  # noqa: E402
 
 ACCEPT = (Gtk.ResponseType.OK, Gtk.ResponseType.ACCEPT, Gtk.ResponseType.YES, Gtk.ResponseType.APPLY)
 FIRST = 200                     # rows made at once; the rest when the end comes near
@@ -132,7 +132,9 @@ class FileChooser(Gtk.Window):
                  cancel_label=None, parent=None, **_other):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self.set_title(title or "Open")
-        if transient_for or parent:
+        # with the compositor's plug-in a child as high as the screen is a page; without
+        # it a child would not be made shorter for the keyboard
+        if (transient_for or parent) and motion.client() is not None:
             self.set_transient_for(transient_for or parent)
             self.set_modal(True)
         self.action, self.multiple = action, False

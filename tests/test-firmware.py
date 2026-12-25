@@ -54,6 +54,14 @@ def main(images):
     with open(CONF, "rb") as f:
         conf = tomllib.load(f)
     assert conf["folder"] in open(os.path.join(T, "devices/samsung-jackpotlte/config"), encoding="utf-8").read()
+    # after failed starts nothing is copied and no driver is asked to look again
+    with tempfile.TemporaryDirectory() as root:
+        fw = load(root)
+        put(os.path.join(root, "run/kite/careful"))
+        fw.boot(conf)
+        with open(os.path.join(root, "run/kite/device-problem"), encoding="utf-8") as f:
+            assert "leaves out" in f.read()
+        assert not os.path.exists(os.path.join(root, "var/lib/kite/device"))
     with tempfile.TemporaryDirectory() as root:
         fw = load(root)
         # partitions: by name, on the built-in storage only

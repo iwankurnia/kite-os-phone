@@ -15,6 +15,8 @@
 #   kite-storage move-dir DIR [--user USER] kite-storage restore-dir DIR
 #   kite-storage candidates PKG...          (what move-app would move)
 #   kite-storage verify [--repair] [--quiet]
+#   kite-storage refresh                    (fetch the lists of apps and updates;
+#                                            nothing is installed)
 #   kite-storage update                     (apt full-upgrade, then removes what
 #                                            it left over and old kernels)
 #   kite-storage remove PKG...              (apt remove, with what only they
@@ -65,8 +67,9 @@ DPKG_KEEP=(-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
 need_root() { [ "$(id -u)" -eq 0 ] || die "this needs root (run it with sudo, or use App Centre)"; }
 
 # Directories that belong to many packages and must never be moved as a whole.
-SHARED_DIRS_RE='^/(opt|usr|usr/lib|usr/lib64|usr/lib/x86_64-linux-gnu|usr/libexec|usr/share|usr/local|usr/bin|usr/sbin|etc|var|var/lib)$'
-SHARED_NAMES_RE='^/usr/(share|lib|lib/x86_64-linux-gnu)/(doc|man|info|locale|icons|pixmaps|applications|mime|metainfo|appdata|menu|bash-completion|zsh|fish|fonts|dbus-1|polkit-1|glib-2\.0|gtk-[0-9.]+|gtk-doc|lintian|help|sounds|themes|thumbnailers|X11|alsa|systemd|udev|tmpfiles\.d|sysusers\.d|sysctl\.d|modules-load\.d|binfmt\.d|python3|python3\.[0-9]+|perl5|perl|girepository-1\.0|gdk-pixbuf-2\.0|gstreamer-1\.0|gio|dri|vdpau|debug|pkgconfig|cmake|mozilla|xdg-desktop-portal|gnome-shell|kservices5|kservices6|plasma|qt5|qt6|vulkan|apparmor|apparmor\.d|initramfs-tools|kernel|firmware|modules|grub|ca-certificates|keyrings|bug|common-licenses)$'
+# Debian's library folder is named after the processor (x86_64-linux-gnu, aarch64-linux-gnu).
+SHARED_DIRS_RE='^/(opt|usr|usr/lib|usr/lib64|usr/lib/[a-z0-9_]+-linux-gnu[a-z0-9]*|usr/libexec|usr/share|usr/local|usr/bin|usr/sbin|etc|var|var/lib)$'
+SHARED_NAMES_RE='^/usr/(share|lib|lib/[a-z0-9_]+-linux-gnu[a-z0-9]*)/(doc|man|info|locale|icons|pixmaps|applications|mime|metainfo|appdata|menu|bash-completion|zsh|fish|fonts|dbus-1|polkit-1|glib-2\.0|gtk-[0-9.]+|gtk-doc|lintian|help|sounds|themes|thumbnailers|X11|alsa|systemd|udev|tmpfiles\.d|sysusers\.d|sysctl\.d|modules-load\.d|binfmt\.d|python3|python3\.[0-9]+|perl5|perl|girepository-1\.0|gdk-pixbuf-2\.0|gstreamer-1\.0|gio|dri|vdpau|debug|pkgconfig|cmake|mozilla|xdg-desktop-portal|gnome-shell|kservices5|kservices6|plasma|qt5|qt6|vulkan|apparmor|apparmor\.d|initramfs-tools|kernel|firmware|modules|grub|ca-certificates|keyrings|bug|common-licenses)$'
 
 # ------------------------------------------------------------ state file --
 # One line per moved directory:  kind <TAB> pkg <TAB> user|- <TAB> original <TAB> external
@@ -243,7 +246,7 @@ candidates_for() {
             dpkg-query -L "$p" 2>/dev/null || true
         done
     } | sort -u | while IFS= read -r path; do
-        [[ "$path" =~ ^/(opt|usr/lib|usr/lib/x86_64-linux-gnu|usr/libexec|usr/share)/[^/]+$ ]] || continue
+        [[ "$path" =~ ^/(opt|usr/lib|usr/lib/[a-z0-9_]+-linux-gnu[a-z0-9]*|usr/libexec|usr/share)/[^/]+$ ]] || continue
         [[ "$path" =~ $SHARED_DIRS_RE ]] && continue
         [[ "$path" =~ $SHARED_NAMES_RE ]] && continue
         [ -d "$path" ] && [ ! -L "$path" ] || continue
@@ -844,6 +847,13 @@ clear_unneeded() {
     (( ${#kernels[@]} == 0 )) || DEBIAN_FRONTEND=noninteractive apt-get "${opts[@]}" -y purge "${kernels[@]}"
 }
 
+# App Centre on a phone asks for it: an image has no lists until apt's own
+# timer has run once.
+cmd_refresh() {
+    need_root
+    apt-get -q update
+}
+
 cmd_update() {
     need_root
     local aptopts=() before told=1 p kept=""
@@ -1081,6 +1091,7 @@ main() {
         restore-dir) cmd_restore_dir "$@" ;;
         candidates) cmd_candidates "$@" ;;
         verify) cmd_verify "$@" ;;
+        refresh) cmd_refresh ;;
         update) cmd_update ;;
         remove) cmd_remove "$@" ;;
         apt-pre-install) cmd_apt_pre_install ;;

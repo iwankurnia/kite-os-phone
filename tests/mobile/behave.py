@@ -1,7 +1,8 @@
 #!/usr/bin/python3
 """Touches the gallery as a finger would and checks by numbers what comes of
-it: behave.py OUT. Without the compositor's plug-in, so the kit's own
-fallback; the plug-in's movements are filmed by the motion track."""
+it: behave.py OUT. Once with the phone's plug-ins, once without them (the
+kit's own fallback). The movements themselves are filmed by
+kiteos/src/compositor/kite-wayfire/tests/film."""
 import os
 import sys
 import time
@@ -17,6 +18,7 @@ results = []
 def check(what, good, more=""):
     results.append(bool(good))
     print("%s %s %s" % ("ok  " if good else "FAIL", what, more if not good or more else ""), flush=True)
+    return good
 
 
 class Screen:
@@ -24,6 +26,7 @@ class Screen:
         self.session = session
         self.app = session.app("kite-mobile-gallery " + name)
         self.app.quiet(200)
+        session.caught_up()
 
     def rest(self, seconds=0.0):
         time.sleep(seconds)
@@ -45,15 +48,48 @@ class Screen:
         for window in self.app.tree()["windows"]:
             for w in window["widgets"]:
                 if w.get("text") == words:
-                    return w["rect"]
+                    x, y, width, height = w["rect"]
+                    return [x + window["at"][0], y + window["at"][1], width, height]
         return None
+
+
+def early(session):
+    """A finger that is quicker than the app's way onto the screen."""
+    for wait in (0.0, 0.06, 0.15, 0.3):
+        session.stalled = 0
+        app = session.app("kite-mobile-gallery long")
+        session.wait(lambda: any(v.get("title") == "Widgets" and v.get("mapped") for v in session.call("window-rules/list-views")), 9,
+                     "it did not open")
+        time.sleep(wait)
+        session.drag(180, 600, 180, 480, ms=160, rest=60)
+        app.quiet(300)
+        s = Screen.__new__(Screen)
+        s.session, s.app = session, app
+        before = s.scroll()
+        session.drag(180, 600, 180, 480, ms=200, rest=150)
+        s.rest(0.2)
+        after = s.scroll()
+        if session.stalled > 250:               # so slow that it was a long press
+            print("--   not counted: the compositor painted for %d ms meanwhile" % session.stalled)
+            app.end()
+            time.sleep(0.3)
+            continue
+        good = check("touched %d ms after it mapped, it scrolls the next time" % (wait * 1000), after > before + 60, (before, after))
+        if not good:
+            session.tell(app)
+        app.end()
+        time.sleep(0.3)
 
 
 def lists(session):
     s = Screen(session, "long")
     session.drag(180, 600, 180, 500, ms=400, rest=150)
     s.rest()
-    check("a slow drag moves the page with the finger, less the 8 px before it is one", 88 <= s.scroll() <= 94, s.scroll())
+    if not check("a slow drag moves the page with the finger, less the 8 px before it is one", 88 <= s.scroll() <= 94, s.scroll()):
+        session.tell(s.app)
+    heard = s.app.ask("touches")["touches"]
+    print("     the app was busy (until, ms): %s" % s.app.ask("touches")["busy"])
+    print("     the first touch: %d ms to the next word of it" % ((heard[1][1] - heard[0][1]) * 1000 if len(heard) > 1 else -1))
     session.drag(180, 600, 180, 300, ms=120)
     time.sleep(0.25)
     a = s.scroll()
@@ -104,7 +140,7 @@ def sheets(session):
     check("pulled down it goes", "Rename" not in s.words())
     session.tap(*s.app.find("More"))
     s.rest(0.3)
-    session.key("KEY_BACK")
+    session.back()
     s.rest(0.3)
     check("Back closes the sheet and leaves the page", "Rename" not in s.words() and "Widgets" in s.words())
     session.tap(*s.app.find("More"))
@@ -123,7 +159,7 @@ def pages(session):
     session.tap(*s.app.find("Storage"))
     s.rest(0.3)
     check("a row opens its page", "Home Wi-Fi" in s.words() and "Forget this network" in s.words())
-    session.key("KEY_BACK")
+    session.back()
     s.rest(0.3)
     check("Back returns to the list where it was", "Widgets" in s.words() and s.scroll() == down, (s.scroll(), down))
     session.tap(*s.app.find("Controls"))
@@ -201,7 +237,7 @@ def presses(session):
     session.lift()
     s.rest(0.4)
     check("after a long press only the menu opens", "Rename" in s.words() and not pressed(), pressed())
-    session.key("KEY_BACK")
+    session.back()
     s.rest(0.4)
     spot = s.place("Row 0")
     session.touch(150, spot[1] + 10)
@@ -247,8 +283,9 @@ def presses(session):
 def main():
     out = sys.argv[1]
     make_look(("light", SILK))
-    for part in (lists, sheets, pages, swipes, presses):
-        session = Session()
+    for part, motion in [(p, m) for m in (True, False) for p in (lists, early, sheets, pages, swipes, presses)]:
+        print("-- %s, %s" % (part.__name__, "with the phone's plug-ins" if motion else "without them"), flush=True)
+        session = Session(motion=motion)
         try:
             session.settings("light", 1.0)
             part(session)
@@ -256,12 +293,15 @@ def main():
             check("%s: %s" % (part.__name__, e), False)
             traceback.print_exc()
             try:
-                session.picture(os.path.join(out, "behave-%s.png" % part.__name__))
+                session.picture(os.path.join(out, "behave-%s%s.png" % (part.__name__, "" if motion else "-plain")))
             except Exception:
                 pass
         finally:
             text = session.log_text()
             session.close()
+            stuck = [part for part in text.split("Timeout (")[1:]]
+            for part_of in stuck[:3]:
+                print("     no word for 0.3 s under a finger: " + " | ".join(part_of.split("\n")[2:9]))
             if "Traceback" in text:
                 check("%s: an exception in the app" % part.__name__, False, text[text.index("Traceback"):][:1500])
     print("%d checks, %d failed" % (len(results), results.count(False)))
