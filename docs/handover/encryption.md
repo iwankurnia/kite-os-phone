@@ -22,7 +22,15 @@ Design, decision and what it is worth: [../ENCRYPTION.md](../ENCRYPTION.md). `wi
 | screens `set-encryption-*`, `shell-setup-recovery`, `shell-login-forgot`, `shell-login-recover` | `tools/local screens OUT encryption recover` |
 
 ## Going on from here
-The third round is done (below). What runs, and what came of it: last lines of this file. Then the main session merges.
+The third round is done (below), and a look over its own changes found nothing more. Ready to be merged. On d62a8569, 26 December 2026:
+
+| Run | Result |
+|---|---|
+| Image 51820422848 | green, 114 checks: the whole way with an encrypted home, two alarms before the sign-in, a forgotten PIN, the storage searched |
+| Encryption 51820369153, Updates 51820369344 | green |
+| `tools/local round` | green, all fourteen steps |
+
+After the merge on main: the Kernel workflow (the configuration has `CONFIG_FS_ENCRYPTION`; the image test runs on Debian's kernel), then Release, which now builds `kite-crypt`: that has not run yet.
 
 ## Audit of my own work (as somebody new, 25 December 2026)
 Found by running it and by reading it again, all mended; the independent one below found more:
@@ -53,10 +61,12 @@ Found by running it and by reading it again, all mended; the independent one bel
 **Second round, same day:** two of the fixes did not hold. A caller's limits (`RLIMIT_FSIZE` 0) switched the count off; another account's guesses shut the owner out.
 Also: "could not be checked" looked like a wrong PIN on the pad; `create` could take a renamed account's key files. Mended in "second round of the independent audit".
 
-**Third round, 25 December 2026, evening, by somebody who had written none of it.** No finding was critical.
+**Third round, 25 December 2026, evening, by somebody who had written none of it.** No finding was critical; the two that were high did not lie in `crypt/` itself.
 
 | | Fault | What it did | Now, and its test |
 |---|---|---|---|
+| High | "Slide to stop" let go of its own finger from the second time in a program on (`callscreens.Slide`; GTK's press of it was taken back by the kit) | a second alarm before the sign-in could not be stopped and lay over the PIN until it snoozed itself after five minutes. Found by the Image test, once its own alarm rang | taken in the capture phase (3a2372ec, on main ahead of this branch); a volume key snoozes there too, and an arrow leads to the PIN while it rings; `behave.py` "drags", `lock/try.py signin` |
+| High | A release (`release.yml`) did not hold `kite-crypt`, and its version did not rise with the others | no fix of the encryption would ever have reached a phone | built and asked for there; `+phoneN` in its version |
 | Medium | The waits ran by the time of day, which comes from any network, unsigned | somebody with the phone in hand and a Wi-Fi network it knows ends each wait by putting the clock forward | seconds since the start, in memory (`tries.c`); `power.py`, "the waits and the clock" |
 | Medium | `kite-crypt` ran in its caller's control group, which belongs to the owner's programs, while it held the person's lock | a program starts `su`, freezes the group: no unlocking until a restart | it leaves the group (`apart()`), and nobody waits for the lock longer than 90 s; `login.py`, `frozen()` |
 | Medium | On a kernel without fscrypt an encrypted home looked like a plain one | the start tidied `.next` key files away; right after the first start's exchange those are the only ones. The sign-in said "wrong PIN" | `HOME_ODD`: nothing is touched and it is said; `power.py`, "a kernel that knows nothing" |
