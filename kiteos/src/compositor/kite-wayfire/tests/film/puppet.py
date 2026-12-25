@@ -78,8 +78,11 @@ class Client:
         self.focus = None
         # The keyboard's half of text input: with nobody there Wayfire tells no
         # field that it has the focus.
-        self.method = self._bind(self.im.ZwpInputMethodManagerV2, 1).get_input_method(self.seat)
-        self.field = self._bind(self.ti.ZwpTextInputManagerV3, 1).get_text_input(self.seat)
+        # (The phone's own list of plug-ins has the older protocol instead, for KiteOS's keyboard.)
+        if self.im.ZwpInputMethodManagerV2.name in self.names:
+            self.method = self._bind(self.im.ZwpInputMethodManagerV2, 1).get_input_method(self.seat)
+        if self.ti.ZwpTextInputManagerV3.name in self.names:
+            self.field = self._bind(self.ti.ZwpTextInputManagerV3, 1).get_text_input(self.seat)
         self.display.roundtrip()
 
     def lock(self, picture):

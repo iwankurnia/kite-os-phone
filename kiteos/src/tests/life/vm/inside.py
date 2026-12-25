@@ -554,8 +554,9 @@ def test_ended_by_the_kernel():
 def test_memory():
     focus("life-b")
     names = ["life-m1", "life-m2", "life-m3"]
+    subprocess.run("rm -rf /tmp/www /tmp/got /tmp/tone.*", shell=True)      # /tmp is memory, too
     for name in names:
-        window(name, args=("--memory", "350"))
+        window(name, args=("--memory", "280"))
         time.sleep(1)
     ask(LIFE, "SetPolicy", "ss", "life-m1", "checkin")
     focus("life-b")
@@ -563,7 +564,7 @@ def test_memory():
         check("(%s paused)" % name, wait(lambda: frozen(name), 30))
     say("     free: %d MB" % (prop(LIFE, "MemoryFree") >> 20))
     info = app_info("life-m2")
-    check("the memory of an app", 350 <= info["memory"] >> 20 <= 480, info["memory"] >> 20)
+    check("the memory of an app", 280 <= info["memory"] >> 20 <= 410, info["memory"] >> 20)
     hog = start("life-hog", "python3", "-c", """
 import os, time
 kept = []
@@ -1021,6 +1022,14 @@ def phone_shade():
 
 
 def phone_lock():
+    try:
+        phone_locked()
+    finally:
+        open("/tmp/unlock", "w").close()        # what comes after this is not under a lock
+        wait(lambda: prop(POWER, "State") != "locked", 3)
+
+
+def phone_locked():
     if os.path.exists("/tmp/unlock"):
         os.unlink("/tmp/unlock")
     ask(("org.freedesktop.ScreenSaver", "/ScreenSaver"), "Lock")
