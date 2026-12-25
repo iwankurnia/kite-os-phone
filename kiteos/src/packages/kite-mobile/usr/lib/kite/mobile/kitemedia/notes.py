@@ -474,6 +474,7 @@ class NotebookPage(km.Page):
         self.fade.set_no_show_all(True)         # the paper needs no veil at its lower end
         self.fade.hide()
         self.on_back, self.on_left = win._notebook_back, win._notebook_left
+        self.over_foot = win.covered
 
     def _room(self, *_):
         """The paper goes on behind the tools, to the edge of the screen."""

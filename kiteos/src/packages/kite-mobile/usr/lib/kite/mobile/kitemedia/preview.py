@@ -758,6 +758,8 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             page = self.photo_page = Gtk.Overlay()
             kiteui.add_class(page, "kk-black")
             page.on_left = self._left_photo
+            page.over_foot = lambda: self.foot.get_allocated_height() + self.foot.get_margin_bottom() \
+                if self.foot.get_visible() else 0
             page.on_back = self._back
             page.quiet_back = False
             page.add(self.image_view)

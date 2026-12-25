@@ -76,7 +76,8 @@ def snack_over_foot(frame, foot=None):
     def height():
         page = frame.stack.top_page() if frame.stack is not None else None
         holder = getattr(page, "foot_holder", None) if getattr(page, "foot", None) is not None else None
-        high = foot() if foot else holder.get_preferred_height()[1] if holder is not None else 0
+        own = foot or getattr(page, "over_foot", None)      # (a page that lays its own bar over what it shows)
+        high = own() if own else holder.get_preferred_height()[1] if holder is not None else 0
         return high + metrics.SMALL if high else plain()
     frame._snack_height = height
 
