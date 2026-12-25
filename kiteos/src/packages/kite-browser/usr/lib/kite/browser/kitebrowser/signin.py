@@ -32,6 +32,7 @@ class Ask:
         self.wants = "new" if message.get("for") == "new" else "login"
         longest = message.get("longest")
         self.longest = longest if isinstance(longest, int) and 0 < longest < 10000 else 0
+        self.sends = None                       # the site a form's content goes to, when that is another one
         self.only_name = self.wants == "login" and message.get("secret") is not True
 
     @property
@@ -95,6 +96,19 @@ class SignIn:
         place = address.place_of(origin)
         return place if chain or place == top else None
 
+    def sends(self, message):
+        """Where the form around the field sends what is in it: None for the site itself (or nobody says), the name of
+        another site, or False when it goes there without encryption. Scripts can still do as they like: this is for a
+        form that somebody has put into another's page."""
+        from .engine import site_of
+        parts = address.split(message.get("action")) if isinstance(message.get("action"), str) else None
+        if parts is None or parts.scheme not in ("http", "https") or not parts.hostname:
+            return None
+        if parts.scheme == "http":
+            return False
+        site = site_of(parts.hostname.lower())
+        return None if site == site_of(address.host_of(self.tab.there)) else site
+
     # --- what it says -----------------------------------------------------------------------
     def heard(self, value, reply):
         """script-message-with-reply-received: each is answered, most of them with nothing."""
@@ -102,15 +116,16 @@ class SignIn:
         text = value.to_string() if value.is_string() else ""
         try:
             message = json.loads(text) if len(text) <= LARGEST else None
-        except ValueError:
+        except (ValueError, RecursionError):
             message = None
         kind = message.get("kind") if isinstance(message, dict) else None
         if kind == "field":
-            place = self.place(message)
+            place, sends = self.place(message), self.sends(message)
             ime = self.tab.ime
-            if place and self.tab.in_sight and ime is not None and ime.by_hand():
+            if place and sends is not False and self.tab.in_sight and ime is not None and ime.by_hand():
                 self._put_away()
                 ask = self.ask = Ask(place, message, reply, value.get_context())
+                ask.sends = sends
                 self.tab.on("signin-field", ask)
                 return True
         elif kind == "left":
@@ -227,6 +242,11 @@ class SignIn:
         """The strong password goes into the page."""
         self.made = (ask.place, secret)
         ask.answer({"fresh": secret})
+
+    def grown_old(self):
+        """What was typed for a sign-in that led nowhere is not kept."""
+        if self.attempt is not None and time.monotonic() - self.attempt.at > VALID:
+            self.attempt = None
 
     def end(self):
         """The page's process is gone, or the tab."""

@@ -60,6 +60,8 @@ def run(state):
     if state in ("offer", "update"):
         attempt = signin.Attempt("example.org", "login", "anna@example.org", "x", "")
         later(lambda b: b.show_offer(keeper.Offer(b, attempt, [{"id": "1", "name": "anna@example.org"}] if state == "update" else [])))
+    elif state == "list":
+        later(lambda b: b.app.show_passwords())
     elif state == "brought":
         def take(b):
             page = passpages.Passwords(b)

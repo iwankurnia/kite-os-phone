@@ -930,6 +930,7 @@ class Tab:
     def _load_failed(self, _view, _event, uri, error):
         self.loading = False
         quiet = (error.matches(WebKit2.network_error_quark(), WebKit2.NetworkError.CANCELLED)
+                 or error.matches(Gio.io_error_quark(), Gio.IOErrorEnum.CANCELLED)       # (what a new load has put an end to)
                  or error.matches(WebKit2.policy_error_quark(), WebKit2.PolicyError.FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE)
                  or error.domain == "WebKitPluginError")
         if quiet:                               # stopped, or it became a download: we are still where we were

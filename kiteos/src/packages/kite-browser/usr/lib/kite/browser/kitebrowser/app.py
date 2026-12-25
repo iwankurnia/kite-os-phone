@@ -134,7 +134,7 @@ class App(km.Application):
         window.connect("destroy", self._ended)
         front = None
         for key, url, title, state, left, seen, was_front, picture in (self.store.tabs() if self.store.get("keep tabs", True) else []):
-            tab = engine.Tab(self.engine, url, title=title, state=state, left=left)
+            tab = engine.Tab(self.engine, url, title=title, state=engine.without_typed(state) if state else None, left=left)
             tab.key, tab.picture, tab.seen = key, picture, time.monotonic() - max(0, time.time() - (seen or 0))
             self.tabs.append(tab)
             if was_front:

@@ -222,8 +222,16 @@ class Shown(km.Page):
         self.list, self.keeper, self.window_ = parent, parent.keeper, parent.browse.window_
         self.keeper.pages.append(self)
         self.on_left = self._gone
+        self.link = self.window_.connect("notify::is-active", lambda w, _p: None if w.is_active() else self.cover())
+
+    def cover(self):
+        """Another window is in front, or Task view, which shows this one small: at once, not after the seconds that
+        count as leaving."""
 
     def _gone(self):
+        if self.link:
+            self.window_.disconnect(self.link)
+            self.link = 0
         if self in self.keeper.pages:
             self.keeper.pages.remove(self)
 
@@ -237,7 +245,7 @@ class Shown(km.Page):
 class One(Shown):
     def __init__(self, parent, ident):
         login = parent.keeper.vault.get(ident)
-        self.ident = ident
+        self.ident, self.seen = ident, False
         super().__init__(parent, keeper.shown_place(login["host"]), actions=(km.IconButton("document-edit-symbolic", "Edit", self._edit, side="end"),))
         self.fill_card()
 
@@ -265,6 +273,10 @@ class One(Shown):
             self.add(km.Section("Note"), km.Card(km.Row(address.safe_text(login["note"]), chevron=False, lines=40)))
         self.add(km.Card(km.Row("Delete", icon="edit-delete-symbolic", destructive=True, chevron=False, on_activate=self._delete)),
                  km.Label("Saved: %s. Changed: %s." % (_when(login["made"]), _when(login["changed"])), "km-t-second", lines=2))
+
+    def cover(self):
+        if self.seen:
+            self._show()
 
     def _show(self):
         self.seen = not self.seen
@@ -327,6 +339,10 @@ class Edit(Shown):
         self.on_back = self._back
         self.on_shown = lambda: [f.entry.select_region(0, 0) for f in self.fields]     # (GTK marks all of the first one)
 
+    def cover(self):
+        if self.secret.entry.get_visibility():
+            self.secret.entry.emit("icon-press", Gtk.EntryIconPosition.SECONDARY, None)
+
     def _changed(self):
         quiet = [f.get_text() for f in self.fields] != self.before
         if quiet != self.quiet_back:
@@ -341,7 +357,8 @@ class Edit(Shown):
 
     def _strong(self):
         self.secret.entry.set_text(vault.strong())
-        self.secret.entry.set_visibility(True)
+        if not self.secret.entry.get_visibility():
+            self.secret.entry.emit("icon-press", Gtk.EntryIconPosition.SECONDARY, None)      # (with its eye)
 
     def _save(self):
         name, secret, note = self.name.get_text().strip(), self.secret.get_text(), self.note.get_text()

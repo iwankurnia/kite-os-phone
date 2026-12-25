@@ -475,20 +475,41 @@ def inside():
             at("user")
             spend(1)
             check("nothing for " + what, browse.filling is None, words(browse.foot))
-        for name in HIDDEN:
-            go(B + "/hidden-" + name)
+        start(MINE)
+        for name in [*(("hidden-" + n) for n in HIDDEN), "covered"]:
+            go(B + "/" + name)
             at("user")
-            until(lambda: browse.filling is not None, 2)
-            if browse.filling:
+            until(lambda: browse.filling is not None, 4)
+            row = browse.filling is not None
+            if row:
                 fill()
             got = values()
-            check("never into a field nobody can see (%s)" % name, RIGHT not in got, got)
-        go(B + "/covered")
+            check("the name alone where nobody can see the password's field (%s)" % name, row and got == ["anna", ""], row, got)
+        go(B + "/sent-away")
+        at("user")
+        until(lambda: browse.filling is not None, 4)
+        check("a form that sends it to another site says so", browse.filling is not None and "This form goes to evil.test" in words(browse.filling), words())
+        fill()
+        check("(and fills in nothing with one tap)", values() == ["", ""] and window.kite_phone.sheets)
+        for s in list(window.kite_phone.sheets):
+            s.close()
+        spend(0.5)
+        go(B + "/sent-open")
         at("user")
         spend(1)
-        if browse.filling:
-            fill()
-        check("nor into one that is covered", RIGHT not in values(), values())
+        check("one that sends it without encryption is offered nothing", browse.filling is None, words(browse.foot))
+        told = []
+        for logins in ((), (MINE,), ()):
+            start(*logins)
+            go(B + "/tall")
+            js("setTimeout(()=>{scrollTo(0,400);setTimeout(()=>{scrollTo(0,0)},700)},1500);''")
+            at("user")
+            spend(1)
+            shown = browse.filling is not None
+            spend(2)
+            told.append((shown, [s for s in json.loads(js("JSON.stringify(seen)")) if not s.startswith("focus")]))
+        check("a page that scrolls by a script cannot tell either", [t[0] for t in told] == [False, True, False] and told[0][1] == told[1][1] == told[2][1], told)
+        start(MINE, ("login.example.org", "cleo", "Kite-old-1"))
         go(B + "/framed")
         at("frame", dy=-120)
         until(lambda: browse.filling is not None, 4)
@@ -544,6 +565,34 @@ def inside():
         at("user")
         spend(1)
         check("nor with a certificate that was passed all the same", browse.filling is None and browse.tab.there.startswith("https://wrong.test"), browse.tab.there, browse.tab.trouble)
+
+    if section("a web app"):
+        from kitebrowser import webapps
+        ident = webapps.install("Club", B + "/login", "example.org")
+        told = []
+        for logins in ((), (MINE,)):
+            a._open_app(ident)
+            browse = a.webapps[ident].browse
+            until(lambda: browse.window_.is_active() and not browse.tab.loading and browse.tab.progress >= 1 and browse.tab.there, 10)
+            start(*logins)
+            go(B + "/login?%d" % len(logins))
+            at("user")
+            until(lambda: browse.filling is not None, 4)
+            spend(0.6)
+            told.append((words(browse.filling), [s for s in json.loads(js("JSON.stringify(seen)")) if s.startswith(("resize", "scroll"))], js("String(innerHeight)")))
+            if logins:
+                room = browse.filling.button.get_allocation()
+                x, y = browse.filling.button.translate_coordinates(browse.filling.get_toplevel(), room.width // 2, room.height // 2)
+                spend(keeper.TOO_SOON)
+                touch(x, y)
+                spend(0.5)
+                check("in a web app it is one tap, too", values() == ["anna", RIGHT], values())
+            a.webapps[ident].destroy()
+            spend(0.5)
+        check("its page sees the same with and without a saved password", "anna" in told[1][0] and "Passwords" in told[0][0] and told[0][1:] == told[1][1:], told)
+        browse = a.browse
+        window.present()
+        until(window.is_active, 5)
 
     if section("strong passwords"):
         start()
@@ -688,6 +737,8 @@ def inside():
         one._show()
         spend(0.2)
         check("Show shows it", RIGHT in words(one), words(one))
+        one.cover()
+        check("and hides it when another window comes in front", RIGHT not in " ".join(words(one)))
         a._left()
         until(lambda: window.kite_phone.stack.top_page() is page, 3)
         check("leaving the browser shuts it again", window.kite_phone.stack.top_page() is page and not keep.gate.granted())

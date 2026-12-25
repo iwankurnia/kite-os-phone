@@ -474,6 +474,8 @@ class Browse(Gtk.Overlay):
 
     def _on_bars(self, _tab, front, shown):
         if front and not self.full:
+            if not shown:                       # the row gives way as the bar would: a page that scrolls by a script
+                self.end_filling()              # could else tell the one from the other by its own height
             self.set_bars(shown)
 
     def _on_typing(self, _tab, front):

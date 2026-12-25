@@ -186,6 +186,8 @@ class Keeper:
         self.gate.end()
         for page in list(self.pages):
             page.leave()
+        for tab in self.app.engine.tabs:
+            tab.signin.grown_old()
         if not any(b.offer is not None for b in self.app.browses()):
             self.vault.forget()
 
@@ -254,12 +256,14 @@ class Keeper:
             found.sort(key=lambda f: (not f[1], f[0]["name"].casefold() != named))
             if not found:
                 return ask.answer()
-            if len(found) == 1 and found[0][1]:
+            if len(found) == 1 and found[0][1] and not ask.sends:
                 login = found[0][0]
                 return browse.show_filling(ask, login["name"] or "Saved password", "Fill in for %s" % shown_place(login["host"]),
                                            lambda: self.fill(browse, tab, ask, login))
             words = "%d saved sign-ins" % len(found) if len(found) > 1 else found[0][0]["name"] or "Saved password"
-            return browse.show_filling(ask, words, "Choose one" if len(found) > 1 else "Saved for %s" % shown_place(found[0][0]["host"]),
+            second = "Choose one" if len(found) > 1 else "This form goes to %s" % shown_place(ask.sends) if ask.sends else \
+                "Saved for %s" % shown_place(found[0][0]["host"])
+            return browse.show_filling(ask, words, second,
                                        lambda: self.choose(browse, tab, ask, found))
         return self.vault.open(opened)
 
@@ -274,7 +278,8 @@ class Keeper:
         def closed(_why):
             if not chosen:
                 ask.answer()
-        sheet = km.Sheet(browse.window_, "Fill in for %s" % shown_place(ask.place), on_closed=closed)
+        sheet = km.Sheet(browse.window_, "Fill in for %s" % shown_place(ask.place), on_closed=closed,
+                         text="This form does not stay on the site. It sends what is filled in to %s." % shown_place(ask.sends) if ask.sends else None)
         for exact, words in ((True, None), (False, "Saved for another part of the site")):
             card = km.Card()
             for login, here in found:
@@ -390,10 +395,10 @@ class Offer(Gtk.EventBox):
         box.pack_start(head, False, False, 0)
         large = metrics.text_scale() > metrics.CUT_SCALE
         row = add_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL if large else Gtk.Orientation.HORIZONTAL), "kb-offer-row")
-        never = km.TextButton("Never here", self._never)
+        never = km.TextButton("Never here", self._never) if not logins else None      # (it is saved here already)
         later = km.TextButton("Not now", browse.end_offer)
         save = km.TextButton("Update" if logins else "Save", self._save, kind="main")
-        for button in (save, later, never):     # large words: one under the other; else "Never here" at the other side
+        for button in filter(None, (save, later, never)):     # large words: one under the other; else "Never here" at the other side
             button.set_focus_on_click(False)
             button.set_halign(Gtk.Align.START if large else Gtk.Align.FILL)
             (row.pack_start if large or button is never else row.pack_end)(button, False, False, 0)

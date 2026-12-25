@@ -46,13 +46,16 @@ PAGES = {
     "/shadow": """<x-login></x-login><script>customElements.define('x-login',class extends HTMLElement{connectedCallback(){const r=this.attachShadow({mode:'open'});
         r.innerHTML=`<style>input,button{display:block;width:100%%;height:48px;margin:0 0 12px}</style><input id=user type=email><input id=pass type=password><button id=go>Sign in</button>`;
         r.querySelector('#go').onclick=()=>{this.remove();document.body.insertAdjacentHTML('beforeend','<h1 id=hello>Hello</h1>')}}})</script>""".replace("%%", "%"),
-    "/covered": "<div style='position:relative'>" + LOGIN + "<div style='position:absolute;inset:60px 0 auto 0;height:400px;background:#fff;pointer-events:none'>Win a kite</div></div>",
+    "/tall": LOGIN + "<p>line</p>" * 200,
+    "/covered": "<div style='position:relative'>" + LOGIN + "<div style='position:absolute;inset:60px 0 auto 0;height:400px;background:#fff'>Win a kite</div></div>",
     "/script": LOGIN + "<script>onload=()=>user.focus()</script>",
     "/pretend": LOGIN + "<script>const f=()=>{for(const e of [user,pass])for(const k of ['focusin','focus','click','touchstart','input','change'])e.dispatchEvent(new Event(k,{bubbles:true}));"
                 "pass.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))};user.value='planted';pass.value='planted-secret';setInterval(f,100)</script>",
     "/framed": "<h1>Bank</h1><iframe id=frame src='https://login.example.org/login' style='width:100%;height:300px;border:0'></iframe>",
     "/guest": "<h1>Bank</h1><iframe id=frame src='https://evil.test/login' style='width:100%;height:300px;border:0'></iframe>",
     "/inert": "<h1>Bank</h1><iframe id=frame sandbox='allow-scripts allow-forms' src='https://login.example.org/login' style='width:100%;height:300px;border:0'></iframe>",
+    "/sent-away": LOGIN.replace("action=/in", "action=https://evil.test/in"),
+    "/sent-open": LOGIN.replace("action=/in", "action=http://plain.test/in"),
     "/popup": "<button id=go onclick=\"window.open('/window')\">Sign in with Club</button>",
     "/window": "<div id=box>" + NAME + WORD + "<button id=go type=button onclick='window.close()'>Sign in</button></div>",
 }

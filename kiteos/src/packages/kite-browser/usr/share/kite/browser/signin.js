@@ -122,7 +122,8 @@
     if (!what) return gone();
     const mine = ++number;
     asked = { field, number: mine };
-    say("field", { number: mine, ...what }).then((said) => {
+    const form = field.form;
+    say("field", { number: mine, action: form ? String(actionOf.call(form)).slice(0, 2000) : "", ...what }).then((said) => {
       if (asked && asked.number === mine) asked = null;
       const answer = typeof said === "string" ? JSON.parse(said) : null;
       if (answer && typeof answer === "object") fill(field, answer);
