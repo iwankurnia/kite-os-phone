@@ -20,6 +20,7 @@ import errno
 import os
 import select
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
@@ -65,7 +66,9 @@ def main():
             ready = select.select([fd, apps.fd], [], [])[0]
             if apps.fd in ready:
                 for scope in apps.new():
-                    if mobile.app_of(os.path.basename(scope)) in conf["wifi_only"]:
+                    if mobile.app_of(os.path.basename(scope)) in conf["wifi_only"] and not mobile.add(NFT, scope) \
+                            and os.path.isdir(os.path.join(mobile.CGROUPS, scope)):
+                        time.sleep(0.2)                 # the rules are being loaded anew just now: once more
                         mobile.add(NFT, scope)
             if fd not in ready:
                 continue

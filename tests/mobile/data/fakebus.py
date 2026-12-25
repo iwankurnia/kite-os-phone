@@ -18,6 +18,14 @@ V = GLib.Variant
 MANAGER = "org.freedesktop.DBus.ObjectManager"
 
 
+def asked(line):
+    """What was asked of the made-up services, one a line, for does.py."""
+    folder = os.path.join(os.environ.get("HOME", ""), "fake")
+    if os.path.isdir(folder):
+        with open(os.path.join(folder, "asked.log"), "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+
+
 class Service:
     def __init__(self, name):
         self.name = name
@@ -44,11 +52,13 @@ class Service:
 
         def call(_bus, _sender, _path, _interface, method, parameters, invocation):
             _i, out, answer = methods[method]
+            asked("%s %s %s" % (path, method, parameters.unpack()))
             value = answer(parameters.unpack()) if callable(answer) else answer
             invocation.return_value(value if isinstance(value, V) else V("(%s)" % out, () if value is None else value)
                                     if out else None)
 
         def put(_bus, _sender, _path, _interface, key, value):
+            asked("%s set %s %s" % (path, key, value.unpack()))
             self.set(path, name, key, value)
             return True
         info = Gio.DBusNodeInfo.new_for_xml(xml).interfaces[0]
@@ -91,6 +101,9 @@ def run(make):
     def acquired(_bus, name):
         left.discard(name)
         if not left:
+            if os.path.isdir(os.path.join(os.environ.get("HOME", ""), "fake")):
+                with open(os.path.join(os.environ["HOME"], "fake", "services.pid"), "w", encoding="ascii") as f:
+                    f.write(str(os.getpid()))           # for does.py, which ends them as a crash would
             os.write(done, b"y")
     for service in services:
         Gio.bus_own_name_on_connection(service.bus, service.name, Gio.BusNameOwnerFlags.REPLACE

@@ -24,6 +24,7 @@ from . import activity, device, policy
 
 LOGIND = ("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager")
 MODEM = "org.freedesktop.ModemManager1"
+VOICE, CALL, TERMINATED = MODEM + ".Modem.Voice", MODEM + ".Call", 7
 NM = ("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager")
 SYSTEMD = ("org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager")
 PROPERTIES = "org.freedesktop.DBus.Properties"
@@ -32,6 +33,8 @@ QUIET = 2048                    # bytes a second: below it the app has what it w
 ONLINE_WAIT = 15
 RIDE_MS = 2000                  # after the screen came on: first the app one looks at, then the others
 RECHECK = 60                    # nobody tells when the hotspot or another program's hold ends
+UNDECIDED = 60                  # an app that is called again and again is never paused: sleep all the same
+NO_SLEEP = 90                   # s: logind took the order to sleep, and nothing came of it
 
 
 def log(text):
@@ -52,7 +55,8 @@ class Sleeper:
         self.refused_plugged = False
         self.wakes = {}                 # cookie -> (sender, app, unix time, reason)
         self.cookie = 0
-        self.timer = self.checkin_timer = self.wake_timer = self.ride_timer = 0
+        self.timer = self.checkin_timer = self.wake_timer = self.ride_timer = self.guard_timer = 0
+        self.awake_since = self.clock()         # or dark, whichever came later
         self.trying = 0                 # the number of the attempt under way, 0 none
         self.attempts = 0
         self.reading = False
@@ -83,31 +87,29 @@ class Sleeper:
         bus.call(name, path, interface, method, args, GLib.VariantType.new(kind) if kind else None,
                  Gio.DBusCallFlags.NO_AUTO_START, timeout, None, finished)
 
-    def listen(self, name, interface, member, path, callback):
+    def listen(self, name, interface, member, path, callback, about=None):
         if self.life.system is not None:
-            self.signals.append(self.life.system.signal_subscribe(name, interface, member, path, None,
+            self.signals.append(self.life.system.signal_subscribe(name, interface, member, path, about,
                                                                   Gio.DBusSignalFlags.NONE, callback))
 
     # ------------------------------------------------------------ start --
     def start(self):
-        system = self.life.system
-        voice = MODEM + ".Modem.Voice"
-        self.listen(MODEM, voice, "CallAdded", None, lambda *a: self.call_changed(a[5].unpack()[0], True))
-        self.listen(MODEM, voice, "CallDeleted", None, lambda *a: self.call_changed(a[5].unpack()[0], False))
-        if system is not None:
-            def modems(answer):
-                for interfaces in (answer[0] if answer else {}).values():
-                    for path in interfaces.get(voice, {}).get("Calls", ()):
-                        self.calls.add(path)
-                self.look()
-            self.call(system, MODEM, "/org/freedesktop/ModemManager1", "org.freedesktop.DBus.ObjectManager",
-                      "GetManagedObjects", None, "(a{oa{sa{sv}}})", modems)
+        self.listen(MODEM, VOICE, "CallAdded", None, lambda *a: self.call_changed(a[5].unpack()[0], True))
+        self.listen(MODEM, VOICE, "CallDeleted", None, lambda *a: self.call_changed(a[5].unpack()[0], False))
+        # One that is over stays in ModemManager's list until somebody deletes it;
+        # and when it or the modem goes, nobody says so of each call.
+        self.listen(MODEM, CALL, "StateChanged", None,
+                    lambda *a: a[5].unpack()[1] == TERMINATED and self.call_changed(a[2], False))
+        self.listen(MODEM, "org.freedesktop.DBus.ObjectManager", "InterfacesRemoved", None, lambda *_a: self.ask_calls())
+        self.listen("org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged", "/org/freedesktop/DBus",
+                    lambda *_a: self.ask_calls(), about=MODEM)
+        self.ask_calls()
         self.ask_allowed()
         self.plan_checkin()
 
     def stop(self):
         self.stopped = True
-        for name in ("timer", "checkin_timer", "wake_timer", "ride_timer"):
+        for name in ("timer", "checkin_timer", "wake_timer", "ride_timer", "guard_timer"):
             if getattr(self, name):
                 GLib.source_remove(getattr(self, name))
                 setattr(self, name, 0)
@@ -130,6 +132,21 @@ class Sleeper:
 
     def told(self):
         self.life.tell_properties("SleepState", "Awake", "NextCheckIn")
+
+    def ask_calls(self):
+        """Which calls there are, anew."""
+        if self.life.system is None:
+            return
+        self.calls = set()
+
+        def modems(answer):
+            for interfaces in (answer[0] if answer else {}).values():
+                for path in interfaces.get(VOICE, {}).get("Calls", ()):
+                    self.call(self.life.system, MODEM, path, PROPERTIES, "Get", GLib.Variant("(ss)", (CALL, "State")), "(v)",
+                              lambda state, path=path: self.call_changed(path, bool(state) and state[0] != TERMINATED))
+            self.look()
+        self.call(self.life.system, MODEM, "/org/freedesktop/ModemManager1", "org.freedesktop.DBus.ObjectManager",
+                  "GetManagedObjects", None, "(a{oa{sa{sv}}})", modems)
 
     def call_changed(self, path, there):
         (self.calls.add if there else self.calls.discard)(path)
@@ -154,7 +171,7 @@ class Sleeper:
     def undecided(self):
         """An app has only just left the screen: what it does is not known yet."""
         life, now = self.life, self.clock()
-        return life.pausing() and any(not a.paused and not a.reasons and not a.ending and not a.stuck
+        return now - self.awake_since < UNDECIDED and life.pausing() and any(not a.paused and not a.reasons and not a.ending and not a.stuck
                                       and policy.verdict(life.facts(a), now)[0] != "run" for a in life.apps.values())
 
     def gather(self, done):
@@ -179,7 +196,8 @@ class Sleeper:
 
         def inhibitors(answer):
             for what, who, why, mode, _uid, pid in (answer[0] if answer else ()):
-                if mode == "block" and {"sleep", "idle"} & set(what.split(":")) and pid != os.getpid():
+                # not "idle": that is over when somebody has switched the screen off
+                if mode == "block" and "sleep" in what.split(":") and pid != os.getpid():
                     found.append(("hold", who, why))
             one()
 
@@ -205,6 +223,7 @@ class Sleeper:
     # -------------------------------------------------------- the rule --
     def set_screen(self, on):
         self.dark_checks = 0
+        self.awake_since = self.clock()
         self.rule.set_screen(on, self.clock())
         if on:
             self.cancel()
@@ -249,8 +268,11 @@ class Sleeper:
                 self.timer = GLib.timeout_add_seconds(RECHECK, self.forget_found)
         elif wait > 0:
             self.timer = GLib.timeout_add(int(wait * 1000) + 1, self.look_later)
-        elif not self.trying and not self.undecided():
-            self.attempt()
+        elif not self.trying:
+            if self.undecided():        # it tells when it is decided; but not for ever
+                self.timer = GLib.timeout_add_seconds(UNDECIDED // 4, self.look_later)
+            else:
+                self.attempt()
         self.told()
         return False
 
@@ -308,6 +330,7 @@ class Sleeper:
             self.look()
             return
         self.rule.going = True
+        self.guard()
         self.told()
 
         def ordered(answer):
@@ -317,6 +340,20 @@ class Sleeper:
                 self.awake_again()
                 self.ask_allowed()
         self.call(self.life.system, *LOGIND, "Suspend", GLib.Variant("(b)", (False,)), None, ordered, timeout=60000)
+
+    def guard(self):
+        """Time stands still for this timer while the phone sleeps."""
+        if self.guard_timer:
+            GLib.source_remove(self.guard_timer)
+
+        def late():
+            self.guard_timer = 0
+            if self.rule.going:
+                log("nothing came of the order to sleep: awake")
+                self.awake_again()
+                self.rule.going = False
+            return False
+        self.guard_timer = GLib.timeout_add_seconds(NO_SLEEP, late)
 
     def arm(self):
         """Remember how things stood, and set the clock chip."""
@@ -332,6 +369,7 @@ class Sleeper:
             if self.before is None or not self.rule.going:      # somebody chose Sleep
                 self.arm()
                 self.rule.going = True
+                self.guard()
                 threading.Thread(target=lambda: device.write_count(device.read_count()), daemon=True).start()
             self.asleep = True
             self.life.booked()
@@ -341,6 +379,10 @@ class Sleeper:
     def awake_again(self):
         before, self.before = self.before, None
         self.trying = 0
+        if self.guard_timer:
+            GLib.source_remove(self.guard_timer)
+            self.guard_timer = 0
+        self.awake_since = self.clock()
         if before is None:
             return
         now, wall = self.clock(), time.time()
@@ -461,12 +503,18 @@ class Sleeper:
     def waiting_apps(self):
         return [a for a in self.life.apps.values() if a.paused and self.life.policy_of(a) == policy.CHECKIN]
 
+    def clock_changed(self):
+        self.fire_wakes()               # also those planned by the old one, a day ahead at most
+        self.plan_checkin()
+        self.look()
+
     def saver(self):
         return getattr(self.life.daemon, "power_state", "") == "saving"
 
     def next_checkin(self):
         if self.checking or not self.waiting_apps():
             return None
+        self.last_checkin = min(self.last_checkin, time.time())     # the clock was set back: not for as long as that
         return policy.next_checkin(self.last_checkin, self.life.settings["checkins"], self.dark_checks, self.saver(),
                                    time.time())
 
@@ -492,6 +540,7 @@ class Sleeper:
         self.ride_timer = 0
         if self.rule.screen:
             self.ride(person=True)
+            self.life.air()
         return False
 
     def ride(self, person=False):

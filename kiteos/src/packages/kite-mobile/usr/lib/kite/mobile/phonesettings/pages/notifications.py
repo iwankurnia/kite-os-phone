@@ -1,7 +1,6 @@
 """Settings > Notifications on a phone: do not disturb, what the lock screen may show, a
 switch for each app. All but the lock screen is the laptop's page."""
 import kitemobile as km
-import kiteui
 
 from .. import desktop, host
 
@@ -36,5 +35,5 @@ class Page(desk.Page):
     def pick_lock(self):
         def pick(value):
             self.show_lock(value)
-            kiteui.run_async(lambda: util.wf_set("kite-shell", "lock_notifications", value))
+            host.store(self, "lock_notifications", value)
         km.choose(self.window, "On the lock screen", LOCK, self.chosen, pick)

@@ -17,7 +17,8 @@ from gi.repository import Gio, GLib
 App = collections.namedtuple("App", "id name words")
 Source = collections.namedtuple("Source", "kind words limits flatpak package removable uninstall stoppable")
 FIREWALL = os.environ.get("KITE_FIREWALL_DIR", "/usr/lib/kite/firewall")
-WEB_APP = re.compile(r"^(?:brave|chrome|chromium|msedge)-[a-z]{32}-|^(?:brave|chromium)-app-|^org\.kiteos\.Browser\.app-")
+REF = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)+")          # a Flatpak app's ID
+WEB_APP = re.compile(r"^(?:brave|chrome|chromium|msedge)-[a-z]{32}-|^(?:brave|chromium|kite-browser)-app-|^kite-web-|^org\.kiteos\.Browser\.app-")
 
 
 def _run(argv, timeout=20):
@@ -46,16 +47,23 @@ def _entry(app):
         return None
 
 
+def own_process(app):
+    """Does APP run in a scope of its own? KiteOS's small apps share one, web apps a browser's: what is
+    counted or stopped by the kernel's control groups cannot tell those apart."""
+    if app.startswith(("kite-", "org.kiteos.")):
+        return app == "kite-browser"
+    return not WEB_APP.match(app)
+
+
 def source(app):
     entry = _entry(app)
     path = (entry.get_filename() if entry is not None else "") or ""
     if WEB_APP.match(app):
         return Source("web", "Web app", "A web app may use what its site was allowed in the browser: open the app, then the "
                       "browser's page for the site.", None, None, False, "", True)
-    if "/flatpak/" in path or entry is not None and entry.get_string("X-Flatpak"):
-        ref = entry.get_string("X-Flatpak") or app
-        return Source("flatpak", "From Flathub", "It lives in a box of its own. What is off here it cannot reach, whatever it "
-                      "tries; the camera, the microphone and your location it must ask for each time.", ref, None, True,
+    ref = (entry.get_string("X-Flatpak") if entry is not None else None) or (app if "/flatpak/" in path else "")
+    if REF.fullmatch(ref):                  # it names a file of Flatpak's and goes to its program
+        return Source("flatpak", "From Flathub", "It lives in a box of its own.", ref, None, True,
                       "In App Centre. Its data stays unless you remove it too", True)
     if entry is None:
         return Source("gone", "Not installed any more", "", None, None, False, "", False)
@@ -101,7 +109,7 @@ def mobile_data(app):
     where nothing enforces it (no firewall, no modem, an app that shares its
     process with others)."""
     firewall = _firewall()
-    if firewall is None or not firewall.offered():
+    if firewall is None or not firewall.offered() or not own_process(app):
         return None
     return firewall.allowed(app)
 
@@ -118,23 +126,57 @@ RIGHTS = (
      "--unshare=network"),
     ("files", "Your files", "Your home folder, without being asked", "folder-symbolic", ("filesystems", None),
      "--nofilesystem=host --nofilesystem=home"),
+    ("sound", "Sound and microphone", "Flatpak has one right for both: off, it is mute as well",
+     "audio-input-microphone-symbolic", ("sockets", "pulseaudio"), "--nosocket=pulseaudio"),
     ("devices", "Devices", "Camera, game pads and USB, without being asked", "camera-symbolic", ("devices", "all"),
      "--nodevice=all"),
 )
+BOX = ("What is off here it cannot reach. What is not listed it has no right to, or it must ask you first: the camera and "
+       "your location, for example.")
+LEAKY = ("This app may start programs outside its box, so what is off here holds back only an honest app: treat it like one from "
+         "Debian.")
 
 
 def parse_permissions(text):
     """{"shared": {"network", ...}} from `flatpak info --show-permissions` or
-    `flatpak override --show`; a leading "!" (taken away) is kept."""
-    out, inside = {}, False
+    `flatpak override --show`; a leading "!" (taken away) is kept. What it may say to the
+    session's other programs stands under "bus": {"org.freedesktop.Flatpak=talk", ...}."""
+    out, inside = {}, ""
     for line in (text or "").splitlines():
         line = line.strip()
         if line.startswith("["):
-            inside = line == "[Context]"
-        elif inside and "=" in line:
+            inside = line
+        elif inside == "[Context]" and "=" in line:
             key, value = line.split("=", 1)
             out[key] = {v for v in value.split(";") if v}
+        elif inside == "[Session Bus Policy]" and "=" in line:
+            out.setdefault("bus", set()).add(line.replace(" ", ""))
     return out
+
+
+def leaky(own):
+    """Can the app start programs outside its box, or change its own rights? By asking Flatpak or the whole
+    session bus for it, or by writing into the home folder, where Flatpak keeps the rights."""
+    if own.get("sockets", set()) & {"session-bus"}:
+        return True
+    if any(rule.split("=")[0] in ("org.freedesktop.Flatpak", "org.freedesktop.systemd1", "org.freedesktop.*") and
+           rule.split("=")[1] in ("talk", "own") for rule in own.get("bus", ())):
+        return True
+    return bool({v for v in own.get("filesystems", ()) if not v.startswith("!") and not v.endswith(":ro")
+                 and v.split(":")[0].rstrip("/") in ("home", "host", "~", "xdg-data", "xdg-data/flatpak")})
+
+
+FOLDERS = {"xdg-desktop": "Desktop", "xdg-documents": "Documents", "xdg-download": "Downloads", "xdg-music": "Music",
+           "xdg-pictures": "Pictures", "xdg-videos": "Videos", "xdg-public-share": "Public", "/media": "memory cards",
+           "/run/media": "memory cards", "/mnt": "memory cards"}
+
+
+def folders(own, chosen):
+    """Single folders the app may use without a question: they have no switch, so they are said."""
+    given = {v.split(":")[0].rstrip("/").split("/", 1)[0] if v.startswith("xdg-") else v.split(":")[0].rstrip("/")
+             for v in own.get("filesystems", ()) if "!" + v.split(":")[0] not in chosen.get("filesystems", ())}
+    names = sorted({FOLDERS[v] for v in given if v in FOLDERS})
+    return " It may use without asking: %s." % ", ".join(names) if names else ""
 
 
 def _has(permissions, right):
@@ -160,11 +202,17 @@ def rights(own, override):
 
 
 def flatpak_rights(ref):
+    """(rights(), what they are worth in words)."""
     own = _run(["flatpak", "info", "--show-permissions", ref])
     mine = _run(["flatpak", "override", "--user", "--show", ref])
     if own is None or own.returncode != 0:
-        return []
-    return rights(parse_permissions(own.stdout), parse_permissions(mine.stdout if mine is not None else ""))
+        return [], ""
+    asked, chosen = parse_permissions(own.stdout), parse_permissions(mine.stdout if mine is not None else "")
+    found = rights(asked, chosen)
+    # a home folder that is off cannot be written to either
+    shut = {key: values - {"home", "host", "~"} if key == "filesystems" and _has(chosen, ("filesystems", None)) is False
+            else values for key, values in asked.items()}
+    return found, LEAKY if leaky(shut) else BOX + folders(asked, chosen)
 
 
 def set_flatpak_right(ref, right, on):

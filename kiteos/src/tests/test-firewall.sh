@@ -182,9 +182,11 @@ SH
 cat > "$T/h/nmcli" <<'SH'
 #!/bin/sh
 case "$*" in
-    *--active*) printf '%s\n' '6c4d4876-fd97-40c9-915d-5bd48955dde3:802-11-wireless:wlan0:Home\:Net' \
-                              'e3f58ff6-e708-4040-992c-b30988299745:loopback:lo:lo' \
-                              '7a7a7a7a-1111-2222-3333-444444444444:802-11-wireless:kiteap0:Hotspot' ;;
+    *UUID,NAME*--active*) printf '%s\n' '6c4d4876-fd97-40c9-915d-5bd48955dde3:Home\:Net' \
+                              'e3f58ff6-e708-4040-992c-b30988299745:lo' '7a7a7a7a-1111-2222-3333-444444444444:Hotspot' ;;
+    *--active*) printf '%s\n' '6c4d4876-fd97-40c9-915d-5bd48955dde3:802-11-wireless:wlan0' \
+                              'e3f58ff6-e708-4040-992c-b30988299745:loopback:lo' \
+                              '7a7a7a7a-1111-2222-3333-444444444444:802-11-wireless:kiteap0' ;;
     *7a7a7a7a*) echo shared; echo ap ;;
     *) echo auto; echo infrastructure ;;
 esac

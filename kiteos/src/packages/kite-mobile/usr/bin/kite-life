@@ -22,7 +22,7 @@ thaw() {        # a cgroup.freeze file
 
 case ${1:-} in
 thaw-all)
-    for f in "$base"/*/cgroup.freeze "$base"/*/*/cgroup.freeze; do
+    for f in "$base"/*/cgroup.freeze "$base"/*/*/cgroup.freeze "$base"/*/*/*/cgroup.freeze; do
         if [ -e "$f" ]; then thaw "$f"; fi
     done
     for f in /sys/class/input/input*/inhibited; do      # a touch screen left switched off
@@ -35,8 +35,8 @@ wake)
         # as systemd-escape writes the name in the scope's
         app=$(printf '%s' "$app" | sed 's/\\/\\x5c/g; s/-/\\x2d/g; s/ /\\x20/g')
         for f in "$base"/app-*/cgroup.freeze; do
-            case $f in
-            *"-$app-"*.scope/cgroup.freeze) thaw "$f" ;;
+            case $f in      # Chromium's kind moves to a scope of its own that does not say which it is
+            *"-$app-"*.scope/cgroup.freeze | *-org.chromium.Chromium-*.scope/cgroup.freeze) thaw "$f" ;;
             esac
         done
     done

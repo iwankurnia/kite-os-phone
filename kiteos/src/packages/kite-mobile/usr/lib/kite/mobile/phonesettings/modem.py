@@ -184,7 +184,7 @@ def check_apn(form):
 def check_pin(text, what="PIN"):
     if not text:
         return ""
-    if not text.isdigit():
+    if not (text.isascii() and text.isdigit()):         # "²" and Arabic digits are digits too, but not to a SIM card
         return "A %s has digits only." % what
     if what == "PUK":
         return "" if len(text) == 8 else "A PUK has 8 digits."

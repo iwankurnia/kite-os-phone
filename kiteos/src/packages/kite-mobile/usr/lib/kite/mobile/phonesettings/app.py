@@ -196,9 +196,9 @@ class SettingsWindow(km.PhoneWindow):
     # -- who listens
     def top_changed(self):
         top = self.stack.top_page()
-        if top is self.running:
-            return
-        if self.running is not None:
+        if top is self.running or getattr(top, "kite_question", False):
+            return                      # a form is a question of the page under it: that page waits for the answer, it does not rest
+        if isinstance(self.running, host.Host):         # the list is a page of the kit's: nothing in it rests
             self.running.rest()
         came_back = isinstance(top, host.Host) and top.arrived or top is self.list and self.running is not None
         self.running = top
@@ -221,13 +221,17 @@ class SettingsWindow(km.PhoneWindow):
         if self.is_active():
             if isinstance(self.running, host.Host):
                 self.running.run()
+            elif self.running is self.list:             # the battery's level is of before by now
+                self.refresh_values()
         else:
             self.rest_timer = GLib.timeout_add_seconds(REST_AFTER, self.rest)
 
     def rest(self):
         self.rest_timer = 0
         ours = any(w.is_active() for w in Gtk.Window.list_toplevels() if isinstance(w, Gtk.Window))
-        if not ours and not self.kite_phone.sheets and isinstance(self.running, host.Host):
+        if ours:                        # a sheet of ours: look again, for nobody tells when another app covers it
+            self.rest_timer = GLib.timeout_add_seconds(REST_AFTER, self.rest)
+        elif isinstance(self.running, host.Host):
             self.running.rest()
         return False
 

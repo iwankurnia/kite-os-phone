@@ -130,6 +130,33 @@ def last_failure():
     return " ".join(filter(None, (read(base + "last_failed_dev"), read(base + "last_failed_step"))))
 
 
+# ----------------------------------------------------------------- clock --
+def _watch_clock(fd):
+    os.timerfd_settime(fd, flags=os.TFD_TIMER_ABSTIME | os.TFD_TIMER_CANCEL_ON_SET, initial=8e9)      # the year 2223
+
+
+def clock_changes():
+    """A file that can be read once somebody has set the clock, or None. Nothing
+    runs for it."""
+    try:
+        fd = os.timerfd_create(time.CLOCK_REALTIME, flags=os.TFD_NONBLOCK | os.TFD_CLOEXEC)
+        _watch_clock(fd)
+        return fd
+    except (OSError, AttributeError):
+        return None
+
+
+def clock_was_set(fd):
+    try:
+        os.read(fd, 8)
+        return False
+    except BlockingIOError:
+        return False
+    except OSError:                     # ECANCELED
+        _watch_clock(fd)
+        return True
+
+
 # --------------------------------------------------------- touch, battery --
 def touch_panels():
     """Input devices one touches where the picture is (INPUT_PROP_DIRECT): the

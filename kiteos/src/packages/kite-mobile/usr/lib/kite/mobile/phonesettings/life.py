@@ -29,7 +29,7 @@ WOKE = {"check-in": ("check-in", "check-ins"), "modem": ("call or message", "cal
 
 
 class Life:
-    """org.kiteos.Life1, asked over D-Bus: value() waits a second at most, get() and do() never."""
+    """org.kiteos.Life1, asked over D-Bus; nothing here waits for the answer."""
     NAME, PATH = "org.kiteos.Life1", "/org/kiteos/Life1"
 
     def __init__(self, on_change=None):
@@ -58,12 +58,16 @@ class Life:
             Gio.bus_unwatch_name(self.watch)
             self.watch = 0
 
-    def value(self, name):
-        try:
-            return self.bus.call_sync(self.NAME, self.PATH, bus.PROPERTIES, "Get", GLib.Variant("(ss)", (self.NAME, name)),
-                                      None, Gio.DBusCallFlags.NO_AUTO_START, 1000, None).unpack()[0]
-        except GLib.Error:
-            return None
+    def values(self, done):
+        """DONE({property: value}, or None without the service): never waits."""
+        def finished(source, result):
+            try:
+                answer = source.call_finish(result).unpack()[0]
+            except GLib.Error:
+                answer = None
+            done(answer)
+        self.bus.call(self.NAME, self.PATH, bus.PROPERTIES, "GetAll", GLib.Variant("(s)", (self.NAME,)), None,
+                      Gio.DBusCallFlags.NO_AUTO_START, 5000, None, finished)
 
     def get(self, method, done, signature="", *args):
         def finished(source, result):

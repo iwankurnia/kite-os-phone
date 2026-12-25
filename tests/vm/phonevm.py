@@ -482,9 +482,14 @@ def faults(folder, out, r):
 
 
 def lit(vm):
-    """A screen that is switched off is black, or a note of QEMU's own in another size."""
-    w, h, colours = vm.look()
-    return (w, h) == (WIDTH, HEIGHT) and colours > 1
+    """Is there something on the screen? One that is switched off is black but for a line of QEMU's own
+    ("Display output is not active"), a few hundred pixels; the figures of the charging screen fill a
+    good part of it."""
+    data = vm.picture()
+    m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", data)
+    body = data[m.end():]
+    points = range(0, len(body) - 3, 3 * 97)
+    return sum(1 for i in points if max(body[i:i + 3]) > 40) > len(points) / 200
 
 
 def dark(vm, seconds):
@@ -514,6 +519,7 @@ def charging(folder, out, r):
     vm.command("screendump", filename=os.path.join(out, "11-charging.png"), format="png")
     r.check("it shows something", lit(vm))
     r.check("and goes dark", dark(vm, 30))
+    vm.wait("true", "the root shell", 30)               # what is sent first is lost
     code, text = vm.run("grep -c sysroot /proc/mounts; cat /sys/class/graphics/fb0/blank; ps | grep -c '[d]d bs'", 20)
     r.check("KiteOS's partition is not mounted meanwhile, one program waits for the button",
             text.split()[:1] == ["0"] and text.split()[-1:] == ["1"], " ".join(text.split()))
@@ -529,6 +535,7 @@ def charging(folder, out, r):
 
     vm = VM(folder, out, "unplugged", "kite.start=charger", keyboard=True, initramfs="initramfs-charging")
     heard(vm, "kite-init: charging screen", 90)
+    vm.wait("true", "the root shell", 30)
     vm.run("echo 0 > /run/supply/charger/online", 20)
     r.check("unplugged, the phone switches off", switches_off(vm, 40))
 

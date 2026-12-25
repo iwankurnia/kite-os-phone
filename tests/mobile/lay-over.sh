@@ -20,6 +20,14 @@ chmod 755 /home/kite
 usermod -c 'Alex Morgan' kite          # a made-up person
 mkdir -p /var/lib/kite && echo v2026.12.16 > /var/lib/kite/release
 program=inside.py
-case ${1:-} in --perf) program=perf.py; shift ;; --touch) program=behave.py; shift ;; --typing) program=typing_toolkits.py; shift ;; --apps) program=apps.py; shift ;; --lock) program=lock/try.py; shift ;; esac
+case ${1:-} in
+    --perf) program=perf.py; shift ;;
+    --touch) program=behave.py; shift ;;
+    --typing) program=typing_toolkits.py; shift ;;
+    --soak) program=soak.py; shift ;;
+    --does) program=does.py; shift ;;
+    --apps) program=apps.py; shift ;;
+    --lock) program=lock/try.py; shift ;;
+esac
 exec setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 \
     python3 /repo/tests/mobile/$program /out "$@"
