@@ -20,6 +20,7 @@ from . import glass, look, metrics  # noqa: E402
 from .motion import Motion  # noqa: E402
 from .oskclient import ask as ask_keyboard  # noqa: E402
 from .scroll import Scroller  # noqa: E402
+from .strips import Strips  # noqa: E402
 from .widgets import BigButton, Column, Fab, IconButton, Label, Snackbar, TabPill, icon_image, set_name  # noqa: E402
 
 add_class = kiteui.add_class
@@ -116,6 +117,7 @@ class Page(Gtk.Overlay):
         if scroll:
             self.scroller = Scroller(self.column, on_refresh)
             self.scroller.get_vadjustment().connect("value-changed", self._scrolled)
+            self.scroller.kinetic.strips = Strips(self.scroller.kinetic, lambda cr: self._draw_mica(self, cr))
             super().add(self.scroller)
         else:
             super().add(self.column)

@@ -280,15 +280,47 @@ def presses(session):
     s.app.end()
 
 
+def pictures(session, out):
+    """While a finger holds the page the compositor shows it from strips (kitemobile/strips.py), at rest
+    GTK does: the two must look the same, on every part of the page."""
+    from PIL import Image, ImageChops
+    s = Screen(session, "rows")
+    for turn, (y0, y1) in enumerate(((600, 420), (600, 250), (300, 460), (300, 640))):
+        session.drag(180, y0, 180, y1, ms=300, rest=1300)       # as long as the bar at the side needs to go
+        names = [os.path.join(out, "strips-%d-%s.png" % (turn, what)) for what in ("held", "rest")]
+        session.touch(180, y0)
+        for i in range(1, 11):
+            time.sleep(0.02)
+            session.touch(180, y0 + (y1 - y0) * i / 10.0)
+        time.sleep(1.3)
+        gliding = s.app.ask("strips")
+        session.picture(names[0])
+        session.lift()
+        time.sleep(0.4)
+        after = s.app.ask("strips")
+        if turn == 3:
+            time.sleep(1.0)                                     # pulled past the top: it springs back
+        session.picture(names[1])
+        check("a held page lies in strips under the window, a page at rest does not", gliding["gliding"] and not after["gliding"],
+              (gliding, after))
+        if turn == 3:
+            continue
+        with Image.open(names[0]) as a, Image.open(names[1]) as b:
+            box = (0, 0, a.width, a.height)
+            off = ImageChops.difference(a.convert("RGB").crop(box), b.convert("RGB").crop(box)).convert("L").point(lambda v: 255 if v > 6 else 0)
+        check("... and looks the same", off.getbbox() is None, off.getbbox())
+    s.app.end()
+
+
 def main():
     out = sys.argv[1]
     make_look(("light", SILK))
-    for part, motion in [(p, m) for m in (True, False) for p in (lists, early, sheets, pages, swipes, presses)]:
+    for part, motion in [(p, m) for m in (True, False) for p in (lists, pictures, early, sheets, pages, swipes, presses)]:
         print("-- %s, %s" % (part.__name__, "with the phone's plug-ins" if motion else "without them"), flush=True)
         session = Session(motion=motion)
         try:
             session.settings("light", 1.0)
-            part(session)
+            part(session, out) if part is pictures else part(session)
         except Exception as e:
             check("%s: %s" % (part.__name__, e), False)
             traceback.print_exc()

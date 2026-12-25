@@ -56,25 +56,26 @@ def starts(session):
 
 
 # What a gliding list costs, with the phone's plug-ins and without (more to leave out: Session(without=...)).
-SETS = (("without plug-ins", dict(motion=False)), ("phone", {}))
+SETS = (("without plug-ins", dict(motion=False)), ("phone", {}), ("moved by GTK", dict(env={"KITE_STRIPS": "0"})))
 
 
 def messages(text):
-    """From WAYLAND_DEBUG: buffers made, frames sent, and the part of the window sent again with each."""
-    commits = damage = 0
-    areas = []
+    """From WAYLAND_DEBUG: frames of the window (the surface GTK draws on), buffers made, and how
+    many screens of pixels went to the compositor with one frame, everything counted."""
+    commits, sent = {}, 0.0
     for line in text.splitlines():
-        if ".damage" in line and "->" in line:
-            x, y, w, h = [min(4000, int(v)) for v in re.search(r"\((.*)\)", line).group(1).split(", ")]
-            damage += min(w, 360) * min(h, 740)
-        elif re.search(r"-> wl_surface#\d+\.commit", line):
-            commits += 1
-            if damage:
-                areas.append(damage / (360 * 740.0))
-            damage = 0
-    areas.sort()
-    return {"commits": commits, "buffers_made": len(re.findall(r"-> wl_shm_pool#\d+\.create_buffer", text)),
-            "released": len(re.findall(r"wl_buffer#\d+\.release", text)), "sent": round(areas[len(areas) // 2], 3) if areas else 0}
+        found = re.search(r"-> wl_surface#(\d+)\.(damage|damage_buffer|commit)\((.*)\)", line)
+        if not found:
+            continue
+        if found.group(2) == "commit":
+            commits[found.group(1)] = commits.get(found.group(1), 0) + 1
+            continue
+        _x, _y, w, h = [int(v) for v in found.group(3).split(", ")]
+        wide, high = (360, 740) if found.group(2) == "damage" else (1080, 2220)
+        sent += min(w, wide) * min(h, high) / float(wide * high)
+    frames = max(commits.values(), default=0)
+    return {"commits": frames, "surfaces": len(commits), "buffers_made": len(re.findall(r"-> wl_shm_pool#\d+\.create_buffer", text)),
+            "released": len(re.findall(r"wl_buffer#\d+\.release", text)), "sent": round(sent / max(1, frames), 3)}
 
 
 def copy_ms():
@@ -108,6 +109,7 @@ def glide(session, more, words=False):
     found = app.ask("counted")
     found["compositor_ms"], found["for_s"] = session.used() - used, round(time.monotonic() - began, 2)
     found["went"] = app.ask("scroll")["values"][0]
+    found["kib"] = app.ask("stats")["Pss"]
     time.sleep(1.5)                             # its bar at the side has faded: nothing wakes the program now
     slept = switches(app.child.pid)
     time.sleep(4)
@@ -121,7 +123,8 @@ def glide(session, more, words=False):
 def glides():
     out = {}
     for name, how in SETS:
-        session = Session(env={"KITE_PROBE_TOUCH": ""}, **how)
+        how = dict(how, env=dict(how.get("env", {}), KITE_PROBE_TOUCH=""))
+        session = Session(**how)
         try:
             session.settings("light", 1.0)
             glide(session, {})                  # warm
@@ -137,7 +140,7 @@ def glides():
 
 # The same list and compositor, the app told to do something in another way.
 WAYS = (("as it is", {}), ("memory kept", {"GLIBC_TUNABLES": "glibc.malloc.trim_threshold=268435456:glibc.malloc.mmap_threshold=33554432"}),
-        ("large pages", {"GLIBC_TUNABLES": "glibc.malloc.hugetlb=1"}), ("no pixel cache", {"GTK_DEBUG": "no-pixel-cache"}))
+        ("large pages", {"GLIBC_TUNABLES": "glibc.malloc.hugetlb=1"}), ("moved by GTK", {"KITE_STRIPS": "0"}))
 
 
 def why(out):

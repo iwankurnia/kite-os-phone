@@ -344,6 +344,19 @@ def answer(request):
         found = counter[0].stop()
         counter[0] = None
         return found
+    if do == "strips":
+        found = []
+
+        def look(widget):
+            strips = getattr(getattr(widget, "kite_kinetic", None), "strips", None)
+            if strips is not None and widget.get_mapped():
+                found.append(strips)
+            for child in kids_of(widget):
+                look(child)
+        for window in Gtk.Window.list_toplevels():
+            if window.get_mapped():
+                look(window)
+        return {"gliding": any(s.gliding for s in found), "kept": sum(len(s.kept) for s in found)}
     if do == "scroll":
         found = []
 

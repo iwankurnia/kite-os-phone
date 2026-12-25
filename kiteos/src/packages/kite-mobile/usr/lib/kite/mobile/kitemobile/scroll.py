@@ -8,10 +8,11 @@ presses nothing. The mouse, a touchpad and a pen keep GTK's own ways.
 
 `Scroller` is a ready one for a page: downwards only, with pull to refresh.
 
-What a frame costs: GTK keeps the page's picture a little larger than the
-view and moves it; rows are not drawn again (measured in tests/mobile). The
-picture past the end is moved the same way, no layout happens while a finger
-moves.
+What a frame costs: a page of the kit (window.Page) is moved by the compositor,
+see strips.py. Anywhere else GTK keeps the content's picture a little larger
+than the view and paints the whole view from it, rows are not drawn again; the
+picture past the end is moved the same way. No layout happens while a page moves
+(measured in tests/mobile/perf.py).
 """
 import gi
 
@@ -93,6 +94,7 @@ class Bar:
             self.fade()
             self.fade = None
         self.seen, self.last = 1.0, GLib.get_monotonic_time() / 1000.0
+        self.repaint()
         if not self.timer:
             self.timer = GLib.timeout_add(self.REST, self._rest)
 
@@ -107,8 +109,7 @@ class Bar:
         def step(t):
             self.seen = 1.0 - t
             if self.sw.get_mapped():
-                wide = self.WIDE + 2 * self.EDGE
-                self.sw.queue_draw_area(self.sw.get_allocated_width() - wide, 0, wide, self.sw.get_allocated_height())
+                self.repaint()
         self.fade = metrics.animate(self.sw, metrics.QUICK, step)
         return False
 
@@ -121,16 +122,25 @@ class Bar:
             self.fade = None
         self.seen = 0.0
 
-    def _draw(self, sw, cr):
-        adj = self.adj
+    def repaint(self):
+        """The strip it lies in is painted with the next frame."""
+        wide = self.WIDE + 2 * self.EDGE
+        self.sw.queue_draw_area(self.sw.get_allocated_width() - wide, 0, wide, self.sw.get_allocated_height())
+
+    def _draw(self, _sw, cr):
+        self.paint(cr)
+        return False
+
+    def paint(self, cr):
+        sw, adj = self.sw, self.adj
         room, whole = _room(adj), adj.get_upper() - adj.get_lower()
         if self.seen <= 0 or room < 1:
-            return False
+            return
         head, foot = self.room
         high = sw.get_allocated_height() - head - foot
         long = max(self.LEAST, high * adj.get_page_size() / whole)
         if long >= high:
-            return False
+            return
         y = head + (high - long) * min(1.0, max(0.0, (adj.get_value() - adj.get_lower()) / room))
         x, r = sw.get_allocated_width() - self.EDGE - self.WIDE, self.WIDE / 2.0
         colour = sw.get_style_context().get_color(Gtk.StateFlags.NORMAL)
@@ -140,7 +150,6 @@ class Bar:
         cr.move_to(x + r, y + r)
         cr.line_to(x + r, y + long - r)
         cr.stroke()
-        return False
 
 
 class Kinetic:
@@ -165,6 +174,8 @@ class Kinetic:
         sw.set_capture_button_press(False)
         sw.kite_kinetic = self
         self.bar = Bar(sw)
+        self.strips = None                      # strips.py: the compositor moves the page (window.Page)
+        self.held = False                       # a finger is on it
         drag = self.drag = Gtk.GestureDrag.new(sw)
         drag.set_touch_only(True)
         drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
@@ -215,7 +226,7 @@ class Kinetic:
 
     # -- the finger
     def _begin(self, gesture, _x, _y):
-        self.axis = None
+        self.axis, self.held = None, True
         self.speed = curves.Speed()
         moving = self.motion is not None
         self.carried = 0.0
@@ -251,10 +262,10 @@ class Kinetic:
             axis = VERTICAL if abs(dy) >= abs(dx) else HORIZONTAL
             along = dy if axis == VERTICAL else dx
             if self._inner(axis, -along) or not self._wants(axis, -along):
-                gesture.set_state(Gtk.EventSequenceState.DENIED)
+                self._not_mine(gesture)
                 return
             if axis == VERTICAL and along > 0 and self.sheet and not _can_move(self._adj(axis), -along):
-                gesture.set_state(Gtk.EventSequenceState.DENIED)
+                self._not_mine(gesture)
                 self.sheet()
                 return
             self.axis = axis
@@ -263,6 +274,16 @@ class Kinetic:
         along = (dy if self.axis == VERTICAL else dx) - self.origin
         self.speed.add(self._time(), -along)
         self._want(self.start + self.start_over - along)
+
+    def _not_mine(self, gesture):
+        gesture.set_state(Gtk.EventSequenceState.DENIED)
+        self.held = False
+        self._stopped()
+
+    def _stopped(self):
+        """Nothing moves the page and no finger holds it: it goes back into the window."""
+        if self.strips is not None and self.strips.gliding and self.motion is None and self.target is None and not self.held:
+            self.strips.rest()
 
     def _want(self, value):
         """Show VALUE with the next frame: finger events come more often than
@@ -273,6 +294,8 @@ class Kinetic:
 
     def _show(self, value):
         adj = self._adj()
+        if self.strips is not None:
+            self.strips.glide()
         low, high = adj.get_lower(), adj.get_lower() + max(0.0, _room(adj))
         inside = min(high, max(low, value))
         past = value - inside
@@ -288,6 +311,11 @@ class Kinetic:
             self.over = over
             return
         self.over = over
+        if self.strips is not None and self.strips.gliding:
+            self.strips.moved()
+            if self.on_pull_move:
+                self.on_pull_move(max(0.0, -over), -over >= self.PULL_AT * 0.45)
+            return
         viewport = self.sw.get_child()
         window = viewport.get_bin_window() if isinstance(viewport, Gtk.Viewport) else None
         if window is not None:
@@ -296,12 +324,21 @@ class Kinetic:
         if self.on_pull_move:
             self.on_pull_move(max(0.0, -over), -over >= self.PULL_AT * 0.45)
 
+    def settle_picture(self):
+        """The viewport is where its adjustment says: put it past the end again when it was there."""
+        self._laid_out()
+
     def _laid_out(self, *_):
         if round(self.over):                    # a layout put the page's picture back in place
             over, self.over = self.over, 0.0
             self._shift(over)
 
     def _end(self, gesture, _dx, _dy):
+        self.held = False
+        self._let_go(gesture)
+        self._stopped()
+
+    def _let_go(self, gesture):
         if self.axis is None:
             return
         if gesture.get_sequence_state(gesture.get_last_updated_sequence()) == Gtk.EventSequenceState.DENIED:
@@ -326,12 +363,14 @@ class Kinetic:
         self._go("fling", curves.Fling(velocity))
 
     def _cancelled(self, _gesture, _sequence):
+        self.held = False
         if self.axis is not None:
             self.target = None
             if self.over:
                 self._go("spring", curves.Spring(self.over))
             else:
                 self.stop()
+        self._stopped()
 
     # -- frames
     def _now(self):
@@ -348,6 +387,12 @@ class Kinetic:
             self.tick = self.sw.add_tick_callback(self._frame)
 
     def _frame(self, _sw, clock):
+        on = self._advance(clock)
+        if not on:
+            self._stopped()
+        return on
+
+    def _advance(self, clock):
         if self.target is not None:
             value, self.target = self.target, None
             self._show(value)
@@ -395,6 +440,7 @@ class Kinetic:
             self.tick = 0
         if settle and self.over:
             self._shift(0.0)
+        self._stopped()
 
     def hold(self, px):
         """Keep the page PX lower than its top (while it refreshes), or 0."""
