@@ -488,7 +488,7 @@ class Browse(Gtk.Overlay):
             self._back_to_opener(tab)
 
     def _back_to_opener(self, tab):
-        origin = self.app.web_app_of(tab.opener)
+        origin = self.app.web_app_of(tab.opener) if self.window_.is_active() else None      # (a page may close itself at any time)
         self.app.close_tab(tab)
         if origin is not None:                  # a web app led here (a link, a window to sign in): there it goes on
             origin.present()

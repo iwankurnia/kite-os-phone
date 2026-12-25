@@ -25,6 +25,9 @@ for part in "$@"; do
                    IFS=, read -ra names <<< "${part#screens=}"; bash tests/browser/screens.sh "$out/screens" "${names[@]}" || bad=1 ;;
         textures) mkdir -p "$out/textures"; chmod 777 "$out/textures"; bash tests/browser/screens.sh "$out/textures" textures || bad=1 ;;
         fields) for p in kite-shell kite-mobile kite-browser; do cp -a --no-preserve=ownership "kiteos/src/packages/$p/usr/." /usr/; done
+                # the lists made beforehand: the spinner that turns meanwhile fills this compositor's memory (a picture a frame)
+                install -d -o kite -g kite /home/kite
+                setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite GDK_BACKEND=x11 python3 -B tests/browser/prepare.py /home/kite
                 python3 -u tests/browser/ime.py kite "$out" || bad=1 ;;
         film) python3 -u tests/browser/probe/film.py "$out" || bad=1 ;;
         flash) python3 -u tests/browser/probe/flash.py "$out" || bad=1 ;;
