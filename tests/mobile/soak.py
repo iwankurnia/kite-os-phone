@@ -1,8 +1,9 @@
 #!/usr/bin/python3
 """What stays behind, and what runs while nothing happens: soak.py OUT (in inside.py's container).
 
-    left behind   every page of Settings is opened and left ROUNDS times: how many are still in the
-                  memory afterwards (none may be), and how much memory each time cost
+    left behind   every page of Settings, and some of App Centre and the Firewall, are opened and left
+                  ROUNDS times: how many are still in the memory afterwards (none may be), and how much
+                  memory each time cost
     at rest       how often a program wakes up, a second, with its screen in front and nothing going on,
                   and once another app has been in front for a while (the phone would pause it then;
                   this is what it does by itself)
@@ -25,6 +26,68 @@ IDLE = ("set-list", "set-page-network", "set-page-bluetooth", "set-page-battery"
 
 
 # ------------------------------------------------------ inside the program --
+class Settings:
+    """Its pages, every PARTS-th from the PARTth."""
+
+    def __init__(self, part):
+        from kitesettings import app as entry
+        from phonesettings import host, index
+        self.kind, self.app, self.words = host.Host, entry.Settings(), ["kite-settings"]
+        self.pages = index.page_ids()[part::PARTS]
+
+    def open(self, page):
+        self.app.window.show_only(page)
+
+    def check(self, page):
+        window = self.app.window
+        if window.running is not window.stack.top_page():
+            raise RuntimeError("%s is open and is not the page that listens" % page)
+
+    def close(self):
+        self.app.window.pop(self.app.window.list)
+
+
+class Others:
+    """A page of App Centre and those of the Firewall."""
+    pages = ("an app's page", "a category", "firewall settings", "add a port", "apps on mobile data")
+
+    def __init__(self, _part):
+        import runpy
+        import types
+        import kitemobile
+        import phonestore
+        sys.path.insert(0, "/usr/lib/kite/firewall")
+        import phonefirewall
+        self.kind = kitemobile.Page
+        self.store = types.SimpleNamespace(**runpy.run_path("/usr/bin/kite-app-centre", run_name="data"))
+        base = types.SimpleNamespace(**runpy.run_path("/usr/lib/kite/firewall/kite-firewall", run_name="data"))
+        self.app, self.words, self.page = phonestore.App(self.store), ["kite-app-centre"], phonestore.AppPage
+        self.firewall, self.base = phonefirewall, base
+
+    def ready(self):
+        self.wall = self.firewall.Firewall(self.base)
+        self.wall.show_all()
+
+    def open(self, page):
+        store = self.app.window
+        if page == "an app's page":
+            store.push(self.page(store, {"pkg": "org.example.Tides", "id": "org.example.Tides", "name": "Tides",
+                                         "source": "flathub", "installed": True}))
+        elif page == "a category":
+            store.open_category(self.store.CATEGORY_GROUPS[0][0], "Office")
+        else:
+            {"firewall settings": self.wall.open_settings, "add a port": self.wall.add_port,
+             "apps on mobile data": self.wall.open_mobile}[page]()
+
+    def check(self, _page):
+        """Nothing here has a page that listens."""
+
+    def close(self):
+        for window in (self.app.window, self.wall):
+            if len(window.stack.pages) > 1:
+                window.pop(window.stack.pages[0])
+
+
 def inside(out, part):
     import gc
     import traceback
@@ -34,10 +97,7 @@ def inside(out, part):
     import gi
     gi.require_version("Gtk", "3.0")
     from gi.repository import GLib
-    from kitesettings import app as entry
-    from phonesettings import host, index
-
-    settings, found = entry.Settings(), {}
+    what, found = (Settings if part < PARTS else Others)(part), {}
 
     def spin(ms):
         end, context = time.monotonic() + ms / 1000.0, GLib.MainContext.default()
@@ -49,17 +109,16 @@ def inside(out, part):
         with open("/proc/self/smaps_rollup", encoding="ascii") as f:
             return sum(int(line.split()[1]) for line in f if line.startswith(("Private_Dirty", "Private_Clean")))
 
-    def hosts():
+    def there():
         gc.collect()
         gc.collect()
-        return [o for o in gc.get_objects() if isinstance(o, host.Host)]
+        return [o for o in gc.get_objects() if isinstance(o, what.kind)]
 
     def once(page):
-        settings.window.show_only(page)
+        what.open(page)
         spin(260)
-        if settings.window.running is not settings.window.stack.top_page():
-            raise RuntimeError("%s is open and is not the page that listens" % page)
-        settings.window.pop(settings.window.list)
+        what.check(page)
+        what.close()
         spin(60)
 
     def holders(thing):
@@ -67,22 +126,25 @@ def inside(out, part):
         names = []
         for by in gc.get_referrers(thing):
             if not isinstance(by, types.FrameType) and by is not names:
-                names.append(type(by).__name__ + (" " + ", ".join(sorted(k for k, v in by.items() if v is thing)[:3])
+                names.append(type(by).__name__ + (" " + ", ".join(sorted(str(k) for k, v in by.items() if v is thing)[:3])
                                                   if isinstance(by, dict) else ""))
         return sorted(set(names))[:8]
 
     def go():
         try:
-            for page in index.page_ids()[part::PARTS]:
+            if hasattr(what, "ready"):
+                what.ready()
+                spin(1500)
+            for page in what.pages:
                 for _ in range(WARM):
                     once(page)
                 spin(500)
-                hosts()
+                kept = {id(o) for o in there()}             # an app's first pages stay
                 before = private()
                 for _ in range(ROUNDS):
                     once(page)
                 spin(800)
-                left = hosts()
+                left = [o for o in there() if id(o) not in kept]
                 found[page] = {"left": len(left), "kb": round((private() - before) / ROUNDS, 1),
                                "held_by": holders(left[0]) if left else []}
                 del left
@@ -91,10 +153,10 @@ def inside(out, part):
             found["error"] = repr(e)
         with open(out, "w", encoding="utf-8") as f:
             json.dump(found, f)
-        settings.quit()
+        what.app.quit()
         return False
-    GLib.timeout_add(1500, go)
-    settings.run(["kite-settings"])
+    GLib.timeout_add(2500, go)
+    what.app.run(what.words)
 
 
 # ----------------------------------------------------------------- outside --
@@ -110,6 +172,7 @@ def left_behind(screens, part, out):
     session, result = Session(), os.path.join(out, "left-%d.json" % part)
     try:
         env = dict(prepared(session, screens["set-app-info-drive"]))
+        env.update(prepared(session, screens["store-home"]) if part == PARTS else {})
         child = session.start(["python3", os.path.abspath(__file__), "--inside", result, str(part)], **env)
         child.wait(420)
         with open(result, encoding="utf-8") as f:
@@ -176,17 +239,17 @@ def main():
     screens = {s["name"]: s for s in read_screens([])}
     found = {"left behind": {}, "at rest": {}}
     with concurrent.futures.ThreadPoolExecutor(PARTS) as pool:
-        for pages, log in pool.map(lambda part: left_behind(screens, part, out), range(PARTS)):
+        for pages, log in pool.map(lambda part: left_behind(screens, part, out), range(PARTS + 1)):
             found["left behind"].update(pages)
             bad += ["log"] * bool(log)
             for line in log:
                 print("   log", line)
         found["at rest"] = dict(zip(IDLE, pool.map(lambda name: at_rest(screens[name]), IDLE)))
-    print("%-16s %5s %8s" % ("page", "left", "KB each"))
+    print("%-20s %5s %8s" % ("page", "left", "KB each"))
     for page, what in found["left behind"].items():
         fault = not isinstance(what, dict) or what["left"] > 0 or what["kb"] > LEFT_KB
         bad += [page] * fault
-        print("%-16s %s %s" % (page, "%5d %8.1f  %s" % (what["left"], what["kb"], " ".join(what["held_by"]))
+        print("%-20s %s %s" % (page, "%5d %8.1f  %s" % (what["left"], what["kb"], " ".join(what["held_by"]))
                                if isinstance(what, dict) else what, "FAIL" if fault else ""))
     print("%-20s %8s %8s %8s %8s" % ("at rest", "front/s", "ms/s", "behind/s", "ms/s"))
     for name, what in found["at rest"].items():

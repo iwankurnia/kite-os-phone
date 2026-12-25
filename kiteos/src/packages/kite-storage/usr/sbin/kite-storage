@@ -604,8 +604,7 @@ cmd_install() {
                 fi
                 # Everything is read from root's own copy, still in a folder nobody else can
                 # open: the file lies where other programs may write (Downloads).
-                cp -- "$1" "$debdir/file"
-                chmod 600 "$debdir/file"
+                (umask 077; cp -- "$1" "$debdir/file")
                 [ -z "$sum" ] || [ "$(sha256sum < "$debdir/file" | cut -d' ' -f1)" = "$sum" ] ||
                     die "$1 is not installed: it has changed since you were asked about it"
                 f=$(dpkg-deb -f "$debdir/file" Package 2>/dev/null) || die "not a package file: $1"

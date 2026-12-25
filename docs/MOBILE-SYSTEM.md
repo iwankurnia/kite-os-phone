@@ -48,9 +48,10 @@ login screen's picture (one person); Graphics (one chip); Firmware (fwupd knows 
 | Brightness by itself, rotation | `shell.ini`: `auto_brightness`, `rotation_unlocked` | the shell |
 | Screen off, lock | `idle.conf` | kite-powerd |
 
-**No switch that does nothing.** App info offers only what is enforced: pausing (the kernel), notifications (the shell), mobile data (the firewall),
-and for apps from Flathub network, files and devices (Flatpak's box). An app from Debian runs with the rights of its user; the page says so
-and shows no camera switch. Encryption, fingerprint reader and KiteOS updates say what is true today: not yet.
+**No switch that does nothing.** App info offers only what is enforced: pausing (the kernel), notifications (the shell), mobile data (the firewall,
+only for apps with a process of their own), and for apps from Flathub network, files, devices, and sound with the microphone (Flatpak's box). Folders an
+app may use without a switch are named; where an app can start programs outside its box, or write to its own rights, the page says that the switches hold back
+only an honest one. An app from Debian runs with the rights of its user; the page says so and shows no camera switch. Encryption, fingerprint reader and KiteOS updates say what is true today: not yet.
 
 ## Apps that wait for Wi-Fi
 `kitefirewall/mobile.py`. The settings hold a list of apps; the kernel refuses what their control groups send over the modem:
@@ -58,7 +59,8 @@ and shows no camera switch. Encryption, fingerprint reader and KiteOS updates sa
     oifname "rmnet*" socket cgroupv2 level 5 @wifi_only reject
 
 Every app has a systemd scope of its own. `kite-firewall-watch`, which runs anyway while the firewall is on, hears of a new scope (inotify on the
-control groups' folder) and puts a listed app's into the set. Without a listed app there is no rule, no set and no watch. It holds
+control groups' folder) and puts a listed app's into the set. While mobile data is the only way out, a VPN's device counts as the modem's: the app would
+else leave through the tunnel. Without a listed app there is no rule, no set and no watch. It holds
 with the firewall switched off too. Not covered: KiteOS's small apps (one process) and web apps (the browser counts); so neither is offered. It asks for no
 PIN, so it holds back greedy apps, not hostile ones: a program from Debian runs with your rights and could switch itself on again; one from
 Flathub cannot reach the switch.
@@ -70,6 +72,8 @@ Flathub cannot reach the switch.
 - **Installing goes on without the app.** Jobs run one after another; a step writes to a file, not to a pipe, so it ends properly even if App Centre is
   closed; the process stays while one runs, the phone is kept awake, a notification tells the end, and the next start of App Centre finds it.
 - Large downloads ask on a connection that costs money; before installing it looks whether there is room.
+- **A file** (.deb) is installed only if it is still the one the question was about: its SHA-256 goes along and `kite-storage` checks its own copy.
+- **A memory card** is what says that it is one (`SD`). The built-in storage and its boot areas are never offered, and refused by `kite-storage` too.
 - Four tabs, not the drawing's five: with five, two names do not fit at 360. Categories are on Home.
 - `kite-storage refresh` is new: a fresh image has no lists of apps until apt's timer ran.
 
@@ -82,8 +86,9 @@ Flathub cannot reach the switch.
 | Drivers: Debian packages | the phone's parts | its firmware is Samsung's own, copied from the phone |
 
 ## What it costs
-Nothing while closed. Settings' list asks each service once when it comes into sight. Wi-Fi looks for networks every 20 s while Network is open; the microphone
-is measured only on a tap (the laptop does it all the time on Sound). Task Manager is the one that works while open, by its nature.
+Nothing while closed. Settings' list asks each service once when it comes into sight. Wi-Fi looks for networks every 20 s while Network is open; Bluetooth
+searches for half a minute, then on a tap; the microphone is measured only on a tap (the laptop does it all the time on Sound). Task Manager is the one that
+works while open, by its nature, and stops when another app is in front. Measured in CI (`tests/mobile/soak.py`): @@SOAK@@
 
 ## What the image must carry
 `kite-mobile`, `kite-firewall`, `mobile-broadband-provider-info` (access points by provider), `gir1.2-nm-1.0`, `iio-sensor-proxy`, `feedbackd`; the device package's
@@ -104,7 +109,31 @@ Only the phone can tell: everything that talks to its real modem, Wi-Fi, Bluetoo
 installation that outlives App Centre, a real memory card; how scrolling feels.
 
 ## Audits
-Two rounds of the track's own, 25 December 2026. **First** (does each control do what it says, also as an ordinary user and with nothing there?): D-Bus answers were lost to a wrong
+### Independent, 25 December 2026
+By somebody who did not write it; pictures looked at, every finding fixed (`wip/audit-system`), the important ones each with a test.
+- **Security.** The firewall read its settings before it took its lock: two changes at once lost one, or loaded the rules of before "off" and "on". An access point's
+  name with a line end could read as a second connection, also of a trusted network. A .deb could be exchanged between the question and the installation. A name with a
+  line end passed every check of a name. The boot areas of the built-in storage were kept out of "Set up a card" only by what `lsblk` says of them. A picture of an app
+  could fill the memory. A card with apps is mounted `nosuid,nodev` now.
+- **Reliability.** From the second page opened on, Settings raised an exception at each change of page: Back was not announced to the compositor and pages did not rest
+  behind another app. Apps kept off mobile data were let through when they started before `user.slice` was there, after dropped events, and once the list was changed five times
+  in ten seconds. A job that could not write its log "installed" for ever; a late answer of kite-powerd kept the phone awake for ever. A page whose question failed stayed
+  empty: it says so and offers to try again. End task could reach another program that had got the number. Installed, Storage and Updates showed the state of before an installation.
+- **Truth.** App info offered mobile data for apps nothing can keep off it; "whatever it tries" and "the microphone it must ask for" were not so; Battery saver promised limits
+  for processor and graphics that exist for Intel's chips only; the screen's times do not depend on the mode; "Others can find this phone" was not so; Bluetooth devices, songs
+  and folders with "computer" or "laptop" in their names were shown as "phone"; the hotspot asked for a cable instead of using mobile data; Drivers advised a restart for
+  a driver that is not written; any program without a picture was "Part of KiteOS"; one storage had two sizes; what was cleared from Blocked hid new entries after a restart.
+- **Use.** The same setting under two names on one path (metered), a title cut off by a network's name, no picture in landscape or on a small screen. Rows that were made anew under
+  the finger several times a second (Bluetooth, Wi-Fi) are kept now when nothing on them changed.
+- **Speed and power.** See "What it costs". The Bluetooth page drew 60 pictures a second, also behind another app. App Centre opened its catalogue on the main loop.
+
+**Known and left.** `kite-power` chooses Battery saver whenever the phone is not plugged in, so "Often, every 15 minutes" holds only after choosing Balanced: the page says it, whether a phone
+should start with Balanced is the owner's to decide. TLP switches Bluetooth off at unplugging when nothing is connected (`DEVICES_TO_DISABLE_ON_BAT_NOT_IN_USE`): right for a laptop, for a phone's
+earbuds hardly. A six-digit PIN needs the shell track's rule for PAM (`kite-phone-pam`): without it `passwd` refuses it as too simple. In landscape with the keyboard up a page's
+title and button leave no room for the field, and a sheet does not count wrapped lines at 160 % (both the kit's).
+
+### The track's own
+Two rounds, 25 December 2026. **First** (does each control do what it says, also as an ordinary user and with nothing there?): D-Bus answers were lost to a wrong
 flag; pages took parts from a column that was thrown away; Notifications and App Centre's categories broke when opened, or opened a second time; leaving a network's page called
 the wrong `disconnect`; a window closed with a question open kept the program alive; pictures of an app came twice; "3G only" said that nobody can call; how an installation ended could get lost, and the
 next one then never began (found by the test, in two of four runs); the Firewall said "protected" when its service did not run; "Go back to the previous version" offered

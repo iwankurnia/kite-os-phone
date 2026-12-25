@@ -500,7 +500,9 @@ class AccessPoints(host.PhonePage):
             try:
                 self.client = NM.Client.new_finish(result)
             except GLib.Error as e:
-                self.snack("The network service does not answer: %s." % bus.reason(e))
+                if self.on_screen:
+                    self.host.set_state("failed", "The network service does not answer", bus.reason(e),
+                                        button=("Try again", self.host.again))
                 return
             if self.on_screen:
                 self.fill(found)

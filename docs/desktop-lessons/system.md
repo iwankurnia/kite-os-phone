@@ -52,3 +52,49 @@ Read in kite-os's source as of 2026.12.16 (our copy, `kiteos/src`). Nothing here
 - **Evidence:** `pages/appearance.py`: `fill_state()` calls `mark_current()`, which adds the picture when it is not in the list yet; `load_thumbnails()` answers later and adds it again under the same name. Seen in
   every picture of our page, which uses the same code; which answer comes first depends on the machine.
 - **Change:** `kite-shell`, small: `add_thumbnail()` takes away the one that is there (ours: `phonesettings/pages/appearance.py`).
+
+## 8. The firewall can end up with the rules of a moment ago
+- **What:** `kite-firewall-helper` reads its settings and only then waits for its lock. NetworkManager starts it at every connection; if that happens while somebody changes something, the later one writes or loads
+  settings of before: a network stays private, or the firewall says "off" and the rules are still there, or the other way round.
+- **Evidence:** `main()`: `conf = config.load()` before `fd = lock()`. In our test twelve changes at once kept fewer than twelve; with the lock first, all.
+- **Change:** `kite-firewall`, small: take the lock, then read. Ours: `kite-firewall-helper`, `change()`.
+- **Check:** `test_two_changes_at_once_both_count` in `tests/mobile/test_system.py`.
+
+## 9. An access point can write a line of nmcli's answer
+- **What:** `kitefirewall/network.py` asks nmcli for the connections with their names. A name comes from the network itself and may hold a line end; what follows it reads as one more connection. With the UUID of a
+  network that is trusted (random, so it must be known first) the interface would get the rules of a private network.
+- **Evidence:** `active()` splits the output into lines; test with a made-up nmcli. That NetworkManager keeps the line end in the name was not tried.
+- **Change:** `kite-firewall`, small: ask for UUID, type and device without names, and for the names apart. The other callers of `nmcli -t` with names only show them.
+
+## 10. What was cleared from "Blocked" hides new entries after a restart
+- **What:** "Clear" remembers a number of the list; the list lives in `/run` and starts again at 1. Until it has passed that number, blocked apps do not show in the Firewall's window.
+- **Evidence:** `config.save_prefs()` (`cleared` in `~/.config`), `config.BLOCKED` in `/run/kite/firewall`.
+- **Change:** `kite-firewall`, small: keep the boot ID with it.
+
+## 11. A .deb may be exchanged between the question and the installation
+- **What:** App Centre reads the package in Downloads, asks, and `kite-storage` then copies and installs what is there by that time. For Flatpak files the copy is checked against what was shown; for .deb files not. The package's own
+  name also became part of a path as root, unchecked.
+- **Change:** `kite-storage`, small: `install --expect-sha256`, and a check of the name. Ours: both, and App Centre passes the sum.
+- **Risk:** none seen; a file that changes while it is looked at is refused.
+
+## 12. Settings > Bluetooth says the computer can be found, and does not make it so
+- **What:** "On. This computer is seen as … while this page is open": the page searches, but sets BlueZ's `Discoverable` only in the window that receives files. A phone that looks for the laptop does not see it.
+- **Evidence:** `pages/bluetooth.py`: the only `set_visible()` is given to `btfiles.Receiver`. BlueZ's default is not discoverable.
+- **Change:** `kite-shell`, small: set it when the page is shown and take it back when it is left (ours: `phonesettings/pages/bluetooth.py`, `be_seen`).
+
+## 13. Lists that are made anew while a finger or the pointer is on them
+- **What:** while the Bluetooth page searches, BlueZ tells the strength of each device again and again, and each signal rebuilds all rows; a click in that moment gets lost, and the processor works for nothing. The Network page does it at each scan.
+- **Evidence:** `interface-proxy-properties-changed` leads to `refresh()`, which clears both cards. How often on a real adapter was not measured. The spinner alone wakes the program 125 times a second (measured in CI), also
+  behind another window: `hidden()` does not stop it.
+- **Change:** `kite-shell`, small: compare what the rows would show with what they show (`looks()`), stop the spinner in `hidden()`, search for half a minute.
+
+## 14. The hotspot beside a connected modem
+- **What:** with Wi-Fi and a mobile modem both connected, a Wi-Fi card that cannot do both refuses the hotspot, although the modem could be shared once Wi-Fi is left.
+- **Evidence:** `kiteshell/hotspot.py`, `facts()`: only a connection with the default route counts, and that is Wi-Fi's.
+- **Change:** `kite-shell`, small: count a modem's connection as the one to share after Wi-Fi (`spare`), with the same question as for a cable.
+
+## 15. A disk that holds apps may bring programs with root's rights
+- **What:** `kite-storage setup` mounts the external disk with `defaults`: a set-uid program put on it in another computer runs as root here.
+- **Change:** `kite-storage`, small: `nosuid,nodev` in the line for `/etc/fstab`. A disk set up before keeps its line; a migration in the package would be needed. Risk: an app with a set-uid helper of its own (Chromium's old sandbox) falls back
+  to the kernel's namespaces, which Debian allows.
+
