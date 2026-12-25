@@ -183,7 +183,10 @@ if os.environ.get("KITE_TEST_BUSYBOX"):
     os.makedirs(box)
     must("busybox", "--install", "-s", box)
     with open(PACKAGE + "/usr/lib/kite/phone/boot-partition", encoding="utf-8") as f:
-        text = f.read().replace("#!/bin/sh", "#!%s/sh" % box, 1).replace("set -u\n", "set -u\nPATH=%s/bin:%s\n" % (W, box), 1)
+        text = f.read().replace("#!/bin/sh", "#!%s/sh" % box, 1)
+    # its shell takes its own dd without a look at the PATH: a function comes before that, too
+    text = text.replace("set -u\n", "set -u\nPATH=%s\ndd() { if [ -x %s/bin/dd ]; then %s/bin/dd \"$@\"; else command dd \"$@\"; fi; }\n"
+                        % (box, W, W), 1)
     with open("/usr/lib/kite/phone/boot-partition", "w", encoding="utf-8") as f:
         f.write(text)
 
