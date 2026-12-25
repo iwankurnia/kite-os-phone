@@ -1,7 +1,9 @@
 name: Kernel
 on:
   push:
-    paths: ['kernel/**', 'socs/**', 'chips/**', 'devices/**', '!devices/*/package/**', '.github/workflows/kernel.yml']
+    # elsewhere a merge of main would start it: gh workflow run kernel.yml --ref BRANCH
+    branches: [main, 'wip/review*', 'wip/kernel*']
+    paths: ['kernel/**', 'socs/**', 'chips/**', 'devices/**', '!devices/*/package/**', 'tests/boot/**', '.github/workflows/kernel.yml']
   workflow_dispatch:
     inputs:
       device: {description: Device folder, default: samsung-jackpotlte}
@@ -27,7 +29,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends gcc-aarch64-linux-gnu ccache \
-            bc bison flex libssl-dev libelf-dev cpio kmod xz-utils shellcheck mkbootimg
+            bc bison flex libssl-dev libelf-dev cpio kmod xz-utils shellcheck mkbootimg libfdt-dev
       - uses: actions/cache/restore@v4
         with:
           path: .ccache
@@ -49,6 +51,8 @@ jobs:
         run: |
           : | cpio -o -H newc 2>/dev/null | gzip -9 > /tmp/empty.cpio.gz
           kernel/make-boot.sh "$DEVICE" /tmp/empty.cpio.gz "out/$DEVICE/boot-empty.img"
+      - name: What the boot loader passes on
+        run: tests/boot/run.sh "work/uniloader-$DEVICE"
       # For the Image workflow, which packs this kernel instead of compiling one
       - uses: actions/cache/save@v4
         with:

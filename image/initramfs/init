@@ -9,6 +9,8 @@
 #   kite.root=NAME   the partition KiteOS is on (USERDATA)
 #   kite.rescue      straight to the rescue mode
 #   kite.careful     without everything the phone can do without (careful())
+#   kite.start=WHY   from uniLoader, why S-Boot started the phone: "charger" for
+#                    one that is switched off and charging (charging())
 #
 # Buttons: volume up is the first choice of a screen, volume down the second.
 # Volume up, pressed again and again while the phone starts: the rescue mode.
@@ -27,7 +29,9 @@ ROOT_NAME=USERDATA
 ROOT_DEV=
 RESCUE=
 CAREFUL=
+WHY=
 LISTENER=
+POWER=/sys/class/power_supply
 STATE=/sysroot/var/lib/kite/boot
 SCREEN=/dev/tty0
 ADDRESS=172.16.42.1
@@ -40,6 +44,7 @@ for word in $(cat /proc/cmdline); do
 		kite.root=*) ROOT_NAME=${word#*=} ;;
 		kite.rescue) RESCUE=1 ;;
 		kite.careful) CAREFUL=1 ;;
+		kite.start=*) WHY=${word#*=} ;;
 	esac
 done
 
@@ -88,15 +93,31 @@ listen() {
 	LISTENER=$!
 }
 
-deaf() {
-	[ -z "$LISTENER" ] || kill "$LISTENER" 2>/dev/null
-	killall dd 2>/dev/null
-	rm -f /run/button
+children() { # of PID; this busybox has no pgrep
+	for p in /proc/[0-9]*; do
+		{ read -r pid _ _ parent _ < "$p/stat"; } 2>/dev/null || continue
+		[ "$parent" != "$1" ] || echo "$pid"
+	done
 }
 
-choose() { # as pressed(), for a screen that asks
-	deaf
-	pressed "$1"
+end() { # PID...: processes of ours and all that they have started
+	for one in "$@"; do
+		# held still while it is asked: it may be about to start another
+		kill -STOP "$one" 2>/dev/null
+		# shellcheck disable=SC2046	# one word each
+		set -- $(children "$one")
+		kill -KILL "$one" 2>/dev/null
+		[ $# = 0 ] || end "$@"
+	done
+}
+
+# Before a screen asks, and before systemd: nobody listens beside it any more. Not
+# "killall dd": in the rescue mode that may be somebody's copy of a partition.
+deaf() {
+	[ -n "$LISTENER" ] || return 0
+	end "$LISTENER"
+	LISTENER=
+	rm -f /run/button
 }
 
 asked() { # was volume up pressed?
@@ -142,6 +163,7 @@ usb_network() {
 }
 
 rescue() {
+	deaf
 	title "KiteOS rescue mode"
 	if usb_network && telnetd -l /bin/rescue-shell -b "$ADDRESS:23"; then
 		say "  Connect the USB cable to a computer and type there:"
@@ -153,7 +175,7 @@ rescue() {
 	say ""
 	say "  Volume down: start the phone again"
 	while :; do
-		[ "$(choose 3600)" = down ] && again
+		[ "$(pressed 3600)" = down ] && again
 	done
 }
 
@@ -162,25 +184,239 @@ again() {
 	umount /sysroot 2>/dev/null
 	sync
 	reboot -f
+	while :; do sleep 3600; done	# nobody who calls this expects it back
+}
+
+switch_off() {
+	title "Switching off"
+	umount /sysroot 2>/dev/null
+	sync
+	poweroff -f	# with a charger in the kernel makes a restart of it
+	sleep 60
+	again
 }
 
 # stop TITLE LINE...: nothing goes on from here
 stop() {
+	deaf
 	title "$1"
 	shift
 	for line in "$@"; do say "  $line"; done
 	say ""
 	say "  Volume up:   rescue mode (a shell over the USB cable)"
 	say "  Volume down: start the phone again"
+	say ""
+	say "  It switches off by itself after ten minutes."
 	[ ! -f /etc/kite-dev ] || rescue
-	while :; do
-		case $(choose 3600) in
-			up) rescue ;;
-			down) again ;;
-		esac
+	case $(pressed 600) in
+		up) rescue ;;
+		down) again ;;
+	esac
+	switch_off
+}
+
+# ----------------------------------------------------------------- charging --
+# A charger that is plugged into a phone that is switched off starts it, and so does
+# switching off with a charger in (exynos7885-pmu.c). Then the phone shows how full
+# it is and goes dark. Whatever keeps the battery safe is in the kernel, built in,
+# and the same as in the running system: temperature, limits, watchdog
+# (chips/s2mu004/s2mu004-charger.c). Nothing here is needed for it, and nothing is
+# written or even mounted.
+#
+# Only when S-Boot says so and a charger is seen. In all other cases, and whenever
+# something does not answer, KiteOS starts.
+plugged() { # 0: a charger is in, 1: none is, 2: nobody can tell
+	seen=2
+	for supply in "$POWER"/*; do
+		{ read -r type < "$supply/type" && [ "$type" != Battery ] && read -r online < "$supply/online"; } 2>/dev/null || continue
+		[ "$online" = 0 ] || return 0
+		seen=1
+	done
+	return $seen
+}
+
+# How full, then the words for it, a line each: at most nine letters fit the screen.
+# The gauge knows the level, the charger what it does and why.
+battery() {
+	level='' state='' health=''
+	for supply in "$POWER"/*; do
+		{ read -r type < "$supply/type"; } 2>/dev/null || continue
+		if [ "$type" = Battery ]; then
+			{ read -r level < "$supply/capacity"; } 2>/dev/null
+		else
+			{ read -r state < "$supply/status"; read -r health < "$supply/health"; } 2>/dev/null
+		fi
+	done
+	case $level in ''|*[!0-9]*) ;; *) echo "$level%" ;; esac
+	case $state/$health in
+		Charging/*) echo Charging ;;
+		Full/*) echo Full ;;
+		*/Overheat) echo Too warm; echo to charge ;;
+		*/Cold) echo Too cold; echo to charge ;;
+		*) echo Not; echo charging ;;
+	esac
+}
+
+# The console's letters are 2 mm high, so these are made of blocks. Lines from
+# stdin, the first one twice as large; $1: columns of the screen
+large() {
+	awk -v columns="$1" '
+	BEGIN {
+		# five by seven dots a letter, a row in two digits
+		split("0 0E11131519110E 1 040C040404040E 2 0E11010204081F 3 1F02040201110E 4 02060A121F0202 5 1F101E0101110E 6 0608101E11110E " \
+		      "7 1F010204080808 8 0E11110E11110E 9 0E11110F01020C % 18190204081303 C 0E11101010110E F 1F10101E101010 N 11191915131311 " \
+		      "T 1F040404040404 a 00000E010F110F c 00000E1010110E d 01010F1111110F e 00000E111F100E g 000F11110F010E h 10101619111111 " \
+		      "i 04000C0404040E l 0C04040404040E m 00001A15151515 n 00001619111111 o 00000E1111110E r 00001619101010 t 08081C08080906 " \
+		      "u 0000111111130D w 0000111115150A", parts, " ")
+		for (i = 1; i in parts; i += 2) font[parts[i]] = parts[i + 1]
+	}
+	{ line[NR] = $0; if (NR > 1 && length($0) > longest) longest = length($0) }
+	# is the dot of LINE at X, Y black (0) or white?
+	function dot(text, x, y,    row, letter) {
+		letter = font[substr(text, int(x / 6) + 1, 1)]
+		if (letter == "" || y >= 7 || x % 6 == 5) return 0
+		row = 16 * index("123456789ABCDEF", substr(letter, 2 * y + 1, 1)) + index("123456789ABCDEF", substr(letter, 2 * y + 2, 1))
+		# (this awk has no powers)
+		for (x = 4 - x % 6; x > 0; x--) row = int(row / 2)
+		return row % 2
+	}
+	END {
+		for (n = 1; n <= NR; n++) {
+			wide = 6 * (n == 1 ? length(line[1]) : longest) - 1
+			size = int(columns * (n == 1 ? 0.75 : 0.85) / wide)
+			if (size < 1) size = 1
+			# a character is two dots high: upper half, lower half, both
+			left = int((columns - size * (6 * length(line[n]) - 1)) / 2)
+			for (y = 0; y < 7 * size; y += 2) {
+				out = sprintf("%" (left > 0 ? left : 0) "s", "")
+				for (x = 0; x < size * (6 * length(line[n]) - 1); x++) {
+					up = dot(line[n], int(x / size), int(y / size))
+					down = dot(line[n], int(x / size), int((y + 1) / size))
+					out = out (up ? (down ? "\342\226\210" : "\342\226\200") : (down ? "\342\226\204" : " "))
+				}
+				print out
+			}
+			printf n == 1 ? "\n\n\n" : "\n"
+		}
+	}'
+}
+
+show() { # what battery() said
+	printf '\033[2J\033[H\033[?25l\033[0;37m' > "$SCREEN"	# a new console has its size from here on
+	size=$(stty size < "$SCREEN" 2>/dev/null)
+	rows=${size% *} columns=${size#* }
+	[ "${rows:-0}" -gt 0 ] || { rows=25; columns=80; }
+	hint="Press the power button to start KiteOS"
+	{
+		printf '\033[%dH' $((rows / 5))
+		echo "$1" | large "$columns"
+		printf '\033[%dH%*s' $((rows * 4 / 5)) $(((columns + ${#hint}) / 2)) "$hint"
+	} > "$SCREEN" 2>/dev/null
+}
+
+screen() { # 0 on, 4 off, the kernel's numbers; black as well, should it not go off
+	[ "$1" = 0 ] || printf '\033[2J\033[H' > "$SCREEN"
+	for blank in /sys/class/graphics/fb*/blank; do
+		{ echo "$1" > "$blank"; } 2>/dev/null
 	done
 }
 
+# The power button and volume up, "down" or "up" each time, in the pipe /run/keys. The
+# device stays open: between two dd nothing is lost. Nothing runs until a press.
+keys() {
+	(
+		exec 4< "$1"
+		while event=$(dd bs=24 count=1 <&4 2>/dev/null | xxd -p -c 24); [ -n "$event" ]; do
+			case $event in
+				????????????????????????????????0100740001000000|????????????????????????????????0100730001000000) echo down ;;
+				????????????????????????????????0100740000000000|????????????????????????????????0100730000000000) echo up ;;
+			esac
+		done > /run/keys
+	) &
+	LISTENER=$!
+}
+
+seconds() { # since the start, into $now, without a process
+	read -r now _ < /proc/uptime
+	now=${now%.*}
+}
+
+# shellcheck disable=SC3045	# read -t: busybox has it
+charging() { # comes back when KiteOS shall start
+	log "S-Boot started the phone for its charger"
+	# what S-Boot had been told of the last restart (exynos7885-pmu.c)
+	if [ "$(cat /sys/module/exynos7885_pmu/parameters/start_inform2 2>/dev/null)" = $((0x12345678)) ]; then
+		log "but the last restart was meant to start KiteOS"
+		return
+	fi
+	i=0
+	until plugged && device=$(buttons); do
+		i=$((i + 1))
+		[ $i -lt 50 ] || { log "but no charger is seen, or no button: starting KiteOS"; return; }
+		sleep 0.2
+	done
+	mkfifo /run/keys
+	exec 5<>/run/keys
+	keys "$device"
+	said=$(battery)
+	log "charging screen: $(echo "$said" | tr '\n' ' ')"
+	read -r loud _ < /proc/sys/kernel/printk
+	dmesg -n 1
+
+	show "$said"
+	seconds
+	dark=$((now + 10))	# when it goes dark; 0: it is
+	while :; do
+		# Bright: does it say something else by now? Dark: a look every ten seconds, as
+		# often as the charger's driver looks at the battery, whether the cable is out.
+		key=
+		if [ $dark -gt 0 ]; then
+			read -r -t 2 key <&5
+		else
+			read -r -t 10 key <&5
+		fi
+		if [ "$key" = down ]; then
+			[ $dark = 0 ] || break
+			said=$(battery)
+			show "$said"
+			screen 0
+			seconds
+			dark=$((now + 10))
+			# still held after two seconds: that, too, starts it
+			key=
+			read -r -t 2 key <&5
+			[ "$key" = up ] || break
+		fi
+		seconds
+		if [ $dark -gt 0 ] && [ $dark -le "$now" ]; then
+			screen 4
+			dark=0
+		elif [ $dark -gt 0 ] && [ "$(battery)" != "$said" ]; then
+			said=$(battery)
+			show "$said"
+		fi
+		plugged
+		if [ $? = 1 ]; then
+			sleep 3		# a loose plug
+			plugged
+			if [ $? = 1 ]; then
+				dmesg -n "$loud"
+				log "the charger is out"
+				screen 0
+				switch_off
+			fi
+		fi
+	done
+	dmesg -n "$loud"
+	log "a button was pressed"
+	screen 0
+	title "Starting KiteOS"
+	deaf
+	exec 5>&-
+	rm -f /run/keys
+}
+
+if [ "$WHY" = charger ] && [ -z "$RESCUE" ]; then charging; fi
 listen
 
 # --------------------------------------------------------------------- root --
@@ -267,6 +503,7 @@ if [ -n "$RESCUE" ] || asked; then rescue; fi
 	"$ROOT_NAME is there but holds no Linux file system." "Write the KiteOS image to it again."
 
 if ! check -p; then
+	deaf
 	title "The phone's storage has damaged files"
 	say "  KiteOS can repair it. Files that cannot be put right"
 	say "  are moved to a folder called lost+found, or lost."
@@ -274,7 +511,7 @@ if ! check -p; then
 	say "  Volume up:   repair it"
 	say "  Volume down: rescue mode (a shell over the USB cable)"
 	while :; do
-		case $(choose 3600) in
+		case $(pressed 3600) in
 			up)
 				title "Repairing the storage"
 				check -f -y || check -f -y || stop "The storage could not be repaired" "The report is in /run/e2fsck.log"
@@ -327,12 +564,29 @@ if [ "$attempts" -gt 0 ]; then
 fi
 sync
 
+not_a_start() { # somebody wants something else: it does not count as one that failed
+	echo "$attempts" > "$STATE/attempts"
+	umount /sysroot/usr/lib/firmware/kite 2>/dev/null
+	umount /sysroot
+}
+
 if [ "$attempts" -ge 3 ]; then
+	deaf
 	title "KiteOS did not start $attempts times in a row"
 	say "  Volume up:   rescue mode (a shell over the USB cable)"
-	say "  Volume down: try again (also after 30 seconds)"
-	if [ "$(choose 30)" = up ]; then
-		umount /sysroot
+	if [ "$attempts" -lt 8 ]; then
+		say "  Volume down: try again (also after 30 seconds)"
+		answer=$(pressed 30)
+	else
+		# in a pocket, it would go on until the battery is empty
+		say "  Volume down: try again"
+		say ""
+		say "  It switches off by itself after a minute."
+		answer=$(pressed 60)
+		[ -n "$answer" ] || { not_a_start; switch_off; }
+	fi
+	if [ "$answer" = up ]; then
+		not_a_start
 		rescue
 	fi
 	title "Starting KiteOS"
@@ -341,8 +595,7 @@ if [ "$attempts" -ge 2 ] || [ -n "$CAREFUL" ]; then careful; fi
 [ -d "/sysroot/usr/lib/modules/$(uname -r)" ] || log "KiteOS has no modules for kernel $(uname -r)"
 
 if asked; then
-	umount /sysroot/usr/lib/firmware/kite 2>/dev/null
-	umount /sysroot
+	not_a_start
 	rescue
 fi
 

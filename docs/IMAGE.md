@@ -38,6 +38,9 @@ kernel (from the *Kernel* workflow) come from the cache when nothing in them cha
    and the graphics chip, and without the drivers in the device package's `careful.conf` (cameras, sensors, modem). A driver
    that stops the phone would otherwise do so each time. The desktop is drawn by the processor then, slowly; after signing
    in a notice says why. The start after it tries everything again. `kite.careful` on the kernel's command line does the same.
+   From the eighth failure on the phone switches itself off when nobody answers within a minute: in a pocket it would go on
+   until the battery is empty. The fault screens do the same after ten minutes. Asking for the rescue mode does not count
+   as a failed start.
 4. The rescue mode is a root shell over the USB cable (`telnet 172.16.42.1`). It opens only after a press on the phone
    (by itself on the development image). Whoever holds the phone and presses the button gets in: the storage is **not
    encrypted**, so this gives nobody more than TWRP does.
@@ -46,6 +49,32 @@ kernel (from the *Kernel* workflow) come from the cache when nothing in them cha
 5. `kite-phone-firmware.service` copies the phone's own firmware (below) and lets the drivers that waited for it look
    again, before the login screen.
 6. First start: KiteOS's setup asks for country, network and account. There is no account and no password before.
+
+## Charging while switched off
+
+A charger that is plugged into a phone that is off starts it, and switching off with a charger in is really a restart:
+with 5 V on the port the PMIC does not let go when it is told to (Samsung's `sec_power_off()` knows, ours since 0507).
+
+1. S-Boot has `androidboot.mode=charger` on its command line then. Its device tree, whose address it hands to what it starts, was
+   dropped by uniLoader; now uniLoader looks into it and adds **`kite.start=charger`**, `normal` or `unknown` to Linux's command line
+   (`uniLoader-start-mode.patch`). Nothing else is passed on: the rest has the phone's serial number in it.
+2. `charging()` in `image/initramfs/init` shows the level and "Charging" (or "Full", "Too warm to charge" and so on) in large white
+   letters on black, for ten seconds. Then the screen is off. A press of the power button shows it again; a second press while
+   it is bright, or holding the button for two seconds, starts KiteOS. Volume up does the same, should the power button be the fault.
+   Unplugged for three seconds: the phone switches off.
+3. **When in doubt, KiteOS starts:** no word from S-Boot, no charger to be seen within ten seconds, no button found, or S-Boot had
+   been told that the last restart was meant as one (`INFORM2`, readable in
+   `/sys/module/exynos7885_pmu/parameters/start_inform2`).
+4. No partition is mounted meanwhile, and no failed start is counted. Dark, the shell looks at the cable every ten seconds,
+   without starting a program; the charger's driver looks at the battery as often anyway.
+
+**What keeps the battery safe is not in this script.** Temperature zones, limits, time limit and the chip's watchdog are in the
+charger's driver; it, the thermistor, the converter behind it, the gauge and the USB port's driver are built into the kernel
+and need no firmware and no program. If Linux stops, the charger stops after 80 seconds.
+
+Tested with made-up batteries only: `tests/test-charging.sh` (a PC), `tests/vm` (QEMU, with pictures), `tests/boot` (S-Boot's tree). The
+phone has to show what S-Boot really hands over: `grep -o 'kite.start=[a-z]*' /proc/cmdline` and
+`sudo dmesg | grep 'from S-Boot'`, after a restart, after switching on, and after both with a cable in.
 
 ## Firmware and addresses
 
