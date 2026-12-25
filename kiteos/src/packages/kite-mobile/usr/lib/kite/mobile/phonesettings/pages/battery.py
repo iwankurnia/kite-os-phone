@@ -27,10 +27,12 @@ BUTTON = {"lock": "Lock and switch the screen off", "ask": "Ask me", "sleep": "S
 SAVES = ("Wi-Fi and idle parts of the phone sleep when not in use.",
          "Blur behind sheets and shades is left out.",
          "Apps that wake now and then do so once an hour at most.")
-BALANCED = ("Idle parts save power as in Battery saver. Blur stays, and apps check for messages as often as you chose. Pick it "
-            "here; the charger never selects it.")
+BALANCED = ("Idle parts save power as in Battery saver. Blur stays, and apps check for messages as often as you chose. The phone "
+            "goes back to it by itself.")
 UNTIL = "Chosen: until you plug in or unplug the charger, or restart."
-MODE_WORDS = {"ac": "Plugged in. Battery saver comes on when you unplug.", "saving": "On battery. It goes when you plug in."}
+# kite-power's own mode for a phone is Balanced (kite-device-phone, power.conf); the first two are a device's without that file
+MODE_WORDS = {"ac": "Plugged in. Battery saver comes on when you unplug.", "saving": "On battery. It goes when you plug in.",
+              "balanced": "What this phone uses by itself, plugged in or not."}
 PHONE_SHELL = "/usr/lib/kite/mobile/kite-mobile-shell"          # there a press locks; the menu is on a long press
 
 
