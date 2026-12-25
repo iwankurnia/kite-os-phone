@@ -3990,6 +3990,15 @@ class phone_t
         }
 
         now = time();
+        if (swallowed.count(id) && pinch.at.count(id))
+        {
+            // It is down already, and nobody but us has heard of that. Wayfire's
+            // own test finger (stipc) asks it, and says "down" once more for
+            // each step: this is a movement.
+            touch_motion(id, ms, layout);
+            return true;
+        }
+
         pinch.at[id] = p;
         if ((hold != hold_t::NOTHING) && (now - moved_at < tuning::STUCK_MS))
         {

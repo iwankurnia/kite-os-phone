@@ -1361,6 +1361,23 @@ def under(s):
     d.gone()
 
 
+def down_again(s):
+    """A finger that says "down" for each step, as Wayfire's own test finger does over a sheet: it moves."""
+    a = s.app("red", RED)
+    d = P.Window(s.c, "dialog", app_id="app.red", role="sheet", parent=a)
+    d.draw(P.app(360, 300, SHEET))
+    s.settle()
+    f = s.film("-")
+    for x, y in line((1, 300), (130, 300), 10):
+        f.touch("down", x, y)
+        f.step(keep=False)
+    f.touch("up")
+    f.step(2, keep=False)
+    s.c.sync()
+    s.ok("Back all the same", ("dismissed", 2) in d.log, str(d.log))
+    d.gone()
+
+
 def stays(s):
     """A dialog that is put away and does not close: it is there again, and until
     then not in the way of a finger."""
@@ -2048,7 +2065,7 @@ def x_program(s):
 
 SCENES = [home_and_back, flick_and_reverse, interrupted, task_view, switching, back, pages, panels, launching, typing,
           kept, typing_low, typing_in_shell, sheets, menus, too_wide, cards, full_screen, words, less_motion, nothing_moves, locked, turned,
-          things_go, sandboxed, strangers, menu_and_shade, under, stays, orphans, taken_back, huge, crowded, often, named_as_a_file, rests, x_program,
+          things_go, sandboxed, strangers, menu_and_shade, under, down_again, stays, orphans, taken_back, huge, crowded, often, named_as_a_file, rests, x_program,
           x_menu, kiteos, plain, hostile, unplugged]
 
 
