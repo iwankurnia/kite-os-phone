@@ -21,6 +21,7 @@ for part in "$@"; do
         build) ;;
         engine) timeout 1700 python3 tests/browser/engine_test.py "$out" || bad=1 ;;
         screens) mkdir -p "$out/screens"; chmod 777 "$out/screens"; bash tests/browser/screens.sh "$out/screens" || bad=1 ;;
+        textures) mkdir -p "$out/textures"; chmod 777 "$out/textures"; bash tests/browser/screens.sh "$out/textures" textures || bad=1 ;;
         fields) for p in kite-shell kite-mobile kite-browser; do cp -a --no-preserve=ownership "kiteos/src/packages/$p/usr/." /usr/; done
                 python3 -u tests/browser/ime.py kite "$out" || bad=1 ;;
         *) echo "all.sh: what is $part?" >&2; bad=1 ;;

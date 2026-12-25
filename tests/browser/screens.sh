@@ -34,6 +34,11 @@ for _ in $(seq 100); do curl -s -o /dev/null https://news.test/ && break; sleep 
 # one profile with the lists compiled, a history and tabs, copied for every screen
 mkdir -p /tmp/profile && chown kite /tmp/profile
 setpriv --reuid=kite --regid=kite --init-groups env HOME=/tmp/profile GDK_BACKEND=x11 python3 -B /repo/tests/browser/prepare.py /tmp/profile
+if [ "${1:-}" = textures ]; then
+    sed 's#/repo/tests/mobile#/tmp/mobile#g; s#/out#'"$out"'#' /repo/tests/mobile/lay-over.sh > /tmp/lay-over.sh
+    bash /tmp/lay-over.sh kit-long > /dev/null || true
+    exec setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 python3 /repo/tests/browser/probe/textures.py "$out"
+fi
 sed 's#/repo/tests/mobile#/tmp/mobile#g; s#/out#'"$out"'#' /repo/tests/mobile/lay-over.sh > /tmp/lay-over.sh
 bash /tmp/lay-over.sh "$@" || bad=1
 setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 python3 /repo/tests/browser/drag_test.py "$out" || bad=1

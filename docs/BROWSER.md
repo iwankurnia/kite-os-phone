@@ -167,7 +167,8 @@ GStreamer decodes; when the phone's decoder is switched on (`VIDEO.md`) `v4l2h26
 
 ## First day on the phone
 1. `python3 tools/browser-bench/phone.py`, about ten minutes, nothing else open. It prints what 1, 3, 6 and 10 tabs cost with and without the graphics chip, counted three ways, and the frames while
-   scrolling. **If a tab costs more with the chip than about 200 MB, or scrolling is slower with it, start the browser with `KITE_BROWSER_SOFTWARE=1`** and write the numbers into this file.
+   scrolling. Write the numbers into this file. Do not switch to `KITE_BROWSER_SOFTWARE=1` without looking at the compositor: on the laptop's chip that way made it keep 20 MB for every frame, 1.2 GB for one page
+   (`tests/browser/probe/textures.py`); by the chip it stayed at 98.
 2. Text fields, a video, a call to a neighbour's web server without https, a real bank page to look at, not to use.
 3. Leave the browser for a minute, come back; open 20 tabs of ordinary sites; `kite-life status`.
 
