@@ -29,7 +29,9 @@ exists; there is no key.**
 | Kernel boot 51774021309 | uniLoader in QEMU with two real kernels: the button, no button, a register that reads as nothing, no second kernel, a damaged one |
 | Kernel 51773080865 | fits: one kernel 17.5 MB, with a second one 25.7 (each start-up image 1.9 more, so about 29.5 of 33.5) |
 | Image 51775220292 | 67 of 67 in QEMU: switched off while BOOT is written, three failed starts, volume down, a good start, back by hand; EFS, RECOVERY, SYSTEM the same byte for byte |
+| Image 51779104986 | the same with the phone's own shell from main: everything about updates good again, the questions readable. **Red**, 88 good and 2 not: "a swipe up leads Home again" and "a tap in the dock opens messages". Not looked into here; main's own run 51775175869 fails another of the shell's touch checks |
 | Release 51779939397 | the files of a release (28 MB), and a second build beside the first: every file the same |
+| On the laptop, `tools/local` | lint, unit, 272 screens, `does` (the new controls among them), KiteOS's `system` and `storage`. One finding, in the shell's `shell-notes` at 160 % text ("Set to always run", contrast 3.78): not this track's. Not run after the last merge: touch, typing, soak, perf, the other KiteOS suites |
 
 ## Only the phone can tell
 - That S-Boot loads an image of 29.5 MB as it does one of 19. The first release has no second kernel, the second one has. **Try that one with a computer beside the phone.**
