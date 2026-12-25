@@ -1,0 +1,16 @@
+Name: KiteOS: the PIN of an encrypted home
+Default: yes
+Priority: 900
+Auth-Type: Primary
+Auth:
+	[success=end ignore=ignore default=die]	pam_kite_crypt.so
+Auth-Initial:
+	[success=end ignore=ignore default=die]	pam_kite_crypt.so
+Account-Type: Additional
+Account:
+	required	pam_kite_crypt.so
+Password-Type: Primary
+Password:
+	[success=end ignore=ignore default=die]	pam_kite_crypt.so
+Password-Initial:
+	[success=end ignore=ignore default=die]	pam_kite_crypt.so

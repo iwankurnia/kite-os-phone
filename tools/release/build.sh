@@ -1,7 +1,7 @@
 #!/bin/bash
 # Put the files of a release into a folder: the packages of all phones and those of one, the kernel of the
 # release before as the second one, and the checksums. Publishes nothing. For the Release workflow, on Debian
-# 13 for arm64, with the outputs of kiteos/build.sh, kernel/build.sh and modem/build-deb.sh in their places.
+# 13 for arm64, with the outputs of kiteos/build.sh, kernel/build.sh, modem/build-deb.sh and crypt/build-deb.sh in their places.
 # Usage: tools/release/build.sh <device> <tag> <folder of the last release, may be empty> <output folder>
 #   SECOND=0   no second kernel in the boot image (when both do not fit)
 set -euo pipefail
@@ -54,7 +54,7 @@ fi
 echo "==> beside the last release"
 python3 "$T/tools/release/compare.py" "$LAST" "$OUT"
 for p in kite-system kite-shell kite-storage kite-mobile kite-firewall kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style \
-	kite-device-phone "kite-device-$DEVICE" "kite-boot-$DEVICE" kite-modem; do
+	kite-device-phone "kite-device-$DEVICE" "kite-boot-$DEVICE" kite-modem kite-crypt; do
 	compgen -G "$OUT/${p}_*.deb" > /dev/null || { echo "release: $p is missing" >&2; exit 1; }
 done
 

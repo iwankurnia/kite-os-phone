@@ -206,6 +206,27 @@ def test_user_again_with_another_name_replaces_it(tmp):
     assert ":Samuel Taylor:" in fixture.read(root, "etc/passwd")
 
 
+def test_a_phone_never_ends_with_two_pins(tmp):
+    """The home was encrypted with an earlier try's PIN and cannot be made again now: a password in
+    /etc/shadow beside it would open nothing."""
+    root = prepared(tmp)
+    with open(os.path.join(tmp, "bin", "kite-crypt"), "w") as f:
+        f.write("#!/bin/sh\ncase $1 in\n    status) printf 'encrypted=%s\\nopen=yes\\n' \"$(cat '" + tmp + "/state')\" ;;\n"
+                "    auth) [ \"$(cat)\" = 204118 ] ;;\n    create) exit 4 ;;\nesac\n")
+    os.chmod(f.name, 0o755)
+    for state, pin, good, hashed in (("no", "951327", True, True), ("yes", "777123", False, True), ("yes", "204118", True, True)):
+        with open(os.path.join(tmp, "state"), "w") as f:
+            f.write(state)
+        before = fixture.read(root, "etc/shadow")
+        rc, out = apply(tmp, "user", "sam", "Sam Taylor", stdin=pin + "\n")
+        assert (rc == 0) == good, (state, pin, out)
+        assert ("sam:" in fixture.read(root, "etc/shadow")) == hashed
+        if state == "yes":
+            assert fixture.read(root, "etc/shadow") == before
+        if not good:
+            assert "could not be set" in out
+
+
 def test_user_refusals(tmp):
     root = prepared(tmp)
     for args, stdin in ((["old", "Old"], "pw\n"), (["root", "R"], "pw\n"), (["_kitesetup", "S"], "pw\n"),

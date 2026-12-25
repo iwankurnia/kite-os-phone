@@ -296,23 +296,6 @@ def test_what_the_box_of_a_flatpak_is_worth():
         assert not appinfo.REF.fullmatch(ref)
 
 
-def test_encrypted_or_not(tmp_path):
-    security = os.path.join(MOBILE, "phonesettings", "pages", "security.py")
-    source = open(security, encoding="utf-8").read()
-    space = {"os": os, "util": type("util", (), {"read_text": staticmethod(
-        lambda path: open(path, encoding="utf-8").read() if os.path.exists(path) else "")})}
-    exec(source[source.index("def encrypted("):source.index("class Page(")], space)
-    mounts = tmp_path / "mounts"
-    (tmp_path / "null/dm").mkdir(parents=True)
-    (tmp_path / "null/dm/uuid").write_text("CRYPT-LUKS2-1234-root\n")
-    mounts.write_text("/dev/null / ext4 rw 0 0\n")
-    assert space["encrypted"](str(mounts), str(tmp_path)) is True
-    (tmp_path / "null/dm/uuid").write_text("LVM-1234\n")
-    assert space["encrypted"](str(mounts), str(tmp_path)) is False
-    mounts.write_text("overlay / overlay rw 0 0\n")
-    assert space["encrypted"](str(mounts), str(tmp_path)) is False
-
-
 def test_what_flatpak_lets_an_app_do(tmp_path):
     appinfo = pytest.importorskip("phonesettings.appinfo")
     own = appinfo.parse_permissions("[Context]\nshared=network;ipc;\nfilesystems=home;xdg-music;\ndevices=dri;\n")

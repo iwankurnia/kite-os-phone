@@ -58,7 +58,7 @@ jobs:
         run: |
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates curl dpkg-dev e2fsprogs \
-            busybox-static cpio zstd xz-utils kmod python3 python3-lz4 gcc make bc libc6-dev mkbootimg device-tree-compiler patch
+            busybox-static cpio zstd xz-utils kmod python3 python3-lz4 gcc make bc libc6-dev libssl-dev libpam0g-dev mkbootimg device-tree-compiler patch
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
@@ -93,6 +93,9 @@ jobs:
           key: kernel-out-${{ env.DEVICE }}-newest
           restore-keys: kernel-out-${{ env.DEVICE }}-
           fail-on-cache-miss: true
+      # the encryption of the owner's home: nothing mended in it reaches a phone but by a release
+      - name: kite-crypt
+        run: crypt/build-deb.sh
       - name: The files
         id: files
         env: {SECOND: "${{ inputs.second == false && github.event_name == 'workflow_dispatch' && '0' || '1' }}"}
