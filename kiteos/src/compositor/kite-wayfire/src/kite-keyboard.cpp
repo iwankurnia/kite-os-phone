@@ -14,11 +14,24 @@
 //   kite-keyboard/watch  {}: this connection then receives
 //                        {"event": "kite-keyboard/changed", "index", "layouts"}
 //                        whenever the layout in use or the keymap changes
+//   kite-keyboard/taps   {}: this connection then receives
+//                        {"event": "kite-keyboard/tap", "view", "x", "y",
+//                        "x11": the window is an X11 program's} when
+//                        one finger's tap on a window ends (under half a
+//                        second, not moved), before the app hears of it. The
+//                        phone's keyboard opens for a field that was tapped,
+//                        not for one a page put the focus into. Not on
+//                        layer-shell surfaces (its own keys, the shell).
+//                        A moment later "kite-keyboard/field-tap" follows when
+//                        the text cursor stands where the tap was: the field
+//                        that was tapped had the focus before, so the input
+//                        method hears nothing new, and the keyboard comes again.
 //
 // Cost: one wl_listener per keyboard on its modifiers and keymap events
 // (wlroots emits them on modifier keys too; the plug-in only compares two
 // numbers then and sends nothing unless the layout changed). Nothing runs
-// while no key is pressed.
+// while no key is pressed. Taps are looked at only while somebody listens: a
+// few comparisons per touch event, one message per tap.
 #include <wayfire/core.hpp>
 #include <wayfire/input-device.hpp>
 #include <wayfire/nonstd/wlroots-full.hpp>
@@ -26,10 +39,12 @@
 #include <wayfire/plugins/common/shared-core-data.hpp>
 #include <wayfire/plugins/ipc/ipc-method-repository.hpp>
 #include <wayfire/signal-definitions.hpp>
+#include <wayfire/toplevel-view.hpp>
 #include <wayfire/util.hpp>
 
 #include <xkbcommon/xkbcommon.h>
 
+#include <cmath>
 #include <map>
 #include <memory>
 #include <set>
@@ -47,6 +62,7 @@ class kite_keyboard_t : public wf::plugin_interface_t
         ipc->register_method("kite-keyboard/set", on_set);
         ipc->register_method("kite-keyboard/next", on_next);
         ipc->register_method("kite-keyboard/watch", on_watch);
+        ipc->register_method("kite-keyboard/taps", on_taps);
         ipc->connect(&on_client_gone);
         wf::get_core().connect(&on_device_added);
         for (auto& dev : wf::get_core().get_input_devices())
@@ -59,13 +75,16 @@ class kite_keyboard_t : public wf::plugin_interface_t
 
     void fini() override
     {
-        for (auto m : {"state", "set", "next", "watch"})
+        for (auto m : {"state", "set", "next", "watch", "taps"})
         {
             ipc->unregister_method(std::string("kite-keyboard/") + m);
         }
 
         keyboards.clear();
         watchers.clear();
+        tap_watchers.clear();
+        after.disconnect();
+        listen_for_taps();
     }
 
     bool is_unloadable() override
@@ -271,7 +290,157 @@ class kite_keyboard_t : public wf::plugin_interface_t
     };
 
     wf::signal::connection_t<wf::ipc::client_disconnected_signal> on_client_gone =
-        [this] (wf::ipc::client_disconnected_signal *ev) { watchers.erase(ev->client); };
+        [this] (wf::ipc::client_disconnected_signal *ev)
+    {
+        watchers.erase(ev->client);
+        if (tap_watchers.erase(ev->client))
+        {
+            listen_for_taps();
+        }
+    };
+
+    // ---- taps ----
+    static constexpr uint32_t TAP_MS = 500;
+    static constexpr double TAP_PX   = 12;
+    std::set<wf::ipc::client_interface_t*> tap_watchers;
+    static constexpr int AFTER_MS     = 90;  // the app has moved its text cursor by then
+    static constexpr double CURSOR_PX = 20;
+    std::set<int> down;
+    wf::wl_timer<false> after;
+    int finger = -1;            // the one that may be a tap, -1: none
+    uint32_t since = 0;
+    wf::pointf_t from{0, 0};
+
+    void listen_for_taps()
+    {
+        on_down.disconnect();
+        on_motion.disconnect();
+        on_up.disconnect();
+        finger = -1;
+        down.clear();
+        if (!tap_watchers.empty())
+        {
+            wf::get_core().connect(&on_down);
+            wf::get_core().connect(&on_motion);
+            wf::get_core().connect(&on_up);
+        }
+    }
+
+    wf::ipc::method_callback_full on_taps = [this] (nlohmann::json, wf::ipc::client_interface_t *client)
+    {
+        tap_watchers.insert(client);
+        listen_for_taps();
+        return wf::ipc::json_ok();
+    };
+
+    // After Wayfire has placed the finger, so that its position is known.
+    wf::signal::connection_t<wf::post_input_event_signal<wlr_touch_down_event>> on_down =
+        [this] (wf::post_input_event_signal<wlr_touch_down_event> *ev)
+    {
+        down.insert(ev->event->touch_id);
+        finger = (down.size() == 1) ? ev->event->touch_id : -1;     // a second finger: no tap
+        since  = ev->event->time_msec;
+        from   = wf::get_core().get_touch_position(ev->event->touch_id);
+    };
+
+    wf::signal::connection_t<wf::post_input_event_signal<wlr_touch_motion_event>> on_motion =
+        [this] (wf::post_input_event_signal<wlr_touch_motion_event> *ev)
+    {
+        if ((finger >= 0) && (ev->event->touch_id == finger))
+        {
+            auto at = wf::get_core().get_touch_position(finger);
+            if ((std::abs(at.x - from.x) > TAP_PX) || (std::abs(at.y - from.y) > TAP_PX))
+            {
+                finger = -1;
+            }
+        }
+    };
+
+    // Before the app hears the lift: its field may ask for the keyboard at once.
+    wf::signal::connection_t<wf::input_event_signal<wlr_touch_up_event>> on_up =
+        [this] (wf::input_event_signal<wlr_touch_up_event> *ev)
+    {
+        down.erase(ev->event->touch_id);
+        if ((finger < 0) || (ev->event->touch_id != finger))
+        {
+            return;
+        }
+
+        finger = -1;
+        if (ev->event->time_msec - since > TAP_MS)
+        {
+            return;
+        }
+
+        auto view = wf::toplevel_cast(wf::get_core().get_view_at(from));
+        if (!view)
+        {
+            return;
+        }
+
+        nlohmann::json event;
+        event["event"] = "kite-keyboard/tap";
+        event["view"]  = view->get_id();
+        event["x"]     = from.x;
+        event["y"]     = from.y;
+        auto surface   = view->get_wlr_surface();
+        event["time"]  = ev->event->time_msec;
+        event["x11"]   = surface && (wlr_xwayland_surface_try_from_wlr_surface(surface) != nullptr);
+        tell_taps(event);
+        after.set_timeout(AFTER_MS, [this, at = from] ()
+        {
+            if (cursor_at(at))
+            {
+                nlohmann::json event;
+                event["event"] = "kite-keyboard/field-tap";
+                tell_taps(event);
+            }
+        });
+    };
+
+    void tell_taps(const nlohmann::json& event)
+    {
+        for (auto c : tap_watchers)
+        {
+            c->send_json(event);
+        }
+    }
+
+    // The text cursor of the field with the focus (text-input-v3) is on the line at AT.
+    bool cursor_at(wf::pointf_t at)
+    {
+        auto manager = wf::get_core().protocols.text_input;
+        if (!manager)
+        {
+            return false;
+        }
+
+        wlr_text_input_v3 *input;
+        wl_list_for_each(input, &manager->text_inputs, link)
+        {
+            if (!input->current_enabled || !input->focused_surface ||
+                (input->current.cursor_rectangle.height <= 0))
+            {
+                continue;
+            }
+
+            auto view = wf::wl_surface_to_wayfire_view(input->focused_surface->resource);
+            if (!view)
+            {
+                continue;
+            }
+
+            auto where = view->get_surface_root_node()->to_global({0, 0});
+            const auto& box = input->current.cursor_rectangle;
+            const double top = where.y + box.y, foot = top + box.height;
+            if ((at.y > top - CURSOR_PX) && (at.y < foot + CURSOR_PX))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     wf::signal::connection_t<wf::input_device_added_signal> on_device_added =
         [this] (wf::input_device_added_signal *ev)

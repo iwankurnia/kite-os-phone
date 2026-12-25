@@ -10,7 +10,8 @@ Tablet mode
       switches), asks once for the state, then sleeps in the main loop until
       the kernel sends the next toggle. Nothing polls.
     * Without that switch, and only where /sys/class/dmi/id/chassis_type is 30
-      (tablet), 31 (convertible) or 32 (detachable), the computer is in tablet
+      (tablet), 31 (convertible) or 32 (detachable), or the device tree or
+      /etc/machine-info calls it a handset or a tablet, the computer is in tablet
       mode while it has no keyboard (a device with keys, LEDs and key repeat).
       /dev/input is watched with inotify; a keyboard that goes or comes
       is looked for 600 ms later (the pogo-pin keyboard is removed and added
@@ -75,6 +76,7 @@ import struct
 import sys
 
 CHASSIS_TABLET = ("30", "31", "32")      # tablet, convertible, detachable (SMBIOS)
+CHASSIS_NAMES = ("handset", "tablet", "convertible", "detachable")      # the same without SMBIOS (chassis_name)
 EV_SW, SW_TABLET_MODE = 5, 1
 EVENT_FORMAT = "llHHi"                   # struct input_event
 EVENT_SIZE = struct.calcsize(EVENT_FORMAT)
@@ -113,10 +115,24 @@ def read_text(path):
 
 
 # ------------------------------------------------------------ pure logic --
-def chassis_is_tabletlike(root=None):
-    """Chassis type 30, 31 or 32 (tablet, convertible, detachable)."""
+def chassis_name(root=None):
+    """The kind of computer in words where there is no SMBIOS: CHASSIS= in
+    /etc/machine-info, else chassis-type in the device tree (phones, ARM
+    tablets); "" when neither says it."""
     root = root or sys_root()
-    return read_text(os.path.join(root, "class", "dmi", "id", "chassis_type")).strip() in CHASSIS_TABLET
+    for line in read_text(os.environ.get("KITE_MACHINE_INFO", "/etc/machine-info")).splitlines():
+        key, _, value = line.partition("=")
+        if key.strip() == "CHASSIS" and value.strip().strip("\"'"):
+            return value.strip().strip("\"'").lower()
+    return read_text(os.path.join(root, "firmware", "devicetree", "base", "chassis-type")).strip("\0 \n").lower()
+
+
+def chassis_is_tabletlike(root=None):
+    """Chassis type 30, 31 or 32 (tablet, convertible, detachable), or a phone
+    or tablet by its device tree."""
+    root = root or sys_root()
+    return (read_text(os.path.join(root, "class", "dmi", "id", "chassis_type")).strip() in CHASSIS_TABLET
+            or chassis_name(root) in CHASSIS_NAMES)
 
 
 def decode_events(data):
