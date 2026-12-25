@@ -57,25 +57,21 @@ with a card that may be lost**); whether any network takes a call without a SIM 
 how long the modem says nothing after a number was dialled.
 
 ## Runs
-On 70a64157 (main 4dfa1d73 merged in), unless it says otherwise.
+All green. The last commit with code is 03132d53 (main 4dfa1d73 merged in); a run of an older commit is named where nothing it tests has changed since.
 
 | Workflow | Run | Shows |
 |---|---|---|
-| Calls and texts | 51747698166 green | the service, the clock, the parts, and the laptop's Clock |
-| KiteOS tests | 51747698286 green | |
-| Modem daemon | 51737146484 (ff230651) green | the daemon has not changed since |
-| Modem link | 51745735415 (fad13fc0) green | hold, change, take back, end one, "End, answer" through the real ModemManager |
-| Phone screens | 51747698096 **red**: 50 screens of part 2 without a finding, but the kit's check "Back closes only the keyboard" fails | main is green there (51747330519) |
-| Phone apps | 51747698216 **red**: one finding, `again-terminal`: "Entry 'The next letter' ends at 788 of 740" | from this branch's new check in `checks.py` |
-| Background apps, by hand | 51738823142 (4be78449, before the merge) green: a call rings after 0.1 s, a text, a timer while all apps are frozen | 51747739996 on 70a64157 was still running |
+| Phone screens | 51749654505 (03132d53) | every screen without a finding, light, dark, 160 %, at the page's end; the keyboard |
+| Phone apps | 51749654522 (03132d53) | the media apps and tools with the new check |
+| KiteOS tests | 51749654484 (03132d53) | |
+| Calls and texts | 51747698166 (70a64157) | the service, the clock, the parts, and the laptop's Clock |
+| Background apps, by hand | 51747739996 (70a64157) | a call, a text and a timer while all apps are frozen |
+| Modem link | 51745735415 (fad13fc0) | hold, change, take back, end one, "End, answer" through the real ModemManager |
+| Modem daemon | 51737146484 (ff230651) | its own tests |
 
-## Open
-1. `again-terminal`: Terminal's field that catches a letter is drawn with opacity 0; the check now leaves out what nobody can see. To be confirmed by the next Phone apps run.
-2. "Back closes only the keyboard" fails since `clear_of` came in (51737146479 on), so it is this branch's. The strip kept free for the round button is no longer kept while the
-   keyboard is up. **Whether that was the cause is not proven**: the check now prints what it saw; read it in the next Phone screens run, part 2.
-3. Read Background apps 51747739996.
+The kit's `clear_of` had a fault of its own, found by "Back closes only the keyboard" (medium): the strip for the round button was kept while the keyboard was up. Mended in 03132d53.
 
 ## Next
-1. When these are green the main session reads and merges.
+1. The main session reads and merges. In the kit: `window.py` (`clear_of`). In the picture tests: buttons under the screen's edge, and what lies under the round button at a page's end.
 2. The shell: an answer on the sign-in screen; `Line.emergency_note` beside its emergency pad.
 3. The phone: `MODEM.md` steps 8 and 9, then the 12 steps of `MOBILE-CALLS.md`.
