@@ -49,7 +49,7 @@ class Page(desk.Page):
         super().on_contrast(on)
         tool = desk.os.environ.get("KITE_ACCENT", desk.ACCENT_TOOL)
         if on and desk.os.access(tool, desk.os.X_OK):   # it knows the mode, and which of the two goes with it
-            kiteui.run_async(lambda: util.run(["setsid", "-f", tool], timeout=10))
+            kiteui.run_async(lambda: util.run(["setsid", "-f", tool], timeout=10, env=dict(desk.os.environ, KITE_SESSION="wayland")))
 
     def fill_reader(self, installed, note=None):
         super().fill_reader(installed, note)

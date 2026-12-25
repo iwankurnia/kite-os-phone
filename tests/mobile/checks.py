@@ -265,7 +265,7 @@ def rows(widgets, findings, marks, off):
             if not tall and not any(w["type"] == "KiteReflow" or w["type"] == "Reflow" for w in inside_):
                 off(row, "has below its words %.0f and above" % foot, top, foot, 1.5)
             ends = [w for w in inside_ if (w["type"] == "Switch" or has(w, "km-row-value")) and w.get("shown")[2] > 0]
-            arrow = [w for w in inside_ if has(w, "km-chevron")]
+            arrow = [w for w in inside_ if has(w, "km-chevron", "km-row-more")]
             if ends and not arrow:
                 last = max(w["rect"][0] + w["rect"][2] for w in ends)
                 off(row, "ends, from the card's edge,", cx + cw - last, MARGIN)

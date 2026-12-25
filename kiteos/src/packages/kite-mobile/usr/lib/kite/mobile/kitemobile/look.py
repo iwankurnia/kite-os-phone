@@ -25,6 +25,8 @@ CONTRAST = """@define-color theme_fg_color %(ink)s;
 @define-color kite_fill alpha(%(ink)s, 0.14);
 @define-color kite_fill_hover alpha(%(ink)s, 0.18);
 @define-color kite_fill_active alpha(%(ink)s, 0.30);
+.km-window, .km-window.background, .km-sheet, .km-sheet.background, .ms-surface, .ms-surface.background,
+.km-window list, .km-window row, .km-sheet list, .km-sheet row, .ms-surface list, .ms-surface row { color: %(ink)s; }
 .km-window button.km-big, .km-sheet button.km-big { box-shadow: inset 0 0 0 1px %(ink)s; }
 .km-window list.kite-card > row.km-chosen { box-shadow: inset 0 0 0 2px %(ink)s; }
 """
