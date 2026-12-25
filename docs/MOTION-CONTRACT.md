@@ -45,7 +45,7 @@ All pages of an app are one surface. The app does **not** animate: it changes it
 - Build the page first, then push: what is not there in the first frame pops in later. Placeholders are fine.
 - Until `page_done` the client draws no more than it must. It always comes; the kit goes on after 600 ms without it.
 - The compositor keeps the pictures of the pages below: the one directly below at full size, two more at half, older ones none
-  (9.6 MB + 2 x 2.4 MB on this screen). They go when the window closes, changes size or its app is paused and memory is short.
+  (9.6 MB + 2 x 2.4 MB on this screen). They go when the window closes or changes size, and when four other apps have been used since.
 - `forget_pages` when the pages below changed (a folder was emptied, light became dark): a wrong picture is worse than none.
 - `replace` is for a page that changes in place (loading to loaded, a new day). **Tabs send `cut`**: a tap on a tab answers at once.
 
@@ -82,7 +82,7 @@ keyboard or an older compositor works.
   leaving them transparent: corner radius 24, top only.
 - Mapped = it comes in. Unmapped by the client (a row was chosen) = the compositor moves the last picture out.
 - Put away by the person: the compositor sends `dismissed(reason)` as soon as it is decided and is already moving the picture;
-  the client unmaps. Which ways are open: `set_dismiss`.
+  the client unmaps. Which ways are open: `set_dismiss`. A window that is still there after 1.5 s comes back.
 - **The finger:** a drag on the sheet belongs to the client first (a list may scroll). When it is the sheet that should move, the
   client sends `follow_finger`; the compositor cancels the client's touch and takes it from there, without a jump. The kit does
   this after 8 of movement on the grabber or title, or downwards in content that is at its top.

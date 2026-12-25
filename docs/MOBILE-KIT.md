@@ -64,6 +64,10 @@ Import it as `import kitemobile as km` or `from kitemobile import Page`, never f
 - **A larger target than what is drawn:** a transparent border with `background-clip: padding-box`, see `button.km-chip`.
 - Do not redraw while something moves; no `Gtk.Stack` or `Gtk.Revealer` transition larger than a third of the screen.
 
+**Used wrongly** (a page pushed twice, a sheet opened again, a button without a name, GTK from a thread) the kit raises an exception in the tests
+(`KITE_KIT_STRICT=1`) and for people does the nearest thing that works, with one line in the log (`metrics.misuse`). The picture variant `rtl` shows a
+screen as with a language written from right to left; what an app places by numbers itself has to be mirrored by it (`widgets.rtl`, `mirrored`).
+
 `km.active()` says whether this is a phone: `CHASSIS=handset` in `/etc/machine-info`, or the word `handset` in
 `/usr/share/kite/device/chassis`, which the device package ships. `KITE_MOBILE=1` or `0` overrides it.
 

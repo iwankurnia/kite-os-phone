@@ -101,12 +101,25 @@ and windows get their new size.
 **Dragging out of Start:** a touch the shell gives away with `follow_finger` cannot come back. For a drag between surfaces use Wayland's own
 drag and drop.
 
+## What an app cannot do
+| | |
+|---|---|
+| Lie over the shell, copy the screen, read the clipboard from behind, type for others, be the keyboard, lock the phone | A program in a sandbox (Flatpak) is not shown those protocols (`kite-sandbox.hpp`). One that was installed as a package runs with all of the person's rights and could change the shell's files as well: there is no wall there |
+| A pop-up over others | Only the app in front and in use, and the shell; it goes when a shade, a question or another app comes. X11 programs' menus are hidden, not closed: Wayfire would end the program |
+| Have a question answered unseen | With a sheet up a touch is for that sheet or what lies over it, never for what is under it |
+| Take the letters from who is typing | A window of another app that comes within a second of the last key waits in Task view. Calls and alarms are services, and come |
+| Stay after it was put away, unseen, in the way of a finger | A dialog that has not closed after 1.5 s stands there again |
+| Fill the memory, or stop the phone | A least width counts up to 3,000, a copy has at most 1.5 screens of pixels, Back is remembered 64 deep; an app's name is never taken for a file |
+
+**Without shaders** (a graphics driver that refuses them, or `KITE_MOTION_PLAIN=1` in the session) nothing is drawn by the plug-in: windows, shades and sheets
+are there at once, every gesture works, and Task view is Home. Before, no gesture did anything then, and there was no way out of an app.
+
 ## What it costs
 - Still: no frame, no timer. A wait with an end (an app that starts, an answer) has one timer.
 - Moving: one frame a refresh. At most 1.4 times the screen's pixels are painted (Home, a card, its shadow and corners), blending only at
   borders and in fades. No texture is copied for an app of one surface; one of several (a browser's video) once per change.
 - Memory: the stage's own 0.02 MB blur; one full picture for Home when it has two surfaces (9.6 MB); a page below 9.6, two more 2.4 each; an ended
-  app's card 1.1.
+  app's card 1.1. Of the apps that are away the two used last keep their pages, the next four one at half its size, the others none.
 
 ## Proof
 `.github/workflows/motion.yml`: Debian 13's Wayfire with a screen of 1080 x 2220 at scale 3, drawn by the processor. A test plug-in
