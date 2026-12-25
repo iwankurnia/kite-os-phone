@@ -41,7 +41,7 @@ What it is, the decision, whom it does not protect from and what it does not han
 Several of my first tests were good for the wrong reason (a sheet that was still open kept the next ones from filling in anything): each "nothing happens" now has a neighbour where the same gesture does something.
 
 ## Only the phone can tell
-- That the keyring is open after the sign-in with the PIN (greetd, `pam_gnome_keyring`), and still after the PIN was changed in Settings; with the encrypted home of `wip/encryption`, that its password
+- That the keyring is open after the sign-in with the PIN (greetd, `pam_gnome_keyring`), and still after the PIN was changed in Settings; with the encrypted home (`ENCRYPTION.md`), that its password
   comes from the recovery key and outlives a forgotten PIN. In the tests the keyring is a real one, opened by hand.
 - The question for the PIN: the shell's card over the browser, its number pad, "Browser wants to show your saved passwords", and that the browser does not count as left meanwhile. Tested here: polkitd, our
   policy, PAM and the count of wrong ones, with polkit's agent for terminals and a rule in place of logind.

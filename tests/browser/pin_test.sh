@@ -68,8 +68,8 @@ sys.exit(bool(bad))
 P
 bad=0
 setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite KITE_MOBILE=1 GDK_BACKEND=x11 PYTHONDONTWRITEBYTECODE=1 python3 -u /tmp/ask.py || bad=1
-# Which file: Debian 13's helper is a setuid program, and pam_exec runs the counter as who started it, the person
-wrong=$(cut -d' ' -f1 /var/lib/kite/tries/kite)
-if [ "$wrong" = 5 ]; then echo "ok   they are counted with the lock screen's"; else echo "FAIL the count is $wrong"; bad=1; fi
+wrong=$(cut -d' ' -f1 /var/lib/kite/tries/kite.root)
+if [ "$wrong" = 5 ] && [ "$(stat -c %U /var/lib/kite/tries/kite.root)" = root ]; then echo "ok   they are counted where the person's programs cannot reset them"
+else echo "FAIL the count is $wrong"; bad=1; fi
 if [ $bad = 0 ]; then echo "browser's PIN: all good"; else echo "browser's PIN: FAILED"; tail -n 5 /tmp/polkitd.log; fi
 exit $bad
