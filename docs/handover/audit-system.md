@@ -14,14 +14,14 @@ leads back to the page then keeps all of it: Python's collector does not see ref
 ## Tests that are new
 | | |
 |---|---|
-| `does.py` | 29 controls of the four apps: what reaches the services or would run as root; the firewall's helper really runs. "services stop", "services start" crash and restart what is behind a page |
+| `does.py` | 30 controls of the four apps: what reaches the services or would run as root; the firewall's helper really runs. "services stop", "services start" crash and restart what is behind a page |
 | `install.sh` | `kite-storage` with a real dpkg: exchanged file, power cut and repair, full disk (workflow "Mobile data by app") |
 | `soak.py` | the kit's parts; growth in both halves of the rounds; without the harness's own pulse |
 
 ## Runs on the merged state (b6b1037d, main of 25 December with the second audit of the background)
 Green: "Phone screens" 51742841761 (pictures, touch, typing, 30 controls, memory and rest), "KiteOS tests" 51742841755 (all 15 suites, for the first time), "Mobile data by app" 51738235633 with the
-installation test. "Image" 51742851904: packages, image and 45 of 47 checks in QEMU pass, Settings and
-the desktop among them; red by two checks of the charging screen, a part of the start-up image that this branch does not touch.
+installation test. "Image" 51742851904: packages, image and 47 of 49 checks in QEMU pass, Settings and
+the desktop among them; red by two checks of the charging screen, a part of the start-up image that this branch does not touch (main has 4dfa1d73 for it since).
 
 ## Open
 - "Index files for search", "Back up automatically" and "Show battery percentage" are followed by the shell of `wip/mobile-shell`, not before it is on main. Nobody has seen switch and status bar together.
