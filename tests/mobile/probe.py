@@ -63,6 +63,8 @@ def describe(widget, window, clip, out, parent, overlay):
     accessible = widget.get_accessible()
     if accessible is not None:
         entry["name"] = accessible.get_name() or ""
+    if widget.get_opacity() == 0:
+        entry["unseen"] = True
     if acts(widget) and widget.is_sensitive():
         entry["target"] = True
         entry["touch"], entry["at"] = [width, height], [x, y]

@@ -542,8 +542,9 @@ class Frame:
     def fit_page(self, page):
         top, _right, bottom, _left = self.get_insets()
         if hasattr(page, "clear_of"):
-            # also while the button is away for a page on top: coming back, nothing has moved
-            first = self.fab is not None and self.stack is not None and page is self.stack.pages[0]
+            # also while the button is away for a page on top: coming back, nothing has moved.
+            # Not over the keyboard: there is no button then, and little room
+            first = self.fab is not None and not self.keyboard_up and self.stack is not None and page is self.stack.pages[0]
             reach = metrics.EDGE + (PILL_GAP + PILL + metrics.SMALL if self.tabs is not None else metrics.GAP) if first else 0
             if page.clear_of != reach:
                 page.clear_of = reach

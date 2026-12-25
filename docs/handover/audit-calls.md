@@ -70,11 +70,10 @@ On 70a64157 (main 4dfa1d73 merged in), unless it says otherwise.
 | Background apps, by hand | 51738823142 (4be78449, before the merge) green: a call rings after 0.1 s, a text, a timer while all apps are frozen | 51747739996 on 70a64157 was still running |
 
 ## Open
-1. `tests/mobile/checks.py`, "ends at ... and nothing scrolls there": judge `again-terminal`. Either Terminal's hidden field for the keyboard, which nobody sees or touches (then
-   leave out what is not visible), or a real fault. Not looked at yet.
-2. The kit's check "Back closes only the keyboard": failed in part 2 on this branch before and after the merge, not on main. The cause is not known: this branch changes
-   `kitemobile/window.py` (`clear_of`) and `tests/mobile/{checks,inside,probe}.py`. Look there first.
-3. Read run 51747739996.
+1. `again-terminal`: Terminal's field that catches a letter is drawn with opacity 0; the check now leaves out what nobody can see. To be confirmed by the next Phone apps run.
+2. "Back closes only the keyboard" fails since `clear_of` came in (51737146479 on), so it is this branch's. The strip kept free for the round button is no longer kept while the
+   keyboard is up. **Whether that was the cause is not proven**: the check now prints what it saw; read it in the next Phone screens run, part 2.
+3. Read Background apps 51747739996.
 
 ## Next
 1. When these are green the main session reads and merges.
