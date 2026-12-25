@@ -3,6 +3,8 @@ name: Mobile data by app
 # groups and real connections (tests/mobile/mobile-data.sh).
 on:
   push:
+    # elsewhere a merge of main would start it: gh workflow run mobile-data.yml --ref BRANCH
+    branches: [main, wip/audit-system]
     paths: ['kiteos/src/packages/kite-firewall/**', 'tests/mobile/mobile-data.sh', '.github/workflows/mobile-data.yml']
   workflow_dispatch:
 concurrency: {group: "mobile-data-${{ github.ref }}", cancel-in-progress: true}

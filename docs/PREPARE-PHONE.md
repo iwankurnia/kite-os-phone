@@ -180,6 +180,7 @@ open as an encrypted disk and the next step refuses to write to it.
 | White text running over the screen | Nothing: the development image shows what the kernel does. If it stops, **take a photo of the last lines** before anything else |
 | "KiteOS did not start 3 times in a row" | Volume up: rescue mode, a way for somebody who helps you. Volume down: try again |
 | "The phone's storage has damaged files" | Volume up repairs it. On the very first start run point 3 again instead |
+| A number with "%" and "Charging" on black, or a dark screen with the cable in | The phone takes itself for switched off and charging. Press the power button, and once more: KiteOS starts. When it does this although you asked for a restart, write that down |
 | KiteOS, slow, and a notice that this start leaves things out | Two starts before it failed. Good news: sign in, Settings > Troubleshoot > Report a problem, and send that. The kernel's last words of up to five failed starts are in `/var/lib/kite/boot/logs` (root only) |
 | A dark screen, though it does not start anew | Start the phone again and press Volume up again and again from the large yellow letters ("uniLoader") on: rescue mode |
 | KiteOS, and a notice that parts of the phone do not work | The phone is not broken. Send the notice |
@@ -198,6 +199,12 @@ Power alone only restarts it.
 What does not work yet and is known: sleep, the video codec, and calls until [MODEM.md](MODEM.md) has been done. The driver
 for the sensors (turning the picture with the phone) is new and has never met the real ones. **Everything on the phone can be read by whoever has it in the hand**: it is not
 encrypted, also with a PIN. Do not sign in to anything that matters before that has changed.
+
+**Switching it off.** Take the cable out first, the computer's too, then switch off: the phone goes dark and stays dark. With a
+cable in it cannot really switch off, Samsung's own system neither: it starts again and shows how full the battery is, in large
+white figures, then a dark screen that is still "on" behind it. Press the power button twice to start KiteOS from there; pull the
+cable and it switches off after a few seconds, up to fifteen. *(Not seen on a phone yet. If KiteOS starts again by itself instead,
+S-Boot does not say what we expect: harmless, write it down, and pull the cable before you switch off.)*
 
 ## Going back
 
