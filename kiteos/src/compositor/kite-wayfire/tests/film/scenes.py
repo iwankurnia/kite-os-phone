@@ -1765,6 +1765,27 @@ def huge(s):
     s.ok("still the app", s.ipc.ask("kite-mobile/state")["app_id"] == "app.red")
 
 
+def many_tasks(s):
+    """More apps than fit into Task view: the lower cards run out under the words and Close all, which stay in reach."""
+    for i in range(6):
+        s.app(f"many{i}", RED if i % 2 else GREEN)
+    f = s.film("many-tasks")
+    f.drag(line((180, 736), (180, 480), 12) + [(180, 480 - i * 0.5) for i in range(24)])
+    f.until_still()
+    st = s.ipc.ask("kite-mobile/state")
+    s.ok("Task view, six apps", st["base"] == "tasks" and len(st["tasks"]) == 6, str(st))
+    p = f.frames[-1]
+    k = p.shape[0] / 740
+
+    def light(y):
+        return float(p[int(y * k), int(60 * k), :3].max())
+    s.ok("above the foot cards are as they are", light(560) > 150, str(light(560)))
+    s.ok("under the words and Close all there is a glimmer of them", max(light(y) for y in (670, 700, 720)) < 110,
+         str([light(y) for y in (600, 670, 700, 720)]))
+    s.whole(f)
+    f.sheet(every=2)
+
+
 def crowded(s):
     """An app that opens and closes windows without a pause: the pictures of those that have gone do not pile up."""
     a = s.app("red", RED)
@@ -2302,7 +2323,7 @@ def x_program(s):
     s.ok("it ends without a trace", len(s.ipc.ask("kite-mobile/state")["tasks"]) == 1, str(s.ipc.ask("kite-mobile/state")))
 
 
-SCENES = [home_and_back, flick_and_reverse, interrupted, task_view, switching, back, pages, panels, launching, typing,
+SCENES = [home_and_back, flick_and_reverse, interrupted, task_view, many_tasks, switching, back, pages, panels, launching, typing,
           kept, typing_low, typing_in_shell, sheets, menus, too_wide, cards, shell_sheet, note_in_hand, pages_in_a_shade, start_typing, head_stays, full_screen, words, less_motion, nothing_moves, locked, turned,
           things_go, sandboxed, strangers, menu_and_shade, under, down_again, stays, orphans, taken_back, huge, crowded, often, named_as_a_file, rests, x_program,
           x_menu, kiteos, plain, hostile, unplugged]

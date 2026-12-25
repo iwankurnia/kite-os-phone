@@ -119,6 +119,7 @@ class phone_t
     bool armed = false; // Task view, when the finger lets go
     spring_t reveal{1, 1.0 / 300}; // Home: 0 behind an app, 1 in front
     spring_t tasks_in{0, 1.0 / 300};
+    spring_t foot_in{0, 1.0 / 300}; // there are more cards than fit: they run out under the words at the foot
     spring_t scroll;
 
     // The finger.
@@ -448,7 +449,7 @@ class phone_t
 
     std::vector<spring_t*> springs()
     {
-        return {&lift, &shift, &reveal, &tasks_in, &scroll, &start.in, &start.rise, &shade_left.in, &shade_right.in,
+        return {&lift, &shift, &reveal, &tasks_in, &foot_in, &scroll, &start.in, &start.rise, &shade_left.in, &shade_right.in,
             &back.in, &keyboard.in, &jump.cx, &jump.cy, &jump.w, &jump.h};
     }
 
@@ -1706,6 +1707,7 @@ class phone_t
             scroll.to(places.full, tuning::SHEET);
         }
 
+        foot_in.to(places.full > 0 ? 1 : 0, tuning::FADE);
         std::stable_partition(cards.begin(), cards.end(), [&] (const card_t& c) { return c.task != first; });
     }
 
@@ -3476,6 +3478,7 @@ class phone_t
             // The others come to their places.
             const auto list   = shown_in_tasks();
             const auto places = tasks_layout(list.size(), s);
+            foot_in.to(places.full > 0 ? 1 : 0, tuning::FADE);
             for (size_t i = 0; i < list.size(); i++)
             {
                 if (list[i]->id == front)
@@ -5143,19 +5146,22 @@ class phone_t
             }
         }
 
-        // The count above the cards and Close all: a card on its way passes over them, one that is scrolled under them.
-        auto around = [&] ()
+        // The count above the cards: a card on its way passes over it, one that is scrolled under it. The words and Close
+        // all at the foot lie over the cards, always.
+        const double foot = s.h - tasks_layout_t::BOTTOM;
+        auto around = [&] (bool upper)
         {
             if (chrome.there() && (tv > 0.002))
             {
                 use(chrome.picture);
-                put_live(f, chrome.picture, s.whole(), 0, 0, tv, [] (const rect_t& q) { return q; });
+                put_live(f, chrome.picture, upper ? rect_t{0, 0, s.w, s.h / 2} : rect_t{0, s.h / 2, s.w, s.h / 2}, 0, 0, tv,
+                    [] (const rect_t& q) { return q; }, upper ? 0 : 1);
             }
         };
         const bool scrolled = scroll.value > 0.5;
         if (!scrolled)
         {
-            around();
+            around(true);
         }
 
         for (auto& c : cards)
@@ -5163,7 +5169,28 @@ class phone_t
             put_card(f, c);
             if (tv > 0.002)
             {
-                put_label(f, c, tv);
+                put_label(f, c, tv * (1 - ramp(c.s.at().y - (c.use == card_t::PLACED ? scroll.value : 0), foot - 20, foot + 12)));
+            }
+        }
+
+        const double under = tv * std::clamp(foot_in.value, 0.0, 1.0);
+        if (under > 0.002)
+        {
+            // Cards below run out softly: under the words and the button hardly more than a glimmer of them.
+            constexpr int STEPS = 8;
+            constexpr double SOFT = 32, MOST = 0.88;
+            for (int i = 0; i <= STEPS; i++)
+            {
+                const rect_t strip = i < STEPS ? rect_t{0, foot - SOFT + i * SOFT / STEPS, s.w, SOFT / STEPS} : rect_t{0, foot, s.w, s.h - foot};
+                const double alpha = under * MOST * (i < STEPS ? (i + 0.5) / STEPS : 1);
+                if (blurred && !saver)
+                {
+                    auto b = blurred;
+                    put(f, key(blurred_id, 1 + i), [b] () { return wf::texture_t{b->fb.tex}; }, s.whole(), strip, 0, 0, alpha, true, 0, 1);
+                } else
+                {
+                    fill(f, key(blurred_id, 1 + i), strip, 0x181c28, alpha);
+                }
             }
         }
 
@@ -5189,9 +5216,10 @@ class phone_t
 
         if (scrolled)
         {
-            around();
+            around(true);
         }
 
+        around(false);
         if (start.above)
         {
             put_panel(f, start);
