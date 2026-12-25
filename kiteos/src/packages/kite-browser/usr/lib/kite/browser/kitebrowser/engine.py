@@ -729,8 +729,8 @@ class Tab:
             self.on("answers")
             return
 
-        def still():
-            if self.view is view and not view.get_is_web_process_responsive() and not self.paused and self.in_sight:
+        def still():                            # (not VIEW: whoever holds one keeps its process, here for 9 s)
+            if self.view is not None and not self.view.get_is_web_process_responsive() and not self.paused and self.in_sight:
                 self.on("hangs")
             return False
         GLib.timeout_add_seconds(HANGS_AFTER, still)

@@ -582,6 +582,7 @@ def inside():
     spend(1.5)
     check("a busy page is given time, one that hangs is asked about", not at_once and lasting and events == [("answers",)], at_once, lasting, events)
     news.view = real
+    del real                                    # (a view somebody holds keeps its process)
 
     # --- one process, one site: what each process has shown in its whole life
     lived = {}
