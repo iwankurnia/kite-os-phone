@@ -173,9 +173,10 @@ int op_auth(const char *name, const char *secret, char keyring[KEYRING_LEN + 1])
 	lock = hold(name);
 	if (lock < 0)
 		return FAILED;
-	if (tries_begin(&p, before)) {
+	rc = tries_begin(&p, before);
+	if (rc) {
 		close(lock);
-		return WAIT;
+		return rc;
 	}
 	look = home_look(&p, id);
 	rc = look == HOME_OPEN ? quick_check(name, secret, keyring) : PLAIN;
@@ -236,6 +237,20 @@ static void no_hash(const char *name)
 		}
 }
 
+struct owned { uint8_t id[ID_LEN]; bool found; };
+
+/* Is this the key of somebody's home? Then both files get that person's present name. */
+static void owns(const struct person *p, void *data)
+{
+	struct owned *o = data;
+	uint8_t id[ID_LEN];
+
+	if (home_look(p, id) < HOME_LOCKED || memcmp(id, o->id, ID_LEN))
+		return;
+	o->found = true;
+	keyfile_mend(p->name, id);
+}
+
 static bool somebody_runs(uid_t uid)
 {
 	DIR *folder = opendir("/proc");
@@ -286,6 +301,13 @@ int op_create(const char *name, const char *secret, bool fresh)
 	}
 	if (skeleton)
 		waiting_end(&p, false);
+	{
+		/* key files of this name may be somebody's whose account had it before */
+		struct owned o = { .found = false };
+
+		if (look == HOME_PLAIN && !keyfile_id(name, o.id))
+			each_person(owns, &o);
+	}
 	rc = home_tidy(&p);
 	keyfile_drop_next(name);
 	if (!rc && !recovery_new(recovery) && !master_from(recovery, master)) {
@@ -365,9 +387,10 @@ int op_change(const char *name, const char *old, const char *new)
 	lock = hold(name);
 	if (lock < 0)
 		return FAILED;
-	if (tries_begin(&p, before)) {
+	rc = tries_begin(&p, before);
+	if (rc) {
 		close(lock);
-		return WAIT;
+		return rc;
 	}
 	rc = keyfile_find(name, id, &k, NULL);
 	if (!rc)
@@ -439,9 +462,10 @@ int op_recovery(const char *name, const char *secret, char shown[RECOVERY_LEN + 
 	lock = hold(name);
 	if (lock < 0)
 		return FAILED;
-	if (tries_begin(&p, before)) {
+	rc = tries_begin(&p, before);
+	if (rc) {
 		close(lock);
-		return WAIT;
+		return rc;
 	}
 	rc = keyfile_find(name, id, &k, NULL);
 	if (!rc)
@@ -495,16 +519,6 @@ int op_status(const char *name, int out)
 /* For the first start, when another name is chosen: before the account is removed
  * its waiting home goes, afterwards what belonged to nobody. The key files of an
  * account that is still there are never touched. */
-struct owned { uint8_t id[ID_LEN]; bool found; };
-
-static void owns(const struct person *p, void *data)
-{
-	struct owned *o = data;
-	uint8_t id[ID_LEN];
-
-	o->found = o->found || (home_look(p, id) >= HOME_LOCKED && !memcmp(id, o->id, ID_LEN));
-}
-
 int op_forget(const char *name)
 {
 	char path[640];

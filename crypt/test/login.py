@@ -93,6 +93,7 @@ def no_waiting():
     for name in ("sam", "sam.root"):
         with open("/var/lib/kite/tries/" + name, "w") as f:
             f.write("0 0\n")
+    subprocess.run("rm -f /run/kite-crypt/private/*.root", shell=True, check=True)
 
 
 def shadow():
@@ -193,6 +194,26 @@ no_waiting()
 answers = [as_sam(lambda i=i: password.change("%06d" % i, "771177"))[1] for i in range(6)]
 note("passwd is no way round the waits", "Too many" in answers[5] and "Too many" not in answers[4], answers[4:])
 note("not even with the right one", not as_sam(lambda: password.change(SECOND, "771177"))[0])
+no_waiting()
+
+
+def without_files():
+    """passwd with a caller who forbids it to write files"""
+    import resource
+    import signal
+    signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+    return [password.change("%06d" % i, "771177")[1] for i in range(6)]
+
+
+answers = as_sam(without_files)
+note("nor for somebody who takes its files away", "Too many" in answers[5], answers[4:])
+no_waiting()
+for _ in range(6):
+    subprocess.run(["setpriv", "--reuid=1001", "--regid=1001", "--clear-groups", "su", "sam", "-c", "true"], input="000000\n",
+                   capture_output=True, text=True)
+note("another account's guesses do not shut sam out", pam("kite-test-root", SECOND)[0], os.listdir("/var/lib/kite/tries"))
+note("but are counted", any(".by-1001" in name for name in os.listdir("/var/lib/kite/tries")))
 no_waiting()
 note("still no hash anywhere", shadow() == "*")
 note("the keyring's password is the same with another PIN", token(SECOND) == ring)

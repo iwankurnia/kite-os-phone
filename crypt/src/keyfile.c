@@ -361,23 +361,28 @@ void keyfile_drop_next(const char *name)
 	}
 }
 
+static void forget_one(int copy, const char *name, const char *ending)
+{
+	char path[640];
+	int fd;
+
+	path_of(path, copy, name, ending);
+	fd = open(path, O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
+	if (!unlink(path))
+		sync_folder(at(FOLDERS[copy]));
+	if (fd >= 0) {
+		overwrite(fd);
+		close(fd);
+	}
+}
+
 /* The account is gone: nobody shall try its PIN on what is left */
 void keyfile_forget(const char *name)
 {
-	char path[640];
-
-	keyfile_drop_next(name);
 	for (int copy = 0; copy < 2; copy++) {
-		int fd;
-
-		path_of(path, copy, name, "");
-		fd = open(path, O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
-		if (!unlink(path))
-			sync_folder(at(FOLDERS[copy]));
-		if (fd >= 0) {
-			overwrite(fd);
-			close(fd);
-		}
+		forget_one(copy, name, "");
+		forget_one(copy, name, ".next");
+		forget_one(copy, name, ".tmp");
 	}
 }
 
@@ -398,7 +403,7 @@ static void forget_others(const char *name, const uint8_t id[ID_LEN])
 			memcpy(other, entry->d_name, n - 4);
 			other[n - 4] = 0;
 			if (strcmp(other, name) && !load(copy, other, "", &one) && !memcmp(one.id, id, ID_LEN))
-				keyfile_forget(other);
+				forget_one(copy, other, "");
 		}
 		if (folder)
 			closedir(folder);

@@ -91,6 +91,7 @@ int home_tidy(const struct person *p);
 void each_person(void (*what)(const struct person *p, void *data), void *data);
 
 /* ---- tries.c ---- */
+void tries_asker(uid_t uid);
 int tries_begin(const struct person *p, long before[2]);
 void tries_end(const struct person *p, const long before[2], int rc);
 

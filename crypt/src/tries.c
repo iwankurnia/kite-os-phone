@@ -24,49 +24,87 @@ static long wait_after(long wrong)
 	return wrong < 5 ? 0 : wrong < 10 ? waits[wrong - 5] : 3600;
 }
 
-static void load(const char *name, long *wrong, long *until)
-{
-	char path[640], text[64] = "";
-	int fd;
+/* Somebody else's wrong guesses (su from another account) are counted for themselves:
+ * they must not shut the person out. Set once, by the command line. */
+static char asker[24];
 
-	*wrong = *until = 0;
-	snprintf(path, sizeof(path), "%s/%s.root", at(TRIES), name);
-	fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-	if (fd < 0)
-		return;
-	if (read_whole(fd, text, sizeof(text) - 1) <= 0 || sscanf(text, "%ld %ld", wrong, until) != 2 || *wrong < 0 || *until < 0)
-		*wrong = *until = 0;
-	close(fd);
+void tries_asker(uid_t uid)
+{
+	snprintf(asker, sizeof(asker), ".by-%u", uid);
 }
 
-static void keep(const struct person *p, long wrong, long until)
+static void path_of(char out[640], int copy, const struct person *p)
+{
+	/* a second one in memory: a storage that takes no writes must neither stop the count
+	 * nor the sign-in */
+	snprintf(out, 640, "%s/%s%s.root", at(copy ? "/run/kite-crypt/private" : TRIES), p->name, asker);
+}
+
+static bool load_one(const char *path, long *wrong, long *until)
+{
+	char text[64] = "";
+	bool good;
+	int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+
+	if (fd < 0)
+		return false;
+	good = read_whole(fd, text, sizeof(text) - 1) > 0 && sscanf(text, "%ld %ld", wrong, until) == 2 && *wrong >= 0 && *until >= 0;
+	close(fd);
+	return good;
+}
+
+static void load(const struct person *p, long *wrong, long *until)
+{
+	char path[640];
+
+	/* that in memory is the newer one, where there is one */
+	for (int copy = 1; copy >= 0; copy--) {
+		path_of(path, copy, p);
+		if (load_one(path, wrong, until))
+			return;
+	}
+	*wrong = *until = 0;
+}
+
+static int write_one(const char *path, const char *text, const struct person *owner)
+{
+	int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600), rc = FAILED;
+
+	if (fd < 0)
+		return FAILED;
+	if (owner && fchown(fd, owner->uid, owner->gid))
+		say("the lock screen cannot see the count: %m");
+	if (!write_whole(fd, text, strlen(text)) && !ftruncate(fd, strlen(text)))
+		rc = owner || !fsync(fd) ? OK : FAILED;	/* pulling the battery does not give the tries back */
+	close(fd);
+	return rc;
+}
+
+/* FAILED: it is written nowhere, so nothing may be tried */
+static int keep(const struct person *p, long wrong, long until)
 {
 	char path[640], text[64];
-	int n = snprintf(text, sizeof(text), "%ld %ld\n", wrong, until);
+	int written = 0;
 
-	if (make_folder(at(TRIES), 0711))
-		return;
-	for (int own = 0; own < 2; own++) {
-		int fd;
-
-		snprintf(path, sizeof(path), "%s/%s%s", at(TRIES), p->name, own ? "" : ".root");
-		fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
-		if (fd < 0)
-			continue;
-		if (own && fchown(fd, p->uid, p->gid))
-			say("the lock screen cannot see the count: %m");
-		if (!write_whole(fd, text, n) && !ftruncate(fd, n) && !own)
-			fsync(fd);	/* pulling the battery does not give the tries back */
-		close(fd);
+	snprintf(text, sizeof(text), "%ld %ld\n", wrong, until);
+	make_folder(at(TRIES), 0711);
+	for (int copy = 0; copy < 2; copy++) {
+		path_of(path, copy, p);
+		written += !write_one(path, text, NULL);
 	}
+	if (!asker[0]) {
+		snprintf(path, sizeof(path), "%s/%s", at(TRIES), p->name);
+		write_one(path, text, p);
+	}
+	return written ? OK : FAILED;
 }
 
-/* OK, and the try is counted; or WAIT. BEFORE: for tries_end() */
+/* OK, and the try is counted; WAIT; or FAILED. BEFORE: for tries_end() */
 int tries_begin(const struct person *p, long before[2])
 {
 	long now = time(NULL), most;
 
-	load(p->name, &before[0], &before[1]);
+	load(p, &before[0], &before[1]);
 	most = wait_after(before[0]);
 	if (before[1] - now > most) {		/* the clock was put back: never longer than the wait itself */
 		before[1] = now + most;
@@ -74,8 +112,7 @@ int tries_begin(const struct person *p, long before[2])
 	}
 	if (before[1] > now)
 		return WAIT;
-	keep(p, before[0] + 1, now + wait_after(before[0] + 1));
-	return OK;
+	return keep(p, before[0] + 1, now + wait_after(before[0] + 1));
 }
 
 void tries_end(const struct person *p, const long before[2], int rc)

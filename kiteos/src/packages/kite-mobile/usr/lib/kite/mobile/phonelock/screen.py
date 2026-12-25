@@ -102,6 +102,10 @@ class Dots(Gtk.DrawingArea):
         return False
 
 
+# what pam_kite_crypt and kitelock.auth say when a PIN was not looked at
+UNCHECKED = ("The key on this phone is damaged", "Your PIN could not be checked", "The password cannot be checked")
+
+
 class Card(Gtk.Box):
     """The way in: a PIN, a password, a face. Every name kite-lock and
     kite-greeter use on kitelock.ui.Card is here."""
@@ -252,6 +256,13 @@ class Card(Gtk.Box):
 
     # -- what happened
     def say(self, text="", error=False):
+        if error and self.sent and text.startswith(UNCHECKED):
+            # nobody's mistake: no shaking, no count, and said as it is
+            self.sent = False
+            self.clear()
+            self.message.set_text(text.splitlines()[0].replace("The password", "Your PIN" if self.length else "Your password"))
+            self.show_forgot(self.screen.can_recover())
+            return
         if error and self.sent:
             self.sent = False
             self.tries.failed()
@@ -919,7 +930,7 @@ class Screen(Gtk.Overlay):
 
             def told(state):
                 self.shut = state["encrypted"] and not state["open"]
-                self.card.show_forgot(self.shut and bool(self.card.tries.wrong))
+                self.card.show_forgot(self.shut and (bool(self.card.tries.wrong) or bool(self.card.message.get_text())))
             try:
                 import kiteui
                 from kitecrypt import client

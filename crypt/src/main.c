@@ -23,6 +23,7 @@ static const char HELP[] =
 #include <pwd.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
@@ -114,10 +115,15 @@ int main(int argc, char **argv)
 	const char *what = argc > 1 ? argv[1] : "", *name = argc > 2 ? argv[2] : "";
 	char *line[4], shown[RECOVERY_LEN + RECOVERY_LEN / 4];
 	static const int deaf[] = { SIGINT, SIGQUIT, SIGHUP, SIGTSTP, SIGTTIN, SIGTTOU };
-	struct rlimit none = { 0, 0 };
+	static const int limits[] = { RLIMIT_FSIZE, RLIMIT_CPU, RLIMIT_AS, RLIMIT_DATA, RLIMIT_NPROC, RLIMIT_MEMLOCK };
+	struct rlimit none = { 0, 0 }, all = { RLIM_INFINITY, RLIM_INFINITY };
 	int rc;
 
 	prctl(PR_SET_DUMPABLE, 0);
+	/* set-uid programs hand us their caller's limits: with RLIMIT_FSIZE 0 no wrong PIN
+	 * could be counted */
+	for (size_t i = 0; i < sizeof(limits) / sizeof(limits[0]); i++)
+		setrlimit(limits[i], &all);
 	setrlimit(RLIMIT_CORE, &none);
 	signal(SIGPIPE, SIG_IGN);
 	/* passwd and sudo run us on the asker's terminal: their Ctrl+C is not for us */
@@ -145,6 +151,13 @@ int main(int argc, char **argv)
 		return op_forget(name);
 	if (!strcmp(what, "saved"))
 		return op_saved(name);
+	if (argc > 4 && !strcmp(argv[3], "--by")) {
+		struct passwd *pw = getpwnam(name);
+		unsigned long by = strtoul(argv[4], NULL, 10);
+
+		if (by && pw && by != pw->pw_uid)
+			tries_asker(by);
+	}
 	read_lines(line);
 	if (!strcmp(what, "auth")) {
 		char keyring[KEYRING_LEN + 1];

@@ -63,10 +63,12 @@ static int ask_tool(const char *verb, const char *name, const char *one, const c
 	sigaction(SIGCHLD, &usual, &before);
 	pid = fork();
 	if (pid == 0) {
-		char *argv[] = { (char *)TOOL, (char *)verb, (char *)name, NULL };
+		char by[16];		/* who sits before the set-uid program that loaded us */
+		char *argv[] = { (char *)TOOL, (char *)verb, (char *)name, "--by", by, NULL };
 		char *env[] = { "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C", NULL };
 		int null = open("/dev/null", O_WRONLY);
 
+		snprintf(by, sizeof(by), "%u", getuid());
 		if (dup2(pair[1], 0) < 0 || dup2(answer ? pair[1] : null, 1) < 0)
 			_exit(FAILED);
 		if (null >= 0)

@@ -27,9 +27,9 @@ def worth(digits):
 def short_worth(digits):
     """The same for the first start, where there is still time to choose another"""
     if digits:
-        return "%s digits stop a thief, not an expert with a fast computer. For that go back and choose a long password." % \
+        return "%s digits stop a thief, not an expert: for that go back and choose a long password." % \
                {6: "Six", 7: "Seven", 8: "Eight"}.get(digits, str(digits))
-    return "A long password that nobody can guess stops even experts."
+    return "A long one that nobody can guess stops even experts."
 
 
 def answer(what):
