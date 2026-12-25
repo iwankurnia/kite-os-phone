@@ -359,6 +359,9 @@ def main():
     r = Run(out)
     try:
         go(r)
+        import power
+        button = power.Button(r)                # all of its states: tools/local run OUT --power
+        button.many("the power key", 3)
     except Exception as e:
         failed.append("%s: %s" % (type(e).__name__, e))
         print("FAIL", failed[-1], flush=True)
