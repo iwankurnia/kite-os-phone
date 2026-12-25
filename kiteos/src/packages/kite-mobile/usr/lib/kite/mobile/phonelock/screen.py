@@ -582,7 +582,7 @@ class Screen(Gtk.Overlay):
     def _room(self):
         foot = self.keyboard.keys_height() + 4 if self.keyboard_on else 24
         self.foot.set_margin_bottom(foot)
-        self.card.set_margin_top(40 if self.turned else 104)
+        self.card.set_margin_top(40 if self.turned else 104 if look.output()[2] >= 700 else 80)      # a low screen: the keys come first
         self.card.set_margin_bottom((foot if self.keyboard_on else 32) if self.turned else foot + 64)
 
     _room_was = 0
