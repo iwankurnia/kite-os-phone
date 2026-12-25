@@ -147,7 +147,7 @@ class phone_t
     bool on = false, running = false, hooked = false, broken = false;
     bool saver = false;
     trace_t trace;
-    wf::wl_idle_call later, on_lock;
+    wf::wl_idle_call later, on_lock, question_gone;
     wf::wl_timer<false> alarm;
     wf::wl_listener_wrapper on_present, on_keyboard_commit;
 
@@ -185,6 +185,7 @@ class phone_t
             return list;
         }, [this] () { redraw(); });
         later.set_callback([this] () { settle(); });
+        question_gone.set_callback([this] () { focus_behind(); });
         on_lock.set_callback([this] ()
         {
             if (locked())
@@ -234,6 +235,7 @@ class phone_t
         on_scene.disconnect();
         on_lock.disconnect();
         later.disconnect();
+        question_gone.disconnect();
         alarm.disconnect();
         on_present.disconnect();
         on_keyboard_commit.disconnect();
@@ -929,6 +931,12 @@ class phone_t
             }
         }
 
+        // An app that opens behind a question does not take the words from it.
+        if (auto asking = question_view(); asking && asking->get_keyboard_focus_surface())
+        {
+            who = asking;
+        }
+
         wf::get_core().seat->focus_view(who);
     }
 
@@ -1332,7 +1340,7 @@ class phone_t
         put_away_others();
         if (!locked())
         {
-            wf::get_core().seat->focus_view(nullptr);
+            focus_nobody();
         }
 
         close_chrome();
@@ -1435,7 +1443,7 @@ class phone_t
             focus(t);
         } else if (!locked())
         {
-            wf::get_core().seat->focus_view(nullptr); // what is typed now is for nobody
+            focus_nobody(); // what is typed now is for nobody
         }
 
         reveal.to(0, tuning::MOVE);
@@ -1471,7 +1479,7 @@ class phone_t
         put_away_others();
         if (!locked())
         {
-            wf::get_core().seat->focus_view(nullptr);
+            focus_nobody();
         }
 
         open_chrome();
@@ -1636,7 +1644,7 @@ class phone_t
             focus(*t);
         } else if (!locked())
         {
-            wf::get_core().seat->focus_view(nullptr);
+            focus_nobody();
         }
     }
 
@@ -2307,7 +2315,7 @@ class phone_t
     /** What asks for an answer before anything else goes on: the topmost card
      *  that is as large as the screen (a password question, the power menu).
      *  Volume and a notification that pops up are smaller and stop nothing. */
-    motion_surface_t *question()
+    wayfire_view question_view()
     {
         const auto s = screen();
         for (auto it = cards_up.rbegin(); it != cards_up.rend(); ++it)
@@ -2316,11 +2324,46 @@ class phone_t
             auto w = v && v->is_mapped() ? v->get_wlr_surface() : nullptr;
             if (w && (w->current.width >= s.w - 1) && (w->current.height >= s.h - 1))
             {
-                return protocol.find(w);
+                return wayfire_view{v.get()};
             }
         }
 
         return nullptr;
+    }
+
+    motion_surface_t *question()
+    {
+        auto v = question_view();
+        return v ? protocol.find(v->get_wlr_surface()) : nullptr;
+    }
+
+    /** Home and Task view take no words. A question keeps them, whatever
+     *  happens behind it. */
+    void focus_nobody()
+    {
+        auto v = question_view();
+        wf::get_core().seat->focus_view(v && v->get_keyboard_focus_surface() ? v : nullptr);
+    }
+
+    /** The question has gone: the words are for what was behind it. */
+    void focus_behind()
+    {
+        if (locked() || question_view())
+        {
+            return;
+        }
+
+        for (auto p : {&shade_left, &shade_right, &start})
+        {
+            auto v = p->open ? p->view.lock() : nullptr;
+            if (v && v->get_keyboard_focus_surface())
+            {
+                wf::get_core().seat->focus_view(wayfire_view{v.get()});
+                return;
+            }
+        }
+
+        focus_front();
     }
 
     /** The question goes, as if nobody had answered. */
@@ -4882,11 +4925,17 @@ class phone_t
 
         if (auto m = protocol.find(v->get_wlr_surface()); m && (m->role == KITE_MOTION_SURFACE_V1_ROLE_CARD))
         {
+            const bool asked = question_view() == v;
             cards_up.erase(std::remove_if(cards_up.begin(), cards_up.end(), [&] (const std::weak_ptr<wf::view_interface_t>& c)
             {
                 return c.lock().get() == v.get();
             }), cards_up.end());
             pops->goes(v, scale());
+            if (asked)
+            {
+                question_gone.run_once();
+            }
+
             return;
         }
 

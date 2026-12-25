@@ -480,6 +480,17 @@ def settled(vm):
         time.sleep(3)
 
 
+def still(vm, limit=30):
+    """Until the compositor moves nothing any more: emulated, a movement of a third of a second takes many."""
+    end = time.time() + limit * SLOW
+    while time.time() < end:
+        _code, text = vm.run(SESSION + "kite-wf call kite-mobile/frames", 20)
+        if '"moving": false' in text:
+            return text
+        time.sleep(1)
+    return "still moving after %d s" % (limit * SLOW)
+
+
 def motion(vm):
     """What the compositor's gestures plug-in says: Home, an app or Task view, and which panel is open."""
     code, text = vm.run(SESSION + "kite-wf call kite-mobile/state", 20)
@@ -508,12 +519,20 @@ def second_start(folder, out, r):
     r.check("a wrong PIN does not sign in", code != 0)
     vm.pin(PIN, (84, 180, 276), (319, 407, 495, 583))
     began = time.time()
-    time.sleep(1.5 * SLOW)
-    vm.command("screendump", filename=os.path.join(out, "02-login-welcome.png"), format="png")
+    black, seen = 0.0, False                    # from the PIN to Home something of KiteOS is on the screen all the time
+    while time.time() - began < 30 * SLOW:
+        looked = time.time()
+        plain = vm.look()[2] <= 2
+        black += (time.time() - looked + 0.2) * plain
+        if not plain and not seen and time.time() - began > 4 * SLOW:
+            seen = True
+            vm.command("screendump", filename=os.path.join(out, "02-login-welcome.png"), format="png")
+        time.sleep(0.2)
+    r.check("no black screen on the way from the PIN to Home", black < 2 * SLOW, "%.1f s of it black" % black)
     ok = vm.wait("pgrep -u %s -x wayfire && pgrep -u %s -f %s$" % (ACCOUNT, ACCOUNT, SHELL), "the phone's shell", 180)
     r.check("the PIN signs in and starts the phone's shell", ok)
     settled(vm)
-    _code, text = vm.run("journalctl -b --no-pager -o short-monotonic -t kite-login | tail -n 30; tail -n 80 /home/%s/.local/state/kite/session.log" % ACCOUNT)
+    _code, text = vm.run("journalctl -b --no-pager -o short-monotonic -t kite-login -t kite-greeter | tail -n 40; tail -n 40 /home/%s/.cache/kite/shell.log" % ACCOUNT)
     r.note("From the PIN to Home: %d s" % (time.time() - began), text)
     _w, _h, colours = vm.shot("03-home")
     r.check("Home shows", ok and colours > 40, "%d colours" % colours)
@@ -545,9 +564,15 @@ def second_start(folder, out, r):
         r.check("%s opens" % name[3:], code == 0 and state.get("panel") == panel, text or str(state)[:200])
         vm.run(SESSION + "kite-shell-action close-popups", 20)
         time.sleep(2 * SLOW)
+    still(vm)
+    before = motion(vm)
     vm.drag(180, 734, 180, 300)
+    moved = still(vm)
     state = motion(vm)
-    r.check("a finger swipes Start open", state.get("panel") == "start", str(state)[:200])
+    if not r.check("a finger swipes Start open", state.get("panel") == "start", "from %s/%s to %s/%s" % (
+            before.get("base"), before.get("panel"), state.get("base"), state.get("panel"))):
+        r.note("What moved", moved[-3000:])
+        vm.shot("04-no-start", 1, 4)
     vm.touch(180, 619, 3 * SLOW)
     r.check("a tap into its search opens the keyboard", motion(vm).get("keyboard") is True)
     vm.type("cal")
@@ -578,11 +603,13 @@ def second_start(folder, out, r):
     time.sleep(2 * SLOW)
     crashes(vm, r)
     questions(vm, r)
-    _code, text = vm.run("systemctl --failed --no-legend --plain; echo; tail -n 60 /home/%s/.local/state/kite/session.log; echo; " % ACCOUNT
+    _code, text = vm.run("systemctl --failed --no-legend --plain; echo; grep -v ' II \\|^II ' /home/%s/.local/state/kite/session.log | tail -n 40; echo; " % ACCOUNT
                          + JOURNAL + "-p err | tail -n 40", 60)
     r.note("Failed units, the session's log and errors", text)
-    _code, text = vm.run("grep 'left out' /home/%s/.local/state/kite/session.log" % ACCOUNT)
-    r.check("the shell has left no part out", text == "", text)
+    _code, text = vm.run("cat /home/%s/.cache/kite/shell.log" % ACCOUNT)
+    r.note("What the shell says", text[-5000:])
+    r.check("the shell has left no part out", "all ready after" in text and "left out" not in text,
+            "; ".join(v for v in text.splitlines() if "left out" in v))
     code, text = vm.run("systemctl --failed --no-legend --plain")
     r.check("no unit has failed", text == "", text)
     vm.off()

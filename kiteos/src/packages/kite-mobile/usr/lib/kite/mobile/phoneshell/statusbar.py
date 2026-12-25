@@ -156,7 +156,7 @@ class BarRow(Gtk.Box):
         self.operator.set_margin_start(16)
         self.operator.get_style_context().add_class("ms-percent")
         self.pack_start(self.operator, False, False, 0)
-        self.percent.set_margin_end(16)
+        self.set_margin_end(16)                 # of the row: whatever stands last ends on the margin
         self.pack_start(self.time, False, False, 0)
         for widget in (self.percent, self.battery, self.network, self.cell):
             self.pack_end(widget, False, False, 0)

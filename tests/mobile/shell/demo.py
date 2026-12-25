@@ -243,6 +243,12 @@ def lock(what):
             view.other.press(digit)
     elif what == "lock-power":
         view.show_power()
+    if what == "login":                         # the picture that stays until Home has drawn is made from this page
+        from kitelock import cover
+        still, spin = cover.compose(view, None, 1080, 2220, 3)
+        assert (still.get_width(), still.get_height()) == (1080, 2220) and spin[0] * 2 + spin[2] == 1080, spin
+        cover.words(still, spin, 3, "Welcome")
+        cover.ring_frames(still, spin, 3)
     window.bring()
     window.show_all()
     Gtk.main()

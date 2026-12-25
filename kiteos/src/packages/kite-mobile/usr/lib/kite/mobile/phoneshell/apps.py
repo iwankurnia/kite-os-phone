@@ -22,6 +22,10 @@ CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.
 RECENT = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "kite", "recent-apps.json")
 
 
+# they come along with GTK's libraries and are for programmers
+TOOLS = {"gtk3-icon-browser.desktop", "gtk3-demo.desktop", "gtk3-widget-factory.desktop", "org.gtk.IconBrowser4.desktop"}
+
+
 class App:
     """One launcher (NAME.desktop)."""
 
@@ -29,6 +33,8 @@ class App:
         self.info = info
         self.id = info.get_id()
         self.name = info.get_display_name() or info.get_name() or self.id
+        if self.name.endswith(" Web Browser"):          # "Brave": the rest would be cut under the icon
+            self.name = self.name[:-len(" Web Browser")]
         self.data = {"id": self.id, "name": self.name, "generic": info.get_generic_name() or "",
                      "keywords": list(info.get_keywords() or []),
                      "categories": [c for c in (info.get_categories() or "").split(";") if c],
@@ -139,7 +145,7 @@ class Apps:
     def read(self):
         found = {}
         for info in Gio.AppInfo.get_all():
-            if not isinstance(info, Gio.DesktopAppInfo) or not info.should_show():
+            if not isinstance(info, Gio.DesktopAppInfo) or not info.should_show() or info.get_id() in TOOLS:
                 continue
             app = App(info)
             if laptop.classify(app.data) != "hidden":

@@ -437,6 +437,20 @@ class Screen(Gtk.Overlay):
             cr.paint()
         return False
 
+    def compose_cover(self, width, height, scale, ring):
+        """kitelock.cover.compose() for this page: its ground, and where the spinner turns, in the middle. It stays
+        on the screen from the right PIN until Home has drawn."""
+        import cairo
+        still = cairo.ImageSurface(cairo.FORMAT_RGB24, width, height)
+        cr = cairo.Context(still)
+        cr.scale(scale, scale)
+        look.backdrop().paint(cr, 0, 0)
+        cr.set_source_rgba(*((1, 1, 1, .30) if self.bright else (.04, .05, .12, .42)))
+        cr.paint()
+        still.flush()
+        size = 2 * round(ring * scale / 2.0)
+        return still, (round((width - size) / 2.0), round((height - size) / 2.0), size, size)
+
     # -- the parts
     def _build_front(self):
         front = self.front

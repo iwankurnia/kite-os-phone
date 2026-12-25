@@ -180,6 +180,16 @@ def go(r):
         time.sleep(.4)
         r.shot("password-typed")
     r.check("the number pad types into it", "demo: 5 digits" in s.log_text())
+    s.start(["kite-calc"])                      # an app that opens behind the question does not take the words from it
+    s.wait(lambda: any(t["app_id"] == "kite-calc" and t["view"] for t in r.state()["tasks"]), 20, "the calculator did not open")
+    time.sleep(1.5)
+    s.caught_up()
+    r.shot("password-over-new-app")
+    r.check("the keyboard is still up", bool(s.keyboard_top()), str(r.state()))
+    if s.keyboard_top():
+        r.type("8", K.PIN)
+        time.sleep(.4)
+    r.check("and types into the question", "demo: 6 digits" in s.log_text())
     s.drag(80, 4, 80, 420, 200)
     time.sleep(.8)
     r.check("no shade comes over a question", r.state()["panel"] == "", r.state()["panel"])

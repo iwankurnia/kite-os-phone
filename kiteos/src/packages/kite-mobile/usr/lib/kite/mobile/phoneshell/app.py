@@ -74,6 +74,7 @@ class Shell(Gtk.Application):
         """After a sign-in its picture lies over the screen (kiteshell.cover): it fades into Home once that has
         drawn, and only then comes the rest, so that nothing holds it up."""
         def rest():
+            log("Home can be seen after %d ms" % ((time.monotonic() - self.began) * 1000))
             GLib.idle_add(self.next_step, priority=GLib.PRIORITY_LOW)
         try:
             from kiteshell import cover
@@ -258,6 +259,7 @@ class Shell(Gtk.Application):
         add("restart", self.on_restart)
         add("power-menu", self.power_menu)      # kite-shell's power service puts its own in this place
         add("torch", lambda: self.device.press("torch"))
+        add("lock", self.lock)
         add("osk-toggle", lambda: self.keys.toggle())
 
     def volume_key(self, name, by):
