@@ -41,6 +41,7 @@ class Stage:
         self.ipc.ask("film/start", dir="")      # makes the finger, before a client looks for it
         self.c = P.Client(out)
         self.checks, self.bad = 0, []
+        self.pid = subprocess.run(["pgrep", "-x", "wayfire"], capture_output=True, text=True).stdout.split()[0]
         self.scene = ""
         c = self.c
         self.home = P.Layer(c, "home", "background", "home")
@@ -1208,6 +1209,510 @@ def kiteos(s):
         s.settle()
 
 
+class Stranger:
+    """Another program (stranger.py). SANDBOX: as if it were a Flatpak's."""
+
+    def __init__(self, s, sandbox=False):
+        here = os.path.dirname(os.path.abspath(__file__))
+        self.p = subprocess.Popen([sys.executable, "-B", os.path.join(here, "stranger.py"), os.path.join(s.out, "stranger")],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.p.stdout.readline()
+        if sandbox:
+            s.ipc.ask("film/sandbox", pid=self.p.pid)
+        self.do("c = P.Client(out)")
+
+    def do(self, line):
+        self.p.stdin.write(line + "\n")
+        self.p.stdin.flush()
+        return eval(self.p.stdout.readline() or "None")
+
+    def window(self, name, rgb):
+        self.do(f"{name} = P.Window(c, 'far.{name}')")
+        self.do(f"{name}.draw(P.app(*{name}.size, {rgb}))")
+
+    def end(self):
+        self.p.stdin.close()
+        self.p.wait(10)
+
+
+def sandboxed(s):
+    """What a Flatpak is not shown: whatever would let it leave its sandbox."""
+    for sandbox in (False, True):
+        o = Stranger(s, sandbox)
+        try:
+            names = o.do("sorted(c.names)")
+            inside = [n for n in names if n.startswith(("zwlr_", "zwf_", "ext_session_lock", "ext_data_control", "zwp_virtual_keyboard",
+                                                        "zwp_input_method", "zwp_input_panel"))]
+            if sandbox:
+                s.ok("nothing of the session's", not inside, str(inside))
+                s.ok("what an app needs", {"wl_compositor", "wl_seat", "xdg_wm_base", "zwp_text_input_manager_v3",
+                                           "kite_motion_manager_v1", "wl_data_device_manager"} <= set(names), str(names))
+                o.window("a", BLUE)
+                s.settle()
+                s.ok("it works as any app", s.ipc.ask("kite-mobile/state")["app_id"] == "far.a")
+                name = s.c.names["zwlr_layer_shell_v1"][0]
+                o.do(f"guess = c.registry.bind({name}, c.layer.ZwlrLayerShellV1, 1)")
+                said = o.do("c.sync()")
+                s.ok("a guess at its number ends the connection", "Error" in str(said), str(said))
+            else:
+                s.ok("a program from a package has them all", {"zwlr_layer_shell_v1", "ext_session_lock_manager_v1"} <= set(inside),
+                     str(inside))
+        finally:
+            o.end()
+        s.settle()
+    s.ok("the phone stands", s.ipc.ask("kite-mobile/state")["base"] == "home", str(s.ipc.ask("kite-mobile/state")))
+
+
+def strangers(s):
+    """An app that is away does not come in between: no pop-up over the one in
+    front, no window that takes the letters from under the fingers."""
+    o = Stranger(s, sandbox=True)
+    try:
+        o.window("a", BLUE)
+        s.settle()
+        a = s.app("red", RED)
+        before = s.picture()
+        o.do("m = a.menu(100, 200, P.plain(120, 100, (90, 220, 110)))")
+        s.settle()
+        s.ok("no menu of an app that is away", o.do("c.sync() or m.done") is True)
+        o.do("m.gone()")
+        s.settle()
+        s.ok("nothing of it is seen", differs(s.picture(), before)[0] <= 2)
+
+        s.keys.motion.show()
+        s.c.sync()
+        a.draw(P.app(360, 480, RED))
+        s.settle()
+        f = s.film("-")
+        f.touch("down", 100, 600)
+        f.touch("up")
+        f.step(3, keep=False)
+        o.window("b", GREEN)
+        f.step(20, keep=False)
+        s.c.sync()
+        st = s.ipc.ask("kite-mobile/state")
+        s.ok("while somebody types nobody else comes to the front", st["app_id"] == "app.red" and st["keyboard"], str(st))
+        s.ok("the letters stay where they are", s.c.focus == "app.red", str(s.c.focus))
+        s.ok("it waits in Task view", "far.b" in [t["app_id"] for t in st["tasks"]], str(st["tasks"]))
+        f.step(70, keep=False)
+        o.window("d", GREEN)
+        s.settle()
+        s.ok("a moment later it may", s.ipc.ask("kite-mobile/state")["app_id"] == "far.d", str(s.ipc.ask("kite-mobile/state")))
+    finally:
+        o.end()
+        s.keys.motion.hide()
+        s.c.sync()
+        s.settle()
+    s.ok("they go with their program", len(s.ipc.ask("kite-mobile/state")["tasks"]) == 1, str(s.ipc.ask("kite-mobile/state")))
+
+
+def menu_and_shade(s):
+    """An open menu goes when a shade comes over its app."""
+    a = s.app("red", RED)
+    m = a.menu(100, 200, P.plain(120, 100, SHEET))
+    s.ok("its menu", bounds(s.picture(), SHEET, 6, 0.01) == (100, 200, 220, 300))
+    s.left.motion.show()
+    s.settle()
+    s.c.sync()
+    s.ok("goes when a shade comes", m.done and share(s.picture(), SHEET, 3) == 0)
+    m.gone()
+    s.left.motion.hide()
+    s.settle()
+
+
+def under(s):
+    """A sheet with a hole in it: what lies under it is not touched."""
+    a = s.app("red", RED)
+    d = P.Window(s.c, "dialog", app_id="app.red", role="sheet", parent=a)
+    d.draw(P.app(360, 300, SHEET))
+    s.settle()
+    over = P.Window(s.c, "over", app_id="app.red", role=None, parent=a)
+    none = s.c.compositor.create_region()
+    over.surface.set_input_region(none)
+    over.draw(P.app(360, 300, BLUE))
+    s.settle()
+    s.c.sync()
+    s.c.touches.clear()
+    f = s.film("-")
+    f.touch("down", 200, 600)
+    f.step(keep=False)
+    f.touch("up")
+    f.step(keep=False)
+    s.c.sync()
+    s.ok("the question under it is not answered", not s.c.touches, str(s.c.touches))
+    over.gone()
+    s.settle()
+    s.c.touches.clear()
+    f.touch("down", 200, 600)
+    f.touch("up")
+    s.c.sync()
+    s.ok("alone it is", s.c.touches and s.c.touches[0][1] == "dialog", str(s.c.touches))
+    d.gone()
+
+
+def stays(s):
+    """A dialog that is put away and does not close: it is there again, and until
+    then not in the way of a finger."""
+    a = s.app("red", RED)
+    for role in ("sheet", None):
+        d = P.Window(s.c, "dialog", app_id="app.red", role=role, parent=a)
+        d.draw(P.app(360, 300, SHEET))
+        s.settle()
+        up = s.picture()
+        f = s.film("-")
+        f.drag(line((2, 200), (90, 200), 8), keep=False)
+        f.step(30, keep=False)
+        s.c.sync()
+        s.ok("it was told", bool(d.log) or d.closed)
+        s.ok("it is out of sight", share(s.picture(), SHEET, 3) == 0)
+        s.c.touches.clear()
+        f.touch("down", 200, 600)
+        f.touch("up")
+        s.c.sync()
+        s.ok("the app can be touched there", s.c.touches and s.c.touches[0][1] == "app.red", str(s.c.touches))
+        f.step(110, keep=False)
+        now = s.picture()
+        s.ok("it is there again", differs(now, up)[0] <= 2, str(differs(now, up)))
+        s.c.touches.clear()
+        f.touch("down", 200, 600)
+        f.touch("up")
+        s.c.sync()
+        s.ok("and has the touches", s.c.touches and s.c.touches[0][1] == "dialog", str(s.c.touches))
+        d.gone()
+        s.settle()
+    s.ok("nothing is left of it", not s.ipc.ask("kite-mobile/frames")["stage"])
+
+
+def orphans(s):
+    """A dialog that outlives its window is an app of its own; a window that
+    becomes the dialog of another one is its sheet."""
+    a = s.app("red", RED)
+    d = P.Window(s.c, "dialog", role=None, parent=a)
+    d.draw(P.app(360, 300, SHEET))
+    s.settle()
+    s.apps.pop("red").gone()
+    s.settle()
+    time.sleep(0.5)                 # (that wait is on the real clock)
+    s.c.sync()
+    s.settle()
+    st = s.ipc.ask("kite-mobile/state")
+    s.ok("somebody has it", [t["app_id"] for t in st["tasks"]] == ["dialog"] and st["app_id"] == "dialog", str(st))
+    f = s.film("-")
+    f.drag(line((180, 736), (180, 300), 8), keep=False)
+    s.settle()
+    s.ok("it can be left", s.ipc.ask("kite-mobile/state")["base"] == "home" and share(s.picture(), SHEET, 3) == 0)
+    d.gone()
+    s.settle()
+    s.ok("and it goes", not s.ipc.ask("kite-mobile/state")["tasks"], str(s.ipc.ask("kite-mobile/state")))
+
+    a, b = s.app("red", RED), s.app("green", GREEN)
+    b.top.set_parent(a.top)
+    s.c.sync()
+    s.settle()
+    time.sleep(0.5)
+    s.c.sync()
+    s.settle()
+    st = s.ipc.ask("kite-mobile/state")
+    s.ok("a sheet of the other", [t["app_id"] for t in st["tasks"]] == ["app.red"] and st["app_id"] == "app.red", str(st))
+    s.apps.pop("green").gone()
+    s.settle()
+    s.ok("gone without a trace", bounds(s.picture(), RED) == (0, 60, 360, 740), str(bounds(s.picture(), RED)))
+
+
+def taken_back(s):
+    """A touch that the system takes back is not one that was let go, and a
+    finger that never lifts does not keep the others from the phone."""
+    s.app("green", GREEN)
+    s.app("red", RED)
+    f = s.film("-")
+    f.drag(line((180, 736), (180, 200), 8), keep=False, up=False)
+    f.touch("cancel")
+    s.settle()
+    s.ok("the app stays", s.ipc.ask("kite-mobile/state")["app_id"] == "app.red")
+    s.ipc.ask("kite-mobile/task-view")
+    s.settle()
+    before = s.picture()
+    f.drag(line((270, 250), (270, 120), 6), keep=False, up=False)
+    f.touch("cancel")
+    s.settle()
+    s.c.sync()
+    s.ok("the card stays", differs(s.picture(), before)[0] <= 2 and not s.apps["red"].closed)
+    f.drag(line((270, 250), (270, 120), 6), keep=False, up=False)
+    s.ipc.ask("kite-mobile/home")
+    s.settle()
+    f.touch("up")
+    s.settle()
+    s.c.sync()
+    s.ok("Home while a card is in the hand", s.ipc.ask("kite-mobile/state")["base"] == "home" and not s.apps["red"].closed)
+    s.ipc.ask("kite-mobile/open", app_id="app.red")
+    s.settle()
+    f.drag(line((2, 400), (12, 400), 4), keep=False, up=False)      # the hand lies on the edge
+    f.step(100, keep=False)
+    s.c.sync()
+    s.c.touches.clear()
+    f.touch("down", 180, 300, 1)
+    f.touch("up", i=1)
+    s.c.sync()
+    s.ok("another finger is heard", s.c.touches and s.c.touches[0][:2] == ("down", "app.red"), str(s.c.touches))
+    f.touch("up")
+    s.settle()
+    s.ok("nothing has changed", s.ipc.ask("kite-mobile/state")["app_id"] == "app.red" and
+         not s.ipc.ask("kite-mobile/frames")["stage"])
+
+
+def memory(s):
+    if os.environ.get("ASAN"):
+        return 0                    # it keeps what was freed for a while
+    with open("/proc/%s/status" % s.pid, encoding="ascii") as f:
+        return next(int(row.split()[1]) // 1024 for row in f if row.startswith("VmRSS"))
+
+
+def huge(s):
+    """Sizes no phone has: a least width of two milliards, parts of a window far
+    outside, pages without end."""
+    a = P.Window(s.c, "app.wide", least=(2000000000, 10))
+    s.ok("a size that can be drawn", 0 < a.size[0] <= 3000 and 0 < a.size[1] <= 16384, str(a.size))
+    a.draw(P.plain(1000, 600, BLUE))
+    s.settle()
+    f = s.film("-")
+    f.drag(line((180, 736), (180, 300), 8), keep=False)
+    f.until_still(keep=False)
+    a.gone()
+    s.settle()
+    a = s.app("red", RED)
+    before = memory(s)
+    far = [P.Part(a, x, y, P.plain(20, 20, GREEN)) for x, y in ((0, 9000), (9000, 0), (-7000, -7000))]
+    a.draw(P.app(360, 740, RED))
+    s.settle()
+    f.drag(line((180, 736), (180, 500), 8), keep=False, up=False)
+    f.step(5, keep=False)
+    s.ok("no picture as large as that", memory(s) - before < 200, f"{before} {memory(s)}")
+    f.touch("up")
+    s.settle()
+    for p in far:
+        p.gone()
+    a.draw(P.app(360, 740, RED))
+    s.settle()
+    for i in range(300):
+        a.motion.page(i + 1, P.PAGES["push"])
+        if i % 20 == 0:
+            a.draw(P.app(360, 740, RED))
+            f.step(1, keep=False)
+    a.draw(P.app(360, 740, RED))
+    s.settle()
+    s.c.sync()
+    s.ok("pages without end", len(a.pages_done) == 300 and memory(s) - before < 200, f"{len(a.pages_done)} {before} {memory(s)}")
+    s.ipc.ask("kite-mobile/open", app_id="app.red")
+    s.settle()
+    s.ok("still the app", s.ipc.ask("kite-mobile/state")["app_id"] == "app.red")
+
+
+def named_as_a_file(s):
+    """An app whose name is the way to a pipe: nobody opens it, or the phone
+    would stand still for ever."""
+    pipe = os.path.join(s.out, "pipe.png")
+    os.mkfifo(pipe)
+    try:
+        a = P.Window(s.c, "../../../../../../.." + pipe[:-4])
+        a.draw(P.app(*a.size, RED))
+        s.settle()
+        s.ipc.ask("kite-mobile/task-view")
+        s.settle()
+        s.ok("Task view stands", len(s.ipc.ask("kite-mobile/state")["tasks"]) == 1)
+        s.ipc.ask("kite-mobile/home")
+        s.settle()
+        a.gone()
+    finally:
+        os.unlink(pipe)
+
+
+def rests(s):
+    """kite-rest: the clipboard, and who keeps the screen on."""
+    a, b = s.app("red", RED), s.app("green", GREEN)
+    s.c.sync()
+    s.c.copy("one")
+    s.c.sync()
+    s.c.sync()
+    s.ok("copied and pasted", s.c.offers and s.c.paste() == "one", str((len(s.c.offers), s.c.asked)))
+    for i in range(20):
+        s.c.copy(str(i))
+    s.c.sync()
+    s.c.sync()
+    s.ok("the last one counts", s.c.paste() == "19")
+    o = Stranger(s)
+    try:
+        o.window("a", BLUE)
+        s.settle()
+        o.do("c.copy('far')")
+        s.settle()
+    finally:
+        o.end()
+    s.settle()
+    keep = [s.c.inhibitors.create_inhibitor(w.surface) for w in (a, b, a)]
+    s.c.sync()
+    for pids in ([os.getpid()], [], [os.getpid(), 1, 2 ** 31 - 1]):
+        s.ipc.ask("kite-rest/hidden", pids=pids)
+        keep.pop().destroy()
+        s.c.sync()
+    keep = s.c.inhibitors.create_inhibitor(a.surface)
+    s.c.sync()
+    s.apps.pop("red").gone()        # its surface goes first
+    s.c.sync()
+    keep.destroy()
+    w = F.Ipc(s.path)
+    w.ask("kite-rest/watch")
+    w.s.close()
+    s.settle()
+    s.ok("it stands", s.ipc.ask("kite-mobile/state")["base"] in ("app", "home"))
+
+
+X11_MENU = """
+import ctypes, sys, time
+x = ctypes.CDLL("libX11.so.6")
+x.XOpenDisplay.restype = ctypes.c_void_p
+for f in ("XDefaultRootWindow", "XCreateSimpleWindow"):
+    getattr(x, f).restype = ctypes.c_ulong
+D, W = ctypes.c_void_p, ctypes.c_ulong
+d = D(x.XOpenDisplay(None))
+
+
+class Attributes(ctypes.Structure):
+    _fields_ = [("a", W * 2), ("b", W * 2), ("c", ctypes.c_int * 3), ("planes", W * 2), ("under", ctypes.c_int),
+                ("mask", ctypes.c_long * 2), ("override", ctypes.c_int), ("map", W), ("cursor", W)]
+
+
+def window(w, h, colour, menu):
+    one = x.XCreateSimpleWindow(d, W(x.XDefaultRootWindow(d)), 60, 200, w, h, 0, W(0), W(colour))
+    if menu:
+        there = Attributes(override=1)
+        x.XChangeWindowAttributes(d, W(one), W(1 << 9), ctypes.byref(there))
+    x.XMapRaised(d, W(one))
+    x.XFlush(d)
+
+
+window(360, 600, 0x28a05a, False)
+print("up", flush=True)
+sys.stdin.readline()
+window(120, 100, 0x3250c8, True)
+print("menu", flush=True)
+while True:
+    x.XSync(d, 0)
+    time.sleep(0.1)
+"""
+
+
+def x_menu(s):
+    """The menu of an X11 program: Home does not end the program with it."""
+    names = sorted(os.listdir("/tmp/.X11-unix"), key=lambda n: os.stat("/tmp/.X11-unix/" + n).st_mtime)
+    p = subprocess.Popen([sys.executable, "-c", X11_MENU], env=dict(os.environ, DISPLAY=":" + names[-1][1:]), text=True,
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+    def wait(until, n=200):
+        f = s.film("-")
+        for _ in range(n):
+            f.step(keep=False)
+            time.sleep(0.03)
+            if until():
+                return True
+        return False
+
+    try:
+        p.stdout.readline()
+        s.ok("the program is there", wait(lambda: s.ipc.ask("kite-mobile/state")["base"] == "app"))
+        wait(lambda: False, 20)
+        p.stdin.write("\n")
+        p.stdin.flush()
+        p.stdout.readline()
+        wait(lambda: False, 20)
+        seen = share(s.picture(), BLUE, 6)
+        s.ok("its menu is seen", seen > 0.02, str(seen))
+        s.film("-").drag(line((180, 736), (180, 300), 8), keep=False)
+        wait(lambda: False, 30)
+        s.ok("Home", s.ipc.ask("kite-mobile/state")["base"] == "home" and share(s.picture(), BLUE, 6) == 0)
+        s.ok("the program lives", p.poll() is None and len(s.ipc.ask("kite-mobile/state")["tasks"]) == 1)
+        s.ipc.ask("kite-mobile/open", task=s.ipc.ask("kite-mobile/state")["tasks"][0]["task"])
+        wait(lambda: False, 30)
+        seen = share(s.picture(), BLUE, 6)
+        s.ok("and has its menu as before", seen > 0.02, str(seen))
+    finally:
+        p.kill()
+        p.wait()
+    wait(lambda: not s.ipc.ask("kite-mobile/state")["tasks"])
+    s.settle()
+
+
+def plain(s):
+    """The graphics driver refuses the shaders (KITE_MOTION_PLAIN=1): nothing
+    moves, and every gesture works."""
+    if os.environ.get("KITE_MOTION_PLAIN") != "1":
+        return
+    home = s.picture()
+    s.app("red", RED)
+    b = s.app("green", GREEN)
+    f = s.film("-")
+
+    def state():
+        return s.ipc.ask("kite-mobile/state")
+
+    def swipe(*way):
+        f.drag(line(*way, 8), keep=False)
+        s.c.sync()
+        s.settle()
+        s.c.sync()
+    whole = (0, 60, 360, 740)
+    s.ok("an app is seen", bounds(s.picture(), GREEN) == whole, str(bounds(s.picture(), GREEN)))
+    swipe((180, 736), (180, 300))
+    s.ok("Home", state()["base"] == "home" and differs(s.picture(), home)[0] <= 2, str(state()))
+    s.ipc.ask("kite-mobile/open", app_id="app.green")
+    s.settle()
+    s.ok("back to it", bounds(s.picture(), GREEN) == whole)
+    swipe((60, 736), (330, 736))
+    s.ok("the app beside it", state()["app_id"] == "app.red" and bounds(s.picture(), RED) == whole, str(state()))
+    s.ipc.ask("kite-mobile/open", app_id="app.green")
+    s.settle()
+    swipe((80, 4), (80, 500))
+    s.ok("the shade", state()["panel"] == "shade_left" and bounds(s.picture(), SHADE_L) == whole, str(state()))
+    swipe((2, 300), (100, 300))
+    s.ok("and away", state()["panel"] == "" and bounds(s.picture(), GREEN) == whole, str(state()))
+    b.motion.page(1, P.PAGES["push"])
+    b.motion.set_back(P.BACKS["page"])
+    b.draw(P.app(360, 740, BLUE))
+    s.settle()
+    s.c.sync()
+    s.ok("a page is answered", b.pages_done == [1], str(b.pages_done))
+    swipe((2, 300), (100, 300))
+    s.ok("Back is heard", len(b.backs) == 1, str(b.backs))
+    b.motion.ack_back(b.backs[-1])
+    b.motion.set_back(P.BACKS["leave"])
+    b.draw(P.app(360, 740, GREEN))
+    s.settle()
+    d = P.Window(s.c, "dialog", role="sheet", parent=b)
+    d.draw(P.app(360, 300, SHEET))
+    s.settle()
+    seen = bounds(s.picture(), SHEET, 3)
+    s.ok("a sheet", seen and seen[3] == 740, str(seen))
+    swipe((2, 200), (100, 200))
+    s.ok("it is dismissed", ("dismissed", 2) in d.log, str(d.log))
+    d.gone()
+    s.settle()
+    s.keys.motion.show()
+    s.c.sync()
+    s.settle()
+    seen = bounds(s.picture(), KEYS, 4)
+    s.ok("the keyboard", seen and seen[3] == 740 and state()["keyboard"], str(seen))
+    swipe((2, 200), (100, 200))
+    s.ok("Back closes it", not state()["keyboard"])
+    b.draw(P.app(360, 740, GREEN))
+    s.ipc.ask("kite-mobile/task-view")
+    s.settle()
+    s.ok("Task view is Home, where nobody can draw it", state()["base"] == "home", str(state()))
+    swipe((180, 736), (180, 300))
+    s.ok("Start", state()["panel"] == "start" and bounds(s.picture(), START) == whole, str(state()))
+    swipe((180, 736), (180, 300))
+    s.ok("and Home", state()["panel"] == "" and differs(s.picture(), home)[0] <= 2)
+    s.ok("the stage was never on", not s.ipc.ask("kite-mobile/frames")["stage"])
+
+
 def hostile(s):
     """Fingers, windows and requests in no order at all: it stands, and
     afterwards a phone that works is there."""
@@ -1216,6 +1721,7 @@ def hostile(s):
         r = random.Random(seed)
         f = s.film("-")
         down, apps, sheets, n = {}, {}, [], 0
+        parts, menus, lock = [], [], False
         for turn in range(220):
             what = r.random()
             if what < 0.30:
@@ -1232,20 +1738,31 @@ def hostile(s):
             elif what < 0.68 and down:
                 i = r.choice(list(down))
                 del down[i]
-                f.touch("up", i=i)
+                f.touch(r.choice(["up", "up", "up", "cancel"]), i=i)
             elif what < 0.74 and len(apps) < 5:
                 n += 1
                 name = f"m{seed}.{n}"
                 wide = r.random() < 0.2
                 a = P.Window(s.c, name, role=r.choice(["app", "app", None]), least=(700, 300) if wide else None)
                 a.draw(P.plain(max(1, a.size[0] or 360), max(1, a.size[1] or 740), (r.randrange(256), 90, 90)))
+                a.under = None
                 apps[name] = a
             elif what < 0.79 and apps:
                 name = r.choice(list(apps))
+                gone = apps.pop(name)
+                for a in apps.values():
+                    a.under = None if a.under is gone else a.under
+                for things in (menus, parts):
+                    for thing in [t for t in things if t.over is gone]:
+                        things.remove(thing)
+                        thing.gone()
                 for d in [d for d in sheets if d.over == name]:
+                    if r.random() < 0.3:
+                        d.over = None           # it lives on without its window
+                        continue
                     sheets.remove(d)
                     d.gone()
-                apps.pop(name).gone()
+                gone.gone()
             elif what < 0.83 and apps:
                 name = r.choice(list(apps))
                 d = P.Window(s.c, f"{name}.dialog{turn}", role=r.choice(["sheet", None]), parent=apps[name])
@@ -1268,7 +1785,47 @@ def hostile(s):
                         if a.backs:
                             a.motion.ack_back(a.backs[-1])
                         a.motion.forget_pages()
-            elif what < 0.95:
+            elif what < 0.935 and apps:
+                a = apps[r.choice(list(apps))]
+                k = r.randrange(8)
+                if k == 0 and len(menus) < 3 and not any(m.over is a for m in menus):
+                    m = a.menu(r.randrange(300), r.randrange(600), P.plain(80, 60, SHEET))
+                    m.over = a
+                    menus.append(m)
+                elif k == 1 and menus:
+                    menus.pop(r.randrange(len(menus))).gone()
+                elif k in (2, 3) and len(parts) < 12:       # strips under a page that glides
+                    parts.append(P.Part(a, r.choice([0, 0, 0, 5000]), r.randrange(-100, 700),
+                                        P.plain(360, 96, (90, 90, r.randrange(256)))))
+                elif k in (4, 5) and parts:
+                    for p in parts:
+                        p.move(0, r.randrange(-100, 700))
+                        p.over.surface.commit()
+                elif k == 6 and parts:
+                    parts.pop(r.randrange(len(parts))).gone()
+                elif k == 7 and len(apps) > 1:
+                    one, other = (apps[k] for k in r.sample(sorted(apps), 2))
+                    # (never in a ring: that ends the connection)
+                    if other.under is None and not any(a.under is one for a in apps.values()):
+                        one.under = r.choice([other, None])
+                        one.top.set_parent(one.under.top if one.under else None)
+            elif what < 0.945:
+                k = r.randrange(5)
+                if k == 0:
+                    s.c.copy(str(turn))
+                elif k == 1 and s.c.offers:
+                    s.c.paste()
+                elif k == 2 and apps:
+                    s.c.inhibitors.create_inhibitor(apps[r.choice(list(apps))].surface)
+                elif k == 3:
+                    s.ipc.ask("kite-rest/hidden", pids=r.choice([[], [os.getpid()]]))
+                elif lock:
+                    lock = False
+                    s.c.unlock()
+                else:
+                    lock = True
+                    s.c.lock(P.app(360, 740, SHEET))
+            elif what < 0.96:
                 m = r.choice([s.left, s.right, s.start, s.keys]).motion
                 r.choice([m.show, m.hide, m.follow_finger])()
             else:
@@ -1285,8 +1842,10 @@ def hostile(s):
                 s.watch.take()
         for i in down:
             f.touch("up", i=i)
-        for d in sheets:
-            d.gone()
+        if lock:
+            s.c.unlock()
+        for thing in [*menus, *parts, *sheets]:
+            thing.gone()
         for a in apps.values():
             a.gone()
         s.c.sync()
@@ -1403,8 +1962,8 @@ def x_program(s):
 
 SCENES = [home_and_back, flick_and_reverse, interrupted, task_view, switching, back, pages, panels, launching, typing,
           kept, typing_low, typing_in_shell, sheets, menus, too_wide, cards, full_screen, words, less_motion, nothing_moves, locked, turned,
-          things_go, x_program, kiteos,
-          hostile, unplugged]
+          things_go, sandboxed, strangers, menu_and_shade, under, stays, orphans, taken_back, huge, named_as_a_file, rests, x_program,
+          x_menu, kiteos, plain, hostile, unplugged]
 
 
 def quiet(e):
