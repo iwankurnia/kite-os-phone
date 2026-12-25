@@ -38,7 +38,8 @@ class Wayfire:
             soft = {} if os.environ.get("KITE_TEST_GPU") else soft
         # A headless screen takes any window that fills it, Wayfire draws no frame, and without kite-damage the driver keeps every
         # copy of the page's pixels for one: 1.2 GB while one page loads. A real screen refuses pixels in ordinary memory
-        soft["WAYFIRE_DISABLE_DIRECT_SCANOUT"] = "1"
+        if os.environ.get("WLR_RENDER_DRM_DEVICE"):
+            soft["WAYFIRE_DISABLE_DIRECT_SCANOUT"] = "1"
         self.log = open(log, "a", encoding="utf-8")
         for node in nodes:
             self.process = subprocess.Popen(USER + ["wayfire", "-c", "/tmp/wayfire.ini"], stdout=self.log, stderr=self.log, env=env(
