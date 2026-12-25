@@ -26,7 +26,7 @@ None of this has run on the phone.
 | A file's menu | Share | does: Share gives the file to the share sheet | kite-share with the path | ok |
 | A file's menu | Unpack here; Make an archive | does: an archive is made | the .zip | ok |
 | A file's menu | Copy, Move, then "Copy here", "Move here", "Do not" | does: copied, moved by carrying | the file, at its size | ok |
-| A file's menu | Rename, with Undo | does: a file gets another name | the file | ok |
+| A file's menu | Rename, with Undo | does: a file gets another name | the file | mended (all of the name was chosen with its ending: typing a new one lost ".md", and then no app opened the file) |
 | A file's menu | Details: size, place, facts; Protected, Hidden | screen files-details; read window.py `protect`, `set_hidden` | mode bits; `.hidden` | ok |
 | A file's menu | Move to the trash, Undo | does, both ways | `Trash/files`, `Trash/info` | ok |
 | The same | on a full storage | unit test_offers.py: on a full storage a photo can still go | the file is gone after the question | mended (nothing could be deleted: the trash needs a note, and there was no room for it) |
@@ -48,13 +48,13 @@ None of this has run on the phone.
 | Where | What it offers and promises | How it was tried | Where its effect was seen | Result |
 |---|---|---|---|---|
 | Shutter | Takes a photo | does: a photo is taken | `Pictures/Camera/*.jpg` | ok (test picture); the real one: only the phone |
-| Shutter | Starts and ends a video | does: a video is recorded | `Pictures/Camera/*.mp4` | ok (test picture) |
+| Shutter | Starts and ends a video | does: a video is recorded | `Videos/Camera/*.mp4` | ok (test picture) |
 | Volume keys | Take the photo | does: action `shutter`; read K/phoneshell/app.py `shutter` | the photo | ok; the key itself: only the phone |
 | Timer | Off, 3 s, 10 s; tap again: cancel | screen camera-timer | the number | ok |
 | Other camera, light, microphone | Front and back; light for the photo, all the time for a video; sound on or off | screen camera-light, -light-video; read K/kitemedia/torch.py | logind SetBrightness; the pipeline | only the phone (both cameras, light, sound in a video) |
 | Tap | Focuses there | unit: the lens ends where the picture is sharpest | lens position | only the phone |
 | Last picture | Opens it; without one: Photos | read camera.py `open_last` | launch.open_files | ok |
-| Settings | Picture size, Mirror, Keep them mirrored, Photos and videos | screen camera-settings; read kite-camera `prefs` | camera.json; caps of the pipeline | ok |
+| Settings | Picture size, Mirror, Keep them mirrored, Photos or Videos in Files | screen camera-settings; read kite-camera `prefs`, `open_folder` | camera.json; caps of the pipeline | mended (it said "Photos and videos: Pictures › Camera"; videos are in Videos › Camera) |
 | Shade | A video that goes on behind another app: Stop and save | read camera.py `_tell_shade`, `_front` | notification's action | ok |
 | No camera, in use, failed | Says so; Try again, Use the other one | screen camera-none, camera-busy | the words | ok |
 | Full storage | "The photo could not be saved: ..." | read kite-camera:989 | words; no half file (`write_new`) | ok |
@@ -156,9 +156,10 @@ None of this has run on the phone.
 |---|---|---|---|---|
 | Chooser | Places, folders, a file, several, a folder, a name to save, New folder, Replace asks | does: saved text, saved PNG; screens app-chooser*; tests/mobile/test_system.py | the file | ok |
 | Chooser | The person's folder | screen | its title | mended (it was called by the name of the account) |
+| Chooser | Where a new text is saved | does: a text is saved | `Documents` | mended (Downloads) |
 | Chooser | An empty folder to save in | read chooser.py | words | mended ("Nothing to choose in here" when saving) |
-| Share | Apps that take the file, without the one that shares it | read phoneshell/share.py `targets`; tests/mobile/test_shell_rules.py | the app gets the address | mended (Paint, and Preview for a photo out of Preview) |
-| Share | Copy | does: Copy puts a photo on the clipboard | the clipboard | mended (of a PDF, a song or several files only the path was copied, as words) |
+| Share | Apps that take the file, without the one that shares it | screen shell-share; read K/phoneshell/share.py `targets`, `send` | the app gets the address | mended (Paint, and Preview for a photo out of Preview) |
+| Share | Copy | does: Copy puts a photo on the clipboard; Copy hands over other files as files | the clipboard, read by another program | mended (of a PDF, a song or several files only the path was copied, as words) |
 | Share | Save to Files | does: Show in Files; unit: saved in Downloads | Files at the file; a copy in Downloads | mended (it saved nothing: it opened the folder. Now "Show in Files", and "Save in Downloads" for what only exists to be shared) |
 | Share | Bluetooth | does | Settings with the file, BlueZ's obexd | mended (there was no way to send a photo to another phone); a real one: only the phone |
 | Share | Print | does: Print asks which printer | `lp -d PRINTER FILE` | mended (it opened Preview, which cannot print); a real printer: only the phone |

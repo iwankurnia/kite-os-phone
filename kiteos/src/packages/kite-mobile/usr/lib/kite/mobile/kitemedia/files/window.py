@@ -283,7 +283,7 @@ class FilesWindow(km.PhoneWindow):
         self.jobs.trash(paths, done)
 
     def rename(self, item):
-        new = km.ask_text(self, "Rename", value=item.name, ok="Rename")
+        new = km.ask_text(self, "Rename", value=item.name, ok="Rename", select=len(names.split_ext(item.name, item.is_dir)[0]))
         if new is None or new == item.name:
             return
         new = new.strip()

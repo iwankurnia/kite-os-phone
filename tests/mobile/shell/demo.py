@@ -490,9 +490,13 @@ def open_at(shell, what):
         shell.access._call(None, None, None, None, None, GLib_variant("(osssssa{sv})", (
             "/a", "whatsapp", "", "Allow WhatsApp to use the camera?", "Pictures and videos can be taken while it is open.",
             "", {})), None)
-    elif what == "share":
+    elif what in ("share", "share-text"):
         path = os.path.join(os.environ["HOME"], "Kite festival.jpg")
         shutil.copy("/usr/share/backgrounds/kite/kites.jpg", path)
+        if what == "share-text":
+            path = os.path.join(os.environ["HOME"], "Weekend plans.md")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("Take the string.\n")
         shell.share([path])
     elif what == "zoom":
         shell.zoom.follow({"fitted": True, "base": "app", "keyboard": False, "panel": "", "app_id": "kite-paint",

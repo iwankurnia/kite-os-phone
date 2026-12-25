@@ -93,7 +93,8 @@ def case(what):
         source = SCREENS[screen]
         env = prepared(session, source) if "setup" in source else {}
         if what in does_apps.CASES:
-            session.settings("light", 1.0)
+            if "setup" not in source:
+                session.settings("light", 1.0)
             does_apps.stand_ins(session.home, screen)
         log = os.path.join(session.home, "fake", "asked.log")
         fake = os.path.join(session.home, "fake")
@@ -117,6 +118,9 @@ def case(what):
                 session.app("kite-mobile-gallery page").quiet()
             elif line.startswith("ask "):
                 subprocess.run(line[4:], shell=True, check=True, env=session.env, stdout=session.log, stderr=session.log)
+            elif line.startswith("over "):      # typed over what is chosen, as the keyboard does
+                app.ask("type", text=line[5:], over=True)
+                app.quiet()
             elif line == "services start":
                 subprocess.run(source["setup"], shell=True, check=True, env=session.env, cwd=session.home, stdout=session.log,
                                stderr=session.log)

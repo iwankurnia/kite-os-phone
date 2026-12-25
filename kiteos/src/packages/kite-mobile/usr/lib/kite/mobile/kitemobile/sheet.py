@@ -504,8 +504,9 @@ def message(parent, title, text=None, error=False, ok="OK"):
 
 
 def ask_text(parent, title, text=None, value="", ok="OK", placeholder=None, password=False, multiline=False,
-             purpose=None):
-    """Ask for a line of text (MULTILINE: several); None when it was put away."""
+             purpose=None, select=-1):
+    """Ask for a line of text (MULTILINE: several); None when it was put away. SELECT: so many letters of VALUE
+    are chosen, for what is typed to take their place (a file's name without its ending); -1 all."""
     sheet = Sheet(parent, title, close_button=False, text=text)
     if multiline:
         view = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=False)
@@ -535,7 +536,7 @@ def ask_text(parent, title, text=None, value="", ok="OK", placeholder=None, pass
     focus.grab_focus()
     ask_keyboard("Show")                        # a question for words: there is nothing else to do here
     if not multiline and value:
-        focus.select_region(0, -1)
+        focus.select_region(0, select)
     return sheet.run()
 
 

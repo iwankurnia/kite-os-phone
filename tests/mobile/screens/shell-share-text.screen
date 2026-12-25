@@ -1,0 +1,4 @@
+run = /repo/tests/mobile/shell/demo.py share-text
+window = kite-share
+settle = 500
+variants = light
