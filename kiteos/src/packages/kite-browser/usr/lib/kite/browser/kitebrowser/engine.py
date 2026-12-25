@@ -60,15 +60,19 @@ def media_register(done=None):
     """GStreamer's list of what can play what: made here, again after an update of its plug-ins, and only read by
     pages. A page's process has no place to keep one, so each page with a film looked through all plug-ins anew."""
     lists = media_lists
+
+    def end():
+        use_media_list()
+        if done:
+            done()
     newest = max((os.stat(folder).st_mtime for folder in _plugin_folders("/usr/lib")), default=0)
     if any(os.stat(path).st_mtime > newest for path in lists()):
-        return done and done()
+        return end()
 
     def made(*_):
         for path in lists():
             os.utime(path)                      # (GStreamer leaves a list alone that is still right)
-        if done:
-            done()
+        end()
     code = "import gi; gi.require_version('Gst', '1.0'); from gi.repository import Gst; Gst.init(None)"
     try:
         launcher = Gio.SubprocessLauncher.new(Gio.SubprocessFlags.NONE)
@@ -76,7 +80,14 @@ def media_register(done=None):
             launcher.unsetenv(name)
         launcher.spawnv(["nice", "-n", "15", sys.executable, "-I", "-c", code]).wait_async(None, made)
     except GLib.Error:
-        return done and done()
+        return end()
+
+
+def use_media_list():
+    """Pages take the list that is there: its name has the processor in it, in GStreamer's own words."""
+    found = media_lists()
+    if found:
+        os.environ["GST_REGISTRY_1_0"] = max(found, key=lambda path: os.stat(path).st_mtime)
 
 
 def _plugin_folders(top):
@@ -164,6 +175,7 @@ class Engine:
         # What a page may see beside the system: the list of codecs, to read. It names files which Music and Camera load
         # as programs, so no page may write there; and nothing else of ~/.cache (__init__.py says how).
         os.makedirs(media_folder(), exist_ok=True)
+        use_media_list()
         context.add_path_to_sandbox(media_folder(), True)
         # Pages kept whole for "back" cost a page each: on a phone they are loaded again from the cache.
         context.set_cache_model(MODEL)
@@ -368,7 +380,8 @@ class Engine:
                         jar.delete_cookie(cookie, None, None)
             except GLib.Error:
                 pass
-            self.data.clear(WebKit2.WebsiteDataTypes.ALL & ~WebKit2.WebsiteDataTypes.COOKIES, int(since_seconds * 1000000), None, lambda *_: done())
+            kinds = WebKit2.WebsiteDataTypes
+            self.data.clear(kinds(int(kinds.ALL) & ~int(kinds.COOKIES)), int(since_seconds * 1000000), None, lambda *_: done())
         self.data.get_cookie_manager().get_all_cookies(None, cookies)
 
     def _all_awake(self, done):
@@ -401,6 +414,7 @@ class Tab:
         self.visible = self.loading = self.paused = False   # visible: the one its window shows
         self.aside = False                                  # but another of our windows is in front of that
         self.typing_in = set()                              # frames with text that is not sent
+        self.tap_counted = 0                                # the tap that was last counted for them
         self.saved = 0                                      # files this page has sent without being asked
         self.progress, self.pid, self.mb = 0.0, None, 0
         self.process = None                                 # the name of its process, from the part inside it
@@ -922,8 +936,9 @@ class Tab:
         if scheme in ("http", "https", "about", "blob", "data"):
             if kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
                 return False                    # "create" decides
-            if action.is_user_gesture():
-                self.saved = 0                  # what comes now was tapped for
+            if action.is_user_gesture() and self.ime is not None and self.ime.touched != self.tap_counted:
+                self.tap_counted, self.saved = self.ime.touched, 0      # what comes now was tapped for: once a tap, a script can
+                                                                        # ask for a hundred files in the moment after one
             if scheme == "http" and action.get_request().get_http_method() in (None, "GET"):
                 self.asked_http = address.host_of(uri) if address.secure(uri) else None
             elif scheme == "https" and not action.is_redirect() and address.host_of(uri) != self.asked_http:

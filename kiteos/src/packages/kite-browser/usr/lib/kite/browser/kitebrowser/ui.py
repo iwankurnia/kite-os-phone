@@ -485,7 +485,13 @@ class Browse(Gtk.Overlay):
 
     def _on_close(self, tab, _front):
         if tab.opener is not None:              # only what a page opened may close itself
-            self.app.close_tab(tab)
+            self._back_to_opener(tab)
+
+    def _back_to_opener(self, tab):
+        origin = self.app.web_app_of(tab.opener)
+        self.app.close_tab(tab)
+        if origin is not None:                  # a web app led here (a link, a window to sign in): there it goes on
+            origin.present()
 
     def _on_fullscreen(self, tab, front, on):
         if not front:
@@ -693,10 +699,7 @@ class Browse(Gtk.Overlay):
             self.leave_trouble()
             return True
         if self.tab.opener is not None:
-            origin = self.app.web_app_of(self.tab.opener)
-            self.app.close_tab(self.tab)
-            if origin is not None:              # a link in a web app led here: Back leads there
-                origin.present()
+            self._back_to_opener(self.tab)
             return True
         return False
 

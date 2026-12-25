@@ -513,6 +513,23 @@ def inside():
     show(news)
     e.on_download = None
 
+    asks = "for(let n=0;n<6;n++){const f=document.createElement('iframe');f.src='/file?'+n;document.body.append(f)}''"
+    several = new("https://news.test/several")
+    loaded(several)
+    several.ime.touched += 1
+    e.on_download = lambda d, _private: (setattr(several, "saved", several.saved + 1), d.cancel())
+    js(several, asks)
+    spend(1.5)
+    check("a tap counts once, however many files a script asks for after it", several.saved >= 4, several.saved)
+    several.ime.touched += 1
+    several.saved = 3
+    js(several, "location.href='/file?again';''")
+    spend(1)
+    check("and the next tap may bring files again", several.saved == 1, several.saved)
+    several.close()
+    e.on_download = None
+    show(news)
+
     # --- the sandbox
     e.think()
     until(lambda: news.pid)
@@ -571,6 +588,16 @@ def inside():
     eng.media_register(lambda: made.append(1))
     until(lambda: made, 60)
     check("the list of codecs is made once", bool(made) and any(n.startswith("registry.") for n in os.listdir(eng.media_folder())), "%d ms" % (1000 * (time.monotonic() - t0)))
+
+    listed = new("https://recipes.test/")
+    loaded(listed)
+    e.facts()
+    with open("/proc/%d/environ" % listed.pid, "rb") as f:
+        told = dict(v.split("=", 1) for v in f.read().decode("utf-8", "replace").split("\0") if v.startswith("GST_REG"))
+    check("a page takes it as it is (else it looks through all plug-ins before it draws a letter)", told.get("GST_REGISTRY_UPDATE") == "no"
+          and os.path.exists("/proc/%d/root" % listed.pid + told.get("GST_REGISTRY_1_0", "/none")), told)
+    listed.close()
+    show(news)
 
     # --- pausing
     chat = new("https://chat.test/")
@@ -839,6 +866,8 @@ def inside():
     loaded(old)
     old.close()
     show(first)
+    js(first, "localStorage.setItem('seen','1');''")
+    spend(1)
     remembered.db.execute("UPDATE history SET at=at-90000 WHERE url LIKE '%shop.test%'")
     done.clear()
     e.forget_all(3600, lambda: done.append(1))
@@ -846,6 +875,9 @@ def inside():
     first.go("https://other.test/hour")
     old = new("https://shop.test/hour")
     until(lambda: requests("other.test", "/hour") and requests("shop.test", "/hour"))
+    show(first)
+    loaded(first)
+    check("and what a page has stored in that time", js(first, "String(localStorage.getItem('seen'))") == "null", js(first, "String(localStorage.getItem('seen'))"))
     check("the last hour's cookies go, older sites' stay", bool(done) and not requests("other.test", "/hour")[-1]["cookie"]
           and requests("shop.test", "/hour")[-1]["cookie"] == "first=1", requests("other.test", "/hour"), requests("shop.test", "/hour"))
     e.close()
