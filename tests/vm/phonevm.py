@@ -218,7 +218,9 @@ class VM:
                 left = end - time.time()
                 if left <= 0:
                     return 124, "no answer to: " + command
-                self.lock.wait(left)
+                if not self.lock.wait(min(left, 3)):
+                    # now and then the second console keeps the last words to itself until more come
+                    self.shell.sendall(b"\n")
 
     def wait(self, command, what, timeout=120):
         """Until COMMAND succeeds in the system."""
@@ -338,8 +340,15 @@ def heard(vm, words, seconds):
 
 def in_the_image(folder, *commands):
     """debugfs COMMANDS on KiteOS's partition of the disk, which starts at 121 MiB (prepare.sh)."""
+    disk, start = os.path.join(folder, "disk.img"), 121 << 20
+    # Mounted once, so that the journal is played back: after a machine that was cut off, the next start
+    # would else put back what it holds over the changes made here. (debugfs' journal_run knows no offset.)
+    place = os.path.join(folder, "mnt")
+    os.makedirs(place, exist_ok=True)
+    subprocess.run(["mount", "-o", "loop,offset=%d" % start, disk, place], check=True)
+    subprocess.run(["umount", place], check=True)
     for c in commands:
-        subprocess.run(["debugfs", "-w", "-R", c, "%s/disk.img?offset=%d" % (folder, 121 << 20)], check=True,
+        subprocess.run(["debugfs", "-w", "-R", c, "%s?offset=%d" % (disk, start)], check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
