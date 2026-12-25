@@ -6,9 +6,9 @@ Nothing of it has run on the phone.
 ## Where it stands
 | Goal | State |
 |---|---|
-| Battery in the background | reached: **0.5 wake-ups a second** with ten tabs open (Brave 18), 4 ms of processor time a minute (Brave 282); with four tabs 13 in 60 s. It was 58 a second. Browser 51745018838, measurements 51745859693 |
-| Image with kite-browser as the default and Brave beside it | builds; a page opens in kite-browser, seen in the picture, its tab in a sandbox (Image 51747076899, b69812e). The run is red by one check, "KiteOS's partition is not mounted meanwhile" (charging), which is red on main too (51742314412) |
-| Numbers again | done, 51745859693, all in `BROWSER.md`: 597 MB against 1153 with ten tabs; slower than Brave with films and with pages of many elements |
+| Battery in the background | reached: **0.5 wake-ups a second** with ten tabs open (Brave 20), 6 ms of processor time a minute (Brave 286); with four tabs 13 in 60 s. It was 58 a second. Browser 51769149229, measurements 51769149391 |
+| Image with kite-browser as the default and Brave beside it | builds; a page opens in kite-browser, seen in the picture, its tab in a sandbox (Image 51767454885, 2033bc9; red only by main's "charging" check, mended on main since). IMAGE_FINAL |
+| Numbers again | done, 51769149391, all in `BROWSER.md`: 596 MB against 1152 with ten tabs; slower than Brave with films and with pages of many elements |
 | Audit of security by somebody new | done, `BROWSER.md`, Audits, round 3; each finding with a test where the engine can be asked |
 
 ## What ticked
@@ -26,7 +26,7 @@ asks apt whether App Centre could install Brave either way.
 
 ## Open
 - Red on main too, not ours: "Phone screens" part 2 (Task Manager's chip 'Memory' takes 87 x 48), parts of "charging" and "volume up" in the image's test (main's own run 51742314412).
-- Slower than Brave: a page with a film (1455 ms against 439 the first time, 620 against 365 later) and one of many elements made by a script (936 against 726). Not looked into: the film, probably GStreamer looking through its plug-ins anew in each sandbox; the way there is `tests/browser/probe`.
+- Slower than Brave: a page with a film (1614 ms against 410 the first time, 562 against 365 later) and one of many elements made by a script (917 against 725). The film's reason is not found; GStreamer's list of plug-ins made beforehand did not help. The way there is `tests/browser/probe`.
 - A web app may go on in the background when its site may send notifications **and** Settings > Apps lets the browser wake or run. That chain (KiteOS thaws the browser, the page fetches, a notification comes) is not tested together.
 - `application/pdf` and the like go to KiteOS's own apps; whether every handler exists on the phone was not checked.
 - The kit: a page with `top`, pushed, whose content fits, lays its cards under the title. Worked around in `pages.Tabs._down` (`queue_resize`).
@@ -39,7 +39,7 @@ asks apt whether App Centre could install Brave either way.
 - WebKit writes `user.xdg.origin.url` onto a download from its network process, perhaps after it has said "finished": `downloads.py` clears it at once and 1.5 s later.
 
 ## Next steps
-0. The branch can be merged when Browser is green on the last commit: "This page does not answer" stood over that page after 3 s of a slow start; now it is asked after 12, and goes away when the page answers.
+0. The branch can be merged.
 1. The owner decides about Brave (what he loses without it: Netflix, Disney+, Spotify; video calls; extensions; sync; saved passwords; frames of other sites in their own process; adverts inside YouTube's videos; sites made for Chromium only).
 2. On the phone: `python3 tools/browser-bench/phone.py`. What a tab costs with the real graphics chip decides whether the memory numbers hold.
 3. A second look by somebody else at what audit round 3 changed (`docs/AUDITS.md`).

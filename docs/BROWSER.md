@@ -6,34 +6,35 @@ The owner, 25 December 2026: "for browser make the one that have better memory m
 ## Against Brave, measured
 `tools/browser-bench` on GitHub's arm64 machines (4 cores), 25 December 2026: Debian 13, a compositor without a screen at 1080 x 2220, scale 3. Pages made for it (news with 14 advertising and tracking hosts,
 chat with 2500 messages in React, map with 300 markers, film, search results; ten tabs = each twice), served from the machine itself. PSS from `smaps_rollup` over every process, engines told
-the machine has 3.6 GB. **Everything drawn in software**, for both. Median of three runs (lowest to highest), run [51745859693](https://github.com/iwankurnia/kite-os-phone/actions/runs/51745859693).
+the machine has 3.6 GB. **Everything drawn in software**, for both. Median of three runs (lowest to highest), run [51769149391](https://github.com/iwankurnia/kite-os-phone/actions/runs/51769149391).
 
 | Memory, MB | 1 tab | 5 | 10 | 10, five minutes later, another app in front |
 |---|---|---|---|---|
-| Brave 1.101 | 586 (567-586) | 854 (841-858) | 1153 (1135-1156) | 1060 (1045-1067) |
+| Brave 1.101 | 583 (568-585) | 852 (841-857) | 1152 (1140-1156) | 1062 (1044-1062) |
 | Brave, all but three tabs discarded, as its Memory Saver does after hours (the day before, 51655570589) | 585 | 734 | 754 | 699 |
-| **kite-browser**, three of ten loaded | 402 (393-403) | 595 (583-598) | 597 (587-600) | 596 (587-600) |
+| **kite-browser**, three of ten loaded | 398 (395-406) | 596 (595-596) | 596 (593-598) | 596 (592-597) |
 
 | In those five minutes | woken a second | processor time, ms a minute |
 |---|---|---|
-| Brave | 18.3 (17.0-18.7) | 282 (258-444) |
+| Brave | 20.0 (18.2-22.3) | 286 (238-484) |
 | Brave, all but three discarded (the day before) | not known: counted wrongly then | 100 |
-| **kite-browser** | **0.5 (0.5-0.6)** | **4 (4-6)** |
+| **kite-browser** | **0.5 (0.5-0.6)** | **6 (6-6)** |
 
 | Time to draw a page, ms, by the page's own clock, on machines of the same speed | news | chat | map | film | search |
 |---|---|---|---|---|---|
-| Brave, three runs | 473 (431-482) | 726 (702-727) | 262 (255-269) | 439 (423-454) | 88 (83-92) |
-| kite-browser, one run (the other two had a machine a quarter faster) | 300 | **936** | 307 | **1455** | 99 |
-| The same page a second time in the browser's life: Brave | 435 | 702 | 238 | 365 | 94 |
-| kite-browser | 335 | 953 | 262 | **620** | 97 |
+| Brave, two runs (the third had a machine a quarter faster) | 451, 487 | 712, 737 | 253, 258 | 401, 415 | 77, 82 |
+| kite-browser, three runs | 333 (319-343) | **917** (875-984) | 320 (286-325) | **1614** (1291-1755) | 94 (89-99) |
+| The same page a second time in the browser's life: Brave | 433, 435 | 707, 686 | 232, 251 | 354, 375 | 96, 88 |
+| kite-browser | 327 | **890** | 282 | **562** | 88 |
 
 What this says, and what it does not:
 - About half of Brave's memory as one meets it, a fifth less than Brave with its tabs discarded.
 - **A loaded tab is not smaller than Brave's.** With every tab loaded WebKit took 1286 MB, more than Brave: about 105 MB for each further tab against 63. We win by a smaller start and by not keeping tabs loaded.
 - **The price:** a tab let go loads again when it is opened, 0.2 to 0.9 s here from a server on the same machine; on the phone, over a network, longer.
-- **Slower than Brave:** a page of many elements built by a script (chat) by a third, a page with a film three times the first time and by two thirds after that. News is quicker, as less is let through; map and search are alike.
+- **Slower than Brave:** a page of many elements built by a script (chat) by a quarter, a page with a film four times the first time and by half after that. Why the film is slow was not found: a list of codecs
+  made beforehand did not help. News is quicker, as less is let through; the map is a little slower, search alike.
 - **From the command to the page** it is another 200 to 550 ms, for the hand-over (110 ms) and the new site's own process. Brave opened its tabs by its own interface in 5 to 30 ms more than the page took, with a process kept
-  ready. Cold start, files not in memory: 1.4 s against 1.4 to 2.0; warm 0.66 against 0.5.
+  ready. Start of the browser, files not in memory: 1.4 to 2.7 s against 1.2 to 2.3; warm 0.65 to 0.72 against 0.45 to 0.51.
 - **One of the 14 advertising hosts was asked,** `connect.facebook.net`: EasyList names its scripts by path (`/fbevents.js` and others), and the measurement's path is another. Brave, with more lists, asked none.
 - **Software drawing** also hides something: with WebKit's default on this machine ten loaded tabs took 2.7 GB, as every tab carried a software OpenGL (llvmpipe). On the phone Panfrost draws.
   What a tab costs there is unknown, decides whether this holds, and is the first thing to measure on it.
@@ -138,6 +139,8 @@ place on the page and form text, never passwords. Coming back, the picture stand
 - Private tabs: no history, cookies, answers, icons or allowed hosts on the disk, no notifications, "Private tab" as the window's title. What remains: the files somebody saves, and Task view's picture
   of the page while the window is open.
 - A web app has no bars on its own site only; anywhere else, or without encryption, its window says where one is, like the browser.
+- The list of codecs (`~/.cache/gstreamer-1.0`) can be read by pages, not written. WebKit shares it for writing, and it names files that Music and Camera load as programs: a taken-over page could have got out that way. Checked in CI
+  in the mount table of a page's process.
 - Not in a sandbox: the browser itself and WebKit's network process (that is how WebKitGTK is made). A page reaches them only through its own process.
 - Fixes for the engine come from Debian's security archive with the system's updates. The browser notices that its library was replaced and starts anew by itself when it is left or the next tab is opened, unless something would be lost.
 
@@ -178,5 +181,5 @@ GStreamer decodes; when the phone's decoder is switched on (`VIDEO.md`) `v4l2h26
 |---|---|---|
 | 1, by the track | what can a page do? | a tab kept its process across sites (the engine must be asked); a page could stand for a moment under the address of a site that did not load; questions named the address asked for, not the asker; a link to another site opened inside the page's process; private tabs left Shields and zoom of a site on the disk; one frame's empty field could hide another's unsent text |
 | 2, by the track | does it hold in daily use? | WebKit kept up to 30 left processes; tabs were not paused at all in the finished program; a tab could be stopped with its neighbour while on screen; 2 MB of pictures written after every page; an answer to a certificate warning could count for another site; an update of the engine under a running browser; a full disk; hiding rules (above) |
-| 3, by its second keeper, who had not written it | what can a hostile page reach; what do private tabs leave behind? | hosts opened without encryption stood in a rules file on the disk, private ones too, for good; WebKit wrote every file's whole address onto it, from private tabs too; a wrong certificate could be passed where the site forbids it; a frame that wants its stored data asked under the page's name; answers counted for every port; a web app that had led elsewhere hid its address after scrolling; private notifications; the icons' database kept the history that was deleted; a sheet's switch could count for the page that had taken the place of the one it named; "Leave this page?" could be used to hold somebody. No way found from a page to the browser, its files or another site's process |
+| 3, by its second keeper, who had not written it | what can a hostile page reach; what do private tabs leave behind? | hosts opened without encryption stood in a rules file on the disk, private ones too, for good; WebKit wrote every file's whole address onto it, from private tabs too; a wrong certificate could be passed where the site forbids it; a frame that wants its stored data asked under the page's name; answers counted for every port; a web app that had led elsewhere hid its address after scrolling; private notifications; the icons' database kept the history that was deleted; a sheet's switch could count for the page that had taken the place of the one it named; "Leave this page?" could be used to hold somebody; WebKit lets pages write GStreamer's list of plug-ins, which other apps load from: a way out of the sandbox for a page that has taken over its process. No other way found from a page to the browser, its files or another site's process |
 | | independent, on the whole | **not yet**: `AUDITS.md` asks for rounds by somebody who did not write it |
