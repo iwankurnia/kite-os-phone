@@ -153,7 +153,8 @@ class Session:
         if os.environ.get("KITE_TEST_GPU"):     # tools/local: a real graphics chip, for real times
             for name in ("LIBGL_ALWAYS_SOFTWARE", "WLR_RENDERER_ALLOW_SOFTWARE", "LP_NUM_THREADS"):
                 self.env.pop(name, None)
-        if not self.motion:                     # without kite-damage: tests/browser/wayfire.py says why. With it scan-out stays on
+        if not self.motion and os.environ.get("KITE_TEST_GPU"):     # without kite-damage: tests/browser/wayfire.py says why. With it
+            # scan-out stays on; and where the processor draws, each frame would cost what the app needs
             self.env["WAYFIRE_DISABLE_DIRECT_SCANOUT"] = "1"
         self.env.update(env or {})
         self.env.pop("DISPLAY", None)
