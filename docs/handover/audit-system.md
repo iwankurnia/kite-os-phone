@@ -18,6 +18,9 @@ leads back to the page then keeps all of it: Python's collector does not see ref
 | `install.sh` | `kite-storage` with a real dpkg: exchanged file, power cut and repair, full disk (workflow "Mobile data by app") |
 | `soak.py` | the kit's parts; growth in both halves of the rounds; without the harness's own pulse |
 
+## Runs on the merged state (main 25 December, commit 4e2a7087 and later)
+Green: "Phone screens" 51738219117 (pictures, touch, typing, 30 controls, memory and rest), "Mobile data by app" 51738235633 with the installation test. "KiteOS tests" and "Image": see the end of this file's history or `gh run list`.
+
 ## Open
 - "Index files for search", "Back up automatically" and "Show battery percentage" are followed by the shell of `wip/mobile-shell`, not before it is on main. Nobody has seen switch and status bar together.
 - While Wi-Fi is connected without internet, a VPN may move to mobile data and an app that waits for Wi-Fi with it.
