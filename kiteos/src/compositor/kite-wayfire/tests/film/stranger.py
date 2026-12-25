@@ -5,15 +5,18 @@ line of Python at a time (scenes.Stranger).
 
     stranger.py FOLDER
 """
+import os
 import sys
 
 import puppet as P
 
 
 def main():
+    if os.fork():
+        os._exit(0)                 # nobody's child: what the app in front starts itself may come to the front
     sys.unraisablehook = lambda _e: None
     names = {"P": P, "out": sys.argv[1]}
-    print("ready", flush=True)
+    print(os.getpid(), flush=True)
     for line in sys.stdin:
         try:
             try:

@@ -1216,9 +1216,9 @@ class Stranger:
         here = os.path.dirname(os.path.abspath(__file__))
         self.p = subprocess.Popen([sys.executable, "-B", os.path.join(here, "stranger.py"), os.path.join(s.out, "stranger")],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-        self.p.stdout.readline()
+        pid = int(self.p.stdout.readline())
         if sandbox:
-            s.ipc.ask("film/sandbox", pid=self.p.pid)
+            s.ipc.ask("film/sandbox", pid=pid)
         self.do("c = P.Client(out)")
 
     def do(self, line):
@@ -1232,6 +1232,7 @@ class Stranger:
 
     def end(self):
         self.p.stdin.close()
+        self.p.stdout.read()        # until it has ended
         self.p.wait(10)
 
 
