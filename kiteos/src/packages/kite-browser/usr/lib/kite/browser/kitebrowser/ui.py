@@ -50,7 +50,9 @@ class AddressBar(Gtk.Box):
         super().__init__()
         add_class(self, "kb-bar")
         self.browse = browse
-        self.tabs = TabsButton(browse.show_tabs)
+        # In a web app that has led elsewhere: the way back to it. Its window has no tabs.
+        self.tabs = km.IconButton("go-home-symbolic", "Back to %s" % browse.web_app["name"], browse.go_home, side="start") \
+            if browse.web_app else TabsButton(browse.show_tabs)
         self.pack_start(self.tabs, False, False, 0)
         self.pill = Gtk.Box()
         add_class(self.pill, "kb-pill")
@@ -92,7 +94,8 @@ class AddressBar(Gtk.Box):
         self.again.set_visible(bool(tab.url))
         self.again.image.set_from_icon_name("window-close-symbolic" if tab.loading else "view-refresh-symbolic", Gtk.IconSize.MENU)
         km.set_name(self.again, "Stop" if tab.loading else "Reload")
-        self.tabs.show_count(count, tab.private)
+        if not self.browse.web_app:
+            self.tabs.show_count(count, tab.private)
 
 
 class FindBar(Gtk.Box):
@@ -299,6 +302,9 @@ class Browse(Gtk.Overlay):
         made = address.split(self.web_app["url"])
         return engine.site_of(self.tab.url) == engine.site_of(self.web_app["scope"]) and (
             made.scheme == "http" or not self.tab.url.startswith("http:") and self.tab.secure is not False)
+
+    def go_home(self):
+        self.go(self.web_app["url"])
 
     def _mica(self, _widget, cr):
         own = self.stage.get_visible_child() is self.stage.get_child_by_name("own")
