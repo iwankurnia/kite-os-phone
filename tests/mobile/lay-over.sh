@@ -31,6 +31,7 @@ case ${1:-} in
     --film) program=together/film_lock.py; shift ;;
     --slow) program=together/slow.py; shift; touch /run/kite/touch-log ;;      # the compositor keeps one while this is there
     --locks) program=together/locks.py; shift ;;
+    --fluid) program=fluid/ways.py; shift; chown kite /run/kite ;;            # Battery saver's file is the test's to write
     --perf) program=perf.py; shift ;;
     --touch) program=behave.py; shift ;;
     --typing) program=typing_toolkits.py; shift ;;

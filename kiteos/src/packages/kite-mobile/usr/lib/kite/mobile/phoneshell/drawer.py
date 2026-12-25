@@ -63,6 +63,7 @@ class Start(Surface):
         foot.pack_start(self.entry, False, False, 0)
         foot.pack_start(self._account_row(), False, False, 0)
         over.add_overlay(foot)
+        over.set_overlay_pass_through(foot, True)   # apps that run out under it are still for the finger, as they are for the eye
         foot.connect("size-allocate", lambda _w, a: self._room(a.height))
         self.apps.listeners.append(self._apps_changed)
         Gtk.Settings.get_default().connect("notify::gtk-xft-dpi", lambda *_a: self._apps_changed())

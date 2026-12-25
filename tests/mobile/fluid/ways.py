@@ -1,0 +1,523 @@
+#!/usr/bin/python3
+"""The whole system on film, as a person goes through it: tools/local run OUT --fluid [GROUP...] [look words...]
+
+    ways.py OUT                       all groups in light
+    ways.py OUT home app dark 1.6     two groups, in dark, with large text
+Words for the look: dark, 1.3, 1.6, saver (Battery saver), reduced (motion), across (on its side).
+Each film: OUT/NAME.png to look at, its frames in OUT/NAME/, and a line of numbers (film.py says what they are)."""
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(1, os.path.dirname(HERE))
+os.environ["KITE_REEL"] = "1"   # inside.py loads the camera
+import film  # noqa: E402
+import inside  # noqa: E402
+from film import smoothly  # noqa: E402
+
+GROUPS = {}
+FAKE = {"KITE_SYS": "fake/sys", "KITE_BACKLIGHT_DIR": "fake/sys/class/backlight", "KITE_UPDATES_STATE": "fake/updates.json",
+        "KITE_UPDATE_CONF": "fake/update.conf", "KITE_FIREWALL_CONF": "fake/firewall.json", "KITE_FIREWALL_RUN": "fake/firewall",
+        "KITE_NMCLI": "fake/nmcli", "KITE_APPSTREAM_DIR": "fake/catalogue", "KITE_FLATPAK": "fake/flatpak",
+        "KITE_FLATPAK_DIR": "fake/flatpak-dir", "KITE_POWER_STATE": "fake/run/power"}
+
+
+def group(work):
+    GROUPS[work.__name__] = work
+    return work
+
+
+class Phone:
+    """The shell with its keyboard and KiteOS's own apps on Home."""
+
+    def __init__(self, out, look):
+        self.out, self.look = out, look
+        theme = "dark" if "dark" in look else "light"
+        text = next((float(w) for w in look if w[0] == "1"), 1.0)
+        inside.make_look((theme, inside.SILK))
+        if "saver" in look:
+            with open("/run/kite/power", "w", encoding="ascii") as f:
+                f.write("saving\n")
+        elif os.path.exists("/run/kite/power"):
+            os.unlink("/run/kite/power")
+        self.s = s = inside.Session(extra="[kite-mobile-motion]\nreduce_motion = true\n" if "reduced" in look else "")
+        s.settings(theme, text)
+        s.env.update({k: os.path.join(s.home, v) for k, v in FAKE.items()}, KITE_FIREWALL_TEST="1",
+                     PATH=s.home + "/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+        self.studio = film.Studio(s, out)
+        self.film = self.studio.film
+
+    def fill(self, *what):
+        """Made-up files, people, texts, networks."""
+        for line in what:
+            subprocess.run(line, shell=True, check=True, env=self.s.env, cwd=self.s.home, stdout=self.s.log, stderr=self.s.log)
+
+    def shell(self):
+        s = self.s
+        self.shell_child = s.start(["python3", "/repo/tests/mobile/shell/demo.py", "fluid"])
+        s.wait(lambda: "demo: ready" in s.log_text(), 40, "the shell did not come up")
+        s.wait(lambda: s.ask_keyboard("org.freedesktop.DBus.Peer.Ping") == 0, 20, "the shell did not start the keyboard")
+        time.sleep(1.5)
+
+    def state(self):
+        return self.s.call("kite-mobile/state")
+
+    def until(self, true, seconds=12, what="waited in vain"):
+        self.s.wait(lambda: true(self.state()), seconds, what)
+
+    def action(self, name):
+        subprocess.run(["gdbus", "call", "--session", "--dest", "org.kiteos.Shell", "--object-path", "/org/kiteos/Shell",
+                        "--method", "org.gtk.Actions.Activate", name, "[]", "{}"], env=self.s.env, stdout=subprocess.DEVNULL)
+
+    def home(self):
+        self.action("home")
+        self.until(lambda st: st["base"] == "home" and not st["panel"] and not st["keyboard"], 6)
+        self.s.still()
+        time.sleep(.5)
+
+    def open(self, x, y):
+        """From Home, and until it stands there."""
+        self.s.tap(x, y)
+        self.until(lambda st: st["base"] == "app" and any(t["view"] and t["task"] == st["task"] for t in st["tasks"]), 20, "the app did not open")
+        self.s.still()
+        time.sleep(1.2)
+
+    def note(self, app, title, body):
+        subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path",
+                        "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify", app, "0", "", title,
+                        body, "['default', '', 'inline-reply', 'Reply']", "{'desktop-entry': <'%s'>, 'urgency': <byte 1>}" % app.lower(),
+                        "int32 -1"], env=self.s.env, stdout=subprocess.DEVNULL)
+
+    def swipe(self, *points, ms=160, up=True):
+        smoothly(self.s, points, ms, up)
+
+    def frames(self):
+        """How evenly it ran, by the plug-in's own count, since the last time."""
+        return self.s.call("kite-mobile/frames", clear=True)["runs"]
+
+
+# tiles of Home by the picture of `home`
+COLUMNS, ROWS, DOCK = (48, 136, 224, 312), (452, 540), 668
+
+
+def tile(n):
+    return COLUMNS[n % 4], ROWS[n // 4]
+
+
+GALLERY, SETTINGS, FILES, CALC, CLOCK, MUSIC, PREVIEW, FOLDER = range(8)
+
+
+@group
+def home(p):
+    """Home, Start, shades."""
+    s, f = p.s, p.film
+    p.shell()
+    s.picture(os.path.join(p.out, "home-still.png"))
+    f("start-up", lambda: p.swipe((180, 736), (180, 330)))
+    f("start-fling", lambda: p.swipe((180, 560), (180, 300), ms=110), after=1.6)
+    f("start-fling-back", lambda: p.swipe((180, 300), (180, 600), ms=110), after=1.6)
+    f("start-back", lambda: p.swipe((2, 400), (130, 404), ms=200))
+    f("start-half-and-down", lambda: p.swipe((180, 736), (180, 480), (180, 725), ms=420))
+    p.swipe((180, 736), (180, 330))
+    time.sleep(.8)
+    f("start-search", lambda: s.tap(180, 619), after=1.4)
+    f("search-type", lambda: (s.tap(163, 640), time.sleep(.2), s.tap(18, 588)), after=1.0)
+    f("search-back", lambda: p.swipe((2, 200), (130, 204), ms=180))
+    p.home()
+    f("home-page", lambda: p.swipe((300, 380), (80, 384), ms=150))
+    f("home-page-back", lambda: p.swipe((80, 380), (300, 384), ms=150))
+    f("home-page-half", lambda: p.swipe((300, 380), (180, 380), (300, 380), ms=500))
+    f("home-folder", lambda: s.tap(*tile(FOLDER)))
+    f("home-folder-back", lambda: p.swipe((2, 400), (130, 404), ms=200))
+    p.home()
+
+    def held():
+        s.touch(*tile(CLOCK))
+        time.sleep(.8)
+        s.lift()
+    f("home-menu", held)
+    f("home-menu-close", lambda: s.tap(180, 120))
+    p.home()
+    f("shade", lambda: p.swipe((80, 6), (84, 420), ms=220))
+    f("shade-fling", lambda: p.swipe((180, 560), (180, 300), ms=110), after=1.2)
+    f("shade-up", lambda: p.swipe((180, 726), (180, 380), ms=160))
+    f("shade-half", lambda: p.swipe((80, 6), (84, 300), (80, 20), ms=460))
+    f("quick", lambda: p.swipe((280, 6), (284, 420), ms=220))
+    f("quick-tile", lambda: s.tap(60, 300), after=.8)
+    f("quick-page", lambda: s.tap(146, 210), after=1.0)
+    f("quick-page-back", lambda: p.swipe((2, 400), (130, 404), ms=200))
+    f("quick-close", lambda: p.swipe((2, 400), (130, 404), ms=200))
+    p.home()
+
+
+@group
+def app(p):
+    """Opening, leaving, switching, Task view."""
+    s, f = p.s, p.film
+    p.fill("python3 /repo/tests/mobile/data/phone.py", "python3 /repo/tests/mobile/data/media.py folders photos recent trash music text notes")
+    p.shell()
+    f("open-cold", lambda: s.tap(*tile(SETTINGS)), after=4)
+    f("app-home", lambda: p.swipe((180, 736), (186, 420), ms=170))
+    f("open-warm", lambda: s.tap(*tile(SETTINGS)), after=1.2)
+    f("app-home-slow", lambda: p.swipe((180, 736), (150, 300), (210, 420), ms=900))
+    p.home()
+    p.open(*tile(CALC))
+    p.home()
+    p.open(*tile(FILES))
+    f("switch", lambda: p.swipe((60, 734), (300, 734), ms=220))
+    f("switch-back", lambda: p.swipe((300, 734), (60, 734), ms=220))
+    f("switch-half", lambda: p.swipe((60, 734), (200, 734), (70, 734), ms=450))
+    f("tasks", lambda: smoothly(s, ((180, 736), (180, 470), (180, 462)), 500))
+    f("tasks-open", lambda: s.tap(95, 330))
+    f("tasks-2", lambda: smoothly(s, ((180, 736), (180, 470), (180, 462)), 500))
+    f("tasks-close-one", lambda: p.swipe((95, 330), (95, 100), ms=150), after=1.4)
+    f("tasks-home", lambda: s.tap(180, 690))
+    p.home()
+    f("back-leaves", lambda: None, after=.1)
+    s.tap(*tile(CALC))
+    time.sleep(1)
+    f("back-leaves", lambda: p.swipe((2, 400), (150, 410), ms=260))
+    s.tap(*tile(CALC))
+    time.sleep(1)
+    f("back-taken-back", lambda: p.swipe((2, 400), (150, 410), (3, 410), ms=600))
+
+
+class App:
+    """A program started by the test, so that its controls can be found by their names."""
+
+    def __init__(self, p, command, settle=600, **env):
+        self.p, self.s = p, p.s
+        self.app = p.s.app(command, dict(env, KITE_PROBE_TOUCH=""))
+        self.app.quiet(settle)
+        time.sleep(.3)
+
+    def at(self, name):
+        return self.app.find(name)
+
+    def tap(self, name):
+        self.s.tap(*self.at(name))
+
+    def see(self, name):
+        """In the middle of the page, whatever it takes."""
+        self.app.ask("bring", words=name)
+        self.app.quiet()
+        time.sleep(.2)
+
+    def rest(self, seconds=.6):
+        time.sleep(seconds)
+        self.app.quiet()
+
+    def end(self):
+        self.app.end()
+        time.sleep(.5)
+
+
+@group
+def kit(p):
+    """The kit: pages, sheets, lists, fields."""
+    s, f = p.s, p.film
+    s.keyboard()
+    a = App(p, "kite-mobile-gallery settings")
+    spot = a.at("Bluetooth")
+    f("page-push", lambda: s.tap(*spot))
+    spot = a.at("Back")
+    f("page-back-button", lambda: s.tap(*spot))
+    a.tap("Bluetooth")
+    time.sleep(.8)
+    f("page-back-swipe", lambda: p.swipe((2, 400), (150, 408), ms=240))
+    a.tap("Bluetooth")
+    time.sleep(.8)
+    f("page-back-held", lambda: p.swipe((2, 400), (190, 408), (4, 408), ms=800))
+    f("page-back-flick", lambda: p.swipe((2, 400), (60, 404), ms=50))
+    f("list-drag", lambda: p.swipe((180, 600), (180, 300), ms=600))
+    f("list-fling", lambda: p.swipe((180, 300), (180, 640), ms=90), after=1.5)
+    f("list-switch-row", lambda: s.tap(180, 300))
+    a.end()
+    a = App(p, "kite-mobile-gallery long")
+    f("long-fling", lambda: p.swipe((180, 600), (180, 260), ms=110), after=2)
+    f("long-fling-twice", lambda: (p.swipe((180, 600), (180, 260), ms=100), time.sleep(.15), p.swipe((180, 600), (180, 260), ms=100)), after=2.4)
+
+    def caught():
+        p.swipe((180, 600), (180, 260), ms=100)
+        time.sleep(.25)
+        s.touch(180, 400)
+        time.sleep(.3)
+        s.lift()
+    f("long-caught", caught)
+    f("long-turn", lambda: p.swipe((180, 600), (180, 300), (180, 620), (180, 300), ms=900))
+    a.end()
+    a = App(p, "kite-mobile-gallery page")
+    a.end()
+    a = App(p, "kite-mobile-gallery files")
+    spot = a.at("More")
+    f("sheet-open", lambda: s.tap(*spot))
+    f("sheet-pull-back", lambda: p.swipe((180, 470), (180, 560), (180, 480), ms=500))
+    f("sheet-pull-close", lambda: p.swipe((180, 470), (180, 690), ms=160))
+    s.tap(*spot)
+    time.sleep(.8)
+    f("sheet-outside", lambda: s.tap(180, 90))
+    a.end()
+    a = App(p, "kite-mobile-gallery fields")
+    fields = [w for win in a.app.tree()["windows"] for w in win["widgets"] if w["type"] in ("Entry", "SearchEntry", "KitePhoneEntry") or "Entry" in w["type"]]
+    spots = [(w["shown"][0] + w["shown"][2] / 2, w["shown"][1] + w["shown"][3] / 2) for w in fields if w["shown"][3] > 10]
+    print("     fields at", spots, flush=True)
+    f("field-top", lambda: s.tap(*spots[0]), after=1.2)
+    f("keyboard-type", lambda: (s.tap(163, 640), time.sleep(.15), s.tap(18, 588)), after=.6)
+    f("keyboard-back", lambda: p.swipe((2, 200), (130, 204), ms=180))
+    f("field-low", lambda: s.tap(*spots[-1]), after=1.2)
+    f("keyboard-pull", lambda: p.swipe((180, 470), (180, 720), ms=220))
+    f("field-again", lambda: s.tap(*spots[-1]), after=1.2)
+    f("typing-home", lambda: p.swipe((180, 736), (186, 420), ms=170))
+    a.end()
+    for name in ("snack", "swipe", "choose", "controls"):
+        a = App(p, "kite-mobile-gallery " + name)
+        if name == "swipe":
+            f("row-swipe", lambda: p.swipe((300, 200), (120, 204), ms=220))
+        elif name == "controls":
+            s.picture(os.path.join(p.out, "controls.png"))
+        a.end()
+
+
+@group
+def settings(p):
+    s, f = p.s, p.film
+    p.fill("python3 /repo/tests/mobile/data/phone.py")
+    s.keyboard()
+    a = App(p, "kite-settings", 1200)
+    f("set-fling", lambda: p.swipe((180, 600), (180, 260), ms=110), after=1.6)
+    f("set-fling-back", lambda: p.swipe((180, 260), (180, 640), ms=90), after=1.6)
+    for name in ("Wi-Fi", "Battery", "Display"):
+        a.see(name)
+        spot = a.at(name)
+        f("set-open-%s" % name.lower(), lambda: s.tap(*spot), after=1.8)
+        a.rest()
+        f("set-fling-%s" % name.lower(), lambda: p.swipe((180, 600), (180, 260), ms=110), after=1.4)
+        f("set-back-%s" % name.lower(), lambda: p.swipe((2, 400), (150, 408), ms=200))
+        a.rest()
+    a.end()
+    a = App(p, "kite-app-centre", 1500)
+    f("store-fling", lambda: p.swipe((180, 600), (180, 260), ms=110), after=1.6)
+    a.end()
+    a = App(p, "kite-tasks", 1500)
+    s.picture(os.path.join(p.out, "tasks.png"))
+    f("tasks-fling", lambda: p.swipe((180, 600), (180, 260), ms=110), after=1.6)
+    a.end()
+
+
+@group
+def media(p):
+    s, f = p.s, p.film
+    p.fill("python3 /repo/tests/mobile/data/media.py folders photos recent trash document music video text notes notes_open recordings")
+    s.keyboard()
+    a = App(p, "kite-files", 900)
+    f("files-tab", lambda: a.tap("Browse"), after=1.0)
+    a.rest()
+    spot = a.at("Photos")
+    f("files-open", lambda: s.tap(*spot), after=1.8)
+    f("files-fling", lambda: p.swipe((180, 600), (180, 300), ms=110), after=1.4)
+    f("files-back", lambda: p.swipe((2, 400), (150, 408), ms=200))
+    a.end()
+    a = App(p, "kite-preview", 1800)
+    f("photos-fling", lambda: p.swipe((180, 600), (180, 300), ms=110), after=1.4)
+    a.rest()
+    spot = a.at("IMG_")
+    f("photo-open", lambda: s.tap(*spot), after=1.4)
+    f("photo-next", lambda: p.swipe((300, 380), (70, 384), ms=150), after=1.2)
+    f("photo-half", lambda: p.swipe((300, 380), (160, 380), (300, 380), ms=500), after=1.0)
+    f("photo-bars", lambda: s.tap(180, 380), after=.8)
+
+    def twice():
+        s.tap(180, 380)
+        time.sleep(.09)
+        s.tap(180, 380)
+    f("photo-zoom", twice, after=1.2)
+    f("photo-pan", lambda: p.swipe((180, 380), (90, 460), ms=200), after=1.0)
+    f("photo-zoom-out", twice, after=1.2)
+
+    def pinch():
+        for i in range(24):
+            d = 40 + i * 5
+            s.touch(180 - d, 380, 0)
+            s.touch(180 + d, 380, 1)
+            time.sleep(1 / 60)
+        s.lift(0)
+        s.lift(1)
+    f("photo-pinch", pinch, after=1.0)
+    f("photo-back", lambda: p.swipe((2, 400), (150, 408), ms=200), after=1.0)
+    a.end()
+    a = App(p, "kite-music", 2500)
+    f("music-tab", lambda: a.tap("Songs"), after=1.0)
+    f("music-fling", lambda: p.swipe((180, 560), (180, 260), ms=110), after=1.4)
+    a.end()
+    a = App(p, 'kite-music "$HOME/Music/The Lantern Choir"', 2500)
+    spot = a.at("Open the player")
+    f("music-player", lambda: s.tap(*spot), after=1.2)
+    f("music-player-close", lambda: p.swipe((180, 200), (180, 600), ms=180), after=1.0)
+    a.end()
+    a = App(p, 'kite-video "$HOME/Videos/Kite festival 2026.ogv"', 2500)
+    f("video-playing", lambda: None, after=1.0)
+    f("video-bars", lambda: s.tap(180, 380), after=1.0)
+    f("video-home", lambda: p.swipe((180, 736), (186, 420), ms=170), after=1.0)
+    a.end()
+    a = App(p, "kite-notes", 1500)
+    f("notes-draw", lambda: p.swipe((80, 300), (280, 360), (90, 420), (270, 480), ms=700), after=.6)
+    a.end()
+
+
+@group
+def tools(p):
+    s, f = p.s, p.film
+    p.fill("python3 /repo/tests/mobile/data/media.py folders text", "sh /repo/tests/mobile/data/phone-clock.sh")
+    s.keyboard()
+    a = App(p, "kite-calc", 900)
+    f("calc-keys", lambda: [(s.tap(70 + 73 * (i % 3), 470), time.sleep(.09)) for i in range(5)], after=.5)
+    a.end()
+    a = App(p, "/usr/lib/kite/apps/kite-clock", 900)
+    for name in ("Stopwatch", "Timer", "World clock"):
+        try:
+            f("clock-" + name.split()[0].lower(), lambda: a.tap(name), after=.8)
+        except RuntimeError as e:
+            print("     %s" % str(e)[:300], flush=True)
+    a.end()
+    a = App(p, 'kite-text "$HOME/Documents/trip.md"', 900)
+    f("text-type", lambda: s.tap(180, 300), after=1.4)
+    f("text-fling", lambda: p.swipe((180, 380), (180, 160), ms=110), after=1.2)
+    a.end()
+    a = App(p, "kite-terminal -e sh /repo/tests/mobile/data/terminal.sh", 1000)
+    f("terminal-type", lambda: s.tap(180, 300), after=1.4)
+    a.end()
+
+
+@group
+def talk(p):
+    s, f = p.s, p.film
+    p.fill("python3 /repo/kiteos/src/tests/calls/scene.py")
+    s.keyboard()
+    a = App(p, "kite-messages", 900)
+    spot = a.at("Rina")
+    f("thread-open", lambda: s.tap(*spot), after=1.2)
+    f("thread-fling", lambda: p.swipe((180, 260), (180, 600), ms=110), after=1.2)
+    f("thread-type", lambda: s.tap(150, 690), after=1.2)
+    f("thread-keys", lambda: [(s.tap(x, 588), time.sleep(.1)) for x in (30, 70, 110)], after=.5)
+    f("thread-send", lambda: a.tap("Send"), after=1.4)
+    f("thread-keyboard-away", lambda: p.swipe((2, 200), (130, 204), ms=180))
+    f("thread-back", lambda: p.swipe((2, 300), (150, 304), ms=200))
+    a.end()
+    a = App(p, "kite-calls", 900)
+    f("phone-tab", lambda: a.tap("Contacts"), after=1.0)
+    f("phone-fling", lambda: p.swipe((180, 560), (180, 260), ms=110), after=1.4)
+    a.rest()
+    f("phone-tab-back", lambda: a.tap("Recents"), after=.8)
+    f("phone-keypad", lambda: a.tap("Keypad"), after=1.0)
+    f("phone-digits", lambda: [(s.tap(180, 420 + 64 * i), time.sleep(.12)) for i in range(3)], after=.6)
+    a.end()
+
+
+@group
+def ring(p):
+    """A call and an alarm over what one is at."""
+    s, f = p.s, p.film
+    p.fill("python3 /repo/kiteos/src/tests/calls/scene.py")
+    a = App(p, "kite-mobile-gallery long")
+    s.start(["/usr/lib/kite/mobile/kite-call-screen"])
+    time.sleep(2)
+    f("call-comes", lambda: p.fill("python3 /repo/kiteos/src/tests/calls/scene.py incoming"), after=1.6)
+    s.picture(os.path.join(p.out, "call.png"))
+    f("call-answer", lambda: s.tap(270, 640), after=1.4)
+    s.picture(os.path.join(p.out, "call-2.png"))
+    a.end()
+
+
+@group
+def cards(p):
+    """What comes over everything: volume, a notification, the power menu, questions."""
+    s, f = p.s, p.film
+    p.shell()
+    f("volume", lambda: p.action("volume-up"), after=1.0)
+    time.sleep(3)
+    f("note", lambda: p.note("WhatsApp", "Rina", "Are we still on for lunch?"), after=1.2)
+    f("note-away", lambda: p.swipe((180, 90), (180, 10), ms=120), after=1.0)
+    f("power", lambda: p.action("power-menu"), after=1.0)
+    f("power-back", lambda: p.swipe((2, 400), (130, 404), ms=200))
+    f("password", lambda: p.action("demo-password"), after=1.8)
+    f("password-digits", lambda: [(s.tap(180, 560), time.sleep(.12)) for _ in range(3)], after=.5)
+    f("password-back", lambda: p.swipe((2, 200), (130, 204), ms=200), after=1.0)
+    f("password-gone", lambda: p.swipe((2, 200), (130, 204), ms=200), after=1.0)
+
+    def held():
+        s.touch(180, 330)
+        time.sleep(.8)
+        s.lift()
+    f("edit", held)
+    f("edit-done", lambda: p.action("home"), after=1.0)
+    p.swipe((80, 6), (84, 420), ms=200)
+    time.sleep(.9)
+    s.picture(os.path.join(p.out, "shade.png"))
+    f("reply", lambda: s.tap(72, 552), after=1.6)
+    s.picture(os.path.join(p.out, "reply.png"))
+    f("reply-back", lambda: p.swipe((2, 200), (130, 204), ms=200), after=1.0)
+
+
+@group
+def turn(p):
+    """The phone on its side and back; light and dark."""
+    s, f = p.s, p.film
+    p.shell()
+
+    def turned(how):
+        s.call("kite-rotate/prepare") if how != "plain" else None
+        subprocess.run(["wlr-randr", "--output", "HEADLESS-1", "--transform", "90" if how == "90" else "normal"], env=s.env, check=True)
+    p.open(*tile(CALC))
+    f("turn-app", lambda: turned("90"), after=1.6)
+    f("turn-app-back", lambda: turned("normal"), after=1.6)
+    p.home()
+    f("turn-home", lambda: turned("90"), after=1.6)
+    f("turn-home-back", lambda: turned("normal"), after=1.6)
+
+
+def script(p):
+    """What is in OUT/script.py, with `p` for the phone: to look closer at one thing."""
+    with open(os.path.join(os.path.dirname(p.out), "script.py"), encoding="utf-8") as f:
+        exec(compile(f.read(), "script.py", "exec"), {"p": p, "s": p.s, "f": p.film, "time": time, "smoothly": smoothly, "tile": tile, "film": film})
+
+
+def main():
+    out = os.path.abspath(sys.argv[1])
+    os.makedirs(out, exist_ok=True)
+    words = sys.argv[2:]
+    groups = [w for w in words if w in GROUPS] or list(GROUPS)
+    if "script" in words:
+        groups, GROUPS["script"] = ["script"], script
+    look = [w for w in words if w not in GROUPS]
+    bad = []
+    for name in groups:
+        where = os.path.join(out, name if not look else "%s-%s" % (name, "-".join(look)))
+        os.makedirs(where, exist_ok=True)
+        print("== %s %s" % (name, " ".join(look)), flush=True)
+        phone = Phone(where, look)
+        try:
+            GROUPS[name](phone)
+        except Exception as e:
+            bad.append("%s: %s: %s" % (name, type(e).__name__, e))
+            print("FAIL", bad[-1], flush=True)
+            try:
+                phone.s.picture(os.path.join(where, "failed.png"))
+            except Exception:
+                pass
+        text = phone.s.log_text()
+        with open(os.path.join(where, "log.txt"), "w", encoding="utf-8") as f:
+            f.write(text)
+        for line in text.splitlines():
+            if "Traceback" in line or "CRITICAL" in line:
+                print("     log: %s" % line[:200], flush=True)
+        bad += ["%s: %s" % (k, "; ".join(v["beyond"])) for k, v in phone.studio.films.items() if v.get("beyond")]
+        phone.s.close()
+    print("\n".join("FAIL " + v for v in bad) or "within the limits")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

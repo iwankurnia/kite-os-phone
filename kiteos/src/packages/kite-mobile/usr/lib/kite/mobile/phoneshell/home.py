@@ -44,7 +44,12 @@ class Pages(Gtk.Container):
         self.pictures = {}
         self.moving = False
         self._stop = None
-        self.drag = Gtk.GestureDrag.new(self)
+        # A widget without a window of its own hears only of the fingers that land on its cells: between them and over
+        # them, on the wallpaper, is this box (audit of 26 December 2026: a swipe there did nothing).
+        self.ground = Gtk.EventBox()
+        self.ground.set_visible_window(False)
+        self.ground.add(self)
+        self.drag = Gtk.GestureDrag.new(self.ground)
         self.drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         self.drag.connect("drag-begin", self._begin)
         self.drag.connect("drag-update", self._update)
@@ -286,7 +291,7 @@ class Home(Surface):
         self.fixed = Gtk.Overlay()
         base.pack_start(self.fixed, True, True, 0)
         self.pages = Pages(self)
-        self.fixed.add(self.pages)
+        self.fixed.add(self.pages.ground)
         self.head = Head(self)
         self.head.set_halign(Gtk.Align.START)
         self.head.set_valign(Gtk.Align.START)
