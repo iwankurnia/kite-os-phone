@@ -386,6 +386,18 @@ def odd_names():
     os.makedirs(os.path.join(os.fsencode(folder), b"caf\xe9"), exist_ok=True)
 
 
+def edits():
+    """A photo that was turned and drawn on when Preview was ended."""
+    path = os.path.join(HOME, "Pictures", "Kite festival.jpg")
+    st = os.stat(path)
+    shape = {"kind": "ellipse", "points": [[300, 300], [700, 640]], "colour": "#e5484d", "width": 12, "text": "", "size": 0}
+    folder = os.path.join(STATE, "kite", "phone")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "preview.json"), "w", encoding="utf-8") as f:
+        json.dump({"path": path, "stamp": [st.st_mtime_ns, st.st_size], "kind": "image",
+                   "state": [[["rotate", 90], ["shape", shape]], [0.0, 0.0, 0.0, 0.0, 0.0, "original"]]}, f)
+
+
 def leds():
     """A flash, as the kernel shows one (KITE_LEDS)."""
     at("leds/white:flash/max_brightness", text="7\n")

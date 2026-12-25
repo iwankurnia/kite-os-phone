@@ -11,8 +11,9 @@ Player class; here are its screens and the fingers:
 Each has a button or a key as well. The picture lies under the window
 (under.py), so subtitles and controls over it cost nothing while they stand still.
 
-Left while it plays, the film goes on as sound, with the shade's card as the
-remote; the picture is not decoded meanwhile. "When you leave" in More changes that.
+Left while it plays, the film stops and goes on when one comes back. "Go on when
+you leave" in More lets the sound play on, with the shade's card as the remote; the
+picture is not decoded meanwhile.
 """
 import os
 
@@ -582,7 +583,7 @@ def window(Base, videodata):                    # noqa: N803 - a class
                 self._stop_tick()
                 self._light_back()
                 self.goes_on = self.want_play   # a film that was only stopped because one left it
-                if self.want_play and not self.store.get("background", True):
+                if self.want_play and not self.store.get("background", False):
                     self.pause()
                 elif self.want_play and self.has_sound():
                     self._release()
@@ -658,7 +659,7 @@ def window(Base, videodata):                    # noqa: N803 - a class
         def more(self):
             sheet = km.Sheet(self, called(self.path or "Video"))
             sheet.add(km.Card(km.SwitchRow("Go on when you leave", "The sound plays on; the shade has the buttons",
-                                           active=bool(self.store.get("background", True)),
+                                           active=bool(self.store.get("background", False)),
                                            on_change=lambda on: (self.store.set("background", on), self.store.save()))),
                       km.Card(km.Row("Share", icon="send-to-symbolic", chevron=False,
                                      on_activate=lambda: (sheet.close(), share.files(self, [self.path])))))

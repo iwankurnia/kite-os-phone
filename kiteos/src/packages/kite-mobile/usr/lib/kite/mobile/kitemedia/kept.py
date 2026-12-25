@@ -34,6 +34,17 @@ def unsaved(yes):
         pass
 
 
+def as_it_was(value, name=None):
+    """What JSON made of a state of kite-preview's undo, again as that has it:
+    tuples, and a list only for a shape's points."""
+    if isinstance(value, list):
+        out = [as_it_was(v) for v in value]
+        return out if name == "points" else tuple(out)
+    if isinstance(value, dict):
+        return {k: as_it_was(v, k) for k, v in value.items()}
+    return value
+
+
 class Kept(dict):
     def __init__(self, name, start):
         super().__init__(start)

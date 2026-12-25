@@ -1077,16 +1077,33 @@ class DetailsPage(km.Page):
             self.more.show_all()
         kiteui.run_async(lambda: mediainfo.read(paths[0], self.items[0].kind), found)
 
+    refused = False
+
     def protect(self, on):
+        if self.refused:                        # the switch goes back to what is true
+            return
         failed = attrs.change_modes(self.items[0].path, lambda mode, _dir: attrs.set_read_only(mode, on))
+        try:                                    # (a card says yes and keeps nothing)
+            failed = failed or attrs.read_only(os.stat(self.items[0].path).st_mode) != on
+        except OSError:
+            failed = True
         if failed:
+            self._back(self.guard, not on)
             km.message(self.files, "This cannot be changed here", "The storage it is on does not keep such marks, or the "
                                                                  "file belongs to somebody else.")
 
+    def _back(self, row, state):
+        self.refused = True
+        row.switch.set_active(state)
+        self.refused = False
+
     def set_hidden(self, on):
+        if self.refused:
+            return
         try:
             attrs.set_hidden(self.items[0].path, on)
         except OSError as e:
+            self._back(self.hide, not on)
             km.message(self.files, "Could not hide it", engine._message(e))
         self.files.changed(os.path.dirname(self.items[0].path))
 

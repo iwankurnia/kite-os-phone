@@ -21,13 +21,14 @@ import kitemobile as km  # noqa: E402
 import kiteui  # noqa: E402
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
+from kiteapps import textio  # noqa: E402
 from kitefiles import names, sidebar, trash  # noqa: E402
 from kitemobile import curves, metrics  # noqa: E402
 
 from . import called, photo, share, space, under  # noqa: E402
 from .files import data  # noqa: E402
 from .form import Form, Nothing, focus_soon, light  # noqa: E402
-from .kept import unsaved  # noqa: E402
+from .kept import Kept, as_it_was, unsaved  # noqa: E402
 from .longlist import PHOTOS, Look, LongList  # noqa: E402
 from .parts import FootPage, Note, OverTop, ToolBar, fit_words, on_night, symbol_surface  # noqa: E402
 from .pictures import Pictures  # noqa: E402
@@ -69,13 +70,13 @@ class PhotosPage(FootPage):
         def done(found):
             if self.scroller.refreshing:
                 self.refreshed()
-            self.longs.set_sections(data.by_month(found))
+            self.longs.set_sections(found)
             if found:
                 self.set_state("ready")
             else:
                 self.set_state("empty", "No photos yet", "What Camera takes and what you copy into Pictures shows up here.",
                                "camera-photo-symbolic", ("Open a file", self.viewer.open_dialog))
-        kiteui.run_async(lambda: data.pictures_below(folder), done)
+        kiteui.run_async(lambda: data.by_month(data.pictures_below(folder)), done)
 
     def describe(self, item):
         from kitefiles import thumbs
@@ -624,7 +625,11 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
             self.stack = self                   # `stack.set_visible_child_name(...)`
             self._build_colours()
             self.photos = PhotosPage(self)
-            self.connect("notify::is-active", lambda *_: None)
+            # edits are on the disk a second after they were made, and offered again when the app was ended before
+            # they were saved (no memory left, an empty battery)
+            self.kept = Kept("preview", {"path": None, "stamp": None, "kind": None, "state": None})
+            self.seen_stamp, self.edited, self.offered = None, False, False
+            self.connect("notify::is-active", lambda *_: self.is_active() or not self.kept.timer or self.kept.now())
 
         def _apply_narrow(self):
             return False
@@ -647,9 +652,89 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
         def _first(self):
             if not self.phone.stack.pages:
                 self.phone.push(self.photos)
+                if self._waiting():
+                    self._offer()
             return False
 
+        # -- edits that outlive the app
+        def _waiting(self):
+            """Edits of the last time, for a file that is still as it was then?"""
+            path = self.kept["path"]
+            if path is None or self.edited or self.offered:
+                return False
+            if self.kept["state"] is None or textio.stamp(path) != self.kept["stamp"]:
+                self._forget_edits()
+                return False
+            return True
+
+        def _forget_edits(self):
+            self.edited = False
+            for key in ("path", "stamp", "kind", "state"):
+                self.kept[key] = None
+            self.kept.now()
+
+        def _keep_edits(self):
+            if self.dirty():
+                if self.kind == "pdf" and (len(self.sources) != 1 or self.sources[0]["password"]):
+                    return                      # words from a locked PDF do not go to the disk in the open
+                self.edited = True
+                state = (self.img_hist if self.kind == "image" else self.pdf_hist).state
+                for key, value in (("path", self.path), ("stamp", self.seen_stamp), ("kind", self.kind), ("state", state)):
+                    self.kept[key] = value
+            elif self.edited:                   # saved, thrown away or all undone
+                self._forget_edits()
+            elif self.kept["path"] is not None and self.kept["path"] == self.path and self._there() and self._waiting():
+                self.offered = True
+                GLib.idle_add(lambda: self._offer() and False)
+
+        def _there(self):
+            return self.base is not None if self.kind == "image" else self.kind == "pdf" and bool(self.sources)
+
+        def _offer(self):
+            self.offered = True
+            path, state, kind = self.kept["path"], as_it_was(self.kept["state"]), self.kept["kind"]
+
+            def go_on():
+                if self.path == path and self._there():
+                    self._put_back(state)
+                    return
+                self.put_back = (path, state)
+                self.open_images([path], path) if kind == "image" else self.open_pdf(path)
+            km.ActionSheet(self, "“%s” was not saved" % called(path), [
+                ("document-edit-symbolic", "Go on with the changes", go_on),
+                ("edit-delete-symbolic", "Throw them away", self._forget_edits, "danger")],
+                text="Preview was ended before the changes were saved.").open()
+
+        def _put_back(self, state):
+            try:
+                if self.kind == "image":
+                    self.ensure_full(lambda: (self.img_hist.push(state), self.refresh_image(refit=True), self.edit(True)))
+                else:
+                    self.pdf_hist.push(state)
+                    self.after_pages_changed()
+                    self.update_ui()
+            except (IndexError, KeyError, TypeError, ValueError) as e:      # of another KiteOS: the file is as it was
+                print("kite-preview: %s" % e, flush=True)
+                self._forget_edits()
+
+        put_back = None
+
+        def save(self):
+            """Two apps on one file: what the other one wrote is not written over without a word."""
+            if self.dirty() and self.seen_stamp is not None and textio.stamp(self.path) not in (None, self.seen_stamp) and \
+                    not km.confirm(self, "“%s” has changed" % called(self.path), "Another app wrote it since it was opened "
+                                   "here. Saving puts this one in its place.", ok="Save anyway", danger=True):
+                return False
+            before = self.path
+            if not super().save():
+                return False
+            if self.path == before:
+                self.seen_stamp = textio.stamp(self.path)
+            return True
+
         def set_visible_child_name(self, name):
+            if name in ("image", "pdf"):
+                self.seen_stamp = textio.stamp(self.path)
             if name == "image":
                 self._enter_photo()
                 self.trouble.set_visible(False)
@@ -1004,6 +1089,11 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
         # ------------------------------------------- what the laptop's asks --
         def update_ui(self):
             unsaved(self.dirty())
+            if self.put_back and self.put_back[0] == self.path and self._there():
+                (_path, state), self.put_back = self.put_back, None
+                GLib.idle_add(lambda: self._put_back(state) and False)
+                return
+            self._keep_edits()
             if self.photo_page is not None and self.kind == "image" and self.path:
                 self.name_words.set_text("Edit" if self.editing else names.without_extension(called(self.path)))
                 facts = ["%d of %d" % (self.index + 1, len(self.files))] if len(self.files) > 1 else []
@@ -1081,9 +1171,14 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
                 card.add_row(row("edit-copy-symbolic", "Save as a copy", "The file stays as it was", "copy"))
             sheet.add(card, km.Card(row("edit-delete-symbolic", "Throw them away", None, "discard", True)))
             sheet.run()
-            if answer["what"] == "copy":
-                return "discard" if self.save_copy() else "cancel"
-            return answer["what"]
+            what = answer["what"]
+            if what == "copy":
+                what = "discard" if self.save_copy() else "cancel"
+            if what == "discard":               # they are not offered again
+                hist = self.img_hist if self.kind == "image" else self.pdf_hist
+                hist.reset(hist.state)
+                self._forget_edits()
+            return what
 
         def save_copy(self):
             """The picture with its edits beside the file it came from."""

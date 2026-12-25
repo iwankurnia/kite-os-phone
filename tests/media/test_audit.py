@@ -254,3 +254,19 @@ def test_damaged_files_say_nothing(tmp_path):
     for n in range(0, len(whole), 7):
         place.found(put(tmp_path / "cut.jpg", whole[:n]))
         place.found(put(tmp_path / "bad.jpg", whole[:n] + b"\xff" * 8 + whole[n + 8:]))
+
+
+# ------------------------------------------------- edits of a photo --
+def test_edits_come_back_as_they_were(tmp_path):
+    from kiteapps import preview as pv
+    from kitemedia.kept import Kept, as_it_was
+    shape = {"kind": "pen", "points": [(1.5, 2.0), (3.0, 4.0)], "colour": "#ff0000", "width": 3}
+    state = ((("rotate", 90), ("crop", 1, 2, 30, 40), ("shape", shape)), pv.ADJUST_NONE)
+    kept = Kept("preview", {"path": None, "state": None})
+    kept["path"], kept["state"] = "/x.jpg", state
+    kept.now()
+    again = Kept("preview", {"path": None, "state": None})
+    assert as_it_was(again["state"]) == state
+    hist = pv.History(((), pv.ADJUST_NONE))
+    hist.push(as_it_was(again["state"]))
+    assert hist.dirty and pv.split_steps(hist.state[0])[1] == [shape]

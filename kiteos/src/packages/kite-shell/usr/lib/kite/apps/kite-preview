@@ -2606,6 +2606,8 @@ def make_app():
             token, path = self.token, self.path
 
             def work():
+                if thumbs.too_large(path):
+                    raise GLib.Error("The picture is too large to be edited: it does not fit in the memory")
                 pb = GdkPixbuf.Pixbuf.new_from_file(path)
                 return pb.apply_embedded_orientation() or pb
 
