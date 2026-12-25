@@ -374,7 +374,7 @@ def media(p):
     a = App(p, 'kite-music "$HOME/Music/The Lantern Choir"', 2500)
     spot = a.at("Open the player")
     f("music-player", lambda: s.tap(*spot), after=1.2)
-    f("music-player-close", lambda: p.swipe((180, 200), (180, 600), ms=180), after=1.0)
+    f("music-player-back", lambda: p.swipe((2, 400), (130, 404), ms=200), after=1.0)
     a.end()
     a = App(p, 'kite-video "$HOME/Videos/Kite festival 2026.ogv"', 2500)
     f("video-playing", lambda: None, after=1.0)
