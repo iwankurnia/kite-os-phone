@@ -124,8 +124,9 @@ def main():
         reel = Reel(run.s, run.s.dir)
         for i in range(many):
             once(run, reel, "home-%d" % (i + 1), out)
-        run.s.tap(57, 180)                      # the first app on Home
-        time.sleep(3)
+        run.s.tap(48, 540)                      # the first app on Home
+        time.sleep(4)
+        run.check("an app is in front", run.state().get("base") == "app", str(run.state().get("base")))
         for i in range(many):
             once(run, reel, "app-%d" % (i + 1), out)
         log = run.s.log_text()
