@@ -102,9 +102,11 @@ children() { # of PID; this busybox has no pgrep
 
 end() { # PID...: processes of ours and all that they have started
 	for one in "$@"; do
-		# asked before it goes: its children are nobody's afterwards
+		# held still while it is asked: it may be about to start another
+		kill -STOP "$one" 2>/dev/null
+		# shellcheck disable=SC2046	# one word each
 		set -- $(children "$one")
-		kill "$one" 2>/dev/null
+		kill -KILL "$one" 2>/dev/null
 		[ $# = 0 ] || end "$@"
 	done
 }
