@@ -4,13 +4,17 @@ tests/mobile/screens in a headless Wayfire of its own, photographs it in each
 variant, looks for what is wrong and writes OUT/index-1.html, OUT/report-1.txt and
 one strip of pictures for each screen. run.sh starts it.
 
-    inside.py OUT [NAME ...]        only the screens whose names contain one of NAME
+    inside.py OUT [NAME ...]        only the screens whose names contain one of NAME, or of that group
+
+Screens with a "group =" line are left out of a run without names: they have a
+job of their own (.github/workflows/media.yml).
 """
 import concurrent.futures
 import html
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -50,7 +54,7 @@ def read_screens(names):
         if not file.endswith(".screen"):
             continue
         screen = {"name": file[:-7], "steps": [], "allow": [], "variants": ["light", "dark", "text160"], "size": None,
-                  "env": {}, "draft": ""}
+                  "env": {}, "draft": "", "group": ""}
         with open(os.path.join(HERE, "screens", file), encoding="utf-8") as f:
             for number, line in enumerate(f, 1):
                 line = line.strip()
@@ -66,13 +70,13 @@ def read_screens(names):
                     screen["env"][name] = told
                 elif key == "variants":
                     screen["variants"] = value.split()
-                elif key in ("run", "settle", "size", "setup", "draft"):
+                elif key in ("run", "settle", "size", "setup", "draft", "group"):
                     screen[key] = value
                 else:
                     sys.exit("%s:%d: unknown word %r" % (file, number, key))
         if "run" not in screen:
             sys.exit("%s: no run =" % file)
-        if not names or any(n in screen["name"] for n in names):
+        if any(n in screen["name"] or n == screen["group"] for n in names) or not names and not screen["group"]:
             screens.append(screen)
     return screens
 
@@ -350,7 +354,7 @@ class App:
         App.count += 1
         self.session = session
         self.path = os.path.join(session.dir, "probe-%d" % App.count)
-        words = command.split()
+        words = shlex.split(command.replace("$HOME", session.home))
         program = shutil.which(words[0])
         if program is None:
             raise RuntimeError("no program %s" % words[0])
@@ -401,7 +405,9 @@ class App:
         return tree
 
     def find(self, words):
-        """The middle of the control named WORDS (its name or its words)."""
+        """The middle of the control named WORDS: its whole name or words, else
+        the first whose name begins with them, else one that has them in it;
+        in the window on top."""
         best = None
         for window in self.tree()["windows"]:
             for w in window["widgets"]:
@@ -410,9 +416,11 @@ class App:
                     x, y, width, height = w["shown"]
                     if width > 0 and height > 0:
                         spot = (window["at"][0] + x + width / 2, window["at"][1] + y + height / 2)
-                        exact = words in (w.get("name"), w.get("text"))
-                        if best is None or (exact and not best[1]) or window["active"]:
-                            best = (spot, exact)
+                        name = (w.get("name") or "").lower()
+                        near = 2 if words in (w.get("name"), w.get("text")) else 1 if name.startswith(words.lower()) else 0
+                        rank = (window["active"], near, bool(w.get("target")))      # a field, and not its name over it
+                        if best is None or rank > best[1]:
+                            best = (spot, rank)
         if best is None:
             raise RuntimeError("nothing on the screen is called %r; there is: %s" % (words, ", ".join(
                 sorted({w.get("name") or w.get("text") or "" for v in self.tree()["windows"] for w in v["widgets"]
@@ -462,7 +470,7 @@ def shoot(screen, out):
     session = None
     try:
         session = Session(*size)
-        keys = None
+        keys, stuck = None, False
         for variant in screen["variants"]:
             theme, text, keyboard, wallpaper = VARIANTS[variant]
             entry = result["variants"][variant] = {"findings": [], "notes": []}
@@ -502,6 +510,7 @@ def shoot(screen, out):
                                                                 if variant == screen["variants"][0] else None)
             except Exception as e:                  # the next variant may still tell something
                 entry["error"] = "%s: %s" % (type(e).__name__, e)
+                stuck = isinstance(e, TimeoutError)
                 try:
                     session.picture(path)
                 except Exception:
@@ -512,9 +521,11 @@ def shoot(screen, out):
                 if keys is not None:
                     keys.kill()
                     keys = None
+            if stuck:                               # 25 s for each variant would not tell more
+                break
         text = session.log_text()
         result["log"] = [line for line in text.splitlines()
-                         if re.search(r"Traceback|Error|CRITICAL|Gtk-WARNING|kitemobile:|^\s+File|^\w*Exception", line)][:30]
+                         if re.search(r"Traceback|Error|CRITICAL|Gtk-WARNING|kitemobile:|^\s+File|^\w*Exception|^kite-\w+: |^kitemedia: ", line)][:30]
     except Exception as e:
         result["error"] = "%s: %s" % (type(e).__name__, e)
         if session is not None:
@@ -581,7 +592,12 @@ def main():
     looks = {(VARIANTS[v][0], VARIANTS[v][3]) for screen in screens for v in screen["variants"]}
     with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
         list(pool.map(make_look, sorted(looks)))
-        results = list(pool.map(lambda s: shoot(s, out), screens))
+        results = []
+        for result in pool.map(lambda s: shoot(s, out), screens):
+            results.append(result)
+            print("%-28s %5.1f s  %s" % (result["name"], result["seconds"], "; ".join(
+                [result["error"]] if "error" in result else sorted({v["error"][:200] for v in result["variants"].values()
+                                                                    if "error" in v}))), flush=True)
     return 1 if report(results, out) else 0
 
 

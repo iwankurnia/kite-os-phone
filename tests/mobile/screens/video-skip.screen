@@ -1,0 +1,7 @@
+run = /repo/tests/mobile/data/with.py KITE_VIDEO_BARS_MS=60000 kite-video "$HOME/Videos/Kite festival 2026.ogv"
+setup = python3 /repo/tests/mobile/data/media.py folders video
+settle = 2000
+variants = light
+step = drag 60 370 300 372
+step = wait 500
+group = media

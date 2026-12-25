@@ -80,6 +80,7 @@ def programs():
 # These show a screenshot at its own size, or have made a surface where the scale is not 1.
 ALLOWED = {
     "packages/kite-shell/usr/lib/kite/apps/kite-screenshot-app",       # its own widget, which fits the picture
+    "packages/kite-mobile/usr/lib/kite/mobile/kitemedia/screenshot.py",     # the same on a phone
     "packages/kite-storage/usr/bin/kite-app-centre",                   # app_image: at scale 1 only
 }
 

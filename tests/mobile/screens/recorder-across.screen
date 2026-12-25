@@ -1,0 +1,8 @@
+run = kite-recorder
+setup = python3 /repo/tests/mobile/data/media.py folders recordings
+settle = 600
+variants = light
+size = 740x360
+step = tap Kite workshop
+step = wait 800
+group = tools

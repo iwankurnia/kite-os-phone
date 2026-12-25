@@ -1,0 +1,7 @@
+run = kite-calc (1250+340)×12
+size = 740x360
+settle = 300
+variants = light dark
+group = tools
+# lying down, the six rows of keys share 360: 48 high, and 111 wide
+allow = needs 64

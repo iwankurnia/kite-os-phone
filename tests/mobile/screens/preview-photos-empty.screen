@@ -1,0 +1,5 @@
+run = kite-preview
+setup = python3 /repo/tests/mobile/data/media.py folders
+settle = 500
+variants = light dark
+group = media

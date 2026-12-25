@@ -1,0 +1,5 @@
+run = kite-calls
+setup = python3 /repo/kiteos/src/tests/calls/scene.py
+variants = light dark
+step = tap +65 912 34567, 
+step = wait 400

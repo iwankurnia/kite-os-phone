@@ -1,0 +1,5 @@
+run = /usr/lib/kite/apps/kite-clock --tab world
+setup = sh /repo/tests/mobile/data/phone-clock.sh
+variants = light dark text160 keyboard
+step = tap Add a city
+step = type ba

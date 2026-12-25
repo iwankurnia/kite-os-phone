@@ -1,0 +1,9 @@
+run = kite-files
+setup = python3 /repo/tests/mobile/data/media.py folders; mkdir -p "$HOME/Documents/Old"; chmod 000 "$HOME/Documents/Old"
+settle = 400
+step = tap Browse
+step = tap Documents
+step = wait 300
+step = tap Old
+step = wait 300
+group = files

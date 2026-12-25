@@ -51,6 +51,7 @@ MIN_STEP_UNITS = 15                     # 0.15 mm between kept samples
 TAP_MS, TAP_SLOP = 300, 12
 UNDO_LIMIT = 200
 HANDLE = 14                             # px: the resize handle of a selection
+KEEP_MS = 1000                          # typed text goes on the page this long after the last letter
 SETTLE_MS = 200                         # after the last move or zoom step, the page is drawn sharp again
 
 
@@ -62,6 +63,11 @@ class Canvas(Gtk.Overlay):
     """callbacks: on_changed(page_id) after a page's items changed;
     on_page(page_id) when the page in view changes; on_state() when undo,
     redo or the selection change; on_menu(event, page_id) for a right click."""
+
+    # what a phone has otherwise (kitemedia/notes.py there)
+    top_room = foot_room = TOP      # px above the first page and below the last
+    cache_pages, cache_pixels = CACHE_PAGES, CACHE_PIXELS
+    grab = HANDLE + 6               # how near a selection's handle a press takes hold of it
 
     def __init__(self, prefs, on_changed=None, on_page=None, on_state=None, on_menu=None, on_pen=None):
         super().__init__()
@@ -190,7 +196,12 @@ class Canvas(Gtk.Overlay):
         """The page width filling the view (never above 150 %), on a narrow
         window down to ZOOM_MIN."""
         widest = max((self.nb.size_mm(p)[0] for p in self.nb.page_ids), default=210)
-        return min(1.5, max(ZOOM_MIN, (width - 2 * min(SIDE, width * 0.03)) / (widest * PPMM)))
+        return min(1.5, max(ZOOM_MIN, (width - 2 * self.side_room(width)) / (widest * PPMM)))
+
+    @staticmethod
+    def side_room(width):
+        """What stays free at either side of a page that fills the view."""
+        return min(SIDE, width * 0.03)
 
     def _allocated(self):
         pending = getattr(self, "_fit_pending", None)
@@ -213,7 +224,7 @@ class Canvas(Gtk.Overlay):
         if keep and self.layout and self.nb:
             anchor = self._view_anchor()
         self.layout = []
-        y = TOP
+        y = self.top_room
         widest = 0
         if self.nb:
             for pid in self.nb.page_ids:
@@ -223,8 +234,8 @@ class Canvas(Gtk.Overlay):
                 y += h + GAP
                 widest = max(widest, w)
         vw = self.area.get_allocated_width()
-        self.doc_w = widest + 2 * (min(SIDE, vw * 0.03) if vw > 50 else SIDE)
-        self.doc_h = y - GAP + TOP if self.layout else 0
+        self.doc_w = widest + 2 * (self.side_room(vw) if vw > 50 else SIDE)
+        self.doc_h = y - GAP + self.foot_room if self.layout else 0
         if anchor:
             self._restore_anchor(anchor)
         self._clamp()
@@ -362,7 +373,7 @@ class Canvas(Gtk.Overlay):
     def show_page(self, page_id):
         for pid, y, w, h in self.layout:
             if pid == page_id:
-                self.sy = y - TOP + 8
+                self.sy = y - self.top_room + 8
                 self._clamp()
                 self._sync_adjustments()
                 self._after_scroll()
@@ -403,8 +414,8 @@ class Canvas(Gtk.Overlay):
         version = (self.versions.get(pid, 0), frozenset(self._skip_ids(pid)))
         cached = self.cache.get(pid)
         factor = self.area.get_scale_factor()
-        fits = w * h * factor * factor <= CACHE_PIXELS
-        want = scale if fits else scale * math.sqrt(CACHE_PIXELS / (w * h * factor * factor))
+        fits = w * h * factor * factor <= self.cache_pixels
+        want = scale if fits else scale * math.sqrt(self.cache_pixels / (w * h * factor * factor))
         if cached and cached[1] == version and (abs(cached[0] - want) < 1e-6 or moving):
             return cached[2], cached[0], False
         if cached and cached[1] == version:
@@ -421,7 +432,7 @@ class Canvas(Gtk.Overlay):
         scr = cairo.Context(surface)
         render.draw_page(scr, self.nb, pid, want, skip=self._skip_ids(pid))
         self.cache[pid] = (want, version, surface)
-        while len(self.cache) > CACHE_PAGES:
+        while len(self.cache) > self.cache_pages:
             far = max(self.cache, key=lambda p: abs(self._page_index(p) - self._page_index(self.current)))
             if far == pid:
                 break
@@ -1112,7 +1123,7 @@ class Canvas(Gtk.Overlay):
             return layer[1]
         factor = self.area.get_scale_factor()
         _x, _y, w, h = rect
-        if w * h * factor * factor > CACHE_PIXELS:
+        if w * h * factor * factor > self.cache_pixels:
             a["layer"] = None
             return None
         size = (int(math.ceil(w * factor)), int(math.ceil(h * factor)), factor)
@@ -1331,7 +1342,7 @@ class Canvas(Gtk.Overlay):
         k = self.scale / model.UNIT
         px, py, _w, _h = self.page_rect(pid)
         x0, y0, x1, y1 = px + box[0] * k - 4, py + box[1] * k - 4, px + box[2] * k + 4, py + box[3] * k + 4
-        if math.hypot(vx - x1, vy - y1) <= HANDLE + 6:
+        if math.hypot(vx - x1, vy - y1) <= self.grab:
             return "scale"
         if x0 <= vx <= x1 and y0 <= vy <= y1:
             return "move"
@@ -1442,7 +1453,8 @@ class Canvas(Gtk.Overlay):
 
     def start_text(self, pid, item, new):
         self.finish_text()
-        self.editing = {"page": pid, "item": dict(item), "new": new}
+        self.editing = {"page": pid, "item": dict(item), "new": new, "keep": 0,
+                        "was": next((i for i in self.nb.page(pid)["items"] if i["id"] == item["id"]), None)}
         view = Gtk.TextView()
         view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
         view.get_style_context().add_class("kite-notes-editor")
@@ -1509,6 +1521,45 @@ class Canvas(Gtk.Overlay):
     def _editor_grew(self):
         if self.editor:
             self._place_editor()
+        if self.editing:
+            if self.editing["keep"]:
+                GLib.source_remove(self.editing["keep"])
+            self.editing["keep"] = GLib.timeout_add(KEEP_MS, self._keep_due)
+
+    def _keep_due(self):
+        self.editing["keep"] = 0
+        self.keep_text()
+        return False
+
+    def keep_text(self):
+        """What is typed so far goes on the page, and with it to the disk: a
+        power cut in the middle of a long text costs its last words, not all
+        of it. The box stays open, and undo knows one step (finish_text)."""
+        if not self.editing or self.editing["page"] not in self.nb.page_ids:
+            return
+        if self.editing["keep"]:
+            GLib.source_remove(self.editing["keep"])
+            self.editing["keep"] = 0
+        pid, words = self.editing["page"], self._typed()
+        items = self.nb.page(pid)["items"]
+        item = dict(self.editing["item"], text=words)
+        item.pop("h", None)
+        old = next((i for i in items if i["id"] == item["id"]), None)
+        if (old or {}).get("text", "") == words:
+            return
+        rest = [i for i in items if i["id"] != item["id"]]
+        if not words:
+            after = rest
+        elif old is None:
+            after = rest + [item]
+        else:
+            after = [item if i["id"] == item["id"] else i for i in items]
+        self.nb.page(pid)["items"] = after
+        self.on_changed(pid)
+
+    def _typed(self):
+        buf = self.editor.get_buffer()
+        return buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False).rstrip()
 
     def _editor_key(self, _view, event):
         if event.keyval == Gdk.KEY_Escape:
@@ -1524,17 +1575,25 @@ class Canvas(Gtk.Overlay):
         """Put what was typed on the page (an emptied box goes away)."""
         if not self.editing:
             return
-        editing, view = self.editing, self.editor
+        editing, view, words = self.editing, self.editor, self._typed()
+        if editing["keep"]:
+            GLib.source_remove(editing["keep"])
         self.editing, self.editor = None, None
-        buf = view.get_buffer()
-        words = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False).rstrip()
         self.remove(view)
         view.destroy()
         pid = editing["page"]
         if pid not in self.nb.page_ids:
             return
-        page = self.nb.page(pid)
-        before = list(page["items"])
+        kept = list(self.nb.page(pid)["items"])
+        # undo goes back to before the first letter: only this box is put back, not
+        # what a merge brought onto the page meanwhile
+        was, name = editing["was"], editing["item"]["id"]
+        if was is None:
+            before = [i for i in kept if i["id"] != name]
+        elif any(i["id"] == name for i in kept):
+            before = [was if i["id"] == name else i for i in kept]
+        else:
+            before = kept + [was]
         item = dict(editing["item"], text=words, t=model.now_ms())
         item.pop("h", None)
         old = next((i for i in before if i["id"] == item["id"]), None)
@@ -1544,14 +1603,21 @@ class Canvas(Gtk.Overlay):
             after = before + [item]
         else:
             if old.get("text") == words and all(old.get(k) == item.get(k) for k in ("size", "bold", "colour")):
-                self.page_changed(pid)
+                self._as_before(pid, kept, before)
                 return
             after = [item if i["id"] == item["id"] else i for i in before]
         if after == before:
-            self.page_changed(pid)
+            self._as_before(pid, kept, before)
             return
         self._apply(pid, before, after)
         self.area.grab_focus()
+
+    def _as_before(self, pid, kept, before):
+        """Nothing came of the typing; what keep_text() put there meanwhile goes."""
+        if kept != before:
+            self.nb.page(pid)["items"] = before
+            self.on_changed(pid)
+        self.page_changed(pid)
 
     # ------------------------------------------------------------- keys and wheel --
     def _scroll(self, _area, event):

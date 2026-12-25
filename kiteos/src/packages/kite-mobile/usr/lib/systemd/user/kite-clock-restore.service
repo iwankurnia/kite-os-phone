@@ -1,0 +1,12 @@
+# After a start of the phone: snoozes and timers that were running are set again
+[Unit]
+Description=KiteOS Clock: timers from before the restart
+After=basic.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/kite/apps/kite-clock --restore
+Slice=session.slice
+
+[Install]
+WantedBy=default.target

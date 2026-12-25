@@ -1,0 +1,33 @@
+name: Calls and texts
+# The phone's own functions (docs/MOBILE-CALLS.md): the parts, then the real
+# service against a modem, sensors and a desktop made of software
+# (kiteos/src/tests/calls). No test dials: the stand-in refuses real numbers.
+on:
+  push:
+    paths: ['kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitecalls/**', 'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kiteclock/**',
+            'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kite-*', 'kiteos/src/packages/kite-mobile/usr/lib/systemd/**',
+            'kiteos/src/packages/kite-shell/usr/lib/kite/apps/**clock*', 'kiteos/src/tests/calls/**', '.github/workflows/calls.yml']
+  workflow_dispatch:
+concurrency:
+  group: calls-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read}
+jobs:
+  service:
+    runs-on: ubuntu-24.04
+    container: {image: 'debian:trixie'}
+    timeout-minutes: 20
+    steps:
+      - name: Tools
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git ca-certificates python3 python3-gi python3-pytest python3-pyflakes dbus-daemon \
+            procps gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gir1.2-gdkpixbuf-2.0 libasound2t64 \
+            libasound2-data tzdata systemd shellcheck
+      - uses: actions/checkout@v4
+      - name: Code
+        run: |
+          cd kiteos/src
+          python3 -m pyflakes packages/kite-mobile/usr/lib/kite/mobile/kitecalls packages/kite-mobile/usr/lib/kite/mobile/kiteclock tests/calls || true
+      - name: Tests
+        run: cd kiteos/src && python3 -B -m pytest -q --durations=8 -p no:cacheprovider tests/calls

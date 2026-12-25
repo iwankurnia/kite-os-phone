@@ -1,0 +1,12 @@
+run = /repo/tests/mobile/data/with.py KITE_CAMERA_TEST=1 kite-camera
+setup = python3 /repo/tests/mobile/data/media.py folders
+settle = 1500
+variants = light
+step = tap Timer: off
+step = tap Take a photo
+step = wait 300
+group = media
+# as wide as its two words, in the middle over the shutter, as drawn
+allow = Segmented 'Photo or video'
+# on the test picture's green stripe; it has a shadow for bright places
+allow = .km-t-number

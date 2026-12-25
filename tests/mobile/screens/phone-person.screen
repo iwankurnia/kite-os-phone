@@ -1,0 +1,4 @@
+run = kite-calls
+setup = python3 /repo/kiteos/src/tests/calls/scene.py
+step = tap Rina, Mobile
+step = wait 400

@@ -1,0 +1,4 @@
+run = kite-files --properties "$HOME/Pictures/Kite festival.jpg"
+setup = python3 /repo/tests/mobile/data/media.py folders photos
+settle = 600
+group = files

@@ -1,0 +1,11 @@
+run = /repo/tests/mobile/data/with.py KITE_CAMERA_TEST=2,tone kite-camera
+setup = python3 /repo/tests/mobile/data/media.py folders
+settle = 1500
+variants = light dark
+step = tap Video
+step = wait 1200
+step = tap Start recording
+step = wait 2500
+group = media
+# as wide as its two words, in the middle over the shutter, as drawn
+allow = Segmented 'Photo or video'
