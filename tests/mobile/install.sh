@@ -2,6 +2,7 @@
 # What App Centre does as root when something goes wrong, with a real dpkg and apt: a power cut in the
 # middle of an installation and its repair, a full disk, a file that is exchanged after the question.
 # As root in a Debian that may be thrown away: tests/mobile/install.sh --in-container starts one.
+# shellcheck disable=SC2317      # called through check
 set -uo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 if [ "${1:-}" = --in-container ]; then
