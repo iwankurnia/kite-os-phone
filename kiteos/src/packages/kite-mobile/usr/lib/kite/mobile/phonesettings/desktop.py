@@ -54,6 +54,7 @@ class Row(km.Row):
 
     def __init__(self, title, subtitle=None, icon=None, control=None, on_activate=None, icon_size=km.ICON, **how):
         self.kite_control = control                 # it lives as long as the row, also when it is not in it
+        self.follows = []                           # (widget, handler): what of the control the row follows
         buttons, scale, labels, spinners, only_words = [], None, [], [], False
         if control is not None and on_activate is None:
             parts = _parts(control)
@@ -98,10 +99,23 @@ class Row(km.Row):
             super().__init__(title, subtitle, icon, control, on_activate, icon_size, **how)
 
         self.subtitle.set_lines(8)
+        self.connect("destroy", Row._follow_no_more)
         if self.value is not None:
             self.about, self.whole = subtitle, self.value.get_text()
             self.value.connect("notify::label", self._place_value)
             self._place_value()
+
+    follows = ()
+
+    def _follow(self, widget, signal, sync):
+        self.follows.append((widget, widget.connect(signal, sync)))
+
+    def _follow_no_more(self):
+        """The control may be used again in another row, or be nobody's: it lets go of this one."""
+        for widget, handler in self.follows:
+            if widget.handler_is_connected(handler):
+                widget.disconnect(handler)
+        self.follows = ()
 
     def _place_value(self, *_):
         """A short value stands at the end; a long one ("English (United Kingdom)") under the
@@ -121,7 +135,7 @@ class Row(km.Row):
         def sync(*_):
             self.set_value(phone_words(", ".join(w.get_text() for w in labels if w.get_text())))
         for label in labels:
-            label.connect("notify::label", sync)
+            self._follow(label, "notify::label", sync)
         sync()
 
     def _follow_buttons(self, buttons, labels):
@@ -133,13 +147,13 @@ class Row(km.Row):
             usable = any(b.get_sensitive() for b in buttons)
             self.set_sensitive(usable)
         for button in buttons:
-            button.connect("notify::sensitive", sync)
-            button.connect("notify::label", sync)
+            self._follow(button, "notify::sensitive", sync)
+            self._follow(button, "notify::label", sync)
             child = button.get_child()
             for label in ([child] if isinstance(child, Gtk.Label) else []):
-                label.connect("notify::label", sync)
+                self._follow(label, "notify::label", sync)
         for label in labels:
-            label.connect("notify::label", sync)
+            self._follow(label, "notify::label", sync)
         sync()
 
     def _press(self, buttons):
@@ -158,7 +172,7 @@ class Row(km.Row):
         words = self.title.get_parent()
         words.remove(self.title)
         value = km.Label(labels[0].get_text(), "km-row-value", xalign=1.0, use="value")
-        labels[0].connect("notify::label", lambda *_: value.set_text(labels[0].get_text()))
+        self._follow(labels[0], "notify::label", lambda *_: value.set_text(labels[0].get_text()))
         line = _Shared(self.title, value)
         words.pack_start(line, False, False, 0)
         words.reorder_child(line, 0)

@@ -25,8 +25,9 @@ from kitefiles import archive, attrs, engine, names, sidebar, thumbs, trash, und
 from kitemobile import metrics  # noqa: E402
 from kitemobile.widgets import Column  # noqa: E402
 
-from .. import launch, look, plural, share, space  # noqa: E402
+from .. import called, launch, look, plural, share, space  # noqa: E402
 from ..longlist import PHOTOS, ROWS, TILES, Look, LongList  # noqa: E402
+from ..form import snack_over_foot  # noqa: E402
 from ..parts import FootPage, Note, Tile, ToolBar, grid, icon_surface  # noqa: E402
 from ..pictures import Later, Pictures  # noqa: E402
 from . import data, drives, journal, jobs  # noqa: E402
@@ -97,6 +98,7 @@ class FilesWindow(km.PhoneWindow):
         self.listeners = [(self.jobs.listeners, self.feet), (shared_.drives.listeners, self.drives_changed)]
         for where, callback in self.listeners:
             where.append(callback)
+        snack_over_foot(self.kite_phone)
         self.connect("delete-event", self._closing)
         self.connect("destroy", self._gone)
 
@@ -259,7 +261,7 @@ class FilesWindow(km.PhoneWindow):
             _back, failed = result or ([], [])
             if failed:
                 km.message(self, "Some things could not be put back",
-                           "\n".join("%s: %s" % (os.path.basename(p), words) for p, words in failed[:6]))
+                           "\n".join("%s: %s" % (called(p), words) for p, words in failed[:6]))
             else:
                 self.snack("Undone")
             self.changed()
@@ -340,7 +342,7 @@ class FilesWindow(km.PhoneWindow):
 
         def done(made, _error):
             if made:
-                self.snack("Made “%s”" % os.path.basename(made))
+                self.snack("Made “%s”" % called(made))
             self.changed(folder)
         self.jobs.start("Packing %s" % jobs.items(paths), "package-x-generic-symbolic", "make the archive",
                         lambda job: archive.compress(paths, os.path.join(folder, name), "zip", job.cancel), done=done)
@@ -350,7 +352,7 @@ class FilesWindow(km.PhoneWindow):
 
         def done(made, _error):
             if made:
-                self.snack("Unpacked “%s”" % os.path.basename(made))
+                self.snack("Unpacked “%s”" % called(made))
             self.changed(folder)
         self.jobs.start("Unpacking %s" % jobs.items([path]), "package-x-generic-symbolic", "extract",
                         lambda job: archive.extract(path, folder, None, job.cancel), done=done)
@@ -604,7 +606,7 @@ class ListPage(FootPage):
         paths = [i.path for i in chosen]
         km.ActionSheet(self.files, "%d chosen" % len(chosen), [
             ("package-x-generic-symbolic", "Make an archive", lambda: self.files.compress(paths)),
-            ("document-properties-symbolic", "Details", lambda: self.files.pushed(DetailsPage(self.files, chosen)))]).open()
+            ("dialog-information-symbolic", "Details", lambda: self.files.pushed(DetailsPage(self.files, chosen)))]).open()
 
     # -- the menu of one thing
     def menu(self, item, several=True):
@@ -625,7 +627,7 @@ class ListPage(FootPage):
                    ("folder-move-symbolic", "Move", lambda: files.carry("move", [item.path])),
                    ("edit-rename-symbolic", "Rename", lambda: files.rename(item)),
                    ("package-x-generic-symbolic", "Make an archive", lambda: files.compress([item.path])), None,
-                   ("document-properties-symbolic", "Details", lambda: files.pushed(DetailsPage(files, [item]))),
+                   ("dialog-information-symbolic", "Details", lambda: files.pushed(DetailsPage(files, [item]))),
                    ("edit-delete-symbolic", "Move to the trash", lambda: files.to_trash([item.path]))]
         km.ActionSheet(files, item.name, actions).open()
 
@@ -746,7 +748,7 @@ class FolderPage(ListPage):
             card.add_row(row("edit-paste-symbolic", "Paste %s" % jobs.items(paths),
                              lambda: self.files.transfer("move" if op == "cut" else "copy", paths, self.folder), can))
         card.add_row(row("object-select-symbolic", "Choose files", lambda: self.choose(True), bool(self.longs.sections)))
-        card.add_row(row("document-properties-symbolic", "Details",
+        card.add_row(row("dialog-information-symbolic", "Details",
                          lambda: self.files.pushed(DetailsPage(self.files, [data.item_of(self.folder)]))))
         card.add_row(row("utilities-terminal-symbolic", "Open in Terminal", lambda: launch.terminal_in(self.folder, self.files)))
         sheet.add(card, km.Section("Sort by"))
@@ -1070,21 +1072,40 @@ class DetailsPage(km.Page):
                 return
             column = Column(margin=0)
             for title, rows in sections:
+                if any(label == "Dimensions" for label, _text in rows):         # it says both of these
+                    rows = [r for r in rows if r[0] not in ("Width", "Height")]
                 column.put(km.Section(title), km.Card(*(km.Row(label, value=str(text)) for label, text in rows[:12])))
             self.more.pack_start(column, False, False, 0)
             self.more.show_all()
         kiteui.run_async(lambda: mediainfo.read(paths[0], self.items[0].kind), found)
 
+    refused = False
+
     def protect(self, on):
+        if self.refused:                        # the switch goes back to what is true
+            return
         failed = attrs.change_modes(self.items[0].path, lambda mode, _dir: attrs.set_read_only(mode, on))
+        try:                                    # (a card says yes and keeps nothing)
+            failed = failed or attrs.read_only(os.stat(self.items[0].path).st_mode) != on
+        except OSError:
+            failed = True
         if failed:
+            self._back(self.guard, not on)
             km.message(self.files, "This cannot be changed here", "The storage it is on does not keep such marks, or the "
                                                                  "file belongs to somebody else.")
 
+    def _back(self, row, state):
+        self.refused = True
+        row.switch.set_active(state)
+        self.refused = False
+
     def set_hidden(self, on):
+        if self.refused:
+            return
         try:
             attrs.set_hidden(self.items[0].path, on)
         except OSError as e:
+            self._back(self.hide, not on)
             km.message(self.files, "Could not hide it", engine._message(e))
         self.files.changed(os.path.dirname(self.items[0].path))
 
@@ -1184,11 +1205,11 @@ class HomePage(FootPage):
         verb = "Moving" if entry.op == "move" else "Copying"
         text = "The phone or Files was switched off meanwhile. Everything that was not finished is still where it was."
         if not there:
-            text = "“%s” is not there now. Put the card or stick back in to go on." % (os.path.basename(entry.dest) or entry.dest)
+            text = "“%s” is not there now. Put the card or stick back in to go on." % called(entry.dest)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.HEAD_GAP)
         kiteui.add_class(box, "kite-card", "km-panel")
         box.pack_start(km.Label("%s %s to %s was not finished" % (
-            verb, jobs.items(entry.sources), os.path.basename(entry.dest.rstrip("/")) or "/"), lines=4),
+            verb, jobs.items(entry.sources), called(entry.dest)), lines=4),
             False, False, 0)
         box.pack_start(km.Label(text, use="second", lines=6), False, False, 0)
         line = Gtk.Box(spacing=space.CARD_GAP, homogeneous=True)

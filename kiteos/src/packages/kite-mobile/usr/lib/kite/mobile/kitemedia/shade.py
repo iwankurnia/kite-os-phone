@@ -42,6 +42,9 @@ class Line:
         if self.asked:                          # the number of the first one is not known yet
             self.again = (title, text, value, actions, quiet, file)
             return
+        from kitefiles import names
+        title, text = names.shown(title), GLib.markup_escape_text("\n".join(names.shown(t) for t in text.split("\n")))
+        # (escaped: the shade understands markup, and a file may be called "<a href=...>")
         self.actions = {key: callback for key, _words, callback in actions}
         words = ["default", "Open"] if self.on_open else []
         for key, name, _callback in actions:

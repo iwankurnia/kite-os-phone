@@ -345,6 +345,7 @@ class Picture(Gtk.DrawingArea):
         self.under = None
         self.turn = "identity"
         self.shown = False
+        self.given = False                      # the sink has been told to draw here
         self.set_hexpand(True)
         self.set_vexpand(True)
         self.wayland = wayland()
@@ -374,7 +375,8 @@ class Picture(Gtk.DrawingArea):
 
     # -- the surface
     def _mapped(self, *_):
-        self._attach()
+        if self._attach() and self.given:       # it went and came back with its page: a new surface
+            self._give()
 
     def _attach(self):
         window = self.get_toplevel().get_window() if self.get_mapped() else None
@@ -402,11 +404,15 @@ class Picture(Gtk.DrawingArea):
             self.get_toplevel().check_resize()
             if self.get_allocated_height() < 2:
                 return False
+        self.given = True
+        self._give()
+        return True
+
+    def _give(self):
         self.wayland.context(self.sink)
         self.sink.set_window_handle(self.under.surface)
         self.place()
         self._turned()
-        return True
 
     def place(self):
         """The picture's room, in the window's units."""

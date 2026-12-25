@@ -8,13 +8,13 @@ Paused at midday for a move to another app, then started again with new agents, 
 | Branch, last commit | Hand-over | State and next step |
 |---|---|---|
 | merged | `review4.md` | 0507, 0508, uniLoader's patch, the start-up image and `s2mu004-typec.c` read by the main session on 25 December. The charging screen's run in QEMU comes with main's next Image run |
-| merged | `media.md` | next: independent audit |
-| merged | `calls.md` | next: independent audit; hold, second call and PUK in `kite-modemd` |
-| `wip/mobile-background` c673e408 | `background.md` | the joint test with the gestures is unfinished: read Background apps 51729541204 and Motion 51729541168 |
+| merged | `media.md`, `audit-media.md` | independent audit merged (6 high, about 20 medium, all fixed) |
+| merged | `calls.md` | independent audit runs on `wip/audit-calls`, with hold, second call and PUK in `kite-modemd` |
+| merged | `background.md` | second audit done and read by the main session; on the phone start with a link from Messages while Brave is paused |
 | `wip/mobile-browser` 89aa452d | `browser.md` | works in CI. **The owner decides whether Brave leaves the image** (the branch takes it out): numbers and what would be lost are in the note. Read Browser 51730077262 and Image 51730087753; then an independent audit |
 | `wip/mobile-shell` 2738a261 | `shell.md` | the last day's work has not run in CI. Wanted: Image 51730367128 green, which goes through first start, sign-in, home, shades, Task view and lock by touch. Merge last |
 | `wip/mobile-kit` fd12b433 | `kit.md` | **do not merge yet** (main has the finished kit). Slow scrolling (17.7 ms a frame, 3.3 earlier) and the stall after an app opens are **not explained**: start with the numbers of run 51730128764. Terminal's keys are written, untried |
-| `wip/audit-system` 7cfe3d06 | `audit-system.md` | **do not merge yet**. Round 1 done and fixed; one high finding open: pages of Settings, App Centre and Firewall stay in memory after they are left, probably the kit (`tests/mobile/tools/leak.py`). Then round 2 |
+| `wip/audit-system` | `audit-system.md` | first round and the leak merged; round two goes on |
 
 Five red `kite-update` checks in "KiteOS tests" on any branch: merge main (61a463d8).
 

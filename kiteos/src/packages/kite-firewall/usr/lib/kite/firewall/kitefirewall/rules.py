@@ -46,7 +46,7 @@ HOTSPOT_IFACE = "kiteap0"
 # the Miracast display connects to the Wi-Fi Display control port.
 P2P_IFACES = "p2p-*"
 WFD_RTSP_PORT = 7236
-_IFNAME = re.compile(r"^[A-Za-z0-9._@:+-]{1,15}$")
+_IFNAME = re.compile(r"[A-Za-z0-9._@:+-]{1,15}")
 
 ICMP_ALWAYS = "destination-unreachable, time-exceeded, parameter-problem"
 ICMPV6_ALWAYS = ("destination-unreachable, packet-too-big, time-exceeded, parameter-problem, "
@@ -55,7 +55,18 @@ ICMPV6_ALWAYS = ("destination-unreachable, packet-too-big, time-exceeded, parame
 
 
 def valid_ifname(name):
-    return bool(_IFNAME.match(str(name)))
+    return bool(_IFNAME.fullmatch(str(name)))
+
+
+def tunnels(interfaces):
+    """The VPN devices whose traffic leaves over the modem: all of them while mobile data is the only way
+    out. An app kept off mobile data would else go through the tunnel, and the tunnel over the modem."""
+    kinds = {i.get("kind") for i in interfaces if i.get("profile") != "shared"}
+    if "mobile" not in kinds or kinds & {"wifi", "ethernet", "bluetooth"}:
+        return []
+    ways = {i.get("device") for i in interfaces if i.get("kind") == "mobile"}
+    return sorted({i["device"] for i in interfaces if i.get("kind") == "vpn" and i.get("device")
+                   and valid_ifname(i["device"]) and i["device"] not in ways})
 
 
 def _ports(item):
@@ -80,7 +91,7 @@ def build(conf, interfaces):
     """The nft script for CONF and INTERFACES ([{"device", "profile"}],
     profile one of private, public, shared)."""
     if not conf["enabled"]:
-        own = mobile.lines(conf)                # who may use mobile data has nothing to do with who may come in
+        own = mobile.lines(conf, tunnels(interfaces))    # who may use mobile data has nothing to do with who may come in
         return disable_script() + ("table inet %s {\n%s\n}\n" % (TABLE, "\n".join(own)) if own else "")
     private, shared = [], [HOTSPOT_IFACE]
     for iface in interfaces:
@@ -127,6 +138,6 @@ def build(conf, interfaces):
     out.append("\tchain everywhere {")
     out += _allowed(conf, "all")
     out.append("\t}")
-    out += mobile.lines(conf)
+    out += mobile.lines(conf, tunnels(interfaces))
     out.append("}")
     return "\n".join(out) + "\n"

@@ -35,6 +35,7 @@ class Ledger:
         self.pending = {}       # app -> joules estimated since the battery last fell
         self.saved_pending = {}
         self.last = None
+        self.dark_clock = None
         self.full = FULL_JOULES
 
     # ---------------------------------------------------------- booking --
@@ -60,6 +61,8 @@ class Ledger:
         self._share(wall, before, level)
         for hour in [h for h in self.hours if h < wall // HOUR - KEEP_HOURS]:
             del self.hours[hour]
+        while len(self.hours) > 4 * KEEP_HOURS:         # from days when the clock was wrong
+            del self.hours[max(self.hours, key=lambda h: abs(h - wall // HOUR))]
 
     def _hour(self, hour):
         return self.hours.setdefault(int(hour), {"totals": dict.fromkeys(TOTALS, 0.0), "apps": {}})
@@ -127,7 +130,8 @@ class Ledger:
         self.pending, self.saved_pending = {}, {}
 
     # ------------------------------------------------- with the screen off --
-    def screen_off(self, wall, level):
+    def screen_off(self, wall, level, clock=None):
+        self.dark_clock = clock
         self.dark.append({"from": round(wall), "to": None, "level": level, "end": None, "parts": []})
         self.dark = self.dark[-KEEP_NIGHTS:]
 
@@ -138,16 +142,24 @@ class Ledger:
             self.dark[-1]["parts"].append([round(start), round(end), why, app])
             del self.dark[-1]["parts"][:-500]
 
-    def screen_on(self, wall, level):
+    def screen_on(self, wall, level, clock=None):
+        """CLOCK counts sleep too and cannot be set: what the other says besides
+        is somebody setting it, not a night of fifty years."""
         if self.dark and self.dark[-1]["to"] is None:
-            self.dark[-1].update({"to": round(wall), "end": level})
+            last = self.dark[-1]
+            last.update({"to": round(wall), "end": level})
+            if clock is not None and self.dark_clock is not None:
+                late = round(wall - last["from"] - (clock - self.dark_clock))
+                if abs(late) > 60:
+                    last["from"] += late
+                    last["parts"] = [p for p in last["parts"] if last["from"] <= p[0] <= p[1] <= last["to"]]
 
     # ---------------------------------------------------------- answers --
     def report(self, wall, hours=24):
         first = wall // HOUR - max(1, min(hours, KEEP_HOURS)) + 1
         totals, apps = dict.fromkeys(TOTALS, 0.0), {}
         for hour, data in self.hours.items():
-            if hour < first:
+            if not first <= hour <= wall // HOUR:
                 continue
             for name in TOTALS:
                 totals[name] += data["totals"].get(name, 0.0)
@@ -155,7 +167,7 @@ class Ledger:
                 sums = apps.setdefault(app, [0.0] * 6)
                 for i, value in enumerate(row):
                     sums[i] += value
-        return {"totals": totals, "apps": apps, "levels": [p for p in self.levels if p[0] >= first * HOUR],
+        return {"totals": totals, "apps": apps, "levels": [p for p in self.levels if first * HOUR <= p[0] <= wall],
                 "saved": sum(row[SAVED] for row in apps.values())}
 
     def last_night(self, wall):

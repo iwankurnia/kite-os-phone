@@ -2,8 +2,10 @@
 whether an app fits, a laptop's words on a phone, who may use mobile data, the parts of a phone."""
 import importlib
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 import pytest
@@ -63,6 +65,11 @@ def test_pins():
     assert modem.check_pin("1234") == "" and modem.check_pin("123") and modem.check_pin("12a4")
     assert modem.check_pin("12345678", "PUK") == "" and modem.check_pin("1234567", "PUK")
     assert modem.check_apn({"apn": "internet.example"}) == "" and modem.check_apn({"apn": "a b"})
+
+
+def test_digits_that_are_none_to_a_sim_card():
+    """Each wrong PIN costs one of three tries: what cannot be one is not sent."""
+    assert modem.check_pin("12\u00b34") and modem.check_pin("\u0661\u0662\u0663\u0664")
 
 
 def test_access_points_of_an_operator(tmp_path):
@@ -127,6 +134,11 @@ def test_parts_of_a_phone(tmp_path, monkeypatch):
     (tmp_path / "sys/net/wlan0").mkdir(parents=True)
     assert states() == ["works", "none"]
     assert parts.read(str(tmp_path / "nothing")) == []
+    # a part whose silence the device package explains is no fault that a restart would mend
+    conf.write_text('card = "In the tray"\n[[part]]\nname = "Cameras"\nworks = ["/sys/none*"]\nsilent = "Not finished"\n')
+    assert [(p["state"], p["words"]) for p in parts.read(str(conf))] == [("none", "Not finished")]
+    monkeypatch.setattr(parts, "CONF", str(conf))
+    assert parts.about("card", "x") == "In the tray" and parts.about("force", "x") == "x"
 
 
 # ----------------------------------------------------- mobile data, by app --
@@ -170,6 +182,137 @@ def test_a_new_scope_is_heard(tmp_path):
     os.close(ear.fd)
 
 
+def test_a_name_with_a_line_end_is_none():
+    """In Python "$" also matches before a last line end: such a name would go into the rules."""
+    from kitefirewall import config, mobile, rules
+    assert config.valid_app("org.example.Drive") and not config.valid_app("org.example.Drive\n")
+    assert config.valid_uuid("1" * 8) and not config.valid_uuid("1" * 8 + "\n")
+    assert rules.valid_ifname("wlan0") and not rules.valid_ifname("wlan0\n")
+    assert mobile.app_of("app-kite-x-1.scope\n") is None
+
+
+def test_two_changes_at_once_both_count():
+    from kitefirewall import config
+    folder = tempfile.mkdtemp()                 # not pytest's: it lets nobody but root in
+    env = dict(os.environ, KITE_FIREWALL_TEST="1", KITE_FIREWALL_CONF=folder + "/firewall.json",
+               KITE_FIREWALL_RUN=folder + "/run", KITE_NFT="/bin/true", KITE_NMCLI="/bin/false")
+    os.chmod(folder, 0o777)
+    root = {"user": 65534} if os.geteuid() == 0 else {}         # root's helper takes no other folder
+
+    def helper(*words):
+        return subprocess.Popen([sys.executable, os.path.join(FIREWALL, "kite-firewall-helper"), *words], env=env, **root)
+    running = [helper("mobile", "org.example.App%d" % i, "off") for i in range(12)] + [helper("apply") for _ in range(4)]
+    assert [p.wait() for p in running] == [0] * 16
+    assert len(config.load(folder + "/firewall.json")["wifi_only"]) == 12
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_a_vpn_over_the_modem_is_mobile_data_too():
+    from kitefirewall import config, rules
+    conf = config.clean({"wifi_only": ["org.example.Drive"]})
+    modem_, vpn = {"kind": "mobile", "device": "rmnet0"}, {"kind": "vpn", "device": "wg0"}
+    wifi = {"kind": "wifi", "device": "wlan0", "profile": "public"}
+    assert 'oifname "wg0"' in rules.build(conf, [modem_, vpn])
+    assert 'oifname "wg0"' in rules.build(dict(conf, enabled=False), [modem_, vpn])
+    assert 'oifname "wg0"' in rules.build(conf, [modem_, vpn, dict(wifi, profile="shared")])     # the hotspot is no way out
+    assert 'oifname "wg0"' not in rules.build(conf, [modem_, vpn, wifi]) and 'oifname "wg0"' not in rules.build(conf, [vpn])
+    assert "bad" not in rules.build(conf, [modem_, {"kind": "vpn", "device": 'bad" x'}])
+
+
+def test_the_name_of_a_network_is_not_read_as_a_connection(tmp_path, monkeypatch):
+    """An access point may be called "x", line end, and what nmcli would print for your trusted network."""
+    from kitefirewall import network
+    trusted = "11111111-1111-4111-8111-111111111111"
+    here = "22222222-2222-4222-8222-222222222222"
+    fake = tmp_path / "nmcli"
+    fake.write_text("#!/bin/sh\ncase \"$*\" in\n*TYPE*NAME*) printf '%%s:802-11-wireless:wlan0:x\\n%%s:802-11-wireless:wlan0:Home\\n' %s %s ;;\n"
+                    "*NAME*) printf '%%s:x\\n%%s:802-11-wireless:wlan0:Home\\n' %s %s ;;\n"
+                    "*--active*) echo %s:802-11-wireless:wlan0 ;;\nesac\n" % (here, trusted, here, trusted, here))
+    fake.chmod(0o755)
+    monkeypatch.setattr(network, "NMCLI", str(fake))
+    assert network.active() == [{"uuid": here, "name": "x", "kind": "wifi", "device": "wlan0"}]
+    used = network.with_profiles({"networks": {trusted: "private"}}, network.active())
+    assert [c["profile"] for c in used] == ["public"]
+
+
+def test_what_was_cleared_before_a_restart_says_nothing_after_it(tmp_path, monkeypatch):
+    from kitefirewall import config
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setattr(config, "BOOT_ID", str(tmp_path / "boot"))
+    (tmp_path / "boot").write_text("one\n")
+    config.save_prefs({"quiet": ["tcp/1/x"], "cleared": 40})
+    assert config.load_prefs() == {"quiet": ["tcp/1/x"], "cleared": 40}
+    (tmp_path / "boot").write_text("two\n")
+    assert config.load_prefs() == {"quiet": ["tcp/1/x"], "cleared": 0}
+
+
+def test_scopes_are_heard_when_nobody_is_signed_in_yet(tmp_path):
+    """kite-firewall-watch starts with the phone: user.slice may come after it."""
+    from kitefirewall import mobile
+    ear = mobile.Scopes(str(tmp_path))
+    (tmp_path / "system.slice").mkdir()
+    scope = tmp_path / "user.slice/user-1000.slice/user@1000.service/app.slice/app-kite-first-1.scope"
+    scope.mkdir(parents=True)
+    assert [os.path.basename(s) for s in ear.new()] == ["app-kite-first-1.scope"]
+    (scope.parent / "app-kite-second-2.scope").mkdir()
+    assert [os.path.basename(s) for s in ear.new()] == ["app-kite-second-2.scope"]
+    # and when the kernel had to drop events, everything there is counts as new
+    import struct
+    os.close(ear.fd)
+    ear.fd, end = os.pipe()
+    os.write(end, struct.pack("iIII", -1, mobile.IN_Q_OVERFLOW, 0, 0))
+    follow, ear._follow = ear._follow, lambda folder: None
+    assert len(ear.new()) == 2
+    os.close(ear.fd)
+    os.close(end)
+
+
+def test_only_an_app_of_its_own_can_be_kept_off_mobile_data(monkeypatch):
+    appinfo = pytest.importorskip("phonesettings.appinfo")
+
+    class Firewall:
+        offered = staticmethod(lambda: True)
+        allowed = staticmethod(lambda app: True)
+    monkeypatch.setattr(appinfo, "_firewall", lambda: Firewall)
+    assert appinfo.mobile_data("org.example.Drive") is True and appinfo.mobile_data("kite-browser") is True
+    assert appinfo.mobile_data("kite-clock") is None
+    assert appinfo.mobile_data("brave-abcdefghijklmnopabcdefghijklmnop-Default") is None
+
+
+def test_what_the_box_of_a_flatpak_is_worth():
+    appinfo = pytest.importorskip("phonesettings.appinfo")
+    read = appinfo.parse_permissions
+    assert not appinfo.leaky(read("[Context]\nsockets=wayland;pulseaudio;\nfilesystems=xdg-music;home:ro;\n"))
+    assert appinfo.leaky(read("[Context]\nshared=network;\n\n[Session Bus Policy]\norg.freedesktop.Flatpak=talk\n"))
+    assert not appinfo.leaky(read("[Session Bus Policy]\norg.freedesktop.Flatpak=none\norg.freedesktop.Notifications=talk\n"))
+    assert appinfo.leaky(read("[Context]\nfilesystems=home;\n")) and appinfo.leaky(read("[Context]\nsockets=session-bus;\n"))
+    own = read("[Context]\nsockets=pulseaudio;\nfilesystems=xdg-music:ro;xdg-download/x;/run/media;xdg-config/a;\n")
+    assert [r[0] for r in appinfo.rights(own, {})] == ["sound"]                 # the microphone is not asked for each time
+    assert appinfo.folders(own, {}) == " It may use without asking: Downloads, Music, memory cards."
+    assert appinfo.folders(own, read("[Context]\nfilesystems=!xdg-music;\n")) == " It may use without asking: Downloads, memory cards."
+    for ref in ("org.example.App", "com.a-b.C_d"):
+        assert appinfo.REF.fullmatch(ref)
+    for ref in ("../../x", "--user", "app", "org.example.App\n", "a/b.c"):
+        assert not appinfo.REF.fullmatch(ref)
+
+
+def test_encrypted_or_not(tmp_path):
+    security = os.path.join(MOBILE, "phonesettings", "pages", "security.py")
+    source = open(security, encoding="utf-8").read()
+    space = {"os": os, "util": type("util", (), {"read_text": staticmethod(
+        lambda path: open(path, encoding="utf-8").read() if os.path.exists(path) else "")})}
+    exec(source[source.index("def encrypted("):source.index("class Page(")], space)
+    mounts = tmp_path / "mounts"
+    (tmp_path / "null/dm").mkdir(parents=True)
+    (tmp_path / "null/dm/uuid").write_text("CRYPT-LUKS2-1234-root\n")
+    mounts.write_text("/dev/null / ext4 rw 0 0\n")
+    assert space["encrypted"](str(mounts), str(tmp_path)) is True
+    (tmp_path / "null/dm/uuid").write_text("LVM-1234\n")
+    assert space["encrypted"](str(mounts), str(tmp_path)) is False
+    mounts.write_text("overlay / overlay rw 0 0\n")
+    assert space["encrypted"](str(mounts), str(tmp_path)) is False
+
+
 def test_what_flatpak_lets_an_app_do(tmp_path):
     appinfo = pytest.importorskip("phonesettings.appinfo")
     own = appinfo.parse_permissions("[Context]\nshared=network;ipc;\nfilesystems=home;xdg-music;\ndevices=dri;\n")
@@ -193,7 +336,15 @@ def test_what_flatpak_lets_an_app_do(tmp_path):
     ("the laptop's infrared camera", "the phone's infrared camera"),
     ("Restart the computer if something still looks wrong.", "Restart the phone if something still looks wrong."),
     ("Or click the layout on the taskbar", "Or tap the layout on the status bar"),
-    ("Show this screen on a TV (Super+K)", "Show this screen on a TV"), ("", ""), (None, None)])
+    ("Show this screen on a TV (Super+K)", "Show this screen on a TV"), ("", ""), (None, None),
+    # names are left alone: devices, networks, songs, folders, drives
+    *((name, name) for name in ("Alex's laptop", "Laptop", "My computer", "Computer Love", "Laptop backup", "Click", "Taskbar",
+                                "Mobile Broadband Forum")),
+    ("Connected to Computer Club", "Connected to Computer Club"),
+    ("English (computer default)", "English (phone default)"), ("Whole computer", "Whole phone"),
+    ("This Wi-Fi card cannot share the Wi-Fi network it is connected to. Connect a cable, or a phone by USB, to share that "
+     "instead.", "The phone cannot share the Wi-Fi network it is on. Turn mobile data on, and it shares that instead."),
+    ("Sharing mobile broadband.", "Sharing mobile data.")])
 def test_a_laptops_words_on_a_phone(laptop, phone):
     assert importlib.import_module("phonesettings.words").phone_words(laptop) == phone
 
@@ -262,3 +413,154 @@ def test_what_a_former_app_centre_left_running_is_found_again(monkeypatch, tmp_p
     child.wait()
     store.write_json(jobs.left, {"pid": os.getpid(), "start": 1, "title": "x", "key": "x", "done": "x"})
     assert jobs.resume() is None                # that number belongs to another program by now
+
+
+def test_a_job_that_cannot_begin_ends_and_the_next_one_runs(monkeypatch, tmp_path):
+    """A full disk: "Installing" for ever would hold up everything after it."""
+    store, data, app, jobs, seen = _jobs(monkeypatch, tmp_path)
+    good, jobs.log = jobs.log, str(tmp_path / "missing" / "log")
+    one = store.Job("one", "One", "done", "failed", [[data.AS_USER, "true"]], ping=False)
+    jobs.add(one)
+    assert one.state == "failed" and jobs.now is None and app.held == 0
+    jobs.log = good
+    two = store.Job("two", "Two", "done", "failed", [[data.AS_USER, "true"]], ping=False)
+    jobs.add(two)
+    _until(lambda: jobs.now is None)
+    assert two.state == "done" and app.held == 0
+
+
+def test_a_fault_of_the_screen_does_not_stop_a_job(monkeypatch, tmp_path):
+    store, data, app, jobs, seen = _jobs(monkeypatch, tmp_path)
+
+    def broken(job):
+        raise RuntimeError("a row that is gone")
+    jobs.tell = broken
+    one = store.Job("one", "One", "done", "failed", [[data.AS_USER, "sh", "-c", "echo 10%"]], ping=False)
+    jobs.add(one)
+    _until(lambda: jobs.now is None)
+    assert one.state == "done" and app.held == 0
+
+
+def test_an_answer_that_comes_too_late_does_not_keep_the_phone_awake(monkeypatch, tmp_path):
+    store, data, app, jobs, seen = _jobs(monkeypatch, tmp_path)
+    calls = []
+
+    class Bus:
+        def call(self, _name, _path, _interface, method, args, *_rest):
+            calls.append((method, args.unpack(), _rest[-1]))
+
+        def call_finish(self, _result):
+            return type("Answer", (), {"unpack": staticmethod(lambda: (7,))})
+    bus = Bus()
+    app.get_dbus_connection = lambda: bus
+    jobs._hold(True)
+    jobs._hold(False)                           # over before kite-powerd has answered
+    calls[0][2](bus, None)
+    assert [c[:2] for c in calls] == [("StayAwake", ("kite-apps", "Installing apps")), ("Release", (7,))]
+    assert not jobs.cookie and app.held == 0
+    jobs._hold(True)
+    calls[-1][2](bus, None)
+    assert jobs.cookie == 7
+    jobs._hold(False)
+    assert calls[-1][:2] == ("Release", (7,)) and app.held == 0
+
+
+def test_why_an_installation_failed(monkeypatch, tmp_path):
+    store, *_rest = _jobs(monkeypatch, tmp_path)
+    assert "full" in store.reason("E: You don't have enough free space in /var/cache/apt/archives/.")
+    assert "full" in store.reason("dpkg: error: failed to write: No space left on device")
+    assert "something else" in store.reason("E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 1")
+    assert "Repair" in store.reason("E: dpkg was interrupted, you must manually run 'dpkg --configure -a'")
+
+
+def test_the_size_of_a_card_as_printed_on_it(monkeypatch, tmp_path):
+    store, *_rest = _jobs(monkeypatch, tmp_path)
+    assert [store.card_size(s) for s in ("59.5G", "119,1G", "29.8G", "?", "")] == ["64 GB", "128 GB", "32 GB", "?", ""]
+
+
+def _png(width, height):
+    import struct
+    import zlib
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = zlib.compress(b"\0" * ((width // 8 + 1) * min(height, 1000)))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 1, 0, 0, 0, 0)) + \
+        chunk(b"IDAT", rows) + chunk(b"IEND", b"")
+
+
+def test_a_picture_from_the_internet_never_fills_the_memory(monkeypatch, tmp_path):
+    store, *_rest = _jobs(monkeypatch, tmp_path)
+    fine = store.read_shot(_png(1600, 900), 300)
+    assert fine.get_height() == 300 and fine.get_width() == 533
+    assert store.read_shot(_png(30000, 30000), 300) is None
+    assert store.read_shot(b"no picture", 300) is None and store.read_shot(OSError("offline"), 300) is None
+
+
+def test_ending_a_task_never_ends_another_program(monkeypatch):
+    """The sheet stays open while the process ends and its number goes to somebody else."""
+    monkeypatch.setenv("KITE_MOBILE", "1")
+    phonetasks = pytest.importorskip("phonetasks")
+    import types
+    other = subprocess.Popen(["sleep", "30"])
+    said = []
+    window = types.SimpleNamespace(life=None, lives={}, snack=said.append, measure=lambda: None, data=types.SimpleNamespace(
+        read_proc=lambda pid: types.SimpleNamespace(start=2)))
+    group = {"name": "Tides", "unit": "", "pids": [other.pid], "starts": {other.pid: 1}}
+    phonetasks.TaskManager.end_task(window, group)
+    time.sleep(0.2)
+    assert other.poll() is None and said == ["Tides has ended already"]
+    group["starts"][other.pid] = 2
+    phonetasks.TaskManager.end_task(window, group)
+    assert other.wait(5) == -15
+
+
+def test_only_what_is_protected_is_called_a_part_of_kiteos(monkeypatch):
+    monkeypatch.setenv("KITE_MOBILE", "1")
+    phonetasks = pytest.importorskip("phonetasks")
+    group = {"hung": False, "unit": "", "restart": None, "icon": None, "kind": "background", "endable": True}
+    assert phonetasks.words_for(group, {}) == "In the background"               # anybody's program
+    assert phonetasks.words_for(dict(group, endable=False), {}) == "Part of KiteOS"
+
+
+STORAGE = os.path.join(SRC, "kite-storage", "usr", "sbin", "kite-storage")
+
+
+def _bash(tmp_path, script):
+    return subprocess.run(["bash", "-c", 'source "$1"; set +e; ' + script, "_", STORAGE], capture_output=True, text=True,
+                          env=dict(os.environ, KITE_SYS_BLOCK=str(tmp_path), KITE_STORAGE_CONF="/nonexistent"))
+
+
+def test_the_built_in_storage_is_never_taken_for_a_card(tmp_path):
+    for disk, kind in (("mmcblk0", "MMC"), ("mmcblk1", "SD"), ("mmcblk0boot0", "SD")):
+        (tmp_path / disk / "device").mkdir(parents=True)
+        (tmp_path / disk / "device/type").write_text(kind + "\n")
+    said = _bash(tmp_path, "for d in mmcblk0 mmcblk1 mmcblk0boot0 mmcblk0rpmb mmcblk7; do disk_is_external $d && echo $d; done")
+    assert said.stdout.split() == ["mmcblk1"], said.stderr
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="installing is root's")
+def test_a_package_that_changed_after_the_question_is_not_installed(tmp_path):
+    folder = tmp_path / "p/DEBIAN"
+    folder.mkdir(parents=True)
+    (folder / "control").write_text("Package: kite-test-nothing\nVersion: 1\nArchitecture: all\nMaintainer: x <x@example.org>\n"
+                                    "Description: nothing\n")
+    file = tmp_path / "a.deb"
+    subprocess.run(["dpkg-deb", "-b", str(tmp_path / "p"), str(file)], check=True, stdout=subprocess.DEVNULL)
+    for expected in ("0" * 64,):
+        done = subprocess.run(["bash", STORAGE, "install", "--expect-sha256", expected, "--user", "root", str(file)],
+                              capture_output=True, text=True, env=dict(os.environ, KITE_STORAGE_CONF="/nonexistent"))
+        assert done.returncode and "has changed since you were asked" in done.stderr, done.stderr
+    # a name that is a path would be written there as root
+    (folder / "control").write_text((folder / "control").read_text().replace("kite-test-nothing", "../../tmp/kite-evil"))
+    subprocess.run(["dpkg-deb", "--nocheck", "-b", str(tmp_path / "p"), str(file)], check=True, stdout=subprocess.DEVNULL)
+    done = subprocess.run(["bash", STORAGE, "install", "--user", "root", str(file)], capture_output=True, text=True,
+                          env=dict(os.environ, KITE_STORAGE_CONF="/nonexistent"))
+    assert done.returncode and "not a package file" in done.stderr and not os.path.exists("/tmp/kite-evil.deb"), done.stderr
+
+
+def test_a_battery_history_of_a_clock_that_was_set_back():
+    source = open(os.path.join(MOBILE, "phonesettings", "pages", "battery.py"), encoding="utf-8").read()
+    space = {}
+    exec(source[source.index("def in_order("):source.index("class Chart(")], space)
+    assert space["in_order"]([(100, 90), (9000, 80), (200, 70)]) == [(100, 90), (200, 70)]

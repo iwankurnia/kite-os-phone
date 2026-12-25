@@ -160,8 +160,15 @@ class Session:
         self.wait(lambda: os.path.exists(run + "/wayland-1") and os.path.exists(run + "/wayfire.sock"), 15,
                   "Wayfire did not start")
         self.env["WAYLAND_DISPLAY"] = "wayland-1"
-        self.ipc = socket.socket(socket.AF_UNIX)
-        self.ipc.connect(run + "/wayfire.sock")
+        def answers():                          # the file is there a moment before somebody listens on it
+            ipc = socket.socket(socket.AF_UNIX)
+            try:
+                ipc.connect(run + "/wayfire.sock")
+                return ipc
+            except OSError:
+                ipc.close()
+                return None
+        self.ipc = self.wait(answers, 10, "Wayfire does not listen")
         self.ipc.settimeout(15)
         self.call("stipc/move_cursor", x=0.0, y=0.0)
         self.tap(180, 200)                      # after a finger the pointer is hidden, as on the phone
@@ -435,7 +442,8 @@ class App:
 
 
 def step(session, app, line):
-    """One step of a screen: tap NAME | long NAME | see NAME | drag X0 Y0 X1 Y1 | key NAME | type TEXT | wait MS"""
+    """One step of a screen: tap NAME | long NAME | see NAME | drag X0 Y0 X1 Y1 | key NAME | type TEXT | wait MS
+    | turn (the phone on its side, or upright again; taps are only for upright)"""
     word, _, rest = line.partition(" ")
     if word in ("tap", "long", "see"):
         app.ask("bring", words=rest)
@@ -457,6 +465,12 @@ def step(session, app, line):
         app.ask("type", text=rest)
     elif word == "wait":
         time.sleep(int(rest) / 1000.0)
+    elif word == "turn":
+        session.turned = not getattr(session, "turned", False)
+        names = subprocess.run(["wlr-randr", "--json"], env=session.env, capture_output=True, text=True, timeout=10).stdout
+        subprocess.run(["wlr-randr", "--output", json.loads(names)[0]["name"], "--transform", "90" if session.turned else "normal"],
+                       env=session.env, check=True, timeout=10)
+        time.sleep(0.8)
     else:
         raise RuntimeError("unknown step %r" % line)
     app.quiet()

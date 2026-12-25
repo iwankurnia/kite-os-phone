@@ -1,1 +1,2 @@
-/* App Centre on a phone: nothing of its own yet beyond mobile.css. */
+/* App Centre on a phone: mobile.css, and a row whose tap does what its last word says. */
+.km-window .km-store-act { color: @km_accent_words; font-weight: 500; }

@@ -117,16 +117,36 @@ def left(entry):
 
 def answer(entry, ask):
     """For the engine's questions about names that are there: what this copy
-    itself brought over is not asked about. ASK(conflict) for anything else."""
+    itself brought over is not asked about. ASK(conflict) for anything else.
+
+    The same size and time are no proof that the words are there: a card
+    that lost its power may have the name and the length of a file and
+    nothing in it. So such a file is read, and copied again when it differs."""
     def ask_conflict(clash):
         if clash.kind == "folder":
             return engine.MERGE, False
-        same = clash.kind == "file" and clash.src_size == clash.dst_size and abs(clash.src_mtime - clash.dst_mtime) < 2.1
-        if same:                                # (FAT keeps times to two seconds)
+        ours = clash.kind == "file" and abs(clash.src_mtime - clash.dst_mtime) < 2.1       # (FAT: to two seconds)
+        if ours and clash.src_size == clash.dst_size:
             # a move still has to take the source away: only after another whole copy
-            return (engine.REPLACE if entry.op == "move" else engine.SKIP), False
+            return (engine.SKIP if entry.op == "copy" and same_inside(clash.src, clash.dst) else engine.REPLACE), False
+        if ours and clash.dst_size < clash.src_size and clash.dst_mtime >= 1:
+            return engine.REPLACE, False        # cut short: nobody shortens a file and keeps its time
         return ask(clash)
     return ask_conflict
+
+
+def same_inside(one, other):
+    """Do both files hold the same? False when one cannot be read."""
+    try:
+        with open(one, "rb") as a, open(other, "rb") as b:
+            while True:
+                first = a.read(engine.CHUNK)
+                if first != b.read(engine.CHUNK):
+                    return False
+                if not first:
+                    return True
+    except OSError:
+        return False
 
 
 def clean(entry):

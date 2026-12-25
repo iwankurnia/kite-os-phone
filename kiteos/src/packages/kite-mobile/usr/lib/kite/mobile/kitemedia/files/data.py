@@ -18,7 +18,7 @@ class Item:
     __slots__ = ("name", "path", "is_dir", "size", "mtime", "hidden", "_kind", "note", "trashed")
 
     def __init__(self, path, name=None, is_dir=False, size=0, mtime=0.0, hidden=False, note=None, trashed=None):
-        self.path, self.name = path, name or os.path.basename(path)
+        self.path, self.name = path, names.shown(name or os.path.basename(path))      # (as it is shown)
         self.is_dir, self.size, self.mtime, self.hidden = is_dir, size, mtime, hidden
         self.note, self.trashed = note, trashed
         self._kind = None
@@ -198,12 +198,12 @@ def where(folder, drives=()):
         if folder == path:
             return name
         if folder.startswith(path.rstrip("/") + "/"):
-            return "%s › %s" % (name, os.path.basename(folder))
+            return "%s › %s" % (name, names.shown(os.path.basename(folder)))
     if folder == HOME:
         return "Phone storage"
     if folder == "/":
         return "System files"
-    return os.path.basename(folder)
+    return names.shown(os.path.basename(folder))
 
 
 def trash_items():
@@ -213,7 +213,7 @@ def trash_items():
         found = item_of(thrown.path)
         if found is None:
             continue
-        found.name = thrown.display_name
+        found.name = names.shown(thrown.display_name)
         found.trashed = thrown
         found._kind = None
         found.note = "%s · %s" % (where(os.path.dirname(thrown.original)), day(thrown.deleted) or "some time ago")

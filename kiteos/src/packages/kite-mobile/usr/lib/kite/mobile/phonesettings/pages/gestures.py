@@ -2,11 +2,9 @@
 compositor owns the edges (docs/PHONE-UX.md); they cannot be switched off, so
 there are no switches for them here."""
 import kitemobile as km
-import kiteui
 
-from .. import desktop, host
+from .. import host
 
-util = desktop.module("util")
 WAYS = (("go-home-symbolic", "Home", "Swipe up from the bottom. Again on Home: all apps"),
         ("view-paged-symbolic", "Open apps", "Swipe up from the bottom and slow down on the way"),
         ("media-playlist-consecutive-symbolic", "The app before or after", "Swipe sideways along the bottom"),
@@ -42,4 +40,4 @@ class Page(host.PhonePage):
         settings = host.gsettings("org.gnome.desktop.interface")
         if settings is not None:
             settings.set_boolean("enable-animations", not on)
-        kiteui.run_async(lambda: util.wf_set("kite-shell", "reduce_motion", "true" if on else "false"))
+        host.store(self, "reduce_motion", "true" if on else "false")

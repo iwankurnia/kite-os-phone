@@ -69,6 +69,35 @@ kite-os read at v2026.12.16. "Seen" means in this repository's tests or pictures
 - **In kite-os today:** `kitefiles/app.py` launches with `Gio.AppInfo`, while Start uses `kiteshell.appscope`.
 - **Change:** kite-shell, small: the same call. On the phone it is needed: an app is paused by its scope.
 
+## 8. What the independent audit found in the shared code (25 December 2026)
+
+Checked in KiteOS 2026.12.16, from which our copy is; each is mended here in the file named, with a test in `tests/media/test_audit.py`.
+
+| What a laptop's owner would meet | File in kite-shell | Size |
+|---|---|---|
+| Files moved to a card or stick are deleted at the source before the card has their names: a card pulled out right after "Moved" can lose them. One `syncfs` for each 64 files, then the sources go (fewer writes than one `fsync` for each file) | `kitefiles/engine.py` | small |
+| A file that grows while it is moved (a download, a recording) loses what came after | `kitefiles/engine.py` | small |
+| "Compress" fails or packs the wrong thing for names that begin with `@` (bsdtar reads an archive of that name) or `-C` | `kitefiles/archive.py` | small |
+| An archive of a few KB fills the whole drive | `kitefiles/archive.py` | small |
+| A PNG that says it is 60,000 across takes all memory as soon as its folder is opened | `kitefiles/thumbs.py`, `kite-preview` | small |
+| A picture seen while it was still downloading never gets a thumbnail | `kitefiles/thumbs.py` | small |
+| A name that is no UTF-8 (old cards, some zips): GTK refuses it and the folder stays empty. `names.shown()` is there; the laptop's window does not use it yet | `kitefiles/names.py` | medium |
+| A song titled "²" (or a title of 5,000 figures) leaves Music without any list | `kiteapps/music.py` | one line |
+| All songs without an album's name get the first one's cover | `kite-music`, `kiteapps/music.py` | small |
+| A long first scan of the music starts again from nothing when Music is closed | `kite-music` | small |
+| A photo of Camera is written straight under its name: half a photo on a full disk; two in one second can be one | `kite-camera`, `kiteapps/common.py` | small |
+| Text Editor and Preview write over a file that is marked read-only | `kiteapps/textio.py`, `kite-preview` | small |
+| Text Editor: "Reload" of a file that is gone forgets that the text was changed | `kite-text` | one line |
+| A screen recording whose app was ended lies in a hidden folder for good | `kiteapps/screenrec.py` | small |
+| A password typed into a network address (`smb://me:secret@nas`) goes into the bookmarks file | `kitefiles/names.py` | one line |
+| A notebook from somebody else can name files outside its folder; encrypting it deletes them | `kitenotes/model.py` | small |
+
+Not mended, only seen: Text Editor's `match_style` (Find's matches in a tint of the accent, A4-16) has never worked. A
+`GtkSource.Style` made from Python reads back `background-set` False and colours nothing, so the scheme's own yellow is shown. It
+can be read in both looks; the tint would need a style in the scheme's file.
+
+Also worth it for laptops: Share could offer to leave out where a photo was taken (`kitemedia/place.py`, no GTK, no new package).
+
 ## Smaller
 
 - **A film that does not start:** when GL cannot draw the first picture, Video goes over to drawing with the processor, but

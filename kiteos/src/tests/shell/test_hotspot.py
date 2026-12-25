@@ -130,6 +130,10 @@ def test_wifi_is_never_cut_silently():
     p = H.plan(facts(phy=single, other="the wired connection"))
     assert p["ok"] and p["mode"] == "own" and "disconnects Wi-Fi from “Residence4”" in p["warn"]
     assert "the wired connection" in p["warn"] and p["source"] == "the wired connection"
+    # a modem connected beside Wi-Fi takes over once Wi-Fi is left; while Wi-Fi is shared it does not count
+    p = H.plan(facts(phy=single, spare="mobile broadband"))
+    assert p["ok"] and p["mode"] == "own" and p["source"] == "mobile broadband" and "disconnects Wi-Fi" in p["warn"]
+    assert H.plan(facts(spare="mobile broadband"))["source"] == "Wi-Fi (Residence4)"
     # the card's facts unknown (iw missing): treated as "cannot share"
     assert H.plan(facts(phy=None))["reason"].startswith("This Wi-Fi card cannot share")
     # being read right now: no reason yet (the tile does not flash one)

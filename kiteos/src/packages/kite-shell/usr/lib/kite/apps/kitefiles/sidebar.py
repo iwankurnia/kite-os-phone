@@ -51,7 +51,7 @@ PHONE_URIS = ("mtp://", "gphoto2://", "afc://")
 
 def read_bookmarks():
     try:
-        with open(BOOKMARKS, encoding="utf-8") as f:
+        with open(BOOKMARKS, encoding="utf-8", errors="replace") as f:
             return names.parse_bookmarks(f.read())
     except OSError:
         return []
