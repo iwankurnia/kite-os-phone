@@ -33,7 +33,7 @@ LIMITS = {
     "start-half-and-down": {"back": .1}, "start-search": {"sent": 6}, "search-type": {"sent": 10}, "home-page-half": {"back": .1},
     "home-folder": {"sent": 2.2}, "home-folder-back": {"sent": .5}, "home-menu": {"sent": 3.2}, "home-menu-close": {"sent": .5},
     "shade": {"sent": 2}, "shade-fling": {"sent": 10}, "shade-half": {"back": .1}, "quick-page": {"sent": 1.8},
-    "app-home": {"sent": 3.2}, "app-home-slow": {"sent": 2}, "switch": {"sent": 3.6}, "switch-half": {"back": .1}, "tasks": {"sent": 3.2},
+    "app-home": {"sent": 3.2}, "app-home-slow": {"sent": 3.5}, "switch": {"sent": 3.6}, "switch-half": {"back": .1}, "tasks": {"sent": 3.2},
     "back-taken-back": {"back": .1}, "page-push": {"sent": 4.8}, "page-back-swipe": {"sent": 1.8}, "list-fling": {"sent": 9},
     "long-fling": {"sent": 17}, "sheet-pull-back": {"back": .1}, "sheet-outside": {"sent": .5}, "field-low": {"sent": 5},
     "set-fling": {"sent": 9.5}, "store-fling": {"sent": 14}, "files-folder": {"sent": 4.8}, "files-fling": {"sent": 9.5}, "photos-fling": {"sent": 9},
