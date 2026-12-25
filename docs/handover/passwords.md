@@ -38,3 +38,21 @@ What it is, the decision, whom it does not protect from and what it does not han
 | low | "Never here" beside "Update" | gone |
 
 Several of my first tests were good for the wrong reason (a sheet that was still open kept the next ones from filling in anything): each "nothing happens" now has a neighbour where the same gesture does something.
+
+## Only the phone can tell
+- That the keyring is open after the sign-in with the PIN (greetd, `pam_gnome_keyring`), and still after the PIN was changed in Settings; with the encrypted home of `wip/encryption`, that its password
+  comes from the recovery key and outlives a forgotten PIN. In the tests the keyring is a real one, opened by hand.
+- The question for the PIN: the shell's card over the browser, its number pad, "Browser wants to show your saved passwords", and that the browser does not count as left meanwhile. Tested here: polkitd, our
+  policy, PAM and the count of wrong ones, with polkit's agent for terminals and a rule in place of logind.
+- Copy a password, go to another app, paste within 45 s and again after a minute (the browser is paused by then; `kite-rest` lets it go on).
+- The row over KiteOS's keyboard under a real thumb, and real sites: ten one uses, sign in, save, sign out, fill in. What is not offered goes on the list "What it does not handle".
+- How long the first tap into a field takes until the row is there (15 ms on a laptop).
+
+## Left, and why
+- **Any program of the owner's can read the passwords**, as with every browser on Linux that uses the keyring. A wall would need programs in sandboxes, or a PIN for each filling in.
+- HTTP sign-in boxes, and a "previous password" beside a changed one: not asked for, small.
+- An update of WebKitGTK that changes the form of its record of a tab: tabs then come back without their history, never with passwords; `engine_test.py` ("history survives a restart") fails at once.
+- Pictures with the menu on a screen that lies on its side end on the laptop for want of memory, `browser-menu-across` of before too; the new ones open their page directly.
+
+## Tests and runs
+`tools/local browser OUT passwords` (or `passwords=hostile,left`, by the names of its parts), `pin`, `screens=pw-`, `tools/local unit tests/browser/test_passwords.py`.
