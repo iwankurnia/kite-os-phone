@@ -123,8 +123,8 @@ class Phone:
     """The storage: EFS, BOOT, RECOVERY (an Android image, too), USERDATA."""
     sizes = (("EFS", 16), ("BOOT", 32), ("RECOVERY", 38), ("USERDATA", 64))
 
-    def __init__(self, names=None, boot=32, shared=False):
-        self.file = tempfile.mktemp(dir=W)
+    def __init__(self, names=None, boot=32, shared=False, folder=None):
+        self.file = tempfile.mktemp(dir=folder or W)
         names = names or [n for n, _ in self.sizes]
         table, at = "label: gpt\n", 1
         self.start = {}
@@ -539,6 +539,19 @@ with phone() as p:
     code, said = run("install")
     check("the storage never says that it has kept it: three times, then what can be read back counts",
           code == 0 and p.holds(new) and "try 3: fsync failed" in said, (code, said))
+
+# A storage that really refuses, without a made-up dd: the file behind the disk is on a disk of its own that is full, and the
+# new kernel is a megabyte longer than what was ever written there
+os.makedirs(W + "/small")
+must("mount", "-t", "tmpfs", "-o", "size=400m", "none", W + "/small")
+with phone(folder=W + "/small") as p:
+    must("sync")
+    room = os.statvfs(W + "/small")
+    must("mount", "-o", "remount,size=%d" % ((room.f_blocks - room.f_bfree) * room.f_frsize), W + "/small")
+    code, said = run("install")
+    check("the storage takes no more in the middle of it: the former one is there again", code == 1 and p.holds(old) and state() == "ready"
+          and "former one is in its place again" in said, (code, state(), said))
+must("umount", W + "/small")
 
 print("== only the writer is killed: kite-kernel looks for itself")
 ENDS = {"before the first byte": (TARGET + "kill -9 $PPID; sleep 0.3", 1, old, "ready"),

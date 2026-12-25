@@ -32,8 +32,8 @@ jobs:
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::A release is made of main"; exit 1; }
           [ -s "docs/release-notes/${TAG#v}.md" ] || { echo "::error::docs/release-notes/${TAG#v}.md is missing"; exit 1; }
           # The whole system has started in QEMU with exactly this
-          [ -n "$(gh run list --workflow image.yml --commit "$GITHUB_SHA" --status success --json databaseId -q '.[].databaseId')" ] ||
-            { echo "::error::There is no green Image run of this commit. Start one, and wait for it"; exit 1; }
+          [ -n "$(gh run list --workflow image.yml --commit "$GITHUB_SHA" --status success --json displayTitle -q '.[] | select(.displayTitle | startswith("Image, ") | not) | .displayTitle')" ] ||
+            { echo "::error::There is no green Image run of this commit, with all its tests. Start one, and wait for it"; exit 1; }
       - name: The last release
         run: |
           mkdir -p last

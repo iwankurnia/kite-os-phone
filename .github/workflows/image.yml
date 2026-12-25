@@ -4,6 +4,8 @@ name: Image
 # when asked for (upload), as they are large; the boot image needs a finished
 # build of the Kernel workflow. Everything here can be seen by anyone: no key
 # goes into a development image here (kite-dev-key adds one on the phone).
+# (a part of the tests, or the development image, does not make a commit fit for a release: release.yml looks at this name)
+run-name: ${{ inputs.only && format('Image, only {0}', inputs.only) || inputs.dev && 'Image, development' || '' }}
 on:
   push:
     # Not on the branches of the shell and the apps: they have workflows of their own
