@@ -9,8 +9,12 @@
                   and once another app has been in front for a while (the phone would pause it then;
                   this is what it does by itself)
 
-The numbers are of a fast server core; the counts are not. OUT/soak.json has all of them."""
+The numbers are of a fast server core; the counts are not. OUT/soak.json has all of them.
+
+    soak.py OUT PAGE[,KITE_STRIPS=0] ...    one page of Settings 128 times, and on the way what is in use, what is only
+                  kept free, strips, files and what the compositor has of them (mobile.yml with only=soak)"""
 import concurrent.futures
+import ctypes
 import json
 import os
 import subprocess
@@ -19,6 +23,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WARM, ROUNDS, PARTS = 4, 16, 4
+ONE, SERIES = os.environ.get("SOAK_PAGE"), int(os.environ.get("SOAK_ROUNDS", "128"))
 LEFT_KB = 48                    # an opening may cost so much on average, in both halves of the rounds
 FRONT, BEHIND = 12.0, 1.5       # wake-ups a second: with a spinner or a clock on it, and out of sight
 QUIET = {"KITE_PROBE_TOUCH": ""}        # the harness's own look at a busy program wakes it twenty times a second
@@ -28,6 +33,39 @@ IDLE = ("set-list", "set-page-network", "set-page-bluetooth", "set-page-battery"
 
 
 # ------------------------------------------------------ inside the program --
+class _Heap(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_size_t) for name in ("arena", "ordblks", "smblks", "hblks", "hblkhd", "usmblks", "fsmblks", "uordblks",
+                                                     "fordblks", "keepcost")]
+
+
+def _maps(pid):
+    """How many of the kit's strips a process has mapped, and how many files it has open."""
+    with open("/proc/%s/maps" % pid, encoding="utf-8") as f:
+        strips = sum("kite-strip" in line for line in f)
+    return strips, len(os.listdir("/proc/%s/fd" % pid))
+
+
+def counters():
+    """Everything that could grow, in KB or pieces: which of them does says whose memory it is."""
+    libc = ctypes.CDLL(None)
+    libc.mallinfo2.restype = _Heap
+    before = private_kb()
+    heap = libc.mallinfo2()
+    libc.malloc_trim(0)
+    strips, files = _maps("self")
+    found = {"private": before, "trimmed": private_kb(), "in_use": (heap.uordblks + heap.hblkhd) // 1024,
+             "free": heap.fordblks // 1024, "python": sys.getallocatedblocks(), "strips": strips, "fds": files}
+    wayfire = subprocess.run(["pgrep", "-x", "wayfire"], capture_output=True, text=True).stdout.split()
+    theirs = [_maps(pid) for pid in wayfire]
+    found["wayfire_strips"], found["wayfire_fds"] = (sum(t[i] for t in theirs) for i in (0, 1))
+    return found
+
+
+def private_kb():
+    with open("/proc/self/smaps_rollup", encoding="ascii") as f:
+        return sum(int(line.split()[1]) for line in f if line.startswith(("Private_Dirty", "Private_Clean")))
+
+
 class Settings:
     """Its pages, every PARTS-th from the PARTth."""
 
@@ -132,11 +170,26 @@ def inside(out, part):
                                                   if isinstance(by, dict) else ""))
         return sorted(set(names))[:8]
 
+    def series(page):
+        """One page very often, and all counters on the way."""
+        table = []
+        for turn in range(SERIES + 1):
+            if turn % 16 == 0:
+                spin(800)
+                there()
+                table.append(dict(counters(), rounds=turn))
+            once(page)
+        return table
+
     def go():
         try:
             if hasattr(what, "ready"):
                 what.ready()
                 spin(1500)
+            if ONE:
+                what.pages = [ONE]
+                found["series"] = series(ONE)
+                what.pages = []
             for page in what.pages:
                 for _ in range(WARM):
                     once(page)
@@ -180,7 +233,7 @@ def left_behind(screens, part, out):
         env = dict(prepared(session, screens["set-app-info-drive"]))
         env.update(prepared(session, screens["store-home"]) if part == PARTS else {})
         child = session.start(["python3", os.path.abspath(__file__), "--inside", result, str(part)], **env)
-        child.wait(420)
+        child.wait(900 if "SOAK_PAGE" in os.environ else 420)
         with open(result, encoding="utf-8") as f:
             found = json.load(f)
         os.remove(result)
@@ -259,6 +312,21 @@ def main():
     make_look(("light", SILK))
     screens = {s["name"]: s for s in read_screens([])}
     found = {"left behind": {}, "at rest": {}}
+    if len(sys.argv) > 2:                   # PAGE[,NAME=VALUE...] ...: these pages, one after the other, and all counters
+        for word in sys.argv[2:]:
+            page, *more = word.split(",")
+            told = dict(m.split("=", 1) for m in more)
+            os.environ.update(told, SOAK_PAGE=page)
+            what, log = left_behind(screens, 0, out)
+            for name in told:
+                del os.environ[name]
+            table = what.get("series", [])
+            print("== %s%s" % (word, " ".join(["", str(what.get("error", "")), *log])))
+            for n, row in enumerate(table):
+                if not n:
+                    print(" ".join("%14s" % k for k in row))
+                print(" ".join("%14d" % v for v in row.values()), flush=True)
+        return 0
     with concurrent.futures.ThreadPoolExecutor(PARTS) as pool:
         kit = pool.submit(the_kit)
         for pages, log in pool.map(lambda part: left_behind(screens, part, out), range(PARTS + 1)):
