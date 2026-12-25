@@ -8,11 +8,14 @@ is exactly nothing; there is no address (kite:, file:) they can open, no
 object in their scripts. What the parts inside the web process report is
 treated as a hint about comfort, never as permission.
 """
+import contextlib
 import json
 import os
 import random
+import sqlite3
 import sys
 import time
+import urllib.parse
 
 import gi
 
@@ -21,7 +24,7 @@ gi.require_version("WebKit2", "4.1")
 gi.require_version("Soup", "3.0")
 from gi.repository import Gio, GLib, Soup, WebKit2  # noqa: E402
 
-from . import LIB, SHARE, address, ime, memory  # noqa: E402
+from . import CACHE, FOR_PAGES, LIB, SHARE, address, ime, memory  # noqa: E402
 
 VERSION = "%d.%d" % (WebKit2.get_major_version(), WebKit2.get_minor_version())
 AGENT = "Mozilla/5.0 (X11; Linux %s) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 %sSafari/605.1.15"
@@ -29,7 +32,7 @@ MOBILE = AGENT % ("aarch64", "Mobile ")             # the same for every KiteOS 
 DESKTOP = AGENT % ("x86_64", "")                    # and for every "desktop site"
 DESKTOP_WIDTH = 1000
 WORLD = "kite"
-CACHE = WebKit2.CacheModel.DOCUMENT_BROWSER
+MODEL = WebKit2.CacheModel.DOCUMENT_BROWSER
 HANGS_AFTER = 9                                     # and WebKit's own 3 before that
 AFTER_SOUND = 300                                   # seconds a page that has gone silent out of sight may still go on
 BLOCKED_KEPT = 300                                  # addresses of blocked things kept for the Shields sheet
@@ -44,7 +47,7 @@ LOUD = ("GlobalPrivacyControl",)                    # and on: navigator.globalPr
 
 def media_folder():
     """GStreamer's own place for its list of plug-ins, shared with Music, Camera and the rest."""
-    return os.path.join(GLib.get_user_cache_dir(), "gstreamer-1.0")
+    return os.path.join(CACHE, "gstreamer-1.0")
 
 
 def media_register(done=None):
@@ -63,8 +66,10 @@ def media_register(done=None):
             done()
     code = "import gi; gi.require_version('Gst', '1.0'); from gi.repository import Gst; Gst.init(None)"
     try:
-        Gio.Subprocess.new(["nice", "-n", "15", sys.executable, "-I", "-c", code], Gio.SubprocessFlags.NONE).wait_async(
-            None, made)
+        launcher = Gio.SubprocessLauncher.new(Gio.SubprocessFlags.NONE)
+        for name in FOR_PAGES:
+            launcher.unsetenv(name)
+        launcher.spawnv(["nice", "-n", "15", sys.executable, "-I", "-c", code]).wait_async(None, made)
     except GLib.Error:
         return done and done()
 
@@ -88,6 +93,35 @@ def site_of(url_or_host):
         return host
 
 
+def strict_above(folder, host, now=None):
+    """Whether a name above HOST wants a good connection for everything under it. WebKit names the sites that want one,
+    not whether they meant that; it stands in libsoup's own list, which is only read here."""
+    path = os.path.join(folder or "", "hsts-storage.sqlite")
+    parts = host.rstrip(".").split(".")
+    above = [".".join(parts[n:]) for n in range(1, len(parts) - 1)]
+    if not above or not os.path.isfile(path):
+        return False
+    try:
+        with contextlib.closing(sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(path), uri=True, timeout=0.2)) as db:
+            return db.execute("SELECT 1 FROM soup_hsts_policies WHERE include_subdomains AND expiry > ? AND host IN (%s)"
+                              % ",".join("?" * len(above)), (now or time.time(), *above)).fetchone() is not None
+    except sqlite3.Error:
+        return False
+
+
+# Why a page did not come, in the few kinds that make a difference to a person.
+NO_NAME, NO_NAMES, SLOW, REFUSED = "no such name", "no names", "slow", "refused"
+
+
+def why_not(error):
+    """WebKit hands libsoup's and GLib's own errors on, under their names."""
+    if "resolver" in (error.domain or ""):
+        return NO_NAME if error.code == int(Gio.ResolverError.NOT_FOUND) else NO_NAMES
+    if "g-io-error" in (error.domain or "") and error.code == int(Gio.IOErrorEnum.TIMED_OUT):
+        return SLOW
+    return REFUSED
+
+
 class Engine:
     """One browser process: its contexts, rules, memory. OWNER gets
     `download(download, private)` and `memory_changed()`."""
@@ -109,7 +143,7 @@ class Engine:
         # WebKit reads the cache model when it makes a context, and one can only be set on a context: so the first
         # is thrown away. Without this it keeps the processes of up to 30 pages one has left, measured: ten sites
         # opened and two kept, 10 processes with 667 MB in place of 2 with 209.
-        WebKit2.WebContext(website_data_manager=WebKit2.WebsiteDataManager.new_ephemeral()).set_cache_model(CACHE)
+        WebKit2.WebContext(website_data_manager=WebKit2.WebsiteDataManager.new_ephemeral()).set_cache_model(MODEL)
         self.context = self._context(self.data)
         cookies = self.data.get_cookie_manager()
         cookies.set_persistent_storage(os.path.join(data_dir, "cookies.db"), WebKit2.CookiePersistentStorage.SQLITE)
@@ -122,14 +156,12 @@ class Engine:
         # it is asked for, and without it one process would see page after page of every site.
         context = WebKit2.WebContext(website_data_manager=data, process_swap_on_cross_site_navigation_enabled=True)
         context.set_sandbox_enabled(True)                       # before the first page, or it has no effect
-        # What a page may see beside the system: the list of codecs, to read. WebKit shares the user's own list of them
-        # (~/.cache/gstreamer-1.0) for writing, and that names files which Music and Camera then load as programs: a
-        # taken-over page could get out of its sandbox that way. The same place again, to read only.
-        # (With GST_REGISTRY set WebKit shares that place for writing, and last: so no list of our own.)
+        # What a page may see beside the system: the list of codecs, to read. It names files which Music and Camera load
+        # as programs, so no page may write there; and nothing else of ~/.cache (__init__.py says how).
         os.makedirs(media_folder(), exist_ok=True)
         context.add_path_to_sandbox(media_folder(), True)
         # Pages kept whole for "back" cost a page each: on a phone they are loaded again from the cache.
-        context.set_cache_model(CACHE)
+        context.set_cache_model(MODEL)
         context.set_web_extensions_directory(os.path.join(LIB, "extension"))
         context.set_web_extensions_initialization_user_data(GLib.Variant("(asas)", (
             sorted(address.TRACKING), list(address.TRACKING_START))))
@@ -266,7 +298,10 @@ class Engine:
 
     def is_strict(self, host, private, answer):
         """ANSWER(True) when HOST has told this phone, on an earlier visit, to accept nothing but a good connection
-        (HSTS). Then a wrong certificate is somebody in between, and there is no "all the same"."""
+        (HSTS), or a name above it has said so for all under it. Then a wrong certificate is somebody in between, and
+        there is no "all the same"."""
+        if not private and strict_above(self.data.get_hsts_cache_directory(), host):
+            return answer(True)
         data = (self.private_context() if private else self.context).get_website_data_manager()
 
         def fetched(data, result):
@@ -312,9 +347,24 @@ class Engine:
         self.store.forget_site(site)
 
     def forget_all(self, since_seconds=0, done=None):
+        """What sites have stored, all of it or since so many seconds. WebKitGTK cannot tell how old a cookie is: asked for
+        the last hour's it keeps every one, and says nothing. So for a time, the cookies of all sites that were used in
+        it go, older ones of theirs too. (Ask before the history is cleared: it says which sites those are.)"""
         done = self._all_awake(done)
-        span = int(since_seconds * 1000000)
-        self.data.clear(WebKit2.WebsiteDataTypes.ALL, span, None, lambda *_: done())
+        if not since_seconds:
+            return self.data.clear(WebKit2.WebsiteDataTypes.ALL, 0, None, lambda *_: done())
+        used = {site_of(url) for url in self.store.addresses_since(time.time() - since_seconds)}
+        used |= {site_of(tab.there) for tab in self.tabs if tab.there and not tab.private}
+
+        def cookies(jar, result):
+            try:
+                for cookie in jar.get_all_cookies_finish(result):
+                    if site_of((cookie.get_domain() or "").lstrip(".")) in used:
+                        jar.delete_cookie(cookie, None, None)
+            except GLib.Error:
+                pass
+            self.data.clear(WebKit2.WebsiteDataTypes.ALL & ~WebKit2.WebsiteDataTypes.COOKIES, int(since_seconds * 1000000), None, lambda *_: done())
+        self.data.get_cookie_manager().get_all_cookies(None, cookies)
 
     def _all_awake(self, done):
         """WebKit asks every page's process when it lists or deletes what sites have stored, and waits for
@@ -584,6 +634,12 @@ class Tab:
             self.url = self.typed = self.there or self.url
             self.on("changed")
 
+    def save(self, url):
+        """A person wants this file: it does not count among those a page sends by itself."""
+        if self.view is not None:
+            self.saved = 0
+            self.view.download_uri(url)
+
     def back(self):
         if self.trouble and self.view is not None and self.there:
             self.trouble, self.url = None, self.there       # the page before is still there
@@ -790,9 +846,10 @@ class Tab:
         # "https first" asked for the safe form of an address that was http: offer the other, with a warning.
         parts = address.split(uri)
         kind = "failed" if connected or address.is_local(address.host_of(uri)) else "offline"
-        if connected and parts and parts.scheme == "https" and address.host_of(uri) in (self.asked_http, self.guessed):
-            kind = "insecure"
-        self.trouble = (kind, {"uri": uri, "why": error.message})
+        reason = why_not(error)
+        if connected and parts and parts.scheme == "https" and address.host_of(uri) in (self.asked_http, self.guessed) and reason not in (NO_NAME, NO_NAMES):
+            kind = "insecure"                   # (a name nobody has is no better without encryption)
+        self.trouble = (kind, {"uri": uri, "why": error.message, "reason": reason})
         self.on("changed")
         return True
 
@@ -857,6 +914,8 @@ class Tab:
         if scheme in ("http", "https", "about", "blob", "data"):
             if kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
                 return False                    # "create" decides
+            if action.is_user_gesture():
+                self.saved = 0                  # what comes now was tapped for
             if scheme == "http" and action.get_request().get_http_method() in (None, "GET"):
                 self.asked_http = address.host_of(uri) if address.secure(uri) else None
             elif scheme == "https" and not action.is_redirect() and address.host_of(uri) != self.asked_http:

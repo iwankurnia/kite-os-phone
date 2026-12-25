@@ -14,7 +14,7 @@ import kiteui  # noqa: E402
 from kitemobile import metrics  # noqa: E402
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2  # noqa: E402
 
-from . import address, engine, filters  # noqa: E402
+from . import FOR_PAGES, address, engine, filters  # noqa: E402
 
 add_class = kiteui.add_class
 TOO_SOON = 0.6
@@ -25,6 +25,14 @@ def _host(tab):
     url = tab.there or tab.url
     host, place = address.host_of(url), address.place_of(url)
     return address.shown_host(host) + place[len(host):] if host else "This page"
+
+
+def other_program():
+    """How another program is started from here: it may come to the front, and gets nothing of what is meant for pages."""
+    context = Gdk.Display.get_default().get_app_launch_context()
+    for name in FOR_PAGES:
+        context.unsetenv(name)
+    return context
 
 
 def _ask(window, title, text, yes, no, answer, extra=None, danger=False):
@@ -143,6 +151,8 @@ def shields(browse):
     host, site = _host(tab), tab.site
     if tab.shields:
         text = "%d ads, trackers and other things blocked on this page" % tab.blocked_count if tab.blocked_count else "Nothing to block on this page so far"
+        if not app.filters.main:
+            text = "The lists of ads and trackers are not ready: they are let through for now"
     else:
         text = "Ads and trackers are let through on this site"
     sheet = km.Sheet(browse.window_, address.shown_host(site) or host, text=text)
@@ -370,7 +380,7 @@ def other_app(window, tab, scheme, uri):
         window.snack("No app on this phone opens %s: links" % address.safe_text(scheme)[:20])
         return
     _ask(window, "Open %s?" % app.get_name(), "%s wants to open: %s" % (_host(tab), address.safe_text(uri)[:200]), "Open", "Cancel",
-         lambda yes: yes and app.launch_uris([uri], None))
+         lambda yes: yes and app.launch_uris([uri], other_program()))
 
 
 def field_held(browse, tab):
@@ -404,14 +414,14 @@ def held(browse, tab, facts):
                     ("private-browsing-symbolic", "Open in a private tab", lambda: app.new_tab(link, True)),
                     ("edit-copy-symbolic", "Copy the link", lambda: copy(window, link)),
                     ("emblem-shared-symbolic", "Share the link", lambda: share(browse, link, facts["words"] or "")),
-                    ("folder-download-symbolic", "Save what it leads to", lambda: tab.view.download_uri(link))]
+                    ("folder-download-symbolic", "Save what it leads to", lambda: tab.save(link))]
     if picture and picture.startswith(("http://", "https://", "data:", "blob:")):
         if actions:
             actions.append(None)
         words = "picture" if facts["image"] else "film or sound"
         actions += [("image-x-generic-symbolic", "Open the %s in a new tab" % words, lambda: app.new_tab(picture, tab.private, opener=tab))
                     if picture.startswith("http") else None,
-                    ("document-save-symbolic", "Save the %s" % words, lambda: tab.view.download_uri(picture))]
+                    ("document-save-symbolic", "Save the %s" % words, lambda: tab.save(picture))]
     actions = [a for n, a in enumerate(actions) if a or (n and n < len(actions) - 1 and actions[n - 1])]
     if actions:
         title = address.safe_text(facts["words"] or "").strip()[:80] if web else ""
@@ -437,8 +447,8 @@ def share(browse, url, title):
                                      ("sms", "Send as a message", "phone-symbolic", "sms:?body=%s" % quote(url))):
         app = Gio.AppInfo.get_default_for_uri_scheme(scheme)
         if app is not None:
-            actions.append((icon, words, lambda a=app, u=uri: a.launch_uris([u], None)))
+            actions.append((icon, words, lambda a=app, u=uri: a.launch_uris([u], other_program())))
     for info in Gio.AppInfo.get_all_for_type("x-scheme-handler/https"):
         if info.get_id() and not info.get_id().startswith("org.kiteos.Browser"):
-            actions.append(("web-browser-symbolic", "Open in %s" % info.get_name(), lambda i=info: i.launch_uris([url], None)))
+            actions.append(("web-browser-symbolic", "Open in %s" % info.get_name(), lambda i=info: i.launch_uris([url], other_program())))
     km.ActionSheet(window, "Share", actions, text=address.safe_text(url)[:160]).open()

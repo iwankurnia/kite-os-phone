@@ -599,9 +599,12 @@ class Browse(Gtk.Overlay):
             return km.StateView("failed", "This page stopped", "Something in it went wrong. Your other tabs are not affected.",
                                 button=("Load it again", tab.reload))
         if kind == "failed":
-            return km.StateView("failed", "%s cannot be reached" % host,
-                                "Check the address. If it is right, the site may be down for a while.", icon="globe-symbolic",
-                                button=("Try again", tab.reload))
+            title, text = {
+                engine.NO_NAME: ("There is no site %s" % host, "Check the address for a slip."),
+                engine.NO_NAMES: ("This network does not answer", "The phone is connected, but no site can be found from here. Wait a moment, or try another network."),
+                engine.SLOW: ("%s takes too long to answer" % host, "The site may be busy, or the network slow here."),
+            }.get(facts.get("reason"), ("%s cannot be reached" % host, "The site may be down for a while."))
+            return km.StateView("failed", title, text, icon="globe-symbolic", button=("Try again", tab.reload))
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL)
         box.set_margin_bottom(MARGIN)
         if kind == "insecure":
@@ -648,7 +651,10 @@ class Browse(Gtk.Overlay):
             self.leave_trouble()
             return True
         if self.tab.opener is not None:
+            origin = self.app.web_app_of(self.tab.opener)
             self.app.close_tab(self.tab)
+            if origin is not None:              # a link in a web app led here: Back leads there
+                origin.present()
             return True
         return False
 

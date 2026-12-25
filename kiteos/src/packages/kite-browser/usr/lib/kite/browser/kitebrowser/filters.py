@@ -86,6 +86,7 @@ class Filters:
         self.allowed, self.allowed_private = set(), set()
         self.on_change = lambda: None
         self.building = False
+        self.waiting = []                               # who asked for new rules while others were being made
         self.problem = None                             # words for the Shields page
 
     # --- what a tab gets -------------------------------------------------------------
@@ -180,19 +181,27 @@ class Filters:
 
     # --- compiling --------------------------------------------------------------------------
     def build(self, ready=None):
-        if self.building:
+        if self.building:                               # with what is wanted by then, when these are done
+            self.waiting.append(ready)
             return
         if not self._sources():                         # none came with the package and none is fetched yet
             return ready and ready()
         self.building = True
+
+        def end():
+            self.building = False
+            if ready:
+                ready()
+            waiting, self.waiting = self.waiting, []
+            if waiting:
+                self._again(waiting, mark)
         mark = self._fingerprint()
         out = os.path.join(self.folder, "build")
 
         def failed(why):
-            self.building, self.problem = False, why
+            self.problem = why
             print("kite-browser: the filter lists could not be prepared:", why, flush=True)
-            if ready:
-                ready()
+            end()
 
         def converted(process, result):
             try:
@@ -206,9 +215,12 @@ class Filters:
             except ValueError:
                 return failed("the converter said nothing useful")
             names, made = [], []
-            for kind in ("network", "hide"):
-                with open(os.path.join(out, kind + ".json"), "rb") as f:
-                    names.append("%s-%s" % (kind, hashlib.sha256(f.read()).hexdigest()[:16]))
+            try:
+                for kind in ("network", "hide"):
+                    with open(os.path.join(out, kind + ".json"), "rb") as f:
+                        names.append("%s-%s" % (kind, hashlib.sha256(f.read()).hexdigest()[:16]))
+            except OSError as why:
+                return failed(why.strerror)
 
             def compiled(store, result):
                 try:
@@ -218,23 +230,38 @@ class Filters:
                 if len(made) < 2:
                     return self.store.save_from_file(names[1], Gio.File.new_for_path(os.path.join(out, "hide.json")), None, compiled)
                 old = [n for n in self._state().get("compiled") or [] if n not in names]
-                self._state({"compiled": names, "lists": mark, "counts": counts, "at": time.time()})
-                os.replace(os.path.join(out, "links.json"), os.path.join(self.folder, "links.json"))
-                self.main, self.counts, self.building, self.problem = made, counts, False, None
+                try:
+                    os.replace(os.path.join(out, "links.json"), os.path.join(self.folder, "links.json"))
+                    self._state(dict(self._state(), compiled=names, lists=mark, counts=counts, at=time.time()))
+                except OSError as why:                  # a full disk: they serve now, and are made again at the next start
+                    print("kite-browser: the filter lists could not be noted down:", why, flush=True)
+                    old = []
+                self.main, self.counts, self.problem = made, counts, None
                 self.links = self._script()
                 for name in ("network.json", "hide.json", "counts.json"):
-                    os.unlink(os.path.join(out, name))
+                    try:
+                        os.unlink(os.path.join(out, name))
+                    except OSError:
+                        pass
                 self.on_change()
                 for name in old:
                     self.store.remove(name, None, lambda store, result: None)
-                if ready:
-                    ready()
+                end()
             self.store.save_from_file(names[0], Gio.File.new_for_path(os.path.join(out, "network.json")), None, compiled)
         try:
             Gio.Subprocess.new(["nice", "-n", "10", self.tool, out] + self._sources(),
                                Gio.SubprocessFlags.STDOUT_PIPE).communicate_utf8_async(None, None, converted)
         except GLib.Error as why:
             failed(why.message)
+
+    def _again(self, waiting, made):
+        def all_told():
+            for ready in waiting:
+                if ready:
+                    ready()
+        if self._fingerprint() == made:                 # nothing has changed since: those were the right ones
+            return all_told()
+        self.build(all_told)
 
     def _script(self):
         try:
@@ -275,7 +302,7 @@ class Filters:
     def _in_memory(self):
         if self.memory is None:
             folder = GLib.get_user_runtime_dir()
-            if folder == GLib.get_user_cache_dir() or not os.access(folder, os.W_OK):
+            if not os.access(folder, os.W_OK):
                 folder = tempfile.mkdtemp(prefix="kite-browser-")
             self.memory = WebKit2.UserContentFilterStore.new(os.path.join(folder, "kite-browser-rules"))
         return self.memory
@@ -299,6 +326,8 @@ class Filters:
         if not force and (not self.due() or monitor.get_network_metered() or not monitor.get_network_available()):
             return done and done(False)
         self._state(dict(self._state(), asked=time.time()))
+        if self.main:                                   # (what went wrong last time is asked anew)
+            self.problem = None
         session = Soup.Session(timeout=30, user_agent="KiteOS", max_conns=2)
         waiting, news = list(self.wanted()), []
 

@@ -24,6 +24,8 @@ for part in "$@"; do
         textures) mkdir -p "$out/textures"; chmod 777 "$out/textures"; bash tests/browser/screens.sh "$out/textures" textures || bad=1 ;;
         fields) for p in kite-shell kite-mobile kite-browser; do cp -a --no-preserve=ownership "kiteos/src/packages/$p/usr/." /usr/; done
                 python3 -u tests/browser/ime.py kite "$out" || bad=1 ;;
+        film) python3 -u tests/browser/probe/film.py "$out" || bad=1 ;;
+        hiding) python3 -u tests/browser/probe/hiding.py "$out" || bad=1 ;;
         *) echo "all.sh: what is $part?" >&2; bad=1 ;;
     esac
 done

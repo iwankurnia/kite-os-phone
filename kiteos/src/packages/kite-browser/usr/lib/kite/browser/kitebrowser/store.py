@@ -105,8 +105,21 @@ class Store:
     def forget_history(self, since=0, url=None):
         if url:
             self.db.execute("DELETE FROM history WHERE url=?", (url,))
+            self.gone()
         else:
             self.db.execute("DELETE FROM history WHERE at>=?", (since,))
+            self.gone()
+
+    def gone(self):
+        """What was deleted is gone from the disk now, not when the log beside the database is next written over."""
+        try:
+            self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+        except sqlite3.OperationalError:
+            pass                                            # (a full disk: the next one takes it along)
+
+    def addresses_since(self, since):
+        """Every address that was visited after SINCE."""
+        return [url for url, in self.db.execute("SELECT url FROM history WHERE at>=?", (since,))]
 
     def tidy(self, now=None):
         self.db.execute("DELETE FROM history WHERE at<?", ((now or time.time()) - HISTORY_DAYS * 86400,))

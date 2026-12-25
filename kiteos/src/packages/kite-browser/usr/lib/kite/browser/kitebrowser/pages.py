@@ -305,15 +305,15 @@ def clear_sheet(browse, done=None):
     sheet = km.Sheet(browse.window_, "Clear browsing data")
     span = km.Segmented([("3600", "Hour"), ("86400", "Day"), ("604800", "Week"), ("0", "All")], None, "3600", name="From the last")
     history, sites = km.Switch(True), km.Switch(True)
-    sheet.add(span, km.Card(km.Row("History", control=history), km.Row("Cookies and stored data", "Signs you out of sites", control=sites)))
+    sheet.add(span, km.Card(km.Row("History", control=history), km.Row("Cookies and stored data", "Signs you out of the sites you used then", control=sites)))
 
     def go():
         seconds = int(span.get_active_id())
+        if sites.get_active():                  # (first: the history says which sites were used in that time)
+            app.engine.forget_all(seconds)
         if history.get_active():
             app.store.forget_history(time.time() - seconds if seconds else 0)
             app.engine.forget_icons()
-        if sites.get_active():
-            app.engine.forget_all(seconds)
         sheet.close()
         browse.window_.snack("Cleared")
         if done:
@@ -428,10 +428,11 @@ class Downloads(km.Page):
     def open(self, item):
         if item.state != "done":
             return
+        from . import sheets
         if item.risky:
             return self.browse.window_.snack("%s is a program. It is not opened from here." % item.name)
         try:
-            Gio.AppInfo.launch_default_for_uri(GLib.filename_to_uri(item.path, None), None)
+            Gio.AppInfo.launch_default_for_uri(GLib.filename_to_uri(item.path, None), sheets.other_program())
         except GLib.Error:
             self.browse.window_.snack("No app on this phone opens this file")
 
