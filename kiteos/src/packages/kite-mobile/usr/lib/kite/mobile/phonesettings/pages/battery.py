@@ -4,6 +4,7 @@ off" (battery/sleep) and "Battery use" (battery/use).
 Power modes, charge limit, health and the power button are the laptop's code
 (kitesettings.power, batteryhealth, its Battery page); what sleeps, wakes and
 uses the battery comes from org.kiteos.Life1 (../life.py)."""
+import os
 import time
 
 import kitemobile as km
@@ -21,12 +22,31 @@ LOCK = ((0, "At once"), (5, "5 seconds"), (30, "30 seconds"), (60, "1 minute"), 
         (600, "10 minutes"))
 BUTTON = {"lock": "Lock and switch the screen off", "ask": "Ask me", "sleep": "Sleep", "poweroff": "Shut down",
           "nothing": "Do nothing"}
-SAVES = ("The processor keeps to its slower, thriftier cores where it can.",
-         "The graphics chip's top speed is lowered; video still plays smoothly.",
-         "Wi-Fi and idle parts of the phone sleep when not in use.",
-         "The screen switches off sooner when nobody touches it.",
+# What each mode does on a phone. kite-power's limits for the processor and the graphics are for Intel's and
+# AMD's chips and touch nothing here, so neither is promised; the screen's times follow the charger, not the mode.
+SAVES = ("Wi-Fi and idle parts of the phone sleep when not in use.",
          "Blur behind sheets and shades is left out.",
          "Apps that wake now and then do so once an hour at most.")
+BALANCED = ("Idle parts save power as in Battery saver. Blur stays, and apps check for messages as often as you chose. Pick it "
+            "here; the charger never selects it.")
+UNTIL = "Chosen: until you plug in or unplug the charger, or restart."
+MODE_WORDS = {"ac": "Plugged in. Battery saver comes on when you unplug.", "saving": "On battery. It goes when you plug in."}
+PHONE_SHELL = "/usr/lib/kite/mobile/kite-mobile-shell"          # there a press locks; the menu is on a long press
+
+
+def gather(read=desk.gather):
+    """The laptop's facts; a phone shows the percentage unless it was told not to (phoneshell.device.percent_wanted)."""
+    return dict(read(), percentage=util.wf_bool("kite-shell", "battery_percentage", True))
+
+
+desk.gather = gather                                            # its page asks its module for them
+
+
+def button_choices():
+    """What the power button can be told, and what it does unasked."""
+    if os.path.exists(PHONE_SHELL):
+        return {key: words for key, words in BUTTON.items() if key != "ask"}, "lock"
+    return BUTTON, "ask"
 
 
 class Page(desk.Page):
@@ -75,7 +95,7 @@ class Page(desk.Page):
         self.awake_section = host.section("Keeping the phone awake", self.awake_card)
         host.show(self.awake_section, False)
 
-        self.percentage_switch = widgets.switch(False, self.on_percentage)
+        self.percentage_switch = widgets.switch(True, self.on_percentage)
         self.limit_switch = widgets.switch(False, self.on_limit)
         self.percentage_row = self.row("percentage", "Beside the battery at the top of the screen", self.percentage_switch)
         self.limit_row = self.row("charge-limit", "The battery wears out more slowly. Switch it off before a day away from "
@@ -88,8 +108,7 @@ class Page(desk.Page):
         saver = [host.note("•  " + line) for line in SAVES]
         what = host.fold("What the power modes do", "Battery saver and Balanced, spelt out", km.Section("Battery saver"),
                          *saver, km.Section("Balanced"),
-                         host.note("Keeps the savings of the screen and the idle parts, and leaves the processor and the "
-                                   "graphics at full speed. Choose it here; the charger never selects it."))
+                         host.note(BALANCED))
         return host.body(self.battery_section, km.Section("Power mode"), self.mode_section, self.mode_line,
                          km.Section("Screen and sleep"),
                          km.Card(self.screen_battery, self.screen_plugged, self.lock_row, self.sleep), self.awake_section,
@@ -119,20 +138,25 @@ class Page(desk.Page):
             self.show_sleep()
 
     def show_sleep(self):
-        settings = self.life.value("Settings") if self.life is not None else None
-        state = self.life.value("SleepState") if settings else None
+        if self.life is not None:
+            self.life.values(self.say_sleep)
+        else:
+            self.say_sleep(None)
+
+    def say_sleep(self, found):
+        if not self.on_screen:
+            return
+        settings = (found or {}).get("Settings")
         if not settings:
             self.sleep.set_subtitle("Sleeping is not set up on this phone yet: apps keep running")
-        elif state == "off":
-            self.sleep.set_subtitle("The phone does not sleep yet, apps pause. Checks for messages: %s"
-                                    % life.CHECK_WORDS.get(settings.get("checkins"), "Normally").lower())
-        else:
-            self.sleep.set_subtitle("The phone sleeps 5 seconds after the screen goes off. Checks for messages: %s"
-                                    % life.CHECK_WORDS.get(settings.get("checkins"), "Normally").lower())
+            return
+        checks = "Checks for messages: %s" % life.CHECK_WORDS.get(settings.get("checkins"), "Normally").lower()
+        self.sleep.set_subtitle("%s. %s" % ("The phone does not sleep yet, apps pause" if found.get("SleepState") == "off" else
+                                            "The phone sleeps 5 seconds after the screen goes off", checks))
 
     def show_mode(self):
-        _title, line = power.describe()
-        self.mode_line.set_text(desktop.phone_words(line))
+        line = UNTIL if power.chosen() else MODE_WORDS.get(power.mode(), "")
+        self.mode_line.set_text(line)
         self.mode_line.set_visible(bool(line))
         now = power.stop(power.mode())
         for stop, (row, mark) in self.modes.items():
@@ -159,8 +183,10 @@ class Page(desk.Page):
             self.say(row, words_for(SCREEN_OFF, self.idle[key]))
         self.lock_now = info["lock"]
         self.say(self.lock_row, words_for(LOCK, self.lock_now) if self.lock_now else "Never")
-        self.pressed = info["buttons"]["POWER_BUTTON"]
-        self.press.set_subtitle(BUTTON.get(self.pressed, "Ask me"))
+        choices, unasked = button_choices()
+        said = info["buttons"]["POWER_BUTTON"]
+        self.pressed = said if said in choices else unasked
+        self.press.set_subtitle(choices[self.pressed])
         self.show_level()
         if self.upower is None:
             from ..values import battery
@@ -207,7 +233,7 @@ class Page(desk.Page):
             self.pressed = value
             self.press.set_subtitle(BUTTON[value])
             self.on_button(key, value)
-        km.choose(self.window, "When I press the power button", list(BUTTON.items()), self.pressed, pick)
+        km.choose(self.window, "When I press the power button", list(button_choices()[0].items()), self.pressed, pick)
 
 
 # --------------------------------------------- while the screen is off --
@@ -232,22 +258,34 @@ class Sleep(host.PhonePage):
                                      on_change=lambda on: self.quiet or self.set("charging", on))
         self.night = km.Card()
         self.now = km.Card()
+        self.saver = host.note("Battery saver is on: until you plug in or choose Balanced, they check once an hour at most.")
+        host.show(self.saver, False)
         self.night_box = host.section("Last night", self.night)
         host.show(self.night_box, False)
         return host.body(km.Card(self.head), km.Section("Check for new messages"),
-                         host.note("For apps set to “Wakes now and then”. They check together, so one wake serves all."), card,
-                         km.Card(self.charging), self.night_box, km.Section("Keeps the phone awake now"), self.now)
+                         host.note("For apps set to “Wakes now and then”. They check together, so one wake serves all."),
+                         self.saver, card, km.Card(self.charging), self.night_box,
+                         km.Section("Keeps the phone awake now"), self.now)
 
     def shown(self):
         self.life = life.client(self.changed)
-        settings = self.life.value("Settings") if self.life is not None else None
+        if self.life is not None:
+            self.life.values(self.fill)
+        else:
+            self.fill(None)
+
+    def fill(self, found):
+        if not self.on_screen:
+            return
+        settings = (found or {}).get("Settings")
+        host.show(self.saver, power.mode() == "saving" and (settings or {}).get("checkins") in ("often", "normal"))
         if not settings:
             self.host.set_state("empty", "Not set up yet", "The part of KiteOS that pauses apps and lets the phone sleep does "
                                 "not run on this phone.", icon="weather-clear-night-symbolic")
             return
         self.host.set_state("ready")
         self.show_settings(settings)
-        if self.life.value("SleepState") == "off":
+        if found.get("SleepState") == "off":
             self.head.set_subtitle("This phone does not sleep yet: its drivers are not ready for it. Apps pause all the same, "
                                    "and calls, texts and alarms come through.")
         self.life.get("KeptAwake", self.show_awake)
@@ -264,14 +302,15 @@ class Sleep(host.PhonePage):
             self.show_settings(value)
         elif what == "Awake":
             self.show_awake(value)
-        elif what == "there" and value and self.on_screen:
-            self.life.get("KeptAwake", self.show_awake)
+        elif what == "there" and self.on_screen and self.life is not None:
+            self.life.values(self.fill)             # it came, or went: the page says which
 
     def set(self, name, value):
         if self.life is not None:
             self.life.do("SetSetting", "sv", name, GLib.Variant("b" if isinstance(value, bool) else "s", value))
             if name == "checkins":
                 self.show_settings({"checkins": value})
+                host.show(self.saver, power.mode() == "saving" and value in ("often", "normal"))
 
     def show_settings(self, settings):
         now = settings.get("checkins")
@@ -304,6 +343,8 @@ class Sleep(host.PhonePage):
         self.now.show_all()
 
     def stop(self, app):
+        if self.life is None:
+            return
         self.life.do("Stop", "s", app)
         self.snack("%s stopped" % life.name(app))
 
@@ -386,6 +427,7 @@ def rounded(cr, x, y, width, height, radius):
 class Use(host.PhonePage):
     id, title = "battery/use", "Battery use"
     MOST = 6
+    life = None
 
     def build(self):
         self.whole = False
@@ -405,10 +447,11 @@ class Use(host.PhonePage):
                                    "estimate; the total is the battery's own."))
 
     def shown(self):
-        made = life.client()
+        made = self.life or life.client()
         if made is None:
             self.fill(None)
             return
+        self.life = made
         if not self.times.get_children():
             self.host.set_state("loading")
         made.get("Usage", self.fill, "u", 24)
@@ -423,7 +466,7 @@ class Use(host.PhonePage):
             return
         self.host.set_state("ready")
         self.usage = usage
-        levels = [(p["time"], p["percent"]) for p in usage["levels"]]
+        levels = in_order([(p["time"], p["percent"]) for p in usage["levels"]])
         self.chart.show_levels(levels)
         self.head.title.set_text("%s used" % life.percent(totals.get("drop", 0)))
         self.head.set_subtitle("%d %% now" % levels[-1][1])
@@ -460,6 +503,12 @@ class Use(host.PhonePage):
     def show_all(self):
         self.whole = True
         self.fill_apps()
+
+
+def in_order(levels):
+    """[(time, per cent)] without what a clock that was set back has left: moments after the newest one."""
+    end = levels[-1][0]
+    return [p for p in levels if p[0] <= end]
 
 
 class Chart(Gtk.DrawingArea):
@@ -518,12 +567,13 @@ class Chart(Gtk.DrawingArea):
         cr.set_source_rgba(ink.red, ink.green, ink.blue, 0.72)
         hour = 6 * 3600
         zone = time.localtime(end).tm_gmtoff
-        moment = ((int(begin) + zone) // hour + 1) * hour - zone
+        moment, free = ((int(begin) + zone) // hour + 1) * hour - zone, left
         while moment < end:
             layout.set_text(time.strftime("%H:%M", time.localtime(moment)), -1)
             x = spot(moment, 0)[0] - layout.get_pixel_size()[0] / 2
-            if left <= x and x + layout.get_pixel_size()[0] <= left + width:
+            if free <= x and x + layout.get_pixel_size()[0] <= left + width:
                 cr.move_to(x, top + height + 6)
                 PangoCairo.show_layout(cr, layout)
+                free = x + layout.get_pixel_size()[0] + 8           # large words: every second one
             moment += hour
         return False

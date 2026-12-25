@@ -328,8 +328,9 @@ def answer(request):
     if do == "stats":
         return dict(memory(), first_frame_ms=round((state["mapped"] - STARTED) * 1000))
     if do == "type":
-        window = next(w for w in Gtk.Window.list_toplevels() if w.is_active() or w.get_mapped())
-        focus = window.get_focus()
+        windows = sorted((w for w in Gtk.Window.list_toplevels() if w.get_mapped()), key=lambda w: (
+            not w.is_active(), not isinstance(w.get_focus(), (Gtk.Editable, Gtk.TextView))))       # a sheet has one of its own
+        focus = windows[0].get_focus() if windows else None
         if isinstance(focus, Gtk.Editable):
             focus.set_position(focus.insert_text(request["text"], focus.get_position()))      # the cursor goes along, as when typed
         elif isinstance(focus, Gtk.TextView):

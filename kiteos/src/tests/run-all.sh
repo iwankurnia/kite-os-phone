@@ -23,18 +23,9 @@ echo "== package build"
 # (no downloads for kite-phone and kite-git-credentials here: the tests run offline, without curl;
 # the release's own package build fetches and checks them)
 d=$(mktemp -d); KITE_NO_DOWNLOADS=1 scripts/build-packages.sh "$d"; rm -rf "$d"
-tests/test-system.sh
-tests/test-hardware.sh
-tests/test-bios.sh
-tests/test-graphics.sh
-tests/test-howdy.sh
-tests/test-storage.sh
-tests/test-shell.sh
-tests/test-flavour.sh
-tests/test-firewall.sh
-tests/test-notes.sh
-tests/test-machines.sh
-tests/test-git-credentials.sh
-tests/test-installer.sh
-tests/test-installer-app.sh
-tests/test-setup.sh
+# All of them, also after one that failed: a run here takes minutes, and one fault at a time takes hours.
+red=()
+for part in system hardware bios graphics howdy storage shell flavour firewall notes machines git-credentials installer installer-app setup; do
+    "tests/test-$part.sh" || red+=("$part")
+done
+[ ${#red[@]} = 0 ] || { echo "failed: ${red[*]}"; exit 1; }

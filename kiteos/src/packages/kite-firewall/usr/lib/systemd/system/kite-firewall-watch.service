@@ -4,6 +4,8 @@
 [Unit]
 Description=KiteOS Firewall blocked-connection watcher
 After=kite-firewall.service
+# Started again whenever the list of apps changes: five changes in ten seconds would else leave it dead
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple

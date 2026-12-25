@@ -9,7 +9,10 @@
 #   kite-storage status
 #   kite-storage setup DEVICE [--format] [--label NAME]
 #   kite-storage install [--app-ext] [--data-ext] [--user USER]
-#                        [--reinstall] [--allow-downgrades] PKG|FILE.deb...
+#                        [--reinstall] [--allow-downgrades]
+#                        [--expect-sha256 SUM] PKG|FILE.deb...
+#                                           (a file only if root's own copy of it
+#                                            is the one App Centre asked about)
 #   kite-storage move-app PKG...            kite-storage restore-app PKG...
 #   kite-storage move-data PKG --user USER  kite-storage restore-data PKG --user USER
 #   kite-storage move-dir DIR [--user USER] kite-storage restore-dir DIR
@@ -130,12 +133,18 @@ live_disk() {
 }
 
 # True for a disk that can be unplugged: USB, removable or hot-plug, or an SD
-# card (an eMMC reports "MMC" as its type, an SD card "SD").
+# card (an eMMC reports "MMC" as its type, an SD card "SD"). On the MMC bus only
+# that type counts, not what lsblk makes of the bus (some versions call all of it
+# hot-pluggable): there is the built-in eMMC too, with its boot areas
+# (mmcblk0boot0 can hold a phone's boot loader).
 disk_is_external() {
     local disk=$1 tran rm hotplug
+    case "$disk" in
+        mmcblk*[!0-9]*) return 1 ;;             # a boot area, its key store: never a card
+        mmcblk*) [ "$(cat "${KITE_SYS_BLOCK:-/sys/block}/$disk/device/type" 2>/dev/null)" = SD ]; return ;;
+    esac
     read -r tran rm hotplug < <(lsblk -dno TRAN,RM,HOTPLUG "/dev/$disk" 2>/dev/null | awk '{ if (NF == 2) print "-", $1, $2; else print $1, $2, $3 }')
-    [ "$tran" = usb ] || [ "$rm" = 1 ] || [ "$hotplug" = 1 ] && return 0
-    [ "$(cat "/sys/block/$disk/device/type" 2>/dev/null)" = SD ]
+    [ "$tran" = usb ] || [ "$rm" = 1 ] || [ "$hotplug" = 1 ]
 }
 
 # Folders that must never be moved: the system's own, and anything with a
@@ -457,7 +466,8 @@ cmd_setup() {
     local tmp
     tmp=$(mktemp)
     awk -v m="$EXT_MOUNT" '$2 != m' /etc/fstab > "$tmp"
-    printf 'UUID=%s %s %s defaults,noatime,nofail,x-systemd.device-timeout=5s 0 2\n' "$uuid" "$EXT_MOUNT" "$fstype" >> "$tmp"
+    # nosuid, nodev: whoever has the card in another computer can put a program on it that runs as root here
+    printf 'UUID=%s %s %s defaults,nosuid,nodev,noatime,nofail,x-systemd.device-timeout=5s 0 2\n' "$uuid" "$EXT_MOUNT" "$fstype" >> "$tmp"
     cat "$tmp" > /etc/fstab
     rm -f "$tmp"
     systemctl daemon-reload 2>/dev/null || true
@@ -576,7 +586,7 @@ cmd_install() {
     # pkgs: what apt installs (package names or .deb files); names: the
     # package names, for moving to the external disk. A .deb file (opened in
     # Files) is copied to a folder apt's sandbox user can read.
-    local app_ext=0 data_ext=0 user pkgs=() names=() extra=() debdir="" f
+    local app_ext=0 data_ext=0 user pkgs=() names=() extra=() debdir="" f sum=""
     user=$(parse_user)
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -584,17 +594,25 @@ cmd_install() {
             --data-ext) data_ext=1 ;;
             --user) shift; user=${1:?} ;;
             --reinstall|--allow-downgrades) extra+=("$1") ;;
+            --expect-sha256) shift; sum=${1:?} ;;
             -*) die "unknown option: $1" ;;
             *.deb)
                 [ -f "$1" ] || die "no such file: $1"
-                f=$(dpkg-deb -f "$1" Package 2>/dev/null) || die "not a package file: $1"
-                [ -n "$f" ] || die "not a package file: $1"
                 if [ -z "$debdir" ]; then
                     debdir=$(mktemp -d)
-                    chmod 755 "$debdir"
+                    # shellcheck disable=SC2064
+                    trap "rm -rf '$debdir'" EXIT
                 fi
-                cp -- "$1" "$debdir/$f.deb"
+                # Everything is read from root's own copy, still in a folder nobody else can
+                # open: the file lies where other programs may write (Downloads).
+                (umask 077; cp -- "$1" "$debdir/file")
+                [ -z "$sum" ] || [ "$(sha256sum < "$debdir/file" | cut -d' ' -f1)" = "$sum" ] ||
+                    die "$1 is not installed: it has changed since you were asked about it"
+                f=$(dpkg-deb -f "$debdir/file" Package 2>/dev/null) || die "not a package file: $1"
+                [[ "$f" =~ ^[a-z0-9][a-z0-9+.-]+$ ]] || die "not a package file: $1"
+                mv "$debdir/file" "$debdir/$f.deb"
                 chmod 644 "$debdir/$f.deb"
+                chmod 755 "$debdir"
                 pkgs+=("$debdir/$f.deb")
                 names+=("$f") ;;
             *) pkgs+=("$1"); names+=("$1") ;;
@@ -604,8 +622,6 @@ cmd_install() {
     (( ${#pkgs[@]} > 0 )) || die "which package(s)?"
     if (( app_ext || data_ext )); then require_ext; fi
     if (( data_ext )) && [ -z "$user" ]; then die "--data-ext needs --user USER"; fi
-    # shellcheck disable=SC2064
-    [ -n "$debdir" ] && trap "rm -rf '$debdir'" EXIT
 
     local aptopts=()
     if ext_ready; then

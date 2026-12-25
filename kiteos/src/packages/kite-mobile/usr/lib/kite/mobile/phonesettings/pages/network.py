@@ -3,7 +3,7 @@ proxy. All of it is the laptop's page; here a network is a row to tap, and what
 can be changed about the one in use is a page of its own."""
 import kitemobile as km
 import kiteui
-from gi.repository import GObject, Gtk
+from gi.repository import GLib, GObject, Gtk
 
 from .. import desktop, host
 
@@ -50,12 +50,38 @@ class Page(desk.Page):
         """On the page of the network."""
 
     # -- one row for each network
+    listed = None
+
+    def queue_refresh(self, *_):
+        """A search brings a dozen signals at once: one look for all of them."""
+        if not self.refresh_queued and self.on_screen:
+            self.refresh_queued = GLib.timeout_add(150, self.refresh)
+
+    def shown(self):
+        self.listed = None                      # its rows act through the client of the last time
+        super().shown()
+
+    def show_empty(self, icon, title, text=None):
+        self.listed = None                      # it hides the list
+        super().show_empty(icon, title, text)
+
     def show_wifi(self, wifi):
+        """The list is made anew only when it would look or act differently: a row that is replaced under a finger
+        does not feel the tap."""
+        seen = wifi is not None and (
+            self.client.wireless_get_enabled(), self.client.wireless_hardware_get_enabled(), self.active_network(wifi),
+            self.active_hotspot(wifi) is not None, self.busy_ssid, self.all_shown,
+            frozenset(desk.connection_ssid(c) for c in self.client.get_connections()),
+            frozenset((ap.get_path(), desk.ssid_text(ap), net.strength_words(ap.get_strength()), desk.is_secure(ap))
+                      for ap in wifi.get_access_points()))
+        if seen and seen == self.listed:
+            return
+        self.listed = seen
         super().show_wifi(wifi)
         rows = self.networks.get_children()
         if len(rows) > FIRST + 1 and not self.all_shown:
             for row in rows[FIRST:]:
-                self.networks.remove(row)
+                row.destroy()
             self.networks.add_row(km.Row("Show all %d networks" % len(rows), icon="pan-down-symbolic",
                                          on_activate=self.show_all, chevron=False))
         self.networks.show_all()
@@ -171,13 +197,13 @@ class Network(host.PhonePage):
         self.save(conn, values)
 
     def edit(self, conn):
-        values = netdialogs.ask_ip(self.window, self.ssid, desk.nmconn.ip_form(conn))
+        now = desk.nmconn.ip_form(conn)
+        values = netdialogs.ask_ip(self.window, self.ssid, now)
         if values is not None:
+            values["metered"] = now.get("metered", False)       # "Save data here", on the page before
             self.save(conn, values)
 
     def save(self, conn, values):
-        from gi.repository import GLib
-
         def reapplied(device, result, _data):
             try:
                 device.reapply_finish(result)

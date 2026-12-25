@@ -270,7 +270,8 @@ def plan(facts):
     on, "flight": flight mode, "client_freq": the frequency of the Wi-Fi
     network it is connected to (None: not connected), "client_ssid",
     "other": words for an internet connection that is not Wi-Fi ("the wired
-    connection", ...; None), "phy": parse_phy() of the card (None: not
+    connection", ...; None), "spare": one that would take over once Wi-Fi is
+    left (a modem's, connected beside Wi-Fi), "phy": parse_phy() of the card (None: not
     known), "band": the band chosen in Settings}.
 
     -> {"ok", "mode": "share" | "own" | None, "reason": why not, "warn":
@@ -311,6 +312,7 @@ def plan(facts):
             out.update(ok=True, mode="share", band=band, channel=freq_channel(freq),
                        source=other or "Wi-Fi (%s)" % ssid)
             return out
+        other = other or facts.get("spare")
         if other:
             band, channel = pick_channel(phy, facts.get("band"))
             out.update(ok=True, mode="own", band=band, channel=channel, source=other,
@@ -768,7 +770,8 @@ class Controller:
         out = {"wifi": wifi is not None, "ap": self.available(), "flight": self.flight(),
                "radio": bool(self.client is not None and self.client.wireless_get_enabled()
                              and self.client.wireless_hardware_get_enabled()),
-               "client_freq": None, "client_ssid": None, "other": None, "phy": self.phy,
+               "client_freq": None, "client_ssid": None, "other": None, "spare": None,
+               "phy": self.phy,
                "band": chosen_band(self.connection()),
                "pending": self.reading_phy}
         if wifi is not None and wifi.get_state() == NM.DeviceState.ACTIVATED \
@@ -786,6 +789,8 @@ class Controller:
             if active.get_default() or active.get_default6():
                 out["other"] = other_words(kind, active.get_id())
                 break
+            if kind in ("gsm", "cdma"):
+                out["spare"] = other_words(kind, active.get_id())
         return out
 
     def plan(self):
