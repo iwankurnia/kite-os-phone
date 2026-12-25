@@ -1,0 +1,210 @@
+#!/bin/sh
+# The only program of KiteOS that writes to a partition other than its own: the
+# phone's BOOT, for a new kernel or the former one again. /usr/sbin/kite-kernel
+# calls it in the running system, the start-up image (image/initramfs/init) when
+# a new kernel did not start.
+#
+#   boot-partition find                     its device, when all is as it must be
+#   boot-partition read FILE                the whole partition into FILE
+#   boot-partition write FILE SIZE SHA256   FILE into it, read back and compared
+#   boot-partition mend FILE SIZE SHA256    the same, over a BOOT that is damaged:
+#                                           what lies there is not asked about
+#
+# It ends with 0: done; 1: refused, nothing was written; 3: BOOT was written to
+# and does NOT hold what it should: do not restart, write again. With anything
+# else it was ended by somebody: then nobody knows, and whoever called it has to look.
+#
+# There is no way to name another target: which partition it is stands in
+# /usr/share/kite/device/boot.conf, and name, size, place and content must all
+# agree. Everything else on that disk stays locked by the kernel meanwhile
+# (lock-partitions); this unlocks one partition, for the moment it takes.
+#
+# For dash and busybox. No variable from outside is used.
+set -u
+LC_ALL=C
+export LC_ALL
+CONF=/usr/share/kite/device/boot.conf
+[ -f "$CONF" ] || CONF=/etc/kite-boot.conf	# in the start-up image
+PLACE=/var/lib/kite/boot/place
+[ ! -d /sysroot/var/lib/kite/boot ] || PLACE=/sysroot/var/lib/kite/boot/place
+WORK=/run/kite-boot
+DEV=
+UNLOCKED=
+
+say() { echo "boot-partition: $*" >&2; }
+refuse() { say "$*. Nothing was written."; exit 1; }
+
+value() { # KEY FILE: a plain word, or nothing
+	sed -n "s/^$1=\([A-Za-z0-9._+-]*\)\$/\1/p" "$2" 2>/dev/null | head -n 1
+}
+
+number() { # little-endian number of $3 bytes at byte $2 of file $1
+	bytes=$(dd if="$1" bs=1 skip="$2" count="$3" 2>/dev/null | od -An -v -tx1 | tr -d ' \n')
+	out=
+	while [ -n "$bytes" ]; do
+		out=${bytes%"${bytes#??}"}$out
+		bytes=${bytes#??}
+	done
+	echo $((0x${out:-0}))
+}
+
+sum() { sha256sum | cut -d' ' -f1; }
+
+# What S-Boot starts, made by kernel/make-boot.sh for this very phone: Android's
+# header, a page of 2048 bytes, and behind the first 64 bytes of the kernel
+# (uniLoader) the words that uniLoader-kiteos.patch puts there.
+ours() { # file or device
+	[ "$(dd if="$1" bs=8 count=1 2>/dev/null)" = 'ANDROID!' ] || return 1
+	[ "$(number "$1" 36 4)" = 2048 ] || return 1
+	[ "$(dd if="$1" bs=1 skip=2112 count=64 2>/dev/null | tr -d '\0')" = "KiteOS boot image: $DEVICE" ]
+}
+
+find_it() { # sets DEV, or refuses
+	DEVICE=$(value DEVICE "$CONF") NAME=$(value NAME "$CONF") SIZE=$(value SIZE "$CONF")
+	[ -n "$DEVICE" ] || refuse "This phone has no $CONF"
+	# not "whatever stands in the file"
+	case $NAME in BOOT|boot) ;; *) refuse "\"$NAME\" is never written" ;; esac
+	case $SIZE in ''|*[!0-9]*) refuse "The size of $NAME is not known" ;; esac
+	found=
+	# A file that somebody has opened as a disk, which any app may do, must not even count as
+	# a second one, or an app could keep the former kernel from being put back. It is looked
+	# at only where there is nothing else (the tests; whoever writes there writes to that file).
+	for made_up in '' 1; do
+		[ -z "$found" ] || break
+		for b in /sys/class/block/*; do
+			[ -f "$b/partition" ] || continue
+			grep -qx "PARTNAME=$NAME" "$b/uevent" 2>/dev/null || continue
+			b=$(readlink -f "$b")
+			disk=${b%/*}
+			# never a memory card or a stick, whatever it calls its partitions
+			[ "$(cat "$disk/device/type" 2>/dev/null)" != SD ] || continue
+			[ "$(cat "$disk/removable")" = 0 ] || continue
+			case $disk in
+			*/usb*) continue ;;
+			*/virtual/*) [ -n "$made_up" ] || continue ;;
+			*) [ -z "$made_up" ] || continue ;;
+			esac
+			[ -z "$found" ] || refuse "There are two partitions called $NAME"
+			found=$b
+		done
+	done
+	[ -n "$found" ] || refuse "The phone's storage has no partition called $NAME"
+	disk=${found%/*} DEV=/dev/${found##*/}
+	[ "$(cat "$found/size")" = $((SIZE / 512)) ] || refuse "$NAME has another size than that of a $DEVICE"
+	home=
+	for p in "$disk"/*/partition; do
+		p=${p%/partition}
+		! grep -qx 'PARTNAME=USERDATA' "$p/uevent" || home=$p
+	done
+	[ -n "$home" ] && [ "$home" != "$found" ] || refuse "$NAME is not on the disk that KiteOS is on"
+	# where it was at the first good start (kite-kernel started), and must stay
+	if [ -f "$PLACE" ]; then
+		[ "$(cat "$found/partition") $(cat "$found/start")" = "$(value NUMBER "$PLACE") $(value START "$PLACE")" ] ||
+			refuse "$NAME is not where it has been before"
+	fi
+	# a table in which two partitions share a place: a write to one is a write to the other
+	from=$(cat "$found/start")
+	for p in "$disk"/*/partition; do
+		p=${p%/partition}
+		[ "$p" != "$found" ] || continue
+		at=$(cat "$p/start") long=$(cat "$p/size")
+		[ -n "$from" ] && [ -n "$at" ] && [ -n "$long" ] || refuse "The place of ${p##*/} cannot be read"
+		[ $((at + long)) -le "$from" ] || [ "$at" -ge $((from + SIZE / 512)) ] || refuse "${p##*/} lies in the same place as $NAME"
+	done
+	[ -b "$DEV" ] || refuse "$DEV is missing"
+	[ "$(cat "$found/dev")" = "$(stat -c '%t %T' "$DEV" | { read -r a b; echo $((0x$a)):$((0x$b)); })" ] || refuse "$DEV is another device"
+	[ -z "$(ls "$found/holders" 2>/dev/null)" ] || refuse "$NAME is in use"
+	! grep -q " $(cat "$found/dev") " /proc/self/mountinfo || refuse "$NAME is mounted"
+}
+
+lock_again() {
+	[ -n "$UNLOCKED" ] || return 0
+	UNLOCKED=
+	blockdev --setro "$DEV"
+	[ "$(cat "$found/ro")" = 1 ] || say "$NAME could NOT be locked again"
+}
+
+case ${1:-} in
+find) [ $# = 1 ] || exit 2 ;;
+read) [ $# = 2 ] || exit 2 ;;
+write|mend) [ $# = 4 ] || exit 2 ;;
+*) sed -n '7,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac
+find_it
+
+case $1 in
+find)
+	echo "$DEV"
+	exit ;;
+read)
+	blockdev --flushbufs "$DEV"
+	dd if="$DEV" of="$2" bs=1048576 conv=fsync 2>/dev/null || { say "$NAME could not be read"; exit 1; }
+	[ "$(sum < "$2")" = "$(sum < "$DEV")" ] || { say "the copy of $NAME is not the same"; exit 1; }
+	exit ;;
+esac
+
+# ------------------------------------------------------------------ write --
+how=$1 file=$2 bytes=$3 want=$4
+case $bytes in ''|*[!0-9]*) refuse "\"$bytes\" is not a size" ;; esac
+[ ${#want} = 64 ] || refuse "\"$want\" is not a checksum"
+[ "$bytes" -gt 1048576 ] && [ "$bytes" -le "$SIZE" ] || refuse "$bytes bytes do not fit $NAME, or are too few for a kernel"
+
+# Never two at the same time; a lock goes with whoever held it, however that one ended.
+# (Debian's busybox has none, and in the start-up image there is nobody else.)
+if command -v flock > /dev/null; then
+	umask 077	# who can open a file can hold its lock: root only
+	exec 9> /run/kite-boot.lock
+	flock -n 9 || refuse "Somebody else is writing to $NAME"
+fi
+trap 'lock_again; rm -rf "$WORK"' EXIT
+rm -rf "$WORK"
+mkdir -m 700 "$WORK" || refuse "There is no room in the memory"
+trap '' HUP INT TERM PIPE QUIT TSTP
+
+# From memory: what is written is what was looked at, and it is quick
+cp "$file" "$WORK/image" 2>/dev/null || refuse "$file cannot be read, or the memory is full"
+[ "$(stat -c %s "$WORK/image")" = "$bytes" ] || refuse "$file has another size than it should"
+[ "$(sum < "$WORK/image")" = "$want" ] || refuse "$file is damaged (its checksum is wrong)"
+ours "$WORK/image" || refuse "$file is not a boot image of KiteOS for a $DEVICE"
+[ "$how" = mend ] || ours "$DEV" || refuse "$NAME holds something that is not KiteOS's"
+
+for p in "$disk"/*/partition; do
+	p=${p%/partition}
+	if [ "$p" = "$found" ] || [ "$p" = "$home" ]; then continue; fi
+	[ "$(cat "$p/ro")" = 1 ] || refuse "${p##*/} is not locked against writing"
+done
+
+there() { # what the storage holds, not what the memory remembers of it
+	blockdev --flushbufs "$DEV"
+	echo 3 > /proc/sys/vm/drop_caches
+	head -c "$bytes" "$DEV" | sum
+}
+
+blockdev --flushbufs "$DEV"
+before=$(sum < "$DEV")
+say "writing $bytes bytes to $NAME ($DEV)"
+try=0 begun=
+while [ $try -lt 3 ]; do
+	try=$((try + 1))
+	UNLOCKED=1
+	blockdev --setrw "$DEV"
+	if [ "$(cat "$found/ro")" != 0 ]; then
+		[ -n "$begun" ] || refuse "$NAME cannot be unlocked"
+		sleep 1
+		continue
+	fi
+	begun=1 sure=1
+	dd if="$WORK/image" of="$DEV" bs=1048576 conv=notrunc,fsync 2>"$WORK/said" || { sure=; say "try $try: $(tail -n 1 "$WORK/said")"; }
+	lock_again
+	# What can be read back may still be in the storage's own memory when it has not
+	# said "kept": that counts only when it never says so
+	if [ "$(there)" = "$want" ] && { [ -n "$sure" ] || [ $try = 3 ]; }; then
+		say "written, read back and the same; $NAME is locked again"
+		exit 0
+	fi
+	say "try $try: $NAME does not hold what was written"
+done
+blockdev --flushbufs "$DEV"
+[ "$(sum < "$DEV")" != "$before" ] || refuse "$NAME could not be written to; it holds what it held before"
+say "$NAME is DAMAGED: do not restart or switch off the phone, and write again"
+exit 3

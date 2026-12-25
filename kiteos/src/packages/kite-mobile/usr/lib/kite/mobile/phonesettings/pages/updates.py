@@ -2,8 +2,8 @@
 
 /var/lib/kite/updates.json is root's count (kite-updates-count, after every run of
 apt); this page reads it and listens to it with one inotify watch. Installing is
-App Centre's. KiteOS itself has no packages for phones yet: the image names its own
-repository in /etc/kite/update.conf, and that has no release."""
+App Centre's, KiteOS's own packages too (kite-update). The kernel is written from here
+(kernel.py), after somebody has read how to come back from one that does not start."""
 import json
 import os
 import time
@@ -11,13 +11,11 @@ import time
 import kitemobile as km
 from gi.repository import Gio, GLib
 
-from .. import desktop, host
+from .. import host
 from ..values import kite_version
+from . import kernel
 
-util = desktop.module("util")
 STATE = os.environ.get("KITE_UPDATES_STATE", "/var/lib/kite/updates.json")
-CONF = os.environ.get("KITE_UPDATE_CONF", "/etc/kite/update.conf")
-PHONE_REPO = "kite-os-phone"
 
 
 def read():
@@ -27,12 +25,14 @@ def read():
         found = found if isinstance(found, dict) else {}
     except (OSError, ValueError):
         found = {}
-    return found, util.read_conf(CONF).get("REPO", "")
+    return found, kernel.state()
 
 
 def ago(seconds):
     if not seconds:
         return "never"
+    if seconds > time.time() + 300:
+        return "when the phone had another date"
     days = int((time.time() - seconds) // 86400)
     if days < 1:
         return time.strftime("today at %H:%M", time.localtime(seconds)) \
@@ -49,7 +49,8 @@ def names(packages, most=3):
 class Page(host.PhonePage):
     rows = (("waiting", "Updates waiting", "install upgrade new version apps"),
             ("security", "Security updates", "automatic debian unattended"),
-            ("kiteos", "KiteOS version", "system image release"))
+            ("kiteos", "KiteOS version", "system image release"),
+            ("kernel", "Kernel", "linux boot start new former back"))
 
     def build(self):
         self.monitor = None
@@ -60,9 +61,14 @@ class Page(host.PhonePage):
             "Security updates", "Debian's install by themselves while the phone charges on Wi-Fi",
             icon="security-high-symbolic", lines=4))
         self.system = self.keep("kiteos", km.Row("KiteOS", "", icon="smartphone-symbolic", lines=6))
+        self.kernel = self.keep("kernel", km.Row("Kernel", "", icon="application-x-firmware-symbolic", lines=6,
+                                                 on_activate=lambda: self.push(self.part("kernel"))))
         self.foot = km.BigButton("Open App Centre", self.on_open)
         return host.body(km.Card(self.head), km.Section("Waiting"), km.Card(self.debian, self.flathub),
-                         km.Section("By itself"), km.Card(security), km.Section("KiteOS"), km.Card(self.system))
+                         km.Section("By itself"), km.Card(security), km.Section("KiteOS"), km.Card(self.system, self.kernel))
+
+    def part(self, name):
+        return kernel.Page(self.window) if name == "kernel" else None
 
     def shown(self):
         self.later(read, self.fill)
@@ -78,12 +84,22 @@ class Page(host.PhonePage):
             self.monitor = None
 
     def fill(self, found):
-        state, repo = found
+        state, phone = found
         packages = [p for p in state.get("packages") or [] if isinstance(p, dict)]
         flatpak = state.get("flatpak") or {}
         apps = [p for p in flatpak.get("packages") or [] if not p.get("runtime")]
-        total = int(state.get("count") or 0) + len(apps)
-        if not state:
+        newer = state.get("kiteos") or {}
+        version = kite_version()
+        # (the count is from the last look; what was installed since is known)
+        own = newer.get("state") == "updates" and str(newer.get("tag") or "").lstrip("v") != version
+        total = int(state.get("count") or 0) + len(apps) + own
+        if phone["state"] in ("damaged", "writing"):
+            self.head.title.set_text("Do not switch off the phone")
+            self.head.set_subtitle("See Kernel, at the end of this page")
+        elif phone["state"] == "ready" and not total:
+            self.head.title.set_text("A new kernel is ready")
+            self.head.set_subtitle("All else is up to date. See Kernel, at the end of this page")
+        elif not state:
             self.head.title.set_text("Not looked yet")
             self.head.set_subtitle("KiteOS looks twice a day while the phone charges. App Centre looks at once")
         else:
@@ -92,15 +108,15 @@ class Page(host.PhonePage):
             self.head.set_subtitle("Last looked: %s" % ago(state.get("checked")))
         self.debian.set_subtitle(names(packages) or "Nothing")
         self.flathub.set_subtitle(names(apps) or ("Nothing" if flatpak.get("checked") else "Not asked yet"))
-        version = kite_version()
         mine = "This phone has %s. " % version if version else ""
-        if repo.endswith(PHONE_REPO):
-            self.system.set_subtitle(mine + "KiteOS for phones is being made: new versions do not come by themselves yet, but as "
-                                            "a new image from a computer.")
-        else:
-            newer = (state.get("kiteos") or {})
-            self.system.set_subtitle(mine + ("%s is out." % newer.get("tag") if newer.get("state") == "updates" else
-                                             "It is the newest."))
+        self.system.set_subtitle(mine + (
+            "%s is ready to install" % (newer.get("tag") or "A newer one").lstrip("v") if own else
+            "It is the newest." if newer.get("state") in ("current", "updates") else
+            "A newer one is being made: look again in half an hour." if newer.get("state") == "building" else
+            "There is no other release for phones yet." if "No KiteOS" in str(newer.get("message")) else
+            "Whether there is a newer one could not be asked." if newer.get("state") == "error" else "Not asked yet."))
+        self.kernel.set_subtitle(kernel.line(phone))
+        host.show(self.kernel, phone["state"] != "none")
         self.foot.set_text("Install in App Centre" if total else "Look now in App Centre")
 
     def on_open(self):

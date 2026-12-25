@@ -953,7 +953,7 @@ ku.plan = lambda r: [("kite-system", "1.0.0", "1.1.0", r["assets"][2])]
 ku.os.geteuid = lambda: 0
 ku.fetch = lambda url, binary=False: __import__("json").dumps([release]) if url.startswith("https://api.") else ("a" * 64 + "  kite-system_1.1.0_all.deb" if url.endswith(".sha256") else b"deb")
 ku.hashlib.sha256 = lambda d: type("H", (), {"hexdigest": lambda self: "a" * 64})()
-ku.subprocess.run = lambda *a, **k: type("R", (), {"returncode": 0})()
+ku.subprocess.run = lambda *a, **k: type("R", (), {"returncode": 0, "stdout": ""})()
 ku.recover = lambda: True; ku.keep_previous = lambda *a: None; ku.remember_current = lambda *a: None
 calls = []
 ku.os.execv = lambda prog, argv: calls.append(argv)

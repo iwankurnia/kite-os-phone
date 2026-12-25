@@ -36,6 +36,7 @@ VARIANTS = {                    # name -> (theme, text size, keyboard, wallpaper
     "light": ("light", 1.0, False, SILK),
     "dark": ("dark", 1.0, False, SILK),
     "end": ("light", 1.0, False, SILK),         # scrolled to the page's end
+    "end160": ("light", 1.6, False, SILK),      # the same with large text
     "text160": ("light", 1.6, False, SILK),
     "keyboard": ("dark", 1.0, True, SILK),
     # the hard ones: light mode on a dark picture, dark mode on a bright one, a busy one
@@ -523,7 +524,7 @@ def shoot(screen, out):
                 app.quiet(int(screen.get("settle", 0)))
                 for line in screen["steps"]:
                     step(session, app, line)
-                if variant == "end":
+                if variant in ("end", "end160"):
                     for _again in range(4):         # a list that builds its rows as they come near grows with them
                         app.ask("bring")
                         app.quiet()
