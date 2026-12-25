@@ -122,7 +122,7 @@ class Graph(Gtk.DrawingArea):
     def _draw(self, _w, cr):
         context = self.get_style_context()
         found, accent = context.lookup_color("kite_accent")
-        ink = context.get_color(Gtk.StateFlags.NORMAL)
+        ink = context.get_color(context.get_state())
         accent = accent if found else ink
         width, height = self.get_allocated_width(), self.get_allocated_height()
         if not self.small:

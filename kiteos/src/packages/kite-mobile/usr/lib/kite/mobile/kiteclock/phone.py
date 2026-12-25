@@ -193,7 +193,7 @@ def screens():
             context = self.get_style_context()
             ink = context.get_color(context.get_state())
             width, middle = self.get_allocated_width(), self.get_allocated_height() / 2
-            font = context.get_font(Gtk.StateFlags.NORMAL).copy()
+            font = context.get_font(context.get_state()).copy()
             for step in range(-2, 3):
                 index = int(round(self.at)) + step
                 away = index - self.at

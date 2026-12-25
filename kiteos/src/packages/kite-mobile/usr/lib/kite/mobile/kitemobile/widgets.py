@@ -1287,7 +1287,7 @@ class Avatar(Gtk.DrawingArea):
         cr.set_source(fill)
         cr.fill()
         layout = self.create_pango_layout(self.words[0].upper() if known else "?")
-        font = self.get_style_context().get_font(Gtk.StateFlags.NORMAL).copy()
+        font = self.get_style_context().get_font(self.get_state_flags()).copy()
         font.set_weight(Pango.Weight.SEMIBOLD)
         font.set_absolute_size(size * 0.42 * Pango.SCALE)
         layout.set_font_description(font)

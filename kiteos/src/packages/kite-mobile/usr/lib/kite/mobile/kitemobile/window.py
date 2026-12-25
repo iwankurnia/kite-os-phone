@@ -296,6 +296,8 @@ class Page(Gtk.Overlay):
             self.bar.set_no_show_all(low)
             self.bar.set_visible(not low)
             self._layout()
+            self.head_height = self.head.get_preferred_height()[1] - FADE       # now: reveal() comes next
+            self._room()
 
     def _layout(self):
         top, bottom = self._insets

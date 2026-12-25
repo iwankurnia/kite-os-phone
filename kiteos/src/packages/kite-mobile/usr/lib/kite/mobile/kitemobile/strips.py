@@ -431,7 +431,7 @@ class Strips:
         self.kinetic.settle_picture()
         top = self.sw.get_toplevel()
         if top.get_window() is not None and not top.get_app_paintable() and \
-                top.get_style_context().get_background_color(Gtk.StateFlags.NORMAL).alpha >= 1:       # as GTK says it itself
+                top.get_style_context().get_background_color(top.get_state_flags()).alpha >= 1:       # as GTK says it itself
             top.get_window().set_opaque_region(cairo.Region(cairo.RectangleInt(
                 0, 0, top.get_allocated_width(), top.get_allocated_height())))
         self.sw.queue_draw()

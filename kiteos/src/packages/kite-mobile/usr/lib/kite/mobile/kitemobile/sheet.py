@@ -181,7 +181,7 @@ class Sheet:
         self.foot.set_visible(not low)
         self.foot.set_margin_bottom(bottom + (metrics.SMALL if self.foot.get_children() else 0))
         style = self.body.get_style_context()
-        sides = style.get_padding(Gtk.StateFlags.NORMAL)
+        sides = style.get_padding(style.get_state())
         inside = width - sides.left - sides.right           # as it wraps on the screen, not as it would like to
         others = sum(w.get_preferred_height_for_width(inside)[1] for w in self.body.get_children()
                      if w is not self.scroller and w.get_visible()) + sides.top + sides.bottom

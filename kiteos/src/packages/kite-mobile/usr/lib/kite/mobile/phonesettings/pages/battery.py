@@ -345,7 +345,7 @@ class Band(Gtk.DrawingArea):
         context = self.get_style_context()
         width, start = self.get_allocated_width() - 32, self.night["from"]
         full = max(1, self.night["to"] - start)
-        accent, ink = colour(context, "kite_accent"), context.get_color(Gtk.StateFlags.NORMAL)
+        accent, ink = colour(context, "kite_accent"), context.get_color(context.get_state())
         rounded(cr, 16, 10, width, 14, 7)
         cr.set_source_rgba(ink.red, ink.green, ink.blue, 0.12)
         cr.fill()
@@ -370,7 +370,7 @@ class Band(Gtk.DrawingArea):
 
 def colour(context, name):
     found, value = context.lookup_color(name)
-    return value if found else context.get_color(Gtk.StateFlags.NORMAL)
+    return value if found else context.get_color(context.get_state())
 
 
 def rounded(cr, x, y, width, height, radius):
@@ -481,7 +481,7 @@ class Chart(Gtk.DrawingArea):
         if not self.levels:
             return False
         context = self.get_style_context()
-        ink, accent = context.get_color(Gtk.StateFlags.NORMAL), colour(context, "kite_accent")
+        ink, accent = context.get_color(context.get_state()), colour(context, "kite_accent")
         layout = self.create_pango_layout("100 %")
         layout.set_font_description(Pango.FontDescription("Inter 9"))
         side, line = layout.get_pixel_size()

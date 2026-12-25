@@ -143,7 +143,7 @@ class Bar:
             return
         y = head + (high - long) * min(1.0, max(0.0, (adj.get_value() - adj.get_lower()) / room))
         x, r = sw.get_allocated_width() - self.EDGE - self.WIDE, self.WIDE / 2.0
-        colour = sw.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+        colour = sw.get_style_context().get_color(sw.get_state_flags())
         cr.set_source_rgba(colour.red, colour.green, colour.blue, 0.36 * self.seen)
         cr.set_line_width(self.WIDE)
         cr.set_line_cap(1)                      # round

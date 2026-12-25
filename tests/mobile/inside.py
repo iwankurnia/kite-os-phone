@@ -163,8 +163,16 @@ class Session:
         self.wait(lambda: os.path.exists(run + "/wayland-1") and os.path.exists(run + "/wayfire.sock"), 15,
                   "Wayfire did not start")
         self.env["WAYLAND_DISPLAY"] = "wayland-1"
-        self.ipc = socket.socket(socket.AF_UNIX)
-        self.ipc.connect(run + "/wayfire.sock")
+
+        def answers():                          # the socket is there a moment before anybody listens
+            self.ipc = socket.socket(socket.AF_UNIX)
+            try:
+                self.ipc.connect(run + "/wayfire.sock")
+                return True
+            except ConnectionRefusedError:
+                self.ipc.close()
+                return False
+        self.wait(answers, 10, "Wayfire does not listen")
         self.ipc.settimeout(15)
         self.call("stipc/move_cursor", x=0.0, y=0.0)
         self.tap(180, 200)                      # after a finger the pointer is hidden, as on the phone
