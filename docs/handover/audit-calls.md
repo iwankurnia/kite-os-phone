@@ -57,16 +57,26 @@ with a card that may be lost**); whether any network takes a call without a SIM 
 how long the modem says nothing after a number was dialled.
 
 ## Runs
-| Workflow | Last | Shows |
+On 70a64157 (main 4dfa1d73 merged in), unless it says otherwise.
+
+| Workflow | Run | Shows |
 |---|---|---|
-| Calls and texts | 51740967343 (c5df60ed) green | 170 tests of ours, 54 of the laptop's Clock |
-| Modem daemon | 51737146484 green | what changed since is in Modem link |
-| Modem link | 51740967427 (c5df60ed) green | hold, change, take back, end one, "End, answer" through the real ModemManager |
-| Background apps, by hand | 51738823142 (4be78449) green | call 0.1 s, text, timer while all apps are frozen and 123 MB are left |
-| KiteOS tests | red for the table of graphics chips only, as on main: mended on `wip/audit-system` (2ebb5bc3) | |
-| Phone screens | PICTURES | |
+| Calls and texts | 51747698166 green | the service, the clock, the parts, and the laptop's Clock |
+| KiteOS tests | 51747698286 green | |
+| Modem daemon | 51737146484 (ff230651) green | the daemon has not changed since |
+| Modem link | 51745735415 (fad13fc0) green | hold, change, take back, end one, "End, answer" through the real ModemManager |
+| Phone screens | 51747698096 **red**: 50 screens of part 2 without a finding, but the kit's check "Back closes only the keyboard" fails | main is green there (51747330519) |
+| Phone apps | 51747698216 **red**: one finding, `again-terminal`: "Entry 'The next letter' ends at 788 of 740" | from this branch's new check in `checks.py` |
+| Background apps, by hand | 51738823142 (4be78449, before the merge) green: a call rings after 0.1 s, a text, a timer while all apps are frozen | 51747739996 on 70a64157 was still running |
+
+## Open
+1. `tests/mobile/checks.py`, "ends at ... and nothing scrolls there": judge `again-terminal`. Either Terminal's hidden field for the keyboard, which nobody sees or touches (then
+   leave out what is not visible), or a real fault. Not looked at yet.
+2. The kit's check "Back closes only the keyboard": failed in part 2 on this branch before and after the merge, not on main. The cause is not known: this branch changes
+   `kitemobile/window.py` (`clear_of`) and `tests/mobile/{checks,inside,probe}.py`. Look there first.
+3. Read run 51747739996.
 
 ## Next
-1. The main session reads and merges. `kitemobile/window.py` has one small change (`clear_of`: a page ends above the round button) beside the kit's branch.
+1. When these are green the main session reads and merges.
 2. The shell: an answer on the sign-in screen; `Line.emergency_note` beside its emergency pad.
 3. The phone: `MODEM.md` steps 8 and 9, then the 12 steps of `MOBILE-CALLS.md`.
