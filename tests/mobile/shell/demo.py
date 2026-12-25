@@ -197,7 +197,7 @@ def lock(what):
     from phoneshell import apps, notes
     from phoneshell.surface import Layer, Surface
     tries.path = lambda: os.path.join(os.environ["HOME"], "tries")
-    tries.pin_length = lambda name, home=None: 0 if what in ("lock-password", "login", "login-emergency") else 6
+    tries.pin_length = lambda name, home=None: 0 if what == "lock-password" or what.startswith("login") else 6
     if os.path.exists(tries.path()):
         os.unlink(tries.path())
     screen.load_css()
@@ -218,7 +218,7 @@ def lock(what):
     records = [dict({"id": i, "app_name": n[0], "desktop_entry": n[1], "summary": n[2], "body": n[3], "read": False,
                      "time": time.time() - n[4], "urgency": 1, "app_icon": "kite-settings" if not n[1] else ""})
                for i, n in enumerate(NOTES, 1)]
-    if what not in ("login", "login-emergency", "lock-empty"):
+    if not what.startswith("login") and what != "lock-empty":
         view.show_notes(notes.for_lock(records, "show" if what == "lock-open" else "hide"))
         view.show_glance([["weather", {"text": "27° · light rain at 4 pm"}]])
         view.set_media({"name": "x", "identity": "Music", "status": "Playing", "title": "Paper Sky", "artist": "The Long Afternoons",
@@ -241,6 +241,11 @@ def lock(what):
         view.show_emergency()
         for digit in "112":
             view.other.press(digit)
+    elif what in ("login-ringing", "login-talking"):
+        from kitecalls import mm
+        call = mm.Call("/c")
+        call.incoming, call.number, call.state = True, "+62 855 0000 0007", "active" if what == "login-talking" else "ringing"
+        view.calls.call_changed(call)
     elif what == "lock-power":
         view.show_power()
     if what == "login":                         # the picture that stays until Home has drawn is made from this page

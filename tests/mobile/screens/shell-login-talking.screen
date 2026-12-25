@@ -1,0 +1,4 @@
+run = /repo/tests/mobile/shell/demo.py login-talking
+window = kite-lock
+settle = 700
+variants = light

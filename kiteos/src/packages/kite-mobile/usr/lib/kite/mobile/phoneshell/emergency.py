@@ -22,8 +22,8 @@ def is_emergency(number, more=()):
 class Caller:
     """The modem's half: which numbers count, and the call itself."""
 
-    def __init__(self):
-        self.numbers, self.path, self.bus = [], None, None
+    def __init__(self, looked=lambda: None):
+        self.numbers, self.path, self.bus, self.looked = [], None, None, looked
         try:
             self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
         except GLib.Error:
@@ -35,11 +35,12 @@ class Caller:
         try:
             objects = bus.call_finish(result).unpack()[0]
         except GLib.Error:
-            return
+            objects = {}
         for path, interfaces in objects.items():
             if MM + ".Modem.Voice" in interfaces:
                 self.path = path
             self.numbers += list((interfaces.get(MM + ".Sim") or {}).get("EmergencyNumbers") or [])
+        self.looked()
 
     def call(self, number, said):
         """said(text) tells how it goes."""
@@ -79,7 +80,7 @@ class Pad(Gtk.Box):
     def __init__(self, on_done):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         from .pinpad import Digits
-        self.caller, self.number, self.busy = Caller(), "", False
+        self.caller, self.number, self.busy = Caller(self._looked), "", False
         head = Gtk.Box()
         head.pack_start(km.IconButton("go-previous-symbolic", "Back", on_done, side="start"), False, False, 0)
         head.pack_start(km.Label("Emergency call", "ms-page-title"), True, True, 0)
@@ -100,6 +101,11 @@ class Pad(Gtk.Box):
         for side in ("start", "end"):
             getattr(self.button, "set_margin_" + side)(16)
         self.pack_start(self.button, False, False, 0)
+
+    def _looked(self):
+        """Said before anybody relies on it (in a session Phone's page does, with Line.emergency_note)."""
+        if self.caller.path is None and not self.number and self.get_parent() is not None:
+            self.said.set_text("There may be no way to call: no mobile radio answers. Use another phone if one is near.")
 
     def press(self, digit):
         if len(self.number) < 8:

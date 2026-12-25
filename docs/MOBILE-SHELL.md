@@ -68,6 +68,7 @@ A wider screen gets wider gaps, never other margins.
 **Calls and alarms** are kitecalls' (MOBILE-CALLS.md): the lock screen lays its `CallOverlay` over itself, volume keys ask it first,
 and Emergency call opens its page. **The overlay must not take part in the window's `show_all()`**: shown without a call it is an empty ground over the
 keys, and the phone could not be unlocked (found on 25 December 2026, `locks.py` looks for it). Where it is not installed, and on the sign-in screen, the shell's own plain pad is used.
+A call before the first sign-in: `phonelock/ringing.py` shows its number with Answer and Decline and asks ModemManager, because the owner's service cannot be reached from there.
 
 **From `org.kiteos.Life1`**: `Running` (the shade's list with Stop), `ListApps` (chips on the cards), `AskBackground` (a question once for
 each app), `Ended` (Closed to save memory). Without it the shell shows less and works.

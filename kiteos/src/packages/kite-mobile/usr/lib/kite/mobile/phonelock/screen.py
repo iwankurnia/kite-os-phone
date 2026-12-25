@@ -835,11 +835,14 @@ class Screen(Gtk.Overlay):
     # -- a call that comes in, an alarm that rings (kitecalls; it rings without us too)
     def _calls(self):
         self.calls = None
-        if self.login:                          # nobody's session: nobody's calls
-            return
         try:
-            from kitecalls.callscreens import CallOverlay
-            self.calls = CallOverlay(shown=self._call_shown, locked=True)
+            if self.login:                      # nobody's session: the call as ModemManager has it
+                from . import ringing
+                self.calls = ringing.SignInCall(ringing.bus(), self._call_shown)
+                self.calls.is_shown = False
+            else:
+                from kitecalls.callscreens import CallOverlay
+                self.calls = CallOverlay(shown=self._call_shown, locked=True)
         except Exception as e:                  # not installed, or its service is away
             phoneshell.log("no calls on the lock screen: %s" % e)
             return
