@@ -38,7 +38,7 @@ class Dark:
         self.screen, self.busy, self.reading, self.lit = screen, busy, reading, lit
         self.last, self.button, self.bus = time.monotonic(), None, None
         self.touched = True                     # by somebody since it was lit; the first page gets the whole time
-        self.pressed, self.sources = -SAME_PRESS, {}
+        self.pressed, self.sources, self.slept = -SAME_PRESS, {}, 0.0
         self.minutes = Minutes(lit)
         self.cloth = Gtk.EventBox()
         self.cloth.set_no_show_all(True)
@@ -103,10 +103,18 @@ class Dark:
     def _sleeps(self, going):
         """Falling asleep, or awake again. The button lights the screen even if its press was lost on the way."""
         if going:
-            self.sources = device.sources()
-        elif self.dark and device.wake_reason(self.sources, device.sources())[0] == "power key":
+            if device.asleep_so_far() - self.slept < .1:        # else we hear of it only now that the phone is awake again
+                self._note()
+            return
+        now = device.sources()
+        if self.dark and device.wake_reason(self.sources, now)[0] == "power key":
             self.pressed = time.monotonic()
             self.light()
+        self._note()
+
+    def _note(self):
+        """How often each source has woken the phone so far."""
+        self.sources, self.slept = device.sources(), device.asleep_so_far()
 
     def _left(self):
         after = READING if self.reading() else AFTER if self.touched else GLANCE
@@ -127,6 +135,7 @@ class Dark:
             GLib.source_remove(self.timer)
             self.timer = 0
         self.minutes.stop()
+        self._note()
         self.screen.reorder_overlay(self.cloth, -1)     # over the keyboard and the emergency pad too
         self.cloth.show()
         if self.bus is None:
