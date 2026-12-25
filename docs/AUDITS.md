@@ -68,4 +68,4 @@ frames (`kite-mobile/frames`) is read on the first day.
 
 ## Open, with the reason
 - Samsung's radio firmware gets no more updates: faults in it cannot be mended here.
-- The storage is not encrypted yet (`IMAGE.md`).
+- Encrypted is the owner's home, not the system (`ENCRYPTION.md`); an audit of it by somebody else is wanted.

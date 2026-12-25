@@ -31,7 +31,7 @@ master key (64 bytes) -> kernel: AES-256-XTS contents, AES-256-CTS names      in
 - **The PIN is checked by opening the key file. Its hash is on the storage nowhere:** `/etc/shadow` has `*`. After the first sign-in the lock screen, sudo and
   the system's questions are answered from a quick check that exists in memory only (`/run`), so unlocking the screen does not take a second.
 - The login keyring (on it hang the browser's saved passwords) gets a password derived from the recovery key, not the PIN: it stays open when a forgotten PIN is replaced.
-- argon2id: at most 256 MiB, at least 64 MiB and three passes, measured on the phone when the key is made so that one try takes it about two seconds.
+- argon2id: at most 256 MiB, at least 64 MiB and three passes, measured on the phone when the key is made so that one try takes it a second and a half.
 
 ## What it is worth, plainly
 Somebody who takes the phone **switched off** can copy the storage (Download mode, TWRP) and guess the PIN on computers of their own; the waits after wrong PINs count only on
@@ -57,7 +57,8 @@ Samsung's: the eMMC controller's FMP block has a bit for a key in fuses, but its
 commands are undocumented, the TrustZone system of these phones has been broken repeatedly [4], and a mistake would lose the data. Not a six-digit PIN's rescue.
 
 ## Speed and battery
-Contents go through the processor's AES instructions (`CRYPTO_AES_ARM64_CE_BLK`): a Cortex-A73 does well over 500 MB/s, the eMMC reads some 250. Only the owner's files pay.
+Contents go through the processor's AES instructions (`CRYPTO_AES_ARM64_CE_BLK`): expected to be faster than the eMMC, which reads some 250 MB/s; not measured. Only the
+owner's files pay.
 **Mainline drives no inline encryption here**: `dw_mmc-exynos.c` sets the block to pass through (`dw_mci_exynos_config_smu`) and has no crypto part, so the kernel does it
 in software (`blk-crypto-fallback`); a driver that learned it one day would be used without a change of the files. To be measured on the
 phone: `cryptsetup benchmark -c aes-xts -s 512`, and one hour of video with and without. Nothing runs at rest.
@@ -92,4 +93,4 @@ Swap is compressed memory only and never reaches the storage.
 ## Sources
 [1] systemd, `src/home/homework-fscrypt.c`. [2] source.android.com, "File-based encryption". [3] github.com/google/fscrypt, README, "the security of login protectors".
 [4] Black Hat USA 2019, Peterlin and others, "Breaking Samsung's ARM TrustZone"; blog.quarkslab.com, "A deep dive into Samsung's TrustZone". Kernel: `Documentation/filesystems/fscrypt.rst`
-(threat model), `drivers/mmc/host/dw_mmc-exynos.c`; Samsung's 4.4: `include/linux/smc.h`, `drivers/crypto/fmp`, `exynos7885.dtsi` (`fmp_0`).
+(threat model), `drivers/mmc/host/dw_mmc-exynos.{c,h}` (`MPSCTRL_USE_FUSE_KEY`, of older Exynos chips); Samsung's 4.4: `include/linux/smc.h`, `drivers/crypto/fmp`, `exynos7885.dtsi` (`fmp_0`).
