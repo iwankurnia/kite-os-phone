@@ -22,7 +22,7 @@ from kiteapps import music  # noqa: E402
 from kitefiles import trash as bin_  # noqa: E402
 from kitemobile import metrics  # noqa: E402
 
-from . import called, look, plug, plural, share, space  # noqa: E402
+from . import away, called, look, plug, plural, share, space  # noqa: E402
 from .form import Sight, snack_over_foot  # noqa: E402
 from .longlist import ROWS, TILES, Look, LongList  # noqa: E402
 from .parts import FootPage, Note, letter_surface, number_surface, symbol_surface  # noqa: E402
@@ -141,10 +141,6 @@ class MusicWindow(km.PhoneWindow):
 
     def show_position(self, seconds):
         self.seconds = seconds
-        if self.sleep[0] == -1 and self.track and self.track.get("duration") and \
-                seconds > self.track["duration"] - 1.2:
-            self.set_sleep(0)
-            self.app.pause()
         if self.out_of_sight:
             return
         page = self.stack.top_page()
@@ -249,10 +245,8 @@ class MusicWindow(km.PhoneWindow):
 
     def throw_away(self, track):
         path = track["path"]
-        try:
-            thrown = bin_.trash(path)
-        except OSError as e:
-            km.message(self, "Could not move it to the trash", e.strerror or str(e))
+        thrown = away.throw(self, path)
+        if thrown is None:
             return
         if self.app.current_path() == path:
             self.app.next()
@@ -266,7 +260,10 @@ class MusicWindow(km.PhoneWindow):
                 km.message(self, "Could not put it back", e.strerror or str(e))
             self.app.library[path] = track
             self.refresh()
-        self.snack("Moved “%s” to the trash" % track.get("title"), undo=back)
+        if thrown is True:
+            self.snack("Deleted “%s”" % track.get("title"))
+        else:
+            self.snack("Moved “%s” to the trash" % track.get("title"), undo=back)
 
     def go_to(self, kind, key):
         tracks = self.app.tracks()
@@ -282,6 +279,10 @@ class MusicWindow(km.PhoneWindow):
         if self.sleep[1]:
             GLib.source_remove(self.sleep[1])
         self.sleep = (minutes, GLib.timeout_add_seconds(minutes * 60, self._slept) if minutes > 0 else 0)
+        self.app.stop_after_this(minutes < 0)       # the song's own end is heard, with the screen off too
+
+    def stopped_after_this(self):
+        self.sleep = (0, 0)
 
     def _slept(self):
         self.sleep = (0, 0)

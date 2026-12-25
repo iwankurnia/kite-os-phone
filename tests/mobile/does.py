@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Does a control do what it says? does.py OUT: taps through Settings, App Centre, the Firewall and Task Manager
+"""Does a control do what it says? does.py OUT [WORDS]: only the cases with WORDS in their name; taps through Settings, App Centre, the Firewall and Task Manager
 as a finger would and reads what the made-up services of data/phone.py were asked for, and what would have
 run as root (HOME/fake/asked.log).
 
@@ -16,6 +16,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from inside import SILK, Session, make_look, read_screens, step  # noqa: E402
+import does_apps  # noqa: E402
 from soak import prepared  # noqa: E402
 
 CASES = (                       # (name, screen whose data and program it has, steps, what must have been asked, in this order)
@@ -86,11 +87,14 @@ RUNS = {"a task is ended": ["fake/bin/nightjob"]}            # what runs beside 
 
 
 def case(what):
-    name, screen, steps, wanted = what
+    name, screen, steps, wanted, look = (*what, None)[:5]
     session = Session()
     try:
         source = SCREENS[screen]
-        env = prepared(session, source)
+        env = prepared(session, source) if "setup" in source else {}
+        if what in does_apps.CASES:
+            session.settings("light", 1.0)
+            does_apps.stand_ins(session.home, screen)
         log = os.path.join(session.home, "fake", "asked.log")
         fake = os.path.join(session.home, "fake")
         for key, value in (("PATH", fake + "/bin:/usr/sbin:/usr/bin:/sbin:/bin"), ("KITE_FIREWALL_RUN", fake + "/firewall"),
@@ -100,6 +104,7 @@ def case(what):
         if name in RUNS:
             session.start([os.path.join(session.home, *RUNS[name])])
         app = session.app(source["run"], env)
+        app.front = source.get("window")
         app.quiet(int(source.get("settle", 0)))
         for line in source["steps"]:
             step(session, app, line)
@@ -108,6 +113,10 @@ def case(what):
             if line == "services stop":         # as when they crash
                 with open(os.path.join(fake, "services.pid"), encoding="ascii") as f:
                     os.kill(int(f.read()), signal.SIGKILL)
+            elif line == "front":               # another app comes in front of this one
+                session.app("kite-mobile-gallery page").quiet()
+            elif line.startswith("ask "):
+                subprocess.run(line[4:], shell=True, check=True, env=session.env, stdout=session.log, stderr=session.log)
             elif line == "services start":
                 subprocess.run(source["setup"], shell=True, check=True, env=session.env, cwd=session.home, stdout=session.log,
                                stderr=session.log)
@@ -123,6 +132,12 @@ def case(what):
                     asked += f.read()
             except OSError:
                 pass
+            if look == "screen":
+                asked = "\n".join(w.get("text") or "" for v in app.tree()["windows"] for w in v["widgets"])
+            elif look:                          # does_apps.py: where the effect is
+                shown = subprocess.run(look, shell=True, env=dict(session.env, **env), cwd=session.home, capture_output=True, text=True,
+                                       timeout=20, errors="replace")
+                asked = shown.stdout + shown.stderr
             if re.search(".*".join(wanted), asked, re.S):
                 return name, "", ""
             if time.monotonic() > end:
@@ -144,10 +159,12 @@ SCREENS = {}
 
 def main():
     make_look(("light", SILK))
-    SCREENS.update({s["name"]: s for s in read_screens([])})
+    SCREENS.update({s["name"]: s for s in read_screens([]) + read_screens(["files", "media", "tools"])})
+    words = [w.lower() for w in sys.argv[2:]]
+    cases = [c for c in CASES + does_apps.CASES if not words or any(w in c[0].lower() or w in c[1] for w in words)]
     bad = 0
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        for name, fault, more in pool.map(case, CASES):
+        for name, fault, more in pool.map(case, cases):
             print("%s %s%s" % ("FAIL" if fault else "ok  ", name, ": " + fault if fault else ""))
             if fault:
                 bad += 1

@@ -23,7 +23,7 @@ from kiteapps import awake  # noqa: E402
 from kitefiles import trash  # noqa: E402
 from kitemobile import glass, metrics  # noqa: E402
 
-from . import called, launch, share, space  # noqa: E402
+from . import away, called, launch, share, space  # noqa: E402
 from .form import Form, Nothing  # noqa: E402
 from .parts import ToolBar  # noqa: E402
 
@@ -205,10 +205,8 @@ def window(Base, shots, screenrec):         # noqa: N803 - a class
 
         def throw_away(self, path=None):
             path = path or self.saved_path
-            try:
-                thrown = trash.trash(path)
-            except (OSError, TypeError) as e:
-                km.message(self, "Could not move it to the trash", getattr(e, "strerror", None) or str(e))
+            thrown = away.throw(self, path) if path else True        # (it could not be saved: there is no file)
+            if thrown is None:
                 return
             self.saved_path = self.video_path = None
             self.show_capture()
@@ -218,7 +216,10 @@ def window(Base, shots, screenrec):         # noqa: N803 - a class
                     trash.restore(thrown)
                 except OSError as e:
                     km.message(self, "Could not put it back", e.strerror or str(e))
-            self.phone.snack("Moved to the trash", undo=back)
+            if thrown is True:
+                self.phone.snack("Deleted")
+            else:
+                self.phone.snack("Moved to the trash", undo=back)
 
         # -- a video
         def _recording_page(self):

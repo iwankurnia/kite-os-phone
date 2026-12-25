@@ -9,6 +9,7 @@ kite-storage's; main() is handed that program as DATA. What is new:
 
 Four tabs, not the laptop's five: with five, two names do not fit at 360. The categories are
 on Home, under its search."""
+import glob
 import json
 import os
 import signal
@@ -44,6 +45,11 @@ def costs():
 
 
 # ------------------------------------------------------------------ jobs --
+def lists_there():
+    """Has apt ever fetched what there is? A fresh image has none, and "no updates" would be said without a look."""
+    return bool(glob.glob(os.path.join(os.environ.get("KITE_APT_LISTS", "/var/lib/apt/lists"), "*_Packages*")))
+
+
 class Job:
     """STEPS: programs run one after another as root (kite-storage), as the laptop's run_task."""
 
@@ -125,8 +131,9 @@ class Jobs:
         try:
             reader = _Reader(self.data, self.log)
             with open(self.log, "ab") as out:
+                # in English (pkexec hands it on): reason() and the progress are read out of these words
                 child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
-                                         start_new_session=True)
+                                         start_new_session=True, env=dict(os.environ, LC_ALL="C.UTF-8"))
         except OSError as e:
             try:
                 with open(self.log, "a", encoding="utf-8") as out:
@@ -447,7 +454,9 @@ class Store(km.PhoneWindow):
         self.later(lambda: fit.collect(self.data), self.show_home)
 
     def show_home(self, found):
-        if isinstance(found, Exception) or not found["rows"]:
+        none = isinstance(found, Exception) or not found["rows"]
+        self.search.set_sensitive(not none)             # without the list there is nothing to search in
+        if none:
             self.home = None
             if offline():
                 self.home_page.set_state("offline", "You are offline", "Installed apps still open. To find new ones, connect to "
@@ -460,6 +469,18 @@ class Store(km.PhoneWindow):
         self.home_page.set_state("ready")
         self.home = found
         self.show_front()
+        self.renew()
+
+    renewed = False
+
+    def renew(self):
+        """Flathub's list again when it is older than a day, as the laptop does when App Centre opens: else a phone would
+        have the one of its first day for ever. Not where a connection costs money."""
+        if self.renewed or offline() or costs():
+            return
+        self.renewed = True
+        self.later(self.data.refresh_flathub_catalogue, lambda fresh: fresh is True and not self.search.get_text().strip() and
+                   self.load_home())
 
     def show_front(self):
         rows = [r for r in self.home["rows"] if not self.only_fit or r["fit"] == fit.FITS]
@@ -495,7 +516,7 @@ class Store(km.PhoneWindow):
         self.home_page.set_state("loading", "Fetching the list of apps", "About 10 MB, from Debian and Flathub.")
 
         def work():
-            code, out, err = self.data.run(["pkexec", self.data.KS, "refresh"], timeout=600)
+            code, out, err = self.data.run(["pkexec", self.data.KS, "refresh"], timeout=600, env=self.data.C_ENV)
             flathub = self.data.refresh_flathub_catalogue(force=True)
             self.data.reset_pool()
             return code, flathub, out + err
@@ -823,6 +844,10 @@ class Store(km.PhoneWindow):
         mine = [r for r in waiting or () if not r["runtime"]]
         installed, newer = found["kiteos"]
         total = len(system) + len(mine) + bool(newer)
+        if not total and not offline() and not lists_there():
+            page.set_state("empty", "Nobody has looked yet", "This phone does not know what is new. The first look fetches the lists, "
+                           "about 10 MB.", icon="system-software-update-symbolic", button=("Look now", lambda: self.load_updates(True)))
+            return
         if not total:
             page.set_state("offline" if offline() else "empty", None if offline() else "Everything is up to date",
                            None if offline() else "KiteOS looks twice a day while the phone charges.",
@@ -929,7 +954,9 @@ class Store(km.PhoneWindow):
             _, said, wrong = data.run(["apt-get", "-s", "install", path], env=data.C_ENV)
             extra, removes, errors = data.parse_simulated_install(said + "\n" + wrong, info["Package"])
             if errors:
-                raise RuntimeError("Something it needs is missing or clashes with what is installed.")
+                raise RuntimeError("Something it needs is missing or clashes with what is installed." if lists_there() else
+                                   "It needs other parts, and the list of them is not on this phone yet. Open Home, fetch the "
+                                   "list, then try again.")
             own = [p for p in removes if p.startswith("kite-")]
             if own:
                 raise RuntimeError("It would remove a part of KiteOS (%s)." % ", ".join(own))

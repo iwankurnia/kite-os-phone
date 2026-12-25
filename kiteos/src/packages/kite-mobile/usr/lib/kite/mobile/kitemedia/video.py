@@ -28,7 +28,7 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gst, Gtk  # noqa: E402
 from kitefiles import names, sidebar  # noqa: E402
 from kitemobile import metrics  # noqa: E402
 
-from . import called, plug, share, space, under  # noqa: E402
+from . import away, called, plug, share, space, under  # noqa: E402
 from .files import data  # noqa: E402
 from .form import Form, Sight, light  # noqa: E402
 from .longlist import Look, LongList  # noqa: E402
@@ -183,10 +183,8 @@ class VideosPage(FootPage):
 
     def throw_away(self, item):
         from kitefiles import trash
-        try:
-            thrown = trash.trash(item.path)
-        except OSError as e:
-            km.message(self.player, "Could not move it to the trash", e.strerror or str(e))
+        thrown = away.throw(self.player, item.path)
+        if thrown is None:
             return
         self.reload()
 
@@ -196,7 +194,10 @@ class VideosPage(FootPage):
             except OSError as e:
                 km.message(self.player, "Could not put it back", e.strerror or str(e))
             self.reload()
-        self.player.phone.snack("Moved “%s” to the trash" % item.name, undo=back)
+        if thrown is True:
+            self.player.phone.snack("Deleted “%s”" % item.name)
+        else:
+            self.player.phone.snack("Moved “%s” to the trash" % item.name, undo=back)
 
 
 def window(Base, videodata):                    # noqa: N803 - a class

@@ -5,3 +5,6 @@ text/html=org.kiteos.Browser.desktop
 application/xhtml+xml=org.kiteos.Browser.desktop
 x-scheme-handler/http=org.kiteos.Browser.desktop
 x-scheme-handler/https=org.kiteos.Browser.desktop
+# Photos of iPhones: the phone's image has the reader for them (image/packages.list)
+image/heif=kite-preview.desktop
+image/heic=kite-preview.desktop
