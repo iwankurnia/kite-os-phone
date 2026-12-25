@@ -40,8 +40,8 @@ AWAY_PX = 40                    # pulled down this far from a key it is no key a
 CURSOR_PX = 10                  # along the space bar for one step of the cursor
 SYMBOLS = {K.SHIFT: "kite-osk-shift-symbolic", "locked": "kite-osk-shift-lock-symbolic", K.BACK: "kite-osk-backspace-symbolic",
            K.ENTER: "kite-osk-enter-symbolic"}
-TOOLS = (("paste", "edit-paste-symbolic", "Paste", 0), ("Left", "go-previous-symbolic", "Cursor left", 1),
-         ("Right", "go-next-symbolic", "Cursor right", 2), ("away", "pan-down-symbolic", "Put the keyboard away", -1))
+TOOLS = (("paste", "edit-paste-symbolic", "Paste"), ("Left", "go-previous-symbolic", "Cursor left"),
+         ("Right", "go-next-symbolic", "Cursor right"), ("away", "pan-down-symbolic", "Put the keyboard away"))
 
 
 class _Finger:
@@ -61,6 +61,7 @@ class Keys(Gtk.DrawingArea):
     def __init__(self, send, on_away=None, on_pull=None, ground=True):
         super().__init__()
         self.send, self.on_away, self.on_pull, self.ground = send, on_away, on_pull, ground
+        self.on_height = None                   # told when the board gets lower or higher
         self.purpose, self.hints, self.action = K.NORMAL, 0, ""
         self.page = K.LETTERS
         self.shift = K.Shift()
@@ -69,7 +70,10 @@ class Keys(Gtk.DrawingArea):
         self.board, self.wide = None, 0
         self.picture, self.stamp = None, None
         self.symbols = {}
+        self.low = False                        # the screen lies on its side
         self.set_size_request(-1, K.height())
+        self.connect("realize", lambda *_: self.turned())
+        self.connect("size-allocate", lambda *_: self.turned())
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
                         Gdk.EventMask.BUTTON1_MOTION_MASK | Gdk.EventMask.TOUCH_MASK)
         self.connect("draw", self._draw)
@@ -80,6 +84,23 @@ class Keys(Gtk.DrawingArea):
         self.connect("style-updated", lambda *_: self._changed())
         self.connect("unmap", lambda *_: self.let_go())
         self.get_accessible().set_name("Keyboard")
+
+    def turned(self):
+        """Lower rows on a screen that lies on its side."""
+        window = self.get_window()
+        if window is None:
+            return
+        low = self.get_display().get_monitor_at_window(window).get_geometry().height < K.LOW_SCREEN
+        if low != self.low:
+            self.low = low
+            self._changed()
+            GLib.idle_add(self._as_high)
+
+    def _as_high(self):
+        self.set_size_request(-1, K.height(self.low))
+        if self.on_height:
+            self.on_height(K.height(self.low))
+        return False
 
     # -- what the field wants
     def set_field(self, purpose=K.NORMAL, hints=0, action="", fresh=True):
@@ -156,14 +177,12 @@ class Keys(Gtk.DrawingArea):
     # -- the picture of the whole board
     def _lay(self, width):
         self.wide = width
-        self.board = K.places(K.layout(self.page, self.purpose), width)
+        self.board = K.places(K.layout(self.page, self.purpose), width, self.low)
         self.picture = None
 
     def _tool_boxes(self):
-        side = metrics.TARGET
-        for name, icon, words, place in TOOLS:
-            x = self.wide - side - K.GAP if place < 0 else K.GAP + place * side
-            yield name, icon, words, (x, 0, side, K.STRIP - K.ROW_GAP / 2.0)
+        for (name, icon, words), box in zip(TOOLS, K.tool_places(len(TOOLS), self.wide, self.low)):
+            yield name, icon, words, box
 
     def _paint_key(self, cr, key, x, y, w, h, down=False):
         dark = self._dark()
@@ -241,7 +260,7 @@ class Keys(Gtk.DrawingArea):
                 continue
             if isinstance(finger.spot, str):
                 box = next(b for n, _i, _w, b in self._tool_boxes() if n == finger.spot)
-                cr.arc(box[0] + box[2] / 2, box[1] + box[3] / 2, 20, 0, 2 * math.pi)
+                cr.arc(box[0] + box[2] / 2, box[1] + box[3] / 2, min(20, box[3] / 2), 0, 2 * math.pi)
                 cr.set_source_rgba(*self._colour("theme_fg_color", (0, 0, 0, 1), (1, 1, 1, 1))[:3], 0.12)
                 cr.fill()
                 continue
@@ -301,7 +320,7 @@ class Keys(Gtk.DrawingArea):
             _key, _x, y, _w, h = self.board[finger.spot[0]][finger.spot[1]]
             self.queue_draw_area(0, max(0, int(y) - metrics.TARGET - 6), self.wide, int(h) + metrics.TARGET + 10)
         else:
-            self.queue_draw_area(0, 0, self.wide, K.STRIP)
+            self.queue_draw_area(self.wide - K.SIDE if self.low else 0, 0, self.wide, K.height(self.low) if self.low else K.STRIP)
 
     # -- fingers
     def _touch(self, _widget, event):
@@ -347,7 +366,9 @@ class Keys(Gtk.DrawingArea):
                 self._type(other)
         spot = K.key_at(self.board, x, y, self.last)
         if spot is None:
-            spot = next((n for n, _i, _w, b in self._tool_boxes() if b[0] <= x <= b[0] + b[2]), None)
+            boxes = list(self._tool_boxes())
+            which = K.tool_at([b for *_what, b in boxes], x, y)
+            spot = boxes[which][0] if which is not None else None
         finger = self.fingers[ident] = _Finger(spot, x, y)
         key = self._key(finger)
         if key is not None:
@@ -513,10 +534,10 @@ class EntryKeyboard(Gtk.Revealer):
         self.keys.set_field(purpose, 0 if entry.get_visibility() else K.HINT_HIDDEN)
 
     def fit(self, _width=0, _height=0):
-        """The board is as wide as what it lies in, and always as high."""
+        """The board is as wide as what it lies in, and as high as the screen allows (Keys.turned)."""
 
     def keys_height(self):
-        return K.height()
+        return K.height(self.keys.low)
 
 
 def _send_to(entry):

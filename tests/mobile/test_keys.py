@@ -31,6 +31,24 @@ def test_every_board_is_even_and_inside(width):
             assert board[-1][0][2] + m.KEY + m.ROW_GAP + m.FOOT == m.height()
 
 
+@pytest.mark.parametrize("width", (640, 740, 932))
+def test_a_screen_that_lies_on_its_side_keeps_room_for_a_field(width):
+    assert 360 - 36 - m.height(low=True) >= 130 and m.height(low=True) < m.height()
+    tools = m.tool_places(4, width, low=True)
+    for purpose in range(14):
+        board = m.places(m.layout(m.first_page(purpose), purpose), width, low=True)
+        assert board[-1][0][2] + m.LOW_KEY + m.LOW_GAP + m.FOOT == m.height(low=True)
+        for r, line in enumerate(board):
+            assert line[0][1] >= m.GAP - 0.01 and line[-1][1] + line[-1][3] + m.GAP <= tools[0][0] + 0.01
+            assert tools[r][1] == line[0][2] and tools[r][3] == line[0][4]              # one grid
+            for c, (_k, x, y, w, h) in enumerate(line):
+                assert m.key_at(board, x + w / 2, y + h / 2 + 2) == (r, c)
+            x, y, w, h = tools[r]
+            assert m.key_at(board, x + w / 2, y + h / 2) is None and m.tool_at(tools, x + w / 2, y + h / 2) == r
+    upright = m.tool_places(4, 360)
+    assert [m.tool_at(upright, x, 20) for x in (20, 70, 120, 200, 340)] == [0, 1, 2, None, 3]
+
+
 def test_the_keys_fit_the_field():
     assert words(m.layout(m.PAD, m.PIN)) == ["123", "456", "789", "[back]0[enter]"]
     assert "+" in words(m.layout(m.PAD, m.PHONE))[1] and words(m.layout(m.PAD, m.PHONE))[3].startswith("*0#")

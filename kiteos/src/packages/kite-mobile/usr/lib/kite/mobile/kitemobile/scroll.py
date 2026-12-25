@@ -427,6 +427,22 @@ class Scroller(Gtk.ScrolledWindow):
         if isinstance(inner, Gtk.Viewport):     # GTK jumps until a new field just touches the edge; window.reveal goes further, softly
             inner.set_focus_vadjustment(Gtk.Adjustment())
 
+    # GTK takes the height that the content has at its natural width, without the lines that wrap on the screen
+    def do_get_request_mode(self):
+        if self.get_propagate_natural_height():
+            return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH
+        return Gtk.ScrolledWindow.do_get_request_mode(self)
+
+    def do_get_preferred_height_for_width(self, width):
+        least, wish = Gtk.ScrolledWindow.do_get_preferred_height(self)
+        inner = self.get_child()
+        content = inner.get_child() if isinstance(inner, Gtk.Viewport) else None
+        if content is None or not self.get_propagate_natural_height():
+            return least, wish
+        wish, most = content.get_preferred_height_for_width(width)[1], self.get_max_content_height()
+        wish = max(least, min(wish, most) if most > 0 else wish)
+        return least, wish
+
     def _refresh(self):
         if not self.refreshing:
             self.refreshing = True

@@ -239,6 +239,13 @@ def terminal(out):
         if session.keyboard_top():
             phone.type("ls\n")
             time.sleep(0.4)
+            top, feet = session.keyboard_top(), {}
+            for window in app.tree()["windows"]:
+                for w in window["widgets"]:
+                    if w.get("name") in ("Escape", "Pipe", "Control", "Right"):
+                        feet[w["name"]] = window["at"][1] + w["rect"][1] + w["rect"][3]
+            check("Terminal: its own two rows of keys stand above the keyboard, %s of %d" % (feet, top),
+                  len(feet) == 4 and max(feet.values()) <= top - 4)
         phone.picture("typed")
         app.end()
     except Exception as e:

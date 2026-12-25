@@ -379,6 +379,10 @@ class Window(Gtk.ApplicationWindow):
         top, _right, bottom, _left = self.kite_phone.get_insets()
         header, body = self.header, self._kite_body
         header.bar.set_margin_top(top)
+        low = self.kite_phone.low()             # room for the field alone
+        header.bar.set_no_show_all(low)
+        header.bar.set_visible(not low)
+        header.column.set_margin_top(top if low else 0)
         room = header.get_preferred_height()[1] - window.FADE if header.get_visible() else 0
         for side, px in (("top", room + (metrics.SMALL if room else 0)), ("bottom", bottom + self.kite_phone.under())):
             if getattr(body, "get_margin_" + side)() != px:

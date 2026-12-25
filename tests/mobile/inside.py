@@ -135,6 +135,7 @@ class Session:
 
     def __init__(self, width=WIDTH, height=HEIGHT, env=None, xwayland=False, motion=True, without=()):
         self.motion = motion and os.path.exists(PHONE_INI)
+        self.high = height // SCALE
         self.dir = tempfile.mkdtemp(prefix="kite-")
         self.home, run = os.path.join(self.dir, "home"), os.path.join(self.dir, "run")
         os.makedirs(self.home)
@@ -309,12 +310,12 @@ class Session:
         if self.motion:                         # it is mapped always; the compositor knows whether it is up
             if not self.call("kite-mobile/state").get("keyboard"):
                 return None
-            return HEIGHT // SCALE - next(v["geometry"]["height"] for v in self.call("window-rules/list-views")
+            return self.high - next(v["geometry"]["height"] for v in self.call("window-rules/list-views")
                                           if v.get("app-id") == "kite-osk")
         for view in self.call("window-rules/list-views"):
             if view.get("app-id") == "kite-osk" and view.get("mapped"):
                 y = view["geometry"]["y"]
-                return y if y < HEIGHT // SCALE - 8 else None
+                return y if y < self.high - 8 else None
         return None
 
     def app(self, command, env=None):
