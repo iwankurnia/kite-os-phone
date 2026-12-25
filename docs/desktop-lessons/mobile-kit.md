@@ -62,3 +62,33 @@ Checked against kite-os on 25 December 2026 (release 2026.12.16). Best first.
 - **Change:** kite-shell, small: `transaction_timeout` in what `kite-shell-config` writes, 300 to 700. Risk: resizing beside a program that
   hangs waits that long; `kite-hang` watches those.
 - **How to check:** Chromebook, a GTK 4 program, a field at the bottom, the on-screen keyboard: ten times.
+
+## 6. A colour asked for in the wrong state restyles everything below it
+
+- **What:** `context.get_color(Gtk.StateFlags.NORMAL)` in a `draw` handler makes GTK 3 change the widget's state for a moment, and with it look up the
+  style of every widget inside anew, at each frame. On a laptop: less processor time while something with such a handler moves.
+- **Evidence:** GTK 3.24's `gtk_style_context_get_property` (push_state, pop_state); no widget is ever in the state 0, as the text direction
+  is a flag too. Measured here: a scrolled list of 200 rows took 73 ms a frame with one such call on the scroller, 3.7 without (runs 51735429182
+  and 51738454794). On a widget with nothing inside it costs little.
+- **In kite-os today:** `kitefiles/view.py` (twice, for each icon that is drawn), `quick.py`, `swatches.py`, `kitesettings/widgets.py` (twice), `oskview.py`,
+  `kite-phone`, `kitemachines/ui_vms.py`. Most of them are small widgets; Files' is the one worth measuring first.
+- **Change:** kite-shell, small: `get_color(context.get_state())`. Risk: a widget that is switched off then has its paler colour.
+- **How to check:** `perf top` while Files scrolls: `gtk_css_*` must not be on top.
+
+## 7. A pressed row in a long list stays grey while a finger scrolls
+
+- **What:** in a list with more than about 80 rows the row under the finger keeps its pressed look until the finger lifts.
+- **Evidence:** `kitetouch._unpress` looks at 400 widgets, the deepest first, so a long list's rows were past the limit (pictures of run 51738454794).
+- **In kite-os today:** the same code.
+- **Change:** kite-shell, small: row after row first, as in `kiteos/src` here. Risk: none seen.
+- **How to check:** the Chromebook, Files' list view with 300 files: hold and scroll.
+
+## 8. GTK's scroll bars wake a hidden window twice a second
+
+- **What:** a window that is covered or minimised just after it was scrolled goes on waking up every half second.
+- **Evidence:** GTK 3.24's `gtkscrolledwindow.c`: the timer `maybe_hide_indicator` ends only in the fade's last frame, and a hidden window gets no frames.
+  Seen with strace in the phone's shell; the kit's own bar has 0 wake-ups in 4 s.
+- **In kite-os today:** GTK's bars everywhere. How often it happens on a laptop has not been measured.
+- **Change:** kite-shell, medium: `kitemobile.scroll.Bar` where only fingers and touchpads scroll; a mouse needs a bar it can take hold of. Or small: stop
+  the fade when a window is covered, if `kite-rest` can tell. Measure first.
+- **How to check:** scroll in Settings, cover it at once, `strace -c -p` for ten seconds.
