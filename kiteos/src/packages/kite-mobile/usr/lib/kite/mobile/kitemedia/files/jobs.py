@@ -4,10 +4,9 @@ shade, and is offered again after a power cut (journal.py).
 
 The copying itself is kitefiles.engine, unchanged. What is added around it:
 room is looked at before the first byte; a card that was pulled out ends the
-copy with one sentence, not one question a file; and what went to a card or
-stick is written out to it before "Copied" is said.
+copy with one sentence, not one question a file; and what was copied is
+written out to the storage itself before "Copied" is said.
 """
-import ctypes
 import os
 import threading
 import time
@@ -18,10 +17,12 @@ from gi.repository import GLib
 from kiteapps import awake
 from kitefiles import engine, names, trash
 
+from .. import called
 from ..shade import Line
 from . import journal
 
 SHOW_AFTER = 400                # ms: what is quicker shows nothing
+RESERVE = 200 * 1024 * 1024     # bytes of the phone's own storage that a copy leaves free
 
 
 class Trouble(Exception):
@@ -103,6 +104,8 @@ class Jobs:
             result = error = None
             try:
                 result = work(job)
+            except engine.Cancelled:            # the person's own Stop is no fault
+                job.cancel.set()
             except Exception as e:              # noqa: BLE001 - said, never lost
                 error = e
             GLib.idle_add(self._over, job, result, error, done)
@@ -169,8 +172,8 @@ class Jobs:
             text = str(error) if isinstance(error, Trouble) else engine._message(error)
         elif failed:
             title = "%d of the items could not be %s" % (len(failed), past(job.verb)) if len(failed) > 1 else \
-                "“%s” could not be %s" % (os.path.basename(failed[0][0]), past(job.verb))
-            text = "\n".join("%s: %s" % (os.path.basename(p), words) for p, words in failed[:6]) if len(failed) > 1 \
+                "“%s” could not be %s" % (called(failed[0][0]), past(job.verb))
+            text = "\n".join("%s: %s" % (called(p), words) for p, words in failed[:6]) if len(failed) > 1 \
                 else failed[0][1]
             if len(failed) > 6:
                 text += "\nand %d more" % (len(failed) - 6)
@@ -225,22 +228,21 @@ class Jobs:
             ticket = entry.path if entry else (journal.begin(op, sources, dest) if dest else None)
             try:
                 result = copy.run()
-                if not result.cancelled and guard.outside:
-                    job.stage = "Writing the last of it to %s…" % guard.name
+                if copy.progress.total_bytes and (result.pairs or result.replaced):
+                    if not result.cancelled:
+                        job.stage = "Writing the last of it to %s…" % guard.name
                     guard.write_out()
                 journal.end(ticket)
                 return result
             except Gone:
                 journal.end(ticket)
-                whole = copy.progress.done_items
-                raise Gone("%s was taken out. %s before that. %s" % (
-                    guard.gone_name, "%s had been %s" % (count(whole) if whole else "Nothing", past(op)),
-                    "The originals are as they were." if op == "copy" else
-                    "What had not been moved is still in its place.")) from None
+                raise Gone("%s was taken out before everything was on it. %s" % (
+                    guard.gone_name, "The originals are as they were. Copy them again: some of what is on it may not be whole."
+                    if op == "copy" else "What was not safely moved is still in its old place.")) from None
             except Exception:
                 journal.end(ticket)
                 raise
-        where = os.path.basename(dest.rstrip("/")) if dest else ""
+        where = called(dest) if dest else ""
         title = "Duplicating %s" % items(sources) if dest is None else \
             "%s %s to %s" % ("Moving" if op == "move" else "Copying", items(sources), where or "/")
         return self.start(title, "folder-move-symbolic" if op == "move" else "edit-copy-symbolic", op, work,
@@ -297,9 +299,9 @@ class Jobs:
 
     def _conflict(self, clash, reply):
         state = {"answer": (engine.CANCEL, False)}
-        folder = os.path.basename(clash.folder) or clash.folder
+        folder = called(clash.folder)
         what = "folder" if clash.dst_is_dir else "file"
-        sheet = km.Sheet(self.window(True), "A %s “%s” is already in %s" % (what, clash.name, folder),
+        sheet = km.Sheet(self.window(True), "A %s “%s” is already in %s" % (what, called(clash.name), folder),
                          on_closed=lambda _r: reply(state["answer"]))
         newer = clash.newer()
 
@@ -331,7 +333,7 @@ class Jobs:
 
     def _trouble(self, op, path, words, reply):
         state = {"answer": engine.CANCEL}
-        sheet = km.Sheet(self.window(True), "Could not %s “%s”" % (op, os.path.basename(path)), text=words,
+        sheet = km.Sheet(self.window(True), "Could not %s “%s”" % (op, called(path)), text=words,
                          on_closed=lambda _r: reply(state["answer"]))
 
         def row(icon, name, answer, danger=False):
@@ -352,7 +354,7 @@ class Guard:
     def __init__(self, sources, dest):
         self.dest = dest or os.path.dirname(os.path.abspath(sources[0]))
         self.places = []                        # (a mount point, its device number)
-        for path in [self.dest, *sources[:1]]:
+        for path in [self.dest, *{os.path.dirname(os.path.abspath(s)): s for s in sources}.values()]:
             try:
                 top = trash.mount_point(path)
                 place = (top, os.stat(top).st_dev)
@@ -362,11 +364,8 @@ class Guard:
                 self.places.append(place)
         self.devices = tuple(device for _top, device in self.places)
         home = self._device(os.path.expanduser("~"))
-        try:
-            self.outside = os.stat(self.dest).st_dev != home
-        except OSError:
-            self.outside = False
-        self.name = os.path.basename(self.places[0][0].rstrip("/")) or "the storage" if self.places else "the storage"
+        self.outside = home != self._device(self.dest)
+        self.name = called(self.places[0][0]) if self.places and self.outside else "the storage"
         self.gone_name = "The storage"
 
     @staticmethod
@@ -380,7 +379,7 @@ class Guard:
         """Raise Gone when a card or stick this copy works on is out."""
         for top, device in self.places:
             if self._device(top) != device:
-                self.gone_name = "“%s”" % (os.path.basename(top.rstrip("/")) or top)
+                self.gone_name = "“%s”" % called(top)
                 raise Gone()
 
     def room(self, progress):
@@ -390,34 +389,25 @@ class Guard:
         except OSError:
             return
         free = st.f_bavail * st.f_frsize
+        if not self.outside:                    # the phone itself needs some, or no app can keep anything
+            free = max(0, free - RESERVE)
         if st.f_blocks and progress.total_bytes > free:
             raise Trouble("There is not enough room: this needs %s and %s is free. Nothing has been copied." %
                           (names.format_size(progress.total_bytes), names.format_size(free)))
 
     def write_out(self):
-        """Everything to the card itself (syncfs): it may be pulled out next."""
+        """Everything to the storage itself: a card may be pulled out next, a
+        battery may be empty."""
         try:
-            fd = os.open(self.dest, os.O_RDONLY | os.O_DIRECTORY)
-        except OSError:
+            engine.write_out(self.dest)
+        except OSError as e:
             self.check()
-            return
-        try:
-            libc = ctypes.CDLL(None, use_errno=True)
-            if libc.syncfs(fd) != 0:
-                error = ctypes.get_errno()
-                self.check()
-                raise Trouble("The last of it could not be written (%s). Do not rely on this copy." %
-                              os.strerror(error))
-        finally:
-            os.close(fd)
+            raise Trouble("The last of it could not be written (%s). Do not rely on this copy." %
+                          (e.strerror or e)) from None
 
 
 def items(paths):
-    return "“%s”" % os.path.basename(paths[0].rstrip("/")) if len(paths) == 1 else "{:,} items".format(len(paths))
-
-
-def count(n):
-    return "1 item" if n == 1 else "{:,} items".format(n)
+    return "“%s”" % called(paths[0]) if len(paths) == 1 else "{:,} items".format(len(paths))
 
 
 def past(verb):

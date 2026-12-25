@@ -148,6 +148,18 @@ def without_extension(name):
     return stem
 
 
+# what a name may hold and a line of words must not: line ends and other control characters, half letters
+# (bytes that are no UTF-8, as Python keeps them), and marks that turn the direction ("gpj.exe" shown as "exe.jpg")
+_UNSEEN = re.compile("[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069\\ud800-\\udfff]")
+
+
+def shown(text):
+    """TEXT (a file's name) as it can be put on the screen: each character
+    that would break the line, or that GTK refuses, becomes U+FFFD. Only to
+    look at: the file is still found by its own name."""
+    return _UNSEEN.sub("\ufffd", text) if text else text
+
+
 def is_hidden(name):
     return name.startswith(".") or name.endswith("~")
 
@@ -410,7 +422,7 @@ def parse_clipboard(text):
 # ------------------------------------------------- bookmarks, user folders --
 
 def parse_bookmarks(text):
-    """~/.config/gtk-3.0/bookmarks: 'URI [label]' per line. Returns
+    r"""~/.config/gtk-3.0/bookmarks: 'URI [label]' per line. Returns
     [(uri, label)]; the label falls back to the folder's name."""
     out = []
     for line in (text or "").splitlines():
