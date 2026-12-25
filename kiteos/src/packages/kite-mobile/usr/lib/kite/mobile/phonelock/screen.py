@@ -272,12 +272,16 @@ class Card(Gtk.Box):
         if before and not left:
             text = before
         self.message.set_text(text)
-        self.forgot.set_visible(bool(self.tries.wrong) and self.screen.can_recover())
+        self.show_forgot(bool(self.tries.wrong) and self.screen.can_recover())
         self.pad.set_sensitive(left == 0)
         self.row.set_sensitive(left == 0)
         if left and not self._wait:
             self._wait = GLib.timeout_add_seconds(1, self._tick_wait)
         return left
+
+    def show_forgot(self, yes):
+        self.forgot.set_visible(yes)
+        self.title.set_visible(not yes or look.text_scale() < 1.3)      # large words: there is room for one of them over the keys
 
     def _tick_wait(self):
         """Once a second, only while a wait can be seen."""
@@ -899,7 +903,7 @@ class Screen(Gtk.Overlay):
 
             def told(state):
                 self.shut = state["encrypted"] and not state["open"]
-                self.card.forgot.set_visible(self.shut and bool(self.card.tries.wrong))
+                self.card.show_forgot(self.shut and bool(self.card.tries.wrong))
             try:
                 import kiteui
                 from kitecrypt import client
