@@ -20,3 +20,38 @@ Design, decision and what it is worth: [../ENCRYPTION.md](../ENCRYPTION.md). `wi
 | `tests/vm/encryption.py` in the Image workflow | first start, an alarm before the sign-in, the PIN, the storage searched after switch-off |
 | `kernel-boot.yml` | the phone's kernel configuration encrypts, with the processor's instructions |
 | screens `set-encryption-*`, `shell-setup-recovery`, `shell-login-forgot`, `shell-login-recover` | `tools/local screens OUT encryption recover` |
+
+## Audit of my own work (as somebody new, 25 December 2026)
+Found by running it and by reading it again, all mended:
+
+| | Fault | What it did |
+|---|---|---|
+| High | With a guard that could not answer, the socket went on without one | any program of the owner could guess the PIN without waiting |
+| High | Counting and trying were two steps | eight tries at once counted as one |
+| High | The login keyring hung on the PIN | after a forgotten PIN the browser's saved passwords were shut for good |
+| High | `create --fresh` threw an encrypted home away at any time | now only while the first start is not over; `create` refuses while the person runs programs |
+| Medium | `passwd` failed for somebody whose home is not encrypted | |
+| Medium | An alarm's name stood in systemd's log, a text's words in free blocks | read from the storage without any PIN |
+| Medium | Do not disturb was not known before the sign-in | calls at night after a restart |
+| Medium | Calls missed before the sign-in were in the log, but nobody was told | |
+| Medium | A full phone could not keep a new PIN after a forgotten one | 64 kB are kept free for it |
+| Low | "Damaged" was said when only the second copy could not be mended; questions to the socket held up the sign-in's drawing; large words pushed keys off the screen | |
+
+**Wanted: an audit by somebody else** (rule in `AUDITS.md`), above all `ops.c`, `keyfile.c`, `pam_kite_crypt.c`.
+
+## Not proven
+- **The phone itself:** how long the PIN takes (made for 1.5 s; `journalctl -t kite-crypt` says it at each first sign-in), speed and battery with an encrypted home, whether memory survives a forced restart.
+- What the flash controller keeps of overwritten blocks: cannot be seen from Linux.
+- Real calls and texts before the sign-in (no modem in QEMU); the card in the first start (tested without a real one).
+
+## On the phone
+1. After the first start: `kite-crypt status NAME` (as root): `encrypted=yes`, `keyfiles=2`. `dmesg | grep fscrypt`, `grep -A3 'xts(aes)' /proc/crypto`: `xts-aes-ce`.
+2. Restart, sign in: `journalctl -b -t kite-crypt`. Speed: `cryptsetup benchmark -c aes-xts -s 512`.
+3. An alarm in five minutes, restart, leave it at the sign-in. Then a call and a text from another phone there.
+4. **Before anything of value is on it:** a wrong PIN, "Forgot your PIN?", the recovery key.
+5. `kite-crypt lock` is for the switch-off only: on a running phone it shuts the home under your apps.
+
+## Open, with the reason
+- Wi-Fi passwords in the clear: they could move into the home, but then there is no Wi-Fi between a restart and the PIN. The owner's decision.
+- A phone that is set up already is not encrypted later (room for two homes, and the old data stays on the flash until overwritten): set it up anew.
+- A separate, longer password for the first sign-in after a restart with a short PIN for the lock screen would be the best gain against experts; not built.
