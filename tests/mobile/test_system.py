@@ -396,6 +396,36 @@ def test_the_phones_own_chip_is_no_card(tmp_path):
     assert found == {0: "mmcblk0", 20: "mmcblk0", 96: "mmcblk1", 97: "mmcblk1", 5: None}
 
 
+def test_a_card_opens_by_itself_unless_the_phone_is_locked(monkeypatch):
+    pytest.importorskip("gi")
+    import types
+    slot = importlib.import_module("phoneshell.cardslot")
+    opened = []
+
+    class Volume:
+        def __init__(self, own):
+            self.own = own
+
+        def get_drive(self):
+            return types.SimpleNamespace(is_removable=lambda: True, is_media_removable=lambda: True)
+
+        def mount(self, *_how):
+            opened.append(self)
+        can_eject = should_automount = lambda self: True
+        get_mount = lambda self: None
+        get_identifier = lambda self, _kind: "/dev/none"
+    monkeypatch.setattr(slot.ownstorage, "built_in", lambda volume: volume.own)
+    card, chip = Volume(False), Volume(True)
+    here = slot.CardSlot.__new__(slot.CardSlot)
+    here.app, here.announce = types.SimpleNamespace(locked=True), set()
+    here.monitor = types.SimpleNamespace(get_volumes=lambda: [chip, card])
+    here.consider(card)
+    assert not opened
+    here.app.locked = False
+    here.unlocked()
+    assert opened == [card]                     # and never the phone's own partitions
+
+
 def test_printers_that_only_say_that_they_are_there():
     pytest.importorskip("gi")
     try:

@@ -114,7 +114,7 @@ Short paths: `set/` = `kite-mobile/.../phonesettings/pages/`, `desk/` = `kite-sh
 | Storage | how full; categories, folders, Show more; measure again | picture; read | | ok |
 | Storage | Temporary files, Trash, old downloads, unused runtimes, each after a question | read desk/storage.py | `kite-storage`, the Trash | ok |
 | Storage | memory card: Use it, Open in Files, Keep apps on it, Eject | read | UDisks | mended: the phone's own partitions (modem, Android) could be listed as cards; a card that cannot be read was "No memory card" |
-| (every start) | a memory card is ready | read; ps/cardslot.py is new | UDisks | **mended**: nobody opened it. Backups "when the drive is plugged in", the recovery key "to a memory card", music on a card waited until somebody opened Files. Only the phone |
+| (every start) | a memory card is ready | system: a card opens by itself unless the phone is locked; the phone's own chip is no card | UDisks | **mended**: nobody opened it. Backups "when the drive is plugged in", the recovery key "to a memory card", music on a card waited until somebody opened Files. Only the phone |
 | Search | index on, off, where, inside files, left-out folders, rebuild | read; ks/indexer.py runs in the phone's shell | GSettings, tracker | ok |
 | Backup | to a card, a stick, a folder, a share; now, stop; by itself | read ks/backupengine.py; its own tests | rsync, `backup.json` | ok with the card opened (above) |
 | Backup | Restore files; each backup's Open | read | Files at that folder | ok |
