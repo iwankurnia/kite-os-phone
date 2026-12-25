@@ -54,7 +54,8 @@ export WAYLAND_DISPLAY
 [ -z "${ASAN:-}" ] || grep -q libasan "/proc/$(pgrep -x wayfire)/maps" || { echo "the sanitiser is not there" >&2; exit 1; }
 status=$sums
 timeout "${LIMIT:-1200}" python3 -B "$HERE/scenes.py" "$OUT" "$@" || status=1
-rm -rf "$OUT/raw" "$OUT/proto"
+# Wayfire is still there and may write the last picture just now
+for _ in 1 2 3 4 5; do rm -rf "$OUT/raw" "$OUT/proto" 2>/dev/null && break; sleep 1; done
 if ! pgrep -x wayfire >/dev/null; then
     echo "WAYFIRE HAS GONE"; status=1
     grep -n -E 'SIG|^#|kite' "$OUT/wayfire.log" | tail -n 60

@@ -45,7 +45,7 @@ done
 
 # -------------------------------------------------------------------- Brave --
 # The phone's browser is kite-browser (docs/BROWSER.md says what each does
-# better); whether Brave is there too is one line in packages.list. Its maker's
+# better); Brave is not in the image, its own line in packages.list would add it. Its maker's
 # repository always is, so that apt updates it and App Centre can install it;
 # the key is checked by fingerprint (as kite-os/scripts/fetch-vendor-keys.sh does).
 BRAVE_KEY=DBF1A116C220B8C7164F98230686B78420038257
