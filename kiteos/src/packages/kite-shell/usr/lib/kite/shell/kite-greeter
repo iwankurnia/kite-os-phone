@@ -109,6 +109,22 @@ def screens():
         return []
 
 
+def phone_ui():
+    """On a phone: the sign-in's look from package kite-mobile (phonelock),
+    with the same outside as kitelock.ui; else None."""
+    folder = os.environ.get("KITE_MOBILE_LIB", "/usr/lib/kite/mobile")
+    if not os.path.isdir(os.path.join(folder, "phonelock")):
+        return None
+    if folder not in sys.path:
+        sys.path.append(folder)
+    try:
+        import phonelock
+        return phonelock.ui()
+    except Exception as e:                  # noqa: BLE001 - the laptop's sign-in works as well
+        print("kite-greeter: phonelock: %s: %s" % (type(e).__name__, e), file=sys.stderr)
+        return None
+
+
 def run(windowed):
     import gi
     gi.require_version("Gtk", "3.0")
@@ -116,6 +132,8 @@ def run(windowed):
     from gi.repository import Gdk, GLib, Gtk, Pango
     from kitelock import clock, cover, greetd, keyboard, loginconf, people, sessions, signin, system, ui
     from kitelock import wallpaper
+    phone = phone_ui()
+    ui = phone or ui
 
     if not Gtk.init_check(sys.argv)[0]:
         print("kite-greeter: no display", file=sys.stderr)
@@ -452,6 +470,8 @@ def run(windowed):
                 if button.get_active() != (other == name):
                     button.set_active(other == name)
             person = next((p for p in self.people if p.name == name), None)
+            if phone:
+                self.view.person_name = name
             if person is not None:
                 self.view.card.set_person(person.full_name, people.picture(person))
             else:

@@ -34,6 +34,37 @@ sys.path[:0] = [os.path.dirname(os.path.realpath(__file__)), "/usr/lib/kite/ui",
 SCALE = os.environ.get("KITE_SCALE", "/usr/bin/kite-scale")
 
 
+def phone_setup():
+    """The first start in a phone's form (package kite-mobile), else None."""
+    folder = os.environ.get("KITE_MOBILE_LIB", "/usr/lib/kite/mobile")
+    if not os.path.isdir(os.path.join(folder, "phonesetup")):
+        return None
+    sys.path.append(folder)
+    try:
+        import kitemobile
+        if not kitemobile.active():
+            return None
+        from phonesetup import app
+        return app
+    except Exception as e:                      # noqa: BLE001 - the laptop's pages work as well
+        print("kite-setup: phonesetup: %s: %s" % (type(e).__name__, e), file=sys.stderr, flush=True)
+        return None
+
+
+def run_phone(phone):
+    from gi.repository import GLib, Gtk
+    window = Gtk.Window(title="Set up KiteOS")
+    window.connect("delete-event", lambda *_a: True)
+    setup = phone.open_window(window)
+    window.fullscreen()
+    window.show()
+    setup.start()
+    for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signum, lambda: Gtk.main_quit() and False)
+    Gtk.main()
+    return 0
+
+
 def main(args):
     if args and args[0] in ("-h", "--help"):
         print(__doc__.strip())
@@ -68,6 +99,9 @@ def main(args):
     settings.set_property("gtk-icon-theme-name", icons)
     settings.set_property("gtk-font-name", "Inter 10")
     ui.init("kite-setup")
+    phone = phone_setup()
+    if phone is not None:
+        return run_phone(phone)
     view.load_css()
     window = Gtk.Window(title="Set up KiteOS")
     window.set_decorated(False)

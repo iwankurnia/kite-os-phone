@@ -1,7 +1,8 @@
 name: Phone screens
 # Opens the screens of KiteOS's phone shell and apps in a headless Wayfire at
 # 1080 x 2220, scale 3, photographs them and looks for what is wrong
-# (docs/MOBILE-KIT.md). The pictures are the artifact "screens".
+# (docs/MOBILE-KIT.md). The pictures are the artifact "screens". The shell's own
+# are taken by shell.yml.
 on:
   push:
     # Branches are tested on the laptop (tools/local); by hand: gh workflow run mobile.yml --ref BRANCH
@@ -68,7 +69,7 @@ jobs:
       - name: Pictures
         id: pictures
         if: ${{ inputs.only != 'perf' && inputs.only != 'why' }}
-        run: PART=${{ matrix.part }} tests/mobile/run.sh out ${{ inputs.only }}
+        run: PART=${{ matrix.part }} tests/mobile/run.sh out ${{ inputs.only || '-shell-' }}
       - name: Touch
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' && startsWith(matrix.part, '1/') }}
         timeout-minutes: 8

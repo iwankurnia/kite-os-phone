@@ -1,0 +1,3 @@
+run = /repo/tests/mobile/shell/demo.py notes-empty
+window = kite-notifications
+settle = 600

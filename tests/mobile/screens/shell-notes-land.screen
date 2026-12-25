@@ -1,0 +1,5 @@
+run = /repo/tests/mobile/shell/demo.py notes
+window = kite-notifications
+settle = 600
+size = 740x360
+variants = light

@@ -120,10 +120,53 @@ def among_apps():
         session.close()
 
 
+def at_sign_in():
+    """After a restart, before anybody has signed in: the owner's service rings, and the sign-in screen, which can only
+    ask ModemManager (phonelock/ringing.py), answers and declines."""
+    session = inside.Session()
+    try:
+        session.settings("dark", 1.0)
+        rig = Rig(session=session.env["DBUS_SESSION_BUS_ADDRESS"], env=session.env)
+        rig.wait(lambda: rig.get("Line")["calls"], "the network")
+        page = session.start(["python3", "/repo/tests/mobile/shell/demo.py", "login"], DBUS_SYSTEM_BUS_ADDRESS=rig.addresses["system"])
+        time.sleep(4)
+        session.caught_up()
+        session.picture(os.path.join(out, "signin-before.png"))
+        for finger, meant in ((275, "active"), (84, "")):           # Answer, Decline
+            rig.world("ring", number="+6281200004417")
+            rig.wait(lambda: rig.talk(ringing=True), "ringing")
+            time.sleep(1.5)
+            session.caught_up()
+            session.picture(os.path.join(out, "signin-ringing.png"))
+            session.tap(finger, 603)
+            if meant:
+                rig.wait(lambda: rig.talk(state="active"), "the owner's service sees that the sign-in screen has answered")
+                time.sleep(1.2)
+                session.caught_up()
+                session.picture(os.path.join(out, "signin-talking.png"))
+                session.tap(180, 603)
+            rig.wait(lambda: not rig.get("Calls"), "the end", 15)
+            time.sleep(0.8)
+        session.picture(os.path.join(out, "signin-after.png"))
+        assert page.poll() is None, "the sign-in screen is gone"
+        log = session.log_text()
+        assert "Traceback" not in log, log[-3000:]
+        print("ok: answered, ended and declined on the sign-in screen")
+        rig.close()
+    except BaseException:
+        print(session.log_text()[-3000:])
+        raise
+    finally:
+        session.close()
+
+
 def main():
     os.makedirs(out, exist_ok=True)
+    if sys.argv[2:] == ["signin"]:              # this part alone: tools/local run OUT --lock signin
+        return at_sign_in()
     how_long()
     among_apps()
+    at_sign_in()
     session = inside.Session()
     try:
         config = os.path.join(session.dir, "wayfire.ini")

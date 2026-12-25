@@ -156,6 +156,10 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
         core.connect(&on_motion);
         core.connect(&on_up);
         core.connect(&on_test_clock);
+        core.connect(&on_mouse_moved);
+        core.connect(&on_mouse_moved_to);
+        core.connect(&on_mouse_button);
+        core.hide_cursor(); // a phone has no mouse until one does something
         core.output_layout->connect(&on_output);
         core.output_layout->connect(&on_output_goes);
         ipc->connect(&on_client_gone);
@@ -406,6 +410,23 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
             ev->mode = wf::input_event_processing_mode_t::IGNORE;
         }
     };
+
+    // Once a touch pad or a mouse is used, its arrow is there as anywhere.
+    void mouse_is_there()
+    {
+        on_mouse_moved.disconnect();
+        on_mouse_moved_to.disconnect();
+        on_mouse_button.disconnect();
+        wf::get_core().unhide_cursor();
+        wf::get_core().set_cursor("default");
+    }
+
+    wf::signal::connection_t<wf::input_event_signal<wlr_pointer_motion_event>> on_mouse_moved =
+        [this] (wf::input_event_signal<wlr_pointer_motion_event>*) { mouse_is_there(); };
+    wf::signal::connection_t<wf::input_event_signal<wlr_pointer_motion_absolute_event>> on_mouse_moved_to =
+        [this] (wf::input_event_signal<wlr_pointer_motion_absolute_event>*) { mouse_is_there(); };
+    wf::signal::connection_t<wf::input_event_signal<wlr_pointer_button_event>> on_mouse_button =
+        [this] (wf::input_event_signal<wlr_pointer_button_event>*) { mouse_is_there(); };
 
     wf::signal::connection_t<test_clock_signal> on_test_clock = [this] (test_clock_signal *ev)
     {

@@ -1,0 +1,3 @@
+run = /repo/tests/mobile/shell/demo.py login
+window = kite-lock
+settle = 600
