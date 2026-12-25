@@ -488,7 +488,7 @@ def shoot(screen, out):
                 for line in screen["steps"]:
                     step(session, app, line)
                 if variant == "end":
-                    for _twice in range(2):         # a list that builds its rows as they come near grows once more
+                    for _again in range(4):         # a list that builds its rows as they come near grows with them
                         app.ask("bring")
                         app.quiet()
                 if keyboard:
