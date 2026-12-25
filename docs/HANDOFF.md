@@ -12,8 +12,7 @@ stay outside the encrypted home. (4) No separate long password after a restart.
 the gestures' audit in full; the browser's independent audit (3 high, 10 medium, all fixed); "Slide to stop" stops every alarm; a busy app loses no swipe (`touch.py`, `lead()`,
 `when()`). Running: `wip/encryption` (independent third round: a volume key stops an alarm on the sign-in screen, a way back to the PIN), `wip/mobile-shell` (small points). Then
 the two final audits on the full image, then the step for the laptops. Tests: the laptop first, then GitHub (`CLAUDE.md`).
-**For the owner, from the browser's audit:** (1) a store for passwords, the first thing one will miss: our own, or gnome-keyring? (2) report the fault of WebKitGTK 2.54 (all of
-`~/.cache` in every page's sandbox) to WebKit?
+**The owner, 26 December 2026:** a store for passwords in the browser: yes, build it (`wip/passwords`, runs). Reporting WebKitGTK's fault to WebKit: no.
 
 | Branch, last commit | Hand-over | State and next step |
 |---|---|---|
