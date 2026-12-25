@@ -33,7 +33,8 @@ jobs:
           - {name: sanitiser, scenes: 'hostile things_go unplugged pages sheets typing cards kept
               sandboxed strangers menu under stays orphans taken_back huge crowded named_as_a_file rests x_menu locked', asan: 1, seeds: 14}
           # On KiteOS's own Wayfire (patches/wayfire), which the phone runs.
-          - {name: kite-wayfire, scenes: 'home task_view switching back panels typing sheets locked turned strangers orphans x_menu hostile', asan: '', seeds: 4, own: 1}
+          - {name: kite-wayfire, scenes: 'home task_view switching back panels typing sheets locked lock_dies dark_stays turned sandboxed strangers orphans
+              x_menu x_sharp hostile', asan: '', seeds: 4, own: 1}
           # As if the graphics driver refused the shaders: every gesture has to work without a picture.
           - {name: plain, scenes: 'plain', asan: '', seeds: 1, plain: 1}
     name: ${{ matrix.name }}
@@ -54,8 +55,10 @@ jobs:
             docker build -q -t kite-mobile-ci tests/mobile
             docker build -q -t kite-motion-ci $FILM && docker save kite-motion-ci | zstd -T0 -3 > /tmp/image.tar.zst
           fi
-      - name: Graphics node (a screen in software, drawn by llvmpipe)
-        run: sudo modprobe vkms; sudo chmod a+rw /dev/dri/*; ls -l /dev/dri
+      - name: Graphics node (a screen in software, drawn by llvmpipe), and sandboxes in the container
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo modprobe vkms; sudo chmod a+rw /dev/dri/*; ls -l /dev/dri
       - uses: actions/cache@v4
         if: matrix.own
         id: own
@@ -69,7 +72,8 @@ jobs:
         run: |
           node=$(ls /dev/dri/card* | head -n1)
           mkdir -p out debs
-          docker run --rm --shm-size=2g --cap-add SYS_PTRACE $(printf -- '--device %s ' /dev/dri/*) \
+          docker run --rm --shm-size=2g --cap-add SYS_PTRACE --security-opt seccomp=unconfined \
+            --security-opt apparmor=unconfined --security-opt systempaths=unconfined $(printf -- '--device %s ' /dev/dri/*) \
             -e WLR_RENDER_DRM_DEVICE=$node -e ASAN=${{ matrix.asan }} -e SEEDS=${{ matrix.seeds }} \
             -e KITE_MOTION_PLAIN=${{ matrix.plain }} \
             -v "$PWD:/repo:ro" -v "$PWD/out:/out" -v "$PWD/debs:/debs:ro" kite-motion-ci /repo/$FILM/container.sh $(id -u) $(id -g) \
