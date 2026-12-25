@@ -11,7 +11,7 @@ fi
 KS=$REPO/kiteos/src/packages/kite-storage/usr/sbin/kite-storage
 KU=$REPO/kiteos/src/packages/kite-system/usr/bin/kite-update
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
-apt-get update -q >/dev/null && apt-get install -y -q --no-install-recommends python3 >/dev/null || exit 2
+apt-get update -q >/dev/null && apt-get install -y -q --no-install-recommends python3 procps >/dev/null || exit 2
 T=$(mktemp -d) bad=0
 say() { printf '%s %s\n' "$1" "$2"; [ "$1" != FAIL ] || { bad=1; tail -25 "$T/log" | sed 's/^/       /'; }; }
 check() { local what=$1; shift; if "$@"; then say "ok  " "$what"; else say FAIL "$what"; fi; }
