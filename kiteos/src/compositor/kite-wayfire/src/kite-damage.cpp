@@ -18,7 +18,9 @@
 // Here: before wlroots applies a commit, a texture held by the surface itself
 // and one other, which is Wayfire's node, may be changed in place. Held by
 // anyone more, or of another size or format, wlroots makes a new one as
-// before. Surfaces that are no view's (cursors, drag icons) are left alone.
+// before. The lock screen is no view of Wayfire's and is looked for in its
+// layer (2026-12-25); other surfaces of nobody's (cursors, drag icons) are
+// left alone.
 //
 // Battery: no timer and nothing of its own; one comparison per commit, and
 // less copied for every one of them.
@@ -29,7 +31,9 @@
 #include <wayfire/core.hpp>
 #include <wayfire/nonstd/wlroots-full.hpp>
 #include <wayfire/plugin.hpp>
+#include <wayfire/scene-operations.hpp>
 #include <wayfire/signal-definitions.hpp>
+#include <wayfire/unstable/wlr-surface-node.hpp>
 #include <wayfire/util.hpp>
 #include <wayfire/view.hpp>
 
@@ -54,11 +58,21 @@ class damage_t : public wf::plugin_interface_t
         watch(ev->view->get_wlr_surface());
     };
 
+    wf::signal::connection_t<wf::scene::root_node_update_signal> on_scene = [=] (wf::scene::root_node_update_signal *ev)
+    {
+        if (ev->flags & wf::scene::update_flag::CHILDREN_LIST)
+        {
+            watch_lock_screen();
+        }
+    };
+
   public:
     void init() override
     {
         sweep.set_callback([this] () { gone.clear(); });
         wf::get_core().connect(&on_view_mapped);
+        wf::get_core().scene()->connect(&on_scene);
+        watch_lock_screen();
         for (auto& view : wf::get_core().get_all_views())
         {
             if (view->is_mapped())
@@ -71,6 +85,7 @@ class damage_t : public wf::plugin_interface_t
     void fini() override
     {
         on_view_mapped.disconnect();
+        on_scene.disconnect();
         for (auto& [surface, _] : watched)
         {
             if (surface->buffer)
@@ -85,6 +100,21 @@ class damage_t : public wf::plugin_interface_t
     }
 
   private:
+    /** The lock screen's surfaces: one for each screen, in that screen's part of the layer. */
+    void watch_lock_screen()
+    {
+        for (auto& screen : wf::get_core().scene()->layers[(int)wf::scene::layer::LOCK]->get_children())
+        {
+            for (auto& node : screen->get_children())
+            {
+                if (auto surface = dynamic_cast<wf::scene::wlr_surface_node_t*>(node.get()))
+                {
+                    watch(surface->get_surface());
+                }
+            }
+        }
+    }
+
     void watch(wlr_surface *surface)
     {
         if (!surface || watched.count(surface))

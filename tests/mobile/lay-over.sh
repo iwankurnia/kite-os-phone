@@ -30,6 +30,7 @@ case ${1:-} in
     --typing) program=typing_toolkits.py; shift ;;
     --soak) program=soak.py; shift ;;
     --does) program=does.py; shift ;;
+    --chip) program=chip.py; shift ;;
     --apps) program=apps.py; shift ;;
     --lock) program=lock/try.py; shift ;;
 esac
