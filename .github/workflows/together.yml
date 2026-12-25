@@ -4,6 +4,7 @@ name: Shell and motion
 # Pictures after each step are the artifact "together".
 on:
   push:
+    branches: [main]     # a branch: tools/local
     paths:
       - 'tests/mobile/together/**'
       - 'tests/mobile/shell/**'

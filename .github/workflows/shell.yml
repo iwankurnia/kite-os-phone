@@ -3,6 +3,7 @@ name: Shell screens
 # accounts (docs/MOBILE-SHELL.md). Three jobs side by side; each leaves an artifact.
 on:
   push:
+    branches: [main]     # a branch: tools/local
     paths:
       - 'tests/mobile/*'
       - 'tests/mobile/shell/**'
