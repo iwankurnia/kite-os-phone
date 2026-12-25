@@ -250,7 +250,11 @@ def drags(session):
         session.drag(wheel[0], wheel[1] + 40, wheel[0], wheel[1] - 72 - 10 * turn, ms=300, rest=150)
         s.rest(0.9)
         check("the wheel turns", said("wheel") != before, "%s, %s" % (before, said("wheel")))
+        before = said("letter")
         session.touch(letters[0], letters[1] - 90)
+        until = time.monotonic() + 1
+        while said("letter") == before and time.monotonic() < until:       # a busy computer: the app has not heard of it yet
+            time.sleep(0.02)
         first = said("letter")
         for i in range(1, 19):
             time.sleep(0.015)
