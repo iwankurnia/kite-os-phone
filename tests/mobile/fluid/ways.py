@@ -6,6 +6,7 @@
 Words for the look: dark, 1.3, 1.6, saver (Battery saver), reduced (motion), across (on its side).
 Each film: OUT/NAME.png to look at, its frames in OUT/NAME/, and a line of numbers (film.py says what they are)."""
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -325,6 +326,11 @@ def media(p):
     a = App(p, "kite-files", 900)
     f("files-tab", lambda: a.tap("Browse"), after=1.0)
     a.rest()
+    a.rest()
+    spot = a.at("Documents")
+    f("files-folder", lambda: s.tap(*spot), after=1.2)
+    f("files-folder-back", lambda: p.swipe((2, 400), (130, 404), ms=200), after=1.0)
+    a.rest()
     spot = a.at("Photos")
     f("files-open", lambda: s.tap(*spot), after=1.8)
     f("files-fling", lambda: p.swipe((180, 600), (180, 300), ms=110), after=1.4)
@@ -490,6 +496,182 @@ def turn(p):
     p.home()
     f("turn-home", lambda: turned("90"), after=1.6, last=True)
     f("turn-home-back", lambda: turned("normal"), after=1.6, last=True)
+
+
+PIN = "204118"                  # lay-over.sh gives it to the account the tests run as
+
+
+def pin(s, digits):
+    for digit in digits:
+        s.tap(*((180, 583) if digit == "0" else (84 + 96 * ((int(digit) - 1) % 3), 319 + 88 * ((int(digit) - 1) // 3))))
+        time.sleep(.12)
+
+
+@group
+def lock(p):
+    """The real lock screen: comes, its PIN, a wrong one, the right one."""
+    s, f = p.s, p.film
+    os.makedirs(s.home + "/.config/kite", exist_ok=True)
+    with open(s.home + "/.config/kite/pin", "w", encoding="ascii") as out:
+        out.write("6\n")
+    p.shell()
+    held = []
+    f("lock", lambda: held.append(s.start(["/usr/lib/kite/shell/kite-lock", "--foreground"])), after=3)
+    f("lock-pull-half", lambda: p.swipe((180, 560), (180, 440), (180, 560), ms=500))
+    f("lock-pin", lambda: p.swipe((180, 560), (180, 200), ms=180), after=1.2)
+    f("lock-pin-back", lambda: p.swipe((2, 400), (130, 404), ms=200))
+    p.swipe((180, 560), (180, 200), ms=180)
+    time.sleep(1.2)
+    f("lock-digit", lambda: pin(s, "1"), after=.8)
+    f("lock-wrong", lambda: pin(s, "11111"), after=2.5)
+    f("lock-open", lambda: pin(s, PIN), after=2)
+    s.wait(lambda: held[0].poll() is not None, 5, "the PIN did not open it")
+
+
+@group
+def first(p):
+    """The first start: from page to page (in cage on the phone, without our compositor's movements: here with them)."""
+    s, f = p.s, p.film
+    s.keyboard()
+    nmcli = os.path.join(s.dir, "nmcli")
+    with open(nmcli, "w", encoding="utf-8") as out:
+        out.write("#!/bin/sh\ncase \"$*\" in *SSID*) echo ':80:WPA2:Home Wi-Fi' ;; *) echo 'wlan0:wifi::' ;; esac\n")
+    os.chmod(nmcli, 0o755)
+    a = App(p, "/usr/lib/kite/setup/kite-setup", KITE_SETUP_NMCLI=nmcli, KITE_SETUP_STATE=s.home + "/state.json", KITE_SCALE="true",
+            KITE_SETUP_HELPER="true")
+    time.sleep(1)
+    spot = a.at("Start")
+    f("first-start", lambda: s.tap(*spot), after=1.4)
+    spot = a.at("Home Wi-Fi")
+    f("first-wifi", lambda: s.tap(*spot), after=1.4)
+    f("first-wifi-back", lambda: p.swipe((2, 200), (130, 204), ms=200), after=1.0)
+    f("first-back", lambda: p.swipe((2, 200), (130, 204), ms=200), after=1.0)
+    a.end()
+
+
+def right(p, name):
+    """After hands that were in a hurry: at rest, one thing on the screen, nothing left over."""
+    p.s.still()
+    time.sleep(.5)
+    st = p.state()
+    p.s.picture(os.path.join(p.out, name + "-end.png"))
+    print("     %s: %s" % (name, {k: st.get(k) for k in ("base", "panel", "keyboard", "layer")}), flush=True)
+    return st
+
+
+@group
+def hands(p):
+    """A second gesture before the first has ended, a finger that turns round, two fingers, a call in the middle."""
+    s, f = p.s, p.film
+    p.shell()
+    f("open-and-home", lambda: (s.tap(*tile(SETTINGS)), time.sleep(.18), p.swipe((180, 736), (180, 480), ms=110)), after=1.6)
+    right(p, "open-and-home")
+    p.home()
+    p.open(*tile(CALC))
+    f("home-and-open", lambda: (p.swipe((180, 736), (180, 480), ms=110), time.sleep(.15), s.tap(*tile(FILES))), after=2)
+    right(p, "home-and-open")
+    p.home()
+    p.open(*tile(CALC))
+    f("home-and-start", lambda: (p.swipe((180, 736), (180, 480), ms=110), time.sleep(.12), p.swipe((180, 736), (180, 330), ms=130)), after=1.6)
+    right(p, "home-and-start")
+    p.home()
+    p.open(*tile(CALC))
+    f("home-turned-round", lambda: p.swipe((180, 736), (180, 420), (180, 730), ms=500), after=1.2)
+    right(p, "home-turned-round")
+    f("sideways-then-up", lambda: p.swipe((180, 736), (280, 720), (260, 420), ms=420), after=1.4)
+    right(p, "sideways-then-up")
+    p.home()
+    f("shade-shade", lambda: (p.swipe((80, 6), (84, 420), ms=110), time.sleep(.08), p.swipe((180, 726), (180, 380), ms=110),
+                              time.sleep(.08), p.swipe((280, 6), (284, 420), ms=110)), after=1.4)
+    right(p, "shade-shade")
+    p.home()
+    f("start-in-three", lambda: [(p.swipe((180, 736), (180, 330), ms=110), time.sleep(.06), p.swipe((180, 200), (180, 600), ms=110),
+                                  time.sleep(.06)) for _ in range(3)], after=1.4)
+    right(p, "start-in-three")
+    p.home()
+    p.open(*tile(SETTINGS))
+
+    def two():
+        s.touch(180, 736, 0)
+        for i in range(12):
+            s.touch(180, 736 - 14 * i, 0)
+            if i == 4:
+                s.touch(90, 300, 1)
+            if i > 4:
+                s.touch(90, 300 - 10 * (i - 4), 1)
+            time.sleep(1 / 60)
+        s.lift(0)
+        time.sleep(.1)
+        s.lift(1)
+    f("two-fingers", two, after=1.4)
+    right(p, "two-fingers")
+    p.home()
+    p.open(*tile(SETTINGS))
+    f("back-back-back", lambda: [(p.swipe((2, 400), (130, 404), ms=90), time.sleep(.07)) for _ in range(3)], after=1.4)
+    right(p, "back-back-back")
+    p.home()
+    p.open(*tile(SETTINGS))
+
+    def asked():
+        s.touch(180, 736)
+        for i in range(30):
+            s.touch(180, 736 - 8 * i)
+            if i == 12:
+                p.action("demo-password")
+            time.sleep(1 / 60)
+        s.lift()
+    f("asked-in-hand", asked, after=1.6)
+    right(p, "asked-in-hand")
+
+
+@group
+def ten(p):
+    """Ten apps open, of them pictures alone; and an app that has no time to draw."""
+    s, f = p.s, p.film
+    p.shell()
+    for n in range(2, 7):
+        p.open(*tile(n))
+        p.home()
+    for name in ("kite-text", "kite-terminal", "kite-paint", "kite-recorder", "kite-fonts", "kite-tasks"):
+        if shutil.which(name):
+            s.start([name])
+            time.sleep(2.5)
+            p.home()
+    print("     open: %d" % len(p.state()["tasks"]), flush=True)
+    p.open(*tile(SETTINGS))
+    f("ten-tasks", lambda: slowly(s), after=1.4)
+    s.picture(os.path.join(p.out, "tasks.png"))
+    f("ten-scroll", lambda: p.swipe((180, 500), (180, 250), ms=130), after=1.4)
+    f("ten-home", lambda: p.swipe((180, 736), (180, 480), ms=110), after=1.0)
+    p.home()
+    p.open(*tile(SETTINGS))
+    end = film.busy(int(subprocess.run(["pgrep", "-n", "-f", "kite-settings"], capture_output=True, text=True).stdout or 0), .15)
+    try:
+        f("slow-fling", lambda: p.swipe((180, 600), (180, 260), ms=110), after=2.4)
+        f("slow-home", lambda: p.swipe((180, 736), (180, 480), ms=110), after=1.2)
+        f("slow-open", lambda: s.tap(*tile(SETTINGS)), after=2)
+        f("slow-back", lambda: p.swipe((2, 400), (130, 404), ms=200), after=1.5)
+    finally:
+        end()
+
+
+@group
+def across(p):
+    """The phone on its side: the same ways (the pictures lie on their side)."""
+    s, f = p.s, p.film
+    p.shell()
+    subprocess.run(["wlr-randr", "--output", "HEADLESS-1", "--transform", "90"], env=s.env, check=True)
+    time.sleep(2)
+    s.picture(os.path.join(p.out, "home.png"))
+    f("across-start", lambda: p.swipe((370, 356), (370, 120)))
+    f("across-start-fling", lambda: p.swipe((370, 250), (370, 90), ms=110), after=1.4)
+    f("across-start-back", lambda: p.swipe((2, 180), (130, 184), ms=200))
+    f("across-shade", lambda: p.swipe((150, 4), (150, 250), ms=200))
+    f("across-shade-up", lambda: p.swipe((300, 352), (300, 140), ms=160))
+    f("across-quick", lambda: p.swipe((600, 4), (600, 250), ms=200))
+    f("across-quick-back", lambda: p.swipe((2, 180), (130, 184), ms=200))
+    f("across-tasks", lambda: p.swipe((370, 356), (370, 200), (370, 190), ms=700), after=1.4)
+    s.picture(os.path.join(p.out, "tasks.png"))
 
 
 def script(p):

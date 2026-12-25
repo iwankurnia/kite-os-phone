@@ -281,7 +281,9 @@ class turn_output_t : public wf::per_output_plugin_instance_t
         const int dir = (option<int>("kite-rotate/direction", 1) < 0) ? -1 : 1;
         const auto f = turn::at(t, dir * turn_deg, turn::fit(w, h));
         const uint32_t bits = option<bool>("kite-rotate/invert_y", false) ? OpenGL::TEXTURE_TRANSFORM_INVERT_Y : 0;
-        const glm::mat4 projection = glm::ortho(-w / 2.0f, w / 2.0f, -h / 2.0f, h / 2.0f, -1.0f, 1.0f);
+        // The first row of these framebuffers is the screen's top, GL's is the bottom: y goes down. (It went up: the
+        // turn was the mirror picture of itself, and at its end everything jumped upside down into place, 2026-12-26.)
+        const glm::mat4 projection = glm::ortho(-w / 2.0f, w / 2.0f, h / 2.0f, -h / 2.0f, -1.0f, 1.0f);
         const wf::geometry_t quad = {-w / 2, -h / 2, w, h};
 
         auto draw = [&] (GLuint tex, double angle, double scale, double alpha)

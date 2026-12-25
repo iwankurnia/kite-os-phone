@@ -163,6 +163,9 @@ class FilesWindow(km.PhoneWindow):
         self.shared.drives.connect_to(uri, self, lambda path: self.push(FolderPage(self, path)))
 
     def pushed(self, page):
+        if isinstance(page, FolderPage) and page.on_shown == page.reload:
+            page.on_shown = None                # its folder is read now: the page comes with what is in it, not empty
+            page.reload()
         self.push(page)
         self.feet()
 

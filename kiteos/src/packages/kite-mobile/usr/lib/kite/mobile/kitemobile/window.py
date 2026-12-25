@@ -753,7 +753,7 @@ class Frame:
         if page is None and item_id in self.tab_makers:
             maker = self.tab_makers[item_id]
             page = self.tab_pages[item_id] = maker() if callable(maker) else maker
-            GLib.idle_add(lambda: page.on_shown and page.on_shown() and False)
+            GLib.idle_add(lambda: page.on_shown and page.on_shown() and False, priority=GLib.PRIORITY_HIGH_IDLE)    # before it is drawn
         if page is not None:
             self.stack.replace_all(page)
         if self.on_tab:
