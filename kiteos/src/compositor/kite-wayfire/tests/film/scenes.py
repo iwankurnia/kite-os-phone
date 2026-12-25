@@ -1105,7 +1105,13 @@ def locked(s):
         f.step()
         time.sleep(0.017)       # its fade runs on the real clock
     f.until_still()
-    s.ok("the app as it was", differs(f.frames[-1], app)[0] <= 2, str(differs(f.frames[-1], app)))
+    if not s.ok("the app as it was", differs(f.frames[-1], app)[0] <= 2, str(differs(f.frames[-1], app))):
+        print("  painted", "".join(".X"[p] for p in f.painted[f.marks["unlocked"]:]), s.ipc.ask("kite-cover/state"), s.ipc.ask("kite-mobile/state"))
+        time.sleep(1)
+        s.c.sync()
+        s.settle()
+        later = s.film("-").step()
+        print("  a second later", differs(later, app), "with all of it drawn anew; the app is", bounds(later, GREEN), flush=True)
     s.whole(f)
     f.sheet()
 
@@ -2027,7 +2033,9 @@ def main():
     sys.unraisablehook = quiet
     s = Stage(out)
     s.settle()
-    for scene in SCENES:
+    often = {o.split("*")[0]: int(o.split("*")[1]) for o in only if "*" in o}       # "locked*30": thirty times
+    only = [o.split("*")[0] for o in only]
+    for scene in [scene for scene in SCENES for _ in range(often.get(scene.__name__, 1))]:
         if only and not any(o in scene.__name__ for o in only):
             continue
         s.scene = scene.__name__
