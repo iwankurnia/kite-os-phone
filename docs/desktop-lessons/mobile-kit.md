@@ -77,8 +77,8 @@ Checked against kite-os on 25 December 2026 (release 2026.12.16). Best first.
 
 ## 7. A pressed row in a long list stays grey while a finger scrolls
 
-- **What:** in a list with more than about 80 rows the row under the finger keeps its pressed look until the finger lifts.
-- **Evidence:** `kitetouch._unpress` looks at 400 widgets, the deepest first, so a long list's rows were past the limit (pictures of run 51738454794).
+- **What:** in a long list the row under the finger keeps its pressed look until the finger lifts, also while it scrolls.
+- **Evidence:** `kitetouch._unpress` looks at 400 widgets, the deepest first, so the pressed row of 200 was past the limit (pictures of run 51738454794; where it begins depends on what is in a row).
 - **In kite-os today:** the same code.
 - **Change:** kite-shell, small: row after row first, as in `kiteos/src` here. Risk: none seen.
 - **How to check:** the Chromebook, Files' list view with 300 files: hold and scroll.

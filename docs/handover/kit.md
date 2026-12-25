@@ -1,47 +1,51 @@
-# Hand-over: the phone kit's second step (25 December 2026, unfinished)
+# Hand-over: the phone kit's second step (25 December 2026)
 
-The kit (`kiteos/src/packages/kite-mobile`, guide: [MOBILE-KIT.md](../MOBILE-KIT.md)) is merged to main. On `wip/mobile-kit` a second step
-was begun and paused in the middle. Nothing has ever run on the phone; every number is from GitHub's arm64 machines, painting in software.
+The kit (`kiteos/src/packages/kite-mobile`, guide: [MOBILE-KIT.md](../MOBILE-KIT.md)) is merged to main; the second step is on `wip/mobile-kit`. Nothing has
+ever run on the phone; every number is from GitHub's arm64 machines, painting in software.
 
-## 1. Scrolling: 17.7 ms for a frame, cause unknown
-- `fling` in `tests/mobile/perf.py`, gallery `long` (200 rows), 360 x 740 at scale 3: **3.3 ms** in the middle without the plug-ins (run 51655779532),
-  **17.7 ms** with them (run 51677772257). Different commits and machines: not yet compared on one commit.
-- Guesses, none proved: (a) the time is waiting, as the compositor paints with the same four cores; (b) the compositor keeps the window's
-  buffer longer, so GTK makes a new one of 9.6 MB for each frame and copies the last one into it.
-- From memory of GTK 3's code, to be checked: it paints the whole page area for each scrolled frame, from its own cache, and sends all of it. So
-  even 3.3 ms may be too much on the A8, and the compositor uploads a screen a frame.
-- The way I would go if that is so: while a list glides, show its content as Wayland subsurfaces painted ahead in strips, and move only those
-  (`kitemobile/motion.py` shows how the kit speaks Wayland beside GTK). Not begun.
+## 1. Lists that glide: found and mended
+- **The 17.7 ms were not real.** 12 to 14 ms of them were the test's own look at every widget at each layout (`probe.too_wide`), added between the two runs
+  that were compared. The plug-ins had no part in it (run 51730128764: 15.6 ms without them, 16.4 with), nor waiting, nor buffers (none was made).
+- What was real: GTK's scroll bar laid the window out again for each step (that is what called the test), and 3.7 to 4.0 ms a frame for painting the whole
+  window and sending 9.6 MB. On the A8 perhaps 12 to 16 ms, and the compositor's upload on top: an estimate, not measured.
+- Mended: the kit draws a scroller's bar itself (`scroll.Bar`), and a `Page` that glides is moved by the compositor (`kitemobile/strips.py`): 1.0 ms a frame,
+  3.1 with a new strip in it, 0.22 of a screen sent. Table and explanation in the guide, "What it costs".
+- On the way: a colour asked for in another state than the widget's restyles all of its content (73 ms a frame); mended all over `kite-mobile`.
+- `perf.py` has `LIMITS` and fails beyond them.
 
-## 2. The stall of 0.5 to 0.75 s after an app opens
-- Seen as a finger's event that the compositor takes that long to answer ("the compositor was busy for ... ms"); the app itself was idle. Not seen
-  without the plug-ins. The tests now wait for it (`Session.caught_up()`), so they no longer show it.
-- Guess: 16 to 24 frames of the opening are queued in llvmpipe and still being painted. Not proved.
+**Only the phone can tell:** whether three layers instead of one stay under the compositor's 6 ms on the Mali-G71 (`kite-mobile/frames`; `KITE_STRIPS=0` compares),
+whether frames keep the screen's beat, and what it saves in milliamperes. In software such a frame takes the compositor 75 ms, so in GitHub's
+pictures a page moves in few, large steps. If the graphics chip cannot do it, `KITE_STRIPS=0` in the session's environment is the way back.
+
+**Not covered:** scrollers that are no kit `Page` (a conversation in Messages, Text Editor, laptop pages through `adapt.py`): GTK moves them, at 3.0 to 4.0 ms.
+`kitemedia/under.py` speaks the same Wayland requests with code of its own; one of the two could go.
+
+## 2. The stall after an app opens: the software renderer, and only that
+Measured with `opening()` (`only=why`), run 51738454794: while an app opens the compositor's own thread works 20 ms, its painting threads 2,140 ms, until 1.6 s after
+the start. With a quarter of the pixels they work 520 ms, a quarter, until 0.87 s; with four threads instead of two the same 2,150 ms are done by 1.1 s.
+18 frames, none late, 0.3 ms each of the compositor's own time. So nothing of ours waits; the phone's graphics chip has not been measured.
+
+## 3. Terminal's keys: dropped
+The media branch has them in Terminal itself. The kit's half is taken out again. Checked: Terminal's two rows stand above the open keyboard
+(`typing_toolkits.py`, 8 px clear, and in the picture `typing/terminal-typed.png`).
+
+## 4. GTK's timer of half a second: gone
+`scroll.Bar` has one timer that ends it. 0 wake-ups in 4 s after a glide. It is in every `Gtk.ScrolledWindow` of a phone program, through `Kinetic`. The shell's own
+`look.scroller()` (wip/mobile-shell) is not needed any more, and does no harm. With a mouse there is no bar to take hold of.
+
+## 5. Little room
+- On its side the keyboard is 192 high instead of 280, its tools in a column at the right; page and sheets leave out title row, foot and buttons then
+  (`Page.set_low`, `Sheet.fit`, `Frame.low`). Pictures: `gallery-ask-across`, `gallery-fields-across`.
+- A sheet is as high as its words are once they wrap (`Scroller.do_get_preferred_height_for_width`): `gallery-long-words-sheet`, 160 %.
 
 ## How to measure
-- `gh workflow run mobile.yml --ref wip/mobile-kit -f only=perf`: only the measurements, one machine. Result: the log's step "Measurements" and
-  `perf/perf.json` in the artifact `screens`. Wait with `tools/ci-wait RUN`, never in a loop.
-- `glides()` compares the same list without plug-ins, as on the phone, and less one plug-in at a time. `work_ms` is the processor's own time in a
-  frame (compare with `median_ms`: the rest is waiting), `painted` and `sent` are parts of the screen, `buffers_made` tells about guess (b).
-- `opening()` samples the compositor's threads while an app opens: own thread against painting threads, and a quarter of the pixels. Is guess 2
-  right, the painting threads have the time and it shrinks with the pixels.
-
-## Half done, never run
-- `tests/mobile/perf.py`, `probe.py` (`Counter`), `inside.py` (`without=`, `used()`): both measurements above.
-- **Terminal's keys** (Esc, Tab, Ctrl, /, -, arrows, away), written, only the sums tried by hand: `keymodel.py` (`tools`, `control`, `strip`, `height(purpose)`),
-  `keyboard.py`, `osk.py` (D-Bus method `Keys("terminal")`), `oskclient.opens_for(widget, keys)`, `kiteui.tap_types(widget, "terminal")`,
-  `kite-terminal`. Tests for it: `test_keys.py`, `typing_toolkits.py` (`terminal`). The board is 288 high there, else 280.
-  Ctrl and a letter go out as the control character in `commit_string`; that VTE takes it is an assumption the test must prove.
-- Not begun: a limit in CI for the cost of a frame; the list of draft findings that remain when the media and calls branches are merged.
+- `gh workflow run mobile.yml --ref BRANCH -f only=perf`: only the measurements; `-f only=why`: a profile of the app with names, and `opening()`.
+- `tests/mobile/why.sh GOOD BAD` looks for the commit between two that made a glide dearer (not used yet: the older commits need the older container).
+- The test machine's compositor paints in software: compare counts and the app's own time, never frames a second.
 
 ## Runs
-- Last green: Phone screens 51677772257 and Motion 51677772268 (both a5fd7dc1), KiteOS tests 51675916510 (b5659ec2).
-- Last red: Phone screens 51675916626 (b5659ec2), from the stall; mended in the tests, not in its cause. Image 51677772322 (a5fd7dc1) is red
-  too; the image track looks after that workflow.
-- Started and still queued when this was written: 51730128764, only the measurements, first version (`glides()` without `opening()`).
+Green on 2bec4d7a: KiteOS tests 51742211480, Phone apps 51742211464. The newest state: see the last lines of the log on this branch.
 
-## Next three steps
-1. Read run 51730128764: compare `work_ms`, `median_ms` and `buffers_made` of "without plug-ins" and "phone"; that decides between (a) and (b).
-2. Mend the cause, then put limits for `work_ms`, `painted` and `buffers_made` into `perf.py` (they depend less on the machine than ms).
-   Then run `opening()` for the stall.
-3. Push without `[skip ci]`, so that Typing tries Terminal's keys and KiteOS tests try the changed `kiteui.py`; look at `typing/terminal-ctrl.png`.
+## Next
+1. The phone: glide through Settings' list with `kite-mobile/frames`, with and without `KITE_STRIPS=0`.
+2. A conversation in Messages as a page with strips, when the phone says that they are worth it.

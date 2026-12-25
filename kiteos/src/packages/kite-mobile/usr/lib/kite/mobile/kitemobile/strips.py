@@ -33,7 +33,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 from . import motion  # noqa: E402
 
 STRIP = 96                      # px: two rows at most are painted at once
-SPARE = 1                       # strips kept beyond the window's edges
+SPARE = 2                       # strips ready beyond the edge the page moves to, one less beyond the other
 BEHIND = 5                      # s after another window came in front their memory goes
 ARGB32 = 0
 _P, _U, _I = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int32
@@ -237,6 +237,7 @@ class Strips:
         self.clock = self.adj = self.surface = self.size = None
         self.link = 0
         sw = self.sw
+        self.last, self.way = 0, 1              # where the page was a frame ago, which way it goes
         self.watch = None                       # (window, handler): is it the one in front?
         self.timer = 0
         sw.connect("draw", self._draw)
@@ -316,7 +317,7 @@ class Strips:
 
     def _tidy(self, value, height):
         """Keep what is in sight and a little beyond."""
-        first, last = value // STRIP - SPARE, (value + height) // STRIP + SPARE
+        first, last = value // STRIP - SPARE + (self.way > 0), (value + height) // STRIP + SPARE - (self.way < 0)
         for index in [i for i in self.kept if not first <= i <= last]:
             self.kept.pop(index).close()
             self.dirty.pop(index, None)
@@ -378,7 +379,7 @@ class Strips:
         _gdk()["gobject"].g_signal_handlers_block_matched(hash(self.adj), MATCH_DATA, 0, 0, None, None, hash(self.port))
         self.clock = top.get_window().get_frame_clock()
         self.link = self.clock.connect("paint", self._step)
-        self.surface = surface
+        self.surface, self.last = surface, self.value()
         self.sw.queue_draw()
 
     def _see_through(self):
@@ -408,7 +409,7 @@ class Strips:
             if index not in now:
                 layer.hide()
                 del have[index]
-        free = [layer for layer in self.layers if layer.shown is None]
+        free, painted = [layer for layer in self.layers if layer.shown is None], False
         for index, y, top, high in wanted:
             picture = self.kept.get(index)
             if picture is not None and not picture.read and index in self.dirty and index in have:
@@ -420,9 +421,22 @@ class Strips:
                 layer = free.pop()
                 layer.index = index
             layer.show(picture, y, top, high, fresh)
+            painted = painted or fresh
         self._tidy(value, height)
         if self.dirty.keys() & now:
             self.moved()
+        elif not painted and value != self.last:
+            self._ahead(now, value - self.last)
+        self.last = value
+
+    def _ahead(self, now, step):
+        """A frame that needed no new strip paints the next one: one with two in it would be late."""
+        self.way = 1 if step > 0 else -1
+        edge = max(now, default=0) if step > 0 else min(now, default=0)
+        for index in range(edge + self.way, edge + self.way * (SPARE + 1), self.way):
+            if 0 <= index * STRIP < self._high() and (index not in self.kept or index in self.dirty):
+                self._paint(index)
+                return
 
     def rest(self):
         """The page has stopped, or something else begins: into the window with it."""
@@ -450,7 +464,7 @@ class Strips:
         if self.gliding and (allocation.width, allocation.height) != self.size:
             self.rest()                         # the keyboard, another way up
 
-    # -- memory: 14 MB for a page as long as the screen or longer
+    # -- memory: 14 to 16 MB for a page as long as the screen or longer
     def _mapped(self, *_):
         top = self.sw.get_toplevel()
         if isinstance(top, Gtk.Window) and self.watch is None:
