@@ -2485,7 +2485,8 @@ class phone_t
         return who ? who->get_client() == client : (t->started > 0); // (an X11 program's picture while it starts)
     }
 
-    /** A question of the shell's stands over everything: a password. */
+    /** A question of the shell's stands over everything: a password. (An app
+     *  may call its window a card as well; that makes it none.) */
     bool asks_something() const
     {
         const auto s = screen();
@@ -2494,7 +2495,11 @@ class phone_t
             if (m->surface && m->surface->mapped && (m->role == KITE_MOTION_SURFACE_V1_ROLE_CARD) &&
                 (m->surface->current.width >= s.w - 1) && (m->surface->current.height >= s.h - 1))
             {
-                return true;
+                auto v = wf::wl_surface_to_wayfire_view(m->surface->resource);
+                if (v && (v->role == wf::VIEW_ROLE_DESKTOP_ENVIRONMENT))
+                {
+                    return true;
+                }
             }
         }
 

@@ -1307,7 +1307,9 @@ def strangers(s):
 
 
 def menu_and_shade(s):
-    """An open menu goes when a shade comes over its app."""
+    """An open menu goes when a shade comes over its app. An app that is away and
+    calls its window a question of the shell's keeps no menu from coming."""
+    s.app("blue", BLUE, role="card")
     a = s.app("red", RED)
     m = a.menu(100, 200, P.plain(120, 100, SHEET))
     s.ok("its menu", bounds(s.picture(), SHEET, 6, 0.01) == (100, 200, 220, 300))
