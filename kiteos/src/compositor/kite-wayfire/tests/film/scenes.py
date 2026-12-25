@@ -1509,6 +1509,53 @@ def huge(s):
     s.ok("still the app", s.ipc.ask("kite-mobile/state")["app_id"] == "app.red")
 
 
+def often(s):
+    """A thousand openings, with a page, a sheet and a menu now and then: the
+    phone is as it was, and so is its memory."""
+    a = s.app("red", RED)
+    s.app("green", GREEN)
+    f = s.film("-")
+
+    def once(i):
+        s.ipc.ask("kite-mobile/open", app_id="app.red" if i % 2 else "app.green")
+        f.step(1, keep=False)
+        if i % 20 == 1:
+            a.motion.page(i, P.PAGES["push"])
+            a.draw(P.app(360, 740, RED))
+            f.step(2, keep=False)
+            a.motion.page(i + 1, P.PAGES["reset"])
+            a.draw(P.app(360, 740, RED))
+            d = P.Window(s.c, f"dialog{i}", role="sheet", parent=a)
+            d.draw(P.app(360, 200, SHEET))
+            f.step(3, keep=False)
+            m = d.menu(10, 10, P.plain(40, 40, BLUE))
+            f.step(1, keep=False)
+            m.gone()
+            d.gone()
+        s.ipc.ask(("kite-mobile/home", "kite-mobile/task-view", "kite-mobile/back")[i % 3])
+        f.step(1, keep=False)
+        f.painted.clear()
+        f.areas.clear()
+
+    for i in range(200):
+        once(i)
+    s.settle()
+    before = memory(s)
+    for i in range(200, 1000):
+        once(i)
+    s.settle()
+    s.ipc.ask("kite-mobile/home")
+    s.settle()
+    s.watch.take()
+    s.ok("no more memory than after two hundred", memory(s) - before < 24, f"{before} {memory(s)} MB")
+    st, r = s.ipc.ask("kite-mobile/state"), s.ipc.ask("kite-mobile/frames")
+    s.ok("both apps, at Home, still", len(st["tasks"]) == 2 and st["base"] == "home" and not r["stage"], str(st))
+    f = s.film("-")
+    f.drag(line((180, 736), (180, 300), 8), keep=False)
+    s.settle()
+    s.ok("and a finger works", s.ipc.ask("kite-mobile/state")["panel"] == "start")
+
+
 def named_as_a_file(s):
     """An app whose name is the way to a pipe: nobody opens it, or the phone
     would stand still for ever."""
@@ -1964,7 +2011,7 @@ def x_program(s):
 
 SCENES = [home_and_back, flick_and_reverse, interrupted, task_view, switching, back, pages, panels, launching, typing,
           kept, typing_low, typing_in_shell, sheets, menus, too_wide, cards, full_screen, words, less_motion, nothing_moves, locked, turned,
-          things_go, sandboxed, strangers, menu_and_shade, under, stays, orphans, taken_back, huge, named_as_a_file, rests, x_program,
+          things_go, sandboxed, strangers, menu_and_shade, under, stays, orphans, taken_back, huge, often, named_as_a_file, rests, x_program,
           x_menu, kiteos, plain, hostile, unplugged]
 
 
