@@ -1,0 +1,14 @@
+# What alarms and calls need before the first sign-in after a restart, kept up to
+# date (docs/ENCRYPTION.md). Waits for changes of these files; no timer.
+[Unit]
+Description=KiteOS: alarms for the time before the sign-in
+ConditionPathExists=/var/lib/kite/waiting/%U
+
+[Path]
+PathChanged=%h/.config/kite/clock.json
+PathChanged=%h/.config/kite/calls.json
+PathChanged=%h/.config/kite/shell.ini
+PathChanged=%h/.config/kite/sound-levels.json
+
+[Install]
+WantedBy=default.target

@@ -6,7 +6,7 @@ use crate::store::write_file;
 use crate::text::{hex, unhex};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::PathBuf;
 
 /// What ModemManager is told; the files themselves are small.
@@ -130,7 +130,14 @@ impl Texts {
 
     pub fn delete(&mut self, n: u16) {
         if self.all.remove(&n).is_some() {
-            let _ = fs::remove_file(self.dir.join(n.to_string()));
+            let path = self.dir.join(n.to_string());
+            // This folder is not encrypted (docs/ENCRYPTION.md): the words go before the
+            // file does, so that nobody finds them in the free part of the storage
+            if let Ok(mut f) = fs::OpenOptions::new().write(true).open(&path) {
+                let size = f.metadata().map_or(0, |m| m.len().min(4096)) as usize;
+                let _ = f.write_all(&vec![b'0'; size]).and_then(|()| f.sync_all());
+            }
+            let _ = fs::remove_file(path);
         }
     }
 }

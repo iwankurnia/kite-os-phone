@@ -1,0 +1,46 @@
+name: Encryption
+# kite-crypt (docs/ENCRYPTION.md): built with every warning an error, then on a real
+# ext4 with the power cut at every step and every flush, damaged files, a full disk,
+# and Debian's PAM with a real account.
+on:
+  push:
+    branches: [main, 'wip/encryption*']
+    paths: ['crypt/**', '.github/workflows/encryption.yml', 'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kite-p*',
+            'kiteos/src/packages/kite-mobile/usr/share/kite/mobile/pam/**', 'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitecrypt/**',
+            'kiteos/src/packages/kite-shell/usr/lib/kite/apps/kiteapps/clockdata.py',
+            'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitecalls/store.py']
+  workflow_dispatch:
+concurrency:
+  group: encryption-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read}
+jobs:
+  crypt:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: What this kernel has
+        run: |
+          uname -r
+          sudo modprobe dm-log-writes || { sudo apt-get update -q; sudo apt-get install -y -q "linux-modules-extra-$(uname -r)" && sudo modprobe dm-log-writes; } || true
+          grep -E 'CONFIG_(FS_ENCRYPTION|DM_LOG_WRITES)' "/boot/config-$(uname -r)" || true
+      - name: Build
+        run: |
+          cat > Dockerfile.crypt <<'D'
+          FROM debian:trixie
+          RUN apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends gcc make libc6-dev libssl-dev libpam0g-dev \
+            dpkg-dev e2fsprogs dmsetup mount passwd sudo python3 python3-gi libpam-runtime libpam-modules shellcheck procps python3-pytest python3-gi-cairo gir1.2-gtk-3.0
+          D
+          docker build -q -t crypt - < Dockerfile.crypt
+          docker run --rm -v "$PWD:/repo" -w /repo crypt bash -c 'shellcheck crypt/build-deb.sh crypt/test/*.sh crypt/files/usr/lib/kite/crypt/before-user crypt/files/DEBIAN/p* &&
+            crypt/build-deb.sh && make -s -C crypt test && dpkg-deb -c crypt/out/*.deb && size crypt/out/kite-crypt'
+      - name: Alarms and calls before the sign-in
+        if: ${{ !cancelled() }}
+        run: docker run --rm -v "$PWD:/repo:ro" crypt python3 -B -m pytest -q -p no:cacheprovider /repo/crypt/test/test_waiting.py
+      - name: A real account, PAM, passwd, sudo
+        if: ${{ !cancelled() }}
+        run: docker run --rm --privileged -v /dev:/dev -v "$PWD:/repo" crypt /repo/crypt/test/login.sh
+      - name: The power goes, files are damaged, the disk is full
+        if: ${{ !cancelled() }}
+        run: docker run --rm --privileged -v /dev:/dev -v "$PWD:/repo" -v /mnt:/work crypt python3 -B /repo/crypt/test/power.py /repo/crypt/out/kite-crypt-test /work/crypt

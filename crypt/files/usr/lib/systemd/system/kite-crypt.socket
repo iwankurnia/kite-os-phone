@@ -1,0 +1,14 @@
+# Questions of programs that are not root's: the lock screen (is this the PIN?),
+# Settings, the sign-in screen (here is the recovery key). Nothing runs in between.
+[Unit]
+Description=KiteOS: questions about encrypted homes
+
+[Socket]
+ListenStream=/run/kite-crypt/socket
+SocketMode=0666
+DirectoryMode=0755
+Accept=yes
+MaxConnections=8
+
+[Install]
+WantedBy=sockets.target

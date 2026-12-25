@@ -6,6 +6,7 @@
     sound-levels.json   {"call", "ring", "alarm"} in per cent: the volume panel's sliders"""
 import json
 import os
+import pwd
 import subprocess
 
 DEFAULTS = {
@@ -43,6 +44,16 @@ def run_dir():
     folder = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp/kite-%d" % os.getuid(), "kite")
     os.makedirs(folder, mode=0o700, exist_ok=True)
     return folder
+
+
+def shut():
+    """Is the owner's home still encrypted and shut (kite-crypt), before the first
+    sign-in after a restart? The services are started anew with the sign-in."""
+    try:
+        name = pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        return False
+    return os.path.exists(os.path.join(os.environ.get("KITE_CRYPT_RUN", "/run/kite-crypt"), "locked", name))
 
 
 def folder():

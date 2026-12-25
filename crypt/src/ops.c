@@ -1,0 +1,449 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* What can be asked of kite-crypt, each from beginning to end. */
+#define _GNU_SOURCE
+#include "kite-crypt.h"
+#include <fcntl.h>
+#include <pwd.h>
+#include <shadow.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#define PRIVATE "/run/kite-crypt/private"
+#define SAVED "/var/lib/kite/crypt"
+
+/* One at a time for each person: a sign-in and a change of the PIN must not meet */
+static int hold(const char *name)
+{
+	char path[640];
+	int fd;
+
+	if (make_folder(at("/run/kite-crypt"), 0755) || make_folder(at(PRIVATE), 0700))
+		return -1;
+	snprintf(path, sizeof(path), "%s/%s.lock", at(PRIVATE), name);
+	fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+	if (fd >= 0 && flock(fd, LOCK_EX)) {
+		close(fd);
+		fd = -1;
+	}
+	return fd;
+}
+
+/* --------------------------------------------------------- the quick check --
+ * In memory only, from the first sign-in to the switch-off: whoever can read it
+ * can read the key itself. */
+struct quick { uint8_t salt[16], hash[32]; };
+static const struct cost QUICK = { 16 * 1024, 2, 1 };
+
+static void quick_path(const char *name, char out[640])
+{
+	snprintf(out, 640, "%s/%s.quick", at(PRIVATE), name);
+}
+
+static void quick_keep(const char *name, const char *secret)
+{
+	struct quick q;
+	char path[640];
+	int fd;
+
+	quick_path(name, path);
+	unlink(path);
+	if (random_bytes(q.salt, sizeof(q.salt)) || stretch(secret, q.salt, sizeof(q.salt), QUICK, q.hash, sizeof(q.hash)))
+		return;
+	fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+	if (fd < 0)
+		return;
+	if (write_whole(fd, &q, sizeof(q)))
+		unlink(path);
+	close(fd);
+}
+
+/* PLAIN: there is none */
+static int quick_check(const char *name, const char *secret)
+{
+	uint8_t hash[32], other = 0;
+	struct quick q;
+	char path[640];
+	ssize_t n;
+	int fd;
+
+	quick_path(name, path);
+	fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+	if (fd < 0)
+		return PLAIN;
+	n = read_whole(fd, &q, sizeof(q));
+	close(fd);
+	if (n != sizeof(q) || stretch(secret, q.salt, sizeof(q.salt), QUICK, hash, sizeof(hash)))
+		return PLAIN;
+	for (size_t i = 0; i < sizeof(hash); i++)
+		other |= hash[i] ^ q.hash[i];
+	wipe(hash, sizeof(hash));
+	return other ? WRONG : OK;
+}
+
+/* --------------------------------------------------------------- sign-in -- */
+/* The home opens with this recovery key, or not (WRONG) */
+static int open_with(const struct person *p, const char *recovery, const uint8_t id[ID_LEN])
+{
+	uint8_t master[MASTER_LEN], got[ID_LEN];
+	int rc;
+
+	if (master_from(recovery, master))
+		return FAILED;
+	rc = home_add_key(p, master, got);
+	wipe(master, sizeof(master));
+	if (rc)
+		return rc;
+	if (memcmp(got, id, ID_LEN)) {		/* the kernel's word: not the key of this folder */
+		home_remove_key(p, got);
+		return WRONG;
+	}
+	return OK;
+}
+
+int op_auth(const char *name, const char *secret)
+{
+	char recovery[RECOVERY_LEN + 1];
+	uint8_t id[ID_LEN];
+	struct keyfile k;
+	struct person p;
+	int rc = person_find(name, &p), look, lock;
+
+	if (rc)
+		return PLAIN;
+	look = home_look(&p, id);
+	if (look != HOME_LOCKED && look != HOME_OPEN)
+		return PLAIN;
+	lock = hold(name);
+	if (lock < 0)
+		return FAILED;
+	look = home_look(&p, id);
+	rc = look == HOME_OPEN ? quick_check(name, secret) : PLAIN;
+	if (rc == PLAIN) {
+		rc = keyfile_find(name, p.uid, id, &k, NULL);
+		if (rc)
+			say("no key file of %s can be read: only the recovery key opens this home", name);
+		else
+			rc = keyfile_open(&k, secret, recovery);
+		if (!rc) {
+			rc = open_with(&p, recovery, id);
+			wipe(recovery, sizeof(recovery));
+			if (rc == WRONG)
+				rc = DAMAGED;	/* the PIN was right, the key is not: cannot be */
+		}
+		if (!rc)
+			quick_keep(name, secret);
+	}
+	if (!rc)
+		waiting_end(&p, true);
+	close(lock);
+	return rc;
+}
+
+/* -------------------------------------------------------------- the start -- */
+static void no_hash(const char *name)
+{
+	const char *argv[] = { "usermod", "-p", "*", "--", name, NULL };
+	struct spwd *s;
+
+#ifdef KITE_TEST
+	if (getenv("KITE_CRYPT_ROOT"))
+		return;
+#endif
+	s = getspnam(name);
+	if (s && strcmp(s->sp_pwdp, "*") && run(argv, 0))
+		say("the hash of the PIN is still in /etc/shadow");
+}
+
+int op_create(const char *name, const char *secret, bool fresh)
+{
+	char recovery[RECOVERY_LEN + 1] = "";
+	uint8_t old[ID_LEN], id[ID_LEN], master[MASTER_LEN];
+	struct keyfile k;
+	struct person p;
+	int rc = person_find(name, &p), look, lock;
+	bool skeleton, key = false;
+
+	if (rc)
+		return FAILED;
+	lock = hold(name);
+	if (lock < 0)
+		return FAILED;
+	look = home_look(&p, old);
+	if (look == HOME_NONE || !home_can(&p) || (look != HOME_PLAIN && !fresh)) {
+		say(look == HOME_NONE ? "%s has no home" : look == HOME_PLAIN ? "%s: this storage cannot encrypt" :
+		    "the home of %s is encrypted already", name);
+		close(lock);
+		return FAILED;
+	}
+	/* The first start goes back to "choose a PIN": the home that was made for the
+	 * first one has nothing in it yet, and nobody may know that PIN any more */
+	skeleton = look != HOME_PLAIN;
+	if (skeleton)
+		waiting_end(&p, false);
+	rc = home_tidy(&p);
+	keyfile_drop_next(name);
+	if (!rc && !recovery_new(recovery) && !master_from(recovery, master)) {
+		rc = home_add_key(&p, master, id);
+		key = !rc;
+	} else {
+		rc = FAILED;
+	}
+	wipe(master, sizeof(master));
+	step("the key is in the kernel");
+	if (!rc)
+		rc = keyfile_make(&k, p.uid, 1, id, measure(), secret, recovery);
+	if (!rc)
+		rc = keyfile_write(name, &k, true, secret, recovery);
+	if (!rc)
+		rc = home_prepare(&p, id, skeleton ? at("/etc/skel") : at(p.home), skeleton);
+	if (!rc) {
+		/* shut, and opened again as after a restart: by the PIN, from the files */
+		char again[RECOVERY_LEN + 1];
+
+		rc = home_remove_key(&p, id) || keyfile_find(name, p.uid, id, &k, NULL) || keyfile_open(&k, secret, again) ||
+		     open_with(&p, again, id) || home_try(&p) ? FAILED : OK;
+		wipe(again, sizeof(again));
+		if (rc)
+			say("the new home does not open again; it is not used");
+	}
+	wipe(recovery, sizeof(recovery));
+	step("all is ready for the exchange");
+	if (!rc)
+		rc = home_exchange(&p);
+	if (rc) {
+		if (key)
+			home_remove_key(&p, id);
+		home_tidy(&p);
+		keyfile_drop_next(name);
+		close(lock);
+		return FAILED;
+	}
+	step("the home is exchanged");
+	/* from here on it is done; what fails now is mended at the next start */
+	keyfile_promote(name);
+	no_hash(name);
+	step("the key files are in their places");
+	if (skeleton && memcmp(old, id, ID_LEN))
+		home_remove_key(&p, old);
+	home_tidy(&p);
+	{
+		char saved[640];
+
+		snprintf(saved, sizeof(saved), "%s/%s.saved", at(SAVED), name);
+		unlink(saved);
+	}
+	quick_keep(name, secret);
+	waiting_folder(&p);
+	step("done");
+	close(lock);
+	say("the home of %s is encrypted", name);
+	return OK;
+}
+
+/* ------------------------------------------------- PIN and recovery key -- */
+int op_change(const char *name, const char *old, const char *new)
+{
+	char recovery[RECOVERY_LEN + 1];
+	uint8_t id[ID_LEN];
+	struct keyfile k, next;
+	struct person p;
+	int rc = person_find(name, &p), lock;
+
+	if (rc || home_look(&p, id) < HOME_LOCKED)
+		return PLAIN;
+	lock = hold(name);
+	if (lock < 0)
+		return FAILED;
+	rc = keyfile_find(name, p.uid, id, &k, NULL);
+	if (!rc)
+		rc = keyfile_open(&k, old, recovery);
+	if (!rc) {
+		rc = keyfile_make(&next, p.uid, k.number + 1, id, k.cost, new, recovery) ||
+		     keyfile_write(name, &next, false, new, recovery) ? FAILED : OK;
+		wipe(recovery, sizeof(recovery));
+		if (!rc && home_look(&p, id) == HOME_OPEN)
+			quick_keep(name, new);
+	}
+	step("done");
+	close(lock);
+	return rc;
+}
+
+int op_recover(const char *name, const char *typed, const char *new)
+{
+	char recovery[RECOVERY_LEN + 1];
+	uint8_t id[ID_LEN];
+	struct keyfile k, next;
+	struct person p;
+	int rc = person_find(name, &p), look, lock;
+	bool files;
+
+	if (rc)
+		return PLAIN;
+	rc = recovery_read(typed, recovery);
+	if (rc)
+		return rc;
+	look = home_look(&p, id);
+	if (look < HOME_LOCKED)
+		return PLAIN;
+	lock = hold(name);
+	if (lock < 0)
+		return FAILED;
+	rc = open_with(&p, recovery, id);
+	if (!rc) {
+		files = !keyfile_find(name, p.uid, id, &k, NULL);
+		if (keyfile_make(&next, p.uid, files ? k.number + 1 : 1, id, files ? k.cost : measure(), new, recovery) ||
+		    keyfile_write(name, &next, false, new, recovery))
+			rc = KEPT;	/* open all the same: somebody has to make room */
+		quick_keep(name, new);
+		waiting_end(&p, true);
+	}
+	wipe(recovery, sizeof(recovery));
+	step("done");
+	close(lock);
+	return rc;
+}
+
+int op_recovery(const char *name, const char *secret, char shown[RECOVERY_LEN + RECOVERY_LEN / 4])
+{
+	char recovery[RECOVERY_LEN + 1];
+	uint8_t id[ID_LEN];
+	struct keyfile k;
+	struct person p;
+	int rc = person_find(name, &p);
+
+	if (rc || home_look(&p, id) < HOME_LOCKED)
+		return PLAIN;
+	rc = keyfile_find(name, p.uid, id, &k, NULL);
+	if (!rc)
+		rc = keyfile_open(&k, secret, recovery);
+	if (!rc)
+		recovery_show(recovery, shown);
+	wipe(recovery, sizeof(recovery));
+	return rc;
+}
+
+/* Somebody has written the recovery key down or saved it: no more reminders */
+int op_saved(const char *name)
+{
+	char path[640];
+	struct person p;
+	uint8_t id[ID_LEN];
+	int fd;
+
+	if (person_find(name, &p) || home_look(&p, id) < HOME_LOCKED || make_folder(at(SAVED), 0700))
+		return FAILED;
+	snprintf(path, sizeof(path), "%s/%s.saved", at(SAVED), name);
+	fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+	if (fd < 0)
+		return FAILED;
+	close(fd);
+	return sync_folder(at(SAVED));
+}
+
+int op_status(const char *name, int out)
+{
+	char text[256], path[640];
+	uint8_t id[ID_LEN];
+	struct keyfile k;
+	struct person p;
+	int look, good = 0, n;
+
+	if (person_find(name, &p))
+		return PLAIN;
+	look = home_look(&p, id);
+	if (look >= HOME_LOCKED)
+		keyfile_find(name, p.uid, id, &k, &good);
+	snprintf(path, sizeof(path), "%s/%s.saved", at(SAVED), name);
+	n = snprintf(text, sizeof(text), "encrypted=%s\nopen=%s\nkeyfiles=%d\nsaved=%s\npossible=%s\n",
+		     look >= HOME_LOCKED ? "yes" : "no", look == HOME_LOCKED ? "no" : "yes", good,
+		     access(path, F_OK) ? "no" : "yes", home_can(&p) ? "yes" : "no");
+	return write_whole(out, text, n) ? FAILED : look >= HOME_LOCKED ? OK : PLAIN;
+}
+
+/* For the first start, when another name is chosen: before the account is removed
+ * its waiting home goes, afterwards what belonged to nobody. The key files of an
+ * account that is still there are never touched. */
+int op_forget(const char *name)
+{
+	static const char *const files[][2] = {
+		{ "/var/lib/kite/crypt", "key" }, { "/var/lib/kite/crypt.second", "key" }, { SAVED, "saved" } };
+	char path[640];
+	struct person p;
+
+	if (!*name || strchr(name, '/') || name[0] == '.' || strlen(name) >= sizeof(p.name))
+		return FAILED;
+	if (getpwnam(name))
+		return person_find(name, &p) ? PLAIN : waiting_end(&p, false);
+	for (int i = 0; i < 3; i++) {
+		snprintf(path, sizeof(path), "%s/%s.%s", at(files[i][0]), name, files[i][1]);
+		unlink(path);
+	}
+	return OK;
+}
+
+/* ------------------------------------------------- start and switch-off -- */
+static void at_start(const struct person *p, void *data)
+{
+	uint8_t id[ID_LEN];
+	int look = home_look(p, id), mended;
+
+	(void)data;
+	if (look == HOME_PLAIN) {
+		/* the power went while the encrypted home was being made: not used yet */
+		home_tidy(p);
+		keyfile_drop_next(p->name);
+	}
+	if (look != HOME_LOCKED && look != HOME_OPEN)
+		return;
+	waiting_folder(p);
+	mended = keyfile_mend(p->name, p->uid, id);
+	if (mended > 0)
+		say("%d of the two key files of %s mended from the other", mended, p->name);
+	if (mended < 0) {
+		say("NO KEY FILE of %s can be read: the recovery key is needed", p->name);
+	} else {
+		home_tidy(p);		/* the unencrypted one that was exchanged */
+		no_hash(p->name);
+	}
+	if (look == HOME_LOCKED)
+		waiting_begin(p);
+}
+
+int op_boot(void)
+{
+	make_folder(at("/run/kite-crypt"), 0755);
+	make_folder(at(PRIVATE), 0700);
+	each_person(at_start, NULL);
+	return OK;
+}
+
+static void at_end(const struct person *p, void *data)
+{
+	uint8_t id[ID_LEN];
+	char path[640];
+
+	quick_path(p->name, path);
+	unlink(path);
+	if (home_look(p, id) == HOME_OPEN && home_remove_key(p, id))
+		*(int *)data = FAILED;
+}
+
+int op_lock(void)
+{
+	int rc = OK, fd;
+
+	each_person(at_end, &rc);
+	/* names and contents that were read stay in memory otherwise */
+	fd = open("/proc/sys/vm/drop_caches", O_WRONLY | O_CLOEXEC);
+	if (fd >= 0) {
+		if (write(fd, "3", 1) != 1)
+			say("the caches could not be emptied");
+		close(fd);
+	}
+	return rc;
+}

@@ -236,6 +236,8 @@ class Phone:
     def __init__(self, session, system):
         self.bus, self.system = session, system
         self.settings = conf.load()
+        # nobody has signed in since the start: this home is a small one in memory (docs/ENCRYPTION.md)
+        self.shut, self.heard, self.began = conf.shut(), set(), time.monotonic()
         region = conf.region(self.settings)
         self.store = store.Store(region=region, patience=PATIENCE)
         self.people = contacts.Contacts(region=region, patience=PATIENCE)
@@ -1167,6 +1169,11 @@ class Phone:
     def text_came(self, sms):
         """Keep first, then let the modem forget, then tell."""
         name = "%s|%s" % (self.modem.run, sms.path)
+        if self.shut:                                           # it stays where it is until the owner has signed in
+            if sms.state != mm.SMS_RECEIVING and name not in self.heard and time.monotonic() - self.began > 5:
+                self.ringer.text(self.settings, quiet=bool(self.talks))
+            self.heard.add(name)
+            return
         if sms.state == mm.SMS_RECEIVING:
             self.part_came(name, sms)
             return

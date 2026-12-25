@@ -1,0 +1,192 @@
+#!/usr/bin/python3
+"""Run by login.sh as root. The parts of an ordinary program run as sam."""
+import os
+import pwd
+import socket
+import subprocess
+import sys
+import time
+
+sys.path[:0] = ["/usr/lib/kite/shell", "/usr/lib/kite/mobile"]
+os.environ["KITE_MOBILE"] = "1"
+from kitelock import pamconv  # noqa: E402
+
+PIN, SECOND, THIRD = "204118", "951327", "a much longer password"
+bad = []
+
+
+def note(what, good, more=""):
+    print("%s  %s %s" % ("ok  " if good else "FAIL", what, more), flush=True)
+    if not good:
+        bad.append(what)
+
+
+def tool(*args, secret=""):
+    return subprocess.run(["/usr/sbin/kite-crypt", *args], input=secret, capture_output=True, text=True)
+
+
+def pam(service, secret):
+    said, began = [], time.monotonic()
+    ok, code = pamconv.authenticate(service, "sam", lambda kind, text: said.append(text), lambda *_a: secret)
+    return ok, code, " ".join(said), time.monotonic() - began
+
+
+def as_sam(work):
+    """WORK() in a process of sam's; its answer comes back through repr"""
+    r, w = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        try:
+            who = pwd.getpwnam("sam")
+            os.initgroups("sam", who.pw_gid)
+            os.setgid(who.pw_gid)
+            os.setuid(who.pw_uid)
+            os.environ.update(HOME=who.pw_dir, USER="sam", LOGNAME="sam")
+            os.write(w, repr(work()).encode())
+        except BaseException as e:      # noqa: BLE001
+            os.write(w, repr(e).encode())
+        os._exit(0)
+    os.close(w)
+    with os.fdopen(r) as f:
+        text = f.read()
+    os.waitpid(pid, 0)
+    try:
+        return eval(text, {})           # noqa: S307 - our own repr
+    except Exception:                   # noqa: BLE001
+        return text
+
+
+def ask(*lines):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.connect("/run/kite-crypt/socket")
+        s.sendall(("\n".join(lines) + "\n").encode())
+        s.shutdown(socket.SHUT_WR)
+        out = b""
+        while True:
+            some = s.recv(4096)
+            if not some:
+                return out.decode().split("\n")[:-1]
+            out += some
+
+
+def restart():
+    """The keys go and the waiting home comes, as over a restart"""
+    tool("lock")
+    subprocess.run(["umount", "-l", "/run/kite-crypt/came/1000"], capture_output=True)
+    subprocess.run(["sh", "-c", "rm -rf /run/kite-crypt/private /run/kite-crypt/came"], check=True)
+    return tool("boot").returncode
+
+
+def no_waiting():
+    for name in ("sam", "sam.root"):
+        with open("/var/lib/kite/tries/" + name, "w") as f:
+            f.write("0 0\n")
+
+
+def shadow():
+    with open("/etc/shadow") as f:
+        return next(line.split(":")[1] for line in f if line.startswith("sam:"))
+
+
+# --------------------------------------------- the first start makes the account --
+subprocess.run(["useradd", "--create-home", "--uid", "1000", "sam"], check=True)
+subprocess.run(["useradd", "--create-home", "--uid", "1001", "ann"], check=True)
+subprocess.run(["chpasswd"], input="ann:602215\n", text=True, check=True)
+r = tool("create", "sam", secret=PIN)
+note("the home is encrypted", r.returncode == 0 and "encrypted=yes" in tool("status", "sam").stdout, r.stderr)
+note("no hash of the PIN in /etc/shadow", shadow() == "*", shadow())
+with open("/etc/shadow-") as f:
+    note("nor in its backup", "$" not in [x for x in f if x.startswith("sam:")][0])
+began = time.monotonic()
+r = tool("recovery", "sam", secret=PIN)
+key = r.stdout.strip()
+print("      one try takes %.2f s on this machine" % (time.monotonic() - began))
+note("the recovery key", len(key) == 39)
+
+# --------------------------------------------------------------- signed in --
+note("root's programs: the right PIN", pam("other", PIN)[0])
+note("and a wrong one", not pam("other", "000000")[0])
+no_waiting()
+ok, code, said, took = as_sam(lambda: pam("kite-lock", PIN))
+note("the lock screen, as sam: the right PIN", ok, "%s %s" % (code, said))
+note("in less than a second", took < 1, "%.2f s" % took)
+note("a wrong one", not as_sam(lambda: pam("kite-lock", "000000"))[0])
+no_waiting()
+note("somebody whose home is not encrypted signs in as before", pamconv.authenticate("other", "ann", None, lambda *_a: "602215")[0] and
+     not pamconv.authenticate("other", "ann", None, lambda *_a: "602216")[0])
+no_waiting()
+subprocess.run(["sh", "-c", "echo 'sam ALL=(ALL) ALL' > /etc/sudoers.d/sam; chmod 440 /etc/sudoers.d/sam"], check=True)
+note("sudo", as_sam(lambda: subprocess.run(["sudo", "-S", "-p", "", "id", "-u"], input=PIN + "\n", capture_output=True, text=True).stdout) == "0\n")
+
+# ------------------------------------------------- questions without PAM --
+note("status is told to everybody", ask("status", "sam")[:3] == ["ok", "encrypted=yes", "open=yes"])
+note("the recovery key for sam and the PIN", as_sam(lambda: ask("recovery", "sam", PIN)) == ["ok", key])
+note("not for somebody else, with the PIN", (os.setresuid(1001, 1001, 0), ask("recovery", "sam", PIN), os.setresuid(0, 0, 0))[1] == ["failed"])
+no_waiting()
+answers = as_sam(lambda: [ask("check", "sam", "%06d" % i)[0] for i in range(7)])
+note("a program of sam's that guesses past PAM has to wait as well", answers == ["wrong"] * 5 + ["wait"] * 2, answers)
+note("also with the right one", as_sam(lambda: ask("check", "sam", PIN)) == ["wait"])
+note("and cannot set that back", isinstance(as_sam(lambda: open("/var/lib/kite/tries/sam.root", "w").write("0 0\n")), str))
+no_waiting()
+for junk in (b"", b"\n\n\n", b"check\nsam\n" + b"9" * 5000 + b"\n", b"\0" * 100, b"recover\nsam\n\n\n", b"status\n../../etc\n"):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.connect("/run/kite-crypt/socket")
+        s.sendall(junk)
+        s.shutdown(socket.SHUT_WR)
+        said = s.recv(200)
+    if not said or said.startswith(b"ok") and not junk.startswith(b"status"):
+        note("nonsense is refused", False, "%r: %r" % (junk[:20], said))
+no_waiting()
+
+# ----------------------------------------------- Settings changes the PIN --
+from kitesettings import password  # noqa: E402
+
+for old, new, wanted in ((PIN, SECOND, True), (SECOND, "12345", False), (SECOND, SECOND, False), ("111111", PIN, False),
+                         (SECOND, THIRD, True), (THIRD, SECOND, True)):
+    ok, why = as_sam(lambda o=old, n=new: password.change(o, n))
+    note("%s to %s: %s" % (old, new, "yes" if wanted else "no"), ok == wanted, why)
+no_waiting()
+note("still no hash anywhere", shadow() == "*")
+note("the new one is the one", pam("other", SECOND)[0] and not pam("other", PIN)[0])
+no_waiting()
+r = subprocess.run(["chpasswd"], input="sam:777123\n", capture_output=True, text=True)
+note("root cannot set one without the old one", r.returncode != 0 and shadow() == "*", r.stderr.strip()[-100:])
+note("ann's goes the usual way", subprocess.run(["chpasswd"], input="ann:314159\n", text=True).returncode == 0 and
+     pamconv.authenticate("other", "ann", None, lambda *_a: "314159")[0])
+
+# ------------------------------------------------------------- a restart --
+with open("/home/sam/diary", "w") as f:
+    f.write("dear diary")
+restart()
+note("after a restart the home is a waiting one", os.listdir("/home/sam") == [] and os.path.exists("/run/kite-crypt/locked/sam"))
+ok, code, said, _ = pam("kite-lock-signin", None)
+sys.stdout.flush()
+subprocess.run(["sh", "-c", "printf 'auth required pam_permit.so\\n@include common-account\\n' > /etc/pam.d/kite-test-face"], check=True)
+subprocess.run(["sh", "-c", "printf 'auth required pam_permit.so\\n@include common-account\\n' > /etc/pam.d/systemd-user"], check=True)
+ok, code, said, _ = pam("kite-test-face", None)
+note("a face alone does not sign in", not ok and "PIN is needed once" in said, said)
+note("the owner's services start all the same", pam("systemd-user", None)[0])
+note("a wrong PIN does not open it", not pam("other", PIN)[0] and os.listdir("/home/sam") == [])
+no_waiting()
+note("the PIN does", pam("other", SECOND)[0] and open("/home/sam/diary").read() == "dear diary")
+note("then a face will do", pam("kite-test-face", None)[0])
+restart()
+note("a recovery key with a slip is refused", (os.setresuid(1001, 1001, 0), ask("recover", "sam", "A" + key[1:] if key[0] != "A" else "B" + key[1:], PIN),
+                                               os.setresuid(0, 0, 0))[1] == ["wrong"])
+note("the sign-in screen brings the right one and a new PIN",
+     (os.setresuid(1001, 1001, 0), ask("recover", "sam", key.lower(), PIN), os.setresuid(0, 0, 0))[1] == ["ok"])
+note("which opens it from now on", pam("other", PIN)[0] and open("/home/sam/diary").read() == "dear diary")
+restart()
+note("after a restart, too", pam("other", PIN)[0])
+for folder in ("crypt", "crypt.second"):
+    with open("/var/lib/kite/%s/sam.key" % folder, "r+b") as f:
+        f.write(b"xx")
+restart()
+ok, code, said, _ = pam("other", PIN)
+note("both key files damaged: PAM says so in words", not ok and "damaged" in said, said)
+no_waiting()
+note("and the recovery key opens", tool("recover", "sam", secret=key + "\n" + SECOND).returncode == 0 and pam("other", SECOND)[0])
+r = subprocess.run(["dpkg", "--remove", "kite-crypt"], capture_output=True, text=True)
+note("the package cannot be removed while somebody needs it", r.returncode != 0 and os.path.exists("/usr/sbin/kite-crypt") and pam("other", SECOND)[0])
+print("%d failed: %s" % (len(bad), bad))
+sys.exit(1 if bad else 0)

@@ -1,0 +1,4 @@
+#!/bin/sh
+# user@.service, before anybody's services start: cheap where nothing waits
+[ -e "/run/kite-crypt/locked/$(id -un)" ] || [ -d "/run/kite-crypt/came/$(id -u)" ] || exit 0
+exec /usr/lib/kite/crypt/kite-waiting before

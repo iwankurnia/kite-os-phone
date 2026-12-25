@@ -16,9 +16,11 @@ rm -rf "$R"
 mkdir -p "$D"
 
 echo "==> a small Debian"
-mmdebstrap --variant=minbase --include=systemd-sysv,udev,dbus,kmod,iproute2,nftables,bubblewrap,cryptsetup-bin,python3-minimal,python3,squashfs-tools,util-linux,procps,e2fsprogs,libpam-systemd,systemd-oomd \
+mmdebstrap --variant=minbase --include=systemd-sysv,udev,dbus,kmod,iproute2,nftables,bubblewrap,cryptsetup-bin,python3-minimal,python3,squashfs-tools,util-linux,procps,e2fsprogs,libssl3t64,passwd,libpam-systemd,systemd-oomd \
 	trixie "$R"
 cp -r "$OUT/modules/lib/modules/." "$R/usr/lib/modules/"
+[ ! -d "$T/crypt" ] || "$T/crypt/build-deb.sh" > /dev/null
+cp "$T"/crypt/out/kite-crypt "$R/usr/local/bin/"
 install -m 755 "$T/tests/kernel/inside.py" "$R/usr/local/bin/inside.py"
 cp -r "$T/kiteos/src/packages/kite-firewall/usr/lib/kite/firewall/kitefirewall" "$R/usr/local/lib/"
 cat > "$R/etc/systemd/system/kernel-test.service" <<'U'
@@ -40,7 +42,7 @@ ln -s ../kernel-test.service "$R/etc/systemd/system/multi-user.target.wants/kern
 ln -s /dev/null "$R/etc/systemd/system/serial-getty@ttyAMA0.service"
 echo test > "$R/etc/hostname"
 truncate -s 2G "$D/root.img"
-mkfs.ext4 -q -F -d "$R" "$D/root.img"
+mkfs.ext4 -q -F -O encrypt -d "$R" "$D/root.img"
 
 echo "==> start"
 # A Cortex-A53, the phone's own kind: what is not in it must not be used

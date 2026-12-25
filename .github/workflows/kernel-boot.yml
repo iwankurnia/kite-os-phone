@@ -30,7 +30,7 @@ jobs:
         run: |
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates curl gcc libc6-dev make ccache \
-            bc bison flex libssl-dev libelf-dev cpio kmod xz-utils zstd patch python3 rsync mmdebstrap e2fsprogs qemu-system-arm qemu-system-gui- shellcheck
+            bc bison flex libssl-dev libpam0g-dev libelf-dev cpio kmod xz-utils zstd patch python3 rsync mmdebstrap e2fsprogs qemu-system-arm qemu-system-gui- shellcheck
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
         with:

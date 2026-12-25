@@ -39,7 +39,7 @@ the phone. An estimate at argon2id's lowest cost, from memory bandwidth and a me
 | Secret | PC | One graphics card |
 |---|---|---|
 | 6 digits | hours | **under an hour** |
-| 8 digits | weeks | a day |
+| 8 digits | a month or two | a day |
 | 10 digits | ten years | months |
 | 8 random letters and digits | thousands of years | a century |
 | four random words | for ever | for ever |
