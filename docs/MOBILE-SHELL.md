@@ -103,6 +103,9 @@ puts the card away as unanswered. Volume, a notification and a screenshot are sm
 - As decided for the laptop (16 December 2026) nothing leaves the list but by the person's hand; what its sender takes back is
   marked as read.
 
+**The battery** (`lowbattery.py`, in place of the laptop's two warnings): at 20 % "20 % left" with a button for Battery saver, at 10 % it is switched on and the card has "Undo", at
+5 % a card that stays. Each once on the way down; plugged in, the card leaves the list too, and what was undone may come again.
+
 ## PIN
 - Six digits or more, or a password. Too easy ones (`123456`, `121212`) are refused at the first start.
 - **Guessing is slowed down in the login stack itself**: `kite-pin-guard` around the password check of everything (PAM profiles

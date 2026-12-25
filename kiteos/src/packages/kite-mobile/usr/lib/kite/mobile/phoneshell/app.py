@@ -193,6 +193,9 @@ class Shell(Gtk.Application):
             self.phone_power()
         elif name == "backup":
             self.frugal_backup()
+        elif name == "battery":
+            from . import lowbattery
+            lowbattery.use()
         laptop.start_module(self, name)
         if name == "power" and self.parts.get("power") is not None:
             self.parts["power"].show_menu = self.power_menu

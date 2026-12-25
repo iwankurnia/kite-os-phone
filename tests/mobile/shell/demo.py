@@ -412,6 +412,12 @@ def open_at(shell, what):
     elif what == "heads":
         record = next(r for r in shell.notes.history() if r["summary"] == "Rina")
         shell.heads.show_note(record)
+    elif what.startswith("battery"):
+        from phoneshell import lowbattery
+        shell.device.power_stop, shell.device.set_power = lambda: 1, lambda _stop: None
+        step, percent = {"battery": ("ask", 20), "battery-saver": ("save", 10), "battery-last": ("last", 5)}[what]
+        shell.lowbattery = lowbattery.Battery(shell)
+        shell.lowbattery.say(step, percent)
     elif what == "edit":
         shell.home.edit()
     elif what == "folder":

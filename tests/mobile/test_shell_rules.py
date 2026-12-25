@@ -418,3 +418,61 @@ def test_no_backup_over_a_connection_that_costs(monkeypatch):
     costs[0] = True
     backup.Backup.consider(None)
     assert len(began) == 2
+
+
+def test_the_battery_warns_once_on_each_step_down():
+    from phoneshell import lowbattery
+    steps = lowbattery.Steps()
+    said = [steps.update(percent, True) for percent in (60, 21, 20, 19, 11, 10, 11, 10, 6, 5, 3)]
+    assert said == [None, None, "ask", None, None, "save", None, None, None, "last", None]
+    assert steps.update(3, False) == "gone" and steps.update(4, False) is None     # charging: the card goes, once
+    assert steps.update(18, True) == "ask"                      # the next time down
+    assert lowbattery.Steps().update(4, True) == "last"         # switched on almost empty
+    assert lowbattery.Steps().update(None, True) is None
+
+
+def test_battery_saver_comes_by_itself_and_can_be_undone():
+    from phoneshell import lowbattery
+
+    class Phone:
+        def __init__(self, stop):
+            self.stop, self.asked, self.notes, self.gone = stop, [], self, []
+            self.device = self
+
+        def power_stop(self):
+            return self.stop
+
+        def set_power(self, stop):
+            self.stop = stop
+            self.asked.append(stop)
+
+        def dismiss(self, ids):
+            self.gone += ids
+
+    def phone(stop):
+        warns = lowbattery.Battery(Phone(stop))
+        warns.cards, warns.note_id = [], 7
+        warns.notify = lambda step, title, words, actions: warns.cards.append((title, words, actions[:1]))
+        return warns, warns.app
+
+    def press(warns, key):
+        warns.on_action(None, None, None, None, None, type("P", (), {"unpack": lambda self: (warns.note_id, key)})())
+
+    warns, app = phone(1)
+    warns.say("ask", 20)
+    assert warns.cards == [("20 % left", "Battery saver makes it last longer.", ["saver"])] and not app.asked
+    warns.say("save", 10)
+    assert app.asked == [0] and warns.cards[1] == ("10 % left", "Battery saver is on now.", ["undo"])
+    press(warns, "undo")
+    assert app.asked == [0, 1] and app.gone == [7]
+    warns.say("last", 5)                                        # undone stays undone until the next charge
+    assert app.asked == [0, 1] and warns.cards[2] == ("5 % left", "Plug in the charger soon.", [])
+    warns.withdraw()
+    warns.say("save", 9)
+    assert app.asked == [0, 1, 0]
+    warns, app = phone(0)                                       # it was on already: nothing to say at 10 %
+    warns.say("save", 10)
+    assert not warns.cards and not app.asked
+    warns, app = phone(None)                                    # no kite-power: no promise
+    warns.say("ask", 20)
+    assert warns.cards == [("20 % left", "Plug in the charger soon.", [])]

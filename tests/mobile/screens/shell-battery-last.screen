@@ -1,0 +1,4 @@
+run = /repo/tests/mobile/shell/demo.py battery-last
+window = kite-heads-up
+settle = 500
+variants = light dark
