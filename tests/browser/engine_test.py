@@ -371,6 +371,9 @@ def inside():
 
     # --- who may what
     show(news)
+    news.go("https://news.test/")
+    until(lambda: news.there == "https://news.test/")
+    loaded(news)
     remembered.set_site("news.test", "place", True)
     js(news, "navigator.permissions.query({name:'geolocation'}).then(s=>fetch('/report?state='+s.state));''")
     js(news, "let f=document.createElement('iframe');f.allow='geolocation *';f.src='https://other.test/state';document.body.append(f);''")
