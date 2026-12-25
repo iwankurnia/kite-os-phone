@@ -326,13 +326,9 @@ class Page(Gtk.Overlay):
         foot = self.foot_holder.get_preferred_height()[1] if self.foot is not None and self.foot_holder.get_visible() else \
             self._insets[1] + self._under
         if self.scroller is not None:
-<<<<<<< HEAD
+            self.scroller.kinetic.bar.room = (height + metrics.SMALL, foot + metrics.SMALL)
             # the round button floats over the end of the first page: what stands last ends above it
             foot = max(foot + metrics.WIDE, self._insets[1] + self.clear_of + metrics.GAP if self.clear_of else 0)
-=======
-            self.scroller.kinetic.bar.room = (height + metrics.SMALL, foot + metrics.SMALL)
-            foot += metrics.WIDE
->>>>>>> origin/wip/mobile-kit
         elif self.foot is None:
             foot = self._insets[1] + self._under
         if self.column.get_margin_bottom() != foot:
