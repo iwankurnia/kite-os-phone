@@ -82,6 +82,18 @@ class Start(Surface):
         look.veil(cr, "start", at, height, box.get_allocated_width(), height - self.FADE, up=False)
         return False
 
+    def _show_face(self):
+        """The person's picture, or the first letter of the name; made again only when it is another one."""
+        found = people.my_picture()
+        if found == self.face_shown:
+            return
+        self.face_shown = found
+        for child in self.face.get_children():
+            child.destroy()
+        import kiteui
+        self.face.add(kiteui.Avatar(40, found[0]) if found[0] else km.Avatar(people.my_name(), 40))
+        self.face.show_all()
+
     def _account_row(self):
         row = Gtk.Box()
         row.set_margin_start(16)
@@ -91,7 +103,9 @@ class Start(Surface):
         person.get_style_context().add_class("ms-plain")
         person.get_style_context().add_class("ms-person")
         inside = Gtk.Box(spacing=12)
-        inside.pack_start(km.Avatar(name, 40), False, False, 0)
+        self.face, self.face_shown = Gtk.Box(), None
+        inside.pack_start(self.face, False, False, 0)
+        self._show_face()
         inside.pack_start(km.Label(name.split()[0] if name.split() else name), False, False, 0)
         person.add(inside)
         person.get_accessible().set_name("Account: %s" % name)
@@ -317,6 +331,7 @@ class Start(Surface):
 
     # -- in and out
     def arriving(self):
+        self._show_face()
         if not self.words and (self.stale or self.apps.recents(self.columns) != self.shown_recent):
             self.fill()
 

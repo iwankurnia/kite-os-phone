@@ -122,7 +122,7 @@ Short paths: `set/` = `kite-mobile/.../phonesettings/pages/`, `desk/` = `kite-sh
 ## Security and time, System
 | Where | What it offers and promises | How it was tried | Where its effect was seen | Result |
 |---|---|---|---|---|
-| Your account | 8 pictures, one of your photos, remove it | read desk/pages/users.py | AccountsService, `~/.face` | ok |
+| Your account | 8 pictures, one of your photos, remove it | read desk/pages/users.py; picture `shell-start` | `~/.face` | mended: "shows on the lock screen" was not so, and Start showed a letter in its place; it shows in Start now. The first start said the same of the name |
 | Your account; Security | Change PIN or password | pictures `set-change-pin*`; `tools/local pin` | `passwd`, the keyring, the encryption's key | ok |
 | Security | Lock the screen after | leads to Battery | | ok |
 | Security | Fingerprint, Face | words: not yet, and why | | ok |
