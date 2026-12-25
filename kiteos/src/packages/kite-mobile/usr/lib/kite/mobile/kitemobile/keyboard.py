@@ -39,9 +39,7 @@ HOLD_MS, REPEAT_AFTER_MS, REPEAT_MS, FAST_MS = 380, 420, 60, 30
 AWAY_PX = 40                    # pulled down this far from a key it is no key any more
 CURSOR_PX = 10                  # along the space bar for one step of the cursor
 SYMBOLS = {K.SHIFT: "kite-osk-shift-symbolic", "locked": "kite-osk-shift-lock-symbolic", K.BACK: "kite-osk-backspace-symbolic",
-           K.ENTER: "kite-osk-enter-symbolic", "Left": "go-previous-symbolic", "Right": "go-next-symbolic",
-           "Up": "go-up-symbolic", "Down": "go-down-symbolic", "away": "pan-down-symbolic"}
-ARROWS = ("Left", "Right", "Up", "Down")
+           K.ENTER: "kite-osk-enter-symbolic"}
 TOOLS = (("paste", "edit-paste-symbolic", "Paste", 0), ("Left", "go-previous-symbolic", "Cursor left", 1),
          ("Right", "go-next-symbolic", "Cursor right", 2), ("away", "pan-down-symbolic", "Put the keyboard away", -1))
 
@@ -66,7 +64,6 @@ class Keys(Gtk.DrawingArea):
         self.purpose, self.hints, self.action = K.NORMAL, 0, ""
         self.page = K.LETTERS
         self.shift = K.Shift()
-        self.ctrl = False                       # a terminal's: the next letter goes with it
         self.last = ""                          # the letter before, for the likelier key
         self.fingers = {}
         self.board, self.wide = None, 0
@@ -93,10 +90,8 @@ class Keys(Gtk.DrawingArea):
         if fresh:
             self.last = ""
             self.shift = K.Shift()
-            self.ctrl = False
         if fresh or not same:
             self.page = K.first_page(purpose)
-            self.set_size_request(-1, K.height(purpose))
             self._changed()
 
     def set_before(self, text):
@@ -161,12 +156,10 @@ class Keys(Gtk.DrawingArea):
     # -- the picture of the whole board
     def _lay(self, width):
         self.wide = width
-        self.board = K.places(K.layout(self.page, self.purpose), width, purpose=self.purpose)
+        self.board = K.places(K.layout(self.page, self.purpose), width)
         self.picture = None
 
     def _tool_boxes(self):
-        if K.tools(self.purpose):
-            return                              # they are keys there
         side = metrics.TARGET
         for name, icon, words, place in TOOLS:
             x = self.wide - side - K.GAP if place < 0 else K.GAP + place * side
@@ -177,7 +170,7 @@ class Keys(Gtk.DrawingArea):
         ink = self._colour("theme_fg_color", (0, 0, 0, 0.87), (1, 1, 1, 1))
         fill = self._colour("kite_surface", (1, 1, 1, 1), (0.17, 0.17, 0.17, 1))
         words = ink
-        if key.kind == K.ENTER or (key.kind == K.SHIFT and self.shift.on) or (key.kind == K.CTRL and self.ctrl):
+        if key.kind == K.ENTER or (key.kind == K.SHIFT and self.shift.on):
             fill = self._colour("kite_accent", (0.16, 0.44, 0.92, 1), (0.45, 0.64, 0.97, 1))
             words = self._colour("kite_on_accent", (1, 1, 1, 1), (0, 0, 0, 1))
         elif key.kind not in (K.CHAR, K.SPACE):
@@ -211,10 +204,6 @@ class Keys(Gtk.DrawingArea):
                     self._words(cr, "Done", box, 14, words, Pango.Weight.MEDIUM)
             else:
                 self._icon(cr, SYMBOLS[K.ENTER], box, metrics.ICON, words)
-        elif key.kind == K.TOOL and key.text in SYMBOLS:
-            self._icon(cr, SYMBOLS[key.text], box, metrics.MINOR, words)
-        elif key.kind in (K.TOOL, K.CTRL):
-            self._words(cr, key.label, box, 12, words, Pango.Weight.MEDIUM)
         elif key.kind != K.SPACE:
             self._words(cr, key.label, box, 14, words, Pango.Weight.MEDIUM)
 
@@ -368,12 +357,6 @@ class Keys(Gtk.DrawingArea):
             elif key.kind == K.BACK:
                 self.send.tap("BackSpace")
                 finger.timer = GLib.timeout_add(REPEAT_AFTER_MS, self._repeat, finger)
-            elif key.kind == K.CTRL:
-                self.ctrl = not self.ctrl
-                self._changed()
-            elif key.kind == K.TOOL and key.text in ARROWS:
-                self.send.tap(key.text)
-                finger.timer = GLib.timeout_add(REPEAT_AFTER_MS, self._repeat, finger)
             elif key.kind == K.CHAR and key.more:
                 finger.timer = GLib.timeout_add(HOLD_MS, self._held, finger)
         elif spot in ("Left", "Right"):
@@ -384,8 +367,7 @@ class Keys(Gtk.DrawingArea):
     def _repeat(self, finger):
         """Backspace and the arrows while they are held."""
         finger.steps += 1
-        key = self._key(finger)
-        self.send.tap(finger.spot if key is None else key.text if key.kind == K.TOOL else "BackSpace")
+        self.send.tap(finger.spot if isinstance(finger.spot, str) else "BackSpace")
         finger.timer = GLib.timeout_add(FAST_MS if finger.steps > 18 else REPEAT_MS, self._repeat, finger)
         return False
 
@@ -455,11 +437,7 @@ class Keys(Gtk.DrawingArea):
             return                                  # it moved the cursor
         else:
             text = key.types(self.shift.on)
-        if text and self.ctrl:
-            self.ctrl = False
-            self.send.commit_text(K.control(text))
-            self._changed()
-        elif text:
+        if text:
             self.send.commit_text(text)
             self.last = text[-1]
             if key.kind == K.CHAR and self.shift.state == K.Shift.ONCE:
@@ -482,11 +460,6 @@ class Keys(Gtk.DrawingArea):
                 self._type(finger)
             elif key.kind == K.ENTER:
                 self.send.tap("Enter")
-            elif key.kind == K.TOOL and key.text == "away":
-                if self.on_away:
-                    self.on_away()
-            elif key.kind == K.TOOL and key.text not in ARROWS:
-                self.send.tap(key.text)
             elif key.kind == K.PAGE:
                 self.page = key.page
                 self._changed()

@@ -81,7 +81,7 @@ class Phone:
     def type(self, words, page=K.LETTERS, purpose=K.NORMAL):
         """Press the keys of WORDS where they are drawn."""
         top = self.session.keyboard_top()
-        board = K.places(K.layout(page, purpose), 360, purpose=purpose)
+        board = K.places(K.layout(page, purpose), 360)
         for letter in words:
             for line in board:
                 for key, x, y, w, h in line:
@@ -90,14 +90,6 @@ class Phone:
                         self.session.tap(x + w / 2, top + y + h / 2)
                         time.sleep(0.05)
         time.sleep(0.35)
-
-    def press(self, name):
-        """A key of the terminal's row."""
-        top = self.session.keyboard_top()
-        for key, x, y, w, h in K.places(K.layout(K.LETTERS), 360, purpose=K.TERMINAL)[0]:
-            if name in (key.text, key.label):
-                self.session.tap(x + w / 2, top + y + h / 2)
-        time.sleep(0.15)
 
     def picture(self, what):
         self.session.picture(os.path.join(self.out, "%s-%s.png" % (self.name, what)))
@@ -245,30 +237,8 @@ def terminal(out):
         phone.tap(180, 400, 0.6)
         check("Terminal: a tap brings the keyboard", phone.up())
         if session.keyboard_top():
-            check("Terminal: it has the terminal's keys", session.keyboard_top() == 740 - K.height(K.TERMINAL), session.keyboard_top())
-            phone.type("tee note\n", purpose=K.TERMINAL)
-            phone.type("ab", purpose=K.TERMINAL)
-            phone.press("Tab")
-            phone.type("c", purpose=K.TERMINAL)
-            phone.press("-")
-            phone.type("\n", purpose=K.TERMINAL)
-            phone.press("Ctrl")
-            phone.picture("ctrl")
-            phone.type("d", purpose=K.TERMINAL)     # the end of what tee reads
-            time.sleep(0.3)
-            try:
-                with open(os.path.join(session.home, "note"), encoding="utf-8") as f:
-                    note = f.read()
-            except OSError as e:
-                note = str(e)
-            check("Terminal: letters, Tab, - and Ctrl+D arrive", note == "ab\tc-\n", repr(note))
-            phone.press("Up")
-            phone.type("\n", purpose=K.TERMINAL)
-            phone.press("Ctrl")
-            phone.type("c", purpose=K.TERMINAL)     # stops whatever the arrow brought back
-            phone.type("tee two\n", purpose=K.TERMINAL)
-            time.sleep(0.3)
-            check("Terminal: Ctrl+C gives the prompt back", os.path.exists(os.path.join(session.home, "two")))
+            phone.type("ls\n")
+            time.sleep(0.4)
         phone.picture("typed")
         app.end()
     except Exception as e:

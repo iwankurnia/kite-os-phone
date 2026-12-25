@@ -1406,9 +1406,9 @@ def _ask_lines(dialog, value, ok, placeholder):
     return result
 
 
-def tap_types(_widget, _keys=None):
+def tap_types(_widget):
     """A tap anywhere on WIDGET means writing (a terminal's grid): on a phone it
-    brings the keyboard, _KEYS "terminal" with a terminal's keys. Here the keyboard has a button in the tray."""
+    brings the keyboard. Here the keyboard has a button in the tray."""
 
 
 def popup_menu(widget, event, items):
