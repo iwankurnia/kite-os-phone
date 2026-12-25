@@ -84,7 +84,7 @@ jobs:
         run: tests/mobile/run.sh perf --perf
       - name: Where the time of a frame goes
         if: ${{ inputs.only == 'why' }}
-        run: tests/mobile/why.sh f32e909d a5fd7dc1
+        run: tests/mobile/why.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

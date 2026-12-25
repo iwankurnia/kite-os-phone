@@ -300,6 +300,7 @@ class Page(Gtk.Overlay):
         foot = self.foot_holder.get_preferred_height()[1] if self.foot is not None else \
             self._insets[1] + self._under
         if self.scroller is not None:
+            self.scroller.kinetic.bar.room = (height + metrics.SMALL, foot + metrics.SMALL)
             foot += metrics.WIDE
         elif self.foot is None:
             foot = self._insets[1] + self._under

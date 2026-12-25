@@ -157,7 +157,11 @@ told = set()
 
 def too_wide(window, _allocation):
     """What makes a page wider than its window, said at the moment it is laid out: a while
-    later nothing may be left of it."""
+    later nothing may be left of it. Not while frames are measured: this walk is what made a gliding
+    list look five times as dear as it was (12 of 15 ms, 25 December 2026)."""
+    if counter[0] is not None:
+        counter[0].layouts += 1
+        return
     def walk(widget):
         if isinstance(widget, Gtk.ScrolledWindow) and widget.get_policy()[0] != Gtk.PolicyType.NEVER:
             return                              # it is there to be wider
@@ -194,6 +198,7 @@ class Counter:
         self.frames, self.starts, self.drawn, self.links = [], [], 0, []
         self.work, self.painted, self.cpu = [], [], time.process_time()
         self.kernel, self.faults, self.r = [], [], None
+        self.layouts = 0                        # how often the window was laid out again
         self.links.append((self.window, self.window.connect("draw", self.area)))
         self.links.append((self.clock, self.clock.connect("before-paint", self.before)))
         self.links.append((self.clock, self.clock.connect("after-paint", self.after)))
@@ -239,6 +244,7 @@ class Counter:
         def at(part):
             return round(times[min(len(times) - 1, int(len(times) * part))], 2) if times else 0
         return {"frames": len(times), "median_ms": at(0.5), "p95_ms": at(0.95), "worst_ms": at(1.0), "draws": self.drawn,
+                "layouts": self.layouts,
                 "work_ms": round(work[len(work) // 2], 2) if work else 0,       # the processor's own time in a frame
                 "kernel_ms": round(sum(self.kernel) / max(1, len(self.kernel)), 2),     # of that in the kernel, on average
                 "new_pages": sorted(self.faults)[len(self.faults) // 2] if self.faults else 0,  # memory asked for again in a frame

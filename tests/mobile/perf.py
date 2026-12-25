@@ -2,6 +2,7 @@
 """What the kit costs, measured in CI (inside.py's container, a fast arm64
 server core drawing in software: compare the numbers with each other and over
 time, not with the phone): perf.py OUT"""
+import ctypes
 import json
 import os
 import re
@@ -54,12 +55,8 @@ def starts(session):
     return out
 
 
-# What a gliding list costs, and which part of the compositor makes it dearer.
-SETS = (("without plug-ins", dict(motion=False)), ("phone", {}),
-        ("less kite-damage", dict(without=("kite-damage",))), ("less rest, hang", dict(without=("kite-rest", "kite-hang"))),
-        ("less touch", dict(without=("kite-touch",))),
-        ("less opaque regions", dict(without=("enable_opaque_region_damage_optimizations",))),
-        ("less motion", dict(without=("kite-mobile-motion",))))
+# What a gliding list costs, with the phone's plug-ins and without (more to leave out: Session(without=...)).
+SETS = (("without plug-ins", dict(motion=False)), ("phone", {}))
 
 
 def messages(text):
@@ -80,8 +77,26 @@ def messages(text):
             "released": len(re.findall(r"wl_buffer#\d+\.release", text)), "sent": round(areas[len(areas) // 2], 3) if areas else 0}
 
 
-def glide(session, more):
-    app = session.app("kite-mobile-gallery long", more)
+def copy_ms():
+    """What one copy of the screen takes on this machine: the measure for the others."""
+    size = 1080 * 2220 * 4
+    a, b, times = ctypes.create_string_buffer(size), ctypes.create_string_buffer(size), []
+    for _ in range(15):
+        began = time.perf_counter()
+        ctypes.memmove(a, b, size)
+        times.append((time.perf_counter() - began) * 1000)
+    return sorted(times)[7]
+
+
+def switches(pid):
+    """How often the program went to sleep so far: it woke as often."""
+    with open("/proc/%d/status" % pid, encoding="ascii") as f:
+        return int(re.search(r"\nvoluntary_ctxt_switches:\s+(\d+)", f.read()).group(1))
+
+
+def glide(session, more, words=False):
+    """A flick on the gallery's list of 200 rows. WORDS: what goes to the compositor instead of times."""
+    app = session.app("kite-mobile-gallery long", dict(more, WAYLAND_DEBUG="client") if words else more)
     app.quiet(200)
     session.caught_up()
     session.log.flush()
@@ -93,7 +108,11 @@ def glide(session, more):
     found = app.ask("counted")
     found["compositor_ms"], found["for_s"] = session.used() - used, round(time.monotonic() - began, 2)
     found["went"] = app.ask("scroll")["values"][0]
-    if more:
+    time.sleep(1.5)                             # its bar at the side has faded: nothing wakes the program now
+    slept = switches(app.child.pid)
+    time.sleep(4)
+    found["wakes_in_4s"] = switches(app.child.pid) - slept
+    if words:
         found = messages(session.log_text()[begin:])
     app.end()
     return found
@@ -107,7 +126,7 @@ def glides():
             session.settings("light", 1.0)
             glide(session, {})                  # warm
             out[name] = glide(session, {})
-            out[name].update(glide(session, {"WAYLAND_DEBUG": "client"}))
+            out[name].update(glide(session, {}, words=True))
         except Exception as e:
             out[name] = "%s: %s" % (type(e).__name__, e)
         finally:
@@ -127,6 +146,7 @@ def why(out):
     session = Session(env={"KITE_PROBE_TOUCH": ""})
     session.settings("light", 1.0)
     glide(session, {})
+    print("one copy of the screen: %.2f ms" % copy_ms())
     for name, env in WAYS:
         print("%-16s %s" % (name, json.dumps(glide(session, env))), flush=True)
     for graph in ("fp", "dwarf,16384"):
@@ -210,7 +230,7 @@ def main():
         return why(out)
     make_look(("light", SILK))
     session = Session(env={"KITE_PROBE_TOUCH": ""})
-    found = {"glide": glides(), "opening": opening()}
+    found = {"copy_ms": round(copy_ms(), 2), "glide": glides(), "opening": opening()}
     try:
         session.settings("light", 1.0)
         found["import_ms"] = imports(session)

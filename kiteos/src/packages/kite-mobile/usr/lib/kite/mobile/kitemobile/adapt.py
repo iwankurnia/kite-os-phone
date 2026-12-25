@@ -775,6 +775,7 @@ def install(ui):
     ui.fit_to_screen = lambda width, height, widget=None: (width, height)
 
     _wrap(Gtk.ScrolledWindow, _scrolled)
+    Gtk.ScrolledWindow.set_overlay_scrolling = lambda _sw, _on: None        # scroll.Bar draws it
     _wrap(Gtk.Scale, widgets.tame_slider)
     _wrap(Gtk.ComboBox, _combo)
     _wrap(Gtk.ComboBoxText, _combo)

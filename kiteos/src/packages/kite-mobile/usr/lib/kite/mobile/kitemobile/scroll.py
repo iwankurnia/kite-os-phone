@@ -23,6 +23,7 @@ from . import curves, metrics  # noqa: E402
 from .touch import SecondFinger, claim  # noqa: E402
 
 fling_curve = curves.Fling
+_overlay = Gtk.ScrolledWindow.set_overlay_scrolling     # adapt.py takes it from the apps
 VERTICAL, HORIZONTAL = Gtk.Orientation.VERTICAL, Gtk.Orientation.HORIZONTAL
 
 
@@ -51,6 +52,97 @@ def _destroy_content(sw):
         inner.destroy()
 
 
+class Bar:
+    """How far a page is: a thin bar at its right edge while it moves.
+
+    GTK's own bars are out of the way for three reasons. Each step of a page
+    lays its window out again, the bar's knob being a widget, with everything
+    that listens to a new size. While one shows a timer runs twice a second,
+    and goes on for good when the window is hidden meanwhile. And a finger
+    never takes hold of one. Here one timer ends the bar, and a fade of 150 ms
+    paints only its strip."""
+    WIDE, EDGE, LEAST, REST = 3, 3, 40, 900
+
+    def __init__(self, sw):
+        self.sw = sw
+        self.room = (metrics.SMALL, metrics.SMALL)      # what lies over the page's head and foot
+        self.seen, self.last, self.timer = 0.0, 0.0, 0
+        self.fade = self.adj = None
+        self.link = 0
+        _overlay(sw, False)
+        for bar in (sw.get_vscrollbar(), sw.get_hscrollbar()):
+            bar.set_no_show_all(True)
+            bar.hide()
+        sw.connect("notify::vadjustment", self._follow)
+        sw.connect("unmap", lambda *_: self.away())
+        sw.connect_after("draw", self._draw)
+        self._follow()
+
+    def _follow(self, *_):
+        adj = self.sw.get_vadjustment()
+        if adj is not self.adj:
+            if self.adj is not None:
+                self.adj.disconnect(self.link)
+            self.adj, self.link = adj, adj.connect("value-changed", self._moved)
+
+    def _moved(self, adj):
+        if not self.sw.get_mapped() or _room(adj) < 1 or \
+                self.sw.get_policy()[1] in (Gtk.PolicyType.NEVER, Gtk.PolicyType.EXTERNAL):
+            return
+        if self.fade:
+            self.fade()
+            self.fade = None
+        self.seen, self.last = 1.0, GLib.get_monotonic_time() / 1000.0
+        if not self.timer:
+            self.timer = GLib.timeout_add(self.REST, self._rest)
+
+    def _rest(self):
+        """Not a new timer for each step: this one looks when the last was."""
+        left = self.REST - (GLib.get_monotonic_time() / 1000.0 - self.last)
+        if left > 20:
+            self.timer = GLib.timeout_add(int(left), self._rest)
+            return False
+        self.timer = 0
+
+        def step(t):
+            self.seen = 1.0 - t
+            if self.sw.get_mapped():
+                wide = self.WIDE + 2 * self.EDGE
+                self.sw.queue_draw_area(self.sw.get_allocated_width() - wide, 0, wide, self.sw.get_allocated_height())
+        self.fade = metrics.animate(self.sw, metrics.QUICK, step)
+        return False
+
+    def away(self):
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+        if self.fade:
+            self.fade()
+            self.fade = None
+        self.seen = 0.0
+
+    def _draw(self, sw, cr):
+        adj = self.adj
+        room, whole = _room(adj), adj.get_upper() - adj.get_lower()
+        if self.seen <= 0 or room < 1:
+            return False
+        head, foot = self.room
+        high = sw.get_allocated_height() - head - foot
+        long = max(self.LEAST, high * adj.get_page_size() / whole)
+        if long >= high:
+            return False
+        y = head + (high - long) * min(1.0, max(0.0, (adj.get_value() - adj.get_lower()) / room))
+        x, r = sw.get_allocated_width() - self.EDGE - self.WIDE, self.WIDE / 2.0
+        colour = sw.get_style_context().get_color(Gtk.StateFlags.NORMAL)
+        cr.set_source_rgba(colour.red, colour.green, colour.blue, 0.36 * self.seen)
+        cr.set_line_width(self.WIDE)
+        cr.set_line_cap(1)                      # round
+        cr.move_to(x + r, y + r)
+        cr.line_to(x + r, y + long - r)
+        cr.stroke()
+        return False
+
+
 class Kinetic:
     """Touch scrolling for the Gtk.ScrolledWindow SW. PULL: called when the
     page was pulled down past PULL_AT and let go; True keeps it a little
@@ -72,6 +164,7 @@ class Kinetic:
         sw.set_kinetic_scrolling(False)
         sw.set_capture_button_press(False)
         sw.kite_kinetic = self
+        self.bar = Bar(sw)
         drag = self.drag = Gtk.GestureDrag.new(sw)
         drag.set_touch_only(True)
         drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
