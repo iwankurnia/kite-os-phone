@@ -40,6 +40,7 @@ Reading and tests in the cloud cannot replace the phone: "clean" here means read
 | Kernel, Sensor hub, Modem | it compiles, every option asked for is there, the drivers with a hub and a modem in software |
 | Kernel boot | Debian 13 starts on the phone's own configuration (QEMU): systemd, sandboxes, firewall, encrypted disks, every module |
 | Image | the whole system, on Debian's kernel: first start, desktop, power cut, failed starts |
+| 25 Dec 2026 | Settings, App Centre, Task Manager, Firewall, Drivers | independent, first; second begun | 5 high, about 12 medium, more low ones | fixed but one: **opened pages stay in the memory (high, open)**; `handover/audit-system.md` |
 
 ## Open, with the reason
 - Samsung's radio firmware gets no more updates: faults in it cannot be mended here.

@@ -88,7 +88,9 @@ Flathub cannot reach the switch.
 ## What it costs
 Nothing while closed. Settings' list asks each service once when it comes into sight. Wi-Fi looks for networks every 20 s while Network is open; Bluetooth
 searches for half a minute, then on a tap; the microphone is measured only on a tap (the laptop does it all the time on Sound). Task Manager is the one that
-works while open, by its nature, and stops when another app is in front. Measured in CI (`tests/mobile/soak.py`): @@SOAK@@
+works while open, by its nature, and stops when another app is in front. Measured in CI (`tests/mobile/soak.py`): at rest no page of Settings wakes up at all, Task Manager
+2 to 3 times a second, and behind another app all of them once in six seconds. **What is not good yet: a page that was opened stays in the memory after it is left**
+(0.01 to 3 MB each time), see `handover/audit-system.md`.
 
 ## What the image must carry
 `kite-mobile`, `kite-firewall`, `mobile-broadband-provider-info` (access points by provider), `gir1.2-nm-1.0`, `iio-sensor-proxy`, `feedbackd`; the device package's
