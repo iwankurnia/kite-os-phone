@@ -58,6 +58,9 @@ for p in kite-system kite-shell kite-storage kite-mobile kite-firewall kite-wayf
 	compgen -G "$OUT/${p}_*.deb" > /dev/null || { echo "release: $p is missing" >&2; exit 1; }
 done
 
+dpkg-deb --fsys-tarfile "$(compgen -G "$OUT/kite-device-phone_*.deb")" | tar -t | grep -q 'usr/share/kite/keys/releases/.*\.pem$' ||
+	{ echo "release: kite-device-phone has no public key: phones would take unsigned updates after it" >&2; exit 1; }
+
 echo "==> checksums"
 # GitHub serves "~" in a name as "."; the first line says what this list is for, also when it is signed
 (cd "$OUT" && for f in *~*; do [ ! -e "$f" ] || mv "$f" "${f//\~/.}"; done

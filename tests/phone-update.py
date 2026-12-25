@@ -112,7 +112,7 @@ tags = {}
 
 
 def publish(tag, key=None, said=None, **how):
-    """Whatever is in the release's folder, with its checksums; with KEY signed."""
+    """Whatever is in the release's folder, with its checksums; with KEY signed, with several by each of them."""
     folder = "%s/%s" % (HUB, tag)
     names = sorted(n for n in os.listdir(folder) if n.endswith(".deb"))
     text = "# iwankurnia/kite-os-phone %s\n" % (said or tag)
@@ -123,8 +123,11 @@ def publish(tag, key=None, said=None, **how):
         f.write(text)
     names.append("kite-packages.sha256")
     if key:
-        must("openssl", "pkeyutl", "-sign", "-inkey", key, "-rawin", "-in", folder + "/kite-packages.sha256",
-             "-out", folder + "/kite-packages.sha256.sig")
+        with open(folder + "/kite-packages.sha256.sig", "wb") as f:
+            for one in [key] if isinstance(key, str) else key:
+                must("openssl", "pkeyutl", "-sign", "-inkey", one, "-rawin", "-in", folder + "/kite-packages.sha256", "-out", W + "/one.sig")
+                with open(W + "/one.sig", "rb") as sig:
+                    f.write(sig.read())
         names.append("kite-packages.sha256.sig")
     tags[tag] = {"tag_name": tag, "draft": False, "prerelease": False, **how,
                  "assets": [{"name": n, "browser_download_url": folder + "/" + n} for n in names]}
@@ -300,8 +303,30 @@ publish("v2026.12.20", key=W + "/key", said="v2026.12.19")
 nothing_changed("a good one of another release", "not good")
 publish("v2026.12.20", key=W + "/key")
 nothing_changed("a good one, and the list changed afterwards", "not good", fault=lambda url, d: d + b"\n" if url.endswith("sha256") else d)
+nothing_changed("a signature that is cut off", "not good", fault=lambda url, d: d[:63] if url.endswith(".sig") else d)
+nothing_changed("a good one with something behind it", "not good", fault=lambda url, d: d + b"x" if url.endswith(".sig") else d)
+# The files of an older release, whose list was signed once, put up as the newest: old packages with holes, or none for ever
+for name in os.listdir(HUB + "/v2026.12.19"):
+    os.makedirs(HUB + "/v2026.12.30", exist_ok=True)
+    shutil.copy(HUB + "/v2026.12.19/" + name, HUB + "/v2026.12.30/" + name)
+packages(HUB + "/v2026.12.30", 3, "20261227-0900")
+publish("v2026.12.30", key=W + "/key", said="v2026.12.19")
+nothing_changed("an old list, once good, for a newer release", "not good")
+del tags["v2026.12.30"]
+publish("v2026.12.20", key=(W + "/other", W + "/key"))
+nothing_changed("two signatures, over another list", "not good", fault=lambda url, d: d + b"\n" if url.endswith("sha256") else d)
+code, said = run()
+check("signed with a newer key too, that this phone does not know", code == 0 and have() == TWO, said)
+fresh()
+os.makedirs(W + "/keys")
+must("openssl", "pkey", "-in", W + "/key", "-pubout", "-out", W + "/keys/owner.pem")
+publish("v2026.12.20", key=W + "/key")
 code, said = run()
 check("a good one", code == 0 and have() == TWO, said)
+real = sorted(os.listdir(T + "/packages/kite-device-phone/usr/share/kite/keys/releases"))
+check("phones have a key from the first image on", bool(real) and all(
+    "ED25519 Public-Key" in must("openssl", "pkey", "-pubin", "-noout", "-text", "-in", T + "/packages/kite-device-phone/usr/share/kite/keys/releases/" + k)
+    for k in real), real)
 
 fresh()
 os.makedirs(W + "/keys")

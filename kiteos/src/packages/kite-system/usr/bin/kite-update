@@ -65,9 +65,9 @@ over; with a new kite-boot-<phone> come the modules of its kernel, a package
 of its own for each kernel. Nothing here writes a kernel to the phone:
 kite-kernel does, when somebody has asked for it.
 
-Where /usr/share/kite/keys/releases holds public keys, the checksum list has
-to be signed with one of them (kite-packages.sha256.sig, Ed25519), and to be
-that of this very release.
+Where /usr/share/kite/keys/releases holds public keys, as on phones, the
+checksum list has to be signed with one of them (kite-packages.sha256.sig,
+Ed25519, one or more signatures), and to be that of this very release.
 """
 import fcntl
 import fnmatch
@@ -549,12 +549,17 @@ def release_keys(folder=None):
 
 
 def signature_good(text, signature, keys):
-    """Is SIGNATURE (64 bytes, Ed25519) one of KEYS' over TEXT?"""
+    """Is one of the signatures in SIGNATURE (Ed25519, 64 bytes each, one behind the other) one of KEYS' over TEXT? Several,
+    so that a release can be signed with the old key and the new one, while phones know only one of the two."""
+    parts = [signature[at:at + 64] for at in range(0, len(signature), 64)]
+    if not 1 <= len(parts) <= 4 or len(parts[-1]) != 64:
+        return False
     with tempfile.TemporaryDirectory(prefix="kite-update.") as tmp:
-        for name, data in (("sums", text.encode()), ("sig", signature)):
-            with open(os.path.join(tmp, name), "wb") as f:
-                f.write(data)
-        for key in keys:
+        with open(os.path.join(tmp, "sums"), "wb") as f:
+            f.write(text.encode())
+        for part, key in ((part, key) for part in parts for key in keys):
+            with open(os.path.join(tmp, "sig"), "wb") as f:
+                f.write(part)
             try:
                 if subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", key, "-rawin", "-in", os.path.join(tmp, "sums"),
                                    "-sigfile", os.path.join(tmp, "sig")], stdout=subprocess.DEVNULL,
@@ -938,10 +943,13 @@ def the_rest():
     there = [file_version(installed_version(m.group(1)) or "") == m.group(2) for m in names]
     if any(there) and not all(there):
         say("Installing the rest of the update that was cut off…")
-        rc = run(["apt-get", "install", "-y", "-q", "--no-download", "--no-remove", "-o", "DPkg::Lock::Timeout=%d" % LOCK_WAIT]
-                 + KEEP_CONFIG + paths).returncode
-        if rc != 0 or not recover():
-            warn("That was not possible now (status %d). The next update of KiteOS does it." % rc)
+        sim = run(["apt-get", "-s", "-q", "install"] + paths, capture=True)
+        wanted = {row.split()[1] for row in (sim.stdout or "").splitlines() if row.startswith("Inst ")}
+        # (something of Debian's among it would have to come from the internet)
+        if sim.returncode != 0 or removals(sim.stdout or "") or not wanted <= {m.group(1) for m in names} or run(
+                ["apt-get", "install", "-y", "-q", "-o", "DPkg::Lock::Timeout=%d" % LOCK_WAIT] + KEEP_CONFIG + paths).returncode != 0 \
+                or not recover():
+            warn("That was not possible now. The next update of KiteOS does it.")
             return
     if any(there):
         remember_current(paths)

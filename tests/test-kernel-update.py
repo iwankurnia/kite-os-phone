@@ -638,11 +638,12 @@ for when, text, there in (("before the first byte", TARGET + KILL, "ready"),
         code, said = run("install")
         check("  and it goes on from there", p.holds(new) and state() == "restart", (code, said))
 
-with phone() as p:
-    # kite-kernel alone is killed, and the writer goes on: nobody may look at BOOT before that has ended
-    cut("dd", TARGET + 'kill -9 $(ps -o ppid= $PPID); sleep 2; exec "$real" "$@"')
-    code, said = run("check")
-    check("only kite-kernel is killed: the writer is waited for, and the trial is noted", state() == "restart" and p.holds(new), (state(), said))
+if not os.environ.get("KITE_TEST_BUSYBOX"):             # (that is the start-up image: no kite-kernel there, and no flock)
+    with phone() as p:
+        # kite-kernel alone is killed, and the writer goes on: nobody may look at BOOT before that has ended
+        cut("dd", TARGET + 'kill -9 $(ps -o ppid= $PPID); sleep 2; exec "$real" "$@"')
+        code, said = run("check")
+        check("only kite-kernel is killed: the writer is waited for, and the trial is noted", state() == "restart" and p.holds(new), (state(), said))
 
 print("== the new kernel does not start")
 with phone() as p:

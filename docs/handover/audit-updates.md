@@ -37,14 +37,18 @@ Nothing critical was found: no way to make `boot-partition` write to another par
 
 What it cannot stop: root writing to the whole disk by itself.
 
-## State, 25 December 2026, stopped by the usage limit
-- On the laptop, good: lint, unit (188), KiteOS's `system` (478), `test-put-back.sh`, the four update screens (0 findings, pictures not looked at yet).
-- Updates run 51786486102: `test-kernel-update.py` good (the killed writer, a storage that is full in the middle) but for three checks, where the tests were wrong, not
-  the code; mended since. The part with busybox did not run after that. **Not proven yet:** both with the last commits.
-- No Image, Kernel or Release run of this branch yet.
+## Signing, built here on the owner's word (25 December 2026)
+The key is GitHub's (environment `release`, main only), its public half is in `kite-device-phone`. `release.yml`: files > sign (or trial, with a throw-away key) > draft. `sign.sh`: `draft` and
+`new-key` for the owner, `check`, `sign`, `verify` for the workflow. A signature file may hold several signatures, for a change of keys. The way to sign on the owner's computer is gone.
+**The real key has not signed anything yet**: that job runs on main only, with "Make a draft".
+
+## State
+- Kernel 51787528228: green.
+- Updates 51787628063 (a880d70c): red, two checks. One was a fault of the new "cut between two packages" (apt takes no local file with `--no-download`), mended; one asked busybox for a lock
+  that only the running system has. With Debian's tools `test-kernel-update.py` was all good, the killed writer and the full storage among it.
+- On the laptop: lint, unit, KiteOS's `system` (before the last changes to `kite-update`), `test-put-back.sh`, `tests/release/test.sh`, the update screens in every variant.
 
 ## Next
-1. The Updates run of the last commit; mend what it shows.
-2. Look at the screens; second round over these changes, until nothing above low is found.
-3. (Main of 3c90f9b5 is merged.) `tools/local round`, then one Kernel run and after it one Image run (`kernel_update` has new checks: a cut-off update, a forged disk).
-4. The record in `docs/AUDITS.md`, the report.
+1. Updates green; `tools/local round`; one Image run (`kernel_update` has new checks: a cut-off update, a forged disk).
+2. After it: `wip/audit-updates` into the branches of `release.yml`, so that a push tries the whole of it with a throw-away key (it needs what the Image run leaves in the cache).
+3. The record in `docs/AUDITS.md`, the report.

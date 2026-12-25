@@ -23,5 +23,5 @@ Read in kite-os 2026.12.16's `kite-update` and `kite-updates-count`. All of it i
 - After an empty battery a laptop can be in 1970 or 2036; every secure connection fails, and "certificate is not yet valid" helps nobody. kite-update says what the clock says.
 
 ## 5. Signed releases
-- The same step as on the phone (`UPDATES.md`): today whoever gets into the GitHub account can install anything as root on every KiteOS machine. `tools/release/sign.sh` and some 40 lines in kite-update; needs a key that the owner
+- The same step as on the phone (`UPDATES.md`, where the key now is in GitHub: that closes less): today whoever gets into the GitHub account can install anything as root on every KiteOS machine. `tools/release/sign.sh` and some 40 lines in kite-update; needs a key that the owner
   keeps off GitHub. Of all of these the one worth most.
