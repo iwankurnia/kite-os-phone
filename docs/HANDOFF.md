@@ -1,5 +1,37 @@
 # Hand-off
 
+## Start here: going on since 25 December 2026, 12:20
+
+Paused at midday for a move to another app, then started again with new agents, one for each branch below. What the former ones knew is in
+`docs/handover/<track>.md` on the branches. Work folders on the owner's Linux laptop: `~/Project/Personal/kite-os-phone-wt/<track>`.
+
+| Branch, last commit | Hand-over | State and next step |
+|---|---|---|
+| merged | `review4.md` | 0507, 0508, uniLoader's patch, the start-up image and `s2mu004-typec.c` read by the main session on 25 December. The charging screen's run in QEMU comes with main's next Image run |
+| `wip/mobile-media` ad6b3657 | `media.md` | nothing half done: merge main, one push, three workflows green, look at the pictures, merge. Wants `kite-torch-symbolic`, three packages in the image, the shell's volume key for the shutter |
+| `wip/mobile-calls` d373a1d0 | `calls.md` | main merged; the runs since then have not been read (see the note), then look at the pictures and merge |
+| `wip/mobile-background` c673e408 | `background.md` | the joint test with the gestures is unfinished: read Background apps 51729541204 and Motion 51729541168 |
+| `wip/mobile-browser` 89aa452d | `browser.md` | works in CI. **The owner decides whether Brave leaves the image** (the branch takes it out): numbers and what would be lost are in the note. Read Browser 51730077262 and Image 51730087753; then an independent audit |
+| `wip/mobile-shell` 2738a261 | `shell.md` | the last day's work has not run in CI. Wanted: Image 51730367128 green, which goes through first start, sign-in, home, shades, Task view and lock by touch. Merge last |
+| `wip/mobile-kit` fd12b433 | `kit.md` | **do not merge yet** (main has the finished kit). Slow scrolling (17.7 ms a frame, 3.3 earlier) and the stall after an app opens are **not explained**: start with the numbers of run 51730128764. Terminal's keys are written, untried |
+| `wip/audit-system` 7cfe3d06 | `audit-system.md` | **do not merge yet**. Round 1 done and fixed; one high finding open: pages of Settings, App Centre and Firewall stay in memory after they are left, probably the kit (`tests/mobile/tools/leak.py`). Then round 2 |
+
+Five red `kite-update` checks in "KiteOS tests" on any branch: merge main (61a463d8).
+
+Then, in this order:
+1. Independent audits, at least two rounds for each area until one finds nothing serious (`AUDITS.md`).
+2. A full image: `gh workflow run image.yml -f upload=true` on main once Kernel is green; download it to a **new** `~/kiteos-a8`, check the
+   sums. **The image in `~/kiteos-a8` now (49f8167) must not be flashed**: it lacks 0500 to 0508.
+3. The first flash together with the owner, by `PREPARE-PHONE.md` (steps 1 to 4, unlocking and backup, need no image). OEM unlocking is not
+   switched on yet; a SIM without a PIN is still wanted for the modem's tests. The development image shows the kernel's messages.
+4. One ranked list of `desktop-lessons/` for the owner. The strongest so far: `OOMPolicy=continue` (a tab that runs out of memory ends all of
+   Brave), an installation that dies with App Centre, the buttons under the on-screen keyboard (patch 0007), the microphone recorded by
+   Settings > Sound, 77 GB of build artifacts, `rcu_nocbs`, the wake-up section in `kite-resource-report`, the test rig that films the compositor.
+5. Later: encrypted storage, updates on the phone, GPS (question below), the clean-up of the laptop (`~/a8-tools/CLEAN-UP.md`; never the phone's backup).
+
+State of main: Kernel and Kernel boot green on 3571178d, Motion on b05db1f0; the image from our own KiteOS passed 38 of 38 checks (run 51673914305). "KiteOS
+tests" was red because its made-up packages are for laptops and the runner is ARM; mended in 61a463d8, **not yet seen green**.
+
 ## State, 25 December 2026
 **The kernel compiles with every driver, options checked, and fits the BOOT partition. Nothing has run on the phone,
 and nobody has touched it yet.** Build scripts and CI work (about a minute with the compiler cache).
@@ -10,24 +42,25 @@ and nobody has touched it yet.** Build scripts and CI work (about a minute with 
 | Video decoding, GNSS transport | `wip/video` | merged, off until tried; `VIDEO.md`, `GPS.md` |
 | Modem | `wip/modem` | merged, not enabled until tried; `MODEM.md`. Calls need 2G: there is no free VoLTE for it |
 | Power, sleep, screen, small configuration | `wip/power` | merged, deep states off; `POWER.md`. Image 16.7 MB instead of 30.2 |
-| Independent review: damage, Wi-Fi and modem security | `wip/review` | two rounds merged, `SECURITY-REVIEW.md`: read "Before the first start" |
-| Independent review, third round: video codec, cameras, GNSS, ABOX, first start, configuration | `wip/review3` | ready to be read and merged; patches 0500 to 0506, a careful start after two failed ones, and workflow "Kernel boot": Debian starts on our own configuration in QEMU |
-| Sensors (rotation, light, proximity): a new driver for the hub; open points of the review | `wip/sensors` | ready to be read and merged; `SENSORS.md`, `SECURITY-REVIEW.md` |
-| Image, flashing tools, `PREPARE-PHONE.md` | `wip/image` | merged, 30 of 30 checks in QEMU; `IMAGE.md`. The image for the hardware test, in KiteOS's tablet layout |
+| Independent review: damage, Wi-Fi and modem security | `wip/review4` | three rounds merged, `SECURITY-REVIEW.md`: read "Before the first start"; the fourth is paused, see the top: switching off on a charger and a charging screen |
+| Sensors (rotation, light, proximity): a new driver for the hub; open points of the review | `wip/sensors` | merged; `SENSORS.md`, `SECURITY-REVIEW.md` |
+| Image, flashing tools, `PREPARE-PHONE.md` | `wip/image` | merged, 38 of 38 checks in QEMU; `IMAGE.md`. Built from `kiteos/src` since 25 December; the phone's shell comes in with `wip/mobile-shell` |
 
 **The phone's own shell and apps** (owner, 25 December: not KiteOS's as they are, good UX and animation, with research):
 rules and sources in `PHONE-UX.md`, drawings in `design/`, our copy of KiteOS in `kiteos/src`.
 
 | Track | Branch | State |
 |---|---|---|
-| UI kit, test pictures of every screen | `wip/mobile-kit` | second version merged: KiteOS's look, spacing, balance, existing apps' phone form; next: the keyboard |
+| UI kit, keyboard, test pictures of every screen | `wip/mobile-kit` | merged, with the keyboard (opens by itself on a text field); `MOBILE-KIT.md` |
 | Gestures and animation in the compositor | `wip/mobile-motion` | merged; `MOTION.md`, `MOTION-CONTRACT.md`. Frame times only the phone can tell |
 | Pausing apps, check-ins, sleep, memory | `wip/mobile-background` | merged; `BACKGROUND.md`; next: together with the motion plug-in |
-| Browser: little memory, Brave's features (owner, 25 December) | `wip/mobile-browser` | running: measures engines first |
-| Shell: home, Start, shades, lock, Task view, volume, power menu, share, first start | `wip/mobile-shell` | running |
-| Phone, Messages, Contacts, Clock, calls | `wip/mobile-calls` | running |
+| Browser: little memory, Brave's features (owner, 25 December) | `wip/mobile-browser` | paused, see the top |
+| Shell: home, Start, shades, lock, Task view, volume, power menu, share, first start | `wip/mobile-shell` | paused, see the top |
+| Phone, Messages, Contacts, Clock, calls | `wip/mobile-calls` | paused, see the top |
 | Settings, App Centre, Task Manager, Firewall, Drivers | `wip/mobile-system` | merged; `MOBILE-SYSTEM.md` |
-| Files, Camera, Music, Video, Preview, Notes, Text, Terminal, Calculator, Screenshot, Recorder, Paint, Fonts | `wip/mobile-media` | running |
+| Files, Camera, Music, Video, Preview, Notes, Text, Terminal, Calculator, Screenshot, Recorder, Paint, Fonts | `wip/mobile-media` | paused, see the top |
+
+Merge order: review4, media, calls, background, browser, shell (with a green Image run that starts it).
 
 Each branch is read by the main session before it is merged; what could harm the phone is checked against Samsung's
 sources again. After the merges: an independent review of the whole, the full image build, then the owner's first
@@ -94,7 +127,6 @@ As a copy in `kiteos/src` (git subtree of release 2026.12.16), changed here for 
 4. First start on the phone, then the test plans in this order: battery temperature, first hour of charging (watched),
    screen, touch, Wi-Fi, sound, sleep, modem, cameras, video, GNSS.
 5. The best desktop lessons as one list for the owner.
-6. Switching off with a charger in: Samsung's kernel then restarts with INFORM2 = 0, S-Boot starts it in its charging mode and it
-   shows a battery. Our start-up image knows no such mode, so the phone would start KiteOS again. Wanted: see on the phone what
-   S-Boot hands over, then a charging screen in the start-up image (battery level, screen off after 10 s, power button starts).
+6. Switching off with a charger in, and the charging screen: built on `wip/review4` (0507, `uniLoader-start-mode.patch`,
+   `charging()` in the start-up image; `IMAGE.md`). To see on the phone: what S-Boot hands over (`kite.start=` on the command line).
 7. Open question to the owner: Samsung's closed GNSS program in its own folder, and may it fetch assistance data?

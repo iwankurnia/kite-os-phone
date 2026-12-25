@@ -42,6 +42,8 @@ jobs:
           python3 tests/test-firmware.py
           python3 tests/test-memory.py
           tests/test-flash.sh
+          sudo apt-get install -y -q --no-install-recommends busybox-static > /dev/null
+          tests/test-charging.sh
 
   packages:
     needs: scripts

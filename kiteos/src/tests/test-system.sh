@@ -739,6 +739,7 @@ ku_py() { python3 - "$KU" <<PYEOF
 import importlib.machinery, importlib.util, sys
 loader = importlib.machinery.SourceFileLoader("ku", sys.argv[1])
 spec = importlib.util.spec_from_loader("ku", loader); ku = importlib.util.module_from_spec(spec); loader.exec_module(ku)
+ku.DEB = ku.deb_names("amd64")	# the made-up releases are for laptops, whatever this runs on
 import tempfile; ku.RELEASE_FILE = tempfile.mkdtemp() + "/release"     # never the real /var/lib/kite/release
 _t = tempfile.mkdtemp(); ku.ADDED_DIR = _t + "/extras"; ku.APT_SOURCES = _t + "/sources.list.d"; ku.APT_PREFERENCES = _t + "/preferences.d"
 ku.CACHE = _t + "/cache"; ku.LEFTOVER_ROOT = _t + "/root"     # never the real cache or /
@@ -758,6 +759,13 @@ PYEOF
 }
 check "offers only installed packages with a newer version" ku_py \
     'assert [(p, h, v) for p, h, v, _ in ku.plan(release, installed, newer)] == [("kite-system", "1.0.0", "1.1.0")]'
+check "only this processor's packages are offered: a phone never gets a laptop's, nor the other way round" ku_py \
+    'release["assets"] = [{"name": "kite-system_1.1.0_all.deb"}, {"name": "kite-storage_1.1.0_amd64.deb"}, {"name": "kite-storage_1.2.0_arm64.deb"}]
+def offered(arch):
+    ku.DEB = ku.deb_names(arch)
+    return [(x[0], x[2]) for x in ku.plan(release, {"kite-system": "1.0.0", "kite-storage": "1.0.0"}.get, newer)]
+assert offered("amd64") == [("kite-storage", "1.1.0"), ("kite-system", "1.1.0")], offered("amd64")
+assert offered("arm64") == [("kite-storage", "1.2.0"), ("kite-system", "1.1.0")], offered("arm64")'
 check "nothing to do when up to date" ku_py \
     'assert ku.plan(release, {"kite-system": "1.1.0"}.get, newer) == []'
 check "a package the update needs comes too: kite-desktop (empty on 2.x) brings kite-shell, which brings the Wayfire plug-ins" ku_py \

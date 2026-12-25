@@ -102,6 +102,9 @@ static int s2mu004_otg_vbus_enable(struct regulator_dev *rdev)
 
 	guard(mutex)(&muic->mode_lock);
 
+	if (muic->shut_down)
+		return -ESHUTDOWN;
+
 	/*
 	 * Never against a charger or a computer, whatever the CC block says.
 	 * Half a second is for our own voltage of a moment ago to go away.
@@ -316,6 +319,31 @@ static int s2mu004_muic_probe(struct i2c_client *client)
 	return 0;
 }
 
+/*
+ * The chip runs from the battery and keeps its registers while the phone is off:
+ * a memory stick left in the port would be fed until the battery is empty, and a
+ * charger plugged in instead would meet our 5 V. Off before every switch-off and
+ * restart; the CC driver may still see a plug, so no more of it afterwards.
+ */
+static void s2mu004_muic_shutdown(struct i2c_client *client)
+{
+	struct s2mu004_muic *muic = i2c_get_clientdata(client);
+	unsigned int ctrl0;
+
+	/* what the I2C core does for a driver without a shutdown of its own */
+	if (client->irq > 0)
+		disable_irq(client->irq);
+
+	scoped_guard(mutex, &muic->mode_lock) {
+		muic->shut_down = true;
+		if (!muic->rdev ||
+		    regmap_read(muic->regmap, S2MU004_CHG_CTRL0, &ctrl0) ||
+		    (ctrl0 & S2MU004_CHG_MODE_MASK) != S2MU004_CHG_MODE_OTG)
+			return;
+	}
+	s2mu004_otg_vbus_disable(muic->rdev);
+}
+
 static const struct of_device_id s2mu004_muic_of_match[] = {
 	{ .compatible = "samsung,s2mu004-muic" },
 	{ }
@@ -328,6 +356,7 @@ static struct i2c_driver s2mu004_muic_driver = {
 		.of_match_table = s2mu004_muic_of_match,
 	},
 	.probe = s2mu004_muic_probe,
+	.shutdown = s2mu004_muic_shutdown,
 };
 
 /* ------------------------------------------------------------------ */

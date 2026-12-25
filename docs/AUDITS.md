@@ -32,15 +32,17 @@ Reading and tests in the cloud cannot replace the phone: "clean" here means read
 | 25 Dec 2026 | New sensor driver, open points of the review | track's own, two | stuck "near", a wake-up lost while falling asleep, hub firmware file fetched for nothing; small ones | fixed, `SENSORS.md` |
 | 25 Dec 2026 | Image, start-up, partition locks, backup and flash scripts, guide | independent, first | 1 high (an image could hold an old kernel), 4 medium, 2 low; no way found to write to another partition | fixed, `IMAGE-REVIEW.md`; what changed wants a second look |
 | 25 Dec 2026 | Kernel: video codec, cameras, GNSS, ABOX, codec, all that is new since; first start; configuration | independent, third | 2 high (headphones and earpiece silent from the second start on, camera format changed under the receiver), 7 medium, 4 low; no way to a careful start | fixed, `SECURITY-REVIEW.md`; what this round changed wants a second look |
-| 25 Dec 2026 | Settings, App Centre, Task Manager, Firewall, Drivers | track's own, two | pages that broke or hung when opened, controls that promised what a phone cannot do, words cut off at 160 % | fixed, `MOBILE-SYSTEM.md`; an independent round is still to do |
+| 25 Dec 2026 | Kernel, start-up: what the third round changed; switching off and charging while off | independent, fourth | 2 high (the hardware shutdown perhaps without effect, no switching off with a charger in), 4 medium, 5 low | fixed, `SECURITY-REVIEW.md`; new and not read by anybody else yet: 0507, 0508, uniLoader's second patch, the charging screen |
+| 25 Dec 2026 | Settings, App Centre, Task Manager, Firewall, Drivers | track's own, two | pages that broke or hung when opened, controls that promised what a phone cannot do, words cut off at 160 % | fixed, `MOBILE-SYSTEM.md` |
+| 25 Dec 2026 | Settings, App Centre, Task Manager, Firewall, Drivers | independent, first; second begun | 5 high, about 12 medium, more low ones | fixed but one: **opened pages stay in the memory (high, open)**; `handover/audit-system.md` |
 
 ## What runs by itself
 | Workflow | Shows |
 |---|---|
 | Kernel, Sensor hub, Modem | it compiles, every option asked for is there, the drivers with a hub and a modem in software |
+| Kernel, last steps | what uniLoader makes of S-Boot's device tree, good and damaged (`tests/boot`) |
 | Kernel boot | Debian 13 starts on the phone's own configuration (QEMU): systemd, sandboxes, firewall, encrypted disks, every module |
-| Image | the whole system, on Debian's kernel: first start, desktop, power cut, failed starts |
-| 25 Dec 2026 | Settings, App Centre, Task Manager, Firewall, Drivers | independent, first; second begun | 5 high, about 12 medium, more low ones | fixed but one: **opened pages stay in the memory (high, open)**; `handover/audit-system.md` |
+| Image | the whole system, on Debian's kernel: first start, desktop, power cut, failed starts, charging screen |
 
 ## Open, with the reason
 - Samsung's radio firmware gets no more updates: faults in it cannot be mended here.
