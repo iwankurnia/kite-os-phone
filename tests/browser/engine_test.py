@@ -558,6 +558,31 @@ def inside():
     until(lambda: news.url == "https://news.test/" and not news.trouble)
     check("and loads again", loaded(news) and not news.trouble, news.trouble)
 
+    # --- a page that is busy, and one that hangs
+    class Busy:                                 # (WebKit says so only after it has asked in vain)
+        answers = False
+
+        def get_is_web_process_responsive(self):
+            return self.answers
+
+        def __getattr__(self, _name):           # no sound, no camera
+            return lambda *_: False
+    real, eng.HANGS_AFTER = news.view, 1
+    busy = news.view = Busy()
+    events.clear()
+    news._responsive(busy, None)
+    spend(0.3)
+    at_once = ("hangs",) in events
+    until(lambda: ("hangs",) in events, 3)
+    lasting = ("hangs",) in events
+    events.clear()
+    news._responsive(busy, None)
+    busy.answers = True
+    news._responsive(busy, None)
+    spend(1.5)
+    check("a busy page is given time, one that hangs is asked about", not at_once and lasting and events == [("answers",)], at_once, lasting, events)
+    news.view = real
+
     # --- one process, one site: what each process has shown in its whole life
     lived = {}
 

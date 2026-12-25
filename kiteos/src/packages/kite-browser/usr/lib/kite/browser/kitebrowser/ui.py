@@ -243,6 +243,7 @@ class Browse(Gtk.Overlay):
         self.over.add(self.stage)
         column.pack_start(self.over, True, True, 0)
         self.last_look = None                   # the picture of a tab that is coming back
+        self.asking = None                      # the sheet "This page does not answer"
         self.progress = add_class(Gtk.ProgressBar(), "kb-progress")
         self.progress.set_no_show_all(True)
         self.foot = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -479,8 +480,12 @@ class Browse(Gtk.Overlay):
             self.window_.snack("%s fills the screen. Back leaves it." % site)
 
     def _on_hangs(self, tab, front):
-        if front:
-            sheets.hangs(self.window_, tab)
+        if front and self.asking is None:
+            self.asking = sheets.hangs(self.window_, tab, lambda: setattr(self, "asking", None))
+
+    def _on_answers(self, _tab, _front):
+        if self.asking is not None:             # it has come round by itself: nothing to decide any more
+            self.asking.close()
 
     def _on_other_app(self, tab, front, scheme, uri):
         if front:

@@ -29,6 +29,7 @@ DESKTOP = AGENT % ("x86_64", "")                    # and for every "desktop sit
 DESKTOP_WIDTH = 1000
 WORLD = "kite"
 CACHE = WebKit2.CacheModel.DOCUMENT_BROWSER
+HANGS_AFTER = 9                                     # and WebKit's own 3 before that
 AFTER_SOUND = 300                                   # seconds a page that has gone silent out of sight may still go on
 BLOCKED_KEPT = 300                                  # addresses of blocked things kept for the Shields sheet
 
@@ -722,8 +723,17 @@ class Tab:
         self.on("progress")
 
     def _responsive(self, view, _spec):
-        if not view.get_is_web_process_responsive() and not self.paused:
-            self.on("hangs")
+        """WebKit says so after 3 s, which a heavy page takes on a phone now and then without anything being wrong
+        (seen in the image's test). The person is asked when it lasts."""
+        if view.get_is_web_process_responsive():
+            self.on("answers")
+            return
+
+        def still():
+            if self.view is view and not view.get_is_web_process_responsive() and not self.paused and self.in_sight:
+                self.on("hangs")
+            return False
+        GLib.timeout_add_seconds(HANGS_AFTER, still)
 
     def _load_failed(self, _view, _event, uri, error):
         self.loading = False

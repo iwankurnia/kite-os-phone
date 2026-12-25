@@ -344,9 +344,13 @@ def files(window, request):
               multiple=many, only=request.get_mime_types_filter() if request.get_mime_types() else None)
 
 
-def hangs(window, tab):
-    _ask(window, "This page does not answer", "%s has been busy for a while. You can wait, or stop it." % _host(tab), "Stop it", "Wait",
-         lambda yes: yes and tab.view is not None and (tab.view.terminate_web_process(), _stopped(tab)), danger=True)
+def hangs(window, tab, over):
+    def answered(yes):
+        over()
+        if yes and tab.view is not None:
+            tab.view.terminate_web_process()
+            _stopped(tab)
+    return _ask(window, "This page does not answer", "%s has been busy for a while. You can wait, or stop it." % _host(tab), "Stop it", "Wait", answered, danger=True)
 
 
 def _stopped(tab):
