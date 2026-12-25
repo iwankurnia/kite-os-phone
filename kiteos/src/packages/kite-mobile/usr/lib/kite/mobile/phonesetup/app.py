@@ -56,6 +56,10 @@ class Setup:
         self.dashes.set_margin_top(12)
         self.bar = BarRow()
         self.bar.set_ink(not look.dark())
+        if self.state.get("large_text"):        # chosen before a restart
+            self.large_text(True)
+        if self.state.get("calm"):
+            self.calm(True)
         self.top.pack_start(self.bar, False, False, 0)
         self.top.pack_start(self.dashes, False, False, 0)
         self.back_button = km.IconButton("go-previous-symbolic", "Back", self.back, side="start")
@@ -323,6 +327,10 @@ class Setup:
         settings.set_property("gtk-xft-dpi", round(self.dpi * 1.3) if on else self.dpi)
         self.save(large_text=on)
 
+    def calm(self, on):
+        Gtk.Settings.get_default().set_property("gtk-enable-animations", not on)
+        self.save(calm=on)
+
     # -- the end
     def finish(self):
         """Everything that needs the whole phone, then Home (greetd logs the
@@ -341,6 +349,7 @@ def run_all(setup, say, done):
     todo = []
     if chosen.get("language"):
         todo.append(("Setting the language", ["locale", chosen["language"], chosen.get("formats") or chosen["language"]]))
+        todo.append((None, ["keyboard", words.keyboard_for(chosen["language"], world.layouts())]))
     if chosen.get("zone"):
         todo.append(("Setting the time zone", ["timezone", chosen["zone"]]))
     if chosen.get("host"):
@@ -348,8 +357,8 @@ def run_all(setup, say, done):
     if chosen.get("extras") and setup.facts["online"]:
         todo.append(("Getting your apps", ["extras"] + chosen["extras"]))
     todo.append((None, ["choices", "checkins=%s" % chosen.get("checkins", "normal"),
-                        "updates=%s" % ("on" if chosen.get("updates", True) else "off"),
-                        "large-text=%s" % ("on" if chosen.get("large_text") else "off")]))
+                        "large-text=%s" % ("on" if chosen.get("large_text") else "off"),
+                        "calm=%s" % ("on" if chosen.get("calm") else "off")]))
     for kind in chosen.get("signin_added") or []:
         for place in ("login", "lock"):
             todo.append((None, ["signin", "use", kind, place, "on"]))

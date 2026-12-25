@@ -274,6 +274,21 @@ def move(layout, item, page, place, keep_pages=False):
     return out if keep_pages else tidy(out)
 
 
+def stepped(layout, item, by):
+    """ITEM one place on (BY 1) or back (-1), over the page's end too; LAYOUT itself where there is no such place."""
+    spot = where(layout, item)
+    if not spot or spot[0] != "page":
+        return layout
+    _kind, page, place = spot
+    place += by
+    if place < 0:
+        page, place = page - 1, 10 ** 6
+    elif place >= len(layout["pages"][page]):
+        page, place = page + 1, 0
+    out = move(layout, item, page, place) if page >= 0 else layout
+    return layout if out["pages"] == layout["pages"] else out
+
+
 def to_dock(layout, item, place, keep_pages=False):
     """ITEM into the dock at PLACE. A full dock gives its last app back to
     the page the new one came from. Folders do not go into the dock."""

@@ -22,5 +22,5 @@ def settings_found(words):
 
 def in_phone_words(text, pin=False):
     """A laptop's sentence for a phone; PIN: the password it speaks of is one."""
-    text = re.sub(r"\b(this|the) computer\b", r"\1 phone", text)
+    text = re.sub(r"\b([Tt]his|[Tt]he) computer\b", r"\1 phone", text)
     return re.sub(r"\b[Pp]assword\b", "PIN", text) if pin else text

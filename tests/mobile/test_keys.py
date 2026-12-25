@@ -146,3 +146,15 @@ def test_open_it_by_itself_off():
     wish.tap(1.0)
     assert not wish.enter(1.1)
     assert wish.ask(True) and wish.up           # the button on the gesture bar
+
+
+def test_the_letters_stand_as_the_chosen_layout_has_them():
+    for chosen, rows in (("", "qwertyuiop"), ("us,de", "qwertyuiop"), ("de", "qwertzuiop"), ("fr,us", "azertyuiop"), ("ru", "qwertyuiop")):
+        board = m.layout(m.LETTERS, letters=m.letters_for(chosen))
+        assert words(board)[0] == rows and [k.more[0] for k in board[0]] == list("1234567890")
+        assert sorted(k.text for row in board for k in row if k.text.isalpha()) == sorted("abcdefghijklmnopqrstuvwxyz")
+        placed = m.places(board, 360)
+        assert all(m.key_at(placed, x + w / 2, y + h / 2 + m.LOWER_BY, None) == (r, c)
+                   for r, line in enumerate(placed) for c, (_k, x, y, w, h) in enumerate(line))
+    held = {k.text: k.more for row in m.layout(m.LETTERS, letters=m.QWERTZ) for k in row}
+    assert held["z"].startswith("6ž") and held["y"].startswith("ý") and "ß" in held["s"]

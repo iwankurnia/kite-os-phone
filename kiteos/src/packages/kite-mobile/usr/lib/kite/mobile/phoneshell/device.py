@@ -5,9 +5,11 @@ import os
 
 from gi.repository import Gio, GLib
 
-from kiteshell import flight, media, mpris, quick, shellconf
+from kiteshell import flight, media, mpris, quick, shellconf, tablet
+from phonesettings import celldata
 
 from . import log, radios, tiles
+from .words import in_phone_words
 
 CONFIG = "/usr/bin/kite-shell-config"
 
@@ -54,6 +56,9 @@ class Device:
         self.led = tiles.torch_led()
         self.torch_on = bool(self.led and tiles.read_number(self.led + "/brightness"))
         self._due = 0
+        self.spot = None                        # the hotspot, once it is listened to
+        self.told = ""                          # why it did not start, as it was said last
+        self.sorry = lambda words: log(words)   # SORRY(a sentence): what a tile could not do
         shellconf.watch(lambda _keys: self.tell())
         self._watch_power()
 
@@ -64,12 +69,25 @@ class Device:
 
     def _tell(self):
         self._due = 0
+        self._hear_hotspot()
         for callback in list(self.listeners):
             try:
                 callback()
             except Exception as e:
                 log("%s: %s" % (type(e).__name__, e))
         return False
+
+    def _hear_hotspot(self):
+        """It comes with NetworkManager, starts in its own time, and may not start: then it says why."""
+        spot = self.status.hotspot
+        if spot is not None and spot is not self.spot and hasattr(spot, "listen"):
+            self.spot = spot
+            spot.listen(self.tell)
+        why = getattr(spot, "error", "") or ""
+        if why != self.told:
+            self.told = why
+            if why:
+                self.sorry(in_phone_words(why))
 
     # -- the power mode (kite-power writes /run/kite/power)
     def _watch_power(self):
@@ -104,7 +122,11 @@ class Device:
             process.wait_finish(result)
         except GLib.Error:
             pass
-        self._run_power(self.power.finished(quick.mode_stop(quick.power_mode())))
+        now, asked = quick.mode_stop(quick.power_mode()), self.power.running
+        following = self.power.finished(now)
+        if following is None and now != asked:
+            self.sorry("The power mode could not be changed.")
+        self._run_power(following)
         self.tell()
 
     # -- the bars
@@ -174,24 +196,25 @@ class Device:
         self.bluetooth.set_powered(not self.bluetooth.state["powered"])
 
     def _data_on(self):
-        client = self.status.client
-        return bool(client is not None and client.wwan_get_enabled())
+        return celldata.wanted(self.status.client)
 
     def _face_data(self):
-        state, on = self.modem.state, self._data_on()
+        state, on, plane = self.modem.state, self._data_on(), flight.is_on()
         ready = state is not None and state["sim"] == "ready"
         locked = state is not None and state["sim"] in ("pin", "puk")
-        return {"on": on and ready, "words": radios.data_words(state, on) if not (on and ready) or not state["operator"]
-                else state["operator"], "icon": "network-transmit-receive-symbolic", "here": ready or locked, "locked": locked,
-                "why": radios.data_words(state, on)}
+        words = "Mobile data" if ready and (plane or not on) else radios.data_words(state, on)
+        return {"on": on and ready and not plane, "words": words, "icon": "network-transmit-receive-symbolic",
+                "here": (ready or locked) and not plane, "locked": locked}
 
     def _press_data(self):
-        client = self.status.client
-        if client is not None:
-            from gi.repository import NM
-            client.dbus_set_property(NM.DBUS_PATH, NM.DBUS_INTERFACE, "WwanEnabled", GLib.Variant("b", not self._data_on()),
-                                     -1, None, None, None)
-            GLib.timeout_add(600, lambda: self.tell() and False)
+        """As the switch in Settings: the modem stays on, or nobody could call this phone."""
+        state = self.modem.state
+        if self.status.client is not None and state is not None:
+            def done(words):
+                if words:
+                    self.sorry(words)
+                self.tell()
+            celldata.switch(self.status.client, not self._data_on(), state["code"], done)
 
     def _face_dnd(self):
         on = self.notes is not None and self.notes.dnd()
@@ -219,6 +242,8 @@ class Device:
             except GLib.Error as e:
                 log("torch: %s" % e.message)
                 self.torch_on = bool(tiles.read_number(self.led + "/brightness"))
+                if on:
+                    self.sorry("The torch does not come on.")
                 self.tell()
         try:
             Gio.bus_get_sync(Gio.BusType.SYSTEM, None).call(
@@ -231,7 +256,7 @@ class Device:
 
     def _face_rotate(self):
         on = shellconf.get_bool("rotation_unlocked")
-        return {"on": on, "words": "Auto-rotate", "here": True,
+        return {"on": on, "words": "Auto-rotate", "here": tablet.available(),
                 "icon": "rotation-allowed-symbolic" if on else "rotation-locked-symbolic"}
 
     def _press_rotate(self):
@@ -243,9 +268,10 @@ class Device:
         phase = view["phase"] if view else "off"
         words = {"on": view["ssid"] if view else "", "starting": "Starting", "stopping": "Stopping"}.get(phase, "Hotspot")
         return {"on": phase in ("on", "starting"), "words": words, "icon": "network-wireless-hotspot-symbolic",
-                "here": bool(view and view["available"]), "why": (view or {}).get("reason") or ""}
+                "here": bool(view and view["available"])}
 
     def _press_hotspot(self):
+        self.told = ""                          # the same reason again is said again
         return self.status.hotspot.toggle()
 
     def _face_flight(self):

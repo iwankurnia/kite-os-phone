@@ -261,6 +261,9 @@ def first_start(out, check):
               str(seen))
     try:
         time.sleep(2)
+        go("tap Accessibility", 1)
+        go("tap Less movement", .5)
+        go("tap Close", .8)
         go("tap Start", 1.5)
         go("tap Home Wi-Fi", 1)
         clear_of_keyboard("the Wi-Fi password's field")
@@ -291,6 +294,8 @@ def first_start(out, check):
         check("with the PIN on its input alone", [a[1] for a in asked if a[0][0] == "user"] == [PIN] and
               not any(PIN in " ".join(w) for w in words))
         check("and ends", any(w[:1] == ["finish"] for w in words) and any(w[:1] == ["choices"] for w in words), str(words))
+        choices = next((w[1:] for w in words if w[:1] == ["choices"]), [])
+        check("what was chosen goes along", "calm=on" in choices and "large-text=off" in choices and ["keyboard", "gb"] in words, str(words))
         check("in a session of that account", greetd.asked[-1:] == ["sam"] and bool(greetd.started),
               "%s %s" % (greetd.asked, greetd.started))
         with open(s.home + "/state.json", encoding="utf-8") as f:

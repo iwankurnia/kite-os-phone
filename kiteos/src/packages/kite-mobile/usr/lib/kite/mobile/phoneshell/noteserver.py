@@ -50,10 +50,13 @@ class NoteServer:
             action.change_state(GLib.Variant.new_boolean(bool(on)))
 
     def invoke(self, note_id, key="default"):
+        """-> False: it says nowhere what a tap opens (Shell.show_app_of then opens its app)."""
         note = self.server.store.find(note_id)
-        if key == "default" and note is not None and note.ringing and "default" not in note.actions[::2]:
-            return                                      # nothing to open: the tap must not take away the only way to stop it
+        says = note is None or bool(note.file) or key in note.actions[::2]      # (one that is only in the list: notify sees to it)
+        if key == "default" and not says and note.ringing:
+            return True                                 # nothing to open: the tap must not take away the only way to stop it
         self.server.invoke(note_id, key)
+        return says
 
     def reply(self, note_id, text):
         """Send TEXT to the app that asked for an answer (as KDE and GNOME's

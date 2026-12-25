@@ -30,7 +30,8 @@ class Page(desk.Page):
         km.set_name(test, "Try the keyboard here")
         host.show(self.layout_card, False)          # empty until the layouts are read: a line and nothing else
         return host.body(km.Section("On the screen"), out(screen), km.Section("Languages and layouts"), out(self.layout_card),
-                         km.Card(add), test,
+                         km.Card(add), host.note("The keyboard on the screen has the Latin letters in the order of the first one: QWERTY, "
+                                                 "QWERTZ or AZERTY. Hold a letter for its accents."), test,
                          host.fold("Connected keyboard", "How keys repeat, and the key that changes the layout",
                                    out(repeat), out(self.switch_card)))
 

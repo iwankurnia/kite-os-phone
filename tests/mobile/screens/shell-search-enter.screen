@@ -1,0 +1,7 @@
+# Start, waiting for words: does.py types them
+run = /repo/tests/mobile/shell/demo.py start
+setup = mkdir -p ~/fake; /repo/tests/mobile/data/said.sh kite-settings
+window = kite-start
+env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
+settle = 900
+variants = light

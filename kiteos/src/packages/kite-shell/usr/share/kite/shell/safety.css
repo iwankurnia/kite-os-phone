@@ -22,3 +22,10 @@ button.kite-safety-choice image { color: @theme_fg_color; }
 button.kite-dialog-button.kite-safety-choice:focus,
 button.kite-dialog-button.kite-safety-power:focus { border-color: @theme_selected_bg_color; }
 button.kite-dialog-button.kite-safety-power { padding: 0 12px; }
+
+/* A phone: at the thumb, from margin to margin, targets of 56, KiteOS's phone sizes (docs/PHONE-UX.md). */
+.kite-dialog-card.kite-safety-phone { margin: 0 16px 36px 16px; padding: 24px; border-radius: 24px; font-size: 16px; }
+.kite-safety-phone .kite-dialog-title { font-size: 18px; }
+.kite-safety-phone .kite-dialog-sub, .kite-safety-phone .kite-safety-choice-sub { font-size: 13px; }
+.kite-safety-phone button.kite-dialog-button { min-height: 54px; border-radius: 28px; }
+.kite-safety-phone button.kite-dialog-button.kite-safety-choice { min-height: 62px; border-radius: 12px; }

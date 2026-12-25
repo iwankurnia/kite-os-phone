@@ -56,6 +56,7 @@ class Shell(Gtk.Application):
         self.bar.show_all()
         self.line.show_all()
         self.device = device.Device(self.on_device)
+        self.device.sorry = self.sorry
         look.backdrop().listeners.append(self.inks)
         import kitetheme
         kitetheme.connect(lambda *_a: GLib.idle_add(self.new_theme))
@@ -168,10 +169,16 @@ class Shell(Gtk.Application):
             return
         if chosen.get("checkins") in ("often", "normal", "rarely"):
             self.life.do("SetSetting", "sv", "checkins", GLib.Variant("s", chosen["checkins"]))
-        if chosen.get("large-text") == "on":
-            source = Gio.SettingsSchemaSource.get_default()
-            if source is not None and source.lookup("org.gnome.desktop.interface", True) is not None:
-                Gio.Settings.new("org.gnome.desktop.interface").set_double("text-scaling-factor", 1.3)
+        source = Gio.SettingsSchemaSource.get_default()
+        interface = Gio.Settings.new("org.gnome.desktop.interface") if source is not None and \
+            source.lookup("org.gnome.desktop.interface", True) is not None else None
+        if chosen.get("large-text") == "on" and interface is not None:
+            interface.set_double("text-scaling-factor", 1.3)
+        if chosen.get("calm") == "on":                  # both, as Settings > Gestures writes them
+            if interface is not None:
+                interface.set_boolean("enable-animations", False)
+            from . import device
+            device.set_choice("reduce_motion", True)
         with open(mark, "w", encoding="ascii"):
             pass
 
@@ -191,6 +198,8 @@ class Shell(Gtk.Application):
     def start_service(self, name):
         if name == "power":
             self.phone_power()
+        elif name == "tablet":
+            self.phone_rotation()
         elif name == "backup":
             self.frugal_backup()
         elif name == "battery":
@@ -212,6 +221,13 @@ class Shell(Gtk.Application):
                 return
             consider(self)
         backup.Backup.consider = phone
+
+    @staticmethod
+    def phone_rotation():
+        """A phone has no keyboard, so to kiteshell.tablet it is a tablet for good, and one of those turns whatever
+        "Auto-rotate" says. Here the choice counts, always."""
+        from kiteshell import tablet
+        tablet.Policy.rotating = lambda policy: policy.has_accel and policy.unlocked
 
     @staticmethod
     def phone_power():
@@ -464,6 +480,8 @@ class Shell(Gtk.Application):
     # -- notifications
     def on_note(self, note):
         """One came, or changed while its card is up."""
+        if hasattr(self, "heads") and self.heads.get_visible() and self.heads.held and not note.ringing:
+            return                                      # an answer is being typed on that card: the new one is in the list
         record = next((r for r in self.notes.history() if r["id"] == note.id), None) or note.record()
         if note.file and note.app == "Screenshot":
             self.shot.show_shot(note.file)
@@ -508,21 +526,43 @@ class Shell(Gtk.Application):
             heads.put_away()
         self.on_device()
 
-    def show_app_of(self, record):
-        """The app a notification is from comes to the front."""
+    def show_app_of(self, record, opened=True):
+        """The app a notification is from comes to the front; not OPENED: the notification has nothing to open of its
+        own, so the app starts if it does not run."""
         if (record.get("category") or "").startswith(("call.incoming", "call.ongoing", "x-kite.clock")):
             return                                      # the page of the call or the alarm comes, not the app
         app = self.apps.for_note(record)
         if app is not None and any(t["app_id"] == app.key for t in self.mover.state["tasks"]):
             self.about_to_show(app.key)
             self.mover.launch(app.key, app.name)
+        elif app is not None and not opened:
+            self.launch(app.id, None)
 
     def mute_app(self, record):
+        """Its notifications are off from now on; "Undo" on the shade."""
         from kiteshell import notifyprefs
         key = notifyprefs.app_key(record.get("app_name") or "", record.get("desktop_entry") or "")
-        apps, _new = notifyprefs.remember(notifyprefs.read(), key)
-        notifyprefs.write([dict(a, on=False) if a["name"] == key else a for a in apps])
+
+        def put(on):
+            apps, _new = notifyprefs.remember(notifyprefs.read(), key)
+            notifyprefs.write([dict(a, on=on) if a["name"] == key else a for a in apps])
+        put(False)
         self.notes.dismiss([record["id"]])
+        self.shade.kite_phone.snack("%s is turned off" % (record.get("app_name") or "It"),
+                                    undo=lambda: (put(True), self.notes.restore([record])))
+
+    # -- what did not work
+    def sorry(self, words, title="That did not work"):
+        """WORDS where the person looks: on the panel that is open, else as a card that does not stay in the list."""
+        panel = next((s for s in (getattr(self, n, None) for n in ("quick", "shade", "start")) if s is not None and s.is_open()), None)
+        if panel is not None:
+            panel.kite_phone.snack(words)
+        elif getattr(self, "notes", None) is not None:
+            self.tell(title, words)
+
+    def tell(self, title, words, icon="dialog-information-symbolic"):
+        hints = {"transient": GLib.Variant("b", True), "urgency": GLib.Variant("y", 1)}
+        self.notes.server.notify(GLib.Variant("(susssasa{sv}i)", ("KiteOS", 0, icon, title, words, [], hints, -1)))
 
     # -- how apps live (org.kiteos.Life1)
     to_ask = ()
@@ -702,11 +742,15 @@ class Shell(Gtk.Application):
         from . import ask
         ask.output(self, surface or self.home)
 
-    def turn(self):
-        """Turn the picture by hand (the zoom card's button)."""
+    hand_turned = None          # the app the picture was turned for by hand
+
+    def turn(self, side=None):
+        """Turn the picture by hand (the zoom card's button), and back: with the button, or by leaving that app (SIDE False)."""
         import subprocess
         name, width, height = look.output()
-        subprocess.Popen(["wlr-randr", "--output", name, "--transform", "90" if height > width else "normal"],
+        side = height > width if side is None else side
+        self.hand_turned = self.mover.state["app_id"] if side else None
+        subprocess.Popen(["wlr-randr", "--output", name, "--transform", "90" if side else "normal"],
                          stdin=subprocess.DEVNULL, start_new_session=True)
 
     def ring_mode(self):
@@ -747,9 +791,37 @@ class Shell(Gtk.Application):
         self.power_card.toggle()
 
     def end(self, how):
+        """HOW: "shutdown" or "restart". Asks first when an app says that something would be lost."""
+        from . import ask
+        words = "Shut down" if how == "shutdown" else "Restart"
+
+        def look(found):
+            names = [self.name_of(a.get("id")) for a in found or [] if a.get("unsaved")]
+            if not names:
+                self.really_end(how)
+                return
+            ask.card(self, "%s %s work that is not saved" % (", ".join(names[:3]), "has" if len(names) == 1 else "have"),
+                     "It is lost when the phone switches off.", [(words + " all the same", lambda: self.really_end(how), False), ("Go back", None, True)])
+        if self.life is not None and self.life_there:
+            self.life.get("ListApps", look)
+        else:
+            look(None)
+
+    def name_of(self, app_id):
+        app = self.apps.by_key(app_id)
+        return app.name if app else app_id
+
+    def really_end(self, how):
+        from . import ask, ending
         laptop.mark_ending()
-        from .device import run
-        run(["systemctl", how])
+
+        def refused(words):
+            try:
+                os.unlink(laptop.ending_path())         # a shell that ends now is not to stay away
+            except OSError:
+                pass
+            ask.card(self, "The phone stays on" if how == "shutdown" else "The phone did not restart", words, [("OK", None, True)])
+        ending.end(how, refused)
 
     def lock(self, down=False):
         if down:

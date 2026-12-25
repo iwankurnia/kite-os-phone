@@ -41,6 +41,10 @@ session bus that does not answer within 2 seconds counts as "not locked",
 so the card still opens when the bus is what is stuck. An open card closes
 itself when a lock screen appears (Super+L, the idle lock).
 
+On a phone the compositor opens it when the power button and Volume up are held
+for 8 seconds (plug-in kite-power-key, option both_held): the card is as wide as
+the screen, its words are a phone's, and what needs a keyboard is left out.
+
 Costs nothing until the key is pressed: no process runs before, nothing
 stays after.
 """
@@ -70,6 +74,10 @@ LOCK = ("lock", "system-lock-screen-symbolic", "Lock", "Only your password opens
 SIGN_OUT = ("signout", "system-log-out-symbolic", "Sign out", "Closes all your apps")
 RETRY = ("retry", "view-refresh-symbolic", "Try again now", "Start the taskbar and Start again")
 TERMINAL = ("terminal", "utilities-terminal-symbolic", "Terminal", "Ctrl+Alt+T also opens one")
+# A phone: no taskbar and nobody signs out; the keyboard for a terminal is the shell's, which is what does not run.
+PHONE_DESKTOP = DESKTOP[:2] + ("Restart Home", "Home and the bars start again; your apps stay open")
+PHONE_LOCK = LOCK[:3] + ("Only your PIN or password opens it again",)
+PHONE_RETRY = RETRY[:3] + ("Start Home and the bars",)
 # The power choices along the bottom (ids of kiteshell.power.CHOICES).
 POWER = ("reboot", "poweroff")
 
@@ -93,15 +101,36 @@ def log(text):
 
 
 # ------------------------------------------------------------ the logic --
-def rows(stopped=False):
+def on_phone():
+    """As every part of KiteOS asks it (kitemobile.active()); False where that is not installed."""
+    folder = os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile")
+    if not os.path.isdir(os.path.join(folder, "kitemobile")):
+        return False
+    if folder not in sys.path:
+        sys.path.append(folder)
+    try:
+        import kitemobile
+        return kitemobile.active()
+    except Exception as e:                    # noqa: BLE001 - this card has to open
+        log("phone or not: %s" % e)
+        return False
+
+
+def rows(stopped=False, phone=False):
     """The list's choices for the mode."""
+    if phone:
+        return [PHONE_RETRY, TASKS] if stopped else [TASKS, PHONE_DESKTOP, PHONE_LOCK]
     if stopped:
         return [RETRY, TASKS, TERMINAL, SIGN_OUT]
     return [TASKS, DESKTOP, LOCK, SIGN_OUT]
 
 
-def heading(stopped=False, seconds=None):
+def heading(stopped=False, seconds=None, phone=False):
     """(title, line under it)."""
+    if phone:
+        when = ("in about %d seconds" % seconds) if seconds else "shortly"
+        return ("Home keeps stopping", "KiteOS starts it again %s. Your apps are still open." % when) if stopped else \
+            ("What do you want to do?", "These work even when the phone does not answer.")
     if stopped:
         when = ("in about %d seconds" % seconds) if seconds else "shortly"
         return ("The desktop keeps stopping",
@@ -354,8 +383,14 @@ class Safety:
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
         for name in ("kite-dialog-card", "kite-safety"):
             card.get_style_context().add_class(name)
-        card.set_size_request(WIDTH, -1)
-        title, sub = heading(self.stopped, self.seconds)
+        phone = self.phone = on_phone()
+        if phone:
+            catcher.set_halign(Gtk.Align.FILL)
+            catcher.set_valign(Gtk.Align.END)
+            card.get_style_context().add_class("kite-safety-phone")
+        else:
+            card.set_size_request(WIDTH, -1)
+        title, sub = heading(self.stopped, self.seconds, phone)
         head = Gtk.Box(spacing=14)
         icon = Gtk.Image.new_from_icon_name("dialog-warning-symbolic" if self.stopped else "kite-start",
                                             Gtk.IconSize.DIALOG)
@@ -368,7 +403,7 @@ class Safety:
 
         column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.first = None
-        for cid, icon_name, label, line in rows(self.stopped):
+        for cid, icon_name, label, line in rows(self.stopped, phone):
             button = self.row(cid, icon_name, label, line)
             column.pack_start(button, False, False, 0)
             self.first = self.first or button
@@ -386,11 +421,15 @@ class Safety:
             for name in ("kite-dialog-button", "kite-safety-power"):
                 button.get_style_context().add_class(name)
             button.connect("clicked", lambda _b, c=cid: self.choose(c))
-            foot.pack_start(button, False, False, 0)
+            inner.set_halign(Gtk.Align.CENTER)
+            foot.pack_start(button, phone, phone, 0)
         cancel = sysdialog.button("Close" if self.stopped else "Cancel")
         cancel.connect("clicked", lambda *_a: self.cancel())
-        foot.pack_end(cancel, False, False, 0)
+        if not phone:
+            foot.pack_end(cancel, False, False, 0)
         card.pack_start(foot, False, False, 0)
+        if phone:
+            card.pack_start(cancel, False, False, 0)
 
         catcher.add(card)
         win.add(catcher)
@@ -411,7 +450,7 @@ class Safety:
         title.get_style_context().add_class("kite-safety-choice-title")
         words.pack_start(title, False, False, 0)
         if line:
-            sub = Gtk.Label(label=line, xalign=0, wrap=True, max_width_chars=46)
+            sub = Gtk.Label(label=line, xalign=0, wrap=True, max_width_chars=30 if self.phone else 46)
             sub.get_style_context().add_class("kite-safety-choice-sub")
             words.pack_start(sub, False, False, 0)
         inner.pack_start(words, True, True, 0)

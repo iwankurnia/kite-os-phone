@@ -82,11 +82,34 @@ CASES = (                       # (name, screen whose data and program it has, s
     ("and what decides about sleep", "set-battery-sleep", ["services stop", "wait 900", "services start", "wait 2500", "tap Rarely"],
      [r"SetSetting \('checkins', 'rarely'\)"]),
 )
+# The shell. (A fifth entry: what nobody may have asked for.)
+NOTIFY = ("run gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications "
+          "--method org.freedesktop.Notifications.Notify %s >/dev/null")
+CASES += (
+    ("the data tile, off: the modem stays on, or nobody could call", "shell-quick-live", ["tap Mobile data"],
+     [r"Update2? .*'autoconnect': False.*'gsm'"], r"WwanEnabled"),
+    ("a tile that goes away stays away", "shell-quick-live", ["tap Edit tiles", "wait 600", "tap Take Torch away", "tap Close"],
+     [r"phone_tiles *= *wifi,bluetooth,data,dnd,rotate"]),
+    ("a tile's page in Settings", "shell-quick-live", ["long Do not disturb"], [r"ran kite-settings notifications"]),
+    ("the hotspot asks before it leaves the Wi-Fi, and starts", "shell-quick-live", ["tap Hotspot", "wait 1500", "tap Turn on"],
+     [r"Update2? .*'mode': 'ap'"]),
+    ("Enter in Start: what stands first, a setting", "shell-search-enter", ["tap Search apps", "type hotspot", "wait 900", "key Return"],
+     [r"ran kite-settings hotspot"]),
+    ("a notification that has nothing to open opens its app", "shell-notes-live",
+     [NOTIFY % "Mail 0 '' 'Three new' 'Words' [] \"{'desktop-entry': <'kite-mail'>}\" -- -1", "wait 900", "tap Mail, Three new"], [r"ran true"]),
+    ("an answer that is typed outlives the next message", "shell-notes-live",
+     ["run gdbus monitor --session --dest org.kiteos.Shell >> $HOME/fake/asked.log 2>&1 &",
+      NOTIFY % "WhatsApp 0 '' Rina 'Lunch?' \"['inline-reply', 'Reply']\" \"{'desktop-entry': <'whatsapp'>}\" -- -1", "wait 900", "tap Reply",
+      "wait 300", "type On my way", NOTIFY % "Mail 0 '' 'Newsletter' 'Kites' [] {} -- -1", "wait 900", "key Return"],
+     [r"NotificationReplied .*'On my way'"]),
+    ("Print prints", "shell-share-live", ["tap Print"], [r"ran lp -d Office -- \S*Kite festival.jpg"]),
+    ("Show in Files shows the file", "shell-share-live", ["tap Show in Files"], [r"ran kite-files \S*Kite festival.jpg"]),
+)
 RUNS = {"a task is ended": ["fake/bin/nightjob"]}            # what runs beside the app
 
 
 def case(what):
-    name, screen, steps, wanted = what
+    (name, screen, steps, wanted), never = what[:4], what[4] if len(what) > 4 else None
     session = Session()
     try:
         source = SCREENS[screen]
@@ -100,12 +123,15 @@ def case(what):
         if name in RUNS:
             session.start([os.path.join(session.home, *RUNS[name])])
         app = session.app(source["run"], env)
+        app.front = source.get("window")
         app.quiet(int(source.get("settle", 0)))
         for line in source["steps"]:
             step(session, app, line)
         begun = os.path.getsize(log) if os.path.exists(log) and "Discoverable" not in wanted[0] and "Claim" not in wanted[0] else 0
         for line in steps:
-            if line == "services stop":         # as when they crash
+            if line.startswith("run "):
+                subprocess.run(line[4:].replace("$HOME", session.home), shell=True, check=True, env=session.env, cwd=session.home, timeout=20)
+            elif line == "services stop":       # as when they crash
                 with open(os.path.join(fake, "services.pid"), encoding="ascii") as f:
                     os.kill(int(f.read()), signal.SIGKILL)
             elif line == "services start":
@@ -123,6 +149,8 @@ def case(what):
                     asked += f.read()
             except OSError:
                 pass
+            if never and re.search(never, asked):
+                return name, "somebody asked for %s" % never, "\n".join(asked.splitlines()[-12:])
             if re.search(".*".join(wanted), asked, re.S):
                 return name, "", ""
             if time.monotonic() > end:

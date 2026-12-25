@@ -96,7 +96,8 @@ class Hello(Step):
         self.call_button = km.TextButton(self.call, self.setup.emergency)
         pair.pack_start(self.a11y_button, True, True, 0)
         pair.pack_start(self.call_button, True, True, 0)
-        body.pack_start(column(self.card, pair), True, True, 0)
+        self.english = label(words.english_only(self.language), "ms-small")
+        body.pack_start(column(self.card, self.english, pair), True, True, 0)
         self._mark()
 
     @staticmethod
@@ -115,6 +116,8 @@ class Hello(Step):
         self.language = code
         self.setup.save(language=code, formats=code, zone=words.zone_for(code) or self.setup.state.get("zone"))
         self._words()
+        self.english.set_text(words.english_only(code))
+        self.english.set_visible(bool(self.english.get_text()))
         for button, text in ((self.a11y_button, self.a11y), (self.call_button, self.call)):
             button.get_child().set_text(text)
         self.others.title.set_text(self.more)
@@ -136,8 +139,11 @@ class Hello(Step):
         sheet.add(km.Card(km.SwitchRow("Larger text", "Makes words bigger everywhere", bool(self.setup.state.get("large_text")),
                                        self.setup.large_text),
                           km.SwitchRow("Less movement", "Screens fade instead of sliding", bool(self.setup.state.get("calm")),
-                                       lambda on: self.setup.save(calm=on))))
+                                       self.setup.calm)))
         sheet.open()
+
+    def enter(self):
+        self.english.set_visible(bool(self.english.get_text()))
 
     def on_primary(self):
         if not self.setup.state.get("language"):
@@ -151,6 +157,7 @@ class Wifi(Step):
     def __init__(self, setup):
         super().__init__(setup)
         self.busy, self.problem, self.timer = None, {}, 0
+        self.mobile = ""                        # over the mobile network: "trying", or why it did not work
 
     def build(self, body):
         self.card = km.Card()
@@ -160,7 +167,12 @@ class Wifi(Step):
         self.again.get_style_context().add_class("ms-flush")
         self.again.set_no_show_all(True)
         self.again.get_child().show()
-        body.pack_start(column(self.card, self.note, self.again), True, True, 0)
+        self.without = km.TextButton("Set up without a network", self.go_without, "main")
+        self.without.set_halign(Gtk.Align.START)
+        self.without.get_style_context().add_class("ms-flush")
+        self.without.set_no_show_all(True)
+        self.without.get_child().show()
+        body.pack_start(column(self.card, self.note, self.again, self.without), True, True, 0)
 
     def enter(self):
         self.fill()
@@ -219,13 +231,16 @@ class Wifi(Step):
             here = self.setup.devices
             mobile = sim and not (here.get("wifi_connected") or here.get("wired"))
             self.note.set_text("You are online. Big downloads wait until you are on Wi-Fi." if mobile else "You are online.")
+        elif self.mobile:
+            self.note.set_text("Connecting over the mobile network…" if self.mobile == "trying" else self.mobile)
         elif nets:
             self.note.set_text("No Wi-Fi? Mobile data works too." if sim else
                                "Without a network you can still set up the phone. Updates and apps then wait.")
         else:
             self.note.set_text("No Wi-Fi here. Move closer to your router, or go on without it.")
             self.again.show()
-        self.second = None if self.setup.facts["online"] else ("Use mobile data" if sim else "Set up without Wi-Fi")
+        self.second = None if self.setup.facts["online"] or self.mobile == "trying" else "Use mobile data" if sim else "Set up without Wi-Fi"
+        self.without.set_visible(sim and not self.setup.facts["online"] and self.mobile != "trying")
         self.refresh()
 
     def ready(self):
@@ -268,11 +283,26 @@ class Wifi(Step):
         self.setup.type_into(None)
         return found
 
-    def on_second(self):
-        if self.setup.facts.get("sim") == "ready":
-            self.setup.save(mobile_data=True)
-        self.setup.net_changed()
+    def go_without(self):
         self.setup.forward()
+
+    def on_second(self):
+        if self.setup.facts.get("sim") != "ready":
+            self.go_without()
+            return
+        self.mobile = "trying"
+        self.fill()
+
+        def done(rc, lines):
+            self.mobile = "" if rc == 0 else helper.words(lines)
+            if rc == 0:
+                self.setup.save(mobile_data=True)
+                self.setup.net_changed()
+            if self.setup.step is self:         # (nobody has gone back meanwhile)
+                self.fill()
+                if rc == 0:
+                    self.setup.forward()
+        helper.call(["mobile", (self.setup.modem.state or {}).get("code") or ""], done=done)
 
 
 class Clock(Step):
@@ -795,12 +825,11 @@ class Apps(Step):
 
 
 class Safe(Step):
-    title, text = "Stay safe", "You can change all of these later in Settings."
+    title, text = "Stay safe", "Security updates come by themselves. Is the time zone right?"
 
     def build(self, body):
-        updates = km.SwitchRow("Automatic security updates", "Installed overnight while charging, never during a call.",
-                               self.setup.state.get("updates", True), lambda on: self.setup.save(updates=on),
-                               icon="system-software-update-symbolic")
+        updates = km.Row("Security updates", "They install while the phone charges on Wi-Fi. All others wait for you in App Centre.",
+                         icon="system-software-update-symbolic", lines=4)
         zone = self.setup.state.get("zone") or words.zone_for(self.setup.state.get("language"))
         self.zone = km.Row("Time zone", self.zone_words(zone), icon="preferences-system-time-symbolic", on_activate=self.choose_zone)
         body.pack_start(column(km.Card(updates, self.zone),

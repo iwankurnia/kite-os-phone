@@ -514,7 +514,7 @@ class Tab:
                 ("run-color-chooser", lambda _v, r: self.on("colour", r)), ("context-menu", self._context_menu),
                 ("enter-fullscreen", lambda _v: self.on("fullscreen", True) and False),
                 ("leave-fullscreen", lambda _v: self.on("fullscreen", False) and False),
-                ("insecure-content-detected", self._mixed), ("show-notification", lambda _v, n: self.on("notification", n)), ("print", lambda *_: True),
+                ("insecure-content-detected", self._mixed), ("show-notification", lambda _v, n: self.on("notification", n)), ("print", lambda *_: self.on("print") or True),
                 ("close", lambda _v: self.on("close"))):
             v.connect(signal, handler)
         v.connect("notify::title", self._titled)
