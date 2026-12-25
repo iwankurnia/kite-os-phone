@@ -1,6 +1,7 @@
 # Independent review: safety and what comes over the air
 
-25 December 2026, two rounds, on branch `wip/review`. The reviewer wrote none of the reviewed code.
+25 December 2026, two rounds on branch `wip/review` and a third by another reviewer on `wip/review3`. Neither wrote any of the
+reviewed code.
 **Everything here comes from reading.** The fixes compile; nothing has been tried on a phone, and no fault was
 reproduced with a real frame or a real modem. "Samsung" means the 4.4 kernel for this phone.
 
@@ -19,6 +20,11 @@ reproduced with a real frame or a real modem. "Samsung" means the 4.4 kernel for
 - The sensors have a new driver that no phone has seen (`SENSORS.md`). If they are silent, that is the driver, not a broken phone;
   leave `samsung_ssp_v2.flash_firmware` alone.
 - Try USB adapters late, and watch `dmesg` for "OTG VBUS" when a charger or a computer is plugged in.
+- **Use the development image for the first start** (`IMAGE.md`): the kernel's messages are on the screen then. In the normal
+  image a kernel that stops early shows nothing. Take 0500 and 0503 first (below): without them a panic can end in a phone
+  that stands still, and a wrong fuse in one that switches itself off a second after the logo.
+- After two failed starts the third leaves out Wi-Fi, Bluetooth, sound, cameras, sensors and the graphics chip. That is meant so.
+- `dmesg` is for root now (`sudo dmesg`).
 
 ## Fixed
 
@@ -58,6 +64,27 @@ Second round:
 | Low | Sensor hub: late answer removed twice from a list, short frames read past the end, buffer freed too early | crash by a confused hub | 92ad95e (0422) |
 | Low | Headset detection kept using the sound card after it was taken down | use after free, only when the card is removed or fails late | c803f40 (0423) |
 
+Third round (video codec, cameras, GNSS, ABOX, codec, what is new since; the first start; the configuration):
+
+| | Fault | What it allowed | Commit |
+|---|---|---|---|
+| High | From the second start on the DAC would have been muted: a mixer control read the opposite of what it wanted, and `alsactl` writes back what it read | earpiece and headphones silent, in calls too | 447de7c (0502) |
+| High | Cameras: sensors took a new picture size while a pipeline started. The receiver writes to physical memory, without an IOMMU | any program that may use the camera overwrites up to 24 MB behind its buffer, unless the receiver has a limit nobody wrote down | a72d0f8 (0504, `chips/s5k*`, `sr846`) |
+| Medium | A kernel panic restarted the sound DSP first: with a lock a stopped CPU may hold, and register reads that hang the bus | no restart after a panic, and its messages lost | ca633da (0500) |
+| Medium | The hardware shutdown at 115 C was armed in the same write that changes how the temperature is measured | with a wrong fuse or other settings in S-Boot, power off at each start, without a word | 2cd8af0 (0503) |
+| Medium | ABOX: tables filled by the DSP written one entry too far, gear 0 as index -1, names without an end, 96 KiB of foreign memory mapped for call streams | from the DSP, and so the modem's voice software, into the kernel | 576dae5 (0501) |
+| Medium | A probe of ABOX that failed half way left a pointer to freed memory for Bluetooth and the modem | memory damage on a phone whose sound does not start, as may be on a first day | 576dae5 (0501) |
+| Medium | The firewall's rules use `log`, whose target was not in the configuration; `nft` loads all or nothing | no firewall at all once it is installed | 8503267 |
+| Medium | Calls: the lower microphone on both sides, where Samsung's voice software gets two different ones | noise suppression without anything to go by; at worst it takes the voice away | dcd3beb |
+| Medium | S-Boot was not told that a restart is one (`INFORM2`), as Samsung's kernel does each time | with a cable in, a restart taken for a phone switched off on its charger | 04a77ec (0506) |
+| Low | Bluetooth call streams: up to 128 KiB in a ring of 8 KiB | the DSP stops, and with it all sound | f734fe2 (0505) |
+| Low | Cameras: a control refused while the sensor was still awake kept the link rate of the last mode | no picture when a photo follows the preview within a second (`sr846`) | a72d0f8 |
+| Low | A second camera took the first one's DMA memory; nothing stopped a camera for a system sleep | broken pictures; full power through the night | a72d0f8 (0504) |
+| Low | No multicast (finding printers and speakers), `dmesg` readable by all (names and addresses of everybody's Wi-Fi around), controls without a look at their range | | 8503267 |
+
+Start-up (4ffc193): a start that fails twice is followed by a careful one, the rescue mode can be asked for with Volume up, and
+the development image shows the kernel's messages. Before, a driver that stops the phone would have done so for ever.
+
 Samsung's private ioctls, 4,000 lines that this kernel can never call, are no longer built, nor is `/proc/driver/unifi*/big_data`,
 which went on with a NULL device and could show 100 bytes and more of the stack (16dcc1d, 0419).
 
@@ -93,6 +120,17 @@ Closed afterwards on `wip/sensors`, by another author; also by reading and compi
 - **IMEI:** the firmware partition is only opened for reading, the EFS partition is set read-only and mounted without its
   journal, and the modem writes to a copy. No kernel driver writes to a partition. What remains is a person or a program
   with root rights writing to the whole disk: the locks are per partition. Keep a copy of EFS off the phone.
+
+- **Video codec** (0300 to 0307, `cmu-mfcmscl`, off until switched on): sizes, counts and planes from the firmware are bounded, its
+  memory is behind a SysMMU of its own, power and clock sequences are Samsung's (`pmucal_local_exynos7885.h`), and closing, idle
+  and sleep exclude each other. Not checked: that a SysMMU interrupt stays away while an access is held.
+- **GNSS transport** (off until switched on): lengths and pointers from the receiver are checked, its memory goes back only when
+  it is seen to be down, and `/dev/gnss_ipc` is root's.
+- **Camera sensors, headset jack, sensor hub and its flash path:** supplies, order and limits as Samsung's; the hub's flash is out of
+  reach without the owner's switch, a hub that does not start, a file of this phone, and a charger.
+- **Regulators, second look:** first voltage and step of all 19 LDOs of the S2MPU08 are Samsung's.
+- **Speaker** against `Tfa9872.cnt`: `AUDIO.md`. Samsung's own calibration runs it from the battery at 12 dB; we stay at 6.
+- **USB-C**, since the change of its CC settings: 5 V go out only when the CC pins show a sink and nothing else feeds the port.
 
 ## Known holes of this Wi-Fi driver
 
@@ -130,16 +168,27 @@ shared memory.
 ## Not read
 
 - Wi-Fi: `src_sink.c` and debug code (test functions behind `/dev/s5n2560udi0`, which only root can open; `fw_test.c` was read and is
-  reached that way only). Core: the log ring. The rest of what is built was read, in the two rounds together.
-- ABOX apart from its interrupt handlers, log, crash dump, memory mapping, sleep (0100) and patches 0201 and 0205 (call sound).
+  reached that way only). The core's log ring is not in the build at all, nor are its collector and `mxlogger.c`: the messages
+  go to the kernel log. The rest of what is built was read, in the three rounds together.
+- ABOX: its compressed playback (not built), its dump and effect files (not built), and the route tables, which a script compared.
 - The codec's mixer tables have been compared with Samsung's by script since: 50 of 52 are identical, the other two differ on
   purpose (supply widgets for the microphones, the OVP control). So are the register writes of 58 functions; the few that
   differ are writes Samsung's own register map refuses (0x7D) or that belong to its TV aerial.
-- The video codec, cameras, GNSS. dwc3 is mainline's.
+- What the closed firmware of codec, GNSS, sound and radio does with what it is given.
+- dwc3, V4L2, ALSA and the rest of mainline's own code.
 - The image, start-up and flashing track: only its `init` and firmware list were looked at. They write to KiteOS's partition
   only and lock the others. Its parsers of Samsung's partitions were not read.
 
 ## Proof so far
+
+Third round: tests/kernel starts a small Debian 13 on the phone's configuration in QEMU, on a Cortex-A53, and looks at systemd,
+sandboxes, the firewall, encrypted disks, compressed memory and every module (workflow "Kernel boot"). Run 51667741335:
+all of it good, with 164 modules loaded and unloaded and no warning from the kernel. It found one gap by itself (squashfs files with
+zlib). The mended drivers compile and nothing more: none of 0500 to 0506 has met the hardware.
+Kernel run 51667741319 is the last of the kernel's sources. Image run 51667935044, with the new start-up: 37 of 38 checks good, the rescue mode by button and
+the careful start's way to the sign-in among them. The one that failed asks whether that start really left the firmware out and
+said so; it looked before the service that writes the notice had run, most likely. The test was changed (82c7c08), and **its next run
+was cancelled before it got there: that check is still open.**
 
 The patches apply without fuzz and the kernel with the configuration of main compiles: Kernel run 51647285842 for the second round,
 51639697367 for the first, 51653792885 for `wip/sensors`. The modem code was not changed, so its workflows did not run on this branch. The USB, sensor hub

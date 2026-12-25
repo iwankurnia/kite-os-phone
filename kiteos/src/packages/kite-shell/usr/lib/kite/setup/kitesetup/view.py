@@ -19,6 +19,7 @@ import kiteui as ui  # noqa: E402
 
 CARD = (1040, 600)          # px, the card where the screen has room
 SIDE = 360                  # px, the card's left part
+NARROW = 688                # px, a screen narrower than this (a phone held upright) has the left part on top
 DOTS = 8
 CHUNK = 40                  # rows a list adds at a time while idle
 CSS = os.environ.get("KITE_SETUP_CSS", "/usr/share/kite/shell/setup.css")
@@ -274,6 +275,7 @@ class Frame(Gtk.Overlay):
         inner.pack_end(self.dots, False, False, 0)
         side.pack_start(inner, True, True, 0)
         self.card.pack_start(side, False, False, 0)
+        self.side, self.inner, self.narrow = side, inner, False
 
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         right.set_hexpand(True)
@@ -313,7 +315,7 @@ class Frame(Gtk.Overlay):
         bar.pack_start(inside, True, True, 0)
         bar.set_no_show_all(True)
         inside.show()
-        self.bar = bar
+        self.bar, self.inside = bar, inside
         right.pack_end(bar, False, False, 0)
         self.card.pack_start(right, True, True, 0)
         self.add_overlay(self.card)
@@ -327,6 +329,7 @@ class Frame(Gtk.Overlay):
         self.right.set_margin_bottom(16)
         self.add_overlay(self.right)
         self.keyboard = None
+        self.corner_words = []
         self.connect("size-allocate", self.on_size)
         self.size = (0, 0)
         self.keys = 0
@@ -338,7 +341,9 @@ class Frame(Gtk.Overlay):
         self.size = (rect.width, rect.height)
         if self.keyboard is not None:
             self.keyboard.fit(rect.width, rect.height)
-        GLib.idle_add(lambda: (self.fit_card(), False)[1])
+            if self.keys:                       # its keys have another height now
+                self.keys = self.keyboard.keys_height()
+        GLib.idle_add(lambda: (self.lift_corners(), self.fit_card(), False)[2])
 
     def fit_card(self):
         """The card's size for the screen, less the on-screen keyboard and the
@@ -348,10 +353,46 @@ class Frame(Gtk.Overlay):
             return
         keys = self.keys
         room = height - (keys + 60 if keys else 0)
+        self.set_narrow(width < NARROW)
+        if self.narrow:
+            self.card.set_size_request(width - 16, max(320, room - (8 if keys else 76)))
+            self.card.set_margin_bottom(keys + 60 if keys else 60)
+            return
         w = max(640, min(CARD[0], width - 48))
         h = max(420, min(CARD[1], room - (24 if keys else 150)))
         self.card.set_size_request(w, h)
         self.card.set_margin_bottom(keys + 60 if keys else 0)
+
+    def set_narrow(self, on):
+        """The page's title and words above the page instead of beside it, with
+        smaller margins and the corners' pictures without their words."""
+        if on == self.narrow:
+            return
+        self.narrow = on
+        self.card.set_orientation(Gtk.Orientation.VERTICAL if on else Gtk.Orientation.HORIZONTAL)
+        self.side.set_size_request(-1 if on else SIDE, -1)
+        self.inner.set_spacing(6 if on else 14)
+        for sides, small, normal in ((("start",), 20, 36), (("end",), 20, 32), (("top",), 14, 36), (("bottom",), 12, 32)):
+            for name in sides:
+                getattr(self.inner, "set_margin_" + name)(small if on else normal)
+        self.big.set_visible(not on)
+        self.big.set_no_show_all(on)
+        self.title.set_max_width_chars(-1 if on else 15)
+        self.text.set_max_width_chars(-1 if on else 30)
+        for name, small, normal in (("start", 20, 36), ("end", 20, 36), ("top", 14, 36), ("bottom", 10, 20)):
+            getattr(self.stack, "set_margin_" + name)(small if on else normal)
+        for name, small, normal in (("start", 12, 24), ("end", 12, 24)):
+            getattr(self.bar, "set_margin_" + name)(small if on else normal)
+        for name, small, normal in (("top", 10, 16), ("bottom", 10, 18)):
+            getattr(self.inside, "set_margin_" + name)(small if on else normal)
+        for button in (self.primary, self.skip, self.back):
+            ui_class = button.get_style_context()
+            (ui_class.add_class if on else ui_class.remove_class)("kx-narrow")
+        context = self.card.get_style_context()
+        (context.add_class if on else context.remove_class)("kx-narrow")
+        for words in self.corner_words:
+            words.set_no_show_all(on)
+            words.set_visible(not on)
 
     def show_page(self, page, widget, animate=True):
         if self.stack.get_child_by_name(page.id) is None:
@@ -424,7 +465,9 @@ class Frame(Gtk.Overlay):
         box = Gtk.Box(spacing=6)
         box.pack_start(ui.add_class(icon(icon_names, 16), "kx-corner"), False, False, 0)
         if words:
-            box.pack_start(label(words, "kx-corner"), False, False, 0)
+            said = label(words, "kx-corner")
+            box.pack_start(said, False, False, 0)
+            self.corner_words.append(said)
             button.get_accessible().set_name(words)
         button.add(box)
         button.set_focus_on_click(False)
@@ -449,10 +492,14 @@ class Frame(Gtk.Overlay):
         self.add_overlay(panel)
         panel.show()
 
-    def place_keyboard(self, up):
-        self.keys = self.keyboard.keys_height() if (self.keyboard is not None and up) else 0
+    def lift_corners(self):
+        """The corners' row above the on-screen keyboard."""
         for box in (self.left, self.right):
             box.set_margin_bottom(16 + self.keys)
+
+    def place_keyboard(self, up):
+        self.keys = self.keyboard.keys_height() if (self.keyboard is not None and up) else 0
+        self.lift_corners()
         self.fit_card()
         if self.keyboard is not None:
             self.keyboard.set_reveal_child(bool(up))

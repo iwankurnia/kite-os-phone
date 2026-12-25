@@ -1,6 +1,6 @@
 # Changes KiteOS needs for the phone
 
-Against the release in `kiteos/version.conf`, applied by `kiteos/source.sh`. Each is meant to go into kite-os itself,
+Against the release in `kiteos/version.conf`. **They are in `kiteos/src` already** and are kept here as the list of what to offer. Each is meant to go into kite-os itself,
 where the owner reviews it; it is removed here once a release has it. None changes anything on a laptop.
 
 | Patch | Why |
@@ -18,5 +18,4 @@ Not done here, for the owner to decide: `kite-update` on a phone. A release has 
 lacks these patches, so the image points `/etc/kite/update.conf` at this repository, which has no releases: the phone
 finds no KiteOS updates until it does. Debian's security updates install as on a laptop.
 
-To change a patch: clone kite-os at the tag, `git am kite-os-patches/*.patch`, commit, then
-`git format-patch --zero-commit -N -o .../kite-os-patches <tag>` and raise `PHONE_REVISION`.
+A change is made in `kiteos/src`; a patch here is only brought up to date before it is offered.

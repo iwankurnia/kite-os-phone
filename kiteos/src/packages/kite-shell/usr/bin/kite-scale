@@ -37,12 +37,16 @@ CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
 STATE = os.path.join(CONFIG, "kite/scale")          # "1.25 auto|chosen" (also the X11 desktop's)
 DONE = os.path.join(CONFIG, "kite/scale-wayland")    # --first-login has run on Wayland
 SHELL_CONFIG = os.environ.get("KITE_SHELL_CONFIG", "kite-shell-config")
-STEPS = (1.0, 1.25, 1.5, 1.75, 2.0)
+STEPS = (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0)
 # Dots per inch at which the plain desktop reads well: a laptop's screen is
 # closer to the eyes than a monitor on a desk. (The Chromebook: 135. A
 # 14-inch 1920 x 1200 laptop, 162, gets 1.25, as Windows users choose there.)
 PLAIN_DPI = {True: 125.0, False: 100.0}
 BUILT_IN = ("eDP", "LVDS", "DSI")
+# Screens whose scale a device package gives (kite-device-*, "CONNECTOR SCALE"
+# a line): a phone's screen has no EDID to work it out from, and is held
+# closer than a laptop's.
+GIVEN = os.environ.get("KITE_SCREEN_SCALES", "/usr/share/kite/hardware/screen-scales")
 
 
 def edid_screen(data):
@@ -60,23 +64,62 @@ def edid_screen(data):
     return (w, h, mm_w, mm_h) if w and h else None
 
 
+def given():
+    """{connector: scale} from the device package's file, {} without one."""
+    out = {}
+    try:
+        with open(GIVEN, encoding="utf-8") as f:
+            for line in f:
+                parts = line.split("#", 1)[0].split()
+                if len(parts) == 2 and parse_step(parts[1]):
+                    out[parts[0]] = parse_step(parts[1])
+    except (OSError, UnicodeDecodeError):
+        pass
+    return out
+
+
+def parse_step(text):
+    """TEXT as one of STEPS, or None."""
+    try:
+        return float(text) if float(text) in STEPS else None
+    except ValueError:
+        return None
+
+
 def screens():
     """[(connector, built in?, (w, h, mm_w, mm_h))] of the connected screens,
     built-in first. The connector names are the ones Wayland uses (eDP-1)."""
     out = []
+    known = given()
     for d in sorted(glob.glob(os.path.join(SYS, "class/drm/card[0-9]*-*"))):
         try:
             with open(os.path.join(d, "status")) as f:
                 if f.read().strip() != "connected":
                     continue
+        except OSError:
+            continue
+        try:
             with open(os.path.join(d, "edid"), "rb") as f:
                 info = edid_screen(f.read())
         except OSError:
-            continue
+            info = None
         name = os.path.basename(d).split("-", 1)[1]
+        if info is None and name in known:
+            info = mode_size(d)
         if info:
             out.append((name, name.startswith(BUILT_IN), info))
     return sorted(out, key=lambda s: not s[1])
+
+
+def mode_size(connector):
+    """(width px, height px, 0, 0) from the first mode the kernel lists for a
+    screen without an EDID, or None."""
+    try:
+        with open(os.path.join(connector, "modes")) as f:
+            w, h = f.readline().strip().rstrip("ip").split("x")
+        return int(w), int(h), 0, 0
+    except (OSError, ValueError):
+        return None
 
 
 def dpi(info):
@@ -85,14 +128,17 @@ def dpi(info):
 
 
 def suits(screen):
-    """The scale for a screen: the step nearest to its sharpness against a
-    plain screen's; never below 1; 1 when the screen does not say its size."""
-    _name, internal, info = screen
+    """The scale for a screen: the one its device package gives, else the step
+    nearest to its sharpness against a plain screen's (2 at most); never below
+    1; 1 when the screen does not say its size."""
+    name, internal, info = screen
+    if name in given():
+        return given()[name]
     sharp = dpi(info)
     if sharp <= 0:
         return 1.0
     want = max(1.0, sharp / PLAIN_DPI[internal])
-    return min(STEPS, key=lambda s: (abs(s - want), s))
+    return min((s for s in STEPS if s <= 2.0), key=lambda s: (abs(s - want), s))
 
 
 def suggested():

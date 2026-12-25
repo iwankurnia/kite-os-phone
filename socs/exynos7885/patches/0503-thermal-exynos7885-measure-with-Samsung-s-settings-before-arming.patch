@@ -1,0 +1,101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] thermal: exynos7885: measure with Samsung's settings before arming the shutdown
+
+exynos7885_tmu_arm() looked at the temperature, saw that it is below the limit,
+and then changed how it is measured (reference voltage, gain, sensor, two fuses)
+in the same write that arms the shutdown. If the two do not agree, because S-Boot
+uses other settings or a fuse of this chip is read wrongly, the new value can
+be above the limit at once. The chip then cuts its power: at each start, a second
+after the logo, with no message on the screen or anywhere else.
+
+Start the measurement with the new settings alone, look for some milliseconds,
+and arm the shutdown only when that is well below the limit. Otherwise go
+back to S-Boot's settings, leave the shutdown off and say so.
+
+The result with sound values is the same as before: Samsung's registers.
+
+
+---
+--- a/drivers/thermal/samsung/exynos7885_tmu.c
++++ b/drivers/thermal/samsung/exynos7885_tmu.c
+@@ -14,6 +14,7 @@
+ 
+ #include <linux/bitfield.h>
+ #include <linux/bits.h>
++#include <linux/delay.h>
+ #include <linux/io.h>
+ #include <linux/mod_devicetable.h>
+ #include <linux/module.h>
+@@ -54,6 +55,7 @@
+ #define TMU_NOISE_CANCEL_MODE		4
+ #define TMU_SENSOR_TYPE			2	/* TEM1455X, thermal_exynos.h */
+ #define TMU_TRIP_TEMP			115
++#define TMU_TRIP_MARGIN			15
+ #define TMU_MAX_SENSORS			2
+ 
+ struct exynos7885_tmu_sensor {
+@@ -103,7 +105,7 @@
+ {
+ 	struct exynos7885_tmu_sensor s = { .base = base };
+ 	u32 con, con1, was, was1, rise, now;
+-	int code;
++	int code, i;
+ 
+ 	exynos7885_tmu_trim(&s);
+ 	code = TMU_TRIP_TEMP - TMU_FIRST_POINT_TRIM;
+@@ -114,7 +116,7 @@
+ 	was = readl(base + TMU_REG_CONTROL);
+ 	was1 = readl(base + TMU_REG_CONTROL1);
+ 	now = readl(base + TMU_REG_CURRENT_TEMP1_0) & TMU_TEMP_MASK;
+-	if (code > TMU_TEMP_MASK || now >= code) {
++	if (code <= 0 || code > TMU_TEMP_MASK || now >= code) {
+ 		/* it would switch off at once, and again at each start */
+ 		dev_err(dev, "temperature code %u, limit %d: hardware shutdown left %s\n", now, code,
+ 			was & TMU_CONTROL_THERM_TRIP_EN ? "on" : "off");
+@@ -134,16 +136,41 @@
+ 	con |= FIELD_PREP(TMU_CONTROL_REF_VOLTAGE, TMU_REFERENCE_VOLTAGE) |
+ 	       FIELD_PREP(TMU_CONTROL_BUF_SLOPE, TMU_GAIN) |
+ 	       FIELD_PREP(TMU_CONTROL_TRIP_MODE, TMU_NOISE_CANCEL_MODE) |
+-	       FIELD_PREP(TMU_CONTROL_MUX_ADDR, TMU_SENSOR_TYPE) |
+-	       TMU_CONTROL_CORE_EN | TMU_CONTROL_THERM_TRIP_EN;
++	       FIELD_PREP(TMU_CONTROL_MUX_ADDR, TMU_SENSOR_TYPE);
+ 	con1 = was1 & ~(TMU_CONTROL1_PTAT_CON | TMU_CONTROL1_BUF_CONT);
+ 	con1 |= FIELD_PREP(TMU_CONTROL1_PTAT_CON,
+ 			   FIELD_GET(TMU_TRIMINFO0_PTAT_CONT, readl(base + TMU_REG_TRIMINFO(0)))) |
+ 		FIELD_PREP(TMU_CONTROL1_BUF_CONT,
+ 			   FIELD_GET(TMU_TRIMINFO1_BUF_CONT, readl(base + TMU_REG_TRIMINFO(1))));
+-	writel(TMU_INTEN_RISE7, base + TMU_REG_INTEN0);
+-	writel(con, base + TMU_REG_CONTROL);
++	/*
++	 * Beyond Samsung: once without the shutdown. What was read above was
++	 * measured with the boot loader's settings; should these ones, or a fuse,
++	 * be wrong, the phone would switch itself off here at every start, and
++	 * nobody would know why.
++	 */
++	writel(con | TMU_CONTROL_CORE_EN, base + TMU_REG_CONTROL);
+ 	writel(con1, base + TMU_REG_CONTROL1);
++	usleep_range(5000, 6000);
++	now = 0;
++	for (i = 0; i < 5; i++) {
++		now = max(now, readl(base + TMU_REG_CURRENT_TEMP1_0) & TMU_TEMP_MASK);
++		usleep_range(1000, 1500);
++	}
++	/* one code is about one degree; from 110 C on Linux switches off, too */
++	if (now >= code - TMU_TRIP_MARGIN) {
++		dev_err(dev, "temperature code %u with Samsung's settings (%#x %#x), limit %d: hardware shutdown off\n",
++			now, con, con1, code);
++		writel(con, base + TMU_REG_CONTROL);
++		writel(was1, base + TMU_REG_CONTROL1);
++		writel((was & ~TMU_CONTROL_THERM_TRIP_EN) | TMU_CONTROL_CORE_EN,
++		       base + TMU_REG_CONTROL);
++		return;
++	}
++
++	writel(con, base + TMU_REG_CONTROL);
++	writel(readl(base + TMU_REG_INTPEND0), base + TMU_REG_INTPEND0);
++	writel(TMU_INTEN_RISE7, base + TMU_REG_INTEN0);
++	writel(con | TMU_CONTROL_CORE_EN | TMU_CONTROL_THERM_TRIP_EN, base + TMU_REG_CONTROL);
+ 
+ 	con = readl(base + TMU_REG_CONTROL);
+ 	dev_info(dev, "hardware shutdown %s at %d C (code %d, now %u), control %#x %#x, was %#x %#x\n",
