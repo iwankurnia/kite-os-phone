@@ -17,7 +17,7 @@ from gi.repository import Gio, GLib
 App = collections.namedtuple("App", "id name words")
 Source = collections.namedtuple("Source", "kind words limits flatpak package removable uninstall stoppable")
 FIREWALL = os.environ.get("KITE_FIREWALL_DIR", "/usr/lib/kite/firewall")
-WEB_APP = re.compile(r"^(?:brave|chrome|chromium|msedge)-[a-z]{32}-|^(?:brave|chromium|kite-browser)-app-|^kite-web-")
+WEB_APP = re.compile(r"^(?:brave|chrome|chromium|msedge)-[a-z]{32}-|^(?:brave|chromium)-app-|^org\.kiteos\.Browser\.app-")
 
 
 def _run(argv, timeout=20):

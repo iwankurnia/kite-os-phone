@@ -51,7 +51,7 @@ traces=$(grep -rIlE -e '/__w/|/home/runner|/github/' "$R/etc" "$R/var/lib" "$R/r
 [ -z "$traces" ] || fault "traces of the computer that built it: $traces"
 
 for p in kite-shell kite-system kite-storage kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style kite-mobile kite-firewall \
-	kite-device-phone "kite-device-$DEVICE" brave-browser; do
+	kite-device-phone "kite-device-$DEVICE" kite-browser; do
 	has "$p" || fault "$p is not installed"
 done
 for p in kite-git-credentials kite-phone kite-wifi-channels kite-howdy kite-chromebook seatd grub-common; do
@@ -82,6 +82,14 @@ for f in "$R"/etc/pam.d/*; do
 	while read -r word file; do
 		if [ "$word" = @include ] && [ ! -f "$R/etc/pam.d/$file" ]; then fault "${f#"$R"} includes $file, which is not there"; fi
 	done < "$f"
+done
+for f in kite-browser-filters extension/kite-web.so; do
+	[ -s "$R/usr/lib/kite/browser/$f" ] || fault "the browser has no $f"
+done
+[ -s "$R/usr/share/kite/browser/lists/easylist.txt" ] || fault "the browser has no ad-blocking lists"
+for kind in x-scheme-handler/https x-scheme-handler/http text/html; do
+	default=$(chroot "$R" /usr/bin/env -i PATH=/usr/bin HOME=/nonexistent XDG_CURRENT_DESKTOP=KiteOS LC_ALL=C gio mime "$kind" | head -n 1)
+	[[ $default == *org.kiteos.Browser.desktop* ]] || fault "$kind does not open in the browser: $default"
 done
 [ -f "$R/usr/share/themes/Fluent-Light/gtk-3.0/gtk.css" ] || fault "no Fluent theme"
 

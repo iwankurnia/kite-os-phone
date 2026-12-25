@@ -102,14 +102,14 @@ time.sleep(1)
 others = turns(other.child.pid)
 first, woken = work(), turns(app.child.pid)
 time.sleep(30)
-print("     in 30 s the browser (%d) was woken %d times; the other app is %d" % (
-    app.child.pid, turns(app.child.pid) - woken, other.child.pid))
+woken = turns(app.child.pid) - woken
+check("and is hardly woken", woken < 60, woken, "times in 30 s")
 print("     the other app was woken", turns(other.child.pid) - others, "times")
 os.kill(app.child.pid, signal.SIGUSR2)
 time.sleep(1)
 print("\n".join("     " + line for line in session.log_text().splitlines() if line.startswith(("SOURCE", "CLOCK")))[-4000:])
 spent = {k: v - first[k] for k, v in work().items() if k in first and v > first[k]}
-check("left, it does next to nothing in 30 s", sum(v for k, v in spent.items() if "python3" not in k) <= 60, spent)
+check("left, it does next to nothing in 30 s", sum(v for k, v in spent.items() if not k.startswith(str(other.child.pid))) <= 90, spent)
 os.killpg(app.child.pid, signal.SIGTERM)
 check("asked to end, it ends", wait(lambda: app.child.poll() is not None, 5), app.child.poll())
 again = session.app("kite-browser")

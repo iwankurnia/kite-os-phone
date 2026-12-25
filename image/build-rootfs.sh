@@ -35,7 +35,7 @@ mkdir "$REPO"
 cp "$T"/out/kiteos/*.deb "$T"/out/kiteos-native/*.deb "$T"/out/packages/*.deb "$REPO/"
 [ -n "${KITE_DEV:-}" ] || rm -f "$REPO"/kite-device-phone-dev_*.deb
 (cd "$REPO" && apt-ftparchive packages . > Packages)
-OURS="kite-system kite-shell kite-storage kite-mobile kite-firewall kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style"
+OURS="kite-system kite-shell kite-storage kite-mobile kite-firewall kite-browser kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style"
 # and everything in out/packages: the device's, the kernel's, a modem's
 for deb in "$T"/out/packages/*.deb; do
 	name=$(dpkg-deb -f "$deb" Package)
@@ -44,8 +44,10 @@ done
 [[ $OURS == *" kite-kernel-$DEVICE"* ]] || echo "build-rootfs: WITHOUT a kernel package"
 
 # -------------------------------------------------------------------- Brave --
-# The browser, from its maker's repository; its key is checked by fingerprint
-# (as kite-os/scripts/fetch-vendor-keys.sh does).
+# Not in the image: the phone's browser is kite-browser (docs/BROWSER.md says
+# what each does better). Its maker's repository is, so that App Centre and apt
+# can install it; the key is checked by fingerprint (as
+# kite-os/scripts/fetch-vendor-keys.sh does).
 BRAVE_KEY=DBF1A116C220B8C7164F98230686B78420038257
 BRAVE=https://brave-browser-apt-release.s3.brave.com
 curl -fsSL --retry 3 "$BRAVE/brave-browser-archive-keyring.gpg" -o "$W/brave.raw"
@@ -64,7 +66,6 @@ deb $MIRROR trixie main
 deb $MIRROR trixie-updates main
 deb $SECURITY trixie-security main
 deb [trusted=yes] copy:$REPO ./
-deb [arch=arm64 signed-by=$W/brave.gpg] $BRAVE/ stable main
 EOF
 chmod 755 "$W"
 
@@ -73,7 +74,7 @@ mmdebstrap --mode=root --architectures=arm64 --variant=apt \
 	--aptopt='APT::Install-Recommends "false"' \
 	--dpkgopt="$SRC/live/config/includes.chroot_before_packages/etc/dpkg/dpkg.cfg.d/kite-slim" \
 	--dpkgopt='path-exclude=/usr/share/man/*' \
-	--include="$(echo "$OURS $LIST brave-browser" | xargs | tr ' ' ',')" \
+	--include="$(echo "$OURS $LIST" | xargs | tr ' ' ',')" \
 	trixie "$ROOT" "$W/sources.list"
 
 run() { chroot "$ROOT" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8 DEBIAN_FRONTEND=noninteractive "$@"; }
@@ -131,6 +132,11 @@ if [ -n "${KITE_DEV:-}" ]; then
 	(umask 077; printf '%s' "${KITE_DEV_SSH_KEY:+$KITE_DEV_SSH_KEY
 }" > "$ROOT/etc/kite/dev-keys")
 fi
+
+echo "==> the phone's own package sources"
+run apt-get update -q
+run apt-get -s install --no-install-recommends brave-browser > "$W/brave.txt"
+grep '^Inst brave-browser ' "$W/brave.txt" || { echo "build-rootfs: App Centre could not install Brave" >&2; exit 1; }
 
 echo "==> clean"
 run apt-get clean

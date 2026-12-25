@@ -4,12 +4,37 @@
 #   usr/lib/kite/browser/kite-browser-filters      ad-blocking lists -> WebKit's rules (Rust)
 #   usr/lib/kite/browser/extension/kite-web.so     the part inside each tab (C)
 #   scripts/build-browser.sh
-# Needs gcc, pkg-config, libwebkit2gtk-4.1-dev and cargo (Rust 1.87 or later).
+# Needs gcc, pkg-config, libwebkit2gtk-4.1-dev and a newer Rust than Debian 13
+# has; as root it installs what is missing, Rust from its makers (checked by the
+# checksum below, and by theirs for the rest) into a folder that is thrown away.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 SRC=$REPO/browser
 TO=$REPO/packages/kite-browser/usr/lib/kite/browser
+RUSTUP=1.29.4
+RUST=1.101.0
+case $(uname -m) in
+    aarch64) RUSTUP_SHA256=62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125 ;;
+    *) RUSTUP_SHA256= ;;
+esac
 mkdir -p "$TO/extension"
+if ! command -v gcc >/dev/null || ! command -v curl >/dev/null || ! pkg-config --exists webkit2gtk-web-extension-4.1 2>/dev/null; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -q
+    apt-get install -y -q --no-install-recommends gcc libc6-dev pkg-config libwebkit2gtk-4.1-dev ca-certificates curl
+fi
+if ! command -v cargo >/dev/null; then
+    [ -n "$RUSTUP_SHA256" ] || { echo "build-browser: install cargo first (no checksum for $(uname -m) here)" >&2; exit 1; }
+    RUST_HOME=$(mktemp -d)
+    trap 'rm -rf "$RUST_HOME"' EXIT
+    export CARGO_HOME=$RUST_HOME/cargo RUSTUP_HOME=$RUST_HOME/rustup
+    curl -fsS --proto '=https' --retry 3 -o "$RUST_HOME/rustup-init" \
+        "https://static.rust-lang.org/rustup/archive/$RUSTUP/$(uname -m)-unknown-linux-gnu/rustup-init"
+    echo "$RUSTUP_SHA256  $RUST_HOME/rustup-init" | sha256sum -c -
+    chmod +x "$RUST_HOME/rustup-init"
+    "$RUST_HOME/rustup-init" -y -q --no-modify-path --profile minimal --default-toolchain "$RUST"
+    PATH=$CARGO_HOME/bin:$PATH
+fi
 # (word splitting is meant: pkg-config gives several words)
 # shellcheck disable=SC2046
 gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations -shared -fPIC -fstack-protector-strong -D_FORTIFY_SOURCE=3 \

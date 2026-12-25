@@ -370,6 +370,11 @@ class Browse(Gtk.Overlay):
             self.stage.add(widget)
         widget.show()
         self.stage.set_visible_child(widget)
+        # Our own screen goes for good, not only out of sight: a spinner left in one kept the window drawing
+        # nothing sixty times a second.
+        own = self.stage.get_child_by_name("own")
+        if own is not None and own is not widget:
+            own.destroy()
 
     def _start_page(self):
         self._own("start", NewTab(self, self.tab.private))

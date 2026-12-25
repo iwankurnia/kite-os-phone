@@ -387,6 +387,21 @@ def second_start(folder, out, r):
     code, _text = vm.run(SESSION + "_WAYFIRE_SOCKET=/run/user/$(id -u %s)/kite-wayfire.socket kite-wf call window-rules/list-views "
                          "| grep -q '\"title\": *\"Settings\"'" % ACCOUNT)
     r.check("Settings opens", code == 0)
+    # The browser, as the default program for a page, with its tab in a sandbox
+    vm.run("printf '<!doctype html><title>A page</title><body style=\"font:40px sans-serif;background:#cfe8ff\">"
+           "<h1>A page</h1><p>From the phone itself.' > /home/%s/page.html; chown %s: /home/%s/page.html" % (ACCOUNT, ACCOUNT, ACCOUNT))
+    vm.run("systemd-run --quiet --uid=%s --setenv=XDG_RUNTIME_DIR=/run/user/$(id -u %s) --setenv=WAYLAND_DISPLAY=%s "
+           "--setenv=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u %s)/bus --setenv=XDG_CURRENT_DESKTOP=KiteOS "
+           "--setenv=GDK_BACKEND=wayland xdg-open /home/%s/page.html" % (ACCOUNT, ACCOUNT, SOCKET, ACCOUNT, ACCOUNT))
+    ok = vm.wait("pgrep -u %s -f usr/bin/kite-browser && pgrep -u %s ^tab-" % (ACCOUNT, ACCOUNT), "the browser", 120)
+    time.sleep(20 * SLOW)
+    vm.shot("06-browser")
+    r.check("a page opens in the browser", ok)
+    code, _text = vm.run("a=$(readlink /proc/$(pgrep -u %s ^tab- | head -n 1)/ns/pid); "
+                         "[ -n \"$a\" ] && [ \"$a\" != \"$(readlink /proc/self/ns/pid)\" ]" % ACCOUNT)
+    r.check("and its tab is in a sandbox of its own", code == 0)
+    _code, text = vm.run("ps -eo rss,user,comm --sort=-rss | head -n 12; journalctl -b --no-pager | grep -i 'kite-browser\\|bwrap\\|webkit' | tail -n 20", 60)
+    r.note("The browser's memory and messages", text)
     _code, text = vm.run("systemctl --failed --no-legend --plain; echo; tail -n 60 /home/%s/.local/state/kite/session.log; echo; " % ACCOUNT
                          + JOURNAL + "-p err | tail -n 40", 60)
     r.note("Failed units, the session's log and errors", text)
