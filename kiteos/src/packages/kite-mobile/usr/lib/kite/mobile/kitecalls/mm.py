@@ -315,11 +315,10 @@ class Modem:
             return                          # it is asked for its texts when it is back
         self.call(self.path, MESSAGING, "Delete", GLib.Variant("(o)", (path,)), None, done)
 
-    def send_text(self, number, text, report, done):
-        """done(None, delivery report asked) when it is sent, done(error, None) when not."""
+    def send_text(self, number, text, done):
+        """done(None) when it is sent, done(error) when not. No delivery report is asked for: kite-modemd passes
+        none on, and some operators charge for them."""
         what = {"number": GLib.Variant("s", number), "text": GLib.Variant("s", text)}
-        if report:
-            what["delivery-report-request"] = GLib.Variant("b", True)
 
         def created(answer, error):
             if error is not None:

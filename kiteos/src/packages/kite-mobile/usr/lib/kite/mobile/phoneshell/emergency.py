@@ -19,6 +19,15 @@ def is_emergency(number, more=()):
     return bool(number) and number in set(EVERYWHERE) | set(more)
 
 
+def in_country(operator):
+    """The emergency numbers of the country whose network this is ("52505" -> Singapore's)."""
+    try:
+        from kitecalls import emergency, numbers
+    except ImportError:
+        return []
+    return [number for number, _what in emergency.known(numbers.region_of(operator))]
+
+
 class Caller:
     """The modem's half: which numbers count, and the call itself."""
 
@@ -39,8 +48,18 @@ class Caller:
         for path, interfaces in objects.items():
             if MM + ".Modem.Voice" in interfaces:
                 self.path = path
-            self.numbers += list((interfaces.get(MM + ".Sim") or {}).get("EmergencyNumbers") or [])
+            self.numbers += in_country((interfaces.get(MM + ".Modem.Modem3gpp") or {}).get("OperatorCode"))
+            sim = (interfaces.get(MM + ".Modem") or {}).get("Sim", "/")
+            if sim != "/":                              # not in the list of objects: asked for itself
+                bus.call(MM, sim, "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", (MM + ".Sim", "EmergencyNumbers")),
+                         GLib.VariantType("(v)"), Gio.DBusCallFlags.NO_AUTO_START, 3000, None, self._read_sim)
         self.looked()
+
+    def _read_sim(self, bus, result):
+        try:
+            self.numbers += list(bus.call_finish(result).unpack()[0])
+        except GLib.Error:                              # an older ModemManager
+            pass
 
     def call(self, number, said):
         """said(text) tells how it goes."""

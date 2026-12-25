@@ -154,6 +154,13 @@ def everywhere(run, b, times):
     rig.wait(lambda: rig.get("Line")["calls"], "the network")
     rig.world("ring", number="+6281200004417")
     rig.wait(lambda: rig.talk(ringing=True), "ringing")
+    s.wait(lambda: run.state()["app_id"] == "kite-call-screen", 15, "the call's page does not come")
+    # while it rings the key silences it, and does nothing else
+    rig.wait(lambda: rig.get("Sounding"), "a sound")
+    time.sleep(.7)
+    b.press()
+    run.check("it rings: a press silences it", rig.wait(lambda: not rig.get("Sounding"), "quiet"))
+    run.check("and the screen stays lit, with the call on it", b.until(True, 1.5) is None and run.state()["app_id"] == "kite-call-screen")
     rig.calls("Answer", "(us)", rig.talk(ringing=True)["id"], "")
     rig.wait(lambda: rig.talk(state="active"), "the call")
     time.sleep(1)

@@ -346,7 +346,13 @@ def set_quiet(on):
 
 
 def _flag():
-    return os.path.join(conf.run_dir(), "bedtime-quiet")
+    """Until when bedtime keeps it quiet. On the disk, as the switch itself: the phone may restart at night."""
+    return os.path.join(conf.folder(), "bedtime-quiet")
+
+
+def _quiet_already():
+    """Somebody has switched Do not disturb on: that stays, in the morning, too."""
+    return bool(conf._read(os.path.join(conf.folder(), "notifications.json")).get("do-not-disturb")) and not os.path.exists(_flag())
 
 
 def bedtime(alarm, data, now, tz):
@@ -358,11 +364,11 @@ def bedtime(alarm, data, now, tz):
     nexts = [n for n in nexts if n is not None and (n - moment).total_seconds() < 16 * 3600]
     text = "Nothing wakes you tomorrow."
     if nexts:
-        text = "The alarm rings at %s, %s." % (min(nexts).strftime("%H:%M"), cd.until_text((min(nexts) - moment).total_seconds()))
-    if alarm.get("quiet") and nexts:
+        first = min(nexts)
+        text = "The alarm rings at %s, %s." % (cd.clock_text(first.hour, first.minute, clockring.twelve_hours()), cd.until_text((min(nexts) - moment).total_seconds()))
+    if alarm.get("quiet") and nexts and not _quiet_already():
         set_quiet(True)
-        with open(_flag(), "w", encoding="ascii"):
-            pass
+        tidy(lambda: conf.write_json(_flag(), {"until": int(min(nexts).timestamp()) + 60}))
         text += " Nothing disturbs until then."
         # also when that alarm is taken away meanwhile
         cd.schedule("kite-clock-morning", min(nexts).timestamp() + 60, "alarm", "morning", "KiteOS Clock: the night is over")
@@ -414,6 +420,12 @@ def restore():
         keep(data)                              # before the first can ring: it reads this file
     for start in starts:
         cd.schedule(*start)
+    if os.path.exists(_flag()) and not cd.systemctl(["is-active", "--quiet", "kite-clock-morning.timer"]):
+        until = conf._read(_flag()).get("until", 0)
+        if until > now:
+            cd.schedule("kite-clock-morning", until, "alarm", "morning", "KiteOS Clock: the night is over")
+        else:
+            quiet_until_now(None)
     for name in missed:
         clockring.notify_once("Missed alarm", name)
     return 0

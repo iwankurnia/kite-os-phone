@@ -5,10 +5,11 @@
 The pages are used by Phone and Messages as well."""
 import os
 import re
+import sqlite3
 import urllib.parse
 
 from . import contacts, ui, vcard
-from .ui import FAR, GAP, GLib, Gtk, MARGIN, PICTURE, SMALL, add_class, claim, km
+from .ui import FAR, GAP, Gio, GLib, Gtk, MARGIN, PICTURE, SMALL, add_class, claim, km
 
 ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
@@ -226,7 +227,13 @@ class GroupsPage(km.Page):
 
     def open(self, name):
         page = km.Page(name)
-        page.add(km.Card(*[person_row(self.of, p) for p in self.phone.people().in_group(name)]))
+
+        def fill(what="people"):
+            if what == "people":
+                page.clear()
+                page.add(km.Card(*[person_row(self.of, p) for p in self.phone.people().in_group(name)]))
+        fill()
+        self.phone.follow(fill, page)
         self.of.push(page)
 
 
@@ -343,7 +350,9 @@ def take_in(window, path):
             window.snack("Contacts brought over: " + words)
         else:
             ui.tell(window, "Nothing new", "This file holds no contacts that are not here already.")
-    ui.kiteui.run_async(work, done, lambda e: ui.tell(window, "That file cannot be read", "It should be a contacts file whose name ends in .vcf."))
+    ui.kiteui.run_async(work, done, lambda e: ui.tell(window, *(
+        ("Not saved", "There may be no room left on the phone.") if isinstance(e, sqlite3.Error) else
+        ("That file cannot be read", "It should be a contacts file whose name ends in .vcf."))))
 
 
 class DoublesPage(km.Page):
@@ -417,6 +426,8 @@ class PersonPage(km.Page):
 
     def __init__(self, window, uid=None, number=None):
         self.star = km.IconButton("non-starred-symbolic", "Favourite", self.favourite)
+        self.star.show_all()
+        self.star.set_no_show_all(True)                     # a number nobody has a name for is no favourite
         self.pencil = km.IconButton("document-edit-symbolic", "Edit", self.edit)
         self.dots = km.IconButton("view-more-symbolic", "More", self.more)
         super().__init__("", actions=[self.star, self.dots])
@@ -480,7 +491,7 @@ class PersonPage(km.Page):
                                           button=("chat-message-new-symbolic", "Text to %s" % self.phone.pretty(number), lambda n=number:
                                                   ui.write_to(self.of, n)), menu=lambda n=number: self.number_menu(n)))
             for label, mail in person.emails:
-                card.add_row(ui.PersonRow(None, mail, "Email, %s" % label.lower(), on_activate=lambda m=mail: ui.start(["xdg-open", "mailto:" + m])))
+                card.add_row(ui.PersonRow(None, mail, "Email, %s" % label.lower(), on_activate=lambda m=mail: self.write_mail(m)))
             if card.get_children():
                 self.add(card)
             card = km.Card()
@@ -492,6 +503,12 @@ class PersonPage(km.Page):
                 self.add(card)
         self.log([n for _l, n in phones])
         self.column.show_all()
+
+    def write_mail(self, address):
+        if Gio.AppInfo.get_default_for_type("x-scheme-handler/mailto", False) is not None:
+            ui.start(["xdg-open", "mailto:" + address])
+        else:
+            ui.copy(self.of, address, "No app for mail here. The address is copied")
 
     def number_menu(self, number):
         km.ActionSheet(self.of, self.phone.pretty(number), [
@@ -651,8 +668,13 @@ class EditPage(km.Page):
             def work():
                 with open(path, "rb") as f:
                     return contacts.small_photo(f.read(64 << 20))
-            ui.kiteui.run_async(work, lambda data: self.set_photo(data) if data else ui.tell(
-                self.of, "That is no photo", "Choose a picture in one of the usual kinds, such as JPEG or PNG."))
+
+            def taken(data):
+                if data:
+                    self.set_photo(data)
+                else:
+                    ui.tell(self.of, "That is no photo", "Choose a picture in one of the usual kinds, such as JPEG or PNG.")
+            ui.kiteui.run_async(work, taken, lambda _e: taken(b""))
 
     def set_photo(self, data):
         self.photo = data

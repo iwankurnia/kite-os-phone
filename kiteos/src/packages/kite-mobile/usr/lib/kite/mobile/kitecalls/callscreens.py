@@ -311,7 +311,8 @@ class CallView(Gtk.Box):
         soft.set_halign(Gtk.Align.CENTER)
         if call["number"]:
             for icon, name, lower in (("chat-message-new-symbolic", "Message", "answers"), ("alarm-symbolic", "Remind me", "remind")):
-                soft.pack_start(self.pill(icon, name, lambda w=lower: self.turn(w)), True, True, 0)
+                if lower != "answers" or self.phone.Settings.get("replies"):
+                    soft.pack_start(self.pill(icon, name, lambda w=lower: self.turn(w)), True, True, 0)
             box.pack_start(soft, False, False, 0)
         answer = self.phone.do
         if other is None:
@@ -470,7 +471,7 @@ class CallView(Gtk.Box):
         def say(text):
             self.lower = "main"
             self.phone.do("Decline", "(us)", call["id"], text)
-        return self.choices([(None, r, lambda r=r: say(r), False) for r in (self.phone.Settings.get("replies") or [])[:5]],
+        return self.choices([(None, r, lambda r=r: say(r), False) for r in self.phone.Settings.get("replies") or []],
                             "Decline and send a text")
 
     def lower_remind(self, call, _other):

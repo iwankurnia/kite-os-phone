@@ -29,6 +29,26 @@ BY_COUNTRY = {
     "AE": (("999", "Police"), ("998", "Ambulance"), ("997", "Fire"), ("112", "Emergency")),
     "BR": (("190", "Police"), ("192", "Ambulance"), ("193", "Fire"), ("112", "Emergency")),
     "ZA": (("112", "Emergency"), ("10111", "Police"), ("10177", "Ambulance")),
+    # a country that has only 112 needs no line (ALWAYS)
+    "BN": (("993", "Police"), ("991", "Ambulance"), ("995", "Fire")), "KH": (("117", "Police"), ("119", "Ambulance"), ("118", "Fire")),
+    "MM": (("199", "Police"), ("192", "Ambulance"), ("191", "Fire")), "LA": (("1191", "Police"), ("1195", "Ambulance"), ("1190", "Fire")),
+    "PG": (("112", "Police"), ("111", "Ambulance"), ("110", "Fire")),
+    "PK": (("15", "Police"), ("1122", "Ambulance, rescue"), ("115", "Ambulance"), ("16", "Fire")), "BD": (("999", "Emergency"),),
+    "LK": (("119", "Police"), ("1990", "Ambulance"), ("110", "Fire")), "NP": (("100", "Police"), ("102", "Ambulance"), ("101", "Fire")),
+    "MO": (("999", "Emergency"),), "QA": (("999", "Emergency"),), "BH": (("999", "Emergency"),), "OM": (("9999", "Emergency"),),
+    "JO": (("911", "Emergency"),), "EG": (("122", "Police"), ("123", "Ambulance"), ("180", "Fire")),
+    "IL": (("100", "Police"), ("101", "Ambulance"), ("102", "Fire")), "IR": (("110", "Police"), ("115", "Ambulance"), ("125", "Fire")),
+    "DE": (("112", "Ambulance, fire"), ("110", "Police")), "FR": (("112", "Emergency"), ("17", "Police"), ("15", "Ambulance"), ("18", "Fire")),
+    "BE": (("112", "Emergency"), ("101", "Police")), "LU": (("112", "Emergency"), ("113", "Police")),
+    "CH": (("112", "Emergency"), ("117", "Police"), ("144", "Ambulance"), ("118", "Fire")),
+    "AT": (("112", "Emergency"), ("133", "Police"), ("144", "Ambulance"), ("122", "Fire")),
+    "NO": (("112", "Police"), ("113", "Ambulance"), ("110", "Fire")),
+    "CZ": (("112", "Emergency"), ("158", "Police"), ("155", "Ambulance"), ("150", "Fire")),
+    "SK": (("112", "Emergency"), ("158", "Police"), ("155", "Ambulance"), ("150", "Fire")),
+    "GR": (("112", "Emergency"), ("100", "Police"), ("166", "Ambulance"), ("199", "Fire")),
+    "UA": (("112", "Emergency"), ("102", "Police"), ("103", "Ambulance"), ("101", "Fire")),
+    "RU": (("112", "Emergency"), ("102", "Police"), ("103", "Ambulance"), ("101", "Fire")),
+    "MX": (("911", "Emergency"),), "AR": (("911", "Emergency"), ("107", "Ambulance"), ("100", "Fire")), "KE": (("999", "Emergency"),),
 }
 
 

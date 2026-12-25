@@ -12,6 +12,7 @@ with a shout: a test that reaches for one is a broken test.
     standin.py system|session       serve on that bus until it closes
 org.kiteos.StandIn (/org/kiteos/StandIn): Do(s what, a{sv}) and Seen() -> s (JSON)"""
 import json
+import os
 import sys
 import time
 
@@ -143,6 +144,9 @@ class World:
 
     def note(self, what, **more):
         self.log.append(dict(more, what=what))
+        if os.environ.get("KITE_STANDIN_LOG"):              # for tests/mobile/does.py
+            with open(os.environ["KITE_STANDIN_LOG"], "a", encoding="utf-8") as f:
+                f.write("%s %s\n" % (what, " ".join(str(v) for v in more.values())))
 
     def asked(self, _bus, _sender, path, interface, name):
         return self.things[path].value(interface, name)
@@ -426,6 +430,7 @@ class System(World):
         return GLib.Variant("(s)", ("1. Balance\n2. Packages" if more else "Your balance is Rp 25.000, until 31 Jan 2027.",))
 
     def Ussd_Respond(self, _path, answer, invocation):
+        self.note("answer", answer=answer)
         self.modem.set(MM + ".Modem.Modem3gpp.Ussd", State=1)
         return GLib.Variant("(s)", ("You chose %s." % answer,))
 
@@ -433,6 +438,7 @@ class System(World):
         self.modem.set(MM + ".Modem.Modem3gpp.Ussd", State=1)
 
     def Sim_SendPin(self, _path, pin, invocation):
+        self.note("pin", pin=pin)
         left = self.modem.properties[MM + ".Modem"]["UnlockRetries"]
         if pin != self.rules["pin"]:
             left = dict(left)
@@ -444,6 +450,7 @@ class System(World):
         self.do_modem()
 
     def Sim_SendPuk(self, _path, puk, pin, invocation):
+        self.note("puk", puk=puk, pin=pin)
         if puk != self.rules["puk"]:
             raise Trouble(MM + ".Error.MobileEquipment.IncorrectPassword")
         self.rules["pin"] = pin
@@ -463,7 +470,6 @@ class System(World):
 
     def Manager_Inhibit(self, _path, what, who, why, mode, invocation):
         self.note("inhibit", kind=what, mode=mode)
-        import os
         read, write = os.pipe()
         os.close(write)
         fds = Gio.UnixFDList.new_from_array([read])

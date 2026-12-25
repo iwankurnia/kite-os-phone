@@ -1,7 +1,9 @@
 #!/usr/bin/python3
 """Does a control do what it says? does.py OUT: taps through Settings, App Centre, the Firewall and Task Manager
 as a finger would and reads what the made-up services of data/phone.py were asked for, and what would have
-run as root (HOME/fake/asked.log).
+run as root (HOME/fake/asked.log). Phone, Messages, Contacts and Clock: does_calls.py, with what is kept afterwards.
+
+    does.py OUT [WORDS ...]         only the cases whose names have one of WORDS in them
 
 Many of these go through a form, a page of its own over the one that asks: what the asking page needs
 for the answer must still be there when it comes."""
@@ -16,6 +18,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from inside import SILK, Session, make_look, read_screens, step  # noqa: E402
+from does_calls import CALLS, ENV, kept  # noqa: E402
 from soak import prepared  # noqa: E402
 
 CASES = (                       # (name, screen whose data and program it has, steps, what must have been asked, in this order)
@@ -90,7 +93,7 @@ def case(what):
     session = Session()
     try:
         source = SCREENS[screen]
-        env = prepared(session, source)
+        env = dict(prepared(session, source), **ENV.get(name, {}))
         log = os.path.join(session.home, "fake", "asked.log")
         fake = os.path.join(session.home, "fake")
         for key, value in (("PATH", fake + "/bin:/usr/sbin:/usr/bin:/sbin:/bin"), ("KITE_FIREWALL_RUN", fake + "/firewall"),
@@ -123,6 +126,7 @@ def case(what):
                     asked += f.read()
             except OSError:
                 pass
+            asked += kept(session.home)
             if re.search(".*".join(wanted), asked, re.S):
                 return name, "", ""
             if time.monotonic() > end:
@@ -145,9 +149,10 @@ SCREENS = {}
 def main():
     make_look(("light", SILK))
     SCREENS.update({s["name"]: s for s in read_screens([])})
-    bad = 0
+    bad, words = 0, sys.argv[2:]
+    cases = [c for c in CASES + CALLS if not words or any(w.lower() in c[0].lower() for w in words)]
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        for name, fault, more in pool.map(case, CASES):
+        for name, fault, more in pool.map(case, cases):
             print("%s %s%s" % ("FAIL" if fault else "ok  ", name, ": " + fault if fault else ""))
             if fault:
                 bad += 1

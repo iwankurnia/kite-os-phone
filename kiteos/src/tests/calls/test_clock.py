@@ -222,6 +222,29 @@ def test_bedtime(desk):
     assert json.load(open(quiet))["do-not-disturb"] is False
 
 
+def test_the_phone_restarts_in_a_quiet_night(desk):
+    """systemd has forgotten the morning by then, and Do not disturb stands on the disk: it must not stay on for ever."""
+    alarm(desk, "e1", kind="bedtime", quiet=True, days=[0, 1, 2, 3, 4, 5, 6], name="Bedtime")
+    alarm(desk, "a1", ago=-8 * 3600, days=[0, 1, 2, 3, 4, 5, 6])
+    folder = desk.env["XDG_CONFIG_HOME"] + "/kite/"
+
+    def quiet():
+        return json.load(open(folder + "notifications.json"))["do-not-disturb"]
+
+    def restart():
+        assert desk.start([sys.executable, CLOCK, "--restore"]).wait(15) == 0
+        return [a for a in desk.asked() if a.startswith("systemd-run") and "--ring alarm morning" in a]
+    assert ring(desk, "alarm", "e1").wait(10) == 0 and quiet()
+    assert len(restart()) == 2 and quiet(), "the morning is set again"
+    json.dump({"until": int(time.time()) - 60}, open(folder + "bedtime-quiet", "w"))
+    restart()
+    assert not quiet() and not os.path.exists(folder + "bedtime-quiet"), "it was off all morning"
+    # who has Do not disturb on anyway keeps it
+    json.dump({"do-not-disturb": True}, open(folder + "notifications.json", "w"))
+    assert ring(desk, "alarm", "e1").wait(10) == 0
+    assert ring(desk, "alarm", "morning").wait(10) == 0 and quiet()
+
+
 def units(desk, code):
     return subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, %r)\nfrom kiteapps import clockdata as cd\n%s" % (APPS, code)],
                           env=desk.env, check=True, stdout=subprocess.PIPE, text=True).stdout

@@ -183,6 +183,39 @@ def test_blocked(rig):
     assert not rig.seen("buzz", "session")
 
 
+@pytest.mark.parametrize("late", [0, 150])
+def test_hidden_numbers_are_refused_and_no_other(rig, late):
+    """kite-modemd says RING first and the number a moment later: until then nobody is hidden."""
+    rig.calls("Set", "(sv)", "block_hidden", GLib.Variant("b", True))
+    ringing(rig, late=late)
+    rig.wait(lambda: rig.get("Sounding"), "it rings")
+    assert not rig.seen("hang up")
+    rig.world("hang_up")
+    rig.wait(lambda: not rig.get("Calls"), "the end")
+    rig.world("ring", number="")
+    rig.wait(lambda: rig.seen("hang up"), "refused")
+    rig.wait(lambda: [c["result"] for c in book(rig).calls()][:1] == ["blocked"], "in the log")
+    assert not rig.get("Sounding")
+
+
+def test_an_answer_that_cannot_be_kept_is_not_lost_in_silence(rig):
+    import sqlite3
+    rig.world("text", text="Lunch?")
+    note = rig.wait(lambda: rig.notes(), "the notification")[0]
+    db = sqlite3.connect(os.path.join(rig.env["XDG_DATA_HOME"], "kite", "calls", "phone.db"), isolation_level=None)
+    db.execute("BEGIN IMMEDIATE")                               # as good as no room: it cannot be written
+    rig.desk("reply", id=note["id"], text="Yes, 12:30")
+    rig.wait(lambda: [n for n in rig.notes() if n["title"] == "The text was not sent" and "Yes, 12:30" in n["body"]], "it says so")
+    db.execute("ROLLBACK")
+    assert not rig.seen("send")
+
+
+def test_a_code_without_a_network_says_what_stands_in_the_way(rig):
+    rig.world("wwan", on=False)
+    rig.wait(lambda: rig.get("Line")["why"] == "flight", "aeroplane mode")
+    assert "Aeroplane mode is on" in refused(rig, "Code", "(s)", "*123#") and not rig.seen("code")
+
+
 def test_silence_keys_and_turning_over(rig):
     ringing(rig)
     assert rig.calls("Key", "(s)", "volume-down") == (True,)
@@ -490,6 +523,18 @@ def test_a_sensor_that_died_saying_near(rig, screen):
     assert t and not screen.dark
 
 
+def test_the_power_key_silences(rig, screen):
+    """The compositor tells us of the press, and the shell asks (it must neither lock nor darken the phone)."""
+    ringing(rig)
+    rig.wait(lambda: rig.get("Sounding"), "it rings")
+    screen.power_key()
+    rig.wait(lambda: not rig.get("Sounding"), "quiet")
+    assert rig.calls("Key", "(s)", "power") == (True,) and rig.talk(ringing=True)
+    time.sleep(1.1)
+    assert rig.calls("Key", "(s)", "power") == (False,), "the next press is the shell's again"
+    assert not screen.dark
+
+
 def test_the_sensor_service_goes(rig, screen):
     talking(rig)
     rig.world("near", near=True)
@@ -769,6 +814,27 @@ def test_contacts_that_cannot_be_read(rig):
     rig.wait(lambda: rig.get("Sounding"), "it rings, nameless")
 
 
+def test_a_file_of_contacts_that_is_none(rig):
+    """It is put aside, or whoever is added would be gone again with the next start."""
+    folder = os.path.join(rig.env["XDG_DATA_HOME"], "kite", "calls")
+    rig.service.terminate()
+    rig.service.wait()
+    rig.wait(lambda: not rig.owned("session", "org.kiteos.Calls1"), "gone")
+    for end in ("-wal", "-shm"):
+        if os.path.exists(folder + "/contacts.db" + end):
+            os.unlink(folder + "/contacts.db" + end)
+    with open(folder + "/contacts.db", "wb") as f:
+        f.write(b"\xa5" * 8192)
+    rig.start_service()
+    rig.wait(lambda: [n for n in rig.notes() if n["title"] == "Your contacts could not be read"], "it says so")
+    assert any(n.startswith("contacts.db.broken") for n in os.listdir(folder))
+    from kitecalls import contacts, vcard
+    people = contacts.Contacts(folder + "/contacts.db")
+    people.save(vcard.Person("Rina", [["Mobile", "0812-0000-4417"]]))
+    people.close()
+    assert contacts.Contacts(folder + "/contacts.db").count() == 1
+
+
 def test_the_screen_dies(rig):
     """Whoever showed the call is gone: somebody else must."""
     marker = rig.tmp / "started"
@@ -811,6 +877,53 @@ def test_a_screen_for_the_call(rig):
     rig.wait(lambda: rig.talk(state="active"), "answered from the notification")
     rig.calls("Host", "(s)", "lock")
     assert not [n for n in rig.notes() if n["category"] == "call.incoming"]
+
+
+class Host:
+    """A program that shows calls, on a connection of its own."""
+
+    def __init__(self, rig, kind="app"):
+        from gi.repository import Gio
+        self.bus = Gio.DBusConnection.new_for_address_sync(rig.addresses["session"], Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT |
+                                                           Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+        self.call("Host", GLib.Variant("(s)", (kind,)))
+
+    def call(self, method, args=None):
+        self.bus.call_sync("org.kiteos.Calls1", "/org/kiteos/Calls1", "org.kiteos.Calls1", method, args, None, 0, 5000, None)
+
+    def away(self, yes):
+        self.call("Away", GLib.Variant("(b)", (yes,)))
+
+
+def test_the_way_back_to_what_rings(rig):
+    def cards(kind):
+        return [n for n in rig.notes() if n["category"] == kind]
+    app = Host(rig)
+    ringing(rig)
+    rig.spin(0.3)
+    assert not cards("call.incoming"), "its page is in front"
+    app.away(True)
+    rig.wait(lambda: cards("call.incoming"), "a card, for somebody went Home")
+    rig.world("hang_up")
+    rig.wait(lambda: not rig.get("Calls") and not cards("call.incoming"), "the end")
+    ringing(rig)                                                # the page comes to the front anew
+    rig.spin(0.3)
+    assert not cards("call.incoming"), "a card over the page that shows the same"
+    rig.world("hang_up")
+    rig.wait(lambda: not rig.get("Calls"), "the end")
+    # an alarm somebody has left; the phone is locked, where the lock shows it, and opened again
+    number, = rig.calls("AlarmBegin", "(a{sv})", {"title": GLib.Variant("s", "Work"), "snooze": GLib.Variant("i", 10)})
+    app.away(True)
+    rig.wait(lambda: cards("x-kite.clock"), "a card for the alarm")
+    lock = Host(rig, "lock")
+    rig.wait(lambda: not cards("x-kite.clock"), "the lock shows it")
+    app.away(True)                                              # the lock lies over it: no news
+    rig.spin(0.2)
+    assert not cards("x-kite.clock")
+    lock.call("Unhost")
+    rig.wait(lambda: cards("x-kite.clock"), "a card again")
+    rig.calls("AlarmEnd", "(u)", number)
+    rig.wait(lambda: not cards("x-kite.clock"), "gone with the alarm")
 
 
 # ------------------------------------------------------------------ texts --
@@ -1044,6 +1157,15 @@ def test_pin_and_puk(rig):
     rig.calls("Unblock", "(ss)", "12345678", "4321")
     rig.wait(lambda: rig.get("Line")["calls"], "open")
     assert "9999" not in rig.log_text() and "4321" not in rig.log_text()
+
+
+def test_a_locked_card_says_so(rig):
+    """After each start of the phone; until then nobody can call, and nothing else would tell."""
+    rig.world("modem", state=2, lock=2, voice=False)
+    note = rig.wait(lambda: [n for n in rig.notes() if n["title"] == "The SIM card is locked"], "it says so")[0]
+    assert "unlock" in note["actions"] and not note["private"]
+    rig.calls("Unlock", "(s)", "1234")
+    rig.wait(lambda: not rig.notes(), "open: the card has gone")
 
 
 def test_reminder(rig):

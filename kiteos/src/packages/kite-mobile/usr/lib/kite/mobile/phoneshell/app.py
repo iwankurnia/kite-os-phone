@@ -198,7 +198,11 @@ class Shell(Gtk.Application):
             lowbattery.use()
         laptop.start_module(self, name)
         if name == "power" and self.parts.get("power") is not None:
-            self.parts["power"].show_menu = self.power_menu
+            button = self.parts["power"]
+            button.show_menu = self.power_menu
+            act = button.act
+            # a press while it rings silences it, and neither locks nor darkens the phone
+            button.act = lambda choice, how: act(choice, how) if how != "pressed" else self.phones_key("power", lambda: act(choice, how))
 
     @staticmethod
     def frugal_backup():
@@ -267,15 +271,21 @@ class Shell(Gtk.Application):
 
     def volume_key(self, name, by):
         """While it rings or somebody talks the key is Phone's (silence, snooze,
-        the call's volume); it says whether it used it."""
+        the call's volume)."""
+        def ours():
+            if not by or not self.shutter(lambda: self.volume.key(by)):
+                self.volume.key(by)
+        self.phones_key(name, ours)
+
+    def phones_key(self, name, otherwise):
+        """The calls service hears of a key first and says whether it used it; OTHERWISE() if not."""
         def answered(bus, result):
             try:
                 if bus.call_finish(result).unpack()[0]:
                     return
             except GLib.Error:
                 pass                                    # no such service
-            if not by or not self.shutter(lambda: self.volume.key(by)):
-                self.volume.key(by)
+            otherwise()
         self.get_dbus_connection().call(
             "org.kiteos.Calls1", "/org/kiteos/Calls1", "org.kiteos.Calls1", "Key", GLib.Variant("(s)", (name,)),
             GLib.VariantType("(b)"), Gio.DBusCallFlags.NO_AUTO_START, 400, None, answered)

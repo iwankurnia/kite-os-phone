@@ -244,7 +244,8 @@ class Phone:
         self.people = contacts.Contacts(region=region, patience=PATIENCE)
         self.talks = []
         self.hosts, self.viewing = {}, {}           # bus names -> what they show
-        self.host_tries, self.host_timer, self.falls, self.away = 0, 0, 0, False
+        self.host_tries, self.host_timer, self.falls = 0, 0, 0
+        self.away = set()                           # those of the hosts that are not in front
         self.alarms, self.alarm_count = [], 0
         self.flight = False
         self.can_hold = True
@@ -254,7 +255,7 @@ class Phone:
         self.near, self.near_ignored, self.dark = False, False, False
         self.key_watch = None
         self.power_used = 0.0
-        self.code_done = None
+        self.card = ""                              # "pin" or "puk": somebody has been told
         self.reminder_timer, self.wake = 0, None
         self.follow_names = {}
         self.looked_at = False
@@ -281,6 +282,10 @@ class Phone:
             self.monitors.append(watch)
         if self.store.broken:
             self.put_aside()
+        if self.people.broken:
+            log("the file of contacts could not be read: put aside, a new one begun")
+            self.notes.show("people", "Your contacts could not be read", "Their file is damaged. It was put aside, and new ones are kept again. If you have "
+                            "saved a copy, bring it over in Contacts, Manage.", "dialog-warning-symbolic", desktop="kite-contacts")
         if self.store.temporary:
             log("the file of calls and texts cannot be opened (no room?): in memory until it can")
             self.wait_for_room()
@@ -412,6 +417,7 @@ class Phone:
         self.tell("Line")
         if signal_only:
             return
+        self.sim_note()
         if self.modem.path is None:
             self.can_hold = True                    # the next network may do what this one did not
         if not self.flight:
@@ -426,6 +432,19 @@ class Phone:
             (t, go), self.urgent = self.urgent, None
             if not t.hung_up:
                 go()
+
+    def sim_note(self):
+        """After each start of the phone a card with a PIN is locked, and nobody can call: not to be found out by chance."""
+        why, words = mm.problem(self.modem, self.flight)
+        why = why if why in ("pin", "puk") and not self.shut else ""
+        if why != self.card:
+            self.card = why
+            if why:
+                self.notes.show("sim", "The SIM card is locked" if why == "pin" else "The SIM card is blocked",
+                                "Nobody can call or text you until its PIN is entered." if why == "pin" else words,
+                                "auth-sim-locked-symbolic", (("unlock", "Enter PIN" if why == "pin" else "Enter PUK"),), private=False)
+            else:
+                self.notes.drop("sim")
 
     def files_changed(self, *_):
         if not self.settings_timer:
@@ -542,13 +561,14 @@ class Phone:
                         t.since = max(1, mono_ms() - max(0, store.now_ms() - t.answered))
                 self.talks.append(t)
                 self.name_it(t)
+                # the number follows the first ring: who it is, or that it stays hidden, decides whether it rings at all
+                t.nameless = call.incoming and not call.number and call.state in ("ringing", "waiting")
                 self.check_block(t)
-                if call.incoming and not call.number and call.state == "ringing":
-                    # the number follows the first ring: who it is decides whether it rings at all
-                    t.nameless = True
-
+                if t.nameless:
                     def known(t=t):
                         t.nameless = False
+                        if t.state != "ended":
+                            self.check_block(t)
                         self.refresh()
                         return False
                     GLib.timeout_add(NUMBER_WAIT, known)
@@ -574,7 +594,8 @@ class Phone:
         """A blocked caller hears that the call is refused; the phone stays still."""
         if not t.incoming or t.answered or t.blocked:
             return
-        if self.ask(False, self.store.is_blocked, t.number) or not t.number and self.settings["block_hidden"] and t.state != "unknown":
+        if self.ask(False, self.store.is_blocked, t.number) or not t.number and not t.nameless and self.settings["block_hidden"] and \
+                t.state != "unknown":
             t.blocked = True
             if not self.others(t):                  # with another call going on, hanging up could end that one
                 GLib.idle_add(lambda: t.path and self.modem.call(t.path, mm.CALL, "Hangup") and False)
@@ -665,7 +686,9 @@ class Phone:
                 GLib.source_remove(self.host_timer)
                 self.host_timer = 0
             self.screen.off_again()
-        if self.away or not live or ringing is None:
+        if not self.talks and not self.alarm:
+            self.away.clear()                       # the page of the next one comes to the front anew
+        if self.left() or not live or ringing is None:
             self.ring_note()
         self.call_note(talking)
         self.tell("Calls", "Audio", "Sounding")
@@ -726,7 +749,7 @@ class Phone:
         light must not depend on the shell being well."""
         if watch and self.key_watch is None:
             self.key_watch = screen.Watch("kite-power-key/watch", lambda event: event.get("event") == "kite-power-key/press" and
-                                          (self.near or self.dark) and self.do_Key(None, None, "power"))
+                                          (self.near or self.dark or self.ringer.sounding) and self.do_Key(None, None, "power"))
         elif not watch and self.key_watch is not None:
             self.key_watch.close()
             self.key_watch = None
@@ -758,6 +781,7 @@ class Phone:
         elif self.ringer.sounding and key in ("volume-up", "volume-down", "volume-mute", "power"):
             self.do_Silence()
             used = True
+            self.power_used = time.monotonic() if key == "power" else 0.0
         elif self.alarm and key.startswith("volume"):
             if self.alarm.get("snooze"):
                 self.do_AlarmAnswer(None, None, self.alarm["id"], "snooze")
@@ -1011,7 +1035,7 @@ class Phone:
         mine = [r for r in self.ask((), self.store.missed) if r["key"] == row["key"]]
         person = self.who(row["number"])
         name = person["name"] if person else numbers.pretty(row["number"], self.store.region) or "Hidden number"
-        when = time.strftime("%H:%M", time.localtime(row["start"] / 1000))
+        when = conf.clock(row["start"] / 1000)
         self.notes.show("missed:" + row["key"], name, "Missed call, %s" % when if len(mine) < 2 else "%d missed calls, the last at %s"
                         % (len(mine), when), "call-missed-symbolic", (("call", "Call back"), ("message", "Message")) if row["number"] else (),
                         category="call.unanswered")
@@ -1062,7 +1086,7 @@ class Phone:
     # ------------------------------------------------- whoever shows calls --
     def do_Host(self, sender, _call, kind):
         self.hosts[sender] = kind
-        self.away = False
+        self.away.discard(sender)
         self.follow(sender, self.host_gone)
         self.ring_note()
         if self.host_timer:
@@ -1073,7 +1097,11 @@ class Phone:
         self.host_gone(sender)
 
     def host_gone(self, sender):
-        if self.hosts.pop(sender, None) is not None and (self.alarm or any(t.state != "ended" for t in self.talks)):
+        was = self.hosts.pop(sender, None)
+        self.away.discard(sender)
+        if self.left():                                 # the lock is open, and behind it nobody shows what still rings
+            self.ring_note()
+        if was is not None and (self.alarm or any(t.state != "ended" for t in self.talks)):
             self.falls += 1
             if self.falls < 6:
                 self.host_tries = min(self.host_tries, 1)
@@ -1086,12 +1114,16 @@ class Phone:
         """Whoever shows what rings is not in front any more (somebody went Home, or to another app), or is again. It goes on
         ringing, so a card has to say so and lead back."""
         if sender in self.hosts:
-            self.away = away
+            (self.away.add if away else self.away.discard)(sender)
             self.ring_note()
+
+    def left(self):
+        """There are programs that show what rings, and somebody has left them all."""
+        return bool(self.hosts) and self.away >= self.hosts.keys()
 
     def ring_note(self):
         """The card for what rings and nobody sees: no program shows it, or it was left."""
-        there = self.hosts and not self.away
+        there = self.hosts and not self.left()
         ringing = next((t for t in self.talks if t.ringing()), None)
         if ringing is None or there:
             self.notes.drop("ringing")
@@ -1190,8 +1222,20 @@ class Phone:
                 self.text_acted(int(key), action, words)
             elif tag == "full":
                 self.launch(["kite-settings", "storage"])
+            elif tag == "sim":
+                self.launch(["kite-calls", "--sim"])
+            elif tag == "people":
+                self.launch(["kite-contacts", "--tab", "manage"])
+            elif tag in ("broken", "refused"):
+                self.launch(["kite-calls"])
         except Refused as e:
             self.notes.show("refused", "That did not work", e.words, "dialog-warning-symbolic")
+        except sqlite3.Error as e:
+            log("a notification: %s" % type(e).__name__)
+            self.look_at_file(e)
+            wrote = action == "reply" and (words or "").strip()     # the field it was written in has gone
+            self.notes.show("refused", "The text was not sent" if wrote else "That did not work", "There may be no room left on the phone." +
+                            (" You wrote: " + wrote if wrote else ""), "dialog-warning-symbolic")
 
     def launch(self, command):
         """An app, outside of this service, so that it lives on and pauses as others do."""
@@ -1351,9 +1395,11 @@ class Phone:
             try:
                 env = dict(os.environ, WAYLAND_DISPLAY=screen.display() or "")
                 subprocess.run(["wl-copy"], input=action[5:].encode(), env=env, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, timeout=3)
-            except (OSError, subprocess.SubprocessError):
-                pass
+                               stderr=subprocess.DEVNULL, timeout=3, check=True)
+            except (OSError, subprocess.SubprocessError) as e:
+                log("copy: %s" % type(e).__name__)
+                self.launch(["kite-messages", "--thread", str(thread)])     # there it can be read, and copied
+                return
             self.do_ReadThread(None, None, thread)
         elif action == "retry":
             for text in self.store.texts(thread, 5):
@@ -1386,6 +1432,7 @@ class Phone:
             if thread and not any(not t["read"] for t in self.store.texts(thread, 5)):
                 self.notes.drop("text:%d" % thread)
             self.emit("TextsChanged", GLib.Variant("(x)", (thread,)))
+            self.send_next()                                # one that waited may be back
         else:
             self.emit("LogChanged")
         self.tell("Unseen")
@@ -1484,7 +1531,7 @@ class Phone:
             self.emit("TextsChanged", GLib.Variant("(x)", (thread,)))
             self.send_next()
             self.settle_holds()
-        self.modem.send_text(row["number"], row["text"], self.settings["delivery_reports"], done)
+        self.modem.send_text(row["number"], row["text"], done)
 
     def not_sent(self, text, thread, reason):
         self.store.set_state(text, "failed", reason)
@@ -1498,8 +1545,9 @@ class Phone:
 
     # -------------------------------------------- codes for the network, SIM --
     def do_Code(self, _sender, invocation, code):
-        if mm.USSD not in self.modem.props:
-            raise Refused("Line", mm.problem(self.modem, self.flight)[1] or "This network takes no codes.")
+        why, words = mm.problem(self.modem, self.flight)
+        if mm.USSD not in self.modem.props or why not in ("", "texts-only", "no-voice"):
+            raise Refused("Line", words or "This network takes no codes.")
         going_on = self.modem.get(mm.USSD, "State", 1) == 3
 
         def answered(answer, error):
@@ -1597,7 +1645,9 @@ class Phone:
 
     def alarm_changed(self):
         self.settle_holds()
-        if self.away or not self.alarm:
+        if not self.talks and not self.alarm:
+            self.away.clear()
+        if self.left() or not self.alarm:
             self.ring_note()
         self.tell("Alarm", "Sounding")
 

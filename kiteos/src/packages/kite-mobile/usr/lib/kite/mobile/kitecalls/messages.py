@@ -1,6 +1,7 @@
 """Messages: the conversations, one of them, a new one, search.
 
     kite-messages [--thread ID | --to NUMBER [--text WORDS] | --new] [sms:NUMBER?body=WORDS]"""
+import re
 import urllib.parse
 
 from . import texts, ui
@@ -18,12 +19,21 @@ class MessagesApp(ui.Window):
         self.push(ThreadsPage(self))
         self.set_fab("chat-message-new-symbolic", "New message", lambda: self.new())
         self.connect("notify::is-active", lambda *_: self.look())
-        self.connect("destroy", lambda *_: self.phone.do("Viewing", "(x)", 0))
+        self.connect("destroy", lambda *_: (self.keep_draft(), self.phone.do("Viewing", "(x)", 0)))
+        self.phone.on_there.append(lambda: self.look())     # the service started anew does not know
         self.seen, self.carry = 0, ""
+
+    def keep_draft(self):
+        """The app is left: it may be ended before anybody comes back, and what was begun is kept."""
+        page = self.stack.top_page()
+        if isinstance(page, ThreadPage):
+            page.save_draft()
 
     def look(self):
         """Tell the service which conversation is before somebody's eyes."""
         page = self.stack.top_page()
+        if not self.is_active():
+            self.keep_draft()
         thread = page.thread if self.is_active() and isinstance(page, ThreadPage) and page.thread else 0
         if thread != self.seen or thread:
             self.seen = thread
@@ -33,9 +43,10 @@ class MessagesApp(ui.Window):
         thread, number, words = ui.option(arguments, "--thread"), ui.option(arguments, "--to"), ui.option(arguments, "--text")
         for word in arguments:
             if word.lower().startswith(("sms:", "smsto:")):
-                target, _q, query = word.split(":", 1)[1].partition("?")
-                number = urllib.parse.unquote(target).strip("/").split(",")[0]
-                words = urllib.parse.parse_qs(query).get("body", [None])[0]
+                # "sms:0812?body=Hi", a page made for an iPhone: "sms:0812&body=Hi"; a QR code: "SMSTO:0812:Hi"
+                target, mark, rest = re.fullmatch(r"([^?&:]*)([?&:]?)(.*)", word.split(":", 1)[1], re.S).groups()
+                number = re.split("[,;]", urllib.parse.unquote(target).strip("/"))[0]
+                words = urllib.parse.unquote(rest) if mark == ":" else urllib.parse.parse_qs(rest).get("body", [None])[0]
         if thread and thread.isdigit():
             self.open(int(thread))
         elif number:
@@ -140,8 +151,8 @@ class ThreadsPage(km.Page):
             self.set_state("failed", "Texts cannot be read", "The phone's storage may be full. Free some space, then try again.",
                            button=("Try again", lambda: (store.recover(), self.build())))
             return
-        rows = store.threads(self.limit)
-        self.more_there = len(rows) == self.limit
+        rows = store.threads(1 << 30 if self.blocked else self.limit)       # the blocked ones may be the oldest
+        self.more_there = len(rows) == self.limit and not self.blocked
         rows = [r for r in rows if store.is_blocked(r["number"]) == self.blocked]
         if not rows:
             self.set_state("empty", "Nothing from blocked numbers" if self.blocked else "No texts yet",
@@ -195,7 +206,7 @@ class ThreadsPage(km.Page):
                 actions.append(("contact-new-symbolic", "Add to contacts", lambda: add_number(self.of, number)))
         if row["unread"]:
             actions.append(("mail-mark-read-symbolic", "Mark as read", lambda: self.read(row["id"])))
-        else:
+        elif store.has_come(row["id"]):
             actions.append(("mail-mark-unread-symbolic", "Mark as unread", lambda: (store.mark_unread(row["id"]), phone.texts_changed(row["id"]))))
         actions += [("action-unavailable-symbolic", "Unblock" if blocked else "Block", lambda: block(self.of, number, not blocked)), None,
                     ("edit-delete-symbolic", "Delete the conversation", lambda: delete_thread(self.of, row["id"]), "danger")]
@@ -304,8 +315,7 @@ class ThreadPage(km.Page):
             words = self.composer.text()
             if self.thread is None and words.strip():
                 self.thread = self.phone.store().thread(self.number)
-            if self.thread:
-                self.phone.store().set_draft(self.thread, words.strip())
+            if self.thread and self.phone.store().set_draft(self.thread, words.strip()):
                 self.phone.texts_changed(self.thread)
 
     def name_it(self):
