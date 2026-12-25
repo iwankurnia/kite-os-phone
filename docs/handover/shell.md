@@ -21,21 +21,19 @@ question that takes the PIN. No unit has failed. The one red check of that run i
 
 Found on the way: the sign-in screen never went dark, a phone that restarts in the night was bright until the morning: `phonelock/dark.py`.
 
-## Three touches that failed now and then on the image (in work, 25 December, evening)
-Runs 51775175869 (search opens no keyboard) and 51779104986 (swipe Home, tap in the dock). No touch is lost:
-- **The tap in the dock became a long press** (`06-messages.png` shows the app's menu): the compositor was busy for half a second between the finger's coming and
-  going, and GTK's timer in the shell ran out before the lift was heard. Reproduced with the compositor stopped for 700 ms: 0 of 3. Mended in `kitemobile/hold.py`: when the
-  timer is over the compositor is asked first (Home, Start, the kit's lists, the keyboard's accents and Backspace, Terminal).
-- **A field that gets its focus more than 0.6 s after the tap** (the app was busy) never opened the keyboard: 0 of 3 with the shell stopped for 700 ms. Mended in `kite-keyboard.cpp`:
-  it asks again for five seconds after a tap, until the next touch.
-- **The swipe, and the search on the image:** probably only late; the test asked once ("compositor did not answer: timed out" is in both logs). To do: `phonevm.py` waits for the state and prints
-  `kite-mobile/touches`, the new log of the last touches (when each came by the touch screen's clock, how late it was heard, who got it).
-- To repeat: `tools/local run OUT --slow 20` (`tests/mobile/together/slow.py`).
-- After mending: 20 of 20 each on the laptop, also with shell or compositor stopped for up to 1.5 s (0 of 3 before). The sign-in's alarm and dark: green. Image run 51788498818 repeats the three 20 times.
+## Three touches that failed now and then on the image
+None was lost. What the compositor's new log says (`kite-mobile/touches`: when each finger came by the touch screen's clock, how late it was heard, who got it):
+| Seen | Cause | Mended |
+|---|---|---|
+| a tap in the dock opened the app's menu | the compositor was busy, the lift was heard 977 ms late, and GTK's timer for a long press ran out in the shell first | `kitemobile/hold.py`: the compositor is asked before a long press counts (Home, Start, the kit's lists, the keyboard's accents and Backspace, Terminal) |
+| a tap into the search opened no keyboard | the field got the focus more than 0.6 s after the tap | `kite-keyboard.cpp` asks again for five seconds, until the next touch |
+| "home" did nothing (0 of 20 in run 51788498818) | `wf.call` hangs up after 0.7 s, and the compositor never reads what was asked | `wf.Line`: one connection that stays, an order waits its turn (`Mover`, kitelife's chips) |
 
-**Open now, in this order:** plug-ins built with all this (`tools/local plugins`), `--slow 20`, `--lock signin` (its alarm part has not been green yet: a ringer told to go lost its snooze, mended in `ring.py`, not run
-again), `--film 2` with an app in front and the PIN's dots staying, `--together`, `kiteos shell`, `unit kiteos/src/tests/calls/test_clock.py`; then the waiting in `phonevm.py` with the three touches 20 times each on
-the image (an input of image.yml), then the one Image run. `wip/audit-kit` changes the same compositor files: small overlaps.
+`tools/local run OUT --slow 20` repeats them, also with the shell or the compositor stopped (SIGSTOP) for up to 1.5 s: 20 of 20 each, 0 of 3 before. On the image: input `touches` of the Image workflow.
+**The lock in main's image run 51788932069** was the test: after a minute without a touch the screen is dark, and deaf to fingers. It presses the power key first now.
+**The lock on the laptop** (`--locks`): the compositor's shared memory grows by 10 MB with each frame of a lock surface until the container kills Wayfire; explained and mended on `wip/audit-kit` (kite-damage does not watch lock surfaces).
+**`kite-call-screen.service`** was started for ever before the first sign-in; it has a condition now, and kite-callsd asks for it again when the shell comes.
+**`plymouth-start.service`** failed once (51788932069), cause not known; the image test now prints the journal of every failed unit.
 
 ## Found and mended on this day, by running it for the first time
 | Fault | What it did |
