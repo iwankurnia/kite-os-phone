@@ -58,7 +58,8 @@ commands are undocumented, the TrustZone system of these phones has been broken 
 
 ## Speed and battery
 Contents go through the processor's AES instructions (`CRYPTO_AES_ARM64_CE_BLK`): a Cortex-A73 does well over 500 MB/s, the eMMC reads some 250. Only the owner's files pay.
-**Mainline drives no inline encryption here**: `dw_mmc-exynos.c` sets the block to pass through (`dw_mci_exynos_config_smu`) and has no crypto part. To be measured on the
+**Mainline drives no inline encryption here**: `dw_mmc-exynos.c` sets the block to pass through (`dw_mci_exynos_config_smu`) and has no crypto part, so the kernel does it
+in software (`blk-crypto-fallback`); a driver that learned it one day would be used without a change of the files. To be measured on the
 phone: `cryptsetup benchmark -c aes-xts -s 512`, and one hour of video with and without. Nothing runs at rest.
 
 ## Before the first sign-in

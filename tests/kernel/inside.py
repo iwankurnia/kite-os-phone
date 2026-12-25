@@ -118,8 +118,10 @@ table ip nm-shared-t {
               "echo 204118 | kite-crypt create sam; kite-crypt lock; [ ! -e /home/sam/letter ]; "
               "echo 204118 | kite-crypt auth sam; grep -q secret /home/sam/letter; [ $(stat -c %U /home/sam/letter) = sam ]; "
               "if echo 111111 | kite-crypt auth sam; then exit 1; fi")
-        _code, said = run("sh", "-c", "dmesg | grep 'fscrypt: AES'")
+        # contents go through blk-crypto-fallback, which takes the kernel's best xts(aes): the first by priority
+        _code, said = run("sh", "-c", "dmesg | grep 'fscrypt: AES'; awk -v RS= '/name +: xts\\(aes\\)/' /proc/crypto | grep -E '^(driver|priority)'")
         true("it is encrypted by the processor's instructions", "xts-aes-ce" in said and "cts-cbc-aes-ce" in said, said)
+        result("note", "ciphers: " + said.replace("\n", " | "))
         _code, said = run("sh", "-c", "cd /home/sam; dd if=/dev/urandom of=big bs=1M count=64 2>/dev/null; sync; echo 3 > /proc/sys/vm/drop_caches; "
                           "dd if=big of=/dev/null bs=1M 2>&1 | tail -n 1")
         result("note", "read from an encrypted home, emulated: " + said)
