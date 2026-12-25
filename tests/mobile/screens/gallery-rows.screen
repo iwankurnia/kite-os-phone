@@ -1,1 +1,2 @@
 run = kite-mobile-gallery rows
+variants = light dark text160 rtl

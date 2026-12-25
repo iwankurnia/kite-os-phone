@@ -88,6 +88,9 @@ class Film:
             self.areas.append(r["area"] if r["painted"] else 0)
             if not keep:
                 continue
+            if r["between"] and self.last is not None and not r["painted"]:
+                a = np.fromfile(os.path.join(self.raw, "between.rgba"), np.uint8).reshape(self.last.shape[0], -1, 4)
+                self.last = a[..., :3].copy()
             if r["painted"]:
                 path = os.path.join(self.raw, f"{r['frame']:05d}.rgba")
                 a = np.fromfile(path, np.uint8).reshape(-1, W * S, 4) if self.last is None else \
