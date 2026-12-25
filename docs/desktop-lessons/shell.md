@@ -84,3 +84,22 @@ kite-os read at v2026.12.16. Best first. The code named here is in `kiteos/src/p
 - **Change:** (a) window first, sound a quarter of a second later; (b) `phonelock/dark.py`: black over the page after a minute, a touch or a key ends it. On a panel with a backlight black
   saves little: there the backlight should go as well.
 - **How to check:** (a) the first alarm after a restart; (b) leave the sign-in alone for a minute.
+
+## 11. A dark screen that no key lights
+**Rank for RANKED.md: "Do these first", before number 2.** Nobody loses work by it, but the computer looks dead, and people then hold the power button: that does lose work.
+- **What:** (a) the screen goes dark by its idle time, then something begins that keeps it awake (a video that plays on, a window that fills the screen, casting): from then on no key and no touchpad lights it.
+  (b) When such a program ends while the screen is dark, the screen lights by itself in an empty room, and stays on until somebody touches something: battery, and a bright room at night.
+- **Evidence:** proved with Wayfire 0.9 and an app that goes full screen in the dark: a press lit nothing at the first try; after the change 20 of 20, and 0 of 20 lit by an ending video
+  (`tests/mobile/together/power.py`, 26 December 2026). In `plugins/single_plugins/idle.cpp` an inhibitor disconnects the plug-in from all input, and its end calls the function that wakes.
+- **In kite-os today:** the same Wayfire, the same `idle` plug-in and, compared line by line, the same `kite-power-key`. Read, not seen on a laptop. A screen darkened by the power button itself is not affected: `kite-power-key` lights that one.
+- **Change:** `kiteos/src/patches/wayfire/17-dark-screen-lit-by-input.patch` as it is, with the next kite-wayfire revision in `scripts/build-patched.sh`; and `kite-power-key.cpp` (`light()`, method `screen-on`) in
+  kite-wayfire-plugins, so that the button lights the screen whatever else is wrong. Both only touch screens whose source is DPMS. The logind file of the phone (`70-kite-phone.conf`) is NOT for laptops: there the
+  button may sleep when no shell is there, as `60-kite.conf` says.
+- **What a laptop needs looked at beside it:**
+  - *The lid:* a built-in screen that the lid switched off has the source NONE, not DPMS, and stays off; to be tried with the lid closed and an external screen dark.
+  - *External screens:* all dark screens light together, as now. Monitors that leave the cable when they sleep come back as new ones: `lid.py`, `dark_again()` darkens again 1.5 s later and may only do so
+    while kite-powerd says "screen-off"; try it with a video that ends in the dark.
+  - *kite-powerd and swayidle* dim, lock and sleep by their own clock (ext-idle-notify), and take an inhibitor's end for a new beginning. After (b) is mended the screen stays dark when a video ends: check that the
+    computer then still locks and sleeps in its time.
+  - *A new idle time* (plugging in the charger changes `dpms_timeout`) no longer lights a dark screen either. That is meant so.
+- **How to check:** `dpms_timeout = 2`, let it go dark, start a full-screen video over ssh, press a key; and let one end in the dark. With and without a second screen, with the lid open and closed.

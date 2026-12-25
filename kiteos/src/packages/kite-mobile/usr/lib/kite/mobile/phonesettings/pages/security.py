@@ -1,9 +1,8 @@
 """Settings > Security: how the phone is unlocked and when it locks, the SIM card's
 lock, and what protects the phone and what does not yet."""
-import os
-
 import kitemobile as km
 import kiteui
+from kitecrypt import client, page as crypt
 
 from .. import desktop, forms, host
 
@@ -11,17 +10,6 @@ desk = desktop.module("pages.signin")
 signin = desktop.module("signin")
 util = desktop.module("util")
 password = desktop.module("password")
-
-
-def encrypted(mounts="/proc/self/mounts", blocks="/sys/class/block"):
-    """Does / lie on an encrypted partition? The kernel calls it dm-0, /dev/mapper has a link of its name."""
-    source = ""
-    for line in util.read_text(mounts).splitlines():
-        parts = line.split()
-        if len(parts) > 1 and parts[1] == "/":
-            source = parts[0]                   # the last one lies on top
-    name = os.path.basename(os.path.realpath(source)) if source.startswith("/dev/") else ""
-    return bool(name) and util.read_text("%s/%s/dm/uuid" % (blocks, name)).lower().startswith("crypt")
 
 
 class Page(desk.Page):
@@ -45,14 +33,21 @@ class Page(desk.Page):
         sim = self.keep_row("sim", km.Row("SIM card's PIN", "Protects your number when somebody takes the card",
                                           icon="auth-sim-locked-symbolic",
                                           on_activate=lambda: self.window.show_page("mobile", "pin")))
-        safe = encrypted()
-        self.crypt = self.keep_row("encryption", km.Row(
-            "Encryption", "On. Without your PIN nobody can read the storage" if safe else
-            "Off. Somebody with this phone in hand and the right tools could read what is on it: do not keep on it what "
-            "nobody may see", icon="channel-secure-symbolic" if safe else "dialog-warning-symbolic", lines=6))
+        self.crypt_state = None
+        self.crypt = self.keep_row("encryption", crypt.row(self.open_crypt))
         return host.body(km.Card(self.pin, self.lock_row), km.Section("Other ways to unlock"), self.finger.card, self.face.card,
                          self.result, host.note("Your PIN or password always works too."), km.Section("Lost or stolen"),
                          km.Card(sim, self.crypt))
+
+    def open_crypt(self):
+        if self.crypt_state is not None:
+            self.window.push(crypt.Page(self.crypt_state, self.look_crypt))
+
+    def look_crypt(self):
+        def found(state):
+            self.crypt_state = state
+            crypt.set_state(self.crypt, state)
+        kiteui.run_async(client.state, found, lambda _e: found(client.read_state([])))
 
     def keep_row(self, key, row):
         return self.anchor(key, row)
@@ -61,6 +56,7 @@ class Page(desk.Page):
         from .battery import LOCK, words_for
         seconds = util.lock_after()
         self.lock_row.set_subtitle(words_for(LOCK, seconds) if seconds else "Never")
+        self.look_crypt()
         super().shown()
 
     def fill(self, state, keep_open=True):

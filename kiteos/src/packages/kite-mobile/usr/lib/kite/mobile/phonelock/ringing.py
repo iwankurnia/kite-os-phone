@@ -7,8 +7,12 @@ service sees that the call is taken, stops ringing and sees to the sound.
 
 The number shows and no name: who is in the contacts is for later. Nothing runs
 while nobody calls. An alarm comes through the door that who rings it keeps open meanwhile
-(kiteclock/door.py): the time, Snooze and the slide to stop, no name."""
-from gi.repository import Gio, GLib, Gtk
+(kiteclock/door.py): the time, Snooze and the slide to stop, no name.
+
+There is always another way than the finger on that page. A volume key does what it does on the lock screen: it snoozes,
+and stops what cannot be snoozed. And the arrow leads back to the PIN, whatever rings: nobody may stand before a phone
+that cannot be opened because a page does not go."""
+from gi.repository import Gdk, Gio, GLib, Gtk
 
 import kitemobile as km
 import phoneshell
@@ -16,6 +20,7 @@ from kitecalls import callscreens, mm, ui
 from kiteclock import door
 from kitemobile import look as kit
 
+VOLUME = (Gdk.KEY_AudioRaiseVolume, Gdk.KEY_AudioLowerVolume, Gdk.KEY_AudioMute)
 SETTLE_MS = 400                 # a blocked caller is gone by then: the service hangs up
 
 
@@ -69,6 +74,13 @@ class SignInCall(Gtk.Overlay):
         self.alarm.set_margin_top(km.STATUS_BAR)
         self.alarm.set_margin_bottom(km.GESTURE_BAR)
         self.add_overlay(self.alarm)
+        self.left = None                        # the alarm whose page somebody has left; it goes on ringing
+        self.back = km.IconButton("go-previous-symbolic", "Back to the PIN", self.leave, side="start")
+        self.back.set_halign(Gtk.Align.START)
+        self.back.set_valign(Gtk.Align.START)
+        self.back.set_margin_top(km.STATUS_BAR)
+        self.add_overlay(self.back)
+        self.connect("hierarchy-changed", self._window)
         self.show_all()
         try:
             self.modem = Line(Gio.bus_get_sync(Gio.BusType.SYSTEM, None), self)
@@ -87,11 +99,29 @@ class SignInCall(Gtk.Overlay):
     def do(self, *asked):
         self.door.do(*asked)
 
+    def leave(self):
+        self.left = self.door.path
+        self._show()
+
+    def _window(self, *_a):
+        window = self.get_toplevel()
+        if isinstance(window, Gtk.Window) and not hasattr(window, "kite_rings"):
+            window.kite_rings = True
+            window.connect("key-press-event", self._key)
+
+    def _key(self, _window, event):
+        alarm = self.door.Alarm                 # also when its page was left
+        if alarm is None or event.keyval not in VOLUME:
+            return False
+        self.door.do("AlarmAnswer", None, None, "snooze" if alarm["snooze"] else "dismiss")
+        return True
+
     def _show(self):
         """What there is: a call, an alarm, or nothing."""
         calls = self.call is not None and not self.waits
-        rings = self.alarm.update()
+        rings = self.alarm.update() and (self.left is None or self.door.path != self.left)
         self.column.set_visible(calls)
+        self.back.set_visible(rings and not calls)
         self.alarm.set_visible(rings and not calls)
         self.shown(calls or rings)
 

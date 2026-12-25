@@ -52,7 +52,7 @@ traces=$(grep -rIlE -e '/__w/|/home/runner|/github/' "$R/etc" "$R/var/lib" "$R/r
 [ -z "$traces" ] || fault "traces of the computer that built it: $traces"
 
 for p in kite-shell kite-system kite-storage kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style kite-mobile kite-firewall \
-	kite-device-phone "kite-device-$DEVICE" kite-browser; do
+	kite-device-phone "kite-device-$DEVICE" kite-crypt kite-browser; do
 	has "$p" || fault "$p is not installed"
 done
 if sed 's/#.*//' "$T/image/packages.list" | grep -qw brave-browser; then
@@ -60,7 +60,8 @@ if sed 's/#.*//' "$T/image/packages.list" | grep -qw brave-browser; then
 else
 	has brave-browser && fault "brave-browser is installed and not in packages.list"
 fi
-for p in kite-git-credentials kite-phone kite-wifi-channels kite-howdy kite-chromebook seatd grub-common; do
+# (systemd-coredump would write the memory of programs, with what they held, outside the encrypted home)
+for p in kite-git-credentials kite-phone kite-wifi-channels kite-howdy kite-chromebook seatd grub-common systemd-coredump; do
 	has "$p" && fault "$p is installed"
 done
 # The kernel of the boot image, as a file, and its modules: what a phone compares BOOT with (kite-kernel started)

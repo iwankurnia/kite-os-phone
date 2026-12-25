@@ -1,0 +1,13 @@
+Package: kite-crypt
+Version: 0.1.0
+Section: admin
+Priority: optional
+Architecture: @ARCH@
+Maintainer: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Depends: libc6 (>= 2.36), libssl3t64 (>= 3.2), libpam0g, libpam-runtime, systemd (>= 254), python3, coreutils, passwd
+Recommends: kite-mobile
+Description: The home folder of a phone's owner, encrypted
+ The file system (ext4, fscrypt v2) encrypts names and contents; the PIN or
+ password opens it at the first sign-in after a restart, a recovery key always.
+ Alarms and calls work before that. Says "not encrypted" for everybody else and
+ changes nothing for them.

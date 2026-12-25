@@ -3,6 +3,6 @@ Default: yes
 Priority: 0
 Auth-Type: Primary
 Auth:
-	[default=ignore]	pam_exec.so quiet /usr/lib/kite/mobile/kite-pin-guard failed
+	[default=ignore]	pam_exec.so seteuid quiet /usr/lib/kite/mobile/kite-pin-guard failed
 Auth-Initial:
-	[default=ignore]	pam_exec.so quiet /usr/lib/kite/mobile/kite-pin-guard failed
+	[default=ignore]	pam_exec.so seteuid quiet /usr/lib/kite/mobile/kite-pin-guard failed

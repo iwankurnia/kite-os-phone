@@ -234,7 +234,9 @@ def test_the_steps_of_the_first_start():
     assert "sim" in shown(sim="puk") and "sim" in shown(sim="missing") and "sim" not in shown(sim=None)
     assert "sim" not in shown(sim="pin", sim_done=True)
     assert "clock" in shown(clock_ok=False) and "apps" not in shown(online=False) and "face" in shown(finger=True)
-    assert [plan.number(s) for s in plan.STEPS if s != "clock"] == list(range(1, 11)) and plan.number("finish") == 10
+    assert [plan.number(s) for s in plan.STEPS if s not in ("clock", "recovery")] == list(range(1, 11))
+    assert shown(crypt=True)[3:5] == ["pin", "recovery"] and plan.number("recovery") == plan.number("pin")
+    assert plan.number("finish") == 10
     assert not plan.clock_ok(1970) and plan.clock_ok(2026) and not plan.clock_ok(2099)
     assert plan.zone_for("id_ID.UTF-8") == "Asia/Jakarta" and plan.zone_for("sv_SE.UTF-8") == ""
 
@@ -261,6 +263,13 @@ def test_a_pin_changed_in_settings_counts_first(tmp_path):
     assert tries.pin_length("sam", str(system), str(tmp_path)) == 0
     own.write_text("rubbish")
     assert tries.pin_length("sam", str(system), str(tmp_path)) == 6
+    # changed with passwd in the terminal: kite-crypt has written its list since
+    own.write_text("6\n")
+    os.utime(own, (1000, 1000))
+    system.write_text("sam 8\n")
+    assert tries.pin_length("sam", str(system), str(tmp_path)) == 8
+    system.write_text("ayu 6\n")
+    assert tries.pin_length("sam", str(system), str(tmp_path)) == 0
 
 
 def test_the_guard_counts_and_the_screen_only_reads(tmp_path):

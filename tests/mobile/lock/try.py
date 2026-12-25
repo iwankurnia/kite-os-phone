@@ -159,6 +159,51 @@ def an_alarm(session, rig):
     print("ok: an alarm snoozed, and stopped twice, on the sign-in screen")
 
 
+def other_ways(session, said):
+    """The page of an alarm that nobody gets away by sliding: a volume key snoozes, the arrow leads to the PIN while it
+    rings, and there the volume key still works."""
+    file = os.path.join(session.home, ".config/kite/clock.json")
+    folder = os.path.join(doors(session), str(os.getuid()))
+
+    def ring():
+        now = time.gmtime(time.time() + 7 * 3600)
+        with open(file, "w", encoding="utf-8") as f:
+            json.dump({"alarms": [{"id": "a2", "hour": now.tm_hour, "minute": now.tm_min, "name": "x", "days": list(range(7)),
+                                   "sound": "chimes", "snooze": 10, "on": True}], "timers": [], "snoozed": {}}, f)
+        child = session.start(["/usr/bin/kite-clock", "--ring", "alarm", "a2"], KITE_ALARM_DOORS=doors(session), KITE_MOBILE="1")
+        session.wait(lambda: any(n.isdigit() for n in os.listdir(folder)), 15, "no door")
+        time.sleep(1.5)
+        session.caught_up()
+        return child
+
+    def snoozed(child, how):
+        session.wait(lambda: not os.listdir(folder), 10, "%s does not snooze it" % how)
+        child.terminate()
+        child.wait(10)
+        time.sleep(0.8)
+    child = ring()
+    session.key("KEY_VOLUMEDOWN")
+    snoozed(child, "a volume key")
+    child = ring()
+    session.tap(40, 56)
+    time.sleep(0.5)
+    session.caught_up()
+    session.picture(os.path.join(out, "signin-alarm-left.png"))
+    for _digit in "111111":
+        session.tap(84, 319)
+        time.sleep(0.12)
+    session.wait(lambda: os.path.exists(said) and open(said, encoding="utf-8").read() == "111111", 5, "the PIN cannot be typed while it rings")
+    assert os.listdir(folder), "the arrow has stopped the alarm"
+    session.key("KEY_VOLUMEUP")
+    snoozed(child, "a volume key, at the PIN,")
+    child = ring()                              # the next one has its page again
+    session.drag(40, 660, 320, 660, ms=400)
+    session.wait(lambda: not os.listdir(folder), 10, "the page of the next alarm does not come")
+    child.wait(10)
+    time.sleep(0.8)
+    print("ok: a volume key snoozes on the sign-in screen, and the PIN can be typed while an alarm rings")
+
+
 def by_itself_dark(session):
     """Nobody touches the sign-in screen: it goes black, and a touch only brings it back."""
     from PIL import Image
@@ -186,7 +231,8 @@ def at_sign_in():
         rig = Rig(session=session.env["DBUS_SESSION_BUS_ADDRESS"], env=session.env)
         rig.wait(lambda: rig.get("Line")["calls"], "the network")
         page = session.start(["python3", "/repo/tests/mobile/shell/demo.py", "login"], DBUS_SYSTEM_BUS_ADDRESS=rig.addresses["system"],
-                             KITE_ALARM_DOORS=doors(session), KITE_SIGN_IN_DARK_S="7")
+                             KITE_ALARM_DOORS=doors(session), KITE_SIGN_IN_DARK_S="7",
+                             KITE_DEMO_SAID=os.path.join(session.dir, "said"))
         time.sleep(4)
         session.caught_up()
         session.picture(os.path.join(out, "signin-before.png"))
@@ -207,6 +253,7 @@ def at_sign_in():
             time.sleep(0.8)
         session.picture(os.path.join(out, "signin-after.png"))
         an_alarm(session, rig)
+        other_ways(session, os.path.join(session.dir, "said"))
         by_itself_dark(session)
         assert page.poll() is None, "the sign-in screen is gone"
         log = session.log_text()

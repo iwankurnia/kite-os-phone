@@ -39,6 +39,19 @@ None was lost. What the compositor's new log says (`kite-mobile/touches`: when e
 `/run/kite/touch-log` exists (root makes it; the tests do), and never holds a touch on the lock screen or the keyboard. `kite-keyboard/taps` tells no places at all, and nothing, not even that there was a touch, of
 the keyboard and the lock screen: the time from key to key is a part of a PIN. The sign-in and the first start run in cage, which has neither. The shell, lock and sign-in print no digits, counts or times of keys.
 
+## The button and the dark screen (26 December)
+| Fault | Mended |
+|---|---|
+| A program that keeps the screen awake begins in the dark, and no press lights it (Wayfire's idle plug-in heard no input under an inhibitor) | `kite-power-key` lights it itself; `patches/wayfire/17` (kite-wayfire +kite4) |
+| The end of a video lit a dark screen, and it stayed on until the next touch | the same patch |
+| While the shell was down logind would have slept at the press that lit the screen (read, not seen) | `70-kite-phone.conf`: logind leaves the button alone; the sign-in asks for sleep itself (`phonelock/dark.py`) |
+
+`tools/local run OUT --power 20`: Home, keyboard, app, an app that fills the screen in the dark, call, locked, shell dead, shell just back; darkened by the button and by the idle time: 20 of 20 each, on main with
+fresh plug-ins (26 December). Lit within 10 ms of the press. The other way round, locked and lit: 20 of 20 dark, and they stay so. The dark screen in main's run 51822406006 was the test: that machine had no button.
+**The three touches on the image:** 20 of 20 each (run 51822719026).
+
+**Only an Image run can show, not seen yet:** the patched Wayfire as a package, the logind file, the button on the sign-in screen, an alarm stopped twice there.
+
 ## Found and mended on this day, by running it for the first time
 | Fault | What it did |
 |---|---|
@@ -75,4 +88,8 @@ the keyboard and the lock screen: the time from key to key is a part of a PIN. T
 ## Open
 - Double tap to wake: left out, the reason is in `MOBILE-SHELL.md`, "Not there". Nobody writes the weather and event lines on Home yet.
 - `indexer`, `backup` and the battery percentage's switch (Settings, on `wip/audit-system`) have not been seen together on a screen.
-- Never tried: the real phone, 60 pictures a second, power key, torch, vibration, a SIM card's words, the camera's shutter by a real volume key.
+- `plymouth-start.service` failed in one Image run (51788932069), cause not known; the report has the journal of every failed unit now.
+- At the sign-in the processor stays awake while the page is dark (black is off on this display); only the button or an alarm's end changes that. Whether the phone should sleep there by itself is the background track's.
+- **Only the phone can tell:** whether the button, the torch, vibration and the volume keys arrive at all; whether a wake from real sleep lights the screen as quickly; whether black costs as little as said; how
+  long "Welcome" stands; whether anything is busy for half a second in daily use (`touch /run/kite/touch-log` as root, then `kite-wf call kite-mobile/touches` says how late each touch was heard); 60 pictures a
+  second; a SIM card's words; an alarm after a night of sleep.

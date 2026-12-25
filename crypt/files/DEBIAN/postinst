@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+	pam-auth-update --package
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload || true
+		# not "boot" on a running system: the homes that are open stay so
+		systemctl start kite-crypt.socket || true
+	fi
+fi

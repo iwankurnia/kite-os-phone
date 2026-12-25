@@ -1,0 +1,18 @@
+# One question. Without a file system of its own (ProtectSystem and the like): with
+# the recovery key it takes the waiting home away, and everybody has to see that.
+[Unit]
+Description=KiteOS: a question about an encrypted home
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/sbin/kite-crypt serve
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+TimeoutStartSec=120
+RuntimeMaxSec=150
