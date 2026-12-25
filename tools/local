@@ -12,6 +12,7 @@
 #   tools/local run OUT --touch|--typing|--perf|--does|--soak|--lock|--apps|--together [...]
 #                                     (--together: the shell with the gestures plug-in, the real lock, sign-in and first start)
 #   tools/local pin                   PINs with a real account and real PAM
+#   tools/local browser OUT [PART...] the browser: engine, screens, fields, or all (a quarter of an hour; the first time it makes its image)
 #   tools/local kiteos [SUITE...]     KiteOS's own tests (kiteos/src/tests/test-SUITE.sh), all without a name
 #   tools/local lint                  shellcheck and the scripts' own tests, as the Image workflow begins
 #   tools/local round OUT             all of the above, one after the other, and a summary: before asking for a merge
@@ -103,6 +104,27 @@ case $what in
 		box --userns=keep-id:uid=1001,gid=1001 --user 0 --shm-size=1g --device /dev/dri/renderD128 \
 			-e WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128 -e KITE_TEST_GPU="$([ -n "${SOFT:-}" ] || echo 1)" -e JOBS="${JOBS:-2}" -e PART \
 			-v "$REPO:/repo:ro" "${more[@]}" -v "$out:/out" "$IMAGE" /repo/tests/mobile/lay-over.sh "$@"
+		;;
+	browser)
+		out=$(mkdir -p "${1:?where to?}" && cd "$1" && pwd); shift
+		turn
+		# WebKit and Rust on top of the test image; again when its Dockerfile or that image changes
+		want=$(cat "$REPO/tests/browser/Dockerfile" <(podman image inspect -f '{{.Id}}' "$IMAGE") | sha256sum | cut -c1-16)
+		if ! podman image exists "$IMAGE-browser:$want"; then
+			sed "s#^FROM kite-mobile-ci#FROM $IMAGE#" "$REPO/tests/browser/Dockerfile" \
+				| nice -n 19 ionice -c 3 podman build -q --cpu-quota=300000 --memory=2g -t "$IMAGE-browser:$want" -
+		fi
+		mkdir -p "$CACHE/browser-target" "$CACHE/browser-lists"
+		# The checkout with a layer over it that is thrown away: building writes into it. The rest is what a page's
+		# sandbox (bubblewrap) needs to make namespaces inside a container; no privileges on the laptop come with it.
+		# One screen at a time: two browsers do not fit into the memory. And drawn by the processor (GPU=1 for the chip): the
+		# compositor held 920 MB of the chip's memory here while a page came up, a new texture for each frame of its window
+		box --userns=keep-id:uid=1001,gid=1001 --user 0 --shm-size=1g --device /dev/dri/renderD128 --cap-add SYS_ADMIN,NET_ADMIN \
+			--security-opt seccomp=unconfined --security-opt unmask=ALL -e CARGO_BUILD_JOBS=2 -e KITE_LOCAL=1 \
+			-e WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128 -e KITE_TEST_GPU="${GPU:+1}" -e JOBS=1 \
+			-v "$REPO:/repo:O" -v "$CACHE/browser-target:/repo/kiteos/src/browser/filters/target" \
+			-v "$CACHE/browser-lists:/repo/kiteos/src/packages/kite-browser/usr/share/kite/browser/lists" -v "$out:/out" \
+			"$IMAGE-browser:$want" bash /repo/tests/browser/all.sh /out "$@"
 		;;
 	unit)
 		turn quick

@@ -118,7 +118,7 @@ def _umask():
 
 def display_name(path):
     from kitefiles import names
-    return names.shown(os.path.basename(path)) if path else "Untitled"
+    return names.base(path) if path else "Untitled"
 
 
 def same_file(a, b):

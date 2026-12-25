@@ -1,0 +1,19 @@
+[package]
+name = "kite-browser-filters"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+description = "Turns ad-blocking lists into the rules WebKit compiles"
+
+[dependencies]
+# Brave's engine (MPL 2.0). It reads the lists; WebKit does the blocking.
+adblock = { version = "=0.14.0", default-features = false, features = ["content-blocking", "css-validation", "embedded-domain-resolver", "full-regex-handling"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

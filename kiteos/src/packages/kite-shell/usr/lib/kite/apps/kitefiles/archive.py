@@ -9,7 +9,6 @@ nothing half-made under a real name. "Extract here" puts a single top-level
 item straight in the folder and wraps several in a folder named after the
 archive, as people expect.
 """
-import errno
 import os
 import shutil
 import subprocess
@@ -17,7 +16,7 @@ import subprocess
 from . import engine, names
 
 BSDTAR = "bsdtar"
-SPARE = 200 * 1024 * 1024       # bytes that unpacking leaves free: a few KB can hold more than any drive
+SPARE = 200 * 1024 * 1024       # bytes that unpacking leaves free at most, and a twentieth of what is free: _spare()
 
 # What bsdtar can read (by file name; the MIME list is for the menus).
 EXTENSIONS = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".tar.zst",
@@ -187,10 +186,12 @@ def extract_command(path, into):
     return [BSDTAR, "-xf", path, "-C", into, "--no-same-owner"]
 
 
-def run_cancellable(cmd, cancel=None, poll=0.2, words=None, room=None):
-    """Run CMD (WORDS: bytes for its standard input); kill it if CANCEL is set
-    or when the drive of the folder ROOM has less than SPARE left. Returns
-    (code, stderr)."""
+def run_cancellable(cmd, cancel=None, poll=0.2, words=None, room=None, leave=0):
+    """Run CMD (WORDS: bytes for its standard input); kill it if CANCEL is
+    set, or when it leaves the drive of the folder ROOM next to nothing: an
+    archive of a few KB can hold more than any drive. LEAVE: bytes that stay
+    free there in any case. Returns (code, stderr)."""
+    spare = max(leave, _spare(_free(room))) if room is not None else 0
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL if words is None else subprocess.PIPE,
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     while True:
@@ -200,33 +201,38 @@ def run_cancellable(cmd, cancel=None, poll=0.2, words=None, room=None):
         except subprocess.TimeoutExpired:
             words = None                        # they are on their way: given once
             stopped = cancel is not None and cancel.is_set()
-            if stopped or (room is not None and _free(room) < SPARE):
+            if stopped or (spare and _free(room) < spare):
                 proc.kill()
                 proc.communicate()
                 if stopped:
                     raise engine.Cancelled()
-                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), room)
+                raise OSError("What is in it does not fit on this drive. Nothing was unpacked.")
 
 
 def _free(folder):
+    """The bytes free on FOLDER's drive, or 0 when it does not say (a network folder)."""
     try:
         st = os.statvfs(folder)
     except OSError:
-        return SPARE
-    return st.f_bavail * st.f_frsize if st.f_blocks else SPARE      # (a network folder that does not say)
+        return 0
+    return st.f_bavail * st.f_frsize if st.f_blocks else 0
 
 
-def extract(path, folder, wrap=None, cancel=None):
+def _spare(free):
+    """What stays free of FREE bytes: little on a small stick, so that what fits there may go there."""
+    return min(SPARE, free // 20)
+
+
+def extract(path, folder, wrap=None, cancel=None, leave=0):
     """Extract PATH into FOLDER; returns the new top-level path.
     WRAP True: always into a new folder named after the archive; False: the
     contents straight in FOLDER (clashes get free names); None: wrap only
-    when there is more than one top-level item."""
+    when there is more than one top-level item. LEAVE: bytes that stay free
+    on its drive (a phone's own storage)."""
     stage = engine.temp_name(folder, archive_stem(os.path.basename(path)))
     os.mkdir(stage, 0o700)
     try:
-        if _free(folder) < SPARE:
-            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), folder)
-        code, err = run_cancellable(extract_command(path, stage), cancel, room=folder)
+        code, err = run_cancellable(extract_command(path, stage), cancel, room=folder, leave=leave)
         if code != 0:
             raise OSError(err or "This archive could not be extracted.")
         inside = sorted(os.listdir(stage))

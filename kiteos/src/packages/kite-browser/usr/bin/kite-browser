@@ -1,0 +1,40 @@
+#!/usr/bin/python3 -I
+"""KiteOS's browser (see /usr/lib/kite/browser)."""
+import os
+import sys
+
+NAME = "org.kiteos.Browser"
+
+
+def handed_over():
+    """The browser runs already, as nearly always when another app opens a link: hand it our words and be gone.
+    Without GTK and WebKit, which take most of a start and which nobody would see. None: it does not run."""
+    import gi  # noqa: F401
+    from gi.repository import Gio, GLib
+
+    class Messenger(Gio.Application):
+        def do_add_platform_data(self, builder):
+            token = os.environ.get("XDG_ACTIVATION_TOKEN") or os.environ.get("DESKTOP_STARTUP_ID")
+            if token:                           # what allows it to come to the front (as GTK's own programs pass it on)
+                builder.add_value(GLib.Variant("{sv}", ("desktop-startup-id", GLib.Variant("s", token))))
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        if not bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
+                             GLib.Variant("(s)", (NAME,)), None, Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]:
+            return None
+        messenger = Messenger(application_id=NAME, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE | Gio.ApplicationFlags.IS_LAUNCHER)
+        messenger.register(None)                # (never becomes the browser itself: IS_LAUNCHER)
+    except GLib.Error:
+        return None                             # no bus, or it has just ended
+    return messenger.run(sys.argv)
+
+
+done = handed_over()
+if done is None:
+    # Isolated (-I): nothing from the folder it is started in or from PYTHONPATH is
+    # ever loaded into the program that holds the sign-ins.
+    for folder in ("/usr/lib/kite/ui", "/usr/lib/kite/mobile", os.environ.get("KITE_BROWSER_LIB", "/usr/lib/kite/browser")):
+        sys.path.insert(0, folder)
+    from kitebrowser.app import main  # noqa: E402
+    done = main()
+sys.exit(done)

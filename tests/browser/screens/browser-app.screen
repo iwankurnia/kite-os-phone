@@ -1,0 +1,5 @@
+# A web app on its own site: no bars
+setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
+run = kite-browser --app=org.kiteos.Browser.app-9cda7bba25aa
+settle = 2500
+variants = light

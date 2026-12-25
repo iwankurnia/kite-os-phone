@@ -179,7 +179,7 @@ class Item:
 
     @property
     def label(self):
-        return self.name
+        return names.shown(self.name)
 
 
 class Desktop:
@@ -1552,14 +1552,14 @@ class Desktop:
     # ----------------------------------------------------------- dialogs --
     def tell(self, title, text):
         dialog = Gtk.MessageDialog(message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.CLOSE,
-                                   text=title, secondary_text=text)
+                                   text=names.shown(title), secondary_text=text)
         dialog.set_title("Desktop")
         dialog.set_position(Gtk.WindowPosition.CENTER)
         dialog.connect("response", lambda d, _r: d.destroy())
         dialog.show_all()
 
     def ask(self, title, text, yes, destructive=False):
-        dialog = Gtk.MessageDialog(message_type=Gtk.MessageType.QUESTION, text=title, secondary_text=text)
+        dialog = Gtk.MessageDialog(message_type=Gtk.MessageType.QUESTION, text=names.shown(title), secondary_text=text)
         dialog.set_title("Desktop")
         dialog.set_position(Gtk.WindowPosition.CENTER)
         dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
@@ -1688,7 +1688,7 @@ class Desktop:
         self.cancel_rename()
         self.rename_id = ident
         self.select_only(ident)
-        self.entry.set_text(item.entry.name)
+        self.entry.set_text(names.shown(item.entry.name))
         self.place_entry()
         self.entry.show()
         self.entry.grab_focus()
@@ -1748,7 +1748,7 @@ class Desktop:
         new = self.entry.get_text().strip()
         self.cancel_rename()
         self.take_keyboard()
-        if not commit or item is None or new == item.entry.name:
+        if not commit or item is None or new == names.shown(item.entry.name):
             return False
         problem = data.rename_check(self.dir, item.entry.name, new)
         if problem:
