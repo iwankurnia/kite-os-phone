@@ -216,7 +216,9 @@ class Wifi(Step):
         self.card.set_visible(bool(nets))
         sim = self.setup.facts.get("sim") == "ready"
         if self.setup.facts["online"]:
-            self.note.set_text("You are online. Big downloads wait until you are on Wi-Fi." if sim else "You are online.")
+            here = self.setup.devices
+            mobile = sim and not (here.get("wifi_connected") or here.get("wired"))
+            self.note.set_text("You are online. Big downloads wait until you are on Wi-Fi." if mobile else "You are online.")
         elif nets:
             self.note.set_text("No Wi-Fi? Mobile data works too." if sim else
                                "Without a network you can still set up the phone. Updates and apps then wait.")
