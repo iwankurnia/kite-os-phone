@@ -9,10 +9,10 @@
 #   tools/local plugins               our compositor plug-ins from this checkout (three minutes)
 #   tools/local unit [FOLDER...]      pytest, tests/mobile and tests/media unless told otherwise (seconds)
 #   tools/local screens OUT [NAME...] pictures of the screens whose names contain NAME (five seconds each); all without a name
-#   tools/local run OUT --touch|--typing|--perf|--does|--soak|--lock|--apps|--together|--film|--search [...]
+#   tools/local run OUT --touch|--typing|--perf|--does|--soak|--lock|--apps|--together|--film|--slow [...]
 #                                     (--together: the shell with the gestures plug-in, the real lock, sign-in and first start;
 #                                     --film: every frame of the real lock screen coming and going;
-#                                     --search: a tap into Start's search, ten times at each of eight moments)
+#                                     --slow: a tap, a swipe and the search, twenty times each, on a phone that is slow for a moment)
 #   tools/local pin                   PINs with a real account and real PAM
 #   tools/local kiteos [SUITE...]     KiteOS's own tests (kiteos/src/tests/test-SUITE.sh), all without a name
 #   tools/local lint                  shellcheck and the scripts' own tests, as the Image workflow begins

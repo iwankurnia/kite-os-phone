@@ -14,7 +14,7 @@ gi.require_version("Gtk", "3.0")
 import kiteui  # noqa: E402
 from gi.repository import Gdk, GLib, GObject, Gtk, Pango  # noqa: E402
 
-from . import curves, glass, metrics  # noqa: E402
+from . import curves, glass, hold, metrics  # noqa: E402
 from .haptics import haptic  # noqa: E402
 from .metrics import animate, text_scale  # noqa: E402
 from .oskclient import enter_does  # noqa: E402
@@ -251,11 +251,11 @@ def on_long_press(widget, callback):
     gesture = Gtk.GestureLongPress.new(widget)
     gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
 
-    def pressed(g, _x, _y):
-        claim(g)
+    def pressed(_x, _y):
+        claim(gesture)
         haptic("long-press")
         callback()
-    gesture.connect("pressed", pressed)
+    hold.long_press(gesture, pressed)
     widget.kite_long_press = gesture    # GTK holds no reference to a gesture
     return widget
 

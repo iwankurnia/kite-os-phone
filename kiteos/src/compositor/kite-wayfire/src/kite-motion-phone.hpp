@@ -5395,6 +5395,13 @@ class phone_t
 
     // ========================================================= asked over IPC ==
 
+    /** In one word, for the log of touches. */
+    std::string in_front() const
+    {
+        const std::string panel = start.open ? "/start" : (shade_left.open ? "/shade_left" : (shade_right.open ? "/shade_right" : ""));
+        return (base == base_t::HOME ? "home" : (base == base_t::APP ? "app" : "tasks")) + panel;
+    }
+
     json_t state() const
     {
         auto t = find(front);

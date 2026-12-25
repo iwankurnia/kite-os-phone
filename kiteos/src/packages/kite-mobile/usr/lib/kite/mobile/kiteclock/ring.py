@@ -306,7 +306,7 @@ def main(args):
             return missed["summary"], texts.one_line(missed["body"])
         return None
     rings(kind, item, plan, alarm, answered, float(os.environ.get("KITE_CLOCK_RING_S", cd.RING_S)))
-    if again:
+    if again and time.time() >= again[0] - 1:   # else we were told to go: the snooze stays written down for restore()
         os.execv(sys.executable, [sys.executable, cd.PROGRAM, "--ring", kind, item, "--due", str(again[0])])
     return 0
 

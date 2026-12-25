@@ -32,7 +32,7 @@ import cairo  # noqa: E402
 import kiteui  # noqa: E402
 from gi.repository import Gdk, GLib, Gtk, Pango, PangoCairo  # noqa: E402
 
-from . import glass, keymodel as K, metrics  # noqa: E402
+from . import glass, hold, keymodel as K, metrics  # noqa: E402
 
 TELL = bool(os.environ.get("KITE_KEYBOARD_LOG"))        # for tests; never what is typed
 HOLD_MS, REPEAT_AFTER_MS, REPEAT_MS, FAST_MS = 380, 420, 60, 30
@@ -386,15 +386,27 @@ class Keys(Gtk.DrawingArea):
         self._redraw(finger)
 
     def _repeat(self, finger):
-        """Backspace and the arrows while they are held."""
+        """Backspace and the arrows while they are held: not one more than that, also when the lift is heard late."""
+        finger.timer = 0
+        hold.still_down(self, lambda: self._down(finger), lambda: self._again(finger))
+        return False
+
+    def _down(self, finger):
+        return not finger.done and not finger.timer and any(f is finger for f in self.fingers.values())
+
+    def _again(self, finger):
         finger.steps += 1
         self.send.tap(finger.spot if isinstance(finger.spot, str) else "BackSpace")
         finger.timer = GLib.timeout_add(FAST_MS if finger.steps > 18 else REPEAT_MS, self._repeat, finger)
         return False
 
     def _held(self, finger):
-        from .haptics import haptic
         finger.timer = 0
+        hold.still_down(self, lambda: self._down(finger) and self._key(finger) is not None, lambda: self._more(finger))
+        return False
+
+    def _more(self, finger):
+        from .haptics import haptic
         key = self._key(finger)
         letters = [c.upper() if self.shift.on and c.isalpha() else c for c in key.more]
         finger.more = (letters, 0)

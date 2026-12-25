@@ -21,6 +21,21 @@ question that takes the PIN. No unit has failed. The one red check of that run i
 
 Found on the way: the sign-in screen never went dark, a phone that restarts in the night was bright until the morning: `phonelock/dark.py`.
 
+## Three touches that failed now and then on the image (in work, 25 December, evening)
+Runs 51775175869 (search opens no keyboard) and 51779104986 (swipe Home, tap in the dock). No touch is lost:
+- **The tap in the dock became a long press** (`06-messages.png` shows the app's menu): the compositor was busy for half a second between the finger's coming and
+  going, and GTK's timer in the shell ran out before the lift was heard. Reproduced with the compositor stopped for 700 ms: 0 of 3. Mended in `kitemobile/hold.py`: when the
+  timer is over the compositor is asked first (Home, Start, the kit's lists, the keyboard's accents and Backspace, Terminal).
+- **A field that gets its focus more than 0.6 s after the tap** (the app was busy) never opened the keyboard: 0 of 3 with the shell stopped for 700 ms. Mended in `kite-keyboard.cpp`:
+  it asks again for five seconds after a tap, until the next touch.
+- **The swipe, and the search on the image:** probably only late; the test asked once ("compositor did not answer: timed out" is in both logs). To do: `phonevm.py` waits for the state and prints
+  `kite-mobile/touches`, the new log of the last touches (when each came by the touch screen's clock, how late it was heard, who got it).
+- To repeat: `tools/local run OUT --slow 20` (`tests/mobile/together/slow.py`).
+
+**Open now, in this order:** plug-ins built with all this (`tools/local plugins`), `--slow 20`, `--lock signin` (its alarm part has not been green yet: a ringer told to go lost its snooze, mended in `ring.py`, not run
+again), `--film 2` with an app in front and the PIN's dots staying, `--together`, `kiteos shell`, `unit kiteos/src/tests/calls/test_clock.py`; then the waiting in `phonevm.py` with the three touches 20 times each on
+the image (an input of image.yml), then the one Image run. `wip/audit-kit` changes the same compositor files: small overlaps.
+
 ## Found and mended on this day, by running it for the first time
 | Fault | What it did |
 |---|---|
