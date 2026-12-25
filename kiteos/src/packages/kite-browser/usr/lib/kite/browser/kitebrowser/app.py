@@ -148,8 +148,19 @@ class App(km.Application):
             self._leaving = GLib.timeout_add_seconds(LEFT_AFTER, self._left)
             return
         self.engine.set_hidden(False)           # (Wayland does not say when a window comes back from being put away)
+        browse = self._browse_in_front()
+        if browse is not None and browse.tab is not None:
+            self.engine.set_front(browse.tab)
+            browse.refresh()                    # its page may have been let go meanwhile
+            self.keep_awake(browse.full)
         if self.filters_ready:
             self.filters.update()               # (once a day at most: a browser can stay open for weeks)
+
+    def _browse_in_front(self):
+        window = next((w for w in Gtk.Window.list_toplevels() if w.is_active()), None)
+        while window is not None and window.get_transient_for() is not None:
+            window = window.get_transient_for()
+        return next((b for b in [self.browse, *(w.browse for w in self.webapps.values())] if b is not None and b.window_ is window), None)
 
     def _left(self):
         """Another app or Home has been in front for a moment. Soon KiteOS stops this program, and may end it
@@ -163,6 +174,10 @@ class App(km.Application):
             # What stands still cannot give memory back when it is wanted: so some of it now. A small browser
             # is also the last one KiteOS has to end.
             self.engine.think(memory.SHORT)
+        # And the page in front stands still like the others: before this it went on drawing and asking for nobody.
+        self.engine.set_hidden(True)
+        self.engine.think(memory.SHORT)
+        self.keep_awake(False)
         return False
 
     def outdated(self):

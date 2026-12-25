@@ -154,8 +154,9 @@ class Engine:
             if tab.view is None:
                 continue
             tab.mb = sizes[tab.pid] // len(tab.together()) if tab.pid else 0
-            out.append(memory.Facts(key=id(tab), seen=tab.seen, mb=tab.mb, visible=tab.visible, paused=tab.paused,
-                                    sound=tab.has_sound(), capture=tab.captures(), unsent=tab.unsent, busy=tab.loading))
+            out.append(memory.Facts(key=id(tab), seen=tab.seen, mb=tab.mb, visible=tab.in_sight, paused=tab.paused,
+                                    sound=tab.has_sound(), capture=tab.captures(), unsent=tab.unsent, busy=tab.loading,
+                                    awaits=tab.awaits()))
         return out
 
     def think(self, level=memory.CALM):
@@ -171,8 +172,9 @@ class Engine:
             if id(tab) in pause and all(id(t) in pause or t.paused for t in tab.together()):
                 tab.pause()
         # One more look when the tab just left has been out of sight long enough; then nothing runs.
-        waiting = [t for t in self.tabs if t.view is not None and not t.paused and not (t.visible and not self.hidden)
-                   and t.pid and not t.has_sound() and not t.captures()]
+        runs_on = {f.key for f in facts if f.runs_on}
+        waiting = [t for t in self.tabs if t.view is not None and not t.paused and t.pid
+                   and not any(id(n) in runs_on for n in t.together())]
         if waiting and not self._timer:
             self._timer = GLib.timeout_add_seconds(memory.PAUSE_AFTER + 1, self._look)
 
@@ -188,16 +190,27 @@ class Engine:
         """The browser went off screen (Home, another app, screen off) or came back."""
         if hidden == self.hidden:
             return
-        self.hidden = hidden
         if hidden:
             for tab in self.tabs:
-                if tab.visible:
+                if tab.in_sight:
                     tab.seen = time.monotonic()
+        self.hidden = hidden
+        if hidden:
             self.think()
         else:
             for tab in self.tabs:
-                if tab.visible:
+                if tab.in_sight:
                     tab.wake()
+
+    def set_front(self, front):
+        """Which of our windows is in front: the tabs in the others (a web app's, the browser's behind it) are out
+        of sight, though they are the ones their windows show."""
+        moved = [t for t in self.tabs if t.visible and t.aside != (t is not front)]
+        for tab in moved:
+            tab.aside, tab.seen = tab is not front, time.monotonic()
+        front.wake()
+        if moved:
+            self.think()
 
     def close(self):
         if self._timer:
@@ -265,7 +278,8 @@ class Tab:
         self.refused = 0                                    # new windows it wanted without a tap
         self.told = 0                                       # titles and addresses this page has had written down
         self.seen = seen or time.monotonic()
-        self.visible = self.loading = self.paused = False
+        self.visible = self.loading = self.paused = False   # visible: the one its window shows
+        self.aside = False                                  # but another of our windows is in front of that
         self.typing_in = set()                              # frames with text that is not sent
         self.saved = 0                                      # files this page has sent without being asked
         self.progress, self.pid, self.mb = 0.0, None, 0
@@ -287,12 +301,16 @@ class Tab:
     # --- loading and letting go -----------------------------------------------------------
     def show(self):
         """It comes on screen. Returns its web view."""
-        self.visible, self.seen = True, time.monotonic()
+        self.visible, self.aside, self.seen = True, False, time.monotonic()
         self.wake()
         if self.view is None:
             self._make()
             self._fill()
         return self.view
+
+    @property
+    def in_sight(self):
+        return self.visible and not self.aside and not self.engine.hidden
 
     def hide(self):
         if self.visible:
@@ -392,7 +410,7 @@ class Tab:
     def let_go(self):
         """Its process ends; address, history, scroll position and form text stay. The page is asked
         for them first (it answers in a few ms, or not at all when it hangs)."""
-        if self.view is None or self.visible and not self.engine.hidden:
+        if self.view is None or self.in_sight:
             return
         self.wake()
         view, over = self.view, []
@@ -410,7 +428,7 @@ class Tab:
         GLib.timeout_add(1500, lambda: (not over and (over.append(True) or self._drop(view))) and False)
 
     def _drop(self, view):
-        if self.view is not view or (self.visible and not self.engine.hidden):
+        if self.view is not view or self.in_sight:
             return                              # opened again meanwhile
         self.state = view.get_session_state()
         self._end()
@@ -451,6 +469,12 @@ class Tab:
         active = WebKit2.MediaCaptureState.ACTIVE
         return self.view is not None and active in (self.view.get_camera_capture_state(), self.view.get_microphone_capture_state(),
                                                     self.view.get_display_capture_state())
+
+    def awaits(self):
+        """The page a window shows (a chat as a web app) may go on out of sight when the person lets its site tell them
+        things: we do not stop it. KiteOS stops the whole browser after 10 s all the same, unless Settings > Apps
+        says otherwise, and then this is what it was said for."""
+        return self.visible and self.view is not None and self.there.startswith("https:") and self.answer_for("notifications") is True
 
     @property
     def site(self):
@@ -631,7 +655,7 @@ class Tab:
         elif event == WebKit2.LoadEvent.FINISHED:
             self.loading = False
             self.on("there")
-            if not self.visible:
+            if not self.in_sight:
                 self.engine.think()
         self.on("changed")
 
@@ -720,7 +744,7 @@ class Tab:
             return
         self.pid, self.paused, self.loading, self.process = None, False, False, None
         self.typing_in.clear()
-        if not self.visible:                    # nobody saw it: it loads again when it is opened
+        if not self.in_sight:                   # nobody saw it: it loads again when it is opened
             view = self.view
             GLib.idle_add(lambda: self._drop(view) and False)
         else:

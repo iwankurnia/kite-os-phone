@@ -59,7 +59,7 @@ def tree(root):
 
 def measure(root):
     total = collections.Counter(pss=0, cpu=0, switches=0)
-    names = collections.Counter()
+    names, woken, busy = collections.Counter(), collections.Counter(), collections.Counter()
     for pid in tree(root):
         try:
             with open(f'/proc/{pid}/comm', encoding='utf-8') as f:
@@ -80,8 +80,12 @@ def measure(root):
         total['switches'] += switches
         total['processes'] += 1
         names[name] += fields.get('Pss', 0) // 1024
+        kind = 'tab' if name.startswith('tab-') else name
+        woken[kind] += switches
+        busy[kind] += (int(stat[11]) + int(stat[12])) * 10
     result = {k: (v // 1024 if k in ('pss', 'anon', 'file', 'shmem', 'swap') else v) for k, v in total.items()}
     result['by_name'] = dict(names.most_common(8))
+    result['woken'], result['busy'] = dict(woken), dict(busy)
     return result
 
 
@@ -377,7 +381,10 @@ def main():
             time.sleep(300)
             last = measure(b.process.pid)
             result['background'] = {'after': last, 'cpu_ms_per_min': (last['cpu'] - first['cpu']) / 5,
-                                    'switches_per_s': round((last['switches'] - first['switches']) / 300, 1)}
+                                    'switches_per_s': round((last['switches'] - first['switches']) / 300, 1),
+                                    # which of its processes: times woken, ms of processor time, in the 300 s
+                                    'woken': {k: v - first['woken'].get(k, 0) for k, v in last['woken'].items()},
+                                    'busy': {k: v - first['busy'].get(k, 0) for k, v in last['busy'].items()}}
             print(ENGINE, 'background', json.dumps(result['background']), flush=True)
         b.stop()
 

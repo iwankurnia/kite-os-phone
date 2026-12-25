@@ -335,7 +335,8 @@ class Browse(Gtk.Overlay):
     def _look(self, tab):
         """A tab that was let go: how it was left stands there at once, until the page is back in its place."""
         from . import pages
-        picture = pages.picture(tab.picture)
+        picture = pages.picture(tab.picture) if tab.picture else None
+        self._look_gone()
         if picture is None:
             return
         area = self.last_look = Gtk.DrawingArea()
@@ -538,7 +539,8 @@ class Browse(Gtk.Overlay):
             self.set_bars(True)
         elif tab.view is not None:
             self._stage(tab.view)
-        elif tab.url and tab.visible:
+        elif tab.url and tab.in_sight:          # (let go while another app was in front)
+            self._look(tab)
             self._stage(tab.show())
         self._colour(tab)
         self.window_.set_title(tab.title or site or "Browser")

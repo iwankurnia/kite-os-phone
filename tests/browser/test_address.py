@@ -99,6 +99,11 @@ class Plan(unittest.TestCase):
     def test_paused_after_a_while(self):
         tabs = [self.tab(1, 100, visible=True), self.tab(2, 99)]
         self.assertEqual(memory.plan(tabs, 700, memory.CALM, 100)[0], [])
+        # Left for another app: the one in front as well, but a chat that may tell its person things goes on.
+        self.assertEqual(memory.plan(tabs, 700, memory.SHORT, 100, hidden=True)[0], [t.key for t in tabs])
+        chat = [self.tab(1, 100, visible=True, awaits=True)]
+        self.assertEqual(memory.plan(chat, 700, memory.SHORT, 200, hidden=True), ([], []))
+        self.assertEqual(memory.plan(chat, 700, memory.CRITICAL, 200, hidden=True)[1], [1])
         self.assertEqual(memory.plan(tabs, 700, memory.CALM, 99 + memory.PAUSE_AFTER)[0], [2])
 
     def test_many_small_ones(self):

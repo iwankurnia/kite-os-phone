@@ -64,14 +64,15 @@ class Facts:
     capture: bool = False       # camera, microphone or screen in use: a call
     unsent: bool = False        # text typed and not sent
     busy: bool = False          # still loading, or uploading a form
+    awaits: bool = False        # in front of its window, of a site the person lets tell them things (a chat)
 
     @property
     def runs_on(self):
-        return self.visible or self.sound or self.capture
+        return self.visible or self.sound or self.capture or self.awaits
 
     @property
     def stays(self):
-        return self.runs_on or self.unsent
+        return self.visible or self.sound or self.capture or self.unsent
 
 
 def plan(tabs, limit, level, now, hidden=False):
@@ -91,7 +92,7 @@ def plan(tabs, limit, level, now, hidden=False):
     for tab in sorted(tabs, key=lambda t: t.seen):          # longest unseen first
         if used <= limit and loaded <= most:
             break
-        if tab.stays or tab.key in latest or (tab.busy and level != CRITICAL):
+        if tab.stays or tab.key in latest or ((tab.busy or tab.awaits) and level != CRITICAL):
             continue
         go.append(tab.key)
         used -= tab.mb

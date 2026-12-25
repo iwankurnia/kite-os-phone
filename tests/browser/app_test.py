@@ -45,7 +45,8 @@ def wait(what, seconds):
 # A small phone, so that four plain pages are more than there is room for.
 with open("/tmp/meminfo", "w", encoding="ascii") as f:
     f.write("MemTotal: 1228800 kB\nMemAvailable: 716800 kB\n")
-session = Session(env={"KITE_MEMINFO": "/tmp/meminfo"})
+# Without the harness's own watch for a busy program (KITE_PROBE_TOUCH): it wakes every app 20 times a second.
+session = Session(env={"KITE_MEMINFO": "/tmp/meminfo", "KITE_PROBE_TOUCH": ""})
 subprocess.run("mkdir -p $HOME/.cache && cp -a /tmp/profile/.cache/. $HOME/.cache/", shell=True, env=session.env, check=True)
 session.settings("light", 1.0)
 app = session.app("/repo/tests/browser/watched.py https://kitefestival.test/")
@@ -90,26 +91,59 @@ def work():
     return out
 
 
-def turns(pid):
-    """How often the main loop of PID went to sleep and was woken."""
-    with open("/proc/%d/status" % pid, encoding="utf-8") as f:
-        return sum(int(line.split()[1]) for line in f if line.startswith("voluntary"))
+def turns(root):
+    """{process and thread: how often it went to sleep, that is was woken} of ROOT and all it has started."""
+    parents, names, out = {}, {}, {}
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open("/proc/%s/stat" % pid, encoding="utf-8", errors="replace") as f:
+                name, _, rest = f.read().partition("(")[2].rpartition(")")
+        except OSError:
+            continue
+        parents[int(pid)], names[int(pid)] = int(rest.split()[1]), name
+
+    def ours(pid):
+        while pid and pid != root:
+            pid = parents.get(pid)
+        return pid == root
+    for pid, name in names.items():
+        if not ours(pid):
+            continue
+        for task in os.listdir("/proc/%d/task" % pid):
+            try:
+                with open("/proc/%d/task/%s/status" % (pid, task), encoding="utf-8", errors="replace") as f:
+                    lines = dict(line.rstrip().split(":\t", 1) for line in f if ":\t" in line)
+            except OSError:
+                continue
+            key = "%d %s/%s" % (pid, name, lines["Name"])
+            out[key] = out.get(key, 0) + int(lines["voluntary_ctxt_switches"])
+    return out
 
 
+def more(after, before):
+    return {k: v - before.get(k, 0) for k, v in sorted(after.items()) if v > before.get(k, 0)}
+
+
+check("and all that are left stand still, the one in front too", wait(lambda: set(tabs().values()) <= {"T"}, 15), tabs())
 time.sleep(5)
 os.kill(app.child.pid, signal.SIGUSR2)
 time.sleep(1)
 others = turns(other.child.pid)
 first, woken = work(), turns(app.child.pid)
-time.sleep(30)
-woken = turns(app.child.pid) - woken
-check("and is hardly woken", woken < 60, woken, "times in 30 s")
-print("     the other app was woken", turns(other.child.pid) - others, "times")
+time.sleep(60)
+woken = more(turns(app.child.pid), woken)
+spent = {k: v - first[k] for k, v in work().items() if k in first and v > first[k]}
+check("and is hardly woken, with all its processes", sum(woken.values()) < 120, sum(woken.values()), "times in 60 s", woken)
+print("     the other app was woken", more(turns(other.child.pid), others))
 os.kill(app.child.pid, signal.SIGUSR2)
 time.sleep(1)
-print("\n".join("     " + line for line in session.log_text().splitlines() if line.startswith(("SOURCE", "CLOCK")))[-4000:])
-spent = {k: v - first[k] for k, v in work().items() if k in first and v > first[k]}
-check("left, it does next to nothing in 30 s", sum(v for k, v in spent.items() if not k.startswith(str(other.child.pid))) <= 90, spent)
+told = [line for line in session.log_text().splitlines() if line.startswith("SOURCES") or line.startswith("CLOCK") or " ms " in line and line.startswith("SOURCE ")]
+print("\n".join("     " + line for line in told)[-4000:])
+check("left, it does next to nothing in 60 s", sum(v for k, v in spent.items() if not k.startswith(str(other.child.pid))) <= 60, spent)
+other.end()
+check("in front again, its page goes on", wait(lambda: "S" in tabs().values() or "R" in tabs().values(), 15), tabs())
+app.quiet(500)
+session.picture(sys.argv[1] + "/app-back.png")
 os.killpg(app.child.pid, signal.SIGTERM)
 check("asked to end, it ends", wait(lambda: app.child.poll() is not None, 5), app.child.poll())
 again = session.app("kite-browser")
@@ -123,7 +157,6 @@ again.quiet()
 session.picture(sys.argv[1] + "/app-tabs-again.png")
 print("\n".join(line for line in session.log_text().splitlines() if "Traceback" in line or "Error" in line or "File" in line)[-3000:])
 again.end()
-other.end()
 session.close()
 print("app: all good" if not bad else "app: FAILED: " + "; ".join(bad))
 sys.exit(1 if bad else 0)
