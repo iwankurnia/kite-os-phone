@@ -8,6 +8,8 @@ ConditionPathExists=/var/lib/kite/boot/attempts
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/rm -f /var/lib/kite/boot/attempts
+# and a new kernel that was on trial stays
+ExecStart=-/usr/sbin/kite-kernel started
 
 [Install]
 WantedBy=graphical.target

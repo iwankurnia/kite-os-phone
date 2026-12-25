@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Settings > Updates > Kernel runs "kite-kernel install" and "back" through pkexec. Asked
+     each time, and in words: any app can ask, and the PIN is the only thing between it and BOOT. -->
+<policyconfig>
+  <vendor>KiteOS</vendor>
+  <action id="org.kiteos.kernel">
+    <description>Write the phone's kernel</description>
+    <message>Writing the phone's kernel needs your password</message>
+    <icon_name>application-x-firmware</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/sbin/kite-kernel</annotate>
+  </action>
+</policyconfig>

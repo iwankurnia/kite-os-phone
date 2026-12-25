@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Start a KiteOS phone image in QEMU and look at it.
 
-  phonevm.py <folder from prepare.sh> <folder for screenshots and logs>
+  phonevm.py <folder from prepare.sh> <folder for screenshots and logs> [one part, e.g. kernel_update]
 
 An arm64 machine with a 1080 x 2220 screen and a touch screen, no keyboard: the
 first start from "Start" to Home with a finger, its keyboard and a PIN, the
@@ -850,6 +850,128 @@ def damaged(folder, out, r):
     in_the_image(folder, "rm /var/lib/kite/boot/attempts")
 
 
+BOOT, BOOT_SIZE = 10121 << 20, 32 << 20         # prepare.sh
+
+
+def boot_holds(folder, name):
+    """Does BOOT hold the image NAME of prepare.sh?"""
+    with open(os.path.join(folder, name), "rb") as f:
+        want = f.read()
+    with open(os.path.join(folder, "disk.img"), "rb") as f:
+        f.seek(BOOT)
+        return f.read(len(want)) == want
+
+
+def kernel_state(vm):
+    _code, text = vm.run("kite-kernel --json")
+    try:
+        return json.loads(text.splitlines()[-1])["state"]
+    except (ValueError, IndexError, KeyError):
+        return text
+
+
+def signed_in_or_near(vm):
+    """The start counts as good, and kite-kernel has looked at it."""
+    ok = vm.wait("[ ! -e /var/lib/kite/boot/attempts ] && systemctl is-active -q graphical.target", "kite-boot-ok", 300)
+    vm.run("systemctl start kite-boot-ok.service; kite-kernel started", 60)
+    return ok
+
+
+def kernel_update(folder, out, r):
+    """A new kernel into BOOT, the battery that ends in the middle of it, and the way back when it does not start."""
+    vm = VM(folder, out, "kernel-update", initramfs="initramfs-battery")
+    vm.wait("true", "the root shell", 180)
+    signed_in_or_near(vm)
+    _code, text = vm.run("cat /var/lib/kite/boot/holds /var/lib/kite/boot/place; cat /sys/class/block/vda5/ro")
+    r.check("the first good start notes which kernel BOOT holds, and where that is", "NUMBER=5" in text and "KERNEL=" in text
+            and text.endswith("1"), " ".join(text.split()))
+    code, text = vm.run("losetup -P -f /usr/share/kite-test-cut/forged.img && sleep 1 && grep -l PARTNAME=BOOT /sys/class/block/*/uevent; "
+                        "/usr/lib/kite/phone/boot-partition find; losetup -D")
+    r.check("a file opened as a disk with a BOOT in it is not taken for one, and stops nothing", "loop0p1/uevent" in text and text.endswith("/dev/vda5"), text)
+    code, text = vm.run("dpkg -i /usr/share/kite-test/*.deb", 120)
+    r.check("the packages with a new kernel install", code == 0, text[-300:])
+    r.check("which writes nothing", boot_holds(folder, "boot-old.img") and kernel_state(vm) == "ready", kernel_state(vm))
+
+    # An update of KiteOS that is cut off by the same power cut: unpacked, not set up
+    code, text = vm.run("mkdir -p /var/cache/kite-update/pending && cd /var/cache/kite-update/pending && cp /usr/share/kite-test-cut/*.deb . && "
+                        "sha256sum *.deb > kite-packages.sha256 && cd / && dpkg --unpack /usr/share/kite-test-cut/*.deb && sync", 60)
+    r.check("an update that is broken off", code == 0, text[-300:])
+
+    # The battery ends while it writes. The disk is made slow, or that would be over before anybody saw it
+    vm.command("block_set_io_throttle", device="disk", bps=0, bps_rd=0, bps_wr=4 << 20, iops=0, iops_rd=0, iops_wr=0)
+    vm.run("systemd-run --quiet --no-block --unit=kite-test-install kite-kernel install")
+    end, torn = time.time() + 180 * SLOW, False
+    while not torn and time.time() < end:
+        torn = not boot_holds(folder, "boot-old.img")
+        time.sleep(0.2)
+    vm.kill()
+    r.check("a power cut while BOOT is written", torn and not boot_holds(folder, "boot-new.img"))
+    # Such a phone starts TWRP only: that writes the file back which was kept
+    kept = os.path.join(folder, "kept.img")
+    in_the_image(folder)
+    subprocess.run(["debugfs", "-R", "dump /boot/kiteos-former.img " + kept, "%s?offset=%d" % (os.path.join(folder, "disk.img"), 121 << 20)],
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    with open(kept, "rb") as f:
+        data = f.read()
+    with open(os.path.join(folder, "disk.img"), "r+b") as f:
+        f.seek(BOOT)
+        f.write(data)
+    r.check("the kernel of before was kept, whole", boot_holds(folder, "boot-old.img") and len(data) == BOOT_SIZE, str(len(data)))
+
+    vm = VM(folder, out, "kernel-again", initramfs="initramfs-battery")
+    vm.wait("true", "the root shell", 180)
+    signed_in_or_near(vm)
+    code, text = vm.run("dpkg-query -W -f '${db:Status-Abbrev}' kite-test-cut; [ -e /var/cache/kite-update/pending ] || echo and nothing left; "
+                        "journalctl -b -u kite-update-finish --no-pager | tail -n 5")
+    r.check("the update was finished before the sign-in, by itself", text.startswith("ii") and "and nothing left" in text, text)
+    r.check("written back, the phone knows its kernel, and the new one waits again", kernel_state(vm) == "ready", kernel_state(vm))
+    code, text = vm.run("kite-kernel install", 180)
+    r.check("the new kernel is written, and read back", code == 0 and boot_holds(folder, "boot-new.img"), text[-400:])
+    _code, text = vm.run("cat /sys/class/block/vda5/ro")
+    r.check("BOOT is locked again", text == "1", text)
+    r.check("a restart is asked for", kernel_state(vm) == "restart", kernel_state(vm))
+    vm.off()
+
+    vm = VM(folder, out, "kernel-second", "kite.kernel=second", keyboard=True, initramfs="initramfs-battery")
+    ok = heard(vm, "This is the former kernel", 120)
+    time.sleep(2 * SLOW)
+    vm.shot("13-former-kernel")
+    vm.key("volumedown")
+    r.check("volume down held: the former kernel asks what is to happen, and starts KiteOS once",
+            ok and heard(vm, "kite-init: Starting KiteOS", 30) and vm.wait("true", "the root shell", 180))
+    signed_in_or_near(vm)
+    r.check("the new one stays on trial", kernel_state(vm) == "second" and boot_holds(folder, "boot-new.img"), kernel_state(vm))
+    vm.off()
+
+    count = os.path.join(folder, "three")
+    in_the_image(folder, "rm /var/lib/kite/boot/attempts", "write %s /var/lib/kite/boot/attempts" % count)
+    vm = VM(folder, out, "kernel-back", initramfs="initramfs-battery")
+    ok = heard(vm, "The new kernel did not start KiteOS", 120)
+    r.check("a new kernel with which three starts got nowhere", ok)
+    time.sleep(2 * SLOW)
+    vm.shot("14-new-kernel-failed")
+    r.check("is replaced by the former one, by itself", heard(vm, "Putting the former kernel back", 60) and heard(vm, "written, read back and the same", 60)
+            and boot_holds(folder, "boot-old.img"))
+    ok = vm.wait("true", "the root shell", 240)
+    signed_in_or_near(vm)
+    r.check("KiteOS starts again, and does not offer that kernel any more", ok and kernel_state(vm) == "refused", kernel_state(vm))
+    code, text = vm.run("dd if=/dev/zero of=/dev/vda5 bs=4096 count=1 2>&1")
+    r.check("root cannot write to BOOT just so", code != 0 and boot_holds(folder, "boot-old.img"), text)
+
+    # and the start that is good: it stays
+    code, text = vm.run("kite-kernel install", 180)
+    vm.off()
+    vm = VM(folder, out, "kernel-good", initramfs="initramfs-battery")
+    vm.wait("true", "the root shell", 180)
+    signed_in_or_near(vm)
+    r.check("a new kernel that starts KiteOS stays", code == 0 and kernel_state(vm) == "current" and boot_holds(folder, "boot-new.img"),
+            kernel_state(vm) + " " + text[-200:])
+    code, text = vm.run("kite-kernel back", 180)
+    r.check("and can be left again by hand", code == 0 and boot_holds(folder, "boot-old.img"), text[-400:])
+    vm.off()
+    r.check("EFS, RECOVERY and SYSTEM are the same, byte for byte, after all of that", android_unchanged(folder))
+
+
 def faults(folder, out, r):
     """The start-up image's own screens."""
     vm = VM(folder, out, "no-kiteos", "kite.root=NOTHERE", keyboard=True)
@@ -947,7 +1069,11 @@ def main():
     folder, out = os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])
     os.makedirs(out, exist_ok=True)
     r = Report(os.path.join(out, "report.md"))
-    for part in (power_cut, first_start, second_start, damaged, faults, charging):
+    # A third argument: only that part (and what has to come before it)
+    parts = (power_cut, first_start, second_start, damaged, kernel_update, faults, charging)
+    if len(sys.argv) > 3 and sys.argv[3]:
+        parts = [p for p in parts if p is first_start or p.__name__ == sys.argv[3]]
+    for part in parts:
         try:
             part(folder, out, r)
         except Exception as e:                      # noqa: BLE001 - the other parts still tell something

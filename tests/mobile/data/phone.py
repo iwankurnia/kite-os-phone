@@ -345,7 +345,14 @@ def files():
             ("Clock", "kite-clock", True))])
     except Exception as e:
         print("no notification settings: %s" % e)
+    kernel = {"state": "ready", "version": "7.3.11+20261225.0900", "new": "7.3.12+20270103.1130", "former": "",
+              "second": "7.3.11-kite20261225.0900"} if "kernel" in WORDS else \
+        {"state": "damaged", "version": "7.3.11+20261225.0900", "new": "7.3.12+20270103.1130", "former": "7.3.11+20261225.0900"} \
+        if "damaged" in WORDS else \
+        {"state": "current", "version": "7.3.12+20270103.1130", "new": "7.3.12+20270103.1130", "former": "7.3.11+20261225.0900"}
+    program("kite-kernel", "echo '%s'" % json.dumps(kernel))
     write("fake/updates.json", json.dumps({
+        "kiteos": {"state": "updates", "tag": "v2027.1.3", "checked": NOW - 5400, "packages": [["kite-shell", "2.1.85", "2.1.86"]]},
         "checked": NOW - 5400, "count": 4, "security": 1, "packages": [
             {"name": n, "version": "1.2", "security": False} for n in ("Browser", "Text Editor", "libexample", "Maps")],
         "flatpak": {"checked": NOW - 5400, "packages": [{"name": "Drive", "runtime": False}]}}))
