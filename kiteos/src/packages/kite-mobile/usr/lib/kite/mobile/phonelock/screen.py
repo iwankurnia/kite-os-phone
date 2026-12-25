@@ -311,6 +311,8 @@ class Card(Gtk.Box):
     def set_busy(self, busy):
         """The keys go pale when the answer takes its time: a right PIN has it at once, and the screen is
         not to flicker before it goes."""
+        if self.busy and not busy and self.screen.dark is not None:
+            self.screen.dark.light(person=True)     # the answer is there: a whole minute to read it, however long it took
         self.busy = busy
         self.go.set_sensitive(not busy)
         if busy and not self._dim:
