@@ -1,0 +1,72 @@
+name: Shell screens
+# The phone's shell, lock screen and first start in pictures, and PINs with real
+# accounts (docs/MOBILE-SHELL.md). Three jobs side by side; each leaves an artifact.
+on:
+  push:
+    branches: [main]     # a branch: tools/local
+    paths:
+      - 'tests/mobile/*'
+      - 'tests/mobile/shell/**'
+      - 'tests/mobile/pin/**'
+      - 'tests/mobile/screens/shell-*'
+      - 'kiteos/src/packages/kite-mobile/DEBIAN/**'
+      - 'kiteos/src/packages/kite-mobile/usr/share/**'
+      - 'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitemobile/**'
+      - 'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/phone*/**'
+      - 'kiteos/src/packages/kite-shell/usr/lib/kite/shell/**'
+      - 'kiteos/src/compositor/**'
+      - '.github/workflows/shell.yml'
+  workflow_dispatch:
+    inputs:
+      only: {description: 'Only screens whose names contain (blank: all)', default: ''}
+concurrency:
+  group: shell-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read}
+env:
+  IMAGE: kite-mobile-ci
+jobs:
+  screens:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: home, screens: 'shell- -shell-lock -shell-login -shell-setup'}
+          - {name: lock, screens: 'shell-lock shell-login'}
+          - {name: setup, screens: 'shell-setup'}
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp kiteos/src/live/config/hooks/normal/0600-kite-layout-themes.hook.chroot tests/mobile/themes.hook
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/image.tar.zst
+          key: mobile-image-${{ runner.arch }}-${{ hashFiles('tests/mobile/Dockerfile', 'tests/mobile/themes.hook') }}
+      - name: Image
+        run: |
+          if [ -s /tmp/image.tar.zst ]; then zstd -dc /tmp/image.tar.zst | docker load
+          else docker build -q -t $IMAGE tests/mobile && docker save $IMAGE | zstd -T0 -3 > /tmp/image.tar.zst; fi
+      - run: sudo modprobe vkms; ls /dev/dri
+      - uses: actions/cache/restore@v4
+        id: plugins
+        with:
+          path: plugins
+          key: plugins-${{ runner.arch }}-${{ hashFiles('kiteos/src/compositor/**', 'kiteos/src/scripts/build-compositor.sh') }}
+      - name: KiteOS's plug-ins for Wayfire
+        run: |
+          ls plugins/*.deb 2>/dev/null || docker run --rm -v "$PWD:/repo" -w /repo debian:trixie \
+            bash -c 'bash kiteos/src/scripts/build-compositor.sh /repo/plugins'
+      - uses: actions/cache/save@v4
+        if: steps.plugins.outputs.cache-hit != 'true'
+        with: {path: plugins, key: '${{ steps.plugins.outputs.cache-primary-key }}'}
+      - name: PINs with a real account
+        if: matrix.name == 'lock'
+        run: docker run --rm -v "$PWD:/repo:ro" $IMAGE /repo/tests/mobile/pin/real.sh
+      - name: Pictures
+        if: ${{ !cancelled() }}
+        run: tests/mobile/run.sh out ${{ inputs.only || matrix.screens }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'shell-${{ matrix.name }}', path: out, retention-days: 7, if-no-files-found: ignore}

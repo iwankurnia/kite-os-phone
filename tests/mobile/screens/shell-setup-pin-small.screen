@@ -1,0 +1,5 @@
+run = /repo/tests/mobile/shell/demo.py setup-pin
+window = Set up KiteOS
+settle = 600
+size = 360x640
+variants = light

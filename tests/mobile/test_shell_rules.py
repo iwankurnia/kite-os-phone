@@ -1,0 +1,478 @@
+"""The phone shell's rules, without a screen: Home's arrangement, which
+notifications come up, what the lock screen may say, PIN waits, tiles."""
+import json
+import os
+import time
+
+import phoneshell  # noqa: F401  (paths)
+from phoneshell import arrange, glance, notes, pinpad, radios, tiles, words
+
+FILES, MUSIC, CLOCK, CALC, NOTES, SETTINGS = ("kite-files.desktop", "kite-music.desktop", "kite-clock.desktop",
+                                              "kite-calc.desktop", "org.kiteos.Notes.desktop", "kite-settings.desktop")
+ALL = {FILES, MUSIC, CLOCK, CALC, NOTES, SETTINGS, "kite-camera.desktop", "brave-browser.desktop"}
+
+
+def items(layout):
+    return [i for page in layout["pages"] for i in page]
+
+
+def test_a_new_phone_gets_a_sensible_home():
+    home = arrange.first(ALL)
+    assert home["dock"] == ["brave-browser.desktop", "kite-camera.desktop"]
+    assert MUSIC in home["pages"][0] and FILES in home["pages"][0]
+    assert home["folders"]["1"] == {"name": "Tools", "apps": [CALC, CLOCK]}
+    assert SETTINGS in home["pages"][1]
+    assert arrange.first(set())["pages"] == [[]]
+
+
+def test_an_app_that_goes_comes_back_to_its_place():
+    home = arrange.first(ALL)
+    without = arrange.sync(home, ALL - {MUSIC, "kite-camera.desktop"})
+    assert MUSIC not in items(without) and "kite-camera.desktop" not in without["dock"]
+    again = arrange.sync(without, ALL)
+    assert again["pages"] == home["pages"] and again["dock"] == home["dock"] and not again["lost"]
+
+
+def test_folders():
+    home = {"version": 1, "pages": [[FILES, MUSIC, CLOCK]], "dock": [], "folders": {}, "lost": {}}
+    made = arrange.into(home, CLOCK, FILES)
+    assert made["pages"] == [["folder:1", MUSIC]] and made["folders"]["1"]["apps"] == [FILES, CLOCK]
+    more = arrange.into(made, MUSIC, "folder:1")
+    assert more["pages"] == [["folder:1"]] and more["folders"]["1"]["apps"] == [FILES, CLOCK, MUSIC]
+    out = arrange.out_of_folder(made, CLOCK)            # a folder of one is no folder
+    assert out["pages"] == [[FILES, CLOCK, MUSIC]] and not out["folders"]
+    assert arrange.into(home, "folder:9", FILES) is home
+    assert arrange.rename(made, "folder:1", "  My   tools ")["folders"]["1"]["name"] == "My tools"
+    assert arrange.rename(made, "folder:1", " ") is made
+    assert home["pages"] == [[FILES, MUSIC, CLOCK]]     # nothing is changed in place
+
+
+def test_moving():
+    home = {"version": 1, "pages": [[FILES, MUSIC], [CLOCK]], "dock": [NOTES], "folders": {}, "lost": {}}
+    assert arrange.move(home, FILES, 1, 0)["pages"] == [[MUSIC], [FILES, CLOCK]]
+    assert arrange.move(home, CLOCK, 0, 9)["pages"] == [[FILES, MUSIC, CLOCK]]      # the empty page goes
+    assert arrange.move(home, CLOCK, 0, 9, keep_pages=True)["pages"] == [[FILES, MUSIC, CLOCK], []]
+    assert arrange.move(home, FILES, 2, 0)["pages"] == [[MUSIC], [CLOCK], [FILES]]
+    assert arrange.to_dock(home, FILES, 0)["dock"] == [FILES, NOTES]
+    full = dict(home, dock=["a", "b", "c", "d"])
+    pushed = arrange.to_dock(full, FILES, 1)
+    assert pushed["dock"] == ["a", FILES, "b", "c"] and pushed["pages"][0] == ["d", MUSIC]
+    assert arrange.to_dock(home, "folder:1", 0) is home
+    assert items(arrange.remove(home, MUSIC)) == [FILES, CLOCK]
+
+
+def test_a_broken_file_never_stops_home(tmp_path):
+    file = tmp_path / "home.json"
+    for text in ("", "[]", "{", '{"pages": 3}', '{"pages": [3, null]}'):
+        file.write_text(text)
+        found = arrange.load(str(file))
+        assert found is None or found["pages"] == [[]]
+    file.write_text(json.dumps({"pages": [[FILES, FILES, 4, "folder:1", "folder:2"]], "dock": [FILES, MUSIC, "folder:1"],
+                                "folders": {"1": {"apps": [CLOCK, FILES, CALC]}, "2": {"apps": "x"}}, "lost": {"x": ["a"]}}))
+    found = arrange.load(str(file))
+    assert found["pages"] == [[FILES, "folder:1"]] and found["dock"] == [MUSIC]
+    assert found["folders"] == {"1": {"name": "Folder", "apps": [CLOCK, CALC]}} and found["lost"] == {}
+    arrange.save(found, str(file))
+    assert arrange.load(str(file)) == found
+
+
+def test_a_page_flows_over_when_the_screen_is_small():
+    pages = [list("abcdefghij"), ["k"]]
+    assert arrange.flow(pages, 8) == [(0, 0, list("abcdefgh")), (0, 8, ["i", "j"]), (1, 0, ["k"])]
+    assert arrange.flow([[]], 8) == [(0, 0, [])]
+
+
+def test_the_grid_fits_every_screen():
+    for width, height in ((360, 740), (360, 640), (390, 844), (430, 932), (740, 360)):
+        for cell in (96, 105):
+            grid = arrange.Grid(width, height, 36, 24, cell)
+            assert grid.rows >= 1 and grid.cell_w >= 88
+            for count in (1, 5, grid.capacity):
+                for place in range(count):
+                    x, y, w, h = grid.rect(place, count)
+                    assert x >= 0 and x + w <= width + .1 and y >= 0 and y + h <= grid.dots_y + 1, (width, height, place)
+                    found, near = grid.place_at(x + w / 2, y + 40, count)
+                    assert found == place and near > .9
+            # equal margins of 16 and equal gaps, whatever the width
+            tiles_at = [grid.rect(i, grid.columns)[0] + (grid.cell_w - 64) / 2 for i in range(grid.columns)]
+            assert abs(tiles_at[0] - 16) < .01 and abs(width - tiles_at[-1] - 64 - 16) < .01
+            # the dock: from margin to margin, 16 inside, every icon a target of its own
+            assert width - 32 - 3 <= grid.dock_w <= width - 32 if width < height else grid.dock_w <= height - 32
+            assert grid.dock_y + 72 + 12 + 24 == height and grid.dock_cell >= 52
+            first = (width - grid.dock_w) / 2 + 16
+            assert [grid.dock_place(first + 20 + i * (40 + grid.dock_gap)) for i in range(5)] == [0, 0, 1, 2, 3]
+            # the last row stands lowest, over the dock
+            assert grid.rect(0, 1)[1] == grid.rect(grid.capacity - 1, grid.capacity)[1]
+
+
+def note(i, app="WhatsApp", read=False, ago=0, urgency=1, **more):
+    return dict({"id": i, "app_name": app, "desktop_entry": app.lower(), "summary": "Rina", "body": "secret words", "time": 1000 - ago,
+                 "read": read, "urgency": urgency, "actions": []}, **more)
+
+
+def test_groups_newest_first_and_urgent_before_all():
+    found = notes.groups([note(1), note(2, "Mail"), note(3), note(4, "Alarm", urgency=2)])
+    assert [g["app"] for g in found] == ["Alarm", "WhatsApp", "Mail"]
+    assert [n["id"] for n in found[1]["notes"]] == [1, 3] and found[1]["unread"] == 2
+
+
+def test_what_comes_up_over_an_app():
+    free = dict(urgency=1, dnd=False, locked=False, shade_open=False, fullscreen=False, own_front=False)
+    assert notes.comes_up(**free)
+    for name in ("dnd", "locked", "shade_open", "fullscreen", "own_front"):
+        assert not notes.comes_up(**dict(free, **{name: True})), name
+    urgent = dict(free, urgency=2)
+    for name in ("dnd", "fullscreen", "own_front"):
+        assert notes.comes_up(**dict(urgent, **{name: True})), name
+    assert not notes.comes_up(**dict(urgent, locked=True))
+    assert not notes.comes_up(**dict(free, urgency=0))
+
+
+def test_the_lock_screen_keeps_words_to_itself():
+    records = [note(1), note(2), note(3, "Mail", read=True), note(4, "Phone", urgency=2, summary="Missed call", body="Mum")]
+    found = notes.for_lock(records)
+    assert [f["app"] for f in found] == ["Phone", "WhatsApp"]
+    assert found[1]["title"] == "2 new notifications" and "secret" not in json.dumps(found) and "Rina" not in json.dumps(found)
+    assert found[0]["title"] == "Missed call"
+    shown = notes.for_lock(records, "show")
+    assert shown[1]["title"] == "Rina" and shown[1]["text"] == "secret words"
+    assert "secret" not in json.dumps(notes.for_lock(records, "show", private={"whatsapp"}))
+    assert notes.for_lock(records, "none") == []
+
+
+def test_ago():
+    assert [notes.ago(1000, 1000 + s) for s in (0, 59, 61, 7300)] == ["now", "now", "1 min", "2 h"]
+    assert notes.ago(2000, 1000) == "now"                       # a clock that was put back
+
+
+def test_actions():
+    record = note(1, actions=[("default", ""), ("inline-reply", "Reply"), ("read", "Mark as read"), ("x", "")])
+    assert notes.actions_of(record) == ([("read", "Mark as read")], True)
+
+
+def test_pin_waits():
+    assert [pinpad.wait_after(n) for n in (0, 4, 5, 6, 7, 8, 9, 10, 50)] == [0, 0, 30, 60, 300, 900, 1800, 3600, 3600]
+    assert pinpad.wrong_words(2) == "2 wrong tries · after 5, a short wait"
+    assert pinpad.wrong_words(5, 30) == "5 wrong tries. Try again in 30 s"
+    assert pinpad.wrong_words(8, 899) == "8 wrong tries. Try again in 15 min"
+    assert pinpad.wrong_words(0) == ""
+
+
+def test_tiles():
+    assert tiles.chosen("") == list(tiles.DEFAULT) and tiles.chosen("wifi, torch,nonsense,wifi") == ["wifi", "torch"]
+    assert tiles.moved(["a", "b", "c"], "c", -1) == ["a", "c", "b"] and tiles.moved(["a", "b"], "a", -1) == ["a", "b"]
+
+
+def test_the_modem_in_plain_words():
+    modem, gpp = {"State": 8, "Sim": "/s", "SignalQuality": (70, True), "AccessTechnologies": 1 << 14, "UnlockRequired": 1}, \
+        {"RegistrationState": 1, "OperatorName": "Nusantara"}
+    found = radios.read_modem({"/m": {radios.MODEM: modem, radios.GPP: gpp}})
+    assert found["sim"] == "ready" and found["registered"] and found["technology"] == "4G" and found["strength"] == 70
+    assert radios.data_words(found, True) == "Nusantara" and radios.data_words(found, False) == "Off"
+    for change, sim, said in (({"UnlockRequired": 2}, "pin", "SIM locked"), ({"UnlockRequired": 4}, "puk", "SIM blocked"),
+                              ({"State": -1, "StateFailedReason": 2}, "missing", "No SIM"), ({"Sim": "/"}, "missing", "No SIM")):
+        found = radios.read_modem({"/m": {radios.MODEM: dict(modem, **change)}})
+        assert found["sim"] == sim and radios.data_words(found, True) == said
+    assert radios.read_modem({}) is None and radios.data_words(None, True) == "Not available"
+
+
+def test_settings_search():
+    assert words.settings_found("wifi")[0][0] == "network" and words.settings_found("dark")[0][0] == "appearance"
+    assert "security" in [f[0] for f in words.settings_found("pin")] and words.settings_found("zzz") == [] and words.settings_found("") == []
+
+
+def test_glance(tmp_path):
+    (tmp_path / "weather.json").write_text(json.dumps({"text": " 27°  light rain ", "until": 50}))
+    assert glance.read("weather", 40, str(tmp_path))["text"] == "27° light rain"
+    assert glance.read("weather", 60, str(tmp_path)) is None and glance.read("event", 0, str(tmp_path)) is None
+    for text in ("", "3", '{"text": 3}', '{"text": "x", "until": "soon"}'):
+        (tmp_path / "event.json").write_text(text)
+        assert glance.read("event", 0, str(tmp_path)) is None
+
+
+def test_wrong_pins_are_counted_across_a_restart(tmp_path):
+    from phonelock import tries
+    now, file = [100.0], str(tmp_path / "tries")
+    one = tries.Tries(file, lambda: now[0])
+    for _i in range(4):
+        one.failed()
+    assert one.left() == 0
+    one.failed()
+    assert one.left() == 30
+    now[0] += 10
+    again = tries.Tries(file, lambda: now[0])
+    assert again.wrong == 5 and again.left() == 20
+    now[0] += 30
+    assert again.left() == 0
+    again.right()
+    assert tries.Tries(file, lambda: now[0]).wrong == 0
+    (tmp_path / "tries").write_text('{"wrong": 6, "until": 9e99}')
+    assert tries.Tries(file, lambda: now[0]).left() == 60       # a file from before a restart never locks out for ever
+
+
+def test_pin_length(tmp_path):
+    from phonelock import tries
+    file = tmp_path / "pins"
+    file.write_text("sam 6\nayu 99\nbad\n")
+    assert tries.pin_length("sam", str(file)) == 6 and tries.pin_length("ayu", str(file)) == 0
+    assert tries.pin_length("rina", str(file)) == 0 and tries.pin_length("sam", "/nowhere") == 0
+
+
+def test_rows_of_tiles():
+    assert [[n for n, _w in row] for row in tiles.rows(tiles.DEFAULT)] == [
+        ["wifi", "bluetooth"], ["data", "dnd", "torch"], ["rotate", "hotspot", "flight"]]
+    assert [len(row) for row in tiles.rows(["data", "wifi", "dnd"], 2)] == [1, 1, 1]
+
+
+def test_the_steps_of_the_first_start():
+    from phonesetup import words as plan
+    ready = {"online": True, "clock_ok": True, "sim": "ready", "face": False}
+
+    def shown(**facts):
+        return [s for s in plan.STEPS if plan.wanted(s, dict(ready, **facts))]
+    assert shown() == ["hello", "wifi", "name", "pin", "battery", "apps", "safe", "gestures"]
+    assert "sim" in shown(sim="puk") and "sim" in shown(sim="missing") and "sim" not in shown(sim=None)
+    assert "sim" not in shown(sim="pin", sim_done=True)
+    assert "clock" in shown(clock_ok=False) and "apps" not in shown(online=False) and "face" in shown(finger=True)
+    assert [plan.number(s) for s in plan.STEPS if s != "clock"] == list(range(1, 11)) and plan.number("finish") == 10
+    assert not plan.clock_ok(1970) and plan.clock_ok(2026) and not plan.clock_ok(2099)
+    assert plan.zone_for("id_ID.UTF-8") == "Asia/Jakarta" and plan.zone_for("sv_SE.UTF-8") == ""
+
+
+def test_pins_that_are_too_easy():
+    from phonesetup import words as plan
+    assert plan.pin_problem("204118") == ""
+    for easy in ("000000", "123456", "654321", "345678", "121212", "204204", "12345", "abcdef", "112233"):
+        assert plan.pin_problem(easy), easy
+
+
+def test_a_pin_changed_in_settings_counts_first(tmp_path):
+    from phonelock import tries
+    system = tmp_path / "pins"
+    system.write_text("sam 6\n")
+    own = tmp_path / ".config" / "kite" / "pin"
+    own.parent.mkdir(parents=True)
+    assert tries.pin_length("sam", str(system), str(tmp_path)) == 6
+    own.write_text("0\n")
+    assert tries.pin_length("sam", str(system), str(tmp_path)) == 0
+    own.write_text("8\n")
+    assert tries.pin_length("sam", str(system), str(tmp_path)) == 8
+    own.write_text("4\n")
+    assert tries.pin_length("sam", str(system), str(tmp_path)) == 0
+    own.write_text("rubbish")
+    assert tries.pin_length("sam", str(system), str(tmp_path)) == 6
+
+
+def test_the_guard_counts_and_the_screen_only_reads(tmp_path):
+    from phonelock import tries
+    now = [1000.0]
+    (tmp_path / "sam").write_text("6 1060\n")
+    one = tries.Tries(str(tmp_path / "own"), lambda: now[0], "sam", str(tmp_path))
+    assert one.wrong == 6 and one.left() == 60
+    one.failed()
+    assert one.wrong == 6 and not (tmp_path / "own").exists()
+    (tmp_path / "sam").write_text("")
+    one.failed()
+    assert one.wrong == 0
+
+
+def test_kite_pin_guard(tmp_path):
+    import subprocess
+    guard = os.path.join(os.path.dirname(phoneshell.HERE), "kite-pin-guard")
+    env = dict(os.environ, KITE_TRIES=str(tmp_path), PAM_USER="sam")
+
+    def ask(what, **more):
+        return subprocess.run(["sh", guard, what], env=dict(env, **more)).returncode
+    own = tmp_path / ("sam.root" if os.getuid() == 0 else "sam")
+    assert ask("check") == 0
+    for _i in range(4):
+        ask("failed")
+    assert ask("check") == 0 and own.read_text().startswith("4 ")
+    ask("failed")
+    assert ask("check") == 1
+    wrong, until = own.read_text().split()
+    assert wrong == "5" and 25 <= int(until) - time.time() <= 31
+    own.write_text("7 99999999999\n")            # the clock was put back
+    assert ask("check") == 1 and int(own.read_text().split()[1]) - time.time() <= 301
+    own.write_text("7 1\n")
+    assert ask("check") == 0
+    ask("failed")
+    assert int(own.read_text().split()[1]) - time.time() > 800
+    ask("right")
+    assert ask("check") == 0
+    assert ask("check", PAM_USER="../../etc") == 0 and ask("failed", PAM_USER="") == 0
+
+
+ICONS = "/usr/share/icons/KiteOS" if os.path.isdir("/usr/share/icons/KiteOS") else os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(phoneshell.HERE))))),
+    "..", "kite-shell/usr/share/icons/KiteOS")
+
+
+def test_no_icon_of_the_theme_is_cut_off():
+    """Every app's icon as the dock moves and scales it: nothing touches the
+    edge of its box. (On tiles and in folders the theme's own drawing is used,
+    and none of those goes beyond its box.)"""
+    import glob
+    import gi
+    gi.require_version("GdkPixbuf", "2.0")
+    from gi.repository import GdkPixbuf
+    from phoneshell import apps
+    files = sorted(glob.glob(os.path.join(ICONS, "42x42/apps/*.svg")))
+    assert len(files) > 40, ICONS
+    cut = []
+    for file in files:
+        def load(px, name=file):
+            return GdkPixbuf.Pixbuf.new_from_file_at_size(name, px, px)
+        surface = apps.even(load, 120)
+        data, stride = bytes(surface.get_data()), surface.get_stride()
+        edge = max(max(data[3:480:4]), max(data[119 * stride + 3:119 * stride + 480:4]), max(data[3::stride]), max(data[479::stride]))
+        if edge > 12:
+            cut.append("%s in the dock: %d" % (os.path.basename(file), edge))
+    assert not cut, cut
+
+
+def test_icons_of_the_dock_look_equally_large():
+    from gi.repository import GdkPixbuf
+    from phoneshell import apps
+
+    def load(name):
+        return lambda px: GdkPixbuf.Pixbuf.new_from_file_at_size(os.path.join(ICONS, "42x42/apps/%s.svg" % name), px, px)
+
+    def seen(name):
+        picture = Gdk_pixbuf(apps.even(load(name), 120))
+        left, top, right, foot = apps.outline(picture)
+        data, stride = picture.get_pixels(), picture.get_rowstride()
+        area = sum(sum(data[y * stride + 3:y * stride + 480:4]) for y in range(120)) / 255.0 / 14400
+        return (area * (right - left) * (foot - top) / 14400.0) ** .5
+    sizes = [seen(n) for n in ("kite-launcher", "kite-inbox", "brave-browser", "kite-camera", "kite-files", "kite-photos")]
+    assert max(sizes) / min(sizes) < 1.12, sizes
+
+
+def Gdk_pixbuf(surface):                # noqa: N802
+    import gi
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk
+    return Gdk.pixbuf_get_from_surface(surface, 0, 0, 120, 120)
+
+
+def test_an_app_that_was_in_a_folder_comes_back():
+    home = {"version": 1, "pages": [[FILES, "folder:1"]], "dock": [], "folders": {"1": {"name": "Tools", "apps": [MUSIC, CLOCK]}},
+            "lost": {}}
+    without = arrange.sync(home, {FILES, CLOCK})
+    assert without["pages"] == [[FILES, CLOCK]] and not without["folders"]
+    assert MUSIC in arrange.sync(without, {FILES, CLOCK, MUSIC})["pages"][0]
+
+
+def test_a_month_on():
+    import datetime
+    from phonesetup import words
+    assert words.month_on(datetime.datetime(2026, 1, 31, 9, 5), 1) == datetime.datetime(2026, 2, 28, 9, 5)
+    assert words.month_on(datetime.datetime(2026, 1, 15), -1) == datetime.datetime(2025, 12, 15)
+    assert words.month_on(datetime.datetime(2026, 12, 1), 1) == datetime.datetime(2027, 1, 1)
+
+
+def test_the_frosted_wallpaper_has_no_dark_foot():
+    from kiteshell import mica
+    picture = os.path.join(os.path.dirname(os.path.dirname(ICONS)), "backgrounds", "kite", "bloom.jpg")
+    for width, height in ((360, 740), (740, 360), (360, 640), (412, 915)):
+        surface = mica.make(picture, "fill", width, height)
+        data, stride, high = surface.get_data(), surface.get_stride(), surface.get_height()
+        light = [sum(data[y * stride + 40:y * stride + 43]) for y in (high - 9, high - 1)]
+        assert light[1] > light[0] * .9, (width, height, light)
+
+
+def test_keyboard_button_only_where_it_is_needed():
+    from phoneshell import keys
+    app = {"base": "app", "keyboard": False, "keyboard_button": False, "panel": ""}
+    assert not keys.button_wanted(app, False, True)             # it opens by itself
+    assert keys.button_wanted(app, True, True)                  # the app cannot say where its fields are
+    assert keys.button_wanted(dict(app, keyboard_button=True), False, True)
+    assert keys.button_wanted(app, False, False)                # "Open it by itself" is off
+    for state in (dict(app, keyboard=True), dict(app, base="home"), dict(app, panel="start")):
+        assert not keys.button_wanted(state, True, False)
+
+
+def test_the_battery_percentage_can_be_switched_off(monkeypatch):
+    from kiteshell import shellconf
+    from phoneshell import device
+    for said, shown in (({}, True), ({"battery_percentage": "true"}, True), ({"battery_percentage": "false"}, False)):
+        monkeypatch.setattr(shellconf, "values", lambda said=said: said)
+        assert device.percent_wanted() is shown
+
+
+def test_no_backup_over_a_connection_that_costs(monkeypatch):
+    from gi.repository import Gio
+    from kiteshell import backup
+    from phoneshell import app
+    began, config, costs = [], {}, [True]
+    monkeypatch.setattr(backup.Backup, "consider", lambda self: began.append(dict(config)))
+    monkeypatch.setattr(backup.engine, "read_config", lambda: config)
+    monkeypatch.setattr(Gio.NetworkMonitor, "get_default", lambda: type("Net", (), {"get_network_metered": lambda self: costs[0]})())
+    app.Shell.frugal_backup()
+    config.update(folder="/home/sam/nas", mount="/home/sam/nas")        # a folder on the network
+    backup.Backup.consider(None)
+    assert not began
+    costs[0] = False
+    backup.Backup.consider(None)
+    config.update(folder="", mount="", uuid="1234-ABCD")                # a drive: costs nothing
+    costs[0] = True
+    backup.Backup.consider(None)
+    assert len(began) == 2
+
+
+def test_the_battery_warns_once_on_each_step_down():
+    from phoneshell import lowbattery
+    steps = lowbattery.Steps()
+    said = [steps.update(percent, True) for percent in (60, 21, 20, 19, 11, 10, 11, 10, 6, 5, 3)]
+    assert said == [None, None, "ask", None, None, "save", None, None, None, "last", None]
+    assert steps.update(3, False) == "gone" and steps.update(4, False) is None     # charging: the card goes, once
+    assert steps.update(18, True) == "ask"                      # the next time down
+    assert lowbattery.Steps().update(4, True) == "last"         # switched on almost empty
+    assert lowbattery.Steps().update(None, True) is None
+
+
+def test_battery_saver_comes_by_itself_and_can_be_undone():
+    from phoneshell import lowbattery
+
+    class Phone:
+        def __init__(self, stop):
+            self.stop, self.asked, self.notes, self.gone = stop, [], self, []
+            self.device = self
+
+        def power_stop(self):
+            return self.stop
+
+        def set_power(self, stop):
+            self.stop = stop
+            self.asked.append(stop)
+
+        def dismiss(self, ids):
+            self.gone += ids
+
+    def phone(stop):
+        warns = lowbattery.Battery(Phone(stop))
+        warns.cards, warns.note_id = [], 7
+        warns.notify = lambda step, title, words, actions: warns.cards.append((title, words, actions[:1]))
+        return warns, warns.app
+
+    def press(warns, key):
+        warns.on_action(None, None, None, None, None, type("P", (), {"unpack": lambda self: (warns.note_id, key)})())
+
+    warns, app = phone(1)
+    warns.say("ask", 20)
+    assert warns.cards == [("20 % left", "Battery saver makes it last longer.", ["saver"])] and not app.asked
+    warns.say("save", 10)
+    assert app.asked == [0] and warns.cards[1] == ("10 % left", "Battery saver is on now.", ["undo"])
+    press(warns, "undo")
+    assert app.asked == [0, 1] and app.gone == [7]
+    warns.say("last", 5)                                        # undone stays undone until the next charge
+    assert app.asked == [0, 1] and warns.cards[2] == ("5 % left", "Plug in the charger soon.", [])
+    warns.withdraw()
+    warns.say("save", 9)
+    assert app.asked == [0, 1, 0]
+    warns, app = phone(0)                                       # it was on already: nothing to say at 10 %
+    warns.say("save", 10)
+    assert not warns.cards and not app.asked
+    warns, app = phone(None)                                    # no kite-power: no promise
+    warns.say("ask", 20)
+    assert warns.cards == [("20 % left", "Plug in the charger soon.", [])]

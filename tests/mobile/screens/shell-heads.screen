@@ -1,0 +1,3 @@
+run = /repo/tests/mobile/shell/demo.py heads
+window = kite-heads-up
+settle = 300
