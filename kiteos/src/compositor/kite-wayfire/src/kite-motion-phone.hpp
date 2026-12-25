@@ -2725,6 +2725,11 @@ class phone_t
     {
         const auto s = screen();
         woke_before = woke_after = false;
+        if (layer == layer_t::CARDS)
+        {
+            commit_order(); // still opening, but it is the last one used: the others lie beside it
+        }
+
         auto pose = front_pose();
         if (layer == layer_t::CARDS)
         {

@@ -15,7 +15,7 @@ if [ ! -s "$tar" ]; then
         apt-get install -y -q --no-install-recommends systemd-sysv dbus dbus-user-session libpam-systemd polkitd udev \
             kmod procps iproute2 sudo curl ca-certificates linux-image-amd64 initramfs-tools zstd python3 python3-gi \
             gir1.2-gtk-3.0 pipewire pipewire-pulse pipewire-bin wireplumber pulseaudio-utils wayfire wlr-randr \
-            wl-clipboard wtype grim python3-pywayland python3-cffi-backend python3-numpy python3-pil python3-gi-cairo libwayland-dev wayland-protocols \
+            wl-clipboard wtype grim python3-pywayland python3-cffi-backend python3-numpy python3-pil python3-gi-cairo libwayland-dev wayland-protocols pkg-config \
             gir1.2-gdkpixbuf-2.0 libgl1-mesa-dri fonts-dejavu-core adwaita-icon-theme systemd-zram-generator util-linux &&
         apt-get clean && rm -f /usr/sbin/policy-rc.d'
     docker export life-rootfs > "$tar"

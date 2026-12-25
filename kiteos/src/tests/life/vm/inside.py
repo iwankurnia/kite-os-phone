@@ -913,7 +913,7 @@ def phone_begins():
     shell = subprocess.Popen(["python3", "/test/shell.py"], user=UID, group=UID, env=dict(env(), PYTHONUNBUFFERED="1"),
                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open("/tmp/shell.log", "w"), text=True)
     ok = shell.stdout.readline().strip() == "ready"
-    check("Home, shades and lock screen of a stand-in shell", ok, "" if ok else read("/tmp/shell.log")[-800:])
+    check("Home, shades and lock screen of a stand-in shell", ok, "" if ok else read("/tmp/shell.log")[-3000:])
     hang, motion = Listener("kite-hang/watch"), Listener("kite-mobile/watch")
     phone_app("life-a", RED)
     phone_app("life-b", GREEN)
@@ -975,7 +975,6 @@ def phone_task_view():
     image = picture("task-view")
     check("their cards show their last pictures", share(image, RED) > 0.03 and share(image, GREEN) > 0.03,
           "%.3f %.3f" % (share(image, RED), share(image, GREEN)))
-    say("     words at the cards: %s" % prop(LIFE, "Running"))
     thaw = Thaw("life-a")
     finger.tap(*card("life-a"))
     ok = wait(lambda: state()["app_id"] == "life-a", 2)
