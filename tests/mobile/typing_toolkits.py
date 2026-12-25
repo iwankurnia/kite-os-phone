@@ -192,17 +192,6 @@ def kit(out):
             focus = [w["focus"] for w in app.tree()["windows"] if w["focus"]]
             top = session.keyboard_top()
             check("kit: the field %s stays in sight" % name, focus and focus[0][1] > 60 and focus[0][1] + focus[0][3] <= top - 12, (focus, top))
-        # The lowest one, half under the tabs, with no keyboard there: the page is on its way to show it as the keyboard
-        # comes, and goes on to where it has to be then (it stopped where it had been going to, under the keyboard)
-        session.drag(2, 200, 120, 202, 160)
-        time.sleep(1.2)
-        check("kit: Back puts the keyboard away", session.keyboard_top() is None)
-        session.tap(*app.find("Phone number"))
-        check("kit: Phone number brings it", phone.up())
-        app.quiet(500)
-        focus = [w["focus"] for w in app.tree()["windows"] if w["focus"]]
-        top = session.keyboard_top()
-        check("kit: the lowest field stays in sight", focus and top and focus[0][1] > 60 and focus[0][1] + focus[0][3] <= top - 12, (focus, top))
             phone.picture(name.lower())
         phone.type("\n", K.LETTERS, K.PASSWORD)      # Next: the field below, out of sight till now
         time.sleep(0.4)
@@ -217,6 +206,16 @@ def kit(out):
         down = phone.up(False)
         words = [w.get("text") for w in app.tree()["windows"][0]["widgets"] if w.get("text")]
         check("kit: Back closes only the keyboard", down and "Fields" in words, (down, session.keyboard_top(), words))
+        # The lowest field, half under the tabs, with no keyboard there: the page is on its way to show it as the keyboard
+        # comes, and goes on to where it has to be then (it went where it had been going to, under the keyboard)
+        session.drag(180, 250, 180, 600, 160)
+        time.sleep(1.5)
+        session.tap(*app.find("Phone number"))
+        check("kit: a tap into the lowest field brings it", phone.up())
+        app.quiet(600)
+        focus = [w["focus"] for w in app.tree()["windows"] if w["focus"]]
+        top = session.keyboard_top()
+        check("kit: the lowest field stays in sight", focus and top and focus[0][1] > 60 and focus[0][1] + focus[0][3] <= top - 12, (focus, top))
         app.end()
         app = session.app("kite-mobile-gallery ask")
         app.quiet(500)
