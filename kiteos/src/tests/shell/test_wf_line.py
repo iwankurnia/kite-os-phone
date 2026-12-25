@@ -71,7 +71,8 @@ def spin(seconds):
 def test_a_call_that_gives_up_is_lost_and_an_order_is_not(busy):
     with pytest.raises(wf.Error):
         wf.call("kite-mobile/home", timeout=.2)
-    said, line = [], wf.Line(said.append)
+    said = []
+    line = wf.Line(said.append)
     began = time.monotonic()
     assert line.order("one") and line.order("bad") and line.order("two")
     assert time.monotonic() - began < .2, "it waited"
