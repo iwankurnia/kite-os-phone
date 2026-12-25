@@ -21,3 +21,27 @@ exists; there is no key.**
   `release.yml`, too, and `kite-crypt` in the list of `tools/release/build.sh`.
 - `wip/kiteos-18` brings a newer `kite-update`: ours is changed in `all_releases`, `plan`, `Downloads`, `recover`, `main`, `finish`.
 - `Release` can only be started by hand once the file is on main.
+
+## Proven, and by what
+| Run | Shows |
+|---|---|
+| Updates 51776767114 | `kite-kernel` and `boot-partition` on a loop device, with Debian's tools and with busybox; `kite-update` with real packages; release beside release; signing |
+| Kernel boot 51774021309 | uniLoader in QEMU with two real kernels: the button, no button, a register that reads as nothing, no second kernel, a damaged one |
+| Kernel 51773080865 | fits: one kernel 17.5 MB, with a second one 25.7 (each start-up image 1.9 more, so about 29.5 of 33.5) |
+| Image 51775220292 | 67 of 67 in QEMU: switched off while BOOT is written, three failed starts, volume down, a good start, back by hand; EFS, RECOVERY, SYSTEM the same byte for byte |
+| Release 51779939397 | the files of a release (28 MB), and a second build beside the first: every file the same |
+
+## Only the phone can tell
+- That S-Boot loads an image of 29.5 MB as it does one of 19. The first release has no second kernel, the second one has. **Try that one with a computer beside the phone.**
+- The register of the buttons in uniLoader (0x11cb0064, from Samsung's source), and that holding Volume down through a restart means nothing to S-Boot.
+- How long the second kernel takes to unpack with the processor's caches off: some seconds, estimated.
+- That TWRP 3.6.2 opens our root file system and "Install Image" writes BOOT from it. **Try this once on the first day, before any kernel is written from the phone:** it is the last way back that needs no computer.
+- BOOT's number in the storage (noted at the first good start), the speed of the write, the gauge in the start-up image.
+
+## Audit of the track's own work
+High: (1) with the writer killed while the phone went on, BOOT could hold half a kernel and the phone advised a restart; now it is looked at first, and the status says "damaged" until then. (2) ext4's
+`orphan_file` would have kept TWRP from writing to the root file system after a crash, just when it is the way back; the image goes without it. Medium: a disk that stayed busy left a record that blocked the next try;
+the former kernel could not be put back for good from the start-up image once the new one had started KiteOS (a screen that stays black); the questions of the start-up image stood between the kernel's messages, every line twice; a name of a kernel that did not change
+between builds would have let modules of one be loaded by another. Low: closing Settings could have ended the program between two steps; Debian's busybox has no `flock`.
+
+Open: an independent round, above all over `boot-partition`, `exchange()` and `put_back()`. A phone on the development image gets the normal kernel only with a release made from a later commit.
