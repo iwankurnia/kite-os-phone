@@ -548,6 +548,8 @@ def main(args):
     except OSError as e:                                # a full or failing disk, before anything was written: see exchange()
         say("%s: %s" % (e.strerror, e.filename or "the phone's storage"), sys.stderr)
         return 3 if record("trial").get("STATE") == "damaged" else 1
+    finally:
+        os.close(lock)
     return 0
 
 

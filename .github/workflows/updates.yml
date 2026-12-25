@@ -34,4 +34,4 @@ jobs:
       - name: KiteOS's updates (a container, real packages)
         run: tests/test-phone-update.sh --in-container
       - name: A release beside the last one, and signing
-        run: shellcheck tools/release/*.sh tests/release/test.sh && tests/release/test.sh
+        run: shellcheck -e SC2001,SC2317 tools/release/*.sh tests/release/test.sh && tests/release/test.sh

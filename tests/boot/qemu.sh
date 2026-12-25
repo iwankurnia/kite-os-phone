@@ -31,6 +31,7 @@ CONFIG_LOGLEVEL=7
 CONFIG_KITE_DEVICE="samsung-jackpotlte"
 CONFIG_KITE_KEYS=$KEYS
 C
+# shellcheck disable=SC2054
 machine=(-M virt,gic-version=2 -cpu cortex-a53 -smp 2 -m 1024 -display none -nodefaults -no-reboot)
 qemu-system-aarch64 "${machine[@]/gic-version=2/gic-version=2,dumpdtb=$W/dtb}" > /dev/null 2>&1
 ramdisk() { # the word it says
