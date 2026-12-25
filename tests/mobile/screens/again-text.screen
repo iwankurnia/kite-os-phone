@@ -14,3 +14,5 @@ step = tap Close Find
 step = tap Find
 step = wait 400
 group = tools
+# in its bar, beside its buttons
+allow = .km-search

@@ -240,6 +240,9 @@ def window(Base, Doc, prefs, save_prefs, apply_zoom):       # noqa: N803 - class
 
         def hide_find(self):
             self.find_bar.hide()
+            for entry in (self.find_entry, self.replace_entry):     # their bar goes, and all that is still in it
+                if entry.get_parent() is not None:
+                    entry.get_parent().remove(entry)
             for name in ("find", "replace"):
                 self.page.foot_bar(name, None)
             self.where.set_visible_child_name("place")

@@ -159,6 +159,7 @@ def make_app():
             if TEST is not None:
                 self.list = [Camera("test-%d" % i, "Test camera %d" % i if TEST["count"] > 1 else "Test camera",
                                     cd.TEST_CAPS, test=i) for i in range(1, TEST["count"] + 1)]
+                self.assign_facings()
                 return
             self.provider = (phone.provider() if phone else None) or \
                 Gst.DeviceProviderFactory.get_by_name("v4l2deviceprovider")

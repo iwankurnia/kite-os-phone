@@ -175,6 +175,7 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
 
             # over the picture's upper end: is it on, the light, the settings
             top = self.top_row = Gtk.Box(spacing=space.CARD_GAP)
+            top.set_size_request(-1, metrics.TARGET)            # with and without a button at its end
             self.status = Gtk.Box(spacing=space.HEAD_GAP)
             kiteui.add_class(self.status, "kk-over-chip")
             self.status.set_valign(centre)
@@ -242,7 +243,7 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             the light for a photo and the microphone for a video."""
             self.thumb = Gtk.Button()
             kiteui.add_class(self.thumb, "kite-camera-thumb", "kk-cam-thumb")
-            km.set_name(self.thumb, "Open the last photo")
+            km.set_name(self.thumb, "Photos")
             self.thumb_area = Gtk.DrawingArea()
             self.thumb_area.set_size_request(THUMB, THUMB)
             self.thumb_area.connect("draw", self._draw_thumb)

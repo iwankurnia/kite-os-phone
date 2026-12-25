@@ -346,6 +346,8 @@ def window(Base, videodata):                    # noqa: N803 - a class
             self._release()
             self._stop_tick()
             self._light_back()
+            if hasattr(self.picture, "set_shown"):
+                self.picture.set_shown(False)   # the next film opens the hole when it is there
             page.remove(self.stack)
             light(self, False, "kk-see-through")
             self.app.mpris.changed(Metadata=True, PlaybackStatus=True)

@@ -356,6 +356,8 @@ def window(Base, state, termargs):          # noqa: N803 - a class
             self.phone.back_changed()
 
         def hide_find(self):
+            if self.find_entry.get_parent() is not None:        # its bar goes, and all that is still in it
+                self.find_entry.get_parent().remove(self.find_entry)
             self.page.foot_bar("find", None)
             self.key_box.show()
             self.current().hide_find()
