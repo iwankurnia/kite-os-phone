@@ -234,7 +234,9 @@ def test_the_steps_of_the_first_start():
     assert "sim" in shown(sim="puk") and "sim" in shown(sim="missing") and "sim" not in shown(sim=None)
     assert "sim" not in shown(sim="pin", sim_done=True)
     assert "clock" in shown(clock_ok=False) and "apps" not in shown(online=False) and "face" in shown(finger=True)
-    assert [plan.number(s) for s in plan.STEPS if s != "clock"] == list(range(1, 11)) and plan.number("finish") == 10
+    assert [plan.number(s) for s in plan.STEPS if s not in ("clock", "recovery")] == list(range(1, 11))
+    assert shown(crypt=True)[3:5] == ["pin", "recovery"] and plan.number("recovery") == plan.number("pin")
+    assert plan.number("finish") == 10
     assert not plan.clock_ok(1970) and plan.clock_ok(2026) and not plan.clock_ok(2099)
     assert plan.zone_for("id_ID.UTF-8") == "Asia/Jakarta" and plan.zone_for("sv_SE.UTF-8") == ""
 

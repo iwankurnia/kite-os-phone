@@ -300,7 +300,7 @@ def main():
 
     def again(phone, env):
         return phone.tool("create", NAME, "--fresh", secret=NEW, env=env)
-    begun = Phone(os.path.join(WORK, "fresh"))
+    begun = Phone(os.path.join(WORK, "begun"))
     shutil.copy(plain.image, begun.image)
     begun.on()
     sh("cp", "-aT", begun.path("home/sam"), begun.path("etc/skel"))

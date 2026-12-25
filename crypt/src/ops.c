@@ -84,6 +84,39 @@ static int quick_check(const char *name, const char *secret)
 	return other ? WRONG : OK;
 }
 
+/* "sam 6" in /var/lib/kite/pins: the sign-in screen shows keys for six digits.
+ * Whoever changes the PIN knows how many it has now; the screen cannot. */
+static void pins_keep(const char *name, const char *secret)
+{
+	size_t digits = strspn(secret, "0123456789"), n = strlen(name);
+	char text[4096], path[600], new[640], *line, *rest;
+	FILE *out;
+	int fd;
+	ssize_t have = 0;
+
+	if (secret[digits] || digits < 6 || digits > 12)
+		digits = 0;
+	snprintf(path, sizeof(path), "%s", at("/var/lib/kite/pins"));
+	snprintf(new, sizeof(new), "%s.new", path);
+	fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd >= 0) {
+		have = read_whole(fd, text, sizeof(text) - 1);
+		close(fd);
+	}
+	text[have > 0 ? have : 0] = 0;
+	out = fopen(new, "we");
+	if (!out)
+		return;
+	for (line = strtok_r(text, "\n", &rest); line; line = strtok_r(NULL, "\n", &rest))
+		if (strncmp(line, name, n) || line[n] != ' ')
+			fprintf(out, "%s\n", line);
+	if (digits)
+		fprintf(out, "%s %zu\n", name, digits);
+	fchmod(fileno(out), 0644);
+	if (fclose(out) || rename(new, path))
+		unlink(new);
+}
+
 /* --------------------------------------------------------------- sign-in -- */
 /* The home opens with this recovery key, or not (WRONG) */
 static int open_with(const struct person *p, const char *recovery, const uint8_t id[ID_LEN])
@@ -237,6 +270,7 @@ int op_create(const char *name, const char *secret, bool fresh)
 		unlink(saved);
 	}
 	quick_keep(name, secret);
+	pins_keep(name, secret);
 	waiting_folder(&p);
 	step("done");
 	close(lock);
@@ -267,6 +301,8 @@ int op_change(const char *name, const char *old, const char *new)
 		wipe(recovery, sizeof(recovery));
 		if (!rc && home_look(&p, id) == HOME_OPEN)
 			quick_keep(name, new);
+		if (!rc)
+			pins_keep(name, new);
 	}
 	step("done");
 	close(lock);
@@ -300,6 +336,8 @@ int op_recover(const char *name, const char *typed, const char *new)
 		    keyfile_write(name, &next, false, new, recovery))
 			rc = KEPT;	/* open all the same: somebody has to make room */
 		quick_keep(name, new);
+		if (!rc)
+			pins_keep(name, new);
 		waiting_end(&p, true);
 	}
 	wipe(recovery, sizeof(recovery));

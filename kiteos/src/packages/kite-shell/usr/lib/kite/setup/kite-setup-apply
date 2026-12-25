@@ -20,6 +20,8 @@ shell. Secrets (passwords) come on stdin, never on a command line.
   kite-setup-apply user NAME FULL-NAME [PICTURE]  the computer's first
         account (administrator); the password is the first line of stdin;
         again with another NAME replaces the account setup made
+  kite-setup-apply encryption state|recovery|card|saved   is that account's home
+        encrypted; its recovery key (the PIN on stdin), shown or put on a card
   kite-setup-apply hostname NAME
   kite-setup-apply signin add face|fingerprint      enrol for the account made
   kite-setup-apply signin use METHOD PLACE on|off   PLACE: login, lock, admin
@@ -527,6 +529,7 @@ def remove_account(rec):
             say("Kept %s: it is not the account setup made any more (another uid or home)" % rec["name"])
         return False
     name = rec["name"]
+    crypt("forget", name)               # what lies over an encrypted home
     rc, out = run(["userdel", "--remove", name], timeout=120)
     if rc != 0:
         say("Could not remove %s: %s" % (name, out.strip()))
@@ -537,8 +540,45 @@ def remove_account(rec):
             shutil.rmtree(path(rel), ignore_errors=True)
         else:
             remove(rel)
+    crypt("forget", name)               # and what only it needed
     say("Removed the account %s" % name)
     return True
+
+
+CRYPT = "/usr/sbin/kite-crypt"
+
+
+def crypt(*args, secret=""):
+    """(exit status, words) of kite-crypt, a phone's package that encrypts the
+    home (docs/ENCRYPTION.md of KiteOS for phones). 127 where it is not there:
+    then everything is as on a laptop."""
+    if not LIVE or not os.access(CRYPT, os.X_OK):
+        return 127, ""
+    return run([CRYPT] + list(args), stdin=secret + "\n")
+
+
+def cmd_encryption(args):
+    """state; with the PIN on stdin: recovery (the recovery key), card (write it
+    to a memory card); saved (somebody has it)."""
+    name = made_account()
+    if len(args) != 1 or args[0] not in ("state", "recovery", "card", "saved") or not name:
+        raise Refused("say: encryption state|recovery|card|saved")
+    if args[0] == "state":
+        rc, out = crypt("status", name)
+        say(out.strip() if rc in (0, 2) else "encrypted=no")
+        return
+    if args[0] == "saved":
+        crypt("saved", name)
+        return
+    rc, out = crypt("recovery", name, secret=secret_line())
+    if rc != 0:
+        raise RuntimeError("The recovery key could not be read.")
+    if args[0] == "recovery":
+        say(out.strip().splitlines()[-1])
+        return
+    sys.path.append("/usr/lib/kite/mobile")
+    from kitecrypt import card
+    say(card.save_as_root(out.strip().splitlines()[-1]))
 
 
 def picture_bytes(picture):
@@ -676,7 +716,8 @@ def cmd_user(args):
     phone_pam = "/usr/lib/kite/mobile/kite-phone-pam"
     if os.path.exists(phone_pam):       # on a phone: six digits may be a password, and wrong ones make one wait
         subprocess.run([phone_pam, "on"], stdin=subprocess.DEVNULL, check=False)
-    must(["chpasswd"], "Setting the password", stdin="%s:%s\n" % (name, password))
+    if crypt("create", name, "--fresh", secret=password)[0] != 0:
+        must(["chpasswd"], "Setting the password", stdin="%s:%s\n" % (name, password))
     keep_pin(name, password)
     uid, gid, home = passwd()[name]
     if data is not None:
@@ -833,7 +874,7 @@ def cmd_cleanup(args):
 # ---------------------------------------------------------------- main --
 COMMANDS = {"prepare": cmd_prepare, "locale": cmd_locale, "timezone": cmd_timezone, "keyboard": cmd_keyboard,
             "wifi": cmd_wifi, "update": cmd_update, "user": cmd_user, "hostname": cmd_hostname,
-            "clock": cmd_clock, "choices": cmd_choices,
+            "clock": cmd_clock, "choices": cmd_choices, "encryption": cmd_encryption,
             "signin": cmd_signin, "extras": cmd_extras, "finish": cmd_finish, "reset": cmd_reset,
             "cleanup": cmd_cleanup}
 ANY_TIME = ("prepare", "reset", "cleanup")

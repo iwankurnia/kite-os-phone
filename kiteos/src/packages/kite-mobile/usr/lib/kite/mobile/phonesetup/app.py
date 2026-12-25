@@ -20,6 +20,9 @@ from phoneshell import emergency, look, radios  # noqa: E402
 from phoneshell.statusbar import BarRow  # noqa: E402
 
 from . import steps, words  # noqa: E402
+from kitecrypt.step import Recovery  # noqa: E402
+
+steps.STEPS["recovery"] = Recovery
 
 
 def label(text="", *classes, lines=6, xalign=0.0):
@@ -33,7 +36,7 @@ class Setup:
         self.window, self.demo = window, demo
         self.state = state.load()
         self.secret = ""                        # the PIN or password: in memory only
-        self.facts = {"online": False, "clock_ok": words.clock_ok(datetime.date.today().year), "sim": None}
+        self.facts = {"crypt": demo or os.path.exists("/usr/sbin/kite-crypt"), "online": False, "clock_ok": words.clock_ok(datetime.date.today().year), "sim": None}
         self.frame = kitwindow.Frame(window)
         self.frame.inline_sheets = True         # one window in cage: a second would lie over the keyboard
         window.get_style_context().add_class("ms-setup")

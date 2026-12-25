@@ -152,6 +152,11 @@ class Card(Gtk.Box):
             widget.set_no_show_all(True)
             for child in widget.get_children():
                 child.show_all()
+        self.forgot = km.TextButton("Forgot your PIN?", lambda: self.screen.show_recover())
+        self.forgot.set_halign(Gtk.Align.START)
+        self.forgot.set_no_show_all(True)
+        self.forgot.get_child().show()
+        said.pack_start(self.forgot, False, False, 0)
         self.face = km.TextButton("Use your face again", lambda: self.on_retry and self.on_retry())
         self.face.set_no_show_all(True)
         self.use(0)
@@ -267,6 +272,7 @@ class Card(Gtk.Box):
         if before and not left:
             text = before
         self.message.set_text(text)
+        self.forgot.set_visible(bool(self.tries.wrong) and self.screen.can_recover())
         self.pad.set_sensitive(left == 0)
         self.row.set_sensitive(left == 0)
         if left and not self._wait:
@@ -875,6 +881,37 @@ class Screen(Gtk.Overlay):
 
     def show_emergency(self):
         self._cover(emergency.view(lambda: self.show_stage("card", animate=False), own=self.login))
+
+    # -- the recovery key, after a restart (kitecrypt)
+    shut = None
+
+    def can_recover(self):
+        """Is this the sign-in, and the home still shut? Asked once, after a wrong PIN."""
+        if not self.login or not self.person_name:
+            return False
+        if self.shut is None:
+            try:
+                from kitecrypt import client
+                state = client.state(self.person_name)
+                self.shut = state["encrypted"] and not state["open"]
+            except Exception as e:              # noqa: BLE001 - not installed whole
+                phoneshell.log("no recovery key here: %s" % e)
+                self.shut = False
+        return self.shut
+
+    def show_recover(self):
+        from kitecrypt.recover import Recover
+
+        def done(digits):
+            self.show_stage("card", animate=False)
+            if digits is not None:
+                self.shut = False
+                self.card.known = digits
+                self.card.tries.wrong, self.card.tries.until = 0, 0.0
+                self.card.use(digits)
+                self.card.message.set_text("Open again. Enter your new PIN." if digits else "Open again. Enter your new password.")
+                self.keys_wanted()
+        self._cover(Recover(self.person_name, done))
 
     def show_power(self):
         from phoneshell.cards import PowerMenu

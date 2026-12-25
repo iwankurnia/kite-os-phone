@@ -27,7 +27,7 @@ def zone_for(language, zones=()):
     return zone if zone and (not zones or zone in zones) else ""
 
 
-STEPS = ("hello", "wifi", "clock", "sim", "name", "pin", "face", "battery", "apps", "safe", "gestures")
+STEPS = ("hello", "wifi", "clock", "sim", "name", "pin", "recovery", "face", "battery", "apps", "safe", "gestures")
 SHOWN = 10                      # the clock is asked only when nothing else can tell the time
 
 
@@ -40,6 +40,8 @@ def wanted(step, facts):
         return facts.get("sim") in ("missing", "pin", "puk", "failed") and not facts.get("sim_done")
     if step == "face":
         return bool(facts.get("face") or facts.get("finger"))
+    if step == "recovery":                      # the home is encrypted with the PIN (kitecrypt); not where that is not installed
+        return bool(facts.get("crypt"))
     if step == "apps":
         return bool(facts.get("online"))
     return True
@@ -47,8 +49,8 @@ def wanted(step, facts):
 
 def number(step):
     """Which of the ten dashes at the top belongs to STEP (1 to 10)."""
-    order = [s for s in STEPS if s != "clock"]
-    return order.index({"clock": "wifi", "finish": "gestures"}.get(step, step)) + 1
+    order = [s for s in STEPS if s not in ("clock", "recovery")]
+    return order.index({"clock": "wifi", "recovery": "pin", "finish": "gestures"}.get(step, step)) + 1
 
 
 def clock_ok(year, build=2026):

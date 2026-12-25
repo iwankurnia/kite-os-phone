@@ -96,7 +96,7 @@ r = tool("create", "sam", secret=PIN)
 note("the home is encrypted", r.returncode == 0 and "encrypted=yes" in tool("status", "sam").stdout, r.stderr)
 note("no hash of the PIN in /etc/shadow", shadow() == "*", shadow())
 with open("/etc/shadow-") as f:
-    note("nor in its backup", "$" not in [x for x in f if x.startswith("sam:")][0])
+    note("nor in its backup", not [x for x in f if x.startswith("sam:") and "$" in x])
 began = time.monotonic()
 r = tool("recovery", "sam", secret=PIN)
 key = r.stdout.strip()

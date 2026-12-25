@@ -248,6 +248,14 @@ def lock(what):
         view.calls.call_changed(call)
     elif what == "lock-power":
         view.show_power()
+    elif what in ("login-forgot", "login-recover"):     # after a wrong PIN on an encrypted phone that was restarted
+        view.shut = True
+        view.card.tries.failed()
+        view.card.known = 6
+        view.card.use(6)
+        if what == "login-recover":
+            view.show_recover()
+            view.other.one.entry.set_text("K7QM 2WXR 9FHD TB4N 6PZC")
     if what == "login":                         # the picture that stays until Home has drawn is made from this page
         from kitelock import cover
         still, spin = cover.compose(view, None, 1080, 2220, 3)

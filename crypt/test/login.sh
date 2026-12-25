@@ -1,7 +1,7 @@
 #!/bin/bash
 # In a Debian container, as root, with kite-crypt's package installed: a real
 # account on an encrypted home, Debian's PAM, passwd and sudo, the lock screen's
-# check, and the questions of ordinary programs. Without systemd: socket.py stands
+# check, and the questions of ordinary programs. Without systemd: ear.py stands
 # in for kite-crypt.socket.
 # Usage: crypt/test/login.sh        (the package in crypt/out)
 set -euo pipefail
@@ -20,7 +20,7 @@ truncate -s 256M /var/tmp/home.img
 mke2fs -q -t ext4 -O encrypt /var/tmp/home.img
 mkdir -p /var/lib/kite
 mount -o loop /var/tmp/home.img /home
-python3 "$T/crypt/test/socket.py" /run/kite-crypt/socket &
+python3 "$T/crypt/test/ear.py" /run/kite-crypt/socket &
 server=$!
 trap 'kill $server' EXIT
 status=0

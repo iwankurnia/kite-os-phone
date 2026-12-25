@@ -146,6 +146,20 @@ def take(came):
         os.replace(path, path + ".taken")       # the user's manager may start more than once
 
 
+def pin_length():
+    """The lock screen reads how many digits the PIN has from the home; a new PIN that came
+    with the recovery key was told to root's list only."""
+    try:
+        with open(os.environ.get("KITE_PINS", "/var/lib/kite/pins"), encoding="utf-8") as f:
+            pins = dict(line.split()[:2] for line in f if len(line.split()) == 2)
+        own = os.path.expanduser("~/.config/kite/pin")
+        if os.path.exists(own):
+            with open(own, "w", encoding="ascii") as f:
+                f.write("%d\n" % int(pins.get(me(), 0)))
+    except (OSError, ValueError) as e:
+        log("how many digits the PIN has: %s" % type(e).__name__)
+
+
 def take_clock(path, came):
     """What an alarm changes when it rings. Nobody can have changed one by hand."""
     from kiteapps import clockdata as cd
@@ -214,6 +228,7 @@ def main(args):
                 fill()
             elif os.path.isdir(came):
                 take(came)
+                pin_length()
         else:
             print(__doc__)
             return 2
