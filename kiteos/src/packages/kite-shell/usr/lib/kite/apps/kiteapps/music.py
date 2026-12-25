@@ -231,7 +231,17 @@ def load_library(path=None):
     if not isinstance(data, dict) or data.get("version") != CACHE_VERSION:
         return {}
     tracks = data.get("tracks")
-    return {p: t for p, t in tracks.items() if isinstance(t, dict)} if isinstance(tracks, dict) else {}
+    return {p: t for p, t in tracks.items() if isinstance(t, dict) and not _borrowed_art(t)} \
+        if isinstance(tracks, dict) else {}
+
+
+def _borrowed_art(track):
+    """Has TRACK, of no album, the picture that KiteOS 2026.12.17 and older
+    gave to all such songs? It is left out, so it is read again, by itself."""
+    if track.get("album") != UNKNOWN_ALBUM or not track.get("art"):
+        return False
+    shared = os.path.splitext(os.path.basename(art_cache_path(album_key(track))))[0]
+    return os.path.splitext(os.path.basename(track["art"]))[0] == shared
 
 
 def save_library(tracks, path=None):

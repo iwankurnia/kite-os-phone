@@ -1,1 +1,2 @@
 run = kite-mobile-gallery page
+variants = light dark text160 rtl

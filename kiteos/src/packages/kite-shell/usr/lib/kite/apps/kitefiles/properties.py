@@ -138,7 +138,7 @@ class Row:
 
     def set_subtitle(self, text):
         if self.value is not None:
-            self.value.set_text(text or "")
+            self.value.set_text(names.shown(text or ""))
 
     def set_visible(self, on):
         for w in self.parts:
@@ -163,7 +163,7 @@ class InfoCard(Gtk.Grid):
         if self.keys is not None:
             self.keys.add_widget(key)
         if row.control is None:
-            value = kiteui.label(row.subtitle or "", wrap=True, selectable=True)
+            value = kiteui.label(names.shown(row.subtitle or ""), wrap=True, selectable=True)
             value.set_max_width_chars(40)       # a long path wraps, the dialog keeps its width
             value.set_can_focus(False)          # selectable with the pointer, no tab stop
             row.value = value
@@ -475,7 +475,7 @@ class GeneralPage(Page):
             renamable = self.can_edit and os.access(folder, os.W_OK | os.X_OK)
             col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             col.set_valign(Gtk.Align.CENTER)
-            self.name = _field(os.path.basename(e.path) if os.path.isabs(e.path) else e.name, renamable, 28)
+            self.name = _field(names.base(e.path) if os.path.isabs(e.path) else e.name, renamable, 28)
             self.name.set_hexpand(True)
             if not renamable:
                 self.name.set_tooltip_text("You cannot rename it here")
@@ -586,7 +586,7 @@ class GeneralPage(Page):
         if self.name is None:
             return None
         new = self.name.get_text()
-        old = os.path.basename(self.entry.path)
+        old = names.base(self.entry.path)
         why = names.valid_name(new)
         target = os.path.join(os.path.dirname(self.entry.path), new)
         if why is None and new != old and os.path.lexists(target) and not engine.same_entry(self.entry.path, target):
@@ -658,7 +658,7 @@ class GeneralPage(Page):
             plan.reload = True
         if self.name is not None:
             new = self.name.get_text()
-            if new != os.path.basename(self.entry.path):
+            if new != names.base(self.entry.path):
                 plan.rename = (self.entry.path, os.path.join(os.path.dirname(self.entry.path), new))
 
 
@@ -687,7 +687,7 @@ class SecurityPage(Page):
         self.mode = stat.S_IMODE(st.st_mode)
         self.is_dir = stat.S_ISDIR(st.st_mode)
         self.owner_was, self.group_was = _user_name(st.st_uid), _group_name(st.st_gid)
-        obj = kiteui.label("Object name: %s" % e.path, "kite-muted", wrap=True, selectable=True)
+        obj = kiteui.label("Object name: %s" % names.shown(e.path), "kite-muted", wrap=True, selectable=True)
         obj.set_max_width_chars(50)
         obj.set_can_focus(False)
         self.box.pack_start(obj, False, False, 0)
@@ -904,6 +904,7 @@ class ShortcutPage(Page):
                 self.box.reorder_child(missing, 1)
             card.add_row(Row("Target type", "Folder" if os.path.isdir(dest) else e.type_name))
             card.add_row(Row("Target location", os.path.basename(os.path.dirname(dest)) or "/"))
+            self.target_was = names.shown(self.target_was)      # (left as it is, the link stays)
             self.target = _field(self.target_was, writable, 28)
             self.target.connect("changed", self.changed)
             card.add_row(Row("Target", control=self.target))

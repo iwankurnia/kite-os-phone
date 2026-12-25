@@ -52,7 +52,7 @@ class Sheet:
         self.frame = getattr(self.parent, "kite_phone", None)
         self.on_closed, self.dismiss = on_closed, dismiss
         self.result = None
-        self.is_open = False
+        self.is_open = self.closed = False
         self.loop = None
         self.host = None
         body = self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -110,7 +110,10 @@ class Sheet:
 
     # -- open, close
     def open(self):
-        if self.is_open:
+        if self.is_open or metrics.elsewhere(self.open):
+            return self
+        if self.body.in_destruction() or self.closed:
+            metrics.misuse("a sheet is opened once: make a new one")
             return self
         self.is_open = True
         self.body.show_all()
@@ -134,6 +137,8 @@ class Sheet:
     def run(self):
         """Open it and wait until it is closed; returns `result`."""
         self.open()
+        if not self.is_open:                    # wrongly used: there is nobody who would answer
+            return self.result
         self.loop = GLib.MainLoop()
         ended = None
         if self.parent is not None:             # its window closed: nobody will answer, and the program could not end
@@ -152,7 +157,7 @@ class Sheet:
         """The person, Back or the app puts it away."""
         if not self.is_open or (not self.dismiss and reason in ("drag", "outside")):
             return
-        self.is_open = False
+        self.is_open, self.closed = False, True
         self.host.hide(self._gone, reason)
         frame = self.frame
         if frame is not None and self in frame.sheets:
@@ -196,11 +201,11 @@ class Sheet:
     def _head_dragged(self, gesture, dx, dy):
         if self.dismiss and dy > metrics.SLOP and dy > abs(dx):
             claim(gesture)
-            self.host.follow(gesture, dy)
+            self.host.follow(gesture, metrics.SLOP, dy)
 
     def _pull(self):
         """The content is at its top and is pulled further down."""
-        self.host.follow(self.scroller.kinetic.drag, 0)
+        self.host.follow(self.scroller.kinetic.drag, 0, 0)
 
 
 class _OwnWindow:
@@ -256,7 +261,7 @@ class _OwnWindow:
     def cover(self, _covered):
         """The compositor hides a sheet under a sheet by itself."""
 
-    def follow(self, _gesture, _dy):
+    def follow(self, _gesture, _already, _dy):
         self.motion.follow_finger()
 
     def hide(self, gone, _reason):
@@ -336,17 +341,27 @@ class _InWindow:
         self.holder.set_visible(not covered)
         self.scrim.set_visible(not covered)
 
-    def follow(self, gesture, already):
+    def follow(self, gesture, already, dy):
+        """The finger has come dy down, already of it before the sheet had to follow."""
         if self.start is not None:
             return
-        self.start = already
+        # On the screen, not on the sheet: the gesture's own way shrinks again by what the sheet has moved under the
+        # finger, and the sheet jumped to and fro
+        self.start = self._finger(gesture) - dy + already
         self.speed = curves.Speed()
         self.links = [gesture.connect("drag-update", self._pulled), gesture.connect("drag-end", self._let_go),
                       gesture.connect("cancel", lambda g, _s: self._let_go(g, 0, 0))]
+        # When the app stalled, the whole pull can come as this one movement, with nothing after it but the end
+        self._pulled(gesture, 0, dy)
 
-    def _pulled(self, _gesture, _dx, dy):
-        self.speed.add(GLib.get_monotonic_time() / 1e6, dy)
-        self._move(dy - self.start)
+    @staticmethod
+    def _finger(gesture):
+        return gesture.get_last_event(gesture.get_last_updated_sequence()).get_root_coords()[-1]
+
+    def _pulled(self, gesture, _dx, _dy):
+        y = self._finger(gesture)
+        self.speed.add(GLib.get_monotonic_time() / 1e6, y)
+        self._move(y - self.start)
 
     def _let_go(self, gesture, _dx, _dy):
         for link in self.links:

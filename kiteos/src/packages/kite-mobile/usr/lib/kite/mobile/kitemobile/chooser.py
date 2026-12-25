@@ -43,10 +43,16 @@ def read_folder(path, hidden=False):
     return sorted(found, key=lambda e: (not e[0], e[1].casefold()))
 
 
+def shown(name):
+    """NAME as words. A file from an old system or a camera may have one that is
+    no text; GTK takes none of those, and one of them left the page empty."""
+    return os.fsencode(name).decode("utf-8", "replace")
+
+
 def icon_of(name, folder):
     if folder:
         return "folder"
-    kind, _sure = Gio.content_type_guess(name, None)
+    kind, _sure = Gio.content_type_guess(shown(name), None)
     icon = Gio.content_type_get_icon(kind)
     names = icon.get_names() if isinstance(icon, Gio.ThemedIcon) else []
     theme = Gtk.IconTheme.get_default()
@@ -60,7 +66,7 @@ class _Folder(window.Page):
         self.chooser, self.path = chooser, path
         actions = [widgets.IconButton("folder-new-symbolic", "New folder", self.new_folder)] \
             if chooser.action != Gtk.FileChooserAction.OPEN else []
-        super().__init__(os.path.basename(path.rstrip("/")) or path, actions=actions, foot=chooser.make_foot())
+        super().__init__(shown(os.path.basename(path.rstrip("/")) or path), actions=actions, foot=chooser.make_foot())
         self.on_shown = None
         self.load()
 
@@ -98,7 +104,7 @@ class _Folder(window.Page):
                 tick = kiteui.icon_image("object-select-symbolic", metrics.ICON)
                 tick.get_style_context().add_class("km-tick")
                 tick.set_opacity(1.0 if path in self.chooser.chosen else 0.0)
-            row = widgets.Row(name, when if folder else "%s, %s" % (kiteui.format_size(size), when),
+            row = widgets.Row(shown(name), when if folder else "%s, %s" % (kiteui.format_size(size), when),
                               icon=icon_of(name, folder), icon_size=metrics.PICTURE, control=tick, chevron=folder,
                               on_activate=lambda p=path, f=folder, t=tick: self.tapped(p, f, t))
             self.card.add_row(row)
@@ -278,10 +284,10 @@ class FileChooser(Gtk.Window):
         info = Gtk.FileFilterInfo()
         needed = self.filter.get_needed()
         info.contains = needed
-        info.filename = os.path.join(folder, name)
-        info.display_name = name
-        info.uri = Gio.File.new_for_path(info.filename).get_uri()
-        info.mime_type = Gio.content_type_guess(name, None)[0]
+        info.filename = os.path.join(folder, shown(name))
+        info.display_name = shown(name)
+        info.uri = Gio.File.new_for_path(os.path.join(folder, name)).get_uri()
+        info.mime_type = Gio.content_type_guess(shown(name), None)[0]
         try:
             return self.filter.filter(info)
         except (TypeError, ValueError):
@@ -324,6 +330,9 @@ class FileChooser(Gtk.Window):
             self.kite_phone.snack("Give it a name first" if self.action == Gtk.FileChooserAction.SAVE else
                                   "Choose a file first")
             return
+        if self.action == Gtk.FileChooserAction.SAVE and ("/" in self.name or self.name in (".", "..")):
+            self.kite_phone.snack("A name cannot have a “/” in it" if "/" in self.name else "Give it another name")
+            return                              # it would be a file in another folder, or none
         if self.action == Gtk.FileChooserAction.SAVE and self.asks and os.path.lexists(path) and not sheet.confirm(
                 self, "Replace “%s”?" % self.name, "A file with that name is already there.", ok="Replace", danger=True):
             return

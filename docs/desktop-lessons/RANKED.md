@@ -4,9 +4,12 @@ Put together on 25 December 2026 from the files beside this one, for the owner t
 security, then battery, then comfort and tests. **Size:** S up to half a day, M a few days. Each names its file and number; there is what was seen, where the
 code is, and how to check it. Nothing here was changed in kite-os unless it says so.
 
-**Owner, 25 December 2026:** laptops come later, the phone first. Start nothing of this list unasked; when laptops have their turn, begin with 1, 2, 3 and 7.
+**Owner, 25 December 2026:** the phone first. When the phone is done, the session "Kite OS desktop audit and fixes" is asked "to implement all desktop-lesson ... unattended until release".
 
-**Done:** the fifteen faults of `apps.md` 8 (moves to a card, half photos, read-only files and the like): KiteOS 2026.12.17 and 2026.12.18.
+**Done:** most of the faults of `apps.md` 8 (moves to a card, half photos, read-only files and the like): KiteOS 2026.12.17 and 2026.12.18.
+**Still open there, eight small ones of one to four lines each (the first table of `apps.md` 8); these two come before number 1 below:** "Paste" in Files can move files that
+a web page's words name, instead of copying; one song whose name is not UTF-8 ends Music's look through the folders (the second is read from the code, `file_uri` raising is tried).
+A test never runs: `tests/shell/test_phone_client.py` defines `test_start_app` twice.
 
 ## Do these first
 | | What somebody notices | Size | Where |

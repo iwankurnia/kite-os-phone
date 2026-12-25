@@ -20,12 +20,12 @@ meson setup "$BUILD/b" "$BUILD/src" --buildtype=debugoptimized -Dfilm=true "${sa
 plugins=$(sed -n 's/^plugins = //p' "$SRC/phone.ini")
 ours=$(tr ' ' '\n' <<<"$plugins" | grep '^kite-')
 for t in $ours kite-film; do echo "lib$t.so"; done >"$BUILD/targets"
-printf 'motion-%s\n' spring gesture layout >>"$BUILD/targets"
+printf '%s\n' motion-spring motion-gesture motion-layout sandbox thaw >>"$BUILD/targets"
 xargs ninja -C "$BUILD/b" <"$BUILD/targets" >"$OUT/build.log" 2>&1 \
     || { grep -E 'error|Error|undefined' -A6 "$OUT/build.log" | head -n 150; exit 1; }
 grep -E 'kite-mo.*warning:' -A4 "$OUT/build.log" | head -n 60 || true
 sums=0
-for t in motion-spring motion-gesture motion-layout; do "$BUILD/b/$t" || sums=1; done
+for t in motion-spring motion-gesture motion-layout sandbox thaw; do "$BUILD/b/$t" || sums=1; done
 
 export HOME=$BUILD/home XDG_RUNTIME_DIR=$BUILD/run
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
@@ -54,7 +54,8 @@ export WAYLAND_DISPLAY
 [ -z "${ASAN:-}" ] || grep -q libasan "/proc/$(pgrep -x wayfire)/maps" || { echo "the sanitiser is not there" >&2; exit 1; }
 status=$sums
 timeout "${LIMIT:-1200}" python3 -B "$HERE/scenes.py" "$OUT" "$@" || status=1
-rm -rf "$OUT/raw" "$OUT/proto"
+# Wayfire is still there and may write the last picture just now
+for _ in 1 2 3 4 5; do rm -rf "$OUT/raw" "$OUT/proto" 2>/dev/null && break; sleep 1; done
 if ! pgrep -x wayfire >/dev/null; then
     echo "WAYFIRE HAS GONE"; status=1
     grep -n -E 'SIG|^#|kite' "$OUT/wayfire.log" | tail -n 60

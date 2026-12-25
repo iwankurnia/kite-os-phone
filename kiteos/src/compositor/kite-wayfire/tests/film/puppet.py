@@ -26,17 +26,19 @@ def protocols(folder):
     method = os.path.join(HERE, "protocols", "input-method-unstable-v2.xml")
     lock = "/usr/share/wayland-protocols/staging/ext-session-lock/ext-session-lock-v1.xml"
     text = "/usr/share/wayland-protocols/unstable/text-input/text-input-unstable-v3.xml"
+    idle = "/usr/share/wayland-protocols/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml"
     out = os.path.join(folder, "proto")
     os.makedirs(out, exist_ok=True)
     subprocess.run([sys.executable, "-m", "pywayland.scanner", "-i", "/usr/share/wayland/wayland.xml", xdg, layer, method, lock,
-                    text, os.path.normpath(root), "-o", out], check=True, stderr=subprocess.DEVNULL)
+                    text, idle, os.path.normpath(root), "-o", out], check=True, stderr=subprocess.DEVNULL)
     open(os.path.join(out, "__init__.py"), "a").close()
     sys.path.insert(0, folder)
     return (importlib.import_module("proto.xdg_shell"), importlib.import_module("proto.wlr_layer_shell_unstable_v1"),
             importlib.import_module("proto.kite_motion_v1"), importlib.import_module("proto.wayland"),
             importlib.import_module("proto.input_method_unstable_v2"),
             importlib.import_module("proto.text_input_unstable_v3"),
-            importlib.import_module("proto.ext_session_lock_v1"))
+            importlib.import_module("proto.ext_session_lock_v1"),
+            importlib.import_module("proto.idle_inhibit_unstable_v1"))
 
 
 ROLES = {"app": 0, "sheet": 1, "shade_left": 2, "shade_right": 3, "start": 4, "home": 5, "keyboard": 6, "card": 7,
@@ -48,7 +50,7 @@ LAYERS = {"background": 0, "bottom": 1, "top": 2, "overlay": 3}
 
 class Client:
     def __init__(self, folder):
-        self.xdg, self.layer, self.motion, self.wl, self.im, self.ti, self.sl = protocols(folder)
+        self.xdg, self.layer, self.motion, self.wl, self.im, self.ti, self.sl, self.idle = protocols(folder)
         self.names = {}
         self.display = Display()
         self.display.connect()
@@ -60,8 +62,12 @@ class Client:
         self.seat = self._bind(self.wl.WlSeat, 5)
         self.wm = self._bind(self.xdg.XdgWmBase, 1)
         self.wm.dispatcher["ping"] = lambda wm, serial: wm.pong(serial)
-        self.shell = self._bind(self.layer.ZwlrLayerShellV1, 3)
+        # (what a program in a sandbox is not shown is None)
+        self.shell = self._bind(self.layer.ZwlrLayerShellV1, 3) if self.layer.ZwlrLayerShellV1.name in self.names else None
         self.manager = self._bind(self.motion.KiteMotionManagerV1, 1)
+        self.subs = self._bind(self.wl.WlSubcompositor, 1)
+        self.inhibitors = self._bind(self.idle.ZwpIdleInhibitManagerV1, 1)
+        self.data = self._bind(self.wl.WlDataDeviceManager, 3)
         self.touches = []   # (what, surface name, x, y)
         self.keys = []
         self.surfaces = {}
@@ -75,7 +81,10 @@ class Client:
         self.keyboard.dispatcher["key"] = lambda k, serial, time, key, state: self.keys.append((key, int(state)))
         self.keyboard.dispatcher["enter"] = self._enter
         self.keyboard.dispatcher["leave"] = self._leave
-        self.focus = None
+        self.focus, self.serial = None, 0
+        self.device = self.data.get_data_device(self.seat)
+        self.offers, self.asked = [], []        # what others have copied; who wanted ours
+        self.device.dispatcher["data_offer"] = lambda d, offer: self.offers.append(offer)
         # The keyboard's half of text input: with nobody there Wayfire tells no
         # field that it has the focus.
         # (The phone's own list of plug-ins has the older protocol instead, for KiteOS's keyboard.)
@@ -137,7 +146,7 @@ class Client:
         self.touches.append(("down", self._name(surface), round(x), round(y)))
 
     def _enter(self, keyboard, serial, surface, keys):
-        self.focus = self._name(surface)
+        self.focus, self.serial = self._name(surface), serial
 
     def _leave(self, keyboard, serial, surface):
         self.focus = None
@@ -145,6 +154,35 @@ class Client:
     def sync(self):
         if self.display.roundtrip() < 0:
             raise EOFError("the compositor has ended the connection")
+
+    def copy(self, text="words"):
+        """To the clipboard (only who has the keyboard may)."""
+        source = self.data.create_data_source()
+        source.offer("text/plain")
+
+        def send(_source, mime, fd):
+            self.asked.append(mime)
+            os.write(fd, text.encode())
+            os.close(fd)
+        source.dispatcher["send"] = send
+        source.dispatcher["cancelled"] = lambda src: src.destroy()
+        self.device.set_selection(source, self.serial)
+        return source
+
+    def paste(self):
+        """What the last offer holds."""
+        read, write = os.pipe()
+        self.offers[-1].receive("text/plain", write)
+        os.close(write)
+        self.sync()
+        self.sync()
+        os.set_blocking(read, False)
+        try:
+            return os.read(read, 100).decode()
+        except BlockingIOError:
+            return None
+        finally:
+            os.close(read)
 
     def buffer(self, picture):
         """PICTURE: height x width x 4 (BGRA, premultiplied)."""
@@ -202,11 +240,40 @@ class Surface:
             region.destroy()
         else:
             self.surface.set_opaque_region(None)
-        self.last, self.drawn = self.client.buffer(picture), (w, h)
+        before, self.last, self.drawn = self.last, self.client.buffer(picture), (w, h)
         self.surface.attach(self.last, 0, 0)
         self.surface.damage_buffer(0, 0, w * SCALE, h * SCALE)
         self.surface.commit()
         self.client.sync()
+        if before:                  # the compositor has its own copy; kept, ten million bytes a picture stay mapped there
+            before.destroy()
+
+
+class Part:
+    """A subsurface of the Surface OVER at X, Y: strips of a page, a video."""
+
+    def __init__(self, over, x, y, picture, below=True):
+        c, h, w = over.client, picture.shape[0], picture.shape[1]
+        self.client, self.over = c, over
+        self.surface = c.compositor.create_surface()
+        self.surface.set_buffer_scale(SCALE)
+        self.sub = c.subs.get_subsurface(self.surface, over.surface)
+        if below:
+            self.sub.place_below(over.surface)
+        empty = c.compositor.create_region()
+        self.surface.set_input_region(empty)
+        empty.destroy()
+        self.surface.attach(c.buffer(picture), 0, 0)
+        self.surface.damage_buffer(0, 0, w, h)
+        self.move(x, y)
+        self.surface.commit()
+
+    def move(self, x, y):
+        self.sub.set_position(int(x), int(y))
+
+    def gone(self):
+        self.sub.destroy()
+        self.surface.destroy()
 
 
 class Window(Surface):
@@ -274,6 +341,8 @@ class Window(Surface):
 
     def gone(self):
         """The client closes its window."""
+        if self.last:
+            self.last.destroy()
         self.top.destroy()
         self.xs.destroy()
         if self.motion:

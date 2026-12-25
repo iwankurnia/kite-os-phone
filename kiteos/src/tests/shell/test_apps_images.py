@@ -85,3 +85,8 @@ def test_set_wallpaper_creates_and_survives_bad_file(tmp_path):
     cfg.write_text("garbage")
     imglist.set_wallpaper("/b.png", str(cfg))
     assert json.loads(cfg.read_text()) == {"wallpaper": "/b.png"}
+
+
+def test_figures_that_are_no_numbers_do_not_stop_the_list(tmp_path):
+    make(tmp_path, ["m².png", "²3.png", "a.png"])
+    assert len(imglist.list_folder(str(tmp_path))) == 3

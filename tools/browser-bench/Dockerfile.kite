@@ -1,0 +1,6 @@
+# kite-browser itself with the same pages: on the image it is built and tested in.
+FROM browser
+RUN apt-get update -q && apt-get install -y -q --no-install-recommends sway foot ffmpeg libjs-leaflet libjs-jquery node-react node-react-dom \
+    libjs-lodash dbus-x11 && useradd -m bench
+COPY . /bench
+RUN gcc -O2 -shared -fPIC /bench/ram.c -o /usr/lib/libram.so -ldl

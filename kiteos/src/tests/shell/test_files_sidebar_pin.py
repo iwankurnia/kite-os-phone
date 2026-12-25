@@ -44,3 +44,11 @@ def test_grid_names_stop_at_two_lines():
     view = open(os.path.join(LIB, "apps", "kitefiles", "view.py"), encoding="utf-8").read()
     assert "layout.set_ellipsize(Pango.EllipsizeMode.END)" in view
     assert "layout.set_height(-hug.MAX_LINES)" in view
+
+
+def test_a_password_kept_by_an_older_kiteos_leaves_the_file(tmp_path, monkeypatch):
+    marks = tmp_path / "bookmarks"
+    marks.write_text("file:///a A\nsmb://me:secret@nas/share\n", encoding="utf-8")
+    monkeypatch.setattr(sidebar, "BOOKMARKS", str(marks))
+    assert sidebar.read_bookmarks() == [("file:///a", "A"), ("smb://me@nas/share", "share")]
+    assert "secret" not in marks.read_text(encoding="utf-8") and marks.read_text(encoding="utf-8").startswith("file:///a A\n")

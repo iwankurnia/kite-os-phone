@@ -275,6 +275,11 @@ thaw = executable('thaw', 'tests/thaw.cpp',
     include_directories: include_directories('src'))
 test('thaw', thaw)
 
+# What a program in a sandbox is not shown (kite-mobile-motion; meson test).
+sandbox = executable('sandbox', 'tests/sandbox.cpp',
+    include_directories: include_directories('src'))
+test('sandbox', sandbox)
+
 # kite-splash: the picture on the screen while no compositor runs, between the
 # login screen and the desktop (started by kite-greeter and kite-greeter-cage).
 # It needs nothing but the C library.

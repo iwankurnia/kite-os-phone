@@ -1,7 +1,8 @@
 # the file chooser of the kit (kitemobile/chooser.py), as the Text Editor opens it
 run = kite-text
-variants = light dark text160
-setup = sh /repo/tests/mobile/data/home.sh
+variants = light dark text160 rtl
+# one file has a name that is no text (an old camera): the others are there all the same
+setup = sh /repo/tests/mobile/data/home.sh; : > "$HOME/$(printf 'caf\351.txt')"
 step = tap More
 step = tap Open
 step = wait 400

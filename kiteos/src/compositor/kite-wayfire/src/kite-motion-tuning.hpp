@@ -93,6 +93,17 @@ constexpr int LAUNCH_LIMIT_MS  = 15000;
 constexpr int BACK_LIMIT_MS    = 700;
 constexpr int PAGE_LIMIT_MS    = 500;  // a page announced and never drawn
 constexpr int KEYBOARD_LIMIT_MS = 700; // an app that does not answer the new size: its old picture until then
+constexpr int SHEET_LIMIT_MS  = 1500; // a dialog that was put away and does not close: it is there again
+constexpr int STRAY_MS        = 300;  // a dialog without its window closes too, or is an app of its own
+constexpr int TYPING_MS       = 1000; // since the last key: somebody is typing
+constexpr int STUCK_MS        = 1500; // a finger that lies still at a gesture: the next one counts
+
+// ----------------------------------------------- what an app may ask for --
+constexpr int WIDEST     = 3000;  // the least width that is believed: such a window is drawn smaller to fit
+constexpr double MOST_SCREENS = 1.5;  // a picture of a window has at most so many pixels, in screens
+constexpr double LONGEST = 4096;  // ... and no side longer than this
+constexpr int MOST_PAGES = 64;    // Back is remembered so deep
+constexpr int MOST_GHOSTS = 5;    // windows that have closed and are still on their way out
 }
 }
 }

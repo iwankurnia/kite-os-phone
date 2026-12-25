@@ -111,6 +111,10 @@ class Keys(Gtk.DrawingArea):
         if fresh:
             self.last = ""
             self.shift = K.Shift()
+        if K.secret(purpose, hints):
+            self.last = None
+        elif self.last is None:
+            self.last = ""
         if fresh or not same:
             self.page = K.first_page(purpose)
             self._changed()
@@ -119,7 +123,8 @@ class Keys(Gtk.DrawingArea):
         """The text before the cursor (None: the app does not say)."""
         was = self.shift.on
         self.shift.suggest(K.starts_sentence(text, self.purpose, self.hints))
-        self.last = text[-1] if text else ""
+        if self.last is not None:
+            self.last = text[-1] if text else ""
         if was != self.shift.on:
             self._changed()
 
@@ -460,7 +465,8 @@ class Keys(Gtk.DrawingArea):
             text = key.types(self.shift.on)
         if text:
             self.send.commit_text(text)
-            self.last = text[-1]
+            if self.last is not None:
+                self.last = text[-1]
             if key.kind == K.CHAR and self.shift.state == K.Shift.ONCE:
                 self.shift.typed()
                 self._changed()

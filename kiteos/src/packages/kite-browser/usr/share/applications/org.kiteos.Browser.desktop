@@ -1,0 +1,23 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=Browser
+GenericName=Web browser
+Comment=Look at web pages, without ads and trackers
+Exec=kite-browser %U
+Icon=web-browser
+Terminal=false
+StartupNotify=true
+StartupWMClass=org.kiteos.Browser
+Categories=Network;WebBrowser;
+Keywords=web;internet;site;page;search;
+MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;application/xhtml+xml;
+Actions=new-tab;private;
+
+[Desktop Action new-tab]
+Name=New tab
+Exec=kite-browser --new-tab
+
+[Desktop Action private]
+Name=New private tab
+Exec=kite-browser --private

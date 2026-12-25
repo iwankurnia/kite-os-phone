@@ -43,7 +43,7 @@ def _enter_submits(entry, dialog, ok):
 def rename(parent, path):
     """Ask for a new name for PATH (the name without its extension chosen);
     returns the new name, or None."""
-    name = os.path.basename(path)
+    name = names.base(path)             # (left as it is, the file keeps the name it has)
     is_dir = os.path.isdir(path) and not os.path.islink(path)
     d, area = _dialog(parent, "Rename", 420)
     area.pack_start(kiteui.label("Rename “%s”" % name, "kite-title", "small", wrap=True), False, False, 0)
@@ -283,10 +283,10 @@ def compress(parent, paths):
             pass
     area.pack_start(kiteui.label("%s · %s · saved in %s" % (
         "1 item" if len(paths) == 1 else "%d items" % len(paths), names.format_size(total),
-        os.path.basename(folder) or folder), "kite-muted", wrap=True), False, False, 0)
+        names.base(folder) or names.shown(folder)), "kite-muted", wrap=True), False, False, 0)
     area.pack_start(kiteui.section_label("Name"), False, False, 0)
     state = {"fmt": "zip"}
-    entry = Gtk.Entry(text=archive.default_archive_name(paths, "zip"), activates_default=True)
+    entry = Gtk.Entry(text=names.shown(archive.default_archive_name(paths, "zip")), activates_default=True)
     kiteui.add_class(entry, "kite-field")
     area.pack_start(entry, False, False, 0)
     area.pack_start(kiteui.section_label("Kind"), False, False, 0)
@@ -337,7 +337,7 @@ def archive_contents(parent, path, entries, extract_here, extract_to):
     if entries and isinstance(entries[0], str):
         entries = [{"name": e, "size": 0, "dir": e.endswith("/"), "mtime": 0.0} for e in entries]
     d, area = _dialog(parent, "Archive", 600)
-    area.pack_start(kiteui.label(os.path.basename(path), "kite-title", "small", wrap=True), False, False, 0)
+    area.pack_start(kiteui.label(names.base(path), "kite-title", "small", wrap=True), False, False, 0)
     files, folders, size = archive.summary(entries)
     words = "%d file%s" % (files, "" if files == 1 else "s")
     if folders:
@@ -355,7 +355,7 @@ def archive_contents(parent, path, entries, extract_here, extract_to):
             if budget[0] <= 0:
                 return
             budget[0] -= 1
-            it = store.append(parent_iter, [_entry_icon(node["name"], node["dir"]), node["name"],
+            it = store.append(parent_iter, [_entry_icon(node["name"], node["dir"]), names.shown(node["name"]),
                                             names.format_size(node["size"]) if (node["size"] or not node["dir"])
                                             else "", names.format_date(node["mtime"]) if node["mtime"] else "",
                                             int(node["size"]), node["dir"]])

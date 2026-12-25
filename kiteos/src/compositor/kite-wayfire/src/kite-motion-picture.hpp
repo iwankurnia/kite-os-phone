@@ -246,6 +246,7 @@ class live_t
             watch();
         }
 
+        const double fine = pixels_for(area, scale);
         solid = covered(list, area);
         if (auto t = direct(list))
         {
@@ -270,11 +271,11 @@ class live_t
                 watch();
             }
 
-            render_into(copy, instances, area, scale, todo);
+            render_into(copy, instances, area, fine, todo);
             busy = false;
         }
 
-        density = scale;
+        density = fine;
         have    = true;
     }
 
@@ -315,7 +316,8 @@ class live_t
             }
 
             busy = true;
-            render_into(copy, instances, area, scale, area);
+            density = pixels_for(area, scale);
+            render_into(copy, instances, area, density, area);
             busy = false;
         }
 
@@ -343,11 +345,11 @@ class live_t
         }
 
         busy = true;
-        render_into(s->buffer, instances, around(box), scale / smaller, around(box));
+        s->pixels = std::min(scale / smaller, pixels_for(around(box), scale));
+        render_into(s->buffer, instances, around(box), s->pixels, around(box));
         busy = false;
         s->box    = box;
         s->opaque = solid;
-        s->pixels = scale / smaller;
         return s;
     }
 
@@ -361,6 +363,19 @@ class live_t
     wf::region_t dirty;
     bool whole = true, busy = false, have = false, solid = false, awake = false, gone = false;
     double density = 1;
+
+    /** How fine a copy of AREA is: as the screen, but less for something much
+     *  larger than it. A window that cannot be as narrow as the phone is drawn
+     *  smaller anyway, and one with parts far outside must not fill the
+     *  memory or go past what the graphics chip can hold. */
+    double pixels_for(const wf::geometry_t& area, double scale) const
+    {
+        const auto g = output->get_relative_geometry();
+        const double most = tuning::MOST_SCREENS * std::max(1, g.width) * std::max(1, g.height);
+        const double all  = std::max(1.0, double(area.width) * area.height);
+        const double side = std::max({1, area.width, area.height});
+        return std::min(scale * std::min(1.0, std::sqrt(most / all)), tuning::LONGEST / side);
+    }
 
     static std::optional<wf::texture_t> direct(const std::vector<wf::scene::node_ptr>& list)
     {

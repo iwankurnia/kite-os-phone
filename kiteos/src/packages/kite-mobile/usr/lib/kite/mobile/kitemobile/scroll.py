@@ -126,7 +126,10 @@ class Bar:
     def repaint(self):
         """The strip it lies in is painted with the next frame."""
         wide = self.WIDE + 2 * self.EDGE
-        self.sw.queue_draw_area(self.sw.get_allocated_width() - wide, 0, wide, self.sw.get_allocated_height())
+        self.sw.queue_draw_area(0 if self._left() else self.sw.get_allocated_width() - wide, 0, wide, self.sw.get_allocated_height())
+
+    def _left(self):
+        return self.sw.get_direction() == Gtk.TextDirection.RTL
 
     def _draw(self, _sw, cr):
         self.paint(cr)
@@ -143,7 +146,7 @@ class Bar:
         if long >= high:
             return
         y = head + (high - long) * min(1.0, max(0.0, (adj.get_value() - adj.get_lower()) / room))
-        x, r = sw.get_allocated_width() - self.EDGE - self.WIDE, self.WIDE / 2.0
+        x, r = self.EDGE if self._left() else sw.get_allocated_width() - self.EDGE - self.WIDE, self.WIDE / 2.0
         colour = sw.get_style_context().get_color(sw.get_state_flags())
         cr.set_source_rgba(colour.red, colour.green, colour.blue, 0.36 * self.seen)
         cr.set_line_width(self.WIDE)

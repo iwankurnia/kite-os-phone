@@ -1,0 +1,4 @@
+run = kite-mobile-gallery long
+variants = light
+step = drag 180 500 180 400
+step = wait 300

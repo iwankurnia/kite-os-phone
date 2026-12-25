@@ -18,6 +18,8 @@ except ImportError:                   # run from the source tree or a test
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ui"))
     import kitetabs
 
+from . import names  # noqa: E402
+
 HISTORY_LIMIT = 100
 
 
@@ -110,7 +112,7 @@ def title_for(location, home=None, places=None):
         return places[location]
     if location == "/":
         return "File system"
-    return os.path.basename(location.rstrip("/")) or location
+    return names.base(location) or location
 
 
 def icon_for(location, home=None, special=None):

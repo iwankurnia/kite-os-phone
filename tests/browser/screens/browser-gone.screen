@@ -1,0 +1,4 @@
+setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
+run = kite-browser https://no-such-name.test/
+settle = 2500
+variants = light dark
