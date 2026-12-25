@@ -1801,7 +1801,7 @@ def make_app():
                 else:
                     self.stop()
                     if not self.hidden():
-                        kiteui.message(self.window, "Cannot play “%s”" % os.path.basename(path), err.message,
+                        kiteui.message(self.window, "Cannot play “%s”" % music.title_from_name(path), err.message,
                                        error=True)
             elif t == Gst.MessageType.DURATION_CHANGED and self.queue.current():
                 d = self.engine.duration()

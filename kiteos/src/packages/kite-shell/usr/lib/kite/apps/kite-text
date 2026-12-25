@@ -225,7 +225,7 @@ def make_app():
         def set_language(self):
             lang = None
             if self.path:
-                lang = lang_manager.guess_language(os.path.basename(self.path), None)
+                lang = lang_manager.guess_language(textio.display_name(self.path), None)
             self.buffer.set_language(lang)
             return lang
 
@@ -294,7 +294,7 @@ def make_app():
                 textio.write_text(target, text, self.encoding, self.newline)
             except OSError as e:
                 self.saving = False
-                kiteui.message(self.win, "Could not save “%s”" % os.path.basename(target),
+                kiteui.message(self.win, "Could not save “%s”" % textio.display_name(target),
                                getattr(e, "strerror", None) or str(e), error=True)
                 return False
             self.path = target

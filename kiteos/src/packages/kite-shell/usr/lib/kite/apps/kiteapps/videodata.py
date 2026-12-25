@@ -88,7 +88,8 @@ def subtitle_label(video, sub):
         parts = [p for p in tag.split(".") if p]
         names = [language_name(p) or p for p in parts]
         return "%s (file)" % " · ".join(names)
-    return os.path.basename(sub)
+    from kitefiles import names
+    return names.shown(os.path.basename(sub))
 
 
 def track_label(kind, number, tags=None):
