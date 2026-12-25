@@ -150,11 +150,13 @@ def _make(widget, shape, width, height, spot, scale):
         cr.set_source(pattern)
         cr.paint()
         cr.restore()
-    cr.set_source_rgba(colour.red, colour.green, colour.blue, part if picture is not None else 1.0)
+    from .look import high_contrast
+    clear = high_contrast()                     # words stand on one colour, not on a picture
+    cr.set_source_rgba(colour.red, colour.green, colour.blue, part if picture is not None and not clear else 1.0)
     cr.paint()
     if glass and shape.edge:
         cr.reset_clip()
-        cr.set_source_rgba(*EDGE[dark])
+        cr.set_source_rgba(*((1, 1, 1, 1) if dark else (0, 0, 0, 1)) if clear else EDGE[dark])
         cr.set_line_width(1)
         outline(cr, 0.5, 0.5, width - 1, height - 1 + (shape.foot == 0 and 2), shape.top - 0.5, max(0, shape.foot - 0.5))
         cr.stroke()

@@ -1,3 +1,6 @@
 # The phone's own storage: only the partition KiteOS runs from can be written
 # (/usr/lib/kite/phone/lock-partitions).
 ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", ATTR{ro}=="0", RUN+="/usr/lib/kite/phone/lock-partitions %k"
+# And nobody is offered them: to UDisks the chip on the board (type MMC) is as much a card to take out as the one in the slot
+# (type SD), so that Files, Settings and whatever opens cards by itself would list the modem's and Android's partitions.
+ACTION=="add|change", SUBSYSTEM=="block", SUBSYSTEMS=="mmc", ATTRS{type}=="MMC", ENV{UDISKS_IGNORE}="1"

@@ -937,6 +937,21 @@ def unlock(lock):
         lock.close()
 
 
+CONTRAST = ("HighContrast", "HighContrastInverse")      # GTK's own, light and dark
+
+
+def on_phone(file="/usr/share/kite/device/chassis"):
+    """As kitemobile.active() asks."""
+    forced = os.environ.get("KITE_MOBILE", "")
+    if forced in ("0", "1"):
+        return forced == "1"
+    try:
+        with open(file, encoding="utf-8") as f:
+            return "handset" in f.read().lower()
+    except OSError:
+        return False
+
+
 def apply(accent, picture, lock=None):
     now = mode()
     dark = thememode.apps_scheme(now) == "dark"
@@ -944,6 +959,8 @@ def apply(accent, picture, lock=None):
     slots = DARK_SLOTS if dark else LIGHT_SLOTS
     current = theme_name()
     if current not in (BASE_NAME,) + SLOTS:
+        if current in CONTRAST and on_phone():          # a phone's high contrast has a light and a dark side
+            theme_name(CONTRAST[dark])
         colour_scheme(dark, accent, mixed=mixed)
         return "theme %s chosen in Settings: left alone (colour scheme %s)" % (
             current, "dark" if dark else "light")

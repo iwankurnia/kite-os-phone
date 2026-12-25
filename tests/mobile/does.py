@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Does a control do what it says? does.py OUT: taps through Settings, App Centre, the Firewall and Task Manager
+"""Does a control do what it says? does.py OUT [WORD ...] (only the cases with one of the WORDs in their name): taps through Settings, App Centre, the Firewall and Task Manager
 as a finger would and reads what the made-up services of data/phone.py were asked for, and what would have
 run as root (HOME/fake/asked.log).
 
@@ -71,6 +71,33 @@ CASES = (                       # (name, screen whose data and program it has, s
      [r"kite-firewall-helper allow udp 8080 private Garden camera", r'firewall.json .*"8080"']),
     ("ping is answered no more", "fw-settings", ["tap Answer ping"], [r"kite-firewall-helper option ping off"]),
     ("a task is ended", "tasks-processes", ["wait 3500", "tap nightjob", "wait 500", "tap End task"], [r"nightjob was asked to end"]),
+    ("high contrast", "set-page-accessibility", ["tap High contrast"], [r"gtk-theme='HighContrast'"]),
+    ("the text size", "set-text-size", ["drag 91 321 320 321"], [r"text-scaling-factor=1\.[4-6]"]),
+    ("the look goes back", "set-page-appearance", ["tap Dunes", "wait 500", "tap Reset the look", "wait 500", "tap Reset"],
+     [r'"wallpaper": "[^"]*bloom.jpg"']),
+    ("a printer that is only on the Wi-Fi is printed to first", "set-page-printers", ["wait 500", "tap Study LaserJet"],
+     [r"lpoptions -d Study_LaserJet"]),
+    ("a VPN is switched on with its row's switch", "set-page-vpn", ["tap Office"], [r"ActivateConnection \("]),
+    ("the time zone", "set-page-datetime", ["tap Time zone", "wait 600", "type Tokyo", "wait 400", "tap Tokyo"], [r"SetTimezone \('Asia/Tokyo'"]),
+    ("the clock's twelve hours", "set-page-region", ["tap Time format", "wait 500", "tap 12-hour (1:00\u00a0pm)"], [r"clock-format='12h'"]),
+    ("the screen goes off sooner", "set-page-display", ["tap Screen off after", "wait 500", "tap 30 seconds"],
+     [r"SCREEN_OFF_ON_BATTERY=30"]),
+    ("the power button does nothing", "set-page-battery", ["tap When I press the power button", "wait 500", "tap Do nothing"],
+     [r"POWER_BUTTON=nothing"]),
+    ("what the lock screen says", "set-page-notifications", ["tap On the lock screen", "wait 500", "tap Not at all"],
+     [r"lock_notifications *= *none"]),
+    ("an app's notifications", "set-page-notifications", ["tap Mail"], [r"off\tMail"]),
+    ("dark mode", "set-page-appearance", ["tap Dark"], [r"theme_mode *= *dark"]),
+    ("a wallpaper", "set-page-appearance", ["tap Dunes"], [r'"wallpaper": "[^"]*dunes']),
+    ("an accent of one's own", "set-page-appearance", ["tap Red"], [r'"accent": "#']),
+    ("less movement", "set-page-gestures", ["tap Reduce motion"], [r"reduce_motion *= *true.*enable-animations=false"]),
+    ("the screen turns with the phone", "set-page-sensors", ["tap Turn the screen with the phone"], [r"rotation_unlocked *= *true"]),
+    ("the keyboard does not open by itself", "set-page-keyboard", ["tap Open it by itself"], [r"osk_auto *= *false"]),
+    ("a network that costs money", "set-network-one", ["tap Save data here"], [r"Update2? .*'metered': 1"]),
+    ("the network is forgotten, once it was asked", "set-network-one", ["tap Forget this network", "wait 500", "tap Forget"], [r"Delete"]),
+    ("Wi-Fi goes off", "set-page-network", ["tap Wi-Fi"], [r"set WirelessEnabled False"]),
+    ("a proxy", "set-page-network", ["tap Proxy", "wait 600", "tap Use a proxy", "wait 500", "tap Manual", "wait 500",
+                                     "tap Proxy server", "type proxy.example", "tap Port", "type 3128", "tap Save"], [r"host='proxy.example'"]),
     ("the mobile network page lives through a restart of its service", "set-page-mobile",
      ["services stop", "wait 900", "services start", "wait 2500", "tap Network type", "wait 500", "tap 2G only"],
      [r"SetCurrentModes \(\(2, 0\),\)"]),
@@ -82,6 +109,8 @@ CASES = (                       # (name, screen whose data and program it has, s
     ("and what decides about sleep", "set-battery-sleep", ["services stop", "wait 900", "services start", "wait 2500", "tap Rarely"],
      [r"SetSetting \('checkins', 'rarely'\)"]),
 )
+KEPT = ("kite/shell.ini", "kite/desktop.json", "kite/idle.conf", "kite/buttons.conf", "kite/notifications.conf",
+        "glib-2.0/settings/keyfile")
 RUNS = {"a task is ended": ["fake/bin/nightjob"]}            # what runs beside the app
 
 
@@ -118,11 +147,12 @@ def case(what):
             with open(log, encoding="utf-8") as f:
                 f.seek(begun)
                 asked = f.read()
-            try:                                # what is kept in a file of the shell's
-                with open(os.path.join(session.home, ".config/kite/shell.ini"), encoding="utf-8") as f:
-                    asked += f.read()
-            except OSError:
-                pass
+            for kept in KEPT:                   # what is kept in a file of the shell's, the desktop's or an app's
+                try:
+                    with open(os.path.join(session.home, ".config", kept), encoding="utf-8") as f:
+                        asked += "%s\n%s\n" % (os.path.basename(kept), f.read())
+                except OSError:
+                    pass
             if re.search(".*".join(wanted), asked, re.S):
                 return name, "", ""
             if time.monotonic() > end:
@@ -147,7 +177,8 @@ def main():
     SCREENS.update({s["name"]: s for s in read_screens([])})
     bad = 0
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        for name, fault, more in pool.map(case, CASES):
+        words = sys.argv[2:]
+        for name, fault, more in pool.map(case, [c for c in CASES if not words or any(w in c[0] for w in words)]):
             print("%s %s%s" % ("FAIL" if fault else "ok  ", name, ": " + fault if fault else ""))
             if fault:
                 bad += 1

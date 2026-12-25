@@ -567,6 +567,9 @@ class Row(Gtk.ListBoxRow):
         end = None
         if menu is not None:
             end = IconButton("view-more-symbolic", "More for %s" % title, menu, side="end")
+            if isinstance(control, (Gtk.Switch, Gtk.Spinner)):      # what it does or is doing stays in sight beside the menu
+                control.set_valign(Gtk.Align.CENTER)
+                control.set_margin_start(metrics.MARGIN)
         elif isinstance(control, IconButton):
             end = control
             end.at_side("end")
@@ -590,6 +593,8 @@ class Row(Gtk.ListBoxRow):
             add_class(end, "km-row-more")
             end.set_valign(Gtk.Align.FILL)
             box.pack_end(end, False, False, 0)
+            if menu is not None and isinstance(control, (Gtk.Switch, Gtk.Spinner)):
+                box.pack_end(control, False, False, 0)
         self.set_activatable(acts)
         self.set_can_focus(acts)
         set_name(self, ", ".join(t for t in (title, value or None, subtitle) if t))

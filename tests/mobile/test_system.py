@@ -327,9 +327,98 @@ def test_what_flatpak_lets_an_app_do(tmp_path):
     ("English (computer default)", "English (phone default)"), ("Whole computer", "Whole phone"),
     ("This Wi-Fi card cannot share the Wi-Fi network it is connected to. Connect a cable, or a phone by USB, to share that "
      "instead.", "The phone cannot share the Wi-Fi network it is on. Turn mobile data on, and it shares that instead."),
-    ("Sharing mobile broadband.", "Sharing mobile data.")])
+    ("Sharing mobile broadband.", "Sharing mobile data."),
+    # one's own password is the PIN here; a network's or a site's is not
+    ("Asks for your password and uses the internet.", "Asks for your PIN or password and uses the internet."),
+    ("This takes a few minutes; your password is asked for first.", "This takes a few minutes; your PIN or password is asked for first."),
+    ("Your password is asked for.", "Your PIN or password is asked for."),
+    ("The system's messages need your password.", "The system's messages need your PIN or password."),
+    ("it asks for your password once more.", "it asks for your PIN or password once more."),
+    ("and could give your password away", "and could give your password away"),
+    ("The desktop was started again.", "Home and the shades were started again."),
+    ("The desktop could not be restarted", "Home could not be restarted"),
+    ("Starting the desktop again…", "Starting Home again…"), ("Used when you sign in", "Used first"),
+    ("Apps and the desktop use it where they are translated", "Apps and KiteOS use it where they are translated"),
+    ("The desktop session, the start before", "The session, the start before")])
 def test_a_laptops_words_on_a_phone(laptop, phone):
     assert importlib.import_module("phonesettings.words").phone_words(laptop) == phone
+
+
+# ----------------------------------------------- what the screen, the slot and the printers say --
+def test_night_light_only_with_a_gamma_table():
+    """The kernel's answers, made up: a display with one output, the table's size told the old way, the new way, or none."""
+    import ctypes
+    import struct
+    gamma = importlib.import_module("phonesettings.gamma")
+
+    def kernel(old=0, new=None):
+        names = {7: b"ACTIVE", 9: b"GAMMA_LUT_SIZE"} if new is not None else {7: b"ACTIVE"}
+
+        def ioctl(_fd, what, said):
+            if what == gamma.RESOURCES:
+                where = struct.unpack_from("=Q", said, 8)[0]
+                if where:
+                    ctypes.c_uint32.from_address(where).value = 41
+                struct.pack_into("=I", said, 36, 1)
+            elif what == gamma.CRTC:
+                assert struct.unpack_from("=I", said, 12)[0] == 41
+                struct.pack_into("=I", said, 28, old)
+            elif what == gamma.PROPERTIES:
+                ids, values = struct.unpack_from("=QQ", said, 0)
+                assert struct.unpack_from("=I", said, 20)[0] == 41
+                for i, number in enumerate(names if ids else ()):
+                    ctypes.c_uint32.from_address(ids + 4 * i).value = number
+                    ctypes.c_uint64.from_address(values + 8 * i).value = new if number == 9 else 1
+                struct.pack_into("=I", said, 16, len(names))
+            else:
+                name = names[struct.unpack_from("=I", said, 16)[0]]
+                said[24:24 + len(name)] = name
+        return ioctl
+    assert gamma.sizes(3, kernel(old=256)) == [256]
+    assert gamma.sizes(3, kernel(new=1024)) == [1024]
+    assert gamma.sizes(3, kernel()) == [0]
+    assert not gamma.there([os.devnull], lambda _fd: [0])
+    assert gamma.there([os.devnull], lambda _fd: [0, 256])
+    assert gamma.there(["/nowhere"]) and gamma.there([os.devnull], lambda _fd: [])      # nobody to ask
+
+
+def test_the_phones_own_chip_is_no_card(tmp_path):
+    own = importlib.import_module("ownstorage")
+    blocks = tmp_path / "devices" / "mmc" / "block"
+    links = tmp_path / "dev" / "block"
+    links.mkdir(parents=True)
+    for number, place in (("179:0", "mmcblk0"), ("179:20", "mmcblk0/mmcblk0p20"), ("179:96", "mmcblk1"), ("179:97", "mmcblk1/mmcblk1p1")):
+        (blocks / place).mkdir(parents=True)
+        if "/" in place:
+            (blocks / place / "partition").write_text("1\n")
+        (links / number).symlink_to(blocks / place)
+    found = {n: own.disk_of(os.makedev(179, n), str(tmp_path)) for n in (0, 20, 96, 97, 5)}
+    assert found == {0: "mmcblk0", 20: "mmcblk0", 96: "mmcblk1", 97: "mmcblk1", 5: None}
+
+
+def test_printers_that_only_say_that_they_are_there():
+    pytest.importorskip("gi")
+    try:
+        page = importlib.import_module("phonesettings.pages.printers")
+    except (ImportError, ValueError):
+        pytest.skip("no GTK")
+    assert page.parse_around("Hall permanent ipp://localhost/printers/Hall ipps://hall/ipp\nStudy_LaserJet network none ipps://s/ipp\n"
+                             "lpstat: something else\n\n") == ["Hall", "Study_LaserJet"]
+
+
+def test_what_the_compositor_was_told(tmp_path):
+    pytest.importorskip("gi")
+    looks = importlib.import_module("phoneshell.looks")
+    file = tmp_path / "look.ini"
+    assert looks.told(str(file)) == 1.0
+    file.write_text("[kite-look]\naccent = #2a71ea\nscale = 1.3\n\n[kite-switcher]\nscale = 9\n")
+    assert looks.told(str(file)) == 1.3
+
+
+def test_search_finds_no_page_for_what_is_not_there():
+    found = importlib.import_module("phoneshell.words").settings_found
+    assert not found("magnifier") and not found("night light")
+    assert [row[0] for row in found("contrast")] == ["accessibility"]
 
 
 # ------------------------------------------------------------ App Centre's jobs --
