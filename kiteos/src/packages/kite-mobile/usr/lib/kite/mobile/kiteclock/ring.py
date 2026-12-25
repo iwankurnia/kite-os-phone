@@ -138,7 +138,7 @@ class Ring:
         If it does not come back, nobody tells us that the call is over."""
         self.number = 0
         if self.busy:
-            GLib.timeout_add(SERVICE_WAIT, lambda: self.number or self.calls([]) and False)
+            GLib.timeout_add(SERVICE_WAIT, lambda: (self.number or self.calls([])) and False)
 
     def end_screen(self):
         if self.number:
@@ -288,8 +288,14 @@ def main(args):
             keep(fresh)
             return wait if alone else None
         if key == "restart":
-            clockring.restart_timer(fresh, item, time.time())
+            started = clockring.restart_timer(fresh, item, time.time())
+            if not started:                     # paused, not "running" with nothing to ring it
+                timer = cd.find(fresh["timers"], item)
+                if timer is not None:
+                    cd.timer_reset(timer)
             keep(fresh)
+            if not started:
+                return "The timer did not start", "Start it in Clock."
         elif key == "unanswered":
             missed = plan["missed"]
             return missed["summary"], texts.one_line(missed["body"])

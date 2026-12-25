@@ -174,6 +174,16 @@ def test_timer(desk):
     assert 235 < data(desk)["timers"][0]["deadline"] - time.time() < 241
 
 
+def test_a_timer_that_does_not_start_again(desk):
+    (desk.tmp / "asked.norun").write_text("")
+    json.dump({"alarms": [], "timers": [{"id": "b1", "name": "Tea", "total": 240, "left": 0, "deadline": time.time(), "unit": "x"}]},
+              open(desk.file, "w"))
+    child = ring(desk, "timer", "b1", KITE_CLOCK_RING_S="60")
+    desk.calls("AlarmAnswer", "(us)", desk.wait(lambda: desk.get("Alarm"), "the screen")["id"], "restart")
+    assert child.wait(10) == 0
+    assert [n["title"] for n in desk.notes()] == ["The timer did not start"] and data(desk)["timers"][0]["deadline"] is None
+
+
 def test_bedtime(desk):
     alarm(desk, "e1", kind="bedtime", quiet=True, days=[0, 1, 2, 3, 4, 5, 6], name="Bedtime")
     later = time.time() + 8 * 3600
