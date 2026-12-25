@@ -59,6 +59,9 @@ Each was seen to fail in a test before it was mended, unless it says otherwise; 
 | low | A field for a one-time code took a name; "Not now" was asked again at once by some pages; the end of a very long host was cut off in the card, which is the part that says whose it is; with 5,000 passwords each tap asked the public suffix list 10,000 times; an error after the new file had taken its place was called "nothing was changed" | mended |
 | truth | BROWSER.md said that a taken-over page never gets another site's password (it does when it has opened that site's window), and that the list in Settings needs the PIN (names and sites do not) | said |
 
+**Second round, over these changes:** the one before was not enough (above, high); events a page has made up put the row away; coming back to a page on which a password can be read, a picture of it was kept (read; WebKit loaded it anew
+in the test); "Start with none" put our file aside even when the keyring's could not be; our script was read from the disk for each tab, so that an update under a running browser would have mixed two versions. **Third:** nothing.
+
 Tried, and it failed as it should: see "hostile pages" and "tricks" in the test: other sites, look-alikes, `xn--`, a dot at the end, frames (foreign, shut off, `data:`), windows a script has written, made-up events, a focus set by a script, leaving for another site
 before the tap, lies about the origin, nonsense, http, wrong certificates; reading the page's own world for traces of ours; heights of the page with and without a saved password, also at 160 %.
 
@@ -72,6 +75,9 @@ before the tap, lies about the origin, nonsense, http, wrong certificates; readi
 - How long the first tap into a field takes until the row is there (15 ms on a laptop).
 
 ## Left, and why
+- **The list of sites and names in Settings needs no PIN**, as in Chrome: whoever has the unlocked phone in hand sees where its owner has accounts. A question for the owner, one line of code (`passpages.Passwords`).
+- **A page can still put words of its own into the question "Save?"** once somebody has typed anything on it (WebKit marks what a script has typed for a page like what a person has). Only for its own site, only after a tap, and the six before stay.
+- What is deleted may stay readable in the flash memory itself: with the home encrypted that is nobody's; without, see BROWSER.md.
 - **Any program of the owner's can read the passwords**, as with every browser on Linux that uses the keyring. A wall would need programs in sandboxes, or a PIN for each filling in.
 - HTTP sign-in boxes, and a "previous password" beside a changed one: not asked for, small.
 - An update of WebKitGTK that changes the form of its record of a tab: tabs then come back without their history, never with passwords; `engine_test.py` ("history survives a restart") fails at once.
