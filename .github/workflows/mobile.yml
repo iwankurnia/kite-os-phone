@@ -94,8 +94,7 @@ jobs:
       - name: What grows when a page is opened very often
         if: ${{ inputs.only == 'soak' }}
         run: >-
-          tests/mobile/run.sh soak --soak appearance troubleshoot mobile appearance,KITE_STRIPS=0 troubleshoot,KITE_STRIPS=0
-          mobile,KITE_STRIPS=0 appearance,MALLOC_ARENA_MAX=1 troubleshoot,MALLOC_ARENA_MAX=1 mobile,MALLOC_ARENA_MAX=1 network
+          tests/mobile/run.sh series --soak appearance troubleshoot mobile appearance,KITE_STRIPS=0 && tests/mobile/run.sh soak --soak
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -108,6 +107,7 @@ jobs:
             perf
             why
             soak
+            series
             does
           retention-days: 7
           if-no-files-found: ignore
