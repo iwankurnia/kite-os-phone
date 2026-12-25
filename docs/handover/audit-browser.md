@@ -39,5 +39,5 @@ By an agent that had not written it: two rounds, the second over its own changes
 - A chat's notification with KiteOS's shade, tapped while the browser is paused.
 
 ## Runs
-Browser on GitHub: 51810181004, 51813913009, and over the merge with main the newest on this branch. Laptop: `browser engine` all good; `round`: everything green but one touch check that is open on main
+Browser on GitHub: 51810181004, 51813913009, and 51819604340 over the merge with main. Laptop: `browser engine` all good; `round`: everything green but one touch check that is open on main
 ("pulled down in one jump it goes too", good in the second run) and the Wi-Fi field of the first start, which failed only while main's new plug-ins ran with this branch's older shell (good after the merge).
