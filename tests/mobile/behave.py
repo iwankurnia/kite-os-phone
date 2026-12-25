@@ -297,7 +297,8 @@ def pictures(session, out):
         time.sleep(0.4)
         after = s.app.ask("strips")
         session.picture(names[1])
-        check("a held page lies in strips under the window, a page at rest does not", gliding["gliding"] and not after["gliding"],
+        check("a held page lies in strips under the window, a page at rest does not",
+              gliding["gliding"] == (os.environ.get("KITE_STRIPS") != "0") and not after["gliding"],
               (gliding, after))
         with Image.open(names[0]) as a, Image.open(names[1]) as b:
             off = ImageChops.difference(a.convert("RGB"), b.convert("RGB")).convert("L").point(lambda v: 255 if v > 6 else 0)
@@ -315,6 +316,7 @@ def pictures(session, out):
 
 def main():
     out = sys.argv[1]
+    os.environ.update(word.split("=", 1) for word in sys.argv[2:])      # KITE_STRIPS=0: the way back has to be a whole one
     make_look(("light", SILK))
     for part, motion in [(p, m) for m in (True, False) for p in (lists, pictures, early, sheets, pages, swipes, presses)]:
         print("-- %s, %s" % (part.__name__, "with the phone's plug-ins" if motion else "without them"), flush=True)

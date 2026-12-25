@@ -37,6 +37,22 @@ def inside(widgets, index, kinds):
     return None
 
 
+ROLES = {"km-tab": "page-tab", "km-segment": "radio-button", "km-chip": "radio-button", "km-title": "heading", "km-section": "heading"}
+
+
+def roles(widgets, findings):
+    """What a screen reader says a thing is."""
+    for w in widgets:
+        role = w.get("role")
+        if role is None or w["shown"][2] < 1 or w["shown"][3] < 1:
+            continue
+        wanted = next((ROLES[c] for c in w["classes"] if c in ROLES), None)
+        if wanted and role != wanted:
+            findings.append("%s is a %s to the screen reader, not a %s" % (say(w), role, wanted))
+        elif w.get("target") and role in ("drawing-area", "filler", "panel", "unknown", "invalid"):
+            findings.append("%s takes a tap, and to the screen reader it is a %s" % (say(w), role))
+
+
 def look(tree, picture, scale, size, variant, allow, lines=None):
     from PIL import Image
     findings, notes = [], []
@@ -81,6 +97,7 @@ def look(tree, picture, scale, size, variant, allow, lines=None):
             overlay(picture, lines, marks, window["at"], scale, size)
         overlaps(widgets, findings)
         neighbours(widgets, findings)
+        roles(widgets, findings)
         if variant == "end" and window is top:              # nobody can scroll any further
             far = [w["scroll"] for w in widgets if w.get("scroll") and w["scroll"][0] < w["scroll"][1] - w["scroll"][2] - 1]
             if far:

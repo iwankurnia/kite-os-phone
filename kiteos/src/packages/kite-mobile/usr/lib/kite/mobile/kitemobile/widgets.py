@@ -797,7 +797,12 @@ class Card(_DesktopCard):
 
 
 class _SectionName(Label):
-    """A Label that Column gives more room above than below."""
+    """A Label that Column gives more room above than below, and by which a
+    screen reader finds its way down the page."""
+
+    def __init__(self, *args, **how):
+        super().__init__(*args, **how)
+        self.get_accessible().set_role(_role("HEADING"))
 
 
 def Section(text):                      # noqa: N802
@@ -1112,6 +1117,8 @@ class TabPill(Gtk.Box, _Choice):
         handler = settings.connect("notify::gtk-xft-dpi", lambda *_: self.fit())
         self.connect("destroy", lambda *_: settings.disconnect(handler))
         self.get_accessible().set_role(_role("PAGE_TAB_LIST"))
+        for button in self.buttons.values():
+            button.get_accessible().set_role(_role("PAGE_TAB"))
         self.show_all()
 
     def fit(self, screen=None):
@@ -1182,7 +1189,9 @@ class Segmented(Gtk.Box, _Choice):
         self._setup(items, active, on_change)
         add_class(self, "km-segments")
         for item in self.items:
-            self.pack_start(self._button(item, "km-segment"), True, True, 0)
+            button = self._button(item, "km-segment")
+            button.get_accessible().set_role(_role("RADIO_BUTTON"))     # one of them, not on or off for itself
+            self.pack_start(button, True, True, 0)
         self.set_active_id(self.active)
         if name:
             set_name(self, name)
@@ -1204,7 +1213,9 @@ class Chips(Gtk.ScrolledWindow, _Choice):
         line.set_margin_start(metrics.MARGIN)       # the first begins at the margin, the row runs out at the side
         line.set_margin_end(metrics.MARGIN)
         for item in self.items:
-            line.pack_start(self._button(item, "km-chip", whole=True), False, False, 0)
+            button = self._button(item, "km-chip", whole=True)
+            button.get_accessible().set_role(_role("RADIO_BUTTON"))
+            line.pack_start(button, False, False, 0)
         self.add(line)
         self.set_active_id(self.active)
         if name:

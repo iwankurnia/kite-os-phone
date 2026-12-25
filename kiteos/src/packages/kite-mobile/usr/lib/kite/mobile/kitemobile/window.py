@@ -21,7 +21,7 @@ from .motion import Motion  # noqa: E402
 from .oskclient import ask as ask_keyboard  # noqa: E402
 from .scroll import Scroller  # noqa: E402
 from .strips import Strips  # noqa: E402
-from .widgets import BigButton, Column, Fab, IconButton, Label, Snackbar, TabPill, icon_image, set_name  # noqa: E402
+from .widgets import BigButton, Column, Fab, IconButton, Label, Snackbar, TabPill, _role, icon_image, set_name  # noqa: E402
 
 add_class = kiteui.add_class
 BAR = metrics.EDGE                        # a page's title row, under the status bar
@@ -145,6 +145,7 @@ class Page(Gtk.Overlay):
         self.over_label.set_no_show_all(not subtitle)
         words.pack_start(self.over_label, False, False, 0)
         self.title_label = Label(title, "km-title", use="title")
+        self.title_label.get_accessible().set_role(_role("HEADING"))
         words.pack_start(self.title_label, False, False, 0)
         bar.pack_start(words, True, True, 0)
         self.words = words
