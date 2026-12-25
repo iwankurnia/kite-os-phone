@@ -24,6 +24,12 @@ MINE=$CACHE/plugins-$(basename "$REPO")          # each checkout its own; else t
 mkdir -p "$CACHE"
 
 free_mb() { awk '/^MemAvailable/ { print int($2 / 1024) }' /proc/meminfo; }
+# File watchers are counted for the whole account, containers too (128 at once unless somebody raised it): without a free
+# one, programs of the owner's and the tests miss changed files. A test desktop takes about 20
+watchers_free() {
+	local open; open=$(find /proc/[0-9]*/fd -lname 'anon_inode:inotify' 2>/dev/null | wc -l)
+	echo $(($(cat /proc/sys/fs/inotify/max_user_instances) - open))
+}
 MEMORY=1500m
 turn() { # [quick]: a place, then room for it. What takes seconds has a small place of its own, beside the two
 	local place='' i=0 told='' places='1 2' need
@@ -33,7 +39,8 @@ turn() { # [quick]: a place, then room for it. What takes seconds has a small pl
 			exec 9> "$CACHE/place-$place"
 			if flock -n 9; then
 				case $place in quick) need=1000 ;; 1) need=1500 ;; *) need=2500 ;; esac
-				[ "$(cat /run/kite/power 2>/dev/null)" = saving ] || [ "$(free_mb)" -lt $need ] || return 0
+				[ "$(cat /run/kite/power 2>/dev/null)" = saving ] || [ "$(free_mb)" -lt $need ] ||
+					{ [ "$place" != quick ] && [ "$(watchers_free)" -lt 40 ]; } || return 0
 				flock -u 9
 			fi
 		done
@@ -45,7 +52,15 @@ turn() { # [quick]: a place, then room for it. What takes seconds has a small pl
 }
 # --cpuset-cpus and not only --cpus: programs that count the processors (ninja, llvmpipe) start as many jobs as they see
 LIMITS=(--cpuset-cpus="2-$(($(nproc) - 1))" --cpu-shares=128 --memory-swap=2200m --pids-limit=1500 --cgroup-parent=user.slice --log-driver=none)
-box() { nice -n 19 ionice -c 3 podman run --rm --name "kite-local-$$-$RANDOM" --memory="$MEMORY" "${LIMITS[@]}" "$@"; }
+box() { # ends with this script: a container left behind would hold memory without holding a place
+	local name="kite-local-$$-$RANDOM" code=0
+	nice -n 19 ionice -c 3 podman run --rm --name "$name" --memory="$MEMORY" "${LIMITS[@]}" "$@" &
+	# shellcheck disable=SC2064	# the name as it is now
+	trap "podman stop -t 2 $name >/dev/null 2>&1; exit 143" TERM INT HUP
+	wait $! || code=$?
+	trap - TERM INT HUP
+	return $code
+}
 
 what=${1:-}; shift || true
 case $what in
