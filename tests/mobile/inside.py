@@ -70,13 +70,15 @@ def read_screens(names):
                     screen["env"][name] = told
                 elif key == "variants":
                     screen["variants"] = value.split()
-                elif key in ("run", "settle", "size", "setup", "draft", "group"):
+                elif key in ("run", "settle", "size", "setup", "draft", "window", "group"):
                     screen[key] = value
                 else:
                     sys.exit("%s:%d: unknown word %r" % (file, number, key))
         if "run" not in screen:
             sys.exit("%s: no run =" % file)
-        if any(n in screen["name"] or n == screen["group"] for n in names) or not names and not screen["group"]:
+        wanted, others = [n for n in names if n[0] != "-"], [n[1:] for n in names if n[0] == "-"]
+        asked = any(n in screen["name"] or n == screen["group"] for n in wanted) if wanted else not screen["group"]
+        if asked and not any(n in screen["name"] for n in others):
             screens.append(screen)
     return screens
 
@@ -365,6 +367,7 @@ def python_of(program):
 
 class App:
     count = 0
+    front = None                # the only window whose controls a step means (.screen: window = TITLE)
 
     def __init__(self, session, command, env):
         App.count += 1
@@ -426,6 +429,8 @@ class App:
         in the window on top."""
         best = None
         for window in self.tree()["windows"]:
+            if self.front and window["title"] != self.front:
+                continue
             for w in window["widgets"]:
                 if w.get("target") and words.lower() in (w.get("name") or "").lower() or \
                         words == w.get("text") or words == w.get("name"):
@@ -507,6 +512,7 @@ def shoot(screen, out):
                 if keyboard:
                     keys = session.keyboard()
                 app = session.app(screen["run"], screen["env"])
+                app.front = screen.get("window")
                 app.quiet(int(screen.get("settle", 0)))
                 for line in screen["steps"]:
                     step(session, app, line)
@@ -531,7 +537,8 @@ def shoot(screen, out):
                 entry["findings"], entry["notes"] = checks.look(tree, path, SCALE, [v // SCALE for v in size], variant,
                                                                 screen["allow"], os.path.join(
                                                                     out, "grid-%s.webp" % screen["name"])
-                                                                if variant == screen["variants"][0] else None)
+                                                                if variant == screen["variants"][0] else None,
+                                                                screen.get("window"))
             except Exception as e:                  # the next variant may still tell something
                 entry["error"] = "%s: %s" % (type(e).__name__, e)
                 stuck = isinstance(e, TimeoutError)

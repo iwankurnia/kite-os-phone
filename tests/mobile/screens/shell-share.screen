@@ -1,0 +1,3 @@
+run = /repo/tests/mobile/shell/demo.py share
+window = kite-share
+settle = 500

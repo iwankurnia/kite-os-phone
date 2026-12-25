@@ -1,0 +1,5 @@
+run = /repo/tests/mobile/shell/demo.py lock
+window = kite-lock
+settle = 600
+# what is under the soft edge cannot be touched
+allow = are too close

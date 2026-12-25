@@ -1,0 +1,4 @@
+run = /repo/tests/mobile/shell/demo.py many
+window = kite-start
+settle = 900
+variants = light

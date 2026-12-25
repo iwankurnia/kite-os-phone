@@ -1,0 +1,39 @@
+#!/usr/bin/python3
+"""kite-mobile-shell: KiteOS's shell on a phone (docs/MOBILE-SHELL.md).
+
+Home, the bars, Start, the shades, Task view, volume, power menu. Started in
+place of kite-shell by kite-shell itself where kitemobile.active() (a phone),
+so kite-shell-guard looks after it: it starts again whenever it ends while the
+session goes on. A second copy wakes the first one and leaves.
+
+Set KITE_SHELL_DEBUG=1 for a traceback when a part fails to start."""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+SHELL = os.environ.get("KITE_SHELL_LIB", "/usr/lib/kite/shell")
+
+
+def main(argv):
+    for path in (HERE, SHELL):
+        if path not in sys.path:
+            sys.path.insert(0, path)
+    sys.path[:] = [HERE] + [p for p in sys.path if p != HERE]
+    import faulthandler
+    folder = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "kite")
+    try:
+        os.makedirs(folder, exist_ok=True)
+        faulthandler.enable(file=open(os.path.join(folder, "shell-crash.log"), "a", encoding="ascii"), all_threads=True)
+    except OSError:
+        faulthandler.enable()
+    try:
+        from kiteshell import procname
+        procname.set_name("kite-shell")         # earlyoom, Task Manager and pgrep know that name
+    except Exception:                           # noqa: BLE001 - called python3 then
+        pass
+    from phoneshell import app
+    return app.main(argv)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

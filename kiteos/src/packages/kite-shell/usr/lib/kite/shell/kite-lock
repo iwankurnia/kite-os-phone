@@ -379,6 +379,22 @@ def watch(notify_fd, screen_cmd=None, hang_check=None):
 
 
 # ------------------------------------------------------- the lock screen --
+def phone_ui():
+    """On a phone: the lock screen's look from package kite-mobile
+    (phonelock), with the same outside as kitelock.ui; else None."""
+    folder = os.environ.get("KITE_MOBILE_LIB", "/usr/lib/kite/mobile")
+    if not os.path.isdir(os.path.join(folder, "phonelock")):
+        return None
+    if folder not in sys.path:
+        sys.path.append(folder)
+    try:
+        import phonelock
+        return phonelock.ui()
+    except Exception as e:                  # noqa: BLE001 - the laptop's lock screen locks as well
+        print("kite-lock: phonelock: %s: %s" % (type(e).__name__, e), file=sys.stderr)
+        return None
+
+
 def screen(notify_fd, ping_fd=None):
     import gi
     gi.require_version("Gtk", "3.0")
@@ -393,6 +409,8 @@ def screen(notify_fd, ping_fd=None):
     from kitelock import auth, clock, covered, keyboard, pamconv, people, signin, system, ui, wallpaper
     from kiteshell import cover
     from kiteshell import mpris
+    phone = phone_ui()
+    ui = phone or ui
 
     if not Gtk.init_check(sys.argv)[0]:
         print("kite-lock: no display", file=sys.stderr)
@@ -448,6 +466,10 @@ def screen(notify_fd, ping_fd=None):
                 os.execv(sys.executable, [sys.executable, SELF, "--screen"] + [str(fd) for fd in passed])
             return CANNOT
         app.add_action(locked_action)
+        if phone:                   # Power held while locked: the shell passes it on
+            power = Gio.SimpleAction.new("power-menu", None)
+            power.connect("activate", lambda *_a: [v.show_power() for v in locker.each()])
+            app.add_action(power)
     except GLib.Error as e:
         print("kite-lock: no session bus (%s); locking all the same" % e.message, file=sys.stderr)
 
@@ -635,6 +657,9 @@ def screen(notify_fd, ping_fd=None):
             if self.unlocked:           # the password and a finger can both say yes
                 return
             self.unlocked = True
+            if phone:
+                for view in self.each()[:1]:
+                    view.leaving()
             held = cover.hold(limit=1500)       # the lock screen's picture, while the desktop draws again
             self.lock.unlock_and_destroy()
             for window, _view in list(self.views.values()):
@@ -675,6 +700,10 @@ def screen(notify_fd, ping_fd=None):
             view.card.expect_signin(self.methods)
             # No tooltips here: a lock surface cannot show them (no parent for a pop-up).
             view.card.on_retry = self.retry_signin
+            if phone:
+                view.person_name = self.me.name
+                view.wants = self.try_signin
+                view.card.ask("Password", True)     # a PIN where this account has one
             view.set_battery(self.battery_state)
             view.set_network(self.network_state)
             view.set_media(self.player, self.media_command)

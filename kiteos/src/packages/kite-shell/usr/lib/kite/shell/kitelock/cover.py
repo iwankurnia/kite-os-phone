@@ -289,6 +289,8 @@ def compose(view, backdrop, width, height, scale):
     is, for a screen of WIDTH x HEIGHT pixels at SCALE. BACKDROP: the frosted picture of that size, or None.
     Returns (still, spin). A page that spans several screens: the person in the middle of this one."""
     import cairo
+    if hasattr(view, "compose_cover"):                  # a phone's page has another form (phonelock)
+        return view.compose_cover(width, height, scale, RING + 4)
     still = cairo.ImageSurface(cairo.FORMAT_RGB24, width, height)
     cr = cairo.Context(still)
     if backdrop is not None:

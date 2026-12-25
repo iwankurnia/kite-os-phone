@@ -130,3 +130,11 @@ def test_when_it_comes_and_goes():
     assert m.Wish(taps=False).enter(1.0)                    # nobody tells about taps: every field
     wish.leave()
     assert wish.ask(True)                                   # a page whose one purpose is typing
+
+
+def test_open_it_by_itself_off():
+    wish = m.Wish(taps=True)
+    wish.auto = False
+    wish.tap(1.0)
+    assert not wish.enter(1.1)
+    assert wish.ask(True) and wish.up           # the button on the gesture bar

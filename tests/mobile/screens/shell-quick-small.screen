@@ -1,0 +1,7 @@
+run = /repo/tests/mobile/shell/demo.py quick
+window = kite-quick-settings
+settle = 600
+size = 360x640
+variants = light
+# in the corner only while it is scrolled there
+allow = IconButton 'Next'
