@@ -8,6 +8,7 @@ import time
 SYS = os.environ.get("KITE_SYS", "/sys")
 COUNT = "/power/wakeup_count"
 CLOCK = os.environ.get("KITE_RTC", "")
+TIMESYNC = os.environ.get("KITE_TIMESYNC", "/run/systemd/timesync")
 
 # Names of wake-up sources and interrupts -> what the pages call them. First
 # match wins. From the drivers in this repository (chips/, socs/) and mainline's.
@@ -144,6 +145,11 @@ def clock_changes():
         return fd
     except (OSError, AttributeError):
         return None
+
+
+def clock_unsure():
+    """Has the network not said yet what time it is? (systemd-timesyncd makes the file)"""
+    return os.path.isdir(TIMESYNC) and not os.path.exists(TIMESYNC + "/synchronized")
 
 
 def clock_was_set(fd):

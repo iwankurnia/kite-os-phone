@@ -10,7 +10,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "../../packages/kite-mobile/usr/lib/kite/mobile"))
 sys.path.insert(0, os.path.join(HERE, "../../packages/kite-shell/usr/lib/kite/shell"))
-from kitelife import cgroups, service, sleeper  # noqa: E402
+from kitelife import cgroups, policy, service, sleeper  # noqa: E402
 
 MB = 1 << 20
 
@@ -420,6 +420,30 @@ class Service(unittest.TestCase):
         self.assertEqual((s.clock_alarm, s.found), (None, []))
         s.clock_said([], False, whole=False)
         self.assertEqual([k for k, _a, _t in s.found], ["alarm"])
+
+    def test_nobody_knows_the_time(self):
+        """After an empty battery the clock may be wrong, and an alarm with it: the network says it soon, but not to a phone that sleeps."""
+        from kitelife import device
+        s, up, asked = self.life.sleeper, [100], []
+        self.keep(device, "TIMESYNC", self.root + "/timesync")
+        self.keep(device, "boot_clock", lambda: up[0])
+        self.keep(device, "clock_unsure", device.clock_unsure)
+        self.life.ask_streams = lambda answer: answer([])
+        s.call = lambda *args, **more: next(a for a in reversed(args) if callable(a))(None)
+        self.life.front = type("Front", (), {"told": lambda self, rows: None, "stop": lambda self: None})()
+
+        def held():
+            asked.clear()
+            s.gather(lambda: asked.append([k for k, _a, _t in s.found]))
+            return asked[0]
+        self.assertEqual(held(), [])                    # no timesyncd: nobody to wait for
+        os.mkdir(self.root + "/timesync")
+        self.assertEqual(held(), ["clock"])
+        up[0] = policy.CLOCK_WAIT + 1
+        self.assertEqual(held(), [])
+        up[0] = 100
+        self.put("timesync/synchronized", "")
+        self.assertEqual(held(), [])
 
     def test_an_alarm_or_a_check_in_without_a_clock_chip(self):
         import time

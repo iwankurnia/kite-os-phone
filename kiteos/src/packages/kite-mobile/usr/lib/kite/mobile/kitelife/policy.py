@@ -14,8 +14,9 @@ SLEEP_AFTER = 5         # the screen has been off this long
 SETTLE = 2              # after the last thing that kept the phone awake ended
 ALARM_LEAD = 10         # the clock chip wakes the phone so long before an alarm: storage, sound and screen are there in time
 AFTER_WAKE = {"power key": 5, "modem": 5, "network": 2, "check-in": 1, "alarm": ALARM_LEAD + 15, "charger": 3}
-AFTER_WAKE_OTHER = 3
+AFTER_WAKE_OTHER = 5    # nobody knows what for: perhaps a call
 SOON = 20               # no sleep when something is due this soon (more than ALARM_LEAD, or it would sleep again before the alarm)
+CLOCK_WAIT = 300        # s after a start without anybody who knows the time (the battery was empty, the clock chip has forgotten it)
 RADIO_STARTS = 180      # s that a modem may take to start; then there is none
 
 PAUSED, CHECKIN, ALWAYS = "paused", "checkin", "always"

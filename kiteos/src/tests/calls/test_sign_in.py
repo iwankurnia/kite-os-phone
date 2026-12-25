@@ -64,14 +64,18 @@ class Phone(Rig):
         return self.buses["session"].call_sync("org.kiteos.Life1", "/org/kiteos/Life1", "org.freedesktop.DBus.Properties", "Get",
                                                GLib.Variant("(ss)", ("org.kiteos.Life1", "SleepState")), None, 0, 3000, None).unpack()[0]
 
+    def blocks(self, *what):
+        """Something held at logind, until it is closed."""
+        _a, fds = self.buses["system"].call_with_unix_fd_list_sync(*LOGIND, "Inhibit", GLib.Variant("(ssss)", what), None,
+                                                                   Gio.DBusCallFlags.NONE, 3000, None, None)
+        return fds.steal_fds()[0]
+
     def dark(self, yes=True):
         if self.page is not None:
             os.close(self.page)
             self.page = None
         if yes:
-            _a, fds = self.buses["system"].call_with_unix_fd_list_sync(*LOGIND, "Inhibit", GLib.Variant("(ssss)", (
-                "handle-power-key", "Sign-in", "The button lights the screen", "block")), None, Gio.DBusCallFlags.NONE, 3000, None, None)
-            self.page = fds.get(0)
+            self.page = self.blocks("handle-power-key", "Sign-in", "The button lights the screen", "block")
 
     def sleeps(self):
         return self.seen("asleep")
@@ -142,12 +146,11 @@ def test_the_alarm_rings_out(phone):
     phone.desk("unit", name="kite-clock-alarm-a1.timer", due=phone.due + 86400)
     phone.desk("unit", name="kite-clock-alarm-a1.service", state="activating")
     phone.stays_awake(20)
-    _a, fds = phone.buses["system"].call_with_unix_fd_list_sync(*LOGIND, "Inhibit", GLib.Variant("(ssss)", (
-        "sleep", "Clock", "An alarm rings", "block")), None, Gio.DBusCallFlags.NONE, 3000, None, None)
+    ring = phone.blocks("sleep", "Clock", "An alarm rings", "block")
     phone.desk("unit", name="kite-clock-alarm-a1.service", state="active")
     phone.stays_awake(6)
     phone.desk("unit", name="kite-clock-alarm-a1.service", state="")
-    os.close(fds.get(0))
+    os.close(ring)
     assert phone.falls_asleep(2) < 6, "it hears that the ringing is over"
 
 
@@ -217,6 +220,7 @@ def test_what_is_not_the_dark_sign_in(phone):
     phone.stays_awake()
     phone.daemon.terminate()
     phone.daemon.wait(5)
+    phone.dark(False)
     phone.env["KITE_SIGN_IN_ACCOUNT"] = pwd.getpwuid(os.getuid()).pw_name
     phone.powerd()
     phone.world("rule", name="logind", value="silent")

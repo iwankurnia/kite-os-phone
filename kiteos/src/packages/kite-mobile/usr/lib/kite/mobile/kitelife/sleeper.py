@@ -264,6 +264,9 @@ class Sleeper:
                 if self.clock() - self.radio_since < policy.RADIO_STARTS:
                     found.append(("radio", "", "The mobile radio starts"))
             one()
+        if life.front is not None and device.clock_unsure() and device.boot_clock() < policy.CLOCK_WAIT:
+            # asleep it would not hear the right time, and an alarm would ring by the wrong one
+            found.append(("clock", "", "The network has not told the time yet"))
         life.ask_streams(streams)
         self.inhibitors(inhibitors)
         self.modems(radio)
@@ -485,9 +488,10 @@ class Sleeper:
 
     @staticmethod
     def clock_units(rows):
-        """(the objects of Clock's timers that run, does one ring or start to) from systemd's list."""
+        """(the objects of Clock's timers that run, does one ring or start to, or are timers from before the restart
+        still to be set) from systemd's list."""
         return ([row[6] for row in rows if row[0].endswith(".timer") and row[3] == "active"],
-                any(row[0].endswith(".service") and row[3] in ("active", "activating", "reloading") for row in rows))
+                any(row[0].endswith(".service") and (row[3] in ("active", "activating", "reloading") or row[7]) for row in rows))
 
     def clock_said(self, times, rings, whole=True):
         """TIMES: when Clock's timers are due next. What keeps the phone awake for them now is in .found:
