@@ -438,6 +438,7 @@ def main():
     phone = Phone(os.path.join(WORK, "clock"))
     shutil.copy(used, phone.image)
     phone.on()
+    phone.tool("auth", NAME, secret=OLD)        # no wrong ones before
     codes = [phone.tool("auth", NAME, secret="%06d" % i) for i in range(6)]
     note("the sixth wrong PIN has to wait", codes == [1] * 5 + [5], codes)
     ahead, behind = {"KITE_CRYPT_CLOCK": str(86400 * 365)}, {"KITE_CRYPT_CLOCK": str(-86400 * 3650)}

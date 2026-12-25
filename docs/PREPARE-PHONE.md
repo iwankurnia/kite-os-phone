@@ -197,8 +197,9 @@ hold Volume down + Power for 8 seconds, then at once Volume up + Power for TWRP,
 Power alone only restarts it.
 
 What does not work yet and is known: sleep, the video codec, and calls until [MODEM.md](MODEM.md) has been done. The driver
-for the sensors (turning the picture with the phone) is new and has never met the real ones. **Everything on the phone can be read by whoever has it in the hand**: it is not
-encrypted, also with a PIN. Do not sign in to anything that matters before that has changed.
+for the sensors (turning the picture with the phone) is new and has never met the real ones. **Your files are encrypted** once the first start is
+over, with your PIN ([ENCRYPTION.md](ENCRYPTION.md) says what that is worth and what stays readable, Wi-Fi passwords for one). This, too, has never run on a phone: write down the
+recovery key the first start shows, and try it once ("Forgot your PIN?" on the sign-in screen after a restart) before anything that matters is on the phone.
 
 **Switching it off.** Take the cable out first, the computer's too, then switch off: the phone goes dark and stays dark. With a
 cable in it cannot really switch off, Samsung's own system neither: it starts again and shows how full the battery is, in large

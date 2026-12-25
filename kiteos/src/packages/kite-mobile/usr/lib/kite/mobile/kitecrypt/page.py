@@ -41,11 +41,12 @@ class Page(km.Page):
             return
         self.key_row = km.Row("Recovery key", "", icon="dialog-password-symbolic", lines=3, on_activate=self.ask)
         self.say_saved(state["saved"])
-        if damaged(state):
+        if damaged(state):                      # nothing can show the recovery key any more, and the PIN opens nothing
             self.add(km.Card(km.Row("The key is damaged", words.DAMAGED.partition(". ")[2], icon="dialog-warning-symbolic", lines=8)))
-        self.add(km.Card(km.Row("Your files are encrypted", "They open when you enter your PIN after a restart.", icon="channel-secure-symbolic", lines=4)),
-                 km.Card(self.key_row),
-                 km.Section("How strong it is"), km.Card(km.Row("Your PIN or password", words.worth(digits()), lines=12)),
+        else:
+            self.add(km.Card(km.Row("Your files are encrypted", "They open when you enter your PIN after a restart.", icon="channel-secure-symbolic", lines=4)),
+                     km.Card(self.key_row))
+        self.add(km.Section("How strong it is"), km.Card(km.Row("Your PIN or password", words.worth(digits()), lines=12)),
                  km.Section("While the phone is on"),
                  km.Card(km.Row("The lock screen protects it", "The key stays in memory from your first PIN until you switch the phone off. "
                                 "Switch it off when you hand it over.", lines=8),

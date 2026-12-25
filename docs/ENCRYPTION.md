@@ -3,6 +3,12 @@
 Design of 25 December 2026, and what was built from it (`crypt/`). What is proven and what is not: [handover/encryption.md](handover/encryption.md).
 **Nothing here has run on the phone.**
 
+**Decided by the owner on 25 December 2026:**
+- **Wi-Fi passwords stay outside the encrypted home.** The phone is online before the first PIN after a restart (updates, the right time). The price: whoever copies the
+  storage of the switched-off phone reads the names and passwords of its networks, without any PIN. Whoever lost the phone changes the password at home.
+- **One PIN for both**, the first sign-in after a restart and the lock screen; no separate long password. The price is the table under "What it is worth": six digits do not hold against
+  an expert who has the phone. Whoever wants that chooses a password instead of a PIN, and types it each time.
+
 ## Decision
 **The file system encrypts the owner's home folder (ext4, fscrypt v2), unlocked by the first sign-in after a restart.** Not the whole partition.
 
@@ -31,6 +37,10 @@ master key (64 bytes) -> kernel: AES-256-XTS contents, AES-256-CTS names      in
 - **The PIN is checked by opening the key file. Its hash is on the storage nowhere:** `/etc/shadow` has `*`. After the first sign-in the lock screen, sudo and
   the system's questions are answered from a quick check that exists in memory only (`/run`), so unlocking the screen does not take a second.
 - The login keyring (on it hang the browser's saved passwords) gets a password derived from the recovery key, not the PIN: it stays open when a forgotten PIN is replaced.
+- **Wrong PINs** are counted by `kite-crypt` itself, whoever asks (lock screen, sudo, su, passwd, polkit): five are free, then 30 s, 1, 5, 15, 30 minutes and an hour for each further
+  one. A try counts before it is made. The waits run by the time since the start, not by the clock, which any network can put forward; after a restart what was left of the wait goes on by the
+  clock, never longer than the wait itself. Another account's tries count for themselves. A program of the owner's that guesses shuts its owner out, too, for as long as the wait;
+  after a restart the recovery key opens at once.
 - argon2id: at most 256 MiB, at least 64 MiB and three passes, measured on the phone when the key is made so that one try takes it a second and a half.
 
 ## What it is worth, plainly
@@ -50,7 +60,7 @@ ten or more random characters does. Settings says it in those words.
 - **Switched on and locked** (after the first sign-in) the key is in memory, as on other phones: the lock screen and the kernel protect the data, the encryption
   does not. A forced restart may leave memory readable to whoever starts a kernel of their own at once; the boot loader is open. Switch it off before a border.
 - **Somebody who had the phone in hand and gave it back** may have changed the system, so that it writes down the PIN. Nothing here notices: no verified start.
-- A program that runs as the owner sees everything, as before.
+- A program that runs as the owner sees everything, as before, and can read a PIN that is typed.
 
 **Nothing of the chip is bound in.** What Linux can read (chip number, eMMC serial number) anybody with the phone can read too. The hardware that could help is
 Samsung's: the eMMC controller's FMP block has a bit for a key in fuses, but its registers belong to the secure world (`SMC_CMD_FMP_*` in Samsung's `include/linux/smc.h`), its
@@ -76,7 +86,8 @@ The home is shut, so a **waiting home** lies over it: a small folder in memory (
 
 ## What stays in the clear
 The system and which apps are installed; the name, picture and wallpaper of the sign-in screen; how many digits the PIN has; **Wi-Fi passwords** (`/etc/NetworkManager`), VPN and paired
-Bluetooth devices; the system's log (no numbers or texts, but times, network and app names); the SIM's IMSI in the modem's data, Wi-Fi addresses; queued print jobs; **texts between a
+Bluetooth devices; a face or finger that was added; the system's log (KiteOS's programs write nobody's number and no text into it, but times, networks and app names; what other
+apps write is up to them; there are no memory dumps of programs that crash); the SIM's IMSI in the modem's data, Wi-Fi addresses; queued print jobs; **texts between a
 restart and the sign-in** (`/var/lib/kite-modem/sms`; later ones pass through it within a second and are overwritten); the alarm times above; memory cards and sticks. In the home: sizes, dates and number of files.
 Swap is compressed memory only and never reaches the storage.
 
@@ -84,11 +95,18 @@ Swap is compressed memory only and never reaches the storage.
 - **Changing the PIN** wraps the same key anew: a second, whatever the phone holds. The new key file is written beside the old, synced, renamed, read back and opened, then the
   second copy. A power cut leaves the old PIN or the new one, never neither. Old copies are overwritten, but flash memory may keep them: after a PIN that somebody knows, that somebody may still try it.
 - **Forgotten:** the recovery key on the sign-in screen, and a new PIN. Without either the data is gone; the phone can be set up again.
-- **Damaged:** both copies carry a checksum, are compared at each start and mended from each other. "Damaged" is said as such and never as "wrong PIN".
+- **A full phone:** 64 kB are kept free for a new PIN. Should they be gone too, the old PIN stays and the screen says so; with the recovery key the phone opens and says that the new PIN holds until
+  the restart.
+- **Damaged:** both copies carry a checksum, are compared at each start and mended from each other. "Damaged" is said as such and never as "wrong PIN". When both are damaged while the phone is open, Settings says it: the last moment to find the
+  recovery key or to copy the files.
+- **A kernel that cannot encrypt** (an older one, a mistake in a build): nothing is touched, the sign-in says that the PIN could not be checked, and the right kernel opens the home again.
+- **KiteOS does not start any more:** the rescue mode (`IMAGE.md`), then `mount /dev/disk/kite /sysroot` and `open-home`: it takes the PIN or the recovery key, and the files can be copied.
+- **An update** replaces the program and the PAM module, each in one step. The package refuses to be removed while a home needs it.
 - **First start:** the folder is made beside the home, filled, locked, opened again with the PIN from both files, and only then exchanged with it in one step. Before it nothing is lost, after it
   everything is done. If it fails (no room, no support) the account is made without encryption and the screen says so.
 - **Switching off** takes the keys out of the kernel after the last program of the owner has ended.
-- A phone set up before this stays as it is; Settings says "not encrypted" and that it takes a new set-up.
+- A phone set up before this, or whose storage cannot encrypt, stays as it is; Settings says "not encrypted" and that it takes a new set-up. **There the PIN's hash is in `/etc/shadow`, and a
+  program of the owner's can try PINs without any wait** (`unix_chkpwd`, `passwd`): PAM's own check, which nobody counts.
 
 ## Sources
 [1] systemd, `src/home/homework-fscrypt.c`. [2] source.android.com, "File-based encryption". [3] github.com/google/fscrypt, README, "the security of login protectors".

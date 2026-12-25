@@ -31,6 +31,7 @@ static const char HELP[] =
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/time.h>
 #include <unistd.h>
 
@@ -79,6 +80,7 @@ static void apart(void)
 	}
 	sched_setscheduler(0, SCHED_OTHER, &usual);
 	setpriority(PRIO_PROCESS, 0, 0);
+	syscall(SYS_ioprio_set, 1 /* this process */, 0, 0);
 }
 
 static const char *word(int rc)

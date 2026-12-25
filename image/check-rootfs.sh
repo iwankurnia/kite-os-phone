@@ -60,7 +60,8 @@ if sed 's/#.*//' "$T/image/packages.list" | grep -qw brave-browser; then
 else
 	has brave-browser && fault "brave-browser is installed and not in packages.list"
 fi
-for p in kite-git-credentials kite-phone kite-wifi-channels kite-howdy kite-chromebook seatd grub-common; do
+# (systemd-coredump would write the memory of programs, with what they held, outside the encrypted home)
+for p in kite-git-credentials kite-phone kite-wifi-channels kite-howdy kite-chromebook seatd grub-common systemd-coredump; do
 	has "$p" && fault "$p is installed"
 done
 foreign=$(chroot "$R" dpkg-query -W -f='${Architecture} ${Package}\n' | grep -Ev '^(all|arm64) ')

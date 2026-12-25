@@ -52,7 +52,7 @@ login screen's picture (one person); Graphics (one chip); Firmware (fwupd knows 
 wallpaper's slideshow. "Show battery percentage" is on unless it was switched off (`battery_percentage`, on a laptop the other way round); it, "Index files" and "Back up automatically" are followed by the shell of `wip/mobile-shell`. App info offers only what is enforced: pausing (the kernel), notifications (the shell), mobile data (the firewall,
 only for apps with a process of their own), and for apps from Flathub network, files, devices, and sound with the microphone (Flatpak's box). Folders an
 app may use without a switch are named; where an app can start programs outside its box, or write to its own rights, the page says that the switches hold back
-only an honest one. An app from Debian runs with the rights of its user; the page says so and shows no camera switch. Encryption, fingerprint reader and KiteOS updates say what is true today: not yet.
+only an honest one. An app from Debian runs with the rights of its user; the page says so and shows no camera switch. Fingerprint reader and KiteOS updates say what is true today: not yet. Encryption: [ENCRYPTION.md](ENCRYPTION.md).
 
 ## Apps that wait for Wi-Fi
 `kitefirewall/mobile.py`. The settings hold a list of apps; the kernel refuses what their control groups send over the modem:
