@@ -13,7 +13,7 @@ Read [docs/HANDOFF.md](docs/HANDOFF.md) first: state, owner's decisions, facts, 
 - **Never in this repository:** passwords or keys, the owner's personal or work details, vendor firmware, EFS or NV data, IMEI, MAC addresses, SIM data. Drivers never write to
   the EFS or RADIO partitions; anything that must write works on a copy.
 - Copied code keeps its copyright header and licence; the commit says where it came from.
-- **Tests are divided** (owner, 25 December 2026). **The laptop, through `tools/local`** (see its head): screens, touch, typing, the apps' and KiteOS's own
+- **Tests: the laptop is the first choice, GitHub the second** (owner, 25 December 2026). **The laptop, through `tools/local`** (see its head): screens, touch, typing, the apps' and KiteOS's own
   tests, for every branch, in seconds or minutes, on a real graphics chip; `tools/local round OUT` before you ask for a merge. **GitHub:** kernel, images, QEMU,
   films, the address sanitiser, everything for arm64, and the full round once more on main. When the laptop has had no place for ten minutes, start the same on GitHub
   (`gh workflow run mobile.yml --ref BRANCH` and the like) and go on. `tools/local` keeps two containers at most for everybody and waits for
