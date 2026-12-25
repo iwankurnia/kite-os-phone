@@ -5,7 +5,7 @@ name: Release
 # them with a key that is thrown away, and makes no draft.
 on:
   push:
-    branches: ['wip/updates*']
+    branches: ['wip/updates*', 'wip/audit-updates']
     paths: ['.github/workflows/release.yml', 'tools/release/**']
   workflow_dispatch:
     inputs:

@@ -79,7 +79,7 @@ S-Boot looks at nothing but the partition, and uniLoader cannot write to the sto
 
 `kite-update`, KiteOS's own, with this for a phone: releases that have packages for other phones only are passed over; arm64 and "all" only; with a new kernel file come its modules; it
 looks whether there is room; what it has fetched stays in `/var/cache/kite-update/pending` until it is installed, so that a power cut can be mended without the internet (Settings > Troubleshoot >
-Repair updates), and the next start does that by itself, before the sign-in (`kite-update-finish.service`); only one runs at a time; a wrong clock is named as the reason when no secure connection is possible. It simulates first and never removes a package, but modules of old kernels. `--previous` goes
+Repair updates), and the next start does that by itself, before the sign-in, for Debian's updates too (`kite-update-finish.service`); only one runs at a time; a wrong clock is named as the reason when no secure connection is possible. It simulates first and never removes a package, but modules of old kernels. `--previous` goes
 back one update (not the kernel: `kite-kernel back`).
 
 A phone takes only what has a higher version. Raise `PHONE_REVISION` in `kiteos/version.conf` for every release.
