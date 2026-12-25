@@ -1,7 +1,7 @@
 # Encrypting a person's data
 
-Design of 25 December 2026, and what was built from it (`crypt/`). State and proof: "Proven, and not" at the end and
-[handover/encryption.md](handover/encryption.md). **Nothing here has run on the phone.**
+Design of 25 December 2026, and what was built from it (`crypt/`). What is proven and what is not: [handover/encryption.md](handover/encryption.md).
+**Nothing here has run on the phone.**
 
 ## Decision
 **The file system encrypts the owner's home folder (ext4, fscrypt v2), unlocked by the first sign-in after a restart.** Not the whole partition.

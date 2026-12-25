@@ -4,6 +4,9 @@ once the machine is off, when its storage is searched."""
 import os
 import time
 
+PAD = (84, 180, 276), (319, 407, 495, 583)       # the sign-in's number pad
+SLOW = 2                        # emulated: as phonevm's
+
 LETTER = "the-badger-has-left-the-harbour"
 FILE = "letter-to-the-badger.txt"
 ALARM = "Appointment-with-the-badger"
@@ -67,6 +70,37 @@ def after_the_pin(vm, r, account):
     r.check("the alarm that rang is taken over with its name", ALARM in text and '"on":true' not in text, text[:300])
     _code, text = vm.run("journalctl -b --no-pager -o short-monotonic -t kite-crypt -t kite-waiting -u kite-crypt@* ; systemd-analyze blame | grep -i 'crypt\\|user@'", 60)
     r.note("kite-crypt's journal", text)
+
+
+def forgotten(vm, r, account, pin):
+    """At the sign-in of a restarted phone (with a keyboard on the cable): a wrong PIN, "Forgot your
+    PIN?", the recovery key, a new PIN, and Home."""
+    _code, key = vm.run("printf '%s\\n' | kite-crypt recovery %s 2>/dev/null" % (pin, account), 60)
+    vm.wait("pgrep -f shell/kite-greeter$", "the login page", 240)
+    time.sleep(12 * SLOW)
+    vm.pin("111111", *PAD)
+    time.sleep(8 * SLOW)
+    vm.shot("13-forgot", 2, 12)
+    vm.touch(180, 228, 3 * SLOW)
+
+    def words(text):
+        for c in text:
+            vm.key(c)
+            time.sleep(0.25)
+        vm.key("ret")
+        time.sleep(2 * SLOW)
+    words(key.replace("-", "").lower())
+    vm.shot("13-new-pin", 2, 12)
+    new = "951327"
+    words(new)
+    words(new)
+    ok = vm.wait("kite-crypt status %s | grep -q open=yes" % account, "the home to open", 120)
+    vm.shot("13-open-again", 2, 12)
+    r.check("a forgotten PIN: the recovery key opens the phone at the sign-in", len(key) == 39 and ok, "" if len(key) == 39 else key)
+    vm.pin(new, *PAD)
+    ok = vm.wait("pgrep -u %s -x wayfire" % account, "Home with the new PIN", 120)
+    _code, text = vm.run("grep -c %s /home/%s/%s; journalctl -b --no-pager -o cat -t kite-crypt" % (LETTER, account, FILE))
+    r.check("and the new PIN signs in, to the same home", ok and text.startswith("1"), text)
 
 
 def switched_off(folder, r):

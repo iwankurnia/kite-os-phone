@@ -734,6 +734,7 @@ def damaged(folder, out, r):
                         "[ -e /run/kite/careful ] && [ -e /run/modprobe.d/kite-careful.conf ] && [ ! -e \"$1\" ] && "
                         "grep -q 'leaves out' /run/kite/device-problem")
     r.check("that start is a careful one: no firmware, no drivers it can do without", code == 0, "" if code == 0 else text.replace("\n", " | ")[:600])
+    encryption.forgotten(vm, r, ACCOUNT, PIN)
     vm.off()
     # nobody is there: not for ever, with the screen on
     with open(count, "w", encoding="ascii") as f:
