@@ -1,0 +1,21 @@
+# the third time a notebook is open it has its pages and tools
+run = kite-notes
+setup = python3 /repo/tests/mobile/data/media.py folders notes notes_open
+settle = 900
+variants = light
+step = tap Pen
+step = wait 200
+step = tap Done
+step = key KEY_BACK
+step = wait 500
+step = tap Garden plans
+step = wait 600
+step = turn
+step = turn
+step = key KEY_BACK
+step = wait 400
+step = tap Physics revision
+step = wait 600
+step = tap Pen
+step = wait 300
+group = tools

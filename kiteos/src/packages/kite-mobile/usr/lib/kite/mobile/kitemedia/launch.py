@@ -130,7 +130,7 @@ def icon_of(app, size=32):
 
 def terminal_in(folder, window):
     app = Gio.DesktopAppInfo.new(TERMINAL)
-    argv = ["kite-terminal", "--working-directory", folder]
+    argv = ["kite-terminal", "--working-directory", folder.replace("%", "%%")]     # (% is a sign of the desktop file's line)
     try:
         made = Gio.AppInfo.create_from_commandline(" ".join(GLib.shell_quote(a) for a in argv), "Terminal",
                                                    Gio.AppInfoCreateFlags.NONE)

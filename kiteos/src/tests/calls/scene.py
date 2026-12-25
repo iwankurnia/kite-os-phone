@@ -4,7 +4,7 @@ A .screen file runs it as its `setup`; it comes back once all is in place, and
 stays behind the test's session until that ends. Names and numbers are nobody's.
 
     nobody (no people, calls or texts)   incoming  unknown  talking  speaker  held  waiting  two  dialling
-    busy  refused  alarm  timer  nosim  pin  puk  oneleft  nonetwork  flight  failed-text  headset"""
+    busy  refused  alarm  timer  nosim  nosim-help  pin  puk  oneleft  nonetwork  flight  failed-text  headset  file"""
 import datetime
 import io
 import os
@@ -90,6 +90,8 @@ def fill(rig):
 
 def play(rig, what):
     if what in ("incoming", "headset"):
+        if what == "headset":                   # calls have been heard on it before
+            rig.calls("Set", "(sv)", "bluetooth_first", GLib.Variant("b", True))
         rig.world("ring", number=RINA)
     elif what == "unknown":
         rig.world("ring", number="+6591234567")
@@ -108,6 +110,10 @@ def play(rig, what):
             second = rig.wait(lambda: rig.talk(state="waiting"), "the second")
             if what == "two":
                 rig.calls("Answer", "(us)", second["id"], "hold")
+    elif what == "file":                        # a contacts file somebody has sent
+        with open("/tmp/kite-contacts-test.vcf", "w", encoding="utf-8") as f:
+            f.write("".join(vcard.write(vcard.Person(n, [["Mobile", p]])) for n, p in (
+                ("Laras Wulandari", "0855-0000-2001"), ("Kite Bank", "0855-0000-2002"), ("Surya", ""))))
     elif what == "dialling":
         rig.calls("Dial", "(sa{sv})", RINA, {})
     elif what in ("busy", "refused"):
@@ -117,6 +123,12 @@ def play(rig, what):
         rig.keep = rig.calls("AlarmBegin", "(a{sv})", {k: GLib.Variant("i" if isinstance(v, int) else "s", v) for k, v in (
             dict(kind="alarm", time="06:30", title="Work", text="Weekdays", snooze=10) if what == "alarm" else
             dict(kind="timer", time="04:00", title="Tea", text="Timer done")).items()})
+    elif what == "nosim-help":                  # the modem's daemon is there and can be asked
+        import socket
+        rig.keep = socket.socket(socket.AF_UNIX)
+        rig.keep.bind(rig.env["KITE_MODEM_EVENTS"])
+        rig.keep.listen()
+        rig.world("modem", state=-1, reason=2, voice=False)
     elif what == "nosim":
         rig.world("modem", state=-1, reason=2, voice=False)
     elif what in ("pin", "puk", "oneleft"):

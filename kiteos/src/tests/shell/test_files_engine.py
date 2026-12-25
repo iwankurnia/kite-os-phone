@@ -3,6 +3,7 @@ on a temporary tree; the point is that no file is ever lost or half-written."""
 import os
 import stat
 import sys
+import tempfile
 import threading
 
 import pytest
@@ -427,6 +428,161 @@ def test_move_across_drives_failure_keeps_source(tree, monkeypatch, plain_copy):
     assert read(str(tree / "dst" / "folder" / "b.txt")) == b"bravo"
     assert not os.path.exists(str(src / "folder" / "b.txt"))
     assert not leftovers(str(tree))
+
+
+@pytest.fixture
+def apart(tmp_path, monkeypatch):
+    """A source folder and a card: a move between them copies, then deletes."""
+    monkeypatch.setattr(engine, "_same_device", lambda *_: False)
+    (tmp_path / "from").mkdir()
+    (tmp_path / "card").mkdir()
+    return tmp_path / "from", tmp_path / "card"
+
+
+def test_a_source_goes_only_when_its_copy_is_on_the_drive(apart, monkeypatch):
+    src, card = apart
+    for n in range(5):
+        write(str(src / "Album" / ("%d.jpg" % n)), b"photo %d" % n)
+    there = []
+    monkeypatch.setattr(engine, "write_out", lambda folder: there.append(
+        (sorted(os.listdir(str(src / "Album"))), sorted(os.listdir(str(card / "Album"))))))
+    res = job("move", [src / "Album"], card).run()
+    names = ["%d.jpg" % n for n in range(5)]
+    assert there == [(names, names)]            # written out once, with every file in both places
+    assert res.ok and not (src / "Album").exists() and sorted(os.listdir(str(card / "Album"))) == names
+
+
+def test_many_files_are_written_out_together(apart, monkeypatch):
+    src, card = apart
+    count = engine.SETTLE_FILES * 2 + 5
+    files = [write(str(src / ("%03d" % n))) for n in range(count)]
+    waiting = []
+    monkeypatch.setattr(engine, "write_out", lambda _folder: waiting.append(
+        len(os.listdir(str(src))) + len(os.listdir(str(card))) - count))
+    assert job("move", files, card).run().ok
+    assert waiting == [engine.SETTLE_FILES, engine.SETTLE_FILES, 5]
+    assert os.listdir(str(src)) == [] and len(os.listdir(str(card))) == count
+
+
+def test_a_large_file_does_not_wait_for_others(apart, monkeypatch):
+    src, card = apart
+    monkeypatch.setattr(engine, "SETTLE_BYTES", 10)
+    files = [write(str(src / n), b"0123456789") for n in "ab"]
+    seen = []
+    monkeypatch.setattr(engine, "write_out", lambda _folder: seen.append(sorted(os.listdir(str(src)))))
+    assert job("move", files, card).run().ok
+    assert seen == [["a", "b"], ["b"]]
+
+
+def test_a_card_that_cannot_be_written_costs_nothing(apart, monkeypatch):
+    src, card = apart
+    files = [write(str(src / "a.jpg"), b"a"), write(str(src / "Album" / "b.jpg"), b"b")]
+
+    def broken(_folder):
+        raise OSError(5, "Input/output error")
+    monkeypatch.setattr(engine, "write_out", broken)
+    res = job("move", [files[0]], card, error=lambda p, m: engine.SKIP).run()
+    assert [p for p, _m in res.failed] == [files[0]] and read(files[0]) == b"a"
+    assert res.pairs == []                      # nothing was moved: nothing to undo
+    res = job("move", [src / "Album"], card, error=lambda p, m: engine.SKIP).run()
+    assert res.failed and read(files[1]) == b"b"
+
+
+def test_a_card_that_is_written_at_the_second_try(apart, monkeypatch):
+    src, card = apart
+    one = write(str(src / "a.jpg"), b"a")
+    tries = []
+
+    def once_broken(_folder):
+        tries.append(os.path.exists(one))
+        if len(tries) == 1:
+            raise OSError(5, "Input/output error")
+    monkeypatch.setattr(engine, "write_out", once_broken)
+    res = job("move", [one], card, error=lambda p, m: engine.RETRY).run()
+    assert res.ok and tries == [True, True] and not os.path.exists(one) and len(res.pairs) == 1
+
+
+@pytest.mark.parametrize("what", ["write_out", "unlink"])
+def test_cancel_after_the_copy_leaves_nothing_to_undo(apart, monkeypatch, what):
+    """Cancel, as the answer when the card or the source fails: the source is
+    still there, so an Undo must not bring a second one."""
+    src, card = apart
+    one = write(str(src / "a.jpg"), b"a")
+    real_unlink = os.unlink
+
+    def broken(path, *args, **kwargs):
+        if what == "unlink" and path != one:
+            return real_unlink(path, *args, **kwargs)
+        raise OSError(5, "Input/output error")
+    if what == "unlink":
+        monkeypatch.setattr(os, "unlink", broken)
+    else:
+        monkeypatch.setattr(engine, "write_out", broken)
+    res = job("move", [one], card, error=lambda p, m: engine.CANCEL).run()
+    assert res.cancelled and res.pairs == [] and read(one) == b"a" and read(str(card / "a.jpg")) == b"a"
+
+
+def test_a_file_that_grows_while_it_is_moved_stays(apart, monkeypatch):
+    src, card = apart
+    one = write(str(src / "film.mp4"), b"first")
+
+    def meanwhile(_folder):
+        with open(one, "ab") as f:
+            f.write(b" and more")
+    monkeypatch.setattr(engine, "write_out", meanwhile)
+    asked = []
+    res = job("move", [one], card, error=lambda p, m: asked.append(p) or engine.RETRY).run()
+    assert read(one) == b"first and more" and [p for p, _m in res.failed] == [one]
+    assert not asked and res.pairs == []
+
+
+def test_what_was_moved_before_stop_is_moved_whole(apart):
+    src, card = apart
+    files = [write(str(src / str(n)), b"%d" % n) for n in range(3)]
+    cancel = threading.Event()
+    moving = job("move", files, card, cancel=cancel)
+    copy = moving._copy_file
+
+    def stop_after_two(path, *rest):
+        out = copy(path, *rest)
+        if path == files[1]:
+            cancel.set()
+        return out
+    moving._copy_file = stop_after_two
+    assert moving.run().cancelled
+    assert os.listdir(str(src)) == ["2"] and sorted(os.listdir(str(card))) == ["0", "1"]
+
+
+@pytest.mark.skipif(os.stat("/dev/shm").st_dev == os.stat("/tmp").st_dev, reason="needs two file systems")
+def test_a_drive_inside_the_folder_is_written_out_too(tmp_path, monkeypatch):
+    """What is moved can end up on two drives (one is mounted in the folder)."""
+    with tempfile.TemporaryDirectory(dir="/dev/shm") as inner:
+        files = [write(str(tmp_path / n)) for n in "ab"]
+        moving = job("move", [], tmp_path)
+        for path, target in zip(files, (str(tmp_path / "card-a"), os.path.join(inner, "card-b"))):
+            moving._done_with_source(path, os.lstat(path), target)
+        seen = []
+        monkeypatch.setattr(engine, "write_out", seen.append)
+        moving._settle()
+        assert sorted(seen) == sorted([str(tmp_path), inner]) and not any(map(os.path.exists, files))
+
+
+def test_write_out_reaches_the_folder_itself(tmp_path, monkeypatch):
+    """syncfs does not empty a FAT drive's cache: the folder's fsync does."""
+    synced = []
+    monkeypatch.setattr(os, "fsync", lambda fd: synced.append(os.readlink("/proc/self/fd/%d" % fd)))
+    engine.write_out(str(tmp_path))
+    assert synced == [os.path.realpath(str(tmp_path))]
+
+    def failing(code):
+        def fsync(_fd):
+            raise OSError(code, os.strerror(code))
+        return fsync
+    monkeypatch.setattr(os, "fsync", failing(22))       # a drive that has no fsync for folders
+    engine.write_out(str(tmp_path))
+    monkeypatch.setattr(os, "fsync", failing(5))
+    with pytest.raises(OSError):
+        engine.write_out(str(tmp_path))
 
 
 def test_unfinished_parts_are_never_carried(tree):

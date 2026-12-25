@@ -92,9 +92,11 @@ as read), `im.error` (Try again), `x-kite.reminder`. The hint `x-kite-private` s
 | A text comes | It is written and synced to the flash, **then** the modem is told to forget it, then it is announced |
 | It comes while the service is down, or the phone sleeps | The modem keeps it; it is fetched at the next start. The modem wakes the phone (`POWER.md`) |
 | The modem will not forget it, the service dies in between | It is recognised and kept once |
-| A long text lacks a part | After 10 minutes a line says so; when the part comes it takes that line's place |
+| A long text lacks a part | After 10 minutes a line says so; when the part comes it takes that line's place. After three days, or with more than 20 such, the modem forgets the oldest: its places are few |
+| What comes has no words | MMS: a line says that it waits at the operator. Anything else for a program: one line, without a sound |
 | The storage is full | Texts stay with the modem and one notification says why; calls ring and are written later |
-| `phone.db` is damaged | It is put aside (`phone.db.broken-…`), a new one begun. `contacts.db` damaged: callers have no names |
+| `phone.db` is damaged, also while it is in use | It rings all the same. Then the file is put aside (`phone.db.broken-…`), a new one begun, and a notification says so. `contacts.db` damaged: callers have no names |
+| Another program writes to it, or was paused doing so | It waits a second and rings; texts are taken 2 s later |
 | A call rings | It is in the log from the first ring. Ringtone, vibration and light are the service's, not the screen's |
 | The service dies in a call | systemd starts it after 0.2 s. It takes the call up again; the sound card's old profile and the volume stand in files, so they come back afterwards |
 | The screen for the call dies or does not come | It is started again, up to four times; after 3 s a notification has Answer and Decline |
@@ -103,6 +105,12 @@ as read), `im.error` (Try again), `x-kite.reminder`. The hint `x-kite-private` s
 | The service dies while a text is on its way | "Perhaps not sent": it is not sent twice behind anybody's back |
 | An alarm is due while the phone sleeps | The timer has `WakeSystem=true`, and kite-powerd sets the clock chip for the same timer: either is enough |
 | systemd may not set the clock chip | The timer is made without it, so that it exists |
+| The storage is full when an alarm is due | It rings; what changes is kept in memory (`$XDG_RUNTIME_DIR/kite/clock.json`) until there is room |
+| `clock.json` cannot be read | An alarm that systemd still knows rings, without its name; none is taken away |
+| systemd does not take a snooze | The ring waits itself, keeps the phone awake and rings again |
+| Summer time begins and the alarm's hour does not exist | It rings an hour later by the clock (systemd would leave the day out) |
+| An alarm and a call ring together, or one ends the other | They share the loudspeaker's settings (`ring-sound.json`, who rings): the last one puts them back |
+| A headset is connected and lies in a bag | Calls and alarms ring on the phone's own loudspeaker too |
 | Nobody answers an alarm | After 5 minutes it snoozes by itself, three times, then "Missed alarm" |
 | The phone restarts | Alarms are enabled units; snoozes and running timers are set again (`kite-clock-restore.service`). What is up to 10 minutes late still rings |
 | Nobody has signed in yet after a restart | The owner's services run all the same (`kite-mobile-linger.service`): alarms and calls ring, but **cannot be answered on the sign-in screen**; an alarm goes quiet after its time |
@@ -110,29 +118,33 @@ as read), `im.error` (Try again), `x-kite.reminder`. The hint `x-kite-private` s
 
 ### Calls
 - **Sound:** from the first dialling tone or the answer: profile "Voice Call", the two streams (`voicestreams.py`, a process that needs no wake-up while it
-  runs), route, volume and mute to the modem over `/run/kite-modem/events`. Bluetooth, then headset, then earpiece; what is plugged in during
-  the call is used at once. Music is paused and goes on.
+  runs), route, volume and mute to the modem over `/run/kite-modem/events`. Headset, then earpiece; what is plugged in during
+  the call is used at once. A Bluetooth headset is offered, and used by itself from the call after the one in which it was chosen: nobody has heard a call on one
+  yet ([AUDIO.md](AUDIO.md)), and a call without sound is worse than one at the ear. Music is paused and goes on.
 - **At the ear:** near, in a call, on the earpiece: screen off by `kite-power-key` (which also deafens the touch panel), and a guard
   over the call's screen until 0.3 s after "far". The sensor may lie (`SENSORS.md`): the power key gives light and touches back until the
   next "far"; the end of the call always does; without a call "near" does nothing.
-- **Second call:** hold needs `AT+CHLD`, which `kite-modemd` does not have yet. The first time it fails the service says so and offers "End, answer".
-  Declining a waiting call could end the running one on this modem, so it is only silenced.
+- **Second call:** hold, answer; change between two; take back; end one (`kite-modemd`, `AT+CHLD`). Never tried on the phone: the first time the network
+  refuses, the service says so, offers "End, answer" and dials no second number. A waiting call that is put aside is only silenced: the first one must never
+  end by mistake.
 - **Emergency:** 112 always, the SIM card's own, and a list by country (`emergency.py`). Two touches at different places, the second one dead for 0.7 s and
-  while something covers the sensor. Tried whatever the network says; in aeroplane mode the radio is switched on for it. When the phone
-  cannot (no SIM card and so no voice in ModemManager, card locked, modem down) every screen says so before one tries.
+  while something covers the sensor. Tried whatever the network says; in aeroplane mode the radio is switched on for it. Without
+  a SIM card, or with a locked one, ModemManager has no calls: then the service asks the modem's daemon itself (`direct.py`, [MODEM.md](MODEM.md)), and every screen
+  says before one tries that it may not work. Without the daemon they say that this phone cannot call.
 - **Do not disturb:** favourites, and who calls twice within three minutes. Blocked callers are refused; their texts are kept, read and unannounced.
 - **Codes** (`*123#`) are sent as such, with an answer field if the network asks back.
 
 ### Not there, and said so on the screen
 MMS and group texts; contacts from the SIM card (neither ModemManager nor `kite-modemd` gives them out: move them as a `.vcf` file); knowing whether
-there is voicemail (it is a number to call); video calls; VoLTE, so **no call without 2G** (`MODEM.md`); PUK and hold work here and in the stand-in, but
-`kite-modemd` does not pass them on yet; two SIM cards; CardDAV (the store is ready for it: whole vCards with their UIDs).
+there is voicemail (it is a number to call); video calls; VoLTE, so **no call without 2G** (`MODEM.md`); two SIM cards; CardDAV (the store is ready for it: whole vCards with their UIDs).
 
 ### Privacy
 `~/.local/share/kite/calls` is 0700, its files 0600, deleted texts are overwritten (`secure_delete`, and the search index tidied) an hour after they can no longer
 be put back. No number, name, text, code or PIN goes to a log; the tests fail if one does. Links open only after a question that names the
 place; pictures in vCards are never fetched. The storage of the phone itself is not encrypted yet (`IMAGE.md`).
-Any program in the session can use `org.kiteos.Calls1`, as any program on a laptop can use the notifications: Flatpaks cannot unless told so.
+Any program of the owner can use `org.kiteos.Calls1`, dial and write: Flatpaks and the browser's pages cannot unless told so. Asking it for a press on the screen would protect
+nothing: the same program may speak to ModemManager itself (`60-kite-calls.rules`, so that calls work while the phone is locked). Links never dial, send or take a code
+with `*` or `#`; a contacts file is shown before it is taken in; the place named for a link is the one a browser goes to.
 
 ### Paused apps, sleep and short memory
 ([BACKGROUND.md](BACKGROUND.md).) The service, the call's screen and Clock's ring are units in `session.slice`: never paused, among the last to end for memory. They ask
@@ -168,7 +180,8 @@ After `MODEM.md` up to step 8, `AUDIO.md` up to step 5 and `SENSORS.md` step 4. 
 
 1. **It runs.** `systemctl --user status kite-calls`; `busctl --user get-property org.kiteos.Calls1 /org/kiteos/Calls1 org.kiteos.Calls1 Line`: `calls` true, the operator's name.
    Memory (`systemctl --user show -p MemoryCurrent kite-calls`) and, after ten minutes at rest, `voluntary_ctxt_switches` in its `/proc/…/status`.
-2. **SIM.** With a PIN set in another phone: Phone says it is locked, opens the PIN page; one wrong PIN, then the right one. Not the PUK: it is not passed on yet.
+2. **SIM.** With a PIN set in another phone: Phone says it is locked, opens the PIN page; one wrong PIN (it must say how many tries are left), then the right one. The
+   PUK only with a card that may be lost: three wrong PINs, then the PUK **once**. If the right PUK is refused, stop: the order of its fields would be wrong (`MODEM.md`).
 3. **Texts** in and out; one of 400 characters both ways; one with emoji; five in a row; one while the phone sleeps (it must buzz within seconds); answer one from its
    notification. Then `mmcli -m any --messaging-list-sms`: empty.
 4. **A call in**, unlocked, locked, and locked and asleep for ten minutes. How long from the other phone's first tone to ours, and to the picture? Does it start softly and
@@ -177,7 +190,8 @@ After `MODEM.md` up to step 8, `AUDIO.md` up to step 5 and `SENSORS.md` step 4. 
    After the call: music, and `pactl list cards | grep 'Active Profile'` says HiFi.
 6. **At the ear:** dark at once, light when taken away, cheek and ear press nothing. Then tape over the sensor: the power key gives light and touches; so does the end of the call.
 7. **A call out**, answered, busy, not answered, and where there is no 2G (or `mmcli -m any --set-allowed-modes=4g`): are the words right? Tones in a voicemail menu.
-8. **A second caller** during a call: what does ModemManager show (`mmcli -m any --voice-list-calls`)? Ignore, then End and answer. The first call must never end by itself.
+8. **A second caller** during a call: ignore; then once more: Hold, answer; Change; end one, take the other back; End, answer. The first call must never end by itself.
+   "Add call" during a call. If a word says that the network cannot hold, keep the daemon's journal.
 9. **Break it:** `systemctl --user kill -s KILL kite-calls` in a call: the call and its sound go on. `sudo systemctl restart ModemManager` at rest: calls and texts work again.
 10. **Alarms:** in 3 minutes with the phone asleep; on silent; during a call; `systemctl --user show kite-clock-alarm-*.timer -p WakeSystem`: `yes`. Restart the phone at two minutes before
     one and leave it at the sign-in. Change the time zone. Snooze by the volume key. A night with a real one, and a second alarm clock beside it until ten have rung.
@@ -185,7 +199,7 @@ After `MODEM.md` up to step 8, `AUDIO.md` up to step 5 and `SENSORS.md` step 4. 
 12. **Contacts** from the old phone as a `.vcf`; the caller's name for `+62…` and `0…`; how fast the list opens and scrolls with all of them.
 
 ## Open
-- Everything above that only the phone can show, above all: whether hold, waiting calls and the PUK work once `kite-modemd` passes them on; how long the call's screen needs to start on
+- Everything above that only the phone can show, above all: whether hold, waiting calls, the PUK and a call for help without a SIM card work as read from other people's work; how long the call's screen needs to start on
   the slow cores (the lock program has it ready; the unlocked phone starts a program, during which it already rings).
 - `kite-power-key/screen-on` does not exist yet: the service falls back to `wlr-randr`, tested. The method would be a few lines beside `screen-off`.
 - The feedback daemon's theme decides the vibration's pattern; whether this phone's motor can do more than buzz is not known.

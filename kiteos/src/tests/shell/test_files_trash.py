@@ -152,9 +152,55 @@ def test_archive_names():
     assert archive.archive_stem("site.tar.gz") == "site"
     assert archive.archive_stem("site.tgz") == "site"
     assert archive.top_level(["a/", "a/b", "./c", "c/d"]) == ["a", "c"]
-    cmd = archive.compress_command("/o.zip", "/f", ["-rf", "b"], "zip")
-    assert cmd[-3:] == ["--", "-rf", "b"]       # a name like "-rf" is never an option
+    assert archive.compress_command("/o.zip", "/f", "zip")[-5:] == ["-C", "/f", "--null", "-T", "-"]
     assert archive.default_archive_name(["/a/Report.pdf"]) == "Report.zip"
+
+
+@needs_bsdtar
+def test_compress_takes_every_name_as_a_name(tmp_path):
+    """bsdtar reads "@x" as "the archive x" and "-Cx" as a folder to go to."""
+    given = ["@photo.jpg", "-Cx", "-rf", "two\nlines.txt", "plain.txt"]
+    for name in given:
+        write(str(tmp_path / "src" / name), name.encode())
+    out = archive.compress([str(tmp_path / "src" / n) for n in given], str(tmp_path / "o.zip"))
+    made = archive.extract(out, str(tmp_path), wrap=True)
+    assert sorted(os.listdir(made)) == sorted(given)
+
+
+@needs_bsdtar
+def test_unpacking_stops_before_the_drive_is_full(tmp_path, monkeypatch):
+    write(str(tmp_path / "src" / "a.txt"), b"a")
+    out = archive.compress([str(tmp_path / "src")], str(tmp_path / "o.zip"))
+    monkeypatch.setattr(archive, "_free", lambda _folder: archive.SPARE - 1)
+    with pytest.raises(OSError):
+        archive.extract(out, str(tmp_path))
+    assert sorted(os.listdir(tmp_path)) == ["o.zip", "src"]
+
+
+@needs_bsdtar
+def test_an_archive_cannot_write_outside_its_folder(tmp_path):
+    import io
+    import tarfile
+    bad = tmp_path / "bad.tar"
+    with tarfile.open(bad, "w") as t:
+        def member(name, data=b"evil", **what):
+            info = tarfile.TarInfo(name)
+            info.size = 0 if what else len(data)
+            for key, value in what.items():
+                setattr(info, key, value)
+            t.addfile(info, None if what else io.BytesIO(data))
+        member("../up.txt")
+        member(str(tmp_path / "absolute.txt"))
+        member("link", type=tarfile.SYMTYPE, linkname=str(tmp_path / "victim"))
+        member("link/through.txt")
+    victim, dest = tmp_path / "victim", tmp_path / "dest"
+    victim.mkdir()
+    dest.mkdir()
+    try:
+        archive.extract(str(bad), str(dest))
+    except OSError:
+        pass
+    assert os.listdir(victim) == [] and not (tmp_path / "up.txt").exists() and not (tmp_path / "absolute.txt").exists()
 
 
 @needs_bsdtar

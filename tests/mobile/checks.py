@@ -72,6 +72,9 @@ def look(tree, picture, scale, size, variant, allow, lines=None, front=None):
                                                                           widest(widgets, i)))
             if w.get("target"):
                 target(w, i, widgets, window, size, findings, notes)
+                uppermost = not layers or w["layer"] in layers or any(w["layer"].startswith(n) for n in layers)
+                if window is top and uppermost and not w.get("unseen") and y + oy + height > size[1] + 1 and height > 1 and w["on"] and not scrolls(widgets, i):
+                    findings.append("%s ends at %d of %d and nothing scrolls there" % (say(w), y + oy + height, size[1]))
             if w.get("text") and w.get("words"):
                 text(w, i, widgets, window, normal, findings, notes)
                 # only what is on top can be judged by the picture
@@ -86,6 +89,13 @@ def look(tree, picture, scale, size, variant, allow, lines=None, front=None):
             overlay(picture, lines, marks, window["at"], scale, size)
         overlaps(widgets, findings)
         neighbours(widgets, findings)
+        if variant == "end" and window is top:              # nobody can scroll any further
+            far = [w["scroll"] for w in widgets if w.get("scroll") and w["scroll"][0] < w["scroll"][1] - w["scroll"][2] - 1]
+            if far:
+                notes.append("not at the page's end: %s of %s, %s in sight" % tuple(far[0]))
+            findings += ["%s lies under the round button for good" % say(w) for w in widgets if not far
+                         and (w.get("words") or w.get("target")) and visible(w) and "km-fab" not in w["classes"] and
+                         w["type"] != "Image" and covered(w, widgets, ("km-fab",))]
         if variant == "keyboard" and window is top:
             keyboard(window, size, findings, notes)
     wide = [v for v in findings if not any(a in v for a in allow)]
@@ -393,6 +403,15 @@ def any_sideways(widgets, i):
     return False
 
 
+def scrolls(widgets, i):
+    """W lies in something a finger can scroll."""
+    while i >= 0:
+        if any(n in widgets[i]["type"] for n in ("Scrolle", "Viewport", "TreeView", "TextView")):
+            return True
+        i = widgets[i]["parent"]
+    return False
+
+
 def visible(w):
     return w["shown"][2] > 1 and w["shown"][3] > 1
 
@@ -471,11 +490,14 @@ def neighbours(widgets, findings):
                 findings.append("%s and %s are too close" % (say(a), say(b)))
 
 
-def covered(w, widgets):
+OVER = ("km-snack", "km-tabs", "km-fab", "km-foot", "km-head")
+
+
+def covered(w, widgets, kinds=OVER):
     """Something that lies over the page hides a part of W."""
     ax, ay, aw, ah = w["shown"]
     for over in widgets:
-        if over["layer"] != w["layer"] and any(c in over["classes"] for c in ("km-snack", "km-tabs", "km-fab", "km-foot", "km-head")) \
+        if over["layer"] != w["layer"] and any(c in over["classes"] for c in kinds) \
                 and not w["layer"].startswith(over["layer"] + "/"):
             bx, by, bw, bh = over["shown"]
             if min(ax + aw, bx + bw) - max(ax, bx) > 0 and min(ay + ah, by + bh) - max(ay, by) > 0:

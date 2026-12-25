@@ -1,0 +1,12 @@
+# a film opened a second time is seen
+run = /repo/tests/mobile/data/with.py KITE_VIDEO_BARS_MS=60000 kite-video
+setup = python3 /repo/tests/mobile/data/media.py folders video
+settle = 2500
+variants = light
+step = tap Kite festival 2026
+step = wait 1500
+step = key KEY_BACK
+step = wait 500
+step = tap Kite festival 2026
+step = wait 1500
+group = media

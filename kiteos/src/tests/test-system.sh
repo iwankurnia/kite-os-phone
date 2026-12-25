@@ -360,7 +360,7 @@ check "no flag files: arguments only" test "$out" = x
 echo "== kite-power (saving power on battery) and TLP settings"
 KP=$REPO/packages/kite-system/usr/sbin/kite-power
 PW=$T/power; mkdir -p "$PW/run" "$PW/bin"
-kp_py() { KITE_SYS="$PW/sys" KITE_RUN="$PW/run" KITE_ETC="$PW/etc" KITE_VAR="$PW/var" KITE_TLP_BOOST="$PW/61-kite-boost.conf" PATH="$PW/bin:$PATH" python3 - "$KP" <<KPEOF
+kp_py() { KITE_DEVICE="$PW/device" KITE_SYS="$PW/sys" KITE_RUN="$PW/run" KITE_ETC="$PW/etc" KITE_VAR="$PW/var" KITE_TLP_BOOST="$PW/61-kite-boost.conf" PATH="$PW/bin:$PATH" python3 - "$KP" <<KPEOF
 import importlib.machinery, importlib.util, os, sys
 loader = importlib.machinery.SourceFileLoader("kp", sys.argv[1])
 spec = importlib.util.spec_from_loader("kp", loader); kp = importlib.util.module_from_spec(spec); loader.exec_module(kp)
@@ -368,7 +368,7 @@ def supply(name, **files):
     d = os.path.join(os.environ["KITE_SYS"], "class/power_supply", name); os.makedirs(d, exist_ok=True)
     for k, v in files.items(): open(os.path.join(d, k), "w").write(v + "\n")
 def reset():
-    import shutil; [shutil.rmtree(os.environ[d], ignore_errors=True) for d in ("KITE_SYS", "KITE_ETC", "KITE_VAR")]
+    import shutil; [shutil.rmtree(os.environ[d], ignore_errors=True) for d in ("KITE_SYS", "KITE_ETC", "KITE_VAR", "KITE_DEVICE")]
     for p in [os.path.join(os.environ["KITE_RUN"], f) for f in ("power", "power-full", "power-balanced", "power-saver", "panel-psr", "power-devices", "../calls")] + [os.environ["KITE_TLP_BOOST"], kp.BALANCED_CONF]:
         if os.path.exists(p): os.remove(p)
 def put(path, text):
@@ -434,6 +434,13 @@ check "Balanced is a choice: mode balanced, TLP's battery settings (tlp bat)" kp
     'supply("BAT0", type="Battery"); supply("AC", type="Mains", online="1"); assert kp.mode() == "ac" and not kp.chosen(); open(kp.BALANCED, "w").write("plugged\n"); assert kp.mode() == "balanced" and kp.tlp_mode() == "bat" and kp.chosen()'
 check "the charger never selects Balanced: battery -> saving, plugged in -> ac" kp_py \
     'supply("BAT0", type="Battery"); supply("AC", type="Mains", online="0"); kp.apply(); assert get(kp.STATE) == "saving"; supply("AC", type="Mains", online="1"); kp.apply(); assert get(kp.STATE) == "ac" and not os.path.exists(kp.BALANCED_CONF)'
+check "a phone's device package: Balanced on battery and on the charger, TLP told once; a choice wins until the charger changes" kp_py \
+    'put(os.environ["KITE_DEVICE"] + "/power.conf", "# why\nPOWER_MODE=balanced\n"); supply("BAT0", type="Battery"); supply("AC", type="Mains", online="0")
+kp.apply(); assert get(kp.STATE) == "balanced" and not kp.chosen() and calls() == ["tlp bat"], calls()
+supply("AC", type="Mains", online="1"); kp.apply(); assert get(kp.STATE) == "balanced" and calls() == ["tlp bat"], calls()
+open(kp.SAVER, "w").write("plugged\n"); kp.apply(rerun=True); assert get(kp.STATE) == "saving" and not os.path.exists(kp.BALANCED_CONF)
+supply("AC", type="Mains", online="0"); kp.apply(); assert get(kp.STATE) == "balanced" and not kp.chosen() and calls()[-1] == "tlp bat", calls()
+open(kp.FULL, "w").write("battery\n"); assert kp.mode() == "full" and kp.tlp_mode() == "ac"'
 check "apply with Balanced: processor drop-in written, then TLP once; GPU full range, services on every core" kp_py \
     'supply("BAT0", type="Battery"); supply("AC", type="Mains", online="1"); cpus("0-3", hybrid=True); g = os.environ["KITE_SYS"] + "/class/drm/card0"; [put(g + "/" + n, v) for n, v in (("gt_RPn_freq_mhz", "200"), ("gt_RP0_freq_mhz", "650"), ("gt_max_freq_mhz", "470"), ("gt_boost_freq_mhz", "470"))]
 open(kp.BALANCED, "w").write("plugged\n"); kp.apply(); t = open(kp.BALANCED_CONF).read()

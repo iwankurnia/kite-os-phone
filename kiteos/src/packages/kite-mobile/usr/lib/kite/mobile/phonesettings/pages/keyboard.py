@@ -28,7 +28,12 @@ class Page(desk.Page):
         test = out(self.test)
         test.set_placeholder_text("Try it here")
         km.set_name(test, "Try the keyboard here")
+        host.show(self.layout_card, False)          # empty until the layouts are read: a line and nothing else
         return host.body(km.Section("On the screen"), out(screen), km.Section("Languages and layouts"), out(self.layout_card),
                          km.Card(add), test,
                          host.fold("Connected keyboard", "How keys repeat, and the key that changes the layout",
                                    out(repeat), out(self.switch_card)))
+
+    def fill(self, info):
+        super().fill(info)
+        host.show(self.layout_card)

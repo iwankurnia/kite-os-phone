@@ -1,0 +1,12 @@
+# the second screenshot is seen, too
+run = kite-screenshot-app
+setup = python3 /repo/tests/mobile/data/media.py folders
+settle = 400
+variants = light
+step = tap Take a screenshot
+step = wait 2500
+step = key KEY_BACK
+step = wait 400
+step = tap Take a screenshot
+step = wait 2500
+group = tools

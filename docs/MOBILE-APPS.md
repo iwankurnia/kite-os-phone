@@ -23,38 +23,44 @@ their code; only the screens are new, in `kiteos/src/packages/kite-mobile/usr/li
 | `under.py` | camera and film **under** the window: the decoder's picture goes to the compositor, GTK never copies it |
 | `photo.py` | a photo as a texture there: a swipe or pinch sends its new place, nothing is drawn |
 | `kept.py` | what an app did, for the case that it is ended; `unsaved()` tells the phone to end it last |
-| `share.py` | `kite-share FILE...` (the shell's sheet); words go as a small text file |
+| `share.py`, `place.py` | `kite-share FILE...` (the shell's sheet); words go as a small text file; a photo or film that says where it was taken is asked about first, and can go without |
 | `plug.py` | pulled-out headphones pause what plays |
+| `form.Sight` | is this app what one looks at, its own sheets and choosers included |
+| `parts.on_night` | dark glass in both looks, for what lies on black: Camera, a photo, a film |
 
 ## The apps, and what was decided
 
 **Files.** Three tabs: Home (storages, folders, recent), Browse, Shares. A long press chooses; copying and moving is
 *carrying*: choose, go to the place, "Copy here". Chips (Recent, Photos, Downloads) stand on Browse's first page only: in a
 folder they would be a second way of going. One window. A copy goes on without Files (progress and Stop in the shade), looks
-for room before the first byte, writes a card out before it says done, and ends with one sentence when the card was
-pulled out. After a power cut Home offers to go on (`files/journal.py`). Delete goes to the trash at once, with Undo; where a
+for room before the first byte (200 MB of the phone's own stay free), writes everything out before it says done, and ends with one
+sentence when the card was pulled out. Moving deletes a source only when its copy is on the card itself. After a power cut Home
+offers to go on (`files/journal.py`) and reads what seems to be there already. Delete goes to the trash at once, with Undo; where a
 drive has none it asks.
 
-**Camera.** The sensor's whole 4:3 picture at 2304 x 1728 all the time; the photo is the next picture of that stream, so
+**Camera.** Five places in the bar, always the same: last photo, timer, shutter in the exact middle, other camera, and the light for
+a photo or the microphone for a video. A video goes on behind another app; the shade says so and has its Stop; the lock ends it. The sensor's whole 4:3 picture at 2304 x 1728 all the time; the photo is the next picture of that stream, so
 there is no shutter delay and no 16-megapixel mode. Tap to focus searches the sharpest place itself, because libcamera's
 software pipeline has no autofocus (`lens.py`). Video: the chip's encoder when it is there, else 1280 on the long side with
-the processor. The light goes through logind. Another app in front switches the camera off after 2.5 s; a video goes on.
+the processor. The light goes through logind. Another app in front switches the camera off after 2.5 s.
 Missing, busy or broken cameras are said in words.
 
-**Music.** Songs, Albums, Artists, Queue and a small player over the tabs. Closed while it plays, it plays on. Its own
+**Music.** Songs, Albums, Artists, Queue and a small player over the tabs. Closed while it plays, it plays on. A long first look through the folders shows what it has every eight seconds. Its own
 volume is fixed at 100 %: a phone has one. Sleep timer; the lock screen and shade use MPRIS. **Video** turns the picture with a
 button (the phone may be locked upright), has 10-second taps at the sides, light and loudness by a finger up and down, and
 can go on as sound when one leaves it (off at first).
 
 **Preview.** Photos by month; swipe, pinch, two taps to zoom; edits (crop, turn, level, adjust, filters, drawing) with undo;
 PDF with find, marks, pages. A slide show is left out: that is for a screen people sit in front of. While a photo is edited
-the laptop's drawing is used, because it changes with each stroke.
+the laptop's drawing is used, because it changes with each stroke. Edits are on the disk a second later and are offered again
+when the app was ended before they were saved (not those of a PDF with a password).
 
 **Notes.** A finger scrolls, two zoom, a pen writes at once. A tool that was tapped is in the hand, and then a finger writes
 until Done. This phone has no pen, so without a tool in the hand nothing could be drawn by mistake while reading. New
 notebooks are A5: on A4 a finger writes too large. Typed words are on the disk a second after the last letter.
 
-**Text Editor.** Nothing asks to be saved: what is not saved is a draft and is there again. Undo, redo, indent and find over
+**Text Editor.** Nothing asks to be saved: what is not saved is a draft and is there again. Files over 20 MB, or with a line of more
+than 200,000 letters, are not opened: GTK would stand still. Undo, redo, indent and find over
 the keyboard. **Terminal** has the keys a phone's keyboard lacks, in two rows of six (48 high; eight in one row would be 41
 wide). A command that works keeps the phone awake with another app in front; ssh or vim that waits does not.
 
@@ -124,6 +130,8 @@ A fling through 10,000 files: 112 frames, median 3.1 ms, the longest 12.0 ms, no
 
 ## Known gaps
 
-- A photo's or PDF's edits are in memory until saved. The phone ends such an app last, but an empty battery takes them.
+- Edits of a PDF with a password are in memory until saved.
+- A playlist that is called like a film is opened as one when somebody taps it, addresses in the internet included.
+- Where a photo was taken is found in JPEG, MP4 and MOV, not in HEIC, WebP, PNG and RAW.
 - A screen recording that a power cut ends cannot be played (wf-recorder writes its index at the end).
 - Handwriting is not searched. No RAW, no portrait or night mode, no panorama.

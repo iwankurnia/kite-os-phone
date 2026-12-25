@@ -1,0 +1,8 @@
+# edits of a photo when the app was ended before they were saved
+run = kite-preview
+setup = python3 /repo/tests/mobile/data/media.py folders photos edits
+settle = 2000
+variants = light
+step = tap Go on with the changes
+step = wait 2000
+group = media

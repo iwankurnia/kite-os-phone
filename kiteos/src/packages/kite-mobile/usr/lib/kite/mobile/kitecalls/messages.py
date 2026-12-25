@@ -311,6 +311,8 @@ class ThreadPage(km.Page):
     def name_it(self):
         name, self.person = self.phone.who(self.number)
         self.set_title(name)
+        # a number is told by its end, a name by its beginning
+        self.title_label.set_ellipsize(ui.Pango.EllipsizeMode.END if self.person or not ui.numbers.is_number(name) else ui.Pango.EllipsizeMode.MIDDLE)
         self.set_subtitle(self.phone.pretty(self.number) if self.person else "")
 
     def heard(self, what):
@@ -383,8 +385,10 @@ class ThreadPage(km.Page):
         def bar():
             block(self.of, self.number, True)
             self.of.pop()
-        for words, callback in ((("Add contact", lambda: add_number(self.of, self.number)),) if number else ()) + (("Block", bar),):
-            line.pack_start(km.BigButton(words, callback, kind="plain"), True, True, 0)
+        for words, callback in ((("Add", lambda: add_number(self.of, self.number)),) if number else ()) + (("Block", bar),):
+            button = km.BigButton(words, callback, kind="plain")
+            km.set_name(button, {"Add": "Add to contacts", "Block": "Block this sender"}[words])
+            line.pack_start(button, True, True, 0)
         box.pack_start(line, False, False, 0)
         return km.Panel(box)
 

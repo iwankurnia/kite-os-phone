@@ -5,7 +5,7 @@
  * network, answers a ping over its packet channel, takes and sends texts, and
  * does on request what modems do at the worst moment:
  *
- *   echo crash > /sys/module/samsung_sipc/parameters/sim	(or sms, call, end)
+ *   echo crash > /sys/module/samsung_sipc/parameters/sim	(or sms, call, second, end)
  */
 #include <linux/icmp.h>
 #include <linux/if_arp.h>
@@ -45,7 +45,7 @@ static const struct sipc_config dev_cfg = {
 #define NV_LEN		5000
 #define NV_OFFSET	0x80000
 
-enum { DO_CRASH, DO_SMS, DO_CALL, DO_END };
+enum { DO_CRASH, DO_SMS, DO_CALL, DO_END, DO_SECOND };
 
 static struct sim dev_sim;
 static unsigned long dev_do;
@@ -53,6 +53,9 @@ static u8 dev_mseq, dev_buf[4096];
 static bool dev_radio;
 static u8 *dev_nv;
 static size_t dev_nv_got;
+/* its calls, by their number: 0 none, 1 active, 2 held, 3 dialling, 5 rings, 6 waits */
+#define MT		0x80
+static u8 dev_call[2], dev_call_id[2];
 
 static void say(struct sim *m, u8 aseq, u16 cmd, u8 kind, const void *data, size_t len)
 {
@@ -128,6 +131,66 @@ static void regist(struct sim *m, u8 domain, u8 status)
 	say(m, 0, 0x0805, 3, d, sizeof(d));
 }
 
+static void call_list(struct sim *m, u8 seq)
+{
+	/* made-up numbers: +99900000002 rings, +99900000003 is the second one */
+	u8 d[1 + 2 * 19] = { 0 }, *p = d + 1;
+	int i;
+
+	for (i = 0; i < 2; i++) {
+		bool mt = dev_call_id[i] & MT;
+
+		if (!dev_call[i])
+			continue;
+		d[0]++;
+		p[1] = 1;
+		p[2] = dev_call_id[i];
+		p[3] = mt ? 2 : 1;
+		p[4] = dev_call[i];
+		p[6] = 11;
+		memcpy(p + 8, i ? "99900000003" : "99900000002", 11);
+		p += 19;
+	}
+	say(m, seq, 0x0206, 2, d, p - d);
+}
+
+static void call_ends(struct sim *m, int i)
+{
+	u8 d[6] = { 0, 1, dev_call_id[i], 4, 0, 5 };
+
+	if (dev_call[i]) {
+		dev_call[i] = 0;
+		say(m, 0, 0x0205, 3, d, sizeof(d));
+	}
+}
+
+/* SS_MANAGE_CALL: {type, call, ...}, 85 bytes. Says nothing about what became of it:
+ * the daemon has to ask.
+ */
+static void calls_manage(struct sim *m, const u8 *d)
+{
+	int i, waits = -1;
+
+	for (i = 0; i < 2; i++)
+		if (dev_call[i] == 6)
+			waits = i;
+	pr_info("sipc-sim: calls, type %u, call %#x\n", d[0], d[1]);
+	for (i = 0; i < 2; i++) {
+		u8 was = dev_call[i];
+
+		if (d[0] == 1 && (was == 6 || (was == 2 && waits < 0)))
+			call_ends(m, i);
+		else if (d[0] == 2 && was == 1)
+			call_ends(m, i);
+		else if (d[0] == 3 && was && dev_call_id[i] == d[1])
+			call_ends(m, i);
+		else if (d[0] == 4 && was == 1)
+			dev_call[i] = 2;
+		else if ((d[0] == 2 || d[0] == 4) && (was == 6 || (was == 2 && waits < 0)))
+			dev_call[i] = 1;
+	}
+}
+
 /* A request from the daemon. Takes the message lengths of a Galaxy J4 only. */
 static void request(struct sim *m, const u8 *b, size_t len)
 {
@@ -143,6 +206,10 @@ static void request(struct sim *m, const u8 *b, size_t len)
 		ok = len == 127;
 	else if (cmd == 0x0d04)
 		ok = len == 103;
+	else if (cmd == 0x0c07)
+		ok = len == 85 && d[0] >= 1 && d[0] <= 4 && (dev_call[0] || dev_call[1]);
+	else if (cmd == 0x0201)
+		ok = len == 92 && !(dev_call[0] == 1 || dev_call[1] == 1);
 	if (kind != 2) {
 		u8 r[5] = { b[4], b[5], kind, ok ? 0 : 1, 0x80 };
 
@@ -200,14 +267,23 @@ static void request(struct sim *m, const u8 *b, size_t len)
 			SAY(m, 0, 0x0d10, 3, 1, 3, 2, 0);
 		break;
 	case 0x02041:
+		dev_call[0] = 1;
 		SAY(m, 0, 0x0205, 3, 0, 1, 0x80, 3, 0, 0);
 		break;
 	case 0x02011:
+		dev_call[0] = 1;
+		dev_call_id[0] = 0;
 		SAY(m, 0, 0x0205, 3, 0, 1, 0, 1, 0, 0);
 		SAY(m, 0, 0x0205, 3, 0, 1, 0, 3, 0, 0);
 		break;
 	case 0x02031:
 		set_bit(DO_END, &dev_do);
+		break;
+	case 0x02062:
+		call_list(m, seq);
+		break;
+	case 0x0c073:
+		calls_manage(m, d);
 		break;
 	}
 }
@@ -236,6 +312,7 @@ static void dev_online(struct sim *m)
 
 	dev_radio = false;
 	dev_nv_got = 0;
+	memset(dev_call, 0, sizeof(dev_call));
 	for (i = 0; i < NV_LEN; i++)
 		dev_nv[i] = i * 31 + m->starts;
 	files(m, 0x0b, 4, 0, "", 1);
@@ -275,13 +352,18 @@ static void dev_work(struct sim *m)
 		    4, 11, 0x91, 0x99, 0, 0, 0, 0, 0xf1, 0, 0,
 		    0x62, 0x21, 0x42, 0x21, 0, 0, 0x82, 4, 0xcb, 0x34, 0xbd, 0x0c);
 	if (test_and_clear_bit(DO_CALL, &dev_do)) {
+		dev_call[0] = 5;
+		dev_call_id[0] = MT;
 		SAY(m, 0, 0x0202, 3, 0, 1, 0x80, 1);
-		SAY(m, 0, 0x0206, 2, 1, 0, 1, 0x80, 2, 5, 0, 11, 0,
-		    '9', '9', '9', '0', '0', '0', '0', '0', '0', '0', '2');
+	}
+	if (test_and_clear_bit(DO_SECOND, &dev_do)) {
+		dev_call[1] = 6;
+		dev_call_id[1] = MT | 1;
+		SAY(m, 0, 0x0202, 3, 0, 1, 0x81, 1);
 	}
 	if (test_and_clear_bit(DO_END, &dev_do)) {
-		SAY(m, 0, 0x0205, 3, 0, 1, 0x80, 4, 0, 5);
-		SAY(m, 0, 0x0205, 3, 0, 1, 0, 4, 0, 5);
+		/* the active one; a lone one whatever it is */
+		call_ends(m, dev_call[1] == 1 || !dev_call[0] ? 1 : 0);
 	}
 }
 
@@ -310,6 +392,7 @@ static int sim_param(const char *val, const struct kernel_param *kp)
 {
 	static const char * const what[] = {
 		[DO_CRASH] = "crash", [DO_SMS] = "sms", [DO_CALL] = "call", [DO_END] = "end",
+		[DO_SECOND] = "second",
 	};
 	int i = sysfs_match_string(what, val);
 

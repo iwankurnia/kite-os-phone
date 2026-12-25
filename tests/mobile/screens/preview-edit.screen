@@ -5,5 +5,3 @@ variants = light dark text160
 step = tap Edit
 step = wait 300
 group = media
-# the tools scroll sideways under the end of their row
-allow = 'Text' and Button 'Colour and line' are too close
