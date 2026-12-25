@@ -15,8 +15,7 @@ sys.path.insert(1, HERE)
 import inside  # noqa: E402
 import locks  # noqa: E402
 import together  # noqa: E402
-import numpy as np  # noqa: E402
-from PIL import Image, ImageDraw  # noqa: E402
+from PIL import Image, ImageChops, ImageDraw, ImageStat  # noqa: E402
 
 os.environ["KITE_REEL"] = "1"   # inside.py loads the camera
 BACK = 0.04                     # so much of the way may be measuring
@@ -35,18 +34,21 @@ class Reel:
         marks = work() or {}
         time.sleep(after)
         told = self.s.call("reel/stop")
-        frames = np.fromfile(self.file, np.uint8).reshape(-1, told["height"], told["width"], 4)[..., :3]
+        size, frames = (told["width"], told["height"]), []
+        with open(self.file, "rb") as f:
+            for _t in told["times"]:
+                frames.append(Image.frombytes("RGBA", size, f.read(size[0] * size[1] * 4)).convert("RGB"))
         os.unlink(self.file)
         return frames, [t - began for t in told["times"]], {k: v * 1000 - began for k, v in marks.items()}
 
 
 def far(a, b):
     """How different two pictures are, 0 to 1, without the status bar."""
-    return float(np.abs(a[BAR:].astype(np.int16) - b[BAR:].astype(np.int16)).mean()) / 255
+    return sum(ImageStat.Stat(ImageChops.difference(*(p.crop((0, BAR, *p.size)) for p in (a, b)))).mean) / 3 / 255
 
 
 def sheet(frames, times, way, path, wide=12):
-    small = [Image.fromarray(f).resize((100, 206), Image.BILINEAR) for f in frames]
+    small = [f.resize((100, 206), Image.BILINEAR) for f in frames]
     rows = (len(small) + wide - 1) // wide
     out = Image.new("RGB", (wide * 106 + 6, rows * 226 + 6), (40, 40, 40))
     d = ImageDraw.Draw(out)
@@ -63,7 +65,7 @@ def judge(run, name, frames, times, first, last, out):
     way = [far(f, first) / max(far(f, first) + far(f, last), 1e-6) for f in frames]
     # what differs from both and lies on neither's side: something else on the screen
     strange = [round(times[i]) for i, f in enumerate(frames) if far(f, first) + far(f, last) > 1.9 * whole]
-    plain = [round(times[i]) for i, f in enumerate(frames) if f[BAR:].std() < 2]
+    plain = [round(times[i]) for i, f in enumerate(frames) if max(ImageStat.Stat(f.crop((0, BAR, *f.size))).stddev) < 2]
     top, falls = 0.0, []
     for i, v in enumerate(way):
         if v < top - BACK:

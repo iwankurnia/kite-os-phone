@@ -87,6 +87,8 @@ class Cell(Gtk.Button):
         if self.kind == "plain" and " " in self.label:
             layout.set_wrap(Pango.WrapMode.WORD)
             layout.set_height(-2)                   # two lines, the second one cut if it must be
+            if layout.get_pixel_size()[0] > width - 4:      # one word alone is wider: large text
+                layout = look.layout_of(self, self.label, NAME_PX, Pango.Weight.MEDIUM, width - 4)
         layout.set_alignment(Pango.Alignment.CENTER)
         return layout
 
