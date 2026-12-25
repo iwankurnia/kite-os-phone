@@ -2190,6 +2190,11 @@ class phone_t
 
     void leave_keyboard()
     {
+        if (keyboard.up && !keyboard.for_app && question())
+        {
+            return; // it types into the question, not into what goes or comes behind it
+        }
+
         hide_keyboard(KITE_MOTION_SURFACE_V1_REASON_OTHER);
         keyboard.before.reset(); // the app is on its way: no page to move
     }
@@ -2390,9 +2395,9 @@ class phone_t
         if (m && may_dismiss(m, reason == KITE_MOTION_SURFACE_V1_REASON_BACK ? KITE_MOTION_SURFACE_V1_DISMISS_BACK :
             KITE_MOTION_SURFACE_V1_DISMISS_DRAG))
         {
-            if (keyboard.up && !keyboard.for_app)
+            if (!keyboard.for_app)
             {
-                leave_keyboard(); // it typed in this
+                hide_keyboard(KITE_MOTION_SURFACE_V1_REASON_OTHER); // it typed in this
             }
 
             m->send_dismissed(reason);
