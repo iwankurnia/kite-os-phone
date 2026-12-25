@@ -214,18 +214,25 @@ def place_noreplace(tmp, dst):
 
 def write_out(folder):
     """Everything written to the drive FOLDER is on goes to the drive itself,
-    names and folders too (syncfs). OSError when it could not: what was
-    written before must not be relied on then."""
+    names and folders too. OSError when it could not: what was written before
+    must not be relied on then."""
     fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     try:
         try:
             syncfs = ctypes.CDLL(None, use_errno=True).syncfs
         except (OSError, AttributeError):
             os.sync()
-            return
-        if syncfs(fd) != 0:
-            e = ctypes.get_errno()
-            raise OSError(e, os.strerror(e), folder)
+        else:
+            if syncfs(fd) != 0:
+                e = ctypes.get_errno()
+                raise OSError(e, os.strerror(e), folder)
+        # syncfs alone leaves a FAT drive's own cache as it is and never
+        # reaches NTFS's driver (ntfs-3g): the folder's fsync does both.
+        try:
+            os.fsync(fd)
+        except OSError as e:
+            if e.errno not in (errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP):
+                raise       # those three: no such thing for folders here (some network drives)
     finally:
         os.close(fd)
 
@@ -417,10 +424,10 @@ class Job:
                 made = self._item(src, target, top=True, fast=fast)
             if made:
                 self.result.created.append(made)
-            self._settle()
             # Whatever was skipped inside still counts as handled.
             p.done_bytes = max(p.done_bytes, before[0] + size)
             p.done_items = max(p.done_items, before[1] + items)
+        self._settle()
 
     def _item(self, src, target, top=False, fast=False, auto_keep=False):
         """Copy or move one thing; returns the path it now has, or None."""
@@ -638,8 +645,8 @@ class Job:
                         n = os.write(fd_out, view)
                         view = view[n:]
                     self.progress.done_bytes += len(data)
-                if self.op == "move" and "/gvfs/" in target:
-                    os.fsync(fd_out)        # another computer: write_out() does not reach it
+                if self.op == "move" and os.major(os.fstat(fd_out).st_dev) == 0:
+                    os.fsync(fd_out)        # no drive of this computer (a network folder): syncfs stops short of it
             finally:
                 os.close(fd_out)
                 os.close(fd_in)
@@ -683,25 +690,27 @@ class Job:
         drive itself: a card that is pulled out a moment later, or an empty
         battery, must not cost both. One write for many files."""
         waiting, self._moved, self._moved_bytes = self._moved, [], 0
-        if not waiting:
-            return
-        while True:
-            try:
-                write_out(os.path.dirname(waiting[-1][2]))
-                break
-            except OSError as e:
-                if self._error(waiting[0][0], e) == RETRY:
-                    continue
-                self.result.failed += [(src, _message(e)) for src, _st, _target in waiting]
-                self._not_moved({src for src, _st, _target in waiting})
-                return
         left = {src for src, _st, _target in waiting}
         try:
+            while waiting:
+                try:
+                    folders = {os.path.dirname(target) for _src, _st, target in waiting}
+                    # another drive can be mounted inside the folder: each is written out
+                    for folder in {os.stat(f).st_dev: f for f in folders}.values():
+                        write_out(folder)
+                    break
+                except OSError as e:
+                    if self._error(waiting[0][0], e) == RETRY:
+                        continue
+                    self.result.failed += [(src, _message(e)) for src, _st, _target in waiting]
+                    return
             for src, st, _target in waiting:
                 if self._take_away(src, st):
                     left.discard(src)
         finally:
-            self._not_moved(left)
+            # Undo has nothing to put back for what is still there.
+            if left:
+                self.result.pairs = [p for p in self.result.pairs if p[0] not in left]
 
     def _take_away(self, src, st):
         """Delete SRC, whose copy is safe. False when it stays (said why)."""
@@ -721,10 +730,6 @@ class Job:
                 if self._error(src, e) != RETRY:
                     self.result.failed.append((src, _message(e)))
                     return False
-
-    def _not_moved(self, sources):
-        """Undo has nothing to put back for SOURCES: they are still there."""
-        self.result.pairs = [p for p in self.result.pairs if p[0] not in sources]
 
 
 class _Skip(Exception):
