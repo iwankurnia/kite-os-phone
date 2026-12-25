@@ -22,8 +22,8 @@ CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.
 RECENT = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "kite", "recent-apps.json")
 
 
-# they come along with GTK's libraries and are for programmers
-TOOLS = ("gtk3-", "gtk4-")
+# they come along with libraries and are for programmers
+TOOLS = ("gtk3-", "gtk4-", "yad-")
 
 
 class App:

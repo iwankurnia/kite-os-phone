@@ -240,14 +240,15 @@ class Keyboard:
 
 
 def of_field():
-    """(purpose, hints) of the field that just took the focus: the input method hears of them only with its next change."""
+    """(purpose, hints) of the field that just took the focus: the input method hears of them only with its next change.
+    None: the compositor did not answer in time."""
     from kiteshell import wf
     try:
         # a compositor that is busy draws no keyboard either: better a little later than with the wrong keys
         said = wf.call("kite-keyboard/field")
         return said["purpose"], said["hint"]
-    except (wf.Error, KeyError, TypeError):             # an older plug-in, another compositor
-        return 0, 0
+    except (wf.Error, KeyError, TypeError):
+        return None
 
 
 def make_client(oskwl, board):
@@ -274,6 +275,18 @@ def make_client(oskwl, board):
         def _state(self, data, ctx, serial):
             self.on_commit_state(data, ctx, serial)
 
+    def ask_again(ctx, times):
+        """It was busy drawing: the right keys as soon as it says them, unless the field did meanwhile."""
+        if client.ctx != ctx or client.purpose or client.hint:
+            return False
+        found = of_field()
+        if found is None and times > 1:
+            GLib.timeout_add(500, ask_again, ctx, times - 1)
+        elif found and any(found):
+            client.purpose, client.hint = found
+            board.keys.set_field(*found, board.action, False)
+        return False
+
     fresh = [False]
 
     def settle():
@@ -281,7 +294,11 @@ def make_client(oskwl, board):
         first, fresh[0] = fresh[0], False
         if client.ctx:
             if first and not client.purpose and not client.hint:
-                client.purpose, client.hint = of_field()
+                found = of_field()
+                if found:
+                    client.purpose, client.hint = found
+                else:
+                    GLib.timeout_add(500, ask_again, client.ctx, 6)
             board.field(client.purpose, client.hint, first)
         return False
 
