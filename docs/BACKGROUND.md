@@ -21,7 +21,7 @@ can tell. The model is the design's (`design/screens/Audit.dc.html`, "The backgr
 | `kite-mobile`: `usr/lib/kite/mobile/kitelife` | the service (`service.py`, `sleeper.py`), the rules without any clock or bus (`policy.py`, `usage.py`, `windows.py`), what an app is doing (`activity.py`), control groups (`cgroups.py`), the ear on the bus (`buswatch.py`), files of the phone (`device.py`), **`client.py` for the screens** |
 | `kite-powerd.service` (user unit) | runs all of it, inside kite-powerd |
 | `/usr/bin/kite-life` | `status`; `wake APP`; `thaw-all` (needs no service) |
-| compositor plug-in `kite-rest` | lets an app go on before its window gets the keyboard or its clipboard is read; tells whether the screen is on |
+| compositor plug-in `kite-rest` | lets an app go on before its window gets the keyboard or its clipboard is read; tells whether the screen is on; who keeps the screen on counts only while it is seen; the touch screen is on again with the screen |
 | `kite-hang` (one line) | lets an app go on before it asks whether it still answers |
 
 **Only on a phone:** the package may be anywhere; it acts where the device package says `handset` (`/etc/machine-info` `CHASSIS=`, or
@@ -30,11 +30,19 @@ can tell. The model is the design's (`design/screens/Audit.dc.html`, "The backgr
 **One process.** kite-powerd already had the holds of apps (`org.kiteos.Power1`), the power mode, logind and the lock
 before sleep. `powerd.py` loads kitelife when the package is installed; on a laptop nothing changes. On the phone it is a
 unit of the user's systemd, not guarded by a second process of its own: `ExecStopPost` lets every app go on even after a `kill -9`.
+However often it fails it is started again (at most 30 s later); one that hangs is ended after ten minutes (`WatchdogSec`), and every gesture lets an app go on
+without it.
 
 ## When an app is paused
 The unit is the app's systemd scope: every app is started in one (`kiteshell/appscope.py`). Apps in one process share
 their fate: a browser with its web apps, and KiteOS's small apps in `kite-apphost`. They run while one of them is in
 sight, and the most awake of their settings counts.
+
+**One app, two scopes.** Everything made from Chromium (Brave, every Electron app) moves its first process to a scope of its own,
+`app-org.chromium.Chromium-PID.scope`; what it had started before, or the script that started it, stays in ours. `cgroups.same_app` puts them together
+by the number in the name or by the script. **Terminal** is the other way round: VTE gives each shell a scope beside the terminal's. Those are never paused, and a
+command in one keeps the terminal running, or it would stand still once nobody reads what it prints.
+A service in `app.slice` is only paused when it is an app (`app-*`, `dbus-*`): not the portal that shows a file chooser now and then.
 
 Ten seconds after its last window left the screen the service looks once. The app goes on if
 
@@ -42,11 +50,16 @@ Ten seconds after its last window left the screen the service looks once. The ap
 |---|---|---|
 | `sound`, `record`: a stream plays or records | `pw-dump`, once | `pactl subscribe`, only while there is such an app |
 | `screen`: it gets a picture of the screen or a camera | `pw-dump` | looked at every 15 s |
-| `command`: a program runs in a terminal beside the shell | terminal and session in `/proc/PID/stat` | the process ends (pidfd) |
-| `system`: a process of another user, an installation | `/proc/PID/status` | the process ends |
+| `command`: a program runs in a terminal beside the shell, a root shell too | terminal and session in `/proc/PID/stat` | the process ends (pidfd) |
+| `system`: a process of another user, an installation (apt, dpkg, flatpak also in a terminal) | `/proc/PID/status` | the process ends |
 | `transfer`: over 32 kB/s read, written, sent or received in the last 3 s | `/proc/PID/io`, sock_diag | looked at every 15 s |
-| `hold`: it asked (`org.kiteos.Power1` KeepScreenOn, StayAwake) | kite-powerd's list | the same |
+| the same with a file that is not finished (`.crdownload`, `.part`...) | 1 kB/s is enough, and it may stand still for 5 min | the same |
+| `hold`: it asked (`org.kiteos.Power1` StayAwake) | kite-powerd's list | the same |
 | `always`: set to "Always runs" | the setting | the same |
+| it is an X11 program and has the clipboard (not shown in the shade) | kite-rest | somebody else copies |
+
+**KeepScreenOn is no reason.** It counts while the app is seen: behind another, or with the screen switched off by the key, it keeps neither the screen
+nor the phone awake. A transfer without such a file counts for two hours in the dark, then it is a page that loads for ever.
 
 After a reason ends it gets another 10 s (the next song). Never paused: anything outside the user's `app.slice` (shell,
 compositor, sound, phone and messages services, input method), programs that never had a window ("helper"), and
@@ -59,17 +72,20 @@ A paused program answers nothing. Each case found, and what is done:
 |---|---|---|
 | the compositor's "does it answer?" (kite-hang) | show "Not responding" after 5 s | kite-hang lets it go on first |
 | its window gets the keyboard | draw late | kite-rest lets it go on in the compositor itself |
-| pasting what it copied | wait for ever: the text is still in the app | kite-rest, on the request for the text |
+| pasting what it copied, dropping what was dragged from it | wait for ever: the text is still in the app | kite-rest, on the request for the text |
+| a button of its notification | nothing: `ActionInvoked` is said to everybody, and that wakes nobody | the shell asks for it: `ThawSender` |
+| what is said to everybody on the bus for days | the bus's memory grows, a flood when it goes on | after 3 h it goes on for 2 s when the screen comes on, one app after the other |
 | the compositor's messages to it | after about 280 the socket is full, then 4 kB later libwayland throws the app out | kite-rest raises that to 1 MB |
 | a D-Bus call to it | wait 25 s | a monitor on the bus for calls to paused apps only; the first one lets it go on, and it answers |
 | PipeWire | only the paused app's own stream stops, the others play on (seen, PipeWire 1.4) | never paused while a stream runs |
-| the same app started again (every Chromium hands over on a socket, waits 20 s, then kills the old one) | lose the browser | a new scope of the same app lets the old one go on; Brave's wrapper does it too |
+| the same app started again (every Chromium hands over on a socket, waits 20 s, then kills the old one) | lose the browser | a new scope of the same app lets the old one go on, whichever of its names it has; Brave's wrapper does it too |
 | a file lock it holds | wait | looked for in `/proc/locks` a second after another app comes up |
 | a server it started for others (adb, tmux) | hang | moved to a scope of its own |
 | `SIGTERM` at sign-out | wait 90 s | the service lets all go on as it stops |
 | anything not foreseen | hang | when an app stops answering, all paused ones go on for 10 s |
+| **kitelife itself**, cut off from the compositor's news (it was too slow to read, the compositor waits for nobody) | pause the app in front | all go on, nothing is paused until it hears again |
 
-Not covered: an X11 app that has the clipboard; a program outside D-Bus and the list above that talks to a paused app over a
+Not covered: the middle button of a mouse (the "primary" selection) with the app it was marked in paused; a program outside D-Bus and the list above that talks to a paused app over a
 socket of its own while nothing on the screen hangs. HTTP/3 uploads are not counted as a transfer (UDP has no counters);
 such an app needs `StayAwake`.
 
@@ -90,13 +106,17 @@ A chat app that was ended to save memory gets no messages: such apps are ended l
 ## Sleep
 The phone sleeps 5 s after the screen went off (2 s after the last hold ended). It stays awake for: a call (from
 ModemManager, whether or not the phone app lives), sound playing or recording, the hotspot, `StayAwake` and logind's
-inhibitors, transfers, installations, an app set to "Always runs". A command in a terminal does not hold it: that sleeps
+inhibitors against sleep (not those against idleness), transfers, installations, an app set to "Always runs". A command in a terminal does not hold it: that sleeps
 with the phone and goes on afterwards. Navigation must ask with `StayAwake`.
 
 **No call may be lost on the way.** An event between the decision and the sleep would wait until the next wake-up. So the kernel's
 `/sys/power/wakeup_count` is read first, then everybody is asked, then it is written back: refused if anything came
 since, and from then on the kernel stops the sleep itself. The read waits while the modem's driver is still busy.
 It holds for Sleep in the power menu, too. (Nothing else may write the count: a copy in the image, now gone, accepted events nobody had seen.)
+
+**What cannot hold it for ever.** An app that is called so often that it is never paused holds the phone for a minute; a sound server that does not
+answer, three times. An order to sleep of which nothing comes in 90 s is forgotten. A call counts until ModemManager says it is over, not until somebody
+deletes it. When the clock is set, everything planned by it is planned again.
 
 Woken by: power key, modem, network (if wake on WLAN is set), charger, and the clock chip for the next check-in,
 alarm of Clock (read from the user's systemd timers) or `WakeFor`. It goes back to sleep after 5 s for the modem or a key,
@@ -128,6 +148,7 @@ Session bus, `/org/kiteos/Life1`. In Python use `kitelife.client.Life`. App ids 
 | `GetApp(s app) -> a{sv}` | one, also when it does not run |
 | `SetPolicy(s app, s policy)` | `paused`, `checkin`, `always`, or empty for the default. A web app's goes to its browser |
 | `Thaw(s app)` | let it go on now: before showing it, closing its window or giving it anything to do |
+| `ThawSender(s bus_name)` | for whoever shows notifications: a button of one was pressed that this connection sent |
 | `Stop(s app)` | the Stop button: ask it to end, make it end after 2 s. In a shared process: close its windows |
 | `Forget(s app)` | its "Closed to save memory" card was swiped away |
 | `CloseAll()` | Task view's button: closes the windows of all but what runs in the background, as if by hand: one with unsaved work may ask |
