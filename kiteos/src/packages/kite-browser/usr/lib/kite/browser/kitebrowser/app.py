@@ -63,7 +63,7 @@ class App(km.Application):
         """Once per start, when the first page is there: nothing else of ours runs by the clock."""
         self.store.tidy()
         self.filters.update()
-        engine.media_register(os.path.dirname(self.engine.media))
+        engine.media_register()
         return False
 
     def _filters_changed(self):

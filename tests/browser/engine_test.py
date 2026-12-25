@@ -500,13 +500,13 @@ def inside():
     with open("/proc/%d/mountinfo" % news.pid, encoding="utf-8") as f:
         mounts = [line.split() for line in f]
     # The last mount on a place is the one that counts.
-    media = {m[4]: m[5].split(",")[0] for m in mounts if "gstreamer-1.0" in m[4] or m[4].endswith("/media")}
-    check("the lists of codecs are to read only", len(media) >= 2 and set(media.values()) == {"ro"}, media)
+    media = {m[4]: m[5].split(",")[0] for m in mounts if m[4] == eng.media_folder()}
+    check("the list of codecs is to read only", list(media.values()) == ["ro"], media)
     made = []
     t0 = time.monotonic()
-    eng.media_register(home + "/cache", lambda: made.append(1))
+    eng.media_register(lambda: made.append(1))
     until(lambda: made, 60)
-    check("the list of codecs is made once", os.path.exists(home + "/cache/media/registry.bin"), "%d ms" % (1000 * (time.monotonic() - t0)))
+    check("the list of codecs is made once", bool(made) and any(n.startswith("registry.") for n in os.listdir(eng.media_folder())), "%d ms" % (1000 * (time.monotonic() - t0)))
 
     # --- pausing
     chat = new("https://chat.test/")
