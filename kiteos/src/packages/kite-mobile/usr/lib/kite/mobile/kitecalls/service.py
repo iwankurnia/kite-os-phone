@@ -435,9 +435,10 @@ class Phone:
         self.store.region = region
         try:
             self.people.set_region(region)
-        except sqlite3.Error as e:                      # somebody writes there: a moment later
+        except sqlite3.Error as e:                      # when somebody writes there just now: a moment later
             log("contacts: %s" % type(e).__name__)
-            GLib.timeout_add_seconds(5, lambda: self.region_changed() and False)
+            if store.busy(e):
+                GLib.timeout_add_seconds(5, lambda: self.region_changed() and False)
         self.tell("Settings", "Line")
 
     def settled(self):
