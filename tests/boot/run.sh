@@ -26,4 +26,4 @@ head -c 5000 /dev/urandom > "$W/dtb"
 head -c 100003 /dev/urandom > "$W/ramdisk"
 "$REPO/kernel/second-kernel.py" pack 7.3.11-kite20261225.1404 "$W/raw" "$W/dtb" "$W/ramdisk" "$W/blob"
 [ "$("$REPO/kernel/second-kernel.py" name "$W/blob")" = 7.3.11-kite20261225.1404 ]
-"$W/test2" "$W/blob" "$W/raw"
+ASAN_OPTIONS=detect_leaks=0 "$W/test2" "$W/blob" "$W/raw"

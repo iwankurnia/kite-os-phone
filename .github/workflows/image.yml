@@ -48,6 +48,8 @@ jobs:
           tests/test-charging.sh
       - name: A new kernel into BOOT (loop devices, real packages)
         run: sudo KITE_TEST_MACHINE=1 python3 -B tests/test-kernel-update.py
+      - name: KiteOS's updates on a phone (a container, real packages)
+        run: tests/test-phone-update.sh --in-container
 
   packages:
     needs: scripts

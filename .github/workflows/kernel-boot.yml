@@ -40,7 +40,9 @@ jobs:
           restore-keys: ccache-boot-
       - name: Kernel
         env: {EXTRA_CONFIG: kernel/config/qemu.config}
-        run: CC="ccache aarch64-linux-gnu-gcc" kernel/build.sh "$DEVICE" 2> build.log || { tail -n 60 build.log; exit 1; }
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"     # it is named after the commit's date
+          CC="ccache aarch64-linux-gnu-gcc" kernel/build.sh "$DEVICE" 2> build.log || { tail -n 60 build.log; exit 1; }
       - uses: actions/cache/save@v4
         if: always()
         with:
