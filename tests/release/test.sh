@@ -1,6 +1,7 @@
 #!/bin/bash
 # tools/release/compare.py with made-up packages, and tools/release/sign.sh with a made-up GitHub and a key that
 # is thrown away. Needs dpkg-deb, python3 and openssl; touches nothing outside its own folder.
+# shellcheck disable=SC2001,SC2317	# sed indents many lines; functions called through is()
 set -uo pipefail
 T=$(cd "$(dirname "$0")/../.." && pwd)
 W=$(mktemp -d)

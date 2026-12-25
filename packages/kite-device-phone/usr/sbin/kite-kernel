@@ -27,6 +27,7 @@ What is known, in /var/lib/kite/boot, lines of KEY=VALUE that the start-up image
 After three starts that got nowhere with a trial, the start-up image writes the former
 one back.
 """
+import contextlib
 import fcntl
 import glob
 import hashlib
@@ -52,6 +53,7 @@ LOCK = "/run/kite-kernel.lock"
 ENOUGH = 40                 # per cent without a charger
 LEAST = 15                  # and with one: a plug can come out
 SPARE = 64 << 20            # bytes that stay free on the disk
+TRIES = 100                 # looks, 0.2 s apart, whether the disk is free
 GUIDE = "https://github.com/iwankurnia/kite-os-phone/blob/main/docs/UPDATES.md"
 
 
@@ -148,14 +150,17 @@ def status():
     restart   it is written: it runs from the next start
     second    the former kernel runs, and a new one is on trial: volume down was held
     refused   the newer one did not start and the former one is back
-    damaged   BOOT is broken: do not restart, write again
+    writing   it is being written this very moment
+    damaged   BOOT is broken, or the writing was broken off: do not restart, write again
     unknown   not looked at yet: that is done at the end of a start
     "second" is the kernel that volume down starts, "former" the one that can be written back."""
     package, holds, trial, refused = brought(), record("holds"), record("trial"), record("refused")
     out = {"state": "current", "version": holds.get("VERSION", ""), "kernel": running(), "new": package.get("VERSION", ""),
            "second": package.get("SECOND", ""),
            "former": record("former").get("VERSION", "") if os.path.exists(FORMER) else "", "guide": GUIDE}
-    if trial.get("STATE") == "damaged":
+    if trial.get("STATE") == "writing" and at_work(trial):
+        out["state"], out["new"] = "writing", trial.get("VERSION", "")
+    elif trial.get("STATE") in ("damaged", "writing"):
         out["state"] = "damaged"
     elif trial.get("STATE") == "written":
         out["state"] = "second" if second() else "restart"
@@ -169,7 +174,17 @@ def status():
     return out
 
 
+def at_work(trial):
+    """Is the kite-kernel that began this TRIAL still there?"""
+    try:
+        with open("/proc/%d/cmdline" % int(trial.get("PID", "0")), "rb") as f:
+            return b"kite-kernel" in f.read()
+    except (OSError, ValueError):
+        return False
+
+
 WORDS = {
+    "writing": "The kernel %(new)s is being written. Do not switch off the phone.",
     "none": "KiteOS has no package with a kernel for this phone.",
     "current": "The kernel is the newest: %(version)s.",
     "ready": "A new kernel is ready: %(new)s (this phone has %(version)s). It is written only when you say so: "
@@ -232,8 +247,8 @@ def modules_there(release):
     if not owner or not query("-W", "-f", "${db:Status-Abbrev}", owner).startswith("ii"):
         raise Refused("The modules for the kernel %s are not completely installed. Settings > Troubleshoot > "
                       "Repair updates finishes that." % release)
-    wrong = subprocess.run(["dpkg", "--verify", owner], capture_output=True, text=True, check=False).stdout.strip()
-    if wrong:
+    wrong = subprocess.run(["dpkg", "--verify", owner], capture_output=True, text=True, check=False).stdout
+    if " %s/" % folder in wrong:                        # (KiteOS leaves out documentation: that is missing on every phone)
         raise Refused("The modules for the kernel %s are damaged. Settings > Troubleshoot > Repair updates mends that." % release)
 
 
@@ -289,6 +304,22 @@ def place():
     return where.stdout.strip()
 
 
+def tidy_up():
+    """A writing that was broken off while the phone went on (somebody killed it, the memory was full): look what BOOT
+    holds now, before anybody is told to restart. Only called with the lock: nobody writes meanwhile."""
+    trial, holds = record("trial"), record("holds")
+    if trial.get("STATE") != "writing":
+        return
+    device = place()
+    if holds and sha256(device, int(holds["SIZE"])) == holds["SHA256"]:
+        note("trial", None)                             # not one byte had been written
+        return
+    whole = sha256(device, int(trial["SIZE"])) == trial["SHA256"]
+    note("trial", dict(trial, STATE="written" if whole else "damaged"))
+    if whole:
+        note("holds", {k: trial[k] for k in ("VERSION", "KERNEL", "SIZE", "SHA256")})
+
+
 # --------------------------------------------------------------- writing --
 def keep(device, holds):
     """The kernel that is there now, which has started this phone, into a file."""
@@ -323,7 +354,7 @@ class Undisturbed:
         self.disk = "/dev/" + os.path.basename(os.path.dirname(os.path.realpath("/sys/class/block/" + os.path.basename(device))))
         self.fd = self.holder = None
 
-    def __enter__(self):
+    def begin(self):
         try:
             self.holder = subprocess.Popen(["systemd-inhibit", "--what=shutdown:sleep:idle:handle-power-key", "--who=KiteOS",
                                             "--why=The phone's kernel is being written", "sh", "-c", "echo; exec cat"],
@@ -333,18 +364,18 @@ class Undisturbed:
             pass
         self.fd = os.open(self.disk, os.O_RDONLY)       # systemd's rule for block devices: udevd waits for this lock
         try:
-            for _try in range(100):
+            for _try in range(TRIES):
                 try:
                     fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    return self
+                    return
                 except BlockingIOError:
                     subprocess.run(["sleep", "0.2"], check=False)
             raise Refused("Something else is working on the phone's storage. Try again in a few minutes.")
         except BaseException:
-            self.__exit__()
+            self.close()
             raise
 
-    def __exit__(self, *_):
+    def close(self):
         if self.fd is not None:
             os.close(self.fd)
             self.fd = None
@@ -378,9 +409,20 @@ def exchange(image, holds_then, trial_then, device, damaged):
         signal.signal(number, signal.SIG_IGN)           # from here on it goes to its end, also without a window or a terminal
     before = record("trial") or None
     note("trial", {"VERSION": image["VERSION"], "KERNEL": image["KERNEL"], "SHA256": image["SHA256"], "SIZE": image["SIZE"],
-                   "STATE": "damaged" if damaged else "writing"})
+                   "STATE": "damaged" if damaged else "writing", "PID": os.getpid()})
+    try:
+        with open("/proc/self/oom_score_adj", "w", encoding="ascii") as f:
+            f.write("-1000")                            # should the memory run out now, let it be somebody else
+    except OSError:
+        pass
     os.sync()
-    with Undisturbed(device):
+    quiet = Undisturbed(device)
+    try:
+        quiet.begin()
+    except (Refused, OSError):
+        note("trial", before)
+        raise
+    with contextlib.closing(quiet):
         subprocess.run([LOCKER], check=False)           # all but KiteOS's own; it is so already
         code, why = write("mend" if damaged else "write", image)
         if code == 0:
@@ -391,6 +433,8 @@ def exchange(image, holds_then, trial_then, device, damaged):
             note("trial", before)
             raise Refused(why)
         note("trial", dict(record("trial"), STATE="damaged"))
+        if image["FILE"] == FORMER:
+            raise Damaged("The former kernel could not be written")
         say("The new kernel could not be written. Writing the former one again…")
         try:
             old = former_image()
@@ -530,6 +574,8 @@ def main(args):
         print("The kernel is being written just now.", file=sys.stderr)
         return 1
     try:
+        if args != ["started"]:
+            tidy_up()
         if args == ["check"]:
             new, holds, _device = look()
             say("%s can be written in place of %s." % (new["VERSION"], holds.get("VERSION", "?")))

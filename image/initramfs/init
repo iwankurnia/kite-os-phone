@@ -598,8 +598,12 @@ put_back() { # comes back only when nothing was written
 	title "Putting the former kernel back"
 	say "  This takes a few seconds."
 	say "  Do NOT switch off the phone."
-	how=write
-	[ "$(record STATE trial)" = written ] || how=mend	# the writing was broken off
+	how=write new=trial
+	case $(record STATE trial) in
+		'') new=holds ;;		# it had started KiteOS before, and was found wanting
+		written) ;;
+		*) how=mend ;;			# the writing was broken off
+	esac
 	while :; do
 		boot-partition $how "$FORMER" "$(record SIZE former)" "$(record SHA256 former)" 2> /run/boot-partition.log
 		code=$?
@@ -619,27 +623,38 @@ put_back() { # comes back only when nothing was written
 		sleep 10
 		return
 	fi
-	{ echo "VERSION=$(record VERSION trial)"; echo "SHA256=$(record SHA256 trial)"; } > "$STATE/refused"
+	{ echo "VERSION=$(record VERSION $new)"; echo "SHA256=$(record SHA256 $new)"; } > "$STATE/refused.new"
+	mv "$STATE/refused.new" "$STATE/refused"
 	{
 		echo "VERSION=$(record VERSION former)"; echo "KERNEL=$(record KERNEL former)"
 		echo "SIZE=$(record HELD former)"; echo "SHA256=$(record HELDSHA256 former)"
-	} > "$STATE/holds"
+	} > "$STATE/holds.new"
+	mv "$STATE/holds.new" "$STATE/holds"
 	rm -f "$STATE/trial" "$STATE/attempts"
 	again
 }
 
-new_kernel() { # one is on trial: does it look as if it were the fault?
-	[ -s "$STATE/trial" ] && [ -s "$STATE/former" ] && [ -f "$FORMER" ] || return 0
+new_kernel() { # does a new one look as if it were the fault?
+	[ -s "$STATE/former" ] && [ -f "$FORMER" ] || return 0
+	silence=up
 	if [ -n "$SECOND" ]; then
+		[ "$(record SHA256 holds)" != "$(record HELDSHA256 former)" ] || return 0	# back already
 		deaf
 		title "This is the former kernel"
 		say "  Volume down was held. The new one is still in its"
 		say "  place, and starts the next time."
 		say ""
 		say "  Volume up:   put this one back for good"
-		say "               (also after 30 seconds)"
-		say "  Volume down: start it only this once"
-	elif [ "$attempts" -ge 3 ] && [ "$(uname -r)" = "$(record KERNEL trial)" ]; then
+		if [ -s "$STATE/trial" ]; then
+			say "               (also after 30 seconds)"
+			say "  Volume down: start it only this once"
+		else
+			# the new one has started KiteOS before: nothing is taken back unasked
+			silence=down
+			say "  Volume down: start it only this once"
+			say "               (also after 30 seconds)"
+		fi
+	elif [ -s "$STATE/trial" ] && [ "$attempts" -ge 3 ] && [ "$(uname -r)" = "$(record KERNEL trial)" ]; then
 		deaf
 		title "The new kernel did not start KiteOS"
 		say "  It has been tried $attempts times. The former one is kept"
@@ -656,8 +671,9 @@ new_kernel() { # one is on trial: does it look as if it were the fault?
 		say "  The battery is too low for that now: charge the phone"
 		say "  first. Going on in 30 seconds."
 		pressed 30 > /dev/null
-	elif [ "$(pressed 30)" != down ]; then
-		put_back
+	else
+		answer=$(pressed 30)
+		[ "${answer:-$silence}" = down ] || put_back
 	fi
 	title "Starting KiteOS"
 }

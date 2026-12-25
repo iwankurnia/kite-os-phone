@@ -47,6 +47,7 @@ def line(found):
         "second": "The former one runs. The new one is still in its place",
         "refused": "%s. A newer one did not start on this phone and was taken back." % name(found["version"]),
         "damaged": "Damaged: do not switch off the phone. Tap here",
+        "writing": "Being written: do not switch off the phone",
         "unknown": "It is looked at after the next restart",
     }.get(found["state"], "")
 
@@ -92,6 +93,7 @@ class Page(host.PhonePage):
                        "next time." % name(found["new"])),
             "refused": ("The former kernel is back", "%s did not start on this phone, or was taken back. It is not offered again; the next "
                         "one is." % name(found["new"])),
+            "writing": ("Being written", "Do not switch off the phone. This takes a few seconds."),
             "damaged": ("Do not switch off the phone", "Writing the kernel failed, and the phone would not start again. Plug in a charger, "
                         "and write it again."),
         }.get(what, ("Not looked at yet", "KiteOS looks at the end of each start. Restart the phone once."))

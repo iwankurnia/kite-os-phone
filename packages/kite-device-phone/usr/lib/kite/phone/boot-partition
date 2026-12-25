@@ -129,9 +129,12 @@ case $bytes in ''|*[!0-9]*) refuse "\"$bytes\" is not a size" ;; esac
 [ ${#want} = 64 ] || refuse "\"$want\" is not a checksum"
 [ "$bytes" -gt 1048576 ] && [ "$bytes" -le "$SIZE" ] || refuse "$bytes bytes do not fit $NAME, or are too few for a kernel"
 
-# Never two at the same time; a lock goes with whoever held it, however that one ended
-exec 9> /run/kite-boot.lock
-flock -n 9 || refuse "Somebody else is writing to $NAME"
+# Never two at the same time; a lock goes with whoever held it, however that one ended.
+# (Debian's busybox has none, and in the start-up image there is nobody else.)
+if command -v flock > /dev/null; then
+	exec 9> /run/kite-boot.lock
+	flock -n 9 || refuse "Somebody else is writing to $NAME"
+fi
 trap 'lock_again; rm -rf "$WORK"' EXIT
 rm -rf "$WORK"
 mkdir -m 700 "$WORK" || refuse "There is no room in the memory"

@@ -79,7 +79,8 @@ def deb(name, ver, files):
 
 def kernel_deb(kernel):
     return deb("kite-kernel-%s-%s" % (DEVICE, kernel.split("-kite")[1].replace(".", "-")), version(kernel),
-               {"/usr/lib/modules/%s/modules.dep" % kernel: b"a.ko:\n", "/usr/lib/modules/%s/a.ko" % kernel: kernel.encode()})
+               {"/usr/lib/modules/%s/modules.dep" % kernel: b"a.ko:\n", "/usr/lib/modules/%s/a.ko" % kernel: kernel.encode(),
+                "/usr/share/doc/kite-kernel-%s/file" % kernel: b"made up\n"})
 
 
 def boot_deb(kernel, image, device=DEVICE, sha=None, ver=None, inside=None):
@@ -337,6 +338,13 @@ with phone() as p:
     refused(p, "an older one", "is older")
     check("  and it is not offered", state() == "current", state())
     must("dpkg", "-i", new_boot)
+    os.makedirs("/etc/dpkg/dpkg.cfg.d", exist_ok=True)
+    with open("/etc/dpkg/dpkg.cfg.d/kite-slim-test", "w", encoding="ascii") as f:
+        f.write("path-exclude=/usr/share/doc/*\n")
+    must("dpkg", "-i", new_kernel)
+    os.unlink("/etc/dpkg/dpkg.cfg.d/kite-slim-test")
+    code, said = run("check")
+    check("documentation that KiteOS leaves out is no damage", code == 0, said)
     p.flash(boot_image("7.0.0", 19))
     code, said = run("install")
     check("BOOT holds something KiteOS did not write", code == 1 and "something else" in said, said)
@@ -355,6 +363,14 @@ with phone() as p:
     began = time.time()
     check("udev, or somebody who works on the disk, is waited for", run("install")[0] == 0 and p.holds(new) and time.time() - began > 1)
     holder.wait()
+with phone() as p:
+    kk.TRIES = 2
+    holder = subprocess.Popen(["flock", p.loop, "sleep", "60"])
+    time.sleep(0.5)
+    refused(p, "a disk that does not get free", "working on the phone's storage")
+    holder.kill()
+    sh("pkill", "-x", "sleep")
+    kk.TRIES = 100
 
 print("== a full disk")
 with phone() as p:
@@ -487,6 +503,18 @@ for when, text, there in (
                 p.flash(f.read())
             start(OLD)
             check("  written back with TWRP, the phone is as it was", state() == "ready", state())
+
+print("== killed while the phone goes on")
+for when, text, there in (("before the first byte", TARGET + KILL, "ready"),
+                          ("in the middle", TARGET + '"$real" "$@" count=7; ' + KILL, "damaged"),
+                          ("after the last", TARGET + '"$real" "$@"; ' + KILL, "restart")):
+    with phone() as p:
+        check("killed %s: nobody is told to restart" % when, cut("dd", text) and state() == "damaged", state())
+        must("blockdev", "--setro", p.boot)
+        code, said = run("check")
+        check("  until somebody has looked at BOOT: %s" % there, state() == there, (state(), said))
+        code, said = run("install")
+        check("  and it goes on from there", p.holds(new) and state() == "restart", (code, said))
 
 print("== the new kernel does not start")
 with phone() as p:
