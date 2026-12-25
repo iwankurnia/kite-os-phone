@@ -386,6 +386,8 @@ def first_start(folder, out, r):
     r.check("a memory card stays writable", text == "0", text)
     ok = vm.wait("pgrep -f /usr/lib/kite/setup/kite-setup$", "the first-start setup", 180)
     r.check("the first-start setup runs", ok, "%d s after the start" % (time.time() - began))
+    if not ok:
+        login_journal(vm, r)
     time.sleep(5 * SLOW)
     w, h, colours = vm.shot("01-setup")
     r.check("the setup shows on a 1080 x 2220 screen", (w, h) == (WIDTH, HEIGHT) and colours > 40, "%d colours" % colours)
@@ -412,6 +414,12 @@ def first_start(folder, out, r):
     _code, text = vm.run("systemctl --failed --no-legend --plain; " + JOURNAL + "-p err | tail -n 40", 60)
     r.note("Failed units and errors, first start", text)
     r.check("it switches off", vm.off())
+
+
+def login_journal(vm, r):
+    _code, text = vm.run("systemctl status greetd --no-pager -l | head -n 20; " + JOURNAL + "-u greetd -t greetd -t kite-greeter -t kite-login -t kite-setup"
+                         " | tail -n 60; cat /etc/kite/greetd.toml; grep -vE '^#|^$' /etc/pam.d/common-auth", 60)
+    r.note("Why greetd shows nothing", text)
 
 
 def walk(vm, r):
@@ -485,6 +493,8 @@ def second_start(folder, out, r):
     began = time.time()
     ok = vm.wait("pgrep -f shell/kite-greeter$", "the login page", 240)
     r.check("the login page runs", ok, "%d s after the start" % (time.time() - began))
+    if not ok:
+        login_journal(vm, r)
     _code, text = vm.run("cat /run/initramfs/resize2fs.log 2>/dev/null")
     r.check("the file system is made larger only once", text == "", text)
     time.sleep(5 * SLOW)

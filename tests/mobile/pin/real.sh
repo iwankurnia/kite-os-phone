@@ -12,6 +12,7 @@ cmp /tmp/before /etc/pam.d/common-auth && [ ! -e /usr/share/pam-configs/kite-pho
 echo 'CHASSIS=handset' > /etc/machine-info
 sh kite-mobile/DEBIAN/postinst triggered
 grep -vE '^#|^$' /etc/pam.d/common-auth /etc/pam.d/common-password
+status=0
 useradd --create-home sam && echo 'sam:204118' | chpasswd
 cat > /tmp/try.py <<'P'
 import os, sys, time
@@ -47,10 +48,20 @@ else:
     note("and the count begins again", open("/var/lib/kite/tries/sam").read().split()[0] == "0")
 sys.exit(1 if os.environ.get("BAD") else 0)
 P
+# greetd's login page and sudo without a password: a session is opened and nobody was asked for anything
+python3 - <<'P' && echo "ok   a session without a password check still gets its credentials" || { echo "FAIL a session without a password check is refused"; status=1; }
+import ctypes, sys
+pam = ctypes.CDLL("libpam.so.0")
+class Conv(ctypes.Structure):
+    _fields_ = [("call", ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)), ("data", ctypes.c_void_p)]
+handle, conv = ctypes.c_void_p(), Conv(Conv._fields_[0][1](lambda *_a: 19), None)
+said = pam.pam_start(b"other", b"sam", ctypes.byref(conv), ctypes.byref(handle)) or pam.pam_setcred(handle, 2)
+print("pam_setcred without pam_authenticate:", said)
+sys.exit(said)
+P
 as() { setpriv --reuid=sam --regid=sam --init-groups env HOME=/home/sam PYTHONDONTWRITEBYTECODE=1 "$@"; }
 PAM_USER=sam /usr/lib/kite/mobile/kite-pin-guard check          # the sign-in after a start: root makes the files
 ls -l /var/lib/kite/tries
-status=0
 as python3 /tmp/try.py change || status=1
 as python3 /tmp/try.py guess || status=1
 # root's programs count for themselves, where nobody can reset it
