@@ -16,3 +16,11 @@
 - **Evidence:** `tests/browser`, `tests/mobile`: about ten minutes a run.
 - **In kite-os today:** `tests/vm` does this for the whole system, with a virtual machine and more time.
 - **Change:** tests only, medium. Good for kite-shell's and the apps' own windows.
+
+## xdg-open opens every file in Brave
+- **What:** `xdg-open report.pdf` (from a terminal, or a program that calls it) starts the web browser, whatever the file is. A person would get Preview, Notes or Files instead.
+- **Evidence:** seen in the phone's image in QEMU, where a page opened in the wrong browser. xdg-open asks `mimetype` or `file` what a file is; neither is installed (Recommends are off), `xdg-mime query filetype`
+  ends with 4, and xdg-open falls through to `x-www-browser`. The same answer (4) on a KiteOS laptop. GTK programs are not affected: they ask GLib.
+- **In kite-os today:** no list in `live/config/package-lists` has `file` or `libfile-mimeinfo-perl`.
+- **Change:** `file` in the package list and as a dependency of kite-shell, so that `kite-update` brings it. Small, one line each; about 10 MB on the disk. Links (http, mailto) already work.
+- **How to check:** `xdg-mime query filetype some.pdf` says `application/pdf`; `xdg-open some.pdf` opens Preview.

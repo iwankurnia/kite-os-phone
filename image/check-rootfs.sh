@@ -97,6 +97,7 @@ for kind in x-scheme-handler/https x-scheme-handler/http text/html; do
 	default=$(chroot "$R" /usr/bin/env -i PATH=/usr/bin HOME=/nonexistent XDG_CURRENT_DESKTOP=KiteOS LC_ALL=C gio mime "$kind" | head -n 1)
 	[[ $default == *org.kiteos.Browser.desktop* ]] || fault "$kind does not open in the browser: $default"
 done
+[ "$(chroot "$R" readlink -f /usr/bin/x-www-browser)" = /usr/bin/kite-browser ] || fault "x-www-browser is not the phone's browser"
 [ -f "$R/usr/share/themes/Fluent-Light/gtk-3.0/gtk.css" ] || fault "no Fluent theme"
 
 if [ "$faults" = 0 ]; then echo "check-rootfs: good"; exit 0; fi

@@ -16,6 +16,9 @@ nftables
 logrotate
 readline-common
 sensible-utils
+# tells xdg-open what a file is: without it every file opened that way, also a
+# PDF, lands in the web browser
+file
 
 # System
 systemd-sysv

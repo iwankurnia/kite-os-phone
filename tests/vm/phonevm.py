@@ -401,6 +401,7 @@ def second_start(folder, out, r):
            "--setenv=GDK_BACKEND=wayland xdg-open /home/%s/page.html" % (ACCOUNT, ACCOUNT, SOCKET, ACCOUNT, ACCOUNT))
     ok = vm.wait("pgrep -u %s -f usr/bin/kite-browser && pgrep -u %s ^tab-" % (ACCOUNT, ACCOUNT), "the browser", 120)
     time.sleep(20 * SLOW)
+    vm.key("shift")                     # the screen may have gone dark meanwhile
     vm.shot("06-browser")
     r.check("a page opens in the browser", ok)
     code, _text = vm.run("a=$(readlink /proc/$(pgrep -u %s ^tab- | head -n 1)/ns/pid); "
