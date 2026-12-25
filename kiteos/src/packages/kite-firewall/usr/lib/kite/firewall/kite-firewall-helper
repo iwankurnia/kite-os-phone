@@ -106,6 +106,15 @@ def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         return usage()
     need_root()
+    fd = lock()                         # before the settings are read: a change made by another run in
+    try:                                # between would be lost, or the rules loaded for settings of before it
+        return change(argv)
+    finally:
+        os.close(fd)
+
+
+def change(argv):
+    """Read the settings, change them, load the rules. One run at a time (lock())."""
     cmd, args = argv[0], argv[1:]
     conf = config.load()
 
@@ -149,19 +158,17 @@ def main(argv):
         app, may = args
         if not config.valid_app(app) or may not in ("on", "off"):
             return usage("mobile APP on|off")
+        if may == "off" and app not in conf["wifi_only"] and len(conf["wifi_only"]) >= config.ALLOWED_MAX:
+            return usage("the list of apps that wait for Wi-Fi is full (%d)" % config.ALLOWED_MAX)
         conf["wifi_only"] = sorted(set(conf["wifi_only"]) - {app} | ({app} if may == "off" else set()))
     elif cmd == "reset" and not args:
         conf = config.clean(None)
     else:
         return usage("unknown command or wrong arguments: %s" % " ".join(argv))
 
-    fd = lock()
-    try:
-        if cmd != "apply":
-            config.save(conf)
-        return apply(conf, fresh=cmd in ("mobile", "reset"))
-    finally:
-        os.close(fd)
+    if cmd != "apply":
+        config.save(conf)
+    return apply(conf, fresh=cmd in ("mobile", "reset"))
 
 
 if __name__ == "__main__":

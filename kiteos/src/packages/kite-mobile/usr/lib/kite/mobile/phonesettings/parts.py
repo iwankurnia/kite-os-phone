@@ -13,14 +13,23 @@ def there():
     return os.path.isfile(CONF)
 
 
+def about(key, otherwise):
+    """A sentence of the device package about this phone (parts.conf: card, force), or OTHERWISE."""
+    try:
+        with open(CONF, "rb") as f:
+            return str(tomllib.load(f).get(key) or otherwise)
+    except (OSError, tomllib.TOMLDecodeError):
+        return otherwise
+
+
 def _any(patterns):
     return any(glob.glob(ROOT + p) for p in patterns)
 
 
 def read(path=None):
     """[{"name", "icon", "state", "words"}]: STATE "works" (its device is there),
-    "missing" (a file it needs is not), "silent" (files yes, device no), "none" (KiteOS has
-    no driver for it yet, as the list says)."""
+    "missing" (a file it needs is not), "silent" (files yes, device no: a fault), "none" (KiteOS has
+    no driver for it yet, or the list says why it is silent: nothing a restart would mend)."""
     try:
         with open(path or CONF, "rb") as f:
             conf = tomllib.load(f)
@@ -38,8 +47,10 @@ def read(path=None):
                 state, words = "missing", "Works in part: %s is missing" % ", ".join(lacking)
         elif lacking:
             state, words = "missing", "%s did not come from the phone's own system" % ", ".join(lacking)
+        elif part.get("silent"):
+            state, words = "none", part["silent"]
         else:
-            state, words = "silent", part.get("silent", "Its driver is there, the part does not answer")
+            state, words = "silent", "Its driver is there, the part does not answer"
         out.append({"name": part["name"], "icon": part.get("icon", "application-x-firmware-symbolic"), "state": state,
                     "words": words})
     return out

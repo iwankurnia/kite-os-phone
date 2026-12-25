@@ -1,0 +1,14 @@
+run = kite-settings mobile
+setup = python3 /repo/tests/mobile/data/phone.py
+settle = 500
+step = tap Network type
+step = wait 500
+env = KITE_SYS=$HOME/fake/sys
+env = KITE_BACKLIGHT_DIR=$HOME/fake/sys/class/backlight
+env = KITE_UPDATES_STATE=$HOME/fake/updates.json
+env = KITE_UPDATE_CONF=$HOME/fake/update.conf
+env = KITE_DEVICE_PARTS=/repo/devices/samsung-jackpotlte/package/usr/share/kite/device/parts.conf
+env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
+env = KITE_POWER_STATE=$HOME/fake/run/power
+size = 740x360
+variants = light

@@ -5,7 +5,7 @@ import os
 
 import kitemobile as km
 
-from .. import desktop
+from .. import desktop, parts
 
 desk = desktop.module("pages.troubleshoot")
 desktop.module("problems")
@@ -26,8 +26,8 @@ class Page(desk.Page):
             row.get_parent().remove(row)
         main = stack.get_child_by_name("main")
         main.remove(main.get_children()[-1])        # keys of a laptop
-        force = km.Row("When nothing answers", "Hold Volume down and the power button together for about ten seconds: the phone "
-                       "restarts. What was not saved is lost.", icon="system-shutdown-symbolic", lines=6)
+        force = km.Row("When nothing answers", "%s: the phone restarts. What was not saved is lost." % parts.about(
+                       "force", "Hold the power button for ten seconds or longer"), icon="system-shutdown-symbolic", lines=6)
         self.anchor("force", force)
         main.pack_start(km.Card(force), False, False, 0)
         return stack

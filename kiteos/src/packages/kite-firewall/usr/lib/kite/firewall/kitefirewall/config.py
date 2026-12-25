@@ -39,9 +39,9 @@ WHERE = ("private", "all")
 PROFILES = ("private", "public")
 NAME_MAX = 60
 ALLOWED_MAX = 200
-_UUID = re.compile(r"^[0-9a-fA-F-]{8,64}$")
-_APP = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._:+@-]{0,119}$")
-_PORTS = re.compile(r"^([0-9]{1,5})(?:-([0-9]{1,5}))?$")
+_UUID = re.compile(r"[0-9a-fA-F-]{8,64}")          # each asked with fullmatch: "$" would let a line end through
+_APP = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._:+@-]{0,119}")
+_PORTS = re.compile(r"([0-9]{1,5})(?:-([0-9]{1,5}))?")
 
 DEFAULTS = {
     "enabled": True,
@@ -57,7 +57,7 @@ OPTIONS = ("notify", "discovery", "ping")
 
 def parse_ports(text):
     """'8000' -> (8000, 8000); '1714-1764' -> (1714, 1764); else None."""
-    m = _PORTS.match(str(text).strip())
+    m = _PORTS.fullmatch(str(text).strip())
     if not m:
         return None
     low = int(m.group(1))
@@ -78,11 +78,11 @@ def clean_name(text):
 
 
 def valid_app(text):
-    return bool(_APP.match(str(text)))
+    return bool(_APP.fullmatch(str(text)))
 
 
 def valid_uuid(text):
-    return bool(_UUID.match(str(text)))
+    return bool(_UUID.fullmatch(str(text)))
 
 
 def clean(raw):
@@ -177,6 +177,20 @@ def find_allowed(conf, proto, ports):
 # ~/.config/kite/firewall.json
 #   quiet     ["tcp/8000/python3", ...]  blocked apps not to be told about again
 #   cleared   the blocked list's seq up to which entries are cleared from view
+#   boot      the start of the computer that seq belongs to: the list begins again at 1
+#             with every start, and what was cleared before says nothing about it
+BOOT_ID = os.environ.get("KITE_BOOT_ID", "/proc/sys/kernel/random/boot_id") if _TESTING \
+    else "/proc/sys/kernel/random/boot_id"
+
+
+def boot():
+    try:
+        with open(BOOT_ID, encoding="ascii") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 def prefs_path():
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
     return os.path.join(base, "kite", "firewall.json")
@@ -190,13 +204,13 @@ def load_prefs():
     raw = read_json(prefs_path(), {})
     raw = raw if isinstance(raw, dict) else {}
     quiet = [q for q in raw.get("quiet") or [] if isinstance(q, str)][:500]
-    cleared = raw.get("cleared")
+    cleared = raw.get("cleared") if raw.get("boot", "") in ("", boot()) else 0
     return {"quiet": quiet, "cleared": cleared if isinstance(cleared, int) else 0}
 
 
 def save_prefs(prefs):
     write_json(prefs_path(), {"quiet": list(prefs.get("quiet", []))[:500],
-                              "cleared": int(prefs.get("cleared", 0))}, mode=0o600)
+                              "cleared": int(prefs.get("cleared", 0)), "boot": boot()}, mode=0o600)
 
 
 def is_allowed(conf, proto, port, profile):
