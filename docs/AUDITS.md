@@ -36,6 +36,7 @@ Reading and tests in the cloud cannot replace the phone: "clean" here means read
 | 25 Dec 2026 | Settings, App Centre, Task Manager, Firewall, Drivers | track's own, two | pages that broke or hung when opened, controls that promised what a phone cannot do, words cut off at 160 % | fixed, `MOBILE-SYSTEM.md` |
 | 25 Dec 2026 | Settings, App Centre, Task Manager, Firewall, Drivers | independent, first | 5 high, about 12 medium, more low ones | fixed, `MOBILE-SYSTEM.md` |
 | 25 Dec 2026 | The same, and what the first round changed; the kit's memory | independent, second | 1 high (every page that was opened stayed in the memory, in every app), 5 medium (switches that nothing on a phone follows, no question before large downloads, pages made anew behind another app, rows of networks and processes that stayed), more low ones | fixed, `MOBILE-SYSTEM.md`; three switches wait for `wip/mobile-shell` |
+| 25 Dec 2026 | Apps in the background, sleep, with the gestures | independent, second | 3 high (Brave would have lost its tabs at a second start and been paused by half, a command in Terminal stood still, a button of a notification did nothing), 9 medium (six ways to keep the phone awake or the screen on for ever, the clock, slow downloads, news missed), low ones | fixed, `BACKGROUND.md`, `handover/background.md`; the changes themselves want a look by somebody else |
 
 ## What runs by itself
 | Workflow | Shows |

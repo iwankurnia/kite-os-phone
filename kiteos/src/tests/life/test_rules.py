@@ -241,6 +241,20 @@ class Accounts(unittest.TestCase):
         other.load(ledger.saved(), start + 28000)
         self.assertEqual(other.last_night(start + 28000), night)
 
+    def test_the_clock_is_set(self):
+        """From 1970, where a phone with an empty battery begins, to now, during one minute in the dark."""
+        now = 1798176000
+        ledger = usage.Ledger()
+        ledger.screen_off(3600, 80.0, clock=100)
+        ledger.screen_on(now, 80.0, clock=160)
+        self.assertEqual((ledger.dark[-1]["from"], ledger.dark[-1]["to"]), (now - 60, now))
+        for hour in range(300):
+            ledger._hour(now // 3600 - 200 + hour)
+        ledger.book(now, 200, 80.0, False, True, False, [], [], {}, 0.0)
+        ledger.book(now, 201, 80.0, False, True, False, [], [], {}, 0.0)
+        self.assertLessEqual(len(ledger.hours), 192)
+        self.assertLessEqual(ledger.report(now, 48)["totals"]["screen"], 2)
+
     def test_a_damaged_file(self):
         now = 1000000
         for bad in (None, [], {"version": 1, "hours": [1], "levels": {}, "dark": "x"},
