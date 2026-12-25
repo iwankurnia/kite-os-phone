@@ -154,7 +154,7 @@ class Phone:
         return must("blockdev", "--getro", self.boot) == "1"
 
     def gone(self):
-        sh("losetup", "-d", self.loop)
+        must("losetup", "-d", self.loop)
         for _ in range(50):                     # the partitions go a moment later
             if not os.path.exists(self.boot):
                 break
@@ -242,7 +242,9 @@ def fresh(boot=None, **how):
     p = Phone(**how)
     p.flash(old if boot is None else boot)
     must("dpkg", "-i", kernel_deb(OLD), boot_deb(OLD, old))
-    start(OLD)
+    _code, said = start(OLD)
+    if not kk.record("holds"):
+        raise RuntimeError("the first start noted nothing: %s\n%s" % (said, must("losetup", "-a")))
     must("dpkg", "-i", new_kernel, new_boot)
     return p
 
@@ -368,8 +370,8 @@ with phone() as p:
     holder = subprocess.Popen(["flock", p.loop, "sleep", "60"])
     time.sleep(0.5)
     refused(p, "a disk that does not get free", "working on the phone's storage")
-    holder.kill()
-    sh("pkill", "-x", "sleep")
+    sh("pkill", "-f", "sleep 60")                       # and with it flock, which waits for it: the disk is free again
+    holder.wait()
     kk.TRIES = 100
 
 print("== a full disk")

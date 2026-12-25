@@ -10,7 +10,8 @@ What is written to the phone, how it is made, and what is proven. The steps for 
 | `boot.img`: uniLoader, Linux, device tree, start-up image | `kernel/make-boot.sh` | BOOT (32 MiB) |
 | `rootfs.img`: Debian 13, KiteOS, the phone's packages | `image/build-rootfs.sh` | USERDATA |
 
-Nothing else on the phone is ever written, by the scripts or by the running system.
+Nothing else on the phone is ever written, by the scripts or by the running system. The running system writes BOOT only
+for a new kernel that somebody asked for: [UPDATES.md](UPDATES.md).
 
 ```
 kiteos/          our copy of KiteOS with the phone's shell and apps (src), and how it is built for arm64
@@ -41,6 +42,7 @@ kernel (from the *Kernel* workflow) come from the cache when nothing in them cha
    From the eighth failure on the phone switches itself off when nobody answers within a minute: in a pocket it would go on
    until the battery is empty. The fault screens do the same after ten minutes. Asking for the rescue mode does not count
    as a failed start.
+   A new kernel with which three starts failed is replaced by the former one ([UPDATES.md](UPDATES.md)).
 4. The rescue mode is a root shell over the USB cable (`telnet 172.16.42.1`). It opens only after a press on the phone
    (by itself on the development image). Whoever holds the phone and presses the button gets in: the storage is **not
    encrypted**, so this gives nobody more than TWRP does.
@@ -96,7 +98,8 @@ link to the copy. `sudo /usr/lib/kite/phone/firmware status` shows what is there
 
 The kernel refuses writes to every partition of the built-in storage except KiteOS's own (USERDATA): the start-up image
 sets that before it checks or mounts anything, and a udev rule sets it again when one appears or was opened for writing
-(`/usr/lib/kite/phone/lock-partitions`). A kernel update has to unlock BOOT for itself. Memory cards and USB sticks are
+(`/usr/lib/kite/phone/lock-partitions`). A new kernel unlocks BOOT for the moment it is written
+(`boot-partition`, [UPDATES.md](UPDATES.md)). Memory cards and USB sticks are
 left alone. What this cannot stop is root writing to the whole disk, `/dev/mmcblk0`, by its place.
 
 ## Getting it to the phone
@@ -165,7 +168,4 @@ faults there. The first image made for the test of the hardware (49f8167) was st
 
 - Encrypting the storage. Everything on a lost phone can be read. It needs a way to type the password in the start-up
   image and a look at the speed on this processor.
-- Updating the kernel from the running phone: `kite-kernel-*` holds modules and kernel, but only `flash.sh kernel`, from
-  TWRP, writes BOOT.
-- KiteOS updates on the phone (`kite-os-patches/README.md`).
 - The notification light, and sleep (off until the kernel's part is ready: `sleep.conf.d` in the device package).
