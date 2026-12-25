@@ -1,0 +1,11 @@
+run = kite-notes
+setup = python3 /repo/tests/mobile/data/media.py folders notes
+settle = 900
+variants = light dark text160 keyboard
+step = tap More
+step = wait 400
+step = tap Settings
+step = wait 600
+step = tap Set up sync
+step = wait 500
+group = tools

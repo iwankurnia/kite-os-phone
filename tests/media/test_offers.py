@@ -76,6 +76,25 @@ def test_paint_is_neither_in_start_nor_under_open_with():
     assert launch.offered(app)
 
 
+def test_open_with_offers_no_app_that_cannot():
+    import types
+    from kitemedia import launch
+    entries = launchers()
+
+    def app(name):
+        kinds = [t for t in entries[name].get("MimeType", "").split(";") if t]
+        return types.SimpleNamespace(get_id=lambda: name, get_supported_types=lambda: kinds, supports_files=lambda: "%F" in entries[name]["Exec"],
+                                     supports_uris=lambda: "%u" in entries[name]["Exec"].lower())
+
+    def worth(kind):
+        return {n for n in entries if launch.may_open(app(n), kind)}
+    assert worth("application/vnd.oasis.opendocument.spreadsheet") == {"kite-text.desktop"}
+    assert "kite-music.desktop" in worth("audio/AMR") and "kite-calls.desktop" not in worth("audio/AMR")
+    stranger = types.SimpleNamespace(get_id=lambda: "org.example.Sheets.desktop", get_supported_types=lambda: ["text/csv"],
+                                     supports_files=lambda: True, supports_uris=lambda: False)
+    assert launch.may_open(stranger, "application/vnd.oasis.opendocument.spreadsheet")
+
+
 # ------------------------------------------------------------ the trash --
 @pytest.fixture
 def asked(monkeypatch):
@@ -219,3 +238,11 @@ def test_words_that_are_read_are_asked_for_in_english():
         assert re.search(r'setenv\("LC_ALL", "C"', f.read())
     with open(os.path.join(media, "phonestore.py"), encoding="utf-8") as f:
         assert re.search(r'start_new_session=True, env=dict\(os.environ, LC_ALL="C.UTF-8"\)', f.read())
+
+
+def test_a_phone_that_never_looked_does_not_say_that_all_is_new(tmp_path, monkeypatch):
+    import phonestore
+    monkeypatch.setenv("KITE_APT_LISTS", str(tmp_path))
+    assert not phonestore.lists_there()
+    (tmp_path / "deb.debian.org_debian_dists_trixie_main_binary-arm64_Packages").write_text("")
+    assert phonestore.lists_there()

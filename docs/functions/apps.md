@@ -18,7 +18,7 @@ None of this has run on the phone.
 | Browse | Chips All, Recent, Photos, Downloads, and one for each card | screen files-browse, files-photos | another list | ok |
 | A list | Tap: a folder, or the app for the file | does: a text opens in the editor | the program with the path | ok |
 | A list | A file whose name has no ending | does: a text without an ending, too | the program with the path | mended (it said that no app opens it) |
-| A list | A kind nobody opens (.ods, .docx, .epub, .apk) | does: what nobody opens leads to App Centre | App Centre is started | mended (a list of apps that cannot open it, without a next step) |
+| A list | A kind nobody opens (.ods, .docx, .epub, .apk) | does: what nobody opens leads to App Centre | App Centre is started | mended (a list with Phone, Messages, Firewall and others that cannot open it, without a next step) |
 | A list | .zip, .7z, .rar, .tar.*: what is in it, Unpack here | screen; read window.py `ArchivePage`; unit test_audit.py | bsdtar, the new folder | ok |
 | A list | .deb, .flatpakref: App Centre asks | does: a package from a file | `kite-storage install --expect-sha256` | ok |
 | A list | Long press: choose; choose all; Share, Copy, Move, Delete, More (archive, details) | screen files-choose; the same calls as in the menu below | see there | ok |
@@ -119,7 +119,7 @@ None of this has run on the phone.
 | More | Share as a PDF | does | kite-share with the PDF | ok |
 | More | Export: PDF or PNG, pages, quality | read dialogs.py `export_dialog` | the file | ok |
 | More | Sync now | unit test_offers.py: sync is set up and the notebooks go along | the repository | ok; it is grey until sync is set up |
-| Settings | Where notebooks are; sync on or off | read notesync.py | notes.json | mended (a laptop's window) |
+| Settings | Where notebooks are; sync on or off | screen notes-settings; read notesync.py | notes.json | mended (a laptop's window) |
 | Settings | Set up sync: address, name, token | does: what is wrong is said; unit: fetched, notebooks moved, committed, pushed, token readable for its owner only | the server's repository | mended (it said "clone a repository and choose that folder": nobody can on a phone); a real server: only the phone |
 | Saving | A second and a half after the last stroke; full storage is said | read notes.py `_save_failed` | page file | ok |
 

@@ -60,6 +60,17 @@ def offered(app):
     return app.should_show() and app.get_id() not in km.LEFT_OUT
 
 
+def may_open(app, kind):
+    """Is it worth a try with APP, which does not say that it opens KIND? Not Phone or Files, which take addresses and folders only;
+    of KiteOS's own those for something alike (another kind of sound), and Text Editor, which shows anything."""
+    says = [t for t in app.get_supported_types() or () if not t.startswith(("x-scheme-handler/", "inode/"))]
+    if not says or not (app.supports_files() or app.supports_uris()):
+        return False
+    app_id = app.get_id() or ""
+    return app_id == "kite-text.desktop" or not app_id.startswith(("kite-", "org.kiteos.")) or \
+        any(t.split("/")[0] == kind.split("/")[0] != "application" for t in says)
+
+
 def apps_for(content_type):
     """The apps that open CONTENT_TYPE, the usual one first."""
     found = list(Gio.AppInfo.get_recommended_for_type(content_type) or []) or \
@@ -90,7 +101,7 @@ def open_with(paths, window, content_type=None, but=None):
     """A sheet of the apps that can open PATHS, with "always" for the kind; without the app BUT, where they are open now."""
     kind = content_type or type_of(paths[0])
     apps = [a for a in apps_for(kind) if a.get_id() != but]
-    others = [a for a in Gio.AppInfo.get_all() if offered(a) and (a.supports_files() or a.supports_uris())
+    others = [a for a in Gio.AppInfo.get_all() if offered(a) and may_open(a, kind)
               and a.get_id() not in {but, *(b.get_id() for b in apps)}]
     others.sort(key=lambda a: a.get_display_name().casefold())
     sheet = km.Sheet(window, "Open with")

@@ -79,7 +79,7 @@ CASES = (
      "cat Documents/Notes/*/notebook.json"),
     ("a notebook is shared as a PDF", "notes-more", ["tap Share as a PDF"], [r"kite-share \S*/share/\S.*\.pdf"]),
     ("a notebook is encrypted", "notes-more",
-     ["tap Encrypt with a password", "wait 500", "tap Password", "type maple harbour", "key KEY_TAB", "type maple harbour", "tap Encrypt", "wait 2500"],
+     ["tap Encrypt with a password", "wait 500", "tap Password (at least 8 characters)", "type maple harbour", "tap The same password again", "type maple harbour", "tap Encrypt", "wait 2500"],
      [r'"encryption"'], "cat Documents/Notes/*/notebook.json"),
     ("Notes asks for what sync needs, and says what is wrong", "notes-library",
      ["tap More", "wait 400", "tap Settings", "wait 700", "tap Set up sync", "wait 500", "tap Address of the repository",
