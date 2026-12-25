@@ -554,11 +554,20 @@ def second_start(folder, out, r):
     _w, _h, colours = vm.shot("02-login")
     r.check("the login page shows", colours > 40, "%d colours" % colours)
     before_the_sign_in(vm, r)
+    vm.touch(180, 60)
     vm.pin("111111", (84, 180, 276), (319, 407, 495, 583))
     time.sleep(6 * SLOW)
     vm.shot("02-login-wrong", 2, 12)
     code, _text = vm.run("pgrep -u %s -x wayfire" % ACCOUNT)
     r.check("a wrong PIN does not sign in", code != 0)
+    end = time.time() + 150
+    while vm.look()[2] > 1 and time.time() < end:
+        time.sleep(3)
+    r.check("the sign-in screen goes dark by itself", vm.look()[2] == 1)
+    vm.touch(180, 407, 2 * SLOW)                # where the 5 is
+    _w, _h, colours = vm.shot("02-login-again", 2, 12)
+    r.check("and comes back with a touch", colours > 40, "%d colours" % colours)
+    vm.touch(180, 60)                           # it may be dark: nothing there to press
     vm.pin(PIN, (84, 180, 276), (319, 407, 495, 583))
     began = time.time()
     looks, seen = [], False                     # what is on the screen from the PIN to Home
@@ -682,6 +691,7 @@ def questions(vm, r):
     vm.shot("07-lock")
     vm.drag(180, 560, 180, 200)
     vm.shot("07-lock-pin", 2, 12)
+    vm.touch(180, 60)                           # it may be dark: nothing there to press
     vm.pin(PIN, (84, 180, 276), (319, 407, 495, 583))
     gone = vm.wait("! pgrep -u %s -f kite-lock" % ACCOUNT, "the phone unlocked", 40)
     r.check("the lock screen comes and opens with the PIN", ok and gone, "" if ok else "it did not come")
