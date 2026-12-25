@@ -23,6 +23,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "../../kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitemobile"))
 import keymodel as K  # noqa: E402  (where the phone's keyboard has its keys)
+import encryption  # noqa: E402
 
 WIDTH, HEIGHT, SCALE = 1080, 2220, 3
 KVM = os.access("/dev/kvm", os.R_OK | os.W_OK)
@@ -416,6 +417,7 @@ def first_start(folder, out, r):
         # by its own helper, so that the second start has something to show
         vm.run("printf '%s\n' | /usr/lib/kite/setup/kite-setup-apply user %s 'Sam' && /usr/lib/kite/setup/kite-setup-apply finish %s"
                % (PIN, ACCOUNT, ACCOUNT), 120)
+    encryption.after_setup(vm, r, ACCOUNT)
     code, text = vm.run("grep -rls -e %s /var/lib/kite /home /etc /var/log 2>/dev/null; %s | grep -c -e %s" % (PIN, JOURNAL, PIN))
     r.check("the PIN is written down nowhere", text == "0", text)
     vm.wait("[ ! -e /var/lib/kite/boot/attempts ]", "kite-boot-ok", 60)
@@ -521,6 +523,7 @@ def second_start(folder, out, r):
     time.sleep(5 * SLOW)
     _w, _h, colours = vm.shot("02-login")
     r.check("the login page shows", colours > 40, "%d colours" % colours)
+    encryption.before_the_pin(vm, r, ACCOUNT)
     vm.pin("111111", (84, 180, 276), (319, 407, 495, 583))
     time.sleep(6 * SLOW)
     vm.shot("02-login-wrong", 2, 12)
@@ -542,6 +545,7 @@ def second_start(folder, out, r):
     ok = vm.wait("pgrep -u %s -x wayfire && pgrep -u %s -f %s$" % (ACCOUNT, ACCOUNT, SHELL), "the phone's shell", 180)
     r.check("the PIN signs in and starts the phone's shell", ok)
     settled(vm)
+    encryption.after_the_pin(vm, r, ACCOUNT)
     _code, text = vm.run("journalctl -b --no-pager -o short-monotonic -t kite-login -t kite-greeter | tail -n 40; tail -n 40 /home/%s/.cache/kite/shell.log" % ACCOUNT)
     r.note("From the PIN to Home: %d s" % (time.time() - began), text)
     _w, _h, colours = vm.shot("03-home")
@@ -808,6 +812,8 @@ def main():
             r.check(part.__name__, False, "%s: %s" % (type(e).__name__, e))
         if VM.running.process.poll() is None:
             VM.running.kill()
+        if part is second_start:
+            encryption.switched_off(folder, r)
         if part is damaged:
             r.check("the Android partitions are the same, byte for byte, after all starts", android_unchanged(folder))
     print("%d check(s) failed" % r.failed)

@@ -50,8 +50,9 @@ for p in "$T"/packages/*/ "$T/devices/$DEVICE/package/"; do
 	rm -rf "$W/tree"
 done
 
-# The modem's daemon (modem/build-deb.sh needs Rust; it is built elsewhere)
-for deb in "$T"/modem/out/*.deb; do
+# The modem's daemon (modem/build-deb.sh needs Rust; it is built elsewhere) and the
+# encryption of the owner's home (crypt/build-deb.sh)
+for deb in "$T"/modem/out/*.deb "$T"/crypt/out/*.deb; do
 	[ ! -e "$deb" ] || { cp "$deb" "$OUT/"; echo "$OUT/${deb##*/}"; }
 done
 

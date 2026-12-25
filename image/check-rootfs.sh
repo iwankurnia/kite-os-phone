@@ -51,7 +51,7 @@ traces=$(grep -rIlE -e '/__w/|/home/runner|/github/' "$R/etc" "$R/var/lib" "$R/r
 [ -z "$traces" ] || fault "traces of the computer that built it: $traces"
 
 for p in kite-shell kite-system kite-storage kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style kite-mobile kite-firewall \
-	kite-device-phone "kite-device-$DEVICE" brave-browser; do
+	kite-device-phone "kite-device-$DEVICE" kite-crypt brave-browser; do
 	has "$p" || fault "$p is not installed"
 done
 for p in kite-git-credentials kite-phone kite-wifi-channels kite-howdy kite-chromebook seatd grub-common; do

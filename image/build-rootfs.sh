@@ -170,6 +170,8 @@ echo "==> file system"
 size=$((used * 108 / 100 + 384))
 rm -f "$OUT/rootfs.img"
 truncate -s "${size}M" "$OUT/rootfs.img"
-mke2fs -q -t ext4 -L KiteOS -m 1 -E lazy_itable_init=1 -d "$ROOT" "$OUT/rootfs.img"
+# encrypt: the owner's home (docs/ENCRYPTION.md); the first start does it
+mke2fs -q -t ext4 -O encrypt -L KiteOS -m 1 -E lazy_itable_init=1 -d "$ROOT" "$OUT/rootfs.img"
 e2fsck -f -n "$OUT/rootfs.img" >/dev/null
+dumpe2fs -h "$OUT/rootfs.img" 2>/dev/null | grep -q "^Filesystem features:.* encrypt" || { echo "build-rootfs: the file system cannot encrypt" >&2; exit 1; }
 echo "rootfs.img: $size MiB" | tee -a "$OUT/report.txt"
