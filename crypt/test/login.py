@@ -83,7 +83,8 @@ def at_once():
 def restart():
     """The keys go and the waiting home comes, as over a restart"""
     tool("lock")
-    subprocess.run(["umount", "-l", "/run/kite-crypt/came/1000"], capture_output=True)
+    for uid in ("1000", "1002"):
+        subprocess.run(["umount", "-l", "/run/kite-crypt/came/" + uid], capture_output=True)
     subprocess.run(["sh", "-c", "rm -rf /run/kite-crypt/private /run/kite-crypt/came"], check=True)
     return tool("boot").returncode
 
