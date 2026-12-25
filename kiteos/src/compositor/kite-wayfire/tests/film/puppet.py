@@ -159,7 +159,12 @@ class Client:
         """To the clipboard (only who has the keyboard may)."""
         source = self.data.create_data_source()
         source.offer("text/plain")
-        source.dispatcher["send"] = lambda src, mime, fd: (self.asked.append(mime), os.write(fd, text.encode()), os.close(fd))
+
+        def send(_source, mime, fd):
+            self.asked.append(mime)
+            os.write(fd, text.encode())
+            os.close(fd)
+        source.dispatcher["send"] = send
         source.dispatcher["cancelled"] = lambda src: src.destroy()
         self.device.set_selection(source, self.serial)
         return source
