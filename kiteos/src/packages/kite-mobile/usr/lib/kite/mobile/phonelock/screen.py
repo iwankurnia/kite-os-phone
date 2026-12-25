@@ -850,13 +850,17 @@ class Screen(Gtk.Overlay):
         self.add_overlay(self.calls)
         self._call_shown(bool(self.calls.is_shown))
 
+    typing = False
+
     def _call_shown(self, yes):
         """Over everything while there is one; then the lock is as it was."""
         if self.calls is None:                  # told while it is being made
             return
+        if yes and not self.calls.get_visible():
+            self.typing = self.keyboard_on
         self.calls.set_visible(yes)
-        if self.keyboard is not None:
-            self.show_keyboard(not yes and self.stage == "card" and not self.card.length)
+        if self.keyboard is not None:           # it comes back if it was there when the call came
+            self.show_keyboard(not yes and self.typing)
 
     # -- emergency call, power
     def _cover(self, widget):
