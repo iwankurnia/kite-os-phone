@@ -29,3 +29,15 @@ def test_the_strips_cover_the_page_and_nothing_else(content):
 def test_a_page_shorter_than_its_window():
     assert strips.spans(0, 740, 100) == [(0, 0, 0, HIGH), (1, HIGH, 0, 100 - HIGH)]
     assert strips.spans(5000, 740, 100) == []
+
+
+@pytest.mark.parametrize("value", (0.0, 1 / 3, 255.0, 255 + 2 / 3, 600 + 1 / 3, -5 - 1 / 3))
+def test_between_two_px_the_right_part_of_the_page(value):
+    """A screen of three pixels to a px: a slow finger moves a page by one of them, not by three."""
+    end = None
+    for index, at, top, high in strips.spans(value, 740, 5000):
+        assert at == int(at) and high == int(high)              # surfaces stand on whole px
+        assert index * HIGH + top == pytest.approx(at + value)
+        assert top + high <= HIGH + strips.MORE                 # the picture is this much longer than its part
+        assert end is None or at == end                         # no seam
+        end = at + high

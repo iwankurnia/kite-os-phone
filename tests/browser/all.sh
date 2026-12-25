@@ -30,6 +30,7 @@ for part in "$@"; do
                 setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite GDK_BACKEND=x11 python3 -B tests/browser/prepare.py /home/kite
                 only=${part#passwords}; python3 -u tests/browser/passwords_test.py "$out" ${only:+"${only#=}"} || bad=1 ;;
         pin) bash tests/browser/pin_test.sh || bad=1 ;;
+        ways) mkdir -p "$out/ways"; chmod 777 "$out/ways"; bash tests/browser/screens.sh "$out/ways" ways || bad=1 ;;     # every movement on film
         fields) for p in kite-shell kite-mobile kite-browser; do cp -a --no-preserve=ownership "kiteos/src/packages/$p/usr/." /usr/; done
                 # the lists made beforehand: the spinner that turns meanwhile fills this compositor's memory (a picture a frame)
                 install -d -o kite -g kite /home/kite

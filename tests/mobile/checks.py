@@ -63,7 +63,7 @@ def look(tree, picture, scale, size, variant, allow, lines=None, front=None):
         findings.append("the picture is empty")
     phones = [w for w in tree["windows"] if w["type"] == "toplevel"]
     if front:                   # the shell has many surfaces at once: this one is judged
-        phones = [w for w in phones if w["title"] == front]
+        phones = [w for w in phones if w.get("of") == front] or [w for w in phones if w["title"] == front]
     if not phones:
         return ["no window"], notes
     top = next((w for w in phones if w["active"]), phones[-1])

@@ -12,7 +12,10 @@
 #   tools/local run OUT --touch|--typing|--perf|--does|--soak|--chip|--lock|--apps|--together|--film|--slow|--power [...]
 #                                     (--together: the shell with the gestures plug-in, the real lock, sign-in and first start;
 #                                     --film: every frame of the real lock screen coming and going;
+#                                     --fluid [GROUP...] [dark 1.3 1.6 saver reduced]: every movement on film, what each frame cost,
+#                                     and a sheet of them to look at (tests/mobile/fluid);
 #                                     --slow: a tap, a swipe and the search, twenty times each, on a phone that is slow for a moment)
+#                                     SLOWER=80 before it: all programs together get 80 % of one processor, nearer to a phone
 #   tools/local pin                   PINs with a real account and real PAM
 #   tools/local browser OUT [PART...] the browser: engine, screens, fields, or all (a quarter of an hour; the first time it makes its image)
 #   tools/local kiteos [SUITE...]     KiteOS's own tests (kiteos/src/tests/test-SUITE.sh), all without a name
@@ -102,6 +105,7 @@ case $what in
 			compgen -G "$p/*.deb" > /dev/null || continue
 			more+=(-v "$p:/plugins:ro"); echo "tools/local: plug-ins from $p" >&2; break
 		done
+		[ -z "${SLOWER:-}" ] || more+=(--cpu-period=10000 --cpu-quota=$((SLOWER * 100)))
 		# The person in the container is the owner's own account outside: it may use the graphics chip as the
 		# desktop does, and nothing on the laptop has to be opened for it
 		box --userns=keep-id:uid=1001,gid=1001 --user 0 --shm-size=1g --device /dev/dri/renderD128 \

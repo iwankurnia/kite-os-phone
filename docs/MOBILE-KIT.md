@@ -167,7 +167,13 @@ What made it dear so far, each found with that profile:
   frame for a list of 200 rows, from one call in a `draw`.
 - **GTK's own scroll bars** lay the window out again for each step, and keep a timer of half a second while they are seen, for ever when the window is
   hidden meanwhile. The kit draws its own (`scroll.Bar`) in every scroller.
+- **A widget that is new, a label's new words, a `font-size` that changes little by little** lay out and paint the whole window again, once for each frame in
+  which one comes. A title gets smaller by being drawn smaller (`widgets.Title`); a list that makes rows while it scrolls has them made beforehand
+  (`kitemedia/longlist.py`, `_prepare`).
 - The tests: a walk through all widgets at each layout was 12 of the 16 to 18 ms that stood here before.
+
+**What a page shows with its first frame** is what somebody sees sliding in. A folder that can be read in 40 ms is read before its page comes (`kitemedia/files`);
+what is not known yet is left out, not shown as "off", and comes with `motion.page("replace")`, softly.
 
 - Do not draw a large area for each frame; `Glass` and `Mica` are pictures that are kept, one for each size and place.
 - Heavy imports (`gi.repository` modules beside GTK, `json` of large files) belong into `on_shown`.

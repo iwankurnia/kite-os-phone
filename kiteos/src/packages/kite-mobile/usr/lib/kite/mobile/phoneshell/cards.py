@@ -10,7 +10,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell  # noqa: E402
 
 import kitemobile as km  # noqa: E402
-from kitemobile import metrics  # noqa: E402
+from kitemobile import metrics, motion  # noqa: E402
 from kitemobile.touch import claim  # noqa: E402
 
 from . import device, log, look, notes  # noqa: E402
@@ -41,7 +41,9 @@ class HeadsUp(Surface):
         drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         drag.connect("drag-begin", lambda *_a: self._hold(True))
         drag.connect("drag-update", self._dragged)
+        drag.connect("cancel", self._taken)
         drag.connect("drag-end", self._let_go)
+        self.follows = self.taken = False
 
     def show_note(self, record):
         self.record = record
@@ -51,7 +53,10 @@ class HeadsUp(Surface):
         holder.set_visible_window(False)
         body = NoteBody(self.shell, record, lambda _leave: self.put_away(), self._typing, lines=2)
         holder.add(body)
-        holder.connect("button-release-event", self._tapped)
+        # A tap by a gesture of its own. As a "button-release-event" it came after a swipe too, the box heard nothing of the
+        # finger's way, and a notification that was swiped away opened its app instead (audit of 26 December 2026).
+        tap = holder.kite_tap = Gtk.GestureMultiPress.new(holder)
+        tap.connect("released", lambda *_a: self._tapped())
         holder.get_accessible().set_name(", ".join(t for t in (record.get("app_name"), record.get("summary"),
                                                                record.get("body")) if t))
         self.glass.pack_start(holder, True, True, 0)
@@ -91,12 +96,27 @@ class HeadsUp(Surface):
     def _hold(self, on):
         if on:
             self._stop()
+            self.follows = self.taken = False
 
     def _dragged(self, gesture, dx, dy):
-        if max(abs(dx), abs(dy)) > metrics.SLOP:
+        if max(abs(dx), abs(dy)) > metrics.SLOP and not self.follows:
             claim(gesture)
+            self.follows = True
+            self.motion.follow_finger()         # the compositor moves the card with it, and says what became of it
+
+    def _taken(self, *_a):
+        """The compositor has the finger now: dismissed() follows, or the card is where it was."""
+        self.taken = self.follows and self.motion.available
+        if self.taken and not self.held:
+            self._count()
+
+    def dismissed(self, reason):
+        if reason == "aside" and self.record is not None:
+            self.shell.notes.dismiss([self.record["id"]])
 
     def _let_go(self, _gesture, dx, dy):
+        if self.taken:
+            return
         from kiteshell.notify import swipe_outcome
         outcome = swipe_outcome(dx, dy, True, self.get_allocated_width())
         if outcome == "dismiss":
@@ -107,7 +127,7 @@ class HeadsUp(Surface):
         elif not self.held:
             self._count()
 
-    def _tapped(self, _w, _event):
+    def _tapped(self):
         record = self.record
         self.put_away()
         self.shell.notes.invoke(record["id"])
@@ -590,17 +610,17 @@ class PhoneDialog(Surface):
     network's password, "not responding" and the others are at the thumb."""
     parks = False
     shell_now = None
+    size = None
 
     def __init__(self, app, name="kite-dialog"):
-        super().__init__(self.shell_now, "kite-dialog", "card", layer=Layer.OVERLAY, keys=True, frame=False)
+        # A surface no larger than the card: the compositor dims what is behind, brings it up from the foot, stands it on
+        # the keyboard and moves it with that. (As large as the screen it was laid out anew for the keyboard, and jumped.)
+        self.stands = motion.client() is not None
+        super().__init__(self.shell_now, "kite-dialog", "sheet" if self.stands else "card", layer=Layer.OVERLAY, keys=True,
+                         frame=False, edges="blr" if self.stands else "tblr")
         del app
         self.on_cancel = None
         self.window = self                      # what sysdialog's users look at
-        catcher = Gtk.EventBox()
-        catcher.set_visible_window(False)
-        catcher.connect("button-release-event", self._on_press)
-        over = Gtk.Overlay()
-        over.add(catcher)
         self.holder = look.Glass("panel", 24)
         self.holder.set_valign(Gtk.Align.END)
         for side in ("start", "end"):           # margins, not a width: a laptop's card may ask for more
@@ -611,14 +631,34 @@ class PhoneDialog(Surface):
         for style in ("kite-dialog-card", "ms-dialog", name):
             self.card.get_style_context().add_class(style)
         self.holder.pack_start(self.card, True, True, 0)
-        over.add_overlay(self.holder)
-        self.add(over)
+        if self.stands:
+            self.add(self.holder)
+            self.connect_after("check-resize", lambda *_a: self._fit())
+        else:
+            catcher = Gtk.EventBox()
+            catcher.set_visible_window(False)
+            catcher.connect("button-release-event", self._on_press)
+            over = Gtk.Overlay()
+            over.add(catcher)
+            over.add_overlay(self.holder)
+            self.add(over)
         if not self.motion.available:
             GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
 
+    def _fit(self):
+        """As high as what is in it, also when that changes (kitemobile/sheet.py does the same)."""
+        width = look.output()[1]
+        size = (width, self.holder.get_preferred_height_for_width(width)[1])
+        if size != self.size:
+            self.size = size
+            self.place = (0, look.output()[2] - size[1])
+            self.set_size_request(*size)
+            self.resize(*size)
+
     def ground(self, cr):
-        cr.set_source_rgba(.03, .04, .08, .45)
-        cr.paint()
+        if not self.stands:
+            cr.set_source_rgba(.03, .04, .08, .45)
+            cr.paint()
 
     def set_content(self, widget):
         from kiteshell import sysdialog
@@ -637,6 +677,9 @@ class PhoneDialog(Surface):
         return True
 
     def present(self, focus=None):
+        self.holder.show_all()
+        if self.stands:
+            self._fit()
         self.show_all()
         self.bring()
         if self.card.get_style_context().has_class("kite-polkit-dialog") and isinstance(focus, Gtk.Entry):
@@ -672,6 +715,12 @@ class PhoneDialog(Surface):
     def back(self):
         self.cancel()
         return True
+
+    def _dismissed(self, reason):
+        if reason == "outside":                 # beside the card: a password question does not go for that
+            self._on_press(self, None)
+            return
+        super()._dismissed(reason)
 
     def dismissed(self, reason):
         if reason != "client" and not self.closed:

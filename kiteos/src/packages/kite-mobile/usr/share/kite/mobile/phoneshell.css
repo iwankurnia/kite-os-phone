@@ -8,6 +8,9 @@
  *   high    48, 56, 64, 72
  * KiteOS's own colour names only, so light, dark and the wallpaper's accent follow. */
 .ms-surface, .ms-surface.background { background: none; }
+/* The drop under the cursor of a field that was touched: in a search or a PIN nobody moves the cursor by it, and it would
+   lie over the keyboard's edge. */
+cursor-handle, .cursor-handle { -gtk-icon-source: none; background: none; color: transparent; }
 .ms-surface { font-family: Inter, sans-serif; font-size: 12pt; color: @theme_fg_color; }
 .ms-surface .km-page, .ms-surface .km-head { background: none; }
 .ms-glass { background: none; border: none; }
