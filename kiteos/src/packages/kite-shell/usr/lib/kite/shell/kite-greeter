@@ -691,7 +691,9 @@ def run(windowed):
             say("signed in, the page goes")
             if self.cover_for == self.person and os.access(SPLASH, os.X_OK):    # goes into the background by itself
                 try:
-                    subprocess.run([SPLASH, cover.pattern("welcome")], timeout=2, stdin=subprocess.DEVNULL)
+                    # a phone's session needs longer until its compositor has the screen
+                    longer = ["--limit", "60"] if phone is not None else []
+                    subprocess.run([SPLASH, cover.pattern("welcome")] + longer, timeout=2, stdin=subprocess.DEVNULL)
                 except (OSError, subprocess.SubprocessError) as e:
                     print("kite-greeter: kite-splash: %s" % e, file=sys.stderr)
             Gtk.main_quit()

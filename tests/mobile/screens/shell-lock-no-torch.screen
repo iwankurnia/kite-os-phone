@@ -1,0 +1,3 @@
+run = /repo/tests/mobile/shell/demo.py lock-no-torch
+window = kite-lock
+settle = 700

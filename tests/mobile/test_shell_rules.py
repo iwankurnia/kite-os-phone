@@ -478,3 +478,12 @@ def test_battery_saver_comes_by_itself_and_can_be_undone():
     warns, app = phone(None)                                    # no kite-power: no promise
     warns.say("ask", 20)
     assert warns.cards == [("20 % left", "Plug in the charger soon.", [])]
+
+
+def test_a_laptops_question_in_a_phones_words():
+    from phoneshell.words import in_phone_words as said
+    assert said("Enter your password to allow this.", True) == "Enter your PIN to allow this."
+    assert said("Enter your password to allow this.") == "Enter your password to allow this."
+    assert said("That password isn't right", True) == "That PIN isn't right" and said("Password", True) == "PIN"
+    assert said("make changes to this computer") == "make changes to this phone"
+    assert said("restart the computer although an app asked to wait") == "restart the phone although an app asked to wait"

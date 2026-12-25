@@ -214,6 +214,8 @@ if json.found()
         shared_module('kite-film', 'tests/film/kite-film.cpp',
             dependencies: preview_deps,
             include_directories: include_directories('src'))
+        shared_module('kite-reel', 'tests/film/kite-reel.cpp',
+            dependencies: preview_deps)
     endif
 else
     warning('nlohmann_json not found: kite-mobile-motion is not built')

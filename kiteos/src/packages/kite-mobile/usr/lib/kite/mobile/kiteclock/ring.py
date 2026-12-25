@@ -5,7 +5,8 @@ kite-powerd, which reads the same timers).
 This process makes the sound and does what is answered; the screen over the lock is
 whoever shows calls (org.kiteos.Calls1.AlarmBegin). It rings whatever else is
 broken: without the phone's service it says so with a notification, without the sound
-server through ALSA, and it always vibrates.
+server through ALSA, and it always vibrates. Before the first sign-in the sign-in
+screen stops it through a small door (kiteclock/door.py).
 
     a call goes on or comes      no sound, only vibration, until the call is over
     nobody answers for 5 min     snoozed by itself, three times; then "Missed alarm"
@@ -19,6 +20,8 @@ import time
 from gi.repository import Gio, GLib
 
 from kitecalls import conf, sound, texts
+
+from . import door
 
 NAME, PATH = "org.kiteos.Calls1", "/org/kiteos/Calls1"
 AGAIN = 3                       # times it snoozes by itself
@@ -49,6 +52,7 @@ class Ring:
         bus.signal_subscribe("org.freedesktop.Notifications", "org.freedesktop.Notifications", None, "/org/freedesktop/Notifications", None,
                              Gio.DBusSignalFlags.NONE, self.pressed)
         self.start_sound()
+        self.door = door.Door(kind, bool(plan["snooze"]), lambda word: self.finish("dismiss" if word == "stop" else word))
         # each time it is there: it may start anew while this rings
         Gio.bus_watch_name_on_connection(bus, NAME, Gio.BusNameWatcherFlags.AUTO_START, self.show, self.lost)
         GLib.timeout_add(SERVICE_WAIT, self.no_service)
@@ -191,6 +195,7 @@ class Ring:
                 self.loop.quit()
             return
         self.over = True
+        self.door.close()
         self.stop_sound()
         if self.buzz is not None:
             self.buzz.stop()
