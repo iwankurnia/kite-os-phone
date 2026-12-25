@@ -64,7 +64,7 @@ class Client:
         self.wm.dispatcher["ping"] = lambda wm, serial: wm.pong(serial)
         # (what a program in a sandbox is not shown is None)
         self.shell = self._bind(self.layer.ZwlrLayerShellV1, 3) if self.layer.ZwlrLayerShellV1.name in self.names else None
-        self.manager = self._bind(self.motion.KiteMotionManagerV1, 1)
+        self.manager = self._bind(self.motion.KiteMotionManagerV1, 2)
         self.subs = self._bind(self.wl.WlSubcompositor, 1)
         self.inhibitors = self._bind(self.idle.ZwpIdleInhibitManagerV1, 1)
         self.data = self._bind(self.wl.WlDataDeviceManager, 3)

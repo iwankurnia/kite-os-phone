@@ -241,6 +241,8 @@ class Kinetic:
                 self.carried = what.velocity(self._now() - started)
         fast = moving and (abs(self.carried) > 40 or abs(self.over) > 1)
         self.stop()
+        if self.strips is not None and (self.pull or _room(self.sw.get_vadjustment()) >= 1):
+            GLib.idle_add(self.strips.warm)     # after the pressed look of what lies under the finger
         if fast:                                # this touch only stops the page
             self.axis = VERTICAL if self._policy(VERTICAL) else HORIZONTAL
             self._grab(0.0)
@@ -317,11 +319,12 @@ class Kinetic:
 
     def _shift(self, over):
         """Move the page's picture OVER px past its end (negative: down)."""
-        if round(over) == round(self.over):
+        fine = self.sw.get_scale_factor() if self.strips is not None and self.strips.gliding else 1
+        if round(over * fine) == round(self.over * fine):
             self.over = over
             return
         self.over = over
-        if self.strips is not None and self.strips.gliding:
+        if fine > 1 or (self.strips is not None and self.strips.gliding):
             self.strips.moved()
             if self.on_pull_move:
                 self.on_pull_move(max(0.0, -over), -over >= self.PULL_AT * 0.45)
@@ -370,7 +373,7 @@ class Kinetic:
         if velocity * self.carried > 0:         # another flick the same way
             velocity += self.carried
         self.start = self._adj().get_value()
-        self._go("fling", curves.Fling(velocity))
+        self._go("fling", curves.Fling(velocity).to_whole(self.start))
 
     def _cancelled(self, _gesture, _sequence):
         self.held = False
@@ -381,6 +384,13 @@ class Kinetic:
             else:
                 self.stop()
         self._stopped()
+
+    def go_to(self, value):
+        """The page glides to VALUE by itself (a field that has to be seen), in step with the keyboard."""
+        self.axis = VERTICAL
+        if self.strips is not None:
+            self.strips.glide()
+        self._go("way", curves.Spring(self._adj().get_value(), 0.0, end=float(round(value))))
 
     # -- frames
     def _now(self):
@@ -413,6 +423,12 @@ class Kinetic:
             return False
         kind, what, started = self.motion
         t = max(0.0, clock.get_frame_time() / 1e6 - started)
+        if kind == "way":
+            there = metrics.reduced_motion() or what.settled(t)
+            self._adj().set_value(what.end if there else what.position(t))
+            if there:
+                self.motion, self.tick = None, 0
+            return not there
         if metrics.reduced_motion() and kind == "spring":
             self.stop(settle=True)
             return False

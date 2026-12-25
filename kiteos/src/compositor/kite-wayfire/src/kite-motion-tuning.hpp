@@ -26,8 +26,12 @@ constexpr spring_spec_t FADE{1.0, 0.26};    // what fades beside a moving card (
 // would do: at 60 a second, 1 pixel. To the eye a card is there (98 %) after
 // 0.2 to 0.3 s; the last pixels take until 0.42 (across) or 0.47 s (all of the
 // height). Nobody waits for those: touches go to where things will be.
+// That pixel is three of the screen's, and going it at once was seen: a card at
+// the top of its swing stood still, and then all its words jumped. So the last
+// one is gone at LAST_SPEED, one of the screen's pixels a frame, three frames.
 constexpr double REST_DISTANCE = 1.0;
 constexpr double REST_SPEED    = 60.0;
+constexpr double LAST_SPEED    = 20.0;
 
 // --------------------------------------------------------- the short fades --
 constexpr int PAGE_IN_MS     = 240;
@@ -67,6 +71,7 @@ constexpr double TASKS_FLICK   = 700;   // let go this fast upwards: Home after 
 constexpr double BACK_COMMIT   = 24;
 constexpr double BACK_REVERSE  = 60;    // moving out again at the lift: no Back
 constexpr double DISMISS_RANGE = 0.60;  // of a sheet's own height
+constexpr double CARD_AWAY     = 40;    // a notification thrown up so far goes
 
 // ------------------------------------------------------------ under a finger --
 constexpr double CARD_SHRINK = 1.15;  // scale lost for a finger that has gone the whole height

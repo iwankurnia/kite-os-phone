@@ -13,6 +13,11 @@
 // new (live) picture turns into place, growing and fading in (kite-turn.hpp).
 // A prepare with no turn following within 1.5 s is forgotten.
 //
+// The turn begins when what is on the screen has drawn itself for the new
+// shape, 0.6 s later at most; until then the old picture stands (2026-12-26). It
+// began at once, and on a computer that needs a fifth of a second for that one
+// saw half a screen of nothing turn into place.
+//
 // Options (kite-shell-config, live): duration (ms), direction (1 or -1: which
 // way the pictures turn) and invert_y (the copied pictures drawn upside down
 // by the GL convention of the framebuffer, if a computer needs it).
@@ -32,8 +37,11 @@
 #include <wayfire/plugins/common/shared-core-data.hpp>
 #include <wayfire/plugins/ipc/ipc-method-repository.hpp>
 #include <wayfire/render-manager.hpp>
+#include <wayfire/scene.hpp>
 #include <wayfire/signal-definitions.hpp>
+#include <wayfire/toplevel-view.hpp>
 #include <wayfire/util.hpp>
+#include <wayfire/view.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -42,6 +50,7 @@
 namespace kite
 {
 static constexpr int FORGET_MS = 1500;   // a prepare with no turn after it
+static constexpr int WAIT_MS   = 600;    // for windows to draw themselves in their new size
 
 // The options are read when used, with a default when Wayfire does not know
 // them: an option_wrapper_t throws for an unknown option, and Wayfire knows a
@@ -61,6 +70,8 @@ class turn_output_t : public wf::per_output_plugin_instance_t
     bool capture = false;         // copy the next frame
     bool have_copy = false;
     bool animating = false;
+    bool waiting   = false;       // for the windows
+    int old_width  = 0;           // of the screen, logical
     bool redraw_always = false;
     int from = 0;                 // the transform the copy was taken in
     double turn_deg = 0;
@@ -95,6 +106,7 @@ class turn_output_t : public wf::per_output_plugin_instance_t
 
         capture = true;
         from    = output->handle->transform;
+        old_width = output->get_relative_geometry().width;
         hook();
         output->render->damage_whole();
         output->render->schedule_redraw();
@@ -134,7 +146,7 @@ class turn_output_t : public wf::per_output_plugin_instance_t
         forget.disconnect();
         turn_deg  = deg;
         started   = wf::get_current_time();
-        animating = true;
+        animating = waiting = true;
         hook();
         if (!redraw_always)
         {
@@ -144,6 +156,33 @@ class turn_output_t : public wf::per_output_plugin_instance_t
 
         output->render->damage_whole();
     };
+
+    /** Whether everything in sight that was as wide as the screen has another width by now. */
+    bool drawn() const
+    {
+        if (output->get_relative_geometry().width == old_width)
+        {
+            return true; // turned upside down
+        }
+
+        for (auto& v : wf::get_core().get_all_views())
+        {
+            auto s = v->is_mapped() && (v->get_output() == output) ? v->get_wlr_surface() : nullptr;
+            auto t = wf::toplevel_cast(v);
+            bool seen = s && !(t && t->minimized);
+            for (wf::scene::node_t *n = seen ? v->get_root_node().get() : nullptr; n; n = n->parent())
+            {
+                seen = seen && n->is_enabled();
+            }
+
+            if (seen && (s->current.width == old_width))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     void hook()
     {
@@ -193,7 +232,7 @@ class turn_output_t : public wf::per_output_plugin_instance_t
 
     void finish()
     {
-        animating = false;
+        animating = waiting = false;
         stop_redraw();
         drop_copy();
         idle_unhook.run_once([this] () { unhook(); }); // hooks cannot be removed from inside themselves
@@ -214,8 +253,18 @@ class turn_output_t : public wf::per_output_plugin_instance_t
             have_copy = true;
         }
 
+        if (waiting)
+        {
+            const int64_t now = wf::get_current_time();
+            if (drawn() || (now - started > WAIT_MS))
+            {
+                waiting = false;
+                started = now;
+            }
+        }
+
         const double length = std::max(1, option<int>("kite-rotate/duration", 350));
-        const double t = (wf::get_current_time() - started) / length;
+        const double t = waiting ? 0 : (wf::get_current_time() - started) / length;
         if (!animating || (t >= 1.0) || !have_copy)
         {
             OpenGL::render_begin(source);

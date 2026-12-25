@@ -17,6 +17,7 @@ What is counted for a film:
 """
 import json
 import os
+import shutil
 import sys
 import threading
 import time
@@ -87,11 +88,12 @@ class Studio:
         self.finger = Finger(session)
         self.films = {}
 
-    def film(self, name, work, after=1.0, before=.12, limit=None):
-        """Every frame while WORK() runs and AFTER seconds more. LIMIT: {what: most} for this film."""
+    def film(self, name, work, after=1.0, before=.12, limit=None, last=False):
+        """Every frame while WORK() runs and AFTER seconds more. LIMIT: {what: most} for this film. LAST: also what is
+        done with the whole picture at the end (the screen turning)."""
         s = self.s
         file = os.path.join(s.dir, "reel.rgba")
-        s.call("reel/start", file=file, scale=3)
+        s.call("reel/start", file=file, scale=3, last=last)
         time.sleep(before)
         used = ticks()
         self.finger.log.clear()
@@ -191,6 +193,7 @@ class Studio:
         some = [i for i, v in enumerate(steps) if v > 0 or i == 0 or (i + 1 < len(steps) and steps[i + 1] > 0)]
         folder = os.path.join(self.out, name)
         if self.keep:
+            shutil.rmtree(folder, ignore_errors=True)
             os.makedirs(folder, exist_ok=True)
             for i in some:
                 frames[i].save(os.path.join(folder, "%03d.jpg" % i), quality=88)

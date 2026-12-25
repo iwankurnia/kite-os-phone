@@ -240,9 +240,11 @@ class live_t
             whole = true;
         }
 
-        if (!instances.empty() && (list != watched))
+        if (!instances.empty() && ((list != watched) || (shape_of(list) != shape)))
         {
-            whole = true; // another surface in it (Home's wallpaper was changed)
+            // Another surface in it: Home's wallpaper was changed, or a page has begun to glide and its strips lie
+            // under it now (kitemobile/strips.py). Nobody tells of a new one, and it would not be painted.
+            whole = true;
             watch();
         }
 
@@ -363,6 +365,18 @@ class live_t
     wf::region_t dirty;
     bool whole = true, busy = false, have = false, solid = false, awake = false, gone = false;
     double density = 1;
+    size_t shape   = 0; // which surfaces the instances are of
+
+    static size_t shape_of(const std::vector<wf::scene::node_ptr>& list)
+    {
+        size_t h = list.size();
+        for (auto& n : list)
+        {
+            h = (h ^ (reinterpret_cast<uintptr_t>(n.get()) >> 4)) * 1099511628211u + shape_of(n->get_children());
+        }
+
+        return h;
+    }
 
     /** How fine a copy of AREA is: as the screen, but less for something much
      *  larger than it. A window that cannot be as narrow as the phone is drawn
@@ -434,6 +448,7 @@ class live_t
             }
         };
         watched = nodes();
+        shape   = shape_of(watched);
         for (auto& n : watched)
         {
             n->gen_render_instances(instances, damaged, output);

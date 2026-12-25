@@ -19,7 +19,7 @@ gi.require_version("GtkLayerShell", "0.1")
 from gi.repository import Gdk, GLib, Gtk, GtkLayerShell  # noqa: E402
 
 import kiteui  # noqa: E402, F401  (before the kit's own files)
-from kitemobile import metrics, motion  # noqa: E402
+from kitemobile import keymodel, metrics, motion, sheet, strips  # noqa: E402
 from kitemobile import window as kitwindow  # noqa: E402
 
 from . import log, look  # noqa: E402
@@ -32,17 +32,29 @@ class ShellFrame(kitwindow.Frame):
     """The kit's pages, sheets and snackbars in a surface of the shell."""
     inline_sheets = True            # a layer surface cannot be the parent of a window
 
+    def sheet_host(self, content):
+        return SheetSurface(content)
+
     def leave(self):
         self.window.put_away()
 
     # A panel keeps its height when the keyboard comes; the compositor says
     # instead how much of its foot is covered.
+    @staticmethod
+    def covered_by_keyboard(foot):
+        return foot > 100
+
     def _set_insets(self, *insets):
         self.keyboard_up = insets[2] > 100
         super()._set_insets(*insets)
         focus = self.window.get_focus()
         if self.keyboard_up and focus is not None:
-            GLib.idle_add(lambda: kitwindow.reveal(focus) and False)
+            GLib.idle_add(lambda: kitwindow.reveal(focus, smooth=True) and False)
+
+    def beyond(self):
+        """What scrolls here goes on under the bars and the keyboard, and runs out softly beside them."""
+        top, _right, bottom, _left = self.get_insets()
+        return top + look.Veil.SOFT, bottom + look.Veil.SOFT
 
     def _sized(self, widget, allocation):
         super()._sized(widget, allocation)
@@ -51,6 +63,53 @@ class ShellFrame(kitwindow.Frame):
 
     def _deeper(self):
         return super()._deeper() or self.window.deeper()
+
+
+class SheetSurface(sheet.OwnWindow):
+    """A sheet of the shell's (a folder, an app's menu, a tile's choice): a surface at the foot of the screen that the
+    compositor brings up, moves under the finger and dims the screen for, as it does for the sheet of an app. Inside
+    the surface below it each frame was a whole screen painted and sent, and three of them were all one saw."""
+    insets = (0, 0, metrics.GESTURE_BAR, 0)
+
+    def make(self):
+        w = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+        GtkLayerShell.init_for_window(w)
+        GtkLayerShell.set_namespace(w, "kite-sheet")
+        GtkLayerShell.set_layer(w, Layer.OVERLAY)
+        for edge in (Edge.LEFT, Edge.RIGHT, Edge.BOTTOM):
+            GtkLayerShell.set_anchor(w, edge, True)
+        GtkLayerShell.set_exclusive_zone(w, -1)
+        GtkLayerShell.set_keyboard_mode(w, KEYS)
+        w.get_style_context().add_class("ms-surface")
+        return w
+
+    def belong(self):
+        """Nobody's window: the compositor knows what it is by its role."""
+
+    def __init__(self, content):
+        super().__init__(content)
+        self.motion.on_insets = self._insets
+
+    def _insets(self, *insets):
+        if insets != self.insets:
+            self.insets = insets
+            self.sheet.fit()
+
+    def covered(self):
+        """What the keyboard takes of the screen's height."""
+        return 0 if self.insets[2] else keymodel.height(look.turned())
+
+    def _fit(self):
+        width = look.output()[1]
+        size = (width, self.sheet.body.get_preferred_height_for_width(width)[1])
+        if size != self.size:
+            self.size = size
+            self.window.place = (0, look.output()[2] - size[1])
+            self.window.set_size_request(*size)
+            self.window.resize(*size)
+
+    def cover(self, covered):
+        self.window.set_visible(not covered)
 
 
 class Surface(Gtk.Window):
@@ -94,6 +153,7 @@ class Surface(Gtk.Window):
             self.motion.role(role)
         if frame:
             self.motion.on_back = lambda: self.kite_phone.back() or self.back()
+        self.motion.moves_back = False
         self.motion.on_visibility = self._visibility
         self.motion.on_dismissed = self._dismissed
         for name in ("km-window", "ms-surface"):        # the kit's rows and buttons look the same here
@@ -124,11 +184,20 @@ class Surface(Gtk.Window):
         cr.set_source_rgba(0, 0, 0, 0)
         cr.paint()
         cr.restore()
+        if getattr(self, "kite_gliding", False):  # what scrolls lies under the window with its ground (kitemobile/strips.py)
+            return False
         try:
             self.ground(cr)
         except Exception as e:              # a bare surface is better than none
             log("%s: %s: %s" % (self.namespace, type(e).__name__, e))
         return False
+
+    def glides(self, scroller):
+        """SCROLLER fills this surface: the compositor moves what is in it."""
+        content = scroller.get_child()
+        (content.get_child() if isinstance(content, Gtk.Viewport) else content).kite_glides = True      # look.Glass
+        scroller.kinetic.strips = strips.Strips(scroller.kinetic, self.ground)
+        return scroller
 
     # -- in and out
     def ready(self):

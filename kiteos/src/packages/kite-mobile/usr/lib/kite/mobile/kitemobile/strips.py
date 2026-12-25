@@ -16,10 +16,19 @@ At rest the page is in the window again, painted from the same strips; they
 take the place of the picture GTK keeps itself. What the content wants painted
 again comes from GDK (the viewport's invalidate handler).
 
+The first frame of a glide has the most to do, so what can be is done before:
+a finger that lands on the page has the strips and the ground laid under the
+window, where nobody sees them (`warm`), and they stay there for a while after
+the page has stopped. Then the window alone is painted when the page moves.
+
+GTK knows whole px only, three pixels of this screen: a page that is slow moved
+in jerks. The strips stand on the screen's own pixels (`fine`).
+
 Needs wl_subcompositor and wp_viewporter; without them, with KITE_STRIPS=0 and
 for content that is not in a viewport nothing changes: GTK does it.
 """
 import ctypes
+import math
 import mmap
 import os
 import weakref
@@ -35,7 +44,9 @@ from . import motion  # noqa: E402
 
 STRIP = 96                      # px: two rows at most are painted at once
 SPARE = 2                       # strips ready beyond the edge the page moves to, one less beyond the other
+MORE = 1                        # px of the next strip that each has below: between two whole px it shows a part of them
 BEHIND = 5                      # s after another window came in front their memory goes
+COOL = 5                        # s after the last finger they are taken from under the window: it is one picture again
 ARGB32 = 0
 _P, _U, _I = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int32
 _INVALID = ctypes.CFUNCTYPE(None, _P, _P)
@@ -105,6 +116,7 @@ class Picture:
         self.surface = cairo.ImageSurface.create_for_data(self.memory, cairo.FORMAT_ARGB32, w, h, w * 4)
         self.surface.set_device_scale(scale, scale)
         self.read = True                        # the compositor has taken it over
+        self.version = 0                        # counts what was painted into it
 
     def lend(self):
         self.read = False
@@ -135,20 +147,20 @@ class Layer:
         self.shown = None                       # what it shows, and how it is cut
         self.at = None
 
-    def show(self, picture, y, top, height, fresh):
-        """PICTURE from TOP on, HEIGHT of it, at Y in the window. FRESH: its pixels are other ones."""
+    def show(self, picture, y, top, height):
+        """PICTURE from TOP on (parts of a px too), HEIGHT of it, at Y in the window."""
         way = self.way
         if self.at != y:
             self.at = y
             way.send(self.sub, 1, _I(0), _I(y))
-        want = (picture, top, height)
-        if fresh or self.shown != want:
-            if fresh or self.shown is None or self.shown[0] is not picture:
+        want = (picture, picture.version, top, height)
+        if self.shown != want:
+            if self.shown is None or self.shown[:2] != want[:2]:
                 way.send(self.surface, 8, _I(picture.scale))
                 way.send(self.surface, 1, _P(picture.buffer), _I(0), _I(0))
                 way.send(self.surface, 9, _I(0), _I(0), _I(picture.width * picture.scale), _I(picture.height * picture.scale))
                 picture.lend()
-            way.send(self.port, 1, _I(0), _I(top << 8), _I(picture.width << 8), _I(height << 8))
+            way.send(self.port, 1, _I(0), _I(round(top * 256)), _I(picture.width << 8), _I(height << 8))
             way.send(self.port, 2, _I(picture.width), _I(height))
             self.shown = want
             way.send(self.surface, 6)
@@ -211,14 +223,16 @@ def _gdk():
 
 def spans(value, height, content):
     """[(index, y, top, high)]: which strips a window HEIGHT high shows of CONTENT px when VALUE is
-    at its upper edge (below 0: pulled down), where, and which part of each. Whole numbers."""
+    at its upper edge (below 0: pulled down), where, and which part of each. Whole numbers, but for TOP when VALUE
+    is none: the window is made of whole px, and what lies between two of them is cut from the pictures."""
     out = []
+    value, part = math.floor(value), value - math.floor(value)
     first = max(0, value // STRIP)
     for index in range(first, (max(0, min(content, value + height)) + STRIP - 1) // STRIP):
         y = index * STRIP - value
         top, end = max(0, -y), min(STRIP, content - index * STRIP, height - y)
         if end > top:
-            out.append((index, y + top, top, end - top))
+            out.append((index, y + top, top + part if part else top, end - top))
     return out
 
 
@@ -234,8 +248,10 @@ class Strips:
         self.layers = []                        # Layers, one for each strip in sight, used again
         self.under = self.floor = None          # the ground's Layer and Picture
         self.gliding = self.over = False        # OVER: its scroller is destroyed
+        self.laid = False                       # floor and strips lie under the window, seen or not
+        self.cool = 0
         self.clock = self.adj = self.surface = self.size = None
-        self.link = 0
+        self.link = self.follow = 0
         sw = self.sw
         self.last, self.way = 0, 1              # where the page was a frame ago, which way it goes
         self.watch = None                       # (window, handler): is it the one in front?
@@ -275,6 +291,11 @@ class Strips:
         """What is at the upper edge, pulled past the end or not."""
         return int(self.sw.get_vadjustment().get_value() + round(self.kinetic.over))
 
+    def fine(self):
+        """The same while it moves, on the screen's own pixels."""
+        scale = self.sw.get_scale_factor()
+        return round((self.sw.get_vadjustment().get_value() + self.kinetic.over) * scale) / scale
+
     def _high(self):
         return self.window.get_height()
 
@@ -285,9 +306,9 @@ class Strips:
         _x, y, _w, h = box
         for index in list(self.kept):
             top, foot = y - index * STRIP, y + h - index * STRIP
-            if foot > 0 and top < STRIP:
+            if foot > 0 and top < STRIP + MORE:
                 was = self.dirty.get(index)
-                top, foot = max(0, top), min(STRIP, foot)
+                top, foot = max(0, top), min(STRIP + MORE, foot)
                 self.dirty[index] = (min(top, was[0]), max(foot, was[1])) if was else (top, foot)
 
     def _paint(self, index):
@@ -298,8 +319,8 @@ class Strips:
             self.kept.pop(index).close()
             picture = None
         if picture is None:
-            picture = self.kept[index] = Picture(wayland(), width, STRIP, scale)
-            self.dirty[index] = (0, STRIP)
+            picture = self.kept[index] = Picture(wayland(), width, STRIP + MORE, scale)
+            self.dirty[index] = (0, STRIP + MORE)
         part = self.dirty.pop(index, None)
         if part is None:
             return picture, False
@@ -314,6 +335,7 @@ class Strips:
         cr.translate(place.x, place.y - index * STRIP)
         content.draw(cr)
         picture.surface.flush()
+        picture.version += 1
         return picture, True
 
     def _tidy(self, value, height):
@@ -349,16 +371,16 @@ class Strips:
         return True
 
     # -- in motion: under the window
-    def glide(self):
-        """The page begins to move."""
-        if self.gliding or not self.sw.get_mapped() or self.sw.get_opacity() < 1 or \
-                self.kinetic.axis != Gtk.Orientation.VERTICAL or not self._ready():
-            return
+    def _floor(self):
+        """The ground in a surface of its own -> the window's wl_surface, or None where it cannot be."""
+        if not self.sw.get_mapped() or self.sw.get_opacity() < 1 or not self._ready():
+            return None
         top = self.sw.get_toplevel()
         surface = motion.wl_surface(top.get_window())
         if not surface or self.sw.translate_coordinates(top, 0, 0) != (0, 0):
-            return
-        self.gliding = True
+            return None
+        if self.laid:
+            return surface
         self.size = (self.sw.get_allocated_width(), self.sw.get_allocated_height())
         size = (top.get_allocated_width(), top.get_allocated_height())
         if self.under is None:
@@ -368,21 +390,69 @@ class Strips:
                 self.floor.close()
             self.floor = Picture(wayland(), *size, 1)
         cr = cairo.Context(self.floor.surface)
-        Gtk.render_background(top.get_style_context(), cr, 0, 0, *size)
+        if top.get_app_paintable():             # a surface of the shell paints its own (GROUND)
+            cr.set_operator(cairo.OPERATOR_CLEAR)
+            cr.paint()
+            cr.set_operator(cairo.OPERATOR_OVER)
+        else:
+            Gtk.render_background(top.get_style_context(), cr, 0, 0, *size)
         self.ground(cr)
         self.floor.surface.flush()
+        self.floor.version += 1
         solid = wayland().make(wayland().found[b"wl_compositor"], 1, b"wl_region")
         wayland().send(solid, 1, _I(0), _I(0), _I(size[0]), _I(size[1]))
         wayland().send(self.under.surface, 4, _P(solid))        # Home and whatever else is behind need no painting
         wayland().send(solid, 0, last=True)
-        self.under.show(self.floor, 0, 0, size[1], True)
+        self.under.show(self.floor, 0, 0, size[1])
+        self.surface, self.laid = surface, True
+        return surface
+
+    def warm(self):
+        """A finger has landed on the page, and may move it in a moment."""
+        self._cool_later()
+        if self.laid or self.kinetic.held is False or self._floor() is None:
+            return False
+        self._lay(self.fine())
+        self.sw.queue_draw_area(0, 0, 1, 1)     # what lies under the window comes with a frame of the window's
+        return False
+
+    def glide(self):
+        """The page begins to move."""
+        if self.gliding or self.kinetic.axis != Gtk.Orientation.VERTICAL or self._floor() is None:
+            return
+        self.gliding = self.sw.get_toplevel().kite_gliding = True
+        if self.cool:
+            GLib.source_remove(self.cool)
+            self.cool = 0
         # the viewport stays where it is until the page has stopped: moving it paints the whole window
         self.adj = self.sw.get_vadjustment()
         _gdk()["gobject"].g_signal_handlers_block_matched(hash(self.adj), MATCH_DATA, 0, 0, None, None, hash(self.port))
-        self.clock = top.get_window().get_frame_clock()
+        self.clock = self.sw.get_toplevel().get_window().get_frame_clock()
         self.link = self.clock.connect("paint", self._step)
-        self.surface, self.last = surface, self.value()
+        self.follow = self.adj.connect("value-changed", lambda _a: self.moved())
+        self.last = self.fine()
         self.sw.queue_draw()
+
+    def _cool_later(self):
+        if self.cool:
+            GLib.source_remove(self.cool)
+        self.cool = GLib.timeout_add_seconds(COOL, self._cooled)
+
+    def _cooled(self):
+        self.cool = 0
+        if self.laid and not self.gliding:
+            self._take_up()
+            if self.sw.get_mapped():
+                self.sw.queue_draw_area(0, 0, 1, 1)
+        return False
+
+    def _take_up(self):
+        """Nothing lies under the window any more, from its next frame on."""
+        self.laid = False
+        for layer in self.layers:
+            layer.hide()
+        if self.under is not None:
+            self.under.hide()
 
     def _see_through(self):
         """GTK tells the compositor that nothing can be seen through the window, again each time it lays
@@ -400,8 +470,18 @@ class Strips:
         here goes to the compositor with the window's own frame."""
         if not self.gliding or not self._ready():
             return
-        value, height = self.value(), self.sw.get_allocated_height()
-        wanted = spans(value, height, self._high())
+        value = self.fine()
+        painted, now = self._lay(value)
+        self._tidy(math.floor(value), self.sw.get_allocated_height())
+        if self.dirty.keys() & now:
+            self.moved()
+        elif not painted and value != self.last:
+            self._ahead(now, value - self.last)
+        self.last = value
+
+    def _lay(self, value):
+        """The strips for VALUE in their places -> whether any had to be painted, and which they are."""
+        wanted = spans(value, self.sw.get_allocated_height(), self._high())
         while len(self.layers) < len(wanted):
             self.layers.append(Layer(wayland(), self.surface))
         # a strip stays on its layer as long as it is in sight
@@ -422,14 +502,9 @@ class Strips:
             if layer is None:
                 layer = free.pop()
                 layer.index = index
-            layer.show(picture, y, top, high, fresh)
+            layer.show(picture, y, top, high)
             painted = painted or fresh
-        self._tidy(value, height)
-        if self.dirty.keys() & now:
-            self.moved()
-        elif not painted and value != self.last:
-            self._ahead(now, value - self.last)
-        self.last = value
+        return painted, now
 
     def _ahead(self, now, step):
         """A frame that needed no new strip paints the next one: one with two in it would be late."""
@@ -444,11 +519,13 @@ class Strips:
         """The page has stopped, or something else begins: into the window with it."""
         if not self.gliding:
             return
-        self.gliding = False
+        self.gliding = self.sw.get_toplevel().kite_gliding = False
         self.clock.disconnect(self.link)
-        for layer in self.layers:
-            layer.hide()
-        self.under.hide()
+        self.adj.disconnect(self.follow)
+        self._cool_later()                      # the next flick finds everything where it is
+        whole = round(self.adj.get_value())
+        if whole != self.adj.get_value():       # GTK's own place for it is a whole px
+            self.adj.set_value(whole)
         gobject = _gdk()["gobject"]
         gobject.g_signal_handlers_unblock_matched(hash(self.adj), MATCH_DATA, 0, 0, None, None, hash(self.port))
         self.kinetic.bar.quiet = True
@@ -463,8 +540,11 @@ class Strips:
         self.sw.queue_draw()
 
     def _sized(self, _sw, allocation):
-        if self.gliding and (allocation.width, allocation.height) != self.size:
-            self.rest()                         # the keyboard, another way up
+        if (allocation.width, allocation.height) != self.size:
+            if self.gliding:
+                self.rest()                     # the keyboard, another way up
+            if self.laid:
+                self._take_up()
 
     # -- memory: 14 to 16 MB for a page as long as the screen or longer
     def _mapped(self, *_):
@@ -484,9 +564,13 @@ class Strips:
         self.timer = 0
         if not self.gliding:
             self._drop()
+            if self.sw.get_mapped():
+                self.sw.queue_draw_area(0, 0, 1, 1)     # the compositor lets go of the strips with a frame of the window's
         return False
 
     def _drop(self):
+        if self.laid and not self.gliding:
+            self._take_up()
         for picture in self.kept.values():
             picture.close()
         self.kept.clear()
@@ -502,6 +586,9 @@ class Strips:
             self.timer = 0
         if self.gliding:
             self.rest()
+        if self.cool:
+            GLib.source_remove(self.cool)
+            self.cool = 0
         self._drop()
         old = self.layers + ([self.under] if self.under is not None else [])
         self.layers, self.under = [], None

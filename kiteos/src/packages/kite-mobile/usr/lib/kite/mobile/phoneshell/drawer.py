@@ -43,7 +43,7 @@ class Start(Surface):
         for part in (self.browse, self.found_box):
             self.sheet.pack_start(part, False, False, 0)
         self.column = self.browse
-        self.scroller = look.scroller(self.sheet)
+        self.scroller = self.glides(look.scroller(self.sheet))
         over.add(self.scroller)
         self.veil = look.Veil(self.scroller, "start")
         over.add_overlay(self.veil)

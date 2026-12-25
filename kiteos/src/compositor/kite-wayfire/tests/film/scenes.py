@@ -999,6 +999,229 @@ def cards(s):
     f.sheet()
 
 
+def shell_sheet(s):
+    """A folder on Home: the shell's own sheet comes up from the foot over the dimmed
+    screen, follows a finger, stands on the keyboard, and is what a touch is for."""
+    home = s.picture()
+
+    def folder():
+        c = P.Layer(s.c, "folder", "overlay", "sheet", size=(0, 300), anchor=2 | 4 | 8, keys=1)
+        c.draw(P.app(W, 300, SHEET, 24))
+        return c
+
+    f = s.film("shell-sheet")
+    f.step()
+    c = folder()
+    n = f.until_still()
+    s.ok("up within half a second", n <= 30, str(n))
+    tops = [b[1] for b in (bounds(p, SHEET, 3, 0.02) for p in f.frames[1:]) if b]
+    s.ok("it only goes up", all(b <= a + 0.4 for a, b in zip(tops, tops[1:])) and len(tops) > 12, str(tops))
+    s.ok("no step at the end", all(abs(b - a) <= 0.7 for a, b in zip(tops[-6:], tops[-5:])), str(tops[-6:]))
+    b = bounds(f.frames[-1], SHEET, 3)
+    s.ok("at the foot", b and b[3] == 740 and abs(b[1] - 464) <= 1, str(b))
+    s.ok("Home is dimmed", f.frames[-1][900].mean() < home[900].mean() * 0.7)
+    s.whole(f)
+    s.c.sync()
+    s.c.touches.clear()
+    f.mark("beside it")
+    f.touch("down", 54, 200)
+    f.step()
+    f.touch("up")
+    f.step()
+    s.c.sync()
+    s.ok("a tap beside it is for nobody below", not s.c.touches, str(s.c.touches))
+    s.ok("and puts it away", ("dismissed", 1) in c.log, str(c.log))
+    c.gone()
+    f.until_still()
+    s.ok("Home as before", differs(f.frames[-1], home)[0] <= 2, str(differs(f.frames[-1], home)))
+    c = folder()
+    f.until_still()
+    f.mark("pulled")
+    f.touch("down", 180, 480)
+    f.step()
+    c.motion.follow_finger()
+    s.c.sync()
+    at = []
+    for y in range(500, 600, 10):
+        f.touch("move", 180, y)
+        f.step()
+        at.append((y, bounds(f.frames[-1], SHEET, 3, 0.02)[1]))
+    s.ok("1:1 with the finger", all(abs((t - 464) - (y - 488)) <= 1.2 for y, t in at), str(at))
+    f.touch("move", 180, 500)
+    f.step(8)
+    f.touch("up")
+    f.until_still()
+    s.c.sync()
+    s.ok("let go high it stays", bounds(f.frames[-1], SHEET, 3)[1] == b[1] and c.log.count(("dismissed", 0)) == 0, str(c.log))
+    f.mark("the keyboard")
+    s.keys.motion.show()
+    s.c.sync()
+    f.until_still()
+    up = bounds(f.frames[-1], SHEET, 3)
+    s.ok("it stands on the keyboard", abs(up[1] - (b[1] - 260)) <= 1, str(up))
+    gaps = []
+    for p in f.frames[f.marks["the keyboard"] + 1:]:
+        sheet, keys = bounds(p, SHEET, 3, 0.02), bounds(p, KEYS, 4, 0.02)
+        if sheet and keys:
+            gaps.append(round(keys[1] - sheet[1], 1))
+    s.ok("and they move as one", len(gaps) > 8 and max(gaps) - min(gaps) <= 1.4, str(gaps))
+    s.c.sync()
+    s.ok("told that its foot is free", tuple(c.insets) == (0, 0, 0, 0), str(c.insets))
+    s.keys.motion.hide()
+    s.c.sync()
+    f.until_still()
+    f.mark("Back")
+    f.drag(line((2, 300), (90, 300), 8))
+    f.step()
+    s.c.sync()
+    s.ok("Back puts it away", ("dismissed", 2) in c.log, str(c.log))
+    c.gone()
+    f.until_still()
+    s.ok("nothing is left", differs(f.frames[-1], home)[0] <= 2)
+    s.whole(f)
+    f.sheet(every=2)
+
+
+def note_in_hand(s):
+    """A notification under a finger: it goes with it, up is away, to the side is gone, a little is nothing."""
+    home = s.picture()
+    for way, why in (((0, -90), 0), ((230, 6), 5), ((0, -20), None)):
+        c = P.Layer(s.c, "note", "overlay", "card", size=(328, 110), anchor=1)
+        c.draw(P.plain(328, 110, SHEET))
+        s.settle()
+        f = s.film("note-%s" % ({0: "up", 5: "aside", None: "back"}[why]))
+        f.step()
+        first = bounds(f.frames[-1], SHEET, 3, 0.02)
+        f.touch("down", 180, 80)
+        f.step()
+        c.motion.follow_finger()
+        s.c.sync()
+        n = 10
+        for i in range(1, n + 1):
+            f.touch("move", 180 + way[0] * i / n, 80 + way[1] * i / n)
+            f.step()
+            if i == 5:
+                now, x, y = bounds(f.frames[-1], SHEET, 60, 0.02), way[0] / 2, way[1] / 2
+                s.ok("it is in the hand", now and abs((now[2] if y else now[0]) - ((first[2] if y else first[0]) + (x - 8 if x else 0))) <= 2 and
+                     (not y or abs(now[3] - (first[3] + min(0, y + 8))) <= 2), f"{first} {now} {x} {y}")
+        f.touch("up")
+        f.step()
+        s.c.sync()
+        if why is None:
+            f.until_still()
+            s.ok("a little, and it stays", not c.log and bounds(f.frames[-1], SHEET, 3, 0.02) == first, str(c.log))
+            c.gone()
+        else:
+            s.ok("away, and the shell knows how", ("dismissed", why) in c.log, str(c.log))
+            c.gone()
+            f.until_still()
+            s.ok("nothing is left", differs(f.frames[-1], home)[0] <= 2)
+        s.whole(f)
+        s.settle()
+        f.sheet()
+
+
+def pages_in_a_shade(s):
+    """Wi-Fi's list behind its tile: a page inside a shade moves as one in an app."""
+    s.right.motion.show()
+    s.c.sync()
+    s.settle()
+    for name, kind, colour, most in (("in", "push", SHEET, 17), ("out", "pop", SHADE_R, 14)):
+        f = s.film("shade-page-" + name)
+        f.step()
+        s.right.motion.page(41 if name == "in" else 42, P.PAGES[kind])
+        s.right.draw(P.app(W, H, colour))
+        n = f.until_still()
+        shares = [share(p, colour, 8) for p in f.frames]
+        s.ok("it moves, and no longer than in an app", 6 <= n <= most, str(n))
+        s.ok("little by little", sum(0.02 < v < 0.9 * shares[-1] for v in shares) >= 4, str([round(v, 2) for v in shares]))
+        s.c.sync()
+        s.ok("it hears when", (41 if name == "in" else 42) in s.right.pages_done, str(s.right.pages_done))
+        s.whole(f)
+        f.sheet()
+    s.right.motion.hide()
+    s.c.sync()
+    s.settle()
+
+
+def start_typing(s):
+    """Start's search at the foot goes up with the keyboard, over a list that stands still; and down again."""
+    def start(low):
+        p = P.app(W, H, START)
+        P.box(p, 16, 60, 328, 60, BLUE)                 # the list's first line
+        return P.box(p, 16, 595 if not low else 416, 328, 48, SHEET)
+
+    s.start.draw(start(False))
+    s.start.motion.set_field(16, 609, 328, 20)
+    s.start.motion.show()
+    s.c.sync()
+    s.settle()
+    f = s.film("start-typing")
+    f.step()
+    s.keys.motion.show()
+    s.c.sync()
+    f.step(3)
+    f.mark("laid out")
+    s.start.motion.set_field(16, 430, 328, 20)
+    s.start.draw(start(True))
+    f.until_still()
+    at = [bounds(p, SHEET, 3, 0.02) for p in f.frames]
+    s.ok("the field is always there", all(b and b[3] - b[1] >= 47 for b in at), str(at[:12]))
+    tops = [b[1] for b in at]
+    s.ok("it goes up, and in no jump", all(0 <= a - b + 0.4 <= 45 for a, b in zip(tops, tops[1:])) and tops[-1] == 416, str(tops))
+    s.ok("the list stands", all(bounds(p, BLUE, 3, 0.02) == (16, 60, 344, 120) for p in f.frames))
+    s.whole(f)
+    f.mark("down")
+    n = len(f.frames)
+    s.keys.motion.hide()
+    s.c.sync()
+    f.step(3)
+    s.start.motion.set_field(16, 609, 328, 20)
+    s.start.draw(start(False))
+    f.until_still()
+    tops = [b[1] if b else None for b in (bounds(p, SHEET, 3, 0.02) for p in f.frames[n:])]
+    s.ok("and down with it", None not in tops and tops[-1] == 595 and all(-0.4 <= b - a <= 45 for a, b in zip(tops, tops[1:])), str(tops))
+    s.whole(f)
+    f.sheet()
+    s.start.motion.hide()
+    s.start.motion.set_field(0, 0, 0, 0)
+    s.start.draw(P.app(W, H, START))
+    s.c.sync()
+    s.settle()
+
+
+def head_stays(s):
+    """A conversation makes room for the keyboard: its title row stays, what is below goes up with the field."""
+    def page(h, field, first):
+        p = P.app(360, h, RED)
+        P.box(p, 0, first, 360, 40, BLUE)               # a message
+        P.box(p, 0, 36, 360, 64, GREEN)                 # the title row
+        return P.box(p, 16, field, 328, 48, SHEET)
+    a = s.app("red", RED)
+    a.motion.set_head(100)
+    a.motion.set_field(30, 674, 1, 20)
+    a.draw(page(740, 660, 400))
+    s.settle()
+    f = s.film("head-stays")
+    f.step()
+    s.keys.motion.show()
+    s.c.sync()
+    f.step(3)
+    a.motion.set_field(30, 414, 1, 20)
+    a.draw(page(480, 400, 140))
+    f.until_still()
+    s.ok("the title row stands", all(bounds(p, GREEN, 4) == (0, 36, 360, 100) for p in f.frames),
+         str([bounds(p, GREEN, 4) for p in f.frames[:12]]))
+    apart = [round(b[1] - m[1], 1) for b, m in ((bounds(p, SHEET, 3, 0.02), bounds(p, BLUE, 12, 0.5)) for p in f.frames) if b and m]
+    s.ok("field and messages go as one", len(apart) > 8 and max(apart) - min(apart) <= 1.2, str(apart))
+    s.whole(f)
+    f.sheet()
+    s.keys.motion.hide()
+    s.c.sync()
+    a.draw(P.app(360, 740, RED))
+    s.settle()
+
+
 def less_motion(s):
     """Reduced motion: every change is one short fade, fingers still lead."""
     s.ipc.ask("wayfire/set-config-options", **{"kite-mobile-motion/reduce_motion": True})
@@ -2075,7 +2298,7 @@ def x_program(s):
 
 
 SCENES = [home_and_back, flick_and_reverse, interrupted, task_view, switching, back, pages, panels, launching, typing,
-          kept, typing_low, typing_in_shell, sheets, menus, too_wide, cards, full_screen, words, less_motion, nothing_moves, locked, turned,
+          kept, typing_low, typing_in_shell, sheets, menus, too_wide, cards, shell_sheet, note_in_hand, pages_in_a_shade, start_typing, head_stays, full_screen, words, less_motion, nothing_moves, locked, turned,
           things_go, sandboxed, strangers, menu_and_shade, under, down_again, stays, orphans, taken_back, huge, crowded, often, named_as_a_file, rests, x_program,
           x_menu, kiteos, plain, hostile, unplugged]
 

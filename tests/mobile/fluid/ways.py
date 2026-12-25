@@ -103,6 +103,16 @@ class Phone:
 COLUMNS, ROWS, DOCK = (48, 136, 224, 312), (452, 540), 668
 
 
+def slowly(s):
+    """Up from the bottom, and slower on the way: Task view."""
+    smoothly(s, ((180, 736), (180, 500)), 220, up=False)
+    began = time.monotonic()
+    while time.monotonic() - began < .25:
+        s.touch(180, 500 - 60 * (time.monotonic() - began))
+        time.sleep(1 / 120)
+    s.lift()
+
+
 def tile(n):
     return COLUMNS[n % 4], ROWS[n // 4]
 
@@ -139,7 +149,7 @@ def home(p):
         time.sleep(.8)
         s.lift()
     f("home-menu", held)
-    f("home-menu-close", lambda: s.tap(180, 120))
+    f("home-menu-close", lambda: s.tap(180, 48))
     p.home()
     f("shade", lambda: p.swipe((80, 6), (84, 420), ms=220))
     f("shade-fling", lambda: p.swipe((180, 560), (180, 300), ms=110), after=1.2)
@@ -170,9 +180,9 @@ def app(p):
     f("switch", lambda: p.swipe((60, 734), (300, 734), ms=220))
     f("switch-back", lambda: p.swipe((300, 734), (60, 734), ms=220))
     f("switch-half", lambda: p.swipe((60, 734), (200, 734), (70, 734), ms=450))
-    f("tasks", lambda: smoothly(s, ((180, 736), (180, 470), (180, 462)), 500))
+    f("tasks", lambda: slowly(s))
     f("tasks-open", lambda: s.tap(95, 330))
-    f("tasks-2", lambda: smoothly(s, ((180, 736), (180, 470), (180, 462)), 500))
+    f("tasks-2", lambda: slowly(s))
     f("tasks-close-one", lambda: p.swipe((95, 330), (95, 100), ms=150), after=1.4)
     f("tasks-home", lambda: s.tap(180, 690))
     p.home()
@@ -323,11 +333,14 @@ def media(p):
     a = App(p, "kite-preview", 1800)
     f("photos-fling", lambda: p.swipe((180, 600), (180, 300), ms=110), after=1.4)
     a.rest()
+    p.swipe((180, 260), (180, 660), ms=100)
+    time.sleep(1.5)
     spot = a.at("IMG_")
     f("photo-open", lambda: s.tap(*spot), after=1.4)
     f("photo-next", lambda: p.swipe((300, 380), (70, 384), ms=150), after=1.2)
     f("photo-half", lambda: p.swipe((300, 380), (160, 380), (300, 380), ms=500), after=1.0)
     f("photo-bars", lambda: s.tap(180, 380), after=.8)
+    time.sleep(.6)
 
     def twice():
         s.tap(180, 380)
@@ -471,11 +484,11 @@ def turn(p):
         s.call("kite-rotate/prepare") if how != "plain" else None
         subprocess.run(["wlr-randr", "--output", "HEADLESS-1", "--transform", "90" if how == "90" else "normal"], env=s.env, check=True)
     p.open(*tile(CALC))
-    f("turn-app", lambda: turned("90"), after=1.6)
-    f("turn-app-back", lambda: turned("normal"), after=1.6)
+    f("turn-app", lambda: turned("90"), after=1.6, last=True)
+    f("turn-app-back", lambda: turned("normal"), after=1.6, last=True)
     p.home()
-    f("turn-home", lambda: turned("90"), after=1.6)
-    f("turn-home-back", lambda: turned("normal"), after=1.6)
+    f("turn-home", lambda: turned("90"), after=1.6, last=True)
+    f("turn-home-back", lambda: turned("normal"), after=1.6, last=True)
 
 
 def script(p):

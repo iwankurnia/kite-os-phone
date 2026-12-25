@@ -88,6 +88,7 @@ enum class hold_t
     PANEL_FOLLOW, // the panel's own surface asked for it
     SHEET,
     KEYBOARD,     // dragged down
+    CARD,         // a notification, a sheet of the shell's
     BACK,
 };
 
@@ -127,12 +128,14 @@ class phone_t
     bool woke_before = false, woke_after = false; // the app beside, by this finger
     panel_t *hold_panel = nullptr;
     uint64_t hold_sheet = 0;
+    std::weak_ptr<wf::view_interface_t> hold_card;
     uint64_t behind = 0; // it came while its person was elsewhere: Wayfire asks at once to have it in front
     bool ticked = false;
     std::set<int> swallowed; // fingers whose touch nobody else has heard of
     back_t back;
     tap_t tap;
     int outside = -1; // a finger on the dimmed part around a sheet
+    bool outside_card = false; // one of the shell's
     uint64_t outside_of = 0; // that sheet
     point_t outside_from;
     double moved_at = 0; // the finger that has something in hand
@@ -140,6 +143,7 @@ class phone_t
     pinch_t pinch;
     std::map<int, point_t> landed; // where each finger that is down came down
     keyboard_t keyboard;
+    typing_t typing;
 
     std::shared_ptr<buffer_t> blurred, melted;
     uint64_t blurred_id = next_id(), melted_id = next_id(), blurred_of = 0;
@@ -159,7 +163,7 @@ class phone_t
     bool on = false, running = false, hooked = false, broken = false;
     bool saver = false;
     trace_t trace;
-    wf::wl_idle_call later, on_lock, refuse, adopt, question_gone, crowd;
+    wf::wl_idle_call later, on_lock, refuse, adopt, question_gone, crowd, raise;
     std::vector<std::weak_ptr<wf::view_interface_t>> refused, tucked; // menus: to be closed, and out of sight
     std::vector<std::weak_ptr<wf::view_interface_t>> escaped; // X11: Back was asked for there, and it stays
     wf::wl_timer<false> alarm, strays;
@@ -204,6 +208,14 @@ class phone_t
         }, [this] () { redraw(); });
         later.set_callback([this] () { settle(); });
         question_gone.set_callback([this] () { focus_behind(); });
+        raise.set_callback([this] ()
+        {
+            if (keyboard.up)
+            {
+                keyboard_on_top();
+            }
+        });
+        wf::get_core().connect(&on_focus);
         on_lock.set_callback([this] ()
         {
             if (locked())
@@ -261,6 +273,8 @@ class phone_t
         adopt.disconnect();
         crowd.disconnect();
         question_gone.disconnect();
+        raise.disconnect();
+        on_focus.disconnect();
         alarm.disconnect();
         strays.disconnect();
         on_present.disconnect();
@@ -456,6 +470,14 @@ class phone_t
             }
         }
 
+        for (auto p : pulled_panels())
+        {
+            if (p->page.kind >= 0)
+            {
+                return true;
+            }
+        }
+
         for (const auto& t : tasks)
         {
             if (t->first.running() || (t->page.kind >= 0) || t->cover_off.running())
@@ -557,6 +579,15 @@ class phone_t
             }
         }
 
+        follow_typing();
+        if (keyboard.before && !keyboard.fresh && keyboard.up && !keyboard.before_short && (keyboard.caret_y < 0))
+        {
+            if (auto t = find(keyboard.before_of))
+            {
+                look_for_caret(*t);
+            }
+        }
+
         if (hold == hold_t::APP)
         {
             check_arm();
@@ -591,6 +622,12 @@ class phone_t
             }
         }
 
+        for (auto p : pulled_panels())
+        {
+            end_page(*p);
+        }
+
+        typing = {};
         keyboard.fade.stop();
         slide_keyboard();
     }
@@ -599,6 +636,14 @@ class phone_t
     void deadlines()
     {
         bool failed = false;
+        for (auto p : pulled_panels())
+        {
+            if ((p->page.kind >= 0) && p->page.time.over(now))
+            {
+                end_page(*p);
+            }
+        }
+
         for (auto& t : tasks)
         {
             if (t->first.running() && t->first.over(now))
@@ -1290,6 +1335,9 @@ class phone_t
           case KITE_MOTION_SURFACE_V1_ROLE_CARD:
             return {36, 0, covered, 0};
 
+          case KITE_MOTION_SURFACE_V1_ROLE_SHEET: // the shell's: it stands on the keyboard
+            return {0, 0, keyboard.up ? 0 : 24, 0};
+
           default:
             return {36, 0, 24, 0};
         }
@@ -1407,8 +1455,7 @@ class phone_t
         lift.set(0);
         shift.set(0);
         jump.set({}, 1);
-        back.on = false;
-        back.in.set(0);
+        bubble_goes();
     }
 
     static void leave(card_t& c, const rect_t& to)
@@ -1883,6 +1930,9 @@ class phone_t
         if (was)
         {
             tell_dismissed(p, reason);
+        } else if (p.motion && (p.in.value > 0))
+        {
+            p.motion->send_visibility(KITE_MOTION_SURFACE_V1_VISIBILITY_LEAVING); // pulled a little, and let go
         }
     }
 
@@ -2091,6 +2141,16 @@ class phone_t
     /** The keyboard's own surface goes with its spring. */
     void slide_keyboard()
     {
+        if (pops)
+        {
+            pops->stand_on(keyboard.in.value);
+        }
+
+        if (keyboard.up && keyboard_covered())
+        {
+            raise.run_once();
+        }
+
         auto v = keyboard.view.lock();
         if (!v)
         {
@@ -2138,6 +2198,27 @@ class phone_t
         {
             wf::scene::set_node_enabled(o->get_root_node(), false);
         }
+    }
+
+    /** Something the shell asks lies over it, with the field it is there for. */
+    bool keyboard_covered() const
+    {
+        auto k = keyboard.view.lock();
+        for (auto& n : output->node_for_layer(wf::scene::layer::OVERLAY)->get_children())
+        {
+            auto v = wf::node_to_view(n);
+            if (v && k && (v.get() == k.get()))
+            {
+                return false;
+            }
+
+            if (v && one_of(cards_up, v))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     void keyboard_on_top()
@@ -2205,7 +2286,18 @@ class phone_t
     /** The place of the text cursor on the screen, when the app says it. */
     std::optional<rect_t> caret(const task_t& t) const
     {
-        auto v       = t.window();
+        auto r = caret_in(t.window());
+        return r ? std::optional<rect_t>{on_screen(t, *r)} : r;
+    }
+
+    std::optional<rect_t> caret_in(wayfire_view v) const
+    {
+        if (auto m = v ? protocol.find(v->get_wlr_surface()) : nullptr; m && (m->field[3] > 0))
+        {
+            const auto o = v->get_surface_root_node()->to_global({0.0, 0.0});
+            return rect_t{o.x + m->field[0], o.y + m->field[1], std::max(1.0, (double)m->field[2]), (double)m->field[3]};
+        }
+
         auto manager = wf::get_core().protocols.text_input;
         if (!v || !manager)
         {
@@ -2224,11 +2316,67 @@ class phone_t
                 }
 
                 const auto o = v->get_surface_root_node()->to_global({0.0, 0.0});
-                return on_screen(t, {o.x + r.x, o.y + r.y, std::max(1.0, (double)r.width), (double)r.height});
+                return rect_t{o.x + r.x, o.y + r.y, std::max(1.0, (double)r.width), (double)r.height};
             }
         }
 
         return {};
+    }
+
+    /** How far the page has to go up, by where its field is. GTK says that a frame or two after it has asked for the
+     *  keyboard: the page then sets out from there. */
+    void look_for_caret(const task_t& t)
+    {
+        if (auto c = caret(t))
+        {
+            keyboard.caret_y = c->y;
+            keyboard.from    = keyboard.part();
+            keyboard.room    = std::clamp(c->bottom() + 16 - (screen().h - keyboard.height), 0.0, keyboard.height);
+        }
+    }
+
+    /** Start, when it has the words and its search stands at the foot. */
+    void begin_typing(bool up)
+    {
+        auto v = start.open && !broken && !reduce_motion && start.there() && (start.in.value >= screen().h) ? start.view.lock() : nullptr;
+        auto c = v ? caret_in(wayfire_view{v.get()}) : std::nullopt;
+        typing = {};
+        if (v)
+        {
+            typing.of     = start.view;
+            typing.before = start.picture->still(scale());
+            typing.up     = up;
+            typing.was    = c ? c->cy() : -1;
+            typing.until  = now + tuning::KEYBOARD_LIMIT_MS;
+        }
+    }
+
+    /** Whether it has laid itself out for the keyboard: its cursor stands elsewhere. */
+    void follow_typing()
+    {
+        auto v = typing.before && !typing.fresh ? typing.of.lock() : nullptr;
+        if (!v)
+        {
+            return;
+        }
+
+        if (auto c = caret_in(wayfire_view{v.get()}))
+        {
+            if (typing.was < 0)
+            {
+                typing.was = c->cy();
+            } else if (typing.up ? (c->cy() < typing.was - 8) : (c->cy() > typing.was + 8))
+            {
+                typing.is    = c->cy();
+                typing.from  = keyboard.part();
+                typing.fresh = true;
+            }
+        }
+
+        if (!typing.fresh && (now >= typing.until))
+        {
+            typing = {}; // as it is
+        }
     }
 
     /** Up or down, together with the page: that moves by what its field needs,
@@ -2262,12 +2410,8 @@ class phone_t
             {
                 keyboard.room    = 0;
                 keyboard.caret_y = -1;
-                const auto s = screen();
-                if (auto c = caret(*t))
-                {
-                    keyboard.caret_y = c->y;
-                    keyboard.room = std::clamp(c->bottom() + 16 - (s.h - keyboard.height), 0.0, keyboard.height);
-                }
+                keyboard.from    = 0;
+                look_for_caret(*t);
             }
 
             keyboard.before       = t->picture->still(scale());
@@ -2276,6 +2420,11 @@ class phone_t
             keyboard.fresh        = false;
             keyboard.fade.stop();
             keyboard.until = now + tuning::KEYBOARD_LIMIT_MS;
+        }
+
+        if (!same && !keyboard.for_app)
+        {
+            begin_typing(up);
         }
 
         keyboard.up = up;
@@ -2381,6 +2530,8 @@ class phone_t
         {
             keyboard.before.reset();
         }
+
+        typing = {};
     }
 
     // ================================================================= pages ==
@@ -2469,6 +2620,16 @@ class phone_t
         }
 
         trim_pages(t);
+    }
+
+    void end_page(panel_t& p)
+    {
+        const auto was = p.page;
+        p.page = {};
+        if ((was.kind >= 0) && was.answer && p.motion)
+        {
+            p.motion->send_page_done(was.serial);
+        }
     }
 
     /** What T shows now, as one picture: also in the middle of a page. */
@@ -2651,7 +2812,7 @@ class phone_t
     // ================================================================== Back ==
 
     /** What asks for an answer before anything else goes on: the topmost card
-     *  that is as large as the screen (a password question, the power menu).
+     *  that is as large as the screen (a password question, the power menu) or a sheet.
      *  Volume and a notification that pops up are smaller and stop nothing. */
     wayfire_view question_view()
     {
@@ -2660,7 +2821,7 @@ class phone_t
         {
             auto v = it->lock();
             auto w = v && v->is_mapped() ? v->get_wlr_surface() : nullptr;
-            if (w && (w->current.width >= s.w - 1) && (w->current.height >= s.h - 1))
+            if (w && (pops->is_sheet(wayfire_view{v.get()}) || ((w->current.width >= s.w - 1) && (w->current.height >= s.h - 1))))
             {
                 return wayfire_view{v.get()};
             }
@@ -2787,15 +2948,27 @@ class phone_t
                !menus().empty() || question();
     }
 
+    /** Back is done: its bubble goes back into the edge, at once from wherever the finger was. */
+    void bubble_goes()
+    {
+        if (back.on)
+        {
+            back.kind = back_t::QUIET;
+            back.in.hold(std::min(back.in.value, tuning::BACK_COMMIT));
+            back.in.to(0, tuning::SHEET, 0);
+        }
+    }
+
     void do_back()
     {
         auto t = find(front);
-        if ((back.kind != back_t::LEAVE) && (back.kind != back_t::PAGE))
+        const auto kind = back.kind;
+        if ((kind != back_t::LEAVE) && (kind != back_t::PAGE))
         {
-            back.in.to(0, tuning::SHEET, 0); // only the bubble was there
+            bubble_goes(); // only the bubble was there
         }
 
-        switch (back.kind)
+        switch (kind)
         {
           case back_t::MENU:
             leave_menus();
@@ -2913,8 +3086,14 @@ class phone_t
         t.page.pose  = pose;
         t.page.posed = true;
         t.page.side  = back.left ? 1 : -1;
-        back.on = false;
-        back.in.set(0);
+        if (back.on)
+        {
+            const double in = back.in.value;
+            t.page.dim  = 0.12 * (1 - ramp(in, 0, screen().w * tuning::BACK_FULL));
+            t.page.lift = 0.18 * ramp(in, 0, 30);
+        }
+
+        bubble_goes();
         if (t.motion)
         {
             t.motion->send_back();
@@ -2991,6 +3170,15 @@ class phone_t
         if ((ev->flags & some) && locked())
         {
             on_lock.run_once();
+        }
+    };
+
+    /** Wayfire brings what gets the focus to the front of its layer: a question then lay over the keyboard it had asked for. */
+    wf::signal::connection_t<wf::keyboard_focus_changed_signal> on_focus = [this] (wf::keyboard_focus_changed_signal*)
+    {
+        if (keyboard.up)
+        {
+            raise.run_once();
         }
     };
 
@@ -3397,6 +3585,25 @@ class phone_t
             pass(keyboard.height - keyboard.in.value > tuning::DISMISS_RANGE * keyboard.height / 2);
             break;
 
+          case hold_t::CARD:
+            if (auto v = held_card())
+            {
+                auto m = protocol.find(v->get_wlr_surface());
+                const bool may = may_dismiss(m, KITE_MOTION_SURFACE_V1_DISMISS_DRAG);
+                if (pops->is_sheet(v))
+                {
+                    pops->pull(v, 0, (d.y < 0) || !may ? rubber(d.y, 24) : d.y);
+                    pass(may && (d.y > tuning::DISMISS_RANGE * pops->height(v) / 2));
+                } else
+                {
+                    const bool aside = std::abs(d.x) > std::abs(d.y);
+                    pops->pull(v, aside && may ? d.x : 0, aside ? 0 : (d.y > 0) || !may ? rubber(d.y, 24) : d.y);
+                    pass(may && ((aside ? std::abs(d.x) - s.w / 3 : -d.y - tuning::CARD_AWAY) > 0));
+                }
+            }
+
+            break;
+
           case hold_t::BACK:
           {
             const double in = std::max(0.0, back.left ? d.x : -d.x);
@@ -3423,6 +3630,12 @@ class phone_t
         keep_going();
     }
 
+    wayfire_view held_card()
+    {
+        auto v = hold_card.lock();
+        return v && v->is_mapped() ? wayfire_view{v.get()} : nullptr;
+    }
+
     void keep_going()
     {
         if (!running)
@@ -3439,6 +3652,7 @@ class phone_t
     {
         const auto s = screen();
         const auto v = lost ? point_t{} : finger.velocity(ms);
+        const auto v0   = v;
         const auto was  = hold;
         const auto held = hold_panel;
         const auto held_sheet = hold_sheet;
@@ -3555,6 +3769,26 @@ class phone_t
                 go("keyboard-in");
             }
 
+            break;
+
+          case hold_t::CARD:
+            if (auto v = held_card())
+            {
+                auto m = protocol.find(v->get_wlr_surface());
+                const auto d = finger.moved();
+                const bool sheet = pops->is_sheet(v), aside = !sheet && (std::abs(d.x) > std::abs(d.y));
+                const bool away  = !lost && m && may_dismiss(m, KITE_MOTION_SURFACE_V1_DISMISS_DRAG) && (sheet ?
+                    !sheet_opens(pops->height(v) - std::max(0.0, d.y), -v0.y, pops->height(v), true, tuning::DISMISS_RANGE) :
+                    aside ? std::abs(projected(d.x, v0.x)) > s.w / 2 : projected(-d.y, -v0.y) > tuning::CARD_AWAY);
+                pops->let_go(v, v0, away);
+                if (away)
+                {
+                    tick();
+                    m->send_dismissed(aside ? KITE_MOTION_SURFACE_V1_REASON_ASIDE : KITE_MOTION_SURFACE_V1_REASON_DRAG);
+                }
+            }
+
+            hold_card.reset();
             break;
 
           case hold_t::BACK:
@@ -3696,6 +3930,11 @@ class phone_t
         {
             auto s = find_sheet(hold_sheet);
             s->in.to(s->leaving ? 0 : s->height, tuning::SHEET, 0);
+        }
+
+        if (auto v = hold == hold_t::CARD ? held_card() : nullptr)
+        {
+            pops->let_go(v, {}, false);
         }
 
         if (hold_panel)
@@ -4021,6 +4260,20 @@ class phone_t
         }
 
         finger.down(id, ms, p, s.w, s.h, edges());
+        if (auto q = question_view(); q && pops->is_sheet(q) && (p.y < pops->top(q)) &&
+            !(keyboard.up && (p.y >= s.h - keyboard.in.value)))
+        {
+            if (!finger.owns(id))
+            {
+                outside      = id;
+                outside_card = true;
+                outside_from = p;
+            }
+
+            swallowed.insert(id); // it is beside the shell's sheet, and for nobody below it
+            return true;
+        }
+
         if ((base == base_t::TASKS) && !open_shade())
         {
             if (chrome.there() && !chrome.parked)
@@ -4054,6 +4307,7 @@ class phone_t
             if (sheet && (p.y < sheet_top(*sheet)) && !finger.owns(id))
             {
                 outside      = id;
+                outside_card = false;
                 outside_of   = sheet->id;
                 outside_from = p;
                 swallowed.insert(id);
@@ -4201,8 +4455,18 @@ class phone_t
         if (id == outside)
         {
             outside = -1;
-            auto t  = find(front);
-            auto s  = t ? top_sheet(*t) : nullptr;
+            if (outside_card)
+            {
+                if (auto m = question(); m && may_dismiss(m, KITE_MOTION_SURFACE_V1_DISMISS_OUTSIDE))
+                {
+                    m->send_dismissed(KITE_MOTION_SURFACE_V1_REASON_OUTSIDE);
+                }
+
+                return ours;
+            }
+
+            auto t = find(front);
+            auto s = t ? top_sheet(*t) : nullptr;
             if (s && (s->id == outside_of) && may_dismiss(s->motion, KITE_MOTION_SURFACE_V1_DISMISS_OUTSIDE))
             {
                 dismiss_sheet(*s, KITE_MOTION_SURFACE_V1_REASON_OUTSIDE);
@@ -4431,16 +4695,20 @@ class phone_t
             // The page and the keyboard as one: the picture drawn for all of
             // the screen goes up by what the field needs, the one drawn for
             // the room above the keyboard comes to its place with it.
-            const double went = keyboard.room * keyboard.part();
+            const double went = keyboard.room * (keyboard.up ? keyboard.rest() : keyboard.part());
             const double fade = keyboard.fresh ? (keyboard.fade.running() ? keyboard.fade.eased(now) : 1) : 0;
             const where_t before_at = [&] (const rect_t& q)
             {
                 return in(on_screen(t, q).moved(0, keyboard.before_short ? 0 : -went));
             };
+            // The title row stays; what is below it moves.
+            const double head = typing && t.motion && (pose.at == s.whole()) ? std::min(t.motion->head, s.h / 2) : 0;
+            const rect_t top{0, 0, s.w, head}, body = head > 0 ? rect_t{0, head, s.w, s.h - head} : clip;
             if (typing && !keyboard.before_short)
             {
-                put_still(f, keyboard.before, 1, clip, r, r, alpha, before_at);
-                y = keyboard.room_drawn * (1 - keyboard.part());
+                put_still(f, keyboard.before, 8, top, 0, 0, alpha, still_there);
+                put_still(f, keyboard.before, 1, body, r, r, alpha, before_at);
+                y = keyboard.room_drawn * (1 - keyboard.rest());
                 a = fade;
             } else if (typing)
             {
@@ -4451,12 +4719,14 @@ class phone_t
             const where_t moved = [&] (const rect_t& q) { return in(on_screen(t, q).moved(x, y)); };
             if (!t.covered || t.cover_off.running())
             {
-                put_live(f, t.picture, clip, r, r, alpha * shown * a, moved);
+                put_live(f, t.picture, body, r, r, alpha * shown * a, moved);
+                put_live(f, t.picture, top, 0, 0, alpha * shown * a, still_there, 9);
             }
 
             if (typing && keyboard.before_short)
             {
-                put_still(f, keyboard.before, 1, clip, r, r, alpha * (1 - fade), before_at);
+                put_still(f, keyboard.before, 1, body, r, r, alpha * (1 - fade), before_at);
+                put_still(f, keyboard.before, 8, top, 0, 0, alpha * (1 - fade), still_there);
             }
 
             if (t.covered)
@@ -4482,6 +4752,13 @@ class phone_t
                     std::max(at.radius, tuning::CARD_RADIUS * ramp(e, 0, 0.15));
                 // The screen's edge cuts it by itself, and its corners stay round.
                 const auto seen = pose.at == s.whole() ? page : in(page).cut(clip);
+                if (t.page.posed)
+                {
+                    // What lay under it in the hand goes with it, not before it.
+                    dim(f, first, t.page.dim * (1 - e));
+                    shadow(f, key(t.id, 4), seen, round * k, 16, t.page.lift * (1 - e));
+                }
+
                 put_still(f, t.page.from, 3, seen, round * k, round * k, alpha * (1 - e),
                     [&] (const rect_t& q) { return in(into(on_screen(t, q), page, s)); });
             }
@@ -4708,6 +4985,12 @@ class phone_t
                 dim(f, 0, tuning::HOME_DIM * in / s.h * a);
             }
 
+            if (typing.before && (off <= 0) && (rise <= 0))
+            {
+                put_typing(f, p);
+                return;
+            }
+
             put_live(f, p.picture, rect_t{0, off, s.w, in}.moved(0, -rise), round, 0, a,
                 [&] (const rect_t& q) { return q.moved(0, off - rise); });
             return;
@@ -4716,8 +4999,66 @@ class phone_t
         // A shade is uncovered by its lower edge; what is on it comes along a
         // little, so that its first line is there from the start.
         const double along = saver || reduce_motion ? 0 : off * 0.12;
+        const rect_t seen{0, 0, s.w, in};
+        const double a = ramp(in, 8, 56);           // its first and last lines do not lie over the bar's signs
         dim(f, 0, tuning::SHEET_DIM * in / s.h);
-        put_live(f, p.picture, {0, 0, s.w, in}, 0, round, 1, [&] (const rect_t& q) { return q.moved(0, -along); });
+        if ((p.page.kind < 0) || !p.page.from)
+        {
+            put_live(f, p.picture, seen, 0, round, a, [&] (const rect_t& q) { return q.moved(0, -along); });
+            return;
+        }
+
+        // A page inside it, as in an app: the new one in from the right, the old one out to it.
+        const double e     = p.page.time.eased(now);
+        const bool enters  = p.page.kind == KITE_MOTION_SURFACE_V1_PAGE_PUSH;
+        const bool stands  = reduce_motion || (p.page.kind == KITE_MOTION_SURFACE_V1_PAGE_REPLACE);
+        const double shift = stands ? 0 : tuning::PAGE_SHIFT * s.w * (enters ? 1 - e : e);
+        const auto still   = [&] (const rect_t& q) { return q.moved(0, -along); };
+        const auto moved   = [&] (const rect_t& q) { return q.moved(shift, -along); };
+        if (enters)
+        {
+            put_still(f, p.page.from, 1, seen, 0, round, 1, still);
+            put_live(f, p.picture, seen, 0, round, stands ? e : ramp(e, 0, 0.8), moved);
+        } else
+        {
+            put_live(f, p.picture, seen, 0, round, 1, still);
+            put_still(f, p.page.from, 1, seen, 0, round, 1 - e, moved);
+        }
+    }
+
+    /** Start with the keyboard on its way: see typing_t. */
+    void put_typing(frame_t& f, panel_t& p)
+    {
+        const auto s = screen();
+        const where_t still = [] (const rect_t& q) { return q; };
+        if (!typing.fresh)
+        {
+            put_still(f, typing.before, 1, s.whole(), 0, 0, 1, still);
+            return;
+        }
+
+        // The field's line, from 32 above its middle down to the keyboard's place, in the picture that was laid out
+        // above the keyboard (low: the one that was laid out without).
+        constexpr double OVER = 32;
+        const double low  = std::max(typing.was, typing.is) - OVER, high = std::max(0.0, std::min(typing.was, typing.is) - OVER);
+        const double band = std::max(0.0, s.h - keyboard.height - high);
+        const double q    = typing.up ? 1 - ramp(keyboard.part(), typing.from, 1) : 1 - ramp(keyboard.part(), 0, std::max(0.01, typing.from));
+        const double top  = high + (low - high) * q; // where the line is now
+        auto part = [&] (bool above, const rect_t& clip, double alpha, const where_t& where, int use)
+        {
+            if (above == typing.up)
+            {
+                put_live(f, p.picture, clip, 0, 0, alpha, where, use);
+            } else
+            {
+                put_still(f, typing.before, use, clip, 0, 0, alpha, where);
+            }
+        };
+        const rect_t foot{0, top + band, s.w, s.h - top - band};
+        part(false, {0, 0, s.w, top}, 1, still, 1);
+        part(true, foot, 1, still, 2);
+        part(false, foot.cut({0, low + band, s.w, s.h - low - band}), ramp(q, 0.5, 1), still, 3);
+        part(true, {0, top, s.w, band}, 1, [&] (const rect_t& r) { return r.moved(0, top - high); }, 4);
     }
 
     void compose(frame_t& f)
@@ -5478,9 +5819,18 @@ class phone_t
             {
                 settle_panel(*p);
             }
-        } else if (role == KITE_MOTION_SURFACE_V1_ROLE_CARD)
+        } else if ((role == KITE_MOTION_SURFACE_V1_ROLE_CARD) || (role == KITE_MOTION_SURFACE_V1_ROLE_SHEET))
         {
             wf::scene::readd_front(over, v->get_root_node());
+            pops->comes(v, role == KITE_MOTION_SURFACE_V1_ROLE_SHEET);
+            for (auto& b : bars)
+            {
+                if (auto w = role == KITE_MOTION_SURFACE_V1_ROLE_SHEET ? b.lock() : nullptr)
+                {
+                    wf::scene::readd_front(over, w->get_root_node()); // as over an app's sheet
+                }
+            }
+
             if (keyboard.up)
             {
                 keyboard_on_top();
@@ -5495,8 +5845,6 @@ class phone_t
             {
                 close_menus(); // an app's would lie over the question
             }
-
-            pops->comes(v);
         } else if (role == KITE_MOTION_SURFACE_V1_ROLE_HOME)
         {
             m->send_visibility(base == base_t::HOME ? KITE_MOTION_SURFACE_V1_VISIBILITY_SHOWN :
@@ -5539,7 +5887,8 @@ class phone_t
             return;
         }
 
-        if (auto m = protocol.find(v->get_wlr_surface()); m && (m->role == KITE_MOTION_SURFACE_V1_ROLE_CARD))
+        if (auto m = protocol.find(v->get_wlr_surface()); m && ((m->role == KITE_MOTION_SURFACE_V1_ROLE_CARD) ||
+            (m->role == KITE_MOTION_SURFACE_V1_ROLE_SHEET)))
         {
             const bool asked = question_view() == v;
             cards_up.erase(std::remove_if(cards_up.begin(), cards_up.end(), [&] (const std::weak_ptr<wf::view_interface_t>& c)
@@ -5637,6 +5986,11 @@ class phone_t
     void focus_request(wf::view_focus_request_signal *ev)
     {
         auto top = wf::toplevel_cast(ev->view);
+        if (!top && keyboard.up)
+        {
+            raise.run_once();
+        }
+
         if (!top || ev->carried_out || (top->get_output() != output))
         {
             return;
@@ -5753,6 +6107,20 @@ class phone_t
     {
         now = time();
         auto t = task_by(s);
+        if (auto p = panel_of(s); p && (p != &chrome) && (s->page_kind != KITE_MOTION_SURFACE_V1_PAGE_CUT) &&
+            p->there() && (p->in.value > 0) && !broken)
+        {
+            end_page(*p);
+            p->announced = p->picture->still(scale());
+            return;
+        }
+
+        auto v = s->surface ? wf::wl_surface_to_wayfire_view(s->surface->resource) : nullptr;
+        if (!t && v && (s->page_kind != KITE_MOTION_SURFACE_V1_PAGE_CUT) && !broken && pops->holds(v))
+        {
+            pops->changes(v, scale()); // a card has another face: a call that was answered
+        }
+
         if (!t || (s->page_kind == KITE_MOTION_SURFACE_V1_PAGE_CUT))
         {
             s->page_waits = false; // nothing will move: go on at once
@@ -5788,6 +6156,19 @@ class phone_t
         }
 
         s->page_waits = false;
+        if (auto p = panel_of(s); p && p->announced)
+        {
+            const bool in = s->page_kind == KITE_MOTION_SURFACE_V1_PAGE_PUSH;
+            const bool swap = reduce_motion || (s->page_kind == KITE_MOTION_SURFACE_V1_PAGE_REPLACE);
+            p->page.kind   = s->page_kind;
+            p->page.serial = s->page_serial;
+            p->page.answer = true;
+            p->page.from   = std::move(p->announced);
+            p->page.time.start(now, swap ? tuning::PAGE_SWAP_MS : in ? tuning::PAGE_IN_MS : tuning::PAGE_OUT_MS);
+            go(in ? "page-in" : "page-out");
+            return;
+        }
+
         if (!t)
         {
             s->send_page_done(s->page_serial);
@@ -5887,7 +6268,8 @@ class phone_t
         auto panel   = panel_of(s);
         auto sheet   = view ? sheet_of(view) : nullptr;
         const bool k = keyboard.motion == s;
-        if ((id < 0) || (!(sheet && !sheet->leaving) && !(k && keyboard.up) &&
+        const bool card = view && pops->holds(view);
+        if ((id < 0) || (!(sheet && !sheet->leaving) && !(k && keyboard.up) && !card &&
             !(panel && panel->open && (panel != &chrome))))
         {
             return;
@@ -5904,6 +6286,7 @@ class phone_t
         {
             // The app needed a while to say so, and the finger went on meanwhile: that is part of the pull.
             from.y = it->second.y + std::clamp(p.y - it->second.y, -tuning::PULL_SLOP, tuning::PULL_SLOP);
+            from.x = it->second.x + std::clamp(p.x - it->second.x, -tuning::PULL_SLOP, tuning::PULL_SLOP);
         }
 
         finger.take(id, (uint32_t)(int64_t)now, p, edge_t::TOP, from);
@@ -5921,6 +6304,11 @@ class phone_t
             hold_in = keyboard.in.value;
             keyboard.in.hold(hold_in);
             go("keyboard-hold");
+        } else if (card)
+        {
+            hold      = hold_t::CARD;
+            hold_card = view->weak_from_this();
+            go("card-hold");
         } else
         {
             hold_a_panel(hold_t::PANEL_FOLLOW, *panel, "panel-hold");

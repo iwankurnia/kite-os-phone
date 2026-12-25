@@ -172,7 +172,15 @@ class reel_t : public wf::plugin_interface_t
         worked = thread_ms();
 
         output->render->add_effect(&aim, wf::OUTPUT_EFFECT_PRE);
-        output->render->add_effect(&camera, wf::OUTPUT_EFFECT_OVERLAY);
+        last = j.value("last", false);
+        if (last)
+        {
+            output->render->add_post(&after_all);
+        } else
+        {
+            output->render->add_effect(&camera, wf::OUTPUT_EFFECT_OVERLAY);
+        }
+
         output->render->damage_whole();
         return wf::ipc::json_ok();
     };
@@ -197,6 +205,7 @@ class reel_t : public wf::plugin_interface_t
         {
             output->render->rem_effect(&aim);
             output->render->rem_effect(&camera);
+            output->render->rem_post(&after_all);
             output = nullptr;
         }
 
@@ -223,13 +232,34 @@ class reel_t : public wf::plugin_interface_t
     // The camera comes last in each frame: kite-cover draws over the screen as well.
     wf::effect_hook_t aim = [this] ()
     {
+        if (last)
+        {
+            output->render->rem_post(&after_all);
+            output->render->add_post(&after_all);
+            return;
+        }
+
         output->render->rem_effect(&camera);
         output->render->add_effect(&camera, wf::OUTPUT_EFFECT_OVERLAY);
     };
 
-    wf::effect_hook_t camera = [this] ()
+    // Behind what is done with the whole picture (kite-rotate): "last": true of reel/start.
+    bool last = false;
+    wf::post_hook_t after_all = [this] (const wf::framebuffer_t& source, const wf::framebuffer_t& destination)
     {
-        const auto fb = output->render->get_target_framebuffer();
+        OpenGL::render_begin(source);
+        GL_CALL(glBindFramebuffer(GL_READ_FRAMEBUFFER, source.fb));
+        GL_CALL(glBindFramebuffer(GL_DRAW_FRAMEBUFFER, destination.fb));
+        GL_CALL(glBlitFramebuffer(0, 0, source.viewport_width, source.viewport_height, 0, 0, source.viewport_width,
+            source.viewport_height, GL_COLOR_BUFFER_BIT, GL_NEAREST));
+        OpenGL::render_end();
+        photograph(source);
+    };
+
+    wf::effect_hook_t camera = [this] () { photograph(output->render->get_target_framebuffer()); };
+
+    void photograph(const wf::framebuffer_t& fb)
+    {
         const double whole = double(fb.viewport_width) * fb.viewport_height;
         double painted     = 0;
         for (const auto& b : output->render->get_swap_damage())
@@ -277,7 +307,7 @@ class reel_t : public wf::plugin_interface_t
         std::fwrite(pixels.data(), 1, pixels.size(), file);
         camera_ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
         worked = thread_ms();
-    };
+    }
 };
 
 DECLARE_WAYFIRE_PLUGIN(reel_t);
