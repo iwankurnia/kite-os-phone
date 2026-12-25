@@ -147,7 +147,7 @@ class PhonePage(Gtk.Box):
         self.view.on_step = self._step
         for side in ("start", "end"):
             getattr(self.view, "set_margin_" + side)(16)
-        self.pack_start(look.scroller(self.view), True, True, 0)
+        self.pack_start(look.Fading(look.scroller(self.view)), True, True, 0)
 
     def _step(self, asking):
         """The question stands in the middle of what is free, the list at the top."""
