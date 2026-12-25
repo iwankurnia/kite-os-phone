@@ -154,6 +154,7 @@ def test_an_alarm_that_rang_meanwhile(phone):
 
 def calls():
     s = store.Store()
+    s.close_calls()                             # as the service does shortly after its start
     try:
         return [(r["number"], r["result"], r["seen"]) for r in s.calls()]
     finally:

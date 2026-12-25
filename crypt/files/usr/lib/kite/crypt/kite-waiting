@@ -221,9 +221,12 @@ def take_calls(path, _came):
             raise OSError("no room")
         with mine:
             for row in rows:
-                if row["result"] == "live":     # the service ended with the sign-in
-                    row.update(result="answered" if row["answered"] else "missed", ended=row["ended"] or row["start"],
-                               reason="interrupted", seen=int(bool(row["answered"])))
+                if row["result"] == "live" and row["answered"]:     # the service ended with the sign-in
+                    row.update(result="answered", ended=row["ended"] or row["answered"], reason="interrupted")
+                elif row["result"] in ("live", "missed") and row["incoming"]:
+                    # nobody has been told: the service, which starts next, finds it as after a crash of
+                    # its own and says "Missed call", with the name this time (Phone.settled)
+                    row.update(result="live", ended=None, seen=1)
                 key = mine.key(row["number"])
                 if not mine.db.execute("SELECT 1 FROM calls WHERE key = ? AND start = ?", (key, row["start"])).fetchone():
                     mine.db.execute("INSERT INTO calls(key, %s) VALUES (?%s)" % (", ".join(fields), ", ?" * len(fields)),
