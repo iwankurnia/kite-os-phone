@@ -682,8 +682,11 @@ def test_no_cover_stays_for_ever():
     code = re.sub(r"//.*", "", read(SRC, "src", "kite-cover.cpp"))
     longest = int(re.search(r"LONGEST\s*=\s*(\d+)", code).group(1))
     assert longest <= 20000
-    assert code.count("LONGEST)") >= 2                      # what is asked for, and what is kept
-    assert "unsetenv(\"KITE_COVER\")" in code
+    assert "LONGEST) : fallback" in code                    # what is asked for
+    assert "clamp<int64_t>(limit, 100, START_MOST)" in code # and what is kept: a phone's start has a minute
+    assert int(re.search(r"START_MOST\s*=\s*(\d+)", code).group(1)) <= 60000
+    assert "clamp<int64_t>(atoll(limit), START_LIMIT, START_MOST) : START_LIMIT" in code
+    assert "unsetenv(\"KITE_COVER\")" in code and "unsetenv(\"KITE_COVER_LIMIT\")" in code
     for source in ("first-frame.cpp",):
         patch = read(REPO, "patches", "wayfire", "02-first-frame.patch")
         assert source in patch and "output->commit_seq" in patch
