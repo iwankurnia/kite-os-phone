@@ -13,6 +13,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(1, HERE)
+sys.path.insert(2, "/usr/lib/kite/shell")
 import together  # noqa: E402
 
 SOON = 200                      # ms after a swipe: Start is on its way and the field not yet under the finger, only counted
@@ -99,6 +100,31 @@ class Slow:
         return self.until(lambda st: st["base"] == "home" and not st["panel"], 5)
 
 
+def nobody_hears_the_keys(run, slow):
+    """What a program of the person's own can ask the compositor for says nothing of the keyboard: no place, no moment."""
+    from kiteshell import wf
+    os.environ["WAYFIRE_SOCKET"] = run.s.env["WAYFIRE_SOCKET"]
+    heard = []
+    ear = wf.Watch(heard.append, method="kite-keyboard/taps")
+    slow.search()
+
+    def listen(seconds):
+        from gi.repository import GLib
+        loop = GLib.MainLoop()
+        GLib.timeout_add(int(seconds * 1000), loop.quit)
+        loop.run()
+    listen(1.2)
+    before, told = len(heard), run.s.call("kite-mobile/touches")["touches"]
+    run.type("cal")
+    listen(1.2)
+    run.check("the tap into the search is told, without its place", any(e.get("event") == "kite-keyboard/tap" for e in heard) and
+              not any("x" in e or "y" in e for e in heard), str(heard)[:300])
+    run.check("of the keys nobody hears", len(heard) == before, str(heard[before:])[:300])
+    run.check("and the log of touches has none", run.s.call("kite-mobile/touches")["touches"] == told and told)
+    ear.close()
+    slow.home()
+
+
 def main():
     out = sys.argv[1]
     many = int(sys.argv[2]) if len(sys.argv) > 2 else 20
@@ -128,6 +154,7 @@ def main():
                 run.check(line, len(good) == many)
             else:
                 print("     " + line, flush=True)
+        nobody_hears_the_keys(run, slow)
         text = run.s.log_text()
         with open(os.path.join(out, "log.txt"), "w", encoding="utf-8") as f:
             f.write(text)
