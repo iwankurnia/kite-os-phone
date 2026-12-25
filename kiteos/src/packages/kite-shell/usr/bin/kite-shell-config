@@ -580,6 +580,48 @@ def touchpad_plugin(config, choices, touch=None):
     return config
 
 
+# ------------------------------------------------------------- on a phone --
+PHONE = os.environ.get("KITE_PHONE_CONFIG", "/usr/share/kite/mobile/wayfire.ini")      # package kite-mobile
+PHONE_PLUGIN = "kite-mobile-motion"
+# What may run beside it (autostart begins the session: the shell itself). Everything else that moves windows would fight with
+# it (docs/MOTION.md, "For the shell").
+WITH_PHONE = ("autostart", "kite-rest", "kite-hang", "kite-a11y-keys", "zoom", "kite-magnifier")
+
+
+def on_phone(files=("/etc/machine-info", "/usr/share/kite/device/chassis")):
+    """This is a phone (as kitemobile.active() asks) and its plug-in is there."""
+    forced = os.environ.get("KITE_MOBILE", "")
+    kind = ""
+    for file in files:
+        try:
+            with open(file, encoding="utf-8") as f:
+                kind += f.read().lower()
+        except OSError:
+            pass
+    return (forced == "1" or forced != "0" and "handset" in kind) and plugin_installed(PHONE_PLUGIN) and os.path.exists(PHONE)
+
+
+def phone_layer(config, choices):
+    """The phone's list of plug-ins in place of the laptop's, and the phone's
+    own settings over it: movement, text size, the Back bubble's accent."""
+    phone = read(PHONE)
+    before = config.get("core", {}).get("plugins", "").split()
+    config = merge(config, phone)
+    plugins = [p for p in phone["core"]["plugins"].split() if plugin_installed(p)]
+    config["core"]["plugins"] = " ".join(plugins + [p for p in before if p in WITH_PHONE and p not in plugins])
+    motion = config.setdefault(PHONE_PLUGIN, {})
+    reduce_motion = str(choices.get("kite-shell", {}).get("reduce_motion", "")).strip().lower() in TRUE
+    motion["reduce_motion"] = "true" if reduce_motion else "false"
+    raw = read(LOOK).get(LOOK_RAW, {})
+    try:
+        motion["text_scale"] = "%g" % min(3.0, max(0.5, float(raw.get("scale") or 1)))
+    except ValueError:
+        pass
+    dark = thememode().shell_scheme(theme_mode(choices)) == "dark"
+    motion["bubble_color"], motion["bubble_ink"] = ("\\#2B2B2BFF", "\\#FFFFFFFF") if dark else ("\\#FFFFFFFF", "\\#1B1B1BFF")
+    return merge(config, {k: v for k, v in choices.items() if k == PHONE_PLUGIN})
+
+
 def plugin(rest):
     """The `plugin` subcommand; returns the exit status."""
     if rest == ["list"]:
@@ -665,6 +707,8 @@ def build_now():
     config = extra_plugins(until_sign_out(config))
     config = osk_plugin(config, choices)
     config = touchpad_plugin(config, choices)
+    if on_phone():
+        config = phone_layer(config, choices)
     # `get kite-shell theme_mode` / `theme_shell` answer even before a first choice
     mode = theme_mode(choices)
     shell = config.setdefault("kite-shell", {})

@@ -1,0 +1,3 @@
+run = /repo/tests/mobile/shell/demo.py zoom
+window = kite-zoom
+settle = 300

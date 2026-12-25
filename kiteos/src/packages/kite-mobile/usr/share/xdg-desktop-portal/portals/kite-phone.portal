@@ -1,0 +1,6 @@
+# "May this app use the camera, the microphone, your place?" on the phone: a card
+# of kite-mobile-shell (phoneshell/ask.py). kiteos-portals.conf names it first.
+[portal]
+DBusName=org.freedesktop.impl.portal.desktop.kite.phone
+Interfaces=org.freedesktop.impl.portal.Access;
+UseIn=KiteOS

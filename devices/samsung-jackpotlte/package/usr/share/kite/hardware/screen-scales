@@ -1,3 +1,4 @@
 # Read by kite-scale. The 5.6-inch screen has 1080 x 2220 pixels, 441 to the
-# inch: at 2.5 apps have 432 x 888 to lay out in, about what Android gives them.
-DSI-1 2.5
+# inch: at 3 the phone's shell and apps have 360 x 740 to lay out in (docs/PHONE-UX.md;
+# a whole number, so that nothing is drawn larger and shrunk again).
+DSI-1 3
