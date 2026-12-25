@@ -8,6 +8,7 @@ import kitemobile as km  # noqa: E402
 
 from . import words  # noqa: E402
 
+SAMPLE = "K7QM-2WXR-9FHD-TB4N-6PZC-VY3J-8GSL-5EAU"        # for tests and pictures: opens nothing
 BLANK = "-".join(["····"] * 8)
 
 

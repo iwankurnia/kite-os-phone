@@ -5,8 +5,6 @@ from phonesetup import steps
 
 from . import client, keyview, words
 
-SAMPLE = "K7QM-2WXR-9FHD-TB4N-6PZC-VY3J-8GSL-5EAU"        # the demo's, opens nothing
-
 
 class Recovery(steps.Step):
     title = "Your phone is encrypted"
@@ -29,7 +27,7 @@ class Recovery(steps.Step):
 
     def enter(self):
         if self.setup.demo:
-            self._key(0, [SAMPLE])
+            self._key(0, [keyview.SAMPLE])
         elif not self.setup.secret:             # the phone was off since the PIN: Settings shows the key
             self.setup.forward()
         else:

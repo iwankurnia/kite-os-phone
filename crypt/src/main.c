@@ -111,12 +111,14 @@ static int serve(void)
 	} else if (own && !strcmp(line[0], "saved")) {
 		rc = op_saved(name);
 	} else if (own && (!strcmp(line[0], "check") || !strcmp(line[0], "recovery"))) {
-		int one = op_ask(name);
+		int one = op_ask(name), may = one < 0 ? 0 : guard(name, "check");
 
 		if (one < 0) {
 			rc = PLAIN;
-		} else if (guard(name, "check") == 1) {
+		} else if (may == 1) {
 			rc = WAIT;
+		} else if (may && may != 127) {
+			rc = FAILED;	/* a guard that cannot say is no "go on"; 127: not a phone, no guard */
 		} else {
 			rc = line[0][0] == 'c' ? op_auth(name, line[2]) : op_recovery(name, line[2], shown);
 			if (rc == OK)
@@ -141,6 +143,7 @@ int main(int argc, char **argv)
 	prctl(PR_SET_DUMPABLE, 0);
 	setrlimit(RLIMIT_CORE, &none);
 	signal(SIGPIPE, SIG_IGN);
+	signal(SIGCHLD, SIG_DFL);	/* ignored by who started us, it would hide what our programs say */
 	umask(022);
 	if (geteuid()) {
 		fputs(HELP, stderr);

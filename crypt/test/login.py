@@ -127,10 +127,10 @@ note("somebody whose home is not encrypted signs in as before", pamconv.authenti
      not pamconv.authenticate("other", "ann", None, lambda *_a: "602216")[0])
 no_waiting()
 subprocess.run(["sh", "-c", "echo 'sam ALL=(ALL) ALL' > /etc/sudoers.d/sam; chmod 440 /etc/sudoers.d/sam"], check=True)
+counted = open("/var/lib/kite/tries/ann.root").read()
 for _ in range(7):
     as_ann = (os.setresuid(1001, 1001, 0), ask("check", "ann", "602215"), os.setresuid(0, 0, 0))[1]
-note("for whom nothing is encrypted nothing is counted", as_ann == ["plain"] and not os.path.exists("/var/lib/kite/tries/ann.root") or
-     open("/var/lib/kite/tries/ann.root").read().startswith("0"), as_ann)
+note("for whom nothing is encrypted nothing is counted", as_ann == ["plain"] and open("/var/lib/kite/tries/ann.root").read() == counted, as_ann)
 note("sudo", as_sam(lambda: subprocess.run(["sudo", "-S", "-p", "", "id", "-u"], input=PIN + "\n", capture_output=True, text=True).stdout) == "0\n")
 
 # ------------------------------------------------- questions without PAM --

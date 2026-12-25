@@ -1,4 +1,4 @@
-run = python3 /repo/tests/mobile/crypt_demo.py on
+run = /repo/tests/mobile/crypt_demo.py on
 window = Encryption
 settle = 600
 variants = light dark text160

@@ -253,6 +253,7 @@ def lock(what):
         view.card.tries.failed()
         view.card.known = 6
         view.card.use(6)
+        view.keys_wanted()
         if what == "login-recover":
             view.show_recover()
             view.other.one.entry.set_text("K7QM 2WXR 9FHD TB4N 6PZC")

@@ -113,6 +113,16 @@ table ip nm-shared-t {
         check("an encrypted disk", "sh", "-ec", "cd %s; truncate -s 64M disk; printf pw > key; modprobe -a loop dm_crypt xts; "
               "L=$(losetup -f --show disk); cryptsetup luksFormat -q --pbkdf pbkdf2 --pbkdf-force-iterations 1000 $L key; "
               "cryptsetup open --key-file key $L secret; mkfs.ext4 -q /dev/mapper/secret; cryptsetup close secret; losetup -d $L" % d)
+        # the owner's home (docs/ENCRYPTION.md), and with the processor's own instructions
+        check("an encrypted home", "sh", "-ec", "useradd -m -u 1000 sam; echo secret > /home/sam/letter; chown sam /home/sam/letter; "
+              "echo 204118 | kite-crypt create sam; kite-crypt lock; [ ! -e /home/sam/letter ]; "
+              "echo 204118 | kite-crypt auth sam; grep -q secret /home/sam/letter; [ $(stat -c %U /home/sam/letter) = sam ]; "
+              "if echo 111111 | kite-crypt auth sam; then exit 1; fi")
+        _code, said = run("sh", "-c", "dmesg | grep 'fscrypt: AES'")
+        true("it is encrypted by the processor's instructions", "xts-aes-ce" in said and "cts-cbc-aes-ce" in said, said)
+        _code, said = run("sh", "-c", "cd /home/sam; dd if=/dev/urandom of=big bs=1M count=64 2>/dev/null; sync; echo 3 > /proc/sys/vm/drop_caches; "
+                          "dd if=big of=/dev/null bs=1M 2>&1 | tail -n 1")
+        result("note", "read from an encrypted home, emulated: " + said)
         check("squashfs, overlay", "sh", "-ec", "cd %s; mkdir a b c m u w; echo x > a/f; mksquashfs a s.img -quiet -no-progress; "
               "mount -o loop s.img b; mount -t overlay -o lowerdir=b,upperdir=u,workdir=w none m; echo y > m/g; cat m/f; umount m b" % d)
 
