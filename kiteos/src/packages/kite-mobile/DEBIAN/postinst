@@ -1,5 +1,9 @@
 #!/bin/sh
 set -e
+case "$1" in
+    configure|triggered)            # the trigger: the device package came later and says that this is a phone
+        /usr/lib/kite/mobile/kite-phone-pam on ;;
+esac
 if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
     if kite-life active; then

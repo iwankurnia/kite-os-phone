@@ -1,0 +1,8 @@
+Name: KiteOS phone: PINs of six digits
+Default: yes
+Priority: 300
+Password-Type: Primary
+Password:
+	[success=end default=die]	pam_unix.so use_authtok try_first_pass yescrypt minlen=6
+Password-Initial:
+	[success=end default=die]	pam_unix.so yescrypt minlen=6

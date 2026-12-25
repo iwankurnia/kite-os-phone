@@ -1,0 +1,8 @@
+Name: KiteOS phone: wait after wrong PINs
+Default: yes
+Priority: 1000
+Auth-Type: Primary
+Auth:
+	[success=ignore ignore=ignore default=die]	pam_exec.so quiet /usr/lib/kite/mobile/kite-pin-guard check
+Auth-Initial:
+	[success=ignore ignore=ignore default=die]	pam_exec.so quiet /usr/lib/kite/mobile/kite-pin-guard check

@@ -9,7 +9,9 @@
 #   tools/local plugins               our compositor plug-ins from this checkout (three minutes)
 #   tools/local unit [FOLDER...]      pytest, tests/mobile and tests/media unless told otherwise (seconds)
 #   tools/local screens OUT [NAME...] pictures of the screens whose names contain NAME (five seconds each); all without a name
-#   tools/local run OUT --touch|--typing|--perf|--does|--soak|--lock|--apps [...]
+#   tools/local run OUT --touch|--typing|--perf|--does|--soak|--lock|--apps|--together [...]
+#                                     (--together: the shell with the gestures plug-in, the real lock, sign-in and first start)
+#   tools/local pin                   PINs with a real account and real PAM
 #   tools/local kiteos [SUITE...]     KiteOS's own tests (kiteos/src/tests/test-SUITE.sh), all without a name
 #   tools/local lint                  shellcheck and the scripts' own tests, as the Image workflow begins
 #   tools/local round OUT             all of the above, one after the other, and a summary: before asking for a merge
@@ -86,6 +88,10 @@ case $what in
 		[ $# -gt 0 ] || set -- tests/mobile tests/media
 		box -v "$REPO:/repo:ro" "$IMAGE" python3 -B -m pytest -q -p no:cacheprovider "${@/#//repo/}"
 		;;
+	pin)
+		turn quick
+		box -v "$REPO:/repo:ro" "$IMAGE" /repo/tests/mobile/pin/real.sh
+		;;
 	kiteos)
 		if [ $# = 0 ]; then turn; else turn quick; fi
 		# a copy inside the container: the tests write beside what they test
@@ -110,13 +116,15 @@ case $what in
 		step() { # NAME COMMAND...
 			local name=$1 from=$SECONDS; shift
 			if "$0" "$@" > "$out/$name.log" 2>&1; then r=ok; else r=FAILED; fi
-			printf '%-9s %-8s %4d s  %s\n' "$name" "$r" $((SECONDS - from)) "$(grep -E 'screens, [0-9]+ findings|checks, [0-9]+ failed|passed|within the limits|FAILED:' "$out/$name.log" | tail -n 1)" | tee -a "$out/summary"
+			printf '%-9s %-8s %4d s  %s\n' "$name" "$r" $((SECONDS - from)) "$(grep -E 'screens, [0-9]+ findings|checks, [0-9]+ failed|passed|within the limits|FAILED:|^[0-9]+ failed' "$out/$name.log" | tail -n 1)" | tee -a "$out/summary"
 		}
 		step lint lint
 		step unit unit
 		for p in 1 2 3 4; do PART=$p/4 step "screens$p" screens "$out/screens$p"; done
 		step touch run "$out/touch" --touch
 		step typing run "$out/typing" --typing
+		step together run "$out/together" --together
+		step pin pin
 		step does run "$out/does" --does
 		step soak run "$out/soak" --soak
 		step perf run "$out/perf" --perf

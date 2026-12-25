@@ -98,7 +98,7 @@ ln -s /dev/null "$MNT/etc/systemd/system/serial-getty@hvc0.service"
 echo virtio_console > "$MNT/etc/modules-load.d/kite-test.conf"
 # The phone's device tree says "handset"; the VM's says nothing
 echo CHASSIS=handset > "$MNT/etc/machine-info"
-echo "Virtual-1 2.5" >> "$MNT/usr/share/kite/hardware/screen-scales"
+echo "Virtual-1 3" >> "$MNT/usr/share/kite/hardware/screen-scales"
 
 echo "==> what BOOT holds, and packages with a new kernel"
 # QEMU starts Debian's kernel, whatever BOOT holds: both images say that they are that one

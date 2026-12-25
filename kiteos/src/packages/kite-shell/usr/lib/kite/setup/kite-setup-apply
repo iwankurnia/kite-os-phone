@@ -24,6 +24,10 @@ shell. Secrets (passwords) come on stdin, never on a command line.
   kite-setup-apply signin add face|fingerprint      enrol for the account made
   kite-setup-apply signin use METHOD PLACE on|off   PLACE: login, lock, admin
   kite-setup-apply extras PACKAGE...        kite-update --add each
+  kite-setup-apply clock 2026-12-25T10:24   the clock, when no network can set it
+  kite-setup-apply choices KEY=VALUE...     what the first session of a phone takes over
+        (/var/lib/kite/first-run.json): checkins=often|normal|rare, updates=on|off,
+        large-text=on|off
   kite-setup-apply finish NAME              the normal login screen from now
         on, setup switched off (the app then logs NAME in through greetd
         itself, with the password just typed)
@@ -592,6 +596,48 @@ def write_bytes(rel, data, mode, owner=None):
     os.replace(tmp, target)
 
 
+PINS = "var/lib/kite/pins"
+
+
+def keep_pin(name, password):
+    """"sam 6": this password is a PIN of six digits, so the lock screen of a
+    phone shows the number pad. Only on a phone, never the digits."""
+    chassis = (read("usr/share/kite/device/chassis") or "") + (read("etc/machine-info") or "")
+    lines = [line for line in (read(PINS) or "").splitlines() if line.split()[:1] != [name]]
+    if "handset" in chassis and re.fullmatch(r"[0-9]{6,12}", password):
+        lines.append("%s %d" % (name, len(password)))
+    elif not lines and read(PINS) is None:
+        return
+    write(PINS, "".join(line + "\n" for line in lines))
+
+
+def cmd_clock(args):
+    if len(args) != 1 or not re.fullmatch(r"20[2-9][0-9]-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]", args[0]):
+        raise Refused("say: clock 2026-12-25T10:24")
+    try:
+        when = datetime.datetime.fromisoformat(args[0])
+    except ValueError:
+        raise Refused("that day does not exist")
+    run(["timedatectl", "set-ntp", "false"], timeout=20)
+    must(["timedatectl", "set-time", when.strftime("%Y-%m-%d %H:%M:00")], "Setting the clock")
+    run(["timedatectl", "set-ntp", "true"], timeout=20)         # right again as soon as there is a network
+    say("The clock is set")
+
+
+CHOICES = {"checkins": ("often", "normal", "rare"), "updates": ("on", "off"), "large-text": ("on", "off")}
+
+
+def cmd_choices(args):
+    import json
+    out = {}
+    for arg in args:
+        key, _, value = arg.partition("=")
+        if value not in CHOICES.get(key, ()):
+            raise Refused("say: choices checkins=often|normal|rare updates=on|off large-text=on|off")
+        out[key] = value
+    write("var/lib/kite/first-run.json", json.dumps(out, sort_keys=True) + "\n")
+
+
 def cmd_user(args):
     if len(args) not in (2, 3):
         raise Refused("say: user NAME FULL-NAME [PICTURE]")
@@ -627,7 +673,11 @@ def cmd_user(args):
     if not any(r["name"] == name and r["uid"] == uid and r["home"] == home for r in recs["accounts"]):
         recs["accounts"] = [r for r in recs["accounts"] if r["name"] != name] + [rec]
         save_records(recs)
+    phone_pam = "/usr/lib/kite/mobile/kite-phone-pam"
+    if os.path.exists(phone_pam):       # on a phone: six digits may be a password, and wrong ones make one wait
+        subprocess.run([phone_pam, "on"], stdin=subprocess.DEVNULL, check=False)
     must(["chpasswd"], "Setting the password", stdin="%s:%s\n" % (name, password))
+    keep_pin(name, password)
     uid, gid, home = passwd()[name]
     if data is not None:
         set_picture(name, uid, gid, home, data, kite)
@@ -783,6 +833,7 @@ def cmd_cleanup(args):
 # ---------------------------------------------------------------- main --
 COMMANDS = {"prepare": cmd_prepare, "locale": cmd_locale, "timezone": cmd_timezone, "keyboard": cmd_keyboard,
             "wifi": cmd_wifi, "update": cmd_update, "user": cmd_user, "hostname": cmd_hostname,
+            "clock": cmd_clock, "choices": cmd_choices,
             "signin": cmd_signin, "extras": cmd_extras, "finish": cmd_finish, "reset": cmd_reset,
             "cleanup": cmd_cleanup}
 ANY_TIME = ("prepare", "reset", "cleanup")

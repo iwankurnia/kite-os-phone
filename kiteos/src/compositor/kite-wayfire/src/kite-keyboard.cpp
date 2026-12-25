@@ -20,18 +20,28 @@
 //                        one finger's tap on a window ends (under half a
 //                        second, not moved), before the app hears of it. The
 //                        phone's keyboard opens for a field that was tapped,
-//                        not for one a page put the focus into. Not on
-//                        layer-shell surfaces (its own keys, the shell).
+//                        not for one a page put the focus into. On a surface
+//                        of the shell (Start's search, a password question)
+//                        it says "layer": true; never on the keyboard's own.
 //                        A moment later "kite-keyboard/field-tap" follows when
 //                        the text cursor stands where the tap was: the field
 //                        that was tapped had the focus before, so the input
 //                        method hears nothing new, and the keyboard comes again.
+//
+//   kite-keyboard/field  {}: {"purpose", "hint"} (text-input-v3's numbers) of the
+//                        text field with the focus, 0 and 0 without one. Wayfire's
+//                        input-method-v1 passes them on with the field's next
+//                        change only: wlroots says "enabled" and nothing else for
+//                        the commit that enables it. A PIN's field would get
+//                        letters until the first key was pressed.
 //
 // Cost: one wl_listener per keyboard on its modifiers and keymap events
 // (wlroots emits them on modifier keys too; the plug-in only compares two
 // numbers then and sends nothing unless the layout changed). Nothing runs
 // while no key is pressed. Taps are looked at only while somebody listens: a
 // few comparisons per touch event, one message per tap.
+#include "kite-touch-mark.hpp"
+
 #include <wayfire/core.hpp>
 #include <wayfire/input-device.hpp>
 #include <wayfire/nonstd/wlroots-full.hpp>
@@ -63,6 +73,7 @@ class kite_keyboard_t : public wf::plugin_interface_t
         ipc->register_method("kite-keyboard/next", on_next);
         ipc->register_method("kite-keyboard/watch", on_watch);
         ipc->register_method("kite-keyboard/taps", on_taps);
+        ipc->register_method("kite-keyboard/field", [this] (auto) { return field_json(); });
         ipc->connect(&on_client_gone);
         wf::get_core().connect(&on_device_added);
         for (auto& dev : wf::get_core().get_input_devices())
@@ -75,7 +86,7 @@ class kite_keyboard_t : public wf::plugin_interface_t
 
     void fini() override
     {
-        for (auto m : {"state", "set", "next", "watch", "taps"})
+        for (auto m : {"state", "set", "next", "watch", "taps", "field"})
         {
             ipc->unregister_method(std::string("kite-keyboard/") + m);
         }
@@ -333,22 +344,23 @@ class kite_keyboard_t : public wf::plugin_interface_t
         return wf::ipc::json_ok();
     };
 
-    // After Wayfire has placed the finger, so that its position is known.
+    // From the events themselves: of a finger that the compositor keeps for a gesture (Home, Back, a card in Task
+    // view) Wayfire does not follow the way.
     wf::signal::connection_t<wf::post_input_event_signal<wlr_touch_down_event>> on_down =
         [this] (wf::post_input_event_signal<wlr_touch_down_event> *ev)
     {
         down.insert(ev->event->touch_id);
         finger = (down.size() == 1) ? ev->event->touch_id : -1;     // a second finger: no tap
         since  = ev->event->time_msec;
-        from   = wf::get_core().get_touch_position(ev->event->touch_id);
+        from   = kite::touch::point(ev->event->touch, ev->event->x, ev->event->y);
     };
 
-    wf::signal::connection_t<wf::post_input_event_signal<wlr_touch_motion_event>> on_motion =
-        [this] (wf::post_input_event_signal<wlr_touch_motion_event> *ev)
+    wf::signal::connection_t<wf::input_event_signal<wlr_touch_motion_event>> on_motion =
+        [this] (wf::input_event_signal<wlr_touch_motion_event> *ev)
     {
         if ((finger >= 0) && (ev->event->touch_id == finger))
         {
-            auto at = wf::get_core().get_touch_position(finger);
+            auto at = kite::touch::point(ev->event->touch, ev->event->x, ev->event->y);
             if ((std::abs(at.x - from.x) > TAP_PX) || (std::abs(at.y - from.y) > TAP_PX))
             {
                 finger = -1;
@@ -363,28 +375,37 @@ class kite_keyboard_t : public wf::plugin_interface_t
         down.erase(ev->event->touch_id);
         if ((finger < 0) || (ev->event->touch_id != finger))
         {
-            return;
+            return no_tap("moved, or a second finger");
         }
 
         finger = -1;
-        if (ev->event->time_msec - since > TAP_MS)
+        if (ev->mode == wf::input_event_processing_mode_t::IGNORE)
         {
-            return;
+            return no_tap("the compositor's own");
         }
 
-        auto view = wf::toplevel_cast(wf::get_core().get_view_at(from));
-        if (!view)
+        if (ev->event->time_msec - since > TAP_MS)
         {
-            return;
+            return no_tap("held for " + std::to_string(ev->event->time_msec - since) + " ms");
+        }
+
+        // (kite-touch's shield may lie over everything)
+        auto hit  = kite::touch::find_node_under(from);
+        auto view = hit ? wf::node_to_view(hit->node->shared_from_this()) : nullptr;
+        if (view && (view->get_app_id() == "kite-osk"))
+        {
+            return no_tap("on the keyboard");
         }
 
         nlohmann::json event;
         event["event"] = "kite-keyboard/tap";
-        event["view"]  = view->get_id();
+        event["view"]  = view ? (int)view->get_id() : 0;
+        event["app-id"] = view ? view->get_app_id() : "";
         event["x"]     = from.x;
         event["y"]     = from.y;
-        auto surface   = view->get_wlr_surface();
+        auto surface   = view ? view->get_wlr_surface() : nullptr;
         event["time"]  = ev->event->time_msec;
+        event["layer"] = !view || (wf::toplevel_cast(view) == nullptr);
         event["x11"]   = surface && (wlr_xwayland_surface_try_from_wlr_surface(surface) != nullptr);
         tell_taps(event);
         after.set_timeout(AFTER_MS, [this, at = from] ()
@@ -398,12 +419,41 @@ class kite_keyboard_t : public wf::plugin_interface_t
         });
     };
 
+    /** For tests: why the keyboard was not told of a tap. */
+    void no_tap(const std::string& why)
+    {
+        nlohmann::json event;
+        event["event"] = "kite-keyboard/no-tap";
+        event["why"]   = why;
+        tell_taps(event);
+    }
+
     void tell_taps(const nlohmann::json& event)
     {
         for (auto c : tap_watchers)
         {
             c->send_json(event);
         }
+    }
+
+    nlohmann::json field_json()
+    {
+        auto out = wf::ipc::json_ok();
+        out["purpose"] = out["hint"] = 0;
+        wlr_text_input_v3 *input;
+        if (auto manager = wf::get_core().protocols.text_input)
+        {
+            wl_list_for_each(input, &manager->text_inputs, link)
+            {
+                if (input->current_enabled && input->focused_surface)
+                {
+                    out["purpose"] = (int)input->current.content_type.purpose;
+                    out["hint"]    = (int)input->current.content_type.hint;
+                }
+            }
+        }
+
+        return out;
     }
 
     // The text cursor of the field with the focus (text-input-v3) is on the line at AT.

@@ -95,6 +95,7 @@ class phone_t
     std::shared_ptr<stage_t> stage;
     std::shared_ptr<page_node_t> backing;
     std::unique_ptr<pops_t> pops;
+    std::vector<std::weak_ptr<wf::view_interface_t>> cards_up; // role card, the topmost last
     std::function<void(const json_t&)> tell;
 
     std::vector<std::unique_ptr<task_t>> tasks; // the oldest first
@@ -149,7 +150,7 @@ class phone_t
     bool on = false, running = false, hooked = false, broken = false;
     bool saver = false;
     trace_t trace;
-    wf::wl_idle_call later, on_lock;
+    wf::wl_idle_call later, on_lock, question_gone;
     wf::wl_timer<false> alarm;
     wf::wl_listener_wrapper on_present, on_keyboard_commit;
 
@@ -187,6 +188,7 @@ class phone_t
             return list;
         }, [this] () { redraw(); });
         later.set_callback([this] () { settle(); });
+        question_gone.set_callback([this] () { focus_behind(); });
         on_lock.set_callback([this] ()
         {
             if (locked())
@@ -236,6 +238,7 @@ class phone_t
         on_scene.disconnect();
         on_lock.disconnect();
         later.disconnect();
+        question_gone.disconnect();
         alarm.disconnect();
         on_present.disconnect();
         on_keyboard_commit.disconnect();
@@ -945,6 +948,12 @@ class phone_t
             }
         }
 
+        // An app that opens behind a question does not take the words from it.
+        if (auto asking = question_view(); asking && asking->get_keyboard_focus_surface())
+        {
+            who = asking;
+        }
+
         wf::get_core().seat->focus_view(who);
     }
 
@@ -1348,7 +1357,7 @@ class phone_t
         put_away_others();
         if (!locked())
         {
-            wf::get_core().seat->focus_view(nullptr);
+            focus_nobody();
         }
 
         close_chrome();
@@ -1451,7 +1460,7 @@ class phone_t
             focus(t);
         } else if (!locked())
         {
-            wf::get_core().seat->focus_view(nullptr); // what is typed now is for nobody
+            focus_nobody(); // what is typed now is for nobody
         }
 
         reveal.to(0, tuning::MOVE);
@@ -1487,7 +1496,7 @@ class phone_t
         put_away_others();
         if (!locked())
         {
-            wf::get_core().seat->focus_view(nullptr);
+            focus_nobody();
         }
 
         open_chrome();
@@ -1652,7 +1661,7 @@ class phone_t
             focus(*t);
         } else if (!locked())
         {
-            wf::get_core().seat->focus_view(nullptr);
+            focus_nobody();
         }
     }
 
@@ -1974,6 +1983,14 @@ class phone_t
         }
     }
 
+    void keyboard_on_top()
+    {
+        if (auto v = keyboard.view.lock())
+        {
+            wf::scene::readd_front(output->node_for_layer(wf::scene::layer::OVERLAY), v->get_root_node());
+        }
+    }
+
     void keyboard_mapped(wayfire_view v, motion_surface_t *m)
     {
         keyboard.view   = v->weak_from_this();
@@ -2102,6 +2119,7 @@ class phone_t
         if (up)
         {
             park_keyboard(false);
+            keyboard_on_top(); // of the question it types into
         }
 
         if (keyboard.motion)
@@ -2172,6 +2190,11 @@ class phone_t
 
     void leave_keyboard()
     {
+        if (keyboard.up && !keyboard.for_app && question())
+        {
+            return; // it types into the question, not into what goes or comes behind it
+        }
+
         hide_keyboard(KITE_MOTION_SURFACE_V1_REASON_OTHER);
         keyboard.before.reset(); // the app is on its way: no page to move
     }
@@ -2311,6 +2334,76 @@ class phone_t
 
     // ================================================================== Back ==
 
+    /** What asks for an answer before anything else goes on: the topmost card
+     *  that is as large as the screen (a password question, the power menu).
+     *  Volume and a notification that pops up are smaller and stop nothing. */
+    wayfire_view question_view()
+    {
+        const auto s = screen();
+        for (auto it = cards_up.rbegin(); it != cards_up.rend(); ++it)
+        {
+            auto v = it->lock();
+            auto w = v && v->is_mapped() ? v->get_wlr_surface() : nullptr;
+            if (w && (w->current.width >= s.w - 1) && (w->current.height >= s.h - 1))
+            {
+                return wayfire_view{v.get()};
+            }
+        }
+
+        return nullptr;
+    }
+
+    motion_surface_t *question()
+    {
+        auto v = question_view();
+        return v ? protocol.find(v->get_wlr_surface()) : nullptr;
+    }
+
+    /** Home and Task view take no words. A question keeps them, whatever
+     *  happens behind it. */
+    void focus_nobody()
+    {
+        auto v = question_view();
+        wf::get_core().seat->focus_view(v && v->get_keyboard_focus_surface() ? v : nullptr);
+    }
+
+    /** The question has gone: the words are for what was behind it. */
+    void focus_behind()
+    {
+        if (locked() || question_view())
+        {
+            return;
+        }
+
+        for (auto p : {&shade_left, &shade_right, &start})
+        {
+            auto v = p->open ? p->view.lock() : nullptr;
+            if (v && v->get_keyboard_focus_surface())
+            {
+                wf::get_core().seat->focus_view(wayfire_view{v.get()});
+                return;
+            }
+        }
+
+        focus_front();
+    }
+
+    /** The question goes, as if nobody had answered. */
+    void drop_question(int reason)
+    {
+        auto m = question();
+        if (m && may_dismiss(m, reason == KITE_MOTION_SURFACE_V1_REASON_BACK ? KITE_MOTION_SURFACE_V1_DISMISS_BACK :
+            KITE_MOTION_SURFACE_V1_DISMISS_DRAG))
+        {
+            if (!keyboard.for_app)
+            {
+                hide_keyboard(KITE_MOTION_SURFACE_V1_REASON_OTHER); // it typed in this
+            }
+
+            m->send_dismissed(reason);
+        }
+    }
+
     back_t::kind_t back_would()
     {
         if (!menus().empty())
@@ -2321,6 +2414,11 @@ class phone_t
         if (keyboard.up && keyboard.motion)
         {
             return back_t::KEYBOARD;
+        }
+
+        if (question())
+        {
+            return back_t::CARD;
         }
 
         if (start.open || shade_left.open || shade_right.open)
@@ -2370,7 +2468,7 @@ class phone_t
     bool back_possible()
     {
         return (base != base_t::HOME) || start.open || shade_left.open || shade_right.open || keyboard.up ||
-               !menus().empty();
+               !menus().empty() || question();
     }
 
     void do_back()
@@ -2389,6 +2487,17 @@ class phone_t
 
           case back_t::KEYBOARD:
             hide_keyboard(KITE_MOTION_SURFACE_V1_REASON_BACK);
+            break;
+
+          case back_t::CARD:
+            if (auto m = question(); m && (m->back != KITE_MOTION_SURFACE_V1_BACK_LEAVE))
+            {
+                m->send_back(); // a page inside it
+            } else
+            {
+                drop_question(KITE_MOTION_SURFACE_V1_REASON_BACK);
+            }
+
             break;
 
           case back_t::PANEL:
@@ -2591,7 +2700,7 @@ class phone_t
     {
         edges_t e;
         e.sides = back_possible();
-        e.top   = (shade_left.there() || shade_right.there()) && !shade_left.open && !shade_right.open;
+        e.top   = (shade_left.there() || shade_right.there()) && !shade_left.open && !shade_right.open && !question();
         return e;
     }
 
@@ -2615,6 +2724,15 @@ class phone_t
         {
           case edge_t::BOTTOM:
           {
+            if (question())
+            {
+                drop_question(KITE_MOTION_SURFACE_V1_REASON_DRAG);
+                if ((base == base_t::HOME) && !open_shade() && !start.open)
+                {
+                    return false; // Home is right behind it
+                }
+            }
+
             if (auto p = open_shade())
             {
                 return hold_a_panel(hold_t::PANEL_UP, *p, "panel-hold");
@@ -4816,6 +4934,16 @@ class phone_t
         } else if (role == KITE_MOTION_SURFACE_V1_ROLE_CARD)
         {
             wf::scene::readd_front(over, v->get_root_node());
+            if (keyboard.up)
+            {
+                keyboard_on_top();
+            }
+
+            cards_up.erase(std::remove_if(cards_up.begin(), cards_up.end(), [] (const std::weak_ptr<wf::view_interface_t>& c)
+            {
+                return c.expired();
+            }), cards_up.end());
+            cards_up.push_back(v->weak_from_this());
             pops->comes(v);
         } else if (role == KITE_MOTION_SURFACE_V1_ROLE_HOME)
         {
@@ -4850,7 +4978,17 @@ class phone_t
 
         if (auto m = protocol.find(v->get_wlr_surface()); m && (m->role == KITE_MOTION_SURFACE_V1_ROLE_CARD))
         {
+            const bool asked = question_view() == v;
+            cards_up.erase(std::remove_if(cards_up.begin(), cards_up.end(), [&] (const std::weak_ptr<wf::view_interface_t>& c)
+            {
+                return c.lock().get() == v.get();
+            }), cards_up.end());
             pops->goes(v, scale());
+            if (asked)
+            {
+                question_gone.run_once();
+            }
+
             return;
         }
 
@@ -5333,6 +5471,7 @@ class phone_t
         } else if (what == "home")
         {
             drop_hold();
+            drop_question(KITE_MOTION_SURFACE_V1_REASON_OTHER);
             close_panels(KITE_MOTION_SURFACE_V1_REASON_OTHER);
             if (base != base_t::HOME)
             {

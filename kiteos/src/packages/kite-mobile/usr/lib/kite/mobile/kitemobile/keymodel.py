@@ -257,6 +257,7 @@ class Wish:
         self.was_up = {}        # window -> it was up when the field went
         self.tapped = -9.0
         self.keys = False       # somebody types on real keys
+        self.auto = True        # Settings > Keyboard, "Open it by itself"
 
     def tap(self, now):
         self.tapped = now
@@ -268,7 +269,7 @@ class Wish:
         touched = now - self.tapped < self.TAP_S
         if touched:
             self.keys = False
-        if self.keys:
+        if self.keys or not self.auto:
             return self.up
         if not self.taps or touched or (fresh and self.was_up.get(self.window)):
             self.up = True

@@ -1,0 +1,3 @@
+run = /repo/tests/mobile/shell/demo.py setup-name
+window = Set up KiteOS
+settle = 500
