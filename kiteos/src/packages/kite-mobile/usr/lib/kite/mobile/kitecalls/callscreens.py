@@ -539,6 +539,10 @@ class Slide(Gtk.DrawingArea):
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.BUTTON_MOTION_MASK |
                         Gdk.EventMask.TOUCH_MASK)
         drag = self.drag = Gtk.GestureDrag.new(self)
+        # Before GTK makes a press of the finger: claim() takes back the press of what lies under a gesture, and
+        # that was this slide itself, which so let go of its own finger. (It held once where nothing had called
+        # claim() before: on the lock and the sign-in screen the first alarm could be stopped, the next could not.)
+        drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         drag.connect("drag-begin", self.begin)
         drag.connect("drag-update", self.move)
         drag.connect("drag-end", self.end)
