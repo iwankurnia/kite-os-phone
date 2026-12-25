@@ -15,6 +15,8 @@ Base is a kiteui.Window, which on a phone has a title row and one child
 import kitemobile as km
 from gi.repository import GLib, Gtk
 
+from kitemobile import metrics
+
 from . import look
 
 
@@ -45,7 +47,14 @@ class Form:
         return self.stack.top_page()
 
     def snack(self, text, **how):
-        return self.frame.snack(text, **how)
+        """Over the page's foot, not on it: "Undo" stands there for seven seconds,
+        and the red button of a recorder must not wait for that."""
+        bar = self.frame.snack(text, **how)
+        page = self.top()
+        holder = getattr(page, "foot_holder", None) if getattr(page, "foot", None) is not None else None
+        if holder is not None:
+            bar.set_margin_bottom(holder.get_preferred_height()[1] + metrics.SMALL)
+        return bar
 
     def back_changed(self):
         self.frame.back_changed()
