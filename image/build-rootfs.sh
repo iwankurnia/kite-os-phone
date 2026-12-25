@@ -1,10 +1,10 @@
 #!/bin/bash
 # Make the root file system of a phone: Debian 13 for arm64 with its security
-# updates, KiteOS from out/kiteos (kiteos/build.sh) and the phone's packages
+# updates, KiteOS from out/kiteos and out/kiteos-native (kiteos/build.sh) and the phone's packages
 # from out/packages (image/build-packages.sh). Run as root on Debian 13 for
 # arm64 with mmdebstrap; in GitHub Actions, not on the owner's laptop.
 # Usage: image/build-rootfs.sh <device>
-#   KITEOS_SRC=folder          KiteOS's patched source (default work/kite-os)
+#   KITEOS_SRC=folder          a copy of kiteos/src (default work/kite-os)
 #   KITE_DEV=1                 the development image: ssh over the USB cable
 #   KITE_DEV_SSH_KEY="ssh-..." the public key that may come in (without it:
 #                              nobody until `kite-dev-key add` on the phone);
@@ -32,10 +32,10 @@ ROOT=$W/root
 # ------------------------------------------------------------- our packages --
 REPO=$W/repo
 mkdir "$REPO"
-cp "$T"/out/kiteos/*.deb "$T"/out/packages/*.deb "$REPO/"
+cp "$T"/out/kiteos/*.deb "$T"/out/kiteos-native/*.deb "$T"/out/packages/*.deb "$REPO/"
 [ -n "${KITE_DEV:-}" ] || rm -f "$REPO"/kite-device-phone-dev_*.deb
 (cd "$REPO" && apt-ftparchive packages . > Packages)
-OURS="kite-system kite-shell kite-storage kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style"
+OURS="kite-system kite-shell kite-storage kite-mobile kite-firewall kite-wayfire kite-cage kite-wayfire-plugins kite-qt-style"
 # and everything in out/packages: the device's, the kernel's, a modem's
 for deb in "$T"/out/packages/*.deb; do
 	name=$(dpkg-deb -f "$deb" Package)

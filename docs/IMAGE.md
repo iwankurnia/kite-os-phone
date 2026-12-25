@@ -13,8 +13,8 @@ What is written to the phone, how it is made, and what is proven. The steps for 
 Nothing else on the phone is ever written, by the scripts or by the running system.
 
 ```
-kiteos/          the KiteOS release the phone runs (version.conf), fetched and built for arm64
-kite-os-patches/ what KiteOS itself needs changed; for the owner to review for kite-os
+kiteos/          our copy of KiteOS with the phone's shell and apps (src), and how it is built for arm64
+kite-os-patches/ what KiteOS itself needs changed, already in kiteos/src; for the owner to review for kite-os
 packages/        kite-device-phone (every phone), kite-device-phone-dev (development only)
 devices/*/package/   kite-device-<maker>-<codename>: one phone
 image/           packages.list, the start-up image, the root file system, its checks
@@ -122,24 +122,15 @@ and 3.7.0; the backup and flash scripts do what they say on a phone made of file
 the memory for the kernel's last messages over a restart (its address worked on a twin tablet), the rescue shell over
 USB, the volume buttons in the start-up image, sizes on the real screen, and that TWRP writes as the scripts expect.
 
-## Building from kiteos/src instead
+## Where KiteOS comes from
 
-`kiteos/src` is this project's own copy of KiteOS. Until the change below the image is built from the pinned public
-release, which is what the first test on the phone should run. To switch:
-
-1. Apply **all eight** patches to the copy, once, and commit: `for p in kite-os-patches/*.patch; do git apply
-   --directory=kiteos/src "$p"; done` (they apply without a change to the copy imported on 24 December). 0003 to 0008 are
-   the phone's screen and layout, 0002 keeps shared libraries where they are on arm64, 0001 keeps `kite-update` to
-   arm64. Keep the folder `kite-os-patches/` as the list of what to offer to kite-os; 0002 and 0007 mend faults there.
-2. `kiteos/source.sh`: copy `kiteos/src/` to the folder it is given instead of cloning and patching. It must stay a copy:
-   `kiteos/build.sh` deletes packages in it and changes versions. `image/build-rootfs.sh` takes the image's hooks from
-   the same folder (`KITEOS_SRC`), so nothing changes there.
-3. `kiteos/version.conf`: the repository and commit go; `KITEOS_TAG` (shown in Settings > About, and in
-   `kite-image.conf`) becomes our own version, and `PHONE_REVISION` counts on.
-4. `kite-mobile`: add it to `keep` in `kiteos/build.sh` if it lives in `kiteos/src/packages`, or put it in `packages/`,
-   where `image/build-packages.sh` picks it up by itself. Then name it in `OURS` in `image/build-rootfs.sh` (only for
-   the first case) and in the list of `image/check-rootfs.sh`.
-5. The caches need nothing: the workflow's key covers all of `kiteos/`.
+From our own copy, `kiteos/src`: KiteOS 2026.12.16 (git subtree) with the eight patches of `kite-os-patches/` in it and the
+phone's shell and apps in `packages/kite-mobile`. `kiteos/build.sh native` builds what is compiled (the compositor, its
+plug-ins, Qt's look), `kiteos/build.sh apps` the programs; the workflow keeps the two apart, so a changed page does not
+compile the compositor again. Both work on a copy in `work/`, because they delete packages and raise versions.
+Raise `PHONE_REVISION` in `kiteos/version.conf` with every image that somebody gets. A new release of KiteOS comes in with
+`git subtree pull` and a new `KITEOS_TAG`. `kite-os-patches/` stays as the list of what to offer to kite-os; 0002 and 0007 mend
+faults there. The first image made for the test of the hardware (49f8167) was still KiteOS's tablet layout.
 
 ## Not done
 
