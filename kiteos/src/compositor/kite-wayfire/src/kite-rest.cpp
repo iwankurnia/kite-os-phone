@@ -129,7 +129,7 @@ struct clipboard_t
     clipboard_t& operator =(const clipboard_t&) = delete;
 };
 
-pid_t pid_of(wl_client *client)
+pid_t client_pid(wl_client *client)
 {
     pid_t pid = 0;
     if (client)
@@ -182,7 +182,7 @@ class kite_rest_t : public wf::plugin_interface_t
         on_drag.set_callback([] (void *data)
         {
             auto drag = static_cast<wlr_drag*>(data);
-            keep(drag->source, drag->seat_client ? kite::pid_of(drag->seat_client->client) : 0);
+            keep(drag->source, drag->seat_client ? client_pid(drag->seat_client->client) : 0);
         });
         on_drag.connect(&wf::get_core().get_current_seat()->events.start_drag);
         lit = !dark();
@@ -244,7 +244,7 @@ class kite_rest_t : public wf::plugin_interface_t
     void take_over(wlr_idle_inhibitor_v1 *inhibitor)
     {
         auto& mine = inhibitors.emplace_back();
-        mine.pid = kite::pid_of(wl_resource_get_client(inhibitor->resource));
+        mine.pid = client_pid(wl_resource_get_client(inhibitor->resource));
         if (!hidden.count(mine.pid))
         {
             mine.counts.emplace();
@@ -298,7 +298,7 @@ class kite_rest_t : public wf::plugin_interface_t
         auto seat    = wf::get_core().get_current_seat();
         auto focused = seat->keyboard_state.focused_client;
         pid_t x11    = 0;
-        if (!keep(seat->selection_source, focused ? kite::pid_of(focused->client) : 0) && seat->selection_source)
+        if (!keep(seat->selection_source, focused ? client_pid(focused->client) : 0) && seat->selection_source)
         {
 #if WF_HAS_XWAYLAND
             auto surface = seat->keyboard_state.focused_surface;
