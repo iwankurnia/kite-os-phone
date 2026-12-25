@@ -139,6 +139,20 @@ for _ in range(7):
 note("for whom nothing is encrypted nothing is counted", as_ann == ["plain"] and open("/var/lib/kite/tries/ann.root").read() == counted, as_ann)
 note("sudo", as_sam(lambda: subprocess.run(["sudo", "-S", "-p", "", "id", "-u"], input=PIN + "\n", capture_output=True, text=True).stdout) == "0\n")
 
+
+
+def past_everybody(name, secrets):
+    """pam_unix's own helper, asked by the person's program without PAM"""
+    who = pwd.getpwnam(name)
+    return [subprocess.run(["setpriv", "--reuid=%d" % who.pw_uid, "--regid=%d" % who.pw_gid, "--clear-groups", "/usr/sbin/unix_chkpwd", name, "nullok"],
+                           input=s + "\0", capture_output=True, text=True).returncode for s in secrets]
+
+
+answers = past_everybody("ann", ["%06d" % i for i in range(8)] + ["602215"])
+note("known: without encryption a program tries PINs with nobody counting", 0 not in answers[:8] and answers[8] == 0, answers)
+answers = past_everybody("sam", [PIN])
+note("with it that way knows nothing", answers != [0], answers)
+
 # ------------------------------------------- what the keyring is given --
 KEEP = """#!/usr/bin/python3
 import sys

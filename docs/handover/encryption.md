@@ -21,12 +21,8 @@ Design, decision and what it is worth: [../ENCRYPTION.md](../ENCRYPTION.md). `wi
 | `kernel-boot.yml` | the phone's kernel configuration encrypts, with the processor's instructions |
 | screens `set-encryption-*`, `shell-setup-recovery`, `shell-login-forgot`, `shell-login-recover` | `tools/local screens OUT encryption recover` |
 
-## Going on from here (25 December 2026, 20:00)
-1. Encryption is green with the second round's fixes: run 51786856476, 115 checks.
-2. **Read Image run 51787400294**, on the final code (45 minutes from 20:05). Run 51772914971 showed the whole way before the audit:
-   encrypted by the first start, an alarm before the sign-in, the PIN, the storage searched after switch-off. 51780078696 showed the real alarm stopped on the sign-in screen.
-   Never seen green yet: "a forgotten PIN" in the virtual phone (`forgotten()`: it tapped too early, mended), and touch after ten minutes at Home (the screen went off; `prepare.sh` mended).
-3. Pictures of `shell-setup-recovery` with its new words, `shell-login-forgot`; `tools/local round`; then tell the main session that it can be merged.
+## Going on from here
+The third round is done (below). What runs, and what came of it: last lines of this file. Then the main session merges.
 
 ## Audit of my own work (as somebody new, 25 December 2026)
 Found by running it and by reading it again, all mended; the independent one below found more:
@@ -56,7 +52,26 @@ Found by running it and by reading it again, all mended; the independent one bel
 
 **Second round, same day:** two of the fixes did not hold. A caller's limits (`RLIMIT_FSIZE` 0) switched the count off; another account's guesses shut the owner out.
 Also: "could not be checked" looked like a wrong PIN on the pad; `create` could take a renamed account's key files. Mended in "second round of the independent audit".
-Not looked at: that the system's journal holds no numbers or texts. A short third round over `tries.c` and `Card.say` is still due.
+
+**Third round, 25 December 2026, evening, by somebody who had written none of it.** No finding was critical.
+
+| | Fault | What it did | Now, and its test |
+|---|---|---|---|
+| Medium | The waits ran by the time of day, which comes from any network, unsigned | somebody with the phone in hand and a Wi-Fi network it knows ends each wait by putting the clock forward | seconds since the start, in memory (`tries.c`); `power.py`, "the waits and the clock" |
+| Medium | `kite-crypt` ran in its caller's control group, which belongs to the owner's programs, while it held the person's lock | a program starts `su`, freezes the group: no unlocking until a restart | it leaves the group (`apart()`), and nobody waits for the lock longer than 90 s; `login.py`, `frozen()` |
+| Medium | On a kernel without fscrypt an encrypted home looked like a plain one | the start tidied `.next` key files away; right after the first start's exchange those are the only ones. The sign-in said "wrong PIN" | `HOME_ODD`: nothing is touched and it is said; `power.py`, "a kernel that knows nothing" |
+| Medium | The first start's second try: `create` fails while the home is encrypted already, then a password was put into `/etc/shadow` | a phone that takes neither the new PIN nor says why | refused in words, unless it is the PIN of before; `test_apply.py` |
+| Medium | Both key files damaged while the phone is open: only the journal knew. Changing the PIN then said "the current password is not right", also with a full storage | the last moment to copy the files went by | Settings says it, `passwd` and Settings say what is true; `test_crypt.py`, `login.py`, screen `set-encryption-damaged` |
+| Medium | `kite-call-screen` without a display, before the first sign-in, was started again without end after an alarm or a call | the processor busy all night | `ExecCondition`; `test_crypt.py` |
+| Medium | A PIN changed with `passwd` in the terminal: the lock screen went on showing keys for the old number of digits | eight digits cannot be typed on a pad that ends at six ("Use a password" was the way out) | the file written last counts; `test_shell_rules.py` |
+| Low | A change of the PIN that ended half way left the old one valid on the lock screen until the restart | | the quick check goes first; `power.py`, "killed at N of a change" |
+| Low | `passwd` that takes longer than 30 s: "not changed", though it may be | | "try both" |
+| Low | No way to the files when KiteOS does not start any more, though the storage is sound | | `open-home` in the rescue mode; `login.py` |
+| Low | Three things in the clear, or not counted, that ENCRYPTION.md did not name | | named there: faces and fingers, what other apps write into the log, the PIN's hash on a phone that is not encrypted |
+
+Looked at without a finding: limits, signals, environment, terminal, other accounts, namespaces and setcred as ways round the count; `seteuid` in the shell's PAM profiles (the script's paths lie in a
+folder of root's; the person's own copy only shows); what KiteOS's programs write into the journal (no numbers, no texts); command lines; core files (systemd switches them off, and the image may not
+have systemd-coredump); swap (memory only); power cuts, a full disk, damaged files (every step and every flush).
 
 ## Not proven
 - **The phone itself:** how long the PIN takes (made for 1.5 s; `journalctl -t kite-crypt` says it at each first sign-in), speed and battery with an encrypted home, whether memory survives a forced restart.
@@ -71,6 +86,9 @@ Not looked at: that the system's journal holds no numbers or texts. A short thir
 5. `kite-crypt lock` is for the switch-off only: on a running phone it shuts the home under your apps.
 
 ## Open, with the reason
-- Wi-Fi passwords in the clear: they could move into the home, but then there is no Wi-Fi between a restart and the PIN. The owner's decision.
+- Decided by the owner, so not open: Wi-Fi passwords stay in the clear, one PIN for both (ENCRYPTION.md, at the top).
+- **A phone that is not encrypted** (its storage cannot, or it was set up before): the PIN's hash is in `/etc/shadow` and `unix_chkpwd` checks it for the owner's programs without a count.
+  Only a PIN that is not kept there helps, which is what encryption does.
+- A program of the owner's that guesses wrong PINs makes the owner wait, too. Seen from the phone the two are the same.
+- After a restart the rest of a wait is taken from the clock: a clock put forward and a restart end it. One restart for each try, that is years for six digits.
 - A phone that is set up already is not encrypted later (room for two homes, and the old data stays on the flash until overwritten): set it up anew.
-- A separate, longer password for the first sign-in after a restart with a short PIN for the lock screen would be the best gain against experts; not built.
