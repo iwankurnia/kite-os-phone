@@ -8,6 +8,15 @@ trap 'rm -rf "${W:?}"' EXIT
 bad=0
 mkdir "$W/bin"
 busybox --install -s "$W/bin"
+# the made-up writer: it ends with the next code of a list
+cat > "$W/bin/boot-partition" <<'S'
+#!/bin/sh
+read -r code < "$CODES"; sed -i 1d "$CODES"
+echo "writer $1 $3 $4 -> $code" >> "$OUT"
+echo "boot-partition: said $code" >&2
+exit "$code"
+S
+chmod 755 "$W/bin/boot-partition"
 {
 	echo "STATE=$W/state FORMER=$W/former.img"
 	cat <<'S'
@@ -22,12 +31,6 @@ again() { echo RESTART >> "$OUT"; exit 0; }
 uname() { echo "$RUNS"; }
 battery() { echo "$LEVEL%"; }
 pressed() { read -r key < "$KEYS" 2>/dev/null; sed -i 1d "$KEYS"; echo "$key"; }
-boot-partition() { # the next exit code of the list
-	read -r code < "$CODES"; sed -i 1d "$CODES"
-	echo "writer $1 $3 $4 -> $code" >> "$OUT"
-	echo "boot-partition: said $code" >&2
-	return "$code"
-}
 S
 	sed -n '/^record() {/,/^new_kernel$/p' "$T/image/initramfs/init" | sed "s#/run/#$W/#g"
 	echo 'echo "KITEOS STARTS" >> "$OUT"'
