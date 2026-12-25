@@ -12,10 +12,7 @@ stay outside the encrypted home. (4) No separate long password after a restart.
 results in `~/.cache/kite-os-phone/main-session/main-c55ad7b`; encryption's image is run 51787400294. After the reset: wake the stopped agents (shell; audit-kit, graphics
 memory; audit-updates, signing in GitHub's build too), an independent third round on encryption (`crypt/`'s `tries.c`, `Card.say`), the independent audit of the browser, merge
 what is green, then the two final audits, then the step for the laptops.
-**Open, 20:15:** the full touch round on the laptop: 95 of 96, "pulled down in one jump it goes too" failed once in the part `sheets, with the phone's plug-ins`: find out why (sheets, `behave.py`). The graphics
-memory does not grow with the phone's own plug-ins (48 MB, steady); the audit-kit agent works on the lock screen's full uploads.
-**First of all open: Wayfire keeps about 20 MB of graphics memory for each redrawn frame of apps that draw in memory (`browser.md`, `GPU=1 tools/local browser OUT textures`): only the
-Intel driver's cache, or real on the phone too?** Running: `wip/audit-kit` (gestures, kit,
+**Settled:** the pull "in one jump" and the graphics memory that grew without end (`docs/handover/audit-kit.md`). Running: `wip/audit-kit` (gestures, kit,
 keyboard; open: a lock picture that stayed, one frame of an app over the lock), `wip/encryption`, `wip/updates`. Tests are divided between
 the laptop and GitHub (`CLAUDE.md`).
 

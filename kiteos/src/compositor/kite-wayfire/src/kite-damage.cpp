@@ -22,14 +22,23 @@
 // layer (2026-12-25); other surfaces of nobody's (cursors, drag icons) are
 // left alone.
 //
+// And what is copied is handed to the driver at once in a while (2026-12-25).
+// The driver collects its work until a frame is submitted. While a full-screen
+// window or the lock screen goes to the screen by itself (direct scan-out), or
+// the screen is off, Wayfire draws none, and every copy, 10 MB for a phone's
+// screen, stayed in that collection: 790 MB in eight seconds on Intel's driver,
+// all free again with the first flush.
+//
 // Battery: no timer and nothing of its own; one comparison per commit, and
-// less copied for every one of them.
+// less copied for every one of them. A flush with nothing collected does
+// nothing.
 #include <map>
 #include <memory>
 #include <vector>
 
 #include <wayfire/core.hpp>
 #include <wayfire/nonstd/wlroots-full.hpp>
+#include <wayfire/opengl.hpp>
 #include <wayfire/plugin.hpp>
 #include <wayfire/scene-operations.hpp>
 #include <wayfire/signal-definitions.hpp>
@@ -52,6 +61,7 @@ class damage_t : public wf::plugin_interface_t
     std::map<wlr_surface*, std::unique_ptr<watch_t>> watched;
     std::vector<std::unique_ptr<watch_t>> gone;
     wf::wl_idle_call sweep;
+    unsigned commits = 0;
 
     wf::signal::connection_t<wf::view_mapped_signal> on_view_mapped = [=] (wf::view_mapped_signal *ev)
     {
@@ -126,8 +136,15 @@ class damage_t : public wf::plugin_interface_t
         w = std::make_unique<watch_t>();
         // Sent before the commit is applied. Not undone afterwards: the count
         // is read only there, and is set again before the next time.
-        w->on_client_commit.set_callback([surface] (void*)
+        w->on_client_commit.set_callback([this, surface] (void*)
         {
+            if (flush_now(++commits))
+            {
+                OpenGL::render_begin();
+                GL_CALL(glFlush());
+                OpenGL::render_end();
+            }
+
             if (surface->buffer)
             {
                 surface->buffer->n_ignore_locks = ignored_locks(surface->buffer->base.n_locks);

@@ -164,7 +164,7 @@ def sheets(session):
     s.rest(0.4)
     check("pulled a little by its first row, it comes back and the row does nothing", s.place("Rename") and
           abs(s.place("Rename")[1] + 10 - row) <= 1, (s.place("Rename"), row))
-    session.drag(150, row, 150, row + 250, ms=200)
+    session.drag(150, row, 150, row + 180, ms=120)      # (it is 200 above the edge of the glass)
     s.rest(0.4)
     check("pulled down by its first row it goes", "Rename" not in s.words())
     again()

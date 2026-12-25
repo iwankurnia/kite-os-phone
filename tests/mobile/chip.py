@@ -1,10 +1,14 @@
 #!/usr/bin/python3
-"""What the compositor keeps on the graphics chip for a window that is drawn in memory, as all our GTK apps are:
-chip.py OUT [NAME...] (`tools/local run OUT --chip`; with SOFT=1 or on GitHub there is no chip and nothing to count).
+"""What the compositor keeps on the graphics chip for windows that are drawn in memory, as all our GTK apps are:
+chip.py OUT [all | NAME...] (`tools/local run OUT --chip`; a machine without a chip, GitHub's, has nothing to count).
 
-A window paints itself, wholly or a caret of it, ten times a second. Its texture is to be used again: what the
-compositor holds may not grow with the frames. In MB, each buffer once: "total" all of it, "free" what the driver
-keeps for the next time and the kernel may take away at any moment (purgeable)."""
+A window paints itself, wholly or a caret of it, ten times a second. Its texture is to be used again and what was copied
+handed on: what the compositor holds may not grow with the frames. In MB, each buffer once: "total" all of it, "free" what the
+driver keeps for the next time and the kernel may take away at any moment (purgeable).
+
+Direct scan-out stays on: the headless screen takes every opaque window that fills it, also one drawn in memory, which a real
+screen refuses. Wayfire then draws no frame at all, the hardest case for what waits to be drawn. The cases that are not "the
+phone" are for finding out and do not count."""
 import glob
 import json
 import os
@@ -49,12 +53,12 @@ UNITS = {"KiB": 1024.0, "MiB": 1.0, "": 1048576.0}
 # (name, how the session is made, what the window does, how long)
 WAYS = (("the phone", {}, "whole", 10), ("the phone, a caret", {}, "caret", 6),
         ("the phone, locked, a caret", {}, "caret lock", 6),
+        ("the phone, locked", {}, "whole lock", 8),
         ("without kite-damage", {"without": ("kite-damage",)}, "whole", 10),
         ("without kite-damage, a caret", {"without": ("kite-damage",)}, "caret", 6),
-        ("Wayfire alone", {"motion": False}, "whole", 10),
-        ("Wayfire alone, no scan-out", {"motion": False, "env": {"WAYFIRE_DISABLE_DIRECT_SCANOUT": "1"}}, "whole", 10),
-        ("Wayfire alone, not opaque", {"motion": False}, "whole clear", 10))
-MOST = 40       # MB more after a hundred frames of a window than after the first ones; a texture of the screen is 9.6
+        ("Wayfire alone", {"motion": False, "env": {"WAYFIRE_DISABLE_DIRECT_SCANOUT": "0"}}, "whole", 10),
+        ("Wayfire alone, no scan-out", {"motion": False}, "whole", 10))
+MOST = 150      # MB more than after the first frames, and at the end: eight copies of a screen may wait. It was 790, in eight seconds
 
 
 def held(pid):
@@ -105,7 +109,7 @@ def look(name, how, what, seconds):
         child.terminate()
         time.sleep(3)
         found["closed"] = held(pid)
-        found["grew"] = max(r["total"] for r in rows) - found["shown"]["total"]
+        found["grew"] = max(max(r["total"] for r in rows), found["closed"]["total"]) - found["before"]["total"]
         print("%-30s %s" % (name, json.dumps(found)), flush=True)
         return found
     finally:
@@ -115,14 +119,16 @@ def look(name, how, what, seconds):
 def main():
     from inside import SILK, make_look
     out, names = sys.argv[1], sys.argv[2:]
-    if not os.environ.get("KITE_TEST_GPU") and not names:
+    if not os.environ.get("KITE_TEST_GPU"):
         print("no graphics chip here: nothing to count")
         return 0
+    if not names:
+        names = [w[0] for w in WAYS if w[0].startswith("the phone")]
     make_look(("light", SILK))
-    found = {name: look(name, how, what, seconds) for name, how, what, seconds in WAYS if not names or name in names}
+    found = {name: look(name, how, what, seconds) for name, how, what, seconds in WAYS if name in names or names == ["all"]}
     with open(os.path.join(out, "chip.json"), "w", encoding="utf-8") as f:
         json.dump(found, f, indent=1)
-    dear = ["%s: %d MB more while it painted" % (name, v["grew"]) for name, v in found.items() if name.startswith("the phone") and v["grew"] > MOST]
+    dear = ["%s: %d MB more than before it" % (name, v["grew"]) for name, v in found.items() if name.startswith("the phone") and v["grew"] > MOST]
     print("\n".join("FAIL " + words for words in dear) or "within the limits")
     return 1 if dear else 0
 

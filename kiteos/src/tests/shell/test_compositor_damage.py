@@ -77,6 +77,7 @@ def test_set_before_the_commit_is_applied_for_views_and_the_lock_screen():
     assert "events.commit)" not in code
     assert "ignored_locks(surface->buffer->base.n_locks)" in code
     assert "get_wlr_surface()" in code and "new_subsurface" in code
+    assert "flush_now(++commits)" in code and "glFlush()" in code        # nothing waits for a frame that never comes
     assert "layer::LOCK" in code and "watch_lock_screen();" in code     # no view of Wayfire's, a whole screen of pixels
     assert "wl_timer" not in code                                 # battery: nothing of its own runs
 

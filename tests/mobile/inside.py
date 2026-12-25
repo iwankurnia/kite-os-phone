@@ -150,9 +150,11 @@ class Session:
                         XDG_CURRENT_DESKTOP="KiteOS", XDG_SESSION_TYPE="wayland", GDK_BACKEND="wayland",
                         KITE_PROBE_TOUCH="1", KITE_MOBILE="1", KITE_KIT_STRICT="1", KITE_APPHOST="0", NO_AT_BRIDGE="1", LANG="C.UTF-8", TZ="Asia/Jakarta",
                         _WAYFIRE_SOCKET=run + "/wayfire.sock", WAYFIRE_SOCKET=run + "/wayfire.sock")
-        if os.environ.get("KITE_TEST_GPU"):     # tools/local with GPU=1: a real graphics chip, for real times
+        if os.environ.get("KITE_TEST_GPU"):     # tools/local: a real graphics chip, for real times
             for name in ("LIBGL_ALWAYS_SOFTWARE", "WLR_RENDERER_ALLOW_SOFTWARE", "LP_NUM_THREADS"):
                 self.env.pop(name, None)
+        if not self.motion:                     # without kite-damage: tests/browser/wayfire.py says why. With it scan-out stays on
+            self.env["WAYFIRE_DISABLE_DIRECT_SCANOUT"] = "1"
         self.env.update(env or {})
         self.env.pop("DISPLAY", None)
         self.env.pop("WAYLAND_DISPLAY", None)
