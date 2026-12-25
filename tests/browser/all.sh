@@ -31,6 +31,7 @@ for part in "$@"; do
                 python3 -u tests/browser/ime.py kite "$out" || bad=1 ;;
         film) python3 -u tests/browser/probe/film.py "$out" || bad=1 ;;
         flash) python3 -u tests/browser/probe/flash.py "$out" || bad=1 ;;
+        secrets) python3 -u tests/browser/probe/secrets.py "$out" || bad=1 ;;
         hiding) python3 -u tests/browser/probe/hiding.py "$out" || bad=1 ;;
         *) echo "all.sh: what is $part?" >&2; bad=1 ;;
     esac

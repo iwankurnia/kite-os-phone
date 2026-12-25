@@ -24,7 +24,7 @@ gi.require_version("WebKit2", "4.1")
 gi.require_version("Soup", "3.0")
 from gi.repository import Gio, GLib, Soup, WebKit2  # noqa: E402
 
-from . import CACHE, FOR_PAGES, LIB, SHARE, address, ime, memory  # noqa: E402
+from . import CACHE, FOR_PAGES, LIB, SHARE, address, ime, memory, signin  # noqa: E402
 
 VERSION = "%d.%d" % (WebKit2.get_major_version(), WebKit2.get_minor_version())
 AGENT = "Mozilla/5.0 (X11; Linux %s) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 %sSafari/605.1.15"
@@ -123,6 +123,34 @@ def strict_above(folder, host, now=None):
                               % ",".join("?" * len(above)), (now or time.time(), *above)).fetchone() is not None
     except sqlite3.Error:
         return False
+
+
+# WebKitWebViewSessionState.cpp, version 3: what the bytes of a tab's history are made of
+_FRAME = "(ssssasmayxx(ii)dm(sa(uaysxmxmds))av)"
+_HISTORY = "(qa(s%smtu)mu)" % _FRAME
+
+
+def without_typed(data):
+    """A tab's history as WebKit writes it (bytes), without what somebody has typed or sent on its pages. WebKit keeps the
+    text of all fields in it, a password too as soon as "show the password" has made it readable, and all that a form has
+    sent, every password included. None: a form of these bytes that is not known here, and nothing of it is kept."""
+    kind = GLib.VariantType.new(_HISTORY)
+    whole = GLib.Variant.new_from_bytes(kind, GLib.Bytes.new(data), False)
+    if not whole.is_normal_form() or whole.get_child_value(0).get_uint16() != 3:
+        return None
+
+    def frame(found):
+        parts = [found.get_child_value(n) for n in range(found.n_children())]
+        parts[4], parts[10] = GLib.Variant("as", []), GLib.Variant("m(sa(uaysxmxmds))", None)
+        inside = [frame(parts[11].get_child_value(n).get_variant()) for n in range(parts[11].n_children())]
+        parts[11] = GLib.Variant.new_array(GLib.VariantType.new("v"), [GLib.Variant.new_variant(f) for f in inside])
+        return GLib.Variant.new_tuple(*parts)
+    items = []
+    for n in range(whole.get_child_value(1).n_children()):
+        item = whole.get_child_value(1).get_child_value(n)
+        items.append(GLib.Variant.new_tuple(item.get_child_value(0), frame(item.get_child_value(1)), item.get_child_value(2), item.get_child_value(3)))
+    items = GLib.Variant.new_array(GLib.VariantType.new(_HISTORY[3:-3]), items)
+    return GLib.Variant.new_tuple(whole.get_child_value(0), items, whole.get_child_value(2)).get_data_as_bytes().get_data()
 
 
 # Why a page did not come, in the few kinds that make a difference to a person.
@@ -430,6 +458,8 @@ class Tab:
         self.there = ""                                     # whose page is in the view: set when it arrives
         self.asked = True                                   # the next load is a person's wish
         self.opener = None                                  # the tab that opened it: Back goes there, and it may close itself
+        self.signin = signin.SignIn(self)
+        self.telltale = set()                               # addresses with a password in them: its history is not written down
         engine.tabs.append(self)
 
     # --- loading and letting go -----------------------------------------------------------
@@ -484,11 +514,14 @@ class Tab:
     def _make(self, related=None):
         engine = self.engine
         self.content = WebKit2.UserContentManager()
-        with open(os.path.join(SHARE, "page.js"), encoding="utf-8") as f:
-            self.content.add_script(WebKit2.UserScript.new_for_world(
-                f.read(), WebKit2.UserContentInjectedFrames.ALL_FRAMES, WebKit2.UserScriptInjectionTime.START, WORLD, None, None))
+        for name in ("page.js", "signin.js"):
+            with open(os.path.join(SHARE, name), encoding="utf-8") as f:
+                self.content.add_script(WebKit2.UserScript.new_for_world(
+                    f.read(), WebKit2.UserContentInjectedFrames.ALL_FRAMES, WebKit2.UserScriptInjectionTime.START, WORLD, None, None))
         self.content.connect("script-message-received::kite", self._said)
         self.content.register_script_message_handler_in_world("kite", WORLD)
+        self.content.connect("script-message-with-reply-received::" + signin.HANDLER, self.signin.heard)
+        self.content.register_script_message_handler_with_reply(signin.HANDLER, WORLD)
         self._apply_filters(self.url)
         how = {"user_content_manager": self.content, "settings": engine.settings()}
         # RELATED: the page that opened this one, as the web expects.
@@ -515,7 +548,7 @@ class Tab:
                 ("enter-fullscreen", lambda _v: self.on("fullscreen", True) and False),
                 ("leave-fullscreen", lambda _v: self.on("fullscreen", False) and False),
                 ("insecure-content-detected", self._mixed), ("show-notification", lambda _v, n: self.on("notification", n)), ("print", lambda *_: True),
-                ("close", lambda _v: self.on("close"))):
+                ("close", lambda _v: (self.signin.closing(), self.on("close")))):
             v.connect(signal, handler)
         v.connect("notify::title", self._titled)
         v.connect("notify::uri", self._moved)
@@ -569,6 +602,7 @@ class Tab:
         self.on("changed")
 
     def _end(self):
+        self.signin.end()
         view, self.view, self.content, self.ime, self.links = self.view, None, None, None, None
         self.wake()
         self.pid, self.mb, self.loading, self.process, self.there = None, 0, False, None, ""
@@ -587,9 +621,16 @@ class Tab:
         self.engine.private_done()
 
     def session_state(self):
-        """Its history for the next start, as bytes (never asked for a private tab)."""
+        """Its history for the next start, as bytes (never asked for a private tab), and without what was typed."""
+        if self.telltale:
+            return None
         state = self.view.get_session_state() if self.view is not None else self.state
-        return state if state is None or isinstance(state, bytes) else state.serialize().get_data()
+        return state if state is None or isinstance(state, bytes) else without_typed(state.serialize().get_data())
+
+    @property
+    def kept_url(self):
+        """Its address as it is written down: a form that sends a password in the address is not helped to keep it."""
+        return address.up.urlunsplit(address.split(self.url)._replace(query="", fragment="")) if self.url in self.telltale else self.url
 
     # --- facts ----------------------------------------------------------------------------
     @property
@@ -782,6 +823,8 @@ class Tab:
             self._apply_filters(uri)
         elif event == WebKit2.LoadEvent.COMMITTED:
             self.url = self.typed = self.there = uri
+            if self.signin.holds(uri):
+                self.telltale.add(uri)
             self.blocked, self.blocked_count, self.dialogs, self.saved, self.told, self.refused = [], 0, 0, 0, 0, 0
             self.typing_in.clear()
             known, _certificate, errors = view.get_tls_info()
@@ -793,12 +836,14 @@ class Tab:
                 left, self.left = self.left, None
                 view.evaluate_javascript("kite.restore(%s)" % json.dumps(json.dumps(left)), -1, WORLD, None, None, None)
             if not self.private and self.engine.store and uri.startswith(("http://", "https://")):
-                self.engine.store.visited(address.without_login(uri), "")
+                self.engine.store.visited(address.without_login(self.kept_url), "")
+            self.signin.committed()
             self.on("bars", True)
             self.on("committed")
         elif event == WebKit2.LoadEvent.FINISHED:
             self.loading = False
             self.on("there")
+            self.signin.finished()
             if not self.in_sight:
                 self.engine.think()
         self.on("changed")
@@ -809,8 +854,10 @@ class Tab:
         if not self.loading and not self.trouble and self.there and uri != self.there \
                 and address.split(uri) and address.split(uri)[:2] == address.split(self.there)[:2]:
             self.url = self.typed = self.there = uri
+            if self.signin.holds(uri):
+                self.telltale.add(uri)
             if not self.private and self.engine.store and self._may_tell():
-                self.engine.store.visited(address.without_login(uri), self.title)
+                self.engine.store.visited(address.without_login(self.kept_url), self.title)
             self.on("changed")
 
     def _may_tell(self):
@@ -821,7 +868,7 @@ class Tab:
     def _titled(self, view, _spec):
         self.title = address.safe_text(view.get_title() or "")[:300]
         if self.title and not self.private and self.engine.store and self._may_tell():
-            self.engine.store.titled(address.without_login(self.there), self.title)
+            self.engine.store.titled(address.without_login(self.kept_url if self.url == self.there else self.there), self.title)
         self.on("changed")
 
     def _sound(self, *_):
@@ -918,6 +965,7 @@ class Tab:
         if reason == WebKit2.WebProcessTerminationReason.TERMINATED_BY_API:
             return
         self.pid, self.paused, self.loading, self.process = None, False, False, None
+        self.signin.end()
         self.typing_in.clear()
         if not self.in_sight:                   # nobody saw it: it loads again when it is opened
             view = self.view

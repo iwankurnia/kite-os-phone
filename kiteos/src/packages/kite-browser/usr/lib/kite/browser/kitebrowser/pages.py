@@ -504,6 +504,7 @@ class Settings(km.Page):
             km.Row("Hide cookie questions", "The banners that ask before one can read", icon="view-conceal-symbolic",
                    control=switch("list cookies", False, lambda: rules.update(lambda new: new or rules.build(), force=True)))))
         self.add(km.Section("On this phone"), km.Card(
+            km.Row("Passwords", icon="dialog-password-symbolic", on_activate=self.app.show_passwords),
             km.Row("Clear browsing data", icon="edit-clear-all-symbolic", on_activate=lambda: clear_sheet(browse)),
             km.Row("Web apps", value=str(len(webapps.installed())), icon="kite-apps-symbolic", on_activate=lambda: window.push(WebApps(browse)))))
         self.add(km.Label("Pages by WebKit %s, kept up to date by Debian. This browser reports nothing to anybody." % engine.VERSION,

@@ -70,8 +70,9 @@ class InputMethod(WebKit2.InputMethodContext):
             self._give()
         return False
 
-    def _by_hand(self):
-        return GLib.get_monotonic_time() // 1000 - self.touched <= TOUCH_COUNTS_MS
+    def by_hand(self):
+        """A finger (or a key) has brought the focus to where it is, or the keyboard is open for it."""
+        return self.given or GLib.get_monotonic_time() // 1000 - self.touched <= TOUCH_COUNTS_MS
 
     def _give(self):
         self.given = True
@@ -92,7 +93,7 @@ class InputMethod(WebKit2.InputMethodContext):
     # -- what WebKit asks of an input method
     def do_notify_focus_in(self):
         self.wants = True
-        if self._by_hand():
+        if self.by_hand():
             self._give()
 
     def do_notify_focus_out(self):

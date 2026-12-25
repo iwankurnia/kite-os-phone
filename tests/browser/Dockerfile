@@ -10,3 +10,5 @@ RUN curl -fsSL https://static.rust-lang.org/rustup/dist/$(uname -m)-unknown-linu
  && chmod +x /tmp/rustup-init && CARGO_HOME=/opt/cargo RUSTUP_HOME=/opt/rustup /tmp/rustup-init -y -q --profile minimal \
       --default-toolchain stable && rm /tmp/rustup-init
 ENV CARGO_HOME=/opt/cargo RUSTUP_HOME=/opt/rustup PATH=/opt/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# saved passwords: the keyring their key lies in
+RUN apt-get update -q && apt-get install -y -q --no-install-recommends gnome-keyring gir1.2-secret-1 python3-cryptography && rm -rf /var/lib/apt/lists/*
