@@ -98,3 +98,13 @@ Read in kite-os's source as of 2026.12.16 (our copy, `kiteos/src`). Nothing here
 - **Change:** `kite-storage`, small: `nosuid,nodev` in the line for `/etc/fstab`. A disk set up before keeps its line; a migration in the package would be needed. Risk: an app with a set-uid helper of its own (Chromium's old sandbox) falls back
   to the kernel's namespaces, which Debian allows.
 
+
+## 16. What was in a scroller stays in the memory
+- **What:** GTK 3 destroys what a closed window holds, but not the content of a `Gtk.ScrolledWindow` that made its own viewport: `gtk_scrolled_window_remove` takes the content out first, so it is only unparented. If the
+  program keeps the box in an attribute and a button in it calls the program back (nearly every dialog and page), both stay until the program ends: Python's collector cannot see references that GTK holds.
+- **Evidence:** measured with GTK 3.24 and PyGObject 3.50 on a laptop, no KiteOS code: six dialogs with a kept box and one button, opened and closed: none left without a scroller, all six left with one. On the phone every page of Settings stayed, up to 3 MB each.
+- **In kite-os today:** the pattern is in `kitesettings/formdialog.py` (`self.box`: a form's text and passwords stay as well), `kitefiles/properties.py` (`p.box` of each page), and App Centre's app page. Lists and text
+  that scroll by themselves (`IconView`, `TreeView`, `TextView`) are not concerned. It matters in programs that run for long: Files, Settings left open. A method given to `set_header_func` (`kitefiles/sidebar.py`) keeps its list in the same way.
+- **Change:** `kite-shell`, small: one helper in `kiteui` that every scroller goes through, which destroys the content in the scroller's `destroy` signal (ours: `_destroy_content` in `kitemobile/scroll.py`). Risk: code that takes the
+  content out of a scroller it closes, to use it again, must `remove()` it first.
+- **How to check:** `tests/mobile/tools/leak.py` shows the way: open and close, `gc.collect()`, count.
