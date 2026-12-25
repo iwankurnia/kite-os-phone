@@ -64,10 +64,11 @@ class Page(host.PhonePage):
             km.Row("What it needs", "A few seconds in which the phone must not go off: 40 % in the battery, or a charger.", lines=4)))
         self.held = km.Row("Nothing on the screen", "Hold Volume down and the power button for ten seconds. When the screen goes dark, let go "
                            "of the power button only, until “former kernel” is on the screen: that one starts.", lines=8)
+        self.wait = km.Row("Wait", "After three starts that get nowhere the former kernel comes back by itself.", lines=4)
         self.ways = host.section("If the phone does not start afterwards", km.Card(
-            km.Row("Wait", "After three starts that get nowhere the former kernel comes back by itself.", lines=4),
+            self.wait,
             self.held,
-            km.Row("If that does not help", "Start TWRP: hold Volume up and the power button. Tap Install, then Install Image. In the folder "
+            km.Row("With TWRP", "Start TWRP: hold Volume up and the power button. Tap Install, then Install Image. In the folder "
                    "/data/boot choose kiteos-former.img, then Boot, and swipe. Then Reboot, System. No computer is needed, and nothing "
                    "on the phone is lost.", lines=10)),
             host.note("You cannot read this page on a phone that does not start: photograph it with another one, or open %s "
@@ -97,10 +98,12 @@ class Page(host.PhonePage):
         self.head.title.set_text(title)
         self.head.set_subtitle(words)
         host.show(self.before, what == "ready")
-        host.show(self.ways, what in ("ready", "restart"))
-        host.show(self.held, bool(found["second"]))
-        host.show(self.backs, bool(found["former"]) and what in ("current", "restart", "second", "damaged")
-                  and found["former"] != found["version"])
+        broken = what == "damaged"                      # nothing in its place starts: only TWRP is left, or writing it now
+        host.show(self.ways, what in ("ready", "restart") or broken)
+        host.show(self.wait, not broken)
+        host.show(self.held, bool(found["second"]) and not broken)
+        host.show(self.backs, bool(found["former"]) and (broken or what in ("current", "restart", "second")
+                                                         and found["former"] != found["version"]))
         self.back.set_subtitle("%s is kept on this phone" % name(found["former"]))
         self.foot.set_text({"restart": "Restart now", "second": "Restart now", "damaged": "Write it again"}.get(what, "Write the new kernel"))
         host.show(self.foot, what in ("ready", "restart", "second", "damaged"))

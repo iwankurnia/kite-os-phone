@@ -851,8 +851,11 @@ class Store(km.PhoneWindow):
         self.rows.setdefault("everything", []).append((button, follow))
         page.add(head, button)
         if newer:
-            page.add(km.Section("KiteOS for phones"), km.Card(self.update_row("kiteos", "KiteOS", "distributor-logo-kite", installed, newer,
-                                                                   [[self.data.KITE_UPDATE]])),
+            icon = "distributor-logo-kite"
+            if not Gtk.IconTheme.get_default().has_icon(icon):
+                icon = "smartphone-symbolic"
+            page.add(km.Section("KiteOS for phones"),
+                     km.Card(self.update_row("kiteos", "KiteOS", icon, installed, newer, [[self.data.KITE_UPDATE]])),
                      note("The phone's own shell, apps and drivers. Restart the phone afterwards. A new kernel is only put on the phone; "
                           "Settings › Updates writes it when you say so."))
         names = {a["pkg"]: a for a in flatpaks}

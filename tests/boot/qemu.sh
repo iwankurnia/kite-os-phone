@@ -18,7 +18,7 @@ make -s ARCH=aarch64 distclean > /dev/null 2>&1 || true
 # The memory of the made-up machine begins at 0x40000000; QEMU puts uniLoader at 0x40080000
 KEYS=0x7f000000
 cat > configs/kitetest_defconfig <<C
-# CONFIG_SIMPLE_FB is not set
+CONFIG_SIMPLE_FB=y
 # CONFIG_COMPRESS_GZIP is not set
 CONFIG_EARLYCON=y
 CONFIG_QEMU_SOC_VIRT=y
@@ -62,7 +62,7 @@ fdtput -t s "$W/dtb" /chosen bootargs "console=ttyAMA0 loglevel=4 panic=-1 which
 build() { # the second kernel's file, output
 	cp "$1" blob/second
 	make -s ARCH=aarch64 CROSS_COMPILE=aarch64-linux-gnu- kitetest_defconfig > /dev/null
-	make -s ARCH=aarch64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" 2>&1 | grep -i 'error' || true
+	make -s ARCH=aarch64 CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" > "$W/make.log" 2>&1 || { tail -n 30 "$W/make.log"; exit 1; }
 	cp uniLoader "$2"
 	rm -f uniLoader uniLoader.o
 }

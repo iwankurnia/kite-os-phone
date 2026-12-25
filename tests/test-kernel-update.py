@@ -61,7 +61,7 @@ def version(kernel):
     return kernel.replace("-jackpotlte-kite", "+")
 
 
-def deb(name, ver, files, folder=None):
+def deb(name, ver, files):
     root = tempfile.mkdtemp(dir=W)
     os.chmod(root, 0o755)
     for path, data in files.items():
@@ -71,7 +71,7 @@ def deb(name, ver, files, folder=None):
     os.makedirs(root + "/DEBIAN")
     with open(root + "/DEBIAN/control", "w", encoding="ascii") as f:
         f.write("Package: %s\nVersion: %s\nArchitecture: all\nMaintainer: Nobody <nobody@example.org>\nDescription: made up\n" % (name, ver))
-    out = "%s/%s_%s_all.deb" % (folder or W, name, ver)
+    out = "%s/%s_%s_all.deb" % (tempfile.mkdtemp(dir=W), name, ver)     # several here have the same name on purpose
     must("dpkg-deb", "-Znone", "--root-owner-group", "-b", root, out)
     shutil.rmtree(root)
     return out
@@ -404,7 +404,8 @@ with phone() as p:
     faulty("dd", TARGET + '[ -e %s/once ] && exec "$real" "$@"; touch %s/once; "$real" "$@" count=3' % (W, W))
     code, said = run("install")
     check("cut short once: it is written again", code == 0 and p.holds(new) and "try 1" in said, said)
-os.unlink(W + "/once")
+if os.path.exists(W + "/once"):
+    os.unlink(W + "/once")
 with phone() as p:
     # only the new one cannot be written: a fault in the storage that this data meets
     faulty("dd", TARGET + '[ "$(head -c 2300 /run/kite-boot/image | grep -ac %s)" = 1 ] || exec "$real" "$@"; exec "$real" "$@" count=3' % NEW)
