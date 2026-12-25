@@ -21,6 +21,13 @@ Design, decision and what it is worth: [../ENCRYPTION.md](../ENCRYPTION.md). `wi
 | `kernel-boot.yml` | the phone's kernel configuration encrypts, with the processor's instructions |
 | screens `set-encryption-*`, `shell-setup-recovery`, `shell-login-forgot`, `shell-login-recover` | `tools/local screens OUT encryption recover` |
 
+## Going on from here (25 December 2026, 20:00)
+1. Encryption run 51786856476 (second round's fixes): read it; `login.py` has new checks ("takes its files away", "another account"). The last green one is 51783208226, before that round.
+2. **Then start Image on this branch's head** (`gh workflow run image.yml --ref wip/encryption`, 45 minutes). Run 51786443654 is one round of fixes older. Run 51772914971 showed the whole way:
+   encrypted by the first start, an alarm before the sign-in, the PIN, the storage searched after switch-off. 51780078696 showed the real alarm stopped on the sign-in screen.
+   Never seen green yet: "a forgotten PIN" in the virtual phone (`forgotten()`: it tapped too early, mended), and touch after ten minutes at Home (the screen went off; `prepare.sh` mended).
+3. Pictures of `shell-setup-recovery` with its new words, `shell-login-forgot`; `tools/local round`; then tell the main session that it can be merged.
+
 ## Audit of my own work (as somebody new, 25 December 2026)
 Found by running it and by reading it again, all mended; the independent one below found more:
 
@@ -47,7 +54,9 @@ Found by running it and by reading it again, all mended; the independent one bel
 | Medium | The first start promised more than six digits hold | it says so now |
 | Low | A hash left in `/etc/shadow-` after a failed first try; key files not overwritten when an account goes; a new key file taken for not written when only its sync failed; an alarm switched on again by an older copy | |
 
-Not looked at by them: that the system's journal holds no numbers or texts. A second round by somebody else, over these changes, is still due (`AUDITS.md`).
+**Second round, same day:** two of the fixes did not hold. A caller's limits (`RLIMIT_FSIZE` 0) switched the count off; another account's guesses shut the owner out.
+Also: "could not be checked" looked like a wrong PIN on the pad; `create` could take a renamed account's key files. Mended in "second round of the independent audit".
+Not looked at: that the system's journal holds no numbers or texts. A short third round over `tries.c` and `Card.say` is still due.
 
 ## Not proven
 - **The phone itself:** how long the PIN takes (made for 1.5 s; `journalctl -t kite-crypt` says it at each first sign-in), speed and battery with an encrypted home, whether memory survives a forced restart.
