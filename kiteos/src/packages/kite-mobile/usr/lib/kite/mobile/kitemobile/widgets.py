@@ -1309,6 +1309,7 @@ class Avatar(Gtk.DrawingArea):
 
     def __init__(self, name, size=metrics.PICTURE):
         super().__init__()
+        self.set_has_window(False)              # or the row it is in would not feel a finger on it: no long press, no swipe
         self.words, self.size = (name or "?").strip() or "?", size
         self.set_size_request(size, size)
         self.set_valign(Gtk.Align.CENTER)

@@ -319,8 +319,8 @@ def screens():
             row = km.Row(clock, second, control=switch, on_activate=lambda: self.of.edit(alarm["id"]))
             card = km.Card(row)
             if snoozed and snoozed["until"] > time.time():      # the switch is for the next days; one that rings once is off already
-                card.add_row(km.Row("Do not ring again", icon="alarm-snooze-symbolic", chevron=False,
-                                    on_activate=lambda: (self.forget_snooze(alarm["id"]), self.store.save())))
+                card.add_row(add_class(km.Row("Do not ring again", chevron=False, on_activate=lambda: (
+                    self.forget_snooze(alarm["id"]), self.store.save())), "kc-again"))
             add_class(card, "kc-alarm", None if alarm["on"] else "kc-off")
             return card
 

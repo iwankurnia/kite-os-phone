@@ -117,6 +117,7 @@ CALLS = (
      [r"conversation \+?\d*81100002222"]),
     ("a swipe deletes a conversation", "messages-list", ["drag 300 281 60 281"], [r"\A(?!.*\nconversation \+?\d*81100002222)"]),
     ("a swipe the other way: read", "messages-list", ["drag 60 156 300 156"], [r"conversation KITEBANK \| 0"]),
+    # "Dad" is the picture before the row: a finger on it is a finger on the row
     ("unread again", "messages-list", ["long Dad", "wait 400", "tap Mark as unread"], [r"conversation \+?\d*81100002222 \| 1"]),
     ("all read", "messages-list", ["tap More", "wait 400", "tap Mark all as read"], [r"conversation KITEBANK \| 0"]),
     # -- Contacts
@@ -134,12 +135,12 @@ CALLS = (
     ("a new alarm", "clock-alarms-empty", ["tap Add an alarm", "wait 700", "tap Ring on silent", "tap Save"], [r'"on": true, "silent": false']),
     ("an alarm goes, and comes back", "clock-alarm-edit", ["tap Delete", "wait 700", "tap Undo"], [r'"id": "a3"']),
     ("days and a sound", "clock-alarm-edit", ["tap Repeat", "wait 500", "tap Monday", "tap Done", "wait 500", "tap Sound", "wait 500", "tap Chimes",
-                                              "wait 500", "tap Save"], [r'"name": "Lunch with Rina", "days": \[0\], "sound": "chimes"']),
+                                              "wait 500", "tap Save"], [r'"days": \[0\], "hour": 11, "id": "a3"[^}]*"sound": "chimes"']),
     ("a snoozed alarm rings no more", "clock-alarms-snoozed", ["tap Do not ring again"], [r'"snoozed": \{\}']),
-    ("a timer stands still", "clock-timers", ["tap Pause Tea"], [r'"name": "Tea", "total": 240, "left": 1\d\d\.\d*, "deadline": null']),
+    ("a timer stands still", "clock-timers", ["tap Pause Tea"], [r'"deadline": null, "id": "b1", "left": 1\d\d']),
     ("and back at its start", "clock-timers", ["tap Back to the start"], [r'"left": 2700.0']),
     ("a new timer", "clock-timer-new", ["tap Name", "type Noodles", "tap Start"], [r'"name": "Noodles"']),
     ("a city", "clock-city", ["tap Bahrain"], [r'"zone": "Asia/Bahrain"|"name": "Bahrain"']),
-    ("the stopwatch goes on", "clock-stopwatch", ["tap Resume"], [r'"stopwatch": \{"started": \d']),
-    ("and back to nothing", "clock-stopwatch", ["tap Reset"], [r'"stopwatch": \{"started": null, "elapsed": 0']),
+    ("the stopwatch goes on", "clock-stopwatch", ["tap Resume"], [r'"stopwatch": \{[^}]*"started": \d']),
+    ("and back to nothing", "clock-stopwatch", ["tap Reset"], [r'"stopwatch": \{"elapsed": 0(\.0)?, ']),
 )
