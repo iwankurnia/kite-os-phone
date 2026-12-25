@@ -3,8 +3,8 @@
 # laptop more ... divide the work between github and this laptop docker").
 #   Here:   screens, touch, typing, the apps' and KiteOS's own tests, for every branch.
 #   GitHub: kernel, images, QEMU, films, the address sanitiser, all that needs arm64; and everything once more on main.
-# The laptop is in use meanwhile: two containers at most for all sessions and agents, on six of its eight threads at
-# the lowest priority, 1.5 GB of memory each. The second starts only with 2.5 GB free, the first with 1.5 GB, none in Battery saver.
+# The laptop is in use meanwhile: two containers at most for all sessions and agents, and a small third for what takes
+# seconds (unit, lint, kiteos SUITE), on six of its eight threads at the lowest priority, 1.5 GB of memory each. The second starts only with 2.5 GB free, the first with 1.5 GB, none in Battery saver.
 #   tools/local setup                 the test images, once, and again when a Dockerfile changes (2 GB)
 #   tools/local plugins               our compositor plug-ins from this checkout (three minutes)
 #   tools/local unit [FOLDER...]      pytest, tests/mobile and tests/media unless told otherwise (seconds)
@@ -13,6 +13,7 @@
 #                                     (--together: the shell with the gestures plug-in, the real lock, sign-in and first start)
 #   tools/local pin                   PINs with a real account and real PAM
 #   tools/local kiteos [SUITE...]     KiteOS's own tests (kiteos/src/tests/test-SUITE.sh), all without a name
+#   tools/local lint                  shellcheck and the scripts' own tests, as the Image workflow begins
 #   tools/local round OUT             all of the above, one after the other, and a summary: before asking for a merge
 #   SOFT=1                            draw with the processor, as GitHub does; else the laptop's graphics chip
 set -euo pipefail
@@ -23,26 +24,28 @@ MINE=$CACHE/plugins-$(basename "$REPO")          # each checkout its own; else t
 mkdir -p "$CACHE"
 
 free_mb() { awk '/^MemAvailable/ { print int($2 / 1024) }' /proc/meminfo; }
-turn() { # one of two places, then room for it
-	local place='' i=0 told=''
-	[ -z "${KITE_LOCAL_TURN:-}" ] || return 0            # part of a round that has its place
+MEMORY=1500m
+turn() { # [quick]: a place, then room for it. What takes seconds has a small place of its own, beside the two
+	local place='' i=0 told='' places='1 2' need
+	if [ "${1:-}" = quick ]; then places=quick; MEMORY=800m; fi
 	while :; do
-		for place in 1 2; do
+		for place in $places; do
 			exec 9> "$CACHE/place-$place"
 			if flock -n 9; then
-				[ "$(cat /run/kite/power 2>/dev/null)" = saving ] || [ "$(free_mb)" -lt $((place == 1 ? 1500 : 2500)) ] || return 0
+				case $place in quick) need=1000 ;; 1) need=1500 ;; *) need=2500 ;; esac
+				[ "$(cat /run/kite/power 2>/dev/null)" = saving ] || [ "$(free_mb)" -lt $need ] || return 0
 				flock -u 9
 			fi
 		done
 		[ -n "$told" ] || { echo "tools/local: waiting for a place" >&2; told=1; }
 		i=$((i + 1))
 		[ $i -lt 360 ] || { echo "tools/local: no room on the laptop for an hour: use GitHub Actions" >&2; exit 75; }
-		sleep $((8 + RANDOM % 5))
+		if [ "$places" = quick ]; then sleep 2; else sleep $((8 + RANDOM % 5)); fi
 	done
 }
 # --cpuset-cpus and not only --cpus: programs that count the processors (ninja, llvmpipe) start as many jobs as they see
-LIMITS=(--cpuset-cpus="2-$(($(nproc) - 1))" --cpu-shares=128 --memory=1500m --memory-swap=2200m --pids-limit=1500 --cgroup-parent=user.slice --log-driver=none)
-box() { nice -n 19 ionice -c 3 podman run --rm --name "kite-local-$$-$RANDOM" "${LIMITS[@]}" "$@"; }
+LIMITS=(--cpuset-cpus="2-$(($(nproc) - 1))" --cpu-shares=128 --memory-swap=2200m --pids-limit=1500 --cgroup-parent=user.slice --log-driver=none)
+box() { nice -n 19 ionice -c 3 podman run --rm --name "kite-local-$$-$RANDOM" --memory="$MEMORY" "${LIMITS[@]}" "$@"; }
 
 what=${1:-}; shift || true
 case $what in
@@ -52,9 +55,10 @@ case $what in
 		cp "$REPO/tests/mobile/Dockerfile" "$CACHE/"
 		nice -n 19 ionice -c 3 podman build -q --cpu-quota=300000 --memory=2g -t "$IMAGE" "$CACHE"
 		# KiteOS's own tests: the packages kiteos-tests.yml installs, taken from there
-		list=$(sed -n '/apt-get install/,/>\/dev\/null/p' "$REPO/.github/workflows/kiteos-tests.yml" | tr -d '\\' | sed 's/.*--no-install-recommends//; s#>/dev/null##')
+		list=$(sed -n '/apt-get install/,/dev.null/p' "$REPO/.github/workflows/kiteos-tests.yml" |
+			sed 's/.*--no-install-recommends//; s#>/dev/null##; s/[\]$//' | tr -s ' \n' ' ')
 		printf 'FROM debian:trixie\nENV DEBIAN_FRONTEND=noninteractive\nRUN apt-get update -q && apt-get install -y -q --no-install-recommends %s && rm -rf /var/lib/apt/lists/*\n' \
-			"$(echo $list)" | nice -n 19 ionice -c 3 podman build -q --cpu-quota=300000 --memory=2g -t "$IMAGE-kiteos" -
+			"$list" | nice -n 19 ionice -c 3 podman build -q --cpu-quota=300000 --memory=2g -t "$IMAGE-kiteos" -
 		;;
 	plugins)
 		turn
@@ -80,33 +84,43 @@ case $what in
 			-v "$REPO:/repo:ro" "${more[@]}" -v "$out:/out" "$IMAGE" /repo/tests/mobile/lay-over.sh "$@"
 		;;
 	unit)
-		turn
+		turn quick
 		[ $# -gt 0 ] || set -- tests/mobile tests/media
 		box -v "$REPO:/repo:ro" "$IMAGE" python3 -B -m pytest -q -p no:cacheprovider "${@/#//repo/}"
 		;;
 	pin)
-		turn
+		turn quick
 		box -v "$REPO:/repo:ro" "$IMAGE" /repo/tests/mobile/pin/real.sh
 		;;
 	kiteos)
-		turn
+		if [ $# = 0 ]; then turn; else turn quick; fi
 		# a copy inside the container: the tests write beside what they test
 		box -v "$REPO/kiteos/src:/src:ro" "$IMAGE-kiteos" bash -c '
 			cp -r /src /work && cd /work && git init -q . && git config --global --add safe.directory "*"
 			if [ $# = 0 ]; then exec tests/run-all.sh; fi
 			for t in "$@"; do tests/test-$t.sh || bad=1; done; exit ${bad:-0}' tests "$@"
 		;;
+	lint) # what the Image workflow looks at first; a style fault in a script stops an image there
+		turn quick
+		box -v "$REPO:/repo:ro" -w /repo "$IMAGE-kiteos" bash -c '
+			grep -rlE "^#!/bin/(ba|busybox )?sh" --exclude-dir=.git --exclude="*.patch" --exclude="*.yml" . | grep -v "^./kernel/\|^./kiteos/src/\|initramfs/init" | sort |
+				xargs shellcheck -x -P SCRIPTDIR -P . -e SC2015,SC2016 || bad=1
+			shellcheck -s dash -e SC2012,SC2013,SC2086 image/initramfs/init || bad=1
+			python3 -B tests/test-firmware.py && python3 -B tests/test-memory.py || bad=1
+			[ -n "${bad:-}" ] || echo "scripts: passed"; exit ${bad:-0}'
+		;;
 	round)
 		out=$(mkdir -p "${1:?where to?}" && cd "$1" && pwd)
-		turn; export KITE_LOCAL_TURN=1
+		# each step takes its own turn, so that others get theirs between
 		: > "$out/summary"
 		step() { # NAME COMMAND...
 			local name=$1 from=$SECONDS; shift
 			if "$0" "$@" > "$out/$name.log" 2>&1; then r=ok; else r=FAILED; fi
-			printf '%-8s %-8s %4d s  %s\n' "$name" "$r" $((SECONDS - from)) "$(grep -E 'screens, [0-9]+ findings|checks, [0-9]+ failed|passed|within the limits|FAILED:|^[0-9]+ failed' "$out/$name.log" | tail -n 1)" | tee -a "$out/summary"
+			printf '%-9s %-8s %4d s  %s\n' "$name" "$r" $((SECONDS - from)) "$(grep -E 'screens, [0-9]+ findings|checks, [0-9]+ failed|passed|within the limits|FAILED:|^[0-9]+ failed' "$out/$name.log" | tail -n 1)" | tee -a "$out/summary"
 		}
+		step lint lint
 		step unit unit
-		step screens screens "$out/screens"
+		for p in 1 2 3 4; do PART=$p/4 step "screens$p" screens "$out/screens$p"; done
 		step touch run "$out/touch" --touch
 		step typing run "$out/typing" --typing
 		step together run "$out/together" --together
