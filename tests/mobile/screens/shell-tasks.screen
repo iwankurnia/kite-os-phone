@@ -1,5 +1,5 @@
 run = /repo/tests/mobile/shell/demo.py tasks
 window = kite-task-view
 # three apps start first; the compositor draws their cards
-step = wait 8000
+step = until base tasks
 settle = 600
