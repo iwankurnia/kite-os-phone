@@ -491,6 +491,7 @@ def step(session, app, line):
         key, value = rest.split()
         session.wait(lambda: str(session.call("kite-mobile/state").get(key)) == value, 60, "waited in vain for %s" % rest)
         session.still()
+    elif word == "turn":
         session.turned = not getattr(session, "turned", False)
         names = subprocess.run(["wlr-randr", "--json"], env=session.env, capture_output=True, text=True, timeout=10).stdout
         subprocess.run(["wlr-randr", "--output", json.loads(names)[0]["name"], "--transform", "90" if session.turned else "normal"],
