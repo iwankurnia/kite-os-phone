@@ -1090,7 +1090,7 @@ def window(Base, ImageView, PdfView, pv, load_picture, write_picture, writable):
         def update_ui(self):
             unsaved(self.dirty())
             if self.put_back and self.put_back[0] == self.path and self._there():
-                (_path, state), self.put_back = self.put_back, None
+                state, self.put_back = self.put_back[1], None
                 GLib.idle_add(lambda: self._put_back(state) and False)
                 return
             self._keep_edits()
