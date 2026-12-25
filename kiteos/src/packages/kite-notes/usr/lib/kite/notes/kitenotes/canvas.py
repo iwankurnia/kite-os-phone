@@ -515,7 +515,10 @@ class Canvas(Gtk.Overlay):
             # a soft edge round the paper
             cr.set_source_rgba(0, 0, 0, 0.08)
             cr.rectangle(x - 1, top - 1, w + 2, h + 3)
+            cr.rectangle(x, top, w, h)          # (not under the paper too: a page of pixels in each frame for nothing)
+            cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
             cr.fill()
+            cr.set_fill_rule(cairo.FILL_RULE_WINDING)
             skip = self._skip_ids(pid)
             # with items lifted (moved, typed in), the page under them is kept as a
             # picture too: a PDF page is not drawn again for every move

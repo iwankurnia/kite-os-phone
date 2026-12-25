@@ -68,7 +68,7 @@ class Phone:
         self.studio = film.Studio(s, out)
 
     def film(self, name, work, **how):
-        return self.studio.film(name, work, limit=LIMITS.get(name), **how)
+        return self.studio.film(name, work, limit=None if self.look else LIMITS.get(name), **how)
 
     def fill(self, *what):
         """Made-up files, people, texts, networks."""
