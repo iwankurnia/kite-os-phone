@@ -12,6 +12,7 @@ _WORDS = (
      "The phone cannot share the Wi-Fi network it is on. Turn mobile data on, and it shares that instead."),
     (re.compile(r"\bthis Wi-Fi card cannot do both\b"), "the phone cannot do both"),
     (re.compile(r"\bmobile broadband\b"), "mobile data"),
+    (re.compile(r"\bFlight mode\b"), "Aeroplane mode"),               # its name in Quick settings and in Phone
     (re.compile(r"\bCaches, the Trash and container images are left out; containers' volumes are in, except files that only the "
                 r"container may read\."), "Caches and the Trash are left out."),
     (re.compile(r"\bWindows, apps, the taskbar and menus\b"), "Apps, the status bar and menus"),

@@ -68,7 +68,7 @@ def tries_words(left, lock="pin"):
 def state(modem, gpp, flight=False):
     """(short word, sentence with what to do) for the page's first card."""
     if flight:
-        return "Flight mode", "Turn flight mode off to use the mobile network."
+        return "Aeroplane mode", "Turn aeroplane mode off to use the mobile network."
     if not modem:
         return "No modem", "The phone's modem is not ready. It may still be starting; if this stays, restart the phone."
     lock = lock_of(modem)

@@ -1,6 +1,6 @@
 #!/usr/bin/python3
-"""Does a control do what it says? does.py OUT [WORD ...] (only the cases with one of the WORDs in their name): taps through Settings, App Centre, the Firewall and Task Manager
-as a finger would and reads what the made-up services of data/phone.py were asked for, and what would have
+"""Does a control do what it says? does.py OUT [WORD ...] (only the cases with one of the WORDs in
+their name): taps through Settings, App Centre, the Firewall and Task Manager as a finger would and reads what the made-up services of data/phone.py were asked for, and what would have
 run as root (HOME/fake/asked.log).
 
 Many of these go through a form, a page of its own over the one that asks: what the asking page needs

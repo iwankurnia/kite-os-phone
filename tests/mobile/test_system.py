@@ -29,7 +29,7 @@ def test_the_state_of_the_sim_card_in_words():
     home = {"RegistrationState": 1, "OperatorName": "Example Mobile"}
     assert modem.state(ready, home) == ("Example Mobile", "4G, good signal")
     assert modem.state(ready, dict(home, RegistrationState=5))[1] == "4G, good signal, roaming"
-    assert modem.state(ready, home, flight=True)[0] == "Flight mode"
+    assert modem.state(ready, home, flight=True)[0] == "Aeroplane mode"
     assert modem.state({}, {})[0] == "No modem"
     assert modem.state({"State": -1, "StateFailedReason": 2}, {})[0] == "No SIM card"
     assert modem.state({"State": 2, "UnlockRequired": 2}, {})[0] == "SIM card locked"

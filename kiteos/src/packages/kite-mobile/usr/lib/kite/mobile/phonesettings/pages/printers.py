@@ -60,8 +60,8 @@ class Page(desk.Page):
 
     def build(self):
         self.laptop = super().build()       # what is not taken out of it lives on in it
-        self.public = km.Card(km.Row("", "", icon="security-high-symbolic", on_activate=self.open_firewall, lines=5))
-        self.public_row = self.public.get_children()[0]
+        self.public_row = km.Row("", "", icon="security-high-symbolic", on_activate=self.open_firewall, lines=6)
+        self.public = km.Card(self.public_row)
         host.show(self.public, False)
         return host.body(self.public, self.list, self.status,
                          host.note("Printers on the same Wi-Fi that print without a driver (nearly all since 2015) appear "
