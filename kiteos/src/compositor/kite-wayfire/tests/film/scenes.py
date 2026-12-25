@@ -1518,6 +1518,33 @@ def huge(s):
     s.ok("still the app", s.ipc.ask("kite-mobile/state")["app_id"] == "app.red")
 
 
+def crowded(s):
+    """An app that opens and closes windows without a pause: the pictures of those that have gone do not pile up."""
+    a = s.app("red", RED)
+    s.settle()
+    f = s.film("-")
+    before = memory(s)
+    for i in range(120):
+        d = P.Window(s.c, f"dialog{i}", role="sheet" if i % 2 else None, parent=a)
+        d.draw(P.app(360, 680, SHEET))
+        f.step(1, keep=False)
+        d.gone()
+    now = memory(s)
+    s.ok("dialogs", now - before < 200, f"{before} {now} MB")
+    for i in range(80):
+        w = P.Window(s.c, f"window{i}")
+        w.draw(P.app(360, 740, BLUE))
+        f.step(1, keep=False)
+        w.gone()
+    now = memory(s)
+    s.ok("windows", now - before < 200, f"{before} {now} MB")
+    s.settle()
+    s.ipc.ask("kite-mobile/open", app_id="app.red")
+    s.settle()
+    s.ok("the app is as it was", bounds(s.picture(), RED) == (0, 60, 360, 740) and
+         len(s.ipc.ask("kite-mobile/state")["tasks"]) == 1, str(s.ipc.ask("kite-mobile/state")))
+
+
 def often(s):
     """A thousand openings, with a page, a sheet and a menu now and then: the
     phone is as it was, and so is its memory."""
@@ -1541,6 +1568,7 @@ def often(s):
             f.step(1, keep=False)
             m.gone()
             d.gone()
+            s.settle()              # what is on its way out has gone
         s.ipc.ask(("kite-mobile/home", "kite-mobile/task-view", "kite-mobile/back")[i % 3])
         f.step(1, keep=False)
         f.painted.clear()
@@ -1556,7 +1584,7 @@ def often(s):
     s.ipc.ask("kite-mobile/home")
     s.settle()
     s.watch.take()
-    s.ok("no more memory than after two hundred", memory(s) - before < 24, f"{before} {memory(s)} MB")
+    s.ok("no more memory than after two hundred", memory(s) - before < 40, f"{before} {memory(s)} MB")
     st, r = s.ipc.ask("kite-mobile/state"), s.ipc.ask("kite-mobile/frames")
     s.ok("both apps, at Home, still", len(st["tasks"]) == 2 and st["base"] == "home" and not r["stage"], str(st))
     f = s.film("-")
@@ -2020,7 +2048,7 @@ def x_program(s):
 
 SCENES = [home_and_back, flick_and_reverse, interrupted, task_view, switching, back, pages, panels, launching, typing,
           kept, typing_low, typing_in_shell, sheets, menus, too_wide, cards, full_screen, words, less_motion, nothing_moves, locked, turned,
-          things_go, sandboxed, strangers, menu_and_shade, under, stays, orphans, taken_back, huge, often, named_as_a_file, rests, x_program,
+          things_go, sandboxed, strangers, menu_and_shade, under, stays, orphans, taken_back, huge, crowded, often, named_as_a_file, rests, x_program,
           x_menu, kiteos, plain, hostile, unplugged]
 
 

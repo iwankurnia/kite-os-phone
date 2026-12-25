@@ -158,7 +158,7 @@ class phone_t
     bool on = false, running = false, hooked = false, broken = false;
     bool saver = false;
     trace_t trace;
-    wf::wl_idle_call later, on_lock, refuse, adopt, question_gone;
+    wf::wl_idle_call later, on_lock, refuse, adopt, question_gone, crowd;
     std::vector<std::weak_ptr<wf::view_interface_t>> refused, tucked; // menus: to be closed, and out of sight
     std::vector<std::weak_ptr<wf::view_interface_t>> escaped; // X11: Back was asked for there, and it stays
     wf::wl_timer<false> alarm, strays;
@@ -213,6 +213,7 @@ class phone_t
         });
         refuse.set_callback([this] () { close_refused(); });
         adopt.set_callback([this] () { adopt_strays(); });
+        crowd.set_callback([this] () { thin_out(); });
         wf::get_core().scene()->connect(&on_scene);
         on_present.set_callback([this] (void *data)
         {
@@ -257,6 +258,7 @@ class phone_t
         later.disconnect();
         refuse.disconnect();
         adopt.disconnect();
+        crowd.disconnect();
         question_gone.disconnect();
         alarm.disconnect();
         strays.disconnect();
@@ -952,6 +954,38 @@ class phone_t
         {
             front = 0;
         }
+    }
+
+    /** An app that opens and closes windows without a pause keeps everything
+     *  moving, and settle() waits for ever. The last picture of a window is up
+     *  to ten million bytes: only the newest few go out with a movement. */
+    void thin_out()
+    {
+        int ghosts = 0;
+        for (size_t i = tasks.size(); i-- > 0;)
+        {
+            auto& sheets = tasks[i]->sheets;
+            for (size_t n = sheets.size(); n-- > 0;)
+            {
+                if (sheets[n]->gone && ((sheets[n]->in.value <= 0) || (++ghosts > tuning::MOST_GHOSTS)))
+                {
+                    sheets.erase(sheets.begin() + n);
+                }
+            }
+        }
+
+        ghosts = 0;
+        for (size_t n = cards.size(); n-- > 0;)
+        {
+            auto t = find(cards[n].task);
+            if (t && t->gone && (cards[n].s.resting() || (++ghosts > tuning::MOST_GHOSTS)))
+            {
+                cards.erase(cards.begin() + n);
+            }
+        }
+
+        reap();
+        redraw();
     }
 
     bool front_is_fullscreen() const
@@ -5146,6 +5180,7 @@ class phone_t
 
     void app_goes(task_t& t)
     {
+        crowd.run_once();
         now = time();
         if (t.picture)
         {
@@ -5308,6 +5343,7 @@ class phone_t
 
         go("sheet-out");
         later.run_once();
+        crowd.run_once();
     }
 
     void keyboard_goes(wayfire_view v)

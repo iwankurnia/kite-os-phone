@@ -103,6 +103,7 @@ constexpr int WIDEST     = 3000;  // the least width that is believed: such a wi
 constexpr double MOST_SCREENS = 1.5;  // a picture of a window has at most so many pixels, in screens
 constexpr double LONGEST = 4096;  // ... and no side longer than this
 constexpr int MOST_PAGES = 64;    // Back is remembered so deep
+constexpr int MOST_GHOSTS = 5;    // windows that have closed and are still on their way out
 }
 }
 }
