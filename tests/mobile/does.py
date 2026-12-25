@@ -131,6 +131,8 @@ def case(what):
             session.start([os.path.join(session.home, *RUNS[name])])
         app = session.app(source["run"], env)
         app.front = source.get("window")
+        if "demo.py" in source["run"]:          # the shell's parts come one after the other
+            session.wait(lambda: "demo: ready" in session.log_text(), 40, "the shell did not come up")
         app.quiet(int(source.get("settle", 0)))
         for line in source["steps"]:
             step(session, app, line)

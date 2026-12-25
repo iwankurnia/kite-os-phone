@@ -278,7 +278,8 @@ def first_start(out, check):
         go("pin " + PIN, .8)
         go("pin " + PIN, 1.5)
         go("tap Next", .8)                      # battery
-        go("tap Next", .8)                      # some apps
+        if any(w.get("text") == "Get some apps" for v in app.tree()["windows"] for w in v["widgets"]):
+            go("tap Next", .8)                  # only where a part of KiteOS is missing
         go("tap Next", .8)                      # stay safe
         s.tap(*app.find("Start using KiteOS"))
         time.sleep(1.2)
