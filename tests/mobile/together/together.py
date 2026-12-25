@@ -273,6 +273,7 @@ def go(r):
     time.sleep(.8)
     r.check("a swipe up too, and Start stays away", not r.there("kite-power-menu") and r.state()["panel"] == "", str(r.state()))
 
+    safety(r)
     s.touch(180, 330)                           # a long press on the wallpaper
     time.sleep(.75)
     s.lift()
@@ -325,6 +326,42 @@ def go(r):
         gone = False
     r.check("the keyboard ends with a shell that crashed", gone)
     r.check("and the compositor goes on", r.state()["base"] == "home", str(r.state()))
+
+
+def safety(r):
+    """"Hold Power and Volume up for 8 seconds", says the power menu, "even when the phone does not answer": the shell stands still here."""
+    s = r.s
+
+    def keys(down, *names):
+        for name in names:
+            s.call("stipc/feed_key", key=name, state=down)
+    keys(True, "KEY_POWER", "KEY_VOLUMEUP")
+    time.sleep(3)
+    keys(False, "KEY_VOLUMEUP", "KEY_POWER")
+    os.kill(r.pid(), signal.SIGSTOP)
+    try:
+        time.sleep(6)
+        r.check("three seconds are no eight", not r.there("kite-safety"))
+        keys(True, "KEY_POWER", "KEY_VOLUMEUP")
+        time.sleep(8.2)
+        try:
+            s.wait(lambda: r.there("kite-safety"), 8, "")
+            came = True
+        except RuntimeError:
+            came = False
+        keys(False, "KEY_VOLUMEUP", "KEY_POWER")
+        time.sleep(1)
+        r.shot("safety")
+        r.check("Power and Volume up open the safety options, without the shell", came)
+        if came:
+            s.tap(180, 652)                     # Cancel
+            time.sleep(1)
+            r.check("and Cancel closes them", not r.there("kite-safety"))
+    finally:
+        os.kill(r.pid(), signal.SIGCONT)
+    time.sleep(1)
+    r.action("home")
+    time.sleep(.8)
 
 
 def real(out):

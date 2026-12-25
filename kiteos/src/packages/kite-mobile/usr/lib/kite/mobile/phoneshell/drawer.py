@@ -257,7 +257,10 @@ class Start(Surface):
                                       on_activate=lambda p=f["path"]: self.open_file(p)) for f in self.found["files"]]))
         waiting = self.found["people"] is None or self.found["files"] is None
         if not apps and not settings and not self.found["people"] and not self.found["files"] and not waiting:
-            state = km.StateView("empty", "Nothing found", "No app, person, setting or file is called “%s”." % self.words,
+            from kiteshell import shellconf
+            files = shellconf.get_bool("search_index", True)
+            state = km.StateView("empty", "Nothing found", ("No app, person, setting or file is called “%s”." if files else
+                                                            "No app, person or setting is called “%s”. Files are left out: Settings, Search.") % self.words,
                                  icon="system-search-symbolic", button=("Search the web", self.search_web))
             state.set_margin_top(48)
             self.put(state)

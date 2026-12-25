@@ -5,3 +5,4 @@ window = kite-share
 env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
 settle = 900
 variants = light
+group = does

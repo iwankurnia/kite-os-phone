@@ -1,0 +1,7 @@
+# Notifications: does.py taps their buttons
+run = /repo/tests/mobile/shell/demo.py notes
+setup = mkdir -p ~/fake
+window = kite-notifications
+settle = 900
+variants = light
+group = does

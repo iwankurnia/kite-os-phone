@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Does a control do what it says? does.py OUT: taps through Settings, App Centre, the Firewall and Task Manager
+"""Does a control do what it says? does.py OUT [WORD ...] (only the cases with one of these in their name or screen): taps through Settings, App Centre, the Firewall and Task Manager
 as a finger would and reads what the made-up services of data/phone.py were asked for, and what would have
 run as root (HOME/fake/asked.log).
 
@@ -90,20 +90,27 @@ CASES += (
      [r"Update2? .*'autoconnect': False.*'gsm'"], r"WwanEnabled"),
     ("a tile that goes away stays away", "shell-quick-live", ["tap Edit tiles", "wait 600", "tap Take Torch away", "tap Close"],
      [r"phone_tiles *= *wifi,bluetooth,data,dnd,rotate"]),
-    ("a tile's page in Settings", "shell-quick-live", ["long Do not disturb"], [r"ran kite-settings notifications"]),
-    ("the hotspot asks before it leaves the Wi-Fi, and starts", "shell-quick-live", ["tap Hotspot", "wait 1500", "tap Turn on"],
-     [r"Update2? .*'mode': 'ap'"]),
-    ("Enter in Start: what stands first, a setting", "shell-search-enter", ["tap Search apps", "type hotspot", "wait 900", "key Return"],
+    ("a tile's page in Settings", "shell-quick-live", ["long Do not disturb, off"], [r"ran kite-settings notifications"]),
+    ("a hotspot that cannot start says why", "shell-quick-live", ["tap Hotspot, off", "read cannot share the Wi-Fi network"], [], r"Activate"),
+    ("Enter in Start: what stands first, a setting", "shell-search-enter", ["tap Search apps", "type hotspot", "wait 900", "key KEY_ENTER"],
      [r"ran kite-settings hotspot"]),
     ("a notification that has nothing to open opens its app", "shell-notes-live",
-     [NOTIFY % "Mail 0 '' 'Three new' 'Words' [] \"{'desktop-entry': <'kite-mail'>}\" -- -1", "wait 900", "tap Mail, Three new"], [r"ran true"]),
+     [NOTIFY % "Mail 0 '' 'Three new' 'Words' [] \"{'desktop-entry': <'kite-mail'>}\" -- -1", "wait 900", "drag 200 84 200 84"], [r"ran true"]),
     ("an answer that is typed outlives the next message", "shell-notes-live",
      ["run gdbus monitor --session --dest org.kiteos.Shell >> $HOME/fake/asked.log 2>&1 &",
       NOTIFY % "WhatsApp 0 '' Rina 'Lunch?' \"['inline-reply', 'Reply']\" \"{'desktop-entry': <'whatsapp'>}\" -- -1", "wait 900", "tap Reply",
-      "wait 300", "type On my way", NOTIFY % "Mail 0 '' 'Newsletter' 'Kites' [] {} -- -1", "wait 900", "key Return"],
-     [r"NotificationReplied .*'On my way'"]),
+      "wait 300", "type On my way", NOTIFY % "Mail 0 '' 'Newsletter' 'Kites' [] {} -- -1", "wait 900", "key KEY_ENTER"],
+     [r"NotificationReplied .*'On my way'"], r"ActionInvoked"),
+    ("a card's button is that button, and not the card", "shell-notes-live",
+     ["run gdbus monitor --session --dest org.kiteos.Shell >> $HOME/fake/asked.log 2>&1 &",
+      NOTIFY % "Mail 0 '' Ticket 'Friday' \"['default', '', 'archive', 'Archive']\" {} -- -1", "wait 900", "tap Archive"],
+     [r"ActionInvoked .*'archive'"], r"'default'"),
+    ("nor in the shade", "shell-shade-live",
+     ["run gdbus monitor --session --dest org.kiteos.Shell >> $HOME/fake/asked.log 2>&1 &", "wait 300", "tap Mark as read"],
+     [r"ActionInvoked .*'read'"], r"'default'"),
     ("Print prints", "shell-share-live", ["tap Print"], [r"ran lp -d Office -- \S*Kite festival.jpg"]),
-    ("Show in Files shows the file", "shell-share-live", ["tap Show in Files"], [r"ran kite-files \S*Kite festival.jpg"]),
+    ("Save to Files keeps what was only made to be shared", "shell-share-live", ["tap Save to Files"],
+     [r"ran kite-files \S*Documents/Kite festival.jpg"]),
 )
 RUNS = {"a task is ended": ["fake/bin/nightjob"]}            # what runs beside the app
 
@@ -127,10 +134,13 @@ def case(what):
         app.quiet(int(source.get("settle", 0)))
         for line in source["steps"]:
             step(session, app, line)
-        begun = os.path.getsize(log) if os.path.exists(log) and "Discoverable" not in wanted[0] and "Claim" not in wanted[0] else 0
+        begun = os.path.getsize(log) if os.path.exists(log) and "Discoverable" not in "".join(wanted) and "Claim" not in "".join(wanted) else 0
         for line in steps:
             if line.startswith("run "):
                 subprocess.run(line[4:].replace("$HOME", session.home), shell=True, check=True, env=session.env, cwd=session.home, timeout=20)
+            elif line.startswith("read "):      # it says so, somewhere on the screen
+                session.wait(lambda: any(line[5:] in (w.get("text") or "") for v in app.tree()["windows"] for w in v["widgets"]), 6,
+                             "nothing says %r" % line[5:])
             elif line == "services stop":       # as when they crash
                 with open(os.path.join(fake, "services.pid"), encoding="ascii") as f:
                     os.kill(int(f.read()), signal.SIGKILL)
@@ -172,10 +182,11 @@ SCREENS = {}
 
 def main():
     make_look(("light", SILK))
-    SCREENS.update({s["name"]: s for s in read_screens([])})
+    SCREENS.update({s["name"]: s for s in read_screens([]) + read_screens(["does"])})
+    cases = [c for c in CASES if not sys.argv[2:] or any(w in c[0] + " " + c[1] for w in sys.argv[2:])]
     bad = 0
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        for name, fault, more in pool.map(case, CASES):
+        for name, fault, more in pool.map(case, cases):
             print("%s %s%s" % ("FAIL" if fault else "ok  ", name, ": " + fault if fault else ""))
             if fault:
                 bad += 1

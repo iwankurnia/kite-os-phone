@@ -8,4 +8,5 @@ env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
 env = KITE_POWER_STATE=$HOME/fake/run/power
 settle = 1200
 variants = light
+group = does
 allow = IconButton 'Power'

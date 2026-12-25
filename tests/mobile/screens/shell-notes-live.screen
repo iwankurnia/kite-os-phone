@@ -1,7 +1,8 @@
 # Home, on which a notification comes: does.py sends them
-run = /repo/tests/mobile/shell/demo.py power-off
+run = /repo/tests/mobile/shell/demo.py nothing
 setup = mkdir -p ~/fake; /repo/tests/mobile/data/said.sh true
 window = kite-heads-up
 env = PATH=$HOME/fake/bin:/usr/sbin:/usr/bin:/sbin:/bin
 settle = 900
 variants = light
+group = does

@@ -24,6 +24,14 @@ def card_width():
     return min(look.output()[1] - 32, 440)
 
 
+def _on_button(widget, top, x, y):
+    """Is there a button or a field of WIDGET at X, Y of TOP? (GTK 3 gives the end of a touch to what lies around a button, too.)"""
+    if isinstance(widget, (Gtk.Button, Gtk.Entry)):
+        at = widget.translate_coordinates(top, 0, 0)
+        return at is not None and at[0] <= x < at[0] + widget.get_allocated_width() and at[1] <= y < at[1] + widget.get_allocated_height()
+    return isinstance(widget, Gtk.Container) and any(_on_button(child, top, x, y) for child in widget.get_children())
+
+
 class HeadsUp(Surface):
     """A notification over the app: one at a time, the newest. A tap opens it,
     up puts it away (it stays in the list), sideways clears it. Its time
@@ -107,7 +115,9 @@ class HeadsUp(Surface):
         elif not self.held:
             self._count()
 
-    def _tapped(self, _w, _event):
+    def _tapped(self, holder, event):
+        if _on_button(holder, holder, event.x, event.y):
+            return False                                # its own buttons and field: that was no tap on the card
         record = self.record
         self.put_away()
         self.shell.show_app_of(record, self.shell.notes.invoke(record["id"]))

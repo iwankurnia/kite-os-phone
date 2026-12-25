@@ -7,9 +7,9 @@ from gi.repository import Gio, GLib
 
 from kiteshell import flight, media, mpris, quick, shellconf, tablet
 from phonesettings import celldata
+from phonesettings.words import phone_words
 
 from . import log, radios, tiles
-from .words import in_phone_words
 
 CONFIG = "/usr/bin/kite-shell-config"
 
@@ -87,7 +87,7 @@ class Device:
         if why != self.told:
             self.told = why
             if why:
-                self.sorry(in_phone_words(why))
+                self.sorry(phone_words(why))
 
     # -- the power mode (kite-power writes /run/kite/power)
     def _watch_power(self):

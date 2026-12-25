@@ -13,6 +13,7 @@ from . import log  # noqa: E402
 
 EVERYWHERE = ("112", "911", "999", "110", "113", "118", "119", "000", "08")
 MM = "org.freedesktop.ModemManager1"
+ACTIVE, TERMINATED = 4, 7       # MMCallState
 
 
 def is_emergency(number, more=()):
@@ -42,29 +43,44 @@ class Caller:
             self.numbers += list((interfaces.get(MM + ".Sim") or {}).get("EmergencyNumbers") or [])
         self.looked()
 
-    def call(self, number, said):
-        """said(text) tells how it goes."""
+    def call(self, number, said, over):
+        """said(text) tells how it goes; over() when there is no call any more, whoever ended it."""
         if self.path is None:
             said("No mobile radio answers. Move to where another phone works.")
+            over()
             return
         said("Calling %s…" % number)
+        heard = []
+
+        def ended(words):
+            while heard:
+                self.bus.signal_unsubscribe(heard.pop())
+            said(words)
+            over()
+
+        def changed(_bus, _sender, _path, _interface, _signal, params):
+            state = params.unpack()[1]
+            if state == ACTIVE:
+                said("Connected to %s" % number)
+            elif state == TERMINATED:
+                ended("Call ended")
 
         def made(bus, result):
             try:
                 path = bus.call_finish(result).unpack()[0]
             except GLib.Error as e:
                 log("emergency call: %s" % e.message)
-                said("The call did not start. Try again.")
+                ended("The call did not start. Try again.")
                 return
+            heard.append(bus.signal_subscribe(MM, MM + ".Call", "StateChanged", path, None, Gio.DBusSignalFlags.NONE, changed))
             bus.call(MM, path, MM + ".Call", "Start", None, None, Gio.DBusCallFlags.NONE, 30000, None, started)
 
         def started(bus, result):
             try:
-                bus.call_finish(result)
-                said("Connected to %s" % number)
+                bus.call_finish(result)             # it is dialled: changed() says when somebody answers
             except GLib.Error as e:
                 log("emergency call: %s" % e.message)
-                said("The call did not start. Try again.")
+                ended("The call did not start. Try again.")
         self.bus.call(MM, self.path, MM + ".Modem.Voice", "CreateCall",
                       GLib.Variant("(a{sv})", ({"number": GLib.Variant("s", number)},)), None, Gio.DBusCallFlags.NONE, 30000,
                       None, made)
@@ -119,17 +135,20 @@ class Pad(Gtk.Box):
 
     def go(self):
         if self.busy:
-            self.busy = False
             self.caller.hang_up()
-            self.words.set_text("Call")
             self.said.set_text("Call ended")
+            self.over()
         elif is_emergency(self.number, self.caller.numbers):
             self.busy = True
             self.words.set_text("End call")
-            self.caller.call(self.number, self.said.set_text)
+            self.caller.call(self.number, self.said.set_text, self.over)
         else:
             self.said.set_text("%s is not an emergency number." % self.number if self.number else
                                "112 works in most countries.")
+
+    def over(self):
+        self.busy = False
+        self.words.set_text("Call")
 
 
 class PhonePage(Gtk.Box):

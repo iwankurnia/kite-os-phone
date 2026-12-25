@@ -11,13 +11,13 @@ from gi.repository import GLib, Gtk  # noqa: E402
 
 import kitemobile as km  # noqa: E402
 from kitemobile.haptics import haptic  # noqa: E402
+from phonesettings.words import phone_words  # noqa: E402
 
 from . import device, look, tiles  # noqa: E402
 from .media import MediaCard  # noqa: E402
 from .noteshade import words  # noqa: E402
 from .radios import Wifi  # noqa: E402
 from .surface import Surface  # noqa: E402
-from .words import in_phone_words  # noqa: E402
 
 
 class Level(Gtk.Box):
@@ -287,7 +287,7 @@ class QuickShade(Surface):
             self.shell.settings("mobile")
             return
         question = self.device.press(name)
-        if question and km.confirm(self, "Turn on the hotspot?", in_phone_words(question), ok="Turn on"):
+        if question and km.confirm(self, "Turn on the hotspot?", phone_words(question), ok="Turn on"):
             self.device.status.hotspot.toggle(True)
         if name == "hotspot":
             self.hotspot_asked = self.device.face(name)["on"]
