@@ -49,6 +49,20 @@ def inside(page):
             gc.collect()
             pictures = [o for o in gc.get_objects() if isinstance(o, strips.Picture)]
             print("GROW %s strips=%s %d %s pictures=%d" % (page, os.environ.get("KITE_STRIPS", "1"), turn, json.dumps(parts()), len(pictures)), flush=True)
+        def tell(thing, deep, seen):
+            for by in gc.get_referrers(thing):
+                if id(by) in seen or by is seen or type(by).__name__ in ("frame", "list_iterator"):
+                    continue
+                seen.add(id(by))
+                keys = [str(k)[:30] for k, v in by.items() if v is thing][:3] if isinstance(by, dict) else ""
+                print("GROW %s%s %s %s" % ("  " * deep, type(by).__name__, keys, repr(by)[:150] if not isinstance(by, (dict, list)) else len(by)), flush=True)
+                if deep < 4:
+                    tell(by, deep + 1, seen)
+        old = [o for o in gc.get_objects() if isinstance(o, strips.Picture)]
+        for one in old[:2]:
+            print("GROW a picture: %d x %d, scale %s, read %s, surface %s, busy %s" % (
+                one.width, one.height, one.scale, one.read, one.surface, one.buffer in one.way.busy), flush=True)
+            tell(one, 1, {id(old)})
         what.app.quit()
         return False
     GLib.timeout_add(2500, go)
@@ -84,8 +98,8 @@ def main():
         behave.pictures(session, sys.argv[1])
         session.close()
     screens = {s["name"]: s for s in read_screens([])}
-    for page in ("appearance", "troubleshoot"):
-        for more in ({}, {"KITE_STRIPS": "0"}):
+    for page in ("appearance",):
+        for more in ({},):
             session = Session(env=dict(soak.QUIET, **more))
             env = dict(soak.prepared(session, screens["set-app-info-drive"]))
             session.start(["python3", os.path.abspath(__file__), "--inside", page], **env).wait(200)

@@ -367,7 +367,22 @@ def answer(request):
         for window in Gtk.Window.list_toplevels():
             if window.get_mapped():
                 pressed(window)
-        return {"gliding": any(s.gliding for s in found), "kept": sum(len(s.kept) for s in found), "lit": lit,
+        touch = sys.modules.get("kitemobile.touch")
+        if touch is not None and not hasattr(touch, "told"):
+            touch.told = []
+            real, held = touch.release_press, touch._stay_up
+
+            def release():
+                found = real()
+                touch.told.append("release: %s, watch %s" % (type(found).__name__, [str(w)[:40] for w in touch.kitetouch._WATCH["target"] or ()]))
+                return found
+
+            def stay(row, gesture):
+                touch.told.append("stay: %s" % type(row).__name__)
+                row.connect("state-flags-changed", lambda r, was: touch.told.append("%s -> %s" % (int(was), int(r.get_state_flags()))))
+                held(row, gesture)
+            touch.release_press, touch._stay_up = release, stay
+        return {"told": list(touch.told) if touch else None, "gliding": any(s.gliding for s in found), "kept": sum(len(s.kept) for s in found), "lit": lit,
                 "dirty": sum(len(s.dirty) for s in found), "unread": sum(not p.read for s in found for p in s.kept.values())}
     if do == "scroll":
         found = []

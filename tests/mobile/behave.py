@@ -285,6 +285,7 @@ def pictures(session, out):
     GTK does: the two must look the same, on every part of the page."""
     from PIL import Image, ImageChops
     s = Screen(session, "long")
+    s.app.ask("strips")
     for turn, (y0, y1) in enumerate(((600, 420), (600, 250), (300, 460))):
         session.touch(180, y0)
         for i in range(1, 11):
