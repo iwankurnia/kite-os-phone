@@ -5,7 +5,10 @@
 Paused at midday for a move to another app, then started again with new agents, one for each branch below. What the former ones knew is in
 `docs/handover/<track>.md` on the branches. Work folders on the owner's Linux laptop: `~/Project/Personal/kite-os-phone-wt/<track>`.
 
-**25 December, 18:10.** On main: kernel with four reviews, every app with its audit, background, kit, **the shell**. **First of all open: Wayfire keeps about 20 MB of graphics memory for each redrawn frame of apps that draw in memory (`browser.md`, `GPU=1 tools/local browser OUT textures`): only the
+**25 December, 18:10.** On main: kernel with four reviews, every app with its audit, background, kit, **the shell**. **State 19:50, 5-hour limit at 96 % (reset 22:00).** On main since the evening: audit-kit (86bfb70a), KiteOS 2026.12.18, the browser; main's first runs with all of it are
+at afdab347 (results in `~/.cache/kite-os-phone/main-session/main-afdab34`). After the reset: wake the stopped agents (shell, audit-kit on the graphics memory, encryption,
+audit-updates), start the independent audit of the browser, then merge what is green, then the two final audits.
+**First of all open: Wayfire keeps about 20 MB of graphics memory for each redrawn frame of apps that draw in memory (`browser.md`, `GPU=1 tools/local browser OUT textures`): only the
 Intel driver's cache, or real on the phone too?** Running: `wip/audit-kit` (gestures, kit,
 keyboard; open: a lock picture that stayed, one frame of an app over the lock), `wip/encryption`, `wip/updates`. Tests are divided between
 the laptop and GitHub (`CLAUDE.md`).
