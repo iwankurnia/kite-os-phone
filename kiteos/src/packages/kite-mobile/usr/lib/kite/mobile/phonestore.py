@@ -382,15 +382,18 @@ class Store(km.PhoneWindow):
         made = km.Row(row.get("title") or row.get("name") or row["pkg"], words, icon=self.picture(row.get("icon"), km.APP),
                       value="", on_activate=lambda: self.push(AppPage(self, row)))
 
+        if row.get("fit") == fit.FITS and not self.only_fit:        # else all of them do
+            words = "Fits a phone. " + words if words else "Fits a phone"
+        large = km.text_scale() > 1.3                               # beside large words is no room for one more
+
         def follow(job=None):
             job = job or self.jobs.find(row["pkg"])
-            if job is not None and job.state in ("running", "waiting"):
-                made.set_value("Waiting" if job.state == "waiting" else "%d %%" % (job.part * 100) if job.part else "…")
-            else:
-                made.set_value("Installed" if row.get("installed") else "")
+            busy = job is not None and job.state in ("running", "waiting")
+            here = "" if busy or not row.get("installed") else "Installed"
+            made.set_value(("Waiting" if job.state == "waiting" else "%d %%" % (job.part * 100) if job.part else "…") if busy else
+                           "" if large else here)
+            made.set_subtitle("%s. %s" % (here, words) if large and here else words)
         follow()
-        if row.get("fit") == fit.FITS and not self.only_fit:        # else all of them do
-            made.set_subtitle("Fits a phone. " + words if words else "Fits a phone")
         self.rows.setdefault(row["pkg"], []).append((made, follow))
         return made
 
@@ -855,6 +858,8 @@ class Store(km.PhoneWindow):
         def follow(job=None):
             job = job or self.jobs.find(key)
             busy = job is not None and job.state in ("running", "waiting")
+            context = row.value.get_style_context()
+            (context.remove_class if busy or job is not None and job.state == "done" else context.add_class)("km-store-act")
             row.set_value("Waiting" if busy and job.state == "waiting" else "%d %%" % (job.part * 100) if busy and job.part else
                           "…" if busy else "Updated" if job is not None and job.state == "done" else "Update")
         follow()

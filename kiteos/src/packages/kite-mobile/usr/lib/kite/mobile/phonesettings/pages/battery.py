@@ -559,12 +559,13 @@ class Chart(Gtk.DrawingArea):
         cr.set_source_rgba(ink.red, ink.green, ink.blue, 0.72)
         hour = 6 * 3600
         zone = time.localtime(end).tm_gmtoff
-        moment = ((int(begin) + zone) // hour + 1) * hour - zone
+        moment, free = ((int(begin) + zone) // hour + 1) * hour - zone, left
         while moment < end:
             layout.set_text(time.strftime("%H:%M", time.localtime(moment)), -1)
             x = spot(moment, 0)[0] - layout.get_pixel_size()[0] / 2
-            if left <= x and x + layout.get_pixel_size()[0] <= left + width:
+            if free <= x and x + layout.get_pixel_size()[0] <= left + width:
                 cr.move_to(x, top + height + 6)
                 PangoCairo.show_layout(cr, layout)
+                free = x + layout.get_pixel_size()[0] + 8           # large words: every second one
             moment += hour
         return False
