@@ -115,9 +115,14 @@ def case(what):
             if re.search(".*".join(wanted), asked, re.S):
                 return name, "", ""
             if time.monotonic() > end:
+                session.picture(os.path.join(sys.argv[1], "does-%s.png" % re.sub(r"\W+", "-", name)))
                 return name, "nobody asked for %s" % " then ".join(wanted), "\n".join(asked.splitlines()[-12:])
             time.sleep(0.2)
     except Exception as e:
+        try:
+            session.picture(os.path.join(sys.argv[1], "does-%s.png" % re.sub(r"\W+", "-", name)))
+        except Exception as wrong:
+            print("no picture: %r" % wrong)
         return name, repr(e), "\n".join(session.log_text().splitlines()[-12:])
     finally:
         session.close()

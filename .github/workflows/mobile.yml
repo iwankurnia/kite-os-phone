@@ -97,6 +97,7 @@ jobs:
             typing
             perf
             soak
+            does
           retention-days: 7
           if-no-files-found: ignore
   together:                         # one artifact and one report, whatever the number of machines
