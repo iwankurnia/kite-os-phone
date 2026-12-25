@@ -167,15 +167,25 @@ def light(widget, on, name):
 
 def focus_soon(widget):
     """The keyboard for WIDGET, a field that was only just put on the page. Once
-    the page is laid out, and once more when a sheet that was closing gave the
+    it is there and the page is laid out, and once more when a sheet that was closing gave the
     focus back to what had it before."""
     def grab():
         top = widget.get_toplevel()
         if widget.get_mapped() and isinstance(top, Gtk.Window) and top.get_focus() is not widget:
             widget.grab_focus()
         return False
-    GLib.timeout_add(80, grab)
-    GLib.timeout_add(280, grab)
+    asked, link = GLib.get_monotonic_time(), []
+
+    def there(*_):
+        while link:
+            widget.disconnect(link.pop())
+        if GLib.get_monotonic_time() - asked < 5e6:         # later it is another visit, and nobody asked
+            GLib.timeout_add(80, grab)
+            GLib.timeout_add(280, grab)
+    if widget.get_mapped():
+        there()
+    else:                               # not by the clock: a slow phone may take longer than that to show it
+        link.append(widget.connect("map", there))
 
 
 def round_button(icon, name, on_click, size=24, kind=None, toggle=False):

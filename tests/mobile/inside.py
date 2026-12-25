@@ -484,7 +484,15 @@ def step(session, app, line):
     elif word == "key":
         session.key(rest)
     elif word == "type":
-        app.ask("type", text=rest)
+        until = time.time() + 5                 # the page may still be on its way in: a field has the focus once it is there
+        while True:
+            try:
+                app.ask("type", text=rest)
+                break
+            except RuntimeError as e:
+                if "no field has the focus" not in str(e) or time.time() > until:
+                    raise
+                time.sleep(0.1)
     elif word == "wait":
         time.sleep(int(rest) / 1000.0)
     elif word == "until":                       # not a guess in ms: a slow machine takes three times as long
