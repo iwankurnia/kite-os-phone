@@ -179,7 +179,7 @@ Session bus, `/org/kiteos/Life1`. In Python use `kitelife.client.Life`. App ids 
 
 An app: `id`, `state` (`open`, `leaving` in its ten seconds, `paused`, `running`, `checking`, `helper`, `ending`, `ended`
 to save memory, `closed`), `reasons` (words), `policy`, `chosen` (or is it the default), `shared-with` (the browser of a web app), `together` (others in
-its process), `windows` (the compositor's numbers), `memory` (bytes, compressed ones at full size), `since`, `unsaved`, `unit`.
+its process), `windows` (the compositor's numbers), `memory` (bytes, compressed ones at full size), `since`, `unsaved`, `unit`, `units` (a browser has two).
 
 `Usage`: `totals` (seconds `screen`, `dark` = awake with the screen off, `asleep`, `charging`; `drop` = per cent used), `apps` (`app`, `open`,
 `background`, `cpu-open`, `cpu-background` in seconds, `percent`; the app `system` is the screen and KiteOS), `levels` (`time`, `percent`), `saved` (per cent,

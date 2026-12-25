@@ -250,7 +250,7 @@ class TaskManager(km.PhoneWindow):
             self.life.get("ListApps", self.on_lives)
 
     def on_lives(self, apps):
-        self.lives = {a["unit"]: a for a in apps or () if a.get("unit")}
+        self.lives = {u: a for a in apps or () if a.get("unit") for u in a.get("units") or [a["unit"]]}
 
     def no_groups(self, error):
         self.looking = False

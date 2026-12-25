@@ -1305,7 +1305,7 @@ class Life:
         state = ("ending" if app.ending else "open" if shown else "paused" if app.paused else "checking"
                  if app.checking else "running" if app.reasons or app.shown else "leaving" if app.had_window
                  else "helper")
-        out.update({"state": state, "reasons": [self.words(r) for r in app.reasons], "unit": app.key,
+        out.update({"state": state, "reasons": [self.words(r) for r in app.reasons], "unit": app.key, "units": list(app.cg.keys),
                     "memory": app.cg.memory(), "windows": [v for v, n in app.windows.items() if n == name],
                     "together": [m for m in self.members(app) if m != name], "unsaved": bool(app.unsaved),
                     "since": int(time.time() - (self.clock() - app.left)) if not app.shown else int(time.time())})
