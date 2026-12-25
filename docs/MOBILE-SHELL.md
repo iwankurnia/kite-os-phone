@@ -14,7 +14,8 @@ moves what: [MOTION-CONTRACT.md](MOTION-CONTRACT.md). **Everything here ran in C
 
 kite-shell's **services are used as modules, not its views**: `notify` (server, list on disk, Do not disturb), `quick.Status`
 and `Bluetooth`, `mpris`, `media`, `flight`, `hotspot`, `power`, `battery`, `polkitagent`, `secrets`, `hang`, `tablet` (rotation),
-`autobright`, `thememode`, `mica`. Their dialogs all go through `sysdialog.Dialog`, which the shell replaces with
+`autobright`, `thememode`, `mica`. `indexer` and `backup` run as on a laptop (Battery saver pauses or postpones them; a backup into a folder on the network
+does not start by itself over a connection that costs money). Their dialogs all go through `sysdialog.Dialog`, which the shell replaces with
 `cards.PhoneDialog`: a card at the thumb.
 
 ## Files of `phoneshell`
@@ -55,7 +56,7 @@ A wider screen gets wider gaps, never other margins.
 |---|---|
 | `~/.cache/kite/glance/weather.json`, `event.json` | `{"text", "icon", "app", "until"}`: a line on Home and on the lock screen |
 | `~/.config/kite/sound-levels.json` | `{"call", "ring", "alarm"}` in percent, for who makes the sound |
-| `shell.ini [kite-shell]` | `ring_mode` ring, vibrate, silent; `phone_tiles`; `lock_notifications` show, hide (default), none; `lock_private` apps that never show words; `rotation_unlocked` |
+| `shell.ini [kite-shell]` | `ring_mode` ring, vibrate, silent; `phone_tiles`; `lock_notifications` show, hide (default), none; `lock_private` apps that never show words; `rotation_unlocked`; `battery_percentage` false: no number beside the battery (the laptop's key; a phone shows it until then) |
 | `~/.config/kite/pin` | digits of the PIN, 0 for a password (0600); for the sign-in after a restart `/var/lib/kite/pins` |
 | `~/.config/kite/home.json` | Home's arrangement |
 | `~/.config/kite/idle.conf` | written once with a phone's times: darker after 45 s, dark after 60 s, locked right after; Settings > Battery changes them |

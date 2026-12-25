@@ -101,8 +101,10 @@ class StatusBar(Inked):
 
     def set_signs(self, names, percent, words):
         """NAMES are symbols, left to right; WORDS what a screen reader says."""
-        self.percent.set_text("%d%%" % percent if percent is not None else "")
-        self.percent.set_visible(percent is not None)
+        text = "%d%%" % percent if percent is not None else ""
+        if text != self.percent.get_text():
+            self.percent.set_text(text)
+        self.percent.set_visible(bool(text))
         if names != self.shown_signs:
             self.shown_signs = names
             for child in self.signs.get_children():
@@ -188,8 +190,9 @@ class BarRow(Gtk.Box):
 
     def set_battery(self, state):
         """STATE: (percent, charging, symbol) or None."""
-        for widget in (self.battery, self.percent):
-            widget.set_visible(state is not None)
+        from .device import percent_wanted
+        self.battery.set_visible(state is not None)
+        self.percent.set_visible(state is not None and percent_wanted())
         if state:
             percent, charging, icon = state
             self.percent.set_text("%d%%" % percent)

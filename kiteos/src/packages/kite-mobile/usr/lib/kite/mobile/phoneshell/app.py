@@ -23,7 +23,7 @@ APP_ID = laptop.APP_ID
 # kite-shell's services that need no view of their own here (the ones that ask
 # something do it through cards.PhoneDialog)
 SERVICES = ("flight", "thememode", "power", "battery", "polkitagent", "secrets", "hang", "tablet", "autobright",
-            "updates", "btconnect", "portal", "crashnotice", "screenreader", "stickykeys")
+            "updates", "btconnect", "portal", "crashnotice", "screenreader", "stickykeys", "indexer", "backup")
 
 
 class Shell(Gtk.Application):
@@ -190,9 +190,24 @@ class Shell(Gtk.Application):
     def start_service(self, name):
         if name == "power":
             self.phone_power()
+        elif name == "backup":
+            self.frugal_backup()
         laptop.start_module(self, name)
         if name == "power" and self.parts.get("power") is not None:
             self.parts["power"].show_menu = self.power_menu
+
+    @staticmethod
+    def frugal_backup():
+        """A backup into a folder on the network does not start by itself while the connection costs money. (It looks
+        again after the next wake; Battery saver it knows itself, and "Back up now" goes on whatever it costs.)"""
+        from kiteshell import backup
+        consider = backup.Backup.consider
+
+        def phone(self):
+            if backup.engine.read_config().get("mount") and Gio.NetworkMonitor.get_default().get_network_metered():
+                return
+            consider(self)
+        backup.Backup.consider = phone
 
     @staticmethod
     def phone_power():
@@ -671,14 +686,22 @@ class Shell(Gtk.Application):
 
     def ring_mode(self):
         from kiteshell import shellconf
-        mode = shellconf.get("ring_mode")
+        mode = self.new_ring or shellconf.get("ring_mode")
         return mode if mode in ("ring", "vibrate", "silent") else "ring"
+
+    new_ring = None             # chosen, and not yet in the file
+
+    def _ring_written(self, keys):
+        from kiteshell import shellconf
+        if "ring_mode" in keys and shellconf.get("ring_mode") == self.new_ring:
+            self.new_ring = None
 
     def set_ring_mode(self, mode):
         """Kept in shell.ini; feedbackd hears of it, so that it buzzes or not."""
         from kiteshell import shellconf
         from . import cards, device
-        shellconf.values()["ring_mode"] = mode          # at once; the file follows
+        shellconf.watch(self._ring_written)
+        self.new_ring = mode if mode != shellconf.get("ring_mode") else None
         device.set_choice("ring_mode", mode)
         profile = next(m[3] for m in cards.MODES if m[0] == mode)
         try:

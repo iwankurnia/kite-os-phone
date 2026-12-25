@@ -390,3 +390,31 @@ def test_keyboard_button_only_where_it_is_needed():
     assert keys.button_wanted(app, False, False)                # "Open it by itself" is off
     for state in (dict(app, keyboard=True), dict(app, base="home"), dict(app, panel="start")):
         assert not keys.button_wanted(state, True, False)
+
+
+def test_the_battery_percentage_can_be_switched_off(monkeypatch):
+    from kiteshell import shellconf
+    from phoneshell import device
+    for said, shown in (({}, True), ({"battery_percentage": "true"}, True), ({"battery_percentage": "false"}, False)):
+        monkeypatch.setattr(shellconf, "values", lambda said=said: said)
+        assert device.percent_wanted() is shown
+
+
+def test_no_backup_over_a_connection_that_costs(monkeypatch):
+    from gi.repository import Gio
+    from kiteshell import backup
+    from phoneshell import app
+    began, config, costs = [], {}, [True]
+    monkeypatch.setattr(backup.Backup, "consider", lambda self: began.append(dict(config)))
+    monkeypatch.setattr(backup.engine, "read_config", lambda: config)
+    monkeypatch.setattr(Gio.NetworkMonitor, "get_default", lambda: type("Net", (), {"get_network_metered": lambda self: costs[0]})())
+    app.Shell.frugal_backup()
+    config.update(folder="/home/sam/nas", mount="/home/sam/nas")        # a folder on the network
+    backup.Backup.consider(None)
+    assert not began
+    costs[0] = False
+    backup.Backup.consider(None)
+    config.update(folder="", mount="", uuid="1234-ABCD")                # a drive: costs nothing
+    costs[0] = True
+    backup.Backup.consider(None)
+    assert len(began) == 2

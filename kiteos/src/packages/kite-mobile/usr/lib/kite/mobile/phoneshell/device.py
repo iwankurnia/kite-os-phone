@@ -30,6 +30,11 @@ def set_choice(key, value):
     run([CONFIG, "set", "kite-shell", key, str(value)])
 
 
+def percent_wanted():
+    """Settings > Battery > Show battery percentage: the laptop's key. A phone shows it until it is switched off."""
+    return shellconf.get_bool("battery_percentage", True)
+
+
 class Device:
     def __init__(self, on_change, notes=None):
         self.listeners = [on_change]
@@ -135,7 +140,7 @@ class Device:
         if battery:
             names.append(battery["icon"])
             said.append("Battery %s" % battery["text"])
-        return names, battery["percent"] if battery else None, ", ".join(said)
+        return names, battery["percent"] if battery and percent_wanted() else None, ", ".join(said)
 
     # -- the tiles
     def face(self, name):
