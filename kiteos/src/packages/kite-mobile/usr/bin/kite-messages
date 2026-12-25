@@ -1,0 +1,9 @@
+#!/usr/bin/python3
+"""KiteOS Messages for the phone (kitecalls/messages.py)."""
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile"))
+from kitecalls import messages  # noqa: E402
+
+sys.exit(messages.main(sys.argv))

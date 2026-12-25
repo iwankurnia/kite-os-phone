@@ -1,0 +1,2 @@
+run = /usr/lib/kite/apps/kite-clock
+setup = mkdir -p $HOME/.config/kite; echo '{"alarms": [], "timers": []}' > $HOME/.config/kite/clock.json

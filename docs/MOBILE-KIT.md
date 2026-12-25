@@ -155,6 +155,7 @@ step = wait 200                             #   drag X0 Y0 X1 Y1, wait MS
 size = 360x640                              # another screen than 360x740
 allow = 'World clock' takes 40 x 48         # a finding that is right as it is: say why in a comment
 draft = the reason                          # findings are listed as "todo" and do not fail the run
+group = files | media | tools            # left out of "Phone screens"; photographed by its own job in media.yml
 ```
 The workflow **Phone screens** (two to three minutes for a few, about ten for all on four machines, on every push that touches the packages) opens each in a headless Wayfire at
 1080 x 2220, scale 3, with the phone's own plug-ins (`phone.ini`, so sheets and dialogs stand where they do on the phone), and fails when something reaches past the screen, a target is under 48 x 48 (56 for rows and main

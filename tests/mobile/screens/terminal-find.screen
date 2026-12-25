@@ -1,0 +1,12 @@
+run = kite-terminal -e sh /repo/tests/mobile/data/terminal.sh
+settle = 800
+variants = light keyboard
+step = tap More
+step = tap Find
+step = type git
+step = wait 300
+group = tools
+# the field stands in a bar with its buttons, 8 inside it
+allow = .km-search
+# unseen: it takes the letter that Ctrl or Alt is held for
+allow = 'The next letter'

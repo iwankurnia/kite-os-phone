@@ -1,0 +1,198 @@
+#!/usr/bin/python3
+"""A call and an alarm while the phone is locked and its screen dark: does it light up, show the
+call over the lock, take the answer from a finger, and go back to the lock?
+try.py OUT, in the container of run.sh; pictures lock-*.png."""
+import json
+import os
+import signal
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.dirname(HERE), "/repo/kiteos/src/tests/calls"]
+import conftest  # noqa: E402,F401
+import inside  # noqa: E402
+from gi.repository import GLib  # noqa: E402
+from rig import Rig  # noqa: E402
+
+out = sys.argv[1]
+
+
+def lit(session):
+    """Is any screen on? (grim fails for one that is off)"""
+    try:
+        session.picture(os.path.join(out, "lock-now.png"))
+        return True
+    except Exception:                                   # noqa: BLE001
+        return False
+
+
+def buttons(host, path):
+    before = os.stat(path).st_mtime_ns if os.path.exists(path) else 0
+    os.kill(host.pid, signal.SIGUSR1)
+    inside.Session.wait(lambda: os.path.exists(path) and os.stat(path).st_mtime_ns != before, 5, "the lock screen answers nothing")
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def how_long():
+    """First pictures, on this machine: for comparing, not for the phone."""
+    session = inside.Session()
+    try:
+        session.settings("light", 1.0)
+        rig = Rig(session=session.env["DBUS_SESSION_BUS_ADDRESS"], env=session.env, service=False)
+        os.environ["XDG_DATA_HOME"] = session.env["XDG_DATA_HOME"]
+        from kitecalls import contacts, vcard
+        people = contacts.Contacts()
+        people.save_all([vcard.Person("%s Number %d" % (chr(65 + i % 26), i), [["Mobile", "0855%08d" % i]]) for i in range(2000)])
+        began = time.perf_counter()
+        found = len(people.search("number 19", 20)) + (people.who("+6285500000007") is not None)
+        print("2,000 contacts: a search and a caller's name %.1f ms (%d found)" % ((time.perf_counter() - began) * 1000, found))
+        rig.start_service()
+        rig.wait(lambda: rig.get("Line")["calls"], "the network")
+        rig.world("ring", number="+6285500000007")
+        rig.wait(lambda: rig.talk(ringing=True), "ringing")
+        for name in ("/usr/lib/kite/mobile/kite-call-screen", "kite-contacts", "kite-calls", "kite-messages"):
+            began = time.perf_counter()
+            app = session.app(name)
+            app.quiet()
+            stats = app.ask("stats")
+            print("%s: first frame %d ms after GTK, quiet after %d ms in all, %d MB of its own" % (
+                os.path.basename(name), stats["first_frame_ms"], (time.perf_counter() - began) * 1000,
+                (stats["Private_Dirty"] + stats["Private_Clean"]) // 1024), flush=True)
+            app.end()
+        rig.close()
+    finally:
+        session.close()
+
+
+def among_apps():
+    """The phone's own plug-ins: a call while Messages is in front and a finger has its card in
+    hand. The call is in front as soon as the finger is gone, and Messages after the call."""
+    session = inside.Session()
+    try:
+        session.settings("light", 1.0)
+        rig = Rig(session=session.env["DBUS_SESSION_BUS_ADDRESS"],
+                  env=dict(session.env, KITE_CALL_SCREEN="/usr/lib/kite/mobile/kite-call-screen"))
+        rig.wait(lambda: rig.get("Line")["calls"], "the network")
+
+        def front():
+            state = session.call("kite-mobile/state")
+            return state["app_id"] if state["base"] == "app" else state["base"]
+
+        def there(name):
+            return any(v["app-id"] == name and v.get("mapped") for v in session.call("window-rules/list-views"))
+        app = session.app("kite-messages")
+        app.quiet()
+        session.wait(lambda: front() == "kite-messages", 10, "Messages is not in front")
+        session.still()
+        session.touch(180, 736)
+        for y in range(732, 640, -8):
+            session.touch(180, y)
+            time.sleep(0.016)
+        rig.world("ring", number="+6281200004417")
+        rig.wait(lambda: there("kite-call-screen"), "the call's window", 20)
+        time.sleep(0.5)
+        print("     with the card in hand: %s" % front())
+        for y in range(640, 737, 8):
+            session.touch(180, y)
+            time.sleep(0.016)
+        session.lift()
+        began = time.monotonic()
+        session.wait(lambda: front() == "kite-call-screen", 10, "the call stays behind")
+        print("ok: a call comes to the front %.1f s after the finger has gone" % (time.monotonic() - began))
+        session.still()
+        session.picture(os.path.join(out, "lock-among-apps.png"))
+        rig.world("hang_up")
+        rig.wait(lambda: not rig.get("Calls"), "the end", 15)
+        session.wait(lambda: not there("kite-call-screen"), 10, "its window stays")
+        session.wait(lambda: front() == "kite-messages", 5, "Messages is not in front again, but " + front())
+        print("ok: after it Messages is in front again")
+        log = session.log_text()
+        assert "Traceback" not in log, log[-3000:]
+        app.end()
+        rig.close()
+    except BaseException:
+        session.tell()
+        print(session.log_text()[-3000:])
+        raise
+    finally:
+        session.close()
+
+
+def main():
+    os.makedirs(out, exist_ok=True)
+    how_long()
+    among_apps()
+    session = inside.Session()
+    try:
+        config = os.path.join(session.dir, "wayfire.ini")
+        session.settings("dark", 1.0)
+        rig = Rig(session=session.env["DBUS_SESSION_BUS_ADDRESS"], env=session.env)
+        rig.wait(lambda: rig.get("Line")["calls"], "the network")
+        spots = os.path.join(session.dir, "spots")
+        host = session.start(["python3", os.path.join(HERE, "host.py"), spots])
+        session.wait(lambda: os.path.exists(spots), 20, "no lock screen")
+        time.sleep(1)
+        with open(config, "a", encoding="utf-8") as f:              # dark after a second without a touch
+            f.write("[idle]\ndpms_timeout = 1\nscreensaver_timeout = -1\n")
+        session.wait(lambda: not lit(session), 20, "the screen does not go dark")
+        print("ok: locked and dark")
+        with open(config, encoding="utf-8") as f:                   # and stays on from now on, as KeepScreenOn has it
+            text = f.read()
+        rig.world("ring", number="+6281200004417")
+        rig.wait(lambda: rig.talk(ringing=True), "ringing")
+        with open(config, "w", encoding="utf-8") as f:
+            f.write(text.replace("dpms_timeout = 1", "dpms_timeout = -1"))
+        session.wait(lambda: lit(session), 10, "the screen stays dark while it rings")
+        print("ok: the screen lights up by itself")
+        time.sleep(1.2)
+        found = buttons(host, spots)
+        assert "Answer" in found and "Decline" in found, "no call over the lock: %s" % found
+        session.picture(os.path.join(out, "lock-ringing.png"))
+        session.tap(*found["Answer"])
+        rig.wait(lambda: rig.talk(state="active"), "a finger answers over the lock")
+        print("ok: answered over the lock")
+        time.sleep(0.8)
+        session.picture(os.path.join(out, "lock-talking.png"))
+        rig.world("near", near=True)
+        rig.wait(lambda: rig.get("Near"), "near")
+        time.sleep(0.4)
+        found = buttons(host, spots)
+        session.tap(*found["End call"])                             # a cheek
+        time.sleep(0.5)
+        assert rig.talk(state="active"), "a cheek has ended the call"
+        print("ok: no touch counts at the ear")
+        rig.world("near", near=False)
+        time.sleep(0.8)
+        session.tap(*found["End call"])
+        rig.wait(lambda: not rig.talk(state="active"), "a finger ends it")
+        rig.wait(lambda: not rig.get("Calls"), "the end", 10)
+        time.sleep(0.4)
+        assert not buttons(host, spots), "something is left over the lock"
+        assert host.poll() is None, "the lock is gone"
+        session.picture(os.path.join(out, "lock-after.png"))
+        print("ok: back at the lock")
+        rig.calls("AlarmBegin", "(a{sv})", {"kind": GLib.Variant("s", "alarm"), "title": GLib.Variant("s", "Work"),
+                                           "time": GLib.Variant("s", "06:30"), "snooze": GLib.Variant("i", 10)})
+        time.sleep(1.2)
+        found = buttons(host, spots)
+        assert "Snooze, 10 minutes" in found, found
+        session.picture(os.path.join(out, "lock-alarm.png"))
+        answers = []
+        rig.buses["session"].signal_subscribe(None, "org.kiteos.Calls1", "AlarmAnswered", None, None, 0, lambda *a: answers.append(a[5].unpack()[1]))
+        session.drag(40, 660, 320, 660, ms=400)                     # slide to stop
+        rig.wait(lambda: answers == ["dismiss"], "the slide stops it: %s" % answers)
+        print("ok: an alarm over the lock, stopped by the slide")
+        log = session.log_text()
+        assert "Traceback" not in log, log[-3000:]
+        rig.close()
+    except BaseException:
+        print(session.log_text()[-4000:])
+        raise
+    finally:
+        session.close()
+
+
+if __name__ == "__main__":
+    main()

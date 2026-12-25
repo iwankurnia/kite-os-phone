@@ -80,12 +80,12 @@ def clamp_size(n):
     return max(MIN_SIZE, min(MAX_SIZE, n))
 
 
-def load_prefs(path=None):
+def load_prefs(path=None, size=DEFAULT_SIZE):
     raw = common.load_json(path or prefs_path())
     if not isinstance(raw, dict):
         raw = {}
     palette = raw.get("palette")
-    return {"font_size": clamp_size(raw.get("font_size", DEFAULT_SIZE)),
+    return {"font_size": clamp_size(raw.get("font_size", size)),
             "palette": palette if palette in PALETTES else "dark"}
 
 

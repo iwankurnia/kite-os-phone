@@ -1,0 +1,7 @@
+#!/bin/sh
+# A Bluetooth headset is connected (for the pictures)
+case "$*" in
+    *"list cards"*) echo '[{"name":"bluez_card.0","active_profile":"a2dp-sink","properties":{"device.description":"Buds Pro"},"profiles":{"a2dp-sink":{},"headset-head-unit":{}}}]' ;;
+    *list*) echo '[]' ;;
+    subscribe) exec sleep 600 ;;
+esac

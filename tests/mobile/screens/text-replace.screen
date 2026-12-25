@@ -1,0 +1,11 @@
+run = kite-text "$HOME/Documents/trip.md"
+setup = python3 /repo/tests/mobile/data/media.py folders text
+settle = 500
+variants = light dark keyboard
+step = tap More
+step = tap Replace
+step = type hour
+step = wait 400
+group = tools
+# the field stands in a bar with its buttons, 8 inside it
+allow = .km-search

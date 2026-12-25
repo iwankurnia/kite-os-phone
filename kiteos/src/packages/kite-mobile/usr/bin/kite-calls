@@ -1,0 +1,9 @@
+#!/usr/bin/python3
+"""KiteOS Phone for the phone (kitecalls/phoneapp.py)."""
+import os
+import sys
+
+sys.path.insert(0, os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile"))
+from kitecalls import phoneapp  # noqa: E402
+
+sys.exit(phoneapp.main(sys.argv))

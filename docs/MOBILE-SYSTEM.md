@@ -44,7 +44,7 @@ login screen's picture (one person); Graphics (one chip); Firmware (fwupd knows 
 | Mobile data, roaming, access point | NetworkManager's connection "Mobile data" (`autoconnect`, `gsm.home-only`, `gsm.apn`) | NetworkManager. **The switch never turns the modem off**: calls and texts go on |
 | Network type, provider, SIM PIN | the modem and the card | ModemManager |
 | Background, check-ins | `org.kiteos.Life1` | `BACKGROUND.md` |
-| Ringing | `~/.config/kite/phone.json` | the calls service; the section shows only when it is installed |
+| Ringing | `~/.config/kite/calls.json` | the calls service; the section shows only when it is installed |
 | Brightness by itself, rotation | `shell.ini`: `auto_brightness`, `rotation_unlocked` | the shell |
 | Screen off, lock | `idle.conf` | kite-powerd |
 

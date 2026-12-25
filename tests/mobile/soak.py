@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """What stays behind, and what runs while nothing happens: soak.py OUT (in inside.py's container).
 
+    the kit       every part of it on a page that is opened and left: tools/leak.py
     left behind   every page of Settings, and some of App Centre and the Firewall, are opened and left
                   ROUNDS times: how many are still in the memory afterwards (none may be), and how much
                   memory each time cost
@@ -187,6 +188,21 @@ def left_behind(screens, part, out):
         session.close()
 
 
+def the_kit():
+    """The kit's own parts, each on a page that is opened and left (tools/leak.py)."""
+    from inside import Session
+    session = Session()
+    try:
+        session.settings("light", 1.0)
+        child = session.start(["python3", "-u", os.path.join(HERE, "tools", "leak.py"), "-v"])
+        code = child.wait(240)
+        return code, session.log_text().splitlines()
+    except Exception as e:
+        return 1, [repr(e)]
+    finally:
+        session.close()
+
+
 def wakeups(pid):
     """Context switches of the threads a process has now (one that ended meanwhile takes its own with it), and its
     processor time in ticks."""
@@ -239,12 +255,17 @@ def main():
     screens = {s["name"]: s for s in read_screens([])}
     found = {"left behind": {}, "at rest": {}}
     with concurrent.futures.ThreadPoolExecutor(PARTS) as pool:
+        kit = pool.submit(the_kit)
         for pages, log in pool.map(lambda part: left_behind(screens, part, out), range(PARTS + 1)):
             found["left behind"].update(pages)
             bad += ["log"] * bool(log)
             for line in log:
                 print("   log", line)
         found["at rest"] = dict(zip(IDLE, pool.map(lambda name: at_rest(screens[name]), IDLE)))
+    code, lines = kit.result()
+    bad += ["the kit"] * bool(code)
+    print("the kit's parts: %s" % ("FAIL" if code else "nothing stays"))
+    print("\n".join("   " + line for line in lines if code and not line.startswith("ok")))
     print("%-20s %5s %8s" % ("page", "left", "KB each"))
     for page, what in found["left behind"].items():
         fault = not isinstance(what, dict) or what["left"] > 0 or what["kb"] > LEFT_KB

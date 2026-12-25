@@ -1,0 +1,7 @@
+run = /repo/tests/mobile/data/with.py KITE_CAMERA_TEST=2 kite-camera
+size = 740x360
+settle = 1500
+variants = light dark
+group = media
+# as wide as its two words, in the middle over the shutter, as drawn
+allow = Segmented 'Photo or video'

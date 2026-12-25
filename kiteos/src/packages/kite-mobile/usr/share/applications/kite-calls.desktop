@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=Phone
+GenericName=Telephone
+Comment=Calls, the keypad and voicemail
+Exec=kite-calls %u
+Icon=kite-calls
+Terminal=false
+StartupNotify=true
+StartupWMClass=kite-calls
+Categories=Network;Telephony;
+Keywords=call;dial;telephone;keypad;voicemail;
+MimeType=x-scheme-handler/tel;
+Actions=keypad;missed;
+
+[Desktop Action keypad]
+Name=Keypad
+Exec=kite-calls --keypad
+
+[Desktop Action missed]
+Name=Recent calls
+Exec=kite-calls --tab recents

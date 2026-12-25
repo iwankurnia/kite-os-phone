@@ -1,0 +1,9 @@
+run = kite-notes
+setup = python3 /repo/tests/mobile/data/media.py folders notes notes_open
+settle = 900
+variants = light dark
+step = tap Eraser
+step = wait 300
+group = tools
+# it stands in the tool's panel, 8 inside it
+allow = What it erases

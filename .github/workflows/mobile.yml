@@ -7,6 +7,7 @@ on:
     paths:
       - 'tests/mobile/**'
       - 'kiteos/src/packages/kite-mobile/**'
+      - 'kiteos/src/tests/calls/**'
       - 'kiteos/src/compositor/**'
       - 'kiteos/src/packages/kite-shell/**'
       - 'kiteos/src/packages/kite-storage/**'
@@ -68,6 +69,10 @@ jobs:
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' && startsWith(matrix.part, '1/') }}
         timeout-minutes: 8
         run: tests/mobile/run.sh touch --touch
+      - name: A call and an alarm over the lock
+        if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' && startsWith(matrix.part, '3/') }}
+        timeout-minutes: 8
+        run: tests/mobile/run.sh lock --lock
       - name: Typing
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' && startsWith(matrix.part, '2/') }}
         timeout-minutes: 8
@@ -88,6 +93,7 @@ jobs:
           path: |
             out
             touch
+            lock
             typing
             perf
             soak

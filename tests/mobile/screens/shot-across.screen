@@ -1,0 +1,7 @@
+run = kite-screenshot-app
+settle = 400
+variants = light
+size = 740x360
+step = tap Take a screenshot
+step = wait 2500
+group = tools

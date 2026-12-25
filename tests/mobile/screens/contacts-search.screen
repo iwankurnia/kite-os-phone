@@ -1,0 +1,5 @@
+run = kite-contacts
+setup = python3 /repo/kiteos/src/tests/calls/scene.py
+variants = light dark text160 keyboard
+step = tap Search
+step = type 0855 0000 101

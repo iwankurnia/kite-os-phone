@@ -2,5 +2,7 @@
 run = kite-text
 variants = light dark text160
 setup = sh /repo/tests/mobile/data/home.sh
+step = tap More
 step = tap Open
+step = wait 400
 step = tap Home

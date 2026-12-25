@@ -111,6 +111,8 @@ def make_app():
     GLib.set_application_name("Music")
     Gtk.Window.set_default_icon_name("kite-music")
 
+    phone = common.phone("music")               # a phone's screens (kite-mobile), else None
+
     # ------------------------------------------------------------ tags --
     def tags_to_dict(taglist):
         out = {}
@@ -1271,6 +1273,9 @@ def make_app():
             return True
 
     # ------------------------------------------------------------ the app --
+    if phone:
+        MusicWindow = phone.MusicWindow
+
     class MusicApp(kiteui.Application):
         def __init__(self):
             super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
@@ -1368,7 +1373,7 @@ def make_app():
                 self.release()
 
         def hidden(self):
-            return self.window is None or not self.window.get_visible()
+            return self.window is None or not self.window.get_visible() or getattr(self.window, "out_of_sight", False)
 
         def after_status(self):
             """With no window: stopping ends Music; pausing ends it after a

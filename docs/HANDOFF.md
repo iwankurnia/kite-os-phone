@@ -8,8 +8,8 @@ Paused at midday for a move to another app, then started again with new agents, 
 | Branch, last commit | Hand-over | State and next step |
 |---|---|---|
 | merged | `review4.md` | 0507, 0508, uniLoader's patch, the start-up image and `s2mu004-typec.c` read by the main session on 25 December. The charging screen's run in QEMU comes with main's next Image run |
-| `wip/mobile-media` ad6b3657 | `media.md` | nothing half done: merge main, one push, three workflows green, look at the pictures, merge. Wants `kite-torch-symbolic`, three packages in the image, the shell's volume key for the shutter |
-| `wip/mobile-calls` d373a1d0 | `calls.md` | main merged; the runs since then have not been read (see the note), then look at the pictures and merge |
+| merged | `media.md` | next: independent audit |
+| merged | `calls.md` | next: independent audit; hold, second call and PUK in `kite-modemd` |
 | `wip/mobile-background` c673e408 | `background.md` | the joint test with the gestures is unfinished: read Background apps 51729541204 and Motion 51729541168 |
 | `wip/mobile-browser` 89aa452d | `browser.md` | works in CI. **The owner decides whether Brave leaves the image** (the branch takes it out): numbers and what would be lost are in the note. Read Browser 51730077262 and Image 51730087753; then an independent audit |
 | `wip/mobile-shell` 2738a261 | `shell.md` | the last day's work has not run in CI. Wanted: Image 51730367128 green, which goes through first start, sign-in, home, shades, Task view and lock by touch. Merge last |
@@ -56,9 +56,9 @@ rules and sources in `PHONE-UX.md`, drawings in `design/`, our copy of KiteOS in
 | Pausing apps, check-ins, sleep, memory | `wip/mobile-background` | merged; `BACKGROUND.md`; next: together with the motion plug-in |
 | Browser: little memory, Brave's features (owner, 25 December) | `wip/mobile-browser` | paused, see the top |
 | Shell: home, Start, shades, lock, Task view, volume, power menu, share, first start | `wip/mobile-shell` | paused, see the top |
-| Phone, Messages, Contacts, Clock, calls | `wip/mobile-calls` | paused, see the top |
+| Phone, Messages, Contacts, Clock, calls | `wip/mobile-calls` | merged; `MOBILE-CALLS.md` |
 | Settings, App Centre, Task Manager, Firewall, Drivers | `wip/mobile-system` | merged; `MOBILE-SYSTEM.md` |
-| Files, Camera, Music, Video, Preview, Notes, Text, Terminal, Calculator, Screenshot, Recorder, Paint, Fonts | `wip/mobile-media` | paused, see the top |
+| Files, Camera, Music, Video, Preview, Notes, Text, Terminal, Calculator, Screenshot, Recorder, Paint, Fonts | `wip/mobile-media` | merged; `MOBILE-APPS.md` |
 
 Merge order: review4, media, calls, background, browser, shell (with a green Image run that starts it).
 

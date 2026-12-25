@@ -106,12 +106,23 @@ sleep 20
 echo "daemon: $(($(awk '/ctxt/ {n += $2} END {print n}' /proc/$D/status) - C)) wake-ups in 20 s, $(awk '/VmRSS/ {print $2}' /proc/$D/status) kB"
 echo "ModemManager: $(awk '/VmRSS/ {print $2}' "/proc/$(pidof ModemManager)/status") kB"
 
+# ---- KiteOS's service for calls and texts, on top of all of it
+C=$kite_test/../../kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kite-callsd
+mkdir -p /run/home /run/user
+export HOME=/run/home XDG_RUNTIME_DIR=/run/user KITE_CALL_SCREEN=/bin/true KITE_EMERGENCY_TEST=000999 KITE_PACTL=/bin/false
+DBUS_SESSION_BUS_ADDRESS=$(dbus-daemon --session --fork --print-address)
+export DBUS_SESSION_BUS_ADDRESS
+/usr/bin/python3 -B "$C" > /run/calls.log 2>&1 &
+sleep 3
+/usr/bin/python3 -B "$kite_test/service.py" first || fail "the service for calls and texts"
+
 # ---- the modem falls over, the daemon starts it anew
 echo crash > $DO
 until_true 20 "the modem goes" no_modem
 until_true 60 "and comes back" modem_is modem.generic.plugin "ericsson"
 until_true 30 "and can be enabled again" mm -m any --enable
 until_true 30 "and registers" modem_is modem.3gpp.registration-state home
+/usr/bin/python3 -B "$kite_test/service.py" again || fail "the service after the modem's crash"
 
 # ---- the daemon falls over
 kill -9 $D

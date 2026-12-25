@@ -1,0 +1,9 @@
+#!/usr/bin/python3
+"""The screen of a call or an alarm; the service starts it (kite-call-screen.service)."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from kitecalls import callscreens  # noqa: E402
+
+sys.exit(callscreens.main(sys.argv))
