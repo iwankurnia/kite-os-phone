@@ -4,6 +4,8 @@ name: Phone screens
 # (docs/MOBILE-KIT.md). The pictures are the artifact "screens".
 on:
   push:
+    # Branches are tested on the laptop (tools/local); by hand: gh workflow run mobile.yml --ref BRANCH
+    branches: [main]
     paths:
       - 'tests/mobile/**'
       - 'kiteos/src/packages/kite-mobile/**'
