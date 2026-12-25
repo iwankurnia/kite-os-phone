@@ -14,7 +14,8 @@ from . import client, words  # noqa: E402
 
 
 class Recover(Gtk.Overlay):
-    """DONE(new PIN's digits or None): None when somebody went back"""
+    """DONE(new PIN's digits or None, full?): None when somebody went back; full: the phone
+    is open, but there was no room to keep the new PIN beyond the next restart"""
 
     def __init__(self, name, done, top=40):
         super().__init__()
@@ -91,7 +92,7 @@ class Recover(Gtk.Overlay):
         self.busy = False
         if answer in ("ok", "kept"):
             self.wipe()
-            self.done(len(new) if new.isdigit() else 0)
+            self.done(len(new) if new.isdigit() else 0, answer == "kept")
             return
         if answer == "wrong":                   # then the key was: back to it, with what was typed
             self.key = ""
@@ -114,4 +115,4 @@ class Recover(Gtk.Overlay):
             self.show_step()
             return
         self.wipe()
-        self.done(None)
+        self.done(None, False)

@@ -932,14 +932,16 @@ class Screen(Gtk.Overlay):
     def show_recover(self):
         from kitecrypt.recover import Recover
 
-        def done(digits):
+        def done(digits, full):
             self.show_stage("card", animate=False)
             if digits is not None:
                 self.shut = False
                 self.card.known = digits
                 self.card.tries.wrong, self.card.tries.until = 0, 0.0
                 self.card.use(digits)
-                self.card.message.set_text("Open again. Enter your new PIN." if digits else "Open again. Enter your new password.")
+                self.card.message.set_text(
+                    "Open, but the phone is full: this holds until you restart. Make room, then use the recovery key once more." if full else
+                    "Open again. Enter your new PIN." if digits else "Open again. Enter your new password.")
                 self.keys_wanted()
         self._cover(Recover(self.person_name, done))
 

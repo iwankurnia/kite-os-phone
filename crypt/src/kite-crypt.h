@@ -70,6 +70,7 @@ bool keyfile_there(const char *name);
 int keyfile_find(const char *name, uid_t uid, const uint8_t id[ID_LEN], struct keyfile *k, int *good);
 int keyfile_write(const char *name, const struct keyfile *k, bool next, const char *secret, const char *recovery);
 int keyfile_promote(const char *name);
+void keyfile_spare(void);
 void keyfile_drop_next(const char *name);
 int keyfile_mend(const char *name, uid_t uid, const uint8_t id[ID_LEN]);	/* files mended, or -1 */
 

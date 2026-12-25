@@ -407,6 +407,8 @@ def main():
                  (here == [NEW] if code in (0, 6) else here == [OLD]) and phone.letter(), "%s %s %s" % (code, here, phone.said))
             phone.off()
             phone.on()
+            if free == 0:
+                note("%s on a full disk works: there is a little room kept for it" % what, code == 0, phone.said)
             opened = judged(phone, "%s with %d bytes free" % (what, free), (OLD, NEW), True)
             note(".and stays true", opened == (NEW if code == 0 else OLD), "%s %s" % (code, opened))
             phone.off()

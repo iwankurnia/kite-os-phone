@@ -219,6 +219,51 @@ static int move_in(int copy, const char *name, const char *from, const char *to)
 	return rc;
 }
 
+/* A little room of our own, given up when the storage is full: a new PIN after a
+ * forgotten one must not fail for want of 8 kB. */
+#define SPARE "/var/lib/kite/crypt/spare"
+#define SPARE_LEN (64 * 1024)
+
+void keyfile_spare(void)
+{
+	struct stat st;
+	int fd;
+
+	if (make_folder(at(FOLDERS[0]), 0700) || (!stat(at(SPARE), &st) && st.st_size == SPARE_LEN))
+		return;
+	fd = open(at(SPARE), O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+	if (fd < 0)
+		return;
+	if (posix_fallocate(fd, 0, SPARE_LEN) || fsync(fd))
+		unlink(at(SPARE));
+	close(fd);
+}
+
+static bool give_up_spare(void)
+{
+	int fd;
+
+	if (unlink(at(SPARE)))
+		return false;
+	fd = open(at(FOLDERS[0]), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (fd >= 0) {
+		syncfs(fd);		/* only then its blocks can be used again */
+		close(fd);
+	}
+	return true;
+}
+
+static int write_both_beside(const char *name, const struct keyfile *k, struct keyfile *back)
+{
+	int rc = OK;
+
+	for (int copy = 0; copy < 2 && !rc; copy++) {
+		rc = write_beside(copy, name, k, back);
+		step("a key file is written beside its place");
+	}
+	return rc;
+}
+
 /* Both files anew. Until the first rename nothing has changed; from it on the
  * new PIN is the right one, whatever happens to the second file. */
 int keyfile_write(const char *name, const struct keyfile *k, bool next, const char *secret, const char *recovery)
@@ -226,12 +271,10 @@ int keyfile_write(const char *name, const struct keyfile *k, bool next, const ch
 	const char *place = next ? ".next" : "";
 	char again[RECOVERY_LEN + 1], path[640];
 	struct keyfile back;
-	int rc = OK;
+	int rc = write_both_beside(name, k, &back);
 
-	for (int copy = 0; copy < 2 && !rc; copy++) {
-		rc = write_beside(copy, name, k, &back);
-		step("a key file is written beside its place");
-	}
+	if (rc && give_up_spare())
+		rc = write_both_beside(name, k, &back);
 	if (!rc) {
 		rc = keyfile_open(&back, secret, again) || memcmp(again, recovery, RECOVERY_LEN) ? FAILED : OK;
 		wipe(again, sizeof(again));

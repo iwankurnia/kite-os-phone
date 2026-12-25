@@ -339,6 +339,7 @@ int op_create(const char *name, const char *secret, bool fresh)
 	wipe(recovery, sizeof(recovery));
 	pins_keep(name, secret);
 	waiting_folder(&p);
+	keyfile_spare();
 	step("done");
 	close(lock);
 	say("the home of %s is encrypted", name);
@@ -510,8 +511,14 @@ static void at_start(const struct person *p, void *data)
 	if (mended > 0)
 		say("%d of the two key files of %s mended from the other", mended, p->name);
 	if (mended < 0) {
-		say("NO KEY FILE of %s can be read: the recovery key is needed", p->name);
+		struct keyfile k;
+
+		if (keyfile_find(p->name, p->uid, id, &k, NULL))
+			say("NO KEY FILE of %s can be read: the recovery key is needed", p->name);
+		else
+			say("the second key file of %s could not be mended: no room?", p->name);
 	} else {
+		keyfile_spare();
 		home_tidy(p);		/* the unencrypted one that was exchanged */
 		no_hash(p->name);
 	}
