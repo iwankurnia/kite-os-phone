@@ -51,7 +51,7 @@ jobs:
     needs: before
     runs-on: ubuntu-24.04-arm
     container: {image: 'debian:trixie'}
-    timeout-minutes: 30
+    timeout-minutes: 75
     outputs: {list: "${{ steps.files.outputs.list }}"}
     steps:
       - name: Tools
@@ -63,17 +63,25 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
         with: {path: last, key: "release-last-${{ github.run_id }}-${{ github.run_attempt }}", restore-keys: "release-last-${{ github.run_id }}-", fail-on-cache-miss: true}
-      # What the Image and Kernel runs of this commit have built: without them this stops here
+      # What the Image and Kernel runs of this commit have built. GitHub throws the oldest away when there is
+      # more than 10 GB of all branches together: KiteOS's packages are then made here, by the same script. Without
+      # the modem's or the kernel this stops: run Image or Kernel again.
       - uses: actions/cache/restore@v4
+        id: native
         with:
           path: out/kiteos-native
           key: kiteos-native-arm64-${{ hashFiles('kiteos/build.sh', 'kiteos/src/scripts/**', 'kiteos/src/compositor/**', 'kiteos/src/qt/**', 'kiteos/src/patches/**') }}
-          fail-on-cache-miss: true
+      - name: What is compiled, for arm64
+        if: steps.native.outputs.cache-hit != 'true'
+        run: bash kiteos/build.sh native out/kiteos-native
       - uses: actions/cache/restore@v4
+        id: apps
         with:
           path: out/kiteos
           key: kiteos-apps-arm64-${{ hashFiles('kiteos/build.sh', 'kiteos/version.conf', 'kiteos/src/scripts/**', 'kiteos/src/packages/**', 'kiteos/src/artwork/**') }}
-          fail-on-cache-miss: true
+      - name: The programs
+        if: steps.apps.outputs.cache-hit != 'true'
+        run: bash kiteos/build.sh apps out/kiteos
       - uses: actions/cache/restore@v4
         with:
           path: modem/out/*.deb

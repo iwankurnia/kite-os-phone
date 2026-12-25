@@ -42,13 +42,26 @@ The key is GitHub's (environment `release`, main only), its public half is in `k
 `new-key` for the owner, `check`, `sign`, `verify` for the workflow. A signature file may hold several signatures, for a change of keys. The way to sign on the owner's computer is gone.
 **The real key has not signed anything yet**: that job runs on main only, with "Make a draft".
 
-## State
-- Kernel 51787528228: green.
-- Updates 51787628063 (a880d70c): red, two checks. One was a fault of the new "cut between two packages" (apt takes no local file with `--no-download`), mended; one asked busybox for a lock
-  that only the running system has. With Debian's tools `test-kernel-update.py` was all good, the killed writer and the full storage among it.
-- On the laptop: lint, unit, KiteOS's `system` (before the last changes to `kite-update`), `test-put-back.sh`, `tests/release/test.sh`, the update screens in every variant.
+## State, 25 December 2026, 23:15
+| Run | Commit | Shows |
+|---|---|---|
+| Updates 51804081360 | 272fc796 | green: `kite-kernel` and `boot-partition` with Debian's tools and with busybox, `kite-update`, signing |
+| Kernel 51787528228 | 394fbab1 | green; its source has not changed since |
+| Image 51805138423 | 272fc796 | **red, 89 good and 3 not**, all three the shell's: the lock screen opens with the PIN, "and takes the PIN" (both red on main, too, 51788932069), and "a tap into its search opens the keyboard" (good on main and on the laptop; not looked into). Everything about updates and BOOT is good; EFS, RECOVERY and SYSTEM the same byte for byte |
+| Release 51811767058 | c9bf2b5a | the trial with a throw-away key: under way |
+| Laptop, `tools/local round` | 394fbab1 | good but for two checks that unchanged main fails in the same way: "pulled down in one jump it goes too", and "the Wi-Fi password's field stands clear of the keyboard" |
 
-## Next
-1. Updates green; `tools/local round`; one Image run (`kernel_update` has new checks: a cut-off update, a forged disk).
-2. After it: `wip/audit-updates` into the branches of `release.yml`, so that a push tries the whole of it with a throw-away key (it needs what the Image run leaves in the cache).
-3. The record in `docs/AUDITS.md`, the report.
+After 272fc796 only documents, main's HANDOFF and one line of `release.yml` have changed.
+
+## Left, and why
+- **The real key has not signed anything yet.** The job `sign` runs on main only, with "Make a draft": the first release tries it. `trial` does the same with another key.
+- One key, one place: a second one soon after the first release ([../UPDATES.md](../UPDATES.md), "Signing").
+- The battery that ends in the one or two seconds of writing: BOOT is half a kernel then, and TWRP the way back. uniLoader could compare a checksum and start the second kernel; not built.
+- An update of Debian's that is cut off exactly between two calls of dpkg leaves packages that are not set up, and no note of dpkg's: "Repair updates" finishes it, the next start does not.
+- `--previous` cut off by a power cut is finished as far as dpkg can; the rest wants another `--previous`.
+- Root can write to the whole disk by itself.
+- Not tried with a real fault of a chip: the storage that refuses is a full disk behind a loop device, no dm-flakey.
+
+## Only the phone can tell
+What [updates.md](updates.md) lists, and: that TWRP 3.6.2 in RECOVERY is recognised there (it is in its published file; 3.7.0 too, Samsung's own is not taken for it); that the names in
+the storage's table are those of the fstabs, BOOT among them; the critical temperatures its sensors report; how long a start takes that finishes an update.
