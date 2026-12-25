@@ -7,12 +7,8 @@ import ownstorage
 
 
 class CardSlot(drives.Drives):
-    @staticmethod
-    def removable(volume):
-        return drives.Drives.removable(volume) and not ownstorage.built_in(volume)
-
     def consider(self, volume, quiet=False):
-        if not self.app.locked:
+        if not self.app.locked and not ownstorage.built_in(volume):
             super().consider(volume, quiet)
 
     def unlocked(self):
