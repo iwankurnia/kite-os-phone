@@ -721,7 +721,19 @@ def inside():
     spend(2)
     alive = [t for t in many if t.view is not None]
     now = sum(memory.used_mb(p) for p in [os.getpid()] + memory._children(os.getpid()))
-    pids = [p for p in memory._children(os.getpid()) if "WebProces" in open("/proc/%d/comm" % p).read() or open("/proc/%d/comm" % p).read().startswith("tab-")]
+
+    def pages():
+        """Processes of pages; one that ends while it is looked at does not count."""
+        found = []
+        for p in memory._children(os.getpid()):
+            try:
+                with open("/proc/%d/comm" % p, encoding="utf-8") as f:
+                    found += [p] if f.read().startswith(("tab-", "WebKitWebProces")) else []
+            except OSError:
+                pass
+        return found
+    until(lambda: len(pages()) <= len(alive) + 2, 10)       # (the last ones are still on their way out)
+    pids = pages()
     check("no process is left behind", len(pids) <= len(alive) + 2, len(pids), len(alive))
     check("50 tabs open, few loaded", memory.AT_ONCE <= len(alive) <= memory.MOST, len(alive), "%d MB, at most %d MB, %.0f s" % (now, most, time.monotonic() - t0))
     show(many[0])
