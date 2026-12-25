@@ -6,7 +6,7 @@ Written for the Galaxy A8 (2018), whose loader (S-Boot) starts one kernel from o
 | What | Comes from | Installed by | When |
 |---|---|---|---|
 | Debian's security updates | Debian | apt, by itself | charging, on Wi-Fi |
-| Debian's other updates, apps | Debian, Flathub, Brave | App Centre > Updates | when you say so |
+| Debian's other updates, apps | Debian, Flathub | App Centre > Updates | when you say so |
 | KiteOS's packages: shell, apps, compositor, the phone's own | releases of this repository | App Centre > Updates (`kite-update`) | when you say so |
 | The kernel | one of those packages brings the file | Settings > Updates > Kernel (`kite-kernel`) | when you say so, after reading the way back |
 
@@ -104,7 +104,7 @@ A tag `v<year>.<month>.<number>` of this repository, with
 
 Each release has a list of checksums, and the list is signed. A phone has the public half of the key from its first image on (`/usr/share/kite/keys/releases/2026-1.pem`)
 and installs nothing of KiteOS that is not on a list signed with it. The first line of the list names the release: an old list is not good for a new one.
-Debian's, Flathub's and Brave's packages have signatures of their own and nothing to do with this.
+Debian's and Flathub's packages have signatures of their own and nothing to do with this.
 
 **The key is in GitHub** (the owner's decision, 25 December 2026): secret `KITE_RELEASE_KEY` of the environment `release`, which GitHub gives to workflows on main only. GitHub shows
 it to nobody, the owner included, and there is no other copy. One small job of the *Release* workflow has it, after the green Image run and after every file was compared with the list; no pull request
