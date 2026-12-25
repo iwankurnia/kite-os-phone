@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
         with: {path: last, key: "release-last-${{ github.run_id }}-${{ github.run_attempt }}", fail-on-cache-miss: true}
-      # What the Image and Kernel runs of this commit have built
+      # What the Image and Kernel runs of this commit have built: without them this stops here
       - uses: actions/cache/restore@v4
         with:
           path: out/kiteos-native

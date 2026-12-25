@@ -133,6 +133,15 @@ asked() { # was volume up pressed?
 	[ "$(cat /run/button 2>/dev/null)" = up ]
 }
 
+# After a failed start the kernel's messages are on the screen, ours among them: every
+# line of a question would be there twice, with others between them.
+hush() { # WORDS: the last ones that go to the kernel's console, before the screen is cleared
+	log "$1"
+	read -r loud _ < /proc/sys/kernel/printk
+	dmesg -n 1
+}
+unhush() { dmesg -n "$loud"; }
+
 title() { # clears the screen
 	printf '\033[2J\033[H\033[?25l\n\n  \033[1;33m%s\033[0m\n\n' "$1" > "$SCREEN" 2>/dev/null
 	log "$1"
@@ -594,7 +603,8 @@ charged() { # enough for a second of writing? The gauge is built in: no answer i
 }
 
 put_back() { # comes back only when nothing was written
-	deaf
+	unhush
+	hush "Putting the former kernel back"
 	title "Putting the former kernel back"
 	say "  This takes a few seconds."
 	say "  Do NOT switch off the phone."
@@ -607,7 +617,8 @@ put_back() { # comes back only when nothing was written
 	while :; do
 		boot-partition $how "$FORMER" "$(record SIZE former)" "$(record SHA256 former)" 2> /run/boot-partition.log
 		code=$?
-		log "$(tail -n 1 /run/boot-partition.log)"
+		unhush
+		hush "$(tail -n 1 /run/boot-partition.log)"
 		[ $code = 3 ] || break
 		how=mend
 		title "The kernel could not be written"
@@ -640,6 +651,7 @@ new_kernel() { # does a new one look as if it were the fault?
 	if [ -n "$SECOND" ]; then
 		[ "$(record SHA256 holds)" != "$(record HELDSHA256 former)" ] || return 0	# back already
 		deaf
+		hush "This is the former kernel"
 		title "This is the former kernel"
 		say "  Volume down was held. The new one is still in its"
 		say "  place, and starts the next time."
@@ -656,6 +668,7 @@ new_kernel() { # does a new one look as if it were the fault?
 		fi
 	elif [ -s "$STATE/trial" ] && [ "$attempts" -ge 3 ] && [ "$(uname -r)" = "$(record KERNEL trial)" ]; then
 		deaf
+		hush "The new kernel did not start KiteOS"
 		title "The new kernel did not start KiteOS"
 		say "  It has been tried $attempts times. The former one is kept"
 		say "  on this phone."
@@ -675,12 +688,14 @@ new_kernel() { # does a new one look as if it were the fault?
 		answer=$(pressed 30)
 		[ "${answer:-$silence}" = down ] || put_back
 	fi
+	unhush
 	title "Starting KiteOS"
 }
 new_kernel
 
 if [ "$attempts" -ge 3 ]; then
 	deaf
+	hush "KiteOS did not start $attempts times in a row"
 	title "KiteOS did not start $attempts times in a row"
 	say "  Volume up:   rescue mode (a shell over the USB cable)"
 	if [ "$attempts" -lt 8 ]; then
@@ -694,6 +709,7 @@ if [ "$attempts" -ge 3 ]; then
 		answer=$(pressed 60)
 		[ -n "$answer" ] || { not_a_start; switch_off; }
 	fi
+	unhush
 	if [ "$answer" = up ]; then
 		not_a_start
 		rescue
