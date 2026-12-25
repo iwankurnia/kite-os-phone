@@ -237,12 +237,30 @@ app ended and the app alive; the daemon killed and every app running again after
 apps without a wait; sleep refused when masked, on the charger, when held; asleep and woken by the clock chip for a reminder, a check-in and Clock's alarm; an event during
 the questions stops the sleep.
 
-(Run 51668932500. QEMU sleeps properly once a start, so each way to wake up has a machine of its own.)
+(QEMU sleeps properly once a start, so each way to wake up has a machine of its own.)
 
 **With the gestures** (`life=phone`): the phone's own plug-in list on a screen of 1080 x 2220, a finger made with uinput, and a stand-in shell with Home,
-shades and a lock screen. Not finished: what was seen and what was not is in `docs/handover/background.md`.
+shades and a lock screen. Everything in the table of "With the phone's gestures" was seen there. Milliseconds from the finger's first touch, on a PC that draws in software:
 
-**Not seen together yet:** NetworkManager, ModemManager and a hotspot, a real browser, X11 apps.
+| | The app goes on | Its first new frame | Finger up |
+|---|---|---|---|
+| Icon tapped (from the request) | 2 | 9 | |
+| Finger sideways along the bottom | 18 | 21 | 258 |
+| Card tapped | 1 | 3 | 80 |
+| Back out of Task view | 17 | 57 | 164 |
+| Unlocked (from the unlock) | 1 | 6 | |
+
+Also there: the app under a shade stays open; under the lock screen it pauses and no gesture wakes it; the touch screen goes off and on with the screen; a thrown away
+card of a paused app is heard; two apps ended for memory leave darker cards, one was opened again from its card, one thrown away; Close all reaches every paused app; a film
+keeps the screen on in front and not from behind; kite-hang called nobody hung.
+
+**After the second audit**, in the same machine: a browser in two scopes pauses, goes on and is started again; a command in a real terminal (VTE); a button of a notification; forty more apps
+(paused in 10 s for half a second of processor time, a change of the app in front costs 10 ms, all running again 0.07 s after the daemon was killed);
+the clock set an hour ahead; the compositor's news missed; a call, a text and a timer with everything paused and the memory short (`tests/calls/vm.py`).
+
+(Runs 51734417650 and RUNNUMBER.)
+
+**Not seen together yet:** NetworkManager, ModemManager and a hotspot, the real Brave, X11 apps, `kite-rest` with an X11 clipboard.
 
 **Only the phone can tell:**
 - sleep itself (masked in the image until step 4 of `POWER.md`): here it was S3 of a PC, there `s2idle`; how long falling

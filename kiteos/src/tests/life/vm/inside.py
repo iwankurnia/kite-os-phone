@@ -442,15 +442,15 @@ def test_forty():
 def test_cut_off():
     """The daemon does not read for a while: the compositor does not wait for it."""
     paused_now("life-a")
-    pid, began = daemon_pid(), len(journal())
+    pid = daemon_pid()
     os.kill(pid, signal.SIGSTOP)
-    for _ in range(500):
+    for _ in range(150):                # its socket takes about 140 of them
         focus("life-a")
         focus("life-b")
     os.kill(pid, signal.SIGCONT)
-    ok = wait(lambda: "tells nothing any more" in journal()[began:], 10)
-    check("cut off from the compositor's news: it notices", ok)
-    time.sleep(3)
+    ok = wait(lambda: app_info("life-b")["state"] == "open" and app_info("life-a")["state"] == "leaving", 5)
+    check("the daemon missed some of the compositor's news: it knows how things stand", ok,
+          "%s %s" % (app_info("life-a")["state"], app_info("life-b")["state"]))
     check("... and pauses again what is away, not what is open", paused_now("life-a") and running("life-b")
           and app_info("life-b")["state"] == "open")
     focus("life-a")

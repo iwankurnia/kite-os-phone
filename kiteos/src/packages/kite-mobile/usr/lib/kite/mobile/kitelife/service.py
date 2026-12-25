@@ -577,6 +577,7 @@ class Life:
                 app.sample = None
                 if app.shown:
                     self.thaw(app, 0)
+                    app.grace = 0.0             # that was for a call: seen since, its time begins as it goes
                     self.set_reasons(app, {})
                 else:
                     app.left, app.left_cpu = self.clock(), (self.clock(), app.cg.cpu_seconds())

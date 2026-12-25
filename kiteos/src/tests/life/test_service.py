@@ -240,6 +240,56 @@ class Service(unittest.TestCase):
         self.assertFalse(self.life.pausing() or self.app("two").paused)
         self.life.stop()
 
+    def test_a_watch_that_is_cut_off(self):
+        """The real wf.Watch on a real socket: half a message, then the next one."""
+        import socket
+        import struct
+        import threading
+        from gi.repository import GLib
+        from kiteshell import wf
+        heard, closed = [], []
+        for wrong in (b"", struct.pack("<I", 90) + b'{"event": "x"}' * 20, struct.pack("<I", 0x7b226576) + b"ent"):
+            path = self.root + "/wf"
+            server = socket.socket(socket.AF_UNIX)
+            server.bind(path)
+            server.listen(1)
+            os.environ["WAYFIRE_SOCKET"] = path
+            answer = b'{"result": "ok"}'
+            far = []
+
+            def serve():
+                conn, _ = server.accept()
+                conn.recv(4096)
+                conn.sendall(struct.pack("<I", len(answer)) + answer)
+                conn.sendall(struct.pack("<I", 14) + b'{"event": "a"}')
+                far.append(conn)
+            thread = threading.Thread(target=serve)
+            thread.start()
+            watch = wf.Watch(heard.append, method="x/watch", on_close=lambda: closed.append(1))
+            thread.join()
+            context = GLib.MainContext.default()
+            while not heard:
+                context.iteration(True)
+            far[0].sendall(wrong) if wrong else far[0].close()
+            while not closed:
+                context.iteration(True)
+            self.assertEqual((heard, closed, watch.sock), ([{"event": "a"}], [1], None))
+            heard.clear(), closed.clear()
+            far[0].close()
+            server.close()
+            os.unlink(path)
+
+    def test_seen_since_it_was_let_go(self):
+        """Unlocked and switched off again at once: no ten seconds of grace on top."""
+        self.show("one", "two")
+        self.life.on_motion({"event": "mobile", "what": "state", "base": "home"})
+        self.pause("one")
+        cgroups.write(self.app("one").cg.paths[0] + "/cgroup.freeze", "0")
+        self.life.on_cgroup(self.app("one").key)        # the compositor was first
+        self.assertGreater(self.app("one").grace, 0)
+        self.life.on_motion({"event": "mobile", "what": "state", "base": "app", "app_id": "one"})
+        self.assertEqual(self.app("one").grace, 0)
+
     def test_a_notification_answered(self):
         self.pause("two")
         self.life.pids_on_bus[":1.7"] = 11

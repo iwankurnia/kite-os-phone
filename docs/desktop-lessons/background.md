@@ -51,9 +51,10 @@ the test machine of `.github/workflows/life.yml` (Debian 13, systemd 257, Wayfir
 
 ## 5. A connection to the compositor that was cut off stays cut off
 - **What.** Wayfire waits for no reader of its IPC socket: when the socket is full (some 200 kB, a few hundred events), the rest is thrown
-  away in the middle of a message. `wf.Watch` then closes, without a word, and nobody opens it again: Task view, the taskbar's covering, sticky
+  away, now and then in the middle of a message. `wf.Watch` then closes, without a word, and nobody opens it again: Task view, the taskbar's covering, sticky
   keys or the "Not responding" watch hear nothing until the next sign-in.
-- **Evidence.** Read in Wayfire 0.9 (`plugins/ipc/ipc.cpp`, `send_json`); made to happen in the test machine by stopping a reader (`test_cut_off`).
+- **Evidence.** Read in Wayfire 0.9 (`plugins/ipc/ipc.cpp`, `send_json`). A reader stopped in the test machine missed events and kept its connection
+  (`test_cut_off`: state has to be read anew, not added up from events); the cut itself is tested on a socket (`tests/life/test_service.py`).
   On a laptop it needs a program that stands still for seconds: swapping, a sleep.
 - **In kite-os today.** `kiteshell/wf.py`, `Watch._ready`: closes and returns.
 - **Change.** Small: `on_close` as here, and each user opens a new one after a second and looks at the state anew. And `_receive` must not believe any length it
