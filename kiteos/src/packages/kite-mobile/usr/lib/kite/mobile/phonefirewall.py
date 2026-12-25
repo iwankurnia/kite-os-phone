@@ -30,7 +30,7 @@ class Firewall(km.PhoneWindow):
         self.saved, self.monitors, self.queued, self.fillers = None, [], 0, {}
         self.pictures = {}
         self.read()
-        self.set_tabs([("overview", "Overview"), ("networks", "Networks"), ("allowed", "Allowed"), ("blocked", "Blocked")],
+        self.set_tabs([("overview", "Status"), ("networks", "Networks"), ("allowed", "Allowed"), ("blocked", "Blocked")],
                       {"overview": lambda: self.page("overview", "Firewall", self.fill_overview, gear=True),
                        "networks": lambda: self.page("networks", "Networks", self.fill_networks),
                        "allowed": lambda: self.page("allowed", "Allowed apps", self.fill_allowed),

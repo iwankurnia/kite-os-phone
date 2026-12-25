@@ -74,7 +74,7 @@ keyboard or an older compositor works.
 ## Sheets
 - A sheet is a toplevel of its own with a parent, role `sheet`. It draws its grabber, title, Close and content, and leaves room
   for the gesture bar inside itself (`insets`). It does **not** draw the dimming, a shadow or its round top corners beyond
-  leaving them transparent: corner radius 20, top only.
+  leaving them transparent: corner radius 24, top only.
 - Mapped = it comes in. Unmapped by the client (a row was chosen) = the compositor moves the last picture out.
 - Put away by the person: the compositor sends `dismissed(reason)` as soon as it is decided and is already moving the picture;
   the client unmaps. Which ways are open: `set_dismiss`.
@@ -116,6 +116,9 @@ tick) goes over Wayfire's IPC socket: [MOTION.md](MOTION.md), "For the shell".
 - **Put away by the person:** Back (`dismissed(back)`), or a drag: the keyboard sends `follow_finger` when a finger on it moves
   down and is not typing. It is on its way already when `dismissed` comes; it stays mapped.
 - Its height may change while it is up (another layout): the compositor follows the new size.
+- When it comes is the keyboard's own matter (`kitemobile/osk.py`, `keymodel.Wish`): it hears of fields from the input method and of
+  taps from the plug-in `kite-keyboard` (`kite-keyboard/taps`). It needs `show`, `hide`, `follow_finger` and `dismissed`, nothing
+  else (without the compositor's half it maps and unmaps). Its surface is always 280 high, the gesture bar's 24 included; the picture of a pressed key stays inside it.
 
 ## Insets
 `insets(top, right, bottom, left)`: 36, 0, 24, 0 upright. For Start, the shades and cards `bottom` is the
