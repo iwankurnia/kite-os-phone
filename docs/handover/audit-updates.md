@@ -42,16 +42,16 @@ The key is GitHub's (environment `release`, main only), its public half is in `k
 `new-key` for the owner, `check`, `sign`, `verify` for the workflow. A signature file may hold several signatures, for a change of keys. The way to sign on the owner's computer is gone.
 **The real key has not signed anything yet**: that job runs on main only, with "Make a draft".
 
-## State, 25 December 2026, 23:15
+## State, 25 December 2026, 23:20, finished
 | Run | Commit | Shows |
 |---|---|---|
 | Updates 51804081360 | 272fc796 | green: `kite-kernel` and `boot-partition` with Debian's tools and with busybox, `kite-update`, signing |
 | Kernel 51787528228 | 394fbab1 | green; its source has not changed since |
 | Image 51805138423 | 272fc796 | **red, 89 good and 3 not**, all three the shell's: the lock screen opens with the PIN, "and takes the PIN" (both red on main, too, 51788932069), and "a tap into its search opens the keyboard" (good on main and on the laptop; not looked into). Everything about updates and BOOT is good; EFS, RECOVERY and SYSTEM the same byte for byte |
-| Release 51811767058 | c9bf2b5a | the trial with a throw-away key: under way |
+| Release 51812351500 | d30398d5 | green, the trial: packages built there because GitHub's cache had lost them (51811767058 stopped at that), the files twice and the same, signed with a throw-away key, which phones refuse |
 | Laptop, `tools/local round` | 394fbab1 | good but for two checks that unchanged main fails in the same way: "pulled down in one jump it goes too", and "the Wi-Fi password's field stands clear of the keyboard" |
 
-After 272fc796 only documents, main's HANDOFF and one line of `release.yml` have changed.
+After 272fc796 only documents, main's HANDOFF and `release.yml` have changed. That one starts by itself on `wip/updates*` only again.
 
 ## Left, and why
 - **The real key has not signed anything yet.** The job `sign` runs on main only, with "Make a draft": the first release tries it. `trial` does the same with another key.

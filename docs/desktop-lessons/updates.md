@@ -25,3 +25,9 @@ Read in kite-os 2026.12.16's `kite-update` and `kite-updates-count`. All of it i
 ## 5. Signed releases
 - The same step as on the phone (`UPDATES.md`, where the key now is in GitHub: that closes less): today whoever gets into the GitHub account can install anything as root on every KiteOS machine. `tools/release/sign.sh` and some 40 lines in kite-update; needs a key that the owner
   keeps off GitHub. Of all of these the one worth most.
+
+From the independent audit (`handover/audit-updates.md`), all in our copy of `kite-update`:
+- **Two at once** (App Centre and a terminal): on laptops, too, nothing keeps them apart but dpkg's lock, which does not cover downloading and keeping. `only_one()`, a lock in /run.
+- **An update that a power cut broke off is finished at the next start**, before the sign-in: `--finish`, `the_rest()` and `kite-update-finish.service`. A shell of which half is new may not come up, and "Repair updates" is in it. It needs `pending`, which laptops do not have yet.
+- A download that breaks off is tried again twice before all of it is thrown away.
+- A workflow that takes what another one built from GitHub's cache fails when the account has more than 10 GB in it: build it when it is missing.
