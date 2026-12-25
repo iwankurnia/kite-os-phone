@@ -232,7 +232,6 @@ class Strips:
         self.dirty = {}                         # index -> (top, foot) that has to be painted
         self.layers = []                        # Layers, one for each strip in sight, used again
         self.under = self.floor = None          # the ground's Layer and Picture
-        self.floor_for = None
         self.gliding = False
         self.clock = self.adj = self.surface = self.size = None
         self.link = 0
@@ -350,7 +349,8 @@ class Strips:
     # -- in motion: under the window
     def glide(self):
         """The page begins to move."""
-        if self.gliding or not self.sw.get_mapped() or self.sw.get_opacity() < 1 or self.kinetic.axis != Gtk.Orientation.VERTICAL or not self._ready():
+        if self.gliding or not self.sw.get_mapped() or self.sw.get_opacity() < 1 or \
+                self.kinetic.axis != Gtk.Orientation.VERTICAL or not self._ready():
             return
         top = self.sw.get_toplevel()
         surface = motion.wl_surface(top.get_window())
