@@ -2,14 +2,20 @@
 # unit of the user's systemd, so that ExecStopPost lets every paused app go on
 # however the daemon ends: a crash, the out-of-memory killer, a kill -9.
 # systemd starts it again, so kite-powerd's own guard process is not needed.
-# kite-autostart starts it with each session (on laptops: kite-powerd itself).
+# kite-autostart starts it anew with each session (on laptops: kite-powerd itself).
+# It runs before that, too (default.target of the owner's lingering systemd): a phone
+# that waits for its first PIN after a restart sleeps by the same rules. And after
+# signing out: the daemon ends with 5 when its compositor goes, and starts again.
 # However often it fails it is started again: without it nothing locks and the
 # phone never sleeps.
 [Unit]
 Description=KiteOS power and app life cycle
 StartLimitIntervalSec=0
+# not for the sign-in screen's own account
+ConditionUser=!@system
 
 [Service]
+Environment=KITE_POWERD_WAITS=1
 ExecStart=/usr/lib/kite/shell/kite-powerd --no-guard
 ExecStopPost=/usr/bin/kite-life thaw-all
 Restart=on-failure
@@ -17,7 +23,8 @@ RestartSec=1
 RestartSteps=5
 RestartMaxDelaySec=30
 # 3: a newer one took over
-SuccessExitStatus=3
+SuccessExitStatus=3 5
+RestartForceExitStatus=5
 Slice=session.slice
 OOMScoreAdjust=100
 MemoryLow=32M
@@ -26,3 +33,6 @@ TimeoutStopSec=5
 # the phone being awake) that it lives.
 NotifyAccess=main
 WatchdogSec=600
+
+[Install]
+WantedBy=default.target

@@ -10,7 +10,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "../../packages/kite-mobile/usr/lib/kite/mobile"))
 sys.path.insert(0, os.path.join(HERE, "../../packages/kite-shell/usr/lib/kite/shell"))
-from kitelife import cgroups, service, sleeper  # noqa: E402
+from kitelife import cgroups, policy, service, sleeper  # noqa: E402
 
 MB = 1 << 20
 
@@ -379,8 +379,9 @@ class Service(unittest.TestCase):
         heard = {}
 
         class System(Bus):
-            def signal_subscribe(self, _name, _interface, member, _path, _about, _flags, callback):
-                heard[member] = callback
+            def signal_subscribe(self, _name, interface, member, _path, _about, _flags, callback):
+                if interface != sleeper.MODEM + ".Modem":       # the modem's own StateChanged
+                    heard[member] = callback
 
             def signal_unsubscribe(self, _signal):
                 pass
@@ -400,6 +401,83 @@ class Service(unittest.TestCase):
         say("NameOwnerChanged", "(sss)", sleeper.MODEM, ":1.3", "")
         self.assertEqual(s.holders(), [])
         s.stop()
+
+    def test_clocks_timers(self):
+        """What systemd says of them, and what it does not say."""
+        import time
+        s, now = self.life.sleeper, time.time()
+        rows = [("kite-clock-alarm-a.timer", "", "loaded", "active", "waiting", "", "/a", 0, "", "/"),
+                ("kite-clock-alarm-b.timer", "", "loaded", "inactive", "dead", "", "/b", 0, "", "/"),
+                ("kite-clock-restore.service", "", "loaded", "inactive", "dead", "", "/c", 0, "", "/")]
+        self.assertEqual(s.clock_units(rows), (["/a"], False))
+        self.assertTrue(s.clock_units(rows + [("kite-clock-alarm-a.service", "", "loaded", "activating", "start", "", "/d", 0, "", "/")])[1])
+        s.clock_said([now + 90, now + 50], False)
+        self.assertEqual((s.clock_alarm, s.found), (now + 50, []))
+        s.clock_said([now - 1, now + 90], False)            # due, and systemd has not started it yet
+        self.assertEqual((s.clock_alarm, [k for k, _a, _t in s.found]), (now + 90, ["alarm"]))
+        s.found = []
+        s.clock_said([now - 3600], False)
+        self.assertEqual((s.clock_alarm, s.found), (None, []))
+        s.clock_said([], False, whole=False)
+        self.assertEqual([k for k, _a, _t in s.found], ["alarm"])
+
+    def test_nobody_knows_the_time(self):
+        """After an empty battery the clock may be wrong, and an alarm with it: the network says it soon, but not to a phone that sleeps."""
+        from kitelife import device
+        s, up, asked = self.life.sleeper, [100], []
+        self.keep(device, "TIMESYNC", self.root + "/timesync")
+        self.keep(device, "boot_clock", lambda: up[0])
+        self.keep(device, "clock_unsure", device.clock_unsure)
+        self.life.ask_streams = lambda answer: answer([])
+        s.call = lambda *args, **more: next(a for a in reversed(args) if callable(a))(None)
+        self.life.front = type("Front", (), {"told": lambda self, rows: None, "stop": lambda self: None})()
+
+        def held():
+            asked.clear()
+            s.gather(lambda: asked.append([k for k, _a, _t in s.found]))
+            return asked[0]
+        self.assertEqual(held(), [])                    # no timesyncd: nobody to wait for
+        os.mkdir(self.root + "/timesync")
+        self.assertEqual(held(), ["clock"])
+        up[0] = policy.CLOCK_WAIT + 1
+        self.assertEqual(held(), [])
+        up[0] = 100
+        self.put("timesync/synchronized", "")
+        self.assertEqual(held(), [])
+
+    def test_an_alarm_or_a_check_in_without_a_clock_chip(self):
+        import time
+        from kitelife import device
+        self.keep(device, "set_alarm", lambda when, now=None: when is None)
+        s = self.life.sleeper
+        self.assertTrue(s.arm())
+        s.wakes = {1: (":1.1", "x", time.time() + 900, "")}
+        self.assertFalse(s.arm())
+        s.wakes, s.next_checkin = {}, lambda: time.time() + 900
+        self.assertTrue(s.arm())            # messages can wait
+
+    def test_the_sign_in_screen(self):
+        from kitelife import front
+        self.keep(front, "ACCOUNT", "root")
+        heard = []
+        self.life.sleeper.inhibitors = heard.append
+        self.life.set_screen = lambda on: setattr(self, "lit", on)
+        f = front.Front(self.life)
+        self.addCleanup(f.stop)
+        dark = ("handle-power-key:idle", "Sign-in", "", "block", 0, 7)
+        f.ask()
+        heard[1](([dark],))
+        self.assertIs(self.lit, False)
+        heard[0](([],))                     # the older answer comes last
+        self.assertIs(self.lit, False)
+        for one in (("handle-power-key", "Sign-in", "", "block", 1000, 7), ("handle-power-key", "Sign-in", "", "delay", 0, 7),
+                    ("sleep", "Sign-in", "", "block", 0, 7)):
+            f.told([one])
+            self.assertIs(self.lit, True)
+        f.told([one, dark])
+        self.assertIs(self.lit, False)
+        f.told(None)                        # logind says nothing: awake, and asked again
+        self.assertTrue(self.lit and f.timer)
 
     def test_a_sound_server_that_hangs(self):
         from gi.repository import GLib

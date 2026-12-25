@@ -53,6 +53,7 @@ install -m 755 "$HERE/kite-lock" "$root/usr/bin/kite-lock"
 find "$root/usr/lib/kite" "$root/test" -name __pycache__ -prune -exec rm -r {} +
 
 chroot "$root" useradd -m -u 1000 -s /bin/bash -G video,audio,input,render,sudo kite
+chroot "$root" useradd --system --home-dir /nonexistent --shell /usr/sbin/nologin _greetd
 echo 'kite ALL=(ALL) NOPASSWD:ALL' > "$root/etc/sudoers.d/kite"
 chmod 440 "$root/etc/sudoers.d/kite"
 echo life > "$root/etc/hostname"
@@ -88,6 +89,23 @@ UtmpIdentifier=tty1
 UtmpMode=user
 Environment=XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KiteOS WLR_RENDERER_ALLOW_SOFTWARE=1 WLR_NO_HARDWARE_CURSORS=1
 ExecStart=/usr/bin/wayfire -c /test/wayfire.ini
+X
+cat > "$root/etc/systemd/system/life-greeter.service" <<'X'
+[Unit]
+After=systemd-user-sessions.service systemd-logind.service life-upower.service
+Conflicts=getty@tty1.service life-session.service
+[Service]
+User=_greetd
+PAMName=login
+TTYPath=/dev/tty1
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+Environment=XDG_SESSION_CLASS=greeter XDG_SESSION_TYPE=wayland
+ExecStartPre=+/bin/sh -c ': > /run/greeter; chown _greetd /run/greeter'
+ExecStart=/usr/bin/python3 -u /test/greeter.py
 X
 cat > "$root/etc/systemd/system/life-test.service" <<'X'
 [Unit]
