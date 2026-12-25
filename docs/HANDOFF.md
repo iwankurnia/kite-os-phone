@@ -8,9 +8,10 @@ Paused at midday for a move to another app, then started again with new agents, 
 **25 December, 18:10.** On main: kernel with four reviews, every app with its audit, background, kit, **the shell**. **The owner's decisions, 25 December 2026, 19:55:** (1) Brave: "no, just use our browser". (2) Updates are signed, the key is GitHub's: "no put the key on the github
 build env": secret `KITE_RELEASE_KEY` in the environment `release` (main only); it exists nowhere else and cannot be read back; public half `2026-1.pem`. (3) Wi-Fi passwords
 stay outside the encrypted home. (4) No separate long password after a restart.
-**State 19:50, 5-hour limit at 96 % (reset 22:00).** On main since the evening: audit-kit (86bfb70a), KiteOS 2026.12.18, the browser; main's first runs with all of it are
-at afdab347 (results in `~/.cache/kite-os-phone/main-session/main-afdab34`). After the reset: wake the stopped agents (shell, audit-kit on the graphics memory, encryption,
-audit-updates), start the independent audit of the browser, then merge what is green, then the two final audits.
+**State 20:05, 5-hour limit at 99 % (reset 22:00).** On main: audit-kit, KiteOS 2026.12.18, the browser (Brave taken out), the sheets' fix. Main's full round at c55ad7b9:
+results in `~/.cache/kite-os-phone/main-session/main-c55ad7b`; encryption's image is run 51787400294. After the reset: wake the stopped agents (shell; audit-kit, graphics
+memory; audit-updates, signing in GitHub's build too), an independent third round on encryption (`crypt/`'s `tries.c`, `Card.say`), the independent audit of the browser, merge
+what is green, then the two final audits, then the step for the laptops.
 **First of all open: Wayfire keeps about 20 MB of graphics memory for each redrawn frame of apps that draw in memory (`browser.md`, `GPU=1 tools/local browser OUT textures`): only the
 Intel driver's cache, or real on the phone too?** Running: `wip/audit-kit` (gestures, kit,
 keyboard; open: a lock picture that stayed, one frame of an app over the lock), `wip/encryption`, `wip/updates`. Tests are divided between
