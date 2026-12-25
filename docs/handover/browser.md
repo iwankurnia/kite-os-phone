@@ -25,8 +25,8 @@ follows each thread.
 asks apt whether App Centre could install Brave either way.
 
 ## Open
-- Red on main too, not ours: "KiteOS tests" (`kiteos/src/tests/test-hardware.sh:573`, an apostrophe in a comment inside a quoted script, since d4177acf), "Phone screens" part 2 (Task Manager's chip 'Memory' takes 87 x 48).
-- `cdn.segment.com` and `connect.facebook.net`: two of 14 advertising hosts in the measurement's news page are asked where Brave asks none. EasyList and EasyPrivacy name their scripts by path, and the test's paths are others.
+- Red on main too, not ours: "Phone screens" part 2 (Task Manager's chip 'Memory' takes 87 x 48), parts of "charging" and "volume up" in the image's test (main's own run 51742314412).
+- Slower than Brave: a page with a film (1455 ms against 439 the first time, 620 against 365 later) and one of many elements made by a script (936 against 726). Not looked into: the film, probably GStreamer looking through its plug-ins anew in each sandbox; the way there is `tests/browser/probe`.
 - A web app may go on in the background when its site may send notifications **and** Settings > Apps lets the browser wake or run. That chain (KiteOS thaws the browser, the page fetches, a notification comes) is not tested together.
 - `application/pdf` and the like go to KiteOS's own apps; whether every handler exists on the phone was not checked.
 - The kit: a page with `top`, pushed, whose content fits, lays its cards under the title. Worked around in `pages.Tabs._down` (`queue_resize`).

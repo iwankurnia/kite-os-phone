@@ -3,26 +3,45 @@
 The owner, 25 December 2026: "for browser make the one that have better memory management with brave features".
 `kite-browser` is WebKitGTK from Debian with an interface of our own for one thumb. Nothing of it has run on the phone.
 
-## Memory against Brave
-`tools/browser-bench` on GitHub's arm64 machine (4 cores), 24 December 2026: Debian 13, a compositor without a screen at 1080 x 2220, scale 3. Pages made for it (news with 14 advertising and tracking hosts,
+## Against Brave, measured
+`tools/browser-bench` on GitHub's arm64 machines (4 cores), 25 December 2026: Debian 13, a compositor without a screen at 1080 x 2220, scale 3. Pages made for it (news with 14 advertising and tracking hosts,
 chat with 2500 messages in React, map with 300 markers, film, search results; ten tabs = each twice), served from the machine itself. PSS from `smaps_rollup` over every process, engines told
-the machine has 3.6 GB. **Everything drawn in software**, for all of them. Median of three runs (lowest to highest).
+the machine has 3.6 GB. **Everything drawn in software**, for both. Median of three runs (lowest to highest), run [51745859693](https://github.com/iwankurnia/kite-os-phone/actions/runs/51745859693).
 
-| MB | 1 tab | 5 | 10 | 10, five minutes later |
+| Memory, MB | 1 tab | 5 | 10 | 10, five minutes later, another app in front |
 |---|---|---|---|---|
-| Brave 1.101 | 586 (570-589) | 859 (838-861) | 1146 (1123-1157) | 1046 (1044-1062) |
-| Brave, all but three tabs discarded, as its Memory Saver does after hours | 585 (566-586) | 734 (716-735) | 754 (736-755) | 699 (681-700) |
-| **kite-browser** | 408 (405-554) | 606 (605-617) | 608 (605-618) | 607 (604-617) |
+| Brave 1.101 | 586 (567-586) | 854 (841-858) | 1153 (1135-1156) | 1060 (1045-1067) |
+| Brave, all but three tabs discarded, as its Memory Saver does after hours (the day before, 51655570589) | 585 | 734 | 754 | 699 |
+| **kite-browser**, three of ten loaded | 402 (393-403) | 595 (583-598) | 597 (587-600) | 596 (587-600) |
 
-Runs [51655570589](https://github.com/iwankurnia/kite-os-phone/actions/runs/51655570589) and [51665232512](https://github.com/iwankurnia/kite-os-phone/actions/runs/51665232512). Of kite-browser's ten tabs three were loaded.
+| In those five minutes | woken a second | processor time, ms a minute |
+|---|---|---|
+| Brave | 18.3 (17.0-18.7) | 282 (258-444) |
+| Brave, all but three discarded (the day before) | not known: counted wrongly then | 100 |
+| **kite-browser** | **0.5 (0.5-0.6)** | **4 (4-6)** |
+
+| Time to draw a page, ms, by the page's own clock, on machines of the same speed | news | chat | map | film | search |
+|---|---|---|---|---|---|
+| Brave, three runs | 473 (431-482) | 726 (702-727) | 262 (255-269) | 439 (423-454) | 88 (83-92) |
+| kite-browser, one run (the other two had a machine a quarter faster) | 300 | **936** | 307 | **1455** | 99 |
+| The same page a second time in the browser's life: Brave | 435 | 702 | 238 | 365 | 94 |
+| kite-browser | 335 | 953 | 262 | **620** | 97 |
 
 What this says, and what it does not:
-- About half of Brave as one meets it, a fifth less than Brave with its tabs discarded.
+- About half of Brave's memory as one meets it, a fifth less than Brave with its tabs discarded.
 - **A loaded tab is not smaller than Brave's.** With every tab loaded WebKit took 1286 MB, more than Brave: about 105 MB for each further tab against 63. We win by a smaller start and by not keeping tabs loaded.
 - **The price:** a tab let go loads again when it is opened, 0.2 to 0.9 s here from a server on the same machine; on the phone, over a network, longer.
+- **Slower than Brave:** a page of many elements built by a script (chat) by a third, a page with a film three times the first time and by two thirds after that. News is quicker, as less is let through; map and search are alike.
+- **From the command to the page** it is another 200 to 550 ms, for the hand-over (110 ms) and the new site's own process. Brave opened its tabs by its own interface in 5 to 30 ms more than the page took, with a process kept
+  ready. Cold start, files not in memory: 1.4 s against 1.4 to 2.0; warm 0.66 against 0.5.
+- **One of the 14 advertising hosts was asked,** `connect.facebook.net`: EasyList names its scripts by path (`/fbevents.js` and others), and the measurement's path is another. Brave, with more lists, asked none.
 - **Software drawing** also hides something: with WebKit's default on this machine ten loaded tabs took 2.7 GB, as every tab carried a software OpenGL (llvmpipe). On the phone Panfrost draws.
   What a tab costs there is unknown, decides whether this holds, and is the first thing to measure on it.
 - Squeezed to about 500 MB of free memory, no browser lost a tab (one run, with the engines alone).
+
+**What ticked** (58 wake-ups a second on the first day): the spinner of a hidden screen of ours, 60 a second; the page in front, which went on after one had left; and the test's own watch, 20 a second, which was counted with them.
+Now 13 in a minute with four tabs (`tests/browser/app_test.py` fails above 120): 12 of them WebKit's look at the free memory. Older wake-up numbers in this repository's history are differences of sums over threads; a thread
+that ends takes its count along, so they were too low.
 
 ## Why WebKit
 The engines alone, one run each except where a range stands ([51648793922](https://github.com/iwankurnia/kite-os-phone/actions/runs/51648793922) and others), ten tabs: Chromium 156 1345 MB, with its low-memory flags 1049
@@ -71,7 +90,8 @@ On for every site, off for one by the switch in the Shields sheet.
 **What the translation loses:** 1,157 rules of 150,000 (redirects to harmless scripts, page scripts, rules for "google.*"). So adverts inside a video stream, as YouTube's, are not all
 blocked where Brave's scripts do it. Of `adblock-rust`'s translation four things were mended: `||t.co^` also blocked t.com, exceptions to hiding had no effect, every rule stood alone, and
 2,900 rules of the Indonesian list (`[href^=...]`, `[title^=...]`) were asked of every element of every page: a page of 17,000 elements took 1.6 s in place of 0.2 s until they were asked of links and
-pictures only (`tests/browser/probe/hiding.py`).
+pictures only (`tests/browser/probe/hiding.py`). And WebKit went through all rules that name a site for every picture a page asks for, 0.17 ms each: 0.4 s for the chat's 2500, until those rules were asked for pages and frames only
+(0.02 to 0.03 s since; Browser probe 51743435317 and 51745018784).
 
 **Lists stay fresh** from their makers over https, at most once a day, while the browser is in use, on an unmetered connection; no timer. The makers sign nothing and publish no checksums (looked for on
 25 December 2026). So each new list must be from the same place, have the same title, not be older and not have lost half its rules; compiled rules take over only when all worked. A bad list
