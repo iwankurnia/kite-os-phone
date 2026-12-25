@@ -581,6 +581,8 @@ def second_start(folder, out, r):
     _code, text = vm.run("systemctl --failed --no-legend --plain; echo; tail -n 60 /home/%s/.local/state/kite/session.log; echo; " % ACCOUNT
                          + JOURNAL + "-p err | tail -n 40", 60)
     r.note("Failed units, the session's log and errors", text)
+    _code, text = vm.run("grep 'left out' /home/%s/.local/state/kite/session.log" % ACCOUNT)
+    r.check("the shell has left no part out", text == "", text)
     code, text = vm.run("systemctl --failed --no-legend --plain")
     r.check("no unit has failed", text == "", text)
     vm.off()
