@@ -44,6 +44,8 @@ mkdir "$W/charging"
 mv "$W/charging/init" "$W/charging/init.kite"
 cat > "$W/charging/init" <<'EOF'
 #!/bin/busybox sh
+# the shell starts nothing in the background without a /dev/null, and /dev is still empty
+: > /dev/null
 /bin/busybox sh /supply &
 exec /init.kite
 EOF
