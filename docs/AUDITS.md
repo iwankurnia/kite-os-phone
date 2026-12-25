@@ -34,7 +34,8 @@ Reading and tests in the cloud cannot replace the phone: "clean" here means read
 | 25 Dec 2026 | Kernel: video codec, cameras, GNSS, ABOX, codec, all that is new since; first start; configuration | independent, third | 2 high (headphones and earpiece silent from the second start on, camera format changed under the receiver), 7 medium, 4 low; no way to a careful start | fixed, `SECURITY-REVIEW.md`; what this round changed wants a second look |
 | 25 Dec 2026 | Kernel, start-up: what the third round changed; switching off and charging while off | independent, fourth | 2 high (the hardware shutdown perhaps without effect, no switching off with a charger in), 4 medium, 5 low | fixed, `SECURITY-REVIEW.md`; new and not read by anybody else yet: 0507, 0508, uniLoader's second patch, the charging screen |
 | 25 Dec 2026 | Settings, App Centre, Task Manager, Firewall, Drivers | track's own, two | pages that broke or hung when opened, controls that promised what a phone cannot do, words cut off at 160 % | fixed, `MOBILE-SYSTEM.md` |
-| 25 Dec 2026 | Settings, App Centre, Task Manager, Firewall, Drivers | independent, first; second begun | 5 high, about 12 medium, more low ones | fixed but one: **opened pages stay in the memory (high, open)**; `handover/audit-system.md` |
+| 25 Dec 2026 | Settings, App Centre, Task Manager, Firewall, Drivers | independent, first | 5 high, about 12 medium, more low ones | fixed, `MOBILE-SYSTEM.md` |
+| 25 Dec 2026 | The same, and what the first round changed; the kit's memory | independent, second | 1 high (every page that was opened stayed in the memory, in every app), 5 medium (switches that nothing on a phone follows, no question before large downloads, pages made anew behind another app, rows of networks and processes that stayed), more low ones | fixed, `MOBILE-SYSTEM.md`; two services are missing in the shell (`MOBILE-SYSTEM.md`, "What decides what") |
 
 ## What runs by itself
 | Workflow | Shows |
