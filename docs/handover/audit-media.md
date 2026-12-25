@@ -4,6 +4,9 @@ By somebody who did not write them. Method: `docs/AUDITS.md`; what the apps are:
 too: `docs/desktop-lessons/apps.md`, 8. Tests: `tests/media/test_audit.py`, the screens `again-*`, `files-odd-names`, `camera-light*`,
 `preview-kept*`.
 
+Last runs, with main of 25 December (system apps, background, calls) merged in, all green at f32b15b4: Phone apps 51742373508,
+Phone screens 51742373561, KiteOS tests 51742373538, Calls and texts 51742373545. Pictures were looked at in 51740066603, before that merge.
+
 ## Found and fixed
 | | What | Consequence |
 |---|---|---|
