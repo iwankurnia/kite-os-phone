@@ -6,10 +6,12 @@ import os
 import socket
 import struct
 import subprocess
+import sys
 import threading
 import time
 
-import inside
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import inside  # noqa: E402
 
 PIN = "204118"                  # lay-over.sh gives it to the account the tests run as
 KEYS = {str(d + 1): (84 + 96 * (d % 3), 319 + 88 * (d // 3)) for d in range(9)}
@@ -50,7 +52,7 @@ def keep_log(s, out, name):
 
 def lock(out, check):
     s = start()
-    lock = s.start(["/usr/lib/kite/shell/kite-lock", "--foreground"])
+    lock = s.start(["/usr/lib/kite/shell/kite-lock", "--foreground"], PYTHONFAULTHANDLER="1")
 
     def shot(name):
         s.picture(os.path.join(out, "lock-%s.png" % name))
@@ -79,6 +81,10 @@ def lock(out, check):
         end = time.monotonic() + 10
         while lock.poll() is None and time.monotonic() < end:
             time.sleep(.1)
+        if lock.poll() is None:                 # where it stands, into the log
+            subprocess.run(["pkill", "-ABRT", "-f", "shell/kite-lock"])
+            time.sleep(1)
+            print("     %s" % " | ".join(line.strip() for line in s.log_text().splitlines() if line.startswith("  File")), flush=True)
         shot("5-open")
         check("the right PIN opens it", lock.poll() == 0, str(lock.poll()))
     finally:
@@ -178,7 +184,8 @@ def first_start(out, check):
     os.chmod(nmcli, 0o755)
     greetd = Greetd(path)
     greetd.start()
-    s.env.update(KITE_SETUP_NMCLI=nmcli, GREETD_SOCK=path, KITE_SETUP_STATE=s.home + "/state.json", KITE_SETUP_HELPER="python3 " + helper)
+    s.env.update(KITE_SETUP_NMCLI=nmcli, GREETD_SOCK=path, KITE_SETUP_STATE=s.home + "/state.json",
+                 KITE_SCALE="true", KITE_SETUP_HELPER="python3 " + helper)
     app = inside.App(s, "/usr/lib/kite/setup/kite-setup", {})
     number = [0]
 
@@ -244,3 +251,21 @@ def both(out, check):
             part(out, check)
         except Exception as e:
             check("%s: %s: %s" % (part.__name__, type(e).__name__, e), False)
+
+
+def main():
+    """tools/local run OUT --locks [TIMES]: the lock screen alone, again and again."""
+    out, failed = sys.argv[1], []
+
+    def check(name, true, more=""):
+        print("%s %s %s" % ("ok  " if true else "FAIL", name, more), flush=True)
+        if not true:
+            failed.append(name)
+    for _i in range(int(sys.argv[2]) if len(sys.argv) > 2 else 10):
+        lock(out, check)
+    print("%d failed" % len(failed))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
