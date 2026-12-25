@@ -20,7 +20,7 @@ mmdebstrap --variant=minbase --include=systemd-sysv,udev,dbus,kmod,iproute2,nfta
 	trixie "$R"
 cp -r "$OUT/modules/lib/modules/." "$R/usr/lib/modules/"
 [ ! -d "$T/crypt" ] || "$T/crypt/build-deb.sh" > /dev/null
-cp "$T"/crypt/out/kite-crypt "$R/usr/local/bin/"
+cp "$T"/crypt/out/kite-crypt "$R/usr/sbin/"
 install -m 755 "$T/tests/kernel/inside.py" "$R/usr/local/bin/inside.py"
 cp -r "$T/kiteos/src/packages/kite-firewall/usr/lib/kite/firewall/kitefirewall" "$R/usr/local/lib/"
 cat > "$R/etc/systemd/system/kernel-test.service" <<'U'

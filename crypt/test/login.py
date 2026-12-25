@@ -115,7 +115,13 @@ print("      one try takes %.2f s on this machine" % (time.monotonic() - began))
 note("the recovery key", len(key) == 39)
 
 # --------------------------------------------------------------- signed in --
-note("root's programs: the right PIN", pam("other", PIN)[0])
+said = pam("other", PIN)
+note("root's programs: the right PIN", said[0], said)
+if not said[0]:
+    for service in ("kite-test-auth", "kite-lock"):
+        with open("/etc/pam.d/kite-test-auth", "w") as f:
+            f.write("@include common-auth\naccount required pam_permit.so\n")
+        print("      ", service, pam(service, PIN), flush=True)
 note("and a wrong one", not pam("other", "000000")[0])
 no_waiting()
 ok, code, said, took = as_sam(lambda: pam("kite-lock", PIN))
