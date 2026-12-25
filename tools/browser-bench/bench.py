@@ -284,6 +284,16 @@ def shot(name):
         shutil.copy(f'/tmp/{name}.png', f'{OUT}/{name}.png')
 
 
+def machine_ms():
+    """A fixed piece of work: GitHub's machines differ by half and more, and times only compare on machines alike."""
+    times = []
+    for _ in range(7):
+        t0 = time.perf_counter()
+        sum(i * i % 7 for i in range(1500000))
+        times.append((time.perf_counter() - t0) * 1000)
+    return round(sorted(times)[3])
+
+
 def host(url):
     return url.split('/')[2].split(':')[0]
 
@@ -343,7 +353,7 @@ def main():
         with open('/tmp/meminfo', 'w', encoding='ascii') as f:
             f.write(f'MemTotal: {3600 << 10} kB\nMemAvailable: {2400 << 10} kB\n')
         subprocess.run([sys.executable, '-c', PROFILE] + ([host(u) for u in SITES] if 'open' in ENGINE else []), env={k: v for k, v in dict(ENV, HOME='/tmp/kite-home').items() if k != 'XDG_RUNTIME_DIR'}, check=True)
-    result = {'engine': ENGINE, 'tabs': {}, 'start_ms': []}
+    result = {'engine': ENGINE, 'machine_ms': machine_ms(), 'tabs': {}, 'start_ms': []}
 
     if 'brave' in ENGINE:       # its filter lists come from Brave's servers after the first start
         b = Browser('/tmp/profile-brave')
