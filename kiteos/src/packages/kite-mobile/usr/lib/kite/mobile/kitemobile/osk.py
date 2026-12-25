@@ -295,6 +295,7 @@ def listen(board):
 
         def heard(event):
             if event.get("event") == "kite-keyboard/tap":
+                tell("a tap on %s", event.get("app-id"))
                 board.tapped(event.get("x11", False), event["time"] / 1000.0 if "time" in event else None, event.get("layer", False))
             elif event.get("event") == "kite-keyboard/field-tap":
                 board.field_tapped()

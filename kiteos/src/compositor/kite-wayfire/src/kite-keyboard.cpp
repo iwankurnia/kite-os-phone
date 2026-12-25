@@ -33,6 +33,8 @@
 // numbers then and sends nothing unless the layout changed). Nothing runs
 // while no key is pressed. Taps are looked at only while somebody listens: a
 // few comparisons per touch event, one message per tap.
+#include "kite-touch-mark.hpp"
+
 #include <wayfire/core.hpp>
 #include <wayfire/input-device.hpp>
 #include <wayfire/nonstd/wlroots-full.hpp>
@@ -334,22 +336,23 @@ class kite_keyboard_t : public wf::plugin_interface_t
         return wf::ipc::json_ok();
     };
 
-    // After Wayfire has placed the finger, so that its position is known.
+    // From the events themselves: of a finger that the compositor keeps for a gesture (Home, Back, a card in Task
+    // view) Wayfire does not follow the way.
     wf::signal::connection_t<wf::post_input_event_signal<wlr_touch_down_event>> on_down =
         [this] (wf::post_input_event_signal<wlr_touch_down_event> *ev)
     {
         down.insert(ev->event->touch_id);
         finger = (down.size() == 1) ? ev->event->touch_id : -1;     // a second finger: no tap
         since  = ev->event->time_msec;
-        from   = wf::get_core().get_touch_position(ev->event->touch_id);
+        from   = kite::touch::point(ev->event->touch, ev->event->x, ev->event->y);
     };
 
-    wf::signal::connection_t<wf::post_input_event_signal<wlr_touch_motion_event>> on_motion =
-        [this] (wf::post_input_event_signal<wlr_touch_motion_event> *ev)
+    wf::signal::connection_t<wf::input_event_signal<wlr_touch_motion_event>> on_motion =
+        [this] (wf::input_event_signal<wlr_touch_motion_event> *ev)
     {
         if ((finger >= 0) && (ev->event->touch_id == finger))
         {
-            auto at = wf::get_core().get_touch_position(finger);
+            auto at = kite::touch::point(ev->event->touch, ev->event->x, ev->event->y);
             if ((std::abs(at.x - from.x) > TAP_PX) || (std::abs(at.y - from.y) > TAP_PX))
             {
                 finger = -1;
@@ -369,9 +372,7 @@ class kite_keyboard_t : public wf::plugin_interface_t
 
         if (ev->mode == wf::input_event_processing_mode_t::IGNORE)
         {
-            // The compositor kept this finger for itself (Home, Back, a card in
-            // Task view). Its way is not told to us either, so it looks still.
-            finger = -1;
+            finger = -1; // the compositor kept it for itself
             return;
         }
 
@@ -381,20 +382,23 @@ class kite_keyboard_t : public wf::plugin_interface_t
             return;
         }
 
-        auto view = wf::get_core().get_view_at(from);
-        if (!view || (view->get_app_id() == "kite-osk"))
+        // (kite-touch's shield may lie over everything)
+        auto hit  = kite::touch::find_node_under(from);
+        auto view = hit ? wf::node_to_view(hit->node->shared_from_this()) : nullptr;
+        if (view && (view->get_app_id() == "kite-osk"))
         {
             return;
         }
 
         nlohmann::json event;
         event["event"] = "kite-keyboard/tap";
-        event["view"]  = view->get_id();
+        event["view"]  = view ? (int)view->get_id() : 0;
+        event["app-id"] = view ? view->get_app_id() : "";
         event["x"]     = from.x;
         event["y"]     = from.y;
-        auto surface   = view->get_wlr_surface();
+        auto surface   = view ? view->get_wlr_surface() : nullptr;
         event["time"]  = ev->event->time_msec;
-        event["layer"] = wf::toplevel_cast(view) == nullptr;
+        event["layer"] = !view || (wf::toplevel_cast(view) == nullptr);
         event["x11"]   = surface && (wlr_xwayland_surface_try_from_wlr_surface(surface) != nullptr);
         tell_taps(event);
         after.set_timeout(AFTER_MS, [this, at = from] ()
