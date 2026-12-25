@@ -24,7 +24,7 @@ case ${1:-} in
     --perf) program=perf.py; shift ;;
     --touch) program=behave.py; shift ;;
     --typing) program=typing_toolkits.py; shift ;;
-    --soak) program=soak.py; shift ;;
+    --soak) program=soak.py; shift ;; --grow) program=grow.py; shift ;;
     --does) program=does.py; shift ;;
     --apps) program=apps.py; shift ;;
     --lock) program=lock/try.py; shift ;;

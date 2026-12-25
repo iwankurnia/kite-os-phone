@@ -357,7 +357,18 @@ def answer(request):
         for window in Gtk.Window.list_toplevels():
             if window.get_mapped():
                 look(window)
-        return {"gliding": any(s.gliding for s in found), "kept": sum(len(s.kept) for s in found)}
+        lit = []
+
+        def pressed(widget):
+            if widget.get_state_flags() & (Gtk.StateFlags.ACTIVE | Gtk.StateFlags.PRELIGHT):
+                lit.append("%s %s" % (type(widget).__name__, "active" if widget.get_state_flags() & Gtk.StateFlags.ACTIVE else "hover"))
+            for child in kids_of(widget):
+                pressed(child)
+        for window in Gtk.Window.list_toplevels():
+            if window.get_mapped():
+                pressed(window)
+        return {"gliding": any(s.gliding for s in found), "kept": sum(len(s.kept) for s in found), "lit": lit,
+                "dirty": sum(len(s.dirty) for s in found), "unread": sum(not p.read for s in found for p in s.kept.values())}
     if do == "scroll":
         found = []
 

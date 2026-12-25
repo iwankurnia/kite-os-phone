@@ -84,7 +84,7 @@ jobs:
         run: tests/mobile/run.sh perf --perf
       - name: Where the time of a frame goes
         if: ${{ inputs.only == 'why' }}
-        run: tests/mobile/why.sh
+        run: tests/mobile/run.sh why --grow
       - name: Controls do what they say
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' && startsWith(matrix.part, '3/') }}
         run: tests/mobile/run.sh does --does
