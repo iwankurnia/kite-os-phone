@@ -3,3 +3,5 @@ setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
 run = kite-browser --app=org.kiteos.Browser.app-9cda7bba25aa
 settle = 2500
 variants = light
+# The page fills the window, and the test does not see words inside a web page
+allow = nothing to read

@@ -5,7 +5,16 @@
 Paused at midday for a move to another app, then started again with new agents, one for each branch below. What the former ones knew is in
 `docs/handover/<track>.md` on the branches. Work folders on the owner's Linux laptop: `~/Project/Personal/kite-os-phone-wt/<track>`.
 
-**25 December, 18:10.** On main: kernel with four reviews, every app with its audit, background, kit, **the shell**. **First of all open: Wayfire keeps about 20 MB of graphics memory for each redrawn frame of apps that draw in memory (`browser.md`, `GPU=1 tools/local browser OUT textures`): only the
+**25 December, 18:10.** On main: kernel with four reviews, every app with its audit, background, kit, **the shell**. **The owner's decisions, 25 December 2026, 19:55:** (1) Brave: "no, just use our browser". (2) Updates are signed, the key is GitHub's: "no put the key on the github
+build env": secret `KITE_RELEASE_KEY` in the environment `release` (main only); it exists nowhere else and cannot be read back; public half `2026-1.pem`. (3) Wi-Fi passwords
+stay outside the encrypted home. (4) No separate long password after a restart.
+**State 20:05, 5-hour limit at 99 % (reset 22:00).** On main: audit-kit, KiteOS 2026.12.18, the browser (Brave taken out), the sheets' fix. Main's full round at c55ad7b9:
+results in `~/.cache/kite-os-phone/main-session/main-c55ad7b`; encryption's image is run 51787400294. After the reset: wake the stopped agents (shell; audit-kit, graphics
+memory; audit-updates, signing in GitHub's build too), an independent third round on encryption (`crypt/`'s `tries.c`, `Card.say`), the independent audit of the browser, merge
+what is green, then the two final audits, then the step for the laptops.
+**Open, 20:15:** the full touch round on the laptop: 95 of 96, "pulled down in one jump it goes too" failed once in the part `sheets, with the phone's plug-ins`: find out why (sheets, `behave.py`). The graphics
+memory does not grow with the phone's own plug-ins (48 MB, steady); the audit-kit agent works on the lock screen's full uploads.
+**First of all open: Wayfire keeps about 20 MB of graphics memory for each redrawn frame of apps that draw in memory (`browser.md`, `GPU=1 tools/local browser OUT textures`): only the
 Intel driver's cache, or real on the phone too?** Running: `wip/audit-kit` (gestures, kit,
 keyboard; open: a lock picture that stayed, one frame of an app over the lock), `wip/encryption`, `wip/updates`. Tests are divided between
 the laptop and GitHub (`CLAUDE.md`).
@@ -16,7 +25,7 @@ the laptop and GitHub (`CLAUDE.md`).
 | merged | `media.md`, `audit-media.md` | independent audit merged (6 high, about 20 medium, all fixed) |
 | merged | `calls.md`, `audit-calls.md` | independent audit merged (13 high, about 18 medium, all fixed); hold, second call, PUK built. For the shell: an answer button on the sign-in screen after a restart; its emergency pad shows `Line.emergency_note` |
 | merged | `background.md` | second audit done and read by the main session; on the phone start with a link from Messages while Brave is paused |
-| merged | `browser.md` | both browsers in the image, ours the default; numbers in `BROWSER.md`; the owner still decides on Brave (one line in `image/packages.list`) |
+| merged | `browser.md` | `kite-browser` is the only browser in the image (owner, 25 December 2026); numbers in `BROWSER.md` |
 | merged | `shell.md` | the phone's own shell runs in the image: 71 of 72 checks (run 51768489490). Goes on on the same branch: seven small points from the pictures |
 | merged | `kit.md` | scrolling solved: a glide paints 2.5 % of the window a frame. On the phone compare `kite-mobile/frames` with and without `KITE_STRIPS=0` (the way back) |
 | merged | `audit-system.md` | both rounds; nothing open |

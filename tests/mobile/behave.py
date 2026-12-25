@@ -140,6 +140,21 @@ def sheets(session):
     check("pulled down it goes", "Rename" not in s.words())
     session.tap(*s.app.find("More"))
     s.rest(0.3)
+    # An app that stalls as the finger lands gets the way so far as one movement: it counts too
+    session.touch(150, y)
+    time.sleep(0.05)
+    session.touch(150, y + 300)
+    time.sleep(0.05)
+    session.touch(150, y + 304)
+    time.sleep(0.3)
+    session.lift()
+    s.rest(0.4)
+    check("pulled down in one jump it goes too", "Rename" not in s.words())
+    if "Rename" in s.words():
+        session.back()
+        s.rest(0.3)
+    session.tap(*s.app.find("More"))
+    s.rest(0.3)
     open_ = "Rename" in s.words()
     session.back()
     s.rest(0.3)
@@ -325,10 +340,11 @@ def pictures(session, out):
 def main():
     out = sys.argv[1]
     # KITE_STRIPS=0: the way back has to be a whole one; "sheets*20": that part twenty times, with the phone's plug-ins
+    # ("plain" beside it: without them)
     os.environ.update(word.split("=", 1) for word in sys.argv[2:] if "=" in word)
     often = [(word.split("*")[0], int(word.split("*")[1])) for word in sys.argv[2:] if "*" in word]
     make_look(("light", SILK))
-    for part, motion in [(globals()[name], True) for name, times in often for _ in range(times)] or \
+    for part, motion in [(globals()[name], "plain" not in sys.argv[2:]) for name, times in often for _ in range(times)] or \
             [(p, m) for m in (True, False) for p in (lists, pictures, early, sheets, pages, swipes, presses)]:
         print("-- %s, %s" % (part.__name__, "with the phone's plug-ins" if motion else "without them"), flush=True)
         session = Session(motion=motion)

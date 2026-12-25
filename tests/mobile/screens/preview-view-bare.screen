@@ -5,3 +5,4 @@ variants = light
 step = drag 180 360 180 360
 step = wait 600
 group = media
+allow = nothing to read

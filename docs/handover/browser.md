@@ -21,7 +21,7 @@ Nothing of it has run on the phone.
 follows each thread.
 
 ## The switch for Brave
-`brave-browser` in `image/packages.list`, one line. With it both are in the image, without it kite-browser alone (about 480 MB less). Links open in kite-browser either way; `check-rootfs.sh` looks at that, and the build
+`brave-browser` in `image/packages.list`, one line. It is taken out since 25 December 2026: kite-browser alone, about 480 MB less. Links open in kite-browser either way; `check-rootfs.sh` looks at that, and the build
 asks apt whether App Centre could install Brave either way.
 
 ## Open
@@ -47,6 +47,6 @@ asks apt whether App Centre could install Brave either way.
 
 ## Next steps
 0. The branch can be merged.
-1. The owner decides about Brave (what he loses without it: Netflix, Disney+, Spotify; video calls; extensions; sync; saved passwords; frames of other sites in their own process; adverts inside YouTube's videos; sites made for Chromium only).
+1. Decided (owner, 25 December 2026): Brave is not in the image. What one loses without it: Netflix, Disney+, Spotify; video calls; extensions; sync; adverts inside YouTube's films. App Centre can install it.
 2. On the phone: `python3 tools/browser-bench/phone.py`. What a tab costs with the real graphics chip decides whether the memory numbers hold.
 3. A second look by somebody else at what audit round 3 changed (`docs/AUDITS.md`).
