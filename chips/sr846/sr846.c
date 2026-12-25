@@ -387,6 +387,11 @@ static int sr846_set_ctrl(struct v4l2_ctrl *ctrl)
 	int ret;
 
 	switch (ctrl->id) {
+	case V4L2_CID_LINK_FREQ:
+	case V4L2_CID_PIXEL_RATE:
+	case V4L2_CID_HBLANK:
+		/* These only tell. An error here would keep the old value */
+		return 0;
 	case V4L2_CID_VBLANK:
 		exposure_max = mode->height + ctrl->val - SR846_EXPOSURE_MARGIN;
 		__v4l2_ctrl_modify_range(sr846->exposure,
@@ -572,6 +577,14 @@ static int sr846_set_pad_format(struct v4l2_subdev *sd,
 	struct sr846 *sr846 = to_sr846(sd);
 	s64 hblank, vblank, exposure_max;
 	const struct sr846_mode *mode;
+
+	/*
+	 * From the start of the pipeline on: the receiver has looked at the
+	 * size and writes without a limit of its own.
+	 */
+	if (fmt->which == V4L2_SUBDEV_FORMAT_ACTIVE &&
+	    media_entity_is_streaming(&sd->entity))
+		return -EBUSY;
 
 	mode = v4l2_find_nearest_size(sr846_supported_modes,
 				      ARRAY_SIZE(sr846_supported_modes),
@@ -930,6 +943,7 @@ static void sr846_remove(struct i2c_client *client)
 }
 
 static const struct dev_pm_ops sr846_pm_ops = {
+	SET_SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
 	SET_RUNTIME_PM_OPS(sr846_power_off, sr846_power_on, NULL)
 };
 

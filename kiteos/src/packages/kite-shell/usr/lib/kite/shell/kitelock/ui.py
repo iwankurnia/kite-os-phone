@@ -922,8 +922,16 @@ class Screen(Gtk.Overlay):
         self.keyboard.show()
         self.keyboard_button = self.add_corner_button(keyboard.KEYBOARD_ICON, "Keyboard",
                                                       lambda: self.show_keyboard(not self.keyboard_on))
-        self.connect("size-allocate", lambda _w, rect: self.keyboard and self.keyboard.fit(rect.width, rect.height))
+        self.connect("size-allocate", self.fit_keyboard)
         return self.keyboard
+
+    def fit_keyboard(self, _widget, rect):
+        """The keys for the screen's size; what sits above them moves when their
+        height changes while they show (the scale is set after the page opened)."""
+        before = self.keyboard.keys_height()
+        self.keyboard.fit(rect.width, rect.height)
+        if self.keyboard_on and self.keyboard.keys_height() != before:
+            GLib.idle_add(lambda: (self.place_keyboard(), False)[1])
 
     def show_keyboard(self, on):
         """Show or hide the board (the button, or the device's mode changing)."""

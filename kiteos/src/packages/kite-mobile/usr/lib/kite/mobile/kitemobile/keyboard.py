@@ -1,0 +1,525 @@
+"""The phone's keyboard, drawn once for every place that needs it.
+
+    Keys(send)                  the board: a widget for one screen's width. SEND
+                                takes what is typed: commit_text(text),
+                                tap("BackSpace" | "Enter" | "Left" | "Right" | ...)
+    EntryKeyboard(entry)        the board on the lock screen and at first start,
+                                which run outside the session's input method: it
+                                slides up inside the window and types into ENTRY
+    kite-mobile-keyboard        the session's: osk.py
+
+Keys: a touch means the nearest, likeliest key (keymodel.py); the letter goes
+out when the finger lifts, or as soon as a second finger comes down, so fast
+typing with two thumbs loses nothing; a finger may slide to another key
+first. The pressed key shows above the finger. Held: a digit, accents. A
+slide along the space bar moves the cursor; Backspace repeats, faster after
+a while. The strip over the keys has Paste, the arrows and Away; pulled
+down, the board goes.
+
+Cost: the board is drawn into one picture when its page, Shift or the colours
+change; a press copies that and draws one key and its picture above. Nothing
+runs while no finger is down.
+"""
+import math
+import os
+import time
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("PangoCairo", "1.0")
+import cairo  # noqa: E402
+import kiteui  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk, Pango, PangoCairo  # noqa: E402
+
+from . import glass, keymodel as K, metrics  # noqa: E402
+
+TELL = bool(os.environ.get("KITE_KEYBOARD_LOG"))        # for tests; never what is typed
+HOLD_MS, REPEAT_AFTER_MS, REPEAT_MS, FAST_MS = 380, 420, 60, 30
+AWAY_PX = 40                    # pulled down this far from a key it is no key any more
+CURSOR_PX = 10                  # along the space bar for one step of the cursor
+SYMBOLS = {K.SHIFT: "kite-osk-shift-symbolic", "locked": "kite-osk-shift-lock-symbolic", K.BACK: "kite-osk-backspace-symbolic",
+           K.ENTER: "kite-osk-enter-symbolic"}
+TOOLS = (("paste", "edit-paste-symbolic", "Paste", 0), ("Left", "go-previous-symbolic", "Cursor left", 1),
+         ("Right", "go-next-symbolic", "Cursor right", 2), ("away", "pan-down-symbolic", "Put the keyboard away", -1))
+
+
+class _Finger:
+    def __init__(self, spot, x, y):
+        self.spot = spot                        # (row, column), or a tool's name
+        self.x, self.y, self.x0, self.y0 = x, y, x, y
+        self.timer = 0
+        self.more = None                        # the row of other letters: (letters, chosen)
+        self.steps = 0                          # the cursor's, along the space bar
+        self.done = False
+
+
+class Keys(Gtk.DrawingArea):
+    """See above. ON_AWAY() when the person puts it away with the strip's
+    button, ON_PULL() when a finger pulls it down (None: ON_AWAY)."""
+
+    def __init__(self, send, on_away=None, on_pull=None, ground=True):
+        super().__init__()
+        self.send, self.on_away, self.on_pull, self.ground = send, on_away, on_pull, ground
+        self.purpose, self.hints, self.action = K.NORMAL, 0, ""
+        self.page = K.LETTERS
+        self.shift = K.Shift()
+        self.last = ""                          # the letter before, for the likelier key
+        self.fingers = {}
+        self.board, self.wide = None, 0
+        self.picture, self.stamp = None, None
+        self.symbols = {}
+        self.set_size_request(-1, K.height())
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK |
+                        Gdk.EventMask.BUTTON1_MOTION_MASK | Gdk.EventMask.TOUCH_MASK)
+        self.connect("draw", self._draw)
+        self.connect("touch-event", self._touch)
+        self.connect("button-press-event", self._button)
+        self.connect("button-release-event", self._button)
+        self.connect("motion-notify-event", self._moved_mouse)
+        self.connect("style-updated", lambda *_: self._changed())
+        self.connect("unmap", lambda *_: self.let_go())
+        self.get_accessible().set_name("Keyboard")
+
+    # -- what the field wants
+    def set_field(self, purpose=K.NORMAL, hints=0, action="", fresh=True):
+        """The field's PURPOSE and HINTS; ACTION is what Enter does ("Search",
+        "Next", "" for a sign). FRESH: another field, so its first page."""
+        same = (purpose, action) == (self.purpose, self.action)
+        self.purpose, self.hints, self.action = purpose, hints, action
+        if fresh:
+            self.last = ""
+            self.shift = K.Shift()
+        if fresh or not same:
+            self.page = K.first_page(purpose)
+            self._changed()
+
+    def set_before(self, text):
+        """The text before the cursor (None: the app does not say)."""
+        was = self.shift.on
+        self.shift.suggest(K.starts_sentence(text, self.purpose, self.hints))
+        self.last = text[-1] if text else ""
+        if was != self.shift.on:
+            self._changed()
+
+    def _changed(self):
+        self.board = None
+        self.queue_draw()
+
+    # -- colours, symbols, words
+    def _colour(self, name, light, dark):
+        found, c = self.get_style_context().lookup_color(name)
+        return (c.red, c.green, c.blue, c.alpha) if found else (dark if self._dark() else light)
+
+    @staticmethod
+    def _dark():
+        import kitetheme
+        return kitetheme.is_dark()
+
+    def _symbol(self, name, size, colour, scale):
+        key = (name, size, colour, scale)
+        if key not in self.symbols:
+            info = Gtk.IconTheme.get_default().lookup_icon_for_scale(name, size, scale, Gtk.IconLookupFlags.FORCE_SIZE)
+            picture = None
+            if info is not None:
+                try:
+                    pixbuf = info.load_symbolic(Gdk.RGBA(*colour), None, None, None)[0]
+                    picture = Gdk.cairo_surface_create_from_pixbuf(pixbuf, scale, None)
+                except GLib.Error as e:
+                    print("kitemobile: %s: %s" % (name, e.message), flush=True)
+            self.symbols[key] = picture
+        return self.symbols[key]
+
+    def _words(self, cr, text, box, px, colour, weight=Pango.Weight.NORMAL, at=(0.5, 0.5), room=None):
+        """Draws TEXT in BOX; nothing, and False, when it is wider than ROOM."""
+        layout = self.create_pango_layout(text)
+        font = Pango.FontDescription("Inter")
+        font.set_absolute_size(px * Pango.SCALE)
+        font.set_weight(weight)
+        layout.set_font_description(font)
+        width, height = layout.get_pixel_size()
+        if room is not None and width > room:
+            return False
+        x, y, w, h = box
+        cr.set_source_rgba(*colour)
+        cr.move_to(x + (w - width) * at[0], y + (h - height) * at[1])
+        PangoCairo.show_layout(cr, layout)
+        return True
+
+    def _icon(self, cr, name, box, size, colour):
+        picture = self._symbol(name, size, colour, self.get_scale_factor())
+        if picture is not None:
+            x, y, w, h = box
+            cr.set_source_surface(picture, round(x + (w - size) / 2.0), round(y + (h - size) / 2.0))
+            cr.paint()
+
+    # -- the picture of the whole board
+    def _lay(self, width):
+        self.wide = width
+        self.board = K.places(K.layout(self.page, self.purpose), width)
+        self.picture = None
+
+    def _tool_boxes(self):
+        side = metrics.TARGET
+        for name, icon, words, place in TOOLS:
+            x = self.wide - side - K.GAP if place < 0 else K.GAP + place * side
+            yield name, icon, words, (x, 0, side, K.STRIP - K.ROW_GAP / 2.0)
+
+    def _paint_key(self, cr, key, x, y, w, h, down=False):
+        dark = self._dark()
+        ink = self._colour("theme_fg_color", (0, 0, 0, 0.87), (1, 1, 1, 1))
+        fill = self._colour("kite_surface", (1, 1, 1, 1), (0.17, 0.17, 0.17, 1))
+        words = ink
+        if key.kind == K.ENTER or (key.kind == K.SHIFT and self.shift.on):
+            fill = self._colour("kite_accent", (0.16, 0.44, 0.92, 1), (0.45, 0.64, 0.97, 1))
+            words = self._colour("kite_on_accent", (1, 1, 1, 1), (0, 0, 0, 1))
+        elif key.kind not in (K.CHAR, K.SPACE):
+            fill = (1, 1, 1, 0.06) if dark else (*[v * 0.80 for v in fill[:3]], 0.55)
+        elif dark:
+            fill = (1, 1, 1, 0.14)
+        round_ = metrics.ROUND_INNER if self.page != K.PAD else metrics.ROUND
+        glass.outline(cr, x, y, w, h, round_, round_)
+        cr.set_source_rgba(*fill)
+        cr.fill()
+        if down:
+            glass.outline(cr, x, y, w, h, round_, round_)
+            cr.set_source_rgba(*ink[:3], 0.14)
+            cr.fill()
+        box = (x, y, w, h)
+        if key.kind == K.CHAR:
+            big = 24 if self.page == K.PAD else 22
+            digit = bool(key.more) and key.more[0].isdigit()
+            self._words(cr, key.types(self.shift.on), (x, y + (metrics.HAIR if digit else 0), w, h), big, words)
+            if digit:                               # over the letter, in the corner
+                self._words(cr, key.more[0], (x, y, w - 3, h), 12, (*ink[:3], 0.62), at=(1.0, 0.0))
+        elif key.kind in (K.SHIFT, K.BACK):
+            name = SYMBOLS["locked"] if key.kind == K.SHIFT and self.shift.state == K.Shift.LOCKED else SYMBOLS[key.kind]
+            self._icon(cr, name, box, metrics.ICON, words)
+        elif key.kind == K.ENTER:
+            if self.action == "Search":
+                self._icon(cr, "edit-find-symbolic", box, metrics.ICON, words)
+            elif self.action:                   # a word that does not fit ("Rename") is Done
+                fits = self._words(cr, self.action, box, 14, words, Pango.Weight.MEDIUM, room=w - metrics.SMALL)
+                if not fits:
+                    self._words(cr, "Done", box, 14, words, Pango.Weight.MEDIUM)
+            else:
+                self._icon(cr, SYMBOLS[K.ENTER], box, metrics.ICON, words)
+        elif key.kind != K.SPACE:
+            self._words(cr, key.label, box, 14, words, Pango.Weight.MEDIUM)
+
+    def _make(self, height):
+        began = time.monotonic()
+        scale = self.get_scale_factor()
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, self.wide * scale, height * scale)
+        surface.set_device_scale(scale, scale)
+        cr = cairo.Context(surface)
+        if self.ground:
+            glass.paint(self, cr, _GROUND)
+        ink = self._colour("theme_fg_color", (0, 0, 0, 0.87), (1, 1, 1, 1))
+        for _name, icon, _words, box in self._tool_boxes():
+            self._icon(cr, icon, box, metrics.MINOR, (*ink[:3], 0.75))
+        for line in self.board:
+            for key, x, y, w, h in line:
+                self._paint_key(cr, key, x, y, w, h)
+        surface.flush()
+        self.picture = surface
+        if TELL:
+            print("kite-mobile-keyboard: drawn in %d ms" % ((time.monotonic() - began) * 1000), flush=True)
+
+    def _draw(self, _widget, cr):
+        width, height = self.get_allocated_width(), self.get_allocated_height()
+        stamp = (glass._state["stamp"], self._dark(), self.get_scale_factor())
+        if self.board is None or width != self.wide:
+            self._lay(width)
+        if self.picture is None or stamp != self.stamp:
+            self.stamp = stamp
+            self._make(height)
+        cr.set_source_surface(self.picture, 0, 0)
+        cr.paint()
+        for finger in self.fingers.values():
+            if finger.done or finger.spot is None:
+                continue
+            if isinstance(finger.spot, str):
+                box = next(b for n, _i, _w, b in self._tool_boxes() if n == finger.spot)
+                cr.arc(box[0] + box[2] / 2, box[1] + box[3] / 2, 20, 0, 2 * math.pi)
+                cr.set_source_rgba(*self._colour("theme_fg_color", (0, 0, 0, 1), (1, 1, 1, 1))[:3], 0.12)
+                cr.fill()
+                continue
+            key, x, y, w, h = self.board[finger.spot[0]][finger.spot[1]]
+            self._paint_key(cr, key, x, y, w, h, down=True)
+        for finger in self.fingers.values():
+            if not finger.done and isinstance(finger.spot, tuple):
+                self._draw_above(cr, finger)
+        return False
+
+    def _draw_above(self, cr, finger):
+        """The pressed key's picture over the finger, or the other letters."""
+        key, x, y, w, _h = self.board[finger.spot[0]][finger.spot[1]]
+        if finger.more is None:
+            if key.kind != K.CHAR or self.page == K.PAD:
+                return
+            self._bubble(cr, self._above(x, y, w, metrics.TARGET), [key.types(self.shift.on)], None)
+            return
+        letters, chosen = finger.more
+        self._bubble(cr, self._more_box(finger), letters, chosen)
+
+    def _above(self, x, y, w, wide):
+        left = min(max(K.GAP / 2, x + w / 2 - wide / 2), self.wide - wide - K.GAP / 2)
+        return left, max(2, y - metrics.TARGET - 2), wide, metrics.TARGET
+
+    def _more_box(self, finger):
+        _key, x, y, w, _h = self.board[finger.spot[0]][finger.spot[1]]
+        return self._above(x, y, w, max(metrics.TARGET, 36 * len(finger.more[0]) + 8))
+
+    def _bubble(self, cr, box, letters, chosen):
+        x, y, w, h = box
+        ink = self._colour("theme_fg_color", (0, 0, 0, 0.87), (1, 1, 1, 1))
+        fill = (0.27, 0.27, 0.27, 1) if self._dark() else self._colour("kite_surface", (1, 1, 1, 1), (1, 1, 1, 1))
+        for grow, alpha in ((3, 0.05), (2, 0.07), (1, 0.10)):
+            glass.outline(cr, x - grow, y - grow + 1, w + 2 * grow, h + 2 * grow, metrics.ROUND + grow, metrics.ROUND + grow)
+            cr.set_source_rgba(0, 0, 0, alpha)
+            cr.fill()
+        glass.outline(cr, x, y, w, h, metrics.ROUND, metrics.ROUND)
+        cr.set_source_rgba(*fill)
+        cr.fill()
+        each = (w - 8) / len(letters)
+        for i, letter in enumerate(letters):
+            cell = (x + 4 + i * each, y, each, h)
+            colour = ink
+            if i == chosen:
+                glass.outline(cr, cell[0], y + 4, each, h - 8, metrics.ROUND_INNER, metrics.ROUND_INNER)
+                cr.set_source_rgba(*self._colour("kite_accent", (0.16, 0.44, 0.92, 1), (0.45, 0.64, 0.97, 1)))
+                cr.fill()
+                colour = self._colour("kite_on_accent", (1, 1, 1, 1), (0, 0, 0, 1))
+            self._words(cr, letter, cell, 28 if chosen is None else 22, colour)
+
+    def _redraw(self, finger):
+        """Only the row of the key and the one over it."""
+        if self.board is None:                  # another page or Shift: all of it is drawn anew
+            self.queue_draw()
+        elif isinstance(finger.spot, tuple):
+            _key, _x, y, _w, h = self.board[finger.spot[0]][finger.spot[1]]
+            self.queue_draw_area(0, max(0, int(y) - metrics.TARGET - 6), self.wide, int(h) + metrics.TARGET + 10)
+        else:
+            self.queue_draw_area(0, 0, self.wide, K.STRIP)
+
+    # -- fingers
+    def _touch(self, _widget, event):
+        kind, ident = event.type, self._ident(event.get_event_sequence())
+        if kind == Gdk.EventType.TOUCH_BEGIN:
+            self.down(ident, event.x, event.y)
+        elif kind == Gdk.EventType.TOUCH_UPDATE:
+            self.move(ident, event.x, event.y)
+        elif kind == Gdk.EventType.TOUCH_END:
+            self.up(ident)
+        else:
+            self.drop(ident)
+        return True
+
+    @staticmethod
+    def _ident(sequence):
+        """A number that stays the same for one finger (PyGObject wraps the
+        sequence anew for each event; its text has the pointer)."""
+        return hash(sequence) if sequence is not None else 0
+
+    def _button(self, _widget, event):
+        if event.get_source_device() is not None and event.get_source_device().get_source() == Gdk.InputSource.TOUCHSCREEN:
+            return True
+        if event.type == Gdk.EventType.BUTTON_PRESS and event.button == 1:
+            self.down("mouse", event.x, event.y)
+        elif event.type == Gdk.EventType.BUTTON_RELEASE:
+            self.up("mouse")
+        return True
+
+    def _moved_mouse(self, _widget, event):
+        self.move("mouse", event.x, event.y)
+        return True
+
+    def _key(self, finger):
+        return self.board[finger.spot[0]][finger.spot[1]][0] if isinstance(finger.spot, tuple) else None
+
+    def down(self, ident, x, y):
+        if self.board is None:
+            self._lay(self.get_allocated_width())
+        for other in list(self.fingers.values()):       # a second thumb finishes the first one's letter
+            key = self._key(other)
+            if key is not None and key.kind in (K.CHAR, K.SPACE, K.WORD) and not other.done and other.more is None:
+                self._type(other)
+        spot = K.key_at(self.board, x, y, self.last)
+        if spot is None:
+            spot = next((n for n, _i, _w, b in self._tool_boxes() if b[0] <= x <= b[0] + b[2]), None)
+        finger = self.fingers[ident] = _Finger(spot, x, y)
+        key = self._key(finger)
+        if key is not None:
+            if key.kind == K.SHIFT:
+                self.shift.tap(time.monotonic())
+                self._changed()
+            elif key.kind == K.BACK:
+                self.send.tap("BackSpace")
+                finger.timer = GLib.timeout_add(REPEAT_AFTER_MS, self._repeat, finger)
+            elif key.kind == K.CHAR and key.more:
+                finger.timer = GLib.timeout_add(HOLD_MS, self._held, finger)
+        elif spot in ("Left", "Right"):
+            self.send.tap(spot)
+            finger.timer = GLib.timeout_add(REPEAT_AFTER_MS, self._repeat, finger)
+        self._redraw(finger)
+
+    def _repeat(self, finger):
+        """Backspace and the arrows while they are held."""
+        finger.steps += 1
+        self.send.tap(finger.spot if isinstance(finger.spot, str) else "BackSpace")
+        finger.timer = GLib.timeout_add(FAST_MS if finger.steps > 18 else REPEAT_MS, self._repeat, finger)
+        return False
+
+    def _held(self, finger):
+        from .haptics import haptic
+        finger.timer = 0
+        key = self._key(finger)
+        letters = [c.upper() if self.shift.on and c.isalpha() else c for c in key.more]
+        finger.more = (letters, 0)
+        haptic("long-press")
+        self.queue_draw_area(0, 0, self.wide, int(self.board[-1][0][2]))
+        return False
+
+    def move(self, ident, x, y):
+        finger = self.fingers.get(ident)
+        if finger is None or finger.done:
+            return
+        finger.x, finger.y = x, y
+        dx, dy = x - finger.x0, y - finger.y0
+        key = self._key(finger)
+        if finger.more is not None:
+            bx, _by, bw, _bh = self._more_box(finger)
+            chosen = int(max(0, min(len(finger.more[0]) - 1, (x - bx - 4) / ((bw - 8) / len(finger.more[0])))))
+            if chosen != finger.more[1] and abs(dx) > metrics.SLOP:
+                finger.more = (finger.more[0], chosen)
+                self.queue_draw()
+            return
+        if dy > (metrics.SLOP if key is None else AWAY_PX) and dy > abs(dx):
+            self._stop(finger)
+            finger.done = True
+            self._redraw(finger)
+            (self.on_pull or self.on_away or (lambda: None))()
+            return
+        if key is None:
+            return
+        if key.kind == K.SPACE and (finger.steps or abs(dx) > 2 * CURSOR_PX):
+            steps = int(dx / CURSOR_PX)
+            while finger.steps != steps:
+                self.send.tap("Right" if steps > finger.steps else "Left")
+                finger.steps += 1 if steps > finger.steps else -1
+            finger.steps = finger.steps or 1
+            return
+        if key.kind in (K.CHAR, K.WORD):
+            spot = K.key_at(self.board, x, y, self.last)
+            other = self.board[spot[0]][spot[1]][0] if spot is not None else None
+            if spot != finger.spot and other is not None and other.kind in (K.CHAR, K.WORD) and max(abs(dx), abs(dy)) > metrics.SLOP:
+                self._redraw(finger)
+                self._stop(finger)
+                finger.spot = spot
+                if other.more:
+                    finger.timer = GLib.timeout_add(HOLD_MS, self._held, finger)
+                self._redraw(finger)
+
+    def _stop(self, finger):
+        if finger.timer:
+            GLib.source_remove(finger.timer)
+            finger.timer = 0
+
+    def _type(self, finger):
+        """The finger's key is typed; it does nothing more."""
+        self._stop(finger)
+        finger.done = True
+        key = self._key(finger)
+        if finger.more is not None:
+            text = finger.more[0][finger.more[1]]
+        elif key.kind == K.SPACE and finger.steps:
+            return                                  # it moved the cursor
+        else:
+            text = key.types(self.shift.on)
+        if text:
+            self.send.commit_text(text)
+            self.last = text[-1]
+            if key.kind == K.CHAR and self.shift.state == K.Shift.ONCE:
+                self.shift.typed()
+                self._changed()
+
+    def up(self, ident):
+        finger = self.fingers.pop(ident, None)
+        if finger is None:
+            return
+        self._stop(finger)
+        if not finger.done:
+            key = self._key(finger)
+            if key is None:
+                if finger.spot == "paste":
+                    self.paste()
+                elif finger.spot == "away" and self.on_away:
+                    self.on_away()
+            elif key.kind in (K.CHAR, K.SPACE, K.WORD):
+                self._type(finger)
+            elif key.kind == K.ENTER:
+                self.send.tap("Enter")
+            elif key.kind == K.PAGE:
+                self.page = key.page
+                self._changed()
+        if finger.more is not None:
+            self.queue_draw()
+        self._redraw(finger)
+
+    def drop(self, ident):
+        """The system took the finger: nothing is typed."""
+        finger = self.fingers.pop(ident, None)
+        if finger is not None:
+            self._stop(finger)
+            self.queue_draw()
+
+    def let_go(self):
+        for ident in list(self.fingers):
+            self.drop(ident)
+
+    def paste(self):
+        def got(_clipboard, text):
+            if text:
+                self.send.commit_text(text)
+        Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).request_text(got)
+
+
+_GROUND = glass.Glass(0, light=0.80, dark=0.80, colour="kite_page", edge=False)
+
+
+class EntryKeyboard(Gtk.Revealer):
+    """The board at the foot of a screen that has no input method (the lock
+    screen, first start), typing into the Gtk.Entry ENTRY. An overlay child:
+    screen.add_overlay(board); board.set_reveal_child(True). Its calls are
+    those of kitelock.keyboard.Panel."""
+
+    def __init__(self, entry, person=True, on_away=None, purpose=None):
+        super().__init__(transition_type=Gtk.RevealerTransitionType.SLIDE_UP, valign=Gtk.Align.END)
+        self.set_transition_duration(0 if metrics.reduced_motion() else 180)
+        self.person = person
+        self.keys = Keys(_send_to(entry), on_away or (lambda: self.set_reveal_child(False)))
+        self.add(self.keys)
+        self.keys.show()
+        self.type_into(entry, purpose)
+
+    def type_into(self, entry, purpose=None):
+        """Another field, or another purpose of this one (K.PIN, K.PASSWORD ...)."""
+        self.keys.send = _send_to(entry)
+        if purpose is None:
+            purpose = {Gtk.InputPurpose.DIGITS: K.DIGITS, Gtk.InputPurpose.NUMBER: K.NUMBER, Gtk.InputPurpose.PHONE: K.PHONE,
+                       Gtk.InputPurpose.URL: K.URL, Gtk.InputPurpose.EMAIL: K.EMAIL, Gtk.InputPurpose.NAME: K.NAME,
+                       Gtk.InputPurpose.PASSWORD: K.PASSWORD, Gtk.InputPurpose.PIN: K.PIN}.get(entry.get_input_purpose(), K.NORMAL)
+        self.keys.set_field(purpose, 0 if entry.get_visibility() else K.HINT_HIDDEN)
+
+    def fit(self, _width=0, _height=0):
+        """The board is as wide as what it lies in, and always as high."""
+
+    def keys_height(self):
+        return K.height()
+
+
+def _send_to(entry):
+    kiteui._mica_lib()                          # puts the shell's folder on the path
+    from kitelock.keyboard import EntrySend
+    return EntrySend(entry)

@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] ASoC: samsung: abox: a kernel panic is not the sound's business
+
+On a panic Samsung's driver restarts the DSP so that it writes a dump of itself
+for a crash tool this kernel does not have. It does so from the panic notifiers,
+which run before the kernel's last messages are kept (kmsg_dump(), pstore) and
+before the restart after "panic=" seconds. It takes the PMU regmap's lock, which
+one of the CPUs that were just stopped may hold, and reads the registers of a DSP
+that may be the very thing that hangs the bus: this driver's own fault handler
+leaves that dump out because it hung the phone.
+
+Then a panic ends in a phone that stands still and has forgotten why. Leave the
+notifier out.
+
+
+---
+--- a/sound/soc/samsung/abox/abox.c
++++ b/sound/soc/samsung/abox/abox.c
+@@ -185,50 +185,6 @@
+ static int abox_cpu_pm_ipc(struct device *dev, bool resume);
+ static void abox_boot_done(struct device *dev, unsigned int version);
+ 
+-static void exynos_abox_panic_handler(void)
+-{
+-	static bool has_run;
+-	struct abox_data *data = p_abox_data;
+-	struct device *dev = data ? (data->pdev ?
+-			&data->pdev->dev : NULL) : NULL;
+-
+-	dev_dbg(dev, "%s\n", __func__);
+-
+-	if (abox_is_on() && dev) {
+-		if (has_run) {
+-			dev_info(dev, "already dumped\n");
+-			return;
+-		}
+-		has_run = true;
+-
+-		abox_dbg_dump_gpr(dev, data, ABOX_DBG_DUMP_KERNEL, "panic");
+-		abox_cpu_pm_ipc(dev, false);
+-		writel(0x504E4943, data->sram_base + data->sram_size - 0x4);
+-		abox_cpu_enable(false);
+-		abox_cpu_power(false);
+-		abox_cpu_power(true);
+-		abox_cpu_enable(true);
+-		mdelay(100);
+-		abox_dbg_dump_mem(dev, data, ABOX_DBG_DUMP_KERNEL, "panic");
+-	} else {
+-		dev_info(dev, "%s: dump is skipped due to no power\n",
+-				__func__);
+-	}
+-}
+-
+-static int abox_panic_handler(struct notifier_block *nb,
+-			       unsigned long action, void *data)
+-{
+-	exynos_abox_panic_handler();
+-	return NOTIFY_OK;
+-}
+-
+-static struct notifier_block abox_panic_notifier = {
+-	.notifier_call	= abox_panic_handler,
+-	.next		= NULL,
+-	.priority	= 0	/* priority: INT_MAX >= x >= 0 */
+-};
+-
+ void *abox_addr_to_kernel_addr(struct abox_data *data, unsigned int addr)
+ {
+ 	void *result;
+@@ -6319,9 +6275,6 @@
+ 	if (IS_ERR_VALUE(ret))
+ 		dev_warn(dev, "Failed to create file: %s\n", "cmd");
+ 
+-	atomic_notifier_chain_register(&panic_notifier_list,
+-			&abox_panic_notifier);
+-
+ 	dev_info(dev, "%s: probe complete\n", __func__);
+ 
+ 	return devm_snd_soc_register_component(dev, &abox_codec, abox_dais,

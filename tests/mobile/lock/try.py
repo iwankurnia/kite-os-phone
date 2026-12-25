@@ -10,7 +10,6 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(HERE), "/repo/kiteos/src/tests/calls"]
-os.environ["WAYFIRE_PLUGINS"] = "place ipc ipc-rules stipc wm-actions idle session-lock"
 import conftest  # noqa: E402,F401
 import inside  # noqa: E402
 from gi.repository import GLib  # noqa: E402
@@ -67,9 +66,64 @@ def how_long():
         session.close()
 
 
+def among_apps():
+    """The phone's own plug-ins: a call while Messages is in front and a finger has its card in
+    hand. The call is in front as soon as the finger is gone, and Messages after the call."""
+    session = inside.Session()
+    try:
+        session.settings("light", 1.0)
+        rig = Rig(session=session.env["DBUS_SESSION_BUS_ADDRESS"],
+                  env=dict(session.env, KITE_CALL_SCREEN="/usr/lib/kite/mobile/kite-call-screen"))
+        rig.wait(lambda: rig.get("Line")["calls"], "the network")
+
+        def front():
+            state = session.call("kite-mobile/state")
+            return state["app_id"] if state["base"] == "app" else state["base"]
+
+        def there(name):
+            return any(v["app-id"] == name and v.get("mapped") for v in session.call("window-rules/list-views"))
+        app = session.app("kite-messages")
+        app.quiet()
+        session.wait(lambda: front() == "kite-messages", 10, "Messages is not in front")
+        session.still()
+        session.touch(180, 736)
+        for y in range(732, 640, -8):
+            session.touch(180, y)
+            time.sleep(0.016)
+        rig.world("ring", number="+6281200004417")
+        rig.wait(lambda: there("kite-call-screen"), "the call's window", 20)
+        time.sleep(0.5)
+        print("     with the card in hand: %s" % front())
+        for y in range(640, 737, 8):
+            session.touch(180, y)
+            time.sleep(0.016)
+        session.lift()
+        began = time.monotonic()
+        session.wait(lambda: front() == "kite-call-screen", 10, "the call stays behind")
+        print("ok: a call comes to the front %.1f s after the finger has gone" % (time.monotonic() - began))
+        session.still()
+        session.picture(os.path.join(out, "lock-among-apps.png"))
+        rig.world("hang_up")
+        rig.wait(lambda: not rig.get("Calls"), "the end", 15)
+        session.wait(lambda: not there("kite-call-screen"), 10, "its window stays")
+        session.wait(lambda: front() == "kite-messages", 5, "Messages is not in front again, but " + front())
+        print("ok: after it Messages is in front again")
+        log = session.log_text()
+        assert "Traceback" not in log, log[-3000:]
+        app.end()
+        rig.close()
+    except BaseException:
+        session.tell()
+        print(session.log_text()[-3000:])
+        raise
+    finally:
+        session.close()
+
+
 def main():
     os.makedirs(out, exist_ok=True)
     how_long()
+    among_apps()
     session = inside.Session()
     try:
         config = os.path.join(session.dir, "wayfire.ini")

@@ -31,8 +31,15 @@ Reading and tests in the cloud cannot replace the phone: "clean" here means read
 | 25 Dec 2026 | Kernel: the rest of the Wi-Fi code, USB, sensor hub | independent, second | 1 high (hotspot), no USB at all, sensor chip erased at each start, 6 more; sensors need a new driver | fixed; the driver on `wip/sensors` |
 | 25 Dec 2026 | New sensor driver, open points of the review | track's own, two | stuck "near", a wake-up lost while falling asleep, hub firmware file fetched for nothing; small ones | fixed, `SENSORS.md` |
 | 25 Dec 2026 | Image, start-up, partition locks, backup and flash scripts, guide | independent, first | 1 high (an image could hold an old kernel), 4 medium, 2 low; no way found to write to another partition | fixed, `IMAGE-REVIEW.md`; what changed wants a second look |
-| | Kernel: video codec, cameras, GNSS, ABOX, all that is new since | independent, third | | to do, after `wip/sensors` |
+| 25 Dec 2026 | Kernel: video codec, cameras, GNSS, ABOX, codec, all that is new since; first start; configuration | independent, third | 2 high (headphones and earpiece silent from the second start on, camera format changed under the receiver), 7 medium, 4 low; no way to a careful start | fixed, `SECURITY-REVIEW.md`; what this round changed wants a second look |
 | 25 Dec 2026 | Settings, App Centre, Task Manager, Firewall, Drivers | track's own, two | pages that broke or hung when opened, controls that promised what a phone cannot do, words cut off at 160 % | fixed, `MOBILE-SYSTEM.md`; an independent round is still to do |
+
+## What runs by itself
+| Workflow | Shows |
+|---|---|
+| Kernel, Sensor hub, Modem | it compiles, every option asked for is there, the drivers with a hub and a modem in software |
+| Kernel boot | Debian 13 starts on the phone's own configuration (QEMU): systemd, sandboxes, firewall, encrypted disks, every module |
+| Image | the whole system, on Debian's kernel: first start, desktop, power cut, failed starts |
 
 ## Open, with the reason
 - Samsung's radio firmware gets no more updates: faults in it cannot be mended here.
