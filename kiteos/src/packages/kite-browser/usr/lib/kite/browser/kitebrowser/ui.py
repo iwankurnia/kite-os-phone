@@ -10,7 +10,7 @@ import kiteui  # noqa: E402
 from kitemobile import glass  # noqa: E402
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, WebKit2  # noqa: E402
 
-from . import address, engine, reader, sheets  # noqa: E402
+from . import address, choose, engine, reader, sheets  # noqa: E402
 
 add_class = kiteui.add_class
 from kitemobile.metrics import GAP, HAIR, MARGIN, MINOR, SMALL, TILE, WIDE, text_scale  # noqa: E402
@@ -109,6 +109,7 @@ class FindBar(Gtk.Box):
         self.entry.set_width_chars(4)
         self.entry.connect("activate", lambda *_: self.step(True))
         self.entry.set_margin_start(MARGIN)
+        self.entry.set_valign(Gtk.Align.CENTER)         # 48 high in a bar of 56, like the address
         self.pack_start(self.entry, True, True, 0)
         self.count = label("", "km-t-second")
         self.pack_start(self.count, False, False, SMALL)
@@ -267,6 +268,7 @@ class Browse(Gtk.Overlay):
         self.add_overlay(self.progress)
         self.set_overlay_pass_through(self.progress, True)
         self.find, self._tinted = None, ""
+        self.chooser = None                     # while words of the page are chosen
         self.foot.connect("size-allocate", lambda _w, a: self.progress.set_margin_bottom(a.height))
 
     # --- room ---------------------------------------------------------------------------
@@ -280,8 +282,9 @@ class Browse(Gtk.Overlay):
         self.status.set_visible(not self.full)
         self.foot.set_visible(not self.full)
         home = bool(self.web_app) and self.at_home()
-        self.bar.set_visible(self.bars and not self.finding and not home)
-        self.strip.set_visible(not self.bars and not self.finding and not home)
+        busy = self.finding or self.chooser is not None
+        self.bar.set_visible(self.bars and not busy and not home)
+        self.strip.set_visible(not self.bars and not busy and not home)
         self.foot.set_margin_bottom(0)
         add = bottom if not self.window_.kite_phone.keyboard_up else 0
         self.bar.set_margin_bottom(add)
@@ -289,6 +292,8 @@ class Browse(Gtk.Overlay):
         self.strip_words.set_margin_bottom(add)
         if self.find is not None:
             self.find.set_margin_bottom(add)
+        if self.chooser is not None:
+            self.chooser.bar.set_margin_bottom(add)
 
     def set_bars(self, shown):
         if shown != self.bars and not (self.finding and not shown):
@@ -324,6 +329,7 @@ class Browse(Gtk.Overlay):
             self.full = False                   # what filled the screen was the other tab
             self.app.keep_awake(False)
         self.end_find()
+        self.end_choosing()
         tab.on = lambda name, *args: self.event(tab, name, *args)
         if old is not None and old is not tab:
             old.photograph()                    # (asked for while it is still on screen; it comes when it comes)
@@ -440,6 +446,7 @@ class Browse(Gtk.Overlay):
         self.app.unsent_changed()
         if front:
             self.end_find()
+            self.end_choosing()
 
     def _on_blocked(self, tab, front, count):
         if not tab.private:
@@ -524,8 +531,27 @@ class Browse(Gtk.Overlay):
         return front and sheets.colour(self.window_, request)
 
     def _on_held(self, tab, front, facts):
-        if front:
+        if not front:
+            return
+        if facts["word"] and facts["marked"]:
+            self.end_find()
+            self.end_choosing()
+            self.chooser = choose.Chooser(self, tab)
+            self.fit()
+            self.refresh()
+        else:                                   # a link or picture; or a word in a frame, where the handles cannot go
             sheets.held(self, tab, facts)
+
+    def _on_chosen(self, _tab, front, ends):
+        if front and self.chooser is not None:
+            self.chooser.handles.place(ends)
+
+    def end_choosing(self):
+        if self.chooser is not None:
+            chooser, self.chooser = self.chooser, None
+            chooser.end()
+            self.fit()
+            self.refresh()
 
     def _on_field_held(self, tab, front):
         if front:
@@ -548,6 +574,8 @@ class Browse(Gtk.Overlay):
         own = self.stage.get_child_by_name("own")
         if tab.trouble:
             self._look_gone()
+            if self.chooser is not None:        # (its page is gone: a crash, or one that did not come)
+                self.end_choosing()
             if own is None or getattr(own, "trouble", None) is not tab.trouble:
                 self._own("trouble", self._trouble(tab))
                 self.stage.get_child_by_name("own").trouble = tab.trouble
@@ -636,7 +664,7 @@ class Browse(Gtk.Overlay):
     # --- Back -----------------------------------------------------------------------------------
     def can_step_back(self):
         tab = self.tab
-        return bool(self.full or self.finding or tab.trouble or tab.opener is not None or (tab.view is not None and tab.view.can_go_back()))
+        return bool(self.full or self.finding or self.chooser is not None or tab.trouble or tab.opener is not None or (tab.view is not None and tab.view.can_go_back()))
 
     def on_back(self):
         if self.full:
@@ -644,6 +672,9 @@ class Browse(Gtk.Overlay):
             return True
         if self.finding:
             self.end_find()
+            return True
+        if self.chooser is not None:
+            self.end_choosing()
             return True
         if self.tab.back():
             return True
@@ -679,6 +710,7 @@ class Browse(Gtk.Overlay):
     def start_find(self):
         if self.tab.view is None:
             return
+        self.end_choosing()
         self.finding = True
         self.find = FindBar(self)
         self.foot.pack_start(self.find, False, False, 0)

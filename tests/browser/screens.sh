@@ -41,6 +41,7 @@ if [ "${1:-}" = textures ]; then
 fi
 sed 's#/repo/tests/mobile#/tmp/mobile#g; s#/out#'"$out"'#' /repo/tests/mobile/lay-over.sh > /tmp/lay-over.sh
 bash /tmp/lay-over.sh "$@" || bad=1
+[ $# = 0 ] || exit "${bad:-0}"          # only some pictures
 setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 python3 /repo/tests/browser/drag_test.py "$out" || bad=1
 setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 python3 /repo/tests/browser/app_test.py "$out" || bad=1
 exit "${bad:-0}"

@@ -35,6 +35,18 @@ LISTS = {
 }
 HTTP_STAYS = ("^http://localhost[:/]", "^http://[^/]*\\.localhost[:/]", "^http://[^/]*\\.local[:/]", "^http://[^/]*\\.lan[:/]",
               "^http://[^/]*\\.home\\.arpa[:/]", "^http://[^/]*\\.internal[:/]", "^http://[0-9.]+[:/]", "^http://\\[", "^http://[^./:]+[:/]")
+# Hosts in the house, whatever the scheme: this phone itself, and the router, printer and disks around it.
+HOUSE = ["^[a-z]+://" + place for place in (
+    "localhost[:/]", "[^/:]*\\.localhost[:/]", "127\\.[0-9.]+[:/]", "0\\.0\\.0\\.0[:/]", "10\\.[0-9.]+[:/]", "192\\.168\\.[0-9.]+[:/]",
+    "169\\.254\\.[0-9.]+[:/]", "172\\.1[6-9]\\.[0-9.]+[:/]", "172\\.2[0-9]\\.[0-9.]+[:/]", "172\\.3[01]\\.[0-9.]+[:/]",
+    "\\[::1\\]", "\\[::ffff:", "\\[f[cd]", "\\[fe[89ab]", "[^/:]*\\.local[:/]", "[^/:]*\\.lan[:/]", "[^/:]*\\.home\\.arpa[:/]", "[^/:]*\\.internal[:/]",
+    "[^./:]+[:/]")]
+
+
+def house():
+    """A site on the internet has no business with what stands in the house: one that asks this phone's own ports or the
+    router's pages looks for a mark that tells people apart, or for a way in. Pages of the house may ask each other."""
+    return [{"trigger": {"url-filter": place, "load-type": ["third-party"], "unless-top-url": HOUSE}, "action": {"type": "block"}} for place in HOUSE]
 
 
 def check(text, title, old=None):
@@ -81,6 +93,7 @@ class Filters:
         self.store = WebKit2.UserContentFilterStore.new(os.path.join(folder, "compiled"))
         self.memory = None                              # a store in memory: rules that name a site somebody visits
         self.main, self.https, self.counts = [], None, {}
+        self.house = None                               # house(), a part of the Shields
         self.https_private = None                       # the same with what was allowed in private tabs
         self.links = None                               # the script that hides links by their words (links.js)
         self.allowed, self.allowed_private = set(), set()
@@ -92,7 +105,7 @@ class Filters:
     # --- what a tab gets -------------------------------------------------------------
     def for_page(self, shields=True, private=False):
         https = private and self.https_private or self.https
-        return ([https] if https else []) + (self.main if shields else [])
+        return ([https] if https else []) + ([self.house] if shields and self.house else []) + (self.main if shields else [])
 
     def private_done(self):
         """The last private tab is closed: what was allowed there counts no more."""
@@ -103,7 +116,15 @@ class Filters:
     def start(self, ready=None):
         """Load what was compiled last time (a few ms); compile when there is nothing, when the lists
         that came with an update are newer, or when WebKit has changed its format."""
-        self._https(lambda: self._load(ready))
+        def saved(store, result):
+            try:
+                self.house = store.save_finish(result)
+            except GLib.Error as why:
+                self.problem = why.message
+                print("kite-browser: the rules for the house:", why.message, flush=True)
+            self._load(ready)
+        rules = json.dumps(house()).encode()
+        self._https(lambda: self.store.save("house", GLib.Bytes.new(rules), None, saved))
 
     def _state(self, state=None):
         path = os.path.join(self.folder, "state.json")

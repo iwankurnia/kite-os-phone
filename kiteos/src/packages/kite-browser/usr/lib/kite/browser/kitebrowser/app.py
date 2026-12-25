@@ -53,6 +53,8 @@ class App(km.Application):
         self.filters.on_change = self._filters_changed
         self.filters_ready = False
         self.filters.start(self._shields_up)
+        if not engine.media_lists():            # the very first start: before somebody opens a page with a film
+            engine.media_register()
         GLib.timeout_add_seconds(20, self._later)
         GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGTERM, self._asked_to_end)
 

@@ -65,7 +65,7 @@ def menu(browse):
     tab, app, window = browse.tab, browse.app, browse.window_
     page = tab.view is not None and not tab.trouble
     sheet = km.Sheet(window, tab.title or "Browser")
-    quick = Gtk.Box(homogeneous=True)
+    quick, across = Gtk.Grid(column_homogeneous=True), 4 if metrics.text_scale() <= metrics.CUT_SCALE else 2
     marked = app.store.is_bookmarked(tab.url) if tab.url else False
 
     def button(icon, words, act, on=True):
@@ -81,7 +81,9 @@ def menu(browse):
             sheet.close()
             GLib.idle_add(lambda: act() and False)
         b.connect("clicked", press)
-        quick.pack_start(b, True, True, 0)
+        b.set_hexpand(True)
+        n = len(quick.get_children())
+        quick.attach(b, n % across, n // across, 1, 1)
 
     def mark():
         if marked:
@@ -436,18 +438,31 @@ def copy(window, text, words="Copied"):
     window.snack(words)
 
 
+def _send(title, body):
+    """The ways out of this browser for a few words: [(icon, words, act)]."""
+    from urllib.parse import quote
+    found = []
+    for scheme, words, icon, uri in (("mailto", "Send by mail", "mail-unread-symbolic", "mailto:?subject=%s&body=%s" % (quote(title), quote(body))),
+                                     ("sms", "Send as a message", "phone-symbolic", "sms:?body=%s" % quote(body))):
+        app = Gio.AppInfo.get_default_for_uri_scheme(scheme)
+        if app is not None:
+            found.append((icon, words, lambda a=app, u=uri: a.launch_uris([u], other_program())))
+    return found
+
+
+def share_words(browse, words):
+    """Words chosen on a page."""
+    window, words = browse.window_, words.strip()[:20000]
+    km.ActionSheet(window, "Share", [("edit-copy-symbolic", "Copy", lambda: copy(window, words)), *_send("", words)],
+                   text=address.safe_text(words)[:160]).open()
+
+
 def share(browse, url, title):
     """KiteOS's share sheet when the shell has one, else what can be done from here."""
     url, window = address.cleaned(url), browse.window_
     if browse.app.share_with_shell(url, title):
         return
-    from urllib.parse import quote
-    actions = [("edit-copy-symbolic", "Copy the address", lambda: copy(window, url))]
-    for scheme, words, icon, uri in (("mailto", "Send by mail", "mail-unread-symbolic", "mailto:?subject=%s&body=%s" % (quote(title), quote(url))),
-                                     ("sms", "Send as a message", "phone-symbolic", "sms:?body=%s" % quote(url))):
-        app = Gio.AppInfo.get_default_for_uri_scheme(scheme)
-        if app is not None:
-            actions.append((icon, words, lambda a=app, u=uri: a.launch_uris([u], other_program())))
+    actions = [("edit-copy-symbolic", "Copy the address", lambda: copy(window, url)), *_send(title, url)]
     for info in Gio.AppInfo.get_all_for_type("x-scheme-handler/https"):
         if info.get_id() and not info.get_id().startswith("org.kiteos.Browser"):
             actions.append(("web-browser-symbolic", "Open in %s" % info.get_name(), lambda i=info: i.launch_uris([url], other_program())))

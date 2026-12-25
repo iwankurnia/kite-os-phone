@@ -272,6 +272,23 @@ def inside():
     check("Sec-GPC is sent", all(r["gpc"] == "1" for r in rows if r["path"] == "/"), rows[:1])
     check("one language, one name", rows[0]["language"].count(",") == 0 and "Mobile" in rows[0]["agent"], rows[0])
 
+    js(news, "for(const u of ['https://localhost/house1','https://127.0.0.1/house2','https://10.1.2.3/x','https://printer.lan/x'])new Image().src=u;"
+       "fetch('https://127.0.0.1/house3',{mode:'no-cors'}).catch(()=>{});''")
+    spend(1)
+    check("a site of the internet asks nothing of this phone or the house", not [r for r in requests() if "/house" in r["path"]]
+          and [u for u in news.blocked if "localhost" in u] and [u for u in news.blocked if "10.1.2.3" in u], news.blocked[-6:])
+    js(news, "let s=document.createElement('script');s.src='https://connect.facebook.net/some/other.js';document.head.append(s);''")
+    until(lambda: [u for u in news.blocked if "some/other.js" in u], 5)
+    check("nor of Meta's reporting, by whatever path", not requests("connect.facebook.net"), requests("connect.facebook.net"))
+    home_page = new("http://127.0.0.1/own")
+    loaded(home_page)
+    js(home_page, "new Image().src='http://localhost/own2';''")
+    until(lambda: [r for r in requests() if r["path"] == "/own2"], 5)
+    check("but a page in the house opens, and asks others there", [r for r in requests() if r["path"] == "/own"] and [r for r in requests() if r["path"] == "/own2"],
+          home_page.trouble, home_page.url)
+    home_page.close()
+    show(news)
+
     # --- what a page can reach
     check("no bridge in the page's world", js(news, "String(typeof kite)+String(!!(window.webkit&&webkit.messageHandlers&&webkit.messageHandlers.kite))")
           in ("undefinedfalse",), js(news, "String(typeof kite)+String(window.webkit&&webkit.messageHandlers)"))

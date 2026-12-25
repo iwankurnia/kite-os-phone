@@ -73,7 +73,7 @@
     range.setEnd(place.startContainer, at + rest);
     getSelection().removeAllRanges();
     getSelection().addRange(range);
-    return { word: word.slice(0, 200), block: block.innerText.trim().slice(0, 20000) };
+    return { word: word.slice(0, 200), block: block.innerText.trim().slice(0, 20000), marked: top && !getSelection().isCollapsed ? "yes" : "" };
   };
   addEventListener("touchstart", (event) => {
     drop();
@@ -92,6 +92,58 @@
     if (hold && Math.hypot(event.touches[0].clientX - from[0], event.touches[0].clientY - from[1]) > 10) drop();
   }, { capture: true, passive: true });
   for (const kind of ["touchend", "touchcancel", "scroll"]) addEventListener(kind, drop, { capture: true, passive: true });
+
+  // --- words chosen with two handles: they are drawn by the browser (choose.py), this says where, in parts of the width ---
+  let choosing = false, fixed = null, telling = false;
+  const seen = () => window.visualViewport || { offsetLeft: 0, offsetTop: 0, scale: 1, width: innerWidth, height: innerHeight };
+  const ends = () => {
+    const s = getSelection();
+    if (!s.rangeCount || s.isCollapsed) return null;
+    const range = s.getRangeAt(0), rects = [...range.getClientRects()].filter((r) => r.width > 0);
+    if (!rects.length) return null;
+    const v = seen(), a = rects[0], z = rects[rects.length - 1];
+    const x = (n) => (n - v.offsetLeft) / v.width, y = (n) => (n - v.offsetTop) / v.width;
+    return [x(a.left), y(a.top), y(a.bottom), x(z.right), y(z.top), y(z.bottom)];
+  };
+  const where = () => {
+    if (!choosing || telling) return;
+    telling = true;
+    requestAnimationFrame(() => { telling = false; if (choosing) say("chosen", ends()); });
+  };
+  if (top) {
+    document.addEventListener("selectionchange", where);
+    for (const kind of ["scroll", "resize"]) addEventListener(kind, where, { capture: true, passive: true });
+  }
+  const choose = {
+    choose(on) { choosing = on; if (on) where(); else getSelection().removeAllRanges(); },
+    // the handle that is taken; the words keep their other end
+    take(first) {
+      const s = getSelection();
+      if (!s.rangeCount) return;
+      const r = s.getRangeAt(0);
+      fixed = first ? [r.endContainer, r.endOffset] : [r.startContainer, r.startOffset];
+    },
+    drag(px, py) {
+      const v = seen(), x = px * v.width + v.offsetLeft, y = py * v.width + v.offsetTop;
+      const edge = 40 / v.scale;
+      if (y > v.offsetTop + v.height - edge) scrollBy({ top: 12, behavior: "instant" });
+      else if (y < v.offsetTop + edge) scrollBy({ top: -12, behavior: "instant" });
+      const place = document.caretRangeFromPoint(x, Math.max(1, Math.min(y, innerHeight - 1)));
+      if (!fixed || !place || place.startContainer.nodeType !== 3) return;
+      if (place.startContainer === fixed[0] && place.startOffset === fixed[1]) return;       // never nothing
+      getSelection().setBaseAndExtent(fixed[0], fixed[1], place.startContainer, place.startOffset);
+    },
+    scroll(d) { scrollBy({ top: d * seen().width, behavior: "instant" }); },
+    paragraph() {
+      const s = getSelection();
+      if (!s.rangeCount) return;
+      let block = s.getRangeAt(0).commonAncestorContainer;
+      if (block.nodeType === 3) block = block.parentElement;
+      while (block.parentElement && getComputedStyle(block).display.startsWith("inline")) block = block.parentElement;
+      s.selectAllChildren(block);
+    },
+    words() { return getSelection().toString().slice(0, 200000); }
+  };
 
   // --- the bars give way while one reads on ---
   if (top) {
@@ -115,6 +167,7 @@
     || /passw|pwd|\bpin\b|\botp\b|cvc|cvv|card.?n|cardno|iban|secret|one.?time/i.test(`${e.name || ""} ${e.id || ""}`);
   const fields = () => [...document.querySelectorAll("input:not([type=hidden],[type=file],[type=password]), textarea, select")].slice(0, 500);
   globalThis.kite = Object.freeze({
+    ...choose,
     state() {
       return JSON.stringify({
         x: scrollX, y: scrollY, h: document.documentElement.scrollHeight,

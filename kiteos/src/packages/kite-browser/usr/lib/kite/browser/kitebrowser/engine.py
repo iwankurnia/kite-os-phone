@@ -50,11 +50,16 @@ def media_folder():
     return os.path.join(CACHE, "gstreamer-1.0")
 
 
+def media_lists():
+    if not os.path.isdir(media_folder()):
+        return []
+    return [e.path for e in os.scandir(media_folder()) if e.name.startswith("registry.") and e.name.endswith(".bin")]
+
+
 def media_register(done=None):
     """GStreamer's list of what can play what: made here, again after an update of its plug-ins, and only read by
     pages. A page's process has no place to keep one, so each page with a film looked through all plug-ins anew."""
-    def lists():
-        return [e.path for e in os.scandir(media_folder()) if e.name.startswith("registry.") and e.name.endswith(".bin")]
+    lists = media_lists
     newest = max((os.stat(folder).st_mtime for folder in _plugin_folders("/usr/lib")), default=0)
     if any(os.stat(path).st_mtime > newest for path in lists()):
         return done and done()
@@ -741,8 +746,11 @@ class Tab:
             self.on("bars", value is not False)
         elif kind == "held" and self.visible and isinstance(value, dict):
             facts = {k: v if isinstance(v, str) and v else None for k, v in value.items() if k in (
-                "link", "words", "image", "media", "word", "block")}
-            self.on("held", {**dict.fromkeys(("link", "words", "image", "media", "word", "block")), **facts})
+                "link", "words", "image", "media", "word", "block", "marked")}
+            self.on("held", {**dict.fromkeys(("link", "words", "image", "media", "word", "block", "marked")), **facts})
+        elif kind == "chosen" and self.visible:
+            good = isinstance(value, list) and len(value) == 6 and all(isinstance(v, (int, float)) and abs(v) < 1e6 for v in value)
+            self.on("chosen", value if good else None)
         elif kind == "there":
             self.on("there")
 
