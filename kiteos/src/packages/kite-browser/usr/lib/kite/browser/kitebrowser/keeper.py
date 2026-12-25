@@ -96,8 +96,8 @@ class Clip:
     def put(self, text):
         if self.holder is None:
             self.holder = Gtk.Invisible()
-            for name in ("UTF8_STRING", "text/plain;charset=utf-8", "text/plain", "TEXT", "STRING", self.MARK):
-                Gtk.selection_add_target(self.holder, Gdk.SELECTION_CLIPBOARD, Gdk.Atom.intern(name, False), int(name == self.MARK))
+            names = ("UTF8_STRING", "text/plain;charset=utf-8", "text/plain", "TEXT", "STRING", self.MARK)     # (at once: Wayland hears of the last call only)
+            Gtk.selection_add_targets(self.holder, Gdk.SELECTION_CLIPBOARD, [Gtk.TargetEntry.new(name, 0, 0) for name in names])
             self.holder.connect("selection-get", self._get)
             self.holder.connect("selection-clear-event", lambda *_: self._over())
         if not Gtk.selection_owner_set(self.holder, Gdk.SELECTION_CLIPBOARD, Gtk.get_current_event_time()):
@@ -107,10 +107,10 @@ class Clip:
         self.timer = GLib.timeout_add_seconds(ON_CLIPBOARD, self.clear)
         return True
 
-    def _get(self, _widget, data, info, _time):
+    def _get(self, _widget, data, _info, _time):
         if self.text is None or time.monotonic() > self.until:
             return
-        if info == 1:
+        if data.get_target().name() == self.MARK:
             data.set(data.get_target(), 8, b"secret")
         else:
             data.set_text(self.text, -1)

@@ -43,7 +43,7 @@ def main():
 
 
 def inside():
-    only = sys.argv[2:]          # parts whose name has one of these words
+    only = [w for a in sys.argv[2:] for w in a.split(",")]          # parts whose name has one of these words
     for folder in ("/usr/lib/kite/ui", "/usr/lib/kite/mobile", "/usr/lib/kite/browser"):
         sys.path.insert(0, folder)
     subprocess.run(["gnome-keyring-daemon", "--unlock", "--components=secrets", "--daemonize"], input=PIN, text=True, check=True, stdout=subprocess.DEVNULL)
@@ -187,8 +187,8 @@ def inside():
         return True
 
     start()
-    B = "https://bank.test"
-    MINE = ("bank.test", "anna", RIGHT)
+    B = "https://example.org"
+    MINE = ("example.org", "anna", RIGHT)
     # ================================================================== saving
     if section("saving"):
         go(B + "/login")
@@ -198,7 +198,7 @@ def inside():
         check("a wrong password is not offered", browse.offer is None and js("String(!!document.getElementById('pass'))") == "true", words())
         sign_in()
         until(lambda: browse.offer is not None, 6)
-        check("a sign-in that worked is offered", browse.offer is not None and "Save the password for bank.test?" in words(browse.offer) and "anna" in words(browse.offer), words())
+        check("a sign-in that worked is offered", browse.offer is not None and "Save the password for example.org?" in words(browse.offer) and "anna" in words(browse.offer), words())
         check("nothing is saved before the answer", saved() == [], saved())
         seen = json.loads(js("JSON.stringify(seen)"))
         check("the page does not notice the question", not [s for s in seen if s.startswith(("blur", "resize", "visibility", "scroll"))], seen)
@@ -213,10 +213,10 @@ def inside():
         spend(4)
         check("the same once more is not asked about", browse.offer is None and browse.tab.there.endswith("/in"), browse.tab.there)
         go(B + "/login")
-        start(("bank.test", "anna", "Kite-old-1"))
+        start(("example.org", "anna", "Kite-old-1"))
         sign_in()
         until(lambda: browse.offer is not None, 6)
-        check("another password for the same name is an update", browse.offer is not None and "Update the password for bank.test?" in words(browse.offer), words())
+        check("another password for the same name is an update", browse.offer is not None and "Update the password for example.org?" in words(browse.offer), words())
         if browse.offer:
             browse.offer.since -= 1
             browse.offer._save()
@@ -234,7 +234,7 @@ def inside():
             browse.offer.since -= 1
             browse.offer._never()
         spend(0.5)
-        check("Never here", keep.vault.never() == ["bank.test"] and browse.offer is None, keep.vault.never())
+        check("Never here", keep.vault.never() == ["example.org"] and browse.offer is None, keep.vault.never())
         go(B + "/login")
         sign_in()
         spend(4)
@@ -341,7 +341,7 @@ def inside():
         check("and are offered", browse.offer is not None and "anna" in words(browse.offer), words())
         browse.end_offer()
 
-        start(("bank.test", "anna", "Kite-old-1"))
+        start(("example.org", "anna", "Kite-old-1"))
         go(B + "/change")
         for field, text in (("old", "Kite-old-1"), ("window['pass']", RIGHT), ("again", RIGHT)):
             at(field)
@@ -375,12 +375,14 @@ def inside():
     if section("filling in"):
         start(MINE)
         go(B + "/login")
+        at("user")                              # (the page has had the focus once: the first time is told otherwise)
+        go(B + "/login")
         spend(1)
         check("nothing by itself", values() == ["", ""] and browse.filling is None, values())
         height = js("String(innerHeight)")
         at("user")
         until(lambda: browse.filling is not None, 4)
-        check("a tap into the field offers the name", browse.filling is not None and "anna" in words(browse.filling) and "Fill in for bank.test" in words(browse.filling), words())
+        check("a tap into the field offers the name", browse.filling is not None and "anna" in words(browse.filling) and "Fill in for example.org" in words(browse.filling), words())
         before = json.loads(js("JSON.stringify(seen)"))
         check("nothing is in the page before the tap", values() == ["", ""], values())
         check("the page is as high as before", js("String(innerHeight)") == height, height, js("String(innerHeight)"))
@@ -410,7 +412,7 @@ def inside():
         at("go")
         spend(3)
         check("nor does a password the page has put there itself", browse.offer is None, words())
-        start(MINE, ("bank.test", "ben", "Kite-old-1"), ("login.bank.test", "cleo", "Kite-old-1"))
+        start(MINE, ("example.org", "ben", "Kite-old-1"), ("login.example.org", "cleo", "Kite-old-1"))
         go(B + "/login")
         at("window['pass']")
         until(lambda: browse.filling is not None, 4)
@@ -418,18 +420,18 @@ def inside():
         fill()
         sheet = window.kite_phone.sheets[-1] if window.kite_phone.sheets else None
         text = words(sheet.body) if sheet else []
-        check("a list, and where the others are from", {"anna", "ben", "cleo", "login.bank.test"} <= set(text), text)
+        check("a list, and where the others are from", {"anna", "ben", "cleo", "login.example.org"} <= set(text), text)
         if sheet:
             row = [r for r in _all(sheet.body, km.Row) if "ben" in words(r)][0]
             row.on_activate()
         spend(1)
         check("the chosen one is filled in", values() == ["ben", "Kite-old-1"], values())
         start(MINE)
-        for tap, other in (("https://www.bank.test/login", 1),):
+        for tap, other in (("https://www.example.org/login", 1),):
             go(tap)
             at("user")
             until(lambda: browse.filling is not None, 4)
-            check("another part of the site: offered with its own name, and not by one tap", browse.filling is not None and "Saved for bank.test" in words(browse.filling), words())
+            check("another part of the site: offered with its own name, and not by one tap", browse.filling is not None and "Saved for example.org" in words(browse.filling), words())
             fill()
             check("(a sheet first)", values() == ["", ""] and window.kite_phone.sheets, values())
             for s in list(window.kite_phone.sheets):
@@ -467,7 +469,7 @@ def inside():
         until(lambda: not browse.tab.private)
 
     if section("hostile pages"):
-        start(MINE, ("login.bank.test", "cleo", "Kite-old-1"))
+        start(MINE, ("login.example.org", "cleo", "Kite-old-1"))
         for url, what in (("https://evil.test/login", "another site"), ("https://club.test/login", "a site nothing is saved for")):
             go(url)
             at("user")
@@ -507,13 +509,13 @@ def inside():
         go("https://evil.test/login")
         at("user")
         lies = []
-        for origin, chain in (("https://bank.test", []), ("https://bank.test", ["https://bank.test"]), ("https://evil.test@bank.test", []), ("null", []), ("http://evil.test", [])):
+        for origin, chain in (("https://example.org", []), ("https://example.org", ["https://example.org"]), ("https://evil.test@example.org", []), ("null", []), ("http://evil.test", [])):
             js("globalThis.got='none';webkit.messageHandlers.kitesignin.postMessage(JSON.stringify({kind:'field',number:9,for:'login',secret:true,origin:%s,chain:%s}))"
                ".then(v=>{globalThis.got=String(v)});''" % (json.dumps(origin), json.dumps(chain)), eng.WORLD)
             spend(0.4)
             lies.append((js("String(globalThis.got)", eng.WORLD), browse.filling is not None))
         check("a page that lies about where it is gets nothing", all(got == "null" and not row for got, row in lies), lies)
-        js("webkit.messageHandlers.kitesignin.postMessage(JSON.stringify({kind:'tried',role:'login',name:'x',secret:'y',origin:'https://bank.test',chain:[]}));''", eng.WORLD)
+        js("webkit.messageHandlers.kitesignin.postMessage(JSON.stringify({kind:'tried',role:'login',name:'x',secret:'y',origin:'https://example.org',chain:[]}));''", eng.WORLD)
         spend(0.3)
         check("nor can it say what was typed on another site", browse.tab.signin.attempt is None)
         for text in ("null", "[]", "{", "{\"kind\":5}", "\"\"", "{\"kind\":\"_done\"}", "{\"kind\":\"field\",\"origin\":5,\"chain\":{}}", "x" * 50000):
@@ -556,7 +558,7 @@ def inside():
         check("in both fields", got[1] == got[2] and re.fullmatch(r"\w{6}-\w{6}-\w{6}", got[1]) is not None, got)
         at("go")
         until(lambda: saved(), 6)
-        check("and it is kept as soon as it is sent", saved() == [("bank.test", "dora", got[1])] and browse.offer is None, saved(), words())
+        check("and it is kept as soon as it is sent", saved() == [("example.org", "dora", got[1])] and browse.offer is None, saved(), words())
         go(B + "/short")
         at("window['pass']")
         spend(1)
@@ -643,13 +645,16 @@ def inside():
         check("another program can paste it", paste() == RIGHT, paste())
         check("the mark says what KDE's says", paste("-t", keep.clip.MARK) == "secret", paste("-t", keep.clip.MARK))
         hook = "/usr/lib/kite/shell/kite-clipboard-hook"
-        watch = subprocess.Popen(["wl-paste", "--watch", "sh", "-c", 'echo "$CLIPBOARD_STATE"'], stdout=subprocess.PIPE, text=True)
-        spend(0.3)
-        keep.clip.put(RIGHT + "0")
-        spend(0.6)
+        items = os.environ["XDG_RUNTIME_DIR"] + "/kite/clipboard/items"
+        watch = subprocess.Popen(["wl-paste", "--watch", hook])
+        spend(0.5)
+        sheets.copy(window, "ordinary words")
+        spend(0.8)
+        keep.clip.put(RIGHT)
+        spend(0.8)
         watch.kill()
-        said = watch.stdout.read().split()
-        check("so KiteOS's clipboard history leaves it out", bool(said) and said[-1] == "sensitive" and "sensitive" in open(hook, encoding="utf-8").read(), said)
+        kept = [open(os.path.join(items, n), encoding="utf-8").read() for n in os.listdir(items)] if os.path.isdir(items) else []
+        check("KiteOS's clipboard history leaves it out", "ordinary words" in kept and RIGHT not in kept, kept)
         keep.clip.until = time.monotonic() - 1
         check("after its time nothing comes, even when the timer had no chance", RIGHT not in paste(), "")
         keep.clip.clear()
@@ -662,12 +667,12 @@ def inside():
         check("what one copies later stays", paste() == "other words" and keep.clip.text is None and not keep.clip.timer, paste())
 
     if section("settings"):
-        start(MINE, ("login.bank.test", "cleo", "Kite-old-1"), ("shop.test", "", "Kite-old-1"))
+        start(MINE, ("login.example.org", "cleo", "Kite-old-1"), ("shop.test", "", "Kite-old-1"))
         a.show_passwords()
         page = window.kite_phone.stack.top_page()
         until(lambda: len(page.found) == 3, 4)
         spend(0.5)
-        check("the list, by site", [e["host"] for e in page.found] == ["bank.test", "login.bank.test", "shop.test"], words(page))
+        check("the list, by site", [e["host"] for e in page.found] == ["example.org", "login.example.org", "shop.test"], words(page))
         check("no password in it", RIGHT not in " ".join(words(page)))
         pins.clear()
         pins_right[0] = False
@@ -707,7 +712,7 @@ def inside():
         os.makedirs(folder, exist_ok=True)
         path = folder + "/made-up.csv"
         with open(path, "w", encoding="utf-8") as f:
-            f.write("name,url,username,password,note\nx,https://club.test/in,dora,Kite-old-1,\nx,https://bank.test/,anna,Kite-old-1,\n")
+            f.write("name,url,username,password,note\nx,https://club.test/in,dora,Kite-old-1,\nx,https://example.org/,anna,Kite-old-1,\n")
         real, asked = km.confirm, []
         passpages.km.confirm = lambda _w, title, *x, **y: asked.append(title) or False
         page.read(path)
@@ -741,6 +746,8 @@ def inside():
             ring = Secret.Collection.for_alias_sync(service, "default", Secret.CollectionFlags.NONE, None)
             bus.call_sync("org.freedesktop.secrets", "/org/freedesktop/secrets", "org.freedesktop.Secret.Service", "Lock",
                           GLib.Variant("(ao)", ([ring.get_object_path()],)), None, 0, 5000, None)
+        window.kite_phone.stack.pop(browse)
+        spend(0.5)
         lock()
         state = []
         keep.vault.open(state.append)

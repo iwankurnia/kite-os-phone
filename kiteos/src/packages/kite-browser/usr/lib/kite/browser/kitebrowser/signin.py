@@ -18,6 +18,7 @@ HANDLER = "kitesignin"
 LARGEST = 16000                 # signs in one message
 AFTER_LOAD = 1500               # ms a new page has to show its form again
 LONGEST_LOAD = 10000            # ms, for a page that never finishes
+SOON = 20                       # seconds between the sign-in and the end of a window that was opened for it
 VALID = 90                      # seconds between the sign-in and the page that follows it
 NAME_KEPT = 600                 # seconds between a first step with the name and a second with the password
 
@@ -50,6 +51,12 @@ class Attempt:
     def __init__(self, place, role, name, secret, old):
         self.place, self.role, self.name, self.secret, self.old = place, role, name, secret, old
         self.at = time.monotonic()
+
+
+def nobody(value, reply):
+    """A page that is on its way out."""
+    Ask("", {}, reply, value.get_context()).answer()
+    return True
 
 
 def _words(value, most):
@@ -89,7 +96,7 @@ class SignIn:
         return place if chain or place == top else None
 
     # --- what it says -----------------------------------------------------------------------
-    def heard(self, _content, value, reply):
+    def heard(self, value, reply):
         """script-message-with-reply-received: each is answered, most of them with nothing."""
         ask = Ask("", {}, reply, value.get_context())
         text = value.to_string() if value.is_string() else ""
@@ -212,8 +219,9 @@ class SignIn:
         self.named = (site_of(place.partition(":")[0]), name, time.monotonic())
 
     def closing(self):
-        """A page that closes its own window after a sign-in in it ("sign in with ...") has got what it wanted."""
-        self._done()
+        """A page that closes its own window right after a sign-in in it ("sign in with ...") has got what it wanted."""
+        if self.attempt is not None and time.monotonic() - self.attempt.at < SOON:
+            self._done()
 
     def strong(self, ask, secret):
         """The strong password goes into the page."""

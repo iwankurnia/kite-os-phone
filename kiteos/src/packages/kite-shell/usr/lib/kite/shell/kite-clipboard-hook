@@ -5,7 +5,8 @@
 # Clipboard history is on, kiteshell/cliphist.py) once for every new
 # clipboard: the data is on standard input and CLIPBOARD_STATE says what it
 # is (wl-clipboard 2.2): data, nil, clear, or sensitive (a password
-# manager's hint). Only "data" is kept; a password never is.
+# manager's hint). Only "data" is kept; a password never is. (Debian 13's
+# wl-paste, 2.2.1, says "data" of a password too: the hint is looked for here.)
 #
 # Kept: text (text/plain offered, up to 1 MB) and pictures (image/png
 # offered and no text, up to 5 MB), in $XDG_RUNTIME_DIR/kite/clipboard/items
@@ -26,6 +27,7 @@ KEEP=${KITE_CLIPBOARD_KEEP:-25}
 [ "${CLIPBOARD_STATE:-}" = data ] || exit 0      # nil, clear, sensitive: nothing to keep
 
 types=$(wl-paste --list-types 2>/dev/null) || types=
+if printf '%s\n' "$types" | grep -qx 'x-kde-passwordManagerHint'; then exit 0; fi
 if printf '%s\n' "$types" | grep -q '^text/plain'; then
     kind=txt limit=$TEXT_MAX
 elif printf '%s\n' "$types" | grep -qx 'image/png'; then

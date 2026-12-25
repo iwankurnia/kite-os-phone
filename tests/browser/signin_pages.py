@@ -1,7 +1,7 @@
 """Made-up sites one signs in on: honest ones in the shapes real ones have, and hostile ones. Every page writes down what
 it can notice (window.seen): nothing of ours may be in it before a tap."""
 
-SITES = ["bank.test", "www.bank.test", "login.bank.test", "evil.test", "club.test", "strict.test"]
+SITES = ["example.org", "www.example.org", "login.example.org", "evil.test", "club.test"]          # (.test is no ending of the public suffix list: no "same site" there)
 RIGHT = "Kite-right-1"
 
 HEAD = """<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width'><title>%s</title>
@@ -50,17 +50,17 @@ PAGES = {
     "/script": LOGIN + "<script>onload=()=>user.focus()</script>",
     "/pretend": LOGIN + "<script>const f=()=>{for(const e of [user,pass])for(const k of ['focusin','focus','click','touchstart','input','change'])e.dispatchEvent(new Event(k,{bubbles:true}));"
                 "pass.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))};user.value='planted';pass.value='planted-secret';setInterval(f,100)</script>",
-    "/framed": "<h1>Bank</h1><iframe id=frame src='https://login.bank.test/login' style='width:100%;height:300px;border:0'></iframe>",
+    "/framed": "<h1>Bank</h1><iframe id=frame src='https://login.example.org/login' style='width:100%;height:300px;border:0'></iframe>",
     "/guest": "<h1>Bank</h1><iframe id=frame src='https://evil.test/login' style='width:100%;height:300px;border:0'></iframe>",
-    "/inert": "<h1>Bank</h1><iframe id=frame sandbox='allow-scripts allow-forms' src='https://login.bank.test/login' style='width:100%;height:300px;border:0'></iframe>",
+    "/inert": "<h1>Bank</h1><iframe id=frame sandbox='allow-scripts allow-forms' src='https://login.example.org/login' style='width:100%;height:300px;border:0'></iframe>",
     "/popup": "<button id=go onclick=\"window.open('/window')\">Sign in with Club</button>",
     "/window": "<div id=box>" + NAME + WORD + "<button id=go type=button onclick='window.close()'>Sign in</button></div>",
 }
 for _name, _style in HIDDEN.items():
     PAGES["/hidden-" + _name] = "<form method=post action=/in>" + NAME + WORD.replace("<input", "<input style='%s'" % _style) + IN + "</form>"
 EVIL = {
-    "/around": "<iframe id=frame src='https://bank.test/login' style='width:100%;height:300px;border:0'></iframe>",
-    "/bank.test/login": LOGIN,
+    "/around": "<iframe id=frame src='https://example.org/login' style='width:100%;height:300px;border:0'></iframe>",
+    "/example.org/login": LOGIN,
     "/login": LOGIN,
 }
 

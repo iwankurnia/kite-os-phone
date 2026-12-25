@@ -448,7 +448,7 @@ class Tab:
         self.process = None                                 # the name of its process, from the part inside it
         self.trouble = None                                 # ("offline"|"failed"|"certificate"|"insecure"|"stopped", facts)
         self.blocked, self.blocked_count = [], 0
-        self.links = None                                   # links.js, while it is in this tab's pages
+        self.family = [self]                                # the tabs that share its content manager: a page and the windows it has opened
         self.desktop = False
         self.shields = True
         self.secure = None                                  # True, False, None (nothing loaded)
@@ -511,17 +511,17 @@ class Tab:
                 return tab.view
         return None
 
-    def _make(self, related=None):
+    def _make(self, related=None, opener=None):
+        """OPENER: the tab whose page has opened this one by a script. WebKit then goes on with that page's content
+        manager, whatever it is given: rules, scripts and what they say are the same for both, and the one that a person
+        sees is the one that speaks."""
         engine = self.engine
-        self.content = WebKit2.UserContentManager()
-        for name in ("page.js", "signin.js"):
-            with open(os.path.join(SHARE, name), encoding="utf-8") as f:
-                self.content.add_script(WebKit2.UserScript.new_for_world(
-                    f.read(), WebKit2.UserContentInjectedFrames.ALL_FRAMES, WebKit2.UserScriptInjectionTime.START, WORLD, None, None))
-        self.content.connect("script-message-received::kite", self._said)
-        self.content.register_script_message_handler_in_world("kite", WORLD)
-        self.content.connect("script-message-with-reply-received::" + signin.HANDLER, self.signin.heard)
-        self.content.register_script_message_handler_with_reply(signin.HANDLER, WORLD)
+        if opener is not None and opener.content is not None:
+            self.family, self.content = opener.family, opener.content
+            self.family.append(self)
+        else:
+            self.family = family = [self]
+            self.content = self._content(lambda: next((t for t in family if t.visible and not t.aside), family[0] if family else None))
         self._apply_filters(self.url)
         how = {"user_content_manager": self.content, "settings": engine.settings()}
         # RELATED: the page that opened this one, as the web expects.
@@ -561,6 +561,30 @@ class Tab:
         v.connect("notify::is-web-process-responsive", self._responsive)
         v.set_zoom_level(self._zoom())
         return v
+
+    @staticmethod
+    def _content(speaker):
+        """What runs beside the pages, and who hears of it: SPEAKER() is the tab, or None."""
+        content = WebKit2.UserContentManager()
+        for name in ("page.js", "signin.js"):
+            with open(os.path.join(SHARE, name), encoding="utf-8") as f:
+                content.add_script(WebKit2.UserScript.new_for_world(
+                    f.read(), WebKit2.UserContentInjectedFrames.ALL_FRAMES, WebKit2.UserScriptInjectionTime.START, WORLD, None, None))
+
+        def said(_content, result):
+            tab = speaker()
+            if tab is not None:
+                tab._said(result)
+
+        def asked(_content, value, reply):
+            tab = speaker()
+            return tab.signin.heard(value, reply) if tab is not None else signin.nobody(value, reply)
+        content.kite_filters, content.kite_links = None, None
+        content.connect("script-message-received::kite", said)
+        content.register_script_message_handler_in_world("kite", WORLD)
+        content.connect("script-message-with-reply-received::" + signin.HANDLER, asked)
+        content.register_script_message_handler_with_reply(signin.HANDLER, WORLD)
+        return content
 
     def _fill(self):
         if self.state:
@@ -603,7 +627,9 @@ class Tab:
 
     def _end(self):
         self.signin.end()
-        view, self.view, self.content, self.ime, self.links = self.view, None, None, None, None
+        view, self.view, self.content, self.ime = self.view, None, None, None
+        if self in self.family:
+            self.family.remove(self)
         self.wake()
         self.pid, self.mb, self.loading, self.process, self.there = None, 0, False, None, ""
         self.progress = 0.0
@@ -757,16 +783,16 @@ class Tab:
             return
         self.shields = self.shields_for(url)
         wanted = self.engine.filters.for_page(self.shields, self.private)
-        if [id(f) for f in wanted] != getattr(self.content, "kite_filters", None):
+        if [id(f) for f in wanted] != self.content.kite_filters:
             self.content.remove_all_filters()
             for one in wanted:
                 self.content.add_filter(one)
             self.content.kite_filters = [id(f) for f in wanted]
-            if self.links is not None:
-                self.content.remove_script(self.links)
-            self.links = self.engine.filters.links if self.shields else None
-            if self.links is not None:
-                self.content.add_script(self.links)
+            if self.content.kite_links is not None:
+                self.content.remove_script(self.content.kite_links)
+            self.content.kite_links = self.engine.filters.links if self.shields else None
+            if self.content.kite_links is not None:
+                self.content.add_script(self.content.kite_links)
 
     def set_shields(self, on):
         self.keep("shields", None if on else False)
@@ -788,7 +814,7 @@ class Tab:
             self.on("blocked", len(urls))
         return True
 
-    def _said(self, _content, result):
+    def _said(self, result):
         """From page.js in its own world: comfort only."""
         try:
             kind, value, frame = json.loads(result.get_js_value().to_string())
@@ -1040,7 +1066,7 @@ class Tab:
         tab = self.on("new-tab", uri)
         if tab is None:
             return None
-        tab._make(related=view)
+        tab._make(related=view, opener=self)
         return tab.view
 
     # --- questions -------------------------------------------------------------------------------

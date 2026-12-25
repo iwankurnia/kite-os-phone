@@ -208,7 +208,7 @@
     const link = e.closest("a[href]");
     if (link && !/^(#|javascript:|$)/i.test((attribute.call(link, "href") || "").trim())) return;                    // "Forgotten?", "Help"
     const button = e.closest("button, [role=button], input, a");
-    if (!button || /forg|reset|lupa|show|hide|reveal|toggle|tampil/i.test(`${button.innerText || ""} ${attribute.call(button, "aria-label") || ""} ${attribute.call(button, "class") || ""}`.slice(0, 300))) return;
+    if (!button || /forg|reset|lupa|show|hide|reveal|toggle|tampil|cancel|batal/i.test(`${button.innerText || ""} ${attribute.call(button, "aria-label") || ""} ${attribute.call(button, "class") || ""}`.slice(0, 300))) return;
     const field = button.form ? [...elementsOf.call(button.form)].filter(input).find((f) => real(f) && (secret(f) || text(f))) : filled();
     if (field) tried(field);
   }, { capture: true, passive: true });

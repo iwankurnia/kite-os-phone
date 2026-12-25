@@ -141,7 +141,7 @@ class Passwords(pages.Rows):
         window = self.browse.window_
 
         def work():
-            with open(path, "rb") as f:
+            with open(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "rb") as f:
                 about = os.fstat(f.fileno())
                 if not stat.S_ISREG(about.st_mode):
                     raise csvfile.NotThis("This is not a file.")
@@ -292,6 +292,8 @@ class One(Shown):
                     keep.vault.truly_gone()
                 except vault.Problem:
                     pass
+                if not any(w.is_active() for w in Gtk.Window.list_toplevels()):     # (the browser was left meanwhile)
+                    keep.vault.forget()
             keep.ready(window, forget)
         window.pop(page)
         page.fill_rows()
