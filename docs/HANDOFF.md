@@ -6,7 +6,7 @@ Paused at midday for a move to another app, then started again with new agents, 
 `docs/handover/<track>.md` on the branches. Work folders on the owner's Linux laptop: `~/Project/Personal/kite-os-phone-wt/<track>`.
 
 **25 December, 18:10.** On main: kernel with four reviews, every app with its audit, background, kit, **the shell**. Running: `wip/mobile-browser`, `wip/audit-kit` (gestures, kit,
-keyboard; open: a lock picture that stayed, one frame of an app over the lock), `wip/kiteos-18` (KiteOS 2026.12.18), `wip/encryption`, `wip/updates`. Tests are divided between
+keyboard; open: a lock picture that stayed, one frame of an app over the lock), `wip/encryption`, `wip/updates`. Tests are divided between
 the laptop and GitHub (`CLAUDE.md`).
 
 | Branch, last commit | Hand-over | State and next step |
