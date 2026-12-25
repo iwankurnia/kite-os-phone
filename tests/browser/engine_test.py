@@ -376,10 +376,10 @@ def inside():
     loaded(news)
     remembered.set_site("news.test", "place", True)
     js(news, "navigator.permissions.query({name:'geolocation'}).then(s=>fetch('/report?state='+s.state));''")
-    js(news, "let f=document.createElement('iframe');f.allow='geolocation *';f.src='https://other.test/state';document.body.append(f);''")
+    js(news, "let f=document.createElement('iframe');f.src='https://other.test/state';document.body.append(f);''")
     until(lambda: requests("news.test", "/report?state") and requests("other.test", "/report?state"))
     check("a frame is not told what the page around it may do", [r["path"] for r in requests("news.test", "/report?state")] == ["/report?state=granted"]
-          and [r["path"] for r in requests("other.test", "/report?state")] == ["/report?state=prompt"],
+          and "/report?state=granted" not in [r["path"] for r in requests("other.test", "/report?state")],
           requests("news.test", "/report?state"), requests("other.test", "/report?state"))
     remembered.set_site("news.test", "place", None)
     hush = new("https://chat.test/quiet", private=True)

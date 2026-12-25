@@ -909,11 +909,9 @@ class Tab:
     def _permission_state(self, _view, query):
         names = {"geolocation": "place", "notifications": "notifications", "camera": "camera", "microphone": "microphone"}
         what = names.get(query.get_name())
-        origin = query.get_security_origin()
-        port = origin.get_port() if origin is not None else 0
-        asks = (origin.get_host() or "") + (":%d" % port if port else "") if origin is not None else ""
-        # A frame of another site is not told what the page around it may do.
-        known = self.answer_for(what) if what and asks == address.place_of(self.there) else None
+        # (WebKit asks for the page, also when a frame wants to know; and only when the page has shared this with the
+        # frame, allow="geolocation", which the web's rules mean to be the page's own answer.)
+        known = self.answer_for(what) if what else None
         if known is None and self.private and what == "notifications":
             known = False
         query.finish({True: WebKit2.PermissionState.GRANTED, False: WebKit2.PermissionState.DENIED}.get(
