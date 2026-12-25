@@ -33,6 +33,7 @@ CASES = (                       # (name, screen whose data and program it has, s
      ["tap Enter the PIN", "wait 600", "type 2468", "tap Unlock"], [r"SendPin \('2468',\)"]),
     ("the network type", "set-page-mobile", ["tap Network type", "wait 500", "tap 2G only"], [r"SetCurrentModes \(\(2, 0\),\)"]),
     ("mobile data off is kept", "set-page-mobile", ["tap Mobile data"], [r"Update2? .*'gsm'"]),
+    ("the battery's percentage is hidden", "set-page-battery", ["tap Show battery percentage"], [r"battery_percentage *= *false"]),
     ("how often apps check", "set-battery-sleep", ["tap Rarely"], [r"SetSetting \('checkins', 'rarely'\)"]),
     ("an app's background", "set-app-info-drive", ["tap Paused"], [r"SetPolicy \('org.example.Drive', 'paused'\)"]),
     ("the phone is found while Bluetooth is open, not after", "set-page-bluetooth", ["wait 500", "tap Back", "wait 800"],
@@ -112,6 +113,11 @@ def case(what):
             with open(log, encoding="utf-8") as f:
                 f.seek(begun)
                 asked = f.read()
+            try:                                # what is kept in a file of the shell's
+                with open(os.path.join(session.home, ".config/kite/shell.ini"), encoding="utf-8") as f:
+                    asked += f.read()
+            except OSError:
+                pass
             if re.search(".*".join(wanted), asked, re.S):
                 return name, "", ""
             if time.monotonic() > end:

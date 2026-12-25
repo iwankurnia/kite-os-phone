@@ -19,7 +19,7 @@ leads back to the page then keeps all of it: Python's collector does not see ref
 | `soak.py` | the kit's parts; growth in both halves of the rounds; without the harness's own pulse |
 
 ## Open
-- The shell (`wip/mobile-shell`) does not start `indexer` and `backup`: "Index files for search" and "Back up automatically" need them (`phoneshell/app.py`, `SERVICES`).
+- "Index files for search", "Back up automatically" and "Show battery percentage" are followed by the shell of `wip/mobile-shell`, not before it is on main. Nobody has seen switch and status bar together.
 - While Wi-Fi is connected without internet, a VPN may move to mobile data and an app that waits for Wi-Fi with it.
 - Owner's choice: `kite-power` takes Battery saver whenever the phone is unplugged, so check-ins are hourly unless Balanced is chosen. TLP switches Bluetooth off at unplugging when nothing is connected.
 - A card set up before has no `nosuid,nodev`. A six-digit PIN needs `kite-phone-pam` of `wip/mobile-shell`.
