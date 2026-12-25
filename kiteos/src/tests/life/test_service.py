@@ -401,6 +401,59 @@ class Service(unittest.TestCase):
         self.assertEqual(s.holders(), [])
         s.stop()
 
+    def test_clocks_timers(self):
+        """What systemd says of them, and what it does not say."""
+        import time
+        s, now = self.life.sleeper, time.time()
+        rows = [("kite-clock-alarm-a.timer", "", "loaded", "active", "waiting", "", "/a", 0, "", "/"),
+                ("kite-clock-alarm-b.timer", "", "loaded", "inactive", "dead", "", "/b", 0, "", "/"),
+                ("kite-clock-restore.service", "", "loaded", "inactive", "dead", "", "/c", 0, "", "/")]
+        self.assertEqual(s.clock_units(rows), (["/a"], False))
+        self.assertTrue(s.clock_units(rows + [("kite-clock-alarm-a.service", "", "loaded", "activating", "start", "", "/d", 0, "", "/")])[1])
+        s.clock_said([now + 90, now + 50], False)
+        self.assertEqual((s.clock_alarm, s.found), (now + 50, []))
+        s.clock_said([now - 1, now + 90], False)            # due, and systemd has not started it yet
+        self.assertEqual((s.clock_alarm, [k for k, _a, _t in s.found]), (now + 90, ["alarm"]))
+        s.found = []
+        s.clock_said([now - 3600], False)
+        self.assertEqual((s.clock_alarm, s.found), (None, []))
+        s.clock_said([], False, whole=False)
+        self.assertEqual([k for k, _a, _t in s.found], ["alarm"])
+
+    def test_an_alarm_or_a_check_in_without_a_clock_chip(self):
+        import time
+        from kitelife import device
+        self.keep(device, "set_alarm", lambda when, now=None: when is None)
+        s = self.life.sleeper
+        self.assertTrue(s.arm())
+        s.wakes = {1: (":1.1", "x", time.time() + 900, "")}
+        self.assertFalse(s.arm())
+        s.wakes, s.next_checkin = {}, lambda: time.time() + 900
+        self.assertTrue(s.arm())            # messages can wait
+
+    def test_the_sign_in_screen(self):
+        from kitelife import front
+        self.keep(front, "ACCOUNT", "root")
+        heard = []
+        self.life.sleeper.inhibitors = heard.append
+        self.life.set_screen = lambda on: setattr(self, "lit", on)
+        f = front.Front(self.life)
+        self.addCleanup(f.stop)
+        dark = ("handle-power-key:idle", "Sign-in", "", "block", 0, 7)
+        f.ask()
+        heard[1](([dark],))
+        self.assertIs(self.lit, False)
+        heard[0](([],))                     # the older answer comes last
+        self.assertIs(self.lit, False)
+        for one in (("handle-power-key", "Sign-in", "", "block", 1000, 7), ("handle-power-key", "Sign-in", "", "delay", 0, 7),
+                    ("sleep", "Sign-in", "", "block", 0, 7)):
+            f.told([one])
+            self.assertIs(self.lit, True)
+        f.told([one, dark])
+        self.assertIs(self.lit, False)
+        f.told(None)                        # logind says nothing: awake, and asked again
+        self.assertTrue(self.lit and f.timer)
+
     def test_a_sound_server_that_hangs(self):
         from gi.repository import GLib
         self.put("hangs", "#!/bin/sh\nexec sleep 60\n")

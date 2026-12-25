@@ -153,11 +153,11 @@ class Sleeper:
         if "BlockInhibited" in changed or "BlockInhibited" in dropped:
             if self.life.front is not None:
                 self.life.front.ask()
-            self.found_changed("hold")
+            self.found_changed("hold", "alarm")         # Clock's ring blocks as well, and lets go as it ends
 
-    def found_changed(self, kind):
-        """What was found, of this KIND, may be over: ask again."""
-        if any(k == kind for k, _a, _t in self.found) and not self.rule.screen:
+    def found_changed(self, *kinds):
+        """What was found, of these KINDS, may be over: ask again."""
+        if any(k in kinds for k, _a, _t in self.found) and not self.rule.screen:
             self.found, self.sound = [], False
             self.rule.not_before = max(self.rule.not_before, self.clock() + policy.SETTLE)
             self.look()

@@ -200,6 +200,12 @@ def host(what):
     say("@host " + what)
 
 
+def in_session(since=None):
+    """The kite-powerd that runs now is the session's, not the one that waits for a sign-in, and is up."""
+    last = journal(since).rsplit("kite-powerd: running:", 1)[-1]
+    return daemon_pid() and "kite-life: running" in last and "nobody is signed in" not in last
+
+
 # ------------------------------------------------------------------- the tests --
 def session():
     if PHONE:
@@ -210,7 +216,7 @@ def session():
     subprocess.run(["systemctl", "start", "life-session.service"], check=False)
     ok = wait(lambda: os.path.exists("/tmp/life-session-ready"), 60)
     check("a login session with Wayfire", ok)
-    ok = wait(lambda: daemon_pid() and "kite-life: running" in journal(), 30)
+    ok = wait(in_session, 30)
     if not check("kite-autostart starts kite-powerd as a unit, and that starts kitelife", ok):
         say(journal()[-3000:])
         say(subprocess.run("journalctl -b --no-pager -n 80", shell=True, stdout=subprocess.PIPE, text=True).stdout)
@@ -823,7 +829,7 @@ def test_sleep():
 
 # QEMU's machine sleeps to memory properly once: the second time the first
 # wake-up is still noted and it is awake at once. Hence a machine for each of these.
-ALONE = ("test_sleep", "test_check_in_asleep", "test_clock_rings", "test_woken_early")
+ALONE = ("test_sleep", "test_check_in_asleep", "test_clock_rings", "test_woken_early", "test_before_the_sign_in")
 
 
 def test_check_in_asleep():
@@ -853,6 +859,62 @@ def test_clock_rings():
     ok = wait(lambda: os.path.exists("/tmp/rang"), 120, 0.2)
     check("an alarm of Clock wakes the phone and rings", ok and slept() - first > 10, "slept %.0f s" % (slept() - first))
     screen(True)
+
+
+def orders():
+    """How often logind was told to sleep."""
+    return subprocess.run("journalctl -b -q --no-pager -o cat -u systemd-suspend.service | grep -c 'Starting\\|Performing sleep'", shell=True,
+                          stdout=subprocess.PIPE, text=True).stdout.strip()
+
+
+def test_before_the_sign_in():
+    """Nobody has signed in: the owner's lingering systemd, a sign-in screen of another account (greeter.py) in a
+    session of its own, real logind, polkit and clock chip."""
+    def page(dark):
+        subprocess.run(["systemctl", "kill", "-s", "USR1" if dark else "USR2", "life-greeter.service"], check=True)
+    ok = wait(lambda: "nobody is signed in" in journal() and "kite-life: running" in journal(), 60)
+    check("the owner's kite-powerd runs before anybody has signed in", ok, "" if ok else journal()[-1500:])
+    subprocess.run(["systemctl", "start", "life-greeter.service"])
+    ok = wait(lambda: read("/run/greeter").strip() == "lit", 30)
+    seen = subprocess.run("loginctl list-sessions --no-legend", shell=True, stdout=subprocess.PIPE, text=True).stdout
+    check("the sign-in screen is a session of its own", ok and "_greetd" in seen, seen.strip())
+    before = slept()
+    time.sleep(12)
+    check("while its page is lit the phone stays awake", slept() - before < 0.1 and prop(LIFE, "SleepState") == "awake", prop(LIFE, "SleepState"))
+    plugged(True)
+    page(True)
+    ok = sleep_state("charging", 5)
+    time.sleep(8)
+    check("dark, on the charger: awake", ok and slept() - before < 0.1, prop(LIFE, "SleepState"))
+    page(False)
+    check("lit again", sleep_state("awake", 5), prop(LIFE, "SleepState"))
+    plugged(False)
+    due = int(time.time()) + 60
+    said = user("systemd-run", "--user", "--quiet", "--unit=kite-clock-timer-x", "--timer-property=AccuracySec=1s", "--on-calendar=" + time.strftime(
+        "%Y-%m-%d %H:%M:%S UTC", time.gmtime(due)), "sh", "-c", "date +%s.%N > /tmp/rang; sleep 12; date +%s.%N > /tmp/rang-out")
+    check("(an alarm in a minute)", said.returncode == 0, said.stdout)
+    page(True)
+    ok = wait(lambda: slept() - before > 10, 90, 0.05)
+    woken, count = time.time(), orders()
+    check("dark, on battery: the phone sleeps, and the clock chip wakes it before the alarm", ok and 5 < due - woken < 12,
+          "slept %.0f s, awake %.1f s before it" % (slept() - before, due - woken))
+    ok = wait(lambda: os.path.exists("/tmp/rang"), 40)
+    rang = float(read("/tmp/rang") or 0)
+    check("the alarm rings in time", ok and -0.1 < rang - due < 3, "%.1f s after" % (rang - due))
+    ok = wait(lambda: os.path.exists("/tmp/rang-out"), 30)
+    check("nobody lets the phone sleep while it rings", ok and orders() == count, orders())
+    ok = wait(lambda: orders() != count, 90, 0.5)
+    check("and then it sleeps again by itself", ok, "%s, %s" % (count, orders()))
+    say("     " + " | ".join(line for line in journal().split("\n") if "slept" in line or "sleep" in line or "held" in line))
+    host("wake")                    # should it have slept properly a second time
+    time.sleep(12)
+    subprocess.run(["systemctl", "stop", "life-greeter.service"])
+    session()
+    check("signed in: the session's own kite-powerd has taken over", in_session())
+    since = time.time()
+    subprocess.run(["systemctl", "stop", "life-session.service"])
+    ok = wait(lambda: "nobody is signed in" in journal(since), 30)
+    check("signed out: it waits again", ok, "" if ok else journal(since)[-1500:])
 
 
 def test_event_while_asking():
@@ -919,8 +981,7 @@ def test_sign_out():
         if os.path.exists(f):
             os.unlink(f)
     subprocess.run(["systemctl", "start", "life-session.service"])
-    ok = wait(lambda: os.path.exists("/tmp/life-session-ready"), 60) and wait(
-        lambda: "kite-life: running" in journal(time.time() - 30), 30)
+    ok = wait(lambda: os.path.exists("/tmp/life-session-ready"), 60) and wait(lambda: in_session(time.time() - 60), 30)
     check("signing in again", ok)
     bus.kept = None
 
@@ -1284,13 +1345,15 @@ def main():
              test_second_start, test_two_scopes, test_terminal, test_locks, test_commands_and_transfers,
              test_asked_to_go_on, test_sound, test_shared_check_in,
              test_idle_cost, test_ended_by_the_kernel, test_memory, test_crash, test_hang, test_cut_off, test_forty, test_calls, test_event_while_asking,
-             test_sleep, test_check_in_asleep, test_clock_rings, test_woken_early, test_accounts, test_clock_set, test_sign_out, shutdown]
+             test_sleep, test_check_in_asleep, test_clock_rings, test_woken_early, test_before_the_sign_in, test_accounts, test_clock_set, test_sign_out, shutdown]
     if PHONE:
         tests, only = list(PHONE_TESTS), []
     try:
-        session()
+        nobody = only == ["test_before_the_sign_in"]
+        if not nobody:
+            session()
         for test in tests:
-            if not PHONE and test is not test_pause and (test.__name__ not in only[0].split(",") if only
+            if not PHONE and (nobody or test is not test_pause) and (test.__name__ not in only[0].split(",") if only
                                            else test.__name__ in ALONE):
                 continue
             say("== " + test.__name__.replace("test_", "").replace("_", " "))

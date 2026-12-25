@@ -16,11 +16,12 @@ the first start, while the session comes up, and when the page has crashed or
 never came: a mistake here costs battery, never an alarm or a call. logind
 tells of each inhibitor that comes or goes; nothing is asked on a timer, but
 after logind has not answered."""
+import os
 import pwd
 
 from gi.repository import GLib
 
-ACCOUNT = "_greetd"
+ACCOUNT = os.environ.get("KITE_SIGN_IN_ACCOUNT", "_greetd")
 AGAIN = 60                      # s: logind did not answer
 
 

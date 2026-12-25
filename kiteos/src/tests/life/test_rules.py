@@ -145,6 +145,27 @@ class Sleeping(unittest.TestCase):
         self.assertEqual(self.s.wait(1000, 0), 5)
 
 
+    def test_the_clock_chip_is_early_for_an_alarm(self):
+        self.assertEqual(policy.wake_at([]), (None, ""))
+        self.assertEqual(policy.wake_at([(5000, "alarm"), (4995, "check-in")]), (5000 - policy.ALARM_LEAD, "alarm"))
+        self.assertEqual(policy.wake_at([(5000, "alarm"), (4000, "check-in")]), (4000, "check-in"))
+        # woken for it the phone stays up until it rings, and for a while after
+        self.assertLess(policy.ALARM_LEAD, policy.SOON)
+        self.s.set_screen(False, 0)
+        self.s.woke("alarm", 100, True)
+        self.s.due = 5000
+        self.assertGreater(self.s.wait(100, 5000 - policy.ALARM_LEAD), policy.ALARM_LEAD)
+        self.s.due = None
+        self.assertGreaterEqual(self.s.wait(100 + policy.ALARM_LEAD, 5000), 15)
+
+    def test_a_modem_that_starts(self):
+        busy = policy.radio_busy
+        self.assertTrue(busy([], True) and busy([0], True) and busy([1], False) and busy([5], False) and busy([3], False))
+        self.assertFalse(busy([], False))           # no modem at all
+        for state in (-1, 2, 6, 7, 8, 11):          # no SIM card, its PIN, on, looking for a network, in one, connected
+            self.assertFalse(busy([state], True), state)
+
+
 class Memory(unittest.TestCase):
     def test_shortage(self):
         self.assertIsNone(policy.shortage(4000, 1000))

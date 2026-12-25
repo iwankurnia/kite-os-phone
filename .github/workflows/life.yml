@@ -99,7 +99,7 @@ jobs:
         if: always() && !inputs.only
         run: |
           rc=0
-          for t in test_sleep test_check_in_asleep test_clock_rings test_woken_early; do
+          for t in test_sleep test_check_in_asleep test_clock_rings test_woken_early test_before_the_sign_in; do
             kiteos/src/tests/life/vm/run.py vm life=$t || rc=1
           done
           exit $rc
