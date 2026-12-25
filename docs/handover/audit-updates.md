@@ -38,7 +38,8 @@ What it cannot stop: root writing to the whole disk by itself.
 
 ## State, 25 December 2026, stopped by the usage limit
 - On the laptop, good: lint, unit (188), KiteOS's `system` (478), `test-put-back.sh`, the four update screens (0 findings, pictures not looked at yet).
-- **Not proven yet:** `test-kernel-update.py` and `phone-update.py` with the new tests. Updates run 51786486102 was under way, and does not have the last commit in it.
+- Updates run 51786486102: `test-kernel-update.py` good (the killed writer, a storage that is full in the middle) but for three checks, where the tests were wrong, not
+  the code; mended since. The part with busybox did not run after that. **Not proven yet:** both with the last commits.
 - No Image, Kernel or Release run of this branch yet.
 
 ## Next

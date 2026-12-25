@@ -462,6 +462,7 @@ for names, words in ((["EFS", "KERNEL", "RECOVERY", "USERDATA"], "no partition c
     done = sh(*find)
     check("partitions called " + " ".join(names), done.returncode == 1 and words in done.stderr, done.stderr)
     q.gone()
+os.unlink(kk.STATE + "/place")                          # the forged one from above
 q = Phone(shared=True)
 done = sh(*find)
 check("BOOT and RECOVERY share a megabyte", done.returncode == 1 and "same place" in done.stderr, (done.stderr, must("lsblk", q.loop)))
@@ -567,7 +568,7 @@ for when, (text, want, there, then) in ENDS.items():
         code, said = run("install")
         check("killed %s" % when, code == want and p.holds(there) and state() == then, (code, state(), said))
 with phone() as p:
-    faulty("dd", TARGET + '"$real" "$@" count=7; kill -9 $PPID; sleep 0.3')
+    faulty("dd", TARGET + GARBAGE.replace('exec "$real"', '"$real"').replace(" ;; esac", "; kill -9 $PPID; sleep 0.3; exit 1 ;; esac"))
     code, said = run("install")
     check("each time: it says that BOOT is damaged", code == 3 and state() == "damaged", (code, state(), said))
     faulty("dd", "")
