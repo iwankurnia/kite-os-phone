@@ -48,7 +48,10 @@ check "its copy is gone" [ -z "$(find /tmp -path "$T" -prune -o -name '*.deb' -p
 setsid bash "$KS" install --expect-sha256 "$(sum "$T/slow.deb")" "$T/slow.deb" > "$T/log" 2>&1 & run=$!
 for _ in $(seq 100); do [ -e /run/began ] && break; sleep 0.2; done
 check "it was being set up" [ -e /run/began ]
-pkill -9 -s "$run"; wait "$run" 2>/dev/null; sleep 0.5
+pkill -9 -s "$run"; wait "$run" 2>/dev/null          # App Centre's step alone is not enough:
+install "$T/other.deb"                                # apt gave dpkg a session of its own, and it goes on
+check "while dpkg still works, the next one says so" grep -qi "is another process using it\|could not get lock" "$T/log"
+pkill -9 -x dpkg; pkill -9 -f slow.postinst; sleep 0.5
 check "the packages are half done now" no sound
 touch /run/quick
 if install "$T/other.deb"; then say "ok  " "the next installation finishes what was left"
