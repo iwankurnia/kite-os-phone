@@ -1,0 +1,3 @@
+run = kite-messages --to KITEBANK
+setup = python3 /repo/kiteos/src/tests/calls/scene.py
+settle = 300

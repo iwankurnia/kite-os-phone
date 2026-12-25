@@ -1,7 +1,7 @@
 name: Modem link
 on:
   push:
-    paths: ['chips/samsung-sipc/**', 'modem/**', '.github/workflows/sipc-test.yml']
+    paths: ['chips/samsung-sipc/**', 'modem/**', 'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitecalls/**', '.github/workflows/sipc-test.yml']
   workflow_dispatch:
 concurrency:
   group: sipc-test-${{ github.ref }}
@@ -46,7 +46,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends bc bison flex libelf-dev libssl-dev xz-utils \
-            modemmanager dbus polkitd udev iputils-ping iproute2 shellcheck
+            modemmanager dbus polkitd udev iputils-ping iproute2 shellcheck python3-gi
           shellcheck modem/test/*.sh
       - uses: actions/cache@v4
         with:

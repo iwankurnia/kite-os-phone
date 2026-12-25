@@ -15,6 +15,7 @@ if [ ! -s "$tar" ]; then
         apt-get install -y -q --no-install-recommends systemd-sysv dbus dbus-user-session libpam-systemd polkitd udev \
             kmod procps iproute2 sudo curl ca-certificates linux-image-amd64 initramfs-tools zstd python3 python3-gi \
             gir1.2-gtk-3.0 pipewire pipewire-pulse pipewire-bin wireplumber pulseaudio-utils wayfire wlr-randr \
+            python3-gi-cairo gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good libasound2t64 dbus-daemon \
             wl-clipboard wtype libgl1-mesa-dri fonts-dejavu-core adwaita-icon-theme systemd-zram-generator util-linux &&
         apt-get clean && rm -f /usr/sbin/policy-rc.d'
     docker export life-rootfs > "$tar"
@@ -35,6 +36,9 @@ cp -r "$SRC"/packages/kite-mobile/usr "$root/"
 mkdir -p "$root/test" "$root/usr/lib/systemd/user/kite-powerd.service.d"
 printf '[Service]\nEnvironment=KITE_LIFE_DEBUG=1\n' > "$root/usr/lib/systemd/user/kite-powerd.service.d/test.conf"
 cp "$HERE"/* "$root/test/"
+# Phone, Messages and Clock with a modem that is played (tests/calls/vm.py)
+cp -r "$SRC/tests/calls" "$root/test/"
+cp -r "$SRC"/packages/kite-shell/usr/lib/kite/{ui,apps} "$root/usr/lib/kite/"
 install -m 755 "$HERE/kite-lock" "$root/usr/bin/kite-lock"
 find "$root/usr/lib/kite" "$root/test" -name __pycache__ -prune -exec rm -r {} +
 

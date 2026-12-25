@@ -9,7 +9,8 @@ on:
     paths: ['kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitelife/**', 'kiteos/src/packages/kite-mobile/usr/lib/systemd/**',
             'kiteos/src/packages/kite-mobile/usr/bin/kite-life', 'kiteos/src/packages/kite-shell/usr/lib/kite/shell/kite-powerd',
             'kiteos/src/packages/kite-shell/usr/lib/kite/shell/kiteshell/p*.py', 'kiteos/src/packages/kite-shell/usr/lib/kite/shell/kiteshell/appscope.py',
-            'kiteos/src/compositor/kite-wayfire/**', 'kiteos/src/tests/life/**', '.github/workflows/life.yml']
+            'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitecalls/s*.py', 'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kiteclock/ring.py',
+            'kiteos/src/tests/calls/vm.py', 'kiteos/src/compositor/kite-wayfire/**', 'kiteos/src/tests/life/**', '.github/workflows/life.yml']
   workflow_dispatch:
     inputs:
       only: {description: 'Tests in the machine, by name with commas (all when empty)'}

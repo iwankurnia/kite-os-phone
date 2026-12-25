@@ -41,6 +41,9 @@ NARROW = 520                    # px: below this the pages keep smaller margins
 
 
 def main(argv):
+    if cd.on_phone():                   # its own screens, and a ring over the lock (kite-mobile)
+        from kiteclock import phone
+        return phone.main(argv)
     if argv[1:2] == ["--ring"]:
         from kiteapps import clockring
         return clockring.main(argv[2:])
@@ -57,6 +60,9 @@ def main(argv):
 def make_app():
     """The Gtk.Application, not registered or run yet: main() runs it on its
     own, kite-apphost registers it beside the other KiteOS apps."""
+    if cd.on_phone():
+        from kiteclock import phone
+        return phone.screens()
     import datetime
     import math
 

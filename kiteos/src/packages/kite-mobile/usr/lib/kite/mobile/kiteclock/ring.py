@@ -1,0 +1,352 @@
+"""An alarm or a timer rings on a phone: kite-clock --ring alarm|timer ID [--due S],
+started by systemd at its time, which has also woken the phone (WakeSystem, and
+kite-powerd, which reads the same timers).
+
+This process makes the sound and does what is answered; the screen over the lock is
+whoever shows calls (org.kiteos.Calls1.AlarmBegin). It rings whatever else is
+broken: without the phone's service it says so with a notification, without the sound
+server through ALSA, and it always vibrates.
+
+    a call goes on or comes      no sound, only vibration, until the call is over
+    nobody answers for 5 min     snoozed by itself, three times; then "Missed alarm"
+    silent mode                  it rings all the same, unless the alarm is told not to
+"""
+import datetime
+import os
+import sys
+import time
+
+from gi.repository import Gio, GLib
+
+from kitecalls import conf, sound, texts
+
+NAME, PATH = "org.kiteos.Calls1", "/org/kiteos/Calls1"
+AGAIN = 3                       # times it snoozes by itself
+SERVICE_WAIT = 2500             # ms for the phone's service, then a notification
+EVENTS = {"alarm": "alarm-clock-elapsed", "timer": "timeout-completed"}
+
+
+def log(text):
+    print("kite-clock: %s" % text, file=sys.stderr, flush=True)
+
+
+class Ring:
+    def __init__(self, bus, system, kind, plan, alarm, answered, seconds):
+        self.bus, self.kind, self.plan, self.alarm, self.answered, self.seconds = bus, kind, plan, alarm, answered, seconds
+        self.loop = GLib.MainLoop()
+        self.number = self.note = 0
+        self.over = False
+        self.inhibitor = None
+        self.player = self.buzz = None
+        self.busy = False                       # a call
+        self.worker = sound.Worker()
+        self.loud = sound.Loud(self.worker)
+        self.levels = conf.levels()
+        self.hold_awake(system)
+        bus.signal_subscribe(NAME, NAME, "AlarmAnswered", PATH, None, Gio.DBusSignalFlags.NONE, self.heard)
+        bus.signal_subscribe(NAME, "org.freedesktop.DBus.Properties", "PropertiesChanged", PATH, None, Gio.DBusSignalFlags.NONE,
+                             lambda *a: self.calls(a[5].unpack()[1].get("Calls")))
+        bus.signal_subscribe("org.freedesktop.Notifications", "org.freedesktop.Notifications", None, "/org/freedesktop/Notifications", None,
+                             Gio.DBusSignalFlags.NONE, self.pressed)
+        self.start_sound()
+        # each time it is there: it may start anew while this rings
+        Gio.bus_watch_name_on_connection(bus, NAME, Gio.BusNameWatcherFlags.AUTO_START, self.show, self.lost)
+        GLib.timeout_add(SERVICE_WAIT, self.no_service)
+        GLib.timeout_add(int(seconds * 1000), lambda: self.finish("unanswered") and False)
+        for number in (15, 2):
+            GLib.unix_signal_add(GLib.PRIORITY_HIGH, number, lambda: self.finish("closed") and False)
+
+    def run(self):
+        self.loop.run()
+
+    def hold_awake(self, system):
+        """KiteOS's own way and logind's: either may be missing."""
+        self.bus.call("org.kiteos.Power1", "/org/kiteos/Power1", "org.kiteos.Power1", "StayAwake", GLib.Variant(
+            "(ss)", ("kite-clock", "An alarm rings")), None, Gio.DBusCallFlags.NO_AUTO_START, 3000, None, None)     # ends with us
+        if system is None:
+            return
+        try:
+            _a, fds = system.call_with_unix_fd_list_sync(
+                "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "Inhibit",
+                GLib.Variant("(ssss)", ("sleep", "Clock", "An alarm rings", "block")), GLib.VariantType.new("(h)"),
+                Gio.DBusCallFlags.NONE, 1000, None, None)
+            self.inhibitor = fds.get(0)
+        except GLib.Error as e:
+            log("sleep: %s" % e.message)
+
+    # -- sound
+    def start_sound(self):
+        if self.over:
+            return
+        wanted = self.alarm.get("silent", True) or conf.ring_mode() != "silent"
+        if self.buzz is None and (self.alarm.get("vibrate", True) or not wanted):
+            self.buzz = sound.Buzz(self.bus, EVENTS[self.kind], "org.kiteos.Clock")
+        if self.player is None and wanted and not self.busy:
+            self.loud.hold(max(20, self.levels["alarm"]))       # never so low that nobody could hear it
+            self.player = sound.Player(self.plan["sound"], "alarm", rise=self.kind == "alarm")
+
+    def stop_sound(self):
+        if self.player is not None:
+            self.player.stop()
+            self.loud.release()
+            self.player = None
+
+    def calls(self, calls):
+        if calls is None:
+            return
+        busy = any(c.get("state") != "ended" for c in calls)
+        if busy != self.busy:
+            self.busy = busy
+            self.stop_sound() if busy else self.start_sound()
+
+    # -- the screen
+    def show(self, *_):
+        about = {"kind": self.kind, "title": self.plan["title"], "time": self.plan["time"], "text": self.plan["text"],
+                 "snooze": self.plan["snooze"], "sounding": True}
+        self.bus.call(NAME, PATH, NAME, "AlarmBegin", GLib.Variant("(a{sv})", ({k: GLib.Variant(
+            "b" if isinstance(v, bool) else "i" if isinstance(v, int) else "s", v) for k, v in about.items()},)),
+            GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, 5000, None, self.shown)
+        self.bus.call(NAME, PATH, "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", (NAME, "Calls")),
+                      GLib.VariantType.new("(v)"), Gio.DBusCallFlags.NONE, 5000, None, self.told)
+
+    def told(self, bus, result):
+        try:
+            self.calls(bus.call_finish(result).unpack()[0])
+        except GLib.Error:
+            pass
+
+    def shown(self, bus, result):
+        try:
+            self.number = bus.call_finish(result).unpack()[0]
+        except GLib.Error as e:
+            log("the screen: %s" % e.message)
+            self.notify()
+            return
+        if self.over:
+            self.end_screen()
+        self.drop_note()
+
+    def lost(self, *_):
+        self.number = 0
+
+    def end_screen(self):
+        if self.number:
+            self.bus.call(NAME, PATH, NAME, "AlarmEnd", GLib.Variant("(u)", (self.number,)), None, Gio.DBusCallFlags.NONE, 2000, None, None)
+
+    def no_service(self):
+        if not self.number and not self.over:
+            self.notify()
+        return False
+
+    def notify(self, title=None, text=None, actions=None, urgency=2):
+        """The way to answer without the phone's service; and what is left to say afterwards."""
+        actions = self.plan["actions"] if actions is None else actions
+
+        def sent(bus, result):
+            try:
+                self.note = bus.call_finish(result).unpack()[0]
+            except GLib.Error:
+                pass
+            if self.over:
+                self.loop.quit()
+        self.bus.call("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
+                      GLib.Variant("(susssasa{sv}i)", ("Clock", self.note, "kite-clock", title or self.plan["title"],
+                                                      text or self.plan["time"], actions, {
+                                                          "urgency": GLib.Variant("y", urgency), "desktop-entry": GLib.Variant("s", "kite-clock"),
+                                                          "category": GLib.Variant("s", "x-kite.clock")}, 0 if actions else -1)),
+                      GLib.VariantType.new("(u)"), Gio.DBusCallFlags.NONE, 5000, None, sent)
+
+    def drop_note(self):
+        if self.note:
+            self.bus.call("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
+                          "CloseNotification", GLib.Variant("(u)", (self.note,)), None, Gio.DBusCallFlags.NONE, 2000, None, None)
+            self.note = 0
+
+    def pressed(self, _bus, _sender, _path, _interface, signal, parameters):
+        values = parameters.unpack()
+        if self.note and values and values[0] == self.note:
+            if signal == "ActionInvoked":
+                self.finish(values[1] if values[1] in ("snooze", "restart") else "dismiss")
+
+    def heard(self, _bus, _sender, _path, _interface, _signal, parameters):
+        number, answer = parameters.unpack()
+        if number == self.number and answer in ("snooze", "dismiss", "restart"):
+            self.finish(answer)
+
+    # -- the end
+    def finish(self, answer):
+        if self.over:
+            return
+        self.over = True
+        self.stop_sound()
+        if self.buzz is not None:
+            self.buzz.stop()
+        said = None
+        try:
+            said = self.answered(answer)            # words that are left to say: (title, text)
+        except Exception as e:                      # noqa: BLE001 - the ring still ends
+            log("%s" % type(e).__name__)
+        self.end_screen()
+        if said:
+            self.notify(*said, actions=[], urgency=1)
+            GLib.timeout_add(3000, lambda: self.loop.quit() and False)
+        else:
+            self.drop_note()
+            GLib.timeout_add(150, lambda: self.loop.quit() and False)
+        self.worker.wait()                          # the volume is as it was before
+
+
+def rings(kind, item, plan, alarm, answered, seconds):
+    """Ring, once for each alarm: a second process for the same one goes at once."""
+    session = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    try:
+        system = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+    except GLib.Error:
+        system = None
+    name = "org.kiteos.Clock.Ring.%s_%s" % (kind, "".join(c for c in item if c.isalnum()))
+    got = session.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName",
+                            GLib.Variant("(su)", (name, 4)), None, Gio.DBusCallFlags.NONE, 5000, None).unpack()[0]
+    if got != 1:
+        return
+    Ring(session, system, kind, plan, alarm, answered, seconds).run()
+
+
+def main(args):
+    from kiteapps import clockdata as cd, clockring
+    try:
+        kind, item, due = clockring.parse_args(args)
+    except ValueError as e:
+        log(str(e))
+        return 2
+    if item == "morning":
+        quiet_until_now(None)
+        return 0
+    tz, twelve, now = cd.local_zone(), clockring.twelve_hours(), time.time()
+    data = cd.load()
+    alarm = dict(cd.find(data["alarms"], item) or {}) if kind == "alarm" else {}
+    round_ = (data["snoozed"].get(item) or {}).get("round", 0) if kind == "alarm" else 0
+    timer = dict(cd.find(data["timers"], item) or {}) if kind == "timer" else {}
+    plan = clockring.prepare(kind, item, due, now, tz, data, twelve)
+    cd.save(data)
+    if plan is None:
+        return 0
+    if plan["sync"]:
+        cd.sync_units(data["alarms"])
+    if alarm.get("kind") == "bedtime":
+        if plan["verdict"] == "ring":
+            bedtime(alarm, data, now, tz)
+        return 0
+    if plan["verdict"] == "missed":
+        return clockring.notify_once(plan["summary"], plan["body"])
+    if kind == "alarm":
+        clock = cd.clock_text(alarm["hour"], alarm["minute"], twelve)
+        plan.update(title=alarm["name"], time=datetime.datetime.fromtimestamp(now, tz).strftime("%H:%M") if not twelve else
+                    cd.clock_text(datetime.datetime.fromtimestamp(now, tz).hour, datetime.datetime.fromtimestamp(now, tz).minute, True),
+                    text="Snoozed from %s" % clock if round_ or due is not None else "")
+        quiet_until_now(data)
+    else:
+        plan.update(title=timer.get("name") or "Timer", time=cd.hms(timer.get("total", 0), always_hours=False), text="Time is up", snooze=0)
+
+    def answered(key):
+        fresh = cd.load()
+        if key == "snooze" and plan["snooze"] or key == "unanswered" and plan["snooze"] and round_ < AGAIN:
+            clockring.snooze(fresh, item, plan["snooze"], time.time())
+            if item in fresh["snoozed"]:
+                fresh["snoozed"][item]["round"] = round_ + 1 if key == "unanswered" else 0
+                cd.save(fresh)
+                return None
+            return "Snooze did not work", "Set another alarm if you want to sleep on."
+        if key == "restart":
+            clockring.restart_timer(fresh, item, time.time())
+            cd.save(fresh)
+        elif key == "unanswered":
+            missed = plan["missed"]
+            return missed["summary"], texts.one_line(missed["body"])
+        return None
+    rings(kind, item, plan, alarm, answered, float(os.environ.get("KITE_CLOCK_RING_S", cd.RING_S)))
+    return 0
+
+
+# ---------------------------------------------------------------- bedtime --
+def set_quiet(on):
+    """Do not disturb, through the shell; without it in its file, for its next start."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        bus.call_sync("org.kiteos.Shell", "/org/kiteos/Shell", "org.gtk.Actions", "SetState",
+                      GLib.Variant("(sva{sv})", ("do-not-disturb", GLib.Variant("b", on), {})), None,
+                      Gio.DBusCallFlags.NO_AUTO_START, 2000, None)
+    except GLib.Error:
+        conf.write_json(os.path.join(conf.folder(), "notifications.json"), {"do-not-disturb": on})
+
+
+def _flag():
+    return os.path.join(conf.run_dir(), "bedtime-quiet")
+
+
+def bedtime(alarm, data, now, tz):
+    """Time to sleep: a quiet word with how long the night is, and, if wanted, nothing
+    disturbs until the next alarm."""
+    from kiteapps import clockdata as cd, clockring
+    moment = datetime.datetime.fromtimestamp(now, tz)
+    nexts = [cd.next_ring(a, moment, tz) for a in data["alarms"] if a["on"] and a.get("kind") != "bedtime"]
+    nexts = [n for n in nexts if n is not None and (n - moment).total_seconds() < 16 * 3600]
+    text = "Nothing wakes you tomorrow."
+    if nexts:
+        text = "The alarm rings at %s, %s." % (min(nexts).strftime("%H:%M"), cd.until_text((min(nexts) - moment).total_seconds()))
+    if alarm.get("quiet") and nexts:
+        set_quiet(True)
+        with open(_flag(), "w", encoding="ascii"):
+            pass
+        text += " Nothing disturbs until then."
+        # also when that alarm is taken away meanwhile
+        cd.schedule("kite-clock-morning", min(nexts).timestamp() + 60, "alarm", "morning", "KiteOS Clock: the night is over")
+    clockring.notify_once("Time to sleep", text, quiet=False)
+
+
+def quiet_until_now(_data):
+    """The night is over: what bedtime switched on goes off."""
+    if os.path.exists(_flag()):
+        os.unlink(_flag())
+        set_quiet(False)
+
+
+# --------------------------------------------------- after a start of the phone --
+def restore():
+    """Snoozes and running timers are not kept by systemd over a restart: they are set
+    again, or ring now when they came due meanwhile. Alarms are looked at as well."""
+    from kiteapps import clockdata as cd, clockring
+    data, now = cd.load(), time.time()
+    cd.sync_units(data["alarms"])
+    changed, starts, missed = False, [], []
+    for item, snoozed in list(data["snoozed"].items()):
+        alarm = cd.find(data["alarms"], item)
+        if alarm is None:
+            del data["snoozed"][item]
+            changed = True
+            continue
+        if cd.systemctl(["is-active", "--quiet", str(snoozed.get("unit")) + ".timer"]):
+            continue
+        changed = True
+        if now - snoozed["until"] >= cd.PHONE_LATE_S:
+            del data["snoozed"][item]
+            missed.append(alarm["name"])
+            continue
+        when = max(snoozed["until"], now + 2)
+        unit = "%s%s-%d" % (cd.SNOOZE_PREFIX, item, int(when))
+        snoozed.update(until=when, unit=unit)
+        starts.append((unit, when, "alarm", item, "KiteOS Clock: snoozed alarm"))
+    for timer in data["timers"]:
+        if timer.get("deadline") and not cd.systemctl(["is-active", "--quiet", str(timer.get("unit")) + ".timer"]):
+            when = max(timer["deadline"], now + 2)
+            timer["unit"] = "%s%s-%s" % (cd.TIMER_PREFIX, timer["id"], cd.new_id())
+            if now - timer["deadline"] < cd.PHONE_LATE_S:
+                timer["deadline"] = when
+            starts.append((timer["unit"], timer["deadline"], "timer", timer["id"], "KiteOS Clock: timer"))
+            changed = True
+    if changed:
+        cd.save(data)                           # before the first can ring: it reads this file
+    for start in starts:
+        cd.schedule(*start)
+    for name in missed:
+        clockring.notify_once("Missed alarm", name)
+    return 0

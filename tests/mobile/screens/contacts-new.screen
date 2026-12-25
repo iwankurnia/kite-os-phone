@@ -1,0 +1,7 @@
+run = kite-contacts
+setup = python3 /repo/kiteos/src/tests/calls/scene.py
+variants = light dark text160 keyboard
+step = tap Add a contact
+step = wait 400
+# the kind of number stands beside it
+allow = .km-field leaves at the right 128

@@ -1,0 +1,4 @@
+run = kite-calls --emergency
+setup = python3 /repo/kiteos/src/tests/calls/scene.py
+step = tap 112
+step = wait 900
