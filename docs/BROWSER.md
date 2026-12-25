@@ -29,6 +29,7 @@ The engines alone, one run each except where a range stands ([51648793922](https
 (they give up site isolation and are no way to run a browser), WebKitGTK 2.54 1286 (1285-1288), with at most three tabs loaded 525 (522-526).
 
 Beside the numbers:
+- **Both are in the image for now:** `kite-browser` opens links, Brave is beside it. The owner has not decided whether Brave stays: one line in `image/packages.list`. App Centre can install it either way (the build tries it).
 - **Interface.** Debian's Chromium lays pages out 520 wide and cuts them off on our 360. Brave fits. Neither can have its bars at the
   bottom, sheets or large targets without being built by us, for every security update.
 - **Security updates** of WebKitGTK come from Debian's security archive, as Chromium's do.
@@ -59,7 +60,7 @@ On for every site, off for one by the switch in the Shields sheet.
 | Advertisements and trackers | EasyList, EasyPrivacy, ABPindo (Indonesian and Malay sites): 121,000 network rules and 29,500 things to hide. WebKit compiles them; the 50 MB file is mapped once and shared by all tabs |
 | Cookie banners | EasyList Cookie List, a switch in Settings, off as in Brave |
 | Counts | for the page, and 30 days on the new tab page |
-| https first | WebKit's own rule rewrites the address before anything is sent. No answer: a warning, and "open it all the same" for that host until the browser ends. A wrong certificate is never offered as http |
+| https first | WebKit's own rule rewrites the address before anything is sent. No answer: a warning, and "open it all the same" for that host until the browser ends. A wrong certificate is offered as http only when the link itself was http |
 | Other sites' cookies and storage | refused, and WebKit's tracking prevention is on |
 | Tracking parameters, pages that only pass one on | taken out (`utm_...`, `fbclid`, about 60) before the request leaves; after a tap on a link through Google, Facebook, YouTube, Reddit and others, that stop is skipped |
 | Global Privacy Control | header and property |
@@ -86,8 +87,11 @@ place on the page and form text, never passwords. Coming back, the picture stand
 - **How many stay loaded** follows what is free: all pages may use what they have plus half of what is free beyond 600 MB, at most an eighth of the phone's memory (450 MB, about four pages). In quiet times three
   stay whatever they need; when the kernel reports programs waiting for memory (PSI, no polling) the limit halves; when they stand still only the front tab and the one before it stay.
 - **Never let go:** a tab that plays sound, uses camera or microphone, or has text typed and not sent.
-- **Leaving the browser** saves the tabs and lets go of all but a few, because a program KiteOS has paused cannot give anything back. KiteOS ends paused apps when memory runs out;
-  the browser then comes back with all tabs. It says so when there is unsent text (`org.kiteos.Life1`), and is then ended last.
+- **Leaving the browser** saves the tabs, lets go of all but a few after 4 s, because a program KiteOS has paused cannot give anything back, and stops the others, **the page in front too**. KiteOS
+  ends paused apps when memory runs out; the browser then comes back with all tabs. It says so when there is unsent text (`org.kiteos.Life1`), and is then ended last.
+- **What goes on out of sight:** what one can hear, a camera or microphone in use, a download (it has no page), and the page a window shows when its site may send notifications (a chat as a web app).
+  KiteOS still pauses the whole browser after 10 s unless Settings > Apps says "Wakes now and then" or "Always runs"; those settings are what makes such a chat work. Two windows, a web app and the browser behind
+  it: only the one in front runs. A film that filled the screen no longer keeps it lit after one has left.
 - **One process for each site and tab**; up to five tabs of one site share one (465 MB in place of 616 for five) and leave it when they go elsewhere.
 - **WebKit kept what we had left.** In this API it holds on to the processes of up to 30 earlier pages, and the cache model that switches this off only counts when it was set before the
   context was made. Ten sites opened, two kept: 10 processes and 667 MB; set in time: 2 and 209 (`tests/browser/probe`).
@@ -104,8 +108,17 @@ place on the page and form text, never passwords. Coming back, the picture stand
   they load, other sites' cookies refused inside frames, and Debian's updates. For a bank it is a real difference; Brave can be installed beside this browser.
 - Nothing of ours can be reached from a page: no address of our own (new tab, errors and settings are not web pages), no object in its scripts. `page.js` lives in a separate world.
 - The bar shows the address of the page that is there; another one only while a person has asked for it. International names that could be mistaken stay `xn--`. When the bar gives way a line with the site's name stays.
-- A question names the site that asks; a "yes" counts only after 0.6 s; three questions, three downloads, one new tab a tap, then no more.
-- Downloads get a harmless name, are never opened by themselves; programs (`.desktop`, `.sh`, `.deb` and the like) are not opened from the browser at all.
+- A question names the site that asks (a frame of another site by its own name); a "yes" counts only after 0.6 s; three questions, three downloads, one new tab a tap, then no more. Answers are kept for host and
+  port. A frame that asks what the page around it may do is told "not decided".
+- Certificates: a wrong one can be passed "all the same" after a second question, for that host until the browser ends; **not** when the site has said on an earlier visit that it always has a good one (HSTS).
+  Known gap: a name under such a site (`x.example.com` for `example.com`) that was never visited can still be passed.
+- Something without encryption on an https page takes the sign of the secure connection away.
+- Downloads get a harmless name, are never opened by themselves; programs, by name or by what is in the file, are not opened from the browser at all. The file remembers the site it is from, not the
+  address (WebKit would write the whole of it there), and nothing when it is from a private tab.
+- Private tabs: no history, cookies, answers, icons or allowed hosts on the disk, no notifications, "Private tab" as the window's title. What remains: the files somebody saves, and Task view's picture
+  of the page while the window is open.
+- A web app has no bars on its own site only; anywhere else, or without encryption, its window says where one is, like the browser.
+- Not in a sandbox: the browser itself and WebKit's network process (that is how WebKitGTK is made). A page reaches them only through its own process.
 - Fixes for the engine come from Debian's security archive with the system's updates. The browser notices that its library was replaced and starts anew by itself when it is left or the next tab is opened, unless something would be lost.
 
 ## Keyboard
@@ -145,4 +158,5 @@ GStreamer decodes; when the phone's decoder is switched on (`VIDEO.md`) `v4l2h26
 |---|---|---|
 | 1, by the track | what can a page do? | a tab kept its process across sites (the engine must be asked); a page could stand for a moment under the address of a site that did not load; questions named the address asked for, not the asker; a link to another site opened inside the page's process; private tabs left Shields and zoom of a site on the disk; one frame's empty field could hide another's unsent text |
 | 2, by the track | does it hold in daily use? | WebKit kept up to 30 left processes; tabs were not paused at all in the finished program; a tab could be stopped with its neighbour while on screen; 2 MB of pictures written after every page; an answer to a certificate warning could count for another site; an update of the engine under a running browser; a full disk; hiding rules (above) |
-| | independent | **not yet**: `AUDITS.md` asks for rounds by somebody who did not write it |
+| 3, by its second keeper, who had not written it | what can a hostile page reach; what do private tabs leave behind? | hosts opened without encryption stood in a rules file on the disk, private ones too, for good; WebKit wrote every file's whole address onto it, from private tabs too; a wrong certificate could be passed where the site forbids it; a frame learnt what the page around it may do and asked under that page's name; answers counted for every port; a web app that had led elsewhere hid its address after scrolling; private notifications; the icons' database kept the history that was deleted; a sheet's switch could count for the page that had taken the place of the one it named; "Leave this page?" could be used to hold somebody. No way found from a page to the browser, its files or another site's process |
+| | independent, on the whole | **not yet**: `AUDITS.md` asks for rounds by somebody who did not write it |
