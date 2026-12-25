@@ -41,7 +41,7 @@ def look(tree, picture, scale, size, variant, allow, lines=None, front=None):
     from PIL import Image, ImageStat
     findings, notes = [], []
     image = Image.open(picture).convert("RGB")
-    normal = variant != "text160"
+    normal = variant not in ("text160", "end160")
     small = ImageStat.Stat(image.crop((0, 40 * scale, image.width, image.height)).resize((90, 185)).convert("L"))
     if small.stddev[0] < 1.5:
         findings.append("the picture is empty")
@@ -89,7 +89,7 @@ def look(tree, picture, scale, size, variant, allow, lines=None, front=None):
             overlay(picture, lines, marks, window["at"], scale, size)
         overlaps(widgets, findings)
         neighbours(widgets, findings)
-        if variant == "end" and window is top:              # nobody can scroll any further
+        if variant in ("end", "end160") and window is top:              # nobody can scroll any further
             far = [w["scroll"] for w in widgets if w.get("scroll") and w["scroll"][0] < w["scroll"][1] - w["scroll"][2] - 1]
             if far:
                 notes.append("not at the page's end: %s of %s, %s in sight" % tuple(far[0]))
@@ -348,7 +348,7 @@ def families(window, variant, findings, notes):
             heights.setdefault(high - (1 if any(has(v, "km-line") for v in widgets if v["parent"] == w["parent"]) else 0), w)
     notes.append("words %s, weights %s, round %s, heights %s, symbols %s" % tuple(
         " ".join(str(v) for v in sorted(d)) or "none" for d in (sizes, weights, rounds, heights, symbols)))
-    if variant != "text160":
+    if variant not in ("text160", "end160"):
         for found, family, what in ((sizes, TYPE, "words of %d px"), (weights, WEIGHTS, "words of weight %d"),
                                     (rounds, ROUND + (7, 11), "a radius of %d"), (symbols, SYMBOLS, "a symbol of %d")):
             for value, w in found.items():
