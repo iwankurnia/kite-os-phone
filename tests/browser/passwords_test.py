@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Saved passwords in the whole browser, against honest and hostile pages: passwords_test.py OUT (root, test container,
+"""Saved passwords in the whole browser (and what else needs the whole of it), against honest and hostile pages: passwords_test.py OUT (root, test container,
 KiteOS's packages laid over /usr, a profile from prepare.py in /home/kite).
 
 The program itself runs here, in a phone's window under Wayfire, with a finger that touches the glass, a real keyring,
@@ -569,6 +569,16 @@ def inside():
         at("user")
         spend(1)
         check("nor with a certificate that was passed all the same", browse.filling is None and browse.tab.there.startswith("https://wrong.test"), browse.tab.there, browse.tab.trouble)
+
+    if section("the handles of chosen words"):
+        from kitebrowser import choose
+        go(B + "/login")
+        handles = choose.Handles(browse.tab, lambda: None)
+        handles.place([.1, .2, .25, .5, .2, .25])           # (the page's answer, before there is a size)
+        browse.over.add_overlay(handles)
+        spend(0.3)
+        check("stand at the words also when the page was faster", handles.places[1][0] == handles.get_allocated_width() / 2 > 100, handles.places)
+        handles.destroy()
 
     if section("a web app"):
         from kitebrowser import webapps

@@ -22,6 +22,7 @@ What it is, the decision, whom it does not protect from and what it does not han
 | medium | "Show the password" also made it part of our own record of a tab's form text | `page.js` remembers which fields were ever one for a password |
 | medium | A sign-in form that sends its content in the address put the password into the history and the open tabs | kept without what follows the "?" |
 | medium | In a window a page had opened ("sign in with ...") a long press, the bars and "text not sent" did nothing, or counted for the page behind it: WebKit goes on with that page's content manager | `Tab.family` |
+| medium | Both handles for choosing words stood in the page's corner when the page answered before they had a size: seen on a slow test machine, likely on the phone | `choose.py`, `places` |
 | low | A load that another one had ended could stand there as "cannot be reached" | `_load_failed` |
 | medium, laptops | KiteOS's clipboard history kept what password managers copy: Debian's `wl-paste` never says "sensitive" | `kite-clipboard-hook` in our copy; `desktop-lessons/passwords.md` for kite-os |
 
