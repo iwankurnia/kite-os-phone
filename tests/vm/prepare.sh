@@ -71,7 +71,7 @@ mount -o loop "$W/root.img" "$MNT"
 mkdir -p "$MNT/usr/lib/modules"
 cp -r "$LIB/$release" "$MNT/usr/lib/modules/"
 # Nothing is touched for minutes at a time here
-echo LOCK_AFTER=0 > "$MNT/etc/skel/.config/kite/idle.conf"
+printf "LOCK_AFTER=0\nDIM_ON_BATTERY=0\nSCREEN_OFF_ON_BATTERY=0\nSCREEN_OFF_PLUGGED_IN=0\n" > "$MNT/etc/skel/.config/kite/idle.conf"
 # A root shell on the VM's second console, for the test only
 cat > "$MNT/etc/systemd/system/kite-test-shell.service" <<'EOF'
 [Unit]

@@ -84,9 +84,11 @@ def forgotten(vm, r, account, pin):
     vm.wait("pgrep -f shell/kite-greeter$", "the login page", 240)
     time.sleep(12 * SLOW)
     vm.pin("111111", *PAD)
+    vm.wait("grep -q '^1 ' /var/lib/kite/tries/%s.root" % account, "the wrong PIN counted", 60)
     time.sleep(8 * SLOW)
     vm.shot("13-forgot", 2, 12)
-    vm.touch(180, 228, 3 * SLOW)
+    vm.touch(180, 228, 5 * SLOW)
+    vm.shot("13-key", 2, 8)
 
     def words(text):
         for c in text:

@@ -92,7 +92,7 @@ jobs:
     needs: [packages, modem]
     runs-on: ubuntu-24.04-arm
     container: {image: 'debian:trixie', options: --privileged}
-    timeout-minutes: 90
+    timeout-minutes: 110
     steps:
       - name: Tools
         run: |
@@ -154,7 +154,7 @@ jobs:
           fi
       - name: Test in QEMU
         id: vm
-        timeout-minutes: 45   # 10 to 25 are usual
+        timeout-minutes: 65   # 30 to 45 are usual
         run: |
           df -h /var/tmp .
           tests/vm/prepare.sh out/image/"$DEVICE"*/rootfs.img work/vm

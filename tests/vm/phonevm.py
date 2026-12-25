@@ -529,8 +529,9 @@ def before_the_sign_in(vm, r):
     door = "/run/kite-alarm/" + uid
     _code, text = vm.run("stat -c '%%U %%G %%a' %s; ls -A %s" % (door, door))
     r.check("only the person and the sign-in may enter the alarm's door", text == "%s _greetd 2750" % ACCOUNT, text)
-    code, text = vm.run("cat > /run/ring.py <<'END'\n%s\nEND\nrunuser -u %s -- env HOME=/home/%s python3 /run/ring.py && systemd-run -q --machine=%s@ --user"
-                        " --unit=kite-test-ring /usr/bin/kite-clock --ring alarm test" % (RING, ACCOUNT, ACCOUNT, ACCOUNT))
+    code, text = vm.run("cat > /run/ring.py <<'END'\n%s\nEND\nrunuser -u %s -- env HOME=/home/%s python3 /run/ring.py && %s"
+                        % (RING, ACCOUNT, ACCOUNT, encryption.as_owner(     # not --machine=: that signs in, and the home is shut
+                            ACCOUNT, "systemd-run -q --user --unit=kite-test-ring /usr/bin/kite-clock --ring alarm test")))
     r.check("an alarm rings before the first sign-in", code == 0, text)
     there = vm.wait("ls %s | grep -q ." % door, "the alarm's door", 60)
     time.sleep(3 * SLOW)
