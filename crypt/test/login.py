@@ -99,6 +99,10 @@ def shadow():
         return next(line.split(":")[1] for line in f if line.startswith("sam:"))
 
 
+# (not "other": libpam reads that file twice, and so everything in it runs twice)
+with open("/etc/pam.d/kite-test-root", "w") as f_:
+    f_.write("@include common-auth\n@include common-account\n")
+
 # --------------------------------------------- the first start makes the account --
 subprocess.run(["useradd", "--create-home", "--uid", "1000", "sam"], check=True)
 subprocess.run(["useradd", "--create-home", "--uid", "1001", "ann"], check=True)
@@ -115,22 +119,16 @@ print("      one try takes %.2f s on this machine" % (time.monotonic() - began))
 note("the recovery key", len(key) == 39)
 
 # --------------------------------------------------------------- signed in --
-said = pam("other", PIN)
-note("root's programs: the right PIN", said[0], said)
-if not said[0]:
-    for service in ("kite-test-auth", "kite-lock"):
-        with open("/etc/pam.d/kite-test-auth", "w") as f:
-            f.write("@include common-auth\naccount required pam_permit.so\n")
-        print("      ", service, pam(service, PIN), flush=True)
-note("and a wrong one", not pam("other", "000000")[0])
+note("root's programs: the right PIN", pam("kite-test-root", PIN)[0])
+note("and a wrong one", not pam("kite-test-root", "000000")[0])
 no_waiting()
 ok, code, said, took = as_sam(lambda: pam("kite-lock", PIN))
 note("the lock screen, as sam: the right PIN", ok, "%s %s" % (code, said))
 note("in less than a second", took < 1, "%.2f s" % took)
 note("a wrong one", not as_sam(lambda: pam("kite-lock", "000000"))[0])
 no_waiting()
-note("somebody whose home is not encrypted signs in as before", pamconv.authenticate("other", "ann", None, lambda *_a: "602215")[0] and
-     not pamconv.authenticate("other", "ann", None, lambda *_a: "602216")[0])
+note("somebody whose home is not encrypted signs in as before", pamconv.authenticate("kite-test-root", "ann", None, lambda *_a: "602215")[0] and
+     not pamconv.authenticate("kite-test-root", "ann", None, lambda *_a: "602216")[0])
 no_waiting()
 subprocess.run(["sh", "-c", "echo 'sam ALL=(ALL) ALL' > /etc/sudoers.d/sam; chmod 440 /etc/sudoers.d/sam"], check=True)
 counted = open("/var/lib/kite/tries/ann.root").read()
@@ -194,12 +192,12 @@ no_waiting()
 note("still no hash anywhere", shadow() == "*")
 note("the keyring's password is the same with another PIN", token(SECOND) == ring)
 no_waiting()
-note("the new one is the one", pam("other", SECOND)[0] and not pam("other", PIN)[0])
+note("the new one is the one", pam("kite-test-root", SECOND)[0] and not pam("kite-test-root", PIN)[0])
 no_waiting()
 r = subprocess.run(["chpasswd"], input="sam:777123\n", capture_output=True, text=True)
 note("root cannot set one without the old one", r.returncode != 0 and shadow() == "*", r.stderr.strip()[-100:])
 note("ann's goes the usual way", subprocess.run(["chpasswd"], input="ann:314159\n", text=True).returncode == 0 and
-     pamconv.authenticate("other", "ann", None, lambda *_a: "314159")[0])
+     pamconv.authenticate("kite-test-root", "ann", None, lambda *_a: "314159")[0])
 
 # ------------------------------------------------------------- a restart --
 with open("/home/sam/diary", "w") as f:
@@ -213,28 +211,28 @@ subprocess.run(["sh", "-c", "printf 'auth required pam_permit.so\\n@include comm
 ok, code, said, _ = pam("kite-test-face", None)
 note("a face alone does not sign in", not ok and "PIN is needed once" in said, said)
 note("the owner's services start all the same", pam("systemd-user", None)[0])
-note("a wrong PIN does not open it", not pam("other", PIN)[0] and os.listdir("/home/sam") == [])
+note("a wrong PIN does not open it", not pam("kite-test-root", PIN)[0] and os.listdir("/home/sam") == [])
 no_waiting()
-note("the PIN does", pam("other", SECOND)[0] and open("/home/sam/diary").read() == "dear diary")
+note("the PIN does", pam("kite-test-root", SECOND)[0] and open("/home/sam/diary").read() == "dear diary")
 note("then a face will do", pam("kite-test-face", None)[0])
 restart()
 note("a recovery key with a slip is refused", (os.setresuid(1001, 1001, 0), ask("recover", "sam", "A" + key[1:] if key[0] != "A" else "B" + key[1:], PIN),
                                                os.setresuid(0, 0, 0))[1] == ["wrong"])
 note("the sign-in screen brings the right one and a new PIN",
      (os.setresuid(1001, 1001, 0), ask("recover", "sam", key.lower(), PIN), os.setresuid(0, 0, 0))[1] == ["ok"])
-note("which opens it from now on", pam("other", PIN)[0] and open("/home/sam/diary").read() == "dear diary")
+note("which opens it from now on", pam("kite-test-root", PIN)[0] and open("/home/sam/diary").read() == "dear diary")
 restart()
-note("after a restart, too", pam("other", PIN)[0])
+note("after a restart, too", pam("kite-test-root", PIN)[0])
 note("the keyring opens as before the PIN was forgotten", token(PIN) == ring)
 for folder in ("crypt", "crypt.second"):
     with open("/var/lib/kite/%s/sam.key" % folder, "r+b") as f:
         f.write(b"xx")
 restart()
-ok, code, said, _ = pam("other", PIN)
+ok, code, said, _ = pam("kite-test-root", PIN)
 note("both key files damaged: PAM says so in words", not ok and "damaged" in said, said)
 no_waiting()
-note("and the recovery key opens", tool("recover", "sam", secret=key + "\n" + SECOND).returncode == 0 and pam("other", SECOND)[0])
+note("and the recovery key opens", tool("recover", "sam", secret=key + "\n" + SECOND).returncode == 0 and pam("kite-test-root", SECOND)[0])
 r = subprocess.run(["dpkg", "--remove", "kite-crypt"], capture_output=True, text=True)
-note("the package cannot be removed while somebody needs it", r.returncode != 0 and os.path.exists("/usr/sbin/kite-crypt") and pam("other", SECOND)[0])
+note("the package cannot be removed while somebody needs it", r.returncode != 0 and os.path.exists("/usr/sbin/kite-crypt") and pam("kite-test-root", SECOND)[0])
 print("%d failed: %s" % (len(bad), bad))
 sys.exit(1 if bad else 0)
