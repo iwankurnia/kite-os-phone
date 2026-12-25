@@ -255,6 +255,8 @@
   };
   for (const kind of ["click", "input"]) addEventListener(kind, (event) => { if (event.isTrusted) setTimeout(readable, 60); }, { capture: true, passive: true });
 
+  addEventListener("pageshow", (event) => { if (event.persisted) { bare = false; readable(); } });     // (back to a page that was kept as it was)
+
   // --- the browser asks the page in front whether a field for a password is there ---
   const there = () => all().some((e) => secret(e) && visible(e));
   globalThis.kiteSignin = Object.freeze({ there });

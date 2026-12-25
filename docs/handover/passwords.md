@@ -40,6 +40,28 @@ What it is, the decision, whom it does not protect from and what it does not han
 
 Several of my first tests were good for the wrong reason (a sheet that was still open kept the next ones from filling in anything): each "nothing happens" now has a neighbour where the same gesture does something.
 
+## Independent audit, by somebody who had not written it (26 December 2026)
+Each was seen to fail in a test before it was mended, unless it says otherwise; the tests stayed (`passwords_test.py`: "shapes of real sites", "tricks", "a code after the password", "left behind", "the keyring").
+| | What | Now |
+|---|---|---|
+| **high** | **A strong password took the place of the right one for good.** It is kept the moment it is sent; a site that did not take it (name taken, old password wrong), or a page with a name of its choice in the form, left the owner without the password that works | the one before stays with each password and can be put back |
+| **high** | **A sign-in that sends its content in the address** left the password in WebKit's stored pages and its list of icons, and when the server sent one on, in our open tabs as well; from http sites in the history, too (read, not seen) | noticed from the first step of the load; stored pages and icons go five seconds later |
+| medium, older than this feature | "Clear browsing data" for the last hour, and forgetting one site, left all stored pages with their addresses: WebKit does nothing there and does not say so | all stored pages go |
+| medium | A form that turned to another site between the question and the tap was filled in; one with a picture as a button, or a thirteenth button, that sends it away was not noticed; `mailto:` and the like counted as harmless (read) | looked at once more after the tap; every button; https alone |
+| medium | A page could have words of its own offered for saving ("Update the password ...?") without anybody typing: a wrong one over the right one after one tap, and any text in our card; and it could exchange the password after typing | what nobody has typed on a page and we have not filled in is not offered; the password has to be the one that was typed |
+| medium | A page that sends a strong password again and again under other names filled the list, one entry and one write each time | one password, one entry, five times at most |
+| medium | A CSV file with one quotation mark missing brought in the rest of the file as a password, and one line with too long a password kept all others out; other character sets were guessed without a word (read) | left out, counted and said |
+| medium | A forgotten PIN on a phone without encryption: "Open them" for ever, and nothing could be saved again (read) | "Start with none", nothing thrown away |
+| medium | The question "Save?" lay over the field for the code that many sites ask for next (read) | it waits for the keyboard to go |
+| low | A field made invisible by a filter, a mask or a shape, or under a lid in the same form, was filled in | not |
+| low | A field of the page called `parentElement` hung the page | asked past what the page has named |
+| low | Banks' text fields with dots by their style were no password: not offered, and their text went into the tab's record | one |
+| low | A field for a one-time code took a name; "Not now" was asked again at once by some pages; the end of a very long host was cut off in the card, which is the part that says whose it is; with 5,000 passwords each tap asked the public suffix list 10,000 times; an error after the new file had taken its place was called "nothing was changed" | mended |
+| truth | BROWSER.md said that a taken-over page never gets another site's password (it does when it has opened that site's window), and that the list in Settings needs the PIN (names and sites do not) | said |
+
+Tried, and it failed as it should: see "hostile pages" and "tricks" in the test: other sites, look-alikes, `xn--`, a dot at the end, frames (foreign, shut off, `data:`), windows a script has written, made-up events, a focus set by a script, leaving for another site
+before the tap, lies about the origin, nonsense, http, wrong certificates; reading the page's own world for traces of ours; heights of the page with and without a saved password, also at 160 %.
+
 ## Only the phone can tell
 - That the keyring is open after the sign-in with the PIN (greetd, `pam_gnome_keyring`), and still after the PIN was changed in Settings; with the encrypted home (`ENCRYPTION.md`), that its password
   comes from the recovery key and outlives a forgotten PIN. In the tests the keyring is a real one, opened by hand.
