@@ -218,7 +218,7 @@ Measured in the test machine (x86-64, Debian 13; the phone's small cores are sev
 | | |
 |---|---|
 | Idle, one app open, one paused | **0 wake-ups in a minute** |
-| Memory | 34 MB resident, 21 MB its own share, for kite-powerd and kitelife together (kite-powerd alone on a laptop: 17 MB + 5 MB for its guard, which the phone does not need) |
+| Memory | 36 MB resident, 23 MB its own share, for kite-powerd and kitelife together (kite-powerd alone on a laptop: 17 MB + 5 MB for its guard, which the phone does not need) |
 | To pause, to let go | one write each: about 75 µs, 20 to 80 µs |
 | An app brought back | the compositor lets it go before it gives it the keyboard: never late in ten changes |
 | A D-Bus call to a paused app | answered after 2 ms |
@@ -244,21 +244,21 @@ shades and a lock screen. Everything in the table of "With the phone's gestures"
 
 | | The app goes on | Its first new frame | Finger up |
 |---|---|---|---|
-| Icon tapped (from the request) | 2 | 9 | |
-| Finger sideways along the bottom | 18 | 21 | 258 |
-| Card tapped | 1 | 3 | 80 |
-| Back out of Task view | 17 | 57 | 164 |
-| Unlocked (from the unlock) | 1 | 6 | |
+| Icon tapped (from the request) | 1 to 2 | 8 to 9 | |
+| Finger sideways along the bottom | 18 in most runs, 104 in one | 21, 110 | 253 to 258 |
+| Card tapped | 0 to 1 | 2 to 3 | 80 |
+| Back out of Task view | 17 | 23 to 57 | 164 to 167 |
+| Unlocked (from the unlock) | 1 | 3 to 6 | |
 
 Also there: the app under a shade stays open; under the lock screen it pauses and no gesture wakes it; the touch screen goes off and on with the screen; a thrown away
 card of a paused app is heard; two apps ended for memory leave darker cards, one was opened again from its card, one thrown away; Close all reaches every paused app; a film
 keeps the screen on in front and not from behind; kite-hang called nobody hung.
 
 **After the second audit**, in the same machine: a browser in two scopes pauses, goes on and is started again; a command in a real terminal (VTE); a button of a notification; forty more apps
-(paused in 10 s for half a second of processor time, a change of the app in front costs 10 ms, all running again 0.07 s after the daemon was killed);
+(paused in 10 s for 0.3 to 0.5 s of processor time, a change of the app in front costs 7 to 10 ms, all running again 0.1 s after the daemon was killed);
 the clock set an hour ahead; the compositor's news missed; a call, a text and a timer with everything paused and the memory short (`tests/calls/vm.py`).
 
-(Runs 51734417650 and RUNNUMBER.)
+(Run 51738724994, 204 checks, none failed; the milliseconds from it and 51734417650.)
 
 **Not seen together yet:** NetworkManager, ModemManager and a hotspot, the real Brave, X11 apps, `kite-rest` with an X11 clipboard.
 

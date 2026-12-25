@@ -5,7 +5,7 @@ off. Read `docs/BACKGROUND.md` first: model, deadlock table, D-Bus interface `or
 Nothing has run on a phone.
 
 ## Done
-- First part on main (772cb8af). Second part, together with the gestures, and the second audit: only on this branch, merged with main 50e7eddf.
+- First part on main (772cb8af). Second part, together with the gestures, and the second audit: on this branch, merged with main a8e91f1b, ready to be merged.
 - **Joint test.** Run 51729541204 failed on two faults of the test itself: the stand-in shell wanted input-method-v2, which the phone's list of plug-ins does not have
   (`puppet.py` now does without), and the lock it left behind made all that followed fail. The memory test filled its machine before it began. Mended.
 - **Second audit.** Found and mended, each with a test (`tests/life/test_*.py`, `vm/inside.py`):
@@ -22,10 +22,12 @@ Nothing has run on a phone.
     one app that does not die kept all others from ending; a card was missing when the kernel was quicker.
   - kite-powerd: never given up on, and a watchdog.
 
-## Running when this was written
-Background apps 51734069279, Motion 51734072934, KiteOS tests 51734077511 (9f91d91c). Pushes since then are documents and one line for Task Manager.
+## Runs
+All on 2a5be8c1 or, for the compositor, the same source: Background apps 51738724994 (204 checks), KiteOS tests 51738728810, Motion 51734422597 (654 checks): green. After that only a
+merge of main that changes nothing in kitelife, the compositor or kite-powerd, and documents.
 
 ## Open
+- A finger along the bottom let the app beside go on after 104 ms in one run instead of 18; still long before the finger was up. The test machine draws in software; look at it on the phone.
 - Not covered, with the reason in `BACKGROUND.md`: the primary selection; uploads over HTTP/3; an app that plays silence for ever counts as playing.
 - Never seen together: NetworkManager, a real ModemManager, a hotspot, the real Brave, X11 programs.
 
@@ -40,5 +42,6 @@ Background apps 51734069279, Motion 51734072934, KiteOS tests 51734077511 (9f91d
 - Pictures of the test phone: artifact "pictures" of "Background apps".
 
 ## Next
-1. Read the runs above; all lines `ok`; numbers into `BACKGROUND.md`; merge to main.
-2. The test plan on the phone, steps 1 to 6: they need no sleep.
+1. Merge to main.
+2. What the second audit changed has been read by nobody else yet: `kite-rest.cpp` (it takes over who keeps the screen on), `cgroups.same_app`, `Life.listen_to`.
+3. The test plan on the phone, steps 1 to 6: they need no sleep. The real Brave first: a link from Messages with Brave paused.
