@@ -893,6 +893,8 @@ class Screen(Gtk.Overlay):
         if yes and not self.calls.get_visible():
             self.typing = self.keyboard_on
         self.calls.set_visible(yes)
+        for part in (self.front, self.sign):    # nothing of the page is under it for a finger or a screen reader
+            part.set_child_visible(not yes)
         if yes and self.dark is not None:
             self.dark.light()
         if self.keyboard is not None:           # it comes back if it was there when the call came

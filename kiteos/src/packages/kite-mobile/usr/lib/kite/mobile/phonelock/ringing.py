@@ -81,7 +81,8 @@ class SignInCall(Gtk.Overlay):
     @property
     def Alarm(self):
         alarm = self.door.Alarm
-        return alarm and dict(alarm, time=self.time(alarm["hour"], alarm["minute"]), restart=False)
+        return alarm and dict(alarm, time=self.time(alarm["hour"], alarm["minute"]), restart=False,
+                              text="Time is up" if alarm["kind"] == "timer" else "")
 
     def do(self, *asked):
         self.door.do(*asked)
