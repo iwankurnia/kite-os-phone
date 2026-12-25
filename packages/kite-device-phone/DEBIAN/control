@@ -4,7 +4,7 @@ Section: admin
 Priority: optional
 Architecture: all
 Maintainer: KiteOS <6760806+iwankurnia@users.noreply.github.com>
-Depends: kite-shell (>= 2.1.85), kite-system (>= 1.5.22), python3, systemd-zram-generator, network-manager, util-linux, e2fsprogs
+Depends: kite-shell (>= 2.1.85), kite-system (>= 1.5.22), python3, systemd-zram-generator, network-manager, util-linux, e2fsprogs, openssl
 Provides: printer-driver-hpcups, printer-driver-postscript-hp, printer-driver-pxljr, printer-driver-pnm2ppa, printer-driver-gutenprint, printer-driver-escpr, printer-driver-brlaser, printer-driver-ptouch, printer-driver-splix, printer-driver-foo2zjs, printer-driver-min12xxw, printer-driver-c2esp, printer-driver-m2300w, printer-driver-sag-gdi, foomatic-db-compressed-ppds, openprinting-ppds
 Description: KiteOS on phones: what every phone needs
  Copies the phone's own firmware and network addresses from its Android

@@ -3,6 +3,8 @@
 # phone's boot partition takes. Flashes nothing.
 # Usage: kernel/make-boot.sh <device> <initramfs> [output]
 #   KITE_DEV=1   the kernel's messages on the screen (needs fdtput, of dtc)
+#   SECOND=file  the kernel of the release before, to start with volume down
+#                (kernel/second-kernel.py; every release has it as a file)
 set -euo pipefail
 T=$(cd "$(dirname "$0")/.." && pwd)
 DEVICE=${1:?usage: make-boot.sh <device> <initramfs> [output]}
@@ -25,6 +27,15 @@ mkdir -p "$U/blob"
 cp "$OUT/Image" "$U/blob/Image"
 cp "$OUT/device.dtb" "$U/blob/dtb"
 cp "$INITRAMFS" "$U/blob/ramdisk"
+rm -f "$IMG.second"
+if [ -n "${SECOND:-}" ]; then
+	second=$("$T/kernel/second-kernel.py" name "$SECOND")
+	cp "$SECOND" "$U/blob/second"
+	echo "KERNEL=$second" > "$IMG.second"
+	echo "second kernel, with volume down: $second, $(stat -c %s "$SECOND") bytes"
+else
+	head -c 64 /dev/zero > "$U/blob/second"
+fi
 if [ -n "${KITE_DEV:-}" ]; then
 	# What the kernel does is on the screen, from its first second: the only
 	# witness when it stops before the start-up image. The last of "quiet" and
@@ -44,4 +55,7 @@ fi
 mkbootimg --kernel "$U/uniLoader" $MKBOOTIMG_ARGS -o "$IMG"
 size=$(stat -c %s "$IMG")
 echo "$IMG: $size bytes of $BOOT_PARTITION_SIZE ($BOOT_PARTITION)"
-[ "$size" -le "$BOOT_PARTITION_SIZE" ] || { echo "make-boot: too large for $BOOT_PARTITION" >&2; exit 1; }
+[ "$size" -le "$BOOT_PARTITION_SIZE" ] || { echo "make-boot: too large for $BOOT_PARTITION${SECOND:+; without the second kernel it may fit}" >&2; exit 1; }
+# What kite-kernel asks of an image before it writes it
+[ "$(dd if="$IMG" bs=1 skip=2112 count=64 2>/dev/null | tr -d '\0')" = "KiteOS boot image: $DEVICE" ] ||
+	{ echo "make-boot: the image does not say that it is one for a $DEVICE" >&2; exit 1; }

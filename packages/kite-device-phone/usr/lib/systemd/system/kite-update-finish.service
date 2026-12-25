@@ -1,0 +1,19 @@
+# An update of KiteOS that a power cut has broken off, finished with what it had
+# fetched, before anybody signs in: a shell of which half is new may not come up,
+# and with it Settings, where "Repair updates" is. The same for Debian's own: dpkg
+# leaves its notes in the second folder only when it was cut off. Only then: it is
+# not started when there is nothing.
+[Unit]
+Description=KiteOS: finishing an update that was cut off
+ConditionPathExists=|/var/cache/kite-update/pending/kite-packages.sha256
+ConditionDirectoryNotEmpty=|/var/lib/dpkg/updates
+Before=greetd.service display-manager.service
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/kite-update --finish
+TimeoutStartSec=10min
+
+[Install]
+WantedBy=graphical.target

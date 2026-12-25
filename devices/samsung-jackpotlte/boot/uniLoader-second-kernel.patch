@@ -1,0 +1,434 @@
+uniLoader: a second kernel, started with volume down, and whose image this is
+
+BOOT is the only place for a kernel. When a new one stops before KiteOS's start-up
+image runs, nothing on the phone could put the former one back. So the image holds
+the kernel of the release before, too (LZ4, with its device tree and ramdisk), and
+holding volume down while the phone starts starts that one, with "kite.kernel=second"
+on its command line. See main/second.c. Without a second kernel (64 zeros), or
+without the button, everything is as it was, but for one look at the register of
+the buttons.
+
+64 bytes behind the beginning the image says what it is and for which phone:
+what writes BOOT on the phone looks there first.
+
+Tried by tests/boot: on a PC with good and damaged data, and whole in QEMU.
+
+diff --git a/arch/aarch64/linker.lds.S b/arch/aarch64/linker.lds.S
+index de350f1..c5c3549 100644
+--- a/arch/aarch64/linker.lds.S
++++ b/arch/aarch64/linker.lds.S
+@@ -20,6 +20,7 @@ INPUT(DTB_PATH)
+ #ifndef CONFIG_RAMDISK_NO_COPY
+ INPUT(RAMDISK_PATH)
+ #endif
++INPUT(blob/second)
+ 
+ SECTIONS
+ {
+@@ -50,6 +51,13 @@ SECTIONS
+ 	}
+ #endif
+ 
++	/* the kernel of the release before, or 64 zeros (main/second.c) */
++	.second ALIGN(4096) : {
++		second = .;
++		blob/second
++		second_end = .;
++	}
++
+ 	.rodata ALIGN(8) : {
+ 		*(.rodata)
+ 		*(.rodata.*)
+diff --git a/arch/aarch64/reloc.S b/arch/aarch64/reloc.S
+index b6fb485..898f386 100644
+--- a/arch/aarch64/reloc.S
++++ b/arch/aarch64/reloc.S
+@@ -19,6 +19,13 @@ ENTRY_ALIAS(_head)
+ 	b	 _reloc_entry
+ #endif
+ 
++/* Whose image this is, at a place that whoever writes one to BOOT can look at: 64 bytes
++   behind the beginning (packages/kite-device-phone/usr/lib/kite/phone/boot-partition) */
++	.org	64
++	.ascii	"KiteOS boot image: "
++	.ascii	CONFIG_KITE_DEVICE
++	.org	128
++
+ ENTRY_ALIAS(_rel_stack_base)
+ 	.quad _start
+ 
+diff --git a/board/Kconfig b/board/Kconfig
+index 409a7ea..a1d0730 100644
+--- a/board/Kconfig
++++ b/board/Kconfig
+@@ -518,4 +518,12 @@ menu "Device Specific Addresses"
+ 
+ 	config RAMDISK_NO_COPY
+ 		bool "Do not copy the ramdisk (the bootloader loaded it)"
++
++	config KITE_DEVICE
++		string "The phone's name in KiteOS, written into the image"
++		default "unknown"
++
++	config KITE_KEYS
++		hex "Register with the state of the buttons (main/second.c), 0: none"
++		default 0x0
+ endmenu
+diff --git a/configs/jackpotlte_defconfig b/configs/jackpotlte_defconfig
+index 300fa75..fac6f95 100644
+--- a/configs/jackpotlte_defconfig
++++ b/configs/jackpotlte_defconfig
+@@ -9,3 +9,6 @@ CONFIG_FRAMEBUFFER_WIDTH=1080
+ CONFIG_FRAMEBUFFER_HEIGHT=2200
+ CONFIG_FRAMEBUFFER_STRIDE=4
+ CONFIG_LOGLEVEL=7
++CONFIG_KITE_DEVICE="samsung-jackpotlte"
++# GPA1DAT: pinctrl_alive 0x11cb0000, bank 0x60, data 0x04 (pinctrl-exynos.c in Samsung's 4.4 kernel)
++CONFIG_KITE_KEYS=0x11cb0064
+diff --git a/include/main/second.h b/include/main/second.h
+new file mode 100644
+index 0000000..fb8cae7
+--- /dev/null
++++ b/include/main/second.h
+@@ -0,0 +1,36 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef SECOND_H_
++#define SECOND_H_
++
++/*
++ * The second kernel: the head of blob/second, which kernel/second-kernel.py makes.
++ * All zero when there is none. Behind it, each beginning at a multiple of eight:
++ * the kernel as one LZ4 block, its device tree, its ramdisk.
++ */
++struct second {
++	char magic[8];		/* "KITE2ND1" */
++	unsigned int packed;	/* bytes of the LZ4 block */
++	unsigned int size;	/* bytes of the kernel */
++	unsigned int dtb;
++	unsigned int ramdisk;
++	unsigned int sum;	/* second_sum() of all that follows this head */
++	char name[68];		/* its release, ends with a 0 */
++};
++
++/* Is there one whose sizes make sense? ROOM: bytes from S to the end of what was loaded */
++int second_good(const struct second *s, unsigned long room);
++
++/* A checksum against storage that went bad, not against anybody's intention. At a multiple
++   of eight; N is one */
++unsigned int second_sum(const void *data, unsigned long n);
++
++/* Do these bits of GPA1 say: volume down is held, volume up and power are not? */
++int second_keys(unsigned int gpa1);
++
++/* One LZ4 block. The bytes written, or -1: IN is damaged, or OUT is too small */
++long second_unpack(const unsigned char *in, long n, unsigned char *out, long room);
++
++/* Starts it when the button is held. Comes back when it is not, or when that is impossible */
++void second_maybe(void);
++
++#endif // SECOND_H_
+diff --git a/include/main/start-mode.h b/include/main/start-mode.h
+index 041c30d..e5cd436 100644
+--- a/include/main/start-mode.h
++++ b/include/main/start-mode.h
+@@ -8,6 +8,9 @@ extern void *sboot_dt;
+ /* "charger", "normal", or "unknown" when FDT does not say */
+ const char *start_mode(const void *fdt);
+ 
++/* Adds KEY and VALUE to the command line of the tree Linux gets. 0, or not */
++int command_line_add(void *fdt, const char *key, const char *value);
++
+ /* Adds "kite.start=MODE" to the command line of the tree Linux gets. 0, or not */
+ int start_mode_tell(void *fdt, const char *mode);
+ 
+diff --git a/main/Makefile b/main/Makefile
+index 878a1e2..57286cc 100644
+--- a/main/Makefile
++++ b/main/Makefile
+@@ -1,2 +1,7 @@
+ obj-y := boot.o main.o
+-obj-$(CONFIG_LIBFDT) += boot-fdt.o start-mode.o
++obj-$(CONFIG_LIBFDT) += boot-fdt.o start-mode.o second.o
++
++# Unpacking is long work, and with the MMU off an access that is not aligned stops the phone.
++# (Without -mgeneral-regs-only the compiler copies with registers of 16 bytes, without the last
++# option it calls memcpy() for a loop.)
++CFLAGS_second.o := -O2 -mstrict-align -mgeneral-regs-only -fno-tree-loop-distribute-patterns
+diff --git a/main/main.c b/main/main.c
+index eea0fd6..9379ec0 100644
+--- a/main/main.c
++++ b/main/main.c
+@@ -9,6 +9,9 @@
+ #include <lib/simplefb.h>
+ #include <main/boot.h>
+ #include <main/main.h>
++#ifdef CONFIG_LIBFDT
++#include <main/second.h>
++#endif
+ #include <lib/debug.h>
+ 
+ extern struct board_data board_ops;
+@@ -36,6 +39,9 @@ void main(void* dt, void* kernel, void* ramdisk)
+ 
+ 	INITCALL(board_ops.ops.late_init);
+ 
++#ifdef CONFIG_LIBFDT
++	second_maybe();
++#endif
+ 	boot_kernel(dt, kernel, ramdisk);
+ 
+ 	// todo: reset the board?
+diff --git a/main/second.c b/main/second.c
+new file mode 100644
+index 0000000..62f39e0
+--- /dev/null
++++ b/main/second.c
+@@ -0,0 +1,204 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * A second kernel beside the first, for the day when a new one does not start.
++ *
++ * The phone has one place for a kernel. KiteOS's start-up image puts the former one
++ * back when a new one fails after it has begun (image/initramfs/init); one that
++ * stops before that leaves a phone that does nothing. So the image for BOOT holds
++ * the kernel of the release before, too, packed, with its own device tree and
++ * ramdisk. Holding volume down while the phone starts starts that one. It is told
++ * so with "kite.kernel=second".
++ *
++ * Nothing here remembers or counts anything: this program cannot write to the
++ * storage, and whether memory survives a restart on this phone nobody knows yet.
++ *
++ * Runs like the rest with the MMU off: every access to memory must be aligned
++ * (main/Makefile has the compiler see to it), and memory is slow. Unpacking 17 MB
++ * takes some seconds.
++ */
++#include <lib/debug.h>
++#include <main/second.h>
++#ifndef __HOSTED__
++#include <lib/libfdt/libfdt.h>
++#include <main/boot.h>
++#include <main/boot-fdt.h>
++#include <main/start-mode.h>
++#endif
++
++#define UP(n)	(((unsigned long)(n) + 7) & ~7UL)
++
++static int same(const char *a, const char *b, int n)
++{
++	while (n-- > 0)
++		if (*a++ != *b++)
++			return 0;
++	return 1;
++}
++
++int second_good(const struct second *s, unsigned long room)
++{
++	int i;
++
++	if (room < sizeof(*s) || !same(s->magic, "KITE2ND1", 8))
++		return 0;
++	for (i = 0; i < (int)sizeof(s->name) && s->name[i]; i++)
++		if (s->name[i] < ' ' || s->name[i] > '~')
++			return 0;
++	/* a kernel of 1 to 64 MB, a tree Linux takes, a ramdisk below 32 MB */
++	return i > 0 && i < (int)sizeof(s->name) &&
++	       s->size >= 0x100000 && s->size <= 0x4000000 &&
++	       s->packed >= 0x1000 && s->packed <= 0x4000000 &&
++	       s->dtb >= 0x100 && s->dtb <= 0x200000 &&
++	       s->ramdisk > 0 && s->ramdisk <= 0x2000000 &&
++	       sizeof(*s) + UP(s->packed) + UP(s->dtb) + UP(s->ramdisk) <= room;
++}
++
++unsigned int second_sum(const void *data, unsigned long n)
++{
++	const unsigned long *word = data;
++	unsigned long sum = 0;
++
++	for (; n >= 8; n -= 8)
++		sum = (sum << 1 | sum >> 63) + *word++;
++	return sum ^ sum >> 32;
++}
++
++/* Bits 5, 6 and 7: volume up, volume down, power, 0 while pressed */
++int second_keys(unsigned int gpa1)
++{
++	return (gpa1 & 0xe0) == 0xa0;
++}
++
++long second_unpack(const unsigned char *in, long n, unsigned char *out, long room)
++{
++	const unsigned char *end = in + n;
++	long at = 0;
++
++	while (in < end) {
++		unsigned int token = *in++, more;
++		long len = token >> 4, from;
++
++		if (len == 15) {
++			do {
++				if (in == end || len > room)
++					return -1;
++				more = *in++;
++				len += more;
++			} while (more == 255);
++		}
++		if (len > end - in || len > room - at)
++			return -1;
++		while (len) {
++			if (len >= 8 && !(((unsigned long)(out + at) | (unsigned long)in) & 7)) {
++				*(unsigned long *)(out + at) = *(const unsigned long *)in;
++				in += 8;
++				at += 8;
++				len -= 8;
++			} else {
++				out[at++] = *in++;
++				len--;
++			}
++		}
++		if (in == end)			/* the last sequence has no second half */
++			return at;
++		if (end - in < 2)
++			return -1;
++		from = in[0] | in[1] << 8;
++		in += 2;
++		if (!from || from > at)
++			return -1;
++		from = at - from;
++		len = token & 15;
++		if (len == 15) {
++			do {
++				if (in == end || len > room)
++					return -1;
++				more = *in++;
++				len += more;
++			} while (more == 255);
++		}
++		len += 4;
++		if (len > room - at)
++			return -1;
++		while (len) {			/* may reach into what it writes itself */
++			if (len >= 8 && at - from >= 8 &&
++			    !(((unsigned long)(out + at) | (unsigned long)(out + from)) & 7)) {
++				*(unsigned long *)(out + at) = *(unsigned long *)(out + from);
++				from += 8;
++				at += 8;
++				len -= 8;
++			} else {
++				out[at++] = out[from++];
++				len--;
++			}
++		}
++	}
++	return -1;
++}
++
++#ifndef __HOSTED__
++extern struct second second;
++extern char second_end[];
++
++static unsigned long counter(void)
++{
++	unsigned long n;
++
++	__asm__ volatile("isb; mrs %0, cntpct_el0" : "=r"(n));
++	return n;
++}
++
++/* Twenty looks in a tenth of a second must all say the same */
++static int held(void)
++{
++	unsigned long hz, since;
++	int i;
++
++	if (!CONFIG_KITE_KEYS)
++		return 0;
++	__asm__ volatile("mrs %0, cntfrq_el0" : "=r"(hz));
++	for (i = 0; i < 20; i++) {
++		if (!second_keys(*(volatile unsigned int *)CONFIG_KITE_KEYS))
++			return 0;
++		for (since = counter(); counter() - since < hz / 200;)
++			;
++	}
++	return 1;
++}
++
++void second_maybe(void)
++{
++	const unsigned char *kernel = (const unsigned char *)(&second + 1);
++	void *dt;
++	const void *ramdisk;
++	int node;
++
++	if (!held())
++		return;
++	if (!second_good(&second, (unsigned long)second_end - (unsigned long)&second)) {
++		printk(KERN_ERR, "Volume down is held, but there is no second kernel here\n");
++		return;
++	}
++	printk(KERN_INFO, "Volume down is held: starting the former kernel\n");
++	printk(KERN_INFO, "%s\n", second.name);
++	printk(KERN_INFO, "Let go of the button. This takes some seconds.\n");
++	dt = (void *)(kernel + UP(second.packed));
++	ramdisk = (const char *)dt + UP(second.dtb);
++	if (second_sum(kernel, UP(second.packed) + UP(second.dtb) + UP(second.ramdisk)) != second.sum ||
++	    second_unpack(kernel, second.packed, (unsigned char *)CONFIG_PAYLOAD_ENTRY, second.size) != (long)second.size ||
++	    !same((const char *)CONFIG_PAYLOAD_ENTRY + 56, "ARM\x64", 4)) {
++		printk(KERN_ERR, "It is damaged. Starting the new one.\n");
++		return;
++	}
++	patch_dtb(&dt);
++	node = fdt_path_offset(dt, "/chosen");
++	if (node < 0 || fdt_setprop_u64(dt, node, "linux,initrd-end", (unsigned long)CONFIG_RAMDISK_ENTRY + second.ramdisk)) {
++		printk(KERN_ERR, "Its device tree is damaged. Starting the new one.\n");
++		return;
++	}
++	start_mode_pass_on(dt);
++	command_line_add(dt, " kite.kernel=second", "");
++	__optimized_memcpy((void *)CONFIG_RAMDISK_ENTRY, ramdisk, second.ramdisk);
++	load_kernel_and_jump(dt, 0, 0, 0, (void *)CONFIG_PAYLOAD_ENTRY);
++}
++#endif
+diff --git a/main/start-mode.c b/main/start-mode.c
+index 98825a0..59076a6 100644
+--- a/main/start-mode.c
++++ b/main/start-mode.c
+@@ -65,9 +65,8 @@ const char *start_mode(const void *fdt)
+ 	return has_word(line, len, CHARGER) ? "charger" : "normal";
+ }
+ 
+-int start_mode_tell(void *fdt, const char *mode)
++int command_line_add(void *fdt, const char *key, const char *value)
+ {
+-	static const char key[] = " kite.start=";
+ 	static char new[ARGS_MAX];
+ 	const char *line;
+ 	int node, len, n = 0, i;
+@@ -78,7 +77,7 @@ int start_mode_tell(void *fdt, const char *mode)
+ 	line = fdt_getprop(fdt, node, "bootargs", &len);
+ 	if (!line)
+ 		len = 0;
+-	if (len + (int)sizeof(key) + length(mode) + 1 > ARGS_MAX)
++	if (len + length(key) + length(value) + 2 > ARGS_MAX)
+ 		return -FDT_ERR_NOSPACE;
+ 	while (n < len && line[n]) {
+ 		new[n] = line[n];
+@@ -86,12 +85,17 @@ int start_mode_tell(void *fdt, const char *mode)
+ 	}
+ 	for (i = 0; key[i]; i++)
+ 		new[n++] = key[i];
+-	for (i = 0; mode[i]; i++)
+-		new[n++] = mode[i];
++	for (i = 0; value[i]; i++)
++		new[n++] = value[i];
+ 	new[n++] = '\0';
+ 	return fdt_setprop(fdt, node, "bootargs", new, n);
+ }
+ 
++int start_mode_tell(void *fdt, const char *mode)
++{
++	return command_line_add(fdt, " kite.start=", mode);
++}
++
+ /*
+  * The first two gigabytes of the Galaxy A8's memory, without the piece at
+  * 0xbda00000 that is not Linux's: a read from nowhere would stop the phone here.
