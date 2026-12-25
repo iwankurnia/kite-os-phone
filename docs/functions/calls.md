@@ -10,7 +10,7 @@ its end. **pictures** = `tests/mobile/screens`. The numbers of a finding (H1, M2
 | Where | What it offers and promises | How it was tried | Where its effect was seen | Result |
 |---|---|---|---|---|
 | Recents | a favourite's picture calls (asks which number, if there are several) | does "a favourite's picture calls"; read contactsui.call_person | modem: dial | ok |
-| Recents | long press on it: their page | read phoneapp.favourites | page | ok |
+| Recents | long press on it: their page | does "holding a favourite's picture leads to the page" | page | ok |
 | Recents, a row | tap: the person's or the number's page | pictures phone-person, phone-stranger | page | ok |
 | Recents, a row | receiver: call back | does "the receiver in a row calls back" | modem: dial | ok |
 | Recents, a row's menu | Call, Send a text, Add to contacts | read phoneapp.call_row, ui.call, ui.write_to | dial; kite-messages --to | ok |
@@ -35,7 +35,7 @@ its end. **pictures** = `tests/mobile/screens`. The numbers of a finding (H1, M2
 | Keypad | long press on the number: paste; empty and green: the last number again | read pad.paste, pad.call | | ok |
 | Keypad | codes such as *123#, answer back, close = cancel | does "a code goes to the network"; service test_codes | Ussd Initiate, Respond, Cancel | mended (L2: in aeroplane mode "The network did not accept this code") |
 | Keypad | *#06# | read; Settings, About has the IMEI | | ok |
-| Person's page | Call, Text, each number's row and button, long press: copy, text | read PersonPage; does "the receiver ..." for the same ui.call | dial, kite-messages | ok |
+| Person's page | Call, Text, each number's row and button, long press: copy, text | read PersonPage; does "holding a number copies it"; "the receiver ..." for the same ui.call | dial, kite-messages | ok |
 | Person's page | star | does "a favourite no more" | contacts.db | ok |
 | A number's page | star | read | | mended (M2: it was there for a number without a name and did nothing) |
 | A number's page | Add to contacts, Add to a contact | does, both | contacts.db | ok |
@@ -95,7 +95,7 @@ its end. **pictures** = `tests/mobile/screens`. The numbers of a finding (H1, M2
 ## Messages
 | Where | What it offers and promises | How it was tried | Where its effect was seen | Result |
 |---|---|---|---|---|
-| List | open; swipe: Delete, Read; long press: Call, Add, Read, Unread, Block, Delete, Undo | does (five); read ThreadsPage.row | phone.db | mended (H7: the menu; L3: "Mark as unread" where nobody had written did nothing) |
+| List | open; swipe: Delete, Read; long press: Call, Add, Read, Unread, Block, Delete, Undo | does (six, two of them swipes); read ThreadsPage.row | phone.db | mended (H7: the menu; L3: "Mark as unread" where nobody had written did nothing) |
 | List, menu | Mark all as read; From blocked numbers; Settings | does | phone.db | mended (M7: blocked ones older than the 40 newest conversations were "Nothing from blocked numbers") |
 | List | draft, not sent, time, badge | pictures | | mended (M1) |
 | New | by name, number, recent ones; which number, if several | does (two) | send | ok |
@@ -150,7 +150,7 @@ K critical, H high, M medium, L low; the tables have the details.
 | H4 | contacts added after the file was damaged were gone with the next start, for ever | the file stayed, the app worked in memory | put aside, a new one, and it says so |
 | H5 | Do not disturb stayed on after a night with a restart: no call rang until somebody saw it. It also switched off in the morning what somebody had switched on | the note about it was in memory | on the disk, looked at with each start |
 | H6 | notifications from before a restart of the phone, the shell or the service: every button and the tap did nothing, a written answer was gone | the service forgot which number was whose | kept in a file |
-| H7 | the menu of a conversation (Call, Add, Unread, Block, Delete) did not open | long press on a widget without a window | on what lies in it |
+| H7 | the menu of a conversation (Call, Add, Unread, Block, Delete) did not open; in every list a long press or a swipe that began on somebody's picture did nothing | long press on a widget without a window; the kit's Avatar had a window of its own | on what lies in it; none |
 | M1 | 24-hour times in Phone, Messages, missed calls, bedtime, and the wheels of an alarm, whatever Settings says | | 12 hours where wanted |
 | M2, M3, M4 | a star for a number without a name; an email address; delivery reports: nothing happened | | gone; copied; taken out |
 | M5 | answers by text: five of eight offered, a ninth lost, a button for none | | all; the + rests at eight |

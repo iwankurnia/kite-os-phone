@@ -103,6 +103,29 @@ def video():
     Gtk.main()
 
 
+def in_a_call(run, b, times):
+    from rig import Rig
+    s = run.s
+    rig = Rig(session=s.env["DBUS_SESSION_BUS_ADDRESS"], env=dict(s.env, KITE_CALL_SCREEN="/usr/lib/kite/mobile/kite-call-screen"))
+    rig.wait(lambda: rig.get("Line")["calls"], "the network")
+    rig.world("ring", number="+6281200004417")
+    rig.wait(lambda: rig.talk(ringing=True), "ringing")
+    s.wait(lambda: run.state()["app_id"] == "kite-call-screen", 15, "the call's page does not come")
+    # while it rings the key silences it, and does nothing else
+    rig.wait(lambda: rig.get("Sounding"), "a sound")
+    time.sleep(.7)
+    b.press()
+    run.check("it rings: a press silences it", rig.wait(lambda: not rig.get("Sounding"), "quiet"))
+    run.check("and the screen stays lit, with the call on it", b.until(True, 1.5) is None and run.state()["app_id"] == "kite-call-screen")
+    rig.calls("Answer", "(us)", rig.talk(ringing=True)["id"], "")
+    rig.wait(lambda: rig.talk(state="active"), "the call")
+    time.sleep(1)
+    b.many("during a call", times)
+    rig.calls("HangUp", "(u)", rig.talk(state="active")["id"])
+    time.sleep(1)
+    rig.close()
+
+
 def everywhere(run, b, times):
     s = run.s
     b.many("Home", times)
@@ -148,26 +171,7 @@ def everywhere(run, b, times):
     run.check("the end of a video does not light a dark screen", not self_lit, "%d times of %d" % (self_lit, times))
     run.check("and a screen lit during one goes dark after it", not stays_lit, "%d times of %d not" % (stays_lit, times))
     film.terminate()
-
-    from rig import Rig
-    rig = Rig(session=s.env["DBUS_SESSION_BUS_ADDRESS"], env=dict(s.env, KITE_CALL_SCREEN="/usr/lib/kite/mobile/kite-call-screen"))
-    rig.wait(lambda: rig.get("Line")["calls"], "the network")
-    rig.world("ring", number="+6281200004417")
-    rig.wait(lambda: rig.talk(ringing=True), "ringing")
-    s.wait(lambda: run.state()["app_id"] == "kite-call-screen", 15, "the call's page does not come")
-    # while it rings the key silences it, and does nothing else
-    rig.wait(lambda: rig.get("Sounding"), "a sound")
-    time.sleep(.7)
-    b.press()
-    run.check("it rings: a press silences it", rig.wait(lambda: not rig.get("Sounding"), "quiet"))
-    run.check("and the screen stays lit, with the call on it", b.until(True, 1.5) is None and run.state()["app_id"] == "kite-call-screen")
-    rig.calls("Answer", "(us)", rig.talk(ringing=True)["id"], "")
-    rig.wait(lambda: rig.talk(state="active"), "the call")
-    time.sleep(1)
-    b.many("during a call", times)
-    rig.calls("HangUp", "(u)", rig.talk(state="active")["id"])
-    time.sleep(1)
-    rig.close()
+    in_a_call(run, b, times)
 
     lock = s.start(["/usr/lib/kite/shell/kite-lock", "--foreground"])
     time.sleep(3)
@@ -192,9 +196,13 @@ def main():
     out = sys.argv[1]
     times = int(sys.argv[2]) if len(sys.argv) > 2 else 20
     shell_only = sys.argv[3:] == ["shell"]      # only with the shell dead, and just back: --power 20 shell
+    call_only = sys.argv[3:] == ["call"]
     run = together.Run(out)
     s, b = run.s, Button(run)
     try:
+        if call_only:
+            in_a_call(run, b, times)
+            return 1 if together.failed else 0
         if not shell_only:
             everywhere(run, b, times)
         shell = run.shell
