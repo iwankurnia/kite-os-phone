@@ -78,7 +78,7 @@ CASES = (                       # (name, screen whose data and program it has, s
     ("a printer that is only on the Wi-Fi is printed to first", "set-page-printers", ["wait 500", "tap Study LaserJet"],
      [r"lpoptions -d Study_LaserJet"]),
     ("a VPN is switched on with its row's switch", "set-page-vpn", ["tap Office"], [r"ActivateConnection \("]),
-    ("the time zone", "set-page-datetime", ["tap Time zone", "wait 600", "tap Search for a city or country", "type Tokyo", "wait 400", "tap Tokyo"], [r"SetTimezone \('Asia/Tokyo'"]),
+    ("the time zone", "set-page-datetime", ["tap Time zone", "wait 600", "tap Search for a city or country", "type Tokyo", "wait 400", "tap Tokyo (Asia)  ·  Asia/Tokyo"], [r"SetTimezone \('Asia/Tokyo'"]),
     ("the clock's twelve hours", "set-page-region", ["tap Time format", "wait 500", "tap 12-hour (1:00 pm)"], [r"clock-format='12h'"]),
     ("the screen goes off sooner", "set-page-display", ["tap Screen off after", "wait 500", "tap 30 seconds"],
      [r"SCREEN_OFF_ON_BATTERY=30"]),
