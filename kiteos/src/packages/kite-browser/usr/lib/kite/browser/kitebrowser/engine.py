@@ -29,6 +29,7 @@ DESKTOP = AGENT % ("x86_64", "")                    # and for every "desktop sit
 DESKTOP_WIDTH = 1000
 WORLD = "kite"
 CACHE = WebKit2.CacheModel.DOCUMENT_BROWSER
+AFTER_SOUND = 300                                   # seconds a page that has gone silent out of sight may still go on
 BLOCKED_KEPT = 300                                  # addresses of blocked things kept for the Shields sheet
 
 # Switched off for everybody: what tells pages more about the phone than they need, measures clicks for
@@ -410,7 +411,7 @@ class Tab:
         v.connect("notify::estimated-load-progress", self._progressed)
         v.connect("notify::favicon", lambda *_: self.on("changed"))
         v.connect("notify::theme-color", lambda *_: self.on("changed"))
-        v.connect("notify::is-playing-audio", lambda *_: self.on("changed"))
+        v.connect("notify::is-playing-audio", self._sound)
         v.connect("notify::camera-capture-state", lambda *_: self.on("changed"))
         v.connect("notify::microphone-capture-state", lambda *_: self.on("changed"))
         v.connect("notify::is-web-process-responsive", self._responsive)
@@ -702,6 +703,14 @@ class Tab:
         if self.title and not self.private and self.engine.store and self._may_tell():
             self.engine.store.titled(address.without_login(self.there), self.title)
         self.on("changed")
+
+    def _sound(self, *_):
+        """Silence out of sight: the page rests, too, but not at once. "Play" on the lock screen speaks to the page
+        itself, and one that stands still does not hear it."""
+        self.on("changed")
+        engine = self.engine
+        if not self.has_sound() and not self.in_sight and not engine._timer:
+            engine._timer = GLib.timeout_add_seconds(AFTER_SOUND, engine._look)
 
     def _mixed(self, *_):
         """Something on this https page came without encryption."""
