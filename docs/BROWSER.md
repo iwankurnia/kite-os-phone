@@ -49,7 +49,7 @@ The engines alone, one run each except where a range stands ([51648793922](https
 (they give up site isolation and are no way to run a browser), WebKitGTK 2.54 1286 (1285-1288), with at most three tabs loaded 525 (522-526).
 
 Beside the numbers:
-- **Both are in the image for now:** `kite-browser` opens links, Brave is beside it. The owner has not decided whether Brave stays: one line in `image/packages.list`. App Centre can install it either way (the build tries it).
+- **Only `kite-browser` is in the image** (owner, 25 December 2026: "no, just use our browser"). Brave can be installed from App Centre; the build checks that it could.
 - **Interface.** Debian's Chromium lays pages out 520 wide and cuts them off on our 360. Brave fits. Neither can have its bars at the
   bottom, sheets or large targets without being built by us, for every security update.
 - **Security updates** of WebKitGTK come from Debian's security archive, as Chromium's do.
