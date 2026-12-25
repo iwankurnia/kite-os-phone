@@ -3,6 +3,8 @@ name: KiteOS tests
 # phone must leave the laptop's shell and apps as they were.
 on:
   push:
+    # Branches are tested on the laptop (tools/local); by hand: gh workflow run kiteos-tests.yml --ref BRANCH
+    branches: [main]
     paths: ['kiteos/src/packages/**', 'kiteos/src/tests/**', '.github/workflows/kiteos-tests.yml']
   workflow_dispatch:
 concurrency:

@@ -13,8 +13,10 @@ Read [docs/HANDOFF.md](docs/HANDOFF.md) first: state, owner's decisions, facts, 
 - **Never in this repository:** passwords or keys, the owner's personal or work details, vendor firmware, EFS or NV data, IMEI, MAC addresses, SIM data. Drivers never write to
   the EFS or RADIO partitions; anything that must write works on a copy.
 - Copied code keeps its copyright header and licence; the commit says where it came from.
-- **The owner's laptop is in use.** No compiling, containers, VMs or installs there. Compile in GitHub Actions; batch
-  changes before a push, and run nothing heavy side by side.
+- **Tests are divided** (owner, 25 December 2026). **The laptop, through `tools/local`** (see its head): screens, touch, typing, the apps' and KiteOS's own
+  tests, for every branch, in seconds or minutes, on a real graphics chip; `tools/local round OUT` before you ask for a merge. **GitHub:** kernel, images, QEMU,
+  films, the address sanitiser, everything for arm64, and the full round once more on main. `tools/local` keeps two containers at most for everybody and waits for
+  room: never `podman` or `docker` by hand, no VMs, kernels or images on the laptop, no installs, nothing that opens its desktop.
 - Commit and push without asking here, with author as configured and the Co-Authored-By line. kite-os is read-only
   from here: its changes need the owner's review.
 - **GitHub's 5,000 requests an hour are shared** by all sessions and agents: wait with `tools/ci-wait` in the background, fetch
@@ -22,8 +24,8 @@ Read [docs/HANDOFF.md](docs/HANDOFF.md) first: state, owner's decisions, facts, 
 - **Scratch files on the disk, one folder for each track:** `~/.cache/kite-os-phone/agents/<track>/`, also for downloads (`TMPDIR=` that folder for
   `gh run download`, which leaves its zip behind when it is cut off). `/tmp` is in the laptop's memory and shared: on 25 December it was 97 % full, and one
   agent ran another's script of the same name. Delete your own when done.
-- **Twenty jobs run at once for the whole account.** Kernel, Kernel boot, Image, Motion, Background apps and Mobile data start by themselves only on
-  main and the branches that change them; elsewhere `gh workflow run FILE.yml --ref BRANCH`. Batch pushes; `[skip ci]` for documents.
+- **Twenty jobs run at once for the whole account.** On branches almost nothing starts by itself any more; `gh workflow run FILE.yml --ref BRANCH` for what only
+  GitHub can do. Batch pushes; `[skip ci]` for documents.
 - Nothing is flashed and no release is published without the owner. Physical steps are written down for them.
 - **Shell and apps** follow [docs/PHONE-UX.md](docs/PHONE-UX.md) and `docs/design`. `kiteos/src` is our copy of KiteOS
   (its own CLAUDE.md describes the layout; the rule there that the owner reviews each commit does not apply to this copy).
