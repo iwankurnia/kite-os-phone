@@ -45,11 +45,8 @@ gives freed memory back after one to two seconds, or at once when the kernel ask
 
 ## State
 - 86bfb70 was the last state that was green everywhere. What came after: see the runs in the last report.
-- **Open, low:** a page that GTK moves (`KITE_STRIPS=0`, and every scroller that is no kit `Page`, such as a conversation) shows the row under the finger grey as long as it is
-  held. Test: `behave.py KITE_STRIPS=0 pictures*2`, 4 of 14 checks red (51784165232, 51785447241); all else without strips is good (88 of 92). Whether it was so before this
-  branch has not been tried. Known: neither the row's state nor its style says "pressed", its background is worked out as clear, and it is painted grey all the same.
-  Tried without effect: `queue_draw`, `invalidate_rect` of the list, a class without colour and fade (`km-passed`, still in the code after 86bfb70, to be taken out if it
-  does not help). Next: does a redraw of the whole window while the finger is down change it? If yes, GTK's picture of the page is stale; if not, look for who else paints there.
+- The row that stayed grey under a held finger on pages that GTK moves (`KITE_STRIPS=0`, conversations) is mended: GTK takes the resting finger for a pointer that came in when the page slides
+  under it, and the theme shows hover as a shadow over the whole row, which `mobile.css` had not cleared. The pressed look had the same shadow on top of ours and was three times as dark as meant.
 
 ## Changed for others
 - `phone_t` takes a `sandbox_t&`. The film's camera stays on between steps (`between`).

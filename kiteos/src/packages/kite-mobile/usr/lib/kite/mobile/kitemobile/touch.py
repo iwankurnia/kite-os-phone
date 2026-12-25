@@ -41,15 +41,12 @@ def _stay_up(row, gesture):
             row.unset_state_flags(Gtk.StateFlags.ACTIVE)
 
     def over(*_):
-        row.get_style_context().remove_class("km-passed")
         while links:
             thing, link = links.pop()
             if thing.handler_is_connected(link):
                 thing.disconnect(link)
     links = [(row, row.connect("state-flags-changed", lit)), (gesture, gesture.connect("end", over)),
              (gesture, gesture.connect("cancel", over))]
-    # without a fade as well: on a page that GTK moves the row stayed at its beginning, grey, as long as the finger was down
-    row.get_style_context().add_class("km-passed")
     lit(row, None)
 
 
