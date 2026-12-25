@@ -46,7 +46,7 @@ def look(tree, picture, scale, size, variant, allow, lines=None):
     if not phones:
         return ["no window"], notes
     top = next((w for w in phones if w["active"]), phones[-1])
-    if top["height"] >= size[1] * 0.95:
+    if top["at"][1] <= 1 and top["height"] >= 0.95 * max(w["height"] for w in phones):
         phones = [top]                                      # a page over the app's window: that is what is seen
     for window in phones:
         widgets, (ox, oy) = window["widgets"], window["at"]
@@ -142,7 +142,7 @@ def grid(window, image, scale, size, variant, findings, notes):
         if w["shown"][2] < 2 or w["shown"][3] < min(8, high) or any_sideways(widgets, i):
             continue
         card = under(i, "kite-card", "km-card", "km-swipe-row", "km-state", "km-snack")
-        if has(w, *WHOLE) and card is None:
+        if has(w, *WHOLE) and card is None and not has(w, "km-bar"):
             pair = [v for v in widgets if v["parent"] == w["parent"] and has(v, "km-big") and v is not w] if has(w, "km-big") else []
             beside = [v for v in pair if abs(v["rect"][1] - y) < 2]
             if beside:
@@ -164,6 +164,10 @@ def grid(window, image, scale, size, variant, findings, notes):
                     off(w, "has its words' middle at", vy + vh / 2, y + high / 2)
                     if len([c for c in children(widgets, i) if c["type"].endswith(("Label", "Image"))]) == 1:
                         off(w, "has its words' middle across at", vx + vw / 2, x + wide / 2)
+        if has(w, "km-bar"):
+            even_inside(w, i, widgets, findings, marks)
+        if has(w, "km-tabs"):
+            tabs_inside(w, i, widgets, findings, marks)
         if w.get("grid"):
             equal_gaps(w, i, widgets, findings, marks)
     if image is not None:
@@ -241,6 +245,55 @@ def rows(widgets, findings, marks, off):
                 off(starts[0][1], "starts, from the card's edge,", first - cx, MARGIN)
 
 
+def even_inside(w, i, widgets, findings, marks):
+    """A bar of glass that holds things (class km-bar: a dock, a tool bar): the same
+    room on all four sides, 12 at least, and no less between things than at the ends."""
+    held = [v for v in children(widgets, i) if v["type"] in ("Image", "AppIcon", "Avatar") and v["rect"][2] > 1]
+    if not held:
+        return
+    x, y, wide, high = w["rect"]
+    boxes = sorted(v["rect"] for v in held)
+    room = (boxes[0][0] - x, x + wide - max(b[0] + b[2] for b in boxes), min(b[1] for b in boxes) - y,
+            y + high - max(b[1] + b[3] for b in boxes))
+    between = [b[0] - a[0] - a[2] for a, b in zip(boxes, boxes[1:]) if b[1] < a[1] + a[3] and a[1] < b[1] + b[3]]
+    if max(room) - min(room) > 1.5 or min(room) < 12:
+        findings.append("grid: %s has inside, left, right, above, below: %d %d %d %d; equal and 12 at least" % (say(w), *room))
+        marks.append(w["rect"])
+    if between and min(between) < min(room) - 1:
+        findings.append("grid: %s has %d between its things and %d at the ends" % (say(w), min(between), min(room)))
+        marks.append(w["rect"])
+
+
+def tabs_inside(w, i, widgets, findings, marks):
+    """The tab pill: the highlight has 12 at least on both sides of its words, the same distance
+    from the pill's edge all round, and all gaps between tabs are equal."""
+    tabs = [(j, v) for j, v in enumerate(widgets) if has(v, "km-tab") and descends(widgets, j, i) and v["rect"][2] > 1]
+    if not tabs:
+        return
+    x, y, wide, high = w["rect"]
+    fills = []                                              # a tab's button is clear for 4 all round
+    for j, v in tabs:
+        a, b, c, d = v["rect"]
+        fills.append((a + 4, b + 4, c - 8, d - 8))
+        held = [k["rect"] if k["type"] == "Image" else (k["rect"][0] + (k["rect"][2] - k["words"][0]) / 2.0, 0, k["words"][0], 0)
+                for k in children(widgets, j) if k["type"] == "Image" or k.get("words")]
+        if held:
+            left = min(h[0] for h in held) - fills[-1][0]
+            right = fills[-1][0] + fills[-1][2] - max(h[0] + h[2] for h in held)
+            if min(left, right) < 11.5 or abs(left - right) > 1.5:
+                findings.append("grid: %s has %.0f and %.0f beside its words, 12 at least and equal" % (say(v), left, right))
+                marks.append(v["rect"])
+    fills.sort()
+    room = (fills[0][0] - x, x + wide - fills[-1][0] - fills[-1][2], fills[0][1] - y, y + high - fills[0][1] - fills[0][3])
+    if max(room) - min(room) > 1.5:
+        findings.append("grid: %s has left, right, above, below its tabs: %d %d %d %d" % (say(w), *room))
+        marks.append(w["rect"])
+    gaps = [b[0] - a[0] - a[2] for a, b in zip(fills, fills[1:])]
+    if gaps and (max(gaps) - min(gaps) > 1 or min(gaps) < 0):
+        findings.append("grid: %s has gaps from %d to %d between its tabs" % (say(w), min(gaps), max(gaps)))
+        marks.append(w["rect"])
+
+
 def equal_gaps(w, i, widgets, findings, marks):
     kids = [v for v in widgets if v["parent"] == i and v["rect"][2] > 1]
     lines = {}
@@ -290,9 +343,12 @@ def families(window, variant, findings, notes):
         for w in widgets:                                   # a sheet over a page is a page of its own
             if visible(w) and w.get("text") and w.get("opacity", 1) > 0.05:
                 layer.setdefault(w["layer"].split("/")[0] if "km-" else "", set()).add(round(w["px"]))
-        if len(sizes) > 5:
+        # the pill's words floating over the page have a size of their own when four names have to fit
+        page = {round(w["px"]) for i, w in enumerate(widgets) if visible(w) and w.get("text") and w.get("opacity", 1) > 0.05 and
+                w["type"] != "Avatar" and not any(has(v, "km-tabs") and descends(widgets, i, j) for j, v in enumerate(widgets[:i]))}
+        if len(page) > 5:
             findings.append("balance: %d sizes of words on one screen (%s), four are enough" % (
-                len(sizes), " ".join(map(str, sorted(sizes)))))
+                len(page), " ".join(map(str, sorted(page)))))
 
 
 def overlay(picture, out, marks, at, scale, size):

@@ -21,6 +21,7 @@ import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+PHONE_INI = os.path.join(HERE, "../../kiteos/src/compositor/kite-wayfire/phone.ini")
 sys.path.insert(0, HERE)
 import checks  # noqa: E402
 
@@ -92,6 +93,23 @@ def write_home(home, theme, wallpaper):
             f.write(text)
 
 
+def settings_of_wayfire(motion, xwayland, size):
+    """wayfire.ini: with MOTION the phone's own (phone.ini) and stipc, which is
+    the finger; without, Wayfire's plug-ins that make windows fill the screen,
+    for what the kit does by itself."""
+    plugins, extra = "place grid ipc ipc-rules stipc wm-actions input-method-v1 kite-keyboard", ""
+    if motion:
+        with open(PHONE_INI, encoding="utf-8") as f:
+            text = f.read()
+        plugins = re.search(r"(?m)^plugins = (.*)", text).group(1) + " stipc"
+        plugins += "\n" + re.search(r"(?m)^transaction_timeout.*", text).group()
+        extra = text[text.index("[workarounds]"):]
+    return ("[core]\nplugins = %s\nxwayland = %s\npreferred_decoration_mode = %s\n"
+            "[input]\ncursor_theme = none\n[place]\nmode = maximize\n"
+            "[output:HEADLESS-1]\nmode = %dx%d@60000\nscale = %d\n%s" % (
+                plugins, "true" if xwayland else "false", "server" if motion else "client", *size, SCALE, extra))
+
+
 def make_look(look):
     """A home with the accent of its wallpaper (kite-accent) and the frosted
     picture (kiteshell/mica.py) in it, once for all screens."""
@@ -109,7 +127,8 @@ def make_look(look):
 class Session:
     """One headless Wayfire with a home and a runtime folder of its own."""
 
-    def __init__(self, width=WIDTH, height=HEIGHT, env=None):
+    def __init__(self, width=WIDTH, height=HEIGHT, env=None, xwayland=False, motion=True):
+        self.motion = motion and os.path.exists(PHONE_INI)
         self.dir = tempfile.mkdtemp(prefix="kite-")
         self.home, run = os.path.join(self.dir, "home"), os.path.join(self.dir, "run")
         os.makedirs(self.home)
@@ -119,17 +138,15 @@ class Session:
                         WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1", WLR_RENDERER_ALLOW_SOFTWARE="1",
                         LIBGL_ALWAYS_SOFTWARE="1", LP_NUM_THREADS="2", GSETTINGS_BACKEND="keyfile",
                         XDG_CURRENT_DESKTOP="KiteOS", XDG_SESSION_TYPE="wayland", GDK_BACKEND="wayland",
-                        KITE_MOBILE="1", KITE_APPHOST="0", NO_AT_BRIDGE="1", LANG="C.UTF-8", TZ="Asia/Jakarta",
-                        _WAYFIRE_SOCKET=run + "/wayfire.sock", WAYFIRE_SOCKET=run + "/wayfire.sock", **(env or {}))
+                        KITE_PROBE_TOUCH="1", KITE_MOBILE="1", KITE_APPHOST="0", NO_AT_BRIDGE="1", LANG="C.UTF-8", TZ="Asia/Jakarta",
+                        _WAYFIRE_SOCKET=run + "/wayfire.sock", WAYFIRE_SOCKET=run + "/wayfire.sock")
+        self.env.update(env or {})
         self.env.pop("DISPLAY", None)
         self.env.pop("WAYLAND_DISPLAY", None)
-        self.children = []
+        self.children, self.stalled = [], 0
         config = os.path.join(self.dir, "wayfire.ini")
-        plugins = os.environ.get("WAYFIRE_PLUGINS", "place grid ipc ipc-rules stipc wm-actions input-method-v1")
         with open(config, "w", encoding="utf-8") as f:
-            f.write("[core]\nplugins = %s\nxwayland = false\npreferred_decoration_mode = client\n"
-                    "[input]\ncursor_theme = none\n[place]\nmode = maximize\n"
-                    "[output:HEADLESS-1]\nmode = %dx%d@60000\nscale = %d\n" % (plugins, width, height, SCALE))
+            f.write(settings_of_wayfire(self.motion, xwayland, (width, height)))
         self.log = open(os.path.join(self.dir, "log"), "w+", encoding="utf-8", errors="replace")
         bus = subprocess.run(["dbus-daemon", "--session", "--fork", "--print-address=1", "--print-pid=1"], env=self.env,
                              stdout=subprocess.PIPE, text=True, check=True).stdout.split()
@@ -139,10 +156,18 @@ class Session:
         self.wait(lambda: os.path.exists(run + "/wayland-1") and os.path.exists(run + "/wayfire.sock"), 15,
                   "Wayfire did not start")
         self.env["WAYLAND_DISPLAY"] = "wayland-1"
-        self.ipc = socket.socket(socket.AF_UNIX)
-        self.ipc.connect(run + "/wayfire.sock")
+        def answers():                          # the file is there a moment before somebody listens on it
+            ipc = socket.socket(socket.AF_UNIX)
+            try:
+                ipc.connect(run + "/wayfire.sock")
+                return ipc
+            except OSError:
+                ipc.close()
+                return None
+        self.ipc = self.wait(answers, 10, "Wayfire does not listen")
+        self.ipc.settimeout(15)
         self.call("stipc/move_cursor", x=0.0, y=0.0)
-        self.tap(1, 1)                          # after a finger the pointer is hidden, as on the phone
+        self.tap(180, 200)                      # after a finger the pointer is hidden, as on the phone
 
     def start(self, command, **env):
         child = subprocess.Popen(command, env=dict(self.env, **env), stdout=self.log, stderr=subprocess.STDOUT,
@@ -177,9 +202,43 @@ class Session:
             raise RuntimeError("%s: %s" % (method, answer["error"]))
         return answer
 
+    def tell(self, app=None):
+        """For a finding: what the compositor and the app think is going on."""
+        if self.motion:
+            state = self.call("kite-mobile/state")
+            print("     state: %s" % {k: v for k, v in state.items() if k not in ("event", "what", "zoom", "actual", "fitted")})
+            frames = self.call("kite-mobile/frames")
+            print("     moving %s, stage %s, last: %s" % (frames.get("moving"), frames.get("stage"), [
+                {k: v for k, v in r.items() if not isinstance(v, (list, dict))} for r in frames.get("runs", [])[-4:]]))
+        print("     windows: %s" % [(v.get("title"), v.get("type"), v.get("activated"), v["geometry"]) for v in
+                                    self.call("window-rules/list-views") if v.get("mapped")])
+        if app is not None and app.child.poll() is None:
+            heard = app.ask("touches")
+            print("     touches: %s\n     the app was busy (until, ms): %s" % (heard["touches"], heard["busy"]), flush=True)
+
+    def still(self, most=3.0):
+        """Wait until the compositor moves nothing any more."""
+        end = time.monotonic() + most
+        while self.motion and time.monotonic() < end:
+            if not self.call("kite-mobile/frames").get("moving"):
+                return
+            time.sleep(0.03)
+
+    def caught_up(self):
+        """As still(), and everything is painted: in software the last frames of a movement are still being
+        painted for half a second, and a finger's events wait for that; a picture of the screen does too."""
+        self.still()
+        self.picture(os.path.join(self.dir, "caught-up.png"))
+        self.stalled = 0
+
     # -- a finger, in the screen's logical units
     def touch(self, x, y, finger=0):
+        began = time.monotonic()
         self.call("stipc/touch", finger=finger, x=float(x), y=float(y))
+        took = (time.monotonic() - began) * 1000
+        self.stalled = max(self.stalled, took)
+        if took > 120:
+            print("     the compositor was busy for %d ms when a finger moved" % took, flush=True)
 
     def lift(self, finger=0):
         self.call("stipc/touch_release", finger=finger)
@@ -197,6 +256,13 @@ class Session:
             self.touch(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps)
         time.sleep(rest / 1000.0)
         self.lift()
+
+    def back(self):
+        """The Back gesture; without the plug-in the key."""
+        if self.motion:
+            self.drag(1, 300, 130, 300, ms=160)
+        else:
+            self.key("KEY_BACK")
 
     def key(self, name):
         for down in (True, False):
@@ -221,6 +287,30 @@ class Session:
             f.truncate()
             f.write(kept.replace("[org/gnome/desktop/interface]\n",
                                  "[org/gnome/desktop/interface]\ntext-scaling-factor=%.2f\n" % text))
+
+    def keyboard(self):
+        """The phone's own keyboard, running and out of sight."""
+        child = self.start(["python3", "/usr/lib/kite/mobile/kite-mobile-keyboard"])
+        self.wait(lambda: self.ask_keyboard("org.freedesktop.DBus.Peer.Ping") == 0, 12, "the keyboard did not start")
+        return child
+
+    def ask_keyboard(self, method, *words):
+        return subprocess.run(["gdbus", "call", "--session", "--dest", "org.kiteos.Keyboard", "--object-path", "/org/kiteos/Keyboard",
+                               "--method", method if "." in method else "org.kiteos.Keyboard." + method, *words], env=self.env,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30).returncode
+
+    def keyboard_top(self):
+        """Where the keyboard on the screen begins (y), or None."""
+        if self.motion:                         # it is mapped always; the compositor knows whether it is up
+            if not self.call("kite-mobile/state").get("keyboard"):
+                return None
+            return HEIGHT // SCALE - next(v["geometry"]["height"] for v in self.call("window-rules/list-views")
+                                          if v.get("app-id") == "kite-osk")
+        for view in self.call("window-rules/list-views"):
+            if view.get("app-id") == "kite-osk" and view.get("mapped"):
+                y = view["geometry"]["y"]
+                return y if y < HEIGHT // SCALE - 8 else None
+        return None
 
     def app(self, command, env=None):
         """Start COMMAND (a Python program is given the probe) -> App."""
@@ -285,7 +375,7 @@ class App:
             except OSError:
                 return False
         session.wait(connected, 20, "the program did not start")
-        self.socket.settimeout(25)
+        self.socket.settimeout(25)              # a program that hangs is a finding, not a test that hangs
         self.stream = self.socket.makefile("rwb")
 
     def ask(self, word, **data):
@@ -306,6 +396,7 @@ class App:
 
     def quiet(self, settle=0):
         self.ask("quiet", settle=settle)
+        self.session.still()
 
     def tree(self):
         tree = self.ask("tree")
@@ -339,6 +430,7 @@ class App:
         if self.child.poll() is None:
             os.killpg(self.child.pid, signal.SIGKILL)
             self.child.wait()
+        self.session.still()
 
 
 def step(session, app, line):
@@ -388,6 +480,8 @@ def shoot(screen, out):
                 if screen.get("setup"):
                     subprocess.run(screen["setup"], shell=True, check=True, env=session.env, cwd=session.home,
                                    stdout=session.log, stderr=session.log)
+                if keyboard:
+                    keys = session.keyboard()
                 app = session.app(screen["run"], screen["env"])
                 app.quiet(int(screen.get("settle", 0)))
                 for line in screen["steps"]:
@@ -396,13 +490,14 @@ def shoot(screen, out):
                     app.ask("bring")
                     app.quiet()
                 if keyboard:
-                    keys = session.start(["python3", os.path.join(HERE, "keys.py")])
-                    session.wait(lambda: any(v.get("layer") == "overlay" for v in
-                                             session.call("window-rules/list-views")), 10, "no keyboard")
-                    end = time.monotonic() + 1.5
-                    while time.monotonic() < end and max(w["height"] for w in app.tree()["windows"]) > size[1] // SCALE * 0.8:
-                        time.sleep(0.1)
+                    if session.keyboard_top() is None:          # the steps tapped no field
+                        session.ask_keyboard("Show")
+                    session.wait(session.keyboard_top, 4, "no keyboard")
+                    time.sleep(0.4)
                     app.quiet()
+                    if session.call("kite-mobile/state").get("keyboard_height") == 0:
+                        print("%s:" % screen["name"])
+                        session.tell(app)
                 time.sleep(0.15)
                 session.picture(path)
                 tree = app.tree()

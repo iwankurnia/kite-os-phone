@@ -60,7 +60,8 @@ A card is where it goes (98 %) after 0.2 to 0.3 s; the last pixels take up to 0.
 ## For the shell
 **In the phone's `wayfire.ini`** (`kiteos/src/compositor/kite-wayfire/phone.ini` is the list the films run with): `kite-mobile-motion`; never beside it
 kite-animate, kite-decor, kite-place, kite-overview, kite-edge, kite-peek, kite-switcher, kite-screens, kite-touchpad, grid, move, resize or
-vswitch: they move the same windows. `[workarounds] enable_input_method_v2 = true`, or no text field is ever heard of.
+vswitch: they move the same windows. The plug-in `input-method-v1`, or no
+text field is ever heard of: KiteOS's keyboard speaks it. `[workarounds] enable_input_method_v2` stays off, it switches that plug-in off.
 Options of `[kite-mobile-motion]`: `reduce_motion`, `text_scale`, `font`, `bars` (namespaces of status bar and gesture bar: over everything,
 gone while an app is full screen), `keyboard`, `bubble_color`, `bubble_ink`. Battery saver is read from `/run/kite/power`.
 

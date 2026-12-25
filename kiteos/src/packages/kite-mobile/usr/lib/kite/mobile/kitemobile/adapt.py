@@ -27,7 +27,7 @@ gi.require_version("Gtk", "3.0")
 import kiteui  # noqa: E402
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
-from . import glass, look, metrics, sheet, widgets, window  # noqa: E402
+from . import glass, look, metrics, oskclient, sheet, widgets, window  # noqa: E402
 from .scroll import Kinetic, Scroller  # noqa: E402
 from .touch import claim  # noqa: E402
 
@@ -474,6 +474,10 @@ class SideLayout(Gtk.Stack):
         if isinstance(self.header, Header):
             self.header.bar.put(self.button, False, first=True)
         self.as_tabs, self.tab_items = False, None
+        for field in _all(side, Gtk.Entry):         # 12 in a laptop's side bar; here it stands over the list's cards
+            if field.get_margin_start() == field.get_margin_end() == metrics.GAP:
+                field.set_margin_start(metrics.MARGIN)
+                field.set_margin_end(metrics.MARGIN)
         self.lists = _all(side, Gtk.ListBox)
         self.looking = 0
         for box in self.lists:
@@ -651,6 +655,7 @@ def dialog_look(dialog):
         area.set_homogeneous(True)
         area.set_spacing(metrics.GAP)
     dialog.connect("show", _dialog_fits)
+    window.never_pale(dialog)
     return dialog
 
 
@@ -674,6 +679,9 @@ def popover_sheet(popover, parent, title=None):
     if child is None:
         return None
     one = sheet.Sheet(parent, title or sheet.menu_title(parent))
+    for label in _all(child, Gtk.Label):            # a pop-up is as wide as its words, a sheet as the screen
+        if not label.get_ellipsize() and label.get_ancestor(Gtk.Button) is None:
+            label.set_line_wrap(True)
     popover.remove(child)
     one.add(child)
     popover.kite_sheet = one
@@ -755,7 +763,7 @@ def install(ui):
     for name, new in (("Window", Window), ("SideLayout", SideLayout), ("Row", widgets.Row), ("Card", widgets.Card),
                       ("page", page), ("page_title", _PageTitle), ("pill_group", pill_group),
                       ("choice_or_list", choice_or_list), ("popup_menu", popup_menu), ("confirm", confirm),
-                      ("message", message), ("ask_text", ask_text), ("dialog_look", dialog_look)):
+                      ("message", message), ("ask_text", ask_text), ("dialog_look", dialog_look), ("tap_types", oskclient.opens_for)):
         setattr(ui, name, new)
     ui.section_label = widgets.Section
     ui.card_box = lambda child, padding=0: widgets.Panel(child)

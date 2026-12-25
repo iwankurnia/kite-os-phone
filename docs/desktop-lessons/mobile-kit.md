@@ -1,0 +1,52 @@
+# Lessons for the desktop from the phone kit
+
+Checked against kite-os on 25 December 2026 (release 2026.12.16). Best first.
+
+## 1. Pictures of every window in GitHub's build, checked by numbers
+
+- **What:** each push opens KiteOS's apps in a headless Wayfire, photographs them in light, dark and large text, and fails when words are
+  cut off or unreadable, something reaches out of the window, or a button has no name. The owner sees fewer small faults after a
+  release; the pictures show a change without starting a computer.
+- **Evidence:** `tests/mobile` here: about 45 screens in 110 pictures take about a minute on GitHub's free arm64 machine, with a software
+  screen (`vkms`) and llvmpipe; two to four minutes with everything. On KiteOS's unchanged apps it found real faults at once (lesson 2).
+- **In kite-os today:** `tests/rig`, `tests/clock-ui`, `paint-ui` and `notes-ui` take such pictures by hand; no workflow does, and nothing
+  measures contrast or cut words.
+- **Change:** tests only, medium: take `inside.py`, `probe.py` and `checks.py`, laptop sizes (1366 x 768 at 1, 1920 x 1080 at 1.25), and
+  leave out the touch sizes. Risk: a red run for a matter of taste, so begin with words, contrast and names only.
+- **How to check:** put a grey word on a grey card: the run must name it.
+
+## 2. Two contrasts under 4.5:1, and icon buttons without a name
+
+- **What:** the calculator's + − × ÷ keys in light mode are the accent on its own soft fill: 3.4:1 with the default wallpaper. Muted words on
+  the page (Clock's note under the alarms, the recorder's hint, the Text Editor's status line) have 4.45:1. Both are hard to
+  read in sunlight. And a screen reader calls most icon buttons "button".
+- **Evidence:** measured in the pictures of run 51651492411 here: `#2a71ea` on `#d4e1f5`, `#6f7072` on `#f0f3f7`. The buttons:
+  `kiteui.round_button` sets only a tooltip, which GTK 3 gives a screen reader as a description, not as the name.
+- **In kite-os today:** `kite_muted` is the text colour at 62 % (`kite-ui.css`); `kiteui.py` never calls `get_accessible()`.
+- **Change:** kite-shell, small: `kite_muted` at 70 %; accent-coloured words from a colour that is made readable on the soft fill
+  (`kitemobile/look.py`, `readable()`, ten lines; the dark mode has this already in `kitetheme.dark_accent`); `round_button` and
+  `pill_button` set the accessible name from the tooltip, without the key in brackets. Risk: none seen; muted text gets slightly darker.
+- **How to check:** the numbers with any contrast tool; Orca says "Back" on Settings' and Music's buttons.
+
+## 3. Lists that glide as on a phone, for touch screens
+
+- **What:** on a laptop with a touch screen a flicked list goes on as far as one expects from a phone, a second flick adds to the first, and it
+  ends without the slow creep at the end.
+- **Evidence:** GTK 3 slows a list by friction alone, with factor 4 (its `gtkkineticscrolling.c`), so a flick at 1,000 px/s ends after 250 px;
+  phones go 400 to 500. `kitemobile/scroll.py` and `curves.py` replace it for touch only: 370 px, and a fixed drag that ends it. How
+  it feels has not been tried by hand yet: wait for the phone.
+- **In kite-os today:** GTK's own kinetic scrolling (`kitetouch.py` only switches it off while a finger holds something).
+- **Change:** kite-shell, medium: `Kinetic` for the scrollers kiteui makes. Risk: it has to live beside `kitetouch.py`'s rules (hold to grab).
+  A gesture that takes a finger over must also take back the mouse press GTK made of it (`kitemobile/touch.py`), or the row under it
+  is pressed when the finger lifts.
+- **How to check:** `tests/mobile/behave.py` has the checks; then the Fujitsu.
+
+## 4. App icons of one size to the eye
+
+- **What:** in Start, the dock and Task view a round, a flat and a narrow icon look equally large and stand in the middle by weight.
+- **Evidence:** `kitemobile/widgets.py`, `visual()`: the area an icon covers and its centre, worked out once from its picture; scaled by at most
+  12 %, moved by at most 4 %. The owner asked for it on the phone's dock.
+- **In kite-os today:** icons are drawn in one square size; `artwork/icons` gives each its own outline.
+- **Change:** kite-shell, small, or better in the generator (`kite-icons.py`), so that every program gets it. Risk: icons of other makers have
+  a full square and would shrink; only KiteOS's own names.
+- **How to check:** a row of Clock, Files, Phone and Music, squinting.

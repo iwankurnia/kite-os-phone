@@ -1,0 +1,3 @@
+run = kite-mobile-gallery board-pin
+variants = light dark
+settle = 300

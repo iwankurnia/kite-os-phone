@@ -948,7 +948,8 @@ class phone_t
         }
 
         auto who = wf::get_core().seat->get_active_view();
-        return !who || (task_of(who) == t);
+        // A pop-up of the app's (the handle under GTK's text cursor) may have it.
+        return !who || (who->role == wf::VIEW_ROLE_UNMANAGED) || (task_of(who) == t);
     }
 
     /** An X11 program says nothing of its text fields, so the keyboard cannot
@@ -998,6 +999,11 @@ class phone_t
             g.height = std::round(room.height / fit);
             g.x = room.x + (room.width - g.width) / 2;
             g.y = room.y + (room.height - g.height) / 2;
+        }
+
+        if (t.place != g)
+        {
+            t.reminded = 0;
         }
 
         t.place = g;
@@ -1133,7 +1139,9 @@ class phone_t
             {
                 if (d->motion == s)
                 {
-                    return {0, 0, keyboard_height() > 0 ? 0 : 24, 0};
+                    // One as tall as the screen is a page, under the status bar.
+                    const bool page = d->height >= screen().h - keyboard_height() - 1;
+                    return {page ? 36 : 0, 0, keyboard_height() > 0 ? 0 : 24, 0};
                 }
             }
         }
@@ -1853,12 +1861,21 @@ class phone_t
 
         const auto scr = screen();
         const auto g   = v->get_pending_geometry();
-        const int h    = std::min<int>(g.height, scr.h - keyboard_height());
+        if (g.height != s.height)
+        {
+            s.wish = g.height; // its own doing, not ours
+        }
+
+        const int h = std::min<int>(s.wish, scr.h - keyboard_height());
         const wf::geometry_t want{0, (int)(scr.h - keyboard_height()) - h, (int)scr.w, h};
         s.height = h;
         if (want != g)
         {
-            v->toplevel()->pending().tiled_edges = wf::TILED_EDGES_ALL;
+            // A sheet of the kit's says itself how high it is, also later: GTK
+            // keeps a tiled window at the size it was given. A plain dialog is
+            // tiled, so that it draws no shadow and no round corners of its own.
+            const bool own = s.motion && (s.motion->role == KITE_MOTION_SURFACE_V1_ROLE_SHEET);
+            v->toplevel()->pending().tiled_edges = own ? 0 : wf::TILED_EDGES_ALL;
             v->set_geometry(want);
         }
     }
@@ -2089,6 +2106,10 @@ class phone_t
             for (auto& s : t->sheets)
             {
                 place_sheet(*s);
+                if (!s->leaving && (hold_sheet != s->id))
+                {
+                    s->in.to(s->height, tuning::SHEET);     // a tall one is shorter now, or its old self again
+                }
             }
         }
 
@@ -4820,7 +4841,7 @@ class phone_t
         if (auto s = sheet_of(v))
         {
             place_sheet(*s); // Wayfire puts a dialog in the middle of its window after it has mapped
-            if ((g.height != s->height) && !s->leaving)
+            if ((s->in.target != s->height) && !s->leaving)     // as much of it is up as there is now
             {
                 if (hold_sheet != s->id)
                 {
@@ -4830,6 +4851,7 @@ class phone_t
                 go("sheet-in");
             }
 
+            send_insets();
             return;
         }
 
@@ -4843,6 +4865,15 @@ class phone_t
         if ((g.width > t->place.width) && (g.width > t->least))
         {
             t->least = g.width; // it would not become as narrow as it was asked to
+            place(*t);
+        }
+
+        if ((g.height > t->place.height) && !t->shrink && (t->reminded < 3))
+        {
+            // It drew its old size once more after the time for the new one was
+            // up. Wayfire takes that for its wish; it is asked again. (Three
+            // times: one that cannot be lower stays as it is.)
+            t->reminded++;
             place(*t);
         }
 
@@ -5190,6 +5221,7 @@ class phone_t
         j["app_id"] = app ? t->app_id : "";
         j["panel"]  = start.open ? "start" : (shade_left.open ? "shade_left" : (shade_right.open ? "shade_right" : ""));
         j["keyboard"]   = keyboard.up;
+        j["keyboard_height"] = keyboard_height();       // what the app in front leaves free for it
         j["keyboard_button"] = app && hides_fields(*t);
         j["fullscreen"] = front_is_fullscreen();
         j["fitted"] = app && t->shrink;
