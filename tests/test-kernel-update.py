@@ -4,6 +4,7 @@ packages, real locks. Everything that can go wrong before, while and after BOOT 
 
 As root, and only on a machine that may be thrown away (it installs packages and files into /usr and /var):
   sudo KITE_TEST_MACHINE=1 python3 -B tests/test-kernel-update.py
+With KITE_TEST_BUSYBOX=1 boot-partition runs with busybox's shell and programs, as it does in the start-up image.
 """
 import contextlib
 import hashlib
@@ -170,6 +171,14 @@ now = {"kernel": OLD}
 kk.running = lambda: now["kernel"]
 os.makedirs(W + "/bin")
 PATH = os.environ["PATH"]
+if os.environ.get("KITE_TEST_BUSYBOX"):
+    box = W + "/busybox"
+    os.makedirs(box)
+    must("busybox", "--install", "-s", box)
+    with open(PACKAGE + "/usr/lib/kite/phone/boot-partition", encoding="utf-8") as f:
+        text = f.read().replace("#!/bin/sh", "#!%s/sh" % box, 1).replace("set -u\n", "set -u\nPATH=%s/bin:%s\n" % (W, box), 1)
+    with open("/usr/lib/kite/phone/boot-partition", "w", encoding="utf-8") as f:
+        f.write(text)
 
 
 def power(level, online=0):
@@ -204,7 +213,7 @@ def faulty(name, text):
         os.unlink(path)
     if text:
         with open(path, "w", encoding="ascii") as f:
-            f.write("#!/bin/bash\nreal=%s\n%s\n" % (shutil.which(name, path=PATH), text))
+            f.write("#!/bin/bash\nPATH=%s\nreal=%s\n%s\n" % (PATH, shutil.which(name, path=PATH), text))
         os.chmod(path, 0o755)
     os.environ["PATH"] = W + "/bin:" + PATH
 

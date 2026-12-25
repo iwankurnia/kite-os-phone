@@ -1,0 +1,35 @@
+name: Updates
+# What changes a phone that is in use: KiteOS's packages (kite-update) and the kernel in BOOT
+# (kite-kernel, boot-partition), with everything that can go wrong on the way. docs/UPDATES.md
+on:
+  push:
+    paths: ['tests/test-kernel-update.py', 'tests/test-phone-update.sh', 'tests/phone-update.py', 'tests/release/**',
+            'packages/kite-device-phone/**', 'devices/*/package/usr/share/kite/device/boot.conf', 'devices/*/device.conf',
+            'kiteos/src/packages/kite-system/usr/bin/kite-update', 'tools/release/**', '.github/workflows/updates.yml']
+  workflow_dispatch:
+concurrency:
+  group: updates-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read}
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scripts
+        run: shellcheck -s dash packages/kite-device-phone/usr/lib/kite/phone/{boot,lock}-partition* && shellcheck tests/test-phone-update.sh
+      - name: A new kernel into BOOT (loop devices, real packages)
+        run: sudo KITE_TEST_MACHINE=1 python3 -B tests/test-kernel-update.py
+      # the start-up image runs it with busybox
+      - name: The same with busybox
+        run: |
+          sudo apt-get install -y -q --no-install-recommends busybox-static > /dev/null
+          sudo KITE_TEST_MACHINE=1 KITE_TEST_BUSYBOX=1 python3 -B tests/test-kernel-update.py
+  packages:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: KiteOS's updates (a container, real packages)
+        run: tests/test-phone-update.sh --in-container
