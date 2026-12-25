@@ -66,17 +66,27 @@ find_it() { # sets DEV, or refuses
 	case $NAME in BOOT|boot) ;; *) refuse "\"$NAME\" is never written" ;; esac
 	case $SIZE in ''|*[!0-9]*) refuse "The size of $NAME is not known" ;; esac
 	found=
-	for b in /sys/class/block/*; do
-		[ -f "$b/partition" ] || continue
-		grep -qx "PARTNAME=$NAME" "$b/uevent" 2>/dev/null || continue
-		b=$(readlink -f "$b")
-		disk=${b%/*}
-		# never a memory card or a stick, whatever it calls its partitions
-		[ "$(cat "$disk/device/type" 2>/dev/null)" != SD ] || continue
-		[ "$(cat "$disk/removable")" = 0 ] || continue
-		case $(readlink -f "$disk") in */usb*) continue ;; esac
-		[ -z "$found" ] || refuse "There are two partitions called $NAME"
-		found=$b
+	# A file that somebody has opened as a disk, which any app may do, must not even count as
+	# a second one, or an app could keep the former kernel from being put back. It is looked
+	# at only where there is nothing else (the tests; whoever writes there writes to that file).
+	for made_up in '' 1; do
+		[ -z "$found" ] || break
+		for b in /sys/class/block/*; do
+			[ -f "$b/partition" ] || continue
+			grep -qx "PARTNAME=$NAME" "$b/uevent" 2>/dev/null || continue
+			b=$(readlink -f "$b")
+			disk=${b%/*}
+			# never a memory card or a stick, whatever it calls its partitions
+			[ "$(cat "$disk/device/type" 2>/dev/null)" != SD ] || continue
+			[ "$(cat "$disk/removable")" = 0 ] || continue
+			case $disk in
+			*/usb*) continue ;;
+			*/virtual/*) [ -n "$made_up" ] || continue ;;
+			*) [ -z "$made_up" ] || continue ;;
+			esac
+			[ -z "$found" ] || refuse "There are two partitions called $NAME"
+			found=$b
+		done
 	done
 	[ -n "$found" ] || refuse "The phone's storage has no partition called $NAME"
 	disk=${found%/*} DEV=/dev/${found##*/}

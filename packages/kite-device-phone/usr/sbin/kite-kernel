@@ -582,6 +582,7 @@ def started():
     if not trial and {"SIZE", "SHA256"} <= holds.keys() and (holds.get("KERNEL") == running() or second()):
         return
     try:
+        settled()
         device = place()
     except Refused as e:
         say(str(e))

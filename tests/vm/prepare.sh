@@ -164,6 +164,9 @@ head = b"ANDROID!" + struct.pack("<10I", len(kernel), 0x10008000, len(packed), 0
 open(os.path.join(w, "recovery.img"), "wb").write(head.ljust(page, b"\0") + kernel + bytes(-len(kernel) % page) + packed)
 open(path, "w").write(text)
 EOF
+# A file that says it is a disk with a BOOT of its own: any app can open one as a disk
+truncate -s 100M "$MNT/usr/share/kite-test-cut/forged.img"
+printf 'label: gpt\nstart=1MiB, size=32MiB, name="BOOT"\nstart=33MiB, name="USERDATA"\n' | sfdisk -q "$MNT/usr/share/kite-test-cut/forged.img"
 umount "$MNT"
 
 echo "==> disk"

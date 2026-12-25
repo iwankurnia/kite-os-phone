@@ -18,8 +18,31 @@ How it works: [../UPDATES.md](../UPDATES.md); what the track itself says: [updat
 | Low | A storage that reports an error on "keep it" counted as good once it could be read back | a kernel that is gone after a power cut | "the storage never says" |
 | Low | A full disk between the failed and the rescuing write; notes cut off; two partitions that share sectors; heat near the limit; "former kernel" on the screen for one that is not; leftovers of an update put over other packages later; one break of the network lost the whole download | see the tests | each has one |
 
-## Tried in order to write elsewhere than BOOT
-See the table in the report of this audit in [../AUDITS.md](../AUDITS.md); every row is a test or a line of the kernel.
+| Low | Any app may open a file as a disk (udisks); one with a partition BOOT in it counted as a second one | "two partitions called BOOT": no kernel written, nor the former one put back. Never a write elsewhere | `phonevm.py`, forged.img |
+| Low | An Image run of one part of the tests, or of the development image, made a commit fit for a release | a release without the whole test | `run-name` in image.yml |
 
-## State
-Work in progress: runs and the second round are noted here when they are done.
+Nothing critical was found: no way to make `boot-partition` write to another partition of the phone.
+
+## Tried in order to write elsewhere than BOOT
+| Tried | What stops it |
+|---|---|
+| Another name in boot.conf; BOOT with RECOVERY's size; a smaller one; another number or first sector than noted; two of that name | refused, `test-kernel-update.py` |
+| A table in which BOOT and RECOVERY share sectors | refused now, new test |
+| A card, a stick, a file opened as a disk | passed over: type SD, USB, virtual |
+| The device's node pointing elsewhere | number in /dev and /sys compared; after unlocking, the lock of the partition found in /sys is looked at |
+| An image larger than BOOT | refused; the kernel ends a write at the partition's end |
+| Two writers, a killed writer whose dd goes on | one lock, held by the last of them; waited for |
+| Forged notes | /var/lib/kite/boot is root's; what they name is compared with the file and with BOOT |
+
+What it cannot stop: root writing to the whole disk by itself.
+
+## State, 25 December 2026, stopped by the usage limit
+- On the laptop, good: lint, unit (188), KiteOS's `system` (478), `test-put-back.sh`, the four update screens (0 findings, pictures not looked at yet).
+- **Not proven yet:** `test-kernel-update.py` and `phone-update.py` with the new tests. Updates run 51786486102 was under way, and does not have the last commit in it.
+- No Image, Kernel or Release run of this branch yet.
+
+## Next
+1. The Updates run of the last commit; mend what it shows.
+2. Look at the screens; second round over these changes, until nothing above low is found.
+3. Merge main, `tools/local round`, then one Kernel run and after it one Image run (`kernel_update` has new checks: a cut-off update, a forged disk).
+4. The record in `docs/AUDITS.md`, the report.

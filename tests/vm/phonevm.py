@@ -740,6 +740,9 @@ def kernel_update(folder, out, r):
     _code, text = vm.run("cat /var/lib/kite/boot/holds /var/lib/kite/boot/place; cat /sys/class/block/vda5/ro")
     r.check("the first good start notes which kernel BOOT holds, and where that is", "NUMBER=5" in text and "KERNEL=" in text
             and text.endswith("1"), " ".join(text.split()))
+    code, text = vm.run("losetup -P -f /usr/share/kite-test-cut/forged.img && sleep 1 && grep -l PARTNAME=BOOT /sys/class/block/*/uevent; "
+                        "/usr/lib/kite/phone/boot-partition find; losetup -D")
+    r.check("a file opened as a disk with a BOOT in it is not taken for one, and stops nothing", "loop0p1/uevent" in text and text.endswith("/dev/vda5"), text)
     code, text = vm.run("dpkg -i /usr/share/kite-test/*.deb", 120)
     r.check("the packages with a new kernel install", code == 0, text[-300:])
     r.check("which writes nothing", boot_holds(folder, "boot-old.img") and kernel_state(vm) == "ready", kernel_state(vm))

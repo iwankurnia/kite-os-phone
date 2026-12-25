@@ -43,8 +43,8 @@ begin() { # STATE of the trial ("" for none), attempts, codes of the writer, but
 	echo "$2" > "$W/state/attempts"
 	attempts=$2
 	: > "$W/former.img"
-	printf '%s\n' $3 > "$W/codes"
-	printf '%s\n' $4 > "$W/keys"
+	tr ' ' '\n' <<< "$3" > "$W/codes"
+	tr ' ' '\n' <<< "$4" > "$W/keys"
 	: > "$W/out"
 }
 run() { # what runs, second or nothing, battery
