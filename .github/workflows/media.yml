@@ -5,6 +5,8 @@ name: Phone apps
 # "screens-files", "screens-media", "screens-tools"; docs/MOBILE-KIT.md).
 on:
   push:
+    # Branches are tested on the laptop (tools/local); by hand: gh workflow run media.yml --ref BRANCH
+    branches: [main]
     paths:
       - 'tests/media/**'
       - 'tests/mobile/**'
