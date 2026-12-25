@@ -244,7 +244,7 @@ button.km-chip:checked { background-color: @kite_accent; color: @kite_on_accent;
 
 /* thin, and only while the page moves */
 .km-window scrollbar, .km-window scrollbar trough { background: none; border: none; }
-.km-window scrollbar slider { min-width: 3px; min-height: 40px; border-radius: 2px; border: 2px solid transparent; }
+.km-window scrollbar slider { min-width: 3px; min-height: 40px; border-radius: 2px; border: 2px solid transparent; background-clip: padding-box; }
 
 /* ==== apps written for a laptop (kitemobile/adapt.py) ==== */
 button.km-bar-button, .km-head button.kite-round, .km-head button.kite-pill {

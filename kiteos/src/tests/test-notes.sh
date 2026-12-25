@@ -61,9 +61,9 @@ check "its app icon is in kite-shell's KiteOS theme (shown before it is installe
     "grep -q 'app(\"kite-notes\"' '$REPO/artwork/icons/kite-icons.py'"
 check "Preview stays the PDF viewer (Notes is only offered under Open with)" bash -c \
     "grep -q '^application/pdf=kite-preview.desktop' '$REPO/packages/kite-shell/etc/xdg/mimeapps.list'"
-check "no polling: the only timers are the save and push delays, the shape-snap hold, the pen note and the settle after moving" bash -c "
+check "no polling: the only timers are the save, typing and push delays, the shape-snap hold, the pen note and the settle after moving" bash -c "
     n=\$(grep -ho 'timeout_add[_a-z]*(' '$LIB'/kitenotes/*.py | wc -l)
-    [ \"\$n\" -le 8 ] || { echo \"\$n timers\"; exit 1; }"
+    [ \"\$n\" -le 9 ] || { echo \"\$n timers\"; exit 1; }"
 
 echo
 echo "notes tests: $pass passed, $fail failed"

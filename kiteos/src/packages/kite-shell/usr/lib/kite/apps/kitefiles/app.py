@@ -15,6 +15,8 @@ from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 import kiteui  # noqa: E402
 
+from kiteapps import common  # noqa: E402
+
 from . import places  # noqa: E402
 from .clipboard import Clipboard  # noqa: E402
 
@@ -85,6 +87,7 @@ class FilesApp(kiteui.Application):
         if settings is not None:
             settings.set_property("gtk-menu-images", True)
         self.clipboard = Clipboard()
+        self.phone = common.phone("files.window")        # a phone's screens, else None
 
     def do_activate(self):
         if self.skip_activate:            # app.run's own activation, once
@@ -98,6 +101,9 @@ class FilesApp(kiteui.Application):
         for TEXT, as Enter in its search field does."""
         folder = folder if folder and os.path.isdir(folder) else os.path.expanduser("~")
         win = self.open_window(folder)
+        if self.phone:
+            win.search_for(text)
+            return win
 
         def go():
             win.start_search()
@@ -108,10 +114,13 @@ class FilesApp(kiteui.Application):
         return win
 
     def show_properties(self, path):
-        from .properties import Properties
-        from .view import Entry
         if not path or not os.path.lexists(path):
             return
+        if self.phone:
+            self.open_window(None).show_details(path)
+            return
+        from .properties import Properties
+        from .view import Entry
         dialog = Properties(None, [Entry(path)])
         dialog.set_application(self)          # keeps the app running while it is open
 
@@ -125,7 +134,10 @@ class FilesApp(kiteui.Application):
             if path is None:
                 uri = f.get_uri()
                 win = self.open_window(None)
-                win.sidebar._mount_uri(uri)
+                if self.phone:
+                    win.connect_to(uri)
+                else:
+                    win.sidebar._mount_uri(uri)
                 continue
             self.open_window(path)
 
@@ -180,11 +192,14 @@ class FilesApp(kiteui.Application):
         GLib.timeout_add(100, finish)
 
     def open_window(self, location):
-        from .window import FilesWindow
+        if not self.phone:
+            from .window import FilesWindow
         select = None
         if location and location not in places.SPECIAL and os.path.lexists(location) and not os.path.isdir(location):
             select = [location]
             location = os.path.dirname(location)
+        if self.phone:
+            return self.phone.open_window(self, location, select)
         win = FilesWindow(self, location, select)
         win.present()
         return win

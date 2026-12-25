@@ -1,0 +1,179 @@
+/* The phone screens of Files, Camera, Music, Video, Preview, Notes, Text
+ * Editor, Terminal, Calculator, Screenshot, Sound Recorder, Paint and Font
+ * Viewer (kitemedia), over mobile.css: only what the kit does not have, in
+ * KiteOS's colour names. Class names begin with "kk-".
+ * Everything is of the kit's families (mobile.css, at the top): distances 4 8 12
+ * 16 24, round 8 12 16 24 or half the height, words by the kit's classes. */
+
+/* ---- a long list's cells draw themselves (longlist.py) ---- */
+.km-window button.kk-cell, .km-window button.kk-cell:active, .km-window button.kk-cell:focus {
+    border-radius: 12px;
+    background: none; border: none; box-shadow: none; padding: 0; min-height: 0; min-width: 0; outline: none;
+}
+
+/* ---- what floats over a page's foot, on glass ---- */
+.km-foot.kk-floating { background: none; padding: 0 16px; }
+.kk-tools, .kk-note { background: none; border-radius: 12px; box-shadow: 0 2px 8px alpha(black, 0.12); }
+button.kk-tool {
+    min-height: 64px; min-width: 48px; padding: 0; border: none; border-radius: 12px; box-shadow: none;
+    background-image: none; background-color: transparent; color: @theme_fg_color;
+}
+button.kk-tool label { color: inherit; }
+button.kk-tool:active { background-color: @km_press; }
+button.kk-tool:checked, button.kk-tool.on { background-color: @kite_accent_soft; color: @km_accent_words; }
+button.kk-tool:disabled { background-color: transparent; }
+.kk-note { min-height: 64px; }
+.kk-note-words, button.kk-note-words {
+    min-height: 64px; padding: 0 8px 0 16px; border: none; border-radius: 12px; box-shadow: none;
+    background-image: none; background-color: transparent; color: @theme_fg_color;
+}
+button.kk-note-words:active { background-color: @km_press; }
+
+/* ---- places ---- */
+button.kk-tile {
+    min-height: 78px; padding: 8px 4px; border-radius: 12px; border: 1px solid @km_line; box-shadow: none;
+    background-image: none; background-color: @kite_surface; color: @theme_fg_color;
+}
+button.kk-tile label { color: @theme_fg_color; }
+button.kk-tile:active { background-color: @km_press; }
+
+/* ---- Calculator ---- */
+.kk-display { padding: 12px 16px; }
+.kk-display.kk-lying { padding: 0 16px; }
+.km-window entry.kk-sum, .km-window entry.kk-sum:focus {
+    min-height: 64px; padding: 0; background: none; border: none; border-radius: 0; box-shadow: none;
+    font-size: 42pt; font-weight: 400; letter-spacing: -1px; font-feature-settings: "tnum";
+}
+.km-window entry.kk-sum.kk-s1 { font-size: 21pt; letter-spacing: 0; }
+.km-window entry.kk-sum.kk-s2 { font-size: 13.5pt; letter-spacing: 0; }
+.km-window entry.kk-sum.kk-s3 { font-size: 9pt; letter-spacing: 0; }
+.km-window .kk-lying entry.kk-sum { min-height: 48px; }
+label.kk-answer { color: @km_second; font-weight: 400; min-height: 24px; }
+label.kk-answer.error { color: @kite_danger_text; }
+.km-window button.kk-key { min-height: 48px; padding: 0; border: none; border-radius: 12px; box-shadow: none; color: @theme_fg_color; }
+.km-window button.kk-key.kite-key-num { box-shadow: inset 0 0 0 1px @km_line; }
+.km-window button.kk-key.kite-key-num label, .km-window button.kk-key.kite-key-op label,
+.km-window button.kk-key.kite-key-equals label { font-size: 21pt; font-weight: 400; }
+.km-window button.kk-key.kite-key-fn label { font-size: 13.5pt; font-weight: 400; }
+.km-window button.kk-key.kite-key-op label { color: @km_accent_words; }
+.km-window button.kk-key.kite-key-equals label { color: @kite_on_accent; }
+
+/* ---- a picture under the window (under.py): the window is glass there ---- */
+.km-window.kk-see-through, .km-window.kk-see-through.background { background-color: transparent; }
+
+/* ---- on a picture: dark glass with white words, in light and in dark ---- */
+.km-window button.kk-over { color: #ffffff; }
+.km-window button.kk-over image { background-color: alpha(black, 0.5); }
+.km-window button.kk-over:active image { background-color: alpha(black, 0.75); }
+.km-window button.kk-over.on image { background-color: alpha(white, 0.92); color: #1b1b1b; }
+.kk-over-chip { min-height: 32px; padding: 0 12px; border-radius: 16px; background-color: alpha(black, 0.55); }
+.kk-over-chip label { color: #ffffff; font-feature-settings: "tnum"; }
+
+/* ---- Camera ---- */
+.kk-cam-bar { padding: 16px 16px 40px 16px; background: none; }
+.kk-cam-bar.kk-across { padding: 16px; }
+button.kk-cam-shutter {
+    min-width: 72px; min-height: 72px; margin: 4px; padding: 0; border: none; border-radius: 40px;
+    background-image: none; background-color: @kite_accent; color: @kite_on_accent;
+    box-shadow: inset 0 0 0 4px @kite_page, 0 0 0 3px @kite_accent;
+    transition: background-color 150ms cubic-bezier(.2, 0, 0, 1);
+}
+button.kk-cam-shutter:active { background-color: shade(@kite_accent, 0.86); }
+button.kk-cam-shutter.video, button.kk-cam-shutter.recording {
+    background-color: @kite_danger; color: #ffffff; box-shadow: inset 0 0 0 4px @kite_page, 0 0 0 3px @kite_danger;
+}
+button.kk-cam-shutter.recording { background-color: #ffffff; color: @kite_danger; }
+button.kk-cam-shutter.counting {
+    background-color: @kite_fill_active; color: @theme_fg_color; box-shadow: inset 0 0 0 4px @kite_page, 0 0 0 3px @kite_fill_active;
+}
+button.kk-round { min-width: 48px; min-height: 48px; border-radius: 24px; background-image: none; border: none; box-shadow: none;
+    padding: 0; background-color: @kite_fill_hover; color: @theme_fg_color; }
+button.kk-round:active { background-color: @kite_fill_active; }
+button.kk-round.on, button.kk-round:checked { background-color: @kite_accent_soft; color: @km_accent_words; }
+label.kk-cam-seconds { color: @km_accent_words; }
+button.kk-cam-thumb { border-radius: 8px; }
+.kk-dot { min-width: 8px; min-height: 8px; border-radius: 4px; background-color: alpha(white, 0.5); }
+.on > .kk-dot { background-color: #8fb4ff; }
+.recording > .kk-dot { background-color: #ff6b70; }
+.km-segments.kk-cam-modes { background-color: alpha(black, 0.6); box-shadow: inset 0 0 0 1px alpha(white, 0.14); }
+.kk-cam-modes button.km-segment { min-width: 104px; color: #ffffff; }
+.km-window .kk-cam-modes button.km-segment label { color: #ffffff; }
+.kk-cam-modes button.km-segment:checked { background-color: alpha(white, 0.92); color: #1b1b1b; }
+.km-window .kk-cam-modes button.km-segment:checked label { color: #1b1b1b; }
+label.kk-cam-note { color: alpha(white, 0.8); }
+label.kk-cam-count { color: #ffffff; text-shadow: 0 0 2px alpha(black, 0.6), 0 2px 12px alpha(black, 0.5); }
+
+/* ---- players ---- */
+.km-window button.kk-play { min-width: 64px; min-height: 64px; border-radius: 32px; background-color: @kite_accent; color: @kite_on_accent; }
+.km-window button.kk-play:active { background-color: shade(@kite_accent, 0.88); }
+.km-window button.kk-play:active image { background-color: transparent; }
+.km-window button.kk-on { color: @km_accent_words; }
+.km-window button.kk-on image { background-color: @kite_accent_soft; }
+label.kk-figures { font-feature-settings: "tnum"; }
+
+/* ---- Video: on the film, dark glass and white words in light and in dark ---- */
+.kk-video-top { min-height: 64px; padding-bottom: 16px; background-image: linear-gradient(to bottom, alpha(black, 0.72), alpha(black, 0.5) 60%, alpha(black, 0)); }
+.kk-video-top label, .km-window .kk-video-top button { color: #ffffff; }
+.kk-video-card { padding: 12px 16px; border-radius: 16px; background-color: alpha(#202020, 0.88); box-shadow: inset 0 0 0 1px alpha(white, 0.14); }
+.km-window .kk-video-card label { color: alpha(white, 0.86); }
+.km-window .kk-video-card button.km-icon { color: #ffffff; }
+.km-window .kk-video-card button.kk-play { background-color: #ffffff; color: #1b1b1b; }
+.kk-video-card scale trough { background-color: alpha(white, 0.26); }
+label.kk-subtitle { color: #ffffff; font-weight: 500; text-shadow: 0 0 2px black, 1px 1px 1px black, -1px -1px 1px black, 1px -1px 1px black, -1px 1px 1px black, 0 2px 4px alpha(black, 0.8); }
+label.kk-over-word { padding: 12px 16px; border-radius: 24px; background-color: alpha(black, 0.6); color: #ffffff; font-feature-settings: "tnum"; }
+.kk-page-colour { background-color: @kite_page; }
+
+/* ---- Preview ---- */
+.kk-black { background: none; }
+.kk-canvas { background-color: #000000; }
+.kk-on-black label, .kk-on-black image { color: alpha(white, 0.9); }
+button.kk-tool.kk-square { min-height: 48px; min-width: 48px; }
+.kk-panel { padding: 16px; border-radius: 12px; background: none; box-shadow: 0 2px 8px alpha(black, 0.12); }
+button.kk-filter { padding: 4px; border: none; border-radius: 8px; box-shadow: none; background-image: none; background-color: transparent; color: @theme_fg_color; }
+button.kk-filter:active { background-color: @km_press; }
+button.kk-filter.chosen { background-color: @kite_accent_soft; color: @km_accent_words; }
+.kk-find { padding: 8px; }
+.kk-find entry { border-radius: 8px; }
+
+/* ---- Notes ---- */
+.kk-pill { padding: 4px; border-radius: 28px; background: none; box-shadow: 0 2px 8px alpha(black, 0.12); }
+.kk-pill button.kk-round, .kk-options button.kk-round { background-color: transparent; }
+.kk-pill button.kk-round:active, .kk-options button.kk-round:active { background-color: @km_press; }
+.kk-pill button.kk-round:checked, .kk-options button.kk-round:checked { background-color: @kite_accent_soft; color: @km_accent_words; }
+.kk-options { padding: 4px 8px; }
+.kk-options row { min-height: 56px; }
+.kk-line { min-height: 48px; padding: 0 8px; }
+.kk-inside { margin: 4px 0; }
+.kk-hint { padding: 12px 8px; }
+button.kk-tool.kk-low { min-height: 56px; }
+button.kk-words { padding: 0 16px; }
+.kite-notes-canvas { background-color: mix(@kite_page, @theme_fg_color, 0.05); }
+textview.kite-notes-editor, textview.kite-notes-editor text { background-color: transparent; }
+textview.kite-notes-editor { border: none; border-radius: 0; padding: 0; }
+
+/* ---- Text Editor ---- */
+.kk-row { min-height: 48px; padding: 4px; }
+scrolledwindow.kk-editor { padding-left: 8px; background-color: @kite_surface; }
+
+/* ---- Terminal: its keys on its own colour, in light and in dark ---- */
+.km-window button.kk-term-key { min-height: 48px; min-width: 48px; padding: 0; border: none; border-radius: 8px; box-shadow: none;
+    background-image: none; background-color: alpha(white, 0.12); color: #ffffff; }
+.km-window button.kk-term-key label { font-size: 10.5pt; font-weight: 500; color: inherit; }
+.km-window button.kk-term-key:active { background-color: alpha(white, 0.24); }
+.km-window button.kk-term-key:checked { background-color: @kite_accent; color: @kite_on_accent; }
+.km-window .kk-term-light button.kk-term-key { background-color: alpha(black, 0.08); color: #1b1b1b; }
+.km-window .kk-term-light button.kk-term-key:active { background-color: alpha(black, 0.16); }
+.km-window .kk-term-light button.kk-term-key:checked { background-color: @kite_accent; color: @kite_on_accent; }
+.kk-term vte-terminal { padding: 8px 16px; }
+
+/* ---- Sound Recorder ---- */
+.km-window button.kk-record {
+    min-width: 72px; min-height: 72px; padding: 0; border: none; border-radius: 36px; box-shadow: 0 2px 8px alpha(black, 0.12);
+    background-image: none; background-color: @kite_danger; transition: background-color 150ms cubic-bezier(.2, 0, 0, 1);
+}
+.km-window button.kk-record:active { background-color: shade(@kite_danger, 0.86); }
+.km-window button.kk-record:disabled { opacity: 0.5; }
+button.kk-record > box { min-width: 24px; min-height: 24px; border-radius: 12px; background-color: #ffffff; }
+button.kk-record.recording > box { border-radius: 8px; }
+.kk-player { padding: 16px; }
+.km-window button.kk-speed { min-width: 48px; padding: 0; }

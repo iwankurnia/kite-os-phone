@@ -1,0 +1,4 @@
+run = /usr/lib/kite/apps/kite-clock
+setup = sh /repo/tests/mobile/data/phone-clock.sh
+step = tap 22:00, Sun
+step = wait 400

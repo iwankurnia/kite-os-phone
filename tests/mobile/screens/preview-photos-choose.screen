@@ -1,0 +1,7 @@
+run = kite-preview
+setup = python3 /repo/tests/mobile/data/media.py folders photos document broken
+settle = 1200
+variants = light dark
+step = long IMG_
+step = wait 400
+group = media

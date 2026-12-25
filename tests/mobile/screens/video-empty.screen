@@ -1,0 +1,4 @@
+run = kite-video
+setup = python3 /repo/tests/mobile/data/media.py folders; rm -f "$HOME/Videos/"*
+settle = 800
+group = media

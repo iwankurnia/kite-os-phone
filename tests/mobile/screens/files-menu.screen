@@ -1,0 +1,8 @@
+run = kite-files
+setup = python3 /repo/tests/mobile/data/media.py folders
+settle = 400
+step = tap Browse
+step = tap Documents
+step = wait 300
+step = tap More for Flight booking.pdf
+group = files

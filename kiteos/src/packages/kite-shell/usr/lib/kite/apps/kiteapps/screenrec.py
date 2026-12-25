@@ -56,6 +56,7 @@ SOUNDS = ((SOUND_NONE, "None"), (SOUND_COMPUTER, "Computer sound"), (SOUND_MIC, 
 DEFAULT_SOUND = SOUND_NONE
 
 SAVER_FPS = 30                  # Battery saver: at most this many frames a second
+SMALL = None                    # (width, frames a second) of a video where the processor is a phone's
 X264_PRESET = "veryfast"        # software only: little CPU for a file still small enough
 FALLBACK_SECONDS = 5            # a VA-API run that fails sooner is tried again in software
 STOP_TERM_SECONDS = 10          # after SIGINT: SIGTERM if it has not ended by then
@@ -228,6 +229,10 @@ def recorder_command(out_path, geometry=None, va_device=None, audio=None, fps=No
         cmd += ["-c", "h264_vaapi", "-d", va_device]
     else:
         cmd += ["-c", "libx264", "-p", "preset=" + X264_PRESET, "-x", "yuv420p"]
+    if SMALL and not va_device:
+        cmd[cmd.index("preset=" + X264_PRESET)] = "preset=ultrafast"
+        cmd += ["-F", "scale=%d:-2" % SMALL[0]]
+        fps = min(fps or SMALL[1], SMALL[1])
     if fps:
         cmd += ["-r", str(int(fps))]
     if audio:

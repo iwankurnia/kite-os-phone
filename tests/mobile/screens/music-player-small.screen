@@ -1,0 +1,9 @@
+run = kite-music "$HOME/Music/The Lantern Choir"
+size = 360x640
+setup = python3 /repo/tests/mobile/data/media.py folders music
+settle = 2500
+variants = light text160
+step = tap Open the player
+group = media
+# in the small player, 16 from its own edge
+allow = 'Next'

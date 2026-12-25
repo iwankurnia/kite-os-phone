@@ -322,6 +322,7 @@ class Job:
         self.ask_conflict = ask_conflict or (lambda c: (SKIP, False))
         self.ask_error = ask_error or (lambda p, m: SKIP)
         self.cancel = cancel or threading.Event()
+        self.ready = None        # ready(progress), when everything is counted and nothing written: may raise
         self.progress = Progress()
         self.result = Result()
         self._all = {}           # kind -> answer chosen "for all"
@@ -371,6 +372,8 @@ class Job:
             p.total_bytes += size
             p.total_items += items
             plan.append((src, dest, fast, size, items))
+        if self.ready is not None:
+            self.ready(p)
         p.phase = "working"
         for src, dest, fast, size, items in plan:
             self._check()
@@ -667,6 +670,7 @@ def _message(e):
             errno.ENOENT: "It is no longer there.",
             errno.EDQUOT: "Your disk quota is full.",
             errno.EIO: "The drive could not be read or written (input/output error).",
+            errno.EFBIG: "The file is too large for this drive (one formatted as FAT takes files up to 4 GB).",
         }.get(e.errno)
         if text:
             return text

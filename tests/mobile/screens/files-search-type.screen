@@ -1,0 +1,6 @@
+run = kite-files
+setup = python3 /repo/tests/mobile/data/media.py folders
+variants = light keyboard
+settle = 400
+step = tap Search
+group = files
