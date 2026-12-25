@@ -18,7 +18,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 import kitemobile as km  # noqa: E402
-from kitemobile import curves, metrics  # noqa: E402
+from kitemobile import curves, hold, metrics  # noqa: E402
 from kitemobile.haptics import haptic  # noqa: E402
 from kitemobile.touch import claim  # noqa: E402
 
@@ -309,7 +309,7 @@ class Home(Surface):
 
         self.press = Gtk.GestureLongPress.new(self)
         self.press.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        self.press.connect("pressed", self._long_press)
+        hold.long_press(self.press, self._long_press)
         self.carry = Gtk.GestureDrag.new(self)
         self.carry.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         self.carry.connect("drag-begin", self._carry_begin)
@@ -692,7 +692,7 @@ class Home(Surface):
         self.done()
 
     # -- picking an app up
-    def _long_press(self, gesture, x, y):
+    def _long_press(self, x, y):
         if self.kite_phone.sheets or self.carrying:
             return
         cell = self.pages.cell_at(x, y)
@@ -702,7 +702,7 @@ class Home(Surface):
         if found is None and (self.bar is not None or _holds(self.dock_glass, self, x, y)):
             return
         haptic("long-press")
-        claim(gesture)
+        claim(self.press)
         if found is None:
             self.edit()
             return

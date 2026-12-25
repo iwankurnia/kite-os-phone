@@ -47,6 +47,7 @@ constexpr double TOP_STRIP    = 36;
 constexpr double BOTTOM_SLOP  = 3;    // no app control sits there: decided at once
 constexpr double TOP_SLOP     = 4;
 constexpr double SIDE_SLOP    = 6;
+constexpr double PULL_SLOP    = 8;    // an app's own, before it gives a pull to us (kitemobile, metrics.SLOP)
 constexpr double SIDE_ANGLE   = 1.2;  // sideways at least this much more than up or down
 constexpr double SIDE_GIVE_UP = 10;   // this far along the edge: the app is scrolling
 constexpr int SIDE_WAIT_MS    = 350;  // a finger that rests in the strip is the app's (long press)

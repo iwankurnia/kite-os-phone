@@ -215,11 +215,12 @@ class Keyboard:
             self.show_or_hide(self.wish.enter(now))
 
     def field_tapped(self):
-        """The tap was on the field that has the focus already."""
+        """The tap was on the field that has the focus already, or has got it late: news of that may still be on
+        its way to us, and then finds a fresh tap."""
         tell("tap on the field")
+        now = time.monotonic()
+        self.wish.tap(now)
         if self.wish.field and not self.gone:
-            now = time.monotonic()
-            self.wish.tap(now)
             self.show_or_hide(self.wish.enter(now))
 
     # -- the bus

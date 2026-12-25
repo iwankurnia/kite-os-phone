@@ -2,6 +2,7 @@ run = kite-app-centre --page updates
 setup = python3 /repo/tests/mobile/data/phone.py
 settle = 600
 env = KITE_SYS=$HOME/fake/sys
+env = KITE_UPDATES_STATE=$HOME/fake/updates.json
 env = KITE_FIREWALL_TEST=1
 env = KITE_FIREWALL_CONF=$HOME/fake/firewall.json
 env = KITE_FIREWALL_RUN=$HOME/fake/firewall

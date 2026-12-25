@@ -510,16 +510,18 @@ def panels(s):
     s.c.sync()
     s.ok("touches reach it", [t[0] for t in s.c.touches[:2]] == ["down", "motion"] and s.c.touches[0][1] == "start",
          str(s.c.touches))
+    f.touch("move", 180, 260)       # the shell is busy: the finger goes on before it is given away
+    f.step()
     s.start.motion.follow_finger()
     s.c.sync()
-    way = line((180, 210), (180, 560), 10)[1:]
+    way = line((180, 260), (180, 560), 10)[1:]
     at = []
     for p in way:
         f.touch("move", *p)
         at.append(len(f.frames))
         f.step()
     top = [bounds(f.frames[i], tuple(c // 2 for c in START))[1] for i in at[1:]]
-    s.ok("no jump, 1:1", all(abs(t - (y - 210)) <= 1 for t, (_, y) in zip(top, way[1:])), str(top))
+    s.ok("1:1 from where it landed, less 8", all(abs(t - (y - 208)) <= 1 for t, (_, y) in zip(top, way[1:])), str(top))
     s.c.sync()
     s.ok("its touch was cancelled", s.c.touches[-1][0] == "cancel")
     f.touch("up")
@@ -1670,7 +1672,7 @@ def rests(s):
 
 
 X11_MENU = """
-import ctypes, sys, time
+import ctypes, os, sys, time
 x = ctypes.CDLL("libX11.so.6")
 x.XOpenDisplay.restype = ctypes.c_void_p
 for f in ("XDefaultRootWindow", "XCreateSimpleWindow"):
@@ -1691,9 +1693,10 @@ def window(w, h, colour, menu):
         x.XChangeWindowAttributes(d, W(one), W(1 << 9), ctypes.byref(there))
     x.XMapRaised(d, W(one))
     x.XFlush(d)
+    return one
 
 
-window(360, 600, 0x28a05a, False)
+first = window(360, 600, 0x28a05a, False)
 print("up", flush=True)
 sys.stdin.readline()
 window(120, 100, 0x3250c8, True)
@@ -1702,6 +1705,14 @@ while True:
     x.XSync(d, 0)
     time.sleep(0.1)
 """
+# Debian's Wayfire does not show a window whose first picture was faster than its announcement (patches/wayfire/16-...):
+# seen here once, with the sanitiser. There the program draws more often than once, as most do; KiteOS's has to do without.
+if subprocess.run(["dpkg-query", "-W", "kite-wayfire"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+    X11_MENU = X11_MENU.replace("sys.stdin.readline()", """import select
+while not select.select([sys.stdin], [], [], 0.2)[0]:
+    x.XClearWindow(d, W(first))
+    x.XFlush(d)
+sys.stdin.readline()""")
 
 
 def x_menu(s):

@@ -5,7 +5,8 @@ kite-powerd, which reads the same timers).
 This process makes the sound and does what is answered; the screen over the lock is
 whoever shows calls (org.kiteos.Calls1.AlarmBegin). It rings whatever else is
 broken: without the phone's service it says so with a notification, without the sound
-server through ALSA, and it always vibrates.
+server through ALSA, and it always vibrates. Before the first sign-in the sign-in
+screen stops it through a small door (kiteclock/door.py).
 
     a call goes on or comes      no sound, only vibration, until the call is over
     nobody answers for 5 min     snoozed by itself, three times; then "Missed alarm"
@@ -19,6 +20,8 @@ import time
 from gi.repository import Gio, GLib
 
 from kitecalls import conf, sound, texts
+
+from . import door
 
 NAME, PATH = "org.kiteos.Calls1", "/org/kiteos/Calls1"
 AGAIN = 3                       # times it snoozes by itself
@@ -43,6 +46,7 @@ class Ring:
         self.loud = sound.Loud(self.worker)
         self.levels = conf.levels()
         self.hold_awake(system)
+        self.door = door.Door(kind, bool(plan["snooze"]), lambda word: self.finish("dismiss" if word == "stop" else word))
         bus.signal_subscribe(NAME, NAME, "AlarmAnswered", PATH, None, Gio.DBusSignalFlags.NONE, self.heard)
         bus.signal_subscribe(NAME, "org.freedesktop.DBus.Properties", "PropertiesChanged", PATH, None, Gio.DBusSignalFlags.NONE,
                              lambda *a: self.calls(a[5].unpack()[1].get("Calls")))
@@ -191,6 +195,7 @@ class Ring:
                 self.loop.quit()
             return
         self.over = True
+        self.door.close()
         self.stop_sound()
         if self.buzz is not None:
             self.buzz.stop()
@@ -301,7 +306,7 @@ def main(args):
             return missed["summary"], texts.one_line(missed["body"])
         return None
     rings(kind, item, plan, alarm, answered, float(os.environ.get("KITE_CLOCK_RING_S", cd.RING_S)))
-    if again:
+    if again and time.time() >= again[0] - 1:   # else we were told to go: the snooze stays written down for restore()
         os.execv(sys.executable, [sys.executable, cd.PROGRAM, "--ring", kind, item, "--due", str(again[0])])
     return 0
 

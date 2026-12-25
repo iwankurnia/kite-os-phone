@@ -25,13 +25,9 @@ follows each thread.
 asks apt whether App Centre could install Brave either way.
 
 ## Open
-- **The compositor's graphics memory, found last, not solved** (`GPU=1 tools/local browser OUT textures`, the laptop's Intel chip, 62 frames in 14 s): with the page drawn in memory (`KITE_BROWSER_SOFTWARE=1`)
-  the compositor went from 18 to 1218 MB while one page loaded, about 20 MB for each frame that names the whole page as new, and kept it while nothing moved; in one run it was killed for it. With WebKit's own drawing by the chip, which
-  is the phone's normal way, it stayed at 98 MB, and 72 to 77 MB in the browser's processes. A page that changes five times a second grew it by about 20 MB a frame for 14 s without a pause (18 to 1438 MB), so it is no short-lived store of the driver's.
-  The kit's own rows, drawn in memory like all our apps, went from 58 to 118 MB with one tap and stayed there when closed: **other apps may be hit too**. Not known: whether Panfrost and kite-wayfire do the same (this was the
-  Wayfire of the test container), and whether it is ever given back. None of this is in the memory numbers of `BROWSER.md`, which count processes, all drawn in software. Next: count it on the phone, and see who keeps the textures (wlroots or the driver).
-- `tools/local browser OUT`: `engine` and `fields` are good on the laptop; **`screens` is not**: the container's 1.5 GB run out, for the reason above (the 35 screens were last green on GitHub, Browser 51769149229). Until then
-  `gh workflow run browser.yml --ref BRANCH` for the screens.
+- The compositor's graphics memory (18 to 1218 MB while one page loaded, drawn in memory) is explained and mended: `docs/handover/audit-kit.md`, "Graphics memory". It was the test's own surroundings, Wayfire without
+  `kite-damage` on a headless screen. With the phone's plug-ins it is steady; `tools/local run OUT --chip` watches over it.
+- `tools/local browser OUT`: `engine` and `fields` are good on the laptop; `screens` ran out of the container's 1.5 GB for that reason. The cause is gone from `wayfire.py`; the 35 screens have not been tried there since.
 - Red on main too, not ours: "Phone screens" part 2 (Task Manager's chip 'Memory' takes 87 x 48), parts of "charging" and "volume up" in the image's test (main's own run 51742314412).
 - Slower than Brave: a page with a film (1614 ms against 410 the first time, 562 against 365 later) and one of many elements made by a script (917 against 725). The film's reason is not found; GStreamer's list of plug-ins made beforehand did not help. The way there is `tests/browser/probe`.
 - A web app may go on in the background when its site may send notifications **and** Settings > Apps lets the browser wake or run. That chain (KiteOS thaws the browser, the page fetches, a notification comes) is not tested together.

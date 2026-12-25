@@ -22,7 +22,9 @@ class Cell(Gtk.Button):
     wallpaper (Home). "plain": the same without the glass (Start, a folder),
     so that both stand in the same four columns. "dock": an icon of 40 alone,
     64 x 72 for the finger (docs/PHONE-UX.md, "Glass bars that hold icons").
-    MEMBERS are a folder's apps. Icon to name 8; the count sits on the corner."""
+    MEMBERS are a folder's apps. Icon to name 8; the count sits on the corner.
+    "plain" has room to grow: a name that is wider than its column takes a
+    second line, and its row is that much higher. Home's rows are all alike."""
     SIZES = {"tile": (64, 48), "plain": (48, 48), "dock": (40, 40)}
     ABOVE = {"tile": 8, "plain": 8, "dock": 16}     # room for the count; the dock's own 16
 
@@ -70,8 +72,25 @@ class Cell(Gtk.Button):
         height = self.ABOVE[self.kind] + tile + 8 + name_height()
         return max(56, height), max(56, height)
 
+    def do_get_preferred_height_for_width(self, width):
+        least, height = self.do_get_preferred_height()
+        if self.kind == "plain":
+            more = name_height() * (self._name(width).get_line_count() - 1)
+            return least + more, height + more
+        return least, height
+
     def do_get_request_mode(self):
-        return Gtk.SizeRequestMode.CONSTANT_SIZE
+        return Gtk.SizeRequestMode.HEIGHT_FOR_WIDTH if self.kind == "plain" else Gtk.SizeRequestMode.CONSTANT_SIZE
+
+    def _name(self, width):
+        layout = look.layout_of(self, self.label, NAME_PX, Pango.Weight.MEDIUM, width - 4)
+        if self.kind == "plain" and " " in self.label:
+            layout.set_wrap(Pango.WrapMode.WORD)
+            layout.set_height(-2)                   # two lines, the second one cut if it must be
+            if layout.get_pixel_size()[0] > width - 4:      # one word alone is wider: large text
+                layout = look.layout_of(self, self.label, NAME_PX, Pango.Weight.MEDIUM, width - 4)
+        layout.set_alignment(Pango.Alignment.CENTER)
+        return layout
 
     def icon_rect(self):
         """The icon's tile inside this widget."""
@@ -128,8 +147,7 @@ class Cell(Gtk.Button):
             cr.set_source_rgb(*(look.INK if look.dark() else look.PAPER))
             cr.fill()
         if self.kind != "dock":
-            layout = look.layout_of(self, self.label, NAME_PX, Pango.Weight.MEDIUM, width - 4)
-            layout.set_alignment(Pango.Alignment.CENTER)
+            layout = self._name(width)
             top = y + tile + 8
             if self.kind == "tile":
                 look.words_on_picture(cr, layout, 2, top, self.dark_ink)

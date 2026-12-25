@@ -29,7 +29,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends gcc-aarch64-linux-gnu ccache \
-            bc bison flex libssl-dev libelf-dev cpio kmod xz-utils shellcheck mkbootimg libfdt-dev
+            bc bison flex libssl-dev libelf-dev cpio kmod xz-utils shellcheck mkbootimg libfdt-dev python3-lz4
       - uses: actions/cache/restore@v4
         with:
           path: .ccache
@@ -51,6 +51,11 @@ jobs:
         run: |
           : | cpio -o -H newc 2>/dev/null | gzip -9 > /tmp/empty.cpio.gz
           kernel/make-boot.sh "$DEVICE" /tmp/empty.cpio.gz "out/$DEVICE/boot-empty.img"
+      - name: And does it fit beside another one like it?
+        run: |
+          kernel/second-kernel.py pack "$(ls "out/$DEVICE/modules/lib/modules")" "out/$DEVICE/Image" "out/$DEVICE/device.dtb" /tmp/empty.cpio.gz /tmp/second
+          SECOND=/tmp/second kernel/make-boot.sh "$DEVICE" /tmp/empty.cpio.gz /tmp/boot-two.img | tee -a "$GITHUB_STEP_SUMMARY"
+          for c in 'gzip -9' 'zstd -19' 'xz -9'; do echo "$c: $($c < "out/$DEVICE/Image" | wc -c)"; done
       - name: What the boot loader passes on
         run: tests/boot/run.sh "work/uniloader-$DEVICE"
       # For the Image workflow, which packs this kernel instead of compiling one

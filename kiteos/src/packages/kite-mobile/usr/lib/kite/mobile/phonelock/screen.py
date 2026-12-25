@@ -8,6 +8,7 @@ A swipe up, a tap on the line at the foot or a notification leads to the PIN.
 Emergency call is one tap from there, always."""
 import json
 import os
+import time
 
 import gi
 
@@ -28,6 +29,7 @@ from phoneshell.statusbar import BarRow  # noqa: E402
 from . import tries  # noqa: E402
 
 NOTE_ROWS = 4
+DIM_MS = 400                    # a check that takes longer than this shows
 # "Lock down" in the power menu: no face and no finger until the PIN was typed
 DOWN = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/run/user/%d" % os.getuid(), "kite", "lock-down")
 _loaded = []
@@ -280,14 +282,33 @@ class Card(Gtk.Box):
             self.show_wait()
         return False
 
+    _dim = 0
+
     def set_busy(self, busy):
+        """The keys go pale when the answer takes its time: a right PIN has it at once, and the screen is
+        not to flicker before it goes."""
         self.busy = busy
-        self.pad.set_opacity(.5 if busy else 1.0)
         self.go.set_sensitive(not busy)
+        if busy and not self._dim:
+            self._dim = GLib.timeout_add(DIM_MS, self._pale)
+        elif not busy:
+            if self._dim:
+                GLib.source_remove(self._dim)
+                self._dim = 0
+            self.pad.set_opacity(1.0)
+            self.dots.set_filled(len(self.digits))
+
+    def _pale(self):
+        self._dim = 0
+        self.pad.set_opacity(.5)
+        return False
 
     def clear(self):
+        """The digits are forgotten; the dots of a PIN that is being checked stay until the answer is there,
+        or it would look as if it had been wrong."""
         self.digits = ""
-        self.dots.set_filled(0)
+        if not (self.sent and self.length):
+            self.dots.set_filled(0)
         self.entry.set_text("")
 
     def ask(self, hint="Password", secret=True):
@@ -383,6 +404,9 @@ class Screen(Gtk.Overlay):
         self.ink()
         self.watch_shell()
         self._calls()
+        if self.login:
+            from . import dark
+            self.dark = dark.Dark(self, lambda: self.stage == "other" or self.calls is not None and self.calls.get_visible())
         self.tick()
         self.show_stage(self.stage, animate=False)
 
@@ -499,6 +523,12 @@ class Screen(Gtk.Overlay):
         self.torch.foreach(lambda w: w.show())
         self.torch.set_visible(self.led is not None)
         foot.pack_start(self.torch, False, False, 0)
+        # without a torch the camera would stand alone, and the row lean to its side
+        self.phone = self._round("call-start-symbolic", "Phone", lambda: self.open_card("kite-calls"))
+        self.phone.set_no_show_all(self.led is not None)
+        self.phone.foreach(lambda w: w.show())
+        self.phone.set_visible(self.led is None)
+        foot.pack_start(self.phone, False, False, 0)
         way = Gtk.Button()
         add_class(way, "ms-cell", "ms-lock-way")
         both = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -653,6 +683,9 @@ class Screen(Gtk.Overlay):
                 self.open_card()
 
     # -- the clock and what the shell knows
+    def _when(self, hour, minute):
+        return clock.time_text(time.mktime(time.localtime()[:3] + (hour, minute, 0, 0, 0, -1)), self.twelve_hour)
+
     def tick(self, now=None):
         text = clock.time_text(now, self.twelve_hour)
         self.time.set_text(text)
@@ -838,7 +871,7 @@ class Screen(Gtk.Overlay):
         try:
             if self.login:                      # nobody's session: the call as ModemManager has it
                 from . import ringing
-                self.calls = ringing.SignInCall(ringing.bus(), self._call_shown)
+                self.calls = ringing.SignInCall(self._call_shown, self._when)
                 self.calls.is_shown = False
             else:
                 from kitecalls.callscreens import CallOverlay
@@ -851,6 +884,7 @@ class Screen(Gtk.Overlay):
         self._call_shown(bool(self.calls.is_shown))
 
     typing = False
+    dark = None                                 # the sign-in's own (dark.py)
 
     def _call_shown(self, yes):
         """Over everything while there is one; then the lock is as it was."""
@@ -859,6 +893,10 @@ class Screen(Gtk.Overlay):
         if yes and not self.calls.get_visible():
             self.typing = self.keyboard_on
         self.calls.set_visible(yes)
+        for part in (self.front, self.sign):    # nothing of the page is under it for a finger or a screen reader
+            part.set_child_visible(not yes)
+        if yes and self.dark is not None:
+            self.dark.light()
         if self.keyboard is not None:           # it comes back if it was there when the call came
             self.show_keyboard(not yes and self.typing)
 

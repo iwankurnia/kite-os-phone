@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Start a KiteOS phone image in QEMU and look at it.
 
-  phonevm.py <folder from prepare.sh> <folder for screenshots and logs>
+  phonevm.py <folder from prepare.sh> <folder for screenshots and logs> [one part, e.g. kernel_update]
 
 An arm64 machine with a 1080 x 2220 screen and a touch screen, no keyboard: the
 first start from "Start" to Home with a finger, its keyboard and a PIN, the
@@ -479,7 +479,7 @@ def walk(vm, r):
 def settled(vm):
     """The sign-in's picture lies over the screen until Home has drawn (kite-cover); then colours, three times running."""
     began = time.time()
-    vm.wait(SESSION + "kite-wf call kite-cover/state | grep -q '\"active\": *false'", "the sign-in's picture gone", 40)
+    vm.wait(SESSION + "kite-wf call kite-cover/state | grep -q '\"active\": *false'", "the sign-in's picture gone", 70)
     print("the sign-in's picture went after %d s" % (time.time() - began), flush=True)
     seen = 0
     for _i in range(30):
@@ -509,6 +509,104 @@ def motion(vm):
         return {}
 
 
+RING = """
+import sys, time
+sys.path[:0] = ["/usr/lib/kite/shell", "/usr/lib/kite/apps"]
+from kiteapps import clockdata as cd
+if time.localtime().tm_sec > 15:        # one that is a minute old counts as missed
+    time.sleep(61 - time.localtime().tm_sec)
+data, now = cd.load(), time.localtime()
+alarm = cd.new_alarm(now.tm_hour, now.tm_min, "Nobody may see this", days=range(7))
+data["alarms"] = [alarm]
+cd.save(data)
+print(alarm["id"])                      # Clock takes no other than its own kind
+"""
+
+
+def before_the_sign_in(vm, r):
+    """An alarm that rings now is stopped on the sign-in screen: its owner's process and another account's screen."""
+    uid = vm.run("id -u " + ACCOUNT)[1]
+    door = "/run/kite-alarm/" + uid
+    _code, text = vm.run("stat -c '%%U %%G %%a' %s; ls -A %s" % (door, door))
+    r.check("only the person and the sign-in may enter the alarm's door", text == "%s _greetd 2750" % ACCOUNT, text)
+    code, text = vm.run("cat > /run/ring.py <<'END'\n%s\nEND\nid=$(runuser -u %s -- env HOME=/home/%s python3 /run/ring.py) && [ -n \"$id\" ] && "
+                        "systemd-run -q --machine=%s@ --user --unit=kite-test-ring /usr/bin/kite-clock --ring alarm $id"
+                        % (RING, ACCOUNT, ACCOUNT, ACCOUNT), 120)
+    r.check("an alarm rings before the first sign-in", code == 0, text)
+    there = vm.wait("ls %s | grep -q ." % door, "the alarm's door", 60)
+    time.sleep(3 * SLOW)
+    _code, socket = vm.run("stat -c '%%U %%G %%a' %s/*" % door)
+    r.check("its door is there while it rings", there and socket == "%s _greetd 660" % ACCOUNT, socket)
+    vm.shot("02-login-alarm", 2, 20)
+    vm.drag(40, 660, 320, 660)
+    r.check("the slide on the sign-in screen stops it", there and vm.wait("! ls %s | grep -q ." % door, "the alarm's end", 30),
+            vm.run("journalctl -b --no-pager -t kite-clock -t kite-greeter -t kite-login -n 30; journalctl -b --no-pager -n 20 _UID=" + uid)[1])
+    vm.run("rm -f /run/ring.py; runuser -u %s -- rm -f /home/%s/.config/kite/clock.json" % (ACCOUNT, ACCOUNT))
+
+
+def reaches(vm, true, limit=30):
+    """(how it is, after how many seconds) once TRUE(state), or after LIMIT: emulated, a frame may take a second, and
+    the compositor hears and answers between two."""
+    began = time.time()
+    while True:
+        state = motion(vm)
+        took = time.time() - began
+        if state and true(state) or took > limit * SLOW:
+            return state, took
+        time.sleep(1)
+
+
+def last_touches(vm, count=3):
+    """When each finger came by the touch screen's clock, how late the compositor heard of it, and who got it."""
+    return vm.run(SESSION + "kite-wf call kite-mobile/touches | python3 -c \"import json, sys; print(json.dumps(json.load(sys.stdin)['touches'][-%d:]))\"" % count,
+                  30)[1]
+
+
+def three_touches(vm, r, many):
+    """The touches that failed now and then, MANY times each: the search in Start, an app out of the dock, the swipe Home."""
+    def home(state):
+        return state.get("base") == "home" and not state.get("panel") and not state.get("keyboard")
+    count = {"search": 0, "app": 0, "home": 0}
+    for i in range(many):
+        vm.drag(180, 734, 180, 300)
+        if reaches(vm, lambda st: st.get("panel") == "start")[0].get("panel") != "start":
+            r.note("Start did not open, time %d" % i, last_touches(vm))
+        still(vm)
+        vm.touch(180, 619)
+        state, took = reaches(vm, lambda st: st.get("keyboard"))
+        if state.get("keyboard"):
+            count["search"] += 1
+        else:
+            vm.shot("20-search-%d" % i, 1, 4)
+            r.note("No keyboard, time %d" % i, "%s\n%s" % (state, last_touches(vm)))
+        vm.run(SESSION + "kite-shell-action home", 20)
+        reaches(vm, home)
+        still(vm)
+        vm.touch(180, 668)
+        state, took = reaches(vm, lambda st: st.get("base") == "app")
+        if state.get("base") == "app":
+            count["app"] += 1
+        else:
+            vm.shot("20-app-%d" % i, 1, 4)
+            r.note("The app did not open, time %d" % i, "%s\n%s" % (state, last_touches(vm)))
+            vm.run(SESSION + "kite-shell-action close-popups", 20)
+            vm.run(SESSION + "kite-shell-action home", 20)
+            continue
+        still(vm)
+        vm.drag(180, 734, 180, 300)
+        state, took = reaches(vm, home)
+        if home(state):
+            count["home"] += 1
+        else:
+            r.note("The swipe did not lead Home, time %d" % i, "%s\n%s" % (state, last_touches(vm)))
+            vm.run(SESSION + "kite-shell-action home", 20)
+            reaches(vm, home)
+        print("the three touches, %d: %s, the last after %.0f s" % (i + 1, count, took), flush=True)
+    for what, good in count.items():
+        r.check("%s: %d times of %d" % (what, good, many), good == many)
+    r.note("The last touches", last_touches(vm, 12))
+
+
 def second_start(folder, out, r):
     vm = VM(folder, out, "desktop")
     began = time.time()
@@ -521,11 +619,22 @@ def second_start(folder, out, r):
     time.sleep(5 * SLOW)
     _w, _h, colours = vm.shot("02-login")
     r.check("the login page shows", colours > 40, "%d colours" % colours)
+    before_the_sign_in(vm, r)
+    vm.run("touch /run/kite/touch-log")         # the compositor keeps a log of touches only while a test asks for it
+    vm.touch(180, 60)
     vm.pin("111111", (84, 180, 276), (319, 407, 495, 583))
     time.sleep(6 * SLOW)
     vm.shot("02-login-wrong", 2, 12)
     code, _text = vm.run("pgrep -u %s -x wayfire" % ACCOUNT)
     r.check("a wrong PIN does not sign in", code != 0)
+    end = time.time() + 150
+    while vm.look()[2] > 1 and time.time() < end:
+        time.sleep(3)
+    r.check("the sign-in screen goes dark by itself", vm.look()[2] == 1)
+    vm.touch(180, 407, 2 * SLOW)                # where the 5 is
+    _w, _h, colours = vm.shot("02-login-again", 2, 12)
+    r.check("and comes back with a touch", colours > 40, "%d colours" % colours)
+    vm.touch(180, 60)                           # it may be dark: nothing there to press
     vm.pin(PIN, (84, 180, 276), (319, 407, 495, 583))
     began = time.time()
     looks, seen = [], False                     # what is on the screen from the PIN to Home
@@ -583,8 +692,10 @@ def second_start(folder, out, r):
             before.get("base"), before.get("panel"), state.get("base"), state.get("panel"))):
         r.note("What moved", moved[-3000:])
         vm.shot("04-no-start", 1, 4)
-    vm.touch(180, 619, 3 * SLOW)
-    r.check("a tap into its search opens the keyboard", motion(vm).get("keyboard") is True)
+    still(vm)
+    vm.touch(180, 619, 1)
+    state, took = reaches(vm, lambda st: st.get("keyboard"))
+    r.check("a tap into its search opens the keyboard", state.get("keyboard") is True, "after %.0f s; %s" % (took, last_touches(vm)))
     vm.type("cal")
     time.sleep(2 * SLOW)
     vm.shot("04-search", 2, 12)
@@ -593,11 +704,15 @@ def second_start(folder, out, r):
     for name, x, app_id in (("06-phone", 116, "kite-calls"), ("06-messages", 180, "kite-messages")):
         vm.touch(x, 668, 12 * SLOW)                 # out of the dock
         vm.shot(name, 2, 20)
-        state = motion(vm)
+        state = reaches(vm, lambda st: st.get("base") == "app")[0]
         r.check("a tap in the dock opens %s" % name[3:], state.get("base") == "app" and app_id in state.get("app_id", ""),
-                str(state)[:200])
+                "%s; %s" % (str(state)[:200], last_touches(vm)))
         vm.drag(180, 734, 180, 300)
-        r.check("and a swipe up leads Home again", motion(vm).get("base") == "home")
+        state, took = reaches(vm, lambda st: st.get("base") == "home")
+        r.check("and a swipe up leads Home again", state.get("base") == "home", "after %.0f s; %s" % (took, last_touches(vm)))
+        still(vm)
+    if os.environ.get("TOUCHES"):
+        three_touches(vm, r, int(os.environ["TOUCHES"]))
     vm.run("systemd-run --quiet --uid=%s --setenv=XDG_RUNTIME_DIR=/run/user/$(id -u %s) --setenv=WAYLAND_DISPLAY=%s "
            "--setenv=XDG_CURRENT_DESKTOP=KiteOS --setenv=GDK_BACKEND=wayland kite-settings" % (ACCOUNT, ACCOUNT, SOCKET))
     time.sleep(20 * SLOW)
@@ -642,7 +757,9 @@ def second_start(folder, out, r):
     r.check("the shell has left no part out", "all ready after" in text and "left out" not in text,
             "; ".join(v for v in text.splitlines() if "left out" in v))
     code, text = vm.run("systemctl --failed --no-legend --plain")
-    r.check("no unit has failed", text == "", text)
+    if not r.check("no unit has failed", text == "", text):
+        r.note("What the failed units say", vm.run("systemctl --failed --no-legend --plain | cut -d ' ' -f 1 | while read -r u; do "
+                                                   "systemctl show -p Result,ExecMainStatus,ExecMainCode $u; journalctl -b --no-pager -o short-monotonic -u $u; done", 60)[1])
     vm.off()
 
 
@@ -664,12 +781,19 @@ def crashes(vm, r):
 
 def questions(vm, r):
     """The lock screen and the question for the password take the PIN by touch."""
+    if not lit(vm):                             # nobody has touched it for a minute: dark, and deaf to a finger
+        vm.key("power")
+        time.sleep(3 * SLOW)
     vm.run(SESSION + "kite-shell-action lock", 20)
     ok = vm.wait("pgrep -u %s -f kite-lock" % ACCOUNT, "the lock screen", 30)
     time.sleep(6 * SLOW)
+    if not lit(vm):
+        vm.key("power")
+        time.sleep(3 * SLOW)
     vm.shot("07-lock")
     vm.drag(180, 560, 180, 200)
     vm.shot("07-lock-pin", 2, 12)
+    vm.touch(180, 60)                           # it may be dark: nothing there to press
     vm.pin(PIN, (84, 180, 276), (319, 407, 495, 583))
     gone = vm.wait("! pgrep -u %s -f kite-lock" % ACCOUNT, "the phone unlocked", 40)
     r.check("the lock screen comes and opens with the PIN", ok and gone, "" if ok else "it did not come")
@@ -724,6 +848,128 @@ def damaged(folder, out, r):
     heard(vm, "KiteOS did not start 8 times in a row", 90)
     r.check("after eight failed starts the phone switches itself off", switches_off(vm, 100))
     in_the_image(folder, "rm /var/lib/kite/boot/attempts")
+
+
+BOOT, BOOT_SIZE = 10121 << 20, 32 << 20         # prepare.sh
+
+
+def boot_holds(folder, name):
+    """Does BOOT hold the image NAME of prepare.sh?"""
+    with open(os.path.join(folder, name), "rb") as f:
+        want = f.read()
+    with open(os.path.join(folder, "disk.img"), "rb") as f:
+        f.seek(BOOT)
+        return f.read(len(want)) == want
+
+
+def kernel_state(vm):
+    _code, text = vm.run("kite-kernel --json")
+    try:
+        return json.loads(text.splitlines()[-1])["state"]
+    except (ValueError, IndexError, KeyError):
+        return text
+
+
+def signed_in_or_near(vm):
+    """The start counts as good, and kite-kernel has looked at it."""
+    ok = vm.wait("[ ! -e /var/lib/kite/boot/attempts ] && systemctl is-active -q graphical.target", "kite-boot-ok", 300)
+    vm.run("systemctl start kite-boot-ok.service; kite-kernel started", 60)
+    return ok
+
+
+def kernel_update(folder, out, r):
+    """A new kernel into BOOT, the battery that ends in the middle of it, and the way back when it does not start."""
+    vm = VM(folder, out, "kernel-update", initramfs="initramfs-battery")
+    vm.wait("true", "the root shell", 180)
+    signed_in_or_near(vm)
+    _code, text = vm.run("cat /var/lib/kite/boot/holds /var/lib/kite/boot/place; cat /sys/class/block/vda5/ro")
+    r.check("the first good start notes which kernel BOOT holds, and where that is", "NUMBER=5" in text and "KERNEL=" in text
+            and text.endswith("1"), " ".join(text.split()))
+    code, text = vm.run("losetup -P -f /usr/share/kite-test-cut/forged.img && sleep 1 && grep -l PARTNAME=BOOT /sys/class/block/*/uevent; "
+                        "/usr/lib/kite/phone/boot-partition find; losetup -D")
+    r.check("a file opened as a disk with a BOOT in it is not taken for one, and stops nothing", "loop0p1/uevent" in text and text.endswith("/dev/vda5"), text)
+    code, text = vm.run("dpkg -i /usr/share/kite-test/*.deb", 120)
+    r.check("the packages with a new kernel install", code == 0, text[-300:])
+    r.check("which writes nothing", boot_holds(folder, "boot-old.img") and kernel_state(vm) == "ready", kernel_state(vm))
+
+    # An update of KiteOS that is cut off by the same power cut: unpacked, not set up
+    code, text = vm.run("mkdir -p /var/cache/kite-update/pending && cd /var/cache/kite-update/pending && cp /usr/share/kite-test-cut/*.deb . && "
+                        "sha256sum *.deb > kite-packages.sha256 && cd / && dpkg --unpack /usr/share/kite-test-cut/*.deb && sync", 60)
+    r.check("an update that is broken off", code == 0, text[-300:])
+
+    # The battery ends while it writes. The disk is made slow, or that would be over before anybody saw it
+    vm.command("block_set_io_throttle", device="disk", bps=0, bps_rd=0, bps_wr=4 << 20, iops=0, iops_rd=0, iops_wr=0)
+    vm.run("systemd-run --quiet --no-block --unit=kite-test-install kite-kernel install")
+    end, torn = time.time() + 180 * SLOW, False
+    while not torn and time.time() < end:
+        torn = not boot_holds(folder, "boot-old.img")
+        time.sleep(0.2)
+    vm.kill()
+    r.check("a power cut while BOOT is written", torn and not boot_holds(folder, "boot-new.img"))
+    # Such a phone starts TWRP only: that writes the file back which was kept
+    kept = os.path.join(folder, "kept.img")
+    in_the_image(folder)
+    subprocess.run(["debugfs", "-R", "dump /boot/kiteos-former.img " + kept, "%s?offset=%d" % (os.path.join(folder, "disk.img"), 121 << 20)],
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    with open(kept, "rb") as f:
+        data = f.read()
+    with open(os.path.join(folder, "disk.img"), "r+b") as f:
+        f.seek(BOOT)
+        f.write(data)
+    r.check("the kernel of before was kept, whole", boot_holds(folder, "boot-old.img") and len(data) == BOOT_SIZE, str(len(data)))
+
+    vm = VM(folder, out, "kernel-again", initramfs="initramfs-battery")
+    vm.wait("true", "the root shell", 180)
+    signed_in_or_near(vm)
+    code, text = vm.run("dpkg-query -W -f '${db:Status-Abbrev}' kite-test-cut; [ -e /var/cache/kite-update/pending ] || echo and nothing left; "
+                        "journalctl -b -u kite-update-finish --no-pager | tail -n 5")
+    r.check("the update was finished before the sign-in, by itself", text.startswith("ii") and "and nothing left" in text, text)
+    r.check("written back, the phone knows its kernel, and the new one waits again", kernel_state(vm) == "ready", kernel_state(vm))
+    code, text = vm.run("kite-kernel install", 180)
+    r.check("the new kernel is written, and read back", code == 0 and boot_holds(folder, "boot-new.img"), text[-400:])
+    _code, text = vm.run("cat /sys/class/block/vda5/ro")
+    r.check("BOOT is locked again", text == "1", text)
+    r.check("a restart is asked for", kernel_state(vm) == "restart", kernel_state(vm))
+    vm.off()
+
+    vm = VM(folder, out, "kernel-second", "kite.kernel=second", keyboard=True, initramfs="initramfs-battery")
+    ok = heard(vm, "This is the former kernel", 120)
+    time.sleep(2 * SLOW)
+    vm.shot("13-former-kernel")
+    vm.key("volumedown")
+    r.check("volume down held: the former kernel asks what is to happen, and starts KiteOS once",
+            ok and heard(vm, "kite-init: Starting KiteOS", 30) and vm.wait("true", "the root shell", 180))
+    signed_in_or_near(vm)
+    r.check("the new one stays on trial", kernel_state(vm) == "second" and boot_holds(folder, "boot-new.img"), kernel_state(vm))
+    vm.off()
+
+    count = os.path.join(folder, "three")
+    in_the_image(folder, "rm /var/lib/kite/boot/attempts", "write %s /var/lib/kite/boot/attempts" % count)
+    vm = VM(folder, out, "kernel-back", initramfs="initramfs-battery")
+    ok = heard(vm, "The new kernel did not start KiteOS", 120)
+    r.check("a new kernel with which three starts got nowhere", ok)
+    time.sleep(2 * SLOW)
+    vm.shot("14-new-kernel-failed")
+    r.check("is replaced by the former one, by itself", heard(vm, "Putting the former kernel back", 60) and heard(vm, "written, read back and the same", 60)
+            and boot_holds(folder, "boot-old.img"))
+    ok = vm.wait("true", "the root shell", 240)
+    signed_in_or_near(vm)
+    r.check("KiteOS starts again, and does not offer that kernel any more", ok and kernel_state(vm) == "refused", kernel_state(vm))
+    code, text = vm.run("dd if=/dev/zero of=/dev/vda5 bs=4096 count=1 2>&1")
+    r.check("root cannot write to BOOT just so", code != 0 and boot_holds(folder, "boot-old.img"), text)
+
+    # and the start that is good: it stays
+    code, text = vm.run("kite-kernel install", 180)
+    vm.off()
+    vm = VM(folder, out, "kernel-good", initramfs="initramfs-battery")
+    vm.wait("true", "the root shell", 180)
+    signed_in_or_near(vm)
+    r.check("a new kernel that starts KiteOS stays", code == 0 and kernel_state(vm) == "current" and boot_holds(folder, "boot-new.img"),
+            kernel_state(vm) + " " + text[-200:])
+    code, text = vm.run("kite-kernel back", 180)
+    r.check("and can be left again by hand", code == 0 and boot_holds(folder, "boot-old.img"), text[-400:])
+    vm.off()
+    r.check("EFS, RECOVERY and SYSTEM are the same, byte for byte, after all of that", android_unchanged(folder))
 
 
 def faults(folder, out, r):
@@ -823,7 +1069,11 @@ def main():
     folder, out = os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])
     os.makedirs(out, exist_ok=True)
     r = Report(os.path.join(out, "report.md"))
-    for part in (power_cut, first_start, second_start, damaged, faults, charging):
+    # A third argument: only that part (and what has to come before it)
+    parts = (power_cut, first_start, second_start, damaged, kernel_update, faults, charging)
+    if len(sys.argv) > 3 and sys.argv[3]:
+        parts = [p for p in parts if p is first_start or p.__name__ == sys.argv[3]]
+    for part in parts:
         try:
             part(folder, out, r)
         except Exception as e:                      # noqa: BLE001 - the other parts still tell something

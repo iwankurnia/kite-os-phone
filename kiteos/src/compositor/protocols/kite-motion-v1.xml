@@ -134,9 +134,12 @@
       <description summary="the finger on this surface pulls the surface itself">
         The client saw a drag that is not its own: on a sheet's grabber or
         title, or down in a list that is at its top. The compositor cancels the
-        client's touch (wl_touch.cancel) and moves the surface 1:1 from where
-        the finger is now; on the lift it decides (docs/PHONE-UX.md): dismissed,
-        or back into place. Ignored when no finger is down on the surface.
+        client's touch (wl_touch.cancel) and moves the surface 1:1 with the
+        finger, counted from where it landed less 8 (a drag's beginning), so
+        that nothing is lost while the client was busy; on the lift it decides
+        (docs/PHONE-UX.md): dismissed, or back into place. Ignored when no
+        finger is down on the surface: a client whose touch then ends, and is
+        not cancelled, decides by itself.
       </description>
     </request>
 

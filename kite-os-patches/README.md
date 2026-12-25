@@ -14,8 +14,8 @@ where the owner reviews it; it is removed here once a release has it. None chang
 | 0007 Pages stay above the keyboard | **A fault on laptops with a touch screen too:** the corner buttons of the login, lock and setup pages lay half under the on-screen keyboard when the screen's scale changed its size |
 | 0008 Start on a narrow screen | It was always 580 px wide and ran off the screen |
 
-Not done here, for the owner to decide: `kite-update` on a phone. A release has no arm64 packages and its kite-shell
-lacks these patches, so the image points `/etc/kite/update.conf` at this repository, which has no releases: the phone
-finds no KiteOS updates until it does. Debian's security updates install as on a laptop.
+The phone's updates come from releases of this repository, to which the image points `/etc/kite/update.conf`; there is none
+yet. `kite-update` in `kiteos/src` has what a phone needs ([docs/UPDATES.md](../docs/UPDATES.md)) and some that is good for a laptop,
+too, not yet a patch here: `docs/desktop-lessons/updates.md`.
 
 A change is made in `kiteos/src`; a patch here is only brought up to date before it is offered.

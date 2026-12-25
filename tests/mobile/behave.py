@@ -4,6 +4,7 @@ it: behave.py OUT. Once with the phone's plug-ins, once without them (the
 kit's own fallback). The movements themselves are filmed by
 kiteos/src/compositor/kite-wayfire/tests/film."""
 import os
+import signal
 import sys
 import time
 import traceback
@@ -150,11 +151,29 @@ def sheets(session):
     session.lift()
     s.rest(0.4)
     check("pulled down in one jump it goes too", "Rename" not in s.words())
-    if "Rename" in s.words():
-        session.back()
+
+    def again():
+        if "Rename" in s.words():
+            session.back()
+            s.rest(0.3)
+        session.tap(*s.app.find("More"))
         s.rest(0.3)
-    session.tap(*s.app.find("More"))
-    s.rest(0.3)
+    again()
+    row = s.place("Rename")[1] + 10
+    session.drag(150, row, 150, row + 60, ms=250, rest=150)
+    s.rest(0.4)
+    check("pulled a little by its first row, it comes back and the row does nothing", s.place("Rename") and
+          abs(s.place("Rename")[1] + 10 - row) <= 1, (s.place("Rename"), row))
+    session.drag(150, row, 150, row + 180, ms=120)      # (it is 200 above the edge of the glass)
+    s.rest(0.4)
+    check("pulled down by its first row it goes", "Rename" not in s.words())
+    again()
+    os.kill(s.app.child.pid, signal.SIGSTOP)        # an app that is busy for longer than a flick takes
+    session.drag(150, y, 150, y + 300, ms=120)
+    os.kill(s.app.child.pid, signal.SIGCONT)
+    s.rest(0.5)
+    check("a flick that an app hears of afterwards closes it", "Rename" not in s.words())
+    again()
     open_ = "Rename" in s.words()
     session.back()
     s.rest(0.3)
@@ -315,6 +334,7 @@ def pictures(session, out):
         time.sleep(1.4)                                         # as long as the bar at the side needs to go
         gliding, names = s.app.ask("strips"), [os.path.join(out, "strips-%d-%s.png" % (turn, what)) for what in ("held", "rest")]
         session.picture(names[0])
+        pressed = [w["name"] for window in s.app.tree()["windows"] for w in window["widgets"] if w.get("pressed")]
         session.lift()
         time.sleep(0.4)
         after = s.app.ask("strips")
@@ -324,7 +344,7 @@ def pictures(session, out):
               (gliding, after))
         with Image.open(names[0]) as a, Image.open(names[1]) as b:
             off = ImageChops.difference(a.convert("RGB"), b.convert("RGB")).convert("L").point(lambda v: 255 if v > 6 else 0)
-        check("... and looks the same", off.getbbox() is None, off.getbbox())
+        check("... and looks the same", off.getbbox() is None, (off.getbbox(), "pressed while held:", pressed))
     session.touch(180, 200)                                     # past the end: it gives, and springs back
     for i in range(1, 40):
         time.sleep(0.01)

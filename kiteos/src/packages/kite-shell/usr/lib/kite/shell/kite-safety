@@ -587,6 +587,12 @@ def main(args):
     safety = Safety(stopped, seconds, preview)
     safety.build()
     safety.present()
+    if stopped:                       # the shell never came to take the sign-in's picture away
+        try:
+            from kiteshell import cover
+            cover.release()
+        except Exception as e:        # noqa: BLE001
+            log("cover: %s" % e)
     Gtk.main()
     return 0
 

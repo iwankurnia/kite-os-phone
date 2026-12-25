@@ -179,6 +179,8 @@ case ${KITE_COVER:-} in
     *) KITE_COVER=/var/cache/kite-cover/boot-%ux%u.cover ;;
 esac
 export KITE_COVER
+# A phone's first start takes longer than a laptop's: the picture stays until Home has drawn, a minute at most.
+[ ! -d "${KITE_MOBILE_LIB:-/usr/lib/kite/mobile}/phoneshell" ] || export KITE_COVER_LIMIT=60000
 
 # The compositor's control socket (Task view, window previews, the taskbar's
 # windows) in this account's own runtime folder. Wayfire's own place for it is

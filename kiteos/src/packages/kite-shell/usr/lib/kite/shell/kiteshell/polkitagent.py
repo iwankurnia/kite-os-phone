@@ -228,7 +228,9 @@ def phrase(action_id, message, details=None, name_of=None):
     if action_id == "org.freedesktop.policykit.exec":
         prog = program_of(message, details)
         if prog:
-            shown = (name_of(prog) if name_of else None) or os.path.basename(prog.split()[0])
+            shown = name_of(prog) if name_of else None
+            if not shown:                   # a file's name alone is no word: "run id as an administrator"
+                shown = "the program \u201c%s\u201d" % os.path.basename(prog.split()[0])
             return "run %s as an administrator" % shown
         return "run a program as an administrator"
     return _action_phrase(action_id) or message_phrase(message) or GENERIC
@@ -804,6 +806,12 @@ class Prompt:
         hit = KNOWN.get(prog) or self.index.get(prog)
         return hit[0] if hit else None
 
+    def said(self, text):
+        """TEXT in the dialog's own words, where it has any: on a phone "this phone", and "PIN" where the
+        person's password is one (kite-mobile's PhoneDialog)."""
+        words = getattr(self.dialog, "said", None)
+        return words(text, bool(self.person and self.person["me"])) if words else text
+
     def show(self):
         import gi
         gi.require_version("Gtk", "3.0")
@@ -814,7 +822,7 @@ class Prompt:
         sysdialog.load_style()
         shell_app.load_styles((STYLE,), os.environ.get("KITE_SHELL_SHARE", "/usr/share/kite/shell"))
         self.dialog = _Dialog(self.agent.app, "kite-polkit-dialog")
-        words = phrase(req.action_id, req.message, req.details, self.name_of)
+        words = self.said(phrase(req.action_id, req.message, req.details, self.name_of))
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
 
         head = Gtk.Box(spacing=14)
@@ -823,7 +831,7 @@ class Prompt:
         icon.set_valign(Gtk.Align.START)
         icon.get_style_context().add_class("kite-polkit-app-icon")
         head.pack_start(icon, False, False, 0)
-        texts = sysdialog.heading(heading(self.app["name"], words), ask_line(self.person))
+        texts = sysdialog.heading(heading(self.app["name"], words), self.said(ask_line(self.person)))
         self.sub = texts.get_children()[-1]
         head.pack_start(texts, True, True, 0)
         box.pack_start(head, False, False, 0)
@@ -854,10 +862,10 @@ class Prompt:
         form = self.form = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.entry = Gtk.Entry(visibility=False)
         self.entry.set_input_purpose(Gtk.InputPurpose.PASSWORD)
-        self.entry.set_placeholder_text("Password")
+        self.entry.set_placeholder_text(self.said("Password"))
         self.entry.get_style_context().add_class("kite-dialog-entry")
         self.entry.set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY, "view-reveal-symbolic")
-        self.entry.set_icon_tooltip_text(Gtk.EntryIconPosition.SECONDARY, "Show password")
+        self.entry.set_icon_tooltip_text(Gtk.EntryIconPosition.SECONDARY, self.said("Show password"))
         self.entry.connect("icon-press", self.on_peek)
         self.entry.connect("changed", self.on_changed)
         self.entry.connect("activate", lambda *_a: self.on_allow())          # Enter allows
@@ -881,7 +889,7 @@ class Prompt:
 
         # "Use your password instead" / "More choices" (both methods on):
         # the other ways in, as Windows' sign-in options.
-        self.switch = sysdialog.button(USE_PASSWORD)
+        self.switch = sysdialog.button(self.said(USE_PASSWORD))
         self.switch.get_style_context().add_class("kite-dialog-link")
         self.switch.get_style_context().add_class("kite-polkit-switch")
         self.switch.set_halign(Gtk.Align.START)
@@ -901,9 +909,9 @@ class Prompt:
             icon = Gtk.Image.new_from_icon_name(CHOICE_ICONS[choice], Gtk.IconSize.BUTTON)
             icon.set_pixel_size(16)
             inner.pack_start(icon, False, False, 0)
-            inner.pack_start(Gtk.Label(label=CHOICE_NAMES[choice]), False, False, 0)
+            inner.pack_start(Gtk.Label(label=self.said(CHOICE_NAMES[choice])), False, False, 0)
             button.add(inner)
-            button.set_tooltip_text(CHOICE_NAMES[choice])
+            button.set_tooltip_text(self.said(CHOICE_NAMES[choice]))
             button.connect("clicked", lambda _b, c=choice: self.choose(c))
             row.pack_start(button, False, False, 0)
             self.choice_buttons[choice] = button
@@ -1012,7 +1020,7 @@ class Prompt:
         from gi.repository import Polkit, PolkitAgent
         self.end_session()
         if self.person is None:
-            self.say_error("Nobody on this computer can allow this.")
+            self.say_error(self.said("Nobody on this computer can allow this."))
             self.entry.set_sensitive(False)
             self.allow.set_sensitive(False)
             return
@@ -1049,7 +1057,7 @@ class Prompt:
             return
         self.waiting = True
         self.entry.set_visibility(bool(echo_on))
-        self.entry.set_placeholder_text(prompt_label(prompt))
+        self.entry.set_placeholder_text(self.said(prompt_label(prompt)))
         if self.mode == "bio" and self.bio_state != "failed":
             # the methods are over without a word (no reader, nothing
             # added): the password, as if nothing else were switched on
@@ -1097,7 +1105,7 @@ class Prompt:
             # timed out: the password field, at once
             self.choose("password")
             self.method_icon.set_from_icon_name(BIO_ICONS[kind], 1)
-            self.method_text.set_text(BIO_TIMEOUT[kind])
+            self.method_text.set_text(self.said(BIO_TIMEOUT[kind]))
             self.method.show()
         return True
 
@@ -1112,13 +1120,13 @@ class Prompt:
             self.show_bio(self.bio_kind, self.bio_state or "wait")
             self.sub.set_text(BIO_ASK[self.bio_kind])
         else:
-            self.sub.set_text(ask_line(self.person))
+            self.sub.set_text(self.said(ask_line(self.person)))
         label = switch_label(mode, self.methods)
         # no empty row (and no gap) under the field when there is nothing in it
         self.tail.set_visible(bool(self.methods) or self.more.get_reveal_child())
         self.switch.set_visible(label is not None)
         if label:
-            self.switch.set_label(label)
+            self.switch.set_label(self.said(label))
         for choice, button in self.choice_buttons.items():
             current = choice == ("password" if not bio else self.bio_kind)
             button.set_sensitive(not current)
@@ -1200,7 +1208,7 @@ class Prompt:
         if self.methods:
             self.choice = "password"
         self.set_checking(False)
-        self.say_error(WRONG)
+        self.say_error(self.said(WRONG))
         self.entry.set_text("")
         self.entry.get_style_context().add_class("error")
         self.entry.grab_focus()
@@ -1224,9 +1232,9 @@ class Prompt:
         else:
             self.method_icon.set_from_icon_name(signin.ICONS.get(kind, "dialog-password-symbolic"), 1)
             if failed:
-                self.method_text.set_text("%s. Type your password instead." % signin.failed_words(kind))
+                self.method_text.set_text(self.said("%s. Type your password instead." % signin.failed_words(kind)))
             else:
-                self.method_text.set_text("%s, or type your password" % signin.prompt_words(kind))
+                self.method_text.set_text(self.said("%s, or type your password" % signin.prompt_words(kind)))
         self.method.show()
 
     # ---- what the person does ----
@@ -1271,7 +1279,7 @@ class Prompt:
         if row is None or getattr(row, "person", None) is self.person:
             return
         self.person = row.person
-        self.sub.set_text(ask_line(self.person))
+        self.sub.set_text(self.said(ask_line(self.person)))
         self.error.hide()
         self.method.hide()
         self.queued = None
@@ -1289,15 +1297,14 @@ class Prompt:
         if self.entry.get_sensitive():
             self.entry.grab_focus()           # typing goes on into the password
 
-    @staticmethod
-    def on_peek(entry, _pos, _event):
+    def on_peek(self, entry, _pos, _event):
         from gi.repository import Gtk
         show = not entry.get_visibility()
         entry.set_visibility(show)
         entry.set_icon_from_icon_name(Gtk.EntryIconPosition.SECONDARY,
                                       "view-conceal-symbolic" if show else "view-reveal-symbolic")
         entry.set_icon_tooltip_text(Gtk.EntryIconPosition.SECONDARY,
-                                    "Hide password" if show else "Show password")
+                                    self.said("Hide password" if show else "Show password"))
 
     def set_checking(self, on):
         self.checking = on

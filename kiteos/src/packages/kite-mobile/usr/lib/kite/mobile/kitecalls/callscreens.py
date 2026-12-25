@@ -670,10 +670,11 @@ class AlarmView(Gtk.Box):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=FAR)
         box.set_margin_start(MARGIN)
         box.set_margin_end(MARGIN)
-        if timer:
+        if timer and alarm.get("restart", True):
             box.pack_start(self.large("Start again", "", lambda: answer("restart")), False, False, 0)
         elif alarm.get("snooze"):
-            box.pack_start(self.large("Snooze", "%d minutes" % alarm["snooze"], lambda: answer("snooze")), False, False, 0)
+            box.pack_start(self.large("Snooze", "%d minutes" % alarm["snooze"] if alarm["snooze"] > 0 else "",
+                                      lambda: answer("snooze")), False, False, 0)
         box.pack_start(Slide("Slide to stop", lambda: answer("dismiss")), False, False, 0)
         low = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         low.pack_start(box, False, False, 0)
