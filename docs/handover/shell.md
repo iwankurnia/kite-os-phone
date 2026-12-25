@@ -1,52 +1,38 @@
-# Hand-over: the phone's shell (branch `wip/mobile-shell`, paused 25 December 2026)
+# Hand-over: the phone's shell (branch `wip/mobile-shell`, 25 December 2026)
 
-Read `docs/MOBILE-SHELL.md` first (what there is, how it is built, "Proven, and not"), then this page.
+Read `docs/MOBILE-SHELL.md` first (what there is, how it is built, "Proven, and not"), then this page. Main is merged up to e6c6b14e.
 
-## Done
-- Home, Start, status bar, both shades, Task view, volume, power, share, permission, hang and screenshot cards, too-wide
-  apps, lock screen, sign-in and the first start in ten steps: `kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/`
-  `{phoneshell,phonelock,phonesetup}`. Two rounds of audit are in `docs/AUDITS.md`.
-- main is merged up to 61a463d8; no conflicts are left. The branch is not merged into main.
+## State
+The shell, lock screen, sign-in and first start work together with the gestures plug-in, the phone's keyboard, calls and media in the CI's compositor.
+**On the image it has not been seen yet**: the first run that tried (51730367128) never got past greetd, see the first line below.
 
-## Written on the last day, pushed, and not yet run anywhere (commit 6dda258)
-Only unit tests ran, on the laptop; `tests/mobile/test_keys.py` did not (no pytest there).
-- `phoneshell/keys.py`: the shell starts `kite-mobile-keyboard`, restarts it (three times a minute at most), and shows the
-  gesture bar's button when the keyboard says `Deaf` or "Open it by itself" is off. kite-shell's service `osk` is no longer started.
-- `phoneshell/cards.py`: a question with a field brings the keyboard; where the password is a PIN, the number pad (`ask_for_pin`).
-- `phonelock/screen.py`, `phonesetup/app.py`: the kit's `EntryKeyboard` in place of the laptop's `kitelock.keyboard.Panel`.
-- `kitemobile/keymodel.py`, `osk.py`: `Wish.auto` follows the setting `osk_auto`. These two files are the kit's.
-- Image: `devices/samsung-jackpotlte/package/usr/share/kite/hardware/screen-scales` and `tests/vm/prepare.sh` say 3, not 2.5.
-  Nothing else was needed to start the phone's shell: `packages/kite-device-phone` has `/usr/share/kite/device/chassis` = handset.
-- `tests/vm/phonevm.py`: walks the first start by touch, signs in with PIN 204118 (a made-up one), looks at Home, Start, shades,
-  search with the keyboard, Task view, lock screen and a `pkexec` question. `walk`, `motion`, `questions` are new.
-- `shell.yml` and `together.yml` use the checkout's plug-ins, as `mobile.yml` does. So the shell's pictures are taken with
-  the gestures plug-in for the first time: positions and findings may change for that reason alone.
-
-## Open
-- "Phone screens" 51676126050, part 2/4, was red. Not looked at. The run before (51673981953) failed only on `app-chooser-save`
-  and `set-search`: the window did not make room for the keyboard. The kit now on main may have cured it.
-- `docs/MOBILE-SHELL.md` and the line "scale 2.5, tablet layout" in `docs/IMAGE.md` do not yet say what is above.
-- Missing: double tap to wake; nobody writes the weather and event lines on Home yet; `tests/mobile/data/phone.py` still says
-  `org.kiteos.Phone1` (the service is `org.kiteos.Calls1`).
-- Never tried: the real phone, 60 pictures a second, power key, torch, vibration, a SIM card's words, the real greetd.
-
-## Found out, not written down elsewhere
-- `phonevm.py` knows where buttons are by numbers (logical 360 x 740): main button (180, 672), second (180, 616); PIN pad of the
-  first start x 92/180/268, y 361/441/521/601; of the lock screen and sign-in x 84/180/276, y 319/407/495/583. It reads the step from
-  `page` in `/var/lib/kite/setup/state.json`. A moved button makes it stay on a page ("stays at ...").
-- QEMU's network counts as wired, so the first start is online there: "Next" works on the Wi-Fi page and the apps page shows.
-- `pkexec` in the VM is started with `systemd-run --user`, so that polkit finds the person's session; not proven to work.
-- GTK's own scroll indicator wakes a program every 0.5 s; the shell avoids it (`look.scroller()`). The apps would gain from it in the kit.
-- `kite-phone-pam` puts the PIN's rules (six digits) in place on phones only; a laptop with the package keeps its own.
+## Found and mended on this day, by running it for the first time
+| Fault | What it did |
+|---|---|
+| PAM guard with `default=die` (`pam/kite-phone-guard`) | greetd opens its page's session without a password check, `pam_exec` says "ignore" to `pam_setcred`, and that was a refusal: neither first start nor sign-in on the image. Test: `tests/mobile/pin/real.sh` |
+| The calls' empty overlay over the lock screen | `show_all()` made it visible: nobody could unlock the phone. Test: `locks.py`, `seen()` |
+| A question lay over the keyboard | nothing could be typed into a password question |
+| No taps told on the shell's own surfaces; a gesture's lift taken for one | Start's search did not open the keyboard; Back opened it again |
+| Back and Home did nothing over a card | `question()` in `kite-motion-phone.hpp` |
+| `cover.ready()` was never called | after each sign-in its picture would have stayed for twelve seconds |
+| A field's purpose came with its first key | letters instead of the number pad; `kite-keyboard/field` |
+| Phone's emergency page without title and Back on the lock screen | `emergency.PhonePage` |
+| The ring button showed the old mode, "wait for Wi-Fi" on Wi-Fi, uneven symbols in the power menu, words under the cards in Task view | small |
 
 ## Runs
-- Green, at 1a5ae8a (before all of the above): "Shell screens" 51676126021, "Shell and motion" 51676126062 (112 MB, 3 wake-ups in 20 s).
-  "KiteOS tests" 51673981941 at dd3c057.
-- Red: "Phone screens" 51676126050 at 1a5ae8a.
-- Queued when this was written, result unknown: "Image" 51730367128 and "KiteOS tests" 51730366980 at bc89428; "Shell and motion"
-  51730297773, "Shell screens" 51730297836, "Phone screens" 51730297825 at 6dda258.
+- Green: "Shell and motion" 51736785196 (c4cf4598): 97 MB, 99 after 200 notifications, 3 wake-ups in 20 s.
+- Queued at 1ab7567e, not read yet: Image 51737624663 (branch `wip/mobile-shell-try`, a copy for a run beside others; delete it afterwards), "Shell and motion"
+  51737629567, "Shell screens" 51737633330, "Phone screens" 51737637137, "KiteOS tests" 51737640758.
+- Pictures of an Image run: `gh run download ID -n image-report`, folder `vm`; or `gh run view ID --log | python3 tests/vm/pictures-from-log.py FOLDER`.
 
-## Next three steps
-1. Look at those runs. Pictures of the Image run: `gh run view ID --log | tests/vm/pictures-from-log.py FOLDER`. Mend until the shell is in them.
-2. Look at "Shell screens" and "Shell and motion" for what the gestures plug-in and the new keyboard changed.
-3. Bring the two docs up to date, then hand the branch over for the merge into main.
+## Good to know
+- `phonevm.py` knows where buttons are by numbers (logical 360 x 740): main button (180, 672), second (180, 616), dock y 668; PIN pad of the first start x 92/180/268,
+  y 361/441/521/601; of the lock screen and sign-in x 84/180/276, y 319/407/495/583. When greetd shows nothing, the report has its journal.
+- In software a tap right after a movement waits behind its last frames and counts as a long press: `s.caught_up()` first.
+- `KITE_KEYBOARD_LOG=1` makes the keyboard say what it hears; `KITE_DEBUG=1` adds Wayland's text-input messages to `together.py`'s log.
+- QEMU's network counts as wired, so the first start is online there.
+
+## Open
+- Double tap to wake: left out, the reason is in `MOBILE-SHELL.md`, "Not there". Nobody writes the weather and event lines on Home yet.
+- `indexer`, `backup` and the battery percentage's switch (Settings, on `wip/audit-system`) have not been seen together on a screen.
+- Never tried: the real phone, 60 pictures a second, power key, torch, vibration, a SIM card's words, the camera's shutter by a real volume key.
