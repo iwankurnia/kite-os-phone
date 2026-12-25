@@ -72,6 +72,10 @@ def window(Base, shots, screenrec):         # noqa: N803 - a class
     screenrec.SMALL = VIDEO
 
     class PhoneShooter(Base):
+        # a phone's windows shrink away, on slow cores for longer than the laptop's 350 ms: the picture had this
+        # window in it then, half faded
+        GONE_AFTER = 900
+
         def _build(self):
             self.phone = Form(self)
             self.mode, self.now, self.hold, self.leaving = "screen", "capture", None, False

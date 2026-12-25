@@ -25,7 +25,7 @@ from kitemobile import metrics  # noqa: E402
 from . import called, look, plug, plural, share, space  # noqa: E402
 from .form import Sight  # noqa: E402
 from .longlist import ROWS, TILES, Look, LongList  # noqa: E402
-from .parts import FootPage, Note, letter_surface, symbol_surface  # noqa: E402
+from .parts import FootPage, Note, letter_surface, number_surface, symbol_surface  # noqa: E402
 from .pictures import Pictures  # noqa: E402
 
 TABS = [("songs", "Songs"), ("albums", "Albums"), ("artists", "Artists"), ("queue", "Queue")]
@@ -409,8 +409,9 @@ class MusicPage(FootPage):
         second = " · ".join(p for p in (artist_of(t), "" if self.numbered else t.get("album") if t.get("album") !=
                                         music.UNKNOWN_ALBUM else "", music.fmt_time(t.get("duration"))) if p)
         picture = self.music.cover(t.get("art"), metrics.PICTURE, lambda: self.longs.update(item)) if not self.numbered else None
-        return Look(t.get("title") or "", second, picture, full=not self.numbered, marked=playing,
-                    symbol=symbol_surface(self, "audio-x-generic-symbolic", metrics.ICON))
+        symbol = number_surface(self, t["track"]) if self.numbered and t.get("track") else \
+            symbol_surface(self, "audio-x-generic-symbolic", metrics.ICON)
+        return Look(t.get("title") or "", second, picture, full=not self.numbered, marked=playing, symbol=symbol)
 
     def _group(self, item):
         g = item.data
@@ -706,12 +707,19 @@ class PlayerPage(km.Page):
         self.connect("size-allocate", self._sized)
 
     def _sized(self, _w, area):
+        """On its side: the cover at the left margin, all else beside it up to the right one."""
         across = area.width > area.height
         if across != self.across:
             self.across = across
-            GLib.idle_add(lambda: self.body.set_orientation(Gtk.Orientation.HORIZONTAL if across else
-                                                            Gtk.Orientation.VERTICAL) and False)
-            self.rest.set_size_request(area.width // 2 if across else -1, -1)
+            GLib.idle_add(self._lay, across, max(120, area.height - 160))
+
+    def _lay(self, across, side):
+        self.body.set_orientation(Gtk.Orientation.HORIZONTAL if across else Gtk.Orientation.VERTICAL)
+        self.body.set_spacing(space.SECTION_GAP if across else space.MARGIN)
+        self.art.set_size_request(side if across else -1, -1)
+        for part, all_of_it in ((self.art, not across), (self.rest, across)):
+            self.body.set_child_packing(part, all_of_it, True, 0, Gtk.PackType.START)
+        return False
 
     def show_track(self):
         t = self.music.track

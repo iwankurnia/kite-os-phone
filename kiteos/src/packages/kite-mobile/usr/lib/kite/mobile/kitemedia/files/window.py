@@ -604,7 +604,7 @@ class ListPage(FootPage):
         paths = [i.path for i in chosen]
         km.ActionSheet(self.files, "%d chosen" % len(chosen), [
             ("package-x-generic-symbolic", "Make an archive", lambda: self.files.compress(paths)),
-            ("document-properties-symbolic", "Details", lambda: self.files.pushed(DetailsPage(self.files, chosen)))]).open()
+            ("dialog-information-symbolic", "Details", lambda: self.files.pushed(DetailsPage(self.files, chosen)))]).open()
 
     # -- the menu of one thing
     def menu(self, item, several=True):
@@ -625,7 +625,7 @@ class ListPage(FootPage):
                    ("folder-move-symbolic", "Move", lambda: files.carry("move", [item.path])),
                    ("edit-rename-symbolic", "Rename", lambda: files.rename(item)),
                    ("package-x-generic-symbolic", "Make an archive", lambda: files.compress([item.path])), None,
-                   ("document-properties-symbolic", "Details", lambda: files.pushed(DetailsPage(files, [item]))),
+                   ("dialog-information-symbolic", "Details", lambda: files.pushed(DetailsPage(files, [item]))),
                    ("edit-delete-symbolic", "Move to the trash", lambda: files.to_trash([item.path]))]
         km.ActionSheet(files, item.name, actions).open()
 
@@ -746,7 +746,7 @@ class FolderPage(ListPage):
             card.add_row(row("edit-paste-symbolic", "Paste %s" % jobs.items(paths),
                              lambda: self.files.transfer("move" if op == "cut" else "copy", paths, self.folder), can))
         card.add_row(row("object-select-symbolic", "Choose files", lambda: self.choose(True), bool(self.longs.sections)))
-        card.add_row(row("document-properties-symbolic", "Details",
+        card.add_row(row("dialog-information-symbolic", "Details",
                          lambda: self.files.pushed(DetailsPage(self.files, [data.item_of(self.folder)]))))
         card.add_row(row("utilities-terminal-symbolic", "Open in Terminal", lambda: launch.terminal_in(self.folder, self.files)))
         sheet.add(card, km.Section("Sort by"))
@@ -1070,6 +1070,8 @@ class DetailsPage(km.Page):
                 return
             column = Column(margin=0)
             for title, rows in sections:
+                if any(label == "Dimensions" for label, _text in rows):         # it says both of these
+                    rows = [r for r in rows if r[0] not in ("Width", "Height")]
                 column.put(km.Section(title), km.Card(*(km.Row(label, value=str(text)) for label, text in rows[:12])))
             self.more.pack_start(column, False, False, 0)
             self.more.show_all()

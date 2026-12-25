@@ -52,6 +52,30 @@ def symbol_surface(widget, name, size, colour="km_second"):
     return _icons[key]
 
 
+def number_surface(widget, number, size=metrics.ICON):
+    """A song's place on its album, where others have a symbol."""
+    from gi.repository import PangoCairo
+    scale = widget.get_scale_factor()
+    top = widget.get_toplevel()
+    found, rgba = (top if isinstance(top, Gtk.Window) else widget).get_style_context().lookup_color("km_second")
+    key = ("number", number, size, scale, rgba.to_string() if found else "")
+    if key not in _icons:
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 2 * size * scale, size * scale)
+        surface.set_device_scale(scale, scale)
+        cr = cairo.Context(surface)
+        layout = widget.create_pango_layout(str(number))
+        font = Pango.FontDescription.from_string("Inter Medium")
+        font.set_absolute_size(16 * Pango.SCALE)
+        layout.set_font_description(font)
+        wide, high = layout.get_pixel_size()
+        cr.set_source_rgba(*((rgba.red, rgba.green, rgba.blue, rgba.alpha) if found else (0.5, 0.5, 0.5, 1)))
+        cr.move_to(size - wide / 2.0, (size - high) / 2.0)
+        PangoCairo.show_layout(cr, layout)
+        surface.flush()
+        _icons[key] = surface
+    return _icons[key]
+
+
 def letter_surface(name, size=metrics.PICTURE, scale=3):
     """A person's or band's first letter on their colour, as the kit's Avatar."""
     key = ("letter", name, size, scale)

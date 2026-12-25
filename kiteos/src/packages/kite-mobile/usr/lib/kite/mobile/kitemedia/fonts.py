@@ -38,6 +38,7 @@ def window(Base, Sample, fonts):            # noqa: N803 - classes
             self.state_box = Gtk.Box()
             self.state_box.pack_start(self.state, True, True, 0)
             self.sample = Sample()
+            self.sample.wrapped = True
             self.sample.set_size_request(-1, 200)       # it finds its height while it draws: something to draw on
             self.install = Act("Install", lambda: self.on_install(False))
             self.install_all = Nothing()    # one person uses a phone

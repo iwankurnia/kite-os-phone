@@ -100,7 +100,7 @@ def window(Base, Wave, rd):                 # noqa: N803 - classes
             rec = item.facts
             length = self.lengths.get((rec["path"], rec["mtime"], rec["size"]))
             facts = [rd.date_text(rec["mtime"])] + ([rd.length_text(length)] if length else [])
-            return Look(rec["name"], " · ".join(facts), symbol=symbol_surface(self, "audio-x-generic-symbolic", metrics.ICON))
+            return Look(rec["name"], " · ".join(facts), symbol=symbol_surface(self, "audio-input-microphone-symbolic", metrics.ICON))
 
         def refresh_list(self, select=None):
             recording = self.engine.path if self.engine is not None else None
@@ -189,13 +189,18 @@ def window(Base, Wave, rd):                 # noqa: N803 - classes
             self._free(self.play_button)
             for key in (self.speed_words, km.IconButton("media-seek-backward-symbolic", "Back 10 seconds", lambda: self.skip(-SKIP)),
                         self.play_button, km.IconButton("media-seek-forward-symbolic", "On 10 seconds", lambda: self.skip(SKIP)),
-                        km.IconButton("media-playlist-repeat-symbolic", "From the start", lambda: self.skip(None))):
+                        km.IconButton("media-skip-backward-symbolic", "From the start", lambda: self.skip(None))):
                 keys.pack_start(key, False, False, 0)
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.HEAD_GAP)
             kiteui.add_class(card, "kite-card", "km-card", "kk-player")
             card.pack_start(line, False, False, 0)
             card.pack_start(keys, False, False, 0)
-            box.pack_start(kiteui.icon_image("audio-x-generic", metrics.TILE), False, False, 0)
+            image = kiteui.icon_image("audio-x-generic", metrics.TILE)
+            image.show()
+            image.set_no_show_all(True)
+            words.show_all()
+            words.set_no_show_all(True)
+            box.pack_start(image, False, False, 0)
             box.pack_start(words, False, False, 0)
             box.pack_start(card, False, False, 0)
             for side in ("start", "end"):
@@ -205,6 +210,19 @@ def window(Base, Wave, rd):                 # noqa: N803 - classes
                 ("folder-open-symbolic", "In Files", self.show_in_folder), ("edit-delete-symbolic", "Delete", self.delete)]))
             page.fill(km.Scroller(box))         # in the middle, or scrolled where it is higher than the screen
             page.on_left = self._player_left
+
+            def turned(_page, area):
+                """On its side the screen has room for the buttons alone: the name goes into the title."""
+                across = area.width > area.height
+                if words.get_visible() == across:
+                    GLib.idle_add(lay, across)
+
+            def lay(across):
+                image.set_visible(not across)
+                words.set_visible(not across)
+                page.set_title(self.play_title.get_text() if across else "Recording")
+                return False
+            page.connect("size-allocate", turned)
             return page
 
         @staticmethod

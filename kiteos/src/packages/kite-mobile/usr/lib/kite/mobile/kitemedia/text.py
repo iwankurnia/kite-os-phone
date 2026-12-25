@@ -320,7 +320,20 @@ def window(Base, Doc, prefs, save_prefs, apply_zoom):       # noqa: N803 - class
                 getattr(doc.view, "set_%s_margin" % side)(space.MARGIN if side == "right" else space.HEAD_GAP)
             kiteui.add_class(doc.scroller, "kk-editor")
             km.set_name(doc.view, "The text")
-            return super().add_doc(doc)
+            out = super().add_doc(doc)
+            doc.search.set_match_style(self._found_style())     # the view alone does not know the phone's colours yet
+            return out
+
+        def _found_style(self):
+            """What Find found: a tint of the accent on the page, as on a laptop."""
+            gi.require_version("GtkSource", "4")
+            from gi.repository import GtkSource
+            ctx = self.get_style_context()
+            (one, accent), (two, base) = ctx.lookup_color("kite_accent"), ctx.lookup_color("kite_surface")
+            if not one or not two:
+                return None
+            return GtkSource.Style(background_set=True, background="#%02x%02x%02x" % tuple(
+                int(round((getattr(accent, c) * 0.3 + getattr(base, c) * 0.7) * 255)) for c in ("red", "green", "blue")))
 
         def page_switched(self, doc):
             """Opening does not bring up the keyboard; a tap in the text does.
