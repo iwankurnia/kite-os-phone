@@ -131,7 +131,7 @@ def an_alarm(session, rig):
     and stops the next."""
     file = os.path.join(session.home, ".config/kite/clock.json")
     os.makedirs(os.path.dirname(file), exist_ok=True)
-    now = time.localtime()
+    now = time.gmtime(time.time() + 7 * 3600)     # inside.py's TZ, not this program's
     for what in ("snooze", "stop"):
         with open(file, "w", encoding="utf-8") as f:
             json.dump({"alarms": [{"id": "a1", "hour": now.tm_hour, "minute": now.tm_min, "name": "Nobody may see this", "days": list(range(7)),
