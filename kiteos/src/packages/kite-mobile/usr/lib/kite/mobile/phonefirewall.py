@@ -31,6 +31,7 @@ class Firewall(km.PhoneWindow):
         self.saved, self.monitors, self.queued, self.fillers = None, [], 0, {}
         self.pictures = {}
         self.gone = False
+        self.stale = set()                      # what makes the pages that are of before the last change
         self.choices = {}                       # app -> what was chosen while the last choice was being made
         self.read()
         self.set_tabs([("overview", "Status"), ("networks", "Networks"), ("allowed", "Allowed"), ("blocked", "Blocked")],
@@ -44,6 +45,8 @@ class Firewall(km.PhoneWindow):
             self.monitors.append(monitor)
         self.asking = False
         self.ask_saved()
+        self.kite_phone.on_fit.append(self.freshen)
+        self.connect("notify::is-active", self.freshen)
         self.connect("destroy", self.on_gone)
 
     def on_gone(self, *_):
@@ -89,9 +92,19 @@ class Firewall(km.PhoneWindow):
         self.read()
         if set(self.interfaces) != before:      # a network joined since: is it saved now?
             self.ask_saved()
-        for fill, page in list(self.fillers.items()):
-            fill(page)
+        self.stale = set(self.fillers)
+        self.freshen()
         return False
+
+    def freshen(self, *_):
+        """Make the page in sight anew when something changed; the others when they come into sight, and none while
+        another app is in front (each blocked connection would else make all of them)."""
+        if self.gone or not any(w.is_active() for w in Gtk.Window.list_toplevels() if isinstance(w, Gtk.Window)):
+            return
+        top = self.stack.top_page()
+        for fill in [f for f in self.stale if self.fillers.get(f) is top]:
+            self.stale.discard(fill)
+            fill(top)
 
     def page(self, _name, title, fill, gear=False):
         actions = [km.IconButton("emblem-system-symbolic", "Firewall settings", self.open_settings)] if gear else []

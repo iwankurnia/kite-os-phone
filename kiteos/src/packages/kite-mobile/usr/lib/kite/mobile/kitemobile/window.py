@@ -373,14 +373,20 @@ class PageStack(Gtk.Stack):
         return True
 
     def replace_all(self, page):
-        """PAGE alone, at depth 0 (another tab): nothing moves. The pages it
-        takes the place of are kept by whoever holds them (tabs keep theirs)."""
+        """PAGE alone, at depth 0 (another tab): nothing moves. The page of the
+        tab before is kept by whoever holds it; what was open over it goes for good."""
         old, self.pages, self.focus = self.pages, [page], [None]
         self._take(page, True)
         self.frame.motion.page("cut")
         self.set_visible_child(page)
-        for other in old:
-            if other is not page:
+        for depth, other in enumerate(old):
+            if other is page:
+                continue
+            if depth:
+                if getattr(other, "on_left", None):
+                    other.on_left()
+                other.destroy()
+            else:
                 self.remove(other)
         self.frame.pages_changed()
         return page

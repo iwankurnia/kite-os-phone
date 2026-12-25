@@ -400,8 +400,24 @@ def firewall():
          "last": NOW - 3700}]}))
     known = ((home, "802-11-wireless", "Home Wi-Fi"), ("33333333-3333-4333-8333-333333333333", "gsm", "Mobile data"),
              (office, "802-11-wireless", "Office"))
-    program("nmcli", "case \"$*\" in\n*UUID,NAME*) printf '%%s\\n' %s ;;\n*) printf '%%s\\n' %s ;;\nesac" % (
+    program("nmcli", "case \"$*\" in\n*UUID,NAME*) printf '%%s\\n' %s ;;\n*--active*) printf '%%s\\n' "
+            "'11111111-1111-4111-8111-111111111111:802-11-wireless:wlan0' '33333333-3333-4333-8333-333333333333:gsm:rmnet0' ;;\n*) printf '%%s\\n' %s ;;\nesac" % (
         " ".join("'%s:%s'" % (u, n) for u, _t, n in known), " ".join("'%s:%s:%s'" % (u, t, NOW) for u, t, _n in known)))
+
+
+def helpers():
+    """Root's side, for does.py: what would run through pkexec is written down; the firewall's helper really runs, on
+    the made-up settings. And a program that somebody may want to end."""
+    program("pkexec", '''log="$HOME/fake/asked.log"
+echo "pkexec $*" >> "$log"
+case "$1" in
+*/kite-firewall-helper|*/kite-firewall-mobile)
+	KITE_NFT=/bin/true "$@"; status=$?
+	echo "firewall.json $(tr -d '\\n' < "$HOME/fake/firewall.json")" >> "$log"
+	exit $status ;;
+esac''')
+    program("nightjob", '''trap 'echo "nightjob was asked to end" >> "$HOME/fake/asked.log"; kill $!; exit 0' TERM
+sleep 600 & wait''')
 
 
 DEVICE = """%(kind)s #%(number)d
@@ -495,7 +511,8 @@ def catalogue():
         i, name, version, size, i, machine) for i, name, version, size in rows)
     newer = "org.example.Tides\t2.2\tstable\tflathub\tapp/org.example.Tides/%s/stable" % machine
     program("flatpak", "case \"$1\" in\nlist) cat <<'L'\n%s\nL\n;;\nremote-ls) cat <<'L'\n%s\nL\n;;\nremote-info) printf "
-            "'Download: 12.3 MB\\nInstalled: 31.0 MB\\nVersion: 3.4\\nLicense: GPL-3.0-or-later\\n' ;;\ninfo) printf "
+            "'Download: 12.3 MB\\nInstalled: 31.0 MB\\nVersion: 3.4\\nLicense: GPL-3.0-or-later\\n' ;;\noverride) echo \"flatpak $*\" "
+            ">> \"$HOME/fake/asked.log\" ;;\ninfo) printf "
             "'[Context]\\nshared=network;ipc;\\nsockets=wayland;pulseaudio;\\nfilesystems=home;\\ndevices=all;\\n' ;;\nesac" % (listed, newer))
     program("apt", "printf 'Listing...\\nkite-example/trixie 2.0-1 all [upgradable from: 1.9-1]\\nlibexample/trixie-security "
             "1.2-3 arm64 [upgradable from: 1.2-2]\\n'")
@@ -506,4 +523,5 @@ if __name__ == "__main__":
     firewall()
     sound()
     catalogue()
+    helpers()
     run(lambda: [network_manager(), modem_manager(), bluez(), upower(), sensors(), timedated(), life(), calls()])

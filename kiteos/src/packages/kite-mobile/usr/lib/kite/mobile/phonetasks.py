@@ -296,7 +296,7 @@ class TaskManager(km.PhoneWindow):
             row.set_value(self.data.fmt_bytes(group["mem"]))
             row.kite_order = order(group, self.by)
         for key in [k for k in self.lines if k not in seen]:
-            self.list.remove(self.lines.pop(key))
+            self.lines.pop(key).destroy()
         if time.monotonic() - self.touched > TOUCHED_S:
             self.list.invalidate_sort()
         system = sum(g["kind"] == "system" for g in groups)

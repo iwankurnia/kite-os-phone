@@ -22,6 +22,8 @@ RINGTONES = (("breeze", "Breeze"), ("marimba", "Marimba"), ("classic", "Classic"
 class Ringing:
     """How the phone rings: rows that appear once the calls service has answered."""
 
+    heard = False
+
     def __init__(self, page):
         self.page, self.service, self.quiet, self.values = page, None, False, {}
         self.mode = km.Segmented(RING_MODES, lambda mode: self.set("ring_mode", mode), "ring", name="Ringing")
@@ -30,11 +32,11 @@ class Ringing:
                                    icon="notifications-symbolic")
         self.switches = {
             "vibrate": km.SwitchRow("Vibrate while ringing", on_change=lambda on: self.set("vibrate", on)),
-            "rising": km.SwitchRow("Start softly", "Gets louder in the first seconds",
+            "rising": km.SwitchRow("Start softly", "Gets louder over twelve seconds",
                                    on_change=lambda on: self.set("rising", on)),
-            "flip_silences": km.SwitchRow("Turn over to silence", "Lay a ringing phone on its face",
+            "flip_silences": km.SwitchRow("Turn over to silence", "Lay the phone on its face",
                                           on_change=lambda on: self.set("flip_silences", on)),
-            "text_sound": km.SwitchRow("Sound for a new text", on_change=lambda on: self.set("text_sound", on))}
+            "text_sound": km.SwitchRow("Sound for texts", on_change=lambda on: self.set("text_sound", on))}
         for key, row in (("ring", self.mode), ("ringtone", self.tone), ("ring-volume", self.volume),
                          ("vibrate", self.switches["vibrate"])):
             page.anchor(key, row)
@@ -51,7 +53,7 @@ class Ringing:
             return
         self.service, self.values, self.quiet = service, found, True
         self.mode.set_active_id(found["ring_mode"])
-        self.tone.set_value(dict(RINGTONES).get(found.get("ringtone"), ""))
+        self.tone.set_value(dict(RINGTONES).get(found.get("ringtone"), "Your own file"))
         self.volume.slider.set_value(found.get("ring_volume", 60))
         for key, row in self.switches.items():
             row.switch.set_active(bool(found.get(key)))
@@ -64,11 +66,17 @@ class Ringing:
             kind = "b" if isinstance(value, bool) else "x" if isinstance(value, int) else "s"
             self.service.call("Set", GLib.Variant("(sv)", (name, GLib.Variant(kind, value))))
 
+    def hear(self, name):
+        """A ringtone once; "" stops it."""
+        if self.service is not None and (name or self.heard):
+            self.heard = bool(name)
+            self.service.call("Try", GLib.Variant("(s)", (name,)))
+
     def pick_tone(self):
         def pick(name):
             self.tone.set_value(dict(RINGTONES)[name])
             self.set("ringtone", name)
-            self.service.call("Try", GLib.Variant("(s)", (name,)))
+            self.hear(name)
         km.choose(self.page.window, "Ringtone", RINGTONES, self.values.get("ringtone"), pick)
 
 
@@ -130,6 +138,7 @@ class Page(desk.Page):
             widgets.show(self.input.meter_row, False)
 
     def hidden(self):
+        self.ringing.hear("")                   # one that was tried goes on no longer than the page
         if self.testing:
             self.toggle_test()
         super().hidden()

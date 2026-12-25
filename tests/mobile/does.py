@@ -1,6 +1,7 @@
 #!/usr/bin/python3
-"""Does a control do what it says? does.py OUT: taps through pages of Settings as a finger would and
-reads what the made-up services of data/phone.py were asked for (HOME/fake/asked.log).
+"""Does a control do what it says? does.py OUT: taps through Settings, App Centre, the Firewall and Task Manager
+as a finger would and reads what the made-up services of data/phone.py were asked for, and what would have
+run as root (HOME/fake/asked.log).
 
 Many of these go through a form, a page of its own over the one that asks: what the asking page needs
 for the answer must still be there when it comes."""
@@ -36,7 +37,34 @@ CASES = (                       # (name, screen whose data and program it has, s
      [r"set Discoverable True", r"set Discoverable False"]),
     ("a sensor measures only while it is tested", "set-sensors-test",
      ["wait 500", "tap Back", "wait 800"], [r"ClaimLight", r"ReleaseLight"]),
+    ("the phone vibrates instead of ringing", "set-page-sound", ["tap Vibrate"], [r"Set \('ring_mode', 'vibrate'\)"]),
+    ("a ringtone is heard, and no longer than the page", "set-page-sound",
+     ["tap Ringtone", "wait 500", "tap Dawn", "wait 300", "tap Back"],
+     [r"Set \('ringtone', 'dawn'\)", r"Try \('dawn',\)", r"Try \('',\)"]),
+    ("an app may use mobile data again", "set-app-info-drive", ["tap Mobile data"],
+     [r"pkexec \S*/kite-firewall-mobile org.example.Drive on", r'firewall.json .*"wifi_only": \[\]']),
+    ("an app loses its right to your files", "set-app-info-drive", ["tap Your files"],
+     [r"flatpak override --user --nofilesystem=host --nofilesystem=home org.example.Drive"]),
+    ("App Centre installs the app of the page", "store-app", ["tap Install"],
+     [r"pkexec /usr/sbin/kite-storage ping", r"pkexec /usr/sbin/kite-storage flatpak-install --remote flathub \S*FieldNotes"]),
+    ("App Centre uninstalls, once it was asked", "store-installed",
+     ["tap Tides", "wait 900", "tap Uninstall", "wait 500", "tap Uninstall"],
+     [r"pkexec /usr/sbin/kite-storage flatpak-remove org.example.Tides"]),
+    ("Update all", "store-updates", ["tap Update all"], [r"pkexec /usr/sbin/kite-storage update\n"]),
+    ("a card is erased and set up, and no other disk", "store-card", ["tap Erase it and set it up"],
+     [r"pkexec /usr/sbin/kite-storage setup /dev/sdy1 --format"]),
+    ("the firewall goes off, once it was asked", "fw-overview", ["tap Firewall", "wait 500", "tap Turn off"],
+     [r"kite-firewall-helper disable", r'firewall.json .*"enabled": false']),
+    ("a blocked app is allowed on all networks", "fw-allow", ["tap On all networks"],
+     [r"kite-firewall-helper allow tcp 22000 all Syncthing", r'firewall.json .*"22000"']),
+    ("a network becomes public", "fw-networks", ["tap Office", "wait 500", "tap Public"],
+     [r"kite-firewall-helper network 66666666-6666-4666-8666-666666666666 public"]),
+    ("a port is opened by hand", "fw-add", ["tap Name", "type Garden camera", "tap Port", "type 8080", "tap UDP", "tap Allow"],
+     [r"kite-firewall-helper allow udp 8080 private Garden camera", r'firewall.json .*"8080"']),
+    ("ping is answered no more", "fw-settings", ["tap Answer ping"], [r"kite-firewall-helper option ping off"]),
+    ("a task is ended", "tasks-processes", ["wait 3500", "tap nightjob", "wait 500", "tap End task"], [r"nightjob was asked to end"]),
 )
+RUNS = {"a task is ended": ["fake/bin/nightjob"]}            # what runs beside the app
 
 
 def case(what):
@@ -46,6 +74,13 @@ def case(what):
         source = SCREENS[screen]
         env = prepared(session, source)
         log = os.path.join(session.home, "fake", "asked.log")
+        fake = os.path.join(session.home, "fake")
+        for key, value in (("PATH", fake + "/bin:/usr/sbin:/usr/bin:/sbin:/bin"), ("KITE_FIREWALL_RUN", fake + "/firewall"),
+                           ("KITE_NMCLI", fake + "/nmcli")):
+            env.setdefault(key, value)
+        open(log, "a", encoding="utf-8").close()
+        if name in RUNS:
+            session.start([os.path.join(session.home, *RUNS[name])])
         app = session.app(source["run"], env)
         app.quiet(int(source.get("settle", 0)))
         for line in source["steps"]:

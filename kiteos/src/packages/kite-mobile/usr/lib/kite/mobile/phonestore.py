@@ -811,6 +811,9 @@ class Store(km.PhoneWindow):
                               icon="system-software-update-symbolic"))
 
         def everything():
+            if costs() and not km.confirm(self, "Use mobile data?", "How much the updates download is not known before, and this "
+                                          "connection costs money.", ok="Update all"):
+                return
             self.jobs.add(Job("everything", "Updating everything", "Everything is up to date", "The update did not finish",
                               [[self.data.KS, "update"]]))
         button = km.BigButton("Update all", everything)
@@ -1178,9 +1181,9 @@ class AppPage(km.Page):
                 self.store, "There may not be room", "%s needs about %s, and %s is free. KiteOS keeps 1 GB spare."
                 % (name, self.data.size_text(need), self.data.size_text(free)), ok="Install anyway"):
             return
-        if download > 50e6 and costs() and not km.confirm(
+        if (download > 50e6 or not download) and costs() and not km.confirm(        # tapped before it was read, or nobody says
                 self.store, "Use mobile data?", "%s downloads %s, and this connection costs money."
-                % (name, self.data.size_text(download)), ok="Download"):
+                % (name, self.data.size_text(download) or "an unknown amount"), ok="Download"):
             return
         flathub = self.row.get("source") == "flathub"
         steps = self.data.flatpak_install_steps(self.row) if flathub else \
