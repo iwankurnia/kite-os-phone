@@ -556,3 +556,69 @@ def test_a_laptops_question_in_a_phones_words():
     assert said("That password isn't right", True) == "That PIN isn't right" and said("Password", True) == "PIN"
     assert said("make changes to this computer") == "make changes to this phone"
     assert said("restart the computer although an app asked to wait") == "restart the phone although an app asked to wait"
+
+
+def test_the_emergency_pad_follows_the_call():
+    from gi.repository import GLib
+    from phoneshell import emergency
+    said, over, heard, asked = [], [], {}, []
+
+    class Bus:
+        def call(self, _name, path, _interface, method, _args, _type, _flags, _timeout, _stop, done):
+            asked.append(method)
+            if done:
+                done(self, method)
+
+        def call_finish(self, method):
+            return GLib.Variant("(o)", ("/call",)) if method == "CreateCall" else None
+
+        def signal_subscribe(self, _name, _interface, signal, path, _arg, _flags, call):
+            heard[1] = (signal, path, call)
+            return 1
+
+        def signal_unsubscribe(self, number):
+            heard.pop(number)
+    caller = emergency.Caller.__new__(emergency.Caller)
+    caller.numbers, caller.path, caller.bus = [], "/modem", Bus()
+    caller.call("112", said.append, lambda: over.append(True))
+    assert asked == ["CreateCall", "Start"] and said == ["Calling 112…"] and heard[1][:2] == ("StateChanged", "/call")
+
+    def state(old, new):
+        heard[1][2](None, None, None, None, None, GLib.Variant("(iiu)", (old, new, 0)))
+    state(1, 2)
+    assert len(said) == 1 and not over                          # it rings there: nobody has answered
+    state(2, 4)
+    assert said[-1] == "Connected to 112" and not over
+    state(4, 7)
+    assert said[-1] == "Call ended" and over == [True] and not heard
+    caller.path = None
+    caller.call("112", said.append, lambda: over.append(True))
+    assert "No mobile radio" in said[-1] and len(over) == 2
+
+
+def test_quick_settings_tell_what_failed_and_leave_the_modem_alone(monkeypatch):
+    from phoneshell import device
+    asked = []
+    made = device.Device.__new__(device.Device)
+    made.listeners, made._due, made.told, made.spot, made.sorry = [], 1, "", None, asked.append
+    spot = type("Spot", (), {"error": "", "listen": lambda self, call: asked.append("listened"), "toggle": lambda self: None})()
+    made.status = type("Status", (), {"hotspot": spot, "client": object()})()
+    made._hear_hotspot()
+    made._hear_hotspot()
+    assert asked == ["listened"]                                # once
+    spot.error = "This computer's Wi-Fi card cannot be a hotspot."
+    made._hear_hotspot()
+    made._hear_hotspot()
+    assert asked[1:] == ["This phone's Wi-Fi card cannot be a hotspot."]
+    made._press_hotspot()
+    made._hear_hotspot()
+    assert len(asked) == 3                                      # asked again: said again
+    made.modem = type("Modem", (), {"state": {"sim": "ready", "operator": "Lantern", "registered": True, "code": "00102"}})()
+    monkeypatch.setattr(device.celldata, "wanted", lambda client: True)
+    monkeypatch.setattr(device.celldata, "switch", lambda client, on, code, done: asked.append((on, code)))
+    monkeypatch.setattr(device.flight, "is_on", lambda: False)
+    assert made._face_data()["on"] and made._face_data()["words"] == "Lantern"
+    made._press_data()
+    assert asked[-1] == (False, "00102")
+    monkeypatch.setattr(device.flight, "is_on", lambda: True)
+    assert made._face_data() == {"on": False, "words": "Mobile data", "icon": "network-transmit-receive-symbolic", "here": False, "locked": False}

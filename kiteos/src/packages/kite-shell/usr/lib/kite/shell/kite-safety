@@ -409,7 +409,7 @@ class Safety:
             self.first = self.first or button
         card.pack_start(column, False, False, 0)
 
-        foot = Gtk.Box(spacing=8)
+        foot = Gtk.Box(spacing=8, homogeneous=phone)
         for cid, icon_name, label, _cmd in power_choices({} if self.preview else logind_can()):
             button = Gtk.Button()
             inner = Gtk.Box(spacing=8)
