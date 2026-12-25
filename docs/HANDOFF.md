@@ -28,9 +28,7 @@ Then, in this order:
    sums. **The image in `~/kiteos-a8` now (49f8167) must not be flashed**: it lacks 0500 to 0508.
 3. The first flash together with the owner, by `PREPARE-PHONE.md` (steps 1 to 4, unlocking and backup, need no image). OEM unlocking is not
    switched on yet; a SIM without a PIN is still wanted for the modem's tests. The development image shows the kernel's messages.
-4. The ranked list for laptops is `desktop-lessons/RANKED.md`; bring it up to date with the shell's and the browser's lessons. The strongest:
-   Brave), an installation that dies with App Centre, the buttons under the on-screen keyboard (patch 0007), the microphone recorded by
-   Settings > Sound, 77 GB of build artifacts, `rcu_nocbs`, the wake-up section in `kite-resource-report`, the test rig that films the compositor.
+4. The ranked list for laptops is `desktop-lessons/RANKED.md`; bring it up to date with the shell's and the browser's lessons.
 5. Later: encrypted storage, updates on the phone, GPS (question below), the clean-up of the laptop (`~/a8-tools/CLEAN-UP.md`; never the phone's backup).
 
 State of main: Kernel and Kernel boot green on 3571178d, Motion on b05db1f0; the image from our own KiteOS passed 38 of 38 checks (run 51673914305). "KiteOS
