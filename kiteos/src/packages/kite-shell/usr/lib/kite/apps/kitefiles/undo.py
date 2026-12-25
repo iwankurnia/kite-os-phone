@@ -129,7 +129,7 @@ def transfer_words(op, result):
     paths = made or result.replaced or list(result.emptied)
     n = len(paths)
     words = ("Moved %s" if op == "move" else "Copied %s") % (
-        "“%s”" % os.path.basename(paths[0]) if n == 1 else "%d items" % n)
+        "“%s”" % names.shown(os.path.basename(paths[0])) if n == 1 else "%d items" % n)
     if result.replaced:
         n = len(result.replaced)
         words += ", replacing the one that was there" if not made and n == 1 else \

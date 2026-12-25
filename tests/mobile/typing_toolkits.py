@@ -203,8 +203,9 @@ def kit(out):
         check("kit: a telephone number gets the dial", "+62" in words, words)
         phone.picture("phone")
         session.back()
-        check("kit: Back closes only the keyboard", phone.up(False) and "Fields" in [
-            w.get("text") for w in app.tree()["windows"][0]["widgets"]])
+        down = phone.up(False)
+        words = [w.get("text") for w in app.tree()["windows"][0]["widgets"] if w.get("text")]
+        check("kit: Back closes only the keyboard", down and "Fields" in words, (down, session.keyboard_top(), words))
         app.end()
         app = session.app("kite-mobile-gallery ask")
         app.quiet(500)
@@ -239,6 +240,13 @@ def terminal(out):
         if session.keyboard_top():
             phone.type("ls\n")
             time.sleep(0.4)
+            top, feet = session.keyboard_top(), {}
+            for window in app.tree()["windows"]:
+                for w in window["widgets"]:
+                    if w.get("name") in ("Escape", "Pipe", "Control", "Right"):
+                        feet[w["name"]] = window["at"][1] + w["rect"][1] + w["rect"][3]
+            check("Terminal: its own two rows of keys stand above the keyboard, %s of %d" % (feet, top),
+                  len(feet) == 4 and max(feet.values()) <= top - 4)
         phone.picture("typed")
         app.end()
     except Exception as e:

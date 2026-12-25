@@ -16,7 +16,7 @@ PEOPLE, PEOPLE_PATH = "org.kiteos.Contacts1", "/org/kiteos/Contacts1"
 PROPERTIES = "org.freedesktop.DBus.Properties"
 DEFAULTS = {"Calls": [], "Audio": {"route": "earpiece", "routes": ["earpiece", "speaker"], "muted": False, "volume": 70, "bluetooth": ""},
             "Line": {"why": "starting", "words": "The phone is still starting.", "calls": False, "texts": False, "emergency": False,
-                     "operator": "", "region": "", "can_hold": True, "pin_left": -1, "puk_left": -1},
+                     "emergency_note": "", "operator": "", "region": "", "can_hold": True, "pin_left": -1, "puk_left": -1},
             "Alarm": {}, "Unseen": {"missed": 0, "texts": 0}, "Settings": {}, "RingMode": "ring", "Sounding": False, "Near": False}
 _one = [None]
 
@@ -129,6 +129,9 @@ class Client:
         return self.Line.get("region") or conf.region(self.Settings)
 
     def store(self):
+        if self._store is not None and self._store.replaced():
+            self._store.close()
+            self._store = None
         if self._store is None:
             self._store = stores.Store(region=self.region)
         return self._store

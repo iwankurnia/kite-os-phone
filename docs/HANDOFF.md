@@ -5,16 +5,20 @@
 Paused at midday for a move to another app, then started again with new agents, one for each branch below. What the former ones knew is in
 `docs/handover/<track>.md` on the branches. Work folders on the owner's Linux laptop: `~/Project/Personal/kite-os-phone-wt/<track>`.
 
+**14:45, limit nearly used (resets 17:00).** main: everything green at 4dfa1d73 but the Image run 51747330445, still going then. Pushed since without a test run:
+Files' write-out for FAT and NTFS, the audit of the system apps, Balanced as a phone's usual mode: start `image.yml`, `mobile.yml`, `media.yml` and `kiteos-tests.yml`
+on main by hand. The kit (scrolling), the shell, the browser and the calls audit go on by their agents.
+
 | Branch, last commit | Hand-over | State and next step |
 |---|---|---|
 | merged | `review4.md` | 0507, 0508, uniLoader's patch, the start-up image and `s2mu004-typec.c` read by the main session on 25 December. The charging screen's run in QEMU comes with main's next Image run |
-| merged | `media.md` | independent audit runs on `wip/audit-media` |
-| merged | `calls.md` | independent audit runs on `wip/audit-calls`, with hold, second call and PUK in `kite-modemd` |
+| merged | `media.md`, `audit-media.md` | independent audit merged (6 high, about 20 medium, all fixed) |
+| merged | `calls.md`, `audit-calls.md` | independent audit merged (13 high, about 18 medium, all fixed); hold, second call, PUK built. For the shell: an answer button on the sign-in screen after a restart; its emergency pad shows `Line.emergency_note` |
 | merged | `background.md` | second audit done and read by the main session; on the phone start with a link from Messages while Brave is paused |
 | `wip/mobile-browser` 89aa452d | `browser.md` | works in CI. **The owner decides whether Brave leaves the image** (the branch takes it out): numbers and what would be lost are in the note. Read Browser 51730077262 and Image 51730087753; then an independent audit |
 | `wip/mobile-shell` 2738a261 | `shell.md` | the last day's work has not run in CI. Wanted: Image 51730367128 green, which goes through first start, sign-in, home, shades, Task view and lock by touch. Merge last |
-| `wip/mobile-kit` fd12b433 | `kit.md` | **do not merge yet** (main has the finished kit). Slow scrolling (17.7 ms a frame, 3.3 earlier) and the stall after an app opens are **not explained**: start with the numbers of run 51730128764. Terminal's keys are written, untried |
-| `wip/audit-system` | `audit-system.md` | first round and the leak merged; round two goes on |
+| merged | `kit.md` | scrolling solved: a glide paints 2.5 % of the window a frame. On the phone compare `kite-mobile/frames` with and without `KITE_STRIPS=0` (the way back) |
+| merged | `audit-system.md` | both rounds; nothing open |
 
 Five red `kite-update` checks in "KiteOS tests" on any branch: merge main (61a463d8).
 

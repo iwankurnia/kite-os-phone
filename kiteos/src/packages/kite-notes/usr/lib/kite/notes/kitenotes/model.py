@@ -481,6 +481,11 @@ class Notebook:
         self.damaged = {}
 
     def asset_path(self, asset):
+        """A notebook may come from anybody (git, a card): a name that leads out
+        of its own folder is no file of it."""
+        folder, _slash, name = str(asset).partition("/")
+        if folder != "assets" or not name or "/" in name or name.startswith("."):
+            return os.path.join(self.path, "assets", ".no-such-file")
         return os.path.join(self.path, asset)
 
     def size_mm(self, page_id):
@@ -610,7 +615,9 @@ def clean_notebook(nb):
     nb.setdefault("format", FORMAT)
     nb["paper"] = check_paper(nb.get("paper") or {})
     pages = nb.get("pages")
-    nb["pages"] = [p for p in pages if isinstance(p, str)] if isinstance(pages, list) else []
+    # (a page's name is a file's: nothing that leads out of the notebook's folder)
+    nb["pages"] = [p for p in pages if isinstance(p, str) and p and "/" not in p and not p.startswith(".")] \
+        if isinstance(pages, list) else []
     return nb
 
 

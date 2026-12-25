@@ -68,7 +68,7 @@ MM_XML = """<node>
  <method name="Send"/>
  <property name="State" type="u" access="read"/><property name="PduType" type="u" access="read"/>
  <property name="Number" type="s" access="read"/><property name="Text" type="s" access="read"/>
- <property name="Timestamp" type="s" access="read"/><property name="DeliveryState" type="u" access="read"/>
+ <property name="Timestamp" type="s" access="read"/><property name="Data" type="ay" access="read"/><property name="DeliveryState" type="u" access="read"/>
 </interface>
 <interface name="org.freedesktop.ModemManager1.Sim">
  <method name="SendPin"><arg type="s" direction="in"/></method>
@@ -276,6 +276,9 @@ class System(World):
         for one in [path] if path else [p for p, s in self._states().items() if s != 7]:
             self._state(one, 7, reason)
 
+    def do_state(self, path, state):
+        self._state(path, state)
+
     def do_pick_up(self):
         for path, state in self._states().items():
             if state in (1, 2):
@@ -353,12 +356,13 @@ class System(World):
         self.note("tone", tone=tone)
 
     # -- texts
-    def do_text(self, number="+6281200004417", text="Hello", kind=1, state=3, quiet=False):
-        """A text arrives. QUIET: without a signal, as one from before."""
+    def do_text(self, number="+6281200004417", text="Hello", kind=1, state=3, quiet=False, data="", ago=0):
+        """A text arrives, sent AGO seconds ago. QUIET: without a signal, as one from before. DATA: what came is no text."""
         self.count += 1
         path = ROOT + "/SMS/%d" % self.count
         Thing(self, path, [MM + ".Sms"], {MM + ".Sms": {"State": state, "PduType": kind, "Number": number, "Text": text, "DeliveryState": 0,
-                                                       "Timestamp": time.strftime("%Y-%m-%dT%H:%M:%S+07")}})
+                                                       "Data": data.encode(),
+                                                       "Timestamp": time.strftime("%Y-%m-%dT%H:%M:%S+07", time.gmtime(time.time() + 7 * 3600 - ago))}})
         self.texts.append(path)
         if not quiet:
             self.bus.emit_signal(None, MODEM, MM + ".Modem.Messaging", "Added", GLib.Variant("(ob)", (path, True)))
@@ -386,7 +390,7 @@ class System(World):
         self.count += 1
         path = ROOT + "/SMS/%d" % self.count
         Thing(self, path, [MM + ".Sms"], {MM + ".Sms": {"State": 1, "PduType": 2, "Number": what["number"], "Text": what["text"],
-                                                       "Timestamp": "", "DeliveryState": 0}})
+                                                       "Data": b"", "Timestamp": "", "DeliveryState": 0}})
         self.texts.append(path)
         return GLib.Variant("(o)", (path,))
 

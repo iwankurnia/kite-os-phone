@@ -1,0 +1,17 @@
+# Find comes a second time
+run = kite-terminal
+setup = python3 /repo/tests/mobile/data/media.py folders
+settle = 1500
+variants = light
+step = tap More
+step = wait 300
+step = tap Find
+step = wait 400
+step = tap Close Find
+step = tap More
+step = wait 300
+step = tap Find
+step = wait 400
+group = tools
+# in its bar, beside its buttons
+allow = .km-search

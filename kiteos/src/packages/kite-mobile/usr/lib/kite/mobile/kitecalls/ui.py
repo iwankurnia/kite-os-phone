@@ -146,7 +146,7 @@ class Face(km.Avatar):
         cr.set_source(fill)
         cr.fill()
         layout = self.create_pango_layout(self.initials)
-        font = self.get_style_context().get_font(Gtk.StateFlags.NORMAL).copy()
+        font = self.get_style_context().get_font(self.get_state_flags()).copy()
         font.set_weight(Pango.Weight.SEMIBOLD)
         font.set_absolute_size(size * (0.36 if len(self.initials) > 1 else 0.42) * Pango.SCALE)
         layout.set_font_description(font)
@@ -184,6 +184,8 @@ class PersonRow(km.Row):
                  danger=False, second_lines=1):
         super().__init__(title, second or (" " if badge else None), icon=face, on_activate=on_activate, chevron=False, lines=1,
                          control=km.IconButton(*button) if button else None)
+        if numbers.is_number(title):                    # a number is told by its end
+            self.title.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         self.subtitle.set_line_wrap(second_lines > 1)
         self.subtitle.set_lines(second_lines)
         if danger:

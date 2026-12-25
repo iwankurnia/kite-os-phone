@@ -11,8 +11,9 @@ Player class; here are its screens and the fingers:
 Each has a button or a key as well. The picture lies under the window
 (under.py), so subtitles and controls over it cost nothing while they stand still.
 
-Left while it plays, the film goes on as sound, with the shade's card as the
-remote; the picture is not decoded meanwhile. "When you leave" in More changes that.
+Left while it plays, the film stops and goes on when one comes back. "Go on when
+you leave" in More lets the sound play on, with the shade's card as the remote; the
+picture is not decoded meanwhile.
 """
 import os
 
@@ -27,14 +28,13 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gst, Gtk  # noqa: E402
 from kitefiles import names, sidebar  # noqa: E402
 from kitemobile import metrics  # noqa: E402
 
-from . import plug, share, space, under  # noqa: E402
+from . import called, plug, share, space, under  # noqa: E402
 from .files import data  # noqa: E402
-from .form import Form, light  # noqa: E402
+from .form import Form, Sight, light  # noqa: E402
 from .longlist import Look, LongList  # noqa: E402
 from .parts import FootPage, OverTop, symbol_surface  # noqa: E402
 from .pictures import Pictures  # noqa: E402
 
-LEFT_AFTER = 400                # ms
 HIDE_AFTER = int(os.environ.get("KITE_VIDEO_BARS_MS", "3000"))
 SKIP = 10                       # seconds, two taps
 WIDE = 90.0                     # seconds of film for a finger across the whole screen
@@ -70,6 +70,18 @@ def videos_below(folders, cancel=None, limit=5000):
     return sorted(out, key=lambda i: -i.mtime)
 
 
+def is_a_list(path):
+    """Words in place of a film: a playlist may be called "film.mp4" and name
+    addresses in the internet, which GStreamer would open only because the file
+    is in the list here."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(64).lstrip(b"\xef\xbb\xbf \t\r\n")
+    except OSError:
+        return True
+    return head.startswith((b"#", b"<", b"[", b"http", b"rtsp", b"file:"))
+
+
 def still(path, side):
     """A picture out of a video for the list: the shared cache's, else one from
     a tenth of the way in, kept there for Files and Camera too."""
@@ -82,18 +94,23 @@ def still(path, side):
             return pix
     except GLib.Error:
         pass
+    if is_a_list(path):
+        return None
     pipe = Gst.parse_launch("uridecodebin name=in ! videoconvertscale ! video/x-raw,format=RGB,width=%d,pixel-aspect-ratio=1/1 ! "
                             "appsink name=out max-buffers=1 sync=false" % side)
     pipe.get_by_name("in").set_property("uri", uri)
     try:
         pipe.set_state(Gst.State.PAUSED)
-        if pipe.get_state(4 * Gst.SECOND)[0] != Gst.StateChangeReturn.SUCCESS:
+        if pipe.get_state(4 * Gst.SECOND)[0] not in (Gst.StateChangeReturn.SUCCESS, Gst.StateChangeReturn.NO_PREROLL):
             return None
         ok, length = pipe.query_duration(Gst.Format.TIME)
         if ok and length > 0:
             pipe.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.KEY_UNIT, length // 10)
             pipe.get_state(4 * Gst.SECOND)
-        sample = pipe.get_by_name("out").emit("pull-preroll")
+        # (with a limit: a damaged film may never give a picture, and all others wait behind it)
+        sample = pipe.get_by_name("out").emit("try-pull-preroll", 4 * Gst.SECOND)
+        if sample is None:
+            return None
         shape = sample.get_caps().get_structure(0)
         width, height = shape.get_value("width"), shape.get_value("height")
         buf = sample.get_buffer()
@@ -172,7 +189,14 @@ class VideosPage(FootPage):
             km.message(self.player, "Could not move it to the trash", e.strerror or str(e))
             return
         self.reload()
-        self.player.phone.snack("Moved “%s” to the trash" % item.name, undo=lambda: (trash.restore(thrown), self.reload()))
+
+        def back():
+            try:
+                trash.restore(thrown)
+            except OSError as e:
+                km.message(self.player, "Could not put it back", e.strerror or str(e))
+            self.reload()
+        self.player.phone.snack("Moved “%s” to the trash" % item.name, undo=back)
 
 
 def window(Base, videodata):                    # noqa: N803 - a class
@@ -187,9 +211,9 @@ def window(Base, videodata):                    # noqa: N803 - a class
             self.brightness = None              # (kiteshell's, the value before) once a finger moved it
             self.loudness = None
             self.shown = False                  # the player is the page on top
+            self.used = False
             self.unseen = False
             self.goes_on = False
-            self.leaving = 0                    # the timer of a window that is being left
             self.turned = False
             self.waiting = None
             self.gesture = None
@@ -242,7 +266,7 @@ def window(Base, videodata):                    # noqa: N803 - a class
             self.videos = VideosPage(self, videodata)
             self.phone.push(self.videos)
             self.phone.on_fit(self._fit)
-            self.connect("notify::is-active", self._front)
+            self.sight = Sight(self, self._front)
 
         def _build_controls(self):
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=space.HEAD_GAP)
@@ -307,6 +331,10 @@ def window(Base, videodata):                    # noqa: N803 - a class
             if self.shown:
                 return
             self.shown = True
+            if self.used:                       # a sink that has lost its place on the screen draws nowhere the next time
+                self._drop_pipeline()
+                self._build_pipeline("cairo" if self.sink_kind == "cairo" else "gl")
+            self.used = True
             page = Gtk.Box()
             page.on_left = lambda: self._left(page)
             page.pack_start(self.stack, True, True, 0)
@@ -323,6 +351,8 @@ def window(Base, videodata):                    # noqa: N803 - a class
             self._release()
             self._stop_tick()
             self._light_back()
+            if hasattr(self.picture, "set_shown"):
+                self.picture.set_shown(False)   # the next film opens the hole when it is there
             page.remove(self.stack)
             light(self, False, "kk-see-through")
             self.app.mpris.changed(Metadata=True, PlaybackStatus=True)
@@ -335,7 +365,7 @@ def window(Base, videodata):                    # noqa: N803 - a class
 
         def open_path(self, path, **how):
             self._enter()
-            self.title_words.set_text(names.without_extension(os.path.basename(path)))
+            self.title_words.set_text(names.without_extension(called(path)))
             self.stack.set_visible_child_name("video")
             if hasattr(self.picture, "ready") and not self.picture.ready():
                 # the window is not on the screen yet: as soon as it is
@@ -549,18 +579,9 @@ def window(Base, videodata):                    # noqa: N803 - a class
             return self.loudness if self.loudness.available else None
 
         # ----------------------------------------------------- away, back --
-        def _front(self, *_):
+        def _front(self, seen):
             """Out of sight the sound goes on (or the film stops, as chosen in
             More); the picture is not decoded, and the screen may go off."""
-            seen = self.is_active() or bool(self.phone.frame.sheets)
-            if seen != self.unseen:
-                return
-            if not seen and not self.leaving:   # a shade that was only touched is no leaving
-                self.leaving = GLib.timeout_add(LEFT_AFTER, self._left_now)
-                return
-            if self.leaving and seen:
-                GLib.source_remove(self.leaving)
-            self.leaving = 0
             self.unseen = not seen
             if not self.path:
                 return
@@ -569,7 +590,7 @@ def window(Base, videodata):                    # noqa: N803 - a class
                 self._stop_tick()
                 self._light_back()
                 self.goes_on = self.want_play   # a film that was only stopped because one left it
-                if self.want_play and not self.store.get("background", True):
+                if self.want_play and not self.store.get("background", False):
                     self.pause()
                 elif self.want_play and self.has_sound():
                     self._release()
@@ -584,12 +605,6 @@ def window(Base, videodata):                    # noqa: N803 - a class
                 if self.want_play:
                     self.awake.hold(self.get_window())
                 self._poke()
-
-        def _left_now(self):
-            if not self.is_active():
-                self._front()
-            self.leaving = 0
-            return False
 
         def has_sound(self):
             return self.playbin.get_property("n-audio") > 0
@@ -649,9 +664,9 @@ def window(Base, videodata):                    # noqa: N803 - a class
                       lambda i: self.playbin.set_property("current-audio", i))
 
         def more(self):
-            sheet = km.Sheet(self, os.path.basename(self.path or "Video"))
+            sheet = km.Sheet(self, called(self.path or "Video"))
             sheet.add(km.Card(km.SwitchRow("Go on when you leave", "The sound plays on; the shade has the buttons",
-                                           active=bool(self.store.get("background", True)),
+                                           active=bool(self.store.get("background", False)),
                                            on_change=lambda on: (self.store.set("background", on), self.store.save()))),
                       km.Card(km.Row("Share", icon="send-to-symbolic", chevron=False,
                                      on_activate=lambda: (sheet.close(), share.files(self, [self.path])))))

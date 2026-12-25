@@ -6,7 +6,9 @@ performance plugged in. The battery pop-up and Settings > Battery choose
 another one, plugged in or not, until the charger is plugged in or
 unplugged, or the laptop restarts (the choice lives in /run and remembers
 whether the charger was in when it was made). Balanced is only ever chosen:
-the charger never selects it.
+the charger never selects it. A device package can say otherwise: a phone is
+nearly always on battery, so there Balanced is the mode until somebody
+chooses another (POWER_MODE in /usr/share/kite/device/power.conf).
 
   kite-power              show the mode and what is in force (with sudo:
                           the screen's power features too)
@@ -78,6 +80,7 @@ SYS = os.environ.get("KITE_SYS", "/sys")
 RUN = os.environ.get("KITE_RUN", "/run/kite")
 ETC = os.environ.get("KITE_ETC", "/etc/kite")
 VAR = os.environ.get("KITE_VAR", "/var/lib/kite")
+DEVICE = os.environ.get("KITE_DEVICE", "/usr/share/kite/device")        # a device package's
 DEBUG = os.path.join(SYS, "kernel/debug")
 STATE = os.path.join(RUN, "power")
 FULL = os.path.join(RUN, "power-full")
@@ -211,7 +214,16 @@ def mode():
         return "balanced"
     if os.path.exists(SAVER):
         return "saving"
-    return "saving" if on_battery() else "ac"
+    return usual() or ("saving" if on_battery() else "ac")
+
+
+def usual():
+    """The mode a device package wants while nobody has chosen one, or None:
+    it follows the charger."""
+    for line in read(os.path.join(DEVICE, "power.conf")).splitlines():
+        if line.strip() == "POWER_MODE=balanced":
+            return "balanced"
+    return None
 
 
 def saves_devices(m):
@@ -224,7 +236,7 @@ def tlp_mode():
     whatever the charger says, or back to following the charger."""
     if os.path.exists(FULL):
         return "ac"
-    if os.path.exists(BALANCED) or os.path.exists(SAVER):
+    if os.path.exists(BALANCED) or os.path.exists(SAVER) or usual():
         return "bat"
     return "start"
 
@@ -285,7 +297,7 @@ def tune_boost():
 
 
 def tune_balanced(m):
-    """TLP's drop-in for Balanced is there only while Balanced is chosen
+    """TLP's drop-in for Balanced is there only while Balanced is on
     (a restart ends the choice but not the file). True if it changed."""
     return tune_dropin(BALANCED_CONF, BALANCED_TEXT if m == "balanced" else None)
 
@@ -942,7 +954,8 @@ def status():
     until = "chosen, until the charger is plugged in or out, or a restart"
     print({"ac": "Best performance (plugged in).",
            "saving": "Battery saver (%s)." % (until if chosen() else "on battery"),
-           "balanced": "Balanced (%s): the devices save power, the processor and graphics run at full speed." % until,
+           "balanced": "Balanced (%s): the devices save power, the processor and graphics run at full speed."
+                       % (until if chosen() else "this device's usual mode"),
            "full": "Best performance (%s)." % until}[m])
     print("TLP:          %s" % ("installed" if os.path.exists("/usr/sbin/tlp") else "not installed"))
     ec = e_cores()

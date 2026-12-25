@@ -243,6 +243,7 @@ button.km-chip:checked { background-color: @kite_accent; color: @kite_on_accent;
 .km-state-text { color: @km_second; }
 
 /* thin, and only while the page moves */
+scrolledwindow { -GtkScrolledWindow-scrollbar-spacing: 0; }      /* its bar is drawn by scroll.py */
 .km-window scrollbar, .km-window scrollbar trough { background: none; border: none; }
 .km-window scrollbar slider { min-width: 3px; min-height: 40px; border-radius: 2px; border: 2px solid transparent; background-clip: padding-box; }
 

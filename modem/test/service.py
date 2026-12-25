@@ -70,6 +70,29 @@ until("the call is taken", lambda: any(c["state"] == "active" for c in get("Call
 if sys.argv[1] == "first":
     do("HangUp", "(u)", call["id"])
 else:
+    # a second caller: the first one is held, they change places, and each ends alone
+    def states():
+        return {c["number"][-1]: c["state"] for c in get("Calls") if c["state"] != "ended"}
+    modem_does("second")
+    second = until("somebody else calls", lambda: next((c for c in get("Calls") if c["state"] == "waiting" and c["ringing"]), None))
+    if not second["number"].endswith("99900000003"):
+        sys.exit("the second caller has no number")
+    do("Answer", "(us)", second["id"], "hold")
+    until("the first is held, the second taken", lambda: states() == {"2": "held", "3": "active"})
+    time.sleep(5)                                       # ModemManager reads the list every two seconds: it stays so
+    until("and it stays so", lambda: states() == {"2": "held", "3": "active"})
+    do("Hold")
+    until("they change places", lambda: states() == {"2": "active", "3": "held"})
+    do("Hold")
+    until("and back", lambda: states() == {"2": "held", "3": "active"})
+    modem_does("end")                                   # the second caller has said all
+    until("the second ends, the first is still there", lambda: states() == {"2": "held"})
+    do("Hold")
+    until("and is taken back", lambda: states() == {"2": "active"})
+    modem_does("second")
+    second = until("he calls once more", lambda: next((c for c in get("Calls") if c["state"] == "waiting"), None))
+    do("Answer", "(us)", second["id"], "end")
+    until("taken in the place of the first", lambda: states() == {"3": "active"})
     modem_does("end")                                   # the other side
 until("and is over", lambda: all(c["state"] == "ended" for c in get("Calls")))
 db = sqlite3.connect("file:/run/home/.local/share/kite/calls/phone.db?mode=ro", uri=True)

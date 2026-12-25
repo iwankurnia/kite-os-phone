@@ -27,10 +27,12 @@ BUTTON = {"lock": "Lock and switch the screen off", "ask": "Ask me", "sleep": "S
 SAVES = ("Wi-Fi and idle parts of the phone sleep when not in use.",
          "Blur behind sheets and shades is left out.",
          "Apps that wake now and then do so once an hour at most.")
-BALANCED = ("Idle parts save power as in Battery saver. Blur stays, and apps check for messages as often as you chose. Pick it "
-            "here; the charger never selects it.")
+BALANCED = ("Idle parts save power as in Battery saver. Blur stays, and apps check for messages as often as you chose. The phone "
+            "goes back to it by itself.")
 UNTIL = "Chosen: until you plug in or unplug the charger, or restart."
-MODE_WORDS = {"ac": "Plugged in. Battery saver comes on when you unplug.", "saving": "On battery. It goes when you plug in."}
+# kite-power's own mode for a phone is Balanced (kite-device-phone, power.conf); the first two are a device's without that file
+MODE_WORDS = {"ac": "Plugged in. Battery saver comes on when you unplug.", "saving": "On battery. It goes when you plug in.",
+              "balanced": "What this phone uses by itself, plugged in or not."}
 PHONE_SHELL = "/usr/lib/kite/mobile/kite-mobile-shell"          # there a press locks; the menu is on a long press
 
 
@@ -386,7 +388,7 @@ class Band(Gtk.DrawingArea):
         context = self.get_style_context()
         width, start = self.get_allocated_width() - 32, self.night["from"]
         full = max(1, self.night["to"] - start)
-        accent, ink = colour(context, "kite_accent"), context.get_color(Gtk.StateFlags.NORMAL)
+        accent, ink = colour(context, "kite_accent"), context.get_color(context.get_state())
         rounded(cr, 16, 10, width, 14, 7)
         cr.set_source_rgba(ink.red, ink.green, ink.blue, 0.12)
         cr.fill()
@@ -411,7 +413,7 @@ class Band(Gtk.DrawingArea):
 
 def colour(context, name):
     found, value = context.lookup_color(name)
-    return value if found else context.get_color(Gtk.StateFlags.NORMAL)
+    return value if found else context.get_color(context.get_state())
 
 
 def rounded(cr, x, y, width, height, radius):
@@ -530,7 +532,7 @@ class Chart(Gtk.DrawingArea):
         if not self.levels:
             return False
         context = self.get_style_context()
-        ink, accent = context.get_color(Gtk.StateFlags.NORMAL), colour(context, "kite_accent")
+        ink, accent = context.get_color(context.get_state()), colour(context, "kite_accent")
         layout = self.create_pango_layout("100 %")
         layout.set_font_description(Pango.FontDescription("Inter 9"))
         side, line = layout.get_pixel_size()

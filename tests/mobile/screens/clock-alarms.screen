@@ -1,2 +1,3 @@
 run = /usr/lib/kite/apps/kite-clock
 setup = sh /repo/tests/mobile/data/phone-clock.sh
+variants = light dark text160 end

@@ -99,6 +99,7 @@ watch is two GObject emission hooks (touch-event, button-press-event and
 button-release-event): a type check per emission, only while something is
 touched or clicked; nothing at rest.
 """
+import collections
 import math
 import os
 import weakref
@@ -555,9 +556,12 @@ def _heal(target):
 
 
 def _unpress(widget, limit=400):
-    todo, seen = [widget], 0
+    """Row after row before what is in them: in a list of 200 the pressed one
+    was past the limit and stayed grey while the page scrolled (phone kit,
+    25 December 2026)."""
+    todo, seen = collections.deque([widget]), 0
     while todo and seen < limit:
-        w = todo.pop()
+        w = todo.popleft()
         seen += 1
         try:
             if w.get_state_flags() & Gtk.StateFlags.ACTIVE:

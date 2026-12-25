@@ -9,6 +9,7 @@ nothing is waiting; "type", "stats", "count". The program itself knows nothing o
 import faulthandler
 import json
 import os
+import resource
 import runpy
 import signal
 import sys
@@ -63,10 +64,15 @@ def describe(widget, window, clip, out, parent, overlay):
     accessible = widget.get_accessible()
     if accessible is not None:
         entry["name"] = accessible.get_name() or ""
+    if widget.get_opacity() == 0:
+        entry["unseen"] = True
     if acts(widget) and widget.is_sensitive():
         entry["target"] = True
         entry["touch"], entry["at"] = [width, height], [x, y]
         entry["tooltip"] = widget.get_tooltip_text() or ""
+    if isinstance(widget, Gtk.ScrolledWindow):
+        adj = widget.get_vadjustment()
+        entry["scroll"] = [round(adj.get_value()), round(adj.get_upper()), round(adj.get_page_size())]
     if isinstance(widget, (Gtk.ToggleButton, Gtk.Switch)):
         entry["active"] = widget.get_active()
     if isinstance(widget, (Gtk.Label, Gtk.Entry)):
@@ -156,7 +162,11 @@ told = set()
 
 def too_wide(window, _allocation):
     """What makes a page wider than its window, said at the moment it is laid out: a while
-    later nothing may be left of it."""
+    later nothing may be left of it. Not while frames are measured: this walk is what made a gliding
+    list look five times as dear as it was (12 of 15 ms, 25 December 2026)."""
+    if counter[0] is not None:
+        counter[0].layouts += 1
+        return
     def walk(widget):
         if isinstance(widget, Gtk.ScrolledWindow) and widget.get_policy()[0] != Gtk.PolicyType.NEVER:
             return                              # it is there to be wider
@@ -191,6 +201,10 @@ class Counter:
         self.window = next(w for w in Gtk.Window.list_toplevels() if w.get_mapped())
         self.clock = self.window.get_window().get_frame_clock()
         self.frames, self.starts, self.drawn, self.links = [], [], 0, []
+        self.work, self.painted, self.cpu = [], [], time.process_time()
+        self.kernel, self.faults, self.r = [], [], None
+        self.layouts = 0                        # how often the window was laid out again
+        self.links.append((self.window, self.window.connect("draw", self.area)))
         self.links.append((self.clock, self.clock.connect("before-paint", self.before)))
         self.links.append((self.clock, self.clock.connect("after-paint", self.after)))
 
@@ -200,18 +214,28 @@ class Counter:
             for child in kids_of(widget):
                 walk(child)
         walk(self.window)
-        self.t = 0.0
+        self.t = self.w = 0.0
+
+    def area(self, _window, cr):
+        """How much of the window is painted in this frame, in screens."""
+        whole = self.window.get_allocated_width() * self.window.get_allocated_height()
+        self.painted.append(sum(r.width * r.height for r in cr.copy_clip_rectangle_list()) / whole)
+        return False
 
     def draw(self, *_):
         self.drawn += 1
         return False
 
     def before(self, _clock):
-        self.t = time.perf_counter()
+        self.t, self.w, self.r = time.perf_counter(), time.thread_time(), resource.getrusage(resource.RUSAGE_THREAD)
         self.starts.append(self.t)
 
     def after(self, _clock):
         self.frames.append((time.perf_counter() - self.t) * 1000.0)
+        self.work.append((time.thread_time() - self.w) * 1000.0)
+        now = resource.getrusage(resource.RUSAGE_THREAD)
+        self.kernel.append((now.ru_stime - self.r.ru_stime) * 1000.0)
+        self.faults.append(now.ru_minflt - self.r.ru_minflt)
 
     def stop(self):
         for thing, link in self.links:
@@ -219,9 +243,18 @@ class Counter:
         gaps = [(b - a) * 1000.0 for a, b in zip(self.starts, self.starts[1:])]
         times = sorted(self.frames)
 
+        work = sorted(self.work)
+        painted = sorted(self.painted)
+
         def at(part):
             return round(times[min(len(times) - 1, int(len(times) * part))], 2) if times else 0
         return {"frames": len(times), "median_ms": at(0.5), "p95_ms": at(0.95), "worst_ms": at(1.0), "draws": self.drawn,
+                "layouts": self.layouts,
+                "work_ms": round(work[len(work) // 2], 2) if work else 0,       # the processor's own time in a frame
+                "kernel_ms": round(sum(self.kernel) / max(1, len(self.kernel)), 2),     # of that in the kernel, on average
+                "new_pages": sorted(self.faults)[len(self.faults) // 2] if self.faults else 0,  # memory asked for again in a frame
+                "painted": round(painted[len(painted) // 2], 3) if painted else 0,
+                "cpu_ms": round((time.process_time() - self.cpu) * 1000),       # all of the program's, for all of the time
                 "gaps_over_34ms": sum(1 for g in gaps if 34 < g < 500)}
 
 
@@ -317,6 +350,19 @@ def answer(request):
         found = counter[0].stop()
         counter[0] = None
         return found
+    if do == "strips":
+        found = []
+
+        def look(widget):
+            strips = getattr(getattr(widget, "kite_kinetic", None), "strips", None)
+            if strips is not None and widget.get_mapped():
+                found.append(strips)
+            for child in kids_of(widget):
+                look(child)
+        for window in Gtk.Window.list_toplevels():
+            if window.get_mapped():
+                look(window)
+        return {"gliding": any(s.gliding for s in found), "kept": sum(len(s.kept) for s in found)}
     if do == "scroll":
         found = []
 

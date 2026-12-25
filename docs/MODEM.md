@@ -55,6 +55,9 @@ regulator 4 ms per message sent. 136 MB of memory belong to the modem and cannot
 | RAM logging must be off, or the modem crashes 300 ms after `INIT_END` | S10 project (`docs/results/02`, GPL-2.0) |
 | Service domain and attach profile are both needed for data; message lengths; a text's receipt must echo its type | `samsungipcd` and `libsamsung-ipc` branch `shannon-lte-data` (Galaxy J4, Exynos 7570, on Telkomsel) |
 | Call, text and USSD layouts, file service answers, the Ericsson idea | S10 project, `cp-modemd.py` |
+| Several calls: `SS_MANAGE_CALL` (`0x0c07`, 85 bytes: type, call, number), types 1 refuse or end what is held, 2 end and take, 3 end one, 4 hold and take; emergency call: type 7 in `CALL_OUTGOING`; `SEC_LOCK_INFORMATION` with nine bytes: how many tries are left | what Samsung's own `libsec-ril` sends to the Shannon of a Galaxy Tab S2, read by elkir0/omarchy-tab-s2 (`ipc41_catalogue.md`, GPL-2.0). Dodaskot/a22x-mainline (Galaxy A22, GPL-2.0) holds calls with the same message on the device; type 3 also in starbite-project/starbite (Galaxy S9) |
+| The PUK: `SEC_PIN_STATUS`, type 3, **the new PIN first, the PUK second** | Replicant's `samsung-ril` (`sim.c`), oFono's `samsungipcmodem` (`sim.c`), the first `samsung-ril` (`sec.c`). a22x-mainline has them the other way round, without a word that it was tried |
+| `CALL_ECC_LIST` (`0x0216`): emergency numbers of card and network | starbite, `sbm_link.c` |
 | `CP_CTRL` answers `0xb` until a firmware was accepted; starting through uniLoader is no obstacle | `debian_j4lte`, `bringup_analysis/MODEM.md` (J4 on mainline 7.2: starts, texts and data work) |
 
 The J4 has the same control driver (`ss310ap`) one chip generation earlier. That is the best reason to expect this to work.
@@ -64,14 +67,14 @@ The J4 has the same control driver (`ss310ap`) one chip generation earlier. That
 | | |
 |---|---|
 | **Compiles** | driver, device tree, daemon (arm64): GitHub Actions |
-| **Tested in software** | `chips/samsung-sipc/sipc-test.c` (KUnit, KASAN, lock checking): start and every way it can fail, both directions, long and split messages, impossible lengths and pointers, full rings, crash and restart, packets. `modem/kite-modemd` tests: both message layouts, NV copy and power cuts, noise. `modem/test`: driver, daemon and the real ModemManager together in user-mode Linux: found by its Ericsson plugin, registered, 2,000 pings over `rmnet0` without a loss, a text each way, a call taken and ended, a crash of the modem and one of the daemon, the NV copy intact |
+| **Tested in software** | `chips/samsung-sipc/sipc-test.c` (KUnit, KASAN, lock checking): start and every way it can fail, both directions, long and split messages, impossible lengths and pointers, full rings, crash and restart, packets. `modem/kite-modemd` tests: both message layouts, NV copy and power cuts, noise. `modem/test`: driver, daemon and the real ModemManager together in user-mode Linux: found by its Ericsson plugin, registered, 2,000 pings over `rmnet0` without a loss, a text each way, a call taken and ended, a second call held, changed, taken back and ended alone, a crash of the modem and one of the daemon, the NV copy intact |
 | **What that is worth** | the simulated modem says what other people's notes say a Shannon says. It proves that our parts fit together and survive bad input, **not** that this modem speaks like that |
 | **Never tried** | everything the chip does: `exynos7885-cp.c` as a whole, the secure world's answers, the interrupts, sleep, and whether this modem's firmware agrees with the J4's or the S10's messages |
 
 Known from the firmware of March 2026 (A530FXXUMCZC1): the image has a VSS part (2.2 MB, at offset 0x7900000) and 1 MiB of NV.
 Only the phone can tell: which message layout fits (the daemon
 tries the other one once by itself); whether unknown file commands matter; whether calls need more than `CALL_OUTGOING`;
-how often the modem wakes a sleeping phone; whether the second SIM slot answers on `umts_ipc1` only (it is not used).
+whether holding, the PUK's field order and a call for help without a SIM card work as read; how often the modem wakes a sleeping phone; whether the second SIM slot answers on `umts_ipc1` only (it is not used).
 
 ## The IMEI and the NV data
 
@@ -169,6 +172,10 @@ mmcli -m any --messaging-list-sms
 `mmcli -o 0 --start`, `--hangup`; then the other way, `--accept`. `udevadm monitor` and
 `socat - UNIX:/run/kite-modem/events` show what the sound service will get. **Do not test emergency numbers.**
 
+Then a second call: during one that goes on, call from a third phone: `mmcli -m any --voice-list-calls` shows it as `waiting`; `mmcli -m any
+--voice-hold-and-accept`, twice more to change; end each from its own phone. The journal has `call N: does not end` if the modem did not do as told.
+Compare `ipc > 0c07` with the answer in `--debug`: a refusal shows as `0c07 refused, code …`.
+
 **10. Sleep.** With 6 to 9 working: `sudo rtcwake -m mem -s 600`, call the phone after a minute. It must wake and ring.
 Then a night: `cat /sys/kernel/debug/wakeup_sources | grep -i modem` and the count of wake-ups.
 
@@ -203,14 +210,18 @@ Call sound does not pass through Linux: the modem's voice software (VSS) runs on
 | the modem is up | `abox_modem_online()` | `modem online` |
 | a call exists (dialling or ringing) | | `call start <n> out` or `in` |
 | somebody has answered | | `call active <n>` |
-| the call is over, for whatever reason | | `call end <n>` |
+| the call is over, for whatever reason | | `call end <n>`, before it `call busy <n>` if the other side was busy |
+| somebody connects | | `modem online` or `modem offline`, at once |
+| no network took the call for help | | `emergency no` |
 | the modem is gone | | `call end` for each, then `modem offline` |
 
 The lines come from `/run/kite-modem/events` (a stream socket, group `audio`); a program connects and reads, there is
 nothing to poll. On the first `call start … out`, or `call active` for an incoming call: profile "Voice Call", start the
 two streams, **then** send back on the same socket `route handset|headset|headphone|speaker|bluetooth`, `volume 0-255`,
 `mute 0|1`. The daemon turns them into the modem's own messages (IPC SND `0x0903`, `0x0901`, `0x0902`; the numbers are
-libsamsung-ipc's for older Samsung phones). Keep the phone from sleeping from `call start` to `call end`. On `call end`
+libsamsung-ipc's for older Samsung phones). Two more words are for a phone without a SIM card that works, for which ModemManager
+has no calls and leaves the radio off: `emergency 112` (2 to 6 digits) switches the radio on, dials as soon as some network is seen, tries again
+for 45 s and gives the radio back afterwards; `hangup` ends that. Keep the phone from sleeping from `call start` to `call end`. On `call end`
 undo it all in the opposite order.
 
 The driver finds `abox_modem.h` by itself (`__has_include`). `abox_modem_online()` never comes after the
@@ -232,7 +243,7 @@ The driver finds `abox_modem.h` by itself (`__has_include`). `abox_modem_online(
 
 ## Limits known today
 
-IPv4 only; one SIM; PIN but not PUK; no choice of operator or band; no cell broadcast (disaster warnings do **not**
+IPv4 only; one SIM; no conference and no handing over of calls; no choice of operator or band; no cell broadcast (disaster warnings do **not**
 arrive); one APN at a time, so no MMS beside data; a password for the APN only in the J4's layout.
 The firmware is Samsung's, at the latest from January 2023 (A530FXXUMCWA1), and gets no more fixes. A modem has access to its own memory
 and what we share with it; the driver checks what comes out of it, but it is not a wall.

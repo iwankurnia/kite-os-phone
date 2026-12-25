@@ -35,10 +35,31 @@ pub(crate) enum Why {
     Pin,
     Dial,
     CallAction,
+    /// ends the only call there is
+    Release(u8),
+    Manage { what: Manage, again: bool },
+    /// the call that goes on is held first, then this is dialled
+    HoldToDial(String),
+    /// an emergency call that does not come from ModemManager
+    Urgent,
+    LockInfo { short: bool },
     Ussd,
     Sms { tpdu: Vec<u8>, retried: bool },
     DefinePdp { retried: bool },
     ActivatePdp { retried: bool },
+}
+
+/// What can be done with several calls: the types of SS_MANAGE_CALL
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Manage {
+    /// refuse the one that waits, or end those on hold (AT+CHLD=0)
+    Refuse,
+    /// end the active one, take the other (AT+CHLD=1)
+    EndAndTake,
+    /// end this one (AT+CHLD=1x)
+    End(u8),
+    /// hold the active one and take the other, change between two, take back (AT+CHLD=2)
+    Hold,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,12 +74,30 @@ pub(crate) enum Timer {
     AtTimeout,
     /// so has the network
     DataTimeout,
+    /// ask which calls there are, after changing something about them
+    CallCheck,
+    /// the modem took a number and has not said a word about the call
+    DialLost,
+    /// dial for help (again)
+    UrgentTry,
+    /// the radio was on for a call for help only
+    RadioOff,
 }
 
 pub const REGISTRATION_HOLD: u64 = 4_000;
 const RING_EVERY: u64 = 5_000;
 const TONE: u64 = 200;
 const DATA_TIMEOUT: u64 = 60_000;
+/// A call that is ended is not shown any more; if the modem still has it after this
+/// time, it is.
+const LEAVING: u64 = 3_000;
+const DIAL_LOST: u64 = 40_000;
+/// After this a call for help is given up, and somebody has to find another phone.
+const URGENT_FOR: u64 = 45_000;
+/// 3GPP TS 22.101, 10.1.1: emergency numbers everywhere, and those that are when
+/// there is no SIM card (or it is of no use here)
+const URGENT: [&str; 2] = ["112", "911"];
+const URGENT_WITHOUT_SIM: [&str; 6] = ["000", "08", "110", "999", "118", "119"];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Cell {
@@ -75,6 +114,15 @@ pub struct Call {
     /// as in +CLCC: 0 active, 1 held, 2 dialling, 3 alerting, 4 incoming, 5 waiting
     pub stat: u8,
     pub number: String,
+    /// its number at the modem
+    raw: u8,
+    since: u64,
+    /// ended by us at that time, the modem has not confirmed it yet
+    pub(crate) leaving: Option<u64>,
+    /// ModemManager knows of it as a waiting call
+    announced: bool,
+    /// a call for help over the event socket
+    urgent: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +155,10 @@ pub struct Modem {
     pub(crate) imei: String,
     // the SIM: raw state and lock
     pub(crate) pin: Option<(u8, u8)>,
+    /// how often the PIN and the PUK may still be wrong
+    pub(crate) tries: (Option<u8>, Option<u8>),
+    /// ModemManager hears of a wrong one together with the new count
+    pub(crate) pin_refused: bool,
     pub(crate) imsi: String,
     pub(crate) iccid: Option<[u8; 10]>,
     // the network, raw states of the two domains
@@ -127,7 +179,18 @@ pub struct Modem {
     pub(crate) calls: BTreeMap<u8, Call>,
     /// those that have been connected once
     active: BTreeSet<u8>,
-    dialled: String,
+    /// taken by the modem, not among the calls yet
+    pub(crate) dialled: String,
+    /// ended before it was among the calls: ends as soon as it is
+    dropped: bool,
+    /// AT+CHUP after a failed AT+CHLD=1x would end another call
+    pub(crate) keep_until: u64,
+    /// emergency numbers from the SIM card and the network
+    ecc: Vec<String>,
+    urgent: String,
+    urgent_until: u64,
+    urgent_sent: bool,
+    radio_borrowed: bool,
     ringing: bool,
     tone: Option<u8>,
     route: u8,
@@ -182,6 +245,8 @@ impl Modem {
             radio_on: false,
             imei: String::new(),
             pin: None,
+            tries: (None, None),
+            pin_refused: false,
             imsi: String::new(),
             iccid: None,
             cs: 0,
@@ -199,6 +264,13 @@ impl Modem {
             calls: BTreeMap::new(),
             active: BTreeSet::new(),
             dialled: String::new(),
+            dropped: false,
+            keep_until: 0,
+            ecc: Vec::new(),
+            urgent: String::new(),
+            urgent_until: 0,
+            urgent_sent: false,
+            radio_borrowed: false,
             ringing: false,
             tone: None,
             route: 1,
@@ -220,9 +292,13 @@ impl Modem {
     /// messages stay; calls are over, and whoever listens is told.
     pub fn stopped(&mut self, now: u64) -> Vec<Out> {
         self.now = now;
+        self.dialled.clear();
         let ended: Vec<u8> = self.calls.keys().copied().collect();
         for n in ended {
             self.call_over(n, 0);
+        }
+        if !self.urgent.is_empty() {
+            self.event("emergency no".into());
         }
         let out = self.take_out();
         let mut new = Modem::new(self.cfg.clone(), self.texts.take());
@@ -260,6 +336,31 @@ impl Modem {
                     }
                 }
                 Timer::AtTimeout => self.at_timeout(),
+                Timer::CallCheck => {
+                    // the modem does not even answer that any more
+                    let late = self.now.saturating_sub(5 * LEAVING);
+                    let lost: Vec<u8> =
+                        self.calls.iter().filter(|(_, c)| c.leaving.is_some_and(|t| t < late)).map(|(n, _)| *n).collect();
+                    lost.into_iter().for_each(|n| self.call_over(n, 0));
+                    self.send(CALL_LIST, GET, &[], Why::Nothing);
+                    if self.calls.values().any(|c| c.leaving.is_some()) {
+                        self.set_timer(Timer::CallCheck, LEAVING);
+                    }
+                }
+                Timer::DialLost => {
+                    info!("call: nothing came of the one that was dialled");
+                    self.dialled.clear();
+                    self.dropped = false;
+                    if self.live() == 0 {
+                        self.at_call_over(false);
+                    }
+                }
+                Timer::UrgentTry => self.urgent_try(),
+                Timer::RadioOff => {
+                    if std::mem::take(&mut self.radio_borrowed) {
+                        self.send(PWR_PHONE_STATE, EXEC, &[1, 0], Why::Nothing);
+                    }
+                }
                 Timer::DataTimeout => {
                     info!("data: no address from the network");
                     self.data_off();
@@ -318,6 +419,9 @@ impl Modem {
             ["mute", m @ ("0" | "1")] => {
                 self.send(SND_MIC_MUTE_CTRL, SET, &[u8::from(m == "1")], Why::Nothing);
             }
+            // for a phone without a usable SIM card, for which ModemManager has no calls
+            ["emergency", n] if (2..=6).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()) => self.urgent_call(n),
+            ["hangup"] => self.urgent_end(),
             _ => {}
         }
         self.take_out()
@@ -393,6 +497,8 @@ impl Modem {
                 }
             }
             SEC_PIN_STATUS => self.sim_state(d),
+            SEC_LOCK_INFORMATION if m.kind == RESP => self.lock_info(d),
+            CALL_ECC_LIST => self.emergency_numbers(d),
             SEC_SIM_ICCID => {
                 if let Some((&10, id)) = d.split_first() {
                     self.iccid = id.try_into().ok();
@@ -432,6 +538,9 @@ impl Modem {
             CALL_INCOMING => {
                 // {?, type, id, line}
                 if let Some(&id) = d.get(2) {
+                    if let Some(c) = self.calls.get_mut(&call_number(id)) {
+                        c.leaving = None; // the number of one that has gone, given out again
+                    }
                     self.call_news(id, 5);
                     self.send(CALL_LIST, GET, &[], Why::Nothing);
                 }
@@ -492,6 +601,51 @@ impl Modem {
                 }
             }
             (Why::ActivatePdp { .. }, true) => {}
+            (Why::Release(n), true) => {
+                self.leaves(n);
+                self.at_result(&Why::CallAction, true);
+            }
+            (Why::Release(_), false) => self.at_result(&Why::CallAction, false),
+            (Why::Manage { what, .. }, true) => {
+                self.managed(what);
+                self.at_result(&Why::CallAction, true);
+            }
+            // by the call's number did not work: by what it is
+            (Why::Manage { what: Manage::End(n), again: false }, false) if self.calls.contains_key(&n) => {
+                if matches!(self.calls[&n].stat, 1 | 5) {
+                    self.manage(Manage::Refuse, true);
+                } else {
+                    self.send(CALL_RELEASE, EXEC, &[], Why::Release(n));
+                }
+            }
+            (Why::Manage { .. }, false) => {
+                self.keep_until = self.now + 3_000;
+                self.at_result(&Why::CallAction, false);
+            }
+            (Why::HoldToDial(number), true) => {
+                self.managed(Manage::Hold);
+                self.dial(&number);
+            }
+            (Why::HoldToDial(_), false) => self.at_result(&Why::Dial, false),
+            (Why::Dial, false) => {
+                self.dialled.clear();
+                self.stop_timer(Timer::DialLost);
+                self.at_result(&Why::Dial, false);
+            }
+            (Why::Urgent, true) => self.set_timer(Timer::UrgentTry, 20_000),
+            (Why::Urgent, false) => {
+                self.dialled.clear();
+                self.urgent_sent = false;
+                self.set_timer(Timer::UrgentTry, 3_000);
+            }
+            (Why::LockInfo { .. }, true) => {}
+            (Why::LockInfo { short: false }, false) => self.ask_tries(true),
+            (Why::LockInfo { short: true }, false) => self.at_pin_refused(),
+            // the answer waits for the new count
+            (Why::Pin, false) => {
+                self.pin_refused = true;
+                self.ask_tries(false);
+            }
             (Why::DefinePdp { retried } | Why::ActivatePdp { retried }, false) => {
                 if self.data != Data::Wanted {
                     return;
@@ -540,6 +694,7 @@ impl Modem {
         let Some(&state) = d.first() else { return };
         self.pin = Some((state, d.get(1).copied().unwrap_or(0)));
         match state {
+            0x01 | 0x03 => self.ask_tries(false),
             0x80 | 0x81 => {
                 self.imsi.clear();
                 self.iccid = None;
@@ -551,6 +706,26 @@ impl Modem {
         }
     }
 
+    /// How many tries there are for the code that is wanted now. Two lengths are
+    /// known: nine bytes (IPC 4.1) and libsamsung-ipc's two.
+    fn ask_tries(&mut self, short: bool) {
+        let mut m = vec![1, 3];
+        m.resize(if short { 2 } else { 9 }, 0);
+        self.send(SEC_LOCK_INFORMATION, GET, &m, Why::LockInfo { short });
+    }
+
+    fn lock_info(&mut self, d: &[u8]) {
+        // {number, lock, key: 2 for the PUK, tries}
+        if let (Some(3), Some(&key), Some(&n)) = (d.get(1), d.get(2), d.get(3)) {
+            if key == 2 || matches!(self.pin, Some((_, 2))) {
+                self.tries = (Some(0), Some(n));
+            } else {
+                self.tries.0 = Some(n);
+            }
+        }
+        self.at_pin_refused();
+    }
+
     // ---- network
 
     fn registration(&mut self, d: &[u8]) {
@@ -559,6 +734,10 @@ impl Modem {
         let (Some(&act), Some(&domain), Some(&status)) = (d.first(), d.get(1), d.get(2)) else {
             return;
         };
+        if !self.urgent.is_empty() && !self.urgent_sent && !matches!(status, 0 | 1 | 3 | 8) {
+            // some network is there, and any will do
+            self.urgent_try();
+        }
         let ps_before = registered(self.stat().1);
         if domain != 3 {
             self.cs = status;
@@ -689,26 +868,70 @@ impl Modem {
 
     // ---- calls
 
+    /// Calls that are not on their way out
+    pub(crate) fn live(&self) -> usize {
+        self.calls.values().filter(|c| c.leaving.is_none()).count()
+    }
+
+    pub(crate) fn has_call(&self, stat: u8) -> bool {
+        self.calls.values().any(|c| c.leaving.is_none() && c.stat == stat)
+    }
+
     /// `state` as in the modem's call list: 1 active, 2 held, 3 dialling,
     /// 4 alerting, 5 incoming, 6 waiting
     fn call_news(&mut self, id: u8, state: u8) {
         let n = call_number(id);
-        let stat = state.saturating_sub(1).min(5);
-        let known = self.calls.contains_key(&n);
-        if !known {
+        let mut stat = state.saturating_sub(1).min(5);
+        // one that comes in while somebody talks waits, whatever its first message calls it
+        if stat == 4 && self.calls.iter().any(|(m, c)| *m != n && c.leaving.is_none() && c.stat < 4) {
+            stat = 5;
+        }
+        if self.calls.get(&n).is_some_and(|c| c.leaving.is_some()) {
+            return;
+        }
+        if !self.calls.contains_key(&n) {
             let incoming = stat >= 4;
             let number = if incoming { String::new() } else { std::mem::take(&mut self.dialled) };
             info!("call {n}: {}", if incoming { "incoming" } else { "outgoing" });
-            self.calls.insert(n, Call { incoming, stat, number });
+            let urgent = !incoming && !std::mem::take(&mut self.urgent).is_empty();
+            let dropped = !incoming && std::mem::take(&mut self.dropped);
+            if !incoming {
+                self.stop_timer(Timer::DialLost);
+                self.stop_timer(Timer::UrgentTry);
+            }
+            let leaving = dropped.then_some(self.now);
+            let call = Call { incoming, stat, number, raw: id, since: self.now, leaving, announced: false, urgent };
+            self.calls.insert(n, call);
             self.event(format!("call start {n} {}", if incoming { "in" } else { "out" }));
+            if dropped {
+                info!("call {n}: was ended before it began");
+                self.send(CALL_RELEASE, EXEC, &[], Why::Nothing);
+                self.set_timer(Timer::CallCheck, 800);
+                return;
+            }
         }
         if let Some(c) = self.calls.get_mut(&n) {
+            c.raw = id;
             // "alerting" is about the other phone
             if !(c.incoming && matches!(stat, 2 | 3)) {
                 c.stat = stat;
             }
         }
-        if stat == 0 && self.active.insert(n) {
+        self.calls_changed();
+    }
+
+    /// Whoever listens hears once that a call is answered; ModemManager hears the
+    /// ringing.
+    fn calls_changed(&mut self) {
+        // nothing goes on that it could wait for: it rings, or nobody could take it
+        if !self.calls.values().any(|c| c.leaving.is_none() && c.stat < 4) {
+            for c in self.calls.values_mut().filter(|c| c.stat == 5) {
+                c.stat = 4;
+            }
+        }
+        let new: Vec<u8> = self.calls.iter().filter(|(n, c)| c.stat == 0 && !self.active.contains(n)).map(|(n, _)| *n).collect();
+        for n in new {
+            self.active.insert(n);
             self.event(format!("call active {n}"));
         }
         self.ring_or_not();
@@ -718,9 +941,122 @@ impl Modem {
         self.active.remove(&n);
         let Some(c) = self.calls.remove(&n) else { return };
         info!("call {n}: over, cause {cause}");
+        let busy = c.stat != 0 && !c.incoming && cause == 17;
+        if busy {
+            self.event(format!("call busy {n}"));
+        }
         self.event(format!("call end {n}"));
-        self.ring_or_not();
-        self.at_call_over(c.stat != 0 && !c.incoming && cause == 17);
+        self.calls_changed();
+        // ModemManager takes "NO CARRIER" for the end of the first call it knows. With
+        // another one left it finds out by itself: it asks for the list every 2 s
+        // while one is held or waits.
+        if self.live() == 0 && self.dialled.is_empty() {
+            self.at_call_over(busy);
+        }
+        if !self.calls.is_empty() {
+            self.set_timer(Timer::CallCheck, 800);
+        } else {
+            self.stop_timer(Timer::CallCheck);
+            if self.radio_borrowed {
+                self.set_timer(Timer::RadioOff, 5_000);
+            }
+        }
+    }
+
+    /// We have ended it, the modem has agreed: it is not shown any more.
+    fn leaves(&mut self, n: u8) {
+        if let Some(c) = self.calls.get_mut(&n) {
+            c.leaving = Some(self.now);
+            self.set_timer(Timer::CallCheck, LEAVING + 200);
+            self.ring_or_not();
+        }
+    }
+
+    /// Something about several calls. Each type is sent once: a second "hold"
+    /// would undo the first.
+    pub(crate) fn manage(&mut self, what: Manage, again: bool) {
+        let m = self.manage_body(what);
+        self.send(SS_MANAGE_CALL, SET, &m, Why::Manage { what, again });
+    }
+
+    /// {type, call, length, number[82]}; 0xff where no call is meant
+    fn manage_body(&self, what: Manage) -> Vec<u8> {
+        let (kind, call) = match what {
+            Manage::Refuse => (1, 0xff),
+            Manage::EndAndTake => (2, 0xff),
+            Manage::End(n) => (3, self.calls.get(&n).map_or(0xff, |c| c.raw)),
+            Manage::Hold => (4, 0xff),
+        };
+        let mut m = vec![kind, call];
+        m.resize(85, 0);
+        m
+    }
+
+    /// The modem has agreed. What it means is shown at once, as ModemManager does,
+    /// and a moment later the modem is asked how it is.
+    fn managed(&mut self, what: Manage) {
+        let of = |calls: &BTreeMap<u8, Call>, stat: u8| -> Vec<u8> {
+            calls.iter().filter(|(_, c)| c.leaving.is_none() && c.stat == stat).map(|(n, _)| *n).collect()
+        };
+        let (active, held, waiting) = (of(&self.calls, 0), of(&self.calls, 1), of(&self.calls, 5));
+        let next = if waiting.is_empty() { &held } else { &waiting };
+        let (gone, taken, put) = match what {
+            Manage::Refuse => (next.clone(), vec![], vec![]),
+            Manage::EndAndTake => (active, next.clone(), vec![]),
+            Manage::End(n) => (vec![n], vec![], vec![]),
+            Manage::Hold => (vec![], next.clone(), active),
+        };
+        for (list, stat) in [(taken, 0), (put, 1)] {
+            for n in list {
+                if let Some(c) = self.calls.get_mut(&n) {
+                    c.stat = stat;
+                }
+            }
+        }
+        for n in gone {
+            self.leaves(n);
+        }
+        self.set_timer(Timer::CallCheck, 800);
+        self.calls_changed();
+    }
+
+    /// AT+CHUP and ATH. With several calls: the one that has just begun to wait
+    /// (ModemManager says so when it does not know its number yet), else the active one.
+    pub(crate) fn call_to_end(&self) -> Option<u8> {
+        let one = |stat: &[u8]| {
+            self.calls.iter().rev().find(|(_, c)| c.leaving.is_none() && stat.contains(&c.stat)).map(|(n, c)| (*n, c.since))
+        };
+        one(&[5]).filter(|(_, since)| self.now < since + 5_000).or_else(|| one(&[0, 2, 3])).or_else(|| one(&[0, 1, 2, 3, 4, 5])).map(|c| c.0)
+    }
+
+    /// False: there is no such call (any more).
+    pub(crate) fn end_call(&mut self, n: u8) -> bool {
+        let Some(stat) = self.calls.get(&n).filter(|c| c.leaving.is_none()).map(|c| c.stat) else { return false };
+        if self.live() == 1 {
+            self.send(CALL_RELEASE, EXEC, &[], Why::Release(n));
+        } else if stat == 5 {
+            self.manage(Manage::Refuse, false);
+        } else {
+            self.manage(Manage::End(n), false);
+        }
+        true
+    }
+
+    /// The number AT+CLCC gives a call that is only dialled yet
+    pub(crate) fn dialled_index(&self) -> Option<u8> {
+        (1..=9).find(|n| !self.calls.contains_key(n)).filter(|_| !self.dialled.is_empty())
+    }
+
+    /// The modem has taken the number but says nothing of a call yet: on the way from
+    /// LTE to 2G that can last.
+    pub(crate) fn drop_dialled(&mut self) -> bool {
+        if self.dialled.is_empty() {
+            return false;
+        }
+        self.dialled.clear();
+        self.dropped = true;
+        self.send(CALL_RELEASE, EXEC, &[], Why::Nothing);
+        true
     }
 
     fn call_list(&mut self, d: &[u8]) {
@@ -733,6 +1069,11 @@ impl Modem {
             let Some(number) = rest.get(8..8 + len) else { break };
             let (id, state) = (e[2], e[4]);
             if (1..=6).contains(&state) {
+                let late = self.now.saturating_sub(LEAVING);
+                if let Some(c) = self.calls.get_mut(&call_number(id)).filter(|c| c.leaving.is_some_and(|t| t <= late)) {
+                    info!("call {}: does not end", call_number(id));
+                    c.leaving = None;
+                }
                 self.call_news(id, state);
                 seen.push(call_number(id));
                 let mut now_known = false;
@@ -743,6 +1084,7 @@ impl Modem {
                 if now_known {
                     self.ring();
                 }
+                self.announce(call_number(id));
             }
             rest = &rest[8 + len..];
             // A Galaxy S10 has two strings and three bytes behind each entry.
@@ -765,8 +1107,24 @@ impl Modem {
         }
     }
 
+    /// A second caller. Its number belongs to it from the first: ModemManager does not
+    /// take it later. And only once.
+    fn announce(&mut self, n: u8) {
+        if let Some(c) = self.calls.get_mut(&n).filter(|c| c.stat == 5 && c.leaving.is_none() && !c.announced) {
+            c.announced = true;
+            let number = c.number.clone();
+            self.at_waiting(&number);
+        }
+    }
+
+    /// One that has waited is known: ModemManager finds in the list that it rings
+    /// now. "RING" would be a third call to it.
+    fn rings(&self) -> Option<&Call> {
+        self.calls.values().find(|c| c.stat == 4 && c.leaving.is_none() && !c.announced)
+    }
+
     fn ring_or_not(&mut self) {
-        let rings = self.calls.values().any(|c| c.stat == 4);
+        let rings = self.rings().is_some();
         if rings && !self.ringing {
             self.ringing = true;
             self.ring();
@@ -777,22 +1135,111 @@ impl Modem {
     }
 
     fn ring(&mut self) {
-        let Some(number) = self.calls.values().find(|c| c.stat == 4).map(|c| c.number.clone()) else {
+        let Some(number) = self.rings().map(|c| c.number.clone()) else {
             return;
         };
         self.at_ring(&number);
         self.set_timer(Timer::Ring, RING_EVERY);
     }
 
-    /// The layout is that of the S10; the J4's is one byte shorter and has 0
-    /// for a number without "+".
+    /// The SIM card's and the network's emergency numbers
+    fn emergency_numbers(&mut self, d: &[u8]) {
+        // {?[6], count, then category, length, number}
+        let Some(&count) = d.get(6) else { return };
+        let (mut rest, mut all) = (&d[7..], Vec::new());
+        for _ in 0..count.min(32) {
+            let Some(&len) = rest.get(1) else { break };
+            let Some(number) = rest.get(2..2 + usize::from(len)) else { break };
+            let n = digits(number, 6);
+            if n.len() >= 2 {
+                all.push(n);
+            }
+            rest = &rest[2 + usize::from(len)..];
+        }
+        self.ecc = all;
+    }
+
+    fn is_urgent(&self, number: &str) -> bool {
+        let on_network = matches!(self.stat().0, 1 | 5);
+        URGENT.contains(&number) || self.ecc.iter().any(|n| n == number) || !on_network && URGENT_WITHOUT_SIM.contains(&number)
+    }
+
     pub(crate) fn dial(&mut self, number: &str) {
+        let urgent = self.is_urgent(number);
+        self.dial_as(number, urgent, Why::Dial);
+        self.set_timer(Timer::DialLost, DIAL_LOST);
+    }
+
+    /// The layout is that of the S10; the J4's is one byte shorter and has 0
+    /// for a number without "+". Type 7 is an emergency call: any network takes it.
+    fn dial_as(&mut self, number: &str, urgent: bool, why: Why) {
         self.dialled = number.to_string();
+        self.dropped = false;
         let n = number.as_bytes();
         let prefix = if n[0] == b'+' { 0x11 } else { 0x21 };
-        let mut m = vec![0, 1, 0, n.len() as u8, prefix];
+        let mut m = vec![0, if urgent { 7 } else { 1 }, 0, n.len() as u8, prefix];
         m.extend(field(n, 87));
-        self.send(CALL_OUTGOING, EXEC, &m, Why::Dial);
+        self.send(CALL_OUTGOING, EXEC, &m, why);
+    }
+
+    pub(crate) fn hold_to_dial(&mut self, number: String) {
+        let m = self.manage_body(Manage::Hold);
+        self.send(SS_MANAGE_CALL, SET, &m, Why::HoldToDial(number));
+    }
+
+    /// ModemManager decides about the radio from now on.
+    pub(crate) fn radio_wanted(&mut self) {
+        self.radio_borrowed = false;
+        self.stop_timer(Timer::RadioOff);
+    }
+
+    // ---- calls for help without ModemManager: it has no calls for a modem whose
+    // SIM card is missing or locked, and leaves its radio off
+
+    fn urgent_call(&mut self, number: &str) {
+        if !self.ready || !self.calls.is_empty() || !self.dialled.is_empty() {
+            self.event("emergency no".into());
+            return;
+        }
+        self.urgent = number.to_string();
+        self.urgent_until = self.now + URGENT_FOR;
+        self.urgent_sent = false;
+        self.stop_timer(Timer::RadioOff);
+        if self.radio_on {
+            self.urgent_try();
+        } else {
+            self.radio_borrowed = true;
+            self.send(PWR_PHONE_STATE, EXEC, &[2, 2], Why::Nothing);
+            // it is tried as soon as a network is seen, and without one too
+            self.set_timer(Timer::UrgentTry, 6_000);
+        }
+    }
+
+    fn urgent_try(&mut self) {
+        if self.urgent.is_empty() {
+            return;
+        }
+        if self.now >= self.urgent_until {
+            self.urgent.clear();
+            self.drop_dialled();
+            self.event("emergency no".into());
+            self.set_timer(Timer::RadioOff, 5_000);
+            return;
+        }
+        self.urgent_sent = true;
+        let number = self.urgent.clone();
+        self.set_timer(Timer::UrgentTry, 20_000);
+        self.dial_as(&number, true, Why::Urgent);
+    }
+
+    fn urgent_end(&mut self) {
+        if !std::mem::take(&mut self.urgent).is_empty() {
+            self.stop_timer(Timer::UrgentTry);
+            self.drop_dialled();
+            self.set_timer(Timer::RadioOff, 5_000);
+        } else if self.calls.values().any(|c| c.urgent) {
+            self.send(CALL_RELEASE, EXEC, &[], Why::Nothing);
+        }
     }
 
     pub(crate) fn send_tone(&mut self, key: u8) {

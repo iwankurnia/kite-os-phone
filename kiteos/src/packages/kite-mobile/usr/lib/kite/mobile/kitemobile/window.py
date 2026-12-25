@@ -20,6 +20,7 @@ from . import glass, look, metrics  # noqa: E402
 from .motion import Motion  # noqa: E402
 from .oskclient import ask as ask_keyboard  # noqa: E402
 from .scroll import Scroller  # noqa: E402
+from .strips import Strips  # noqa: E402
 from .widgets import BigButton, Column, Fab, IconButton, Label, Snackbar, TabPill, icon_image, set_name  # noqa: E402
 
 add_class = kiteui.add_class
@@ -28,6 +29,7 @@ PILL = metrics.OFTEN            # the tab pill, as high as a main button
 PILL_GAP = metrics.SMALL        # between the pill and the gesture bar
 FADE = 16                       # over so many px what scrolls goes out under the title row
 GLOW = 72                       # ... and over so many the Mica under the page
+LOW = 260                       # a window less high than this has room for the field and for nothing else
 
 
 class StateView(Gtk.Box):
@@ -115,6 +117,7 @@ class Page(Gtk.Overlay):
         if scroll:
             self.scroller = Scroller(self.column, on_refresh)
             self.scroller.get_vadjustment().connect("value-changed", self._scrolled)
+            self.scroller.kinetic.strips = Strips(self.scroller.kinetic, lambda cr: self._draw_mica(self, cr))
             super().add(self.scroller)
         else:
             super().add(self.column)
@@ -126,7 +129,7 @@ class Page(Gtk.Overlay):
         add_class(self.head, "km-head")
         self.head.set_app_paintable(True)
         self.head.connect("draw", lambda w, cr: self.under_head and glass.paint(w, cr, _HEAD))
-        rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        rows = self.head_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         bar = self.bar = Gtk.Box()
         bar.set_size_request(-1, BAR)
         self.back_button = IconButton("go-previous-symbolic", "Back", self._back_pressed, side="start")
@@ -176,8 +179,10 @@ class Page(Gtk.Overlay):
             self.add_overlay(holder)
             # (on the next turn: GTK forgets a new margin that is set while it lays out)
             holder.connect("size-allocate", lambda *_: GLib.idle_add(self._room) and None)
+        self.kite_low = self.kite_foot_away = False
         self._insets = (metrics.STATUS_BAR, metrics.GESTURE_BAR)
         self._under = 0
+        self.clear_of = 0                       # so high over the gesture bar the window's round button reaches
         self.connect("draw", self._draw_mica)
         self.set_big_title(True)
         self._layout()
@@ -274,9 +279,30 @@ class Page(Gtk.Overlay):
             self._insets, self._under = (top, bottom), under
             self._layout()
 
+    def set_low(self, low):
+        """The keyboard on a screen that lies on its side leaves 130 px: they are
+        for the field. The title row goes, and what stands at the foot unless the
+        words are written there."""
+        if self.foot is not None:
+            focus = self.window.get_focus() if self.window is not None else None
+            away = low and not (focus is not None and focus.is_ancestor(self.foot_holder))
+            if away and self.foot_holder.get_visible():
+                self.kite_foot_away = True
+                self.foot_holder.hide()
+            elif not away and self.kite_foot_away:
+                self.kite_foot_away = False
+                self.foot_holder.show()
+        if low != self.kite_low:
+            self.kite_low = low
+            self.bar.set_no_show_all(low)
+            self.bar.set_visible(not low)
+            self._layout()
+            self.head_height = self.head.get_preferred_height()[1] - FADE       # now: reveal() comes next
+            self._room()
+
     def _layout(self):
         top, bottom = self._insets
-        self.bar.set_margin_top(top)
+        self.head_rows.set_margin_top(top)
         if self.foot is not None:
             self.foot_holder.set_margin_bottom(0)
             self.foot.set_margin_bottom(bottom + (self._under or 0) + metrics.SMALL)
@@ -292,15 +318,17 @@ class Page(Gtk.Overlay):
         """The column starts under the title row and ends above the foot."""
         if self.column is None:
             return False
-        height = self.head_height or self._insets[0] + BAR
+        height = self.head_height or self._insets[0] + (0 if self.kite_low else BAR)
         if self.column.get_margin_top() != height + metrics.SMALL:      # 16 under the row's buttons
             self.column.set_margin_top(height + metrics.SMALL)
         if self.state is not None:
             self.state.set_margin_top(height)
-        foot = self.foot_holder.get_preferred_height()[1] if self.foot is not None else \
+        foot = self.foot_holder.get_preferred_height()[1] if self.foot is not None and self.foot_holder.get_visible() else \
             self._insets[1] + self._under
         if self.scroller is not None:
-            foot += metrics.WIDE
+            self.scroller.kinetic.bar.room = (height + metrics.SMALL, foot + metrics.SMALL)
+            # the round button floats over the end of the first page: what stands last ends above it
+            foot = max(foot + metrics.WIDE, self._insets[1] + self.clear_of + metrics.GAP if self.clear_of else 0)
         elif self.foot is None:
             foot = self._insets[1] + self._under
         if self.column.get_margin_bottom() != foot:
@@ -510,6 +538,8 @@ class Frame:
     def _focus_moved(self, window, widget):
         """From field to field (the keyboard's Next, a tap, Tab) the page
         brings the new one into sight, clear of the keyboard's edge."""
+        if self.low() and self.stack is not None:
+            self.fit_page(self.stack.top_page())
         if isinstance(widget, (Gtk.Entry, Gtk.TextView)) or (widget is not None and window.get_focus_visible()):
             GLib.idle_add(lambda: widget.get_mapped() and widget.has_focus() and reveal(widget, smooth=True) and False)
 
@@ -533,14 +563,28 @@ class Frame:
     def _tabs_wanted(self):
         return self.tabs is not None and not self._deeper() and not self.keyboard_up
 
+    def low(self):
+        """The keyboard leaves next to nothing: the screen lies on its side."""
+        return self.keyboard_up and self._size is not None and self._size[1] < LOW
+
     def under(self):
         """What the pill covers above the gesture bar."""
         return PILL + PILL_GAP if self._tabs_wanted() else 0
 
     def fit_page(self, page):
         top, _right, bottom, _left = self.get_insets()
+        if hasattr(page, "clear_of"):
+            # also while the button is away for a page on top: coming back, nothing has moved.
+            # Not over the keyboard: there is no button then, and little room
+            first = self.fab is not None and not self.keyboard_up and self.stack is not None and page is self.stack.pages[0]
+            reach = metrics.EDGE + (PILL_GAP + PILL + metrics.SMALL if self.tabs is not None else metrics.GAP) if first else 0
+            if page.clear_of != reach:
+                page.clear_of = reach
+                page._room()
         if hasattr(page, "set_insets"):
             page.set_insets(top, bottom, self.under())
+        if hasattr(page, "set_low"):
+            page.set_low(self.low())
 
     def fit(self):
         bottom = self.get_insets()[2]

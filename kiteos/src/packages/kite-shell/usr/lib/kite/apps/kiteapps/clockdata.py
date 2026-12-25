@@ -41,6 +41,7 @@ minutes late still rings; alarms may have "silent" (ring in silent mode too),
 kite-mobile (kiteclock).
 """
 import datetime
+import json
 import os
 import re
 import shutil
@@ -153,8 +154,29 @@ def new_timer(seconds, name=""):
             "deadline": None, "unit": ""}
 
 
+def spare_path():
+    """Where a phone keeps the settings while its storage is full: in memory, until it is
+    switched off. An alarm and a timer must go on without room."""
+    folder = os.environ.get("XDG_RUNTIME_DIR")
+    return os.path.join(folder, "kite", "clock.json") if folder and on_phone() else None
+
+
+def readable(path=None):
+    """False when there is a file and it cannot be made out: its alarms are not gone."""
+    try:
+        with open(path or settings_path(), encoding="utf-8") as f:
+            return isinstance(json.load(f), dict)
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 def load(path=None):
     """The settings, with every part there and well formed."""
+    spare = spare_path() if path is None or path == settings_path() else None
+    if spare is not None and os.path.exists(spare):
+        path = spare
     data = common.load_json(path or settings_path(), {})
     if not isinstance(data, dict):
         data = {}
@@ -179,7 +201,21 @@ def load(path=None):
 
 
 def save(data, path=None):
-    common.save_json(path or settings_path(), data)
+    spare = spare_path() if path is None or path == settings_path() else None
+    try:
+        common.save_json(path or settings_path(), data)
+    except OSError:
+        if spare is not None:
+            common.save_json(spare, data)
+        raise
+    if spare is not None:
+        _remove(spare)
+        for name in (settings_path(), os.path.dirname(settings_path())):    # the battery may be empty the next moment
+            fd = os.open(name, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
 
 
 def _list(value):
@@ -268,6 +304,23 @@ def on_calendar(alarm):
     if not days or len(days) == 7:
         return "*-*-* " + clock
     return "%s *-*-* %s" % (",".join(DAY_NAMES[d] for d in days), clock)
+
+
+def skipped(alarm, now, tz, days=400):
+    """The dates on which ALARM's time does not exist, because summer time begins, as
+    OnCalendar= values an hour later: systemd leaves such a day out altogether."""
+    out, wanted = [], set(alarm.get("days") or [])
+    noon = now.astimezone(tz).replace(hour=12, minute=0, second=0, microsecond=0)
+    before = None
+    for ahead in range(-1, days):
+        day = noon.date() + datetime.timedelta(days=ahead)
+        offset = datetime.datetime(day.year, day.month, day.day, 12, tzinfo=tz).utcoffset()
+        if before is not None and offset > before and (not wanted or day.weekday() in wanted):
+            when = local_instant(day, alarm["hour"], alarm["minute"], tz)
+            if (when.hour, when.minute) != (alarm["hour"], alarm["minute"]):
+                out.append("%04d-%02d-%02d %02d:%02d:00" % (when.year, when.month, when.day, when.hour, when.minute))
+        before = offset
+    return out
 
 
 def next_ring(alarm, now, tz):
@@ -371,10 +424,11 @@ def _quote(text):
 def timer_text(alarm):
     return ("# Written by KiteOS Clock: change it in Clock, not here.\n"
             "[Unit]\nDescription=KiteOS Clock: alarm %s at %s\n\n"
-            "[Timer]\nOnCalendar=%s\nAccuracySec=1s\nPersistent=true\n%sUnit=%s.service\n\n"
+            "[Timer]\nOnCalendar=%s\n%sAccuracySec=1s\nPersistent=true\n%sUnit=%s.service\n\n"
             "[Install]\nWantedBy=timers.target\n"
             % (_quote(alarm["name"]), clock_text(alarm["hour"], alarm["minute"]), on_calendar(alarm),
-               WAKE if on_phone() else "", unit_base(alarm["id"])))
+               "".join("OnCalendar=%s\n" % d for d in skipped(alarm, datetime.datetime.now(datetime.timezone.utc), local_zone()))
+               if on_phone() else "", WAKE if on_phone() else "", unit_base(alarm["id"])))
 
 
 def unit_word(text):

@@ -1,0 +1,4 @@
+run = kite-mobile-gallery ask
+variants = light keyboard
+size = 740x360
+settle = 500

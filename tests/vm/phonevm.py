@@ -525,9 +525,12 @@ def charging(folder, out, r):
     r.check("it shows something", lit(vm))
     r.check("and goes dark", dark(vm, 30))
     vm.wait("true", "the root shell", 30)               # what is sent first is lost
-    code, text = vm.run("grep -c sysroot /proc/mounts; cat /sys/class/graphics/fb0/blank; ps | grep -c '[d]d bs'", 20)
+    # one after the other, so that the report says which one does not answer
+    _code, mounted = vm.run("grep -c sysroot /proc/mounts", 20)
+    _code, blank = vm.run("cat /sys/class/graphics/fb0/blank", 20)
+    _code, waiting = vm.run("ps | grep -c '[d]d bs'", 20)
     r.check("KiteOS's partition is not mounted meanwhile, one program waits for the button",
-            text.split()[:1] == ["0"] and text.split()[-1:] == ["1"], " ".join(text.split()))
+            mounted == "0" and waiting == "1", "mounted %r, blank %r, waiting %r" % (mounted, blank, waiting))
     vm.run("echo 'Not charging' > /run/supply/charger/status; echo Overheat > /run/supply/charger/health", 20)
     vm.key("power")
     time.sleep(3)

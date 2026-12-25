@@ -13,8 +13,9 @@ file manager must never do:
   name is taken with link()/renameat2(RENAME_NOREPLACE), so a file that
   appears in the meantime is not overwritten either (it becomes a new
   clash and gets a free "name (2)").
-- A move across drives deletes each source file only after its copy is
-  complete and flushed to disk; a folder is removed only when it is empty.
+- A move across drives deletes a source file only after its copy is complete
+  and, name and all, on the drive itself (write_out); a file that changed
+  while it was moved stays. A folder is removed only when it is empty.
 - Symbolic links are copied as links and never followed (a loop is fine).
 - A folder is never copied or moved into itself.
 """
@@ -33,6 +34,7 @@ CHUNK = 1024 * 1024
 KERNEL_CHUNK = 8 * 1024 * 1024
 KERNEL_COPY = True          # tests switch it off to reach the read/write path
 ITEM_WEIGHT = 64 * 1024
+SETTLE_FILES, SETTLE_BYTES = 64, 64 * 1024 * 1024     # a move: so much at most waits to be written out
 PART = ".kite-part-"
 
 # Answers to a clash.
@@ -210,6 +212,31 @@ def place_noreplace(tmp, dst):
     os.unlink(tmp)
 
 
+def write_out(folder):
+    """Everything written to the drive FOLDER is on goes to the drive itself,
+    names and folders too. OSError when it could not: what was written before
+    must not be relied on then."""
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        try:
+            syncfs = ctypes.CDLL(None, use_errno=True).syncfs
+        except (OSError, AttributeError):
+            os.sync()
+        else:
+            if syncfs(fd) != 0:
+                e = ctypes.get_errno()
+                raise OSError(e, os.strerror(e), folder)
+        # syncfs alone leaves a FAT drive's own cache as it is and never
+        # reaches NTFS's driver (ntfs-3g): the folder's fsync does both.
+        try:
+            os.fsync(fd)
+        except OSError as e:
+            if e.errno not in (errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP):
+                raise       # those three: no such thing for folders here (some network drives)
+    finally:
+        os.close(fd)
+
+
 def temp_name(folder, name):
     stem = name if len(name.encode("utf-8", "surrogateescape")) < 180 else name[:60]
     return os.path.join(folder, ".%s%s%s" % (stem, PART, secrets.token_hex(3)))
@@ -328,6 +355,8 @@ class Job:
         self._all = {}           # kind -> answer chosen "for all"
         self._skip_errors = False
         self._clashes = 0
+        self._moved = []            # (source, its lstat, its copy): to be deleted once the copies are written out
+        self._moved_bytes = 0
         self._inside = 0            # > 0 while filling a folder this job made: Undo takes the folder
 
     # ---- public ----
@@ -336,6 +365,10 @@ class Job:
             self._run()
         except Cancelled:
             self.result.cancelled = True
+            try:
+                self._settle()          # what was moved so far is moved
+            except Cancelled:
+                pass
         self.progress.phase = "done"
         return self.result
 
@@ -394,6 +427,7 @@ class Job:
             # Whatever was skipped inside still counts as handled.
             p.done_bytes = max(p.done_bytes, before[0] + size)
             p.done_items = max(p.done_items, before[1] + items)
+        self._settle()
 
     def _item(self, src, target, top=False, fast=False, auto_keep=False):
         """Copy or move one thing; returns the path it now has, or None."""
@@ -487,7 +521,7 @@ class Job:
             os.symlink(link, tmp)
             target = self._finish(tmp, target, answer == REPLACE)
             self._made(src, target, answer == REPLACE)
-            self._done_with_source(src, st)
+            self._done_with_source(src, st, target)
             return target
 
         if stat.S_ISDIR(st.st_mode):
@@ -496,7 +530,7 @@ class Job:
         if stat.S_ISREG(st.st_mode):
             target = self._copy_file(src, target, st, answer == REPLACE)
             self._made(src, target, answer == REPLACE)
-            self._done_with_source(src, st)
+            self._done_with_source(src, st, target)
             return target
 
         raise OSError(errno.EPERM, "Special files (devices, pipes, sockets) are not copied", src)
@@ -556,6 +590,7 @@ class Job:
                 shutil.copystat(src, target, follow_symlinks=False)
             except OSError:
                 os.chmod(target, stat.S_IMODE(st.st_mode) | stat.S_IRWXU)
+        self._settle()
         if self.op == "move" and all_done:
             try:
                 os.rmdir(src)
@@ -610,8 +645,8 @@ class Job:
                         n = os.write(fd_out, view)
                         view = view[n:]
                     self.progress.done_bytes += len(data)
-                if self.op == "move":
-                    os.fsync(fd_out)        # the source goes next: the copy must be on disk
+                if self.op == "move" and os.major(os.fstat(fd_out).st_dev) == 0:
+                    os.fsync(fd_out)        # no drive of this computer (a network folder): syncfs stops short of it
             finally:
                 os.close(fd_out)
                 os.close(fd_in)
@@ -643,9 +678,58 @@ class Job:
             place_noreplace(tmp, target)
         return target
 
-    def _done_with_source(self, src, st):
+    def _done_with_source(self, src, st, target):
         if self.op == "move":
-            os.unlink(src)
+            self._moved.append((src, st, target))
+            self._moved_bytes += st.st_size
+            if len(self._moved) >= SETTLE_FILES or self._moved_bytes >= SETTLE_BYTES:
+                self._settle()
+
+    def _settle(self):
+        """The sources of what was moved go, once their copies are on the
+        drive itself: a card that is pulled out a moment later, or an empty
+        battery, must not cost both. One write for many files."""
+        waiting, self._moved, self._moved_bytes = self._moved, [], 0
+        left = {src for src, _st, _target in waiting}
+        try:
+            while waiting:
+                try:
+                    folders = {os.path.dirname(target) for _src, _st, target in waiting}
+                    # another drive can be mounted inside the folder: each is written out
+                    for folder in {os.stat(f).st_dev: f for f in folders}.values():
+                        write_out(folder)
+                    break
+                except OSError as e:
+                    if self._error(waiting[0][0], e) == RETRY:
+                        continue
+                    self.result.failed += [(src, _message(e)) for src, _st, _target in waiting]
+                    return
+            for src, st, _target in waiting:
+                if self._take_away(src, st):
+                    left.discard(src)
+        finally:
+            # Undo has nothing to put back for what is still there.
+            if left:
+                self.result.pairs = [p for p in self.result.pairs if p[0] not in left]
+
+    def _take_away(self, src, st):
+        """Delete SRC, whose copy is safe. False when it stays (said why)."""
+        while True:
+            try:
+                now = os.lstat(src)
+                if (now.st_size, now.st_mtime_ns) != (st.st_size, st.st_mtime_ns):
+                    # no question: "try again" could only delete what was written meanwhile
+                    self.result.failed.append((src, "It changed while it was being moved, so it is still in its old "
+                                                    "place too."))
+                    return False
+                os.unlink(src)
+                return True
+            except FileNotFoundError:
+                return True
+            except OSError as e:
+                if self._error(src, e) != RETRY:
+                    self.result.failed.append((src, _message(e)))
+                    return False
 
 
 class _Skip(Exception):
@@ -670,6 +754,7 @@ def _message(e):
             errno.ENOENT: "It is no longer there.",
             errno.EDQUOT: "Your disk quota is full.",
             errno.EIO: "The drive could not be read or written (input/output error).",
+            errno.EINVAL: "This drive does not take such a name (a card or stick takes none of \" * : < > ? \\ |).",
             errno.EFBIG: "The file is too large for this drive (one formatted as FAT takes files up to 4 GB).",
         }.get(e.errno)
         if text:

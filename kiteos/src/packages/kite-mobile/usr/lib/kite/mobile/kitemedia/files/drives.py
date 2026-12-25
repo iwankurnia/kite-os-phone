@@ -226,7 +226,7 @@ class Drives:
 
 def card_name(kind, title):
     """A card or stick without a name of its own ("64 GB FAT") is called what it is."""
-    plain = title.strip()
+    plain = names.shown(title).strip()
     if not plain or re.match(r"[\d.]+ [KMGT]?B( |$)", plain):
         return "SD card" if kind == CARD else "USB stick"
     return plain

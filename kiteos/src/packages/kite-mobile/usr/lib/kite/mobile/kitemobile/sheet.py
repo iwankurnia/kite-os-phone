@@ -170,12 +170,22 @@ class Sheet:
 
     # -- room
     def fit(self):
-        """The sheet's height: its content's, at most the screen less KEEP."""
+        """The sheet's height: its content's, at most the screen less KEEP. With the
+        keyboard on a screen that lies on its side a question's buttons go (Enter
+        says what the main one does, Back is the other), or no field would be seen."""
         bottom = self.frame.get_insets()[2] if self.frame is not None else metrics.GESTURE_BAR
+        width = (self.parent.get_allocated_width() if self.parent is not None else 0) or metrics.SCREEN[0]
         height = (self.parent.get_allocated_height() if self.parent is not None else 0) or metrics.SCREEN[1]
+        low = self.frame is not None and self.frame.low()
+        self.foot.set_no_show_all(low)
+        self.foot.set_visible(not low)
         self.foot.set_margin_bottom(bottom + (metrics.SMALL if self.foot.get_children() else 0))
-        others = sum(w.get_preferred_height()[1] for w in self.body.get_children() if w is not self.scroller)
-        room = max(96, height - KEEP - others)
+        style = self.body.get_style_context()
+        sides = style.get_padding(style.get_state())
+        inside = width - sides.left - sides.right           # as it wraps on the screen, not as it would like to
+        others = sum(w.get_preferred_height_for_width(inside)[1] for w in self.body.get_children()
+                     if w is not self.scroller and w.get_visible()) + sides.top + sides.bottom
+        room = max(56 if low else 96, height - (metrics.STATUS_BAR if low else KEEP) - others)
         if self.scroller.get_max_content_height() != room:
             if self.scroller.get_min_content_height() > room:
                 self.scroller.set_min_content_height(-1)

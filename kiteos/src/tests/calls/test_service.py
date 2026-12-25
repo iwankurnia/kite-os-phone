@@ -23,7 +23,8 @@ case "$*" in
     *"list cards"*) cat <<X
 [{"name":"alsa_card.a8","active_profile":"$(cat "$state")","properties":{"alsa.card":"0"},"profiles":{"off":{},"HiFi":{},"Voice Call":{}},
  "ports":{"[Out] Earpiece":{"availability":"availability unknown"},"[Out] Speaker":{"availability":"availability unknown"},
- "[Out] Headphones":{"availability":"$(cat "$KITE_LOG.jack" 2>/dev/null || echo not available)"},"[In] Mic1":{}}}]
+ "[Out] Headphones":{"availability":"$(cat "$KITE_LOG.jack" 2>/dev/null || echo not available)"},"[In] Mic1":{}}}
+ $([ -e "$KITE_LOG.blue" ] && echo ',{"name":"bluez_card.1","active_profile":"a2dp-sink","properties":{"device.description":"Buds"},"profiles":{"headset-head-unit":{}}}')]
 X
     ;;
     *"list sinks"*) echo '[{"name":"sink.a8","mute":true,"volume":{"front-left":{"value_percent":"13%"}},"properties":{"device.name":"alsa_card.a8"},
@@ -50,6 +51,37 @@ def rig(tmp_path):
     one.close()
     assert "Traceback" not in text, text
     assert "4417" not in text and "secret" not in text.lower(), "a number or a text in the log:\n" + text
+
+
+class Daemon:
+    """kite-modemd's event socket: what it is told, and what it says."""
+
+    def __init__(self, rig):
+        self.heard, self.peers = [], []
+        self.server = socket.socket(socket.AF_UNIX)
+        self.server.bind(rig.env["KITE_MODEM_EVENTS"])
+        self.server.listen()
+        threading.Thread(target=self.accept, daemon=True).start()
+
+    def accept(self):
+        while True:
+            try:
+                peer, _ = self.server.accept()
+            except OSError:
+                return
+            self.peers.append(peer)
+            peer.sendall(b"modem online\n")
+            threading.Thread(target=lambda p=peer: self.heard.extend(line.strip() for line in iter(p.makefile().readline, "")), daemon=True).start()
+
+    def says(self, *lines):
+        for peer in list(self.peers):
+            try:
+                peer.sendall("".join(line + "\n" for line in lines).encode())
+            except OSError:
+                self.peers.remove(peer)
+
+    def close(self):
+        self.server.close()
 
 
 def ringing(rig, **how):
@@ -285,6 +317,23 @@ def test_waiting_call_held_and_back(rig):
     assert not rig.get("Sounding")
 
 
+def test_the_first_ends_while_the_second_waits(rig):
+    """It knocked softly beside the first call; now it rings as any other."""
+    path, t = ringing(rig)
+    rig.calls("Answer", "(us)", t["id"], "")
+    rig.wait(lambda: rig.talk(state="active"), "the first")
+    before = len(rig.seen("buzz", "session"))
+    second = rig.world("ring", number="+6281100002222")
+    rig.wait(lambda: rig.talk(state="waiting") and rig.get("Sounding"), "a knock")
+    rig.spin(0.3)
+    assert len(rig.seen("buzz", "session")) == before
+    rig.world("hang_up", path=path)
+    rig.world("state", path=second, state=3)
+    rig.wait(lambda: len(rig.seen("buzz", "session")) > before, "it rings")
+    rig.calls("Answer", "(us)", rig.talk(ringing=True)["id"], "")
+    rig.wait(lambda: rig.talk(state="active", number="+6281100002222"), "and is taken")
+
+
 def test_waiting_call_without_the_networks_help(rig):
     """This phone's modem has no hold (docs/MODEM.md): nothing is ended behind anybody's back."""
     rig.world("rule", name="hold", value=False)
@@ -463,20 +512,8 @@ def test_loudness_comes_from_the_volume_panel(rig):
 
 
 def test_sound_of_a_call(rig):
-    heard = []
-    server = socket.socket(socket.AF_UNIX)
-    server.bind(rig.env["KITE_MODEM_EVENTS"])
-    server.listen()
-
-    def listen():
-        while True:
-            try:
-                peer, _ = server.accept()
-            except OSError:
-                return
-            for line in peer.makefile():
-                heard.append(line.strip())
-    threading.Thread(target=listen, daemon=True).start()
+    server = Daemon(rig)
+    heard = server.heard
     _p, t = ringing(rig)
     rig.calls("Answer", "(us)", t["id"], "")
     rig.wait(lambda: "route handset" in heard, "the modem told")
@@ -498,6 +535,25 @@ def test_sound_of_a_call(rig):
     rig.world("hang_up")
     rig.wait(lambda: rig.sound()[-1] == "set-card-profile alsa_card.a8 HiFi", "all as before")
     server.close()
+
+
+def test_a_bluetooth_headset(rig):
+    """Nobody has heard a call on one yet: it is offered, and used by itself once it was chosen."""
+    (rig.tmp / "sound.blue").write_text("")
+    def call():
+        _p, t = ringing(rig)
+        rig.calls("Answer", "(us)", t["id"], "")
+        rig.wait(lambda: rig.talk(state="active") and "bluetooth" in rig.get("Audio")["routes"], "the call")
+        rig.spin(0.3)
+        return rig.get("Audio")["route"]
+    assert call() == "earpiece" and rig.get("Audio")["bluetooth"] == "Buds"
+    rig.calls("Route", "(s)", "bluetooth")
+    rig.wait(lambda: "set-card-profile bluez_card.1 headset-head-unit" in rig.sound(), "sent there")
+    rig.world("hang_up")
+    rig.wait(lambda: not rig.get("Calls"), "over", 10)
+    assert call() == "bluetooth"
+    rig.calls("Route", "(s)", "earpiece")
+    assert rig.get("Settings")["bluetooth_first"] is False
 
 
 def test_the_service_dies_in_a_call(rig):
@@ -574,6 +630,123 @@ def test_a_call_somebody_else_dialled(rig):
     rig.wait(lambda: "set-card-profile alsa_card.a8 Voice Call" in rig.sound(), "its sound")
     rig.calls("HangUp", "(u)", t["id"])
     rig.wait(lambda: [c["result"] for c in book(rig).calls()] == ["noanswer"], "the log")
+
+
+def test_help_without_a_sim_card(rig):
+    """ModemManager has no calls for such a modem: the modem's daemon is asked itself."""
+    daemon = Daemon(rig)
+    yes = {"confirmed": GLib.Variant("b", True)}
+    rig.world("modem", state=-1, reason=2, voice=False)
+    line = rig.wait(lambda: rig.get("Line")["why"] == "no-sim" and rig.get("Line"), "no SIM card")
+    assert line["emergency"] and "any network" in line["emergency_note"] and not line["calls"]
+    assert "Error.Line" in refused(rig, "Dial", "(sa{sv})", RINA, {})                 # only help, and only when confirmed
+    assert "Error.Confirm" in refused(rig, "Dial", "(sa{sv})", "000999", {})
+    assert not daemon.heard
+    call, = rig.calls("Dial", "(sa{sv})", "000999", yes)
+    rig.wait(lambda: daemon.heard == ["emergency 000999"], "the daemon is asked")
+    assert rig.talk(id=call)["emergency"]
+    daemon.says("call start 1 out")
+    rig.wait(lambda: rig.talk(id=call, state="ringing out"), "it is dialled")
+    daemon.says("call active 1")
+    assert rig.wait(lambda: rig.talk(id=call, state="active"), "somebody answers")["answered"]
+    rig.wait(lambda: "set-card-profile alsa_card.a8 Voice Call" in rig.sound(), "with sound")
+    rig.calls("HangUp", "(u)", call)
+    rig.wait(lambda: daemon.heard[-1] == "hangup", "and it is ended")
+    rig.wait(lambda: [c["result"] for c in book(rig).calls()] == ["out"], "the log")
+    # nobody takes it
+    call, = rig.calls("Dial", "(sa{sv})", "000999", yes)
+    rig.wait(lambda: daemon.heard.count("emergency 000999") == 2, "asked again")
+    daemon.says("emergency no")
+    assert "Use another phone" in rig.wait(lambda: rig.talk(id=call, state="ended"), "it says so")["words"]
+    # the daemon falls over
+    call, = rig.calls("Dial", "(sa{sv})", "000999", yes)
+    rig.wait(lambda: daemon.heard.count("emergency 000999") == 3, "and again")
+    daemon.peers[-1].shutdown(socket.SHUT_RDWR)
+    assert rig.wait(lambda: rig.talk(id=call, state="ended"), "over")["words"]
+    assert not rig.seen("dial") and not rig.seen("real emergency number")
+    daemon.close()
+
+
+def test_the_daemon_says_busy(rig):
+    """ModemManager only knows that the call has ended."""
+    daemon = Daemon(rig)
+    rig.calls("Dial", "(sa{sv})", RINA, {})
+    rig.wait(lambda: rig.talk(state="ringing out") and daemon.peers, "a call")
+    rig.spin(0.2)
+    daemon.says("call busy 1", "call end 1")
+    rig.spin(0.2)
+    rig.world("hang_up", reason=0)
+    assert "is busy" in rig.wait(lambda: rig.talk(state="ended"), "the end")["words"]
+    daemon.close()
+
+
+def test_no_second_call_where_none_can_be_held(rig):
+    rig.world("rule", name="hold", value=False)
+    _p, t = ringing(rig)
+    rig.calls("Answer", "(us)", t["id"], "")
+    rig.wait(lambda: rig.talk(state="active"), "the call")
+    rig.calls("Hold")
+    rig.wait(lambda: not rig.get("Line")["can_hold"], "it cannot")
+    assert "Error.Busy" in refused(rig, "Dial", "(sa{sv})", "081200000009", {}) and not rig.seen("dial")
+
+
+def test_a_damaged_file_while_it_runs(rig):
+    """It rings all the same; then the file is put aside, and somebody is told."""
+    import sqlite3
+    folder = os.path.join(rig.env["XDG_DATA_HOME"], "kite", "calls")
+    db = sqlite3.connect(folder + "/phone.db")
+    db.execute("DROP TABLE blocked")
+    db.commit()
+    db.close()
+    ringing(rig)
+    rig.wait(lambda: rig.get("Sounding"), "it rings")
+    rig.world("hang_up")
+    rig.wait(lambda: any(n.startswith("phone.db.broken") for n in os.listdir(folder)), "put aside")
+    rig.wait(lambda: [n for n in rig.notes() if "are gone from the lists" in n["title"]], "it says so")
+    rig.world("text", text="After it")
+    rig.wait(lambda: [t["text"] for t in book(rig).texts(1)] == ["After it"], "a new one is kept")
+
+
+def test_it_starts_with_a_damaged_file(rig):
+    """The first page is whole, the rest is not: as after a fault of the flash."""
+    folder = os.path.join(rig.env["XDG_DATA_HOME"], "kite", "calls")
+    rig.world("text", text="Before")
+    rig.wait(lambda: rig.world("kept") == [], "a text")
+    rig.service.terminate()
+    rig.service.wait()
+    rig.wait(lambda: not rig.owned("session", "org.kiteos.Calls1"), "gone")
+    book(rig).db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    with open(folder + "/phone.db", "r+b") as f:
+        size = f.seek(0, 2)
+        f.seek(4096)
+        f.write(b"\xa5" * (size - 4096))
+    rig.start_service()
+    ringing(rig)
+    rig.wait(lambda: rig.get("Sounding"), "it rings")
+    note = rig.wait(lambda: rig.talk(ringing=True), "the call")
+    rig.calls("Decline", "(us)", note["id"], "Later")
+    rig.wait(lambda: not rig.get("Sounding"), "quiet")
+    rig.wait(lambda: any(n.startswith("phone.db.broken") for n in os.listdir(folder)), "put aside", 15)
+    rig.world("text", text="After it")
+    rig.wait(lambda: "After it" in [t["text"] for t in book(rig).texts(1)], "new ones are kept")
+
+
+def test_another_program_writes_and_writes(rig):
+    """Paused in the middle of it, for example. Calls ring at once, texts wait a moment."""
+    import sqlite3
+    db = sqlite3.connect(os.path.join(rig.env["XDG_DATA_HOME"], "kite", "calls", "phone.db"), isolation_level=None)
+    db.execute("BEGIN IMMEDIATE")
+    began = time.monotonic()
+    rig.world("ring")
+    rig.wait(lambda: rig.talk(ringing=True) and rig.get("Sounding"), "it rings", 5)
+    assert time.monotonic() - began < 4
+    rig.world("hang_up")
+    rig.world("text", text="Meanwhile")
+    rig.spin(2.5)
+    assert not [n for n in rig.notes() if n["title"] == "No room for new texts"], "there is room"
+    db.execute("ROLLBACK")
+    rig.wait(lambda: [t["text"] for t in book(rig).texts(1)] == ["Meanwhile"], "the text")
+    rig.wait(lambda: [c["result"] for c in book(rig).calls()] == ["missed"], "and the call")
 
 
 def test_help_during_another_call(rig):
@@ -713,6 +886,29 @@ def test_a_long_text_in_parts(rig):
     assert book(rig).texts(1)[0]["text"].startswith("The whole of it")
 
 
+def test_halves_do_not_fill_the_modem(rig):
+    """Anybody can send first parts of texts that never go on; the modem has few places."""
+    first = rig.world("text", text="", state=2, ago=4 * 86400)
+    for _ in range(19):
+        rig.world("text", text="", state=2)
+    rig.spin(0.5)
+    assert not rig.seen("forget text")
+    rig.world("text", text="", state=2)
+    rig.wait(lambda: [e["path"] for e in rig.seen("forget text")] == [first], "the oldest makes room")
+    assert len(rig.world("kept")) == 20 and not rig.notes()
+
+
+def test_what_is_no_text(rig):
+    rig.world("text", text="", data="\x01application/vnd.wap.mms-message secret")
+    rig.wait(lambda: rig.notes(), "MMS is announced")
+    assert "MMS" in rig.notes()[0]["body"]
+    for data in ("\x05program", ""):
+        rig.world("text", text="", data=data)
+    rig.wait(lambda: len(book(rig).texts(1)) == 3 and rig.world("kept") == [], "kept, and the modem has forgotten them")
+    assert len(rig.notes()) == 1 and rig.get("Unseen")["texts"] == 1            # nobody is called to it
+    assert all(t["text"] for t in book(rig).texts(1))
+
+
 def test_no_room(rig):
     """A full disk: the phone still rings, and texts stay with the modem until there is room."""
     folder = os.path.join(rig.env["XDG_DATA_HOME"], "kite", "calls")
@@ -838,10 +1034,12 @@ def test_codes(rig):
 def test_pin_and_puk(rig):
     rig.world("modem", state=2, lock=2, voice=False)
     rig.wait(lambda: rig.get("Line")["why"] == "pin", "locked")
-    for left in (2, 1, 0):
+    for left in (2, 1):
         assert "Error.Wrong" in refused(rig, "Unlock", "(s)", "9999")
         rig.wait(lambda n=left: rig.get("Line")["pin_left"] == n, "tries left")
-    rig.wait(lambda: rig.get("Line")["why"] == "puk", "blocked")
+        assert rig.get("Line")["puk_left"] == -1                    # nobody has asked for that
+    assert "Error.Wrong" in refused(rig, "Unlock", "(s)", "9999")
+    rig.wait(lambda: rig.get("Line")["why"] == "puk" and rig.get("Line")["puk_left"] == 10, "blocked")
     assert "Error.Wrong" in refused(rig, "Unblock", "(ss)", "0", "4321")
     rig.calls("Unblock", "(ss)", "12345678", "4321")
     rig.wait(lambda: rig.get("Line")["calls"], "open")

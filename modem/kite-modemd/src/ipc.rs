@@ -4,7 +4,11 @@
 //! Numbers, names and layouts are from libsamsung-ipc (Paul Kocialkowski,
 //! Simon Busch and others, GPL-2.0-or-later), its branch shannon-lte-data for
 //! the Galaxy J4, samsungipcd (GPL-2.0-or-later) and the notes of the Galaxy
-//! S10 modem project (benoirczar-ml, GPL-2.0).
+//! S10 modem project (benoirczar-ml, GPL-2.0). SS_MANAGE_CALL, the emergency call's
+//! type and SEC_LOCK_INFORMATION: what Samsung's own libsec-ril sends to the
+//! Shannon of a Galaxy Tab S2 (elkir0/omarchy-tab-s2, ipc41_catalogue.md, GPL-2.0);
+//! the first of them is also used on a Galaxy A22 (Dodaskot/a22x-mainline, GPL-2.0).
+//! CALL_ECC_LIST: starbite-project/starbite, sbm_link.c, Galaxy S9.
 
 // kinds of requests
 pub const EXEC: u8 = 1;
@@ -25,12 +29,14 @@ pub const CALL_ANSWER: u16 = 0x0204;
 pub const CALL_STATUS: u16 = 0x0205;
 pub const CALL_LIST: u16 = 0x0206;
 pub const CALL_CONT_DTMF: u16 = 0x0208;
+pub const CALL_ECC_LIST: u16 = 0x0216;
 pub const SMS_SEND_MSG: u16 = 0x0401;
 pub const SMS_INCOMING_MSG: u16 = 0x0402;
 pub const SMS_DELIVER_REPORT: u16 = 0x0406;
 pub const SMS_DEVICE_READY: u16 = 0x0407;
 pub const SMS_SVC_CENTER_ADDR: u16 = 0x040a;
 pub const SEC_PIN_STATUS: u16 = 0x0501;
+pub const SEC_LOCK_INFORMATION: u16 = 0x0508;
 pub const SEC_SIM_ICCID: u16 = 0x050c;
 pub const DISP_RSSI_INFO: u16 = 0x0706;
 pub const NET_SERVING_NETWORK: u16 = 0x0803;
@@ -42,6 +48,7 @@ pub const SND_MIC_MUTE_CTRL: u16 = 0x0902;
 pub const SND_AUDIO_PATH_CTRL: u16 = 0x0903;
 pub const MISC_ME_IMSI: u16 = 0x0a02;
 pub const MISC_ME_SN: u16 = 0x0a03;
+pub const SS_MANAGE_CALL: u16 = 0x0c07;
 pub const SS_USSD: u16 = 0x0c08;
 pub const GPRS_DEFINE_PDP_CONTEXT: u16 = 0x0d01;
 pub const GPRS_PDP_CONTEXT: u16 = 0x0d04;

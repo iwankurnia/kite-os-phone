@@ -129,6 +129,8 @@ def screens():
             self.connect("draw", self.paint)
             self.connect("key-press-event", self.key)
             self.connect("scroll-event", self.scroll)
+            from kitemobile.widgets import _role
+            self.get_accessible().set_role(_role("SPIN_BUTTON"))    # the arrow keys change it
             self.said()
 
         def value(self):
@@ -193,7 +195,7 @@ def screens():
             context = self.get_style_context()
             ink = context.get_color(context.get_state())
             width, middle = self.get_allocated_width(), self.get_allocated_height() / 2
-            font = context.get_font(Gtk.StateFlags.NORMAL).copy()
+            font = context.get_font(context.get_state()).copy()
             for step in range(-2, 3):
                 index = int(round(self.at)) + step
                 away = index - self.at
@@ -711,7 +713,8 @@ def screens():
         def __init__(self, app):
             super().__init__(application=app, title="Clock")
             self.store = Store()
-            self.store.worker.run(lambda: cd.sync_units([dict(a) for a in self.store.data["alarms"]]), lambda r: None)
+            if cd.readable():                               # or the alarms systemd knows would go
+                self.store.worker.run(lambda: cd.sync_units([dict(a) for a in self.store.data["alarms"]]), lambda r: None)
             self.set_tabs([("alarm", "Alarms"), ("world", "World clock"), ("timer", "Timer"), ("stopwatch", "Stopwatch")],
                           {"alarm": lambda: AlarmsPage(self), "world": lambda: WorldPage(self), "timer": lambda: TimersPage(self),
                            "stopwatch": lambda: StopwatchPage(self)}, on_change=self.tab)

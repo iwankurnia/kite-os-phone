@@ -1,0 +1,18 @@
+# the third time the photo is seen (as a texture of the compositor)
+run = kite-preview
+setup = python3 /repo/tests/mobile/data/media.py folders photos
+settle = 2500
+variants = light
+step = tap Kite festival
+step = wait 1200
+step = key KEY_BACK
+step = wait 500
+step = tap Kite festival
+step = wait 1200
+step = turn
+step = turn
+step = key KEY_BACK
+step = wait 500
+step = tap Kite festival
+step = wait 1500
+group = media
