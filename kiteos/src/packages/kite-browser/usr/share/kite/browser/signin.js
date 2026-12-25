@@ -117,13 +117,15 @@
     if (field === found.name && !found.now.length && !found.fresh.length && alone(field, found)) return { for: "login", name: true, secret: false };
     return null;
   };
+  // Where a form sends what is in it: its own address, and that of each button with one of its own
+  const goals = (form) => form ? [actionOf.call(form), ...[...elementsOf.call(form)].filter((e) => attribute.call(e, "formaction")).map((e) => e.formAction)]
+    .slice(0, 10).map((url) => String(url).slice(0, 1000)) : [];
   const ask = (field) => {
     const what = wanted(field);
     if (!what) return gone();
     const mine = ++number;
     asked = { field, number: mine };
-    const form = field.form;
-    say("field", { number: mine, action: form ? String(actionOf.call(form)).slice(0, 2000) : "", ...what }).then((said) => {
+    say("field", { number: mine, action: goals(field.form), ...what }).then((said) => {
       if (asked && asked.number === mine) asked = null;
       const answer = typeof said === "string" ? JSON.parse(said) : null;
       if (answer && typeof answer === "object") fill(field, answer);

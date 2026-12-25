@@ -27,6 +27,11 @@ WHY = {vault.NONE: "This phone's keyring does not answer, and without it no pass
        vault.LOST: "The key of the saved passwords is not in this phone's keyring any more."}
 
 
+def clock():
+    """Seconds, those the phone has slept through too."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
 def shown_place(place):
     host, colon, port = place.partition(":") if not place.startswith("[") else (place, "", "")
     return address.shown_host(host) + colon + port
@@ -40,7 +45,7 @@ class Gate:
         self.app, self.until, self.asking = app, 0.0, False
 
     def granted(self):
-        return time.monotonic() < self.until
+        return clock() < self.until
 
     def end(self):
         self.until = 0.0
@@ -57,7 +62,7 @@ class Gate:
             self.asking = False
             self.app.pin_asked()
             if right:
-                self.until = time.monotonic() + GRANTED
+                self.until = clock() + GRANTED
                 done()
                 return
             if otherwise:
@@ -102,13 +107,13 @@ class Clip:
             self.holder.connect("selection-clear-event", lambda *_: self._over())
         if not Gtk.selection_owner_set(self.holder, Gdk.SELECTION_CLIPBOARD, Gtk.get_current_event_time()):
             return False
-        self.text, self.until = text, time.monotonic() + ON_CLIPBOARD
+        self.text, self.until = text, clock() + ON_CLIPBOARD
         self._stop()
         self.timer = GLib.timeout_add_seconds(ON_CLIPBOARD, self.clear)
         return True
 
     def _get(self, _widget, data, _info, _time):
-        if self.text is None or time.monotonic() > self.until:
+        if self.text is None or clock() > self.until:
             return
         if data.get_target().name() == self.MARK:
             data.set(data.get_target(), 8, b"secret")
@@ -188,8 +193,9 @@ class Keeper:
             page.leave()
         for tab in self.app.engine.tabs:
             tab.signin.grown_old()
-        if not any(b.offer is not None for b in self.app.browses()):
-            self.vault.forget()
+        for browse in self.app.browses():
+            browse.end_filling()
+        self.vault.forget()
 
     def kept(self, window, act, *words):
         """ACT(), and one of WORDS on what came of it. True when it worked."""

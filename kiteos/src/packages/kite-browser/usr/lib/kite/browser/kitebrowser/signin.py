@@ -101,13 +101,17 @@ class SignIn:
         another site, or False when it goes there without encryption. Scripts can still do as they like: this is for a
         form that somebody has put into another's page."""
         from .engine import site_of
-        parts = address.split(message.get("action")) if isinstance(message.get("action"), str) else None
-        if parts is None or parts.scheme not in ("http", "https") or not parts.hostname:
-            return None
-        if parts.scheme == "http":
-            return False
-        site = site_of(parts.hostname.lower())
-        return None if site == site_of(address.host_of(self.tab.there)) else site
+        goals, other = message.get("action"), None
+        for goal in goals[:10] if isinstance(goals, list) else []:
+            parts = address.split(goal) if isinstance(goal, str) else None
+            if parts is None or parts.scheme not in ("http", "https") or not parts.hostname:
+                continue                        # (javascript:, or nothing that leads anywhere)
+            if parts.scheme == "http":
+                return False
+            site = site_of(parts.hostname.lower())
+            if site != site_of(address.host_of(self.tab.there)):
+                other = site
+        return other
 
     # --- what it says -----------------------------------------------------------------------
     def heard(self, value, reply):

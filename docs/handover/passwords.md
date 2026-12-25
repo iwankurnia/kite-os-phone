@@ -14,3 +14,27 @@ What it is, the decision, whom it does not protect from and what it does not han
 | `engine.py` | `without_typed` (what a tab's history is written down without), `_content` and `family` (a window a page opened shares that page's content manager) |
 
 `usr/share/polkit-1/actions/org.kiteos.browser.policy` is the question for the PIN: the shell's own card, PAM, the waits after wrong ones.
+
+## Found on the way in what was there before
+| | What | Now |
+|---|---|---|
+| **high** | **Passwords on the storage in clear:** WebKit's record of a tab, written into `browser.db` for the next start, held each form that was sent (a sign-in's password with it) and each password that "show the password" had made readable | `engine.without_typed`; a restart also asks for such a page anew instead of sending the form a second time |
+| medium | "Show the password" also made it part of our own record of a tab's form text | `page.js` remembers which fields were ever one for a password |
+| medium | A sign-in form that sends its content in the address put the password into the history and the open tabs | kept without what follows the "?" |
+| medium | In a window a page had opened ("sign in with ...") a long press, the bars and "text not sent" did nothing, or counted for the page behind it: WebKit goes on with that page's content manager | `Tab.family` |
+| low | A load that another one had ended could stand there as "cannot be reached" | `_load_failed` |
+| medium, laptops | KiteOS's clipboard history kept what password managers copy: Debian's `wl-paste` never says "sensitive" | `kite-clipboard-hook` in our copy; `desktop-lessons/passwords.md` for kite-os |
+
+## My own audit, two rounds
+| | What | Now |
+|---|---|---|
+| high | A site whose field takes 14 signs stopped the browser for good (the strong password was drawn until it did not end in a hyphen, which at 14 it always did) | drawn otherwise; every length from 12 to 23 in the test |
+| medium | A page could tell that something is saved: with the row up, its own scrolling did not make the bar give way, and the page's height stayed | the row gives way too; compared in the test |
+| medium | A form that sends its content to another site (somebody can put one into a page that takes other people's HTML) was filled in with one tap like any other | the other site is named and a list opens first; refused without encryption; a button's own `formaction` counts too |
+| medium | A shown password could be seen in Task view for four seconds after one had left | hidden the moment another window is in front |
+| medium | The right file was called lost when just the key's name in the newer one was damaged | the older one's name is tried |
+| low | The clipboard's 45 seconds and the PIN's two minutes stood still while the phone slept | the clock that goes on |
+| low | An open question ("Save?") kept all passwords in memory after leaving; a sign-in that led nowhere kept its password until the next | forgotten |
+| low | "Never here" beside "Update" | gone |
+
+Several of my first tests were good for the wrong reason (a sheet that was still open kept the next ones from filling in anything): each "nothing happens" now has a neighbour where the same gesture does something.

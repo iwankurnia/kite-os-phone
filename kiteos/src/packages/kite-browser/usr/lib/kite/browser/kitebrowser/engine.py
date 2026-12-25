@@ -470,6 +470,8 @@ class Tab:
         if self.view is None:
             self._make()
             self._fill()
+        elif len(self.family) > 1:              # (the window it opened may have set the rules for another site)
+            self._apply_filters(self.url)
         return self.view
 
     @property

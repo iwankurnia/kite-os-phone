@@ -220,8 +220,10 @@ The PIN in Settings is a door in the program, not a lock on the file: it stops a
 - **Only in the page itself or a frame of the same site** with nobody else's frame in between.
 - **Only into fields that can be seen:** size, transparency (all parents together), clipping, position, something over them. **Only after a tap** on our button, half a second at least after it appeared. Never by itself.
 - **The site comes from WebKit**, from the address that was loaded and its certificate. What the page's side says is checked against that, and what does not agree gets nothing.
-- **A page learns nothing before the tap.** The row has exactly the address bar's height and the card takes no focus: tested by letting a page write down all it notices, with and without a saved password, and comparing. A
-  web app has no bar, so there the row comes for every sign-in field, saved or not.
+- **Not into a form that sends it without encryption.** One that sends it to another site (somebody has put it into this one's page, or the site uses another for signing in) says so and fills in nothing with one tap.
+- **A page learns nothing before the tap.** The row has exactly the address bar's height, gives way when the bar would, and the card takes no focus: tested by letting a page write down all it notices, scrolling
+  by itself, with and without a saved password, and comparing. A web app has no bar, so there the row comes for every sign-in field, saved or not.
+- **A page that has taken over its process** can say that it has a frame of another host of its own site, and be offered what is saved for that one: the row names the host, and it takes a tap. No other site's.
 - **What talks to the page** (`signin.js`) lives in the browser's own script world, in each frame; the page cannot see or call it. The answer goes to the very frame that asked. Only events a person caused count.
 - **After the tap** the page has the password, and so has every script the site lets into its page, as with every password manager.
 
@@ -236,6 +238,7 @@ what was on the screen, a password as well if the page was showing it.
 - The browser's own box for names and passwords (HTTP sign-in), http sites and devices of the house.
 - Fields in closed shadow trees, drawn on a canvas, or split into one box for each sign; three or more things asked at once (a bank's branch, account and PIN: the name nearest to the password is taken).
 - A name that is asked for in the page and the password in a frame of another site.
+- Pages that write themselves anew when they have loaded (`document.open`), an old habit: our part of the page is gone with it.
 - Whether it worked is a guess: no field for a password on the next page, no error from the server; or the field gone from a page that stays, within 20 s. A site that answers a wrong password with a page without a form is
   believed. A site slower than that is not asked about: "Add a password" in Settings.
 - A site's own rules for a new password (`passwordrules`, `pattern`) are not read; only the length is. Where fewer than twelve signs fit none is offered.
@@ -297,3 +300,4 @@ The fourth, independent round is in `handover/audit-browser.md`.
 | 2, by the track | does it hold in daily use? | WebKit kept up to 30 left processes; tabs were not paused at all in the finished program; a tab could be stopped with its neighbour while on screen; 2 MB of pictures written after every page; an answer to a certificate warning could count for another site; an update of the engine under a running browser; a full disk; hiding rules (above) |
 | 3, by its second keeper, who had not written it | what can a hostile page reach; what do private tabs leave behind? | hosts opened without encryption stood in a rules file on the disk, private ones too, for good; WebKit wrote every file's whole address onto it, from private tabs too; a wrong certificate could be passed where the site forbids it; a frame that wants its stored data asked under the page's name; answers counted for every port; a web app that had led elsewhere hid its address after scrolling; private notifications; the icons' database kept the history that was deleted; a sheet's switch could count for the page that had taken the place of the one it named; "Leave this page?" could be used to hold somebody; WebKit lets pages write GStreamer's list of plug-ins, which other apps load from: a way out of the sandbox for a page that has taken over its process. No other way found from a page to the browser, its files or another site's process |
 | 4, independent, two rounds | security, privacy, use, speed | `handover/audit-browser.md` |
+| 5, of the saved passwords, two rounds by their writer | what can a hostile page, form or program get or find out? | `handover/passwords.md`. Not yet looked at by somebody else |

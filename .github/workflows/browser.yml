@@ -18,9 +18,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Scripts and plain tests
         run: |
-          shellcheck kiteos/src/scripts/build-browser.sh kiteos/src/scripts/fetch-browser-lists.sh tests/browser/screens.sh tests/browser/all.sh
+          shellcheck kiteos/src/scripts/build-browser.sh kiteos/src/scripts/fetch-browser-lists.sh tests/browser/screens.sh tests/browser/all.sh tests/browser/pin_test.sh tests/browser/saved.sh
           python3 tests/browser/test_address.py
-          for f in page reader links; do node --check kiteos/src/packages/kite-browser/usr/share/kite/browser/$f.js; done
+          for f in page signin reader links; do node --check kiteos/src/packages/kite-browser/usr/share/kite/browser/$f.js; done
       - name: Machine
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
@@ -41,6 +41,12 @@ jobs:
           sudo chown -R "$USER" kiteos/src/browser
       - name: Engine
         run: KITE_BROWSER_SOFTWARE=1 timeout 1700 bash run python3 tests/browser/engine_test.py /out
+      - name: Saved passwords
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p out/passwords && chmod 777 out/passwords
+          bash run bash tests/browser/all.sh /out/passwords passwords
+          bash run bash tests/browser/all.sh /out/passwords pin
       - name: Pictures of every screen
         if: ${{ !cancelled() }}
         run: |

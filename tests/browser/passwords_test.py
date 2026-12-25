@@ -485,6 +485,10 @@ def inside():
                 fill()
             got = values()
             check("the name alone where nobody can see the password's field (%s)" % name, row and got == ["anna", ""], row, got)
+        go(B + "/sent-button")
+        at("user")
+        until(lambda: browse.filling is not None, 4)
+        check("a button that sends it to another site is seen, too", browse.filling is not None and "This form goes to evil.test" in words(browse.filling), words())
         go(B + "/sent-away")
         at("user")
         until(lambda: browse.filling is not None, 4)
@@ -704,7 +708,7 @@ def inside():
         watch.kill()
         kept = [open(os.path.join(items, n), encoding="utf-8").read() for n in os.listdir(items)] if os.path.isdir(items) else []
         check("KiteOS's clipboard history leaves it out", "ordinary words" in kept and RIGHT not in kept, kept)
-        keep.clip.until = time.monotonic() - 1
+        keep.clip.until = keeper.clock() - 1
         check("after its time nothing comes, even when the timer had no chance", RIGHT not in paste(), "")
         keep.clip.clear()
         spend(0.3)
