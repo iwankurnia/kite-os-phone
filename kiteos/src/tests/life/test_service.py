@@ -279,7 +279,7 @@ class Service(unittest.TestCase):
     def test_a_page_that_loads_for_ever(self):
         """In the dark it is paused after two hours; a file on its way is not."""
         self.show("one", "two")
-        two, now = self.app("two"), [1000.0]
+        two, now = self.app("two"), [self.life.clock()]
         self.life.clock = lambda: now[0]
         self.life.ask_streams = lambda answer: answer([])
         self.life.pause = lambda app: paused.append(app.name)
