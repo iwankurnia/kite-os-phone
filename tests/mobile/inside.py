@@ -337,7 +337,11 @@ class Session:
 
     def app(self, command, env=None):
         """Start COMMAND (a Python program is given the probe) -> App."""
-        return App(self, command, {k: v.replace("$HOME", self.home) for k, v in (env or {}).items()})
+        ready = self.log_text().count("demo: ready")
+        app = App(self, command, {k: v.replace("$HOME", self.home) for k, v in (env or {}).items()})
+        if "shell/demo.py" in command:          # its parts come one after the other: a settle time is a guess
+            self.wait(lambda: self.log_text().count("demo: ready") > ready or app.child.poll() is not None, 40, "the shell did not come up")
+        return app
 
     def close(self):
         self.ipc.close()
@@ -427,7 +431,8 @@ class App:
         views = [v for v in self.session.call("window-rules/list-views") if v.get("pid") == tree["pid"] and v.get("mapped")]
         for window in tree["windows"]:
             for view in views:
-                if view["title"] == window["title"] and view["geometry"]["width"] == window["width"]:
+                # a surface of the shell has its name as its app-id
+                if window["title"] in (view["title"], view.get("app-id")) and view["geometry"]["width"] == window["width"]:
                     window["at"] = [view["geometry"]["x"], view["geometry"]["y"]]
         return tree
 
