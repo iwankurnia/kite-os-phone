@@ -1,4 +1,5 @@
 """Numbers, words, vCards and the two files: no bus, no clock of its own."""
+import json
 import os
 import sqlite3
 import time
@@ -41,6 +42,8 @@ def test_shown():
 
 
 def test_dialable():
+    for text in ("021 555 0100 ext 12", "0215550100,12", "021 555 0100 x12", "0215550100;12", "(021) 555 0100 Ext. 12"):
+        assert numbers.dialable(text) == "0215550100", text         # not the number with 12 behind it
     assert numbers.dialable("0812 0000-4417") == "081200004417"
     assert numbers.dialable("Rina") == "" == numbers.dialable("") == numbers.dialable("+") == numbers.dialable("1" * 41)
     assert numbers.is_code("*123#") and numbers.is_code("*#06#") and not numbers.is_code("*21") and not numbers.is_code("#")
@@ -81,6 +84,26 @@ def test_links():
     assert texts.host("https://bank.example@evil.example/login") == "evil.example"
 
 
+@pytest.mark.parametrize("address, place", [
+    ("http://evil.example\\@bank.example/x", "evil.example"), ("https://evil.example#@bank.example", "evil.example"),
+    ("http://evil.example?@bank.example", "evil.example"), ("http:///evil.example/a", "evil.example"), ("https://%65vil.example/", "evil.example"),
+    ("https://b\u0430nk.example/", "xn--bnk-6cd.example"), ("https://bank.example:8443/x", "bank.example:8443"),
+    ("https://evil.example\u3002bank.example.evil", "evil.example.bank.example.evil")])
+def test_the_place_a_browser_would_go_to(address, place):
+    assert texts.host(address) == place
+
+
+def test_links_end_where_nothing_can_be_seen():
+    found = [a for _s, _e, a in texts.links("http://bank.example/\u202egnp.exe and kite.co.id\u200b.evil.com, http://\u202ex")]
+    assert found == ["http://bank.example/", "http://kite.co.id", "http://evil.com"]
+
+
+def test_a_message_without_words():
+    assert texts.readable("Hi", b"x") == ("Hi", False)
+    assert "MMS" in texts.readable("", b"\x01\x06\x22application/vnd.wap.mms-message\0")[0]
+    assert texts.readable("", b"\x05\x01")[1] and texts.readable("  ")[1]
+
+
 # ----------------------------------------------------------------- vCards --
 OLD_PHONE = """BEGIN:VCARD\r
 VERSION:2.1\r
@@ -108,6 +131,21 @@ def test_vcard_there_and_back():
     two, = vcard.read(text)
     for name in ("uid", "name", "phones", "emails", "org", "note", "birthday", "groups", "favourite", "photo", "extra"):
         assert getattr(two, name) == getattr(one, name), name
+
+
+def test_vcard_that_means_harm():
+    # a line of its own through a line break of the old kind, odd character sets, a photo in 200,000 lines
+    for coding in ("idna", "undefined", "unicode_escape", "utf-8"):
+        one, = vcard.read("BEGIN:VCARD\nVERSION:2.1\nFN;CHARSET=%s;ENCODING=QUOTED-PRINTABLE:Ayu=0DEND:VCARD=0DTEL:1500\nEND:VCARD" % coding)
+        again, = vcard.read(vcard.write(one))
+        assert again.name == one.name and again.phones == []
+    began = time.monotonic()
+    one, = vcard.read("BEGIN:VCARD\r\nFN:Big\r\nPHOTO;ENCODING=b:/9j/\r\n" + (" " + "A" * 74 + "\r\n") * 200000 + "END:VCARD")
+    assert len(one.photo) > 10_000_000 and time.monotonic() - began < 10
+    one, = vcard.read("BEGIN:VCARD\nFN:Many\n" + "X-A:b\n" * 5000 + "END:VCARD")
+    assert len(one.extra) == vcard.LINES
+    huge = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + (30000).to_bytes(4, "big") * 2 + b"\x08\x02\0\0\0"
+    assert contacts.small_photo(huge) == b""
 
 
 def test_vcard_rubbish():
@@ -190,6 +228,28 @@ def test_a_text_is_kept_once(book):
     assert book.seen_before("081200004417", "Hi", 5, "1.9") is None     # the same words sent again are a new text
     assert book.thread("0812 0000 4417") == thread
     assert oct(os.stat(book.file).st_mode & 0o777) == "0o600"
+
+
+def test_names_of_texts_that_come_again(book):
+    """The bus gives out its names anew after a restart of the phone."""
+    row, _t, _n = book.add_in("+6281200004417", "Hi", 5, "abc:1.2|/SMS/1")
+    other, _t, new = book.add_in("BANK", "Something else", 9, "abc:1.2|/SMS/1")
+    assert new and other != row and book.text(row)["text"] == "Hi"
+    book.add_in("081200000001", "Early", 7, "abc:1.25|/SMS/1")
+    assert book.seen_before("081200000001", "Early", 7, "abc:1.2") is not None      # 1.25 is no part of 1.2
+    line, _t, _n = book.add_in("081200000002", "A part is missing", 11, "abc:1.2|/SMS/7", "part")
+    assert book.part_of("081200000002", 11, "abc:1.9") == line and book.part_of("081200000002", 12, "abc:1.9") is None
+    assert book.part_of("081200000002", 11, "abc:1.2") is None
+
+
+def test_damage_while_it_is_open(book):
+    book.add_in("081200000001", "Before", 5)
+    assert not book.damaged()
+    other = store.Store(book.file)
+    assert not other.replaced()
+    book.db.execute("DROP TABLE calls")
+    assert book.damaged() and book.broken and not book.temporary and book.threads() == []
+    assert other.replaced() and not book.replaced()
 
 
 def test_part_then_whole(book):
@@ -322,6 +382,46 @@ def test_a_call_the_disk_has_no_room_for(book, monkeypatch):
     book.db = real
     assert book.save_calls()
     assert [(r["number"], r["result"]) for r in book.calls()] == [("081200000002", "missed"), ("081200000001", "answered")]
+
+
+# ------------------------------------------------------------------ sound --
+def test_a_call_and_an_alarm_share_the_loudspeaker(tmp_path, monkeypatch):
+    """The end of one must not take the sound from the other."""
+    import subprocess
+    from kitecalls import sound
+    said = tmp_path / "said"
+    pactl = tmp_path / "pactl"
+    pactl.write_text("""#!/bin/sh
+echo "$*" >> %s
+case "$*" in
+    get-default-sink) echo bluez_output.1 ;;
+    *"list sinks"*) echo '[{"name":"bluez_output.1","mute":false,"volume":{"l":{"value_percent":"35%%"}},"ports":[]},
+      {"name":"own","mute":true,"volume":{"l":{"value_percent":"5%%"}},"active_port":"[Out] Headphones",
+       "ports":[{"name":"[Out] Speaker"},{"name":"[Out] Headphones"}]}]' ;;
+esac
+""" % said)
+    pactl.chmod(0o755)
+    monkeypatch.setattr(sound, "PACTL", str(pactl))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    mine = sound.Loud(None)
+    assert mine._hold(60) == "own"                      # sound goes to a headset: it rings on the phone as well
+    lines = said.read_text().splitlines()
+    assert "set-sink-port own [Out] Speaker" in lines and "set-sink-volume own 60%" in lines and "set-sink-mute own 0" in lines
+    other = subprocess.Popen(["sleep", "60"])
+    try:
+        kept = json.loads(open(mine.file).read())
+        kept["who"][str(other.pid)] = 80                    # an alarm, in a program of its own
+        open(mine.file, "w").write(json.dumps(kept))
+        said.write_text("")
+        mine.restore()
+        assert "set-sink-volume own 80%" in said.read_text() and "set-sink-mute own 1" not in said.read_text()
+    finally:
+        other.kill()
+        other.wait()
+    mine.restore()                                      # it died without a word
+    lines = said.read_text().splitlines()
+    assert {"set-sink-volume own 5%", "set-sink-mute own 1", "set-sink-port own [Out] Headphones", "set-sink-volume bluez_output.1 35%"} <= set(lines)
+    assert not os.path.exists(mine.file)
 
 
 # -------------------------------------------------- among the other windows --

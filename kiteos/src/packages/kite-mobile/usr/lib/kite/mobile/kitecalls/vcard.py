@@ -11,6 +11,10 @@ KINDS = {"cell": "Mobile", "mobile": "Mobile", "home": "Home", "work": "Work", "
          "other": "Other"}
 LABELS = ("Mobile", "Home", "Work", "Main", "Other")
 LIMIT = 32 * 1024 * 1024
+LINES = 200                                     # of one card that are kept without being understood
+_CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f]")
+_CHARSETS = {"utf-8", "utf8", "us-ascii", "ascii", "utf-16", "utf-16le", "utf-16be", "shift_jis", "euc-jp", "euc-kr", "gb2312", "gbk",
+             "gb18030", "big5", "koi8-r", "tis-620"}
 
 
 class Person:
@@ -37,15 +41,18 @@ class Person:
 
 
 def _unfold(text):
-    out = []
+    """Whole lines. The pieces of one are joined once: a photo has thousands of them."""
+    pieces = []
     for line in re.split(r"\r\n|\n|\r", text):
-        if line[:1] in (" ", "\t") and out:
-            out[-1] += line[1:]
-        elif out and out[-1].endswith("=") and re.search(r"QUOTED-PRINTABLE", out[-1].split(":", 1)[0], re.I):
-            out[-1] = out[-1][:-1] + line               # 2.1's soft line break
+        last = pieces[-1] if pieces else None
+        if line[:1] in (" ", "\t") and last:
+            last.append(line[1:])
+        elif last and last[-1].endswith("=") and re.search(r"QUOTED-PRINTABLE", last[0].split(":", 1)[0], re.I):
+            last[-1] = last[-1][:-1]                    # 2.1's soft line break
+            last.append(line)
         else:
-            out.append(line)
-    return out
+            pieces.append([line])
+    return ["".join(p) for p in pieces]
 
 
 def _split(text, by):
@@ -71,6 +78,7 @@ def _plain(text):
 
 
 def _escape(text):
+    text = _CONTROL.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))         # or it would be a line of its own
     return text.replace("\\", "\\\\").replace("\n", "\\n").replace(",", "\\,").replace(";", "\\;")
 
 
@@ -97,10 +105,11 @@ def _line(line):
     if "quoted-printable" in params.get("ENCODING", ()):
         raw = quopri.decodestring(value.encode("latin-1", "replace"))
         try:
-            value = raw.decode(params.get("CHARSET", ["utf-8"])[0])
-        except (LookupError, UnicodeDecodeError):
+            coding = params.get("CHARSET", ["utf-8"])[0]
+            value = raw.decode(coding if coding in _CHARSETS or re.fullmatch(r"(iso-8859|windows|cp)-?\d{1,4}", coding) else "utf-8")
+        except (LookupError, ValueError):
             value = raw.decode("utf-8", "replace")
-        value = value.replace("\r\n", "\n").replace("\n", "\\n")
+        value = _CONTROL.sub("", value.replace("\r\n", "\n").replace("\r", "\n")).replace("\n", "\\n")
     return name, params, value
 
 
@@ -182,7 +191,7 @@ def read(text):
             person.uid = _plain(value)
         elif name == "PHOTO":
             person.photo = person.photo or _photo(params, value)
-        elif name not in ("VERSION", "PRODID", "REV"):
+        elif name not in ("VERSION", "PRODID", "REV", "BEGIN", "END") and len(person.extra) < LINES:
             person.extra.append(line)
     return people
 

@@ -1,2 +1,3 @@
 run = kite-calls
 setup = python3 /repo/kiteos/src/tests/calls/scene.py
+variants = light dark text160 end

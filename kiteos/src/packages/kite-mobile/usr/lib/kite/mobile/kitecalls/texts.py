@@ -1,6 +1,8 @@
 """What is in a text: how many parts it takes to send, a code to copy, links, and
 whether the sender is somebody one knows."""
 import re
+import unicodedata
+import urllib.parse
 
 _GSM = ("@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?"
         "¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà")
@@ -53,20 +55,46 @@ def code(text):
     return min(found)[2] if found else None
 
 
+def readable(text, data=b""):
+    """(the words to show, is it better left quiet?). What comes without words is a message
+    for a program: MMS and WAP announce themselves so, and some are sent to find out
+    whether a phone is on. Nothing in it is opened."""
+    if (text or "").strip():
+        return text, False
+    if b"application/vnd.wap.mms" in data:
+        return "A picture message (MMS) waits at the operator. KiteOS cannot fetch it: ask for it in another way.", False
+    if data:
+        return "A message for a program, without words. KiteOS did not open it.", True
+    return "An empty message.", True
+
+
 def links(text):
     """[(start, end, address)] of the addresses in TEXT."""
     out = []
     for m in _LINK.finditer(text or ""):
         if m.start() and text[m.start() - 1] == "@":
             continue
-        word = m.group(1).rstrip(_LEAVE)
+        # what cannot be seen, or turns the direction of the words, does not belong to an address
+        word = re.split(r"[^\S ]|[\u0000-\u0020\u007f-\u00a0]", "".join(
+            " " if unicodedata.category(c) in ("Cf", "Cc", "Co", "Cn", "Zs") else c for c in m.group(1)), maxsplit=1)[0].rstrip(_LEAVE)
+        if not host(word):
+            continue
         out.append((m.start(1), m.start(1) + len(word), word if "://" in word else "http://" + word))
     return out
 
 
 def host(address):
-    """The part of an address that says whose it is."""
-    return re.sub(r"^[a-z]+://", "", address, flags=re.I).split("/")[0].split("?")[0].split("@")[-1].lower()
+    """The part of an address that says whose it is, as a browser reads it: "\\" is a "/" to
+    it, "#" and "?" end the name, what stands before an "@" is nobody's name. Letters
+    of other scripts that look like ours show as what they are ("xn--...")."""
+    rest = re.sub(r"^[a-z][a-z0-9+.-]*:", "", address.strip(), flags=re.I).replace("\\", "/").lstrip("/")
+    place = urllib.parse.unquote(re.split(r"[/?#]", rest, maxsplit=1)[0]).rsplit("@", 1)[-1]
+    place = re.split(r"[/?#\\]", place, maxsplit=1)[0]
+    name, colon, port = place.partition(":")
+    name = unicodedata.normalize("NFKC", name).lower()
+    if not name.isascii():
+        name = ".".join(part if part.isascii() else "xn--" + part.encode("punycode").decode("ascii") for part in re.split("[.\u3002]", name))
+    return name + colon + port
 
 
 def one_line(text, limit=120):

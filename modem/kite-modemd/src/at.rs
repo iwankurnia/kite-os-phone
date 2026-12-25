@@ -8,7 +8,7 @@
 //! formats were checked against ModemManager 1.24.0.
 
 use crate::ipc::*;
-use crate::modem::{act_3gpp, registered, Data, Modem, Out, Timer, Why};
+use crate::modem::{act_3gpp, registered, Data, Manage, Modem, Out, Timer, Why};
 use crate::sms::CAPACITY;
 use crate::text::*;
 use crate::{debug, info};
@@ -282,6 +282,12 @@ impl Modem {
                 Err(e) => Reply::Err(e),
             },
             ("+CPIN", r) if r.starts_with('=') => self.cpin(&args),
+            // PIN, PUK, PIN2, PUK2. 0 stands for what is not known: the PUK's while the PIN
+            // is wanted, and the other two
+            ("*EPIN", "?") => match self.tries {
+                (None, None) => Reply::Err(NOT_SUPPORTED),
+                (pin, puk) => self.say(format!("*EPIN: {},{},0,0", pin.unwrap_or(0), puk.unwrap_or(0))),
+            },
             ("+CIMI", "") => match self.imsi.len() {
                 6.. => self.say(self.imsi.clone()),
                 _ => Reply::Err(14),
@@ -404,20 +410,30 @@ impl Modem {
 
             // ---- calls
             ("+CLCC", "") => {
-                let list: Vec<String> = self
+                let mut list: Vec<String> = self
                     .calls
                     .iter()
+                    .filter(|(_, c)| c.leaving.is_none())
                     .map(|(n, c)| {
                         let kind = if c.number.starts_with('+') { 145 } else { 129 };
                         let dir = u8::from(c.incoming);
                         format!("+CLCC: {n},{dir},{},0,0,\"{}\",{kind}", c.stat, c.number)
                     })
                     .collect();
+                if let Some(n) = self.dialled_index() {
+                    // or ModemManager takes the call it has started for ended
+                    let kind = if self.dialled.starts_with('+') { 145 } else { 129 };
+                    list.push(format!("+CLCC: {n},0,2,0,0,\"{}\",{kind}", self.dialled));
+                }
                 self.at.lines.extend(list);
                 Reply::Ok
             }
             ("+CLCC", "=?") => Reply::Ok,
             ("+CHUP", "") => self.hang_up(),
+            ("+CHLD", "=?") => self.say("+CHLD: (0,1,1x,2)".into()),
+            ("+CHLD", _) => self.chld(arg(0)),
+            // whether the network offers call waiting is not asked, nor changed
+            ("+CCWA", _) if args.len() > 1 => Reply::Err(NOT_SUPPORTED),
             ("+VTS", _) => {
                 let on_air = self.calls.values().any(|c| c.stat == 0);
                 match arg(0).as_bytes() {
@@ -510,11 +526,18 @@ impl Modem {
                 if !ok || n == "+" {
                     return Reply::Err(NOT_ALLOWED);
                 }
-                self.dial(&n);
+                if !self.dialled.is_empty() || self.has_call(2) || self.has_call(3) || (self.has_call(0) && self.has_call(1)) {
+                    return Reply::Err(NOT_ALLOWED);
+                }
+                if self.has_call(0) {
+                    self.hold_to_dial(n);
+                } else {
+                    self.dial(&n);
+                }
                 Reply::Wait(Busy::Dial, 20_000)
             }
             'A' => {
-                if !self.calls.values().any(|c| c.stat == 4) {
+                if !self.has_call(4) {
                     return Reply::Err(NOT_ALLOWED);
                 }
                 self.send(CALL_ANSWER, EXEC, &[], Why::CallAction);
@@ -531,6 +554,7 @@ impl Modem {
             "0" | "4" => false,
             _ => return Reply::Err(NOT_SUPPORTED),
         };
+        self.radio_wanted();
         if on == self.radio_on {
             return Reply::Ok;
         }
@@ -558,29 +582,75 @@ impl Modem {
         }
     }
 
-    /// Only a PIN, and only when one is wanted: each wrong one counts, and what
-    /// the modem does with a PUK has not been seen.
+    /// Only what is wanted, and never twice: each wrong one counts, and after ten
+    /// wrong PUKs the card is of no use to anybody.
     fn cpin(&mut self, args: &[String]) -> Reply {
-        let pin = match args {
-            [p] => self.decode_at(p).unwrap_or_default(),
+        let codes: Vec<String> = args.iter().map(|a| self.decode_at(a).unwrap_or_default()).collect();
+        let good = |c: &String, least: usize| (least..=8).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_digit());
+        // {type, lengths, two fields}: struct ipc_sec_pin_status_request_data. The new PIN
+        // comes first, the PUK second: Replicant's samsung-ril (sim.c), oFono's
+        // samsungipcmodem (sim.c) and the first samsung-ril (sec.c) agree on that.
+        let (first, second) = match (&codes[..], self.sim()) {
+            ([pin], Ok("SIM PIN")) if good(pin, 4) => (pin.as_str(), ""),
+            ([puk, pin], Ok("SIM PUK")) if good(puk, 8) && good(pin, 4) => (pin.as_str(), puk.as_str()),
+            ([_] | [_, _], _) => return Reply::Err(NOT_ALLOWED),
             _ => return Reply::Err(NOT_SUPPORTED),
         };
-        if self.sim() != Ok("SIM PIN") || !(4..=8).contains(&pin.len()) || !pin.bytes().all(|b| b.is_ascii_digit()) {
-            return Reply::Err(NOT_ALLOWED);
-        }
-        // struct ipc_sec_pin_status_request_data
-        let mut m = vec![3, pin.len() as u8, 0];
-        m.extend_from_slice(pin.as_bytes());
+        let mut m = vec![3, first.len() as u8, second.len() as u8];
+        m.extend_from_slice(first.as_bytes());
+        m.resize(3 + 8, 0);
+        m.extend_from_slice(second.as_bytes());
         m.resize(3 + 16, 0);
         self.send(SEC_PIN_STATUS, SET, &m, Why::Pin);
         Reply::Wait(Busy::Pin, 10_000)
     }
 
-    fn hang_up(&mut self) -> Reply {
-        if self.calls.is_empty() {
-            return Reply::Ok;
+    /// A code was wrong; what is known of the tries is new.
+    pub(crate) fn at_pin_refused(&mut self) {
+        if std::mem::take(&mut self.pin_refused) {
+            self.unblock(Busy::Pin, Reply::Err(16));
         }
-        self.send(CALL_RELEASE, EXEC, &[], Why::CallAction);
+    }
+
+    fn hang_up(&mut self) -> Reply {
+        // ModemManager falls back to this when AT+CHLD=1x failed; it would hit the other call
+        if self.live() > 1 && self.now < self.keep_until {
+            return Reply::Err(NOT_ALLOWED);
+        }
+        match self.call_to_end() {
+            Some(n) => {
+                self.end_call(n);
+                Reply::Wait(Busy::CallAction, 10_000)
+            }
+            None => {
+                self.drop_dialled();
+                Reply::Ok
+            }
+        }
+    }
+
+    /// 3GPP TS 27.007, 7.13: several calls. Conferences (3) and handing over (4) are
+    /// not offered.
+    fn chld(&mut self, what: &str) -> Reply {
+        let other = self.has_call(1) || self.has_call(5);
+        match what {
+            "0" if other => self.manage(Manage::Refuse, false),
+            "1" if other => self.manage(Manage::EndAndTake, false),
+            "2" if other || self.has_call(0) => self.manage(Manage::Hold, false),
+            "0" | "1" | "2" => return Reply::Err(NOT_ALLOWED),
+            _ => match what.strip_prefix('1').and_then(|n| n.parse().ok()) {
+                // over already: an error would have ModemManager end another one instead
+                Some(n) => {
+                    if !self.end_call(n) {
+                        if self.dialled_index() == Some(n) {
+                            self.drop_dialled();
+                        }
+                        return Reply::Ok;
+                    }
+                }
+                None => return Reply::Err(NOT_SUPPORTED),
+            },
+        }
         Reply::Wait(Busy::CallAction, 10_000)
     }
 
@@ -696,6 +766,12 @@ impl Modem {
             let kind = if number.starts_with('+') { 145 } else { 129 };
             self.urc(&format!("+CLIP: \"{number}\",{kind}"));
         }
+    }
+
+    /// Somebody calls while another call goes on.
+    pub(crate) fn at_waiting(&mut self, number: &str) {
+        let kind = if number.starts_with('+') { 145 } else { 129 };
+        self.urc(&format!("+CCWA: \"{number}\",{kind},1"));
     }
 
     pub(crate) fn at_call_over(&mut self, was_busy: bool) {

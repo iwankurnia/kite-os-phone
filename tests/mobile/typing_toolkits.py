@@ -203,8 +203,9 @@ def kit(out):
         check("kit: a telephone number gets the dial", "+62" in words, words)
         phone.picture("phone")
         session.back()
-        check("kit: Back closes only the keyboard", phone.up(False) and "Fields" in [
-            w.get("text") for w in app.tree()["windows"][0]["widgets"]])
+        down = phone.up(False)
+        words = [w.get("text") for w in app.tree()["windows"][0]["widgets"] if w.get("text")]
+        check("kit: Back closes only the keyboard", down and "Fields" in words, (down, session.keyboard_top(), words))
         app.end()
         app = session.app("kite-mobile-gallery ask")
         app.quiet(500)

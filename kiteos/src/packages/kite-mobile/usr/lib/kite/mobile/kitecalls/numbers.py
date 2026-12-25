@@ -55,6 +55,8 @@ _CODES = sorted({c[0] for c in COUNTRIES.values()}, key=len, reverse=True)
 SHORT = 6                       # digits; a number this short is a service, not somebody's
 TAIL = 8                        # as many last digits decide when one of two numbers does not say its country
 _DIAL = re.compile(r"[+]?[0-9*#]+")
+# What comes after the number itself: an extension, or keys to press once somebody answers
+_AFTER = re.compile(r"(?<=\d)[\s)]*(?:[,;]|(?:ext(?:ension|n)?|x|int|w|p)\b\.?|x(?=\s*\d))", re.I)
 
 
 def region_of(operator):
@@ -65,9 +67,10 @@ def region_of(operator):
 
 def clean(text):
     """What a person typed or pasted, as the digits to dial: other scripts'
-    digits become ours, letters and marks go. A "+" only counts in front."""
+    digits become ours, letters and marks go. A "+" only counts in front, and an
+    extension ("ext. 12", ",12") is no part of the number."""
     out = []
-    for c in unicodedata.normalize("NFKC", str(text or "")):
+    for c in _AFTER.split(unicodedata.normalize("NFKC", str(text or "")), maxsplit=1)[0]:
         if c in "*#":
             out.append(c)
         elif c == "+" and not out:
