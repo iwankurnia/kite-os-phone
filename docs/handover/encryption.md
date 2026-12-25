@@ -22,7 +22,7 @@ Design, decision and what it is worth: [../ENCRYPTION.md](../ENCRYPTION.md). `wi
 | screens `set-encryption-*`, `shell-setup-recovery`, `shell-login-forgot`, `shell-login-recover` | `tools/local screens OUT encryption recover` |
 
 ## Audit of my own work (as somebody new, 25 December 2026)
-Found by running it and by reading it again, all mended:
+Found by running it and by reading it again, all mended; the independent one below found more:
 
 | | Fault | What it did |
 |---|---|---|
@@ -37,7 +37,17 @@ Found by running it and by reading it again, all mended:
 | Medium | A full phone could not keep a new PIN after a forgotten one | 64 kB are kept free for it |
 | Low | "Damaged" was said when only the second copy could not be mended; questions to the socket held up the sign-in's drawing; large words pushed keys off the screen | |
 
-**Wanted: an audit by somebody else** (rule in `AUDITS.md`), above all `ops.c`, `keyfile.c`, `pam_kite_crypt.c`.
+## Audit by somebody else (the same day, by reading; everything mended in the commit "the ten findings of an independent audit")
+| | Fault | What it did |
+|---|---|---|
+| High | Wrong PINs were counted by whoever asked. `passwd` did not, polkit's helper into a file of the owner's | a program of the owner's guesses a six-digit PIN in a night, and has root and the recovery key. Now `kite-crypt` counts itself (`tries.c`) |
+| High | A failed sync after the exchange of the homes was taken for "nothing happened" | both homes and the key deleted |
+| Medium | A PIN that could not be checked counted as a wrong one; eight silent connections kept the lock screen out | |
+| Medium | Key files were looked for by the account's name and number | a renamed account: "damaged" |
+| Medium | The first start promised more than six digits hold | it says so now |
+| Low | A hash left in `/etc/shadow-` after a failed first try; key files not overwritten when an account goes; a new key file taken for not written when only its sync failed; an alarm switched on again by an older copy | |
+
+Not looked at by them: that the system's journal holds no numbers or texts. A second round by somebody else, over these changes, is still due (`AUDITS.md`).
 
 ## Not proven
 - **The phone itself:** how long the PIN takes (made for 1.5 s; `journalctl -t kite-crypt` says it at each first sign-in), speed and battery with an encrypted home, whether memory survives a forced restart.
