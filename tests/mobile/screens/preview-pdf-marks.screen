@@ -1,0 +1,8 @@
+run = kite-preview "$HOME/Documents/Kite making.pdf"
+setup = python3 /repo/tests/mobile/data/media.py folders photos document broken
+settle = 1000
+variants = light dark
+step = tap More
+step = tap Mark words
+step = wait 400
+group = media

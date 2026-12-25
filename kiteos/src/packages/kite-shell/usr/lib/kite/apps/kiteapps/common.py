@@ -20,6 +20,29 @@ def use_toolkit():
         sys.path.insert(0, UI_DIR)
 
 
+def phone(module):
+    """On a phone (package kite-mobile) the module kitemedia.MODULE, which has
+    this app's screens for one; None on every other computer, and when it
+    cannot be loaded (the app then shows its own window, in kiteui's phone form)."""
+    folder = os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile")
+    if not os.path.isdir(os.path.join(folder, "kitemedia")):
+        return None
+    if folder not in sys.path:
+        sys.path.append(folder)
+    try:
+        import kitemobile
+        if not kitemobile.active():
+            return None
+        import importlib
+        use_toolkit()
+        return importlib.import_module("kitemedia." + module)
+    except Exception as e:                      # noqa: BLE001 - an app without its phone screens still runs
+        import traceback
+        traceback.print_exc()
+        print("%s: no phone screens: %s" % (module, e))
+        return None
+
+
 def load_json(path, default=None):
     try:
         with open(path, encoding="utf-8") as f:

@@ -1,0 +1,5 @@
+run = kite-music
+setup = python3 /repo/tests/mobile/data/media.py folders music
+settle = 2500
+step = tap Songs
+group = media

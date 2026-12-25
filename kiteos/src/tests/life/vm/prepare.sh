@@ -15,7 +15,8 @@ if [ ! -s "$tar" ]; then
         apt-get install -y -q --no-install-recommends systemd-sysv dbus dbus-user-session libpam-systemd polkitd udev \
             kmod procps iproute2 sudo curl ca-certificates linux-image-amd64 initramfs-tools zstd python3 python3-gi \
             gir1.2-gtk-3.0 pipewire pipewire-pulse pipewire-bin wireplumber pulseaudio-utils wayfire wlr-randr \
-            wl-clipboard wtype grim python3-pywayland python3-cffi-backend python3-numpy python3-pil python3-gi-cairo libwayland-dev wayland-protocols pkg-config \
+            python3-gi-cairo gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good libasound2t64 dbus-daemon \
+            wl-clipboard wtype grim python3-pywayland python3-cffi-backend python3-numpy python3-pil libwayland-dev wayland-protocols pkg-config \
             gir1.2-gdkpixbuf-2.0 libgl1-mesa-dri fonts-dejavu-core adwaita-icon-theme systemd-zram-generator util-linux &&
         apt-get clean && rm -f /usr/sbin/policy-rc.d'
     docker export life-rootfs > "$tar"
@@ -45,6 +46,9 @@ find "$HERE" -maxdepth 1 -type f -exec cp {} "$root/test/" \;
 mkdir -p "$root/test/kw/tests"
 cp -r "$SRC/compositor/kite-wayfire/tests/film" "$root/test/kw/tests/"
 cp -r "$SRC/compositor/protocols" "$root/test/"
+# Phone, Messages and Clock with a modem that is played (tests/calls/vm.py)
+cp -r "$SRC/tests/calls" "$root/test/"
+cp -r "$SRC"/packages/kite-shell/usr/lib/kite/{ui,apps} "$root/usr/lib/kite/"
 install -m 755 "$HERE/kite-lock" "$root/usr/bin/kite-lock"
 find "$root/usr/lib/kite" "$root/test" -name __pycache__ -prune -exec rm -r {} +
 

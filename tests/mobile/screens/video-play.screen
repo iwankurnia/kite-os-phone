@@ -1,0 +1,6 @@
+# the bars go after three seconds: here they wait for the picture
+run = /repo/tests/mobile/data/with.py KITE_VIDEO_BARS_MS=60000 kite-video "$HOME/Videos/Kite festival 2026.ogv"
+setup = python3 /repo/tests/mobile/data/media.py folders video
+settle = 2500
+variants = light dark text160
+group = media

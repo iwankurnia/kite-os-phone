@@ -1,0 +1,16 @@
+run = kite-contacts
+setup = python3 /repo/kiteos/src/tests/calls/scene.py
+variants = light dark text160
+step = tap Search
+step = type rina
+step = wait 400
+step = tap Rina
+step = wait 400
+step = tap More
+step = wait 300
+step = tap Edit
+step = wait 500
+# the kind of number stands beside it
+allow = .km-field leaves at the right 128
+# the third line is under Save until the page is moved
+allow = Change' takes 104 x 56, needs 64

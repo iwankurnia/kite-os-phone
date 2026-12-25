@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Messages
+GenericName=Text messages
+Comment=Texts (SMS)
+Exec=kite-messages %u
+Icon=kite-messages
+Terminal=false
+StartupNotify=true
+StartupWMClass=kite-messages
+Categories=Network;Telephony;InstantMessaging;
+Keywords=sms;text;message;chat;
+MimeType=x-scheme-handler/sms;x-scheme-handler/smsto;
+Actions=new;
+
+[Desktop Action new]
+Name=New message
+Exec=kite-messages --new

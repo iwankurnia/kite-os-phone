@@ -1,0 +1,6 @@
+run = kite-calls
+setup = python3 /repo/kiteos/src/tests/calls/scene.py
+step = tap More
+step = wait 300
+step = tap Blocked numbers
+step = wait 400

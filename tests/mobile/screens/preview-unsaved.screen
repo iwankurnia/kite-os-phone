@@ -1,0 +1,13 @@
+run = kite-preview "$HOME/Pictures/Kite festival.jpg"
+setup = python3 /repo/tests/mobile/data/media.py folders photos document broken
+settle = 1500
+variants = light
+step = tap Edit
+step = tap Turn
+step = wait 600
+step = tap Back
+step = tap Back
+step = wait 400
+group = media
+# the tools scroll sideways under the end of their row
+allow = 'Text' and Button 'Colour and line' are too close

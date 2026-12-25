@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.kiteos.Calls1
+Exec=/usr/lib/kite/mobile/kite-callsd
+SystemdService=kite-calls.service

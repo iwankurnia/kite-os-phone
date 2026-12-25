@@ -34,6 +34,9 @@ def main(argv):
 def make_app():
     """The Gtk.Application, not registered or run yet: main() runs it on its
     own, kite-apphost registers it beside the other KiteOS apps."""
+    phone = common.phone("paint")
+    if phone:                               # it says where one draws on a phone
+        return phone.make_app()
     import gi
     gi.require_version("Gtk", "3.0")
     gi.require_version("Gdk", "3.0")

@@ -1,0 +1,14 @@
+# The owner's services run from the start of the phone, not only after the first
+# sign-in: after a restart in the night the alarm still rings, a call too, and texts
+# are kept (kite-calls.service, Clock's timers).
+[Unit]
+Description=KiteOS: the owner's alarms and calls before the first sign-in
+After=systemd-logind.service
+Wants=systemd-logind.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'getent passwd | while IFS=: read -r name _ uid _ _ home _; do [ "$$uid" -ge 1000 ] && [ "$$uid" -lt 60000 ] && [ -d "$$home" ] && loginctl enable-linger "$$name"; done; true'
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,4 @@
+run = kite-contacts --tab manage
+setup = python3 /repo/kiteos/src/tests/calls/scene.py
+step = tap Duplicates
+step = wait 400

@@ -1,0 +1,89 @@
+name: Phone apps
+# The logic of the phone's Files, Camera, Music and the other apps of kitemedia:
+# copies through a power cut, players with real files, names and sums; and their
+# screens, photographed as "Phone screens" does it for the kit's (the artifacts
+# "screens-files", "screens-media", "screens-tools"; docs/MOBILE-KIT.md).
+on:
+  push:
+    paths:
+      - 'tests/media/**'
+      - 'tests/mobile/**'
+      - 'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/**'
+      - 'kiteos/src/packages/kite-mobile/usr/share/**'
+      - 'kiteos/src/packages/kite-shell/usr/lib/kite/apps/**'
+      - 'kiteos/src/packages/kite-notes/**'
+      - '.github/workflows/media.yml'
+  workflow_dispatch:
+    inputs:
+      only: {description: 'Only screens whose names contain (blank: all)', default: ''}
+concurrency:
+  group: media-${{ github.ref }}
+  cancel-in-progress: true
+permissions: {contents: read}
+jobs:
+  tests:
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    timeout-minutes: 15
+    steps:
+      - name: Tools
+        run: |
+          printf 'path-exclude=/usr/share/doc/*\npath-exclude=/usr/share/man/*\n' > /etc/dpkg/dpkg.cfg.d/slim
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates python3-pytest \
+            pyflakes3 python3-gi python3-gi-cairo python3-pil python3-mutagen python3-cryptography python3-pampy \
+            gir1.2-gtk-3.0 gir1.2-gdkpixbuf-2.0 gir1.2-poppler-0.18 gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-tools gstreamer1.0-gtk3 \
+            gir1.2-gtksource-4 gir1.2-vte-2.91 librsvg2-common libarchive-tools shared-mime-info qpdf >/dev/null
+      - uses: actions/checkout@v4
+      - name: Names that do not exist
+        run: pyflakes3 kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitemedia tests/media tests/mobile/data
+      - name: Tests
+        run: |
+          useradd -m tester && chown -R tester . 2>/dev/null || true
+          su tester -c "cd $PWD && PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -q -p no:cacheprovider tests/media"
+  screens:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [files, media, tools, --apps]          # --apps: what they cost (tests/mobile/apps.py)
+    env:
+      IMAGE: kite-mobile-ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Theme hook beside the Dockerfile
+        run: cp kiteos/src/live/config/hooks/normal/0600-kite-layout-themes.hook.chroot tests/mobile/themes.hook
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/image.tar.zst
+          key: mobile-image-${{ runner.arch }}-${{ hashFiles('tests/mobile/Dockerfile', 'tests/mobile/themes.hook') }}
+      - name: Image
+        run: |
+          if [ -s /tmp/image.tar.zst ]; then zstd -dc /tmp/image.tar.zst | docker load
+          else docker build -q -t $IMAGE tests/mobile && docker save $IMAGE | zstd -T0 -3 > /tmp/image.tar.zst; fi
+      - name: Graphics node (a screen in software, drawn by llvmpipe)
+        run: sudo modprobe vkms; ls /dev/dri
+      - uses: actions/cache/restore@v4
+        id: plugins
+        with:
+          path: plugins
+          key: plugins-${{ runner.arch }}-${{ hashFiles('kiteos/src/compositor/**', 'kiteos/src/scripts/build-compositor.sh') }}
+      - name: KiteOS's plug-ins for Wayfire
+        run: |
+          ls plugins/*.deb 2>/dev/null || docker run --rm -v "$PWD:/repo" -w /repo debian:trixie \
+            bash -c 'bash kiteos/src/scripts/build-compositor.sh /repo/plugins'
+      - uses: actions/cache/save@v4
+        if: steps.plugins.outputs.cache-hit != 'true'
+        with: {path: plugins, key: '${{ steps.plugins.outputs.cache-primary-key }}'}
+      - name: Pictures
+        run: tests/mobile/run.sh out ${{ matrix.group == '--apps' && '--apps' || inputs.only || matrix.group }}
+        timeout-minutes: 16
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-${{ matrix.group }}
+          path: out
+          retention-days: 3
+          if-no-files-found: ignore

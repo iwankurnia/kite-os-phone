@@ -305,8 +305,8 @@ def life():
 
 def calls():
     """The calls service, as far as Settings asks it: how the phone rings."""
-    service = Service("org.kiteos.Phone1")
-    name, path = "org.kiteos.Phone1", "/org/kiteos/Phone1"
+    service = Service("org.kiteos.Calls1")
+    name, path = "org.kiteos.Calls1", "/org/kiteos/Calls1"
     service.object(path, {name: {"Settings": V("a{sv}", {
         "ring_mode": V("s", "ring"), "ringtone": V("s", "breeze"), "ring_volume": V("i", 60), "vibrate": V("b", True),
         "rising": V("b", True), "flip_silences": V("b", True), "text_sound": V("b", True)})}},

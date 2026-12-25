@@ -1,0 +1,15 @@
+# The screen for a call or an alarm, started by kite-calls when there is one and
+# nobody else (the lock screen, the shell) shows it.
+[Unit]
+Description=KiteOS screen of a call
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=/usr/lib/kite/mobile/kite-call-screen
+Restart=on-failure
+RestartSec=200ms
+Slice=session.slice
+OOMScoreAdjust=100
+TimeoutStopSec=3
+UMask=0077

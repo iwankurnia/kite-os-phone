@@ -1,0 +1,8 @@
+run = kite-notes
+setup = python3 /repo/tests/mobile/data/media.py folders notes
+settle = 600
+variants = light keyboard
+step = tap Search
+step = type energy
+step = wait 1200
+group = tools
