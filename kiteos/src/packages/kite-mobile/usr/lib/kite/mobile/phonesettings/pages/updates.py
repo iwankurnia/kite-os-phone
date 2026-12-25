@@ -93,7 +93,13 @@ class Page(host.PhonePage):
         # (the count is from the last look; what was installed since is known)
         own = newer.get("state") == "updates" and str(newer.get("tag") or "").lstrip("v") != version
         total = int(state.get("count") or 0) + len(apps) + own
-        if not state:
+        if phone["state"] in ("damaged", "writing"):
+            self.head.title.set_text("Do not switch off the phone")
+            self.head.set_subtitle("See Kernel, at the end of this page")
+        elif phone["state"] == "ready" and not total:
+            self.head.title.set_text("A new kernel is ready")
+            self.head.set_subtitle("All else is up to date. See Kernel, at the end of this page")
+        elif not state:
             self.head.title.set_text("Not looked yet")
             self.head.set_subtitle("KiteOS looks twice a day while the phone charges. App Centre looks at once")
         else:

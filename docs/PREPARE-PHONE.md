@@ -206,6 +206,9 @@ white figures, then a dark screen that is still "on" behind it. Press the power 
 cable and it switches off after a few seconds, up to fifteen. *(Not seen on a phone yet. If KiteOS starts again by itself instead,
 S-Boot does not say what we expect: harmless, write it down, and pull the cable before you switch off.)*
 
+**Later.** KiteOS's updates come in App Centre once there is a release. A new kernel can then be written from the phone itself;
+[UPDATES.md](UPDATES.md) says how to come back from one that does not start. **Keep TWRP on the phone for that.**
+
 ## Going back
 
 **To Samsung's kernel only** (TWRP, step 6's backup): `bash flash.sh restore-boot ~/a8-backup-1`.
