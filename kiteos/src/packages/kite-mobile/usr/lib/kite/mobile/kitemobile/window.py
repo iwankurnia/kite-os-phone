@@ -45,6 +45,9 @@ class StateView(Gtk.Box):
 
     def __init__(self, kind, title=None, text=None, icon=None, button=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=metrics.SMALL)
+        if kind not in self.READY:
+            metrics.misuse("a page has no state %r" % (kind,))
+            kind = "failed"
         ready = self.READY[kind]
         icon, title = icon or ready[0], title or ready[1]
         text = text if text is not None else ready[2]
@@ -358,6 +361,11 @@ class PageStack(Gtk.Stack):
             self.add(page)
 
     def push(self, page):
+        if metrics.elsewhere(self.push, page):
+            return page
+        if not isinstance(page, Gtk.Widget) or page in self.pages:
+            metrics.misuse("a page that is open already was pushed again" if page in self.pages else "%r is no page" % (page,))
+            return page
         window, first = self.frame.window, not self.pages
         self.focus.append(None if first else window.get_focus())
         self.pages.append(page)
@@ -381,6 +389,11 @@ class PageStack(Gtk.Stack):
 
     def pop(self, to=None):
         """Back to the page before, or down to the page TO."""
+        if metrics.elsewhere(self.pop, to):
+            return False
+        if to is not None and to not in self.pages:
+            metrics.misuse("pop() to a page that is not open")
+            return False
         if len(self.pages) < 2 or to is self.pages[-1]:
             return False
         gone, focus = [self.pages.pop()], self.focus.pop()
@@ -654,6 +667,13 @@ class Frame:
         if not items:
             self.fit()
             return None
+        ids = [i[0] if isinstance(i, (tuple, list)) else i for i in items]
+        if len(items) > 5 or len(set(ids)) < len(ids):
+            metrics.misuse("tabs are up to five different places, not %s" % ids)
+            items = [i for n, i in enumerate(items) if ids[n] not in ids[:n]]
+        if active is not None and active not in ids:
+            metrics.misuse("there is no tab %r" % (active,))
+            active = None
         self.tab_makers = dict(pages or {})
         self.on_tab = on_change
         self.tabs = TabPill(items, self.show_tab, active, on_again=self._tab_again)
@@ -668,6 +688,9 @@ class Frame:
         return self.tabs
 
     def show_tab(self, item_id):
+        if self.tabs is None or item_id not in self.tabs.buttons:
+            metrics.misuse("there is no tab %r" % (item_id,))
+            return
         if self.tabs.get_active_id() != item_id:
             self.tabs.set_active_id(item_id)
         page = self.tab_pages.get(item_id)
@@ -704,6 +727,8 @@ class Frame:
         return self.get_insets()[2] + self.under() + metrics.GAP
 
     def snack(self, text, undo=None, action=None, on_action=None, on_final=None):
+        if metrics.elsewhere(self.snack, text, undo, action, on_action, on_final):
+            return None
         if self.snackbar is not None:
             self.snackbar.gone()
         if undo:

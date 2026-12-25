@@ -246,13 +246,13 @@ def left_behind(screens, part, out):
         session.close()
 
 
-def the_kit():
-    """The kit's own parts, each on a page that is opened and left (tools/leak.py)."""
+def the_kit(tool, *more):
+    """The kit by itself: its parts, each on a page that is opened and left (tools/leak.py), and used wrongly (tools/wrong.py)."""
     from inside import Session
     session = Session()
     try:
         session.settings("light", 1.0)
-        child = session.start(["python3", "-u", os.path.join(HERE, "tools", "leak.py"), "-v"])
+        child = session.start(["python3", "-u", os.path.join(HERE, "tools", tool), *more])
         code = child.wait(240)
         return code, session.log_text().splitlines()
     except Exception as e:
@@ -328,17 +328,18 @@ def main():
                 print(" ".join("%14d" % v for v in row.values()), flush=True)
         return 0
     with concurrent.futures.ThreadPoolExecutor(PARTS) as pool:
-        kit = pool.submit(the_kit)
+        kit, wrong = pool.submit(the_kit, "leak.py", "-v"), pool.submit(the_kit, "wrong.py")
         for pages, log in pool.map(lambda part: left_behind(screens, part, out), range(PARTS + 1)):
             found["left behind"].update(pages)
             bad += ["log"] * bool(log)
             for line in log:
                 print("   log", line)
         found["at rest"] = dict(zip(IDLE, pool.map(lambda name: at_rest(screens[name]), IDLE)))
-    code, lines = kit.result()
-    bad += ["the kit"] * bool(code)
-    print("the kit's parts: %s" % ("FAIL" if code else "nothing stays"))
-    print("\n".join("   " + line for line in lines if code and not line.startswith("ok")))
+    for name, tool, well in (("the kit's parts", kit, "nothing stays"), ("the kit used wrongly", wrong, "it says so, and goes on")):
+        code, lines = tool.result()
+        bad += [name] * bool(code)
+        print("%s: %s" % (name, "FAIL" if code else well))
+        print("\n".join("   " + line for line in lines if code and not line.startswith("ok")))
     print("%-20s %5s %8s" % ("page", "left", "KB each"))
     for page, what in found["left behind"].items():
         fault = not isinstance(what, dict) or what["left"] > 0 or what["kb"] > LEFT_KB

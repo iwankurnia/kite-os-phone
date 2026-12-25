@@ -32,10 +32,30 @@ def set_name(widget, text):
     return widget
 
 
+def rtl(widget):
+    """WIDGET's language is written from right to left: what this file places by
+    numbers is mirrored, as GTK does with the rest."""
+    return widget.get_direction() == Gtk.TextDirection.RTL
+
+
+def mirrored(allocation, rect):
+    rect.x = 2 * allocation.x + allocation.width - rect.x - rect.width
+    return rect
+
+
+_WAYS = (("go-previous-symbolic", "go-next-symbolic"), ("pan-start-symbolic", "pan-end-symbolic"))
+_OTHER_WAY = {a: b for pair in _WAYS for a, b in (pair, pair[::-1])}
+
+
+def facing(icon):
+    """An arrow says "on" or "back", not "right" or "left"."""
+    return _OTHER_WAY.get(icon, icon) if Gtk.Widget.get_default_direction() == Gtk.TextDirection.RTL else icon
+
+
 def icon_image(icon, size=24):
     if isinstance(icon, Gtk.Widget):
         return icon
-    return kiteui.icon_image(icon, size)
+    return kiteui.icon_image(facing(icon), size)
 
 
 class Label(Gtk.Label):
@@ -367,11 +387,13 @@ class SwipeRow(Gtk.ListBoxRow):
         self.lead_size = lead
         self.actions = {-1: left, 1: right}
         back = Gtk.Box()
+        back.set_direction(Gtk.TextDirection.LTR)       # a swipe to the left uncovers the right side in every language
         self.sides = {}
         for sign, action in self.actions.items():
             if action is None:
                 continue
             side = Gtk.Box(spacing=metrics.MARGIN)
+            side.set_direction(Gtk.TextDirection.LTR)
             side.pack_start(icon_image(action[0]), False, False, 0)
             side.pack_start(Label(action[1], "km-swipe-words"), False, False, 0)
             side.set_margin_start(metrics.MARGIN)
@@ -633,6 +655,8 @@ class _Shared(Gtk.Box):
         a, b = Gdk.Rectangle(), Gdk.Rectangle()
         a.x, a.y, a.width, a.height = allocation.x, allocation.y, max(1, words), allocation.height
         b.x, b.y, b.width, b.height = allocation.x + words + gap, allocation.y, max(1, room - words), allocation.height
+        if rtl(self):
+            a, b = mirrored(allocation, a), mirrored(allocation, b)
         self.words.size_allocate(a)
         self.value.size_allocate(b)
 
@@ -822,13 +846,15 @@ class IconButton(Gtk.Button):
 
     def __init__(self, icon, name, on_click=None, side=None, size=metrics.ICON):
         super().__init__()
-        self.icon, self.size, self.side = icon, size, None
-        self.image = icon_image(icon, size)
+        self.icon, self.size, self.side = facing(icon) if isinstance(icon, str) else icon, size, None
+        self.image = icon if isinstance(icon, Gtk.Widget) else kiteui.icon_image(self.icon, size)
         self.image.set_valign(Gtk.Align.CENTER)
         self.image.set_halign(Gtk.Align.CENTER)
         self.add(self.image)
         add_class(self, "km-icon")
         self.set_valign(Gtk.Align.CENTER)
+        if not name:
+            metrics.misuse("the button %r has no name for the screen reader" % (icon,))
         set_name(self, name)
         self.at_side(side)
         if on_click:
@@ -848,7 +874,7 @@ class IconButton(Gtk.Button):
             return
         ctx.add_class("km-edge")
         room = ink(self.icon, self.size) if isinstance(self.icon, str) else (0, 0, 0, 0)
-        empty = room[0] if side == "start" else room[2]
+        empty = room[0] if (side == "start") != rtl(self) else room[2]
         self.image.set_halign(Gtk.Align.START if side == "start" else Gtk.Align.END)
         # the round that shows a press is 8 larger than the symbol all round, 4 for a narrow one
         round_ = metrics.SMALL
@@ -932,10 +958,13 @@ def tame_slider(scale):
         rect = scale.get_range_rect()
         return max(1, (rect.width if across else rect.height) - 24), (rect.x if across else rect.y) + 12
 
+    def turned():
+        return scale.get_inverted() != (across and rtl(scale) and scale.get_flippable())
+
     def ratio():
         adj = scale.get_adjustment()
         full = adj.get_upper() - adj.get_page_size() - adj.get_lower()
-        return -full if scale.get_inverted() else full
+        return -full if turned() else full
 
     def begin(gesture, _x, _y):
         state["start"] = None
@@ -957,7 +986,7 @@ def tame_slider(scale):
             length, first = span()
             adj = scale.get_adjustment()
             part = ((x if across else y) - first) / length
-            if scale.get_inverted():
+            if turned():
                 part = 1.0 - part
             place(adj.get_lower() + part * abs(ratio()))
     drag.connect("drag-begin", begin)
@@ -1040,6 +1069,9 @@ class _Choice:
         return self.active
 
     def set_active_id(self, item_id):
+        if item_id is not None and item_id not in self.buttons:
+            metrics.misuse("there is no choice %r" % (item_id,))
+            return
         self.active = item_id
         self._busy = True
         for key, button in self.buttons.items():
@@ -1133,7 +1165,7 @@ class TabPill(Gtk.Box, _Choice):
             rect = Gdk.Rectangle()
             rect.x, rect.y = int(allocation.x + left + x - curves.PILL_EDGE), allocation.y + top
             rect.width, rect.height = max(1, int(width) + 2 * curves.PILL_EDGE), max(1, allocation.height - top - bottom)
-            kid.size_allocate(rect)
+            kid.size_allocate(mirrored(allocation, rect) if rtl(self) else rect)
 
 
 def _role(name):

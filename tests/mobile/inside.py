@@ -42,6 +42,7 @@ VARIANTS = {                    # name -> (theme, text size, keyboard, wallpaper
     "on-dark": ("light", 1.0, False, "nightfall.jpg"),
     "on-bright": ("dark", 1.0, False, "dunes.jpg"),
     "on-busy": ("light", 1.0, False, "kites.jpg"),
+    "rtl": ("light", 1.0, False, SILK),         # as with a language that is written from right to left
 }
 LOOKS = "/tmp/kite-looks"       # a home for each theme and wallpaper, with kite-accent's theme in it
 JOBS = int(os.environ.get("JOBS", "4"))
@@ -145,7 +146,7 @@ class Session:
                         WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1", WLR_RENDERER_ALLOW_SOFTWARE="1",
                         LIBGL_ALWAYS_SOFTWARE="1", LP_NUM_THREADS="2", GSETTINGS_BACKEND="keyfile",
                         XDG_CURRENT_DESKTOP="KiteOS", XDG_SESSION_TYPE="wayland", GDK_BACKEND="wayland",
-                        KITE_PROBE_TOUCH="1", KITE_MOBILE="1", KITE_APPHOST="0", NO_AT_BRIDGE="1", LANG="C.UTF-8", TZ="Asia/Jakarta",
+                        KITE_PROBE_TOUCH="1", KITE_MOBILE="1", KITE_KIT_STRICT="1", KITE_APPHOST="0", NO_AT_BRIDGE="1", LANG="C.UTF-8", TZ="Asia/Jakarta",
                         _WAYFIRE_SOCKET=run + "/wayfire.sock", WAYFIRE_SOCKET=run + "/wayfire.sock")
         self.env.update(env or {})
         self.env.pop("DISPLAY", None)
@@ -506,7 +507,7 @@ def shoot(screen, out):
                                    stdout=session.log, stderr=session.log)
                 if keyboard:
                     keys = session.keyboard()
-                app = session.app(screen["run"], screen["env"])
+                app = session.app(screen["run"], dict(screen["env"], KITE_PROBE_RTL="1") if variant == "rtl" else screen["env"])
                 app.quiet(int(screen.get("settle", 0)))
                 for line in screen["steps"]:
                     step(session, app, line)

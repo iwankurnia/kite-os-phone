@@ -420,6 +420,8 @@ def serve(stream_in, stream_out):
 
 def main():
     program = sys.argv[1]
+    if os.environ.get("KITE_PROBE_RTL"):
+        Gtk.Widget.set_default_direction(Gtk.TextDirection.RTL)
     made = Gtk.Window.__init__
 
     def init(self, *args, **kwargs):
