@@ -187,9 +187,11 @@ GStreamer decodes; when the phone's decoder is switched on (`VIDEO.md`) `v4l2h26
 | The engine against servers with made-up sites and certificates: blocking, https, cookies, processes and sites, pausing, letting go, crashes, 50 tabs, sandbox, address bar | `tests/browser/engine_test.py` |
 | Fields and KiteOS's keyboard, with a finger | `tests/browser/ime.py` |
 | Every screen, light, dark, 160 % words, with the kit's measured checks | `tests/browser/screens`, `screens.sh` |
-| A finger dragging in a sheet and on the tabs | `tests/browser/drag_test.py` |
+| A finger dragging in a sheet, on the tabs, and a handle of chosen words | `tests/browser/drag_test.py` |
+| The whole program: tabs at rest, the way from a web app to the browser and back | `tests/browser/app_test.py` |
 
-`tools/browser-bench` has the memory measurements, `tests/browser/probe` single questions to the engine.
+`tools/browser-bench` has the memory measurements, `tests/browser/probe` single questions to the engine (`film`, `hiding`, `flash`, `textures`, `processes`). `tools/local browser OUT film engine screens=menu,find` runs some of them on
+the laptop; all pictures at once and the fields need more memory than a test may have there: GitHub.
 
 ## First day on the phone
 1. `python3 tools/browser-bench/phone.py`, about ten minutes, nothing else open. It prints what 1, 3, 6 and 10 tabs cost with and without the graphics chip, counted three ways, and the frames while
