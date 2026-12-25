@@ -137,7 +137,7 @@ mkdir -p "$W"/{efs/wifi,efs/bluetooth,system/vendor/etc/wifi,system/vendor/firmw
 echo "02:4B:49:54:45:01" > "$W/efs/wifi/.mac.info"
 echo "02:4b:49:54:45:02" > "$W/efs/bluetooth/bt_addr"
 python3 - "$W" "$MNT/usr/share/kite/device/firmware.conf" <<'EOF'
-import hashlib, os, random, struct, sys, tomllib
+import gzip, hashlib, os, random, struct, sys, tomllib
 w, path = sys.argv[1:]
 text = open(path).read()
 conf = tomllib.loads(text)
@@ -156,8 +156,10 @@ for e in conf["embedded"]:
     text = text.replace(e["head"], data[:16].hex()).replace(e["sha256"], hashlib.sha256(data).hexdigest())
     at += len(data) + 8192
 page = 2048
-head = b"ANDROID!" + struct.pack("<10I", len(kernel), 0x10008000, 0, 0, 0, 0, 0, page, 1, 0)
-open(os.path.join(w, "recovery.img"), "wb").write(head.ljust(page, b"\0") + kernel)
+# and TWRP's folder in the packed files behind it: without that no kernel is written (kite-kernel)
+packed = gzip.compress(b"twres/ui.xml" + bytes(100000))
+head = b"ANDROID!" + struct.pack("<10I", len(kernel), 0x10008000, len(packed), 0x11000000, 0, 0, 0, page, 1, 0)
+open(os.path.join(w, "recovery.img"), "wb").write(head.ljust(page, b"\0") + kernel + bytes(-len(kernel) % page) + packed)
 open(path, "w").write(text)
 EOF
 umount "$MNT"

@@ -6,7 +6,9 @@ As root, and only on a machine that may be thrown away (it installs packages and
   sudo KITE_TEST_MACHINE=1 python3 -B tests/test-kernel-update.py
 With KITE_TEST_BUSYBOX=1 boot-partition runs with busybox's shell and programs, as it does in the start-up image.
 """
+import binascii
 import contextlib
+import gzip
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -15,6 +17,7 @@ import json
 import os
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
@@ -90,11 +93,37 @@ def boot_deb(kernel, image, device=DEVICE, sha=None, ver=None, inside=None):
                {"/usr/lib/kite/boot/boot.img": inside or image, "/usr/lib/kite/boot/boot.conf": conf.encode()})
 
 
+def recovery(files=b"twres/ui.xml"):
+    """An Android image with a kernel and packed files behind it, as TWRP's is."""
+    kernel, packed = os.urandom(3 * MIB + 5), gzip.compress(b"070701 sbin/recovery" + bytes(200000) + files + bytes(200000))
+    head = b"ANDROID!" + struct.pack("<10I", len(kernel), 0x10008000, len(packed), 0x11000000, 0, 0, 0, 2048, 0, 0)
+    return head.ljust(2048, b"\0") + kernel + bytes(-len(kernel) % 2048) + packed
+
+
+def gpt(path, rows):
+    """A partition table written by hand, ROWS (name, first sector, sectors): sfdisk makes none in which two share a place."""
+    kind, own = bytes.fromhex("af3dc60f838472478e793d69d8477de4"), os.urandom(16)
+    table = b"".join(kind + os.urandom(16) + struct.pack("<QQQ", at, at + n - 1, 0) + name.encode("utf-16le").ljust(72, b"\0")
+                     for name, at, n in rows).ljust(128 * 128, b"\0")
+    last = os.path.getsize(path) // 512 - 1
+
+    def head(here, other, entries):
+        def pack(crc):
+            return struct.pack("<8sIIIIQQQQ16sQIII", b"EFI PART", 0x10000, 92, crc, 0, here, other, 34, last - 34, own, entries, 128, 128,
+                               binascii.crc32(table))
+        return pack(binascii.crc32(pack(0))).ljust(512, b"\0")
+    with open(path, "r+b") as f:
+        f.seek(446)
+        f.write(struct.pack("<B3sB3sII", 0, b"\0\2\0", 0xee, b"\xff\xff\xff", 1, last) + bytes(48) + b"\x55\xaa" + head(1, last, 2) + table)
+        f.seek((last - 32) * 512)
+        f.write(table + head(last, 1, last - 32))
+
+
 class Phone:
     """The storage: EFS, BOOT, RECOVERY (an Android image, too), USERDATA."""
     sizes = (("EFS", 16), ("BOOT", 32), ("RECOVERY", 38), ("USERDATA", 64))
 
-    def __init__(self, names=None, boot=32):
+    def __init__(self, names=None, boot=32, shared=False):
         self.file = tempfile.mktemp(dir=W)
         names = names or [n for n, _ in self.sizes]
         table, at = "label: gpt\n", 1
@@ -106,9 +135,13 @@ class Phone:
             at += size
         with open(self.file, "wb") as f:
             f.truncate((at + 1) * MIB)
-        must("bash", "-c", "sfdisk -q '%s' <<< '%s'" % (self.file, table))
+        if shared:                                      # the end of BOOT is the beginning of RECOVERY
+            rows = [(n, self.start[n] // 512 - (2048 if n == "RECOVERY" else 0), size * 2048) for n, size in self.sizes]
+            gpt(self.file, rows)
+        else:
+            must("bash", "-c", "sfdisk -q '%s' <<< '%s'" % (self.file, table))
         self.put("EFS", os.urandom(16 * MIB))
-        self.put("RECOVERY", b"ANDROID!" + os.urandom(38 * MIB - 8))
+        self.put("RECOVERY", recovery())
         self.loop = must("losetup", "-P", "--show", "-f", self.file)
         self.boot = self.loop + "p2"
         for _ in range(50):
@@ -170,7 +203,7 @@ for tool in ("boot-partition", "lock-partitions"):
 loader = importlib.machinery.SourceFileLoader("kk", PACKAGE + "/usr/sbin/kite-kernel")
 kk = importlib.util.module_from_spec(importlib.util.spec_from_loader("kk", loader))
 loader.exec_module(kk)
-kk.POWER, kk.CMDLINE = W + "/power", W + "/cmdline"
+kk.POWER, kk.CMDLINE, kk.THERMAL = W + "/power", W + "/cmdline", W + "/thermal"
 BOOT = W + "/boot"                              # not /boot itself: that is the test machine's, and systemd looks after it
 os.makedirs(BOOT)
 kk.FORMER = BOOT + "/kiteos-former.img"
@@ -258,7 +291,7 @@ def phone(**how):
     before = p.others()
     try:
         yield p
-        check("  EFS and RECOVERY are the same, BOOT is locked", p.others() == before and p.locked())
+        check("  EFS and RECOVERY are the same, BOOT is locked", p.others() == getattr(p, "before", before) and p.locked())
     finally:
         p.gone()
 
@@ -359,6 +392,34 @@ with phone() as p:
     check("  which the writer refuses by itself, too",
           sh(kk.WRITER, "write", kk.PACKAGE + "/boot.img", str(len(new)), hashlib.sha256(new).hexdigest()).returncode == 1)
     p.flash(old)
+    for name, data in (("Samsung's recovery", recovery(b"res/images")), ("nothing", bytes(8 * MIB)), ("half of TWRP", recovery()[:2 * MIB] + bytes(4 * MIB))):
+        p.put("RECOVERY", data)
+        must("blockdev", "--flushbufs", p.loop, p.loop + "p3")
+        refused(p, "%s in RECOVERY, so no way back" % name, "TWRP is not on")
+    check("unless somebody wants that", run("install", "--without-twrp")[0] == 0 and p.holds(new))
+    p.flash(old)
+    os.unlink(kk.STATE + "/trial")
+    start(OLD)
+    p.put("RECOVERY", recovery())
+    must("blockdev", "--flushbufs", p.loop, p.loop + "p3")
+    p.before = p.others()                                   # (what was changed here was changed by the test)
+    os.makedirs(kk.THERMAL + "/thermal_zone0")
+    for name, text in (("temp", "101000"), ("trip_point_0_type", "passive"), ("trip_point_0_temp", "85000"), ("trip_point_1_type", "critical"),
+                       ("trip_point_1_temp", "115000")):
+        with open(kk.THERMAL + "/thermal_zone0/" + name, "w", encoding="ascii") as f:
+            f.write(text + "\n")
+    refused(p, "a phone that is about to switch itself off", "too hot (101 degrees)")
+    with open(kk.THERMAL + "/thermal_zone0/temp", "w", encoding="ascii") as f:
+        f.write("80000\n")
+    check("80 degrees are none", run("check")[0] == 0)
+    shutil.rmtree(kk.THERMAL)
+    holds = open(kk.STATE + "/holds", encoding="ascii").read()
+    with open(kk.STATE + "/holds", "w", encoding="ascii") as f:
+        f.write(holds.split("SIZE")[0])
+    code, said = run("install")
+    check("notes that are cut off: nothing is written", code == 1 and p.holds(old) and "sign in, and try again" in said, (code, said))
+    start(OLD)
+    check("  and the next start makes them anew", state() == "ready" and run("check")[0] == 0, state())
     must("blockdev", "--setrw", p.loop + "p1")
     done = sh(kk.WRITER, "write", kk.PACKAGE + "/boot.img", str(len(new)), hashlib.sha256(new).hexdigest())
     check("EFS is not locked: nothing at all is written", done.returncode == 1 and "not locked" in done.stderr and p.holds(old), done.stderr)
@@ -401,6 +462,10 @@ for names, words in ((["EFS", "KERNEL", "RECOVERY", "USERDATA"], "no partition c
     done = sh(*find)
     check("partitions called " + " ".join(names), done.returncode == 1 and words in done.stderr, done.stderr)
     q.gone()
+q = Phone(shared=True)
+done = sh(*find)
+check("BOOT and RECOVERY share a megabyte", done.returncode == 1 and "same place" in done.stderr, (done.stderr, must("lsblk", q.loop)))
+q.gone()
 q = Phone(["EFS", "RECOVERY", "BOOT", "USERDATA"])
 done = sh(*find)
 check("BOOT with the size of RECOVERY", done.returncode == 1 and "another size" in done.stderr, done.stderr)
@@ -469,6 +534,44 @@ with phone() as p:
     check("somebody locks it before the first byte: nothing has changed, and it says so",
           code == 1 and p.holds(old) and "holds what it held before" in said, (code, said))
 
+with phone() as p:
+    faulty("dd", TARGET + '"$real" "$@"; echo "fsync failed" >&2; exit 1')
+    code, said = run("install")
+    check("the storage never says that it has kept it: three times, then what can be read back counts",
+          code == 0 and p.holds(new) and "try 3: fsync failed" in said, (code, said))
+
+print("== only the writer is killed: kite-kernel looks for itself")
+ENDS = {"before the first byte": (TARGET + "kill -9 $PPID; sleep 0.3", 1, old, "ready"),
+        "in the middle": (TARGET + '[ -e {0}/once ] && exec "$real" "$@"; touch {0}/once; "$real" "$@" count=7; kill -9 $PPID; sleep 0.3'.format(W), 1, old, "ready"),
+        "in the middle, and what writes goes on": (TARGET + '[ -e {0}/once ] && exec "$real" "$@"; touch {0}/once; kill -9 $PPID; sleep 1; '
+                                                   'exec "$real" "$@" count=7'.format(W), 1, old, "ready"),
+        "after the last": (TARGET + '"$real" "$@"; kill -9 $PPID; sleep 0.3', 0, new, "restart")}
+for when, (text, want, there, then) in ENDS.items():
+    with phone() as p:
+        if os.path.exists(W + "/once"):
+            os.unlink(W + "/once")
+        faulty("dd", text)
+        code, said = run("install")
+        check("killed %s" % when, code == want and p.holds(there) and state() == then, (code, state(), said))
+with phone() as p:
+    faulty("dd", TARGET + '"$real" "$@" count=7; kill -9 $PPID; sleep 0.3')
+    code, said = run("install")
+    check("each time: it says that BOOT is damaged", code == 3 and state() == "damaged", (code, state(), said))
+    faulty("dd", "")
+    check("  and it can be mended", run("back")[0] == 0 and p.holds(old))
+with phone() as p:
+    real = kk.note
+
+    def full(name, values):
+        if values and values.get("STATE") == "damaged":
+            raise OSError(28, "No space left on device")
+        real(name, values)
+    kk.note = full
+    faulty("dd", TARGET + '[ "$(head -c 2300 /run/kite-boot/image | grep -ac %s)" = 1 ] || exec "$real" "$@"; exec "$real" "$@" count=3' % NEW)
+    code, said = run("install")
+    kk.note = real
+    check("a disk that takes no notes: the former one is written all the same", code == 1 and p.holds(old) and state() == "ready", (code, state(), said))
+
 print("== a power cut, or a program that is killed")
 KILL = "kill -9 $(ps -o ppid= $PPID) $PPID"           # kite-kernel and boot-partition
 SCRIPT = """
@@ -520,6 +623,12 @@ for when, text, there in (("before the first byte", TARGET + KILL, "ready"),
         check("  until somebody has looked at BOOT: %s" % there, state() == there, (state(), said))
         code, said = run("install")
         check("  and it goes on from there", p.holds(new) and state() == "restart", (code, said))
+
+with phone() as p:
+    # kite-kernel alone is killed, and the writer goes on: nobody may look at BOOT before that has ended
+    cut("dd", TARGET + 'kill -9 $(ps -o ppid= $PPID); sleep 2; exec "$real" "$@"')
+    code, said = run("check")
+    check("only kite-kernel is killed: the writer is waited for, and the trial is noted", state() == "restart" and p.holds(new), (state(), said))
 
 print("== the new kernel does not start")
 with phone() as p:

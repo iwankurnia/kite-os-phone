@@ -46,6 +46,7 @@ jobs:
           tests/test-flash.sh
           sudo apt-get install -y -q --no-install-recommends busybox-static > /dev/null
           tests/test-charging.sh
+          tests/test-put-back.sh
 
   packages:
     needs: scripts

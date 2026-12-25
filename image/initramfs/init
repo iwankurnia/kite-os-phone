@@ -619,7 +619,8 @@ put_back() { # comes back only when nothing was written
 		code=$?
 		unhush
 		hush "$(tail -n 1 /run/boot-partition.log)"
-		[ $code = 3 ] || break
+		# 0: done; 1: refused; 2, 126, 127: it did not even begin. All else: it was broken off, as with 3
+		case $code in 0|1|2|126|127) break ;; esac
 		how=mend
 		title "The kernel could not be written"
 		say "  Do NOT switch off the phone: it would not start again"
@@ -656,7 +657,12 @@ new_kernel() { # does a new one look as if it were the fault?
 		say "  Volume down was held. The new one is still in its"
 		say "  place, and starts the next time."
 		say ""
-		say "  Volume up:   put this one back for good"
+		if [ "$(uname -r)" = "$(record KERNEL former)" ]; then
+			say "  Volume up:   put this one back for good"
+		else	# an update was left out: the file is of the one that this phone had
+			say "  Volume up:   put back the one this phone had before,"
+			say "               $(record VERSION former)"
+		fi
 		if [ -s "$STATE/trial" ]; then
 			say "               (also after 30 seconds)"
 			say "  Volume down: start it only this once"

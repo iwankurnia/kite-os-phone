@@ -11,7 +11,8 @@
 #                                           what lies there is not asked about
 #
 # It ends with 0: done; 1: refused, nothing was written; 3: BOOT was written to
-# and does NOT hold what it should: do not restart, write again.
+# and does NOT hold what it should: do not restart, write again. With anything
+# else it was ended by somebody: then nobody knows, and whoever called it has to look.
 #
 # There is no way to name another target: which partition it is stands in
 # /usr/share/kite/device/boot.conf, and name, size, place and content must all
@@ -91,6 +92,15 @@ find_it() { # sets DEV, or refuses
 		[ "$(cat "$found/partition") $(cat "$found/start")" = "$(value NUMBER "$PLACE") $(value START "$PLACE")" ] ||
 			refuse "$NAME is not where it has been before"
 	fi
+	# a table in which two partitions share a place: a write to one is a write to the other
+	from=$(cat "$found/start")
+	for p in "$disk"/*/partition; do
+		p=${p%/partition}
+		[ "$p" != "$found" ] || continue
+		at=$(cat "$p/start") long=$(cat "$p/size")
+		[ -n "$from" ] && [ -n "$at" ] && [ -n "$long" ] || refuse "The place of ${p##*/} cannot be read"
+		[ $((at + long)) -le "$from" ] || [ "$at" -ge $((from + SIZE / 512)) ] || refuse "${p##*/} lies in the same place as $NAME"
+	done
 	[ -b "$DEV" ] || refuse "$DEV is missing"
 	[ "$(cat "$found/dev")" = "$(stat -c '%t %T' "$DEV" | { read -r a b; echo $((0x$a)):$((0x$b)); })" ] || refuse "$DEV is another device"
 	[ -z "$(ls "$found/holders" 2>/dev/null)" ] || refuse "$NAME is in use"
@@ -132,6 +142,7 @@ case $bytes in ''|*[!0-9]*) refuse "\"$bytes\" is not a size" ;; esac
 # Never two at the same time; a lock goes with whoever held it, however that one ended.
 # (Debian's busybox has none, and in the start-up image there is nobody else.)
 if command -v flock > /dev/null; then
+	umask 077	# who can open a file can hold its lock: root only
 	exec 9> /run/kite-boot.lock
 	flock -n 9 || refuse "Somebody else is writing to $NAME"
 fi
@@ -172,10 +183,12 @@ while [ $try -lt 3 ]; do
 		sleep 1
 		continue
 	fi
-	begun=1
-	dd if="$WORK/image" of="$DEV" bs=1048576 conv=notrunc,fsync 2>"$WORK/said" || say "try $try: $(tail -n 1 "$WORK/said")"
+	begun=1 sure=1
+	dd if="$WORK/image" of="$DEV" bs=1048576 conv=notrunc,fsync 2>"$WORK/said" || { sure=; say "try $try: $(tail -n 1 "$WORK/said")"; }
 	lock_again
-	if [ "$(there)" = "$want" ]; then
+	# What can be read back may still be in the storage's own memory when it has not
+	# said "kept": that counts only when it never says so
+	if [ "$(there)" = "$want" ] && { [ -n "$sure" ] || [ $try = 3 ]; }; then
 		say "written, read back and the same; $NAME is locked again"
 		exit 0
 	fi

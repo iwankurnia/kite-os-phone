@@ -6,6 +6,8 @@ the former one back.
   kite-kernel --json             the same as one line of JSON (Settings > Updates)
   kite-kernel check              may a new one be written now? Nothing is changed
   kite-kernel install            write the one that the package kite-boot-* brought
+                                 (--older: also an older one; --without-twrp: also when
+                                 the way back over TWRP is not there)
   kite-kernel back               write the former one again
   kite-kernel started            (kite-boot-ok.service) this start got as far as the sign-in
   kite-kernel unused             packages of kernels that nothing needs any more, one a line
@@ -32,13 +34,16 @@ import fcntl
 import glob
 import hashlib
 import json
+import lzma
 import os
 import re
 import select
 import shutil
 import signal
+import struct
 import subprocess
 import sys
+import zlib
 
 PACKAGE = "/usr/lib/kite/boot"                  # boot.img and boot.conf of kite-boot-<device>
 DEVICE_CONF = "/usr/share/kite/device/boot.conf"
@@ -49,9 +54,13 @@ LOCKER = "/usr/lib/kite/phone/lock-partitions"
 MODULES = "/usr/lib/modules"
 POWER = "/sys/class/power_supply"
 CMDLINE = "/proc/cmdline"
+THERMAL = "/sys/class/thermal"
+CGROUP = "/sys/fs/cgroup/cgroup.procs"          # the topmost group: nobody freezes or ends that one
 LOCK = "/run/kite-kernel.lock"
+WRITER_LOCK = "/run/kite-boot.lock"             # boot-partition's own
 ENOUGH = 40                 # per cent without a charger
 LEAST = 15                  # and with one: a plug can come out
+WARM = 15000                # thousandths of a degree that must be left before the phone switches itself off
 SPARE = 64 << 20            # bytes that stay free on the disk
 TRIES = 100                 # looks, 0.2 s apart, whether the disk is free
 GUIDE = "https://github.com/iwankurnia/kite-os-phone/blob/main/docs/UPDATES.md"
@@ -117,6 +126,15 @@ def sha256(path, size=None):
             h.update(data)
             left = None if left is None else left - len(data)
     return h.hexdigest()
+
+
+def boot_is(device, image):
+    """Does BOOT hold IMAGE (a record)? Asked of the storage, not of what the memory remembers of it."""
+    subprocess.run(["blockdev", "--flushbufs", device], check=False)
+    try:
+        return bool(image) and sha256(device, int(image["SIZE"])) == image["SHA256"]
+    except (KeyError, ValueError):              # half a record: nobody knows
+        return False
 
 
 def running():
@@ -232,6 +250,43 @@ def enough_power():
     raise Refused("The battery has %d %%. Plug in a charger, or charge to %d %% first." % (level, ENOUGH))
 
 
+def cool_enough():
+    """At its highest temperature the phone switches itself off, whatever it is doing."""
+    for zone in glob.glob(os.path.join(THERMAL, "thermal_zone*")):
+        now = read_word(zone + "/temp")
+        for kind in glob.glob(zone + "/trip_point_*_type"):
+            limit = read_word(kind[:-4] + "temp")
+            if read_word(kind) == "critical" and re.fullmatch(r"-?\d+", now) and re.fullmatch(r"\d+", limit) \
+                    and int(now) > int(limit) - WARM > 0:
+                raise Refused("The phone is too hot (%d degrees), and it switches itself off when it gets hotter. Let it cool down first."
+                              % (int(now) // 1000))
+
+
+def twrp(device):
+    """Is TWRP in RECOVERY, on the disk of DEVICE? Read, never written: it is the way back when a kernel does not start.
+    Its programs and pictures are in the packed files behind its kernel, and a folder "twres" is among them."""
+    disk = os.path.dirname(os.path.realpath("/sys/class/block/" + os.path.basename(device)))
+    for path in glob.glob(disk + "/*/uevent"):
+        if not re.search(r"^PARTNAME=recovery$", read_word(path), re.M | re.I):
+            continue
+        try:
+            with open("/dev/" + os.path.basename(os.path.dirname(path)), "rb") as f:
+                head = f.read(40)
+                if head[:8] != b"ANDROID!":
+                    return False
+                kernel, _at, packed = struct.unpack("<3I", head[8:20])
+                page, = struct.unpack("<I", head[36:40])
+                if page not in (2048, 4096, 8192, 16384) or max(kernel, packed) > 64 << 20:
+                    return False
+                f.seek(page * (1 + (kernel + page - 1) // page))
+                data = f.read(packed)
+            unpack = zlib.decompressobj(31) if data[:2] == b"\x1f\x8b" else lzma.LZMADecompressor()
+            return b"twres/" in unpack.decompress(data, 128 << 20)
+        except (OSError, struct.error, zlib.error, lzma.LZMAError, EOFError):
+            return False
+    return False
+
+
 def query(*args):
     return subprocess.run(["dpkg-query", *args], capture_output=True, text=True, check=False).stdout
 
@@ -272,7 +327,7 @@ def new_image():
     return dict(conf, FILE=path)
 
 
-def look(older=False):
+def look(older=False, without_twrp=False):
     """Everything that must be so before BOOT is touched. (what to write, what is there)"""
     new, holds, trial = new_image(), record("holds"), record("trial")
     damaged = trial.get("STATE") == "damaged"
@@ -289,8 +344,12 @@ def look(older=False):
             raise Refused("Another kernel runs (%s) than the one in its place (%s). Restart the phone first."
                           % (running(), holds.get("KERNEL")))
         enough_power()                                  # (what is damaged can only get better)
+        cool_enough()
     device = place()
-    if not damaged and sha256(device, int(holds["SIZE"])) != holds["SHA256"]:
+    if not damaged and not without_twrp and not twrp(device):
+        raise Refused("TWRP is not on this phone's recovery partition. Without it nothing could write the former kernel back if the new one "
+                      "does not start at all. Put TWRP there first (PREPARE-PHONE.md, step 5).")
+    if not damaged and not boot_is(device, holds):
         raise Refused("The place of the kernel holds something else than KiteOS wrote there. Somebody may have put it there from a "
                       "computer: restart the phone once, sign in, and try again.")
     return new, holds, device
@@ -310,17 +369,33 @@ def tidy_up():
     trial, holds = record("trial"), record("holds")
     if trial.get("STATE") != "writing":
         return
+    settled()
     device = place()
-    if holds and sha256(device, int(holds["SIZE"])) == holds["SHA256"]:
+    if boot_is(device, holds):
         note("trial", None)                             # not one byte had been written
         return
-    whole = sha256(device, int(trial["SIZE"])) == trial["SHA256"]
+    whole = boot_is(device, trial)
     note("trial", dict(trial, STATE="written" if whole else "damaged"))
     if whole:
         note("holds", {k: trial[k] for k in ("VERSION", "KERNEL", "SIZE", "SHA256")})
 
 
 # --------------------------------------------------------------- writing --
+def settled():
+    """Wait until nobody writes to BOOT any more. The writer may outlive a kite-kernel that was killed, and its dd the
+    writer: the lock is held until the last of them has ended."""
+    fd = os.open(WRITER_LOCK, os.O_WRONLY | os.O_CREAT, 0o600)
+    try:
+        for _try in range(TRIES):
+            try:
+                return fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                subprocess.run(["sleep", "0.2"], check=False)
+    finally:
+        os.close(fd)
+    raise Refused("The kernel is still being written by a program that was left alone. Leave the phone on and try again in a minute.")
+
+
 def keep(device, holds):
     """The kernel that is there now, which has started this phone, into a file."""
     size = int(record("boot.conf", os.path.dirname(DEVICE_CONF))["SIZE"])
@@ -386,11 +461,22 @@ class Undisturbed:
             self.holder = None
 
 
-def write(how, image):
-    done = subprocess.run([WRITER, how, image["FILE"], str(image["SIZE"]), image["SHA256"]], text=True, stdin=subprocess.DEVNULL,
-                          stderr=subprocess.PIPE, check=False)
+def write(how, image, device):
+    """(0: written; 1: refused, BOOT is as it was; 3: it is damaged. The reason)"""
+    try:
+        done = subprocess.run([WRITER, how, image["FILE"], str(image["SIZE"]), image["SHA256"]], text=True, stdin=subprocess.DEVNULL,
+                              stderr=subprocess.PIPE, errors="replace", check=False)
+    except OSError as e:
+        return 1, "The writing could not begin (%s)" % e.strerror
     say(done.stderr.strip(), sys.stderr)
-    return done.returncode, (done.stderr.strip().splitlines() or [""])[-1].split(": ", 1)[-1]
+    code, why = done.returncode, (done.stderr.strip().splitlines() or [""])[-1].split(": ", 1)[-1]
+    if code not in (0, 1, 3):
+        # It did not come to its end: killed, or no memory. It cannot say how far it was, so BOOT is asked
+        settled()
+        subprocess.run(["blockdev", "--setro", device], check=False)
+        code, why = (0, "") if boot_is(device, image) else (1, "The writing ended before it had begun") \
+            if how == "write" and boot_is(device, record("holds")) else (3, "The writing was broken off")
+    return code, why
 
 
 def former_image():
@@ -415,6 +501,12 @@ def exchange(image, holds_then, trial_then, device, damaged):
             f.write("-1000")                            # should the memory run out now, let it be somebody else
     except OSError:
         pass
+    try:
+        # out of the group of the app that asked: what ends or pauses that one (the end of the session, short memory) ends all in it
+        with open(CGROUP, "w", encoding="ascii") as f:
+            f.write("0")
+    except OSError:
+        pass
     os.sync()
     quiet = Undisturbed(device)
     try:
@@ -424,7 +516,7 @@ def exchange(image, holds_then, trial_then, device, damaged):
         raise
     with contextlib.closing(quiet):
         subprocess.run([LOCKER], check=False)           # all but KiteOS's own; it is so already
-        code, why = write("mend" if damaged else "write", image)
+        code, why = write("mend" if damaged else "write", image, device)
         if code == 0:
             note("holds", holds_then)
             note("trial", trial_then)
@@ -432,7 +524,10 @@ def exchange(image, holds_then, trial_then, device, damaged):
         if code != 3:                                   # refused: BOOT is as it was
             note("trial", before)
             raise Refused(why)
-        note("trial", dict(record("trial"), STATE="damaged"))
+        try:
+            note("trial", dict(record("trial"), STATE="damaged"))
+        except OSError:                                 # it still says "writing", which nobody takes for good
+            say("(The disk takes no notes.)", sys.stderr)
         if image["FILE"] == FORMER:
             raise Damaged("The former kernel could not be written")
         say("The new kernel could not be written. Writing the former one again…")
@@ -440,15 +535,15 @@ def exchange(image, holds_then, trial_then, device, damaged):
             old = former_image()
         except Refused as e:
             raise Damaged(str(e)) from e
-        if write("mend", old)[0] == 0:
+        if write("mend", old, device)[0] == 0:
             note("holds", dict(VERSION=old["VERSION"], KERNEL=old["KERNEL"], SIZE=old["HELD"], SHA256=old["HELDSHA256"]))
             note("trial", None)
             raise Refused("The new kernel could not be written, and the former one is in its place again. The phone starts as before.")
     raise Damaged("Neither the new kernel nor the former one could be written")
 
 
-def install(older=False):
-    new, holds, device = look(older)
+def install(older=False, without_twrp=False):
+    new, holds, device = look(older, without_twrp)
     damaged = record("trial").get("STATE") == "damaged"
     if not damaged:
         say("Keeping the present kernel in %s…" % FORMER)
@@ -469,6 +564,7 @@ def back():
     if not damaged:                                     # (without its modules it still starts, and nothing else would)
         modules_there(old["KERNEL"])
         enough_power()
+        cool_enough()
     device = place()
     then = {"VERSION": old["VERSION"], "KERNEL": old["KERNEL"], "SIZE": old["HELD"], "SHA256": old["HELDSHA256"]}
     say("Writing the former kernel. Do not switch off the phone…")
@@ -483,24 +579,19 @@ def started():
     """This start reached the sign-in: what was on trial is good, or is not what runs. Cheap when there is nothing to find
     out, which is nearly always; else BOOT is read once."""
     trial, holds = record("trial"), record("holds")
-    if not trial and holds and (holds.get("KERNEL") == running() or second()):
+    if not trial and {"SIZE", "SHA256"} <= holds.keys() and (holds.get("KERNEL") == running() or second()):
         return
     try:
         device = place()
     except Refused as e:
         say(str(e))
         return
-
-    def is_there(image):
-        try:
-            return bool(image) and sha256(device, int(image["SIZE"])) == image["SHA256"]
-        except (KeyError, ValueError):
-            return False
     plain = {k: trial.get(k, "") for k in ("VERSION", "KERNEL", "SIZE", "SHA256")}
     former = record("former")
     if former:
-        former = {"VERSION": former["VERSION"], "KERNEL": former["KERNEL"], "SIZE": former["HELD"], "SHA256": former["HELDSHA256"]}
-    if trial and is_there(plain):
+        former = {"VERSION": former.get("VERSION", ""), "KERNEL": former.get("KERNEL", ""), "SIZE": former.get("HELD", ""),
+                  "SHA256": former.get("HELDSHA256", "")}
+    if trial and boot_is(device, plain):
         if second():
             say("The former kernel was started by the volume button; the new one stays on trial.")
             note("trial", dict(plain, STATE="written"))
@@ -512,7 +603,7 @@ def started():
             say("The new kernel %s has started this phone: it stays." % plain["VERSION"])
             return
     for known in (holds, former):                       # written back by TWRP, or never begun
-        if trial and is_there(known) and known["KERNEL"] == running():
+        if trial and known.get("KERNEL") == running() and boot_is(device, known):
             note("holds", known)
             if trial.get("STATE") == "written":
                 note("refused", {"VERSION": plain["VERSION"], "SHA256": plain["SHA256"]})
@@ -520,7 +611,7 @@ def started():
             say("The kernel %s is in its place, not the new one." % known["VERSION"])
             return
     # The first start of this installation, or somebody wrote another one from a computer
-    found = next((p for p in (brought(), former) if p and p.get("KERNEL") == running() and is_there(p)), None)
+    found = next((p for p in (brought(), former) if p and p.get("KERNEL") == running() and boot_is(device, p)), None)
     if not found and not second() and (not trial or running() not in (plain["KERNEL"], holds.get("KERNEL"), former.get("KERNEL"))):
         # From a computer, and from no package here: what runs came out of BOOT, so the whole of BOOT is it
         size = record("boot.conf", os.path.dirname(DEVICE_CONF))["SIZE"]
@@ -561,7 +652,9 @@ def main(args):
     if args == ["unused"]:
         print("\n".join(unused()), end="\n" if unused() else "")
         return 0
-    if args not in (["check"], ["install"], ["install", "--older"], ["back"], ["started"]):
+    options = set(args[1:])
+    if args[:1] not in (["check"], ["install"], ["back"], ["started"]) or options and args[0] != "install" \
+            or not options <= {"--older", "--without-twrp"}:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
     if os.geteuid() != 0:
@@ -580,7 +673,7 @@ def main(args):
             new, holds, _device = look()
             say("%s can be written in place of %s." % (new["VERSION"], holds.get("VERSION", "?")))
         elif args[0] == "install":
-            install(older=len(args) == 2)
+            install("--older" in options, "--without-twrp" in options)
         elif args == ["back"]:
             back()
         else:
@@ -593,7 +686,10 @@ def main(args):
         return 3
     except OSError as e:                                # a full or failing disk, before anything was written: see exchange()
         say("%s: %s" % (e.strerror, e.filename or "the phone's storage"), sys.stderr)
-        return 3 if record("trial").get("STATE") == "damaged" else 1
+        return 3 if record("trial").get("STATE") in ("damaged", "writing") else 1
+    except (KeyError, ValueError) as e:                 # before anything was written, too: records are read first
+        say("KiteOS's notes about the kernel are not complete (%s). Restart the phone, sign in, and try again." % e, sys.stderr)
+        return 1
     finally:
         os.close(lock)
     return 0
