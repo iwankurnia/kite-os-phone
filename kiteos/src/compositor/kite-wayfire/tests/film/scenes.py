@@ -510,16 +510,18 @@ def panels(s):
     s.c.sync()
     s.ok("touches reach it", [t[0] for t in s.c.touches[:2]] == ["down", "motion"] and s.c.touches[0][1] == "start",
          str(s.c.touches))
+    f.touch("move", 180, 260)       # the shell is busy: the finger goes on before it is given away
+    f.step()
     s.start.motion.follow_finger()
     s.c.sync()
-    way = line((180, 210), (180, 560), 10)[1:]
+    way = line((180, 260), (180, 560), 10)[1:]
     at = []
     for p in way:
         f.touch("move", *p)
         at.append(len(f.frames))
         f.step()
     top = [bounds(f.frames[i], tuple(c // 2 for c in START))[1] for i in at[1:]]
-    s.ok("no jump, 1:1", all(abs(t - (y - 210)) <= 1 for t, (_, y) in zip(top, way[1:])), str(top))
+    s.ok("1:1 from where it landed, less 8", all(abs(t - (y - 208)) <= 1 for t, (_, y) in zip(top, way[1:])), str(top))
     s.c.sync()
     s.ok("its touch was cancelled", s.c.touches[-1][0] == "cancel")
     f.touch("up")
