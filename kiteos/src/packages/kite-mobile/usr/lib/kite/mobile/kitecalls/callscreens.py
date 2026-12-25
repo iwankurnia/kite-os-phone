@@ -407,12 +407,10 @@ class CallView(Gtk.Box):
 
     def choices(self, items, title):
         """Large glass rows in place of the buttons; what does not fit is scrolled to. The
-        last one goes back and is always there."""
+        way back is always there: under them, or beside them when the phone lies on its side."""
         whole = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL)
-        whole.set_margin_start(MARGIN)
-        whole.set_margin_end(MARGIN)
         head = words(title, "kc-clock")
-        whole.pack_start(head, False, False, SMALL)
+        whole.pack_start(head, False, False, 0 if self.wide else SMALL)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SMALL)
         for icon, text, pressed, on in items:
             button = Gtk.Button()
@@ -434,16 +432,22 @@ class CallView(Gtk.Box):
         back.connect("clicked", lambda *_: self.turn("main"))
         for widget in (head, box, back):
             widget.show_all()                           # what is not shown has no height
-        rest = sum(w.get_preferred_height()[1] for w in (head, back)) + 4 * SMALL + 2 * MARGIN
+        top = self.get_toplevel()
+        across = top.get_allocated_width() if isinstance(top, Gtk.Window) and top.get_allocated_width() > 100 else \
+            Gdk.Display.get_default().get_monitor(0).get_geometry().width
+        width = across // 2 - 2 * MARGIN - WIDE - 72 if self.wide else across - 2 * MARGIN
         # upright, the upper part keeps the name of who calls in sight
-        most = self.room() - rest if self.wide else int(self.room() * 0.72) - rest
-        if box.get_preferred_height()[1] > most:
-            scroll = km.Scroller(box)
-            scroll.set_propagate_natural_height(True)
-            scroll.set_max_content_height(max(112, most))
-            whole.pack_start(scroll, False, False, 0)
-        else:
-            whole.pack_start(box, False, False, 0)
+        most = self.room() - head.get_preferred_height()[1] - 4 * SMALL if self.wide else \
+            int(self.room() * 0.72) - head.get_preferred_height()[1] - 64 - 5 * SMALL
+        # as high as the rows are at this width: without one GTK reckons with words of a line each
+        scroll = km.Scroller(box)
+        scroll.set_min_content_height(max(112, min(box.get_preferred_height_for_width(width)[1], most)))
+        whole.pack_start(scroll, False, False, 0)
+        if self.wide:
+            whole.set_size_request(width, -1)
+            return self.beside(whole, Round("go-previous-symbolic", "Back", lambda: self.turn("main"), "kc-glass", 72))
+        whole.set_margin_start(MARGIN)
+        whole.set_margin_end(MARGIN)
         whole.pack_start(back, False, False, 0)
         return whole
 

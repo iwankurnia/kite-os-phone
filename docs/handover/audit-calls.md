@@ -33,6 +33,11 @@ Independent audit, 25 December 2026, from main 50e7eddf. Nothing here has run on
 - The PUK and its tries, hold and "Add call" were offered and could not work.
 - The round button covered the end of Clock's alarms and Phone's recents: mended in the kit for every app, with a check at each page's end.
 
+**Second round, over what the first had changed**
+- High: `phone.db` with a whole first page and damage behind it: the service fell at every start (reminders were read unguarded), so nothing rang at all.
+- Medium: a declined call with a text went on ringing when the text could not be kept; "Answer" in a notification failed with a damaged file; halves of texts were judged by a clock
+  that may be wrong; the answers by text were still out of reach (measured before they were shown): the picture tests now find any button under the screen's edge that nothing scrolls to.
+
 **Low:** the time of a call with a clock that is set meanwhile; the answer on a dirty sensor; words cut at 160 %; numbers shortened at their end; roles for the screen reader; the
 sixth fall of the call's screen.
 
@@ -52,3 +57,16 @@ with a card that may be lost**); whether any network takes a call without a SIM 
 how long the modem says nothing after a number was dialled.
 
 ## Runs
+| Workflow | Last | Shows |
+|---|---|---|
+| Calls and texts | 51740967343 (c5df60ed) green | 170 tests of ours, 54 of the laptop's Clock |
+| Modem daemon | 51737146484 green | what changed since is in Modem link |
+| Modem link | 51740967427 (c5df60ed) green | hold, change, take back, end one, "End, answer" through the real ModemManager |
+| Background apps, by hand | 51738823142 (4be78449) green | call 0.1 s, text, timer while all apps are frozen and 123 MB are left |
+| KiteOS tests | red for the table of graphics chips only, as on main: mended on `wip/audit-system` (2ebb5bc3) | |
+| Phone screens | PICTURES | |
+
+## Next
+1. The main session reads and merges. `kitemobile/window.py` has one small change (`clear_of`: a page ends above the round button) beside the kit's branch.
+2. The shell: an answer on the sign-in screen; `Line.emergency_note` beside its emergency pad.
+3. The phone: `MODEM.md` steps 8 and 9, then the 12 steps of `MOBILE-CALLS.md`.
