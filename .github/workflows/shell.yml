@@ -13,6 +13,7 @@ on:
       - 'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitemobile/**'
       - 'kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/phone*/**'
       - 'kiteos/src/packages/kite-shell/usr/lib/kite/shell/**'
+      - 'kiteos/src/compositor/**'
       - '.github/workflows/shell.yml'
   workflow_dispatch:
     inputs:
@@ -47,6 +48,18 @@ jobs:
           if [ -s /tmp/image.tar.zst ]; then zstd -dc /tmp/image.tar.zst | docker load
           else docker build -q -t $IMAGE tests/mobile && docker save $IMAGE | zstd -T0 -3 > /tmp/image.tar.zst; fi
       - run: sudo modprobe vkms; ls /dev/dri
+      - uses: actions/cache/restore@v4
+        id: plugins
+        with:
+          path: plugins
+          key: plugins-${{ runner.arch }}-${{ hashFiles('kiteos/src/compositor/**', 'kiteos/src/scripts/build-compositor.sh') }}
+      - name: KiteOS's plug-ins for Wayfire
+        run: |
+          ls plugins/*.deb 2>/dev/null || docker run --rm -v "$PWD:/repo" -w /repo debian:trixie \
+            bash -c 'bash kiteos/src/scripts/build-compositor.sh /repo/plugins'
+      - uses: actions/cache/save@v4
+        if: steps.plugins.outputs.cache-hit != 'true'
+        with: {path: plugins, key: '${{ steps.plugins.outputs.cache-primary-key }}'}
       - name: PINs with a real account
         if: matrix.name == 'lock'
         run: docker run --rm -v "$PWD:/repo:ro" $IMAGE /repo/tests/mobile/pin/real.sh

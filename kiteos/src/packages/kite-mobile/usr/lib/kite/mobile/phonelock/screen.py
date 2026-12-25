@@ -860,12 +860,10 @@ class Screen(Gtk.Overlay):
             self.show_keyboard(password)
 
     def add_keyboard(self, person=True):
-        from kitelock import keyboard
-        self.keyboard = keyboard.Panel(self.card.entry, person)
+        self.keyboard = km.EntryKeyboard(self.card.entry, person, on_away=lambda: self.show_keyboard(False))
         self.add_overlay(self.keyboard)
         self.keyboard.set_no_show_all(True)
-        self.keyboard.fit(*look.output()[1:])           # it may be wanted before the first layout
-        self.connect("size-allocate", lambda _w, rect: self.keyboard.fit(rect.width, rect.height))
+        self.card.entry.connect("button-release-event", lambda *_a: self.show_keyboard(True) and False)
         return self.keyboard
 
     def show_keyboard(self, on):

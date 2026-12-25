@@ -17,6 +17,7 @@ from gi.repository import Gdk, GLib, GObject, Gtk, Pango  # noqa: E402
 from . import curves, glass, metrics  # noqa: E402
 from .haptics import haptic  # noqa: E402
 from .metrics import animate, text_scale  # noqa: E402
+from .oskclient import enter_does  # noqa: E402
 from .touch import claim  # noqa: E402
 
 add_class = kiteui.add_class
@@ -116,6 +117,73 @@ def ink(name, size=metrics.ICON):
     return _ink[key]
 
 
+_weights = {}
+FULL = 0.62                     # the part of its square a KiteOS icon covers on the whole (Petal, seen over the set)
+
+
+def visual(name, size=metrics.TILE):
+    """How the coloured icon NAME has to be drawn to look as large as its
+    neighbours and to stand in the middle: (scale, dx, dy). Icons differ in
+    outline (a round clock, a flat folder, a narrow phone): of one size they
+    look large and small. The scale brings each to the same area, within
+    12 %; DX and DY (px at SIZE) bring its weight to the middle, within 4 %.
+    Worked out once for a name."""
+    if name not in _weights:
+        _weights[name] = (1.0, 0.0, 0.0)
+        info = Gtk.IconTheme.get_default().lookup_icon(name, metrics.TILE, Gtk.IconLookupFlags.FORCE_SIZE)
+        try:
+            pixbuf = info.load_icon() if info is not None else None
+        except GLib.Error:
+            pixbuf = None
+        if pixbuf is not None and pixbuf.get_has_alpha():
+            w, h, stride, data = pixbuf.get_width(), pixbuf.get_height(), pixbuf.get_rowstride(), pixbuf.get_pixels()
+            alpha = b"".join(data[y * stride + 3:y * stride + w * 4:4] for y in range(h))
+            total = sum(alpha)
+            if total:
+                rows = [sum(alpha[y * w:(y + 1) * w]) for y in range(h)]
+                columns = [sum(alpha[x::w]) for x in range(w)]
+                cx = sum((x + 0.5) * v for x, v in enumerate(columns)) / total / w
+                cy = sum((y + 0.5) * v for y, v in enumerate(rows)) / total / h
+                scale = (FULL * 255.0 * w * h / total) ** 0.5
+
+                def near(v):
+                    return max(-0.04, min(0.04, v))
+                _weights[name] = (max(0.88, min(1.12, scale)), near(0.5 - cx), near(0.5 - cy))
+    scale, dx, dy = _weights[name]
+    return scale, dx * size, dy * size
+
+
+class AppIcon(Gtk.DrawingArea):
+    """The coloured icon NAME in a square of SIZE, as large to the eye as the
+    others beside it (visual()). For a dock, Home, Start, Task view, sharing."""
+
+    def __init__(self, name, size=metrics.TILE):
+        super().__init__()
+        self.icon, self.size, self.surface = name, size, None
+        self.set_size_request(size, size)
+        self.set_valign(Gtk.Align.CENTER)
+        self.set_halign(Gtk.Align.CENTER)
+        self.connect("draw", self._draw)
+
+    def _draw(self, _widget, cr):
+        scale, dx, dy = visual(self.icon, self.size)
+        side, factor = max(1, int(round(self.size * scale))), self.get_scale_factor()
+        if self.surface is None:
+            info = Gtk.IconTheme.get_default().lookup_icon_for_scale(self.icon, side, factor, Gtk.IconLookupFlags.FORCE_SIZE)
+            if info is None:
+                return False
+            try:
+                self.surface = info.load_surface(self.get_window())
+            except GLib.Error:
+                return False
+        step = 1.0 / factor                     # on whole pixels, or the icon is soft
+        x = round(((self.size - side) / 2.0 + dx) / step) * step
+        y = round(((self.size - side) / 2.0 + dy) / step) * step
+        cr.set_source_surface(self.surface, x, y)
+        cr.paint()
+        return False
+
+
 class Column(Gtk.Box):
     """Widgets one under the other with the grid's distances: 8 under a
     section's name, 24 above one, 12 between cards; 16 to both edges (MARGIN),
@@ -160,14 +228,20 @@ def Panel(child):                       # noqa: N802
 
 
 def pill_text(label, use="tab"):
-    """The words of a tab: they grow with the text size to 130 % and no
-    further (the audit's decision: the pill keeps its size)."""
-    px, line = metrics.WORDS[use]
-    attrs = Pango.AttrList()
-    attrs.insert(Pango.attr_size_new_absolute(int(px * min(text_scale(), metrics.CUT_SCALE) * Pango.SCALE)))
-    attrs.insert(Pango.attr_line_height_new(line / (px * metrics.FONT_LINE)))
-    label.set_attributes(attrs)
+    """The words in something that keeps its size (a pill, a key, the status
+    bar): they grow with the text size to 130 % and no further."""
+    label.kite_px = metrics.WORDS[use][0] * min(text_scale(), metrics.CUT_SCALE)
+    label.set_attributes(tab_words(label.kite_px, use))
     return label
+
+
+def tab_words(px, use="tab"):
+    """Pango attributes for words at PX, with the line height of USE."""
+    size, line = metrics.WORDS[use]
+    attrs = Pango.AttrList()
+    attrs.insert(Pango.attr_size_new_absolute(int(px * Pango.SCALE)))
+    attrs.insert(Pango.attr_line_height_new(line / (size * metrics.FONT_LINE)))
+    return attrs
 
 
 # ---------------------------------------------------------------- touch --
@@ -972,30 +1046,56 @@ class _Choice:
 class TabPill(Gtk.Box, _Choice):
     """An app's places, up to five, in a pill floating over the page's foot,
     centred on the screen: TabPill([("alarms", "Alarms"), ...], on_change).
-    Names that do not fit shorten; the chosen one last. The screen reader
-    has them whole. A window puts it in place: window.set_tabs(...)."""
+    A window puts it in place: window.set_tabs(...).
+
+    The chosen tab is a pill in the pill: 4 from the edge all round with a
+    parallel corner, as KiteOS's segmented controls on the laptop, and 12
+    beside its words; the gaps between tabs are equal. When the names need more
+    than the pill's room, it takes the page's whole width (margins 16), then
+    the gaps close, then the words get smaller by the sizes of the type table,
+    12 at least. The same rule for large text: the words grow with it to 130 %,
+    but only as far as all of them stay whole, because "World ..." in 18 says
+    less than "World clock" in 13, and the page's title repeats the chosen one
+    large. Only when 12 is still too wide do names shorten, the chosen one
+    last. The screen reader has them whole."""
 
     def __init__(self, items, on_change=None, active=None, on_again=None):
         super().__init__()
         self._setup(items, active, on_change)
         self.on_again = on_again
-        add_class(self, "km-tabs", "km-tight" if len(self.items) > 3 or any(len(i) > 2 and i[2] for i in self.items) else None)
+        add_class(self, "km-tabs")
         self.set_halign(Gtk.Align.CENTER)
         self.set_valign(Gtk.Align.END)
         for item in self.items:
             self.pack_start(self._button(item, "km-tab"), False, False, 0)
         self.set_active_id(self.active)
         glass.behind(self, glass.Glass(metrics.OFTEN // 2))
-        self._text()
+        self.screen = metrics.SCREEN[0]
+        self.fit()
         settings = Gtk.Settings.get_default()
-        handler = settings.connect("notify::gtk-xft-dpi", lambda *_: self._text())
+        handler = settings.connect("notify::gtk-xft-dpi", lambda *_: self.fit())
         self.connect("destroy", lambda *_: settings.disconnect(handler))
         self.get_accessible().set_role(_role("PAGE_TAB_LIST"))
         self.show_all()
 
-    def _text(self):
+    def fit(self, screen=None):
+        """Choose the size of the words for a SCREEN so wide."""
+        self.screen = screen or self.screen
+        biggest = metrics.WORDS["tab"][0] * min(metrics.text_scale(), metrics.CUT_SCALE)
+        sizes = [biggest] + [px for px in (18, 16, 14, 13, 12) if px < biggest]
+        beside = [metrics.MINOR + metrics.SMALL if len(i) > 2 and i[2] else 0 for i in self.items]
+
+        def measure(px):
+            found = []
+            for (key, words, *_icon), more in zip(self.items, beside):
+                layout = self.labels[key].create_pango_layout(words)
+                layout.set_attributes(tab_words(px))
+                found.append(layout.get_pixel_size()[0] + 1 + more)
+            return found
+        px = curves.pill_size(sizes, measure, self.screen - 2 * metrics.MARGIN - 2)
         for label in self.labels.values():
-            pill_text(label)
+            label.set_attributes(tab_words(px))
+            label.kite_px = px                  # what the tests read
 
     def chosen_again(self):
         if self.on_again:
@@ -1007,26 +1107,29 @@ class TabPill(Gtk.Box, _Choice):
         p, b = ctx.get_padding(state), ctx.get_border(state)
         return p.left + b.left, p.right + b.right, p.top + b.top, p.bottom + b.bottom
 
+    def _words(self):
+        """What the names need. (A tab's button has them between 12 of room, and
+        4 clear all round, which lie over its neighbour's.)"""
+        around = 2 * (curves.PILL_BESIDE + curves.PILL_EDGE)
+        return [max(metrics.TARGET, k.get_preferred_width()[1]) - around for k in self.get_children()]
+
     def do_get_preferred_width(self):
         left, right, _t, _b = self._pad()
-        kids = self.get_children()
-        return (len(kids) * metrics.TARGET + left + right,
-                sum(max(metrics.TARGET, k.get_preferred_width()[1]) for k in kids) + left + right)
+        words = self._words()
+        wish = sum(words) + 2 * curves.PILL_BESIDE * len(words) + curves.PILL_EDGE * (len(words) + 1)
+        return len(words) * metrics.TARGET + left + right, wish + left + right
 
     def do_size_allocate(self, allocation):
         Gtk.Box.do_size_allocate(self, allocation)          # the pill itself
         left, right, top, bottom = self._pad()
         kids = self.get_children()
         first = next((i for i, k in enumerate(kids) if k.kite_item == self.active), None)
-        widths = curves.share_widths([max(metrics.TARGET, k.get_preferred_width()[1]) for k in kids],
-                                     allocation.width - left - right, first, metrics.TARGET)
-        x = allocation.x + left
-        for kid, width in zip(kids, widths):
+        places = curves.pill_places(self._words(), allocation.width - left - right, first)
+        for kid, (x, width) in zip(kids, places):
             rect = Gdk.Rectangle()
-            rect.x, rect.y = int(x), allocation.y + top
-            rect.width, rect.height = max(1, int(width)), max(1, allocation.height - top - bottom)
+            rect.x, rect.y = int(allocation.x + left + x - curves.PILL_EDGE), allocation.y + top
+            rect.width, rect.height = max(1, int(width) + 2 * curves.PILL_EDGE), max(1, allocation.height - top - bottom)
             kid.size_allocate(rect)
-            x += int(width)
 
 
 def _role(name):
@@ -1081,16 +1184,21 @@ class SearchField(Gtk.SearchEntry):
         super().__init__(placeholder_text=placeholder)
         add_class(self, "km-search")
         set_name(self, placeholder)
+        self.set_input_hints(Gtk.InputHints.NO_SPELLCHECK)
+        enter_does(self, "Search")
         if on_change:
             self.connect("search-changed", lambda e: on_change(e.get_text()))
 
 
 class Field(Gtk.Box):
     """One line of text with its name over it, and what is wrong with it
-    under it. PURPOSE is the keyboard's: "name", "number", "phone", "email",
-    "url", "password"."""
+    under it. PURPOSE is the keyboard's: "name", "number", "digits", "phone",
+    "email", "url", "password", "pin"; None is ordinary text, which begins with
+    a capital. ENTER is what the keyboard's Enter says: "Next" goes to the next
+    field by itself, "Done" is the word when ON_DONE is given."""
 
-    def __init__(self, name, text="", placeholder=None, purpose=None, on_change=None, on_done=None):
+    def __init__(self, name, text="", placeholder=None, purpose=None, on_change=None, on_done=None,
+                 enter=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=metrics.SMALL)
         self.entry = Gtk.Entry(text=text)
         add_class(self.entry, "km-field")
@@ -1098,9 +1206,11 @@ class Field(Gtk.Box):
             self.entry.set_placeholder_text(placeholder)
         if purpose:
             self.entry.set_input_purpose(getattr(Gtk.InputPurpose, purpose.upper()))
-            if purpose == "password":
+            if purpose in ("password", "pin"):
                 self.entry.set_visibility(False)
                 self._eye()
+        else:
+            self.entry.set_input_hints(Gtk.InputHints.UPPERCASE_SENTENCES)
         self.name_label = Label(name, "km-field-name", lines=2, use="section")
         self.name_label.set_mnemonic_widget(self.entry)
         set_name(self.entry, name)
@@ -1112,6 +1222,11 @@ class Field(Gtk.Box):
             self.entry.connect("changed", lambda e: on_change(e.get_text()))
         if on_done:
             self.entry.connect("activate", lambda e: on_done(e.get_text()))
+        elif enter is None:
+            enter = "Next"
+        if enter == "Next":
+            self.entry.connect("activate", lambda e: e.get_toplevel().child_focus(Gtk.DirectionType.TAB_FORWARD))
+        enter_does(self.entry, enter or "Done")
 
     def _eye(self):
         end = Gtk.EntryIconPosition.SECONDARY

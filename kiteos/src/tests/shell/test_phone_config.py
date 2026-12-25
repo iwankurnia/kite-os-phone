@@ -40,7 +40,7 @@ def test_a_phone_gets_its_own_plugins(tmp_path):
     plugins = found["core"]["plugins"].split()
     assert plugins[0] == "kite-mobile-motion" and not FIGHTS & set(plugins)
     assert "autostart" in plugins and "session-lock" in plugins         # or no shell is started, no phone locked
-    assert found["workarounds"]["enable_input_method_v2"] == "true" and "input-method-v1" not in plugins
+    assert "enable_input_method_v2" not in found["workarounds"] and "input-method-v1" in plugins     # what the keyboard speaks
     assert found["kite-mobile-motion"]["reduce_motion"] == "true"
     assert found["kite-mobile-motion"]["bubble_ink"] == "\\#FFFFFFFF"
 

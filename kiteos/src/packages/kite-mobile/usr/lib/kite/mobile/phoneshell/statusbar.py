@@ -233,10 +233,9 @@ class GestureBar(Inked):
             self.keys.set_visible(on)
             self._let_through()
 
-    @staticmethod
-    def _keyboard():
-        from kiteshell import osk
-        osk.toggle_keyboard()
+    def _keyboard(self):
+        if getattr(self.shell, "keys", None) is not None:
+            self.shell.keys.toggle()
 
     def _let_through(self):
         import cairo

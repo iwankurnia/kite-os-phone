@@ -379,3 +379,14 @@ def test_the_frosted_wallpaper_has_no_dark_foot():
         data, stride, high = surface.get_data(), surface.get_stride(), surface.get_height()
         light = [sum(data[y * stride + 40:y * stride + 43]) for y in (high - 9, high - 1)]
         assert light[1] > light[0] * .9, (width, height, light)
+
+
+def test_keyboard_button_only_where_it_is_needed():
+    from phoneshell import keys
+    app = {"base": "app", "keyboard": False, "keyboard_button": False, "panel": ""}
+    assert not keys.button_wanted(app, False, True)             # it opens by itself
+    assert keys.button_wanted(app, True, True)                  # the app cannot say where its fields are
+    assert keys.button_wanted(dict(app, keyboard_button=True), False, True)
+    assert keys.button_wanted(app, False, False)                # "Open it by itself" is off
+    for state in (dict(app, keyboard=True), dict(app, base="home"), dict(app, panel="start")):
+        assert not keys.button_wanted(state, True, False)

@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: KiteOS <kiteos@localhost>
+Subject: [PATCH] ASoC: samsung: abox: Bluetooth call streams no longer than the ring they use
+
+While a call goes over Bluetooth the DSP is given the ring in the memory it shares
+with the Bluetooth core in place of the stream's own buffer, but the size of the
+latter: up to 128 KiB for a ring of 8. It would have written over what lies behind
+the ring, among it the ring of the other direction, and then into memory that is
+not mapped, on which the DSP is stopped and with it all sound until a restart.
+Four periods of 1024 frames, a common choice, are 16 KiB.
+
+Refuse what does not fit.
+
+
+---
+--- a/sound/soc/samsung/abox/abox_rdma.c
++++ b/sound/soc/samsung/abox/abox_rdma.c
+@@ -1155,6 +1155,15 @@
+ 	ABOX_IPC_MSG msg;
+ 	struct IPC_PCMTASK_MSG *pcmtask_msg = &msg.msg.pcmtask;
+ 
++	/* the DSP uses the Bluetooth core's ring then, which is smaller than ours */
++	if (abox_is_bt_probed() && data->abox_data->bt_status_mic && id == ABOX_ID_RDMA6 &&
++	    params_buffer_bytes(params) > sizeof_field(struct scsc_bt_audio_abox,
++			bt_to_abox_streaming_if_data)) {
++		dev_err(dev, "%u bytes are too much for a Bluetooth call\n",
++				params_buffer_bytes(params));
++		return -EINVAL;
++	}
++
+ 	dev_dbg(dev, "%s[%d]\n", __func__, id);
+ 
+ 	result = snd_pcm_lib_malloc_pages(substream,
+--- a/sound/soc/samsung/abox/abox_wdma.c
++++ b/sound/soc/samsung/abox/abox_wdma.c
+@@ -93,6 +93,15 @@
+ 	ABOX_IPC_MSG msg;
+ 	struct IPC_PCMTASK_MSG *pcmtask_msg = &msg.msg.pcmtask;
+ 
++	/* the DSP uses the Bluetooth core's ring then, which is smaller than ours */
++	if (abox_is_bt_probed() && data->abox_data->bt_status_spk && id == ABOX_ID_WDMA0 &&
++	    params_buffer_bytes(params) > sizeof_field(struct scsc_bt_audio_abox,
++			abox_to_bt_streaming_if_data)) {
++		dev_err(dev, "%u bytes are too much for a Bluetooth call\n",
++				params_buffer_bytes(params));
++		return -EINVAL;
++	}
++
+ 	dev_dbg(dev, "%s[%d]\n", __func__, id);
+ 
+ 	result = snd_pcm_lib_malloc_pages(substream,

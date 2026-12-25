@@ -67,6 +67,34 @@ Import it as `import kitemobile as km` or `from kitemobile import Page`, never f
 `km.active()` says whether this is a phone: `CHASSIS=handset` in `/etc/machine-info`, or the word `handset` in
 `/usr/share/kite/device/chassis`, which the device package ships. `KITE_MOBILE=1` or `0` overrides it.
 
+## Text fields and the keyboard
+The phone's keyboard comes when a finger taps a field, in every app, and goes by itself; an app does nothing for it but say what a
+field is for:
+- `km.Field(name, purpose="email")`: `name`, `number`, `digits`, `phone`, `email`, `url`, `password`, `pin`. In your own `Gtk.Entry`:
+  `set_input_purpose`, and `set_input_hints(Gtk.InputHints.UPPERCASE_SENTENCES)` for sentences.
+- What Enter says: `Field(on_done=...)` "Done", else "Next" and it goes on; `enter="Send"` for another word.
+- A page whose one purpose is typing sets `page.typing = True`: the keyboard comes with it. No other page may bring it up.
+- The window gets shorter; the page scrolls its field into sight and `Page(foot=...)` stays above the keys.
+- Something of your own that a tap anywhere means writing in (a terminal, a page of Notes) calls `kiteui.tap_types(widget)` once.
+- Where there is no input method (lock screen, first start): `board = km.EntryKeyboard(entry)`, an overlay child with the calls of
+  `kitelock.keyboard.Panel` (`set_reveal_child`, `keys_height`), and `board.type_into(other_entry)`.
+
+**For the shell:** it starts `/usr/lib/kite/mobile/kite-mobile-keyboard` with the session (not on the lock screen) and keeps it running.
+`org.kiteos.Keyboard` on the session bus has `Show`, `Hide`, `Toggle`, `Action(words)` and the properties `Shown` and `Deaf`. Deaf is
+true while an X11 program is in front, which cannot say when a field has the focus: show a keyboard button on the gesture bar
+then, which calls `Toggle`. The compositor needs the plug-ins `input-method-v1` and `kite-keyboard`.
+
+The compositor's half says the same as Deaf in `kite-mobile/state` (`keyboard_button`).
+
+`tests/mobile/typing_toolkits.py` taps and types in GTK 3, GTK 4, Qt 6, X11, Terminal and the kit's own fields. What each toolkit tells:
+
+| | Says a field has the focus | Its purpose | |
+|---|---|---|---|
+| GTK 3, GTK 4 | text-input-v3 | yes | GTK 3 tells the text before the cursor as it was before the tap: no capital is guessed then |
+| Qt 6 | text-input-v3, with no setting | yes | PyQt6 of Debian 13; `QT_WAYLAND_TEXT_INPUT_PROTOCOL` changes nothing. It does not say that a button took the focus: Back or the arrow on the strip puts the keyboard away |
+| X11 | no | no | the button on the gesture bar; keys arrive as key presses |
+| Terminal (VTE) | text-input-v3 | no | its cursor is not where the finger is: `kiteui.tap_types` |
+
 ## One grid, few sizes
 [PHONE-UX.md](PHONE-UX.md) ("Spacing", "Balance") has the reasons; `kitemobile/metrics.py` has the values, and a screen uses the
 names, **never a number of its own**:
@@ -82,8 +110,31 @@ names, **never a number of its own**:
 - `page.add(...)` and `km.Column` put the right room between things by themselves (8 under a section's name, 24 over one, 12
   between cards) and 16 at both sides. Rows, tiles (`km.Tiles`) and panels (`km.Panel`) do the same inside.
 - An icon button at the side of a page or card gets `side="start"` or `"end"`: what is drawn of the symbol then ends on the margin.
+- App icons in a row, a dock or a grid: `km.AppIcon(name, size)`. It scales each to the same area for the eye and puts its weight
+  in the middle (`km.visual(name, size)` gives the numbers). A bar that holds things gets the CSS class `km-bar`; the harness then
+  measures the same room, 12 at least, on all four sides, and no less between things than at the ends.
 - Debian's Inter has fixed weights, so the 650 of the table is 600 (SemiBold), the nearest.
+- The tab pill (`set_tabs`) has 12 beside the words of the chosen tab, 4 from it to the edge all round and equal gaps, always. Names that
+  need more: first it takes the page's whole width, then the gaps close, then the words go down the sizes 14, 13, 12. With large text they grow to
+  130 %, but only as far as every name stays whole ("World clock" in 13 says more than "World …" in 18, and the page's title has the
+  chosen name large). Below 12 names shorten; use fewer or shorter ones. The harness measures it.
 - One filled button in the accent on a page. Without tabs the main action is a wide button (`Page(foot=...)`), not a round one.
+
+## What it costs
+Measured by `tests/mobile/perf.py` in every run (artifact, `perf/perf.json`) on GitHub's arm64 machine, one core drawing in software. The
+phone's cores are three to five times slower: good for comparing, no promise for the phone.
+
+| 25 December 2026, run 51655779532 | |
+|---|---|
+| `import` until the widgets are there | 142 ms; GTK alone 111, kiteui on a laptop 123, `kitemobile.active()` 0 |
+| Gallery: start to first frame, memory | 147 ms; 78 MB counted fairly (PSS), 39 MB of it its own |
+| A page with 200 rows | 470 ms, 84 MB: build long lists in pieces (`chooser.py` shows how) |
+| A frame while a list glides, 360 x 740 at scale 3 | 3.3 ms in the middle, 7.1 at 95 %, 11 the worst; 48 row drawings in 103 frames (rows are not drawn again) |
+| A page change | one frame, 11 ms; then the compositor's |
+| Mica behind a title | drawn once, then copied: no difference within the noise |
+
+- Do not draw a large area for each frame; `Glass` and `Mica` are pictures that are kept, one for each size and place.
+- Heavy imports (`gi.repository` modules beside GTK, `json` of large files) belong into `on_shown`.
 
 ## Prove it: a picture in CI
 ```bash
@@ -102,7 +153,7 @@ allow = 'World clock' takes 40 x 48         # a finding that is right as it is: 
 draft = the reason                          # findings are listed as "todo" and do not fail the run
 ```
 The workflow **Phone screens** (two to three minutes for a few, about ten for all on four machines, on every push that touches the packages) opens each in a headless Wayfire at
-1080 x 2220, scale 3, and fails when something reaches past the screen, a target is under 48 x 48 (56 for rows and main
+1080 x 2220, scale 3, with the phone's own plug-ins (`phone.ini`, so sheets and dialogs stand where they do on the phone), and fails when something reaches past the screen, a target is under 48 x 48 (56 for rows and main
 buttons, 64 in a corner), words are cut off or lie over others, contrast is under 4.5:1 (measured in the picture), a button has
 no name for the screen reader, a field hides behind the keyboard, an edge is off the grid, two sides differ, rows of a card do not
 start on one line, something is not in the middle, or a size, weight, radius or height is not of the families. Shortened words ("…") are listed as notes: read them.

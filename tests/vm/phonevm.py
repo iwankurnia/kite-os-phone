@@ -4,8 +4,9 @@
   phonevm.py <folder from prepare.sh> <folder for screenshots and logs>
 
 An arm64 machine with a 1080 x 2220 screen and a touch screen, no keyboard: the
-first-start setup, an account made, the login page, the desktop, and the
-start-up image's own screens when something is wrong. Everything asked of the
+first start from "Start" to Home with a finger, its keyboard and a PIN, the
+sign-in, the phone's Home, app list, shades, Task view and lock screen, a
+password question, and the start-up image's own screens when something is wrong. Everything asked of the
 running system goes through a root shell the test adds (prepare.sh). Writes
 report.md; ends with 1 when a check failed.
 """
@@ -19,10 +20,15 @@ import sys
 import threading
 import time
 
-WIDTH, HEIGHT = 1080, 2220
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(HERE, "../../kiteos/src/packages/kite-mobile/usr/lib/kite/mobile/kitemobile"))
+import keymodel as K  # noqa: E402  (where the phone's keyboard has its keys)
+
+WIDTH, HEIGHT, SCALE = 1080, 2220, 3
 KVM = os.access("/dev/kvm", os.R_OK | os.W_OK)
 SLOW = 1 if KVM else 2                      # emulated: allow this many times longer
-ACCOUNT, PASSWORD = "sam", "kite"
+ACCOUNT, PIN = "sam", "204118"
+SHELL = "/usr/lib/kite/mobile/kite-mobile-shell"
 
 
 class VM:
@@ -105,18 +111,48 @@ class VM:
         for c in text:
             self.key(c)
 
-    def tap(self, x, y):
-        """A finger at pixel X, Y."""
+    def tap(self, x, y, to=None):
+        """A finger at pixel X, Y, and drawn to TO."""
         def data(axis, value):
             return {"type": "mtt", "data": {"type": "data", "slot": 0, "tracking-id": 1, "axis": axis, "value": value}}
-        px, py = int(x * 0x7FFF / WIDTH), int(y * 0x7FFF / HEIGHT)
+        def at(x, y):
+            return data("x", int(x * 0x7FFF / WIDTH)), data("y", int(y * 0x7FFF / HEIGHT))
         start = {"type": "mtt", "data": {"type": "begin", "slot": 0, "tracking-id": 1, "axis": "x", "value": 0}}
         touch = {"type": "btn", "data": {"button": "touch", "down": True}}
-        self.command("input-send-event", events=[touch, start, data("x", px), data("y", py)])
+        self.command("input-send-event", events=[touch, start, *at(x, y)])
         time.sleep(0.15)
+        if to is not None:
+            for i in range(1, 25):
+                self.command("input-send-event", events=[
+                    {"type": "mtt", "data": {"type": "update", "slot": 0, "tracking-id": 1, "axis": "x", "value": 0}},
+                    *at(x + (to[0] - x) * i / 24, y + (to[1] - y) * i / 24)])
+                time.sleep(0.02)
         self.command("input-send-event", events=[
             {"type": "mtt", "data": {"type": "end", "slot": 0, "tracking-id": -1, "axis": "x", "value": 0}},
             {"type": "btn", "data": {"button": "touch", "down": False}}])
+
+    def touch(self, x, y, rest=1.0):
+        """A tap in the phone's logical units (360 x 740)."""
+        self.tap(x * SCALE, y * SCALE)
+        time.sleep(rest * (1 if KVM else 1.6))
+
+    def drag(self, x, y, x1, y1, rest=2.0):
+        self.tap(x * SCALE, y * SCALE, (x1 * SCALE, y1 * SCALE))
+        time.sleep(rest * SLOW)
+
+    def pin(self, digits, xs, ys):
+        """DIGITS on a pad with its columns at XS and its rows at YS."""
+        for d in digits:
+            i = "123456789 0".index(d)
+            self.touch(xs[i % 3], ys[i // 3], 0.35)
+
+    def type(self, words, purpose=K.NORMAL):
+        """WORDS on the phone's keyboard, "\n" is its Enter."""
+        for c in words:
+            for line in K.places(K.layout(K.first_page(purpose), purpose), WIDTH // SCALE):
+                for key, x, y, w, h in line:
+                    if key.kind == K.ENTER if c == "\n" else key.kind == K.CHAR and key.text == c:
+                        self.touch(x + w / 2, HEIGHT // SCALE - K.height() + y + h / 2, 0.4)
 
     def picture(self):
         path = os.path.join(self.out, ".%s.ppm" % self.name)
@@ -318,16 +354,87 @@ def first_start(folder, out, r):
     r.note("What listens, root's password, accounts before the setup", text)
     code, _text = vm.run("ss -Hltn | grep -v '127\\.0\\.0\\.\\|\\[::1\\]'")
     r.check("no port is open to the network", code == 1, _text if code != 1 else "")
-    # The rest of the setup by its own helper: an account, then the login page
-    code, text = vm.run("printf '%s\\n' | /usr/lib/kite/setup/kite-setup-apply user %s 'Sam Kite' && /usr/lib/kite/setup/kite-setup-apply finish %s"
-                        % (PASSWORD, ACCOUNT, ACCOUNT), 120)
-    r.check("the setup makes the account", code == 0, text.splitlines()[-1] if text else "")
+    try:
+        walk(vm, r)
+    except Exception as e:                      # noqa: BLE001
+        r.check("the first start is walked through", False, "%s: %s" % (type(e).__name__, e))
+    code, _text = vm.run("id %s && [ ! -e /var/lib/kite/setup/pending ]" % ACCOUNT)
+    if not r.check("the first start makes the account and is over", code == 0):
+        # by its own helper, so that the second start has something to show
+        vm.run("printf '%s\n' | /usr/lib/kite/setup/kite-setup-apply user %s 'Sam' && /usr/lib/kite/setup/kite-setup-apply finish %s"
+               % (PIN, ACCOUNT, ACCOUNT), 120)
+    code, text = vm.run("grep -rls -e %s /var/lib/kite /home /etc /var/log 2>/dev/null; %s | grep -c -e %s" % (PIN, JOURNAL, PIN))
+    r.check("the PIN is written down nowhere", text == "0", text)
     vm.wait("[ ! -e /var/lib/kite/boot/attempts ]", "kite-boot-ok", 60)
     code, _text = vm.run("[ ! -e /var/lib/kite/boot/attempts ]")
     r.check("a start that reached the login screen is not counted as failed", code == 0)
     _code, text = vm.run("systemctl --failed --no-legend --plain; " + JOURNAL + "-p err | tail -n 40", 60)
     r.note("Failed units and errors, first start", text)
     r.check("it switches off", vm.off())
+
+
+def walk(vm, r):
+    """The first start as a person goes through it: a finger, the keyboard for the name, a PIN twice."""
+    def page():
+        _code, text = vm.run("sed -n 's/.*\"page\": \"\\([a-z]*\\)\".*/\\1/p' /var/lib/kite/setup/state.json")
+        return text or "hello"
+    seen, last, same = [], "", 0
+    end = time.time() + 420 * SLOW
+    while time.time() < end:
+        now = page()
+        same = same + 1 if now == last else 0
+        if now != last:
+            seen.append(now)
+        last = now
+        if same > 12:
+            raise RuntimeError("stays at " + now)
+        if now == "name" and not same:
+            time.sleep(2 * SLOW)
+            vm.touch(180, 491, 2.5 * SLOW)
+            vm.type("sam")
+            vm.shot("01-setup-name", 2, 12)
+            vm.type("\n")
+        elif now == "pin":
+            if not same:
+                time.sleep(2 * SLOW)
+            vm.pin(PIN, (92, 180, 268), (361, 441, 521, 601))
+            if not same:
+                time.sleep(2 * SLOW)
+                vm.shot("01-setup-pin", 2, 12)
+        elif now == "wifi" and same > 2:
+            vm.touch(180, 616)                  # no network: go on without
+        elif now == "gestures" and same:
+            vm.shot("01-setup-end", 1, 6)
+            break
+        else:
+            vm.touch(180, 672)
+        time.sleep(2.5 * SLOW)
+    r.check("the first start goes from page to page by touch", {"name", "pin", "gestures"} <= set(seen), " ".join(seen))
+    ok = vm.wait("pgrep -u %s -f %s$" % (ACCOUNT, SHELL), "Home", 240)
+    r.check("it ends at Home, without asking for the PIN again", ok)
+    if ok:
+        settled(vm)
+        vm.shot("01-setup-home")
+
+
+def settled(vm):
+    """The login's picture stays for a while, then the compositor's plain colour shows until Home has drawn."""
+    time.sleep(12 * SLOW)
+    seen = 0
+    for _i in range(30):
+        seen = seen + 1 if vm.look()[2] > 40 else 0
+        if seen == 3:
+            break
+        time.sleep(3)
+
+
+def motion(vm):
+    """What the compositor's gestures plug-in says: Home, an app or Task view, and which panel is open."""
+    code, text = vm.run(SESSION + "kite-wf call kite-mobile/state", 20)
+    try:
+        return json.loads(text) if code == 0 else {}
+    except ValueError:
+        return {}
 
 
 def second_start(folder, out, r):
@@ -340,29 +447,26 @@ def second_start(folder, out, r):
     time.sleep(5 * SLOW)
     _w, _h, colours = vm.shot("02-login")
     r.check("the login page shows", colours > 40, "%d colours" % colours)
-    # A USB keyboard for the password only: with one, KiteOS is no tablet
-    vm.command("device_add", driver="usb-kbd", id="kbd", bus="usb.0")
-    time.sleep(4 * SLOW)
-    vm.words(PASSWORD)
-    vm.key("ret")
-    time.sleep(2)
-    vm.command("device_del", id="kbd")
-    ok = vm.wait("pgrep -u %s -x wayfire && pgrep -u %s -f shell/kite-shell$" % (ACCOUNT, ACCOUNT), "the desktop", 180)
-    r.check("signing in starts the desktop", ok)
-    # The login's picture stays for a while, then the compositor's plain colour
-    # shows until the desktop has drawn: it has when it is still there later.
-    time.sleep(20 * SLOW)
-    seen = 0
-    for _i in range(30):
-        seen = seen + 1 if vm.look()[2] > 40 else 0
-        if seen == 3:
-            break
-        time.sleep(5)
-    _w, _h, colours = vm.shot("03-desktop")
-    r.check("the desktop shows", ok and colours > 40, "%d colours" % colours)
+    vm.pin("111111", (84, 180, 276), (319, 407, 495, 583))
+    time.sleep(6 * SLOW)
+    vm.shot("02-login-wrong", 2, 12)
+    code, _text = vm.run("pgrep -u %s -x wayfire" % ACCOUNT)
+    r.check("a wrong PIN does not sign in", code != 0)
+    vm.pin(PIN, (84, 180, 276), (319, 407, 495, 583))
+    ok = vm.wait("pgrep -u %s -x wayfire && pgrep -u %s -f %s$" % (ACCOUNT, ACCOUNT, SHELL), "the phone's shell", 180)
+    r.check("the PIN signs in and starts the phone's shell", ok)
+    settled(vm)
+    _w, _h, colours = vm.shot("03-home")
+    r.check("Home shows", ok and colours > 40, "%d colours" % colours)
+    state = motion(vm)
+    r.check("the phone's gestures are loaded", state.get("base") == "home", str(state)[:200])
+    code, text = vm.run("pgrep -u %s -f shell/kite-shell$; pgrep -u %s -f kite-osk$" % (ACCOUNT, ACCOUNT))
+    r.check("the laptop's shell and keyboard do not run", text == "", text)
+    code, _text = vm.run("pgrep -u %s -f kite-mobile-keyboard$" % ACCOUNT)
+    r.check("the phone's keyboard does", code == 0)
     _code, text = vm.run(SESSION + "wlr-randr")
     r.note("Screen", text)
-    r.check("the screen has the phone's scale", "Scale: 2.5" in text)
+    r.check("the screen has the phone's scale", "Scale: 3" in text)
     code, text = vm.run("tr '\\0' '\\n' < /proc/$(pgrep -u %s -x wayfire | head -n 1)/environ | grep ^GSK_RENDERER=" % ACCOUNT)
     r.check("GTK 4 is told to draw with cairo", text == "GSK_RENDERER=cairo", text)
     time.sleep(20)
@@ -371,15 +475,25 @@ def second_start(folder, out, r):
     r.note("Memory, running services, timers and the largest programs, desktop idle", text)
     code, _text = vm.run("swapon --show=NAME --noheadings | grep -q zram")
     r.check("swap is compressed memory", code == 0)
-    for name, command in (("04-start", "kite-shell-action start"), ("05-quick-settings", "kite-shell-action quick-settings")):
-        code, text = vm.run(SESSION + command, 30)
+    for name, command, panel in (("04-start", "start", "start"), ("05-quick-settings", "quick-settings", "shade_right"),
+                                 ("05-notifications", "notifications", "shade_left")):
+        code, text = vm.run(SESSION + "kite-shell-action " + command, 30)
         time.sleep(4 * SLOW)
         vm.shot(name)
-        r.check("%s opens" % name[3:], code == 0, text)
+        state = motion(vm)
+        r.check("%s opens" % name[3:], code == 0 and state.get("panel") == panel, text or str(state)[:200])
         vm.run(SESSION + "kite-shell-action close-popups", 20)
-        if name == "04-start":
-            vm.run(SESSION + command, 20)
         time.sleep(2 * SLOW)
+    vm.drag(180, 734, 180, 300)
+    state = motion(vm)
+    r.check("a finger swipes Start open", state.get("panel") == "start", str(state)[:200])
+    vm.touch(180, 619, 3 * SLOW)
+    r.check("a tap into its search opens the keyboard", motion(vm).get("keyboard") is True)
+    vm.type("cal")
+    time.sleep(2 * SLOW)
+    vm.shot("04-search", 2, 12)
+    vm.run(SESSION + "kite-shell-action home", 20)
+    time.sleep(3 * SLOW)
     vm.run("systemd-run --quiet --uid=%s --setenv=XDG_RUNTIME_DIR=/run/user/$(id -u %s) --setenv=WAYLAND_DISPLAY=%s "
            "--setenv=XDG_CURRENT_DESKTOP=KiteOS --setenv=GDK_BACKEND=wayland kite-settings" % (ACCOUNT, ACCOUNT, SOCKET))
     time.sleep(20 * SLOW)
@@ -387,12 +501,44 @@ def second_start(folder, out, r):
     code, _text = vm.run(SESSION + "_WAYFIRE_SOCKET=/run/user/$(id -u %s)/kite-wayfire.socket kite-wf call window-rules/list-views "
                          "| grep -q '\"title\": *\"Settings\"'" % ACCOUNT)
     r.check("Settings opens", code == 0)
+    vm.run(SESSION + "kite-shell-action task-view", 20)
+    time.sleep(3 * SLOW)
+    vm.shot("06-task-view")
+    r.check("Task view opens", motion(vm).get("base") == "tasks")
+    vm.run(SESSION + "kite-shell-action home", 20)
+    time.sleep(2 * SLOW)
+    questions(vm, r)
     _code, text = vm.run("systemctl --failed --no-legend --plain; echo; tail -n 60 /home/%s/.local/state/kite/session.log; echo; " % ACCOUNT
                          + JOURNAL + "-p err | tail -n 40", 60)
     r.note("Failed units, the session's log and errors", text)
     code, text = vm.run("systemctl --failed --no-legend --plain")
     r.check("no unit has failed", text == "", text)
     vm.off()
+
+
+def questions(vm, r):
+    """The lock screen and the question for the password take the PIN by touch."""
+    vm.run(SESSION + "kite-shell-action lock", 20)
+    ok = vm.wait("pgrep -u %s -f kite-lock" % ACCOUNT, "the lock screen", 30)
+    time.sleep(6 * SLOW)
+    vm.shot("07-lock")
+    vm.drag(180, 560, 180, 200)
+    vm.shot("07-lock-pin", 2, 12)
+    vm.pin(PIN, (84, 180, 276), (319, 407, 495, 583))
+    gone = vm.wait("! pgrep -u %s -f kite-lock" % ACCOUNT, "the phone unlocked", 40)
+    r.check("the lock screen comes and opens with the PIN", ok and gone, "" if ok else "it did not come")
+    # as an app of the session, so that polkit knows who is asked
+    vm.run(SESSION + "systemd-run --user --quiet sh -c 'pkexec --user root /usr/bin/id -u > /home/%s/asked 2>&1'" % ACCOUNT, 20)
+    time.sleep(8 * SLOW)
+    vm.shot("08-password")
+    up = motion(vm).get("keyboard") is True
+    r.check("the password question brings the keyboard", up)
+    if up:
+        vm.type(PIN + "\n", K.PIN)
+    ok = vm.wait("grep -qx 0 /home/%s/asked" % ACCOUNT, "the PIN taken", 30)
+    _code, text = vm.run("cat /home/%s/asked" % ACCOUNT)
+    r.check("and takes the PIN", ok, text)
+    vm.shot("08-password-after", 2, 12)
 
 
 def damaged(folder, out, r):
@@ -416,6 +562,13 @@ def damaged(folder, out, r):
     time.sleep(2 * SLOW)
     vm.shot("10-three-times")
     r.check("and tries again by itself", vm.wait("true", "the root shell", 180))
+    ok = vm.wait("[ ! -e /var/lib/kite/boot/attempts ]", "kite-boot-ok", 240)
+    r.check("and it gets as far as the sign-in", ok)
+    # looked at now: the service that writes the notice comes after the root shell
+    code, text = vm.run("set -- /usr/lib/firmware/kite/*; echo \"firmware: $1\"; ls /run/kite /run/modprobe.d; cat /run/kite/device-problem; "
+                        "[ -e /run/kite/careful ] && [ -e /run/modprobe.d/kite-careful.conf ] && [ ! -e \"$1\" ] && "
+                        "grep -q 'leaves out' /run/kite/device-problem")
+    r.check("that start is a careful one: no firmware, no drivers it can do without", code == 0, "" if code == 0 else text.replace("\n", " | ")[:600])
     vm.off()
 
 
@@ -432,6 +585,16 @@ def faults(folder, out, r):
     with open(vm.log, encoding="utf-8", errors="replace") as f:
         log = f.read()
     r.check("volume up opens the rescue mode", "kite-init: KiteOS rescue mode" in log)
+
+    # the button pressed again and again on a phone that starts well
+    vm = VM(folder, out, "button", keyboard=True)
+    ok = False
+    end = time.time() + 90 * SLOW
+    while not ok and time.time() < end:
+        vm.key("volumeup")
+        ok = heard(vm, "KiteOS rescue mode", 0.2)
+    r.check("volume up pressed during the start opens the rescue mode", ok)
+    vm.kill()
 
 
 def main():

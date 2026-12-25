@@ -108,6 +108,38 @@ def projected(position, velocity, ahead=0.15):
     return position + velocity * ahead
 
 
+PILL_BESIDE, PILL_EDGE = 12, 4      # beside a tab's words in its highlight; from the highlight to the pill's edge
+
+
+def pill_places(words, room, first=None):
+    """[(x, width)] of the highlights of tabs whose words are WORDS wide, in a
+    pill with ROOM px inside: 4 from both ends, 12 beside each word, the same
+    gap of up to 4 between all of them, and what is left shared out evenly.
+    Too narrow even without gaps: the names shorten, the tab FIRST last."""
+    cells = [w + 2 * PILL_BESIDE for w in words]
+    inner, many = room - 2 * PILL_EDGE, len(cells)
+    spare = inner - sum(cells)
+    if spare < 0:
+        cells, spare = share_widths(cells, inner, first, 40), 0
+    gap = min(PILL_EDGE, spare // max(1, many - 1))
+    left = max(0, inner - sum(cells) - gap * (many - 1))
+    out, x = [], PILL_EDGE
+    for i, cell in enumerate(cells):
+        cell += left // many + (1 if i < left % many else 0)
+        out.append((x, cell))
+        x += cell + gap
+    return out
+
+
+def pill_size(sizes, measure, room):
+    """The first of SIZES (the largest first) at which the words, MEASURE(size)
+    wide, stand whole in ROOM px; the last one when none does."""
+    for size in sizes:
+        if sum(measure(size)) + 2 * PILL_BESIDE * len(measure(size)) + 2 * PILL_EDGE <= room:
+            return size
+    return sizes[-1]
+
+
 def share_widths(naturals, room, first=None, smallest=48):
     """Widths for a row of names that together get ROOM px: all as they like
     when they fit; else the item FIRST (the chosen one) keeps its own width

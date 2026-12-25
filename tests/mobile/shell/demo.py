@@ -309,6 +309,9 @@ def main():
     from gi.repository import GLib
     from phoneshell import app
     shell = app.Shell() if what == "real" else app.Shell(services=())
+    if what not in ("real", "together"):        # the harness starts one where a picture wants it
+        from phoneshell import keys
+        keys.Keys.start = lambda self: False
     fake_wifi()
 
     def ready():
@@ -329,6 +332,11 @@ def main():
     GLib.timeout_add(30, ready)
     if what == "together":
         count_calls()
+        from gi.repository import Gio
+        for name in ("password", "zoom"):       # shown when the test asks
+            action = Gio.SimpleAction.new("demo-" + name, None)
+            action.connect("activate", lambda _a, _p, n=name: open_at(shell, n))
+            shell.add_action(action)
     return shell.run([])
 
 

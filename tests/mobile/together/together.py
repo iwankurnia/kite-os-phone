@@ -14,11 +14,10 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
-os.environ["WAYFIRE_PLUGINS"] = "ipc ipc-rules stipc wm-actions kite-mobile-motion"
-os.environ["WAYFIRE_PLUGIN_PATH"] = "/plugin"
-os.environ["WAYFIRE_PLUGIN_XML_PATH"] = "/plugin:/usr/share/wayfire/metadata"
+sys.path.insert(0, "/usr/lib/kite/mobile/kitemobile")
 sys.path.insert(1, HERE)
 import inside  # noqa: E402
+import keymodel as K  # noqa: E402
 
 W, H = 360, 740
 failed = []
@@ -33,6 +32,7 @@ class Run:
         self.names = []
         self.shell = self.s.start(["python3", "/repo/tests/mobile/shell/demo.py", "together"])
         self.s.wait(lambda: "demo: ready" in self.s.log_text(), 30, "the shell did not come up")
+        self.s.wait(lambda: self.s.ask_keyboard("org.freedesktop.DBus.Peer.Ping") == 0, 20, "the shell did not start the keyboard")
         time.sleep(1.2)
 
     def shot(self, name):
@@ -58,6 +58,16 @@ class Run:
                         "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify", app, "0", "", title,
                         body, "['default', '', 'inline-reply', 'Reply']", "{'desktop-entry': <'%s'>, 'urgency': <byte %d>}" % (
                             app.lower(), urgency), "int32 -1"], env=self.s.env, stdout=subprocess.DEVNULL)
+
+    def type(self, words, purpose=K.NORMAL):
+        """WORDS on the keyboard on the screen, with a finger."""
+        top = self.s.keyboard_top()
+        for c in words:
+            for line in K.places(K.layout(K.first_page(purpose), purpose), W):
+                for key, x, y, w, h in line:
+                    if key.kind == K.CHAR and key.text == c:
+                        self.s.tap(x + w / 2, top + y + h / 2)
+            time.sleep(.15)
 
     def pid(self):
         return self.shell.pid
@@ -136,6 +146,40 @@ def go(r):
     time.sleep(.9)
     r.check("Back closes Start", r.state()["panel"] == "", r.state()["panel"])
 
+    s.drag(180, 736, 180, 300, 160)             # the search field, with the shell's keyboard
+    time.sleep(.9)
+    s.tap(180, 619)
+    time.sleep(1.2)
+    r.shot("search-keyboard")
+    r.check("a tap into Start's search opens the keyboard", bool(s.keyboard_top()), str(r.state()))
+    if s.keyboard_top():
+        r.type("cal")
+        time.sleep(.6)
+        r.shot("search-typed")
+    s.drag(2, 200, 120, 202, 160)
+    time.sleep(.9)
+    r.check("Back closes the keyboard first", not s.keyboard_top() and r.state()["panel"] == "start", str(r.state()))
+    s.drag(2, 200, 120, 202, 160)
+    time.sleep(.9)
+    if r.state()["panel"] == "start":           # what was typed goes first
+        s.drag(2, 200, 120, 202, 160)
+        time.sleep(.9)
+    r.check("then Start", r.state()["panel"] == "", r.state()["panel"])
+    r.action("demo-password")
+    time.sleep(1.6)
+    r.shot("password")
+    r.check("the password question brings the keyboard", bool(s.keyboard_top()), str(r.state()))
+    if s.keyboard_top():
+        r.type("204118", K.PIN)          # the account here has a PIN: the number pad
+        time.sleep(.4)
+        r.shot("password-typed")
+    s.drag(2, 200, 120, 202, 160)
+    time.sleep(.8)
+    if s.keyboard_top() is None:
+        s.drag(2, 200, 120, 202, 160)
+        time.sleep(.8)
+    r.shot("password-gone")
+
     s.touch(80, 4)
     for i in range(24):
         s.touch(80, 4 + i * 14)
@@ -171,6 +215,16 @@ def go(r):
     s.tap(48, 540)
     time.sleep(1.2)
     r.check("the app is still there", r.state()["base"] == "app", r.state()["base"])
+    with open(s.home + "/.config/kite/shell.ini", "a", encoding="utf-8") as f:
+        f.write("osk_auto = false\n")           # "Open it by itself" off: the button on the gesture bar
+    time.sleep(.8)
+    r.shot("keyboard-button")
+    s.tap(336, 730)
+    time.sleep(1)
+    r.shot("keyboard-by-button")
+    r.check("the gesture bar's button opens the keyboard", bool(s.keyboard_top()), str(r.state()))
+    s.drag(2, 200, 120, 202, 160)
+    time.sleep(.8)
     r.note("WhatsApp", "Rina", "Are we still on for lunch?")
     time.sleep(.7)
     r.shot("heads-up")

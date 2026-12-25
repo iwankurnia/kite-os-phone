@@ -22,7 +22,7 @@ from . import log, look, notes, words  # noqa: E402
 APP_ID = laptop.APP_ID
 # kite-shell's services that need no view of their own here (the ones that ask
 # something do it through cards.PhoneDialog)
-SERVICES = ("flight", "thememode", "power", "battery", "polkitagent", "secrets", "hang", "tablet", "osk", "autobright",
+SERVICES = ("flight", "thememode", "power", "battery", "polkitagent", "secrets", "hang", "tablet", "autobright",
             "updates", "btconnect", "portal", "crashnotice", "screenreader", "stickykeys")
 
 
@@ -65,7 +65,7 @@ class Shell(Gtk.Application):
         self.inks()
         self.follow_clock()
         log("Home after %d ms" % ((time.monotonic() - self.began) * 1000))
-        self.steps = [self.start_notes, self.start_shades, self.start_cards, self.start_life, self.start_lock_watch,
+        self.steps = [self.start_notes, self.start_shades, self.start_cards, self.start_keys, self.start_life, self.start_lock_watch,
                       self.phone_times] + \
                      [lambda n=name: self.start_service(n) for name in self.services]
         GLib.idle_add(self.next_step, priority=GLib.PRIORITY_LOW)
@@ -114,6 +114,17 @@ class Shell(Gtk.Application):
         self.power_card = None
         from . import ask
         self.access = ask.Access(self, self.get_dbus_connection())
+
+    def start_keys(self):
+        from . import keys
+        self.keys = keys.Keys(self.get_dbus_connection(), self.keyboard_button)
+        self.keyboard_button()
+
+    def keyboard_button(self):
+        from . import keys
+        typing = getattr(self, "keys", None)
+        if typing is not None:
+            self.line.set_keyboard_button(keys.button_wanted(self.mover.state, typing.deaf, typing.auto()))
 
     def start_life(self):
         """org.kiteos.Life1: what is paused, what runs behind, what ended."""
@@ -217,6 +228,7 @@ class Shell(Gtk.Application):
         add("restart", self.on_restart)
         add("power-menu", self.power_menu)      # kite-shell's power service puts its own in this place
         add("torch", lambda: self.device.press("torch"))
+        add("osk-toggle", lambda: self.keys.toggle())
 
     def volume_key(self, name, by):
         """While it rings or somebody talks the key is Phone's (silence, snooze,
@@ -247,6 +259,8 @@ class Shell(Gtk.Application):
     def do_shutdown(self):
         if hasattr(self, "home"):
             self.home.flush()
+        if getattr(self, "keys", None) is not None:
+            self.keys.stop()
         for name, module in list(sys.modules.items()):
             if name.startswith("kiteshell.") and name[10:] in self.parts and callable(getattr(module, "stop", None)):
                 try:
@@ -302,7 +316,7 @@ class Shell(Gtk.Application):
             if app and app.key in keys:
                 self.closed_apps.remove(app_id)
         self.inks()
-        self.line.set_keyboard_button(state["keyboard_button"] and state["base"] == "app" and not state["keyboard"])
+        self.keyboard_button()
         if state["base"] == "tasks" and hasattr(self, "heads") and self.heads.get_visible():
             self.heads.put_away()
         if hasattr(self, "zoom"):

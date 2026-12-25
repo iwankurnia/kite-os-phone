@@ -13,6 +13,10 @@
 .kx-dot.on { background-color: @kite_accent; min-width: 22px; }
 .kx-bar { border-top: 1px solid @kite_line; }
 .kx-big-btn { min-width: 120px; min-height: 36px; }
+/* a phone's screen held upright: the left part on top (view.py, set_narrow) */
+.kx-narrow .kx-side { border-radius: 12px 12px 0 0; }
+.kx-narrow .kx-title { font-size: 20px; }
+.kx-big-btn.kx-narrow { min-width: 72px; }
 .kx-corner { color: white; font-size: 13px; }
 .kx-corner-btn { color: white; background: alpha(black, 0.52); border-radius: 6px; padding: 6px 10px;
                  border: none; box-shadow: none; text-shadow: none; -gtk-icon-shadow: none; }

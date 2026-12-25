@@ -22,6 +22,7 @@ import kiteui  # noqa: E402
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from . import curves, glass, metrics, motion, widgets, window as win  # noqa: E402
+from .oskclient import ask as ask_keyboard  # noqa: E402
 from .scroll import Scroller  # noqa: E402
 from .touch import claim  # noqa: E402
 from .widgets import BigButton, Card, IconButton, Label, Row, _role, icon_image, set_name  # noqa: E402
@@ -202,10 +203,10 @@ class _OwnWindow:
             w.set_visual(visual)
         add_class(w, "km-sheet-window", "km-window")
         w.kite_at_foot = True
+        win.never_pale(w)
         if sheet.parent is not None:
             w.set_transient_for(sheet.parent)
             w.set_modal(True)
-            w.set_default_size(sheet.parent.get_allocated_width() or metrics.SCREEN[0], -1)
         w.add(sheet.body)
         w.set_title(sheet.title_label.get_text())
         self.motion = motion.Motion(w)
@@ -214,6 +215,21 @@ class _OwnWindow:
         self.motion.on_dismissed = sheet.dismissed
         w.connect("delete-event", lambda *_: sheet.dismissed("back") or True)
         w.connect("key-press-event", self._key)
+        self.size = None
+        w.connect_after("check-resize", lambda *_: self._fit())
+        self._fit()
+
+    def _fit(self):
+        """As high as the content is at the screen's width, also when that
+        changes. (By itself GTK takes the height of a narrow column of words, and
+        keeps the first one.)"""
+        width = (self.sheet.parent.get_allocated_width() if self.sheet.parent is not None else 0) or metrics.SCREEN[0]
+        self.window.set_size_request(width, -1)     # else GTK's least height is that of the narrowest column
+        size = (width, self.sheet.body.get_preferred_height_for_width(width)[1])
+        if size != self.size:
+            self.size = size
+            self.window.set_default_size(*size)
+            self.window.resize(*size)
 
     def _key(self, _w, event):
         if event.keyval in (Gdk.KEY_Escape, Gdk.KEY_Back):
@@ -458,7 +474,7 @@ def ask_text(parent, title, text=None, value="", ok="OK", placeholder=None, pass
             return buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
     else:
         from .widgets import Field
-        field = Field("", value or "", placeholder, "password" if password else purpose)
+        field = Field("", value or "", placeholder, "password" if password else purpose, enter=ok if len(ok) <= 6 else "Done")
         field.name_label.set_no_show_all(True)
         entry, focus, read = field, field.entry, field.get_text
         focus.connect("activate", lambda *_: sheet.close(read()))
@@ -468,6 +484,7 @@ def ask_text(parent, title, text=None, value="", ok="OK", placeholder=None, pass
                             BigButton(ok, lambda: sheet.close(read()))))
     sheet.open()
     focus.grab_focus()
+    ask_keyboard("Show")                        # a question for words: there is nothing else to do here
     if not multiline and value:
         focus.select_region(0, -1)
     return sheet.run()

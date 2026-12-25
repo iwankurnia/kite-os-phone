@@ -14,6 +14,7 @@ RUN printf 'path-exclude=/usr/share/doc/*\npath-exclude=/usr/share/man/*\npath-e
     gir1.2-nm-1.0 gir1.2-upowerglib-1.0 gir1.2-accountsservice-1.0 gir1.2-polkit-1.0 gir1.2-gstreamer-1.0 \
     gir1.2-gst-plugins-base-1.0 gir1.2-appstream-1.0 gstreamer1.0-plugins-base gstreamer1.0-gtk3 python3-mutagen librsvg2-common \
     adwaita-icon-theme hicolor-icon-theme dmz-cursor-theme fonts-inter fonts-jetbrains-mono fonts-noto-color-emoji \
+    gir1.2-gtk-4.0 python3-pyqt6 qt6-wayland xwayland \
     procps psmisc curl ca-certificates sassc gtk-update-icon-cache jq \
  && rm -rf /var/lib/apt/lists/*
 COPY themes.hook /tmp/themes.hook

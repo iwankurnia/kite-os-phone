@@ -271,18 +271,23 @@ class Setup:
     # -- the keyboard (cage has no input method: the board types into the field)
     def type_into(self, entry):
         """Show the keyboard for ENTRY, None: put it away."""
-        if self.keyboard is not None:
-            self.keyboard.destroy()
-            self.keyboard = None
         if entry is None or self.demo:
+            if self.keyboard is not None:
+                self.keyboard.hide()
             self.frame.insets = None
             self.frame.fit()
             return
-        from kitelock import keyboard
-        board = self.keyboard = keyboard.Panel(entry, False)
+        board = self.keyboard
+        if board is None:
+            board = self.keyboard = km.EntryKeyboard(entry, False, on_away=lambda: self.type_into(None))
+        else:
+            board.type_into(entry)
+            self.frame.layers.remove(board)
         self.frame.layers.add_overlay(board)        # over a sheet as well: the Wi-Fi password is typed in one
+        if not getattr(entry, "kite_opens", False):
+            entry.kite_opens = True                 # a tap brings it back after it was put away
+            entry.connect("button-release-event", lambda e, _v: self.type_into(e) and False)
         board.show()
-        board.fit(self.window.get_allocated_width(), self.window.get_allocated_height())
         board.set_reveal_child(True)
         self.frame._set_insets(36, 0, board.keys_height(), 0)       # page and sheet stand on it
         # once there is less room: the field in sight, with its name over it
@@ -385,7 +390,7 @@ def make_account(setup, done):
     """The account for the name and PIN just chosen: DONE(error or "")."""
     full = setup.state.get("full_name") or "Me"
     name = rules.suggest_user(full) or "me"
-    host = rules.suggest_host(name, "handset")
+    host = rules.suggest_host(name, "phone")
 
     def made(rc, lines):
         if rc == 0:

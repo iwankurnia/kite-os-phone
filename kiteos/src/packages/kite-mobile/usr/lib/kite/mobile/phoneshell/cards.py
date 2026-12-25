@@ -515,6 +515,20 @@ class ShotCard(Surface):
 
 
 # --------------------------------------------------------------------- dialogs --
+def ask_for_pin(entry):
+    """The question for the account's password, where that is a PIN: it says so, and the keyboard is the number pad."""
+    from phonelock import tries
+    if not tries.pin_length(GLib.get_user_name(), home=os.path.expanduser("~")):
+        return
+    entry.set_input_purpose(Gtk.InputPurpose.PIN)
+
+    def words(*_a):
+        if entry.get_placeholder_text() == "Password":
+            entry.set_placeholder_text("PIN")
+    entry.connect("notify::placeholder-text", words)
+    words()
+
+
 def phone_form(widget):
     """A laptop's card for a phone: no width of its own, and the buttons of a
     row under each other, the one that says yes first, a link last."""
@@ -625,8 +639,13 @@ class PhoneDialog(Surface):
     def present(self, focus=None):
         self.show_all()
         self.bring()
+        if self.card.get_style_context().has_class("kite-polkit-dialog") and isinstance(focus, Gtk.Entry):
+            ask_for_pin(focus)
         if focus is not None:
             focus.grab_focus()
+        if isinstance(focus, Gtk.Entry):        # a question to type an answer to: no tap into its field first
+            from kitemobile import oskclient
+            oskclient.ask("Show")
 
     def is_open(self):
         return self.get_visible()

@@ -229,11 +229,8 @@ def first_start(out, check):
 
 
 def both(out, check):
-    kept = os.environ["WAYFIRE_PLUGINS"]
-    os.environ["WAYFIRE_PLUGINS"] = kept + " session-lock"
     for part in (lock, sign_in, first_start):
         try:
             part(out, check)
         except Exception as e:
             check("%s: %s: %s" % (part.__name__, type(e).__name__, e), False)
-    os.environ["WAYFIRE_PLUGINS"] = kept

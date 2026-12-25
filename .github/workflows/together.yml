@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: true
 permissions: {contents: read}
 env:
-  FILM: kiteos/src/compositor/kite-wayfire/tests/film
+  IMAGE: kite-mobile-ci
 jobs:
   together:
     runs-on: ubuntu-24.04-arm
@@ -28,25 +28,26 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: /tmp/image.tar.zst
-          key: motion-image-${{ runner.arch }}-${{ hashFiles('kiteos/src/compositor/kite-wayfire/tests/film/Dockerfile', 'tests/mobile/Dockerfile', 'tests/mobile/themes.hook') }}
+          key: mobile-image-${{ runner.arch }}-${{ hashFiles('tests/mobile/Dockerfile', 'tests/mobile/themes.hook') }}
       - name: Image
         run: |
           if [ -s /tmp/image.tar.zst ]; then zstd -dc /tmp/image.tar.zst | docker load
-          else
-            docker build -q -t kite-mobile-ci tests/mobile
-            docker build -q -t kite-motion-ci $FILM && docker save kite-motion-ci | zstd -T0 -3 > /tmp/image.tar.zst
-          fi
-      - name: The plug-in
+          else docker build -q -t $IMAGE tests/mobile && docker save $IMAGE | zstd -T0 -3 > /tmp/image.tar.zst; fi
+      - uses: actions/cache/restore@v4
+        id: plugins
+        with:
+          path: plugins
+          key: plugins-${{ runner.arch }}-${{ hashFiles('kiteos/src/compositor/**', 'kiteos/src/scripts/build-compositor.sh') }}
+      - name: KiteOS's plug-ins for Wayfire
         run: |
-          mkdir -p plugin && chmod 777 plugin
-          docker run --rm -v "$PWD:/repo:ro" -v "$PWD/plugin:/plugin" kite-motion-ci sh -ec '
-            cp -r /repo/kiteos/src/compositor/kite-wayfire /tmp/src; cp -r /repo/kiteos/src/compositor/protocols /tmp/protocols
-            meson setup /tmp/b /tmp/src --buildtype=release >/plugin/meson.log 2>&1 || { tail -30 /plugin/meson.log; exit 1; }
-            ninja -C /tmp/b libkite-mobile-motion.so >/plugin/build.log 2>&1 || { grep -A6 error /plugin/build.log | head -80; exit 1; }
-            cp /tmp/b/libkite-mobile-motion.so /repo/kiteos/src/compositor/kite-wayfire/metadata/kite-mobile-motion.xml /plugin/'
+          ls plugins/*.deb 2>/dev/null || docker run --rm -v "$PWD:/repo" -w /repo debian:trixie \
+            bash -c 'bash kiteos/src/scripts/build-compositor.sh /repo/plugins'
+      - uses: actions/cache/save@v4
+        if: steps.plugins.outputs.cache-hit != 'true'
+        with: {path: plugins, key: '${{ steps.plugins.outputs.cache-primary-key }}'}
       - name: Something to look at sleepers with
         run: |
-          printf 'FROM kite-motion-ci\nRUN apt-get update -q && apt-get install -y -q strace\n' | docker build -q -t kite-motion-ci -
+          printf 'FROM kite-mobile-ci\nRUN apt-get update -q && apt-get install -y -q strace\n' | docker build -q -t kite-mobile-ci -
           sudo sysctl -q kernel.yama.ptrace_scope=0
       - run: sudo modprobe vkms; ls /dev/dri
       - name: Together
@@ -54,7 +55,7 @@ jobs:
           sudo chmod a+rw /dev/dri/*; mkdir -p out && chmod 777 out
           node=$(ls /dev/dri/card* | head -n1)
           docker run --rm --shm-size=1g --cap-add SYS_NICE $(printf -- '--device %s ' /dev/dri/*) -e "WLR_RENDER_DRM_DEVICE=$node" \
-            -v "$PWD:/repo:ro" -v "$PWD/plugin:/plugin:ro" -v "$PWD/out:/out" kite-motion-ci /repo/tests/mobile/lay-over.sh --together
+            -v "$PWD:/repo:ro" -v "$PWD/out:/out" kite-mobile-ci /repo/tests/mobile/lay-over.sh --together
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: together, path: out, retention-days: 7, if-no-files-found: ignore}
