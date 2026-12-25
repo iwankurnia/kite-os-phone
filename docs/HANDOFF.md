@@ -16,6 +16,11 @@ processor stays awake), the final audit of function on the full image, the image
 **State 03:15: main 3c2b859f is green in all 14 workflows, Image 51835650318 with 120 of 120 checks; the kernel with encryption is built (51835650544); the release trial with `kite-crypt` is
 green (51838766589).** Running: the two final audits (`wip/audit-fluid`, `wip/audit-function`), `wip/passwords` (independent audit). Merged at 04:05: the sleep before the first sign-in, with four high faults of sleep in general mended
 (ModemManager lost the modem at every sleep). The image still masks sleep until the steps 1 to 4 of `POWER.md` are done on the phone.
+**Back from the laptops, to take over before the image** (their session, 05:10; readable in `~/Project/Personal/kite-os`, branch `claude/interrupted-copies`, never changed from here):
+(1) `kitemedia/files/journal.py`: Continue merges into a folder that was there before without asking, asks about links it made itself, can run twice, loses its offer when there is
+no room; theirs is mended (`kitefiles/journal.py`, `tests/shell/test_files_journal.py`). (2) A display has one filter for its globals: `kite-sandbox.hpp` replaces that of
+`patches/wayfire/01` (X11 programs at the screen's own resolution); their patch 22 joins both. (3) Their patch 21: a setting that is written lights a dark screen; 19: a plain colour
+instead of Wayfire's yellow picture when the lock screen dies; 18 and 23: look whether we need them.
 **Before the owner's image, all of these:** main's Image run green; the Kernel run on main green with `CONFIG_FS_ENCRYPTION` and that very kernel in the image (Debian's, which the image
 test starts, does not prove ours); the Release workflow once with `kite-crypt` in it (a trial on a branch `wip/updates-…`, nothing published); both final audits passed. The first
 day's steps for the encryption are in `docs/handover/encryption.md`: before anything of value is on the phone.
