@@ -22,7 +22,7 @@ class Page(desk.Page):
         self.laptop = super().build()       # what is not taken out of it lives on in it
         self.nearby_section.set_spacing(km.SMALL)
         self.nearby_section.kite_section = True
-        self.power_card.remove(self.name_row)
+        self.name_row.destroy()                     # this one takes its place
         self.name_row = self.row("name", "", icon="smartphone-symbolic", on_activate=lambda: self.on_rename(None))
         self.power_card.add_row(self.name_row)
         files = km.Card()

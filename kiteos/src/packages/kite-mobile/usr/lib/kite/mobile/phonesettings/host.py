@@ -14,7 +14,7 @@ import traceback
 
 import kitemobile as km
 import kiteui
-from gi.repository import GLib
+from gi.repository import GLib, Gtk
 
 from kitesettings.page import BasePage
 from phoneparts import Head, body, fold, note, out, section, show, tick  # noqa: F401 (the pages take them from here)
@@ -95,6 +95,41 @@ def make(window, page_id, part=None):
         return Broken(window, entry, traceback.format_exc(limit=1).strip().splitlines()[-1])
 
 
+def controls_in(widget, found):
+    """The controls of the laptop's rows (desktop.Row) in WIDGET: they are held, not shown."""
+    if getattr(widget, "kite_control", None) is not None:
+        found.append(widget.kite_control)
+    if isinstance(widget, Gtk.Container):
+        widget.forall(controls_in, found)
+    return found
+
+
+def clear_away(page, controls=()):
+    """Destroy what PAGE made and what is in no window: the parts of a laptop's page that a phone leaves out, and
+    others it holds but does not show. Nobody else would: GTK holds them, their callbacks hold the page, and
+    Python's collector cannot see that. PAGE is gone from the screen for good."""
+    seen, found, waiting = {id(page)}, list(controls), [vars(page)]
+    while waiting:
+        thing = waiting.pop()
+        inside = thing.values() if isinstance(thing, dict) else thing
+        for value in list(inside):
+            if id(value) in seen or value is None or isinstance(value, (str, int, float, bytes)):
+                continue
+            seen.add(id(value))
+            if isinstance(value, Gtk.Widget):
+                found.append(value)
+            elif isinstance(value, (dict, list, tuple, set)):
+                waiting.append(value)
+            elif type(value).__module__.startswith(("kitesettings.", "phonesettings.")) and not isinstance(value, BasePage):
+                waiting.append(getattr(value, "__dict__", {}))      # a part of the page in a class of its own
+    for widget in list(found):
+        controls_in(widget, found)
+    for widget in found:
+        top = widget.get_toplevel()             # the widest it is in; a window that lives is another page's
+        if not isinstance(top, Gtk.Window):
+            top.destroy()
+
+
 class Host(km.Page):
     """PAGE in the window. It runs (shown) while it is the top page of a
     window somebody looks at, and rests (hidden) at all other times."""
@@ -124,6 +159,11 @@ class Host(km.Page):
         self.on_shown = self._arrived
         self.on_left = self.rest
         self.on_back = getattr(page, "on_back", None)
+        self.connect("destroy", self._cleared)
+
+    def _cleared(self, *_):
+        controls = controls_in(self, [])            # it is still whole here
+        GLib.idle_add(lambda: clear_away(self.page, controls) and False)
 
     def _arrived(self):
         self.arrived = True

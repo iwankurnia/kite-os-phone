@@ -19,8 +19,9 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WARM, ROUNDS, PARTS = 4, 16, 4
-LEFT_KB = 48                    # an opening may cost so much on average: what GTK and the allocator keep
+LEFT_KB = 48                    # an opening may cost so much on average, in both halves of the rounds
 FRONT, BEHIND = 12.0, 1.5       # wake-ups a second: with a spinner or a clock on it, and out of sight
+QUIET = {"KITE_PROBE_TOUCH": ""}        # the harness's own look at a busy program wakes it twenty times a second
 IDLE = ("set-list", "set-page-network", "set-page-bluetooth", "set-page-battery", "set-battery-sleep", "set-page-mobile",
         "set-page-sound", "set-page-sensors", "set-sensors-test", "set-page-storage", "fw-overview", "store-home",
         "tasks-processes", "tasks-performance", "tasks-startup")
@@ -141,12 +142,16 @@ def inside(out, part):
                     once(page)
                 spin(500)
                 kept = {id(o) for o in there()}             # an app's first pages stay
-                before = private()
-                for _ in range(ROUNDS):
-                    once(page)
-                spin(800)
+                grown, before = [], private()
+                for _half in range(2):                      # pictures that are kept, and what threads leave free, come once
+                    for _ in range(ROUNDS // 2):
+                        once(page)
+                    spin(800)
+                    gc.collect()
+                    grown.append(private() - before)
+                    before += grown[-1]
                 left = [o for o in there() if id(o) not in kept]
-                found[page] = {"left": len(left), "kb": round((private() - before) / ROUNDS, 1),
+                found[page] = {"left": len(left), "kb": round(min(grown) / (ROUNDS // 2), 1),
                                "held_by": holders(left[0]) if left else []}
                 del left
         except Exception as e:
@@ -170,7 +175,7 @@ def prepared(session, screen):
 
 def left_behind(screens, part, out):
     from inside import Session
-    session, result = Session(), os.path.join(out, "left-%d.json" % part)
+    session, result = Session(env=QUIET), os.path.join(out, "left-%d.json" % part)
     try:
         env = dict(prepared(session, screens["set-app-info-drive"]))
         env.update(prepared(session, screens["store-home"]) if part == PARTS else {})
@@ -227,7 +232,7 @@ def rate(pid, seconds=6.0):
 
 def at_rest(screen):
     from inside import Session, step
-    session = Session()
+    session = Session(env=QUIET)
     try:
         env = prepared(session, screen)
         app = session.app(screen["run"], env)

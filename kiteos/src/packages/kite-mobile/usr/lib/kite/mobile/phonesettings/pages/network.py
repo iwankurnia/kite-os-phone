@@ -81,7 +81,7 @@ class Page(desk.Page):
         rows = self.networks.get_children()
         if len(rows) > FIRST + 1 and not self.all_shown:
             for row in rows[FIRST:]:
-                self.networks.remove(row)
+                row.destroy()
             self.networks.add_row(km.Row("Show all %d networks" % len(rows), icon="pan-down-symbolic",
                                          on_activate=self.show_all, chevron=False))
         self.networks.show_all()
