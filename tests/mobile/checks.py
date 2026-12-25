@@ -470,11 +470,11 @@ def neighbours(widgets, findings):
 OVER = ("km-snack", "km-tabs", "km-fab", "km-foot", "km-head")
 
 
-def covered(w, widgets, by=OVER):
+def covered(w, widgets, kinds=OVER):
     """Something that lies over the page hides a part of W."""
     ax, ay, aw, ah = w["shown"]
     for over in widgets:
-        if over["layer"] != w["layer"] and any(c in over["classes"] for c in by) \
+        if over["layer"] != w["layer"] and any(c in over["classes"] for c in kinds) \
                 and not w["layer"].startswith(over["layer"] + "/"):
             bx, by, bw, bh = over["shown"]
             if min(ax + aw, bx + bw) - max(ax, bx) > 0 and min(ay + ah, by + bh) - max(ay, by) > 0:
