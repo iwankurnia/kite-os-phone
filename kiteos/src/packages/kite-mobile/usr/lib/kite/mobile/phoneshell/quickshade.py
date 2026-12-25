@@ -273,10 +273,11 @@ class QuickShade(Surface):
     def _hotspot_came(self):
         """It has a name and a password that nobody may have seen yet: they were made up when it started first."""
         spot = self.device.status.hotspot
-        phase = spot.view()["phase"] if self.hotspot_asked and spot is not None else ""
-        if phase in ("on", "off"):
-            self.hotspot_asked = False
-        if phase == "on":
+        if not self.hotspot_asked or spot is None:
+            return
+        on = spot.view()["phase"] == "on"
+        self.hotspot_asked = not on and not getattr(spot, "error", "")
+        if on:
             self.kite_phone.snack("“%s” is on. Others need its password." % spot.view()["ssid"], action="Show it",
                                   on_action=lambda: self.shell.settings("hotspot"))
 
@@ -286,11 +287,12 @@ class QuickShade(Surface):
         if self.device.face(name).get("locked"):        # the SIM card wants its PIN: its page asks for it
             self.shell.settings("mobile")
             return
+        was_on = self.device.face(name)["on"]
         question = self.device.press(name)
         if question and km.confirm(self, "Turn on the hotspot?", phone_words(question), ok="Turn on"):
             self.device.status.hotspot.toggle(True)
         if name == "hotspot":
-            self.hotspot_asked = self.device.face(name)["on"]
+            self.hotspot_asked = not was_on
         GLib.idle_add(lambda: self.refresh() and False)
 
     def settings_of(self, name):
