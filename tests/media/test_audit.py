@@ -201,8 +201,13 @@ def test_a_recording_whose_app_died_is_found_again(tmp_path):
     put(two / "piece-001.mp4", whole)
     put(two / "piece-002.mp4", whole)
     put(tmp_path / ".Screen recording 3.parts" / "piece-001.mp4", b"cut off")
+    put(tmp_path / ".Screen recording 4.parts" / "piece-001.mp4", b"it begins just now", time.time())
     assert len(screenrec.rescue(str(tmp_path))) == 2
-    assert sorted(os.listdir(tmp_path)) == ["Screen recording 1.mp4", "Screen recording 2 (pieces)"]
+    assert sorted(os.listdir(tmp_path)) == [".Screen recording 3.parts", ".Screen recording 4.parts",
+                                            "Screen recording 1.mp4", "Screen recording 2 (pieces)"]
+    os.utime(tmp_path / ".Screen recording 3.parts", (1000000000, 1000000000))
+    screenrec.rescue(str(tmp_path))
+    assert ".Screen recording 3.parts" not in os.listdir(tmp_path)
 
 
 def test_a_notebook_cannot_name_files_outside_its_folder(tmp_path):

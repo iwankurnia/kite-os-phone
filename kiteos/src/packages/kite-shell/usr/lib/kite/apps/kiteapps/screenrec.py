@@ -566,7 +566,8 @@ def rescue(folder, busy=()):
                     os.unlink(path)
             pieces = sorted(os.listdir(parts))
             if not pieces:
-                os.rmdir(parts)
+                if time.time() - os.stat(parts).st_mtime > 60:      # (else one that begins just now)
+                    os.rmdir(parts)
             elif len(pieces) == 1 and not os.path.exists(target):
                 os.rename(os.path.join(parts, pieces[0]), target)
                 os.rmdir(parts)

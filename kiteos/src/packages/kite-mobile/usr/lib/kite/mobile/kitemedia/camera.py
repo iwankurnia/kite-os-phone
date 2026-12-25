@@ -112,7 +112,7 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             self.covered_id = 0
             self.phone = None
             # while a video goes on behind another app, the shade says so and can stop it
-            self.line = Line("Camera", "kite-camera", on_open=self.present)
+            self.line = Line("Camera", "kite-camera", on_open=lambda: self.present())
             super().__init__(app)
             app_action = Gio.SimpleAction.new("shutter", None)
             app_action.connect("activate", lambda *_: self.press())
@@ -560,6 +560,10 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             """GTK draws nothing while the picture runs, so its frames say nothing
             by themselves: one point is asked for each second, and when that
             is not drawn the window is not seen."""
+            if self.recording and not self.sight.seen:
+                # the compositor lets covered windows rest, but a video goes on; the lock ends it (_watch_sleep)
+                self.stall = 0
+                return True
             clock = self.get_frame_clock()
             count = clock.get_frame_counter() if clock is not None else -1
             self.stall = self.stall + 1 if count == self.last_frame else 0
@@ -570,6 +574,18 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
                 return False
             self.queue_draw_area(0, 0, 1, 1)
             return True
+
+        def _watch_sleep(self):
+            """The lock ends a video too: a camera that runs in a pocket is what nobody wants."""
+            super()._watch_sleep()
+            self.lock_sub = 0
+            try:
+                self.session_bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            except GLib.Error:
+                return
+            self.lock_sub = self.session_bus.signal_subscribe(
+                None, "org.freedesktop.ScreenSaver", "ActiveChanged", None, None, Gio.DBusSignalFlags.NONE,
+                lambda *a: self._reason("locked", bool(a[5].unpack()[0])))
 
         def _front(self, seen):
             """Another app, Home or the lock is in front: the camera goes off soon.
@@ -601,9 +617,9 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             return False
 
         def _finished(self, ok=True):
-            super()._finished(ok)
-            if not self.sight.seen:             # stopped from the shade: nobody looks at the camera
+            if not self.sight.seen:             # stopped from the shade: nobody looks, so the camera does not go on
                 self._reason("covered", True)
+            super()._finished(ok)
 
         # ---------------------------------------------------------- light --
         def toggle_light(self):
@@ -741,6 +757,9 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             if self.lens is not None:
                 self.lens.close()
             self.line.close()
+            if self.lock_sub:
+                self.session_bus.signal_unsubscribe(self.lock_sub)
+                self.lock_sub = 0
             if self.covered_id:
                 GLib.source_remove(self.covered_id)
                 self.covered_id = 0

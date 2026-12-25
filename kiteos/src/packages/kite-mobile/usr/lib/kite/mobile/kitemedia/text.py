@@ -422,6 +422,11 @@ def window(Base, Doc, prefs, save_prefs, apply_zoom):       # noqa: N803 - class
             """Everything that was opened is on the screen: next time it may be again."""
             if any(d.loading for d in self.docs()):
                 return True
+            # (after GTK has laid the text out, which it does when nothing else is to do)
+            GLib.idle_add(self._settled, priority=GLib.PRIORITY_LOW)
+            return False
+
+        def _settled(self):
             self.settled = True
             self._remember()
             return False
@@ -494,6 +499,7 @@ def window(Base, Doc, prefs, save_prefs, apply_zoom):       # noqa: N803 - class
 
         def close_all(self):
             """The window goes: what is not saved waits as a draft."""
+            self.settled = True                 # an editor that hangs is not closed like this
             self.keep_all()
             return True
 
