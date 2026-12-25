@@ -25,10 +25,10 @@ of the charging screen, a fault of the test that main has mended since.
 | The ring button showed the old mode, "wait for Wi-Fi" on Wi-Fi, uneven symbols in the power menu, words under the cards in Task view | small |
 
 ## Runs
-- Green: "Shell and motion" 51736785196 (c4cf4598): 97 MB, 99 after 200 notifications, 3 wake-ups in 20 s.
-- Green at 1ab7567e: "Shell screens" 51737633330; "Shell and motion" 51738794036 (f5401e2). "Phone screens" 51737637137: all but one chip in Task Manager, which main has too.
-- Queued at d4294166, not read yet: Image 51746022503 (branch `wip/mobile-shell-try`, a copy for a run beside others; delete it afterwards), "Shell and motion"
-  51746026061, "Shell screens" 51746029731, "Phone screens" 51746032536, "KiteOS tests" 51746043205.
+- **Image with this shell:** 51746022503 at d4294166 (branch `wip/mobile-shell-try`, a copy for a run beside others; delete it afterwards) was in its QEMU part at 14:45
+  Jakarta time, not read yet. It does not have ce836941 (the keyboard stays with a question while an app opens behind it), so its password question may still be red.
+- Green on the merged state: "Shell and motion" 51746736468 (ce836941), "Shell screens" 51746029731, "Phone screens" 51746032536, "KiteOS tests" 51746043205 (d4294166).
+- **Written after them and not run anywhere:** 5eb5e055, the battery's warnings (`phoneshell/lowbattery.py`, two unit tests, screens `shell-battery*`).
 - Pictures of an Image run: `gh run download ID -n image-report`, folder `vm`; or `gh run view ID --log | python3 tests/vm/pictures-from-log.py FOLDER`.
 
 ## Good to know
@@ -37,6 +37,11 @@ of the charging screen, a fault of the test that main has mended since.
 - In software a tap right after a movement waits behind its last frames and counts as a long press: `s.caught_up()` first.
 - `KITE_KEYBOARD_LOG=1` makes the keyboard say what it hears; `KITE_DEBUG=1` adds Wayland's text-input messages to `together.py`'s log.
 - QEMU's network counts as wired, so the first start is online there.
+
+## Next three steps
+1. Read the Image run: `gh run view 51746022503 --log | grep -E "PASS|FAIL"`; report with "At rest", "What the shell says" and "From the PIN to Home". Look at the pictures.
+2. Start Image (from `wip/mobile-shell-try`, brought up to this branch), "Shell and motion", "Shell screens", "Phone screens" on the branch's head; look at `shell-battery*`.
+3. Report to the main session and merge; delete `wip/mobile-shell-try`.
 
 ## Open
 - In the image run a swipe from Home did not open Start (it does in "Shell and motion"); the next run says from which state and what moved.
