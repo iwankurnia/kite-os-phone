@@ -93,7 +93,7 @@ class Page(host.PhonePage):
 
     def on_auto(self, on):
         if not self.quiet:
-            kiteui.run_async(lambda: util.wf_set("kite-shell", "auto_brightness", "true" if on else "false"))
+            host.store(self, "auto_brightness", "true" if on else "false")
 
     def on_text(self):
         self.push(TextSize(self))

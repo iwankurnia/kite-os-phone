@@ -790,7 +790,7 @@ check "a table line's settings that are not plain KEY=VALUE are skipped; the PCI
     test "$(GQTABLE=$Q/table gq env | sort | tr '\n' ' ')" = "GOOD=1 RIGHT=1 "
 check "the table: every line has five fields (driver, PCI, settings, why, a link), plain settings" bash -c \
     "! grep -v '^#' '$GQT' | grep . | grep -vqP '^[^\t ]+\t[^\t ]+\t[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9._,:/=+@-]*( [A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9._,:/=+@-]*)*\t[^\t]+\thttps://\S+\$'"
-check "the table covers the adapters without 3D the kernel has (none of them has a render node) and the phone's, nothing else" bash -c \
+check "the table covers the adapters without 3D the kernel has (none of them has a render node) and the phone's display, nothing else" bash -c \
     "[ \"\$(grep -v '^#' '$GQT' | grep . | cut -f1 | sort | tr '\n' ' ')\" = 'ast bochs-drm cirrus* exynos7885-decon hyperv_drm mgag200 qxl simple-framebuffer vboxvideo ' ]"
 check "kite-session applies them before Wayfire starts, logs them, and names them in KITE_GPU_QUIRK_VARS" bash -c \
     "[ \"\$(grep -n 'kite-gpu-quirks env' '$SESS' | cut -d: -f1)\" -lt \"\$(grep -n '^exec wayfire' '$SESS' | cut -d: -f1)\" ] && grep -q '^export KITE_GPU_QUIRK_VARS' '$SESS' && grep -q 'graphics setting for this chip' '$SESS'"

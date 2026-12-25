@@ -79,7 +79,7 @@ class Page(desk.Page):
             self.devices_row.set_subtitle(shared.count_words(view["devices"]) if view["devices"] else "None yet")
         first = {"share": "The phone stays on its Wi-Fi network and shares it. ",
                  "own": "The phone's Wi-Fi becomes the hotspot, so it leaves any Wi-Fi network while it is on. Others "
-                        "use %s. " % (view["source"] or "mobile data")}.get(view["mode"], "")
+                        "use %s. " % desktop.phone_words(view["source"] or "mobile data")}.get(view["mode"], "")
         self.words.set_text(first + "A hotspot keeps the phone awake and uses much more battery: it stays off until "
                                     "you turn it on.")
         return False

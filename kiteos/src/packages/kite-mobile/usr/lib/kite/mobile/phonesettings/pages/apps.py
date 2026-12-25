@@ -28,6 +28,7 @@ class Page(host.PhonePage):
     def build(self):
         self.life, self.apps, self.known, self.making = None, [], {}, 0
         self.list = km.Card()
+        self.list.connect("destroy", lambda *_: self.left())
         self.lines = {}
         first = km.Card(self.keep("defaults", km.Row("Default apps", "Which app opens links, mail, music and files",
                                                      icon="emblem-default-symbolic",
@@ -104,6 +105,11 @@ class Page(host.PhonePage):
                 return bool(rest)
             self.making = GLib.idle_add(more, priority=GLib.PRIORITY_LOW)
 
+    def left(self):
+        if self.making:
+            GLib.source_remove(self.making)
+            self.making = 0
+
     def add(self, app):
         row = km.Row(app.name, self.words(app.id), icon=life.icon(app.id),
                      on_activate=lambda: self.push(App(self.window, app.id)))
@@ -146,7 +152,9 @@ class App(host.PhonePage):
         self.usage = host.section("Today", km.Card(self.use, self.memory))
 
         self.allowed = km.Card()
-        self.allowed_box = host.section("May use", self.allowed, host.note(self.source.limits))
+        self.limits = host.note(self.source.limits)
+        self.allowed_box = host.section("May use", self.allowed, self.limits)
+        self.choosing = {}                      # what was tapped while the change before was being made
         self.fill_allowed()
 
         last = km.Card()
@@ -159,7 +167,10 @@ class App(host.PhonePage):
     # -- in sight
     def shown(self):
         self.life = life.client(self.on_life)
-        host.show(self.background, self.life is not None and self.life.value("SleepState") is not None)
+        if self.life is None:
+            host.show(self.background, False)
+        else:
+            self.life.values(lambda found: self.on_screen and host.show(self.background, bool(found)))
         self.ask()
         if self.life is not None:
             self.life.get("Usage", self.on_usage, "u", 24)
@@ -181,6 +192,8 @@ class App(host.PhonePage):
         if not self.on_screen:
             return
         self.state = state = state or {}
+        if self.mobile_row is not None:         # it runs in a browser's process: the kernel cannot tell them apart
+            host.show(self.mobile_row, not state.get("shared-with"))
         now = state.get("state", "closed")
         why = ", ".join(state.get("reasons") or ())
         self.status.set_text(life.STATES.get(now, "") + (": " + why[:1].lower() + why[1:] if why and now == "running" else ""))
@@ -245,12 +258,15 @@ class App(host.PhonePage):
         self.allowed.clear()
         prefs = appinfo.notifications(self.name)
         if prefs is not None:
-            self.allowed.add_row(km.SwitchRow("Notifications", None, prefs, icon="notifications-symbolic",
-                                              on_change=lambda on: appinfo.set_notifications(self.name, on)))
+            bell = km.SwitchRow("Notifications", None, prefs, icon="notifications-symbolic",
+                                on_change=lambda on: self.quiet or self.set_notifications(on, bell))
+            self.allowed.add_row(bell)
         data = appinfo.mobile_data(self.app)
+        self.mobile_row = None
         if data is not None:
-            row = km.SwitchRow("Mobile data", "Off: it waits for Wi-Fi", data, icon="network-cellular-symbolic",
-                               on_change=lambda on: self.quiet or self.set_mobile(on, row))
+            row = self.mobile_row = km.SwitchRow("Mobile data", "Off: it waits for Wi-Fi", data,
+                                                 icon="network-cellular-symbolic",
+                                                 on_change=lambda on: self.quiet or self.change("mobile", on, self.set_mobile, row))
             self.allowed.add_row(row)
         if self.source.flatpak:
             self.later_or_now(lambda: appinfo.flatpak_rights(self.source.flatpak), self.fill_rights)
@@ -259,25 +275,57 @@ class App(host.PhonePage):
     def later_or_now(self, work, done):
         kiteui.run_async(work, lambda r: self.allowed.get_parent() is not None and done(r))
 
-    def fill_rights(self, rights):
-        for right, title, text, icon, on in rights or ():
-            self.allowed.add_row(km.SwitchRow(title, text, on, icon=icon,
-                                              on_change=lambda value, r=right: self.set_right(r, value)))
-        self.allowed.show_all()
+    def fill_rights(self, found):
+        rights, words = found
+        for right, title, text, icon, on in rights:
+            row = km.SwitchRow(title, text, on, icon=icon)
+            row.switch.connect("notify::active", self.on_right, right, row)
+            self.allowed.add_row(row)
+        if rights:
+            host.show(self.allowed)
+        self.limits.set_text("%s %s" % (self.source.limits, words) if words else self.source.limits)
+
+    def on_right(self, switch, _what, right, row):
+        if not self.quiet:
+            self.change(right, switch.get_active(), lambda on: self.set_right(right, on), row)
+
+    def turn_back(self, row, on):
+        """It did not work: the switch says how it is."""
+        self.quiet = True
+        row.switch.set_active(on)
+        self.quiet = False
+
+    def change(self, what, on, work, row):
+        """WORK(on) -> "" or why not, off the main loop, one after the other: tapped twice quickly the last tap
+        counts, whichever program would have been quicker."""
+        busy = what in self.choosing
+        self.choosing[what] = on
+        if busy:
+            return
+
+        def done(problem):
+            if not problem and self.choosing[what] != on:
+                again = self.choosing.pop(what)
+                self.change(what, again, work, row)
+                return
+            wanted = self.choosing.pop(what)
+            if problem:
+                self.turn_back(row, not wanted if wanted == on else wanted)
+                self.snack("Not changed: %s" % problem)
+            elif what != "mobile":
+                self.snack("It counts when the app starts the next time")
+        kiteui.run_async(lambda: work(on), done, lambda e: done(str(e) or "it did not work"))
+
+    def set_notifications(self, on, row):
+        if not appinfo.set_notifications(self.name, on):
+            self.turn_back(row, not on)
+            self.snack("Not saved: is the phone full?")
 
     def set_right(self, right, on):
-        def done(ok):
-            self.snack("It counts when the app starts the next time" if ok else "Flatpak did not take the change")
-        kiteui.run_async(lambda: appinfo.set_flatpak_right(self.source.flatpak, right, on), done, lambda _e: done(False))
+        return "" if appinfo.set_flatpak_right(self.source.flatpak, right, on) else "Flatpak did not take it"
 
-    def set_mobile(self, on, row):
-        def done(problem):
-            if problem:
-                self.quiet = True
-                row.switch.set_active(not on)
-                self.quiet = False
-                self.snack("Not changed: %s" % problem)
-        kiteui.run_async(lambda: appinfo.set_mobile_data(self.app, on), done, lambda e: done(str(e)))
+    def set_mobile(self, on):
+        return appinfo.set_mobile_data(self.app, on)
 
 
 class Defaults(host.PhonePage):
@@ -333,7 +381,7 @@ class Startup(host.PhonePage):
         for entry in entries:
             self.list.add_row(km.SwitchRow(entry["name"], entry["comment"], entry["enabled"],
                                            lambda on, f=entry["file"]: self.set(f, on),
-                                           icon=kiteui.icon_image(entry["icon"], km.APP)))
+                                           icon=kiteui.icon_image(entry["icon"], km.APP), lines=4))
         self.list.show_all()
         self.host.set_state("ready") if entries else self.host.set_state(
             "empty", "Nothing starts by itself", "Only KiteOS does.", icon="media-playback-start-symbolic")
@@ -342,4 +390,5 @@ class Startup(host.PhonePage):
         try:
             autostart.set_enabled(file, on)
         except OSError as e:
-            self.snack("Not saved: %s" % e)
+            self.snack("Not saved: %s" % (e.strerror or e))
+            self.shown()                        # the switches as they are

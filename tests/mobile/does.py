@@ -1,0 +1,154 @@
+#!/usr/bin/python3
+"""Does a control do what it says? does.py OUT: taps through Settings, App Centre, the Firewall and Task Manager
+as a finger would and reads what the made-up services of data/phone.py were asked for, and what would have
+run as root (HOME/fake/asked.log).
+
+Many of these go through a form, a page of its own over the one that asks: what the asking page needs
+for the answer must still be there when it comes."""
+import concurrent.futures
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from inside import SILK, Session, make_look, read_screens, step  # noqa: E402
+from soak import prepared  # noqa: E402
+
+CASES = (                       # (name, screen whose data and program it has, steps, what must have been asked, in this order)
+    ("the hotspot takes another name", "set-page-hotspot",
+     ["tap Name and band", "wait 600", "tap Network name", "type Two ", "tap Save"], [r"Update2? .*802-11-wireless"]),
+    ("a hidden network is joined", "set-page-network",
+     ["tap Join a hidden network", "wait 600", "tap Network name", "type Cellar", "tap Password", "type maple-harbour", "tap Next"],
+     [r"AddAndActivateConnection2? .*psk.*maple-harbour"]),
+    ("a network with a password is joined", "set-page-network",
+     ["tap Lantern", "wait 600", "type maple-harbour", "tap Connect"], [r"AddAndActivateConnection2? .*maple-harbour"]),
+    ("after a page before it, too", "set-list",
+     ["tap Display", "wait 600", "tap Back", "wait 600", "tap Mobile hotspot", "wait 1200", "tap Name and band", "wait 600",
+      "tap Network name", "type Two ", "tap Save"], [r"Update2? .*802-11-wireless"]),
+    ("the SIM card's PIN goes to the card", "set-mobile-pin",
+     ["tap Enter the PIN", "wait 600", "type 2468", "tap Unlock"], [r"SendPin \('2468',\)"]),
+    ("the network type", "set-page-mobile", ["tap Network type", "wait 500", "tap 2G only"], [r"SetCurrentModes \(\(2, 0\),\)"]),
+    ("mobile data off is kept", "set-page-mobile", ["tap Mobile data"], [r"Update2? .*'gsm'"]),
+    ("the battery's percentage is hidden", "set-page-battery", ["tap Show battery percentage"], [r"battery_percentage *= *false"]),
+    ("how often apps check", "set-battery-sleep", ["tap Rarely"], [r"SetSetting \('checkins', 'rarely'\)"]),
+    ("an app's background", "set-app-info-drive", ["tap Paused"], [r"SetPolicy \('org.example.Drive', 'paused'\)"]),
+    ("the phone is found while Bluetooth is open, not after", "set-page-bluetooth", ["wait 500", "tap Back", "wait 800"],
+     [r"set Discoverable True", r"set Discoverable False"]),
+    ("a sensor measures only while it is tested", "set-sensors-test",
+     ["wait 500", "tap Back", "wait 800"], [r"ClaimLight", r"ReleaseLight"]),
+    ("the phone vibrates instead of ringing", "set-page-sound", ["tap Vibrate"], [r"Set \('ring_mode', 'vibrate'\)"]),
+    ("a ringtone is heard, and no longer than the page", "set-page-sound",
+     ["tap Ringtone", "wait 500", "tap Dawn", "wait 300", "tap Back"],
+     [r"Set \('ringtone', 'dawn'\)", r"Try \('dawn',\)", r"Try \('',\)"]),
+    ("an app may use mobile data again", "set-app-info-drive", ["tap Mobile data"],
+     [r"pkexec \S*/kite-firewall-mobile org.example.Drive on", r'firewall.json .*"wifi_only": \[\]']),
+    ("an app loses its right to your files", "set-app-info-drive", ["tap Your files"],
+     [r"flatpak override --user --nofilesystem=host --nofilesystem=home org.example.Drive"]),
+    ("App Centre installs the app of the page", "store-app", ["tap Install"],
+     [r"pkexec /usr/sbin/kite-storage ping", r"pkexec /usr/sbin/kite-storage flatpak-install --remote flathub \S*FieldNotes"]),
+    ("App Centre uninstalls, once it was asked", "store-installed",
+     ["tap Tides", "wait 900", "tap Uninstall", "wait 500", "tap Uninstall"],
+     [r"pkexec /usr/sbin/kite-storage flatpak-remove org.example.Tides"]),
+    ("Update all", "store-updates", ["tap Update all"], [r"pkexec /usr/sbin/kite-storage update\n"]),
+    ("a card is erased and set up, and no other disk", "store-card", ["tap Erase it and set it up"],
+     [r"pkexec /usr/sbin/kite-storage setup /dev/sdy1 --format"]),
+    ("the firewall goes off, once it was asked", "fw-overview", ["tap Firewall", "wait 500", "tap Turn off"],
+     [r"kite-firewall-helper disable", r'firewall.json .*"enabled": false']),
+    ("a blocked app is allowed on all networks", "fw-allow", ["tap On all networks"],
+     [r"kite-firewall-helper allow tcp 22000 all Syncthing", r'firewall.json .*"22000"']),
+    ("a network becomes public", "fw-networks", ["tap Office", "wait 500", "tap Public"],
+     [r"kite-firewall-helper network 66666666-6666-4666-8666-666666666666 public"]),
+    ("a port is opened by hand", "fw-add", ["tap Name", "type Garden camera", "tap Port", "type 8080", "tap UDP", "tap Allow"],
+     [r"kite-firewall-helper allow udp 8080 private Garden camera", r'firewall.json .*"8080"']),
+    ("ping is answered no more", "fw-settings", ["tap Answer ping"], [r"kite-firewall-helper option ping off"]),
+    ("a task is ended", "tasks-processes", ["wait 3500", "tap nightjob", "wait 500", "tap End task"], [r"nightjob was asked to end"]),
+    ("the mobile network page lives through a restart of its service", "set-page-mobile",
+     ["services stop", "wait 900", "services start", "wait 2500", "tap Network type", "wait 500", "tap 2G only"],
+     [r"SetCurrentModes \(\(2, 0\),\)"]),
+    ("the network page, too", "set-page-network",
+     ["services stop", "wait 900", "services start", "wait 3500", "tap Lantern", "wait 600", "type maple-harbour", "tap Connect"],
+     [r"AddAndActivateConnection2? .*maple-harbour"]),
+    ("and Bluetooth", "set-page-bluetooth", ["services stop", "wait 900", "services start", "wait 2500"],
+     [r"set Discoverable True", r"set Discoverable True"]),
+    ("and what decides about sleep", "set-battery-sleep", ["services stop", "wait 900", "services start", "wait 2500", "tap Rarely"],
+     [r"SetSetting \('checkins', 'rarely'\)"]),
+)
+RUNS = {"a task is ended": ["fake/bin/nightjob"]}            # what runs beside the app
+
+
+def case(what):
+    name, screen, steps, wanted = what
+    session = Session()
+    try:
+        source = SCREENS[screen]
+        env = prepared(session, source)
+        log = os.path.join(session.home, "fake", "asked.log")
+        fake = os.path.join(session.home, "fake")
+        for key, value in (("PATH", fake + "/bin:/usr/sbin:/usr/bin:/sbin:/bin"), ("KITE_FIREWALL_RUN", fake + "/firewall"),
+                           ("KITE_NMCLI", fake + "/nmcli")):
+            env.setdefault(key, value)
+        open(log, "a", encoding="utf-8").close()
+        if name in RUNS:
+            session.start([os.path.join(session.home, *RUNS[name])])
+        app = session.app(source["run"], env)
+        app.quiet(int(source.get("settle", 0)))
+        for line in source["steps"]:
+            step(session, app, line)
+        begun = os.path.getsize(log) if os.path.exists(log) and "Discoverable" not in wanted[0] and "Claim" not in wanted[0] else 0
+        for line in steps:
+            if line == "services stop":         # as when they crash
+                with open(os.path.join(fake, "services.pid"), encoding="ascii") as f:
+                    os.kill(int(f.read()), signal.SIGKILL)
+            elif line == "services start":
+                subprocess.run(source["setup"], shell=True, check=True, env=session.env, cwd=session.home, stdout=session.log,
+                               stderr=session.log)
+            else:
+                step(session, app, line)
+        end = time.monotonic() + 6
+        while True:
+            with open(log, encoding="utf-8") as f:
+                f.seek(begun)
+                asked = f.read()
+            try:                                # what is kept in a file of the shell's
+                with open(os.path.join(session.home, ".config/kite/shell.ini"), encoding="utf-8") as f:
+                    asked += f.read()
+            except OSError:
+                pass
+            if re.search(".*".join(wanted), asked, re.S):
+                return name, "", ""
+            if time.monotonic() > end:
+                session.picture(os.path.join(sys.argv[1], "does-%s.png" % re.sub(r"\W+", "-", name)))
+                return name, "nobody asked for %s" % " then ".join(wanted), "\n".join(asked.splitlines()[-12:])
+            time.sleep(0.2)
+    except Exception as e:
+        try:
+            session.picture(os.path.join(sys.argv[1], "does-%s.png" % re.sub(r"\W+", "-", name)))
+        except Exception as wrong:
+            print("no picture: %r" % wrong)
+        return name, repr(e), "\n".join(session.log_text().splitlines()[-12:])
+    finally:
+        session.close()
+
+
+SCREENS = {}
+
+
+def main():
+    make_look(("light", SILK))
+    SCREENS.update({s["name"]: s for s in read_screens([])})
+    bad = 0
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        for name, fault, more in pool.map(case, CASES):
+            print("%s %s%s" % ("FAIL" if fault else "ok  ", name, ": " + fault if fault else ""))
+            if fault:
+                bad += 1
+                print("\n".join("       " + line[:300] for line in more.splitlines()))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

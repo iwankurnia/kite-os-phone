@@ -23,10 +23,9 @@ echo "== package build"
 # (no downloads for kite-phone and kite-git-credentials here: the tests run offline, without curl;
 # the release's own package build fetches and checks them)
 d=$(mktemp -d); KITE_NO_DOWNLOADS=1 scripts/build-packages.sh "$d"; rm -rf "$d"
-# All of them, also after one that failed: each run on GitHub waits for its turn.
-bad=()
-for t in system hardware bios graphics howdy storage shell flavour firewall notes \
-         machines git-credentials installer installer-app setup; do
-    "tests/test-$t.sh" || bad+=("$t")
+# All of them, also after one that failed: a run here takes minutes, and one fault at a time takes hours.
+red=()
+for part in system hardware bios graphics howdy storage shell flavour firewall notes machines git-credentials installer installer-app setup; do
+    "tests/test-$part.sh" || red+=("$part")
 done
-[ ${#bad[@]} = 0 ] || { echo "FAILED: ${bad[*]}"; exit 1; }
+[ ${#red[@]} = 0 ] || { echo "failed: ${red[*]}"; exit 1; }

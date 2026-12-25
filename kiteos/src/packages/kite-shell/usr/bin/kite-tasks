@@ -88,6 +88,7 @@ DESKTOP_SHELL = {"systemd", "(sd-pam)", "wayfire", "Xwayland", "kite-shell", "ki
                  "kite-powerd", "kite-idle", "kite-idle-guard", "kite-shell-guard", "swayidle", "kite-lock",
                  "kite-greeter",
                  "kite-safety",
+                 "kite-callsd", "kite-call-screen",             # a phone's calls and texts (package kite-mobile)
                  "greetd", "cage", "dbus-run-sessio", "dbus-daemon", "dbus-broker", "at-spi-bus-laun",
                  "at-spi2-registr", "gnome-keyring-d"}
 # Desktop processes that can be started again instead: the shell's row offers

@@ -9,7 +9,8 @@ knows the scope a connection belongs to; so the rule is one chain in KiteOS's ta
 and the set @wifi_only holds the scopes of the listed apps that run now.
 kite-firewall-watch adds a scope when an app starts (inotify on the folder of the
 person's scopes, no timer). The connections of the app's first few milliseconds, before
-that, are refused from then on as well: the rule looks at every packet.
+that, are refused from then on as well: the rule looks at every packet. While mobile data
+is the only way out, the devices of a VPN count as the modem's (rules.tunnels).
 
 Without a listed app there is no chain, no set and nobody watching. An app that shares
 its process with others cannot be told from them: KiteOS's own small apps and web apps
@@ -31,13 +32,13 @@ LEVEL = 5                       # user.slice/user-N.slice/user@N.service/app.sli
 CGROUPS = os.environ.get("KITE_FIREWALL_CGROUPS", "/sys/fs/cgroup") if config._TESTING else "/sys/fs/cgroup"
 SYS = os.environ.get("KITE_SYS", "/sys")
 ASK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "kite-firewall-mobile")
-_SCOPE = re.compile(r"^app-(?:[^-]+-)?([^-]+)-[0-9]+\.scope$")
+_SCOPE = re.compile(r"app-(?:[^-]+-)?([^-]+)-[0-9]+\.scope")
 _ESCAPED = re.compile(r"\\x([0-9a-f]{2})")
 
 
 def app_of(scope):
     """"app-kite-kite\\x2dfiles-812.scope" -> "kite-files"; None for another unit."""
-    found = _SCOPE.match(scope)
+    found = _SCOPE.fullmatch(scope)
     if not found:
         return None
     raw = _ESCAPED.sub(lambda m: chr(int(m.group(1), 16)), found.group(1))
@@ -53,13 +54,14 @@ def scopes(apps, root=None):
     return out
 
 
-def lines(conf):
-    """The set and the chain for kite_firewall's table; nothing without a listed app."""
+def lines(conf, tunnels=()):
+    """The set and the chain for kite_firewall's table; nothing without a listed app.
+    TUNNELS: devices of a VPN that goes over the modem (rules.tunnels: valid names)."""
     if not conf["wifi_only"]:
         return []
     out = ["\tset %s {" % SET, "\t\ttype cgroupsv2", "\t}", "\tchain mobile_data {",
            "\t\ttype filter hook output priority filter + 10; policy accept;"]
-    for name in IFACES:
+    for name in (*IFACES, *tunnels):
         out.append('\t\toifname "%s" socket cgroupv2 level %d @%s reject with icmpx type admin-prohibited' % (name, LEVEL, SET))
     return out + ["\t}"]
 
@@ -104,7 +106,7 @@ def ask(app, on):
 
 
 # --------------------------------------------------------- for the watcher --
-IN_CREATE, IN_NONBLOCK, IN_CLOEXEC = 0x100, 0o4000, 0o2000000
+IN_CREATE, IN_Q_OVERFLOW, IN_NONBLOCK, IN_CLOEXEC = 0x100, 0x4000, 0o4000, 0o2000000
 
 
 class Scopes:
@@ -117,7 +119,7 @@ class Scopes:
         if self.fd < 0:
             raise OSError(ctypes.get_errno(), "inotify")
         self.folders = {}               # watch -> folder
-        self._follow(os.path.join(self.root, "user.slice"))
+        self._follow(self.root)         # user.slice comes with logind, which may start after us
 
     def _follow(self, folder):
         """Watch FOLDER and what lies on the way from it to every app.slice."""
@@ -135,7 +137,12 @@ class Scopes:
 
     @staticmethod
     def _leads(name):
-        return name == "app.slice" or name.startswith(("user-", "user@")) and name.endswith((".slice", ".service"))
+        return name in ("user.slice", "app.slice") or name.startswith(("user-", "user@")) and name.endswith((".slice", ".service"))
+
+    def all(self):
+        """Every scope there is (after the kernel dropped events: it says so)."""
+        return [os.path.relpath(p, self.root) for p in
+                glob.glob(self.root + "/user.slice/user-*.slice/user@*.service/app.slice/app-*.scope")]
 
     def new(self):
         out = []
@@ -145,9 +152,12 @@ class Scopes:
             return out
         place = 0
         while place + 16 <= len(data):
-            watch, _mask, _cookie, length = struct.unpack_from("iIII", data, place)
+            watch, mask, _cookie, length = struct.unpack_from("iIII", data, place)
             name = os.fsdecode(data[place + 16:place + 16 + length].rstrip(b"\0"))
             place += 16 + length
+            if mask & IN_Q_OVERFLOW:
+                self._follow(self.root)
+                return self.all()
             folder = self.folders.get(watch)
             if folder is None or not name:
                 continue
@@ -156,6 +166,6 @@ class Scopes:
                 out.append(os.path.relpath(path, self.root))
             elif self._leads(name):
                 self._follow(path)
-                if name == "app.slice":         # apps that were quicker than the watch
-                    out += [os.path.relpath(p, self.root) for p in glob.glob(path + "/app-*.scope")]
-        return out
+                # apps that were quicker than the watch, however much of the way came at once
+                out += [s for s in self.all() if s.startswith(os.path.relpath(path, self.root) + "/")]
+        return list(dict.fromkeys(out))

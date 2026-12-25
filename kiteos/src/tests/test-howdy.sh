@@ -223,8 +223,8 @@ check "its name lets kite-update carry it like the other KiteOS packages (the re
 import importlib.machinery, importlib.util, sys
 sys.dont_write_bytecode = True
 l = importlib.machinery.SourceFileLoader('ku', sys.argv[1]); s = importlib.util.spec_from_loader('ku', l); ku = importlib.util.module_from_spec(s); l.exec_module(ku)
-m = ku.DEB.match('kite-howdy_3.0.2+kite1_' + ku.ARCH + '.deb'); assert m and m.group(1) == 'kite-howdy' and m.group(2) == '3.0.2+kite1'
-rel = {'assets': [{'name': 'kite-howdy_3.0.2+kite2_' + ku.ARCH + '.deb'}]}
+m = ku.DEB.match('kite-howdy_3.0.2+kite1_%s.deb' % ku.ARCH); assert m and m.group(1) == 'kite-howdy' and m.group(2) == '3.0.2+kite1'
+rel = {'assets': [{'name': 'kite-howdy_3.0.2+kite2_%s.deb' % ku.ARCH}]}
 newer = lambda a, b: a > b
 assert [p[:3] for p in ku.plan(rel, installed=lambda p: '3.0.2+kite1' if p == 'kite-howdy' else None, is_newer=newer)] == [('kite-howdy', '3.0.2+kite1', '3.0.2+kite2')]
 assert ku.plan(rel, installed=lambda p: None, is_newer=newer) == []    # not put on a computer that does not have it

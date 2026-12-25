@@ -7,6 +7,7 @@ switch for data never turns the modem off: calls and texts go on.
 
 While the page is on the screen it hears both services' signals; no timer."""
 import kitemobile as km
+import kiteui
 from gi.repository import GLib, Gtk
 
 from .. import bus, desktop, forms, host, modem
@@ -32,7 +33,7 @@ class Page(host.PhonePage):
         self.path, self.modem, self.gpp, self.sim = None, {}, {}, {}
         self.flight = False
         self.queued = self.busy = 0
-        self.quiet = False
+        self.quiet = self.adding = False
 
         self.state = km.Row("", "", icon="network-cellular-offline-symbolic")
         self.unlock = km.BigButton("Enter the PIN", self.on_unlock)
@@ -132,10 +133,7 @@ class Page(host.PhonePage):
 
     # -- NetworkManager's side
     def connection(self):
-        if self.client is None:
-            return None
-        found = [c for c in self.client.get_connections() if c.get_connection_type() in ("gsm", "cdma")]
-        return next((c for c in found if c.get_id() == CONNECTION), found[0] if found else None)
+        return data_connection(self.client)
 
     def device(self):
         return next((d for d in self.client.get_devices() if isinstance(d, NM.DeviceModem)), None) \
@@ -226,7 +224,8 @@ class Page(host.PhonePage):
             return
         conn = self.connection()
         if conn is None:
-            if on:
+            if on and not self.adding:          # tapped again while the first one is being made: one is enough
+                self.adding = True
                 self.first_time()
             return
 
@@ -240,8 +239,13 @@ class Page(host.PhonePage):
 
     def first_time(self):
         """The connection does not exist before data is switched on."""
+        code = self.sim.get("OperatorIdentifier") or self.gpp.get("OperatorCode")
+        kiteui.run_async(lambda: modem.read_apns(code), self.add_connection, lambda _e: self.add_connection([]))
+
+    def add_connection(self, found):
         device = self.device()
         if device is None:
+            self.adding = False
             self.snack("The network service does not see the modem yet. Try again in a moment.")
             self.queue()
             return
@@ -254,7 +258,6 @@ class Page(host.PhonePage):
         base.set_property("metered", NM.Metered.YES)
         gsm = NM.SettingGsm.new()
         gsm.set_property("home-only", True)
-        found = modem.read_apns(self.sim.get("OperatorIdentifier") or self.gpp.get("OperatorCode"))
         if found:
             self.put_apn(gsm, found[0])
         else:
@@ -271,6 +274,7 @@ class Page(host.PhonePage):
         gsm.set_property("password", apn.get("password") or None)
 
     def on_added(self, client, result, _data):
+        self.adding = False
         try:
             client.add_and_activate_connection_finish(result)
         except GLib.Error as e:
@@ -397,6 +401,14 @@ class Page(host.PhonePage):
                           lambda e: self.told(e, "The PIN is changed", "PIN"))
 
 
+def data_connection(client):
+    """NetworkManager's connection for mobile data: KiteOS's own, else the first there is."""
+    if client is None:
+        return None
+    found = [c for c in client.get_connections() if c.get_connection_type() in ("gsm", "cdma")]
+    return next((c for c in found if c.get_id() == CONNECTION), found[0] if found else None)
+
+
 class Operators(host.PhonePage):
     """Which provider's network: automatic, or one that was found."""
     id, title = "mobile/operator", "Mobile provider"
@@ -480,16 +492,24 @@ class AccessPoints(host.PhonePage):
     def shown(self):
         page = self.parent_page
         code = page.sim.get("OperatorIdentifier") or page.gpp.get("OperatorCode")
-        self.later(lambda: modem.read_apns(code), self.fill)
+        self.later(lambda: modem.read_apns(code), self.found_apns)
 
-    def settings(self):
-        conn = next((c for c in self.client.get_connections() if c.get_connection_type() == "gsm"), None)
-        return conn
+    def found_apns(self, found):
+        """The page before this one has let go of its client by now, so this one asks for its own, without waiting."""
+        def got(_source, result):
+            try:
+                self.client = NM.Client.new_finish(result)
+            except GLib.Error as e:
+                if self.on_screen:
+                    self.host.set_state("failed", "The network service does not answer", bus.reason(e),
+                                        button=("Try again", self.host.again))
+                return
+            if self.on_screen:
+                self.fill(found)
+        NM.Client.new_async(None, got)
 
     def fill(self, found):
-        page = self.parent_page
-        self.client = page.client or NM.Client.new(None)
-        conn = self.conn = self.settings()
+        conn = self.conn = data_connection(self.client)
         gsm = conn.get_setting_gsm() if conn is not None else None
         now = gsm.get_apn() if gsm is not None and not gsm.get_auto_config() else None
         self.list.clear()

@@ -54,7 +54,7 @@ class Values:
             self.set("battery", ", ".join(w for w in ("%d %%" % level, "charging" if charging else mode) if w))
         version = kite_version()
         self.set("about", "KiteOS " + version if version else "")
-        self.set("datetime", sysinfo.zone_label(sysinfo.local_timezone()) or "")
+        self.set("datetime", sysinfo.zone_label(sysinfo.local_timezone()).replace(" (Etc)", ""))
         self.nm.get(NM, "ActiveConnections", self._connections)
         self.mm.objects(self._modem, "/org/freedesktop/ModemManager1")
         self.bluez.objects(self._bluetooth)

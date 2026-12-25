@@ -1177,6 +1177,10 @@ def _flag(v):
 
 
 def _unpluggable(disk, name, sd_disks):
+    if name.startswith("mmcblk"):
+        # not by lsblk's word (some versions call the whole MMC bus hot-pluggable): the built-in eMMC is
+        # there too, with its boot areas (mmcblk0boot0: a phone's boot loader). An SD card says it is one
+        return name in sd_disks
     return (disk.get("tran") == "usb" or _flag(disk.get("rm")) or _flag(disk.get("hotplug"))
             or name in sd_disks)
 
@@ -1214,6 +1218,13 @@ def external_partitions(lsblk_json, root_disk, live_disk="", sd_disks=()):
             out.append({"name": d.get("name") or "", "size": d.get("size") or "",
                         "fstype": "none", "label": "blank disk"})
     return out
+
+
+def file_sum(path):
+    """The SHA-256 of a file, as `sha256sum` writes it."""
+    import hashlib
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def install_steps(pkg, user, app_ext, data_ext, extra=()):
@@ -3572,6 +3583,7 @@ class AppCentre:
             return self.install_flatpak_file(path)
 
         def work():
+            total = file_sum(path)          # first: what is installed is what was looked at (kite-storage checks)
             rc, out, err = run(["dpkg-deb", "-f", path] + list(DEB_FIELDS), env=C_ENV)
             if rc != 0 or "Package:" not in out:
                 return {"error": (err or out).strip() or "It is not a package file."}
@@ -3580,7 +3592,7 @@ class AppCentre:
             rc, q, _ = run(["dpkg-query", "-W", "-f=${Status}|${Version}", info.get("Package", "")], env=C_ENV)
             installed = q.split("|", 1)[1] if rc == 0 and q.startswith("install ok installed|") else None
             _, sim, sim_err = run(["apt-get", "-s", "install", path], env=C_ENV)
-            return {"info": info, "arch": arch, "installed": installed, "sim": sim + "\n" + sim_err}
+            return {"info": info, "arch": arch, "installed": installed, "sim": sim + "\n" + sim_err, "sum": total}
         self.bg(work, self.confirm_install_file, path)
         return False
 
@@ -3622,6 +3634,7 @@ class AppCentre:
             if where is None:
                 return False
         flags = {"reinstall": ["--reinstall"], "downgrade": ["--allow-downgrades"]}.get(action, [])
+        flags = flags + ["--expect-sha256", res["sum"]]
         doing = {"Install": "Installing", "Upgrade": "Upgrading", "Reinstall": "Reinstalling",
                  "Downgrade": "Downgrading"}[verb]
         self.run_task("%s %s…" % (doing, pkg), install_steps(path, self.user, *where, extra=flags),

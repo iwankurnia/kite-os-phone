@@ -725,7 +725,7 @@ def test_start_opens_over_the_dock_in_the_middle():
     from kiteshell import start
     source = read("start.py")
     assert "drawer_x(start_align(), geometry.width" in source
-    assert "drawer_x(taskbar_align(), geometry.width" not in source
+    assert "drawer_x(taskbar_align()" not in source
     body = source[source.index("def start_align():"):source.index("def drawer_x(")]
     assert "tabletlayout.active()" in body and 'return "center"' in body
     assert start.drawer_x("center", 1536) == (1536 - start.WIDTH) // 2
