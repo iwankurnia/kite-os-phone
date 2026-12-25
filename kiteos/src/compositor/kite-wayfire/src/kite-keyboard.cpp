@@ -28,6 +28,13 @@
 //                        that was tapped had the focus before, so the input
 //                        method hears nothing new, and the keyboard comes again.
 //
+//   kite-keyboard/field  {}: {"purpose", "hint"} (text-input-v3's numbers) of the
+//                        text field with the focus, 0 and 0 without one. Wayfire's
+//                        input-method-v1 passes them on with the field's next
+//                        change only: wlroots says "enabled" and nothing else for
+//                        the commit that enables it. A PIN's field would get
+//                        letters until the first key was pressed.
+//
 // Cost: one wl_listener per keyboard on its modifiers and keymap events
 // (wlroots emits them on modifier keys too; the plug-in only compares two
 // numbers then and sends nothing unless the layout changed). Nothing runs
@@ -66,6 +73,7 @@ class kite_keyboard_t : public wf::plugin_interface_t
         ipc->register_method("kite-keyboard/next", on_next);
         ipc->register_method("kite-keyboard/watch", on_watch);
         ipc->register_method("kite-keyboard/taps", on_taps);
+        ipc->register_method("kite-keyboard/field", [this] (auto) { return field_json(); });
         ipc->connect(&on_client_gone);
         wf::get_core().connect(&on_device_added);
         for (auto& dev : wf::get_core().get_input_devices())
@@ -78,7 +86,7 @@ class kite_keyboard_t : public wf::plugin_interface_t
 
     void fini() override
     {
-        for (auto m : {"state", "set", "next", "watch", "taps"})
+        for (auto m : {"state", "set", "next", "watch", "taps", "field"})
         {
             ipc->unregister_method(std::string("kite-keyboard/") + m);
         }
@@ -426,6 +434,26 @@ class kite_keyboard_t : public wf::plugin_interface_t
         {
             c->send_json(event);
         }
+    }
+
+    nlohmann::json field_json()
+    {
+        auto out = wf::ipc::json_ok();
+        out["purpose"] = out["hint"] = 0;
+        wlr_text_input_v3 *input;
+        if (auto manager = wf::get_core().protocols.text_input)
+        {
+            wl_list_for_each(input, &manager->text_inputs, link)
+            {
+                if (input->current_enabled && input->focused_surface)
+                {
+                    out["purpose"] = (int)input->current.content_type.purpose;
+                    out["hint"]    = (int)input->current.content_type.hint;
+                }
+            }
+        }
+
+        return out;
     }
 
     // The text cursor of the field with the focus (text-input-v3) is on the line at AT.

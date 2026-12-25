@@ -239,6 +239,16 @@ class Keyboard:
                          lambda *_: log("no name on the bus"))
 
 
+def of_field():
+    """(purpose, hints) of the field that just took the focus: the input method hears of them only with its next change."""
+    from kiteshell import wf
+    try:
+        said = wf.call("kite-keyboard/field", timeout=0.2)
+        return said["purpose"], said["hint"]
+    except (wf.Error, KeyError, TypeError):             # an older plug-in, another compositor
+        return 0, 0
+
+
 def make_client(oskwl, board):
     """oskwl.ImeClient, which also tells the text before the cursor, and what a
     field is for in one go with its focus."""
@@ -269,6 +279,8 @@ def make_client(oskwl, board):
         """What came with the focus, together: the focus, then what the field is for."""
         first, fresh[0] = fresh[0], False
         if client.ctx:
+            if first and not client.purpose and not client.hint:
+                client.purpose, client.hint = of_field()
             board.field(client.purpose, client.hint, first)
         return False
 

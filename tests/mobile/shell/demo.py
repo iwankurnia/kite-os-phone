@@ -432,7 +432,7 @@ def open_at(shell, what):
 
         def fields(widget):
             if isinstance(widget, Gtk.Entry):
-                widget.connect("changed", lambda e: print("demo: %d digits" % len(e.get_text()), flush=True))
+                widget.connect("changed", lambda e: print("demo: %d digits" % sum(c.isdigit() for c in e.get_text()), flush=True))
             elif isinstance(widget, Gtk.Container):
                 widget.forall(fields)
         from gi.repository import Gtk

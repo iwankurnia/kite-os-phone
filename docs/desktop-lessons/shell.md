@@ -43,3 +43,12 @@ kite-os read at v2026.12.16. Best first. The code named here is in `kiteos/src/p
 - **In kite-os today:** `kiteshell/mica.py`, `make()`: the same code.
 - **Change:** kite-shell, two lines (EXTEND_PAD where the picture fills the screen) and a new `VERSION`, so that kept pictures are made again. No risk seen.
 - **How to check:** `tests/mobile/test_shell_rules.py`, `test_the_frosted_wallpaper_has_no_dark_foot`; whether a given laptop's size is affected depends on its rounding.
+
+## 6. The on-screen keyboard hears too late what a field is for
+- **What:** a field for numbers or a PIN gets letters until the first key is pressed, unless the program happens to change the field in between.
+- **Evidence:** seen on a password question on 25 December 2026. wlroots 0.18's `text_input_commit()` (`types/wlr_text_input_v3.c`) announces "enable" and
+  no "commit" for the commit that enables a field; Wayfire's `input-method-v1` sends the content type only on "commit". Read in both sources.
+- **In kite-os today:** the same plug-in and the same `kiteshell/oskwl.py`. What `kite-osk` makes of the purpose was not tried on a laptop.
+- **Change:** kite-wayfire-plugins and kite-shell, small: `kite-keyboard/field` answers with the purpose, the keyboard asks once for each new field. Or one
+  line in a kite-wayfire patch: `handle_text_input_v3_commit()` right after the context is made.
+- **How to check:** tablet mode, tap a field of a dialog that takes numbers only.
