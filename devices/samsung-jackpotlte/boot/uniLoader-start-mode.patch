@@ -109,7 +109,7 @@ index 0000000..4f3b181
 +
 +#define CHARGER		"androidboot.mode=charger"
 +#define TREE_MAX	0x200000	/* Linux takes no larger one */
-+#define LINE_MAX	2048		/* COMMAND_LINE_SIZE of arm64 */
++#define ARGS_MAX	2048		/* COMMAND_LINE_SIZE of arm64 */
 +
 +void *sboot_dt;
 +
@@ -157,7 +157,7 @@ index 0000000..4f3b181
 +int start_mode_tell(void *fdt, const char *mode)
 +{
 +	static const char key[] = " kite.start=";
-+	static char new[LINE_MAX];
++	static char new[ARGS_MAX];
 +	const char *line;
 +	int node, len, n = 0, i;
 +
@@ -167,7 +167,7 @@ index 0000000..4f3b181
 +	line = fdt_getprop(fdt, node, "bootargs", &len);
 +	if (!line)
 +		len = 0;
-+	if (len + (int)sizeof(key) + length(mode) + 1 > LINE_MAX)
++	if (len + (int)sizeof(key) + length(mode) + 1 > ARGS_MAX)
 +		return -FDT_ERR_NOSPACE;
 +	while (n < len && line[n]) {
 +		new[n] = line[n];
