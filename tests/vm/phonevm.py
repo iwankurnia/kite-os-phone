@@ -529,18 +529,19 @@ def before_the_sign_in(vm, r):
     door = "/run/kite-alarm/" + uid
     _code, text = vm.run("stat -c '%%U %%G %%a' %s; ls -A %s" % (door, door))
     r.check("only the person and the sign-in may enter the alarm's door", text == "%s _greetd 2750" % ACCOUNT, text)
-    code, text = vm.run("cat > /run/ring.py <<'END'\n%s\nEND\nid=$(runuser -u %s -- env HOME=/home/%s python3 /run/ring.py) && [ -n \"$id\" ] && "
-                        "systemd-run -q --machine=%s@ --user --unit=kite-test-ring /usr/bin/kite-clock --ring alarm $id"
-                        % (RING, ACCOUNT, ACCOUNT, ACCOUNT), 120)
-    r.check("an alarm rings before the first sign-in", code == 0, text)
-    there = vm.wait("ls %s | grep -q ." % door, "the alarm's door", 60)
-    time.sleep(3 * SLOW)
-    _code, socket = vm.run("stat -c '%%U %%G %%a' %s/*" % door)
-    r.check("its door is there while it rings", there and socket == "%s _greetd 660" % ACCOUNT, socket)
-    vm.shot("02-login-alarm", 2, 20)
-    vm.drag(40, 660, 320, 660)
-    r.check("the slide on the sign-in screen stops it", there and vm.wait("! ls %s | grep -q ." % door, "the alarm's end", 30),
-            vm.run("journalctl -b --no-pager -t kite-clock -t kite-greeter -t kite-login -n 30; journalctl -b --no-pager -n 20 _UID=" + uid)[1])
+    for time_, again in ((1, ""), (2, ", and a second time")):     # a slide worked once in each program and never again
+        code, text = vm.run("cat > /run/ring.py <<'END'\n%s\nEND\nid=$(runuser -u %s -- env HOME=/home/%s python3 /run/ring.py) && [ -n \"$id\" ] && "
+                            "systemd-run -q --machine=%s@ --user --unit=kite-test-ring-%d /usr/bin/kite-clock --ring alarm $id"
+                            % (RING, ACCOUNT, ACCOUNT, ACCOUNT, time_), 120)
+        r.check("an alarm rings before the first sign-in%s" % again, code == 0, text)
+        there = vm.wait("ls %s | grep -q ." % door, "the alarm's door", 60)
+        time.sleep(3 * SLOW)
+        _code, socket = vm.run("stat -c '%%U %%G %%a' %s/*" % door)
+        r.check("its door is there while it rings%s" % again, there and socket == "%s _greetd 660" % ACCOUNT, socket)
+        vm.shot("02-login-alarm%s" % ("-2" if again else ""), 2, 20)
+        vm.drag(40, 660, 320, 660)
+        r.check("the slide on the sign-in screen stops it%s" % again, there and vm.wait("! ls %s | grep -q ." % door, "the alarm's end", 30),
+                vm.run("journalctl -b --no-pager -t kite-clock -t kite-greeter -t kite-login -n 30; journalctl -b --no-pager -n 20 _UID=" + uid)[1])
     vm.run("rm -f /run/ring.py; runuser -u %s -- rm -f /home/%s/.config/kite/clock.json" % (ACCOUNT, ACCOUNT))
 
 

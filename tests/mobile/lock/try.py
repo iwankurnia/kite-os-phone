@@ -132,7 +132,7 @@ def an_alarm(session, rig):
     file = os.path.join(session.home, ".config/kite/clock.json")
     os.makedirs(os.path.dirname(file), exist_ok=True)
     now = time.gmtime(time.time() + 7 * 3600)     # inside.py's TZ, not this program's
-    for what in ("snooze", "stop"):
+    for what in ("snooze", "stop", "stop"):     # twice: a slide worked once in each program and never again
         with open(file, "w", encoding="utf-8") as f:
             json.dump({"alarms": [{"id": "a1", "hour": now.tm_hour, "minute": now.tm_min, "name": "Nobody may see this", "days": list(range(7)),
                                    "sound": "chimes", "snooze": 10, "on": True}], "timers": [], "snoozed": {}}, f)
@@ -156,7 +156,7 @@ def an_alarm(session, rig):
         child.wait(10)
         assert saved() == (what == "snooze")
         time.sleep(0.8)
-    print("ok: an alarm snoozed and stopped on the sign-in screen")
+    print("ok: an alarm snoozed, and stopped twice, on the sign-in screen")
 
 
 def by_itself_dark(session):
