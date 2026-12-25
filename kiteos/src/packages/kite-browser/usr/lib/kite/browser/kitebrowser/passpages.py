@@ -176,7 +176,8 @@ class Passwords(pages.Rows):
                  "The file has a damaged end or a quotation mark in the wrong place: look whether all are here." if left["torn"] else "",
                  "Letters such as é or ñ may be wrong, the file does not say which ones it means: try such a password before you delete the file." if left["letters"] else "",
                  "%d had one-time codes, which are not kept here." % left["codes"] if left["codes"] else "",
-                 "The file can be read by anybody who gets hold of it. Delete it now, and wherever else it is."]
+                 "The file can be read by anybody who gets hold of it. Delete it %s, and wherever else it is."
+                 % ("as soon as nothing is missing" if left["broken"] or left["torn"] or left["letters"] else "now")]
         sheet = km.Sheet(window, "%d password%s brought in" % (new, "" if new == 1 else "s"), text=" ".join(w for w in words if w), close_button=False)
 
         def delete():
