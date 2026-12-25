@@ -160,6 +160,7 @@
     if (found.fresh.includes(field)) return;
     if (typeof answer.name === "string" && found.name && !found.name.readOnly && visible(found.name)) put(found.name, answer.name);
     if (typeof answer.secret === "string" && found.now.length && visible(found.now[0])) put(found.now[0], answer.secret);
+    readable();
   };
 
   // --- what was sent with a sign-in ---
@@ -215,6 +216,14 @@
     const field = button.form ? [...elementsOf.call(button.form)].filter(input).find((f) => real(f) && (secret(f) || text(f))) : filled();
     if (field) tried(field);
   }, { capture: true, passive: true });
+
+  // --- a password that can be read on the screen: no picture is kept of such a page ---
+  let bare = false;
+  const readable = () => {
+    const now = [...document.querySelectorAll("input")].some((e) => kite.secret(e) && e.type !== "password" && e.value);
+    if (now !== bare) tell("shown", { on: bare = now });
+  };
+  for (const kind of ["click", "input"]) addEventListener(kind, (event) => { if (event.isTrusted) setTimeout(readable, 60); }, { capture: true, passive: true });
 
   // --- the browser asks the page in front whether a field for a password is there ---
   const there = () => all().some((e) => secret(e) && visible(e));

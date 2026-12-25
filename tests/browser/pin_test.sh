@@ -71,5 +71,5 @@ setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite KITE_MOBILE=
 # Which file: Debian 13's helper is a setuid program, and pam_exec runs the counter as who started it, the person
 wrong=$(cut -d' ' -f1 /var/lib/kite/tries/kite)
 if [ "$wrong" = 5 ]; then echo "ok   they are counted with the lock screen's"; else echo "FAIL the count is $wrong"; bad=1; fi
-[ $bad = 0 ] && echo "browser's PIN: all good" || { echo "browser's PIN: FAILED"; tail -n 5 /tmp/polkitd.log; }
+if [ $bad = 0 ]; then echo "browser's PIN: all good"; else echo "browser's PIN: FAILED"; tail -n 5 /tmp/polkitd.log; fi
 exit $bad

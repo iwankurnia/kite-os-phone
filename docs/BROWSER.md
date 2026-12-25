@@ -230,8 +230,8 @@ The PIN in Settings is a door in the program, not a lock on the file: it stops a
 ### Not in a log, a session or a history
 Tests look for the password in everything the browser has written, in what it prints and in the arguments of all programs. That found a fault older than this feature: **WebKit's record of a tab, which we keep for the next
 start, holds the text of all fields, a password too once "show the password" has made it readable, and every form that was sent, password included.** `engine.without_typed` takes both out before anything is written
-(our own record of form text never had passwords). A site that sends the password in its address: that address is written nowhere. **Left over:** the picture of a tab, taken when one leaves it, shows
-what was on the screen, a password as well if the page was showing it.
+(our own record of form text never had passwords). A site that sends the password in its address: that address is written nowhere. Of a page on which a password can be read no picture is kept
+for the list of tabs. **Left over:** a password in a page's text, such as a mail that has one, and Task view, which shows every window as it is.
 
 ### What it does not handle
 - Sign-ins without a password: passkeys and security keys (WebKitGTK has none), one-time codes (neither kept nor made), links by mail.

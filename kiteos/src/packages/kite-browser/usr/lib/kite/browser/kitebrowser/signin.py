@@ -75,6 +75,7 @@ class SignIn:
         self.named = None                       # (site, name, when) of a first step
         self.loads = 0                          # which load a timer belongs to
         self.form_at = 0.0
+        self.shown = set()                      # frames in which a password can be read
 
     # --- who is speaking -----------------------------------------------------------------
     def place(self, message):
@@ -135,7 +136,7 @@ class SignIn:
         elif kind == "left":
             if self.ask is not None and not self.ask.held:
                 self._put_away()
-        elif kind in ("tried", "named", "again", "worked", "form"):
+        elif kind in ("tried", "named", "again", "worked", "form", "shown"):
             getattr(self, "_" + kind)(message)
         ask.answer()
         return True
@@ -181,6 +182,10 @@ class SignIn:
         if self.place(message):
             self.form_at = time.monotonic()
 
+    def _shown(self, message):
+        where = str(message.get("origin"))[:300]
+        (self.shown.add if message.get("on") is True and len(self.shown) < 50 else self.shown.discard)(where)
+
     def _done(self):
         attempt, self.attempt = self.attempt, None
         if attempt is not None and time.monotonic() - attempt.at < VALID:
@@ -190,6 +195,7 @@ class SignIn:
     def committed(self):
         """Another page is in the tab. Did the sign-in lead here?"""
         self._put_away()
+        self.shown.clear()
         self.made, self.form_at = None, 0.0
         self.loads += 1
         if self.attempt is not None:

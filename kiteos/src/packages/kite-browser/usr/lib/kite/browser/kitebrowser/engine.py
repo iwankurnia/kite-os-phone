@@ -1170,6 +1170,9 @@ class Tab:
     def photograph(self, width=540, done=None):
         """The picture for its card, and what is shown at once when it comes back: half the screen's
         pixels, about 50 kB as JPEG. Not of a page that is still arriving."""
+        if self.signin.shown:                   # (it is written down with the tabs: rather none than one with a password to read)
+            self.picture = None
+            return done and done()
         if self.view is None or self.trouble or not self.view.get_mapped() or self.loading or self.progress < 1:
             return done and done()
 
