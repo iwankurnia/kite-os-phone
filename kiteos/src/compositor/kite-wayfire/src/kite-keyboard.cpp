@@ -20,8 +20,9 @@
 //                        one finger's tap on a window ends (under half a
 //                        second, not moved), before the app hears of it. The
 //                        phone's keyboard opens for a field that was tapped,
-//                        not for one a page put the focus into. Not on
-//                        layer-shell surfaces (its own keys, the shell).
+//                        not for one a page put the focus into. On a surface
+//                        of the shell (Start's search, a password question)
+//                        it says "layer": true; never on the keyboard's own.
 //                        A moment later "kite-keyboard/field-tap" follows when
 //                        the text cursor stands where the tap was: the field
 //                        that was tapped had the focus before, so the input
@@ -372,8 +373,8 @@ class kite_keyboard_t : public wf::plugin_interface_t
             return;
         }
 
-        auto view = wf::toplevel_cast(wf::get_core().get_view_at(from));
-        if (!view)
+        auto view = wf::get_core().get_view_at(from);
+        if (!view || (view->get_app_id() == "kite-osk"))
         {
             return;
         }
@@ -385,6 +386,7 @@ class kite_keyboard_t : public wf::plugin_interface_t
         event["y"]     = from.y;
         auto surface   = view->get_wlr_surface();
         event["time"]  = ev->event->time_msec;
+        event["layer"] = wf::toplevel_cast(view) == nullptr;
         event["x11"]   = surface && (wlr_xwayland_surface_try_from_wlr_surface(surface) != nullptr);
         tell_taps(event);
         after.set_timeout(AFTER_MS, [this, at = from] ()

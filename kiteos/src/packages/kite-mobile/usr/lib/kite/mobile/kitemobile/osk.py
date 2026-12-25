@@ -7,7 +7,7 @@ What it hears
     fields      the compositor's input method (kiteshell/oskwl.py): a field has
                 the focus, what it is for, the text before the cursor
     taps        kite-keyboard/taps of KiteOS's plug-in kite-keyboard: a finger's
-                tap ended in a window. A page that merely puts the focus into a
+                tap ended in a window or on a surface of the shell. A page that merely puts the focus into a
                 field does not bring the keyboard up; a tap does, again and again
     windows     the window with the focus, to bring the keyboard back where it was up
     apps        org.kiteos.Keyboard on the session bus: Show, Hide, Toggle,
@@ -173,13 +173,14 @@ class Keyboard:
         self.show_or_hide(self.wish.leave())
         return False
 
-    def tapped(self, x11=False, when=None):
+    def tapped(self, x11=False, when=None, layer=False):
         """A tap ended at WHEN (the compositor's clock, monotonic seconds: this
         program may have been drawing and hear of it late)."""
         now = time.monotonic()
         when = when if when is not None and 0 <= now - when < 5 else now
         tell("tap, %d ms ago", (now - when) * 1000)
-        self.set_deaf(x11)
+        if not layer:                                   # a tap on the bars tells nothing about the app
+            self.set_deaf(x11)
         self.wish.tap(now)
         if self.wish.field and when - self.entered < TAP_LASTS:     # the field was quicker than the news of the tap
             self.show_or_hide(self.wish.enter(now))
@@ -272,7 +273,7 @@ def listen(board):
 
         def heard(event):
             if event.get("event") == "kite-keyboard/tap":
-                board.tapped(event.get("x11", False), event["time"] / 1000.0 if "time" in event else None)
+                board.tapped(event.get("x11", False), event["time"] / 1000.0 if "time" in event else None, event.get("layer", False))
             elif event.get("event") == "kite-keyboard/field-tap":
                 board.field_tapped()
         keep.append(wf.Watch(heard, method="kite-keyboard/taps"))
@@ -282,9 +283,10 @@ def listen(board):
 
     def focused(event):
         view = event.get("view") if isinstance(event, dict) else None
-        if view and view.get("type") == "toplevel":
+        if view:                                        # an app, or a surface of the shell: what was up there is up there again
             board.wish.look_at(view.get("id"))
-            board.set_deaf(False)                       # until a tap says otherwise
+            if view.get("type") == "toplevel":
+                board.set_deaf(False)                   # until a tap says otherwise
     try:
         keep.append(wf.Watch(focused, ["view-focused"]))
     except Exception as e:

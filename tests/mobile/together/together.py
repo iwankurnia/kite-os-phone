@@ -30,7 +30,8 @@ class Run:
         self.s.settings("light", 1.0)
         self.number = 0
         self.names = []
-        self.shell = self.s.start(["python3", "/repo/tests/mobile/shell/demo.py", "together"])
+        self.shell = self.s.start(["python3", "/repo/tests/mobile/shell/demo.py", "together"], KITE_KEYBOARD_LOG="1",
+                                  **({"WAYLAND_DEBUG": "client"} if os.environ.get("KITE_DEBUG") else {}))
         self.s.wait(lambda: "demo: ready" in self.s.log_text(), 30, "the shell did not come up")
         self.s.wait(lambda: self.s.ask_keyboard("org.freedesktop.DBus.Peer.Ping") == 0, 20, "the shell did not start the keyboard")
         time.sleep(1.2)
@@ -43,6 +44,10 @@ class Run:
 
     def state(self):
         return self.s.call("kite-mobile/state")
+
+    def there(self, name):
+        """A surface of the shell with this name is on the screen."""
+        return any(v.get("app-id") == name and v.get("mapped") for v in self.s.call("window-rules/list-views"))
 
     def check(self, name, true, more=""):
         print("%s %s %s" % ("ok  " if true else "FAIL", name, more), flush=True)
@@ -170,15 +175,20 @@ def go(r):
     r.shot("password")
     r.check("the password question brings the keyboard", bool(s.keyboard_top()), str(r.state()))
     if s.keyboard_top():
-        r.type("204118", K.PIN)          # the account here has a PIN: the number pad
+        r.type("20411", K.PIN)          # the account here has a PIN: the number pad
         time.sleep(.4)
         r.shot("password-typed")
+    r.check("the number pad types into it", "demo: 5 digits" in s.log_text())
+    s.drag(80, 4, 80, 420, 200)
+    time.sleep(.8)
+    r.check("no shade comes over a question", r.state()["panel"] == "", r.state()["panel"])
     s.drag(2, 200, 120, 202, 160)
     time.sleep(.8)
-    if s.keyboard_top() is None:
-        s.drag(2, 200, 120, 202, 160)
-        time.sleep(.8)
+    r.check("Back closes the keyboard, not the question", s.keyboard_top() is None and r.there("kite-dialog"))
+    s.drag(2, 200, 120, 202, 160)
+    time.sleep(.8)
     r.shot("password-gone")
+    r.check("the next Back the question", not r.there("kite-dialog"))
 
     s.touch(80, 4)
     for i in range(24):
@@ -241,9 +251,16 @@ def go(r):
     r.action("power-menu")
     time.sleep(.7)
     r.shot("power-menu")
+    r.check("the power menu", r.there("kite-power-menu"))
     s.drag(2, 400, 120, 402, 160)
     time.sleep(.7)
     r.shot("power-menu-gone")
+    r.check("Back closes the power menu", not r.there("kite-power-menu"))
+    r.action("power-menu")
+    time.sleep(.7)
+    s.drag(180, 736, 180, 400, 160)
+    time.sleep(.8)
+    r.check("a swipe up too, and Start stays away", not r.there("kite-power-menu") and r.state()["panel"] == "", str(r.state()))
 
     s.touch(180, 330)                           # a long press on the wallpaper
     time.sleep(.75)
@@ -329,9 +346,10 @@ def main():
             r.shot("failed")
         except Exception:
             pass
-    text = r.s.log_text()
+    text = "\n".join(line for line in r.s.log_text().splitlines() if "text_input" in line or not re.match(r"\[[ \d.:]+\]", line))
     with open(os.path.join(out, "log.txt"), "w", encoding="utf-8") as f:
         f.write(text)
+    print("\n".join(line for line in text.splitlines() if "kite-mobile-keyboard" in line or "text_input" in line)[:30000])
     bad = [line for line in text.splitlines() if re.search(r"Traceback|Error|CRITICAL|Gtk-WARNING|left out", line)]
     print("\n".join(bad[:40]))
     from PIL import Image

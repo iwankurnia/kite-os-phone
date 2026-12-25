@@ -668,5 +668,5 @@ class PhoneDialog(Surface):
         return True
 
     def dismissed(self, reason):
-        if reason in ("outside", "back", "drag") and not self.closed:
+        if reason != "client" and not self.closed:
             self.cancel()

@@ -115,8 +115,15 @@ class ShareSheet(Surface):
         except GLib.Error:
             board.set_text("\n".join(self.paths), -1)
 
+    ended = False
+
     def _over(self):
-        GLib.timeout_add(400, lambda: self.destroy() and False)
+        if not self.ended:
+            self.ended = True
+            GLib.timeout_add(400, lambda: self.destroy() and False)
+
+    def dismissed(self, _reason):               # the compositor took it away (a swipe up, Home)
+        self._over()
 
     def ground(self, cr):
         del cr

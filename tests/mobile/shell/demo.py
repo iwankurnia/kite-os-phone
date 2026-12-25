@@ -170,6 +170,9 @@ def setup(what):
         "State": -1 if case == "missing" else 2, "StateFailedReason": 2, "Sim": "/s", "SignalQuality": (0, True),
         "UnlockRequired": {"pin": 2, "puk": 4}.get(case, 1), "UnlockRetries": {2: 3, 4: 10}}}})
     made.modem_changed()
+    made.modem._take = lambda _objects: None    # the harness's own made-up modem (data/phone.py) stays out of it
+    for later in (made.battery, made.network):  # and so does a machine without a battery
+        later.stop()
     window.show()
 
     def go():
@@ -345,6 +348,27 @@ def GLib_variant(kind, value):
     return GLib.Variant(kind, value)
 
 
+def open_apps(shell, names, then):
+    """One after the other, so that they stand in this order, then THEN."""
+    import subprocess
+    from gi.repository import GLib
+    names = list(names)
+    seen = [0]
+
+    def look():
+        there = sum(bool(t.get("view")) for t in shell.mover.state["tasks"])
+        if there == seen[0] and names and there == len(started):
+            started.append(subprocess.Popen([names.pop(0)]))    # in our own process group: the harness ends it with us
+        seen[0] = there
+        if names or there < len(started):
+            return True
+        GLib.timeout_add(900, lambda: then() and False)         # the last one has drawn itself
+        print("demo: apps", flush=True)
+        return False
+    started = []
+    GLib.timeout_add(200, look)
+
+
 def open_at(shell, what):
     if what in ("start", "many"):
         shell.start.bring()
@@ -363,11 +387,13 @@ def open_at(shell, what):
     elif what == "tasks":
         shell.closed_apps = ["kite-browser.desktop"]
         shell.chips = {"kite-music": "Playing", "kite-files": "Paused", "org.kiteos.Notes": "Paused"}
+        shell.memory_free = lambda: 2.1e9
+        if shell.mover.plugin:                  # the compositor draws the cards: of apps that are really there
+            return open_apps(shell, ["kite-text", "kite-calc", "kite-clock"], shell.task_view)
         shell.mover._look = shell.mover._soon = lambda: False
         shell.mover._take({"base": "tasks", "tasks": [
             {"task": i, "app_id": a, "title": t, "view": i} for i, (a, t) in enumerate(
                 (("org.kiteos.Notes", "Weekend plans"), ("kite-music", "Music"), ("kite-files", "Documents")))]})
-        shell.memory_free = lambda: 2.1e9
         shell.tasks.bring()
     elif what in ("volume", "levels"):
         shell.volume.volume.step = lambda _by: None
@@ -402,6 +428,16 @@ def open_at(shell, what):
                                             "", {"polkit.subject-pid": "1"}, "c", [("unix-user", {"uid": os.getuid()})])
         agent.prompt = polkitagent.Prompt(agent, agent.current)
         agent.prompt.show()
+
+        def fields(widget):
+            if isinstance(widget, Gtk.Entry):
+                widget.connect("changed", lambda e: print("demo: %d digits" % len(e.get_text()), flush=True))
+            elif isinstance(widget, Gtk.Container):
+                widget.forall(fields)
+        from gi.repository import Gtk
+        for window in Gtk.Window.list_toplevels():
+            if getattr(window, "namespace", "") == "kite-dialog":
+                fields(window)
     elif what == "access":
         shell.access._call(None, None, None, None, None, GLib_variant("(osssssa{sv})", (
             "/a", "whatsapp", "", "Allow WhatsApp to use the camera?", "Pictures and videos can be taken while it is open.",
