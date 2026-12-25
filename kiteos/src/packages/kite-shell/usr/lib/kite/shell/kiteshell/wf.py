@@ -18,6 +18,9 @@ import socket
 import struct
 
 
+MOST = 1 << 25                  # bytes of one message
+
+
 class Error(Exception):
     pass
 
@@ -50,7 +53,7 @@ def _send(sock, method, data):
 def _read(sock, n):
     buf = b""
     while len(buf) < n:
-        chunk = sock.recv(n - len(buf))
+        chunk = sock.recv(min(n - len(buf), 1 << 16))
         if not chunk:
             raise OSError("connection closed")
         buf += chunk
@@ -59,6 +62,8 @@ def _read(sock, n):
 
 def _receive(sock):
     (size,) = struct.unpack("<I", _read(sock, 4))
+    if size > MOST:             # cut off in the middle of a message: this is not a length
+        raise ValueError("not a message")
     return json.loads(_read(sock, size).decode())
 
 

@@ -17,7 +17,7 @@ if [ ! -s "$tar" ]; then
             gir1.2-gtk-3.0 pipewire pipewire-pulse pipewire-bin wireplumber pulseaudio-utils wayfire wlr-randr \
             python3-gi-cairo gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good libasound2t64 dbus-daemon \
             wl-clipboard wtype grim python3-pywayland python3-cffi-backend python3-numpy python3-pil libwayland-dev wayland-protocols pkg-config \
-            gir1.2-gdkpixbuf-2.0 libgl1-mesa-dri fonts-dejavu-core adwaita-icon-theme systemd-zram-generator util-linux &&
+            gir1.2-vte-2.91 gir1.2-gdkpixbuf-2.0 libgl1-mesa-dri fonts-dejavu-core adwaita-icon-theme systemd-zram-generator util-linux &&
         apt-get clean && rm -f /usr/sbin/policy-rc.d'
     docker export life-rootfs > "$tar"
     docker rm life-rootfs >/dev/null

@@ -296,6 +296,10 @@ def test_dbus():
     except GLib.Error as e:
         check("a D-Bus call to a paused app is answered", False, e.message)
     check("... and it is paused again afterwards", not frozen("life-bus") and wait(lambda: frozen("life-bus"), 20))
+    dbus = ("org.freedesktop.DBus", "/org/freedesktop/DBus")
+    ask(LIFE, "ThawSender", "s", ask(dbus, "GetNameOwner", "s", "org.x.Bus"))
+    check("the button of its notification lets it go on", wait(lambda: not frozen("life-bus"), 2))
+    wait(lambda: frozen("life-bus"), 20)
     for n in range(3000):
         bus().emit_signal(None, "/a", "a.b", "Noise", GLib.Variant("(s)", ("x" * 200,)))
     bus().flush_sync(None)
@@ -361,6 +365,107 @@ def test_second_start():
     ok = wait(lambda: "frozen 0" in read(first + "/cgroup.events"), 3)
     check("the same app started again: the one that runs goes on (Chromium hands over on a socket)", ok)
     end("life-one")
+
+
+def test_two_scopes():
+    """A browser: a script starts it, its first process moves to a scope that does not say who it is."""
+    start("life-web", "/bin/sh", "-c", "python3 /test/app.py life-web --moves; true")
+    wait(lambda: view("life-web"), 20)
+    own = glob.glob(BASE + "/app-org.chromium.Chromium-*.scope")
+    check("the program is in two scopes", len(own) == 1 and running("life-web") and running("life-web.child"), own)
+    focus("life-b")
+    ok = wait(lambda: "frozen 1" in read(own[0] + "/cgroup.events") and frozen("life-web"), 25)
+    check("... which pause together", ok and not running("life-web") and not running("life-web.child"))
+    focus("life-web")
+    time.sleep(0.1)
+    check("... and go on together", running("life-web") and running("life-web.child"))
+    focus("life-b")
+    wait(lambda: frozen("life-web"), 25)
+    first = scope("life-web")
+    start("life-web", "/bin/sleep", "20")
+    ok = wait(lambda: "frozen 0" in read(own[0] + "/cgroup.events") and "frozen 0" in read(first + "/cgroup.events"), 3)
+    check("... and when it is started again (a link in a message)", ok)
+    end("life-web")
+    for path in own + [first]:
+        if os.path.exists(path):
+            subprocess.run("echo 1 > '%s/cgroup.kill'" % path, shell=True)
+
+
+def test_terminal():
+    """VTE puts the shell in a scope of its own; what it runs must still count."""
+    window("life-vte", args=("--terminal", "sleep 22; exec sleep 100"))
+    shells = glob.glob(BASE + "/vte-spawn-*.scope")
+    check("the shell of a terminal is in a scope of its own", len(shells) == 1, shells)
+    focus("life-b")
+    time.sleep(13)
+    info = app_info("life-vte")
+    check("a command in a terminal's window keeps the window running", not frozen("life-vte") and info["reasons"] == ["A command is running"],
+          "%s %s" % (info["state"], info["reasons"]))
+    check("... until it ends", wait(lambda: frozen("life-vte"), 40))
+    end("life-vte")
+
+
+def test_forty():
+    names = ["life-n%d" % n for n in range(40)]
+    for name in names:
+        start(name, "/bin/sleep", "999")
+        ask(LIFE, "SetPolicy", "ss", name, "paused")            # no windows: a choice makes them count
+    pid, t = daemon_pid(), time.monotonic()
+
+    def ticks():
+        return sum(map(int, read("/proc/%d/stat" % pid).split()[13:15]))
+    before = ticks()
+    ok = wait(lambda: all(frozen(n) for n in names), 60, 0.2)
+    check("forty more apps pause", ok, "%.0f s, %.2f s of processor" % (time.monotonic() - t, (ticks() - before) / 100))
+    t = time.monotonic()
+    apps = ask(LIFE, "ListApps")
+    check("... are listed", len([a for a in apps if a["id"] in names and a["state"] == "paused"]) == 40, "%.0f ms" % ((time.monotonic() - t) * 1000))
+    before = ticks()
+    for _ in range(10):
+        focus("life-a")
+        time.sleep(0.3)
+        focus("life-b")
+        time.sleep(0.3)
+    say("     each change of the app in front costs the daemon %.0f ms" % ((ticks() - before) * 10 / 20))
+    t = time.monotonic()
+    os.kill(pid, signal.SIGKILL)
+    ok = wait(lambda: not any(frozen(n) for n in names), 10, 0.01)
+    check("the daemon killed: all of them go on", ok, "%.0f ms" % ((time.monotonic() - t) * 1000))
+    ok = wait(lambda: daemon_pid() not in (0, pid), 40)
+    wait(lambda: "kite-life: running" in journal(time.time() - 20), 10)
+    for name in names:
+        ask(LIFE, "SetPolicy", "ss", name, "")
+    end(*names)
+    check("... it is back", ok)
+
+
+def test_cut_off():
+    """The daemon does not read for a while: the compositor does not wait for it."""
+    paused_now("life-a")
+    pid, began = daemon_pid(), len(journal())
+    os.kill(pid, signal.SIGSTOP)
+    for _ in range(500):
+        focus("life-a")
+        focus("life-b")
+    os.kill(pid, signal.SIGCONT)
+    ok = wait(lambda: "tells nothing any more" in journal()[began:], 10)
+    check("cut off from the compositor's news: it notices", ok)
+    time.sleep(3)
+    check("... and pauses again what is away, not what is open", paused_now("life-a") and running("life-b")
+          and app_info("life-b")["state"] == "open")
+    focus("life-a")
+    check("... and hears of windows again", wait(lambda: app_info("life-a")["state"] == "open", 3), app_info("life-a")["state"])
+    focus("life-b")
+
+
+def test_clock_set():
+    """An hour ahead, as when the network knows better."""
+    began = len(journal())
+    ask(LIFE, "WakeFor", "sts", "life-later", int(time.time()) + 3600, "Reminder")
+    subprocess.run(["date", "-s", "@%d" % (time.time() + 3605)], stdout=subprocess.DEVNULL)
+    ok = wait(lambda: "life-later is due" in journal()[began:], 3)
+    subprocess.run(["date", "-s", "@%d" % (time.time() - 3605)], stdout=subprocess.DEVNULL)
+    check("the clock is set past the time of a reminder: it comes now", ok)
 
 
 def test_locks():
@@ -1084,6 +1189,28 @@ def phone_throw_away():
     wf("kite-mobile/open", app_id="life-a")
 
 
+def phone_keeps_screen_on():
+    """A film keeps the screen on while it is seen, not from behind."""
+    watch = subprocess.Popen(["python3", "/test/idle.py", "watch"], user=UID, group=UID, env=env())
+    for app, argv in (("life-film", ("python3", "/test/idle.py", "window", "life-film")),
+                      ("life-film2", ("/usr/bin/python3", "/test/app.py", "life-film2", "--colour", "3050c8", "--screen"))):
+        start(app, *argv)
+        ok = wait(lambda: state()["app_id"] == app, 20)
+        time.sleep(4)
+        how = "the protocol" if app == "life-film" else "kite-powerd"
+        check("an app in front keeps the screen on (%s)" % how, ok and read("/tmp/life/idle") == "back", read("/tmp/life/idle"))
+        home_swipe()
+        check("... not from behind", wait(lambda: read("/tmp/life/idle") == "idle", 5), read("/tmp/life/idle"))
+        wait(lambda: frozen(app), 20)
+        wf("kite-mobile/open", app_id=app)
+        time.sleep(4)
+        check("... and again in front", read("/tmp/life/idle") == "back", read("/tmp/life/idle"))
+        end(app)
+    watch.kill()
+    watch.wait()
+    wf("kite-mobile/open", app_id="life-a")
+
+
 def phone_memory():
     """Ended to save memory: from the kernel's report to the card, and back."""
     for app, rgb in (("life-m1", BLUE), ("life-m2", GOLD)):
@@ -1148,16 +1275,16 @@ def phone_quiet():
 
 
 PHONE_TESTS = (phone_begins, phone_home, phone_launch, phone_switch, phone_task_view, phone_back, phone_shade, phone_lock,
-               phone_dark, phone_throw_away, phone_memory, phone_close_all, phone_quiet)
+               phone_dark, phone_throw_away, phone_keeps_screen_on, phone_memory, phone_close_all, phone_quiet)
 
 
 def main():
     only = [t for t in re.findall(r"life=(\S+)", read("/proc/cmdline"))]
     tests = [test_pause, test_show, test_without_the_plugin, test_dbus, test_clipboard, test_messages_pile_up, test_close,
-             test_second_start, test_locks, test_commands_and_transfers,
+             test_second_start, test_two_scopes, test_terminal, test_locks, test_commands_and_transfers,
              test_asked_to_go_on, test_sound, test_shared_check_in,
-             test_idle_cost, test_ended_by_the_kernel, test_memory, test_crash, test_hang, test_calls, test_event_while_asking,
-             test_sleep, test_check_in_asleep, test_clock_rings, test_woken_early, test_accounts, test_sign_out, shutdown]
+             test_idle_cost, test_ended_by_the_kernel, test_memory, test_crash, test_hang, test_cut_off, test_forty, test_calls, test_event_while_asking,
+             test_sleep, test_check_in_asleep, test_clock_rings, test_woken_early, test_accounts, test_clock_set, test_sign_out, shutdown]
     if PHONE:
         tests, only = list(PHONE_TESTS), []
     try:
