@@ -84,8 +84,10 @@ keyboard or an older compositor works.
 - Put away by the person: the compositor sends `dismissed(reason)` as soon as it is decided and is already moving the picture;
   the client unmaps. Which ways are open: `set_dismiss`. A window that is still there after 1.5 s comes back.
 - **The finger:** a drag on the sheet belongs to the client first (a list may scroll). When it is the sheet that should move, the
-  client sends `follow_finger`; the compositor cancels the client's touch and takes it from there, without a jump. The kit does
-  this after 8 of movement on the grabber or title, or downwards in content that is at its top.
+  client sends `follow_finger`; the compositor cancels the client's touch and counts from where the finger landed, less 8, so
+  that a client that was busy loses nothing of the pull. The kit does this after 8 of movement on the grabber or title, or
+  downwards in content that is at its top. When the finger has lifted before the compositor hears of it, the touch ends without a
+  cancel and the client decides.
 - With the keyboard up the sheet stands on the keyboard.
 
 ## Shades, Start, Home and cards (the shell)

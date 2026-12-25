@@ -52,6 +52,7 @@ class _Finger:
         self.more = None                        # the row of other letters: (letters, chosen)
         self.steps = 0                          # the cursor's, along the space bar
         self.done = False
+        self.pulled = False                     # down, with the whole keyboard
 
 
 class Keys(Gtk.DrawingArea):
@@ -409,9 +410,11 @@ class Keys(Gtk.DrawingArea):
 
     def move(self, ident, x, y):
         finger = self.fingers.get(ident)
-        if finger is None or finger.done:
+        if finger is None:
             return
         finger.x, finger.y = x, y
+        if finger.done:
+            return
         dx, dy = x - finger.x0, y - finger.y0
         key = self._key(finger)
         if finger.more is not None:
@@ -423,7 +426,7 @@ class Keys(Gtk.DrawingArea):
             return
         if dy > (metrics.SLOP if key is None else AWAY_PX) and dy > abs(dx):
             self._stop(finger)
-            finger.done = True
+            finger.done = finger.pulled = True
             self._redraw(finger)
             (self.on_pull or self.on_away or (lambda: None))()
             return
@@ -476,6 +479,8 @@ class Keys(Gtk.DrawingArea):
         if finger is None:
             return
         self._stop(finger)
+        if finger.pulled and self.on_pull and self.on_away and finger.y - finger.y0 > self.get_allocated_height() / 2:
+            self.on_away()                          # lifted before the compositor could take it (drop() says that it has)
         if not finger.done:
             key = self._key(finger)
             if key is None:

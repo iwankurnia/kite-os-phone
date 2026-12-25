@@ -138,6 +138,7 @@ class phone_t
     double moved_at = 0; // the finger that has something in hand
     double typed_at = -1e9; // a finger came down on the keyboard
     pinch_t pinch;
+    std::map<int, point_t> landed; // where each finger that is down came down
     keyboard_t keyboard;
 
     std::shared_ptr<buffer_t> blurred, melted;
@@ -3999,7 +4000,7 @@ class phone_t
             return true;
         }
 
-        pinch.at[id] = p;
+        pinch.at[id] = landed[id] = p;
         if ((hold != hold_t::NOTHING) && (now - moved_at < tuning::STUCK_MS))
         {
             swallowed.insert(id); // one finger at a time has something in hand
@@ -4173,6 +4174,7 @@ class phone_t
         // of, whatever became of it in between.
         const bool ours = swallowed.erase(id);
         pinch.at.erase(id);
+        landed.erase(id);
         if (pinch.at.size() < 2)
         {
             pinch.apart = 0;
@@ -5861,7 +5863,7 @@ class phone_t
         }
     }
 
-    /** The surface gives its finger to us: from where it is, 1:1. */
+    /** The surface gives its finger to us: 1:1 from where it landed, less what makes a touch a drag. */
     void follow_finger(motion_surface_t *s)
     {
         if (!s->surface || (hold != hold_t::NOTHING) || locked())
@@ -5896,7 +5898,15 @@ class phone_t
         now    = moved_at = time();
         ticked = false;
         finger.reset();
-        finger.take(id, (uint32_t)(int64_t)now, {l.x - o.x, l.y - o.y}, edge_t::TOP);
+        const point_t p{l.x - o.x, l.y - o.y};
+        point_t from = p;
+        if (auto it = landed.find(id); it != landed.end())
+        {
+            // The app needed a while to say so, and the finger went on meanwhile: that is part of the pull.
+            from.y = it->second.y + std::clamp(p.y - it->second.y, -tuning::PULL_SLOP, tuning::PULL_SLOP);
+        }
+
+        finger.take(id, (uint32_t)(int64_t)now, p, edge_t::TOP, from);
         kite::touch::cancel_client_touch(id);
         if (sheet)
         {
@@ -5915,6 +5925,8 @@ class phone_t
         {
             hold_a_panel(hold_t::PANEL_FOLLOW, *panel, "panel-hold");
         }
+
+        move_hold();
     }
 
     void show(motion_surface_t *s, bool in)

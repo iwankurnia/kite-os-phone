@@ -4,6 +4,7 @@ it: behave.py OUT. Once with the phone's plug-ins, once without them (the
 kit's own fallback). The movements themselves are filmed by
 kiteos/src/compositor/kite-wayfire/tests/film."""
 import os
+import signal
 import sys
 import time
 import traceback
@@ -150,11 +151,29 @@ def sheets(session):
     session.lift()
     s.rest(0.4)
     check("pulled down in one jump it goes too", "Rename" not in s.words())
-    if "Rename" in s.words():
-        session.back()
+
+    def again():
+        if "Rename" in s.words():
+            session.back()
+            s.rest(0.3)
+        session.tap(*s.app.find("More"))
         s.rest(0.3)
-    session.tap(*s.app.find("More"))
-    s.rest(0.3)
+    again()
+    row = s.place("Rename")[1] + 10
+    session.drag(150, row, 150, row + 60, ms=250, rest=150)
+    s.rest(0.4)
+    check("pulled a little by its first row, it comes back and the row does nothing", s.place("Rename") and
+          abs(s.place("Rename")[1] + 10 - row) <= 1, (s.place("Rename"), row))
+    session.drag(150, row, 150, row + 250, ms=200)
+    s.rest(0.4)
+    check("pulled down by its first row it goes", "Rename" not in s.words())
+    again()
+    os.kill(s.app.child.pid, signal.SIGSTOP)        # an app that is busy for longer than a flick takes
+    session.drag(150, y, 150, y + 300, ms=120)
+    os.kill(s.app.child.pid, signal.SIGCONT)
+    s.rest(0.5)
+    check("a flick that an app hears of afterwards closes it", "Rename" not in s.words())
+    again()
     open_ = "Rename" in s.words()
     session.back()
     s.rest(0.3)
