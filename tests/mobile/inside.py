@@ -437,7 +437,7 @@ class App:
         in the window on top."""
         best = None
         for window in self.tree()["windows"]:
-            if self.front and window["title"] != self.front:
+            if self.front and self.front not in (window["title"], window.get("of")):
                 continue
             for w in window["widgets"]:
                 if w.get("target") and words.lower() in (w.get("name") or "").lower() or \

@@ -46,9 +46,11 @@ finger stays 60). *Lasts*: ms to the last pixel, the finger's part included. *La
 | Wrong PIN, right PIN | 3 x 8 px, 300 ms; 200 ms | | 218, 174 | 0 | 0 |
 | Turning the screen | turn and fade, 250 ms | waits 80 to 230 for the windows | **76 (a cut, black halves) to 234 to 302** | 3 to 0 | 3.1 to 6.4 |
 | Call answered | none said | 73 after the lift | **a cut to 74** | 0 | 2.1 |
+| Browser: page thrown, menu, tabs, address | follows; as a page and a sheet | 56, 11, 206 (its picture is taken first), 3 | 1,083, 506, 224, 668 (the keyboard after the page) | 0, 1, 0, 0 | drawn by the processor in this test |
 | Reduced motion | 120 ms fade | as above | 71 to 80 | 0 | as above |
 
-With all programs on one processor nothing of this changes; ten apps open cost Task view nothing (11 cards: 0 to 1 late, 2.7 screens); an app that gets a seventh of the
+With all programs on one processor nothing of this changes. With half of one (`SLOWER=50`) what a program has to draw first comes later: a page 137 ms after the lift instead of 61, a
+folder 62 instead of 16, the first step of Home's page 80 instead of 33, a flick 0 to 5 frames late; what the compositor moves stays whole. Ten apps open cost Task view nothing (11 cards: 0 to 1 late, 2.7 screens); an app that gets a seventh of the
 processor scrolls late (11 frames of a flick), and Home, opening and Back stay whole, as the compositor does them from pictures.
 
 ## Left, and why

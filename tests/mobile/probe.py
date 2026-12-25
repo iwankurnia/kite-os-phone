@@ -143,7 +143,9 @@ def tree():
         if focus is not None and focus.get_mapped():
             x, y = focus.translate_coordinates(window, 0, 0)
             rect = [x, y, focus.get_allocated_width(), focus.get_allocated_height()]
-        windows.append({"title": window.get_title() or "", "width": width, "height": height, "at": [0, 0],
+        windows.append({"title": window.get_title() or "", "width": width, "height": height,
+                        "at": list(getattr(window, "place", None) or (0, 0)),       # a small surface of the shell says where it stands
+                        "of": getattr(window, "kite_sheet_of", None),               # whose sheet it is
                         "active": window.is_active(), "focus": rect, "widgets": out,
                         "type": window.get_window_type().value_nick})
     return {"pid": os.getpid(), "windows": windows}

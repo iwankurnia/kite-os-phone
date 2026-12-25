@@ -90,6 +90,7 @@ class SheetSurface(sheet.OwnWindow):
     def __init__(self, content):
         super().__init__(content)
         self.motion.on_insets = self._insets
+        self.window.kite_sheet_of = content.frame.window.get_title() if content.frame is not None else None
 
     def _insets(self, *insets):
         if insets != self.insets:

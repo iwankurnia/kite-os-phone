@@ -347,6 +347,8 @@ def main():
     if what == "fluid":                         # tests/mobile/fluid: as together, with KiteOS's own apps on Home
         together(FLUID)
         what = "together"
+    elif what == "together":
+        together()
     if what.startswith("setup-"):
         return setup(what)
     if what.startswith(("lock", "login")):
