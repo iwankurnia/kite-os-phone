@@ -50,3 +50,15 @@ Checked against kite-os on 25 December 2026 (release 2026.12.16). Best first.
 - **Change:** kite-shell, small, or better in the generator (`kite-icons.py`), so that every program gets it. Risk: icons of other makers have
   a full square and would shrink; only KiteOS's own names.
 - **How to check:** a row of Clock, Files, Phone and Music, squinting.
+
+## 5. A slow app keeps the room it was given for the on-screen keyboard
+
+- **What:** when the on-screen keyboard comes up, or a window is snapped, a program that is slow to redraw no longer jumps back to its old size
+  with its text field under the keys.
+- **Evidence:** Wayfire waits 100 ms for a program to draw its new size (`core/transaction_timeout`). GTK 4 took longer in the tests here; it
+  then showed its old size once more, Wayfire took that for its wish and sent it back (run 51670608472: configure 424, then 680 after
+  100 ms). With 700 ms the window stayed small (run 51672214738).
+- **In kite-os today:** nothing sets the option, so it is 100 ms. That it happens on the Chromebook has not been tried.
+- **Change:** kite-shell, small: `transaction_timeout` in what `kite-shell-config` writes, 300 to 700. Risk: resizing beside a program that
+  hangs waits that long; `kite-hang` watches those.
+- **How to check:** Chromebook, a GTK 4 program, a field at the bottom, the on-screen keyboard: ten times.

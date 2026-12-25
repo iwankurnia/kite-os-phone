@@ -124,14 +124,18 @@ names, **never a number of its own**:
 Measured by `tests/mobile/perf.py` in every run (artifact, `perf/perf.json`) on GitHub's arm64 machine, one core drawing in software. The
 phone's cores are three to five times slower: good for comparing, no promise for the phone.
 
-| 25 December 2026, run 51655779532 | |
+| 25 December 2026, run 51677772257, with the phone's plug-ins | |
 |---|---|
-| `import` until the widgets are there | 142 ms; GTK alone 111, kiteui on a laptop 123, `kitemobile.active()` 0 |
-| Gallery: start to first frame, memory | 147 ms; 78 MB counted fairly (PSS), 39 MB of it its own |
-| A page with 200 rows | 470 ms, 84 MB: build long lists in pieces (`chooser.py` shows how) |
-| A frame while a list glides, 360 x 740 at scale 3 | 3.3 ms in the middle, 7.1 at 95 %, 11 the worst; 48 row drawings in 103 frames (rows are not drawn again) |
-| A page change | one frame, 11 ms; then the compositor's |
-| Mica behind a title | drawn once, then copied: no difference within the noise |
+| `import` until the widgets are there | 149 ms; GTK alone 117, kiteui on a laptop 129, `kitemobile.active()` nothing measurable |
+| Gallery: start to first frame, memory | 159 ms; 76 MB counted fairly (PSS), 38 MB of it its own |
+| A page with 200 rows | 552 ms, 84 MB: build long lists in pieces (`chooser.py` shows how) |
+| A frame while a list glides, 360 x 740 at scale 3 | **17.7 ms** in the middle, 24 at 95 %, 26 the worst. Without the plug-ins it was 3.3, 7.1 and 11 (run 51655779532). **Not explained yet**, see below |
+| A page change, a sheet | one frame, 14 and 15 ms; then the compositor's |
+| The keyboard | up 94 to 148 ms after the lift; 54 to 64 MB; its board drawn in 12 ms, the very first time in 58 |
+
+**Open: the frame of a gliding list.** Between the two runs the plug-ins came, and with them a compositor that paints with the same four
+cores in software. So it may be the crowded machine; or GTK copies the whole window for each frame because the compositor holds the last one
+longer. Measure `perf.py` with `Session(motion=False)` on the same commit first, then on the phone.
 
 - Do not draw a large area for each frame; `Glass` and `Mica` are pictures that are kept, one for each size and place.
 - Heavy imports (`gi.repository` modules beside GTK, `json` of large files) belong into `on_shown`.
