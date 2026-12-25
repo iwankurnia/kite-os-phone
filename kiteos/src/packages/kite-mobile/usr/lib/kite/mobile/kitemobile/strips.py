@@ -22,6 +22,7 @@ for content that is not in a viewport nothing changes: GTK does it.
 import ctypes
 import mmap
 import os
+import weakref
 import struct
 
 import gi
@@ -183,7 +184,7 @@ def wayland():
 
 
 _c = {}
-_windows = {}                   # a viewport's GdkWindow -> the Strips of what is in it
+_windows = weakref.WeakValueDictionary()        # a viewport's GdkWindow -> the Strips of what is in it
 
 
 @_INVALID
@@ -232,7 +233,7 @@ class Strips:
         self.dirty = {}                         # index -> (top, foot) that has to be painted
         self.layers = []                        # Layers, one for each strip in sight, used again
         self.under = self.floor = None          # the ground's Layer and Picture
-        self.gliding = False
+        self.gliding = self.over = False        # OVER: its scroller is destroyed
         self.clock = self.adj = self.surface = self.size = None
         self.link = 0
         sw = self.sw
@@ -246,6 +247,7 @@ class Strips:
         sw.connect("size-allocate", self._sized)
 
     def _gone(self, *_):
+        self.over = True
         _windows.pop(self.pointer, None)
         self.port = self.window = self.pointer = None
 
@@ -257,7 +259,7 @@ class Strips:
     def _ready(self):
         """True when the content is painted by us. The viewport tells us from then on what is out of date."""
         port = self.sw.get_child()
-        if not isinstance(port, Gtk.Viewport) or port.get_child() is None or port.get_bin_window() is None or \
+        if self.over or not isinstance(port, Gtk.Viewport) or port.get_child() is None or port.get_bin_window() is None or \
                 self.sw.get_policy()[0] != Gtk.PolicyType.NEVER or wayland() is None:
             return False
         window = port.get_bin_window()

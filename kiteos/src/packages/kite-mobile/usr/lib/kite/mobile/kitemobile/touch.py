@@ -32,9 +32,10 @@ def claim(gesture):
 
 
 def _stay_up(row, gesture):
-    """A list remembers the row it was pressed on until the finger lifts, and
-    gives it the pressed look again when the finger is over it: always,
-    as the page goes with the finger."""
+    """The pressed look goes from ROW: what the finger met is something inside it
+    (an event box), and _heal looks only further down. The list remembers the
+    row until the finger lifts and may give the look back when the finger is
+    over it: always, as the page goes with the finger."""
     def lit(_row, _before):
         if row.get_state_flags() & Gtk.StateFlags.ACTIVE:
             row.unset_state_flags(Gtk.StateFlags.ACTIVE)
@@ -46,6 +47,7 @@ def _stay_up(row, gesture):
                 thing.disconnect(link)
     links = [(row, row.connect("state-flags-changed", lit)), (gesture, gesture.connect("end", over)),
              (gesture, gesture.connect("cancel", over))]
+    lit(row, None)
 
 
 def release_press():
