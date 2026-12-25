@@ -67,6 +67,11 @@ def at_the_sign_in(vm, r, account, at_rest):
                       "+ _COMM=systemd-logind | tail -n 60", 60)[1]
     running = as_owner(account, "systemctl --user is-active -q kite-powerd.service")
     r.check("the owner's kite-powerd runs before the sign-in", vm.wait(running, "kite-powerd", 60))
+    _code, text = vm.run("ps -eo user:20,args | grep '[k]ite/mobile/kite-callsd\\|[k]ite/shell/kite-powerd'; loginctl list-sessions --no-legend; "
+                         "systemctl show -p ExecStart ModemManager.service")
+    users = [line.split()[0] for line in text.splitlines() if "/usr/lib/kite/" in line]
+    r.check("the services of the owner run once, and not for the sign-in screen's account", users == [account] * 2, text)
+    r.check("ModemManager keeps the modem while the phone sleeps", "--test-no-suspend-resume" in text, text)
     file("/run/suspend.sh", SUSPEND, "755")
     with open(os.path.join(HERE, "../../kiteos/src/tests/life/vm/upower.py"), encoding="utf-8") as f:
         file("/run/upower.py", f.read())
