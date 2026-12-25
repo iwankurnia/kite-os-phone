@@ -42,6 +42,8 @@ class Page(desk.Page):
         reset.title.set_text("Reset the look")
         reset.set_subtitle("Mode, wallpaper, colours, icons and letters as KiteOS sets them up")
         sections["font"].set_subtitle("Of menus, buttons and titles in apps")
+        for row in (reset, sections["font"]):           # as it is read out
+            km.set_name(row, "%s, %s" % (row.title.get_text(), row.subtitle.get_text()))
         look = km.Card()
         for key in ("icons", "font"):
             look.add_row(host.out(sections[key]))

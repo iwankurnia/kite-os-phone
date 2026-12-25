@@ -30,6 +30,7 @@ class Page(desk.Page):
         self.anchor("a11y-text", text)
         self.anchors["contrast"].set_subtitle("Black on white, in dark mode white on black, and every line drawn. Your colour returns "
                                               "when it is off")
+        km.set_name(self.anchors["contrast"], "High contrast, " + self.anchors["contrast"].subtitle.get_text())
         host.out(vision)
         card = self.anchors["screen-reader"].get_parent()
         host.out(card)
