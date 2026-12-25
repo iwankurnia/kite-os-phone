@@ -8,11 +8,13 @@ Paused at midday for a move to another app, then started again with new agents, 
 **25 December, 18:10.** On main: kernel with four reviews, every app with its audit, background, kit, **the shell**. **The owner's decisions, 25 December 2026, 19:55:** (1) Brave: "no, just use our browser". (2) Updates are signed, the key is GitHub's: "no put the key on the github
 build env": secret `KITE_RELEASE_KEY` in the environment `release` (main only); it exists nowhere else and cannot be read back; public half `2026-1.pem`. (3) Wi-Fi passwords
 stay outside the encrypted home. (4) No separate long password after a restart.
-**State 26 December, 00:25.** On main: the updates of KiteOS and the kernel, audited, signed in GitHub's build (the real key has signed nothing yet); the shell in the real image;
-the gestures' audit in full; the browser's independent audit (3 high, 10 medium, all fixed); "Slide to stop" stops every alarm; a busy app loses no swipe (`touch.py`, `lead()`,
-`when()`). Running: `wip/encryption` (independent third round: a volume key stops an alarm on the sign-in screen, a way back to the PIN), `wip/mobile-shell` (small points). Then
-the two final audits on the full image, then the step for the laptops. Tests: the laptop first, then GitHub (`CLAUDE.md`).
-**The owner, 26 December 2026:** a store for passwords in the browser: yes, build it (`wip/passwords`, runs). Reporting WebKitGTK's fault to WebKit: no.
+**State 26 December, 02:25.** On main: the updates, audited and signed in GitHub's build (the real key has signed nothing yet); the shell with its touch faults mended; the gestures',
+the kit's and the browser's audits; a busy app loses no swipe; the power button lights a dark screen whatever keeps it awake (`patches/wayfire/17`); **the encryption of the owner's
+home** (core read by the main session, three audit rounds). Running: main's Image run with all of it, `wip/passwords` (saved passwords in the browser; the owner: yes; then an
+independent audit), `wip/audit-fluid` (the final audit of fluidity). Then: the phone sleeps before the first sign-in after a restart (`phonelock/dark.py` only goes black; the
+processor stays awake), the final audit of function on the full image, the image for the owner, the step for the laptops. Tests: the laptop first, then GitHub (`CLAUDE.md`).
+**The owner, 26 December 2026:** saved passwords in the browser: yes. Reporting WebKitGTK's fault to WebKit: no. **An idea for later:** a small weather and a calendar app; Home has
+lines for both and shows none as long as nobody writes them.
 
 | Branch, last commit | Hand-over | State and next step |
 |---|---|---|
