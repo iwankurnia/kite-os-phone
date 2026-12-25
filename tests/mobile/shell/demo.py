@@ -316,6 +316,9 @@ def count_calls():
 
 def main():
     what = sys.argv[1] if len(sys.argv) > 1 else "home"
+    import gi
+    gi.require_version("Gtk", "3.0")            # started without the harness, nobody else has said so
+    gi.require_version("Gdk", "3.0")
     if os.path.isdir(os.path.expanduser("~/.config/kite")) and os.path.exists(os.path.expanduser("~/.config/kite/home.json")):
         os.unlink(os.path.expanduser("~/.config/kite/home.json"))
     shutil.rmtree(os.path.expanduser("~/.local/state/kite"), ignore_errors=True)

@@ -1,12 +1,12 @@
 # Hand-over: the phone's shell (branch `wip/mobile-shell`, 25 December 2026)
 
-Read `docs/MOBILE-SHELL.md` first (what there is, how it is built, "Proven, and not"), then this page. Main is merged up to 1edd808c.
+Read `docs/MOBILE-SHELL.md` first (what there is, how it is built, "Proven, and not"), then this page. Main is merged up to 9af9fdd3.
 
 ## State
 The shell, lock screen, sign-in and first start work together with the gestures plug-in, the phone's keyboard, calls and media in the CI's compositor.
-**On the image** (QEMU, run 51737624663 at 1ab7567e) the first start goes through by touch from "Welcome" to Home, the PIN signs in, a wrong one does not, and Home, Start, both
-shades, Phone, Messages, Settings and Task view open; shell and keyboard come back after a crash, each once. That run was red for the faults marked "image" below and for four checks
-of the charging screen, a fault of the test that main has mended since.
+**On the image** (QEMU, run 51768489490 at 427e428e) every check of the shell passes: the first start by touch from "Welcome" to Home, sign-in with the PIN and not with a wrong one,
+the Welcome picture, Home, Start by a swipe and its search, both shades, Phone, Messages, Settings, Task view, shell and keyboard back after a crash, lock and unlock, a password
+question that takes the PIN. No unit has failed. The one red check of that run is the charging test's own question, corrected on main in da6e588d.
 
 ## Found and mended on this day, by running it for the first time
 | Fault | What it did |
@@ -25,10 +25,10 @@ of the charging screen, a fault of the test that main has mended since.
 | The ring button showed the old mode, "wait for Wi-Fi" on Wi-Fi, uneven symbols in the power menu, words under the cards in Task view | small |
 
 ## Runs
-- **Image with this shell:** 51746022503 at d4294166 (branch `wip/mobile-shell-try`, a copy for a run beside others; delete it afterwards) was in its QEMU part at 14:45
-  Jakarta time, not read yet. It does not have ce836941 (the keyboard stays with a question while an app opens behind it), so its password question may still be red.
-- Green on the merged state: "Shell and motion" 51746736468 (ce836941), "Shell screens" 51746029731, "Phone screens" 51746032536, "KiteOS tests" 51746043205 (d4294166).
-- **Written after them and not run anywhere:** 5eb5e055, the battery's warnings (`phoneshell/lowbattery.py`, two unit tests, screens `shell-battery*`).
+- Image 51768489490 (427e428e): see "State". "Shell screens" 51767357441, "Shell and motion" 51767353215, "KiteOS tests" 51767366503 green at d3a149e0.
+- "Phone screens" 51767362407: 0 findings in all pictures; red for the memory of Settings > Troubleshoot, which main has too.
+- The sign-in screen's call: `tools/local run OUT --lock signin`, green on the laptop.
+- At rest on the image: shell 85 MB, keyboard 47 MB, Wayfire 203 MB (software drawing); the shell is not among the 22 that wake up most.
 - Pictures of an Image run: `gh run download ID -n image-report`, folder `vm`; or `gh run view ID --log | python3 tests/vm/pictures-from-log.py FOLDER`.
 
 ## Good to know
@@ -38,13 +38,9 @@ of the charging screen, a fault of the test that main has mended since.
 - `KITE_KEYBOARD_LOG=1` makes the keyboard say what it hears; `KITE_DEBUG=1` adds Wayland's text-input messages to `together.py`'s log.
 - QEMU's network counts as wired, so the first start is online there.
 
-## Next three steps
-1. Read the Image run: `gh run view 51746022503 --log | grep -E "PASS|FAIL"`; report with "At rest", "What the shell says" and "From the PIN to Home". Look at the pictures.
-2. Start Image (from `wip/mobile-shell-try`, brought up to this branch), "Shell and motion", "Shell screens", "Phone screens" on the branch's head; look at `shell-battery*`.
-3. Report to the main session and merge; delete `wip/mobile-shell-try`.
-
 ## Open
-- In the image run a swipe from Home did not open Start (it does in "Shell and motion"); the next run says from which state and what moved.
 - Double tap to wake: left out, the reason is in `MOBILE-SHELL.md`, "Not there". Nobody writes the weather and event lines on Home yet.
 - `indexer`, `backup` and the battery percentage's switch (Settings, on `wip/audit-system`) have not been seen together on a screen.
+- In the emulator the sign-in's picture gives up before Home stands (12 s, and Home needs 49 there): a plain colour shows then. How long a phone takes is not known.
+- An alarm cannot be stopped on the sign-in screen before the first sign-in; a call can.
 - Never tried: the real phone, 60 pictures a second, power key, torch, vibration, a SIM card's words, the camera's shutter by a real volume key.

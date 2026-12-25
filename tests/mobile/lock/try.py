@@ -162,6 +162,8 @@ def at_sign_in():
 
 def main():
     os.makedirs(out, exist_ok=True)
+    if sys.argv[2:] == ["signin"]:              # this part alone: tools/local run OUT --lock signin
+        return at_sign_in()
     how_long()
     among_apps()
     at_sign_in()
