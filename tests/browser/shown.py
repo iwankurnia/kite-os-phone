@@ -68,7 +68,7 @@ def run(state):
             page = passpages.Passwords(b)
             b.window_.push(page)
             rows = [("club%d.test" % n, "anna", "x", "") for n in range(23)]
-            GLib.timeout_add(900, lambda: page._take("/none", (0, 0), rows, {"app": 4, "address": 0, "empty": 0, "other": 0, "codes": 2}) and False)
+            GLib.timeout_add(900, lambda: page._take("/none", (0, 0), rows, {"app": 4, "address": 0, "empty": 0, "other": 0, "codes": 2, "broken": 1, "letters": 0, "torn": 0}) and False)
         later(take)
     sys.exit(app.main())
 

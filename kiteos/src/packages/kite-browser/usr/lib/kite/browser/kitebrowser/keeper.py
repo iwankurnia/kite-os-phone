@@ -197,7 +197,8 @@ class Keeper:
             return
         try:
             fine = self.vault.keys.set_aside()
-            self.vault.start_anew()
+            if fine:
+                self.vault.start_anew()
         except OSError as why:
             fine = False
             print("kite-browser: the shut passwords: %s" % why.strerror, flush=True)

@@ -861,8 +861,11 @@ def inside():
         found = 0
         for folder, _, names in os.walk(home + "/cache/WebKitCache"):
             for one in names:
-                with open(os.path.join(folder, one), "rb") as f:
-                    found += name.encode() in f.read()
+                try:
+                    with open(os.path.join(folder, one), "rb") as f:
+                        found += name.encode() in f.read()
+                except FileNotFoundError:       # (just being deleted)
+                    pass
         return found
     done = []
     first = new("https://other.test/")
