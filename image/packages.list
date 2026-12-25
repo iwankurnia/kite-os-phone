@@ -63,6 +63,12 @@ alsa-ucm-conf
 network-manager-openvpn
 network-manager-openvpn-gnome
 
+# A second browser beside the phone's own, kite-browser, which opens links
+# (docs/BROWSER.md). THE OWNER HAS NOT DECIDED YET WHETHER BRAVE STAYS: without
+# this one line the image has kite-browser alone (about 480 MB less) and Brave
+# can still be installed from App Centre; its maker's repository stays.
+brave-browser
+
 # The desktop
 greetd
 wlsunset

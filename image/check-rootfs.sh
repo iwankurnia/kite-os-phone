@@ -3,6 +3,7 @@
 # Usage: image/check-rootfs.sh <root folder> <device> [dev]
 set -uo pipefail
 R=${1:?usage: check-rootfs.sh <root folder> <device> [dev]}
+T=$(cd "$(dirname "$0")/.." && pwd)
 DEVICE=${2:?no device}
 DEV=${3:-}
 faults=0
@@ -54,6 +55,11 @@ for p in kite-shell kite-system kite-storage kite-wayfire kite-cage kite-wayfire
 	kite-device-phone "kite-device-$DEVICE" kite-browser; do
 	has "$p" || fault "$p is not installed"
 done
+if sed 's/#.*//' "$T/image/packages.list" | grep -qw brave-browser; then
+	has brave-browser || fault "brave-browser is in packages.list and not installed"
+else
+	has brave-browser && fault "brave-browser is installed and not in packages.list"
+fi
 for p in kite-git-credentials kite-phone kite-wifi-channels kite-howdy kite-chromebook seatd grub-common; do
 	has "$p" && fault "$p is installed"
 done
@@ -62,7 +68,7 @@ foreign=$(chroot "$R" dpkg-query -W -f='${Architecture} ${Package}\n' | grep -Ev
 broken=$(chroot "$R" dpkg --audit)
 [ -z "$broken" ] || fault "dpkg --audit: $broken"
 # The sound card's routes, and the filter that keeps the loudspeaker whole
-D=$(cd "$(dirname "$0")/.." && pwd)/devices/$DEVICE
+D=$T/devices/$DEVICE
 while IFS= read -r f; do
 	[ -f "$R/usr/share/alsa/ucm2/${f#"$D"/ucm/}" ] || fault "not in the image: ${f#"$D"/}"
 done < <(find "$D/ucm" -type f 2>/dev/null)

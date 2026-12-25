@@ -44,10 +44,10 @@ done
 [[ $OURS == *" kite-kernel-$DEVICE"* ]] || echo "build-rootfs: WITHOUT a kernel package"
 
 # -------------------------------------------------------------------- Brave --
-# Not in the image: the phone's browser is kite-browser (docs/BROWSER.md says
-# what each does better). Its maker's repository is, so that App Centre and apt
-# can install it; the key is checked by fingerprint (as
-# kite-os/scripts/fetch-vendor-keys.sh does).
+# The phone's browser is kite-browser (docs/BROWSER.md says what each does
+# better); whether Brave is there too is one line in packages.list. Its maker's
+# repository always is, so that apt updates it and App Centre can install it;
+# the key is checked by fingerprint (as kite-os/scripts/fetch-vendor-keys.sh does).
 BRAVE_KEY=DBF1A116C220B8C7164F98230686B78420038257
 BRAVE=https://brave-browser-apt-release.s3.brave.com
 curl -fsSL --retry 3 "$BRAVE/brave-browser-archive-keyring.gpg" -o "$W/brave.raw"
@@ -66,6 +66,7 @@ deb $MIRROR trixie main
 deb $MIRROR trixie-updates main
 deb $SECURITY trixie-security main
 deb [trusted=yes] copy:$REPO ./
+deb [arch=arm64 signed-by=$W/brave.gpg] $BRAVE/ stable main
 EOF
 chmod 755 "$W"
 
@@ -135,7 +136,8 @@ fi
 
 echo "==> the phone's own package sources"
 run apt-get update -q
-run apt-get -s install --no-install-recommends brave-browser > "$W/brave.txt"
+# --reinstall: the same question whether it is in the image or not
+run apt-get -s install --reinstall --no-install-recommends brave-browser > "$W/brave.txt"
 grep '^Inst brave-browser ' "$W/brave.txt" || { echo "build-rootfs: App Centre could not install Brave" >&2; exit 1; }
 
 echo "==> clean"
