@@ -34,6 +34,15 @@ Two things, both measured on the laptop's Intel chip with `tests/mobile/chip.py`
 2. **A texture is used again only when nobody else holds it.** Wayfire does; `kite-damage` mends that for windows (a caret costs 0.33 ms of processor time instead of 1.0). The lock screen is no view
    and was not watched: every frame of it was copied whole, 9.6 MB. Mended.
 
+**The real lock screen** (`tools/local run OUT --locks`, shared memory of the container, which has the chip's buffers in it), one checkout, only the plug-ins changed:
+
+| | came up | PIN page | after a wrong PIN | most | opens with the right PIN |
+|---|---|---|---|---|---|
+| before, 3 times | 39 to 59 MB | 159 to 179 | 839 to 1418 | 1487, the container full | 2 of 3 |
+| after, 5 times | 41 to 59 | 109 at most | 58 | 109 | 5 of 5 |
+
+Limits: `locks.py` (200 MB more than at the beginning), `chip.py` (150 MB), both with direct scan-out on. They need the laptop: GitHub's machines have no chip.
+
 On the phone: a real screen refuses windows drawn in memory, so 1 needs a full-screen film with another program drawing behind it. Panfrost copies with the processor and has no such collection, and
 gives freed memory back after one to two seconds, or at once when the kernel asks (read in Mesa 25.0.7, not measured). 2 is real there.
 `SOFT=1` of `tools/local` is gone: it never drew in software. Numbers "in software" in our documents are GitHub's and right.
@@ -42,6 +51,9 @@ gives freed memory back after one to two seconds, or at once when the kernel ask
 - **A pull on a sheet or the keyboard** counted from where the finger was when the app's request came; what it had moved while the app was busy was lost. Now from where it landed, less 8. A flick that was
   over before the app heard of it: the kit decides itself. Without the plug-ins, a pull that began on the sheet's content got stuck.
 - **X11 windows that draw before they are announced** are shown (`patches/wayfire/16`, kite-wayfire +kite3): a race in wlroots 0.18, laptops have it too.
+
+- **The log of touches** (`kite-mobile/touches`, from the shell) keeps no place on the lock screen and on the keyboard, and `kite-keyboard/tap` tells none on the lock screen: any program of the
+  person's could have read the PIN out of them. The shell's line of orders (`wf.Line`) and the long press by the compositor's word were read: nothing found.
 
 ## State
 - 86bfb70 was the last state that was green everywhere. What came after: see the runs in the last report.

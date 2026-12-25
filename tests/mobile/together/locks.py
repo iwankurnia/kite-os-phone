@@ -50,6 +50,19 @@ def keep_log(s, out, name):
     return text
 
 
+PILE = 200                      # MB more than when the lock screen came up. It was a gigabyte while a PIN was typed: every frame was
+                                # copied to the graphics chip whole, and no copy was given back (kite-damage)
+
+
+def shared():
+    """MB of shared memory in this container, an Intel chip's buffers among it; None where nobody counts it."""
+    try:
+        with open("/sys/fs/cgroup/memory.stat", encoding="ascii") as f:
+            return next(int(line.split()[1]) >> 20 for line in f if line.startswith("shmem "))
+    except (OSError, StopIteration):
+        return None
+
+
 def size(s):
     """MB of the compositor (its own and shared), and of all in this container."""
     def mb(path, key):
@@ -87,7 +100,10 @@ def lock(out, check):
     s = start()
     lock = s.start(["python3", "-X", "faulthandler", "/usr/lib/kite/shell/kite-lock", "--foreground"])
 
+    pile = []
+
     def shot(name):
+        pile.append(shared())
         print("     %s: %s" % (name, size(s)), flush=True)
         s.picture(os.path.join(out, "lock-%s.png" % name))
     try:
@@ -124,6 +140,8 @@ def lock(out, check):
             print("     the compositor has gone: %s" % s.wayfire.poll(), flush=True)
         shot("5-open")
         check("the right PIN opens it", lock.poll() == 0, str(lock.poll()))
+        if None not in pile:
+            check("its pictures do not pile up on the graphics chip", max(pile) <= pile[0] + PILE, "MB: %s" % pile)
     finally:
         check("nothing went wrong in the lock screen", "Traceback" not in keep_log(s, out, "lock"))
         s.close()
