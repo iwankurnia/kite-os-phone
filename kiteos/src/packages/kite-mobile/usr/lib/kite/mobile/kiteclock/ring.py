@@ -25,6 +25,7 @@ from . import door
 
 NAME, PATH = "org.kiteos.Calls1", "/org/kiteos/Calls1"
 AGAIN = 3                       # times it snoozes by itself
+SCREEN_FIRST = 250              # ms
 SERVICE_WAIT = 2500             # ms for the phone's service, then a notification
 EVENTS = {"alarm": "alarm-clock-elapsed", "timer": "timeout-completed"}
 
@@ -52,7 +53,10 @@ class Ring:
                              lambda *a: self.calls(a[5].unpack()[1].get("Calls")))
         bus.signal_subscribe("org.freedesktop.Notifications", "org.freedesktop.Notifications", None, "/org/freedesktop/Notifications", None,
                              Gio.DBusSignalFlags.NONE, self.pressed)
-        self.start_sound()
+        self.vibrate()
+        # The first sound after a start of the phone takes seconds until GStreamer knows its parts, and nothing else
+        # happens meanwhile: first the screen (and the sign-in screen, through the door) hears that it rings.
+        GLib.timeout_add(SCREEN_FIRST, lambda: self.start_sound() and False)
         # each time it is there: it may start anew while this rings
         Gio.bus_watch_name_on_connection(bus, NAME, Gio.BusNameWatcherFlags.AUTO_START, self.show, self.lost)
         GLib.timeout_add(SERVICE_WAIT, self.no_service)
@@ -79,12 +83,17 @@ class Ring:
             log("sleep: %s" % e.message)
 
     # -- sound
-    def start_sound(self):
-        if self.over:
-            return
+    def vibrate(self):
+        """-> whether there is to be a sound as well."""
         wanted = self.alarm.get("silent", True) or conf.ring_mode() != "silent"
         if self.buzz is None and (self.alarm.get("vibrate", True) or not wanted):
             self.buzz = sound.Buzz(self.bus, EVENTS[self.kind], "org.kiteos.Clock")
+        return wanted
+
+    def start_sound(self):
+        if self.over:
+            return
+        wanted = self.vibrate()
         if self.player is None and wanted and not self.busy:
             rise, spare = self.kind == "alarm", sound.tone("classic")
             mine = self.player = sound.Player(self.plan["sound"], "alarm", rise=rise, spare=spare)

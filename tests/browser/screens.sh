@@ -30,6 +30,8 @@ engine_test.servers()
 import time
 time.sleep(100000)
 P
+server=$!
+trap 'kill $server 2>/dev/null' EXIT
 for _ in $(seq 100); do curl -s -o /dev/null https://news.test/ && break; sleep 0.2; done
 # one profile with the lists compiled, a history and tabs, copied for every screen
 mkdir -p /tmp/profile && chown kite /tmp/profile
@@ -41,6 +43,7 @@ if [ "${1:-}" = textures ]; then
 fi
 sed 's#/repo/tests/mobile#/tmp/mobile#g; s#/out#'"$out"'#' /repo/tests/mobile/lay-over.sh > /tmp/lay-over.sh
 bash /tmp/lay-over.sh "$@" || bad=1
+[ $# = 0 ] || exit "${bad:-0}"          # only some pictures
 setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 python3 /repo/tests/browser/drag_test.py "$out" || bad=1
 setpriv --reuid=kite --regid=kite --init-groups env HOME=/home/kite PYTHONDONTWRITEBYTECODE=1 python3 /repo/tests/browser/app_test.py "$out" || bad=1
 exit "${bad:-0}"

@@ -190,6 +190,17 @@ class Remembered(unittest.TestCase):
         self.assertEqual(len(self.store.history()), 1)
         self.assertEqual(len(self.store.tabs()), 1)
 
+    def test_what_is_forgotten_is_off_the_disk(self):
+        self.store.visited("https://b.example/", "B", now=1000)
+        for n in range(50):
+            self.store.visited("https://secret.example/%d" % n, "Nobody's business")
+        self.assertEqual(len(self.store.addresses_since(2000)), 50)
+        self.store.forget_history(2000)
+        self.assertEqual([row[0] for row in self.store.history()], ["https://b.example/"])
+        for name in os.listdir(self.folder):
+            with open(os.path.join(self.folder, name), "rb") as f:
+                self.assertNotIn(b"secret.example", f.read(), name)
+
     def test_a_damaged_file(self):
         self.store.close()
         with open(os.path.join(self.folder, "browser.db"), "wb") as f:

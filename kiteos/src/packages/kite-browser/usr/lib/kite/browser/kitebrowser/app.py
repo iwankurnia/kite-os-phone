@@ -15,7 +15,7 @@ gi.require_version("WebKit2", "4.1")
 import kitemobile as km  # noqa: E402
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
-from . import SHARE, address, downloads, engine, filters, memory, pages, store, ui, webapps  # noqa: E402
+from . import CACHE, SHARE, address, downloads, engine, filters, memory, pages, store, ui, webapps  # noqa: E402
 
 APP_ID = "org.kiteos.Browser"
 SAVE_AFTER = 5
@@ -34,13 +34,18 @@ class App(km.Application):
         self._awake = None
         self._told_unsaved = False
         self._leaving = 0
+        self.told = {}                  # notifications of sites that stand in the shade: {name: (tab, notification)}
+        for name, act in (("site-told", self._told_tapped), ("downloads", lambda *_: self.show_downloads())):
+            action = Gio.SimpleAction.new(name, GLib.VariantType("s") if name == "site-told" else None)
+            action.connect("activate", act)
+            self.add_action(action)
 
     # --- start --------------------------------------------------------------------------------
     def _ready(self):
         if self.engine is not None:
             return
         data = os.path.join(GLib.get_user_data_dir(), "kite-browser")
-        cache = os.path.join(GLib.get_user_cache_dir(), "kite-browser")
+        cache = os.path.join(CACHE, "kite-browser")
         self.store = store.Store(data)
         self.filters = filters.Filters(os.path.join(cache, "filters"), self.store)
         self.engine = engine.Engine(self.store, os.path.join(data, "sites"), cache, self.filters)
@@ -48,6 +53,8 @@ class App(km.Application):
         self.filters.on_change = self._filters_changed
         self.filters_ready = False
         self.filters.start(self._shields_up)
+        if not engine.media_lists():            # the very first start: before somebody opens a page with a film
+            engine.media_register()
         GLib.timeout_add_seconds(20, self._later)
         GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGTERM, self._asked_to_end)
 
@@ -256,13 +263,15 @@ class App(km.Application):
             if self.filters_ready:
                 tab.show()                          # it loads, then rests like every tab out of sight
                 tab.hide()
-            self.browse.window_.snack("Opened in a new tab", action="Show", on_action=lambda: self.show_tab(tab))
+            (self._browse_in_front() or self.browse).window_.snack("Opened in a new tab", action="Show", on_action=lambda: self.show_tab(tab))
         elif related:
             GLib.idle_add(lambda: tab in self.tabs and self.browse.show(tab) and False)
         else:
             self.browse.show(tab)
             if not url:
                 GLib.idle_add(lambda: self.browse.tab is tab and not tab.url and self.browse.type_address("") and False)
+        if front and self._browse_in_front() not in (None, self.browse):
+            self.window.present()                   # asked for in a web app: the browser comes forward with it
         self.browse.refresh()
         self.save_soon()
         return tab
@@ -271,6 +280,11 @@ class App(km.Application):
         if tab in self.tabs:
             self.browse.window_.pop(self.browse)
             self.browse.show(tab)
+            self.window.present()
+
+    def web_app_of(self, tab):
+        """The window of the web app whose page TAB is, or None."""
+        return next((w for w in self.webapps.values() if tab is not None and w.browse.tab is tab), None)
 
     def close_tab(self, tab, stay=False):
         """Returns what opens it again (not for private tabs). STAY: the page of all tabs is in front."""
@@ -407,25 +421,33 @@ class App(km.Application):
             tab.saved += 1
             if tab.saved > 3:
                 download.cancel()
-                if tab.saved == 4 and self.browse is not None:
-                    self.browse.window_.snack("This page sends one file after the other. The rest are not saved.")
+                if tab.saved == 4 and self._window_in_front() is not None:
+                    self._window_in_front().snack("This page sends one file after the other. The rest are not saved.")
                 return
         self.downloads.add(download, private)
 
     def _download_started(self, item):
-        if self.browse is not None:
-            self.browse.window_.snack("Saving %s" % item.name, action="Show", on_action=self.show_downloads)
+        window = self._window_in_front()
+        if window is not None:
+            window.snack("Saving %s" % item.name, action="Show", on_action=self.show_downloads)
+
+    def _window_in_front(self):
+        """The one a person looks at; when none has the focus (a sheet is just closing) the browser's."""
+        browse = self._browse_in_front() or self.browse
+        return browse.window_ if browse is not None else None
 
     def _downloads_changed(self):
         if self.downloads_page is not None:
             self.downloads_page.changed()
 
     def _download_done(self, item):
-        if self.browse is not None and self.window is not None and self.window.is_active():
-            self.browse.window_.snack("%s is in Downloads" % item.name, action="Show", on_action=self.show_downloads)
+        front = self._browse_in_front()
+        if front is not None:
+            front.window_.snack("%s is in Downloads" % item.name, action="Show", on_action=self.show_downloads)
         elif not item.private:
             note = Gio.Notification.new("Download finished")
             note.set_body(item.name)
+            note.set_default_action("app.downloads")
             self.send_notification("download", note)
 
     # --- the system -------------------------------------------------------------------------------------
@@ -436,8 +458,26 @@ class App(km.Application):
         note = Gio.Notification.new(address.safe_text(notification.get_title() or "")[:200])
         note.set_body("%s\n%s" % (address.safe_text(notification.get_body() or "")[:500], address.shown_host(address.host_of(tab.there))))
         ident = "site-%d" % notification.get_id()
+        note.set_default_action_and_target("app.site-told", GLib.Variant("s", ident))
+        self.told[ident] = (tab, notification)
         self.send_notification(ident, note)
-        notification.connect("closed", lambda *_: self.withdraw_notification(ident))
+
+        def closed(*_):
+            self.told.pop(ident, None)
+            self.withdraw_notification(ident)
+        notification.connect("closed", closed)
+
+    def _told_tapped(self, _action, ident):
+        """A site's notification was tapped: its page comes to the front, in the window it lives in, and hears of it."""
+        tab, notification = self.told.pop(ident.unpack(), (None, None))
+        window = self.web_app_of(tab)
+        if window is not None:
+            window.present()
+        elif tab in self.tabs:
+            self.show_tab(tab)
+        else:
+            return self.activate()                  # its page is gone, or it is from before the last start
+        notification.clicked()
 
     def keep_awake(self, on):
         """A film that fills the screen keeps it lit; nothing else does."""

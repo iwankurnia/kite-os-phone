@@ -51,7 +51,7 @@ def page(host, path, headers):
             return "", [("WWW-Authenticate", 'Basic realm="Members"')], 401
         return demo.page(host, path), [], 200
     if host == "shop.test" and path == "/strict":
-        return PAGE % ("strict", "ok"), [("Strict-Transport-Security", "max-age=9999")], 200
+        return PAGE % ("strict", "ok"), [("Strict-Transport-Security", "max-age=9999; includeSubDomains")], 200
     if path == "/state":
         return PAGE % ("state", "<script>navigator.permissions.query({name:'geolocation'}).then(s=>fetch('/report?state='+s.state))</script>"), [], 200
     body = "<h1>%s</h1>" % host
@@ -85,7 +85,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                 "gpc": self.headers.get("Sec-GPC"), "agent": self.headers.get("User-Agent"),
                                 "language": self.headers.get("Accept-Language")}) + "\n")
         body, more, status = page(host, self.path, self.headers)
-        data = body.encode()
+        data = body if isinstance(body, bytes) else body.encode()
+        part = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+        if part and status == 200:                                      # a film is asked for in parts
+            first, last = int(part[1]), min(int(part[2] or len(data) - 1), len(data) - 1)
+            more, status = [*more, ("Content-Range", "bytes %d-%d/%d" % (first, last, len(data))), ("Accept-Ranges", "bytes")], 206
+            data = data[first:last + 1]
         self.send_response(status)
         if not any(name == "Content-Type" for name, _ in more):
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -101,6 +106,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 class Server(http.server.ThreadingHTTPServer):
     request_queue_size = 256
+
+    def handle_error(self, request, client_address):
+        """(a page that goes away hangs up: nothing to say)"""
 
 
 def servers():
@@ -194,7 +202,7 @@ def inside():
     rules = filters.Filters(home + "/cache/filters")
     t0 = time.monotonic()
     rules.start()
-    until(lambda: not rules.building and rules.main or rules.problem, 5)
+    until(lambda: not rules.building and rules.main or rules.problem, 300 if rules._sources() else 1)
     if not rules.main:                      # none came with the package here: fetch them as the phone would
         news = []
         rules.update(news.append, force=True)
@@ -263,6 +271,23 @@ def inside():
     rows = requests("news.test")
     check("Sec-GPC is sent", all(r["gpc"] == "1" for r in rows if r["path"] == "/"), rows[:1])
     check("one language, one name", rows[0]["language"].count(",") == 0 and "Mobile" in rows[0]["agent"], rows[0])
+
+    js(news, "for(const u of ['https://localhost/house1','https://127.0.0.1/house2','https://10.1.2.3/x','https://printer.lan/x'])new Image().src=u;"
+       "fetch('https://127.0.0.1/house3',{mode:'no-cors'}).catch(()=>{});''")
+    spend(1)
+    check("a site of the internet asks nothing of this phone or the house", not [r for r in requests() if "/house" in r["path"]]
+          and [u for u in news.blocked if "localhost" in u] and [u for u in news.blocked if "10.1.2.3" in u], news.blocked[-6:])
+    js(news, "let s=document.createElement('script');s.src='https://connect.facebook.net/some/other.js';document.head.append(s);''")
+    until(lambda: [u for u in news.blocked if "some/other.js" in u], 5)
+    check("nor of Meta's reporting, by whatever path", not requests("connect.facebook.net"), requests("connect.facebook.net"))
+    home_page = new("http://127.0.0.1/own")
+    loaded(home_page)
+    js(home_page, "new Image().src='http://localhost/own2';''")
+    until(lambda: [r for r in requests() if r["path"] == "/own2"], 5)
+    check("but a page in the house opens, and asks others there", [r for r in requests() if r["path"] == "/own"] and [r for r in requests() if r["path"] == "/own2"],
+          home_page.trouble, home_page.url)
+    home_page.close()
+    show(news)
 
     # --- what a page can reach
     check("no bridge in the page's world", js(news, "String(typeof kite)+String(!!(window.webkit&&webkit.messageHandlers&&webkit.messageHandlers.kite))")
@@ -364,6 +389,14 @@ def inside():
     e.is_strict("news.test", False, said.append)
     until(lambda: len(said) == 2)
     check("a site's wish for a good certificate is known", said == [True, False], said)
+    folder = e.data.get_hsts_cache_directory()
+    db = os.path.join(folder, "hsts-storage.sqlite")
+    until(lambda: os.path.exists(db), 5)
+    until(lambda: eng.strict_above(folder, "never.seen.shop.test"), 5)
+    check("nor round the names under it, when the site has said so", eng.strict_above(folder, "never.seen.shop.test")
+          and not eng.strict_above(folder, "shop.test") and not eng.strict_above(folder, "never.news.test"), folder, os.path.exists(db),
+          subprocess.run([sys.executable, "-c", "import sqlite3,sys;d=sqlite3.connect(sys.argv[1]);print(d.execute('select * from sqlite_master').fetchall(),"
+                          "d.execute('select * from soup_hsts_policies').fetchall())", db], capture_output=True, text=True, check=False))
     strict.trouble = ("certificate", {"uri": "https://shop.test/", "certificate": None, "errors": 0, "strict": True})
     strict.accept_insecure("shop.test")         # (with a certificate of None this would raise)
     check("and there is no way round it", strict.trouble and strict.trouble[0] == "certificate")
@@ -405,7 +438,11 @@ def inside():
     check("a wrong certificate stops the page", wrong.trouble and wrong.trouble[0] == "certificate" and not requests("wrong.test"), wrong.trouble)
     gone = new("https://no-such-name.test/")
     until(lambda: gone.trouble)
-    check("a page that is not there says so", bool(gone.trouble), gone.trouble)
+    check("a page that is not there says so", gone.trouble and gone.trouble[0] == "failed" and gone.trouble[1]["reason"] == eng.NO_NAME, gone.trouble)
+    gone.go("https://no-such-name-either.test/", guessed=True)
+    until(lambda: gone.trouble and "either" in gone.trouble[1]["uri"])
+    check("a slip in a typed name is not called unsafe", gone.trouble and gone.trouble[0] == "failed", gone.trouble)
+    gone.close()
 
     # --- the address bar cannot be lied to
     liar = new("https://shop.test/liar")
@@ -476,6 +513,23 @@ def inside():
     show(news)
     e.on_download = None
 
+    asks = "for(let n=0;n<6;n++){const f=document.createElement('iframe');f.src='/file?'+n;document.body.append(f)}''"
+    several = new("https://news.test/several")
+    loaded(several)
+    several.ime.touched += 1
+    e.on_download = lambda d, _private: (setattr(several, "saved", several.saved + 1), d.cancel())
+    js(several, asks)
+    spend(1.5)
+    check("a tap counts once, however many files a script asks for after it", several.saved >= 4, several.saved)
+    several.ime.touched += 1
+    several.saved = 3
+    js(several, "location.href='/file?again';''")
+    spend(1)
+    check("and the next tap may bring files again", several.saved == 1, several.saved)
+    several.close()
+    e.on_download = None
+    show(news)
+
     # --- the sandbox
     e.think()
     until(lambda: news.pid)
@@ -497,16 +551,53 @@ def inside():
     except OSError as why:
         print("     (its files cannot be read from outside: %s)" % why)
 
-    with open("/proc/%d/mountinfo" % news.pid, encoding="utf-8") as f:
-        mounts = [line.split() for line in f]
-    # The last mount on a place is the one that counts.
-    media = {m[4]: m[5].split(",")[0] for m in mounts if m[4] == eng.media_folder()}
-    check("the list of codecs is to read only", list(media.values()) == ["ro"], media)
+    # Not what the list of mounts says (a later one of a folder above covers an earlier one, which hid from this test
+    # that all of ~/.cache could be written), but what happens when somebody tries.
+    from kitebrowser import CACHE
+    os.makedirs(CACHE + "/fontconfig", exist_ok=True)
+    os.makedirs(CACHE + "/somebody", exist_ok=True)
+    with open(CACHE + "/somebody/secret", "w", encoding="ascii") as f:
+        f.write("x")
+    fresh = new("https://maps.test/")                       # (a process that starts now, with these there)
+    loaded(fresh)
+    e.facts()
+    jail = "/proc/%d/root" % fresh.pid
+    could = []
+    for folder in (CACHE, eng.media_folder(), CACHE + "/fontconfig", CACHE + "/somebody", home + "/data", home + "/cache", GLib.get_user_config_dir(),
+                   GLib.get_user_data_dir(), "/usr/share", "/etc"):
+        try:
+            with open(jail + folder + "/kite-tried", "w", encoding="ascii"):
+                pass
+            if os.path.exists(folder + "/kite-tried"):      # (in memory of its own it may)
+                could.append(folder)
+        except OSError:
+            pass
+    check("a page can write nothing that anybody else reads", not could, could)
+    see = [p for p in (CACHE + "/somebody/secret", home + "/cache/icons", home + "/cache/WebKitCache", home + "/data/browser.db", home + "/data/cookies.db")
+           if os.path.exists(jail + p)]
+    check("nor see what others keep", not see, see)
+    check("it is known as a program in a sandbox (kite-wayfire, the portals)", os.path.exists(jail + "/.flatpak-info"))
+    check("only the list of codecs is there, to read", os.path.isdir(jail + eng.media_folder()), sorted(os.listdir(jail + CACHE)))
+    # (each line: what is mounted, where, how; for the reader)
+    with open("/proc/%d/mountinfo" % fresh.pid, encoding="utf-8") as f:
+        print("     writable:", [m[4] for m in map(str.split, f) if m[5].startswith("rw") and not m[4].startswith(("/dev", "/proc"))])
+    fresh.close()
+    show(news)
     made = []
     t0 = time.monotonic()
     eng.media_register(lambda: made.append(1))
     until(lambda: made, 60)
     check("the list of codecs is made once", bool(made) and any(n.startswith("registry.") for n in os.listdir(eng.media_folder())), "%d ms" % (1000 * (time.monotonic() - t0)))
+
+    listed = new("https://recipes.test/")
+    loaded(listed)
+    e.facts()
+    with open("/proc/%d/environ" % listed.pid, "rb") as f:
+        told = dict(v.split("=", 1) for v in f.read().decode("utf-8", "replace").split("\0") if v.startswith("GST_REG"))
+    check("a page takes it as it is (else it looks through all plug-ins before it draws a letter)", told.get("GST_REGISTRY_UPDATE") == "no"
+          and os.path.exists("/proc/%d/root" % listed.pid + told.get("GST_REGISTRY_1_0", "/none")), told)
+    listed.close()
+    show(news)
 
     # --- pausing
     chat = new("https://chat.test/")
@@ -766,6 +857,29 @@ def inside():
     first.go("https://other.test/after")
     until(lambda: requests("other.test", "/after"))
     check("a forgotten site has no cookies left", bool(done) and not requests("other.test", "/after")[-1]["cookie"], requests("other.test", "/after"))
+
+    # --- "the last hour": WebKit cannot do that for cookies, and does not say so
+    first.go("https://other.test/first-cookie?2")
+    until(lambda: requests("other.test", "/first-cookie?2"))
+    loaded(first)
+    old = new("https://shop.test/first-cookie")
+    loaded(old)
+    old.close()
+    show(first)
+    js(first, "localStorage.setItem('seen','1');''")
+    spend(1)
+    remembered.db.execute("UPDATE history SET at=at-90000 WHERE url LIKE '%shop.test%'")
+    done.clear()
+    e.forget_all(3600, lambda: done.append(1))
+    until(lambda: done)
+    first.go("https://other.test/hour")
+    old = new("https://shop.test/hour")
+    until(lambda: requests("other.test", "/hour") and requests("shop.test", "/hour"))
+    show(first)
+    loaded(first)
+    check("and what a page has stored in that time", js(first, "String(localStorage.getItem('seen'))") == "null", js(first, "String(localStorage.getItem('seen'))"))
+    check("the last hour's cookies go, older sites' stay", bool(done) and not requests("other.test", "/hour")[-1]["cookie"]
+          and requests("shop.test", "/hour")[-1]["cookie"] == "first=1", requests("other.test", "/hour"), requests("shop.test", "/hour"))
     e.close()
     print("\n%s" % ("all good" if not bad else "FAILED: " + "; ".join(bad)), flush=True)
     os._exit(1 if bad else 0)

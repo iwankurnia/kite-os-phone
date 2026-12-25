@@ -29,6 +29,7 @@ def screens():
     from kiteapps import clockring
     from kiteapps.ticker import Ticker
     from kitemobile import curves, metrics
+    from kitemobile.touch import when
 
     TZ = cd.local_zone()
 
@@ -145,9 +146,10 @@ def screens():
             if self.stop:
                 self.stop()
             self.origin, self.speed = self.at, curves.Speed()
+            self.speed.add(when(gesture), 0.0)
 
-        def move(self, _g, _dx, dy):
-            self.speed.add(GLib.get_monotonic_time() / 1e6, dy)
+        def move(self, gesture, _dx, dy):
+            self.speed.add(when(gesture), dy)
             self.go(self.origin - dy / self.HIGH)
 
         def go(self, at):
@@ -163,7 +165,7 @@ def screens():
                 y = gesture.get_start_point()[2] + dy
                 target = round(self.at) + (-1 if y < self.HIGH else 1 if y > 2 * self.HIGH else 0)
             else:
-                speed = self.speed.value(GLib.get_monotonic_time() / 1e6)
+                speed = self.speed.value(when(gesture))
                 target = round(self.at - speed * 0.25 / self.HIGH)
             self.settle(target)
 

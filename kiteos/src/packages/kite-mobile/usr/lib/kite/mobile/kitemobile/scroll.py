@@ -21,7 +21,7 @@ import kiteui  # noqa: E402
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 from . import curves, metrics  # noqa: E402
-from .touch import SecondFinger, claim  # noqa: E402
+from .touch import SecondFinger, claim, lead, when  # noqa: E402
 
 fling_curve = curves.Fling
 _overlay = Gtk.ScrolledWindow.set_overlay_scrolling     # adapt.py takes it from the apps
@@ -232,7 +232,7 @@ class Kinetic:
     # -- the finger
     def _begin(self, gesture, _x, _y):
         self.axis, self.held, self.given = None, True, False
-        self.speed = curves.Speed()
+        self.speed, self.began = curves.Speed(), when(gesture)
         moving = self.motion is not None
         self.carried = 0.0
         if moving:
@@ -254,7 +254,7 @@ class Kinetic:
         self.origin = at
         self.start = self._adj().get_value()
         self.start_over = curves.unrubber(self.over, self._view())
-        self.speed.add(self._time(), 0.0)
+        self.speed.add(self.began, at)          # there it came down
 
     def _view(self):
         size = self.sw.get_allocation()
@@ -279,7 +279,7 @@ class Kinetic:
                 self.sheet(along)
                 return
             self.axis = axis
-            self._grab(along)
+            self._grab(lead(along))
             self._claim(gesture)
         along = (dy if self.axis == VERTICAL else dx) - self.origin
         self.speed.add(self._time(), -along)
@@ -387,9 +387,7 @@ class Kinetic:
         return GLib.get_monotonic_time() / 1e6
 
     def _time(self):
-        event = self.drag.get_last_event(self.drag.get_last_updated_sequence())
-        ms = event.get_time() if event is not None else 0
-        return ms / 1000.0 if ms else self._now()
+        return when(self.drag)
 
     def _go(self, kind, what):
         self.motion = (kind, what, self._now())

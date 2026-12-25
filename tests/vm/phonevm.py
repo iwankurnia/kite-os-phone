@@ -189,6 +189,13 @@ class VM:
         body = data[m.end():]
         return w, h, len({body[i:i + 3] for i in range(0, len(body) - 3, 3 * 997)})
 
+    def point(self, x, y):
+        """The colour there (logical units)."""
+        data = self.picture()
+        m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+255\s", data)
+        at = m.end() + (int(y * SCALE) * int(m[1]) + int(x * SCALE)) * 3
+        return tuple(data[at:at + 3])
+
     # ------------------------------------------------------------- shell --
     def listen(self):
         while True:
@@ -531,22 +538,25 @@ def before_the_sign_in(vm, r):
     door = "/run/kite-alarm/" + uid
     _code, text = vm.run("stat -c '%%U %%G %%a' %s; ls -A %s" % (door, door))
     r.check("only the person and the sign-in may enter the alarm's door", text == "%s _greetd 2750" % ACCOUNT, text)
-    code, text = vm.run("cat > /run/ring.py <<'END'\n%s\nEND\nid=$(runuser -u %s -- env HOME=/home/%s python3 /run/ring.py) && [ -n \"$id\" ] && %s"
-                        % (RING, ACCOUNT, ACCOUNT, encryption.as_owner(     # not --machine=: that signs in, and the home is shut
-                            ACCOUNT, "systemd-run -q --user --unit=kite-test-ring /usr/bin/kite-clock --ring alarm $id")), 120)
-    r.check("an alarm rings before the first sign-in", code == 0, text)
-    there = vm.wait("ls %s | grep -q ." % door, "the alarm's door", 60)
-    time.sleep(3 * SLOW)
-    _code, socket = vm.run("stat -c '%%U %%G %%a' %s/*" % door)
-    r.check("its door is there while it rings", there and socket == "%s _greetd 660" % ACCOUNT, socket)
-    vm.shot("02-login-alarm", 2, 20)
-    vm.drag(40, 660, 320, 660)
-    stopped = there and vm.wait("! ls %s | grep -q ." % door, "the alarm's end", 30)
-    if there and not stopped:                   # one fault, not thirty: the arrow leads to the PIN all the same
-        vm.touch(24, 67)
-        vm.shot("02-login-alarm-left", 2, 12)
-    r.check("the slide on the sign-in screen stops it", stopped,
-            vm.run("journalctl -b --no-pager -t kite-clock -t kite-greeter -t kite-login -n 30; journalctl -b --no-pager -n 20 _UID=" + uid)[1])
+    for time_, again in ((1, ""), (2, ", and a second time")):     # a slide worked once in each program and never again
+        code, text = vm.run("cat > /run/ring.py <<'END'\n%s\nEND\nid=$(runuser -u %s -- env HOME=/home/%s python3 /run/ring.py) && [ -n \"$id\" ] && %s"
+                            % (RING, ACCOUNT, ACCOUNT, encryption.as_owner(     # not --machine=: that signs in, and the home is shut
+                                ACCOUNT, "systemd-run -q --user --unit=kite-test-ring-%d /usr/bin/kite-clock --ring alarm $id" % time_)), 120)
+        r.check("an alarm rings before the first sign-in%s" % again, code == 0, text)
+        there = vm.wait("ls %s | grep -q ." % door, "the alarm's door", 60)
+        end = time.time() + 45 * SLOW           # the card: Snooze is white, and nothing of the page under it is
+        while vm.point(60, 500) != (255, 255, 255) and time.time() < end:
+            time.sleep(1)
+        r.check("the sign-in screen shows it%s" % again, vm.point(60, 500) == (255, 255, 255))
+        time.sleep(1 * SLOW)
+        _code, socket = vm.run("stat -c '%%U %%G %%a' %s/*" % door)
+        r.check("its door is there while it rings%s" % again, there and socket == "%s _greetd 660" % ACCOUNT, socket)
+        vm.shot("02-login-alarm%s" % ("-2" if again else ""), 2, 20)
+        vm.drag(40, 660, 320, 660)
+        r.check("the slide on the sign-in screen stops it%s" % again, there and vm.wait("! ls %s | grep -q ." % door, "the alarm's end", 30),
+                vm.run("journalctl -b --no-pager -t kite-clock -t kite-greeter -t kite-login -n 30; journalctl -b --no-pager -n 20 _UID=" + uid)[1])
+        # else nobody could sign in under it, and everything after this would fail as well
+        vm.run(encryption.as_owner(ACCOUNT, "systemctl --user stop kite-test-ring-%d" % time_), 30)
     vm.run("rm -f /run/ring.py; runuser -u %s -- rm -f /home/%s/.config/kite/clock.json" % (ACCOUNT, ACCOUNT))
 
 

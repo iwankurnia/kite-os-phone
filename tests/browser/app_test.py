@@ -158,8 +158,30 @@ session.tap(*again.find("Tabs, "))
 time.sleep(1.2)
 again.quiet()
 session.picture(sys.argv[1] + "/app-tabs-again.png")
-print("\n".join(line for line in session.log_text().splitlines() if "Traceback" in line or "Error" in line or "File" in line)[-3000:])
 again.end()
+
+
+# --- a web app and the browser: a link to another site opens in the browser, which comes forward; Back leads home again
+def front():
+    """The title of the window in front."""
+    return next((w["title"] for w in both.tree()["windows"] if w["active"]), None)
+
+
+subprocess.run("mkdir -p $HOME/.local/share/kite-browser && cp -a /tmp/profile/.local/share/kite-browser/apps $HOME/.local/share/kite-browser/",
+               shell=True, env=session.env, check=True)
+both = session.app("kite-browser https://weather.test/")
+both.quiet(2000)
+subprocess.run(["kite-browser", "--app=" + "org.kiteos.Browser.app-e78d4e109fcd"], env=session.env, check=False, timeout=20)
+check("a web app has its own window", wait(lambda: front() == "Kite Festival 2027", 10), front())
+time.sleep(1.5)
+session.tap(80, 442)                            # "Get tickets", on another site
+check("its link to another site brings the browser forward", wait(lambda: front() == "How a town learnt to fly", 10), front())
+time.sleep(1)
+session.back()
+check("and Back leads to the web app again", wait(lambda: front() == "Kite Festival 2027", 10), front())
+session.picture(sys.argv[1] + "/app-web-app.png")
+print("\n".join(line for line in session.log_text().splitlines() if "Traceback" in line or "Error" in line or "File" in line)[-3000:])
+both.end()
 session.close()
 print("app: all good" if not bad else "app: FAILED: " + "; ".join(bad))
 sys.exit(1 if bad else 0)

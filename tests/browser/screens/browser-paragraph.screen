@@ -1,0 +1,9 @@
+# Words chosen with two handles, then the whole paragraph
+setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
+run = kite-browser https://kitefestival.test/
+settle = 2500
+variants = light dark text160
+step = hold 150 345
+step = wait 500
+step = tap Paragraph
+step = wait 500

@@ -28,7 +28,7 @@ The third round is done (below), and a look over its own changes found nothing m
 |---|---|
 | Image 51820422848 | green, 114 checks: the whole way with an encrypted home, two alarms before the sign-in, a forgotten PIN, the storage searched |
 | Encryption 51820369153, Updates 51820369344 | green |
-| `tools/local round` | green, all fourteen steps |
+| `tools/local round` | green but for one check of `does`: "a task is ended" in Task Manager (its list had moved on), which this branch does not touch |
 
 After the merge on main: the Kernel workflow (the configuration has `CONFIG_FS_ENCRYPTION`; the image test runs on Debian's kernel), then Release, which now builds `kite-crypt`: that has not run yet.
 

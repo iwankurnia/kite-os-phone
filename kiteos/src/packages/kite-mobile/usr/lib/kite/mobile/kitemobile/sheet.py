@@ -24,7 +24,7 @@ from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 from . import curves, glass, metrics, motion, widgets, window as win  # noqa: E402
 from .oskclient import ask as ask_keyboard  # noqa: E402
 from .scroll import Scroller  # noqa: E402
-from .touch import claim  # noqa: E402
+from .touch import claim, lead, when  # noqa: E402
 from .widgets import BigButton, Card, IconButton, Label, Row, _role, icon_image, set_name  # noqa: E402
 
 add_class = kiteui.add_class
@@ -381,7 +381,7 @@ class _InWindow:
 
     def _pulled(self, gesture, _dx, _dy):
         y = self._finger(gesture)
-        self.speed.add(GLib.get_monotonic_time() / 1e6, y)
+        self.speed.add(when(gesture), y)
         self._move(y - self.start)
 
     def _let_go(self, gesture, _dx, _dy):
@@ -389,7 +389,7 @@ class _InWindow:
             gesture.disconnect(link)
         self.start = None
         height = self.holder.get_allocated_height()
-        end = curves.projected(self.offset, self.speed.value(GLib.get_monotonic_time() / 1e6))
+        end = curves.projected(self.offset, self.speed.value(when(gesture)))
         if end > height / 2:
             self.sheet.dismissed("drag")
         else:

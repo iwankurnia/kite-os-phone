@@ -320,6 +320,27 @@ def presses(session):
     s.rest(0.3)
     check("a row of tiles inside the page goes sideways and presses nothing", s.place("Citra")[0] < before - 60 and
           not pressed() and s.scroll() == 0, (before, s.place("Citra"), pressed()))
+    # A busy app hears of a whole pull in one jump: the page follows all of it, but for the few pixels until it is one
+    session.drag(200, y, 340, y, ms=300, rest=150)
+    s.rest(0.6)
+
+    def jump(x0, y0, x1, y1, rest):
+        session.touch(x0, y0)
+        time.sleep(0.05)
+        session.touch(x1, y1)
+        time.sleep(rest)
+        session.lift()
+        s.rest(1.6)
+    before = s.place("Citra")[0]
+    jump(300, y, 200, y, 0.2)
+    check("a row of tiles pulled in one jump goes as far", before - 96 <= s.place("Citra")[0] <= before - 88, (before, s.place("Citra")))
+    before = s.scroll()
+    jump(180, 600, 180, 400, 0.2)
+    check("so does a page", 188 <= s.scroll() - before <= 196, (before, s.scroll()))
+    before = s.scroll()
+    jump(180, 600, 180, 450, 0.01)
+    check("and one flick in one jump throws it", s.scroll() - before > 220, (before, s.scroll()))
+    top()
     spot = s.place("Menu 0")
     session.touch(spot[0] + 12, spot[1] + 10)
     time.sleep(0.75)

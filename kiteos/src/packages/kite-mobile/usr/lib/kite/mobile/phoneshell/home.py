@@ -20,7 +20,7 @@ from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 import kitemobile as km  # noqa: E402
 from kitemobile import curves, hold, metrics  # noqa: E402
 from kitemobile.haptics import haptic  # noqa: E402
-from kitemobile.touch import claim  # noqa: E402
+from kitemobile.touch import claim, lead, when  # noqa: E402
 
 from . import arrange, cells, glance, log, look  # noqa: E402
 from .surface import Layer, Surface  # noqa: E402
@@ -155,13 +155,14 @@ class Pages(Gtk.Container):
         return False
 
     # -- the finger
-    def _begin(self, *_a):
+    def _begin(self, gesture, *_a):
         if self._stop:
             self._stop()
             self._stop = None
         self.sideways = False
         self.origin = self.at
         self.speed = curves.Speed()
+        self.speed.add(when(gesture), 0.0)
 
     def _update(self, gesture, dx, dy):
         if self.home.carrying is not None:
@@ -174,10 +175,10 @@ class Pages(Gtk.Container):
                 gesture.set_state(Gtk.EventSequenceState.DENIED)
                 return
             claim(gesture)
-            self.sideways, self.start = True, dx
+            self.sideways, self.start = True, lead(dx)
             self.hold_pictures()
         width = max(1, self.get_allocated_width())
-        self.speed.add(GLib.get_monotonic_time() / 1e6, dx)
+        self.speed.add(when(gesture), dx)
         at = self.origin - (dx - self.start) / width
         last = len(self.screens) - 1
         if at < 0 or at > last:                  # past the end it gives a little
@@ -190,11 +191,11 @@ class Pages(Gtk.Container):
         for i in (int(self.at), int(self.at) + 1, int(self.at) - 1):
             self.picture(i)
 
-    def _end(self, _gesture, *_a):
+    def _end(self, gesture, *_a):
         if not self.sideways:
             return
         width = max(1, self.get_allocated_width())
-        speed = self.speed.value(GLib.get_monotonic_time() / 1e6) / width
+        speed = self.speed.value(when(gesture)) / width
         aim = round(self.at - speed * .15)
         aim = max(round(self.origin) - 1, min(round(self.origin) + 1, aim))
         self.settle(aim, -speed)
