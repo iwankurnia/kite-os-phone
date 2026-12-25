@@ -54,6 +54,9 @@ jobs:
       - name: Measurements
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' && startsWith(matrix.part, '1/') }}
         run: tests/mobile/run.sh perf --perf
+      - name: Controls do what they say
+        if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' && startsWith(matrix.part, '3/') }}
+        run: tests/mobile/run.sh does --does
       - name: What stays behind, and what runs at rest
         if: ${{ !cancelled() && steps.pictures.conclusion != 'skipped' && startsWith(matrix.part, '4/') }}
         run: tests/mobile/run.sh soak --soak

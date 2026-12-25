@@ -196,8 +196,8 @@ class SettingsWindow(km.PhoneWindow):
     # -- who listens
     def top_changed(self):
         top = self.stack.top_page()
-        if top is self.running:
-            return
+        if top is self.running or getattr(top, "kite_question", False):
+            return                      # a form is a question of the page under it: that page waits for the answer, it does not rest
         if isinstance(self.running, host.Host):         # the list is a page of the kit's: nothing in it rests
             self.running.rest()
         came_back = isinstance(top, host.Host) and top.arrived or top is self.list and self.running is not None

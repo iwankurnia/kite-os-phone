@@ -26,6 +26,7 @@ class Asking:
         self.loop = None
         self.page = km.Page(title, **how)
         self.page.on_left = self._left
+        self.page.kite_question = True          # the page that asks goes on listening (app.top_changed)
 
     def _left(self):
         if self.loop is not None:

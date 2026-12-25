@@ -131,6 +131,8 @@ def network_manager():
         "Capabilities": V("au", []), "State": V("u", 70 if on else 20), "Connectivity": V("u", 4 if on else 1)}},
         {base: {"GetPermissions": ("", "a{ss}", V("(a{ss})", ({},))),
                 "ActivateConnection": ("ooo", "o", V("(o)", (active,))),
+                "AddAndActivateConnection": (full + "oo", "oo", V("(oo)", (connections["home"], active))),
+                "AddAndActivateConnection2": (full + "ooa{sv}", "ooa{sv}", V("(ooa{sv})", (connections["home"], active, {}))),
                 "DeactivateConnection": ("o", "", OK),
                 "CheckConnectivity": ("", "u", V("(u)", (4,)))}})
     nm.object(root + "/Settings", {base + ".Settings": {

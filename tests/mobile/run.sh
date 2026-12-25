@@ -5,6 +5,7 @@
 #   tests/mobile/run.sh OUT [NAME ...]      only the screens whose names contain NAME
 #   tests/mobile/run.sh OUT --touch         a finger on the gallery, checked by numbers
 #   tests/mobile/run.sh OUT --perf          the measurements
+#   tests/mobile/run.sh OUT --does          controls of Settings do what they say
 #   tests/mobile/run.sh OUT --soak          every page opened many times; what wakes up at rest
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
