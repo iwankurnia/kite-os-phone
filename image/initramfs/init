@@ -4,6 +4,8 @@
 # starts it. When something is wrong it says so on the screen and offers a
 # rescue shell over the USB cable. It writes to one partition only, the one
 # KiteOS is on, and has the kernel lock all the others before it does anything.
+# One exception: a new kernel that did not start KiteOS is replaced by the former
+# one (put_back()), by boot-partition, which can write to BOOT and nowhere else.
 #
 # Kernel command line:
 #   kite.root=NAME   the partition KiteOS is on (USERDATA)
@@ -11,6 +13,8 @@
 #   kite.careful     without everything the phone can do without (careful())
 #   kite.start=WHY   from uniLoader, why S-Boot started the phone: "charger" for
 #                    one that is switched off and charging (charging())
+#   kite.kernel=second  from uniLoader: volume down was held, and this is the former
+#                    kernel, which BOOT holds beside the new one (new_kernel())
 #
 # Buttons: volume up is the first choice of a screen, volume down the second.
 # Volume up, pressed again and again while the phone starts: the rescue mode.
@@ -30,6 +34,7 @@ ROOT_DEV=
 RESCUE=
 CAREFUL=
 WHY=
+SECOND=
 LISTENER=
 POWER=/sys/class/power_supply
 STATE=/sysroot/var/lib/kite/boot
@@ -45,6 +50,7 @@ for word in $(cat /proc/cmdline); do
 		kite.rescue) RESCUE=1 ;;
 		kite.careful) CAREFUL=1 ;;
 		kite.start=*) WHY=${word#*=} ;;
+		kite.kernel=second) SECOND=1 ;;
 	esac
 done
 
@@ -572,6 +578,90 @@ not_a_start() { # somebody wants something else: it does not count as one that f
 	umount /sysroot/usr/lib/firmware/kite 2>/dev/null
 	umount /sysroot
 }
+
+# ----------------------------------------------------------- a new kernel --
+# /usr/sbin/kite-kernel leaves the record "trial" when it writes one, and takes it
+# away once that has got as far as the sign-in. The kernel before it is in a file.
+FORMER=/sysroot/boot/kiteos-former.img
+
+record() { # KEY NAME: one word of a record
+	sed -n "s/^$1=\([A-Za-z0-9._+-]*\)\$/\1/p" "$STATE/$2" 2>/dev/null | head -n 1
+}
+
+charged() { # enough for a second of writing? The gauge is built in: no answer is a fault
+	level=$(battery | sed -n 's/%$//p')
+	[ "${level:-0}" -ge 15 ]
+}
+
+put_back() { # comes back only when nothing was written
+	deaf
+	title "Putting the former kernel back"
+	say "  This takes a few seconds."
+	say "  Do NOT switch off the phone."
+	how=write
+	[ "$(record STATE trial)" = written ] || how=mend	# the writing was broken off
+	while :; do
+		boot-partition $how "$FORMER" "$(record SIZE former)" "$(record SHA256 former)" 2> /run/boot-partition.log
+		code=$?
+		log "$(tail -n 1 /run/boot-partition.log)"
+		[ $code = 3 ] || break
+		how=mend
+		title "The kernel could not be written"
+		say "  Do NOT switch off the phone: it would not start again"
+		say "  without a computer. Plug in a charger."
+		say ""
+		say "  Volume up: try again (also after a minute)"
+		pressed 60 > /dev/null
+	done
+	if [ $code != 0 ]; then
+		say "  It was not possible:"
+		say "  $(tail -n 1 /run/boot-partition.log)"
+		sleep 10
+		return
+	fi
+	{ echo "VERSION=$(record VERSION trial)"; echo "SHA256=$(record SHA256 trial)"; } > "$STATE/refused"
+	{
+		echo "VERSION=$(record VERSION former)"; echo "KERNEL=$(record KERNEL former)"
+		echo "SIZE=$(record HELD former)"; echo "SHA256=$(record HELDSHA256 former)"
+	} > "$STATE/holds"
+	rm -f "$STATE/trial" "$STATE/attempts"
+	again
+}
+
+new_kernel() { # one is on trial: does it look as if it were the fault?
+	[ -s "$STATE/trial" ] && [ -s "$STATE/former" ] && [ -f "$FORMER" ] || return 0
+	if [ -n "$SECOND" ]; then
+		deaf
+		title "This is the former kernel"
+		say "  Volume down was held. The new one is still in its"
+		say "  place, and starts the next time."
+		say ""
+		say "  Volume up:   put this one back for good"
+		say "               (also after 30 seconds)"
+		say "  Volume down: start it only this once"
+	elif [ "$attempts" -ge 3 ] && [ "$(uname -r)" = "$(record KERNEL trial)" ]; then
+		deaf
+		title "The new kernel did not start KiteOS"
+		say "  It has been tried $attempts times. The former one is kept"
+		say "  on this phone."
+		say ""
+		say "  Volume up:   put the former one back"
+		say "               (also after 30 seconds)"
+		say "  Volume down: try the new one again"
+	else
+		return 0
+	fi
+	if ! charged; then
+		say ""
+		say "  The battery is too low for that now: charge the phone"
+		say "  first. Going on in 30 seconds."
+		pressed 30 > /dev/null
+	elif [ "$(pressed 30)" != down ]; then
+		put_back
+	fi
+	title "Starting KiteOS"
+}
+new_kernel
 
 if [ "$attempts" -ge 3 ]; then
 	deaf

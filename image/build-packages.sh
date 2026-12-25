@@ -1,7 +1,7 @@
 #!/bin/bash
 # Pack the phone's own packages: the generic ones from packages/, the device's
 # from devices/<device>/package, and, when out/<device> holds a kernel build
-# (kernel/build.sh), the kernel's modules and files.
+# (kernel/build.sh), the kernel's modules, and with KITE_BOOT_IMAGE the boot image.
 # Usage: image/build-packages.sh <device> [folder for the packages]
 set -euo pipefail
 T=$(cd "$(dirname "$0")/.." && pwd)
@@ -58,28 +58,65 @@ done
 [ -f "$K/Image" ] || { echo "build-packages: no kernel in out/$DEVICE, so no kernel package"; exit 0; }
 release=$(ls "$K/modules/lib/modules")
 [ -n "$release" ] && [ "$(wc -w <<< "$release")" = 1 ] || { echo "build-packages: not one kernel release: $release" >&2; exit 1; }
+# The kernel's own date, not that of this checkout: it may come from the cache
+date=$(sed -n 's/^DATE=//p' "$K/source.txt" 2>/dev/null || true)
+[ -n "$date" ] && [ "$release" = "$KERNEL_VERSION-kite$date" ] ||
+	{ echo "build-packages: the kernel $release is not that of its source.txt ($KERNEL_VERSION, $date)" >&2; exit 1; }
+# The modules of every kernel are a package of their own, with the date in its NAME: a new
+# one lies beside the old one, whose modules a phone needs until the new kernel has started,
+# and again should it come back (packages/kite-device-phone/usr/sbin/kite-kernel).
+name=kite-kernel-$DEVICE-${date//./-}
 R=$W/kernel
-mkdir -p "$R/DEBIAN" "$R/usr/lib/modules" "$R/usr/lib/kite/kernel" "$R/usr/share/doc/kite-kernel-$DEVICE"
+mkdir -p "$R/DEBIAN" "$R/usr/lib/modules" "$R/usr/share/doc/$name"
 cp -r "$K/modules/lib/modules/$release" "$R/usr/lib/modules/"
-cp "$K/Image" "$K/device.dtb" "$K/config" "$K/System.map" "$R/usr/lib/kite/kernel/"
-cat > "$R/usr/share/doc/kite-kernel-$DEVICE/copyright" <<EOF
+cp "$K/config" "$R/usr/lib/modules/$release/config"
+cat > "$R/usr/share/doc/$name/copyright" <<EOF
 Linux $KERNEL_VERSION (https://www.kernel.org, GPL-2.0) with the patches and drivers of
 https://github.com/iwankurnia/kite-os-phone (GPL-2.0).
 EOF
-# The kernel's own date, not that of this checkout: it may come from the cache
-date=$(sed -n 's/^DATE=//p' "$K/source.txt" 2>/dev/null || true)
 cat > "$R/DEBIAN/control" <<EOF
-Package: kite-kernel-$DEVICE
-Version: $KERNEL_VERSION+${date:-0.unknown}
+Package: $name
+Version: $KERNEL_VERSION+$date
 Section: kernel
 Priority: optional
 Architecture: arm64
 Maintainer: KiteOS <6760806+iwankurnia@users.noreply.github.com>
 Depends: kmod
-Description: Linux $KERNEL_VERSION for the phone $DEVICE
- The modules of kernel $release, and the kernel itself with its device tree
- as they are in the image for the phone's boot partition. Installing this
- package does not change that partition: a kernel with other modules than the
- ones here is started until a new boot image has been written.
+Description: modules of Linux $release for the phone $DEVICE
+ The kernel itself is in kite-boot-$DEVICE.
 EOF
 pack "$R"
+
+# The boot image, when kernel/make-boot.sh has made it: the file only. What writes it to
+# the phone's BOOT partition is kite-kernel, when somebody has asked for it.
+BOOT=${KITE_BOOT_IMAGE:-}
+[ -n "$BOOT" ] || { echo "build-packages: no KITE_BOOT_IMAGE, so no kite-boot package"; exit 0; }
+[ -f "$BOOT" ] || { echo "build-packages: $BOOT is missing" >&2; exit 1; }
+second=$(sed -n 's/^KERNEL=//p' "$BOOT.second" 2>/dev/null || true)
+boot_date=$(TZ=UTC git -C "$T" log -1 --format=%cd --date=format-local:%Y%m%d.%H%M)
+B=$W/boot
+mkdir -p "$B/DEBIAN" "$B/usr/lib/kite/boot"
+cp "$BOOT" "$B/usr/lib/kite/boot/boot.img"
+cat > "$B/usr/lib/kite/boot/boot.conf" <<EOF
+DEVICE=$DEVICE
+VERSION=$KERNEL_VERSION+$boot_date
+KERNEL=$release
+SECOND=$second
+SIZE=$(stat -c %s "$BOOT")
+SHA256=$(sha256sum < "$BOOT" | cut -d' ' -f1)
+EOF
+cat > "$B/DEBIAN/control" <<EOF
+Package: kite-boot-$DEVICE
+Version: $KERNEL_VERSION+$boot_date
+Section: kernel
+Priority: optional
+Architecture: arm64
+Maintainer: KiteOS <6760806+iwankurnia@users.noreply.github.com>
+Depends: kite-device-phone, kite-device-$DEVICE, $name
+Description: the kernel of the phone $DEVICE, as a file
+ The image for the phone's boot partition: uniLoader, Linux $release,
+ device tree and start-up image. Installing this package changes nothing about
+ how the phone starts. Settings > Updates says that a new kernel is ready, and
+ writes it when somebody wants it.
+EOF
+pack "$B"

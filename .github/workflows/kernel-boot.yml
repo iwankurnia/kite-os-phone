@@ -6,7 +6,7 @@ on:
   push:
     # elsewhere a merge of main would start it: gh workflow run kernel-boot.yml --ref BRANCH
     branches: [main, 'wip/review*', 'wip/kernel*']
-    paths: ['kernel/config/**', 'kernel/version.conf', 'socs/*/config', 'chips/*/config', 'devices/*/config', 'tests/kernel/**',
+    paths: ['kernel/config/**', 'kernel/version.conf', 'socs/*/config', 'chips/*/config', 'devices/*/config', 'devices/*/boot/**', 'tests/kernel/**', 'tests/boot/**',
             '.github/workflows/kernel-boot.yml']
   workflow_dispatch:
 concurrency:
@@ -30,7 +30,8 @@ jobs:
         run: |
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates curl gcc libc6-dev make ccache \
-            bc bison flex libssl-dev libelf-dev cpio kmod xz-utils zstd patch python3 rsync mmdebstrap e2fsprogs qemu-system-arm qemu-system-gui- shellcheck
+            bc bison flex libssl-dev libelf-dev cpio kmod xz-utils zstd patch python3 rsync mmdebstrap e2fsprogs qemu-system-arm qemu-system-gui- shellcheck \
+            mkbootimg device-tree-compiler busybox-static python3-lz4
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
         with:
@@ -49,3 +50,10 @@ jobs:
         run: |
           shellcheck tests/kernel/run.sh
           tests/kernel/run.sh "$DEVICE" work/kernel-test
+      # uniLoader with a second kernel, itself in QEMU: this kernel has QEMU's drivers
+      - name: Two kernels in one image
+        run: |
+          shellcheck tests/boot/qemu.sh
+          : | cpio -o -H newc 2>/dev/null | zstd > /tmp/empty.cpio.zst
+          kernel/make-boot.sh "$DEVICE" /tmp/empty.cpio.zst out/boot.img
+          tests/boot/qemu.sh "work/uniloader-$DEVICE" "out/$DEVICE/Image" work/two-kernels

@@ -57,6 +57,7 @@ cd /run/supply
 echo Battery > gauge/type; echo 57 > gauge/capacity; echo Charging > gauge/status
 echo USB > charger/type; echo 1 > charger/online; echo Charging > charger/status; echo Good > charger/health
 mount --bind /run/supply /sys/class/power_supply
+[ ! -e /battery-only ] || exit 0
 until [ -c /dev/hvc0 ]; do sleep 0.2; done
 exec 3<>/dev/hvc0
 stty raw -echo <&3
@@ -65,11 +66,16 @@ EOF
 chmod 755 "$W/charging/init"
 (cd "$W/charging" && find . -print0 | cpio -0o -H newc --quiet | zstd -q -f -o "$D/initramfs-charging")
 
+# And one with the battery only, for a phone that starts: nothing is written to BOOT without one
+: > "$W/charging/battery-only"
+(cd "$W/charging" && find . -print0 | cpio -0o -H newc --quiet | zstd -q -f -o "$D/initramfs-battery")
+
 echo "==> KiteOS with what the test needs"
 cp --sparse=always "$IMAGE" "$W/root.img"
 mount -o loop "$W/root.img" "$MNT"
 mkdir -p "$MNT/usr/lib/modules"
 cp -r "$LIB/$release" "$MNT/usr/lib/modules/"
+[ -f "$MNT/usr/lib/modules/$release/modules.dep" ] || depmod -b "$MNT" "$release"
 # Nothing is touched for minutes at a time here
 echo LOCK_AFTER=0 > "$MNT/etc/skel/.config/kite/idle.conf"
 # A root shell on the VM's second console, for the test only
@@ -93,6 +99,38 @@ echo virtio_console > "$MNT/etc/modules-load.d/kite-test.conf"
 # The phone's device tree says "handset"; the VM's says nothing
 echo CHASSIS=handset > "$MNT/etc/machine-info"
 echo "Virtual-1 2.5" >> "$MNT/usr/share/kite/hardware/screen-scales"
+
+echo "==> what BOOT holds, and packages with a new kernel"
+# QEMU starts Debian's kernel, whatever BOOT holds: both images say that they are that one
+python3 - "$W" "$D" "$release" "$MNT/usr/share/kite/device/boot.conf" <<'EOF'
+import hashlib, os, subprocess, sys
+w, d, release, conf = sys.argv[1:]
+conf = dict(line.strip().split("=", 1) for line in open(conf) if "=" in line and line[0] != "#")
+device = conf["DEVICE"]
+def image(seed, size):
+    head = (b"ANDROID!" + bytes(28) + (2048).to_bytes(4, "little")).ljust(2112, b"\0")
+    head += ("KiteOS boot image: " + device).encode().ljust(64, b"\0")
+    return (head + b"".join(hashlib.sha256(b"%d %d" % (seed, i)).digest() * 128 for i in range(size // 4096 + 1)))[:size]
+def deb(name, files):
+    root = os.path.join(w, name)
+    for path, data in files.items():
+        os.makedirs(os.path.dirname(root + path), exist_ok=True)
+        open(root + path, "wb").write(data)
+    os.makedirs(root + "/DEBIAN")
+    open(root + "/DEBIAN/control", "w").write("Package: %s\nVersion: 9.0.0+20270101.0000\nArchitecture: arm64\n"
+        "Maintainer: Nobody <nobody@example.org>\nDescription: made up for a test\n" % name)
+    out = w + "/mnt/usr/share/kite-test"
+    os.makedirs(out, exist_ok=True)
+    subprocess.run(["dpkg-deb", "-Znone", "--root-owner-group", "-b", root, out], check=True, stdout=subprocess.DEVNULL)
+open(d + "/boot-old.img", "wb").write(image(1, int(conf["SIZE"])))
+new = image(2, 20 * 1024 * 1024 + 512)
+open(d + "/boot-new.img", "wb").write(new)
+modules = "/usr/lib/modules/%s/modules.dep" % release
+deb("kite-kernel-%s-20270101-0000" % device, {modules: open(w + "/mnt" + modules, "rb").read()})
+deb("kite-boot-" + device, {"/usr/lib/kite/boot/boot.img": new, "/usr/lib/kite/boot/boot.conf": (
+    "DEVICE=%s\nVERSION=9.0.0+20270101.0000\nKERNEL=%s\nSECOND=\nSIZE=%d\nSHA256=%s\n"
+    % (device, release, len(new), hashlib.sha256(new).hexdigest())).encode()})
+EOF
 
 echo "==> made-up firmware, where the phone has its own"
 mkdir -p "$W"/{efs/wifi,efs/bluetooth,system/vendor/etc/wifi,system/vendor/firmware}
@@ -134,13 +172,15 @@ truncate -s 10G "$disk"
 layout="1 16 EFS
 17 40 RECOVERY
 57 64 SYSTEM
-121 10000 USERDATA"
+121 10000 USERDATA
+10121 32 BOOT"
 { echo "label: gpt"; while read -r start size name; do echo "start=${start}MiB, size=${size}MiB, name=\"$name\""; done <<< "$layout"; } | sfdisk -q "$disk"
 put() { dd if="$1" of="$disk" bs=1M seek="$2" conv=notrunc,sparse status=none; }
 put "$W/efs.img" 1
 put "$W/recovery.img" 17
 put "$W/system.img" 57
 put "$W/root.img" 121
+put "$D/boot-old.img" 10121
 # A memory card with one partition: that must stay writable
 rm -f "$D/card.img"
 truncate -s 64M "$D/card.img"

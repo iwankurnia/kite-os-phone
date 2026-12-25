@@ -16,6 +16,7 @@ on:
       device: {description: Device folder, default: samsung-jackpotlte}
       dev: {description: 'Development image (ssh over the USB cable)', type: boolean, default: false}
       upload: {description: Keep the images for a day, type: boolean, default: false}
+      only: {description: 'Only this part of the test in QEMU, e.g. kernel_update (blank: all)', default: ''}
 concurrency:
   group: image-${{ github.ref }}-${{ github.event_name }}  # a push does not cancel a build asked for
   cancel-in-progress: true
@@ -45,6 +46,8 @@ jobs:
           tests/test-flash.sh
           sudo apt-get install -y -q --no-install-recommends busybox-static > /dev/null
           tests/test-charging.sh
+      - name: A new kernel into BOOT (loop devices, real packages)
+        run: sudo KITE_TEST_MACHINE=1 python3 -B tests/test-kernel-update.py
 
   packages:
     needs: scripts
@@ -100,7 +103,7 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates curl \
             mmdebstrap apt-utils gpg gpg-agent dpkg-dev e2fsprogs busybox-static cpio zstd xz-utils openssh-client kmod fdisk mount \
             python3 procps qemu-system-arm qemu-system-gui- \
-            python3-pil gcc make bc libc6-dev mkbootimg device-tree-compiler patch
+            python3-pil gcc make bc libc6-dev mkbootimg device-tree-compiler patch python3-lz4
       - uses: actions/checkout@v4
         with: {fetch-depth: 50}
       - uses: actions/cache/restore@v4
@@ -136,8 +139,21 @@ jobs:
           # An image that somebody will download holds the kernel of its commit
           [ -z "$problem" ] || [ "$UPLOAD" != true ]
         env: {UPLOAD: "${{ inputs.upload }}"}
+      - name: Boot image
+        env: {KITE_DEV: "${{ inputs.dev && '1' || '' }}"}
+        run: |
+          image/build-initramfs.sh out/image/initramfs
+          if [ -f "out/$DEVICE/Image" ]; then
+            mkdir -p "out/image/$DEVICE${KITE_DEV:+-dev}"
+            kernel/make-boot.sh "$DEVICE" out/image/initramfs "out/image/$DEVICE${KITE_DEV:+-dev}/boot.img" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      # with the boot image as a file: what the phone holds in BOOT is the one its package brought
       - name: The phone's packages
-        run: image/build-packages.sh "$DEVICE"
+        env: {KITE_DEV: "${{ inputs.dev && '1' || '' }}"}
+        run: |
+          boot=out/image/$DEVICE${KITE_DEV:+-dev}/boot.img
+          [ ! -f "$boot" ] || export KITE_BOOT_IMAGE=$PWD/$boot
+          image/build-packages.sh "$DEVICE"
       - name: Root file system
         env:
           KITE_DEV: ${{ inputs.dev && '1' || '' }}
@@ -145,20 +161,13 @@ jobs:
           kiteos/source.sh work/kite-os
           image/build-rootfs.sh "$DEVICE"
           cat out/image/*/report.txt | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Boot image
-        env: {KITE_DEV: "${{ inputs.dev && '1' || '' }}"}
-        run: |
-          image/build-initramfs.sh out/image/initramfs
-          if [ -f "out/$DEVICE/Image" ]; then
-            kernel/make-boot.sh "$DEVICE" out/image/initramfs "$(echo out/image/"$DEVICE"*)/boot.img" | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
       - name: Test in QEMU
         id: vm
-        timeout-minutes: 45   # 10 to 25 are usual
+        timeout-minutes: 60   # 15 to 35 are usual
         run: |
           df -h /var/tmp .
           tests/vm/prepare.sh out/image/"$DEVICE"*/rootfs.img work/vm
-          python3 tests/vm/phonevm.py work/vm out/vm
+          python3 tests/vm/phonevm.py work/vm out/vm ${{ inputs.only }}
       - name: Report
         if: always()
         run: cat out/vm/report.md >> "$GITHUB_STEP_SUMMARY" || true
