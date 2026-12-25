@@ -516,9 +516,10 @@ def charging(folder, out, r):
     # one after the other, so that the report says which one does not answer
     _code, mounted = vm.run("grep -c sysroot /proc/mounts", 20)
     _code, blank = vm.run("cat /sys/class/graphics/fb0/blank", 20)
-    _code, waiting = vm.run("ps | grep -c '[d]d bs'", 20)
-    r.check("KiteOS's partition is not mounted meanwhile, one program waits for the button",
-            mounted == "0" and waiting == "1", "mounted %r, blank %r, waiting %r" % (mounted, blank, waiting))
+    # by who has the button's device open: busybox runs dd inside the shell, where ps does not name it
+    _code, waiting = vm.run("ls -l /proc/[0-9]*/fd 2>/dev/null | grep -c /dev/input/event", 20)
+    r.check("KiteOS's partition is not mounted meanwhile, somebody waits for the button",
+            mounted == "0" and waiting.isdigit() and int(waiting) > 0, "mounted %r, blank %r, waiting %r" % (mounted, blank, waiting))
     vm.run("echo 'Not charging' > /run/supply/charger/status; echo Overheat > /run/supply/charger/health", 20)
     vm.key("power")
     time.sleep(3)

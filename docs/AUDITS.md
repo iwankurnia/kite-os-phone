@@ -40,6 +40,22 @@ Reading and tests in the cloud cannot replace the phone: "clean" here means read
 | 25 Dec 2026 | Files, Camera, Music, Video, Preview, Notes, Text Editor, Terminal, Calculator, Screenshot, Sound Recorder, Paint, Font Viewer | independent, two | 6 high (files moved to a card gone when it is pulled out, a photo half on the disk, one picture or one song's title that stops an app each time it starts, a film and Find that do not come back a second time), about 20 medium, low ones | fixed but for what `handover/audit-media.md` lists, each with a test where one is possible |
 | 25 Dec 2026 | Calls, texts, contacts, SIM, alarms, `kite-modemd` | independent, two | first: 12 high (a call that went on unseen, no alarm with a full disk, texts lost after a restart, forged places of links, ...), about 14 medium; second, over what changed: 1 high (no service at all with a damaged file), 4 medium. Hold, a second call, the PUK and help without a SIM card built | fixed, [handover/audit-calls.md](handover/audit-calls.md) with what is left and what only the phone can tell |
 
+## The last two, on the whole (owner, 25 December 2026: "do functional and ui fluid audit at the end")
+After every branch is on main, in the full image, by agents that wrote none of it. No image for the owner before both have passed.
+
+**Function: does everything do what it says?** A list of every app, page, button, switch and gesture, made from the screens and the code; each is used by touch in the
+running image as a person would, and its effect is looked at where it happens (a file, a service, a sound, the next start), not only on the screen. With whole days in it:
+first start, a call during music, an alarm at night, a text answered from the lock screen, a photo taken, edited and shared, a page read on a train without a network, a full
+disk, a flat battery, ten apps open. Whatever cannot be tried without the phone goes on a list for the first day with it. Passed: nothing that is offered fails, and nothing is
+offered that does nothing.
+
+**Fluidity: does everything move as it should?** Films of every transition (motion.yml's camera) and of whole ways through the system: Home, Start, opening and closing
+apps, switching, shades, Task view, sheets, pages, the keyboard, lists, turning the phone, light and dark, also with apps that are slow to draw, short memory and Battery saver.
+Looked for: a jump, a flash, an empty or stretched picture, a frame that stands still, movement that starts late or does not follow the finger, two things that move against each other, an
+ending that snaps. Counted: work and repainted area of each frame, late frames, time from the touch to the first change (goal 50 ms) and to a screen that can be used. Compared with
+PHONE-UX.md, movement by movement. Passed: no such fault left in the films, and every count within its limit. How it feels at 60 Hz only the phone can say: its counter of late
+frames (`kite-mobile/frames`) is read on the first day.
+
 ## What runs by itself
 | Workflow | Shows |
 |---|---|

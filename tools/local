@@ -1,0 +1,72 @@
+#!/bin/bash
+# The phone's tests in a container on the owner's laptop (the owner, 25 December 2026: "you also can
+# utilize docker in this laptop"). The laptop is in use meanwhile, so: ONE container at a time for all
+# sessions and agents, three of its cores at the lowest priority, 1.5 GB of memory (2 with swap), and none is started
+# while less than 2 GB is free or Battery saver is on. For quick answers; what decides is GitHub Actions
+# (arm64, software drawing). No image, kernel or QEMU here.
+#   tools/local setup                 the test image, once, and again when its Dockerfile changes (1.5 GB)
+#   tools/local plugins               our compositor plug-ins from this checkout (one job at a time: ten minutes)
+#   tools/local screens OUT NAME...   pictures of the screens whose names contain NAME
+#   tools/local run OUT --touch|--typing|--perf|--does|--soak|--lock|--apps [...]
+#   tools/local unit [FOLDER...]      pytest, tests/mobile unless told otherwise
+#   GPU=1                             draw with the laptop's own graphics chip instead of the processor
+set -euo pipefail
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+CACHE=$HOME/.cache/kite-os-phone/local
+IMAGE=localhost/kite-mobile-local
+MINE=$CACHE/plugins-$(basename "$REPO")          # each checkout its own; else those of main's
+mkdir -p "$CACHE"
+
+free_mb() { awk '/^MemAvailable/ { print int($2 / 1024) }' /proc/meminfo; }
+turn() { # wait for our turn, then for room
+	exec 9> "$CACHE/lock"
+	flock -n 9 || { echo "tools/local: another container runs; waiting" >&2; flock 9; }
+	local i=0
+	while [ "$(free_mb)" -lt 2000 ] || [ "$(cat /run/kite/power 2>/dev/null)" = saving ]; do
+		[ $i -lt 20 ] || { echo "tools/local: the laptop has no room for this now (${i} minutes waited): use GitHub Actions" >&2; exit 75; }
+		i=$((i + 1)); sleep 60
+	done
+}
+# --cpuset-cpus and not only --cpus: programs that count the processors (ninja, pytest, llvmpipe) start as many jobs as they see
+CORES=$(($(nproc) - 3))-$(($(nproc) - 1))
+LIMITS=(--cpuset-cpus="$CORES" --memory=1500m --memory-swap=2g --pids-limit=1500 --cgroup-parent=user.slice --log-driver=none)
+box() { nice -n 19 ionice -c 3 podman run --rm --name "kite-local-$$" "${LIMITS[@]}" "$@"; }
+
+what=${1:-}; shift || true
+case $what in
+	setup)
+		turn
+		cp "$REPO/kiteos/src/live/config/hooks/normal/0600-kite-layout-themes.hook.chroot" "$CACHE/themes.hook"
+		cp "$REPO/tests/mobile/Dockerfile" "$CACHE/"
+		nice -n 19 ionice -c 3 podman build -q --cpu-quota=300000 --memory=2g -t "$IMAGE" "$CACHE"
+		;;
+	plugins)
+		turn
+		mkdir -p "$MINE.new"; rm -f "$MINE.new"/*.deb
+		box -v "$REPO/kiteos/src:/src:ro" -v "$MINE.new:/out" docker.io/library/debian:trixie \
+			bash -c 'cp -r /src /work && printf "#!/bin/sh\nexec /usr/bin/ninja -j1 \"\$@\"\n" > /usr/local/bin/ninja &&
+				chmod 755 /usr/local/bin/ninja && bash /work/scripts/build-compositor.sh /out'
+		mkdir -p "$MINE"; rm -f "$MINE"/*.deb; mv "$MINE.new"/*.deb "$MINE/"; rmdir "$MINE.new"
+		ls -l "$MINE"
+		;;
+	screens|run)
+		out=$(mkdir -p "${1:?where to?}" && cd "$1" && pwd); shift
+		turn
+		more=()
+		for p in "$MINE" "$CACHE/plugins-kite-os-phone"; do
+			compgen -G "$p/*.deb" > /dev/null || continue
+			more+=(-v "$p:/plugins:ro"); echo "tools/local: plug-ins from $p" >&2; break
+		done
+		# The person in the container is the owner's own account outside: it may use the graphics chip as the
+		# desktop does, and nothing on the laptop has to be opened for it
+		box --userns=keep-id:uid=1001,gid=1001 --user 0 --shm-size=1g --device /dev/dri/renderD128 \
+			-e WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128 -e KITE_TEST_GPU="${GPU:-}" -e JOBS="${JOBS:-2}" -e PART \
+			-v "$REPO:/repo:ro" "${more[@]}" -v "$out:/out" "$IMAGE" /repo/tests/mobile/lay-over.sh "$@"
+		;;
+	unit)
+		turn
+		[ $# -gt 0 ] || set -- tests/mobile
+		box -v "$REPO:/repo:ro" "$IMAGE" python3 -B -m pytest -q -p no:cacheprovider "${@/#//repo/}"
+		;;
+	*) sed -n '2,/^set/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2 ;;
+esac
