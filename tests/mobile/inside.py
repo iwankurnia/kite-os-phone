@@ -532,7 +532,10 @@ def shoot(screen, out):
                 tree = app.tree()
                 with open(os.path.join(out, "tree", "%s-%s.json" % (screen["name"], variant)), "w", encoding="utf-8") as f:
                     json.dump(tree, f)
-                entry["findings"], entry["notes"] = checks.look(tree, path, SCALE, [v // SCALE for v in size], variant,
+                seen = path
+                if variant == "rtl":            # the rules are written from left to right: they get the mirrored picture
+                    seen = mirror(tree, path)
+                entry["findings"], entry["notes"] = checks.look(tree, seen, SCALE, [v // SCALE for v in size], variant,
                                                                 screen["allow"], os.path.join(
                                                                     out, "grid-%s.webp" % screen["name"])
                                                                 if variant == screen["variants"][0] else None)
@@ -564,6 +567,26 @@ def shoot(screen, out):
     strip(screen, out)
     result["seconds"] = round(time.monotonic() - began, 1)
     return result
+
+
+def mirror(tree, path):
+    """TREE as in a mirror, in place, and the picture at PATH too -> its file."""
+    from PIL import Image, ImageOps
+    for window in tree["windows"]:
+        wide = window["width"]
+        for w in window["widgets"]:
+            for box in ("rect", "shown"):
+                w[box][0] = wide - w[box][0] - w[box][2]
+            if "at" in w:
+                w["at"][0] = wide - w["at"][0] - w["touch"][0]
+            if "ink" in w:
+                w["ink"][0] = wide - w["ink"][0] - w["words"][0]
+        if window["focus"]:
+            window["focus"][0] = wide - window["focus"][0] - window["focus"][2]
+    seen = path[:-4] + "-mirrored.png"
+    with Image.open(path) as image:
+        ImageOps.mirror(image.convert("RGB")).save(seen)
+    return seen
 
 
 def strip(screen, out):
