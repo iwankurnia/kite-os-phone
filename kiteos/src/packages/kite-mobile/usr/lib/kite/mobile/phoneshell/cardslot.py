@@ -7,13 +7,23 @@ import ownstorage
 
 
 class CardSlot(drives.Drives):
+    waiting = ()                # put in while the phone was locked
+
     def consider(self, volume, quiet=False):
-        if not self.app.locked and not ownstorage.built_in(volume):
+        if ownstorage.built_in(volume):
+            return
+        if self.app.locked:
+            self.waiting = [*self.waiting, volume]
+        else:
             super().consider(volume, quiet)
 
     def unlocked(self):
-        for volume in self.monitor.get_volumes():
-            self.consider(volume)
+        """Only those: a card that was ejected and is still in the slot stays closed."""
+        waiting, self.waiting = self.waiting, ()
+        there = self.monitor.get_volumes()
+        for volume in waiting:
+            if volume in there:
+                self.consider(volume)
 
 
 def start(app):

@@ -420,10 +420,14 @@ def test_a_card_opens_by_itself_unless_the_phone_is_locked(monkeypatch):
     here.app, here.announce = types.SimpleNamespace(locked=True), set()
     here.monitor = types.SimpleNamespace(get_volumes=lambda: [chip, card])
     here.consider(card)
+    here.consider(chip)
     assert not opened
     here.app.locked = False
     here.unlocked()
     assert opened == [card]                     # and never the phone's own partitions
+    here.consider(chip)
+    here.unlocked()                             # ejected meanwhile, or not: nothing is opened a second time
+    assert opened == [card]
 
 
 def test_printers_that_only_say_that_they_are_there():
