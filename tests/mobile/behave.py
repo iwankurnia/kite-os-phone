@@ -140,9 +140,31 @@ def sheets(session):
     check("pulled down it goes", "Rename" not in s.words())
     session.tap(*s.app.find("More"))
     s.rest(0.3)
+    # An app that stalls as the finger lands gets the way so far as one movement: it counts too
+    session.touch(150, y)
+    time.sleep(0.05)
+    session.touch(150, y + 300)
+    time.sleep(0.05)
+    session.touch(150, y + 304)
+    time.sleep(0.3)
+    session.lift()
+    s.rest(0.4)
+    check("pulled down in one jump it goes too", "Rename" not in s.words())
+    if "Rename" in s.words():
+        session.back()
+        s.rest(0.3)
+    session.tap(*s.app.find("More"))
+    s.rest(0.3)
+    open_ = "Rename" in s.words()
     session.back()
     s.rest(0.3)
-    check("Back closes the sheet and leaves the page", "Rename" not in s.words() and "Widgets" in s.words())
+    if not check("Back closes the sheet and leaves the page", "Rename" not in s.words() and "Widgets" in s.words()):
+        print("     the sheet was %s before Back; %s" % ("open" if open_ else "NOT open", s.app.ask("touches")))
+        if session.motion:
+            print("     %s" % session.call("kite-mobile/state"))
+            print("     %s" % session.call("kite-mobile/frames"))
+        s.rest(2)
+        print("     two seconds later the sheet is %s" % ("open" if "Rename" in s.words() else "closed"))
     session.tap(*s.app.find("More"))
     s.rest(0.3)
     session.tap(*s.app.find("Delete"))
@@ -297,7 +319,8 @@ def pictures(session, out):
         time.sleep(0.4)
         after = s.app.ask("strips")
         session.picture(names[1])
-        check("a held page lies in strips under the window, a page at rest does not", gliding["gliding"] and not after["gliding"],
+        check("a held page lies in strips under the window, a page at rest does not",
+              gliding["gliding"] == (os.environ.get("KITE_STRIPS") != "0") and not after["gliding"],
               (gliding, after))
         with Image.open(names[0]) as a, Image.open(names[1]) as b:
             off = ImageChops.difference(a.convert("RGB"), b.convert("RGB")).convert("L").point(lambda v: 255 if v > 6 else 0)
@@ -315,8 +338,13 @@ def pictures(session, out):
 
 def main():
     out = sys.argv[1]
+    # KITE_STRIPS=0: the way back has to be a whole one; "sheets*20": that part twenty times, with the phone's plug-ins
+    # ("plain" beside it: without them)
+    os.environ.update(word.split("=", 1) for word in sys.argv[2:] if "=" in word)
+    often = [(word.split("*")[0], int(word.split("*")[1])) for word in sys.argv[2:] if "*" in word]
     make_look(("light", SILK))
-    for part, motion in [(p, m) for m in (True, False) for p in (lists, pictures, early, sheets, pages, swipes, presses)]:
+    for part, motion in [(globals()[name], "plain" not in sys.argv[2:]) for name, times in often for _ in range(times)] or \
+            [(p, m) for m in (True, False) for p in (lists, pictures, early, sheets, pages, swipes, presses)]:
         print("-- %s, %s" % (part.__name__, "with the phone's plug-ins" if motion else "without them"), flush=True)
         session = Session(motion=motion)
         try:

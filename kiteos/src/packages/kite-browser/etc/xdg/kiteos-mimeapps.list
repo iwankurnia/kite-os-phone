@@ -1,0 +1,7 @@
+# The phone's browser opens pages (KiteOS's own list, mimeapps.list, names Brave). What is chosen in
+# Settings > Apps goes before this.
+[Default Applications]
+text/html=org.kiteos.Browser.desktop
+application/xhtml+xml=org.kiteos.Browser.desktop
+x-scheme-handler/http=org.kiteos.Browser.desktop
+x-scheme-handler/https=org.kiteos.Browser.desktop

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    # Above Brave's 201: a program that asks for "the browser" gets the one the phone came with
+    update-alternatives --install /usr/bin/x-www-browser x-www-browser /usr/bin/kite-browser 250 >/dev/null
+    # kite-shell chooses Brave by hand where that is the browser: at the first installation back to the order above
+    if [ -z "$2" ]; then update-alternatives --auto x-www-browser >/dev/null; fi
+fi

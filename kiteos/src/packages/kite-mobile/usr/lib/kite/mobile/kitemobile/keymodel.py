@@ -159,10 +159,16 @@ def tool_at(boxes, x, y):
     return None
 
 
+def secret(purpose, hints=0):
+    """What is typed is nobody's business: no guess is made from it, and nothing of it is kept."""
+    return purpose in (PASSWORD, PIN) or bool(hints & (HINT_HIDDEN | HINT_SENSITIVE))
+
+
 def key_at(board, x, y, last=""):
     """(row, column) of the key a touch at X, Y means, or None beside the keys:
     the strip over them or, lying down, the column at their right. LAST is the
-    letter typed before."""
+    letter typed before; None: a password, whose letters follow no language, and
+    only the place counts."""
     y -= LOWER_BY
     if board[0][0][2] >= STRIP:
         if y < board[0][0][2] - ROW_GAP:
@@ -177,7 +183,7 @@ def key_at(board, x, y, last=""):
         return max(kx - GAP / 2.0 - x, x - (kx + w + GAP / 2.0), 0.0)
     c = min(range(len(row)), key=lambda i: (off(i), abs(row[i][1] + row[i][3] / 2.0 - x)))
     key, kx, _y, w, _h = row[c]
-    if key.kind == CHAR and key.text.isalpha() and off(c) == 0:
+    if last is not None and key.kind == CHAR and key.text.isalpha() and off(c) == 0:
         side = -1 if x < kx + w / 2.0 else 1
         border = (x - (kx - GAP / 2.0)) if side < 0 else (kx + w + GAP / 2.0 - x)
         other = c + side

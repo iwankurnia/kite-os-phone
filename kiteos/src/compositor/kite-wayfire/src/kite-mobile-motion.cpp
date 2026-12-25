@@ -19,6 +19,7 @@
 #include "kite-motion-phone.hpp"
 #include "kite-touch-log.hpp"
 #include "kite-motion-test.hpp"
+#include "kite-sandbox.hpp"
 
 #include <wayfire/output-layout.hpp>
 #include <wayfire/plugin.hpp>
@@ -46,7 +47,7 @@ class first_size_t
     {
         on_commit.set_callback([this, output, protocol] (void*)
         {
-            auto top = this->surface->toplevel;
+            auto top = toplevel();
             auto wo  = output();
             if (this->surface->initial_commit && top && wo)
             {
@@ -57,7 +58,7 @@ class first_size_t
         // this object is made in.
         on_map.set_callback([this, output, protocol] (void*)
         {
-            auto top = this->surface->toplevel;
+            auto top = toplevel();
             auto wo  = output();
             if (top && wo)
             {
@@ -81,6 +82,12 @@ class first_size_t
     wlr_xdg_surface *surface;
     wf::wl_listener_wrapper on_commit, on_map, on_destroy;
 
+    /** Null for a pop-up, which has its own object in the same place. */
+    wlr_xdg_toplevel *toplevel() const
+    {
+        return surface->role == WLR_XDG_SURFACE_ROLE_TOPLEVEL ? surface->toplevel : nullptr;
+    }
+
     static void tell(wlr_xdg_toplevel *top, const wf::geometry_t& g, bool knows_the_bars)
     {
         if (top->parent)
@@ -90,8 +97,8 @@ class first_size_t
         }
 
         const int h = knows_the_bars ? g.height : g.height - 36 - 24;
-        const int w = std::max(g.width, top->current.min_width);
-        wlr_xdg_toplevel_set_size(top, w, (int)std::round(double(h) * w / g.width));
+        const int w = std::clamp(top->current.min_width, g.width, std::max(g.width, tuning::WIDEST));
+        wlr_xdg_toplevel_set_size(top, w, std::max(0, (int)std::round(double(h) * w / std::max(1, g.width))));
         wlr_xdg_toplevel_set_tiled(top, WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT | WLR_EDGE_RIGHT);
         wlr_xdg_toplevel_set_maximized(top, true);
     }
@@ -128,9 +135,47 @@ class first_size_t
     }
 };
 
+/** Hears that a touch was taken back (the palm of a hand, the screen going
+ *  off) before Wayfire does, who makes a lift of it: a gesture that is taken
+ *  back is not one that was let go. */
+class touch_cancel_t
+{
+  public:
+    explicit touch_cancel_t(std::function<void(int)> lost) : lost(std::move(lost))
+    {
+        heard.owner = this;
+        heard.link.notify = [] (wl_listener *listener, void *data)
+        {
+            heard_t *h = wl_container_of(listener, h, link);
+            h->owner->lost(static_cast<wlr_touch_cancel_event*>(data)->touch_id);
+        };
+        wl_list_insert(&wf::get_core().get_wlr_cursor()->events.touch_cancel.listener_list, &heard.link.link);
+    }
+
+    ~touch_cancel_t()
+    {
+        wl_list_remove(&heard.link.link);
+    }
+
+    touch_cancel_t(const touch_cancel_t&) = delete;
+    touch_cancel_t& operator =(const touch_cancel_t&) = delete;
+
+  private:
+    struct heard_t
+    {
+        touch_cancel_t *owner = nullptr;
+        wl_listener link{};
+    };
+
+    heard_t heard;
+    std::function<void(int)> lost;
+};
+
 class plugin_t : public wf::plugin_interface_t, public motion_listener_t
 {
     wf::shared_data::ref_ptr_t<wf::ipc::method_repository_t> ipc;
+    std::unique_ptr<sandbox_t> sandbox;
+    std::unique_ptr<touch_cancel_t> cancels;
     std::unique_ptr<motion_protocol_t> protocol;
     std::unique_ptr<phone_t> phone;
     wf::output_t *output = nullptr;
@@ -144,7 +189,15 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
     void init() override
     {
         auto& core = wf::get_core();
+        sandbox    = std::make_unique<sandbox_t>(core.display);
         protocol   = std::make_unique<motion_protocol_t>(core.display, this);
+        cancels    = std::make_unique<touch_cancel_t>([this] (int id)
+        {
+            if (phone)
+            {
+                phone->touch_lost(id);
+            }
+        });
         sweep.set_callback([this] () { done.clear(); });
         core.connect(&on_new_window);
         core.connect(&on_mapped);
@@ -157,6 +210,7 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
         core.connect(&on_motion);
         core.connect(&on_up);
         core.connect(&on_test_clock);
+        core.connect(&on_test_sandbox);
         core.connect(&on_mouse_moved);
         core.connect(&on_mouse_moved_to);
         core.connect(&on_mouse_button);
@@ -200,8 +254,10 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
         ipc->unregister_method("kite-mobile/frames");
         ipc->unregister_method("kite-mobile/touches");
         watchers.clear();
+        cancels.reset();
         phone.reset();
         protocol.reset();
+        sandbox.reset();
         windows.clear();
         sweep.disconnect();
         done.clear();
@@ -275,7 +331,7 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
     void use(wf::output_t *o)
     {
         output = o;
-        phone  = std::make_unique<phone_t>(o, *protocol, [this] (const json_t& j)
+        phone  = std::make_unique<phone_t>(o, *protocol, *sandbox, [this] (const json_t& j)
         {
             for (auto c : watchers)
             {
@@ -336,9 +392,24 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
 
     wf::signal::connection_t<wf::view_mapped_signal> on_mapped = [this] (wf::view_mapped_signal *ev)
     {
+        if (auto top = wf::toplevel_cast(ev->view))
+        {
+            top->disconnect(&on_parent);
+            top->connect(&on_parent);
+        }
+
         if (phone)
         {
             phone->mapped(ev->view);
+        }
+    };
+
+    // Heard of each window for itself.
+    wf::signal::connection_t<wf::view_parent_changed_signal> on_parent = [this] (wf::view_parent_changed_signal*)
+    {
+        if (phone)
+        {
+            phone->look_for_strays();
         }
     };
 
@@ -455,6 +526,11 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
         {
             phone->use_clock(virtual_now);
         }
+    };
+
+    wf::signal::connection_t<test_sandbox_signal> on_test_sandbox = [this] (test_sandbox_signal *ev)
+    {
+        sandbox->pretend(ev->pid);
     };
 
     wf::signal::connection_t<wf::ipc::client_disconnected_signal> on_client_gone =

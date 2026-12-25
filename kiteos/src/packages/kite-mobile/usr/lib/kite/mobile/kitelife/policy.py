@@ -26,8 +26,11 @@ _WEB_APP = re.compile(r"^(brave|chrome|chromium|msedge)-[a-z0-9._]+(__[^-]*)?-.+
 def browser_of(app):
     """The browser a web app belongs to, or None. Brave gives a web app's
     window and launcher the name brave-<32 letters>-<profile>, and one opened
-    by its address brave-<host>__<path>-<profile>."""
+    by its address brave-<host>__<path>-<profile>. KiteOS's own browser calls
+    them org.kiteos.Browser.app-<name>."""
     app = (app or "").lower()
+    if app.startswith("org.kiteos.browser.app-"):
+        return "org.kiteos.Browser"
     if app in BROWSERS.values() or app.startswith(("brave-browser", "google-chrome-", "microsoft-edge-")):
         return None
     m = _WEB_APP.match(app)

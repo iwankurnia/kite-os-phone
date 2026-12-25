@@ -1,0 +1,8 @@
+setup = mkdir -p $HOME && cp -a /tmp/profile/. $HOME/
+run = kite-browser https://kitefestival.test/
+settle = 3000
+variants = dark
+step = tap Shields up
+step = wait 500
+step = tap What was blocked
+step = wait 700

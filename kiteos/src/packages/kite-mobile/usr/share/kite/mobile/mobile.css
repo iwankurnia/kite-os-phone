@@ -56,6 +56,7 @@
 /* ---- a page: title row, column, foot ---- */
 .km-page, .km-head { background: none; }          /* Mica: kitemobile/glass.py */
 .km-title-alone { margin-left: 16px; }
+.km-title-alone:dir(rtl) { margin-left: 0; margin-right: 16px; }
 .km-fade { background-image: linear-gradient(to bottom, alpha(@kite_page, 0), @kite_page 70%); }
 .km-foot { background-color: @kite_page; padding: 12px 16px 0 16px; }
 
@@ -221,6 +222,7 @@ button.km-chip:checked { background-color: @kite_accent; color: @kite_on_accent;
 .km-sheet { background: none; color: @theme_fg_color; font-size: 12pt; }
 .km-grabber { min-width: 32px; min-height: 4px; border-radius: 2px; margin: 8px 0 0 0; background-color: alpha(@theme_fg_color, 0.28); }
 .km-sheet-title { margin: 8px 0 8px 16px; }
+.km-sheet-title:dir(rtl) { margin: 8px 16px 8px 0; }
 .km-sheet-text { margin: 0 16px 16px 16px; color: @km_second; }
 .km-sheet-column { padding: 0 0 16px 0; }
 .km-sheet-foot { padding: 0 16px; }
@@ -237,6 +239,8 @@ button.km-chip:checked { background-color: @kite_accent; color: @kite_on_accent;
 }
 .km-snack label { color: @km_on_snack; }
 .km-snack .km-snack-words { margin: 12px 16px 12px 0; }
+.km-snack:dir(rtl) { padding: 0 16px 0 0; }
+.km-snack .km-snack-words:dir(rtl) { margin: 12px 0 12px 16px; }
 .km-snack button.km-text:active { background-color: alpha(@km_on_snack, 0.20); }
 .km-state { padding: 24px 32px; }
 .km-state-icon { color: @km_second; }

@@ -1,6 +1,13 @@
 """Sizes and settings of a phone's screen, in one place (docs/PHONE-UX.md)."""
+import os
+import threading
+import traceback
+
 import kiteui
-from gi.repository import Gtk
+from gi.repository import GLib, Gtk
+
+STRICT = os.environ.get("KITE_KIT_STRICT") == "1"       # the tests: a fault in an app's use of the kit is an exception
+_told = set()
 
 SCREEN = (360, 740)             # the first phone; everything works from 360 x 640 to 430 x 932
 STATUS_BAR = 36                 # what the system covers at the top, and at the bottom
@@ -30,6 +37,30 @@ SLOP = 8                        # a finger moves this far before it is a drag
 PAGE_TIMEOUT = 600              # ms the kit waits for the compositor's page_done
 QUICK = 150                     # ms, small states
 CUT_SCALE = 1.3                 # words that are large already, and the pill's, grow no further than this
+
+
+def misuse(what):
+    """The app uses the kit in a way that cannot work. In the tests that is an
+    exception; a person gets the nearest thing that does work, and the log a
+    line that says where."""
+    if STRICT:
+        raise RuntimeError(what)
+    here = os.path.dirname(os.path.abspath(__file__))
+    frame = next((f for f in reversed(traceback.extract_stack()) if os.path.dirname(os.path.abspath(f.filename)) != here), None)
+    line = "%s (%s:%d)" % (what, frame.filename, frame.lineno) if frame else what
+    if line not in _told:
+        _told.add(line)
+        print("kitemobile: %s" % line, flush=True)
+
+
+def elsewhere(what, *args):
+    """True when this is not the main thread, where GTK may not be touched (it
+    ends the program, sooner or later): WHAT(*ARGS) then runs there in a moment."""
+    if threading.current_thread() is threading.main_thread():
+        return False
+    misuse("%s was called from a thread: use kiteui.run_async and its done()" % getattr(what, "__qualname__", what))
+    GLib.idle_add(lambda: what(*args) and False)
+    return True
 
 
 def text_scale():

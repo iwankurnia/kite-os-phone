@@ -1,15 +1,15 @@
-"""What the independent audit of the media apps found (docs/handover/audit-media.md): one test for each that can have one."""
+"""What the independent audit of the media apps found (docs/handover/audit-media.md): one test for each that can have one.
+What laptops had too is tested with KiteOS (kiteos/src/tests); here is what only the phone does, or root cannot show."""
 import os
 import struct
 import threading
-import time
 
 import pytest
 
-from kiteapps import common, music, screenrec, textio
-from kitefiles import engine, names, thumbs, undo
+from kiteapps import music, textio
+from kitefiles import archive, engine, thumbs, undo
 from kitemedia import place
-from kitemedia.files import data, journal
+from kitemedia.files import data, jobs, journal
 
 
 def put(path, what=b"x", when=1000000000):
@@ -94,12 +94,6 @@ def test_going_on_looks_into_files_that_seem_to_be_there(tmp_path):
 
 
 # ------------------------------------------------------------ names --
-def test_a_name_is_shown_without_what_breaks_a_line():
-    assert names.shown("a\nb\udce9\u202egpj.exe") == "a\ufffdb\ufffd\ufffdgpj.exe"
-    assert names.shown("Kïte 凧.jpg") == "Kïte 凧.jpg"
-    names.shown("caf\udce9").encode("utf-8")
-
-
 def test_a_folder_with_a_name_that_is_no_utf8_is_listed(tmp_path):
     folder = tmp_path / "folder"
     folder.mkdir()
@@ -110,30 +104,7 @@ def test_a_folder_with_a_name_that_is_no_utf8_is_listed(tmp_path):
     assert os.path.exists(item.path)
 
 
-def test_a_password_does_not_go_into_the_bookmarks():
-    assert names.network_uri("smb://me:se@cret@nas/share") == "smb://me@nas/share"
-    assert names.network_uri("ftp://nas:2121/share") == "ftp://nas:2121/share"
-
-
 # ---------------------------------------------------------- pictures --
-def png(path, width, height):
-    import zlib
-
-    def part(kind, body):
-        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
-    path.write_bytes(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) +
-                     part(b"IDAT", zlib.compress(b"\0" * 10)) + part(b"IEND", b""))
-    return str(path)
-
-
-def test_a_small_file_that_says_it_is_huge_is_not_unpacked(tmp_path):
-    path = png(tmp_path / "bomb.png", 60000, 60000)
-    assert thumbs.too_large(path)
-    began = time.monotonic()
-    assert thumbs.load(path, 336) is None
-    assert time.monotonic() - began < 2
-
-
 def test_a_photo_that_was_half_there_gets_its_picture_later(tmp_path, monkeypatch):
     from gi.repository import GdkPixbuf
     monkeypatch.setattr(thumbs, "SMALL_CACHE", True)
@@ -151,39 +122,12 @@ def test_a_photo_that_was_half_there_gets_its_picture_later(tmp_path, monkeypatc
 
 
 # ------------------------------------------------------------- music --
-def test_no_title_can_empty_the_library():
-    titles = ["²", "a²3", "9" * 6000, "", "\u0663 songs", "10 b", "9 a"]
-    tracks = [music.make_track("/m/%d.mp3" % n, {"title": t}) for n, t in enumerate(titles)]
-    assert len(music.songs(tracks)) == len(titles)
-    assert [t["title"] for t in music.songs(tracks[-2:])] == ["9 a", "10 b"]
-
-
-def test_songs_of_no_album_have_no_cover_in_common():
-    one, two = music.make_track("/m/1.mp3", {}, art="/c.jpg"), music.make_track("/m/2.mp3", {})
-    assert music.share_album_art([one, two])[1]["art"] == ""
-
-
 def test_any_name_has_an_address():
     path = "/m/caf\udce9 #1.mp3"
     assert music.path_of_uri(music.file_uri(path)) == path
 
 
 # ------------------------------------------------------------- files --
-def test_a_new_file_is_whole_and_takes_nobodys_place(tmp_path):
-    tmp_path = tmp_path / "photos"
-    names_ = iter(["Photo 1.jpg", "Photo 2.jpg", "Photo 3.jpg"])
-    put(tmp_path / "Photo 1.jpg", b"the first")
-    made = common.write_new(lambda: str(tmp_path / next(names_)), lambda tmp: open(tmp, "wb").write(b"new"))
-    assert made.endswith("Photo 2.jpg") and (tmp_path / "Photo 1.jpg").read_bytes() == b"the first"
-
-    def full(tmp):
-        open(tmp, "wb").write(b"ha")
-        raise OSError(28, "No space left")
-    with pytest.raises(OSError):
-        common.write_new(lambda: str(tmp_path / next(names_)), full)
-    assert sorted(os.listdir(tmp_path)) == ["Photo 1.jpg", "Photo 2.jpg"]
-
-
 @pytest.mark.skipif(os.getuid() == 0, reason="root may write everything")
 def test_a_protected_file_is_not_written_over(tmp_path):
     path = put(tmp_path / "a.txt", b"mine")
@@ -193,30 +137,16 @@ def test_a_protected_file_is_not_written_over(tmp_path):
     assert open(path, "rb").read() == b"mine"
 
 
-def test_a_recording_whose_app_died_is_found_again(tmp_path):
-    tmp_path = tmp_path / "videos"
-    whole = struct.pack(">I4s", 8, b"ftyp") + struct.pack(">I4s", 8, b"moov")
-    one, two = tmp_path / ".Screen recording 1.parts", tmp_path / ".Screen recording 2.parts"
-    put(one / "piece-001.mp4", whole)
-    put(two / "piece-001.mp4", whole)
-    put(two / "piece-002.mp4", whole)
-    put(tmp_path / ".Screen recording 3.parts" / "piece-001.mp4", b"cut off")
-    put(tmp_path / ".Screen recording 4.parts" / "piece-001.mp4", b"it begins just now", time.time())
-    assert len(screenrec.rescue(str(tmp_path))) == 2
-    assert sorted(os.listdir(tmp_path)) == [".Screen recording 3.parts", ".Screen recording 4.parts",
-                                            "Screen recording 1.mp4", "Screen recording 2 (pieces)"]
-    os.utime(tmp_path / ".Screen recording 3.parts", (1000000000, 1000000000))
-    screenrec.rescue(str(tmp_path))
-    assert ".Screen recording 3.parts" not in os.listdir(tmp_path)
-
-
-def test_a_notebook_cannot_name_files_outside_its_folder(tmp_path):
-    from kitenotes import model
-    nb = model.create(str(tmp_path), "A")
-    for bad in ("../../x", "assets/../../x", "/etc/passwd", "assets/.x"):
-        assert os.path.dirname(nb.asset_path(bad)) == os.path.join(nb.path, "assets")
-        assert not os.path.exists(nb.asset_path(bad))
-    assert model.clean_notebook({"pages": ["ab12", "../../x", ".x", ""]})["pages"] == ["ab12"]
+@pytest.mark.skipif(not archive.available(), reason="bsdtar not installed")
+def test_unpacking_leaves_the_phone_some_room(tmp_path, monkeypatch):
+    """A card may be filled with what fits; the phone's own storage keeps as much as a copy leaves (jobs.RESERVE)."""
+    out = archive.compress([put(tmp_path / "src" / "a.txt")], str(tmp_path / "o.zip"))
+    monkeypatch.setattr(archive, "_free", lambda _folder: jobs.RESERVE - 1)
+    monkeypatch.setattr(archive, "extract_command", lambda _path, into: ["sh", "-c", "echo a > '%s/a.txt'; sleep 0.5" % into])
+    with pytest.raises(OSError, match="does not fit"):
+        archive.extract(out, str(tmp_path), leave=jobs.RESERVE)
+    assert not [n for n in os.listdir(tmp_path) if "a.txt" in n or "part" in n]
+    assert archive.extract(out, str(tmp_path)).endswith("a.txt")
 
 
 # ------------------------------------------------------ where a photo was taken --

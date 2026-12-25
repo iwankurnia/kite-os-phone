@@ -202,3 +202,11 @@ def test_damaged_file_of_a_page_that_is_open_is_put_aside(tmp):
     folder = os.path.dirname(nb.page_path(pid))
     assert [open(os.path.join(folder, n)).read() for n in names] == ["{", "{{"]
     assert model.open_notebook(nb.path).page_ids == [pid]
+
+
+def test_a_notebook_cannot_name_files_outside_its_folder(tmp):
+    nb = model.create(tmp, "A")
+    for bad in ("../../x", "assets/../../x", "/etc/passwd", "assets/.x", "pages/x", "", None):
+        assert os.path.dirname(nb.asset_path(bad)) == os.path.join(nb.path, "assets")
+        assert not os.path.exists(nb.asset_path(bad))
+    assert model.clean_notebook({"pages": ["ab12", "../../x", ".x", "", 7]})["pages"] == ["ab12"]

@@ -22,7 +22,7 @@ from ..shade import Line
 from . import journal
 
 SHOW_AFTER = 400                # ms: what is quicker shows nothing
-RESERVE = 200 * 1024 * 1024     # bytes of the phone's own storage that a copy leaves free
+RESERVE = 200 * 1024 * 1024     # bytes of the phone's own storage that a copy or an archive leaves free
 
 
 class Trouble(Exception):

@@ -41,6 +41,7 @@ Reading and tests in the cloud cannot replace the phone: "clean" here means read
 | 25 Dec 2026 | Apps in the background, sleep, with the gestures | independent, second | 3 high (Brave would have lost its tabs at a second start and been paused by half, a command in Terminal stood still, a button of a notification did nothing), 9 medium (six ways to keep the phone awake or the screen on for ever, the clock, slow downloads, news missed), low ones | fixed, `BACKGROUND.md`, `handover/background.md`; the changes themselves want a look by somebody else |
 | 25 Dec 2026 | Files, Camera, Music, Video, Preview, Notes, Text Editor, Terminal, Calculator, Screenshot, Sound Recorder, Paint, Font Viewer | independent, two | 6 high (files moved to a card gone when it is pulled out, a photo half on the disk, one picture or one song's title that stops an app each time it starts, a film and Find that do not come back a second time), about 20 medium, low ones | fixed but for what `handover/audit-media.md` lists, each with a test where one is possible |
 | 25 Dec 2026 | Calls, texts, contacts, SIM, alarms, `kite-modemd` | independent, two | first: 12 high (a call that went on unseen, no alarm with a full disk, texts lost after a restart, forged places of links, ...), about 14 medium; second, over what changed: 1 high (no service at all with a damaged file), 4 medium. Hold, a second call, the PUK and help without a SIM card built | fixed, [handover/audit-calls.md](handover/audit-calls.md) with what is left and what only the phone can tell |
+| 25 Dec 2026 | Browser: what a hostile page reaches, what private tabs leave behind | by its second keeper, who had not written it | 1 high (a taken-over page could write the list of plug-ins that Music and Camera load), 5 medium (hosts opened without encryption, private ones too, kept on the disk; whole addresses written onto saved files; a certificate passed where the site forbids it; a web app that led elsewhere hid where it was; private notifications), 5 low | fixed, `BROWSER.md`; what this round changed wants a second look |
 
 ## The last two, on the whole (owner, 25 December 2026: "do functional and ui fluid audit at the end")
 After every branch is on main, in the full image, by agents that wrote none of it. No image for the owner before both have passed.
@@ -57,6 +58,7 @@ Looked for: a jump, a flash, an empty or stretched picture, a frame that stands 
 ending that snaps. Counted: work and repainted area of each frame, late frames, time from the touch to the first change (goal 50 ms) and to a screen that can be used. Compared with
 PHONE-UX.md, movement by movement. Passed: no such fault left in the films, and every count within its limit. How it feels at 60 Hz only the phone can say: its counter of late
 frames (`kite-mobile/frames`) is read on the first day.
+| 25 Dec 2026 | Compositor's plug-ins for the phone, the kit, the keyboard | independent, two | first: 5 high (an X11 program ended with its open menu on the way Home; no way out of an app if the graphics driver refuses a shader; a Flatpak could draw over everything, copy the screen and be the keyboard; a dialog that does not close lay unseen in the finger's way; a question under a sheet with a hole could be answered), about 12 medium. Second, over what changed: 3 medium (pop-ups from under the lock, X11 menus over the wrong program, pictures of closed windows without a limit), and titles on the edge in right-to-left | fixed, [handover/audit-kit.md](handover/audit-kit.md) with what is left and what only the phone can tell |
 
 ## What runs by itself
 | Workflow | Shows |
@@ -64,8 +66,14 @@ frames (`kite-mobile/frames`) is read on the first day.
 | Kernel, Sensor hub, Modem | it compiles, every option asked for is there, the drivers with a hub and a modem in software |
 | Kernel, last steps | what uniLoader makes of S-Boot's device tree, good and damaged (`tests/boot`) |
 | Kernel boot | Debian 13 starts on the phone's own configuration (QEMU): systemd, sandboxes, firewall, encrypted disks, every module |
+| Motion | every gesture on film; the same with the address sanitiser and random hands (windows, pop-ups, strips, clipboard, lock), on KiteOS's own Wayfire, and without shaders |
 | Image | the whole system, on Debian's kernel: first start, desktop, power cut, failed starts, charging screen |
 
 ## Open, with the reason
 - Samsung's radio firmware gets no more updates: faults in it cannot be mended here.
 - The storage is not encrypted yet (`IMAGE.md`).
+- A program installed as a package can use every protocol of the compositor and write to the shell's files: only a sandbox (Flatpak) is a wall. X11 programs
+  see each other's windows and keys, also from a Flatpak that is given X11.
+- The keyboard's keys are one picture to a screen reader. Nothing on the phone reads the screen aloud yet; when it does, each key needs a name of its own.
+- KiteOS has no translation written from right to left. The kit is ready for one (picture variant `rtl`), telephone numbers in rows are not: they would
+  need a mark that keeps their order.

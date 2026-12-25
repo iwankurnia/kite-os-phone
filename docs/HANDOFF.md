@@ -5,8 +5,16 @@
 Paused at midday for a move to another app, then started again with new agents, one for each branch below. What the former ones knew is in
 `docs/handover/<track>.md` on the branches. Work folders on the owner's Linux laptop: `~/Project/Personal/kite-os-phone-wt/<track>`.
 
-**25 December, 18:10.** On main: kernel with four reviews, every app with its audit, background, kit, **the shell**. Running: `wip/mobile-browser`, `wip/audit-kit` (gestures, kit,
-keyboard; open: a lock picture that stayed, one frame of an app over the lock), `wip/kiteos-18` (KiteOS 2026.12.18), `wip/encryption`, `wip/updates`. Tests are divided between
+**25 December, 18:10.** On main: kernel with four reviews, every app with its audit, background, kit, **the shell**. **The owner's decisions, 25 December 2026, 19:55:** (1) Brave: "no, just use our browser". (2) Updates are signed, the key is GitHub's: "no put the key on the github
+build env": secret `KITE_RELEASE_KEY` in the environment `release` (main only); it exists nowhere else and cannot be read back; public half `2026-1.pem`. (3) Wi-Fi passwords
+stay outside the encrypted home. (4) No separate long password after a restart.
+**State 20:05, 5-hour limit at 99 % (reset 22:00).** On main: audit-kit, KiteOS 2026.12.18, the browser (Brave taken out), the sheets' fix. Main's full round at c55ad7b9:
+results in `~/.cache/kite-os-phone/main-session/main-c55ad7b`; encryption's image is run 51787400294. After the reset: wake the stopped agents (shell; audit-kit, graphics
+memory; audit-updates, signing in GitHub's build too), an independent third round on encryption (`crypt/`'s `tries.c`, `Card.say`), the independent audit of the browser, merge
+what is green, then the two final audits, then the step for the laptops.
+**First of all open: Wayfire keeps about 20 MB of graphics memory for each redrawn frame of apps that draw in memory (`browser.md`, `GPU=1 tools/local browser OUT textures`): only the
+Intel driver's cache, or real on the phone too?** Running: `wip/audit-kit` (gestures, kit,
+keyboard; open: a lock picture that stayed, one frame of an app over the lock), `wip/encryption`, `wip/updates`. Tests are divided between
 the laptop and GitHub (`CLAUDE.md`).
 
 | Branch, last commit | Hand-over | State and next step |
@@ -15,7 +23,7 @@ the laptop and GitHub (`CLAUDE.md`).
 | merged | `media.md`, `audit-media.md` | independent audit merged (6 high, about 20 medium, all fixed) |
 | merged | `calls.md`, `audit-calls.md` | independent audit merged (13 high, about 18 medium, all fixed); hold, second call, PUK built. For the shell: an answer button on the sign-in screen after a restart; its emergency pad shows `Line.emergency_note` |
 | merged | `background.md` | second audit done and read by the main session; on the phone start with a link from Messages while Brave is paused |
-| `wip/mobile-browser` 89aa452d | `browser.md` | works in CI. **The owner decides whether Brave leaves the image** (the branch takes it out): numbers and what would be lost are in the note. Read Browser 51730077262 and Image 51730087753; then an independent audit |
+| merged | `browser.md` | `kite-browser` is the only browser in the image (owner, 25 December 2026); numbers in `BROWSER.md` |
 | merged | `shell.md` | the phone's own shell runs in the image: 71 of 72 checks (run 51768489490). Goes on on the same branch: seven small points from the pictures |
 | merged | `kit.md` | scrolling solved: a glide paints 2.5 % of the window a frame. On the phone compare `kite-mobile/frames` with and without `KITE_STRIPS=0` (the way back) |
 | merged | `audit-system.md` | both rounds; nothing open |
@@ -30,7 +38,11 @@ Then, in this order:
 3. The first flash together with the owner, by `PREPARE-PHONE.md` (steps 1 to 4, unlocking and backup, need no image). OEM unlocking is not
    switched on yet; a SIM without a PIN is still wanted for the modem's tests. The development image shows the kernel's messages.
 4. The ranked list for laptops is `desktop-lessons/RANKED.md`; bring it up to date with the shell's and the browser's lessons.
-5. Later: encrypted storage, updates on the phone, GPS (question below), the clean-up of the laptop (`~/a8-tools/CLEAN-UP.md`; never the phone's backup).
+5. **The very last step.** The owner, 25 December 2026, 19:50: "continue until all done, after everything is done, ask kite os desktop audit to implement all
+   desktop-lesson that you already collect during your implementation unattended until release". So, when all above is done and not before: bring
+   `desktop-lessons/RANKED.md` up to date with every file beside it, push it, and send the session "Kite OS desktop audit and fixes" the list, these words, and where
+   the mended versions are. Unattended, and a KiteOS release for laptops at the end is included; nothing for the phone is released or flashed by it.
+6. Later: encrypted storage, updates on the phone, GPS (question below), the clean-up of the laptop (`~/a8-tools/CLEAN-UP.md`; never the phone's backup).
 
 State of main: Kernel and Kernel boot green on 3571178d, Motion on b05db1f0; the image from our own KiteOS passed 38 of 38 checks (run 51673914305). "KiteOS
 tests" was red because its made-up packages are for laptops and the runner is ARM; mended in 61a463d8, **not yet seen green**.
@@ -82,7 +94,7 @@ steps with the phone. Lessons for laptops: `desktop-lessons/`.
 - Use several sub-agents (Opus or lower) and fix every bug found on the way.
 
 ## How KiteOS comes in
-As a copy in `kiteos/src` (git subtree of release 2026.12.16), changed here for the phone; later releases are merged with
+As a copy in `kiteos/src` (git subtree of release 2026.12.18), changed here for the phone; later releases are merged with
 `git subtree pull`. The image is built from it (`IMAGE.md`); only the first one, for the test of the hardware, came from the pinned release.
 
 ## Facts, read from sources and not tried on the phone
@@ -132,4 +144,4 @@ As a copy in `kiteos/src` (git subtree of release 2026.12.16), changed here for 
 5. The best desktop lessons as one list for the owner.
 6. Switching off with a charger in, and the charging screen: built on `wip/review4` (0507, `uniLoader-start-mode.patch`,
    `charging()` in the start-up image; `IMAGE.md`). To see on the phone: what S-Boot hands over (`kite.start=` on the command line).
-7. Open question to the owner: Samsung's closed GNSS program in its own folder, and may it fetch assistance data?
+8. Open question to the owner: Samsung's closed GNSS program in its own folder, and may it fetch assistance data?

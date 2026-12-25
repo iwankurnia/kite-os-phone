@@ -607,10 +607,10 @@ class FilesWindow(kiteui.Window):
                     select = [location]
                     location = os.path.dirname(location)
                 else:
-                    kiteui.message(self, "Could not open", "“%s” is not there." % location, error=True)
+                    kiteui.message(self, "Could not open", "“%s” is not there." % names.shown(location), error=True)
                     return False
             if not os.access(location, os.R_OK | os.X_OK):
-                kiteui.message(self, "Could not open “%s”" % os.path.basename(location),
+                kiteui.message(self, "Could not open “%s”" % names.base(location),
                                "You do not have permission to see what is in this folder.", error=True)
                 return False
         current = tab is self.tab
@@ -767,8 +767,8 @@ class FilesWindow(kiteui.Window):
         entries = []
         for item in trash.list_all():
             e = Entry(item.path)
-            e.name = item.display_name
-            folder = os.path.dirname(item.original)
+            e.name = names.shown(item.display_name)
+            folder = names.shown(os.path.dirname(item.original))
             e.subtitle = folder.replace(HOME, "Home", 1) if folder else "/"
             e.mtime = item.deleted
             e.trash_item = item
@@ -1601,7 +1601,7 @@ class FilesWindow(kiteui.Window):
 
     def renamed(self, old, target):
         """After OLD became TARGET (here or in Properties): undo, the view."""
-        self.remember(undo.Record("rename", [(old, target)]), "Renamed “%s”" % os.path.basename(old),
+        self.remember(undo.Record("rename", [(old, target)]), "Renamed “%s”" % names.base(old),
                       banner=False)
         if self.view.folder == os.path.dirname(old):
             self.view.remove_entry(old)
@@ -1615,7 +1615,7 @@ class FilesWindow(kiteui.Window):
         self.app.clipboard.put(op, paths)
         n = len(paths)
         self.status.set_text("%s %s · paste with Ctrl+V" % (
-            "Cut" if op == "cut" else "Copied", "“%s”" % os.path.basename(paths[0]) if n == 1
+            "Cut" if op == "cut" else "Copied", "“%s”" % names.base(paths[0]) if n == 1
             else "%d items" % n))
 
     def _clipboard_changed(self):
@@ -1628,7 +1628,7 @@ class FilesWindow(kiteui.Window):
             return
         if not os.access(dest, os.W_OK):
             kiteui.message(self, "This folder is read-only",
-                           "You cannot add files to “%s”." % (os.path.basename(dest) or dest), error=True)
+                           "You cannot add files to “%s”." % (names.base(dest) or dest), error=True)
             return
 
         def got(op, paths):
@@ -1689,14 +1689,14 @@ class FilesWindow(kiteui.Window):
                 n = len(res.no_trash)
                 if kiteui.confirm(self, "This drive has no Trash",
                                   "%s cannot be moved to the Trash. Delete %s for ever? This cannot be undone." % (
-                                      "“%s”" % os.path.basename(res.no_trash[0]) if n == 1
+                                      "“%s”" % names.base(res.no_trash[0]) if n == 1
                                       else "%d items" % n, "it" if n == 1 else "them"),
                                   ok="Delete for ever", destructive=True):
                     self.jobs.delete(res.no_trash, lambda r, e: self.reload())
             elif res.created:
                 n = len(res.created)
                 self.remember(undo.Record("trash", getattr(res, "items", [])), "Moved %s to the Trash" % (
-                    "“%s”" % os.path.basename(paths[0]) if n == 1 else "%d items" % n))
+                    "“%s”" % names.base(paths[0]) if n == 1 else "%d items" % n))
             self._trash_changed()
         self.jobs.trash(paths, done)
 
@@ -1728,7 +1728,7 @@ class FilesWindow(kiteui.Window):
             back, failed = result if result else ([], [])
             if failed:
                 kiteui.message(self, "Some things could not be put back",
-                               "\n".join("%s: %s" % (os.path.basename(p), m) for p, m in failed[:6]), error=True)
+                               "\n".join("%s: %s" % (names.base(p), m) for p, m in failed[:6]), error=True)
             self.status.set_text("Undone: %s" % record.label()[5:])
             if self.page is not None and self.is_folder():
                 self.reload()
@@ -1744,7 +1744,7 @@ class FilesWindow(kiteui.Window):
             return
         n = len(paths)
         what = "“%s”" % (self.view.entries[paths[0]].name if paths[0] in self.view.entries
-                                   else os.path.basename(paths[0])) if n == 1 else "%d items" % n
+                                   else names.base(paths[0])) if n == 1 else "%d items" % n
         if not kiteui.confirm(self, "Delete %s for ever?" % what,
                               "It will not go to the Trash and cannot be brought back.",
                               ok="Delete for ever", destructive=True):
@@ -1792,7 +1792,7 @@ class FilesWindow(kiteui.Window):
         def done(res, err):
             if res is not None and res.created:
                 n = len(res.created)
-                self.status.set_text("Restored %s" % ("“%s”" % os.path.basename(res.created[0])
+                self.status.set_text("Restored %s" % ("“%s”" % names.base(res.created[0])
                                                      if n == 1 else "%d items" % n))
             self._trash_changed()
         self.jobs.run("Restoring %d item%s" % (len(items), "" if len(items) == 1 else "s"),
@@ -1882,7 +1882,7 @@ class FilesWindow(kiteui.Window):
     def bookmark(self):
         if self.is_folder():
             add_bookmark(self.location)
-            self.status.set_text("Added “%s” to the bookmarks" % (os.path.basename(self.location) or "/"))
+            self.status.set_text("Added “%s” to the bookmarks" % (names.base(self.location) or "/"))
 
     # ---------------------------------------------------------- archives --
     def _archive_entry(self):
@@ -1908,7 +1908,7 @@ class FilesWindow(kiteui.Window):
         def done(made, err):
             if made and os.path.dirname(made) == self.location:
                 self._show_new(made)
-        self.jobs.run("Extracting “%s”" % os.path.basename(path), "package-x-generic-symbolic",
+        self.jobs.run("Extracting “%s”" % names.base(path), "package-x-generic-symbolic",
                       "extract", lambda cancel: archive.extract(path, folder, None, cancel), done)
 
     def extract_to(self, path=None):
@@ -1954,7 +1954,7 @@ class FilesWindow(kiteui.Window):
         def done(made, err):
             if made and os.path.dirname(made) == self.location:
                 self._show_new(made)
-        self.jobs.run("Compressing to “%s”" % os.path.basename(out), "package-x-generic-symbolic",
+        self.jobs.run("Compressing to “%s”" % names.base(out), "package-x-generic-symbolic",
                       "compress", lambda cancel: archive.compress(paths, out, fmt, cancel), done)
 
     # ------------------------------------------------------ devices, drops --
@@ -2076,7 +2076,7 @@ class FilesWindow(kiteui.Window):
 
     def _sidebar_bookmarked(self, _s, added, dropped):
         if len(added) == 1:
-            self.status.set_text("Added “%s” to the bookmarks" % (os.path.basename(added[0].rstrip("/")) or "/"))
+            self.status.set_text("Added “%s” to the bookmarks" % (names.base(added[0].rstrip("/")) or "/"))
         elif added:
             self.status.set_text("Added %d folders to the bookmarks" % len(added))
         elif any(os.path.isdir(p) for p in dropped):
