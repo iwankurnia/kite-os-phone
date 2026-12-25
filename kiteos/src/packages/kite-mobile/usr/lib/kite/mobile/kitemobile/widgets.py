@@ -714,6 +714,21 @@ class SliderRow(Row):
         super().__init__(title, icon=icon, control=self.slider, **how)
 
 
+def _line_over(row, before):
+    """The line above ROW. No method: GTK holds a list's function until the list is gone, and a method
+    holds its list, so neither would ever go."""
+    line = row.get_header()
+    if before is None:
+        row.set_header(None)
+        return
+    if line is None:
+        line = add_class(Gtk.Box(), "km-line")
+        line.show()
+        row.set_header(line)
+    lead = getattr(row.get_parent(), "lead", 0)
+    line.set_margin_start(metrics.MARGIN - LINE + (lead + metrics.MARGIN if lead else 0))
+
+
 class Card(_DesktopCard):
     """A rounded box of rows: Card(Row(...), Row(...)). The words of all its
     rows start on one line, whether they have a symbol or not, and the lines
@@ -725,7 +740,7 @@ class Card(_DesktopCard):
         self.lead, self.ends = 0, (None, None)
         self.connect("add", self._came)
         self.connect("size-allocate", self._round)
-        self.set_header_func(self._line)
+        self.set_header_func(_line_over)
         for row in rows:
             self.add_row(row)
 
@@ -755,17 +770,6 @@ class Card(_DesktopCard):
                 if row is not None:
                     row.get_style_context().add_class(name)
             self.ends = ends
-
-    def _line(self, row, before):
-        line = row.get_header()
-        if before is None:
-            row.set_header(None)
-            return
-        if line is None:
-            line = add_class(Gtk.Box(), "km-line")
-            line.show()
-            row.set_header(line)
-        line.set_margin_start(metrics.MARGIN - LINE + (self.lead + metrics.MARGIN if self.lead else 0))
 
 
 class _SectionName(Label):
