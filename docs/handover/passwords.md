@@ -57,3 +57,6 @@ Several of my first tests were good for the wrong reason (a sheet that was still
 
 ## Tests and runs
 `tools/local browser OUT passwords` (or `passwords=hostile,left`, by the names of its parts), `pin`, `screens=pw-`, `tools/local unit tests/browser/test_passwords.py`.
+- **GitHub, arm64, all green on 9469910: Browser 51836655256** (engine, saved passwords, PIN, 61 screens, dragging, the whole program, fields, the package). Before it 51831692600 and 51833979908, red for one picture each time
+  (the test's keyring; the handles in the corner, mended).
+- Laptop, on the same commit: `passwords`, `pin`, `engine`, `fields`, `unit`, `lint`, all good; `kiteos shell` (3941) before the last two merges with main.
