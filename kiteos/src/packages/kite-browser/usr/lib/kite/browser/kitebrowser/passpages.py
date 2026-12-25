@@ -185,7 +185,7 @@ class Passwords(pages.Rows):
                 km.message(window, "The file is still there", "%s. Delete it in Files." % (why.strerror or "It cannot be deleted").capitalize())
         row = Gtk.Box(spacing=metrics.GAP, homogeneous=True)
         row.pack_start(km.BigButton("Keep it", sheet.close, kind="plain"), True, True, 0)
-        row.pack_start(km.BigButton("Delete the file", delete), True, True, 0)
+        row.pack_start(km.BigButton("Delete it", delete), True, True, 0)
         sheet.set_foot(row)
         return sheet.open()
 
@@ -270,8 +270,13 @@ class One(Shown):
         self.seen = not self.seen
         self.row.set_subtitle(self.login()["secret"] if self.seen else HIDDEN)
         self.row.subtitle.get_accessible().set_name(self.login()["secret"] if self.seen else "Hidden")
-        self.eye.title.set_text("Hide the password" if self.seen else "Show the password")
-        km.set_name(self.eye, "Hide the password" if self.seen else "Show the password")
+        style = self.row.subtitle.get_style_context()       # letters one can tell apart: l, 1, I; O, 0
+        (style.add_class if self.seen else style.remove_class)("kb-secret")
+        words, icon = ("Hide the password", "view-conceal-symbolic") if self.seen else ("Show the password", "view-reveal-symbolic")
+        self.eye.title.set_text(words)
+        km.set_name(self.eye, words)
+        for image in self.eye.lead.get_children():
+            image.set_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR)
 
     def _edit(self):
         self.window_.push(Edit(self.list, self.ident, self.fill_card))
@@ -320,6 +325,7 @@ class Edit(Shown):
         for field in self.fields:
             field.entry.connect("changed", lambda *_: self._changed())
         self.on_back = self._back
+        self.on_shown = lambda: [f.entry.select_region(0, 0) for f in self.fields]     # (GTK marks all of the first one)
 
     def _changed(self):
         quiet = [f.get_text() for f in self.fields] != self.before

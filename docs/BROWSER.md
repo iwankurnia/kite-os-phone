@@ -70,7 +70,9 @@ Beside the numbers:
 | `kiteos/src/packages/kite-browser` | the package: `kitebrowser/` in Python on the kit (`kitemobile`) |
 | `engine.py` | WebKit set up; a tab; no widgets. `memory.py` which tab gives way; `filters.py` the lists; `address.py` addresses; `store.py` what is kept; `ime.py` the keyboard |
 | `ui.py`, `pages.py`, `sheets.py`, `app.py` | the screens and the program |
-| `share/page.js`, `reader.js` | run beside a page in a world of their own |
+| `share/page.js`, `signin.js`, `reader.js` | run beside a page in a world of their own |
+| `vault.py`, `keys.py`, `csvfile.py` | saved passwords: the file, its key in the keyring, other browsers' files. No widgets |
+| `signin.py`, `keeper.py`, `passpages.py` | what a page says of a sign-in, checked; the row, the card, the PIN and the clipboard; the pages in Settings |
 | `kiteos/src/browser/extension` (C, 67 kB) | the part inside each tab's process: counts what was blocked, cleans addresses |
 | `kiteos/src/browser/filters` (Rust, 2.6 MB) | turns the lists into WebKit's rules with Brave's `adblock-rust`. Runs for seconds when lists are new, then ends |
 | `scripts/build-browser.sh`, `fetch-browser-lists.sh` | before `build-packages.sh` |
@@ -166,6 +168,83 @@ place on the page and form text, never passwords. Coming back, the picture stand
 - Not in a sandbox: the browser itself and WebKit's network process (that is how WebKitGTK is made). A page reaches them only through its own process.
 - Fixes for the engine come from Debian's security archive with the system's updates. The browser notices that its library was replaced and starts anew by itself when it is left or the next tab is opened, unless something would be lost.
 
+## Passwords
+The owner said yes on 26 December 2026. Nothing of it has run on the phone.
+
+**What one meets.** After a sign-in that seems to have worked, a card over the foot of the page: "Save the password for example.org?", or "Update ...", with Save, Not now, Never here. A tap into a
+field for the name or the password: the saved name stands in the address bar's place, right over the keyboard, and one tap fills both; several come as a list. A form for a new account offers a strong
+password (three groups of six letters and digits, 107 bits) and keeps it the moment it is sent. Settings > Passwords: search, one after the PIN, copy, edit, delete with Undo, sites never asked about, in from
+a CSV file of Chrome, Brave, Edge, Firefox, Bitwarden or Safari, out to one. A switch there asks for the PIN before every filling in; it is off, as in Chrome and Safari's own.
+
+### Where they are kept, and why there
+**Decided: a file of our own, encrypted with AES-256-GCM (Debian's `python3-cryptography`), and its key, 32 random bytes, in the login keyring** (gnome-keyring, through libsecret). Chromium does the same on Linux.
+
+| | Everything in gnome-keyring | **Own file, key in the keyring** | Own file, key made from the PIN |
+|---|---|---|---|
+| Runs all the time | the keyring, which every KiteOS session has already | the same; nothing new, no timer | nothing |
+| Who can read them | every program of the owner's that asks on the bus | the same: they get the key and the file | whoever tries a million PINs, in minutes |
+| PIN changed | the keyring follows (PAM) | the same | all to be written anew |
+| PIN forgotten, recovery key used | the keyring stays open: its password hangs on the recovery key (`ENCRYPTION.md`) | the same | **lost** |
+| 500 brought in from another browser | the keyring's whole file written and synced 500 times | one write | one write |
+| Power cut, full disk, damaged file | written aside and renamed (its source says so); no older copy; shared with everything else that is kept there | written aside, synced, **read back and opened**, renamed; the one before is kept | the same |
+| New package | none | `python3-cryptography` with cffi and bcrypt, 4.7 MB, and libsecret's 43 kB for Python | the same |
+
+So the protection is the keyring's in the first two; the second loses nothing by a mistake and is fast. The third protects from the owner's own programs, and costs a PIN for each filling in and all
+passwords with a forgotten one, for a secret of six digits.
+
+- **The file:** `~/.local/share/kite-browser/passwords.kite`, for its owner's eyes, and `passwords.kite.before`, the same one change earlier. Filled up to 4 kB steps, so that the size says little. A damaged file or
+  one that somebody has changed is noticed (GCM); then the one before it is used and the browser says so. What cannot be opened at all is put aside under another name, never written over. A change that cannot be
+  written has not happened, and "Not saved" says why. Deleted ones leave the older file, too, when the seven seconds of Undo are over.
+- **In memory** they are only while the browser is in front: it forgets them and the key when one leaves, as far as Python lets go of memory (it cannot wipe a string). There are no memory dumps of this program.
+- **A shut keyring** (signed in without the PIN, or a PIN replaced past the keyring on a phone without encryption) is reported and opened in our own sheet with the PIN it had. The browser never makes the keyring ask by itself.
+
+### What it does not protect from, in plain words
+| Who | Can they read the saved passwords? |
+|---|---|
+| Another program that runs as the owner | **Yes.** It can ask the keyring as we do. Linux has no wall there |
+| A Flatpak | Only one that was given the keyring (`org.freedesktop.secrets`) and the files of the home folder; most have neither |
+| A page, also one that has taken over its process | No. It gets the password of its **own** site, and only when somebody taps the button; see below for frames |
+| Somebody with the stolen phone, before the first PIN | With the home encrypted (`ENCRYPTION.md`): as hard as the PIN, which for six digits is under an hour for an expert. **Without: easy.** The keyring's own file stretches its password only 1,000 to 4,000 times, so six digits hold for about a second |
+| Somebody with the phone in hand, unlocked | Can have them **filled in** and be signed in, and on a page with "show the password" read one, unless "PIN before filling in" is on. The list in Settings, copying and the file need the PIN, with its waits after wrong ones |
+| A backup of the home folder | Has the file and the keyring's file: as good as the PIN it was made under. The file alone is worth nothing |
+| Root, or somebody who changed the system | Yes |
+| Somebody who sees the screen, or a program that may copy it | What is shown |
+
+The PIN in Settings is a door in the program, not a lock on the file: it stops a person, not a program.
+
+### Which site gets which password
+- **Only the exact host** (and port) it was saved for is offered with one tap. Another host of the same registrable name (`login.example.org` for one saved at `example.org`) is offered too, as Chrome and Safari do, but
+  never with one tap: a sheet names the host it is from. What belongs together says the public suffix list (libsoup's, private part included: two names under `github.io` are two sites). Another port is another server.
+- **Only over https with a good certificate.** Not on http, not after "open it all the same", not on a page with parts that came without encryption, so not on a router's page either. A password brought in for an http address counts for the
+  same host with https.
+- **Only in the page itself or a frame of the same site** with nobody else's frame in between.
+- **Only into fields that can be seen:** size, transparency (all parents together), clipping, position, something over them. **Only after a tap** on our button, half a second at least after it appeared. Never by itself.
+- **The site comes from WebKit**, from the address that was loaded and its certificate. What the page's side says is checked against that, and what does not agree gets nothing.
+- **A page learns nothing before the tap.** The row has exactly the address bar's height and the card takes no focus: tested by letting a page write down all it notices, with and without a saved password, and comparing. A
+  web app has no bar, so there the row comes for every sign-in field, saved or not.
+- **What talks to the page** (`signin.js`) lives in the browser's own script world, in each frame; the page cannot see or call it. The answer goes to the very frame that asked. Only events a person caused count.
+- **After the tap** the page has the password, and so has every script the site lets into its page, as with every password manager.
+
+### Not in a log, a session or a history
+Tests look for the password in everything the browser has written, in what it prints and in the arguments of all programs. That found a fault older than this feature: **WebKit's record of a tab, which we keep for the next
+start, holds the text of all fields, a password too once "show the password" has made it readable, and every form that was sent, password included.** `engine.without_typed` takes both out before anything is written
+(our own record of form text never had passwords). A site that sends the password in its address: that address is written nowhere. **Left over:** the picture of a tab, taken when one leaves it, shows
+what was on the screen, a password as well if the page was showing it.
+
+### What it does not handle
+- Sign-ins without a password: passkeys and security keys (WebKitGTK has none), one-time codes (neither kept nor made), links by mail.
+- The browser's own box for names and passwords (HTTP sign-in), http sites and devices of the house.
+- Fields in closed shadow trees, drawn on a canvas, or split into one box for each sign; three or more things asked at once (a bank's branch, account and PIN: the name nearest to the password is taken).
+- A name that is asked for in the page and the password in a frame of another site.
+- Whether it worked is a guess: no field for a password on the next page, no error from the server; or the field gone from a page that stays, within 20 s. A site that answers a wrong password with a page without a form is
+  believed. A site slower than that is not asked about: "Add a password" in Settings.
+- A site's own rules for a new password (`passwordrules`, `pattern`) are not read; only the length is. Where fewer than twelve signs fit none is offered.
+- "Never here" and what is offered count for a host, not for all of a site.
+
+### On the battery
+Nothing runs. The keyring is asked when a sign-in field is tapped or a sign-in has worked (some 15 ms on a laptop), the file read then and written when something changes, and once a day for each password that is used, to
+know the order.
+
 ## Words of a page
 A finger that stays on a word marks it; two handles take more or less, the page follows at the edges, and Copy, Paragraph, Search and Share stand in the bar's place (`choose.py`; the page cannot see or
 move the handles). In a frame of another page only the word or its paragraph can be had.
@@ -186,6 +265,9 @@ GStreamer decodes; when the phone's decoder is switched on (`VIDEO.md`) `v4l2h26
 | Addresses, memory plan, store, a full disk | `tests/browser/test_address.py` (runs anywhere) |
 | The engine against servers with made-up sites and certificates: blocking, https, cookies, processes and sites, pausing, letting go, crashes, 50 tabs, sandbox, address bar | `tests/browser/engine_test.py` |
 | Fields and KiteOS's keyboard, with a finger | `tests/browser/ime.py` |
+| Saved passwords: the file, a power cut after each step, a full disk, other browsers' files | `tests/browser/test_passwords.py` |
+| ... in the whole program, with a finger and a real keyring, on honest and hostile pages | `tests/browser/passwords_test.py`, `signin_pages.py` |
+| ... the PIN through a real polkitd and PAM | `tests/browser/pin_test.sh` |
 | Every screen, light, dark, 160 % words, with the kit's measured checks | `tests/browser/screens`, `screens.sh` |
 | A finger dragging in a sheet, on the tabs, and a handle of chosen words | `tests/browser/drag_test.py` |
 | The whole program: tabs at rest, the way from a web app to the browser and back | `tests/browser/app_test.py` |
@@ -201,7 +283,6 @@ the laptop; all pictures at once and the fields need more memory than a test may
 3. Leave the browser for a minute, come back; open 20 tabs of ordinary sites; `kite-life status`.
 
 ## Not done
-- **A password store,** and filling in passwords. For the only browser of a phone this is what one will miss first; signing in lasts as long as the site's cookie does.
 - Camera as a source for a file upload (only files); printing; the list of downloads after a restart (the files stay).
 - The name of a film in a private tab stands on the lock screen while it plays: WebKit tells the system itself.
 - KiteOS's share sheet: asked for as `org.kiteos.Share1`, `ShareText(title, address)`; until the shell offers it, a sheet of our own.

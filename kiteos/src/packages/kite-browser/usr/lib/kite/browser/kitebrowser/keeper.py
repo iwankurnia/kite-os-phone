@@ -333,7 +333,7 @@ class Filling(Gtk.Box):
         self.pack_start(self._end(km.IconButton("dialog-password-symbolic", "All saved passwords", self._all, side="start")), False, False, 0)
         self.button = add_class(Gtk.Button(), "kb-where", "kb-fill")
         lines = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
-        first = add_class(Gtk.Label(label=address.safe_text(title), xalign=0.5, ellipsize=Pango.EllipsizeMode.MIDDLE), "km-t-tab")
+        first = add_class(Gtk.Label(label=address.safe_text(title), xalign=0.5, ellipsize=Pango.EllipsizeMode.END), "km-t-tab")
         lines.pack_start(first, False, False, 0)
         if metrics.text_scale() <= metrics.CUT_SCALE:       # two lines of large words are higher than the bar
             lines.pack_start(add_class(Gtk.Label(label=second, xalign=0.5, ellipsize=Pango.EllipsizeMode.START), "km-t-hint"), False, False, 0)
@@ -376,8 +376,8 @@ class Offer(Gtk.EventBox):
     def __init__(self, browse, attempt, logins):
         super().__init__(valign=Gtk.Align.END)
         self.browse, self.attempt, self.logins, self.since = browse, attempt, logins, time.monotonic()
-        for side in ("start", "end", "bottom"):
-            getattr(self, "set_margin_" + side)(metrics.SMALL)
+        for side, room in (("start", metrics.MARGIN), ("end", metrics.MARGIN), ("bottom", metrics.GAP)):      # as the kit's snackbar
+            getattr(self, "set_margin_" + side)(room)
         where = shown_place(attempt.place)
         title = "Update the password for %s?" % where if logins else "Save the password for %s?" % where
         who = attempt.name or (logins[0]["name"] if len(logins) == 1 else "")
@@ -395,6 +395,7 @@ class Offer(Gtk.EventBox):
         save = km.TextButton("Update" if logins else "Save", self._save, kind="main")
         for button in (save, later, never):     # large words: one under the other; else "Never here" at the other side
             button.set_focus_on_click(False)
+            button.set_halign(Gtk.Align.START if large else Gtk.Align.FILL)
             (row.pack_start if large or button is never else row.pack_end)(button, False, False, 0)
         box.pack_start(row, False, False, 0)
         self.add(box)

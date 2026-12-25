@@ -1,0 +1,4 @@
+setup = sh /repo/tests/browser/saved.sh
+run = /repo/tests/browser/shown.py brought https://club.test/
+settle = 5000
+variants = light text160

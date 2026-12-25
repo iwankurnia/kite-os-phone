@@ -722,7 +722,7 @@ def inside():
         sheet = window.kite_phone.sheets[-1]
         text = words(sheet.body)
         check("and it asks to delete the file", "1 password brought in" in text and any("Delete it now" in w for w in text), text)
-        [b for b in _all(sheet.body, km.BigButton) if "Delete the file" in words(b)][0].clicked()
+        [b for b in _all(sheet.body, km.BigButton) if "Delete it" in words(b)][0].clicked()
         spend(0.5)
         check("which it does", not os.path.exists(path))
         pins.clear()
