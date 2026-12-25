@@ -160,7 +160,8 @@ def age_tier(mtime, now):
 
 
 def _natural(text):
-    return [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in re.split(r"(\d+)", text.lower()) if p]
+    # every second part is a number (isdigit() also says so of "²", which is none)
+    return [(0, int(p), "") if n % 2 else (1, 0, p) for n, p in enumerate(re.split(r"(\d+)", text.lower())) if p]
 
 
 def row(url, name, mtime=None, type_=None):

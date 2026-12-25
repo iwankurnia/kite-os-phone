@@ -382,3 +382,8 @@ def test_files_search_text_is_never_taken_for_an_option(monkeypatch, capsys):
     assert a.host_command(["kite-files", "--search", "--new-window"], "/") == (0, "")
     assert a.host_command(["kite-files", "--search", "--help"], "/") == (0, "")
     assert got == [("--new-window", None), ("--help", None)]
+
+
+def test_figures_that_are_no_numbers_do_not_stop_the_sorting():
+    assert sorted(["b", "m²", "²", "a10", "a9"], key=fs._natural)[-1] and \
+        sorted(["a10", "a9"], key=fs._natural) == ["a9", "a10"]

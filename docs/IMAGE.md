@@ -153,7 +153,7 @@ USB, the volume buttons in the start-up image, sizes on the real screen, and tha
 
 ## Where KiteOS comes from
 
-From our own copy, `kiteos/src`: KiteOS 2026.12.16 (git subtree) with the eight patches of `kite-os-patches/` in it and the
+From our own copy, `kiteos/src`: KiteOS 2026.12.18 (git subtree) with the eight patches of `kite-os-patches/` in it and the
 phone's shell and apps in `packages/kite-mobile`. `kiteos/build.sh native` builds what is compiled (the compositor, its
 plug-ins, Qt's look), `kiteos/build.sh apps` the programs; the workflow keeps the two apart, so a changed page does not
 compile the compositor again. Both work on a copy in `work/`, because they delete packages and raise versions.

@@ -446,3 +446,33 @@ def test_only_the_front_camera_is_mirrored():
     assert 'return bool(self.prefs.get(key)) and self.facing() == "front"' in code
     assert 'self.mirrors("mirror_preview")' in code and code.count('self.mirrors("mirror_saved")') == 2
     assert '"Mirror the front camera\'s preview"' in code
+
+
+# ------------------------------------------------------ writing a photo --
+def test_a_new_photo_is_whole_and_takes_nobodys_place(tmp_path):
+    from kiteapps import common
+    names = iter(["Photo 1.jpg", "Photo 2.jpg", "Photo 3.jpg"])
+    (tmp_path / "Photo 1.jpg").write_bytes(b"the first")
+
+    def write(data, error=None):
+        def go(tmp):
+            assert os.path.basename(tmp).startswith(".")        # not under its name before it is whole
+            with open(tmp, "wb") as f:
+                f.write(data)
+            if error:
+                raise error
+        return go
+    made = common.write_new(lambda: str(tmp_path / next(names)), write(b"new"))
+    assert made.endswith("Photo 2.jpg") and (tmp_path / "Photo 1.jpg").read_bytes() == b"the first"
+    try:
+        common.write_new(lambda: str(tmp_path / next(names)), write(b"ha", OSError(28, "No space left")))
+    except OSError as e:
+        assert e.errno == 28
+    else:
+        raise AssertionError("a full disk was not told")
+    assert sorted(os.listdir(tmp_path)) == ["Photo 1.jpg", "Photo 2.jpg"]
+
+
+def test_camera_saves_that_way():
+    app = read(SHELL, "usr", "lib", "kite", "apps", "kite-camera")
+    assert "common.write_new(" in app and "photo.wait(5)" in app

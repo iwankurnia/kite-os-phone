@@ -285,3 +285,34 @@ def test_media_keys_bound():
     for key, action in (("KEY_PLAYPAUSE", "media-play-pause"), ("KEY_NEXTSONG", "media-next"),
                         ("KEY_PREVIOUSSONG", "media-previous")):
         assert key in ini and "kite-shell-action " + action in ini
+
+
+# ------------------------------------------------- what titles may hold --
+def test_no_title_can_empty_the_library():
+    titles = ["²", "a²3", "9" * 6000, "", "\u0663 songs", "10 b", "9 a"]
+    tracks = [music.make_track("/m/%d.mp3" % n, {"title": t}) for n, t in enumerate(titles)]
+    assert len(music.songs(tracks)) == len(titles)
+    assert [t["title"] for t in music.songs(tracks[-2:])] == ["9 a", "10 b"]
+
+
+def test_songs_of_no_album_have_no_cover_in_common():
+    one, two = music.make_track("/m/1.mp3", {}, art="/c.jpg"), music.make_track("/m/2.mp3", {})
+    assert music.share_album_art([one, two])[1]["art"] == ""
+    tags = {"album": "A"}
+    one, two = music.make_track("/m/1.mp3", tags, art="/c.jpg"), music.make_track("/m/2.mp3", tags)
+    assert music.share_album_art([one, two])[1]["art"] == "/c.jpg"
+
+
+def test_songs_that_were_given_one_cover_are_read_again(tmp_path):
+    lone, album = music.make_track("/m/1.mp3", {}), music.make_track("/m/2.mp3", {"album": "A"})
+    own = music.make_track("/m/3.mp3", {}, art="/m/cover.jpg")
+    lone["art"], album["art"] = (music.art_cache_path(music.album_key(t)) for t in (lone, album))
+    path = str(tmp_path / "library.json")
+    music.save_library({t["path"]: t for t in (lone, album, own)}, path)
+    assert sorted(music.load_library(path)) == ["/m/2.mp3", "/m/3.mp3"]
+
+
+def test_a_long_scan_keeps_what_it_has():
+    with open(os.path.join(PKG, "usr", "lib", "kite", "apps", "kite-music"), encoding="utf-8") as f:
+        app = f.read()
+    assert "GLib.idle_add(part, dict(keep))" in app and "SCAN_STEP" in app

@@ -90,8 +90,10 @@ def window(Base, shots, screenrec):         # noqa: N803 - a class
             self.record_button = km.BigButton("Start recording", self.record, icon="media-record-symbolic")
             self.pages = {}
             self.phone.push(self._capture_page())
-            kiteui.run_async(lambda: screenrec.rescue(screenrec.videos_dir()), lambda found: found and self.phone.snack(
-                "A recording that was cut off is in Videos: %s" % called(found[0])))
+
+        def on_rescued(self, found):
+            if found and not self.closed:
+                self.phone.snack("A recording that was cut off is in Videos: %s" % called(found[0]))
 
         def get_visible_child_name(self):       # what the laptop's code asks its stack
             return self.now

@@ -192,7 +192,7 @@ def _failed(uri, mtime, root):
     try:
         with open(path, encoding="ascii", errors="replace") as f:
             said = f.read(32).strip()
-        return said == str(mtime) if said else os.stat(path).st_mtime > mtime
+        return said == str(mtime) if said else os.stat(path).st_mtime > mtime      # (empty: 2026.12.17 and older)
     except OSError:
         return False
 
