@@ -541,7 +541,11 @@ def before_the_sign_in(vm, r):
     r.check("its door is there while it rings", there and socket == "%s _greetd 660" % ACCOUNT, socket)
     vm.shot("02-login-alarm", 2, 20)
     vm.drag(40, 660, 320, 660)
-    r.check("the slide on the sign-in screen stops it", there and vm.wait("! ls %s | grep -q ." % door, "the alarm's end", 30),
+    stopped = there and vm.wait("! ls %s | grep -q ." % door, "the alarm's end", 30)
+    if there and not stopped:                   # one fault, not thirty: the arrow leads to the PIN all the same
+        vm.touch(24, 67)
+        vm.shot("02-login-alarm-left", 2, 12)
+    r.check("the slide on the sign-in screen stops it", stopped,
             vm.run("journalctl -b --no-pager -t kite-clock -t kite-greeter -t kite-login -n 30; journalctl -b --no-pager -n 20 _UID=" + uid)[1])
     vm.run("rm -f /run/ring.py; runuser -u %s -- rm -f /home/%s/.config/kite/clock.json" % (ACCOUNT, ACCOUNT))
 
