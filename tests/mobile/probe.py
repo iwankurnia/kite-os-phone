@@ -67,6 +67,9 @@ def describe(widget, window, clip, out, parent, overlay):
         entry["target"] = True
         entry["touch"], entry["at"] = [width, height], [x, y]
         entry["tooltip"] = widget.get_tooltip_text() or ""
+    if isinstance(widget, Gtk.ScrolledWindow):
+        adj = widget.get_vadjustment()
+        entry["scroll"] = [round(adj.get_value()), round(adj.get_upper()), round(adj.get_page_size())]
     if isinstance(widget, (Gtk.ToggleButton, Gtk.Switch)):
         entry["active"] = widget.get_active()
     if isinstance(widget, (Gtk.Label, Gtk.Entry)):

@@ -82,8 +82,11 @@ def look(tree, picture, scale, size, variant, allow, lines=None):
         overlaps(widgets, findings)
         neighbours(widgets, findings)
         if variant == "end" and window is top:              # nobody can scroll any further
-            findings += ["%s lies under the round button for good" % say(w) for w in widgets
-                         if (w.get("words") or w.get("target")) and visible(w) and "km-fab" not in w["classes"] and
+            far = [w["scroll"] for w in widgets if w.get("scroll") and w["scroll"][0] < w["scroll"][1] - w["scroll"][2] - 1]
+            if far:
+                notes.append("not at the page's end: %s of %s, %s in sight" % tuple(far[0]))
+            findings += ["%s lies under the round button for good" % say(w) for w in widgets if not far
+                         and (w.get("words") or w.get("target")) and visible(w) and "km-fab" not in w["classes"] and
                          w["type"] != "Image" and covered(w, widgets, ("km-fab",))]
         if variant == "keyboard" and window is top:
             keyboard(window, size, findings, notes)
