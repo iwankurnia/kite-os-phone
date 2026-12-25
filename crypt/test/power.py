@@ -13,6 +13,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import time
 
 TOOL, WORK = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
 NAME, OLD, NEW = "sam", "204118", "951327"
@@ -191,14 +192,19 @@ def log_writes(kind, base, act, pins, letter, key=None):
         f.truncate(256 << 20)
     data, record = (sh("losetup", "-f", "--show", x) for x in (phone.image, log))
     sectors = sh("blockdev", "--getsz", data)
-    sh("dmsetup", "create", "kite-log", "--table", "0 %s log-writes %s %s" % (sectors, data, record))
+    sh("dmsetup", "create", "kite-log", "--noudevrules", "--noudevsync", "--table", "0 %s log-writes %s %s" % (sectors, data, record))
     try:
+        for _ in range(50):                     # the machine's own udev makes it, some time
+            if os.path.exists("/dev/mapper/kite-log"):
+                break
+            subprocess.run(["dmsetup", "mknodes", "kite-log"], check=False)
+            time.sleep(.1)
         phone.on(device="/dev/mapper/kite-log")
         note("%s, recorded" % kind, act(phone, {}) == 0, phone.said)
         phone.off()
     finally:
-        sh("udevadm", "settle") if shutil.which("udevadm") else None
-        sh("dmsetup", "remove", "--retry", "kite-log")
+        subprocess.run(["umount", phone.root], capture_output=True, check=False)
+        sh("dmsetup", "remove", "--retry", "--noudevsync", "kite-log")
         sh("losetup", "-d", data)
         sh("losetup", "-d", record)
     # super: magic, version, entries, sector size; an entry: sector, sectors, flags, length of a mark

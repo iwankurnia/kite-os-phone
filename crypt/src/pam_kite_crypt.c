@@ -234,8 +234,12 @@ PAM_EXTERN int pam_sm_chauthtok(pam_handle_t *pam, int flags, int argc, const ch
 		}
 		return PAM_AUTHTOK_RECOVERY_ERR;
 	}
-	if (!(flags & PAM_UPDATE_AUTHTOK) || !is_encrypted(name))
+	if (!(flags & PAM_UPDATE_AUTHTOK))
 		return PAM_IGNORE;
+	/* for somebody else the new one is asked here all the same: Debian's profiles tell
+	 * pam_unix to take it from the module before it when there is one */
+	if (!is_encrypted(name))
+		return pam_get_authtok(pam, PAM_AUTHTOK, &new, NULL) == PAM_SUCCESS && new ? PAM_IGNORE : PAM_AUTHTOK_ERR;
 	if (pam_get_item(pam, PAM_OLDAUTHTOK, (const void **)&old) != PAM_SUCCESS || !old)
 		return PAM_AUTHTOK_RECOVERY_ERR;
 	rc = pam_get_authtok(pam, PAM_AUTHTOK, &new, NULL);	/* asks twice */
