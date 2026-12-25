@@ -5,7 +5,8 @@
 Paused at midday for a move to another app, then started again with new agents, one for each branch below. What the former ones knew is in
 `docs/handover/<track>.md` on the branches. Work folders on the owner's Linux laptop: `~/Project/Personal/kite-os-phone-wt/<track>`.
 
-**25 December, 18:10.** On main: kernel with four reviews, every app with its audit, background, kit, **the shell**. Running: `wip/mobile-browser`, `wip/audit-kit` (gestures, kit,
+**25 December, 18:10.** On main: kernel with four reviews, every app with its audit, background, kit, **the shell**. **First of all open: Wayfire keeps about 20 MB of graphics memory for each redrawn frame of apps that draw in memory (`browser.md`, `GPU=1 tools/local browser OUT textures`): only the
+Intel driver's cache, or real on the phone too?** Running: `wip/audit-kit` (gestures, kit,
 keyboard; open: a lock picture that stayed, one frame of an app over the lock), `wip/encryption`, `wip/updates`. Tests are divided between
 the laptop and GitHub (`CLAUDE.md`).
 
@@ -15,7 +16,7 @@ the laptop and GitHub (`CLAUDE.md`).
 | merged | `media.md`, `audit-media.md` | independent audit merged (6 high, about 20 medium, all fixed) |
 | merged | `calls.md`, `audit-calls.md` | independent audit merged (13 high, about 18 medium, all fixed); hold, second call, PUK built. For the shell: an answer button on the sign-in screen after a restart; its emergency pad shows `Line.emergency_note` |
 | merged | `background.md` | second audit done and read by the main session; on the phone start with a link from Messages while Brave is paused |
-| `wip/mobile-browser` 89aa452d | `browser.md` | works in CI. **The owner decides whether Brave leaves the image** (the branch takes it out): numbers and what would be lost are in the note. Read Browser 51730077262 and Image 51730087753; then an independent audit |
+| merged | `browser.md` | both browsers in the image, ours the default; numbers in `BROWSER.md`; the owner still decides on Brave (one line in `image/packages.list`) |
 | merged | `shell.md` | the phone's own shell runs in the image: 71 of 72 checks (run 51768489490). Goes on on the same branch: seven small points from the pictures |
 | merged | `kit.md` | scrolling solved: a glide paints 2.5 % of the window a frame. On the phone compare `kite-mobile/frames` with and without `KITE_STRIPS=0` (the way back) |
 | merged | `audit-system.md` | both rounds; nothing open |
