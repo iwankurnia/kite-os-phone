@@ -570,7 +570,7 @@ shutil.rmtree(C); os.remove(LOG); ks.save(1.5, "chosen"); ks.main(["--first-logi
 check "a scale of your own, and back to 1 (the setting goes); auto; nonsense is refused" ks_py \
     'screen("eDP-1", edid(1366, 768, 256, 144)); assert ks.main(["1.5"]) == 0 and ks.saved() == (1.5, "chosen") and calls()[-1] == "set output:eDP-1 scale 1.5"
 assert ks.main(["1"]) == 0 and calls()[-1] == "unset output:eDP-1 scale"; assert ks.main(["auto"]) == 0 and ks.saved() == (1.0, "auto")
-assert ks.main(["3"]) == 0 and ks.saved() == (3.0, "chosen") and ks.main(["auto"]) == 0   # a phone's own scale
+assert ks.main(["3"]) == 0 and ks.saved() == (3.0, "chosen") and ks.main(["auto"]) == 0   # as on a phone
 assert ks.main(["4"]) == 2 and ks.main(["2.7"]) == 2 and ks.main(["big"]) == 2 and ks.main(["--files"]) == 0'
 check "the login screen (cage) gets the same scale per screen, and nothing on a plain one" ks_py \
     'screen("eDP-1", edid(1920, 1200, 302, 189)); f = ks.screens(); assert ks.greeter_plan(f, ["eDP-1", "HDMI-A-1"]) == {"eDP-1": 1.25}
