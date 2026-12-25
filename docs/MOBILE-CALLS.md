@@ -141,7 +141,7 @@ there is voicemail (it is a number to call); video calls; VoLTE, so **no call wi
 ### Privacy
 `~/.local/share/kite/calls` is 0700, its files 0600, deleted texts are overwritten (`secure_delete`, and the search index tidied) an hour after they can no longer
 be put back. No number, name, text, code or PIN goes to a log; the tests fail if one does. Links open only after a question that names the
-place; pictures in vCards are never fetched. The storage of the phone itself is not encrypted yet (`IMAGE.md`).
+place; pictures in vCards are never fetched. The home is encrypted; before the first sign-in after a restart the service runs in a waiting home ([ENCRYPTION.md](ENCRYPTION.md)): texts stay with the modem, callers have no names.
 Any program of the owner can use `org.kiteos.Calls1`, dial and write: Flatpaks and the browser's pages cannot unless told so. Asking it for a press on the screen would protect
 nothing: the same program may speak to ModemManager itself (`60-kite-calls.rules`, so that calls work while the phone is locked). Links never dial, send or take a code
 with `*` or `#`; a contacts file is shown before it is taken in; the place named for a link is the one a browser goes to.

@@ -890,17 +890,23 @@ class Screen(Gtk.Overlay):
     shut = None
 
     def can_recover(self):
-        """Is this the sign-in, and the home still shut? Asked once, after a wrong PIN."""
+        """Is this the sign-in, and the home still shut? Asked once, after a wrong PIN, beside
+        the drawing: the dots are shaking just then. The button comes with the answer."""
         if not self.login or not self.person_name:
             return False
         if self.shut is None:
-            try:
-                from kitecrypt import client
-                state = client.state(self.person_name)
+            self.shut = False
+
+            def told(state):
                 self.shut = state["encrypted"] and not state["open"]
-            except Exception as e:              # noqa: BLE001 - not installed whole
+                self.card.forgot.set_visible(self.shut and bool(self.card.tries.wrong))
+            try:
+                import kiteui
+                from kitecrypt import client
+                name = self.person_name
+                kiteui.run_async(lambda: client.state(name), told, lambda e: phoneshell.log("no recovery key here: %s" % e))
+            except ImportError as e:            # not installed whole
                 phoneshell.log("no recovery key here: %s" % e)
-                self.shut = False
         return self.shut
 
     def show_recover(self):

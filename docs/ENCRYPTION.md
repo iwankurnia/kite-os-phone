@@ -30,6 +30,7 @@ master key (64 bytes) -> kernel: AES-256-XTS contents, AES-256-CTS names      in
   the folder says whether it was typed right. The price: it cannot be exchanged for another without encrypting everything anew.
 - **The PIN is checked by opening the key file. Its hash is on the storage nowhere:** `/etc/shadow` has `*`. After the first sign-in the lock screen, sudo and
   the system's questions are answered from a quick check that exists in memory only (`/run`), so unlocking the screen does not take a second.
+- The login keyring (on it hang the browser's saved passwords) gets a password derived from the recovery key, not the PIN: it stays open when a forgotten PIN is replaced.
 - argon2id: at most 256 MiB, at least 64 MiB and three passes, measured on the phone when the key is made so that one try takes it about two seconds.
 
 ## What it is worth, plainly
@@ -63,9 +64,10 @@ phone: `cryptsetup benchmark -c aes-xts -s 512`, and one hour of video with and 
 ## Before the first sign-in
 The home is shut, so a **waiting home** lies over it: a small folder in memory (tmpfs) at the same place, mounted at the start and gone with the sign-in.
 - **What it needs lies in the clear** in `/var/lib/kite/waiting/UID`, copied there whenever it changes: times, days and sound of the alarms and running timers (no names), ring mode, loudness,
-  ringtone. Nothing else.
+  ringtone, Do not disturb. Nothing else.
 - **Calls** ring with their number (names are in the home); the sign-in screen answers. They are in the log after the sign-in. **Texts** sound, stay with the modem's
-  daemon and are read after the sign-in. **Alarms** ring. **Emergency calls** need nothing of the home. Blocked callers ring, too.
+  daemon and are read after the sign-in. **Alarms** ring. **Emergency calls** need nothing of the home. Blocked callers ring, too; with Do not disturb on, favourites do not,
+  as nobody knows them yet, but who calls twice does. "Remind me" waits for the sign-in.
 - **An app that writes then** writes into memory. What calls and the clock wrote is taken over; anything else is lost at the sign-in, by design: it can neither
   damage the real files nor put anything on the storage. No app is started before the sign-in. A battery that dies while waiting loses the list of calls missed since the restart.
 - Face and finger do not sign in after a restart: only the PIN has the key.
@@ -73,7 +75,7 @@ The home is shut, so a **waiting home** lies over it: a small folder in memory (
 ## What stays in the clear
 The system and which apps are installed; the name, picture and wallpaper of the sign-in screen; how many digits the PIN has; **Wi-Fi passwords** (`/etc/NetworkManager`), VPN and paired
 Bluetooth devices; the system's log (no numbers or texts, but times, network and app names); the SIM's IMSI in the modem's data, Wi-Fi addresses; queued print jobs; **texts between a
-restart and the sign-in** (after it they go through an encrypted folder); the alarm times above; memory cards and sticks. In the home: sizes, dates and number of files.
+restart and the sign-in** (`/var/lib/kite-modem/sms`; later ones pass through it within a second and are overwritten); the alarm times above; memory cards and sticks. In the home: sizes, dates and number of files.
 Swap is compressed memory only and never reaches the storage.
 
 ## PIN, power and mistakes
