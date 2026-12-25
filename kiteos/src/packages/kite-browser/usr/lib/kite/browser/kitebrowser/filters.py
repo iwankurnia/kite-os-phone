@@ -173,7 +173,7 @@ class Filters:
 
     def _fingerprint(self):
         parts = []
-        for path in self._sources():
+        for path in self._sources() + [p for p in (self.tool,) if os.path.exists(p)]:      # (a new converter makes other rules)
             info = os.stat(path)
             parts.append("%s %d %d" % (path, info.st_size, info.st_mtime))
         return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]

@@ -217,6 +217,12 @@ fn hide_rule(selectors: &[String], on: &BTreeSet<String>, not_on: &BTreeSet<Stri
     } else if !not_on.is_empty() {
         trigger["unless-domain"] = not_on.iter().cloned().collect();
     }
+    // Asked once for each page and frame. Without this WebKit goes through all rules that name a site again for every
+    // picture: 0.17 ms each, 0.4 s for a page of 2500 (tests/browser/probe/hiding.py). Those for everywhere are one
+    // style sheet made beforehand, which a condition would take them out of; and "ignore" must be heard every time.
+    if !(on.is_empty() && not_on.is_empty()) {
+        trigger["resource-type"] = serde_json::json!(["document"]);
+    }
     serde_json::json!({"trigger": trigger, "action": {"type": "css-display-none", "selector": selectors.join(",")}})
 }
 
@@ -344,6 +350,9 @@ mod tests {
         assert_eq!(hide.len(), 3, "{all}");
         assert!(all.contains(r#""unless-domain":["*shop.example"]"#), "{all}");
         assert!(all.contains(".promo,.teaser"), "{all}");
+        // Rules that name a site are asked for pages only, those for everywhere have no condition at all.
+        let once = |r: &serde_json::Value| r["trigger"]["resource-type"] == serde_json::json!(["document"]);
+        assert_eq!(hide.iter().map(once).collect::<Vec<_>>(), [false, true, true], "{all}");
     }
 
     #[test]
