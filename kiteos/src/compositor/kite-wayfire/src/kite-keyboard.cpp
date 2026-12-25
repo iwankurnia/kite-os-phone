@@ -15,7 +15,7 @@
 //                        {"event": "kite-keyboard/changed", "index", "layouts"}
 //                        whenever the layout in use or the keymap changes
 //   kite-keyboard/taps   {}: this connection then receives
-//                        {"event": "kite-keyboard/tap", "view", "x", "y",
+//                        {"event": "kite-keyboard/tap", "view", "app-id",
 //                        "x11": the window is an X11 program's} when
 //                        one finger's tap on a window ends (under half a
 //                        second, not moved), before the app hears of it. The
@@ -383,6 +383,17 @@ class kite_keyboard_t : public wf::plugin_interface_t
         [this] (wf::input_event_signal<wlr_touch_up_event> *ev)
     {
         down.erase(ev->event->touch_id);
+        // Where a PIN or a password is typed (the keyboard; the lock screen, which is no view), nobody hears
+        // anything: each program that listens would have the time from key to key.
+        // (kite-touch's shield may lie over everything)
+        auto hit  = kite::touch::find_node_under(from);
+        auto view = hit ? wf::node_to_view(hit->node->shared_from_this()) : nullptr;
+        if (!view || (view->get_app_id() == "kite-osk"))
+        {
+            finger = -1;
+            return;
+        }
+
         if ((finger < 0) || (ev->event->touch_id != finger))
         {
             return no_tap("moved, or a second finger");
@@ -399,24 +410,10 @@ class kite_keyboard_t : public wf::plugin_interface_t
             return no_tap("held for " + std::to_string(ev->event->time_msec - since) + " ms");
         }
 
-        // (kite-touch's shield may lie over everything)
-        auto hit  = kite::touch::find_node_under(from);
-        auto view = hit ? wf::node_to_view(hit->node->shared_from_this()) : nullptr;
-        if (view && (view->get_app_id() == "kite-osk"))
-        {
-            return no_tap("on the keyboard");
-        }
-
         nlohmann::json event;
         event["event"] = "kite-keyboard/tap";
         event["view"]  = view ? (int)view->get_id() : 0;
         event["app-id"] = view ? view->get_app_id() : "";
-        if (view)
-        {
-            event["x"] = from.x; // on the lock screen, which is no view: where a PIN is typed is nobody's business
-            event["y"] = from.y;
-        }
-
         auto surface   = view ? view->get_wlr_surface() : nullptr;
         event["time"]  = ev->event->time_msec;
         event["layer"] = !view || (wf::toplevel_cast(view) == nullptr);

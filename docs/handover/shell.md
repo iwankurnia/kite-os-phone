@@ -35,6 +35,10 @@ None was lost. What the compositor's new log says (`kite-mobile/touches`: when e
 **`kite-call-screen.service`** was started for ever before the first sign-in; it has a condition now, and kite-callsd asks for it again when the shell comes.
 **`plymouth-start.service`** failed once (51788932069), cause not known; the image test now prints the journal of every failed unit.
 
+**What may not be written down** (found by the audit in this very log): it is off on a phone, any program of the owner's could read numbers and PINs out of the places. It is kept only while
+`/run/kite/touch-log` exists (root makes it; the tests do), and never holds a touch on the lock screen or the keyboard. `kite-keyboard/taps` tells no places at all, and nothing, not even that there was a touch, of
+the keyboard and the lock screen: the time from key to key is a part of a PIN. The sign-in and the first start run in cage, which has neither. The shell, lock and sign-in print no digits, counts or times of keys.
+
 ## Found and mended on this day, by running it for the first time
 | Fault | What it did |
 |---|---|

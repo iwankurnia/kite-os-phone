@@ -29,7 +29,7 @@ if [ "${1:-}" = --together ] || [ "${1:-}" = --film ] || [ "${1:-}" = --locks ];
 case ${1:-} in
     --together) program=together/together.py; shift ;;
     --film) program=together/film_lock.py; shift ;;
-    --slow) program=together/slow.py; shift ;;
+    --slow) program=together/slow.py; shift; touch /run/kite/touch-log ;;      # the compositor keeps one while this is there
     --locks) program=together/locks.py; shift ;;
     --perf) program=perf.py; shift ;;
     --touch) program=behave.py; shift ;;

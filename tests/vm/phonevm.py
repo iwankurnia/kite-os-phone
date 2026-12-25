@@ -620,6 +620,7 @@ def second_start(folder, out, r):
     _w, _h, colours = vm.shot("02-login")
     r.check("the login page shows", colours > 40, "%d colours" % colours)
     before_the_sign_in(vm, r)
+    vm.run("touch /run/kite/touch-log")         # the compositor keeps a log of touches only while a test asks for it
     vm.touch(180, 60)
     vm.pin("111111", (84, 180, 276), (319, 407, 495, 583))
     time.sleep(6 * SLOW)

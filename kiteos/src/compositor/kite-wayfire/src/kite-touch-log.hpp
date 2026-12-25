@@ -2,14 +2,20 @@
 // touch screen's clock, how much later the compositor heard of it, and who got
 // it. For tests and for a phone on which a touch seems to be lost: with a
 // lag, the compositor was busy; without an entry, it never came.
-// Without its place (-1) on the lock screen and the keyboard: the log would tell
-// any program the PIN. (kite-mobile/touches; costs a few numbers for each finger, no timer.)
+//
+// A phone keeps no such log: any program of its owner's may ask for it, and the
+// places of fingers are a telephone number, a bank's PIN pad, a letter. It is kept only
+// while /run/kite/touch-log exists, which root makes (the tests do). And never a word of a
+// touch on the lock screen or the keyboard, not even its moment: the time from key to key
+// tells about a PIN as well. (kite-mobile/touches)
 #pragma once
 
 #include <cstdint>
 #include <deque>
 #include <nlohmann/json.hpp>
 #include <string>
+
+#include <unistd.h>
 
 namespace kite
 {
@@ -43,6 +49,11 @@ class touch_log_t
     }
 
   public:
+    static bool wanted()
+    {
+        return access("/run/kite/touch-log", F_OK) == 0;
+    }
+
     void down(int id, uint32_t ms, uint32_t now, double x, double y, bool ours, const std::string& on)
     {
         finger_t f;
