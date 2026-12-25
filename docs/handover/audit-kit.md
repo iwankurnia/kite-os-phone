@@ -52,7 +52,7 @@ gives freed memory back after one to two seconds, or at once when the kernel ask
   over before the app heard of it: the kit decides itself. Without the plug-ins, a pull that began on the sheet's content got stuck.
 - **X11 windows that draw before they are announced** are shown (`patches/wayfire/16`, kite-wayfire +kite3): a race in wlroots 0.18, laptops have it too.
 
-- **The log of touches** (`kite-mobile/touches`, from the shell) keeps no place on the lock screen and on the keyboard, and `kite-keyboard/tap` tells none on the lock screen: any program of the
+- **The log of touches** (`kite-mobile/touches`, from the shell) and `kite-keyboard/taps` say nothing of the lock screen and the keyboard, and the log is off unless root asks for it: any program of the
   person's could have read the PIN out of them. The shell's line of orders (`wf.Line`) and the long press by the compositor's word were read: nothing found.
 
 ## State

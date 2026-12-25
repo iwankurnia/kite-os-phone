@@ -467,9 +467,11 @@ class plugin_t : public wf::plugin_interface_t, public motion_listener_t
         if (phone && ev->event && ev->event->touch)
         {
             const auto at = kite::touch::point(ev->event->touch, ev->event->x, ev->event->y);
-            const bool secret = phone->secret(at);
-            touches.down(ev->event->touch_id, ev->event->time_msec, wf::get_current_time(), secret ? -1 : at.x, secret ? -1 : at.y,
-                ev->mode == wf::input_event_processing_mode_t::IGNORE, phone->in_front());
+            if (kite::touch_log_t::wanted() && !phone->secret(at))
+            {
+                touches.down(ev->event->touch_id, ev->event->time_msec, wf::get_current_time(), at.x, at.y,
+                    ev->mode == wf::input_event_processing_mode_t::IGNORE, phone->in_front());
+            }
         }
     };
 

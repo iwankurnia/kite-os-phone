@@ -111,6 +111,7 @@ class reel_t : public wf::plugin_interface_t
     wf::effect_hook_t camera = [this] ()
     {
         const auto fb = output->render->get_target_framebuffer();
+        times.push_back(wf::get_current_time());    // reading it back may take long when the chip draws for others too
         OpenGL::render_begin(fb);
         GL_CALL(glDisable(GL_SCISSOR_TEST));
         if (!small)
@@ -135,7 +136,6 @@ class reel_t : public wf::plugin_interface_t
         GL_CALL(glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data()));
         OpenGL::render_end();
         std::fwrite(pixels.data(), 1, pixels.size(), file);
-        times.push_back(wf::get_current_time());
     };
 };
 
