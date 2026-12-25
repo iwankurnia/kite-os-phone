@@ -11,6 +11,45 @@
 docs/BROWSER.md says why it is built this way.
 """
 import os
+import platform
 
+from gi.repository import GLib
+
+
+def _keep_the_cache_to_ourselves():
+    """The folder where all programs keep what they can make again, ~/.cache, and no page near it. Returns it.
+
+    WebKitGTK 2.54 (BubblewrapLauncher.cpp, bindGStreamerData) means to share ~/.cache/gstreamer-1.0 with the process of
+    every page, for writing, and shares the folder above it: all of ~/.cache. There lie the addresses of every page one
+    has visited (the icons' database), other sites' stored pages, and lists and drawings that other programs load as they
+    are: a page that had taken over its process could read the one and get out by the other. It does the same, meant so,
+    with ~/.cache/fontconfig. Nothing in its interface can stop either; but it shares only what is there. So it is told
+    that both are in a place that does not exist:
+    - the list of codecs by GST_REGISTRY. GStreamer itself asks GST_REGISTRY_1_0 first, and that names the true one
+      (Engine shares its folder, to read only);
+    - the fonts by GLib's idea of the cache folder, which it asks the environment for once and then keeps."""
+    cache = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    before = os.environ.get("XDG_CACHE_HOME")
+    os.environ["XDG_CACHE_HOME"] = NOWHERE
+    if GLib.get_user_cache_dir() != NOWHERE:            # rather no browser than one that shuts no page in
+        raise RuntimeError("kite-browser: something has asked for the cache folder before us")
+    if before is None:
+        del os.environ["XDG_CACHE_HOME"]
+    else:
+        os.environ["XDG_CACHE_HOME"] = before
+    os.environ["GST_REGISTRY"] = NOWHERE + "/codecs/none"
+    os.environ["GST_REGISTRY_1_0"] = os.path.join(cache, "gstreamer-1.0", "registry.%s.bin" % platform.machine())
+    # And the list is taken as it is. In a page's process the plug-ins stand under another path (/lib for /usr/lib), so
+    # it took every entry for an old one and looked through all plug-ins again, for every page with a film or a sound in
+    # it and before anything of that page was drawn: 0.4 s on a laptop. media_register() keeps the list right.
+    os.environ["GST_REGISTRY_UPDATE"] = "no"
+    return cache
+
+
+FOR_PAGES = ("GST_REGISTRY", "GST_REGISTRY_1_0", "GST_REGISTRY_UPDATE")        # nothing for other programs
+
+
+NOWHERE = "/run/kite-browser-has-none"
+CACHE = _keep_the_cache_to_ourselves()
 SHARE = os.environ.get("KITE_BROWSER_SHARE", "/usr/share/kite/browser")
 LIB = os.environ.get("KITE_BROWSER_LIB", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

@@ -31,11 +31,17 @@ What this says, and what it does not:
 - About half of Brave's memory as one meets it, a fifth less than Brave with its tabs discarded.
 - **A loaded tab is not smaller than Brave's.** With every tab loaded WebKit took 1286 MB, more than Brave: about 105 MB for each further tab against 63. We win by a smaller start and by not keeping tabs loaded.
 - **The price:** a tab let go loads again when it is opened, 0.2 to 0.9 s here from a server on the same machine; on the phone, over a network, longer.
-- **Slower than Brave:** a page of many elements built by a script (chat) by a quarter, a page with a film four times the first time and by half after that. Why the film is slow was not found: a list of codecs
-  made beforehand did not help. News is quicker, as less is let through; the map is a little slower, search alike.
+- **Slower than Brave:** a page of many elements built by a script (chat) by a quarter. That is the engine: with and without our rules it takes the same (`tests/browser/probe/hiding.py`). News is quicker, as less is let
+  through; the map is a little slower, search alike.
+- **A page with a film: the reason is found and gone, after these measurements.** A page's process looked through all of GStreamer's plug-ins before it drew its first letter, at the mere sight of a `<video>` or `<audio>`: it
+  has the plug-ins under another path than other programs, so it took the list of codecs they had made for an old one. Now it takes the list as it is, and the browser keeps it right. On the laptop, the same page before and
+  after (`tests/browser/probe/film.py`): drawn after 590-1460 ms, now 220-480, by how busy the laptop was; its first letters after up to 1 s, now 100-230. A page without a film: 30-100. Only a film within the first seconds of the very first start
+  still waits. The comparison with Brave was not repeated.
+- **What a tab costs:** 8 to 10 MB of its 105 are the 25,000 things to hide, kept once in each page's process. Looking them up by a script instead would save most of it and show some adverts for a moment; not done.
 - **From the command to the page** it is another 200 to 550 ms, for the hand-over (110 ms) and the new site's own process. Brave opened its tabs by its own interface in 5 to 30 ms more than the page took, with a process kept
   ready. Start of the browser, files not in memory: 1.4 to 2.7 s against 1.2 to 2.3; warm 0.65 to 0.72 against 0.45 to 0.51.
-- **One of the 14 advertising hosts was asked,** `connect.facebook.net`: EasyList names its scripts by path (`/fbevents.js` and others), and the measurement's path is another. Brave, with more lists, asked none.
+- **One of the 14 advertising hosts was asked,** `connect.facebook.net`: EasyPrivacy names its scripts by path (`/fbevents.js` and others), and the measurement's path is another. Since then KiteOS's own short list
+  (`kite.txt`) blocks the whole host but for the script that signs people in, and three more like it.
 - **Software drawing** also hides something: with WebKit's default on this machine ten loaded tabs took 2.7 GB, as every tab carried a software OpenGL (llvmpipe). On the phone Panfrost draws.
   What a tab costs there is unknown, decides whether this holds, and is the first thing to measure on it.
 - Squeezed to about 500 MB of free memory, no browser lost a tab (one run, with the engines alone).
@@ -77,7 +83,8 @@ On for every site, off for one by the switch in the Shields sheet.
 
 | | How |
 |---|---|
-| Advertisements and trackers | EasyList, EasyPrivacy, ABPindo (Indonesian and Malay sites): 121,000 network rules and 29,500 things to hide. WebKit compiles them; the 50 MB file is mapped once and shared by all tabs |
+| Advertisements and trackers | EasyList, EasyPrivacy, ABPindo (Indonesian and Malay sites), a few rules of our own: 121,000 network rules and 29,500 things to hide. WebKit compiles them; the 50 MB file is mapped once and shared by all tabs |
+| This phone and the house | a site of the internet cannot ask this phone's own ports, the router, printer or disks (by address, `.local`, `.lan` and the like). Pages of the house may ask each other. Not covered: a name on the internet that leads to an address in the house |
 | Cookie banners | EasyList Cookie List, a switch in Settings, off as in Brave |
 | Counts | for the page, and 30 days on the new tab page |
 | https first | WebKit's own rule rewrites the address before anything is sent. No answer: a warning, and "open it all the same" for that host until the browser ends. A wrong certificate is offered as http only when the link itself was http |
@@ -86,10 +93,20 @@ On for every site, off for one by the switch in the Shields sheet.
 | Global Privacy Control | header and property |
 | Fingerprinting | **less, not gone**: one name for every KiteOS phone, one language, no gamepads, voices, click measurement or list of cameras. Canvas, WebGL and fonts are not disguised: WebKitGTK has no such protection, and a script that fakes it is itself a mark |
 | Forget this site when I close it | cookies, storage, permissions, history |
+| Clear browsing data | for an hour, a day, a week or all. WebKitGTK cannot tell how old a cookie is; for a time all cookies of the sites used in it go, older ones of theirs too |
 | Private tabs | in memory only, no history, cookies or site settings on the disk |
 
 **What the translation loses:** 1,157 rules of 150,000 (redirects to harmless scripts, page scripts, rules for "google.*"). So adverts inside a video stream, as YouTube's, are not all
-blocked where Brave's scripts do it. Of `adblock-rust`'s translation four things were mended: `||t.co^` also blocked t.com, exceptions to hiding had no effect, every rule stood alone, and
+blocked where Brave's scripts do it.
+
+**Missing against Brave, in plain words:**
+- Its extra lists (uBlock's filters and its own), and the scripts and stand-ins they put into pages: adverts in YouTube's films, "please switch off your ad blocker", some newspapers.
+- Trackers that hide behind a name of the site itself (CNAME): WebKit tells nobody where a name leads.
+- Disguise of canvas, WebGL, fonts, sound and screen size. A site that wants to can still tell this phone from others.
+- A warning before known dangerous sites (Safe Browsing). Neither lists nor certificates replace it: read the address.
+- One store of cookies for each pair of sites: we refuse the cookies of others altogether, which is stricter and breaks a few embedded sign-ins; Shields do not change that.
+
+Of `adblock-rust`'s translation four things were mended: `||t.co^` also blocked t.com, exceptions to hiding had no effect, every rule stood alone, and
 2,900 rules of the Indonesian list (`[href^=...]`, `[title^=...]`) were asked of every element of every page: a page of 17,000 elements took 1.6 s in place of 0.2 s until they were asked of links and
 pictures only (`tests/browser/probe/hiding.py`). And WebKit went through all rules that name a site for every picture a page asks for, 0.17 ms each: 0.4 s for the chat's 2500, until those rules were asked for pages and frames only
 (0.02 to 0.03 s since; Browser probe 51743435317 and 51745018784).
@@ -120,7 +137,11 @@ place on the page and form text, never passwords. Coming back, the picture stand
   "document viewer" 1435. A memory limit per process saved 8 % and made hidden pages work four times as hard. None is used.
 
 ## Security
-- Each tab's process sits in WebKit's sandbox (bubblewrap: own files, processes and users; seccomp). Checked in CI: it sees neither history nor cookies.
+- Each tab's process sits in WebKit's sandbox (bubblewrap: own files, processes and users, no network; seccomp). Checked in CI by trying: it can write nothing that anybody else reads, and sees neither history, cookies nor
+  the cache.
+- **What a page that has taken over its process still gets** (WebKitGTK gives it to every page, and there is no switch): the sound server, and through it **the microphone and what other apps play**; the video devices, which it
+  needs for the film decoder; the graphics chip; a window of its own on the screen. Of the compositor's protocols only those an app in a sandbox may have (kite-wayfire knows it by `/.flatpak-info`): no pictures of the screen, no
+  keyboard, no clipboard in the background. A page that has not found a hole in the engine gets none of this without the question. Worth doing in KiteOS's sound settings: no recording for such clients unless the browser was allowed to.
 - **Each site has a process of its own, checked, not assumed.** WebKitGTK does this only when it is asked to in this API. `tests/browser/engine_test.py` walks one tab between sites (typed, link, redirect of the page and of
   the server, back, forward, let go and brought back, restored from the last start, a shared process) and writes down for every process which sites it has shown in its life: never more than one.
 - **The price against Chromium, in plain words.** If a page finds a hole in the engine and takes over its process, it can reach everything in that process. In Chromium that is one site. Here it is also
@@ -132,17 +153,22 @@ place on the page and form text, never passwords. Coming back, the picture stand
 - A question names the site that asks (a frame of another site by its own name); a "yes" counts only after 0.6 s; three questions, three downloads, one new tab a tap, then no more. Answers are kept for host and
   port. A frame learns what the page around it may do only when the page shares that with it (`allow="geolocation"`), as the web's rules have it.
 - Certificates: a wrong one can be passed "all the same" after a second question, for that host until the browser ends; **not** when the site has said on an earlier visit that it always has a good one (HSTS).
-  Known gap: a name under such a site (`x.example.com` for `example.com`) that was never visited can still be passed.
+  That goes for names under such a site, too, when it has said so (`includeSubDomains`). There is no list of such sites made beforehand, so a first visit is not covered.
 - Something without encryption on an https page takes the sign of the secure connection away.
 - Downloads get a harmless name, are never opened by themselves; programs, by name or by what is in the file, are not opened from the browser at all. The file remembers the site it is from, not the
   address (WebKit would write the whole of it there), and nothing when it is from a private tab.
 - Private tabs: no history, cookies, answers, icons or allowed hosts on the disk, no notifications, "Private tab" as the window's title. What remains: the files somebody saves, and Task view's picture
   of the page while the window is open.
 - A web app has no bars on its own site only; anywhere else, or without encryption, its window says where one is, like the browser.
-- The list of codecs (`~/.cache/gstreamer-1.0`) can be read by pages, not written. WebKit shares it for writing, and it names files that Music and Camera load as programs: a taken-over page could have got out that way. Checked in CI
-  in the mount table of a page's process.
+- **`~/.cache` stays out.** WebKitGTK (2.52, 2.54 and its newest source on 25 December 2026) means to share the list of codecs (`~/.cache/gstreamer-1.0`) with every page, for writing, and shares the folder above it (`BubblewrapLauncher.cpp`, `bindGStreamerData`): all of
+  `~/.cache`, with the addresses of every page one has visited, other sites' stored pages, and files that Music and Camera load as programs. Our own share "to read only" lay underneath it, and the test looked at that one. Now WebKit
+  is told of a place that does not exist (`kitebrowser/__init__.py`), pages see the list of codecs alone, to read, and the test tries to write. **Every program with WebKitGTK's sandbox has this**; worth a report to its makers.
 - Not in a sandbox: the browser itself and WebKit's network process (that is how WebKitGTK is made). A page reaches them only through its own process.
 - Fixes for the engine come from Debian's security archive with the system's updates. The browser notices that its library was replaced and starts anew by itself when it is left or the next tab is opened, unless something would be lost.
+
+## Words of a page
+A finger that stays on a word marks it; two handles take more or less, the page follows at the edges, and Copy, Paragraph, Search and Share stand in the bar's place (`choose.py`; the page cannot see or
+move the handles). In a frame of another page only the word or its paragraph can be had.
 
 ## Keyboard
 Opens on a tap into any field, frames included, with the page's `type` and `inputmode`; not when a script sets the focus. The text around the cursor is told, so suggestions can work. The field scrolls into sight.
@@ -161,9 +187,11 @@ GStreamer decodes; when the phone's decoder is switched on (`VIDEO.md`) `v4l2h26
 | The engine against servers with made-up sites and certificates: blocking, https, cookies, processes and sites, pausing, letting go, crashes, 50 tabs, sandbox, address bar | `tests/browser/engine_test.py` |
 | Fields and KiteOS's keyboard, with a finger | `tests/browser/ime.py` |
 | Every screen, light, dark, 160 % words, with the kit's measured checks | `tests/browser/screens`, `screens.sh` |
-| A finger dragging in a sheet and on the tabs | `tests/browser/drag_test.py` |
+| A finger dragging in a sheet, on the tabs, and a handle of chosen words | `tests/browser/drag_test.py` |
+| The whole program: tabs at rest, the way from a web app to the browser and back | `tests/browser/app_test.py` |
 
-`tools/browser-bench` has the memory measurements, `tests/browser/probe` single questions to the engine.
+`tools/browser-bench` has the memory measurements, `tests/browser/probe` single questions to the engine (`film`, `hiding`, `flash`, `textures`, `processes`). `tools/local browser OUT film engine screens=menu,find` runs some of them on
+the laptop; all pictures at once and the fields need more memory than a test may have there: GitHub.
 
 ## First day on the phone
 1. `python3 tools/browser-bench/phone.py`, about ten minutes, nothing else open. It prints what 1, 3, 6 and 10 tabs cost with and without the graphics chip, counted three ways, and the frames while
@@ -173,14 +201,18 @@ GStreamer decodes; when the phone's decoder is switched on (`VIDEO.md`) `v4l2h26
 3. Leave the browser for a minute, come back; open 20 tabs of ordinary sites; `kite-life status`.
 
 ## Not done
-- Camera as a source for a file upload (only files); printing; a password store or filling in passwords; real text selection with handles (a long press offers the word and the paragraph).
+- **A password store,** and filling in passwords. For the only browser of a phone this is what one will miss first; signing in lasts as long as the site's cookie does.
+- Camera as a source for a file upload (only files); printing; the list of downloads after a restart (the files stay).
+- The name of a film in a private tab stands on the lock screen while it plays: WebKit tells the system itself.
 - KiteOS's share sheet: asked for as `org.kiteos.Share1`, `ShareText(title, address)`; until the shell offers it, a sheet of our own.
 - A key of the owner's could sign lists that KiteOS itself collects. Not needed for safety as said above; it would hide from the lists' makers which phones ask.
 
 ## Audits
+The fourth, independent round is in `handover/audit-browser.md`.
+
 | Round | Question | Found, all mended |
 |---|---|---|
 | 1, by the track | what can a page do? | a tab kept its process across sites (the engine must be asked); a page could stand for a moment under the address of a site that did not load; questions named the address asked for, not the asker; a link to another site opened inside the page's process; private tabs left Shields and zoom of a site on the disk; one frame's empty field could hide another's unsent text |
 | 2, by the track | does it hold in daily use? | WebKit kept up to 30 left processes; tabs were not paused at all in the finished program; a tab could be stopped with its neighbour while on screen; 2 MB of pictures written after every page; an answer to a certificate warning could count for another site; an update of the engine under a running browser; a full disk; hiding rules (above) |
 | 3, by its second keeper, who had not written it | what can a hostile page reach; what do private tabs leave behind? | hosts opened without encryption stood in a rules file on the disk, private ones too, for good; WebKit wrote every file's whole address onto it, from private tabs too; a wrong certificate could be passed where the site forbids it; a frame that wants its stored data asked under the page's name; answers counted for every port; a web app that had led elsewhere hid its address after scrolling; private notifications; the icons' database kept the history that was deleted; a sheet's switch could count for the page that had taken the place of the one it named; "Leave this page?" could be used to hold somebody; WebKit lets pages write GStreamer's list of plug-ins, which other apps load from: a way out of the sandbox for a page that has taken over its process. No other way found from a page to the browser, its files or another site's process |
-| | independent, on the whole | **not yet**: `AUDITS.md` asks for rounds by somebody who did not write it |
+| 4, independent, two rounds | security, privacy, use, speed | `handover/audit-browser.md` |

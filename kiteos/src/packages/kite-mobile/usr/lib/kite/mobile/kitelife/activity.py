@@ -32,7 +32,7 @@ SERVERS = ("adb", "tmux: server", "screen", "gpg-agent", "ssh-agent", "dirmngr",
 # What must not be stopped half way, also when somebody typed it in a terminal: it holds the phone awake.
 INSTALLERS = ("apt", "apt-get", "aptitude", "dpkg", "flatpak", "kite-update")
 # How browsers and others call a file that is not all there yet.
-UNFINISHED = (".crdownload", ".part", ".partial", ".download", ".aria2")
+UNFINISHED = (".crdownload", ".wkdownload", ".part", ".partial", ".download", ".aria2")
 
 
 # ---------------------------------------------------------------- processes --

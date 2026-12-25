@@ -1,4 +1,5 @@
 """A Wayfire without a screen, 1080 x 2220 at scale 3 as the phone's, and its fingers. Runs as the user kite."""
+import atexit
 import json
 import os
 import socket
@@ -29,6 +30,9 @@ def env(**more):
 class Wayfire:
     def __init__(self, log):
         subprocess.run("mkdir -p -m 700 %s; chown kite:kite %s; [ -n \"$KITE_LOCAL\" ] || chmod a+rw /dev/dri/*" % (RUN, RUN), shell=True, check=False)
+        for name in os.listdir(RUN):            # of one that ran here before: this one would be taken for it
+            if name == "wayfire.sock" or name.startswith("wayland-"):
+                os.unlink(os.path.join(RUN, name))
         with open("/tmp/wayfire.ini", "w", encoding="ascii") as f:
             f.write(CONFIG)
         nodes = sorted("/dev/dri/" + n for n in os.listdir("/dev/dri") if n.startswith("card"))    # it allocates its screen on a card
@@ -44,6 +48,7 @@ class Wayfire:
         for node in nodes:
             self.process = subprocess.Popen(USER + ["wayfire", "-c", "/tmp/wayfire.ini"], stdout=self.log, stderr=self.log, env=env(
                 WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1", WLR_RENDER_DRM_DEVICE=node, _WAYFIRE_SOCKET=RUN + "/wayfire.sock", **soft))
+            atexit.register(self.process.kill)
             for _ in range(100):
                 time.sleep(0.1)
                 names = os.listdir(RUN)
@@ -61,8 +66,12 @@ class Wayfire:
 
     def ask(self, method, **data):
         text = json.dumps({"method": method, "data": data}).encode()
-        self.socket.sendall(struct.pack("<I", len(text)) + text)
-        size = struct.unpack("<I", self.socket.recv(4, socket.MSG_WAITALL))[0]
+        try:
+            self.socket.sendall(struct.pack("<I", len(text)) + text)
+            size = struct.unpack("<I", self.socket.recv(4, socket.MSG_WAITALL))[0]
+        except (OSError, struct.error):
+            time.sleep(0.5)
+            raise SystemExit("Wayfire has ended, code %s (-9: no memory left for it)" % self.process.poll()) from None
         return json.loads(self.socket.recv(size, socket.MSG_WAITALL))
 
     def tap(self, x, y, hold=0.08):

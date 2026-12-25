@@ -123,6 +123,9 @@ class Tree(unittest.TestCase):
         os.symlink("/home/x/Downloads/big.iso.crdownload", folder + "/5")
         self.assertTrue(activity.unfinished([79, 80]))
         self.assertFalse(activity.unfinished([79]))
+        os.unlink(folder + "/5")                # KiteOS's own browser: WebKit calls it so
+        os.symlink("/home/x/Downloads/big.iso.wkdownload", folder + "/5")
+        self.assertTrue(activity.unfinished([80]))
         self.assertFalse(activity.transferring((0, 0), (0, 9000), 3))
         self.assertTrue(activity.transferring((0, 0), (0, 9000), 3, slowly=True))
         self.assertFalse(activity.transferring((0, 0), (0, 900), 3, slowly=True))
