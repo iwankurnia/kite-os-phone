@@ -56,6 +56,11 @@ def before_the_pin(vm, r, account):
     _code, text = vm.run(as_owner(account, "systemctl --user list-timers --all --no-pager") + "; journalctl -b --no-pager -o cat | grep -i 'kite-clock\\|kite-waiting' | tail -n 20", 60)
     r.check("an alarm that comes due rings before the sign-in", ok)
     r.note("Alarms before the sign-in", text)
+    vm.wait("ls /run/kite-alarm/1000 | grep -q .", "the alarm's door", 60)
+    time.sleep(4 * SLOW)
+    vm.shot("02-login-real-alarm", 2, 20)
+    vm.drag(40, 660, 320, 660)
+    r.check("and is stopped there, with the home shut", vm.wait("! ls /run/kite-alarm/1000 | grep -q .", "the alarm's end", 30))
     _code, text = vm.run("journalctl -b --no-pager -o short-monotonic -u kite-crypt -u user@1000 | tail -n 30", 60)
     r.note("The start of the encrypted home", text)
 

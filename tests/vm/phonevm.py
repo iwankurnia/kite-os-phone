@@ -555,11 +555,12 @@ def second_start(folder, out, r):
     time.sleep(5 * SLOW)
     _w, _h, colours = vm.shot("02-login")
     r.check("the login page shows", colours > 40, "%d colours" % colours)
-<<<<<<< HEAD
     encryption.before_the_pin(vm, r, ACCOUNT)
-=======
+    # the next one writes a clock of its own; what the real alarm changed is to be taken over by the sign-in
+    clock = "/home/%s/.config/kite/clock.json" % ACCOUNT
+    vm.run("cp -p %s /run/clock.kept" % clock)
     before_the_sign_in(vm, r)
->>>>>>> origin/wip/mobile-shell
+    vm.run("cp -p /run/clock.kept %s" % clock)
     vm.pin("111111", (84, 180, 276), (319, 407, 495, 583))
     time.sleep(6 * SLOW)
     vm.shot("02-login-wrong", 2, 12)
