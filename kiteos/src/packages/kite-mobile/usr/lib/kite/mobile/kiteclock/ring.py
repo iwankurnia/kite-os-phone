@@ -37,7 +37,7 @@ class Ring:
         self.number = self.note = 0
         self.over = False
         self.inhibitor = None
-        self.player = self.buzz = None
+        self.player = self.buzz = self.beside = None
         self.busy = False                       # a call
         self.worker = sound.Worker()
         self.loud = sound.Loud(self.worker)
@@ -82,14 +82,21 @@ class Ring:
         if self.buzz is None and (self.alarm.get("vibrate", True) or not wanted):
             self.buzz = sound.Buzz(self.bus, EVENTS[self.kind], "org.kiteos.Clock")
         if self.player is None and wanted and not self.busy:
-            self.loud.hold(max(20, self.levels["alarm"]))       # never so low that nobody could hear it
-            self.player = sound.Player(self.plan["sound"], "alarm", rise=self.kind == "alarm")
+            rise, spare = self.kind == "alarm", sound.tone("classic")
+            mine = self.player = sound.Player(self.plan["sound"], "alarm", rise=rise, spare=spare)
+
+            def beside(sink):
+                if self.player is mine:
+                    self.beside = sound.Player(mine.path, "alarm", rise=rise, spare=spare, sink=sink)
+            self.loud.hold(max(20, self.levels["alarm"]), beside)       # never so low that nobody could hear it
 
     def stop_sound(self):
         if self.player is not None:
             self.player.stop()
+            if self.beside is not None:
+                self.beside.stop()
             self.loud.release()
-            self.player = None
+            self.player = self.beside = None
 
     def calls(self, calls):
         if calls is None:
@@ -127,7 +134,11 @@ class Ring:
         self.drop_note()
 
     def lost(self, *_):
+        """The phone's service is gone, perhaps in the middle of a call that kept us quiet.
+        If it does not come back, nobody tells us that the call is over."""
         self.number = 0
+        if self.busy:
+            GLib.timeout_add(SERVICE_WAIT, lambda: self.number or self.calls([]) and False)
 
     def end_screen(self):
         if self.number:
@@ -176,6 +187,8 @@ class Ring:
     # -- the end
     def finish(self, answer):
         if self.over:
+            if answer == "closed":
+                self.loop.quit()
             return
         self.over = True
         self.stop_sound()
@@ -186,6 +199,12 @@ class Ring:
             said = self.answered(answer)            # words that are left to say: (title, text)
         except Exception as e:                      # noqa: BLE001 - the ring still ends
             log("%s" % type(e).__name__)
+        if isinstance(said, float):                 # nobody else wakes us again: we wait ourselves, and stay awake
+            self.end_screen()
+            self.drop_note()
+            self.worker.wait()
+            GLib.timeout_add(int(said * 1000), lambda: self.loop.quit() and False)
+            return
         self.end_screen()
         if said:
             self.notify(*said, actions=[], urgency=1)
@@ -227,11 +246,18 @@ def main(args):
     round_ = (data["snoozed"].get(item) or {}).get("round", 0) if kind == "alarm" else 0
     timer = dict(cd.find(data["timers"], item) or {}) if kind == "timer" else {}
     plan = clockring.prepare(kind, item, due, now, tz, data, twelve)
-    cd.save(data)
+    keep(data)
+    if plan is None and kind == "alarm" and cd.find(data["alarms"], item) is None and not cd.readable():
+        # systemd knows of an alarm and its file cannot be read: better one ring too many
+        alarm = cd.new_alarm(name="Alarm")
+        clock = datetime.datetime.fromtimestamp(now, tz)
+        alarm.update(id=item, hour=clock.hour, minute=clock.minute)
+        plan = clockring.prepare(kind, item, None, now, tz, {"alarms": [alarm], "timers": [], "snoozed": {}}, twelve)
+        plan.update(sync=False, snooze=0, actions=["dismiss", "Dismiss"])
     if plan is None:
         return 0
     if plan["sync"]:
-        cd.sync_units(data["alarms"])
+        tidy(lambda: cd.sync_units(data["alarms"]))
     if alarm.get("kind") == "bedtime":
         if plan["verdict"] == "ring":
             bedtime(alarm, data, now, tz)
@@ -243,28 +269,46 @@ def main(args):
         plan.update(title=alarm["name"], time=datetime.datetime.fromtimestamp(now, tz).strftime("%H:%M") if not twelve else
                     cd.clock_text(datetime.datetime.fromtimestamp(now, tz).hour, datetime.datetime.fromtimestamp(now, tz).minute, True),
                     text="Snoozed from %s" % clock if round_ or due is not None else "")
-        quiet_until_now(data)
+        tidy(lambda: quiet_until_now(data))
     else:
         plan.update(title=timer.get("name") or "Timer", time=cd.hms(timer.get("total", 0), always_hours=False), text="Time is up", snooze=0)
+
+    again = []                      # when to ring once more, if systemd does not take a snooze
 
     def answered(key):
         fresh = cd.load()
         if key == "snooze" and plan["snooze"] or key == "unanswered" and plan["snooze"] and round_ < AGAIN:
-            clockring.snooze(fresh, item, plan["snooze"], time.time())
-            if item in fresh["snoozed"]:
-                fresh["snoozed"][item]["round"] = round_ + 1 if key == "unanswered" else 0
-                cd.save(fresh)
-                return None
-            return "Snooze did not work", "Set another alarm if you want to sleep on."
+            alone = not clockring.snooze(fresh, item, plan["snooze"], time.time())
+            wait = plan["snooze"] * 60.0 * float(os.environ.get("KITE_TEST_SPEED", "1"))
+            if alone:
+                fresh["snoozed"][item] = {"until": time.time() + wait, "unit": ""}
+                again.append(int(fresh["snoozed"][item]["until"]))
+            fresh["snoozed"][item]["round"] = round_ + 1 if key == "unanswered" else 0
+            keep(fresh)
+            return wait if alone else None
         if key == "restart":
             clockring.restart_timer(fresh, item, time.time())
-            cd.save(fresh)
+            keep(fresh)
         elif key == "unanswered":
             missed = plan["missed"]
             return missed["summary"], texts.one_line(missed["body"])
         return None
     rings(kind, item, plan, alarm, answered, float(os.environ.get("KITE_CLOCK_RING_S", cd.RING_S)))
+    if again:
+        os.execv(sys.executable, [sys.executable, cd.PROGRAM, "--ring", kind, item, "--due", str(again[0])])
     return 0
+
+
+def keep(data):
+    """Write it down. It rings whether there is room for that or not."""
+    tidy(lambda: cd.save(data))
+
+
+def tidy(work):
+    try:
+        work()
+    except OSError as e:
+        log("%s" % type(e).__name__)
 
 
 # ---------------------------------------------------------------- bedtime --
@@ -316,7 +360,8 @@ def restore():
     again, or ring now when they came due meanwhile. Alarms are looked at as well."""
     from kiteapps import clockdata as cd, clockring
     data, now = cd.load(), time.time()
-    cd.sync_units(data["alarms"])
+    if cd.readable():
+        tidy(lambda: cd.sync_units(data["alarms"]))
     changed, starts, missed = False, [], []
     for item, snoozed in list(data["snoozed"].items()):
         alarm = cd.find(data["alarms"], item)
@@ -344,7 +389,7 @@ def restore():
             starts.append((timer["unit"], timer["deadline"], "timer", timer["id"], "KiteOS Clock: timer"))
             changed = True
     if changed:
-        cd.save(data)                           # before the first can ring: it reads this file
+        keep(data)                              # before the first can ring: it reads this file
     for start in starts:
         cd.schedule(*start)
     for name in missed:

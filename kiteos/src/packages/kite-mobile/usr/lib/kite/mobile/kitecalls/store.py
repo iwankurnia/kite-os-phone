@@ -57,9 +57,17 @@ def now_ms():
     return int(time.time() * 1000)
 
 
+def busy(error):
+    """Another program is writing: wait a moment, there is room."""
+    return (getattr(error, "sqlite_errorname", "") or "").startswith(("SQLITE_BUSY", "SQLITE_LOCKED"))
+
+
 class Store:
-    def __init__(self, file=None, region=numbers.DEFAULT):
-        self.file, self.region = file or path(), region
+    """PATIENCE: seconds it waits while another program writes. The service must ring
+    meanwhile and has little."""
+
+    def __init__(self, file=None, region=numbers.DEFAULT, patience=10):
+        self.file, self.region, self.patience = file or path(), region, patience
         self.db = None
         self.broken = None              # where a file that could not be read was put
         self.kept, self.unsaved, self.last_unsaved = {}, [], 1 << 30        # calls the disk had no room for
@@ -114,8 +122,41 @@ class Store:
         finally:
             os.umask(old)
 
+    def damaged(self):
+        """Something could not be read. If the file itself is broken, it is put aside and a
+        new one begun, as at the start. -> True when that was so"""
+        if self.temporary:
+            return False
+        try:
+            found = self.db.execute("PRAGMA quick_check(1)").fetchone()[0]
+            for table in ("threads", "texts", "calls", "blocked", "reminders"):
+                self.db.execute("SELECT 1 FROM %s LIMIT 1" % table).fetchone()
+        except sqlite3.OperationalError as e:
+            found = "" if "no such" in str(e) else "ok"         # a full disk or a lock is no damage
+        except sqlite3.DatabaseError:
+            found = ""
+        if found == "ok":
+            return False
+        self.close()
+        self.broken = "%s.broken-%d" % (self.file, time.time())
+        try:
+            for end in ("", "-wal", "-shm"):
+                if os.path.exists(self.file + end):
+                    os.replace(self.file + end, self.broken + end)
+        except OSError:
+            pass
+        self.open()
+        return True
+
+    def replaced(self):
+        """The file is not the one we have open: the service has put that aside."""
+        try:
+            return not self.temporary and os.stat(self.file).st_ino != self.inode
+        except OSError:
+            return False
+
     def _open(self, file=None):
-        db = self.db = sqlite3.connect(file or self.file, timeout=10, isolation_level=None)
+        db = self.db = sqlite3.connect(file or self.file, timeout=self.patience, isolation_level=None)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA journal_mode = WAL")
         db.execute("PRAGMA synchronous = FULL")         # a text the modem has forgotten must survive a flat battery
@@ -130,6 +171,7 @@ class Store:
                 db.execute("PRAGMA user_version = %d" % VERSION)
             elif version > VERSION:
                 raise RuntimeError("phone.db is from a newer KiteOS (%d)" % version)
+        self.inode = os.stat(self.file).st_ino if file is None else 0
 
     def close(self):
         if self.db is not None:
@@ -217,6 +259,8 @@ class Store:
         with self:
             if modem:
                 old = self._one("SELECT id, thread, state, text FROM texts WHERE modem = ?", modem)
+                if old is not None and old["state"] != "part" and old["text"] != text:
+                    old = None              # a name given out again: another text, not that one
                 if old is not None:
                     if old["state"] == "part" and state == "in":
                         self.db.execute("UPDATE texts SET text = ?, state = 'in', time = ? WHERE id = ?", (text, now, old["id"]))
@@ -234,7 +278,14 @@ class Store:
         may still have it (its names are given out anew each time)."""
         row = self._one("SELECT t.id FROM texts t JOIN threads h ON h.id = t.thread WHERE t.out = 0 AND t.modem IS NOT NULL "
                         "AND t.modem NOT LIKE ? AND t.sent IS ? AND t.text = ? AND h.key = ?",
-                        modem_run + "%", sent, text, self.key(number))
+                        modem_run + "|%", sent, text, self.key(number))
+        return row["id"] if row else None
+
+    def part_of(self, number, sent, modem_run):
+        """The line that stands for a long text of which a part was missing, from an earlier
+        run of the modem's service; now the whole one is here."""
+        row = self._one("SELECT t.id FROM texts t JOIN threads h ON h.id = t.thread WHERE t.state = 'part' AND t.sent IS NOT NULL "
+                        "AND t.modem NOT LIKE ? AND t.sent = ? AND h.key = ?", modem_run + "|%", sent, self.key(number))
         return row["id"] if row else None
 
     def forgotten(self, text_id):

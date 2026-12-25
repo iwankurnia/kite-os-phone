@@ -476,7 +476,8 @@ class CallView(Gtk.Box):
             if call is None:
                 continue
             state = {"dialling": "Calling", "ringing out": "Ringing", "held": "On hold", "waiting": "Waiting"}.get(call["state"], "")
-            time_ = ui.running(time.time() * 1000 - call["answered"]) if call["answered"] else ""
+            # a clock nobody sets: networks tell the time just when a call begins
+            time_ = ui.running(GLib.get_monotonic_time() // 1000 - call["since"]) if call.get("since") else ""
             label.set_text(" · ".join(w for w in (state, time_) if w) or "Connecting")
             ctx = label.get_style_context()
             (ctx.add_class if call["state"] == "held" else ctx.remove_class)("kc-held")

@@ -698,6 +698,7 @@ fn emergency_without_a_sim() {
     assert_eq!(p.events, ["call start 1 out", "call active 1", "call end 1"]);
     p.later(5000);
     assert!(!p.cp.radio);
+    p.later(REGISTRATION_HOLD);
     assert_eq!(p.m.next_timer(), None);
 
     // no network takes it: tried again, then the person hears so

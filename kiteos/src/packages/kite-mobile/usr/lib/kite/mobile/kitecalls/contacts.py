@@ -41,8 +41,8 @@ def path():
 
 
 class Contacts:
-    def __init__(self, file=None, region=numbers.DEFAULT):
-        self.file, self.region, self.db = file or path(), region, None
+    def __init__(self, file=None, region=numbers.DEFAULT, patience=10):
+        self.file, self.region, self.db, self.patience = file or path(), region, None, patience
         try:
             self._open()
         except sqlite3.Error:
@@ -53,7 +53,8 @@ class Contacts:
                     self.db.row_factory = sqlite3.Row
                     if "memory" in name:
                         self._make()
-                    self.db.execute("SELECT count(*) FROM people, numbers LIMIT 1").fetchone()
+                    for table in ("people", "numbers"):
+                        self.db.execute("SELECT 1 FROM %s LIMIT 1" % table).fetchone()
                     break
                 except sqlite3.Error:
                     if self.db is not None:
@@ -67,7 +68,7 @@ class Contacts:
     def _open(self):
         old = os.umask(0o077)
         try:
-            db = self.db = sqlite3.connect(self.file, timeout=10, isolation_level=None)
+            db = self.db = sqlite3.connect(self.file, timeout=self.patience, isolation_level=None)
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA journal_mode = WAL")
             db.execute("PRAGMA foreign_keys = ON")
@@ -149,7 +150,7 @@ class Contacts:
         row = self.db.execute("SELECT card, photo, favourite FROM people WHERE uid = ? AND deleted IS NULL", (uid,)).fetchone()
         if row is None:
             return None
-        person = vcard.read(row["card"])[0]
+        person = next(iter(vcard.read(row["card"])), None) or vcard.Person("")      # one damaged card shuts no page
         person.uid, person.photo, person.favourite = uid, row["photo"] or b"", bool(row["favourite"])
         if person.name in [person.org] + [n for _l, n in person.phones] + [m for _l, m in person.emails]:
             person.name = ""                    # only what the card had to be called; nobody typed it
@@ -320,7 +321,7 @@ def _sort(name):
 def small_photo(data):
     """DATA (a JPEG or PNG file) as a square JPEG of at most PHOTO px; b"" when it
     is no picture."""
-    if not data:
+    if not data or _too_large(data):
         return b""
     try:
         import gi
@@ -342,6 +343,12 @@ def small_photo(data):
         return bytes(out) if ok else b""
     except (GLib.Error, AttributeError):
         return b""
+
+
+def _too_large(data):
+    """A PNG is unpacked whole before it is made small, and a small file can hold a very
+    large one."""
+    return data[:4] == b"\x89PNG" and int.from_bytes(data[16:20], "big") * int.from_bytes(data[20:24], "big") > 24_000_000
 
 
 def _bounded(loader, width, height):

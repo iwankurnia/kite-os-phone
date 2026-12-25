@@ -16,7 +16,7 @@ import time
 
 from gi.repository import Gio, GLib
 
-from . import conf, contacts, emergency, mm, notes, numbers, screen, sensors, sound, store, texts
+from . import conf, contacts, direct, emergency, mm, notes, numbers, screen, sensors, sound, store, texts
 
 NAME, PATH = "org.kiteos.Calls1", "/org/kiteos/Calls1"
 PEOPLE, PEOPLE_PATH = "org.kiteos.Contacts1", "/org/kiteos/Contacts1"
@@ -34,7 +34,13 @@ NUMBER_WAIT = 700               # ms
 HANG_UP_FIRST = 800             # ms from ending a call to dialling for help
 RADIO_WAIT = 40                 # s an emergency call waits for the radio after aeroplane mode
 HOST_WAIT = 3                   # s, until the notification helps out for a missing screen
+PART_KEEP = 3 * 86400            # s the modem keeps the parts of a text whose rest does not come
+PARTS_KEPT = 20                 # so many of them at most: its places are few, and anybody can send halves
+BUSY_WAIT = 2000                # ms, then again, when another program was writing
+PATIENCE = 1.0                  # s for that program to finish; meanwhile nothing rings
 AGAIN_WITHIN = 180              # s: a second call of the same person within this passes Do not disturb
+
+NO_SIM_HELP = "Without a SIM card that works the phone tries any network in reach, but not every network takes such a call. Use another phone if one is near."
 
 XML = """
 <node>
@@ -113,6 +119,11 @@ class Refused(Exception):
         self.name, self.words = name, words
 
 
+def mono_ms():
+    """Runs on whatever the clock is set to; the same for every program (GLib.get_monotonic_time)."""
+    return GLib.get_monotonic_time() // 1000
+
+
 def variant(value):
     if isinstance(value, bool):
         return GLib.Variant("b", value)
@@ -135,8 +146,10 @@ class Talk:
     def __init__(self, row, number, incoming, state):
         self.id, self.number, self.incoming, self.state = row, number, incoming, state
         self.path = None
+        self.direct = False                 # a call for help past ModemManager (direct.py)
         self.begun = store.now_ms()
         self.answered = 0
+        self.since = 0                      # when it was answered, by the clock nobody sets (ms)
         self.name = self.uid = self.label = ""
         self.photo = False
         self.known = False
@@ -224,8 +237,8 @@ class Phone:
         self.bus, self.system = session, system
         self.settings = conf.load()
         region = conf.region(self.settings)
-        self.store = store.Store(region=region)
-        self.people = contacts.Contacts(region=region)
+        self.store = store.Store(region=region, patience=PATIENCE)
+        self.people = contacts.Contacts(region=region, patience=PATIENCE)
         self.talks = []
         self.hosts, self.viewing = {}, {}           # bus names -> what they show
         self.host_tries, self.host_timer, self.falls = 0, 0, 0
@@ -234,7 +247,7 @@ class Phone:
         self.can_hold = True
         self.told = {}
         self.sending, self.send_timer, self.tries = 0, 0, {}
-        self.parts, self.full, self.room_timer = {}, False, 0
+        self.parts, self.halves, self.full, self.room_timer = {}, [], False, 0
         self.near, self.near_ignored, self.dark = False, False, False
         self.key_watch = None
         self.power_used = 0.0
@@ -255,6 +268,7 @@ class Phone:
         self.registrations = [session.register_object(p, i, self.on_call, self.on_get, self.on_set)
                               for p, i in ((PATH, NODE.interfaces[0]), (PEOPLE_PATH, NODE.interfaces[1]))]
         self.modem = mm.Modem(system, self)
+        self.direct, self.busy_at, self.check_timer = direct.Direct(self.daemon_said), 0.0, 0
         self.follow_flight()
         self.monitors = []
         self.settings_timer = 0
@@ -263,7 +277,7 @@ class Phone:
             watch.connect("changed", self.files_changed)
             self.monitors.append(watch)
         if self.store.broken:
-            log("the file of calls and texts could not be read: put aside, a new one begun")
+            self.put_aside()
         if self.store.temporary:
             log("the file of calls and texts cannot be opened (no room?): in memory until it can")
             self.wait_for_room()
@@ -313,16 +327,19 @@ class Phone:
             retries = self.modem.get(mm.MODEM, "UnlockRetries", {})
             return GLib.Variant("a{sv}", table({
                 "why": why, "words": words, "calls": not why, "texts": why in ("", "texts-only"),
-                "emergency": mm.VOICE in self.modem.props or self.flight,
+                "emergency": mm.VOICE in self.modem.props or self.flight or direct.Direct.there(),
+                "emergency_note": NO_SIM_HELP if self.without_mm() and direct.Direct.there() else "",
                 "operator": self.modem.get(mm.GPP, "OperatorName") or self.modem.sim.get("OperatorName") or "",
                 "technology": self.modem.technology(), "signal": (self.modem.get(mm.MODEM, "SignalQuality") or (0,))[0],
                 "roaming": self.modem.get(mm.GPP, "RegistrationState", 0) in (mm.ROAMING, 7, 10),
-                "pin_left": retries.get(mm.LOCK_PIN, -1), "puk_left": retries.get(mm.LOCK_PUK, -1),
+                # the modem knows the tries of the code that is wanted now
+                "pin_left": retries.get(mm.LOCK_PIN, -1) if why == "pin" else -1,
+                "puk_left": retries.get(mm.LOCK_PUK, -1) if why == "puk" else -1,
                 "region": conf.region(self.settings), "can_hold": self.can_hold, "urgent": self.modem.emergency_numbers()}))
         if name == "Alarm":
             return GLib.Variant("a{sv}", table(self.alarm))
         if name == "Unseen":
-            return GLib.Variant("a{sv}", table({"missed": len(self.store.missed()), "texts": self.store.unread()}))
+            return GLib.Variant("a{sv}", table({"missed": len(self.ask((), self.store.missed)), "texts": self.ask(0, self.store.unread)}))
         if name == "Settings":
             return GLib.Variant("a{sv}", table(self.settings))
         if name == "RingMode":
@@ -336,7 +353,7 @@ class Phone:
     def about(self, t):
         return {"id": t.id, "number": t.number, "shown": numbers.pretty(t.number, self.store.region), "name": t.name, "uid": t.uid,
                 "label": t.label, "photo": t.photo, "known": t.known, "incoming": t.incoming, "state": t.state,
-                "ringing": t.ringing(), "ignored": t.ignored, "answered": t.answered, "words": t.words, "emergency": t.emergency}
+                "ringing": t.ringing(), "ignored": t.ignored, "answered": t.answered, "since": t.since, "words": t.words, "emergency": t.emergency}
 
     def on_call(self, _bus, sender, _path, interface, method, parameters, invocation):
         try:
@@ -346,7 +363,9 @@ class Phone:
             return
         except sqlite3.Error as e:
             log("%s: %s" % (method, type(e).__name__))
-            invocation.return_dbus_error(ERROR + "Room", "The phone's storage is full. Free some space, then try again.")
+            self.look_at_file(e)
+            invocation.return_dbus_error(ERROR + "Room", "That did not work just now. Try again." if store.busy(e) else
+                                         "The phone's storage is full. Free some space, then try again.")
             return
         except Exception as e:                          # noqa: BLE001 - one bad call never ends the service
             log("%s: %s" % (method, type(e).__name__))
@@ -388,6 +407,8 @@ class Phone:
         self.tell("Line")
         if signal_only:
             return
+        if self.modem.path is None:
+            self.can_hold = True                    # the next network may do what this one did not
         if not self.flight:
             self.modem.enable()
         region = numbers.region_of(self.modem.operator())
@@ -422,7 +443,7 @@ class Phone:
         if self.modem.run and not self.modem.looked and self.looks < 12:
             return True                             # ModemManager has not said yet which calls there are
         live = [t.id for t in self.talks]
-        for row in self.store.close_calls(but=live):
+        for row in self.ask((), lambda: self.store.close_calls(but=live)):
             self.missed(self.store.call(row))
         if not self.audio.on:
             self.worker.run(self.audio.restore)
@@ -439,6 +460,42 @@ class Phone:
         if t is None:
             raise Refused("Gone", "This call has ended.")
         return t
+
+    def ask(self, otherwise, question, *args):
+        """What the file says, or OTHERWISE: that it cannot be read, or that another program
+        writes just now, must not keep the phone from ringing."""
+        try:
+            return question(*args)
+        except sqlite3.Error as e:
+            log("the file of calls and texts: %s" % type(e).__name__)
+            self.look_at_file(e)
+            return otherwise
+
+    def look_at_file(self, error):
+        """Is it broken? Looked at once nothing rings: that reads all of it."""
+        if self.check_timer or store.busy(error):
+            return
+
+        def look():
+            if self.talks or self.alarm:
+                return True
+            self.check_timer = 0
+            if self.store.damaged():
+                self.put_aside()
+                self.tell("Unseen")
+                self.emit("LogChanged")
+                self.emit("TextsChanged", GLib.Variant("(x)", (0,)))
+                if self.store.temporary:
+                    self.wait_for_room()
+                elif self.modem.path and mm.MESSAGING in self.modem.props:
+                    self.modem.read_texts()
+            return False
+        self.check_timer = GLib.timeout_add(1000, look)
+
+    def put_aside(self):
+        log("the file of calls and texts could not be read: put aside, a new one begun")
+        self.notes.show("broken", "Older calls and texts are gone from the lists", "Their file is damaged. It was put aside, and new ones are kept "
+                        "again.", "dialog-warning-symbolic")
 
     def who(self, number):
         """The person of NUMBER, or None. A damaged file of contacts must not keep the
@@ -465,12 +522,14 @@ class Phone:
                 t = next((t for t in self.talks if t.path is None and not t.incoming and t.state != "ended"), None)
             if t is None:
                 # from before a crash of ours, or new
-                old = next((r for r in self.store.live_calls() if r["incoming"] == int(call.incoming) and
+                old = next((r for r in self.ask((), self.store.live_calls) if r["incoming"] == int(call.incoming) and
                             r["key"] == self.store.key(call.number) and r["id"] not in [o.id for o in self.talks]), None)
                 row = old["id"] if old else self.store.begin_call(call.number, call.incoming)
                 t = Talk(row, call.number, call.incoming, call.state)
                 if old:
                     t.begun, t.answered = old["start"], old["answered"] or 0
+                    if t.answered:
+                        t.since = max(1, mono_ms() - max(0, store.now_ms() - t.answered))
                 self.talks.append(t)
                 self.name_it(t)
                 self.check_block(t)
@@ -493,7 +552,7 @@ class Phone:
             self.check_block(t)
         t.state = call.state
         if call.state == "active" and not t.answered:
-            t.answered = store.now_ms()
+            t.answered, t.since = store.now_ms(), mono_ms()
             self.store.answer_call(t.id)
             self.screen.used()
         if call.state == "ended":
@@ -504,7 +563,7 @@ class Phone:
         """A blocked caller hears that the call is refused; the phone stays still."""
         if not t.incoming or t.answered or t.blocked:
             return
-        if self.store.is_blocked(t.number) or not t.number and self.settings["block_hidden"] and t.state != "unknown":
+        if self.ask(False, self.store.is_blocked, t.number) or not t.number and self.settings["block_hidden"] and t.state != "unknown":
             t.blocked = True
             if not self.others(t):                  # with another call going on, hanging up could end that one
                 GLib.idle_add(lambda: t.path and self.modem.call(t.path, mm.CALL, "Hangup") and False)
@@ -514,6 +573,8 @@ class Phone:
 
     def ended(self, t, reason):
         t.state = "ended"
+        if not reason and not t.incoming and not t.answered and not t.hung_up and time.monotonic() - self.busy_at < 5:
+            reason = "busy"                         # ModemManager does not say so
         who = t.name or numbers.pretty(t.number, self.store.region) or "The caller"
         if t.incoming:
             result = "blocked" if t.blocked else "answered" if t.answered else "declined" if t.declined else "missed"
@@ -526,11 +587,12 @@ class Phone:
                 "The call did not go through. Calls need 2G, and there may be none here."
         elif not t.words:
             t.words = "Call ended" if t.answered or t.hung_up else "No answer" if not t.incoming else "Missed call"
-        self.store.end_call(t.id, result, reason or None)
+        # as long as it was, whatever the clock was set to meanwhile
+        self.store.end_call(t.id, result, reason or None, now=t.answered + mono_ms() - t.since if t.since else None)
         if self.store.unsaved or self.store.kept:
             self.wait_for_room()
         if result == "missed":
-            self.missed(self.store.call(t.id))
+            self.missed(self.ask(None, self.store.call, t.id) or {"key": self.store.key(t.number), "number": t.number, "start": t.begun})
         if t.blocked or t.declined or t.incoming and not t.answered:
             self.talks.remove(t)
         else:
@@ -552,8 +614,9 @@ class Phone:
     def refresh(self):
         """Everything that follows from which calls there are."""
         live = [t for t in self.talks if t.state != "ended" and not t.blocked and not t.declined]
-        ringing = next((t for t in live if t.ringing()), None)
+        ringing = next((t for t in live if t.ringing() and not t.silenced), None) or next((t for t in live if t.ringing()), None)
         talking = [t for t in live if not t.ringing() and not t.ignored]
+        self.direct.want(bool(live))
         if ringing is not None and ringing.nameless:
             pass
         elif ringing is not None and not ringing.silenced:
@@ -610,8 +673,9 @@ class Phone:
         if person is not None and person["favourite"]:
             return True
         since = store.now_ms() - AGAIN_WITHIN * 1000
-        return bool(t.number) and any(r["id"] != t.id and r["start"] >= since and r["incoming"]
-                                      for r in self.store.calls(5, key=self.store.key(t.number)))
+        # unknown, because the file cannot be read: better one ring too many
+        return bool(t.number) and any(r["id"] != t.id and r["start"] >= since and r["incoming"] for r in self.ask(
+            [{"id": 0, "start": since, "incoming": 1}], lambda: self.store.calls(5, key=self.store.key(t.number))))
 
     def call_note(self, talking):
         """A way back to the call from anywhere."""
@@ -701,7 +765,8 @@ class Phone:
         if urgent and not options.get("confirmed"):
             raise Refused("Confirm", "This calls the emergency services.")
         why, words = mm.problem(self.modem, self.flight)
-        if urgent and self.flight:
+        past = urgent and self.without_mm() and direct.Direct.there()
+        if urgent and self.flight or past:
             pass                                    # the radio is switched on for it
         elif urgent:
             if mm.VOICE not in self.modem.props:
@@ -714,6 +779,8 @@ class Phone:
         if same is not None:
             return GLib.Variant("(u)", (same.id,))
         before = [o for o in self.talks if o.state != "ended"] if urgent else []
+        if not urgent and not self.can_hold and any(o.state in ("active", "held") for o in self.talks):
+            raise Refused("Busy", "This network cannot hold a call. End the one that goes on first.")
         for o in before:                            # nothing goes before a call for help
             self.do_HangUp(None, None, o.id)
         t = Talk(self.store.begin_call(number, False), number, False, "dialling")
@@ -730,7 +797,9 @@ class Phone:
                     self.modem.calls.pop(t.path)
                 self.ended(t, "error")
                 self.refresh()
-        if urgent and self.flight:
+        if past:
+            self.help_past_mm(t)
+        elif urgent and self.flight:
             self.radio_for(t, lambda: self.modem.dial(number, dialled))
         elif before:
             GLib.timeout_add(HANG_UP_FIRST, lambda: self.modem.dial(number, dialled) and False)
@@ -738,6 +807,47 @@ class Phone:
             self.modem.dial(number, dialled)
         self.refresh()
         return GLib.Variant("(u)", (t.id,))
+
+    def without_mm(self):
+        """ModemManager has no calls for this modem: no SIM card, or one that is locked; or it is away."""
+        return mm.VOICE not in self.modem.props and mm.problem(self.modem)[0] in ("no-modem", "no-sim", "sim-error", "pin", "puk", "locked",
+                                                                                           "failed")
+
+    def help_past_mm(self, t):
+        """A call for help without a SIM card: the modem's daemon switches the radio on and dials."""
+        t.direct = True
+        if not self.direct.say("emergency " + numbers.clean(t.number)):
+            GLib.idle_add(self.no_help, t)
+
+    def no_help(self, t):
+        if t.state != "ended":
+            t.words = "No network took the call. Use another phone."
+            self.ended(t, "error")
+            self.refresh()
+        return False
+
+    def daemon_said(self, words):
+        if words[:2] == ["call", "busy"]:
+            self.busy_at = time.monotonic()
+        t = next((t for t in self.talks if t.direct and t.state != "ended"), None)
+        if t is None:
+            return
+        if words[:2] == ["call", "start"]:
+            t.state = "ringing out"
+        elif words[:2] == ["call", "active"]:
+            t.state = "active"
+            if not t.answered:
+                t.answered, t.since = store.now_ms(), mono_ms()
+                self.store.answer_call(t.id)
+        elif words[:2] == ["call", "end"]:
+            if not t.answered and not t.hung_up:
+                self.no_help(t)
+                return
+            self.ended(t, "")
+        elif words and words[0] in ("emergency", "gone") or words == ["modem", "offline"]:
+            self.no_help(t)
+            return
+        self.refresh()
 
     def radio_for(self, t, go):
         """An emergency call in aeroplane mode: the radio comes on, then it is dialled."""
@@ -747,7 +857,9 @@ class Phone:
         def over():
             if self.urgent is not None and self.urgent[0] is t:
                 self.urgent = None
-                if t.state != "ended":
+                if t.state != "ended" and direct.Direct.there():
+                    self.help_past_mm(t)
+                elif t.state != "ended":
                     t.words = "The phone's radio does not come on. Use another phone."
                     self.ended(t, "error")
                     self.refresh()
@@ -819,6 +931,11 @@ class Phone:
             self.forget(t)
             return
         t.hung_up = True
+        if t.direct:
+            self.direct.say("hangup")
+            self.ended(t, "")
+            self.refresh()
+            return
         if t.path is None:                      # the modem has not even heard of it; call_changed ends it when it does
             if self.urgent is not None and self.urgent[0] is t:
                 self.urgent = None
@@ -867,7 +984,7 @@ class Phone:
 
     def missed(self, row):
         """The notification of a missed call; several of one person are one."""
-        mine = [r for r in self.store.missed() if r["key"] == row["key"]]
+        mine = [r for r in self.ask((), self.store.missed) if r["key"] == row["key"]]
         person = self.who(row["number"])
         name = person["name"] if person else numbers.pretty(row["number"], self.store.region) or "Hidden number"
         when = time.strftime("%H:%M", time.localtime(row["start"] / 1000))
@@ -936,6 +1053,9 @@ class Phone:
             if self.falls < 6:
                 self.host_tries = min(self.host_tries, 1)
                 self.need_screen()
+            else:                                       # it falls each time: the notification has to do
+                self.host_tries = 4
+                self.no_host()
 
     def do_ShowCalls(self, *_):
         """The call's screen in front again (from the notification, the shell)."""
@@ -1030,25 +1150,34 @@ class Phone:
         """Keep first, then let the modem forget, then tell."""
         name = "%s|%s" % (self.modem.run, sms.path)
         if sms.state == mm.SMS_RECEIVING:
-            if name not in self.parts:
-                self.parts[name] = GLib.timeout_add_seconds(PART_WAIT, self.part_missing, name, sms)
+            self.part_came(name, sms)
             return
-        if name in self.parts:
-            GLib.source_remove(self.parts.pop(name))
+        waits = self.parts.pop(name, 0)
+        if waits:
+            GLib.source_remove(waits)
+        self.halves = [h for h in self.halves if h[0] != name]
         if sms.kind == 3:                                       # a delivery report, not a text
             self.modem.forget_text(sms.path)
             return
         when = stamp(sms.stamp)
+        words, quiet = texts.readable(sms.text, sms.data)
         try:
             if self.store.temporary:
                 raise sqlite3.OperationalError("no file")
-            old = self.store.seen_before(sms.number, sms.text, when, self.modem.run)
+            old = self.store.seen_before(sms.number, words, when, self.modem.run)
+            if old is None and when is not None:
+                old = self.store.part_of(sms.number, when, self.modem.run)
             if old is not None:
                 self.store.rename(old, name)
-            blocked = self.store.is_blocked(sms.number)
-            row, thread, new = self.store.add_in(sms.number, sms.text, when, name, read=blocked)
+            blocked = self.store.is_blocked(sms.number) or quiet
+            row, thread, new = self.store.add_in(sms.number, words, when, name, read=blocked)
         except (sqlite3.Error, OSError) as e:                   # a full disk: the modem keeps it, we come back
             log("a text could not be kept: %s" % type(e).__name__)
+            if store.busy(e):
+                self.wait_for_room(soon=True)
+                return
+            if isinstance(e, sqlite3.Error):
+                self.look_at_file(e)
             if not self.full:
                 self.full = True
                 self.notes.show("full", "No room for new texts", "The phone's storage is full. New texts wait in the modem, "
@@ -1069,9 +1198,31 @@ class Phone:
         if new:
             self.text_told(thread, quiet=blocked)
 
-    def wait_for_room(self):
+    def wait_for_room(self, soon=False):
         if not self.room_timer:
-            self.room_timer = GLib.timeout_add(int(60000 * float(os.environ.get("KITE_TEST_SPEED", "1"))), self.try_again)
+            self.room_timer = GLib.timeout_add(BUSY_WAIT if soon else int(60000 * float(os.environ.get("KITE_TEST_SPEED", "1"))), self.try_again)
+
+    def part_came(self, name, sms):
+        """A long text that is not whole yet. The parts have a place each in the modem, and
+        what never becomes whole would keep it for ever."""
+        if name in self.parts:
+            return
+        age = (store.now_ms() - (stamp(sms.stamp) or store.now_ms())) / 1000
+        if age > PART_KEEP:
+            self.forget_half(name, sms.path)
+            return
+        self.parts[name] = GLib.timeout_add_seconds(PART_WAIT, self.part_missing, name, sms)
+        self.halves.append((name, sms.path))
+        while len(self.halves) > PARTS_KEPT:
+            old, path = self.halves.pop(0)
+            waits = self.parts.pop(old, 0)
+            if waits:
+                GLib.source_remove(waits)
+                self.forget_half(old, path)
+
+    def forget_half(self, name, path):
+        if name.startswith(self.modem.run + "|"):               # in another run of ModemManager the path is another text's
+            self.modem.forget_text(path)
 
     def try_again(self):
         self.room_timer = 0
@@ -1086,13 +1237,18 @@ class Phone:
         return False
 
     def part_missing(self, name, sms):
-        self.parts.pop(name, None)
+        def rest_never_came():
+            if name in self.parts:
+                self.parts.pop(name)
+                self.forget_half(name, sms.path)
+            return False
+        self.parts[name] = GLib.timeout_add_seconds(PART_KEEP, rest_never_came)
         try:
             _row, thread, new = self.store.add_in(sms.number, "Part of a long text has not arrived yet.", stamp(sms.stamp), name, "part")
         except sqlite3.Error:
             return False
         if new:
-            self.text_told(thread)
+            self.text_told(thread, quiet=self.ask(False, self.store.is_blocked, sms.number))
         return False
 
     def text_told(self, thread, quiet=False):
@@ -1175,7 +1331,7 @@ class Phone:
 
     def wipe_later(self):
         """What was deleted is wiped once nobody can want it back (store.UNDO)."""
-        if not self.wipe_timer and self.store.has_deleted():
+        if not self.wipe_timer and self.ask(False, self.store.has_deleted):
             def wipe():
                 self.wipe_timer = 0
                 try:
@@ -1425,6 +1581,7 @@ class Phone:
             self.worker.run(self.audio.restore)
         self.worker.run(self.ringer.loud.restore)
         self.worker.wait()
+        self.direct.close()
         self.modem.close()
         self.store.close()
         self.people.close()

@@ -33,7 +33,7 @@ class ContactsApp(ui.Window):
                 open_person(self, word[13:])
             path = urllib.parse.unquote(word[7:]) if word.startswith("file://") else word
             if path.lower().endswith((".vcf", ".vcard")):
-                GLib.idle_add(lambda p=path: take_in(self, p) and False)
+                GLib.idle_add(lambda p=path: ask_first(self, p) and False)
 
 
 def person_row(window, person, choose=None, plain=False):
@@ -289,6 +289,33 @@ def choose_file(window):
     path = ask_file(window, "Contacts file", "Contacts (.vcf)", ("*.vcf", "*.VCF", "*.vcard"))
     if path:
         GLib.idle_add(lambda: take_in(window, path) and False)
+
+
+def ask_first(window, path):
+    """A file somebody sent, or that a page put here: who is in it is shown before anybody
+    of them has a name on this phone. A name decides whose call it seems to be."""
+    def work():
+        if os.path.getsize(path) > vcard.LIMIT:
+            raise ValueError("too large")
+        with open(path, "rb") as f:
+            return [(p.shown(), p.phones[0][1] if p.phones else p.emails[0][1] if p.emails else "") for p in vcard.read(f.read())]
+
+    def done(people):
+        if not people:
+            ui.tell(window, "Nobody in this file", "It should be a contacts file whose name ends in .vcf.")
+            return
+        count = "%d contact%s" % (len(people), "" if len(people) == 1 else "s")
+        sheet = km.Sheet(window, "Add %s?" % count, text="Their calls and texts will show these names. Add only a file you expected.")
+        sheet.add(km.Card(*[ui.PersonRow(ui.Face(name, PICTURE), name, window.phone.pretty(number) if ui.numbers.is_number(number) else number or
+                                         "No number") for name, number in people[:20]]))
+        if len(people) > 20:
+            sheet.add(km.Label("And %d more" % (len(people) - 20), use="second"))
+        foot = Gtk.Box(spacing=GAP, homogeneous=True)
+        foot.pack_start(km.BigButton("Not now", sheet.close, kind="plain"), True, True, 0)
+        foot.pack_start(km.BigButton("Add", lambda: (sheet.close(), take_in(window, path))), True, True, 0)
+        sheet.set_foot(foot)
+        sheet.open()
+    ui.kiteui.run_async(work, done, lambda _e: ui.tell(window, "That file cannot be read", "It should be a contacts file whose name ends in .vcf."))
 
 
 def take_in(window, path):

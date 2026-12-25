@@ -17,6 +17,7 @@ echo "$(basename "$0") $*" >> "$KITE_LOG"
 case "$*" in
     *WakeSystem*) [ -e "$KITE_LOG.nowake" ] && exit 1 ;;
     *is-active*) exit 3 ;;
+    *--on-calendar*) [ -e "$KITE_LOG.norun" ] && exit 1 ;;
     *restart*) [ -e "$KITE_LOG.nowake" ] && grep -q WakeSystem "$XDG_CONFIG_HOME"/systemd/user/kite-clock-alarm-*.timer && exit 1 ;;
 esac
 exit 0
@@ -249,3 +250,103 @@ def test_silent_mode(desk):
     ring(desk, "alarm", "a2", KITE_CLOCK_RING_S="60")
     desk.wait(lambda: (desk.tmp / "heard").exists(), "it rings on silent, as it should")
     assert GLib
+
+
+def test_a_full_disk(desk):
+    """Nothing can be written: it rings, and is stopped."""
+    alarm(desk)
+    child = desk.start(["bash", "-c", "ulimit -f 0; trap '' XFSZ; exec %s %s --ring alarm a1 2>/dev/null" % (sys.executable, CLOCK)], KITE_CLOCK_RING_S="60")
+    shown = desk.wait(lambda: desk.get("Alarm"), "the alarm")
+    desk.calls("AlarmAnswer", "(us)", shown["id"], "dismiss")
+    assert child.wait(10) == 0
+
+
+def test_settings_without_room(desk):
+    """They live in memory until there is room again; a timer is one of them."""
+    alarm(desk)
+    code = """
+from kiteapps import common
+real = common.save_json
+def full(path, data):
+    if path == cd.settings_path():
+        raise OSError(28, "No space left on device")
+    real(path, data)
+common.save_json = full
+data = cd.load()
+data["timers"] = [cd.new_timer(60, "Tea")]
+try:
+    cd.save(data)
+except OSError:
+    print("said so", [t["name"] for t in cd.load()["timers"]], len(cd.load()["alarms"]))
+common.save_json = real
+cd.save(cd.load())
+import os
+print(os.path.exists(cd.spare_path()), [t["name"] for t in cd.load()["timers"]])"""
+    assert units(desk, code).splitlines() == ["said so ['Tea'] 1", "False ['Tea']"]
+
+
+def test_a_file_that_cannot_be_read(desk):
+    """systemd knows of an alarm: it rings without its name."""
+    with open(desk.file, "w") as f:
+        f.write('{"alarms": [{"id": "a1", "ho')
+    child = ring(desk, "alarm", "a1", KITE_CLOCK_RING_S="60")
+    shown = desk.wait(lambda: desk.get("Alarm"), "the alarm")
+    assert shown["title"] == "Alarm"
+    desk.calls("AlarmAnswer", "(us)", shown["id"], "dismiss")
+    assert child.wait(10) == 0
+    # one that was deleted, and whose timer comes once more, does not
+    json.dump({"alarms": [], "timers": []}, open(desk.file, "w"))
+    assert ring(desk, "alarm", "a1").wait(10) == 0 and desk.get("Alarm") == {}
+
+
+def test_systemd_does_not_take_the_snooze(desk):
+    """Somebody has turned over to sleep on: it rings again all the same."""
+    (desk.tmp / "asked.norun").write_text("")
+    alarm(desk)
+    child = ring(desk, "alarm", "a1", KITE_CLOCK_RING_S="60", KITE_TEST_SPEED="0.004")
+    shown = desk.wait(lambda: desk.get("Alarm"), "the alarm")
+    desk.calls("AlarmAnswer", "(us)", shown["id"], "snooze")
+    desk.wait(lambda: not desk.get("Alarm"), "quiet")
+    assert child.poll() is None
+    again = desk.wait(lambda: desk.get("Alarm"), "it rings again", 15)
+    assert again["text"].startswith("Snoozed from")
+    desk.calls("AlarmAnswer", "(us)", again["id"], "dismiss")
+    assert child.wait(10) == 0
+
+
+def test_the_service_dies_in_a_call_that_kept_it_quiet(desk):
+    desk.world("ring")
+    t = desk.wait(lambda: desk.talk(ringing=True), "ringing")
+    desk.calls("Answer", "(us)", t["id"], "")
+    desk.wait(lambda: desk.talk(state="active"), "the call")
+    alarm(desk)
+    heard = desk.tmp / "heard"
+    desk.env["KITE_PHONE_SINK"] = "filesink location=%s" % heard
+    child = ring(desk, "alarm", "a1", KITE_CLOCK_RING_S="60")
+    desk.wait(lambda: desk.get("Alarm"), "the alarm")
+    desk.spin(0.5)
+    before = heard.stat().st_size if heard.exists() else 0
+    desk.service.kill()
+    desk.service.wait()
+    desk.wait(lambda: heard.exists() and heard.stat().st_size > before, "it rings aloud", 10)
+    child.kill()
+
+
+def test_the_day_summer_time_begins(desk):
+    """systemd leaves out a time that does not exist that day."""
+    desk.env["TZ"] = "Europe/Berlin"
+    code = """
+import datetime, subprocess, zoneinfo
+tz = zoneinfo.ZoneInfo("Europe/Berlin")
+now = datetime.datetime(2027, 3, 27, 12, tzinfo=tz)
+alarm = cd.new_alarm(2, 30, days=range(7))
+print(cd.skipped(alarm, now, tz), cd.skipped(cd.new_alarm(2, 30, days=[0]), now, tz), cd.skipped(cd.new_alarm(7, 0, days=range(7)), now, tz))
+print(cd.skipped(alarm, now, zoneinfo.ZoneInfo("Asia/Jakarta")), cd.next_ring(alarm, now, tz).strftime("%d %H:%M"))
+print(cd.timer_text(alarm).count("OnCalendar="), flush=True)
+for when in ["*-*-* 02:30:00"] + cd.skipped(alarm, now, tz)[:1]:
+    subprocess.run(["systemd-analyze", "calendar", "--base-time=2027-03-27 12:00", when], check=True)"""
+    out = units(desk, code)
+    lines = out.splitlines()
+    assert lines[0] == "['2027-03-28 03:30:00', '2028-03-26 03:30:00'] [] []" and lines[1] == "[] 28 03:30" and int(lines[2]) >= 2
+    if "Next elapse" in out:
+        assert "Mon 2027-03-29 02:30" in out and "Sun 2027-03-28 03:30" in out

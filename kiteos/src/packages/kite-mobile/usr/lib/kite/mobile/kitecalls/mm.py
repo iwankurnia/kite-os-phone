@@ -58,6 +58,7 @@ class Sms:
         self.number = properties.get("Number") or ""
         self.text = properties.get("Text") or ""
         self.stamp = properties.get("Timestamp") or ""
+        self.data = bytes(properties.get("Data") or b"")      # a text that is none: a program's message, MMS
         self.kind = properties.get("PduType", 0)
         self.delivery = properties.get("DeliveryState", 0)
 
@@ -99,7 +100,8 @@ class Modem:
                   lambda answer, _e: done(answer[0] if answer else None))
 
     def _appeared(self, _bus, _name, owner):
-        self.run = owner
+        # both: after a restart of the phone the bus gives out the same names again
+        self.run = "%s%s" % ((self.bus.get_guid() or "")[:16], owner)
 
         def there(answer, _error):
             for path, interfaces in (answer[0] if answer else {}).items():
@@ -270,6 +272,10 @@ class Modem:
 
     def dial(self, number, done):
         """done(path, None) once it is being dialled, or done(None, error)."""
+        if self.path is None or VOICE not in self.props:
+            GLib.idle_add(lambda: done(None, GLib.Error("no modem")) and False)
+            return
+
         def created(answer, error):
             if error is not None:
                 done(None, error)
@@ -305,6 +311,8 @@ class Modem:
         self._get_all(path, SMS, read)
 
     def forget_text(self, path, done=None):
+        if self.path is None or MESSAGING not in self.props:
+            return                          # it is asked for its texts when it is back
         self.call(self.path, MESSAGING, "Delete", GLib.Variant("(o)", (path,)), None, done)
 
     def send_text(self, number, text, report, done):

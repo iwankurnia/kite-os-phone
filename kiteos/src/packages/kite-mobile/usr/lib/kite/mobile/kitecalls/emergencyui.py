@@ -43,6 +43,9 @@ class EmergencyView(Gtk.Stack):
 
     def warning(self):
         line = self.phone.Line
+        if line.get("emergency_note"):                      # it can be tried, and nobody may rely on it
+            return add_class(km.Card(km.Row("There may be no way to call", line["emergency_note"], icon="dialog-warning-symbolic", lines=6)),
+                             "kc-warning")
         if line.get("emergency"):
             return None
         words = line.get("words", "") if line.get("why") else ""
@@ -111,7 +114,8 @@ class EmergencyView(Gtk.Stack):
         return False
 
     def go(self, number, button):
-        if self.phone.Near:                                 # in a pocket
+        if self.phone.Near:                                 # in a pocket, or something covers the sensor
+            self.said.set_text("Something covers the sensor over the screen. If nothing does, press the power key, then call.")
             return
         button.set_sensitive(False)
 

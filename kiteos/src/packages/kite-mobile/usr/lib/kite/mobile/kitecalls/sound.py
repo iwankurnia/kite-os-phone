@@ -9,6 +9,7 @@ CallAudio   from the first dialling tone to the end of a call: the sound card's
             that is stands in a file, so that it also holds after a crash.
 
 The commands for the sound server run one after the other in a thread."""
+import fcntl
 import json
 import os
 import queue
@@ -86,10 +87,14 @@ def listed(what):
 # ---------------------------------------------------------------- playing --
 class Player:
     """FILE once or until stop(), with the role ROLE. It starts again by itself
-    when the sound server drops it."""
+    when the sound server drops it. SPARE is played instead of a file that is not there
+    or cannot be played: what rings must be heard. SINK: not where all sound goes, but there."""
 
-    def __init__(self, path, role, volume=1.0, loop=True, rise=False):
+    def __init__(self, path, role, volume=1.0, loop=True, rise=False, spare=None, sink=None):
         self.path, self.role, self.volume, self.loop, self.rise = path, role, volume, loop, rise
+        self.spare, self.sink = spare, sink
+        if not os.path.isfile(path or "") and spare:
+            self.path = path = spare
         self.pipeline = self.timer = self.again = 0
         self.began = GLib.get_monotonic_time()
         self.tries = 0
@@ -109,8 +114,9 @@ class Player:
                 Gst.init(None)
             self.Gst = Gst
             sink = os.environ.get("KITE_PHONE_SINK") or (
-                "pulsesink stream-properties=\"props,media.role=(string)%s,application.name=(string)Phone\"" % self.role
-                if self.tries % 3 < 2 else "alsasink")                  # every third try without the sound server
+                "pulsesink %sstream-properties=\"props,media.role=(string)%s,application.name=(string)Phone\"" % (
+                    "device=%s " % self.sink if self.sink else "", self.role)
+                if self.tries % 3 < 2 or self.sink else "alsasink")                  # every third try without the sound server
             self.pipeline = Gst.parse_launch("filesrc name=file ! wavparse ! audioconvert ! audioresample ! volume name=volume ! " + sink)
             self.pipeline.get_by_name("file").set_property("location", self.path)
             self._level()
@@ -151,6 +157,10 @@ class Player:
     def _retry(self):
         self._drop()
         self.tries += 1
+        if self.tries == 2 and self.spare and self.path != self.spare:
+            self.path = self.spare                      # the file may be at fault, not the sound server
+        if self.sink and self.tries > 2:
+            return
         if self.loop and not self.stopped and not self.again:
             self.again = GLib.timeout_add(min(3000, 300 * self.tries), self._start)
 
@@ -200,53 +210,98 @@ class Buzz:
 
 class Loud:
     """While something rings the phone's sound is on and as loud as VOLUME (per
-    cent), whatever music was at; afterwards as it was."""
+    cent), whatever music was at; afterwards as it was. And it comes from the phone's own
+    loudspeaker: a headset may lie in a bag.
+
+    The service (a call) and Clock (an alarm) each have one of these and may ring one after the
+    other or both: a file says how it was and who still rings, so that the end of
+    one does not take the sound from the other."""
     FILE = "ring-sound.json"
 
     def __init__(self, worker):
         self.worker, self.holds = worker, 0
         self.file = os.path.join(conf.run_dir(), self.FILE)
 
-    def hold(self, volume):
+    def hold(self, volume, beside=None):
+        """BESIDE(sink) on the main loop: sound goes to a Bluetooth headset now; SINK is
+        the loudspeaker, which shall ring as well."""
         self.holds += 1
-
-        def work():
-            if not os.path.exists(self.file):
-                sink = (pactl("get-default-sink") or "").strip()
-                found = next((s for s in listed("sinks") if s.get("name") == sink), None)
-                if found is None:
-                    return
-                levels = [int(str(v.get("value_percent", "0")).strip("% ") or 0) for v in (found.get("volume") or {}).values()]
-                conf.write_json(self.file, {"sink": sink, "volume": max(levels or [50]), "mute": bool(found.get("mute"))})
-            else:
-                with open(self.file, encoding="utf-8") as f:
-                    sink = json.load(f)["sink"]
-            pactl("set-sink-volume", sink, "%d%%" % volume)
-            pactl("set-sink-mute", sink, "0")
-        self.worker.run(work)
+        self.worker.run(lambda: self._hold(volume), lambda sink: beside(sink) if sink and beside else None)
 
     def release(self):
         self.holds = max(0, self.holds - 1)
         if not self.holds:
             self.worker.run(self.restore)
 
-    def restore(self):
+    # -- in the thread
+    def _kept(self):
+        """What the file says, without those who have died."""
         try:
             with open(self.file, encoding="utf-8") as f:
-                was = json.load(f)
-            pactl("set-sink-volume", was["sink"], "%d%%" % was["volume"])
-            pactl("set-sink-mute", was["sink"], str(int(was["mute"])))
+                found = json.load(f)
+            sinks, who = dict(found["sinks"]), dict(found["who"])
         except (OSError, ValueError, KeyError, TypeError):
-            pass
-        if os.path.exists(self.file):
+            return {}, {}
+        return sinks, {pid: level for pid, level in who.items() if os.path.isdir("/proc/%d" % int(pid))}
+
+    def _alone(self):
+        """One of us at a time reads and writes it."""
+        fd = os.open(self.file + ".lock", os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        return fd
+
+    def _hold(self, volume):
+        lock = self._alone()
+        try:
+            sinks, who = self._kept()
+            usual, all_ = (pactl("get-default-sink") or "").strip(), listed("sinks")
+            own = next((s for s in all_ if not str(s.get("name")).startswith("bluez") and any(_is(p, "speaker") for p in _ports(s))), None)
+            wanted = [s for s in all_ if s.get("name") == usual or s is own]
+            for sink in wanted:
+                if sink["name"] not in sinks:
+                    levels = [int(str(v.get("value_percent", "0")).strip("% ") or 0) for v in (sink.get("volume") or {}).values()]
+                    sinks[sink["name"]] = {"volume": max(levels or [50]), "mute": bool(sink.get("mute")), "port": sink.get("active_port") or ""}
+            who[str(os.getpid())] = volume
+            conf.write_json(self.file, {"sinks": sinks, "who": who})
+            for sink in wanted:
+                port = next((p["name"] for p in _ports(sink) if _is(p, "speaker")), None) if sink is own else None
+                if port and sink.get("active_port") != port:
+                    pactl("set-sink-port", sink["name"], port)
+                pactl("set-sink-volume", sink["name"], "%d%%" % volume)
+                pactl("set-sink-mute", sink["name"], "0")
+            return own["name"] if own is not None and own["name"] != usual else None
+        finally:
+            os.close(lock)
+
+    def restore(self):
+        """We do not ring (any more); also after a crash. The last one puts all back."""
+        if not os.path.exists(self.file):
+            return
+        lock = self._alone()
+        try:
+            sinks, who = self._kept()
+            who.pop(str(os.getpid()), None)
+            if who:
+                conf.write_json(self.file, {"sinks": sinks, "who": who})
+                for name in sinks:
+                    pactl("set-sink-volume", name, "%d%%" % max(who.values()))
+                    pactl("set-sink-mute", name, "0")
+                return
+            for name, was in sinks.items():
+                pactl("set-sink-volume", name, "%d%%" % was["volume"])
+                pactl("set-sink-mute", name, str(int(was["mute"])))
+                if was["port"]:
+                    pactl("set-sink-port", name, was["port"])
             os.unlink(self.file)
+        finally:
+            os.close(lock)
 
 
 class Ringer:
     def __init__(self, bus, worker):
         self.bus, self.worker = bus, worker
         self.loud = Loud(worker)
-        self.player = self.buzz = None
+        self.player = self.buzz = self.beside = None
         self.sounding = False
         self.paused = []
 
@@ -261,19 +316,24 @@ class Ringer:
         mode = settings["ring_mode"]
         self.pause_music()
         if mode == "ring" and settings["ring_volume"]:
-            self.loud.hold(settings["ring_volume"])
-            self.player = Player(tone(settings["ringtone"]), "ring", rise=settings["rising"])
+            self.player = Player(tone(settings["ringtone"]), "ring", rise=settings["rising"], spare=tone("breeze"))
+            mine = self.player
+
+            def beside(sink):
+                if self.player is mine:
+                    self.beside = Player(mine.path, "ring", rise=settings["rising"], spare=tone("breeze"), sink=sink)
+            self.loud.hold(settings["ring_volume"], beside)
         if mode == "vibrate" or mode == "ring" and settings["vibrate"]:
             self.buzz = Buzz(self.bus, "phone-incoming-call")
 
     def silence(self):
         """No more sound; what rings goes on ringing."""
-        for part in (self.player, self.buzz):
+        for part in (self.player, self.beside, self.buzz):
             if part is not None:
                 part.stop()
         if isinstance(self.player, Player) and self.player.role == "ring":
             self.loud.release()
-        self.player = self.buzz = None
+        self.player = self.buzz = self.beside = None
 
     def stop(self):
         self.silence()
@@ -345,8 +405,8 @@ def _is(port, route):
     return any(word in name for word in PORTS[route])
 
 
-def _there(port):
-    return port.get("availability") not in ("not available", "no")
+def _ports(sink):
+    return [p for p in sink.get("ports") or [] if isinstance(p, dict) and p.get("name")]
 
 
 class CallAudio:
@@ -561,7 +621,7 @@ class CallAudio:
             for node in listed(what):
                 if self.card and (node.get("properties") or {}).get("device.name") != self.card:
                     continue
-                ports = node.get("ports") or []
+                ports = _ports(node)
                 if what == "sinks":
                     port = next((p for p in ports if _is(p, self.route)), None)
                 else:

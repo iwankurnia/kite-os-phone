@@ -31,6 +31,10 @@ class PhoneApp(ui.Window):
         for word in arguments:
             if word.lower().startswith("tel:"):
                 number = urllib.parse.unquote(word[4:]).split(";")[0]
+                if "*" in number or "#" in number:          # it could divert every call, and looks like a number
+                    self.show_tab("recents")
+                    self.snack("This link holds a code for the network, not a number. It was not taken.")
+                    return True
         if number is not None:                          # a link never calls by itself
             self.keypad(ui.numbers.clean(number))
         elif "--emergency" in arguments:

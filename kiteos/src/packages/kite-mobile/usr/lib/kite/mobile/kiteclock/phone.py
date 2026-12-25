@@ -711,7 +711,8 @@ def screens():
         def __init__(self, app):
             super().__init__(application=app, title="Clock")
             self.store = Store()
-            self.store.worker.run(lambda: cd.sync_units([dict(a) for a in self.store.data["alarms"]]), lambda r: None)
+            if cd.readable():                               # or the alarms systemd knows would go
+                self.store.worker.run(lambda: cd.sync_units([dict(a) for a in self.store.data["alarms"]]), lambda r: None)
             self.set_tabs([("alarm", "Alarms"), ("world", "World clock"), ("timer", "Timer"), ("stopwatch", "Stopwatch")],
                           {"alarm": lambda: AlarmsPage(self), "world": lambda: WorldPage(self), "timer": lambda: TimersPage(self),
                            "stopwatch": lambda: StopwatchPage(self)}, on_change=self.tab)
