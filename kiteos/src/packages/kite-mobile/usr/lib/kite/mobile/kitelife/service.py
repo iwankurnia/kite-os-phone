@@ -672,8 +672,14 @@ class Life:
             self.chips = chips
             self.ask_motion("chips", chips=chips)
 
+    line = None
+
     def ask_motion(self, method, **data):
         if self.chips is not None:
+            if hasattr(self.wf, "Line"):        # an order that waits its turn: a busy compositor lost it
+                self.line = self.line or self.wf.Line(log)
+                self.line.order("kite-mobile/" + method, data)
+                return
             try:
                 self.wf.call("kite-mobile/" + method, data, timeout=0.5)
             except self.wf.Error as e:

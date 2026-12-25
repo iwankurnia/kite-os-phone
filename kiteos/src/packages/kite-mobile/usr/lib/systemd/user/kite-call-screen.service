@@ -6,6 +6,10 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=exec
+# Before the first sign-in there is nothing to draw on (the sign-in screen has its own page for a
+# call or an alarm). Started all the same, it would end and be started again, five times a second,
+# until somebody signs in
+ExecCondition=/bin/sh -c 'for s in %t/wayland-[0-9]*; do [ ! -S "$$s" ] || exit 0; done; exit 1'
 ExecStart=/usr/lib/kite/mobile/kite-call-screen
 Restart=on-failure
 RestartSec=200ms

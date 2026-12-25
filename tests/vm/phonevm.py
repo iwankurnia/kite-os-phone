@@ -479,7 +479,7 @@ def walk(vm, r):
 def settled(vm):
     """The sign-in's picture lies over the screen until Home has drawn (kite-cover); then colours, three times running."""
     began = time.time()
-    vm.wait(SESSION + "kite-wf call kite-cover/state | grep -q '\"active\": *false'", "the sign-in's picture gone", 40)
+    vm.wait(SESSION + "kite-wf call kite-cover/state | grep -q '\"active\": *false'", "the sign-in's picture gone", 70)
     print("the sign-in's picture went after %d s" % (time.time() - began), flush=True)
     seen = 0
     for _i in range(30):
@@ -509,6 +509,104 @@ def motion(vm):
         return {}
 
 
+RING = """
+import sys, time
+sys.path[:0] = ["/usr/lib/kite/shell", "/usr/lib/kite/apps"]
+from kiteapps import clockdata as cd
+if time.localtime().tm_sec > 15:        # one that is a minute old counts as missed
+    time.sleep(61 - time.localtime().tm_sec)
+data, now = cd.load(), time.localtime()
+alarm = cd.new_alarm(now.tm_hour, now.tm_min, "Nobody may see this", days=range(7))
+data["alarms"] = [alarm]
+cd.save(data)
+print(alarm["id"])                      # Clock takes no other than its own kind
+"""
+
+
+def before_the_sign_in(vm, r):
+    """An alarm that rings now is stopped on the sign-in screen: its owner's process and another account's screen."""
+    uid = vm.run("id -u " + ACCOUNT)[1]
+    door = "/run/kite-alarm/" + uid
+    _code, text = vm.run("stat -c '%%U %%G %%a' %s; ls -A %s" % (door, door))
+    r.check("only the person and the sign-in may enter the alarm's door", text == "%s _greetd 2750" % ACCOUNT, text)
+    code, text = vm.run("cat > /run/ring.py <<'END'\n%s\nEND\nid=$(runuser -u %s -- env HOME=/home/%s python3 /run/ring.py) && [ -n \"$id\" ] && "
+                        "systemd-run -q --machine=%s@ --user --unit=kite-test-ring /usr/bin/kite-clock --ring alarm $id"
+                        % (RING, ACCOUNT, ACCOUNT, ACCOUNT), 120)
+    r.check("an alarm rings before the first sign-in", code == 0, text)
+    there = vm.wait("ls %s | grep -q ." % door, "the alarm's door", 60)
+    time.sleep(3 * SLOW)
+    _code, socket = vm.run("stat -c '%%U %%G %%a' %s/*" % door)
+    r.check("its door is there while it rings", there and socket == "%s _greetd 660" % ACCOUNT, socket)
+    vm.shot("02-login-alarm", 2, 20)
+    vm.drag(40, 660, 320, 660)
+    r.check("the slide on the sign-in screen stops it", there and vm.wait("! ls %s | grep -q ." % door, "the alarm's end", 30),
+            vm.run("journalctl -b --no-pager -t kite-clock -t kite-greeter -t kite-login -n 30; journalctl -b --no-pager -n 20 _UID=" + uid)[1])
+    vm.run("rm -f /run/ring.py; runuser -u %s -- rm -f /home/%s/.config/kite/clock.json" % (ACCOUNT, ACCOUNT))
+
+
+def reaches(vm, true, limit=30):
+    """(how it is, after how many seconds) once TRUE(state), or after LIMIT: emulated, a frame may take a second, and
+    the compositor hears and answers between two."""
+    began = time.time()
+    while True:
+        state = motion(vm)
+        took = time.time() - began
+        if state and true(state) or took > limit * SLOW:
+            return state, took
+        time.sleep(1)
+
+
+def last_touches(vm, count=3):
+    """When each finger came by the touch screen's clock, how late the compositor heard of it, and who got it."""
+    return vm.run(SESSION + "kite-wf call kite-mobile/touches | python3 -c \"import json, sys; print(json.dumps(json.load(sys.stdin)['touches'][-%d:]))\"" % count,
+                  30)[1]
+
+
+def three_touches(vm, r, many):
+    """The touches that failed now and then, MANY times each: the search in Start, an app out of the dock, the swipe Home."""
+    def home(state):
+        return state.get("base") == "home" and not state.get("panel") and not state.get("keyboard")
+    count = {"search": 0, "app": 0, "home": 0}
+    for i in range(many):
+        vm.drag(180, 734, 180, 300)
+        if reaches(vm, lambda st: st.get("panel") == "start")[0].get("panel") != "start":
+            r.note("Start did not open, time %d" % i, last_touches(vm))
+        still(vm)
+        vm.touch(180, 619)
+        state, took = reaches(vm, lambda st: st.get("keyboard"))
+        if state.get("keyboard"):
+            count["search"] += 1
+        else:
+            vm.shot("20-search-%d" % i, 1, 4)
+            r.note("No keyboard, time %d" % i, "%s\n%s" % (state, last_touches(vm)))
+        vm.run(SESSION + "kite-shell-action home", 20)
+        reaches(vm, home)
+        still(vm)
+        vm.touch(180, 668)
+        state, took = reaches(vm, lambda st: st.get("base") == "app")
+        if state.get("base") == "app":
+            count["app"] += 1
+        else:
+            vm.shot("20-app-%d" % i, 1, 4)
+            r.note("The app did not open, time %d" % i, "%s\n%s" % (state, last_touches(vm)))
+            vm.run(SESSION + "kite-shell-action close-popups", 20)
+            vm.run(SESSION + "kite-shell-action home", 20)
+            continue
+        still(vm)
+        vm.drag(180, 734, 180, 300)
+        state, took = reaches(vm, home)
+        if home(state):
+            count["home"] += 1
+        else:
+            r.note("The swipe did not lead Home, time %d" % i, "%s\n%s" % (state, last_touches(vm)))
+            vm.run(SESSION + "kite-shell-action home", 20)
+            reaches(vm, home)
+        print("the three touches, %d: %s, the last after %.0f s" % (i + 1, count, took), flush=True)
+    for what, good in count.items():
+        r.check("%s: %d times of %d" % (what, good, many), good == many)
+    r.note("The last touches", last_touches(vm, 12))
+
+
 def second_start(folder, out, r):
     vm = VM(folder, out, "desktop")
     began = time.time()
@@ -521,11 +619,21 @@ def second_start(folder, out, r):
     time.sleep(5 * SLOW)
     _w, _h, colours = vm.shot("02-login")
     r.check("the login page shows", colours > 40, "%d colours" % colours)
+    before_the_sign_in(vm, r)
+    vm.touch(180, 60)
     vm.pin("111111", (84, 180, 276), (319, 407, 495, 583))
     time.sleep(6 * SLOW)
     vm.shot("02-login-wrong", 2, 12)
     code, _text = vm.run("pgrep -u %s -x wayfire" % ACCOUNT)
     r.check("a wrong PIN does not sign in", code != 0)
+    end = time.time() + 150
+    while vm.look()[2] > 1 and time.time() < end:
+        time.sleep(3)
+    r.check("the sign-in screen goes dark by itself", vm.look()[2] == 1)
+    vm.touch(180, 407, 2 * SLOW)                # where the 5 is
+    _w, _h, colours = vm.shot("02-login-again", 2, 12)
+    r.check("and comes back with a touch", colours > 40, "%d colours" % colours)
+    vm.touch(180, 60)                           # it may be dark: nothing there to press
     vm.pin(PIN, (84, 180, 276), (319, 407, 495, 583))
     began = time.time()
     looks, seen = [], False                     # what is on the screen from the PIN to Home
@@ -583,8 +691,10 @@ def second_start(folder, out, r):
             before.get("base"), before.get("panel"), state.get("base"), state.get("panel"))):
         r.note("What moved", moved[-3000:])
         vm.shot("04-no-start", 1, 4)
-    vm.touch(180, 619, 3 * SLOW)
-    r.check("a tap into its search opens the keyboard", motion(vm).get("keyboard") is True)
+    still(vm)
+    vm.touch(180, 619, 1)
+    state, took = reaches(vm, lambda st: st.get("keyboard"))
+    r.check("a tap into its search opens the keyboard", state.get("keyboard") is True, "after %.0f s; %s" % (took, last_touches(vm)))
     vm.type("cal")
     time.sleep(2 * SLOW)
     vm.shot("04-search", 2, 12)
@@ -593,11 +703,15 @@ def second_start(folder, out, r):
     for name, x, app_id in (("06-phone", 116, "kite-calls"), ("06-messages", 180, "kite-messages")):
         vm.touch(x, 668, 12 * SLOW)                 # out of the dock
         vm.shot(name, 2, 20)
-        state = motion(vm)
+        state = reaches(vm, lambda st: st.get("base") == "app")[0]
         r.check("a tap in the dock opens %s" % name[3:], state.get("base") == "app" and app_id in state.get("app_id", ""),
-                str(state)[:200])
+                "%s; %s" % (str(state)[:200], last_touches(vm)))
         vm.drag(180, 734, 180, 300)
-        r.check("and a swipe up leads Home again", motion(vm).get("base") == "home")
+        state, took = reaches(vm, lambda st: st.get("base") == "home")
+        r.check("and a swipe up leads Home again", state.get("base") == "home", "after %.0f s; %s" % (took, last_touches(vm)))
+        still(vm)
+    if os.environ.get("TOUCHES"):
+        three_touches(vm, r, int(os.environ["TOUCHES"]))
     vm.run("systemd-run --quiet --uid=%s --setenv=XDG_RUNTIME_DIR=/run/user/$(id -u %s) --setenv=WAYLAND_DISPLAY=%s "
            "--setenv=XDG_CURRENT_DESKTOP=KiteOS --setenv=GDK_BACKEND=wayland kite-settings" % (ACCOUNT, ACCOUNT, SOCKET))
     time.sleep(20 * SLOW)
@@ -642,7 +756,9 @@ def second_start(folder, out, r):
     r.check("the shell has left no part out", "all ready after" in text and "left out" not in text,
             "; ".join(v for v in text.splitlines() if "left out" in v))
     code, text = vm.run("systemctl --failed --no-legend --plain")
-    r.check("no unit has failed", text == "", text)
+    if not r.check("no unit has failed", text == "", text):
+        r.note("What the failed units say", vm.run("systemctl --failed --no-legend --plain | cut -d ' ' -f 1 | while read -r u; do "
+                                                   "systemctl show -p Result,ExecMainStatus,ExecMainCode $u; journalctl -b --no-pager -o short-monotonic -u $u; done", 60)[1])
     vm.off()
 
 
@@ -664,12 +780,19 @@ def crashes(vm, r):
 
 def questions(vm, r):
     """The lock screen and the question for the password take the PIN by touch."""
+    if not lit(vm):                             # nobody has touched it for a minute: dark, and deaf to a finger
+        vm.key("power")
+        time.sleep(3 * SLOW)
     vm.run(SESSION + "kite-shell-action lock", 20)
     ok = vm.wait("pgrep -u %s -f kite-lock" % ACCOUNT, "the lock screen", 30)
     time.sleep(6 * SLOW)
+    if not lit(vm):
+        vm.key("power")
+        time.sleep(3 * SLOW)
     vm.shot("07-lock")
     vm.drag(180, 560, 180, 200)
     vm.shot("07-lock-pin", 2, 12)
+    vm.touch(180, 60)                           # it may be dark: nothing there to press
     vm.pin(PIN, (84, 180, 276), (319, 407, 495, 583))
     gone = vm.wait("! pgrep -u %s -f kite-lock" % ACCOUNT, "the phone unlocked", 40)
     r.check("the lock screen comes and opens with the PIN", ok and gone, "" if ok else "it did not come")

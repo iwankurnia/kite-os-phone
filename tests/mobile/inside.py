@@ -108,7 +108,7 @@ def settings_of_wayfire(motion, xwayland, size, without=()):
     if motion:
         with open(PHONE_INI, encoding="utf-8") as f:
             text = f.read()
-        plugins = re.search(r"(?m)^plugins = (.*)", text).group(1) + " stipc"
+        plugins = re.search(r"(?m)^plugins = (.*)", text).group(1) + " stipc" + (" kite-reel" if os.environ.get("KITE_REEL") else "")
         plugins += "\n" + re.search(r"(?m)^transaction_timeout.*", text).group()
         extra = text[text.index("[workarounds]"):]
         for word in without:                    # to find out what something costs

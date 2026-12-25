@@ -9,8 +9,10 @@
 #   tools/local plugins               our compositor plug-ins from this checkout (three minutes)
 #   tools/local unit [FOLDER...]      pytest, tests/mobile and tests/media unless told otherwise (seconds)
 #   tools/local screens OUT [NAME...] pictures of the screens whose names contain NAME (five seconds each); all without a name
-#   tools/local run OUT --touch|--typing|--perf|--does|--soak|--chip|--lock|--apps|--together [...]
-#                                     (--together: the shell with the gestures plug-in, the real lock, sign-in and first start)
+#   tools/local run OUT --touch|--typing|--perf|--does|--soak|--chip|--lock|--apps|--together|--film|--slow [...]
+#                                     (--together: the shell with the gestures plug-in, the real lock, sign-in and first start;
+#                                     --film: every frame of the real lock screen coming and going;
+#                                     --slow: a tap, a swipe and the search, twenty times each, on a phone that is slow for a moment)
 #   tools/local pin                   PINs with a real account and real PAM
 #   tools/local browser OUT [PART...] the browser: engine, screens, fields, or all (a quarter of an hour; the first time it makes its image)
 #   tools/local kiteos [SUITE...]     KiteOS's own tests (kiteos/src/tests/test-SUITE.sh), all without a name
@@ -85,11 +87,11 @@ case $what in
 		;;
 	plugins)
 		turn
-		mkdir -p "$MINE.new"; rm -f "$MINE.new"/*.deb
-		box -v "$REPO/kiteos/src:/src:ro" -v "$MINE.new:/out" docker.io/library/debian:trixie \
+		mkdir -p "$MINE.new"; rm -f "$MINE.new"/*
+		box -e KITE_FILM=1 -v "$REPO/kiteos/src:/src:ro" -v "$MINE.new:/out" docker.io/library/debian:trixie \
 			bash -c 'cp -r /src /work && printf "#!/bin/sh\nexec /usr/bin/ninja -j2 \"\$@\"\n" > /usr/local/bin/ninja &&
 				chmod 755 /usr/local/bin/ninja && bash /work/scripts/build-compositor.sh /out'
-		mkdir -p "$MINE"; rm -f "$MINE"/*.deb; mv "$MINE.new"/*.deb "$MINE/"; rmdir "$MINE.new"
+		mkdir -p "$MINE"; rm -f "$MINE"/*; mv "$MINE.new"/* "$MINE/"; rmdir "$MINE.new"
 		ls -l "$MINE"
 		;;
 	screens|run)

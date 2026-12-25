@@ -5980,6 +5980,25 @@ class phone_t
 
     // ========================================================= asked over IPC ==
 
+    /** P is where a PIN or a password may be typed: the lock screen, the keyboard. */
+    bool secret(wf::pointf_t p) const
+    {
+        const auto o = output->get_layout_geometry();
+        return locked() || (p.y - o.y >= screen().h - keyboard.in.value);
+    }
+
+    /** In one word, for the log of touches. */
+    std::string in_front() const
+    {
+        if (locked())
+        {
+            return "lock";
+        }
+
+        const std::string panel = start.open ? "/start" : (shade_left.open ? "/shade_left" : (shade_right.open ? "/shade_right" : ""));
+        return (base == base_t::HOME ? "home" : (base == base_t::APP ? "app" : "tasks")) + panel;
+    }
+
     json_t state() const
     {
         auto t = find(front);
