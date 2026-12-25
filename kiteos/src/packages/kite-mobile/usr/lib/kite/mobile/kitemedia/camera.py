@@ -333,7 +333,9 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
 
         # ------------------------------------------- what is said and seen --
         def _show_note(self, text):
-            self.phone.snack(text)
+            note = self.phone.snack(text)       # over the bar, not on the shutter
+            if not self._across:
+                note.set_margin_bottom(self.bar.get_allocated_height() + space.HEAD_GAP)
 
         def _hide_note(self):
             self.note_id = 0

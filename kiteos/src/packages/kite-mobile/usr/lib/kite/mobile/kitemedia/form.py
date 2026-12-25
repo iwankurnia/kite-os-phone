@@ -50,7 +50,7 @@ class Form:
         """Over the page's foot, not on it: "Undo" stands there for seven seconds,
         and the red button of a recorder must not wait for that."""
         bar = self.frame.snack(text, **how)
-        page = self.top()
+        page = self.top() if self.stack is not None else None
         holder = getattr(page, "foot_holder", None) if getattr(page, "foot", None) is not None else None
         if holder is not None:
             bar.set_margin_bottom(holder.get_preferred_height()[1] + metrics.SMALL)
