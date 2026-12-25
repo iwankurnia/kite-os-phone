@@ -97,7 +97,7 @@ def watch(root, seconds):
                     name = f.read().strip()
                 for task in os.listdir(f'/proc/{pid}/task'):
                     with open(f'/proc/{pid}/task/{task}/status', encoding='utf-8') as f:
-                        lines = dict(line.rstrip().split(':\t', 1) for line in f if ':\t' in line)
+                        lines = dict(line.rstrip('\n').split(':\t', 1) for line in f if ':\t' in line)
                     with open(f'/proc/{pid}/task/{task}/stat', encoding='utf-8', errors='replace') as f:
                         stat = f.read().rsplit(')', 1)[1].split()
                     found[pid, task] = ('tab' if name.startswith('tab-') else name) + '/' + lines['Name'], \

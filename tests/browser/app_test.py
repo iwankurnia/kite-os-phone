@@ -114,7 +114,7 @@ def turns(root):
         for task in os.listdir("/proc/%d/task" % pid):
             try:
                 with open("/proc/%d/task/%s/status" % (pid, task), encoding="utf-8", errors="replace") as f:
-                    lines = dict(line.rstrip().split(":\t", 1) for line in f if ":\t" in line)
+                    lines = dict(line.rstrip("\n").split(":\t", 1) for line in f if ":\t" in line)
             except OSError:
                 continue
             key = "%d %s/%s" % (pid, name, lines["Name"])
