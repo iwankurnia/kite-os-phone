@@ -334,6 +334,15 @@ must("openssl", "pkey", "-in", W + "/key", "-pubout", "-out", W + "/keys/owner.p
 publish("v2026.12.20", key=W + "/key", said="v2026.12.19\n# iwankurnia/kite-os-phone v2026.12.20")
 nothing_changed("the name of the release anywhere but in the first line", "not good")
 
+print("== dpkg's own notes")
+fresh()
+check("none are left after an installation: the phone's start does not take it for one that was cut off", os.listdir("/var/lib/dpkg/updates") == [],
+      os.listdir("/var/lib/dpkg/updates"))
+root = deb(W + "/slow", "kite-slow", "1", postinst="kill -9 $PPID\n")
+sh("dpkg", "-i", root)
+check("there are some when dpkg is cut off", os.listdir("/var/lib/dpkg/updates") != [])
+sh("dpkg", "--purge", "--force-all", "kite-slow")
+
 print("== two at once")
 fresh()
 must("mkdir", "-p", PENDING)
