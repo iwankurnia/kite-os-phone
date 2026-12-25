@@ -177,11 +177,6 @@ class Vault:
                 os.replace(before + ".new", before)
             os.replace(new, self.path)
             self.mended = False
-            fd = os.open(folder, os.O_RDONLY)
-            try:
-                os.fsync(fd)
-            finally:
-                os.close(fd)
         except OSError as why:
             try:
                 os.unlink(new)
@@ -189,6 +184,14 @@ class Vault:
                 pass
             raise Problem("The phone's storage is full." if why.errno in (28, 122) else
                           "It could not be written: %s." % (why.strerror or "an error of the storage")) from None
+        try:                                    # it is done, and says so, whatever comes of this
+            fd = os.open(folder, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        except OSError:
+            pass
 
     # --- passwords --------------------------------------------------------------------
     def logins(self):
@@ -200,9 +203,9 @@ class Vault:
     def for_place(self, place, site_of):
         """[(login, exact)]: those of this very host, then those of other hosts of the same registrable site. PLACE is
         host or host:port, always https. Another port is another server: it gets its own, and nobody else's."""
-        exact = [e for e in self.logins() if e["host"] == place]
-        near = [] if ":" in place else [e for e in self.logins() if e["host"] != place and ":" not in e["host"]
-                                        and "." in place and site_of(e["host"]) == site_of(place)]
+        exact, site = [e for e in self.logins() if e["host"] == place], site_of(place) if "." in place and ":" not in place else None
+        near = [e for e in self.logins() if site and e["host"] != place and ":" not in e["host"]
+                and e["host"].endswith(site) and site_of(e["host"]) == site]       # (thousands of them: the cheap question first)
         recent = lambda e: -max(e.get("used", 0), e.get("changed", 0))  # noqa: E731
         return [(e, True) for e in sorted(exact, key=recent)] + [(e, False) for e in sorted(near, key=recent)]
 
@@ -236,12 +239,13 @@ class Vault:
         return entry
 
     def change(self, ident, now=None, twice=False, **what):
-        """name=, secret=, note=, used="""
+        """name=, secret=, note=, used=. The password before a new one stays with it: a site may not have taken the new
+        one, and somebody may have answered a question too fast."""
         def act(content):
             for e in content["logins"]:
                 if e["id"] == ident:
                     if "secret" in what and what["secret"] != e["secret"]:
-                        e["changed"] = int(now or time.time())
+                        _keep_before(e, int(now or time.time()))
                     e.update({k: v if k == "used" else v[:LONGEST[k]] for k, v in what.items()})
                     return
             raise Problem("It is not there any more.")
@@ -252,6 +256,10 @@ class Vault:
         gone = self.get(ident)
         self._change(lambda content: content.__setitem__("logins", [e for e in content["logins"] if e["id"] != ident]))
         return gone
+
+    def go_back(self, ident):
+        """The password and the one before it change places."""
+        self.change(ident, secret=self.get(ident)["was"])
 
     def put_back(self, entry):
         self._change(lambda content: content["logins"].append(entry) if all(e["id"] != entry["id"] for e in content["logins"]) else None)
@@ -295,16 +303,25 @@ class Vault:
                 theirs = {(p, n.casefold()): s for p, n, s, _note in differ}
                 for e in content["logins"]:
                     if (e["host"], e["name"].casefold()) in theirs:
-                        e["secret"], e["changed"] = theirs[e["host"], e["name"].casefold()], now
+                        _keep_before(e, now)
+                        e["secret"] = theirs[e["host"], e["name"].casefold()]
         if new or take_theirs and differ:
             self._change(act)
         return len(new), same, [] if take_theirs else differ
 
 
+def fits(place, secret):
+    return len(secret) <= LONGEST["secret"] and len(place) <= LONGEST["host"]
+
+
+def _keep_before(login, now):
+    login["was"], login["changed"] = login["secret"], now
+
+
 def _login(place, name, secret, note, now):
     if not place or not secret:
         raise Problem("A password needs a site and the password itself.")
-    if len(secret) > LONGEST["secret"] or len(place) > LONGEST["host"]:     # (a password cut short would be a wrong one)
+    if not fits(place, secret):     # (a password cut short would be a wrong one)
         raise Problem("That password is too long to be kept.")
     return {"id": chance.token_hex(8), "host": place, "name": name[:LONGEST["name"]], "secret": secret,
             "note": note[:LONGEST["note"]], "made": now, "changed": now, "used": 0}

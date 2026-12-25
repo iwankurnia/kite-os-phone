@@ -6,6 +6,8 @@ finger caused is held back until the page is touched. Purpose and hints (the
 page's type, inputmode, autocapitalize) go through unchanged, and so does the
 text around the cursor.
 """
+import time
+
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -35,6 +37,7 @@ class InputMethod(WebKit2.InputMethodContext):
         self.im = Gtk.IMMulticontext()
         self.wants = self.given = False         # a field has the focus; GTK knows
         self.touched, self.place = 0, None
+        self.wrote = 0.0                        # when a person last wrote something here (time.monotonic): a page can put words into a field, too
         self.on_open = None                     # called when the keyboard is asked for
         self.preedit = ("", None, 0)
         self.im.connect("commit", lambda _c, text: self.emit("committed", text))
@@ -44,6 +47,7 @@ class InputMethod(WebKit2.InputMethodContext):
         self.im.connect("delete-surrounding", self._delete)
         self.im.connect("retrieve-surrounding", self._retrieve)
         self.around = ("", 0)
+        self.connect("committed", lambda *_: self.written())
         self.connect("notify::input-purpose", self._kind)
         self.connect("notify::input-hints", self._kind)
         view.connect("realize", lambda v: self.im.set_client_window(v.get_window()))
@@ -56,6 +60,8 @@ class InputMethod(WebKit2.InputMethodContext):
         now = GLib.get_monotonic_time() // 1000
         if event.type in (Gdk.EventType.TOUCH_BEGIN, Gdk.EventType.BUTTON_PRESS, Gdk.EventType.KEY_PRESS):
             self.touched = now
+            if event.type == Gdk.EventType.KEY_PRESS:
+                self.written()
             self.place = event.get_coords()[1:] if event.type != Gdk.EventType.KEY_PRESS else None
         elif event.type in (Gdk.EventType.TOUCH_END, Gdk.EventType.BUTTON_RELEASE) and self.wants and self.place:
             _ok, x, y = event.get_coords()
@@ -64,6 +70,9 @@ class InputMethod(WebKit2.InputMethodContext):
                 # again, after WebKit has dealt with the tap (it may move the focus elsewhere).
                 GLib.timeout_add(120, self._again)
         return False
+
+    def written(self):
+        self.wrote = time.monotonic()
 
     def _again(self):
         if self.wants and not self.given:               # (GTK sees to a second tap by itself)

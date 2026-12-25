@@ -15,7 +15,9 @@
 
   // --- a field that was ever one for a password stays one, whatever "show the password" makes of it ---
   const hidden = new WeakSet();
-  const secret = (e) => { if (e.type === "password") hidden.add(e); return hidden.has(e); };
+  // (some banks have an ordinary field with dots by its style, so that no browser takes it for one)
+  const dotted = (e) => { const how = getComputedStyle(e).webkitTextSecurity; return !!how && how !== "none"; };
+  const secret = (e) => { if (e.type === "password" || !hidden.has(e) && dotted(e)) hidden.add(e); return hidden.has(e); };
   const remember = (event) => {
     for (const e of document.querySelectorAll("input[type=password]")) hidden.add(e);
     const at = event.composedPath()[0];                 // (in a shadow tree the line above does not reach)
@@ -45,7 +47,7 @@
     tell();
   }, { capture: true, passive: true });
   addEventListener("submit", (event) => {
-    for (const e of typed) if (event.target.contains(e)) typed.delete(e);
+    for (const e of typed) if (Node.prototype.contains.call(event.target, e)) typed.delete(e);
     tell();
   }, { capture: true, passive: true });
   // A chat empties its field by script when it has sent: look again then.
@@ -183,7 +185,7 @@
     || /passw|pwd|\bpin\b|\botp\b|cvc|cvv|card.?n|cardno|iban|secret|one.?time/i.test(`${e.name || ""} ${e.id || ""}`);
   const fields = () => [...document.querySelectorAll("input:not([type=hidden],[type=file],[type=password]), textarea, select")].slice(0, 500);
   globalThis.kite = Object.freeze({
-    ...choose, secret,
+    ...choose, secret, dotted,
     state() {
       return JSON.stringify({
         x: scrollX, y: scrollY, h: document.documentElement.scrollHeight,

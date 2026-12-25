@@ -13,6 +13,11 @@
   const own = (kind, name) => Object.getOwnPropertyDescriptor(kind.prototype, name);
   const elementsOf = own(HTMLFormElement, "elements").get, setValue = own(HTMLInputElement, "value").set;
   const actionOf = own(HTMLFormElement, "action").get, attribute = Element.prototype.getAttribute;
+  // (a form gives its fields' names precedence over everything a node can do: a field called "parentElement" would lead in a circle)
+  const parentOf = own(Node, "parentElement").get, rootOf = Node.prototype.getRootNode, holds = Node.prototype.contains;
+  const closest = Element.prototype.closest, boxOf = Element.prototype.getBoundingClientRect;
+  const wide = own(Element, "clientWidth").get, high = own(Element, "clientHeight").get;
+  const me = Math.random().toString(36).slice(2);  // this frame
   const chain = () => { try { return [...location.ancestorOrigins]; } catch (e) { return ["?"]; } };
   const say = (kind, more) => handler.postMessage(JSON.stringify({ kind, origin: self.origin, chain: chain(), ...more }));
   const tell = (kind, more) => { say(kind, more).catch(() => {}); };
@@ -29,24 +34,30 @@
   const secret = (e) => input(e) && kite.secret(e) && !says(e).some((w) => w === "one-time-code" || w.startsWith("cc-")) && !NOT.test(words(e));
 
   // Seen by a person: laid out, large enough to be a field, not see-through, not cut away, inside what can be scrolled to.
+  // What cannot be noticed from here: something drawn over it that lets fingers through.
+  const above = (e) => { const root = rootOf.call(e); return parentOf.call(e) || (root instanceof ShadowRoot ? root.host : null); };
   const visible = (e) => {
     if (!e.isConnected || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })) return false;
     const r = e.getBoundingClientRect();
     if (r.width < 24 || r.height < 10 || r.right + scrollX < 8 || r.bottom + scrollY < 8) return false;
+    const x = r.left + r.width / 2, y = r.top + r.height / 2, here = x > 0 && y > 0 && x < innerWidth && y < innerHeight;
     let clear = 1;
-    for (let up = e; up; up = up.parentElement || (up.getRootNode() instanceof ShadowRoot ? up.getRootNode().host : null)) {
-      const style = getComputedStyle(up);
-      clear *= parseFloat(style.opacity);
-      if (clear < 0.2 || (up !== e && style.overflow !== "visible" && (up.clientWidth < 8 || up.clientHeight < 8) && up.clientWidth + up.clientHeight > 0)) return false;
-      if (/inset\((?:[5-9]\d|100)%|circle\(0|rect\(0(?:px)?,? ?0(?:px)?,? ?0/.test(style.clipPath + style.clip)) return false;
+    for (let up = e; up; up = above(up)) {
+      const style = getComputedStyle(up), faint = /opacity\(([\d.]+)(%?)\)/.exec(style.filter || "");
+      clear *= parseFloat(style.opacity) * (faint ? parseFloat(faint[1]) / (faint[2] ? 100 : 1) : 1);
+      if (clear < 0.2 || (up !== e && style.overflow !== "visible" && (wide.call(up) < 8 || high.call(up) < 8) && wide.call(up) + high.call(up) > 0)) return false;
+      if (up !== document.body && up !== document.documentElement && (style.maskImage || style.webkitMaskImage || "none") !== "none") return false;
+      // cut to a shape: on the screen the look at its middle tells; elsewhere only a shape that takes nothing away will do
+      if (!here && !/^(none|inset\((0(px|%)? ?)+( ?round [^()]*)?\))$/.test(style.clipPath || "none")) return false;
+      if (/rect\(0(?:px)?,? ?0(?:px)?,? ?0/.test(style.clip)) return false;
     }
-    // What lies over its middle, when that is on the screen: itself, or something that belongs to it (an icon, its label)
-    const x = r.left + r.width / 2, y = r.top + r.height / 2;
-    if (x > 0 && y > 0 && x < innerWidth && y < innerHeight) {
-      let over = e.getRootNode().elementFromPoint(x, y);
-      if (over && over !== e && !over.contains(e) && !e.contains(over) && !(over.closest("label") || {}).contains?.(e)) {
-        const box = over.getBoundingClientRect();
-        if (over.parentElement !== e.parentElement && box.width * box.height > r.width * r.height) return false;
+    // What lies over its middle: itself, or something small that belongs to it (an icon, its label)
+    if (here) {
+      const over = rootOf.call(e).elementFromPoint(x, y);
+      if (over && over !== e && !holds.call(e, over)) {
+        if (holds.call(over, e)) return getComputedStyle(e).pointerEvents === "none";       // (it is not there: cut away, or behind)
+        const label = closest.call(over, "label"), box = boxOf.call(over);
+        if (!(label && holds.call(label, e)) && box.width * box.height > 1.5 * r.width * r.height) return false;
       }
     }
     return true;
@@ -67,8 +78,8 @@
     const loose = all().filter((e) => !e.form);
     if (!loose.includes(field)) return [field];
     // the nearest part of the page that has a password in it, when there is one
-    for (let up = field.parentElement; up && up !== document.body; up = up.parentElement) {
-      const inside = loose.filter((e) => up.contains(e));
+    for (let up = parentOf.call(field); up && up !== document.body; up = parentOf.call(up)) {
+      const inside = loose.filter((e) => holds.call(up, e));
       if (inside.some(secret)) return inside;
     }
     return loose;
@@ -90,7 +101,7 @@
       else now = rest;
     } else if (fresh.length) fresh = [...fresh, ...rest.filter((e) => near.indexOf(e) > near.indexOf(fresh[0]))];
     else fresh = rest.filter((e) => near.indexOf(e) > near.indexOf(now[0]));
-    const texts = usable.filter((e) => text(e) && !kite.secret(e) && !OTHER.test(words(e)) && !NOT.test(words(e)));
+    const texts = usable.filter((e) => text(e) && !kite.secret(e) && !says(e).some((w) => w === "one-time-code" || w.startsWith("cc-")) && !OTHER.test(words(e)) && !NOT.test(words(e)));
     const first = near.indexOf(secrets[0]);
     const before = first < 0 ? texts : texts.filter((e) => near.indexOf(e) < first);
     let name = texts.find((e) => says(e).includes("username")) || texts.find((e) => e.type === "email" || says(e).includes("email"))
@@ -117,28 +128,42 @@
     if (field === found.name && !found.now.length && !found.fresh.length && alone(field, found)) return { for: "login", name: true, secret: false };
     return null;
   };
-  // Where a form sends what is in it: its own address, and that of each button with one of its own
-  const goals = (form) => form ? [actionOf.call(form), ...[...elementsOf.call(form)].filter((e) => attribute.call(e, "formaction")).map((e) => e.formAction)]
-    .slice(0, 10).map((url) => String(url).slice(0, 1000)) : [];
+  // Where a form sends what is in it, once each: its own address, and that of each button with one of its own (a picture as
+  // a button is not among a form's elements). More than twenty, or one that cannot be read, is no form for a password.
+  const goals = (form) => {
+    if (!form) return [];
+    const found = new Set();
+    const add = (url) => { try { const to = new URL(String(url)); found.add(/^https?:$/.test(to.protocol) ? to.origin : to.protocol); } catch (e) { found.add("?"); } };
+    add(actionOf.call(form));
+    for (const e of rootOf.call(form).querySelectorAll("button[formaction], input[formaction]")) if (e.form === form) add(e.formAction);
+    return found.size > 20 ? ["?"] : [...found];
+  };
+  // Asked for when the focus has come to rest: the page's own part is done then (some take "read only" away), and one that
+  // throws it about thousands of times a second keeps only itself busy.
+  let rest = 0;
+  const soon = (field) => { clearTimeout(rest); rest = setTimeout(() => { rest = 0; if (has(field)) ask(field); }, 40); };
+  const has = (e) => e.isConnected && rootOf.call(e).activeElement === e;
   const ask = (field) => {
     const what = wanted(field);
     if (!what) return gone();
-    const mine = ++number;
+    const mine = ++number, action = goals(field.form);
     asked = { field, number: mine };
-    say("field", { number: mine, action: goals(field.form), ...what }).then((said) => {
+    say("field", { number: mine, action, ...what }).then((said) => {
       if (asked && asked.number === mine) asked = null;
       const answer = typeof said === "string" ? JSON.parse(said) : null;
-      if (answer && typeof answer === "object") fill(field, answer);
+      if (!answer || typeof answer !== "object") return;
+      if (goals(field.form).join() !== action.join()) return soon(field);      // it leads somewhere else than when it was asked about
+      fill(field, answer);
     }, () => {});
   };
-  const gone = () => { if (asked) { asked = null; tell("left"); } };
+  const gone = () => { clearTimeout(rest); rest = 0; if (asked) { asked = null; tell("left"); } };
   const target = (event) => event.composedPath()[0];
-  addEventListener("focusin", (event) => { if (event.isTrusted) ask(target(event)); }, { capture: true, passive: true });
+  addEventListener("focusin", (event) => { if (event.isTrusted && input(target(event))) soon(target(event)); else gone(); }, { capture: true, passive: true });
   addEventListener("focusout", (event) => { if (event.isTrusted) gone(); }, { capture: true, passive: true });
   // a second tap into the field that has the focus: asked again when the first was answered or put away
   addEventListener("click", (event) => {
     const e = target(event);
-    if (event.isTrusted && input(e) && !asked && (document.activeElement === e || e.getRootNode().activeElement === e)) ask(e);
+    if (event.isTrusted && input(e) && !asked && has(e)) soon(e);
   }, { capture: true, passive: true });
 
   // --- filling in: after a tap on the browser's own button ---
@@ -155,7 +180,7 @@
     if (typeof answer.fresh === "string") {
       if (!found.fresh.includes(field)) return;
       for (const e of found.fresh) if (visible(e)) put(e, answer.fresh);
-      return;
+      return readable();
     }
     if (found.fresh.includes(field)) return;
     if (typeof answer.name === "string" && found.name && !found.name.readOnly && visible(found.name)) put(found.name, answer.name);
@@ -164,9 +189,10 @@
   };
 
   // --- what was sent with a sign-in ---
-  const touched = new WeakSet();                   // fields a person has typed into, or the browser at their wish
-  addEventListener("input", (event) => { const e = target(event); if (event.isTrusted && input(e)) { touched.add(e); mine.delete(e); } }, { capture: true, passive: true });
-  const real = (e) => e && e.value && (touched.has(e) || mine.has(e));
+  const touched = new WeakMap();                   // fields a person has typed into, and what was in them then
+  addEventListener("input", (event) => { const e = target(event); if (event.isTrusted && input(e)) { touched.set(e, e.value); mine.delete(e); } }, { capture: true, passive: true });
+  // Theirs, or ours: a password that a script has put there since is neither. (A name may have been tidied up by the page.)
+  const real = (e) => e && e.value && (secret(e) ? touched.get(e) === e.value || mine.get(e) === e.value : touched.has(e) || mine.has(e));
   let last = "", watch = 0;
   const nameNear = (found) => {
     if (found.name && found.name.value) return found.name.value;
@@ -208,10 +234,10 @@
   }, { capture: true, passive: true });
   addEventListener("click", (event) => {
     const e = target(event);
-    if (!event.isTrusted || !(e instanceof Element) || input(e) && !["submit", "button", "image"].includes(e.type) || e.closest("label, select, textarea")) return;
-    const link = e.closest("a[href]");
+    if (!event.isTrusted || !(e instanceof Element) || input(e) && !["submit", "button", "image"].includes(e.type) || closest.call(e, "label, select, textarea")) return;
+    const link = closest.call(e, "a[href]");
     if (link && !/^(#|javascript:|$)/i.test((attribute.call(link, "href") || "").trim())) return;                    // "Forgotten?", "Help"
-    const button = e.closest("button, [role=button], input, a");
+    const button = closest.call(e, "button, [role=button], input, a");
     if (!button || /forg|reset|lupa|show|hide|reveal|toggle|tampil|cancel|batal/i.test(`${button.innerText || ""} ${attribute.call(button, "aria-label") || ""} ${attribute.call(button, "class") || ""}`.slice(0, 300))) return;
     const field = button.form ? [...elementsOf.call(button.form)].filter(input).find((f) => real(f) && (secret(f) || text(f))) : filled();
     if (field) tried(field);
@@ -220,8 +246,8 @@
   // --- a password that can be read on the screen: no picture is kept of such a page ---
   let bare = false;
   const readable = () => {
-    const now = [...document.querySelectorAll("input")].some((e) => kite.secret(e) && e.type !== "password" && e.value);
-    if (now !== bare) tell("shown", { on: bare = now });
+    const now = all().some((e) => kite.secret(e) && e.type !== "password" && e.value && !kite.dotted(e));
+    if (now !== bare) tell("shown", { on: bare = now, frame: me });
   };
   for (const kind of ["click", "input"]) addEventListener(kind, (event) => { if (event.isTrusted) setTimeout(readable, 60); }, { capture: true, passive: true });
 

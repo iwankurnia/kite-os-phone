@@ -297,6 +297,8 @@ class Browse(Gtk.Overlay):
             self.chooser.bar.set_margin_bottom(add)
         if self.filling is not None:
             self.filling.set_margin_bottom(add)
+        if self.offer is not None:
+            self.offer.give_way(self.window_.kite_phone.keyboard_up)
 
     def set_bars(self, shown):
         if shown != self.bars and not (self.finding and not shown):
@@ -621,6 +623,7 @@ class Browse(Gtk.Overlay):
         self.end_offer()
         self.offer = offer
         self.over.add_overlay(offer)
+        offer.give_way(self.window_.kite_phone.keyboard_up)
 
     def end_offer(self):
         if self.offer is not None:

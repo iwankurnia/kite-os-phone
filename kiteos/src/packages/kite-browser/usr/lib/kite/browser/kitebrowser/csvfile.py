@@ -2,8 +2,9 @@
 import csv
 import io
 import os
+import re
 
-from . import address
+from . import address, vault
 
 LARGEST = 32 << 20
 # what each column may be called, in small letters
@@ -37,22 +38,30 @@ def place_from(url):
 
 
 def read(data):
-    """BYTES of a file -> ([(place, name, secret, note)], {"app": n, "address": n, "empty": n, "codes": n, "other": n})."""
+    """BYTES of a file -> ([(place, name, secret, note)], {"app": n, "address": n, "empty": n, "codes": n, "other": n,
+    "broken": n, "letters": 1 when it is not written in UTF-8, "torn": 1 when it ends in the middle})."""
     if len(data) > LARGEST:
         raise NotThis("This file is too large to be a list of passwords.")
-    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
-        text = data.decode("utf-16", "replace")
-    else:
-        try:
-            text = data.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            text = data.decode("cp1252", "replace")
+    left = dict.fromkeys(("app", "address", "empty", "codes", "other", "broken", "letters", "torn"), 0)
+    try:
+        text = data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
+    except UnicodeDecodeError:
+        if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+            raise NotThis("This file is damaged, or not a CSV file.") from None
+        text = data.decode("cp1252", "replace")     # (a guess: nothing in the file says which letters it means)
+        left["letters"] = 1
     if "\0" in text:
         raise NotThis("This is not a CSV file.")
-    lines = csv.reader(io.StringIO(text, newline=""), strict=False)
-    found, left = [], dict.fromkeys(("app", "address", "empty", "codes", "other"), 0)
+    first = text[:4000].partition("\n")[0]
+    comma = max(",;\t", key=first.count)            # (a table program has written it anew)
+    lines, found = csv.reader(io.StringIO(text, newline=""), strict=False, delimiter=comma), []
     before = csv.field_size_limit(1 << 20)
     try:
+        try:                                        # by the letter first: is every quotation mark where it should be, up to the end?
+            for _row in csv.reader(io.StringIO(text, newline=""), strict=True, delimiter=comma):
+                pass
+        except csv.Error:
+            left["torn"] = 1
         names = [n.strip().lower() for n in next(lines, [])]
 
         def column(*wanted):
@@ -72,11 +81,16 @@ def read(data):
             if not cell(row, secret):
                 left["empty"] += 1
                 continue
+            if left["torn"] and any(c in cell(row, secret) for c in "\r\n") or "\ufffd" in cell(row, secret):
+                left["broken"] += 1                 # a password of two lines: a quotation mark is missing, and it swallowed the rest
+                continue
             if cell(row, code):
                 left["codes"] += 1
             places, why = [], "address"
-            for one in cell(row, url).split(",") if "login_uri" in names else [cell(row, url)]:     # (Bitwarden: several)
+            for one in _several(cell(row, url)) if "login_uri" in names else [cell(row, url)]:     # (Bitwarden: several)
                 place, reason = place_from(one)
+                if place and not vault.fits(place, cell(row, secret)):
+                    place, reason = None, "broken"
                 if place and place not in places:
                     places.append(place)
                 why = reason or why
@@ -88,6 +102,11 @@ def read(data):
     finally:
         csv.field_size_limit(before)
     return found, left
+
+
+def _several(text):
+    """Bitwarden puts several addresses into one field, with commas between them, and an address may have commas."""
+    return re.split(r",(?=\s*[a-z][a-z0-9+.-]*://)", text, flags=re.I) if "://" in text else text.split(",")
 
 
 def write(path, logins):

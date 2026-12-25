@@ -55,7 +55,8 @@ class Passwords(pages.Rows):
         words = self.query.casefold().split()
         logins = [e for e in self.keeper.vault.logins()
                   if all(w in (e["host"] + " " + keeper.shown_place(e["host"]) + " " + e["name"]).casefold() for w in words)]
-        self.found = sorted(logins, key=lambda e: (_site(e), e["host"], e["name"].casefold()))
+        site = {e["host"]: _site(e) for e in logins}
+        self.found = sorted(logins, key=lambda e: (site[e["host"]], e["host"], e["name"].casefold()))
         if not words:
             offer, first = km.Switch(self.keeper.offers), km.Switch(self.keeper.pin_first)
             offer.connect("notify::active", lambda s, _p: self.app.store.set("offer passwords", s.get_active()))
@@ -83,7 +84,7 @@ class Passwords(pages.Rows):
     def _more_rows(self):
         made = len(self.card.get_children()) if self.card is not None else 0
         for login in self.found[made:made + AT_ONCE]:
-            self.card.add_row(km.Row(keeper.shown_place(login["host"]), login["name"] or "No name", icon=km.Avatar(_site(login)), lines=1,
+            self.card.add_row(km.Row(keeper.shown_place(login["host"]), address.safe_text(login["name"]) or "No name", icon=km.Avatar(_site(login)), lines=1,
                                      on_activate=lambda i=login["id"]: self.open(i)))
         if self.card is not None:
             self.card.show_all()
@@ -169,6 +170,9 @@ class Passwords(pages.Rows):
         words = ["%d of them were here already." % same if same else "", "%d stay as they were here." % len(differ) if differ else "",
                  "%d belong to apps or have no web address, and were left out." % (left["app"] + left["address"]) if left["app"] + left["address"] else "",
                  "%d have no password." % left["empty"] if left["empty"] else "", "Cards and notes were left out." if left["other"] else "",
+                 "%d could not be read: a line of the file is damaged, or the password is longer than 4,000 signs." % left["broken"] if left["broken"] else "",
+                 "The file has a damaged end or a quotation mark in the wrong place: look whether all are here." if left["torn"] else "",
+                 "Letters such as é or ñ may be wrong, the file does not say which ones it means: try such a password before you delete the file." if left["letters"] else "",
                  "%d had one-time codes, which are not kept here." % left["codes"] if left["codes"] else "",
                  "The file can be read by anybody who gets hold of it. Delete it now, and wherever else it is."]
         sheet = km.Sheet(window, "%d password%s brought in" % (new, "" if new == 1 else "s"), text=" ".join(w for w in words if w), close_button=False)
@@ -193,6 +197,7 @@ class Passwords(pages.Rows):
     def take_out(self):
         window = self.browse.window_
         if km.confirm(window, "Save all passwords to a file?", "Everybody who gets hold of the file can read every one of them, and so can other apps. "
+                      "It can be brought in again here or in another browser, and is the way to a copy that is not on this phone. "
                       "Delete it as soon as it has done its work.", ok="Save", danger=True):
             self.keeper.gate.ask(window, lambda: self.keeper.ready(window, self._write), fresh=True)
 
@@ -271,12 +276,22 @@ class One(Shown):
                                                 on_activate=lambda: self.list.go("https://%s/" % login["host"]))))
         if login["note"]:
             self.add(km.Section("Note"), km.Card(km.Row(address.safe_text(login["note"]), chevron=False, lines=40)))
+        if login.get("was"):
+            self.add(km.Card(km.Row("The password before", "Kept in case the site did not take the new one", icon="edit-undo-symbolic", lines=2, chevron=False,
+                                    on_activate=self._go_back)))
         self.add(km.Card(km.Row("Delete", icon="edit-delete-symbolic", destructive=True, chevron=False, on_activate=self._delete)),
                  km.Label("Saved: %s. Changed: %s." % (_when(login["made"]), _when(login["changed"])), "km-t-second", lines=2))
 
     def cover(self):
         if self.seen:
             self._show()
+
+    def _go_back(self):
+        def go():
+            if self.keeper.kept(self.window_, lambda: self.keeper.vault.go_back(self.ident), "The one before is in use again"):
+                self.fill_card()
+        if km.confirm(self.window_, "Use the password before again?", "The two change places: the one now is kept as the one before.", ok="Use it"):
+            self.keeper.ready(self.window_, go)
 
     def _show(self):
         self.seen = not self.seen

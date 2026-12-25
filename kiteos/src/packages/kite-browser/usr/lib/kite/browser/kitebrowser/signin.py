@@ -21,6 +21,14 @@ LONGEST_LOAD = 10000            # ms, for a page that never finishes
 SOON = 20                       # seconds between the sign-in and the end of a window that was opened for it
 VALID = 90                      # seconds between the sign-in and the page that follows it
 NAME_KEPT = 600                 # seconds between a first step with the name and a second with the password
+MOST_ASKED = (25, 5)            # fields in so many seconds: no finger does more
+MOST_MADE = 5                   # times a page may send a strong password again, with another name (the first was taken)
+ONCE = 600                      # seconds in which "Not now" counts for the very same sign-in
+
+
+def _plain(text):
+    """A name without what no keyboard types. What only turns a line around stays in it and is taken out where it is shown."""
+    return "".join(c for c in text if c.isprintable() or c in "\u200c\u200d").strip()
 
 
 class Ask:
@@ -52,6 +60,7 @@ class Attempt:
     def __init__(self, place, role, name, secret, old):
         self.place, self.role, self.name, self.secret, self.old = place, role, name, secret, old
         self.at = time.monotonic()
+        self.made = None                        # with a strong password of ours: {"id": what it is kept as}
 
 
 def nobody(value, reply):
@@ -71,7 +80,12 @@ class SignIn:
     def __init__(self, tab):
         self.tab = tab
         self.ask = self.attempt = None
-        self.made = None                        # (place, strong password) put into this page's fields
+        self.made = None                        # (place, strong password, {"id", "times"}) put into this page's fields
+        self.filled = 0.0                       # when we last filled something in
+        self.arrived = 0.0                      # when this page came
+        self.asked = []                         # when it last asked for something
+        self.sent = {}                          # what was sent with a sign-in, whatever page it was: when
+        self.declined = {}                      # sign-ins that were not to be saved now (their hash alone): when
         self.named = None                       # (site, name, when) of a first step
         self.loads = 0                          # which load a timer belongs to
         self.form_at = 0.0
@@ -103,12 +117,14 @@ class SignIn:
         form that somebody has put into another's page."""
         from .engine import site_of
         goals, other = message.get("action"), None
-        for goal in goals[:10] if isinstance(goals, list) else []:
+        if not isinstance(goals, list) or len(goals) > 20:
+            return False
+        for goal in goals:
+            if goal in ("javascript:", "about:"):
+                continue                        # (nothing that leads anywhere)
             parts = address.split(goal) if isinstance(goal, str) else None
-            if parts is None or parts.scheme not in ("http", "https") or not parts.hostname:
-                continue                        # (javascript:, or nothing that leads anywhere)
-            if parts.scheme == "http":
-                return False
+            if parts is None or parts.scheme != "https" or not parts.hostname:
+                return False                    # without encryption, by mail, into another app, or not to be read
             site = site_of(parts.hostname.lower())
             if site != site_of(address.host_of(self.tab.there)):
                 other = site
@@ -124,7 +140,9 @@ class SignIn:
         except (ValueError, RecursionError):
             message = None
         kind = message.get("kind") if isinstance(message, dict) else None
-        if kind == "field":
+        if kind == "field" and self._too_many():
+            self._put_away()
+        elif kind == "field":
             place, sends = self.place(message), self.sends(message)
             ime = self.tab.ime
             if place and sends is not False and self.tab.in_sight and ime is not None and ime.by_hand():
@@ -141,6 +159,11 @@ class SignIn:
         ask.answer()
         return True
 
+    def _too_many(self):
+        now = time.monotonic()
+        self.asked = [at for at in self.asked if now - at < MOST_ASKED[1]][-MOST_ASKED[0]:] + [now]
+        return len(self.asked) > MOST_ASKED[0]
+
     def _put_away(self):
         ask, self.ask = self.ask, None
         if ask is not None:
@@ -148,24 +171,33 @@ class SignIn:
             self.tab.on("signin-left")
 
     def _tried(self, message):
-        place, secret = self.place(message), _words(message.get("secret"), 4000)
-        if not place or not secret or self.tab.private:
+        place, secret, ime = self.place(message), _words(message.get("secret"), 4000), self.tab.ime
+        if not secret:
             return
+        now = time.monotonic()
+        self.sent = {s: at for s, at in list(self.sent.items())[-5:] if now - at < VALID}
+        for one in (secret, _words(message.get("old"), 4000)):
+            if len(one) > 3:                    # (such an address is not written down, wherever it leads)
+                self.sent[one] = now
+        if not place or self.tab.private or max(ime.wrote if ime is not None else 0, self.filled) < self.arrived:
+            return                              # (nobody has written anything on this page, and neither have we)
         from .engine import site_of
-        name = address.safe_text(_words(message.get("name"), 400)).strip()
+        name = _plain(_words(message.get("name"), 400))
         if not name and self.named and self.named[0] == site_of(place.partition(":")[0]) and time.monotonic() - self.named[2] < NAME_KEPT:
             name = self.named[1]
         role = message.get("role") if message.get("role") in ("login", "new", "change") else "login"
         attempt = Attempt(place, role, name, secret, _words(message.get("old"), 4000))
-        if self.made is not None and self.made == (place, secret):
-            self.attempt = None
-            self.tab.on("signin-made", attempt)
+        if self.made is not None and self.made[:2] == (place, secret):
+            self.attempt, attempt.made = None, self.made[2]
+            attempt.made["times"] += 1
+            if attempt.made["times"] <= MOST_MADE:
+                self.tab.on("signin-made", attempt)
         else:
             self.attempt = attempt
 
     def _named(self, message):
         from .engine import site_of
-        place, name = self.place(message), address.safe_text(_words(message.get("name"), 400)).strip()
+        place, name = self.place(message), _plain(_words(message.get("name"), 400))
         if place and name:
             self.named = (site_of(place.partition(":")[0]), name, time.monotonic())
 
@@ -183,20 +215,30 @@ class SignIn:
             self.form_at = time.monotonic()
 
     def _shown(self, message):
-        where = str(message.get("origin"))[:300]
+        where = str(message.get("frame"))[:20]
         (self.shown.add if message.get("on") is True and len(self.shown) < 50 else self.shown.discard)(where)
 
     def _done(self):
         attempt, self.attempt = self.attempt, None
-        if attempt is not None and time.monotonic() - attempt.at < VALID:
+        now = time.monotonic()
+        self.declined = {k: at for k, at in self.declined.items() if now - at < ONCE}
+        if attempt is not None and now - attempt.at < VALID and self._same(attempt) not in self.declined:
             self.tab.on("signed-in", attempt)
+
+    @staticmethod
+    def _same(attempt):
+        return hash((attempt.place, attempt.name, attempt.secret))
+
+    def not_now(self, attempt):
+        """A page that sends the same again and again does not ask again and again."""
+        self.declined[self._same(attempt)] = time.monotonic()
 
     # --- what WebKit says ---------------------------------------------------------------------
     def committed(self):
         """Another page is in the tab. Did the sign-in lead here?"""
         self._put_away()
         self.shown.clear()
-        self.made, self.form_at = None, 0.0
+        self.made, self.form_at, self.arrived = None, 0.0, time.monotonic()
         self.loads += 1
         if self.attempt is not None:
             if time.monotonic() - self.attempt.at > VALID:
@@ -234,9 +276,12 @@ class SignIn:
 
     def holds(self, url):
         """Whether the password that was just sent stands in an address (a form that sends it that way)."""
-        found = [s for s in (self.attempt and self.attempt.secret, self.attempt and self.attempt.old, self.made and self.made[1]) if s]
-        plain = address.up.unquote_plus(url)
-        return any(s in plain or s in url for s in found)
+        found = [*self.sent, *([self.made[1]] if self.made else [])]
+        parts = address.split(url)
+        forms = [parts.path + "?" + parts.query + "#" + parts.fragment if parts else url]
+        for _ in range(3 if found else 0):      # (the page after it may carry the whole of it once more: ?from=%2Fin%3Fpass...)
+            forms += [address.up.unquote_plus(forms[-1]), address.up.unquote(forms[-1])]
+        return any(s in form for s in found for form in forms)
 
     def fill_named(self, place, name):
         """A first step has its name from us: the second is about the same one."""
@@ -250,16 +295,20 @@ class SignIn:
 
     def strong(self, ask, secret):
         """The strong password goes into the page."""
-        self.made = (ask.place, secret)
+        self.made = (ask.place, secret, {"id": None, "times": 0})
+        self.filled = time.monotonic()
         ask.answer({"fresh": secret})
 
     def grown_old(self):
         """What was typed for a sign-in that led nowhere is not kept."""
-        if self.attempt is not None and time.monotonic() - self.attempt.at > VALID:
+        now = time.monotonic()
+        if self.attempt is not None and now - self.attempt.at > VALID:
             self.attempt = None
+        self.sent = {s: at for s, at in self.sent.items() if now - at < VALID}
 
     def end(self):
         """The page's process is gone, or the tab."""
         self._put_away()
         self.attempt = self.made = None
+        self.sent = {}
         self.loads += 1

@@ -22,7 +22,8 @@ GRANTED = 120                                   # seconds a right PIN counts for
 ON_CLIPBOARD = 45                               # seconds a copied password stays there
 TOO_SOON = 0.5                                  # a page can move the focus just before a finger lands
 DAY = 86400
-WHY = {vault.NONE: "This phone's keyring does not answer, and without it no password can be kept safely.",
+LONGEST_HOST = 60               # letters of a host that are shown
+WHY = {vault.NONE: "This phone's keyring does not answer, and without it no password can be kept safely. Restarting the phone often helps.",
        vault.DAMAGED: "The file with the saved passwords is damaged, and so is the copy of it.",
        vault.LOST: "The key of the saved passwords is not in this phone's keyring any more."}
 
@@ -33,8 +34,10 @@ def clock():
 
 
 def shown_place(place):
+    """A site for people. The end of a long one says whose it is, so that is what stays."""
     host, colon, port = place.partition(":") if not place.startswith("[") else (place, "", "")
-    return address.shown_host(host) + colon + port
+    host = address.shown_host(host)
+    return ("\u2026" + host[-LONGEST_HOST:] if len(host) > LONGEST_HOST + 1 else host) + colon + port
 
 
 class Gate:
@@ -181,10 +184,25 @@ class Keeper:
 
             def done(right):
                 self.vault.forget()
-                then() if right else window.snack("That does not open them")
+                then() if right else self._forgotten(window)
             self.vault.keys.unlock(word, done)
         tried(km.ask_text(window, "Open the saved passwords", "They are shut with the PIN or password this phone had when they were last open.",
                           ok="Open", password=True))
+
+    def _forgotten(self, window):
+        """The wrong one; or nobody knows the right one any more, and that must not be the end of saving passwords."""
+        if not km.confirm(window, "That does not open them", "Without the PIN or password this phone had then, nobody can read them. If it is forgotten you "
+                          "can start with none: the shut files stay on the phone under another name, and other apps that kept a sign-in "
+                          "in the same place ask for it once more.", ok="Start with none", danger=True):
+            return
+        try:
+            fine = self.vault.keys.set_aside()
+            self.vault.start_anew()
+        except OSError as why:
+            fine = False
+            print("kite-browser: the shut passwords: %s" % why.strerror, flush=True)
+        km.message(window, "Restart the phone once" if fine else "That did not work",
+                   "After you have signed in with your PIN, passwords can be saved again." if fine else "Nothing was changed that cannot be opened with the right PIN.")
 
     def left(self):
         """The browser is not in front any more."""
@@ -224,15 +242,27 @@ class Keeper:
     def made(self, browse, attempt):
         """The strong password is on its way to the site: it is kept now, or nobody would ever know it again."""
         def keep():
+            before = attempt.made and attempt.made["id"] and self.vault.get(attempt.made["id"])
+            if before and before["secret"] == attempt.secret:
+                # sent once more: the name was taken, so there is another one now. One password, one entry
+                if attempt.name and attempt.name != before["name"] and not before.get("was") \
+                        and self.vault.judge(attempt.place, attempt.name, attempt.secret)[0] == "new":
+                    self.kept(browse.window_, lambda: self.vault.change(before["id"], name=attempt.name))
+                return
             what, logins = self.vault.judge(attempt.place, attempt.name, attempt.secret, attempt.old)
             if what == "same":
                 return
-            if what == "update" and len(logins) == 1:
+            done = []
+            if what == "update" and len(logins) == 1:       # (the one before stays with it, should the site not take the new one)
                 fine = self.kept(browse.window_, lambda: self.vault.change(logins[0]["id"], secret=attempt.secret, **self._name(logins[0], attempt)))
+                done = logins
             else:
-                fine = self.kept(browse.window_, lambda: self.vault.add(attempt.place, attempt.name, attempt.secret))
+                fine = self.kept(browse.window_, lambda: done.append(self.vault.add(attempt.place, attempt.name, attempt.secret)))
             if fine:
-                browse.window_.snack("The new password for %s is saved" % shown_place(attempt.place))
+                if attempt.made:
+                    attempt.made["id"] = done[0]["id"]
+                browse.window_.snack(("The new password for %s is saved, the one before it is kept" if done is logins else "The new password for %s is saved")
+                                     % shown_place(attempt.place))
         self.ready(browse.window_, keep)
 
     @staticmethod
@@ -296,7 +326,7 @@ class Keeper:
                     chosen.append(entry)
                     sheet.close()
                     GLib.idle_add(lambda: self.fill(browse, tab, ask, entry) and False)
-                card.add_row(km.Row(login["name"] or "No name", None if exact else shown_place(login["host"]), icon="avatar-default-symbolic",
+                card.add_row(km.Row(address.safe_text(login["name"]) or "No name", None if exact else shown_place(login["host"]), icon="avatar-default-symbolic",
                                     on_activate=pick, chevron=False))
             if card.get_children():
                 if words:
@@ -312,6 +342,7 @@ class Keeper:
         def go():
             if not ask.open:
                 return browse.window_.snack("The page has changed. Tap the field once more")
+            tab.signin.filled = time.monotonic()
             ask.answer({"name": login["name"]} if ask.only_name else {"name": login["name"], "secret": login["secret"]})
             if ask.only_name:
                 tab.signin.fill_named(ask.place, login["name"])
@@ -402,7 +433,7 @@ class Offer(Gtk.EventBox):
         large = metrics.text_scale() > metrics.CUT_SCALE
         row = add_class(Gtk.Box(orientation=Gtk.Orientation.VERTICAL if large else Gtk.Orientation.HORIZONTAL), "kb-offer-row")
         never = km.TextButton("Never here", self._never) if not logins else None      # (it is saved here already)
-        later = km.TextButton("Not now", browse.end_offer)
+        later = km.TextButton("Not now", self._later)
         save = km.TextButton("Update" if logins else "Save", self._save, kind="main")
         for button in filter(None, (save, later, never)):     # large words: one under the other; else "Never here" at the other side
             button.set_focus_on_click(False)
@@ -415,6 +446,20 @@ class Offer(Gtk.EventBox):
         self.connect("button-press-event", lambda *_: True)         # what lies under it is not touched
         self.connect("touch-event", lambda *_: True)
         self.show_all()
+
+    def give_way(self, typing):
+        """While the keyboard is open there is little of the page to be seen, and what is typed into (a code that was sent
+        by mail, say) may lie right under this: it waits."""
+        if typing == self.get_visible():
+            self.set_visible(not typing)
+            self.since = time.monotonic()
+
+    def _later(self):
+        if self._early():
+            return
+        for tab in self.browse.app.engine.tabs:
+            tab.signin.not_now(self.attempt)
+        self.browse.end_offer()
 
     def _early(self):
         return time.monotonic() - self.since < TOO_SOON
@@ -438,7 +483,7 @@ class Offer(Gtk.EventBox):
             if what == "same":
                 return self.browse.end_offer()
             if len(logins) > 1:
-                choice = [(e["id"], e["name"] or "No name") for e in logins] + [("", "A new one")]
+                choice = [(e["id"], address.safe_text(e["name"]) or "No name") for e in logins] + [("", "A new one")]
                 return km.choose(window, "Whose password is it?", choice, None, lambda ident: keep(keeper.vault.get(ident) if ident else None))
             return keep(logins[0] if logins else None)
         keeper.ready(window, opened)

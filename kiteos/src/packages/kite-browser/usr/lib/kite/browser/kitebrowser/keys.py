@@ -3,6 +3,7 @@ opens). Asked for when it is needed, over an encrypted session of libsecret; not
 makes the keyring ask anybody anything by itself: a shut one is reported as shut."""
 import base64
 import os
+import time
 
 import gi
 
@@ -118,6 +119,17 @@ class Keyring:
         def looked(state, _ident, _key):        # (a shut keyring would ask by itself, in a window that is not the phone's)
             self._start(store, kept) if state == OPEN else done(state, None, None)
         self.get(name, looked)
+
+    @staticmethod
+    def set_aside():
+        """Nobody knows any more what opens the login keyring: its file gets another name, and the next sign-in makes a new
+        one with the PIN of then. True when there was one."""
+        path = os.path.join(GLib.get_user_data_dir(), "keyrings", "login.keyring")
+        try:
+            os.rename(path, "%s.%s" % (path, time.strftime("old-%Y%m%d-%H%M%S")))
+        except OSError:
+            return False
+        return True
 
     def unlock(self, password, done):
         """Open the login keyring with PASSWORD, the PIN it was last opened with. DONE(True or False)."""

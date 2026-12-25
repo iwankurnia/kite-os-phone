@@ -18,6 +18,7 @@ sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True
 import engine_test  # noqa: E402
 from signin_pages import HIDDEN, RIGHT  # noqa: E402
+from signin_shapes import SHAPES  # noqa: E402
 
 RUN = "/tmp/run"
 PIN = "204118"
@@ -30,7 +31,7 @@ def main():
     screen = wayfire.Wayfire(out + "/wayfire.log")
     env = wayfire.env(WAYLAND_DISPLAY=screen.display, PYTHONUNBUFFERED="1", KITE_MOBILE="1", KITE_BROWSER_SOFTWARE="1", KITE_KIT_STRICT="1", RESULT=out)
     done = subprocess.run(wayfire.USER + ["dbus-run-session", "--", sys.executable, os.path.abspath(__file__), "--inside", *sys.argv[2:]],
-                          env=env, timeout=900, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+                          env=env, timeout=1700, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
     text = done.stdout.decode("utf-8", "replace")
     print(text)
     with open(out + "/passwords.log", "w", encoding="utf-8") as f:
@@ -155,6 +156,9 @@ def inside():
 
     def values():
         return json.loads(js("JSON.stringify([...document.querySelectorAll('input')].map(e=>e.value))"))
+
+    def by_id():
+        return json.loads(js("JSON.stringify(Object.fromEntries([...document.querySelectorAll('input')].map(e=>[e.id,e.value])))"))
 
     def saved():
         state = []
@@ -570,6 +574,194 @@ def inside():
         spend(1)
         check("nor with a certificate that was passed all the same", browse.filling is None and browse.tab.there.startswith("https://wrong.test"), browse.tab.there, browse.tab.trouble)
 
+    if section("shapes of real sites"):
+        start(MINE)
+        for name, (_body, where, wanted, fields) in SHAPES.items():
+            go(B + "/shape-" + name)
+            before = by_id()
+            at("document.getElementById('%s')" % where)
+            until(lambda: browse.filling is not None, 1.5)
+            text = words(browse.filling) if browse.filling else []
+            kind = None if not text else "strong" if "Use a strong password" in text else "login" if "anna" in text else text
+            if kind:
+                fill()
+            now = {k: v for k, v in by_id().items() if v != before.get(k)}
+            what = {k: "name" if v == "anna" else "secret" if v == RIGHT else "strong" if re.fullmatch(r"\w{6}-\w{6}-\w{6}", v) else "?" for k, v in now.items()}
+            check(name, (kind or None) == {"name": "login"}.get(wanted, wanted) and what == fields, kind, what)
+        go(B + "/shape-keeps-its-own-state")
+        at("user")
+        until(lambda: browse.filling is not None, 4)
+        if browse.filling:
+            fill()
+        check("a page that keeps what is typed in a state of its own has it, too", js("state.user+'|'+state.pass+go.disabled") == "anna|%sfalse" % RIGHT, js("JSON.stringify(state)"))
+        for name, how in (("content-system", "go"), ("dots-by-style", "go"), ("second-step", "go"), ("read-only-at-first", "go")):
+            start()
+            go(B + "/shape-" + name)
+            if name != "second-step":
+                at("user")
+                write("anna")
+            at("window['pass']")
+            write(RIGHT)
+            js("document.querySelector('form').action='/in';''")
+            at(how)
+            until(lambda: browse.offer is not None, 6)
+            check("typed there, it is offered: " + name, browse.offer is not None and "anna" in words(browse.offer), words())
+            browse.end_offer()
+
+    if section("tricks"):
+        start(MINE)
+        for path, what in (("/turns-away", "a form that turns to another site between the question and the tap"),):
+            go(B + path)
+            at("user")
+            until(lambda: browse.filling is not None, 4)
+            spend(0.5)
+            fill()
+            check(what, values()[:2] == ["", ""], values())
+            for s in list(window.kite_phone.sheets):
+                s.close()
+            spend(0.3)
+        for path, what in (("/picture-button", "a picture as a button that sends it away"), ("/many-buttons", "the thirteenth button"), ("/base", "a base address of somebody else's")):
+            go(B + path)
+            at("user")
+            until(lambda: browse.filling is not None, 4)
+            check(what + " is seen", browse.filling is not None and "This form goes to evil.test" in words(browse.filling), words())
+        go(B + "/circle")
+        at("user")
+        until(lambda: browse.filling is not None, 4)
+        if browse.filling:
+            fill()
+        check("a form whose fields are called like the ways through a page", js("user.value+'|'+window['pass'].value") == "anna|" + RIGHT, js("user.value"))
+        go(B + "/lid")
+        at("user")
+        until(lambda: browse.filling is not None, 4)
+        if browse.filling:
+            fill()
+        check("a lid over the password's field, in the same form", js("user.value+'|'+window['pass'].value") == "anna|", js("user.value"))
+        go(B + "/goes")
+        at("user")
+        until(lambda: browse.filling is not None, 4)
+        there, row = browse.filling is not None, browse.filling
+        until(lambda: browse.tab.there.startswith("https://evil.test"), 6)
+        spend(0.6)
+        if row is not None:
+            row.act()                           # (a tap that was on its way)
+        spend(0.4)
+        check("a page that goes to another site before the tap", there and browse.filling is None and values() == ["", ""], values())
+        go(B + "/written")
+        at("go")
+        until(lambda: browse.tab.opener is not None, 4)
+        spend(0.6)
+        if browse.tab.opener is None:
+            check("a window that a script has written does not come at all", True)
+        else:
+            until(lambda: js("String(!!window['pass'])") == "true", 3)
+            check("(a script has written into its window)", js("String(!!window['pass'])") == "true", browse.tab.there, js("document.documentElement.outerHTML"))
+            if js("String(!!window['pass'])") == "true":
+                at("user")
+                spend(1)
+            check("a window that a script has written gets nothing", browse.filling is None, browse.tab.there, words(browse.foot))
+            a.close_tab(browse.tab)
+            spend(0.4)
+        go(B + "/empty-frame")
+        at("frame", dy=-130)
+        spend(1)
+        check("nor a frame made of an address", browse.filling is None, words(browse.foot))
+        for host in ("xn--xample-9uf.org", "a-very-long-name-that-goes-on.and-on.with-example.org.in-it.and-more.of-it.so-that-its-end.is-far-away.evil.test"):
+            go("https://%s/login" % host)
+            at("user")
+            spend(1)
+            check("nor a name that looks like it: " + host[:20], browse.filling is None and host in browse.tab.there, browse.tab.there, words(browse.foot))
+        browse.go("https://example.org./login")
+        spend(3)
+        if browse.tab.there.startswith("https://example.org./") and not browse.tab.trouble:
+            at("user")
+            spend(1)
+            check("nor the same name with a dot at its end", browse.filling is None, words(browse.foot))
+        start(("xn--bcher-kva.test", "anna", RIGHT))
+        go("https://xn--bcher-kva.test/login")
+        at("user")
+        until(lambda: browse.filling is not None, 4)
+        check("a name with letters of its own is written as people write it", browse.filling is not None and "Fill in for b\u00fccher.test" in words(browse.filling), words(browse.foot))
+        start()
+        sign_in()
+        until(lambda: browse.offer is not None, 6)
+        long = "a-very-long-name-that-goes-on.and-on.with-example.org.in-it.and-more.of-it.so-that-its-end.is-far-away.evil.test"
+        go("https://%s/login" % long)
+        sign_in()
+        until(lambda: browse.offer is not None, 6)
+        check("the end of a long name is what one reads", browse.offer is not None and "is-far-away.evil.test?" in words(browse.offer)[0] and "a-very" not in words(browse.offer)[0], words())
+        browse.end_offer()
+        start(MINE)
+        go(B + "/restless")
+        at("user")
+        worst, end = 0, time.monotonic() + 4
+        while time.monotonic() < end:
+            t = time.monotonic()
+            while loop.pending():
+                loop.iteration(False)
+            worst = max(worst, time.monotonic() - t)
+            time.sleep(0.005)
+        print("     (longest pause of the browser: %d ms)" % (worst * 1000))
+        check("a page that moves the focus thousands of times a second does not stop the browser", worst < 0.3, worst)
+        start()
+        go(B + "/plants")
+        at("user")
+        until(lambda: browse.tab.there.endswith("/in"), 5)
+        spend(3)
+        check("words a script has put there are not offered", browse.tab.there.endswith("/in") and browse.offer is None, browse.tab.there, words())
+        browse.end_offer()
+        start(MINE)
+        go(B + "/swaps")
+        at("user")
+        until(lambda: browse.filling is not None, 4)
+        fill()
+        at("go")
+        spend(4)
+        check("nor another password than the one we put there", browse.offer is None, words())
+        browse.end_offer()
+        start(MINE)
+        go(B + "/taken-name")
+        at("window['pass']")
+        until(lambda: browse.filling is not None, 4)
+        fill()
+        at("go")
+        spend(3)
+        kept = [e for e in keep.vault.logins()] if saved() else []
+        check("a strong password for a name that is there: the one before it is kept, too", any(e["secret"] == RIGHT or e.get("was") == RIGHT for e in kept), len(kept))
+        start()
+        go(B + "/many-names")
+        at("window['pass']")
+        until(lambda: browse.filling is not None, 4)
+        fill()
+        spend(5)
+        check("a page cannot fill the list of passwords", len(saved()) <= 1, len(saved()))
+
+    if section("a code after the password"):
+        start()
+        go(B + "/asks-code")
+        sign_in()
+        until(lambda: browse.tab.there.endswith("/coded") and not browse.tab.loading, 6)
+        at("code")
+        phone = window.kite_phone
+        phone.keyboard_up = True                # (there is none in this container: what the window says when it is open)
+        browse.fit()
+        until(lambda: browse.offer is not None, 6)
+        spend(0.3)
+        check("the card waits while the keyboard is open for the code", browse.offer is not None and not browse.offer.get_visible())
+        phone.keyboard_up = False
+        browse.fit()
+        spend(0.3)
+        check("and comes when it has gone", browse.offer is not None and browse.offer.get_mapped() and browse.offer._early())
+        spend(keeper.TOO_SOON)
+        if browse.offer:
+            browse.offer._later()
+        check("Not now", browse.offer is None and saved() == [])
+        go(B + "/asks-code")
+        sign_in()
+        until(lambda: browse.tab.there.endswith("/coded") and not browse.tab.loading, 6)
+        spend(4)
+        check("and the same is not asked again at once", browse.offer is None, words())
+
     if section("the handles of chosen words"):
         from kitebrowser import choose
         go(B + "/login")
@@ -631,6 +823,21 @@ def inside():
         start()
         profile = os.path.expanduser("~/.local/share/kite-browser")
 
+        def everywhere(secret):
+            """The whole home folder, WebKit's stored pages too."""
+            sought = [s.encode() for s in (secret, secret.replace("-", "%2D"), secret.replace("-", "%252D"))]
+            found = []
+            for folder, _, names in os.walk(os.path.expanduser("~")):
+                for name in names:
+                    try:
+                        with open(os.path.join(folder, name), "rb") as f:
+                            data = f.read()
+                    except OSError:
+                        continue
+                    if any(s in data for s in sought):
+                        found.append(os.path.join(folder, name))
+            return found
+
         def traces(secret):
             a.save()
             spend(0.3)
@@ -688,6 +895,36 @@ def inside():
         check("a form that puts it into the address: not in history nor tabs", RIGHT in browse.tab.there and not traces(RIGHT), traces(RIGHT), browse.tab.there)
         go(B + "/other")
         check("nor when one has gone on", not traces(RIGHT), traces(RIGHT))
+        go(B + "/get-on")                       # (the page after it has the whole address in its own)
+        sign_in()
+        until(lambda: "/welcome" in browse.tab.there)
+        spend(2)
+        check("nor when it stands in the next address once more", "%252D" in browse.tab.there and not traces(RIGHT), browse.tab.there, traces(RIGHT))
+        a.new_tab(B + "/get-away")              # (a tab without a word against it so far)
+        until(lambda: browse.tab.there.endswith("/get-away") and not browse.tab.loading and browse.tab.progress >= 1)
+        spend(0.5)
+        sign_in()
+        until(lambda: browse.tab.there.endswith("/other"))
+        spend(2)
+        raw = browse.tab.view.get_session_state().serialize().get_data()
+        print("     (WebKit's history has the address before it was sent on: %s)" % (RIGHT.encode() in raw))
+        check("nor when the server sends one on to another page", browse.tab.there.endswith("/other") and not traces(RIGHT), browse.tab.there, traces(RIGHT))
+        a.close_tab(browse.tab)
+        spend(0.5)
+        go("http://plain.test/get")
+        if browse.tab.trouble:
+            browse.tab.accept_insecure()
+            until(lambda: browse.tab.there.startswith("http://plain.test"), 6)
+            spend(0.5)
+        sign_in()
+        until(lambda: "/in?" in browse.tab.there)
+        spend(2)
+        check("nor from a site without encryption", RIGHT in browse.tab.there and not traces(RIGHT), browse.tab.there, traces(RIGHT))
+        a.new_tab(B + "/other")
+        print("     (stored pages with it, before they are swept: %d)" % len(everywhere(RIGHT)))
+        until(lambda: not a.engine.sweeping and not a.engine.to_sweep, 8)
+        spend(2)
+        check("nor anywhere else in the home folder", not everywhere(RIGHT), everywhere(RIGHT))
         start(MINE)
         check("nor in our own file", not traces(RIGHT), traces(RIGHT))
         args = subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True, check=False).stdout
@@ -843,6 +1080,28 @@ def inside():
         check("and they are all there", saved() == [MINE])
         with open(keep.vault.path, "rb") as f:
             check("the key is not in the file", keep.vault._key not in f.read())
+        # nobody knows the PIN any more
+        lock()
+        real, told, agree = (keeper.km.confirm, keeper.km.message, keeper.km.ask_text), [], [False]
+        keeper.km.confirm = lambda _w, title, *x, **y: told.append(title) or agree[0]
+        keeper.km.message = lambda _w, title, *x, **y: told.append(title)
+        keeper.km.ask_text = lambda *x, **y: "000000"
+        rings = os.path.expanduser("~/.local/share/keyrings")
+        keep.unlock(window, lambda: told.append("open"))
+        until(lambda: told)
+        check("a wrong PIN: nothing goes without a yes", told == ["That does not open them"] and keep.vault.exists() and "login.keyring" in os.listdir(rings), told)
+        agree[0] = True
+        keep.unlock(window, lambda: told.append("open"))
+        until(lambda: len(told) == 3)
+        old = [n for n in os.listdir(rings) + os.listdir(os.path.dirname(keep.vault.path)) if ".old-" in n]
+        check("with one there is a way on, and nothing is thrown away", told[-1] == "Restart the phone once" and not keep.vault.exists() and len(old) >= 2, told, old)
+        subprocess.run(["pkill", "-x", "gnome-keyring-d"], check=False)
+        spend(0.5)
+        subprocess.run(["gnome-keyring-daemon", "--unlock", "--components=secrets", "--daemonize"], input="204119", text=True, check=True, stdout=subprocess.DEVNULL)
+        Secret.Service.disconnect()
+        start(MINE)
+        check("after the next sign-in passwords are saved again", saved() == [MINE], keep.vault.state)
+        keeper.km.confirm, keeper.km.message, keeper.km.ask_text = real
 
     print("\n%s" % ("passwords: all good" if not bad else "passwords: FAILED: " + "; ".join(bad)), flush=True)
     os._exit(bool(bad))

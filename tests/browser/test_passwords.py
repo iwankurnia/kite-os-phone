@@ -7,6 +7,7 @@ import os
 import stat
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -218,6 +219,33 @@ class File(unittest.TestCase):
                 self.vault.add("shop.test", "ben", "Kite-8")
         self.assertEqual(self.names(self.opened()), ["anna"])
 
+    def test_the_one_before_is_kept(self):
+        """A site may not have taken the new one; a question may have been answered too fast."""
+        self.vault.add("example.org", "anna", "Kite-7")
+        ident = self.vault.logins()[0]["id"]
+        self.vault.change(ident, name="anna")
+        self.assertNotIn("was", self.vault.get(ident))
+        self.vault.change(ident, secret="Kite-8")
+        self.assertEqual((self.vault.get(ident)["secret"], self.vault.get(ident)["was"]), ("Kite-8", "Kite-7"))
+        self.vault.go_back(ident)
+        self.assertEqual([(e["secret"], e["was"]) for e in self.opened().logins()], [("Kite-7", "Kite-8")])
+        self.vault.bring_in([("example.org", "anna", "Kite-9", "")], take_theirs=True)
+        self.assertEqual(self.vault.get(ident)["was"], "Kite-7")
+
+    def test_done_is_done(self):
+        """An error after the new file has taken its place is no "nothing was changed"."""
+        self.vault.add("example.org", "anna", "Kite-7")
+        real, count = os.fsync, []
+
+        def second(fd):
+            count.append(fd)
+            if len(count) == 2:
+                raise OSError(errno.EIO, "Input/output error")
+            return real(fd)
+        with mock.patch.object(vault.os, "fsync", side_effect=second):
+            self.vault.add("shop.test", "ben", "Kite-8")
+        self.assertEqual((len(count), self.names(), self.names(self.opened())), (2, ["anna", "ben"], ["anna", "ben"]))
+
     def test_deleted_is_gone_from_both(self):
         self.vault.add("example.org", "anna", "Kite-7")
         gone = self.vault.remove(self.vault.logins()[0]["id"])
@@ -345,6 +373,51 @@ class Files(unittest.TestCase):
                           "https://user:pw@example.org/": "example.org", "javascript:alert(1)": None, "file:///etc/passwd": None, "": None, "ftp://example.org": None,
                           "https://[::1]/": "[::1]"}.items():
             self.assertEqual(csvfile.place_from(url)[0], want, url)
+
+    def test_damaged_files(self):
+        head, good = b"url,username,password,note\n", b"https://example.org,anna,Kite-7,\n"
+        # a quotation mark is missing: it swallows the lines after it, which must not become a password
+        rows, left = csvfile.read(head + good + b'https://shop.test,ben,"Kite-8,\n' + b"https://news.test,cleo,Kite-9,\n" * 3)
+        self.assertEqual((rows, left["broken"], left["torn"]), ([("example.org", "anna", "Kite-7", "")], 1, 1))
+        # cut off in the middle
+        rows, left = csvfile.read(head + good + b'https://shop.test,ben,Kite-8,"a no')
+        self.assertEqual(([r[2] for r in rows], left["torn"]), (["Kite-7", "Kite-8"], 1))
+        self.assertEqual(csvfile.read(head + good)[1]["torn"], 0)
+        # one that is too long does not keep the others out
+        rows, left = csvfile.read(head + good + b"https://shop.test,ben," + b"x" * 5000 + b",\nhttps://" + b"a" * 300 + b".test,ben,x,\n")
+        self.assertEqual((len(rows), left["broken"]), (1, 2))
+        v = vault.Vault(tempfile.mkdtemp(), Ring())
+        v.ready(lambda _s: None)
+        self.assertEqual(v.bring_in(rows)[0], 1)
+
+    def test_letters_nobody_has_named(self):
+        text = "url,username,password\nhttps://example.org,anna,Käse-7\n"
+        rows, left = csvfile.read(text.encode("cp1252"))
+        self.assertEqual((rows[0][2], left["letters"]), ("Käse-7", 1))
+        self.assertEqual(csvfile.read("url,username,password\nhttps://example.org,anna,Сыр-7\n".encode("cp1251"))[1]["letters"], 1)      # (wrong, and said)
+        self.assertEqual(csvfile.read(text.encode())[1]["letters"], 0)
+        with self.assertRaises(csvfile.NotThis):
+            csvfile.read(text.encode("utf-16")[:-1])
+        with self.assertRaises(csvfile.NotThis):
+            csvfile.read(text.encode("utf-16-le"))
+
+    def test_other_marks_between(self):
+        for mark in ";\t":
+            self.assertEqual(csvfile.read(("url%susername%spassword\nhttps://example.org/a,b%sanna%sKite-7\n" % ((mark,) * 4)).encode())[0], [("example.org", "anna", "Kite-7", "")])
+        self.assertEqual([r[0] for r in csvfile.read(BITWARDEN.replace("https://example.org,", "https://example.org/a,b.html,").encode())[0]], ["example.org", "login.example.org"])
+
+    def test_five_thousand(self):
+        lines = "".join("https://club%d.test/in,anna%d,Kite-%d,\n" % (n, n, n) for n in range(5000))
+        at = time.monotonic()
+        rows, _left = csvfile.read(("url,username,password,note\n" + lines).encode())
+        v = vault.Vault(tempfile.mkdtemp(), Ring())
+        v.ready(lambda _s: None)
+        self.assertEqual(v.bring_in(rows), (5000, 0, []))
+        asked = []
+        self.assertEqual(len(v.for_place("club7.test", lambda h: asked.append(h) or site_of(h))), 1)
+        self.assertLess(len(asked), 5)
+        self.assertEqual(v.bring_in(rows), (0, 5000, []))
+        self.assertLess(time.monotonic() - at, 5)
 
     def test_out_and_in(self):
         folder = tempfile.mkdtemp()

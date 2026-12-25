@@ -9,6 +9,7 @@ object in their scripts. What the parts inside the web process report is
 treated as a hint about comfort, never as permission.
 """
 import contextlib
+import functools
 import json
 import os
 import random
@@ -97,6 +98,16 @@ def _plugin_folders(top):
             yield folder
 
 
+SWEEP_AFTER = 5                 # seconds
+
+
+@functools.lru_cache
+def _script(name):
+    """Read once: an update replaces the file while this program, which knows the old one, still runs."""
+    with open(os.path.join(SHARE, name), encoding="utf-8") as f:
+        return f.read()
+
+
 def site_of(url_or_host):
     """The registrable name (example.co.id), by libsoup's public suffix list;
     for an address in the house the host itself."""
@@ -172,6 +183,7 @@ class Engine:
 
     def __init__(self, store, data_dir, cache_dir, filters=None):
         self.store, self.filters = store, filters
+        self.to_sweep, self.sweeping = set(), 0             # sites that have put a password into an address, see sweep()
         self.tabs = []
         self.on_download = None
         self.hidden = False
@@ -363,6 +375,36 @@ class Engine:
         database = self.context.get_favicon_database()
         if database is not None:
             database.clear()
+
+    def sweep_later(self, site):
+        """WebKit writes a stored page a second or two after it has come."""
+        self.to_sweep.add(site)
+        if not self.sweeping:
+            self.sweeping = GLib.timeout_add_seconds(SWEEP_AFTER, self.sweep)
+
+    def sweep(self):
+        """Out of the stored pages with whatever is there of these sites, and out of the list of icons: an address in
+        them has a password in it."""
+        if self.sweeping:
+            GLib.source_remove(self.sweeping)
+            self.sweeping = 0
+        sites, self.to_sweep = self.to_sweep, set()
+        if not sites:
+            return False
+        done, kinds = self._all_awake(lambda: None), WebKit2.WebsiteDataTypes.DISK_CACHE | WebKit2.WebsiteDataTypes.MEMORY_CACHE
+
+        def fetched(data, result):
+            try:
+                mine = [d for d in data.fetch_finish(result) if site_of(d.get_name() or "") in sites]
+            except GLib.Error:
+                mine = []
+            if mine:
+                data.remove(kinds, mine, None, lambda *_: done())
+            else:
+                done()
+        self.forget_icons()
+        self.data.fetch(kinds, None, fetched)
+        return False
 
     def forget_site(self, site, done=None):
         """Everything SITE has stored on the phone, sub-domains included."""
@@ -569,9 +611,8 @@ class Tab:
         """What runs beside the pages, and who hears of it: SPEAKER() is the tab, or None."""
         content = WebKit2.UserContentManager()
         for name in ("page.js", "signin.js"):
-            with open(os.path.join(SHARE, name), encoding="utf-8") as f:
-                content.add_script(WebKit2.UserScript.new_for_world(
-                    f.read(), WebKit2.UserContentInjectedFrames.ALL_FRAMES, WebKit2.UserScriptInjectionTime.START, WORLD, None, None))
+            content.add_script(WebKit2.UserScript.new_for_world(
+                _script(name), WebKit2.UserContentInjectedFrames.ALL_FRAMES, WebKit2.UserScriptInjectionTime.START, WORLD, None, None))
 
         def said(_content, result):
             tab = speaker()
@@ -840,6 +881,7 @@ class Tab:
     # --- what WebKit says ---------------------------------------------------------------------
     def _load_changed(self, view, event):
         uri = view.get_uri() or ""
+        self._tells(uri)                        # (the first address of a load that is passed on stays in WebKit's history, too)
         if event == WebKit2.LoadEvent.STARTED:
             self.loading, self.trouble = True, None
             if self.asked:
@@ -851,8 +893,6 @@ class Tab:
             self._apply_filters(uri)
         elif event == WebKit2.LoadEvent.COMMITTED:
             self.url = self.typed = self.there = uri
-            if self.signin.holds(uri):
-                self.telltale.add(uri)
             self.blocked, self.blocked_count, self.dialogs, self.saved, self.told, self.refused = [], 0, 0, 0, 0, 0
             self.typing_in.clear()
             known, _certificate, errors = view.get_tls_info()
@@ -881,12 +921,19 @@ class Tab:
         uri = view.get_uri() or ""
         if not self.loading and not self.trouble and self.there and uri != self.there \
                 and address.split(uri) and address.split(uri)[:2] == address.split(self.there)[:2]:
+            self._tells(uri)
             self.url = self.typed = self.there = uri
-            if self.signin.holds(uri):
-                self.telltale.add(uri)
             if not self.private and self.engine.store and self._may_tell():
                 self.engine.store.visited(address.without_login(self.kept_url), self.title)
             self.on("changed")
+
+    def _tells(self, uri):
+        """An address with the password in it that was just sent: neither history nor open tabs get it, and what WebKit has
+        written down under it goes again (its stored pages, the list of icons)."""
+        if uri not in self.telltale and self.signin.holds(uri):
+            self.telltale.add(uri)
+            if not self.private:
+                self.engine.sweep_later(site_of(uri))
 
     def _may_tell(self):
         """A page can change its title or address a thousand times a second; the flash hears of 30 at most."""

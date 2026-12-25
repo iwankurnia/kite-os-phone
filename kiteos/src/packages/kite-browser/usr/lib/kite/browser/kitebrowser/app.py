@@ -186,6 +186,7 @@ class App(km.Application):
         later without another word (org.kiteos.Life1): so what is open is written down now."""
         self._leaving = 0
         self.keeper.left()
+        self.engine.sweep()
         if self.browse is not None:
             self.save()
             if self.outdated() and not self.busy():
