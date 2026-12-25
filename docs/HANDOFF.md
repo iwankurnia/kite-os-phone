@@ -13,6 +13,9 @@ the kit's and the browser's audits; a busy app loses no swipe; the power button 
 home** (core read by the main session, three audit rounds). Running: main's Image run with all of it, `wip/passwords` (saved passwords in the browser; the owner: yes; then an
 independent audit), `wip/audit-fluid` (the final audit of fluidity). Then: the phone sleeps before the first sign-in after a restart (`phonelock/dark.py` only goes black; the
 processor stays awake), the final audit of function on the full image, the image for the owner, the step for the laptops. Tests: the laptop first, then GitHub (`CLAUDE.md`).
+**Before the owner's image, all of these:** main's Image run green; the Kernel run on main green with `CONFIG_FS_ENCRYPTION` and that very kernel in the image (Debian's, which the image
+test starts, does not prove ours); the Release workflow once with `kite-crypt` in it (a trial on a branch `wip/updates-…`, nothing published); both final audits passed. The first
+day's steps for the encryption are in `docs/handover/encryption.md`: before anything of value is on the phone.
 **The owner, 26 December 2026:** saved passwords in the browser: yes. Reporting WebKitGTK's fault to WebKit: no. **An idea for later:** a small weather and a calendar app; Home has
 lines for both and shows none as long as nobody writes them.
 
