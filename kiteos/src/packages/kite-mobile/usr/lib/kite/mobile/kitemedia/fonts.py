@@ -38,6 +38,7 @@ def window(Base, Sample, fonts):            # noqa: N803 - classes
             self.state_box = Gtk.Box()
             self.state_box.pack_start(self.state, True, True, 0)
             self.sample = Sample()
+            self.sample.wrapped = True
             self.sample.set_size_request(-1, 200)       # it finds its height while it draws: something to draw on
             self.install = Act("Install", lambda: self.on_install(False))
             self.install_all = Nothing()    # one person uses a phone
@@ -76,8 +77,15 @@ def window(Base, Sample, fonts):            # noqa: N803 - classes
                         widget.get_parent().remove(widget)
                     box.pack_start(widget, False, False, 0)
             self.page.add(self.style_card, card, words)
-            self.page.on_left = lambda: setattr(self, "page", None)
+            self.page.on_left = self._left
             self.phone.push(self.page)
+
+        def _left(self):
+            """What is used again for the next font is taken out: the page goes with all that is on it."""
+            for widget in (self.state_box, self.install, self.uninstall, self.facts, self.about, self.problem, self.sample):
+                if widget.get_parent() is not None:
+                    widget.get_parent().remove(widget)
+            self.page = None
 
         def show_family(self, item):
             self.files, self.family = [], item.name

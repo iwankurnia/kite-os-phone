@@ -15,6 +15,8 @@ Base is a kiteui.Window, which on a phone has a title row and one child
 import kitemobile as km
 from gi.repository import GLib, Gtk
 
+from kitemobile import metrics
+
 from . import look
 
 
@@ -29,6 +31,7 @@ class Form:
         body.set_no_show_all(True)
         body.hide()
         self.stack = self.frame.with_pages() if pages else None
+        snack_over_foot(self.frame)
 
     def fill(self, widget):
         """WIDGET over the whole screen, under the bars too (no pages)."""
@@ -62,6 +65,84 @@ class Form:
 
     def across(self):
         return self.window.get_allocated_width() > self.window.get_allocated_height()
+
+
+def snack_over_foot(frame, foot=None):
+    """Words for a moment ("Moved to the trash", Undo) stand over the page's foot,
+    not on it: seven seconds are long for somebody who wants the red button of a
+    recorder. FOOT(): how high it is where a window has no pages."""
+    plain = frame._snack_height
+
+    def height():
+        page = frame.stack.top_page() if frame.stack is not None else None
+        holder = getattr(page, "foot_holder", None) if getattr(page, "foot", None) is not None else None
+        own = foot or getattr(page, "over_foot", None)      # (a page that lays its own bar over what it shows)
+        high = own() if own else holder.get_preferred_height()[1] if holder is not None else 0
+        return high + metrics.SMALL if high else plain()
+    frame._snack_height = height
+
+
+class Sight:
+    """Is this app what the person looks at? CALLBACK(yes) when that changes.
+    A window that lost the focus to a sheet or a file chooser of its own is
+    still in front; those are windows too, and when one of them loses the focus
+    to Home the app is gone, although its first window hears nothing of it."""
+    WAIT = 400                              # ms: from one of its windows to the other nobody has the focus
+
+    def __init__(self, window, callback):
+        self.window, self.callback = window, callback
+        self.seen = True
+        self.heard = {}                     # a window of ours -> its handler
+        self.timer = 0
+        self._hear(window)
+        window.connect("destroy", self._gone)
+
+    def _hear(self, window):
+        if window not in self.heard:
+            self.heard[window] = window.connect("notify::is-active", self._look)
+            if window is not self.window:
+                window.connect("destroy", lambda w: self.heard.pop(w, None) and self._look())
+
+    def _any(self):
+        found = False
+        for window in Gtk.Window.list_toplevels():
+            if self._ours(window):
+                self._hear(window)
+                found = found or window.is_active()
+        return found
+
+    def _ours(self, window):                # (kite-apphost has windows of other apps too)
+        while window is not None and window is not self.window:
+            window = window.get_transient_for()
+        return window is not None
+
+    def _look(self, *_):
+        if self._any():
+            if self.timer:
+                GLib.source_remove(self.timer)
+                self.timer = 0
+            self._say(True)
+        elif not self.timer:
+            self.timer = GLib.timeout_add(self.WAIT, self._late)
+
+    def _late(self):
+        self.timer = 0
+        self._say(self._any())
+        return False
+
+    def _say(self, seen):
+        if seen != self.seen:
+            self.seen = seen
+            self.callback(seen)
+
+    def _gone(self, *_):
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+        for window, handler in self.heard.items():
+            if window is not self.window and window.handler_is_connected(handler):
+                window.disconnect(handler)
+        self.heard = {self.window: 0}
 
 
 class Nothing:

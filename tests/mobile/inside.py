@@ -451,7 +451,8 @@ class App:
 
 
 def step(session, app, line):
-    """One step of a screen: tap NAME | long NAME | see NAME | drag X0 Y0 X1 Y1 | key NAME | type TEXT | wait MS"""
+    """One step of a screen: tap NAME | long NAME | see NAME | drag X0 Y0 X1 Y1 | key NAME | type TEXT | wait MS
+    | turn (the phone on its side, or upright again; taps are only for upright)"""
     word, _, rest = line.partition(" ")
     if word in ("tap", "long", "see"):
         app.ask("bring", words=rest)
@@ -473,6 +474,12 @@ def step(session, app, line):
         app.ask("type", text=rest)
     elif word == "wait":
         time.sleep(int(rest) / 1000.0)
+    elif word == "turn":
+        session.turned = not getattr(session, "turned", False)
+        names = subprocess.run(["wlr-randr", "--json"], env=session.env, capture_output=True, text=True, timeout=10).stdout
+        subprocess.run(["wlr-randr", "--output", json.loads(names)[0]["name"], "--transform", "90" if session.turned else "normal"],
+                       env=session.env, check=True, timeout=10)
+        time.sleep(0.8)
     else:
         raise RuntimeError("unknown step %r" % line)
     app.quiet()

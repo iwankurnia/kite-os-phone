@@ -148,10 +148,9 @@ By somebody who did not write it; pictures looked at, every finding fixed (`wip/
   the finger several times a second (Bluetooth, Wi-Fi) are kept now when nothing on them changed.
 - **Speed and power.** See "What it costs". The Bluetooth page drew 60 pictures a second, also behind another app. App Centre opened its catalogue on the main loop.
 
-**Known and left.** `kite-power` chooses Battery saver whenever the phone is not plugged in, so "Often, every 15 minutes" holds only after choosing Balanced: the page says it, whether a phone
-should start with Balanced is the owner's to decide. TLP switches Bluetooth off at unplugging when nothing is connected (`DEVICES_TO_DISABLE_ON_BAT_NOT_IN_USE`): right for a laptop, for a phone's
-earbuds hardly. A six-digit PIN needs the shell track's rule for PAM (`kite-phone-pam`): without it `passwd` refuses it as too simple. In landscape with the keyboard up a page's
-title and button leave no room for the field, and a sheet does not count wrapped lines at 160 % (both the kit's).
+**Power mode.** A laptop goes into Battery saver when it is unplugged; a phone nearly always is, and Battery saver means messages once an hour and no
+blur. So `kite-device-phone` names Balanced as the usual mode, on the charger too (`POWER_MODE` in `/usr/share/kite/device/power.conf`, read by
+`kite-power`). A mode somebody chooses holds until the charger is plugged in or out. TLP leaves Bluetooth on (`62-kite-phone.conf`).
 
 ### The track's own
 Two rounds, 25 December 2026. **First** (does each control do what it says, also as an ordinary user and with nothing there?): D-Bus answers were lost to a wrong

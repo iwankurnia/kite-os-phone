@@ -6,16 +6,21 @@
 The phone's shell has a sheet for the whole phone (people, apps, actions):
 `kite-share FILE ...` or `kite-share --text WORDS`. Where it is not installed a
 sheet of our own offers the apps that open the file, Copy and Send by Bluetooth.
+
+A photo or video that says where it was taken (place.py) is not handed on
+without a word: the person chooses whether the copy says so too.
 """
 import os
 import shutil
+import tempfile
 import time
 
 from gi.repository import Gdk, Gio, GLib, Gtk
 
 import kitemobile as km
+import kiteui
 
-from . import launch, plural
+from . import called, launch, place, plural
 
 PROGRAM = os.environ.get("KITE_SHARE", "kite-share")
 
@@ -42,9 +47,39 @@ def files(window, paths):
         km.message(window, "A folder cannot be shared as it is",
                    "Make an archive of it first (More, then Make an archive), and share that.")
         return
+
+    def looked(placed):
+        if not placed:
+            _hand_over(window, paths)
+            return
+        one = len(paths) == 1
+        km.ActionSheet(window, "%s where %s taken" % ("It says" if one else "%d of them say" % len(placed) if len(placed) > 1 else
+                                                      "One of them says", "it was" if one or len(placed) == 1 else "they were"), [
+            ("location-services-disabled-symbolic", "Share without the place", lambda: _without_place(window, paths, placed)),
+            ("mark-location-symbolic", "Share with the place", lambda: _hand_over(window, paths))],
+            text="Photos and videos from many phones and cameras hold the place to a few metres. Whoever gets the file can read it.").open()
+    kiteui.run_async(lambda: [p for p in paths if place.found(p)], looked, lambda _e: _hand_over(window, paths))
+
+
+def _without_place(window, paths, placed):
+    """Copies that do not say where, in place of those that do."""
+    def work():
+        folder, out = tempfile.mkdtemp(prefix="photos-", dir=folder_for_now()), []
+        for path in paths:
+            if path not in placed:
+                out.append(path)
+                continue
+            own = tempfile.mkdtemp(dir=folder)              # two may have one name
+            out.append(place.without(path, os.path.join(own, os.path.basename(path))))
+        return out
+    kiteui.run_async(work, lambda made: _hand_over(window, made), lambda e: km.message(
+        window, "The place could not be taken out", "Nothing was shared. (%s)" % (getattr(e, "strerror", None) or e)))
+
+
+def _hand_over(window, paths):
     if _shell([os.path.abspath(p) for p in paths], window):
         return
-    title = os.path.basename(paths[0]) if len(paths) == 1 else plural(len(paths), "file")
+    title = called(paths[0]) if len(paths) == 1 else plural(len(paths), "file")
     kinds = {launch.type_of(p) for p in paths}
     apps, seen = [], None
     for kind in kinds:                          # what takes every kind of them
@@ -68,7 +103,7 @@ def folder_for_now():
         path = os.path.join(folder, name)
         try:
             if time.time() - os.stat(path).st_mtime > 86400:
-                os.unlink(path)
+                shutil.rmtree(path) if os.path.isdir(path) and not os.path.islink(path) else os.unlink(path)
         except OSError:
             pass
     return folder
@@ -116,4 +151,4 @@ def copy_files(window, paths):
         _owner.append(Clipboard())
     _owner[0].put("copy", paths)
     if hasattr(window, "snack"):
-        window.snack("Copied %s" % (plural(len(paths), "file") if len(paths) > 1 else os.path.basename(paths[0])))
+        window.snack("Copied %s" % (plural(len(paths), "file") if len(paths) > 1 else called(paths[0])))

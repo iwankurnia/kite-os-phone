@@ -22,9 +22,10 @@ from kiteapps import music  # noqa: E402
 from kitefiles import trash as bin_  # noqa: E402
 from kitemobile import metrics  # noqa: E402
 
-from . import look, plug, plural, share, space  # noqa: E402
+from . import called, look, plug, plural, share, space  # noqa: E402
+from .form import Sight, snack_over_foot  # noqa: E402
 from .longlist import ROWS, TILES, Look, LongList  # noqa: E402
-from .parts import FootPage, Note, letter_surface, symbol_surface  # noqa: E402
+from .parts import FootPage, Note, letter_surface, number_surface, symbol_surface  # noqa: E402
 from .pictures import Pictures  # noqa: E402
 
 TABS = [("songs", "Songs"), ("albums", "Albums"), ("artists", "Artists"), ("queue", "Queue")]
@@ -83,9 +84,9 @@ class MusicWindow(km.PhoneWindow):
         self.shuffle_button = self
         self.set_tabs(TABS, {"songs": lambda: SongsPage(self), "albums": lambda: AlbumsPage(self),
                              "artists": lambda: ArtistsPage(self), "queue": lambda: QueuePage(self)}, on_change=self._tab)
-        self.connect("notify::is-active", self._front)
+        self.sight = Sight(self, self._front)
+        snack_over_foot(self.kite_phone)
         self.connect("delete-event", lambda *_: app.window_closing())
-        self.connect("map", lambda *_: self._front())
 
     # -- what MusicApp asks of a window
     def show_modes(self, shuffle, repeat):
@@ -160,14 +161,12 @@ class MusicWindow(km.PhoneWindow):
     def _tab(self, page):
         self.page = page
 
-    def _front(self, *_):
-        """Seen or not: is this the app in front? (A sheet of ours counts.)"""
-        seen = self.is_active() or bool(self.kite_phone.sheets)
-        if self.out_of_sight == seen:
-            self.out_of_sight = not seen
-            self.app.update_tick()
-            if seen and self.playing and self.app.engine is not None:
-                self.show_position(self.app.engine.position())
+    def _front(self, seen):
+        """Out of sight nothing is drawn and no clock runs."""
+        self.out_of_sight = not seen
+        self.app.update_tick()
+        if seen and self.playing and self.app.engine is not None:
+            self.show_position(self.app.engine.position())
 
     def mini(self, page):
         """The small player over PAGE's foot."""
@@ -201,7 +200,10 @@ class MusicWindow(km.PhoneWindow):
         px = side * self.pics.scale
 
         def make():
+            from kitefiles import thumbs
             _format, w, h = GdkPixbuf.Pixbuf.get_file_info(path)
+            if thumbs.too_large(path, reduced=True) or max(w, h) > 8 * min(w, h):
+                return None                     # a cover comes with the song, from anybody
             k = px / float(max(1, min(w, h)))
             pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, int(w * k + 0.5), int(h * k + 0.5), True)
             w, h = pix.get_width(), pix.get_height()
@@ -408,8 +410,9 @@ class MusicPage(FootPage):
         second = " · ".join(p for p in (artist_of(t), "" if self.numbered else t.get("album") if t.get("album") !=
                                         music.UNKNOWN_ALBUM else "", music.fmt_time(t.get("duration"))) if p)
         picture = self.music.cover(t.get("art"), metrics.PICTURE, lambda: self.longs.update(item)) if not self.numbered else None
-        return Look(t.get("title") or "", second, picture, full=not self.numbered, marked=playing,
-                    symbol=symbol_surface(self, "audio-x-generic-symbolic", metrics.ICON))
+        symbol = number_surface(self, t["track"]) if self.numbered and t.get("track") else \
+            symbol_surface(self, "audio-x-generic-symbolic", metrics.ICON)
+        return Look(t.get("title") or "", second, picture, full=not self.numbered, marked=playing, symbol=symbol)
 
     def _group(self, item):
         g = item.data
@@ -629,7 +632,7 @@ class FoldersPage(km.Page):
         card = km.Card()
         for folder in self.app.folders():
             inside = sum(1 for t in self.app.tracks() if t["path"].startswith(folder.rstrip("/") + "/"))
-            card.add_row(km.Row(os.path.basename(folder) or folder, plural(inside, "song") if os.path.isdir(folder) else
+            card.add_row(km.Row(called(folder), plural(inside, "song") if os.path.isdir(folder) else
                                 "Not there now", icon="folder-music-symbolic",
                                 control=km.IconButton("list-remove-symbolic", "Take off this list", lambda f=folder: self.drop(f))))
         self.add(km.Label("Songs in these folders, and in the folders inside them, are in Music.", use="second", lines=4))
@@ -705,12 +708,19 @@ class PlayerPage(km.Page):
         self.connect("size-allocate", self._sized)
 
     def _sized(self, _w, area):
+        """On its side: the cover at the left margin, all else beside it up to the right one."""
         across = area.width > area.height
         if across != self.across:
             self.across = across
-            GLib.idle_add(lambda: self.body.set_orientation(Gtk.Orientation.HORIZONTAL if across else
-                                                            Gtk.Orientation.VERTICAL) and False)
-            self.rest.set_size_request(area.width // 2 if across else -1, -1)
+            GLib.idle_add(self._lay, across, max(120, area.height - 160))
+
+    def _lay(self, across, side):
+        self.body.set_orientation(Gtk.Orientation.HORIZONTAL if across else Gtk.Orientation.VERTICAL)
+        self.body.set_spacing(space.SECTION_GAP if across else space.MARGIN)
+        self.art.set_size_request(side if across else -1, -1)
+        for part, all_of_it in ((self.art, not across), (self.rest, across)):
+            self.body.set_child_packing(part, all_of_it, True, 0, Gtk.PackType.START)
+        return False
 
     def show_track(self):
         t = self.music.track

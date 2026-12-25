@@ -28,6 +28,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 
 from kiteapps import common, videodata  # noqa: E402
+from kitefiles import names  # noqa: E402
 
 VIDEO_CSS = os.environ.get("KITE_VIDEO_CSS", "/usr/share/kite/apps/video.css")
 SECOND = 1000000000
@@ -462,10 +463,10 @@ def make_app():
             self.prerolled = False
             self.missing = []
             self.pending = {"start": start, "text": text, "external": bool(sub) and text is None, "play": play}
-            self.playbin.set_property("uri", Gst.filename_to_uri(path))
-            self.playbin.set_property("suburi", Gst.filename_to_uri(sub) if sub else None)
-            self.set_title(os.path.basename(path))
-            self.header.set_title(os.path.basename(path))
+            self.playbin.set_property("uri", Gio.File.new_for_path(path).get_uri())
+            self.playbin.set_property("suburi", Gio.File.new_for_path(sub).get_uri() if sub else None)
+            self.set_title(names.shown(os.path.basename(path)))
+            self.header.set_title(names.shown(os.path.basename(path)))
             self.stack.set_visible_child_name("video")
             self.playbin.set_state(Gst.State.PAUSED)
             self.app.mpris.changed(Metadata=True, PlaybackStatus=True)
@@ -846,7 +847,7 @@ def make_app():
             self.pending = None
             self._release()
             self._update_play()
-            name = os.path.basename(self.path or "") or "The video"
+            name = names.shown(os.path.basename(self.path or "")) or "The video"
             if self.missing:
                 what = " and ".join(m.replace(" decoder", "").replace(" demuxer", "") for m in self.missing)
                 text = "KiteOS cannot read this file's %s." % what

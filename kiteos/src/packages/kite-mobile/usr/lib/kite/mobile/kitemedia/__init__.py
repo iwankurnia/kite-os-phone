@@ -44,6 +44,14 @@ def look():
         kiteui.init(None)
         kit.load()
         kit.app_css(CSS)
+        from kitefiles import thumbs
+        thumbs.SMALL_CACHE = True
+
+
+def called(path):
+    """The name of the file or folder PATH, as it can be put on the screen."""
+    from kitefiles import names
+    return names.shown(os.path.basename(path.rstrip("/")) or path)
 
 
 def plural(n, one, many=None):

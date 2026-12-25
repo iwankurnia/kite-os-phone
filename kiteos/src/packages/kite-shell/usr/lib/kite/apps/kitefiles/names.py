@@ -148,6 +148,18 @@ def without_extension(name):
     return stem
 
 
+# what a name may hold and a line of words must not: line ends and other control characters, half letters
+# (bytes that are no UTF-8, as Python keeps them), and marks that turn the direction ("gpj.exe" shown as "exe.jpg")
+_UNSEEN = re.compile("[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069\\ud800-\\udfff]")
+
+
+def shown(text):
+    """TEXT (a file's name) as it can be put on the screen: each character
+    that would break the line, or that GTK refuses, becomes U+FFFD. Only to
+    look at: the file is still found by its own name."""
+    return _UNSEEN.sub("\ufffd", text) if text else text
+
+
 def is_hidden(name):
     return name.startswith(".") or name.endswith("~")
 
@@ -343,6 +355,9 @@ def network_uri(text):
     it is. None when it names no computer."""
     text = (text or "").strip()
     if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://[^/]", text):
+        # a password in the address is left out: it would stand in the list and in the bookmarks file for all to
+        # read; GVfs asks for it and keeps it in the key ring
+        text = re.sub(r"^([^/]*://[^/:@]*):[^/]*@", r"\1@", text)
         # a space is written %20 (the bookmarks file ends an address at a space)
         return None if text.lower().startswith("file:") else quote(text, safe="/%:@?#[]!$&'()*+,;=~")
     if "://" in text or re.match(r"[A-Za-z]:|[/\\]([^/\\]|$)", text):     # a folder of a computer: C:\Users, /home
@@ -410,7 +425,7 @@ def parse_clipboard(text):
 # ------------------------------------------------- bookmarks, user folders --
 
 def parse_bookmarks(text):
-    """~/.config/gtk-3.0/bookmarks: 'URI [label]' per line. Returns
+    r"""~/.config/gtk-3.0/bookmarks: 'URI [label]' per line. Returns
     [(uri, label)]; the label falls back to the folder's name."""
     out = []
     for line in (text or "").splitlines():
@@ -418,13 +433,13 @@ def parse_bookmarks(text):
         if not line or line.startswith("#"):
             continue
         uri, _, name = line.partition(" ")
-        name = name.strip()
+        name = shown(name.strip())
         if not name:
             path = uri_to_path(uri)
             if path is not None:
-                name = os.path.basename(path.rstrip("/")) or path
+                name = shown(os.path.basename(path.rstrip("/")) or path)
             else:
-                name = unquote(uri.rstrip("/").rsplit("/", 1)[-1]) or uri
+                name = shown(unquote(uri.rstrip("/").rsplit("/", 1)[-1])) or uri
         out.append((uri, name))
     return out
 
