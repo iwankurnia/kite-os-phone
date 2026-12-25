@@ -124,6 +124,11 @@ class Visitor:
     def Alarm(self):
         return self.open[0]["about"] if self.open else None
 
+    @property
+    def path(self):
+        """Which one .Alarm is."""
+        return self.open[0].get("path") if self.open else None
+
     def look(self, folder):
         """Now, and whenever something comes."""
         if folder not in self.watches:

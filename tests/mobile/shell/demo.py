@@ -197,14 +197,19 @@ def lock(what):
     from phoneshell import apps, notes
     from phoneshell.surface import Layer, Surface
     tries.path = lambda: os.path.join(os.environ["HOME"], "tries")
-    tries.pin_length = lambda name, home=None: 0 if what == "lock-password" or what.startswith("login") else 6
+    tries.pin_length = lambda name, home=None: 0 if what == "lock-password" or what.startswith("login") and "KITE_DEMO_SAID" not in os.environ else 6
     if os.path.exists(tries.path()):
         os.unlink(tries.path())
     screen.load_css()
     apps.Apps()
     shell = type("Shell", (), {"surface_moved": lambda *a: None})()
     window = Surface(shell, "kite-lock", layer=Layer.OVERLAY, keys=True, frame=False)
-    view = screen.Screen("", lambda text: None, start="card" if what.startswith("login") else "clock", prompts=what.startswith("login"))
+
+    def submitted(text):                        # for a test that wants to know what was typed
+        if os.environ.get("KITE_DEMO_SAID"):
+            with open(os.environ["KITE_DEMO_SAID"], "w", encoding="utf-8") as f:
+                f.write(text or "")
+    view = screen.Screen("", submitted, start="card" if what.startswith("login") else "clock", prompts=what.startswith("login"))
     view.person_name = "sam"
     view.card.ask("Password", True)
     view.add_keyboard()
