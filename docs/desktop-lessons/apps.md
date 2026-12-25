@@ -92,6 +92,10 @@ Checked in KiteOS 2026.12.16, from which our copy is; each is mended here in the
 | A password typed into a network address (`smb://me:secret@nas`) goes into the bookmarks file | `kitefiles/names.py` | one line |
 | A notebook from somebody else can name files outside its folder; encrypting it deletes them | `kitenotes/model.py` | small |
 
+Not mended, only seen: Text Editor's `match_style` (Find's matches in a tint of the accent, A4-16) has never worked. A
+`GtkSource.Style` made from Python reads back `background-set` False and colours nothing, so the scheme's own yellow is shown. It
+can be read in both looks; the tint would need a style in the scheme's file.
+
 Also worth it for laptops: Share could offer to leave out where a photo was taken (`kitemedia/place.py`, no GTK, no new package).
 
 ## Smaller

@@ -12,6 +12,7 @@ too: `docs/desktop-lessons/apps.md`, 8. Tests: `tests/media/test_audit.py`, the 
 | high | Camera wrote a photo straight under its name, not to the disk; two in one second could take one name | half a photo, an empty one, or the first one lost. `common.write_new` |
 | high | Pictures that say they are huge, a song's title such as "²", a file with one endless line | Files, Music or Text Editor ended or stood still, again at each start |
 | high | What stands on several pages was destroyed with the first one: Find in Text Editor and Terminal, a second screenshot, Install in Font Viewer | seen, and dead. Freed when a page goes; the `again-*` screens look at it |
+| high | A film opened a second time was dark, sound and words went on | the sink is made anew for each film (`video.py`), and told again where to draw (`under.py`) |
 | medium | Archives fill the storage; names with `@` or `-C` in "Make an archive"; names that are no UTF-8 emptied a folder's list; line ends and direction marks in names | `archive.py`, `names.shown` |
 | medium | A copy onto the phone was called done before it was on the disk, and could fill the last byte; Stop was shown as a fault | `files/jobs.py` |
 | medium | Photos were shared with the place where they were taken, without a word | asked first, `place.py` |
@@ -22,7 +23,7 @@ too: `docs/desktop-lessons/apps.md`, 8. Tests: `tests/media/test_audit.py`, the 
 | medium | A recording whose app was ended stayed in a hidden folder | `screenrec.rescue` |
 | medium | Small pictures: 350 KB each as PNG (1.7 GB for 5,000 photos); one that was looked at too early never came | JPEG in a cache of our own, 8,000 at most; the time is looked at |
 | medium | A first look through a large music folder showed nothing until its end and began anew each time | shows and keeps what it has |
-| medium | "Undo" stood on the red button and on Camera's shutter for seven seconds | `form.Form.snack`; the kit's own (Files, Music) still does, see below |
+| medium | "Undo" stood on the red button and on Camera's shutter for seven seconds | `form.snack_over_foot`, in every media app |
 | low | Notebooks that name files outside their folder; passwords in network addresses; a paste whose line end runs it; a playlist called "film.mp4" opened from the list; `%` in a folder's name and Terminal; markup in the shade; songs without an album shared a cover | |
 | use | Camera: five fixed places, last photo always there, dark glass on black in both looks; Preview: two bars of five; players on their side; every letter in Font Viewer; signs (Details, From the start, recordings), song numbers | |
 
@@ -35,7 +36,7 @@ too: `docs/desktop-lessons/apps.md`, 8. Tests: `tests/media/test_audit.py`, the 
 - Paused, Sound Recorder keeps the microphone open (no click, no gap); the shade says "Recording is paused".
 
 ## For the kit
-- `Frame.snack`: over a page's foot, as `form.Form.snack` does it here (Files: carry bar, Music: small player).
+- `Frame._snack_height`: over a page's foot; `form.snack_over_foot` puts its own in place of it until the kit does it.
 - A field that lies in a bar is destroyed with the bar: whoever puts it into the next one takes it out first.
 
 ## Only the phone can tell
