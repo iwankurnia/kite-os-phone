@@ -16,6 +16,7 @@ import time
 
 import gi
 
+gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
@@ -76,9 +77,7 @@ def describe(widget, window, clip, out, parent, overlay):
         if not font.get_size_is_absolute():
             settings = Gtk.Settings.get_default()
             size = size * settings.get_property("gtk-xft-dpi") / 1024.0 / 72.0
-        if isinstance(widget, Gtk.Label) and widget.get_ancestor(Gtk.ToggleButton) is not None and \
-                widget.get_ancestor(Gtk.ToggleButton).get_style_context().has_class("km-tab"):
-            size = min(size, 14 * 1.3)                      # the pill's words stop growing (kitemobile's pill_text)
+        size = getattr(widget, "kite_px", size)             # a tab's words have a size of their own (kitemobile's TabPill)
         entry.update(text=widget.get_text() if isinstance(widget, Gtk.Label) else
                      (widget.get_text() or widget.get_placeholder_text() or ""), words=list(ink), px=round(size, 1),
                      bold=int(font.get_weight()) >= 600, colour=colour(context.get_color(context.get_state())),
@@ -229,6 +228,36 @@ class Counter:
 counter = [None]
 
 
+events = []
+busy = []                       # [when, ms]: this program's main loop did not come round
+
+
+def pulse(last=[None]):
+    now = time.monotonic()
+    if last[0] is not None and now - last[0] > 0.17:
+        busy.append([round(now % 1000, 3), round((now - last[0]) * 1000 - 50)])
+        del busy[:-12]
+    last[0] = now
+    return True
+
+
+def trace(event, *_data):
+    """The last touches and presses this program heard of (KITE_PROBE_TOUCH=1)."""
+    if event.type in (Gdk.EventType.TOUCH_BEGIN, Gdk.EventType.TOUCH_END, Gdk.EventType.TOUCH_CANCEL, Gdk.EventType.TOUCH_UPDATE,
+                      Gdk.EventType.BUTTON_PRESS, Gdk.EventType.BUTTON_RELEASE):
+        kind = event.type.value_nick
+        if not events or events[-1][0] != kind or kind != "touch-update":
+            found, x, y = event.get_root_coords()
+            sequence = event.get_event_sequence()
+            events.append([kind, round(time.monotonic() % 1000, 3), round(x), round(y), hash(sequence) % 10000 if sequence else 0])
+            del events[:-30]
+        # stuck for longer than that under a finger: say where
+        faulthandler.cancel_dump_traceback_later()
+        if event.type in (Gdk.EventType.TOUCH_BEGIN, Gdk.EventType.TOUCH_UPDATE):
+            faulthandler.dump_traceback_later(0.3, file=sys.stderr)
+    Gtk.main_do_event(event)
+
+
 def bring(words, exact=True):
     """As a finger would scroll: the control named WORDS into the middle of its page, when it is not
     wholly in sight; without WORDS every page to its end."""
@@ -262,6 +291,8 @@ def bring(words, exact=True):
 
 def answer(request):
     do = request["do"]
+    if do == "touches":
+        return {"touches": events, "busy": busy}
     if do == "tree":
         return tree()
     if do == "bring":
@@ -272,7 +303,7 @@ def answer(request):
         window = next(w for w in Gtk.Window.list_toplevels() if w.is_active() or w.get_mapped())
         focus = window.get_focus()
         if isinstance(focus, Gtk.Editable):
-            focus.insert_text(request["text"], focus.get_position())
+            focus.set_position(focus.insert_text(request["text"], focus.get_position()))      # the cursor goes along, as when typed
         elif isinstance(focus, Gtk.TextView):
             focus.get_buffer().insert_at_cursor(request["text"])
         else:
@@ -355,6 +386,9 @@ def main():
             _own(self, *args, **kwargs)
             watch(self)
         kind.__init__ = init_kind
+    if os.environ.get("KITE_PROBE_TOUCH"):
+        Gdk.event_handler_set(trace)
+        GLib.timeout_add(50, pulse, priority=GLib.PRIORITY_HIGH)
     service = Gio.SocketService()
     service.add_address(Gio.UnixSocketAddress.new(os.environ["KITE_PROBE"]), Gio.SocketType.STREAM,
                         Gio.SocketProtocol.DEFAULT, None)

@@ -74,6 +74,9 @@ thin". The room inside is the same on all four sides and never under 12; between
 - **Icons look equally large:** a narrow one (Phone) and a wide one (Messages) are scaled to the same visual area in their box of 40 and
   centred by their weight, not by their outline.
 - **A badge** sits on the icon's upper right corner, inside the glass, at least 4 from its edge, and moves nothing.
+- **Tab pill:** 12 at least beside the words of the chosen tab, 4 from its highlight to the edge all round, equal gaps. Four names that need
+  more take the page's whole width, then smaller words (14, 13, 12): none is cut at normal text size. Large text lets them grow
+  to 130 % as long as all stay whole.
 - Page dots stand in the middle between the last labels and the dock: 16 above, 16 below. Dock to gesture bar 12.
 
 **Measured, not guessed:** the harness reads every widget's place and fails when a left or right edge is off the margin or two sides

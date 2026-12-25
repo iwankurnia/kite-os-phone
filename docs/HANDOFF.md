@@ -10,17 +10,17 @@ and nobody has touched it yet.** Build scripts and CI work (about a minute with 
 | Video decoding, GNSS transport | `wip/video` | merged, off until tried; `VIDEO.md`, `GPS.md` |
 | Modem | `wip/modem` | merged, not enabled until tried; `MODEM.md`. Calls need 2G: there is no free VoLTE for it |
 | Power, sleep, screen, small configuration | `wip/power` | merged, deep states off; `POWER.md`. Image 16.7 MB instead of 30.2 |
-| Independent review: damage, Wi-Fi and modem security | `wip/review` | two rounds merged, `SECURITY-REVIEW.md`: read "Before the first start" |
+| Independent review: damage, Wi-Fi and modem security | `wip/review4` | three rounds merged, `SECURITY-REVIEW.md`: read "Before the first start"; the fourth runs, with switching off on a charger and a charging screen |
 | Independent review, third round: video codec, cameras, GNSS, ABOX, first start, configuration | `wip/review3` | ready to be read and merged; patches 0500 to 0506, a careful start after two failed ones, and workflow "Kernel boot": Debian starts on our own configuration in QEMU |
-| Sensors (rotation, light, proximity): a new driver for the hub; open points of the review | `wip/sensors` | ready to be read and merged; `SENSORS.md`, `SECURITY-REVIEW.md` |
-| Image, flashing tools, `PREPARE-PHONE.md` | `wip/image` | merged, 30 of 30 checks in QEMU; `IMAGE.md`. The image for the hardware test, in KiteOS's tablet layout |
+| Sensors (rotation, light, proximity): a new driver for the hub; open points of the review | `wip/sensors` | merged; `SENSORS.md`, `SECURITY-REVIEW.md` |
+| Image, flashing tools, `PREPARE-PHONE.md` | `wip/image` | merged, 38 of 38 checks in QEMU; `IMAGE.md`. Built from `kiteos/src` since 25 December; the phone's shell comes in with `wip/mobile-shell` |
 
 **The phone's own shell and apps** (owner, 25 December: not KiteOS's as they are, good UX and animation, with research):
 rules and sources in `PHONE-UX.md`, drawings in `design/`, our copy of KiteOS in `kiteos/src`.
 
 | Track | Branch | State |
 |---|---|---|
-| UI kit, test pictures of every screen | `wip/mobile-kit` | second version merged: KiteOS's look, spacing, balance, existing apps' phone form; next: the keyboard |
+| UI kit, keyboard, test pictures of every screen | `wip/mobile-kit` | merged, with the keyboard (opens by itself on a text field); `MOBILE-KIT.md` |
 | Gestures and animation in the compositor | `wip/mobile-motion` | merged; `MOTION.md`, `MOTION-CONTRACT.md`. Frame times only the phone can tell |
 | Pausing apps, check-ins, sleep, memory | `wip/mobile-background` | merged; `BACKGROUND.md`; next: together with the motion plug-in |
 | Browser: little memory, Brave's features (owner, 25 December) | `wip/mobile-browser` | running: measures engines first |
@@ -28,6 +28,9 @@ rules and sources in `PHONE-UX.md`, drawings in `design/`, our copy of KiteOS in
 | Phone, Messages, Contacts, Clock, calls | `wip/mobile-calls` | running |
 | Settings, App Centre, Task Manager, Firewall, Drivers | `wip/mobile-system` | merged; `MOBILE-SYSTEM.md` |
 | Files, Camera, Music, Video, Preview, Notes, Text, Terminal, Calculator, Screenshot, Recorder, Paint, Fonts | `wip/mobile-media` | running |
+
+Merge order: media, calls, background, browser, shell (with a green Image run that starts it). An independent audit of the system apps runs on
+`wip/audit-system`; the others get theirs after their merge (`AUDITS.md`).
 
 Each branch is read by the main session before it is merged; what could harm the phone is checked against Samsung's
 sources again. After the merges: an independent review of the whole, the full image build, then the owner's first

@@ -132,11 +132,23 @@ class Graph(Gtk.DrawingArea):
             for i in range(7):
                 cr.rectangle(min(width - 1, round(width * i / 6.0)), 0, 1, height)
             cr.fill()
-        if len(self.values) < 2:
+        if not self.values:
             return False
         step, count = width / (HISTORY - 1.0), len(self.values)
         points = [(width - (count - 1 - i) * step, 1 + (height - 2) * (1 - min(1.0, max(0.0, v / self.scale))))
                   for i, v in enumerate(self.values)]
+        if self.small and points[0][0] > 0:             # the time before it was watched: level with the first value, fainter
+            x, y = points[0]
+            cr.rectangle(0, y, x, height - y)
+            cr.set_source_rgba(accent.red, accent.green, accent.blue, 0.08)
+            cr.fill()
+            cr.move_to(0, y)
+            cr.line_to(x, y)
+            cr.set_line_width(1.5)
+            cr.set_source_rgba(accent.red, accent.green, accent.blue, 0.40)
+            cr.stroke()
+        if count < 2:
+            return False
         cr.move_to(points[0][0], height)
         for x, y in points:
             cr.line_to(x, y)
