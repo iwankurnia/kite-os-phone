@@ -8,7 +8,7 @@ Paused at midday for a move to another app, then started again with new agents, 
 | Branch, last commit | Hand-over | State and next step |
 |---|---|---|
 | merged | `review4.md` | 0507, 0508, uniLoader's patch, the start-up image and `s2mu004-typec.c` read by the main session on 25 December. The charging screen's run in QEMU comes with main's next Image run |
-| merged | `media.md` | independent audit runs on `wip/audit-media` |
+| merged | `media.md`, `audit-media.md` | independent audit merged (6 high, about 20 medium, all fixed) |
 | merged | `calls.md` | independent audit runs on `wip/audit-calls`, with hold, second call and PUK in `kite-modemd` |
 | merged | `background.md` | second audit done and read by the main session; on the phone start with a link from Messages while Brave is paused |
 | `wip/mobile-browser` 89aa452d | `browser.md` | works in CI. **The owner decides whether Brave leaves the image** (the branch takes it out): numbers and what would be lost are in the note. Read Browser 51730077262 and Image 51730087753; then an independent audit |
