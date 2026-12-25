@@ -203,7 +203,7 @@ class CallView(Gtk.Box):
         return height - km.STATUS_BAR - km.GESTURE_BAR
 
     def lay(self, call, other, picture, gap):
-        self.clock = self.second = None
+        self.clock = self.second = self.rows = None
         self.gap = gap
         up, low = (Gtk.Box(orientation=Gtk.Orientation.VERTICAL) for _ in range(2))
         ringing, over = call["ringing"], call["state"] == "ended"
@@ -243,6 +243,8 @@ class CallView(Gtk.Box):
         low.pack_start(Gtk.Box(), False, False, SMALL if gap > MARGIN else HAIR)
         self.pack_start(ui.Halves(up, low), True, True, 0)
         self.show_all()
+        if self.rows is not None:
+            self.rows()
 
     def goes_to(self):
         audio = self.phone.Audio
@@ -430,26 +432,30 @@ class CallView(Gtk.Box):
         add_class(back, "kc-choice", "kc-back")
         back.set_size_request(-1, 64)                   # it stands at the screen's edge
         back.connect("clicked", lambda *_: self.turn("main"))
-        for widget in (head, box, back):
-            widget.show_all()                           # what is not shown has no height
-        top = self.get_toplevel()
-        across = top.get_allocated_width() if isinstance(top, Gtk.Window) and top.get_allocated_width() > 100 else \
-            Gdk.Display.get_default().get_monitor(0).get_geometry().width
-        width = across // 2 - 2 * MARGIN - WIDE - 72 if self.wide else across - 2 * MARGIN
-        # upright, the upper part keeps the name of who calls in sight
-        most = self.room() - head.get_preferred_height()[1] - 4 * SMALL if self.wide else \
-            int(self.room() * 0.72) - head.get_preferred_height()[1] - 64 - 5 * SMALL
-        # as high as the rows are at this width: without one GTK reckons with words of a line each
         scroll = km.Scroller(box)
-        scroll.set_min_content_height(max(112, min(box.get_preferred_height_for_width(width)[1], most)))
+        self.rows = lambda: self.fit_rows(head, box, scroll)
         whole.pack_start(scroll, False, False, 0)
         if self.wide:
-            whole.set_size_request(width, -1)
+            whole.set_size_request(self.across() // 2 - 2 * MARGIN - WIDE - 72, -1)
             return self.beside(whole, Round("go-previous-symbolic", "Back", lambda: self.turn("main"), "kc-glass", 72))
         whole.set_margin_start(MARGIN)
         whole.set_margin_end(MARGIN)
         whole.pack_start(back, False, False, 0)
         return whole
+
+    def across(self):
+        top = self.get_toplevel()
+        return top.get_allocated_width() if isinstance(top, Gtk.Window) and top.get_allocated_width() > 100 else \
+            Gdk.Display.get_default().get_monitor(0).get_geometry().width
+
+    def fit_rows(self, head, box, scroll):
+        """As high as the rows are at the width they get, if there is room. Once they are in
+        their place and shown: before that they have neither their style nor a height."""
+        width = self.across() // 2 - 2 * MARGIN - WIDE - 72 if self.wide else self.across() - 2 * MARGIN
+        # upright, the upper part keeps the name of who calls in sight
+        most = self.room() - head.get_preferred_height()[1] - 4 * SMALL if self.wide else \
+            int(self.room() * 0.72) - head.get_preferred_height()[1] - 64 - 5 * SMALL
+        scroll.set_min_content_height(max(112, min(box.get_preferred_height_for_width(width)[1], most)))
 
     def lower_routes(self, _call, _other):
         audio = self.phone.Audio
