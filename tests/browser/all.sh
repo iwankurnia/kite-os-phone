@@ -1,0 +1,30 @@
+#!/bin/bash
+# The browser's tests in its container, as root, one after the other (tools/local browser; the workflow does the
+# same in steps of its own).   all.sh OUT [build] [engine] [screens] [fields]      without a word: all of them
+set -uo pipefail
+cd /repo || exit 1
+out=$1
+shift
+[ $# -gt 0 ] || set -- engine screens fields
+export KITE_BROWSER_SOFTWARE=${KITE_BROWSER_SOFTWARE-1}
+IN=kiteos/src/packages/kite-browser/usr
+bad=0
+echo "== build"
+kiteos/src/scripts/build-browser.sh > "$out/build.log" 2>&1 || { tail -n 30 "$out/build.log"; exit 1; }
+# The lists of today, kept for a day
+if [ -z "$(find $IN/share/kite/browser/lists -name SHA256SUMS -mtime -1 2>/dev/null)" ]; then
+    kiteos/src/scripts/fetch-browser-lists.sh || exit 1
+fi
+for part in "$@"; do
+    echo "== $part"
+    case $part in
+        build) ;;
+        engine) timeout 1700 python3 tests/browser/engine_test.py "$out" || bad=1 ;;
+        screens) mkdir -p "$out/screens"; chmod 777 "$out/screens"; bash tests/browser/screens.sh "$out/screens" || bad=1 ;;
+        fields) for p in kite-shell kite-mobile kite-browser; do cp -a --no-preserve=ownership "kiteos/src/packages/$p/usr/." /usr/; done
+                python3 -u tests/browser/ime.py kite "$out" || bad=1 ;;
+        *) echo "all.sh: what is $part?" >&2; bad=1 ;;
+    esac
+done
+[ $bad = 0 ] && echo "browser: all good" || echo "browser: FAILED: see above"
+exit $bad

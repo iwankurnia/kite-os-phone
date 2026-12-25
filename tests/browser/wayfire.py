@@ -28,15 +28,18 @@ def env(**more):
 
 class Wayfire:
     def __init__(self, log):
-        subprocess.run("mkdir -p -m 700 %s; chown kite:kite %s; chmod a+rw /dev/dri/*" % (RUN, RUN), shell=True, check=False)
+        subprocess.run("mkdir -p -m 700 %s; chown kite:kite %s; [ -n \"$KITE_LOCAL\" ] || chmod a+rw /dev/dri/*" % (RUN, RUN), shell=True, check=False)
         with open("/tmp/wayfire.ini", "w", encoding="ascii") as f:
             f.write(CONFIG)
-        nodes = sorted(n for n in os.listdir("/dev/dri") if n.startswith("card"))    # it allocates its screen on a card
+        nodes = sorted("/dev/dri/" + n for n in os.listdir("/dev/dri") if n.startswith("card"))    # it allocates its screen on a card
+        soft = {"WLR_RENDERER_ALLOW_SOFTWARE": "1", "LIBGL_ALWAYS_SOFTWARE": "1"}
+        if os.environ.get("WLR_RENDER_DRM_DEVICE"):                                 # tools/local: the laptop's chip
+            nodes = [os.environ["WLR_RENDER_DRM_DEVICE"]]
+            soft = {} if os.environ.get("KITE_TEST_GPU") else soft
         self.log = open(log, "a", encoding="utf-8")
         for node in nodes:
             self.process = subprocess.Popen(USER + ["wayfire", "-c", "/tmp/wayfire.ini"], stdout=self.log, stderr=self.log, env=env(
-                WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1", WLR_RENDERER_ALLOW_SOFTWARE="1", LIBGL_ALWAYS_SOFTWARE="1",
-                WLR_RENDER_DRM_DEVICE="/dev/dri/" + node, _WAYFIRE_SOCKET=RUN + "/wayfire.sock"))
+                WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1", WLR_RENDER_DRM_DEVICE=node, _WAYFIRE_SOCKET=RUN + "/wayfire.sock", **soft))
             for _ in range(100):
                 time.sleep(0.1)
                 names = os.listdir(RUN)
