@@ -19,6 +19,7 @@ jobs:
       matrix:
         engine: [kite, brave]
         run: [1, 2, 3]
+        include: [{engine: kite-open, run: 1}]
     steps:
       - uses: actions/checkout@v4
       - name: Machine
@@ -26,7 +27,7 @@ jobs:
           uname -a; nproc; free -m; cat /proc/swaps
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo modprobe zram || sudo apt-get install -y -q "linux-modules-extra-$(uname -r)" || true
-          if [ ${{ matrix.engine }} = kite ]; then
+          if [[ ${{ matrix.engine }} = kite* ]]; then
             cp kiteos/src/live/config/hooks/normal/0600-kite-layout-themes.hook.chroot tests/mobile/themes.hook
             docker build -q -t kite-mobile-ci tests/mobile && docker build -q -t browser tests/browser
             docker build -q -t bench -f tools/browser-bench/Dockerfile.kite tools/browser-bench

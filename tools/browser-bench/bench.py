@@ -2,7 +2,7 @@
 """Measure one browser with the pages of pages.py: bench.py ENGINE RESULT_DIR [quick]
 
 ENGINE: brave, brave-saver (its tabs but three discarded, as its Memory Saver does after hours), chromium,
-chromium-low, webkit... (wk.py with the switches the name says), kite (kite-browser as it is installed).
+chromium-low, webkit... (wk.py with the switches the name says), kite (kite-browser as it is installed), kite-open (the same with Shields down: what the blocking costs or saves).
 
 Memory is PSS (each shared page counted by its share), added up over every
 process the browser started, from /proc/PID/smaps_rollup.
@@ -59,7 +59,7 @@ def tree(root):
 
 def measure(root):
     total = collections.Counter(pss=0, cpu=0, switches=0)
-    names, woken, busy = collections.Counter(), collections.Counter(), collections.Counter()
+    names = collections.Counter()
     for pid in tree(root):
         try:
             with open(f'/proc/{pid}/comm', encoding='utf-8') as f:
@@ -80,13 +80,41 @@ def measure(root):
         total['switches'] += switches
         total['processes'] += 1
         names[name] += fields.get('Pss', 0) // 1024
-        kind = 'tab' if name.startswith('tab-') else name
-        woken[kind] += switches
-        busy[kind] += (int(stat[11]) + int(stat[12])) * 10
     result = {k: (v // 1024 if k in ('pss', 'anon', 'file', 'shmem', 'swap') else v) for k, v in total.items()}
     result['by_name'] = dict(names.most_common(8))
-    result['woken'], result['busy'] = dict(woken), dict(busy)
     return result
+
+
+def watch(root, seconds):
+    """How often every thread of ROOT and all it has started was woken, and its processor time, over SECONDS. Looked at
+    every 5 s: a thread that ends takes its counters with it, so that the plain difference of two sums came out below
+    nought. What a thread does between the last look and its end is missed."""
+    def now():
+        found = {}
+        for pid in tree(root):
+            try:
+                with open(f'/proc/{pid}/comm', encoding='utf-8') as f:
+                    name = f.read().strip()
+                for task in os.listdir(f'/proc/{pid}/task'):
+                    with open(f'/proc/{pid}/task/{task}/status', encoding='utf-8') as f:
+                        lines = dict(line.rstrip().split(':\t', 1) for line in f if ':\t' in line)
+                    with open(f'/proc/{pid}/task/{task}/stat', encoding='utf-8', errors='replace') as f:
+                        stat = f.read().rsplit(')', 1)[1].split()
+                    found[pid, task] = ('tab' if name.startswith('tab-') else name) + '/' + lines['Name'], \
+                        int(lines['voluntary_ctxt_switches']), (int(stat[11]) + int(stat[12])) * 10
+            except (OSError, KeyError):
+                continue
+        return found
+    woken, busy, before, end = collections.Counter(), collections.Counter(), now(), time.time() + seconds
+    while time.time() < end:
+        time.sleep(5)
+        after = now()
+        for key, (name, turns, ms) in after.items():
+            _name, turns0, ms0 = before.get(key, (name, 0, 0))
+            woken[name] += turns - turns0
+            busy[name] += ms - ms0
+        before = after
+    return woken, busy
 
 
 def detail(root):
@@ -143,7 +171,7 @@ class Browser:
         self.log = open(f'{OUT}/{ENGINE}.log', 'a', encoding='utf-8')
         self.webkit = ENGINE.startswith('webkit')
         more = {}
-        self.kite = ENGINE == 'kite'
+        self.kite = ENGINE.startswith('kite')
         if self.webkit:
             extra = [] if ENGINE == 'webkit' else ['--block', '/tmp/block.json']
             if 'cpu' in ENGINE:
@@ -272,7 +300,9 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib
 from kitebrowser import filters, store
-s = store.Store("/tmp/kite-home/.local/share/kite-browser"); s.set("keep tabs", False); s.close()
+s = store.Store("/tmp/kite-home/.local/share/kite-browser"); s.set("keep tabs", False)
+for host in sys.argv[1:]: s.set_site(host, "shields", False)
+s.close()
 f = filters.Filters("/tmp/kite-home/.cache/kite-browser/filters"); loop = GLib.MainLoop(); f.start(loop.quit); loop.run()
 print("lists", f.counts, f.problem, flush=True); os._exit(0 if f.main else 1)
 '''
@@ -305,14 +335,14 @@ def main():
                             env=dict(ENV, WLR_BACKENDS='headless', WLR_RENDERER='pixman', WLR_LIBINPUT_NO_DEVICES='1'),
                             stdout=open(f'{OUT}/sway.log', 'w', encoding='utf-8'), stderr=subprocess.STDOUT)
     time.sleep(3)
-    if ENGINE == 'kite':
+    if ENGINE.startswith('kite'):
         for name in ('kite-shell', 'kite-mobile', 'kite-browser'):
             subprocess.run(f'cp -a --no-preserve=ownership /repo/kiteos/src/packages/{name}/usr/. /usr/', shell=True, check=True)
         bus = subprocess.run(SETPRIV + ['dbus-daemon', '--session', '--fork', '--print-address=1'], env=ENV, stdout=subprocess.PIPE, text=True, check=True)
         ENV.update(DBUS_SESSION_BUS_ADDRESS=bus.stdout.strip(), KITE_MOBILE='1', KITE_BROWSER_SOFTWARE='1', KITE_MEMINFO='/tmp/meminfo')
         with open('/tmp/meminfo', 'w', encoding='ascii') as f:
             f.write(f'MemTotal: {3600 << 10} kB\nMemAvailable: {2400 << 10} kB\n')
-        subprocess.run([sys.executable, '-c', PROFILE], env={k: v for k, v in dict(ENV, HOME='/tmp/kite-home').items() if k != 'XDG_RUNTIME_DIR'}, check=True)
+        subprocess.run([sys.executable, '-c', PROFILE] + ([host(u) for u in SITES] if 'open' in ENGINE else []), env={k: v for k, v in dict(ENV, HOME='/tmp/kite-home').items() if k != 'XDG_RUNTIME_DIR'}, check=True)
     result = {'engine': ENGINE, 'tabs': {}, 'start_ms': []}
 
     if 'brave' in ENGINE:       # its filter lists come from Brave's servers after the first start
@@ -325,7 +355,7 @@ def main():
     def profile(n):
         path = f'/tmp/profile-{n}'
         shutil.rmtree(path, ignore_errors=True)
-        if ENGINE == 'kite':
+        if ENGINE.startswith('kite'):
             subprocess.run(f'rm -rf /home/bench/.local /home/bench/.cache; cp -a /tmp/kite-home/. /home/bench/; chown -R bench /home/bench', shell=True, check=True)
         if base:
             subprocess.run(['cp', '-a', base, path], check=True)
@@ -365,26 +395,24 @@ def main():
             b.discard([host(u) for u in SITES[:count][-3:]])
         now = measure(b.process.pid)
         ads = [r for r in requests() if r['host'] in pages.ADS + pages.TRACKERS]
-        result['tabs'][count] = {'now': now, 'load_ms': load, 'page_ms': by_page, 'viewport': size, 'ad_requests': len(ads)}
+        result['tabs'][count] = {'now': now, 'load_ms': load, 'page_ms': by_page, 'viewport': size, 'ad_requests': len(ads),
+                                   'advertisers_asked': sorted({r['host'] for r in ads})}
         print(ENGINE, count, json.dumps(result['tabs'][count]), flush=True)
         if count == 5:
             for line in detail(b.process.pid):
                 print('  detail', json.dumps(line), flush=True)
-        if count == 10 and ENGINE == 'kite':
+        if count == 10 and ENGINE.startswith('kite'):
             result['loaded'] = now['by_name']
             b.leave()
         elif count == 10:
             b.open('http://blank.test:8080/')
         if count == 10:
             time.sleep(5)
-            first = measure(b.process.pid)
-            time.sleep(300)
-            last = measure(b.process.pid)
-            result['background'] = {'after': last, 'cpu_ms_per_min': (last['cpu'] - first['cpu']) / 5,
-                                    'switches_per_s': round((last['switches'] - first['switches']) / 300, 1),
-                                    # which of its processes: times woken, ms of processor time, in the 300 s
-                                    'woken': {k: v - first['woken'].get(k, 0) for k, v in last['woken'].items()},
-                                    'busy': {k: v - first['busy'].get(k, 0) for k, v in last['busy'].items()}}
+            woken, busy = watch(b.process.pid, 300)
+            result['background'] = {'after': measure(b.process.pid), 'cpu_ms_per_min': sum(busy.values()) / 5,
+                                    'switches_per_s': round(sum(woken.values()) / 300, 1),
+                                    # which of its threads: times woken, ms of processor time, in the 300 s
+                                    'woken': dict(woken.most_common(20)), 'busy': {k: v for k, v in busy.most_common(12) if v}}
             print(ENGINE, 'background', json.dumps(result['background']), flush=True)
         b.stop()
 
