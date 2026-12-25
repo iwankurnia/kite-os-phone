@@ -153,7 +153,7 @@ class Card(Gtk.Box):
             for child in widget.get_children():
                 child.show_all()
         self.forgot = km.TextButton("Forgot your PIN?", lambda: self.screen.show_recover())
-        self.forgot.set_halign(Gtk.Align.START)
+        self.forgot.set_halign(Gtk.Align.CENTER)
         self.forgot.set_no_show_all(True)
         self.forgot.get_child().show()
         said.pack_start(self.forgot, False, False, 0)

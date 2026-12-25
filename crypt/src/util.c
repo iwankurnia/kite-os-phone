@@ -13,14 +13,22 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
+#include <syslog.h>
 #include <time.h>
 #include <unistd.h>
 
-/* To the journal, for whoever looks after the phone. Never a secret. */
+/* To the journal, for whoever looks after the phone. Never a secret. A unit's error
+ * output goes there by itself; PAM's module has none. */
 void say(const char *format, ...)
 {
 	va_list args;
 
+	if (!getenv("JOURNAL_STREAM")) {
+		openlog("kite-crypt", LOG_NDELAY, LOG_AUTH);
+		va_start(args, format);
+		vsyslog(LOG_NOTICE, format, args);
+		va_end(args);
+	}
 	fputs("kite-crypt: ", stderr);
 	va_start(args, format);
 	vfprintf(stderr, format, args);

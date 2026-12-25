@@ -11,6 +11,7 @@
 #include <string.h>
 #include <sys/file.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #define PRIVATE "/run/kite-crypt/private"
@@ -159,14 +160,21 @@ static int open_with(const struct person *p, const char *recovery, const uint8_t
 	return OK;
 }
 
+static long between(const struct timespec *a, const struct timespec *b)
+{
+	return (b->tv_sec - a->tv_sec) * 1000 + (b->tv_nsec - a->tv_nsec) / 1000000;
+}
+
 int op_auth(const char *name, const char *secret, char keyring[KEYRING_LEN + 1])
 {
 	char recovery[RECOVERY_LEN + 1];
 	uint8_t id[ID_LEN];
 	struct keyfile k;
 	struct person p;
+	struct timespec began, opened, done;
 	int rc = person_find(name, &p), look, lock;
 
+	clock_gettime(CLOCK_MONOTONIC, &began);
 	memset(keyring, 0, KEYRING_LEN + 1);
 	if (rc)
 		return PLAIN;
@@ -199,8 +207,13 @@ int op_auth(const char *name, const char *secret, char keyring[KEYRING_LEN + 1])
 			wipe(recovery, sizeof(recovery));
 		}
 	}
-	if (!rc)
+	if (!rc && (look == HOME_LOCKED || locked_mark(&p))) {
+		clock_gettime(CLOCK_MONOTONIC, &opened);
 		waiting_end(&p, true);
+		clock_gettime(CLOCK_MONOTONIC, &done);
+		say("the home of %s is open: %ld ms for the PIN, %ld ms until its services run", name, between(&began, &opened),
+		    between(&opened, &done));
+	}
 	close(lock);
 	return rc;
 }
