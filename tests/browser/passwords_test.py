@@ -1054,12 +1054,12 @@ def inside():
         [r for r in _all(one, km.Row) if "The password before" in words(r)][0].on_activate()
         spend(0.6)
         rows = [r for r in _all(window.kite_phone.sheets[-1].body, km.Row)] if window.kite_phone.sheets else []
-        ask, passpages.km.confirm = passpages.km.confirm, lambda *x, **y: True
+        question, passpages.km.confirm = passpages.km.confirm, lambda *x, **y: True
         check("the ones before, by their time", len(rows) == 2 and words(rows[1])[0].startswith("In use until"), [words(r) for r in rows])
         if len(rows) == 2:
             rows[1].on_activate()
         spend(0.6)
-        passpages.km.confirm = ask
+        passpages.km.confirm = question
         check("and back to one", keep.vault.get(one.ident)["secret"] == RIGHT)
         one._show()
         spend(0.2)
@@ -1189,4 +1189,12 @@ def _source(module, word):
 
 
 if __name__ == "__main__":
-    inside() if "--inside" in sys.argv else main()
+    if "--inside" not in sys.argv:
+        main()
+    try:
+        inside()
+    except Exception:           # noqa: BLE001 - the pages' processes would keep this one from ending
+        import traceback
+        traceback.print_exc()
+        print("passwords: FAILED: it stopped in the middle", flush=True)
+        os._exit(1)
