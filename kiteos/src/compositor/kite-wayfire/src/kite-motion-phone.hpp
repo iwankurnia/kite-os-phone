@@ -30,6 +30,8 @@
 #include "kite-motion-trace.hpp"
 #include "kite-touch-cancel.hpp"
 #include "kite-touch-mark.hpp"
+#include "kite-thaw.hpp"
+#include "kite-view-pid.hpp"
 
 #include <linux/input-event-codes.h>
 
@@ -117,6 +119,7 @@ class phone_t
     finger_t finger;
     hold_t hold = hold_t::NOTHING;
     double hold_lift = 0, hold_shift = 0, hold_in = 0;
+    bool woke_before = false, woke_after = false; // the app beside, by this finger
     panel_t *hold_panel = nullptr;
     uint64_t hold_sheet = 0;
     uint64_t behind = 0; // it came while its person was elsewhere: Wayfire asks at once to have it in front
@@ -906,6 +909,18 @@ class phone_t
         }
     }
 
+    /** An app that is away is paused after a while (kitelife): stopped, it draws
+     *  nothing and hears nothing. Whatever may bring it back, or asks something
+     *  of it, lets it go on first, a few microseconds. Until its first new frame
+     *  its last picture stands in for it. */
+    static void wake(task_t& t)
+    {
+        if (auto v = t.window())
+        {
+            kite::thaw(kite::pid_of(v));
+        }
+    }
+
     void focus(task_t& t)
     {
         auto v = t.window();
@@ -913,6 +928,8 @@ class phone_t
         {
             return;
         }
+
+        wake(t);
 
         if (v->minimized)
         {
@@ -2803,6 +2820,11 @@ class phone_t
             back.left = finger.edge() == edge_t::LEFT;
             back.kind = back_would();
             back.y    = finger.from().y;
+            if (auto t = (back.kind == back_t::TASKS) ? find(front) : nullptr)
+            {
+                wake(*t); // Back leads to it
+            }
+
             back.in.hold(0);
             go("back-hold");
             return true;
@@ -2815,6 +2837,12 @@ class phone_t
     void hold_app()
     {
         const auto s = screen();
+        woke_before = woke_after = false;
+        if (layer == layer_t::CARDS)
+        {
+            commit_order(); // still opening, but it is the last one used: the others lie beside it
+        }
+
         auto pose = front_pose();
         if (layer == layer_t::CARDS)
         {
@@ -2946,6 +2974,19 @@ class phone_t
                 // Lifted it goes where the finger goes; along the bottom there
                 // is nothing on that side.
                 x = mix(rubber(x, s.w / 3), x, ramp(lift.value, 0, 0.2 * s.h));
+            }
+
+            // Sideways means the app beside this one. On the way Home nobody is
+            // woken for a finger that is not quite straight.
+            const double aside = d.x;
+            if ((std::abs(aside) > 12) && (std::abs(aside) > lift.value - hold_lift))
+            {
+                auto& woke = aside > 0 ? woke_before : woke_after;
+                if (auto beside = woke ? nullptr : neighbour(aside > 0 ? -1 : 1))
+                {
+                    woke = true;
+                    wake(*beside);
+                }
             }
 
             shift.hold(x);
@@ -3325,6 +3366,12 @@ class phone_t
                 tap.card = c.task;
             }
         }
+
+        // Tapped it comes to the front, thrown away it has to hear of it.
+        if (auto t = find(tap.card))
+        {
+            wake(*t);
+        }
     }
 
     double tasks_scrollable() const
@@ -3541,6 +3588,7 @@ class phone_t
         t.asked_to_close = true;
         if (auto v = t.window())
         {
+            wake(t);
             v->close();
         } else
         {

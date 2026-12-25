@@ -5,4 +5,5 @@ Comment=Tells you when the firewall blocks an app, with a button to allow it
 Exec=/usr/lib/kite/firewall/kite-firewall-notify
 TryExec=/usr/lib/kite/firewall/kite-firewall-notify
 OnlyShowIn=KiteOS;
+Icon=kite-firewall
 NoDisplay=true

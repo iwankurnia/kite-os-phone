@@ -139,7 +139,7 @@ def test_package_reaches_installed_computers():
     depends = control[control.index("\nDepends:"):control.index("\nRecommends:")]
     assert "kite-qt-style" not in depends and "kite-qt-style" in control[control.index("\nRecommends:"):]
     update = load(os.path.join(REPO, "packages", "kite-system", "usr", "bin", "kite-update"), "kite_update_qt")
-    release = {"assets": [{"name": "kite-qt-style_1.0.0_amd64.deb"}]}
+    release = {"assets": [{"name": "kite-qt-style_1.0.0_%s.deb" % update.ARCH}]}
     have = {"kite-shell": "2.1.58"}
     assert [x[0] for x in update.plan(release, have.get, lambda a, b: a > b)] == ["kite-qt-style"]
     for script in ("build.sh", os.path.join("scripts", "build-debs.sh")):

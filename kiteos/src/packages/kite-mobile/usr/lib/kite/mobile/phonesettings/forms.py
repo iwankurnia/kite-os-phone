@@ -1,6 +1,7 @@
 """Forms and long lists as pages: the answers of kitesettings' dialogs, asked the
 phone's way. Each waits for the answer like the dialog it stands in for."""
 import os
+import re
 
 import gi
 
@@ -13,6 +14,9 @@ import kiteui  # noqa: E402
 from .words import phone_words  # noqa: E402
 
 
+ELSEWHERE = ("metered",)        # a tick of the laptop's form that a phone's page has as a switch of its own
+
+
 class Asking:
     """A page over the one there; ask() returns when it has gone again."""
 
@@ -22,6 +26,7 @@ class Asking:
         self.loop = None
         self.page = km.Page(title, **how)
         self.page.on_left = self._left
+        self.page.kite_question = True          # the page that asks goes on listening (app.top_changed)
 
     def _left(self):
         if self.loop is not None:
@@ -56,7 +61,11 @@ class Form(Asking):
 
     def __init__(self, parent, title, intro=None, ok="OK", width=0):
         self.ok = km.BigButton(ok, self._ok)
-        super().__init__(parent, title, foot=self.ok)
+        about = re.fullmatch(r"(.+?) (?:for|of) “(.+)”", title)
+        if about:                               # "IP settings for “A long name”" has no room in a title
+            super().__init__(parent, about.group(1), foot=self.ok, subtitle=about.group(2))
+        else:
+            super().__init__(parent, title, foot=self.ok)
         self.fields, self.rules, self.check, self.keep_open = {}, [], None, None
         self.problem = km.Label("", "km-problem", lines=6, use="second")
         self.problem.set_no_show_all(True)
@@ -95,6 +104,9 @@ class Form(Asking):
         return row
 
     def tick(self, key, title, active=False, show_when=None, hint=None):
+        if key in ELSEWHERE:
+            self._put(key, lambda: active, lambda _v: None, [], show_when)
+            return None
         row = km.SwitchRow(title, phone_words(hint), active, lambda _on: self.refresh())
         self._put(key, row.switch.get_active, row.switch.set_active, [km.Card(row)], show_when)
         return row.switch

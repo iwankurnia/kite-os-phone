@@ -1,5 +1,7 @@
 """Settings > Security: how the phone is unlocked and when it locks, the SIM card's
 lock, and what protects the phone and what does not yet."""
+import os
+
 import kitemobile as km
 import kiteui
 
@@ -11,14 +13,15 @@ util = desktop.module("util")
 password = desktop.module("password")
 
 
-def encrypted(mounts="/proc/self/mounts"):
-    """Does / lie on an encrypted partition?"""
+def encrypted(mounts="/proc/self/mounts", blocks="/sys/class/block"):
+    """Does / lie on an encrypted partition? The kernel calls it dm-0, /dev/mapper has a link of its name."""
+    source = ""
     for line in util.read_text(mounts).splitlines():
         parts = line.split()
         if len(parts) > 1 and parts[1] == "/":
-            return parts[0].startswith("/dev/mapper/") and "crypt" in util.read_text(
-                "/sys/class/block/%s/dm/uuid" % parts[0].rsplit("/", 1)[-1]).lower()
-    return False
+            source = parts[0]                   # the last one lies on top
+    name = os.path.basename(os.path.realpath(source)) if source.startswith("/dev/") else ""
+    return bool(name) and util.read_text("%s/%s/dm/uuid" % (blocks, name)).lower().startswith("crypt")
 
 
 class Page(desk.Page):
@@ -73,7 +76,7 @@ class Page(desk.Page):
 def change_secret(window):
     """The new PIN or password. `passwd` changes it, and the keyring's with it (kite-mobile lets it take
     six digits on a phone)."""
-    form = forms.Form(window, "Change PIN or password", "Six digits or more are a PIN. A password has at least eight "
+    form = forms.Form(window, "New PIN or password", "Six digits or more are a PIN. A password has at least eight "
                       "characters.", ok="Change")
     form.entry("old", "The one now", password=True)
     form.entry("new", "The new one", password=True)

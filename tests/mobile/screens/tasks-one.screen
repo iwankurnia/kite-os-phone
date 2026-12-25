@@ -11,3 +11,4 @@ step = tap wayfire
 step = wait 400
 env = KITE_FIREWALL_CGROUPS=$HOME/fake/cgroup
 variants = light dark text160 end
+allow = .km-chip takes

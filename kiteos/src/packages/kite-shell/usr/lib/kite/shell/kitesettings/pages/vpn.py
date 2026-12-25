@@ -51,7 +51,9 @@ def import_file(kind, path):
 
 def add_wireguard(form):
     """Write FORM as a .conf in a private folder, import it, name it."""
-    folder = tempfile.mkdtemp(prefix="kite-wg-")
+    # the private key is in it: in memory (the session's own folder), not on the disk
+    memory = os.environ.get("XDG_RUNTIME_DIR")
+    folder = tempfile.mkdtemp(prefix="kite-wg-", dir=memory if memory and os.path.isdir(memory) else None)
     try:
         path = os.path.join(folder, netconf.interface_name(form["name"]) + ".conf")
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
