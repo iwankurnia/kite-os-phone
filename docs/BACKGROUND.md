@@ -219,7 +219,7 @@ the questions stops the sleep.
 (Run 51668932500. QEMU sleeps properly once a start, so each way to wake up has a machine of its own.)
 
 **With the gestures** (`life=phone`): the phone's own plug-in list on a screen of 1080 x 2220, a finger made with uinput, and a stand-in shell with Home,
-shades and a lock screen: PHONE
+shades and a lock screen. Not finished: what was seen and what was not is in `docs/handover/background.md`.
 
 **Not seen together yet:** NetworkManager, ModemManager and a hotspot, a real browser, X11 apps.
 
