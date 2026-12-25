@@ -774,7 +774,7 @@ class phone_t
             if (auto t = find(front); t && !tucked.empty() && (base == base_t::APP) && hides_fields(*t) &&
                 !start.open && !shade_left.open && !shade_right.open)
             {
-                bring_back_menus();
+                bring_back_menus(kite::pid_of(t->window()));
             }
 
             tell_home(base == base_t::HOME ? KITE_MOTION_SURFACE_V1_VISIBILITY_SHOWN :
@@ -2467,11 +2467,7 @@ class phone_t
             }
         }
 
-        if (locked())
-        {
-            return true; // the lock screen's own: an app's lies under it
-        }
-
+        // (Also while the phone is locked: it would be there afterwards.)
         auto t = find(front);
         if (!t || (base != base_t::APP) || (hold == hold_t::APP) || start.open || shade_left.open || shade_right.open ||
             asks_something())
@@ -2556,11 +2552,17 @@ class phone_t
         }
     }
 
-    void bring_back_menus()
+    /** Those of the program OF, or all (0). */
+    void bring_back_menus(pid_t of = 0)
     {
         for (auto& t : std::exchange(tucked, {}))
         {
-            if (auto v = t.lock())
+            auto v = t.lock();
+            const pid_t pid = v ? kite::pid_of(wayfire_view{v.get()}) : 0;
+            if (v && of && pid && (pid != of))
+            {
+                tucked.push_back(t);
+            } else if (v)
             {
                 wf::scene::set_node_enabled(v->get_root_node(), true);
             }
