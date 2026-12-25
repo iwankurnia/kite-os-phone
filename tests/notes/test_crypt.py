@@ -457,3 +457,18 @@ def test_merge_keeps_what_can_be_opened():
     merged = model._merge_items([base], [sealed], [plain])
     assert sorted("enc" in i for i in merged) == [False, True]
     assert model._merge_items([base], [], [plain]) == []        # deleted offline: stays deleted
+
+
+def test_encrypting_a_strangers_notebook_deletes_nothing_outside(tmp):
+    mine = os.path.join(tmp, "mine.jpg")
+    with open(mine, "wb") as f:
+        f.write(b"mine")
+    nb = model.create(tmp, "From somebody")
+    pid = nb.page_ids[0]
+    nb.page(pid)["items"] = [{"id": "p", "type": "image", "asset": "../mine.jpg", "x": 0, "y": 0, "w": 9, "h": 9, "t": 1}]
+    nb.save_page(pid)
+    nb = model.open_notebook(nb.path)
+    assert nb.asset_bytes("../mine.jpg") is None
+    nb.encrypt("pw")
+    with open(mine, "rb") as f:
+        assert f.read() == b"mine"

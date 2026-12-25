@@ -18,6 +18,7 @@ while their window is shown. When the last window closes the program ends.
 See docs/PREVIEW.md.
 """
 import collections
+import errno
 import json
 import math
 import os
@@ -35,6 +36,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 
 from kiteapps import common, imglist, preview as pv  # noqa: E402
+from kitefiles import thumbs  # noqa: E402
 
 APP_ID = "org.kiteos.Preview"
 PRGNAME = "kite-preview"
@@ -129,7 +131,7 @@ def make_app():
         return Gio.File.new_for_path(path).get_uri()
 
     def gerror(e):
-        return getattr(e, "message", None) or str(e)
+        return getattr(e, "message", None) or getattr(e, "strerror", None) or str(e)
 
     # ---------------------------------------------------------- pictures --
     def load_picture(path, max_w=None, max_h=None):
@@ -138,6 +140,8 @@ def make_app():
         (the full one only when it is zoomed into or edited)."""
         info = GdkPixbuf.Pixbuf.get_file_info(path)
         fmt, w, h = info if info and len(info) == 3 else (None, 0, 0)
+        if thumbs.too_large(path, reduced=bool(max_w)):
+            raise GLib.Error("The picture says that it is %d × %d: that is more than fits in the memory" % (w, h))
         if fmt is not None and fmt.get_name() in ("gif", "webp"):
             anim = GdkPixbuf.PixbufAnimation.new_from_file(path)
             if not anim.is_static_image():
@@ -364,7 +368,11 @@ def make_app():
 
     def write_atomic(path, write):
         """WRITE(tmp) a file next to PATH, then rename it over PATH (keeping
-        PATH's permissions), so a failed write never leaves half a file."""
+        PATH's permissions), so a failed write never leaves half a file. A file
+        marked read-only stays as it is: the rename would not have asked."""
+        if os.path.exists(path) and not os.access(path, os.W_OK):
+            raise PermissionError(errno.EACCES, "The file is read-only. Save it as a copy, or change that in its "
+                                  "Properties in Files.", path)
         folder = os.path.dirname(os.path.abspath(path)) or "."
         fd, tmp = tempfile.mkstemp(prefix=".kite-preview-", suffix=os.path.splitext(path)[1], dir=folder)
         os.close(fd)
@@ -465,6 +473,8 @@ def make_app():
             if kind == "image-thumb":
                 path = job[2]
                 info = GdkPixbuf.Pixbuf.get_file_info(path)
+                if thumbs.too_large(path, reduced=True):
+                    return None
                 small = info and len(info) == 3 and info[0] is not None and \
                     info[1] <= THUMB_W * 2 and info[2] <= THUMB_H * 2
                 # a small picture is decoded as it is: never blown up past 1:1 (audit 28)
@@ -2577,7 +2587,7 @@ def make_app():
             """Decode the whole picture when it is zoomed past the preview."""
             if self.kind != "image" or self.base_full or self.base is None or self.image_edited():
                 return
-            if zoom <= self.image_view.preview_scale:
+            if zoom <= self.image_view.preview_scale or thumbs.too_large(self.path):
                 return
             self.ensure_full(lambda: self.refresh_image(refit=False))
 
@@ -2588,6 +2598,8 @@ def make_app():
             token, path = self.token, self.path
 
             def work():
+                if thumbs.too_large(path):
+                    raise GLib.Error("The picture is too large to be edited: it does not fit in the memory")
                 pb = GdkPixbuf.Pixbuf.new_from_file(path)
                 return pb.apply_embedded_orientation() or pb
 
@@ -2912,6 +2924,8 @@ def make_app():
         def final_picture(self):
             """The whole picture with every edit, for saving and copying."""
             if not self.base_full:
+                if thumbs.too_large(self.path):
+                    raise GLib.Error("The picture is too large to be edited: it does not fit in the memory")
                 pb = GdkPixbuf.Pixbuf.new_from_file(self.path)
                 self.base, self.base_full = pb.apply_embedded_orientation() or pb, True
             steps, adjust = self.img_hist.state

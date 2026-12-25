@@ -275,6 +275,8 @@ def make_app():
                 if ok:
                     it = self.buffer.get_iter_at_offset(min(offset, self.buffer.get_char_count()))
                     self.buffer.place_cursor(it)
+                else:                           # it could not be read again: what is here is all there is
+                    self.buffer.set_modified(True)
             self.load(after)
 
         def save(self, path=None):
@@ -289,7 +291,7 @@ def make_app():
                 textio.write_text(target, text, self.encoding, self.newline)
             except OSError as e:
                 self.saving = False
-                kiteui.message(self.win, "Could not save “%s”" % os.path.basename(target),
+                kiteui.message(self.win, "Could not save “%s”" % textio.display_name(target),
                                getattr(e, "strerror", None) or str(e), error=True)
                 return False
             self.path = target

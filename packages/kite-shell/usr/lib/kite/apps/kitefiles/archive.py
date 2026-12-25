@@ -16,6 +16,7 @@ import subprocess
 from . import engine, names
 
 BSDTAR = "bsdtar"
+SPARE = 200 * 1024 * 1024       # bytes that unpacking leaves free at most, and a twentieth of what is free: _spare()
 
 # What bsdtar can read (by file name; the MIME list is for the menus).
 EXTENSIONS = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".tar.zst",
@@ -185,18 +186,40 @@ def extract_command(path, into):
     return [BSDTAR, "-xf", path, "-C", into, "--no-same-owner"]
 
 
-def run_cancellable(cmd, cancel=None, poll=0.2):
-    """Run CMD; kill it if CANCEL is set. Returns (code, stderr)."""
-    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+def run_cancellable(cmd, cancel=None, poll=0.2, words=None, room=None):
+    """Run CMD (WORDS: bytes for its standard input); kill it if CANCEL is
+    set, or when it leaves the drive of the folder ROOM next to nothing: an
+    archive of a few KB can hold more than any drive. Returns (code, stderr)."""
+    spare = _spare(_free(room)) if room is not None else 0
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL if words is None else subprocess.PIPE,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     while True:
         try:
-            _out, err = proc.communicate(timeout=poll)
+            _out, err = proc.communicate(words, timeout=poll)
             return proc.returncode, err.decode("utf-8", "replace").strip()
         except subprocess.TimeoutExpired:
-            if cancel is not None and cancel.is_set():
+            words = None                        # they are on their way: given once
+            stopped = cancel is not None and cancel.is_set()
+            if stopped or (spare and _free(room) < spare):
                 proc.kill()
                 proc.communicate()
-                raise engine.Cancelled()
+                if stopped:
+                    raise engine.Cancelled()
+                raise OSError("What is in it does not fit on this drive. Nothing was unpacked.")
+
+
+def _free(folder):
+    """The bytes free on FOLDER's drive, or 0 when it does not say (a network folder)."""
+    try:
+        st = os.statvfs(folder)
+    except OSError:
+        return 0
+    return st.f_bavail * st.f_frsize if st.f_blocks else 0
+
+
+def _spare(free):
+    """What stays free of FREE bytes: little on a small stick, so that what fits there may go there."""
+    return min(SPARE, free // 20)
 
 
 def extract(path, folder, wrap=None, cancel=None):
@@ -207,7 +230,7 @@ def extract(path, folder, wrap=None, cancel=None):
     stage = engine.temp_name(folder, archive_stem(os.path.basename(path)))
     os.mkdir(stage, 0o700)
     try:
-        code, err = run_cancellable(extract_command(path, stage), cancel)
+        code, err = run_cancellable(extract_command(path, stage), cancel, room=folder)
         if code != 0:
             raise OSError(err or "This archive could not be extracted.")
         inside = sorted(os.listdir(stage))
@@ -234,15 +257,17 @@ def extract(path, folder, wrap=None, cancel=None):
             engine.remove_tree(stage)
 
 
-def compress_command(out_path, folder, members, fmt):
-    """bsdtar writing OUT_PATH from MEMBERS (names relative to FOLDER)."""
+def compress_command(out_path, folder, fmt):
+    """bsdtar writing OUT_PATH from the names in FOLDER that it reads from its
+    standard input, each ended by a NUL. Not as arguments: there a name that
+    begins with "@" means an archive to take in, and "-C" another folder."""
     if fmt == "zip":
         flags = ["--format", "zip"]
     elif fmt == "tar.gz":
         flags = ["--format", "pax", "--gzip"]
     else:
         raise ValueError(fmt)
-    return [BSDTAR, "-cf", out_path] + flags + ["-C", folder, "--"] + list(members)
+    return [BSDTAR, "-cf", out_path] + flags + ["-C", folder, "--null", "-T", "-"]
 
 
 def compress(paths, out_path, fmt="zip", cancel=None):
@@ -255,7 +280,8 @@ def compress(paths, out_path, fmt="zip", cancel=None):
     out_dir = os.path.dirname(os.path.abspath(out_path))
     tmp = engine.temp_name(out_dir, os.path.basename(out_path))
     try:
-        code, err = run_cancellable(compress_command(tmp, folder, members, fmt), cancel)
+        code, err = run_cancellable(compress_command(tmp, folder, fmt), cancel,
+                                    words=b"".join(os.fsencode(m) + b"\0" for m in members))
         if code != 0:
             raise OSError(err or "The archive could not be made.")
         try:

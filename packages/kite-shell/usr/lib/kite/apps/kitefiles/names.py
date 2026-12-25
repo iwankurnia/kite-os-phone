@@ -148,6 +148,41 @@ def without_extension(name):
     return stem
 
 
+# what a name may hold and a line of words must not: line ends and other control characters, half letters
+# (bytes that are no UTF-8, as Python keeps them), and marks that turn the direction ("gpj.exe" shown as "exe.jpg")
+_UNSEEN = re.compile("[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069\\ud800-\\udfff]")
+
+
+def shown(text):
+    """TEXT (a file's name) as it can be put on the screen: each character
+    that would break the line, or that GTK refuses, becomes U+FFFD. Only to
+    look at: the file is still found by its own name."""
+    return _UNSEEN.sub("\ufffd", text) if text else text
+
+
+def base(path):
+    """The name of PATH, to be shown."""
+    return shown(os.path.basename(path.rstrip("/")))
+
+
+# A list of GTK's holds only UTF-8, and a path may be any bytes: those that are none stand there as the last
+# characters of Unicode, which no name has.
+_HALF, _WHOLE = 0xDC00, 0x10FC00
+
+
+def row_path(path):
+    """PATH as a list of GTK's can hold it (path_of_row() turns it back)."""
+    if path.isascii():
+        return path
+    return "".join(chr(ord(c) - _HALF + _WHOLE) if 0xDC80 <= ord(c) <= 0xDCFF else c for c in path)
+
+
+def path_of_row(text):
+    if text.isascii():
+        return text
+    return "".join(chr(ord(c) - _WHOLE + _HALF) if _WHOLE + 0x80 <= ord(c) <= _WHOLE + 0xFF else c for c in text)
+
+
 def is_hidden(name):
     return name.startswith(".") or name.endswith("~")
 
@@ -312,7 +347,7 @@ def crumbs(path, home=None, places=None):
         base = "/"
     for part in rest.split("/") if rest else []:
         base = os.path.join(base, part)
-        out.append((part, base))
+        out.append((shown(part), base))
     return out
 
 
@@ -337,12 +372,20 @@ def parse_typed_path(text, cwd, home=None):
 
 # ------------------------------------------------------------------ URIs ---
 
+def without_password(uri):
+    """URI without the password somebody wrote into it (smb://me:secret@nas):
+    it would stand in the sidebar and in the bookmarks file for all to read.
+    GVfs asks for it and keeps it in the keyring."""
+    return re.sub(r"^([^/]*://[^/:@]*):[^/]*@", r"\1@", uri)
+
+
 def network_uri(text):
     """The URI of a network folder as people write one: \\\\computer\\folder
     (Windows'), //computer/folder, computer/folder, or a URI, which is taken as
     it is. None when it names no computer."""
     text = (text or "").strip()
     if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://[^/]", text):
+        text = without_password(text)
         # a space is written %20 (the bookmarks file ends an address at a space)
         return None if text.lower().startswith("file:") else quote(text, safe="/%:@?#[]!$&'()*+,;=~")
     if "://" in text or re.match(r"[A-Za-z]:|[/\\]([^/\\]|$)", text):     # a folder of a computer: C:\Users, /home
@@ -418,13 +461,13 @@ def parse_bookmarks(text):
         if not line or line.startswith("#"):
             continue
         uri, _, name = line.partition(" ")
-        name = name.strip()
+        uri, name = without_password(uri), shown(without_password(name.strip()))
         if not name:
             path = uri_to_path(uri)
             if path is not None:
-                name = os.path.basename(path.rstrip("/")) or path
+                name = base(path) or path
             else:
-                name = unquote(uri.rstrip("/").rsplit("/", 1)[-1]) or uri
+                name = shown(unquote(uri.rstrip("/").rsplit("/", 1)[-1])) or uri
         out.append((uri, name))
     return out
 

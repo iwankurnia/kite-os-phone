@@ -26,6 +26,7 @@ in place of a camera, for a computer without one.
 import os
 import signal
 import sys
+import threading
 import time
 import warnings
 
@@ -324,6 +325,7 @@ def make_app():
             self.awake = awake.Awake(who="Camera", why="Recording a video")
             self.last_path = None
             self.last_pixbuf = None
+            self.saving = set()                   # photos on their way to the disk (threading.Event each)
             self.sink, self.sink_el, widget, self.sink_kind = make_sink(
                 "gl" if videodata.gpu_drawing() else "cairo")
             self.sink_widget = widget
@@ -954,11 +956,18 @@ def make_app():
                 if mirror:
                     pixbuf = pixbuf.flip(True)
 
+                there = threading.Event()
+                self.saving.add(there)
+
                 def save():
-                    os.makedirs(folder, exist_ok=True)
-                    path = cd.capture_path(folder, cd.PHOTO)
-                    pixbuf.savev(path, "jpeg", ["quality"], [str(cd.JPEG_QUALITY)])
-                    return path
+                    try:
+                        os.makedirs(folder, exist_ok=True)
+                        return common.write_new(
+                            lambda: cd.capture_path(folder, cd.PHOTO),
+                            lambda tmp: pixbuf.savev(tmp, "jpeg", ["quality"], [str(cd.JPEG_QUALITY)]))
+                    finally:
+                        there.set()
+                        self.saving.discard(there)
 
                 def saved(path):
                     self._set_last(path, pixbuf)
@@ -1661,6 +1670,8 @@ def make_app():
             here at most FINISH_MS), then the pipeline, the device provider,
             the compositor watch and the sleep watch."""
             self.cancel_timer()
+            for photo in list(self.saving):     # the app goes: a photo that was just taken does not
+                photo.wait(5)
             self.vis.set("closing", True)
             self.machine.visible = False
             if self.recording and self.pipeline is not None:

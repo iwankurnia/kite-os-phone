@@ -20,6 +20,42 @@ def use_toolkit():
         sys.path.insert(0, UI_DIR)
 
 
+def write_new(choose, write):
+    """A new file that is whole and on the disk before it has its name: a full
+    disk leaves no half photo, and a battery that dies a second later still
+    leaves this one. CHOOSE() gives a free path (asked again when somebody
+    took that name meanwhile: nothing is written over); WRITE(tmp) writes it.
+    Returns the path."""
+    from kitefiles import engine
+    path = choose()
+    folder = os.path.dirname(path)
+    tmp = engine.temp_name(folder, os.path.basename(path))
+    try:
+        write(tmp)
+        with open(tmp, "rb") as f:
+            os.fsync(f.fileno())
+        while True:
+            try:
+                engine.place_noreplace(tmp, path)
+                break
+            except FileExistsError:
+                path = choose()
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass                        # a drive that cannot do this for a folder
+    finally:
+        os.close(fd)
+    return path
+
+
 def load_json(path, default=None):
     try:
         with open(path, encoding="utf-8") as f:

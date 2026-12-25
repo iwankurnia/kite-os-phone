@@ -152,8 +152,7 @@ def test_archive_names():
     assert archive.archive_stem("site.tar.gz") == "site"
     assert archive.archive_stem("site.tgz") == "site"
     assert archive.top_level(["a/", "a/b", "./c", "c/d"]) == ["a", "c"]
-    cmd = archive.compress_command("/o.zip", "/f", ["-rf", "b"], "zip")
-    assert cmd[-3:] == ["--", "-rf", "b"]       # a name like "-rf" is never an option
+    assert archive.compress_command("/o.zip", "/f", "zip")[-5:] == ["-C", "/f", "--null", "-T", "-"]
     assert archive.default_archive_name(["/a/Report.pdf"]) == "Report.zip"
 
 
@@ -250,3 +249,34 @@ def test_restore_from_a_drive_stays_on_the_drive(tmp_path, path):
     back = trash.restore(item)
     assert os.path.dirname(back) == str(stick) and os.path.isfile(back)
     assert os.listdir(outside) == []
+
+
+@needs_bsdtar
+def test_compress_takes_every_name_as_a_name(tmp_path):
+    """bsdtar reads "@x" as "the archive x" and "-Cx" as a folder to go to."""
+    given = ["@photo.jpg", "-Cx", "-rf", "two\nlines.txt", "plain.txt"]
+    for name in given:
+        write(str(tmp_path / "src" / name), name.encode())
+    out = archive.compress([str(tmp_path / "src" / n) for n in given], str(tmp_path / "o.zip"))
+    made = archive.extract(out, str(tmp_path), wrap=True)
+    assert sorted(os.listdir(made)) == sorted(given)
+
+
+@needs_bsdtar
+def test_unpacking_stops_before_the_drive_is_full(tmp_path, monkeypatch):
+    write(str(tmp_path / "src" / "a.txt"), b"a")
+    out = archive.compress([str(tmp_path / "src")], str(tmp_path / "o.zip"))
+    free = iter([10 ** 9])
+    monkeypatch.setattr(archive, "_free", lambda _folder: next(free, 10 ** 7))
+    monkeypatch.setattr(archive, "extract_command", lambda _path, into: [
+        "sh", "-c", "echo half > '%s/half'; exec sleep 20" % into])
+    with pytest.raises(OSError) as e:
+        archive.extract(out, str(tmp_path))
+    assert "does not fit" in str(e.value)
+    assert sorted(os.listdir(tmp_path)) == ["o.zip", "src"]
+
+
+def test_a_small_stick_may_be_filled_with_what_fits():
+    assert archive._spare(10 ** 12) == archive.SPARE
+    assert archive._spare(150 * 10 ** 6) == 7_500_000
+    assert archive._spare(0) == 0               # a network folder that does not say: never stopped

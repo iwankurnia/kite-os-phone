@@ -40,7 +40,7 @@ def user_dirs():
         if os.path.isdir(path):
             label = DIR_LABELS[key]
             if os.path.basename(path) != default:
-                label = os.path.basename(path)
+                label = names.base(path)
             out.append((key, label, path))
     return out
 
@@ -51,10 +51,17 @@ PHONE_URIS = ("mtp://", "gphoto2://", "afc://")
 
 def read_bookmarks():
     try:
-        with open(BOOKMARKS, encoding="utf-8") as f:
-            return names.parse_bookmarks(f.read())
+        with open(BOOKMARKS, encoding="utf-8", errors="replace") as f:
+            text = f.read()
     except OSError:
         return []
+    items = names.parse_bookmarks(text)
+    if any(names.without_password(line) != line for line in text.splitlines()):
+        try:
+            write_bookmarks(items)      # KiteOS 2026.12.17 and older kept a password that stood in an address
+        except OSError:
+            pass
+    return items
 
 
 def write_bookmarks(items):

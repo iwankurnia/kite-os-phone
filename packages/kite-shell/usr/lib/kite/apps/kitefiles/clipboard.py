@@ -60,7 +60,7 @@ class Clipboard:
         elif info == URIS:
             data.set_uris([names.path_to_uri(p) for p in self.paths])
         else:
-            data.set_text("\n".join(self.paths), -1)
+            data.set_text("\n".join(names.shown(p) for p in self.paths), -1)
 
     def _cleared(self, *_):
         if self.paths:

@@ -536,6 +536,62 @@ class Session:
         return kept
 
 
+def in_use(paths, proc="/proc"):
+    """Does a program of this person have one of PATHS open?"""
+    paths = set(paths)
+    for pid in os.listdir(proc):
+        if not pid.isdecimal():
+            continue
+        folder = os.path.join(proc, pid, "fd")
+        try:
+            for fd in os.listdir(folder):
+                if os.readlink(os.path.join(folder, fd)) in paths:
+                    return True
+        except OSError:
+            continue                    # somebody else's, or it has just ended
+    return False
+
+
+def rescue(folder):
+    """Recordings whose app was ended in the middle (no memory left, a crash):
+    wf-recorder finished its piece by itself, but in a hidden folder that
+    nobody looks into. One piece becomes the video, several a folder that can
+    be seen; what no player can open goes, as when a recording ends (ended()).
+    One that still runs is left alone. Returns what was found again."""
+    out = []
+    try:
+        folder = os.path.realpath(folder)       # as /proc names what is open
+        listed = sorted(os.listdir(folder))
+    except OSError:
+        return out
+    for name in listed:
+        parts = os.path.join(folder, name)
+        if not (name.startswith("." + WORD) and name.endswith(".parts")) or not os.path.isdir(parts):
+            continue
+        target = os.path.join(folder, name[1:-len(".parts")] + EXT)
+        try:
+            pieces = [os.path.join(parts, p) for p in sorted(os.listdir(parts))]
+            newest = max(os.stat(p).st_mtime for p in [parts] + pieces)
+            if time.time() - newest < 60 or in_use(pieces):
+                continue
+            for path in list(pieces):
+                if os.path.basename(path) == JOINED or not mp4_complete(path):
+                    os.unlink(path)
+                    pieces.remove(path)
+            if not pieces:
+                os.rmdir(parts)
+            elif len(pieces) == 1 and not os.path.exists(target):
+                os.rename(pieces[0], target)
+                os.rmdir(parts)
+                out.append(target)
+            elif not os.path.exists(kept_dir(target)):
+                os.rename(parts, kept_dir(target))
+                out.append(kept_dir(target))
+        except OSError:
+            continue                    # next time
+    return out
+
+
 # ------------------------------------------------------------- joining --
 def gst_quote(text):
     """TEXT as a quoted value in a gst-launch description."""

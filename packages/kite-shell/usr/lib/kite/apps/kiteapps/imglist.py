@@ -11,8 +11,9 @@ ZOOM_MIN, ZOOM_MAX = 0.02, 32.0
 
 
 def natural_key(name):
-    """Sort key so that img2 comes before img10 (and case is ignored)."""
-    return [int(p) if p.isdigit() else p.lower() for p in re.split(r"(\d+)", name)]
+    """Sort key so that img2 comes before img10 (and case is ignored). Every
+    second part is a number; isdigit() also says so of "²", which is none."""
+    return [int(p) if n % 2 else p.lower() for n, p in enumerate(re.split(r"(\d+)", name))]
 
 
 def is_image_name(name, extra_exts=()):

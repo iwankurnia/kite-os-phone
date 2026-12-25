@@ -157,7 +157,7 @@ class JobManager:
             kiteui.message(self.window, "Could not %s" % rec["verb"], str(error), error=True)
         elif result is not None and getattr(result, "failed", None):
             failed = result.failed
-            lines = ["• %s: %s" % (os.path.basename(p), m) for p, m in failed[:8]]
+            lines = ["• %s: %s" % (names.base(p), m) for p, m in failed[:8]]
             if len(failed) > 8:
                 lines.append("and %d more" % (len(failed) - 8))
             kiteui.message(self.window, "Some items could not be %s" % _past(rec["verb"]),
@@ -185,7 +185,7 @@ class JobManager:
                          ask_conflict=lambda c: _ask_on_main(self._ask_conflict, c),
                          ask_error=lambda p, m: _ask_on_main(self._ask_error, op, p, m),
                          cancel=cancel)
-        where = os.path.basename(dest.rstrip("/")) if dest else "the same folder"
+        where = names.base(dest) if dest else "the same folder"
         count = _items(sources)
         title = "%s %s to %s" % ("Moving" if op == "move" else "Copying", count, where or "/")
         if dest is None:
@@ -250,7 +250,7 @@ class JobManager:
         verb = {"copy": "copy", "move": "move", "delete": "delete"}.get(op, op)
         dialog = Gtk.MessageDialog(transient_for=self.window, modal=True,
                                    message_type=Gtk.MessageType.ERROR,
-                                   text="Could not %s “%s”" % (verb, os.path.basename(path)),
+                                   text="Could not %s “%s”" % (verb, names.base(path)),
                                    secondary_text=message)
         dialog.add_button("Cancel", 1)
         dialog.add_button("Skip all", 2)
@@ -269,7 +269,7 @@ class JobManager:
 
 def _items(paths):
     if len(paths) == 1:
-        return "“%s”" % os.path.basename(paths[0].rstrip("/"))
+        return "“%s”" % names.base(paths[0].rstrip("/"))
     return "%d items" % len(paths)
 
 
@@ -296,12 +296,14 @@ class ConflictDialog(Gtk.Dialog):
         for m in ("top", "bottom", "start", "end"):
             getattr(area, "set_margin_" + m)(20)
 
-        folder = os.path.basename(c.folder) or c.folder
+        folder = names.base(c.folder) or names.shown(c.folder)
         what = "folder" if c.dst_is_dir else "file"
         area.pack_start(kiteui.label("A %s with this name is already in %s" % (what, folder),
                                      "kite-title", "small", wrap=True), False, False, 0)
         # just the name; from the second clash on, how many so far (A4-26, A1-28)
-        line = c.name if c.index <= 1 else "%s · %d files with the same name so far" % (c.name, c.index)
+        line = names.shown(c.name)
+        if c.index > 1:
+            line = "%s · %d files with the same name so far" % (line, c.index)
         area.pack_start(kiteui.label(line, "kite-muted", ellipsize=True), False, False, 0)
         row = Gtk.Box(spacing=10, homogeneous=True)
         newer = c.newer()

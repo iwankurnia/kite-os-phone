@@ -184,3 +184,29 @@ def test_a_network_bookmark_with_a_space_comes_back():
 def test_a_windows_address_in_the_path_field():
     assert names.parse_typed_path(r"\\nas\music", "/home/x") == "smb://nas/music"
     assert names.parse_typed_path("//usr/share", "/home/x") != "smb://usr/share"      # a path of this computer
+
+
+# ----------------------------------------------- names that GTK refuses --
+def test_a_name_is_shown_without_what_breaks_a_line():
+    assert names.shown("a\nb\udce9\u202egpj.exe") == "a\ufffdb\ufffd\ufffdgpj.exe"
+    assert names.shown("Kïte 凧.jpg") == "Kïte 凧.jpg"
+    names.shown("caf\udce9").encode("utf-8")
+    assert names.base("/m/caf\udce9/") == "caf\ufffd"
+
+
+def test_a_path_of_any_bytes_goes_into_a_list_and_back():
+    for path in ("/a/b.txt", "/a/Résumé ✓ 凧", os.fsdecode(b"/m/caf\xe9 \xff\x80.jpg")):
+        row = names.row_path(path)
+        row.encode("utf-8")
+        assert names.path_of_row(row) == path
+    assert names.crumbs(os.fsdecode(b"/m/d\xe9r"), home="/h")[-1] == ("d\ufffdr", os.fsdecode(b"/m/d\xe9r"))
+
+
+def test_a_password_does_not_go_into_the_bookmarks():
+    assert names.network_uri("smb://me:se@cret@nas/share") == "smb://me@nas/share"
+    assert names.network_uri("sftp://me:secret@nas:2222/x") == "sftp://me@nas:2222/x"
+    assert names.network_uri("ftp://nas:2121/share") == "ftp://nas:2121/share"
+    assert names.network_uri("smb://me@nas/a:b") == "smb://me@nas/a:b"
+    # one that an older KiteOS wrote goes too, as the address and as a name
+    assert names.parse_bookmarks("smb://me:secret@nas/share smb://me:secret@nas/share\n") == [
+        ("smb://me@nas/share", "smb://me@nas/share")]

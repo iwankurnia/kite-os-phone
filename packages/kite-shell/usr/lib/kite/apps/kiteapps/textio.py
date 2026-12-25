@@ -4,6 +4,7 @@ read_text() works out the encoding and the line ending, refuses what is not
 text, and write_text() saves safely: a temporary file beside the target, then
 a rename, keeping the permissions."""
 import codecs
+import errno
 import os
 import tempfile
 
@@ -68,8 +69,12 @@ def encode(text, encoding, newline):
 
 def write_text(path, text, encoding="utf-8", newline="\n"):
     """Save TEXT to PATH safely (temporary file, fsync, rename; permissions
-    kept; a symlink is followed so the link survives)."""
+    kept; a symlink is followed so the link survives). A file that is marked
+    read-only stays as it is: the rename would not have asked."""
     target = os.path.realpath(path)
+    if os.path.exists(target) and not os.access(target, os.W_OK):
+        raise PermissionError(errno.EACCES, "The file is read-only. Save it under another name, or change that in its "
+                              "Properties in Files.", path)
     folder = os.path.dirname(target) or "."
     data = encode(text, encoding, newline)
     fd, tmp = tempfile.mkstemp(prefix=".kite-save-", dir=folder)
@@ -103,7 +108,8 @@ def _umask():
 
 
 def display_name(path):
-    return os.path.basename(path) if path else "Untitled"
+    from kitefiles import names
+    return names.base(path) if path else "Untitled"
 
 
 def same_file(a, b):

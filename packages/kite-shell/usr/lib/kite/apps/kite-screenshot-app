@@ -339,6 +339,7 @@ def make_app():
             # (kite-edge), and Alt+Left.
             self.connect("key-press-event", self.on_back_key)
             self.show_capture()
+            kiteui.run_async(lambda: screenrec.rescue(screenrec.videos_dir()), self.on_rescued, lambda _e: None)
 
         # ---- the pages ----
         def _build_capture(self):
@@ -970,6 +971,16 @@ def make_app():
             self.present()
             self.show_capture()
             kiteui.message(self, "The recording failed", message, error=True)
+
+        def on_rescued(self, found):
+            """Recordings that were cut off (screenrec.rescue) can be seen again."""
+            if not found or self.closed:
+                return
+            many = len(found) > 1
+            kiteui.message(self, "Recordings were found again" if many else "A recording was found again",
+                           "Screenshot was closed before %s saved. What was recorded is now in %s:\n\n%s" % (
+                               "these were" if many else "this was", os.path.dirname(found[0]),
+                               "\n".join("• " + os.path.basename(p) for p in found[:6])))
 
         # ---- the video just made ----
         def show_video(self, path, seconds):

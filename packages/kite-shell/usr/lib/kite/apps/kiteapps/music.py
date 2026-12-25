@@ -64,7 +64,10 @@ def is_audio(path):
 
 
 def natural_key(text):
-    return [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", (text or "").casefold())]
+    """Every second part is a number. (Not asked with isdigit(): "²" says yes
+    and is none, and int() refuses what is thousands of figures long: a song's
+    title comes from anybody, and one of them would leave no list at all.)"""
+    return [(int(p[:18]) if n % 2 else p) for n, p in enumerate(re.split(r"(\d+)", (text or "").casefold()))]
 
 
 def walk(folders):
@@ -184,14 +187,15 @@ def album_key(track):
 
 def share_album_art(tracks):
     """A song with no cover of its own takes its album's (the first song with
-    one), so that every song of the album shows it in Quick settings too."""
+    one), so that every song of the album shows it in Quick settings too. Songs
+    that do not say what album they are of have none in common."""
     tracks = list(tracks)
     art = {}
     for t in tracks:
-        if t.get("art"):
+        if t.get("art") and t.get("album") != UNKNOWN_ALBUM:
             art.setdefault(album_key(t), t["art"])
     for t in tracks:
-        if not t.get("art") and album_key(t) in art:
+        if not t.get("art") and album_key(t) in art and t.get("album") != UNKNOWN_ALBUM:
             t["art"] = art[album_key(t)]
     return tracks
 
@@ -223,7 +227,17 @@ def load_library(path=None):
     if not isinstance(data, dict) or data.get("version") != CACHE_VERSION:
         return {}
     tracks = data.get("tracks")
-    return {p: t for p, t in tracks.items() if isinstance(t, dict)} if isinstance(tracks, dict) else {}
+    return {p: t for p, t in tracks.items() if isinstance(t, dict) and not _borrowed_art(t)} \
+        if isinstance(tracks, dict) else {}
+
+
+def _borrowed_art(track):
+    """Has TRACK, of no album, the picture that KiteOS 2026.12.17 and older
+    gave to all such songs? It is left out, so it is read again, by itself."""
+    if track.get("album") != UNKNOWN_ALBUM or not track.get("art"):
+        return False
+    shared = os.path.splitext(os.path.basename(art_cache_path(album_key(track))))[0]
+    return os.path.splitext(os.path.basename(track["art"]))[0] == shared
 
 
 def save_library(tracks, path=None):
