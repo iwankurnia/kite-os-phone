@@ -50,10 +50,10 @@ sign-in, too.
 ## Runs
 | | |
 |---|---|
-| Image 51838652916, `only=second_start` (0f44a282) | green, all checks: 20 of them of this |
-| Background apps 51838656321 (0f44a282) | every sleep test green, and the session's 200 checks; one red in "with the gestures": "switching: let go before the finger is" (510 ms), the outlier the background's hand-over knows (104 ms there). Second try: SECOND |
+| Image 51838652916, `only=second_start` (0f44a282) | green, all checks, 19 of them for the sleep |
+| Background apps 51838656321 (0f44a282) | every sleep test green, and the session's 200 checks; one red in "with the gestures": "switching: let go before the finger is" (510 ms), the outlier the background's hand-over knows (104 ms there). The second try of the same run is green throughout |
 | Background apps 51837861156, `only=test_before_the_sign_in` | green: slept 45 s, awake 9.6 s before the alarm |
-| The laptop | `kiteos shell` 3,940 passed; `test_sign_in.py`, `test_rules.py`, `test_service.py`, `--lock signin` green. `round`: ROUND |
+| The laptop | `kiteos shell` 3,940 passed; all of `tests/calls` (183) and `tests/life` (89), `--lock signin` green. `round`: all green but for `screens`, where the laptop was busy ("no window", a contrast, a button's place: 8 of 284 pictures, none of the sign-in); the same screens alone: 0 findings |
 
 After the Image run only `phonelock/dark.py` changed (the button's wake told apart when logind's news comes late), tried on the laptop.
 
