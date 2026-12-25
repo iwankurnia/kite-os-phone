@@ -50,11 +50,45 @@ def keep_log(s, out, name):
     return text
 
 
+def size(s):
+    """MB of the compositor (its own and shared), and of all in this container."""
+    def mb(path, key):
+        try:
+            with open(path, encoding="ascii") as f:
+                return next(int(line.split()[1]) for line in f if line.startswith(key))
+        except (OSError, StopIteration):
+            return -1
+    try:
+        with open("/sys/fs/cgroup/memory.current", encoding="ascii") as f:
+            whole = int(f.read()) >> 20
+    except OSError:
+        whole = -1
+    kinds, largest = {}, []
+    try:
+        with open("/sys/fs/cgroup/memory.stat", encoding="ascii") as f:
+            kinds = {k: int(v) >> 20 for k, v in (line.split() for line in f) if k in ("anon", "file", "shmem", "kernel")}
+    except OSError:
+        pass
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        largest.append((mb("/proc/%s/status" % pid, "VmRSS") >> 10, pid, name_of(pid)))
+    return "compositor %d MB, all %d MB %s, %s, largest %s" % (
+        mb("/proc/%d/status" % s.wayfire.pid, "VmRSS") >> 10, whole, kinds, s.wayfire.poll(), sorted(largest, reverse=True)[:4])
+
+
+def name_of(pid):
+    try:
+        with open("/proc/%s/cmdline" % pid, "rb") as f:
+            return f.read().replace(b"\0", b" ").decode(errors="replace")[:60]
+    except OSError:
+        return "?"
+
+
 def lock(out, check):
     s = start()
-    lock = s.start(["/usr/lib/kite/shell/kite-lock", "--foreground"], PYTHONFAULTHANDLER="1")
+    lock = s.start(["python3", "-X", "faulthandler", "/usr/lib/kite/shell/kite-lock", "--foreground"])
 
     def shot(name):
+        print("     %s: %s" % (name, size(s)), flush=True)
         s.picture(os.path.join(out, "lock-%s.png" % name))
     try:
         time.sleep(4)
@@ -82,9 +116,12 @@ def lock(out, check):
         while lock.poll() is None and time.monotonic() < end:
             time.sleep(.1)
         if lock.poll() is None:                 # where it stands, into the log
-            subprocess.run(["pkill", "-ABRT", "-f", "shell/kite-lock"])
+            shot("5-stays")
+            lock.send_signal(6)
             time.sleep(1)
-            print("     %s" % " | ".join(line.strip() for line in s.log_text().splitlines() if line.startswith("  File")), flush=True)
+            print("     the lock stays: %s" % " | ".join(line.strip() for line in s.log_text().splitlines() if line.startswith("  File")), flush=True)
+        if s.wayfire.poll() is not None:
+            print("     the compositor has gone: %s" % s.wayfire.poll(), flush=True)
         shot("5-open")
         check("the right PIN opens it", lock.poll() == 0, str(lock.poll()))
     finally:

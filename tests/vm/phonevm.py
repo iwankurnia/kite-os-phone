@@ -515,9 +515,9 @@ sys.path[:0] = ["/usr/lib/kite/shell", "/usr/lib/kite/apps"]
 from kiteapps import clockdata as cd
 data, now = cd.load(), time.localtime()
 alarm = cd.new_alarm(now.tm_hour, now.tm_min, "Nobody may see this", days=range(7))
-alarm["id"] = "test"
 data["alarms"] = [alarm]
 cd.save(data)
+print(alarm["id"])
 """
 
 
@@ -527,8 +527,8 @@ def before_the_sign_in(vm, r):
     door = "/run/kite-alarm/" + uid
     _code, text = vm.run("stat -c '%%U %%G %%a' %s; ls -A %s" % (door, door))
     r.check("only the person and the sign-in may enter the alarm's door", text == "%s _greetd 2750" % ACCOUNT, text)
-    code, text = vm.run("cat > /run/ring.py <<'END'\n%s\nEND\nrunuser -u %s -- env HOME=/home/%s python3 /run/ring.py && systemd-run -q --machine=%s@ --user"
-                        " --unit=kite-test-ring /usr/bin/kite-clock --ring alarm test" % (RING, ACCOUNT, ACCOUNT, ACCOUNT))
+    code, text = vm.run("cat > /run/ring.py <<'END'\n%s\nEND\nrunuser -u %s -- env HOME=/home/%s python3 /run/ring.py > /run/ring.id && systemd-run -q"
+                        " --machine=%s@ --user --unit=kite-test-ring /usr/bin/kite-clock --ring alarm $(cat /run/ring.id)" % (RING, ACCOUNT, ACCOUNT, ACCOUNT))
     r.check("an alarm rings before the first sign-in", code == 0, text)
     there = vm.wait("ls %s | grep -q ." % door, "the alarm's door", 60)
     time.sleep(3 * SLOW)
@@ -536,9 +536,9 @@ def before_the_sign_in(vm, r):
     r.check("its door is there while it rings", there and socket == "%s _greetd 660" % ACCOUNT, socket)
     vm.shot("02-login-alarm", 2, 20)
     vm.drag(40, 660, 320, 660)
-    r.check("the slide on the sign-in screen stops it", vm.wait("! ls %s | grep -q ." % door, "the alarm's end", 30),
+    r.check("the slide on the sign-in screen stops it", there and vm.wait("! ls %s | grep -q ." % door, "the alarm's end", 30),
             vm.run("journalctl -b --no-pager -t kite-clock -t kite-greeter -t kite-login -n 30; journalctl -b --no-pager -n 20 _UID=" + uid)[1])
-    vm.run("rm -f /run/ring.py; runuser -u %s -- rm -f /home/%s/.config/kite/clock.json" % (ACCOUNT, ACCOUNT))
+    vm.run("rm -f /run/ring.py /run/ring.id; runuser -u %s -- rm -f /home/%s/.config/kite/clock.json" % (ACCOUNT, ACCOUNT))
 
 
 def reaches(vm, true, limit=30):
@@ -753,7 +753,9 @@ def second_start(folder, out, r):
     r.check("the shell has left no part out", "all ready after" in text and "left out" not in text,
             "; ".join(v for v in text.splitlines() if "left out" in v))
     code, text = vm.run("systemctl --failed --no-legend --plain")
-    r.check("no unit has failed", text == "", text)
+    if not r.check("no unit has failed", text == "", text):
+        r.note("What the failed units say", vm.run("systemctl --failed --no-legend --plain | cut -d ' ' -f 1 | while read -r u; do "
+                                                   "systemctl show -p Result,ExecMainStatus,ExecMainCode $u; journalctl -b --no-pager -o short-monotonic -u $u; done", 60)[1])
     vm.off()
 
 
@@ -775,9 +777,15 @@ def crashes(vm, r):
 
 def questions(vm, r):
     """The lock screen and the question for the password take the PIN by touch."""
+    if not lit(vm):                             # nobody has touched it for a minute: dark, and deaf to a finger
+        vm.key("power")
+        time.sleep(3 * SLOW)
     vm.run(SESSION + "kite-shell-action lock", 20)
     ok = vm.wait("pgrep -u %s -f kite-lock" % ACCOUNT, "the lock screen", 30)
     time.sleep(6 * SLOW)
+    if not lit(vm):
+        vm.key("power")
+        time.sleep(3 * SLOW)
     vm.shot("07-lock")
     vm.drag(180, 560, 180, 200)
     vm.shot("07-lock-pin", 2, 12)

@@ -6,6 +6,9 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=exec
+# Before the first sign-in there is no desktop to open it on: not a fault, and not to be tried again every three
+# seconds for as long as the phone lies there. When the shell comes, kite-calls asks for it again.
+ExecCondition=/bin/sh -c 'for d in "$XDG_RUNTIME_DIR"/wayland-[0-9]; do [ -S "$d" ] && exit 0; done; exit 1'
 ExecStart=/usr/lib/kite/mobile/kite-call-screen
 Restart=on-failure
 RestartSec=200ms

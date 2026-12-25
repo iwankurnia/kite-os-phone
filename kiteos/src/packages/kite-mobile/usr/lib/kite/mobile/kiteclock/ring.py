@@ -46,13 +46,13 @@ class Ring:
         self.loud = sound.Loud(self.worker)
         self.levels = conf.levels()
         self.hold_awake(system)
+        self.door = door.Door(kind, bool(plan["snooze"]), lambda word: self.finish("dismiss" if word == "stop" else word))
         bus.signal_subscribe(NAME, NAME, "AlarmAnswered", PATH, None, Gio.DBusSignalFlags.NONE, self.heard)
         bus.signal_subscribe(NAME, "org.freedesktop.DBus.Properties", "PropertiesChanged", PATH, None, Gio.DBusSignalFlags.NONE,
                              lambda *a: self.calls(a[5].unpack()[1].get("Calls")))
         bus.signal_subscribe("org.freedesktop.Notifications", "org.freedesktop.Notifications", None, "/org/freedesktop/Notifications", None,
                              Gio.DBusSignalFlags.NONE, self.pressed)
         self.start_sound()
-        self.door = door.Door(kind, bool(plan["snooze"]), lambda word: self.finish("dismiss" if word == "stop" else word))
         # each time it is there: it may start anew while this rings
         Gio.bus_watch_name_on_connection(bus, NAME, Gio.BusNameWatcherFlags.AUTO_START, self.show, self.lost)
         GLib.timeout_add(SERVICE_WAIT, self.no_service)
