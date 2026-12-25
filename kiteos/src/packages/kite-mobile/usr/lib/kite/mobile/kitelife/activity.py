@@ -6,7 +6,8 @@ has nobody to say so.
     sound       a stream that plays or records runs (PipeWire)
     screen      it receives a picture of the screen, or a camera's
     command     a program runs in a terminal beside the shell itself
-    system      a process of another user (an installation as administrator)
+    system      a process of another user (an installation as administrator);
+                a root shell somebody left open in a terminal is a command
     transfer    it reads, writes or sends at more than 32 kB/s
     hold        it asked to go on (org.kiteos.Power1)
 
@@ -26,7 +27,12 @@ TEXT = {"sound": "Playing sound", "record": "Using the microphone", "screen": "U
 
 # Programs that stay behind as a server for others when an app has started
 # them, and would be frozen with it (gpg-agent and ssh-agent are units of their own).
-SERVERS = ("adb", "tmux: server", "screen", "gpg-agent", "ssh-agent", "dirmngr", "scdaemon", "keyboxd")
+SERVERS = ("adb", "tmux: server", "screen", "gpg-agent", "ssh-agent", "dirmngr", "scdaemon", "keyboxd", "sshfs", "rclone")
+
+# What must not be stopped half way, also when somebody typed it in a terminal: it holds the phone awake.
+INSTALLERS = ("apt", "apt-get", "aptitude", "dpkg", "flatpak", "kite-update")
+# How browsers and others call a file that is not all there yet.
+UNFINISHED = (".crdownload", ".part", ".partial", ".download", ".aria2")
 
 
 # ---------------------------------------------------------------- processes --
@@ -54,11 +60,10 @@ def look(pids, uid=None):
         name, owner = status(pid)
         if owner is None:
             continue
-        if owner != uid:
-            reasons.setdefault("system", []).append(pid)
-            continue
         session, tty = terminal(pid)
-        if tty and pid != session:
+        if owner != uid:
+            reasons.setdefault("command" if tty and name not in INSTALLERS else "system", []).append(pid)
+        elif tty and pid != session:
             reasons.setdefault("command", []).append(pid)
         elif name in SERVERS and pid == session:
             servers.append(pid)
@@ -130,8 +135,7 @@ def disk_bytes(pids):
     return total
 
 
-def socket_inodes(pids):
-    out = set()
+def open_files(pids):
     for pid in pids:
         folder = "%s/%d/fd" % (cgroups.PROC, pid)
         try:
@@ -140,12 +144,13 @@ def socket_inodes(pids):
             continue
         for name in names:
             try:
-                target = os.readlink(folder + "/" + name)
+                yield os.readlink(folder + "/" + name)
             except OSError:
                 continue
-            if target.startswith("socket:["):
-                out.add(int(target[8:-1]))
-    return out
+
+
+def socket_inodes(pids):
+    return {int(target[8:-1]) for target in open_files(pids) if target.startswith("socket:[")}
 
 
 NETLINK_SOCK_DIAG, SOCK_DIAG_BY_FAMILY, INET_DIAG_INFO = 4, 20, 2
@@ -198,9 +203,17 @@ def moved(pids):
     return disk_bytes(pids), network
 
 
-def transferring(before, after, seconds):
+def unfinished(pids):
+    """Is one of them writing a file that is named as not finished? A download
+    over a poor network is slower than TRANSFER_RATE, or stands still for minutes."""
+    return any(target.endswith(UNFINISHED) for target in open_files(pids))
+
+
+def transferring(before, after, seconds, slowly=False):
     """Two readings of moved(), SECONDS apart. Either way by itself: a closed
-    connection takes its count with it, which must not hide the other."""
+    connection takes its count with it, which must not hide the other.
+    SLOWLY: something is known to be on its way, a trickle is enough."""
     if before is None or after is None or seconds <= 0:
         return False
-    return any(b - a >= TRANSFER_RATE * seconds for a, b in zip(before, after))
+    rate = TRANSFER_RATE / 32 if slowly else TRANSFER_RATE
+    return any(b - a >= rate * seconds for a, b in zip(before, after))

@@ -333,6 +333,7 @@ class Daemon:
                 log("apps are not let go: %r" % again)
         if self.life is not None:
             self.feed(self.machine.set_plan(self.plan(), self.clock()))
+            self.feed_holds()
 
     @staticmethod
     def screen_default():
@@ -424,7 +425,27 @@ class Daemon:
         log("running: %s%s" % (self.describe(plan), ", live session" if self.live else ""))
         self.feed(self.machine.start(self.clock()))
         self.attach_life()
+        self.watchdog()
         return None
+
+    @staticmethod
+    def watchdog():
+        """As a unit of systemd with WatchdogSec (on a phone): say now and then that
+        the main loop still turns."""
+        where, limit = os.environ.get("NOTIFY_SOCKET"), os.environ.get("WATCHDOG_USEC", "")
+        if not where or not limit.isdigit():
+            return
+
+        def alive():
+            import socket
+            try:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM | socket.SOCK_CLOEXEC) as s:
+                    s.sendto(b"WATCHDOG=1", "\0" + where[1:] if where[0] == "@" else where)
+            except OSError as e:
+                log("watchdog: %s" % e)
+            return True
+        alive()
+        GLib.timeout_add_seconds(max(1, int(limit) // 2000000), alive)
 
     def now_locked(self):
         self.locked_at = self.clock()
@@ -929,8 +950,14 @@ class Daemon:
         self.system.call_with_unix_fd_list(LOGIND[0], LOGIND[1], LOGIND[2], "Inhibit", GLib.Variant("(ssss)", spec),
                                            GLib.VariantType.new("(h)"), Gio.DBusCallFlags.NONE, -1, None, None, taken)
 
+    def feed_holds(self):
+        """On a phone an app keeps the screen on while it can be seen."""
+        screen = self.registry.screen_on() if self.life is None else any(
+            h.kind == "screen" and self.life.keeps_screen_on(h) for h in self.registry.holds.values())
+        self.feed(self.machine.set_holds(screen, self.registry.stay_awake(), self.clock()))
+
     def holds_changed(self):
-        self.feed(self.machine.set_holds(self.registry.screen_on(), self.registry.stay_awake(), self.clock()))
+        self.feed_holds()
         self.changed("Holders")
         self.save_holds()
         if self.life is not None:
@@ -1233,6 +1260,8 @@ class Daemon:
 
     def lock_changed(self):
         locked = bool(self.machine.locked)
+        if self.life is not None:
+            self.life.set_shown()               # the lock screen covers the apps
         try:
             self.session.emit_signal(None, "/org/freedesktop/ScreenSaver", SCREENSAVER, "ActiveChanged",
                                      GLib.Variant("(b)", (locked,)))

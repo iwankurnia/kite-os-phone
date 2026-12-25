@@ -113,6 +113,7 @@ from . import appscope, notifyprefs
 from . import appicon
 from . import feedback
 
+PAUSES = os.path.isdir(os.path.join(os.environ.get("KITE_MOBILE_DIR", "/usr/lib/kite/mobile"), "kitelife"))
 BUS_NAME = "org.freedesktop.Notifications"
 OBJECT_PATH = "/org/freedesktop/Notifications"
 SPEC_VERSION = "1.2"
@@ -1240,6 +1241,7 @@ def _make_server(app):
             self.apps_monitor = None
             self.watch_apps()
             self.cards = {}                   # id -> Card
+            self.senders = {}                 # id -> who sent it (its bus name), the last 500
             self.win = None
             self.top = False                  # the cards come down from the top (the tablet layout)
             self.shading = False              # a full-screen shade is open: no cards (shade())
@@ -1356,10 +1358,14 @@ def _make_server(app):
             if win is not None:
                 win.destroy()
 
-        def on_call(self, _conn, _sender, _path, _iface, method, params, invocation):
+        def on_call(self, _conn, sender, _path, _iface, method, params, invocation):
             try:
                 if method == "Notify":
-                    invocation.return_value(GLib.Variant("(u)", (self.notify(params),)))
+                    note_id = self.notify(params)
+                    self.senders[note_id] = sender
+                    while len(self.senders) > 500:
+                        del self.senders[next(iter(self.senders))]
+                    invocation.return_value(GLib.Variant("(u)", (note_id,)))
                 elif method == "CloseNotification":
                     self.close(params.get_child_value(0).get_uint32(), CLOSED)
                     invocation.return_value(None)
@@ -1376,6 +1382,12 @@ def _make_server(app):
         def emit_dbus(self, name, variant):
             if self.connection is None:
                 return
+            if name == "ActionInvoked" and PAUSES:
+                # A phone pauses apps, and what is said to everybody on the bus
+                # wakes none of them (kitelife, org.kiteos.Life1).
+                self.connection.call("org.kiteos.Life1", "/org/kiteos/Life1", "org.kiteos.Life1", "ThawSender",
+                                     GLib.Variant("(s)", (self.senders.get(variant.unpack()[0]) or "",)), None,
+                                     Gio.DBusCallFlags.NO_AUTO_START, 2000, None, None)
             try:
                 self.connection.emit_signal(None, OBJECT_PATH, BUS_NAME, name, variant)
             except GLib.Error as e:
