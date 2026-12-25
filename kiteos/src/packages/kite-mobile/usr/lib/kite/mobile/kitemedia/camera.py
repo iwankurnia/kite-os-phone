@@ -213,7 +213,7 @@ def window(Base, cd, _gst):                     # noqa: N803 - a class
             self.modes.set_margin_bottom(space.CARD_GAP)
 
             self.message = Gtk.Box()
-            kiteui.add_class(self.message, "kk-page-colour")
+            kiteui.add_class(self.message, "kk-cam-message", "kk-on-black")
             self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE)
             self.stack.add_named(over, "live")
             self.stack.add_named(self.message, "message")

@@ -116,6 +116,7 @@ button.kk-round { min-width: 48px; min-height: 48px; border-radius: 24px; backgr
 button.kk-round:active { background-color: @kite_fill_active; }
 button.kk-round.on, button.kk-round:checked { background-color: @kite_accent_soft; color: @km_accent_words; }
 .km-window .kk-night button.kk-cam-thumb { border-radius: 12px; min-width: 48px; min-height: 48px; padding: 0; border: none; box-shadow: none; background: none; }
+.kk-cam-message { background-color: #000000; }
 .kk-dot { min-width: 8px; min-height: 8px; border-radius: 4px; background-color: alpha(white, 0.5); }
 .on > .kk-dot { background-color: #8fb4ff; }
 .recording > .kk-dot { background-color: #ff6b70; }
@@ -200,4 +201,5 @@ scrolledwindow.kk-editor { padding-left: 8px; background-color: @kite_surface; }
 button.kk-record > box { min-width: 24px; min-height: 24px; border-radius: 12px; background-color: #ffffff; }
 button.kk-record.recording > box { border-radius: 8px; }
 .kk-player { padding: 16px; }
+.kk-player.kk-lying { padding: 4px 16px; }
 .km-window button.kk-speed { min-width: 48px; padding: 0; }

@@ -215,6 +215,8 @@ def window(Base, Doc, prefs, save_prefs, apply_zoom):       # noqa: N803 - class
                     ("edit-find-replace-symbolic", "Replace this one", self.replace_one),
                     ("object-select-symbolic", "Replace all", self.replace_all))))
             self.where.set_visible_child_name("count")
+            for other in self.docs():           # (the view did not know the phone's colours when it was made)
+                other.search.set_match_style(self._found_style())
             if doc.buffer.get_has_selection():
                 a, b = doc.buffer.get_selection_bounds()
                 text = doc.buffer.get_text(a, b, False)
@@ -323,9 +325,7 @@ def window(Base, Doc, prefs, save_prefs, apply_zoom):       # noqa: N803 - class
                 getattr(doc.view, "set_%s_margin" % side)(space.MARGIN if side == "right" else space.HEAD_GAP)
             kiteui.add_class(doc.scroller, "kk-editor")
             km.set_name(doc.view, "The text")
-            out = super().add_doc(doc)
-            doc.search.set_match_style(self._found_style())     # the view alone does not know the phone's colours yet
-            return out
+            return super().add_doc(doc)
 
         def _found_style(self):
             """What Find found: a tint of the accent on the page, as on a laptop."""

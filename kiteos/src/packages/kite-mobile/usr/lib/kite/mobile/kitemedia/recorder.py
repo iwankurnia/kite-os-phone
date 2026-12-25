@@ -220,6 +220,7 @@ def window(Base, Wave, rd):                 # noqa: N803 - classes
             def lay(across):
                 image.set_visible(not across)
                 words.set_visible(not across)
+                light(card, across, "kk-lying")
                 page.set_title(self.play_title.get_text() if across else "Recording")
                 return False
             page.connect("size-allocate", turned)
