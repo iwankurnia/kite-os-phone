@@ -160,9 +160,9 @@ place on the page and form text, never passwords. Coming back, the picture stand
 - Private tabs: no history, cookies, answers, icons or allowed hosts on the disk, no notifications, "Private tab" as the window's title. What remains: the files somebody saves, and Task view's picture
   of the page while the window is open.
 - A web app has no bars on its own site only; anywhere else, or without encryption, its window says where one is, like the browser.
-- **`~/.cache` stays out.** WebKitGTK 2.54 means to share the list of codecs (`~/.cache/gstreamer-1.0`) with every page, for writing, and shares the folder above it (`BubblewrapLauncher.cpp`, `bindGStreamerData`): all of
+- **`~/.cache` stays out.** WebKitGTK (2.52, 2.54 and its newest source on 25 December 2026) means to share the list of codecs (`~/.cache/gstreamer-1.0`) with every page, for writing, and shares the folder above it (`BubblewrapLauncher.cpp`, `bindGStreamerData`): all of
   `~/.cache`, with the addresses of every page one has visited, other sites' stored pages, and files that Music and Camera load as programs. Our own share "to read only" lay underneath it, and the test looked at that one. Now WebKit
-  is told of a place that does not exist (`kitebrowser/__init__.py`), pages see the list of codecs alone, to read, and the test tries to write. **Every program with WebKitGTK 2.54's sandbox has this**; worth a report to its makers.
+  is told of a place that does not exist (`kitebrowser/__init__.py`), pages see the list of codecs alone, to read, and the test tries to write. **Every program with WebKitGTK's sandbox has this**; worth a report to its makers.
 - Not in a sandbox: the browser itself and WebKit's network process (that is how WebKitGTK is made). A page reaches them only through its own process.
 - Fixes for the engine come from Debian's security archive with the system's updates. The browser notices that its library was replaced and starts anew by itself when it is left or the next tab is opened, unless something would be lost.
 

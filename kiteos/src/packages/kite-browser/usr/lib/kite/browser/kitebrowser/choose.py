@@ -108,11 +108,13 @@ class Bar(Gtk.Box):
     """In the address bar's place: what can be done with the words."""
 
     def __init__(self, actions):
-        super().__init__(homogeneous=True)
+        # (large words need the room where they stand: "Paragraph" is twice as long as "Copy")
+        super().__init__(homogeneous=metrics.text_scale() <= metrics.CUT_SCALE)
         add_class(self, "kb-bar")
         for icon, words, act in actions:
             button = add_class(Gtk.Button(), "kb-quick", "kb-low")
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            button.set_focus_on_click(False)            # the page keeps it, else its marked words turn grey
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
             box.pack_start(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR), False, False, 0)
             box.pack_start(km.Label(words, "km-t-hint", xalign=0.5), False, False, 0)
             button.add(box)

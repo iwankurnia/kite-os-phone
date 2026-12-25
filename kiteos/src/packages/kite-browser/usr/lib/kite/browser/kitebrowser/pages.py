@@ -207,7 +207,7 @@ class Tabs(km.Page):
             child.destroy()
         tabs = self.tabs()
         for n, tab in enumerate(tabs):
-            self.grid.attach(TabCard(self, tab, tab is self.browse.tab, 104 if self.flat else 176), n % self.across, n // self.across, 1, 1)
+            self.grid.attach(TabCard(self, tab, tab is self.browse.tab, 88 if self.flat else 176), n % self.across, n // self.across, 1, 1)
         for n in range(len(tabs), self.across):         # as many columns also with fewer tabs
             self.grid.attach(Gtk.Box(), n, 0, 1, 1)
         self.grid.show_all()

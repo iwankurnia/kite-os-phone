@@ -62,8 +62,12 @@ class Wayfire:
 
     def ask(self, method, **data):
         text = json.dumps({"method": method, "data": data}).encode()
-        self.socket.sendall(struct.pack("<I", len(text)) + text)
-        size = struct.unpack("<I", self.socket.recv(4, socket.MSG_WAITALL))[0]
+        try:
+            self.socket.sendall(struct.pack("<I", len(text)) + text)
+            size = struct.unpack("<I", self.socket.recv(4, socket.MSG_WAITALL))[0]
+        except (OSError, struct.error):
+            time.sleep(0.5)
+            raise SystemExit("Wayfire has ended, code %s (-9: no memory left for it)" % self.process.poll()) from None
         return json.loads(self.socket.recv(size, socket.MSG_WAITALL))
 
     def tap(self, x, y, hold=0.08):
