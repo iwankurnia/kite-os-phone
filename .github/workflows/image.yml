@@ -93,7 +93,7 @@ jobs:
     needs: [packages, modem]
     runs-on: ubuntu-24.04-arm
     container: {image: 'debian:trixie', options: --privileged}
-    timeout-minutes: 90
+    timeout-minutes: ${{ inputs.touches && 170 || 90 }}
     steps:
       - name: Tools
         run: |

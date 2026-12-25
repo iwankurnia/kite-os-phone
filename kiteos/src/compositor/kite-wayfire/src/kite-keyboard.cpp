@@ -321,7 +321,7 @@ class kite_keyboard_t : public wf::plugin_interface_t
     static constexpr double TAP_PX   = 12;
     std::set<wf::ipc::client_interface_t*> tap_watchers;
     // after a tap: the app has moved its text cursor by then, or was busy; each after the one before
-    static constexpr int AFTER_MS[] = {90, 160, 250, 500, 1000, 1000, 2000};
+    static constexpr int AFTER_MS[] = {90, 160, 250, 250, 250, 500, 500, 1000, 2000};
     static constexpr double CURSOR_PX = 20;
     std::set<int> down;
     wf::wl_timer<false> after;
