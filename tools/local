@@ -118,7 +118,7 @@ case $what in
 				| nice -n 19 ionice -c 3 podman build -q --cpu-quota=300000 --memory=2g -t "$IMAGE-browser:$want" -
 		fi
 		mkdir -p "$CACHE/browser-target" "$CACHE/browser-lists"
-		# Two pictures of ten megabytes a frame, the browser's and the compositor's: 1.5 GB are just not enough for its screens
+		# What the compositor keeps on the chip for each frame counts here, too (docs/handover/audit-browser.md): a little more room
 		[ -z "$FREE" ] || MEMORY=2100m
 		more=()                                  # with the phone's own plug-ins the compositor keeps no picture of each frame
 		for p in "$MINE" "$CACHE/plugins-kite-os-phone"; do
